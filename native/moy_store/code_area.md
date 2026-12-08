@@ -235,9 +235,32 @@ is mounted (`vfs.mount(VfsRom(view), "/.code<offset>")`) and its `lib/` is
 first on `sys.path`, so the cart's `import` reads each module in place as it
 reads main; the run's end takes the folder off the path, forgets every module
 imported from it and unmounts the image (`code_area.Running.release`). Run
-from RAM, the cart's own `lib/` is the path, by the same rule. Machine code (`@micropython.native`, which the Player applies to a source
-cart's functions) is not run in place: a compiled cart is bytecode, and
-native code in place is the C tier's relocation (section 5).
+from RAM, the cart's own `lib/` is the path, by the same rule.
+
+**Machine code in an `.mpy` is copied, never run in place.** Bytecode costs
+a compute-bound game the auto-native speed its source run has
+(`@micropython.native`, which the Player applies to a source cart's
+top-level functions), so a game's compiled code is native: mpy-cross
+`-march` for the chip over the same rewrite (the spike of 2026-12-08, its
+numbers on issue 81). The pinned loader (`py/persistentcode.c`) reads only
+bytecode in place (`mp_reader_try_read_rom`). A native function's code is
+read into a buffer and committed by the port (`MP_PLAT_COMMIT_EXEC`): on
+the S3 consoles that is `esp_native_code_commit`, a PSRAM copy run through
+its instruction-bus alias. So a native `.mpy` from the area saves the heap
+its bytecode would take, but not the copy of its machine code. Running it
+in place takes three pieces:
+
+- the area mapped for instruction fetch, which section 5's C modules need too;
+- a loader patch: a native function with no relocation (`VIPERRELOC` unset,
+  as everything mpy-cross emits is) takes its code from the mapping, turned
+  into its execution address by a port hook, in place of the alloc and commit;
+- each native function's code 4-byte aligned in the image, which the
+  `.mpy` format does not give: a pass in `tools/mpy_cart.py` that lays the
+  module out again.
+
+Code that needs relocation (a native module MicroPython's linker builds from C)
+would add an install-time relocation into the extent, which is the C
+modules' mechanism. None of this is built.
 
 ## 4. When the area cannot hold it
 
@@ -282,7 +305,11 @@ costs. A host has no area and runs no compiled Python cart.
 - **C modules** (`moy_elf`): relocated once at install against the extent's
   address on the instruction bus, which needs the area mapped for execution
   too (64 KB MMU pages over the same physical sectors), and the module stopped
-  and unmapped before its extent is dropped (the pin).
-- **AOT** (WAMR XIP, #46): the module's text in an extent, run in place.
+  and unmapped before its extent is dropped (the pin). The mapping is the
+  one native `.mpy` code needs (section 3); the install-time relocation is
+  theirs alone, and a linked native module's if one ever runs in place.
+- **AOT** (WAMR XIP, #46): the module's text in an extent, run in place. XIP
+  code takes no relocation of its text, so it needs the same mapping and an
+  aligned payload, and nothing of the relocator.
 - **The C3's own table** is Jovan's work (`c3-svc`); the area's mechanism
   takes no table change, so it reaches the C3 with its store.
