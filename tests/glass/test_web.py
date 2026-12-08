@@ -2378,7 +2378,7 @@ def test_a_full_store_refuses_a_cart_says_so_and_corrupts_nothing(zero, mirror, 
 # to by what the console says is highlighted (the rows above either change
 # with the board, its carts and its radio).
 TO_UPDATE = web_e2e.menu_pick("Settings") + web_e2e.settings_row("update_online")
-OTA_VERDICT = re.compile(r"ZERO ota: (up to date|.* available|no build published|check failed)")
+OTA_VERDICT = re.compile(r"ZERO ota: (up to date|.* available|.* installs by cable|no build published|check failed)")
 UPDATE_SAYS = ("window.__moyState().then(function (s) { return '%s ' + "
                "JSON.stringify({update: s.update}); })")
 OTA_INSTALLS = re.compile(r"ZERO ota: (downloading|writing|installed|rebooting|image already)")
@@ -2425,7 +2425,9 @@ def test_the_update_screen_shows_what_the_channel_offers_without_installing(
     says = (_tagged(out, "SAYS") or {}).get("update") or {}
     print("%s: the update screen says %s" % (zero.name, says))
     if zero.name == "c3_zero":
-        assert "This board updates by" in says.get("lines", ()), says
+        # up to date it says it updates by cable; offered an image, that the
+        # image goes on by cable (runtime/system/update_ui.py's CABLE_WORDS)
+        assert any("cable" in ln for ln in says.get("lines", ())), says
         assert says.get("go") == "Install page", says
     else:
         assert "This board updates by" not in says.get("lines", ()), says
