@@ -44,7 +44,12 @@
 #include "moy_kmem.h"
 
 #if MOY_KVFS_FLASH
+#include <stdio.h>
+#include "esp_cpu.h"
+#include "esp_memory_utils.h"
 #include "esp_partition.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "moy_vol.h"
 #endif
 #include "extmod/vfs.h"
@@ -126,9 +131,33 @@ static void kv_quiet(void) {
     }
 }
 
+// A WRITE NEEDS AN INTERNAL STACK. A program or an erase turns the cache off,
+// and a task running on a PSRAM stack then aborts in the flash driver
+// (spi_flash's assert), so such a task's write is refused as an I/O error,
+// never attempted: littlefs's, the code area's (moy_code.c) and its growth's
+// alike. Every writer of the store runs on the VM's task or hops there (the
+// shell's faces, moy_tty.h; a compiled cart's files, moycore_wasm.c; a native
+// module's, moy_os_files.c; a Lua service's rows), so this is the guard on a
+// rule, not a path anything takes.
+static bool kv_stack_ok(void) {
+    if (!esp_ptr_external_ram((const void *)esp_cpu_get_sp())) {
+        return true;
+    }
+    static bool said;
+    if (!said) {
+        said = true;
+        printf("moy_kvfs: a flash write refused on a PSRAM stack (task %s)\n",
+               pcTaskGetName(NULL));
+    }
+    return false;
+}
+
 static int kv_prog(const struct lfs2_config *c, lfs2_block_t b, lfs2_off_t off,
                    const void *buf, lfs2_size_t n) {
     const kvol_t *k = c->context;
+    if (!kv_stack_ok()) {
+        return LFS2_ERR_IO;
+    }
     kv_quiet();
     moy_store_tick();
     return esp_partition_write(k->part, b * c->block_size + off, buf, n) == ESP_OK ? 0 : LFS2_ERR_IO;
@@ -136,6 +165,9 @@ static int kv_prog(const struct lfs2_config *c, lfs2_block_t b, lfs2_off_t off,
 
 static int kv_erase(const struct lfs2_config *c, lfs2_block_t b) {
     const kvol_t *k = c->context;
+    if (!kv_stack_ok()) {
+        return LFS2_ERR_IO;
+    }
     kv_quiet();
     moy_store_tick();
     return esp_partition_erase_range(k->part, b * c->block_size, c->block_size) == ESP_OK
@@ -934,6 +966,9 @@ int moy_kvol_prog(uint32_t at, const void *buf, uint32_t n) {
         return -MP_EINVAL;
     }
     #if MOY_KVFS_FLASH
+    if (!kv_stack_ok()) {
+        return -MP_EIO;
+    }
     kv_quiet();
     moy_store_tick();
     return esp_partition_write(s_kv->part, at, buf, n) == ESP_OK ? 0 : -MP_EIO;
@@ -951,6 +986,9 @@ int moy_kvol_erase(uint32_t at, uint32_t n) {
         return -MP_EINVAL;
     }
     #if MOY_KVFS_FLASH
+    if (!kv_stack_ok()) {
+        return -MP_EIO;
+    }
     kv_quiet();
     moy_store_tick();
     return esp_partition_erase_range(s_kv->part, at, n) == ESP_OK ? 0 : -MP_EIO;
