@@ -163,3 +163,21 @@ def test_the_installer_says_what_it_reads_as_the_os_asks():
     assert '"moyinst1", 8' in port and '" card"' in port and '" net"' in port
     assert installer_build.speaks(None) == "moyinst1 card"
     assert installer_build.speaks("native") == "moyinst1 card net"
+    assert '" hosted="' in port
+    assert (installer_build.speaks("hosted", "2.12.12")
+            == "moyinst1 card net hosted=2.12.12")
+
+
+def test_a_hosted_installer_links_the_os_build_s_own_components(tmp_path):
+    port = tmp_path / "port"
+    for name in installer_build.HOSTED:
+        (port / "managed_components" / name).mkdir(parents=True)
+    (port / "managed_components" / installer_build.HOSTED[0] / "idf_component.yml"
+     ).write_text("dependencies: {}\nversion: 2.12.12\n")
+    comp = tmp_path / "components"
+    assert installer_build.link_hosted(port, comp, True) == "2.12.12"
+    assert sorted(p.name for p in comp.iterdir()) == sorted(installer_build.HOSTED)
+    assert all((comp / n).resolve() == (port / "managed_components" / n).resolve()
+               for n in installer_build.HOSTED)
+    assert installer_build.link_hosted(port, comp, False) is None
+    assert list(comp.iterdir()) == []

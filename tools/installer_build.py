@@ -41,7 +41,12 @@ import board_config  # noqa: E402
 
 APP = ROOT / "native" / "moy_installer" / "app"
 SCREENS = ("axs15231b", "dsi")
-NETS = ("native",)
+# `native`: the chip's own radio. `hosted`: a P4's C6 over ESP-Hosted, built
+# from the OS build's own copies of esp_hosted and esp_wifi_remote (the
+# versions and patches the OS's image carries), which the installer's
+# components directory links to.
+NETS = ("native", "hosted")
+HOSTED = ("espressif__esp_hosted", "espressif__esp_wifi_remote")
 
 
 def installer(board_dir):
@@ -119,6 +124,7 @@ def config(board_dir, port_dir, out_dir):
                              % board_dir)
         defines += sorted((k, str(v)) for k, v in geom.items())
         defines += dsi
+    hosted = link_hosted(port_dir, out_dir.parent / "components", net == "hosted")
     gen = out_dir / "moy_board.gen.h"
     text = board_config.profile_header(board_dir)
     if not gen.exists() or gen.read_text() != text:
@@ -130,7 +136,7 @@ def config(board_dir, port_dir, out_dir):
              'set(MOY_INSTALLER_NET "%s")' % (net or ""),
              # What it reads, which the OS asks before it offers an install
              # (moy_ota.h, THE INSTALLER: moy_installer_speaks).
-             'set(PROJECT_VER "%s")' % speaks(net),
+             'set(PROJECT_VER "%s")' % speaks(net, hosted),
              'set(MOY_INSTALLER_PANEL_DIR "%s")' % (board_dir / "native"),
              'set(MOY_INSTALLER_LFS2_DIR "%s")' % (port_dir.parent.parent / "lib" / "littlefs"),
              'set(MOY_INSTALLER_SDKCONFIG_DEFAULTS "%s")' % ";".join(frags),
@@ -144,9 +150,38 @@ def config(board_dir, port_dir, out_dir):
     print(";".join(frags))
 
 
-def speaks(net):
-    """The installer's version string: its vocabulary and what it reads."""
-    return "moyinst1 card" + (" net" if net else "")
+def speaks(net, hosted=None):
+    """The installer's version string: its vocabulary, what it reads, and
+    over ESP-Hosted the host's version, whose C6 protocol it speaks
+    (moy_ota.h, THE INSTALLER: moy_installer_hosted)."""
+    return ("moyinst1 card" + (" net" if net else "")
+            + (" hosted=%s" % hosted if hosted else ""))
+
+
+def hosted_version(port_dir):
+    """The ESP-Hosted version the OS build's component carries."""
+    yml = Path(port_dir) / "managed_components" / HOSTED[0] / "idf_component.yml"
+    m = re.search(r"^version:\s*['\"]?([\w.]+)", yml.read_text(), re.M)
+    if m is None:
+        raise SystemExit("%s names no version" % yml)
+    return m.group(1)
+
+
+def link_hosted(port_dir, comp_dir, want):
+    """The OS build's esp_hosted and esp_wifi_remote linked into the
+    installer's components (`want`), or taken out of them: the hosted
+    version, or None."""
+    comp_dir.mkdir(parents=True, exist_ok=True)
+    for name in HOSTED:
+        link = comp_dir / name
+        if link.is_symlink():
+            link.unlink()
+        if want:
+            src = Path(port_dir) / "managed_components" / name
+            if not src.is_dir():
+                raise SystemExit("no %s: the OS build fetches it first" % src)
+            link.symlink_to(src)
+    return hosted_version(port_dir) if want else None
 
 
 def place(board_dir, merged, inst):

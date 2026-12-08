@@ -1546,6 +1546,27 @@ def test_a_manifest_without_the_block_is_nothing_to_offer(board):
     assert _c6_check(board, m)[1] == "nopublish"
 
 
+@pytest.mark.parametrize("hosted, verdict", [
+    ("2.12.12", "offer"), ("2.3.2", "offer"), ("3.0.0", "error"), ("", "error")])
+def test_a_c6_image_the_network_installer_cannot_speak_is_never_offered(
+        one_slot, hosted, verdict):
+    """A P4 installer that installs over the network carries an ESP-Hosted
+    host (its version string's `hosted=`): a radio image of another major
+    would leave it without a network, so the OS holds that image back."""
+    m = one_slot.mod
+    nb._installer(m.INSTALLER_CARD | m.INSTALLER_NET | (2 << 8))
+    man = _c6_manifest(m, b"x", "http://x/c6.bin")
+    man["c6"]["hosted"] = hosted
+    cu, got = _c6_check(one_slot, man)
+    assert got == verdict
+    assert verdict == "offer" or "installer speaks 2" in cu.error
+
+
+def test_an_installer_without_a_host_holds_no_c6_image_back():
+    assert moy_ota_c6.installer_skew(1 | 2, "9.0.0") is None
+    assert moy_ota_c6.installer_skew(0, "") is None
+
+
 def test_a_baked_manifest_needs_the_blocks_own_signature(board):
     m = _c6_manifest(board.mod, b"x", "http://x/c6.bin")
     nb._c6(enabled=True)

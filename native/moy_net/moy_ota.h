@@ -362,13 +362,17 @@ int moy_table_read(uint32_t at, void *p, size_t n);
 // MOY_INSTALLER_CARD_BIN and _JSON), or, with no card, hands the installer
 // the manifest it fetched and judged (`manifest`), which the installer
 // fetches and writes itself where it speaks the network. speaks: what the
-// installed installer reads (MOY_INSTALLER_*), 0 where the board has none.
+// installed installer reads (MOY_INSTALLER_*), 0 where the board has none,
+// and over ESP-Hosted (a P4's C6) the major version of the host it carries,
+// MOY_INSTALLER_HOSTED(speaks): a C6 image of another major leaves that
+// installer without a network (device/moy_ota_c6.py refuses one).
 // boot: the installer checked whole and made the next boot's, the request
 // written first (NULL: none, and any older one forgotten); 0, or -errno.
 // forget: the request dropped, which the OS does once it runs, so a request
 // one boot did not finish is never taken up by a later one.
 #define MOY_INSTALLER_CARD 1
 #define MOY_INSTALLER_NET 2
+#define MOY_INSTALLER_HOSTED(speaks) (((speaks) >> 8) & 0xff)
 #define MOY_INSTALLER_NVS "moy_inst"
 #define MOY_INSTALLER_WANT "want"
 #define MOY_INSTALLER_CARD_BIN "update/new.bin"

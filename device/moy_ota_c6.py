@@ -12,6 +12,26 @@ except ImportError:              # a host tool
 from moy_ota import SINK_C6
 
 
+def installer_skew(speaks, hosted):
+    """Why a C6 image built on ESP-Hosted `hosted` (the manifest's "2.12.12")
+    is not offered where the installer reads `speaks` (moy_ota.h's
+    MOY_INSTALLER_HOSTED: the major of the ESP-Hosted host it carries), or
+    None. A slave of another major leaves an installer that installs over
+    the network without one; a release that moves the major updates the
+    installer first (native/moy_installer/README.md, the C6 on a P4)."""
+    have = (speaks >> 8) & 0xff
+    if not have:
+        return None
+    try:
+        major = int(str(hosted or "").split(".")[0])
+    except ValueError:
+        major = 0
+    if major != have:
+        return ("radio image on ESP-Hosted %s; the installer speaks %d"
+                % (hosted or "?", have))
+    return None
+
+
 class C6Updater:
     """The companion C6's firmware (the P4s), pumped by the same screen:
     check -> download, streamed into the radio's own inactive slot as it
@@ -67,6 +87,10 @@ class C6Updater:
         self.installed = self.shim_version()
         if self.installed is not None and self.installed >= want:
             return "uptodate"
+        why = installer_skew(u.installer(), c6.get("hosted"))
+        if why:
+            self.error = why
+            return "error"
         self.offer = c6
         return "offer"
 

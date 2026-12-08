@@ -40,6 +40,7 @@
 #define NVS_WANT "want"
 #define WIFI_JSON_MAX 4096
 #define JOIN_MS 20000
+#define JOIN_TRIES 2
 #define RESUMES 5
 #define AGENT "moybyte-installer/" MOY_INSTALLER_BOARD
 
@@ -254,23 +255,30 @@ int net_up(const char **why) {
         if (moy_json_get(e, ee, "password", &p, &pe) && moy_json_kind(p, pe) == MOY_JSON_STR) {
             moy_json_strcut(p, pe, (char *)wc.sta.password, sizeof(wc.sta.password) - 1);
         }
-        inst_log("joining %s", (const char *)wc.sta.ssid);
-        xEventGroupClearBits(s_ev, GOT_IP | LOST);
-        s_reason = 0;
-        if (esp_wifi_set_config(WIFI_IF_STA, &wc) != ESP_OK || esp_wifi_connect() != ESP_OK) {
-            *why = "the radio did not take the network";
-            continue;
+        // A join the network did not answer is made twice: a C6 just brought
+        // up over ESP-Hosted lost its first association (reason 8) on glass.
+        for (int t = 0; t < JOIN_TRIES; t++) {
+            inst_log("joining %s", (const char *)wc.sta.ssid);
+            xEventGroupClearBits(s_ev, GOT_IP | LOST);
+            s_reason = 0;
+            if (esp_wifi_set_config(WIFI_IF_STA, &wc) != ESP_OK || esp_wifi_connect() != ESP_OK) {
+                *why = "the radio did not take the network";
+                break;
+            }
+            EventBits_t b = xEventGroupWaitBits(s_ev, GOT_IP | LOST, pdTRUE, pdFALSE,
+                                                pdMS_TO_TICKS(JOIN_MS));
+            if (b & GOT_IP) {
+                s_up = true;
+                inst_log("joined %s", (const char *)wc.sta.ssid);
+                return 0;
+            }
+            esp_wifi_disconnect();
+            *why = (b & LOST) ? reason_text(s_reason) : "the saved network did not answer";
+            inst_log("join %s: %s (reason %d)", (const char *)wc.sta.ssid, *why, s_reason);
+            if (strcmp(*why, "the saved network did not answer") != 0) {
+                break;                      // a password or a network out of reach: once
+            }
         }
-        EventBits_t b = xEventGroupWaitBits(s_ev, GOT_IP | LOST, pdTRUE, pdFALSE,
-                                            pdMS_TO_TICKS(JOIN_MS));
-        if (b & GOT_IP) {
-            s_up = true;
-            inst_log("joined %s", (const char *)wc.sta.ssid);
-            return 0;
-        }
-        esp_wifi_disconnect();
-        *why = (b & LOST) ? reason_text(s_reason) : "the saved network did not answer";
-        inst_log("join %s: %s (reason %d)", (const char *)wc.sta.ssid, *why, s_reason);
     }
     return -1;
 }

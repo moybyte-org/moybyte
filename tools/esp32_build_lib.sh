@@ -1530,7 +1530,9 @@ moybyte_build_installer() {
     echo "${key}" > "${top}/sdkconfig.key"
   fi
   moybyte_phase installer
-  MOY_INSTALLER_GEN="${gen}" idf.py -C "${REPO_ROOT}/native/moy_installer/app" -B "${out}" \
+  # No component manager: the installer's components are ESP-IDF's and the
+  # ones in ${comp}, a P4's ESP-Hosted linked from the OS build's own.
+  MOY_INSTALLER_GEN="${gen}" IDF_COMPONENT_MANAGER=0 idf.py -C "${REPO_ROOT}/native/moy_installer/app" -B "${out}" \
     -DSDKCONFIG="${top}/sdkconfig" -DEXTRA_COMPONENT_DIRS="${comp}" build || exit 1
   cp "${out}/moy_installer.bin" "${DIST_DIR}/${stem}_installer.bin"
   # Into the cable image's factory, under the guard: it fits with its floor.

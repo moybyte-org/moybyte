@@ -979,6 +979,10 @@ int moy_installer_speaks(void) {
     if (strstr(d.version, " net") != NULL) {
         got |= MOY_INSTALLER_NET;
     }
+    const char *h = strstr(d.version, " hosted=");
+    if (h != NULL) {
+        got |= (atoi(h + 8) & 0xff) << 8;
+    }
     return got;
 }
 

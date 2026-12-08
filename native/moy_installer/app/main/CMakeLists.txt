@@ -20,6 +20,12 @@ if(MOY_INSTALLER_NET)
     list(APPEND defs MOY_INSTALLER_HAS_NET=1
          LFS2_NO_MALLOC LFS2_NO_DEBUG LFS2_NO_WARN LFS2_NO_ERROR LFS2_NO_ASSERT)
     list(APPEND reqs esp_wifi esp_netif esp_event lwip)
+    if(MOY_INSTALLER_NET STREQUAL "hosted")
+        # A P4's station is its C6's, over ESP-Hosted (the OS build's copies,
+        # tools/installer_build.py link_hosted).
+        list(APPEND reqs espressif__esp_hosted espressif__esp_wifi_remote)
+        list(APPEND defs MOY_INSTALLER_HOSTED=1)
+    endif()
 endif()
 if(MOY_INSTALLER_SCREEN)
     # The kernel's splash, taken whole: the screen the console boots to.

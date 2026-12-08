@@ -619,8 +619,9 @@ class OtaUpdater(SlotHealth):
         return m
 
     def installer(self):
-        """What the board's installer reads (INSTALLER_CARD | INSTALLER_NET),
-        0 where the board updates into a second slot."""
+        """What the board's installer reads (INSTALLER_CARD | INSTALLER_NET,
+        and the ESP-Hosted major its host speaks in bits 8-15), 0 where the
+        board updates into a second slot."""
         return moy_net.ota_installer()
 
     def _card_in(self):

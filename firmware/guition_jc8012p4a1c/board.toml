@@ -192,8 +192,10 @@ isr_iram = 1
 # with this board's image, over its own card bus and panel. `screen` is its
 # text screen's driver: the JD9365 over MIPI-DSI, landscape on its portrait
 # glass, drawn with the kernel's splash at the geometry mpconfigboard.h gives
-# the kernel's screens.
+# the kernel's screens. `net` is its network source with no card (`hosted`:
+# the C6 over ESP-Hosted, the host the OS carries).
 screen = "dsi"
+net = "hosted"
 # The installer's partition is written only by a cable: this much of it stays
 # free for what the installer may yet carry (its build's guard,
 # tools/installer_build.py place).
