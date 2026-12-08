@@ -777,6 +777,8 @@
   {"test": "tests/glass/test_perf.py::test_perf_boot_animation", "board": "cores3", "target": "glass:tests/glass/test_perf.py::test_perf_boot_animation"},
   {"test": "tests/glass/test_perf.py::test_perf_boot_animation", "board": "p4", "target": "glass:tests/glass/test_perf.py::test_perf_boot_animation"},
   {"test": "tests/glass/test_perf.py::test_perf_boot_animation", "board": "guition_p4", "target": "glass:tests/glass/test_perf.py::test_perf_boot_animation"},
-  {"test": "tests/glass/test_perf.py::test_perf_boot_animation", "board": "elecrow_p4", "target": "glass:tests/glass/test_perf.py::test_perf_boot_animation"}
+  {"test": "tests/glass/test_perf.py::test_perf_boot_animation", "board": "elecrow_p4", "target": "glass:tests/glass/test_perf.py::test_perf_boot_animation"},
+  {"test": "tests/glass/test_web.py::test_the_film_cart_plays_in_the_page_from_the_board_s_store", "board": "xiao_zero", "target": "glass:tests/glass/test_web.py::test_the_film_cart_plays_in_the_page_from_the_board_s_store"},
+  {"test": "tests/glass/test_web.py::test_the_film_cart_plays_in_the_page_from_the_board_s_store", "board": "c3_zero", "target": "glass:tests/glass/test_web.py::test_the_film_cart_plays_in_the_page_from_the_board_s_store"}
  ]
 }
