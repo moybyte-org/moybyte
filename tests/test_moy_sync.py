@@ -1051,6 +1051,30 @@ def test_a_theme_packages_fonts_and_sheets_cross_as_their_bytes(tmp_path):
     assert not moy_sync_watch.is_binary("dusk.moy/theme.json")
 
 
+def test_a_carts_data_and_image_pack_cross_as_their_bytes(tmp_path):
+    """A cart's data (`*.bin`, what its run reads, SPEC.md 9.1) and its image
+    pack (`*.moypak`, runtime/carts/moyimg.py) cross as bytes, in BINARY_PART
+    pieces past one, byte-equal; a module still stays home."""
+    from runtime.moyimg import encode_moyimg, pack_images
+    root = _store(tmp_path)
+    film = bytes((i * 151 + (i >> 9)) & 255 for i in range(70000))
+    pak = pack_images([("a%d" % k, encode_moyimg(3, 2, bytes([k + 1] * 6))) for k in range(40)])
+    (root / "hop.moy" / "film.bin").write_bytes(film)
+    (root / "hop.moy" / "images.moypak").write_bytes(pak)
+    (root / "hop.moy" / "main.wasm").write_bytes(b"\0asm\1\0\0\0\xff")
+    dst = tmp_path / "board"
+    dst.mkdir()
+    ops, _dirty = _push_all(root, dst)
+    parts = [o for o in ops if o["p"] == "hop.moy/film.bin"]
+    assert len(parts) > 2 and all("b" in o and len(o["b"]) <= PART_MAX for o in parts[:-1])
+    assert (dst / "hop.moy" / "film.bin").read_bytes() == film
+    assert (dst / "hop.moy" / "images.moypak").read_bytes() == pak
+    assert not (dst / "hop.moy" / "main.wasm").exists()
+    for name in ("film.bin", "pmem.bin", "a.moypak"):
+        assert moy_sync_watch.is_binary("hop.moy/" + name), name
+    assert not moy_sync_watch.is_binary(".bin") and not moy_sync_watch.is_binary("hop.moy/main.wasm")
+
+
 def test_a_big_cover_crosses_in_parts_each_its_own_base64(tmp_path):
     """A cover past one part (any RGB cover in stored blocks is) is sent
     BINARY_PART bytes at a time -- PART_MAX characters of base64, so every

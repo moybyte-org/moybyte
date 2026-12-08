@@ -1024,7 +1024,10 @@ and the four verbs reach the cart's own folder and what it wrote.
 
 The written files live in the cart's private folder (`apps/<id>/` beside the
 carts store, `runtime/carts/cart_files.py`), outside its own: an update keeps
-them and removing the cart removes them. A compiled cart holds the same verbs
+them and removing the cart removes them. A cart's own data that `read` reads
+is a `*.bin` file: that and its image pack are the binary files of a cart, with
+its cover, its recordings and its saves, that cross to a page a board serves
+(`runtime/carts/moy_sync.py`), so the cart plays there too. A compiled cart holds the same verbs
 in SPEC.md §16.12's form, over the same store.
 
 ### Moybyte-side verbs

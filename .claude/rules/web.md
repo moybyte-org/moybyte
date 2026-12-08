@@ -373,8 +373,9 @@ nor those docs will warn you about:
     only inside a user's gesture: the page opens it at once while the tap
     that asked is still active (`navigator.userActivation`), else at the
     player's next tap or key (page_core.html, THE ASKS).
-  - **The sweep cannot persist an install**: the wire carries text and covers,
-    never a module or a WAD. The keeper writes the folder and the record into
+  - **The sweep cannot persist an install**: the wire carries text, covers
+    and a cart's data and image pack (`moy_sync.BINARY_SUFFIXES`), never a
+    module or a WAD. The keeper writes the folder and the record into
     OPFS behind one marker file (`moy_store.commitInstall`), boot rolls an
     interrupted one forward or away before the store is read
     (`recoverInstalls`), and the watcher ADOPTS the landed folder instead of
@@ -402,8 +403,8 @@ nor those docs will warn you about:
   - **A hook's catch rethrows anything that is not an `Error`**: the VM's own
     longjmp unwinds as a JavaScript exception through the cart's frames, and
     swallowing it would strand MicroPython's nlr.
-  - **A page a board serves gets no `main.wasm`** (the wire carries text and
-    covers), so its scan leaves the board's compiled carts off its shelf
+  - **A page a board serves gets no `main.wasm`** (the wire carries text,
+    covers and a cart's `*.bin` data and `*.moypak` images, never a module), so its scan leaves the board's compiled carts off its shelf
     (`moy_carts.load`: no main, no cart); they play on the board.
   - **The site-mode sweep must pass a file it cannot carry by stat**
     (`moy_sync_watch.StoreWatcher`, crc None): when it re-read every binary file on
