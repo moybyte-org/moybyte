@@ -40,13 +40,19 @@ uint32_t moy_app_wasm_theme(int32_t *out, uint32_t have, char *name, uint32_t ca
 // moycore_run.h's: every input the engine takes from a Python app's
 // frame reaches a Lua or compiled app's through one of them
 // (tests/test_uitree_api_parity.py's input tests).
-_Static_assert(MOYCORE_UI_SNAP_BTN == SNAP_BTN && MOYCORE_UI_SNAP_BTNP == SNAP_BTNP
-               && MOYCORE_UI_SNAP_X == SNAP_TOUCH_X && MOYCORE_UI_SNAP_Y == SNAP_TOUCH_Y
-               && MOYCORE_UI_SNAP_PTR == SNAP_TOUCH_DOWN && MOYCORE_UI_SNAP_KEY == SNAP_KEY
-               && MOYCORE_UI_SNAP_FACE == SNAP_FACE && MOYCORE_UI_SNAP_ROOM_X == SNAP_ROOM_X
-               && MOYCORE_UI_SNAP_ROOM_H == SNAP_ROOM_H && MOYCORE_UI_SNAP_MODS == SNAP_MODS
-               && MOYCORE_UI_SNAP_KEY_PRESS == SNAP_KEY_PRESS
-               && MOYCORE_UI_SNAP_WHEEL_X == SNAP_WHEEL_X && MOYCORE_UI_SNAP_WHEEL_Y == SNAP_WHEEL_Y,
+_Static_assert((int)MOYCORE_UI_SNAP_BTN == (int)SNAP_BTN
+               && (int)MOYCORE_UI_SNAP_BTNP == (int)SNAP_BTNP
+               && (int)MOYCORE_UI_SNAP_X == (int)SNAP_TOUCH_X
+               && (int)MOYCORE_UI_SNAP_Y == (int)SNAP_TOUCH_Y
+               && (int)MOYCORE_UI_SNAP_PTR == (int)SNAP_TOUCH_DOWN
+               && (int)MOYCORE_UI_SNAP_KEY == (int)SNAP_KEY
+               && (int)MOYCORE_UI_SNAP_FACE == (int)SNAP_FACE
+               && (int)MOYCORE_UI_SNAP_ROOM_X == (int)SNAP_ROOM_X
+               && (int)MOYCORE_UI_SNAP_ROOM_H == (int)SNAP_ROOM_H
+               && (int)MOYCORE_UI_SNAP_MODS == (int)SNAP_MODS
+               && (int)MOYCORE_UI_SNAP_KEY_PRESS == (int)SNAP_KEY_PRESS
+               && (int)MOYCORE_UI_SNAP_WHEEL_X == (int)SNAP_WHEEL_X
+               && (int)MOYCORE_UI_SNAP_WHEEL_Y == (int)SNAP_WHEEL_Y,
                "moy_ui_run.h's snapshot slots are moycore_run.h's");
 
 // What every drawing row opens with: the RUN sink over the run's target, lent
