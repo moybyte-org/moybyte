@@ -214,8 +214,9 @@ compiles it.
 **A console that saves its own compiles** (`MOY_CODE_SAVE`, a board's
 `mpconfigboard.h`: the T-Deck's carries it, off; the spike of 2026-12-08,
 its numbers on issue 81)
-compiles a source cart at its first run, the Player's native rewrite as it
-always does, and saves the result as the
+compiles a source cart that has run once as it stands (a playtest the Editor
+starts never saves, so the dev loop burns no extent: `Player._saves_now`),
+the Player's native rewrite as it always does, and saves the result as the
 compiled copy beside main (`moy_code.compile`, `code_area.save_copy`), with
 the trailer the release writes; that run and every later one run the copy
 from the area, and an edit drops it as it drops the release's. Saving needs

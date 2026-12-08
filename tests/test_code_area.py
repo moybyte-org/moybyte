@@ -844,3 +844,22 @@ def test_a_copy_this_vm_cannot_load_runs_the_source(tmp_path, monkeypatch):
     again = moy_carts.load(str(cart))
     code_area.drop_copy(again)
     assert again.get("mpy") is None and not (cart / "main.mpy").exists()
+
+
+def test_a_source_saves_its_copy_on_its_second_launch_as_it_stands(tmp_path, monkeypatch):
+    """The dev loop burns no extent: a playtest never saves, and a source
+    saves on its second launch as it stands, so an edit between runs starts
+    the count again (`Player._saves_now`)."""
+    from runtime import code_area
+    from ws_helpers import build_ws
+    ws = build_ws(tmp_path)
+    monkeypatch.setattr(code_area, "_code", _Compiler())
+    pl = ws.run.player
+    cart = {"path": str(tmp_path / "x.moy")}
+    assert not pl._saves_now(cart, "a = 1\n")
+    assert pl._saves_now(cart, "a = 1\n")
+    assert not pl._saves_now(cart, "a = 2\n")
+    assert pl._saves_now(cart, "a = 2\n")
+    pl._playtest = True
+    assert not pl._saves_now(cart, "a = 2\n")
+    assert ws.system.dirty()                    # the count rides the launch's rows

@@ -214,6 +214,7 @@ from player_diag import PlayerDiag, _heap_stats, _moycore_sram
 from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
 import code_area as _code_area          # a compiled Python cart's code (#81)
 from crash_guard import proof as _guard_proof
+from binascii import crc32 as _crc32
 import moy_carts as _carts
 
 
@@ -287,6 +288,7 @@ class Player(PlayerDiag):
         self.deaf = False
         self._deaf_ns = None          # (ns, btn, btnp) the deafness took
         self.quit_asked = False
+        self._playtest = False        # this run is the Editor's Play (start)
         self.ns = None
         self.update = None
         self.draw = None
@@ -985,6 +987,7 @@ class Player(PlayerDiag):
         notice said over its first frames."""
         ws = self.ws
         self._run_seq += 1
+        self._playtest = playtest
         over, self.config_over = self.config_over, None
         t0 = _ticks_ms()
         # Heap stats only in measurement mode: each _heap_stats() is two full
@@ -1124,7 +1127,7 @@ class Player(PlayerDiag):
         self._native_ins = None
         if not mpy and src is None:
             src = _carts.source_text(cart)
-        if not mpy and src is not None and _code_area.saves():
+        if not mpy and src is not None and self._saves_now(cart, src):
             mpy = self._save_copy(project, src, ns)
         if mpy:
             code, t_compile_native, _ckey, _csig = None, 0, None, None
@@ -1727,6 +1730,31 @@ class Player(PlayerDiag):
                       % (project.cart.get("title") or _ckey, self._native_fail))
         t_compile_native = _ticks_diff(_ticks_ms(), t3)
         return code, t_compile_native, _ckey, _csig
+
+    _SEEN_CAP = 24          # the sources `_saves_now` remembers
+
+    def _saves_now(self, cart, src):
+        """Whether this run saves its compiled copy (`_save_copy`). Never a
+        playtest the Editor started, and a source only on its second launch
+        as it stands: the first records it (the `code_seen` row, unwritten
+        until the launch's rows are), so a cart in the dev loop, whose source
+        changes between runs, burns no extent; one that settled saves once."""
+        if self._playtest or not _code_area.saves() or not cart.get("path"):
+            return False
+        rows = self.ws.system
+        seen = rows.get("code_seen", None)
+        seen = seen if type(seen) is dict else {}
+        mark = "%x-%08x" % (len(src), _crc32(src.encode()) & 0xFFFFFFFF)
+        if seen.get(cart["path"]) == mark:
+            return True
+        seen[cart["path"]] = mark
+        while len(seen) > self._SEEN_CAP:
+            for k in seen:
+                if k != cart["path"]:
+                    del seen[k]
+                    break
+        rows.set("code_seen", seen, persist=False)
+        return False
 
     def _save_copy(self, project, src, ns):
         """A source run on a console that saves its compiles (#81 spike,
