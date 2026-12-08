@@ -96,7 +96,10 @@ paint nothing it decodes, one a tick, each atlas some frame draws within
 HORIZON seconds, while those still to be drawn hold under LIVE_PX (within SOON
 whatever they hold), drawing a pixel of every one still to be drawn first so
 the decode gives back only pixels no frame ahead draws; and in the same ticks
-it reads the next shot's head and its draw lists, one a tick. Every atlas is
+it unpacks the draw lists of the shot on screen it has not yet, then reads the
+next shot's head and its draw lists, one a tick (a list still packed when its
+frame comes is unpacked by the tick that paints it, never all at the cut).
+Every atlas is
 ATLAS_W by ATLAS_PX: what one tick decodes, and one size whose decoded bytes
 (w * h + 1) are a size class's lower bound in ESP-IDF's heap (TLSF), whose
 good fit rounds a request up past its own class: a block of any other size
@@ -971,7 +974,7 @@ local LZ_MIN = @LZ_MIN@
 local sunpack, sbyte, ssub, tconcat = string.unpack, string.byte, string.sub, table.concat
 local IMG = {}
 local P, Psspr, Prect, Prectb, Pline, Pcirc, Pcls, Pclip, Pfillp, T, Tsspr
-local EF, EL, NOFILM = {}, {}, false
+local CX, EF, EL, NOFILM = nil, {}, {}, false
 local si, N, NE, SF, F, G, shown, work = 0, 0, 0, 0, 0, 0, 0, 0
 local T0, LOOP, loops = nil, 0, 0
 local drawn, dsum, dmax, psum, pmax, last, seen, lost = 0, 0, 0, 0, 0, nil, -1, 0
@@ -1075,7 +1078,8 @@ end
 -- the film ahead made ready in ticks that paint nothing, until a tick has
 -- spent AHEAD_MS (one step at least): each atlas drawn within HORIZON frames
 -- while the live ones hold under LIVE_PX pixels (within SOON frames whatever
--- they hold), one a step, and the next shot's head and lists, one a step
+-- they hold), one a step, and the lists of the shot on screen not unpacked
+-- yet, then the next shot's head and lists, one a step
 local function ahead()
   local t0, t = time(), 0
   repeat
@@ -1086,7 +1090,9 @@ local function ahead()
       t = time()
       if t - s > amax then amax = t - s end
     else
-      if not NX then
+      if #CX.L < #CX.N then
+        list(CX, #CX.L + 1)
+      elseif not NX then
         NX = head(si % #SHOTS + 1)
       elseif #NX.L < #NX.N then
         list(NX, #NX.L + 1)
@@ -1155,8 +1161,9 @@ local function paint(e)
   end
 end
 
--- the cut: shot k's head and lists (read ahead) kept as they are; its first
--- draw list painted whole
+-- the cut: shot k's head and the lists read ahead kept as they are, and its
+-- first list unpacked when it was not (the rest are unpacked ahead of their
+-- frames, or by the tick that paints them)
 local function cut(k)
   local t0 = time()
   if si > 0 then keep(si) end
@@ -1170,8 +1177,8 @@ local function cut(k)
   end
   si = k
   local x = NX or head(k)
-  for e = #x.L + 1, #x.N do list(x, e) end
-  EF, EL, NE, NX = x.F, x.L, #x.N, nil
+  if #x.L == 0 then list(x, 1) end
+  CX, EF, EL, NE, NX = x, x.F, x.L, #x.N, nil
   N = SHOTS[k][4]
   local t1 = time()
   local b = STATS * k
@@ -1241,6 +1248,7 @@ function _update()
     local t0 = time()
     repeat
       shown = shown + 1
+      while #EL < shown do list(CX, #EL + 1) end
       paint(shown)
     until shown >= NE or EF[shown + 1] > f
     work = work + time() - t0
