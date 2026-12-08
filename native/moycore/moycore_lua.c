@@ -824,7 +824,7 @@ static void put_err(char *err, size_t n, const char *msg)
 
 // -- the cart's layers, paint images and scenes, in C (native/moy_play/moy_play.h) --
 //
-// __layer_new, __layer_spr_img and __image_handle, which the handles prelude
+// __layer_new and __image_handle, which the handles prelude
 // (runtime/run/lua_ext.py's PRELUDE_HANDLES) captures, and the scene natives
 // (moycore_scene.h): a layer's pixels and a paint image's indices are the
 // run's, so none of them crosses into Python.
@@ -1343,42 +1343,93 @@ int moycore_lua_layer(int i, moy_pixel **pix, int *w, int *h)
     return 0;
 }
 
-static lua_Integer trunc_arg(lua_State *L, int i)
+// A paint image drawn by the screen's own spr and sspr (docs/moy_cart_api.md,
+// "Images"): libmoy's verbs are wrapped once, at the open, by C functions
+// that take an image -- the prelude's `{ __img = handle }` -- as the first
+// argument and hand every other call to libmoy's function unchanged, its
+// stack untouched. The image is drawn by libmoy's moy_bitmap_sspr onto the
+// console's current canvas, so a layer method (moycore_layers.h, which points
+// the console at the layer for the call) draws it onto the layer under the
+// layer's own camera, clip, pal and palt.
+static lua_CFunction g_spr_c, g_sspr_c;   // libmoy's own, the same in every VM
+
+static const mc_image_t *arg_image(lua_State *L)
 {
-    lua_Number v = luaL_optnumber(L, i, 0);
-    if (!(v == v) || v > (lua_Number)1e9f || v < (lua_Number)-1e9f)
-        return luaL_error(L, "spr: the position is not a number");
-    return (lua_Integer)v;           // toward zero, as int()
+    const mc_image_t *im;
+    lua_getfield(L, 1, "__img");
+    im = lua_isinteger(L, -1) ? image_row(lua_tointeger(L, -1)) : NULL;
+    lua_pop(L, 1);
+    return im && im->pix ? im : NULL;
 }
 
-// __layer_spr_img(layer, image, x, y): the paint image placed opaquely on the
-// layer at (x, y), clipped to it -- the console canvas's paint-image path
-// (an identity palette, no camera: the layer's own draw state is libmoy's).
-static int l_layer_spr_img(lua_State *L)
+static int arg_int(lua_State *L, int i, int dflt)
 {
-    lua_Integer li = luaL_checkinteger(L, 1), ii = luaL_checkinteger(L, 2);
-    lua_Integer x = trunc_arg(L, 3), y = trunc_arg(L, 4);
-    const mc_image_t *im = image_row(ii);
-    if (li < 0 || li >= g_nlay || im == NULL || !im->pix) return 0;
-    const mc_layer_t *ly = &g_lay[li];
-    for (uint32_t row = 0; row < im->h; row++) {
-        lua_Integer ty = y + (lua_Integer)row;
-        if (ty < 0 || ty >= ly->h) continue;
-        const uint8_t *src = im->pix + (size_t)row * im->w;
-        moy_pixel *dst = ly->pix + (size_t)ty * (size_t)ly->w;
-        for (uint32_t col = 0; col < im->w; col++) {
-            lua_Integer tx = x + (lua_Integer)col;
-            if (tx < 0 || tx >= ly->w) continue;
-            uint8_t p = src[col];
-            if (p >= MOY_PALETTE) continue;          // past the palette: skipped
-#ifdef MOY_PIXEL_RGB565
-            dst[tx] = RUN.c.canvas.wire[p];
-#else
-            dst[tx] = (moy_pixel)p;
-#endif
-        }
-    }
+    lua_Number v;
+    if (lua_isnoneornil(L, i)) return dflt;
+    v = luaL_checknumber(L, i);
+    if (!(v == v) || v > (lua_Number)1e9f || v < (lua_Number)-1e9f)
+        return luaL_error(L, "image: argument %d is not a number", i);
+    return (int)v;                       // toward zero, as int()
+}
+
+static void image_draw(lua_State *L, const mc_image_t *im, int sx, int sy, int sw,
+                       int sh, int dx, int dy, int dw, int dh, int ck, int flip)
+{
+    moy_canvas *c = RUN.c.con.canvas;     // the screen's, or a layer method's
+    moy_bitmap b;
+    (void)L;
+    if (c == NULL) return;
+    b.pix = im->pix;
+    b.w = (int)im->w;
+    b.h = (int)im->h;
+    moy_bitmap_sspr(c, &b, sx, sy, sw, sh, dx, dy, dw, dh, ck, flip);
+}
+
+// spr(image, x, y): the whole picture at x, y. A tile number is libmoy's spr.
+static int l_spr_img(lua_State *L)
+{
+    const mc_image_t *im;
+    if (lua_type(L, 1) != LUA_TTABLE) return g_spr_c(L);
+    if (lua_gettop(L) > 3)
+        return luaL_error(L, "spr: an image takes x and y alone; "
+                             "sspr(image, ...) keys, flips and scales it");
+    im = arg_image(L);
+    if (im)
+        image_draw(L, im, 0, 0, (int)im->w, (int)im->h, arg_int(L, 2, 0), arg_int(L, 3, 0),
+                   (int)im->w, (int)im->h, -1, 0);
     return 0;
+}
+
+// sspr(image, sx, sy, sw, sh, dx, dy[, dw, dh, colorkey, flip]): sspr's
+// stretch sampled from the picture. Sheet coordinates are libmoy's sspr.
+static int l_sspr_img(lua_State *L)
+{
+    const mc_image_t *im;
+    int sw, sh;
+    if (lua_type(L, 1) != LUA_TTABLE) return g_sspr_c(L);
+    im = arg_image(L);
+    if (!im) return 0;
+    sw = arg_int(L, 4, 0);
+    sh = arg_int(L, 5, 0);
+    image_draw(L, im, arg_int(L, 2, 0), arg_int(L, 3, 0), sw, sh,
+               arg_int(L, 6, 0), arg_int(L, 7, 0), arg_int(L, 8, sw), arg_int(L, 9, sh),
+               arg_int(L, 10, -1), arg_int(L, 11, 0));
+    return 0;
+}
+
+// Wrap the global `name` (libmoy's C function) with `fn`, keeping libmoy's in
+// `*keep`. A global that is not a C function (a cart prelude that replaced
+// it) is left as it stands.
+static void wrap_verb(lua_State *L, const char *name, lua_CFunction fn, lua_CFunction *keep)
+{
+    lua_CFunction f;
+    lua_getglobal(L, name);
+    f = lua_tocfunction(L, -1);
+    lua_pop(L, 1);
+    if (f == NULL || f == fn) return;
+    *keep = f;
+    lua_pushcfunction(L, fn);
+    lua_setglobal(L, name);
 }
 
 static void media_open(lua_State *L)
@@ -1387,8 +1438,8 @@ static void media_open(lua_State *L)
     lua_setglobal(L, "__image_handle");
     lua_pushcfunction(L, l_layer_new);
     lua_setglobal(L, "__layer_new");
-    lua_pushcfunction(L, l_layer_spr_img);
-    lua_setglobal(L, "__layer_spr_img");
+    wrap_verb(L, "spr", l_spr_img, &g_spr_c);
+    wrap_verb(L, "sspr", l_sspr_img, &g_sspr_c);
     if (g_scenes == NULL) g_scenes = (moycore_scenes_t *)media_alloc(sizeof(*g_scenes));
     moycore_scene_open(L, g_scenes);
 }

@@ -255,6 +255,11 @@ void mg_sspr(uint16_t *dst, size_t cap, int dw,
              int sx, int sy, int sw, int sh, int dx, int dy, int ddw, int ddh,
              int ck, int flip, const uint16_t *lut, const uint8_t *palt,
              int cam_x, int cam_y, int cx0, int cy0, int cx1, int cy1);
+void mg_image(uint16_t *dst, size_t cap, int dw,
+              const uint8_t *pix, size_t pix_len, int pw, int ph,
+              int sx, int sy, int sw, int sh, int dx, int dy, int ddw, int ddh,
+              int ck, int ck2, int flip, const uint16_t *lut, const uint8_t *palt,
+              int cam_x, int cam_y, int cx0, int cy0, int cx1, int cy1);
 /* u/v/du/dv are 16.16 fixed point. */
 void mg_tline(uint16_t *dst, size_t cap, int dw,
               const uint8_t *cells, size_t cells_len, int mw, int mh,

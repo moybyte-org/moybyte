@@ -32,6 +32,12 @@
 //                                              camera, clip, pal and palt; an
 //                                              index past the palette is not
 //                                              drawn
+//     image_sspr(h, sx, sy, sw, sh, dx, dy,    its sw x sh region at sx, sy
+//                dw, dh, colorkey, flip)       stretched to dw x dh at dx, dy
+//                                              as sspr stretches the sheet,
+//                                              colorkey transparent (-1 none)
+//                                              and flip as spr's; a sample past
+//                                              the image draws nothing
 //   moybyte.prefs
 //     get(key, key_n, json, cap) -> i32        the value of `key` as JSON text:
 //                                              its length, -8 (ABSENT) for a
@@ -148,14 +154,17 @@ static int32_t mx_image_size(void *e, int32_t h)
     return (int32_t)((w & 0xFFFFu) << 16 | (ht & 0xFFFFu));
 }
 
-// The canvas Image path (moycore_scene.h's mcs_blit at scale 1): an index
-// past the palette and a palt-transparent one skipped, the rest through the
-// target's draw-time store, camera and clip applied.
-static void mx_image_spr(void *e, int32_t h, int32_t x, int32_t y)
+// libmoy's moy_bitmap_sspr, as a Python and a Lua cart's sspr(image, ...)
+// draw: through the target's store, palt, camera and clip; image_spr is its
+// whole picture at 1:1.
+static void mx_image_draw(void *e, int32_t h, int32_t sx, int32_t sy, int32_t sw,
+                          int32_t sh, int32_t dx, int32_t dy, int32_t dw, int32_t dh,
+                          int32_t ck, int32_t flip, int whole)
 {
     moy_wasm *w = mx_bound(e);
     uint32_t iw = 0, ih = 0;
     const uint8_t *pix = w ? moycore_image_pix(h, &iw, &ih) : NULL;
+    moy_bitmap b;
     if (pix == NULL) return;
 #ifndef MOY_WASM_JS
     // A frame the screen lacks is written first (a JavaScript engine's
@@ -168,20 +177,26 @@ static void mx_image_spr(void *e, int32_t h, int32_t x, int32_t y)
         moy_wasm_settle(w);
     }
 #endif
-    moy_canvas *c = w->target;
-    int64_t x0 = (int64_t)x - c->cam_x, y0 = (int64_t)y - c->cam_y;
-    for (uint32_t sy = 0; sy < ih; sy++) {
-        int64_t ty = y0 + sy;
-        if (ty < c->clip_y0 || ty >= c->clip_y1) continue;
-        const uint8_t *src = pix + (size_t)sy * iw;
-        moy_pixel *row = c->pix + (size_t)ty * (size_t)c->w;
-        for (uint32_t sx = 0; sx < iw; sx++) {
-            int64_t tx = x0 + sx;
-            uint8_t p = src[sx];
-            if (tx < c->clip_x0 || tx >= c->clip_x1 || p >= MOY_PALETTE || c->palt[p]) continue;
-            row[tx] = c->store[p];
-        }
+    b.pix = pix;
+    b.w = (int)iw;
+    b.h = (int)ih;
+    if (whole) {
+        sw = dw = (int32_t)iw;
+        sh = dh = (int32_t)ih;
     }
+    moy_bitmap_sspr(w->target, &b, sx, sy, sw, sh, dx, dy, dw, dh, ck, flip);
+}
+
+static void mx_image_spr(void *e, int32_t h, int32_t x, int32_t y)
+{
+    mx_image_draw(e, h, 0, 0, 0, 0, x, y, 0, 0, -1, 0, 1);
+}
+
+static void mx_image_sspr(void *e, int32_t h, int32_t sx, int32_t sy, int32_t sw,
+                          int32_t sh, int32_t dx, int32_t dy, int32_t dw, int32_t dh,
+                          int32_t ck, int32_t flip)
+{
+    mx_image_draw(e, h, sx, sy, sw, sh, dx, dy, dw, dh, ck, flip, 0);
 }
 
 // -- moybyte.prefs ------------------------------------------------------------
@@ -233,6 +248,7 @@ static const NativeSymbol MX_IMAGES[] = {
     { "image", (void *)mx_image, "(*~)i", NULL },
     { "image_size", (void *)mx_image_size, "(i)i", NULL },
     { "image_spr", (void *)mx_image_spr, "(iii)", NULL },
+    { "image_sspr", (void *)mx_image_sspr, "(iiiiiiiiiii)", NULL },
 };
 
 static const NativeSymbol MX_PREFS[] = {

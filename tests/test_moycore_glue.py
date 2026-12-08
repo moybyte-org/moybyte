@@ -1029,7 +1029,7 @@ def test_every_handle_the_prelude_consumes_is_registered(w):
     # hl_new, never registered.
     fields = {"__id", "__img", "__c", "__e", "__index", "__moybyte_event", "__net_msg"}
     natives = {"__layer_canvas", "__layer_verb", "__layer_blit",
-               "__layer_new", "__layer_spr_img", "__image_handle",
+               "__layer_new", "__image_handle",
                "__scene_names", "__scene_rows", "__draw_scene"}
     wanted = set(re.findall(r"__\w+", PRELUDE_HANDLES)) - fields - natives
     gated = {n for n in wanted
@@ -1093,7 +1093,7 @@ def test_the_paint_images_go_to_the_run_before_the_prelude(w):
     assert ("image_put", "bg", "text-of-bg") in w.core.calls
     verbs = w.core.verbs()
     assert verbs.index("image_put") < verbs.index("exec")
-    for name in ("__layer_new", "__layer_spr_img", "__image_handle"):
+    for name in ("__layer_new", "__image_handle"):
         assert name not in w.core.registered, name
 
 

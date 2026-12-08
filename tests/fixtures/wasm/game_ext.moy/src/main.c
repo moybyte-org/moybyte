@@ -24,7 +24,8 @@
 //   29  touch(1)'s x, -1 when slot 1 is empty   30  its y
 //   31  its tapped + 2 * held
 // It draws main's actors as 8x8 squares (colour 8), the paint image at
-// (100, 100) and, while a pointer is down, a square at it (colour 11).
+// (100, 100), the image again at (120, 100) twice its size, mirrored across
+// and colour 2 keyed (image_sspr), and, while a pointer is down, a square at it (colour 11).
 // tests/test_wasm_game_ext.py and tests/test_web_wasm_e2e.py drive it.
 
 #include <stdint.h>
@@ -133,6 +134,7 @@ EXPORT(_draw) void draw(void) {
         rect(main_rows[i].x, main_rows[i].y, 8, 8, 8);
     }
     image_spr(dot, 100, 100);
+    image_sspr(dot, 0, 0, 4, 2, 120, 100, 8, 4, 2, 1);
     if (ptr[0] || ptr[1]) {
         rect(ptr[0] - 2, ptr[1] - 2, 5, 5, 11);
     }

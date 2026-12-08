@@ -217,8 +217,7 @@ class _Rgb888Lut(dict):
     safe: a word no palette index produced still has to become a colour.
 
     That happens for pixels this canvas did not resolve through the palette --
-    a sprite variant whose bake nudged a pixel off `_RGB_KEY` (device_canvas
-    `_cache_rgb`), or anything blitted in as raw 565. Bit-expanding 5/6/5 to
+    anything blitted in as raw 565. Bit-expanding 5/6/5 to
     8/8/8 is the RIGHT answer for exactly those and the WRONG answer for
     everything else, which is why it lives down here in the fallback and not in
     the main path: MOY64 is not a bit-expansion of its own 565 form (only 1 of

@@ -301,7 +301,7 @@ static MP_DEFINE_CONST_FUN_OBJ_2(mod_register_obj, mod_register);
 
 // image_put(name, text) -- a paint image's .moyimg text for the run's
 // image(name), copied into C (moycore_lua.h); the cart's layers and images
-// are then the run's own, and __layer_new, __layer_spr_img and
+// are then the run's own, and __layer_new, the image spr and sspr and
 // __image_handle never cross into Python. Before the load: a Lua run's, or
 // a compiled run's (run_begin with vm=False) before wasm_open, for its
 // moybyte.images imports (moycore_wasm_ext.h).

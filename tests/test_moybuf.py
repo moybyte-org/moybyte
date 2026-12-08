@@ -128,13 +128,10 @@ def test_free_cover_img_is_alias_safe(tmp_path, monkeypatch):
     from runtime.cover_cache import _CoverImage
     ws, tr = _tracked_ws(tmp_path, monkeypatch)
     img = _CoverImage(4, 3, tr.take(b"\x01" * 12))
-    img._rgb_i = tr.alloc(24)
-    rgb = tr.alloc(24)
-    img._rgb = rgb
-    img._rgb_variants = {(1, 0, 0): (rgb, 4, 3)}   # ALIASES the hot slot
+    img._rgb_i = img.pix                  # ALIASES the pixels
     ws.covers._free_img(img)              # a double free would raise (tracker)
     assert tr.live == {}
-    assert img.pix is None and img._rgb is None and img._rgb_i is None
+    assert img.pix is None and img._rgb_i is None
 
 
 def test_moybuf_host_fallback_is_transparent():
