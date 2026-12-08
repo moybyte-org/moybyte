@@ -7225,6 +7225,17 @@ class AnimaticAudio {
     // The sound: every cue's film time and label, and the whole mix rendered offline (a mono AudioBuffer)
     cues: () => audio.events.map((e) => ({ t: e.t, label: e.label || "" })),
     renderMix: (sampleRate) => AnimaticAudio.render(sampleRate),
+    // Every sound the mix makes, as the call that makes it: its cue's film time and label, the voice (tone,
+    // noise, hum, chip, chime, or stop for a stopAll) and the voice's arguments
+    voices: () => {
+      const a = new AnimaticAudio(), out = [];
+      let cue = null;
+      for (const v of ["tone", "noise", "hum", "chip", "chime", "stopAll"]) {
+        a[v] = (...args) => out.push({ t: cue.t, label: cue.label || "", voice: v === "stopAll" ? "stop" : v, args });
+      }
+      for (const e of a.events) { cue = e; a.clock = e.t; e.fn(); }
+      return out;
+    },
   };
 
   // -------------------------------------------------------------------------

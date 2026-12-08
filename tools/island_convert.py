@@ -27,7 +27,10 @@ the ordered things composed into each of its surfaces. This writes, into OUT:
                            TINT), mask (where a tint applies, --tint).
   scene.json               per shot, its frames as draw lists, each held for
                            `hold` frames at `fps`; the colour tables the ops
-                           name (`pals`); the sound's cues.
+                           name (`pals`); the sound's cues, and its voices
+                           (each sound the mix makes, as the call that
+                           makes it: MOY_SCENE.voices()), per shot from its
+                           start.
 
 A draw list is a list of ops, each on surface `s` (0 is the frame; the others
 are buffers a `surf` op carries onto another surface):
@@ -115,9 +118,9 @@ for (const [shot, t] of reqs) {
 }
 fs.closeSync(fd);
 for (const L of S.drawListLayers()) out({ image: L.id, kind: L.kind, w: L.w, h: L.h, data: b64(L.data) });
-let cues = [];
-try { cues = S.cues(); } catch (e) { cues = null; }
-out({ surfaces: S.drawListSurfaces(), pals: S.drawListPals(), cues, palette: window.MOY_ISLAND_BUNDLE.moy64 });
+let cues = [], voices = [];
+try { cues = S.cues(); voices = S.voices(); } catch (e) { cues = voices = null; }
+out({ surfaces: S.drawListSurfaces(), pals: S.drawListPals(), cues, voices, palette: window.MOY_ISLAND_BUNDLE.moy64 });
 """
 
 
@@ -161,6 +164,7 @@ class Trace:
                 self.surfaces = {s["id"]: (s["w"], s["h"]) for s in o["surfaces"]}
                 self.pals = o["pals"]
                 self.cues = o["cues"]
+                self.voices = o["voices"]
                 self.palette = o["palette"]
         assert len(self.frames) == len(reqs) == len(pixels)
         self.w, self.h = self.surfaces[0]
@@ -883,8 +887,9 @@ def scene(tr):
                 frames.append({"hold": 1, "cut": f["cut"], "ops": ops})
             k += 1
         end = start + float(length)
-        cues = [dict(c, t=round(c["t"] - start, 4)) for c in (tr.cues or []) if start - 1e-6 <= c["t"] < end - 1e-6]
-        shots.append({"id": sid, "len": float(length), "frames": frames, "cues": cues})
+        cues, voices = ([dict(c, t=round(c["t"] - start, 4)) for c in (got or []) if start - 1e-6 <= c["t"] < end - 1e-6]
+                        for got in (tr.cues, tr.voices))
+        shots.append({"id": sid, "len": float(length), "frames": frames, "cues": cues, "voices": voices})
         start = end
     if not SCREEN_DITHER:
         _pin_dither(shots, images)
