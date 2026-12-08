@@ -1,0 +1,146 @@
+# The code area (2026-12, #81)
+
+Installed code runs in place from flash on every board (owner, 2026-11-24 and
+2026-12-04): Python's bytecode, Lua's precompiled chunks, C modules and
+compiled carts' AOT code. One area and one install-time writer serve all
+four; PSRAM loading stays for the dev loop (#73). This document is the design;
+issue 81 holds the measurements and what is open. The Python tier on the
+consoles is built (`native/moy_store/moy_code.h`, `runtime/carts/code_area.py`);
+Lua, C and AOT take the same area next, in the owner's order.
+
+## 1. Where it sits: one partition, LittleFS at the front
+
+The internal store is LittleFS straight on the "vfs" partition, which the
+kernel maps whole for its reads (`native/moy_store/moy_kvfs.c`). A LittleFS
+file is a chain of blocks and can never run in place, so code lives beside
+it, past the blocks LittleFS owns:
+
+- **A new store's LittleFS stops short of the partition's end** by the
+  board's `[store] code_kib` (board.toml; the kernel's format, and the
+  website's install image, `tools/store_image.py`). The blocks past it are
+  the code area. The mount reads LittleFS's block count from its superblock.
+- **LittleFS grows over the area and never gives a block back.** A littlefs
+  call that runs out of room (NOSPC) has the area give LittleFS a step of its
+  free bottom (`lfs2_fs_grow`, a superblock commit) and is made again
+  (`moy_code_room`, `MOY_LFS_ROOM`); a write that ran out part-way goes on
+  from where it stopped. Data wins over code: an extent on the boundary that
+  no running cart pins is dropped for LittleFS, since its cart's folder still
+  holds the code. A pinned one stops the growth.
+- **Code fills from the back**, in extents of whole 4 KB sectors. The two
+  meet in the middle. The store reports every block no extent holds
+  (`statvfs`, `moy_vol_room`), so a user sees the same storage as before.
+- **The mapping is the store's own.** The partition is already mapped for
+  LittleFS's reads, so the area costs no MMU pages and its bytes are
+  addressable at once; the SPI flash driver invalidates what a program or an
+  erase touches.
+
+**Why not a fixed partition.** A table change moves every offset and needs a
+cable flash on every board, and a fixed split is a guess that is wrong both
+ways: a T-Deck with no card fills its store with the seed set and the browser
+console's add-on, and a board with a card leaves its store nearly empty. The
+shared partition needs no table change; the area simply exists on a store the
+new kernel formatted.
+
+**What a store from an older image has.** Its LittleFS fills the partition,
+so it has no area, and every compiled cart runs from RAM (section 4). The area
+appears when the store is made new: a cable flash that erases it, or the
+website's install. Whether an image that moves the shell's apps out of the
+firmware should ask such a board for a cable install (#86 step 6) is the
+owner's call, on issue 81.
+
+**The 32 MB Waveshare P4.** The cache reaches only the first 16 MB of flash
+and its store sits past it, unmapped (`moy_kvfs.c` reads it uncached), so the
+same code finds no area there (`moy_code_area` is false). It needs a region
+inside the window, ahead of the store: a table change on that board alone.
+
+## 2. An extent, and the one writer
+
+`moy_code.h` is the format's one copy. An extent is a 128-byte header at its
+first sector (its kind, its length, the payload's size, an install sequence,
+a signature, the cart's identity, a CRC over all of it), two words after it
+and the payload at 256. NOR flash takes a program from erased (all ones)
+without an erase, so the two words are written later, once each: COMMIT when
+the payload and header are down, DEAD when it is dropped. There is no index:
+the area is its headers, walked from the boundary up.
+
+`moy_code_put` is the one writer, under the store's lock: the highest free run
+that fits, erased, the payload, the header, the commit. A put cut short leaves
+free space, never an extent. A drop programs DEAD. A pin (a running cart's)
+keeps an extent's sectors from both a later put and LittleFS's growth, dead or
+alive. The writes stop the cache on both cores, as every store write to
+internal flash does: the writer drains the panel feeder first (`kv_quiet`).
+
+**When it writes.** At install, and at a compiled cart's start when its code
+is not there yet (a cart copied in by a path that did not install it, or one
+whose extent LittleFS took): the start writes it and runs it. An update writes
+a new extent beside the running one, never over it, and drops the old once it
+is down; the old one's sectors stay pinned until its run ends. A full area
+drops the oldest unpinned extents until the new one fits; when nothing is left
+to drop, the cart runs from RAM. Removing a cart drops its extents
+(`code_area.forget`); one a removal path missed is found by nobody and taken
+by the next put that needs the room.
+
+## 3. Python
+
+**A compiled Python cart** names `main.mpy` as its main
+(`moy_carts.is_compiled`, `moy_cat.c`), as a wasm cart names its module: the
+pinned MicroPython's bytecode, the same on every chip. `tools/mpy_cart.py`
+makes one from a source cart. It carries no source unless asked to (`--src`
+keeps it under `src/`, to read), because a compiled cart's `src/` is read
+whole into RAM with the cart.
+
+**Who compiles it.** The release compiles the official carts and the store a
+published one, as for Lua (owner, 2026-12-07, question 2), with the same pin's
+mpy-cross. Python is sealed by nothing (`docs/os_2026-11.md` §4): a crafted
+`.mpy` can do no more than a `.py` already can, so the board takes bytecode
+from any source its consent covers, and needs no signature of its own for
+this tier. A user's own cart in the dev loop is source and runs from source,
+compiled in RAM as it always was; publishing it through the store is what
+compiles it.
+
+**What is stored.** One extent a cart: a ROMFS image (MicroPython's
+`extmod/vfs_rom.c` format, `code_area.romfs`) of its `.mpy` files, filed under
+the cart's id and a signature of the files' names, sizes and times and the
+cart's version. Stock ROMFS is one immutable image in a partition named
+`romfs`, which cannot take a cart's install or removal on its own; each extent
+is its own image instead, which `vfs.VfsRom` mounts from any buffer.
+
+**How it runs.** The Player hands a compiled cart to `code_area.run`, which
+finds its extent (writing it first where it is missing), pins it, opens
+`main.mpy` in the extent's image and runs it with the cart's namespace as its
+globals (`moy_code.run`). MicroPython's loader reads an `.mpy` whose bytes are
+mapped (`MICROPY_VFS_ROM`, a board's `mpconfigboard.h`) in place, as frozen
+code is read: the bytecode, its constant strings and the names it interns
+stay in flash, and only the function objects and what the code builds take
+the heap. The run's end unpins it. A board that declares an area and lacks
+`MICROPY_VFS_ROM` would copy every cart in silently;
+`tests/test_code_area.py` fails it.
+
+**What is not built yet.** A cart's own modules (`lib/*.mpy`, the app carts
+of `docs/store_seeding_2026-12.md` §4.1) go into the same image; their import
+mounts it (`vfs.mount(VfsRom(view), ...)`) on `sys.path` for the run.
+Machine code (`@micropython.native`, which the Player applies to a source
+cart's functions) is not run in place: a compiled cart is bytecode, and
+native code in place is the C tier's relocation (section 5).
+
+## 4. When the area cannot hold it
+
+The cart's `main.mpy` is read into RAM and run from there (`moy_code.run`
+copies a buffer outside the mapping), which costs what importing an `.mpy`
+costs. A host has no area and runs no compiled Python cart.
+
+## 5. The other tiers, on the same area
+
+- **Lua** (the C3's Moy Mesh first, then the consoles): the release's signed,
+  stripped chunks in an extent of their own kind, the loader pointing a
+  proto's code at the mapped bytes (a `native/moy_lua/lua/MODIFICATIONS.md`
+  change), then whole protos in flash (owner, 2026-12-07). The C3's chunks
+  must reach the area without passing through its Python heap: its writer is
+  this C writer fed from a file in C.
+- **C modules** (`moy_elf`): relocated once at install against the extent's
+  address on the instruction bus, which needs the area mapped for execution
+  too (64 KB MMU pages over the same physical sectors), and the module stopped
+  and unmapped before its extent is dropped (the pin).
+- **AOT** (WAMR XIP, #46): the module's text in an extent, run in place.
+- **The C3's own table** is Jovan's work (`c3-svc`); the area's mechanism
+  takes no table change, so it reaches the C3 with its store.
