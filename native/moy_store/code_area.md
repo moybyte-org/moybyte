@@ -68,7 +68,9 @@ new kernel formatted.
 **What a store from an older image has.** Its LittleFS fills the partition,
 so it has no area, and every compiled cart runs from RAM (section 4). The area
 appears when the store is made new: a cable flash that erases it, or the
-website's install. So an image with an area is a different LAYOUT for such a
+website's install. On a one-slot board (#111) the cable flash makes such a
+store new itself: it reads the store's superblock and erases a LittleFS that
+spans its partition (`tools/board_flash.py`, `arealess`). So an image with an area is a different LAYOUT for such a
 board (`tools/ota_layout.py`): its id hashes, after the partition table, one
 record saying the store has an area, which the build adds when the board
 declares `code_kib` and the kernel adds when its store has one

@@ -205,6 +205,30 @@ def lfs_blocks(blocks, code_kib):
     return blocks - code if code and code * 2 < blocks else blocks
 
 
+_SUPER = struct.Struct("<6I")   # littlefs's inline superblock: version, block size,
+                                # block count, name max, file max, attr max
+
+
+def superblock_count(head):
+    """The block count a store's superblock says, from the store's first two
+    blocks (`head`, its metadata pair), or None where neither holds one (an
+    erased store, or none of ours). Of the pair the block with the later
+    revision is current, and in a block the last superblock written: a grow
+    (lfs_fs_grow) appends a new one."""
+    best = None
+    for b in range(min(len(head) // BLOCK, 2)):
+        block = head[b * BLOCK:(b + 1) * BLOCK]
+        rev = struct.unpack_from("<I", block)[0]
+        count = None
+        for at in range(4, BLOCK - _SUPER.size + 1):
+            version, size, n, _name, _file, _attr = _SUPER.unpack_from(block, at)
+            if version >> 16 == 2 and size == BLOCK and 0 < n < 1 << 24:
+                count = n
+        if count is not None and (best is None or (rev - best[0]) & 0x80000000 == 0):
+            best = (rev, count)
+    return best[1] if best else None
+
+
 def install_image(merged, offset, pack, carts=None, code_kib=0):
     """The install: `merged` (written at `offset`), 0xFF to the store, and the
     store holding the add-on for `pack`, none where `pack` is None (a board
