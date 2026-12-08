@@ -998,11 +998,23 @@ class DeviceCanvas:
             c = int(c0) & 63
             v = int(c1) & 63
             sp[c] = v
-            self._wire[c] = self._wire_base[v]
-            self._palgen = self._pal_state_id()   # spal is part of the key
-            self._wire_pal_gen = -1
-            if self._gate_pal is not None:
-                self._sync_gate_pal()
+            word = self._wire_base[v]
+            self._wire[c] = word
+            # A fresh id rather than a content one: nothing keeps a bake per
+            # palette state any more, so what the id guards is a 64-entry
+            # table, and a fade's 64 calls a frame must each cost a few
+            # stores, not a key built and looked up.
+            self._palgen = self._pal_state_next
+            self._pal_state_next += 1
+            gp = self._gate_pal
+            if gp is not None:            # the gate table is _wire[pal_map]
+                if self._pal_delta:
+                    pm = self._pal_map
+                    for i in range(64):
+                        if pm[i] == c:
+                            gp[i] = word
+                else:
+                    gp[c] = word
             self._pal_dirty = True
             return
         # The gate's RGB565 table is maintained INCREMENTALLY here (one poke per
