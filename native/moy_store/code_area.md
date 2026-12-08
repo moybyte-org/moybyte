@@ -223,7 +223,7 @@ from the area, and an edit drops it as it drops the release's. Saving needs
 each compiled function's size and children (`MICROPY_PERSISTENT_CODE_SAVE`),
 which stock MicroPython also writes into every frozen function's record:
 215,968 B on the T-Deck, past its slot. `tools/patch_code_save.py` keeps them
-on code compiled in RAM alone, and the option costs the image 3,104 B. The
+on code compiled in RAM alone, and the option costs the image 2,288 B. The
 option also makes the native emitter's code position-independent (its qstrs
 through the module's table), on every compile. A saved copy's machine code
 calls its firmware's `mp_fun_table` by index, which Moybyte's MicroPython
