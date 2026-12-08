@@ -105,7 +105,7 @@ CROSSINGS = {
     "chrome_ops": ("the kernel's chrome as the shell draws it, over a cart too, and its glyphs",
                    ("player", "player_fit", "cards_layer")),
     "system_api": ("the globals a user app cart gets, which the Player and the scheduler hand it",
-                   ("player", "scheduler")),
+                   ("player", "player_face", "scheduler")),
     "idle_ladder": ("Settings' idle rungs step through the ladder's values",
                     ("settings_rows",)),
     "crash_guard": ("three strikes for an app, a service or a wallpaper alike",
