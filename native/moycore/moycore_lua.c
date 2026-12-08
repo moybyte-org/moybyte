@@ -841,6 +841,33 @@ static void put_err(char *err, size_t n, const char *msg)
 // image(name). A run holds at most 256 of them (§9 decision 5): past that,
 // image() fails loudly. Every table here lives in PSRAM on a board, freed by
 // moycore_lua_close after the VM.
+//
+// THE INDICES ARE A CACHE. A row keeps its text for the run, so its indices
+// can always be made again: a decode that would take the run's decoded bytes
+// past the cache's budget first drops the least recently drawn images that
+// no draw of this tick or the last one used, and a dropped image is decoded
+// again at its next draw (image_pixels). A frame's own images are never
+// dropped for the budget, so a frame that draws more than it holds goes over
+// it rather than decoding every frame; only an allocation that fails drops
+// them too, oldest first, before the decode gives up. Every image here was
+// loaded: the pixels a cart builds are its layers', never dropped. Nothing
+// keeps a pointer to the indices past one draw.
+//
+// The budget is an eighth of the board's PSRAM (of its internal heap on a
+// board without), so 1 MB on an S3's 8 MB and 4 MB on a P4's 32 MB, and
+// 32 MB on a host; MOYCORE_IMAGE_CACHE, in bytes, fixes it.
+static size_t image_budget(void)
+{
+#if defined(MOYCORE_IMAGE_CACHE)
+    return MOYCORE_IMAGE_CACHE;
+#elif defined(MOY_ON_BOARD) && MOY_HAS_PSRAM
+    return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 8u;
+#elif defined(MOY_ON_BOARD)
+    return heap_caps_get_total_size(MALLOC_CAP_8BIT) / 8u;
+#else
+    return (size_t)32 << 20;
+#endif
+}
 
 typedef struct {
     char    *name;               // NUL-terminated
@@ -849,6 +876,8 @@ typedef struct {
     uint8_t *pix;                // w*h indices once decoded; NULL before
     uint32_t buf;                // pix's BUF row, 0 when it is a plain allocation
     uint32_t w, h;
+    uint32_t cap;                // pix's bytes, w*h + 1
+    uint32_t used;               // the tick that last drew it (moycore_run_ticks)
     int      bad;                // decoded once and found not a picture
 } mc_image_t;
 
@@ -865,6 +894,8 @@ typedef struct {
 #define g_caplay (RUN.caplay)
 #define g_scenes (*(moycore_scenes_t **)&RUN.scenes)   // the .moyscene texts
 #define g_owner (RUN.owner)                    // the run's OWNER row, or 0
+
+static size_t g_img_cache;                    // 0: image_budget() at the first decode
 
 static void *media_alloc(size_t n)
 {
@@ -1099,6 +1130,7 @@ static void media_release(void)
         moy_htab_free(g_imgs);
         g_imgs = NULL;
     }
+    RUN.img_held = 0;
     for (int i = 0; i < g_nlay; i++) px_free(g_lay[i].pix, g_lay[i].buf);
     media_free(g_lay);
     g_lay = NULL;
@@ -1114,49 +1146,105 @@ static mc_image_t *image_row(lua_Integer h)
     return (mc_image_t *)row;
 }
 
+static void image_drop(mc_image_t *im)
+{
+    px_free(im->pix, im->buf);
+    RUN.img_held -= im->cap;
+    im->pix = NULL;
+    im->buf = 0;
+}
+
+// The least recently drawn image holding its indices, but `keep`, last drawn
+// before tick `before`; NULL for none.
+static mc_image_t *image_oldest(const mc_image_t *keep, uint32_t before)
+{
+    mc_image_t *o = NULL;
+    for (uint32_t s = 0; s < moy_htab_slots(g_imgs); s++) {
+        mc_image_t *im;
+        if (!moy_htab_live(g_imgs, s)) continue;
+        im = (mc_image_t *)moy_htab_row(g_imgs, s);
+        if (im == keep || !im->pix || (int32_t)(im->used - before) >= 0) continue;
+        if (o == NULL || (int32_t)(im->used - o->used) < 0) o = im;
+    }
+    return o;
+}
+
+// The image's indices, decoded when it holds none (THE INDICES ARE A CACHE),
+// and stamped drawn this tick; NULL with `bad` set for not a picture, NULL
+// without it for no memory to decode it.
+static const uint8_t *image_pixels(mc_image_t *im)
+{
+    uint32_t now = moycore_run_ticks();
+    if (!im->pix && !im->bad) {
+        uint32_t w = 0, h = 0;
+        size_t cap;
+        void *work;
+        mc_image_t *o;
+        if (moy_img_head(im->text, im->n, &w, &h) != MOY_IMG_OK
+            || (size_t)w * (size_t)h >= ((size_t)1 << 26)) {
+            im->bad = 1;
+            return NULL;
+        }
+        cap = (size_t)w * (size_t)h + 1;
+        if (g_img_cache == 0) g_img_cache = image_budget();
+        while (RUN.img_held + cap > g_img_cache && (o = image_oldest(im, now - 1u)) != NULL)
+            image_drop(o);
+        for (;;) {
+            im->pix = (uint8_t *)px_alloc(cap, MOY_ROLE_BAKE, &im->buf);
+            work = im->pix ? media_alloc(moy_img_work_size()) : NULL;
+            if (work) break;
+            px_free(im->pix, im->buf);
+            im->pix = NULL;
+            im->buf = 0;
+            if ((o = image_oldest(im, now + 1u)) == NULL) return NULL;
+            image_drop(o);
+        }
+        if (moy_img_decode(im->text, im->n, im->pix, cap, &im->w, &im->h, work) != MOY_IMG_OK) {
+            px_free(im->pix, im->buf);
+            im->pix = NULL;
+            im->buf = 0;
+            im->bad = 1;
+        } else {
+            im->cap = (uint32_t)cap;
+            RUN.img_held += cap;
+        }
+        media_free(work);
+    }
+    if (im->pix) im->used = now;
+    return im->pix;
+}
+
 int32_t moycore_image_find(const char *name, size_t n)
 {
     for (uint32_t s = 0; g_imgs != NULL && s < moy_htab_slots(g_imgs); s++) {
         if (!moy_htab_live(g_imgs, s)) continue;
         mc_image_t *im = (mc_image_t *)moy_htab_row(g_imgs, s);
         if (strlen(im->name) != n || memcmp(im->name, name, n) != 0) continue;
-        if (!im->pix && !im->bad) {
-            uint32_t w = 0, h = 0;
-            void *work = NULL;
-            if (moy_img_head(im->text, im->n, &w, &h) == MOY_IMG_OK
-                && (size_t)w * (size_t)h < ((size_t)1 << 26)) {
-                size_t cap = (size_t)w * (size_t)h + 1;
-                im->pix = (uint8_t *)px_alloc(cap, MOY_ROLE_BAKE, &im->buf);
-                work = media_alloc(moy_img_work_size());
-                if (!im->pix || !work) {
-                    media_free(work);
-                    px_free(im->pix, im->buf);
-                    im->pix = NULL;
-                    im->buf = 0;
-                    return -1;
-                }
-                if (moy_img_decode(im->text, im->n, im->pix, cap, &im->w, &im->h, work)
-                    != MOY_IMG_OK) {
-                    px_free(im->pix, im->buf);
-                    im->pix = NULL;
-                    im->buf = 0;
-                }
-                media_free(work);
-            }
-            if (!im->pix) im->bad = 1;
-        }
-        return im->pix ? (int32_t)moy_htab_handle(g_imgs, s) : 0;
+        if (image_pixels(im)) return (int32_t)moy_htab_handle(g_imgs, s);
+        return im->bad ? 0 : -1;
     }
     return 0;
 }
 
 const uint8_t *moycore_image_pix(int32_t h, uint32_t *w, uint32_t *ht)
 {
-    const mc_image_t *im = image_row(h);
-    if (im == NULL || !im->pix) return NULL;
+    mc_image_t *im = image_row(h);
+    if (im == NULL || !image_pixels(im)) return NULL;
     *w = im->w;
     *ht = im->h;
     return im->pix;
+}
+
+size_t moycore_lua_image_cache(size_t bytes)
+{
+    if (bytes) g_img_cache = bytes;
+    if (g_img_cache == 0) g_img_cache = image_budget();
+    return g_img_cache;
+}
+
+size_t moycore_lua_image_held(void)
+{
+    return RUN.img_held;
 }
 
 // __image_handle(name) -> the image's IMAGE handle, or -1: no such image, or
@@ -1353,13 +1441,17 @@ int moycore_lua_layer(int i, moy_pixel **pix, int *w, int *h)
 // layer's own camera, clip, pal and palt.
 static lua_CFunction g_spr_c, g_sspr_c;   // libmoy's own, the same in every VM
 
+// The image argument decoded (THE INDICES ARE A CACHE), or NULL: not an
+// image, or not a picture. No memory to decode it again is the cart's error.
 static const mc_image_t *arg_image(lua_State *L)
 {
-    const mc_image_t *im;
+    mc_image_t *im;
     lua_getfield(L, 1, "__img");
     im = lua_isinteger(L, -1) ? image_row(lua_tointeger(L, -1)) : NULL;
     lua_pop(L, 1);
-    return im && im->pix ? im : NULL;
+    if (im == NULL || image_pixels(im)) return im;
+    if (!im->bad) luaL_error(L, "image: out of memory for \"%s\"", im->name);
+    return NULL;
 }
 
 static int arg_int(lua_State *L, int i, int dflt)

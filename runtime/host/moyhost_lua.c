@@ -352,6 +352,10 @@ void hl_register(host_lua *r, const char *name, int idx)
 int hl_image_put(host_lua *r, const char *name, const char *text, int n)
 { return !LIVE(r) || n < 0 || moycore_lua_image_put(name, text, (size_t)n) != 0; }
 
+/* The bytes the run's decoded images hold (moycore_lua_image_held). */
+long hl_image_held(host_lua *r)
+{ return LIVE(r) ? (long)moycore_lua_image_held() : -1; }
+
 int hl_scene_put(host_lua *r, const char *name, const char *text, int n)
 { return !LIVE(r) || n < 0 || moycore_lua_scene_put(name, text, (size_t)n) != 0; }
 

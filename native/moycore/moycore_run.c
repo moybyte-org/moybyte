@@ -32,6 +32,10 @@ void moycore_run_tick_begin(void) {
     g_ticks++;
 }
 
+uint32_t moycore_run_ticks(void) {
+    return g_ticks;
+}
+
 // The ticks' dt since the RUN face last began a frame, in ms (a tick that
 // drew no verbs still moves the clock on).
 static float g_ui_dt;

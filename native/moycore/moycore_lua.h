@@ -60,6 +60,7 @@ typedef struct moycore_run {
     moy_p8      p8;              // the PICO-8 machine's state
     uint8_t    *p8mem, *p8rom;   // its buffers, the caller's (moycore_lua_p8_memory)
     void       *imgs;            // the paint images' IMAGE table (moy_htab_t)
+    size_t      img_held;        // the bytes their decoded indices hold
     void       *lay;             // the layers made here, `nlay` of `caplay`
     int         nlay, caplay;
     void       *scenes;          // the .moyscene texts (moycore_scenes_t)
@@ -201,6 +202,13 @@ void moycore_stuck(const char *what);
 // holds its 256 or there is no memory. The run's close frees them.
 int moycore_lua_image_put(const char *name, const char *text, size_t n);
 
+// The bytes of decoded indices past which a run's next decode first drops
+// the images it drew least recently (moycore_lua.c's THE INDICES ARE A
+// CACHE, an eighth of the board's PSRAM): set to `bytes` unless 0, and
+// returned. moycore_lua_image_held is what the current run's hold.
+size_t moycore_lua_image_cache(size_t bytes);
+size_t moycore_lua_image_held(void);
+
 // Layer `i`'s pixels and size, as the cart made it (its handle): 0, or -1
 // for no such layer. What a harness reads a layer's drawing through.
 int moycore_lua_layer(int i, moy_pixel **pix, int *w, int *h);
@@ -226,7 +234,9 @@ int moycore_lua_scene_put(const char *name, const char *text, size_t n);
 //                        above 0, 0 for no such image or not a picture, -1
 //                        for no memory to decode it
 //   moycore_image_pix    a handle's indices (w*h, row by row, an index past
-//                        the palette transparent) and size, or NULL
+//                        the palette transparent) and size, or NULL: decoded
+//                        again when the cache dropped them, valid until the
+//                        run's next decode
 //   moycore_scene_rows   scene `name`'s actors (NULL: the active one) as
 //                        MOYCORE_ACTOR-byte records at `out`, as many whole
 //                        ones as `cap` holds; the scene's actor count, or -1

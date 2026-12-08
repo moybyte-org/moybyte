@@ -206,3 +206,48 @@ def test_a_lua_spr_of_an_image_takes_x_and_y_alone():
         assert r.lua("spr(0, 1, 2, -1, 2, 1)\nsspr(0, 0, 8, 8, 4, 4, 16, 16)") is None
     finally:
         r.close()
+
+
+def _drawn(texts, ks):
+    """A Python cart's screen after cls(0) and each image of `ks` placed in
+    a row, the order a Lua frame below draws them."""
+    cv = host_canvas.make_canvas(W, H)
+    ns = make_api(cv, InputState(), {}, images=texts)
+    cv.cls(0)
+    for i, k in enumerate(ks):
+        ns["spr"](ns["image"]("p%d" % k), i * PW, 0)
+    return bytes(cv._buf)
+
+
+@needs_lua
+def test_a_runs_decoded_images_are_a_cache_under_its_budget():
+    """moycore_lua.c's THE INDICES ARE A CACHE: a decode past the budget drops
+    the image drawn least recently, a dropped image draws its own pixels again
+    at its next draw, and a frame's own images are never dropped for it."""
+    texts = {"p%d" % k: encode_moyimg(PW, PH, bytes((x + y * 3 + k * 11) % 60 + 1
+                                                    for y in range(PH) for x in range(PW)))
+             for k in range(4)}
+    one = PW * PH + 1
+    r = _LuaRun()
+    budget = r.run.image_cache()
+    for name, text in texts.items():
+        r.run.image_put(name, text)
+    try:
+        r.run.image_cache(2 * one)
+        assert r.lua("I, K = {}, {}\nfunction _draw()\n  cls(0)\n"
+                     "  for i, k in ipairs(K) do\n"
+                     "    I[k] = I[k] or image('p' .. k)\n"
+                     "    spr(I[k], (i - 1) * %d, 0)\n  end\nend\n" % PW) is None
+        for k in (0, 1, 2, 3, 0, 2, 1):
+            assert r.lua("K = {%d}" % k) is None
+            assert r.run.tick(1 / 30) is None
+            assert r.run.image_held() <= 2 * one
+            assert bytes(r.canvas._buf) == _drawn(texts, [k])
+        assert r.lua("K = {0, 1, 2, 3}") is None
+        for _ in range(3):
+            assert r.run.tick(1 / 30) is None
+            assert r.run.image_held() == 4 * one
+            assert bytes(r.canvas._buf) == _drawn(texts, [0, 1, 2, 3])
+    finally:
+        r.run.image_cache(budget)
+        r.close()
