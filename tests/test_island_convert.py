@@ -12,6 +12,9 @@ inside a clip.
   * the images are 64-colour indexed PNGs whose index 64 is the key, every one
     the scene names, and nothing else;
   * a patterned fill draws as fillp's pattern does;
+  * no frame draws over BUDGET ops but Shot 10's drain (its shapes drawn as
+    images where a frame would), the blueprint unrolls through one sheet's
+    columns, the game's picture is its pieces;
   * Shot 05's shaken frames draw the backdrop and glass of the frames at rest, the dither following the
     art, and differ from the film only where those draw (--screen-dither keeps the film's);
   * every shot replays exactly given its bake inserts (a few frames of each
@@ -39,7 +42,7 @@ SHOT = "shot12"
 PICK = {"shot01": [10, 45, 80], "shot02": [5, 30, 45], "shot03": [5, 20], "shot04": [10, 30],
         "shot05": [5, 20, 30, 31], "shot06": [0, 10, 40], "shot07": [0, 6], "shot08": [5, 15, 30],
         "shot09": [5, 25], "shot10": [2, 10, 30], "shot11": [10, 25], "shot12": [10, 30],
-        "shot13": [10, 50, 70], "shot14": [5, 20, 40], "shot15": [10, 40], "shot16": [0, 2, 20]}
+        "shot13": [10, 19, 25, 50, 70], "shot14": [5, 20, 40], "shot15": [10, 40], "shot16": [0, 2, 20]}
 GLASS = ("shot02", "shot03", "shot04", "shot05")                # the screen glass
 TINTED = GLASS + ("shot10",)                                    # ...and the drain
 
@@ -177,6 +180,17 @@ def test_the_shot_replays_exactly_given_its_inserts(picked, shot):
         assert r["exact_inserts"] == r["frames"] and "overlay" not in kinds
     if shot in ("shot01", "shot08", "shot09"):
         assert "insert" in ops and r["exact"] < r["frames"]
+    if shot != "shot10":                # the drain's redraw through its table is up to 147 draws of its own
+        assert r["draws"] <= island_convert.BUDGET
+
+
+def test_the_blueprint_and_the_game_draw_from_shared_pieces(picked):
+    doc, _report = picked[False]
+    draws = {s["id"]: [o for f in s["frames"] for o in f["ops"] if o["op"] == "img"] for s in doc["shots"]}
+    sheets = [o for o in draws["shot13"] if o["img"].startswith("blueprint_sheet")]
+    assert any("src" in o and o["src"][2] < doc["images"][o["img"]]["w"] for o in sheets)
+    game = [o for o in draws["shot02"] if doc["images"][o["img"]]["kind"] == "game"]
+    assert len(game) > 5 * len(PICK["shot02"]) and len({o["img"] for o in game}) < len(game) / 5
 
 
 @pytest.mark.parametrize("shot", TINTED)

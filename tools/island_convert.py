@@ -18,8 +18,9 @@ the ordered things composed into each of its surfaces. This writes, into OUT:
                            Kinds: background (an opaque backdrop), layer (a
                            keyed layer), char (a character frame as its cell),
                            prop (any other sprite cell, and art a function
-                           draws whole), game (the game's picture on a
-                           screen), art (an effect's pixels, TREATMENT),
+                           draws whole), game (a piece of the game's
+                           picture on a screen, CUT), art (an effect's pixels,
+                           TREATMENT, or a frame's shapes, BUDGET),
                            overlay (drawn over a picture in place of tints,
                            TINT), mask (where a tint applies, --tint).
   scene.json               per shot, its frames as draw lists, each held for
@@ -463,6 +464,166 @@ def _redraw(t, before, dims, images, pals):
     return direct
 
 
+# A frame of more draws than BUDGET has its runs of consecutive shapes (rect, line, circle) on one surface,
+# the longest first, drawn as the art images of what they leave (their pixels in clusters, CLUSTER) until it
+# is under: the comets' lines, the ribbons' dots, the iris's rects.
+BUDGET = 150
+
+
+def _flatten(shots, dims, arts):
+    """Bring every frame of `shots` under BUDGET draws where its shapes allow, as art images (arts)."""
+    for shot in shots:
+        for f in shot["frames"]:
+            ops = f["ops"]
+            runs, i = [], 0
+            while i < len(ops):
+                j = i
+                while j < len(ops) and ops[j]["op"] in ("rect", "line", "circle") and ops[j]["s"] == ops[i]["s"]:
+                    j += 1
+                if j - i > 1:
+                    runs.append((i, j))
+                i = max(j, i + 1)
+            draws, swap = sum(o["op"] in DRAWS for o in ops), {}
+            for i, j in sorted(runs, key=lambda r: r[0] - r[1]):
+                if draws <= BUDGET:
+                    break
+                swap[i] = (j, _shapes(ops[i:j], dims[ops[i]["s"]], arts, shot["id"]))
+                draws -= j - i - len(swap[i][1])
+            out, i = [], 0
+            while i < len(ops):
+                if i in swap:
+                    out += swap[i][1]
+                    i = swap[i][0]
+                else:
+                    out.append(ops[i])
+                    i += 1
+            f["ops"] = out
+
+
+def _shapes(run, dims, arts, sid):
+    """The art image draws of the pixels the shapes `run` leave on a surface of dims."""
+    W, H = dims
+    rp = Replay.__new__(Replay)
+    rp.dims, rp.images, rp.pals, rp._runs, rp.clip = {0: dims}, {}, {}, {}, None
+    rp.start()
+    rp.surf[0][:] = bytes([KEY]) * (W * H)
+    for o in run:
+        rp.op(dict(o, s=0))
+    buf, runs, vals, i = rp.surf[0], [], bytearray(), 0
+    while i < W * H:
+        if buf[i] == KEY:
+            i += 1
+            continue
+        a = i
+        while i < W * H and buf[i] != KEY:
+            i += 1
+        runs += [a, i - a]
+        vals += buf[a:i]
+    return [{"op": "img", "s": run[0]["s"], "kind": "art", "img": arts.id("shapes " + sid, cw, ch, data),
+             "x": x, "y": y, "sc": 1, "flip": 0}
+            for c in _clusters(runs, bytes(vals), W) for x, y, cw, ch, data in _tiles(*c)]
+
+
+def _tiles(x, y, w, h, data):
+    """[(x, y, w, h, data)] of the image data (w x h at x, y) in LARGE-px tiles, each cut to its pixels."""
+    out = []
+    for ty in range(0, h, LARGE):
+        for tx in range(0, w, LARGE):
+            tw, th = min(LARGE, w - tx), min(LARGE, h - ty)
+            t = {"w": tw, "h": th, "data": b"".join(data[(ty + j) * w + tx:(ty + j) * w + tx + tw] for j in range(th))}
+            box = _crop(t)
+            if box:
+                bx, by, bw, bh = box
+                out.append((x + tx + bx, y + ty + by, bw, bh, b"".join(
+                    t["data"][(by + j) * tw + bx:(by + j) * tw + bx + bw] for j in range(bh))))
+    return out
+
+
+SHARE = 8                       # a prop whose first SHARE or more columns a larger one of its tag holds draws them from it
+
+
+def _columns(a, b):
+    """The most leading columns of image a that image b holds in its own leading columns (any rows), and
+    the row of b they start at."""
+    best = (0, 0)
+    for dy in range(b["h"] - a["h"] + 1):
+        p = 0
+        while p < a["w"] and p < b["w"] and all(a["data"][y * a["w"] + p] == b["data"][(y + dy) * b["w"] + p]
+                                                for y in range(a["h"])):
+            p += 1
+        best = max(best, (p, dy))
+    return best
+
+
+def _share_columns(shots, images):
+    """Draw each prop of `shots` that shares its leading columns with a larger one of its tag (Shot 13's
+    unrolling blueprint: the sheet so far, then its lifting edge) as those columns of the larger one through
+    a src rect and the rest as an image of its own, added to images."""
+    swap, kept = {}, defaultdict(list)
+    props = [i for i, m in images.items() if m["kind"] == "prop"]
+    for iid in sorted(props, key=lambda i: (-images[i]["w"] * images[i]["h"], i)):
+        a = images[iid]
+        p, dy, big = max([_columns(a, images[b]) + (b,) for b in kept[iid.split("~")[0]]] or [(0, 0, None)])
+        if p < SHARE:
+            kept[iid.split("~")[0]].append(iid)
+            continue
+        rest = None
+        if p < a["w"]:
+            rest = iid + "~rest"
+            images[rest] = dict(kind="prop", w=a["w"] - p, h=a["h"], data=b"".join(
+                a["data"][y * a["w"] + p:(y + 1) * a["w"]] for y in range(a["h"])))
+        swap[iid] = (big, p, dy, rest)
+    for shot in shots:
+        for f in shot["frames"]:
+            out = []
+            for o in f["ops"]:
+                if o.get("img") not in swap or "src" in o:
+                    out.append(o)
+                    continue
+                big, p, dy, rest = swap[o["img"]]
+                w, sc = images[o["img"]]["w"], o["sc"]
+                out.append(dict(o, img=big, src=[0, dy, p, images[o["img"]]["h"]],
+                                x=o["x"] + (w - p) * sc if o["flip"] else o["x"]))
+                if rest:
+                    out.append(dict(o, img=rest, x=o["x"] if o["flip"] else o["x"] + p * sc))
+            f["ops"] = out
+
+
+CUT = ("game",)                 # the kinds of image drawn as their clusters (CLUSTER): the game's tiles and sprites
+
+
+def _cut_kinds(shots, images):
+    """Draw each whole image of a CUT kind in `shots` as its clusters, one image per distinct cluster (a
+    piece of a larger one drawn through a src rect), added to images."""
+    arts, parts = _Arts(), {}
+    for iid, m in images.items():
+        if m["kind"] in CUT:
+            runs = [a for i, c in enumerate(m["data"]) if c != KEY for a in (i, 1)]
+            vals = bytes(c for c in m["data"] if c != KEY)
+            parts[iid] = [(x, y, arts.id(m["kind"], w, h, data)) for x, y, w, h, data in _clusters(runs, vals, m["w"])]
+    moved = arts.resolve()
+    for iid, im in arts.images.items():
+        images[iid] = dict(kind=images[next(iter(parts))]["kind"], w=im["w"], h=im["h"], data=im["data"])
+    for shot in shots:
+        for f in shot["frames"]:
+            out = []
+            for o in f["ops"]:
+                m = images.get(o.get("img"))
+                if o.get("img") not in parts or o.get("src", [0, 0, m["w"], m["h"]]) != [0, 0, m["w"], m["h"]]:
+                    out.append(o)
+                    continue
+                W = m["w"]
+                for x, y, pid in parts[o["img"]]:
+                    big, sx, sy = moved.get(pid, (pid, 0, 0))
+                    w, h = arts.ids_wh[pid]
+                    d = {k: v for k, v in o.items() if k != "src"}
+                    d.update(img=big, x=o["x"] + ((W - x - w) if o["flip"] else x) * o["sc"], y=o["y"] + y * o["sc"])
+                    if big != pid:
+                        d["src"] = [sx, sy, w, h]
+                    out.append(d)
+            f["ops"] = out
+
+
 def treatment(name):
     """'art', 'insert' or 'fx' (the residual) for an effect's name."""
     return next((t for prefix, t in TREATMENT if name.startswith(prefix)), DEFAULT)
@@ -653,6 +814,7 @@ def scene(tr):
     pals = {p: list(t) for p, t in tr.pals.items()}
     if not TINT:
         _untint(shots, tr, images, pals)
+    _flatten(shots, tr.surfaces, arts)
     moved = arts.resolve()
     for shot in shots:
         for f in shot["frames"]:
@@ -662,6 +824,8 @@ def scene(tr):
                     o["src"] = [x, y, arts.ids_wh[o["img"]][0], arts.ids_wh[o["img"]][1]]
                     o["img"] = big
     images.update({i: {k: v for k, v in im.items() if k != "tag"} for i, im in arts.images.items()})
+    _share_columns(shots, images)
+    _cut_kinds(shots, images)
     used = {o["img"] for s in shots for f in s["frames"] for o in f["ops"] if "img" in o}
     images = {i: im for i, im in images.items() if i in used}
     used_pals = sorted({o["pal"] for s in shots for f in s["frames"] for o in f["ops"] if "pal" in o})
