@@ -17,7 +17,9 @@ built into the cart, and played by the host's Player on the boards' Lua.
   * a circle outline wider than RING draws as lines whose pixels are the
     film's circle's, never libmoy's circb, which is another circle;
   * main.lua is the generic player with the build's tables filled in: the
-    shots' draw lists are film.bin's, read a list at a time;
+    shots' draw lists are film.bin's, read and unpacked a list at a time;
+  * a console whose copy has no film.bin (a page a Zero serves) says so and
+    plays nothing;
   * the official cart (system_carts/moybyte.moybyte_island.moy) is the build
     of the whole film, byte for byte.
 """
@@ -73,13 +75,30 @@ def _files(top):
     return out
 
 
+_WHOLE = """
+import json, sys
+sys.path.insert(0, %r)
+from tools import island_cart, island_convert
+island_convert.write(island_convert.trace(), %r)
+info = island_cart.build(%r, %r)
+print(json.dumps({"left_out": info["left_out"], "atlases": len(info["atlases"])}))
+"""
+
+
 def test_the_official_cart_is_the_build_of_the_whole_film(tmp_path):
+    """The whole film's trace and build run in a process of their own: together they take about
+    350 MB, which this one gives back by ending."""
+    import json
+    import subprocess
+    import sys
     _node()
     scene, cart = str(tmp_path / "scene"), str(tmp_path / "cart.moy")
-    island_convert.write(island_convert.trace(), scene)
-    info = island_cart.build(scene, cart)
+    out = subprocess.run([sys.executable, "-c", _WHOLE % (island_cart.ROOT, scene, scene, cart)],
+                         capture_output=True, text=True, timeout=600)
+    assert out.returncode == 0, out.stderr[-2000:]
+    info = json.loads(out.stdout.strip().splitlines()[-1])
     assert not info["left_out"], info["left_out"]
-    assert len(info["atlases"]) < 256, "a Lua run holds at most 256 images (native/moycore/moycore_lua.c)"
+    assert info["atlases"] < 256, "a Lua run holds at most 256 images (native/moycore/moycore_lua.c)"
     got, have = _files(cart), _files(island_cart.CART)
     stale = sorted(n for n in set(got) | set(have) if got.get(n) != have.get(n))
     assert not stale, ("%s differs from the build: python3 tools/island_convert.py /tmp/island --cart %s, "
@@ -166,6 +185,35 @@ def test_the_cart_draws_the_replay_s_every_frame_on_the_clock(built, tmp_path):
     # the cart's clock is the console's: a frame shows the film frame its time is in, so some one offset
     # puts every frame's span over its film frame's 1 / fps (give or take the clock's whole ms)
     assert max(early) - 1000 / fps < min(late) + 2, (max(early), min(late))
+
+
+def test_a_copy_without_its_film_says_so_and_plays_nothing(built, tmp_path):
+    """A page a Zero serves pulls the board's carts but no binary file of
+    theirs but a cover, a save or a sound (moy_sync.BINARY_FILES): there the
+    cart has its atlases and no film.bin, and says so instead of failing."""
+    from runtime import lua_binding
+    if not lua_binding.HostLuaRun.available():
+        pytest.skip("host lua binding not built (needs a C compiler)")
+    from ws_helpers import select_on_home
+    from runtime import host_app
+    from runtime.host_canvas import indices_of
+    _scene, cart, _info = built
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    there = os.path.join(carts, os.path.basename(cart))
+    shutil.copytree(cart, there)
+    os.remove(os.path.join(there, "film.bin"))
+    ws = host_app.build_workstation(carts)
+    ws.ach.seed({"first_open": 20261208, "first_run": 20261208})
+    assert select_on_home(ws, island_cart.TITLE) is not None
+    ws.open()
+    pl = ws.run.player
+    for _ in range(5):
+        ws.input.begin_frame()
+        ws.frame(1 / island_cart.RATE)
+        assert pl.cart_error is None, pl.cart_error
+    px = bytes(indices_of(ws.run.canvas))
+    assert 0 < sum(1 for p in px if p == 7) < len(px) // 20          # its two lines of text on black
 
 
 def test_a_draw_list_paints_only_the_pixels_each_op_shows():

@@ -5,22 +5,22 @@ local FPS, STATS, AHEAD_MS, HORIZON, SOON, LIVE_PX, LATE_MS = 12, 11, 4, 30, 3, 
 local ATLAS = {"a00", 49149, "a01", 49149, "a02", 49149, "a03", 49149, "a04", 49149, "a05", 49149, "a06", 49149, "a07", 49149, "a08", 49149, "a09", 49149, "a10", 49149, "a11", 49149, "a12", 49149, "a13", 49149, "a14", 49149, "a15", 49149, "a16", 49149, "a17", 49149, "a18", 49149, "a19", 49149, "a20", 49149, "a21", 49149, "a22", 49149, "a23", 49149, "a24", 49149, "a25", 49149, "a26", 49149, "a27", 49149, "a28", 49149, "a29", 49149, "a30", 49149, "a31", 49149, "a32", 49149, "a33", 49149, "a34", 49149, "a35", 49149, "a36", 49149, "a37", 49149, "a38", 49149, "a39", 49149, "a40", 49149, "a41", 49149, "a42", 49149, "a43", 49149, "a44", 49149, "a45", 49149, "a46", 49149, "a47", 49149, "a48", 49149, "a49", 49149, "a50", 49149, "a51", 49149, "a52", 49149, "a53", 49149, "a54", 49149, "a55", 49149, "a56", 49149, "a57", 49149, "a58", 49149, "a59", 49149, "a60", 49149, "a61", 49149, "a62", 49149, "a63", 49149, "a64", 49149, "a65", 49149, "a66", 49149, "a67", 49149, "a68", 49149, "a69", 49149, "a70", 49149, "a71", 49149, "a72", 49149, "a73", 49149, "a74", 49149, "a75", 49149, "a76", 49149, "a77", 49149, "a78", 49149, "a79", 49149, "a80", 49149, "a81", 49149, "a82", 49149, "a83", 49149, "a84", 49149, "a85", 49149, "a86", 49149, "a87", 49149, "a88", 49149, "a89", 49149, "a90", 49149, "a91", 49149, "a92", 49149, "a93", 49149, "a94", 49149, "a95", 49149, "a96", 49149, "a97", 49149, "a98", 49149, "a99", 49149, "a100", 49149, "a101", 49149, "a102", 49149, "a103", 49149, "a104", 49149, "a105", 49149, "a106", 49149, "a107", 49149, "a108", 49149, "a109", 49149, "a110", 49149, "a111", 49149, "a112", 49149, "a113", 49149, "a114", 49149, "a115", 49149, "a116", 49149, "a117", 49149, "a118", 49149, "a119", 49149, "a120", 49149, "a121", 49149, "a122", 49149, "a123", 49149, "a124", 49149, "a125", 49149, "a126", 49149, "a127", 49149, "a128", 49149, "a129", 49149, "a130", 49149, "a131", 49149, "a132", 49149, "a133", 49149, "a134", 49149, "a135", 49149, "a136", 49149, "a137", 49149, "a138", 49149, "a139", 49149, "a140", 49149, "a141", 49149, "a142", 49149, "a143", 49149, "a144", 49149, "a145", 49149, "a146", 49149, "a147", 49149, "a148", 49149, "a149", 49149, "a150", 49149, "a151", 49149, "a152", 49149, "a153", 49149, "a154", 49149, "a155", 49149, "a156", 49149, "a157", 49149, "a158", 49149, "a159", 49149, "a160", 49149, "a161", 49149, "a162", 49149, "a163", 49149, "a164", 49149, "a165", 49149, "a166", 49149, "a167", 49149, "a168", 49149, "a169", 49149, "a170", 49149, "a171", 49149, "a172", 49149, "a173", 49149, "a174", 49149, "a175", 49149, "a176", 49149, "a177", 49149, "a178", 49149, "a179", 49149, "a180", 49149, "a181", 49149, "a182", 49149, "a183", 49149, "a184", 49149, "a185", 49149, "a186", 49149, "a187", 49149, "a188", 49149, "a189", 49149, "a190", 49149, "a191", 49149, "a192", 49149, "a193", 49149, "a194", 49149, "a195", 49149, "a196", 49149}
 -- each shot: its id, its place in film.bin and its head's bytes, its frames
 local SHOTS = {
-  {"shot01", 0, 15624, 87},
-  {"shot02", 112804, 16228, 54},
-  {"shot03", 202226, 2456, 27},
-  {"shot04", 226476, 4448, 36},
-  {"shot05", 267150, 6504, 36},
-  {"shot06", 343142, 4324, 51},
-  {"shot07", 366654, 6196, 12},
-  {"shot08", 398952, 5132, 36},
-  {"shot09", 425056, 2420, 30},
-  {"shot10", 442888, 6940, 42},
-  {"shot11", 477646, 44772, 39},
-  {"shot12", 638858, 7220, 48},
-  {"shot13", 679740, 4040, 81},
-  {"shot14", 699948, 4080, 48},
-  {"shot15", 718932, 3952, 60},
-  {"shot16", 740286, 9248, 33},
+  {"shot01", 0, 350, 87},
+  {"shot02", 44376, 218, 54},
+  {"shot03", 78246, 110, 27},
+  {"shot04", 84992, 142, 36},
+  {"shot05", 96249, 142, 36},
+  {"shot06", 116478, 178, 51},
+  {"shot07", 126692, 50, 12},
+  {"shot08", 140257, 138, 36},
+  {"shot09", 151732, 122, 30},
+  {"shot10", 160811, 162, 42},
+  {"shot11", 172089, 146, 39},
+  {"shot12", 263362, 194, 48},
+  {"shot13", 280827, 310, 81},
+  {"shot14", 288699, 182, 48},
+  {"shot15", 295168, 238, 60},
+  {"shot16", 303066, 134, 33},
 }
 -- each atlas a shot draws: the film frames of its first draw and its last there, the atlas;
 -- in the order of the first
@@ -396,10 +396,11 @@ local CUES = {
   57920, 17, 0,
 }
 
-local sunpack = string.unpack
+local LZ_MIN = 6
+local sunpack, sbyte, ssub, tconcat = string.unpack, string.byte, string.sub, table.concat
 local IMG = {}
 local P, Psspr, Prect, Prectb, Pline, Pcirc, Pcls, Pclip, Pfillp, T, Tsspr
-local CL, EF, EN, EL = "", {}, {}, {}
+local EF, EL, NOFILM = {}, {}, false
 local si, N, NE, SF, F, G, shown, work = 0, 0, 0, 0, 0, 0, 0, 0
 local T0, LOOP, loops = nil, 0, 0
 local drawn, dsum, dmax, psum, pmax, last, seen, lost = 0, 0, 0, 0, 0, nil, -1, 0
@@ -412,29 +413,54 @@ local function keep(k)
   pmem(b + 6, amax) pmem(b + 7, rmax) pmem(b + 9, lost) pmem(b + 10, clmax)
 end
 
--- shot k's head read: {its bytes (its clips from the third), each list's
--- first frame, its values' count, its bytes (read as it comes up), where the
--- next list starts}
+-- shot k's head read: {each list's first frame, its packed bytes, its ops
+-- (unpacked as it comes up), where the next list starts}
 local function head(k)
   local s = SHOTS[k]
   local S = read("film.bin", s[2], s[3])
-  local x = {clips = S, F = {}, N = {}, L = {}, at = s[2] + s[3]}
-  local ne, f, pos
-  ne, pos = sunpack("<h", S, 3 + 8 * sunpack("<h", S))
-  f = 0
+  local x = {F = {}, N = {}, L = {}, at = s[2] + s[3]}
+  local ne, pos = sunpack("<H", S)
+  local f = 0
   for e = 1, ne do
     local hold, n
-    hold, n, pos = sunpack("<hh", S, pos)
+    hold, n, pos = sunpack("<HH", S, pos)
     x.F[e], x.N[e], f = f, n, f + hold
   end
   return x
 end
 
--- list e of the read head x: its bytes
+-- a varint of S at pos, and the place after it
+local function uv(S, pos)
+  local v, sh, b = 0, 0, 128
+  while b > 127 do
+    b = sbyte(S, pos)
+    v, sh, pos = v | (b & 127) << sh, sh + 7, pos + 1
+  end
+  return v, pos
+end
+
+-- list e of the read head x: its packed bytes read and unpacked, each run a
+-- literal's bytes, then a copy from one of the shot's lists before it
 local function list(x, e)
-  local n = 2 * x.N[e]
-  x.L[e] = read("film.bin", x.at, n)
-  x.at = x.at + n
+  local S = read("film.bin", x.at, x.N[e])
+  x.at = x.at + x.N[e]
+  local L, out, k, pos, stop = x.L, {}, 0, 1, #S + 1
+  while true do
+    local n, j, off
+    n, pos = uv(S, pos)
+    if n > 0 then
+      k = k + 1
+      out[k] = ssub(S, pos, pos + n - 1)
+      pos = pos + n
+    end
+    if pos >= stop then break end
+    n, pos = uv(S, pos)
+    j, pos = uv(S, pos)
+    off, pos = uv(S, pos)
+    k = k + 1
+    out[k] = ssub(L[e - 1 - j], off + 1, off + n + LZ_MIN)
+  end
+  L[e] = tconcat(out)
 end
 
 -- atlas a decoded (the run's images are a cache: one not drawn lately may
@@ -505,40 +531,54 @@ end
 
 -- draw list e of the shot painted into the picture P, an op at a time
 local function paint(e)
-  local S, pos, stop, cc, cp = EL[e], 1, 2 * EN[e] + 1, 0, 0
-  local op, c, a, b, x, y, w, h, k, p
+  local S, pos, cp = EL[e], 1, 0
+  local stop = #S + 1
+  local op, a, x, y, w, h, k, p
   Pclip(P)
   Pfillp(P)
   while pos < stop do
-    op, c, pos = sunpack("<hh", S, pos)
-    if c ~= cc then
-      if c == 0 then Pclip(P) else
-        x, y, w, h = sunpack("<hhhh", CL, 8 * c - 5)
+    op = sbyte(S, pos)
+    pos = pos + 1
+    if op >= 64 then
+      if op >= 128 then
+        x, y, w, h, pos = sunpack("<HBHB", S, pos)
         Pclip(P, x, y, w, h)
-      end
-      cc = c
-    end
-    if op == 6 then
-      local sx, sy, sw, sh, fl
-      a, sx, sy, sw, sh, x, y, w, h, fl, pos = sunpack("<hhhhhhhhhh", S, pos)
-      Psspr(P, IMG[a], sx, sy, sw, sh, x, y, w, h, -1, fl)
-    elseif op == 2 or op == 5 then
-      if op == 2 then
-        x, y, w, h, k, p, pos = sunpack("<hhhhhH", S, pos)
+        op = op - 128
       else
-        x, y, w, k, p, pos = sunpack("<hhhhH", S, pos)
+        Pclip(P)
+        op = op - 64
+      end
+    end
+    if op >= 7 then
+      local sx, sy, sw, sh
+      if op < 9 then
+        a, sx, sy, sw, sh, x, y, pos = sunpack("<BhhHBhh", S, pos)
+        Psspr(P, IMG[a], sx, sy, sw, sh, x, y, sw, sh, -1, op - 7)
+      else
+        a, sx, sy, sw, sh, x, y, w, h, pos = sunpack("<BhhHBhhHH", S, pos)
+        Psspr(P, IMG[a], sx, sy, sw, sh, x, y, w, h, -1, op - 9)
+      end
+    elseif op == 2 or op == 3 or op == 6 then
+      if op == 6 then
+        x, y, w, k, p, pos = sunpack("<hBBBH", S, pos)
+      elseif op == 2 then
+        x, y, w, h, k, pos = sunpack("<hBhBB", S, pos)
+        p = 0
+      else
+        x, y, w, h, k, p, pos = sunpack("<hBhBBH", S, pos)
       end
       if p ~= cp then
         if p == 0 then Pfillp(P) else Pfillp(P, p) end
         cp = p
       end
-      if op == 2 then Prect(P, x, y, w, h, k) else Pcirc(P, x, y, w, k) end
-    elseif op == 4 or op == 3 then
-      x, y, w, h, k, pos = sunpack("<hhhhh", S, pos)
+      if op == 6 then Pcirc(P, x, y, w, k) else Prect(P, x, y, w, h, k) end
+    elseif op == 4 or op == 5 then
+      x, y, w, h, k, pos = sunpack("<hBhBB", S, pos)
       if cp ~= 0 then Pfillp(P) cp = 0 end
-      if op == 4 then Pline(P, x, y, w, h, k) else Prectb(P, x, y, w, h, k) end
+      if op == 5 then Pline(P, x, y, w, h, k) else Prectb(P, x, y, w, h, k) end
     else
-      k, pos = sunpack("<h", S, pos)
+      k = sbyte(S, pos)
+      pos = pos + 1
       Pcls(P, k)
     end
   end
@@ -560,7 +600,7 @@ local function cut(k)
   si = k
   local x = NX or head(k)
   for e = #x.L + 1, #x.N do list(x, e) end
-  CL, EF, EN, EL, NE, NX = x.clips, x.F, x.N, x.L, #x.N, nil
+  EF, EL, NE, NX = x.F, x.L, #x.N, nil
   N = SHOTS[k][4]
   local t1 = time()
   local b = STATS * k
@@ -571,6 +611,10 @@ local function cut(k)
 end
 
 function _init()
+  if read("film.bin", 0, 1) == "" then
+    NOFILM = true
+    return
+  end
   P = make_layer(W, H)
   Psspr, Prect, Prectb, Pline, Pcirc, Pcls, Pclip, Pfillp = P.sspr, P.rect, P.rectb, P.line, P.circ, P.cls, P.clip, P.fillp
   T = make_layer(1, 1)
@@ -607,6 +651,7 @@ end
 -- its draw lists painted once, as the film comes to them (a late tick paints
 -- every list it passed and shows only the last)
 function _update()
+  if NOFILM then return end
   if not T0 then
     T0 = time()
     cut(1)
@@ -635,6 +680,12 @@ end
 
 -- a draw is the picture's copy, and its ms the work since the last one too
 function _draw()
+  if NOFILM then
+    cls(0)
+    print("the film did not reach", 72, 108, 7)
+    print("this console", 112, 120, 7)
+    return
+  end
   local t0 = time()
   draw_layer(P)
   local d = time() - t0 + work

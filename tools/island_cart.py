@@ -35,10 +35,13 @@ The cart (`build`) holds:
                      the shots (each one's place in film.bin), the atlases'
                      need (the frames each shot draws one first and last) and
                      the sound's cues; nothing in it is written per shot
-  film.bin           per shot, little-endian int16s (_segment): its head (its
-                     clips, and each draw list's hold, in frames at the film's
-                     fps, and its length), then its draw lists as the cart
-                     paints them (`paints`)
+  film.bin           per shot (_segment): its head (each draw list's hold, in
+                     frames at the film's fps, and its bytes), then its draw
+                     lists as the cart paints them (`paints`), each op a code
+                     and its fields (FORMAT), each list packed against the
+                     shot's lists before it (`_Packer`: literals and copies, which
+                     the cart joins with string.sub and table.concat as it
+                     reads the list ahead of its frame)
   images/aNN.moyimg  the atlases: the part of every image the draw lists show
                      (`_pieces_of`, a piece taller than an atlas cut into
                      bands, `_bands`), packed once, each piece with the others
@@ -48,6 +51,11 @@ The cart (`build`) holds:
                      sspr draws nothing there)
   sounds.json        the film's sound, tools/island_sound.py's bank, and the
   chime.pcm          boot chime's clip
+  cover.png          COVER, where that file exists
+
+A console whose copy has no film.bin (a page a Zero serves: its sync carries
+no binary file but a cover, a save or a sound) shows that the film did not
+reach it, and plays nothing.
 
 The lowering (`lower`) turns every scene op into one of the cart's: cls, rect
 (and its fillp pattern), rectb, line, circ (and its pattern), and sspr from an
@@ -108,6 +116,9 @@ it never showed, and its worst sound cue's lateness.
 """
 
 import argparse
+import array
+import binascii
+import bisect
 import hashlib
 import itertools
 import json
@@ -128,7 +139,9 @@ ATLAS_PX = 381 * 129            # one size whose decoded bytes (and the run's on
 SIZES = (ATLAS_PX,)             # boundary of the allocator, so a decode takes the bytes a decode gave back
 CART_ID = "moybyte.moybyte_island"
 TITLE = "Moybyte Island"
-VERSION = 1                     # the manifest's: up by one with every change to the cart this builds
+VERSION = 2                     # the manifest's: up by one with every change to the cart this builds
+API = 2                         # the console API level it needs: sspr(img, ...) (moy_store_base.API_LEVEL)
+COVER = os.path.join(ROOT, "docs", "design", "moy_island_look", "cover.png")   # the cart's, where it exists
 CART = os.path.join(ROOT, "system_carts", CART_ID + ".moy")     # the official cart, this build of the whole film
 RING = 32                       # a circle outline wider than this draws as runs of rects, not an image
 CELLS = (8, 16, 32, 64)         # where two pictures differ is painted again in cells of one of these sizes
@@ -148,10 +161,21 @@ SOON = 0.25                     # ...or within this many seconds whatever they h
 LATE_MS = 250                   # a sound cue this late is skipped (the film was held up)
 BUCKET = 1                      # an atlas holds pieces one shot draws first within this many seconds of each other
 
-# The cart's ops, as SEGMENT stores them: the opcode, the clip (0: none, else
-# the shot's clip k), then the arguments.
+# The lowering's ops.
 CLS, RECT, RECTB, LINE, CIRC, SPR = 1, 2, 3, 4, 5, 6
-ARGS = {CLS: 1, RECT: 6, RECTB: 5, LINE: 5, CIRC: 5, SPR: 10}
+# The ops as film.bin stores them (_segment): a code, then its fields as string.unpack reads them. A rect
+# with a fill pattern is K_RECTP; an sspr drawn 1:1 is K_SPR, enlarged K_SSPR, each mirrored one more. A code
+# with K_CLIP is followed by the clip the op and those after it draw through (CLIP: x, y, w, h), one with
+# K_NOCLIP draws with none, and a list starts with none.
+K_CLS, K_RECT, K_RECTP, K_RECTB, K_LINE, K_CIRC, K_SPR, K_SSPR = 1, 2, 3, 4, 5, 6, 7, 9
+K_CLIP, K_NOCLIP = 0x80, 0x40
+CLIP = "<HBHB"
+FORMAT = {K_CLS: "<B", K_RECT: "<hBhBB", K_RECTP: "<hBhBBH", K_RECTB: "<hBhBB", K_LINE: "<hBhBB",
+          K_CIRC: "<hBBBH", K_SPR: "<BhhHBhh", K_SPR + 1: "<BhhHBhh", K_SSPR: "<BhhHBhhHH",
+          K_SSPR + 1: "<BhhHBhhHH"}
+LZ_MIN = 6                      # a draw list copies runs of at least this many bytes of the shot's lists before it,
+LZ_TRIES = 16                   # ...the longest of the last this many places the run's first bytes were seen
+ZOPFLI_ITERATIONS = 5           # an atlas's deflate: past this, a few bytes more for seconds more each
 
 
 class Unlowerable(Exception):
@@ -811,44 +835,117 @@ def _bands(painted, ref, pieces, W, H):
                 i += len(cut) - 1
 
 
+def _packed(fmt, vals, what):
+    """struct.pack(fmt, *vals), or ValueError naming `what` where a value is outside its field."""
+    try:
+        return struct.pack(fmt, *vals)
+    except struct.error as exc:
+        raise ValueError("film.bin: %s %r does not fit %s: %s" % (what, vals, fmt, exc)) from None
+
+
+def _uv(n):
+    """`n` (>= 0) as a varint: seven bits a byte, low first, the top bit set on every byte but the last."""
+    out = bytearray()
+    while n >= 0x80:
+        out.append(n & 0x7F | 0x80)
+        n >>= 7
+    out.append(n)
+    return bytes(out)
+
+
+class _Packer:
+    """A shot's draw lists packed in turn (`pack`), each against the lists before it: runs of a
+    literal's length and bytes, each but the last followed by a copy of LZ_MIN bytes or more from one
+    earlier list (its length less LZ_MIN, how many lists back less one, its offset there), every number a
+    varint. A copy is the longest at the last LZ_TRIES places its first LZ_MIN bytes were seen (a hash
+    chain over the lists so far, `seen` the last place of each run of LZ_MIN bytes, `back` each place's
+    one before)."""
+
+    def __init__(self):
+        self.lists, self.starts, self.seen, self.back = [], [], {}, array.array("i")
+
+    def pack(self, s):
+        lists, starts, seen, back = self.lists, self.starts, self.seen, self.back
+        out, lit, j = bytearray(), bytearray(), 0
+        while j < len(s):
+            best, at, tries = (0, 0, 0), seen.get(s[j:j + LZ_MIN], -1), LZ_TRIES
+            while at >= 0 and tries:
+                li = bisect.bisect_right(starts, at) - 1
+                src, off, n = lists[li], at - starts[li], 0
+                while j + n < len(s) and off + n < len(src) and s[j + n] == src[off + n]:
+                    n += 1
+                if n > best[0]:
+                    best = (n, li, off)
+                at, tries = back[at], tries - 1
+            if best[0] >= LZ_MIN:
+                out += _uv(len(lit)) + lit + _uv(best[0] - LZ_MIN) + _uv(len(lists) - 1 - best[1]) + _uv(best[2])
+                lit = bytearray()
+                j += best[0]
+            else:
+                lit.append(s[j])
+                j += 1
+        out += _uv(len(lit)) + lit
+        base = len(back)
+        starts.append(base)
+        lists.append(s)
+        back.extend([-1] * len(s))
+        for k in range(len(s) - LZ_MIN + 1):
+            key = s[k:k + LZ_MIN]
+            back[base + k] = seen.get(key, -1)
+            seen[key] = base + k
+        return bytes(out)
+
+
+def _atlas_text(w, h, px):
+    """An atlas's .moyimg (runtime/carts/moyimg.py's format) with its pixels deflated by zopfli at
+    ZOPFLI_ITERATIONS, about an eighth smaller than zlib's: a reader takes the window the stream names, the
+    picture's own bytes on a board (native/moy_store/moy_img.c)."""
+    import zopfli.zlib
+    data = binascii.b2a_base64(zopfli.zlib.compress(px, numiterations=ZOPFLI_ITERATIONS), newline=False)
+    return json.dumps({"format": "moyimg-v1", "w": w, "h": h, "data": data.decode("ascii")})
+
+
 def _segment(frames, place):
-    """(a shot's int16s, its head's bytes): the head, its clips (count, then x, y, w, h each) and its draw
-    lists (count, then each list's hold and values' count), then each list's ops; `place` {op id: (atlas,
-    x, y)} where each sspr's image's (0, 0) lies in its atlas."""
-    clips, vals, lists = {}, [], []
-    for hold, ops in frames:
-        body = []
+    """(a shot's bytes, its head's bytes): the head (its draw lists' count, then each list's hold and
+    packed bytes), then each list packed (`_Packer`) from its ops: each one's code (K_*; K_CLIP and its
+    clip's x, y, w, h, or K_NOCLIP, where its clip is not the op's before) and its fields (FORMAT).
+    `place` {op id: (atlas, x, y)} where each sspr's image's (0, 0) lies in its atlas."""
+    packer, packed = _Packer(), []
+    for _hold, ops in frames:
+        body, clip = bytearray(), None
         for o in ops:
             c = o.get("clip")
-            if c is None:
-                cid = 0
-            else:
+            if c is not None:
                 c = (c[0], c[1], max(0, c[2] - c[0]), max(0, c[3] - c[1]))
-                cid = clips.setdefault(c, len(clips) + 1)
             op = o["op"]
             if op == CLS:
-                args = [o["c"]]
+                code, vals = K_CLS, [o["c"]]
+            elif op == RECT and o["pat"]:
+                code, vals = K_RECTP, [o["x"], o["y"], o["w"], o["h"], o["c"], o["pat"]]
             elif op in (RECT, RECTB):
-                args = [o["x"], o["y"], o["w"], o["h"], o["c"]] + ([o["pat"]] if op == RECT else [])
+                code, vals = (K_RECT if op == RECT else K_RECTB), [o["x"], o["y"], o["w"], o["h"], o["c"]]
             elif op == LINE:
-                args = [o["x0"], o["y0"], o["x1"], o["y1"], o["c"]]
+                code, vals = K_LINE, [o["x0"], o["y0"], o["x1"], o["y1"], o["c"]]
             elif op == CIRC:
-                args = [o["cx"], o["cy"], o["r"], o["c"], o["pat"]]
+                code, vals = K_CIRC, [o["cx"], o["cy"], o["r"], o["c"], o["pat"]]
             else:
                 a, ax, ay = place[id(o)]
                 sx, sy, sw, sh = o["src"]
-                args = [a + 1, ax + sx, ay + sy, sw, sh, o["x"], o["y"], o["w"], o["h"], o["flip"]]
-            assert len(args) == ARGS[op]
-            body += [op, cid] + args
-        lists += [hold, len(body)]
-        vals += body
-    head = [len(clips)]
-    for c, _k in sorted(clips.items(), key=lambda kv: kv[1]):
-        head += list(c)
-    head += [len(frames)] + lists
-    vals = head + vals
-    assert all(-0x8000 <= v <= 0xFFFF for v in vals)
-    return struct.pack("<%dh" % len(vals), *[v - 0x10000 if v > 0x7FFF else v for v in vals]), 2 * len(head)
+                vals = [a + 1, ax + sx, ay + sy, sw, sh, o["x"], o["y"]]
+                if o["w"] == sw and o["h"] == sh:
+                    code = K_SPR + o["flip"]
+                else:
+                    code, vals = K_SSPR + o["flip"], vals + [o["w"], o["h"]]
+            fields = _packed(FORMAT[code], vals, "op %d" % code)
+            if c != clip:
+                code |= K_NOCLIP if c is None else K_CLIP
+                fields = (b"" if c is None else _packed(CLIP, c, "clip")) + fields
+                clip = c
+            body += bytes([code]) + fields
+        packed.append(packer.pack(bytes(body)))
+    head = _packed("<H", [len(frames)], "the lists") + b"".join(
+        _packed("<HH", [hold, len(p)], "a list's hold and bytes") for (hold, _ops), p in zip(frames, packed))
+    return head + b"".join(packed), len(head)
 
 
 PLAYER = r"""-- Moybyte Island, drawn live. tools/island_cart.py writes this file, film.bin
@@ -870,10 +967,11 @@ local CUES = {
 @CUES@
 }
 
-local sunpack = string.unpack
+local LZ_MIN = @LZ_MIN@
+local sunpack, sbyte, ssub, tconcat = string.unpack, string.byte, string.sub, table.concat
 local IMG = {}
 local P, Psspr, Prect, Prectb, Pline, Pcirc, Pcls, Pclip, Pfillp, T, Tsspr
-local CL, EF, EN, EL = "", {}, {}, {}
+local EF, EL, NOFILM = {}, {}, false
 local si, N, NE, SF, F, G, shown, work = 0, 0, 0, 0, 0, 0, 0, 0
 local T0, LOOP, loops = nil, 0, 0
 local drawn, dsum, dmax, psum, pmax, last, seen, lost = 0, 0, 0, 0, 0, nil, -1, 0
@@ -886,29 +984,54 @@ local function keep(k)
   pmem(b + 6, amax) pmem(b + 7, rmax) pmem(b + 9, lost) pmem(b + 10, clmax)
 end
 
--- shot k's head read: {its bytes (its clips from the third), each list's
--- first frame, its values' count, its bytes (read as it comes up), where the
--- next list starts}
+-- shot k's head read: {each list's first frame, its packed bytes, its ops
+-- (unpacked as it comes up), where the next list starts}
 local function head(k)
   local s = SHOTS[k]
   local S = read("film.bin", s[2], s[3])
-  local x = {clips = S, F = {}, N = {}, L = {}, at = s[2] + s[3]}
-  local ne, f, pos
-  ne, pos = sunpack("<h", S, 3 + 8 * sunpack("<h", S))
-  f = 0
+  local x = {F = {}, N = {}, L = {}, at = s[2] + s[3]}
+  local ne, pos = sunpack("<H", S)
+  local f = 0
   for e = 1, ne do
     local hold, n
-    hold, n, pos = sunpack("<hh", S, pos)
+    hold, n, pos = sunpack("<HH", S, pos)
     x.F[e], x.N[e], f = f, n, f + hold
   end
   return x
 end
 
--- list e of the read head x: its bytes
+-- a varint of S at pos, and the place after it
+local function uv(S, pos)
+  local v, sh, b = 0, 0, 128
+  while b > 127 do
+    b = sbyte(S, pos)
+    v, sh, pos = v | (b & 127) << sh, sh + 7, pos + 1
+  end
+  return v, pos
+end
+
+-- list e of the read head x: its packed bytes read and unpacked, each run a
+-- literal's bytes, then a copy from one of the shot's lists before it
 local function list(x, e)
-  local n = 2 * x.N[e]
-  x.L[e] = read("film.bin", x.at, n)
-  x.at = x.at + n
+  local S = read("film.bin", x.at, x.N[e])
+  x.at = x.at + x.N[e]
+  local L, out, k, pos, stop = x.L, {}, 0, 1, #S + 1
+  while true do
+    local n, j, off
+    n, pos = uv(S, pos)
+    if n > 0 then
+      k = k + 1
+      out[k] = ssub(S, pos, pos + n - 1)
+      pos = pos + n
+    end
+    if pos >= stop then break end
+    n, pos = uv(S, pos)
+    j, pos = uv(S, pos)
+    off, pos = uv(S, pos)
+    k = k + 1
+    out[k] = ssub(L[e - 1 - j], off + 1, off + n + LZ_MIN)
+  end
+  L[e] = tconcat(out)
 end
 
 -- atlas a decoded (the run's images are a cache: one not drawn lately may
@@ -979,40 +1102,54 @@ end
 
 -- draw list e of the shot painted into the picture P, an op at a time
 local function paint(e)
-  local S, pos, stop, cc, cp = EL[e], 1, 2 * EN[e] + 1, 0, 0
-  local op, c, a, b, x, y, w, h, k, p
+  local S, pos, cp = EL[e], 1, 0
+  local stop = #S + 1
+  local op, a, x, y, w, h, k, p
   Pclip(P)
   Pfillp(P)
   while pos < stop do
-    op, c, pos = sunpack("<hh", S, pos)
-    if c ~= cc then
-      if c == 0 then Pclip(P) else
-        x, y, w, h = sunpack("<hhhh", CL, 8 * c - 5)
+    op = sbyte(S, pos)
+    pos = pos + 1
+    if op >= 64 then
+      if op >= 128 then
+        x, y, w, h, pos = sunpack("<HBHB", S, pos)
         Pclip(P, x, y, w, h)
-      end
-      cc = c
-    end
-    if op == 6 then
-      local sx, sy, sw, sh, fl
-      a, sx, sy, sw, sh, x, y, w, h, fl, pos = sunpack("<hhhhhhhhhh", S, pos)
-      Psspr(P, IMG[a], sx, sy, sw, sh, x, y, w, h, -1, fl)
-    elseif op == 2 or op == 5 then
-      if op == 2 then
-        x, y, w, h, k, p, pos = sunpack("<hhhhhH", S, pos)
+        op = op - 128
       else
-        x, y, w, k, p, pos = sunpack("<hhhhH", S, pos)
+        Pclip(P)
+        op = op - 64
+      end
+    end
+    if op >= 7 then
+      local sx, sy, sw, sh
+      if op < 9 then
+        a, sx, sy, sw, sh, x, y, pos = sunpack("<BhhHBhh", S, pos)
+        Psspr(P, IMG[a], sx, sy, sw, sh, x, y, sw, sh, -1, op - 7)
+      else
+        a, sx, sy, sw, sh, x, y, w, h, pos = sunpack("<BhhHBhhHH", S, pos)
+        Psspr(P, IMG[a], sx, sy, sw, sh, x, y, w, h, -1, op - 9)
+      end
+    elseif op == 2 or op == 3 or op == 6 then
+      if op == 6 then
+        x, y, w, k, p, pos = sunpack("<hBBBH", S, pos)
+      elseif op == 2 then
+        x, y, w, h, k, pos = sunpack("<hBhBB", S, pos)
+        p = 0
+      else
+        x, y, w, h, k, p, pos = sunpack("<hBhBBH", S, pos)
       end
       if p ~= cp then
         if p == 0 then Pfillp(P) else Pfillp(P, p) end
         cp = p
       end
-      if op == 2 then Prect(P, x, y, w, h, k) else Pcirc(P, x, y, w, k) end
-    elseif op == 4 or op == 3 then
-      x, y, w, h, k, pos = sunpack("<hhhhh", S, pos)
+      if op == 6 then Pcirc(P, x, y, w, k) else Prect(P, x, y, w, h, k) end
+    elseif op == 4 or op == 5 then
+      x, y, w, h, k, pos = sunpack("<hBhBB", S, pos)
       if cp ~= 0 then Pfillp(P) cp = 0 end
-      if op == 4 then Pline(P, x, y, w, h, k) else Prectb(P, x, y, w, h, k) end
+      if op == 5 then Pline(P, x, y, w, h, k) else Prectb(P, x, y, w, h, k) end
     else
-      k, pos = sunpack("<h", S, pos)
+      k = sbyte(S, pos)
+      pos = pos + 1
       Pcls(P, k)
     end
   end
@@ -1034,7 +1171,7 @@ local function cut(k)
   si = k
   local x = NX or head(k)
   for e = #x.L + 1, #x.N do list(x, e) end
-  CL, EF, EN, EL, NE, NX = x.clips, x.F, x.N, x.L, #x.N, nil
+  EF, EL, NE, NX = x.F, x.L, #x.N, nil
   N = SHOTS[k][4]
   local t1 = time()
   local b = STATS * k
@@ -1045,6 +1182,10 @@ local function cut(k)
 end
 
 function _init()
+  if read("film.bin", 0, 1) == "" then
+    NOFILM = true
+    return
+  end
   P = make_layer(W, H)
   Psspr, Prect, Prectb, Pline, Pcirc, Pcls, Pclip, Pfillp = P.sspr, P.rect, P.rectb, P.line, P.circ, P.cls, P.clip, P.fillp
   T = make_layer(1, 1)
@@ -1081,6 +1222,7 @@ end
 -- its draw lists painted once, as the film comes to them (a late tick paints
 -- every list it passed and shows only the last)
 function _update()
+  if NOFILM then return end
   if not T0 then
     T0 = time()
     cut(1)
@@ -1109,6 +1251,12 @@ end
 
 -- a draw is the picture's copy, and its ms the work since the last one too
 function _draw()
+  if NOFILM then
+    cls(0)
+    print("the film did not reach", 72, 108, 7)
+    print("this console", 112, 120, 7)
+    return
+  end
   local t0 = time()
   draw_layer(P)
   local d = time() - t0 + work
@@ -1135,7 +1283,6 @@ def build(scene_dir, cart_dir, shots=None):
     film order; None: every shot that lowers). {included: [ids], left_out: {id: why}, atlases: [(name,
     w, h)], bytes: {part: bytes}, pixels, images, cost: {shot: {before, after: per draw list (draws,
     pixels)}}}: before, what the list costs drawn whole; after, what the cart paints when it comes up."""
-    from runtime.carts.moyimg import encode_moyimg
     rp = island_convert.Replay(scene_dir)
     doc = rp.doc
     lowered, out, _shapes = lower(doc, rp)
@@ -1189,7 +1336,7 @@ def build(scene_dir, cart_dir, shots=None):
                 px[(y + j) * w + x:(y + j) * w + x + pw] = data[j * pw:(j + 1) * pw]
         name = "a%02d" % k
         atlas_names.append((name, w, h))
-        text = encode_moyimg(w, h, bytes(px))
+        text = _atlas_text(w, h, bytes(px))
         with open(os.path.join(cart_dir, "images", name + ".moyimg"), "w", encoding="utf-8") as f:
             f.write(text)
         part["images"] += len(text)
@@ -1228,7 +1375,7 @@ def build(scene_dir, cart_dir, shots=None):
         part[island_sound.CHIME] = len(pcm)
     with open(os.path.join(cart_dir, "film.bin"), "wb") as f:
         f.write(blob)
-    lua = (PLAYER.replace("@FPS@", str(doc["fps"])).replace("@STATS@", str(STATS)).replace("@AHEAD_MS@", str(AHEAD_MS))
+    lua = (PLAYER.replace("@LZ_MIN@", str(LZ_MIN)).replace("@FPS@", str(doc["fps"])).replace("@STATS@", str(STATS)).replace("@AHEAD_MS@", str(AHEAD_MS))
            .replace("@ATLAS@", ", ".join('"%s", %d' % (n, w * h) for n, w, h in atlas_names)).replace("@SHOTS@", "\n".join(rows))
            .replace("@HORIZON@", str(int(HORIZON * doc["fps"]))).replace("@LATE_MS@", str(LATE_MS))
            .replace("@SOON@", str(int(SOON * doc["fps"]))).replace("@LIVE_PX@", str(LIVE_PX))
@@ -1241,11 +1388,20 @@ def build(scene_dir, cart_dir, shots=None):
         "canvas": "320x240", "extensions": ["moybyte.images"],
         "description": "Moybyte Island, a short film in 64 colours, drawn live with its sound.",
         "genre": "toy",
-        "moybyte": {"type": "game", "system": True, "seed": False, "order": 136, "permissions": ["graphics", "audio"]},
+        "moybyte": {"type": "game", "system": True, "seed": False, "order": 136, "permissions": ["graphics", "audio"],
+                    "api": API},
     }
     with open(os.path.join(cart_dir, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
     part.update({"film.bin": len(blob), "main.lua": len(lua.encode("utf-8"))})
+    if os.path.exists(os.path.join(cart_dir, "cover.png")):
+        os.remove(os.path.join(cart_dir, "cover.png"))
+    if os.path.exists(COVER):
+        with open(COVER, "rb") as f:
+            cover = f.read()
+        with open(os.path.join(cart_dir, "cover.png"), "wb") as f:
+            f.write(cover)
+        part["cover.png"] = len(cover)
     return {"included": order, "left_out": out, "atlases": atlas_names, "bytes": part, "sound": snd,
             "pixels": sum(w * h for _n, w, h in atlas_names), "images": len(uses), "cost": cost}
 
