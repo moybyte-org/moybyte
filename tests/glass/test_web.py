@@ -2578,6 +2578,118 @@ def test_an_imported_cart_and_a_setting_survive_a_reset(zero, mirror, ssh, tmp_p
                 else "settings set %s '%s'" % (RUN_KEY, json.dumps(had_run)))
 
 
+SSH_SWITCH = "ssh/on"            # the Services page's SSH switch (console_services.SSH)
+NOTE_JS = ("window.__moyState().then(s => '%s ' + JSON.stringify({note: s.note_up, "
+           "stack: s.stack, focus: (s.settings || {}).sub_focus, svc: s.svc && s.svc.board}))")
+NO_MEMORY_UP = ("window.__moyState().then(s => !!(s.note_up && "
+                "/not enough memory/.test(s.note_up.summary)))")
+
+
+def _to_switch(key):
+    """The steps that walk the open Services page's focus to switch `key`."""
+    walk = ("(function () { %s; return new Promise(function (ok) { (function step(k) { "
+            "window.__moyState().then(function (s) { var f = (s.settings || {}).sub_focus; "
+            "if (f == %s || k > 20) return ok('SVCROW ' + JSON.stringify(f)); "
+            "press(275).then(function () { step(k + 1); }); }); })(0); }); })()"
+            % (web_e2e.PRESS_JS, json.dumps(key)))
+    return [{"waitFor": "window.__moyState().then(s => (s.settings || {}).sub_focus)",
+             "timeout": 10000}, {"js": walk}]
+
+
+def _mesh_up(zero, wait_s=120):
+    """Moy Mesh's service running on the board (its look), within `wait_s`."""
+    end = time.monotonic() + wait_s
+    while True:
+        try:
+            info = _svc_look(zero)[0]
+        except Exception:  # noqa: BLE001 -- a board mid-reset answers nothing yet
+            info = None
+        if info and any(i[0] == MESH_ID and i[2] != SVC_EXITED for i in info):
+            return info
+        if time.monotonic() > end:
+            return info
+        time.sleep(5)
+
+
+SVC_EXITED = 4                   # device/zero_svc.py's SVC_EXITED
+SSH_SWITCHED = ("(lambda z, s: s.switched_on(z._state['ws']))"
+                "(__import__('zero_shell'), __import__('ssh_service'))")
+CLICK_SHOTS = os.environ.get("MOYBYTE_CLICK_SHOTS")
+
+
+@needs("headless", "lua")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_ssh_switched_on_beside_moy_mesh_says_so_and_its_notification_opens_services(
+        zero, mirror, tmp_path):
+    """With Moy Mesh's service running on the board, SSH switched on in the
+    page's Settings, Services, has no memory to start in: the page's
+    notification says "Can't start SSH: not enough memory", a click on it
+    opens Settings, Services, whose SSH row says so beside its switch, and
+    SSH switched off there leaves Moy Mesh running on the board (owner,
+    2026-12-09: the person chooses what to turn off). A run with
+    MOYBYTE_CLICK_SHOTS names a folder that keeps each step's page."""
+    _needs_password(zero)
+    info = _mesh_up(zero, 5)
+    if not info or not any(i[0] == MESH_ID and i[2] != SVC_EXITED for i in info):
+        pytest.skip("Moy Mesh's service does not run on %s: %s" % (zero.name, info))
+    serving, _refused = zero.peek(SSH_STATE)
+    if serving:
+        pytest.skip("SSH serves on %s: the check starts from it switched off" % zero.name)
+    _board_lines(zero, 1.0)
+    log = []
+
+    def keep(_l=None):
+        log.extend(_board_lines(zero))
+
+    shots = tmp_path / "click"
+    page = zero.browser()
+    try:
+        out = page.run(sign_in(zero) + [
+            {"waitFor": "window.__moyState().then(function (s) { return !!(s.svc && "
+                        "s.svc.board.indexOf('moymesh') >= 0); })", "timeout": 120000},
+            {"wait": 2000}, {"page": "1_signed_in"}]
+            + web_e2e.menu_pick("Settings") + web_e2e.settings_row("services")
+            + _to_switch(SSH_SWITCH) + [{"wait": 800}, {"page": "2_services_before"},
+                                        {"key": "Enter"},
+                                        {"waitFor": NO_MEMORY_UP, "timeout": 60000},
+                                        {"page": "3_notification"}, {"js": NOTE_JS % "NOTE"}],
+            query="?handheld=1&dev=1", out=shots, on_line=keep)
+        note = (_tagged(out, "NOTE") or {}).get("note")
+        assert note and "SSH" in note["summary"], "no notification of SSH refused: %s" % (
+            _tagged(out, "NOTE"),)
+        x, y, w, h = note["rect"]
+        out += page.run([{"key": "Escape"}, {"wait": 300}, {"key": "Escape"}, {"wait": 300},
+                         {"js": NOTE_JS % "LEFT"}, {"page": "3b_settings_left"},
+                         {"click": [x + w // 2, y + h // 2]},
+                         {"waitFor": "window.__moyState().then(s => (s.settings || {}).sub_focus)",
+                          "timeout": 15000}, {"wait": 1000}, {"page": "4_services_opened"},
+                         {"js": NOTE_JS % "OPENED"}]
+                        + _to_switch(SSH_SWITCH) + [{"wait": 600}, {"page": "5_ssh_row"},
+                                                    {"key": "Enter"}, {"wait": 3000}]
+                        + SYNCED + [{"wait": 3000}, {"page": "6_ssh_off"},
+                                    {"js": NOTE_JS % "AFTER"}], on_line=keep)
+        left, opened = _tagged(out, "LEFT") or {}, _tagged(out, "OPENED") or {}
+        assert "settings" not in (left.get("stack") or []), "Settings stayed up: %s" % left
+        assert "settings" in (opened.get("stack") or []) and opened.get("focus"), \
+            "the notification opened no Services page: %s" % opened
+        page.leave()
+        info = _mesh_up(zero)
+        log.extend(_board_lines(zero, 2.0))
+        ssh_now = zero.peek(SSH_SWITCHED)
+        print("%s: the notification %s; Services after its click %s; after SSH off %s; "
+              "Moy Mesh %s; the ssh switch %r; the board: %s"
+              % (zero.name, note, opened, _tagged(out, "AFTER"), info, ssh_now,
+                 [ln for ln in log if re.search(r"ssh|svc|memory|restart|ZERO", ln, re.I)][-12:]))
+        assert info and any(i[0] == MESH_ID and i[2] != SVC_EXITED for i in info), \
+            "Moy Mesh does not run after SSH off: %s" % (info,)
+        assert ssh_now is False, "the SSH switch after its turn off: %r" % (ssh_now,)
+    finally:
+        if CLICK_SHOTS:
+            os.makedirs(CLICK_SHOTS, exist_ok=True)
+            for f in sorted(shots.glob("*.png")) if shots.exists() else ():
+                shutil.copy(f, os.path.join(CLICK_SHOTS, f.name))
+
+
 # What the page did while its board went away: `#s` as it changed, and an
 # unload (a reload), which a reconnect must not need.
 WATCH = """(function () {
