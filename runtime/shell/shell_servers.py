@@ -650,12 +650,17 @@ class InstallServer:
         """`(need, have)` for a cart of `runtime` declaring `pages` of memory
         whose module is `module_len` bytes, by the engine's own sizing and
         its own answer to what that load can count on, or None when the
-        runtime cannot say."""
+        runtime cannot say. A module is sized in the shape an install gives
+        it (`install_shape`: in place from the code area on a console that
+        runs modules from it), not as a copy in PSRAM."""
         rt = self.__ws.runtimes.get(runtime)
         of = getattr(rt, "footprint_of", None)
         mem = getattr(rt, "memory_of", None)
         if of is None or mem is None or not pages:
             return None
+        shape = getattr(rt, "install_shape", None)
+        if not interp and shape is not None:
+            interp = shape()
         try:
             need = of(pages, module_len, interp)
             return None if need is None else (need, mem(pages, module_len, interp))

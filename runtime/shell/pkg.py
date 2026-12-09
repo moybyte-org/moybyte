@@ -74,7 +74,8 @@ import moy_store
 import app_keys as _keys
 import app_perms as _perms
 import code_area as _code
-from player_fit import fit_notice as _fit_notice, board_share as _board_share
+from player_fit import fit_notice as _fit_notice, board_share as _board_share, \
+    given_back as _given_back
 
 InstallError = _ci.InstallError
 ASKED = object()                # an answer the terminal asks for: the run ends (Asked)
@@ -137,8 +138,11 @@ size_text = _ci.size_text
 def fit_why(inst, cart, plan):
     """Why this console could never play `cart` as `plan` installs it, or
     None: a compiled cart with neither a module for this chip nor a
-    main.wasm, one the engine reports it has no room to load, or one larger
-    than this board's share for the running set."""
+    main.wasm, one the engine would have no room to load with nothing else
+    running, or one larger than this board's share for the running set.
+    What the running set holds counts as free (`given_back`): a cart that
+    fits once an app is closed is the Player's notice at launch, not a
+    refusal here."""
     if cart["runtime"] != "wasm":
         return None
     if plan["load_bytes"] is None:
@@ -151,6 +155,8 @@ def fit_why(inst, cart, plan):
     if fit is None:
         return None
     need, have = fit
+    back = _given_back()
+    have = (have[0] + back, have[1] + back)
     if need[0] > have[0] or need[1] > have[1]:
         return _fit_notice(cart["name"], need, have)
     share = _board_share()

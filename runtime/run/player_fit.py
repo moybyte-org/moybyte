@@ -12,6 +12,7 @@
 #   _out_of_memory        a start that failed for want of memory
 #   _lua_cart_where       which of a Lua cart's scripts raised, and its line
 #   board_share           the PROCS row admission counts (THE SHARES' rows)
+#   given_back            what closing the running set would give a load back
 #   app_need              what one app of the running set holds
 #   admit                 whether a cart fits beside the running set, else what to close
 """What the Player decides about a cart before and after it runs, as
@@ -528,6 +529,14 @@ def board_share(board=None):
     fn = getattr(_moy_play, "shares", None)
     rows = fn(board) if fn is not None else None
     return rows[0] if rows else None
+
+
+def given_back():
+    """The PSRAM the running set holds that closing it would give back: its
+    apps (PROCS), the media service (MEDIA) and native modules (ELF), as the
+    shares count them; 0 on a build with no shares line."""
+    fn = getattr(_moy_play, "share_held", None)
+    return 0 if fn is None else fn(0) + fn(1) + fn(3)
 
 
 def app_need(cart, make=None):

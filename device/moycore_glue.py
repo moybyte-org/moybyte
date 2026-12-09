@@ -1495,6 +1495,16 @@ class WasmRuntime:
         m = _moy_wasm.mem()
         return m[3], m[4]
 
+    def install_shape(self):
+        """The shape a module installed now loads in, asked before its
+        download (Get Carts): in place from the code area where sessions run
+        modules from it (moy_wasm.area), which the install writes it into,
+        else False, relocated into PSRAM. A guess the module itself may
+        overrule (an `xip 0` build, an unsigned one): the Player's check at
+        launch reads its file and answers for that."""
+        area = getattr(_moy_wasm, "area", None)
+        return _moy_wasm.SHAPE_IN_PLACE if area is not None and area()[0] else False
+
     def memory_of(self, pages, module_len, interp):
         """`memory` for a load of `footprint_of`'s numbers: the engine's
         answer (moy_wasm.usable), the free PSRAM as the kernel's VM-stop
