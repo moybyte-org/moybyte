@@ -799,16 +799,91 @@ for bad in (got[0][0] + 4096, 12345):
     assert [v for k, v in got if k == "BAD"] == ["moycore: no installed chunk there"] * 2
 
 
+def test_a_services_images_share_strings_and_hold_only_beside_the_ones_before(tmp_path):
+    """A service's scripts' images are built in its load order, each after
+    the images before it (zero_svc's `after`), and refer to their copy of a
+    string both have: both are held. Built after any other images than those
+    of the scripts before it now, or after one that is gone or rewritten, an
+    image is STALE (image() -1), and the next start writes it again."""
+    from test_lua_fixed import build
+    exe = build()
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "shared.lua").write_text("BASE = 40 NAME = 'shared name' function f() return 'end' end\n")
+    (app / "svc.lua").write_text("moybyte.exit(BASE + #NAME - 9 + #f() - 3)\n"
+                                 "local _ = {'shared name', 'end', 'BASE'}\n")
+    (app / "shared2.lua").write_text("BASE = 40 NAME = 'shared name' function f() return 'end' end X = 1\n")
+    for name in ("shared", "svc", "shared2"):
+        chunk = tmp_path / (name + ".raw")
+        subprocess.run([exe, "dump", str(app / (name + ".lua")), str(chunk)], check=True)
+        (app / (name + ".luac")).write_bytes(_signed(chunk.read_bytes()))
+    out = _run(tmp_path, '''
+import moy_store, moy_code, moycore, vfs, os, sys
+moy_store.kvol_load(None, 4000)
+vfs.mount(moy_store.KVfs(), "/kv")
+os.mkdir("/kv/app")
+for name in ("shared.lua", "shared.luac", "svc.lua", "svc.luac"):
+    with open(%r + "/" + name, "rb") as f:
+        data = f.read()
+    with open("/kv/app/" + name, "wb") as f:
+        f.write(data)
+sys.path.insert(0, %r)
+import zero_svc
+m = {"id": "t.share", "main": "main.lua", "sources": ["shared.lua", "main.lua"]}
+def run(src):
+    h = moycore.svc_start(9, "t.share", src)
+    for _ in range(4):
+        moycore.svc_step()
+    i = moycore.svc_info(h)
+    moycore.svc_reap(h)
+    return i[0], i[1], i[5]
+def ats():
+    return [s for s, _n in zero_svc.chunks("/kv/app", m, "svc.lua")]
+a, b = ats()
+print("IMAGE", moy_code.image(a), moy_code.image(b), moy_code.image(a, []), moy_code.image(b, [a]))
+print("OTHER", moy_code.image(b, []), moy_code.image(b, [b]))
+print("RUN", run(zero_svc.chunks("/kv/app", m, "svc.lua")))
+print("AGAIN", ats() == [a, b])
+moy_code.drop(a)
+print("GONE", moy_code.image(b))
+a2, b2 = ats()
+print("WRITTEN", a2 != a, b2 != b, moy_code.image(a2), moy_code.image(b2, [a2]))
+with open(%r + "/shared2.luac", "rb") as f:
+    data = f.read()
+with open("/kv/app/shared.luac", "wb") as f:
+    f.write(data)
+a3, b3 = ats()
+print("REWRITTEN", a3 != a2, b3 != b2, moy_code.image(a3), moy_code.image(b3, [a3]))
+print("ENT", sorted(e[3] for e in moy_code.entries()))
+print("RUN2", run(zero_svc.chunks("/kv/app", m, "svc.lua")))
+''' % (str(app), str(ROOT / "device"), str(app)))
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert got["IMAGE"] == "1 1 1 1", out
+    assert got["OTHER"] == "-1 -1"                  # built after shared.lua's image
+    assert got["RUN"] == "(4, 42, '')"
+    assert got["AGAIN"] == "True"                   # found, not written again
+    assert got["GONE"] == "-1"                      # the one it was built after: dropped
+    assert got["WRITTEN"] == "True True 1 1"
+    assert got["REWRITTEN"] == "True True 1 1"      # shared.luac changed: both written again
+    assert got["ENT"] == "['t.share/shared.lua', 't.share/svc.lua']"
+    assert got["RUN2"] == "(4, 42, '')"
+
+
 MESH = ROOT / "tests" / "fixtures" / "apps" / "moymesh.moy"
 
 
 def test_moy_mesh_runs_from_its_images_inside_the_c3s_budget(tmp_path):
     """Moy Mesh's service, its two scripts installed with their signed
     chunks, run by the Zero's services host on the boards' object model
-    (32-bit): the writer builds each chunk's image, the service's state
-    holds the larger one's and runs it with its functions where they lie,
-    and the state stays under the C3's whole budget (board.toml's [services]
-    ram_kib), where the chunks loaded in place do not fit it."""
+    (32-bit): the writer builds each chunk's image, service.lua's after
+    mesh.lua's, so the two share their strings and the service's state holds
+    both and runs them with their functions where they lie. Its state stays
+    under the C3's whole budget (board.toml's [services] ram_kib), where the
+    chunks loaded in place do not fit it, and under what it takes with each
+    image built alone, when only the first is held. (Its heap between
+    collections is mostly garbage, so the most it held is what compares;
+    tests/test_lua_fixed.py's harness reads the live heap after a full
+    collection.)"""
     import shutil
     from test_lua_fixed import build
     exe = build()
@@ -819,7 +894,7 @@ def test_moy_mesh_runs_from_its_images_inside_the_c3s_budget(tmp_path):
         subprocess.run([exe, "dump", str(app / (name + ".lua")), str(chunk)], check=True)
         (app / (name + ".luac")).write_bytes(_signed(chunk.read_bytes()))
     budget = board_config.load(ROOT / "firmware" / "esp32c3_zero")["services"]["ram_kib"] * 1024
-    out = _run(tmp_path, '''
+    body = '''
 import moy_store, moy_code, vfs, os, sys, json
 moy_store.kvol_load(None, 4000)
 vfs.mount(moy_store.KVfs(), "/kv")
@@ -836,21 +911,29 @@ for name in %r:
         f.write(data)
 sys.path.insert(0, %r)
 import zero_svc
+zero_svc.MAX_AFTER = %d
 s = zero_svc.Services("/kv/carts")
 print("BOOT", s.boot())
 most = 0
 for k in range(2000):
     s.turn()
     most = max(most, s.info()[0][3])
-print("INFO", s.info()[0][:3], most)
+print("INFO", s.info()[0][:3], most, s.info()[0][3])
 print("IMAGE", sorted((e[3], moy_code.image(e[0])) for e in moy_code.entries()))
-''' % (sorted(p.name for p in app.iterdir()), str(app), str(ROOT / "device")))
-    got = dict(ln.split(" ", 1) for ln in out if " " in ln)
-    assert got["BOOT"] == "['moymesh']"
-    info, most = got["INFO"].rsplit(" ", 1)
-    assert info == "('moymesh', 2, 2)", out        # running, its two scripts loaded
-    assert int(most) < budget, (most, budget)
-    assert got["IMAGE"] == "[('moymesh/mesh.lua', 1), ('moymesh/service.lua', 1)]"
+'''
+    runs = {}
+    for after in (3, 0):
+        out = _run(tmp_path, body % (sorted(p.name for p in app.iterdir()), str(app),
+                                     str(ROOT / "device"), after))
+        got = dict(ln.split(" ", 1) for ln in out if " " in ln)
+        assert got["BOOT"] == "['moymesh']"
+        info, most, now = got["INFO"].rsplit(" ", 2)
+        assert info == "('moymesh', 2, 2)", out    # running, its two scripts loaded
+        assert got["IMAGE"] == "[('moymesh/mesh.lua', 1), ('moymesh/service.lua', 1)]"
+        runs[after] = int(most), int(now)
+    print("MESH two images (most, now):", runs[3], "each alone:", runs[0])
+    assert runs[3][0] < budget, (runs, budget)
+    assert runs[3][0] < runs[0][0], runs           # its most: nothing of mesh.lua undumped
 
 
 def test_an_area_with_no_room_for_an_image_holds_the_chunk_alone(tmp_path):

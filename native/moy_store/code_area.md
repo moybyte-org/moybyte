@@ -330,6 +330,21 @@ costs. A host has no area and runs no compiled Python cart.
   a service's; a cart's run makes its state before its chunk and loads the
   chunk in place.
 
+  **A service's images share their strings.** A service's scripts load in
+  one order (`device/zero_svc.py`'s `chunks`: its shared scripts, then its
+  entry), and the writer builds each script's image after the images of the
+  scripts before it (`moy_code_put_file`'s `after`): a string an earlier
+  one has is referred to where it lies (item 7, "Images that share their
+  strings"), so Moy Mesh's `service.lua` and `mesh.lua` are both whole in
+  flash. The service's state holds them in that order (`moycore_svc.c`'s
+  `images`). `moy_code_image` finds each image one was built after by where
+  it lies and answers STALE when one is gone, dead, rewritten or no longer
+  the same, and, given the extents it should follow (`after`, which
+  `zero_svc` passes), when it followed others; the services host writes
+  such an extent again, after the scripts before it, and the state holds
+  an image only beside the ones it was built after as they were, whatever
+  the area says. A held image also holds those extents until the reset.
+
   **What the release must add** to make one: a Lua signing key pair whose
   public half each image is built with (`MOY_CODE_LUA_PUB`, as `moy_ota.py`
   bakes the OTA's keys) and whose secret half signs at release time beside

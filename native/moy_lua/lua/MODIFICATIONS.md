@@ -145,9 +145,9 @@ the code area's writer makes (`native/moy_store/code_area.md` section 5).
   (sorted by hash, length, bytes) and an index of the short ones. A code
   pointer is the chunk's vector in place. A header carries a stamp of the
   shapes it bakes in (`sizeof`s, offsets, the version, the seed), the
-  address it was built for and a sum over itself and its body;
-  `lua_romcheck` refuses an image whose stamp, address or sum is not this
-  VM's. Anything the chunk format does not hold exactly (not stripped, an
+  address it was built for, the images it was built after (below) and a sum
+  over itself and its body; `lua_romcheck` refuses an image whose stamp,
+  address or sum is not this VM's. Anything the chunk format does not hold exactly (not stripped, an
   unknown tag, bytes past its end, a code vector the alignment does not
   hold) gives no image.
 - **The rule the collector keeps.** An image's objects carry `ROMBIT`
@@ -169,6 +169,18 @@ the code area's writer makes (`native/moy_store/code_area.md` section 5).
   `internshrstr` looks a string up in the held images when the string table
   has none. A state holding an image hashes with `LUA_ROMSEED`, the seed its
   strings' hashes were made with (a long string's too: its hash is made).
+- **Images that share their strings.** An image can be built AFTER others
+  (`lua_romsize` and `lua_rombuild` take them, up to `LUAI_MAXROM - 1`):
+  a short string one of those has is that one's copy, referred to where it
+  lies, and is not in its own section or index, so the images a state holds
+  in that order have one copy of each string between them. Its header names
+  each earlier image's address and sum; `lua_newstaterom` holds it only when
+  it has already held every one of them, each as it was (the same address,
+  the same sum), and `lua_romfits` answers the same for a caller that keeps
+  images (the code area's `moy_code_image`). An earlier image gone, moved or
+  rewritten, and the later one is not held and its chunk loads as item 6
+  has it. The harness runs one image built after another, and each of those
+  three cases with the earlier image's pages unmapped or rewritten.
 - **Load.** `lua_loadrom` pushes an image's main function as `lua_load`
   pushes a chunk's, its first upvalue the global table. `lua_newstate` is
   `lua_newstaterom` with none.

@@ -192,10 +192,10 @@ typedef struct {
 // the reset: it is not copied, and loads in mode "bf" with its code in place.
 // `rom`: a fixed chunk's image where its extent holds one (moy_code_image,
 // native/moy_lua/lua/lrom.h): its functions whole beside it, which the
-// service's state holds from its making (the largest chunk's first, each
-// unless its strings are an earlier one's) and runs with none of them in
-// its heap; NULL, or an image the state does not hold, loads the chunk as
-// above. Every other chunk is source text, loaded in mode "t".
+// service's state holds from its making (in the scripts' order, each built
+// after the ones before it and held only beside them) and runs with none of
+// them in its heap; NULL, or an image the state does not hold, loads the
+// chunk as above. Every other chunk is source text, loaded in mode "t".
 typedef struct {
     const char *src;
     size_t n;

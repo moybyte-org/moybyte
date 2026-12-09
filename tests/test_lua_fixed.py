@@ -16,7 +16,9 @@ streams a file, built into pages of its own and made read-only with its
 chunk, so a write of the collector's (a mark, a list link, an age) or of the
 VM's into either stops the run: a state holding it runs as a chunk loaded
 in place runs, through full and stepped collections in both modes, weak
-tables, coroutines and text compiled beside it.
+tables, coroutines and text compiled beside it. Two chunks' images, the
+second built after the first, share the strings they have both, and the
+second is held only beside the first as it was built.
 """
 
 import hashlib
@@ -198,17 +200,39 @@ def _rom(exe, *args):
 
 def test_an_image_runs_its_chunk_read_only_as_the_chunk_runs(rom_exe, rom_chunks):
     """Every function, constant and string of the chunk in the image, none of
-    it in the heap, and the same answers as the chunk loaded in place;
-    b.lua shares strings with a.lua, so only the first image is held."""
+    it in the heap, and the same answers as the chunk loaded in place.
+    b.lua shares strings with a.lua: built after a.lua's image, b.lua's
+    refers to a.lua's copy of each and both are held, in either order; built
+    alone, its strings collide and only the first is held."""
     probe, (a, b) = rom_chunks
     held = _rom(rom_exe, "rom", probe, a, b)
     plain = _rom(rom_exe, "bf", probe, a, b)
-    assert held["ans"] == plain["ans"]
+    alone = _rom(rom_exe, "alone", probe, a, b)
+    assert held["ans"] == plain["ans"] == alone["ans"]
     assert held["ans"].startswith("endand__index32.5|") and "|end-ok|true|xend3|" in held["ans"]
-    assert held["held"] == "1" and plain["held"] == "0"
-    assert int(held["heap"]) < int(plain["heap"]), (held, plain)
+    assert (held["held"], alone["held"], plain["held"]) == ("11", "10", "00")
+    assert int(held["heap"]) < int(alone["heap"]) < int(plain["heap"]), (held, alone, plain)
     other = _rom(rom_exe, "rom", probe, b, a)
-    assert other["held"] == "1" and other["ans"] == plain["ans"]
+    assert other["held"] == "11" and other["ans"] == plain["ans"]
+
+
+@pytest.mark.parametrize("case", ["missing", "moved", "rewritten"])
+def test_an_image_built_after_another_is_held_only_with_that_one_as_it_was(
+        rom_exe, rom_chunks, tmp_path, case):
+    """b.lua's image refers to a.lua's strings where a.lua's image lay. With
+    that image gone (its pages unmapped), built again at another address
+    (the old pages unmapped) or rewritten in place from another chunk, b.lua's
+    is not held, and its chunk loads in place and runs the same: nothing
+    reads the pages that went (ASan would stop at it)."""
+    probe, (a, b) = rom_chunks
+    a2 = tmp_path / "a2.lua"
+    a2.write_text(ROM_A + "\nA2 = true\n")
+    _go(rom_exe, "dump", a2, tmp_path / "a2.luac")
+    plain = _rom(rom_exe, "bf", probe, a, b)
+    more = (tmp_path / "a2.luac",) if case == "rewritten" else ()
+    got = _rom(rom_exe, case, probe, a, b, *more)
+    assert got["ans"] == plain["ans"], got
+    assert got["held"] == {"missing": "00", "moved": "10", "rewritten": "10"}[case], got
 
 
 def test_a_chunk_cut_short_has_no_image_and_a_changed_one_is_refused(rom_exe, rom_chunks):

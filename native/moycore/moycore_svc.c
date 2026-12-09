@@ -723,12 +723,11 @@ static bool failed(svc_t *s, int rc, const char *what) {
     return true;
 }
 
-// The images its installed chunks have, the largest chunk's first: a state
-// holds each unless an earlier one has its strings (lrom.h), and the
-// largest held saves the most.
+// The images its installed chunks have, in the order its scripts load: the
+// order their writer built each after the ones before it (device/zero_svc.py),
+// so a state holds each after the images whose strings it shares (lrom.h).
 static int images(const svc_t *s, const void **rom) {
     int k = 0;
-    size_t sizes[LUAI_MAXROM];
     for (size_t at = 0; at < s->n;) {
         at += strlen(s->src + at) + 1u;
         uint32_t len;
@@ -741,17 +740,9 @@ static int images(const svc_t *s, const void **rom) {
         const void *img;
         memcpy(&img, s->src + at + sizeof(const char *), sizeof img);
         at += 2u * sizeof(const char *);
-        size_t n = len & ~FIXED;
-        if (img == NULL || k == LUAI_MAXROM) {
-            continue;
+        if (img != NULL && k < LUAI_MAXROM) {
+            rom[k++] = img;
         }
-        int i = k++;
-        for (; i > 0 && sizes[i - 1] < n; i--) {
-            rom[i] = rom[i - 1];
-            sizes[i] = sizes[i - 1];
-        }
-        rom[i] = img;
-        sizes[i] = n;
     }
     return k;
 }

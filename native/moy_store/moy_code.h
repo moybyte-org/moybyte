@@ -113,9 +113,12 @@ int32_t moy_code_put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
 // ...the same, its payload the file at `path` (any volume the store reads),
 // streamed in without a copy in RAM: the writer a board with no room for a
 // chunk in its heap takes. A Lua extent whose signature does not verify is
-// never committed: -MP_EACCES.
+// never committed: -MP_EACCES. A Lua chunk's image is built after the images
+// of the extents `after[0..nafter)` (MOY_CODE_AFTER at most; those that have
+// one that holds): its service's scripts loaded before it, in order, whose
+// strings it then refers to instead of holding its own copies.
 int32_t moy_code_put_file(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
-                          const char *path);
+                          const char *path, const uint32_t *after, int nafter);
 
 // A live Lua extent's chunk, where it lies: its bytes without the signature,
 // the extent held until the reset (a loader keeps pointers into it). False
@@ -124,12 +127,17 @@ bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
 
 // A live Lua extent's image of its chunk (native/moy_lua/lua/lrom.h: the
 // chunk's functions whole, built by the one writer beside the chunk for the
-// address it lies at), held with the extent: MOY_CODE_IMAGE_OK and `*img`,
-// else NONE (the chunk can have none) or STALE (one made by another VM, for
-// another address, or an extent written before images were made: a put of
-// the same chunk makes it again).
+// address it lies at, after the images of the extents its put named), held
+// with the extent and the extents of the images it was built after:
+// MOY_CODE_IMAGE_OK and `*img`, else NONE (the chunk can have none) or STALE
+// (one made by another VM, for another address, before images were made, or
+// after an image that is no longer live or no longer the same: a put of the
+// same chunk makes it again). Given `after` (non-NULL), it is also STALE when
+// it was built after any other images than those of the extents
+// `after[0..nafter)` that have one that holds, in that order.
 enum { MOY_CODE_IMAGE_OK = 0, MOY_CODE_IMAGE_NONE = 1, MOY_CODE_IMAGE_STALE = -1 };
-int moy_code_image(uint32_t at, const void **img);
+#define MOY_CODE_AFTER 3                    // images one is built after: lrom.h's LUAI_MAXROM - 1
+int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img);
 
 // The extent at `at` dropped (0), or a negative errno.
 int moy_code_drop(uint32_t at);

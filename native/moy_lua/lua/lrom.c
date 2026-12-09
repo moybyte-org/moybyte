@@ -29,10 +29,11 @@
 
 
 #define ROM_MAGIC	0x4d4f524cu	/* "LROM", little-endian */
-#define ROM_VERSION	1u
+#define ROM_VERSION	2u
 #define ROM_ALIGN	8	/* every object's and section's alignment */
 #define ROM_MARK	cast_byte(bitmask(ROMBIT) | G_OLD)
 #define ROM_DEPTH	200	/* nested functions at most (LUAI_MAXCCALLS) */
+#define ROM_AFTER	(LUAI_MAXROM - 1)	/* images one is built after, at most */
 
 #define align(n)	(((n) + (ROM_ALIGN - 1)) & ~(size_t)(ROM_ALIGN - 1))
 
@@ -49,6 +50,10 @@ typedef struct RomImage {
   int nupvals;  /* the main function's upvalues */
   int nstr;  /* short strings in 'index' */
   TString *const *index;  /* its short strings, by hash, length, bytes */
+  int nafter;  /* the images it was built after, whose short strings it
+                  refers to where it has the same ones */
+  const struct RomImage *after[ROM_AFTER];  /* where each lay, in order */
+  unsigned int aftersum[ROM_AFTER];  /* and each one's sum */
 } RomImage;
 
 #define HEAD	align(sizeof(RomImage))
@@ -83,6 +88,48 @@ static unsigned int fnv (unsigned int h, const void *p, size_t n) {
 ** header's fields from 'self' on. */
 static unsigned int romsum (const RomImage *h, unsigned int body) {
   return fnv(body, &h->self, sizeof(RomImage) - offsetof(RomImage, self));
+}
+
+
+/* Whether 'h' is an image's header for this VM where it lies (its sum is
+** lua_romcheck's to check). */
+static int romvalid (const RomImage *h) {
+  return h != NULL && h->magic == ROM_MAGIC && h->layout == romlayout()
+         && h->self == h && h->nafter >= 0 && h->nafter <= ROM_AFTER;
+}
+
+
+/* Image 'h''s short string 'str' ('l' bytes, hash 'hash'), or NULL. */
+static TString *romfind (const RomImage *h, const char *str, size_t l,
+                         unsigned int hash) {
+  int lo = 0, hi = h->nstr - 1;
+  while (lo <= hi) {
+    int m = lo + (hi - lo) / 2;
+    const TString *ts = h->index[m];
+    int c = ts->hash != hash ? (ts->hash < hash ? -1 : 1)
+          : ts->shrlen != l ? (ts->shrlen < l ? -1 : 1)
+          : memcmp(getshrstr(ts), str, l);
+    if (c == 0) return cast(TString *, ts);
+    if (c < 0) lo = m + 1;
+    else hi = m - 1;
+  }
+  return NULL;
+}
+
+
+/* The earlier images' short string 'p' ('l' bytes), or NULL. */
+static TString *afterfind (const RomImage *const *after, int nafter,
+                           const char *p, size_t l) {
+  unsigned int h;
+  int i;
+  if (nafter == 0 || l > LUAI_MAXSHORTLEN)
+    return NULL;
+  h = luaS_hash(p, l, LUA_ROMSEED);
+  for (i = 0; i < nafter; i++) {
+    TString *ts = romfind(after[i], p, l, h);
+    if (ts != NULL) return ts;
+  }
+  return NULL;
 }
 
 
@@ -225,6 +272,8 @@ typedef struct Walk {
   unsigned int sum;
   lua_RomWrite write;
   void *ud;
+  const RomImage *const *after;  /* the images it is built after */
+  int nafter;
 } Walk;
 
 
@@ -301,12 +350,16 @@ static void onstring (Walk *w, size_t l) {
   int i;
   if (w->phase == MEASURE) {  /* streamed: its bytes known by two hashes */
     unsigned int h = 2166136261u, h2 = 0x9e3779b9u ^ cast_uint(l);
+    char shr[LUAI_MAXSHORTLEN];  /* a short one's bytes, to look up */
     size_t k;
     for (k = 0; k < l; k++) {
       unsigned int b = cast_uint(sbyte(s));
+      if (l <= LUAI_MAXSHORTLEN) shr[k] = cast_char(b);
       h = (h ^ b) * 16777619u;
       h2 = ((h2 << 5) | (h2 >> 27)) ^ (b * 0x85ebca6bu);
     }
+    if (!s->bad && afterfind(w->after, w->nafter, shr, l) != NULL)
+      return;  /* an earlier image's */
     for (i = 0; i < w->nstr; i++)
       if (w->str[i].hash == h && w->str[i].at == h2 && w->str[i].len == l)
         return;
@@ -329,7 +382,17 @@ static void onstring (Walk *w, size_t l) {
   if (w->phase == COLLECT || w->phase == CONSTS) {
     const char *p = cast_charp(s->mem + s->at);
     unsigned int h = luaS_hash(p, l, LUA_ROMSEED);
-    if (w->phase == COLLECT) {
+    TString *early = afterfind(w->after, w->nafter, p, l);
+    if (early != NULL) {  /* an earlier image's: referred to, not made */
+      if (w->phase == CONSTS) {
+        TValue o;
+        memset(&o, 0, sizeof(o));
+        val_(&o).gc = obj2gco(early);
+        settt_(&o, ctb(LUA_VSHRSTR));
+        out(w, &o, sizeof(o));
+      }
+    }
+    else if (w->phase == COLLECT) {
       for (i = 0; i < w->nstr; i++)
         if (w->str[i].hash == h && w->str[i].len == l
             && memcmp(s->mem + w->str[i].at, p, l) == 0)
@@ -534,13 +597,30 @@ static size_t lay (Walk *w) {
 /* }====================================================== */
 
 
-LUA_API size_t lua_romsize (lua_RomRead read, void *ud, size_t n) {
+/* Whether 'after[0..n)' can be built after: images for this VM, each where
+** it lies, and no more than ROM_AFTER of them. */
+static int aftervalid (const void *const *after, int n) {
+  int i;
+  if (n < 0 || n > ROM_AFTER || (n > 0 && after == NULL))
+    return 0;
+  for (i = 0; i < n; i++)
+    if (!romvalid(cast(const RomImage *, after[i]))) return 0;
+  return 1;
+}
+
+
+LUA_API size_t lua_romsize (lua_RomRead read, void *ud, size_t n,
+                            const void *const *after, int nafter) {
   Walk w;
   size_t size;
+  if (!aftervalid(after, nafter))
+    return 0;
   memset(&w, 0, sizeof(w));
   w.s.read = read;
   w.s.ud = ud;
   w.s.n = n;
+  w.after = cast(const RomImage *const *, after);
+  w.nafter = nafter;
   size = walkall(&w, MEASURE) < 0 ? 0 : lay(&w);
   free(w.str);
   return size;
@@ -561,12 +641,17 @@ static void strsort (Walk *w) {
 }
 
 
-LUA_API int lua_rombuild (const void *chunk, size_t n, const void *at,
-                          size_t size, lua_RomWrite write, void *ud) {
+LUA_API int lua_rombuild (const void *chunk, size_t n, const void *at, size_t size,
+                          const void *const *after, int nafter,
+                          lua_RomWrite write, void *ud) {
   Walk w;
   RomImage h;
   int nupvals, i, ok = 0;
+  if (!aftervalid(after, nafter))
+    return LUA_ERRSYNTAX;
   memset(&w, 0, sizeof(w));
+  w.after = cast(const RomImage *const *, after);
+  w.nafter = nafter;
   w.s.mem = cast(const lu_byte *, chunk);
   w.s.n = n;
   w.at = cast(const lu_byte *, at);
@@ -645,6 +730,11 @@ LUA_API int lua_rombuild (const void *chunk, size_t n, const void *at,
   h.nupvals = nupvals;
   h.nstr = w.nshort;
   h.index = cast(TString *const *, addr(&w, w.index));
+  h.nafter = nafter;
+  for (i = 0; i < nafter; i++) {
+    h.after[i] = w.after[i];
+    h.aftersum[i] = w.after[i]->sum;
+  }
   h.sum = romsum(&h, w.sum);
   ok = write(ud, 0, &h, sizeof(h)) == 0;
 done:
@@ -656,8 +746,7 @@ done:
 
 LUA_API size_t lua_romcheck (const void *img, size_t room) {
   const RomImage *h = cast(const RomImage *, img);
-  if (room < HEAD || h->magic != ROM_MAGIC || h->layout != romlayout()
-      || h->self != h || h->size < HEAD || h->size > room
+  if (room < HEAD || !romvalid(h) || h->size < HEAD || h->size > room
       || h->sum != romsum(h, fnv(2166136261u, cast(const lu_byte *, img) + HEAD,
                                  h->size - HEAD)))
     return 0;
@@ -671,23 +760,6 @@ LUA_API size_t lua_romcheck (const void *img, size_t room) {
 ** =======================================================
 */
 
-static TString *romfind (const RomImage *h, const char *str, size_t l,
-                         unsigned int hash) {
-  int lo = 0, hi = h->nstr - 1;
-  while (lo <= hi) {
-    int m = lo + (hi - lo) / 2;
-    const TString *ts = h->index[m];
-    int c = ts->hash != hash ? (ts->hash < hash ? -1 : 1)
-          : ts->shrlen != l ? (ts->shrlen < l ? -1 : 1)
-          : memcmp(getshrstr(ts), str, l);
-    if (c == 0) return cast(TString *, ts);
-    if (c < 0) lo = m + 1;
-    else hi = m - 1;
-  }
-  return NULL;
-}
-
-
 TString *luaR_find (global_State *g, const char *str, size_t l, unsigned int h) {
   int i;
   for (i = 0; i < g->nrom; i++) {
@@ -698,14 +770,29 @@ TString *luaR_find (global_State *g, const char *str, size_t l, unsigned int h) 
 }
 
 
+/* Whether 'g' holds image 'h''s earlier ones, each as it was built after. */
+static int afterheld (const global_State *g, const RomImage *h) {
+  int k, j;
+  for (k = 0; k < h->nafter; k++) {
+    for (j = 0; j < g->nrom; j++)
+      if (g->rom[j] == cast(const void *, h->after[k])
+          && h->after[k]->sum == h->aftersum[k])
+        break;
+    if (j == g->nrom) return 0;
+  }
+  return 1;
+}
+
+
 void luaR_hold (global_State *g, const void *const *rom, int n) {
   int i, j;
   g->nrom = 0;
   for (i = 0; i < n && g->nrom < LUAI_MAXROM; i++) {
     const RomImage *h = cast(const RomImage *, rom[i]);
-    int clash = 0;
-    if (h == NULL || h->magic != ROM_MAGIC || h->layout != romlayout() || h->self != h)
+    int clash;
+    if (!romvalid(h))
       continue;
+    clash = !afterheld(g, h);
     for (j = 0; j < h->nstr && !clash; j++) {
       const TString *ts = h->index[j];
       clash = luaR_find(g, getshrstr(ts), ts->shrlen, ts->hash) != NULL;
@@ -715,6 +802,28 @@ void luaR_hold (global_State *g, const void *const *rom, int n) {
     if (!clash)
       g->rom[g->nrom++] = rom[i];
   }
+}
+
+
+LUA_API int lua_romafter (const void *img, const void **after) {
+  const RomImage *h = cast(const RomImage *, img);
+  int i;
+  for (i = 0; i < h->nafter; i++)
+    after[i] = h->after[i];
+  return h->nafter;
+}
+
+
+LUA_API int lua_romfits (const void *img, const void *const *after, int n) {
+  const RomImage *h = cast(const RomImage *, img);
+  int i;
+  if (n != h->nafter)
+    return 0;
+  for (i = 0; i < n; i++)
+    if (after[i] != cast(const void *, h->after[i])
+        || cast(const RomImage *, after[i])->sum != h->aftersum[i])
+      return 0;
+  return 1;
 }
 
 

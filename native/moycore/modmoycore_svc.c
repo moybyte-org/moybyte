@@ -26,7 +26,7 @@
 #include "moy_code.h"
 #else
 bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
-int moy_code_image(uint32_t at, const void **img);
+int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img);
 #endif
 #pragma weak moy_code_chunk
 #pragma weak moy_code_image
@@ -49,7 +49,7 @@ static void svc_chunk(moycore_svc_chunk_t *c, mp_obj_t src)
     c->src = (const char *)p;
     const void *img;
     if (moy_code_image != NULL
-        && moy_code_image((uint32_t)mp_obj_get_int(src), &img) == 0) {  // MOY_CODE_IMAGE_OK
+        && moy_code_image((uint32_t)mp_obj_get_int(src), NULL, 0, &img) == 0) {  // MOY_CODE_IMAGE_OK
         c->rom = img;
     }
 }

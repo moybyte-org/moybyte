@@ -170,12 +170,18 @@ def chunks(folder, m, entry):
     out = []
     main = m.get("main")
     key = service_name(m)
+    names = []
     for n in m.get("sources") or ():
         if n == main:
             break
         if isinstance(n, str) and n != entry and n.endswith(".lua"):
-            out.append((_script(folder, key, n), "@" + n))
-    out.append((_script(folder, key, entry), None))
+            names.append(n)
+    after = []
+    for n in names + [entry]:
+        src = _script(folder, key, n, after)
+        if isinstance(src, int) and len(after) < MAX_AFTER:
+            after.append(src)
+        out.append((src, None if n == entry else "@" + n))
     return out
 
 
@@ -188,15 +194,20 @@ def chunks(folder, m, entry):
 # Neither copy passes through this heap, which on the C3 cannot hold Moy
 # Mesh's scripts as text. The writer builds the chunk's image beside it (its
 # functions whole, native/moy_lua/lua/lrom.h), which the service's state runs
-# with none of them in its heap; an extent whose image no longer holds (made
-# by another VM, or before images were made) is written again. Where any
-# step fails (no area, no key, no room) the script is read as text, as on a
-# board without an area.
+# with none of them in its heap. A service's scripts' images share their
+# strings: each is built after the images of the scripts before it, in the
+# order the service loads them (moy_code.put_file's `after`), and refers to
+# their copy of each string it has too. An extent whose image no longer
+# holds (made by another VM, before images were made, or after images other
+# than those of the scripts before it now) is written again. Where any step
+# fails (no area, no key, no room) the script is read as text, as on a board
+# without an area.
 CHUNK = "c"                     # x.lua's chunk: x.luac
+MAX_AFTER = 3                   # images one is built after (moy_code.h's MOY_CODE_AFTER)
 
 
-def _script(folder, key, name):
-    at = installed_chunk(key + "/" + name, folder + "/" + name + CHUNK)
+def _script(folder, key, name, after=()):
+    at = installed_chunk(key + "/" + name, folder + "/" + name + CHUNK, after)
     return at if at is not None else _read(folder + "/" + name)
 
 
@@ -212,12 +223,13 @@ def _tag(path):
     return int.from_bytes(b, "little") & 0x7FFFFFFF if len(b) == 4 else None
 
 
-def installed_chunk(key, path):
+def installed_chunk(key, path, after=()):
     """The offset of the live Lua extent filed under `key` holding the
-    signed chunk at `path`, written there first where it is not (an extent of
-    `key` holding other bytes is dropped once the new one is down, and a full
-    area drops its oldest extent not held until it fits); None where it
-    cannot be."""
+    signed chunk at `path`, its image built after those of the extents
+    `after` names, written there first where it is not (an extent of `key`
+    holding other bytes is dropped once the new one is down, and a full area
+    drops its oldest extent not held and not in `after` until it fits); None
+    where it cannot be."""
     code = _code if _code is not None and _code.area() is not None else None
     sig = _tag(path) if code is not None else None
     if sig is None:
@@ -225,14 +237,14 @@ def installed_chunk(key, path):
     stale = getattr(code, "image", None)
     for x in code.entries():
         if x[2] == code.LUA and x[3] == key and x[4] == sig:
-            if stale is None or stale(x[0]) >= 0:
+            if stale is None or stale(x[0], after) >= 0:
                 return x[0]
     while True:
         try:
-            at = code.put_file(code.LUA, key, sig, path)
+            at = code.put_file(code.LUA, key, sig, path, after)
             break
         except OSError as e:
-            if e.args[0] != 28 or not _evict(code):
+            if e.args[0] != 28 or not _evict(code, after):
                 return None
     for x in code.entries():
         if x[3] == key and x[0] != at:
@@ -240,10 +252,10 @@ def installed_chunk(key, path):
     return at
 
 
-def _evict(code):
+def _evict(code, keep=()):
     old = None
     for x in code.entries():
-        if not x[6] and (old is None or x[5] < old[5]):
+        if not x[6] and x[0] not in keep and (old is None or x[5] < old[5]):
             old = x
     if old is None:
         return False
