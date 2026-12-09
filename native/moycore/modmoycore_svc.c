@@ -68,7 +68,7 @@ const struct moy_app_run *moycore_app_run(mp_obj_t o)
 //                                  Lua extent's offset, its chunk loaded
 //                                  where it lies, ValueError for any other;
 //                                  app: its app's run, moy_app's `run()`)
-//   svc_info(h) -> (state, exit, heap, cpu_us, strikes, why, wakes, mail), None when stale
+//   svc_info(h) -> (state, exit, heap, cpu_us, strikes, why, wakes, mail, need), None when stale
 //   svc_tasks() -> bool   svc_step() -> ms to the next deadline   svc_reset()
 //   svc_budget() -> (budget, held)   the board's budget for every service's
 //                                 state (None where it sets none) and the
@@ -132,13 +132,13 @@ static mp_obj_t mod_svc_info(mp_obj_t h)
     if (moycore_svc_info((uint32_t)mp_obj_get_int(h), &i) != MOYCORE_SVC_OK) {
         return mp_const_none;
     }
-    mp_obj_t t[8] = {
+    mp_obj_t t[9] = {
         MP_OBJ_NEW_SMALL_INT(i.state), mp_obj_new_int(i.exit), mp_obj_new_int_from_uint(i.heap),
         mp_obj_new_int_from_uint(i.cpu_us), MP_OBJ_NEW_SMALL_INT(i.strikes),
         mp_obj_new_str(i.why, strlen(i.why)), MP_OBJ_NEW_SMALL_INT(i.wakes),
-        MP_OBJ_NEW_SMALL_INT(i.mail),
+        MP_OBJ_NEW_SMALL_INT(i.mail), mp_obj_new_int_from_uint(i.need),
     };
-    return mp_obj_new_tuple(8, t);
+    return mp_obj_new_tuple(9, t);
 }
 MP_DEFINE_CONST_FUN_OBJ_1(modmoycore_svc_info_obj, mod_svc_info);
 

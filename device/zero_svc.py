@@ -35,11 +35,24 @@ THE BUDGET. The board gives its services the RAM board.toml's [services]
 names (moycore.svc_budget(): every service's state summed, the allocator's
 cap, moycore_svc.h's THE BUDGET). A start is admitted only where what is
 left holds what the service needs (its manifest's `service_kib`, else
-LUA_SVC_NEED, the console's figure for a start); else it is refused with
-the reason, and the app's service runs in the page while a
-page has it open, as it does on a board that runs none. A service that ends
-(an error, the budget reached) is no longer served, and the page runs it
-there from its next open.
+LUA_SVC_NEED, the console's figure for a start, else more where a start
+of it ended for memory: THE NEED); else it is refused with the reason, and
+the app's service runs in the page while a page has it open, as it does on
+a board that runs none. A service that ends (an error, the budget reached)
+is no longer served, and the page runs it there from its next open.
+
+THE NEED. A service whose state ended for memory ("not enough memory": its
+state asked for more than its cap or the budget left, moycore_svc_info's
+`need`) cost the board its whole budget on the way, and on the C3 a dent in
+the one internal heap that SSH and an import share, beside whatever started
+with it. So the bytes it asked for are kept in the settings (NEED_KEY, a
+BOARD key: {app id: [bytes, stamp]}) and every later start of it is refused
+by THE BUDGET's rule before it allocates anything. The record holds while
+its stamp does (`stamp`: the app's version, its scripts' signed chunks and
+this image's build), so an update of either is tried again; a start by hand
+or the Services switch turned on is a person's, which forgets it. Nothing
+of a refused start is made: the app ABI's state (moy_app.kernel, in the
+C3's one internal heap for good) waits for the first start that runs.
 
 THE ROWS. The app's prefs are the kernel's settings rows (moy_app.kernel),
 read from the store's `system/settings` at the start and written back as a
@@ -95,6 +108,7 @@ RESTART_KEY = "service_restart"
 NEVER, ON_CRASH, ALWAYS = "never", "on-crash", "always"
 POLICIES = (NEVER, ON_CRASH, ALWAYS)
 RUN_KEY = "service_run"         # the console's ON AND OFF switches
+NEED_KEY = "service_need"       # THE NEED: {app id: [bytes, stamp]}
 WARNING = 4
 
 
@@ -246,6 +260,21 @@ def need(m):
     return LUA_SVC_NEED
 
 
+def stamp(folder, m):
+    """What a recorded need of manifest `m`'s service holds for (THE NEED):
+    its app's version, the tag of each of its scripts' signed chunks in
+    `folder` (0 for a script with none) and this image's build."""
+    try:
+        import moy_kernel
+        build = moy_kernel.build()
+    except (ImportError, AttributeError):
+        build = 0
+    entry = entry_of(m)
+    names = [n for n in (m.get("sources") or ()) if isinstance(n, str) and n.endswith(".lua")]
+    tags = [_tag(folder + "/" + n + CHUNK) or 0 for n in names + [entry]]
+    return "%s/%s/%d" % (m.get("version"), ".".join("%d" % t for t in tags), build)
+
+
 class Service:
     """One app's service on this board."""
 
@@ -273,14 +302,24 @@ class Services:
         self.svc = runtime()
         self.rows = moy_spine.kernel_settings(self._save, True)
         self.rows.adopt(moy_docs.load_system(carts_root))
-        kernel = getattr(moy_app, "kernel", None)
-        # The kernel's state on a board, its prefs the kernel's rows; a
-        # host's own over the same rows (runtime/shell/console.py's _app_abi).
-        self.app = kernel(True) if kernel is not None else moy_app.App(self.rows)
+        self._app = None
         self.running = {}       # app id -> Service
         self.down = {}          # app id -> its ends in a row (RESTARTS)
         self.pending = {}       # app id -> (ticks_ms due, folder, manifest)
         self.seen = self._switches()    # the switches last acted on (ON AND OFF)
+
+    @property
+    def app(self):
+        """The app ABI's state: the kernel's on a board, its prefs the
+        kernel's rows; a host's own over the same rows
+        (runtime/shell/console.py's _app_abi). Made at the first start (THE
+        NEED: a board whose every service is refused never makes it), and
+        kept: the kernel's lives for good."""
+        if self._app is None:
+            import moy_app
+            kernel = getattr(moy_app, "kernel", None)
+            self._app = kernel(True) if kernel is not None else moy_app.App(self.rows)
+        return self._app
 
     def _save(self, text):
         import moy_docs
@@ -365,6 +404,7 @@ class Services:
             self.down.pop(app_id, None)
             self.pending.pop(app_id, None)
             if on:
+                self.forget_need(app_id)
                 self.start(app_id, folder, m)
             else:
                 self.stop(app_id)
@@ -373,13 +413,18 @@ class Services:
 
     # -- a service's life ----------------------------------------------------------
 
-    def room(self, need):
+    def room(self, need, asked=0):
         """Why a service needing `need` bytes does not fit the board's
-        budget, or None."""
+        budget, or None; `asked`, what its last start asked for when it
+        ended for memory (THE NEED), which a board with no budget refuses
+        outright: its cap refused it."""
         budget, held = self.svc.svc_budget()
+        need = max(need, asked)
         if budget is not None and budget - held < need:
             return ("it needs %d KB and this board gives its services %d KB, %d KB of it free"
-                    % (need >> 10, budget >> 10, (budget - held) >> 10))
+                    % ((need + 1023) >> 10, budget >> 10, (budget - held) >> 10))
+        if budget is None and asked:
+            return "it ran out of memory at its last start, asking for %d KB" % ((asked + 1023) >> 10)
         return None
 
     def start(self, app_id, folder, m):
@@ -393,8 +438,8 @@ class Services:
         s = Service(app_id, folder, perms)
         pid = _L.spawn(app_id) if _L is not None else 1
         s.pid = pid
-        why = (self.room(need(m)) if self.svc is not None
-               else "this image runs no Lua services")
+        why = (self.room(need(m), self.needs(app_id, folder, m))
+               if self.svc is not None else "this image runs no Lua services")
         if why is None:
             try:
                 src = chunks(folder, m, entry_of(m))
@@ -429,6 +474,37 @@ class Services:
         _log(INFO, pid, "%s: started on this board" % app_id)
         return pid
 
+    # -- the need (THE NEED) ----------------------------------------------------------
+
+    def _needs(self):
+        rows = self.rows.get(NEED_KEY, None)
+        return dict(rows) if isinstance(rows, dict) else {}
+
+    def needs(self, app_id, folder, m):
+        """The bytes a start of app `app_id`'s service (from `folder`,
+        manifest `m`) asked for when it last ended for memory, 0 where none
+        is kept or the record's stamp is not this one's."""
+        got = self._needs().get(app_id)
+        if (isinstance(got, list) and len(got) == 2 and isinstance(got[0], int)
+                and got[1] == stamp(folder, m)):
+            return got[0]
+        return 0
+
+    def forget_need(self, app_id):
+        rows = self._needs()
+        if rows.pop(app_id, None) is not None:
+            self.rows.set(NEED_KEY, rows)
+
+    def _record_need(self, s, asked):
+        for got, folder, m in self.installed():
+            if got == s.app_id:
+                rows = self._needs()
+                rows[s.app_id] = [asked, stamp(folder, m)]
+                self.rows.set(NEED_KEY, rows)
+                _log(ERR, s.pid, "%s: it asked for %d KB: not started on this board again "
+                     "until it or this image changes" % (s.app_id, (asked + 1023) >> 10))
+                return
+
     def stop(self, app_id):
         """App `app_id`'s service told to stop (its `moy_stop`); its end is
         the next turns', and asked for: no restart follows."""
@@ -444,6 +520,7 @@ class Services:
         with the reason logged."""
         self.down.pop(app_id, None)
         self.pending.pop(app_id, None)
+        self.forget_need(app_id)
         for got, folder, m in self.installed():
             if got == app_id:
                 return self.start(app_id, folder, m)
@@ -549,6 +626,7 @@ class Services:
             if got is not None and got[0] != SVC_EXITED:
                 continue
             code = got[1] if got is not None else 0
+            asked = got[8] if got is not None and len(got) > 8 else 0
             if got is not None:
                 s.why = got[5] or "exited %d" % code
                 self.svc.svc_reap(s.h)
@@ -558,7 +636,9 @@ class Services:
             self._end(s)
             _log(INFO if not code else ERR, s.pid,
                  "%s: ended on this board: %s" % (app_id, s.why))
-            if not s.asked:
+            if asked:
+                self._record_need(s, asked)
+            elif not s.asked:
                 self._unasked(s, code)
         if self.pending:
             self._restarts()

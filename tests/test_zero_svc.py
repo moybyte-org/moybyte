@@ -317,3 +317,78 @@ def test_the_host_s_start_never_imports_the_services_modules_itself(monkeypatch)
     assert set(zero_host.SERVICE_MODULES) <= set(zero_host.LASTING)
     assert not set(seen) & set(zero_host.SERVICE_MODULES), seen
 
+
+
+# -- the need: a start that ended for memory (THE NEED) --------------------------
+
+HOG = """
+local t = {}
+for i = 1, 1000000 do t[i] = ("x"):rep(60) .. i end
+moybyte.every(1000, function() end)
+"""
+
+
+def _hog(root, version=1):
+    """An app whose service asks for more than a service's cap
+    (moycore_svc.h's MOYCORE_SVC_HEAP_MAX) at its start."""
+    dst = os.path.join(root, "hog.moy")
+    os.makedirs(dst, exist_ok=True)
+    with open(os.path.join(dst, "service.lua"), "w") as f:
+        f.write(HOG)
+    with open(os.path.join(dst, "main.lua"), "w") as f:
+        f.write("function _draw() end\n")
+    with open(os.path.join(dst, "manifest.json"), "w") as f:
+        json.dump({"id": "hog", "title": "Hog", "runtime": "lua", "main": "main.lua",
+                   "version": version, "moybyte": {"entries": {"service": "service.lua"},
+                                                   "permissions": ["autostart"]}}, f)
+
+
+def _ended(host, app_id):
+    for _ in range(200):
+        host.turn()
+        if app_id not in host.running:
+            return
+    raise AssertionError("the service did not end")
+
+
+def test_a_start_that_ended_for_memory_is_refused_before_it_allocates(carts, monkeypatch):
+    """Its state's "not enough memory" keeps what it asked for, and every
+    later boot refuses it by the budget's rule with its state never made,
+    until its app changes or a person starts it."""
+    _hog(carts)
+    host = zero_svc.Services(carts)
+    assert host.boot() == ["hog"]
+    _ended(host, "hog")
+    (asked, _stamp), = host.rows.get(zero_svc.NEED_KEY, None).values()
+    assert asked > moycore.svc_budget()[1] and asked > 1 << 20, asked
+    made = []
+    start = host.svc.svc_start
+    monkeypatch.setattr(host.svc, "svc_start", lambda *a: made.append(a) or start(*a))
+    host.rows.flush()
+    again = zero_svc.Services(carts)                    # the next boot, from the store
+    monkeypatch.setattr(again.svc, "svc_start", lambda *a: made.append(a) or start(*a))
+    assert again.boot() == [] and made == [], "refused before its state is made"
+    m = json.load(open(os.path.join(carts, "hog.moy", "manifest.json")))
+    assert again.room(zero_svc.need(m), asked).startswith("it ran out of memory at its last start")
+    monkeypatch.setattr(again.svc, "svc_budget", lambda: (48 << 10, 0))
+    assert again.room(zero_svc.need(m), asked).startswith("it needs %d KB" % ((asked + 1023) >> 10))
+    assert again.boot() == [] and made == []
+    shutil.rmtree(os.path.join(carts, "hog.moy"))
+    _hog(carts, version=2)
+    assert again.needs("hog", os.path.join(carts, "hog.moy"),
+                       json.load(open(os.path.join(carts, "hog.moy", "manifest.json")))) == 0, \
+        "a new version of the app is tried again"
+    shutil.rmtree(os.path.join(carts, "hog.moy"))
+    _hog(carts)
+    assert again.boot() == []
+    assert again.start_by_hand("hog") is not None and len(made) == 1, "a person's start is not refused"
+    assert "hog" not in again.rows.get(zero_svc.NEED_KEY, {})
+    _ended(again, "hog")
+
+
+def test_an_end_for_any_other_reason_records_no_need(carts):
+    _install(carts)
+    host = zero_svc.Services(carts)
+    host.boot()
+    _crash(host)
+    assert not host.rows.get(zero_svc.NEED_KEY, None)

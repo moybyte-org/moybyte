@@ -179,6 +179,9 @@ typedef struct {
     char why[MOYCORE_SVC_WHY];  // the error that ended it, "" for none
     uint8_t wakes;              // its timers and message wakes
     uint8_t mail;               // the messages queued on its event queue
+    uint32_t need;              // once EXITED for memory (its state's "not enough
+                                // memory"): the most bytes its state asked to hold
+                                // that its cap or THE BUDGET refused; else 0
 } moycore_svc_info_t;
 
 // One script of a service: `n` bytes of Lua source `src`, and the name its

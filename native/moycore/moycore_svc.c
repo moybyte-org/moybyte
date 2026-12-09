@@ -117,6 +117,8 @@ typedef struct {
     uint32_t budget;
     uint8_t aborted;
     uint8_t exiting;
+    uint8_t nomem;              // it ended for memory (LUA_ERRMEM)
+    uint32_t asked;             // the most its state asked to hold and was refused
     int32_t exit_req;
     // the message it delivers: taken from its event queue, handed to each of
     // its handlers in turn (msg_next the next to look at, moycore_mb_next)
@@ -199,14 +201,17 @@ static void *svc_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
     }
     if (nsize > osize) {
         uint32_t more = (uint32_t)(nsize - osize);
-        if (s->heap + more > MOYCORE_SVC_HEAP_MAX) {
-            return NULL;
-        }
+        bool refused = s->heap + more > MOYCORE_SVC_HEAP_MAX;
         #ifdef MOYCORE_SVC_BUDGET
-        if (__atomic_load_n(&s_held, __ATOMIC_RELAXED) + more > MOYCORE_SVC_BUDGET) {
+        refused = refused
+                  || __atomic_load_n(&s_held, __ATOMIC_RELAXED) + more > MOYCORE_SVC_BUDGET;
+        #endif
+        if (refused) {
+            if (s->heap + more > s->asked) {
+                s->asked = s->heap + more;
+            }
             return NULL;
         }
-        #endif
     }
     void *p = mem_realloc(ptr, nsize);
     if (p != NULL) {
@@ -271,6 +276,7 @@ static int resume(svc_t *s, int nargs) {
     } else {
         const char *m = lua_tostring(co, -1);
         snprintf(s->why, sizeof s->why, "%s", m != NULL ? m : "an error object");
+        s->nomem = s->nomem || rc == LUA_ERRMEM;
         out = CALL_ERR;
     }
     luaL_unref(s->L, LUA_REGISTRYINDEX, s->co_ref);
@@ -696,35 +702,39 @@ static int load_chunks(svc_t *s) {
     return count > 1 ? lua_pcall(s->L, count, 1, 0) : LUA_OK;
 }
 
+// A step of its start that did not return LUA_OK ends it with its error.
+static bool failed(svc_t *s, int rc, const char *what) {
+    if (rc == LUA_OK) {
+        return false;
+    }
+    const char *m = lua_tostring(s->L, -1);
+    snprintf(s->why, sizeof s->why, "%s", m != NULL ? m : what);
+    s->nomem = rc == LUA_ERRMEM;
+    end(s, MOYCORE_SVC_EXIT_CRASHED);
+    return true;
+}
+
 static void start(svc_t *s) {
     s->L = lua_newstate(svc_alloc, s);
     if (s->L == NULL) {
         snprintf(s->why, sizeof s->why, "no memory for its state");
+        s->nomem = 1;
         end(s, MOYCORE_SVC_EXIT_CRASHED);
         return;
     }
     *(svc_t **)lua_getextraspace(s->L) = s;
     open_names(s->L);
     lua_pushcfunction(s->L, l_open_run);
-    if (lua_pcall(s->L, 0, 0, 0) != LUA_OK) {
-        const char *m = lua_tostring(s->L, -1);
-        snprintf(s->why, sizeof s->why, "%s", m != NULL ? m : "its roles do not open");
-        end(s, MOYCORE_SVC_EXIT_CRASHED);
+    if (failed(s, lua_pcall(s->L, 0, 0, 0), "its roles do not open")) {
         return;
     }
     lua_pushcfunction(s->L, l_open_env);
-    if (lua_pcall(s->L, 0, 0, 0) != LUA_OK) {
-        const char *m = lua_tostring(s->L, -1);
-        snprintf(s->why, sizeof s->why, "%s", m != NULL ? m : "its names do not open");
-        end(s, MOYCORE_SVC_EXIT_CRASHED);
+    if (failed(s, lua_pcall(s->L, 0, 0, 0), "its names do not open")) {
         return;
     }
     free(s->env);
     s->env = NULL;
-    if (load_chunks(s) != LUA_OK) {
-        const char *m = lua_tostring(s->L, -1);
-        snprintf(s->why, sizeof s->why, "%s", m != NULL ? m : "it does not load");
-        end(s, MOYCORE_SVC_EXIT_CRASHED);
+    if (failed(s, load_chunks(s), "it does not load")) {
         return;
     }
     free(s->src);
@@ -1018,6 +1028,7 @@ int moycore_svc_info(uint32_t h, moycore_svc_info_t *out) {
     }
     out->wakes = (uint8_t)(s->mb_open ? moycore_mb_count(&s->mb) : 0u);
     out->mail = (uint8_t)moy_evq_queued(s->pid);
+    out->need = s->state == MOYCORE_SVC_EXITED && s->nomem ? s->asked : 0u;
     return MOYCORE_SVC_OK;
 }
 

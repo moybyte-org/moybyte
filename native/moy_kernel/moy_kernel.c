@@ -294,6 +294,10 @@ const moy_crash_rec_t *moy_kernel_take_crash(void) {
     return moy_kernel_last_crash();
 }
 
+uint32_t moy_kernel_build(void) {
+    return s_build;
+}
+
 // The core dump a panic wrote to the coredump partition (sdkconfig.board's
 // CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH; tools/coredump.py reads it): its size
 // once its checksum holds, else 0. A board on a table without the partition,

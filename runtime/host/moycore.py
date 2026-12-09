@@ -135,13 +135,13 @@ def svc_stop(h):
 
 
 def svc_info(h):
-    """(state, exit, heap, cpu_us, strikes, why, wakes, mail), or None for a
-    stale handle."""
+    """(state, exit, heap, cpu_us, strikes, why, wakes, mail, need), or None
+    for a stale handle."""
     i = _lb.SvcInfo()
     if _lb.play_lib().moycore_svc_info(h, _lb.ctypes.byref(i)):
         return None
     return (i.state, i.exit, i.heap, i.cpu_us, i.strikes, i.why.decode("utf-8", "replace"),
-            i.wakes, i.mail)
+            i.wakes, i.mail, i.need)
 
 
 def svc_reap(h):

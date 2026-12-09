@@ -609,8 +609,9 @@ BOARD = "board"         # never sent to a browser, never taken from one
 # (a retired setting, one added without an entry) is LOCAL. A PORTABLE key
 # carries the shape its value must have to be taken (None: any JSON value).
 # BOARD keys guard the board: its pairing pin, its update channel, the NTP
-# server its certificate dates rest on, and which of its services run
-# (Settings' Services: SSH's switch and the apps' services); `setup`, a new
+# server its certificate dates rest on, which of its services run
+# (Settings' Services: SSH's switch and the apps' services) and what a Zero's
+# service that ended for memory asked for (device/zero_svc.py, THE NEED); `setup`, a new
 # board's first-run setup due, is its glass's alone (a browser page shows
 # none). The consent records (`consent`, which admit unsigned code through
 # `full_access`) are LOCAL on a console: a page's are ignored. A board with no
@@ -654,6 +655,7 @@ SYSTEM_KEYS = {
     "ntp_server": (BOARD, None),
     "ssh": (BOARD, None),
     "service_run": (BOARD, None),
+    "service_need": (BOARD, None),
     "setup": (BOARD, None),
 }
 

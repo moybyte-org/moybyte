@@ -28,4 +28,5 @@ class moycore_svc_info_t(_c.Structure):
         ("why", _c.c_char * 96),
         ("wakes", _c.c_uint8),
         ("mail", _c.c_uint8),
+        ("need", _c.c_uint32),
     ]
