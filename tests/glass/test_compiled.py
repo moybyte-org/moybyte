@@ -1,7 +1,6 @@
 # Map (grep -n a name to jump there):
 #   -- WASI commands in the shell     wasi_commands_run
-#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates,
-#                                          elf_runs_in_place
+#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_runs_in_place
 #   -- an unsigned module's admission  wasm_unsigned_cart_follows_its_consent
 #   -- a cart too big for the board   wasm_too_big_cart_opens_the_notice
 #   -- the timed lanes                timed_lanes_run
