@@ -2203,6 +2203,24 @@ def test_the_hello_wasm_cart_holds_its_floor(board, wasm_carts):
     _holds(board, wasm_carts["hello"], "WASM_HELLO_FPS_FLOOR", check=hello_read_its_greeting)
 
 
+@needs("console", "wasm", "code_area")
+def test_an_installed_compiled_cart_runs_in_place_from_the_code_area(board, wasm_carts):
+    """The hello cart's signed XIP module goes into an AOT extent at its first
+    start and its session runs the text where it lies
+    (native/moy_store/code_area.md, section 5): the engine counts a run in
+    place, and the extent is filed under the cart's folder."""
+    if board.pyval("__import__('moy_code').area()", strict=True) is None:
+        pytest.skip("this board's store predates the code area (an older image formatted it)")
+    before = board.pyval("__import__('moy_wasm').area()", strict=True)
+    assert before[0], "sessions run modules from the code area"
+    wasm_cart_fps(board, wasm_carts["hello"], check=hello_read_its_greeting)
+    after = board.pyval("__import__('moy_wasm').area()", strict=True)
+    keys = board.pyval("(lambda c: [e[3] for e in c.entries() if e[2] == c.AOT])"
+                       "(__import__('moy_code'))", strict=True)
+    assert after[1] > before[1], (before, after)
+    assert any(k.startswith("wasm_hello.moy/") for k in keys), keys
+
+
 @needs("console", "wasm")
 def test_a_full_frame_blit_cart_holds_its_floor(board, wasm_carts):
     _holds(board, wasm_carts["blit"], "WASM_BLIT_FPS_FLOOR")
