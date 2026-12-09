@@ -202,10 +202,11 @@ def key_text(wasm, chip, format=None, override=None):
 
 
 def key_matches(data, wasm, chip):
-    """True when the module file `data` carries exactly the key a board of
-    `chip` built from this tree wants for `wasm`: that .wasm's hash, this
-    tree's compiled-code format version and this chip's compiler flags."""
-    return key_text(wasm, chip).encode() in data
+    """True when the module file `data` carries a key a board of `chip` built
+    from this tree admits for `wasm`: that .wasm's hash, this tree's
+    compiled-code format version and this chip's compiler flags, its `xip`
+    either value (moy_wasm_key.h, XIP)."""
+    return any(key_text(wasm, chip, override={"xip": x}).encode() in data for x in "01")
 
 
 # -- the signature ----------------------------------------------------------------

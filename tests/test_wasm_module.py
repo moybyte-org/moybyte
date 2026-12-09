@@ -232,3 +232,14 @@ def test_the_float_guard_builds_for_execution_in_place(tmp_path, chip):
     wm.build(wm.conversions_wasm(), chip, str(out), signed=False)
     data = out.read_bytes()
     assert data[:4] == b"\0aot"
+
+
+def test_a_module_built_before_xip_is_still_current():
+    """The board admits `xip 0` beside its build's `xip 1`, so a push keeps
+    a relocated module rather than compiling one in its place."""
+    wasm = b"\0asm\x01\0\0\0"
+    for x in "01":
+        data = b"module " + wm.key_text(wasm, "esp32s3", override={"xip": x}).encode()
+        assert wm.key_matches(data, wasm, "esp32s3")
+    assert not wm.key_matches(b"module " + wm.key_text(wasm, "esp32s3", override={
+        "size": "3"}).encode(), wasm, "esp32s3")
