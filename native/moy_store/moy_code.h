@@ -124,6 +124,21 @@ int32_t moy_code_put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
 int32_t moy_code_put_file(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
                           const char *path);
 
+// One piece of a payload: `n` bytes at `data`, or, where `path` is set, the
+// file at `path`, read a piece at a time.
+typedef struct {
+    const uint8_t *data;
+    size_t n;
+    const char *path;
+} moy_code_part_t;
+
+#define MOY_CODE_PARTS 64           // the most pieces one payload is laid from
+
+// ...the same, its payload `parts` end to end (put_file's streaming): a
+// ROMFS image's records and the files they hold, with no image in RAM.
+int32_t moy_code_put_parts(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
+                           const moy_code_part_t *parts, size_t n_parts);
+
 // A live Lua extent's chunk, where it lies: its bytes without the signature,
 // the extent held until the reset (a loader keeps pointers into it). False
 // for any other extent, or when the boot's holds are full.

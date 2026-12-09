@@ -281,6 +281,36 @@ print("NOAREA", moy_code.area(), r.where, ns["ans"])
     assert got["NOAREA"] == "None ram 43"
 
 
+def test_an_install_writes_its_image_from_the_files_as_they_lie(tmp_path):
+    """The extent is the ROMFS image of the cart's files (`romfs`), but its
+    bytes come from the files by the C writer (`moy_code.put_file`'s pieces):
+    the heap holds the records' few bytes, never a copy of the code, so a big
+    cart's install cannot force the gc heap to grow (#81)."""
+    cart = _lib_cart(tmp_path)
+    big = "\n".join("def f%d(a):\n    return a * %d + len('%s')" % (i, i, "x" * 40)
+                     for i in range(2400))
+    (cart / "main.mpy").write_bytes(_mpy(tmp_path, big + "\nans = 1\nwhere = ''\n").read_bytes())
+    out = _run(tmp_path, '''
+import gc, moy_store, moy_code
+import code_area
+moy_store.kvol_load(None, 4000)
+cart = {"id": "moybyte.lib", "path": %r, "version": 1, "main": "main.mpy"}
+files = [(n, open(cart["path"] + "/" + n, "rb").read()) for n in code_area._code_files(cart)]
+img = code_area.romfs(files)
+gc.collect()
+gc.disable()
+a = gc.mem_alloc()
+at = code_area.install(cart)
+spent = gc.mem_alloc() - a
+gc.enable()
+print("SAME", bytes(moy_code.view(at)[:len(img)]) == img, len(img) > 80000)
+print("HEAP", spent < len(img) // 10, spent, len(img))
+''' % str(cart))
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert got["SAME"] == "True True"
+    assert got["HEAP"].startswith("True"), got["HEAP"]
+
+
 def test_romfs_images_mount_as_micropythons_own(tmp_path):
     out = _run(tmp_path, '''
 import vfs, code_area
@@ -804,9 +834,9 @@ class _Compiler:
     def area(self):
         return None
 
-    def compile(self, text):
+    def compile(self, text, f):
         self.seen.append(text)
-        return b"M\x06\x00\x1f" + text.encode()
+        f.write(b"M\x06\x00\x1f" + text.encode())
 
 
 def test_a_source_cart_saved_by_the_console_runs_its_copy_until_an_edit(tmp_path, monkeypatch):
