@@ -373,8 +373,6 @@ def install(cart):
         except OSError as e:
             if e.args[0] != 28 or not _evict():
                 return None
-        except ValueError:              # more pieces than one put lays (MOY_CODE_PARTS)
-            return None
     for x in _code.entries():
         if x[3] == key and x[0] != at:
             _code.drop(x[0])

@@ -369,7 +369,6 @@ static int open_part(const char *path, moy_vol_file_t **f, uint32_t *n) {
 typedef struct {
     const moy_code_part_t *parts;
     size_t n_parts;
-    const uint32_t *sizes;
 } parts_t;
 
 // Each piece in turn: its bytes as they are, or its file's read a piece at a
@@ -389,36 +388,33 @@ static int fill_parts(void *ctx, uint32_t at, uint32_t n) {
             if (rc != 0) {
                 return -rc;
             }
-            rc = size != p->sizes[i] ? -MOY_EIO : fill_file(f, at, size);
+            rc = size != x->n ? -MOY_EIO : fill_file(f, at, size);
             moy_vol_close(f);
         }
         if (rc != 0) {
             return rc;
         }
-        at += p->sizes[i];
+        at += (uint32_t)x->n;
     }
     return 0;
 }
 
 int32_t moy_code_put_parts(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
-                           const moy_code_part_t *parts, size_t n_parts) {
-    uint32_t sizes[MOY_CODE_PARTS];
-    if (n_parts > MOY_CODE_PARTS) {
-        return -MOY_EINVAL;
-    }
+                           moy_code_part_t *parts, size_t n_parts) {
     moy_store_lock();
     int32_t rc = 0;
     size_t n = 0;
     for (size_t i = 0; i < n_parts && rc == 0; i++) {
         moy_vol_file_t *f;
-        sizes[i] = (uint32_t)parts[i].n;
-        if (parts[i].path != NULL && (rc = -open_part(parts[i].path, &f, &sizes[i])) == 0) {
+        uint32_t size;
+        if (parts[i].path != NULL && (rc = -open_part(parts[i].path, &f, &size)) == 0) {
             moy_vol_close(f);
+            parts[i].n = size;
         }
-        n += sizes[i];
+        n += parts[i].n;
     }
     if (rc == 0) {
-        parts_t p = { parts, n_parts, sizes };
+        parts_t p = { parts, n_parts };
         rc = put(kind, key, key_n, sig, n, fill_parts, &p);
     }
     moy_store_unlock();
@@ -736,15 +732,12 @@ static mp_obj_t mod_put_file(size_t n_args, const mp_obj_t *args) {
     (void)n_args;
     size_t key_n;
     const char *key = mp_obj_str_get_data(args[1], &key_n);
-    moy_code_part_t parts[MOY_CODE_PARTS];
     size_t n = 1;
     mp_obj_t *items = (mp_obj_t *)&args[3];
     if (!mp_obj_is_str(args[3])) {
         mp_obj_get_array(args[3], &n, &items);
-        if (n > MOY_CODE_PARTS) {
-            mp_raise_ValueError(MP_ERROR_TEXT("too many pieces"));
-        }
     }
+    moy_code_part_t one, *parts = n == 1 ? &one : m_new(moy_code_part_t, n);
     for (size_t i = 0; i < n; i++) {
         if (mp_obj_is_str(items[i])) {
             parts[i] = (moy_code_part_t){ NULL, 0, mp_obj_str_get_str(items[i]) };
@@ -756,6 +749,9 @@ static mp_obj_t mod_put_file(size_t n_args, const mp_obj_t *args) {
     }
     int32_t rc = moy_code_put_parts((uint8_t)mp_obj_get_int(args[0]), key, key_n,
                                     (uint32_t)mp_obj_get_int_truncated(args[2]), parts, n);
+    if (parts != &one) {
+        m_del(moy_code_part_t, parts, n);
+    }
     if (rc < 0) {
         raise_errno(rc);
     }
