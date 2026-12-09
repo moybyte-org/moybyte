@@ -252,6 +252,8 @@ def test_the_console_opens_the_banner_a_press_in_front_took(front):
         src.point(W // 2, 14, True, edge=True)
         inp.begin_frame()
         assert mp.front_frame(7033, 33333) == -1
+        ws.frame(1 / 30)                         # the Player takes its run back
+        assert acted == [] and ws.run.player.front is False
         ws.frame(1 / 30)
         assert acted == [(nid, "default")]
     finally:
