@@ -129,7 +129,7 @@ def test_libmoy_s_sandbox_bans_what_the_tier_s_does():
     def banned(text, name):
         m = re.search(r"%s\[\]\s*=\s*\{(.*?)\};" % name, text, re.S)
         return set(re.findall(r'"(\w+)"', m.group(1)))
-    ours = banned((MOYCORE / "moycore_lua.c").read_text(), "SANDBOX_BANNED")
+    ours = banned((MOYCORE / "moycore_sandbox.c").read_text(), "SANDBOX_BANNED")
     libmoy = banned((MOYCORE / "libmoy" / "moy_lua.c").read_text(), "BANNED")
     assert ours == libmoy and {"load", "dofile", "loadfile", "io", "require", "debug"} <= ours
 

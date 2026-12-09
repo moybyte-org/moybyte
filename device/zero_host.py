@@ -976,13 +976,14 @@ def wants_services(carts_root):
     """Whether an installed app declares a service, read from the store's
     manifests (owner, 2026-12-08, #81: a board with none makes no services
     host, so its Python heap keeps the room zero_svc's module takes)."""
+    from moy_store_base import cart_path
     try:
         names = os.listdir(carts_root)
     except OSError:
         return False
     for name in names:
         try:
-            with open(carts_root + "/" + name + "/manifest.json") as f:
+            with open(cart_path(carts_root, name) + "/manifest.json") as f:
                 m = json.load(f)
         except (OSError, ValueError, MemoryError):
             continue
