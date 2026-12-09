@@ -110,7 +110,8 @@ moybyte_patch_native_code_free
 moybyte_patch_native_code_icache
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
-# DECLINED moybyte_patch_code_save -- MOY_CODE_SAVE (a console saving its own compiles, #81) is a T-Deck spike; this board's header does not carry it
+# The save fields on RAM-compiled code alone (MOY_CODE_SAVE, #81 spike).
+moybyte_patch_code_save
 
 # 2e) REPR_C -- applied 2026-08-24, and NOT for the S3's reason. This stood as
 #     "DECLINED, an open question" for a week because the only argument was
