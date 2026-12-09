@@ -419,11 +419,19 @@ class WindowPaint:
         _dx, _dy, dw, dh = self.desk_rect()
         return (dw, dh)
 
+    def _served_key(self):
+        """The window of the run `ws.run` is: a Proc's while the running set
+        serves it (`Procs.serving`), else the front's."""
+        p = self.ws.procs.serving
+        return "desktop" if p is None else p.key
+
     def app_window_content(self):
         """(w, h) of the content a window-bound app cart's window shows from
-        its canvas's top left: the player window's content rect, or the one
-        its window opens at."""
-        win = self.windows.get("desktop")
+        its canvas's top left: the served run's window's content rect (an
+        app held aside lays out in its own window), or the one the front's
+        opens at."""
+        key = self._served_key()
+        win = self.windows.get(key)
         if win is None:
             fs = self._fs()
             w, h = self._open_size("desktop", fs)
@@ -432,12 +440,15 @@ class WindowPaint:
             win.edge = self._win_edge(win)
         cr = win.content_rect()
         lay = self.root_ctx.layout     # _desk_rect's source: app_surface's size
-        c = self._app_wc
+        c = self._app_wc.get(key)
         if c is not None and c[0] is cr and c[1] == lay.cw and c[2] == lay.ch:
             return c[3]
         sw, sh = self.app_surface()
         r = (max(1, min(cr[2], sw)), max(1, min(cr[3], sh)))
-        self._app_wc = (cr, lay.cw, lay.ch, r)
+        if len(self._app_wc) > 8:       # keys of windows long closed
+            self._app_wc.clear()
+            self._app_src.clear()
+        self._app_wc[key] = (cr, lay.cw, lay.ch, r)
         return r
 
     def _view_src(self):
@@ -445,9 +456,10 @@ class WindowPaint:
         content rect's size; else the cart view rule (wm.py)."""
         if self.ws.run.app_window_canvas and self.mode == "desktop":
             w, h = self.app_window_content()
-            v = self._app_src
+            key = self._served_key()
+            v = self._app_src.get(key)
             if v is None or v[2] != w or v[3] != h:
-                v = self._app_src = (0, 0, w, h)
+                v = self._app_src[key] = (0, 0, w, h)
             return v
         return FullscreenStackWM._view_src(self)
 

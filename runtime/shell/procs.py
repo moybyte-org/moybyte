@@ -247,6 +247,7 @@ class Procs:
         self.gen = 0                # moves with every sample and every change
         self._front_min = None      # the front Player the last frame minimised
         self._back = None           # the run `_install` serves again after
+        self.serving = None         # the Proc whose run `ws.run` is, between them
         self._scr = [None, -1, -1, None]    # the front Run, the set's size, the stack's gen and
                                             # the front's cart (`screen_moved`)
 
@@ -566,11 +567,13 @@ class Procs:
         ws = self.ws                    # last: nothing above leaves it served
         self._back = ws.run
         ws.run = p.run
+        self.serving = p
         return was
 
     def _uninstall(self, p, was):
         self.ws.run = self._back
         self._back = None
+        self.serving = None
         if _L is not None and was is not None:
             _L.current(was)
 

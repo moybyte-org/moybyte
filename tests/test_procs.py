@@ -568,3 +568,41 @@ def test_two_app_carts_run_side_by_side_on_the_desk(tmp_path):
     assert ws.cart["title"] == "Calc"
     assert [r.line for r in ws.run.player.ns["s"].tape] == ["7 + 5 = 12"]
     assert [q.title() for q in ws.procs.list] == ["Notes"]
+
+
+def test_an_app_held_aside_lays_out_in_its_own_window(tmp_path):
+    """An app cart held aside in its window draws its page at that window's
+    content size, never at the front app's: Calc's window is smaller than
+    Notes', and Notes beside it was laid out to Calc's (a band of desk at its
+    window's foot, on both P4s, 2026-12-09)."""
+    ws = build_desktop_ws(tmp_path)
+    drv = make_drv(ws)
+    ws.home.open_desk()
+    drv.frame(1 / 30)
+    notes = next(c for c in ws.carts.all if c["title"] == "Notes")
+    ws.app_guard.forgive(ws.spine.app_cart_id(notes))
+    ws.open(notes)
+    drv.frame(1 / 30)
+    from ws_helpers import open_calc
+    open_calc(ws)
+    drv.frame(1 / 30)
+    front = ws.wm.windows["desktop"]
+    ws.wm.resize_window(front, front.w - 60, front.h - 40)
+    for _ in range(4):
+        drv.frame(1 / 30)
+    assert ws.cart["title"] == "Calc"
+    sw, sh = ws.wm.app_surface()
+
+    def own(key):
+        _x, _y, cw, ch = ws.wm.windows[key].content_rect()
+        return (min(cw, sw), min(ch, sh))
+    assert ws.app_window_size() == own("desktop")
+    p = ws.procs.list[0]
+    assert p.title() == "Notes" and own(p.key) != own("desktop")
+    was = ws.procs._install(p)             # as its step and its paint serve it
+    try:
+        assert ws.app_window_size() == own(p.key)
+        assert ws.bar_layer.content_rect("tool")[2:] == own(p.key)
+    finally:
+        ws.procs._uninstall(p, was)
+    assert ws.app_window_size() == own("desktop")
