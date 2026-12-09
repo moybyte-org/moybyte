@@ -168,14 +168,14 @@ enum {
 // control block, its event queue, its row, its scripts' list and its
 // timers' and messages' rows (MOYCORE_SVC_COST); and what the first start
 // makes for good: the app ABI's state, its grant table's first rows, the
-// kernel's device table and the services host's settings rows
-// (MOYCORE_SVC_FIRST). Both were measured with Moy
+// kernel's device table, the services host's settings rows and the live
+// socket's prefs table (MOYCORE_SVC_FIRST). Both were measured with Moy
 // Mesh on the C3 Zero (2026-12-09, the figures on #81) and are charged, with
 // THE BUDGET's room, against THE FLOOR. Where a board has PSRAM they are 0:
 // all of it lies there.
 #ifndef MOY_HAS_PSRAM
 #define MOYCORE_SVC_COST (MOYCORE_SVC_STACK + 4608u)
-#define MOYCORE_SVC_FIRST (9u * 1024u)
+#define MOYCORE_SVC_FIRST (12u * 1024u)
 #else
 #define MOYCORE_SVC_COST 0u
 #define MOYCORE_SVC_FIRST 0u

@@ -474,6 +474,9 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mod_live_mine_obj, mod_live_mine);
 static mp_obj_t mod_live_serve(mp_obj_t app, mp_obj_t on) {
     const moy_spine_kernel_t *k = moy_spine_kernel(NULL);
     moy_svc_prefs_rows(k != NULL ? k->settings : NULL);
+    if (mp_obj_is_true(on)) {
+        moy_svc_prefs_make();
+    }
     moy_live_svc_serve(mp_obj_str_get_str(app), mp_obj_is_true(on));
     return mp_const_none;
 }

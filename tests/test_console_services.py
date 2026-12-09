@@ -151,7 +151,7 @@ def test_a_zeros_page_lists_its_services_and_leaves_their_start_to_it(ws, mesh, 
     S.on_board(("moymesh",), budget=(256, 100))
     ws.system.set(S.RUN_KEY, {})
     assert rows(ws)["app:moymesh"]["on"], "with no choice kept, on while the Zero runs it"
-    S.on_board((), budget=(16, 16))
+    S.on_board((), budget=(16, 8))
     assert "app:moymesh" not in rows(ws), "one the Zero cannot hold needs what the page lacks"
     lora_sim.install()                            # a page with the radio relayed
     CS.turn(ws, "app:moymesh", True)

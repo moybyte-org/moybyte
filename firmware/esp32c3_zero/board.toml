@@ -146,12 +146,14 @@ with the reason and runs in the page."""
 # what to turn off (owner, 2026-12-09): Moy Mesh fits beside a page, Moy
 # Mesh and the SSH server together do not.
 floor_kib = 40
-# ram_kib: every service's Lua state summed (THE BUDGET), one service's start
-# (zero_svc.LUA_SVC_NEED): what is left of the idle heap past the floor, a
-# service's COST and the first start's FIRST. Moy Mesh's state, its scripts'
-# images held in flash (#81, native/moy_store/code_area.md section 5) and
-# its collector paced at once (THE PACE), stays well under it.
-ram_kib = 40
+# ram_kib: every service's Lua state summed (THE BUDGET), and a start's
+# need where its app names none (zero_svc.need): what is left of the idle
+# heap past the floor, a service's COST and the first start's FIRST, with a
+# few KB to spare for the idle heap's spread between boots. Moy Mesh's
+# state, its scripts' images held in flash (#81,
+# native/moy_store/code_area.md section 5) and its collector paced at once
+# (THE PACE), stays well under it.
+ram_kib = 36
 
 [store]
 # The code area (#81, native/moy_store/code_area.md): a new store's LittleFS

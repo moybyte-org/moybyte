@@ -203,6 +203,10 @@ size_t moy_svc_web_report(char *out, size_t cap);
 // failed), a 'P' plaintext taken, and the rows sent and taken.
 struct moy_settings;
 void moy_svc_prefs_rows(struct moy_settings *rows);
+// The table made now (THE TABLE, moy_svc_prefs.c): the board's, as it first
+// serves an app, so a page's session never makes it mid-heap. 0 where it
+// could not be.
+int moy_svc_prefs_make(void);
 void moy_svc_prefs_start(int board);
 void moy_svc_prefs_baseline(const char *const *apps, int napps);
 int moy_svc_prefs_scan(const char *const *apps, int napps, uint8_t *buf, size_t cap,

@@ -1370,6 +1370,9 @@ def board_reason(m, budget=None):
     if budget is None or need is None:
         return None
     kib, free = budget
+    ven = m.get("moybyte") if isinstance(m, dict) else None
+    if not (isinstance(ven, dict) and ven.get("service_kib")):
+        need = min(need, kib)       # a service's start, held to a smaller budget (zero_svc.need)
     if need <= free:
         return None
     why = ("Its service runs in the page on this board: it needs %d KB and this board "

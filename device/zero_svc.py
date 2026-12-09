@@ -285,13 +285,15 @@ def service_name(m):
     return m.get("id") or m.get("title") or "service"
 
 
-def need(m):
+def need(m, budget=None):
     """The bytes manifest `m`'s service needs to run: its `service_kib`
-    (docs/app_api_v1.md section 7), else a service's start (LUA_SVC_NEED)."""
+    (docs/app_api_v1.md section 7), else a service's start (LUA_SVC_NEED),
+    which a board whose whole `budget` is less holds to that budget (the C3:
+    THE FLOOR charges a start the budget's whole room)."""
     kib = (m.get("moybyte") or {}).get("service_kib")
     if isinstance(kib, int) and not isinstance(kib, bool) and kib > 0:
         return kib << 10
-    return LUA_SVC_NEED
+    return min(LUA_SVC_NEED, budget) if budget else LUA_SVC_NEED
 
 
 def stamp(folder, m):
@@ -483,7 +485,7 @@ class Services:
         s = Service(app_id, folder, perms)
         pid = _L.spawn(app_id) if _L is not None else 1
         s.pid = pid
-        why = (self.room(need(m), self.needs(app_id, folder, m))
+        why = (self.room(need(m, self.svc.svc_budget()[0]), self.needs(app_id, folder, m))
                if self.svc is not None else "this image runs no Lua services")
         if why is None:
             try:
