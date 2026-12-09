@@ -22,6 +22,13 @@
 // How far LittleFS grows past what it asked for, at least: one growth is a
 // superblock commit, and a store being filled asks again every block.
 #define GROW_STEP 64u                       // blocks
+// THE FLOOR (moy_code.h): the bytes at the partition's end LittleFS never
+// grows into, board.toml's [store] code_floor_kib; the unix port's medium
+// sets its own (moy_code.floor). Never less than the area's last sector.
+#ifndef MOY_CODE_FLOOR_KIB
+#define MOY_CODE_FLOOR_KIB 0
+#endif
+static uint32_t s_floor = MOY_CODE_FLOOR_KIB * 1024u;
 #define MOY_ENOENT 2
 #define MOY_EACCES 13
 
@@ -84,6 +91,12 @@ typedef struct {
     moy_kvol_raw_t raw;
     uint32_t lo, hi;                        // the area, bytes
 } area_t;
+
+// The lowest offset LittleFS may reach: the floor's start.
+static uint32_t cap_of(const area_t *a) {
+    uint32_t floor = s_floor < MOY_CODE_SECTOR ? MOY_CODE_SECTOR : s_floor;
+    return a->hi > floor ? a->hi - floor : 0u;
+}
 
 static bool area_of(area_t *a) {
     if (!moy_kvol_raw(&a->raw)) {
@@ -224,8 +237,9 @@ typedef struct {
     uint32_t want;                          // bytes
     uint32_t top;                           // the run below the next held extent starts here
     uint32_t best;                          // the highest run that fits: its end, 0 none
-    uint32_t held;                          // bytes held, for the size
+    uint32_t held;                          // bytes held below `cap`, for the size
     uint32_t bottom;                        // the lowest held extent's offset
+    uint32_t cap;                           // the floor's start (cap_of)
 } fit_t;
 
 static int fit_step(void *ctx, const moy_code_ext_t *x) {
@@ -237,7 +251,9 @@ static int fit_step(void *ctx, const moy_code_ext_t *x) {
         f->bottom = x->at;
     }
     f->top = x->at + x->head->sectors * MOY_CODE_SECTOR;
-    f->held += x->head->sectors * MOY_CODE_SECTOR;
+    if (x->at < f->cap) {
+        f->held += (f->top < f->cap ? f->top : f->cap) - x->at;
+    }
     return 0;
 }
 
@@ -246,6 +262,7 @@ static void fit(const area_t *a, fit_t *f) {
     f->best = 0;
     f->held = 0;
     f->bottom = 0;
+    f->cap = cap_of(a);
     walk(a, fit_step, f);
     if (a->hi - f->top >= f->want) {
         f->best = a->hi;
@@ -679,8 +696,9 @@ uint32_t moy_code_size_blocks(lfs2_t *l) {
     }
     fit_t f = { .want = 0xffffffffu };
     fit(&a, &f);
-    // an extent at the very top holds the area's last sector, else it is spare
-    return a.raw.blocks - f.held / MOY_CODE_SECTOR - (f.top == a.hi ? 0u : 1u);
+    // what LittleFS has or may still take: up to the floor, but held extents
+    uint32_t may = (f.cap - f.held) / MOY_CODE_SECTOR;
+    return may > l->block_count ? may : l->block_count;
 }
 
 uint32_t moy_code_free_blocks(lfs2_t *l, uint32_t used) {
@@ -699,6 +717,10 @@ bool moy_code_room(lfs2_t *l) {
     if (!area_of(&a) || a.raw.lfs != l) {
         return false;
     }
+    uint32_t cap = cap_of(&a);
+    if (a.lo >= cap) {
+        return false;                       // at the floor: the store is full
+    }
     fit_t f = { .want = 0xffffffffu };
     for (;;) {
         fit(&a, &f);
@@ -710,13 +732,14 @@ bool moy_code_room(lfs2_t *l) {
             return false;
         }
     }
-    // the area's last sector stays: the mark that the store was made with one
+    // the floor stays, the area's last sector at least: the mark that the
+    // store was made with one
     uint32_t to = a.lo + GROW_STEP * MOY_CODE_SECTOR;
     if (to > f.bottom) {
         to = f.bottom;
     }
-    if (to > a.hi - MOY_CODE_SECTOR) {
-        to = a.hi - MOY_CODE_SECTOR;
+    if (to > cap) {
+        to = cap;
     }
     if (to <= a.lo) {
         return false;
@@ -779,6 +802,21 @@ static mp_obj_t mod_area(void) {
     return mp_obj_new_tuple(2, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_area_obj, mod_area);
+
+// floor() -> the bytes at the partition's end LittleFS never grows into
+// (THE FLOOR); floor(kib) sets it, on the unix port's medium alone.
+static mp_obj_t mod_floor(size_t n_args, const mp_obj_t *args) {
+    if (n_args > 0) {
+        #if !(defined(__has_include) && __has_include("esp_partition.h"))
+        s_floor = (uint32_t)mp_obj_get_int(args[0]) * 1024u;
+        #else
+        mp_raise_OSError(MOY_EACCES);
+        #endif
+    }
+    uint32_t floor = s_floor < MOY_CODE_SECTOR ? MOY_CODE_SECTOR : s_floor;
+    return mp_obj_new_int_from_uint(floor);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_floor_obj, 0, 1, mod_floor);
 
 static int list_one(void *ctx, const moy_code_ext_t *x) {
     mp_obj_t t[7] = {
@@ -1031,6 +1069,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(mod_build_obj, mod_build);
 static const mp_rom_map_elem_t moy_code_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_code)},
     {MP_ROM_QSTR(MP_QSTR_area), MP_ROM_PTR(&mod_area_obj)},
+    {MP_ROM_QSTR(MP_QSTR_floor), MP_ROM_PTR(&mod_floor_obj)},
     {MP_ROM_QSTR(MP_QSTR_entries), MP_ROM_PTR(&mod_entries_obj)},
     {MP_ROM_QSTR(MP_QSTR_put), MP_ROM_PTR(&mod_put_obj)},
     {MP_ROM_QSTR(MP_QSTR_image), MP_ROM_PTR(&mod_image_obj)},

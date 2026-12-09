@@ -339,6 +339,11 @@ headroom_floor_kib = 0
 # the T-Deck, whose table this board shares.
 code_kib = 1024
 
+# LittleFS never grows into the area's last half megabyte (owner,
+# 2026-12-09): installed code keeps that room however full the store gets,
+# and a store that would need it answers the store-full notice.
+code_floor_kib = 512
+
 [serial]
 # Read by tools/push_cart.py. This board's USB-Serial/JTAG is ON the SoC, which
 # inverts the P4's rule: opening with dtr/rts LOW is a CHIP RESET (rst:0x15,

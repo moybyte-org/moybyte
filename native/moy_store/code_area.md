@@ -48,6 +48,13 @@ it, past the blocks LittleFS owns:
   from where it stopped. Data wins over code: an extent on the boundary that
   has not run since the reset is dropped for LittleFS, since its cart's folder
   still holds the code. A held one (below) stops the growth.
+- **The growth stops at the floor** (owner, 2026-12-09): LittleFS never
+  takes the area's last `[store] code_floor_kib` (board.toml; 128 KiB on the
+  C3 Zero, 512 KiB on the consoles), so the code a board runs in place keeps
+  that room however full its store gets. A store that would need to grow into
+  it answers NOSPC, the store-full notice. The store's size is what LittleFS
+  has or may still take: short of the floor and of the held extents
+  (`moy_code_size_blocks`).
 - **Code fills from the back**, in extents of whole 4 KB sectors. The two
   meet in the middle. The store reports every block no extent holds
   (`statvfs`, `moy_vol_room`), so a user sees the same storage as before.
@@ -74,9 +81,9 @@ declares `code_kib` and the kernel adds when its store has one
 install (#86 step 6), never an update that leaves it without an area; a board
 already on an area updates over the air. The record says only that an area
 exists, not its size: a store keeps the room it was made with, and a new
-`code_kib` changes only a new store. The area keeps its last sector from
-LittleFS's growth, so a store full to the end still has one and reads as the
-layout it was made with.
+`code_kib` changes only a new store. The floor keeps the area's last sector
+from LittleFS's growth at least, so a store full to the end still has one and
+reads as the layout it was made with.
 
 **The 32 MB Waveshare P4 (decided 2026-12-08: it keeps no area until its
 table changes).** The cache maps the first 16 MB of flash (`moy_kvfs.c`,
@@ -150,9 +157,9 @@ boot:
   is LittleFS's claim on them. A store that fills grows only up to the
   lowest held extent, so in the worst case (every extent near the boundary
   has run) none of the area goes back to data until the reset: at most the
-  whole `code_kib`, 1024 KiB on the T-Deck and both S3s (256 sectors) and
-  768 KiB on the P4s (192). A write past that answers the store-full notice
-  that a reboot would have room for.
+  whole `code_kib` past the floor, 512 KiB on the T-Deck and both S3s and
+  256 KiB on the P4s. A write past that answers the store-full notice that a
+  reboot would have room for.
 - **An update of a cart launched since the boot.** The new extent is written
   beside the old, and the old, dropped, stays held: each such update costs
   its cart's extent once more until the reset. When no free run fits the new code, the
@@ -387,7 +394,9 @@ costs. A host has no area and runs no compiled Python cart.
 - **AOT** (WAMR XIP, #46): the module's text in an extent, run in place. XIP
   code takes no relocation of its text, so it needs the same mapping and an
   aligned payload, and nothing of the relocator.
-- **The C3 Zero** keeps an area of `code_kib = 256` in its 1,856 KiB store
-  (its board.toml says why), which holds its services' Lua chunks alone: it
-  runs no Python cart, so it builds no `MICROPY_VFS_ROM`. The area took no
+- **The C3 Zero** keeps an area of `code_kib = 256` in its 1,856 KiB store,
+  128 KiB of it the floor (its board.toml says why), which holds its
+  services' Lua chunks alone: it runs no Python cart, so it builds no
+  `MICROPY_VFS_ROM`. The floor holds Moy Mesh's two scripts with their
+  images and an update of them (`tests/test_code_area.py`). The area took no
   change to its table.

@@ -319,6 +319,11 @@ headroom_floor_kib = 0
 # the T-Deck, whose table this board shares.
 code_kib = 1024
 
+# LittleFS never grows into the area's last half megabyte (owner,
+# 2026-12-09): installed code keeps that room however full the store gets,
+# and a store that would need it answers the store-full notice.
+code_floor_kib = 512
+
 [serial]
 # The SoC's own USB-Serial/JTAG: the T-Deck's rules (its board.toml has the
 # why). Attach with both lines asserted, never pulse them.

@@ -180,6 +180,53 @@ print("PUT", one, os.statvfs("/kv")[2])
     assert got["PUT"] == "%d 4095" % (4095 * 4096)  # the sector still takes an extent
 
 
+def test_littlefs_never_grows_into_the_floor(tmp_path):
+    """THE FLOOR (moy_code.h): the area's last `code_floor_kib` stays code's
+    however full the store gets. A store that would need it answers NOSPC,
+    its size is what LittleFS may reach, and an extent still goes down in
+    the floor."""
+    out = _run(tmp_path, '''
+import moy_store, moy_code, os, vfs
+print("FLOOR0", moy_code.floor())
+moy_code.floor(64)                         # 16 sectors of a 96-sector area
+moy_store.kvol_load(None, 4000)
+vfs.mount(moy_store.KVfs(), "/kv")
+print("SIZE", os.statvfs("/kv")[2])
+blob = bytes(4096 * 2)
+try:
+    i = 0
+    while True:
+        with open("/kv/f%d" % i, "wb") as f:
+            f.write(blob)
+        i += 1
+except OSError as e:
+    print("NOSPC", e.args[0])
+print("LFS", moy_store.kvol()[2], os.statvfs("/kv")[2])
+print("AREA", moy_code.area())
+at = moy_code.put(moy_code.PYTHON, "code", 1, bytes(15 * 4096 - 256))
+print("PUT", at, os.statvfs("/kv")[2])
+print("SAME", all(open("/kv/f%d" % k, "rb").read() == blob for k in range(i)))
+''')
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert got["FLOOR0"] == "4096"                  # none set: the area's last sector
+    assert got["SIZE"] == "4080"                    # every block short of the floor
+    assert got["NOSPC"] == "28"
+    assert got["LFS"] == "4080 4080"
+    assert got["AREA"] == "(%d, %d)" % (4080 * 4096, 4096 * 4096)
+    assert got["PUT"] == "%d 4080" % (4081 * 4096)  # the floor still takes code
+    assert got["SAME"] == "True"
+
+
+def test_every_area_keeps_a_floor_within_its_first_room():
+    """Every board with a code area declares the room LittleFS never grows
+    into (owner, 2026-12-09: 128 KiB on the C3, 512 KiB on the consoles),
+    no more than the area it formats with."""
+    for b in (b for b in _boards() if board_config.code_kib(b)):
+        floor = board_config.code_floor_kib(b)
+        assert 0 < floor <= board_config.code_kib(b), b
+        assert floor == (128 if board_config.load(b)["board"].get("tier") == "headless" else 512), b
+
+
 def test_a_compiled_main_runs_in_place_from_the_area_and_from_ram_without(tmp_path):
     mpy = _mpy(tmp_path)
     out = _run(tmp_path, '''
@@ -894,6 +941,7 @@ def test_moy_mesh_runs_from_its_images_inside_the_c3s_budget(tmp_path):
         subprocess.run([exe, "dump", str(app / (name + ".lua")), str(chunk)], check=True)
         (app / (name + ".luac")).write_bytes(_signed(chunk.read_bytes()))
     budget = board_config.load(ROOT / "firmware" / "esp32c3_zero")["services"]["ram_kib"] * 1024
+    floor = board_config.code_floor_kib(ROOT / "firmware" / "esp32c3_zero") * 1024
     body = '''
 import moy_store, moy_code, vfs, os, sys, json
 moy_store.kvol_load(None, 4000)
@@ -920,6 +968,7 @@ for k in range(2000):
     most = max(most, s.info()[0][3])
 print("INFO", s.info()[0][:3], most, s.info()[0][3])
 print("IMAGE", sorted((e[3], moy_code.image(e[0])) for e in moy_code.entries()))
+print("BYTES", sum(e[1] for e in moy_code.entries()))
 '''
     runs = {}
     for after in (3, 0):
@@ -931,7 +980,10 @@ print("IMAGE", sorted((e[3], moy_code.image(e[0])) for e in moy_code.entries()))
         assert info == "('moymesh', 2, 2)", out    # running, its two scripts loaded
         assert got["IMAGE"] == "[('moymesh/mesh.lua', 1), ('moymesh/service.lua', 1)]"
         runs[after] = int(most), int(now)
-    print("MESH two images (most, now):", runs[3], "each alone:", runs[0])
+        # its scripts with their images, and an update of them beside them
+        # until the reset, fit the C3's floor (board.toml's code_floor_kib)
+        assert 2 * int(got["BYTES"]) <= floor, (got["BYTES"], floor)
+    print("MESH two images (most, now):", runs[3], "each alone:", runs[0], "bytes:", got["BYTES"])
     assert runs[3][0] < budget, (runs, budget)
     assert runs[3][0] < runs[0][0], runs           # its most: nothing of mesh.lua undumped
 

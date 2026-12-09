@@ -1136,10 +1136,11 @@ def services_defines(board_dir):
 # board.toml [store]: the internal store's partition, as the kernel formats a
 # new one (native/moy_store/moy_code.h, THE BOUNDARY). `code_kib` is the code
 # area's first room at the partition's end; LittleFS grows over it as it
-# needs. A board without it formats LittleFS to the partition's end and has
-# no code area.
+# needs, never into the last `code_floor_kib` (THE FLOOR). A board without
+# `code_kib` formats LittleFS to the partition's end and has no code area.
 STORE_PARAMS = {
     "code_kib": "MOY_CODE_KIB",
+    "code_floor_kib": "MOY_CODE_FLOOR_KIB",
 }
 
 
@@ -1151,6 +1152,11 @@ def store_defines(board_dir):
 def code_kib(board_dir):
     """The code area's first room on a new store, KiB (0: none)."""
     return dict(store_defines(board_dir)).get("MOY_CODE_KIB", 0)
+
+
+def code_floor_kib(board_dir):
+    """The code area's room LittleFS never grows into, KiB (0: none)."""
+    return dict(store_defines(board_dir)).get("MOY_CODE_FLOOR_KIB", 0)
 
 
 # The public half of the key a Lua extent's signature verifies under

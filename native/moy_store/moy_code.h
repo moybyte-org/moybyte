@@ -27,6 +27,11 @@
 // LittleFS growing into it drops it, and the cart copies it in again at its
 // next start, or runs it from the folder when there is no room.
 //
+// THE FLOOR. LittleFS never grows into the area's last MOY_CODE_FLOOR_KIB
+// (board.toml's [store] code_floor_kib; the area's last sector at least):
+// a store that would need to answers NOSPC, the store-full notice, so the
+// code its services and carts run in place always has that room.
+//
 // Every call here is made under the store's lock (moy_vol.h, THE STORE'S
 // LOCK), which the module's verbs and the store's littlefs calls take.
 
@@ -160,13 +165,13 @@ bool moy_code_mapped(const void *p, size_t n);
 // The kernel volume's blocks LittleFS may still take: its own free ones plus
 // the area's that no live or held extent holds. `used` is lfs2_fs_size's.
 uint32_t moy_code_free_blocks(lfs2_t *l, uint32_t used);
-// ...and the volume's size as the store reports it: every block no live or
-// held extent holds, but the area's last sector.
+// ...and the volume's size as the store reports it: every block LittleFS
+// has or may still take, short of THE FLOOR and of the held extents.
 uint32_t moy_code_size_blocks(lfs2_t *l);
 
 // Room for the kernel's LittleFS after a call answered NOSPC: grows it over
 // the area's free bottom, dropping the unheld extents in its way, and never
-// over the area's last sector. True when it grew, and the call may be made
+// into THE FLOOR. True when it grew, and the call may be made
 // again. False for any other instance.
 bool moy_code_room(lfs2_t *l);
 

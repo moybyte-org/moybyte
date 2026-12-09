@@ -153,9 +153,12 @@ ram_kib = 48
 # chunks alone (device/zero_svc.py, THE CODE AREA; no Python cart runs on
 # this board), each a few sectors, so a seventh of the 1,856 KiB store
 # holds several services and an update of each until the reset. LittleFS
-# grows over the area when it runs out of room, so the store gives up no
-# data for it.
+# grows over the area when it runs out of room, but never into its last
+# 128 KiB (owner, 2026-12-09), which holds Moy Mesh's two scripts with
+# their images and an update of them: a full store answers the store-full
+# notice, and the services' code stays in place.
 code_kib = 256
+code_floor_kib = 128
 
 # ---------------------------------------------------------------------------
 
