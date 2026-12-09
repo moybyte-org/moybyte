@@ -193,7 +193,7 @@ def _read_bytes(path):
 
 def _read_payload(path):
     """What a watcher ships of the file at `path`: its text, its BYTES for a
-    BINARY_FILES name, or None (skip it). Retried on OSError like `_read_text`."""
+    binary one that crosses (is_binary), or None (skip it). Retried on OSError like `_read_text`."""
     return _read_bytes(path) if is_binary(path) else _read_text(path)
 
 
@@ -241,8 +241,8 @@ class StoreWatcher:
     rewrite (the reload path re-writing every pulled file) from re-shipping
     the whole store.
 
-    A file the wire cannot carry (a binary one other than a cover: a compiled
-    cart's main.wasm, a data file, a WAD) is in the snapshot too, its crc None,
+    A file the wire cannot carry (a binary one is_binary does not name: a
+    compiled cart's main.wasm, a WAD) is in the snapshot too, its crc None,
     so the stat walk passes it like any unchanged file: read once, it is not
     read again until it moves, and it never becomes an op, written or deleted.
     Left out, it was read whole on EVERY sweep, which is seconds of a frame
@@ -649,5 +649,5 @@ class StoreWatcher:
 
 def _crc(text):
     if not isinstance(text, str):
-        return _crc32(text) & 0xFFFFFFFF           # a BINARY_FILES file's bytes
+        return _crc32(text) & 0xFFFFFFFF           # a binary file's bytes (is_binary)
     return _crc32(text.encode("utf-8")) & 0xFFFFFFFF

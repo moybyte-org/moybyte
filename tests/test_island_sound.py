@@ -1,0 +1,106 @@
+"""Moybyte Island's sound as a cart's bank (tools/island_sound.py): the
+viewer's voices (MOY_SCENE.voices()) mapped onto four channels and at most 64
+sounds of at most 64 notes.
+
+  * the whole film's mix fits the bank, every sound within libmoy's limits,
+    and loads as the console's bank does;
+  * every cue fires at its voice's time: each phrase starts with a voice, at
+    that voice's ms, on a channel no other phrase holds then;
+  * the chime is one clip, and it and the burst's gems always win a channel;
+  * a glide is slides along its pitches, a decay ends in a fade;
+  * the boot chime's clip is the kernel's chime, at the clip rate, 2 s.
+"""
+
+import json
+import os
+
+import pytest
+
+from test_island_convert import _node
+from tools import island_convert, island_sound
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _tone(t, freq, dur, label="", **o):
+    return {"t": t, "label": label, "voice": "tone", "args": [freq, dur, o]}
+
+
+def _noise(t, dur, label="", **o):
+    return {"t": t, "label": label, "voice": "noise", "args": [dur, o]}
+
+
+@pytest.fixture(scope="module")
+def film():
+    """The film's voices, from the viewer in node."""
+    _node()
+    return json.loads(island_convert._node("process.stdout.write(JSON.stringify(window.MOY_SCENE.voices()));"))
+
+
+def test_the_film_s_mix_fits_the_bank(film):
+    from runtime.run.audio import AudioBank
+    got = island_sound.build(film)
+    sfx = got["bank"]["sfx"]
+    assert 0 < len(sfx) <= island_sound.SFX_MAX
+    assert all(len(s.get("steps", [])) <= island_sound.STEPS_MAX for s in sfx)
+    assert all(0 <= n[0] <= 95 or n[0] == -1 for s in sfx for n in s.get("steps", []))
+    assert sum(1 for s in sfx if "clip" in s) == 1
+    bank = AudioBank.from_dict(got["bank"])
+    assert len(bank.sfx) == len(sfx)
+    assert got["voices"] > 0.9 * len(film) and not [c for c in got["silent"] if "gem" in c[1] or "CHIME" in c[1]]
+
+
+def test_every_phrase_starts_on_its_voice_s_time_and_holds_its_channel_alone(film):
+    got = island_sound.build(film)
+    starts = {int(round((r["t"] + (r["args"][-1].get("delay", 0) if r["args"] and isinstance(r["args"][-1], dict)
+                                   else 0)) * 1000)) for r in film}
+    sfx = got["bank"]["sfx"]
+    busy = {}
+    for ms, n, ch in got["cues"]:
+        assert ms in starts or n < 0
+        if n < 0:
+            busy.clear()
+            continue
+        s = sfx[n]
+        end = ms + (2000 if "clip" in s else 1000 * len(s["steps"]) / s["speed"])
+        assert busy.get(ch, 0) <= ms + 1, (ms, ch)
+        busy[ch] = end
+    assert [c[0] for c in got["cues"]] == sorted(c[0] for c in got["cues"])
+
+
+def test_the_chime_and_the_gems_win_a_channel_over_the_film_s_quieter_voices():
+    rec = [_tone(0.0, 220 + 20 * i, 3.0, vol=0.2) for i in range(4)]
+    rec += [{"t": 1.0, "label": "BOOT CHIME", "voice": "chime", "args": [1.5]},
+            _tone(1.1, 440, 0.1, "gem pop", vol=0.05, bus="sfx")]
+    got = island_sound.build(rec)
+    assert all(label == "" for _t, label in got["silent"])
+    assert any("clip" in got["bank"]["sfx"][n] for _ms, n, _c in got["cues"] if n >= 0)
+    played = {lbl for _t, lbl in got["lost"]}
+    assert "BOOT CHIME" not in played and "gem pop" not in played
+
+
+def test_a_glide_slides_and_a_decay_fades():
+    got = island_sound.build([_tone(0.0, 220, 0.5, endFreq=880, vol=0.25)])
+    steps = got["bank"]["sfx"][0]["steps"]
+    assert steps[0][0] == 45 and steps[-1][0] == 69                   # A3 up to A5
+    assert [s[0] for s in steps] == sorted(s[0] for s in steps)
+    assert all(s[3:] == [island_sound.SLIDE] for a, s in zip(steps, steps[1:]) if s[0] != a[0])
+    assert [s[2] for s in steps] == sorted((s[2] for s in steps), reverse=True)
+    held = island_sound.build([_tone(0.0, 440, 0.4, vol=0.25)])["bank"]["sfx"][0]["steps"]
+    assert held[-1][3:] == [island_sound.FADE_OUT]
+
+
+def test_a_stop_ends_every_voice_and_is_a_cue():
+    rec = [_tone(0.0, 440, 2.0), {"t": 0.5, "label": "HARD CUT", "voice": "stop", "args": []},
+           _noise(0.6, 0.2, vol=0.2)]
+    got = island_sound.build(rec)
+    assert (500, -1, -1) in got["cues"]
+    first = got["bank"]["sfx"][got["cues"][0][1]]
+    tone = [s for s in first["steps"] if s[1] == island_sound.TRIANGLE]
+    assert len(tone) / first["speed"] <= 0.5 + 1 / first["speed"]
+
+
+def test_the_chime_clip_is_the_kernel_s_chime_at_the_clip_rate():
+    pcm = island_sound.chime_pcm(os.path.join(ROOT, "native", "moy_kernel", "moy_chime_data.h"))
+    assert len(pcm) == 2 * int(island_sound.CLIP_S * island_sound.CLIP_RATE)
+    assert max(abs(int.from_bytes(pcm[i:i + 2], "little", signed=True)) for i in range(0, 8000, 2)) > 1000

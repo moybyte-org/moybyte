@@ -175,7 +175,11 @@ chip changes.
   back once its last file is in, before the install prompt's manifest and
   the record are parsed (a running-out logs its frames and the heap free,
   `cart_index.where`), and a cart its store has no room for is refused with the
-  sizes before anything is fetched. Those fetches are https, and its image
+  sizes before anything is fetched. Its heap reads at most `ENTRY_MAX` of one
+  entry (`cart_index.entry_max`), and each of a cart's files is about 113
+  bytes of it: a cart whose entry is larger (Moybyte Island's, its atlases)
+  is refused as having more files than the board has memory to install
+  (`cart_index.TOO_BIG`), never answered as a cart its index lacks. Those fetches are https, and its image
   carries a CA bundle of its own (`boards/MOYBYTE_C3_ZERO/ca_roots.pem`)
   where the XIAO takes ESP-IDF's common one: the roots the hosts it fetches
   from chain to (os.moybyte.com, behind Cloudflare: the release's index and

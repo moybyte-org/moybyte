@@ -5,11 +5,11 @@
     "native/moy_audio/libmoy/moy_audio.c": "1c8bd230481300265d8d59749f3f88f01095a114aff124c821f21f531c12aad3",
     "native/moy_audio/libmoy/moy_audio.h": "32af16f50d87d76b7408f795c9113056383b71bb5c9101d805f806677f823738",
     "native/moy_gfx/libmoy/LICENSE": "b405680e72b1cea95fea5072fd140185d793e860867f3d9f66d4af244dcd0d5a",
-    "native/moy_gfx/libmoy/moy.h": "aaf22347b690c10f96f50d63d2974beaa75cfc3b65e661f6466965121d19fbc4",
+    "native/moy_gfx/libmoy/moy.h": "fa078dfc2884d6aa3154886d3407da269950c41b3ec9c4e60e760bf763bbcbaf",
     "native/moy_gfx/libmoy/moy_canvas.c": "f6b6d8482718a66ac8140dd60bd273b1cb494746fed1d6839da2ad01cea0b750",
     "native/moy_gfx/libmoy/moy_data.c": "091a8271274d6165dd8ac73e1d577c65c6cf86a03da44223368c564eddbd366c",
     "native/moy_gfx/libmoy/moy_pixel.h": "faa0910d14d416436a77e84f710e625d88d2d7bedff1207668bb57ca8de054fc",
-    "native/moy_gfx/libmoy/moy_sprite.c": "5d95ef9aeb5d2322511ca58a6223b63af01a5dd0d9fdcb516022be9519c9ec57",
+    "native/moy_gfx/libmoy/moy_sprite.c": "6a10abf52610f133e0e87dc691964a5a318a8e5dee8d4b120fccb1f675983ef4",
     "native/moy_wasm_web/libmoy/LICENSE": "b405680e72b1cea95fea5072fd140185d793e860867f3d9f66d4af244dcd0d5a",
     "native/moy_wasm_web/libmoy/embed.c": "4128d0dae5245595cb43c0dfd89dd617e0fe0bac5a2335902c5dd8e609321633",
     "native/moycore/libmoy/LICENSE": "b405680e72b1cea95fea5072fd140185d793e860867f3d9f66d4af244dcd0d5a",
@@ -22,8 +22,8 @@
     "tools/wat.py": "cc7332d29d4642fede58d2521f343c836c3e4457f4b309b9f1f8553d24817796"
   },
   "upstream": {
-    "commit": "d43c56a4d723c1ec498c9e069409d886f17c3af7",
-    "date": "2026-12-01",
+    "commit": "178fa57cd1afff21f84a02a158b0ba1e78cbe5da",
+    "date": "2026-12-08",
     "dirty": false,
     "repo": "moybyte-org/moy-spec"
   }

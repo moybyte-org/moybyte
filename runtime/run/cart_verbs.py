@@ -67,3 +67,9 @@ CART_VERBS = (
     "scene", "load_scene", "draw_scene",
     "actors", "touching", "move_actor", "move_actor_to", "remove_actor",
 )
+
+# The verbs that also draw an Image, given as their first argument
+# (`spr(img, x, y)`, `sspr(img, sx, sy, sw, sh, dx, dy, dw, dh, colorkey,
+# flip)`), on the screen and on a layer: console API level 2
+# (tools/api_level.py's game table).
+IMAGE_DRAWS = ("spr", "sspr")

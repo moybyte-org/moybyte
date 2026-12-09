@@ -239,6 +239,29 @@ def test_a_theme_packages_font_crosses_both_ways_as_its_bytes(tmp_path):
     assert (root / "dusk.moy" / "parts.moygfx").read_bytes() == sheet
 
 
+def test_a_carts_data_and_image_pack_cross_both_ways_as_their_bytes(tmp_path):
+    """The kernel's two copies of the binary rule take a cart's data
+    (`*.bin`) and its image pack (`*.moypak`) as runtime/carts/moy_sync's
+    BINARY_SUFFIXES does: the pull hands them as their bytes, and the apply
+    writes them from a batch."""
+    import base64
+    root = _store(tmp_path)
+    film = bytes((i * 151 + (i >> 9)) & 255 for i in range(70000))
+    pak = b"moypak1\n" + bytes(range(256)) * 40
+    (root / "hop.moy" / "film.bin").write_bytes(film)
+    (root / "hop.moy" / "images.moypak").write_bytes(pak)
+    b = _pull(root)
+    assert base64.b64decode(b["hop.moy/film.bin"]["b"]) == film
+    assert base64.b64decode(b["hop.moy/images.moypak"]["b"]) == pak
+    h = wh.WebHost(str(root), port=0)
+    resp = h.handle_http("POST", "/sync", _batch(
+        {"p": "hop.moy/data.bin", "b": base64.b64encode(film[:3000]).decode()},
+        {"p": "hop.moy/more.moypak", "b": base64.b64encode(pak[:3000]).decode()}))
+    assert _json(resp) == {"ok": 2, "err": []}, resp
+    assert (root / "hop.moy" / "data.bin").read_bytes() == film[:3000]
+    assert (root / "hop.moy" / "more.moypak").read_bytes() == pak[:3000]
+
+
 def test_a_recorded_sound_crosses_from_the_browser_to_the_board_and_back(tmp_path):
     """A cart's recording (SPEC.md 8.4: `{"clip": "clip_00.pcm"}` in its
     sounds.json, 16-bit mono at 11,025 Hz) through the real wire both ways:
@@ -289,9 +312,9 @@ def test_an_unreadable_file_is_skipped_not_fatal(tmp_path):
     the store is the kid's, and one odd file in it should cost that file. And
     it is ABSENT, never present and empty."""
     root = _store(tmp_path)
-    (root / "hop.moy" / "blob.bin").write_bytes(b"\xff\xfe\x00\x01")
+    (root / "hop.moy" / "blob.dat").write_bytes(b"\xff\xfe\x00\x01")
     b = _pull(root)
-    assert "hop.moy/blob.bin" not in b
+    assert "hop.moy/blob.dat" not in b
     assert "hop.moy/main.py" in b, "one bad file killed the rest"
 
 

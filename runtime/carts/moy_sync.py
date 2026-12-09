@@ -114,13 +114,20 @@ What deliberately does NOT sync, recorded so it is not read as a gap:
     compiled `<main>.<chip>.aot` beside it): a "runtime": "wasm" cart's
     manifest, assets and `src/` cross like any cart's and its module does not,
     so a compiled cart does NOT sync between a browser and a board. It plays
-    where its module was put (native/moy_wasm/README.md). The binary
-    files that DO cross are a cart's cover, `cover.png` (SPEC.md 3.6), and
-    its saves, `pmem.bin` (native/moy_store/moy_pmem.h), by name
-    (BINARY_FILES), and by suffix (BINARY_SUFFIXES) a theme package's fonts
-    and sheets, `*.fnt` and `*.moygfx` (docs/history/theming_2026-09.md §9
-    phase 6 step 2), and a cart's recorded sounds, `*.pcm` (SPEC.md 8.4):
-    as base64, `"b"` where text rides as `"t"`. The apps root is the one
+    where its module was put (native/moy_wasm/README.md), and so does any
+    other file a cart's run cannot read on another tier (a WAD, an external
+    file of an installed cart). The binary files that DO cross are a cart's
+    cover, `cover.png` (SPEC.md 3.6), by name (BINARY_FILES), and by suffix
+    (BINARY_SUFFIXES) a theme package's fonts and sheets, `*.fnt` and
+    `*.moygfx` (docs/history/theming_2026-09.md §9 phase 6 step 2), a cart's
+    recorded sounds, `*.pcm` (SPEC.md 8.4), its data, `*.bin` (what its run
+    reads with `read`, SPEC.md 9.1, on every tier alike; its saves,
+    `pmem.bin`, native/moy_store/moy_pmem.h, among them) and its image pack,
+    `*.moypak` (runtime/carts/moyimg.py, docs/moy_cart_api.md "Images"):
+    as base64, `"b"` where text rides as `"t"`, a file past BINARY_PART in
+    pieces. Both are written once, when the cart is made or installed, so a
+    page's watcher reads them while their second is hot (HOT_MS) and then
+    passes them by stat like any unchanged file. The apps root is the one
     root whose every file crosses so (`Root.binary`).
 
 Wire shape (one POST per batch, bounded so it fits the transport's 64KB
@@ -215,18 +222,19 @@ APPS_ROOT_ID = "apps"
 PART_MAX = 16 * 1024
 BATCH_BUDGET = 32 * 1024
 
-# The binary files that DO cross: a cart's cover and its saves by name (SPEC.md
-# 3.6), and by suffix a theme package's font and sheet files (a font is at most
-# moy_text.h's MOY_FONT_BYTES, 8192) and a cart's recorded sounds (SPEC.md 8.4:
-# 16-bit mono at 11,025 Hz, at most 2 s, so 44,100 bytes), in base64 -- `"b"` in a batch op where text is `"t"`,
+# The binary files that DO cross: a cart's cover by name (SPEC.md 3.6), and by
+# suffix a theme package's font and sheet files (a font is at most
+# moy_text.h's MOY_FONT_BYTES, 8192), a cart's recorded sounds (SPEC.md 8.4:
+# 16-bit mono at 11,025 Hz, at most 2 s, so 44,100 bytes), its data and saves
+# (`*.bin`) and its image pack (`*.moypak`), in base64 -- `"b"` in a batch op where text is `"t"`,
 # `{"b": ...}` as a value in a pull bundle. A binary chunk is BINARY_PART bytes,
 # which is PART_MAX characters of base64 exactly, so every piece decodes on its
 # own. Every other binary file stays home (the module docstring says why). The
 # rule has two more copies, each pinned to this one by its test:
 # native/moy_net/moy_sync_apply.c and moy_webhost.c (tests/test_moy_sync.py,
 # tests/test_moy_webhost.py).
-BINARY_FILES = ("cover.png", "pmem.bin")
-BINARY_SUFFIXES = (".fnt", ".moygfx", ".pcm")
+BINARY_FILES = ("cover.png",)
+BINARY_SUFFIXES = (".fnt", ".moygfx", ".pcm", ".bin", ".moypak")
 BINARY_PART = PART_MAX * 3 // 4
 
 

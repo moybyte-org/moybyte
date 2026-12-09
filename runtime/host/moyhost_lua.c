@@ -352,6 +352,18 @@ void hl_register(host_lua *r, const char *name, int idx)
 int hl_image_put(host_lua *r, const char *name, const char *text, int n)
 { return !LIVE(r) || n < 0 || moycore_lua_image_put(name, text, (size_t)n) != 0; }
 
+/* A packed paint image: its text the `n` bytes at `at` of images.moypak in
+ * the cart folder `dir` (moycore_lua_image_put_at). */
+int hl_image_put_at(host_lua *r, const char *name, const char *dir, long at, long n)
+{
+    return !LIVE(r) || at < 0 || n < 0
+           || moycore_lua_image_put_at(name, dir, (uint32_t)at, (size_t)n) != 0;
+}
+
+/* The bytes the run's decoded images hold (moycore_lua_image_held). */
+long hl_image_held(host_lua *r)
+{ return LIVE(r) ? (long)moycore_lua_image_held() : -1; }
+
 int hl_scene_put(host_lua *r, const char *name, const char *text, int n)
 { return !LIVE(r) || n < 0 || moycore_lua_scene_put(name, text, (size_t)n) != 0; }
 

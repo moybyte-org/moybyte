@@ -289,7 +289,8 @@ static inline int mcs_floordiv(int a, int b)
 
 /* The canvas's Image path for a rotated tile: -1 and palt-transparent pixels
  * skipped, the rest through the draw-time store, at `scale`, camera and clip
- * applied (device_canvas's _cache_rgb and blit565). */
+ * applied (device_canvas's image path, which this keeps for a rotated tile's
+ * signed pixels). */
 static void mcs_blit(moy_canvas *c, const int8_t *pix, int w, int h, int x, int y, int scale)
 {
     int px0 = x - c->cam_x, py0 = y - c->cam_y;

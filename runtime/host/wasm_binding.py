@@ -250,6 +250,8 @@ def _lib():
             d.hw_set_exts.restype = None
             d.hw_image_put.argtypes = [_P, _C, _C, _I]
             d.hw_image_put.restype = _I
+            d.hw_image_put_at.argtypes = [_P, _C, _C, ctypes.c_long, ctypes.c_long]
+            d.hw_image_put_at.restype = _I
             d.hw_scene_put.argtypes = [_P, _C, _C, _I]
             d.hw_scene_put.restype = _I
             d.hw_env.argtypes = [_P]
@@ -611,7 +613,13 @@ class HostWasmRun:
         # {name: text} and a Scenes, as a Lua run is handed them.
         d.hw_set_exts(self._r, int(exts))
         for name, text in (images or {}).items():
-            self._put(d.hw_image_put, name, text)
+            if isinstance(text, tuple):
+                folder, at, n = text
+                if d.hw_image_put_at(self._r, str(name).encode("utf-8"), os.fsencode(folder), at, n):
+                    self.close()
+                    raise MemoryError("host wasm: no memory for %s" % name)
+            else:
+                self._put(d.hw_image_put, name, text)
         if scenes is not None:
             put_scenes({"_moy_scenes": scenes}, lambda n, t: self._put(d.hw_scene_put, n, t))
         err = ctypes.create_string_buffer(256)

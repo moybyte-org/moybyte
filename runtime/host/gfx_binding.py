@@ -166,6 +166,8 @@ _SIGS = (
      None),
     ("mg_sspr", [_P, _Z, _I, _P, _Z, _I, _I, _I, _I, _I, _I, _I, _I, _I, _I,
                  _I, _I, _P, _P, _I, _I, _I, _I, _I, _I], None),
+    ("mg_image", [_P, _Z, _I, _P, _Z, _I, _I, _I, _I, _I, _I, _I, _I, _I, _I,
+                  _I, _I, _I, _P, _P, _I, _I, _I, _I, _I, _I], None),
     ("mg_tline", [_P, _Z, _I, _P, _Z, _I, _I, _P, _Z, _I, _I,
                   _I, _I, _I, _I, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32,
                   ctypes.c_int32, _I, _P, _P, _I, _I, _I, _I, _I, _I], None),
@@ -844,6 +846,34 @@ def sspr(dst, dw, dh, sheet, sheetw, sheeth, sx, sy, sw, sh, dx, dy,
                    int(cx0), int(cy0),
                    int(dw) if cx1 is None else int(cx1),
                    int(dh) if cy1 is None else int(cy1))
+
+
+def image(dst, dw, dh, pix, pw, ph, sx, sy, sw, sh, dx, dy, ddw, ddh,
+          ck, ck2, flip, lut, palt, cam_x, cam_y, cx0, cy0, cx1, cy1):
+    # moy_gfx.image's twin: every number an int or a float truncated, the
+    # Image's own key (ck2) an int or none, False when `pix` is no buffer.
+    darr, dcap = _buf(dst)
+    try:
+        pmv = memoryview(pix).cast("B")
+    except TypeError:
+        return False
+    parr, _ = _rbuf(pmv)
+    lmv = memoryview(lut).cast("B")
+    if len(lmv) < 128:
+        return None
+    larr, _ = _rbuf(lmv)
+    tarr = None
+    if palt is not None and len(memoryview(palt).cast("B")) >= 64:
+        tarr, _ = _rbuf(memoryview(palt).cast("B"))
+    ck2 = ck2 if type(ck2) is int and 0 <= ck2 < 64 else -1
+    _lib().mg_image(ctypes.cast(darr, _P), dcap, int(dw),
+                    ctypes.cast(parr, _P), len(pmv), int(pw), int(ph),
+                    int(sx), int(sy), int(sw), int(sh), int(dx), int(dy),
+                    int(ddw), int(ddh), int(ck), ck2, int(flip),
+                    ctypes.cast(larr, _P),
+                    ctypes.cast(tarr, _P) if tarr is not None else None,
+                    int(cam_x), int(cam_y), int(cx0), int(cy0), int(cx1), int(cy1))
+    return None
 
 
 def tline(dst, dw, dh, cells, mw, mh, sheet, sheetw, sheeth,

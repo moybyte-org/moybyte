@@ -465,7 +465,9 @@ and in the browser a layer's pixels and a paint image are the run's own C
 and the int-handle prelude in `runtime/run/lua_ext.py`. Scenes are C on both Lua
 hosts (`moycore_scene.h`): the cart's `.moyscene` texts go to the run before
 the load (`scene_put`), are parsed there into Lua row tables, and
-`draw_scene` draws the live rows, so no scene verb crosses.
+`draw_scene` draws the live rows, so no scene verb crosses. A paint image
+keeps its text for the run, and its indices are a cache the run may drop
+and decode again (moycore_lua.c's THE INDICES ARE A CACHE).
 
 A compiled cart reaches the same tables through
 three import modules named for the extensions its manifest declares

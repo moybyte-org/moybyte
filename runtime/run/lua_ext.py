@@ -423,9 +423,9 @@ LIBMOY_VERBS = frozenset((
 # make_layer/draw_layer/image/Image are object-valued, and objects do not cross
 # any of these bindings -- moy_lua passed scalars, moycore passes scalars and
 # tuples, the host's ctypes binding passes ints, strings and tuples of ints.
-# They ride install_handles + PRELUDE_HANDLES below instead, which is also why
-# a moybyte layer can take an Image (`lay:spr(image("bg"), ...)`) where libmoy's
-# sheet-tile pair cannot.
+# They ride install_handles + PRELUDE_HANDLES below instead, and an image's
+# table reaches spr/sspr (`spr(image("bg"), x, y)`) through moycore_lua.c's C
+# wrappers of libmoy's pair.
 #
 # The placement verbs (#214) are the prelude's Lua over the run's C
 # (moycore_scene.h): scene()/load_scene()/actors() answer a LIST of row
@@ -496,8 +496,8 @@ def layer_restore_end(canvas, run):
 # two lists equal. Each method is the SCREEN's verb, libmoy's C, run against
 # the layer's canvas (native/moycore/moycore_layers.h), so a layer's camera,
 # clip and palettes are its own and nothing per call crosses into Python.
-# `spr` also places a paint image, which is the console's object and the one
-# layer draw that goes through Python.
+# `spr` and `sspr` also draw a paint image (an image's table as the first
+# argument, moycore_lua.c's wrappers), on a layer as on the screen.
 LAYER_VERBS = (
     "cls", "pix", "line", "rect", "rectb", "circ", "circb", "oval", "ovalb",
     "print", "camera", "clip", "pal", "palt", "fillp", "spr", "map",
@@ -516,10 +516,9 @@ LAYER_VERBS = (
 # and miss the other.
 PRELUDE_HANDLES = """
 do
-  local layer_new, layer_spr_img = __layer_new, __layer_spr_img
-  local layer_canvas, layer_verb = __layer_canvas, __layer_verb
-  local layer_blit, image_h = __layer_blit, __image_handle
-  __layer_new, __layer_spr_img, __layer_canvas = nil, nil, nil
+  local layer_new, layer_canvas = __layer_new, __layer_canvas
+  local layer_verb, layer_blit, image_h = __layer_verb, __layer_blit, __image_handle
+  __layer_new, __layer_canvas = nil, nil
   __layer_verb, __layer_blit, __image_handle = nil, nil, nil
   local setmt, type = setmetatable, type
   -- The methods every layer shares (LAYER_VERBS in runtime/run/lua_ext.py): the
@@ -529,15 +528,6 @@ do
   Layer.__index = Layer
   for _, name in ipairs({@LAYER_VERBS@}) do
     Layer[name] = layer_verb(_ENV[name])
-  end
-  local spr_tile = Layer.spr
-  function Layer.spr(self, img, x, y, ...)
-    if type(img) == "table" then
-      self.__e = true
-      layer_spr_img(self.__id, img.__img, x or 0, y or 0)
-    else
-      return spr_tile(self, img, x, y, ...)
-    end
   end
   function make_layer(w, h)
     local id = layer_new(w, h)
@@ -931,7 +921,7 @@ def put_wasm_media(ns, exts, image_put, scene_put):
         imgs = ns.get("_moy_images") if hasattr(ns, "get") else None
         for name in (imgs or ()):
             blob = imgs[name]
-            if isinstance(blob, (str, bytes)):
+            if isinstance(blob, (str, bytes, tuple)):
                 image_put(name, blob)
     if exts & 1:
         put_scenes(ns, scene_put)

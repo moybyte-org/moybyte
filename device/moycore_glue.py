@@ -355,7 +355,7 @@ class MoycoreRun:
             imgs = ns.get("_moy_images") if hasattr(ns, "get") else None
             for name in (imgs or ()):
                 blob = imgs[name]
-                if isinstance(blob, (str, bytes)):
+                if isinstance(blob, (str, bytes, tuple)):
                     _moycore.image_put(name, blob)
             put_scenes(ns, _moycore.scene_put)
             self._pins = install_handles(ns, _moycore.register, self.call)

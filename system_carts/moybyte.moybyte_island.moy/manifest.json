@@ -1,0 +1,25 @@
+{
+  "format": "moy-1",
+  "version": 3,
+  "title": "Moybyte Island",
+  "id": "moybyte.moybyte_island",
+  "runtime": "lua",
+  "main": "main.lua",
+  "canvas": "320x240",
+  "extensions": [
+    "moybyte.images"
+  ],
+  "description": "Moybyte Island, a short film in 64 colours, drawn live with its sound.",
+  "genre": "toy",
+  "moybyte": {
+    "type": "game",
+    "system": true,
+    "seed": false,
+    "order": 136,
+    "permissions": [
+      "graphics",
+      "audio"
+    ],
+    "api": 2
+  }
+}

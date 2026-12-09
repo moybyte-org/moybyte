@@ -203,7 +203,7 @@ def game_data(ws, cart, ns):
         imgs = ns.get("_moy_images") or {}
         for name in imgs:
             blob = imgs[name]
-            got = decode_moyimg(blob) if isinstance(blob, (str, bytes)) else None
+            got = decode_moyimg(blob) if isinstance(blob, (str, bytes, tuple)) else None
             if got is not None:
                 put(D_IMAGE, name, struct.pack("<HH", got[0], got[1]) + bytes(got[2]))
     wire = getattr(getattr(getattr(ws, "run", None), "canvas", None), "_wire", None)

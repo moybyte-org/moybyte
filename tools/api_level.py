@@ -10,6 +10,10 @@ Once API_FROZEN is True, a table that changes without the level going up fails
 the level is bumped: what an app can rely on and the number a cart names move
 together.
 
+It also says which level a cart needs (cart_level): the higher of the level
+its manifest names and the one its files show it uses, which is what an
+official cart is published at.
+
     tools/api_level.py           re-pin the fingerprint (after bumping API_LEVEL
                                  once the API is frozen)
     tools/api_level.py --check   exit 1 when the pin does not match the tables
@@ -108,6 +112,26 @@ def uitree_table(text=None):
     }
 
 
+WASM_EXT = os.path.join(ROOT, "native", "moycore", "moycore_wasm_ext.h")
+_EXT_TABLE = re.compile(r"static const NativeSymbol MX_(\w+)\[\] = \{(.*?)\};", re.S)
+_EXT_ROW = re.compile(r'\{ "(\w+)", \(void \*\)\w+, "([^"]*)", NULL \}')
+
+
+def game_table(header=None):
+    """The game verbs Moybyte adds to moy-spec's: every cart verb's name
+    (cart_verbs.CART_VERBS), a layer's methods (lua_ext.LAYER_VERBS), the
+    verbs that also draw an Image (cart_verbs.IMAGE_DRAWS), and each
+    moybyte.* extension a compiled cart imports, its rows' names and
+    signatures (native/moycore/moycore_wasm_ext.h)."""
+    from runtime.cart_verbs import CART_VERBS, IMAGE_DRAWS
+    from runtime.lua_ext import LAYER_VERBS
+    exts = {}
+    for name, body in _EXT_TABLE.findall(_read(WASM_EXT) if header is None else header):
+        exts["moybyte." + name.lower()] = sorted(list(r) for r in _EXT_ROW.findall(body))
+    return {"verbs": sorted(CART_VERBS), "layer_verbs": sorted(LAYER_VERBS),
+            "image_draws": sorted(IMAGE_DRAWS), "extensions": exts}
+
+
 # The public tables, by name, in the fingerprint's order. A new app-facing
 # table joins here.
 TABLES = (
@@ -115,6 +139,7 @@ TABLES = (
     ("manifest", manifest_table),
     ("format", format_table),
     ("uitree", uitree_table),
+    ("game", game_table),
 )
 
 
@@ -177,6 +202,122 @@ def repin(text, fp):
                        "runtime/carts/moy_store_base.py first" % level)
     line = "# API fingerprint: level %d sha256 %s" % (level, fp)
     return _PIN.sub(line, text, count=1)
+
+
+# -- the level a cart needs
+
+# What each level above the lowest added that a cart's files show, read by
+# cart_level. Level 2, the image verbs: sspr drawing an Image, on every tier;
+# spr drawing one on a Lua cart's screen (Python's spr took an Image at level
+# 1, and so did a Lua layer's, opaquely); and moybyte.images' image_sspr,
+# which a compiled cart imports. A source cart is read conservatively: one
+# that makes an Image (image(...), Image(...)) and names sspr at all needs 2,
+# a sheet's sspr beside it included.
+LEVEL_2_IMPORTS = (("moybyte.images", "image_sspr"),)
+_MAKES_IMAGE = re.compile(r"\b(?:image|Image)\s*\(")
+_SSPR = re.compile(r"\bsspr\b")
+_LUA_SPR = re.compile(r"(?<![.:\w])spr\s*\(\s*(\w+)")
+_SOURCE = (".py", ".lua")
+_NATIVE_SOURCE = (".c", ".h", ".cc", ".cpp", ".rs", ".zig", ".wat")
+
+
+def _uleb(data, p):
+    n = shift = 0
+    while True:
+        b = data[p]
+        p += 1
+        n |= (b & 0x7F) << shift
+        shift += 7
+        if not b & 0x80:
+            return n, p
+
+
+def wasm_imports(data):
+    """[(module, name)] a wasm module's bytes `data` import."""
+    if data[:4] != b"\0asm":
+        raise ValueError("not a wasm module")
+    out, p = [], 8
+    while p < len(data):
+        sid = data[p]
+        size, p = _uleb(data, p + 1)
+        end = p + size
+        if sid == 2:
+            count, p = _uleb(data, p)
+            for _ in range(count):
+                parts = []
+                for _ in range(2):
+                    ln, p = _uleb(data, p)
+                    parts.append(data[p:p + ln].decode("utf-8"))
+                    p += ln
+                kind = data[p]
+                p += 1
+                if kind == 0:                       # a function: its type index
+                    _t, p = _uleb(data, p)
+                elif kind == 1:                     # a table: its type, then limits
+                    flags, p = _uleb(data, p + 1)
+                    _m, p = _uleb(data, p)
+                    if flags & 1:
+                        _m, p = _uleb(data, p)
+                elif kind == 2:                     # a memory: limits
+                    flags, p = _uleb(data, p)
+                    _m, p = _uleb(data, p)
+                    if flags & 1:
+                        _m, p = _uleb(data, p)
+                else:                               # a global: its type and mutability
+                    p += 2
+                out.append(tuple(parts))
+            return out
+        p = end
+    return out
+
+
+def _texts(folder, suffixes):
+    for base, _dirs, names in os.walk(folder):
+        for n in sorted(names):
+            if n.endswith(suffixes):
+                with open(os.path.join(base, n), encoding="utf-8", errors="replace") as f:
+                    yield n, f.read()
+
+
+def source_level(folder):
+    """(the level the cart folder's files show it uses, why): 2 for a
+    level-2 surface (LEVEL_2_IMPORTS, sspr beside an Image, a Lua screen spr
+    of an Image), else the lowest."""
+    wasm = os.path.join(folder, "main.wasm")
+    if os.path.isfile(wasm):
+        with open(wasm, "rb") as f:
+            got = set(wasm_imports(f.read()))
+        for imp in LEVEL_2_IMPORTS:
+            if imp in got:
+                return 2, "main.wasm imports %s.%s" % imp
+    else:
+        for n, text in _texts(folder, _NATIVE_SOURCE):
+            for mod, name in LEVEL_2_IMPORTS:
+                if re.search(r"\b%s\b" % name, text):
+                    return 2, "%s calls %s.%s" % (n, mod, name)
+    texts = list(_texts(folder, _SOURCE))
+    if not any(_MAKES_IMAGE.search(t) for _n, t in texts):
+        return 1, None
+    for n, text in texts:
+        if _SSPR.search(text):
+            return 2, "%s makes an Image and names sspr" % n
+        if n.endswith(".lua"):
+            bound = set(re.findall(r"\b(\w+)\s*(?:\[[^\]\n]*\])?\s*=\s*(?:image|Image)\s*\(", text))
+            for m in _LUA_SPR.finditer(text):
+                if m.group(1) in bound or m.group(1) in ("image", "Image"):
+                    return 2, "%s draws an Image with the screen's spr" % n
+    return 1, None
+
+
+def cart_level(folder, man):
+    """The console API level the cart in `folder`, whose manifest is `man`,
+    needs: the higher of the level its manifest names (`"moybyte": {"api":
+    N}`) and the one its files show (source_level). An official cart is
+    published at this level (tools/web_pack.py's seed_entry)."""
+    from runtime.moy_store_base import API_LOWEST, api_of
+    named = api_of(man)
+    named = named if type(named) is int and named > API_LOWEST else API_LOWEST
+    return max(named, source_level(folder)[0])
 
 
 def main(argv):

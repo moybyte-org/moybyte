@@ -546,6 +546,13 @@ int hw_image_put(host_wasm *r, const char *name, const char *text, int n)
     return n < 0 || moycore_lua_image_put(name, text, (size_t)n) != 0;
 }
 
+/* A packed paint image (moycore_lua_image_put_at). */
+int hw_image_put_at(host_wasm *r, const char *name, const char *dir, long at, long n)
+{
+    hw_row(r);
+    return at < 0 || n < 0 || moycore_lua_image_put_at(name, dir, (uint32_t)at, (size_t)n) != 0;
+}
+
 int hw_scene_put(host_wasm *r, const char *name, const char *text, int n)
 {
     hw_row(r);                          /* its row, the one the tables are put in */

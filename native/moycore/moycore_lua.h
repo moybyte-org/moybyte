@@ -60,10 +60,12 @@ typedef struct moycore_run {
     moy_p8      p8;              // the PICO-8 machine's state
     uint8_t    *p8mem, *p8rom;   // its buffers, the caller's (moycore_lua_p8_memory)
     void       *imgs;            // the paint images' IMAGE table (moy_htab_t)
+    size_t      img_held;        // the bytes their decoded indices hold
     void       *lay;             // the layers made here, `nlay` of `caplay`
     int         nlay, caplay;
     void       *scenes;          // the .moyscene texts (moycore_scenes_t)
     struct moycore_files *files; // a Lua run's files (moycore_files.h), or NULL
+    struct moycore_files *pack;  // the folder its packed images are read from, or NULL
     uint32_t    owner;           // its OWNER row (moycore_lua_owner), or 0
     uint32_t    proc;            // its process row's handle (the binding's), or 0
     moycore_mb_t mb;             // an app run's `moybyte` table (moycore_lua_own)
@@ -203,6 +205,17 @@ void moycore_stuck(const char *what);
 // at its first call, moycore_lua.c's __image_handle): 0, or -1 when the run
 // holds its 256 or there is no memory. The run's close frees them.
 int moycore_lua_image_put(const char *name, const char *text, size_t n);
+// A paint image packed in the images.moypak of the cart in folder `dir`: its
+// text is the `n` bytes at `at`, read from the file whenever the image is
+// decoded and never held. 0, or -1 as above or when the folder will not open.
+int moycore_lua_image_put_at(const char *name, const char *dir, uint32_t at, size_t n);
+
+// The bytes of decoded indices past which a run's next decode first drops
+// the images it drew least recently (moycore_lua.c's THE INDICES ARE A
+// CACHE, an eighth of the board's PSRAM): set to `bytes` unless 0, and
+// returned. moycore_lua_image_held is what the current run's hold.
+size_t moycore_lua_image_cache(size_t bytes);
+size_t moycore_lua_image_held(void);
 
 // Layer `i`'s pixels and size, as the cart made it (its handle): 0, or -1
 // for no such layer. What a harness reads a layer's drawing through.
@@ -229,7 +242,9 @@ int moycore_lua_scene_put(const char *name, const char *text, size_t n);
 //                        above 0, 0 for no such image or not a picture, -1
 //                        for no memory to decode it
 //   moycore_image_pix    a handle's indices (w*h, row by row, an index past
-//                        the palette transparent) and size, or NULL
+//                        the palette transparent) and size, or NULL: decoded
+//                        again when the cache dropped them, valid until the
+//                        run's next decode
 //   moycore_scene_rows   scene `name`'s actors (NULL: the active one) as
 //                        MOYCORE_ACTOR-byte records at `out`, as many whole
 //                        ones as `cap` holds; the scene's actor count, or -1

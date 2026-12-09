@@ -178,7 +178,7 @@ SIZES = {
         open_bottom=False, band_h=3,
         shine=((4, 4), (5, 4), (6, 4), (7, 4), (4, 5), (5, 5), (6, 5), (7, 5)),
         foot_w=9, foot_xl=2, foot_xr=14, foot_style="boot", feet_front=False,
-        foot_below=4, foot_overlap=2,
+        foot_below=4, foot_overlap=2, sit_proud=2, sit_foot_h=6, sit_out=2,
         eye_w=4, eye_h=4, eye_xl=6, eye_xr=12, eye_y=10,
         mouth_cx=10, mouth_y=16, brow_dy=2,
     ),
@@ -189,7 +189,7 @@ SIZES = {
         open_bottom=False, band_h=1,
         shine=((2, 2), (3, 2)),
         foot_w=5, foot_xl=1, foot_xr=7, foot_style="boot", feet_front=True,
-        foot_below=1, foot_overlap=0,
+        foot_below=1, foot_overlap=0, sit_proud=1, sit_foot_h=3, sit_out=1,
         eye_w=2, eye_h=2, eye_xl=3, eye_xr=6, eye_y=5,
         mouth_cx=5, mouth_y=8, brow_dy=1,
     ),
@@ -200,12 +200,25 @@ SIZES = {
         open_bottom=True, band_h=1,
         shine=(),
         foot_w=2, foot_xl=1, foot_xr=5, foot_style="nub", feet_front=True,
-        foot_below=1, foot_overlap=0,
+        foot_below=1, foot_overlap=0, sit_proud=0, sit_foot_h=0, sit_out=0,
         eye_w=1, eye_h=1, eye_xl=2, eye_xr=4, eye_y=3,
         mouth_cx=3, mouth_y=5, brow_dy=1,
     ),
 }
 SIZE_NAMES = ("close", "wide", "far")
+
+
+def size_spec(name: str, size: str) -> dict:
+    """A size's renderer description for one character: its headroom rows sit
+    on top of the cell, so the ground line moves down by as many, and its margin
+    columns pad both sides, so the anchor column moves right by one side's."""
+    S = dict(SIZES[size])
+    head = CHARS[name].get("headroom", {}).get(size, 0)
+    side = CHARS[name].get("margin", {}).get(size, 0)
+    S["cell"] = (S["cell"][0] + 2 * side, S["cell"][1] + head)
+    S["ground"] += head
+    S["ax"] += side
+    return S
 
 
 def sc(v: int, div: int) -> int:
@@ -305,6 +318,7 @@ MOUTHS = {
     },
 }
 FAR_MOUTH_DEFAULT = ("kkk",)
+SWEAT_DROP = ("..k..", ".kwk.", "kwwck", "kwcck", ".kkk.")
 
 
 def eye_pixels(size: str, state: str, look: Tuple[int, int], side: int):
@@ -329,7 +343,7 @@ def eye_pixels(size: str, state: str, look: Tuple[int, int], side: int):
         if state == "open":
             white(range(4)); pupil(px, py)
         elif state == "wide":
-            white(range(-1, 4)); pupil(px, dy + 1)
+            white(range(-1, 4)); pupil(px, dy + 1 if dy >= 0 else -1)
         elif state == "half":
             out.extend((x, 1, "k") for x in range(4))
             white((2, 3)); pupil(px, 2)
@@ -425,7 +439,7 @@ class Frame:
     """Builds one cell. Drawing happens right-facing; facing -1 mirrors at the end."""
 
     def __init__(self, ch: dict, p: dict, size: str) -> None:
-        S = SIZES[size]
+        S = size_spec(ch["name"], size)
         if p["facing"] < 0:
             p = dict(p)
             for k in ("look", "look_r"):
@@ -448,7 +462,9 @@ class Frame:
         self.nbx = ax - fc                       # the neutral body's left column
         self.bx = self.nbx + (S["W"] - self.W) // 2
         ground = S["ground"]
-        if p["feet"] in ("sit", "dangle"):
+        if p["feet"] == "sit":
+            self.by = ground - S["sit_proud"] - self.H - self.lift
+        elif p["feet"] == "dangle":
             self.by = ground - self.H - self.lift
         else:
             self.by = ground - S["foot_below"] - self.H - self.lift
@@ -458,8 +474,23 @@ class Frame:
 
     # ---- geometry -------------------------------------------------------
     def shift(self, ly: int) -> int:
-        H = self.H
-        return rdiv(self.lean * (H - 1 - ly), H - 1) if H > 1 else 0
+        """The lean of body row ly. The rows of the rounded corners carry the full
+        lean (top) or none (bottom), and the rows between them step evenly, so a
+        leaning edge never juts out beside a corner."""
+        H, L = self.H, abs(self.lean)
+        c = max(len(self.S["tl"]), len(self.S["bl"]))
+        n = H - 2 * c
+        if not L or H <= 1:
+            return 0
+        if n < 1:
+            v = rdiv(L * (H - 1 - ly), H - 1)
+        elif ly < c:
+            v = L
+        elif ly >= H - c:
+            v = 0
+        else:
+            v = (L * (H - c - ly) + n - 1) // n
+        return v if self.lean > 0 else -v
 
     def at(self, lx: int, ly: int) -> Tuple[int, int]:
         """Body-local point -> cell point, with the lean of that row."""
@@ -603,8 +634,9 @@ class Frame:
             fx = S["foot_xl"] if i == 0 else S["foot_xr"]
             x0 = self.nbx + fx + dx
             if p["feet"] == "sit":
-                bot = base_bottom
-                top = bot - (3 if self.d == 1 else 1)
+                x0 = self.nbx + fx + (-S["sit_out"] if i == 0 else S["sit_out"])
+                bot = base_bottom + S["sit_proud"]
+                top = bot - S["sit_foot_h"] + 1
             elif p["feet"] == "dangle":
                 top = base_bottom - S["foot_overlap"]
                 bot = base_bottom + S["foot_below"] + (2 if self.d == 1 else 1) + dy
@@ -622,10 +654,16 @@ class Frame:
     def draw_feet(self) -> None:
         draw_hook = self.ch.get("foot_draw")
         deco = self.ch.get("foot_deco")
+        sit = self.p["feet"] == "sit"
+        if sit and not self.S["sit_foot_h"]:
+            return
         for i, (x0, top, bot) in enumerate(self.feet_boxes()):
             if draw_hook and draw_hook(self, i, x0, top, bot):
                 continue
-            self._plain_foot(x0, top, bot)
+            if sit:
+                self._sit_foot(x0, top, bot)
+            else:
+                self._plain_foot(x0, top, bot)
             if deco:
                 deco(self, i, x0, top, bot)
 
@@ -642,6 +680,17 @@ class Frame:
             for x in range(x0 + inset, x0 + w - inset):
                 mask.add((x, y))
         self.fill_shape(mask, "F", open_row=top - 1)
+
+    def _sit_foot(self, x0, top, bot) -> None:
+        """A seated foot: a closed, rounded boot poking out in front of the body's
+        bottom corner, its sole on the ground."""
+        w = self.S["foot_w"]
+        mask = set()
+        for y in range(top, bot + 1):
+            inset = 1 if y in (top, bot) and self.d == 1 else 0
+            for x in range(x0 + inset, x0 + w - inset):
+                mask.add((x, y))
+        self.fill_shape(mask, "F")
 
     def fill_shape(self, mask, role, open_row=None, ol=None, seeds=()) -> None:
         """A filled shape with the size's outline width around it."""
@@ -672,6 +721,7 @@ class Frame:
             return
         S, p, size = self.S, self.p, self.size
         fx, ey = self.face_layout()
+        ey += sc(p.get("x_face_dy", 0), self.d)
         rest = self.ch.get("rest_look", (1, 1))
         for side, ex in ((-1, S["eye_xl"]), (1, S["eye_xr"])):
             look = p["look"] if p["look"] is not None else rest
@@ -706,12 +756,14 @@ class Frame:
                 for i in range(bw):
                     self.put(x0 + i, self.by + ey + S["eye_h"] + (1 if size == "close" else 0), 14)
         if p["sweat"] and size != "far":
+            # A drop, never a block: a point on top, a white round belly with a blue shade; x_sweat_dy
+            # slides it down the head (close px)
             lx = self.head_right() + (3 if size == "close" else 2)
+            dy = sc(p.get("x_sweat_dy", 0), self.d)
             if size == "close":
-                self.stamp_local(lx, 1, (".k.", "kck", "kck", ".k."), {"c": 12},
-                                 row_shift=False)
+                self.stamp_local(lx, 1 + dy, SWEAT_DROP, {"c": 12, "w": 7}, row_shift=False)
             else:
-                self.stamp_local(lx, 1, ("c", "c"), {"c": 12}, row_shift=False)
+                self.stamp_local(lx, 1 + dy, ("w", "c"), {"c": 12, "w": 7}, row_shift=False)
 
     # ---- assembly ------------------------------------------------------
     def render(self) -> Tuple[Grid, dict]:
@@ -743,7 +795,13 @@ class Frame:
         anchor_y = self.ground if grounded else max(b[2] for b in boxes) + 1
         meta = dict(anchor=[(foot_l + foot_r) // 2, anchor_y], grounded=grounded,
                     body=[self.bx, self.by, self.W, self.H])
-        if self.p.get("x_contact"):
+        if self.p.get("x_contact") == "corner":
+            # The front corner a press lands with: the front-most body column, just
+            # below the lowest row that reaches it (where a button's cap top meets it)
+            front = max(x1 for _, x1 in self.rows.values())
+            low = max(ly for ly, (_, x1) in self.rows.items() if x1 == front)
+            meta["contact"] = [front, self.by + low + 1]
+        elif self.p.get("x_contact"):
             mid = self.H // 2
             meta["contact"] = [self.rows[mid][0 if self.back else 1] + 1, self.by + mid]
         meta.update(self.meta)
@@ -751,8 +809,35 @@ class Frame:
             axis2 = 2 * self.ax
             g = g.mirrored(axis2)
             meta = _mirror_meta(meta, axis2)
+        if self.p.get("x_rot", 0) % 4:
+            g, meta = self.rotated(g, meta, self.p["x_rot"] % 4)
         return g, meta
 
+    @staticmethod
+    def rotated(g: Grid, meta: dict, quarters: int) -> Tuple[Grid, dict]:
+        """The drawn pixels turned a whole number of quarter turns counter-clockwise on the grid (a tumble's
+        sideways and upside-down frames: the rig's own pixels, never resampled), centred on the same column
+        and standing on the same bottom row, so a lift keeps its height."""
+        x0, y0, x1, y1 = g.bbox()
+        w, h = x1 - x0, y1 - y0
+        nw, nh = (h, w) if quarters % 2 else (w, h)
+        nx0, ny0 = (x0 + x1 - nw) // 2, y1 - nh
+        out = Grid(g.w, g.h)
+        for j in range(h):
+            for i in range(w):
+                c = g.px[(y0 + j) * g.w + x0 + i]
+                if c == TRANSPARENT:
+                    continue
+                if quarters == 1:
+                    ni, nj = j, w - 1 - i
+                elif quarters == 2:
+                    ni, nj = w - 1 - i, h - 1 - j
+                else:
+                    ni, nj = h - 1 - j, i
+                out.put(nx0 + ni, ny0 + nj, c)
+        meta = {k: v for k, v in meta.items() if k not in ("contact", "prop_tip")}
+        meta["body"] = [nx0, ny0, nw, nh]
+        return out, meta
 
     def render_prop(self) -> Tuple[Grid, dict]:
         """A detached prop alone in the cell, standing on the anchor."""
@@ -844,58 +929,146 @@ def _fx_ey(f: Frame) -> Tuple[int, int]:
     return f.face_layout()
 
 
-# ---- Moy: the polishing cloth ---------------------------------------------
+# ---- Moy: the game cartridge ------------------------------------------------
 
-def moy_cloth(f: Frame) -> None:
-    """The cloth pinned between Moy's flank and what it polishes.
+# The cartridge Moy carries on its head, lying on its side with its contacts toward the facing side (the end
+# that goes into the Game Machine's slot): a yellow shell, a picture label (sky, a lavender Moy, grass; no
+# letters), grey contacts. Close, wide and far.
+MOY_CART = {
+    "close": ("kkkkkkkkkkkkkk", "kyyyyyyyyyykck", "kybbbbbbbbykkk", "kybbbllbbbykck", "kybbbllbbbykkk",
+              "kybbbbbbbbykck", "kyggggggggykkk", "kyggggggggykck", "kyooooooooykkk", "kkkkkkkkkkkkkk"),
+    "wide": ("kkkkkk", "kybbck", "kylgkk", "kyggck", "kkkkkk"),
+    "far": ("kkk", "kyc", "kkk"),
+}
+MOY_CART_KEYS = {"y": 10, "o": 9, "b": 12, "l": 13, "g": 11, "c": 6}
 
-    It stays where the neutral body puts it, so a body shimmy rubs against it.
-    """
-    if not f.p.get("x_cloth"):
+
+def moy_cart(f: Frame) -> None:
+    """The cartridge riding on Moy's head (x_cart): it sits on the head's top row and moves only with the
+    body; x_cart_dx slides it toward the facing side (the push into the slot), x_cart_dy lifts it (a hop)."""
+    if not f.p.get("x_cart"):
         return
-    S = f.S
-    fc = (S["foot_xl"] + S["foot_xr"] + S["foot_w"] - 1) // 2
-    nbx = S["ax"] - fc
-    nby = S["ground"] - S["foot_below"] - S["H"]
-    dy = sc(f.p.get("x_cloth_dy", 0), f.d)
-    if f.size == "close":
-        rows = ("kkkkk..", "kyyyykk", "kyyyyyk", "kyyyyyk", ".kyyyk.", "..kkk..")
-        f.stamp(nbx + S["W"] - 3, nby + 11 + dy, rows, {"y": 10})
-    elif f.size == "wide":
-        f.stamp(nbx + S["W"] - 2, nby + 5 + dy, ("kkk", "kyyk", ".kk"), {"y": 10})
-    else:
-        f.stamp(nbx + S["W"] - 1, nby + 3, ("y",), {"y": 10})
-    f.meta["prop_tip"] = [nbx + S["W"] + (2 if f.d == 1 else 1), nby + (13 if f.d == 1 else 6) + dy]
+    rows = MOY_CART[f.size]
+    w, h = len(rows[0]), len(rows)
+    lx = (f.head_right() + 1 - w) // 2 + sc(f.p.get("x_cart_dx", 0), f.d)
+    ly = -h + (f.S["ol"] if f.size != "far" else 0) + sc(f.p.get("x_cart_dy", 0), f.d)
+    f.part(lx, ly, rows, MOY_CART_KEYS, rigid_row=0)
+    x0, y0 = f.at(lx, 0)
+    f.meta["prop_tip"] = [x0 + w - 1, f.by + ly + h // 2]
+
+
+def moy_cart_prop(f: Frame, frame: int) -> None:
+    """The cartridge alone, standing on the anchor with its contacts toward the facing side."""
+    rows = MOY_CART[f.size]
+    f.stamp(f.ax - len(rows[0]) // 2, f.ground - len(rows), rows, MOY_CART_KEYS)
+
+
+SAD = dict(eyes="half", brows="worried", mouth="frown")
 
 
 def moy_rows(ch) -> List[Tuple[str, List[dict]]]:
     P = pose
     return [
-        ("polish", [P(x_cloth=1, lean=1, hold=2),
-                    P(x_cloth=1, lean=2, sq=1, x_cloth_dy=1, hold=2),
-                    P(x_cloth=1, lean=1, sq=0, hold=2),
-                    P(x_cloth=1, lean=2, sq=-1, x_cloth_dy=-1, hold=2),
-                    P(x_cloth=1, lean=1, eyes="happy", hold=2),
-                    P(x_cloth=1, lean=2, sq=1, eyes="happy", x_cloth_dy=1, hold=2)]),
-        ("idle_cloth", [P(x_cloth=1, hold=6), P(x_cloth=1, sq=-1, hold=6)]),
-        ("tumble", [P(eyes="wide", brows="raised", mouth="o", sq=2, hold=2),
+        # Shot 01: the cartridge on its head (a breath, a proud hop, the walk to the machine), then the push
+        # that slots it: ready, rear back, the drive that slides the cartridge forward off the head, the
+        # contact with the cartridge gone into the slot, the recoil, the grin
+        ("carry", [P(x_cart=1, look=(0, -1), hold=6), P(x_cart=1, look=(0, -1), sq=-1, hold=6)]),
+        ("carry_hop", [P(x_cart=1, sq=-3, hold=2),
+                       P(x_cart=1, sq=3, lift=3, feet="tuck", eyes="happy", mouth="grin", hold=1),
+                       P(x_cart=1, x_cart_dy=-2, lift=6, feet="tuck", eyes="happy", mouth="grin", hold=2),
+                       P(x_cart=1, sq=-3, eyes="happy", mouth="grin", hold=1),
+                       P(x_cart=1, sq=1, hold=2)]),
+        ("carry_walk", [P(x_cart=1, feet="walk_a", hold=2),
+                        P(x_cart=1, feet="pass_l", lift=1, planted=True, hold=2),
+                        P(x_cart=1, feet="walk_b", hold=2),
+                        P(x_cart=1, feet="pass_r", lift=1, planted=True, hold=2)]),
+        ("slot", [P(x_cart=1, look=(1, 0), hold=2),
+                  P(x_cart=1, look=(1, 0), lean=-3, sq=2, x=-1, hold=3),
+                  P(x_cart=1, x_cart_dx=7, eyes="squint", mouth="flat", lean=5, sq=-1, x=1, hold=1),
+                  P(eyes="closed", mouth="flat", lean=7, sq=-2, x=2, hold=2, x_contact=True),
+                  P(eyes="wide", mouth="o", lean=-1, sq=2, hold=1),
+                  P(eyes="happy", mouth="grin", sq=-1, hold=3)]),
+        ("cart", [P(x_only="cart", hold=6)]),
+        # Shot 01: the look back over its shoulder at Zip's skid, the grin, then the smile kept, breathing
+        ("glance", [P(look=(-1, 0), hold=4),
+                    P(look=(-1, 0), eyes="happy", mouth="grin", sq=-1, hold=3),
+                    P(look=(-1, 0), mouth="smile", hold=6),
+                    P(look=(-1, 0), mouth="smile", sq=-1, hold=6)]),
+        ("sleep", [P(eyes="closed", mouth="flat", sq=-2, hold=12), P(eyes="closed", mouth="flat", sq=-1, hold=12)]),
+        ("tumble", [P(eyes="wide", brows="raised", mouth="o", sq=2, hold=1),
                     P(eyes="wide", brows="raised", mouth="O", lean=-3, lift=3, feet="tuck", hold=1),
-                    P(eyes="closed", brows="worried", mouth="yell", lean=-6, lift=4, x=-2, feet="tuck", hold=1),
-                    P(eyes="closed", brows="worried", mouth="o", lean=-6, lift=1, x=-4, feet="tuck", sq=-2, hold=1),
+                    P(eyes="closed", brows="worried", mouth="yell", lift=6, x=-2, feet="tuck", x_rot=1, hold=1),
+                    P(eyes="closed", brows="worried", mouth="o", lift=4, x=-3, feet="tuck", x_rot=2, hold=1),
+                    P(eyes="closed", brows="worried", mouth="o", lift=1, x=-4, feet="tuck", x_rot=3, hold=1),
                     P(eyes="blink", mouth="tremble", sq=-4, x=-4, feet="sit", hold=2),
                     P(eyes="open", look=(-1, -1), look_r=(1, -1), mouth="tremble", sq=-2, x=-4, feet="sit", hold=4)]),
         ("dazed_sit", [P(eyes="open", look=(-1, -1), look_r=(1, -1), mouth="tremble", sq=-2, feet="sit", hold=4),
                        P(eyes="open", look=(1, 1), look_r=(-1, 1), mouth="tremble", sq=-2, x=1, feet="sit", hold=4),
                        P(eyes="half", mouth="flat", sq=-1, feet="sit", hold=6)]),
-        ("eye_contact", [P(look=(-1, 0), hold=3),
-                         P(look=(0, 0), eyes="wide", brows="raised", hold=2),
-                         P(look=(0, 0), mouth="flat", hold=6)]),
-        ("determined_nod", [P(eyes="angry", brows="angry", mouth="flat", hold=3),
-                            P(eyes="angry", brows="angry", mouth="flat", sq=-2, lean=1, hold=1),
+        ("eye_contact", [P(look=(-1, -1), eyes="half", brows="worried", mouth="flat", hold=2),
+                         P(look=(0, 0), brows="worried", mouth="flat", hold=2),
+                         P(look=(0, 0), brows="flat", mouth="flat", hold=6)]),
+        # Shot 15's arc: the sag on the grass, getting up and shuffling over still sad, the long look up at the
+        # empty crown with one sag, the idea (a small brightening) and the body's shrug, the glance back
+        ("sad_rise", [P(feet="sit", sq=-4, look=(0, 1), **SAD, hold=2),
+                      P(sq=2, look=(0, 1), **SAD, hold=1),
+                      P(sq=-1, look=(0, 1), **SAD, hold=3)]),
+        ("sad_walk", [P(feet="walk_a", look=(0, 1), **SAD, hold=2),
+                      P(feet="pass_l", lift=1, planted=True, look=(0, 1), **SAD, hold=2),
+                      P(feet="walk_b", look=(0, 1), **SAD, hold=2),
+                      P(feet="pass_r", lift=1, planted=True, look=(0, 1), **SAD, hold=2)]),
+        ("sad_look_up", [P(look=(0, -1), brows="worried", mouth="flat", lean=-1, hold=4),
+                         P(look=(0, -1), brows="worried", mouth="flat", lean=-1, sq=1, hold=2),
+                         P(look=(0, -1), eyes="half", brows="worried", mouth="frown", lean=-1, sq=-2, hold=6)]),
+        ("idea_shrug", [P(look=(0, 0), eyes="wide", brows="raised", mouth="o", sq=1, hold=2),
+                        P(look=(0, 0), brows="raised", mouth="flat", sq=3, lift=1, planted=True, hold=3),
+                        P(look=(0, 0), brows="raised", mouth="flat", sq=-2, hold=2)]),
+        ("lens_smile", [P(look=(0, 0), mouth="smile", hold=4)]),
+        # Shot 05's feral stage: a pop of terror a frame after each slam (eyes wide, flinching away), a shiver
+        # between, the sweatdrop sliding down the head
+        ("terror", [P(eyes="wide", brows="raised", mouth="O", sq=3, x=-1 - (i // 2) % 2, sweat=True,
+                      x_sweat_dy=2 * i, hold=1) if i % 2 == 0 else
+                    P(eyes="wide", brows="worried", mouth="tremble", sq=-2, x=(i // 2) % 2, sweat=True,
+                      x_sweat_dy=2 * i, hold=1) for i in range(8)]),
+        ("determined_nod", [P(brows="flat", mouth="flat", hold=3),
+                            P(eyes="half", brows="flat", mouth="flat", sq=-2, lean=1, hold=1),
                             P(eyes="angry", brows="angry", mouth="smile", sq=1, hold=2),
                             P(eyes="angry", brows="angry", mouth="smile", hold=4)]),
         ("curious", [P(mouth="o", look=(1, -1), brows="raised", lean=1, hold=4)]),
+        # Shot 03-04: the hopeful lean-in at each fake-out, wary still: brows up, a small mouth, no smile
+        ("hope_up", [P(look=(0, -1), brows="raised", mouth="o", lean=-1, x_face_dy=-1, hold=4)]),
+        # Shot 05's first stage: still watching Zip after the first tap, wary and polite, one blink
+        ("wary", [P(look=(1, 1), brows="worried", mouth="flat", hold=4),
+                  P(eyes="half", brows="worried", mouth="flat", hold=1),
+                  P(eyes="blink", brows="worried", mouth="flat", hold=1),
+                  P(eyes="half", brows="worried", mouth="flat", hold=1),
+                  P(look=(1, 1), brows="worried", mouth="flat", sq=-1, hold=6)]),
+        ("track", [P(eyes="wide", brows="raised", look=(1, -1), mouth="o", hold=3),
+                   P(eyes="wide", brows="raised", look=(1, 0), mouth="o", hold=3),
+                   P(eyes="wide", brows="raised", look=(1, 1), mouth="o", sq=-1, hold=6)]),
+        # Shot 02: playing with the joystick behind it, eyes up on the game: a breath; the nudge (a lean
+        # away, the body driven back into the stick and held, the release); the same nudge, puzzled, once
+        # the game has frozen; the worried wait on the ring
+        ("play", [P(look=(0, -1), x_face_dy=-1, hold=6), P(look=(0, -1), x_face_dy=-1, sq=-1, hold=6)]),
+        ("nudge", [P(look=(0, -1), x_face_dy=-1, lean=2, sq=1, x=1, hold=2),
+                   P(look=(0, -1), x_face_dy=-1, eyes="happy", mouth="grin", lean=-3, sq=-1, x=-3, hold=2),
+                   P(look=(0, -1), x_face_dy=-1, lean=1, hold=1)]),
+        ("wait_up", [P(look=(0, -1), x_face_dy=-1, brows="worried", mouth="flat", hold=6),
+                     P(look=(0, -1), x_face_dy=-1, brows="worried", mouth="flat", sq=-1, hold=6)]),
+        ("nudge_hm", [P(look=(0, -1), x_face_dy=-1, brows="raised", mouth="o", lean=2, sq=1, x=1, hold=2),
+                      P(look=(0, -1), x_face_dy=-1, brows="worried", mouth="flat", lean=-3, sq=-1, x=-3, hold=2),
+                      P(look=(0, -1), x_face_dy=-1, brows="worried", mouth="o", lean=1, hold=2)]),
+        ("sit_watch", [P(feet="sit", sq=-3, eyes="wide", brows="raised", look=(1, 1), mouth="o", hold=2),
+                       P(feet="sit", sq=-1, lift=2, eyes="wide", brows="raised", look=(0, 1), mouth="O", hold=2),
+                       P(feet="sit", sq=-3, eyes="open", brows="raised", look=(-1, 1), mouth="o", hold=2),
+                       P(feet="sit", sq=-3, eyes="open", brows="raised", look=(1, 1), mouth="o", hold=6)]),
+        ("sit_track", [P(feet="sit", sq=-3, eyes="wide", brows="raised", look=(1, 1), mouth="o", hold=2),
+                       P(feet="sit", sq=-3, eyes="wide", brows="raised", look=(1, 0), mouth="o", hold=3),
+                       P(feet="sit", sq=-2, eyes="open", brows="raised", look=(1, 0), mouth="flat", hold=6)]),
         ("droop_sit", [P(eyes="half", look=(0, -1), brows="worried", mouth="frown", feet="sit", sq=-3, hold=8)]),
+        ("droop_breathe", [P(eyes="half", look=(0, -1), brows="worried", mouth="frown", feet="sit", sq=-4, hold=6),
+                           P(eyes="blink", brows="worried", mouth="frown", feet="sit", sq=-3, hold=2),
+                           P(eyes="half", look=(0, -1), brows="worried", mouth="frown", feet="sit", sq=-3, hold=8)]),
     ]
 
 
@@ -910,23 +1083,45 @@ def _zip_ties_state(f: Frame) -> str:
     return "rest"
 
 
-ZIP_TIES = {
-    "wide": {
-        "rest": ("kww", ".kk", "kk.", "k.."),
-        "trail": ("kkww", ".kkk", "kkk."),
-        "flutter": (".kww", "kkkk", ".kk."),
-    },
+# The two tails of the sweatband knot, streaming back off the band. Close: each
+# tail is a tapered stroke along a quadratic curve, (start, bend, tip) in
+# (body-local x, rows from the band's top), its radius easing from 1.4 to 0.75.
+# rest, trail and flutter stream back; perk stands short and up (Zip braced
+# beside someone), flick flings up off a slam, droop hangs at the side.
+# Wide: the white pixels, ringed in outline.
+ZIP_TAILS = {
+    "rest": (((0.0, 2.0), (-6.0, 0.6), (-12.5, 0.2)),
+             ((0.0, 3.0), (-5.5, 3.8), (-11.5, 7.2))),
+    "trail": (((0.0, 1.8), (-7.0, 1.2), (-15.5, 0.6)),
+              ((0.0, 3.0), (-7.0, 3.8), (-14.5, 5.6))),
+    "flutter": (((0.0, 1.8), (-7.0, -0.8), (-14.5, 1.4)),
+                ((0.0, 3.0), (-7.0, 6.6), (-14.0, 4.4))),
+    "perk": (((0.0, 1.8), (-2.5, -1.5), (-3.5, -6.5)),
+             ((0.0, 3.0), (-3.5, 0.5), (-6.0, -3.0))),
+    "flick": (((0.0, 1.8), (-1.5, -3.0), (-1.0, -9.0)),
+              ((0.0, 3.0), (-3.0, -1.0), (-4.5, -6.5))),
+    "droop": (((0.0, 2.0), (-2.5, 2.5), (-3.0, 7.5)),
+              ((0.0, 3.0), (-1.5, 5.0), (-1.0, 9.5))),
 }
 
 
-# The two tails of the sweatband knot (body-local x, rows from the band's top).
-ZIP_TAILS = {
-    "rest": (((0.5, 1.2), (-3.5, 0.0), (-6.5, -0.4), (-8.6, 1.6), (-4.0, 2.9), (0.5, 3.0)),
-             ((0.5, 2.6), (-3.0, 4.6), (-5.6, 7.2), (-6.6, 9.4), (-2.4, 6.6), (0.5, 4.2))),
-    "trail": (((0.5, 1.0), (-5.0, 0.6), (-10.6, 0.2), (-6.0, 2.6), (0.5, 3.0)),
-              ((0.5, 2.6), (-5.0, 3.6), (-9.8, 5.4), (-4.5, 5.0), (0.5, 4.2))),
-    "flutter": (((0.5, 1.0), (-4.5, -0.2), (-10.0, 1.4), (-5.5, 2.4), (0.5, 3.0)),
-                ((0.5, 2.6), (-4.5, 4.6), (-10.2, 3.8), (-5.0, 5.6), (0.5, 4.2))),
+def _tail_stroke(p0, p1, p2, r0=1.4, r1=0.75):
+    out = set()
+    for i in range(25):
+        t = i / 24
+        x = (1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * p1[0] + t * t * p2[0]
+        y = (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * p1[1] + t * t * p2[1]
+        out |= disk(x, y, r0 + (r1 - r0) * t)
+    return out
+
+
+ZIP_TAILS_WIDE = {
+    "rest": ((-1, 0), (-2, 0), (-3, 0), (-4, 0), (-5, 0), (-1, 1), (-2, 2), (-3, 2), (-4, 2)),
+    "trail": ((-1, 0), (-2, 0), (-3, 0), (-4, 0), (-5, 0), (-6, 0), (-1, 1), (-2, 2), (-3, 2), (-4, 2), (-5, 2)),
+    "flutter": ((-1, 0), (-2, 0), (-3, 0), (-4, -1), (-5, -1), (-6, -1), (-1, 1), (-2, 2), (-3, 2), (-4, 3), (-5, 3)),
+    "perk": ((-1, 0), (-2, -1), (-2, -2), (-1, 1), (-2, 1), (-3, 0)),
+    "flick": ((-1, 0), (-1, -1), (-1, -2), (-1, -3), (-1, 1), (-2, 0), (-2, -1)),
+    "droop": ((-1, 0), (-2, 1), (-2, 2), (-1, 1), (-1, 2), (-1, 3)),
 }
 
 
@@ -942,14 +1137,14 @@ def zip_band(f: Frame) -> None:
             f.part(-1, r0 + j, (row,), {"y": 10})
         st = _zip_ties_state(f)
         m = set()
-        for tail in ZIP_TAILS[st]:
-            m |= poly([(x, r0 + y) for x, y in tail])
+        for (p0, p1, p2) in ZIP_TAILS[st]:
+            m |= _tail_stroke(*((x, r0 + y) for x, y in (p0, p1, p2)))
         f.ring_shape(f.to_cell(m, r0 + 2), 7)
     elif f.size == "wide":
         r0 = ey - 3
         f.part(1, r0, ("w" * (hr - 1), "y" * (hr - 1)), {"y": 10})
-        pat = ZIP_TIES["wide"][_zip_ties_state(f)]
-        f.part(-len(pat[0]) + 1, r0, pat, rigid_row=r0)
+        tails = {(x, r0 + y) for (x, y) in ZIP_TAILS_WIDE[_zip_ties_state(f)]}
+        f.ring_shape(f.to_cell(tails, r0 + 1), 7)
     else:
         f.part(1, ey - 2, ("w" + "y" * (hr - 2),), {"y": 10})
 
@@ -976,17 +1171,22 @@ def zip_puff(f: Frame, frame: int) -> None:
     """The smoke puff Zip's sneakers leave behind: 0 burst, 1 drift, 2 fade."""
     ax, gy = f.ax, f.ground
     if f.size == "close":
-        shapes = [((0.0, -3.0, 2.8, 7), (-5.0, -5.0, 1.9, 6)),
-                  ((-1.0, -5.0, 2.4, 6), (-6.0, -7.0, 1.5, 6)),
-                  ((-2.0, -7.0, 1.6, 6), (-7.0, -9.0, 0.9, 6))][frame]
+        shapes = [((0.0, -4.0, 3.6, 7), (-6.5, -5.5, 2.6, 6), (-10.5, -3.0, 1.4, 7)),
+                  ((-1.0, -6.0, 3.2, 6), (-7.5, -8.0, 2.2, 6), (-11.5, -6.0, 1.0, 6)),
+                  ((-2.0, -8.5, 2.2, 6), (-8.5, -10.5, 1.4, 6))][frame]
         for (cx, cy, r, col) in shapes:
             m = disk(ax + cx, gy + cy, r + 1)
             f.fill_shape(m, col, ol=1)
     elif f.size == "wide":
-        pats = [("kk.", "kwwk", ".kk"), (".kk", "k66k", ".kk."), ("k6", ".k")][frame]
-        f.stamp(ax - 2, gy - 4, pats, {"w": 7})
+        pats = [(".kk.....", "kwwk.kk.", "kwwkk66k", ".kk..kk."),
+                (".kk.kk.", "k66kk6k", "k66k.k.", ".kk...."),
+                ("kk.k", "k6k.", ".k..")][frame]
+        f.stamp(ax - 3, gy - 2 - len(pats), pats, {"w": 7})
     else:
         f.put(ax - 1, gy - 2, (7, 6, 6)[frame])
+
+
+PANIC = dict(eyes="wide", brows="worried", mouth="yell", sweat=True)
 
 
 def zip_rows(ch) -> List[Tuple[str, List[dict]]]:
@@ -1005,20 +1205,81 @@ def zip_rows(ch) -> List[Tuple[str, List[dict]]]:
                        P(eyes="squint", brows="angry", mouth="teeth", sq=-1, hold=2),
                        P(eyes="wide", look=(1, 1), look_r=(-1, 1), brows="angry", mouth="teeth", lift=2, feet="tuck", sweat=True, hold=1),
                        P(eyes="angry", brows="angry", mouth="teeth", sq=-2, sweat=True, x=1, hold=1)]),
-        ("feral_mash", [P(eyes="squint", brows="angry", mouth="flat", lean=2, hold=1),
-                        P(eyes="squint", brows="angry", mouth="teeth", lean=4, sq=2, x=1, hold=1, x_contact=True),
-                        P(eyes="angry", brows="angry", mouth="teeth", lean=2, sq=-1, hold=1),
-                        P(eyes="wide", look=(1, 1), look_r=(-1, -1), brows="angry", mouth="yell", lean=4, sq=3, x=2, hold=1, x_contact=True),
-                        P(eyes="squint", brows="angry", mouth="yell", lean=1, sq=-2, hold=1),
-                        P(eyes="wide", look=(1, 1), look_r=(1, -1), brows="angry", mouth="yell", lean=4, sq=3, x=2, hold=1, x_contact=True)]),
+        # The presses beside Moy keep the ties short: perked up on the rear-back, flung up off each slam
+        ("press", [P(eyes="squint", look=(1, 1), mouth="flat", x_ties="perk", hold=2),
+                   P(eyes="squint", look=(1, 1), mouth="flat", lean=-3, sq=2, x=-1, x_ties="perk", hold=2),
+                   P(eyes="angry", look=(1, 1), mouth="teeth", lean=5, sq=-1, x=1, x_ties="flick", hold=1),
+                   P(eyes="closed", mouth="teeth", lean=9, sq=-1, x=2, hold=2, x_contact="corner", x_ties="flick"),
+                   P(eyes="open", mouth="flat", lean=-1, sq=2, x_ties="perk", hold=1),
+                   P(eyes="squint", look=(-1, 0), mouth="flat", sq=-1, x_ties="perk", hold=2)]),
+        ("feral_press", [P(eyes="wide", look=(1, 1), look_r=(-1, -1), mouth="teeth", lean=-3, sq=2, x=-1,
+                           x_ties="perk", hold=1),
+                         P(eyes="angry", mouth="yell", lean=9, sq=-3, x=2, hold=1, x_contact="corner", x_ties="flick"),
+                         P(eyes="wide", look=(1, 1), look_r=(1, -1), mouth="yell", lean=-1, sq=2, sweat=True,
+                           x_ties="perk", hold=1),
+                         P(eyes="closed", mouth="teeth", lean=10, sq=-4, x=2, sweat=True, hold=1, x_contact="corner",
+                           x_ties="flick")]),
+        ("tense", [P(eyes="wide", brows="raised", mouth="tremble", lean=4, look=(1, 0), sq=1, x_ties="perk", hold=6)]),
+        ("relief", [P(eyes="closed", brows="flat", mouth="o", sq=-3, x_ties="droop", hold=3),
+                    P(eyes="half", brows="flat", mouth="flat", sq=-3, x_ties="droop", hold=2)]),
+        ("twitch", [P(eyes="wide", brows="raised", mouth="teeth", sq=2, hold=1),
+                    P(eyes="squint", brows="angry", mouth="teeth", sq=-1, x=1, hold=1),
+                    P(eyes="wide", look=(1, -1), look_r=(-1, 1), brows="raised", mouth="teeth", x=-1, hold=1)]),
+        ("panic_lean", [P(lean=-2, eyes="wide", brows="raised", mouth="O", look=(-1, 0), sq=2, hold=1),
+                        P(lean=-4, eyes="wide", brows="worried", mouth="yell", look=(-1, 0), sq=-1, sweat=True,
+                          hold=4)]),
+        ("run_panic", [P(feet="run_a", lean=2, sq=-1, hold=1, **PANIC),
+                       P(feet="tuck", lean=2, lift=3, sq=1, hold=1, **PANIC),
+                       P(feet="run_b", lean=2, sq=-1, hold=1, **PANIC),
+                       P(feet="tuck", lean=2, lift=3, sq=1, hold=1, **PANIC)]),
+        # Shot 06 after the burst: the recoil on the bench away from A, the shiver watching Moy tumble, the
+        # panicked hop down off the bench (crouch, spring, tuck, land, settle), the stare at Moy and the gulp
+        ("recoil", [P(eyes="wide", brows="raised", mouth="O", sq=3, lean=-3, x=-1, x_ties="flick", hold=1),
+                    P(eyes="wide", brows="raised", mouth="o", sq=1, lean=-4, x=-2, x_ties="perk", hold=5)]),
+        ("shiver_watch", [P(eyes="wide", look=(1, 1), brows="worried", mouth="tremble", lean=-2, x=-2, sweat=True,
+                            x_ties="perk", hold=1),
+                          P(eyes="wide", look=(1, 1), brows="worried", mouth="tremble", lean=-2, x=-1, sweat=True,
+                            x_ties="perk", hold=1)]),
+        ("hop_down", [P(sq=-3, eyes="wide", brows="worried", mouth="tremble", sweat=True, hold=2),
+                      P(sq=3, lift=3, feet="tuck", **{**PANIC, "mouth": "tremble"}, hold=1),
+                      P(lift=7, feet="tuck", **{**PANIC, "mouth": "o"}, hold=2),
+                      P(sq=-3, eyes="wide", brows="worried", mouth="tremble", sweat=True, hold=1),
+                      P(sq=1, eyes="wide", brows="worried", mouth="tremble", sweat=True, hold=1)]),
+        ("gulp", [P(eyes="wide", look=(1, 0), brows="raised", mouth="flat", hold=3),
+                  P(eyes="wide", look=(1, 0), brows="raised", mouth="flat", sq=2, hold=1),
+                  P(eyes="wide", look=(1, 0), brows="worried", mouth="tremble", sq=-2, sweat=True, x_sweat_dy=2, hold=1),
+                  P(eyes="wide", look=(1, 0), brows="worried", mouth="tremble", sweat=True, x_sweat_dy=4, hold=2)]),
+        # Shot 08: a wary look up at the streak coming in
+        ("wary_up", [P(eyes="wide", look=(0, -1), brows="worried", mouth="tremble", lean=-1, sweat=True, hold=4),
+                     P(eyes="wide", look=(0, -1), brows="worried", mouth="tremble", lean=-1, sq=1, sweat=True, hold=6)]),
+        ("guilty_dart", [P(look=(-1, 0), brows="worried", mouth="tremble", sweat=True, hold=3),
+                         P(look=(1, 0), brows="worried", mouth="tremble", sweat=True, x_sweat_dy=3, hold=2),
+                         P(eyes="half", look=(-1, 1), brows="worried", mouth="tremble", sweat=True, x_sweat_dy=6,
+                           hold=3),
+                         P(look=(1, 1), brows="worried", mouth="tremble", sweat=True, x_sweat_dy=9, hold=2)]),
         ("guilty", [P(eyes="wide", brows="raised", mouth="flat", sq=-2, hold=2),
                     P(eyes="open", look=(-1, 0), brows="worried", mouth="tremble", hold=2),
                     P(eyes="open", look=(1, 0), brows="worried", mouth="tremble", hold=2),
                     P(eyes="half", look=(-1, 1), brows="worried", mouth="tremble", sweat=True, hold=6)]),
+        ("lock_on", [P(eyes="angry", brows="angry", look=(1, 1), mouth="teeth", sq=-1, x_ties="perk", hold=2),
+                     P(eyes="angry", brows="angry", look=(1, 1), mouth="teeth", sq=-2, lean=1, x_ties="perk", hold=6)]),
         ("hyped", [P(eyes="open", look=(1, 0), mouth="grin", hold=3),
                    P(eyes="happy", mouth="grin", lift=2, feet="tuck", sq=2, hold=2)]),
         ("puff", [pose(x_only="puff", x_frame=0, hold=1), pose(x_only="puff", x_frame=1, hold=2),
                   pose(x_only="puff", x_frame=2, hold=2)]),
+        # Shots 02-04: watching the game on the glass, up and toward Moy's side: a breath, the same with the
+        # grin gone once it has frozen, the flat wait on the ring, and a bounce at each of the little Moy's jumps
+        ("watch", [P(look=(1, -1), mouth="grin", x_face_dy=-1, hold=6),
+                   P(look=(1, -1), mouth="grin", x_face_dy=-1, sq=-1, hold=6)]),
+        ("watch_huh", [P(look=(1, -1), brows="raised", mouth="o", x_face_dy=-1, hold=6),
+                       P(look=(1, -1), brows="raised", mouth="o", x_face_dy=-1, sq=-1, hold=6)]),
+        ("wait_up", [P(look=(1, -1), brows="flat", mouth="flat", x_face_dy=-1, hold=6),
+                     P(look=(1, -1), brows="flat", mouth="flat", x_face_dy=-1, sq=-1, hold=6)]),
+        ("watch_hop", [P(look=(1, -1), mouth="grin", x_face_dy=-1, sq=-2, hold=2),
+                       P(look=(1, -1), mouth="grin", x_face_dy=-1, sq=2, lift=3, feet="tuck", hold=1),
+                       P(eyes="happy", mouth="grin", x_face_dy=-1, lift=6, feet="tuck", hold=2),
+                       P(look=(1, -1), mouth="grin", x_face_dy=-1, sq=-2, hold=1),
+                       P(look=(1, -1), mouth="grin", x_face_dy=-1, sq=1, hold=2)]),
     ]
 
 
@@ -1067,22 +1328,35 @@ def chill_shades(f: Frame) -> None:
         f.part(0, ey - 1, ("kkkkkkk", "kngkngk", "kkkkkk"), {"n": 1, "g": gcol}, rigid_row=ey)
 
 
+# Chill's tapping foot at 32 px, heel on the ground: per row up from the sole,
+# (heel x, toe x) from the foot's left. x_tap 1 rests the toe tipped up a little,
+# 2 lifts it high; at 16 px, 1 is the plain foot and 2 the toe-up foot.
+CHILL_TAP_CLOSE = {
+    1: ((1, 5), (0, 7), (0, 9), (0, 10), (0, 10), (1, 10), (2, 9)),
+    2: ((1, 3), (0, 5), (0, 7), (0, 9), (0, 11), (1, 12), (3, 12), (6, 11), (8, 10)),
+}
+
+
+CHILL_TAP_WIDE = ("....kk.", "..kkFFk", "kkFFFk.", ".kkkk..")
+
+
 def chill_foot(f: Frame, i: int, x0: int, top: int, bot: int) -> bool:
     tap = f.p.get("x_tap", 0)
     if i != 1 or not tap or f.p["feet"] not in ("stand",) or f.lift > 0:
         return False
     if f.size == "close":
-        # heel on the ground, toe tipped up toward the facing side
-        up = 0 if tap == 1 else 2
-        spans = {-6: (2, 9), -5: (1, 10), -4: (0, 10), -3: (0, 10), -2: (0, 9), -1: (0, 7), 0: (1, 5)}
+        rows = CHILL_TAP_CLOSE[tap]
         m = set()
-        for dy, (a_, b_) in spans.items():
+        for j, (a_, b_) in enumerate(rows):
             for x in range(a_, b_ + 1):
-                m.add((x0 + 3 + x, bot + dy - up))
-        f.fill_shape(m, "F", ol=2, open_row=bot - 7 - up)
+                m.add((x0 + 3 + x, bot - j))
+        f.fill_shape(m, "F", ol=2, open_row=bot - len(rows))
         return True
     if f.size == "wide":
-        f._plain_foot(x0 + 1, top - tap, bot - tap)
+        if tap == 1:
+            f._plain_foot(x0 + 1, top, bot)
+        else:
+            f.stamp(x0 + 1, bot - 3, CHILL_TAP_WIDE, {"F": "F"})
         return True
     return False
 
@@ -1104,54 +1378,71 @@ def chill_rows(ch) -> List[Tuple[str, List[dict]]]:
 
 # ---- Doodle: beret, brush, splatters, grey -------------------------------
 
+# The beret: a soft pink dome overhanging the head on both sides over a narrower dark
+# band, its stalk left of centre. Per close row from the top: (left inset, right inset)
+# over local x -3 .. head_right + 3; the last row lies on the head's top outline.
+DOODLE_BERET_CLOSE = ((7, 7), (4, 4), (2, 2), (1, 1), (0, 0), (0, 0), (0, 0), (0, 0),
+                      (2, 2), (2, 2), (3, 3))
+DOODLE_BERET_BAND = 7         # the first band row
+DOODLE_BERET_WIDE = (
+    "....k........",
+    "..kkkkkkkkk..",
+    ".kpppppppppk.",
+    "kpppppppppppk",
+    "kkkqqqqqqqkkk",
+    "..kkkkkkkkk..",
+)
+DOODLE_BERET_FAR = ("..kkk..", ".kpppk.", "kpppppk")
+# Paint dots: (body-local x, y, rows) per size; a row's letters are palette roles.
+DOODLE_DOTS = {
+    "close": ((20, 11, (".ccc.", "ccccc", "ccccc", "ccccc", ".ccc.")), (24, 17, ("cc", "cc")),
+              (25, 10, ("e",)), (16, 16, (".rrr.", "rrrrr", "rrrrr", "rrrrr", ".rrr.")),
+              (3, 17, ("gg", "gg"))),
+    "wide": ((10, 6, ("cc", "cc")), (12, 8, ("c",)), (11, 5, ("e",)), (9, 9, ("r",)), (2, 10, ("g",))),
+    "far": ((5, 4, ("r",)),),
+}
+
+
 def doodle_beret(f: Frame) -> None:
     fx, ey = _fx_ey(f)
     hr = f.head_right()
+    up = f.p.get("x_beret_up", 0)       # close px the beret pops up off the head (a gasp)
     if f.size == "close":
-        prof = {-4: (7, 5), -3: (3, 2), -2: (1, 1), -1: (0, 0), 0: (0, 0), 1: (0, 0),
-                2: (0, 0), 3: (0, 0), 4: (1, 1)}
+        top = 2 - len(DOODLE_BERET_CLOSE) - up
         m = set()
-        for y, (li, ri) in prof.items():
-            for x in range(-1 + li, hr + 2 - ri):
-                m.add((x, y))
+        for j, (li, ri) in enumerate(DOODLE_BERET_CLOSE):
+            for x in range(-3 + li, hr + 4 - ri):
+                m.add((x, top + j))
         cm = f.to_cell(m, 0)
         edge = edge_of(cm, 2)
         for (x, y) in cm:
             ly = y - f.by
-            f.put(x, y, 0 if (x, y) in edge else ("Q" if ly >= 2 else "P"))
-        stem = f.to_cell({(9, -5), (10, -6), (10, -5)}, 0)
-        for (x, y) in stem:
+            f.put(x, y, 0 if (x, y) in edge else ("Q" if ly >= top + DOODLE_BERET_BAND else "P"))
+        for (x, y) in f.to_cell({(7, top - 1), (7, top - 2), (8, top - 2)}, 0):
             f.put(x, y, 0)
     elif f.size == "wide":
-        n = hr
-        f.part(1, -1, ("...k",), rigid_row=0)
-        f.part(0, 0, ("." + "k" * (n - 1) + ".", "k" + "p" * (n - 1) + "k", "k" + "d" * (n - 1) + "k"),
-               {"p": "P", "d": "Q"}, rigid_row=0)
+        rows = DOODLE_BERET_WIDE
+        if hr != 9:
+            rows = [r[:6] + r[6] * (hr - 9) + r[6:] if hr > 9 else r[:6] + r[6 - hr + 9:] for r in rows]
+        f.part(-1, 3 - len(rows) - sc(up, f.d), rows, {"p": "P", "q": "Q"}, rigid_row=0)
     else:
-        f.part(0, -1, (".kppk",), {"p": "P"}, rigid_row=0)
-        f.part(0, 0, ("kddddk",), {"d": "Q"}, rigid_row=0)
+        f.part(-1, 1 - len(DOODLE_BERET_FAR) - sc(up, f.d), DOODLE_BERET_FAR, {"p": "P"}, rigid_row=0)
 
 
 def doodle_splatters(f: Frame) -> None:
     if f.back:
         return
     fx = (f.W - f.S["W"]) // 2
-    if f.size == "close":
-        dots = ((21.2, 14.0, 1.9, 12), (23.8, 17.2, 1.1, 12), (19.6, 19.6, 1.5, 8),
-                (4.0, 20.4, 1.2, 11), (22.4, 11.2, 0.8, 14))
-        for (cx, cy, r, col) in dots:
-            for (x, y) in f.to_cell(disk(cx + fx, cy, r), int(cy)):
-                if f.inside(x, y) and f.g.get(x, y) == f.color("B"):
-                    f.put(x, y, col if not f.p.get("x_grey") else 5)
-    elif f.size == "wide":
-        for (x, y, col) in ((10, 6, 12), (10, 7, 12), (11, 8, 12), (9, 9, 8), (11, 5, 14), (2, 10, 11)):
-            for (cx, cy) in f.to_cell({(x + fx, y)}, y):
-                if f.g.get(cx, cy) == f.color("B"):
-                    f.put(cx, cy, col if not f.p.get("x_grey") else 5)
-    else:
-        for (cx, cy) in f.to_cell({(5, 4)}, 4):
-            if f.g.get(cx, cy) == f.color("B"):
-                f.put(cx, cy, 8 if not f.p.get("x_grey") else 5)
+    grey = f.p.get("x_grey")
+    keys = {"c": 12, "e": 14, "r": 8, "g": 11} if not grey else dict.fromkeys("cerg", 5)
+    for (lx, ly, rows) in DOODLE_DOTS[f.size]:
+        for j, row in enumerate(rows):
+            for i, ch in enumerate(row):
+                if ch == ".":
+                    continue
+                for (x, y) in f.to_cell({(lx + fx + i, ly + j)}, ly + j):
+                    if f.g.get(x, y) == f.color("B"):
+                        f.put(x, y, keys[ch])
 
 
 def doodle_brush(f: Frame) -> None:
@@ -1160,29 +1451,29 @@ def doodle_brush(f: Frame) -> None:
     if st == "none":
         return
     grey = bool(f.p.get("x_grey"))
-    angle = {"back": -68.5, "dab": -50.0, "whip": -52.0}[st]
+    angle = {"back": -66.0, "dab": -50.0}[st]
     a = math.radians(angle)
     u = (math.cos(a), math.sin(a))
     k = 1.0 / f.d
     base = (17.7 * k + (f.W - f.S["W"]), 23.3 * k)
-    L = 28.0 * k
+    L = 30.0 * k
     tip = (base[0] + u[0] * L, base[1] + u[1] * L)
     rigid = int(base[1])
     if f.size == "far":
         x, y = int(tip[0]), int(tip[1]) + 1
-        for (cx, cy) in f.to_cell({(x, y)}, rigid):
+        for (cx, cy) in f.to_cell({(x, y), (x - 1, y + 1)}, rigid):
             f.put(cx, cy, 12 if not grey else 6)
         f.meta["prop_tip"] = list(next(iter(f.to_cell({(x, y)}, rigid))))
         return
     at = lambda t: (base[0] + u[0] * t * L, base[1] + u[1] * t * L)
     if f.size == "close":
-        handle = seg(base, at(0.66), 0.75)
-        ferrule = seg(at(0.64), at(0.74), 1.5)
-        bristle = seg(at(0.74), at(0.97), 1.2) | disk(*at(0.84), 2.1)
+        handle = seg(base, at(0.6), 1.1)
+        ferrule = seg(at(0.6), at(0.75), 1.7)
+        bristle = seg(at(0.75), at(0.85), 2.1) | seg(at(0.85), at(0.97), 1.0)
     else:
-        handle = seg(base, at(0.62), 0.3)
-        ferrule = seg(at(0.62), at(0.72), 0.5)
-        bristle = seg(at(0.72), at(0.95), 0.6)
+        handle = seg(base, at(0.56), 0.75)
+        ferrule = seg(at(0.56), at(0.72), 0.75)
+        bristle = seg(at(0.72), at(0.95), 0.8)
     hc, fc_, bc = (f.to_cell(m, rigid) for m in (handle, ferrule, bristle))
 
     def col(x, y):
@@ -1204,9 +1495,14 @@ def doodle_rows(ch) -> List[Tuple[str, List[dict]]]:
 
     def G(**kw):
         return P(x_grey=1, **kw)
-    spin = lambda mk: [mk(hold=1), mk(view="back", x_brush="whip", hold=1),
-                       mk(facing=-1, x_brush="whip", hold=1), mk(facing=-1, view="back", hold=1),
-                       mk(hold=2)]
+    # The front frames of a spin take the row's face; the grey spin keeps the grey rows' scowl to its end.
+    # The edge-on frames are the back view squeezed narrow (no face shows side-on), so the turn reads as one
+    # whip round: front, edge (the brush hidden behind the body), back (the brush riding up its back at
+    # rest), edge the other way, front. Nothing juts from the body's side, so nothing reads as an arm.
+    spin = lambda mk, **face: [mk(hold=1, **face), mk(view="back", sq=8, x_brush="none", hold=1),
+                               mk(view="back", hold=1),
+                               mk(facing=-1, view="back", sq=8, hold=1),
+                               mk(hold=2, **face)]
     return [
         ("paint_dab", [P(eyes="happy", hold=2),
                        P(eyes="happy", lean=-2, sq=-1, hold=2),
@@ -1219,10 +1515,13 @@ def doodle_rows(ch) -> List[Tuple[str, List[dict]]]:
         ("spin", spin(P)),
         ("grey_idle", [G(mouth="frown", eyes="angry", brows="angry", hold=6),
                        G(mouth="frown", eyes="angry", brows="angry", sq=-1, hold=6)]),
-        ("grey_gasp", [G(eyes="wide", brows="raised", mouth="o", sq=2, lift=1, hold=1),
-                       G(eyes="wide", brows="raised", mouth="O", sq=3, lift=2, feet="tuck", hold=4)]),
-        ("grey_glare", [G(eyes="angry", brows="angry", mouth="frown", look=(1, 1), sq=-1, hold=6)]),
-        ("grey_spin", spin(G)),
+        ("grey_check", [G(look=(0, 1), brows="raised", mouth="flat", sq=-1, lean=2, x_face_dy=2, hold=3),
+                        G(look=(0, 1), brows="raised", mouth="o", sq=-2, lean=3, x_face_dy=2, hold=3)]),
+        ("grey_gasp", [G(eyes="wide", brows="raised", mouth="o", sq=2, lift=1, x_beret_up=2, hold=1),
+                       G(eyes="wide", brows="raised", mouth="O", sq=3, lift=2, feet="tuck", x_beret_up=6, hold=4)]),
+        ("grey_glare", [G(eyes="angry", brows="angry", mouth="frown", look=(1, 1), sq=-1, hold=3),
+                        G(eyes="angry", brows="angry", mouth="frown", look=(1, 1), sq=-3, hold=3)]),
+        ("grey_spin", spin(G, mouth="frown", eyes="angry", brows="angry")),
         ("starry", [P(eyes="wide", look=(0, -1), mouth="grin", brows="raised", hold=6)]),
     ]
 
@@ -1315,123 +1614,186 @@ def boom_rows(ch) -> List[Tuple[str, List[dict]]]:
     def P(**kw):
         return pose(**{**b, **kw})
     return [
-        ("inhale", [P(eyes="closed", mouth="o", sq=-2, hold=2),
-                    P(eyes="closed", mouth="o", sq=2, lift=1, planted=True, hold=3),
-                    P(eyes="closed", brows="raised", mouth="flat", sq=4, lift=2, planted=True, blush=True, hold=6)]),
+        # The breath in (a stretch), then the cheeks puffed huge: the body swollen wide and short, blushing, the headphones
+        # lifted off the head by the swell
+        ("inhale", [P(eyes="closed", mouth="o", sq=2, lift=1, planted=True, hold=1),
+                    P(eyes="closed", brows="raised", mouth="flat", sq=-5, blush=True, x_flap=1, hold=6)]),
         ("bellow", [P(eyes="happy", brows="angry", mouth="bellow", sq=-3, x_flap=1, hold=1),
                     P(eyes="happy", brows="angry", mouth="bellow", sq=-2, x_flap=2, x=1, hold=1),
                     P(eyes="happy", brows="angry", mouth="bellow", sq=-3, x_flap=1, hold=1),
                     P(eyes="happy", brows="angry", mouth="bellow", sq=-2, x_flap=2, x=-1, hold=1)]),
-        ("look_up_hush", [P(look=(0, -1), eyes="wide", brows="raised", mouth="o", sq=1, hold=6)]),
+        ("look_up_hush", [P(look=(0, -1), eyes="wide", brows="raised", mouth="o", sq=1, x_face_dy=-2, hold=6)]),
+        # Shot 11: out of the curtains puzzled at the silence, a frown up at the dead marquee, spent after the
+        # roar, and a blink up at the cloud that keeps the hushed face
+        ("walk_glum", [P(feet="walk_a", brows="skeptical", mouth="flat", hold=2),
+                       P(feet="pass_l", lift=1, planted=True, brows="skeptical", mouth="flat", hold=2),
+                       P(feet="walk_b", brows="skeptical", mouth="flat", hold=2),
+                       P(feet="pass_r", lift=1, planted=True, brows="skeptical", mouth="flat", hold=2)]),
+        ("frown_up", [P(look=(0, -1), brows="skeptical", mouth="flat", lean=-1, x_face_dy=-2, hold=2),
+                      P(look=(0, -1), brows="angry", mouth="frown", lean=-1, sq=-1, x_face_dy=-2, hold=6)]),
+        ("spent", [P(eyes="half", brows="flat", mouth="o", sq=-3, hold=1),
+                   P(eyes="half", brows="flat", mouth="O", sq=-1, hold=1)]),
+        ("hush_blink", [P(look=(0, -1), eyes="half", brows="raised", mouth="o", sq=1, x_face_dy=-2, hold=1),
+                        P(eyes="blink", brows="raised", mouth="o", sq=1, x_face_dy=-2, hold=1),
+                        P(look=(0, -1), eyes="half", brows="raised", mouth="o", sq=1, x_face_dy=-2, hold=1)]),
         ("whisper", [P(eyes="happy", mouth="o", sq=-1, hold=4)]),
     ]
 
 
-# ---- Grim: hood, spikes, hem, bunny ---------------------------------------------
+# ---- Grim: black hat, straight hem, the bunny under the hat --------------------
 
-GRIM_BRIM = (9, 8, 7, 7, 6, 6, 6, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6)
+# The hat in the vector rig's 160-unit space (grim.svg's), its tilt about (60, 20)
+# eased from -7 to -4 degrees so the brim's slope reads at 32 px.
+GRIM_HAT_CROWN = ((26, 20), (25, 0), (27, -28), (32, -37), (42, -40), (56, -40), (61, -38.5),
+                  (66, -40), (80, -40), (90, -38), (95, -28), (97, 0), (96, 20))
+GRIM_HAT_BAND = ((18, 4), (104, 4), (104, 18), (18, 18))
+GRIM_HAT_BRIM = ((-14, 22), (-12, 17), (-4, 14.5), (10, 14), (110, 14), (130, 14.5), (136, 18),
+                 (136, 22), (134, 28), (120, 32.5), (106, 34), (14, 34), (-2, 32.5), (-12, 28))
+# x_hat: (dy, extra tilt in degrees). dy is in close px, halved or quartered at the
+# smaller sizes, or per size (close, wide, far); "perch" balances the brim on the
+# ear tips of the bunny sitting on Grim's head.
+GRIM_HAT_STATE = {"on": (0, 0), "sink": (2, 0), "down": (10, -4), "pop": (-4, -8), "lift": (-8, -3),
+                  "perch": ((-17, -9, -6), -3)}
+GRIM_HAT_WIDE = (
+    "....kkkkkk......",
+    "...kcccccck.....",
+    "...kcccccck.....",
+    "...kbbbbbbk.....",
+    ".kkkkkkkkkkkkkkk",
+    "krrrrrrrrrrrrrrk",
+    ".kkkkkkkkkkkkkk.",
+)
+GRIM_HAT_FAR = (
+    "..kkk.....",
+    ".kbbbk....",
+    "kkkkkkkkkk",
+)
+# The plush bunny on Grim's head (x_bunny "reveal"): p pink, i inner ear, w muzzle.
+GRIM_BUNNY = {
+    "close": (
+        "..kk...kk..",
+        ".kpik.kipk.",
+        ".kpik.kipk.",
+        ".kpik.kipk.",
+        "..kpkkkpk..",
+        ".kpppppppk.",
+        "kpppppppppk",
+        "kppkpppkppk",
+        "kppppkppppk",
+        "kppwwwwwppk",
+        ".kpwwwwwpk.",
+    ),
+    "wide": (
+        ".kk.kk.",
+        ".kikik.",
+        ".kpkpk.",
+        "kpppppk",
+        "kpkpkpk",
+        "kppwppk",
+        ".kwwwk.",
+    ),
+    "far": ("p.p", "ppp", "ppp", "ppp"),
+}
+GRIM_BUNNY_X = {"close": 4, "wide": 1, "far": 1}
 
 
-def grim_spikes(f: Frame) -> None:
-    fx, ey = _fx_ey(f)
+def _grim_hat_state(f: Frame) -> Tuple[int, int]:
+    dy, tilt = GRIM_HAT_STATE[f.p.get("x_hat", "on")]
+    if isinstance(dy, tuple):
+        return dy[SIZE_NAMES.index(f.size)], tilt
+    return sc(dy, f.d), tilt
+
+
+def _grim_hat_masks(f: Frame):
+    """Crown, band and brim of the close hat as body-local pixel sets."""
+    import math
+    dy, extra = _grim_hat_state(f)
+    fx = (f.W - f.S["W"]) // 2
+    a = math.radians(-4 + extra)
+    ca, sa = math.cos(a), math.sin(a)
+
+    def tr(pts, thick=1.0):
+        out = []
+        for (u, v) in pts:
+            v = 24 + (v - 24) * thick
+            ru = 60 + (u - 60) * ca - (v - 20) * sa
+            rv = 20 + (u - 60) * sa + (v - 20) * ca
+            out.append(((ru - 15) * 0.2154 + fx, (rv - 15) * 0.2167 + dy))
+        return out
+    return (poly(tr(GRIM_HAT_CROWN)), poly(tr(GRIM_HAT_BAND)),
+            poly(tr(GRIM_HAT_BRIM, 1.45)))
+
+
+def grim_ears(f: Frame) -> None:
+    """The plush bunny's ears poking up through the hat's crown (x_bunny 1..3)."""
+    lvl = f.p.get("x_bunny", 0)
+    if not isinstance(lvl, int) or not lvl:
+        return
+    dy, _ = _grim_hat_state(f)
     if f.size == "close":
-        tris = (((2.6, 0.0), (5.0, -6.2), (8.0, 0.0)),
-                ((8.2, 0.0), (10.8, -7.0), (13.6, 0.0)),
-                ((13.8, 0.0), (16.4, -6.0), (19.0, 0.0)))
-        if f.p.get("x_spike_droop"):
-            tris = tuple(((a[0], a[1]), (b[0] - 1.5, b[1] + 1.2), (c[0], c[1])) for a, b, c in tris)
-        for t in tris:
-            f.ring_shape(f.to_cell(poly(t), 0), 5)
+        crown, _, _ = _grim_hat_masks(f)
+        h = (0, 2, 4, 6)[lvl]
+        for (x0, lean) in ((7, -1), (11, 1)):
+            top = min(y for (x, y) in crown if x in (x0, x0 + 1))
+            m, inner = set(), set()
+            for j in range(h + 2):
+                y = top + 1 - j
+                dx = lean if j >= 5 else 0
+                m |= {(x0 + dx, y), (x0 + 1 + dx, y)}
+                if 1 <= j < h:
+                    inner.add((x0 + (1 if lean < 0 else 0) + dx, y))
+            m |= {(x0, top + 2), (x0 + 1, top + 2)}
+            ic = f.to_cell(inner, 0)
+            f.ring_shape(f.to_cell(m, 0), lambda x, y: 15 if (x, y) in ic else 14)
     elif f.size == "wide":
-        f.part(1, -2, ("..k..k..k",), rigid_row=0)
+        rows = (".kk..kk.",) + ("kiikkiik" if lvl == 3 else "kppkkppk",) + ("kppkkppk",) * (lvl - 1)
+        f.part(0, -6 + dy - lvl, rows, {"p": 14, "i": 15}, rigid_row=0)
     else:
-        pass
-
-
-def grim_hood(f: Frame) -> None:
-    fx, ey = _fx_ey(f)
-    hr = f.head_right()
-    if f.size == "close":
-        dy = ey - 10
-        brim = set()
-        for x in range(1, hr):
-            by = GRIM_BRIM[min(x, len(GRIM_BRIM) - 1)] + dy - 1
-            brim.add((x, by))
-            nxt = GRIM_BRIM[min(x + 1, len(GRIM_BRIM) - 1)] + dy - 1
-            for y in range(min(by, nxt), max(by, nxt)):
-                brim.add((x, y))
-        for (x, y) in f.to_cell(brim, 5):
-            if f.inside(x, y):
-                f.put(x, y, 0)
-        cape = poly([(hr + 1.0, 7.0), (f.W + 0.9, 7.0), (f.W + 0.9, 12.6), (f.W - 2.5, 9.4), (hr + 1.0, 9.2)])
-        f.fill_shape(f.to_cell(cape, 8), "B", ol=1)
-    elif f.size == "wide":
-        f.part(0, 3 + (ey - 5), ("k" * (hr + 1),), rigid_row=3)
-        f.part(1, -1, ("kgkkgkkgk",), {"g": 5}, rigid_row=0)
-    else:
-        f.part(0, -1, ("gkgkgk",), {"g": 5}, rigid_row=0)
-
-
-def grim_hem(f: Frame) -> None:
-    W, H = f.W, f.H
-    if f.size == "close":
-        dy = H - 26
-        sx = W / 28.0
-        top = [(27.6, 21.2), (20.8, 22.6), (14.0, 23.0), (7.2, 22.6), (0.4, 20.8)]
-        zig = [(0.4, 20.8), (2.4, 25.6), (6.4, 24.4), (10.4, 26.2), (14.8, 24.4),
-               (19.2, 26.2), (23.6, 24.4), (27.6, 25.6)]
-        pts = [((x - 14) * sx + 14 - 0.8 if x < 14 else (x - 14) * sx + 14 + 0.8, y + dy)
-               for (x, y) in zig + top]
-        cm = f.to_cell(poly(pts), H - 3)
-        f.fill_shape(cm, 54, ol=1)
-    elif f.size == "wide":
-        n = W
-        f.part(0, H - 2, ("k" + "h" * (n - 2) + "k",), {"h": 54}, rigid_row=H - 2)
-        teeth = "".join("k" if i % 3 == 0 else "h" for i in range(n - 2))
-        f.part(1, H - 1, (teeth,), {"h": 54}, rigid_row=H - 1)
+        f.part(0, -3 + dy - (lvl == 3), ("e.e",) * (1 + (lvl == 3)), {"e": 14}, rigid_row=0)
 
 
 def grim_bunny(f: Frame) -> None:
-    """The plush bunny's ear peeking from behind Grim's back (x_bunny 1..3)."""
-    lvl = f.p.get("x_bunny", 0)
-    if not lvl:
+    """The whole plush bunny sitting on Grim's head (x_bunny "reveal")."""
+    if f.p.get("x_bunny") != "reveal":
         return
-    hr = f.head_right()
-    if f.size == "close":
-        h = (0, 4, 7, 9)[lvl]
-        x0 = hr + 4
-        m = set((x, y) for y in range(8 - h, 9) for x in (x0, x0 + 1))
-        inner = f.to_cell({(x0 + 1, y) for y in range(8 - h + 1, 9)}, 6)
-        f.ring_shape(f.to_cell(m, 6), lambda x, y: 15 if (x, y) in inner else 14)
-    elif f.size == "wide":
-        h = (0, 2, 3, 4)[lvl]
-        f.part(hr + 2, 4 - h, tuple(["kek"] * h), {"e": 14}, rigid_row=3)
+    fx = (f.W - f.S["W"]) // 2
+    rows = GRIM_BUNNY[f.size]
+    f.part(GRIM_BUNNY_X[f.size] + fx, -len(rows), rows, {"p": 14, "i": 15, "w": 7}, rigid_row=0)
 
 
-def grim_bunny_prop(f: Frame, frame: int) -> None:
-    """The bunny alone: 0 ear tip, 1 ear, 2 head and ear, 3 ducking."""
-    ax, gy = f.ax, f.ground
+def grim_hat(f: Frame) -> None:
+    dy, _ = _grim_hat_state(f)
     if f.size == "close":
-        h = (3, 6, 9, 4)[frame]
-        head = frame == 2
-        m = set()
-        for y in range(gy - h, gy):
-            for x in range(ax - 1, ax + 2):
-                m.add((x, y))
-        if head:
-            m |= disk(ax + 2.5, gy - 1.5, 3.2)
-        edge = edge_of(m, 1)
-        for (x, y) in m:
-            f.put(x, y, 0 if (x, y) in edge else 14)
-        f.put(ax, gy - h + 2, 15)
-        if head:
-            f.put(ax + 2, gy - 2, 0)
-            f.put(ax + 4, gy - 2, 0)
+        crown, band, brim = _grim_hat_masks(f)
+        cc = f.to_cell(crown, 0)
+        edge = edge_of(cc, 2)
+        bc = f.to_cell(band, 0)
+        for (x, y) in cc:
+            f.put(x, y, 0 if (x, y) in edge else (51 if (x, y) in bc else 55))
+        f.fill_shape(f.to_cell(brim, 0), 54, ol=2)
+        if f.p.get("x_hat") == "perch":
+            fx = (f.W - f.S["W"]) // 2
+            for (x, y) in ((-3, -24), (-2, -23), (5, -30), (5, -29), (23, -27), (22, -26)):
+                f.part(x + fx, y, ("k",), rigid_row=0)
     elif f.size == "wide":
-        h = (2, 3, 4, 2)[frame]
-        f.stamp(ax - 1, gy - h, tuple(["kek"] * h), {"e": 14})
+        fx = (f.W - f.S["W"]) // 2
+        f.part(-3 + fx, -5 + dy, GRIM_HAT_WIDE, {"c": 55, "b": 51, "r": 54}, rigid_row=0)
     else:
-        f.put(ax, gy - 1, 14)
+        f.part(-2, -2 + dy, GRIM_HAT_FAR, {"b": 51}, rigid_row=0)
+
+
+def grim_hem(f: Frame) -> None:
+    """The straight hem band across the bottom of the body."""
+    W, H = f.W, f.H
+    if f.size == "close":
+        m = set()
+        for y in range(H - 7, H):
+            ins = {H - 1: 3, H - 2: 1}.get(y, 0)
+            for x in range(-1 + ins, W + 1 - ins):
+                m.add((x, y))
+        f.fill_shape(f.to_cell(m, H - 4), 54, ol=2)
+    elif f.size == "wide":
+        f.part(0, H - 3, ("k" * W, "k" + "h" * (W - 2) + "k"), {"h": 54}, rigid_row=H - 3)
 
 
 def grim_rows(ch) -> List[Tuple[str, List[dict]]]:
@@ -1444,19 +1806,60 @@ def grim_rows(ch) -> List[Tuple[str, List[dict]]]:
         ("glare", [P(eyes="angry", brows="angry", sq=-1, lean=1, hold=8)]),
         ("smirk", [P(eyes="squint", mouth="smirk", hold=4), P(eyes="squint", mouth="smirk", sq=-1, hold=3),
                    P(eyes="squint", mouth="smirk", sq=1, hold=6)]),
-        ("turn_away", [P(eyes="squint", hold=2), P(facing=-1, look=(-1, 0), hold=2),
+        ("turn_away", [P(eyes="squint", mouth="smirk", hold=2), P(facing=-1, eyes="squint", mouth="smirk", hold=2),
                        P(facing=-1, view="back", hold=2),
                        P(facing=-1, view="back", feet="walk_a", hold=2),
                        P(facing=-1, view="back", feet="pass_l", lift=1, planted=True, hold=2),
                        P(facing=-1, view="back", feet="walk_b", hold=2)]),
+        ("away_ears", [P(facing=-1, view="back", feet="walk_a", x_bunny=1, hold=2),
+                       P(facing=-1, view="back", feet="pass_l", lift=1, planted=True, x_bunny=2, hold=2),
+                       P(facing=-1, view="back", feet="walk_b", x_bunny=3, hold=2),
+                       P(facing=-1, view="back", feet="pass_r", lift=1, planted=True, x_bunny=3, hold=2)]),
         ("bunny_peek", [P(x_bunny=1, hold=3), P(x_bunny=2, hold=3), P(x_bunny=3, hold=4),
-                        P(x_bunny=1, eyes="wide", look=(1, 0), hold=2)]),
-        ("deep_sigh", [P(eyes="blink", mouth="frown", sq=1, hold=4), P(eyes="blink", mouth="frown", sq=-2, x_spike_droop=1, hold=8)]),
-        ("bunny", [pose(x_only="bunny", x_frame=i, hold=3) for i in range(4)]),
+                        P(x_bunny=1, eyes="wide", look=(0, -1), hold=2)]),
+        ("deep_sigh", [P(eyes="blink", mouth="frown", sq=1, hold=4),
+                       P(eyes="blink", mouth="frown", sq=-2, x_hat="sink", hold=8)]),
+        ("sulk", [P(x_hat="sink", mouth="frown", sq=-1, hold=2),
+                  P(x_hat="down", mouth="frown", sq=-2, hold=8)]),
+        ("hat_pop", [P(eyes="wide", brows="raised", mouth="o", sq=-2, hold=1),
+                     P(x_hat="pop", eyes="wide", brows="raised", mouth="O", sq=1, hold=4),
+                     P(eyes="wide", mouth="flat", hold=3)]),
+        ("bunny", [P(x_hat="pop", x_bunny=2, eyes="wide", look=(0, -1), sq=-2, hold=2),
+                   P(x_hat="perch", x_bunny="reveal", eyes="wide", brows="raised", look=(0, -1), mouth="o", hold=4),
+                   P(x_hat="perch", x_bunny="reveal", eyes="wide", brows="none", mouth="tremble", blush=True, hold=8)]),
     ]
 
 
 # ---- Cog: goggles, wrench ------------------------------------------------------------
+
+# Cog's goggles: two round rims (k outline, g grey rim, an inner outline, c pale lens,
+# w glint) sharing one outline column at the bridge; the strap's end (s) shows at the left.
+COG_GOGGLES_CLOSE = (
+    "....kkkkk...kkkkk..",
+    "...kgggggk.kgggggk.",
+    "..kggkkkggkggkkkggk",
+    "kkkgkwcckgkgkwcckgk",
+    "sskgkccckgkgkccckgk",
+    "kkkgkccckgkgkccckgk",
+    "..kggkkkggkggkkkggk",
+    "...kgggggk.kgggggk.",
+    "....kkkkk...kkkkk..",
+)
+COG_GOGGLES_WIDE = (
+    ".kkkk.kkkk",
+    "skwckkkwck",
+    ".kcck.kcck",
+    ".kkkk.kkkk",
+)
+# The wrench at 16 px and as the fallen prop: x marks steel, ringed in outline.
+COG_WRENCH_WIDE = ("x..x", "xxxx", ".xx.", ".xx.", ".xx.")
+COG_WRENCH_PROP_WIDE = (
+    ("x..x", "xxxx", ".xx.", ".xx.", ".xx.", ".xx."),
+    ("...x..x", "...xxxx", "...xx..", "..xx...", ".xx....", "xx....."),
+    ("......x.x", "....xxxxx", "..xxxx...", "xxxx....."),
+    ("......xx", "xxxxxxx.", "xxxxxxx.", "......xx"),
+)
+
 
 def cog_goggles(f: Frame) -> None:
     fx, ey = _fx_ey(f)
@@ -1465,57 +1868,44 @@ def cog_goggles(f: Frame) -> None:
         r = ey - 6 if not down else ey
         f.part(-1, r, ("k" * (f.W + 2), "s" * (f.W + 2), "k" * (f.W + 2)), {"s": 5}, rigid_row=r)
         return
+    keys = {"g": 6, "c": 27, "w": 7, "s": 5}
     if f.size == "close":
-        cy = (ey - 5.2) if not down else (ey + 2.0)
-        cxs = (6.8 + fx, 14.8 + fx)
-        rig = int(cy)
-        strap = set((x, y) for x in range(-1, f.head_right() + 2) for y in range(int(cy) - 2, int(cy) + 2))
-        sc_ = f.to_cell(strap, rig)
-        f.fill_shape(sc_, 5, ol=1)
-        for cx in cxs:
-            outer = f.to_cell(disk(cx, cy, 4.65), rig)
-            lens = f.to_cell(disk(cx, cy, 2.75), rig)
-            e1 = edge_of(outer, 1)
-            e2 = edge_of(lens, 1)
-            for (x, y) in outer:
-                if (x, y) in e1:
-                    col = 0
-                elif (x, y) in lens:
-                    col = 0 if (x, y) in e2 else 27
-                else:
-                    col = 6
-                f.put(x, y, col)
-            gx, gy = f.to_cell({(int(cx - 1.0), int(cy - 1.0))}, rig).pop()
-            f.put(gx, gy, 7)
+        r = -1 if not down else ey - 3
+        f.part(-2 + fx, r, COG_GOGGLES_CLOSE, keys, rigid_row=r + 4)
     elif f.size == "wide":
-        r = 1 if not down else ey
-        f.part(0, r, (".k66kk66k.", "k6rr66rr6k", "k566kk665k"), {"r": 27}, rigid_row=r + 1)
+        r = -1 if not down else ey - 1
+        f.part(-1 + fx, r, COG_GOGGLES_WIDE, keys, rigid_row=r + 1)
     else:
         r = 0 if not down else ey
         f.part(0, r, ("k6kk6k", "6r66r6"), {"r": 27}, rigid_row=r)
 
 
 def _wrench_mask(base, angle_deg: float, scale: float):
+    """An open-end wrench: handle from base, round head with its jaw slot opening outward."""
     import math
     a = math.radians(angle_deg)
     u = (math.cos(a), math.sin(a))
     v = (-u[1], u[0])
-    L = 15.5 * scale
-    hc = (base[0] + u[0] * 18.4 * scale, base[1] + u[1] * 18.4 * scale)
-    handle = seg(base, (base[0] + u[0] * L, base[1] + u[1] * L), 0.9 * scale)
-    head = disk(hc[0], hc[1], 3.5 * scale)
+    L = 15.0 * scale
+    hc = (base[0] + u[0] * 18.6 * scale, base[1] + u[1] * 18.6 * scale)
+    handle = seg(base, (base[0] + u[0] * L, base[1] + u[1] * L), 1.25 * scale)
+    head = disk(hc[0], hc[1], 4.3 * scale)
     jaw = set()
     for (x, y) in head:
         px, py = x + 0.5 - hc[0], y + 0.5 - hc[1]
         along = px * u[0] + py * u[1]
         across = px * v[0] + py * v[1]
-        if along > -0.6 * scale and abs(across) < 1.2 * scale:
+        if along > -0.4 * scale and abs(across) < 1.45 * scale:
             jaw.add((x, y))
     tip = (hc[0] + u[0] * 3.2 * scale, hc[1] + u[1] * 3.2 * scale)
     return (handle | head) - jaw, tip
 
 
-COG_WRENCH_ANGLE = {"back": -70.0, "tilt": -40.0, "reach": -15.0}
+def _mask_of(rows, x0: int, y0: int):
+    return {(x0 + i, y0 + j) for j, r in enumerate(rows) for i, c in enumerate(r) if c == "x"}
+
+
+COG_WRENCH_ANGLE = {"back": -62.0, "tilt": -40.0, "reach": -15.0}
 
 
 def cog_wrench(f: Frame) -> None:
@@ -1533,8 +1923,9 @@ def cog_wrench(f: Frame) -> None:
     elif f.size == "wide":
         hr = f.head_right()
         off = {"back": (0, 0), "tilt": (1, -1), "reach": (2, -1)}[st]
-        f.part(hr + 1 + off[0], -1 + off[1], (".k.k.", "k6k6k", ".k6k.", ".k6k.", ".k6k.", "kk6k."), rigid_row=2)
-        tx, ty = f.to_cell({(hr + 3 + off[0], -1 + off[1])}, 2).pop()
+        x0, y0 = hr + 1 + off[0], -2 + off[1]
+        f.ring_shape(f.to_cell(_mask_of(COG_WRENCH_WIDE, x0, y0), 2), 6)
+        tx, ty = f.to_cell({(x0 + 1, y0)}, 2).pop()
         f.meta["prop_tip"] = [tx, ty]
     else:
         hr = f.head_right()
@@ -1544,25 +1935,23 @@ def cog_wrench(f: Frame) -> None:
 
 
 def cog_wrench_prop(f: Frame, frame: int) -> None:
-    """The wrench off Cog's back: 0 upright, 1 tipping, 2 falling, 3 flat."""
-    ang = (-90.0, -60.0, -25.0, 0.0)[frame]
+    """The wrench off Cog's back: 0 where it rides on the idle Cog's back (the same pixels, so a shot can swap
+    the worn wrench for this one), 1 tipping, 2 falling, 3 flat; it turns about the end of its handle
+    (prop_base, which moves left as it turns so the flat wrench stays in the cell)."""
+    ang = (COG_WRENCH_ANGLE["back"], -40.0, -15.0, 0.0)[frame]
     ax, gy = f.ax, f.ground
     if f.size == "close":
-        import math
-        a = math.radians(ang)
-        base = (ax - math.cos(a) * 11.0, gy - 2.0 - max(0.0, -math.sin(a)) * 0.0)
-        m, tip = _wrench_mask((base[0], gy - 1.5), ang, 1.0)
-        # stand the lowest pixel on the ground
-        low = max(y for _, y in m)
-        m = set((x, y + (gy - 2 - low)) for x, y in m)
+        S = f.S
+        nbx = ax - (S["foot_xl"] + S["foot_xr"] + S["foot_w"] - 1) // 2
+        nby = gy - S["foot_below"] - S["H"]
+        base = (nbx + 18.1 - 2 * frame, nby + 21.3)     # shifted left as it turns flat, to stay in the cell
+        m, tip = _wrench_mask(base, ang, 1.0)
         f.ring_shape(m, 6)
-        f.meta["prop_tip"] = [int(tip[0]), int(tip[1]) + (gy - 2 - low)]
+        f.meta["prop_tip"] = [int(tip[0]), int(tip[1])]
+        f.meta["prop_base"] = [int(base[0]), int(base[1])]
     elif f.size == "wide":
-        pats = ((".k.k.", "k6k6k", ".k6k.", ".k6k.", ".k6k.", ".k6k.", ".kkk."),
-                ("..k.k", ".k6k6k", "..k6k.", ".k6k..", ".k6k..", "kkk..."),
-                ("....kk", "kkkk66k", "k6666k.", "kkkkkk."),
-                ("kkkkkk.k", "k66666kk", "kkkkkkk."))[frame]
-        f.stamp(ax - 3, gy - len(pats), pats)
+        rows = COG_WRENCH_PROP_WIDE[frame]
+        f.ring_shape(_mask_of(rows, ax - 3, gy - 1 - len(rows)), 6)
     else:
         f.stamp(ax - 1, gy - (3, 2, 2, 1)[frame], (("6", "6", "6"), ("6.", "66"), ("66", "6."), ("666",))[frame])
 
@@ -1584,38 +1973,78 @@ def cog_rows(ch) -> List[Tuple[str, List[dict]]]:
         ("freeze", [P(look=(0, -1), eyes="wide", brows="raised", mouth="o", sq=2, hold=1),
                     P(look=(0, -1), eyes="wide", brows="raised", mouth="o", sq=1, hold=5)]),
         ("tap_up", tap),
+        # Shot 14's first hops, still wide-eyed from Shot 13's freeze
+        ("tap_back_wide", [P(sq=-2, look=(0, -1), eyes="wide", brows="raised", mouth="o", hold=2),
+                           P(sq=2, lift=6, feet="tuck", look=(0, -1), eyes="wide", brows="raised", mouth="o", hold=2)]),
+        # Shot 13's bump of the roll: a real rear-back (stretch, then the wind-up squash), the drive into it
+        # (contact), the follow-through and the settle
+        ("bump_drive", [P(lean=-4, sq=2, x=-2, brows="flat", mouth="flat", hold=1),
+                        P(lean=-3, sq=-3, x=-2, eyes="squint", brows="angry", mouth="flat", hold=1),
+                        P(lean=6, sq=1, x=2, eyes="closed", brows="angry", mouth="teeth", x_contact=True, hold=1),
+                        P(lean=4, sq=-1, x=3, hold=1),
+                        P(lean=1, x=1, hold=1)]),
+        ("tap_back", [P(sq=-2, look=(0, -1), brows="raised", mouth="flat", hold=2),
+                      P(sq=2, lift=6, feet="tuck", look=(0, -1), brows="raised", mouth="flat", hold=2)]),
         ("shrug", [P(eyes="half", brows="worried", mouth="tremble", sq=-2, hold=2),
                    P(eyes="half", brows="worried", mouth="flat", sq=3, lift=1, planted=True, hold=3),
                    P(eyes="closed", brows="worried", mouth="frown", sq=-2, hold=6)]),
+        ("watch_fall", [P(x_wrench="none", look=(1, 0), eyes="wide", brows="raised", mouth="o", hold=3),
+                        P(x_wrench="none", look=(1, 1), eyes="wide", brows="raised", mouth="o", sq=-1, hold=6)]),
+        ("shrug_bare", [P(x_wrench="none", brows="raised", mouth="flat", sq=-2, hold=2),
+                        P(x_wrench="none", brows="raised", mouth="flat", sq=3, lift=1, planted=True, hold=3),
+                        P(x_wrench="none", eyes="half", brows="raised", mouth="flat", sq=-2, hold=6)]),
+        # Shot 15's first frames: the hop down off the machine after the shrug, landing in a squash
+        ("bare_drop", [P(x_wrench="none", eyes="half", brows="raised", mouth="flat", sq=2, lift=4, feet="tuck", hold=2),
+                       P(x_wrench="none", eyes="half", brows="raised", mouth="flat", sq=-3, hold=2)]),
+        ("bare_look_up", [P(x_wrench="none", look=(0, -1), eyes="wide", brows="raised", mouth="flat", sq=1, hold=6),
+                          P(x_wrench="none", look=(0, -1), eyes="wide", brows="worried", mouth="flat", sq=-1, hold=6),
+                          P(x_wrench="none", eyes="blink", brows="worried", mouth="flat", sq=-1, hold=1)]),
+        ("bare_watch", [P(x_wrench="none", look=(1, 0), brows="raised", mouth="flat", hold=8),
+                        P(x_wrench="none", eyes="blink", brows="raised", mouth="flat", hold=1),
+                        P(x_wrench="none", look=(1, 0), brows="raised", mouth="smile", hold=6)]),
         ("go_on", [P(x_wrench="none", look=(-1, 0), eyes="happy", mouth="smile", sq=-2, hold=2),
                    P(x_wrench="none", look=(-1, 0), eyes="happy", mouth="grin", sq=2, lift=4, feet="tuck", hold=2),
                    P(x_wrench="none", eyes="happy", mouth="smile", hold=4)]),
+        # Shot 14: the look up at each empty socket, sinking a little more after each
+        ("search_up", [P(look=(0, -1), brows="raised", mouth="flat", hold=4),
+                       P(look=(0, -1), brows="worried", mouth="flat", sq=-1, hold=4),
+                       P(look=(0, -1), brows="worried", mouth="frown", sq=-2, hold=4)]),
         ("stays_slump", [P(x_wrench="none", look=(0, -1), eyes="half", brows="worried", mouth="frown", sq=-3, hold=8)]),
         ("goggles_down", [P(x_goggles="down", mouth="grin", hold=6)]),
         ("thinking", [P(eyes="squint", brows="angry", mouth="flat", look=(1, -1), hold=6)]),
+        ("track", [P(look=(1, 1), eyes="wide", brows="raised", mouth="o", hold=2),
+                   P(look=(1, 0), eyes="wide", brows="raised", mouth="o", hold=3),
+                   P(look=(1, 0), eyes="open", brows="raised", mouth="flat", hold=6)]),
+        ("point", [P(lean=2, look=(1, 1), mouth="grin", sq=-1, hold=2),
+                   P(lean=4, look=(1, 1), eyes="happy", mouth="grin", hold=6)]),
         ("wrench", [pose(x_only="wrench", x_frame=i, hold=2) for i in range(4)]),
     ]
 
 
 CHARS: Dict[str, dict] = {
     "moy": dict(
+        name="moy",
         title="Moy",
         colors=dict(B=13, N=2, S=6, F=2, E=7),
         base={},
-        parts=dict(front=(moy_cloth,)),
+        parts=dict(front=(moy_cart,)),
+        props=dict(cart=moy_cart_prop),
         signature=moy_rows,
     ),
     "zip": dict(
+        name="zip",
         title="Zip",
         colors=dict(B=8, N=2, S=14, F=8, E=7),
         base=dict(mouth="grin", brows="angry"),
         brow_drop={"close": 1},
+        margin={"close": 6, "wide": 2},
         parts=dict(outfit=(zip_band,)),
         foot_deco=zip_foot,
         props=dict(puff=zip_puff),
         signature=zip_rows,
     ),
     "chill": dict(
+        name="chill",
         title="Chill",
         colors=dict(B=12, N=1, S=21, F=1, E=7),
         base=dict(mouth="smirk", x_tap=1),
@@ -1625,14 +2054,21 @@ CHARS: Dict[str, dict] = {
         signature=chill_rows,
     ),
     "doodle": dict(
+        name="doodle",
         title="Doodle",
         colors=dict(B=10, N=9, S=10, F=9, E=7, P=14, Q=2),
         grey=dict(B=6, N=5, S=6, F=5, P=6, Q=5),
+        headroom={"close": 4},
+        margin={"wide": 1},
         base=dict(mouth="tongue"),
+        mouths={"close": {"tongue": ("k........k", ".kk....kk.", "...kkkkkk.", "....kttttk",
+                                     ".....kttk.", "......kk..")},
+                "wide": {"tongue": ("k...k", ".kkkt", "...tt")}},
         parts=dict(back=(doodle_brush,), body=(doodle_splatters,), outfit=(doodle_beret,)),
         signature=doodle_rows,
     ),
     "boom": dict(
+        name="boom",
         title="Boom",
         colors=dict(B=11, N=3, S=19, F=3, E=7),
         base=dict(mouth="grin"),
@@ -1640,18 +2076,20 @@ CHARS: Dict[str, dict] = {
         signature=boom_rows,
     ),
     "grim": dict(
+        name="grim",
         title="Grim",
         colors=dict(B=55, N=54, S=55, F=54, E=10),
+        headroom={"close": 12, "wide": 6, "far": 2},
         base=dict(eyes="open", brows="flat", mouth="flat"),
         brow_drop={"close": 2, "wide": 1},
         mouths={"close": {"flat": ("kkkkkk",)}, "wide": {"flat": ("kkkk",)},
                 "far": {"flat": ("kkk",)}},
         mouth_keys={"k": 7, "w": 0},
-        parts=dict(back=(grim_bunny, grim_spikes), body=(grim_hem,), outfit=(grim_hood,)),
-        props=dict(bunny=grim_bunny_prop),
+        parts=dict(body=(grim_hem,), outfit=(grim_ears, grim_bunny, grim_hat)),
         signature=grim_rows,
     ),
     "cog": dict(
+        name="cog",
         title="Cog",
         colors=dict(B=9, N=4, S=15, F=4, E=7),
         base=dict(mouth="smirk"),
@@ -1681,7 +2119,7 @@ def render(name: str, p: dict, size: str) -> Tuple[Grid, dict]:
 
 def build_sheet(name: str, size: str):
     rows = char_rows(name)
-    cw, chh = SIZES[size]["cell"]
+    cw, chh = size_spec(name, size)["cell"]
     ncol = max(len(fr) for _, fr in rows)
     sheet = Grid(cw * ncol, chh * len(rows))
     meta_rows = []
@@ -1719,9 +2157,7 @@ def build() -> Tuple[Dict[str, Image.Image], dict]:
     images: Dict[str, Image.Image] = {}
     doc = dict(
         fps=FPS, transparent_index=TRANSPARENT, palette="MOY64",
-        sizes={s: dict(cell=list(SIZES[s]["cell"]), ground_y=SIZES[s]["ground"],
-                       body_grid={"close": 32, "wide": 16, "far": 8}[s])
-               for s in SIZE_NAMES},
+        sizes={s: dict(body_grid={"close": 32, "wide": 16, "far": 8}[s]) for s in SIZE_NAMES},
         characters={},
     )
     for name in CHARS:
@@ -1730,7 +2166,8 @@ def build() -> Tuple[Dict[str, Image.Image], dict]:
             sheet, rows = build_sheet(name, size)
             fname = f"{name}_{size}.png"
             images[fname] = indexed_image(sheet)
-            entry[size] = dict(file=fname, rows=rows)
+            S = size_spec(name, size)
+            entry[size] = dict(file=fname, cell=list(S["cell"]), ground_y=S["ground"], rows=rows)
         doc["characters"][name] = entry
     return images, doc
 
@@ -1750,7 +2187,8 @@ def sheets_json(doc: dict) -> str:
         sizes = list(doc["characters"][name])
         for j, size in enumerate(sizes):
             e = doc["characters"][name][size]
-            out.append(f'   "{size}": {{"file": {dump(e["file"])}, "rows": [')
+            out.append(f'   "{size}": {{"file": {dump(e["file"])}, "cell": {dump(e["cell"])}, '
+                       f'"ground_y": {dump(e["ground_y"])}, "rows": [')
             for r, row in enumerate(e["rows"]):
                 out.append(f'    {{"pose": {dump(row["pose"])}, "frames": [')
                 for c, fr in enumerate(row["frames"]):
@@ -1787,17 +2225,17 @@ def _font(px: int):
         return ImageFont.load_default()
 
 
-def _cell_rgba(sheet: Image.Image, size: str, row: int, col: int) -> Image.Image:
-    cw, chh = SIZES[size]["cell"]
+def _cell_rgba(sheet: Image.Image, name: str, size: str, row: int, col: int) -> Image.Image:
+    cw, chh = size_spec(name, size)["cell"]
     return sheet.crop((col * cw, row * chh, (col + 1) * cw, (row + 1) * chh)).convert("RGBA")
 
 
-def _paste_cell(canvas: Image.Image, cell: Image.Image, x: int, y: int, size: str,
+def _paste_cell(canvas: Image.Image, cell: Image.Image, x: int, y: int, ground: int,
                 anchor=None) -> None:
     k = REVIEW_SCALE
     big = cell.resize((cell.width * k, cell.height * k), Image.NEAREST)
     d = ImageDraw.Draw(canvas)
-    gy = y + SIZES[size]["ground"] * k
+    gy = y + ground * k
     d.line([(x, gy), (x + big.width - 1, gy)], fill=REVIEW_GROUND, width=2)
     d.rectangle([x, y, x + big.width - 1, y + big.height - 1], outline=(186, 183, 178))
     canvas.paste(big, (x, y), big)
@@ -1812,8 +2250,9 @@ def review_sheet(name: str, images: Dict[str, Image.Image], doc: dict) -> Image.
     rows = entry["close"]["rows"]
     label_w, gap = 220, 36
     ncol = max(len(r["frames"]) for r in rows)
-    widths = {s: SIZES[s]["cell"][0] * k for s in SIZE_NAMES}
-    heights = {s: SIZES[s]["cell"][1] * k for s in SIZE_NAMES}
+    specs = {s: size_spec(name, s) for s in SIZE_NAMES}
+    widths = {s: specs[s]["cell"][0] * k for s in SIZE_NAMES}
+    heights = {s: specs[s]["cell"][1] * k for s in SIZE_NAMES}
     col_x = {}
     x = label_w
     for s in SIZE_NAMES:
@@ -1835,9 +2274,9 @@ def review_sheet(name: str, images: Dict[str, Image.Image], doc: dict) -> Image.
     hx = 16 + vec.width + 40
     for s in SIZE_NAMES:
         sheet = images[entry[s]["file"]]
-        cell = _cell_rgba(sheet, s, 0, 0)
+        cell = _cell_rgba(sheet, name, s, 0, 0)
         d.text((hx, 56), f"{s} idle", fill=(40, 40, 40), font=small)
-        _paste_cell(canvas, cell, hx, 90, s, entry[s]["rows"][0]["frames"][0]["anchor"])
+        _paste_cell(canvas, cell, hx, 90, specs[s]["ground"], entry[s]["rows"][0]["frames"][0]["anchor"])
         hx += widths[s] + gap
     y = head_h
     for r, row in enumerate(rows):
@@ -1847,8 +2286,8 @@ def review_sheet(name: str, images: Dict[str, Image.Image], doc: dict) -> Image.
         for s in SIZE_NAMES:
             sheet = images[entry[s]["file"]]
             for c, fr in enumerate(entry[s]["rows"][r]["frames"]):
-                cell = _cell_rgba(sheet, s, r, c)
-                _paste_cell(canvas, cell, col_x[s] + c * widths[s], y, s, fr["anchor"])
+                cell = _cell_rgba(sheet, name, s, r, c)
+                _paste_cell(canvas, cell, col_x[s] + c * widths[s], y, specs[s]["ground"], fr["anchor"])
         y += row_h
     return canvas
 
@@ -1857,21 +2296,23 @@ def lineup_review(images: Dict[str, Image.Image], doc: dict) -> Image.Image:
     k = REVIEW_SCALE
     cw = SIZES["close"]["cell"][0] * k
     chh = SIZES["close"]["cell"][1] * k
+    top = 60 + max(size_spec(n, "close")["ground"] for n in CHARS) * k - SIZES["close"]["ground"] * k
     vec = Image.open(HERE / "lineup.png").convert("RGB").crop(LINEUP_BOX)
     f = (30 * k) / LINEUP_BODY_PX
     vec = vec.resize((round(vec.width * f), round(vec.height * f)), Image.LANCZOS)
     w = max(cw * len(CHARS), vec.width) + 32
-    canvas = Image.new("RGB", (w, chh + vec.height + 120), REVIEW_BG)
+    canvas = Image.new("RGB", (w, top - 60 + chh + vec.height + 120), REVIEW_BG)
     d = ImageDraw.Draw(canvas)
     d.text((16, 12), f"Moy Island line-up: close idle x{k} over the vector line-up",
            fill=(0, 0, 0), font=_font(34))
-    gy = 60 + SIZES["close"]["ground"] * k
+    gy = top + SIZES["close"]["ground"] * k
     d.line([(0, gy), (w, gy)], fill=REVIEW_GROUND, width=2)
     for i, name in enumerate(CHARS):
         sheet = images[doc["characters"][name]["close"]["file"]]
-        cell = _cell_rgba(sheet, "close", 0, 0).resize((cw, chh), Image.NEAREST)
-        canvas.paste(cell, (16 + i * cw, 60), cell)
-    canvas.paste(vec, (16, 60 + chh + 40))
+        cell = _cell_rgba(sheet, name, "close", 0, 0)
+        cell = cell.resize((cell.width * k, cell.height * k), Image.NEAREST)
+        canvas.paste(cell, (16 + i * cw, gy - size_spec(name, "close")["ground"] * k), cell)
+    canvas.paste(vec, (16, top + chh + 40))
     return canvas
 
 
