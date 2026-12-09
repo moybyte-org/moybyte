@@ -35,8 +35,15 @@ if(MOY_INSTALLER_SCREEN)
         list(APPEND srcs screen_axs.c)
         list(APPEND incs ${MOY_INSTALLER_PANEL_DIR}/moy_axs)
     elseif(MOY_INSTALLER_SCREEN STREQUAL "dsi")
-        list(APPEND srcs screen_dsi.c ${N}/p4/moy_dsi/vendor_jd9365/esp_lcd_jd9365.c)
-        list(APPEND incs ${N}/p4/moy_dsi ${N}/p4/moy_dsi/vendor_jd9365/include)
+        # Both vendored panel drivers, as the OS's moy_dsi builds them
+        # (native/p4/moy_dsi/micropython.cmake); the board's MOY_DSI_PANEL_*
+        # names the one screen_dsi.c drives.
+        list(APPEND srcs screen_dsi.c ${N}/p4/moy_dsi/vendor_jd9365/esp_lcd_jd9365.c
+             ${N}/p4/moy_dsi/vendor/esp_lcd_ek79007.c)
+        list(APPEND incs ${N}/p4/moy_dsi ${N}/p4/moy_dsi/vendor_jd9365/include
+             ${N}/p4/moy_dsi/vendor/include)
+        list(APPEND defs ESP_LCD_EK79007_VER_MAJOR=2 ESP_LCD_EK79007_VER_MINOR=0
+             ESP_LCD_EK79007_VER_PATCH=2)
     elseif(MOY_INSTALLER_SCREEN STREQUAL "st7789" OR MOY_INSTALLER_SCREEN STREQUAL "ili9342")
         list(APPEND srcs screen_lcd.c)
         list(APPEND incs ${N}/moy_lcd)
@@ -52,7 +59,8 @@ idf_component_register(
     SRCS ${srcs}
     INCLUDE_DIRS ${incs}
     PRIV_REQUIRES mbedtls app_update bootloader_support esp_partition esp_psram esp_mm
-                  esp_timer spi_flash nvs_flash esp_driver_usb_serial_jtag esp_driver_gpio
+                  esp_timer spi_flash nvs_flash esp_driver_usb_serial_jtag esp_driver_uart
+                  esp_driver_gpio
                   esp_lcd esp_driver_spi fatfs sdmmc esp_driver_sdmmc esp_driver_sdspi esp_adc
                   ${reqs})
 target_compile_definitions(${COMPONENT_LIB} PRIVATE ${defs})

@@ -30,7 +30,8 @@ Lua, C and AOT take the same area next, in the owner's order.
   boards with the one-slot table of #111 (the Guition S3 and the Guition P4
   since 2026-12-08, the T-Deck and the CoreS3 since 2026-12-09), whose
   stores grew to 6.375 MiB (the S3s) and 5.875 MiB (the Guition P4), and
-  768 KiB on the Elecrow P4 until it takes it.
+  768 KiB on the Elecrow P4 until it takes it. The Waveshare P4's area is a
+  1.5 MiB partition of its own (section 1).
 
 ## 1. Where it sits: one partition, LittleFS at the front
 
@@ -82,31 +83,28 @@ exists, not its size: a store keeps the room it was made with, and a new
 LittleFS's growth, so a store full to the end still has one and reads as the
 layout it was made with.
 
-**The 32 MB Waveshare P4 (decided 2026-12-08: it keeps no area until its
-table changes).** The cache maps the first 16 MB of flash (`moy_kvfs.c`,
-`0x1000000`), and that board's store is the auto-built tail from `0xD50000`
-to 32 MB: its first 2.69 MiB lie inside the window and the rest, where the
-area would sit, past it. So `moy_code_area` is false there (`hi` past
-`mapped`), every compiled cart runs from RAM, and its board.toml declares no
-`code_kib`. An area there needs all of:
+**The 32 MB Waveshare P4: an area of its own (2026-12-09, with its one-slot
+table, #111).** The cache maps the first 16 MB of flash (`moy_kvfs.c`,
+`0x1000000`), and that board's store runs to 32 MB, so an area at its back
+could never run in place. Its table gives the area a partition of its own
+inside the window instead: `code` (data, subtype `0x41`, ours beside
+`pmem`'s `0x40`), 1.5 MiB at `0xA20000`, and the store is the tail after it,
+from `0xBA0000` (the CSV,
+`firmware/esp32_p4_wifi6_touch_lcd_7b/boards/MOYBYTE_P4/partitions-moybyte-p4.csv`).
 
-- **A region of its own inside the window.** The only free flash under
-  16 MB is the store's head, `0xD50000` to `0x1000000` (2.69 MiB, after
-  `pmem`): a `code` partition there (data, a subtype of ours beside `pmem`'s
-  `0x40`), and the store's tail starting at `0x1000000` (16 MiB, read
-  uncached as most of it is now).
-- **A table change on that board alone, by cable.** The store moves, so its
-  LittleFS is made new and re-seeded (`tools/board_flash.py` erases a moved
-  store's first blocks); what is on its card stays. An OTA keeps the table
-  it was cabled with, so an OTA'd board keeps no area.
-- **The area found in that partition.** `moy_code.c`'s `area_of` reads the
-  store's own partition past its LittleFS; it would take the `code`
-  partition whole where one exists, and LittleFS would never grow into it.
-  Its 16 MiB store needs no growth to share.
-- **Its guard.** `tests/test_code_area.py` holds every board that declares
-  an area to `MICROPY_VFS_ROM`; it would count a `code` partition as one.
-
-The table and the store it moves are the owner's (the board is the owner's).
+- **The kernel takes the partition whole** (`moy_code.h`, OR A PARTITION OF
+  ITS OWN): `moy_kvfs.c` maps it beside the store, its offsets run on past
+  the store's blocks (so the walk, the writer and the run are the code
+  above), a new store's LittleFS takes its own partition to the end, and
+  LittleFS never grows into the area (`moy_code_room` refuses). Its
+  20 MiB store needs no growth to share.
+- **The board declares no `code_kib`**: the table's `code` row is its area
+  (`board_config.code_area`, which the OTA layout's stamp and the board's
+  capabilities read). `tests/test_code_area.py` holds such a board to
+  `MICROPY_VFS_ROM`, to no `code_kib`, and to a `code` row inside the window.
+- **The table came by cable, the store re-seeded** (`tools/board_flash.py`
+  erases a moved store's first blocks); what is on its card stays. A console
+  on the older table is offered a cable install.
 
 ## 2. An extent, and the one writer
 

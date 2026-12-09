@@ -450,7 +450,7 @@ def test_a_flash_that_moves_the_store_erases_its_first_blocks_before_it_writes(
                                   "write_flash"]
     read, otadata, store, write = fake.calls
     assert read[-3:-1] == ["0x8000", "0xc00"]
-    assert otadata[-2:] == ["0xd000", "0x2000"]
+    assert otadata[-2:] == ["0x1d000", "0x2000"]
     assert store[-3:] == ["erase_region", "0xc10000", "0x2000"]
     assert store[store.index("--after") + 1] == "no_reset"
     assert "moves the store" in capsys.readouterr().out

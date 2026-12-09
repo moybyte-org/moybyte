@@ -167,8 +167,8 @@ rasterizes from the same bytes the host draws from."""
 [flash]
 # Read by tools/board_flash.py (Phase A of the board-port kit, #202). The
 # merged image flashes at 0x2000 (the P4's bootloader offset); otadata is at
-# 0xd000 on THIS table (NOT the T-Deck's 0x1d000) and is erased first so a
-# board that has taken an OTA boots the slot the cable flash just wrote.
+# 0x1d000 on the one-slot table, as on every console's, and is erased first so
+# the board boots the slot the cable flash just wrote, not the installer.
 # No `before`: the CH343 is an external USB-UART and esptool's default reset
 # is reliable on it.
 #
@@ -184,7 +184,7 @@ image          = "dist/p4/moybyte_p4.bin"
 offset         = "0x2000"
 baud           = 3000000
 stub           = 2
-otadata_offset = "0xd000"
+otadata_offset = "0x1d000"
 otadata_size   = "0x2000"
 
 [input]
@@ -198,6 +198,21 @@ isr_ring_max = 1024
 # pin's ISR stays hot through a collection; a board without it pays none.
 isr_iram = 1
 
+[installer]
+# The installer in the factory partition (#111, native/moy_installer): built
+# with this board's image, over its own card bus and panel. `screen` is its
+# text screen's driver: the EK79007 over MIPI-DSI, drawn with the kernel's
+# splash at the geometry mpconfigboard.h gives the kernel's screens. `net` is
+# its network source with no card (`hosted`: the C6 over ESP-Hosted, the host
+# the OS carries, which this board's c6_slave/ image answers). Its lines go
+# out on the CH343's UART, the OS's console.
+screen = "dsi"
+net = "hosted"
+# The installer's partition is written only by a cable: this much of it stays
+# free for what the installer may yet carry (its build's guard,
+# tools/installer_build.py place).
+headroom_floor_kib = 256
+
 [image]
 # The OTA-slot headroom this board's app image keeps.
 # The build FAILS under it (moybyte_app_size_guard, tools/esp32_build_lib.sh,
@@ -208,7 +223,8 @@ isr_iram = 1
 # on this board's 32 MB (owner, 2026-10-15): the theme fonts stay in the image,
 # and the store (the card, the internal vfs its fallback) gives the room. They
 # are 6.5 MiB since 2026-11-17, when the browser console left the image for its
-# add-on cart (native/moy_net/moy_page.h).
+# add-on cart (native/moy_net/moy_page.h). The one slot is 8.5 MiB since
+# 2026-12-09, beside the installer (#111).
 # Floor 0 (owner, 2026-11-07): with no users the slots are still ours to
 # resize, so a growing image costs nothing yet; at the first release the
 # choice is to reject a feature, shrink, or re-cut the slots by cable,

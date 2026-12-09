@@ -6,8 +6,8 @@ from the network, and boots it. This file is the design (the sources, the
 order of operations, the boot ladder, the tables, the OS's side, what the
 other consoles need; dated 2026-12) and the code's map. The owner's
 decisions are #111's, and so are the measurements (sizes, times, the failure
-runs). The Guition S3 and the Guition P4 run it (2026-12-08), the T-Deck
-and the CoreS3 too (2026-12-09).
+runs). The Guition S3 and the Guition P4 run it (2026-12-08), the T-Deck,
+the CoreS3 and the Waveshare P4 too (2026-12-09).
 
 ## What is here
 
@@ -79,7 +79,9 @@ OS's sdkconfig fragments like everything else.
 
 ## The console
 
-Lines on the USB-Serial/JTAG, `MOYINST ` first: `boot`, `screen up` or
+Lines on every console the image has (the USB-Serial/JTAG, and the UART
+where the board's console is one: the Waveshare P4's CH343), `MOYINST `
+first: `boot`, `screen up` or
 `screen none: <step>`, `card: <why>`, `joining <ssid>`, `joined <ssid>`,
 `join <ssid>: <why>`, `network: <why>`, `http <status> at <offset>`,
 `download stopped at <offset>`, `resume at <offset>: <why>`,
@@ -113,8 +115,8 @@ Its sources, in order:
    before it `update/old.bin` and `old.json`: the previous image, which the
    installer writes back when the slot fails (below).
 2. **The network**, when no card holds an update and the board's
-   `[installer] net` names one (the S3 consoles' own radio, the Guition
-   P4's C6): the OS asked
+   `[installer] net` names one (the S3 consoles' own radio, a P4's C6):
+   the OS asked
    for an install (section 2) and the installer joins the saved network and
    fetches the image itself.
 
@@ -193,14 +195,15 @@ forgotten by the OS that boots, and the update screen says the old version
 was kept.
 
 **The C6 on a P4.** A P4's radio is its C6, reached over ESP-Hosted, and the
-OS updates the C6's slave image over the air. The Guition P4's installer
-carries an ESP-Hosted host of its own, so a slave the OS moved to a protocol
+OS updates the C6's slave image over the air. A P4's installer carries an
+ESP-Hosted host of its own, so a slave the OS moved to a protocol
 that host does not speak would leave the installer without a network. Its
 version string names the host's version (`hosted=`), the OS reads its major
 (`moy_ota.h`'s `MOY_INSTALLER_HOSTED`), and the C6 updater offers a radio
 image only where its manifest's `hosted` has that major
 (`device/moy_ota_c6.py`'s `installer_skew`): ESP-Hosted's host and slave
-agree within a major (the 2.12 host runs the Guition's factory 2.3.2 slave).
+agree within a major (the 2.12 host runs the Guition's factory 2.3.2 slave
+and the Waveshare's `c6_slave/`, the OS's own).
 A radio image of another major is offered only where the manifest's
 installer block speaks it, and that installer is written first (section 5),
 then the radio's image; the block's `hosted` is under the c6 block's own
@@ -292,18 +295,17 @@ coredump, data, coredump, 0x9E0000, 0x20000,
 pmem,     data, 0x40,     0xA00000, 0x20000,
 ```
 
-The Waveshare p4 (32 MB), table at `0x10000`, when it takes the installer:
-the P4s' rows, then its code area as a partition inside the 16 MB the cache
-maps, and the store after it (`native/moy_store/code_area.md` names what its
-area needs):
+The Waveshare P4 (32 MB), table at `0x10000`: the 16 MB P4s' rows, then its
+code area as a partition of its own inside the 16 MB the cache maps, and the
+store the unlisted tail after it, from `0xBA0000` to 32 MB
+(`native/moy_store/code_area.md`, section 1):
 
 ```
 code,     data, 0x41,     0xA20000, 0x180000,
-vfs,      data, fat,      0xBA0000, 0x1460000,
 ```
 
-`code_kib` is 1536 on a one-slot board (a quarter of its store, rounded to
-256 KiB); the Waveshare's area would be its `code` partition whole.
+`code_kib` is 1536 on the other one-slot boards (a quarter of the store,
+rounded to 256 KiB); the Waveshare's area is its `code` partition whole.
 
 ## 5. The OS's side
 
@@ -359,11 +361,6 @@ Each takes the tables above and an `[installer]` in its board.toml, and:
   ESP-Hosted version is unread: the guard needs the manifest's `c6.hosted`
   and that slave's major to agree with the installer's host before its
   installer may speak the network.
-- **The Waveshare p4** (not converted): the code area moves into a `code`
-  partition (section 4), which `native/moy_store/code_area.md` and the
-  kernel's area lookup must learn, and its UART console (the CH343's line
-  rules) carries the installer's lines. Its C6 runs this repo's
-  `c6_slave/` image, on the OS's own ESP-Hosted.
 
 What every board takes from the ones that run it:
 

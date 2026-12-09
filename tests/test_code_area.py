@@ -180,6 +180,48 @@ print("PUT", one, os.statvfs("/kv")[2])
     assert got["PUT"] == "%d 4095" % (4095 * 4096)  # the sector still takes an extent
 
 
+def test_an_area_of_its_own_follows_the_store_and_is_never_littlefs(tmp_path):
+    """A table's "code" partition (the 32 MB Waveshare P4's) is the area
+    whole: its offsets run on past the store's blocks, LittleFS formats its
+    own partition to the end, a full store never grows into the area, and a
+    compiled main runs in place from it."""
+    mpy = _mpy(tmp_path)
+    out = _run(tmp_path, '''
+import moy_store, moy_code, os, vfs
+moy_store.kvol_load(None, 0, 8)            # the store whole, eight sectors of area
+print("AREA", moy_code.area())
+vfs.mount(moy_store.KVfs(), "/kv")
+print("SIZE", os.statvfs("/kv")[2])
+data = open(%r, "rb").read()
+import code_area
+at = moy_code.put(moy_code.PYTHON, "c", 1, code_area.romfs([("main.mpy", data)]))
+print("AT", at)
+blob = bytes(4096 * 8)
+try:
+    i = 0
+    while True:
+        with open("/kv/f%%d" %% i, "wb") as f:
+            f.write(blob)
+        i += 1
+except OSError as e:
+    print("NOSPC", e.args[0])
+print("LFS", moy_store.kvol()[2], [e[3] for e in moy_code.entries()])
+f = vfs.VfsRom(moy_code.view(at)).open("main.mpy", "rb")
+g = {"add": 100}
+print("RUN", moy_code.run(f, g), g["ans"])
+moy_code.drop(at)
+print("AGAIN", moy_code.put(moy_code.PYTHON, "d", 1, b"d" * 9000))
+''' % str(mpy))
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert got["AREA"] == "(%d, %d)" % (4096 * 4096, 4104 * 4096)
+    assert got["SIZE"] == "4096"
+    assert got["AT"] == str(4103 * 4096)            # the top sector: filled from the back
+    assert got["NOSPC"] == "28"
+    assert got["LFS"] == "4096 ['c']"
+    assert got["RUN"] == "True 142"
+    assert got["AGAIN"] == str(4101 * 4096)         # three sectors, the top's again
+
+
 def test_a_compiled_main_runs_in_place_from_the_area_and_from_ram_without(tmp_path):
     mpy = _mpy(tmp_path)
     out = _run(tmp_path, '''
@@ -360,14 +402,26 @@ def test_every_board_with_an_area_reads_its_code_in_place():
     """A board's area is worth its flash only if the code in it runs where it
     lies: MicroPython reads an .mpy in place only with MICROPY_VFS_ROM, and
     without it every compiled cart is copied into RAM with no word said. And
-    the area's first room leaves LittleFS most of its partition."""
-    with_area = [b for b in _boards() if board_config.code_kib(b)]
+    the area's first room leaves LittleFS most of its partition, where it is
+    the store's tail; an area of its own takes no code_kib."""
+    with_area = [b for b in _boards() if board_config.code_area(b)]
     assert with_area, "no board declares a code area"
+    assert any(board_config.code_partition(b) for b in with_area)
     for b in with_area:
         hdrs = list(b.glob("boards/*/mpconfigboard.h"))
         assert hdrs, b
         for h in hdrs:
             assert re.search(r"#define\s+MICROPY_VFS_ROM\s+\(1\)", h.read_text()), h
+        if board_config.code_partition(b):
+            # the kernel takes the partition whole and formats the store to its
+            # end, and maps it only inside the cache's first 16 MB (moy_kvfs.c)
+            assert not board_config.code_kib(b), b
+            for c in b.glob("boards/*/partitions*.csv"):
+                rows = [[x.strip() for x in ln.split("#", 1)[0].split(",")]
+                        for ln in c.read_text().splitlines()]
+                code = [r for r in rows if r[0] == "code"]
+                assert code and int(code[0][3], 0) + int(code[0][4], 0) <= 0x1000000, c
+            continue
         for c in b.glob("boards/*/partitions*.csv"):
             assert board_config.code_kib(b) * 1024 * 2 < _store_bytes(c), c
 
@@ -396,7 +450,7 @@ def test_the_website_install_and_the_kernel_format_draw_one_boundary():
     src = (ROOT / "native/moy_store/moy_kvfs.c").read_text()
     body = src[src.index("static uint32_t kv_first"):]
     body = body[:body.index("\n}\n")]
-    assert "MOY_CODE_KIB / 4u" in body and "code * 2u < blocks" in body
+    assert "MOY_CODE_KIB / 4u" in body and "code * 2u < k->blocks" in body
     assert store_image.lfs_blocks(928, 1024) == 672
     assert store_image.lfs_blocks(928, 0) == 928
     assert store_image.lfs_blocks(400, 1024) == 400      # the area never takes half

@@ -13,6 +13,11 @@
 #include "freertos/task.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
+#include "sdkconfig.h"
+#if CONFIG_ESP_CONSOLE_UART
+#include "driver/uart.h"
+#include "driver/uart_vfs.h"
+#endif
 #include "esp_image_format.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -504,11 +509,31 @@ static void settle(void) {
 
 static const char *s_screen = "";   // the screen's state, for `state`
 
+// The lines go out on every console the image has, and come in on the
+// USB-Serial/JTAG and, where the image's console is a UART (the Waveshare
+// P4's CH343), on that UART too.
 static void console_up(void) {
     usb_serial_jtag_driver_config_t cfg = {.rx_buffer_size = 256, .tx_buffer_size = 1024};
     if (usb_serial_jtag_driver_install(&cfg) == ESP_OK) {
         usb_serial_jtag_vfs_use_driver();   // stdout waits for the host, never drops
     }
+#if CONFIG_ESP_CONSOLE_UART
+    if (uart_driver_install(CONFIG_ESP_CONSOLE_UART_NUM, 256, 0, 0, NULL, 0) == ESP_OK) {
+        uart_vfs_dev_use_driver(CONFIG_ESP_CONSOLE_UART_NUM);
+    }
+#endif
+}
+
+// One byte of a console line within about 100 ms: true when one came.
+static bool console_byte(char *c) {
+#if CONFIG_ESP_CONSOLE_UART
+    if (uart_read_bytes(CONFIG_ESP_CONSOLE_UART_NUM, c, 1, pdMS_TO_TICKS(50)) == 1) {
+        return true;
+    }
+    return usb_serial_jtag_read_bytes(c, 1, pdMS_TO_TICKS(50)) == 1;
+#else
+    return usb_serial_jtag_read_bytes(c, 1, pdMS_TO_TICKS(100)) == 1;
+#endif
 }
 
 // `ms` of the console's lines: `shot` prints the screen, `state` the slot.
@@ -518,11 +543,12 @@ static void console_wait(uint32_t wait) {
     uint32_t until = ms() + wait;
     while ((int32_t)(until - ms()) > 0) {
         char c;
-        if (usb_serial_jtag_read_bytes(&c, 1, pdMS_TO_TICKS(100)) != 1) {
+        if (!console_byte(&c)) {
             continue;
         }
         if (c != '\n' && c != '\r') {
-            if (n < (int)sizeof(line) - 1) {
+            // a UART's open can deliver a byte of noise first: a line is text
+            if (c >= 0x20 && c < 0x7f && n < (int)sizeof(line) - 1) {
                 line[n++] = c;
             }
             continue;

@@ -60,25 +60,42 @@ static uint32_t s_seq;                      // the highest seq seen, 0 before a 
 typedef struct {
     moy_kvol_raw_t raw;
     uint32_t lo, hi;                        // the area, bytes
+    const uint8_t *base;                    // offset `org` through the cache
+    uint32_t org;
 } area_t;
 
+// The area past the store's LittleFS, or the "code" partition whole where
+// the table has one (moy_code.h, OR A PARTITION OF ITS OWN).
 static bool area_of(area_t *a) {
     if (!moy_kvol_raw(&a->raw)) {
         return false;
     }
+    if (a->raw.area_blocks > 0u) {
+        a->lo = a->raw.blocks * MOY_CODE_SECTOR;
+        a->hi = a->lo + a->raw.area_blocks * MOY_CODE_SECTOR;
+        a->base = a->raw.area_map;
+        a->org = a->lo;
+        return a->base != NULL;
+    }
     a->lo = a->raw.lfs->block_count * MOY_CODE_SECTOR;
     a->hi = a->raw.blocks * MOY_CODE_SECTOR;
+    a->base = a->raw.map;
+    a->org = 0u;
     return a->lo < a->hi && a->hi <= a->raw.mapped;
 }
 
-bool moy_code_area(uint32_t *lo, uint32_t *hi, const uint8_t **map) {
+// Where offset `at` of the area reads through the cache.
+static const uint8_t *at_map(const area_t *a, uint32_t at) {
+    return a->base + (at - a->org);
+}
+
+bool moy_code_area(uint32_t *lo, uint32_t *hi) {
     area_t a;
     if (!area_of(&a)) {
         return false;
     }
     *lo = a.lo;
     *hi = a.hi;
-    *map = a.raw.map;
     return true;
 }
 
@@ -127,13 +144,13 @@ void moy_code_reset(void) {
 
 static uint32_t word_at(const area_t *a, uint32_t at) {
     uint32_t w;
-    memcpy(&w, a->raw.map + at, 4);
+    memcpy(&w, at_map(a, at), 4);
     return w;
 }
 
 // The header at `at`, when one is there whole and its CRC holds.
 static const moy_code_head_t *head_at(const area_t *a, uint32_t at) {
-    const moy_code_head_t *h = (const moy_code_head_t *)(a->raw.map + at);
+    const moy_code_head_t *h = (const moy_code_head_t *)at_map(a, at);
     if (h->magic != MOY_CODE_MAGIC || h->version != MOY_CODE_VERSION
         || h->sectors == 0 || h->key_n > MOY_CODE_KEY_MAX
         || h->sectors > (a->hi - at) / MOY_CODE_SECTOR
@@ -241,7 +258,7 @@ static bool signed_ok(const area_t *a, uint32_t at, size_t n) {
     if (moy_crypto_ed25519_verify == NULL || n <= MOY_CODE_SIG_N) {
         return false;
     }
-    const uint8_t *p = a->raw.map + at + MOY_CODE_PAYLOAD;
+    const uint8_t *p = at_map(a, at) + MOY_CODE_PAYLOAD;
     return moy_crypto_ed25519_verify(LUA_KEY, sizeof(LUA_KEY), p, n - MOY_CODE_SIG_N,
                                      p + n - MOY_CODE_SIG_N, MOY_CODE_SIG_N) == 1;
     #else
@@ -365,7 +382,7 @@ bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n) {
     bool ok = h != NULL && live(&a, at) && h->kind == MOY_CODE_KIND_LUA
               && h->size > MOY_CODE_SIG_N && hold(at);
     if (ok) {
-        *p = a.raw.map + at + MOY_CODE_PAYLOAD;
+        *p = at_map(&a, at) + MOY_CODE_PAYLOAD;
         *n = h->size - MOY_CODE_SIG_N;
     }
     moy_store_unlock();
@@ -409,15 +426,15 @@ bool moy_code_mapped(const void *p, size_t n) {
         return false;
     }
     const uint8_t *b = p;
-    return b >= a.raw.map + a.lo && b + n <= a.raw.map + a.hi;
+    return b >= at_map(&a, a.lo) && b + n <= at_map(&a, a.hi);
 }
 
 // -- LittleFS's side ------------------------------------------------------------
 
 uint32_t moy_code_size_blocks(lfs2_t *l) {
     area_t a;
-    if (!area_of(&a) || a.raw.lfs != l) {
-        return l->block_count;
+    if (!area_of(&a) || a.raw.lfs != l || a.raw.area_blocks > 0u) {
+        return l->block_count;              // an area of its own is not the store's
     }
     fit_t f = { .want = 0xffffffffu };
     fit(&a, &f);
@@ -438,8 +455,8 @@ static void drop_window(lfs2_t *l) {
 
 bool moy_code_room(lfs2_t *l) {
     area_t a;
-    if (!area_of(&a) || a.raw.lfs != l) {
-        return false;
+    if (!area_of(&a) || a.raw.lfs != l || a.raw.area_blocks > 0u) {
+        return false;                       // an area of its own never gives LittleFS room
     }
     fit_t f = { .want = 0xffffffffu };
     for (;;) {
@@ -507,12 +524,11 @@ static void raise_errno(int rc) {
     mp_raise_OSError(-rc);
 }
 
-// area() -> (lo, hi) in the partition, or None: no area on this store.
+// area() -> (lo, hi), byte offsets (moy_code_area), or None: no area on this store.
 static mp_obj_t mod_area(void) {
     uint32_t lo, hi;
-    const uint8_t *map;
     moy_store_lock();
-    bool ok = moy_code_area(&lo, &hi, &map);
+    bool ok = moy_code_area(&lo, &hi);
     moy_store_unlock();
     if (!ok) {
         return mp_const_none;
@@ -628,7 +644,7 @@ static mp_obj_t mod_view(mp_obj_t at_in) {
     if (h == NULL) {
         raise_errno(-MOY_ENOENT);
     }
-    return mp_obj_new_memoryview('B', h->size, (void *)(a.raw.map + at + MOY_CODE_PAYLOAD));
+    return mp_obj_new_memoryview('B', h->size, (void *)(at_map(&a, at) + MOY_CODE_PAYLOAD));
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_view_obj, mod_view);
 
