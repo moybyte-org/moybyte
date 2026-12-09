@@ -5,8 +5,9 @@ Installed code runs in place from flash on every board (owner, 2026-11-24 and
 compiled carts' AOT code. One area and one install-time writer serve all
 four; PSRAM loading stays for the dev loop (#73). This document is the design;
 issue 81 holds the measurements and what is open. The Python tier on the
-consoles is built (`native/moy_store/moy_code.h`, `runtime/carts/code_area.py`);
-Lua, C and AOT take the same area next, in the owner's order.
+consoles is built (`native/moy_store/moy_code.h`, `runtime/carts/code_area.py`),
+and so are Lua's extents and the compiled tier's AOT modules (section 5); C
+modules take the same area next.
 
 **Decided 2026-12-08 (owner).**
 
@@ -361,8 +362,40 @@ costs. A host has no area and runs no compiled Python cart.
   itself), and the module stopped before its extent is dropped (the pin).
   The install-time relocation is theirs alone, and a linked native module's
   if one ever runs in place.
-- **AOT** (WAMR XIP, #46): the module's text in an extent, run in place. XIP
-  code takes no relocation of its text, so it needs only section 3's
-  execution address and an aligned payload, and nothing of the relocator.
+- **AOT** (WAMR XIP, #46; owner, 2026-12-04 and 2026-12-09): an extent of
+  kind `MOY_CODE_KIND_AOT` holds one compiled cart's module file whole, its
+  signature trailer included, filed under its folder and file name
+  (`doom.moy/main.esp32s3.f2.aot`, which `code_area.forget` drops with the
+  cart) and the crc32 of its signature. The modules the tools build are XIP
+  (`native/moy_wasm/moy_wasm_key.h`, `xip 1`): every call goes through the
+  module's tables and its text carries no relocation, so the runtime runs it
+  where it lies and nothing of the relocator is needed.
+
+  **The writer commits one only when the compiled tier's admission passes
+  it** (`moy_code_admit_aot`, the module's signature under the image's keys,
+  with no consent), read where it was written: a module is native code
+  trusted by its signature alone, and an image without the tier commits
+  none. An unsigned module (the dev loop's, a cart granted full access)
+  never runs from flash; it is read into PSRAM as every module was.
+
+  **The run.** A session (`native/moy_wasm/modmoy_wasm.c`'s `aot_place`)
+  finds the module's extent by its key and signature, writes it first where
+  it is missing (Get Carts and `pkg install` write it at install,
+  `code_area.install_module`; a full area evicts the oldest extent no run
+  holds, `moy_code_evict`), and takes it through `moy_code_aot`, which
+  answers only for a live AOT extent whose payload the MMU resolves to flash,
+  drops the instruction cache's lines over its execution range (on the S3
+  through the I-bus alias) and holds it until the reset. The session hands
+  the runtime the mapped file; the loader reads it through the data bus and
+  runs the text through the instruction bus, on the S3 at the alias
+  (`os_get_ibus_mirror`), on a P4 at the address. The admission runs again
+  over the bytes in place before the load, as for a file. The loader copies
+  the data segments into the session's pool, so the extent is the only thing
+  the run points into. An XIP module the area does not hold (no area, no
+  room, unsigned, `moy_wasm.area(False)`) runs from its file, read into
+  PSRAM and kept for the run; a module built `xip 0` is relocated into PSRAM
+  as before. The fit checks size each shape (`moy_wasm_footprint.h`,
+  `MOY_WASM_SHAPE_*`): in place, the load holds neither the file nor the
+  text.
 - **The C3's own table** is Jovan's work (`c3-svc`); the area's mechanism
   takes no table change, so it reaches the C3 with its store.

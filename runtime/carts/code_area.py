@@ -357,17 +357,29 @@ def install(cart):
     return at
 
 
+def install_module(cart):
+    """A compiled (wasm) cart's module for this console written into the
+    area, the session's own writer (native/moy_wasm/modmoy_wasm.c,
+    aot_place): its load's shape (moy_wasm.SHAPE_*), SHAPE_IN_PLACE once it
+    is there; None where this console runs no module from the area."""
+    try:
+        import moy_wasm as _w
+        import moycore_glue as _g
+    except ImportError:
+        return None
+    if getattr(_w, "shape", None) is None or not cart.get("path"):
+        return None
+    module = _g.aot_path(cart["path"], cart.get("main") or "main.wasm", _w.CHIP, _w.FORMAT)
+    try:
+        return _w.shape(module, True)
+    except OSError:
+        return None
+
+
 def _evict():
     """The oldest extent not held (none that ran since the reset: its bytes
     stay until then, moy_code.h), dropped: True when one was."""
-    old = None
-    for x in _code.entries():
-        if not x[6] and (old is None or x[5] < old[5]):
-            old = x
-    if old is None:
-        return False
-    _code.drop(old[0])
-    return True
+    return _code.evict()
 
 
 def forget(cart):
@@ -375,8 +387,11 @@ def forget(cart):
     if _code is None or _code.area() is None:
         return
     key = key_of(cart)
+    folder = (cart.get("path") or "").rstrip("/").rsplit("/", 1)[-1]
     for x in _code.entries():
-        if x[3] == key:
+        # a compiled (wasm) cart's module is filed under its folder and file
+        # name (native/moy_wasm/modmoy_wasm.c, aot_key)
+        if x[3] == key or (folder and x[3].startswith(folder + "/")):
             _code.drop(x[0])
 
 

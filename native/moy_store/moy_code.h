@@ -73,9 +73,14 @@
 // release dumped stripped and aligned for a load in place (LUA_DUMP_FIXED,
 // native/moy_lua/lua/MODIFICATIONS.md), its Ed25519 signature after it: the
 // writer commits it only when the signature verifies under the image's key
-// (MOY_CODE_LUA_PUB), since a crafted Lua chunk escapes Lua's sandbox.
+// (MOY_CODE_LUA_PUB), since a crafted Lua chunk escapes Lua's sandbox. The
+// compiled tier's is one signed module file whole (native/moy_wasm/README.md,
+// "Provenance"): the writer commits it only when the tier's own admission
+// passes it, read where it was written, with no consent (moy_code_admit_aot),
+// since a module is native code trusted by its signature alone.
 #define MOY_CODE_KIND_PYTHON 1u
 #define MOY_CODE_KIND_LUA 2u
+#define MOY_CODE_KIND_AOT 3u
 #define MOY_CODE_SIG_N 64u                 // an Ed25519 signature's bytes
 
 typedef struct {
@@ -129,8 +134,27 @@ int32_t moy_code_put_file(uint8_t kind, const char *key, size_t key_n, uint32_t 
 // for any other extent, or when the boot's holds are full.
 bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
 
+// The compiled tier's admission of an AOT payload `p..p+n` (modmoy_wasm.c):
+// true when its signature verifies under the image's keys. Weak: an image
+// without the tier commits no AOT extent.
+bool moy_code_admit_aot(const uint8_t *p, size_t n);
+
+// THE COMPILED TIER'S CODE IN PLACE. A live AOT extent's module file where it
+// lies, held until the reset (the runtime's text pointers point into it for
+// the run), its execution range's instruction-cache lines dropped (a program
+// of the flash invalidates only the data bus's). False for any other extent,
+// for a payload the MMU does not resolve to flash, when the boot's holds are
+// full, and on a host, which executes nothing in place. The address is the
+// data bus's: the S3's runtime fetches through its I-bus alias itself
+// (WAMR's os_get_ibus_mirror), a P4 at the address.
+bool moy_code_aot(uint32_t at, const uint8_t **p, size_t *n);
+
 // The extent at `at` dropped (0), or a negative errno.
 int moy_code_drop(uint32_t at);
+
+// The oldest live extent the boot does not hold, dropped: what a put that
+// found no room makes before it tries again. False when there is none.
+bool moy_code_evict(void);
 
 // A running cart's hold on its extent. Pinning also holds it until the next
 // reset, unpinned and dropped alike: MicroPython keeps names and strings it

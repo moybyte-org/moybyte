@@ -1067,3 +1067,33 @@ print("XIP2", moy_code.xip()[2] - x1[2])
     assert got["RAM"] == "False %d" % (want + 1)
     assert got["XIP"] == "0 3"                  # offered, and copied: a host runs none in place
     assert got["XIP2"] == "0"                   # bytes read into RAM are never offered
+
+
+def test_an_aot_module_is_committed_only_under_the_compiled_tiers_admission(tmp_path):
+    """A compiled cart's module is native code trusted by its signature
+    alone, so the one writer commits an AOT extent only when the compiled
+    tier's admission (moy_code_admit_aot, modmoy_wasm.c) passes it where it
+    was written: the unix port carries no tier, so none is ever committed,
+    and what the write left is free space. The oldest extent no run holds
+    is what a full area gives up first (moy_code_evict)."""
+    out = _run(tmp_path, '''
+import moy_store, moy_code
+moy_store.kvol_load(None, 4000)
+try:
+    moy_code.put(moy_code.AOT, "doom.moy/main.esp32s3.f2.aot", 1, b"\\0aot" + bytes(5000))
+except OSError as e:
+    print("AOT", e.args[0], len(moy_code.entries()))
+old = moy_code.put(moy_code.PYTHON, "old", 1, b"o")
+ran = moy_code.put(moy_code.PYTHON, "ran", 2, b"r")
+new = moy_code.put(moy_code.PYTHON, "new", 3, b"n")
+moy_code.pin(old, True)
+moy_code.pin(old, False)                   # it ran: held until the reset
+print("EVICT", moy_code.evict(), [e[3] for e in moy_code.entries()])
+print("EVICT", moy_code.evict(), [e[3] for e in moy_code.entries()])
+print("EVICT", moy_code.evict(), [e[3] for e in moy_code.entries()])
+''')
+    got = [ln.split(" ", 1) for ln in out]
+    assert got[0] == ["AOT", "13 0"]
+    assert got[1] == ["EVICT", "True ['new', 'old']"]
+    assert got[2] == ["EVICT", "True ['old']"]
+    assert got[3] == ["EVICT", "False ['old']"]

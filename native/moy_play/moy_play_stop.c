@@ -125,6 +125,11 @@ bool moy_sh_board_release(char *cwd, size_t cap);
 #endif
 #pragma weak moy_sh_board_idle_bytes
 #pragma weak moy_sh_board_release
+// The shape the compiled tier's session loads a module file in (modmoy_wasm.c:
+// in place from the code area, from its file, relocated), weak: an image
+// without the tier sizes every module as relocated.
+int moy_wasm_shape_of(const char *path);
+#pragma weak moy_wasm_shape_of
 // The media service's run (moy_media.h): weak, for an image without it.
 #if __has_include("moy_media.h")
 #include "moy_media.h"
@@ -213,6 +218,7 @@ typedef struct {
     char main[160];             // main.wasm's path
     char module[192];           // the file to load
     bool interp;                // main.wasm itself, on the interpreter
+    int shape;                  // the load's (moy_wasm_footprint.h's MOY_WASM_SHAPE_*)
     uint32_t pages;
     uint32_t size;              // the module file's
 } module_t;
@@ -227,29 +233,28 @@ static bool module_of(const moy_cat_entry_t *e, const char *path, module_t *m) {
     snprintf(m->main, sizeof(m->main), "%s/%.*s", path, (int)mn, main);
     aot_path(m->module, sizeof(m->module), path, main, mn);
     m->interp = stat_size(m->module, &m->size) != 0 || m->size == 0;
+    m->shape = MOY_WASM_SHAPE_INTERP;
     if (m->interp) {
         snprintf(m->module, sizeof(m->module), "%s", m->main);
         if (stat_size(m->module, &m->size) != 0 || m->size == 0) {
             return false;
         }
+    } else {
+        m->shape = moy_wasm_shape_of != NULL ? moy_wasm_shape_of(m->module) : MOY_WASM_SHAPE_AOT;
     }
     return true;
 }
 
 static void footprint(const module_t *m, uint64_t *total, uint64_t *block) {
-    uint64_t memory = (uint64_t)m->pages * 65536u;
-    if (m->interp) {
-        moy_wasm_interp_footprint(memory, m->size, moy_pages_from(), total, block);
-    } else {
-        moy_wasm_footprint(memory, m->size, moy_pages_from(), total, block);
-    }
+    moy_wasm_shape_footprint((uint64_t)m->pages * 65536u, m->size, m->shape, moy_pages_from(),
+                             total, block);
 }
 
 // The free PSRAM the load can count on (moy_wasm_usable_free, the Player's
 // moy_wasm.usable too): on a board whose big blocks are pages, what the
 // heap's pieces give as whole pages.
 static size_t usable_free(const module_t *m) {
-    return (size_t)moy_wasm_usable_free((uint64_t)m->pages * 65536u, m->size, m->interp,
+    return (size_t)moy_wasm_usable_free((uint64_t)m->pages * 65536u, m->size, m->shape,
                                         moy_pages_from(), heap_caps_get_free_size(PSRAM_CAPS),
                                         moy_pages_room());
 }

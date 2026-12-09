@@ -46,6 +46,8 @@ static const uint8_t s_lua_pub[32] = {
 int32_t moy_crypto_ed25519_verify(const void *pub, size_t pn, const void *p, size_t n, const void *sig, size_t gn);
 #endif
 #pragma weak moy_crypto_ed25519_verify
+// The compiled tier's admission (modmoy_wasm.c), where the image has the tier.
+#pragma weak moy_code_admit_aot
 
 static uint32_t s_pins[MOY_CODE_PINS];      // the pinned extents' offsets, 0 free
 // Every extent pinned since the reset: MicroPython's loader interns a name it
@@ -267,6 +269,13 @@ static bool signed_ok(const area_t *a, uint32_t at, size_t n) {
     #endif
 }
 
+// Whether a written AOT payload passes the compiled tier's admission, read
+// where it lies.
+static bool admitted_aot(const area_t *a, uint32_t at, size_t n) {
+    return moy_code_admit_aot != NULL && n > 0
+           && moy_code_admit_aot(at_map(a, at) + MOY_CODE_PAYLOAD, n);
+}
+
 static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
                    size_t n, fill_fn fill, void *ctx) {
     if (key_n == 0 || key_n > MOY_CODE_KEY_MAX) {
@@ -303,14 +312,15 @@ static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
     h.crc = moy_fs_crc32(0, &h, offsetof(moy_code_head_t, crc));
     // the payload first, then the header, then the commit: a put cut short
     // anywhere leaves free space behind it, never an extent; a Lua chunk
-    // whose signature fails is left the same way
+    // or an AOT module whose signature fails is left the same way
     uint32_t committed = MOY_CODE_COMMITTED;
     if (moy_kvol_erase(at, f.want) != 0
         || (n > 0 && (rc = fill(ctx, at + MOY_CODE_PAYLOAD, (uint32_t)n)) != 0)) {
         rc = rc < 0 ? rc : -MOY_EIO;
         goto out;
     }
-    if (kind == MOY_CODE_KIND_LUA && !signed_ok(&a, at, n)) {
+    if ((kind == MOY_CODE_KIND_LUA && !signed_ok(&a, at, n))
+        || (kind == MOY_CODE_KIND_AOT && !admitted_aot(&a, at, n))) {
         rc = -MOY_EACCES;
         goto out;
     }
@@ -385,6 +395,28 @@ bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n) {
         *p = at_map(&a, at) + MOY_CODE_PAYLOAD;
         *n = h->size - MOY_CODE_SIG_N;
     }
+    moy_store_unlock();
+    return ok;
+}
+
+typedef struct {
+    uint32_t at, seq;
+} oldest_t;
+
+static int oldest_step(void *ctx, const moy_code_ext_t *x) {
+    oldest_t *o = ctx;
+    if (!x->held && (o->at == 0u || x->head->seq < o->seq)) {
+        o->at = x->at;
+        o->seq = x->head->seq;
+    }
+    return 0;
+}
+
+bool moy_code_evict(void) {
+    moy_store_lock();
+    oldest_t o = { 0u, 0u };
+    moy_code_each(oldest_step, &o);
+    bool ok = o.at != 0u && moy_code_drop(o.at) == 0;
     moy_store_unlock();
     return ok;
 }
@@ -482,13 +514,15 @@ static bool same_flash(uintptr_t d, uintptr_t x, size_t n) {
 }
 #endif
 
-const void *moy_code_exec(const void *code, size_t n) {
-    uintptr_t d = (uintptr_t)code, x = 0;
-    moy_store_lock();
-    bool ok = !s_xip_off && n > 0 && (d & 3u) == 0 && held_python(code, n);
-    moy_store_unlock();
+// Where the mapped flash `d..d+n` executes, or 0: on an ESP32-S3 the I-bus
+// alias, its instruction-cache lines dropped; on a P4 the address itself, its
+// lines dropped too when `drop` says (Python's loader drops its own at the
+// assign); a host executes nothing.
+static uintptr_t exec_at(uintptr_t d, size_t n, bool drop) {
+    uintptr_t x = 0;
     #if defined(CONFIG_IDF_TARGET_ESP32S3)
-    if (ok && d >= SOC_DRAM0_CACHE_ADDRESS_LOW && d + n <= SOC_DRAM0_CACHE_ADDRESS_HIGH) {
+    (void)drop;
+    if (d >= SOC_DRAM0_CACHE_ADDRESS_LOW && d + n <= SOC_DRAM0_CACHE_ADDRESS_HIGH) {
         x = d - SOC_DRAM0_CACHE_ADDRESS_LOW + SOC_IRAM0_CACHE_ADDRESS_LOW;
         const uintptr_t line = CONFIG_ESP32S3_INSTRUCTION_CACHE_LINE_SIZE;
         uintptr_t lo = x & ~(line - 1), hi = (x + n + line - 1) & ~(line - 1);
@@ -499,12 +533,50 @@ const void *moy_code_exec(const void *code, size_t n) {
         }
     }
     #elif defined(CONFIG_IDF_TARGET_ESP32P4)
-    if (ok && same_flash(d, d, n)) {
+    if (same_flash(d, d, n)) {
         x = d;
+        const uintptr_t line = 128u;
+        uintptr_t lo = x & ~(line - 1), hi = (x + n + line - 1) & ~(line - 1);
+        if (drop && esp_cache_msync((void *)lo, hi - lo,
+                                    ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_TYPE_INST) != ESP_OK) {
+            x = 0;
+        }
+        if (drop) {
+            __asm__ volatile ("fence.i" ::: "memory");
+        }
     }
     #else
-    (void)ok;                               // a host: nothing runs in place
+    (void)d, (void)n, (void)drop;
     #endif
+    return x;
+}
+
+bool moy_code_aot(uint32_t at, const uint8_t **p, size_t *n) {
+    moy_store_lock();
+    area_t a;
+    const moy_code_head_t *h = NULL;
+    if (area_of(&a) && at >= a.lo && at < a.hi && (at % MOY_CODE_SECTOR) == 0) {
+        h = head_at(&a, at);
+    }
+    const uint8_t *d = h != NULL ? at_map(&a, at) + MOY_CODE_PAYLOAD : NULL;
+    bool ok = h != NULL && live(&a, at) && h->kind == MOY_CODE_KIND_AOT && h->size > 0
+              && exec_at((uintptr_t)d, h->size, true) != 0 && hold(at);
+    if (ok) {
+        *p = d;
+        *n = h->size;
+    }
+    moy_store_unlock();
+    return ok;
+}
+
+const void *moy_code_exec(const void *code, size_t n) {
+    uintptr_t d = (uintptr_t)code, x = 0;
+    moy_store_lock();
+    bool ok = !s_xip_off && n > 0 && (d & 3u) == 0 && held_python(code, n);
+    moy_store_unlock();
+    if (ok) {
+        x = exec_at(d, n, false);
+    }
     if (x == 0) {
         s_xip_copied++;
         return NULL;
@@ -705,6 +777,12 @@ static mp_obj_t mod_drop(mp_obj_t at) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_drop_obj, mod_drop);
 
+// evict() -> True when the oldest extent the boot does not hold was dropped.
+static mp_obj_t mod_evict(void) {
+    return mp_obj_new_bool(moy_code_evict());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_evict_obj, mod_evict);
+
 static mp_obj_t mod_pin(mp_obj_t at, mp_obj_t on) {
     int rc = moy_code_pin((uint32_t)mp_obj_get_int(at), mp_obj_is_true(on));
     if (rc < 0) {
@@ -874,6 +952,8 @@ static const mp_rom_map_elem_t moy_code_globals_table[] = {
     #endif
     {MP_ROM_QSTR(MP_QSTR_PYTHON), MP_ROM_INT(MOY_CODE_KIND_PYTHON)},
     {MP_ROM_QSTR(MP_QSTR_LUA), MP_ROM_INT(MOY_CODE_KIND_LUA)},
+    {MP_ROM_QSTR(MP_QSTR_AOT), MP_ROM_INT(MOY_CODE_KIND_AOT)},
+    {MP_ROM_QSTR(MP_QSTR_evict), MP_ROM_PTR(&mod_evict_obj)},
     {MP_ROM_QSTR(MP_QSTR_put_file), MP_ROM_PTR(&mod_put_file_obj)},
     {MP_ROM_QSTR(MP_QSTR_chunk), MP_ROM_PTR(&mod_chunk_obj)},
 };

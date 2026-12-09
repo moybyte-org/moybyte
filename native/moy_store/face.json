@@ -167,6 +167,8 @@
        "doc": "native functions run in place since the boot, their bytes, those copied, the lowest and highest address; False copies every later one"},
       {"py": "PYTHON", "hand": true},
       {"py": "LUA", "hand": true},
+      {"py": "AOT", "hand": true},
+      {"py": "evict()", "hand": true},
       {"py": "put_file(kind, key, sig, path)", "hand": true},
       {"py": "chunk(at)", "hand": true},
       {"py": "compile(src)", "hand": true, "when": "SAVE",
