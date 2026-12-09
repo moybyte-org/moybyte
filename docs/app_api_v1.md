@@ -1265,7 +1265,10 @@ app's F2 is Rename (docs/history/input_review_2026-12.md §5.2). One engine rule
 every tier (`native/moy_uitree/moy_uitree.h`'s `uit_role_keys`): on the focused row where
 the action hangs from a list's node, else on the page, never into a field's open edit or
 under a dialog; the system menu offers `menu` and `more` as rows, for a pad with no X or Y
-(`Layer.pad_roles`). The band names each by the input's key (M for `menu` on a keyboard,
+(`Layer.pad_roles`). Where a board's pad reaches `menu` only by a chord (the CoreS3's
+Select+A: its `MOY_UI_MENU_TWIN`), the row or card focus is on draws a menu button, the
+chord's twin, and a tap on it runs `menu` there as the chord does (the toolkit's
+`moy_ui_twin`, the engine's `twin_on`). The band names each by the input's key (M for `menu` on a keyboard,
 X and Y under a gamepad, which types no letter; `hint=""` leaves one out), and a label's
 key after a tab is not shown. `home`, `full` and `system` are the
 shell's (K01), two actions on one key is K02, and a letter the console keeps on every
@@ -2320,6 +2323,16 @@ its `_update` every frame with no `_draw` (a player, a download), hearing
 paused (`docs/os_2026-11/processes.md` §1). An app opened again while
 its window is open comes forward as it was. Closing the app ends its
 process, its sound and its wakes.
+
+**On a handheld, going home ends an app's run** (owner, 2026-12-09): Home,
+the bar's back and the home key end it, as closing does, and only services
+run on in the background. An app stays alive there only by the user's
+explicit Minimise (the system menu's, which the console key opens over an
+app; a game's is its pause card's), or by switching away from it in the task
+manager or the screens; it then runs minimised as above and comes back as it
+was. So an app's state (`ui.state`, its module's names) lasts while its run
+does: what it should remember across home, it saves itself, in `prefs` or
+its files (§5).
 
 **Three strikes (#160).** An exception opens the stop card, whose See why
 opens your code at the line. What the Player cannot catch (a hang, an

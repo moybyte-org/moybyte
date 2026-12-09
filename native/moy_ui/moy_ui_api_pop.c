@@ -1507,6 +1507,18 @@ void moy_ui_api_tile_end(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_t 
     mua_clip_out(&k);
 }
 
+void moy_ui_api_tile_twin(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_t t[4],
+                          const int32_t clip[4]) {
+    moy_ui_box_t b = {(int16_t)t[0], (int16_t)t[1], (int16_t)t[2], (int16_t)t[3]};
+    moy_ui_twin_box(b, c->fs, 1, &c->twin_cur);
+    clip_t k;
+    moy_ui_box_t q = {(int16_t)clip[0], (int16_t)clip[1], (int16_t)clip[2], (int16_t)clip[3]};
+    if (mua_clip_in(&k, s, q)) {
+        moy_ui_twin(s, c->twin_cur, c->fs, mua_ground_of(c));
+    }
+    mua_clip_out(&k);
+}
+
 // Text `t` from (x, y), its line's top, in font `id` at `scale`: its shadow first, one pixel
 // right and down in colour index `shadow` (-1 none), then the text in `ink`.
 static void caption_text(const moy_ui_sink_t *s, const moy_text_target_t *tg, uint32_t id,

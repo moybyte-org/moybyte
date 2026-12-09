@@ -546,7 +546,7 @@ class Carousel(Launcher):
 
     def _set_more(self, q):
         """Whether the desk shelf's card side or its caption moved."""
-        return len(q) < 4 or q[2] != self._geom()[2] or q[3] != self.tab
+        return len(q) < 5 or q[3] != self._geom()[2] or q[4] != self.tab
 
     def band_set(self, s):
         """The band's current card and its words' ink (`Launcher.band_set`),
@@ -556,7 +556,7 @@ class Carousel(Launcher):
         desk = g[9] is not None
         s.side = g[2] if desk else 64
         s.caption = _TAB_NAME.get(self.tab, "") if desk else ""
-        self._set = (self._sel, self.wall_ink, g[2], self.tab)
+        self._set = (self._sel, self.wall_ink, self.on_menu, g[2], self.tab)
 
     def _put_more(self, p):
         """Whether what the rows were put from moved beside the items: the

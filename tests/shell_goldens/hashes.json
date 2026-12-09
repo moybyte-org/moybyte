@@ -48,6 +48,10 @@
     "osk_wifi": "b92c156002132c785582c3abd7be8c8d403d0ce0afbe6d15ebc792dd7edb81fe",
     "osk_wifi_shown": "4bf49be9827330daed5e7780d97b017aa4f30e0c18049085b5fc79384f82cd02"
   },
+  "cores3_320x240_fs1_twin": {
+    "twin_files": "7f74832e686091303dd9d35051261682d84e4226f1c5fe4e017aa6abe7348816",
+    "twin_home": "db1745af640a276134fc72604374dfc3d02b2915b24656f6eb120fa159e7d423"
+  },
   "guition_480x320_fs1_dark": {
     "about": "f82c6ba6e905c3f96623c02523b4d28d3c1bf80b4476b6df423466d1407abee6",
     "app_appearance": "2efd90760daf4171ecff0c770b783d55516551929dc3d5916e4cc31733b3def6",

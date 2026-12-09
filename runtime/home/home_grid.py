@@ -371,6 +371,7 @@ class Launcher:
         self._faces = False           # ...and whether it stamps them
         self._fed = False             # its host took input since its last pass
         self.on_open = None           # () -> the band's card opened (Enter, a tap)
+        self.on_menu = None           # () -> the selected card's menu (its menu button)
         if layout is None:
             # a bare Launcher(items) (unit construction); lazy, so there is
             # no launcher_layer<->console module-load cycle
@@ -801,7 +802,8 @@ class Launcher:
             home_ui.ui.commit(pg)
             put = True
         q = self._set
-        if q is None or q[0] != self._sel or q[1] is not self.wall_ink or self._set_more(q):
+        if (q is None or q[0] != self._sel or q[1] is not self.wall_ink or q[2] is not self.on_menu
+                or self._set_more(q)):
             import home_ui
             pg = self._bpage
             pg.run(home_ui.band_set, action="band_set")
@@ -866,13 +868,20 @@ class Launcher:
         (`wall_ink`), else the theme's (home_ui's `band_set`)."""
         s.sel = str(self._sel)
         s.tone = "" if self.wall_ink is None else "#FFFFFF"
-        self._set = (self._sel, self.wall_ink)
+        s.menu_on = self.on_menu is not None
+        self._set = (self._sel, self.wall_ink, self.on_menu)
 
     def band_open(self, row):
         """The band page's card action (Enter, a tap on a card): the
         home's `on_open`."""
         if self.on_open is not None:
             self.on_open()
+
+    def band_menu(self):
+        """The band page's menu role (its menu button on the focused card):
+        the home's `on_menu`."""
+        if self.on_menu is not None:
+            self.on_menu()
 
     def _band_picture(self, node, pic, r):
         """A card of the band's page (the engine's picture call, `r` its box,

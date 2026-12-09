@@ -87,8 +87,13 @@ window is in one of three states:
 On a handheld (one app fullscreen, a back-stack) the running set keeps no
 windows, and every run but the front one is minimised, so the playing cart
 owns every draw. The pause card's Minimise (`Procs.minimise`) holds the
-front game in the running set and goes home (a launch while a run plays
-replaces it, as before); launching a running cart again, or the task
+front game in the running set and goes home, and the system menu's
+Minimise does the same for an app cart, whose console-key tap opens that
+menu (a launch while a run plays replaces it, as before). The home key,
+the system menu's Home and the bar's back end an app's run: only services
+and what the user minimised run on in the background (owner, 2026-12-09);
+leaving it from the task manager or the screens is a switch and keeps it.
+Launching a running cart again, or the task
 manager's Switch to, brings it back (`Procs.switch`), the run that played
 joining the set. Every run there
 draws on the one glass, so a handheld's runs share the system canvas

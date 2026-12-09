@@ -1217,6 +1217,15 @@ def input_kind(name=None):
     return INPUTS[_C.input()]
 
 
+def menu_twin(on=None):
+    """Whether a focused row or card draws the menu button, the twin of a
+    pad's menu chord (the CoreS3's Select+A: its board defines
+    MOY_UI_MENU_TWIN); `on` sets it first, as the host's CoreS3 does."""
+    if on is not None:
+        _C.menu_twin(bool(on))
+    return _C.menu_twin()
+
+
 def game_key(button, kind=None):
     """The key input `kind` (the input in use where None) presses a game's
     `button` with ("a", "b", "left", "right", "up" or "down"), as the hints

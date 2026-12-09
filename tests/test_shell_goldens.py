@@ -568,6 +568,12 @@ CONFIGS = {
     "cores3_320x240_fs1_osk": dict(
         sys_size=None, font_scale=1, windowed=False, variant="dark",
         diagonal_in=None, plan="osk"),
+    # The CoreS3's menu button (input review 2026-12, change 9): its pad
+    # reaches a thing's menu only by Select+A, so the focused card and row
+    # draw that chord's twin
+    "cores3_320x240_fs1_twin": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="twin", twin=True),
     "p4_1024x600_cs2_fs1_osk": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="osk"),
@@ -759,6 +765,8 @@ def _build(cfg, carts_dir):
     if cfg["sys_size"] is None:
         ws.use_inputs(TDECK_INPUTS)     # the T-Deck's canvas, its keyboard's keys
     pick_layout(ws, cfg)
+    from runtime import ui_draw
+    ui_draw.menu_twin(bool(cfg.get("twin")))      # a board's define, the CoreS3's (`_leave`)
     theme = cfg.get("theme", ws.look.theme_name)
     if cfg.get("render", 1) != 1:
         # A package of the config's theme asking for its render scale.
@@ -850,6 +858,8 @@ def _surface_plan(ws, cfg):
         return _osk_plan(ws, cfg)
     if cfg.get("plan") == "pad":
         return _pad_plan(ws, cfg)
+    if cfg.get("plan") == "twin":
+        return _twin_plan(ws)
     if cfg.get("plan") == "junior":
         return _junior_plan(ws)
     if cfg.get("plan") == "junior_window":
@@ -1741,6 +1751,38 @@ def _pad_plan(ws, cfg):
             ("pad_paint", app("artwork")), ("pad_paint_more", paint_more),
             ("pad_music", app("jukebox")), ("pad_editor_code", code),
             ("pad_play_sheet", play_sheet)]
+
+
+# The menu button (moy_ui_twin): under the CoreS3's pad the home's centre card
+# and Files' focused row draw it, the twin of the pad's Select+A.
+TWIN_SURFACES = ("twin_home", "twin_files")
+
+
+def _twin_plan(ws):
+    from runtime import host_app
+    drv = host_app.ConsoleDriver(ws)
+    ws.use_inputs(list(OSK_PAD))
+
+    def frames(n=3):
+        for _ in range(n):
+            _quiesce(ws)
+            ws.mark_dirty()
+            drv.frame(_DT)
+
+    def press(name):
+        drv.press(name)
+        frames(2)
+
+    def home():
+        ws.home.go_home()
+        frames(2)
+
+    def files():
+        ws.spine.open_app(ws.app("files"))
+        frames(4)
+        press("a")              # Projects
+        press("down")
+    return [("twin_home", home), ("twin_files", files)]
 
 
 def _status_plan(ws, cfg):
@@ -2944,6 +2986,8 @@ def surface_names(config_name):
         return list(OSK_DESK if cfg["windowed"] else OSK_HANDHELD)
     if cfg.get("plan") == "pad":
         return list(PAD_DESK if cfg["windowed"] else PAD_HANDHELD)
+    if cfg.get("plan") == "twin":
+        return list(TWIN_SURFACES)
     if cfg.get("plan") == "junior":
         return list(JUNIOR_SURFACES)
     if cfg.get("plan") == "junior_window":
@@ -3033,6 +3077,7 @@ def _leave(ws, kind):
     _ui().theme_uninstall()        # ...as is the installed package
     ui_draw.input_kind(kind[0])    # ...and the input in use
     ui_draw.hint_kind(kind[1])     # ...and the keys its hints name
+    ui_draw.menu_twin(False)       # ...and the menu button the board draws
     from runtime import layout_base
     layout_base.dock_keys(0)       # ...and the on-screen keyboard's dock
     ui_draw.keys_docked(False)

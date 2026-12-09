@@ -345,6 +345,97 @@ def test_a_minimised_app_keeps_updating_on_a_handheld(tmp_path):
     assert p.player.ns["n"] == n + 10
 
 
+def _menu_rows(ws):
+    return [r[4] for r in ws.sysmenu.items if r[0] == "item"]
+
+
+def _menu_pick(ws, drv, word):
+    m = ws.sysmenu
+    m.sel = next(i for i, r in enumerate(m.items) if r[0] == "item" and r[4] == word)
+    m.activate()
+    drv.frame(_DT)
+
+
+def test_an_apps_minimise_on_a_handheld_keeps_its_run_and_home_ends_it(tmp_path):
+    """The console key over an app opens the system menu, not the pause card,
+    so the app's Minimise is that menu's: Calc joins the running set with its
+    tape and its grants, comes back as it was, and Home ends its run
+    (owner, 2026-12-09)."""
+    from ws_helpers import open_calc
+    ws, drv = _hand(tmp_path)
+    open_calc(ws)
+    drv.frame(_DT)
+    for k in "7+5=":
+        ws.run.player.tree.act("key", k)
+    drv.frame(_DT)
+    pl, pid = ws.run.player, ws.run.player.pid
+    grants = ws.procs.granted(pid)
+    assert grants
+    ws.system_key()
+    drv.frame(_DT)
+    assert ws.sysmenu.open and not ws.pause.open
+    assert _menu_rows(ws)[:2] == ["Home", "Minimise"]
+    _menu_pick(ws, drv, "Minimise")
+    assert ws.screen == "launcher" and not ws.sysmenu.open
+    assert [(p.title(), p.state) for p in ws.procs.list] == [("Calc", "minimised")]
+    assert ws.procs.list[0].player is pl and ws.procs.granted(pid) == grants
+    open_calc(ws)
+    drv.frame(_DT)
+    assert ws.run.player is pl and ws.procs.list == [] and ws.screen == "desktop"
+    assert [r.line for r in pl.ns["s"].tape] == ["7 + 5 = 12"]
+    ws.system_key()
+    drv.frame(_DT)
+    _menu_pick(ws, drv, "Home")
+    assert ws.screen == "launcher" and ws.procs.list == []
+    assert ws.procs.granted(pid) == ()
+    open_calc(ws)
+    drv.frame(_DT)
+    assert [r.line for r in ws.run.player.ns["s"].tape] == []
+
+
+TIMED = """
+import moybyte
+def _init():
+    moybyte.every(60000, lambda: None)
+def _update(dt=None):
+    pass
+def _draw():
+    cls(1)
+"""
+
+
+@pytest.mark.parametrize("kind", ["app", "game"])
+def test_a_minimised_run_keeps_its_timers_and_an_ended_one_drops_them(tmp_path, kind):
+    """An app minimised on a handheld keeps its process as a minimised game
+    does: its kernel timers stay its rows until the run ends."""
+    import moy_evq
+    ws = build_ws_with_cart(tmp_path, TIMED, title="Timed", type=kind)
+    drv = make_drv(ws)
+    drv.frame(_DT)
+    pid = ws.run.player.pid
+    assert moy_evq.timers(pid) == 1
+    assert ws.procs.minimise()
+    drv.frame(_DT)
+    assert [(p.title(), p.state) for p in ws.procs.list] == [("Timed", "minimised")]
+    assert moy_evq.timers(pid) == 1
+    ws.procs.close(ws.procs.list[0])
+    drv.frame(_DT)
+    assert not moy_evq.has(pid) or moy_evq.timers(pid) == 0
+
+
+def test_an_app_that_goes_home_unminimised_drops_its_timers(tmp_path):
+    import moy_evq
+    ws = build_ws_with_cart(tmp_path, TIMED, title="Timed", type="app")
+    drv = make_drv(ws)
+    drv.frame(_DT)
+    pid = ws.run.player.pid
+    assert moy_evq.timers(pid) == 1
+    ws.home.home_key()
+    drv.frame(_DT)
+    assert ws.screen == "launcher" and ws.procs.list == []
+    assert not moy_evq.has(pid) or moy_evq.timers(pid) == 0
+
+
 # -- the console's key held ------------------------------------------------------
 
 
