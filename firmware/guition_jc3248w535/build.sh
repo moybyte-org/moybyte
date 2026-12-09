@@ -98,8 +98,10 @@ moybyte_patch_native_code_psram
 # (moybyte_patch_native_code_psram above).
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
-# DECLINED moybyte_patch_code_save -- MOY_CODE_SAVE (a console saving its own compiles, #81) is a T-Deck spike; this board's header does not carry it
-# DECLINED moybyte_patch_native_in_place -- it runs the machine code of a copy this board saves (MOY_CODE_SAVE), which it does not
+# The save fields on RAM-compiled code alone (MOY_CODE_SAVE, #81).
+moybyte_patch_code_save
+# A saved copy's machine code runs in place from the code area (#81).
+moybyte_patch_native_in_place
 
 # The console is the SoC's USB-Serial/JTAG: it takes, when it starts, what a
 # host sent during the bootloader, instead of leaving it in the FIFO for a

@@ -152,7 +152,7 @@ def beside(cart):
 def saves():
     """Whether this console compiles a source cart's code itself and saves
     it as the cart's compiled copy (`moy_code.compile`: a board built with
-    MOY_CODE_SAVE, #81 spike)."""
+    MOY_CODE_SAVE, #81)."""
     return _code is not None and hasattr(_code, "compile") and hasattr(_code, "build")
 
 

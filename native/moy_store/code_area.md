@@ -213,8 +213,8 @@ compiled in RAM as it always was; publishing it through the store is what
 compiles it.
 
 **A console that saves its own compiles** (`MOY_CODE_SAVE`, a board's
-`mpconfigboard.h`: the T-Deck's and the two P4s' carry it, off; the spike
-of 2026-12-08, its numbers on issue 81)
+`mpconfigboard.h`: on for every console board, owner 2026-12-09; the
+headless Zeros carry none; its numbers on issue 81)
 compiles a source cart that has run once as it stands (a playtest the Editor
 starts never saves, so the dev loop burns no extent: `Player._saves_now`),
 the Player's native rewrite as it always does, and saves the result as the
