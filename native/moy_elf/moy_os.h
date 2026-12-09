@@ -109,13 +109,16 @@ typedef int (*moy_elf_entry_fn)(const moy_os_table_t *os, int op, int argc, char
 // A module the P4s run in U-mode (moy_umode.h) also carries its block (0
 // elsewhere): [ulo, urx) RX from its gate on, [urx, uhi) RW, uvbase the address
 // of its vaddr 0, its gate's table and return stub, and its constructors,
-// which its first thread runs.
+// which its first thread runs. One that runs in place (moy_xip.h) has its
+// text at [utlo, uthi), RX, and its data's register us11; 0 for one the
+// loader relocated into its block.
 #define MOY_OS_INITS 16u
 typedef struct {
     moy_elf_entry_fn entry;
     void *loaded;
     void (*unload)(void *loaded);
     uint32_t ulo, urx, uhi, uvbase, utable, uret;
+    uint32_t utlo, uthi, us11;
     uint32_t uinit[MOY_OS_INITS];
     uint32_t uinits;
 } moy_os_module_t;

@@ -1,6 +1,7 @@
 # Map (grep -n a name to jump there):
 #   -- WASI commands in the shell     wasi_commands_run
-#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates
+#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates,
+#                                          elf_runs_in_place
 #   -- an unsigned module's admission  wasm_unsigned_cart_follows_its_consent
 #   -- a cart too big for the board   wasm_too_big_cart_opens_the_notice
 #   -- the timed lanes                timed_lanes_run
@@ -426,6 +427,63 @@ def elf_umode_isolates(board, board_dir):
     _elf_attacks(board, root, chip, signed)
     stats = board.pyval("__import__('moy_elf').stats()", strict=True)
     assert stats[3] == 0, stats
+
+
+def elf_runs_in_place(board, board_dir):
+    """A P4 runs a signed C module in place (native/moy_elf/README.md, In
+    place on the P4s): a driver-like one and a threaded one written into the
+    code area at their first run and found there by the runs after, their
+    text in flash and only their data in RAM, in U-mode; one that faults
+    there ends alone with its own pc; area(False) runs one from its file's
+    copy instead; a reboot keeps the extents and the next run starts from
+    them, its data fresh. Prints what each way holds."""
+    import tempfile
+    from on_glass import reboot
+    from tools import elf_cart, wasm_module
+    chip = _wasm_chip(board_dir)
+    if not elf_cart.available(chip):
+        pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
+    if wasm_module.signing_key() is None:
+        pytest.skip("no OTA signing key: only a signed module runs from the code area")
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    tmp = tempfile.mkdtemp(prefix="moy_elf_")
+    for name in ("elf_xip", "elf_probe", "elf_wild"):
+        out = os.path.join(tmp, name + ".moy")
+        elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / (name + ".moy")), out, [chip])
+        _push_folder(board, board_dir, out, root + "/" + name + ".moy")
+    board.pyval(RESCAN, timeout=60)
+    elf = "__import__('moy_elf')"
+
+    def runs(line, want, where):
+        got = _sh(board, line, timeout=120)
+        assert got == want, "%s -> %r (%s)" % (line, got, _where(board))
+        load = board.pyval(elf + ".load()", strict=True)
+        assert load[5] == where, (line, load)
+        return load
+
+    board.pyval(elf + ".area(True)", strict=True)
+    runs("elf.xip/xip bump 3", (8, ["counter 8 total 6 ring 0 made 42"]), 2)
+    area = runs("elf.xip/xip", (0, ["counter 0 total 5 ring 0 made 42"]), 2)
+    runs("elf.probe/probe threads", (0, ["count 4000", "joined 6"]), 2)
+    st, got = _sh(board, "elf.wild/wild store 0x4ff40000", timeout=60)
+    assert st == 139 and "killed" in " ".join(got), (st, got)
+    fault = board.pyval(elf + ".faults()[0]", strict=True)
+    assert fault[2] == 7 and "wild" in fault[1] and fault[3] < 0x10000, fault
+    assert board.pyval(elf + ".load()[5]", strict=True) == 2
+    board.pyval(elf + ".area(False)", strict=True)
+    try:
+        copy = runs("elf.xip/xip", (0, ["counter 0 total 5 ring 0 made 42"]), 1)
+    finally:
+        board.pyval(elf + ".area(True)", strict=True)
+    print("\nELF %s in place holds %d B, from its file %d B; started in %d us, "
+          "admitted in %d us" % (chip, area[6], copy[6], area[2], area[1]))
+    reboot(board, board_dir)
+    n0 = board.pyval(elf + ".area()[1]", strict=True)
+    runs("elf.xip/xip bump 0", (1, ["counter 1 total 10 ring 1 made 42"]), 2)
+    assert board.pyval(elf + ".area()[1]", strict=True) == n0 + 1
+    stats = board.pyval(elf + ".stats()", strict=True)
+    assert stats[3] == 0, stats
+    _elf_healthy(board, "the in-place runs")
 
 
 def _elf_healthy(board, what, f0=None):
@@ -2418,3 +2476,8 @@ def test_elf_commands_run_in_the_shell(board):
 @needs("console", "elf", "esp32p4")
 def test_elf_modules_run_isolated_in_u_mode(board):
     elf_umode_isolates(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf", "esp32p4")
+def test_a_signed_module_runs_in_place_from_the_code_area(board):
+    elf_runs_in_place(board, glass.BOARD_DIR)

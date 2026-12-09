@@ -434,10 +434,13 @@ costs. A host has no area and runs no compiled Python cart.
   rewrites every reference to data, `tools/elf_xip.py`), and `moy_code_elf`
   answers the extent where it lies, held until the reset, with the address
   it executes at (the I-bus alias on a C3 or S3, as above). `moy_xip.h` is
-  the authority. The C3 runs it first (riscv32; `native/moy_elf/README.md`,
-  The C3); the S3's Xtensa reaches every address through a literal pool in
-  its text, which no register replaces (issue 81 has the toolchain's census),
-  and a P4 would add U-mode's execute on the extent.
+  the authority. The C3 runs it (riscv32; `native/moy_elf/README.md`, The
+  C3), and the P4s in U-mode, a PMP window RX over the extent, written at
+  the module's first run and filed under its cart's folder and file name as
+  an AOT module is (`moy_code_place`; `native/moy_elf/README.md`, In place
+  on the P4s); the S3's Xtensa reaches every address through a literal pool
+  in its text, which no register replaces (issue 81 has the toolchain's
+  census).
 - **AOT** (WAMR XIP, #46; owner, 2026-12-04 and 2026-12-09): an extent of
   kind `MOY_CODE_KIND_AOT` holds one compiled cart's module file whole, its
   signature trailer included, filed under its folder and file name

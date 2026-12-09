@@ -52,6 +52,7 @@
     .equ GO_A,     16
     .equ GO_GLO,   36
     .equ GO_GHI,   40
+    .equ GO_S11,   44
 
 #if CONFIG_ESP_SYSTEM_MEMPROT_FEATURE
 #define U_MEMPROT _panic_handler
@@ -346,7 +347,7 @@ moy_u_bail:
     j     u_leave
 
 /* int moy_u_enter(const moy_u_go_t *go): the module's code at go->entry in
- * U-mode on go->sp, returning when it returns to go->ret. sp drops past the
+ * U-mode on go->sp with s11 go->s11, returning when it returns to go->ret. sp drops past the
  * uctx and the frame before either is written: an interrupt taken here saves
  * IDF's context below sp, over anything kept there. The uctx is sealed
  * (moy_u_seal) before the first way in and checked at u_leave. */
@@ -399,6 +400,8 @@ moy_u_enter:
     sw    t1, 52(sp)
     lw    t1, GO_A+16(a0)
     sw    t1, 56(sp)
+    lw    t1, GO_S11(a0)
+    sw    t1, 108(sp)
     mv    a0, sp
     call  moy_u_seal
     csrci mstatus, MSTATUS_MIE

@@ -210,6 +210,20 @@ bool moy_code_elf(uint32_t at, const uint8_t **p, size_t *n, uintptr_t *exec);
 // The extent at `at` dropped (0), or a negative errno.
 int moy_code_drop(uint32_t at);
 
+// The identity a cart's file is filed under: its folder and its name
+// ("doom.moy/main.esp32s3.f2.aot"), which code_area.forget drops by the
+// folder. False for a path that has none or one past MOY_CODE_KEY_MAX.
+bool moy_code_key_of(const char *path, char *key, size_t *key_n);
+
+// A cart's file in the area: the live extent of `kind` filed under `key`
+// with `sig` and `size`, written from `part` first where there is none (the
+// oldest extent no run holds evicted while no run fits), and the key's other
+// extents of that kind, its older versions, then dropped. Its offset; 0 for
+// none with `part` NULL (a question that writes nothing), or a negative
+// errno (a put's: MP_ENOSPC, MP_EACCES for a payload its tier refuses).
+int32_t moy_code_place(uint8_t kind, const char *key, size_t key_n, uint32_t sig, uint32_t size,
+                       moy_code_part_t *part);
+
 // The oldest live extent the boot does not hold, dropped: what a put that
 // found no room makes before it tries again. False when there is none.
 bool moy_code_evict(void);

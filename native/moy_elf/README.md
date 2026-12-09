@@ -17,8 +17,8 @@ decisions the code rests on.
 | `moy_elf.h`, `moy_elf_check.c` | the verdict a module passes before it is relocated |
 | `moy_umode.h`, `moy_umode.c`, `moy_umode.S` | the P4s' isolation: the boot PMP layout, the trap side, the windows |
 | `moy_os_check.c` | generated from `os_table.json`'s `u`: each row's argument rule, checked before a U-mode call runs |
-| `modmoy_elf.c` | the boards' binding (`moy_elf`): store file to PSRAM, signature, verdict, relocation |
-| `moy_xip.h`, `moy_xip.c`, `modmoy_xip.c` | a module run in place from the code area (`moy_xip`): its table, its block, its admission into the area; the C3's part, and the unix port's |
+| `modmoy_elf.c` | the boards' binding (`moy_elf`): store file to PSRAM, signature, verdict, relocation, or a P4's start in place |
+| `moy_xip.h`, `moy_xip.c`, `modmoy_xip.c` | a module run in place (`moy_xip`): its table, its block, its admission into the code area; the C3's part, the unix port's, and the P4s' table and admission |
 | `elf_loader/` | Espressif's loader, vendored and patched (`UPSTREAM.md`) |
 | `runtime/host/moyhost_elf.c` | the host's loader: a host module through the dynamic loader, under the same C |
 | `runtime/run/elf_run.py` | `ws.runtimes["elf"]` on every tier: commands, services, and a game in the Player |
@@ -185,6 +185,35 @@ toolchain's soft-float `libgcc` for rv32imc is not position-independent; one
 that calls the toolchain's `qsort` is refused in place (it calls the
 comparator with s11 its own).
 
+## In place on the P4s
+
+A P4 module is built to run in place too where the rewrite takes it
+(`tools/elf_cart.py`'s `CHIPS`: `-ffixed-s11`, `tools/elf_xip.py`), and one
+it refuses, a module that calls the toolchain's `qsort`, is an ordinary
+module the loader relocates as before (owner, 2026-12-09: in place on every
+board). `modmoy_elf.c`'s IN PLACE starts one with no relocation, in U-mode
+as any module:
+
+- **Its text and rodata stay where they lie**: in its extent of the code
+  area when its signature admits it there, written at its first run
+  (`moy_code_place`, filed under the cart's folder and file name, the
+  file's crc32 its identity; the writer admits it where it lands) and
+  admitted again where it lies at every later start, since an update may
+  change the image's keys; else in its file's copy in PSRAM (no area, no
+  room, a module with no signature that runs on the cart's consent,
+  `moy_elf.area(False)`), which the run keeps.
+- **Its block** is the gate, RX, then `[GOT | data | bss]`, RW, in PSRAM;
+  its text is a window of its own, RX and never W (`moy_umode.h`'s PMP
+  entries 13 and 14), which leaves four slots for its other extents. A row
+  may read its rodata where it lies (a string constant in flash).
+- **s11 is its process's**, set on every way into U-mode (`moy_u_run`:
+  BIND, the constructors, the entry, each thread's start). A trap saves and
+  restores it and kernel code keeps it (callee-saved), so the module's code
+  reads its data through it everywhere.
+- `moy_elf.load()` says which way the last load took and what its run
+  holds; `moy_elf.area()` counts the ways since the boot. The numbers are
+  issue 81's.
+
 ## Isolation (the P4s)
 
 How the P4s isolate a module (owner, 2026-11-07, `docs/os_2026-11/tiers.md`
@@ -195,7 +224,8 @@ traps; what the rest rests on:
   (`-Wl,--wrap=esp_elf_malloc` in `modmoy_elf.c`): 128-aligned, the gate
   first, then the module's text RX and its data RW, split at the first
   128-byte line of its data segment. A module whose text and data share a line
-  is refused. The gate is the U-mode table the SDK's stubs call through (the
+  is refused. A module in place has the gate and its data in its block, its
+  text a window of its own (In place on the P4s). The gate is the U-mode table the SDK's stubs call through (the
   S3's layout, so one SDK serves both chips), each row a stub that makes the
   ecall with its ordinal in t0, and the stub a hook returns through.
 - **Everything else the process has is an extent**: each thread's U stack
@@ -284,11 +314,13 @@ UNSIGNED flag, which `runtime/run/elf_run.py` sets from the cart's consent to
 
 ## A crash's core dump
 
-A module is relocated into PSRAM, so a pc inside it means nothing to gdb
-without the module's file and its load address. `moy_elf_maps.h`'s table
+A module is relocated into PSRAM, or runs in place where it lies, so a pc
+inside it means nothing to gdb without the module's file and its load
+address. `moy_elf_maps.h`'s table
 holds both for every module loaded now: the sha256 of the bytes the board
 loaded (the signature trailer off) and the mapping of its code, the one
-segment on a P4, the text at the instruction bus's alias on an S3. The table
+segment on a P4 (a module in place: its file from its first byte, where it
+lies), the text at the instruction bus's alias on an S3. The table
 sits in internal RAM the ESP-IDF core dump always carries
 (`COREDUMP_DRAM_ATTR`), and each load also says it in the OS log.
 `tools/elf_cart.py` keeps each module's unstripped twin (built with `-g`)

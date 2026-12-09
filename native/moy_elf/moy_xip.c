@@ -5,6 +5,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "moy_elf.h"
+#include "moy_os_table.h"
+#include "moy_ota.h"
+
 #define PT_LOAD 1u
 #define PF_W 2u
 
@@ -87,7 +91,8 @@ int moy_xip_parse(const uint8_t *f, size_t n, moy_xip_t *x, char *err, size_t er
         }
     }
     if (sec == NULL) {
-        return fail(err, errlen, "not built to run in place (no .moy.xip)");
+        fail(err, errlen, "not built to run in place (no .moy.xip)");
+        return MOY_XIP_NONE;
     }
     if (sec_n < 32 || memcmp(sec, MOY_XIP_MAGIC, 4) != 0 || rd32(sec + 4) != MOY_XIP_VERSION) {
         return fail(err, errlen, "an in-place table of another version");
@@ -187,4 +192,19 @@ uintptr_t moy_xip_fill(const moy_xip_t *x, uint8_t *block, uintptr_t exec, uintp
 const uint32_t *moy_xip_inits(const moy_xip_t *x, uintptr_t s11, uint32_t *n) {
     *n = x->ninit;
     return (const uint32_t *)(s11 + x->init_off);
+}
+
+const char *moy_xip_admit(const uint8_t *p, size_t n, const char *chip, uint16_t machine,
+                          moy_xip_t *x, char *err, size_t errlen) {
+    size_t len = n;
+    const char *bad = moy_ota_admit_module(p, n, MOY_ELF_SIG_SCHEME, chip, 0, NULL, 0, &len);
+    if (bad != NULL) {
+        return bad;
+    }
+    moy_elf_info_t info;
+    if (moy_elf_check(p, len, machine, MOY_OS_ROWS, 0, &info, err, errlen) != 0
+        || moy_xip_parse(p, len, x, err, errlen) != 0) {
+        return err;
+    }
+    return NULL;
 }

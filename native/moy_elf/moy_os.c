@@ -1780,7 +1780,8 @@ void moy_os_u_fault(moy_u_space_t *s, uint32_t *f, uint32_t cause, uint32_t pc, 
     t->in_row++;
     moy_os_proc_t *p = t->p;
     const moy_u_proc_t *u = p->u;
-    uint32_t at = pc >= u->lo && pc < u->hi ? pc - u->vbase : pc;
+    bool mine = u->thi != 0 ? pc >= u->tlo && pc < u->thi : pc >= u->lo && pc < u->hi;
+    uint32_t at = mine ? pc - u->vbase : pc;
     int sig;
     const char *why = u_why(cause, &sig);
     const char *name = (!p->service || p->game) && p->argv != NULL && p->argv[0] != NULL

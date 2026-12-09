@@ -809,6 +809,73 @@ bool moy_code_evict(void) {
     return ok;
 }
 
+bool moy_code_key_of(const char *path, char *key, size_t *key_n) {
+    const char *end = path + strlen(path), *k = path;
+    int seen = 0;
+    for (const char *q = end; q > path; q--) {
+        if (q[-1] == '/' && ++seen == 2) {
+            k = q;
+            break;
+        }
+    }
+    size_t n = (size_t)(end - k);
+    if (n == 0 || n > MOY_CODE_KEY_MAX) {
+        return false;
+    }
+    memcpy(key, k, n);
+    *key_n = n;
+    return true;
+}
+
+typedef struct {
+    uint8_t kind;
+    const char *key;
+    size_t key_n;
+    uint32_t sig, size;
+    uint32_t at;                            // the current extent, 0 none
+    uint32_t stale[8];                      // the key's older ones
+    int n_stale;
+} find_t;
+
+static int find_step(void *ctx, const moy_code_ext_t *x) {
+    find_t *f = ctx;
+    if (x->head->kind != f->kind || x->head->key_n != f->key_n
+        || memcmp(x->head->key, f->key, f->key_n) != 0) {
+        return 0;
+    }
+    if (x->head->sig == f->sig && x->head->size == f->size) {
+        f->at = x->at;
+    } else if (f->n_stale < (int)(sizeof f->stale / sizeof f->stale[0])) {
+        f->stale[f->n_stale++] = x->at;
+    }
+    return 0;
+}
+
+int32_t moy_code_place(uint8_t kind, const char *key, size_t key_n, uint32_t sig, uint32_t size,
+                       moy_code_part_t *part) {
+    find_t f = { .kind = kind, .key = key, .key_n = key_n, .sig = sig, .size = size };
+    moy_store_lock();
+    moy_code_each(find_step, &f);
+    moy_store_unlock();
+    if (f.at != 0 || part == NULL) {
+        return (int32_t)f.at;
+    }
+    int32_t at;
+    for (;;) {
+        at = moy_code_put_parts(kind, key, key_n, sig, part, 1, NULL, 0);
+        if (at != -MOY_ENOSPC || !moy_code_evict()) {
+            break;
+        }
+    }
+    if (at <= 0) {
+        return at;
+    }
+    for (int i = 0; i < f.n_stale; i++) {
+        moy_code_drop(f.stale[i]);
+    }
+    return at;
+}
+
 int moy_code_drop(uint32_t at) {
     moy_store_lock();
     area_t a;

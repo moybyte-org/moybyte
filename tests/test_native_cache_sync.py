@@ -149,3 +149,16 @@ def test_a_c3_module_in_place_is_fenced_after_its_lines_are_dropped():
     drop = body.index("esp_cache_msync(")
     assert "ESP_CACHE_MSYNC_FLAG_TYPE_INST" in body[drop:]
     assert body.find('"fence.i"', drop) != -1, "no fence.i after the C3's lines are dropped"
+
+
+def test_a_p4_module_in_place_from_its_file_is_fenced_after_its_lines_are_dropped():
+    """A P4 module that runs in place from its file's copy in PSRAM
+    (native/moy_elf/README.md, In place on the P4s): the CPU wrote its text,
+    so it is written back, the instruction caches' lines over it dropped,
+    and the core's fetches fenced, in that order."""
+    code = chip_text("modmoy_elf.c", P4 + ("MOY_OS_UMODE=1",))
+    body = code[code.index("static int text_sync("):]
+    body = body[:body.index("return 0;")]
+    back = body.index("ESP_CACHE_MSYNC_FLAG_DIR_C2M")
+    drop = body.index("ESP_CACHE_MSYNC_FLAG_TYPE_INST")
+    assert back < drop < body.index('"fence.i"')

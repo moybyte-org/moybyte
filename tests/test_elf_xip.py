@@ -70,13 +70,15 @@ def test_an_instruction_that_writes_s11_is_found():
 @needs_toolchain
 def test_a_module_built_without_its_flags_is_refused_in_place(tmp_path):
     """Without -ffixed-s11 the compiler may use s11 for itself, and a module
-    whose code does is refused, named; the SDK's archive (built with the
-    chip's flags) is what keeps a module's own code off it."""
+    whose code holds its own value in s11 across a call is refused, named;
+    the SDK's archive (built with the chip's flags) is what keeps a module's
+    own code off it."""
     src = tmp_path / "busy.c"
     # enough live values across a call that the allocator reaches s11
     src.write_text("int g(int);\nint f(int a){int v[12];for(int i=0;i<12;i++)v[i]=g(a+i);"
                    "int s=0;for(int i=0;i<12;i++)s+=v[i]*g(v[i]);return s;}\n"
-                   "int h(int x){register int r asm(\"s11\")=x;asm volatile(\"\"::\"r\"(r));return g(r);}\n")
+                   "int h(int x){register int r asm(\"s11\")=x;asm volatile(\"\"::\"r\"(r));"
+                   "int y=g(r);asm volatile(\"\"::\"r\"(r));return y;}\n")
     cc = elf_cart.toolchain(CHIP)[0]
     out = tmp_path / "busy.elf"
     flags = [f for f in elf_cart.CHIPS[CHIP]["flags"] if f != "-ffixed-s11"]
@@ -175,3 +177,64 @@ moy_xip.stop(h)
         want = moved.get(o, struct.unpack_from("<I", raw, o)[0])
         assert struct.unpack_from("<I", rw, o)[0] == want, hex(o)
     assert rw[filesz:] == bytes(memsz - filesz)
+
+
+def test_a_float_register_named_like_s11_is_not_s11():
+    """fs11 is not s11: a float load into it, or an operation whose result is
+    a float, writes no integer register; a compare, a conversion to an
+    integer or a move out of the FPU into s11 does."""
+    flw_fs11 = struct.pack("<I", (27 << 7) | (2 << 12) | (10 << 15) | 0x07)          # flw fs11, 0(a0)
+    fadd_fs11 = struct.pack("<I", (27 << 7) | (1 << 15) | (2 << 20) | 0x53)          # fadd.s fs11, ft1, ft2
+    fcvt_s11 = struct.pack("<I", (0x18 << 27) | (27 << 7) | (1 << 15) | 0x53)        # fcvt.w.s s11, ft1
+    fmv_s11 = struct.pack("<I", (0x1C << 27) | (27 << 7) | (1 << 15) | 0x53)         # fmv.x.w s11, ft1
+    feq_s11 = struct.pack("<I", (0x14 << 27) | (27 << 7) | (2 << 12) | 0x53)         # feq.s s11, ...
+    code = flw_fs11 + fadd_fs11 + fcvt_s11 + fmv_s11 + feq_s11
+    assert elf_xip.writes_s11(code, 0) == [8, 12, 16]
+
+
+@needs_toolchain
+def test_only_a_pure_function_may_borrow_s11(tmp_path):
+    """A function built without -ffixed-s11 that writes s11 is kept when it
+    and everything it calls refer to no data and call through no register
+    (the calling convention gives s11 back at its return: libgcc's soft
+    double helpers on the P4); one that reads a datum, or calls through a
+    pointer, is refused, named."""
+    src = tmp_path / "borrow.c"
+    src.write_text(
+        "static int helper(int x){return x*7+1;}\n"
+        "int pure(int x){register int r asm(\"s11\")=x*3;asm volatile(\"\"::\"r\"(r));"
+        "return helper(r)+1;}\n"
+        "int counter;\n"
+        "int reads(int x){register int r asm(\"s11\")=x;asm volatile(\"\"::\"r\"(r));"
+        "return counter+r;}\n"
+        "int calls_out(int (*f)(int),int x){register int r asm(\"s11\")=x;"
+        "asm volatile(\"\"::\"r\"(r));return f(r)+1;}\n")
+    cc = elf_cart.toolchain(CHIP)[0]
+    out = tmp_path / "borrow.elf"
+    flags = [f for f in elf_cart.CHIPS[CHIP]["flags"] if f != "-ffixed-s11"]
+    elf_cart._run([cc] + elf_cart.CFLAGS + ["-O1", "-fno-inline"] + flags
+                  + [str(src), "-shared", "-nostdlib", "-Wl,-q",
+                     "-Wl,--undefined=pure,--undefined=reads,--undefined=calls_out",
+                     "-e", "pure", "-o", str(out)])
+    plan = elf_xip.analyse(out.read_bytes())
+    named = {r.split(" writes s11")[0] for r in plan["refused"] if "writes s11" in r}
+    assert named == {"reads", "calls_out"}, plan["refused"]
+
+
+@pytest.mark.skipif(not elf_cart.available("esp32p4"), reason="no riscv32 toolchain")
+def test_a_p4_module_runs_in_place_where_the_rewrite_takes_it(tmp_path):
+    """The P4 builds every module to run in place (README.md, In place on
+    the P4s), floats and the C library's pure members included; one that
+    calls the toolchain's qsort, which calls back into the module with s11
+    its own, is left an ordinary module the board relocates."""
+    fixtures = os.path.join(ROOT, "tests", "fixtures", "elf")
+    got = {}
+    for name in ("elf_hello", "elf_math", "elf_libc"):
+        mod = elf_cart.build(os.path.join(fixtures, name + ".moy"), str(tmp_path / name),
+                             ["esp32p4"], signed=False)["esp32p4"]
+        with open(mod, "rb") as f:
+            e = elf_xip.Elf(f.read())
+        got[name] = (e.section(".moy.xip") is not None,
+                     any(True for _ in e.relas()))
+    assert got == {"elf_hello": (True, False), "elf_math": (True, False),
+                   "elf_libc": (False, False)}

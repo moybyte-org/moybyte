@@ -34,7 +34,6 @@
 #include "moy_elf.h"
 #include "moy_kmem.h"
 #include "moy_log.h"
-#include "moy_ota.h"
 #include "moy_os_table.h"
 #include "moy_platform.h"
 #include "moy_xip.h"
@@ -55,21 +54,8 @@
 #define OUT_MAX 512
 #define ERR_MAX 120
 
-// What the native tier admits into the area: a module whose signature
-// verifies, with no consent, that passes the loader's verdict and carries an
-// in-place table its segments bound.
 static const char *admit(const uint8_t *p, size_t n, moy_xip_t *x, char *err, size_t errlen) {
-    size_t len = n;
-    const char *bad = moy_ota_admit_module(p, n, MOY_ELF_SIG_SCHEME, CHIP, 0, NULL, 0, &len);
-    if (bad != NULL) {
-        return bad;
-    }
-    moy_elf_info_t info;
-    if (moy_elf_check(p, len, MACHINE, MOY_OS_ROWS, 0, &info, err, errlen) != 0
-        || moy_xip_parse(p, len, x, err, errlen) != 0) {
-        return err;
-    }
-    return NULL;
+    return moy_xip_admit(p, n, CHIP, MACHINE, x, err, errlen);
 }
 
 bool moy_code_admit_elf(const uint8_t *p, size_t n) {

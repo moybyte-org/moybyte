@@ -132,13 +132,15 @@ target_compile_definitions(usermod_moy_elf INTERFACE ${MOY_ELF_DEFS})
 target_link_libraries(usermod_moy_elf INTERFACE moy_elf_loader)
 
 # The P4s run a module in RISC-V U-mode (moy_umode.h): the trap side, the
-# windows, each row's argument rule, the boot PMP layout, and the link's two
-# wraps -- the loader's executable allocation as a module's block.
+# windows, each row's argument rule, the boot PMP layout, a module run in
+# place (moy_xip.h), and the link's two wraps -- the loader's executable
+# allocation as a module's block.
 if(CONFIG_IDF_TARGET_ESP32P4)
     target_sources(usermod_moy_elf INTERFACE
         ${CMAKE_CURRENT_LIST_DIR}/moy_umode.c
         ${CMAKE_CURRENT_LIST_DIR}/moy_umode.S
         ${CMAKE_CURRENT_LIST_DIR}/moy_os_check.c
+        ${CMAKE_CURRENT_LIST_DIR}/moy_xip.c
     )
     target_compile_definitions(usermod_moy_elf INTERFACE MOY_OS_UMODE=1)
     target_link_options(usermod_moy_elf INTERFACE

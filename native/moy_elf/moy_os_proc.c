@@ -114,6 +114,9 @@ static moy_os_proc_t *proc_new(const moy_os_module_t *m, const moy_os_caps_t *ca
         p->u->lo = m->ulo;
         p->u->rx = m->urx;
         p->u->hi = m->uhi;
+        p->u->tlo = m->utlo;
+        p->u->thi = m->uthi;
+        p->u->s11 = m->us11;
         p->u->vbase = m->uvbase;
         p->hooks = u_bind(p);
     } else

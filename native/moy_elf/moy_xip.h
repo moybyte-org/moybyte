@@ -3,7 +3,8 @@
 // put the module file, its data and bss are RAM taken at its start, and its
 // code reaches that RAM through one register and a table in RAM (its GOT)
 // filled at the start. RISC-V only: the C3, which has no PSRAM to relocate a
-// module into, first.
+// module into, and the P4s, which run it in U-mode (README.md, In place on
+// the P4s).
 //
 // THE REGISTER. A module is compiled -fPIC with s11 kept from the compiler
 // (-ffixed-s11, tools/elf_cart.py), and tools/elf_xip.py rewrites every
@@ -12,9 +13,11 @@
 // rodata, far data, a GOT entry) `lw rX, -4(k+1)(s11)`, slot k of the table
 // below s11. s11 is callee-saved, so the kernel a module calls and every
 // interrupt keep it; whatever calls INTO the module sets it first
-// (moy_xip_call): its entry, its constructors, its threads' starts.
+// (moy_xip_call on a C3, moy_u_run on a P4): its entry, its constructors,
+// its threads' starts.
 //
-// THE BLOCK a start takes, internal RAM on a C3:
+// THE BLOCK a start takes, internal RAM on a C3 (PSRAM on a P4, after the
+// U-mode gate):
 //
 //     [ GOT: nslots words ][ data (the file's bytes) | bss (zeros) ]
 //                          ^ s11
@@ -43,7 +46,9 @@
 // signer's build (tools/elf_xip.py refuses a module whose relocations or
 // instructions say otherwise); a C module runs at the kernel's trust on a C3
 // and an S3, so a signed module that broke it would harm nothing its
-// signature did not already let it harm.
+// signature did not already let it harm, and in U-mode on a P4, its text a
+// window U-mode reads and executes and never writes, so one that broke it
+// would harm only its own process.
 
 #ifndef MOY_XIP_H
 #define MOY_XIP_H
@@ -67,9 +72,20 @@ typedef struct {
 } moy_xip_t;
 
 // The module file `file..file+n` read for its in-place table into *x: 0, or
-// -1 with the reason in err (no .moy.xip, a table that reaches outside the
-// module's segments, a code segment not at its address in the file).
+// -1 with the reason in err (a table that reaches outside the module's
+// segments, a code segment not at its address in the file), MOY_XIP_NONE
+// for a module that carries no .moy.xip (one a P4 relocates).
+#define MOY_XIP_NONE (-2)
 int moy_xip_parse(const uint8_t *file, size_t n, moy_xip_t *x, char *err, size_t errlen);
+
+// What the native tier admits into the code area (moy_code_admit_elf) and
+// starts in place: a module for `chip` (`machine`, moy_elf.h's MOY_ELF_EM_*)
+// whose signature verifies under the image's keys, with no consent, that
+// passes the loader's verdict and carries an in-place table its segments
+// bound, *x read from it. NULL, or the refusal (err holds the verdict's and
+// the table's).
+const char *moy_xip_admit(const uint8_t *p, size_t n, const char *chip, uint16_t machine,
+                          moy_xip_t *x, char *err, size_t errlen);
 
 // The block's bytes (the GOT, the data, the bss) and where s11 points in it.
 size_t moy_xip_block(const moy_xip_t *x, size_t *got);

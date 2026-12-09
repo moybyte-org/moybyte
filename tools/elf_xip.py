@@ -40,6 +40,14 @@ any type but RELATIVE, an instruction that writes s11 (an object built
 without -ffixed-s11: the toolchain's qsort, which calls the module's
 comparator with s11 its own), more than MAX_SLOTS slots, and an `auipc` the
 relocation does not point at.
+
+A PURE FUNCTION MAY BORROW s11. A function that writes s11 is kept when
+neither it nor any function it calls, directly and on down, refers to data
+(none of their instructions is one this pass rewrites) or calls through a
+register: the calling convention makes it give s11 back before it returns,
+and nothing between reads it (a trap saves and restores it). The toolchain's
+soft double-precision helpers (libgcc's __muldf3 on the P4, which calls
+__clzsi2) are such functions.
 """
 
 import argparse
@@ -110,24 +118,28 @@ class Elf:
     def loads(self):
         return [p for p in self.ph if p[0] == PT_LOAD]
 
-    def symbols(self, idx):
+    def symbols(self, idx, sizes=False):
+        """(name, value, section index or, with `sizes`, size, type) of each
+        symbol of the table at section `idx`."""
         s = self.sh[idx]
         strs = self.sh[s[6]]
         out = []
         for i in range(s[5] // 16):
             name, value, size, info, other, shndx = struct.unpack_from("<IIIBBH", self.b, s[4] + i * 16)
-            out.append((self._str(strs[4], name) if name else "", value, shndx, info & 0xF))
+            out.append((self._str(strs[4], name) if name else "", value,
+                        size if sizes else shndx, info & 0xF))
         return out
 
-    def function(self, addr):
-        """The name of the function `addr` lies in, from the symbol table."""
-        best = (-1, "a function")
+    def function_at(self, addr):
+        """(name, start, end) of the function `addr` lies in, from the symbol
+        table; ("a function", 0, 0) when none holds it."""
+        best = ("a function", 0, 0)
         for i, s in enumerate(self.sh):
             if s[1] == SHT_SYMTAB:
-                for name, value, _shndx, typ in self.symbols(i):
-                    if typ == 2 and best[0] < value <= addr:
-                        best = (value, name)
-        return best[1]
+                for name, value, size, typ in self.symbols(i, sizes=True):
+                    if typ == 2 and value <= addr < value + size and value >= best[1]:
+                        best = (name, value, value + size)
+        return best
 
     def relas(self):
         """(section the relocations apply to, [(offset, type, sym, addend)], symbols)"""
@@ -184,11 +196,64 @@ def writes_s11(text, base):
             break
         w = struct.unpack_from("<I", text, i)[0]
         op, rd, f3 = w & 0x7F, (w >> 7) & 31, (w >> 12) & 7
-        if rd == S11 and (op in (0x37, 0x17, 0x6F, 0x67, 0x03, 0x13, 0x33, 0x2F, 0x07, 0x53)
+        # OP-FP writes an integer register only as a compare, a conversion
+        # to an integer or a move out of the FPU; a float load never does
+        fp_int = op == 0x53 and (w >> 27) in (0x14, 0x18, 0x1C)
+        if rd == S11 and (op in (0x37, 0x17, 0x6F, 0x67, 0x03, 0x13, 0x33, 0x2F) or fp_int
                           or (op == 0x73 and f3 != 0)):
             out.append(base + i)
         i += 4
     return out
+
+
+def calls(text, base, lo, hi):
+    """The calls the code `text` (its first byte at `base`) makes between
+    `lo` and `hi`: the target of each jal or c.jal that links, None for a
+    jalr or c.jalr (a call through a register)."""
+    out = []
+    i = lo - base
+    while i + 2 <= hi - base and i + 2 <= len(text):
+        h = text[i] | text[i + 1] << 8
+        if h & 3 != 3:
+            if h & 3 == 1 and h >> 13 == 1:                 # c.jal
+                imm = (((h >> 12) & 1) << 11 | ((h >> 11) & 1) << 4 | ((h >> 9) & 3) << 8
+                       | ((h >> 8) & 1) << 10 | ((h >> 7) & 1) << 6 | ((h >> 6) & 1) << 7
+                       | ((h >> 3) & 7) << 1 | ((h >> 2) & 1) << 5)
+                out.append(base + i + _sext(imm, 12))
+            elif (h & 3 == 2 and h >> 13 == 4 and (h >> 12) & 1 and (h >> 2) & 31 == 0
+                    and (h >> 7) & 31 != 0):                # c.jalr
+                out.append(None)
+            i += 2
+            continue
+        if i + 4 > len(text):
+            break
+        w = struct.unpack_from("<I", text, i)[0]
+        if w & 0x7F == 0x6F and (w >> 7) & 31 in (1, 5):
+            imm = ((w >> 31) << 20 | ((w >> 12) & 0xFF) << 12 | ((w >> 20) & 1) << 11
+                   | ((w >> 21) & 0x3FF) << 1)
+            out.append(base + i + _sext(imm, 21))
+        elif w & 0x7F == 0x67 and (w >> 7) & 31 in (1, 5):
+            out.append(None)
+        i += 4
+    return out
+
+
+def pure(e, text, base, rewritten, at):
+    """Whether the function holding `at`, and every function it calls on
+    down, refers to no data and calls through no register."""
+    seen, todo = set(), [at]
+    while todo:
+        _name, lo, hi = e.function_at(todo.pop())
+        if hi <= lo or any(lo <= o < hi for o in rewritten):
+            return False
+        if lo in seen:
+            continue
+        seen.add(lo)
+        for to in calls(text, base, lo, hi):
+            if to is None:
+                return False
+            todo.append(to)
+    return True
 
 
 def analyse(data):
@@ -265,8 +330,14 @@ def analyse(data):
                 fixups.append((o - rw_lo, a & 0xFFFFFFFF, seg(a & 0xFFFFFFFF)))
 
     code = bytes(e.b[text[4]:text[4] + text[5]])
+    rewritten = [off for off, _w in rewrites]
+    borrows = {}
     for at in writes_s11(code, t_lo):
-        refused.append("%s writes s11 at %#x (built without -ffixed-s11)" % (e.function(at), at))
+        name, lo, _hi = e.function_at(at)
+        if lo not in borrows:
+            borrows[lo] = pure(e, code, t_lo, rewritten, at)
+        if not borrows[lo]:
+            refused.append("%s writes s11 at %#x (built without -ffixed-s11)" % (name, at))
 
     patched = []
     for off, where in rewrites:
@@ -339,6 +410,21 @@ def make(path, objcopy):
     finally:
         os.unlink(blob)
     return plan
+
+
+def plain(path, objcopy):
+    """The linked module at `path` left as an ordinary one, which a P4
+    relocates (its link's kept relocations dropped, nothing rewritten): what
+    elf_cart makes of a module `make` refuses, where the chip runs both."""
+    import subprocess
+    with open(path, "rb") as f:
+        e = Elf(f.read())
+    kept = sorted({name for _s, name, _r, _y in e.relas()})
+    if kept:
+        p = subprocess.run([objcopy] + ["--remove-relocations=" + n for n in kept] + [path],
+                           capture_output=True, text=True)
+        if p.returncode != 0:
+            raise XipError(p.stderr.strip())
 
 
 def report(plan):
