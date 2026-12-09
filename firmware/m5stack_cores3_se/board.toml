@@ -319,6 +319,10 @@ headroom_floor_kib = 0
 # one-slot table leaves (#111), rounded to 256 KiB, as on the T-Deck, whose
 # table this board shares.
 code_kib = 1536
+# LittleFS never grows into the area's last half megabyte (owner,
+# 2026-12-09): installed code keeps that room however full the store gets,
+# and a store that would need it answers the store-full notice.
+code_floor_kib = 512
 
 [installer]
 # The installer in the factory partition (#111, native/moy_installer): built

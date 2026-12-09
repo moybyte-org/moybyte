@@ -34,14 +34,18 @@
 // (MOY_MEDIA_PCM_FRAMES): above the bulk work beside it on core 0 (the http
 // worker's TLS, a USB disk, the C6's transmit, the mic), below the flush.
 #define MOY_MEDIA_PRIO 7
-#define MOYCORE_SVC_STACK 12288u
 #define MOYCORE_SVC_PRIO 2
 #if defined(MOY_ON_BOARD) && !defined(MOY_HAS_PSRAM)
+// a Lua service's on a board without PSRAM (the C3 Zero), where its stack is
+// internal SRAM: Moy Mesh's deepest after its start (its node key made) is
+// under 3 KB of it
+#define MOYCORE_SVC_STACK 8192u
 // a shell runner's on a board without PSRAM (the C3 Zero), the SSH face's
 // size there (native/moy_tty/moy_tty_sys.c, FACE_STACK): a job's runner and
 // its arena are internal SRAM (what a face used of it: #41)
 #define MOY_SH_RUN_STACK (12u * 1024u)
 #else
+#define MOYCORE_SVC_STACK 12288u
 #define MOY_SH_RUN_STACK (24u * 1024u)      // a shell runner's (the SSH face's task's)
 #endif
 #ifndef MOY_PAKE_STACK

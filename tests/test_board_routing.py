@@ -1082,9 +1082,12 @@ def test_moycore_hardware_learned_constraints_pinned():
         "the boot-time floor drop must reach moycore by name"
     # 2) every vendored Lua source carries the in-source -O2 pragma (usermods
     #    compile at -Os, which halved the VM -- the #77 moy_gfx lesson; cmake
-    #    source-file properties never reach the linked objects).
+    #    source-file properties never reach the linked objects). lrom.c is
+    #    Moybyte's own and runs at an install and a state's making, with no
+    #    dispatch loop: it keeps the port's -Os (MODIFICATIONS.md, item 7).
     missing = [q.name for q in sorted(lua_dir.glob("*.c"))
-               if "#pragma GCC optimize" not in q.read_text(encoding="utf-8")]
+               if q.name != "lrom.c"
+               and "#pragma GCC optimize" not in q.read_text(encoding="utf-8")]
     assert missing == [], "vendored lua sources missing the -O2 pragma: %s" % missing
     # 3) MP exceptions never longjmp through Lua frames: the trampoline's call
     #    into Python is nlr-protected.

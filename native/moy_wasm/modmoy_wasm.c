@@ -764,7 +764,7 @@ static int aot_place(const char *path, bool write, const uint8_t **p, size_t *n)
         int32_t at;
         for (;;) {
             int gated = moy_vol_gate_enter(path);
-            at = moy_code_put_file(MOY_CODE_KIND_AOT, key, key_n, af.sig, path);
+            at = moy_code_put_file(MOY_CODE_KIND_AOT, key, key_n, af.sig, path, NULL, 0);
             moy_vol_gate_leave(gated);
             if (at != -MOY_ENOSPC || !moy_code_evict()) {
                 break;

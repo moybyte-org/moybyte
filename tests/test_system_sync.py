@@ -91,12 +91,13 @@ def test_every_key_has_its_class_and_an_unknown_one_is_local(key, cls):
 
 def test_a_board_with_no_screen_takes_its_services_switches_from_its_page():
     """A Zero's page is its only screen (owner, 2026-12-04): which of its
-    services run crosses as a PORTABLE key there, and nowhere else."""
-    assert moy_sync.HEADLESS_KEYS == {"service_run": dict}
+    services run, and whether SSH serves, cross as PORTABLE keys there, and
+    nowhere else."""
+    assert moy_sync.HEADLESS_KEYS == {"service_run": dict, "ssh": bool}
     for key in moy_sync.HEADLESS_KEYS:
         assert moy_sync.key_class(key) == BOARD
         assert moy_sync.key_class(key, headless=True) == PORTABLE
-    for key in ("ssh", "ota_channel", "ntp_server", "setup"):
+    for key in ("ota_channel", "ntp_server", "setup"):
         assert moy_sync.key_class(key, headless=True) == BOARD
     for key in ("consent", "volume", "never_heard_of_it"):
         assert moy_sync.key_class(key, headless=True) == PORTABLE, "a Zero keeps the rest"

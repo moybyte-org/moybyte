@@ -11,7 +11,8 @@
 // window's `moybyte.on(name, fn)` among them, the sender the app's own.
 //
 // The board's 'H' also says the RAM it gives its services (moy_svc_web_budget,
-// which the page's scheduler reads to say why a service runs here), and
+// which the page's scheduler reads to say why a service runs here) and its
+// report of its RAM (moy_svc_web_report: Settings' Services), and
 // the served apps' prefs rows cross both ways ('P', moy_svc_prefs.c).
 //
 // A dropped socket is never silent: its stand-ins end with it, so a send
@@ -30,6 +31,7 @@
 #include "moy_evq.h"
 #include "moy_kmem.h"
 #include "moy_link.h"
+#include "moy_live.h"           // MOY_LIVE_REPORT
 #include "moy_log.h"
 
 #define APPS 4
@@ -40,6 +42,7 @@ static struct {
     int told;                           // "board" [1] said since the socket opened
     int budget;                         // the board's 'H' named its services' budget
     uint32_t kib, free_kib;             // ...the KiB it gives them, and free
+    char report[MOY_LIVE_REPORT + 1];   // the board's report of its RAM, "" none
     uint32_t up, down, dropped;
 } W;
 
@@ -122,9 +125,20 @@ static size_t budget_is(const char *s, size_t n) {
     return (size_t)(end - s) + 1;
 }
 
+// The 'H' report after the head: up to its ';', its length with the ';'.
+static size_t report_is(const char *s, size_t n) {
+    const char *end = memchr(s, ';', n);
+    size_t k = end != NULL ? (size_t)(end - s) : 0u;
+    k = k < MOY_LIVE_REPORT ? k : MOY_LIVE_REPORT;
+    memcpy(W.report, s, k);
+    W.report[k] = 0;
+    return end != NULL ? (size_t)(end - s) + 1 : 0u;
+}
+
 void moy_svc_web_give(const uint8_t *p, size_t n) {
     if (n >= 2 && p[1] == 'H') {
         size_t h = budget_is((const char *)p + 2, n - 2);
+        h += report_is((const char *)p + 2 + h, n - 2 - h);
         apps_are((const char *)p + 2 + h, n - 2 - h);
         const char *apps[APPS];
         moy_svc_prefs_baseline(apps, served_now(apps));
@@ -164,6 +178,7 @@ void moy_svc_web_socket(int on) {
         return;
     }
     W.budget = 0;
+    W.report[0] = 0;
     for (int i = 0; i < APPS; i++) {
         end_standin(i);
     }
@@ -241,6 +256,13 @@ size_t moy_svc_web_served(char *out, size_t cap) {
         memcpy(out + n, W.app[i], an);
         n += an;
     }
+    return n;
+}
+
+size_t moy_svc_web_report(char *out, size_t cap) {
+    size_t n = strlen(W.report);
+    n = n < cap ? n : cap;
+    memcpy(out, W.report, n);
     return n;
 }
 

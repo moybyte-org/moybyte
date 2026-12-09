@@ -1633,10 +1633,14 @@ for `autostart` (the console's rule; the switch crosses to the board,
 `moy_sync.HEADLESS_KEYS`, and starts or stops it at once), and only where it fits the RAM the board gives its services
 (board.toml's `[services] ram_kib`, every service's state summed): what
 the app needs is its manifest's `service_kib`, else a service's start
-(40 KB). One that does not fit is refused with the reason and runs in the
-page while a window has it open, as on a board that runs none; the page
-says so where it is the budget (`scheduler.board_reason`, at Get Carts'
-install and at the service's start). The app's prefs rows cross between the
+(40 KB); a board without PSRAM also keeps a page's share of its internal
+heap free (`[services] floor_kib`, `native/moycore/moycore_svc.h`'s THE
+FLOOR). One that does not fit is refused, "Can't start <app>: not enough
+memory", and runs in the page while a window has it open, as on a board
+that runs none; the page tells the person once, opening Settings ▸
+Services, where each service and the board's SSH server show the RAM they
+take and the person chooses what to turn off (`scheduler.board_reason`,
+`tell_refused`; owner, 2026-12-09). The app's prefs rows cross between the
 board's rows and the page's both ways (`native/moy_net/moy_svc_prefs.c`),
 each row ahead of the messages sent after it, so a window reads what its
 service wrote; at a session's start the board's rows win. A service that

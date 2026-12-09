@@ -234,6 +234,11 @@ headroom_floor_kib = 0
 # the cache's 16 MB window.
 code_kib = 1536
 
+# LittleFS never grows into the area's last half megabyte (owner,
+# 2026-12-09): installed code keeps that room however full the store gets,
+# and a store that would need it answers the store-full notice.
+code_floor_kib = 512
+
 [serial]
 # Read by tools/push_cart.py. THE LINE STATE AT OPEN IS BOARD-SPECIFIC AND
 # LOAD-BEARING. This is the P4's own USB-Serial/JTAG (303a:1001), the

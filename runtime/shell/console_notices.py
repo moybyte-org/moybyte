@@ -381,6 +381,11 @@ class Notices:
         self._note_pressed = getattr(mp, "chrome_note_pressed", None)
         self._front_live = getattr(mp, "front_live", None)
 
+    def note_rect(self):
+        """The notification banner's card (x, y, w, h) in canvas pixels
+        where it last drew, where a tap opens it; None with none up."""
+        return self.ws._note_rect
+
     def note_pressed(self):
         """The console's frame starts: a press on the banner over a run the
         kernel drives gave it the frame (moy_chrome.h), and the banner's

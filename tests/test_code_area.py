@@ -180,6 +180,53 @@ print("PUT", one, os.statvfs("/kv")[2])
     assert got["PUT"] == "%d 4095" % (4095 * 4096)  # the sector still takes an extent
 
 
+def test_littlefs_never_grows_into_the_floor(tmp_path):
+    """THE FLOOR (moy_code.h): the area's last `code_floor_kib` stays code's
+    however full the store gets. A store that would need it answers NOSPC,
+    its size is what LittleFS may reach, and an extent still goes down in
+    the floor."""
+    out = _run(tmp_path, '''
+import moy_store, moy_code, os, vfs
+print("FLOOR0", moy_code.floor())
+moy_code.floor(64)                         # 16 sectors of a 96-sector area
+moy_store.kvol_load(None, 4000)
+vfs.mount(moy_store.KVfs(), "/kv")
+print("SIZE", os.statvfs("/kv")[2])
+blob = bytes(4096 * 2)
+try:
+    i = 0
+    while True:
+        with open("/kv/f%d" % i, "wb") as f:
+            f.write(blob)
+        i += 1
+except OSError as e:
+    print("NOSPC", e.args[0])
+print("LFS", moy_store.kvol()[2], os.statvfs("/kv")[2])
+print("AREA", moy_code.area())
+at = moy_code.put(moy_code.PYTHON, "code", 1, bytes(15 * 4096 - 256))
+print("PUT", at, os.statvfs("/kv")[2])
+print("SAME", all(open("/kv/f%d" % k, "rb").read() == blob for k in range(i)))
+''')
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert got["FLOOR0"] == "4096"                  # none set: the area's last sector
+    assert got["SIZE"] == "4080"                    # every block short of the floor
+    assert got["NOSPC"] == "28"
+    assert got["LFS"] == "4080 4080"
+    assert got["AREA"] == "(%d, %d)" % (4080 * 4096, 4096 * 4096)
+    assert got["PUT"] == "%d 4080" % (4081 * 4096)  # the floor still takes code
+    assert got["SAME"] == "True"
+
+
+def test_every_area_keeps_a_floor_within_its_first_room():
+    """Every board with a code area declares the room LittleFS never grows
+    into (owner, 2026-12-09: 160 KiB on the C3, 512 KiB on the consoles),
+    no more than the area it formats with."""
+    for b in (b for b in _boards() if board_config.code_kib(b)):
+        floor = board_config.code_floor_kib(b)
+        assert 0 < floor <= board_config.code_kib(b), b
+        assert floor == (160 if board_config.load(b)["board"].get("tier") == "headless" else 512), b
+
+
 def test_an_area_of_its_own_follows_the_store_and_is_never_littlefs(tmp_path):
     """A table's "code" partition (the 32 MB Waveshare P4's) is the area
     whole: its offsets run on past the store's blocks, LittleFS formats its
@@ -431,16 +478,22 @@ def _boards():
 def test_every_board_with_an_area_reads_its_code_in_place():
     """A board's area is worth its flash only if the code in it runs where it
     lies: MicroPython reads an .mpy in place only with MICROPY_VFS_ROM, and
-    without it every compiled cart is copied into RAM with no word said. And
-    the area's first room leaves LittleFS most of its partition, where it is
-    the store's tail; an area of its own takes no code_kib."""
+    without it every compiled cart is copied into RAM with no word said. A
+    headless board runs no Python cart, and its area holds its apps'
+    services' Lua chunks alone (device/zero_svc.py, THE CODE AREA), which
+    take Lua's VM and no VFS_ROM. And the area's first room leaves LittleFS
+    most of its partition, where it is the store's tail; an area of its own
+    takes no code_kib."""
     with_area = [b for b in _boards() if board_config.code_area(b)]
     assert with_area, "no board declares a code area"
     assert any(board_config.code_partition(b) for b in with_area)
     for b in with_area:
         hdrs = list(b.glob("boards/*/mpconfigboard.h"))
         assert hdrs, b
-        for h in hdrs:
+        headless = board_config.load(b)["board"].get("tier") == "headless"
+        if headless:
+            assert "moy_lua" in board_config.native_modules(b), b
+        for h in hdrs if not headless else ():
             assert re.search(r"#define\s+MICROPY_VFS_ROM\s+\(1\)", h.read_text()), h
         if board_config.code_partition(b):
             # the kernel takes the partition whole and formats the store to its
@@ -454,6 +507,19 @@ def test_every_board_with_an_area_reads_its_code_in_place():
             continue
         for c in b.glob("boards/*/partitions*.csv"):
             assert board_config.code_kib(b) * 1024 * 2 < _store_bytes(c), c
+
+
+def test_an_image_takes_its_lua_key_from_the_environment():
+    """MOY_CODE_LUA_PUB, the key a Lua extent verifies under, is the 32 bytes
+    $MOYBYTE_CODE_LUA_PUB names in hex; unset, an image has none, and
+    anything but 32 bytes of hex fails the build."""
+    pub = "c493a485e070ca161759387c5402efbbdfcdb8995ffae328f65eea2b3eea1439"
+    got = board_config.lua_pub_define({board_config.LUA_PUB_ENV: pub})
+    assert got.split(",")[:2] == ["0xc4", "0x93"] and len(got.split(",")) == 32
+    assert board_config.lua_pub_define({}) is None
+    for bad in (pub[:-2], pub + "00", "zz" * 32):
+        with pytest.raises(ValueError):
+            board_config.lua_pub_define({board_config.LUA_PUB_ENV: bad})
 
 
 def _store_bytes(csv):
@@ -795,6 +861,242 @@ moycore.close()
     assert ["HELD", "[True]"] in got                # the loader's pointers keep it
     assert [v for k, v in got if k == "BAD"] == ["moycore: no installed chunk there"] * 3
     assert ["TEXT", "True"] in got                  # the same bytes as text: refused
+
+
+def test_a_service_runs_its_installed_chunks_in_place(tmp_path):
+    """A Zero's service whose scripts carry their signed chunks beside them
+    (device/zero_svc.py, THE CODE AREA) runs them from the code area: the
+    first start writes each into an extent, a later one finds it there, and
+    moycore.svc_start takes the offsets where it takes texts, loading each
+    chunk where it lies. An offset that holds no Lua chunk is refused; a
+    script with no chunk, or one the image's key does not sign, is read as
+    its text."""
+    from test_lua_fixed import build
+    exe = build()
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "shared.lua").write_text("BASE = 40\n")
+    (app / "svc.lua").write_text("moybyte.exit(BASE + 2)\n")
+    (app / "plain.lua").write_text("BASE = 7\n")
+    for name in ("shared", "svc"):
+        chunk = tmp_path / (name + ".raw")
+        subprocess.run([exe, "dump", str(app / (name + ".lua")), str(chunk)], check=True)
+        (app / (name + ".luac")).write_bytes(_signed(chunk.read_bytes()))
+    (app / "plain.luac").write_bytes(_signed(b"not this key", b"a key this console does not hold"))
+    out = _run(tmp_path, '''
+import moy_store, moy_code, moycore, vfs, os, sys
+moy_store.kvol_load(None, 4000)
+vfs.mount(moy_store.KVfs(), "/kv")
+os.mkdir("/kv/app")
+for name in %r:
+    with open(%r + "/" + name, "rb") as f:
+        data = f.read()
+    with open("/kv/app/" + name, "wb") as f:
+        f.write(data)
+sys.path.insert(0, %r)
+import zero_svc
+m = {"id": "t.area", "main": "main.lua", "sources": ["shared.lua", "main.lua"]}
+got = zero_svc.chunks("/kv/app", m, "svc.lua")
+print("KINDS", [type(s).__name__ for s, _n in got], [n for _s, n in got])
+print("AGAIN", zero_svc.chunks("/kv/app", m, "svc.lua") == got)
+print("ENT", sorted(e[3] for e in moy_code.entries()))
+print("IMAGE", [moy_code.image(s) for s, _n in got])
+def run(src):
+    h = moycore.svc_start(9, "t.area", src)
+    for _ in range(4):
+        moycore.svc_step()
+    i = moycore.svc_info(h)
+    moycore.svc_reap(h)
+    return i[0], i[1], i[5]
+print("RUN", run(got))
+print("HELD", sorted(e[6] for e in moy_code.entries()))
+plain = zero_svc.chunks("/kv/app", {"sources": ["plain.lua"]}, "svc.lua")
+print("PLAIN", type(plain[0][0]).__name__, run(plain)[1])
+for bad in (got[0][0] + 4096, 12345):
+    try:
+        moycore.svc_start(9, "t.bad", [(bad, None)])
+        print("BAD", "started")
+    except ValueError as e:
+        print("BAD", e)
+''' % (sorted(p.name for p in app.iterdir()), str(app), str(ROOT / "device")))
+    got = [ln.split(" ", 1) for ln in out]
+    assert ["KINDS", "['int', 'int'] ['@shared.lua', None]"] in got
+    assert ["AGAIN", "True"] in got                 # found, not written again
+    assert ["ENT", "['t.area/shared.lua', 't.area/svc.lua']"] in got
+    assert ["IMAGE", "[1, 1]"] in got               # each with its image beside it
+    assert ["RUN", "(4, 42, '')"] in got            # exited, its code 40 + 2
+    assert ["HELD", "[True, True]"] in got
+    assert ["PLAIN", "str 9"] in got                # plain.luac refused: its text ran
+    assert [v for k, v in got if k == "BAD"] == ["moycore: no installed chunk there"] * 2
+
+
+def test_a_services_images_share_strings_and_hold_only_beside_the_ones_before(tmp_path):
+    """A service's scripts' images are built in its load order, each after
+    the images before it (zero_svc's `after`), and refer to their copy of a
+    string both have: both are held. Built after any other images than those
+    of the scripts before it now, or after one that is gone or rewritten, an
+    image is STALE (image() -1), and the next start writes it again."""
+    from test_lua_fixed import build
+    exe = build()
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "shared.lua").write_text("BASE = 40 NAME = 'shared name' function f() return 'end' end\n")
+    (app / "svc.lua").write_text("moybyte.exit(BASE + #NAME - 9 + #f() - 3)\n"
+                                 "local _ = {'shared name', 'end', 'BASE'}\n")
+    (app / "shared2.lua").write_text("BASE = 40 NAME = 'shared name' function f() return 'end' end X = 1\n")
+    for name in ("shared", "svc", "shared2"):
+        chunk = tmp_path / (name + ".raw")
+        subprocess.run([exe, "dump", str(app / (name + ".lua")), str(chunk)], check=True)
+        (app / (name + ".luac")).write_bytes(_signed(chunk.read_bytes()))
+    out = _run(tmp_path, '''
+import moy_store, moy_code, moycore, vfs, os, sys
+moy_store.kvol_load(None, 4000)
+vfs.mount(moy_store.KVfs(), "/kv")
+os.mkdir("/kv/app")
+for name in ("shared.lua", "shared.luac", "svc.lua", "svc.luac"):
+    with open(%r + "/" + name, "rb") as f:
+        data = f.read()
+    with open("/kv/app/" + name, "wb") as f:
+        f.write(data)
+sys.path.insert(0, %r)
+import zero_svc
+m = {"id": "t.share", "main": "main.lua", "sources": ["shared.lua", "main.lua"]}
+def run(src):
+    h = moycore.svc_start(9, "t.share", src)
+    for _ in range(4):
+        moycore.svc_step()
+    i = moycore.svc_info(h)
+    moycore.svc_reap(h)
+    return i[0], i[1], i[5]
+def ats():
+    return [s for s, _n in zero_svc.chunks("/kv/app", m, "svc.lua")]
+a, b = ats()
+print("IMAGE", moy_code.image(a), moy_code.image(b), moy_code.image(a, []), moy_code.image(b, [a]))
+print("OTHER", moy_code.image(b, []), moy_code.image(b, [b]))
+print("RUN", run(zero_svc.chunks("/kv/app", m, "svc.lua")))
+print("AGAIN", ats() == [a, b])
+moy_code.drop(a)
+print("GONE", moy_code.image(b))
+a2, b2 = ats()
+print("WRITTEN", a2 != a, b2 != b, moy_code.image(a2), moy_code.image(b2, [a2]))
+with open(%r + "/shared2.luac", "rb") as f:
+    data = f.read()
+with open("/kv/app/shared.luac", "wb") as f:
+    f.write(data)
+a3, b3 = ats()
+print("REWRITTEN", a3 != a2, b3 != b2, moy_code.image(a3), moy_code.image(b3, [a3]))
+print("ENT", sorted(e[3] for e in moy_code.entries()))
+print("RUN2", run(zero_svc.chunks("/kv/app", m, "svc.lua")))
+''' % (str(app), str(ROOT / "device"), str(app)))
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert got["IMAGE"] == "1 1 1 1", out
+    assert got["OTHER"] == "-1 -1"                  # built after shared.lua's image
+    assert got["RUN"] == "(4, 42, '')"
+    assert got["AGAIN"] == "True"                   # found, not written again
+    assert got["GONE"] == "-1"                      # the one it was built after: dropped
+    assert got["WRITTEN"] == "True True 1 1"
+    assert got["REWRITTEN"] == "True True 1 1"      # shared.luac changed: both written again
+    assert got["ENT"] == "['t.share/shared.lua', 't.share/svc.lua']"
+    assert got["RUN2"] == "(4, 42, '')"
+
+
+MESH = ROOT / "tests" / "fixtures" / "apps" / "moymesh.moy"
+
+
+def test_moy_mesh_runs_from_its_images_inside_the_c3s_budget(tmp_path):
+    """Moy Mesh's service, its two scripts installed with their signed
+    chunks, run by the Zero's services host on the boards' object model
+    (32-bit): the writer builds each chunk's image, service.lua's after
+    mesh.lua's, so the two share their strings and the service's state holds
+    both and runs them with their functions where they lie. Its state stays
+    under the C3's whole budget (board.toml's [services] ram_kib), where the
+    chunks loaded in place do not fit it, and under what it takes with each
+    image built alone, when only the first is held. (Its heap between
+    collections is mostly garbage, so the most it held is what compares;
+    tests/test_lua_fixed.py's harness reads the live heap after a full
+    collection.)"""
+    import shutil
+    from test_lua_fixed import build
+    exe = build()
+    app = tmp_path / "moymesh.moy"
+    shutil.copytree(MESH, app)
+    for name in ("mesh", "service"):
+        chunk = tmp_path / (name + ".raw")
+        subprocess.run([exe, "dump", str(app / (name + ".lua")), str(chunk)], check=True)
+        (app / (name + ".luac")).write_bytes(_signed(chunk.read_bytes()))
+    budget = board_config.load(ROOT / "firmware" / "esp32c3_zero")["services"]["ram_kib"] * 1024
+    floor = board_config.code_floor_kib(ROOT / "firmware" / "esp32c3_zero") * 1024
+    body = '''
+import moy_store, moy_code, vfs, os, sys, json
+moy_store.kvol_load(None, 4000)
+vfs.mount(moy_store.KVfs(), "/kv")
+os.mkdir("/kv/carts")
+os.mkdir("/kv/carts/moymesh.moy")
+for name in %r:
+    with open(%r + "/" + name, "rb") as f:
+        data = f.read()
+    if name == "manifest.json":
+        m = json.loads(data)
+        m["moybyte"]["permissions"].append("autostart")
+        data = json.dumps(m)
+    with open("/kv/carts/moymesh.moy/" + name, "wb") as f:
+        f.write(data)
+sys.path.insert(0, %r)
+import zero_svc
+zero_svc.MAX_AFTER = %d
+s = zero_svc.Services("/kv/carts")
+print("BOOT", s.boot())
+most = 0
+for k in range(2000):
+    s.turn()
+    most = max(most, s.info()[0][3])
+print("INFO", s.info()[0][:3], most, s.info()[0][3])
+print("IMAGE", sorted((e[3], moy_code.image(e[0])) for e in moy_code.entries()))
+print("BYTES", sum(e[1] for e in moy_code.entries()))
+print("EACH", [(e[3], e[1]) for e in moy_code.entries()])
+'''
+    runs = {}
+    for after in (3, 0):
+        out = _run(tmp_path, body % (sorted(p.name for p in app.iterdir()), str(app),
+                                     str(ROOT / "device"), after))
+        got = dict(ln.split(" ", 1) for ln in out if " " in ln)
+        assert got["BOOT"] == "['moymesh']"
+        info, most, now = got["INFO"].rsplit(" ", 2)
+        assert info == "('moymesh', 2, 2)", out    # running, its two scripts loaded
+        assert got["IMAGE"] == "[('moymesh/mesh.lua', 1), ('moymesh/service.lua', 1)]"
+        runs[after] = int(most), int(now)
+        # its scripts with their images, and an update of them beside them
+        # until the reset, fit the C3's floor (board.toml's code_floor_kib)
+        assert 2 * int(got["BYTES"]) <= floor, (got["BYTES"], floor, got["EACH"])
+    print("MESH two images (most, now):", runs[3], "each alone:", runs[0], "bytes:", got["BYTES"])
+    assert runs[3][0] < budget, (runs, budget)
+    assert runs[3][0] < runs[0][0], runs           # its most: nothing of mesh.lua undumped
+
+
+def test_an_area_with_no_room_for_an_image_holds_the_chunk_alone(tmp_path):
+    """An area that fits a chunk but not its image beside it (one LittleFS
+    grew over) holds the chunk alone, which loads as a chunk: no image, and
+    nothing a later start writes again."""
+    from test_lua_fixed import build
+    exe = build()
+    chunk = tmp_path / "service.raw"
+    subprocess.run([exe, "dump", str(MESH / "service.lua"), str(chunk)], check=True)
+    signed = _signed(chunk.read_bytes())
+    out = _run(tmp_path, '''
+import moy_store, moy_code
+for blocks in (4000, 4090):
+    moy_store.kvol_load(None, blocks)
+    lo, hi = moy_code.area()
+    at = moy_code.put(moy_code.LUA, "s", 1, %r)
+    e = [x for x in moy_code.entries() if x[0] == at][0]
+    print("AREA%%d" %% blocks, hi - lo, e[1], moy_code.image(at), len(moy_code.chunk(at)))
+''' % (signed,))
+    got = dict(ln.split(" ", 1) for ln in out)
+    room, size, image, n = (int(v) for v in got["AREA4000"].split())
+    assert image == 1 and n == len(signed) - 64
+    small, alone, image, n = (int(v) for v in got["AREA4090"].split())
+    assert small < size                     # no room for the image ...
+    assert image == 0 and alone < size and n == len(signed) - 64  # ... the chunk alone
 
 
 def test_a_host_runs_a_copys_cart_from_its_source(tmp_path):

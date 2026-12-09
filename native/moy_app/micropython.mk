@@ -3,7 +3,7 @@
 # and settings rows, so it builds beside it, and reads native/moy_input's
 # pointer type. It also builds native/moy_store's user-files layer and its
 # module `moy_ufiles` (moy_ufiles.h): the files role's server, which an image
-# that denies this module (the Zero) carries none of. The layer reads covers
+# that denies this module carries none of. The layer reads covers
 # with native/moy_png and writes pictures with the port's `deflate` compressor.
 # A Lua app's role names (moy_app_lua.c) build against native/moy_lua's
 # headers, and to nothing in an image without them.

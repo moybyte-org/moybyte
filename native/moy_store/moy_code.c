@@ -22,6 +22,13 @@
 // How far LittleFS grows past what it asked for, at least: one growth is a
 // superblock commit, and a store being filled asks again every block.
 #define GROW_STEP 64u                       // blocks
+// THE FLOOR (moy_code.h): the bytes at the partition's end LittleFS never
+// grows into, board.toml's [store] code_floor_kib; the unix port's medium
+// sets its own (moy_code.floor). Never less than the area's last sector.
+#ifndef MOY_CODE_FLOOR_KIB
+#define MOY_CODE_FLOOR_KIB 0
+#endif
+static uint32_t s_floor = MOY_CODE_FLOOR_KIB * 1024u;
 #define MOY_ENOENT 2
 #define MOY_EACCES 13
 
@@ -49,6 +56,29 @@ int32_t moy_crypto_ed25519_verify(const void *pub, size_t pn, const void *p, siz
 // The compiled tier's admission (modmoy_wasm.c), where the image has the tier.
 #pragma weak moy_code_admit_aot
 
+// A Lua chunk's image (native/moy_lua/lua/lrom.h): its functions whole in
+// the extent beside the chunk, where the image has the Lua VM.
+#if __has_include("lrom.h")
+#include "lrom.h"
+#else
+typedef int (*lua_RomRead)(void *ud, void *buf, size_t n);
+typedef int (*lua_RomWrite)(void *ud, size_t off, const void *p, size_t n);
+size_t lua_romsize(lua_RomRead read, void *ud, size_t n, const void *const *after, int nafter);
+int lua_rombuild(const void *chunk, size_t n, const void *at, size_t size, const void *const *after, int nafter, lua_RomWrite write, void *ud);
+size_t lua_romcheck(const void *img, size_t room);
+int lua_romafter(const void *img, const void **after);
+int lua_romfits(const void *img, const void *const *after, int n);
+#endif
+#pragma weak lua_romsize
+#pragma weak lua_rombuild
+#pragma weak lua_romcheck
+#pragma weak lua_romafter
+#pragma weak lua_romfits
+#ifdef LUAI_MAXROM
+_Static_assert(MOY_CODE_AFTER == LUAI_MAXROM - 1, "moy_code.h's MOY_CODE_AFTER is lrom.h's");
+#endif
+#define IMAGED 1u                           // a Lua extent's `pad`: its image was tried
+
 static uint32_t s_pins[MOY_CODE_PINS];      // the pinned extents' offsets, 0 free
 // Every extent pinned since the reset: MicroPython's loader interns a name it
 // reads from mapped bytes in place, and a long constant becomes a str over
@@ -65,6 +95,12 @@ typedef struct {
     const uint8_t *base;                    // offset `org` through the cache
     uint32_t org;
 } area_t;
+
+// The lowest offset LittleFS may reach: the floor's start.
+static uint32_t cap_of(const area_t *a) {
+    uint32_t floor = s_floor < MOY_CODE_SECTOR ? MOY_CODE_SECTOR : s_floor;
+    return a->hi > floor ? a->hi - floor : 0u;
+}
 
 // The area past the store's LittleFS, or the "code" partition whole where
 // the table has one (moy_code.h, OR A PARTITION OF ITS OWN).
@@ -220,8 +256,9 @@ typedef struct {
     uint32_t want;                          // bytes
     uint32_t top;                           // the run below the next held extent starts here
     uint32_t best;                          // the highest run that fits: its end, 0 none
-    uint32_t held;                          // bytes held, for the size
+    uint32_t held;                          // bytes held below `cap`, for the size
     uint32_t bottom;                        // the lowest held extent's offset
+    uint32_t cap;                           // the floor's start (cap_of)
 } fit_t;
 
 static int fit_step(void *ctx, const moy_code_ext_t *x) {
@@ -233,7 +270,9 @@ static int fit_step(void *ctx, const moy_code_ext_t *x) {
         f->bottom = x->at;
     }
     f->top = x->at + x->head->sectors * MOY_CODE_SECTOR;
-    f->held += x->head->sectors * MOY_CODE_SECTOR;
+    if (x->at < f->cap) {
+        f->held += (f->top < f->cap ? f->top : f->cap) - x->at;
+    }
     return 0;
 }
 
@@ -242,6 +281,7 @@ static void fit(const area_t *a, fit_t *f) {
     f->best = 0;
     f->held = 0;
     f->bottom = 0;
+    f->cap = cap_of(a);
     walk(a, fit_step, f);
     if (a->hi - f->top >= f->want) {
         f->best = a->hi;
@@ -251,8 +291,163 @@ static void fit(const area_t *a, fit_t *f) {
     }
 }
 
-// A payload's source: programs its `n` bytes at `at`, 0 or a negative errno.
+// A payload's source: programs its `n` bytes at `at`, 0 or a negative errno;
+// `read` hands its next `n` bytes over (0 when it did), and `rewind` goes
+// back to its first (a Lua chunk is read once to measure its image).
 typedef int (*fill_fn)(void *ctx, uint32_t at, uint32_t n);
+typedef struct {
+    fill_fn fill;
+    int (*read)(void *ctx, void *buf, size_t n);
+    int (*rewind)(void *ctx);
+    void *ctx;
+} src_t;
+
+// Where a Lua extent's image starts after its payload's `n` bytes.
+static uint32_t image_at(uint32_t n) {
+    return MOY_CODE_PAYLOAD + ((n + 7u) & ~7u);
+}
+
+// The image's bytes programmed at the partition's offset `base`, a page at a
+// time: the build writes them in order, and its header last.
+typedef struct {
+    uint32_t base;
+    uint32_t at, n;                         // the page buffered: its image offset, bytes
+    int bad;
+    uint8_t page[256];
+} img_out_t;
+
+static void img_flush(img_out_t *o) {
+    if (o->n > 0 && !o->bad && moy_kvol_prog(o->base + o->at, o->page, o->n) != 0) {
+        o->bad = 1;
+    }
+    o->at += o->n;
+    o->n = 0;
+}
+
+static int img_write(void *ud, size_t off, const void *p, size_t n) {
+    img_out_t *o = ud;
+    const uint8_t *b = p;
+    if (off != o->at + o->n) {
+        img_flush(o);
+        o->at = (uint32_t)off;
+    }
+    while (n > 0 && !o->bad) {
+        size_t k = sizeof(o->page) - o->n < n ? sizeof(o->page) - o->n : n;
+        memcpy(o->page + o->n, b, k);
+        o->n += (uint32_t)k;
+        b += k;
+        n -= k;
+        if (o->n == sizeof(o->page)) {
+            img_flush(o);
+        }
+    }
+    return o->bad;
+}
+
+// The image of the Lua chunk an extent's payload holds (its `n` bytes, the
+// signature's after them), built after the images `after[0..nafter)`: its
+// size measured from the source, 0 for none.
+static size_t lua_image_size(const src_t *src, size_t n, const void *const *after, int nafter) {
+    if (lua_romsize == NULL || n <= MOY_CODE_SIG_N) {
+        return 0;
+    }
+    size_t size = lua_romsize(src->read, src->ctx, n - MOY_CODE_SIG_N, after, nafter);
+    return src->rewind(src->ctx) == 0 ? size : 0;
+}
+
+typedef struct {
+    const area_t *a;
+    const uint8_t *want;
+    uint32_t at;
+} image_find_t;
+
+static int image_find_step(void *ctx, const moy_code_ext_t *x) {
+    image_find_t *f = ctx;
+    if (x->head->kind == MOY_CODE_KIND_LUA && at_map(f->a, x->at) + image_at(x->head->size) == f->want) {
+        f->at = x->at;
+        return 1;
+    }
+    return 0;
+}
+
+// The extent whose image lies at `p`, or 0.
+static uint32_t extent_of_image(const area_t *a, const void *p) {
+    image_find_t f = { a, p, 0 };
+    walk(a, image_find_step, &f);
+    return f.at;
+}
+
+static int image_of(const area_t *a, uint32_t at, const uint32_t *after, int nafter,
+                    const void **img, uint32_t *uses, int *nuses, int depth);
+
+// The images of the extents `after[0..nafter)` that have one which holds
+// (image_of), in order, into `img` and their extents into `ext`: how many.
+static int images_after(const area_t *a, const uint32_t *after, int nafter, const void **img,
+                        uint32_t *ext, int depth) {
+    int n = 0;
+    for (int i = 0; i < nafter && n < MOY_CODE_AFTER; i++) {
+        uint32_t uses[MOY_CODE_AFTER];
+        int nuses;
+        if (image_of(a, after[i], NULL, 0, &img[n], uses, &nuses, depth + 1) == MOY_CODE_IMAGE_OK) {
+            ext[n++] = after[i];
+        }
+    }
+    return n;
+}
+
+// A live Lua extent's image (moy_code_image's answer, holding nothing):
+// its own checks (lua_romcheck), then the images it was built after, each
+// an image of this area that holds, as it was then. Those are the images of
+// the extents `after[0..nafter)` where `after` is given (the order its
+// service loads them in), else the ones its header names, found by where
+// they lie; their extents go into `uses`.
+static int image_of(const area_t *a, uint32_t at, const uint32_t *after, int nafter,
+                    const void **img, uint32_t *uses, int *nuses, int depth) {
+    const moy_code_head_t *h = at >= a->lo && at < a->hi ? head_at(a, at) : NULL;
+    *nuses = 0;
+    if (h == NULL || !live(a, at) || h->kind != MOY_CODE_KIND_LUA || lua_romcheck == NULL
+        || lua_romafter == NULL || lua_romfits == NULL) {
+        return MOY_CODE_IMAGE_NONE;
+    }
+    uint32_t from = image_at(h->size), room = h->sectors * MOY_CODE_SECTOR;
+    const uint8_t *p = at_map(a, at) + from;
+    if (!(h->pad & IMAGED)) {
+        return MOY_CODE_IMAGE_STALE;        // written before images were made
+    }
+    if (from + 16u > room) {
+        return MOY_CODE_IMAGE_NONE;
+    }
+    if (lua_romcheck(p, room - from) == 0) {
+        // erased: none was made; else another VM's, or for another address
+        return *(const uint32_t *)p == 0xffffffffu ? MOY_CODE_IMAGE_NONE : MOY_CODE_IMAGE_STALE;
+    }
+    const void *want[MOY_CODE_AFTER];
+    int n;
+    if (depth > MOY_CODE_AFTER) {
+        return MOY_CODE_IMAGE_STALE;
+    }
+    if (after != NULL) {
+        n = images_after(a, after, nafter, want, uses, depth);
+    } else {
+        n = lua_romafter(p, want);
+        for (int i = 0; i < n; i++) {
+            uint32_t e = extent_of_image(a, want[i]), u[MOY_CODE_AFTER];
+            const void *q;
+            int k;
+            if (e == 0 || image_of(a, e, NULL, 0, &q, u, &k, depth + 1) != MOY_CODE_IMAGE_OK
+                || q != want[i]) {
+                return MOY_CODE_IMAGE_STALE;    // one it was built after is gone
+            }
+            uses[i] = e;
+        }
+    }
+    if (!lua_romfits(p, want, n)) {
+        return MOY_CODE_IMAGE_STALE;        // built after others, or after them as they were
+    }
+    *nuses = n;
+    *img = p;
+    return MOY_CODE_IMAGE_OK;
+}
 
 // Whether a written Lua payload's signature holds, read where it lies.
 static bool signed_ok(const area_t *a, uint32_t at, size_t n) {
@@ -277,7 +472,7 @@ static bool admitted_aot(const area_t *a, uint32_t at, size_t n) {
 }
 
 static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
-                   size_t n, fill_fn fill, void *ctx) {
+                   size_t n, const src_t *src, const uint32_t *after, int nafter) {
     if (key_n == 0 || key_n > MOY_CODE_KEY_MAX) {
         return -MOY_EINVAL;
     }
@@ -288,9 +483,24 @@ static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
         rc = -MOY_ENODEV;
         goto out;
     }
-    uint32_t sectors = (uint32_t)((MOY_CODE_PAYLOAD + n + MOY_CODE_SECTOR - 1) / MOY_CODE_SECTOR);
-    fit_t f = { .want = sectors * MOY_CODE_SECTOR };
-    fit(&a, &f);
+    // a Lua chunk with its image where a run holds both, else the chunk
+    // alone; the image built after those of the extents `after` names
+    const void *early[MOY_CODE_AFTER];
+    uint32_t early_at[MOY_CODE_AFTER];
+    int nearly = kind == MOY_CODE_KIND_LUA ? images_after(&a, after, nafter, early, early_at, 0) : 0;
+    size_t image = kind == MOY_CODE_KIND_LUA ? lua_image_size(src, n, early, nearly) : 0;
+    uint32_t sectors;
+    fit_t f;
+    for (;;) {
+        size_t whole = image > 0 ? image_at((uint32_t)n) + image : MOY_CODE_PAYLOAD + n;
+        sectors = (uint32_t)((whole + MOY_CODE_SECTOR - 1) / MOY_CODE_SECTOR);
+        f = (fit_t){ .want = sectors * MOY_CODE_SECTOR };
+        fit(&a, &f);
+        if (f.best != 0 || image == 0) {
+            break;
+        }
+        image = 0;
+    }
     if (f.best == 0) {
         rc = -MOY_ENOSPC;
         goto out;
@@ -302,7 +512,7 @@ static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
     h.version = MOY_CODE_VERSION;
     h.kind = kind;
     h.key_n = (uint8_t)key_n;
-    h.pad = 0;
+    h.pad = kind == MOY_CODE_KIND_LUA && lua_romsize != NULL ? IMAGED : 0;
     h.sectors = sectors;
     h.size = (uint32_t)n;
     h.seq = s_seq + 1u;
@@ -315,7 +525,7 @@ static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
     // or an AOT module whose signature fails is left the same way
     uint32_t committed = MOY_CODE_COMMITTED;
     if (moy_kvol_erase(at, f.want) != 0
-        || (n > 0 && (rc = fill(ctx, at + MOY_CODE_PAYLOAD, (uint32_t)n)) != 0)) {
+        || (n > 0 && (rc = src->fill(src->ctx, at + MOY_CODE_PAYLOAD, (uint32_t)n)) != 0)) {
         rc = rc < 0 ? rc : -MOY_EIO;
         goto out;
     }
@@ -323,6 +533,19 @@ static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
         || (kind == MOY_CODE_KIND_AOT && !admitted_aot(&a, at, n))) {
         rc = -MOY_EACCES;
         goto out;
+    }
+    if (image > 0) {
+        // Built from the chunk the signature was just checked over, where it
+        // lies, for where the image lies: what the release signed is the
+        // chunk, and the image is this writer's own reading of it, kept by
+        // the extent's commit as the chunk is. A build that fails leaves the
+        // image's header erased, and the chunk loads as a chunk.
+        img_out_t o = { .base = at + image_at((uint32_t)n) };
+        const uint8_t *chunk = at_map(&a, at) + MOY_CODE_PAYLOAD;
+        if (lua_rombuild(chunk, n - MOY_CODE_SIG_N, at_map(&a, o.base), image, early, nearly,
+                         img_write, &o) == 0) {
+            img_flush(&o);
+        }
     }
     if (moy_kvol_prog(at, &h, sizeof(h)) != 0
         || moy_kvol_prog(at + MOY_CODE_COMMIT_AT, &committed, 4) != 0) {
@@ -336,13 +559,32 @@ out:
     return rc;
 }
 
+typedef struct {
+    const uint8_t *data, *at;
+} buf_src_t;
+
 static int fill_buf(void *ctx, uint32_t at, uint32_t n) {
-    return moy_kvol_prog(at, ctx, n) == 0 ? 0 : -MOY_EIO;
+    return moy_kvol_prog(at, ((buf_src_t *)ctx)->data, n) == 0 ? 0 : -MOY_EIO;
+}
+
+static int read_buf(void *ctx, void *buf, size_t n) {
+    buf_src_t *b = ctx;
+    memcpy(buf, b->at, n);
+    b->at += n;
+    return 0;
+}
+
+static int rewind_buf(void *ctx) {
+    buf_src_t *b = ctx;
+    b->at = b->data;
+    return 0;
 }
 
 int32_t moy_code_put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
                      const uint8_t *data, size_t n) {
-    return put(kind, key, key_n, sig, n, fill_buf, (void *)data);
+    buf_src_t b = { data, data };
+    src_t src = { fill_buf, read_buf, rewind_buf, &b };
+    return put(kind, key, key_n, sig, n, &src, NULL, 0);
 }
 
 // A file's bytes programmed a piece at a time: the store's lock is held
@@ -379,13 +621,68 @@ static int open_part(const char *path, moy_vol_file_t **f, uint32_t *n) {
 typedef struct {
     const moy_code_part_t *parts;
     size_t n_parts;
+    size_t i;                               // the piece `read` is in
+    size_t off;                             // its bytes read
+    moy_vol_file_t *f;                      // its file, open while it is read
 } parts_t;
+
+static void parts_close(parts_t *p) {
+    if (p->f != NULL) {
+        moy_vol_close(p->f);
+        p->f = NULL;
+    }
+}
+
+// The pieces' next `n` bytes, in order across them (0 when it read them).
+static int read_parts(void *ctx, void *buf, size_t n) {
+    parts_t *p = ctx;
+    uint8_t *b = buf;
+    while (n > 0) {
+        if (p->i >= p->n_parts) {
+            return 1;
+        }
+        const moy_code_part_t *x = &p->parts[p->i];
+        if (p->off == x->n) {
+            parts_close(p);
+            p->i++;
+            p->off = 0;
+            continue;
+        }
+        size_t take = x->n - p->off < n ? x->n - p->off : n;
+        if (x->path == NULL) {
+            memcpy(b, x->data + p->off, take);
+        } else {
+            uint32_t size;
+            size_t got = 0;
+            if (p->f == NULL && (open_part(x->path, &p->f, &size) != 0 || size != x->n)) {
+                parts_close(p);
+                return 1;
+            }
+            if (moy_vol_read(p->f, b, take, &got) != 0 || got != take) {
+                return 1;
+            }
+        }
+        b += take;
+        n -= take;
+        p->off += take;
+    }
+    return 0;
+}
+
+static int rewind_parts(void *ctx) {
+    parts_t *p = ctx;
+    parts_close(p);
+    p->i = 0;
+    p->off = 0;
+    return 0;
+}
 
 // Each piece in turn: its bytes as they are, or its file's read a piece at a
 // time, which must still be the size it was when the extent was sized.
 static int fill_parts(void *ctx, uint32_t at, uint32_t n) {
-    const parts_t *p = ctx;
+    parts_t *p = ctx;
     (void)n;
+    parts_close(p);
     for (size_t i = 0; i < p->n_parts; i++) {
         const moy_code_part_t *x = &p->parts[i];
         int rc;
@@ -410,7 +707,8 @@ static int fill_parts(void *ctx, uint32_t at, uint32_t n) {
 }
 
 int32_t moy_code_put_parts(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
-                           moy_code_part_t *parts, size_t n_parts) {
+                           moy_code_part_t *parts, size_t n_parts,
+                           const uint32_t *after, int nafter) {
     moy_store_lock();
     int32_t rc = 0;
     size_t n = 0;
@@ -424,17 +722,19 @@ int32_t moy_code_put_parts(uint8_t kind, const char *key, size_t key_n, uint32_t
         n += parts[i].n;
     }
     if (rc == 0) {
-        parts_t p = { parts, n_parts };
-        rc = put(kind, key, key_n, sig, n, fill_parts, &p);
+        parts_t p = { parts, n_parts, 0, 0, NULL };
+        src_t src = { fill_parts, read_parts, rewind_parts, &p };
+        rc = put(kind, key, key_n, sig, n, &src, after, nafter);
+        parts_close(&p);
     }
     moy_store_unlock();
     return rc;
 }
 
 int32_t moy_code_put_file(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
-                          const char *path) {
+                          const char *path, const uint32_t *after, int nafter) {
     moy_code_part_t part = { NULL, 0, path };
-    return moy_code_put_parts(kind, key, key_n, sig, &part, 1);
+    return moy_code_put_parts(kind, key, key_n, sig, &part, 1, after, nafter);
 }
 
 bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n) {
@@ -452,6 +752,29 @@ bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n) {
     }
     moy_store_unlock();
     return ok;
+}
+
+int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img) {
+    moy_store_lock();
+    area_t a;
+    int rc = MOY_CODE_IMAGE_NONE;
+    if (area_of(&a)) {
+        uint32_t uses[MOY_CODE_AFTER];
+        int nuses = 0;
+        const void *p;
+        rc = image_of(&a, at, after, nafter, &p, uses, &nuses, 0);
+        bool kept = rc == MOY_CODE_IMAGE_OK && hold(at);
+        for (int i = 0; i < nuses && kept; i++) {
+            kept = hold(uses[i]);           // a state that holds it points into them
+        }
+        if (kept) {
+            *img = p;
+        } else if (rc == MOY_CODE_IMAGE_OK) {
+            rc = MOY_CODE_IMAGE_NONE;       // the boot's holds are full
+        }
+    }
+    moy_store_unlock();
+    return rc;
 }
 
 typedef struct {
@@ -652,8 +975,9 @@ uint32_t moy_code_size_blocks(lfs2_t *l) {
     }
     fit_t f = { .want = 0xffffffffu };
     fit(&a, &f);
-    // an extent at the very top holds the area's last sector, else it is spare
-    return a.raw.blocks - f.held / MOY_CODE_SECTOR - (f.top == a.hi ? 0u : 1u);
+    // what LittleFS has or may still take: up to the floor, but held extents
+    uint32_t may = (f.cap - f.held) / MOY_CODE_SECTOR;
+    return may > l->block_count ? may : l->block_count;
 }
 
 uint32_t moy_code_free_blocks(lfs2_t *l, uint32_t used) {
@@ -672,6 +996,10 @@ bool moy_code_room(lfs2_t *l) {
     if (!area_of(&a) || a.raw.lfs != l || a.raw.area_blocks > 0u) {
         return false;                       // an area of its own never gives LittleFS room
     }
+    uint32_t cap = cap_of(&a);
+    if (a.lo >= cap) {
+        return false;                       // at the floor: the store is full
+    }
     fit_t f = { .want = 0xffffffffu };
     for (;;) {
         fit(&a, &f);
@@ -683,13 +1011,14 @@ bool moy_code_room(lfs2_t *l) {
             return false;
         }
     }
-    // the area's last sector stays: the mark that the store was made with one
+    // the floor stays, the area's last sector at least: the mark that the
+    // store was made with one
     uint32_t to = a.lo + GROW_STEP * MOY_CODE_SECTOR;
     if (to > f.bottom) {
         to = f.bottom;
     }
-    if (to > a.hi - MOY_CODE_SECTOR) {
-        to = a.hi - MOY_CODE_SECTOR;
+    if (to > cap) {
+        to = cap;
     }
     if (to <= a.lo) {
         return false;
@@ -752,6 +1081,21 @@ static mp_obj_t mod_area(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_area_obj, mod_area);
 
+// floor() -> the bytes at the partition's end LittleFS never grows into
+// (THE FLOOR); floor(kib) sets it, on the unix port's medium alone.
+static mp_obj_t mod_floor(size_t n_args, const mp_obj_t *args) {
+    if (n_args > 0) {
+        #if !(defined(__has_include) && __has_include("esp_partition.h"))
+        s_floor = (uint32_t)mp_obj_get_int(args[0]) * 1024u;
+        #else
+        mp_raise_OSError(MOY_EACCES);
+        #endif
+    }
+    uint32_t floor = s_floor < MOY_CODE_SECTOR ? MOY_CODE_SECTOR : s_floor;
+    return mp_obj_new_int_from_uint(floor);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_floor_obj, 0, 1, mod_floor);
+
 static int list_one(void *ctx, const moy_code_ext_t *x) {
     mp_obj_t t[7] = {
         mp_obj_new_int_from_uint(x->at),
@@ -794,16 +1138,33 @@ static mp_obj_t mod_put(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_put_obj, 4, 4, mod_put);
 
-// put_file(kind, key, sig, path) -> the new extent's offset: the payload read
-// from the file at `path` by the C writer, no copy of it in the heap. `path`
-// may instead be a list of pieces, each a path (its file's bytes) or a
-// bytes-like (programmed as it is), laid end to end: how code_area writes a
-// ROMFS image whose records lie between its files' bytes.
+// A sequence of extents' offsets into `out` (MOY_CODE_AFTER at most): how many.
+static int offsets(mp_obj_t seq, uint32_t *out) {
+    size_t n;
+    mp_obj_t *items;
+    mp_obj_get_array(seq, &n, &items);
+    if (n > MOY_CODE_AFTER) {
+        mp_raise_ValueError(MP_ERROR_TEXT("moy_code: too many images to build after"));
+    }
+    for (size_t i = 0; i < n; i++) {
+        out[i] = (uint32_t)mp_obj_get_int(items[i]);
+    }
+    return (int)n;
+}
+
+// put_file(kind, key, sig, path, after=()) -> the new extent's offset: the
+// payload read from the file at `path` by the C writer, no copy of it in the
+// heap. `path` may instead be a list of pieces, each a path (its file's
+// bytes) or a bytes-like (programmed as it is), laid end to end: how
+// code_area writes a ROMFS image whose records lie between its files' bytes.
+// A Lua chunk's image is built after the images of the extents `after`
+// names (its service's scripts loaded before it, in order).
 // OSError(EACCES) for a Lua chunk whose signature does not verify.
 static mp_obj_t mod_put_file(size_t n_args, const mp_obj_t *args) {
-    (void)n_args;
     size_t key_n;
     const char *key = mp_obj_str_get_data(args[1], &key_n);
+    uint32_t after[MOY_CODE_AFTER];
+    int nafter = n_args > 4 ? offsets(args[4], after) : 0;
     size_t n = 1;
     mp_obj_t *items = (mp_obj_t *)&args[3];
     if (!mp_obj_is_str(args[3])) {
@@ -820,7 +1181,8 @@ static mp_obj_t mod_put_file(size_t n_args, const mp_obj_t *args) {
         }
     }
     int32_t rc = moy_code_put_parts((uint8_t)mp_obj_get_int(args[0]), key, key_n,
-                                    (uint32_t)mp_obj_get_int_truncated(args[2]), parts, n);
+                                    (uint32_t)mp_obj_get_int_truncated(args[2]), parts, n,
+                                    after, nafter);
     if (parts != &one) {
         m_del(moy_code_part_t, parts, n);
     }
@@ -829,7 +1191,7 @@ static mp_obj_t mod_put_file(size_t n_args, const mp_obj_t *args) {
     }
     return mp_obj_new_int_from_uint((uint32_t)rc);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_put_file_obj, 4, 4, mod_put_file);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_put_file_obj, 4, 5, mod_put_file);
 
 // chunk(at) -> a live Lua extent's chunk as a memoryview of where it lies
 // (its signature off), or None.
@@ -842,6 +1204,22 @@ static mp_obj_t mod_chunk(mp_obj_t at) {
     return ok ? mp_obj_new_memoryview('B', n, (void *)p) : mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_chunk_obj, mod_chunk);
+
+// image(at, after=None) -> 1: the Lua extent holds its chunk's image, 0:
+// none (it can have none, or it is no Lua extent), -1: one that no longer
+// holds (made by another VM, for another address, before images were made,
+// or after images that are gone or changed; given `after`, after any other
+// images than those of the extents it names), which a new put of the same
+// chunk makes again.
+static mp_obj_t mod_image(size_t n_args, const mp_obj_t *args) {
+    const void *img;
+    uint32_t after[MOY_CODE_AFTER];
+    bool given = n_args > 1 && args[1] != mp_const_none;
+    int nafter = given ? offsets(args[1], after) : 0;
+    int rc = moy_code_image((uint32_t)mp_obj_get_int(args[0]), given ? after : NULL, nafter, &img);
+    return MP_OBJ_NEW_SMALL_INT(rc == MOY_CODE_IMAGE_OK ? 1 : rc == MOY_CODE_IMAGE_NONE ? 0 : -1);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_image_obj, 1, 2, mod_image);
 
 static mp_obj_t mod_drop(mp_obj_t at) {
     int rc = moy_code_drop((uint32_t)mp_obj_get_int(at));
@@ -1051,8 +1429,10 @@ static MP_DEFINE_CONST_FUN_OBJ_0(mod_build_obj, mod_build);
 static const mp_rom_map_elem_t moy_code_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_code)},
     {MP_ROM_QSTR(MP_QSTR_area), MP_ROM_PTR(&mod_area_obj)},
+    {MP_ROM_QSTR(MP_QSTR_floor), MP_ROM_PTR(&mod_floor_obj)},
     {MP_ROM_QSTR(MP_QSTR_entries), MP_ROM_PTR(&mod_entries_obj)},
     {MP_ROM_QSTR(MP_QSTR_put), MP_ROM_PTR(&mod_put_obj)},
+    {MP_ROM_QSTR(MP_QSTR_image), MP_ROM_PTR(&mod_image_obj)},
     {MP_ROM_QSTR(MP_QSTR_drop), MP_ROM_PTR(&mod_drop_obj)},
     {MP_ROM_QSTR(MP_QSTR_pin), MP_ROM_PTR(&mod_pin_obj)},
     {MP_ROM_QSTR(MP_QSTR_view), MP_ROM_PTR(&mod_view_obj)},

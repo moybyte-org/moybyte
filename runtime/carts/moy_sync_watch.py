@@ -263,6 +263,7 @@ class StoreWatcher:
         self._pending_dc = []        # cart folders to delete, in order
         self._inflight = None        # (paths, dcs) awaiting ack
         self._partial = None         # (rel, text, next_part) mid-file resume
+        self.budget = BATCH_BUDGET   # a batch's text, until `smaller`
         self._hot = ()
         self._newest = None          # the newest mtime a sweep saw
         self._newest_at = 0          # and when (_ticks_ms) it first saw it
@@ -496,7 +497,7 @@ class StoreWatcher:
         if self._inflight is not None:
             return None
         ops = []
-        budget = BATCH_BUDGET
+        budget = self.budget
         paths = []
         dcs = []
         # Resume a file whose parts span batches first: its text was captured
@@ -562,6 +563,28 @@ class StoreWatcher:
             self._pending.pop(rel, None)
         self._inflight = (paths, dcs)
         return ops
+
+    def drop(self):
+        """Settle the in-flight batch as refused: what it carried ships again
+        only once it changes again, and a file it was mid-way through with
+        it. How many files it carried."""
+        fl = self._inflight
+        self._inflight = None
+        n = len(fl[0]) if fl is not None else 0
+        if self._partial is not None:
+            n += 1
+            self._partial = None
+        return n
+
+    def smaller(self):
+        """The batches after this one carry less: a board with no block of
+        its heap for a batch answers it busy (moy_live.c, THE REQUESTS), and
+        one op a batch is the least a batch carries. False when they are
+        already one op each."""
+        if self.budget <= 1:
+            return False
+        self.budget = self.budget // 2 if self.budget > PART_MAX // 2 else 1
+        return True
 
     def _emit_parts(self, ops, rel, text, idx, budget):
         """Emit chunk ops for `text` (or a binary file's bytes, BINARY_PART at

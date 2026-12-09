@@ -78,6 +78,10 @@
 #define FINALIZEDBIT	6  /* object has been marked for finalization */
 
 #define TESTBIT		7
+/* Moybyte: an object in read-only memory (lrom.h), its bit the test bit
+   (ltests.c is not built here) */
+#define ROMBIT		TESTBIT
+#define isrom(x)	testbit((x)->marked, ROMBIT)
 
 
 

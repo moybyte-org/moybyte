@@ -36,8 +36,36 @@ The password is the board's one (system/password): the one a browser pairs
 with, set by the setup form or `provision.sh --password`, and changed with
 `passwd` over SSH. With none set there is no SSH.
 
-  start(carts_root, name, webhost)  the door bound and the server started
-                                    where a password is set; the console, or None
+THE SWITCH. The page's Settings, Services, turns the server off and on
+(ssh_service's SWITCH, the settings row `ssh`, which crosses from the page:
+runtime/carts/moy_sync.py's HEADLESS_KEYS); off, a password serves nothing.
+The board reads it from its settings rows (`System`), and a page's batch
+that moves it starts or stops the server at once (`switched`).
+
+THE FLOOR. On a board that keeps one (native/moycore/moycore_svc.h, the
+C3), the server starts only where the internal heap keeps the floor free
+once SSH_NEED (the server at rest and one session; its part at rest is
+already held where it served before in this boot) and the room running
+services may still take are gone from it: else it is refused "not enough
+memory", said in the board's report (`ram`; device/zero_svc.py's THE
+REPORT), and its person chooses in the page what to turn off (owner,
+2026-12-09). A refused server is tried again when memory comes back
+(`retry`: a service's end). Its tasks are made at its first start and
+park between a stop and the next start, never deleted
+(native/moy_ssh/moy_ssh.h, THE RUN), so a server switched off gives its
+memory back only at the next boot (`switched` says so: zero_host
+restarts the board where a service waits for it).
+
+  start(carts_root, name, webhost, rows)
+                                    the door bound and the server started
+                                    where a password is set and the switch
+                                    is on; the console, or None
+  switched()                        the switch read again, the server
+                                    started or stopped to match: whether
+                                    memory waits for the next boot
+  retry()                           a refused server tried again
+  ram()                             (bytes, refused) of the server, or None
+                                    where the image has none
   tail()                            a face's hop served on this task
 """
 
@@ -56,6 +84,13 @@ NEEDS_VM = -9                   # MOY_SH_DOOR_NEEDS_VM: the console's to answer
 RUNNING = -100                  # a role command goes on: the session steps it again
 NOT_RUN, INTERRUPTED = 126, 130     # moy_proc_exit.h: asked a question; Ctrl-C
 SHELL = 1
+# What the server takes of the internal heap: at rest (its face's and
+# server's tasks, made at its start) and with one session beside it,
+# measured on the C3 (2026-12-09, the figures on #81).
+SSH_NEED = 56 << 10
+NO_MEMORY = "not enough memory"
+
+_state = {"ws": None, "rest": 0, "refused": False}
 
 
 class Console:
@@ -65,10 +100,38 @@ class Console:
     wifi_hold = None
     wifi_release = None
 
-    def __init__(self, carts_root, name, webhost=None):
+    def __init__(self, carts_root, name, webhost=None, rows=None):
         self.carts_root = carts_root
-        self.system = {"name": name}
+        self.system = System(carts_root, name, rows)
         self.webhost = webhost
+
+
+class System:
+    """The settings ssh_service reads of the board: its name, and its
+    switch from the board's settings rows (`rows`, the services' where the
+    board runs any, else the store's read at each ask)."""
+
+    def __init__(self, carts_root, name, rows=None):
+        self.root = carts_root
+        self.name = name
+        self.rows = rows
+
+    def get(self, key, default=None):
+        if key == "name":
+            return self.name
+        if self.rows is not None:
+            return self.rows.get(key, default)
+        try:
+            import moy_docs
+            import moy_spine
+        except ImportError:
+            return default
+        rows = moy_spine.Settings(lambda text: True)
+        try:
+            rows.adopt(moy_docs.load_system(self.root))
+            return rows.get(key, default)
+        finally:
+            rows.__del__()
 
 
 def _io():
@@ -317,35 +380,122 @@ class Door:
         return 0
 
 
-def start(carts_root, name, webhost=None):
+def start(carts_root, name, webhost=None, rows=None):
     if moy_loop is None or moy_tty is None:
         return None
     try:
         import ssh_service
     except ImportError:
         return None
-    ws = Console(carts_root, name, webhost)
+    ws = Console(carts_root, name, webhost, rows)
     try:
         moy_loop.role(Door(ws))
     except OSError as exc:
         print("ZERO ssh: no door:", exc)
         return None
-    ssh_service.boot(ws)
+    _state["ws"] = ws
+    _serve(ws)
     if webhost is not None:
         webhost.on_password = lambda: _claimed(ws)
     tail()      # the face's hops are this task's from the server's first connection
     st = ssh_service.status()
     print("ZERO ssh: %s" % ("off (no SSH server in this image)" if st is None
                              else "serving as %s.local" % ssh_service.hostname(ws)
-                             if st[0] else "off (no password: passwd)"))
+                             if st[0] else "off (not enough memory)" if _state["refused"]
+                             else "off (no password: passwd)" if not ssh_service.is_set(ws)
+                             else "off (switched off)"))
     return ws
+
+
+def _free():
+    """(the internal heap's free bytes, the floor, the room running
+    services may still take), or None where the board keeps no floor."""
+    try:
+        import moycore
+        got = moycore.svc_room()
+    except (ImportError, AttributeError):
+        return None
+    if got is None:
+        return None
+    budget, held = moycore.svc_budget()
+    return got[0], got[1], (budget - held) if budget and held else 0
+
+
+def _serve(ws):
+    """The server started where its password and switch say so and THE
+    FLOOR holds it: whether it serves."""
+    import ssh_service
+    _state["refused"] = False
+    if not ssh_service.is_set(ws) or not ssh_service.switched_on(ws):
+        return False
+    if ssh_service.status() is not None and ssh_service.status()[0]:
+        return True
+    got = _free()
+    need = max(0, SSH_NEED - _state["rest"])
+    if got is not None and got[0] - need - got[2] < got[1]:
+        _state["refused"] = True
+        print("ZERO ssh: Can't start SSH: %s: it needs %d KB of the %d KB free, and a "
+              "page needs %d KB" % (NO_MEMORY, need >> 10, got[0] >> 10, got[1] >> 10))
+        return False
+    before = got[0] if got is not None else 0
+    try:
+        ok = ssh_service.start(ws)
+    except Exception as exc:  # noqa: BLE001 -- the store serves regardless
+        print("ZERO ssh: %s" % (exc,))
+        return False
+    after = _free()
+    if ok and after is not None:
+        _state["rest"] = max(_state["rest"], before - after[0])
+    return ok
+
+
+def switched():
+    """The switch read again (a page's batch moved it): the server started
+    or stopped to match. True where it stopped holding memory it gives
+    back only at the next boot (THE FLOOR)."""
+    ws = _state["ws"]
+    if ws is None:
+        return False
+    import ssh_service
+    if ssh_service.switched_on(ws):
+        if _serve(ws):
+            print("ZERO ssh: serving as %s.local" % ssh_service.hostname(ws))
+        return False
+    _state["refused"] = False
+    st = ssh_service.status()
+    if st is not None and st[0]:
+        ssh_service.stop(ws)
+        print("ZERO ssh: off (switched off)")
+    return _state["rest"] > 0
+
+
+def retry():
+    """A server refused for memory tried again (memory came back)."""
+    ws = _state["ws"]
+    if ws is not None and _state["refused"] and _serve(ws):
+        import ssh_service
+        print("ZERO ssh: serving as %s.local" % ssh_service.hostname(ws))
+
+
+def ram():
+    """(the bytes the server's tasks hold, made at its first start and kept
+    parked when it stops, whether it was refused for memory), or None where
+    this image has no server."""
+    try:
+        import ssh_service
+    except ImportError:
+        return None
+    st = ssh_service.status() if _state["ws"] is not None else None
+    if st is None:
+        return None
+    return _state["rest"], _state["refused"]
 
 
 def _claimed(ws):
     """A browser's claim set the password (moy_webauth.c, THE CLAIM): the
     server serves from now, as at a boot that finds one."""
     import ssh_service
-    if ssh_service.start(ws):
+    if _serve(ws):
         print("ZERO ssh: serving as %s.local" % ssh_service.hostname(ws))
 
 

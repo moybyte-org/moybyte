@@ -19,7 +19,9 @@
 //
 // THE TABLE. What was agreed is a hash of each row's key and of its text,
 // and the key itself in an arena: allocated at the first app served (on the
-// board, the service host's start), never on an end that serves none. Full,
+// board, the service host's start: moy_svc_prefs_make, as live_serve names
+// the app, so a page's first session does not make it in the middle of the
+// free heap), never on an end that serves none. Full,
 // it is forgotten whole: the board then sends every row again, the page
 // takes its rows as agreed again.
 
@@ -89,6 +91,10 @@ static int ready(void) {
         forget();
     }
     return 1;
+}
+
+int moy_svc_prefs_make(void) {
+    return ready();
 }
 
 static agreed_t *find(const char *k, size_t kn, uint32_t kh) {

@@ -34,6 +34,11 @@
 // LittleFS growing into it drops it, and the cart copies it in again at its
 // next start, or runs it from the folder when there is no room.
 //
+// THE FLOOR. LittleFS never grows into the area's last MOY_CODE_FLOOR_KIB
+// (board.toml's [store] code_floor_kib; the area's last sector at least):
+// a store that would need to answers NOSPC, the store-full notice, so the
+// code its services and carts run in place always has that room.
+//
 // Every call here is made under the store's lock (moy_vol.h, THE STORE'S
 // LOCK), which the module's verbs and the store's littlefs calls take.
 
@@ -85,7 +90,7 @@
 
 typedef struct {
     uint32_t magic;
-    uint8_t version, kind, key_n, pad;
+    uint8_t version, kind, key_n, pad;      // pad: a Lua extent's 1, its image tried
     uint32_t sectors;                       // the extent's length, header included
     uint32_t size;                          // the payload's bytes
     uint32_t seq;                           // install order, area-wide
@@ -125,9 +130,12 @@ int32_t moy_code_put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
 // ...the same, its payload the file at `path` (any volume the store reads),
 // streamed in without a copy in RAM: the writer a board with no room for a
 // chunk in its heap takes. A Lua extent whose signature does not verify is
-// never committed: -MP_EACCES.
+// never committed: -MP_EACCES. A Lua chunk's image is built after the images
+// of the extents `after[0..nafter)` (MOY_CODE_AFTER at most; those that have
+// one that holds): its service's scripts loaded before it, in order, whose
+// strings it then refers to instead of holding its own copies.
 int32_t moy_code_put_file(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
-                          const char *path);
+                          const char *path, const uint32_t *after, int nafter);
 
 // One piece of a payload: `n` bytes at `data`, or, where `path` is set, the
 // file at `path`, read a piece at a time (moy_code_put_parts sets `n` to its
@@ -141,12 +149,27 @@ typedef struct {
 // ...the same, its payload `parts` end to end (put_file's streaming): a
 // ROMFS image's records and the files they hold, with no image in RAM.
 int32_t moy_code_put_parts(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
-                           moy_code_part_t *parts, size_t n_parts);
+                           moy_code_part_t *parts, size_t n_parts,
+                           const uint32_t *after, int nafter);
 
 // A live Lua extent's chunk, where it lies: its bytes without the signature,
 // the extent held until the reset (a loader keeps pointers into it). False
 // for any other extent, or when the boot's holds are full.
 bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
+
+// A live Lua extent's image of its chunk (native/moy_lua/lua/lrom.h: the
+// chunk's functions whole, built by the one writer beside the chunk for the
+// address it lies at, after the images of the extents its put named), held
+// with the extent and the extents of the images it was built after:
+// MOY_CODE_IMAGE_OK and `*img`, else NONE (the chunk can have none) or STALE
+// (one made by another VM, for another address, before images were made, or
+// after an image that is no longer live or no longer the same: a put of the
+// same chunk makes it again). Given `after` (non-NULL), it is also STALE when
+// it was built after any other images than those of the extents
+// `after[0..nafter)` that have one that holds, in that order.
+enum { MOY_CODE_IMAGE_OK = 0, MOY_CODE_IMAGE_NONE = 1, MOY_CODE_IMAGE_STALE = -1 };
+#define MOY_CODE_AFTER 3                    // images one is built after: lrom.h's LUAI_MAXROM - 1
+int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img);
 
 // The compiled tier's admission of an AOT payload `p..p+n` (modmoy_wasm.c):
 // true when its signature verifies under the image's keys. Weak: an image
@@ -203,13 +226,13 @@ const void *moy_code_exec(const void *code, size_t n);
 // The kernel volume's blocks LittleFS may still take: its own free ones plus
 // the area's that no live or held extent holds. `used` is lfs2_fs_size's.
 uint32_t moy_code_free_blocks(lfs2_t *l, uint32_t used);
-// ...and the volume's size as the store reports it: every block no live or
-// held extent holds, but the area's last sector.
+// ...and the volume's size as the store reports it: every block LittleFS
+// has or may still take, short of THE FLOOR and of the held extents.
 uint32_t moy_code_size_blocks(lfs2_t *l);
 
 // Room for the kernel's LittleFS after a call answered NOSPC: grows it over
 // the area's free bottom, dropping the unheld extents in its way, and never
-// over the area's last sector. True when it grew, and the call may be made
+// into THE FLOOR. True when it grew, and the call may be made
 // again. False for any other instance.
 bool moy_code_room(lfs2_t *l);
 

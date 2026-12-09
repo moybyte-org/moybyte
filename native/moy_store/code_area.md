@@ -52,6 +52,14 @@ it, past the blocks LittleFS owns:
   from where it stopped. Data wins over code: an extent on the boundary that
   has not run since the reset is dropped for LittleFS, since its cart's folder
   still holds the code. A held one (below) stops the growth.
+- **The growth stops at the floor** (owner, 2026-12-09): LittleFS never
+  takes the area's last `[store] code_floor_kib` (board.toml; 160 KiB on the
+  C3 Zero, 512 KiB on the consoles whose area is their store's tail; an area
+  of its own never gives LittleFS a block), so the code a board runs in place keeps
+  that room however full its store gets. A store that would need to grow into
+  it answers NOSPC, the store-full notice. The store's size is what LittleFS
+  has or may still take: short of the floor and of the held extents
+  (`moy_code_size_blocks`).
 - **Code fills from the back**, in extents of whole 4 KB sectors. The two
   meet in the middle. The store reports every block no extent holds
   (`statvfs`, `moy_vol_room`), so a user sees the same storage as before.
@@ -80,9 +88,9 @@ declares `code_kib` and the kernel adds when its store has one
 install (#86 step 6), never an update that leaves it without an area; a board
 already on an area updates over the air. The record says only that an area
 exists, not its size: a store keeps the room it was made with, and a new
-`code_kib` changes only a new store. The area keeps its last sector from
-LittleFS's growth, so a store full to the end still has one and reads as the
-layout it was made with.
+`code_kib` changes only a new store. The floor keeps the area's last sector
+from LittleFS's growth at least, so a store full to the end still has one and
+reads as the layout it was made with.
 
 **The 32 MB Waveshare P4: an area of its own (2026-12-09, with its one-slot
 table, #111).** The cache maps the first 16 MB of flash (`moy_kvfs.c`,
@@ -153,8 +161,8 @@ boot:
   is LittleFS's claim on them. A store that fills grows only up to the
   lowest held extent, so in the worst case (every extent near the boundary
   has run) none of the area goes back to data until the reset: at most the
-  whole `code_kib` (its board.toml's). A write past that answers the store-full notice
-  that a reboot would have room for.
+  whole `code_kib` past the floor (its board.toml's). A write past that
+  answers the store-full notice that a reboot would have room for.
 - **An update of a cart launched since the boot.** The new extent is written
   beside the old, and the old, dropped, stays held: each such update costs
   its cart's extent once more until the reset. When no free run fits the new code, the
@@ -344,8 +352,43 @@ costs. A host has no area and runs no compiled Python cart.
   through a heap (the C3's need); `moy_code_chunk` hands a loader the chunk
   where it lies. Lua's loader, given mode `bf` and the chunk in one block,
   leaves each function's code in it (`native/moy_lua/lua/MODIFICATIONS.md`,
-  item 6); constants and nested protos are copied. Whole protos in flash are
-  the next level of the same decision.
+  item 6); constants and nested protos are copied.
+
+  **The image: whole functions in flash** (item 7). The writer also builds
+  the chunk's image in the same extent, after the signature (8-byte
+  aligned): every function's Proto, constants, nested list, upvalue
+  descriptions and string constants as the VM's own objects, their pointers
+  absolute for the address the extent lies at. It measures the image from
+  the source before it picks the run, and builds it from the chunk where it
+  was written, once the signature verified, before the commit. What the
+  release signed is the chunk alone: the image is this writer's reading of
+  verified bytes, kept by the extent's commit as the chunk is, and its
+  header's stamp, address and sum make a loader refuse one another VM
+  built or one for another address (`moy_code_image`: STALE, and the next
+  put of the chunk makes it again; the header's `pad` marks an extent whose
+  image was tried, so one written before images is STALE too). A chunk that
+  can have none, or a build that fails, leaves the image's header erased,
+  and the chunk loads as item 6 has it; so does an extent written where no
+  run held the chunk and its image both (an area LittleFS grew over), which
+  the writer then puts alone. A state holds images from its
+  making (`lua_newstaterom`), so the door that makes its state with them is
+  a service's; a cart's run makes its state before its chunk and loads the
+  chunk in place.
+
+  **A service's images share their strings.** A service's scripts load in
+  one order (`device/zero_svc.py`'s `chunks`: its shared scripts, then its
+  entry), and the writer builds each script's image after the images of the
+  scripts before it (`moy_code_put_file`'s `after`): a string an earlier
+  one has is referred to where it lies (item 7, "Images that share their
+  strings"), so Moy Mesh's `service.lua` and `mesh.lua` are both whole in
+  flash. The service's state holds them in that order (`moycore_svc.c`'s
+  `images`). `moy_code_image` finds each image one was built after by where
+  it lies and answers STALE when one is gone, dead, rewritten or no longer
+  the same, and, given the extents it should follow (`after`, which
+  `zero_svc` passes), when it followed others; the services host writes
+  such an extent again, after the scripts before it, and the state holds
+  an image only beside the ones it was built after as they were, whatever
+  the area says. A held image also holds those extents until the reset.
 
   **What the release must add** to make one: a Lua signing key pair whose
   public half each image is built with (`MOY_CODE_LUA_PUB`, as `moy_ota.py`
@@ -364,6 +407,22 @@ costs. A host has no area and runs no compiled Python cart.
   chunk stays mode `t`. Which cart's run hands it an offset, and from which
   file the install writes the extent, follow the release's format for a
   compiled Lua cart.
+
+  **The door into a service** is the same: `moycore.svc_start` takes an
+  installed Lua extent's offset in place of a script's text
+  (`modmoycore_svc.c`), resolved by `moy_code_chunk`, kept as an address
+  rather than copied, with its image where its extent holds one: the
+  service's state holds every image of its scripts from its making, the
+  largest chunk's first and each unless an earlier one has its strings, and
+  loads a held one's functions where they lie, any other chunk in mode `bf`
+  (`moycore_svc.c`'s `load_chunks`). A Zero's services take it
+  (`device/zero_svc.py`, THE CODE AREA): a script `x.lua` with `x.luac`
+  beside it (the chunk and its signature) is written at its service's
+  first start with `moy_code.put_file`, filed under `<cart id>/x.lua` and
+  the signature's last four bytes, and found there by the starts after; a
+  script without one, or one the image's key refuses, is read as its text.
+  An image is built with a key by `$MOYBYTE_CODE_LUA_PUB`
+  (`tools/board_config.py`).
 - **C modules** (`moy_elf`): relocated once at install against the
   extent's execution address (on the S3 the I-bus alias of the store's
   mapping, as section 3 runs Python's machine code; on a P4 the mapping
@@ -405,5 +464,9 @@ costs. A host has no area and runs no compiled Python cart.
   as before. The fit checks size each shape (`moy_wasm_footprint.h`,
   `MOY_WASM_SHAPE_*`): in place, the load holds neither the file nor the
   text.
-- **The C3's own table** is Jovan's work (`c3-svc`); the area's mechanism
-  takes no table change, so it reaches the C3 with its store.
+- **The C3 Zero** keeps an area of `code_kib = 256` in its 1,856 KiB store,
+  160 KiB of it the floor (its board.toml says why), which holds its
+  services' Lua chunks alone: it runs no Python cart, so it builds no
+  `MICROPY_VFS_ROM`. The floor holds Moy Mesh's two scripts with their
+  images and an update of them (`tests/test_code_area.py`). The area took no
+  change to its table.

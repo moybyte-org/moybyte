@@ -82,11 +82,13 @@ def test_the_build_stamps_the_table_it_built():
 @pytest.mark.parametrize("board,area", [("lilygo_t_deck_plus_mainline", True),
                                         ("esp32_p4_wifi6_touch_lcd_7b", True),
                                         ("elecrow_crowpanel_p4_10_1", True),
-                                        ("esp32c3_zero", False)])
+                                        ("esp32c3_zero", True),
+                                        ("seeed_xiao_esp32s3_zero", False)])
 def test_a_board_that_declares_a_code_area_stamps_it(tmp_path, board, area):
     """board.toml's [store] code_kib or a `code` row in its table: the T-Deck's
     store has an area, the 32 MB Waveshare P4's is a partition of its own
-    (native/moy_store/code_area.md), the C3 Zero has none."""
+    (native/moy_store/code_area.md), the C3 Zero's an area of its own
+    services' chunks, the XIAO Zero has none."""
     row = b"\xaa\x50\x00\x00" + (0x10000).to_bytes(4, "little") \
         + (0x100000).to_bytes(4, "little") + b"factory".ljust(16, b"\0") + b"\0" * 4
     table = tmp_path / "partition-table.bin"
