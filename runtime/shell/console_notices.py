@@ -518,7 +518,8 @@ class Notices:
         handheld), a cart no longer running opened again -- and its
         `moy_action(id, key)` runs; a service, which has no window, gets
         the call alone, and an app's own service's notification opens its
-        app too (scheduler.as_service)."""
+        app too (scheduler.as_service), whose window then hears the same
+        `moy_action` (a Python service's own first)."""
         ws = self.ws
         ws.frame_state.dirty = True
         brought = self._bring(n.pid)
@@ -531,7 +532,11 @@ class Notices:
         c = n.cart
         if hooked and not (c and c.get("entry") and c.get("path")):
             return
-        self._open_cart_of(c)
+        mine = bool(c and c.get("entry") and c.get("path"))
+        if not (mine and ws.procs.front_runs(c)):
+            self._open_cart_of(c)       # a window already in front is not run again
+        if mine and ws.procs.front_runs(c):
+            ws.run.player.window_event("moy_action", n.id, key)
 
     def _open_cart_of(self, c):
         """Process cart `c` opened again: an app's own service's its app's

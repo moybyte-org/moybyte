@@ -367,6 +367,13 @@ class Procs:
                 n -= 1
         return n
 
+    def front_runs(self, cart):
+        """The front run is a live run of `cart` (by its path)."""
+        path = (cart or {}).get("path")
+        front = self.ws.cart
+        return (path is not None and front is not None and front.get("path") == path
+                and self._front_live())
+
     def find(self, cart):
         """The Proc running `cart`, or None."""
         path = (cart or {}).get("path")

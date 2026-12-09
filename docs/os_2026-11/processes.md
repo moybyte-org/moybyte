@@ -847,9 +847,10 @@ posts' too, comes from that queue's one counter.
   run comes to the front as the task manager's Switch to brings it, a cart no
   longer running opens again, and the process's `moy_action(id, key)` hook
   runs (a run's through `Player.window_event`, a service's through
-  `Scheduler.hook`, under the guard and the rungs). A service has no window,
-  so acting on its notification calls the hook alone until §2's `entries`
-  give a service cart an app. A request (`NOTES.request`) is acted on by
+  `Scheduler.hook`, under the guard and the rungs). A service cart has no
+  window, so acting on its notification calls the hook alone; an app's own
+  service's (§2's `entries`) opens the app too, and the app's window hears
+  the same `moy_action` once it is the front run. A request (`NOTES.request`) is acted on by
   running what was asked, as the user's own input, in place of the hook;
   a process's newer request replaces one nobody opened, and its summary
   is the request ("Wants to open todo.md in Notes").
