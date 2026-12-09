@@ -96,7 +96,11 @@ int moy_installer_power_low(void) {
         return 0;
     }
     if (said(vbus ? 10000 + cell : cell)) {
-        inst_log("battery %d mV%s", cell, vbus ? " (the cable)" : "");
+        if (cell < 0) {
+            inst_log("battery: no cell%s", vbus ? " (the cable)" : "");
+        } else {
+            inst_log("battery %d mV%s", cell, vbus ? " (the cable)" : "");
+        }
     }
     return !vbus && cell >= 0 && cell < MOY_INSTALLER_BATTERY_FLOOR_MV;
 }

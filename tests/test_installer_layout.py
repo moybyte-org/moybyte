@@ -56,7 +56,7 @@ ONE_SLOT = _boards()
 
 def test_the_one_slot_boards_are_the_converted_ones():
     assert {d.name for d in ONE_SLOT} == {"guition_jc3248w535", "guition_jc8012p4a1c",
-                                         "lilygo_t_deck_plus_mainline"}
+                                         "lilygo_t_deck_plus_mainline", "m5stack_cores3_se"}
 
 
 @pytest.mark.parametrize("board_dir", ONE_SLOT, ids=lambda d: d.name)
