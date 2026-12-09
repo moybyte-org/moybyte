@@ -86,7 +86,8 @@ class Notices:
     def __init__(self, ws):
         self.ws = ws
         self._note_pressed = None       # moy_play.chrome_note_pressed (`_init_notes`)
-        self._note_due = 0              # the notification a press opens, after the run's frame
+        self._note_due = 0              # the notification a press opens, out of the front
+        self._front_live = None         # moy_play.front_live (`_init_notes`)
         self._pages = [None] * _PAGES   # the banners' and the overlays' pages (`_page`)
         self._was = [0, 0, 0, 0]        # the toolkit's target, given back after a paint
         self._rects = [None] * _PAGES   # each page's room, kept while it stands
@@ -376,14 +377,17 @@ class Notices:
         _NOTES.acted = self._note_acted
         ws._note_rect = None          # the banner's card where it last drew
         ws._note_y0 = None            # where a press on it went down
-        self._note_pressed = getattr(_ch._moy_play(), "chrome_note_pressed", None)
+        mp = _ch._moy_play()
+        self._note_pressed = getattr(mp, "chrome_note_pressed", None)
+        self._front_live = getattr(mp, "front_live", None)
 
     def note_pressed(self):
         """The console's frame starts: a press on the banner over a run the
         kernel drives gave it the frame (moy_chrome.h), and the banner's
         notification opens, as a tap on the console's own banner opens it,
-        once the Player's frame has taken its run back from the front (a
-        run still marked in front cannot be minimised for the opening)."""
+        once the run is out of the front: the Player's hand-back
+        (`resume_from_front`) is taken here first, since a run still marked
+        in front cannot be minimised for the opening."""
         if not self._note_due:
             pressed = self._note_pressed
             if pressed is None or not pressed():
@@ -392,9 +396,13 @@ class Notices:
             if n is None:
                 return
             self._note_due = n.id
-        pl = self.ws.run.player
+        ws = self.ws
+        pl = ws.run.player
         if pl is not None and pl.front:
-            return
+            live = self._front_live
+            if live is None or live():
+                return                  # the kernel's still: a later frame
+            pl.pace.resume_from_front(ws)
         nid, self._note_due = self._note_due, 0
         _NOTES.act(nid)
     # -- the apps' status items (docs/theme_and_shell_2026-11.md §8.6) --------
