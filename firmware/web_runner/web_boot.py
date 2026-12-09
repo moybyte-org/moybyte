@@ -1531,7 +1531,7 @@ def state_json():
     st["notice_up"] = (list(ws.notice_up) if ws.notice_up is not None
                        and ws.notices.notice_active() else None)
     from notifications import NOTES
-    note, rect = NOTES.up(), getattr(ws, "_note_rect", None)
+    note, rect = NOTES.up(), ws.notices.note_rect()
     st["note_up"] = ({"summary": note.summary, "rect": list(rect)}
                      if note is not None and rect is not None else None)
     st["glass"] = {"cls": ws.metric_class, "cs": ws.look.effective_chrome_scale(),

@@ -1,3 +1,16 @@
+# Map (grep -n a name to jump there):
+#   chunks                      a service's scripts in load order, as moycore.svc_start takes them
+#   installed_chunk             a signed chunk's live extent in the code area, written there where it is not
+#   need                        the bytes a manifest's service needs (THE NEED); stamp, what a recorded need holds for
+#   Service                     one app's service on this board
+#   Services                    the services this board runs, made at the host's start
+#   -- the carts                the installed apps whose manifests name a service
+#   -- on and off               the page's switches (service_run): Services.boot, Services.keys_changed
+#   -- a service's life         Services.room (THE BUDGET, THE FLOOR) and Services.start
+#   -- the need                 a start that ended for memory recorded; Services.retry, Services.report
+#   -- restarts                 the restart policies and their backoff
+#   -- the loop                 Services.turn, the store host's turn; Services.call, a console call answered
+#   make                        the board's services, or None where its image runs none
 """The Zero's on-board services (#256): an installed app's service runs on
 this board while the app's window runs in the browser the board serves.
 
