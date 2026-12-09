@@ -962,13 +962,52 @@ def make_system(services=None):
         return None
 
 
+def declares_service(m):
+    """Whether manifest `m` is a Lua app naming a service entry: the test
+    for making the services host at all. zero_svc.entry_of is the whole
+    rule, which a malformed entry fails there, leaving an idle host."""
+    if not isinstance(m, dict) or m.get("runtime") != "lua":
+        return False
+    got = (m.get("moybyte") or {}).get("entries")
+    return isinstance(got, dict) and isinstance(got.get("service"), str)
+
+
+def wants_services(carts_root):
+    """Whether an installed app declares a service, read from the store's
+    manifests (owner, 2026-12-08, #81: a board with none makes no services
+    host, so its Python heap keeps the room zero_svc's module takes)."""
+    try:
+        names = os.listdir(carts_root)
+    except OSError:
+        return False
+    for name in names:
+        try:
+            with open(carts_root + "/" + name + "/manifest.json") as f:
+                m = json.load(f)
+        except (OSError, ValueError, MemoryError):
+            continue
+        if declares_service(m):
+            return True
+    return False
+
+
 def make_services():
-    """The apps' services this board runs (zero_svc.Services), made at the
-    start (THE HEAP'S SHAPE), or None where this image runs none."""
+    """The apps' services this board runs (zero_svc.Services), or None where
+    this image runs none or no installed app declares one. Made at the start
+    (THE HEAP'S SHAPE) or not in this boot at all: an app with a service
+    installed mid-session starts it at the next boot, and runs it in the
+    page until then."""
+    if not wants_services(CARTS_DIR):
+        return None
     try:
         import zero_svc
     except ImportError:
         return None
+    for name in SERVICE_MODULES:
+        try:
+            __import__(name)
+        except ImportError:
+            pass
     return zero_svc.make(CARTS_DIR)
 
 
@@ -1264,7 +1303,7 @@ def way_back(addon):
 
 
 # THE HEAP'S SHAPE. A Zero without PSRAM (the C3) has one Python heap of
-# 64 KB, made whole at boot and never grown; this host's own modules and
+# 66 KB, made whole at boot and never grown; this host's own modules and
 # objects hold about two thirds of it for good, and what a request works in
 # is the rest. Three rules keep that rest in one run, and
 # tests/test_zero_heap.py holds each of them on a host (#319):
@@ -1287,6 +1326,10 @@ LASTING = ("cart_index", "cart_unpack", "moy_seed", "moy_store_base",
            "web_addon", "moy_sync", "moy_webhost", "moy_ota", "ticks", "zero_wifi",
            "ssh_service", "zero_shell", "cart_net", "zero_improv", "zero_setup", "moy_docs",
            "zero_svc", "app_keys", "zero_offline", "zero_button")
+# The apps' services' modules: in LASTING, but imported by make_services, at
+# the start where an installed app declares a service and not at all in a
+# boot where none does (a request never imports them).
+SERVICE_MODULES = ("zero_svc", "app_keys")
 # The built-in modules those import inside a function. One costs no code,
 # but its first import takes a slot of sys.modules, and that table grows by
 # a block made wherever the heap then stands.
@@ -1298,9 +1341,12 @@ GC_STEP = 2048
 
 def lasting():
     """Rule 1's modules and the kernel's own late blocks, those this build
-    has: LASTING imported, and the release keys decoded (the kernel decodes
-    them at the first signature it checks, and keeps them)."""
+    has: LASTING imported (SERVICE_MODULES aside: make_services'), and the
+    release keys decoded (the kernel decodes them at the first signature it
+    checks, and keeps them)."""
     for name in LASTING + BUILT_IN:
+        if name in SERVICE_MODULES:
+            continue
         try:
             __import__(name)
         except ImportError:

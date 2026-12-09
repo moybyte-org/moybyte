@@ -22,7 +22,7 @@ chip changes.
   kernel keeps no small-block pool (`native/moy_kernel/moy_kernel.h`) and a
   half-size log ring (`native/moy_kernel/moy_log.h`). WiFi, the VM's heap and
   the native tier share the chip's internal SRAM, so the Python heap is one
-  block of 64 KB, made at boot and never grown
+  block of 66 KB, made at boot and never grown
   (`boards/MOYBYTE_C3_ZERO/mpconfigboard.h`, `moybyte_patch_gc_split_reserve`):
   the Zero's Python drives the C that does the work, and what is outside
   that block is the room that C takes while it works. The store host holds
@@ -72,9 +72,11 @@ chip changes.
   services, with moy_lua and moy_app, and no cart runtime, PICO-8 machine,
   raster or glass, which a board with no screen never runs.
   `tests/test_moycore_services.py` holds the part to what this board
-  compiles. The service host is the XIAO's (`device/zero_svc.py`), and
+  compiles. The service host is the XIAO's (`device/zero_svc.py`), made
+  at the start only where an installed app declares a service (an app
+  installed later starts its service at the next boot), and
   its budget is board.toml's `[services] ram_kib`; a service past it, or
-  one whose scripts the 64 KB Python heap cannot read, runs in the page
+  one whose scripts the Python heap cannot read, runs in the page
   instead. Services load their scripts as source text; precompiled
   chunks and a flash code area for them are #81.
 - **The browser console is not in its install** (owner, 2026-11-23): the

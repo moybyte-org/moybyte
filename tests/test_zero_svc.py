@@ -286,3 +286,34 @@ def test_a_switch_left_where_it_was_starts_nothing_again(carts, monkeypatch):
     assert "moymesh" not in host.running
     assert host.switched() == []
 
+
+def test_a_boot_makes_the_services_host_only_where_an_app_declares_a_service(carts, monkeypatch):
+    # Owner, 2026-12-08 (#81): zero_svc's module costs the C3's Python heap
+    # about 1.9 KB, so a store with no service app makes no host at all.
+    import zero_host
+    monkeypatch.setattr(zero_host, "CARTS_DIR", carts)
+    os.makedirs(os.path.join(carts, "game.moy"))
+    with open(os.path.join(carts, "game.moy", "manifest.json"), "w") as f:
+        json.dump({"runtime": "lua", "title": "Game"}, f)
+    assert zero_host.wants_services(carts) is False
+    assert zero_host.make_services() is None
+    _install(carts, autostart=False)
+    assert zero_host.wants_services(carts) is True
+    assert isinstance(zero_host.make_services(), zero_svc.Services)
+
+
+def test_the_host_s_start_never_imports_the_services_modules_itself(monkeypatch):
+    import builtins
+    import zero_host
+    seen = []
+    real = builtins.__import__
+
+    def spy(name, *a, **k):
+        seen.append(name)
+        return real(name, *a, **k)
+
+    monkeypatch.setattr(builtins, "__import__", spy)
+    zero_host.lasting()
+    assert set(zero_host.SERVICE_MODULES) <= set(zero_host.LASTING)
+    assert not set(seen) & set(zero_host.SERVICE_MODULES), seen
+

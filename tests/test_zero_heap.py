@@ -1,6 +1,6 @@
 """THE HEAP'S SHAPE (device/zero_host.py), held on a host (#319).
 
-A C3 has one Python heap of 64 KB and its store host keeps two thirds of it
+A C3 has one Python heap of 66 KB and its store host keeps two thirds of it
 for good. What a request works in is the rest, and it stays one run only
 while three rules hold: what lives for good is made at start, the heap
 collects every GC_STEP bytes, and a request leaves what it found. Each was
@@ -138,8 +138,8 @@ NOT_ON_A_ZERO = {
     "ubinascii": "the name an older MicroPython gave binascii",
     "wallclock": "a console's clock",
     "carts_data": "the image's roster, read by the seed inside start",
-    "zero_svc": "the apps' services, staged where the image runs them (the XIAO); "
-                "zero_host.make_services imports it at the start, before the host",
+    "zero_svc": "the apps' services; zero_host.make_services imports it at the "
+                "start, where an installed app declares a service",
     "zero_offline": "Works offline, staged where the image has an updater (the XIAO)",
 }
 
