@@ -375,6 +375,7 @@ static struct {
     uint32_t note_until;
     bool note_up;
     moy_ui_box_t note_box;          // the banner's card as last drawn, in canvas pixels
+    bool note_pressed;              // a press on it gave the console the frame
 } K;
 
 void moy_chrome_notice(const char *title, const char *sub, const char *icon, uint32_t until_ms) {
@@ -403,6 +404,17 @@ void moy_chrome_note(const char *head, const char *name, const char *icon, uint3
     K.note_until = until_ms;
     K.note_up = until_ms != 0;
     memset(&K.note_box, 0, sizeof(K.note_box));
+    K.note_pressed = false;
+}
+
+void moy_chrome_note_press(void) {
+    K.note_pressed = true;
+}
+
+bool moy_chrome_note_pressed(void) {
+    bool p = K.note_pressed;
+    K.note_pressed = false;
+    return p;
 }
 
 bool moy_chrome_note_at(int32_t x, int32_t y, uint32_t now) {

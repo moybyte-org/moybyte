@@ -85,6 +85,7 @@ class Notices:
 
     def __init__(self, ws):
         self.ws = ws
+        self._note_pressed = None       # moy_play.chrome_note_pressed (`_init_notes`)
         self._pages = [None] * _PAGES   # the banners' and the overlays' pages (`_page`)
         self._was = [0, 0, 0, 0]        # the toolkit's target, given back after a paint
         self._rects = [None] * _PAGES   # each page's room, kept while it stands
@@ -374,6 +375,18 @@ class Notices:
         _NOTES.acted = self._note_acted
         ws._note_rect = None          # the banner's card where it last drew
         ws._note_y0 = None            # where a press on it went down
+        self._note_pressed = getattr(_ch._moy_play(), "chrome_note_pressed", None)
+
+    def note_pressed(self):
+        """The console's frame starts: a press on the banner over a run the
+        kernel drives gave it the frame (moy_chrome.h), and the banner's
+        notification opens, as a tap on the console's own banner opens it."""
+        pressed = self._note_pressed
+        if pressed is None or not pressed():
+            return
+        n = _NOTES.up()
+        if n is not None:
+            _NOTES.act(n.id)
     # -- the apps' status items (docs/theme_and_shell_2026-11.md §8.6) --------
 
     def _init_status(self):
