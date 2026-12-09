@@ -106,7 +106,7 @@ int moy_install_run(const moy_inst_ops_t *o, const moy_inst_want_t *w, uint32_t 
     }
     if (o->power_low != NULL && o->power_low(o->ctx)) {
         say(why, cap, "the battery is too low to install");
-        return MOY_INST_REFUSED;
+        return MOY_INST_LOW;
     }
     if (!o->stream && source_is(o, w) != 0) {
         say(why, cap, "the staged image is not its manifest's sha256");

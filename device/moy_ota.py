@@ -635,10 +635,14 @@ class OtaUpdater(SlotHealth):
         return moy_net.ota_installer()
 
     def _card_in(self):
+        """Whether the card holds the store, where an image is staged."""
         try:
             import card_store
-        except ImportError:          # a board whose card is not the store's own volume
-            return False
+        except ImportError:
+            # A board whose card shares the panel's bus (device/bus_store.py)
+            # aims the update directory at the card only where the card
+            # took the store; a board with no card at all, at its flash.
+            return self.update_dir == UPDATE_DIR
         return card_store.STATUS == "mounted"
 
     def installer_offer(self, manifest):

@@ -29,7 +29,7 @@ def test_every_screen_show_is_rendered():
     words = {s for s, _ in scr.statuses()}
     for m in re.finditer(r"screen_show\(([^;]*)\);", main):
         arg = m.group(1)
-        lits = re.findall(r'"([^"]+)"', arg)
+        lits = [s.replace("\\n", "\n") for s in re.findall(r'"([^"]+)"', arg)]
         if lits:
             assert set(lits) <= words, arg
         else:
@@ -38,7 +38,7 @@ def test_every_screen_show_is_rendered():
     assert any(s.startswith("\0") for s in words)
 
 
-@pytest.mark.parametrize("board", scr.with_screen() + ["tdeck", "cores3"])
+@pytest.mark.parametrize("board", sorted(set(scr.with_screen()) | {"tdeck", "cores3"}))
 def test_every_screen_fits_the_glass(board):
     geom = scr.geometry(board)
     lib = _lib(geom)
@@ -92,7 +92,7 @@ def test_a_long_status_breaks_onto_lines():
     assert not fails and not scr.clipped(rows)
 
 
-@pytest.mark.parametrize("board", scr.with_screen() + ["tdeck", "cores3"])
+@pytest.mark.parametrize("board", sorted(set(scr.with_screen()) | {"tdeck", "cores3"}))
 def test_the_picture_stands_still_between_screens(board):
     """Moy and the wordmark sit on the same rows on every screen of a board,
     with the track or without, on one status line or three: the picture

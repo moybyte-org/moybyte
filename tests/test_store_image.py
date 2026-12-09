@@ -35,7 +35,7 @@ import web_pack  # noqa: E402
 
 # Each board: its folder, the store's offset and size its table and chip give.
 BOARDS = {
-    "tdeck": ("lilygo_t_deck_plus_mainline", 0xC60000, 0x3A0000),
+    "tdeck": ("lilygo_t_deck_plus_mainline", 0x9A0000, 0x660000),
     "guition_s3": ("guition_jc3248w535", 0x9A0000, 0x660000),
     "p4": ("esp32_p4_wifi6_touch_lcd_7b", 0xD50000, (32 << 20) - 0xD50000),
     "guition_p4": ("guition_jc8012p4a1c", 0xA20000, (16 << 20) - 0xA20000),

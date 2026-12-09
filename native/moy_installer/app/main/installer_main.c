@@ -83,8 +83,6 @@ bool moy_kpool_free(void *p) {
     return false;
 }
 
-#pragma weak moy_installer_power_low
-
 // ---- the sources --------------------------------------------------------------------
 
 typedef struct {
@@ -345,6 +343,11 @@ static void restored_set(uint32_t v) {
     }
 }
 
+// The last install stopped for the battery (MOY_INST_LOW): its source tried
+// again every poll, and the slot not booted back meanwhile (the screen asks
+// for a charger). s_low_said: the console has said so.
+static bool s_low, s_low_said;
+
 // The source in s_src installed: 1 (restart into the slot), or 0.
 static int install(void) {
     static uint8_t buf[MOY_INST_CHUNK];
@@ -353,7 +356,7 @@ static int install(void) {
         .stream = s_src.net,
         .src_read = src_read, .erase = op_erase, .write = op_write, .read = op_read,
         .verify = op_verify, .boot = op_boot, .consume = src_consume, .fresh = op_fresh,
-        .power_low = moy_installer_power_low != NULL ? op_power_low : NULL,
+        .power_low = MOY_INSTALLER_GAUGE ? op_power_low : NULL,
         .hash_start = op_hash_start, .hash_add = op_hash_add, .hash_end = op_hash_end,
         .progress = op_progress, .buf = buf,
     };
@@ -369,6 +372,21 @@ static int install(void) {
         }
         return 1;
     }
+    s_low = rc == MOY_INST_LOW;
+    if (s_low) {
+        // Nothing touched and nothing given up: the same source, once charged.
+        if (!s_low_said) {
+            inst_log("waiting %s: %s", s_src.name, why);
+        }
+        s_low_said = true;
+        if (s_src.net) {
+            net_close();
+            s_net_next = ms() + NET_RETRY_MS;
+        }
+        screen_show("The battery is too low to install\nConnect a charger to go on", -1);
+        return 0;
+    }
+    s_low_said = false;
     inst_log("%s %s: %s", rc == MOY_INST_FAILED ? "failed" : "refused", s_src.name, why);
     if (s_src.net) {
         net_close();
@@ -391,6 +409,7 @@ static int install(void) {
 // What the boot has: 1 installed (restart into the slot), 0 nothing to do.
 static int run(void) {
     memset(&s_src, 0, sizeof(s_src));
+    s_low = false;
     if (find_card() == 0 && find_net() == 0) {
         return 0;
     }
@@ -424,7 +443,9 @@ static int restore(int settled) {
         return 0;
     }
     if (install() != 1) {
-        restored_set(tag);
+        if (!s_low) {
+            restored_set(tag);
+        }
         return 0;
     }
     restored_set(tag);
@@ -448,6 +469,9 @@ static int slot_state(void) {
 
 // Nothing to install: back to the slot where the ladder says so, else wait.
 static void settle(void) {
+    if (s_low) {
+        return;                     // a source waits for the charger, not the old slot
+    }
     int state = slot_state(), ok = slot_verifies(), had = given_get(), given = had;
     int to = moy_install_settle(state, ok, &given);
     static int said = -1;

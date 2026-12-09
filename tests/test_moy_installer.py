@@ -106,7 +106,7 @@ def lib():
 # moy_install.h, restated where Python needs them; the tests
 # below fail on any drift.
 CHUNK, SECTOR = 0x10000, 0x1000
-DONE, REFUSED, FAILED, BAD = 0, 1, 2, 3
+DONE, REFUSED, FAILED, BAD, LOW = 0, 1, 2, 3, 4
 TO_INSTALLER, TO_SLOT = 0, 1
 SLOT_NONE, SLOT_NEW, SLOT_PENDING, SLOT_VALID, SLOT_INVALID, SLOT_ABORTED = range(6)
 BOOT, RETRY, WAIT = 0, 1, 2
@@ -392,7 +392,7 @@ def test_a_refusal_touches_nothing(lib, stream, why):
     elif why == "battery":
         con.low = True
     rc, text = run(lib, con, want, image_len)
-    assert rc == REFUSED and text
+    assert rc == (LOW if why == "battery" else REFUSED) and text
     assert con.calls == [] and con.boot == TO_SLOT and con.staged
 
 

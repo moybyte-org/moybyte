@@ -68,7 +68,7 @@ def geometry(board):
 
 
 def _literals(text, pattern):
-    return [m.group(1) for m in re.finditer(pattern, text)]
+    return [m.group(1).replace("\\n", "\n") for m in re.finditer(pattern, text)]
 
 
 def statuses():

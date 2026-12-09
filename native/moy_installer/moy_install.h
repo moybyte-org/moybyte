@@ -66,6 +66,8 @@ enum {
     MOY_INST_FAILED = 2,            // failed after: the next boot is the installer's
     MOY_INST_BAD = 3,               // the manifest's bytes, but no app this slot boots:
                                     // the source is not taken up again
+    MOY_INST_LOW = 4,               // the battery too low to start: nothing touched, and
+                                    // the source is taken up again once it is not
 };
 
 // The stage a progress call reports.

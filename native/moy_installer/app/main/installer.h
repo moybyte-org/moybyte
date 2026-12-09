@@ -32,9 +32,16 @@ void card_down(void);
 // `name` (from the card's root) into `buf`: 0 and its length, or -1.
 int card_file(const char *name, char *buf, size_t cap, size_t *n);
 
-// A board with a battery gauge defines this (1: too low to install); a board
-// without one has no refusal, and the installer takes it weak.
+// The battery too low to install: 1 (installer_power.c). A board without a
+// floor (board.toml's [installer] battery_floor_mv) has no gauge here
+// (MOY_INSTALLER_GAUGE 0), and nothing refuses.
+#if defined(MOY_INSTALLER_BATTERY_FLOOR_MV)
+#define MOY_INSTALLER_GAUGE 1
 int moy_installer_power_low(void);
+#else
+#define MOY_INSTALLER_GAUGE 0
+static inline int moy_installer_power_low(void) { return 0; }
+#endif
 
 // ---- the network (installer_net.c, where board.toml's [installer] names one) ---------
 #if MOY_INSTALLER_HAS_NET

@@ -73,15 +73,17 @@ Outputs land in `dist/tdeck_mainline/`:
 
 | file | what it is | where it goes |
 |---|---|---|
-| `moybyte_tdeck.bin` | bootloader + partition table + app, merged | cable flash at **0x0** (the S3's bootloader offset; the P4's is 0x2000) |
-| `moybyte_tdeck_app.bin` | the app partition alone | what an OTA writes into the inactive slot |
-| `moybyte_tdeck_install.bin` | the merged image, then at the internal store's 0xC60000 a store holding the browser console add-on (`tools/store_image.py firmware/lilygo_t_deck_plus_mainline`) | the website's install at **0x0**: it erases the internal store, an SD card is not touched, and the first boot on a card moves the add-on there |
+| `moybyte_tdeck.bin` | bootloader + partition table + the installer in `factory` + the OS in `ota_0`, merged | cable flash at **0x0** (the S3's bootloader offset; the P4's is 0x2000) |
+| `moybyte_tdeck_app.bin` | the OS alone | what an update installs into `ota_0`, through the installer |
+| `moybyte_tdeck_installer.bin` | the installer alone (`native/moy_installer`) | `factory`, at 0x20000; what an update's installer block writes |
+| `moybyte_tdeck_install.bin` | the merged image, then at the internal store's 0x9A0000 a store holding the browser console add-on (`tools/store_image.py firmware/lilygo_t_deck_plus_mainline`) | the website's install at **0x0**: it erases the internal store, an SD card is not touched, and the first boot on a card moves the add-on there |
 
-The merged image leaves `otadata` (0x1D000) erased, so the bootloader falls back
-to `ota_0` — the same effect the fork build got by erasing that region
-explicitly. The flash target erases it anyway, because a board that has taken an
-OTA is running `ota_1` and would otherwise boot the stale slot and look like the
-flash did nothing.
+The board has one app slot beside the installer (#111): the OS in `ota_0`, the
+installer in `factory`, which takes an update from the card the OS staged it
+on, or over Wi-Fi with no card (`native/moy_installer/README.md`). The merged
+image leaves `otadata` (0x1D000) erased, and the flash target erases it too, so
+the bootloader boots `factory` once: the installer finds the OS in `ota_0`
+verifying and gives it the boot.
 
 ### Which mode an image boots
 

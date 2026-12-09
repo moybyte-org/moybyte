@@ -12,8 +12,11 @@ writes into OUT_DIR what `native/moy_installer/app` builds with:
 - `installer.cmake`: the board's id, its screen, the hardware defines that
   choose the card's bus (`board_config.hw_defines`), the screen's geometry
   (`MOY_KERNEL_PANEL_*` from the board's mpconfigboard.h, the kernel's
-  screens' own) and a DSI panel's name (`MOY_DSI_*` from its
-  mpconfigboard.cmake), and the sdkconfig fragments in order: the OS's own
+  screens' own), a DSI panel's name (`MOY_DSI_*` from its
+  mpconfigboard.cmake), the board's own C where its panel needs its rails
+  (`MOY_LCD_BOARD_HOOKS` in mpconfigboard.h, `[installer] board_c`), the
+  battery's floor (`[installer] battery_floor_mv`, and the battery row's
+  divider), and the sdkconfig fragments in order: the OS's own
   list (mpconfigboard.cmake's SDKCONFIG_DEFAULTS, resolved against the port),
   then `sdkconfig.table` (this file's: the board's partition table by path),
   then the installer's last word (`native/moy_installer/app/sdkconfig.installer`).
@@ -41,7 +44,10 @@ sys.path.insert(0, str(ROOT / "tools"))
 import board_config  # noqa: E402
 
 APP = ROOT / "native" / "moy_installer" / "app"
-SCREENS = ("axs15231b", "dsi")
+# The screens' drivers (native/moy_installer/app/main/screen_*.c): the Guition
+# S3's QSPI panel, a P4's DSI panel, and the SPI handhelds' two panels on
+# native/moy_lcd's facts (the T-Deck's ST7789, the CoreS3's ILI9342C).
+SCREENS = ("axs15231b", "dsi", "st7789", "ili9342")
 # `native`: the chip's own radio. `hosted`: a P4's C6 over ESP-Hosted, built
 # from the OS build's own copies of esp_hosted and esp_wifi_remote (the
 # versions and patches the OS's image carries), which the installer's
@@ -125,6 +131,25 @@ def config(board_dir, port_dir, out_dir):
                              % board_dir)
         defines += sorted((k, str(v)) for k, v in geom.items())
         defines += dsi
+        if screen == "ili9342":
+            defines.append(("MOY_LCD_PANEL_ILI9342", "1"))
+    hooks = header_defines(mpb / "mpconfigboard.h", ("MOY_LCD_BOARD_HOOKS",))
+    board_c = [str((board_dir / s).resolve()) for s in inst.get("board_c", [])]
+    if hooks and not board_c:
+        raise SystemExit("%s: MOY_LCD_BOARD_HOOKS needs [installer] board_c, the C that "
+                         "brings the board's rails up" % board_dir)
+    if hooks:
+        defines.append(("MOY_LCD_BOARD_HOOKS", "1"))
+    floor = inst.get("battery_floor_mv")
+    if floor is not None:
+        defines.append(("MOY_INSTALLER_BATTERY_FLOOR_MV", str(int(floor))))
+        bat = [r for r in board_config.load(board_dir).get("hardware", {}).get("resource", [])
+               if r.get("name") == "battery"]
+        if not bat:
+            raise SystemExit("%s: [installer] battery_floor_mv on a board with no battery row"
+                             % board_dir)
+        if "ratio" in bat[0]:
+            defines.append(("MOY_INSTALLER_BATTERY_RATIO", str(int(bat[0]["ratio"]))))
     hosted = link_hosted(port_dir, out_dir.parent / "components", net == "hosted")
     gen = out_dir / "moy_board.gen.h"
     text = board_config.profile_header(board_dir)
@@ -139,6 +164,7 @@ def config(board_dir, port_dir, out_dir):
              # (moy_ota.h, THE INSTALLER: moy_installer_speaks).
              'set(PROJECT_VER "%s")' % speaks(net, hosted),
              'set(MOY_INSTALLER_PANEL_DIR "%s")' % (board_dir / "native"),
+             'set(MOY_INSTALLER_BOARD_SRCS "%s")' % ";".join(board_c),
              'set(MOY_INSTALLER_LFS2_DIR "%s")' % (port_dir.parent.parent / "lib" / "littlefs"),
              'set(MOY_INSTALLER_SDKCONFIG_DEFAULTS "%s")' % ";".join(frags),
              "set(MOY_INSTALLER_DEFINES"]

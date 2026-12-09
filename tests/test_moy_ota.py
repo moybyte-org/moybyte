@@ -1295,6 +1295,17 @@ def one_slot(board, tmp_path, monkeypatch):
     nb.ota_installer_forget()
 
 
+def test_a_shared_bus_card_is_in_where_the_update_directory_is_the_cards(board, monkeypatch):
+    """A board whose card shares the panel's bus (the T-Deck, the CoreS3) has
+    no card_store: its card holds the staged image exactly where the store
+    aimed the update directory at it (device/bus_store.py's load)."""
+    m = board.mod
+    monkeypatch.setitem(sys.modules, "card_store", None)
+    assert board.u._card_in() is False                      # its flash's directory
+    on_card = m.OtaUpdater(board.card, update_dir=None)
+    assert on_card.update_dir == m.UPDATE_DIR and on_card._card_in() is True
+
+
 def _checked(board, srv, blob, **kw):
     """check_online over `srv`, as the screen does it: the judged manifest."""
     m = board.mod
