@@ -937,6 +937,25 @@ def test_a_direct_message_with_no_ack_is_sent_three_times_then_fails(tmp_path):
         _close_mesh(svc)
 
 
+def test_a_heard_message_is_the_console_s_notification_one_per_thread(mesh):
+    """A text from another node posts a notification from the service, a
+    channel's naming its channel; the next on the same thread replaces it,
+    and what this node sends posts none."""
+    from runtime import notifications
+    ws, pl, drv, svc = mesh
+    _sent(drv)
+    N0 = len(notifications.NOTES.list)
+    _hear(drv, _node_packet(b"hello T-Deck", 0xA1B2C3D4, 4242))
+    n = notifications.NOTES.list[0]
+    assert len(notifications.NOTES.list) == N0 + 1
+    assert n.summary.startswith("!a1b2c3d4 on ") and n.body == "hello T-Deck"
+    _hear(drv, _node_packet(b"again", 0xA1B2C3D4, 4243))
+    assert len(notifications.NOTES.list) == N0 + 1
+    assert notifications.NOTES.list[0].body == "again"
+    _hear(drv, _node_packet(b"echo", _me(pl), 99))
+    assert notifications.NOTES.list[0].body == "again"
+
+
 def test_a_direct_message_to_this_node_is_kept_and_acknowledged(mesh):
     ws, pl, drv, svc = mesh
     _sent(drv)
