@@ -155,12 +155,10 @@ static int find_card(void) {
     return 1;
 }
 
-// The status line for a network that cannot be reached: what happened, and
-// what else installs.
+// A network that cannot be reached: said, and tried again later.
 static void net_trouble(const char *why) {
     char line[96];
-    snprintf(line, sizeof(line), "%c%s: use a card or a cable", why[0] - 32 * (why[0] >= 'a'),
-             why + 1);
+    screen_trouble(line, sizeof(line), why);
     screen_show(line, -1);
     s_net_failed++;
     s_net_next = ms() + NET_RETRY_MS;

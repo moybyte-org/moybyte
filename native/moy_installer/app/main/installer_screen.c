@@ -2,6 +2,11 @@
 // moy_splash, the picture the console boots to) with a status line and a
 // track, drawn into the panel's framebuffer at the geometry the board gives
 // the kernel's screens (MOY_KERNEL_PANEL_W, _H, _ROT, _SWAP).
+//
+// The picture (screen_draw) and the status lines (screen_trouble) are
+// portable C: tools/installer_screens.py builds this file on the host with
+// MOY_INSTALLER_HOST at each board's geometry and renders every screen the
+// installer shows.
 
 #if MOY_INSTALLER_SCREEN
 
@@ -9,10 +14,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "driver/usb_serial_jtag.h"
-#include "freertos/FreeRTOS.h"
-
-#include "installer.h"
 #include "moy_scr.h"
 
 #define W MOY_KERNEL_PANEL_W
@@ -22,6 +23,40 @@
 #define SCRATCH 12288               // the kernel's: every printable byte at its sizes
 #define FB_W ((ROT == 90 || ROT == 270) ? H : W)
 #define FB_H ((ROT == 90 || ROT == 270) ? W : H)
+
+// The splash with `status` and, for `permille` >= 0, a track, into `fb`
+// (FB_W x FB_H, panel-native), through `band` (W x BAND_ROWS) on a turned
+// panel, the outline faces lent `scratch` (SCRATCH bytes). The failed draws.
+int screen_draw(uint16_t *fb, uint16_t *band, void *scratch, const char *status, int permille) {
+    moy_scr_t s;
+    memset(&s, 0, sizeof(s));
+    s.fb = fb;
+    s.fb_w = FB_W;
+    s.w = W;
+    s.h = H;
+    s.rot = ROT;
+    s.swap = MOY_KERNEL_PANEL_SWAP;
+    if (ROT != 0) {
+        s.band = band;
+        s.band_rows = BAND_ROWS;
+    }
+    s.scratch = scratch;
+    s.scratch_n = SCRATCH;
+    return moy_splash(&s, moy_splash_day, permille, status, strlen(status));
+}
+
+// The status line for a network that cannot be reached: what happened, and
+// what else installs.
+void screen_trouble(char *line, size_t cap, const char *why) {
+    snprintf(line, cap, "%c%s\nUse a card or a cable", why[0] - 32 * (why[0] >= 'a'), why + 1);
+}
+
+#if !MOY_INSTALLER_HOST
+
+#include "driver/usb_serial_jtag.h"
+#include "freertos/FreeRTOS.h"
+
+#include "installer.h"
 
 static uint16_t *s_fb, *s_band;
 static void *s_scratch;
@@ -44,21 +79,7 @@ void screen_show(const char *status, int permille) {
     }
     s_permille = permille;
     strncpy(s_status, status, sizeof(s_status) - 1);
-    moy_scr_t s;
-    memset(&s, 0, sizeof(s));
-    s.fb = s_fb;
-    s.fb_w = FB_W;
-    s.w = W;
-    s.h = H;
-    s.rot = ROT;
-    s.swap = MOY_KERNEL_PANEL_SWAP;
-    if (ROT != 0) {
-        s.band = s_band;
-        s.band_rows = BAND_ROWS;
-    }
-    s.scratch = s_scratch;
-    s.scratch_n = SCRATCH;
-    moy_splash(&s, moy_splash_day, permille, status, strlen(status));
+    screen_draw(s_fb, s_band, s_scratch, status, permille);
     panel_present();
 }
 
@@ -91,4 +112,6 @@ void screen_shot(void) {
     moy_kfree(line);
 }
 
-#endif
+#endif // !MOY_INSTALLER_HOST
+
+#endif // MOY_INSTALLER_SCREEN

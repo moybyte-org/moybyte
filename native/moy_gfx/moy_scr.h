@@ -89,7 +89,9 @@ uint16_t moy_scr_mix(uint16_t a, uint16_t b, int k);
 //
 // Moy at min(w, h) / 56 times (at least 3) over the `moybyte` wordmark in
 // the bold face, on the theme's ground; `permille` >= 0 adds a track under
-// it and `status` a line in the dim ink. `pal` is the ground, the ink, the
+// it and `status` a line in the dim ink, broken at its newlines and, where
+// a line is wider than nine tenths of the screen, at its spaces, onto up to
+// three lines. `pal` is the ground, the ink, the
 // dim ink, the value, the track and the track's edge (the track's own colour
 // for none) -- `moy_splash_day` before a theme is stored.
 

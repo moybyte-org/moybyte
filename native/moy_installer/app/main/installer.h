@@ -71,10 +71,16 @@ int screen_up(const char **what);
 void screen_show(const char *status, int permille);
 // The framebuffer as the console's `shot` prints it.
 void screen_shot(void);
+// The status line for a network that cannot be reached (`why`), into `line`.
+void screen_trouble(char *line, size_t cap, const char *why);
 #else
 static inline int screen_up(const char **what) { *what = "no screen"; return -1; }
 static inline void screen_show(const char *status, int permille) { (void)status; (void)permille; }
 static inline void screen_shot(void) { inst_log("shot none"); }
+static inline void screen_trouble(char *line, size_t cap, const char *why) {
+    (void)cap, (void)why;
+    line[0] = 0;
+}
 #endif
 
 // A panel's driver (screen_axs.c, screen_dsi.c): its framebuffer, panel-native,

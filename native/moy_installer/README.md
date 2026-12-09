@@ -21,7 +21,10 @@ runs). The Guition S3 and the Guition P4 run it (2026-12-08).
   card), `installer_net.c` (the network: the OS's request in NVS, its saved
   networks read from the card or its internal LittleFS, the station, the
   stream with its resume), `installer_screen.c` over a panel's `screen_*.c`
-  (the screen).
+  (the screen). `tools/installer_screens.py OUT_DIR [BOARD ...]` builds
+  `installer_screen.c`'s picture on the host at each board's geometry and
+  writes every screen the installer shows as a PNG, failing one whose text
+  reaches the glass's edge (`tests/test_installer_screens.py`).
 
 ## Taken, not copied
 
