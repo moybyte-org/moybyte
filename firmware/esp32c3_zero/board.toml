@@ -128,9 +128,10 @@ files = ["zero_svc.py"]
 why = """
 The apps' services this board runs (#81, owner 2026-12-07): an installed
 app's Lua service on moycore's services part, under its grant (moy_app), its
-window in the browser this board serves, as on the XIAO. A service whose
-scripts do not fit this board's 64 KB Python heap is refused with the reason
-and runs in the page."""
+window in the browser this board serves, as on the XIAO. A script with its
+signed chunk beside it loads from the code area ([store]); a service whose
+scripts are text and do not fit this board's 66 KB Python heap is refused
+with the reason and runs in the page."""
 
 [services]
 # The RAM this board gives the apps' services, every service's Lua state
@@ -142,6 +143,17 @@ and runs in the page."""
 # is refused with the reason and runs in the page instead (device/zero_svc.py);
 # Moy Mesh's state is larger than this (#81).
 ram_kib = 48
+
+[store]
+# The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
+# stops this far short of the "vfs" partition's end, and installed code is
+# written there once and run in place. Here it holds the apps' services' Lua
+# chunks alone (device/zero_svc.py, THE CODE AREA; no Python cart runs on
+# this board), each a few sectors, so a seventh of the 1,856 KiB store
+# holds several services and an update of each until the reset. LittleFS
+# grows over the area when it runs out of room, so the store gives up no
+# data for it.
+code_kib = 256
 
 # ---------------------------------------------------------------------------
 

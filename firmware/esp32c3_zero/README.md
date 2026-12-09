@@ -77,8 +77,14 @@ chip changes.
   installed later starts its service at the next boot), and
   its budget is board.toml's `[services] ram_kib`; a service past it, or
   one whose scripts the Python heap cannot read, runs in the page
-  instead. Services load their scripts as source text; precompiled
-  chunks and a flash code area for them are #81.
+  instead. A script with the release's signed chunk beside it (`x.luac`
+  for `x.lua`) runs from the store's code area (board.toml's `[store]
+  code_kib`; `native/moy_store/code_area.md` section 5): written there at
+  its service's first start without passing through the Python heap, and
+  loaded with its code in place, where the text of Moy Mesh's scripts does
+  not fit that heap. An image commits no chunk unless it is built with a
+  key (`$MOYBYTE_CODE_LUA_PUB`), and the release has none yet; every other
+  script is read as its text.
 - **The browser console is not in its install** (owner, 2026-11-23): the
   add-on cart outgrew this store, so board.toml declares the console online
   (`[web] console = "online"`): the website's install lays down an empty

@@ -327,6 +327,19 @@ costs. A host has no area and runs no compiled Python cart.
   chunk stays mode `t`. Which cart's run hands it an offset, and from which
   file the install writes the extent, follow the release's format for a
   compiled Lua cart.
+
+  **The door into a service** is the same: `moycore.svc_start` takes an
+  installed Lua extent's offset in place of a script's text
+  (`modmoycore_svc.c`), resolved by `moy_code_chunk`, kept as an address
+  rather than copied, and loaded in mode `bf` by the service's task
+  (`moycore_svc.c`'s `load_chunks`). A Zero's services take it
+  (`device/zero_svc.py`, THE CODE AREA): a script `x.lua` with `x.luac`
+  beside it (the chunk and its signature) is written at its service's
+  first start with `moy_code.put_file`, filed under `<cart id>/x.lua` and
+  the signature's last four bytes, and found there by the starts after; a
+  script without one, or one the image's key refuses, is read as its text.
+  An image is built with a key by `$MOYBYTE_CODE_LUA_PUB`
+  (`tools/board_config.py`).
 - **C modules** (`moy_elf`): relocated once at install against the extent's
   address on the instruction bus, which needs the area mapped for execution
   too (64 KB MMU pages over the same physical sectors), and the module stopped
@@ -336,5 +349,7 @@ costs. A host has no area and runs no compiled Python cart.
 - **AOT** (WAMR XIP, #46): the module's text in an extent, run in place. XIP
   code takes no relocation of its text, so it needs the same mapping and an
   aligned payload, and nothing of the relocator.
-- **The C3's own table** is Jovan's work (`c3-svc`); the area's mechanism
-  takes no table change, so it reaches the C3 with its store.
+- **The C3 Zero** keeps an area of `code_kib = 256` in its 1,856 KiB store
+  (its board.toml says why), which holds its services' Lua chunks alone: it
+  runs no Python cart, so it builds no `MICROPY_VFS_ROM`. The area took no
+  change to its table.
