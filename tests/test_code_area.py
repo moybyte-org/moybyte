@@ -359,17 +359,36 @@ def _boards():
 def test_every_board_with_an_area_reads_its_code_in_place():
     """A board's area is worth its flash only if the code in it runs where it
     lies: MicroPython reads an .mpy in place only with MICROPY_VFS_ROM, and
-    without it every compiled cart is copied into RAM with no word said. And
-    the area's first room leaves LittleFS most of its partition."""
+    without it every compiled cart is copied into RAM with no word said. A
+    headless board runs no Python cart, and its area holds its apps'
+    services' Lua chunks alone (device/zero_svc.py, THE CODE AREA), which
+    take Lua's VM and no VFS_ROM. And the area's first room leaves LittleFS
+    most of its partition."""
     with_area = [b for b in _boards() if board_config.code_kib(b)]
     assert with_area, "no board declares a code area"
     for b in with_area:
         hdrs = list(b.glob("boards/*/mpconfigboard.h"))
         assert hdrs, b
-        for h in hdrs:
+        headless = board_config.load(b)["board"].get("tier") == "headless"
+        if headless:
+            assert "moy_lua" in board_config.native_modules(b), b
+        for h in hdrs if not headless else ():
             assert re.search(r"#define\s+MICROPY_VFS_ROM\s+\(1\)", h.read_text()), h
         for c in b.glob("boards/*/partitions*.csv"):
             assert board_config.code_kib(b) * 1024 * 2 < _store_bytes(c), c
+
+
+def test_an_image_takes_its_lua_key_from_the_environment():
+    """MOY_CODE_LUA_PUB, the key a Lua extent verifies under, is the 32 bytes
+    $MOYBYTE_CODE_LUA_PUB names in hex; unset, an image has none, and
+    anything but 32 bytes of hex fails the build."""
+    pub = "c493a485e070ca161759387c5402efbbdfcdb8995ffae328f65eea2b3eea1439"
+    got = board_config.lua_pub_define({board_config.LUA_PUB_ENV: pub})
+    assert got.split(",")[:2] == ["0xc4", "0x93"] and len(got.split(",")) == 32
+    assert board_config.lua_pub_define({}) is None
+    for bad in (pub[:-2], pub + "00", "zz" * 32):
+        with pytest.raises(ValueError):
+            board_config.lua_pub_define({board_config.LUA_PUB_ENV: bad})
 
 
 def _store_bytes(csv):
@@ -711,6 +730,71 @@ moycore.close()
     assert ["HELD", "[True]"] in got                # the loader's pointers keep it
     assert [v for k, v in got if k == "BAD"] == ["moycore: no installed chunk there"] * 3
     assert ["TEXT", "True"] in got                  # the same bytes as text: refused
+
+
+def test_a_service_runs_its_installed_chunks_in_place(tmp_path):
+    """A Zero's service whose scripts carry their signed chunks beside them
+    (device/zero_svc.py, THE CODE AREA) runs them from the code area: the
+    first start writes each into an extent, a later one finds it there, and
+    moycore.svc_start takes the offsets where it takes texts, loading each
+    chunk where it lies. An offset that holds no Lua chunk is refused; a
+    script with no chunk, or one the image's key does not sign, is read as
+    its text."""
+    from test_lua_fixed import build
+    exe = build()
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "shared.lua").write_text("BASE = 40\n")
+    (app / "svc.lua").write_text("moybyte.exit(BASE + 2)\n")
+    (app / "plain.lua").write_text("BASE = 7\n")
+    for name in ("shared", "svc"):
+        chunk = tmp_path / (name + ".raw")
+        subprocess.run([exe, "dump", str(app / (name + ".lua")), str(chunk)], check=True)
+        (app / (name + ".luac")).write_bytes(_signed(chunk.read_bytes()))
+    (app / "plain.luac").write_bytes(_signed(b"not this key", b"a key this console does not hold"))
+    out = _run(tmp_path, '''
+import moy_store, moy_code, moycore, vfs, os, sys
+moy_store.kvol_load(None, 4000)
+vfs.mount(moy_store.KVfs(), "/kv")
+os.mkdir("/kv/app")
+for name in %r:
+    with open(%r + "/" + name, "rb") as f:
+        data = f.read()
+    with open("/kv/app/" + name, "wb") as f:
+        f.write(data)
+sys.path.insert(0, %r)
+import zero_svc
+m = {"id": "t.area", "main": "main.lua", "sources": ["shared.lua", "main.lua"]}
+got = zero_svc.chunks("/kv/app", m, "svc.lua")
+print("KINDS", [type(s).__name__ for s, _n in got], [n for _s, n in got])
+print("AGAIN", zero_svc.chunks("/kv/app", m, "svc.lua") == got)
+print("ENT", sorted(e[3] for e in moy_code.entries()))
+def run(src):
+    h = moycore.svc_start(9, "t.area", src)
+    for _ in range(4):
+        moycore.svc_step()
+    i = moycore.svc_info(h)
+    moycore.svc_reap(h)
+    return i[0], i[1], i[5]
+print("RUN", run(got))
+print("HELD", sorted(e[6] for e in moy_code.entries()))
+plain = zero_svc.chunks("/kv/app", {"sources": ["plain.lua"]}, "svc.lua")
+print("PLAIN", type(plain[0][0]).__name__, run(plain)[1])
+for bad in (got[0][0] + 4096, 12345):
+    try:
+        moycore.svc_start(9, "t.bad", [(bad, None)])
+        print("BAD", "started")
+    except ValueError as e:
+        print("BAD", e)
+''' % (sorted(p.name for p in app.iterdir()), str(app), str(ROOT / "device")))
+    got = [ln.split(" ", 1) for ln in out]
+    assert ["KINDS", "['int', 'int'] ['@shared.lua', None]"] in got
+    assert ["AGAIN", "True"] in got                 # found, not written again
+    assert ["ENT", "['t.area/shared.lua', 't.area/svc.lua']"] in got
+    assert ["RUN", "(4, 42, '')"] in got            # exited, its code 40 + 2
+    assert ["HELD", "[True, True]"] in got
+    assert ["PLAIN", "str 9"] in got                # plain.luac refused: its text ran
+    assert [v for k, v in got if k == "BAD"] == ["moycore: no installed chunk there"] * 2
 
 
 def test_a_host_runs_a_copys_cart_from_its_source(tmp_path):

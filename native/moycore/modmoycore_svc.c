@@ -22,6 +22,29 @@
 #endif
 #endif
 
+#if __has_include("moy_code.h")
+#include "moy_code.h"
+#else
+bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
+#endif
+#pragma weak moy_code_chunk
+
+// One script as svc_start takes it: its text, or an installed Lua extent's
+// offset, resolved to its chunk where it lies (moycore_svc.h's `fixed`).
+static void svc_chunk(moycore_svc_chunk_t *c, mp_obj_t src)
+{
+    c->fixed = mp_obj_is_int(src);
+    if (!c->fixed) {
+        c->src = mp_obj_str_get_data(src, &c->n);
+        return;
+    }
+    const uint8_t *p;
+    if (moy_code_chunk == NULL || !moy_code_chunk((uint32_t)mp_obj_get_int(src), &p, &c->n)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("moycore: no installed chunk there"));
+    }
+    c->src = (const char *)p;
+}
+
 const struct moy_app_run *moycore_app_run(mp_obj_t o)
 {
     if (o == mp_const_none) return NULL;
@@ -40,7 +63,10 @@ const struct moy_app_run *moycore_app_run(mp_obj_t o)
 //   svc_start(pid, name, src[, env[, app[, start_ms]]]) -> h   svc_stop(h)   svc_reap(h)
 //                                 (src: its one script, or its scripts as
 //                                  (text, chunkname) pairs in load order,
-//                                  a None chunkname the service's own;
+//                                  a None chunkname the service's own; an
+//                                  int in place of a text is an installed
+//                                  Lua extent's offset, its chunk loaded
+//                                  where it lies, ValueError for any other;
 //                                  app: its app's run, moy_app's `run()`)
 //   svc_info(h) -> (state, exit, heap, cpu_us, strikes, why, wakes, mail), None when stale
 //   svc_tasks() -> bool   svc_step() -> ms to the next deadline   svc_reset()
@@ -62,7 +88,7 @@ static mp_obj_t mod_svc_start(size_t n_args, const mp_obj_t *args)
     moycore_svc_chunk_t *chunks = &one;
     size_t count = 1;
     if (mp_obj_is_str(args[2])) {
-        one.src = mp_obj_str_get_data(args[2], &one.n);
+        svc_chunk(&one, args[2]);
         one.name = NULL;
     } else {
         mp_obj_t *items;
@@ -71,7 +97,7 @@ static mp_obj_t mod_svc_start(size_t n_args, const mp_obj_t *args)
         for (size_t i = 0; i < count; i++) {
             mp_obj_t *pair;
             mp_obj_get_array_fixed_n(items[i], 2, &pair);
-            chunks[i].src = mp_obj_str_get_data(pair[0], &chunks[i].n);
+            svc_chunk(&chunks[i], pair[0]);
             chunks[i].name = pair[1] != mp_const_none ? mp_obj_str_get_str(pair[1]) : NULL;
         }
     }

@@ -1153,6 +1153,28 @@ def code_kib(board_dir):
     return dict(store_defines(board_dir)).get("MOY_CODE_KIB", 0)
 
 
+# The public half of the key a Lua extent's signature verifies under
+# (native/moy_store/moy_code.c, MOY_CODE_LUA_PUB): 64 hex digits in this
+# variable build it into every image the build stages. An image built
+# without it commits no Lua extent (code_area.md section 5).
+LUA_PUB_ENV = "MOYBYTE_CODE_LUA_PUB"
+
+
+def lua_pub_define(env=os.environ):
+    """MOY_CODE_LUA_PUB's value from $MOYBYTE_CODE_LUA_PUB (its 32 bytes,
+    comma-separated), or None where it is unset."""
+    got = env.get(LUA_PUB_ENV, "").strip()
+    if not got:
+        return None
+    try:
+        key = bytes.fromhex(got)
+    except ValueError:
+        key = b""
+    if len(key) != 32:
+        raise ValueError("$%s must be an Ed25519 public key: 64 hex digits" % LUA_PUB_ENV)
+    return ",".join("0x%02x" % b for b in key)
+
+
 def _param_defines(board_dir, table, params):
     got = load(board_dir).get(table, {})
     out = []
@@ -1213,6 +1235,9 @@ def stage_native(board_dir, root=ROOT, quiet=False):
         lines.append("target_compile_definitions(usermod INTERFACE %s=%d)" % (define, v))
     for define, v in lease_defines(board_dir):
         lines.append('target_compile_definitions(usermod INTERFACE "%s=%s")' % (define, v))
+    pub = lua_pub_define()
+    if pub is not None:
+        lines.append('target_compile_definitions(usermod INTERFACE "MOY_CODE_LUA_PUB=%s")' % pub)
     spec = lease_spec(board_dir)
     if spec is not None:
         lines.append('target_compile_definitions(usermod INTERFACE "MOY_LEASE_ROWS=\\"%s\\"")'

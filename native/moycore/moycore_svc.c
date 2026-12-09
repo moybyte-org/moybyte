@@ -615,11 +615,16 @@ static void after(svc_t *s, int rc) {
 
 // A service's scripts as its start keeps them, one block: per script its
 // chunk's name (NUL-ended, empty for the service's own `=id`), its length
-// (4 bytes) and its text.
+// (4 bytes) and its text. An installed chunk (`fixed`) keeps its address
+// instead of its bytes, its length's top bit (FIXED) set: it lies in the
+// code area for the boot (moycore_svc.h).
+#define FIXED 0x80000000u
+
 static char *pack_chunks(const moycore_svc_chunk_t *chunks, size_t count, size_t *out) {
     size_t n = 0;
     for (size_t i = 0; i < count; i++) {
-        n += (chunks[i].name != NULL ? strlen(chunks[i].name) : 0u) + 1u + 4u + chunks[i].n;
+        n += (chunks[i].name != NULL ? strlen(chunks[i].name) : 0u) + 1u + 4u
+             + (chunks[i].fixed ? sizeof(const char *) : chunks[i].n);
     }
     char *p = mem_realloc(NULL, n + 1u);
     if (p == NULL) {
@@ -630,13 +635,18 @@ static char *pack_chunks(const moycore_svc_chunk_t *chunks, size_t count, size_t
         size_t k = chunks[i].name != NULL ? strlen(chunks[i].name) : 0u;
         memcpy(at, chunks[i].name != NULL ? chunks[i].name : "", k + 1u);
         at += k + 1u;
-        uint32_t len = (uint32_t)chunks[i].n;
+        uint32_t len = (uint32_t)chunks[i].n | (chunks[i].fixed ? FIXED : 0u);
         memcpy(at, &len, 4u);
         at += 4u;
-        if (len) {
-            memcpy(at, chunks[i].src, len);
+        if (chunks[i].fixed) {
+            memcpy(at, &chunks[i].src, sizeof(const char *));
+            at += sizeof(const char *);
+        } else {
+            if (chunks[i].n) {
+                memcpy(at, chunks[i].src, chunks[i].n);
+            }
+            at += chunks[i].n;
         }
-        at += len;
     }
     *out = n;
     return p;
@@ -661,17 +671,27 @@ static int load_chunks(svc_t *s) {
         if (!lua_checkstack(s->L, 2)) {
             return LUA_ERRMEM;          // no error pushed: "it does not load"
         }
-        if (count == 0 && at + len < s->n) {
+        size_t step = (len & FIXED) ? sizeof(const char *) : len;
+        if (count == 0 && at + step < s->n) {
             int rc = luaL_loadbufferx(s->L, CHUNKS, sizeof CHUNKS - 1u, "=chunks", "t");
             if (rc != LUA_OK) {
                 return rc;
             }
         }
-        int rc = luaL_loadbufferx(s->L, s->src + at, len, *name ? name : s->id, "t");
+        int rc;
+        if (len & FIXED) {
+            // the release's signed chunk, its code read where it lies (mode
+            // "bf": native/moy_lua/lua/MODIFICATIONS.md, item 6)
+            const char *p;
+            memcpy(&p, s->src + at, sizeof p);
+            rc = luaL_loadbufferx(s->L, p, len & ~FIXED, *name ? name : s->id, "bf");
+        } else {
+            rc = luaL_loadbufferx(s->L, s->src + at, len, *name ? name : s->id, "t");
+        }
         if (rc != LUA_OK) {
             return rc;
         }
-        at += len;
+        at += step;
     }
     return count > 1 ? lua_pcall(s->L, count, 1, 0) : LUA_OK;
 }

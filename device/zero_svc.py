@@ -75,6 +75,10 @@ try:
     import moy_log as _L
 except ImportError:  # pragma: no cover - every image with services has it
     _L = None
+try:
+    import moy_code as _code
+except ImportError:             # a host, and an image without the code area
+    _code = None
 
 ENTRY = "service"
 LUA_SVC_NEED = 40 << 10         # runtime/system/sched_lua.py's: a service at its start
@@ -146,16 +150,85 @@ def entry_of(m):
 def chunks(folder, m, entry):
     """The service's scripts in load order, as moycore.svc_start takes them:
     the shared ones (its `sources` before its main, the entry not among
-    them), then the entry, named after the service (scheduler.as_service)."""
+    them), then the entry, named after the service (scheduler.as_service).
+    A script with its signed chunk beside it is that chunk's offset in the
+    code area (`installed_chunk`), else its text."""
     out = []
     main = m.get("main")
+    key = service_name(m)
     for n in m.get("sources") or ():
         if n == main:
             break
         if isinstance(n, str) and n != entry and n.endswith(".lua"):
-            out.append((_read(folder + "/" + n), "@" + n))
-    out.append((_read(folder + "/" + entry), None))
+            out.append((_script(folder, key, n), "@" + n))
+    out.append((_script(folder, key, entry), None))
     return out
+
+
+# THE CODE AREA (native/moy_store/code_area.md section 5, #81). A script
+# `x.lua` whose app carries `x.luac` beside it, the release's chunk of it
+# (dumped stripped and aligned, its Ed25519 signature after it), runs from
+# the store's code area: the one writer (moy_code.put_file) streams the file
+# into an extent and commits it only when the signature verifies under this
+# image's key, and the service's VM loads it there with its code in place.
+# Neither copy passes through this heap, which on the C3 cannot hold Moy
+# Mesh's scripts as text. Where any step fails (no area, no key, no room) the
+# script is read as text, as on a board without an area.
+CHUNK = "c"                     # x.lua's chunk: x.luac
+
+
+def _script(folder, key, name):
+    at = installed_chunk(key + "/" + name, folder + "/" + name + CHUNK)
+    return at if at is not None else _read(folder + "/" + name)
+
+
+def _tag(path):
+    """A signed chunk's name for its bytes: its signature's last four, a
+    number; None when the file does not read."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(-4, 2)
+            b = f.read(4)
+    except OSError:
+        return None
+    return int.from_bytes(b, "little") & 0x7FFFFFFF if len(b) == 4 else None
+
+
+def installed_chunk(key, path):
+    """The offset of the live Lua extent filed under `key` holding the
+    signed chunk at `path`, written there first where it is not (an extent of
+    `key` holding other bytes is dropped once the new one is down, and a full
+    area drops its oldest extent not held until it fits); None where it
+    cannot be."""
+    code = _code if _code is not None and _code.area() is not None else None
+    sig = _tag(path) if code is not None else None
+    if sig is None:
+        return None
+    for x in code.entries():
+        if x[2] == code.LUA and x[3] == key and x[4] == sig:
+            return x[0]
+    while True:
+        try:
+            at = code.put_file(code.LUA, key, sig, path)
+            break
+        except OSError as e:
+            if e.args[0] != 28 or not _evict(code):
+                return None
+    for x in code.entries():
+        if x[3] == key and x[0] != at:
+            code.drop(x[0])
+    return at
+
+
+def _evict(code):
+    old = None
+    for x in code.entries():
+        if not x[6] and (old is None or x[5] < old[5]):
+            old = x
+    if old is None:
+        return False
+    code.drop(old[0])
+    return True
 
 
 def service_name(m):

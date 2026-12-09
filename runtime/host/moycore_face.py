@@ -13,6 +13,7 @@ class moycore_svc_chunk_t(_c.Structure):
         ("src", _c.c_char_p),
         ("n", _c.c_size_t),
         ("name", _c.c_char_p),
+        ("fixed", _c.c_bool),
     ]
 
 

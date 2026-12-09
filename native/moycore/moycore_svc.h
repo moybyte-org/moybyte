@@ -183,10 +183,16 @@ typedef struct {
 
 // One script of a service: `n` bytes of Lua source `src`, and the name its
 // chunk runs under (`@mesh.lua`); NULL names it after the service (`=id`).
+// `fixed`: `src` is instead an installed Lua extent's chunk where it lies in
+// the code area (moy_code_chunk, native/moy_store/code_area.md section 5),
+// which the release signed and the area's writer verified, held there until
+// the reset: it is not copied, and loads in mode "bf" with its code in place.
+// Every other chunk is source text, loaded in mode "t".
 typedef struct {
     const char *src;
     size_t n;
     const char *name;
+    bool fixed;
 } moycore_svc_chunk_t;
 
 // Start service `pid` (the OS log's) named `id`, running the `count` scripts
