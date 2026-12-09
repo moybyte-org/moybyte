@@ -927,6 +927,32 @@ def native_takes(board_dir):
     return out
 
 
+# The parts a shared native module can be taken as: a take's `part` names one,
+# and staging sets <MODULE>_PART before the module's micropython.cmake, which
+# compiles that part alone. One source tree, never a second copy of a module.
+NATIVE_PARTS = {
+    # The Lua tier's services without the cart runtime, PICO-8 machine,
+    # raster or glass (native/moycore/micropython.cmake, THE SERVICES PART):
+    # a board that runs apps' services and no cart (owner, 2026-12-07, #81).
+    "moycore": ("services",),
+}
+
+
+def native_parts(board_dir):
+    """{module name: part} -- the shared native modules this board takes as a
+    part (`part` on its take), each checked against NATIVE_PARTS."""
+    out = {}
+    for module, e in native_takes(board_dir).items():
+        part = e.get("part")
+        if part is None:
+            continue
+        if part not in NATIVE_PARTS.get(module, ()):
+            raise ValueError("board.toml takes native %s as part %r, which it does not have"
+                             % (module, part))
+        out[module] = part
+    return out
+
+
 def _native_of(nat, root):
     """(module name, source dir) for one native source table."""
     deny = {e["module"] for e in nat.get("deny", [])}
@@ -1191,6 +1217,8 @@ def stage_native(board_dir, root=ROOT, quiet=False):
     if spec is not None:
         lines.append('target_compile_definitions(usermod INTERFACE "MOY_LEASE_ROWS=\\"%s\\"")'
                      % spec)
+    for module, part in sorted(native_parts(board_dir).items()):
+        lines.append('set(%s_PART "%s")' % (module.upper(), part))
     for m, src in mods:
         mirror(src, dest / m, ignore=("__pycache__", "*.pyc", GENERATED),
                keep=(GENERATED,))

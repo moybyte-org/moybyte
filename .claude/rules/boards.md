@@ -492,13 +492,18 @@ stages 1–6 all absent. Its README is the authority; what bites:
   and a port opened then wedged it until a replug; `machine.bootloader()`
   loops forever on this chip). Holding BOOT while plugging in is the recovery. It has no dev
   channel, so `tools/board.py` knows it by the USB serial in its board.toml.
-- **The XIAO runs apps' services** (#256, `device/zero_svc.py`): it takes
-  moycore and moy_lua whole (owner, 2026-11-26), and an installed app's Lua
-  service starts with the board, holds its devices and is the service the
-  page's window reaches over the live socket's channel 'm'. Their RAM is
-  board.toml's `[services] ram_kib` (moycore_svc.h's THE BUDGET); a service
-  past it runs in the page. The app slots grew for the Lua tier (the
-  partition CSV), so the store shrank: a table change is a cable flash.
+- **The Zeros run apps' services** (#256, `device/zero_svc.py`): the XIAO
+  takes moycore and moy_lua whole (owner, 2026-11-26), the C3 moycore's
+  services part beside moy_lua and moy_app (owner, 2026-12-07, #81:
+  `part = "services"` on its take, held by `tests/test_moycore_services.py`),
+  and an installed app's Lua service starts with the board, holds its
+  devices and is the service the page's window reaches over the live
+  socket's channel 'm'. Their RAM is board.toml's `[services] ram_kib`
+  (moycore_svc.h's THE BUDGET); a service past it runs in the page. The
+  services host is made only in a boot whose store holds an app that
+  declares a service (`zero_host.make_services`; owner, 2026-12-08). The app
+  slots grew for the Lua tier (each partition CSV), so the stores shrank: a
+  table change is a cable flash.
 - A pushed `.py` SHADOWS the frozen one (`/` is searched before `.frozen`), so
   its module push is opt-in and undoable, and the board announces it at boot.
 - **The C3 Zero (`firmware/esp32c3_zero/`, `c3_zero`) is the Zero on an
@@ -510,7 +515,7 @@ stages 1–6 all absent. Its README is the authority; what bites:
   hides costs this one internal SRAM, and a new resident task or buffer on a
   Zero is measured there before it ships: SSH fits only with its stacks,
   arena and receive window sized for it, SFTP refused, the webhost's upload buffer made per
-  request and the Python heap one block of 64 KB that never grows (the
+  request and the Python heap one block of 66 KB that never grows (the
   README's SSH and No PSRAM paragraphs). A block that lives for good is made
   at start, beside the others: one made mid-session splits the free heap for
   good, in the C side's heap and in Python's alike. A module a running host

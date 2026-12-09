@@ -153,7 +153,7 @@ extern uint32_t moycore_wpages;   // moycore_wasm.c
 // modmoycore.c
 void *moycore_buf_w(mp_obj_t o, size_t *len);
 void *moycore_buf_r(mp_obj_t o, size_t *len);
-// The app's run a launch hands over (modmoycore.c), or NULL.
+// The app's run a launch hands over (modmoycore_svc.c), or NULL.
 const struct moy_app_run *moycore_app_run(mp_obj_t o);
 
 // moycore_prof.c

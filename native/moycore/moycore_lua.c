@@ -1403,28 +1403,6 @@ int moy_app_lua_open(lua_State *L, const struct moy_app_run *run);
 #endif
 #pragma weak moy_app_lua_open
 
-static const char *const SANDBOX_BANNED[] = {
-    "load", "loadstring", "dofile", "loadfile", "require", "collectgarbage",
-    "io", "os", "debug", "package", NULL
-};
-
-void moycore_lua_sandbox(lua_State *L)
-{
-    static const luaL_Reg libs[] = {
-        { LUA_GNAME, luaopen_base }, { LUA_COLIBNAME, luaopen_coroutine },
-        { LUA_TABLIBNAME, luaopen_table }, { LUA_STRLIBNAME, luaopen_string },
-        { LUA_MATHLIBNAME, luaopen_math }, { NULL, NULL },
-    };
-    for (const luaL_Reg *v = libs; v->name; v++) {
-        luaL_requiref(L, v->name, v->func, 1);
-        lua_pop(L, 1);
-    }
-    for (const char *const *b = SANDBOX_BANNED; *b; b++) {
-        lua_pushnil(L);
-        lua_setglobal(L, *b);
-    }
-}
-
 static int l_own(lua_State *L)
 {
     moycore_mb_open(L, &RUN.mb, (uint32_t)lua_tointeger(L, 1), moycore_mb_call);

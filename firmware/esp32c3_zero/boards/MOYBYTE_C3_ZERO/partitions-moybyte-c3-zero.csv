@@ -9,18 +9,20 @@
 # store. It grew by 64 KB for the secure door (owner, 2026-11-26: the slot
 # may grow at the store's expense; native/moy_net/moy_tls_srv.c), which a
 # cable flash moves the store for (tools/board_flash.py, THE STORE FOLLOWS
-# THE TABLE).
+# THE TABLE). It grew again by 256 KB for the apps' services (owner,
+# 2026-12-07, #81): moycore's services part, moy_lua and moy_app, which cost
+# 261 KiB of flash; the store went from 2,112 KiB to 1,856.
 #
 #   0x000000  bootloader      (the C3's sits at 0x0)
 #   0x008000  partition table
 #   0x009000  nvs              24 KB   WiFi credentials, the kernel's crash record
 #   0x00F000  phy_init          4 KB
-#   0x010000  factory       1.875 MB   the app image
-#   0x1F0000  vfs          2.0625 MB   the store: /moy/carts and the files tree
+#   0x010000  factory        2.125 MB   the app image
+#   0x230000  vfs          1.8125 MB   the store: /moy/carts and the files tree
 #   0x400000  end of flash
 #
 # Name,   Type, SubType, Offset,   Size,     Flags
 nvs,      data, nvs,     0x9000,   0x6000,
 phy_init, data, phy,     0xF000,   0x1000,
-factory,  app,  factory, 0x10000,  0x1E0000,
-vfs,      data, fat,     0x1F0000, 0x210000,
+factory,  app,  factory, 0x10000,  0x220000,
+vfs,      data, fat,     0x230000, 0x1D0000,

@@ -82,6 +82,24 @@ def test_a_service_the_budget_cannot_hold_is_refused_with_the_reason(carts, monk
                                            "services 1024 KB, 1024 KB of it free")
 
 
+def test_scripts_the_heap_cannot_hold_are_refused_and_the_boot_goes_on(carts, monkeypatch):
+    # The C3's Python heap is one 64 KB block: a long service's scripts
+    # raise MemoryError on read, which must leave the service to the page.
+    _install(carts)
+    host = zero_svc.Services(carts)
+
+    read = zero_svc._read
+
+    def full(path):
+        if path.endswith(".lua"):
+            raise MemoryError
+        return read(path)
+
+    monkeypatch.setattr(zero_svc, "_read", full)
+    assert host.boot() == []
+    assert host.running == {}
+
+
 def test_its_console_calls_are_the_board_s(carts):
     _install(carts)
     host = zero_svc.Services(carts)
@@ -267,4 +285,35 @@ def test_a_switch_left_where_it_was_starts_nothing_again(carts, monkeypatch):
     _switch(host, carts, {"moymesh": True})
     assert "moymesh" not in host.running
     assert host.switched() == []
+
+
+def test_a_boot_makes_the_services_host_only_where_an_app_declares_a_service(carts, monkeypatch):
+    # Owner, 2026-12-08 (#81): zero_svc's module costs the C3's Python heap
+    # about 1.9 KB, so a store with no service app makes no host at all.
+    import zero_host
+    monkeypatch.setattr(zero_host, "CARTS_DIR", carts)
+    os.makedirs(os.path.join(carts, "game.moy"))
+    with open(os.path.join(carts, "game.moy", "manifest.json"), "w") as f:
+        json.dump({"runtime": "lua", "title": "Game"}, f)
+    assert zero_host.wants_services(carts) is False
+    assert zero_host.make_services() is None
+    _install(carts, autostart=False)
+    assert zero_host.wants_services(carts) is True
+    assert isinstance(zero_host.make_services(), zero_svc.Services)
+
+
+def test_the_host_s_start_never_imports_the_services_modules_itself(monkeypatch):
+    import builtins
+    import zero_host
+    seen = []
+    real = builtins.__import__
+
+    def spy(name, *a, **k):
+        seen.append(name)
+        return real(name, *a, **k)
+
+    monkeypatch.setattr(builtins, "__import__", spy)
+    zero_host.lasting()
+    assert set(zero_host.SERVICE_MODULES) <= set(zero_host.LASTING)
+    assert not set(seen) & set(zero_host.SERVICE_MODULES), seen
 

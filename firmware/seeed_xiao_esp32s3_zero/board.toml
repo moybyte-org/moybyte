@@ -241,7 +241,7 @@ The apps' services this board runs (#256): an installed app's Lua service
 on moycore's service tier, under its grant (moy_app), its window in the
 browser this board serves and reaching it over the live socket's channel
 'm' (`moy_net.live_serve`). zero_host starts it and turns its loop; the C3
-takes no Lua tier and so no service host."""
+takes the same host over moycore's services part."""
 
 [services]
 # The RAM this board gives the apps' services that run on it, every

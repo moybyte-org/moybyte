@@ -55,6 +55,7 @@
 #include "modmoycore_int.h"
 #include "moycore_files.h"
 #include "moycore_svc.h"
+#include "modmoycore_svc.h"     // the service rows, and the app's run
 #include "py/mperrno.h"
 
 // -- helpers -----------------------------------------------------------------
@@ -407,22 +408,6 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mod_layer_restore_obj, mod_layer_restore);
 // compositor presents, the sheet and tilemap the project holds, the snapshot
 // and queue the loop refreshes. Nothing is copied and nothing is allocated
 // here except the VM.
-// The app's run a launch hands over: the bytes moy_app's `run()` answers (a
-// moy_app_run_t, native/moy_app/moy_app_run.h), read in place for the open
-// that copies it, or NULL for None and in an image without native/moy_app.
-const struct moy_app_run *moycore_app_run(mp_obj_t o)
-{
-    if (o == mp_const_none) return NULL;
-#if MOYCORE_APP
-    size_t n = 0;
-    const void *p = moycore_buf_r(o, &n);
-    if (n != sizeof(moy_app_run_t))
-        mp_raise_ValueError(MP_ERROR_TEXT("moycore: not an app run"));
-    return (const struct moy_app_run *)p;
-#else
-    return NULL;
-#endif
-}
 
 static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
 {
@@ -1411,123 +1396,6 @@ static mp_obj_t mod_pool_check(void)
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_pool_check_obj, mod_pool_check);
 
-// -- the Lua tier's services (moycore_svc.h) ---------------------------------
-//   svc_start(pid, name, src[, env[, app[, start_ms]]]) -> h   svc_stop(h)   svc_reap(h)
-//                                 (src: its one script, or its scripts as
-//                                  (text, chunkname) pairs in load order,
-//                                  a None chunkname the service's own;
-//                                  app: its app's run, moy_app's `run()`)
-//   svc_info(h) -> (state, exit, heap, cpu_us, strikes, why, wakes, mail), None when stale
-//   svc_tasks() -> bool   svc_step() -> ms to the next deadline   svc_reset()
-//   svc_budget() -> (budget, held)   the board's budget for every service's
-//                                 state (None where it sets none) and the
-//                                 bytes they hold now (moycore_svc.h, THE BUDGET)
-
-static void svc_check(int rc)
-{
-    static const int err[] = { 0, MP_EBADF, MP_ENOSPC, MP_ENOMEM, MP_EINVAL };
-    if (rc != MOYCORE_SVC_OK) {
-        mp_raise_OSError(rc > 0 && rc < (int)(sizeof(err) / sizeof(err[0])) ? err[rc] : MP_EIO);
-    }
-}
-
-static mp_obj_t mod_svc_start(size_t n_args, const mp_obj_t *args)
-{
-    moycore_svc_chunk_t one;
-    moycore_svc_chunk_t *chunks = &one;
-    size_t count = 1;
-    if (mp_obj_is_str(args[2])) {
-        one.src = mp_obj_str_get_data(args[2], &one.n);
-        one.name = NULL;
-    } else {
-        mp_obj_t *items;
-        mp_obj_get_array(args[2], &count, &items);
-        chunks = m_new(moycore_svc_chunk_t, count);
-        for (size_t i = 0; i < count; i++) {
-            mp_obj_t *pair;
-            mp_obj_get_array_fixed_n(items[i], 2, &pair);
-            chunks[i].src = mp_obj_str_get_data(pair[0], &chunks[i].n);
-            chunks[i].name = pair[1] != mp_const_none ? mp_obj_str_get_str(pair[1]) : NULL;
-        }
-    }
-    const char *env = NULL;
-    size_t envn = 0;
-    if (n_args > 3 && args[3] != mp_const_none) {
-        env = mp_obj_str_get_data(args[3], &envn);
-    }
-    const struct moy_app_run *app = n_args > 4 ? moycore_app_run(args[4]) : NULL;
-    uint32_t start_ms = n_args > 5 ? (uint32_t)mp_obj_get_int(args[5]) : 0u;
-    uint32_t h;
-    int rc = moycore_svc_start((uint32_t)mp_obj_get_int(args[0]), mp_obj_str_get_str(args[1]),
-                               chunks, count, env, envn, app, start_ms, &h);
-    if (chunks != &one) {
-        m_del(moycore_svc_chunk_t, chunks, count);
-    }
-    svc_check(rc);
-    return mp_obj_new_int_from_uint(h);
-}
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_svc_start_obj, 3, 6, mod_svc_start);
-
-static mp_obj_t mod_svc_stop(mp_obj_t h)
-{
-    svc_check(moycore_svc_stop((uint32_t)mp_obj_get_int(h)));
-    return mp_const_none;
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(mod_svc_stop_obj, mod_svc_stop);
-
-static mp_obj_t mod_svc_info(mp_obj_t h)
-{
-    moycore_svc_info_t i;
-    if (moycore_svc_info((uint32_t)mp_obj_get_int(h), &i) != MOYCORE_SVC_OK) {
-        return mp_const_none;
-    }
-    mp_obj_t t[8] = {
-        MP_OBJ_NEW_SMALL_INT(i.state), mp_obj_new_int(i.exit), mp_obj_new_int_from_uint(i.heap),
-        mp_obj_new_int_from_uint(i.cpu_us), MP_OBJ_NEW_SMALL_INT(i.strikes),
-        mp_obj_new_str(i.why, strlen(i.why)), MP_OBJ_NEW_SMALL_INT(i.wakes),
-        MP_OBJ_NEW_SMALL_INT(i.mail),
-    };
-    return mp_obj_new_tuple(8, t);
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(mod_svc_info_obj, mod_svc_info);
-
-static mp_obj_t mod_svc_reap(mp_obj_t h)
-{
-    svc_check(moycore_svc_reap((uint32_t)mp_obj_get_int(h)));
-    return mp_const_none;
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(mod_svc_reap_obj, mod_svc_reap);
-
-static mp_obj_t mod_svc_tasks(void)
-{
-    return mp_obj_new_bool(moycore_svc_tasks());
-}
-static MP_DEFINE_CONST_FUN_OBJ_0(mod_svc_tasks_obj, mod_svc_tasks);
-
-static mp_obj_t mod_svc_step(void)
-{
-    return mp_obj_new_int_from_uint(moycore_svc_step());
-}
-static MP_DEFINE_CONST_FUN_OBJ_0(mod_svc_step_obj, mod_svc_step);
-
-static mp_obj_t mod_svc_reset(void)
-{
-    moycore_svc_reset();
-    return mp_const_none;
-}
-static MP_DEFINE_CONST_FUN_OBJ_0(mod_svc_reset_obj, mod_svc_reset);
-
-static mp_obj_t mod_svc_budget(void)
-{
-    uint32_t held;
-    uint32_t budget = moycore_svc_budget(&held);
-    mp_obj_t t[2] = {
-        budget ? mp_obj_new_int_from_uint(budget) : mp_const_none,
-        mp_obj_new_int_from_uint(held),
-    };
-    return mp_obj_new_tuple(2, t);
-}
-static MP_DEFINE_CONST_FUN_OBJ_0(mod_svc_budget_obj, mod_svc_budget);
 
 static const mp_rom_map_elem_t moycore_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__),    MP_OBJ_NEW_QSTR(MP_QSTR_moycore) },
@@ -1583,14 +1451,14 @@ static const mp_rom_map_elem_t moycore_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_use),         MP_ROM_PTR(&mod_use_obj) },
     { MP_ROM_QSTR(MP_QSTR_runs),        MP_ROM_PTR(&mod_runs_obj) },
     { MP_ROM_QSTR(MP_QSTR_heap),        MP_ROM_PTR(&mod_heap_obj) },
-    { MP_ROM_QSTR(MP_QSTR_svc_start),   MP_ROM_PTR(&mod_svc_start_obj) },
-    { MP_ROM_QSTR(MP_QSTR_svc_stop),    MP_ROM_PTR(&mod_svc_stop_obj) },
-    { MP_ROM_QSTR(MP_QSTR_svc_info),    MP_ROM_PTR(&mod_svc_info_obj) },
-    { MP_ROM_QSTR(MP_QSTR_svc_reap),    MP_ROM_PTR(&mod_svc_reap_obj) },
-    { MP_ROM_QSTR(MP_QSTR_svc_tasks),   MP_ROM_PTR(&mod_svc_tasks_obj) },
-    { MP_ROM_QSTR(MP_QSTR_svc_step),    MP_ROM_PTR(&mod_svc_step_obj) },
-    { MP_ROM_QSTR(MP_QSTR_svc_reset),   MP_ROM_PTR(&mod_svc_reset_obj) },
-    { MP_ROM_QSTR(MP_QSTR_svc_budget),  MP_ROM_PTR(&mod_svc_budget_obj) },
+    { MP_ROM_QSTR(MP_QSTR_svc_start),   MP_ROM_PTR(&modmoycore_svc_start_obj) },
+    { MP_ROM_QSTR(MP_QSTR_svc_stop),    MP_ROM_PTR(&modmoycore_svc_stop_obj) },
+    { MP_ROM_QSTR(MP_QSTR_svc_info),    MP_ROM_PTR(&modmoycore_svc_info_obj) },
+    { MP_ROM_QSTR(MP_QSTR_svc_reap),    MP_ROM_PTR(&modmoycore_svc_reap_obj) },
+    { MP_ROM_QSTR(MP_QSTR_svc_tasks),   MP_ROM_PTR(&modmoycore_svc_tasks_obj) },
+    { MP_ROM_QSTR(MP_QSTR_svc_step),    MP_ROM_PTR(&modmoycore_svc_step_obj) },
+    { MP_ROM_QSTR(MP_QSTR_svc_reset),   MP_ROM_PTR(&modmoycore_svc_reset_obj) },
+    { MP_ROM_QSTR(MP_QSTR_svc_budget),  MP_ROM_PTR(&modmoycore_svc_budget_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_sram_floor), MP_ROM_PTR(&mod_set_sram_floor_obj) },
     { MP_ROM_QSTR(MP_QSTR_alloc_stats), MP_ROM_PTR(&mod_alloc_stats_obj) },
     { MP_ROM_QSTR(MP_QSTR_sram_report), MP_ROM_PTR(&mod_sram_report_obj) },
