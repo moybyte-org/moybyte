@@ -378,7 +378,7 @@ holds each one's row (`docs/os_2026-11/hardware.md` §1), from the vendor's
 keyboard with its interrupt on GPIO46, and the touch), the trackball, the
 speaker, the power rail, the backlight, the battery, the SX1262's reset,
 busy and DIO1 (17, 13, 45), the ES7210 mic (MCLK 48, LRCK 21, SCK 47,
-DIN 14), the GPS on UART0, USB, and the octal flash and PSRAM. The one
+DIN 14), the GPS on UART0, USB, and the quad flash and octal PSRAM. The one
 expansion connector is the Grove port, UART0 on 43/44, which the T-Deck Plus
 gives to its GPS. So the board has no free GPIO and no `lease` row: its
 hardware reaches apps only through device APIs.
