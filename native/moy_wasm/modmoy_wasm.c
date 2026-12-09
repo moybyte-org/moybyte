@@ -52,10 +52,6 @@
 #include "freertos/idf_additions.h"   // pxTaskGetStackStart
 
 #include "wasm_export.h"
-#include "esp_cache.h"
-#if CONFIG_IDF_TARGET_ESP32S3
-#include "soc/ext_mem_defs.h"
-#endif
 #include "moy_wasm_footprint.h"
 #include "moy_pages.h"
 
@@ -793,23 +789,6 @@ int moy_wasm_shape_of(const char *path)
     return aot_place(path, false, NULL, NULL);
 }
 
-// An XIP module's text read into PSRAM runs from its file, which the loader
-// wrote through the data cache: written back, and the instruction cache's
-// lines over it dropped. On the S3 through the I-bus alias; the runtime's own
-// sync covers the P4 and misses the S3's (its text size spans the two aliases).
-static void xip_text_sync(const uint8_t *p, size_t n)
-{
-    #if CONFIG_IDF_TARGET_ESP32S3
-    const uintptr_t line = 128u;
-    uintptr_t lo = (uintptr_t)p & ~(line - 1), hi = ((uintptr_t)p + n + line - 1) & ~(line - 1);
-    esp_cache_msync((void *)lo, hi - lo, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
-    esp_cache_msync((void *)(lo - SOC_DRAM0_CACHE_ADDRESS_LOW + SOC_IRAM0_CACHE_ADDRESS_LOW),
-                    hi - lo, ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_TYPE_INST);
-    #else
-    (void)p, (void)n;
-    #endif
-}
-
 static void read_file(run_t *r, mp_obj_t path)
 {
     read_module(path, 0, &r->file, &r->file_len);
@@ -900,9 +879,6 @@ static mp_obj_t mod_start(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_
         r->started = true;
         r->finished = true;
         return mp_const_none;
-    }
-    if (wasm_runtime_is_xip_file(r->file, r->file_len)) {
-        xip_text_sync(r->file, r->file_len);
     }
 
     // The low-water mark covers the run's whole cost, its thread's stack and
@@ -1567,7 +1543,6 @@ static int sess_open(const char *path, const char *want_sha, uint32_t memory,
             return 1;
         }
         if (shape == MOY_WASM_SHAPE_XIP) {
-            xip_text_sync(s->file, s->file_len);
             g_from_file++;
         }
     }
