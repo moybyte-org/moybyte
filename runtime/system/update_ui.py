@@ -192,10 +192,11 @@ class UpdateUI:
 
     def _addon_yields(self):
         """The browser console add-on's step (runtime/carts/web_addon.py) gives
-        the kernel's updater and the "update" hold to this screen."""
+        the kernel's updater and the "update" hold to this screen, and starts
+        nothing until the screen's exit takes them back."""
         addon = getattr(self.ws, "addon", None)
         if addon is not None:
-            addon.stop(release=False)
+            addon.give_way()
 
     def _boot_verdict_phase(self):
         """If the last install left a verdict, show THAT before anything else.
@@ -253,7 +254,7 @@ class UpdateUI:
         self.ws.spine.wifi_release("update")        # the screen was the radio's reason
         addon = getattr(self.ws, "addon", None)
         if addon is not None:
-            addon.start(retry=True)                 # it yielded to this screen
+            addon.take_back()                       # it gave way to this screen
         if self._pg is not None:
             self._pg.close()
         self.ws.wm.goto("settings")   # Stage 6e: pop the update screen, back to Settings
