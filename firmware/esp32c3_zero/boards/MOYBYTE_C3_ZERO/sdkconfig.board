@@ -172,3 +172,8 @@ CONFIG_LWIP_PPP_PAP_SUPPORT=n
 CONFIG_LWIP_PPP_CHAP_SUPPORT=n
 CONFIG_LOG_MAXIMUM_LEVEL_INFO=n
 CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
+
+# No table of ESP-IDF's error names (esp_err_to_name answers "UNKNOWN
+# ERROR"): the image fills its one slot, and a driver's OSError keeps its
+# number (MicroPython's check_esp_err), which is what the log and a test read.
+CONFIG_ESP_ERR_TO_NAME_LOOKUP=n
