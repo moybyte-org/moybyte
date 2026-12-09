@@ -140,8 +140,10 @@ with the reason and runs in the page."""
 # internal heap the store host and a page's live socket use (#81 has the
 # numbers). It is a service's start (zero_svc.LUA_SVC_NEED, 40 KB) and a
 # little room for its state: one small service. A service that would not fit
-# is refused with the reason and runs in the page instead (device/zero_svc.py);
-# Moy Mesh's state is larger than this (#81).
+# is refused with the reason and runs in the page instead (device/zero_svc.py).
+# Moy Mesh's state fits it only with its scripts' images (#81,
+# native/moy_store/code_area.md section 5), and then leaves the internal heap
+# too little for the page, SSH and the store host beside it.
 ram_kib = 48
 
 [store]

@@ -80,9 +80,9 @@ chip changes.
   instead. A script with the release's signed chunk beside it (`x.luac`
   for `x.lua`) runs from the store's code area (board.toml's `[store]
   code_kib`; `native/moy_store/code_area.md` section 5): written there at
-  its service's first start without passing through the Python heap, and
-  loaded with its code in place, where the text of Moy Mesh's scripts does
-  not fit that heap. An image commits no chunk unless it is built with a
+  its service's first start without passing through the Python heap, with
+  its image beside it (its functions whole), and run where it lies, where
+  the text of Moy Mesh's scripts does not fit that heap. An image commits no chunk unless it is built with a
   key (`$MOYBYTE_CODE_LUA_PUB`), and the release has none yet; every other
   script is read as its text.
 - **The browser console is not in its install** (owner, 2026-11-23): the

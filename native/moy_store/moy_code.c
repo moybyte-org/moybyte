@@ -47,6 +47,23 @@ int32_t moy_crypto_ed25519_verify(const void *pub, size_t pn, const void *p, siz
 #endif
 #pragma weak moy_crypto_ed25519_verify
 
+// A Lua chunk's image (native/moy_lua/lua/lrom.h): its functions whole in
+// the extent beside the chunk, where the image has the Lua VM.
+#if __has_include("lrom.h")
+#include "lrom.h"
+#else
+typedef int (*lua_RomRead)(void *ud, void *buf, size_t n);
+typedef int (*lua_RomWrite)(void *ud, size_t off, const void *p, size_t n);
+size_t lua_romsize(lua_RomRead read, void *ud, size_t n);
+int lua_rombuild(const void *chunk, size_t n, const void *at, size_t size, lua_RomWrite write,
+                 void *ud);
+size_t lua_romcheck(const void *img, size_t room);
+#endif
+#pragma weak lua_romsize
+#pragma weak lua_rombuild
+#pragma weak lua_romcheck
+#define IMAGED 1u                           // a Lua extent's `pad`: its image was tried
+
 static uint32_t s_pins[MOY_CODE_PINS];      // the pinned extents' offsets, 0 free
 // Every extent pinned since the reset: MicroPython's loader interns a name it
 // reads from mapped bytes in place, and a long constant becomes a str over
@@ -232,8 +249,68 @@ static void fit(const area_t *a, fit_t *f) {
     }
 }
 
-// A payload's source: programs its `n` bytes at `at`, 0 or a negative errno.
+// A payload's source: programs its `n` bytes at `at`, 0 or a negative errno;
+// `read` hands its next `n` bytes over (0 when it did), and `rewind` goes
+// back to its first (a Lua chunk is read once to measure its image).
 typedef int (*fill_fn)(void *ctx, uint32_t at, uint32_t n);
+typedef struct {
+    fill_fn fill;
+    int (*read)(void *ctx, void *buf, size_t n);
+    int (*rewind)(void *ctx);
+    void *ctx;
+} src_t;
+
+// Where a Lua extent's image starts after its payload's `n` bytes.
+static uint32_t image_at(uint32_t n) {
+    return MOY_CODE_PAYLOAD + ((n + 7u) & ~7u);
+}
+
+// The image's bytes programmed at the partition's offset `base`, a page at a
+// time: the build writes them in order, and its header last.
+typedef struct {
+    uint32_t base;
+    uint32_t at, n;                         // the page buffered: its image offset, bytes
+    int bad;
+    uint8_t page[256];
+} img_out_t;
+
+static void img_flush(img_out_t *o) {
+    if (o->n > 0 && !o->bad && moy_kvol_prog(o->base + o->at, o->page, o->n) != 0) {
+        o->bad = 1;
+    }
+    o->at += o->n;
+    o->n = 0;
+}
+
+static int img_write(void *ud, size_t off, const void *p, size_t n) {
+    img_out_t *o = ud;
+    const uint8_t *b = p;
+    if (off != o->at + o->n) {
+        img_flush(o);
+        o->at = (uint32_t)off;
+    }
+    while (n > 0 && !o->bad) {
+        size_t k = sizeof(o->page) - o->n < n ? sizeof(o->page) - o->n : n;
+        memcpy(o->page + o->n, b, k);
+        o->n += (uint32_t)k;
+        b += k;
+        n -= k;
+        if (o->n == sizeof(o->page)) {
+            img_flush(o);
+        }
+    }
+    return o->bad;
+}
+
+// The image of the Lua chunk an extent's payload holds (its `n` bytes, the
+// signature's after them): its size measured from the source, 0 for none.
+static size_t lua_image_size(const src_t *src, size_t n) {
+    if (lua_romsize == NULL || n <= MOY_CODE_SIG_N) {
+        return 0;
+    }
+    size_t size = lua_romsize(src->read, src->ctx, n - MOY_CODE_SIG_N);
+    return src->rewind(src->ctx) == 0 ? size : 0;
+}
 
 // Whether a written Lua payload's signature holds, read where it lies.
 static bool signed_ok(const area_t *a, uint32_t at, size_t n) {
@@ -251,7 +328,7 @@ static bool signed_ok(const area_t *a, uint32_t at, size_t n) {
 }
 
 static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
-                   size_t n, fill_fn fill, void *ctx) {
+                   size_t n, const src_t *src) {
     if (key_n == 0 || key_n > MOY_CODE_KEY_MAX) {
         return -MOY_EINVAL;
     }
@@ -262,9 +339,20 @@ static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
         rc = -MOY_ENODEV;
         goto out;
     }
-    uint32_t sectors = (uint32_t)((MOY_CODE_PAYLOAD + n + MOY_CODE_SECTOR - 1) / MOY_CODE_SECTOR);
-    fit_t f = { .want = sectors * MOY_CODE_SECTOR };
-    fit(&a, &f);
+    // a Lua chunk with its image where a run holds both, else the chunk alone
+    size_t image = kind == MOY_CODE_KIND_LUA ? lua_image_size(src, n) : 0;
+    uint32_t sectors;
+    fit_t f;
+    for (;;) {
+        size_t whole = image > 0 ? image_at((uint32_t)n) + image : MOY_CODE_PAYLOAD + n;
+        sectors = (uint32_t)((whole + MOY_CODE_SECTOR - 1) / MOY_CODE_SECTOR);
+        f = (fit_t){ .want = sectors * MOY_CODE_SECTOR };
+        fit(&a, &f);
+        if (f.best != 0 || image == 0) {
+            break;
+        }
+        image = 0;
+    }
     if (f.best == 0) {
         rc = -MOY_ENOSPC;
         goto out;
@@ -276,7 +364,7 @@ static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
     h.version = MOY_CODE_VERSION;
     h.kind = kind;
     h.key_n = (uint8_t)key_n;
-    h.pad = 0;
+    h.pad = kind == MOY_CODE_KIND_LUA && lua_romsize != NULL ? IMAGED : 0;
     h.sectors = sectors;
     h.size = (uint32_t)n;
     h.seq = s_seq + 1u;
@@ -289,13 +377,25 @@ static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
     // whose signature fails is left the same way
     uint32_t committed = MOY_CODE_COMMITTED;
     if (moy_kvol_erase(at, f.want) != 0
-        || (n > 0 && (rc = fill(ctx, at + MOY_CODE_PAYLOAD, (uint32_t)n)) != 0)) {
+        || (n > 0 && (rc = src->fill(src->ctx, at + MOY_CODE_PAYLOAD, (uint32_t)n)) != 0)) {
         rc = rc < 0 ? rc : -MOY_EIO;
         goto out;
     }
     if (kind == MOY_CODE_KIND_LUA && !signed_ok(&a, at, n)) {
         rc = -MOY_EACCES;
         goto out;
+    }
+    if (image > 0) {
+        // Built from the chunk the signature was just checked over, where it
+        // lies, for where the image lies: what the release signed is the
+        // chunk, and the image is this writer's own reading of it, kept by
+        // the extent's commit as the chunk is. A build that fails leaves the
+        // image's header erased, and the chunk loads as a chunk.
+        img_out_t o = { .base = at + image_at((uint32_t)n) };
+        const uint8_t *chunk = a.raw.map + at + MOY_CODE_PAYLOAD;
+        if (lua_rombuild(chunk, n - MOY_CODE_SIG_N, a.raw.map + o.base, image, img_write, &o) == 0) {
+            img_flush(&o);
+        }
     }
     if (moy_kvol_prog(at, &h, sizeof(h)) != 0
         || moy_kvol_prog(at + MOY_CODE_COMMIT_AT, &committed, 4) != 0) {
@@ -309,13 +409,32 @@ out:
     return rc;
 }
 
+typedef struct {
+    const uint8_t *data, *at;
+} buf_src_t;
+
 static int fill_buf(void *ctx, uint32_t at, uint32_t n) {
-    return moy_kvol_prog(at, ctx, n) == 0 ? 0 : -MOY_EIO;
+    return moy_kvol_prog(at, ((buf_src_t *)ctx)->data, n) == 0 ? 0 : -MOY_EIO;
+}
+
+static int read_buf(void *ctx, void *buf, size_t n) {
+    buf_src_t *b = ctx;
+    memcpy(buf, b->at, n);
+    b->at += n;
+    return 0;
+}
+
+static int rewind_buf(void *ctx) {
+    buf_src_t *b = ctx;
+    b->at = b->data;
+    return 0;
 }
 
 int32_t moy_code_put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
                      const uint8_t *data, size_t n) {
-    return put(kind, key, key_n, sig, n, fill_buf, (void *)data);
+    buf_src_t b = { data, data };
+    src_t src = { fill_buf, read_buf, rewind_buf, &b };
+    return put(kind, key, key_n, sig, n, &src);
 }
 
 // A file's bytes programmed a piece at a time: the store's lock is held
@@ -336,6 +455,15 @@ static int fill_file(void *ctx, uint32_t at, uint32_t n) {
     return 0;
 }
 
+static int read_file(void *ctx, void *buf, size_t n) {
+    size_t got = 0;
+    return moy_vol_read(ctx, buf, n, &got) != 0 || got != n;
+}
+
+static int rewind_file(void *ctx) {
+    return moy_vol_seek(ctx, 0);
+}
+
 int32_t moy_code_put_file(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
                           const char *path) {
     moy_vol_t v;
@@ -347,7 +475,8 @@ int32_t moy_code_put_file(uint8_t kind, const char *key, size_t key_n, uint32_t 
     if ((rc = moy_vol_at(path, &v, &rest)) == 0
         && (rc = moy_vol_open(&v, rest, MOY_VOL_READ, &f)) == 0) {
         if ((rc = moy_vol_size(f, &n)) == 0) {
-            rc = -put(kind, key, key_n, sig, n, fill_file, f);
+            src_t src = { fill_file, read_file, rewind_file, f };
+            rc = -put(kind, key, key_n, sig, n, &src);
         }
         moy_vol_close(f);
     }
@@ -370,6 +499,34 @@ bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n) {
     }
     moy_store_unlock();
     return ok;
+}
+
+int moy_code_image(uint32_t at, const void **img) {
+    moy_store_lock();
+    area_t a;
+    const moy_code_head_t *h = NULL;
+    int rc = MOY_CODE_IMAGE_NONE;
+    if (area_of(&a) && at >= a.lo && at < a.hi) {
+        h = head_at(&a, at);
+    }
+    if (h != NULL && live(&a, at) && h->kind == MOY_CODE_KIND_LUA && lua_romcheck != NULL) {
+        uint32_t from = image_at(h->size), room = h->sectors * MOY_CODE_SECTOR;
+        const uint8_t *p = a.raw.map + at + from;
+        if (!(h->pad & IMAGED)) {
+            rc = MOY_CODE_IMAGE_STALE;      // written before images were made
+        } else if (from + 16u <= room) {
+            if (lua_romcheck(p, room - from) == 0) {
+                if (*(const uint32_t *)p != 0xffffffffu) {
+                    rc = MOY_CODE_IMAGE_STALE;  // another VM's, or for another address
+                }
+            } else if (hold(at)) {
+                *img = p;
+                rc = MOY_CODE_IMAGE_OK;
+            }
+        }
+    }
+    moy_store_unlock();
+    return rc;
 }
 
 int moy_code_drop(uint32_t at) {
@@ -593,6 +750,16 @@ static mp_obj_t mod_chunk(mp_obj_t at) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_chunk_obj, mod_chunk);
 
+// image(at) -> 1: the Lua extent holds its chunk's image, 0: none (it can
+// have none, or it is no Lua extent), -1: one that no longer holds (made by
+// another VM, for another address, or before images were made), which a new
+// put of the same chunk makes again.
+static mp_obj_t mod_image(mp_obj_t at) {
+    const void *img;
+    return MP_OBJ_NEW_SMALL_INT(moy_code_image((uint32_t)mp_obj_get_int(at), &img));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_image_obj, mod_image);
+
 static mp_obj_t mod_drop(mp_obj_t at) {
     int rc = moy_code_drop((uint32_t)mp_obj_get_int(at));
     if (rc < 0) {
@@ -742,6 +909,7 @@ static const mp_rom_map_elem_t moy_code_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_area), MP_ROM_PTR(&mod_area_obj)},
     {MP_ROM_QSTR(MP_QSTR_entries), MP_ROM_PTR(&mod_entries_obj)},
     {MP_ROM_QSTR(MP_QSTR_put), MP_ROM_PTR(&mod_put_obj)},
+    {MP_ROM_QSTR(MP_QSTR_image), MP_ROM_PTR(&mod_image_obj)},
     {MP_ROM_QSTR(MP_QSTR_drop), MP_ROM_PTR(&mod_drop_obj)},
     {MP_ROM_QSTR(MP_QSTR_pin), MP_ROM_PTR(&mod_pin_obj)},
     {MP_ROM_QSTR(MP_QSTR_view), MP_ROM_PTR(&mod_view_obj)},

@@ -28,6 +28,7 @@
 #include "lobject.h"
 #include "lstate.h"
 #include "lstring.h"
+#include "lrom.h"
 
 
 /*
@@ -208,6 +209,11 @@ static TString *internshrstr (lua_State *L, const char *str, size_t l) {
         changewhite(ts);  /* resurrect it */
       return ts;
     }
+  }
+  if (g->nrom > 0) {  /* Moybyte: a held image's is the state's (lrom.h) */
+    ts = luaR_find(g, str, l, h);
+    if (ts != NULL)
+      return ts;
   }
   /* else must create a new string */
   if (tb->nuse >= tb->size) {  /* need to grow string table? */

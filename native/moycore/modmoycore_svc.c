@@ -26,14 +26,19 @@
 #include "moy_code.h"
 #else
 bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
+int moy_code_image(uint32_t at, const void **img);
+#define MOY_CODE_IMAGE_OK 1
 #endif
 #pragma weak moy_code_chunk
+#pragma weak moy_code_image
 
 // One script as svc_start takes it: its text, or an installed Lua extent's
-// offset, resolved to its chunk where it lies (moycore_svc.h's `fixed`).
+// offset, resolved to its chunk where it lies and its image where it has one
+// (moycore_svc.h's `fixed` and `rom`).
 static void svc_chunk(moycore_svc_chunk_t *c, mp_obj_t src)
 {
     c->fixed = mp_obj_is_int(src);
+    c->rom = NULL;
     if (!c->fixed) {
         c->src = mp_obj_str_get_data(src, &c->n);
         return;
@@ -43,6 +48,11 @@ static void svc_chunk(moycore_svc_chunk_t *c, mp_obj_t src)
         mp_raise_ValueError(MP_ERROR_TEXT("moycore: no installed chunk there"));
     }
     c->src = (const char *)p;
+    const void *img;
+    if (moy_code_image != NULL
+        && moy_code_image((uint32_t)mp_obj_get_int(src), &img) == MOY_CODE_IMAGE_OK) {
+        c->rom = img;
+    }
 }
 
 const struct moy_app_run *moycore_app_run(mp_obj_t o)

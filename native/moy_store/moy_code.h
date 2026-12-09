@@ -73,7 +73,7 @@
 
 typedef struct {
     uint32_t magic;
-    uint8_t version, kind, key_n, pad;
+    uint8_t version, kind, key_n, pad;      // pad: a Lua extent's 1, its image tried
     uint32_t sectors;                       // the extent's length, header included
     uint32_t size;                          // the payload's bytes
     uint32_t seq;                           // install order, area-wide
@@ -121,6 +121,15 @@ int32_t moy_code_put_file(uint8_t kind, const char *key, size_t key_n, uint32_t 
 // the extent held until the reset (a loader keeps pointers into it). False
 // for any other extent, or when the boot's holds are full.
 bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
+
+// A live Lua extent's image of its chunk (native/moy_lua/lua/lrom.h: the
+// chunk's functions whole, built by the one writer beside the chunk for the
+// address it lies at), held with the extent: MOY_CODE_IMAGE_OK and `*img`,
+// else NONE (the chunk can have none) or STALE (one made by another VM, for
+// another address, or an extent written before images were made: a put of
+// the same chunk makes it again).
+enum { MOY_CODE_IMAGE_STALE = -1, MOY_CODE_IMAGE_NONE = 0, MOY_CODE_IMAGE_OK = 1 };
+int moy_code_image(uint32_t at, const void **img);
 
 // The extent at `at` dropped (0), or a negative errno.
 int moy_code_drop(uint32_t at);

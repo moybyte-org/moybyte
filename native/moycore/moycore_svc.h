@@ -190,12 +190,18 @@ typedef struct {
 // the code area (moy_code_chunk, native/moy_store/code_area.md section 5),
 // which the release signed and the area's writer verified, held there until
 // the reset: it is not copied, and loads in mode "bf" with its code in place.
-// Every other chunk is source text, loaded in mode "t".
+// `rom`: a fixed chunk's image where its extent holds one (moy_code_image,
+// native/moy_lua/lua/lrom.h): its functions whole beside it, which the
+// service's state holds from its making (the largest chunk's first, each
+// unless its strings are an earlier one's) and runs with none of them in
+// its heap; NULL, or an image the state does not hold, loads the chunk as
+// above. Every other chunk is source text, loaded in mode "t".
 typedef struct {
     const char *src;
     size_t n;
     const char *name;
     bool fixed;
+    const void *rom;
 } moycore_svc_chunk_t;
 
 // Start service `pid` (the OS log's) named `id`, running the `count` scripts

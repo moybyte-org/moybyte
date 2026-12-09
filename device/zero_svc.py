@@ -186,8 +186,12 @@ def chunks(folder, m, entry):
 # into an extent and commits it only when the signature verifies under this
 # image's key, and the service's VM loads it there with its code in place.
 # Neither copy passes through this heap, which on the C3 cannot hold Moy
-# Mesh's scripts as text. Where any step fails (no area, no key, no room) the
-# script is read as text, as on a board without an area.
+# Mesh's scripts as text. The writer builds the chunk's image beside it (its
+# functions whole, native/moy_lua/lua/lrom.h), which the service's state runs
+# with none of them in its heap; an extent whose image no longer holds (made
+# by another VM, or before images were made) is written again. Where any
+# step fails (no area, no key, no room) the script is read as text, as on a
+# board without an area.
 CHUNK = "c"                     # x.lua's chunk: x.luac
 
 
@@ -218,9 +222,11 @@ def installed_chunk(key, path):
     sig = _tag(path) if code is not None else None
     if sig is None:
         return None
+    stale = getattr(code, "image", None)
     for x in code.entries():
         if x[2] == code.LUA and x[3] == key and x[4] == sig:
-            return x[0]
+            if stale is None or stale(x[0]) >= 0:
+                return x[0]
     while True:
         try:
             at = code.put_file(code.LUA, key, sig, path)

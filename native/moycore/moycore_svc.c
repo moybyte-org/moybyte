@@ -16,6 +16,7 @@
 #include "lauxlib.h"
 #include "lua.h"
 #include "lualib.h"
+#include "lrom.h"                 // a chunk's functions whole (MODIFICATIONS.md, item 7)
 #include "moy_evq.h"
 #include "moy_json.h"
 #include "moy_proc_exit.h"
@@ -621,16 +622,16 @@ static void after(svc_t *s, int rc) {
 
 // A service's scripts as its start keeps them, one block: per script its
 // chunk's name (NUL-ended, empty for the service's own `=id`), its length
-// (4 bytes) and its text. An installed chunk (`fixed`) keeps its address
-// instead of its bytes, its length's top bit (FIXED) set: it lies in the
-// code area for the boot (moycore_svc.h).
+// (4 bytes) and its text. An installed chunk (`fixed`) keeps its address and
+// its image's (NULL for none) instead of its bytes, its length's top bit
+// (FIXED) set: both lie in the code area for the boot (moycore_svc.h).
 #define FIXED 0x80000000u
 
 static char *pack_chunks(const moycore_svc_chunk_t *chunks, size_t count, size_t *out) {
     size_t n = 0;
     for (size_t i = 0; i < count; i++) {
         n += (chunks[i].name != NULL ? strlen(chunks[i].name) : 0u) + 1u + 4u
-             + (chunks[i].fixed ? sizeof(const char *) : chunks[i].n);
+             + (chunks[i].fixed ? 2u * sizeof(const char *) : chunks[i].n);
     }
     char *p = mem_realloc(NULL, n + 1u);
     if (p == NULL) {
@@ -646,7 +647,8 @@ static char *pack_chunks(const moycore_svc_chunk_t *chunks, size_t count, size_t
         at += 4u;
         if (chunks[i].fixed) {
             memcpy(at, &chunks[i].src, sizeof(const char *));
-            at += sizeof(const char *);
+            memcpy(at + sizeof(const char *), &chunks[i].rom, sizeof(const void *));
+            at += 2u * sizeof(const char *);
         } else {
             if (chunks[i].n) {
                 memcpy(at, chunks[i].src, chunks[i].n);
@@ -677,7 +679,7 @@ static int load_chunks(svc_t *s) {
         if (!lua_checkstack(s->L, 2)) {
             return LUA_ERRMEM;          // no error pushed: "it does not load"
         }
-        size_t step = (len & FIXED) ? sizeof(const char *) : len;
+        size_t step = (len & FIXED) ? 2u * sizeof(const char *) : len;
         if (count == 0 && at + step < s->n) {
             int rc = luaL_loadbufferx(s->L, CHUNKS, sizeof CHUNKS - 1u, "=chunks", "t");
             if (rc != LUA_OK) {
@@ -685,7 +687,14 @@ static int load_chunks(svc_t *s) {
             }
         }
         int rc;
+        const void *rom = NULL;
         if (len & FIXED) {
+            memcpy(&rom, s->src + at + sizeof(const char *), sizeof rom);
+        }
+        if (rom != NULL && lua_romheld(s->L, rom)) {
+            // its functions whole where its image lies (MODIFICATIONS.md, item 7)
+            rc = lua_loadrom(s->L, rom);
+        } else if (len & FIXED) {
             // the release's signed chunk, its code read where it lies (mode
             // "bf": native/moy_lua/lua/MODIFICATIONS.md, item 6)
             const char *p;
@@ -714,8 +723,42 @@ static bool failed(svc_t *s, int rc, const char *what) {
     return true;
 }
 
+// The images its installed chunks have, the largest chunk's first: a state
+// holds each unless an earlier one has its strings (lrom.h), and the
+// largest held saves the most.
+static int images(const svc_t *s, const void **rom) {
+    int k = 0;
+    size_t sizes[LUAI_MAXROM];
+    for (size_t at = 0; at < s->n;) {
+        at += strlen(s->src + at) + 1u;
+        uint32_t len;
+        memcpy(&len, s->src + at, 4u);
+        at += 4u;
+        if (!(len & FIXED)) {
+            at += len;
+            continue;
+        }
+        const void *img;
+        memcpy(&img, s->src + at + sizeof(const char *), sizeof img);
+        at += 2u * sizeof(const char *);
+        size_t n = len & ~FIXED;
+        if (img == NULL || k == LUAI_MAXROM) {
+            continue;
+        }
+        int i = k++;
+        for (; i > 0 && sizes[i - 1] < n; i--) {
+            rom[i] = rom[i - 1];
+            sizes[i] = sizes[i - 1];
+        }
+        rom[i] = img;
+        sizes[i] = n;
+    }
+    return k;
+}
+
 static void start(svc_t *s) {
-    s->L = lua_newstate(svc_alloc, s);
+    const void *rom[LUAI_MAXROM];
+    s->L = lua_newstaterom(svc_alloc, s, rom, images(s, rom));
     if (s->L == NULL) {
         snprintf(s->why, sizeof s->why, "no memory for its state");
         s->nomem = 1;

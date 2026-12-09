@@ -32,6 +32,7 @@
 #include "lmem.h"
 #include "lstate.h"
 #include "lstring.h"
+#include "lrom.h"
 #include "ltable.h"
 #include "ltm.h"
 
@@ -366,6 +367,13 @@ LUA_API int lua_resetthread (lua_State *L) {
 
 
 LUA_API lua_State *lua_newstate (lua_Alloc f, void *ud) {
+  return lua_newstaterom(f, ud, NULL, 0);
+}
+
+
+/* Moybyte: lua_newstate, holding images (lrom.h) before its first string */
+LUA_API lua_State *lua_newstaterom (lua_Alloc f, void *ud,
+                                    const void *const *rom, int nrom) {
   int i;
   lua_State *L;
   global_State *g;
@@ -385,7 +393,8 @@ LUA_API lua_State *lua_newstate (lua_Alloc f, void *ud) {
   g->warnf = NULL;
   g->ud_warn = NULL;
   g->mainthread = L;
-  g->seed = luai_makeseed(L);
+  luaR_hold(g, rom, nrom);
+  g->seed = g->nrom > 0 ? LUA_ROMSEED : luai_makeseed(L);
   g->gcstp = GCSTPGC;  /* no GC while building state */
   g->strt.size = g->strt.nuse = 0;
   g->strt.hash = NULL;

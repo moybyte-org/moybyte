@@ -307,8 +307,28 @@ costs. A host has no area and runs no compiled Python cart.
   through a heap (the C3's need); `moy_code_chunk` hands a loader the chunk
   where it lies. Lua's loader, given mode `bf` and the chunk in one block,
   leaves each function's code in it (`native/moy_lua/lua/MODIFICATIONS.md`,
-  item 6); constants and nested protos are copied. Whole protos in flash are
-  the next level of the same decision.
+  item 6); constants and nested protos are copied.
+
+  **The image: whole functions in flash** (item 7). The writer also builds
+  the chunk's image in the same extent, after the signature (8-byte
+  aligned): every function's Proto, constants, nested list, upvalue
+  descriptions and string constants as the VM's own objects, their pointers
+  absolute for the address the extent lies at. It measures the image from
+  the source before it picks the run, and builds it from the chunk where it
+  was written, once the signature verified, before the commit. What the
+  release signed is the chunk alone: the image is this writer's reading of
+  verified bytes, kept by the extent's commit as the chunk is, and its
+  header's stamp, address and sum make a loader refuse one another VM
+  built or one for another address (`moy_code_image`: STALE, and the next
+  put of the chunk makes it again; the header's `pad` marks an extent whose
+  image was tried, so one written before images is STALE too). A chunk that
+  can have none, or a build that fails, leaves the image's header erased,
+  and the chunk loads as item 6 has it; so does an extent written where no
+  run held the chunk and its image both (an area LittleFS grew over), which
+  the writer then puts alone. A state holds images from its
+  making (`lua_newstaterom`), so the door that makes its state with them is
+  a service's; a cart's run makes its state before its chunk and loads the
+  chunk in place.
 
   **What the release must add** to make one: a Lua signing key pair whose
   public half each image is built with (`MOY_CODE_LUA_PUB`, as `moy_ota.py`
@@ -331,7 +351,10 @@ costs. A host has no area and runs no compiled Python cart.
   **The door into a service** is the same: `moycore.svc_start` takes an
   installed Lua extent's offset in place of a script's text
   (`modmoycore_svc.c`), resolved by `moy_code_chunk`, kept as an address
-  rather than copied, and loaded in mode `bf` by the service's task
+  rather than copied, with its image where its extent holds one: the
+  service's state holds every image of its scripts from its making, the
+  largest chunk's first and each unless an earlier one has its strings, and
+  loads a held one's functions where they lie, any other chunk in mode `bf`
   (`moycore_svc.c`'s `load_chunks`). A Zero's services take it
   (`device/zero_svc.py`, THE CODE AREA): a script `x.lua` with `x.luac`
   beside it (the chunk and its signature) is written at its service's

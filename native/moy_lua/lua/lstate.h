@@ -17,6 +17,7 @@ typedef struct CallInfo CallInfo;
 #include "lobject.h"
 #include "ltm.h"
 #include "lzio.h"
+#include "lrom.h"  /* Moybyte: LUAI_MAXROM */
 
 
 /*
@@ -262,6 +263,8 @@ typedef struct global_State {
   TValue l_registry;
   TValue nilvalue;  /* a nil value */
   unsigned int seed;  /* randomized seed for hashes */
+  const void *rom[LUAI_MAXROM];  /* Moybyte: the images it holds (lrom.h) */
+  lu_byte nrom;
   lu_byte currentwhite;
   lu_byte gcstate;  /* state of garbage collector */
   lu_byte gckind;  /* kind of GC running */
