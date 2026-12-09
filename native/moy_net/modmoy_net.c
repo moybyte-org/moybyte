@@ -1158,6 +1158,22 @@ static mp_obj_t mod_ota_judge_c6(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_ota_judge_c6_obj, 2, 3, mod_ota_judge_c6);
 
+// ota_judge_installer(text, require_sig, keys=None) -> None, or why it is refused.
+static mp_obj_t mod_ota_judge_installer(size_t n_args, const mp_obj_t *args) {
+    size_t n;
+    const char *t = mp_obj_str_get_data(args[0], &n);
+    moy_ota_key_t *keys = m_new(moy_ota_key_t, KEYS_MAX);
+    int nk = keys_of(n_args > 2 ? args[2] : mp_const_none, keys, KEYS_MAX);
+    char why[MOY_OTA_ERR_MAX] = "no usable key";
+    int rc = nk == 0 ? MOY_OTA_ERR
+             : moy_ota_judge_installer(t, n, mp_obj_is_true(args[1]), nk < 0 ? NULL : keys,
+                                       nk, why, sizeof(why));
+    m_del(moy_ota_key_t, keys, KEYS_MAX);
+    return rc == MOY_OTA_OK ? mp_const_none : ota_text(why);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_ota_judge_installer_obj, 2, 3,
+                                           mod_ota_judge_installer);
+
 // ota_canonical(text) / ota_canonical_c6(text) -> the bytes a signature
 // covers, or None when the manifest does not make one.
 static mp_obj_t canon_of(mp_obj_t text, size_t (*fn)(const char *, size_t, char *, size_t)) {
@@ -1182,6 +1198,11 @@ static mp_obj_t mod_ota_canonical_c6(mp_obj_t text) {
     return canon_of(text, moy_ota_canonical_c6);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_ota_canonical_c6_obj, mod_ota_canonical_c6);
+
+static mp_obj_t mod_ota_canonical_installer(mp_obj_t text) {
+    return canon_of(text, moy_ota_canonical_installer);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_ota_canonical_installer_obj, mod_ota_canonical_installer);
 
 // ota_check(url, board, require_sig) -> (0, text) | (1, None) | (-1, reason),
 // or (2, text) / (3, text) for an image that installs by cable (moy_ota.h's
@@ -1224,6 +1245,25 @@ static mp_obj_t mod_ota_dl_file(size_t n_args, const mp_obj_t *args) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_ota_dl_file_obj, 4, 4, mod_ota_dl_file);
+
+// ota_dl_installer(url, size, sha256, speaks): ota_dl_begin into the
+// installer's partition; raises ValueError(reason).
+static mp_obj_t mod_ota_dl_installer(size_t n_args, const mp_obj_t *args) {
+    if (moy_ota_dl_installer(mp_obj_str_get_str(args[0]), (uint32_t)mp_obj_get_int(args[1]),
+                             mp_obj_str_get_str(args[2]), mp_obj_str_get_str(args[3])) != 0) {
+        ota_raise();
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_ota_dl_installer_obj, 4, 4, mod_ota_dl_installer);
+
+// ota_installer_current(size, sha256) -> whether the installer's partition
+// holds that image.
+static mp_obj_t mod_ota_installer_current(mp_obj_t size, mp_obj_t sha) {
+    return mp_obj_new_bool(moy_installer_current((uint32_t)mp_obj_get_int(size),
+                                                 mp_obj_str_get_str(sha)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_ota_installer_current_obj, mod_ota_installer_current);
 
 // ota_installer() -> what the board's installer reads (moy_ota.h's
 // MOY_INSTALLER_CARD | _NET), 0 where it has none.
@@ -1358,12 +1398,16 @@ static const mp_rom_map_elem_t moy_net_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_ota_judge), MP_ROM_PTR(&mod_ota_judge_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_canonical), MP_ROM_PTR(&mod_ota_canonical_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_canonical_c6), MP_ROM_PTR(&mod_ota_canonical_c6_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_canonical_installer), MP_ROM_PTR(&mod_ota_canonical_installer_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_check), MP_ROM_PTR(&mod_ota_check_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_judge_c6), MP_ROM_PTR(&mod_ota_judge_c6_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_judge_installer), MP_ROM_PTR(&mod_ota_judge_installer_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_dl_begin), MP_ROM_PTR(&mod_ota_dl_begin_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_slot_begin), MP_ROM_PTR(&mod_ota_slot_begin_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_activate), MP_ROM_PTR(&mod_ota_activate_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_dl_file), MP_ROM_PTR(&mod_ota_dl_file_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_dl_installer), MP_ROM_PTR(&mod_ota_dl_installer_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_installer_current), MP_ROM_PTR(&mod_ota_installer_current_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_installer), MP_ROM_PTR(&mod_ota_installer_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_installer_boot), MP_ROM_PTR(&mod_ota_installer_boot_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_installer_forget), MP_ROM_PTR(&mod_ota_installer_forget_obj)},

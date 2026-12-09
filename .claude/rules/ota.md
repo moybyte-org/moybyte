@@ -28,7 +28,9 @@ paths:
     manifest, written last) or, with no card and an installer that speaks
     the network, hands the installer the manifest it judged; "Restart to
     install" makes the installer the next boot's, and the installer writes
-    the slot, verifies it and boots it. The other boards with OTA are
+    the slot, verifies it and boots it. The OS writes the installer itself
+    from a manifest's signed `installer` block before the update it rides
+    with (the README's section 5), the one write with nothing beneath it. The other boards with OTA are
     dual-OTA (`otadata + ota_0 + ota_1 + vfs`). The C3 Zero is one factory
     slot and the store (owner, 2026-11-17: no OTA): its updater's
     `available()` is False, a new image goes on by cable (the cable flash, or

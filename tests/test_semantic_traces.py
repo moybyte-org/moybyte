@@ -1829,7 +1829,7 @@ boot ota_0 None None
 confirm [True, False] valid 0 marker 0
 serving [307] valid 1
 canon b'moybyte-ota-v2\\ntdeck\\nunstable\\n1785665581\\n4292512\\nab01010101010101010101010101010101010101010101010101010101010101'
-canon6 b'moybyte-c6-v1\\ntdeck\\n2\\n9\\ncd'
+canon6 b'moybyte-c6-v2\\ntdeck\\n2\\n9\\ncd\\n'
 canon-bad None None
 judge unsigned update
 judge None

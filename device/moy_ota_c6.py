@@ -12,6 +12,22 @@ except ImportError:              # a host tool
 from moy_ota import SINK_C6
 
 
+def speaks_of(version):
+    """What an installer whose version string is `version` reads, as
+    moy_ota.h's moy_installer_speaks_of: CARD 1, NET 2, the ESP-Hosted
+    major in bits 8-15."""
+    v = str(version or "")
+    if not v.startswith("moyinst1"):
+        return 0
+    got = (1 if " card" in v else 0) | (2 if " net" in v else 0)
+    if " hosted=" in v:
+        try:
+            got |= (int(v.split(" hosted=", 1)[1].split(".")[0]) & 0xff) << 8
+        except ValueError:
+            pass
+    return got
+
+
 def installer_skew(speaks, hosted):
     """Why a C6 image built on ESP-Hosted `hosted` (the manifest's "2.12.12")
     is not offered where the installer reads `speaks` (moy_ota.h's
@@ -38,14 +54,18 @@ class C6Updater:
     arrives -> commit, which ends the radio's OTA and restarts it. The
     manifest is the board's own (OtaUpdater.check_online fetched and judged
     it); the `c6` block carries its own signature (`c6_sig`, tools/ota_sign.py's
-    canonical_c6), required exactly when the manifest's was. After the commit
-    the console reboots: its WiFi and BLE hold state against the old radio."""
+    canonical_c6), required exactly when the manifest's was. An image whose
+    ESP-Hosted major the installed installer does not speak is offered only
+    where the manifest's installer block speaks it, and that installer is
+    written first (OtaUpdater.begin_download). After the commit the console
+    reboots: its WiFi and BLE hold state against the old radio."""
 
     def __init__(self, updater):
         self.updater = updater
         self.error = None
         self.offer = None               # the manifest's c6 block, when newer
         self.installed = None           # what the radio said it runs at the check
+        self.installer = None           # the installer block written before the image
         self.fl_done = 0
         self.fl_total = 0
 
@@ -59,6 +79,7 @@ class C6Updater:
         "pending" while the link is dialled (the screen asks again next frame)."""
         self.error = None
         self.offer = None
+        self.installer = None
         u = self.updater
         if u is None:
             self.error = "no updater"
@@ -75,7 +96,7 @@ class C6Updater:
         if not c6:
             return "nopublish"
         why = moy_net.ota_judge_c6(u._manifest_text,
-                                   u._require_signature(u.from_card))
+                                   u._require_signature(u.from_card), u.keys())
         if why:
             self.error = why
             return "error"
@@ -89,13 +110,16 @@ class C6Updater:
             return "uptodate"
         why = installer_skew(u.installer(), c6.get("hosted"))
         if why:
-            self.error = why
-            return "error"
+            blk = u.installer_offer(m)
+            if blk is None or installer_skew(speaks_of(blk.get("speaks")), c6.get("hosted")):
+                self.error = why
+                return "error"
+            self.installer = blk
         self.offer = c6
         return "offer"
 
     def begin_download(self):
-        self.updater.begin_download(self.offer, sink=SINK_C6)
+        self.updater.begin_download(self.offer, sink=SINK_C6, installer=self.installer)
 
     def download_step(self):
         return self.updater.download_step()

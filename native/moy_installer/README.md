@@ -188,7 +188,10 @@ version string names the host's version (`hosted=`), the OS reads its major
 image only where its manifest's `hosted` has that major
 (`device/moy_ota_c6.py`'s `installer_skew`): ESP-Hosted's host and slave
 agree within a major (the 2.12 host runs the Guition's factory 2.3.2 slave).
-A release that moves the major updates the installer first. A C6 just
+A radio image of another major is offered only where the manifest's
+installer block speaks it, and that installer is written first (section 5),
+then the radio's image; the block's `hosted` is under the c6 block's own
+signature (`c6_sig2`). A C6 just
 brought up over ESP-Hosted lost its first association on glass, so a join
 the network does not answer is made twice.
 
@@ -313,8 +316,23 @@ vfs,      data, fat,      0xBA0000, 0x1460000,
   in `ota_0` (`tools/patch_makeimg_slot.py`) and the installer in `factory`
   (`tools/installer_build.py place`); `tools/ota_layout.py`'s id follows the
   table, so a console on another table is offered a cable install.
-- Not built: the OS writing the installer partition itself (#111 decision 3),
-  deflated payloads, and the bootloader hook of section 3.
+- The installer's own update (#111 decision 3; `moy_ota.h`, THE
+  INSTALLER'S UPDATE): a release's manifest carries the board's installer as
+  an `installer` block under its own signature (`installer_sig`,
+  `tools/ota_sign.py`'s `canonical_installer`; the publisher reads its
+  version string out of the image, `tools/installer_build.py`'s `block`).
+  Where `factory` does not hold that image, the updater writes it before the
+  update it rides with (`device/moy_ota.py`'s `installer_offer`), streamed
+  into `factory` while the OS runs from `ota_0` (`MOY_OTA_SINK_INSTALLER`),
+  its first sector erased first and written last, then `esp_image_verify`
+  and the version string compared; the update is then staged for the new
+  installer. This write has nothing beneath it: the bootloader's only
+  fallback is `factory`. A cut or a refused image leaves the first sector
+  erased, so the partition speaks nothing, the OS never restarts into it and
+  says every update is a cable install; the OS itself, in `ota_0`, boots as
+  before, but an `ota_0` that later fails has no installer to land in until a
+  cable install.
+- Not built: deflated payloads, and the bootloader hook of section 3.
 
 ## 6. The other consoles
 

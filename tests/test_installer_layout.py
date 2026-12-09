@@ -158,8 +158,9 @@ def test_the_merge_patch_puts_the_os_in_ota_0():
 
 def test_the_installer_says_what_it_reads_as_the_os_asks():
     """moy_net_port.c's moy_installer_speaks reads the factory app's version
-    string: the vocabulary and the words the build writes."""
-    port = (ROOT / "native" / "moy_net" / "moy_net_port.c").read_text()
+    string through moy_ota.c's moy_installer_speaks_of: the vocabulary and
+    the words the build writes."""
+    port = (ROOT / "native" / "moy_net" / "moy_ota.c").read_text()
     assert '"moyinst1", 8' in port and '" card"' in port and '" net"' in port
     assert installer_build.speaks(None) == "moyinst1 card"
     assert installer_build.speaks("native") == "moyinst1 card net"

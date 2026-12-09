@@ -31,6 +31,7 @@ spare. The partition is written only by a cable, so the floor is the room
 the installer keeps for what it may still need to carry.
 """
 
+import hashlib
 import re
 import sys
 from pathlib import Path
@@ -156,6 +157,28 @@ def speaks(net, hosted=None):
     (moy_ota.h, THE INSTALLER: moy_installer_hosted)."""
     return ("moyinst1 card" + (" net" if net else "")
             + (" hosted=%s" % hosted if hosted else ""))
+
+
+def image_version(data):
+    """The version string an ESP app image carries (its app description at
+    0x20: magic 0xABCD5432, the version at 0x30, the project at 0x50), or
+    None for bytes that are not the installer's image."""
+    if (len(data) < 0x70 or data[0] != 0xE9
+            or int.from_bytes(data[0x20:0x24], "little") != 0xABCD5432
+            or data[0x50:0x70].split(b"\0", 1)[0] != b"moy_installer"):
+        return None
+    return data[0x30:0x50].split(b"\0", 1)[0].decode("ascii")
+
+
+def block(path, url):
+    """A manifest's `installer` block for the image at `path`
+    (moy_ota.h's THE INSTALLER'S UPDATE), served at `url`."""
+    data = Path(path).read_bytes()
+    speaks = image_version(data)
+    if speaks is None:
+        raise SystemExit("%s is not an installer image" % path)
+    return {"speaks": speaks, "size": len(data), "url": url,
+            "filename": Path(url).name, "sha256": hashlib.sha256(data).hexdigest()}
 
 
 def hosted_version(port_dir):

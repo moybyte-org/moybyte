@@ -140,23 +140,86 @@ def test_the_two_c6_canonical_forms_agree():
             == ota_sign.canonical_c6(manifest)
 
 
+def _test_sig(payload):
+    digest = hashlib.sha256(payload).digest()
+    block = ota_sign.pkcs1_v15_block(digest, (TEST_N.bit_length() + 7) // 8)
+    return "%x" % pow(int.from_bytes(block, "big"), TEST_D, TEST_N)
+
+
 def test_the_c6_signature_round_trips_and_tamper_is_refused():
     """The c6 block's OWN signature: the app `sig` deliberately covers only
-    the app fields, so without c6_sig a network attacker who cannot touch the
+    the app fields, so without c6_sig2 a network attacker who cannot touch the
     signed app entry could still rewrite the c6 block and hand the RADIO
-    co-processor their own firmware."""
+    co-processor their own firmware -- or rewrite its ESP-Hosted version and
+    let through an image that leaves the installer without a network."""
     m = dict(C6_MANIFEST)
-    digest = hashlib.sha256(ota_sign.canonical_c6(m)).digest()
-    block = ota_sign.pkcs1_v15_block(digest, (TEST_N.bit_length() + 7) // 8)
-    sig = "%x" % pow(int.from_bytes(block, "big"), TEST_D, TEST_N)
+    sig = _test_sig(ota_sign.canonical_c6(m))
     assert ota_sign.verify_c6(m, sig, TEST_N) is True
-    assert nb().ota_judge_c6(json.dumps(dict(m, c6_sig=sig)), True, TEST_KEYS) is None
-    tampered = dict(m, c6=dict(m["c6"], sha256="cd" * 32))
-    assert ota_sign.verify_c6(tampered, sig, TEST_N) is False
-    assert nb().ota_judge_c6(json.dumps(dict(tampered, c6_sig=sig)), True,
-                             TEST_KEYS) == "bad c6 signature"
+    assert nb().ota_judge_c6(json.dumps(dict(m, c6_sig2=sig)), True, TEST_KEYS) is None
+    for tampered in (dict(m, c6=dict(m["c6"], sha256="cd" * 32)),
+                     dict(m, c6=dict(m["c6"], hosted="3.0.0"))):
+        assert ota_sign.verify_c6(tampered, sig, TEST_N) is False
+        assert nb().ota_judge_c6(json.dumps(dict(tampered, c6_sig2=sig)), True,
+                                 TEST_KEYS) == "bad c6 signature"
+    v1 = _test_sig(ota_sign.canonical_c6_v1(m))
+    assert nb().ota_judge_c6(json.dumps(dict(m, c6_sig=v1)), True, TEST_KEYS) \
+        == "unsigned c6 image", "v1 covers no ESP-Hosted version: this image reads only v2"
     assert nb().ota_judge_c6(json.dumps(m), True, TEST_KEYS) == "unsigned c6 image"
     assert nb().ota_judge_c6(json.dumps(m), False, TEST_KEYS) is None
+
+
+INSTALLER_MANIFEST = dict(MANIFEST, board="guition_p4", installer={
+    "speaks": "moyinst1 card net hosted=2.12.1",
+    "url": "https://example.invalid/guition_p4-installer.bin",
+    "size": 900272, "sha256": "EF" * 32,
+})
+
+
+def test_the_two_installer_canonical_forms_agree():
+    for manifest in (INSTALLER_MANIFEST, dict(INSTALLER_MANIFEST, installer={}),
+                     dict(INSTALLER_MANIFEST, installer={"size": None})):
+        assert nb().ota_canonical_installer(json.dumps(manifest)) \
+            == ota_sign.canonical_installer(manifest)
+    assert ota_sign.canonical_installer(INSTALLER_MANIFEST) == (
+        b"moybyte-installer-v1\nguition_p4\nmoyinst1 card net hosted=2.12.1\n900272\n"
+        + b"ef" * 32)
+
+
+def test_the_installer_signature_round_trips_and_tamper_is_refused():
+    """The installer block under its own signature: the one partition with
+    nothing beneath it is written only from bytes the release key vouched
+    for, version string included (the OS compares it after the write)."""
+    m = dict(INSTALLER_MANIFEST)
+    sig = _test_sig(ota_sign.canonical_installer(m))
+    assert nb().ota_judge_installer(json.dumps(dict(m, installer_sig=sig)), True,
+                                    TEST_KEYS) is None
+    for k, v in (("sha256", "cd" * 32), ("speaks", "moyinst1 card"), ("size", 1)):
+        bad = dict(m, installer=dict(m["installer"], **{k: v}), installer_sig=sig)
+        assert nb().ota_judge_installer(json.dumps(bad), True, TEST_KEYS) \
+            == "bad installer signature"
+    assert nb().ota_judge_installer(json.dumps(dict(m, board="guition_s3", installer_sig=sig)),
+                                    True, TEST_KEYS) == "bad installer signature"
+    assert nb().ota_judge_installer(json.dumps(m), True, TEST_KEYS) == "unsigned installer"
+    assert nb().ota_judge_installer(json.dumps(m), False, TEST_KEYS) is None
+
+
+def test_sign_all_signs_every_block_it_finds():
+    """The publisher's and the CLI's one signing pass: the app, the c6 block
+    in both schemes, the installer block; a block that is absent gets none."""
+    calls = []
+    real = ota_sign._sign_bytes
+    try:
+        ota_sign._sign_bytes = lambda payload, key: calls.append(payload) or _test_sig(payload)
+        m = ota_sign.sign_all(dict(C6_MANIFEST, installer=INSTALLER_MANIFEST["installer"]),
+                              "key")
+        bare = ota_sign.sign_all(dict(MANIFEST), "key")
+    finally:
+        ota_sign._sign_bytes = real
+    assert sorted(k for k in m if k.endswith("sig") or k.endswith("sig2")) == [
+        "c6_sig", "c6_sig2", "installer_sig", "sig"]
+    assert sorted(k for k in bare if "sig" in k) == ["sig"]
+    assert ota_sign.verify_c6(m, m["c6_sig2"], TEST_N)
+    assert nb().ota_judge_installer(json.dumps(m), True, TEST_KEYS) is None
 
 
 def test_the_two_canonical_forms_agree():
