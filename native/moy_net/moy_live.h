@@ -98,6 +98,8 @@ void moy_live_svc_serve(const char *app, int on);
 // the page in 'H' when it changes.
 #define MOY_LIVE_REPORT 192u
 void moy_live_svc_report(const char *text, size_t n);
+// ...the report as it stands ("" none).
+const char *moy_live_svc_said(void);
 void moy_live_svc_start(void);
 void moy_live_svc_end(void);
 int moy_live_svc_message(const uint8_t *p, size_t n);

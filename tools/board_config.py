@@ -1183,6 +1183,31 @@ def lua_pub_define(env=os.environ):
     return ",".join("0x%02x" % b for b in key)
 
 
+def code_partition(board_dir):
+    """Whether the board's partition table gives the code area a partition of
+    its own, a "code" row (native/moy_store/moy_code.h, OR A PARTITION OF ITS
+    OWN): the kernel takes it whole, and `code_kib` does not apply."""
+    try:
+        frag = sdkconfig_path(board_dir)
+        name = sdkconfig_get(board_dir, "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME")
+    except (KeyError, ValueError):
+        return False
+    csv = frag.parent / name
+    if not csv.exists():
+        return False
+    for line in csv.read_text().splitlines():
+        cells = [c.strip() for c in line.split("#", 1)[0].split(",")]
+        if cells[0] == "code":
+            return True
+    return False
+
+
+def code_area(board_dir):
+    """Whether a new store on this board has a code area: a `code_kib`, or
+    a partition of its own."""
+    return code_kib(board_dir) > 0 or code_partition(board_dir)
+
+
 def _param_defines(board_dir, table, params):
     got = load(board_dir).get(table, {})
     out = []

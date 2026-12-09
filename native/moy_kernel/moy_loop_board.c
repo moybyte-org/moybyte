@@ -279,11 +279,19 @@ static void b_tail(uint32_t now, bool drew) {
 }
 
 #if MOY_ON_BOARD
+// The installer's request, forgotten once the OS runs (moy_ota.h, THE
+// INSTALLER): weak, for an image without the network.
+void moy_installer_forget(void);
+#pragma weak moy_installer_forget
+
 // The OTA confirm: the image proved itself (painted, and kept looping).
 static void b_healthy(void) {
     if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
         const esp_partition_t *p = esp_ota_get_running_partition();
         printf("Moybyte OTA: marked app valid (slot %s)\n", p ? p->label : "?");
+    }
+    if (moy_installer_forget != NULL) {
+        moy_installer_forget();
     }
 }
 

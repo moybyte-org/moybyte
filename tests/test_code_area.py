@@ -219,12 +219,54 @@ print("SAME", all(open("/kv/f%d" % k, "rb").read() == blob for k in range(i)))
 
 def test_every_area_keeps_a_floor_within_its_first_room():
     """Every board with a code area declares the room LittleFS never grows
-    into (owner, 2026-12-09: 128 KiB on the C3, 512 KiB on the consoles),
+    into (owner, 2026-12-09: 160 KiB on the C3, 512 KiB on the consoles),
     no more than the area it formats with."""
     for b in (b for b in _boards() if board_config.code_kib(b)):
         floor = board_config.code_floor_kib(b)
         assert 0 < floor <= board_config.code_kib(b), b
-        assert floor == (128 if board_config.load(b)["board"].get("tier") == "headless" else 512), b
+        assert floor == (160 if board_config.load(b)["board"].get("tier") == "headless" else 512), b
+
+
+def test_an_area_of_its_own_follows_the_store_and_is_never_littlefs(tmp_path):
+    """A table's "code" partition (the 32 MB Waveshare P4's) is the area
+    whole: its offsets run on past the store's blocks, LittleFS formats its
+    own partition to the end, a full store never grows into the area, and a
+    compiled main runs in place from it."""
+    mpy = _mpy(tmp_path)
+    out = _run(tmp_path, '''
+import moy_store, moy_code, os, vfs
+moy_store.kvol_load(None, 0, 8)            # the store whole, eight sectors of area
+print("AREA", moy_code.area())
+vfs.mount(moy_store.KVfs(), "/kv")
+print("SIZE", os.statvfs("/kv")[2])
+data = open(%r, "rb").read()
+import code_area
+at = moy_code.put(moy_code.PYTHON, "c", 1, code_area.romfs([("main.mpy", data)]))
+print("AT", at)
+blob = bytes(4096 * 8)
+try:
+    i = 0
+    while True:
+        with open("/kv/f%%d" %% i, "wb") as f:
+            f.write(blob)
+        i += 1
+except OSError as e:
+    print("NOSPC", e.args[0])
+print("LFS", moy_store.kvol()[2], [e[3] for e in moy_code.entries()])
+f = vfs.VfsRom(moy_code.view(at)).open("main.mpy", "rb")
+g = {"add": 100}
+print("RUN", moy_code.run(f, g), g["ans"])
+moy_code.drop(at)
+print("AGAIN", moy_code.put(moy_code.PYTHON, "d", 1, b"d" * 9000))
+''' % str(mpy))
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert got["AREA"] == "(%d, %d)" % (4096 * 4096, 4104 * 4096)
+    assert got["SIZE"] == "4096"
+    assert got["AT"] == str(4103 * 4096)            # the top sector: filled from the back
+    assert got["NOSPC"] == "28"
+    assert got["LFS"] == "4096 ['c']"
+    assert got["RUN"] == "True 142"
+    assert got["AGAIN"] == str(4101 * 4096)         # three sectors, the top's again
 
 
 def test_a_compiled_main_runs_in_place_from_the_area_and_from_ram_without(tmp_path):
@@ -284,6 +326,36 @@ print("NOAREA", moy_code.area(), r.where, ns["ans"])
     assert got["SWAP"] == "[('moybyte.c', True)]"
     assert got["FORGOT"] == "[]"
     assert got["NOAREA"] == "None ram 43"
+
+
+def test_an_install_writes_its_image_from_the_files_as_they_lie(tmp_path):
+    """The extent is the ROMFS image of the cart's files (`romfs`), but its
+    bytes come from the files by the C writer (`moy_code.put_file`'s pieces):
+    the heap holds the records' few bytes, never a copy of the code, so a big
+    cart's install cannot force the gc heap to grow (#81)."""
+    cart = _lib_cart(tmp_path)
+    big = "\n".join("def f%d(a):\n    return a * %d + len('%s')" % (i, i, "x" * 40)
+                     for i in range(2400))
+    (cart / "main.mpy").write_bytes(_mpy(tmp_path, big + "\nans = 1\nwhere = ''\n").read_bytes())
+    out = _run(tmp_path, '''
+import gc, moy_store, moy_code
+import code_area
+moy_store.kvol_load(None, 4000)
+cart = {"id": "moybyte.lib", "path": %r, "version": 1, "main": "main.mpy"}
+files = [(n, open(cart["path"] + "/" + n, "rb").read()) for n in code_area._code_files(cart)]
+img = code_area.romfs(files)
+gc.collect()
+gc.disable()
+a = gc.mem_alloc()
+at = code_area.install(cart)
+spent = gc.mem_alloc() - a
+gc.enable()
+print("SAME", bytes(moy_code.view(at)[:len(img)]) == img, len(img) > 80000)
+print("HEAP", spent < len(img) // 10, spent, len(img))
+''' % str(cart))
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert got["SAME"] == "True True"
+    assert got["HEAP"].startswith("True"), got["HEAP"]
 
 
 def test_romfs_images_mount_as_micropythons_own(tmp_path):
@@ -410,9 +482,11 @@ def test_every_board_with_an_area_reads_its_code_in_place():
     headless board runs no Python cart, and its area holds its apps'
     services' Lua chunks alone (device/zero_svc.py, THE CODE AREA), which
     take Lua's VM and no VFS_ROM. And the area's first room leaves LittleFS
-    most of its partition."""
-    with_area = [b for b in _boards() if board_config.code_kib(b)]
+    most of its partition, where it is the store's tail; an area of its own
+    takes no code_kib."""
+    with_area = [b for b in _boards() if board_config.code_area(b)]
     assert with_area, "no board declares a code area"
+    assert any(board_config.code_partition(b) for b in with_area)
     for b in with_area:
         hdrs = list(b.glob("boards/*/mpconfigboard.h"))
         assert hdrs, b
@@ -421,6 +495,16 @@ def test_every_board_with_an_area_reads_its_code_in_place():
             assert "moy_lua" in board_config.native_modules(b), b
         for h in hdrs if not headless else ():
             assert re.search(r"#define\s+MICROPY_VFS_ROM\s+\(1\)", h.read_text()), h
+        if board_config.code_partition(b):
+            # the kernel takes the partition whole and formats the store to its
+            # end, and maps it only inside the cache's first 16 MB (moy_kvfs.c)
+            assert not board_config.code_kib(b), b
+            for c in b.glob("boards/*/partitions*.csv"):
+                rows = [[x.strip() for x in ln.split("#", 1)[0].split(",")]
+                        for ln in c.read_text().splitlines()]
+                code = [r for r in rows if r[0] == "code"]
+                assert code and int(code[0][3], 0) + int(code[0][4], 0) <= 0x1000000, c
+            continue
         for c in b.glob("boards/*/partitions*.csv"):
             assert board_config.code_kib(b) * 1024 * 2 < _store_bytes(c), c
 
@@ -462,7 +546,7 @@ def test_the_website_install_and_the_kernel_format_draw_one_boundary():
     src = (ROOT / "native/moy_store/moy_kvfs.c").read_text()
     body = src[src.index("static uint32_t kv_first"):]
     body = body[:body.index("\n}\n")]
-    assert "MOY_CODE_KIB / 4u" in body and "code * 2u < blocks" in body
+    assert "MOY_CODE_KIB / 4u" in body and "code * 2u < k->blocks" in body
     assert store_image.lfs_blocks(928, 1024) == 672
     assert store_image.lfs_blocks(928, 0) == 928
     assert store_image.lfs_blocks(400, 1024) == 400      # the area never takes half
@@ -969,6 +1053,7 @@ for k in range(2000):
 print("INFO", s.info()[0][:3], most, s.info()[0][3])
 print("IMAGE", sorted((e[3], moy_code.image(e[0])) for e in moy_code.entries()))
 print("BYTES", sum(e[1] for e in moy_code.entries()))
+print("EACH", [(e[3], e[1]) for e in moy_code.entries()])
 '''
     runs = {}
     for after in (3, 0):
@@ -982,7 +1067,7 @@ print("BYTES", sum(e[1] for e in moy_code.entries()))
         runs[after] = int(most), int(now)
         # its scripts with their images, and an update of them beside them
         # until the reset, fit the C3's floor (board.toml's code_floor_kib)
-        assert 2 * int(got["BYTES"]) <= floor, (got["BYTES"], floor)
+        assert 2 * int(got["BYTES"]) <= floor, (got["BYTES"], floor, got["EACH"])
     print("MESH two images (most, now):", runs[3], "each alone:", runs[0], "bytes:", got["BYTES"])
     assert runs[3][0] < budget, (runs, budget)
     assert runs[3][0] < runs[0][0], runs           # its most: nothing of mesh.lua undumped
@@ -1051,9 +1136,9 @@ class _Compiler:
     def area(self):
         return None
 
-    def compile(self, text):
+    def compile(self, text, f):
         self.seen.append(text)
-        return b"M\x06\x00\x1f" + text.encode()
+        f.write(b"M\x06\x00\x1f" + text.encode())
 
 
 def test_a_source_cart_saved_by_the_console_runs_its_copy_until_an_edit(tmp_path, monkeypatch):
@@ -1167,3 +1252,180 @@ def test_a_source_saves_its_copy_on_its_second_launch_as_it_stands(tmp_path, mon
     pl._playtest = True
     assert not pl._saves_now(cart, "a = 2\n")
     assert ws.system.dirty()                    # the count rides the launch's rows
+
+
+# -- machine code in place (tools/patch_native_in_place.py) -----------------------
+
+NATIVE = '''
+@micropython.native
+def f(a, b):
+    return a * b + 1
+
+@micropython.native
+def g(n):
+    t = 0
+    for i in range(n):
+        t += f(i, 3)
+    return t
+
+class C:
+    @micropython.native
+    def m(self, k):
+        return g(k) + len("in place")
+
+ans = C().m(7) + add
+'''
+
+
+def _native_mpy(tmp_path, arch):
+    if not MPY_CROSS.exists():
+        pytest.fail("no mpy-cross: make unix-micropython")
+    p = tmp_path / "n.py"
+    p.write_text(NATIVE)
+    out = tmp_path / ("n_%s.mpy" % arch)
+    subprocess.run([str(MPY_CROSS), "-march=" + arch, "-s", "<cart>", "-o", str(out), str(p)],
+                   check=True)
+    return out.read_bytes()
+
+
+def _code_starts(mpy):
+    """(kind, offset) of each function's code in an `.mpy`, outermost first:
+    kind 0 bytecode, 1 native Python, 2 viper, 3 inline assembler."""
+    at = [4]
+
+    def uint():
+        v = 0
+        while True:
+            c = mpy[at[0]]
+            at[0] += 1
+            v = v << 7 | c & 0x7F
+            if not c & 0x80:
+                return v
+
+    def obj():
+        t = mpy[at[0]]
+        at[0] += 1
+        if t <= 4:                      # the function table, None, False, True, ...
+            return
+        n = uint()
+        if t == 10:                     # a tuple
+            for _ in range(n):
+                obj()
+        else:                           # str and bytes carry their NUL
+            at[0] += n + (1 if t in (5, 6) else 0)
+
+    out = []
+
+    def raw():
+        kl = uint()
+        kind = kl & 3
+        out.append((kind, at[0]))
+        at[0] += kl >> 3
+        if kind == 1:
+            uint()                      # the prelude's offset
+        elif kind:
+            uint()
+            if kind == 3:
+                uint()
+                uint()
+        if kl & 4:
+            for _ in range(uint()):
+                raw()
+
+    assert mpy[0] == ord("M")
+    if mpy[2] & 0x40:
+        uint()                          # the arch flags
+    n_qstr, n_obj = uint(), uint()
+    for _ in range(n_qstr):
+        q = uint()
+        if not q & 1:
+            at[0] += (q >> 1) + 1
+    for _ in range(n_obj):
+        obj()
+    raw()
+    return out
+
+
+@pytest.mark.parametrize("arch", ["xtensawin", "rv32imc", "x86"])
+def test_the_saver_starts_every_native_functions_code_four_byte_aligned(tmp_path, arch):
+    """Machine code wants its first byte aligned (Xtensa's L32R finds its
+    literals from an aligned PC, and the first word is read as data); the
+    saver pads each native function's length with 0x80 bytes until it is,
+    and the `.mpy` stays one every loader reads."""
+    starts = _code_starts(_native_mpy(tmp_path, arch))
+    native = [o for k, o in starts if k == 1]
+    assert len(native) >= 3
+    assert [o % 4 for o in native] == [0] * len(native)
+
+
+def test_romfs_starts_every_files_bytes_four_byte_aligned():
+    """A file's bytes start aligned in the image, so code aligned within its
+    `.mpy` lies aligned in the extent (its payload starts aligned)."""
+    from runtime import code_area
+    files = [("main.mpy", b"\x01main" * 7), ("a", b"\x02a"),
+             ("lib/x.mpy", b"\x03x" * 300), ("lib/yy.mpy", b"\x04yy" * 51),
+             ("b" * 40, b"\x05b" * 3)]
+    img = code_area.romfs(files)
+    assert len(img) % 2 == 0
+    for _name, data in files:
+        assert img.index(data) % 4 == 0
+
+
+def test_a_native_module_in_the_area_runs_and_the_host_copies_its_code(tmp_path):
+    """The loader offers each native function's mapped bytes to the board
+    (moy_code_exec); a host executes nothing in place, so every one is
+    copied and the module runs as from RAM, nested lib modules alike."""
+    mpy = tmp_path / "n.mpy"
+    mpy.write_bytes(_native_mpy(tmp_path, "x86"))
+    out = _run(tmp_path, '''
+import moy_store, moy_code, vfs
+import code_area
+data = open(%r, "rb").read()
+moy_store.kvol_load(None, 4000)
+at = moy_code.put(moy_code.PYTHON, "n", 1, code_area.romfs([("main.mpy", data)]))
+moy_code.pin(at, True)
+x0 = moy_code.xip()
+g = {"add": 100}
+print("AREA", moy_code.run(vfs.VfsRom(moy_code.view(at)).open("main.mpy", "rb"), g), g["ans"])
+x1 = moy_code.xip()
+print("XIP", x1[0] - x0[0], x1[2] - x0[2])
+g = {"add": 1}
+print("RAM", moy_code.run(data, g), g["ans"])
+print("XIP2", moy_code.xip()[2] - x1[2])
+''' % str(mpy))
+    got = dict(ln.split(" ", 1) for ln in out)
+    want = sum(i * 3 + 1 for i in range(7)) + len("in place")
+    assert got["AREA"] == "True %d" % (want + 100)
+    assert got["RAM"] == "False %d" % (want + 1)
+    assert got["XIP"] == "0 3"                  # offered, and copied: a host runs none in place
+    assert got["XIP2"] == "0"                   # bytes read into RAM are never offered
+
+
+def test_an_aot_module_is_committed_only_under_the_compiled_tiers_admission(tmp_path):
+    """A compiled cart's module is native code trusted by its signature
+    alone, so the one writer commits an AOT extent only when the compiled
+    tier's admission (moy_code_admit_aot, modmoy_wasm.c) passes it where it
+    was written: the unix port carries no tier, so none is ever committed,
+    and what the write left is free space. The oldest extent no run holds
+    is what a full area gives up first (moy_code_evict)."""
+    out = _run(tmp_path, '''
+import moy_store, moy_code
+moy_store.kvol_load(None, 4000)
+try:
+    moy_code.put(moy_code.AOT, "doom.moy/main.esp32s3.f2.aot", 1, b"\\0aot" + bytes(5000))
+except OSError as e:
+    print("AOT", e.args[0], len(moy_code.entries()))
+old = moy_code.put(moy_code.PYTHON, "old", 1, b"o")
+ran = moy_code.put(moy_code.PYTHON, "ran", 2, b"r")
+new = moy_code.put(moy_code.PYTHON, "new", 3, b"n")
+moy_code.pin(old, True)
+moy_code.pin(old, False)                   # it ran: held until the reset
+print("EVICT", moy_code.evict(), [e[3] for e in moy_code.entries()])
+print("EVICT", moy_code.evict(), [e[3] for e in moy_code.entries()])
+print("EVICT", moy_code.evict(), [e[3] for e in moy_code.entries()])
+''')
+    got = [ln.split(" ", 1) for ln in out]
+    assert got[0] == ["AOT", "13 0"]
+    assert got[1] == ["EVICT", "True ['new', 'old']"]
+    assert got[2] == ["EVICT", "True ['old']"]
+    assert got[3] == ["EVICT", "False ['old']"]

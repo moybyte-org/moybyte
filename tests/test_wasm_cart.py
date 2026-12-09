@@ -1354,3 +1354,64 @@ def test_the_board_reads_the_head_up_to_the_memory_section(tmp_path):
     sections = [sid for sid, _n, _b in __import__(
         "tools.wasm_module", fromlist=["sections"]).sections(blob)]
     assert 5 in sections
+
+
+_SHAPE_SHIM = r"""
+#include "moy_wasm_footprint.h"
+void sfp(uint64_t m, uint64_t n, int shape, uint64_t from, uint64_t *t, uint64_t *b)
+{ moy_wasm_shape_footprint(m, n, shape, from, t, b); }
+void fp(uint64_t m, uint64_t n, uint64_t from, uint64_t *t, uint64_t *b)
+{ moy_wasm_footprint(m, n, from, t, b); }
+void ifp(uint64_t m, uint64_t n, uint64_t from, uint64_t *t, uint64_t *b)
+{ moy_wasm_interp_footprint(m, n, from, t, b); }
+uint64_t paged(uint64_t m, uint64_t n, int shape, uint64_t from)
+{ return moy_wasm_paged(m, n, shape, from); }
+"""
+
+
+def test_an_xip_module_in_place_holds_neither_its_file_nor_its_text(tmp_path):
+    """An XIP module's text runs where it lies (native/moy_store/code_area.md,
+    section 5): in place, the load is the linear memory's own block, the pool,
+    the data sections the loader maps and the stack; from its file, the file
+    besides, kept for the run. The first two shapes are the AOT and the
+    interpreter's own footprints."""
+    import ctypes
+    from runtime.host import native_build
+    (tmp_path / "shape_shim.c").write_text(_SHAPE_SHIM)
+    part = native_build.Part("shape", ["shape_shim.c", "moy_wasm_footprint.h"],
+                             [str(tmp_path), os.path.join(ROOT, "native", "moy_wasm")])
+    path = native_build.build_parts("shape", [part], str(tmp_path / "build"))
+    if path is None:
+        pytest.skip(native_build.explain_no_cc())
+    U64, P64 = ctypes.c_uint64, ctypes.POINTER(ctypes.c_uint64)
+    lib = native_build.load_cdll(path, (
+        ("sfp", [U64, U64, ctypes.c_int, U64, P64, P64], None),
+        ("fp", [U64, U64, U64, P64, P64], None),
+        ("ifp", [U64, U64, U64, P64, P64], None),
+        ("paged", [U64, U64, ctypes.c_int, U64], U64)))
+
+    def call(fn, *args):
+        t, b = ctypes.c_uint64(), ctypes.c_uint64()
+        fn(*args, ctypes.byref(t), ctypes.byref(b))
+        return t.value, b.value
+
+    def heap(n):
+        return n + n // 32 + 1024
+
+    memory, module = 30 * 65536, 700033           # Doom's memory and its S3 XIP module
+    pool, stack = 256 * 1024 + module // 4, 16 * 1024
+    for pages_from in (0, 256 * 1024):
+        assert call(lib.sfp, memory, module, 0, pages_from) == call(lib.fp, memory, module, pages_from)
+        assert call(lib.sfp, memory, module, 1, pages_from) == call(lib.ifp, memory, module, pages_from)
+        in_place = call(lib.sfp, memory, module, 3, pages_from)
+        from_file = call(lib.sfp, memory, module, 2, pages_from)
+        assert in_place[0] == heap(memory) + pool + module // 16 + stack
+        assert from_file[0] == in_place[0] + module
+        # what running in place gives back against relocating into PSRAM
+        aot = call(lib.fp, memory, module, pages_from)[0]
+        assert aot - in_place[0] == module - module // 16
+    # with pages, in place needs no one piece the module's size
+    assert call(lib.sfp, memory, module, 3, 0)[1] == heap(max(heap(memory), pool))
+    assert call(lib.sfp, memory, module, 3, 256 * 1024)[1] == heap(module // 16)
+    assert lib.paged(memory, module, 3, 256 * 1024) == pool + memory
+    assert lib.paged(memory, module, 2, 256 * 1024) == pool + memory + module

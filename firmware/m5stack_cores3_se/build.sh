@@ -70,9 +70,14 @@ moybyte_patch_native_code_psram
 # (moybyte_patch_native_code_psram above).
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
-# DECLINED moybyte_patch_code_save -- MOY_CODE_SAVE (a console saving its own compiles, #81) is a T-Deck spike; this board's header does not carry it
+# The save fields on RAM-compiled code alone (MOY_CODE_SAVE, #81).
+moybyte_patch_code_save
+# A saved copy's machine code runs in place from the code area (#81).
+moybyte_patch_native_in_place
 moybyte_patch_usj_rx_init
 moybyte_patch_pwm_ledc_book
+# The cable image puts the OS in ota_0 beside the installer's factory (#111).
+moybyte_patch_makeimg_slot
 moybyte_patch_mdns_psram
 # A TCP connection's control block is a fixed slot, not a heap block made at
 # its SYN: one PSRAM block made before app_main, beside lwIP's other blocks.
@@ -164,3 +169,5 @@ moybyte_sdkconfig_guard "${BOARD_DIR}" \
 
 moybyte_build_and_collect "${BOARD_PARTITION_CSV}" \
   moybyte_cores3 "full image, cable flash at 0x0"
+# The installer in the factory partition (native/moy_installer).
+moybyte_build_installer moybyte_cores3

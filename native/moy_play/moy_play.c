@@ -1119,6 +1119,12 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
     if (smp.any && F.ops->map != NULL) {
         int32_t x = smp.x, y = smp.y;
         bool in = F.ops->map(F.ops->ctx, &x, &y) && pad <= 0;
+        // a press outside the game, or on the notification banner over it,
+        // which the console's next frame opens
+        if (smp.edge && pad <= 0 && in && moy_chrome_note_at(x, y, now)) {
+            moy_chrome_note_press();
+            return front_back();
+        }
         if (smp.edge && !in && pad <= 0) {
             return front_back();
         }

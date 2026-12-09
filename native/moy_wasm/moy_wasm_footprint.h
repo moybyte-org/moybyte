@@ -138,23 +138,45 @@ static inline void moy_wasm_footprint(uint64_t memory, uint64_t module_len,
     *block = moy_wasm_heap_block(big > module_len ? big : module_len);
 }
 
+// THE SHAPES OF A LOAD: how a session holds its module decides what the load
+// takes, and each fit check names the shape it sizes.
+#define MOY_WASM_SHAPE_AOT 0       // an AOT module relocated into PSRAM, its file freed
+#define MOY_WASM_SHAPE_INTERP 1    // main.wasm on the interpreter, its file kept
+#define MOY_WASM_SHAPE_XIP 2       // an XIP module run from its file, kept in PSRAM
+#define MOY_WASM_SHAPE_IN_PLACE 3  // an XIP module run in place from the code area
+
+// The shape a session of the module file at `path` loads in (modmoy_wasm.c).
+int moy_wasm_shape_of(const char *path);
+
+// What an XIP module's load holds beside its text: the object data sections
+// the loader maps (Doom's are a few KB: the stack-size table and a constant),
+// held to a sixteenth of the module, which over-counts them.
+static inline uint64_t moy_wasm_xip_data(uint64_t module_len)
+{
+    return module_len / 16;
+}
+
 // The bytes of a load's peak that are pages (moy_wasm_piece): the pool and,
 // for AOT, the file or the linear memory, whichever is more (the file is
-// freed before the memory is made); for the interpreter, the file and the
-// memory both. 0 on a board with no page window.
-static inline uint64_t moy_wasm_paged(uint64_t memory, uint64_t module_len, bool interp,
+// freed before the memory is made); for the interpreter and an XIP module run
+// from its file, the file and the memory both; in place, the memory. 0 on a
+// board with no page window.
+static inline uint64_t moy_wasm_paged(uint64_t memory, uint64_t module_len, int shape,
                                       uint64_t pages_from)
 {
     if (!pages_from) {
         return 0;
     }
-    uint64_t file = moy_wasm_file_read(memory, module_len, pages_from);
+    bool interp = shape == MOY_WASM_SHAPE_INTERP;
+    uint64_t file = shape == MOY_WASM_SHAPE_IN_PLACE ? 0
+                    : shape == MOY_WASM_SHAPE_XIP ? module_len
+                    : moy_wasm_file_read(memory, module_len, pages_from);
     uint64_t pool = interp ? moy_wasm_interp_pool_bytes(module_len)
                            : moy_wasm_pool_bytes(module_len);
     uint64_t f = moy_wasm_piece(file, pages_from) ? 0 : file;
     uint64_t m = moy_wasm_piece(memory, pages_from) ? 0 : memory;
     uint64_t p = moy_wasm_piece(pool, pages_from) ? 0 : pool;
-    return p + (interp ? f + m : (f > m ? f : m));
+    return p + (shape == MOY_WASM_SHAPE_AOT ? (f > m ? f : m) : f + m);
 }
 
 // The free PSRAM a load can count on for its `total`: all of `free_` where
@@ -197,24 +219,60 @@ static inline void moy_wasm_interp_footprint(uint64_t memory, uint64_t module_le
     *block = big ? moy_wasm_heap_block(big) : 0;
 }
 
+// A load's footprint for an XIP module (native/moy_store/code_area.md,
+// section 5): its text is never copied, so the load holds the module file
+// only where it runs from that file (MOY_WASM_SHAPE_XIP, kept in PSRAM for
+// the run, separate from the linear memory) and nothing for it in place
+// (MOY_WASM_SHAPE_IN_PLACE); then the linear memory's own block, the pool,
+// the data sections the loader maps and the run stack.
+static inline void moy_wasm_xip_footprint(uint64_t memory, uint64_t module_len, bool in_place,
+                                          uint64_t pages_from, uint64_t *total,
+                                          uint64_t *block)
+{
+    uint64_t file = in_place ? 0 : module_len;
+    uint64_t mem = memory ? moy_wasm_heap_block(memory) : 0;
+    uint64_t pool = moy_wasm_pool_bytes(module_len);
+    uint64_t data = moy_wasm_xip_data(module_len);
+    *total = file + mem + pool + data + (MOY_WASM_STACK_PSRAM ? MOY_WASM_STACK_BYTES : 0);
+    uint64_t big = moy_wasm_piece(file, pages_from);
+    uint64_t m = moy_wasm_piece(mem, pages_from);
+    uint64_t p = moy_wasm_piece(pool, pages_from);
+    big = big > m ? big : m;
+    big = big > p ? big : p;
+    big = big > data ? big : data;
+    *block = big ? moy_wasm_heap_block(big) : 0;
+}
+
+// A load's footprint in `shape` (MOY_WASM_SHAPE_*).
+static inline void moy_wasm_shape_footprint(uint64_t memory, uint64_t module_len, int shape,
+                                            uint64_t pages_from, uint64_t *total,
+                                            uint64_t *block)
+{
+    if (shape == MOY_WASM_SHAPE_INTERP) {
+        moy_wasm_interp_footprint(memory, module_len, pages_from, total, block);
+    } else if (shape == MOY_WASM_SHAPE_AOT) {
+        moy_wasm_footprint(memory, module_len, pages_from, total, block);
+    } else {
+        moy_wasm_xip_footprint(memory, module_len, shape == MOY_WASM_SHAPE_IN_PLACE,
+                               pages_from, total, block);
+    }
+}
+
 // The free PSRAM a cart's load can count on: moy_wasm_usable over the load's
 // own footprint and the part of it that is pages, for a cart declaring
 // `memory` bytes of linear memory whose module file is `module_len` bytes,
-// interpreted or not. `free_` is the heap's free total and `room` the pages
-// its free blocks hold (moy_pages_room). The one answer both fit checks read:
-// the kernel's VM-stop verdict (native/moy_play/moy_play_stop.c) and the
-// Player's (moy_wasm.usable).
-static inline uint64_t moy_wasm_usable_free(uint64_t memory, uint64_t module_len, bool interp,
+// in `shape` (MOY_WASM_SHAPE_*; a caller's interpreted-or-not flag is the
+// first two). `free_` is the heap's free total and `room` the pages its free
+// blocks hold (moy_pages_room). The one answer both fit checks read: the
+// kernel's VM-stop verdict (native/moy_play/moy_play_stop.c) and the Player's
+// (moy_wasm.usable).
+static inline uint64_t moy_wasm_usable_free(uint64_t memory, uint64_t module_len, int shape,
                                             uint64_t pages_from, uint64_t free_,
                                             uint64_t room)
 {
     uint64_t total, block;
-    if (interp) {
-        moy_wasm_interp_footprint(memory, module_len, pages_from, &total, &block);
-    } else {
-        moy_wasm_footprint(memory, module_len, pages_from, &total, &block);
-    }
-    uint64_t paged = moy_wasm_paged(memory, module_len, interp, pages_from);
+    moy_wasm_shape_footprint(memory, module_len, shape, pages_from, &total, &block);
+    uint64_t paged = moy_wasm_paged(memory, module_len, shape, pages_from);
     return moy_wasm_usable(free_, room, total, paged, block);
 }
 

@@ -16,8 +16,21 @@
 //     <this chip's target block, below>
 //
 // Everything after the wasm line must equal "format " MOY_WASM_FORMAT_VERSION
-// "\n" followed by the chip's block, byte for byte. The wasm hash is recorded
-// and reported; nothing on the board can recompute it.
+// "\n" followed by the chip's block, byte for byte, but its last line: `xip`
+// may be 0 or 1. The wasm hash is recorded and reported; nothing on the board
+// can recompute it.
+//
+// XIP (native/moy_store/code_area.md, section 5). A module the tools build
+// is `xip 1`: wamrc's --xip, every call through the module's tables and no
+// relocation in its text, so its text runs where it lies -- in place from
+// the code area once installed, else from its file read into PSRAM. A
+// module built `xip 0` (before 2026-12-09, or with --field xip=0) is
+// relocated into PSRAM as every module was; the field changes where the text
+// runs and nothing the sandbox rests on, so both load. On the P4 the tool also
+// has LLVM materialise every float constant in registers
+// (-riscv-lower-fpimm-cost=3): a constant-pool entry in small data is a text
+// relocation, which an XIP module may not carry (tools/wasm_module.py's
+// wamrc_flags, which refuses a module that has one).
 //
 // WHY A FORMAT VERSION, NOT THE FORK COMMIT (owner, 2026-09-30, ESP 88):
 // every re-vendor moves the fork commit, most of the time for a reason that
@@ -87,7 +100,7 @@
     "size 0\n" \
     "bounds 1\n" \
     "stack-bounds 1\n" \
-    "xip 0\n"
+    "xip 1\n"
 
 // ESP32-P4: RV32IMAFC, hard-float single ABI. Without +m LLVM emits
 // __umodsi3 and friends, which WAMR's RISC-V symbol table does not carry.
@@ -104,6 +117,6 @@
     "size 3\n" \
     "bounds 1\n" \
     "stack-bounds 1\n" \
-    "xip 0\n"
+    "xip 1\n"
 
 #endif

@@ -164,7 +164,7 @@ def test_a_diff_names_what_moved(tmp_path):
 def test_the_tdeck_table_reads_its_slot_and_flash():
     rows = il.partitions(TDECK)
     assert il.flash_bytes(TDECK) == 16 << 20
-    assert il.slot_bytes(rows) == [r for r in rows if r[0] == "ota_1"][0][4]
+    assert il.slot_bytes(rows) == [r for r in rows if r[0] == "ota_0"][0][4]
     end = max(off + size for _n, _t, _s, off, size in rows)
     assert end <= 16 << 20
 

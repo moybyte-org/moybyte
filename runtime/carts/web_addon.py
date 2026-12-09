@@ -47,7 +47,11 @@ game plays (`inst.playing()`: a start is put off and a running step stops,
 the shelf as it was), and a failed attempt is tried again after RETRY_MS,
 doubling to RETRY_MAX_MS (`due`, which the console's frame polls; a Zero's
 serving loop asks again itself). A boot's confirm starts it, a WiFi join
-(`nudge`) and the update screen's exit start it again.
+(`nudge`) and the update screen's exit start it again. The update screen
+takes the step's "update" hold over (`give_way`) and nothing starts it while
+the screen has it (`take_back`): the hold is one row the two share, so a
+step that ended meanwhile let go of the radio the screen's download ran
+on.
 
 A STORE TOO SMALL FOR THE ADD-ON is found out once, and not a failure: the
 index names the pack's size, and where it does not fit the store's free space
@@ -227,6 +231,7 @@ class AddonStep:
         self.error = None
         self.wake = None              # called when a step starts: tick me each frame
         self._held = False
+        self._given = False           # the update screen has the hold: nothing starts
         self._job = None
         self._fetch = None
         self._gone = None
@@ -432,6 +437,8 @@ class AddonStep:
         playing puts it off."""
         if self.phase is not None:
             return True
+        if self._given:
+            return False
         if retry and (self._fitless or self._ended is not None
                       and _ci._ticks_diff(_now(), self._ended) < self._wait):
             return False
@@ -463,9 +470,22 @@ class AddonStep:
             self.wake()
         return True
 
-    def stop(self, release=True):
-        """Drop the step, the shelf as it was. `release` False leaves the
-        radio's hold to whoever takes the same lease now."""
+    def give_way(self):
+        """The update screen takes the kernel's updater and the radio's
+        "update" hold: the step stops, its hold left to the screen, and
+        nothing starts it (a confirm, a join, a put-off attempt) until
+        `take_back`."""
+        self._given = True
+        self._held = False
+        self.stop()
+
+    def take_back(self):
+        """The update screen left: the step starts again. True while it runs."""
+        self._given = False
+        return self.start(retry=True)
+
+    def stop(self):
+        """Drop the step, the shelf as it was, and let the radio go."""
         job, self._job = self._job, None
         if job is not None:
             if not job.cancel():
@@ -483,8 +503,7 @@ class AddonStep:
         self.phase = None
         if self._held:
             self._held = False
-            if release:
-                self.inst.release()
+            self.inst.release()
 
     def tick(self, budget_ms=STEP_MS):
         """One frame's share: True while the step wants the next frame. A

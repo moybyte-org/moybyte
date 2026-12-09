@@ -192,10 +192,11 @@ class UpdateUI:
 
     def _addon_yields(self):
         """The browser console add-on's step (runtime/carts/web_addon.py) gives
-        the kernel's updater and the "update" hold to this screen."""
+        the kernel's updater and the "update" hold to this screen, and starts
+        nothing until the screen's exit takes them back."""
         addon = getattr(self.ws, "addon", None)
         if addon is not None:
-            addon.stop(release=False)
+            addon.give_way()
 
     def _boot_verdict_phase(self):
         """If the last install left a verdict, show THAT before anything else.
@@ -253,7 +254,7 @@ class UpdateUI:
         self.ws.spine.wifi_release("update")        # the screen was the radio's reason
         addon = getattr(self.ws, "addon", None)
         if addon is not None:
-            addon.start(retry=True)                 # it yielded to this screen
+            addon.take_back()                       # it gave way to this screen
         if self._pg is not None:
             self._pg.close()
         self.ws.wm.goto("settings")   # Stage 6e: pop the update screen, back to Settings
@@ -623,7 +624,12 @@ class UpdateUI:
             leave = "Cancel"
         elif phase == "confirm" and self._upd_bin:
             path, size = self._upd_bin
-            if self._in_slot():
+            installer = path == INSTALLER_STAGED
+            if installer:
+                fetch = getattr(u, "_fetch", None) is not None
+                head = "READY TO INSTALL:" if fetch else "ON THE CARD:"
+                name = str((self._online_manifest or {}).get("label") or "firmware")
+            elif self._in_slot():
                 head = "DOWNLOADED:"
                 name = str((self._online_manifest or {}).get("label") or "firmware")
             else:
@@ -632,7 +638,8 @@ class UpdateUI:
             say(name[:24])
             say("%d KB" % (size // 1024))
             say("running: %s" % slot)
-            go, leave = "Install", "Cancel"
+            # One slot (moy_ota.INSTALLER_STAGED): the installer writes it.
+            go, leave = ("Restart to install" if installer else "Install"), "Cancel"
         elif phase == "install":
             done = u.done if u is not None else 0
             total = u.total if (u is not None and u.total) else 1
@@ -766,6 +773,7 @@ BAR = None                      # in a screen's lines: the progress bar, its fra
 CABLE = ()                      # a screen's first line: the cable body's label, words, address, store
 MISHAP = ("mishap",)            # a screen's first line: what happened, what it means, the cause exact
 INSTALL_PAGE = "Install page"   # A's verb where a browser opens the install page
+INSTALLER_STAGED = "<installer>"  # moy_ota.INSTALLER_STAGED (this screen also runs in a browser)
 
 
 s = ui.state(cap="", head=ui.model(key="n", n="", text=""), bar=False, frac=0,

@@ -503,6 +503,12 @@ local function open_thread(k)
   ui.push("thread", k)
 end
 
+-- The service's notification opened (the console calls it as the window
+-- comes forward): its action is the thread's key, shown by the hook below.
+function moy_action(_, k)
+  if k ~= "default" then ui.post("notified", k) end
+end
+
 local function retune(st)
   setup_save(st)
   moybyte.send(ME, "retune")
@@ -531,6 +537,7 @@ ui.hook("thread_shown", function()
   mark_seen()
 end)
 ui.hook("news", news)
+ui.hook("notified", function(k) open_thread(k) end, { takes = "arg" })
 ui.hook("tick", function() _reload() end)
 
 -- -- the home and the nodes -----------------------------------------------------

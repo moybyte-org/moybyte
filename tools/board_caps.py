@@ -159,7 +159,7 @@ def caps(board_dir):
         out.add("web_" + board_config.web_console(board_dir))
     if board_config.roster_only(board_dir):
         out.add("roster_cut")
-    if board_config.code_kib(board_dir):
+    if board_config.code_area(board_dir):
         out.add("code_area")
     out.add("attach_only" if cfg.get("serial", {}).get("attach_only") else "resettable")
     out.update(cap for cap, name in DEFINES.items()

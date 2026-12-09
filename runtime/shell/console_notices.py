@@ -85,6 +85,9 @@ class Notices:
 
     def __init__(self, ws):
         self.ws = ws
+        self._note_pressed = None       # moy_play.chrome_note_pressed (`_init_notes`)
+        self._note_due = 0              # the notification a press opens, out of the front
+        self._front_live = None         # moy_play.front_live (`_init_notes`)
         self._pages = [None] * _PAGES   # the banners' and the overlays' pages (`_page`)
         self._was = [0, 0, 0, 0]        # the toolkit's target, given back after a paint
         self._rects = [None] * _PAGES   # each page's room, kept while it stands
@@ -374,6 +377,34 @@ class Notices:
         _NOTES.acted = self._note_acted
         ws._note_rect = None          # the banner's card where it last drew
         ws._note_y0 = None            # where a press on it went down
+        mp = _ch._moy_play()
+        self._note_pressed = getattr(mp, "chrome_note_pressed", None)
+        self._front_live = getattr(mp, "front_live", None)
+
+    def note_pressed(self):
+        """The console's frame starts: a press on the banner over a run the
+        kernel drives gave it the frame (moy_chrome.h), and the banner's
+        notification opens, as a tap on the console's own banner opens it,
+        once the run is out of the front: the Player's hand-back
+        (`resume_from_front`) is taken here first, since a run still marked
+        in front cannot be minimised for the opening."""
+        if not self._note_due:
+            pressed = self._note_pressed
+            if pressed is None or not pressed():
+                return
+            n = _NOTES.up()
+            if n is None:
+                return
+            self._note_due = n.id
+        ws = self.ws
+        pl = ws.run.player
+        if pl is not None and pl.front:
+            live = self._front_live
+            if live is None or live():
+                return                  # the kernel's still: a later frame
+            pl.pace.resume_from_front(ws)
+        nid, self._note_due = self._note_due, 0
+        _NOTES.act(nid)
     # -- the apps' status items (docs/theme_and_shell_2026-11.md §8.6) --------
 
     def _init_status(self):
@@ -518,7 +549,8 @@ class Notices:
         handheld), a cart no longer running opened again -- and its
         `moy_action(id, key)` runs; a service, which has no window, gets
         the call alone, and an app's own service's notification opens its
-        app too (scheduler.as_service)."""
+        app too (scheduler.as_service), whose window then hears the same
+        `moy_action` (a Python service's own first)."""
         ws = self.ws
         ws.frame_state.dirty = True
         brought = self._bring(n.pid)
@@ -531,17 +563,27 @@ class Notices:
         c = n.cart
         if hooked and not (c and c.get("entry") and c.get("path")):
             return
-        self._open_cart_of(c)
+        mine = bool(c and c.get("entry") and c.get("path"))
+        if not (mine and ws.procs.front_runs(c)):
+            self._open_cart_of(c)       # a window already in front is not run again
+        if mine and ws.procs.front_runs(c):
+            ws.run.player.window_event("moy_action", n.id, key)
 
     def _open_cart_of(self, c):
         """Process cart `c` opened again: an app's own service's its app's
-        cart, a service with no app nothing."""
+        cart, a service with no app nothing. On a handheld a game in front
+        is minimised first, as its pause card's Minimise does, so the
+        opening is admitted beside it or asks to close it."""
         ws = self.ws
         if c and c.get("entry") and c.get("path"):
             c = next((a for a in ws.carts.all if a.get("path") == c["path"]), None)
         if c and c.get("path") and c.get("type") != "service":
-            if ws.wm.top_is(ws.tasks_layer.id) and ws.procs.handheld():
-                ws.close_tasks()
+            procs = ws.procs
+            if procs.handheld():
+                if ws.wm.top_is(ws.tasks_layer.id):
+                    ws.close_tasks()
+                if not procs.front_runs(c):
+                    procs.minimise()
             ws.open(c)
 
     def open_status_app(self, item):

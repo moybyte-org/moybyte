@@ -3671,6 +3671,7 @@ class Workstation:
             self.setup_if_due()
         sched = _scheduler.SCHED
         _NOTES.drain()                # what compiled programs posted on their own tasks
+        self.notices.note_pressed()   # a press on the banner over a run in front
         if _FRONT.due:
             _FRONT.run_due()          # an app a process opened, outside its own call
         media = _MEDIA[0]

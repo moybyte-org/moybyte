@@ -778,14 +778,27 @@ def test_board_flash_takes_the_after_from_the_declaration():
     assert '"--after", "hard_reset"' not in src
 
 
-def test_the_two_boards_otadata_offsets_differ_as_their_tables_do():
-    """The per-board fact this section exists for: the T-Deck's otadata sits at
-    0x1d000 and the P4's at 0xd000 -- one transposed digit apart, and erasing
+def test_each_board_erases_the_otadata_its_table_has():
+    """The per-board fact this section exists for: otadata sat at 0x1d000 on
+    one table and 0xd000 on another -- one transposed digit apart, and erasing
     the wrong one on the other board has already happened once by hand
-    (2026-08-17, the day this became data)."""
-    t = board_config.load(TDECK)["flash"]["otadata_offset"]
-    p = board_config.load(P4)["flash"]["otadata_offset"]
-    assert (t, p) == ("0x1d000", "0xd000")
+    (2026-08-17, the day this became data). Each board's declaration is its
+    own table's row."""
+    seen = 0
+    for toml in sorted((ROOT / "firmware").glob("*/board.toml")):
+        fl = board_config.load(toml.parent).get("flash", {})
+        if "otadata_offset" not in fl:
+            continue
+        name = board_config.sdkconfig_get(toml.parent, "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME")
+        csv = board_config.sdkconfig_path(toml.parent).parent / name
+        rows = [[c.strip() for c in ln.split("#", 1)[0].split(",")]
+                for ln in csv.read_text().splitlines()]
+        ota = [r for r in rows if r[0] == "otadata"]
+        assert ota, csv
+        assert (int(fl["otadata_offset"], 0), int(fl["otadata_size"], 0)) == \
+            (int(ota[0][3], 0), int(ota[0][4], 0)), toml
+        seen += 1
+    assert seen >= 2
 
 
 def test_makefile_flashes_via_the_declaration():

@@ -99,7 +99,10 @@ moybyte_patch_native_code_free
 moybyte_patch_native_code_icache
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
-# DECLINED moybyte_patch_code_save -- MOY_CODE_SAVE (a console saving its own compiles, #81) is a T-Deck spike; this board's header does not carry it
+# The save fields on RAM-compiled code alone (MOY_CODE_SAVE, #81).
+moybyte_patch_code_save
+# A saved copy's machine code runs in place from the code area (#81).
+moybyte_patch_native_in_place
 
 # 2e) REPR_C -- applied 2026-08-24, and NOT for the S3's reason. This stood as
 #     "DECLINED, an open question" for a week because the only argument was
@@ -166,6 +169,7 @@ moybyte_patch_stdin_ring
 # as the compiled programs' PWM handles and the backlight do
 # (tools/patch_pwm_ledc_book.py).
 moybyte_patch_pwm_ledc_book
+# DECLINED moybyte_patch_makeimg_slot -- two slots and no installer yet (#111): its app is ota_0, the first app partition, as stock.
 
 # DECLINED moybyte_patch_usj_improv -- Improv's frames off the USB-Serial/JTAG
 # console: a console with a screen sets its Wi-Fi on glass

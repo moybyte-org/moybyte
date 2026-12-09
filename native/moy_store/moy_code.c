@@ -53,6 +53,8 @@ static const uint8_t s_lua_pub[32] = {
 int32_t moy_crypto_ed25519_verify(const void *pub, size_t pn, const void *p, size_t n, const void *sig, size_t gn);
 #endif
 #pragma weak moy_crypto_ed25519_verify
+// The compiled tier's admission (modmoy_wasm.c), where the image has the tier.
+#pragma weak moy_code_admit_aot
 
 // A Lua chunk's image (native/moy_lua/lua/lrom.h): its functions whole in
 // the extent beside the chunk, where the image has the Lua VM.
@@ -90,6 +92,8 @@ static uint32_t s_seq;                      // the highest seq seen, 0 before a 
 typedef struct {
     moy_kvol_raw_t raw;
     uint32_t lo, hi;                        // the area, bytes
+    const uint8_t *base;                    // offset `org` through the cache
+    uint32_t org;
 } area_t;
 
 // The lowest offset LittleFS may reach: the floor's start.
@@ -98,23 +102,38 @@ static uint32_t cap_of(const area_t *a) {
     return a->hi > floor ? a->hi - floor : 0u;
 }
 
+// The area past the store's LittleFS, or the "code" partition whole where
+// the table has one (moy_code.h, OR A PARTITION OF ITS OWN).
 static bool area_of(area_t *a) {
     if (!moy_kvol_raw(&a->raw)) {
         return false;
     }
+    if (a->raw.area_blocks > 0u) {
+        a->lo = a->raw.blocks * MOY_CODE_SECTOR;
+        a->hi = a->lo + a->raw.area_blocks * MOY_CODE_SECTOR;
+        a->base = a->raw.area_map;
+        a->org = a->lo;
+        return a->base != NULL;
+    }
     a->lo = a->raw.lfs->block_count * MOY_CODE_SECTOR;
     a->hi = a->raw.blocks * MOY_CODE_SECTOR;
+    a->base = a->raw.map;
+    a->org = 0u;
     return a->lo < a->hi && a->hi <= a->raw.mapped;
 }
 
-bool moy_code_area(uint32_t *lo, uint32_t *hi, const uint8_t **map) {
+// Where offset `at` of the area reads through the cache.
+static const uint8_t *at_map(const area_t *a, uint32_t at) {
+    return a->base + (at - a->org);
+}
+
+bool moy_code_area(uint32_t *lo, uint32_t *hi) {
     area_t a;
     if (!area_of(&a)) {
         return false;
     }
     *lo = a.lo;
     *hi = a.hi;
-    *map = a.raw.map;
     return true;
 }
 
@@ -163,13 +182,13 @@ void moy_code_reset(void) {
 
 static uint32_t word_at(const area_t *a, uint32_t at) {
     uint32_t w;
-    memcpy(&w, a->raw.map + at, 4);
+    memcpy(&w, at_map(a, at), 4);
     return w;
 }
 
 // The header at `at`, when one is there whole and its CRC holds.
 static const moy_code_head_t *head_at(const area_t *a, uint32_t at) {
-    const moy_code_head_t *h = (const moy_code_head_t *)(a->raw.map + at);
+    const moy_code_head_t *h = (const moy_code_head_t *)at_map(a, at);
     if (h->magic != MOY_CODE_MAGIC || h->version != MOY_CODE_VERSION
         || h->sectors == 0 || h->key_n > MOY_CODE_KEY_MAX
         || h->sectors > (a->hi - at) / MOY_CODE_SECTOR
@@ -344,7 +363,7 @@ typedef struct {
 
 static int image_find_step(void *ctx, const moy_code_ext_t *x) {
     image_find_t *f = ctx;
-    if (x->head->kind == MOY_CODE_KIND_LUA && f->a->raw.map + x->at + image_at(x->head->size) == f->want) {
+    if (x->head->kind == MOY_CODE_KIND_LUA && at_map(f->a, x->at) + image_at(x->head->size) == f->want) {
         f->at = x->at;
         return 1;
     }
@@ -391,7 +410,7 @@ static int image_of(const area_t *a, uint32_t at, const uint32_t *after, int naf
         return MOY_CODE_IMAGE_NONE;
     }
     uint32_t from = image_at(h->size), room = h->sectors * MOY_CODE_SECTOR;
-    const uint8_t *p = a->raw.map + at + from;
+    const uint8_t *p = at_map(a, at) + from;
     if (!(h->pad & IMAGED)) {
         return MOY_CODE_IMAGE_STALE;        // written before images were made
     }
@@ -436,13 +455,20 @@ static bool signed_ok(const area_t *a, uint32_t at, size_t n) {
     if (moy_crypto_ed25519_verify == NULL || n <= MOY_CODE_SIG_N) {
         return false;
     }
-    const uint8_t *p = a->raw.map + at + MOY_CODE_PAYLOAD;
+    const uint8_t *p = at_map(a, at) + MOY_CODE_PAYLOAD;
     return moy_crypto_ed25519_verify(LUA_KEY, sizeof(LUA_KEY), p, n - MOY_CODE_SIG_N,
                                      p + n - MOY_CODE_SIG_N, MOY_CODE_SIG_N) == 1;
     #else
     (void)a, (void)at, (void)n;
     return false;
     #endif
+}
+
+// Whether a written AOT payload passes the compiled tier's admission, read
+// where it lies.
+static bool admitted_aot(const area_t *a, uint32_t at, size_t n) {
+    return moy_code_admit_aot != NULL && n > 0
+           && moy_code_admit_aot(at_map(a, at) + MOY_CODE_PAYLOAD, n);
 }
 
 static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
@@ -496,14 +522,15 @@ static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
     h.crc = moy_fs_crc32(0, &h, offsetof(moy_code_head_t, crc));
     // the payload first, then the header, then the commit: a put cut short
     // anywhere leaves free space behind it, never an extent; a Lua chunk
-    // whose signature fails is left the same way
+    // or an AOT module whose signature fails is left the same way
     uint32_t committed = MOY_CODE_COMMITTED;
     if (moy_kvol_erase(at, f.want) != 0
         || (n > 0 && (rc = src->fill(src->ctx, at + MOY_CODE_PAYLOAD, (uint32_t)n)) != 0)) {
         rc = rc < 0 ? rc : -MOY_EIO;
         goto out;
     }
-    if (kind == MOY_CODE_KIND_LUA && !signed_ok(&a, at, n)) {
+    if ((kind == MOY_CODE_KIND_LUA && !signed_ok(&a, at, n))
+        || (kind == MOY_CODE_KIND_AOT && !admitted_aot(&a, at, n))) {
         rc = -MOY_EACCES;
         goto out;
     }
@@ -514,8 +541,8 @@ static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
         // the extent's commit as the chunk is. A build that fails leaves the
         // image's header erased, and the chunk loads as a chunk.
         img_out_t o = { .base = at + image_at((uint32_t)n) };
-        const uint8_t *chunk = a.raw.map + at + MOY_CODE_PAYLOAD;
-        if (lua_rombuild(chunk, n - MOY_CODE_SIG_N, a.raw.map + o.base, image, early, nearly,
+        const uint8_t *chunk = at_map(&a, at) + MOY_CODE_PAYLOAD;
+        if (lua_rombuild(chunk, n - MOY_CODE_SIG_N, at_map(&a, o.base), image, early, nearly,
                          img_write, &o) == 0) {
             img_flush(&o);
         }
@@ -578,33 +605,136 @@ static int fill_file(void *ctx, uint32_t at, uint32_t n) {
     return 0;
 }
 
-static int read_file(void *ctx, void *buf, size_t n) {
-    size_t got = 0;
-    return moy_vol_read(ctx, buf, n, &got) != 0 || got != n;
+// The file at `path` opened for reading, its size in `n`: 0, or the
+// volume's positive errno.
+static int open_part(const char *path, moy_vol_file_t **f, uint32_t *n) {
+    moy_vol_t v;
+    const char *rest;
+    int rc = moy_vol_at(path, &v, &rest);
+    if (rc == 0 && (rc = moy_vol_open(&v, rest, MOY_VOL_READ, f)) == 0
+        && (rc = moy_vol_size(*f, n)) != 0) {
+        moy_vol_close(*f);
+    }
+    return rc;
 }
 
-static int rewind_file(void *ctx) {
-    return moy_vol_seek(ctx, 0);
+typedef struct {
+    const moy_code_part_t *parts;
+    size_t n_parts;
+    size_t i;                               // the piece `read` is in
+    size_t off;                             // its bytes read
+    moy_vol_file_t *f;                      // its file, open while it is read
+} parts_t;
+
+static void parts_close(parts_t *p) {
+    if (p->f != NULL) {
+        moy_vol_close(p->f);
+        p->f = NULL;
+    }
+}
+
+// The pieces' next `n` bytes, in order across them (0 when it read them).
+static int read_parts(void *ctx, void *buf, size_t n) {
+    parts_t *p = ctx;
+    uint8_t *b = buf;
+    while (n > 0) {
+        if (p->i >= p->n_parts) {
+            return 1;
+        }
+        const moy_code_part_t *x = &p->parts[p->i];
+        if (p->off == x->n) {
+            parts_close(p);
+            p->i++;
+            p->off = 0;
+            continue;
+        }
+        size_t take = x->n - p->off < n ? x->n - p->off : n;
+        if (x->path == NULL) {
+            memcpy(b, x->data + p->off, take);
+        } else {
+            uint32_t size;
+            size_t got = 0;
+            if (p->f == NULL && (open_part(x->path, &p->f, &size) != 0 || size != x->n)) {
+                parts_close(p);
+                return 1;
+            }
+            if (moy_vol_read(p->f, b, take, &got) != 0 || got != take) {
+                return 1;
+            }
+        }
+        b += take;
+        n -= take;
+        p->off += take;
+    }
+    return 0;
+}
+
+static int rewind_parts(void *ctx) {
+    parts_t *p = ctx;
+    parts_close(p);
+    p->i = 0;
+    p->off = 0;
+    return 0;
+}
+
+// Each piece in turn: its bytes as they are, or its file's read a piece at a
+// time, which must still be the size it was when the extent was sized.
+static int fill_parts(void *ctx, uint32_t at, uint32_t n) {
+    parts_t *p = ctx;
+    (void)n;
+    parts_close(p);
+    for (size_t i = 0; i < p->n_parts; i++) {
+        const moy_code_part_t *x = &p->parts[i];
+        int rc;
+        if (x->path == NULL) {
+            rc = x->n > 0 && moy_kvol_prog(at, x->data, (uint32_t)x->n) != 0 ? -MOY_EIO : 0;
+        } else {
+            moy_vol_file_t *f;
+            uint32_t size;
+            rc = open_part(x->path, &f, &size);
+            if (rc != 0) {
+                return -rc;
+            }
+            rc = size != x->n ? -MOY_EIO : fill_file(f, at, size);
+            moy_vol_close(f);
+        }
+        if (rc != 0) {
+            return rc;
+        }
+        at += (uint32_t)x->n;
+    }
+    return 0;
+}
+
+int32_t moy_code_put_parts(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
+                           moy_code_part_t *parts, size_t n_parts,
+                           const uint32_t *after, int nafter) {
+    moy_store_lock();
+    int32_t rc = 0;
+    size_t n = 0;
+    for (size_t i = 0; i < n_parts && rc == 0; i++) {
+        moy_vol_file_t *f;
+        uint32_t size;
+        if (parts[i].path != NULL && (rc = -open_part(parts[i].path, &f, &size)) == 0) {
+            moy_vol_close(f);
+            parts[i].n = size;
+        }
+        n += parts[i].n;
+    }
+    if (rc == 0) {
+        parts_t p = { parts, n_parts, 0, 0, NULL };
+        src_t src = { fill_parts, read_parts, rewind_parts, &p };
+        rc = put(kind, key, key_n, sig, n, &src, after, nafter);
+        parts_close(&p);
+    }
+    moy_store_unlock();
+    return rc;
 }
 
 int32_t moy_code_put_file(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
                           const char *path, const uint32_t *after, int nafter) {
-    moy_vol_t v;
-    const char *rest;
-    moy_vol_file_t *f;
-    uint32_t n;
-    moy_store_lock();
-    int32_t rc;                             // the volume's: a positive errno
-    if ((rc = moy_vol_at(path, &v, &rest)) == 0
-        && (rc = moy_vol_open(&v, rest, MOY_VOL_READ, &f)) == 0) {
-        if ((rc = moy_vol_size(f, &n)) == 0) {
-            src_t src = { fill_file, read_file, rewind_file, f };
-            rc = -put(kind, key, key_n, sig, n, &src, after, nafter);
-        }
-        moy_vol_close(f);
-    }
-    moy_store_unlock();
-    return -rc;                             // an offset, or a negative errno
+    moy_code_part_t part = { NULL, 0, path };
+    return moy_code_put_parts(kind, key, key_n, sig, &part, 1, after, nafter);
 }
 
 bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n) {
@@ -617,7 +747,7 @@ bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n) {
     bool ok = h != NULL && live(&a, at) && h->kind == MOY_CODE_KIND_LUA
               && h->size > MOY_CODE_SIG_N && hold(at);
     if (ok) {
-        *p = a.raw.map + at + MOY_CODE_PAYLOAD;
+        *p = at_map(&a, at) + MOY_CODE_PAYLOAD;
         *n = h->size - MOY_CODE_SIG_N;
     }
     moy_store_unlock();
@@ -645,6 +775,28 @@ int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **
     }
     moy_store_unlock();
     return rc;
+}
+
+typedef struct {
+    uint32_t at, seq;
+} oldest_t;
+
+static int oldest_step(void *ctx, const moy_code_ext_t *x) {
+    oldest_t *o = ctx;
+    if (!x->held && (o->at == 0u || x->head->seq < o->seq)) {
+        o->at = x->at;
+        o->seq = x->head->seq;
+    }
+    return 0;
+}
+
+bool moy_code_evict(void) {
+    moy_store_lock();
+    oldest_t o = { 0u, 0u };
+    moy_code_each(oldest_step, &o);
+    bool ok = o.at != 0u && moy_code_drop(o.at) == 0;
+    moy_store_unlock();
+    return ok;
 }
 
 int moy_code_drop(uint32_t at) {
@@ -684,15 +836,142 @@ bool moy_code_mapped(const void *p, size_t n) {
         return false;
     }
     const uint8_t *b = p;
-    return b >= a.raw.map + a.lo && b + n <= a.raw.map + a.hi;
+    return b >= at_map(&a, a.lo) && b + n <= at_map(&a, a.hi);
+}
+
+// -- machine code in place --------------------------------------------------------
+
+// What the loader ran in place since the boot, and what it copied: xip().
+static uint32_t s_xip_n, s_xip_bytes, s_xip_copied;
+static uintptr_t s_xip_lo, s_xip_hi;       // the execution addresses answered
+static bool s_xip_off;                      // xip(False): every function copied
+
+// Whether `p..p+n` lies inside the payload of a committed Python extent the
+// boot holds.
+static bool held_python(const uint8_t *p, size_t n) {
+    area_t a;
+    if (!area_of(&a) || !moy_code_mapped(p, n)) {
+        return false;
+    }
+    uint32_t off = (uint32_t)(p - a.base) + a.org;
+    for (int i = 0; i < MOY_CODE_HELD; i++) {
+        uint32_t at = s_held[i];
+        if (at == 0u || at < a.lo || at >= a.hi || off < at + MOY_CODE_PAYLOAD) {
+            continue;
+        }
+        const moy_code_head_t *h = head_at(&a, at);
+        if (h != NULL && h->kind == MOY_CODE_KIND_PYTHON
+            && word_at(&a, at + MOY_CODE_COMMIT_AT) == MOY_CODE_COMMITTED
+            && off + n <= at + MOY_CODE_PAYLOAD + h->size) {
+            return true;
+        }
+    }
+    return false;
+}
+
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
+#include "esp_cache.h"
+#include "esp_mmu_map.h"
+#include "soc/ext_mem_defs.h"
+#endif
+
+// Whether both ends of `x..x+n` resolve to the same flash pages as `d..d+n`.
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
+static bool same_flash(uintptr_t d, uintptr_t x, size_t n) {
+    size_t ends[2] = {0, n - 1};
+    for (int k = 0; k < 2; k++) {
+        esp_paddr_t pd, px;
+        mmu_target_t td, tx;
+        if (esp_mmu_vaddr_to_paddr((void *)(d + ends[k]), &pd, &td) != ESP_OK
+            || esp_mmu_vaddr_to_paddr((void *)(x + ends[k]), &px, &tx) != ESP_OK
+            || pd != px || td != tx || td != MMU_TARGET_FLASH0) {
+            return false;
+        }
+    }
+    return true;
+}
+#endif
+
+// Where the mapped flash `d..d+n` executes, or 0: on an ESP32-S3 the I-bus
+// alias, its instruction-cache lines dropped; on a P4 the address itself, its
+// lines dropped too when `drop` says (Python's loader drops its own at the
+// assign); a host executes nothing.
+static uintptr_t exec_at(uintptr_t d, size_t n, bool drop) {
+    uintptr_t x = 0;
+    #if defined(CONFIG_IDF_TARGET_ESP32S3)
+    (void)drop;
+    if (d >= SOC_DRAM0_CACHE_ADDRESS_LOW && d + n <= SOC_DRAM0_CACHE_ADDRESS_HIGH) {
+        x = d - SOC_DRAM0_CACHE_ADDRESS_LOW + SOC_IRAM0_CACHE_ADDRESS_LOW;
+        const uintptr_t line = CONFIG_ESP32S3_INSTRUCTION_CACHE_LINE_SIZE;
+        uintptr_t lo = x & ~(line - 1), hi = (x + n + line - 1) & ~(line - 1);
+        if (!same_flash(d, x, n)
+            || esp_cache_msync((void *)lo, hi - lo,
+                               ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_TYPE_INST) != ESP_OK) {
+            x = 0;
+        }
+    }
+    #elif defined(CONFIG_IDF_TARGET_ESP32P4)
+    if (same_flash(d, d, n)) {
+        x = d;
+        const uintptr_t line = 128u;
+        uintptr_t lo = x & ~(line - 1), hi = (x + n + line - 1) & ~(line - 1);
+        if (drop && esp_cache_msync((void *)lo, hi - lo,
+                                    ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_TYPE_INST) != ESP_OK) {
+            x = 0;
+        }
+        if (drop) {
+            __asm__ volatile ("fence.i" ::: "memory");
+        }
+    }
+    #else
+    (void)d, (void)n, (void)drop;
+    #endif
+    return x;
+}
+
+bool moy_code_aot(uint32_t at, const uint8_t **p, size_t *n) {
+    moy_store_lock();
+    area_t a;
+    const moy_code_head_t *h = NULL;
+    if (area_of(&a) && at >= a.lo && at < a.hi && (at % MOY_CODE_SECTOR) == 0) {
+        h = head_at(&a, at);
+    }
+    const uint8_t *d = h != NULL ? at_map(&a, at) + MOY_CODE_PAYLOAD : NULL;
+    bool ok = h != NULL && live(&a, at) && h->kind == MOY_CODE_KIND_AOT && h->size > 0
+              && exec_at((uintptr_t)d, h->size, true) != 0 && hold(at);
+    if (ok) {
+        *p = d;
+        *n = h->size;
+    }
+    moy_store_unlock();
+    return ok;
+}
+
+const void *moy_code_exec(const void *code, size_t n) {
+    uintptr_t d = (uintptr_t)code, x = 0;
+    moy_store_lock();
+    bool ok = !s_xip_off && n > 0 && (d & 3u) == 0 && held_python(code, n);
+    moy_store_unlock();
+    if (ok) {
+        x = exec_at(d, n, false);
+    }
+    if (x == 0) {
+        s_xip_copied++;
+        return NULL;
+    }
+    s_xip_n++;
+    s_xip_bytes += (uint32_t)n;
+    s_xip_lo = s_xip_lo == 0 || x < s_xip_lo ? x : s_xip_lo;
+    s_xip_hi = x + n > s_xip_hi ? x + n : s_xip_hi;
+    return (const void *)x;
 }
 
 // -- LittleFS's side ------------------------------------------------------------
 
 uint32_t moy_code_size_blocks(lfs2_t *l) {
     area_t a;
-    if (!area_of(&a) || a.raw.lfs != l) {
-        return l->block_count;
+    if (!area_of(&a) || a.raw.lfs != l || a.raw.area_blocks > 0u) {
+        return l->block_count;              // an area of its own is not the store's
     }
     fit_t f = { .want = 0xffffffffu };
     fit(&a, &f);
@@ -714,8 +993,8 @@ static void drop_window(lfs2_t *l) {
 
 bool moy_code_room(lfs2_t *l) {
     area_t a;
-    if (!area_of(&a) || a.raw.lfs != l) {
-        return false;
+    if (!area_of(&a) || a.raw.lfs != l || a.raw.area_blocks > 0u) {
+        return false;                       // an area of its own never gives LittleFS room
     }
     uint32_t cap = cap_of(&a);
     if (a.lo >= cap) {
@@ -788,12 +1067,11 @@ static void raise_errno(int rc) {
     mp_raise_OSError(-rc);
 }
 
-// area() -> (lo, hi) in the partition, or None: no area on this store.
+// area() -> (lo, hi), byte offsets (moy_code_area), or None: no area on this store.
 static mp_obj_t mod_area(void) {
     uint32_t lo, hi;
-    const uint8_t *map;
     moy_store_lock();
-    bool ok = moy_code_area(&lo, &hi, &map);
+    bool ok = moy_code_area(&lo, &hi);
     moy_store_unlock();
     if (!ok) {
         return mp_const_none;
@@ -876,7 +1154,10 @@ static int offsets(mp_obj_t seq, uint32_t *out) {
 
 // put_file(kind, key, sig, path, after=()) -> the new extent's offset: the
 // payload read from the file at `path` by the C writer, no copy of it in the
-// heap; a Lua chunk's image built after the images of the extents `after`
+// heap. `path` may instead be a list of pieces, each a path (its file's
+// bytes) or a bytes-like (programmed as it is), laid end to end: how
+// code_area writes a ROMFS image whose records lie between its files' bytes.
+// A Lua chunk's image is built after the images of the extents `after`
 // names (its service's scripts loaded before it, in order).
 // OSError(EACCES) for a Lua chunk whose signature does not verify.
 static mp_obj_t mod_put_file(size_t n_args, const mp_obj_t *args) {
@@ -884,9 +1165,27 @@ static mp_obj_t mod_put_file(size_t n_args, const mp_obj_t *args) {
     const char *key = mp_obj_str_get_data(args[1], &key_n);
     uint32_t after[MOY_CODE_AFTER];
     int nafter = n_args > 4 ? offsets(args[4], after) : 0;
-    int32_t rc = moy_code_put_file((uint8_t)mp_obj_get_int(args[0]), key, key_n,
-                                   (uint32_t)mp_obj_get_int_truncated(args[2]),
-                                   mp_obj_str_get_str(args[3]), after, nafter);
+    size_t n = 1;
+    mp_obj_t *items = (mp_obj_t *)&args[3];
+    if (!mp_obj_is_str(args[3])) {
+        mp_obj_get_array(args[3], &n, &items);
+    }
+    moy_code_part_t one, *parts = n == 1 ? &one : m_new(moy_code_part_t, n);
+    for (size_t i = 0; i < n; i++) {
+        if (mp_obj_is_str(items[i])) {
+            parts[i] = (moy_code_part_t){ NULL, 0, mp_obj_str_get_str(items[i]) };
+        } else {
+            mp_buffer_info_t bi;
+            mp_get_buffer_raise(items[i], &bi, MP_BUFFER_READ);
+            parts[i] = (moy_code_part_t){ bi.buf, bi.len, NULL };
+        }
+    }
+    int32_t rc = moy_code_put_parts((uint8_t)mp_obj_get_int(args[0]), key, key_n,
+                                    (uint32_t)mp_obj_get_int_truncated(args[2]), parts, n,
+                                    after, nafter);
+    if (parts != &one) {
+        m_del(moy_code_part_t, parts, n);
+    }
     if (rc < 0) {
         raise_errno(rc);
     }
@@ -931,6 +1230,12 @@ static mp_obj_t mod_drop(mp_obj_t at) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_drop_obj, mod_drop);
 
+// evict() -> True when the oldest extent the boot does not hold was dropped.
+static mp_obj_t mod_evict(void) {
+    return mp_obj_new_bool(moy_code_evict());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_evict_obj, mod_evict);
+
 static mp_obj_t mod_pin(mp_obj_t at, mp_obj_t on) {
     int rc = moy_code_pin((uint32_t)mp_obj_get_int(at), mp_obj_is_true(on));
     if (rc < 0) {
@@ -957,7 +1262,7 @@ static mp_obj_t mod_view(mp_obj_t at_in) {
     if (h == NULL) {
         raise_errno(-MOY_ENOENT);
     }
-    return mp_obj_new_memoryview('B', h->size, (void *)(a.raw.map + at + MOY_CODE_PAYLOAD));
+    return mp_obj_new_memoryview('B', h->size, (void *)(at_map(&a, at) + MOY_CODE_PAYLOAD));
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_view_obj, mod_view);
 
@@ -996,11 +1301,30 @@ static mp_obj_t mod_run(mp_obj_t mpy, mp_obj_t globals) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_run_obj, mod_run);
 
+// xip([on]) -> (functions, bytes, copied, lo, hi): the native functions whose
+// code the loader ran in place since the boot (moy_code_exec), their code's
+// bytes, the functions offered and copied instead, and the lowest and highest
+// execution address answered (0 when none). `on` False copies every function
+// loaded after it, as a port without the hook does: an A/B's other half.
+static mp_obj_t mod_xip(size_t n_args, const mp_obj_t *args) {
+    if (n_args > 0) {
+        s_xip_off = !mp_obj_is_true(args[0]);
+    }
+    mp_obj_t t[5] = {
+        mp_obj_new_int_from_uint(s_xip_n), mp_obj_new_int_from_uint(s_xip_bytes),
+        mp_obj_new_int_from_uint(s_xip_copied), mp_obj_new_int_from_uint(s_xip_lo),
+        mp_obj_new_int_from_uint(s_xip_hi),
+    };
+    return mp_obj_new_tuple(5, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_xip_obj, 0, 1, mod_xip);
+
 #if MICROPY_PERSISTENT_CODE_SAVE && MICROPY_ENABLE_COMPILER
 #include "py/compile.h"
 #include "py/lexer.h"
 #include "py/nativeglue.h"
 #include "py/parse.h"
+#include "py/stream.h"
 #if defined(__has_include)
 #if __has_include("sdkconfig.h")
 #include "sdkconfig.h"
@@ -1031,13 +1355,46 @@ static void readable(mp_raw_code_t *rc) {
     }
 }
 
-// compile(src): the module `src` compiled by this board, as the Player's
-// compile does (the name "<cart>", native where it says so), and saved: the
-// bytes of a compiled copy (code_area.save_copy), this chip's machine code
-// in it. The compile's own functions are never run.
-static mp_obj_t mod_compile(mp_obj_t src) {
+// The saver's output into a writable stream a piece at a time: the module's
+// bytes never lie whole in the heap.
+typedef struct {
+    mp_obj_t f;
+    int err;
+    size_t n;
+    uint8_t buf[256];
+} sink_t;
+
+static void sink_flush(sink_t *s) {
+    if (s->n > 0 && s->err == 0) {
+        mp_stream_rw(s->f, s->buf, s->n, &s->err, MP_STREAM_RW_WRITE);
+    }
+    s->n = 0;
+}
+
+static void sink_strn(void *env, const char *str, size_t len) {
+    sink_t *s = env;
+    while (len > 0) {
+        size_t k = sizeof(s->buf) - s->n < len ? sizeof(s->buf) - s->n : len;
+        memcpy(s->buf + s->n, str, k);
+        s->n += k;
+        str += k;
+        len -= k;
+        if (s->n == sizeof(s->buf)) {
+            sink_flush(s);
+        }
+    }
+}
+
+// compile(src, f): the module `src` compiled by this board, as the Player's
+// compile does (the name "<cart>", native where it says so), and saved into
+// `f`, a stream open for writing: the bytes of a compiled copy
+// (code_area.save_copy), this chip's machine code in it, written as the saver
+// makes them, so the heap never holds the module's bytes whole. The compile's
+// own functions are never run.
+static mp_obj_t mod_compile(mp_obj_t src, mp_obj_t f) {
     mp_buffer_info_t bi;
     mp_get_buffer_raise(src, &bi, MP_BUFFER_READ);
+    mp_get_stream_raise(f, MP_STREAM_OP_WRITE);
     mp_lexer_t *lex = mp_lexer_new_from_str_len(MP_QSTR__lt_cart_gt_, bi.buf, bi.len, 0);
     mp_parse_tree_t pt = mp_parse(lex, MP_PARSE_FILE_INPUT);
     mp_compiled_module_t cm;
@@ -1047,13 +1404,16 @@ static mp_obj_t mod_compile(mp_obj_t src) {
     cm.arch_flags = 0;                  // this chip's own: its loader takes them
     mp_compile_to_raw_code(&pt, MP_QSTR__lt_cart_gt_, false, &cm);
     readable((mp_raw_code_t *)cm.rc);
-    vstr_t vstr;
-    mp_print_t print;
-    vstr_init_print(&vstr, 1024, &print);
+    sink_t sink = { .f = f };
+    mp_print_t print = { &sink, sink_strn };
     mp_raw_code_save(&cm, &print);
-    return mp_obj_new_bytes_from_vstr(&vstr);
+    sink_flush(&sink);
+    if (sink.err != 0) {
+        mp_raise_OSError(sink.err);
+    }
+    return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(mod_compile_obj, mod_compile);
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_compile_obj, mod_compile);
 
 // build(): this firmware's tag for the copies it saves, a crc32 over its
 // mp_fun_table, which the machine code of a saved copy calls by index: the
@@ -1077,12 +1437,15 @@ static const mp_rom_map_elem_t moy_code_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_pin), MP_ROM_PTR(&mod_pin_obj)},
     {MP_ROM_QSTR(MP_QSTR_view), MP_ROM_PTR(&mod_view_obj)},
     {MP_ROM_QSTR(MP_QSTR_run), MP_ROM_PTR(&mod_run_obj)},
+    {MP_ROM_QSTR(MP_QSTR_xip), MP_ROM_PTR(&mod_xip_obj)},
     #if MICROPY_PERSISTENT_CODE_SAVE && MICROPY_ENABLE_COMPILER
     {MP_ROM_QSTR(MP_QSTR_compile), MP_ROM_PTR(&mod_compile_obj)},
     {MP_ROM_QSTR(MP_QSTR_build), MP_ROM_PTR(&mod_build_obj)},
     #endif
     {MP_ROM_QSTR(MP_QSTR_PYTHON), MP_ROM_INT(MOY_CODE_KIND_PYTHON)},
     {MP_ROM_QSTR(MP_QSTR_LUA), MP_ROM_INT(MOY_CODE_KIND_LUA)},
+    {MP_ROM_QSTR(MP_QSTR_AOT), MP_ROM_INT(MOY_CODE_KIND_AOT)},
+    {MP_ROM_QSTR(MP_QSTR_evict), MP_ROM_PTR(&mod_evict_obj)},
     {MP_ROM_QSTR(MP_QSTR_put_file), MP_ROM_PTR(&mod_put_file_obj)},
     {MP_ROM_QSTR(MP_QSTR_chunk), MP_ROM_PTR(&mod_chunk_obj)},
 };

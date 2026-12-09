@@ -24,6 +24,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "moy_codec.h"
 #include "moy_kmem.h"
 #include "moy_net.h"
 #include "moy_ota.h"
@@ -944,7 +945,212 @@ void moy_slot_abort(void) {
 }
 
 int moy_slot_exists(void) {
-    return esp_ota_get_next_update_partition(NULL) != NULL;
+    // One app slot wraps to itself: ESP-IDF's next slot is then the running one.
+    const esp_partition_t *next = esp_ota_get_next_update_partition(NULL);
+    return next != NULL && next != esp_ota_get_running_partition();
+}
+
+// THE INSTALLER (moy_ota.h): the factory app, when it is native/moy_installer
+// and the board has no second slot. Its version string says which sources it
+// reads ("moyinst1 card net"), so what the OS offers is what the installed
+// installer speaks, whatever image it was cabled with.
+static const esp_partition_t *factory_part(void) {
+    if (moy_slot_exists()) {
+        return NULL;
+    }
+    return esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY,
+                                    NULL);
+}
+
+// Whether the partition holds a whole image: checked once a boot, and again
+// after the OS writes it (-1: not yet checked).
+static int8_t s_inst_whole = -1;
+
+static int part_verifies(const esp_partition_t *f) {
+    esp_partition_pos_t pos = {.offset = f->address, .size = f->size};
+    esp_image_metadata_t meta;
+    return esp_image_verify(ESP_IMAGE_VERIFY_SILENT, &pos, &meta) == ESP_OK;
+}
+
+static const esp_partition_t *installer_part(esp_app_desc_t *desc) {
+    const esp_partition_t *f = factory_part();
+    if (f == NULL || esp_ota_get_partition_description(f, desc) != ESP_OK
+        || strcmp(desc->project_name, "moy_installer") != 0
+        || strncmp(desc->version, "moyinst1", 8) != 0) {
+        return NULL;
+    }
+    if (s_inst_whole < 0) {
+        s_inst_whole = (int8_t)part_verifies(f);
+    }
+    return s_inst_whole ? f : NULL;
+}
+
+int moy_installer_speaks(void) {
+    esp_app_desc_t d;
+    return installer_part(&d) == NULL ? 0 : moy_installer_speaks_of(d.version);
+}
+
+// THE INSTALLER'S UPDATE (moy_ota.h): the first sector erased at open and
+// written last, from `s_inst_head`.
+#define INST_HEAD 4096u
+static const esp_partition_t *s_inst;
+static uint8_t *s_inst_head;
+static uint32_t s_inst_off, s_inst_erased;
+
+int moy_inst_open(uint32_t size, uint32_t *cap) {
+    moy_inst_abort();
+    const esp_partition_t *f = factory_part();
+    *cap = f != NULL ? f->size : 0;
+    if (f == NULL) {
+        return -ENODEV;
+    }
+    if (size > f->size) {
+        return -EFBIG;
+    }
+    if (s_inst_head == NULL) {
+        s_inst_head = moy_net_alloc(INST_HEAD);
+        if (s_inst_head == NULL) {
+            return -ENOMEM;
+        }
+    }
+    s_inst_whole = 0;
+    if (esp_partition_erase_range(f, 0, INST_HEAD) != ESP_OK) {
+        return -EIO;
+    }
+    memset(s_inst_head, 0xff, INST_HEAD);
+    s_inst = f;
+    s_inst_off = 0;
+    s_inst_erased = INST_HEAD;
+    return 0;
+}
+
+int moy_inst_write(const void *p, size_t n) {
+    if (s_inst == NULL) {
+        return -EBADF;
+    }
+    if (n > s_inst->size - s_inst_off) {
+        return -ENOSPC;
+    }
+    const uint8_t *b = p;
+    if (s_inst_off < INST_HEAD) {
+        size_t k = INST_HEAD - s_inst_off < n ? INST_HEAD - s_inst_off : n;
+        memcpy(s_inst_head + s_inst_off, b, k);
+        s_inst_off += (uint32_t)k;
+        b += k;
+        n -= k;
+    }
+    if (n == 0) {
+        return 0;
+    }
+    uint32_t end = s_inst_off + (uint32_t)n;
+    if (end > s_inst_erased) {
+        uint32_t to = (end + 4095u) & ~4095u;
+        if (esp_partition_erase_range(s_inst, s_inst_erased, to - s_inst_erased) != ESP_OK) {
+            return -EIO;
+        }
+        s_inst_erased = to;
+    }
+    if (esp_partition_write(s_inst, s_inst_off, b, n) != ESP_OK) {
+        return -EIO;
+    }
+    s_inst_off = end;
+    tick();
+    return 0;
+}
+
+int moy_inst_close(const char *speaks) {
+    const esp_partition_t *f = s_inst;
+    if (f == NULL) {
+        return -EBADF;
+    }
+    s_inst = NULL;
+    uint32_t head = s_inst_off < INST_HEAD ? s_inst_off : INST_HEAD;
+    esp_app_desc_t d;
+    int rc = esp_partition_write(f, 0, s_inst_head, head) == ESP_OK ? 0 : -EIO;
+    if (rc == 0 && !part_verifies(f)) {
+        rc = -EINVAL;
+    }
+    if (rc == 0 && (esp_ota_get_partition_description(f, &d) != ESP_OK
+                    || strcmp(d.project_name, "moy_installer") != 0
+                    || strncmp(d.version, speaks, sizeof(d.version)) != 0)) {
+        rc = -EBADMSG;
+    }
+    if (rc != 0) {
+        esp_partition_erase_range(f, 0, INST_HEAD);
+        s_inst_whole = 0;
+        return rc;
+    }
+    s_inst_whole = 1;
+    return 0;
+}
+
+void moy_inst_abort(void) {
+    s_inst = NULL;                  // its first sector was erased at open
+}
+
+int moy_installer_current(uint32_t size, const char *sha_hex) {
+    const esp_partition_t *f = factory_part();
+    uint8_t want[32], got[32];
+    if (f == NULL || size == 0 || size > f->size || sha_hex == NULL
+        || !moy_hex_decode(sha_hex, strlen(sha_hex), want, 32)) {
+        return 0;
+    }
+    uint8_t *buf = moy_net_alloc(INST_HEAD);
+    if (buf == NULL) {
+        return 0;
+    }
+    moy_sha256_t sha;
+    moy_sha256_init(&sha);
+    int ok = 1;
+    for (uint32_t at = 0; at < size && ok; at += INST_HEAD) {
+        uint32_t k = size - at < INST_HEAD ? size - at : INST_HEAD;
+        ok = esp_partition_read(f, at, buf, k) == ESP_OK;
+        moy_sha256_update(&sha, buf, k);
+    }
+    moy_net_free(buf);
+    moy_sha256_final(&sha, got);
+    return ok && memcmp(got, want, 32) == 0;
+}
+
+int moy_installer_boot(const char *manifest, size_t n) {
+    esp_app_desc_t d;
+    const esp_partition_t *f = installer_part(&d);
+    if (f == NULL) {
+        return -ENODEV;
+    }
+    esp_partition_pos_t pos = {.offset = f->address, .size = f->size};
+    esp_image_metadata_t meta;
+    if (esp_image_verify(ESP_IMAGE_VERIFY_SILENT, &pos, &meta) != ESP_OK) {
+        return -EINVAL;
+    }
+    nvs_handle_t h;
+    if (nvs_open(MOY_INSTALLER_NVS, NVS_READWRITE, &h) != ESP_OK) {
+        return -EIO;
+    }
+    esp_err_t e = manifest != NULL ? nvs_set_blob(h, MOY_INSTALLER_WANT, manifest, n)
+                                   : nvs_erase_key(h, MOY_INSTALLER_WANT);
+    if (e == ESP_ERR_NVS_NOT_FOUND) {
+        e = ESP_OK;
+    }
+    if (e == ESP_OK) {
+        e = nvs_commit(h);
+    }
+    nvs_close(h);
+    if (e != ESP_OK) {
+        return -EIO;
+    }
+    return esp_ota_set_boot_partition(f) == ESP_OK ? 0 : -EIO;
+}
+
+void moy_installer_forget(void) {
+    nvs_handle_t h;
+    if (nvs_open(MOY_INSTALLER_NVS, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    if (nvs_erase_key(h, MOY_INSTALLER_WANT) == ESP_OK) {
+        nvs_commit(h);
+    }
+    nvs_close(h);
 }
 
 int moy_table_read(uint32_t at, void *p, size_t n) {
@@ -1128,6 +1334,130 @@ uint32_t moy_store_host_area;
 
 int moy_slot_exists(void) {
     return moy_slot_host_cap != 0;
+}
+
+// The host's installer: what the tests set `moy_installer_host` to speak,
+// and the request it was last handed (`moy_installer_host_want`, its length,
+// -1 for none).
+int moy_installer_host;
+char moy_installer_host_want[MOY_OTA_MANIFEST_MAX];
+int moy_installer_host_n = -1;
+
+int moy_installer_speaks(void) {
+    return moy_slot_exists() ? 0 : moy_installer_host;
+}
+
+// The host's installer partition: `moy_inst_host_cap` bytes (0: none), what
+// the OS last wrote into it (`moy_inst_host_data`, `moy_inst_host_n` bytes),
+// its first 4 KB kept aside until the close as a board's are. A whole image
+// is one whose app description (at 0x20, as an ESP image's first segment
+// carries it) names moy_installer and the version string the close asks for;
+// it then speaks what that string says.
+uint32_t moy_inst_host_cap = 1310720u;
+uint8_t *moy_inst_host_data;
+uint32_t moy_inst_host_n;
+static uint8_t s_ih_head[4096];
+static int s_ih_open;
+
+int moy_inst_open(uint32_t size, uint32_t *cap) {
+    *cap = moy_slot_exists() ? 0 : moy_inst_host_cap;
+    if (*cap == 0) {
+        return -ENODEV;
+    }
+    if (size > *cap) {
+        return -EFBIG;
+    }
+    free(moy_inst_host_data);
+    moy_inst_host_data = moy_kalloc(*cap, MOY_KMEM_LIBC);
+    if (moy_inst_host_data == NULL) {
+        return -ENOMEM;
+    }
+    memset(moy_inst_host_data, 0xff, *cap);
+    moy_inst_host_n = 0;
+    moy_installer_host = 0;         // its first sector erased: no installer
+    s_ih_open = 1;
+    return 0;
+}
+
+int moy_inst_write(const void *p, size_t n) {
+    if (!s_ih_open) {
+        return -EBADF;
+    }
+    if (n > moy_inst_host_cap - moy_inst_host_n) {
+        return -ENOSPC;
+    }
+    for (size_t i = 0; i < n; i++) {
+        uint32_t at = moy_inst_host_n + (uint32_t)i;
+        if (at < sizeof(s_ih_head)) {
+            s_ih_head[at] = ((const uint8_t *)p)[i];
+        } else {
+            moy_inst_host_data[at] = ((const uint8_t *)p)[i];
+        }
+    }
+    moy_inst_host_n += (uint32_t)n;
+    return 0;
+}
+
+int moy_inst_close(const char *speaks) {
+    if (!s_ih_open) {
+        return -EBADF;
+    }
+    s_ih_open = 0;
+    uint32_t head = moy_inst_host_n < sizeof(s_ih_head) ? moy_inst_host_n : sizeof(s_ih_head);
+    memcpy(moy_inst_host_data, s_ih_head, head);
+    const uint8_t *d = moy_inst_host_data;
+    char version[33] = {0};
+    if (moy_inst_host_n >= 0x70) {
+        memcpy(version, d + 0x30, 32);
+    }
+    if (moy_inst_host_n < 0x70 || d[0] != 0xE9 || d[0x20] != 0x32 || d[0x21] != 0x54
+            || d[0x22] != 0xCD || d[0x23] != 0xAB
+            || strncmp((const char *)d + 0x50, "moy_installer", 32) != 0) {
+        memset(moy_inst_host_data, 0xff, head);
+        return -EINVAL;
+    }
+    if (strncmp(version, speaks, 32) != 0) {
+        memset(moy_inst_host_data, 0xff, head);
+        return -EBADMSG;
+    }
+    moy_installer_host = moy_installer_speaks_of(version);
+    return 0;
+}
+
+void moy_inst_abort(void) {
+    s_ih_open = 0;
+}
+
+int moy_installer_current(uint32_t size, const char *sha_hex) {
+    uint8_t want[32], got[32];
+    if (moy_inst_host_data == NULL || size == 0 || size > moy_inst_host_n || sha_hex == NULL
+            || !moy_hex_decode(sha_hex, strlen(sha_hex), want, 32)) {
+        return 0;
+    }
+    moy_sha256_t sha;
+    moy_sha256_init(&sha);
+    moy_sha256_update(&sha, moy_inst_host_data, size);
+    moy_sha256_final(&sha, got);
+    return memcmp(got, want, 32) == 0;
+}
+
+int moy_installer_boot(const char *manifest, size_t n) {
+    if (moy_installer_speaks() == 0) {
+        return -ENODEV;
+    }
+    if (manifest == NULL) {
+        moy_installer_host_n = -1;
+    } else if (n <= sizeof(moy_installer_host_want)) {
+        memcpy(moy_installer_host_want, manifest, n);
+        moy_installer_host_n = (int)n;
+    } else {
+        return -EFBIG;
+    }
+    return 0;
+}
+
+void moy_installer_forget(void) {
+    moy_installer_host_n = -1;
 }
 
 int moy_table_read(uint32_t at, void *p, size_t n) {

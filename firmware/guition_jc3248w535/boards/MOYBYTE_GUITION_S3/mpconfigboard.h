@@ -181,3 +181,15 @@
 // MicroPython's ROM filesystem, for the code area's in-place reads
 // (native/moy_store/code_area.md; the T-Deck's mpconfigboard.h says why).
 #define MICROPY_VFS_ROM                     (1)
+
+// The console saves a source cart's compiled code (#81, MOY_CODE_SAVE; the
+// T-Deck's mpconfigboard.h says what it takes).
+#ifndef MOY_CODE_SAVE
+#define MOY_CODE_SAVE                       (1)
+#endif
+#if MOY_CODE_SAVE
+#define MICROPY_PERSISTENT_CODE_SAVE        (1)
+// The copy's machine code runs where it lies in the code area (moy_code_exec;
+// the T-Deck's mpconfigboard.h).
+#define MP_PLAT_EXEC_ROM                    moy_code_exec
+#endif

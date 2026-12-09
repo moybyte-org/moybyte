@@ -62,6 +62,10 @@ void moy_live_svc_report(const char *text, size_t n) {
     __atomic_add_fetch(&S.gen, 1, __ATOMIC_RELEASE);
 }
 
+const char *moy_live_svc_said(void) {
+    return S.report;
+}
+
 void moy_live_svc_serve(const char *app, int on) {
     int free_at = -1;
     for (int i = 0; i < APPS; i++) {

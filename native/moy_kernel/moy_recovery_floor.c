@@ -180,7 +180,8 @@ static void k_state(const k_floor_t *k) {
 // The floor's `update` word (docs/history/kernel_survival_2026-10.md section 6.3): the
 // kernel's updater with no VM. `update` checks this build's channel for this
 // board and says what it offers; `update install` installs it and restarts
-// into it. A URL after either names another manifest -- typed at the serial,
+// into it, or, on a board with one slot, hands it to the installer and
+// restarts into that (moy_ota.h, THE INSTALLER). A URL after either names another manifest -- typed at the serial,
 // the owner's choice as a card's ota.json is, so a signature is checked when
 // present and required only of the baked channel. The network is the one the
 // WiFi driver keeps (moy_wifi_connect_kept). An image that installs by cable
@@ -263,18 +264,36 @@ static void k_update(const char *args) {
     if (moy_json_get(o, oe, "size", &v, &ve)) {
         moy_json_int(v, ve, &size);
     }
-    moy_net_free(text);
     moy_k_printf("KERNEL update offers version=%ld channel=%s size=%ld running=%s\r\n",
              (long)ver, chan, (long)size, MOY_FW_LABEL);
     if (rc != MOY_OTA_OK) {
+        moy_net_free(text);
         moy_k_printf("KERNEL update installs by cable at %s; the store %s\r\n",
                      strcmp(chan, "unstable") == 0 ? K_INSTALL_BETA : K_INSTALL,
                      rc == MOY_OTA_FRESH ? "starts fresh" : "is kept");
         return;
     }
     if (!install) {
+        moy_net_free(text);
         return;
     }
+    // One slot (moy_ota.h, THE INSTALLER): the installer fetches the image
+    // this manifest names and writes it; with no network of its own, the
+    // update is the card's (the console's Updates) or the cable's.
+    int speaks = moy_installer_speaks();
+    if (speaks != 0) {
+        int e = (speaks & MOY_INSTALLER_NET) ? moy_installer_boot(text, n) : -19;
+        moy_net_free(text);
+        if (e != 0) {
+            moy_k_printf("KERNEL update installs from a card, or by cable at %s (installer %d)\r\n",
+                         strcmp(chan, "unstable") == 0 ? K_INSTALL_BETA : K_INSTALL, e);
+            return;
+        }
+        moy_k_out("KERNEL update handed to the installer; restarting\r\n");
+        vTaskDelay(pdMS_TO_TICKS(100));
+        esp_restart();
+    }
+    moy_net_free(text);
     if (moy_ota_dl_begin(murl, (uint32_t)size, sha, MOY_OTA_SINK_SLOT) != 0) {
         moy_k_printf("KERNEL update refused: %s\r\n", moy_ota_error());
         return;

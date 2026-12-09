@@ -1593,7 +1593,8 @@ its service's program beside its `main`, and the service is the cart's own:
 its id, its permissions and its one install prompt, its storage, its
 `receives`, its row under the cart's title in the task manager and under its
 id in `service` and `ps`; a notification it posts, tapped, opens the app as
-well as reaching its `moy_action`:
+well as reaching its `moy_action`, and the app's window hears that
+`moy_action(id, key)` too:
 
 ```json
 "moybyte": {"type": "app", "permissions": ["prefs", "autostart"],

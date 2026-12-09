@@ -21,8 +21,18 @@ paths:
   P4 (2026-08-02: real WiFi, on-device signature check, streamed install, boot
   into the new slot, rollback self-heal). **Timings, sizes and rates live in
   #53**, not here.
-  - **Every board but the C3 Zero is dual-OTA** (`otadata + ota_0 + ota_1 +
-    vfs`), so the one-time migration is HISTORY. The C3 Zero is one factory
+  - **The Guition S3, the Guition P4, the T-Deck and the CoreS3 are ONE SLOT
+    and the installer**
+    (#111, `native/moy_installer/README.md`): the OS runs
+    from `ota_0` and the installer from `factory`. The OS stages an update
+    on the card (`moy_ota.h`, THE INSTALLER: `update/new.bin` and its
+    manifest, written last) or, with no card and an installer that speaks
+    the network, hands the installer the manifest it judged; "Restart to
+    install" makes the installer the next boot's, and the installer writes
+    the slot, verifies it and boots it. The OS writes the installer itself
+    from a manifest's signed `installer` block before the update it rides
+    with (the README's section 5), the one write with nothing beneath it. The other boards with OTA are
+    dual-OTA (`otadata + ota_0 + ota_1 + vfs`). The C3 Zero is one factory
     slot and the store (owner, 2026-11-17: no OTA): its updater's
     `available()` is False, a new image goes on by cable (the cable flash, or
     the website's update download, which keeps its carts), and the board
@@ -38,12 +48,13 @@ paths:
     image it is sized against.
   - **The updater is the kernel's** (`native/moy_net/moy_ota.c`, 2026-10-07):
     the streaming HTTP(S) client with redirects (Get Carts fetches through it
-    too), the manifest's signature, the stream into the inactive slot or the
-    C6, and the image checked whole (`esp_image_verify`) before anything can
-    boot it. `device/moy_ota.py` is its Settings face and the identity. The
-    recovery floor's `update` word drives it with no VM (`update` checks,
-    `update install` installs and restarts) over the network the WiFi driver
-    keeps in NVS from its last address.
+    too), the manifest's signature, the stream into the inactive slot, a
+    card's file (one slot) or the C6, and the image checked whole
+    (`esp_image_verify`) before anything can boot it. `device/moy_ota.py` is
+    its Settings face and the identity. The recovery floor's `update` word
+    drives it with no VM (`update` checks, `update install` installs and
+    restarts, or on one slot hands the installer the manifest) over the
+    network the WiFi driver keeps in NVS from its last address.
   - **An image OTA cannot carry is a CABLE INSTALL, said, never attempted**
     (owner, 2026-12-04, #86 step 6). An OTA writes an app slot and nothing
     else, so a changed partition table (a slot resized, the store moved), a
@@ -112,7 +123,9 @@ paths:
     then correctly refused with `ESP_ERR_OTA_VALIDATE_FAILED`.
   - **A cable flash must erase otadata FIRST**, or a board that has taken an OTA
     writes ota_0 and boots the stale ota_1 — indistinguishable from a flash that
-    did nothing. `tools/board_flash.py` does it, from `[flash]` data.
+    did nothing. `tools/board_flash.py` does it, from `[flash]` data. On a
+    one-slot board the blank otadata makes the first boot the installer's,
+    which finds nothing to install and boots the slot the flash wrote.
   - **A cable flash that moves the store must erase its first blocks.** The
     store is wherever the image's table puts it (a listed `vfs`, else the tail
     after the last partition); a filesystem does not mount at another offset or

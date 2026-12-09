@@ -103,8 +103,44 @@ int moy_slot_boot(char *label, size_t cap) {
 void moy_slot_abort(void) {
 }
 
+int moy_inst_open(uint32_t size, uint32_t *cap) {
+    (void)size;
+    *cap = 0;
+    return -19;
+}
+
+int moy_inst_write(const void *p, size_t n) {
+    (void)p, (void)n;
+    return -9;
+}
+
+int moy_inst_close(const char *speaks) {
+    (void)speaks;
+    return -9;
+}
+
+void moy_inst_abort(void) {
+}
+
+int moy_installer_current(uint32_t size, const char *sha_hex) {
+    (void)size, (void)sha_hex;
+    return 0;
+}
+
 int moy_slot_exists(void) {
     return 0;
+}
+
+int moy_installer_speaks(void) {
+    return 0;
+}
+
+int moy_installer_boot(const char *manifest, size_t n) {
+    (void)manifest, (void)n;
+    return -19;
+}
+
+void moy_installer_forget(void) {
 }
 
 int moy_table_read(uint32_t at, void *p, size_t n) {
@@ -316,10 +352,14 @@ static void one(const char *src, size_t n) {
     CHECK(cn == (size_t)-1 || cn < 1000);
     cn = moy_ota_canonical_c6(buf, n, canon, sizeof(canon));
     CHECK(cn == (size_t)-1 || cn < 1000);
+    cn = moy_ota_canonical_installer(buf, n, canon, sizeof(canon));
+    CHECK(cn == (size_t)-1 || cn < 1000);
     char why[MOY_OTA_ERR_MAX];
     int jr = moy_ota_judge(buf, n, "tdeck", (int)(rnd() & 1), NULL, 0, why, sizeof(why));
     CHECK(jr == MOY_OTA_OK || jr == MOY_OTA_ERR);
     jr = moy_ota_judge_c6(buf, n, (int)(rnd() & 1), NULL, 0, why, sizeof(why));
+    CHECK(jr == MOY_OTA_OK || jr == MOY_OTA_ERR);
+    jr = moy_ota_judge_installer(buf, n, (int)(rnd() & 1), NULL, 0, why, sizeof(why));
     CHECK(jr == MOY_OTA_OK || jr == MOY_OTA_ERR);
     CHECK(moy_ota_verify(buf, n, buf, n < 600 ? n : 600, NULL, 0) == 0);
     char gdoc[512];

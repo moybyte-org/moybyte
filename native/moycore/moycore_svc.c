@@ -224,7 +224,7 @@ static void *svc_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
 
 int moycore_svc_room(uint32_t *free, uint32_t *floor, uint32_t *cost, uint32_t *first) {
     #if defined(MOYCORE_SVC_FLOOR) && defined(MOY_ON_BOARD)
-    *free = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    *free = (uint32_t)heap_caps_get_free_size(MOY_KMEM_SRAM_CAPS);
     *floor = MOYCORE_SVC_FLOOR;
     *cost = MOYCORE_SVC_COST;
     *first = MOYCORE_SVC_FIRST;

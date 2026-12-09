@@ -184,7 +184,7 @@ def test_the_cores3_never_drives_the_port_while_it_has_power():
     USB_OTG_EN, which also cuts the port from the AXP2101's input, and the
     bring-up clears USB_OTG_EN whatever the expander kept through a reset."""
     src = (ROOT / "firmware" / "m5stack_cores3_se" / "native" / "moy_cores3"
-           / "modmoy_cores3.c").read_text()
+           / "moy_cores3_power.c").read_text()
     body = src[src.index("int moy_board_usb_vbus(int on)"):]
     body = body[:body.index("\n}\n")]
     assert body.index("st & 0x20") < body.index("AW_P0_USB_OTG, 0)")

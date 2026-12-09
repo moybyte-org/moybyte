@@ -11,6 +11,12 @@
 #include "moy_json.h"
 #include "moy_net.h"
 #include "moy_ota.h"
+#if __has_include("moy_vol.h")
+#include "moy_vol.h"
+#define FILE_SINK 1
+#else
+#define FILE_SINK 0
+#endif
 #pragma weak moy_c6_ota_begin
 #pragma weak moy_c6_ota_write
 #pragma weak moy_c6_ota_end
@@ -525,7 +531,10 @@ static size_t put(char *out, size_t cap, size_t at, const char *s, size_t n) {
     return at + n;
 }
 
-static size_t canonical(const char *obj, size_t n, int c6, char *out, size_t cap) {
+// The three signed texts: the app's, the c6 block's and the installer block's.
+enum { CANON_APP, CANON_C6, CANON_INSTALLER };
+
+static size_t canonical(const char *obj, size_t n, int kind, char *out, size_t cap) {
     const char *oe = obj + n;
     const char *o = moy_json_ws(obj, oe);
     const char *end = moy_json_value(o, oe, 0);
@@ -536,10 +545,11 @@ static size_t canonical(const char *obj, size_t n, int c6, char *out, size_t cap
     size_t fn, at = 0;
     int64_t version, size;
     const char *c = o, *ce = end;
-    if (c6) {
+    if (kind != CANON_APP) {
         const char *v, *ve;
         static const char empty[] = "{}";
-        if (moy_json_get(o, end, "c6", &v, &ve) && moy_json_truthy(v, ve)) {
+        if (moy_json_get(o, end, kind == CANON_C6 ? "c6" : "installer", &v, &ve)
+                && moy_json_truthy(v, ve)) {
             if (moy_json_kind(v, ve) != MOY_JSON_OBJ) {
                 return (size_t)-1;
             }
@@ -550,36 +560,59 @@ static size_t canonical(const char *obj, size_t n, int c6, char *out, size_t cap
             ce = empty + 2;
         }
     }
-    at = put(out, cap, at, c6 ? "moybyte-c6-v1\n" : "moybyte-ota-v2\n", c6 ? 14 : 15);
+    static const char *const SCHEME[] = {"moybyte-ota-v2\n", "moybyte-c6-v2\n",
+                                         "moybyte-installer-v1\n"};
+    at = put(out, cap, at, SCHEME[kind], strlen(SCHEME[kind]));
     if (field_str(o, end, "board", 0, f, sizeof(f), &fn) != 0) {
         return (size_t)-1;
     }
     at = put(out, cap, at, f, fn);
     at = put(out, cap, at, "\n", 1);
-    if (!c6) {
-        if (field_str(o, end, "channel", 0, f, sizeof(f), &fn) != 0) {
+    if (kind != CANON_C6) {
+        // the app's channel, the installer's version string
+        if (field_str(kind == CANON_APP ? o : c, kind == CANON_APP ? end : ce,
+                      kind == CANON_APP ? "channel" : "speaks", 0, f, sizeof(f), &fn) != 0) {
             return (size_t)-1;
         }
         at = put(out, cap, at, f, fn);
         at = put(out, cap, at, "\n", 1);
     }
-    if (field_int(c, ce, "version", &version) != 0 || field_int(c, ce, "size", &size) != 0) {
+    if (kind != CANON_INSTALLER) {
+        if (field_int(c, ce, "version", &version) != 0) {
+            return (size_t)-1;
+        }
+        at = put(out, cap, at, num, dec_line(version, num));
+    }
+    if (field_int(c, ce, "size", &size) != 0) {
         return (size_t)-1;
     }
-    at = put(out, cap, at, num, dec_line(version, num));
     at = put(out, cap, at, num, dec_line(size, num));
     if (field_str(c, ce, "sha256", 1, f, sizeof(f), &fn) != 0) {
         return (size_t)-1;
     }
-    return put(out, cap, at, f, fn);
+    at = put(out, cap, at, f, fn);
+    if (kind == CANON_C6) {
+        // the ESP-Hosted version the radio's image speaks: what decides
+        // whether an installer keeps its network (device/moy_ota_c6.py)
+        if (field_str(c, ce, "hosted", 0, f, sizeof(f), &fn) != 0) {
+            return (size_t)-1;
+        }
+        at = put(out, cap, at, "\n", 1);
+        at = put(out, cap, at, f, fn);
+    }
+    return at;
 }
 
 size_t moy_ota_canonical(const char *obj, size_t n, char *out, size_t cap) {
-    return canonical(obj, n, 0, out, cap);
+    return canonical(obj, n, CANON_APP, out, cap);
 }
 
 size_t moy_ota_canonical_c6(const char *obj, size_t n, char *out, size_t cap) {
-    return canonical(obj, n, 1, out, cap);
+    return canonical(obj, n, CANON_C6, out, cap);
+}
+
+size_t moy_ota_canonical_installer(const char *obj, size_t n, char *out, size_t cap) {
+    return canonical(obj, n, CANON_INSTALLER, out, cap);
 }
 
 static void say(char *why, size_t cap, const char *s) {
@@ -613,7 +646,7 @@ static int judge_sig(const char *o, const char *oe, const char *name,
     return MOY_OTA_OK;
 }
 
-static int judge(const char *text, size_t n, int c6, const char *board,
+static int judge(const char *text, size_t n, int kind, const char *board,
                  int require_sig, const moy_ota_key_t *keys, int nkeys,
                  char *why, size_t why_cap) {
     const char *te = text + n;
@@ -623,7 +656,7 @@ static int judge(const char *text, size_t n, int c6, const char *board,
         say(why, why_cap, "bad manifest");
         return MOY_OTA_ERR;
     }
-    if (!c6 && board != NULL) {
+    if (kind == CANON_APP && board != NULL) {
         char f[FIELD_MAX];
         size_t fn;
         if (field_str(o, end, "board", 0, f, sizeof(f), &fn) != 0
@@ -632,27 +665,56 @@ static int judge(const char *text, size_t n, int c6, const char *board,
             return MOY_OTA_ERR;
         }
     }
-    char canon[2 * FIELD_MAX + 96];
-    size_t cn = canonical(o, (size_t)(end - o), c6, canon, sizeof(canon));
+    static const char *const SIG[] = {"sig", "c6_sig2", "installer_sig"};
+    static const char *const SHAPE[] = {"bad manifest", "bad c6 version", "bad installer block"};
+    static const char *const BAD[] = {"bad signature", "bad c6 signature",
+                                      "bad installer signature"};
+    static const char *const NONE[] = {"unsigned update", "unsigned c6 image",
+                                       "unsigned installer"};
+    char canon[3 * FIELD_MAX + 96];
+    size_t cn = canonical(o, (size_t)(end - o), kind, canon, sizeof(canon));
     if (cn == (size_t)-1 || cn > sizeof(canon)) {
-        say(why, why_cap, c6 ? "bad c6 version" : "bad manifest");
+        say(why, why_cap, SHAPE[kind]);
         return MOY_OTA_ERR;
     }
-    return judge_sig(o, end, c6 ? "c6_sig" : "sig", canon, cn, require_sig, keys, nkeys,
-                     c6 ? "bad c6 signature" : "bad signature",
-                     c6 ? "unsigned c6 image" : "unsigned update", why, why_cap);
+    return judge_sig(o, end, SIG[kind], canon, cn, require_sig, keys, nkeys, BAD[kind],
+                     NONE[kind], why, why_cap);
 }
 
 int moy_ota_judge(const char *text, size_t n, const char *board,
                   int require_sig, const moy_ota_key_t *keys, int nkeys,
                   char *why, size_t why_cap) {
-    return judge(text, n, 0, board, require_sig, keys, nkeys, why, why_cap);
+    return judge(text, n, CANON_APP, board, require_sig, keys, nkeys, why, why_cap);
 }
 
 int moy_ota_judge_c6(const char *text, size_t n, int require_sig,
                      const moy_ota_key_t *keys, int nkeys, char *why,
                      size_t why_cap) {
-    return judge(text, n, 1, NULL, require_sig, keys, nkeys, why, why_cap);
+    return judge(text, n, CANON_C6, NULL, require_sig, keys, nkeys, why, why_cap);
+}
+
+int moy_ota_judge_installer(const char *text, size_t n, int require_sig,
+                            const moy_ota_key_t *keys, int nkeys, char *why,
+                            size_t why_cap) {
+    return judge(text, n, CANON_INSTALLER, NULL, require_sig, keys, nkeys, why, why_cap);
+}
+
+int moy_installer_speaks_of(const char *version) {
+    if (strncmp(version, "moyinst1", 8) != 0) {
+        return 0;
+    }
+    int got = 0;
+    if (strstr(version, " card") != NULL) {
+        got |= MOY_INSTALLER_CARD;
+    }
+    if (strstr(version, " net") != NULL) {
+        got |= MOY_INSTALLER_NET;
+    }
+    const char *h = strstr(version, " hosted=");
+    if (h != NULL) {
+        got |= (atoi(h + 8) & 0xff) << 8;
+    }
+    return got;
 }
 
 // -- the layout -------------------------------------------------------------------------------
@@ -1388,6 +1450,17 @@ int moy_httpc_get_ex(const char *url, const char *agent, uint32_t flags, size_t 
 
 #define DL_BUF 16384
 #define AGENT "moybyte-ota"
+#define MOY_OTA_PATH_MAX 96
+
+// The file sink's volumes are the store's (moy_vol.h), taken weak: a build
+// without the store (the installer, a fuzzer) has no file sink.
+#if FILE_SINK
+#pragma weak moy_vol_at
+#pragma weak moy_vol_open
+#pragma weak moy_vol_write
+#pragma weak moy_vol_close
+#pragma weak moy_vol_remove
+#endif
 
 typedef struct {
     moy_ota_state_t st;
@@ -1399,6 +1472,9 @@ typedef struct {
     char *buf;                      // DL_BUF, the step's bytes
     uint8_t *carry;                 // the C6 sink's partial chunk
     uint32_t carry_n;
+    void *file;                     // the file sink's open file (moy_vol_file_t)
+    char path[MOY_OTA_PATH_MAX];    // and its path
+    char speaks[MOY_INSTALLER_SPEAKS_MAX];  // the installer sink's version string
 } ota_t;
 
 // The updater's state is kernel memory, made by moy_ota_reserve at the
@@ -1452,11 +1528,38 @@ static int c6_present(void) {
            && moy_c6_ota_end != NULL && moy_c6_ota_activate != NULL;
 }
 
+// The file sink's file closed, and removed unless it is whole and verified.
+static int file_close(int keep) {
+    #if FILE_SINK
+    int rc = 0;
+    if (s_u.file != NULL) {
+        rc = moy_vol_close(s_u.file);
+        s_u.file = NULL;
+    }
+    moy_vol_t v;
+    const char *rest;
+    if ((!keep || rc != 0) && s_u.path[0] != '\0' && moy_vol_at(s_u.path, &v, &rest) == 0) {
+        moy_vol_remove(&v, rest);
+    }
+    s_u.path[0] = '\0';
+    return rc;
+    #else
+    (void)keep;
+    return -1;
+    #endif
+}
+
 static void drop_sink(void) {
     if (s_u.st.sink == MOY_OTA_SINK_SLOT
         && (s_u.st.phase == MOY_OTA_FETCHING || s_u.st.phase == MOY_OTA_WRITING
             || s_u.st.phase == MOY_OTA_VERIFIED)) {
         moy_slot_abort();
+    }
+    if (s_u.st.sink == MOY_OTA_SINK_FILE && s_u.file != NULL) {
+        file_close(0);
+    }
+    if (s_u.st.sink == MOY_OTA_SINK_INSTALLER && s_u.st.phase == MOY_OTA_FETCHING) {
+        moy_inst_abort();
     }
     s_u.carry_n = 0;
 }
@@ -1524,7 +1627,7 @@ int moy_ota_check(const char *url, const char *board, int require_sig,
     }
     char running[MOY_OTA_LAYOUT_HEX + 1];
     int needs = moy_ota_needs(body, got, moy_ota_layout(running) == 0 ? running : NULL,
-                              moy_slot_exists());
+                              moy_slot_exists() || moy_installer_speaks() != 0);
     *text = body;
     *n = got;
     return needs;
@@ -1551,7 +1654,9 @@ int moy_ota_dl_begin(const char *url, uint32_t size, const char *sha_hex,
     if (sink == MOY_OTA_SINK_C6 && !c6_present()) {
         return fail("no c6 updater");
     }
-    if (sink != MOY_OTA_SINK_SLOT && sink != MOY_OTA_SINK_C6) {
+    if (sink != MOY_OTA_SINK_SLOT && sink != MOY_OTA_SINK_C6
+        && !(sink == MOY_OTA_SINK_FILE && s_u.path[0] != '\0')
+        && !(sink == MOY_OTA_SINK_INSTALLER && s_u.speaks[0] != '\0')) {
         return fail("bad sink");
     }
     size_t sn = sha_hex != NULL ? strlen(sha_hex) : 0;
@@ -1575,12 +1680,18 @@ int moy_ota_dl_begin(const char *url, uint32_t size, const char *sha_hex,
     s_u.h = h;
     s_u.st.dl_total = size ? size : clen;
     s_u.st.total = s_u.st.dl_total;
-    if (sink == MOY_OTA_SINK_SLOT) {
+    if (sink == MOY_OTA_SINK_SLOT || sink == MOY_OTA_SINK_INSTALLER) {
         uint32_t cap = 0;
-        int rc = moy_slot_open(s_u.st.dl_total, &cap);
+        int inst = sink == MOY_OTA_SINK_INSTALLER;
+        int rc = inst ? moy_inst_open(s_u.st.dl_total, &cap)
+                      : moy_slot_open(s_u.st.dl_total, &cap);
         if (rc == -27 || (rc == 0 && s_u.st.dl_total > cap)) {
             if (rc == 0) {
-                moy_slot_abort();
+                if (inst) {
+                    moy_inst_abort();
+                } else {
+                    moy_slot_abort();
+                }
             }
             close_stream();
             return fail("image %uK > slot %uK", (unsigned)(s_u.st.dl_total / 1024u),
@@ -1588,7 +1699,25 @@ int moy_ota_dl_begin(const char *url, uint32_t size, const char *sha_hex,
         }
         if (rc != 0) {
             close_stream();
-            return sink_fail(rc);
+            return rc == -19 ? fail("no installer partition") : sink_fail(rc);
+        }
+    } else if (sink == MOY_OTA_SINK_FILE) {
+        #if FILE_SINK
+        moy_vol_t v;
+        const char *rest;
+        moy_vol_file_t *f = NULL;
+        int rc = moy_vol_at(s_u.path, &v, &rest);
+        if (rc == 0) {
+            rc = moy_vol_open(&v, rest, MOY_VOL_WRITE | MOY_VOL_HELD, &f);
+        }
+        s_u.file = f;
+        #else
+        int rc = 19;
+        #endif
+        if (rc != 0) {
+            s_u.file = NULL;
+            close_stream();
+            return sink_fail(-rc);
         }
     } else {
         if (s_u.carry == NULL) {
@@ -1636,11 +1765,24 @@ static int sink_put(const uint8_t *p, size_t n) {
         if (c6_put(p, n, 0) != 0) {
             return fail("c6 write refused");
         }
+    } else if (s_u.st.sink == MOY_OTA_SINK_FILE) {
+        if (s_u.first && n > 0 && p[0] != 0xE9) {
+            return fail("not an app image");
+        }
+        #if FILE_SINK
+        int rc = moy_vol_write(s_u.file, p, n);
+        #else
+        int rc = 19;
+        #endif
+        if (rc != 0) {
+            return sink_fail(-rc);
+        }
     } else {
         if (s_u.first && n > 0 && p[0] != 0xE9) {
             return fail("not an app image");
         }
-        int rc = moy_slot_write(p, n);
+        int rc = s_u.st.sink == MOY_OTA_SINK_INSTALLER ? moy_inst_write(p, n)
+                                                        : moy_slot_write(p, n);
         if (rc != 0) {
             return sink_fail(rc);
         }
@@ -1731,8 +1873,60 @@ int moy_ota_dl_finish(void) {
             return -1;
         }
     }
+    if (s_u.st.sink == MOY_OTA_SINK_FILE && file_close(1) != 0) {
+        sink_fail(0);
+        return dl_failed();
+    }
+    if (s_u.st.sink == MOY_OTA_SINK_INSTALLER) {
+        int rc = moy_inst_close(s_u.speaks);
+        if (rc != 0) {
+            fail("installer refused (errno %d)", -rc);
+            s_u.st.phase = MOY_OTA_FAILED;
+            s_u.st.done = 0;
+            return -1;
+        }
+    }
     s_u.st.phase = MOY_OTA_VERIFIED;
     return 0;
+}
+
+int moy_ota_dl_file(const char *url, uint32_t size, const char *sha_hex, const char *path) {
+    if (!ota_ready()) {
+        return -1;
+    }
+    moy_ota_cancel();
+    #if FILE_SINK
+    int none = moy_vol_at == NULL;
+    #else
+    int none = 1;
+    #endif
+    if (none || path == NULL || strlen(path) >= sizeof(s_u.path)) {
+        return fail("no file sink");
+    }
+    snprintf(s_u.path, sizeof(s_u.path), "%s", path);
+    int rc = moy_ota_dl_begin(url, size, sha_hex, MOY_OTA_SINK_FILE);
+    if (rc != 0) {
+        s_u.path[0] = '\0';
+    }
+    return rc;
+}
+
+int moy_ota_dl_installer(const char *url, uint32_t size, const char *sha_hex,
+                         const char *speaks) {
+    if (!ota_ready()) {
+        return -1;
+    }
+    moy_ota_cancel();
+    if (speaks == NULL || strncmp(speaks, "moyinst1", 8) != 0
+        || strlen(speaks) >= sizeof(s_u.speaks)) {
+        return fail("bad installer version");
+    }
+    snprintf(s_u.speaks, sizeof(s_u.speaks), "%s", speaks);
+    int rc = moy_ota_dl_begin(url, size, sha_hex, MOY_OTA_SINK_INSTALLER);
+    if (rc != 0) {
+        s_u.speaks[0] = '\0';
+    }
+    return rc;
 }
 
 void moy_ota_cancel(void) {

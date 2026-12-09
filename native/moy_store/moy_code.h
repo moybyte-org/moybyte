@@ -9,6 +9,13 @@
 // sectors. A store an older image formatted fills the partition: it has no
 // code area, and every cart runs its code the way it did.
 //
+// OR A PARTITION OF ITS OWN. Where the table has a "code" data partition
+// (the 32 MB Waveshare P4, whose store lies mostly past the cache's 16 MB
+// window), that partition whole is the area: its offsets follow the store's
+// blocks (the store's size is the area's first offset), LittleFS formats its
+// own partition to the end and never grows into the area, and the walk, the
+// writer and the run are the same.
+//
 // AN EXTENT is one install of one cart's code: a 128-byte header at its first
 // sector, then its payload at MOY_CODE_PAYLOAD. The header is programmed once,
 // after the payload, with a CRC over itself; two words after it are
@@ -71,9 +78,14 @@
 // release dumped stripped and aligned for a load in place (LUA_DUMP_FIXED,
 // native/moy_lua/lua/MODIFICATIONS.md), its Ed25519 signature after it: the
 // writer commits it only when the signature verifies under the image's key
-// (MOY_CODE_LUA_PUB), since a crafted Lua chunk escapes Lua's sandbox.
+// (MOY_CODE_LUA_PUB), since a crafted Lua chunk escapes Lua's sandbox. The
+// compiled tier's is one signed module file whole (native/moy_wasm/README.md,
+// "Provenance"): the writer commits it only when the tier's own admission
+// passes it, read where it was written, with no consent (moy_code_admit_aot),
+// since a module is native code trusted by its signature alone.
 #define MOY_CODE_KIND_PYTHON 1u
 #define MOY_CODE_KIND_LUA 2u
+#define MOY_CODE_KIND_AOT 3u
 #define MOY_CODE_SIG_N 64u                 // an Ed25519 signature's bytes
 
 typedef struct {
@@ -97,10 +109,10 @@ typedef struct {
 // The area as the store's volume has it: false when there is none (no
 // mounted kernel volume, a store an older image formatted to the partition's
 // end, or a partition the mapping does not reach). `lo` and `hi` are byte
-// offsets in the partition; `map` is the partition through the cache. The
-// area's last sector is never LittleFS's (moy_code_room), so a store made
+// offsets in the store's partition, or past its end for an area of its own.
+// The area's last sector is never LittleFS's (moy_code_room), so a store made
 // with an area keeps one however full it grows.
-bool moy_code_area(uint32_t *lo, uint32_t *hi, const uint8_t **map);
+bool moy_code_area(uint32_t *lo, uint32_t *hi);
 
 // Whether the store has an area, its volume mounted first where nothing has
 // yet (the recovery floor's update runs with no VM): what an image's layout
@@ -125,6 +137,21 @@ int32_t moy_code_put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
 int32_t moy_code_put_file(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
                           const char *path, const uint32_t *after, int nafter);
 
+// One piece of a payload: `n` bytes at `data`, or, where `path` is set, the
+// file at `path`, read a piece at a time (moy_code_put_parts sets `n` to its
+// size).
+typedef struct {
+    const uint8_t *data;
+    size_t n;
+    const char *path;
+} moy_code_part_t;
+
+// ...the same, its payload `parts` end to end (put_file's streaming): a
+// ROMFS image's records and the files they hold, with no image in RAM.
+int32_t moy_code_put_parts(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
+                           moy_code_part_t *parts, size_t n_parts,
+                           const uint32_t *after, int nafter);
+
 // A live Lua extent's chunk, where it lies: its bytes without the signature,
 // the extent held until the reset (a loader keeps pointers into it). False
 // for any other extent, or when the boot's holds are full.
@@ -144,8 +171,27 @@ enum { MOY_CODE_IMAGE_OK = 0, MOY_CODE_IMAGE_NONE = 1, MOY_CODE_IMAGE_STALE = -1
 #define MOY_CODE_AFTER 3                    // images one is built after: lrom.h's LUAI_MAXROM - 1
 int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img);
 
+// The compiled tier's admission of an AOT payload `p..p+n` (modmoy_wasm.c):
+// true when its signature verifies under the image's keys. Weak: an image
+// without the tier commits no AOT extent.
+bool moy_code_admit_aot(const uint8_t *p, size_t n);
+
+// THE COMPILED TIER'S CODE IN PLACE. A live AOT extent's module file where it
+// lies, held until the reset (the runtime's text pointers point into it for
+// the run), its execution range's instruction-cache lines dropped (a program
+// of the flash invalidates only the data bus's). False for any other extent,
+// for a payload the MMU does not resolve to flash, when the boot's holds are
+// full, and on a host, which executes nothing in place. The address is the
+// data bus's: the S3's runtime fetches through its I-bus alias itself
+// (WAMR's os_get_ibus_mirror), a P4 at the address.
+bool moy_code_aot(uint32_t at, const uint8_t **p, size_t *n);
+
 // The extent at `at` dropped (0), or a negative errno.
 int moy_code_drop(uint32_t at);
+
+// The oldest live extent the boot does not hold, dropped: what a put that
+// found no room makes before it tries again. False when there is none.
+bool moy_code_evict(void);
 
 // A running cart's hold on its extent. Pinning also holds it until the next
 // reset, unpinned and dropped alike: MicroPython keeps names and strings it
@@ -160,6 +206,21 @@ void moy_code_reset(void);
 
 // Whether `p..p+n` lies inside the area's mapping: the bytes stay put.
 bool moy_code_mapped(const void *p, size_t n);
+
+// MACHINE CODE IN PLACE. MicroPython's loader offers each native Python
+// function whose bytes it reads in place (MP_PLAT_EXEC_ROM, a board's
+// mpconfigboard.h; tools/patch_native_in_place.py) here: the address its code
+// executes at, or NULL for the loader to copy it into executable RAM as it
+// does any other. It answers an address only for code `code..code+n` that
+// is 4-byte aligned and whole inside the payload of a committed Python extent
+// the boot holds (a running cart's pin holds it until the reset) and that the
+// MMU resolves to flash, so the instruction bus runs only what the one writer
+// put down. On an ESP32-S3 the address is the I-bus alias of the same flash
+// page (one MMU table serves both buses: no page is mapped for it), its
+// I-cache lines dropped first; on a P4 it is the address itself (one bus;
+// the loader's assign drops the I-cache lines, tools/patch_native_code_icache.py);
+// a host executes nothing in place.
+const void *moy_code_exec(const void *code, size_t n);
 
 #if MOY_CODE_AREA
 // The kernel volume's blocks LittleFS may still take: its own free ones plus
@@ -198,12 +259,16 @@ static inline bool moy_code_room(lfs2_t *l) {
     while ((r_ = (call)) == LFS2_ERR_NOSPC && moy_code_room(l)) { } r_; })
 
 // The raw medium under the kernel's volume (moy_kvfs.c): its mapping, its
-// blocks, and programs and erases outside littlefs.
+// blocks, the area's own partition where there is one, and programs and
+// erases outside littlefs, at offsets that run on past the store's blocks
+// into that partition.
 typedef struct {
     lfs2_t *lfs;                            // the mounted instance
     const uint8_t *map;                     // the partition through the cache
     uint32_t mapped;                        // how much of it, from its start
     uint32_t blocks;                        // the partition's
+    const uint8_t *area_map;                // the "code" partition through the cache
+    uint32_t area_blocks;                   // its blocks, 0: the area is the store's tail
 } moy_kvol_raw_t;
 bool moy_kvol_raw(moy_kvol_raw_t *out);
 // The kernel's volume, mounted at the first ask on a board: false where it

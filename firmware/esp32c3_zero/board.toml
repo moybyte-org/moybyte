@@ -163,11 +163,12 @@ ram_kib = 36
 # this board), each a few sectors, so a seventh of the 1,856 KiB store
 # holds several services and an update of each until the reset. LittleFS
 # grows over the area when it runs out of room, but never into its last
-# 128 KiB (owner, 2026-12-09), which holds Moy Mesh's two scripts with
-# their images and an update of them: a full store answers the store-full
-# notice, and the services' code stays in place.
+# 160 KiB (the floor: owner, 2026-12-09), which holds Moy Mesh's two scripts
+# with their images and an update of them, with room for them to grow
+# (tests/test_code_area.py measures them): a full store answers the
+# store-full notice, and the services' code stays in place.
 code_kib = 256
-code_floor_kib = 128
+code_floor_kib = 160
 
 # ---------------------------------------------------------------------------
 

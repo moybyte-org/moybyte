@@ -315,6 +315,20 @@ baud           = 460800
 otadata_offset = "0x1d000"
 otadata_size   = "0x2000"
 
+[installer]
+# The installer in the factory partition (#111, native/moy_installer): built
+# with this board's image, over its own card bus and panel. `screen` is its
+# text screen's driver: the AXS15231B over QSPI, landscape on its portrait
+# glass, drawn with the kernel's splash at the geometry mpconfigboard.h gives
+# the kernel's screens. `net` is its
+# network source with no card (`native`: the chip's own radio).
+screen = "axs15231b"
+net = "native"
+# The installer's partition is written only by a cable: this much of it stays
+# free for what the installer may yet carry (its build's guard,
+# tools/installer_build.py place).
+headroom_floor_kib = 256
+
 [image]
 # The OTA-slot headroom this board's app image keeps.
 # The build FAILS under it (moybyte_app_size_guard, tools/esp32_build_lib.sh,
@@ -324,8 +338,9 @@ otadata_size   = "0x2000"
 # took the image near the floor, and to 7 MiB (owner, 2026-10-26) when the
 # look's theme mode took it back there: the theme fonts stay in the image, and
 # the vfs (the store's fallback without a card) gives the room. They are
-# 6 MiB since 2026-11-17, when the browser console left the image for its
-# add-on cart (native/moy_net/moy_page.h).
+# 6 MiB from 2026-11-17, when the browser console left the image for its
+# add-on cart (native/moy_net/moy_page.h). The one slot is 8 MiB since
+# 2026-12-08, beside the installer (#111).
 # Floor 0 (owner, 2026-11-07): with no users the slots are still ours to
 # resize, so a growing image costs nothing yet; at the first release the
 # choice is to reject a feature, shrink, or re-cut the slots by cable,
@@ -335,9 +350,9 @@ headroom_floor_kib = 0
 [store]
 # The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
 # stops this far short of the "vfs" partition's end, and installed code is
-# written there once and run in place. A quarter of the 3.6 MiB store, as on
-# the T-Deck, whose table this board shares.
-code_kib = 1024
+# written there once and run in place. A quarter of the 6.375 MiB store the
+# one-slot table leaves (#111), rounded to 256 KiB.
+code_kib = 1536
 
 # LittleFS never grows into the area's last half megabyte (owner,
 # 2026-12-09): installed code keeps that room however full the store gets,
@@ -549,7 +564,7 @@ why = """
 The native tier (native/moy_elf/README.md): the vendored elf_loader, the
 process model a module runs under and the OS table it calls by ordinal. A
 module's text and data live in PSRAM, loaded when it runs and freed when it
-ends, so what the tier costs at rest is its code in both OTA slots. The tier
+ends, so what the tier costs at rest is its code in the app slot. The tier
 ships on every console board or on none, so this board takes it."""
 
 [[native.shared.take]]

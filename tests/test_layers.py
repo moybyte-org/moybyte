@@ -69,8 +69,9 @@ CROSSINGS = {
                     ("players",)),
     "device_wifi": ("the kernel's WLAN handle a netplay session joins over",
                     ("players",)),
-    "moycore_glue": ("the Lua and compiled tiers' frame glue, which the host's runners drive as a board does",
-                     ("host_app", "wasm_host")),
+    "moycore_glue": ("the Lua and compiled tiers' frame glue, which the host's runners drive as a board does; "
+                     "the code area asks it where a cart's compiled module for this chip lives (aot_path)",
+                     ("host_app", "wasm_host", "code_area")),
     "blocks": ("a blocks cart's code is compiled from its blocks as the store reads it",
                ("moy_carts",)),
     "face_errors": ("the faces' error mapping is staged with the system, where a board's faces read it",

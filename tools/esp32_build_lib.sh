@@ -397,7 +397,7 @@ moybyte_patch_native_code_psram() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_native_code_psram.py" "${MPY_DIR}" || exit 1
 }
 
-# A board built with MOY_CODE_SAVE (#81 spike) saves its compiles with the
+# A board built with MOY_CODE_SAVE (#81) saves its compiles with the
 # save fields on RAM-compiled code alone, its frozen code's records as they
 # were. tools/patch_code_save.py is the patch and why; all-or-nothing,
 # idempotent, inert where MOY_CODE_SAVE is not defined. After
@@ -405,6 +405,15 @@ moybyte_patch_native_code_psram() {
 moybyte_patch_code_save() {
   [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_code_save.py" "${MPY_DIR}" || exit 1
+}
+
+# A native function's code in the code area runs where it lies (the board's
+# MP_PLAT_EXEC_ROM, moy_code_exec), and the saver starts each one's code
+# 4-byte aligned. tools/patch_native_in_place.py is the patch and why;
+# all-or-nothing, idempotent. The boards that save their compiles take it.
+moybyte_patch_native_in_place() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_native_in_place.py" "${MPY_DIR}" || exit 1
 }
 
 # A P4's I-caches let go of each new native function's range before it runs:
@@ -614,6 +623,15 @@ moybyte_patch_usj_improv() {
 moybyte_patch_pwm_ledc_book() {
   [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_pwm_ledc_book.py" "${MPY_DIR}" || exit 1
+}
+
+# The cable image puts the OS in ota_0 where the table has one, not in the
+# first app partition, which on a board with an installer (native/moy_installer)
+# is its factory: tools/patch_makeimg_slot.py is the patch; all-or-nothing,
+# idempotent. moybyte_build_installer then writes the installer into factory.
+moybyte_patch_makeimg_slot() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_makeimg_slot.py" "${MPY_DIR}" || exit 1
 }
 
 # The mDNS responder's four function-static scratch buffers (about 1.8 KB of
@@ -1484,6 +1502,52 @@ moybyte_build_and_collect() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/hot64.py" check "${bout}" || exit 1
   echo "OK ->${DIST_DIR}/${stem}.bin (${flash_note})"
   echo "OK -> ${DIST_DIR}/${stem}_app.bin (OTA payload, app partition)"
+}
+
+# The installer (native/moy_installer/README.md): the factory partition's app,
+# built after the OS image with the same ESP-IDF from the board's own files
+# (tools/installer_build.py config writes them into the build dir, read by the
+# project through MOY_INSTALLER_GEN), out to ${DIST_DIR}/<stem>_installer.bin
+# and into the cable image's factory partition (tools/installer_build.py place,
+# whose guard fails a build whose installer does not fit with its floor).
+# ESP-IDF's FatFS has no option for exFAT, which the OS reads cards with, so
+# the build takes a copy of the component with FF_FS_EXFAT on. A change to the
+# board's sdkconfig fragments starts the installer's config again (Kconfig
+# reads defaults only for keys a config does not hold yet).
+# Reads BUILD_PYTHON REPO_ROOT SCRIPT_DIR MPY_DIR BUILD_DIR DIST_DIR IDF_PATH.
+moybyte_build_installer() {
+  local stem="$1"
+  local top="${BUILD_DIR}/installer"
+  local gen="${top}/gen" out="${top}/build" comp="${top}/components"
+  local frags
+  frags="$("${BUILD_PYTHON}" "${REPO_ROOT}/tools/installer_build.py" config \
+           "${SCRIPT_DIR}" "${MPY_DIR}/ports/esp32" "${gen}")" || exit 1
+  if ! grep -qP '^#define FF_FS_EXFAT\t\t1' "${comp}/fatfs/src/ffconf.h" 2>/dev/null; then
+    rm -rf "${comp}/fatfs"
+    mkdir -p "${comp}"
+    cp -r "${IDF_PATH}/components/fatfs" "${comp}/fatfs"
+    sed -i 's/^#define FF_FS_EXFAT\t\t0/#define FF_FS_EXFAT\t\t1/' "${comp}/fatfs/src/ffconf.h"
+    grep -qP '^#define FF_FS_EXFAT\t\t1' "${comp}/fatfs/src/ffconf.h" || {
+      echo "!! the installer's exFAT switch did not apply (ESP-IDF's ffconf.h moved)" >&2
+      exit 1
+    }
+  fi
+  local key
+  key="$(cat ${frags//;/ } | sha256sum | cut -c1-16)"
+  if [ "$(cat "${top}/sdkconfig.key" 2>/dev/null)" != "${key}" ]; then
+    rm -f "${top}/sdkconfig"
+    echo "${key}" > "${top}/sdkconfig.key"
+  fi
+  moybyte_phase installer
+  # No component manager: the installer's components are ESP-IDF's and the
+  # ones in ${comp}, a P4's ESP-Hosted linked from the OS build's own.
+  MOY_INSTALLER_GEN="${gen}" IDF_COMPONENT_MANAGER=0 idf.py -C "${REPO_ROOT}/native/moy_installer/app" -B "${out}" \
+    -DSDKCONFIG="${top}/sdkconfig" -DEXTRA_COMPONENT_DIRS="${comp}" build || exit 1
+  cp "${out}/moy_installer.bin" "${DIST_DIR}/${stem}_installer.bin"
+  # Into the cable image's factory, under the guard: it fits with its floor.
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/installer_build.py" place "${SCRIPT_DIR}" \
+    "${DIST_DIR}/${stem}.bin" "${DIST_DIR}/${stem}_installer.bin" || exit 1
+  echo "OK -> ${DIST_DIR}/${stem}_installer.bin (the installer, factory partition)"
 }
 
 # ESP-Hosted 2.7.0 -> 2.12.12 (the espnow-on-p4 track,

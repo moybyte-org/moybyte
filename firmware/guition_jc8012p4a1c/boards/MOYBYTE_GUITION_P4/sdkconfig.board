@@ -43,11 +43,13 @@ CONFIG_CACHE_L2_CACHE_256KB=y
 # copy from the 32MB Waveshare cannot silently keep that board's size.
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 
-# Custom partition table: the default 4MiBplus table caps the app at ~1.94MB
-# and the frozen console overflows it. OTA-shaped 2x6.5 MiB app slots + the
-# coredump partition + auto-vfs tail; the CSV lives in boards/MOYBYTE_GUITION_P4/ and build.sh
-# copies it into ports/esp32/ (the filename resolves project-relative).
+# Custom partition table: one 8.5 MiB app slot, the installer in factory, the
+# coredump and pmem partitions + auto-vfs tail (#111); the CSV lives in
+# boards/MOYBYTE_GUITION_P4/ and build.sh copies it into ports/esp32/ (the
+# filename resolves project-relative). The table sits at 0x10000, past the
+# bootloader's room (the CSV says why the layout is as it is).
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-moybyte-guition-p4.csv"
+CONFIG_PARTITION_TABLE_OFFSET=0x10000
 
 # Core dumps (owner, 2026-11-03, docs/os_2026-11/processes.md section 10): a
 # panic writes an ELF core dump, CRC32-checked, to the table's coredump

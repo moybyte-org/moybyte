@@ -5,8 +5,9 @@ Installed code runs in place from flash on every board (owner, 2026-11-24 and
 compiled carts' AOT code. One area and one install-time writer serve all
 four; PSRAM loading stays for the dev loop (#73). This document is the design;
 issue 81 holds the measurements and what is open. The Python tier on the
-consoles is built (`native/moy_store/moy_code.h`, `runtime/carts/code_area.py`);
-Lua, C and AOT take the same area next, in the owner's order.
+consoles is built (`native/moy_store/moy_code.h`, `runtime/carts/code_area.py`),
+and so are Lua's extents and the compiled tier's AOT modules (section 5); C
+modules take the same area next.
 
 **Decided 2026-12-08 (owner).**
 
@@ -26,9 +27,12 @@ Lua, C and AOT take the same area next, in the owner's order.
   from RAM until its store is made new. No shrink and no rebuild at boot is
   built. If one is ever needed, the route is the store's backup door: back
   up, make the store new, restore (`runtime/carts/moy_backup.py`).
-- `code_kib` is sized again, generously, when the one-slot tables of issue
-  111 land, which grow the store to about 6.5 MiB on the S3 consoles and
-  6.0 MiB on the 16 MB P4s. Until then the tables stay as they are.
+- `code_kib` is a quarter of the store, rounded to 256 KiB: 1536 KiB on the
+  boards with the one-slot table of #111 (the Guition S3 and the Guition P4
+  since 2026-12-08, the T-Deck and the CoreS3 since 2026-12-09), whose
+  stores grew to 6.375 MiB (the S3s) and 5.875 MiB (the Guition P4), and
+  768 KiB on the Elecrow P4 until it takes it. The Waveshare P4's area is a
+  1.5 MiB partition of its own (section 1).
 
 ## 1. Where it sits: one partition, LittleFS at the front
 
@@ -49,8 +53,9 @@ it, past the blocks LittleFS owns:
   has not run since the reset is dropped for LittleFS, since its cart's folder
   still holds the code. A held one (below) stops the growth.
 - **The growth stops at the floor** (owner, 2026-12-09): LittleFS never
-  takes the area's last `[store] code_floor_kib` (board.toml; 128 KiB on the
-  C3 Zero, 512 KiB on the consoles), so the code a board runs in place keeps
+  takes the area's last `[store] code_floor_kib` (board.toml; 160 KiB on the
+  C3 Zero, 512 KiB on the consoles whose area is their store's tail; an area
+  of its own never gives LittleFS a block), so the code a board runs in place keeps
   that room however full its store gets. A store that would need to grow into
   it answers NOSPC, the store-full notice. The store's size is what LittleFS
   has or may still take: short of the floor and of the held extents
@@ -73,7 +78,9 @@ new kernel formatted.
 **What a store from an older image has.** Its LittleFS fills the partition,
 so it has no area, and every compiled cart runs from RAM (section 4). The area
 appears when the store is made new: a cable flash that erases it, or the
-website's install. So an image with an area is a different LAYOUT for such a
+website's install. On a one-slot board (#111) the cable flash makes such a
+store new itself: it reads the store's superblock and erases a LittleFS that
+spans its partition (`tools/board_flash.py`, `arealess`). So an image with an area is a different LAYOUT for such a
 board (`tools/ota_layout.py`): its id hashes, after the partition table, one
 record saying the store has an area, which the build adds when the board
 declares `code_kib` and the kernel adds when its store has one
@@ -85,31 +92,28 @@ exists, not its size: a store keeps the room it was made with, and a new
 from LittleFS's growth at least, so a store full to the end still has one and
 reads as the layout it was made with.
 
-**The 32 MB Waveshare P4 (decided 2026-12-08: it keeps no area until its
-table changes).** The cache maps the first 16 MB of flash (`moy_kvfs.c`,
-`0x1000000`), and that board's store is the auto-built tail from `0xD50000`
-to 32 MB: its first 2.69 MiB lie inside the window and the rest, where the
-area would sit, past it. So `moy_code_area` is false there (`hi` past
-`mapped`), every compiled cart runs from RAM, and its board.toml declares no
-`code_kib`. An area there needs all of:
+**The 32 MB Waveshare P4: an area of its own (2026-12-09, with its one-slot
+table, #111).** The cache maps the first 16 MB of flash (`moy_kvfs.c`,
+`0x1000000`), and that board's store runs to 32 MB, so an area at its back
+could never run in place. Its table gives the area a partition of its own
+inside the window instead: `code` (data, subtype `0x41`, ours beside
+`pmem`'s `0x40`), 1.5 MiB at `0xA20000`, and the store is the tail after it,
+from `0xBA0000` (the CSV,
+`firmware/esp32_p4_wifi6_touch_lcd_7b/boards/MOYBYTE_P4/partitions-moybyte-p4.csv`).
 
-- **A region of its own inside the window.** The only free flash under
-  16 MB is the store's head, `0xD50000` to `0x1000000` (2.69 MiB, after
-  `pmem`): a `code` partition there (data, a subtype of ours beside `pmem`'s
-  `0x40`), and the store's tail starting at `0x1000000` (16 MiB, read
-  uncached as most of it is now).
-- **A table change on that board alone, by cable.** The store moves, so its
-  LittleFS is made new and re-seeded (`tools/board_flash.py` erases a moved
-  store's first blocks); what is on its card stays. An OTA keeps the table
-  it was cabled with, so an OTA'd board keeps no area.
-- **The area found in that partition.** `moy_code.c`'s `area_of` reads the
-  store's own partition past its LittleFS; it would take the `code`
-  partition whole where one exists, and LittleFS would never grow into it.
-  Its 16 MiB store needs no growth to share.
-- **Its guard.** `tests/test_code_area.py` holds every board that declares
-  an area to `MICROPY_VFS_ROM`; it would count a `code` partition as one.
-
-The table and the store it moves are the owner's (the board is the owner's).
+- **The kernel takes the partition whole** (`moy_code.h`, OR A PARTITION OF
+  ITS OWN): `moy_kvfs.c` maps it beside the store, its offsets run on past
+  the store's blocks (so the walk, the writer and the run are the code
+  above), a new store's LittleFS takes its own partition to the end, and
+  LittleFS never grows into the area (`moy_code_room` refuses). Its
+  20 MiB store needs no growth to share.
+- **The board declares no `code_kib`**: the table's `code` row is its area
+  (`board_config.code_area`, which the OTA layout's stamp and the board's
+  capabilities read). `tests/test_code_area.py` holds such a board to
+  `MICROPY_VFS_ROM`, to no `code_kib`, and to a `code` row inside the window.
+- **The table came by cable, the store re-seeded** (`tools/board_flash.py`
+  erases a moved store's first blocks); what is on its card stays. A console
+  on the older table is offered a cable install.
 
 ## 2. An extent, and the one writer
 
@@ -157,9 +161,8 @@ boot:
   is LittleFS's claim on them. A store that fills grows only up to the
   lowest held extent, so in the worst case (every extent near the boundary
   has run) none of the area goes back to data until the reset: at most the
-  whole `code_kib` past the floor, 512 KiB on the T-Deck and both S3s and
-  256 KiB on the P4s. A write past that answers the store-full notice that a
-  reboot would have room for.
+  whole `code_kib` past the floor (its board.toml's). A write past that
+  answers the store-full notice that a reboot would have room for.
 - **An update of a cart launched since the boot.** The new extent is written
   beside the old, and the old, dropped, stays held: each such update costs
   its cart's extent once more until the reset. When no free run fits the new code, the
@@ -219,8 +222,8 @@ compiled in RAM as it always was; publishing it through the store is what
 compiles it.
 
 **A console that saves its own compiles** (`MOY_CODE_SAVE`, a board's
-`mpconfigboard.h`: the T-Deck's carries it, off; the spike of 2026-12-08,
-its numbers on issue 81)
+`mpconfigboard.h`: on for every console board, owner 2026-12-09; the
+headless Zeros carry none; its numbers on issue 81)
 compiles a source cart that has run once as it stands (a playtest the Editor
 starts never saves, so the dev loop burns no extent: `Player._saves_now`),
 the Player's native rewrite as it always does, and saves the result as the
@@ -250,6 +253,14 @@ cart's version. Stock ROMFS is one immutable image in a partition named
 `romfs`, which cannot take a cart's install or removal on its own; each extent
 is its own image instead, which `vfs.VfsRom` mounts from any buffer.
 
+**No step holds a cart's code whole in the heap.** The install lays the
+image's records between the files' bytes and the one writer reads each file
+a piece at a time (`moy_code.put_file`'s pieces), and a console's save
+writes the module into its file as the saver makes it (`moy_code.compile`
+into a stream). A buffer the size of the code is a block the gc heap must
+find whole, and on a fragmented heap one it could not place added an area
+that a later long-lived object kept (issue 81).
+
 **How it runs.** The Player hands a compiled cart to `code_area.run`, which
 finds its extent (writing it first where it is missing), pins it, opens
 `main.mpy` in the extent's image and runs it with the cart's namespace as its
@@ -269,30 +280,57 @@ reads main; the run's end takes the folder off the path, forgets every module
 imported from it and unmounts the image (`code_area.Running.release`). Run
 from RAM, the cart's own `lib/` is the path, by the same rule.
 
-**Machine code in an `.mpy` is copied, never run in place.** Bytecode costs
-a compute-bound game the auto-native speed its source run has
-(`@micropython.native`, which the Player applies to a source cart's
-top-level functions), so a game's compiled code is native: mpy-cross
-`-march` for the chip over the same rewrite (the spike of 2026-12-08, its
-numbers on issue 81). The pinned loader (`py/persistentcode.c`) reads only
-bytecode in place (`mp_reader_try_read_rom`). A native function's code is
-read into a buffer and committed by the port (`MP_PLAT_COMMIT_EXEC`): on
-the S3 consoles that is `esp_native_code_commit`, a PSRAM copy run through
-its instruction-bus alias. So a native `.mpy` from the area saves the heap
-its bytecode would take, but not the copy of its machine code. Running it
-in place takes three pieces:
+**Machine code runs where it lies** (owner, 2026-12-09; issue 81 has the
+numbers). Bytecode costs a compute-bound game the auto-native speed its
+source run has (`@micropython.native`, which the Player applies to a source
+cart's top-level functions), so the copy a console saves is native: the
+Player's rewrite, compiled by the board. The loader (`py/persistentcode.c`,
+patched by `tools/patch_native_in_place.py`) offers each native Python
+function whose bytes it reads in place to the board's hook
+(`MP_PLAT_EXEC_ROM`, beside `MOY_CODE_SAVE` in `mpconfigboard.h`), which is
+`moy_code_exec` (`moy_code.h`, MACHINE CODE IN PLACE). It answers an
+execution address only for code 4-byte aligned and whole inside the payload
+of a committed Python extent the boot holds, and the loader then takes no
+buffer and makes no commit:
 
-- the area mapped for instruction fetch, which section 5's C modules need too;
-- a loader patch: a native function with no relocation (`VIPERRELOC` unset,
-  as everything mpy-cross emits is) takes its code from the mapping, turned
-  into its execution address by a port hook, in place of the alloc and commit;
-- each native function's code 4-byte aligned in the image, which the
-  `.mpy` format does not give: a pass in `tools/mpy_cart.py` that lays the
-  module out again.
+- **on an ESP32-S3** the instruction-bus alias of the same flash page. One
+  MMU table serves both buses, so the store's own mapping (section 1) is
+  executable at a fixed offset and no page is mapped for it. The I-cache
+  lines over the function are dropped first: a program or an erase of the
+  flash invalidates only the data bus's.
+- **on a P4** the address itself: one bus, and the boot's PMP layout makes the
+  flash window executable. The loader's assign drops the I-cache lines
+  (`tools/patch_native_code_icache.py`).
 
-Code that needs relocation (a native module MicroPython's linker builds from C)
-would add an install-time relocation into the extent, which is the C
-modules' mechanism. None of this is built.
+The function's prelude is read where it lies on a P4; on an S3 it is still
+copied to the heap (from the data alias), as the stock loader copies it
+because the I-bus faults a byte load: a native call reads it on every call,
+and read from flash it cost the T-Deck frames the copy does not (issue 81).
+Its children table and its function objects take the heap too. Anything
+else is copied as before: a function the hook refuses, viper and inline
+assembler (they may take rodata, BSS or a relocation at load), a copy read
+into RAM (section 4), a host. Code that needs relocation (a native module
+MicroPython's linker builds from C) would add an install-time relocation into
+the extent, which is the C modules' mechanism.
+
+**Alignment** is the writer's: the saver gives each native function's
+leading number 0x80 bytes until its code starts 4-byte aligned in the `.mpy`
+(a padded varuint every loader reads), and `code_area.romfs` starts each
+file's bytes 4-byte aligned in the image, whose payload starts aligned
+(`MOY_CODE_PAYLOAD`). mpy-cross built from the same tree aligns the same way.
+`moy_code.xip()` counts the functions run in place and those copied since the
+boot, and `xip(False)` copies every later load (a measurement's other half).
+
+**What may run there.** The instruction bus fetches only what the one writer
+committed into a Python extent, held until the reset, so the code cannot be
+rewritten under a function that still points at it (section 2). A saved copy
+runs only on the firmware whose tag it carries (above). Python is sealed by
+nothing (`docs/os_2026-11.md` §4): a program that can call `moy_code.put`
+can already run machine code from RAM through any native `.mpy`, so running
+it from the area adds no reach. The executable alias is not new: the S3's
+I-bus already reaches every page the store maps, and the P4's flash window
+was executable. A Lua extent is never answered: its chunks are loaded as Lua,
+under the signing rule (section 5).
 
 ## 4. When the area cannot hold it
 
@@ -385,17 +423,49 @@ costs. A host has no area and runs no compiled Python cart.
   script without one, or one the image's key refuses, is read as its text.
   An image is built with a key by `$MOYBYTE_CODE_LUA_PUB`
   (`tools/board_config.py`).
-- **C modules** (`moy_elf`): relocated once at install against the extent's
-  address on the instruction bus, which needs the area mapped for execution
-  too (64 KB MMU pages over the same physical sectors), and the module stopped
-  and unmapped before its extent is dropped (the pin). The mapping is the
-  one native `.mpy` code needs (section 3); the install-time relocation is
-  theirs alone, and a linked native module's if one ever runs in place.
-- **AOT** (WAMR XIP, #46): the module's text in an extent, run in place. XIP
-  code takes no relocation of its text, so it needs the same mapping and an
-  aligned payload, and nothing of the relocator.
+- **C modules** (`moy_elf`): relocated once at install against the
+  extent's execution address (on the S3 the I-bus alias of the store's
+  mapping, as section 3 runs Python's machine code; on a P4 the mapping
+  itself), and the module stopped before its extent is dropped (the pin).
+  The install-time relocation is theirs alone, and a linked native module's
+  if one ever runs in place.
+- **AOT** (WAMR XIP, #46; owner, 2026-12-04 and 2026-12-09): an extent of
+  kind `MOY_CODE_KIND_AOT` holds one compiled cart's module file whole, its
+  signature trailer included, filed under its folder and file name
+  (`doom.moy/main.esp32s3.f2.aot`, which `code_area.forget` drops with the
+  cart) and the crc32 of its signature. The modules the tools build are XIP
+  (`native/moy_wasm/moy_wasm_key.h`, `xip 1`): every call goes through the
+  module's tables and its text carries no relocation, so the runtime runs it
+  where it lies and nothing of the relocator is needed.
+
+  **The writer commits one only when the compiled tier's admission passes
+  it** (`moy_code_admit_aot`, the module's signature under the image's keys,
+  with no consent), read where it was written: a module is native code
+  trusted by its signature alone, and an image without the tier commits
+  none. An unsigned module (the dev loop's, a cart granted full access)
+  never runs from flash; it is read into PSRAM as every module was.
+
+  **The run.** A session (`native/moy_wasm/modmoy_wasm.c`'s `aot_place`)
+  finds the module's extent by its key and signature, writes it first where
+  it is missing (Get Carts and `pkg install` write it at install,
+  `code_area.install_module`; a full area evicts the oldest extent no run
+  holds, `moy_code_evict`), and takes it through `moy_code_aot`, which
+  answers only for a live AOT extent whose payload the MMU resolves to flash,
+  drops the instruction cache's lines over its execution range (on the S3
+  through the I-bus alias) and holds it until the reset. The session hands
+  the runtime the mapped file; the loader reads it through the data bus and
+  runs the text through the instruction bus, on the S3 at the alias
+  (`os_get_ibus_mirror`), on a P4 at the address. The admission runs again
+  over the bytes in place before the load, as for a file. The loader copies
+  the data segments into the session's pool, so the extent is the only thing
+  the run points into. An XIP module the area does not hold (no area, no
+  room, unsigned, `moy_wasm.area(False)`) runs from its file, read into
+  PSRAM and kept for the run; a module built `xip 0` is relocated into PSRAM
+  as before. The fit checks size each shape (`moy_wasm_footprint.h`,
+  `MOY_WASM_SHAPE_*`): in place, the load holds neither the file nor the
+  text.
 - **The C3 Zero** keeps an area of `code_kib = 256` in its 1,856 KiB store,
-  128 KiB of it the floor (its board.toml says why), which holds its
+  160 KiB of it the floor (its board.toml says why), which holds its
   services' Lua chunks alone: it runs no Python cart, so it builds no
   `MICROPY_VFS_ROM`. The floor holds Moy Mesh's two scripts with their
   images and an update of them (`tests/test_code_area.py`). The area took no

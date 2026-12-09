@@ -8,9 +8,9 @@
 // the store's gate already nests. native/moy_sd names it weak: a board
 // without this panel calls nothing.
 
-#ifndef MOY_LCD_H
-#define MOY_LCD_H
+#ifndef MOY_LCD_GATE_H
+#define MOY_LCD_GATE_H
 
 void moy_lcd_card_gate(int on);
 
-#endif // MOY_LCD_H
+#endif // MOY_LCD_GATE_H

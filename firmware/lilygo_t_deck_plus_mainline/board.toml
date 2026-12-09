@@ -336,9 +336,9 @@ which is what makes pixel parity a fact rather than a hope."""
 # Read by tools/board_flash.py (Phase A of the board-port kit, #202): the
 # facts a cable flash needs, beside the board they describe. The merged image
 # flashes at the S3's bootloader offset 0x0; otadata (0x1d000 on THIS table --
-# the P4's sits at 0xd000, and confusing the two is a one-digit slip someone
-# has already made) is erased first so the bootloader boots ota_0, the slot
-# the flash just wrote, instead of a stale ota_1 left by a prior OTA.
+# the P4s' table puts it there too, at another table offset) is erased first,
+# so the bootloader boots the installer, which gives the boot to the OS the
+# flash just wrote in ota_0 (#111).
 # `before = "usb_reset"`: measured 2026-08-17 -- default_reset write-times-out
 # against a wedged USB-Serial/JTAG node while usb_reset connects, in every
 # state tried.
@@ -358,8 +358,9 @@ before         = "usb_reset"
 # took the image near the floor, and to 7 MiB (owner, 2026-10-26) when the
 # look's steps took it back there: the theme fonts stay in the image, and the
 # vfs (the store's fallback without a card) gives the room. They are 6 MiB
-# since 2026-11-17, when the browser console left the image for its add-on
-# cart (native/moy_net/moy_page.h).
+# from 2026-11-17, when the browser console left the image for its add-on
+# cart (native/moy_net/moy_page.h). The one slot is 8 MiB since 2026-12-09,
+# beside the installer (#111).
 # Floor 0 (owner, 2026-11-07): with no users the slots are still ours to
 # resize, so a growing image costs nothing yet; at the first release the
 # choice is to reject a feature, shrink, or re-cut the slots by cable,
@@ -371,13 +372,39 @@ headroom_floor_kib = 0
 # stops this far short of the "vfs" partition's end, where installed code is
 # written once and run in place; LittleFS grows over the area's free bottom
 # whenever it runs out, so a card-less store still fills the partition. A
-# quarter of this board's 3.6 MiB store.
-code_kib = 1024
-
+# quarter of the 6.375 MiB store the one-slot table leaves (#111), rounded to
+# 256 KiB.
+code_kib = 1536
 # LittleFS never grows into the area's last half megabyte (owner,
 # 2026-12-09): installed code keeps that room however full the store gets,
 # and a store that would need it answers the store-full notice.
 code_floor_kib = 512
+
+[installer]
+# The installer in the factory partition (#111, native/moy_installer): built
+# with this board's image, over its own card bus and panel. `screen` is its
+# text screen's driver: the ST7789 on the spi2 row, which the card and the
+# LoRa radio share; the installer has the bus to itself, brought up once and
+# never torn down, the radio's select parked
+# (native/moy_installer/app/main/screen_lcd.c, THE BUS IS THE INSTALLER'S
+# ALONE). `net` is its network source with no card (`native`: the chip's own
+# radio), the saved networks read from the internal store.
+screen = "st7789"
+net = "native"
+# The installer's partition is written only by a cable: this much of it stays
+# free for what the installer may yet carry (its build's guard,
+# tools/installer_build.py place).
+headroom_floor_kib = 256
+# No erase starts on a cell under this, read on the battery row's ADC as
+# device/battery.py reads it (installer_power.c); on the cable the charger
+# holds the node above it, so only a board on its cell alone refuses. A cell
+# here has about a tenth of its charge left on device/battery.py's resting
+# curve, and an install takes minutes and a percent or two of it; what the
+# floor guards is the voltage: the radio's transmit bursts sag the cell a
+# tenth of a volt or more under the reading, and the 3.3 V rail, then the
+# chip, gives out a few tenths lower, which mid-write would leave the board
+# restarting into the installer on a cell that cannot finish either.
+battery_floor_mv = 3600
 
 [serial]
 # Read by tools/push_cart.py. This board's USB-Serial/JTAG is ON the SoC, which
@@ -645,7 +672,7 @@ why = """
 The native tier (native/moy_elf/README.md): the vendored elf_loader, the
 process model a module runs under and the OS table it calls by ordinal. A
 module's text and data live in PSRAM, loaded when it runs and freed when it
-ends, so what the tier costs at rest is its code in both OTA slots. The tier
+ends, so what the tier costs at rest is its code in the app slot. The tier
 ships on every console board or on none, so this board takes it."""
 
 [[native.shared.take]]

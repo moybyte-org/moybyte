@@ -13,7 +13,8 @@
 //   chrome_notice(title, sub, icon, until_ms),
 //   chrome_toast_arm(head, name, icon, secret, until_ms),
 //   chrome_note(head, name, icon, until_ms): the banners a run the kernel
-//   drives shows over its frames
+//   drives shows over its frames; chrome_note_pressed(): a press on the
+//   notification banner gave the console the frame since it last asked
 
 #include <string.h>
 
@@ -159,3 +160,8 @@ static mp_obj_t ch_note(size_t n, const mp_obj_t *a) {
     return mp_const_none;
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_chrome_note_obj, 4, 4, ch_note);
+
+static mp_obj_t ch_note_pressed(void) {
+    return mp_obj_new_bool(moy_chrome_note_pressed());
+}
+MP_DEFINE_CONST_FUN_OBJ_0(moy_chrome_note_pressed_obj, ch_note_pressed);

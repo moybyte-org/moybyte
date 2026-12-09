@@ -756,17 +756,36 @@ local function answered(frm, request, err)
     mark(request, { state = "failed", why = why })
 end
 
+-- The console's notification of a message heard on thread `key`, from node
+-- `id`: one per thread, each new message replacing its last, its action
+-- the thread's key, which the window's moy_action opens. None without the
+-- notifications permission (moybyte.notify is nil then).
+local noted = {}
+
+local function notify(key, id, payload, where)
+    if moybyte.notify == nil then
+        return
+    end
+    local n = S.nodes[id] or {}
+    local who = n.long or n.short or id
+    noted[key] = moybyte.notify(who .. where, payload, "bubble", { key, "Open" }, 1,
+                                noted[key] or 0)
+end
+
 -- A direct message from node `frm` (pid, flags) under the nodes' keys or a
 -- legacy one under channel `ci`'s, or a channel's text.
 local function text(frm, payload, ci, rssi, snr, dm, pki)
     if not utf8_ok(payload) then
         return
     end
+    local id = node_name(frm)
     if dm then
-        log({ from = node_name(frm), dm = node_name(frm), text = payload, pki = pki,
-              rssi = rssi, snr = snr })
+        log({ from = id, dm = id, text = payload, pki = pki, rssi = rssi, snr = snr })
+        notify(id, id, payload, "")
     else
-        log({ from = node_name(frm), ch = ci, text = payload, rssi = rssi, snr = snr })
+        log({ from = id, ch = ci, text = payload, rssi = rssi, snr = snr })
+        local c = S.chans[ci + 1]
+        notify("ch" .. ci, id, payload, " on " .. (c and c.name or "a channel"))
     end
 end
 

@@ -73,7 +73,7 @@ BLOCK = 4096                    # moy_kvfs.c's block size, and the flash's secto
 READ = PROG = LOOKAHEAD = 32    # moy_kvfs.c's KV_READ, KV_PROG, KV_LOOKAHEAD
 CACHE = 128                     # its KV_CACHE
 CYCLES = 100
-TABLE_AT = 0x8000               # CONFIG_PARTITION_TABLE_OFFSET on every board
+TABLE_ATS = (0x8000, 0x10000)   # CONFIG_PARTITION_TABLE_OFFSET's (board_flash.PT_OFFSETS)
 STORE_LABEL = "vfs"
 CARTS = "/moy/carts"            # the internal store's carts folder on every board
 INSTALL = "_install"
@@ -87,9 +87,11 @@ class ImageError(Exception):
 def partitions(merged, offset):
     """[(label, type, subtype, offset, size)] of the table in `merged` (the
     bytes written at flash `offset`)."""
-    at = TABLE_AT - offset
+    ats = [t - offset for t in TABLE_ATS
+           if t >= offset and merged[t - offset:t - offset + 2] == b"\xaa\x50"]
+    at = ats[0] if ats else 0
     out = []
-    for i in range(at, at + 0xC00, 32):
+    for i in range(at, at + 0xC00 if ats else 0, 32):
         magic = struct.unpack_from("<H", merged, i)[0]
         if magic != 0x50AA:
             break
@@ -97,7 +99,7 @@ def partitions(merged, offset):
         label = merged[i + 12:i + 28].split(b"\0", 1)[0].decode()
         out.append((label, kind, sub, off, size))
     if not out:
-        raise ImageError("no partition table at 0x%x" % TABLE_AT)
+        raise ImageError("no partition table at %s" % " or ".join("0x%x" % t for t in TABLE_ATS))
     return out
 
 
@@ -201,6 +203,30 @@ def lfs_blocks(blocks, code_kib):
     all but the code area's first room, moy_kvfs.c's kv_first."""
     code = code_kib // 4
     return blocks - code if code and code * 2 < blocks else blocks
+
+
+_SUPER = struct.Struct("<6I")   # littlefs's inline superblock: version, block size,
+                                # block count, name max, file max, attr max
+
+
+def superblock_count(head):
+    """The block count a store's superblock says, from the store's first two
+    blocks (`head`, its metadata pair), or None where neither holds one (an
+    erased store, or none of ours). Of the pair the block with the later
+    revision is current, and in a block the last superblock written: a grow
+    (lfs_fs_grow) appends a new one."""
+    best = None
+    for b in range(min(len(head) // BLOCK, 2)):
+        block = head[b * BLOCK:(b + 1) * BLOCK]
+        rev = struct.unpack_from("<I", block)[0]
+        count = None
+        for at in range(4, BLOCK - _SUPER.size + 1):
+            version, size, n, _name, _file, _attr = _SUPER.unpack_from(block, at)
+            if version >> 16 == 2 and size == BLOCK and 0 < n < 1 << 24:
+                count = n
+        if count is not None and (best is None or (rev - best[0]) & 0x80000000 == 0):
+            best = (rev, count)
+    return best[1] if best else None
 
 
 def install_image(merged, offset, pack, carts=None, code_kib=0):
