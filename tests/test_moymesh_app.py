@@ -1369,6 +1369,34 @@ def test_a_heard_message_counts_unread_until_its_thread_opens(window):
     assert window.get("__R") >= 1, "heard while the home is on top: unread"
 
 
+def test_opening_a_message_s_notification_shows_its_thread(window):
+    """The service's notification of a heard message carries its thread's
+    key; opened, the console brings the window forward and its moy_action
+    shows that thread."""
+    from runtime import notifications
+    now = _now()
+    window.state(log=_chat(now), nodes=_nodes(now))
+    window.go()
+    assert window.where()[0] == "home"
+    _hear(window.drv, _node_packet(b"open me", int(ANA[1:], 16), 302))
+    window.frames()
+    n = notifications.NOTES.list[0]
+    assert n.body == "open me" and n.actions == (("ch0", "Open"),)
+    assert notifications.NOTES.act(n.id)
+    window.frames()
+    assert window.where()[:2] == ("thread", "ch0")
+    # with the window closed, the same opens it on the thread
+    ws, drv = window.ws, window.drv
+    ws.home.go_home()
+    _frames(drv)
+    _hear(drv, _node_packet(b"and me", int(ANA[1:], 16), 303))
+    n = notifications.NOTES.list[0]
+    assert notifications.NOTES.act(n.id) and ws.run.player is not None
+    again = _Mesh(ws, ws.run.player, drv)
+    again.frames()
+    assert again.where()[:2] == ("thread", "ch0")
+
+
 def test_a_draft_is_sent_by_enter_and_by_the_send_key(window):
     now = _now()
     window.state(log=_chat(now), nodes=_nodes(now))

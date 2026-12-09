@@ -757,8 +757,9 @@ local function answered(frm, request, err)
 end
 
 -- The console's notification of a message heard on thread `key`, from node
--- `id`: one per thread, each new message replacing its last. None without
--- the notifications permission (moybyte.notify is nil then).
+-- `id`: one per thread, each new message replacing its last, its action
+-- the thread's key, which the window's moy_action opens. None without the
+-- notifications permission (moybyte.notify is nil then).
 local noted = {}
 
 local function notify(key, id, payload, where)
@@ -767,7 +768,7 @@ local function notify(key, id, payload, where)
     end
     local n = S.nodes[id] or {}
     local who = n.long or n.short or id
-    noted[key] = moybyte.notify(who .. where, payload, "bubble", { "default", "Open" }, 1,
+    noted[key] = moybyte.notify(who .. where, payload, "bubble", { key, "Open" }, 1,
                                 noted[key] or 0)
 end
 
