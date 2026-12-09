@@ -4,5 +4,20 @@
     "host": "elf_binding",
     "registered": false,
     "structs": ["moy_os_info_t", "moy_os_fault_t", "moy_os_stats_t"]
+  },
+  "moy_xip": {
+    "about": "a C module run in place from the code area, its data reached through s11 (moy_xip.h)",
+    "host": null,
+    "rows": [
+      {"py": "start(at)", "hand": true,
+       "doc": "the handle of the admitted module at the code area's extent at: its block filled, its initializers and entry run"},
+      {"py": "main(h, args)", "hand": true,
+       "doc": "(status, output) of the module's main over a list of str arguments"},
+      {"py": "stop(h)", "hand": true},
+      {"py": "info(h)", "hand": true,
+       "doc": "(exec, data, block, bytes, got, s11, start_us, admit_us)"},
+      {"py": "block(h)", "hand": true,
+       "doc": "the module's RAM block, [GOT | data | bss], as bytes"}
+    ]
   }
 }

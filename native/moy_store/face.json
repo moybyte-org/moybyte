@@ -168,6 +168,7 @@
       {"py": "PYTHON", "hand": true},
       {"py": "LUA", "hand": true},
       {"py": "AOT", "hand": true},
+      {"py": "ELF", "hand": true},
       {"py": "evict()", "hand": true},
       {"py": "put_file(kind, key, sig, path, after=())", "hand": true,
        "doc": "a new extent written from the file at path, or from a list of pieces laid end to end, each a path or bytes; a Lua chunk's image built after those of the extents after names"},

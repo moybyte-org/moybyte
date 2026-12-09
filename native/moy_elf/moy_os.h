@@ -75,7 +75,7 @@
 #include <stdint.h>
 
 // A process's app run is moy_app's (native/moy_app/moy_app_run.h). An image
-// without native/moy_app (the C3 Zero) serves no app calls (MOY_OS_APP 0: each
+// without native/moy_app serves no app calls (MOY_OS_APP 0: each
 // answers ENOSYS) and keeps the run's shape alone, a run that is never live.
 #if defined(__has_include)
 #if __has_include("moy_app_run.h")

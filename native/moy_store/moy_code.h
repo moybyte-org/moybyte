@@ -82,10 +82,15 @@
 // compiled tier's is one signed module file whole (native/moy_wasm/README.md,
 // "Provenance"): the writer commits it only when the tier's own admission
 // passes it, read where it was written, with no consent (moy_code_admit_aot),
-// since a module is native code trusted by its signature alone.
+// since a module is native code trusted by its signature alone. A C module's
+// (native/moy_elf/moy_xip.h) is one signed module file whole, committed only
+// when the native tier's admission passes it the same way
+// (moy_code_admit_elf): its signature with no consent, the loader's verdict
+// and its in-place table.
 #define MOY_CODE_KIND_PYTHON 1u
 #define MOY_CODE_KIND_LUA 2u
 #define MOY_CODE_KIND_AOT 3u
+#define MOY_CODE_KIND_ELF 4u
 #define MOY_CODE_SIG_N 64u                 // an Ed25519 signature's bytes
 
 typedef struct {
@@ -185,6 +190,22 @@ bool moy_code_admit_aot(const uint8_t *p, size_t n);
 // data bus's: the S3's runtime fetches through its I-bus alias itself
 // (WAMR's os_get_ibus_mirror), a P4 at the address.
 bool moy_code_aot(uint32_t at, const uint8_t **p, size_t *n);
+
+// The native tier's admission of a C module's payload `p..p+n`
+// (native/moy_elf/modmoy_xip.c): true when its signature verifies under the
+// image's keys, with no consent, and it passes the loader's verdict and has
+// an in-place table. Weak: an image without the tier commits no ELF extent.
+bool moy_code_admit_elf(const uint8_t *p, size_t n);
+
+// A C MODULE IN PLACE. A live ELF extent's module file where it lies (the
+// data bus's address), held until the reset, and `*exec` the address its
+// first byte executes at, the instruction cache's lines over it dropped: on
+// an ESP32-C3 or S3 the instruction bus's alias of the same flash page, on a
+// P4 the address itself, and 0 on a host, which executes nothing (its bytes
+// are still answered, for the start's table to be filled and read). False
+// for any other extent, for a payload the MMU does not resolve to flash, and
+// when the boot's holds are full.
+bool moy_code_elf(uint32_t at, const uint8_t **p, size_t *n, uintptr_t *exec);
 
 // The extent at `at` dropped (0), or a negative errno.
 int moy_code_drop(uint32_t at);
