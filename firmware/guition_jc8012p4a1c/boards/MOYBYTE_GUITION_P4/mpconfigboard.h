@@ -214,4 +214,7 @@
 #endif
 #if MOY_CODE_SAVE
 #define MICROPY_PERSISTENT_CODE_SAVE        (1)
+// The copy's machine code runs where it lies in the code area (moy_code_exec;
+// the T-Deck's mpconfigboard.h).
+#define MP_PLAT_EXEC_ROM                    moy_code_exec
 #endif

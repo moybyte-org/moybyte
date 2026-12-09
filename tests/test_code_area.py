@@ -920,3 +920,150 @@ def test_a_source_saves_its_copy_on_its_second_launch_as_it_stands(tmp_path, mon
     pl._playtest = True
     assert not pl._saves_now(cart, "a = 2\n")
     assert ws.system.dirty()                    # the count rides the launch's rows
+
+
+# -- machine code in place (tools/patch_native_in_place.py) -----------------------
+
+NATIVE = '''
+@micropython.native
+def f(a, b):
+    return a * b + 1
+
+@micropython.native
+def g(n):
+    t = 0
+    for i in range(n):
+        t += f(i, 3)
+    return t
+
+class C:
+    @micropython.native
+    def m(self, k):
+        return g(k) + len("in place")
+
+ans = C().m(7) + add
+'''
+
+
+def _native_mpy(tmp_path, arch):
+    if not MPY_CROSS.exists():
+        pytest.fail("no mpy-cross: make unix-micropython")
+    p = tmp_path / "n.py"
+    p.write_text(NATIVE)
+    out = tmp_path / ("n_%s.mpy" % arch)
+    subprocess.run([str(MPY_CROSS), "-march=" + arch, "-s", "<cart>", "-o", str(out), str(p)],
+                   check=True)
+    return out.read_bytes()
+
+
+def _code_starts(mpy):
+    """(kind, offset) of each function's code in an `.mpy`, outermost first:
+    kind 0 bytecode, 1 native Python, 2 viper, 3 inline assembler."""
+    at = [4]
+
+    def uint():
+        v = 0
+        while True:
+            c = mpy[at[0]]
+            at[0] += 1
+            v = v << 7 | c & 0x7F
+            if not c & 0x80:
+                return v
+
+    def obj():
+        t = mpy[at[0]]
+        at[0] += 1
+        if t <= 4:                      # the function table, None, False, True, ...
+            return
+        n = uint()
+        if t == 10:                     # a tuple
+            for _ in range(n):
+                obj()
+        else:                           # str and bytes carry their NUL
+            at[0] += n + (1 if t in (5, 6) else 0)
+
+    out = []
+
+    def raw():
+        kl = uint()
+        kind = kl & 3
+        out.append((kind, at[0]))
+        at[0] += kl >> 3
+        if kind == 1:
+            uint()                      # the prelude's offset
+        elif kind:
+            uint()
+            if kind == 3:
+                uint()
+                uint()
+        if kl & 4:
+            for _ in range(uint()):
+                raw()
+
+    assert mpy[0] == ord("M")
+    if mpy[2] & 0x40:
+        uint()                          # the arch flags
+    n_qstr, n_obj = uint(), uint()
+    for _ in range(n_qstr):
+        q = uint()
+        if not q & 1:
+            at[0] += (q >> 1) + 1
+    for _ in range(n_obj):
+        obj()
+    raw()
+    return out
+
+
+@pytest.mark.parametrize("arch", ["xtensawin", "rv32imc", "x86"])
+def test_the_saver_starts_every_native_functions_code_four_byte_aligned(tmp_path, arch):
+    """Machine code wants its first byte aligned (Xtensa's L32R finds its
+    literals from an aligned PC, and the first word is read as data); the
+    saver pads each native function's length with 0x80 bytes until it is,
+    and the `.mpy` stays one every loader reads."""
+    starts = _code_starts(_native_mpy(tmp_path, arch))
+    native = [o for k, o in starts if k == 1]
+    assert len(native) >= 3
+    assert [o % 4 for o in native] == [0] * len(native)
+
+
+def test_romfs_starts_every_files_bytes_four_byte_aligned():
+    """A file's bytes start aligned in the image, so code aligned within its
+    `.mpy` lies aligned in the extent (its payload starts aligned)."""
+    from runtime import code_area
+    files = [("main.mpy", b"\x01main" * 7), ("a", b"\x02a"),
+             ("lib/x.mpy", b"\x03x" * 300), ("lib/yy.mpy", b"\x04yy" * 51),
+             ("b" * 40, b"\x05b" * 3)]
+    img = code_area.romfs(files)
+    assert len(img) % 2 == 0
+    for _name, data in files:
+        assert img.index(data) % 4 == 0
+
+
+def test_a_native_module_in_the_area_runs_and_the_host_copies_its_code(tmp_path):
+    """The loader offers each native function's mapped bytes to the board
+    (moy_code_exec); a host executes nothing in place, so every one is
+    copied and the module runs as from RAM, nested lib modules alike."""
+    mpy = tmp_path / "n.mpy"
+    mpy.write_bytes(_native_mpy(tmp_path, "x86"))
+    out = _run(tmp_path, '''
+import moy_store, moy_code, vfs
+import code_area
+data = open(%r, "rb").read()
+moy_store.kvol_load(None, 4000)
+at = moy_code.put(moy_code.PYTHON, "n", 1, code_area.romfs([("main.mpy", data)]))
+moy_code.pin(at, True)
+x0 = moy_code.xip()
+g = {"add": 100}
+print("AREA", moy_code.run(vfs.VfsRom(moy_code.view(at)).open("main.mpy", "rb"), g), g["ans"])
+x1 = moy_code.xip()
+print("XIP", x1[0] - x0[0], x1[2] - x0[2])
+g = {"add": 1}
+print("RAM", moy_code.run(data, g), g["ans"])
+print("XIP2", moy_code.xip()[2] - x1[2])
+''' % str(mpy))
+    got = dict(ln.split(" ", 1) for ln in out)
+    want = sum(i * 3 + 1 for i in range(7)) + len("in place")
+    assert got["AREA"] == "True %d" % (want + 100)
+    assert got["RAM"] == "False %d" % (want + 1)
+    assert got["XIP"] == "0 3"                  # offered, and copied: a host runs none in place
+    assert got["XIP2"] == "0"                   # bytes read into RAM are never offered

@@ -263,30 +263,57 @@ reads main; the run's end takes the folder off the path, forgets every module
 imported from it and unmounts the image (`code_area.Running.release`). Run
 from RAM, the cart's own `lib/` is the path, by the same rule.
 
-**Machine code in an `.mpy` is copied, never run in place.** Bytecode costs
-a compute-bound game the auto-native speed its source run has
-(`@micropython.native`, which the Player applies to a source cart's
-top-level functions), so a game's compiled code is native: mpy-cross
-`-march` for the chip over the same rewrite (the spike of 2026-12-08, its
-numbers on issue 81). The pinned loader (`py/persistentcode.c`) reads only
-bytecode in place (`mp_reader_try_read_rom`). A native function's code is
-read into a buffer and committed by the port (`MP_PLAT_COMMIT_EXEC`): on
-the S3 consoles that is `esp_native_code_commit`, a PSRAM copy run through
-its instruction-bus alias. So a native `.mpy` from the area saves the heap
-its bytecode would take, but not the copy of its machine code. Running it
-in place takes three pieces:
+**Machine code runs where it lies** (owner, 2026-12-09; issue 81 has the
+numbers). Bytecode costs a compute-bound game the auto-native speed its
+source run has (`@micropython.native`, which the Player applies to a source
+cart's top-level functions), so the copy a console saves is native: the
+Player's rewrite, compiled by the board. The loader (`py/persistentcode.c`,
+patched by `tools/patch_native_in_place.py`) offers each native Python
+function whose bytes it reads in place to the board's hook
+(`MP_PLAT_EXEC_ROM`, beside `MOY_CODE_SAVE` in `mpconfigboard.h`), which is
+`moy_code_exec` (`moy_code.h`, MACHINE CODE IN PLACE). It answers an
+execution address only for code 4-byte aligned and whole inside the payload
+of a committed Python extent the boot holds, and the loader then takes no
+buffer and makes no commit:
 
-- the area mapped for instruction fetch, which section 5's C modules need too;
-- a loader patch: a native function with no relocation (`VIPERRELOC` unset,
-  as everything mpy-cross emits is) takes its code from the mapping, turned
-  into its execution address by a port hook, in place of the alloc and commit;
-- each native function's code 4-byte aligned in the image, which the
-  `.mpy` format does not give: a pass in `tools/mpy_cart.py` that lays the
-  module out again.
+- **on an ESP32-S3** the instruction-bus alias of the same flash page. One
+  MMU table serves both buses, so the store's own mapping (section 1) is
+  executable at a fixed offset and no page is mapped for it. The I-cache
+  lines over the function are dropped first: a program or an erase of the
+  flash invalidates only the data bus's.
+- **on a P4** the address itself: one bus, and the boot's PMP layout makes the
+  flash window executable. The loader's assign drops the I-cache lines
+  (`tools/patch_native_code_icache.py`).
 
-Code that needs relocation (a native module MicroPython's linker builds from C)
-would add an install-time relocation into the extent, which is the C
-modules' mechanism. None of this is built.
+The function's prelude is read where it lies on a P4; on an S3 it is still
+copied to the heap (from the data alias), as the stock loader copies it
+because the I-bus faults a byte load: a native call reads it on every call,
+and read from flash it cost the T-Deck frames the copy does not (issue 81).
+Its children table and its function objects take the heap too. Anything
+else is copied as before: a function the hook refuses, viper and inline
+assembler (they may take rodata, BSS or a relocation at load), a copy read
+into RAM (section 4), a host. Code that needs relocation (a native module
+MicroPython's linker builds from C) would add an install-time relocation into
+the extent, which is the C modules' mechanism.
+
+**Alignment** is the writer's: the saver gives each native function's
+leading number 0x80 bytes until its code starts 4-byte aligned in the `.mpy`
+(a padded varuint every loader reads), and `code_area.romfs` starts each
+file's bytes 4-byte aligned in the image, whose payload starts aligned
+(`MOY_CODE_PAYLOAD`). mpy-cross built from the same tree aligns the same way.
+`moy_code.xip()` counts the functions run in place and those copied since the
+boot, and `xip(False)` copies every later load (a measurement's other half).
+
+**What may run there.** The instruction bus fetches only what the one writer
+committed into a Python extent, held until the reset, so the code cannot be
+rewritten under a function that still points at it (section 2). A saved copy
+runs only on the firmware whose tag it carries (above). Python is sealed by
+nothing (`docs/os_2026-11.md` §4): a program that can call `moy_code.put`
+can already run machine code from RAM through any native `.mpy`, so running
+it from the area adds no reach. The executable alias is not new: the S3's
+I-bus already reaches every page the store maps, and the P4's flash window
+was executable. A Lua extent is never answered: its chunks are loaded as Lua,
+under the signing rule (section 5).
 
 ## 4. When the area cannot hold it
 
@@ -328,14 +355,14 @@ costs. A host has no area and runs no compiled Python cart.
   chunk stays mode `t`. Which cart's run hands it an offset, and from which
   file the install writes the extent, follow the release's format for a
   compiled Lua cart.
-- **C modules** (`moy_elf`): relocated once at install against the extent's
-  address on the instruction bus, which needs the area mapped for execution
-  too (64 KB MMU pages over the same physical sectors), and the module stopped
-  and unmapped before its extent is dropped (the pin). The mapping is the
-  one native `.mpy` code needs (section 3); the install-time relocation is
-  theirs alone, and a linked native module's if one ever runs in place.
+- **C modules** (`moy_elf`): relocated once at install against the
+  extent's execution address (on the S3 the I-bus alias of the store's
+  mapping, as section 3 runs Python's machine code; on a P4 the mapping
+  itself), and the module stopped before its extent is dropped (the pin).
+  The install-time relocation is theirs alone, and a linked native module's
+  if one ever runs in place.
 - **AOT** (WAMR XIP, #46): the module's text in an extent, run in place. XIP
-  code takes no relocation of its text, so it needs the same mapping and an
-  aligned payload, and nothing of the relocator.
+  code takes no relocation of its text, so it needs only section 3's
+  execution address and an aligned payload, and nothing of the relocator.
 - **The C3's own table** is Jovan's work (`c3-svc`); the area's mechanism
   takes no table change, so it reaches the C3 with its store.

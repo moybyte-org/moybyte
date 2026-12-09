@@ -429,6 +429,93 @@ bool moy_code_mapped(const void *p, size_t n) {
     return b >= at_map(&a, a.lo) && b + n <= at_map(&a, a.hi);
 }
 
+// -- machine code in place --------------------------------------------------------
+
+// What the loader ran in place since the boot, and what it copied: xip().
+static uint32_t s_xip_n, s_xip_bytes, s_xip_copied;
+static uintptr_t s_xip_lo, s_xip_hi;       // the execution addresses answered
+static bool s_xip_off;                      // xip(False): every function copied
+
+// Whether `p..p+n` lies inside the payload of a committed Python extent the
+// boot holds.
+static bool held_python(const uint8_t *p, size_t n) {
+    area_t a;
+    if (!area_of(&a) || !moy_code_mapped(p, n)) {
+        return false;
+    }
+    uint32_t off = (uint32_t)(p - a.base) + a.org;
+    for (int i = 0; i < MOY_CODE_HELD; i++) {
+        uint32_t at = s_held[i];
+        if (at == 0u || at < a.lo || at >= a.hi || off < at + MOY_CODE_PAYLOAD) {
+            continue;
+        }
+        const moy_code_head_t *h = head_at(&a, at);
+        if (h != NULL && h->kind == MOY_CODE_KIND_PYTHON
+            && word_at(&a, at + MOY_CODE_COMMIT_AT) == MOY_CODE_COMMITTED
+            && off + n <= at + MOY_CODE_PAYLOAD + h->size) {
+            return true;
+        }
+    }
+    return false;
+}
+
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
+#include "esp_cache.h"
+#include "esp_mmu_map.h"
+#include "soc/ext_mem_defs.h"
+#endif
+
+// Whether both ends of `x..x+n` resolve to the same flash pages as `d..d+n`.
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
+static bool same_flash(uintptr_t d, uintptr_t x, size_t n) {
+    size_t ends[2] = {0, n - 1};
+    for (int k = 0; k < 2; k++) {
+        esp_paddr_t pd, px;
+        mmu_target_t td, tx;
+        if (esp_mmu_vaddr_to_paddr((void *)(d + ends[k]), &pd, &td) != ESP_OK
+            || esp_mmu_vaddr_to_paddr((void *)(x + ends[k]), &px, &tx) != ESP_OK
+            || pd != px || td != tx || td != MMU_TARGET_FLASH0) {
+            return false;
+        }
+    }
+    return true;
+}
+#endif
+
+const void *moy_code_exec(const void *code, size_t n) {
+    uintptr_t d = (uintptr_t)code, x = 0;
+    moy_store_lock();
+    bool ok = !s_xip_off && n > 0 && (d & 3u) == 0 && held_python(code, n);
+    moy_store_unlock();
+    #if defined(CONFIG_IDF_TARGET_ESP32S3)
+    if (ok && d >= SOC_DRAM0_CACHE_ADDRESS_LOW && d + n <= SOC_DRAM0_CACHE_ADDRESS_HIGH) {
+        x = d - SOC_DRAM0_CACHE_ADDRESS_LOW + SOC_IRAM0_CACHE_ADDRESS_LOW;
+        const uintptr_t line = CONFIG_ESP32S3_INSTRUCTION_CACHE_LINE_SIZE;
+        uintptr_t lo = x & ~(line - 1), hi = (x + n + line - 1) & ~(line - 1);
+        if (!same_flash(d, x, n)
+            || esp_cache_msync((void *)lo, hi - lo,
+                               ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_TYPE_INST) != ESP_OK) {
+            x = 0;
+        }
+    }
+    #elif defined(CONFIG_IDF_TARGET_ESP32P4)
+    if (ok && same_flash(d, d, n)) {
+        x = d;
+    }
+    #else
+    (void)ok;                               // a host: nothing runs in place
+    #endif
+    if (x == 0) {
+        s_xip_copied++;
+        return NULL;
+    }
+    s_xip_n++;
+    s_xip_bytes += (uint32_t)n;
+    s_xip_lo = s_xip_lo == 0 || x < s_xip_lo ? x : s_xip_lo;
+    s_xip_hi = x + n > s_xip_hi ? x + n : s_xip_hi;
+    return (const void *)x;
+}
+
 // -- LittleFS's side ------------------------------------------------------------
 
 uint32_t moy_code_size_blocks(lfs2_t *l) {
@@ -683,6 +770,24 @@ static mp_obj_t mod_run(mp_obj_t mpy, mp_obj_t globals) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_run_obj, mod_run);
 
+// xip([on]) -> (functions, bytes, copied, lo, hi): the native functions whose
+// code the loader ran in place since the boot (moy_code_exec), their code's
+// bytes, the functions offered and copied instead, and the lowest and highest
+// execution address answered (0 when none). `on` False copies every function
+// loaded after it, as a port without the hook does: an A/B's other half.
+static mp_obj_t mod_xip(size_t n_args, const mp_obj_t *args) {
+    if (n_args > 0) {
+        s_xip_off = !mp_obj_is_true(args[0]);
+    }
+    mp_obj_t t[5] = {
+        mp_obj_new_int_from_uint(s_xip_n), mp_obj_new_int_from_uint(s_xip_bytes),
+        mp_obj_new_int_from_uint(s_xip_copied), mp_obj_new_int_from_uint(s_xip_lo),
+        mp_obj_new_int_from_uint(s_xip_hi),
+    };
+    return mp_obj_new_tuple(5, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_xip_obj, 0, 1, mod_xip);
+
 #if MICROPY_PERSISTENT_CODE_SAVE && MICROPY_ENABLE_COMPILER
 #include "py/compile.h"
 #include "py/lexer.h"
@@ -762,6 +867,7 @@ static const mp_rom_map_elem_t moy_code_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_pin), MP_ROM_PTR(&mod_pin_obj)},
     {MP_ROM_QSTR(MP_QSTR_view), MP_ROM_PTR(&mod_view_obj)},
     {MP_ROM_QSTR(MP_QSTR_run), MP_ROM_PTR(&mod_run_obj)},
+    {MP_ROM_QSTR(MP_QSTR_xip), MP_ROM_PTR(&mod_xip_obj)},
     #if MICROPY_PERSISTENT_CODE_SAVE && MICROPY_ENABLE_COMPILER
     {MP_ROM_QSTR(MP_QSTR_compile), MP_ROM_PTR(&mod_compile_obj)},
     {MP_ROM_QSTR(MP_QSTR_build), MP_ROM_PTR(&mod_build_obj)},

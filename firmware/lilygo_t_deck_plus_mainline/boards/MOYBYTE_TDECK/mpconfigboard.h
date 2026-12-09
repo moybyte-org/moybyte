@@ -125,6 +125,10 @@
 #endif
 #if MOY_CODE_SAVE
 #define MICROPY_PERSISTENT_CODE_SAVE        (1)
+// The copy's machine code runs where it lies in the code area: the loader
+// offers each native function's mapped bytes to moy_code_exec (moy_code.h,
+// tools/patch_native_in_place.py), which answers the I-bus alias.
+#define MP_PLAT_EXEC_ROM                    moy_code_exec
 #endif
 
 // The map-lookup cache, 128 -> 512 slots (384 bytes of .bss). One shared

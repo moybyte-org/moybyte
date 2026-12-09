@@ -112,6 +112,8 @@ moybyte_patch_native_code_icache
 moybyte_patch_native_lines
 # The save fields on RAM-compiled code alone (MOY_CODE_SAVE, #81 spike).
 moybyte_patch_code_save
+# A saved copy's machine code runs in place from the code area (#81).
+moybyte_patch_native_in_place
 
 # 2e) REPR_C -- applied 2026-08-24, and NOT for the S3's reason. This stood as
 #     "DECLINED, an open question" for a week because the only argument was

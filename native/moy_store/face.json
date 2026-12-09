@@ -163,6 +163,8 @@
       {"py": "pin(at, on)", "hand": true},
       {"py": "view(at)", "hand": true},
       {"py": "run(mpy, globals)", "hand": true},
+      {"py": "xip(on=None)", "hand": true,
+       "doc": "native functions run in place since the boot, their bytes, those copied, the lowest and highest address; False copies every later one"},
       {"py": "PYTHON", "hand": true},
       {"py": "LUA", "hand": true},
       {"py": "put_file(kind, key, sig, path)", "hand": true},

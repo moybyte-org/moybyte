@@ -407,6 +407,15 @@ moybyte_patch_code_save() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_code_save.py" "${MPY_DIR}" || exit 1
 }
 
+# A native function's code in the code area runs where it lies (the board's
+# MP_PLAT_EXEC_ROM, moy_code_exec), and the saver starts each one's code
+# 4-byte aligned. tools/patch_native_in_place.py is the patch and why;
+# all-or-nothing, idempotent. The boards that save their compiles take it.
+moybyte_patch_native_in_place() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_native_in_place.py" "${MPY_DIR}" || exit 1
+}
+
 # A P4's I-caches let go of each new native function's range before it runs:
 # the code runs from the gc block the emitter assembled it in, which other
 # code may have run from. tools/patch_native_code_icache.py is the patch and

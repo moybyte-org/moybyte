@@ -146,6 +146,21 @@ void moy_code_reset(void);
 // Whether `p..p+n` lies inside the area's mapping: the bytes stay put.
 bool moy_code_mapped(const void *p, size_t n);
 
+// MACHINE CODE IN PLACE. MicroPython's loader offers each native Python
+// function whose bytes it reads in place (MP_PLAT_EXEC_ROM, a board's
+// mpconfigboard.h; tools/patch_native_in_place.py) here: the address its code
+// executes at, or NULL for the loader to copy it into executable RAM as it
+// does any other. It answers an address only for code `code..code+n` that
+// is 4-byte aligned and whole inside the payload of a committed Python extent
+// the boot holds (a running cart's pin holds it until the reset) and that the
+// MMU resolves to flash, so the instruction bus runs only what the one writer
+// put down. On an ESP32-S3 the address is the I-bus alias of the same flash
+// page (one MMU table serves both buses: no page is mapped for it), its
+// I-cache lines dropped first; on a P4 it is the address itself (one bus;
+// the loader's assign drops the I-cache lines, tools/patch_native_code_icache.py);
+// a host executes nothing in place.
+const void *moy_code_exec(const void *code, size_t n);
+
 #if MOY_CODE_AREA
 // The kernel volume's blocks LittleFS may still take: its own free ones plus
 // the area's that no live or held extent holds. `used` is lfs2_fs_size's.

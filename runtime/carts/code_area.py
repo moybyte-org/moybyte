@@ -69,21 +69,29 @@ LIB = "lib"                         # a cart's modules: lib/*.mpy
 MPY_MAX = 512 * 1024                # the most a cart's main may read into RAM
 
 
-def _uint(v):
+def _uint(v, width=1):
+    """`v` as a varuint of at least `width` bytes: leading 0x80 bytes read as
+    nothing, so a record's length can take a fixed room."""
     out = [v & 0x7F]
     v >>= 7
     while v:
         out.append(0x80 | (v & 0x7F))
         v >>= 7
+    while len(out) < width:
+        out.append(0x80)
     out.reverse()
     return bytes(out)
 
 
-def _record(kind, payload):
-    return _uint(kind) + _uint(len(payload)) + payload
+LEN = 4                             # a record's length: a fixed room, up to 256 MiB
 
 
-def _records(files):
+def _records(files, at):
+    """`files` as ROMFS records, the first at image offset `at`. Each file's
+    bytes start 4-byte aligned in the image (its data record's length takes
+    the room that puts them there), so the machine code a saved `.mpy`
+    aligns within itself (tools/patch_native_in_place.py) lies aligned in
+    the extent, whose payload starts aligned (MOY_CODE_PAYLOAD)."""
     body = bytearray()
     dirs = []
     for name, data in files:
@@ -93,25 +101,29 @@ def _records(files):
                 dirs.append(top)
             continue
         n = name.encode()
-        body += _record(5, _uint(len(n)) + n + _record(2, bytes(data)))
+        head = _uint(len(n)) + n + b"\x02"
+        start = at + len(body) + 1 + LEN + len(head)
+        inner = head + _uint(len(data), LEN + (-(start + LEN)) % 4) + bytes(data)
+        body += b"\x05" + _uint(len(inner), LEN) + inner
     for top in dirs:
         inner = [(n[len(top) + 1:], d) for n, d in files if n.startswith(top + "/")]
         n = top.encode()
-        body += _record(4, _uint(len(n)) + n + _records(inner))
+        head = _uint(len(n)) + n
+        sub = _records(inner, at + len(body) + 1 + LEN + len(head))
+        body += b"\x04" + _uint(len(head) + len(sub), LEN) + head + sub
     return body
 
 
 def romfs(files):
     """`files`, (path, bytes) pairs, as one ROMFS image: the format
     `vfs.VfsRom` mounts (extmod/vfs_rom.c), a path's folders as its directory
-    records and each file's bytes verbatim, so a reader of the image reads
-    them in place."""
-    body = _records(files)
+    records and each file's bytes verbatim and 4-byte aligned, so a reader of
+    the image reads them in place."""
     head = b"\xd2\xcd\x31"          # the filesystem record's kind, 0x14a6b1
-    size = _uint(len(body))
-    if (len(head) + len(size) + len(body)) % 2:
-        size = b"\x80" + size       # a padded varuint: the image's size is even
-    return head + size + bytes(body)
+    body = _records(files, len(head) + LEN)
+    if (len(head) + LEN + len(body)) % 2:
+        body += b"\x01\x01\x00"     # a padding record: the image's size is even
+    return head + _uint(len(body), LEN) + bytes(body)
 
 
 def wants(cart):
