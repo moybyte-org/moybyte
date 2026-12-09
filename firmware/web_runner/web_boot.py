@@ -2279,12 +2279,21 @@ def live_pump(gap_ms=0, hidden=0):
     out = moy_net.live_take() or b""
     served = moy_net.live_served() if hasattr(moy_net, "live_served") else ""
     budget = moy_net.live_budget(ws.system) if hasattr(moy_net, "live_budget") else None
-    if served != st.get("served", "") or budget != st.get("budget"):
-        # The board's 'H': the apps whose services run there and the RAM it
-        # gives its services (#256).
-        st["served"], st["budget"] = served, budget
+    report = moy_net.live_report() if hasattr(moy_net, "live_report") else ""
+    if (served != st.get("served", "") or budget != st.get("budget")
+            or report != st.get("report", "")):
+        # The board's 'H': the apps whose services run there, the RAM it
+        # gives its services (#256) and its report of its RAM, whose
+        # refusals the person is told (device/zero_svc.py's THE REPORT).
+        st["served"], st["budget"], st["report"] = served, budget, report
         import scheduler
-        scheduler.on_board(served.split(",") if served else (), budget=budget)
+        try:
+            got = json.loads(report) if report else None
+        except ValueError:
+            got = None
+        scheduler.on_board(served.split(",") if served else (), budget=budget, report=got)
+        scheduler.tell_refused(ws)
+        ws.mark_dirty()             # Settings' Services, if open, reads it again
     g = _S.get("gpio")
     if g is not None:
         for pl in g.take_live():

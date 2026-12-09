@@ -80,14 +80,16 @@ def test_the_ssh_switch_is_kept_and_a_password_set_while_off_serves_nothing(ws, 
     assert ws.system.get(ssh_service.SWITCH) is False
 
 
-def test_the_switch_never_crosses_from_a_console_to_a_browser():
-    """A console's switches are its glass's; a Zero's services' are its
-    page's, its only screen (moy_sync.HEADLESS_KEYS)."""
+def test_the_switches_cross_only_from_a_zero_s_page():
+    """A console's switches are its glass's; a Zero's services' and its SSH
+    server's are its page's, its only screen (moy_sync.HEADLESS_KEYS), where
+    its person chooses what to turn off when they do not fit together
+    (owner, 2026-12-09)."""
     from runtime import moy_sync
     assert moy_sync.key_class(ssh_service.SWITCH) == moy_sync.BOARD
     assert moy_sync.key_class(S.RUN_KEY) == moy_sync.BOARD
     assert moy_sync.key_class(S.RUN_KEY, headless=True) == moy_sync.PORTABLE
-    assert moy_sync.key_class(ssh_service.SWITCH, headless=True) == moy_sync.BOARD
+    assert moy_sync.key_class(ssh_service.SWITCH, headless=True) == moy_sync.PORTABLE
 
 
 # -- an app's service -----------------------------------------------------------
@@ -129,6 +131,7 @@ def zero():
     yield
     S.on_board(())
     S.BOARD_BUDGET = None
+    S.TOLD.clear()
 
 
 def test_a_zeros_page_lists_its_services_and_leaves_their_start_to_it(ws, mesh, zero,
@@ -153,6 +156,53 @@ def test_a_zeros_page_lists_its_services_and_leaves_their_start_to_it(ws, mesh, 
     lora_sim.install()                            # a page with the radio relayed
     CS.turn(ws, "app:moymesh", True)
     assert started == ["moymesh"], "one the Zero's budget cannot hold runs in the page"
+
+
+REPORT = {"free": 21, "ram": {"ssh": 29, "moymesh": 0}, "no": ["moymesh"]}
+
+
+def test_a_zeros_page_shows_the_ram_each_takes_and_what_it_refused(ws, mesh, zero,
+                                                                   monkeypatch):
+    """The Zero's report (scheduler.BOARD_RAM, device/zero_svc.py's THE
+    REPORT): each row the RAM it holds there and the page what is free; a
+    service the Zero refused for memory is listed though the page lacks its
+    radio, says "Can't start Moy Mesh: not enough memory", and the person
+    is told once, the notice opening Settings, Services, where they choose
+    what to turn off (owner, 2026-12-09). The Zero's SSH server has its
+    row, its switch crossing to the Zero."""
+    import services_ui as V
+    from notifications import NOTES
+    from runtime.host import lora_sim
+    lora_sim.remove()
+    monkeypatch.setattr(ssh_service, "_N", None)
+    S.on_board((), budget=(40, 40), report=REPORT)
+    r = rows(ws)
+    assert r["app:moymesh"]["need"] == "Can't start Moy Mesh: not enough memory."
+    assert r["app:moymesh"]["ram"] == "" and r["app:moymesh"]["line"] == CS.BOARD_LINE % "Moy Mesh"
+    assert r[CS.SSH]["ram"] == "Uses 29 KB of memory." and r[CS.SSH]["need"] == ""
+    assert r[CS.SSH]["on"] and r[CS.SSH]["line"] == CS.BOARD_SSH_LINE
+    assert CS.free_line() == "The board has 21 KB of memory free."
+    assert S.board_reason({"id": "moymesh", "title": "Moy Mesh"}) == \
+        "Can't start Moy Mesh: not enough memory."
+    S.tell_refused(ws)
+    S.tell_refused(ws)
+    told = [n for n in NOTES.list if n.summary == "Can't start Moy Mesh: not enough memory"]
+    assert len(told) == 1, "told once"
+    NOTES.act(told[0].id)
+    frames(ws)
+    sl = ws.settings_layer
+    assert sl.page == "services"
+    eng = sl.services.page
+    assert _page_state(eng)["free"] == "The board has 21 KB of memory free."
+    CS.turn(ws, CS.SSH, False)
+    assert ws.system.get(ssh_service.SWITCH) is False, "the switch the Zero reads"
+    S.on_board(("moymesh",), budget=(40, 16), report={"free": 40, "ram": {"ssh": 0, "moymesh": 37},
+                                                     "no": []})
+    r = rows(ws)
+    assert r["app:moymesh"]["ram"] == "Uses 37 KB of memory." and r["app:moymesh"]["need"] == ""
+    S.tell_refused(ws)
+    assert S.TOLD == set(), "a refusal that passed may be told again"
+    S.on_board(())
 
 
 @pytest.mark.first_run
