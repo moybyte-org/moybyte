@@ -1582,10 +1582,12 @@ static int one(const char *path, const moy_vol_t *v, const char *vpath,
     }
     moy_cat_entry_t e;
     int ok = read_entry(&r, &e, NULL, note, ctx);
-    int rc = ok ? fn(ctx, &e) : MOY_FS_NONE;
+    // Left before `fn`, which may raise past this frame: a here on a stack
+    // the raise popped would stay on the list moy_vol_unwind walks.
     if (entered) {
         moy_vol_leave(&h);
     }
+    int rc = ok ? fn(ctx, &e) : MOY_FS_NONE;
     afree(&r.a);
     return rc;
 }
@@ -1677,10 +1679,10 @@ int moy_cat_load(const char *path, moy_load_fn fn, moy_cat_note_fn note,
     moy_cart_t c;
     memset(&c, 0, sizeof c);
     int ok = read_entry(&r, &c.e, &c, note, ctx);
-    int rc = ok ? fn(ctx, &c) : MOY_FS_NONE;
     if (entered) {
-        moy_vol_leave(&h);
+        moy_vol_leave(&h);          // before `fn`, as `one` leaves it
     }
+    int rc = ok ? fn(ctx, &c) : MOY_FS_NONE;
     afree(&r.a);
     return rc;
 }
