@@ -2753,6 +2753,9 @@ load_text_section(const uint8 *buf, const uint8 *buf_end, AOTModule *module,
 
     /* literal data is at beginning of the text section */
     module->literal = (uint8 *)buf;
+    /* The size is measured in the buffer: the code's address may be on the
+       other bus, whose distance to buf_end is no size. */
+    module->code_size = (uint32)(buf_end - (buf + module->literal_size));
 #if (WASM_MEM_DUAL_BUS_MIRROR != 0)
     /* Moybyte #158: fetch through the instruction alias (flash XIP window or
      * PSRAM mirror); the buffer itself stays the readable one. */
@@ -2760,7 +2763,6 @@ load_text_section(const uint8 *buf, const uint8 *buf_end, AOTModule *module,
 #else
     module->code = (void *)(buf + module->literal_size);
 #endif
-    module->code_size = (uint32)(buf_end - (uint8 *)module->code);
 
 #if WASM_ENABLE_DEBUG_AOT != 0
     module->elf_size = module->code_size;

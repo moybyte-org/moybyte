@@ -45,6 +45,7 @@
 // leaves it with moy_kernel_rest, so the REPL is never watched.
 
 #include "moy_kernel_int.h"
+#include "moy_conline.h"
 #include "moy_board.h"
 
 RTC_NOINIT_ATTR moy_kstate_t moy_k_kst;
@@ -147,6 +148,7 @@ IRAM_ATTR void __wrap_esp_panic_handler(panic_info_t *info) {
         moy_kernel_copy_text(r->what, MOY_CRASH_WHAT_LEN, what);
     }
     moy_crash_seal(r);
+    moy_conline_panic();
     __real_esp_panic_handler(info);
 }
 
@@ -384,14 +386,18 @@ void nlr_jump_fail(void *val) {
 // The kernel's serial and its screens' scratch (moy_kernel_int.h)
 // ---------------------------------------------------------------------------
 
-void moy_k_out(const char *s) {
-    size_t n = strlen(s);
+static size_t moy_k_wire(const char *s, size_t n) {
     #if MICROPY_HW_ESP_USB_SERIAL_JTAG
     usb_serial_jtag_tx_strn(s, n);
     #endif
     #if MICROPY_HW_ENABLE_UART_REPL
     uart_stdout_tx_strn(s, n);
     #endif
+    return n;
+}
+
+void moy_k_out(const char *s) {
+    moy_conline_console(s, strlen(s), moy_k_wire);
 }
 
 void moy_k_printf(const char *fmt, ...) {
@@ -1400,6 +1406,9 @@ void app_main(void) {
 
     // MOY: the C side's console locks, made with the boot's own blocks.
     moy_kernel_console_locks();
+
+    // MOY: ESP-IDF's lines held off the console's open line (moy_conline.h).
+    moy_conline_init();
 
     // MOY: the PSRAM page window, from this internal stack (moy_pages.h); an
     // image without the module resolves to no call.

@@ -522,10 +522,10 @@ table: on a T-Deck that retry ran out of memory with the VM down
 On the S3 the loader writes the text through the data bus and fetches it
 through the instruction bus, so the two must be made to agree. (An XIP
 module's text is never written by the loader: in place, `moy_code_aot` drops
-the instruction cache's lines over the extent; from a file in PSRAM, the
-session writes the data cache back and drops the instruction cache's lines
-itself, `xip_text_sync`, since the fork's sync measures that text's size
-across the two aliases and fails on the S3.) The fork does
+the instruction cache's lines over the extent before the load; from a file
+in PSRAM, the load's closing sync is the one that matters. The loader
+measures the text's size in the buffer it reads, never from the code's
+address on the other bus.) The fork does
 it by RANGE, twice (right after the copy, because the loader reads the text
 back through the instruction alias before relocating it, and at the end of the
 load): `esp_cache_msync` write-back on the data range, then invalidate on the
