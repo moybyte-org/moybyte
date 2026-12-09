@@ -333,4 +333,25 @@ Each takes the tables above and an `[installer]` in its board.toml, and:
   lookup must learn, and its UART console (the CH343's line rules) carries
   the installer's lines.
 - **A P4 that installs over the network**: `net = "hosted"` in its
-  `[installer]`, as the Guition P4's, and the C6 guard of section 2.
+  `[installer]`, as the Guition P4's, and the C6 guard of section 2. The
+  Elecrow's C6 runs Elecrow's factory slave, whose ESP-Hosted version is
+  unread: the guard needs the manifest's `c6.hosted` and that slave's major
+  to agree with the installer's host before its installer may speak the
+  network. The Waveshare's C6 runs this repo's `c6_slave/` image, on the
+  OS's own ESP-Hosted.
+
+What every board takes from the two that run it:
+
+- **Its store's code area at the cable install.** A one-slot board's cable
+  flash makes a store without the area new (`tools/board_flash.py`'s
+  `arealess`, keyed on `[installer]`), so a T-Deck or a CoreS3 whose store
+  an older image formatted loses its internal store's files at its first
+  one-slot flash, card or none: on the T-Deck, with no card in, every cart.
+- **Its card's room.** A card install keeps three images on the card (the
+  staged one, `cur` and `old`), about three times the image.
+- **A crash-at-boot test image** is built for the board's chip revision (a
+  P4 image needs `CONFIG_ESP32P4_SELECTS_REV_LESS_V3` as the OS's
+  fragments set it, or it is `MOY_INST_BAD` on every Guition P4).
+- **A card-less console recovers only over the network**: the T-Deck and
+  the CoreS3 take `net = "native"` (the S3's), and their saved networks are
+  read from the internal LittleFS, which the installer finds as the OS does.
