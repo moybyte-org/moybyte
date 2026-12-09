@@ -27,7 +27,7 @@ so this is what it finds.
                    (native/moy_store/moy_files.c), with files_key,
                    files_path_of, files_folder and files_live: the suites'
                    view of it. Host only.
-  shares([board]), share_held(row), kill_below(held)
+  shares([board]), share_held(row), kill_below(held), stop_gives()
                    THE SHARES' rows (moy_play.h), as on a board; with
                    share_use(board), share_take and share_give (host only)
                    a test stands in for a board's line.
@@ -247,6 +247,11 @@ def shares(board=None):
 
 def share_held(row):
     return _lib().moy_share_held(row)
+
+
+def stop_gives():
+    """What a VM stop gives a compiled cart back: 0, the host has no stop."""
+    return 0
 
 
 def kill_below(procs_held):

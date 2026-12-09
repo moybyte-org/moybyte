@@ -584,6 +584,14 @@ static mp_obj_t mod_share_held(mp_obj_t row) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_share_held_obj, mod_share_held);
 
+#pragma weak moy_play_stop_gives
+// stop_gives() -> what a stop gives a compiled cart back, 0 on a board
+// without the stop (moy_play_stop.c).
+static mp_obj_t mod_stop_gives(void) {
+    return mp_obj_new_int_from_ull(moy_play_stop_gives != NULL ? moy_play_stop_gives() : 0u);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_stop_gives_obj, mod_stop_gives);
+
 static mp_obj_t mod_kill_below(mp_obj_t procs_held) {
     return share_obj(moy_share_kill_below((uint32_t)mp_obj_get_int(procs_held)));
 }
@@ -621,6 +629,7 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_shares), MP_ROM_PTR(&mod_shares_obj) },
     { MP_ROM_QSTR(MP_QSTR_share_held), MP_ROM_PTR(&mod_share_held_obj) },
     { MP_ROM_QSTR(MP_QSTR_kill_below), MP_ROM_PTR(&mod_kill_below_obj) },
+    { MP_ROM_QSTR(MP_QSTR_stop_gives), MP_ROM_PTR(&mod_stop_gives_obj) },
     { MP_ROM_QSTR(MP_QSTR_END_MENU), MP_ROM_INT(MOY_PLAY_END_MENU) },
     { MP_ROM_QSTR(MP_QSTR_END_LINK), MP_ROM_INT(MOY_PLAY_END_LINK) },
     { MP_ROM_QSTR(MP_QSTR_END_SERIAL), MP_ROM_INT(MOY_PLAY_END_SERIAL) },

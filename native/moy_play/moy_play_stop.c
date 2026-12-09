@@ -277,6 +277,10 @@ static uint64_t stop_bytes(void) {
     return held;
 }
 
+uint64_t moy_play_stop_gives(void) {
+    return stop_bytes();
+}
+
 uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32_t flags,
                               uint32_t fit[5]) {
     if (!(flags & MOY_PLAY_HOME)) {

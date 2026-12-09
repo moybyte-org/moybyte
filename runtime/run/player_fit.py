@@ -532,11 +532,15 @@ def board_share(board=None):
 
 
 def given_back():
-    """The PSRAM the running set holds that closing it would give back: its
-    apps (PROCS), the media service (MEDIA) and native modules (ELF), as the
-    shares count them; 0 on a build with no shares line."""
-    fn = getattr(_moy_play, "share_held", None)
-    return 0 if fn is None else fn(0) + fn(1) + fn(3)
+    """The PSRAM a big compiled cart launched from the home can have beside
+    what is free now: what the running set holds -- its apps (PROCS), the
+    media service (MEDIA), native modules (ELF), as the shares count them --
+    and, on a board that stops the VM for such a cart, what the stop gives
+    back (`stop_gives`: the Python heap, the shell's idle session)."""
+    held = getattr(_moy_play, "share_held", None)
+    stop = getattr(_moy_play, "stop_gives", None)
+    return ((0 if held is None else held(0) + held(1) + held(3))
+            + (0 if stop is None else stop()))
 
 
 def app_need(cart, make=None):

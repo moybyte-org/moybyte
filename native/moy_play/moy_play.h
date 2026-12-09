@@ -267,6 +267,9 @@ const char *moy_play_stop_name(uint8_t why);
 // bytes, KEEP_MEDIA with the music's too, else KEEP_BIG.
 uint8_t moy_play_stop_fit(uint64_t total, uint64_t block, uint64_t free_, uint64_t largest,
                           uint64_t held, uint64_t media, bool force);
+// What a stop gives a compiled cart back (the VM's heap, the shell's idle
+// session), the verdict's `held`; weak: an image without the stop has none.
+uint64_t moy_play_stop_gives(void);
 // The board's half of the verdict (native/moy_play/moy_play_stop.c, a board
 // with the stop): every clause but the rule's. Weak: an image without it
 // keeps the VM (KEEP_LEVER). `fit` gets the fit check's reading with the VM
