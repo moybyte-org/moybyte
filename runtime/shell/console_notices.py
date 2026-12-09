@@ -540,13 +540,19 @@ class Notices:
 
     def _open_cart_of(self, c):
         """Process cart `c` opened again: an app's own service's its app's
-        cart, a service with no app nothing."""
+        cart, a service with no app nothing. On a handheld a game in front
+        is minimised first, as its pause card's Minimise does, so the
+        opening is admitted beside it or asks to close it."""
         ws = self.ws
         if c and c.get("entry") and c.get("path"):
             c = next((a for a in ws.carts.all if a.get("path") == c["path"]), None)
         if c and c.get("path") and c.get("type") != "service":
-            if ws.wm.top_is(ws.tasks_layer.id) and ws.procs.handheld():
-                ws.close_tasks()
+            procs = ws.procs
+            if procs.handheld():
+                if ws.wm.top_is(ws.tasks_layer.id):
+                    ws.close_tasks()
+                if not procs.front_runs(c):
+                    procs.minimise()
             ws.open(c)
 
     def open_status_app(self, item):

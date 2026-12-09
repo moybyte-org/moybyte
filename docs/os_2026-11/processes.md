@@ -843,9 +843,12 @@ posts' too, comes from that queue's one counter.
   banner over a compiled cart costs its frame no Python and no allocation
   (`tests/test_frame_alloc.py`).
 - **Acting** is a tap or a click on the banner, or Open (and each action the
-  app named) on the task manager's Notifications tab. The posting process's
+  app named) on the task manager's Notifications tab; over a run the kernel
+  drives, a press on the banner gives the console the frame
+  (`moy_chrome_note_at`), whose tap opens it. The posting process's
   run comes to the front as the task manager's Switch to brings it, a cart no
-  longer running opens again, and the process's `moy_action(id, key)` hook
+  longer running opens again (on a handheld the game in front minimised
+  first, as its pause card's Minimise does), and the process's `moy_action(id, key)` hook
   runs (a run's through `Player.window_event`, a service's through
   `Scheduler.hook`, under the guard and the rungs). A service cart has no
   window, so acting on its notification calls the hook alone; an app's own

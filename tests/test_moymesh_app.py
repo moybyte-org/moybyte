@@ -1397,6 +1397,30 @@ def test_opening_a_message_s_notification_shows_its_thread(window):
     assert again.where()[:2] == ("thread", "ch0")
 
 
+def test_opening_its_notification_over_a_game_minimises_the_game(window):
+    """On a handheld, opening the notification while a game plays in front
+    minimises the game, held where it is, as its pause card's Minimise
+    does, and opens the window on the thread beside it."""
+    from runtime import notifications
+    from ws_helpers import open_cart
+    ws, drv = window.ws, window.drv
+    ws.home.go_home()
+    _frames(drv)
+    open_cart(ws, "Star Catcher")
+    _frames(drv)
+    game = ws.run
+    assert ws.cart["title"] == "Star Catcher" and not ws.procs.list
+    _hear(drv, _node_packet(b"over the game", int(ANA[1:], 16), 304))
+    n = notifications.NOTES.list[0]
+    assert notifications.NOTES.act(n.id)
+    assert ws.cart["title"] == "Moy Mesh"
+    (p,) = ws.procs.list
+    assert p.run is game and p.title() == "Star Catcher" and p.state == "minimised"
+    again = _Mesh(ws, ws.run.player, drv)
+    again.frames()
+    assert again.where()[:2] == ("thread", "ch0")
+
+
 def test_a_draft_is_sent_by_enter_and_by_the_send_key(window):
     now = _now()
     window.state(log=_chat(now), nodes=_nodes(now))
