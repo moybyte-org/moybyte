@@ -169,10 +169,11 @@
       {"py": "LUA", "hand": true},
       {"py": "AOT", "hand": true},
       {"py": "evict()", "hand": true},
-      {"py": "put_file(kind, key, sig, path)", "hand": true},
+      {"py": "put_file(kind, key, sig, path)", "hand": true,
+       "doc": "a new extent written from the file at path, or from a list of pieces laid end to end, each a path or bytes"},
       {"py": "chunk(at)", "hand": true},
-      {"py": "compile(src)", "hand": true, "when": "SAVE",
-       "doc": "src compiled by this board and saved as an .mpy's bytes (a board built with MOY_CODE_SAVE)"},
+      {"py": "compile(src, f)", "hand": true, "when": "SAVE",
+       "doc": "src compiled by this board and saved as an .mpy into the writable stream f (a board built with MOY_CODE_SAVE)"},
       {"py": "build()", "hand": true, "when": "SAVE",
        "doc": "this firmware's tag for the copies it saves: a crc32 of its mp_fun_table"}
     ]

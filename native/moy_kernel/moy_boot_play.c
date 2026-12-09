@@ -101,6 +101,13 @@ typedef struct {
     async_memcpy_handle_t mcp;      // the band's copy into the scan buffer
     ppa_client_handle_t srm;
     volatile bool turning[2];
+    // Each band's copy in flight, for the CPU to make when its completion
+    // never comes (turn_wait); dst NULL for a turn, which it cannot.
+    struct {
+        uint16_t *dst;
+        const uint16_t *src;
+        int rows, w, fb_w, dx0, dx1;
+    } flying[2];
     #else
     int slots, slot_used;           // the glass's slots taken, of the last its bytes
     bool sent_all;                  // every band of the frame reached the glass
@@ -259,12 +266,35 @@ static void sync_note(uint32_t t_us, int64_t seen_us, uint32_t own_us) {
 }
 
 #if MOY_BOOT_PLAY_SCAN
-// Until band `k`'s copy or turn has landed; one that never does (100 ms)
-// is let go.
+// A band's copy lands in well under a millisecond, and behind the console's
+// own PPA work in at most ~14 ms (2026-12-09, the Waveshare's boots). Now and
+// then one never lands: its completion does not come, within 2 s as within
+// 100 ms (2026-12-09, a block of a 12-row band on the PPA, 1 to 4 a boot,
+// any band, any time), and the wait it cost, 6 of the frame's slots each, was
+// most of the boot's dropped frames. Past this the copy is the CPU's: the
+// block is copied from the band, which nothing has reused yet, and counted
+// as a failed band output (stats' fails).
+#define TURN_LOST_US 20000
+
+// Until band `k`'s copy or turn has landed.
 static void turn_wait(int k) {
-    int64_t until = moy_now_us() + 100000;
+    int64_t until = moy_now_us() + TURN_LOST_US;
     while (P.turning[k] && moy_now_us() < until) {
         __asm__ __volatile__("nop");
+    }
+    if (P.turning[k]) {
+        P.st.fails++;
+        if (P.flying[k].dst != NULL) {
+            uint16_t *dst = P.flying[k].dst;
+            int x0 = P.flying[k].dx0, n = P.flying[k].dx1 - x0;
+            for (int r = 0; r < P.flying[k].rows; r++) {
+                memcpy(dst + (size_t)r * (size_t)P.flying[k].fb_w + (size_t)x0,
+                       P.flying[k].src + (size_t)r * (size_t)P.flying[k].w + (size_t)x0,
+                       (size_t)n * sizeof(uint16_t));
+            }
+            (void)esp_cache_msync(dst, (size_t)P.flying[k].rows * (size_t)P.flying[k].fb_w
+                                  * sizeof(uint16_t), ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+        }
     }
     P.turning[k] = false;
 }
@@ -361,6 +391,13 @@ static void band_out(moy_scr_t *s, void *ctx) {
     int rows = s->y1 - s->y0;
     uint16_t *dst = s->fb + (size_t)s->y0 * (size_t)s->fb_w;
     size_t n = (size_t)rows * (size_t)s->w * sizeof(uint16_t);
+    P.flying[k].dst = dst;
+    P.flying[k].src = s->px;
+    P.flying[k].rows = rows;
+    P.flying[k].w = s->w;
+    P.flying[k].fb_w = s->fb_w;
+    P.flying[k].dx0 = s->dx0;
+    P.flying[k].dx1 = s->dx1;
     P.turning[k] = true;
     bool sent;
     if (s->dx0 == 0 && s->dx1 == s->w) {
@@ -435,6 +472,7 @@ static void band_turn(moy_scr_t *s, void *ctx) {
         .mode = PPA_TRANS_MODE_NON_BLOCKING,
         .user_data = (void *)&P.turning[k],
     };
+    P.flying[k].dst = NULL;
     P.turning[k] = true;
     if (ppa_do_scale_rotate_mirror(P.srm, &op) != ESP_OK) {
         P.turning[k] = false;

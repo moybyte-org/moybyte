@@ -1757,7 +1757,7 @@ class Player(PlayerDiag):
         return False
 
     def _save_copy(self, project, src, ns):
-        """A source run on a console that saves its compiles (#81 spike,
+        """A source run on a console that saves its compiles (#81,
         code_area.save_copy): the source compiled here, the native rewrite
         first and its bytecode where the emitter refuses it, as
         `_compile_python` compiles, and saved as the cart's compiled copy,

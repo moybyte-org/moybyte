@@ -397,7 +397,7 @@ moybyte_patch_native_code_psram() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_native_code_psram.py" "${MPY_DIR}" || exit 1
 }
 
-# A board built with MOY_CODE_SAVE (#81 spike) saves its compiles with the
+# A board built with MOY_CODE_SAVE (#81) saves its compiles with the
 # save fields on RAM-compiled code alone, its frozen code's records as they
 # were. tools/patch_code_save.py is the patch and why; all-or-nothing,
 # idempotent, inert where MOY_CODE_SAVE is not defined. After

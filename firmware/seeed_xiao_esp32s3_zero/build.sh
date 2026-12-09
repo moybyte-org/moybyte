@@ -67,7 +67,7 @@ moybyte_patch_native_code_psram
 # (moybyte_patch_native_code_psram above).
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
-# DECLINED moybyte_patch_code_save -- MOY_CODE_SAVE (a console saving its own compiles, #81) is a T-Deck spike; this board's header does not carry it
+# DECLINED moybyte_patch_code_save -- MOY_CODE_SAVE (a console saving its own compiles, #81) is the console boards'; this headless board runs no game cart and its header does not carry it
 # DECLINED moybyte_patch_native_in_place -- it runs the machine code of a copy this board saves (MOY_CODE_SAVE), which it does not
 #
 # An equal-length slice store moves no tail: every board takes it, and

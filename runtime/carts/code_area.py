@@ -58,7 +58,7 @@ except ImportError:  # pragma: no cover -- every target ships binascii
 import os
 import sys
 
-from moy_fs import _read_bytes, _write_bytes
+from moy_fs import _read_bytes
 
 MAIN = "main.mpy"
 LAYOUT = 1                          # the trailer's flags: main defines a top-level _layout
@@ -87,14 +87,17 @@ LEN = 4                             # a record's length: a fixed room, up to 256
 
 
 def _records(files, at):
-    """`files` as ROMFS records, the first at image offset `at`. Each file's
-    bytes start 4-byte aligned in the image (its data record's length takes
-    the room that puts them there), so the machine code a saved `.mpy`
-    aligns within itself (tools/patch_native_in_place.py) lies aligned in
-    the extent, whose payload starts aligned (MOY_CODE_PAYLOAD)."""
-    body = bytearray()
+    """`files`, (path, size, body) triples, as ROMFS records, the first at
+    image offset `at`: the pieces they lie in, each record's own bytes and
+    then its file's body as given, and their size. Each file's bytes start
+    4-byte aligned in the image (its data record's length takes the room
+    that puts them there), so the machine code a saved `.mpy` aligns within
+    itself (tools/patch_native_in_place.py) lies aligned in the extent,
+    whose payload starts aligned (MOY_CODE_PAYLOAD)."""
+    out = []
+    pos = at
     dirs = []
-    for name, data in files:
+    for name, size, body in files:
         top, _, rest = name.partition("/")
         if rest:
             if top not in dirs:
@@ -102,28 +105,37 @@ def _records(files, at):
             continue
         n = name.encode()
         head = _uint(len(n)) + n + b"\x02"
-        start = at + len(body) + 1 + LEN + len(head)
-        inner = head + _uint(len(data), LEN + (-(start + LEN)) % 4) + bytes(data)
-        body += b"\x05" + _uint(len(inner), LEN) + inner
+        head += _uint(size, LEN + (-(pos + 1 + LEN + len(head) + LEN)) % 4)
+        rec = b"\x05" + _uint(len(head) + size, LEN) + head
+        out += [rec, body]
+        pos += len(rec) + size
     for top in dirs:
-        inner = [(n[len(top) + 1:], d) for n, d in files if n.startswith(top + "/")]
+        inner = [(n[len(top) + 1:], z, d) for n, z, d in files if n.startswith(top + "/")]
         n = top.encode()
         head = _uint(len(n)) + n
-        sub = _records(inner, at + len(body) + 1 + LEN + len(head))
-        body += b"\x04" + _uint(len(head) + len(sub), LEN) + head + sub
-    return body
+        sub, size = _records(inner, pos + 1 + LEN + len(head))
+        rec = b"\x04" + _uint(len(head) + size, LEN) + head
+        out += [rec] + sub
+        pos += len(rec) + size
+    return out, pos - at
+
+
+def _image(files):
+    """`files`, (path, size, body) triples, as one ROMFS image's pieces end
+    to end: the format `vfs.VfsRom` mounts (extmod/vfs_rom.c), a path's
+    folders as its directory records and each file's bytes verbatim and
+    4-byte aligned, so a reader of the image reads them in place."""
+    head = b"\xd2\xcd\x31"          # the filesystem record's kind, 0x14a6b1
+    body, size = _records(files, len(head) + LEN)
+    if (len(head) + LEN + size) % 2:
+        body.append(b"\x01\x01\x00")  # a padding record: the image's size is even
+        size += 3
+    return [head + _uint(size, LEN)] + body
 
 
 def romfs(files):
-    """`files`, (path, bytes) pairs, as one ROMFS image: the format
-    `vfs.VfsRom` mounts (extmod/vfs_rom.c), a path's folders as its directory
-    records and each file's bytes verbatim and 4-byte aligned, so a reader of
-    the image reads them in place."""
-    head = b"\xd2\xcd\x31"          # the filesystem record's kind, 0x14a6b1
-    body = _records(files, len(head) + LEN)
-    if (len(head) + LEN + len(body)) % 2:
-        body += b"\x01\x01\x00"     # a padding record: the image's size is even
-    return head + _uint(len(body), LEN) + bytes(body)
+    """`files`, (path, bytes) pairs, as one ROMFS image's bytes (`_image`)."""
+    return b"".join(_image([(n, len(d), bytes(d)) for n, d in files]))
 
 
 def wants(cart):
@@ -152,7 +164,7 @@ def beside(cart):
 def saves():
     """Whether this console compiles a source cart's code itself and saves
     it as the cart's compiled copy (`moy_code.compile`: a board built with
-    MOY_CODE_SAVE, #81 spike)."""
+    MOY_CODE_SAVE, #81)."""
     return _code is not None and hasattr(_code, "compile") and hasattr(_code, "build")
 
 
@@ -171,15 +183,22 @@ def save_copy(cart, src, text=None):
     import struct
     raw = src.encode()
     layout = src.startswith("def _layout(") or "\ndef _layout(" in src
+    flags = (LAYOUT if layout else 0) | SAVED
+    path = cart["path"] + "/" + main[:-3] + ".mpy"
     try:
-        flags = (LAYOUT if layout else 0) | SAVED
-        tag = struct.pack("<I", _tag())
-        body = _code.compile(text if text is not None else src)
-        _write_bytes(cart["path"] + "/" + main[:-3] + ".mpy",
-                     body + tag + struct.pack("<III", len(raw), _crc32(raw) & 0xFFFFFFFF,
-                                              flags) + b"MOYS")
+        # The board's saver writes the module into the file as it makes it,
+        # and the trailer follows: no step holds the copy's bytes whole in
+        # the heap, which a big cart's would make grow (#81).
+        with open(path, "wb") as f:
+            _code.compile(text if text is not None else src, f)
+            f.write(struct.pack("<IIII", _tag(), len(raw), _crc32(raw) & 0xFFFFFFFF, flags)
+                    + b"MOYS")
     except Exception as exc:  # noqa: BLE001 -- the source path runs instead
         print("Moybyte code: %s not saved: %r" % (cart.get("id") or main, exc))
+        try:
+            os.remove(path)
+        except OSError:
+            pass
         return False
     cart["mpy"] = main[:-3] + ".mpy"
     cart["mpy_layout"] = layout
@@ -338,15 +357,18 @@ def install(cart):
         return at
     files = []
     for name in _code_files(cart):
-        data = _read_bytes(cart["path"] + "/" + name, MPY_MAX)
-        if data is None:
+        path = cart["path"] + "/" + name
+        try:
+            size = os.stat(path)[6]
+        except OSError:
             return None
-        files.append((name if files else MAIN, data))     # main is MAIN in the image
-    image = romfs(files)
-    files = None
+        files.append((name if files else MAIN, size, path))   # main is MAIN in the image
+    # The image is written from its files as they lie: the records' few bytes
+    # are all it holds in RAM, so no install costs the heap a copy of the code.
+    pieces = _image(files)
     while True:
         try:
-            at = _code.put(_code.PYTHON, key, sig, image)
+            at = _code.put_file(_code.PYTHON, key, sig, pieces)
             break
         except OSError as e:
             if e.args[0] != 28 or not _evict():

@@ -214,8 +214,8 @@ compiled in RAM as it always was; publishing it through the store is what
 compiles it.
 
 **A console that saves its own compiles** (`MOY_CODE_SAVE`, a board's
-`mpconfigboard.h`: the T-Deck's and the two P4s' carry it, off; the spike
-of 2026-12-08, its numbers on issue 81)
+`mpconfigboard.h`: on for every console board, owner 2026-12-09; the
+headless Zeros carry none; its numbers on issue 81)
 compiles a source cart that has run once as it stands (a playtest the Editor
 starts never saves, so the dev loop burns no extent: `Player._saves_now`),
 the Player's native rewrite as it always does, and saves the result as the
@@ -244,6 +244,14 @@ the cart's id and a signature of the files' names, sizes and times and the
 cart's version. Stock ROMFS is one immutable image in a partition named
 `romfs`, which cannot take a cart's install or removal on its own; each extent
 is its own image instead, which `vfs.VfsRom` mounts from any buffer.
+
+**No step holds a cart's code whole in the heap.** The install lays the
+image's records between the files' bytes and the one writer reads each file
+a piece at a time (`moy_code.put_file`'s pieces), and a console's save
+writes the module into its file as the saver makes it (`moy_code.compile`
+into a stream). A buffer the size of the code is a block the gc heap must
+find whole, and on a fragmented heap one it could not place added an area
+that a later long-lived object kept (issue 81).
 
 **How it runs.** The Player hands a compiled cart to `code_area.run`, which
 finds its extent (writing it first where it is missing), pins it, opens

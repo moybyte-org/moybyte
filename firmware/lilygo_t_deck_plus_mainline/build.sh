@@ -127,7 +127,7 @@ moybyte_patch_native_code_psram
 # (moybyte_patch_native_code_psram above).
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
-# The save fields on RAM-compiled code alone (MOY_CODE_SAVE, #81 spike).
+# The save fields on RAM-compiled code alone (MOY_CODE_SAVE, #81).
 moybyte_patch_code_save
 # A saved copy's machine code runs in place from the code area (#81).
 moybyte_patch_native_in_place

@@ -363,23 +363,78 @@ static int fill_file(void *ctx, uint32_t at, uint32_t n) {
     return 0;
 }
 
-int32_t moy_code_put_file(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
-                          const char *path) {
+// The file at `path` opened for reading, its size in `n`: 0, or the
+// volume's positive errno.
+static int open_part(const char *path, moy_vol_file_t **f, uint32_t *n) {
     moy_vol_t v;
     const char *rest;
-    moy_vol_file_t *f;
-    uint32_t n;
-    moy_store_lock();
-    int32_t rc;                             // the volume's: a positive errno
-    if ((rc = moy_vol_at(path, &v, &rest)) == 0
-        && (rc = moy_vol_open(&v, rest, MOY_VOL_READ, &f)) == 0) {
-        if ((rc = moy_vol_size(f, &n)) == 0) {
-            rc = -put(kind, key, key_n, sig, n, fill_file, f);
+    int rc = moy_vol_at(path, &v, &rest);
+    if (rc == 0 && (rc = moy_vol_open(&v, rest, MOY_VOL_READ, f)) == 0
+        && (rc = moy_vol_size(*f, n)) != 0) {
+        moy_vol_close(*f);
+    }
+    return rc;
+}
+
+typedef struct {
+    const moy_code_part_t *parts;
+    size_t n_parts;
+} parts_t;
+
+// Each piece in turn: its bytes as they are, or its file's read a piece at a
+// time, which must still be the size it was when the extent was sized.
+static int fill_parts(void *ctx, uint32_t at, uint32_t n) {
+    const parts_t *p = ctx;
+    (void)n;
+    for (size_t i = 0; i < p->n_parts; i++) {
+        const moy_code_part_t *x = &p->parts[i];
+        int rc;
+        if (x->path == NULL) {
+            rc = x->n > 0 && moy_kvol_prog(at, x->data, (uint32_t)x->n) != 0 ? -MOY_EIO : 0;
+        } else {
+            moy_vol_file_t *f;
+            uint32_t size;
+            rc = open_part(x->path, &f, &size);
+            if (rc != 0) {
+                return -rc;
+            }
+            rc = size != x->n ? -MOY_EIO : fill_file(f, at, size);
+            moy_vol_close(f);
         }
-        moy_vol_close(f);
+        if (rc != 0) {
+            return rc;
+        }
+        at += (uint32_t)x->n;
+    }
+    return 0;
+}
+
+int32_t moy_code_put_parts(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
+                           moy_code_part_t *parts, size_t n_parts) {
+    moy_store_lock();
+    int32_t rc = 0;
+    size_t n = 0;
+    for (size_t i = 0; i < n_parts && rc == 0; i++) {
+        moy_vol_file_t *f;
+        uint32_t size;
+        if (parts[i].path != NULL && (rc = -open_part(parts[i].path, &f, &size)) == 0) {
+            moy_vol_close(f);
+            parts[i].n = size;
+        }
+        n += parts[i].n;
+    }
+    if (rc == 0) {
+        parts_t p = { parts, n_parts };
+        rc = put(kind, key, key_n, sig, n, fill_parts, &p);
     }
     moy_store_unlock();
-    return -rc;                             // an offset, or a negative errno
+    return rc;
+}
+
+int32_t moy_code_put_file(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
+                          const char *path) {
+    moy_code_part_t part = { NULL, 0, path };
+    return moy_code_put_parts(kind, key, key_n, sig, &part, 1);
 }
 
 bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n) {
@@ -740,15 +795,35 @@ static mp_obj_t mod_put(size_t n_args, const mp_obj_t *args) {
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_put_obj, 4, 4, mod_put);
 
 // put_file(kind, key, sig, path) -> the new extent's offset: the payload read
-// from the file at `path` by the C writer, no copy of it in the heap.
+// from the file at `path` by the C writer, no copy of it in the heap. `path`
+// may instead be a list of pieces, each a path (its file's bytes) or a
+// bytes-like (programmed as it is), laid end to end: how code_area writes a
+// ROMFS image whose records lie between its files' bytes.
 // OSError(EACCES) for a Lua chunk whose signature does not verify.
 static mp_obj_t mod_put_file(size_t n_args, const mp_obj_t *args) {
     (void)n_args;
     size_t key_n;
     const char *key = mp_obj_str_get_data(args[1], &key_n);
-    int32_t rc = moy_code_put_file((uint8_t)mp_obj_get_int(args[0]), key, key_n,
-                                   (uint32_t)mp_obj_get_int_truncated(args[2]),
-                                   mp_obj_str_get_str(args[3]));
+    size_t n = 1;
+    mp_obj_t *items = (mp_obj_t *)&args[3];
+    if (!mp_obj_is_str(args[3])) {
+        mp_obj_get_array(args[3], &n, &items);
+    }
+    moy_code_part_t one, *parts = n == 1 ? &one : m_new(moy_code_part_t, n);
+    for (size_t i = 0; i < n; i++) {
+        if (mp_obj_is_str(items[i])) {
+            parts[i] = (moy_code_part_t){ NULL, 0, mp_obj_str_get_str(items[i]) };
+        } else {
+            mp_buffer_info_t bi;
+            mp_get_buffer_raise(items[i], &bi, MP_BUFFER_READ);
+            parts[i] = (moy_code_part_t){ bi.buf, bi.len, NULL };
+        }
+    }
+    int32_t rc = moy_code_put_parts((uint8_t)mp_obj_get_int(args[0]), key, key_n,
+                                    (uint32_t)mp_obj_get_int_truncated(args[2]), parts, n);
+    if (parts != &one) {
+        m_del(moy_code_part_t, parts, n);
+    }
     if (rc < 0) {
         raise_errno(rc);
     }
@@ -871,6 +946,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_xip_obj, 0, 1, mod_xip);
 #include "py/lexer.h"
 #include "py/nativeglue.h"
 #include "py/parse.h"
+#include "py/stream.h"
 #if defined(__has_include)
 #if __has_include("sdkconfig.h")
 #include "sdkconfig.h"
@@ -901,13 +977,46 @@ static void readable(mp_raw_code_t *rc) {
     }
 }
 
-// compile(src): the module `src` compiled by this board, as the Player's
-// compile does (the name "<cart>", native where it says so), and saved: the
-// bytes of a compiled copy (code_area.save_copy), this chip's machine code
-// in it. The compile's own functions are never run.
-static mp_obj_t mod_compile(mp_obj_t src) {
+// The saver's output into a writable stream a piece at a time: the module's
+// bytes never lie whole in the heap.
+typedef struct {
+    mp_obj_t f;
+    int err;
+    size_t n;
+    uint8_t buf[256];
+} sink_t;
+
+static void sink_flush(sink_t *s) {
+    if (s->n > 0 && s->err == 0) {
+        mp_stream_rw(s->f, s->buf, s->n, &s->err, MP_STREAM_RW_WRITE);
+    }
+    s->n = 0;
+}
+
+static void sink_strn(void *env, const char *str, size_t len) {
+    sink_t *s = env;
+    while (len > 0) {
+        size_t k = sizeof(s->buf) - s->n < len ? sizeof(s->buf) - s->n : len;
+        memcpy(s->buf + s->n, str, k);
+        s->n += k;
+        str += k;
+        len -= k;
+        if (s->n == sizeof(s->buf)) {
+            sink_flush(s);
+        }
+    }
+}
+
+// compile(src, f): the module `src` compiled by this board, as the Player's
+// compile does (the name "<cart>", native where it says so), and saved into
+// `f`, a stream open for writing: the bytes of a compiled copy
+// (code_area.save_copy), this chip's machine code in it, written as the saver
+// makes them, so the heap never holds the module's bytes whole. The compile's
+// own functions are never run.
+static mp_obj_t mod_compile(mp_obj_t src, mp_obj_t f) {
     mp_buffer_info_t bi;
     mp_get_buffer_raise(src, &bi, MP_BUFFER_READ);
+    mp_get_stream_raise(f, MP_STREAM_OP_WRITE);
     mp_lexer_t *lex = mp_lexer_new_from_str_len(MP_QSTR__lt_cart_gt_, bi.buf, bi.len, 0);
     mp_parse_tree_t pt = mp_parse(lex, MP_PARSE_FILE_INPUT);
     mp_compiled_module_t cm;
@@ -917,13 +1026,16 @@ static mp_obj_t mod_compile(mp_obj_t src) {
     cm.arch_flags = 0;                  // this chip's own: its loader takes them
     mp_compile_to_raw_code(&pt, MP_QSTR__lt_cart_gt_, false, &cm);
     readable((mp_raw_code_t *)cm.rc);
-    vstr_t vstr;
-    mp_print_t print;
-    vstr_init_print(&vstr, 1024, &print);
+    sink_t sink = { .f = f };
+    mp_print_t print = { &sink, sink_strn };
     mp_raw_code_save(&cm, &print);
-    return mp_obj_new_bytes_from_vstr(&vstr);
+    sink_flush(&sink);
+    if (sink.err != 0) {
+        mp_raise_OSError(sink.err);
+    }
+    return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(mod_compile_obj, mod_compile);
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_compile_obj, mod_compile);
 
 // build(): this firmware's tag for the copies it saves, a crc32 over its
 // mp_fun_table, which the machine code of a saved copy calls by index: the

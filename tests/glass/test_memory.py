@@ -387,8 +387,10 @@ fill = []
 out = None
 ink = b'\\xa5' * 4096
 zero = bytes(4096)
+cap = sum(r[0] for r in __import__('esp32').idf_heap_info(
+    __import__('esp32').HEAP_DATA) if r[0] > (4 << 20)) // (64 * 1024)
 try:
-    while %(lg)s >= 128 * 1024 and len(fill) < 200:
+    while %(lg)s >= 128 * 1024 and len(fill) < cap:
         fill.append(moy_alloc.alloc(64 * 1024))
     fill.sort(key=uctypes.addressof)
     runs = [[fill[0]]]
@@ -432,8 +434,9 @@ def a_big_buffer_the_heap_cannot_give_whole_is_pages(board):
     """moy_alloc.alloc (moybuf's payloads: Paint's drawing, 614,400 B) takes
     PSRAM pages where the heap has no block that size
     (native/moy_alloc/modmoy_alloc.c). PSRAM is filled with 64 KB buffers,
-    and in each run of them side by side nine of every ten are inked and
-    freed: 576 KB holes the tenth pins apart, so the heap's largest block is
+    up to as many as its size holds (a fixed count a P4's 32 MB outgrows
+    leaves it a block of megabytes), and in each run of them side by side
+    nine of every ten are inked and freed: 576 KB holes the tenth pins apart, so the heap's largest block is
     under the 600 KB asked while its holes hold the pages, two of them
     enough. Small holes in many, not big ones in a few, so the cut gives
     pages where a long suite has left PSRAM short (800 KB a hole cost the
