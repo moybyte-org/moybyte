@@ -11,6 +11,7 @@ import pytest
 
 from runtime import files_app, moy_input as mi, ui_draw
 from test_desk_keys import Keyboard, _code, _px, _sprite, path  # noqa: F401 (the fixture)
+from ws_helpers import open_calc
 
 
 # -- Ctrl+Shift+Z is redo, beside Ctrl+Y ----------------------------------------------
@@ -1041,13 +1042,15 @@ def test_super_up_down_and_w_full_screen_restore_minimise_and_close_the_window(t
     arrow moves nothing in the window, and Super's tap opens no menu."""
     ws, _drv = _desk_ws(tmp_path)
     kb = Keyboard(ws, path)
-    for app in ("files", "calc"):
-        assert ws.spine.open_app(ws.app(app))
+    assert ws.spine.open_app(ws.app("files"))
+    kb.frame()
+    open_calc(ws)
+    for _ in range(3):
         kb.frame()
     wm = ws.wm
-    win = wm.windows["calc"]
+    win = wm.windows["desktop"]
     at = (win.x, win.y, win.w, win.h)
-    assert wm.focus_key == "calc"
+    assert wm.focus_key == "desktop"
     kb.tap(mi.KEY_UP, mi.SUPER)
     assert win.full() and not ws.sysmenu.open, "Super+Up: full screen, and no menu"
     kb.tap(mi.KEY_UP, mi.SUPER)

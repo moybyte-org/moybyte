@@ -26,6 +26,8 @@ The names, and where each comes from:
     web_addon, web_online         `[web] console`, on a board with a `[web]`
                                   table or a console tier
     roster_cut                    `[roster] image` other than "all"
+    code_area                     `[store] code_kib`: a new store keeps a code
+                                  area (native/moy_store/code_area.md)
     attach_only, resettable       `[serial] attach_only`
     vm_stop, timed_lanes          a lever the board's mpconfigboard.h defines
                                   (DEFINES): the kernel's VM stop for a run
@@ -157,6 +159,8 @@ def caps(board_dir):
         out.add("web_" + board_config.web_console(board_dir))
     if board_config.roster_only(board_dir):
         out.add("roster_cut")
+    if board_config.code_area(board_dir):
+        out.add("code_area")
     out.add("attach_only" if cfg.get("serial", {}).get("attach_only") else "resettable")
     out.update(cap for cap, name in DEFINES.items()
                if _define(board_dir, name) not in (None, "0"))

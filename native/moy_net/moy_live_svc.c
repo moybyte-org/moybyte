@@ -16,7 +16,8 @@
 // Which apps the board serves is its service host's word
 // (moy_live_svc_serve): the page is told at the socket's start and at each
 // change ('H', which also says the RAM the board gives its services:
-// moycore_svc.h's THE BUDGET), the board's stand-ins are made then, and its
+// moycore_svc.h's THE BUDGET, and the board's report of its RAM,
+// moy_live_svc_report), the board's stand-ins are made then, and its
 // services are told the page came and went (the OS message "page", [up]). A
 // message no frame holds (past OUT_CAP) is dropped and counted. The served
 // apps' prefs rows cross too ('P', moy_svc_prefs.c), each pass ahead of the
@@ -48,7 +49,22 @@ static struct {
     int live;                           // a session is served
     int told;                           // ...and its services told "page" [1]
     uint32_t up, down, dropped;         // every session's
+    char report[MOY_LIVE_REPORT + 1];   // the board's word on its RAM, "" none
 } S;
+
+void moy_live_svc_report(const char *text, size_t n) {
+    if (n > MOY_LIVE_REPORT || memchr(text, ';', n) != NULL
+        || (strlen(S.report) == n && memcmp(S.report, text, n) == 0)) {
+        return;
+    }
+    memcpy(S.report, text, n);
+    S.report[n] = 0;
+    __atomic_add_fetch(&S.gen, 1, __ATOMIC_RELEASE);
+}
+
+const char *moy_live_svc_said(void) {
+    return S.report;
+}
 
 void moy_live_svc_serve(const char *app, int on) {
     int free_at = -1;
@@ -68,10 +84,10 @@ void moy_live_svc_serve(const char *app, int on) {
     }
 }
 
-// Where the image runs the apps' services (it takes moycore: the XIAO Zero),
-// 'H' names their budget and the served apps' prefs rows cross; a board that
-// runs none (the C3) carries none of it. The budget is moycore_svc.h's
-// THE BUDGET.
+// Where the image runs the apps' services (it takes moycore, whole on the
+// XIAO Zero or its services part on the C3), 'H' names their budget and the
+// served apps' prefs rows cross; a board that runs none carries none of it.
+// The budget is moycore_svc.h's THE BUDGET.
 #if defined(__has_include) && __has_include("moycore_svc.h")
 #define SERVICES 1
 uint32_t moycore_svc_budget(uint32_t *held);
@@ -109,7 +125,8 @@ static void drop_standin(int i) {
 }
 
 // The stand-ins made and ended to match the apps served, and the page told
-// them ('H' and each app's name, ',' between): 0, -1 when the socket failed.
+// them ('H': the budget's head, the report and ';', and each app's name, ','
+// between): 0, -1 when the socket failed.
 static int reconcile(void) {
     uint32_t g = __atomic_load_n(&S.gen, __ATOMIC_ACQUIRE);
     if (g == S.said) {
@@ -130,6 +147,10 @@ static int reconcile(void) {
     o[2] = '-';
     o[3] = ';';
 #endif
+    char report[MOY_LIVE_REPORT + 1];
+    memcpy(report, S.report, sizeof report);
+    report[MOY_LIVE_REPORT] = 0;
+    n += (size_t)snprintf((char *)o + n, cap - n, "%s;", report);
     size_t head = n;
     for (int i = 0; i < APPS; i++) {
         char app[MOY_EVQ_APP];

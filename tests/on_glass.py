@@ -1104,21 +1104,37 @@ def wasm_push(board, board_dir):
 
 def wasm_run(board, path, export, args=(), timeout=180.0, during=None, **kw):
     """One run through moy_wasm.start() -> result(). `during(board)` is called
-    while the run's thread is live, before waiting for it."""
+    while the run's thread is live, before waiting for it. A run this leaves
+    for any reason (a start reply that does not read `PY None`, a `during`
+    or a poll that raised) is stopped and collected before the failure goes
+    on: a live run refuses the next test's start, and every one after it."""
     extra = "".join(", %s=%r" % kv for kv in sorted(kw.items()))
-    line = board.cmd("py __import__('moy_wasm').start(%r, %r, %r%s)"
-                     % (path, export, tuple(args), extra),
-                     wait_for="PY", timeout=30)
-    assert line and line.strip() == "PY None", line
-    if during is not None:
-        during(board)
-    import time
-    end = time.time() + timeout
-    while not board.pyval("__import__('moy_wasm').done()", strict=True):
-        assert time.time() < end, "the run did not end in %gs" % timeout
-        board.drain(0.2)
-    return board.pyval("__import__('moy_wasm').result()", timeout=60,
-                       strict=True)
+    collected = False
+    try:
+        line = board.cmd("py __import__('moy_wasm').start(%r, %r, %r%s)"
+                         % (path, export, tuple(args), extra),
+                         wait_for="PY", timeout=30)
+        assert line and line.strip() == "PY None", line
+        if during is not None:
+            during(board)
+        import time
+        end = time.time() + timeout
+        while not board.pyval("__import__('moy_wasm').done()", strict=True):
+            assert time.time() < end, "the run did not end in %gs" % timeout
+            board.drain(0.2)
+        collected = True
+        return board.pyval("__import__('moy_wasm').result()", timeout=60,
+                           strict=True)
+    finally:
+        if not collected:
+            wasm_run_collect(board)
+
+
+def wasm_run_collect(board):
+    """Stop the engine's run, if one is live, and collect it (result() joins
+    its thread; with no run started it answers None)."""
+    board.pyval("__import__('moy_wasm').terminate()", timeout=30)
+    board.pyval("__import__('moy_wasm').result() and None", timeout=60)
 
 
 def _internal_heap(board):

@@ -122,10 +122,9 @@ extern const moycore_lua_hooks_t moycore_lua_hooks;
 // NULL for a run with none (a game).
 struct moy_app_run;
 int moycore_lua_open(const struct moy_app_run *app, char *err, size_t n);
-// The tier's one sandbox, which a Lua service's state opens with and a cart's
-// run before libmoy's cart layer (moy_lua_open, whose own agrees with it):
-// base, coroutine, table, string and math, and SPEC.md 4.1's banned names nil.
-void moycore_lua_sandbox(lua_State *L);
+// The tier's one sandbox: moycore_sandbox.h, a file of its own so the
+// service path compiles without this header.
+#include "moycore_sandbox.h"
 // An app run's `moybyte` table (moycore_moybyte.h), its wakes and calls
 // process `pid`'s, its console calls through the global `__moybyte_call`
 // (verb, args) the binding registered, which it takes: 0, or -1 with `err`.
@@ -140,6 +139,10 @@ int moycore_lua_call(const char *fn, const char *json, size_t len, char *err, si
 int moycore_lua_exec(const char *src, size_t len, const char *name, char *err, size_t n);
 // The same over a chunk whose text `read` hands Lua's parser a piece at a time.
 int moycore_lua_exec_from(lua_Reader read, void *ud, const char *name, char *err, size_t n);
+// A BINARY chunk the release signed, from an installed Lua extent
+// (native/moy_store/moy_code.h, moy_code_chunk): loaded in mode "bf", so each
+// function's code stays where the chunk lies. Only that door reaches it.
+int moycore_lua_exec_fixed(const char *chunk, size_t len, const char *name, char *err, size_t n);
 // The load's two brackets: begin before the cart's first chunk, finish after
 // its last (it runs _layout with `layout`'s three words where `layout` is not
 // NULL and the cart defines one, then _init, then settles the collector). 0,

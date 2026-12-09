@@ -77,11 +77,13 @@ endif()
 # because clang emits both by default; custom sections kept, because the
 # provenance key is one. The quick AOT entry stays off: it only speeds a call
 # from the host into wasm, which a cart takes a few times a frame, and its
-# table is a writable 768 bytes of internal RAM.
+# table is a writable 768 bytes of internal RAM. The runtime's prints are the
+# kernel's foreign lines, held off the console's open line (moy_conline.h).
 set(MOY_WAMR_DEFS
     BH_PLATFORM_ESP_IDF
     BH_MALLOC=wasm_runtime_malloc
     BH_FREE=wasm_runtime_free
+    BH_VPRINTF=moy_conline_vprintf
     WASM_ENABLE_AOT=1
     WASM_ENABLE_INTERP=1
     WASM_ENABLE_FAST_INTERP=${MOY_WASM_FAST_INTERP}

@@ -315,7 +315,10 @@ class Link:
         keys = keys + [key]
         got[kind] = keys
         try:
-            rows.set(MILESTONES, got)
+            # Unwritten here, as the launch's recent rows are (an open is
+            # where this is counted): their flush carries it, and a power
+            # pull before it counts the cart again on its next open.
+            rows.set(MILESTONES, got, persist=False)
         except Exception as exc:  # noqa: BLE001 -- the count is kept in RAM
             print("Moybyte milestones save failed:", "%s: %s" % (type(exc).__name__, exc))
         self.progress(ach_id, len(keys))

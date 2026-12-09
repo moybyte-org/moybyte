@@ -30,18 +30,19 @@ pytest.importorskip("littlefs", reason="littlefs-python is the dev extra's (make
 import board_config  # noqa: E402
 import gen_web_blob  # noqa: E402
 import store_image  # noqa: E402
+import board_flash  # noqa: E402
 import web_pack  # noqa: E402
 
 # Each board: its folder, the store's offset and size its table and chip give.
 BOARDS = {
-    "tdeck": ("lilygo_t_deck_plus_mainline", 0xC60000, 0x3A0000),
-    "guition_s3": ("guition_jc3248w535", 0xC60000, 0x3A0000),
-    "p4": ("esp32_p4_wifi6_touch_lcd_7b", 0xD50000, (32 << 20) - 0xD50000),
-    "guition_p4": ("guition_jc8012p4a1c", 0xD50000, (16 << 20) - 0xD50000),
+    "tdeck": ("lilygo_t_deck_plus_mainline", 0x9A0000, 0x660000),
+    "guition_s3": ("guition_jc3248w535", 0x9A0000, 0x660000),
+    "p4": ("esp32_p4_wifi6_touch_lcd_7b", 0xBA0000, (32 << 20) - 0xBA0000),
+    "guition_p4": ("guition_jc8012p4a1c", 0xA20000, (16 << 20) - 0xA20000),
     "elecrow_p4": ("elecrow_crowpanel_p4_10_1", 0xD50000, (16 << 20) - 0xD50000),
-    "cores3": ("m5stack_cores3_se", 0xC60000, 0x3A0000),
+    "cores3": ("m5stack_cores3_se", 0x9A0000, 0x660000),
     "xiao_zero": ("seeed_xiao_esp32s3_zero", 0x500000, 0x300000),
-    "c3_zero": ("esp32c3_zero", 0x1F0000, 0x210000),
+    "c3_zero": ("esp32c3_zero", 0x230000, 0x1D0000),
 }
 SIZES = {1: 0, 2: 1, 4: 2, 8: 3, 16: 4, 32: 5}
 TYPES = {"app": 0, "data": 1}
@@ -73,7 +74,7 @@ def _flash_mb(board):
 
 def _merged(board, offset, app=b"app" * 1000):
     """A merged image as MicroPython's makeimg writes one: the bootloader's
-    header naming the chip size, the table from the board's CSV at 0x8000,
+    header naming the chip size, the table from the board's CSV at its offset,
     the app at the first app partition, 0xFF between."""
     rows = _csv(board)
     table = bytearray()
@@ -84,7 +85,7 @@ def _merged(board, offset, app=b"app" * 1000):
     app_at = min(int(r[3], 0) for r in rows if r[1] == "app")
     img = bytearray(b"\xff" * (app_at - offset))
     img[0:4] = bytes((0xE9, 3, 2, (SIZES[_flash_mb(board)] << 4) | 0xF))
-    t = store_image.TABLE_AT - offset
+    t = board_flash.table_offset(board) - offset
     img[t:t + len(table)] = table
     return bytes(img) + app
 
@@ -124,11 +125,11 @@ def test_the_check_fails_a_pack_that_outgrows_a_board_s_store():
     assert sorted(os.path.basename(d) for d in store_image.board_dirs()) == sorted(b[0] for b in BOARDS.values())
     out = io.StringIO()
     assert store_image.check(_wasm_pack(1 << 20), out) == [], out.getvalue()
-    p4 = str(_board("guition_p4"))
+    p4 = str(_board("elecrow_p4"))
     blocks = store_image.board_store(p4)[1] // store_image.BLOCK
     out = io.StringIO()
     assert store_image.check(_wasm_pack((blocks + 1) * store_image.BLOCK), out) == [
-        "elecrow_crowpanel_p4_10_1", "guition_jc8012p4a1c"]
+        "elecrow_crowpanel_p4_10_1"]
     assert "do not fit a store of %d blocks" % blocks in out.getvalue()
 
 

@@ -43,7 +43,7 @@ def test_the_key_names_this_trees_format_version_not_the_fork():
     assert '#define MOY_WASM_FORMAT_VERSION "%s"' % fmt in header
     tail = wm.key_tail("esp32s3")
     assert tail.startswith("format %s\ntarget xtensa\n" % fmt)
-    assert tail.endswith("xip 0\n")
+    assert tail.endswith("xip 1\n")
     assert "fork" not in tail
 
 
@@ -67,11 +67,14 @@ def test_the_full_key_leads_with_the_magic_and_the_wasm_hash():
 def test_the_flags_are_the_key_s_fields():
     assert wm.wamrc_flags("esp32s3") == [
         "--target=xtensa", "--cpu=esp32s3", "--opt-level=3", "--size-level=0",
-        "--bounds-checks=1", "--stack-bounds-checks=1"]
+        "--bounds-checks=1", "--stack-bounds-checks=1", "--xip"]
     assert wm.wamrc_flags("esp32p4") == [
         "--target=riscv32", "--cpu=generic-rv32", "--target-abi=ilp32f",
         "--cpu-features=+m,+a,+f,+c,+fast-unaligned-access", "--opt-level=3",
-        "--size-level=3", "--bounds-checks=1", "--stack-bounds-checks=1"]
+        "--size-level=3", "--bounds-checks=1", "--stack-bounds-checks=1", "--xip",
+        "--mllvm=-riscv-lower-fpimm-cost=3"]
+    # a module built before XIP: relocated into PSRAM, and still admitted
+    assert "--xip" not in wm.wamrc_flags("esp32p4", override={"xip": "0"})
 
 
 def test_an_override_changes_the_key_and_the_flags_together():
@@ -192,3 +195,51 @@ def test_a_compile_is_kept_by_what_makes_it(tmp_path, monkeypatch):
     monkeypatch.setattr(wm, "AOT_CACHE", "off")
     wm.build(b"\0asm one", "esp32s3", str(out), key=False, signed=False)
     assert runs.read_text().count("x") == 3
+
+
+def test_an_xip_module_left_with_text_relocations_is_refused(tmp_path, monkeypatch):
+    """The board's loader refuses an XIP module whose text needs relocating,
+    so the build fails it rather than shipping one no board loads."""
+    fake = tmp_path / "wamrc"
+    fake.write_text("#!/bin/sh\necho '2 text relocations in .rela.text section for "
+                    "indirect mode'\nwhile [ \"$1\" != -o ]; do shift; done\n"
+                    "printf 'aot' > \"$2\"\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("MOYBYTE_WAMRC_RISCV32", str(fake))
+    monkeypatch.setattr(wm, "AOT_CACHE", "off")
+    out = tmp_path / "a.aot"
+    with pytest.raises(wm.ToolError, match="text relocations"):
+        wm.build(b"\0asm one", "esp32p4", str(out), key=False, signed=False)
+    assert not out.exists()
+    wm.build(b"\0asm one", "esp32p4", str(out), key=False, signed=False,
+             override={"xip": "0"})
+    assert out.read_bytes() == b"aot"
+
+
+@pytest.mark.parametrize("chip", ["esp32s3", "esp32p4"])
+def test_the_float_guard_builds_for_execution_in_place(tmp_path, chip):
+    """The conversions fixture's float limits were constant-pool entries in
+    the P4's small data, a text relocation an XIP module may not carry, until
+    the build had LLVM materialise every float constant (wamrc_flags)."""
+    try:
+        wm.compiler(dict(wm.fields(chip))["target"])
+    except wm.ToolError:
+        pytest.skip("no pinned wamrc for %s" % chip)
+    if not (shutil.which("clang") or os.path.isfile(
+            os.path.join(wm.SPIKE, "toolchain", "wasi-sdk", "bin", "clang"))):
+        pytest.skip("no clang with a wasm32 backend")
+    out = tmp_path / "c.aot"
+    wm.build(wm.conversions_wasm(), chip, str(out), signed=False)
+    data = out.read_bytes()
+    assert data[:4] == b"\0aot"
+
+
+def test_a_module_built_before_xip_is_still_current():
+    """The board admits `xip 0` beside its build's `xip 1`, so a push keeps
+    a relocated module rather than compiling one in its place."""
+    wasm = b"\0asm\x01\0\0\0"
+    for x in "01":
+        data = b"module " + wm.key_text(wasm, "esp32s3", override={"xip": x}).encode()
+        assert wm.key_matches(data, wasm, "esp32s3")
+    assert not wm.key_matches(b"module " + wm.key_text(wasm, "esp32s3", override={
+        "size": "3"}).encode(), wasm, "esp32s3")

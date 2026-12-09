@@ -320,10 +320,11 @@ def decode_text(blob):
 # `load(path)` is the whole cart, which the shelf merges into the entry it holds
 # (CartManager.rehydrate) and drops again when the workspace moves on (reslim).
 
-# What `load` reads beyond an entry: the cart's scripts, its assets, its tile
-# flags and its config. Only a loaded cart reads the last two (the Project's
-# flag table, a wallpaper after `rehydrate`), and the shelf draws neither.
-PAYLOADS = ("src", "src_before", "src_after", "sprites", "sounds", "map",
+# What `load` reads beyond an entry: the cart's scripts (and main's compiled
+# copy, `compiled_copy`), its assets, its tile flags and its config. Only a
+# loaded cart reads the last two (the Project's flag table, a wallpaper after
+# `rehydrate`), and the shelf draws neither.
+PAYLOADS = ("src", "mpy", "mpy_layout", "mpy_flags", "src_before", "src_after", "sprites", "sounds", "map",
             "images", "blocks", "scenes", "flags", "cfg")
 
 
@@ -499,7 +500,7 @@ def set_editor(cart_dir, editor):
 # title + author, the tracker's gap 2 ("Cart manifest / metadata editing --
 # title, author, permissions not editable here"). `permissions` stays
 # READ-ONLY -- it gates privileged system-app identity + the network
-# capability (app_shell.py/artwork.py/appearance_app.py/calc_app.py check it,
+# capability (app_shell.py/artwork.py/appearance_app.py check it,
 # a cart's "network" grant hands it the wifi service), so turning it into a free-form kid toggle
 # is a separate, security-sensitive design question the tracker doesn't settle;
 # title/author are the unambiguous, low-risk half of the gap.
@@ -610,13 +611,15 @@ def compile_check(src):
 
 
 def is_compiled(cart):
-    """True for a compiled cart: a `"runtime": "wasm"` module, or a native one
-    (its manifest's `"moybyte": {"native": [chips]}`, main `main.<chip>.elf`).
+    """True for a compiled cart: a `"runtime": "wasm"` module, a native one
+    (its manifest's `"moybyte": {"native": [chips]}`, main `main.<chip>.elf`),
+    or a compiled Python one (main `main.mpy`, runtime/carts/code_area.py).
     Its main is a module, never text, rebuilt from its `src/` on a
     computer: no code write reaches it or its `src/`, the Code tab shows its
     `src/` to read, and a crash has no line to open."""
     cart = cart or {}
-    return cart.get("runtime") == "wasm" or bool(cart.get("native"))
+    return (cart.get("runtime") == "wasm" or bool(cart.get("native"))
+            or str(cart.get("main") or "").endswith(".mpy"))
 
 
 def is_python(cart):
@@ -671,15 +674,27 @@ def cart_sources(cart):
             + [n for n, _ in cart.get("src_after") or ()])
 
 
+def compiled_copy(cart):
+    """The compiled copy that runs in place of `cart`'s Python main while it
+    names main as it stands (`main.mpy` beside `main.py`,
+    native/moy_store/code_area.md section 3): its name, or None. The load
+    then leaves `src` None, and `source_text` reads main when asked."""
+    return (cart or {}).get("mpy")
+
+
 def source_text(cart, name=None):
     """The in-RAM text of ONE of `cart`'s scripts, or None when it has no such
-    file. `name` None -- or main's own name -- is `src`."""
+    file. `name` None -- or main's own name -- is `src`, read from the
+    folder the first time it is asked for when the load left it for a
+    compiled copy (`compiled_copy`)."""
     if not cart:
         return None
     if is_compiled(cart):
         srcs = cart.get("src_after") or ()
         name = name if name is not None else (srcs[0][0] if srcs else None)
     elif name is None or name == cart.get("main", "main.py"):
+        if cart.get("src") is None and compiled_copy(cart) and cart.get("path"):
+            cart["src"] = _read(cart["path"] + "/" + cart.get("main", "main.py"))
         return cart.get("src")
     for key in ("src_before", "src_after"):
         for n, text in cart.get(key) or ():
@@ -732,6 +747,8 @@ def save_code(cart, src, force=False, name=None):
     if name is None:
         name = cart.get("main", "main.py")
     _write_atomic(cart["path"] + "/" + name, src)
+    if name == cart.get("main", "main.py"):
+        drop_copy(cart)
     set_source(cart, name, src)
     return (SAVE_OK, "") if ok else (SAVE_KEPT, msg)
 
@@ -863,8 +880,23 @@ def save_blocks(cart, program):
     # serialized for the file, so the snapshot is exactly what was written.
     cart["blocks"] = json.loads(text)
     _write_atomic(cart["path"] + "/main.py", src)
+    drop_copy(cart)
     cart["src"] = src
     return SAVE_OK, ""
+
+
+def drop_copy(cart):
+    """`cart`'s compiled copy of its main (`compiled_copy`) removed: main was
+    written, and the copy names the text it replaced. A copy that outlives
+    this (a cut-short remove, a write from elsewhere) names a main that no
+    longer stands, and the load runs main's text instead."""
+    main = cart.get("main", "main.py")
+    if main.endswith(".py") and cart.get("path"):
+        try:
+            _remove(cart["path"] + "/" + main[:-3] + ".mpy")
+        except OSError:
+            pass
+    cart["mpy"] = None
 
 
 # --- persistent cart memory (pmem, TIC-80-style) ----------------------------

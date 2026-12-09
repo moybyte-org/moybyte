@@ -78,8 +78,69 @@ def test_a_service_the_budget_cannot_hold_is_refused_with_the_reason(carts, monk
     monkeypatch.setattr(host.svc, "svc_budget", lambda: (1024 << 10, 0))
     assert host.boot() == []
     m = json.load(open(os.path.join(carts, "moymesh.moy", "manifest.json")))
-    assert host.room(zero_svc.need(m)) == ("it needs 4096 KB and this board gives its "
-                                           "services 1024 KB, 1024 KB of it free")
+    assert host.room(zero_svc.need(m)) == ("not enough memory: it needs 4096 KB and this "
+                                           "board gives its services 1024 KB, 1024 KB of it free")
+    assert host.refused == {"moymesh": host.room(zero_svc.need(m))}
+
+
+def test_a_start_that_would_take_the_floor_is_refused_and_tried_again(carts, monkeypatch):
+    """THE FLOOR (moycore_svc.h): a start is charged its COST, the first
+    start's FIRST and the budget's whole room against the internal heap's
+    free bytes, and refused "not enough memory" where the page's floor
+    would not stay free; the refusal is said in THE REPORT, and the service
+    starts once memory comes back (`retry`, the SSH server switched off)."""
+    _install(carts)
+    host = zero_svc.Services(carts)
+    budget, held = host.svc.svc_budget()
+    budget = budget or 40 << 10
+    monkeypatch.setattr(host.svc, "svc_budget", lambda: (budget, 0))
+    room = {"free": 70 << 10}
+    monkeypatch.setattr(host.svc, "svc_room",
+                        lambda: (room["free"], 40 << 10, 12 << 10, 8 << 10), raising=False)
+    assert host.boot() == []
+    why = host.refused["moymesh"]
+    assert why.startswith(zero_svc.NO_MEMORY + ": it would take %d KB of the 70 KB free"
+                          % ((budget + (20 << 10)) >> 10)), why
+    report = json.loads(host.report((29 << 10, False)))
+    assert report == {"ram": {"ssh": 29}, "no": ["moymesh"], "free": 70}
+    assert json.loads(host.report((29 << 10, True)))["no"] == ["moymesh", "ssh"]
+    assert host.retry() == [] and "moymesh" in host.refused
+    room["free"] = budget + (61 << 10)
+    assert host.retry() == ["moymesh"] and host.refused == {}
+    for _ in range(5):
+        host.turn()
+    report = json.loads(host.report())
+    assert report["no"] == [] and report["ram"]["moymesh"] > 12, report
+    host.stop("moymesh")
+
+
+def test_a_refused_service_switched_off_is_not_tried_again(carts, monkeypatch):
+    _install(carts)
+    host = zero_svc.Services(carts)
+    monkeypatch.setattr(host.svc, "svc_room", lambda: (0, 40 << 10, 0, 0), raising=False)
+    assert host.boot() == [] and "moymesh" in host.refused
+    _switch(host, carts, {"moymesh": False})
+    assert host.refused == {}
+    monkeypatch.setattr(host.svc, "svc_room", lambda: (1 << 20, 40 << 10, 0, 0), raising=False)
+    assert host.retry() == [] and host.running == {}
+
+
+def test_scripts_the_heap_cannot_hold_are_refused_and_the_boot_goes_on(carts, monkeypatch):
+    # The C3's Python heap is one 64 KB block: a long service's scripts
+    # raise MemoryError on read, which must leave the service to the page.
+    _install(carts)
+    host = zero_svc.Services(carts)
+
+    read = zero_svc._read
+
+    def full(path):
+        if path.endswith(".lua"):
+            raise MemoryError
+        return read(path)
+
+    monkeypatch.setattr(zero_svc, "_read", full)
+    assert host.boot() == []
+    assert host.running == {}
 
 
 def test_its_console_calls_are_the_board_s(carts):
@@ -268,3 +329,111 @@ def test_a_switch_left_where_it_was_starts_nothing_again(carts, monkeypatch):
     assert "moymesh" not in host.running
     assert host.switched() == []
 
+
+def test_a_boot_makes_the_services_host_only_where_an_app_declares_a_service(carts, monkeypatch):
+    # Owner, 2026-12-08 (#81): zero_svc's module costs the C3's Python heap
+    # about 1.9 KB, so a store with no service app makes no host at all.
+    import zero_host
+    monkeypatch.setattr(zero_host, "CARTS_DIR", carts)
+    os.makedirs(os.path.join(carts, "game.moy"))
+    with open(os.path.join(carts, "game.moy", "manifest.json"), "w") as f:
+        json.dump({"runtime": "lua", "title": "Game"}, f)
+    assert zero_host.wants_services(carts) is False
+    assert zero_host.make_services() is None
+    _install(carts, autostart=False)
+    assert zero_host.wants_services(carts) is True
+    assert isinstance(zero_host.make_services(), zero_svc.Services)
+
+
+def test_the_host_s_start_never_imports_the_services_modules_itself(monkeypatch):
+    import builtins
+    import zero_host
+    seen = []
+    real = builtins.__import__
+
+    def spy(name, *a, **k):
+        seen.append(name)
+        return real(name, *a, **k)
+
+    monkeypatch.setattr(builtins, "__import__", spy)
+    zero_host.lasting()
+    assert set(zero_host.SERVICE_MODULES) <= set(zero_host.LASTING)
+    assert not set(seen) & set(zero_host.SERVICE_MODULES), seen
+
+
+
+# -- the need: a start that ended for memory (THE NEED) --------------------------
+
+HOG = """
+local t = {}
+for i = 1, 1000000 do t[i] = ("x"):rep(60) .. i end
+moybyte.every(1000, function() end)
+"""
+
+
+def _hog(root, version=1):
+    """An app whose service asks for more than a service's cap
+    (moycore_svc.h's MOYCORE_SVC_HEAP_MAX) at its start."""
+    dst = os.path.join(root, "hog.moy")
+    os.makedirs(dst, exist_ok=True)
+    with open(os.path.join(dst, "service.lua"), "w") as f:
+        f.write(HOG)
+    with open(os.path.join(dst, "main.lua"), "w") as f:
+        f.write("function _draw() end\n")
+    with open(os.path.join(dst, "manifest.json"), "w") as f:
+        json.dump({"id": "hog", "title": "Hog", "runtime": "lua", "main": "main.lua",
+                   "version": version, "moybyte": {"entries": {"service": "service.lua"},
+                                                   "permissions": ["autostart"]}}, f)
+
+
+def _ended(host, app_id):
+    for _ in range(200):
+        host.turn()
+        if app_id not in host.running:
+            return
+    raise AssertionError("the service did not end")
+
+
+def test_a_start_that_ended_for_memory_is_refused_before_it_allocates(carts, monkeypatch):
+    """Its state's "not enough memory" keeps what it asked for, and every
+    later boot refuses it by the budget's rule with its state never made,
+    until its app changes or a person starts it."""
+    _hog(carts)
+    host = zero_svc.Services(carts)
+    assert host.boot() == ["hog"]
+    _ended(host, "hog")
+    (asked, _stamp), = host.rows.get(zero_svc.NEED_KEY, None).values()
+    assert asked > moycore.svc_budget()[1] and asked > 1 << 20, asked
+    made = []
+    start = host.svc.svc_start
+    monkeypatch.setattr(host.svc, "svc_start", lambda *a: made.append(a) or start(*a))
+    host.rows.flush()
+    again = zero_svc.Services(carts)                    # the next boot, from the store
+    monkeypatch.setattr(again.svc, "svc_start", lambda *a: made.append(a) or start(*a))
+    assert again.boot() == [] and made == [], "refused before its state is made"
+    m = json.load(open(os.path.join(carts, "hog.moy", "manifest.json")))
+    assert again.room(zero_svc.need(m), asked).startswith(
+        "not enough memory: it ran out at its last start")
+    monkeypatch.setattr(again.svc, "svc_budget", lambda: (48 << 10, 0))
+    assert again.room(zero_svc.need(m), asked).startswith(
+        "not enough memory: it needs %d KB" % ((asked + 1023) >> 10))
+    assert again.boot() == [] and made == []
+    shutil.rmtree(os.path.join(carts, "hog.moy"))
+    _hog(carts, version=2)
+    assert again.needs("hog", os.path.join(carts, "hog.moy"),
+                       json.load(open(os.path.join(carts, "hog.moy", "manifest.json")))) == 0, \
+        "a new version of the app is tried again"
+    shutil.rmtree(os.path.join(carts, "hog.moy"))
+    _hog(carts)
+    assert again.boot() == []
+    assert again.start_by_hand("hog") is not None and len(made) == 1, "a person's start is not refused"
+    assert "hog" not in again.rows.get(zero_svc.NEED_KEY, {})
+    _ended(again, "hog")
+
+
+def test_an_end_for_any_other_reason_records_no_need(carts):
+    _install(carts)
+    host = zero_svc.Services(carts)
+    host.boot()
+    _crash(host)
+    assert not host.rows.get(zero_svc.NEED_KEY, None)

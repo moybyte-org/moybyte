@@ -106,6 +106,31 @@
 // fails at the moment a kid presses save and nowhere earlier.
 #define MICROPY_PY_DEFLATE_COMPRESS         (1)
 
+// MicroPython's ROM filesystem (extmod/vfs_rom.c), for the code area
+// (native/moy_store/moy_code.h): a compiled cart's bytecode, strings and
+// names are read in place from the mapped flash, as frozen code's are, when
+// its .mpy lies there. It needs no "romfs" partition: each extent is its own.
+#define MICROPY_VFS_ROM                     (1)
+
+// The console saves a source cart's compiled code (#81, MOY_CODE_SAVE; on
+// every console board, owner 2026-12-09):
+// a cart run from its source is compiled by the board, saved as the compiled
+// copy beside its main (moy_code.compile, code_area.save_copy) and run from
+// the code area from then on. Saving needs the size and children of every
+// function the compiler makes (MICROPY_PERSISTENT_CODE_SAVE), kept on code
+// compiled in RAM alone (tools/patch_code_save.py), and it makes the native
+// emitter's code position-independent: qstrs through the module's table.
+#ifndef MOY_CODE_SAVE
+#define MOY_CODE_SAVE                       (1)
+#endif
+#if MOY_CODE_SAVE
+#define MICROPY_PERSISTENT_CODE_SAVE        (1)
+// The copy's machine code runs where it lies in the code area: the loader
+// offers each native function's mapped bytes to moy_code_exec (moy_code.h,
+// tools/patch_native_in_place.py), which answers the I-bus alias.
+#define MP_PLAT_EXEC_ROM                    moy_code_exec
+#endif
+
 // The map-lookup cache, 128 -> 512 slots (384 bytes of .bss). One shared
 // uint8_t table hints where a key was last found in ANY map, and this console
 // runs a shell, a WM and a cart through it at once. Under REPR_C the stock

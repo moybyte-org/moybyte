@@ -115,7 +115,7 @@ def _walk(p, bands, where):
     return seen
 
 
-APPS = ("artwork", "myart", "appearance", "storybook", "files", "calc", "getcarts", "jukebox", "terminal")
+APPS = ("artwork", "myart", "appearance", "storybook", "files", "handbook", "getcarts", "jukebox", "terminal")
 
 
 def test_every_app_offers_its_pad_only_verbs_in_the_system_menu(handheld, monkeypatch):

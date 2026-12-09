@@ -99,13 +99,22 @@ CHIPS = {
                 "flags": ["-mlongcalls"], "link": ["-Wl,--no-keep-memory"],
                 "strip": [".xt.lit", ".xt.prop", ".xtensa.info"], "libm": False,
                 "bare_libgcc": True},
+    # A P4 module runs in place too (tools/elf_xip.py, native/moy_elf/README.md,
+    # In place on the P4s) where the rewrite takes it, and is relocated where
+    # it does not ("xip": "or relocated": an object that calls back into the
+    # module with s11 its own, the toolchain's qsort).
     "esp32p4": {"tools": "riscv32-esp-elf", "prefix": "riscv32-esp-elf-",
-                "flags": ["-march=rv32imafc_zicsr_zifencei", "-mabi=ilp32f"], "link": [],
-                "strip": [".riscv.attributes"], "libm": True, "bare_libgcc": False},
-    # No FPU: a float is libgcc's soft-float, linked into the module.
+                "flags": ["-march=rv32imafc_zicsr_zifencei", "-mabi=ilp32f", "-ffixed-s11"],
+                "link": ["-Wl,-q"], "strip": [".riscv.attributes"], "libm": True,
+                "bare_libgcc": False, "xip": "or relocated"},
+    # No FPU: a float is libgcc's soft-float, linked into the module. A C3
+    # module runs in place from flash (tools/elf_xip.py): s11 is its data's,
+    # kept from the compiler, and the link keeps its relocations for the pass
+    # that rewrites its references to data.
     "esp32c3": {"tools": "riscv32-esp-elf", "prefix": "riscv32-esp-elf-",
-                "flags": ["-march=rv32imc_zicsr_zifencei", "-mabi=ilp32"], "link": [],
-                "strip": [".riscv.attributes"], "libm": True, "bare_libgcc": False},
+                "flags": ["-march=rv32imc_zicsr_zifencei", "-mabi=ilp32", "-ffixed-s11"],
+                "link": ["-Wl,-q"],
+                "strip": [".riscv.attributes"], "libm": True, "bare_libgcc": False, "xip": True},
     "host": {"tools": None, "prefix": "", "flags": [], "link": [], "strip": [], "libm": False,
              "bare_libgcc": False},
 }
@@ -389,6 +398,14 @@ def build_module(sources, chip, out, cflags=(), signed=True, sign_with=None, car
            + libs(chip))
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     _run(cmd + ["-o", out])
+    if CHIPS[chip].get("xip"):
+        from tools import elf_xip
+        try:
+            elf_xip.make(out, _tool(chip, "objcopy"))
+        except elf_xip.XipError as e:
+            if CHIPS[chip]["xip"] is True:
+                raise ToolError("%s: %s" % (os.path.basename(out), e))
+            elf_xip.plain(out, _tool(chip, "objcopy"))
     return finish(out, chip, signed=signed, sign_with=sign_with)
 
 

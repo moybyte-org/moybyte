@@ -75,7 +75,7 @@
 #include <stdint.h>
 
 // A process's app run is moy_app's (native/moy_app/moy_app_run.h). An image
-// without native/moy_app (the C3 Zero) serves no app calls (MOY_OS_APP 0: each
+// without native/moy_app serves no app calls (MOY_OS_APP 0: each
 // answers ENOSYS) and keeps the run's shape alone, a run that is never live.
 #if defined(__has_include)
 #if __has_include("moy_app_run.h")
@@ -109,13 +109,16 @@ typedef int (*moy_elf_entry_fn)(const moy_os_table_t *os, int op, int argc, char
 // A module the P4s run in U-mode (moy_umode.h) also carries its block (0
 // elsewhere): [ulo, urx) RX from its gate on, [urx, uhi) RW, uvbase the address
 // of its vaddr 0, its gate's table and return stub, and its constructors,
-// which its first thread runs.
+// which its first thread runs. One that runs in place (moy_xip.h) has its
+// text at [utlo, uthi), RX, and its data's register us11; 0 for one the
+// loader relocated into its block.
 #define MOY_OS_INITS 16u
 typedef struct {
     moy_elf_entry_fn entry;
     void *loaded;
     void (*unload)(void *loaded);
     uint32_t ulo, urx, uhi, uvbase, utable, uret;
+    uint32_t utlo, uthi, us11;
     uint32_t uinit[MOY_OS_INITS];
     uint32_t uinits;
 } moy_os_module_t;

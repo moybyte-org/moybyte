@@ -317,7 +317,50 @@ typedef struct {
     int permille;
     const char *status;
     size_t n;
+    int anchored;
 } splash_t;
+
+// The status broken into lines at each newline and, where a line is wider
+// than `max`, at its spaces, at most SPLASH_LINES (the last takes the rest):
+// each line's start and length, and how many.
+#define SPLASH_LINES 3
+
+static int splash_lines(const char *t, size_t n, int fm, int max, size_t *at, size_t *len) {
+    int k = 0;
+    size_t i = 0;
+    while (i < n && k < SPLASH_LINES) {
+        while (i < n && t[i] == ' ') {
+            i++;
+        }
+        size_t end = i;
+        while (end < n && (t[end] != '\n' || k == SPLASH_LINES - 1)) {
+            end++;
+        }
+        size_t next = end + (end < n);
+        if (k < SPLASH_LINES - 1 && moy_scr_width(MOY_SCR_SANS, fm, t + i, end - i) > max) {
+            size_t cut = 0;
+            for (size_t j = i + 1; j < end; j++) {
+                if (t[j] != ' ') {
+                    continue;
+                }
+                if (cut != 0 && moy_scr_width(MOY_SCR_SANS, fm, t + i, j - i) > max) {
+                    break;
+                }
+                cut = j;            // a first word wider than the line is a line
+            }
+            if (cut != 0) {
+                end = next = cut;
+            }
+        }
+        if (end > i) {
+            at[k] = i;
+            len[k] = end - i;
+            k++;
+        }
+        i = next;
+    }
+    return k;
+}
 
 static void splash_paint(moy_scr_t *s, const void *ctx) {
     const splash_t *a = ctx;
@@ -333,11 +376,18 @@ static void splash_paint(moy_scr_t *s, const void *ctx) {
     int cap = moy_scr_cap(MOY_SCR_BOLD, fw);
     int gap = n / 4;
     int block = n + gap + cap;
-    if (a->permille >= 0) {
-        block += desk ? 34 : 22;
+    int bar = desk ? 34 : 22;       // the track's room under the wordmark
+    int first = desk ? 30 : 20;     // the first status line's under that
+    if (a->permille >= 0 || a->anchored) {
+        block += bar;
     }
-    if (a->n > 0) {
-        block += desk ? 30 : 20;
+    int step = desk ? 24 : 16;
+    size_t at[SPLASH_LINES], len[SPLASH_LINES];
+    int lines = a->n > 0 ? splash_lines(a->status, a->n, fm, W - W / 10, at, len) : 0;
+    if (a->anchored) {
+        block += first + (SPLASH_LINES - 1) * step;
+    } else if (lines > 0) {
+        block += first + (lines - 1) * step;
     }
     int top = (H - block) / 2;
     moy_scr_fill(s, 0, 0, W, H, pal[MOY_SPLASH_BG]);
@@ -364,17 +414,25 @@ static void splash_paint(moy_scr_t *s, const void *ctx) {
                           pal[MOY_SPLASH_VALUE]);
         }
         y += th;
+    } else if (a->anchored) {
+        y += bar;
     }
-    if (a->n > 0) {
-        y += desk ? 30 : 20;
-        int sw = moy_scr_width(MOY_SCR_SANS, fm, a->status, a->n);
-        moy_scr_text(s, MOY_SCR_SANS, fm, (W - sw) / 2, y, a->status, a->n,
-                     pal[MOY_SPLASH_DIM]);
+    for (int i = 0; i < lines; i++) {
+        y += i == 0 ? first : step;
+        const char *t = a->status + at[i];
+        int sw = moy_scr_width(MOY_SCR_SANS, fm, t, len[i]);
+        moy_scr_text(s, MOY_SCR_SANS, fm, (W - sw) / 2, y, t, len[i], pal[MOY_SPLASH_DIM]);
     }
 }
 
 int moy_splash(moy_scr_t *s, const uint16_t *pal, int permille, const char *status, size_t n) {
-    splash_t a = {pal != NULL ? pal : moy_splash_day, permille, status, status ? n : 0};
+    splash_t a = {pal != NULL ? pal : moy_splash_day, permille, status, status ? n : 0, 0};
+    return moy_scr_draw(s, splash_paint, &a);
+}
+
+int moy_splash_anchored(moy_scr_t *s, const uint16_t *pal, int permille, const char *status,
+                        size_t n) {
+    splash_t a = {pal != NULL ? pal : moy_splash_day, permille, status, status ? n : 0, 1};
     return moy_scr_draw(s, splash_paint, &a);
 }
 

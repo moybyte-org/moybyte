@@ -55,7 +55,7 @@ SESSION = (
     ("lua", None, 6),
     ("app", "artwork", 4),
     ("app", "files", 4),
-    ("app", "calc", 3),
+    ("cart", "Calc", 3),
     ("settings", None, 3),
     ("editor", "Star Catcher", 4),
     ("cart", "Brick Siege", 6),

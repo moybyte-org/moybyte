@@ -1601,7 +1601,8 @@ its service's program beside its `main`, and the service is the cart's own:
 its id, its permissions and its one install prompt, its storage, its
 `receives`, its row under the cart's title in the task manager and under its
 id in `service` and `ps`; a notification it posts, tapped, opens the app as
-well as reaching its `moy_action`:
+well as reaching its `moy_action`, and the app's window hears that
+`moy_action(id, key)` too:
 
 ```json
 "moybyte": {"type": "app", "permissions": ["prefs", "autostart"],
@@ -1640,10 +1641,14 @@ for `autostart` (the console's rule; the switch crosses to the board,
 `moy_sync.HEADLESS_KEYS`, and starts or stops it at once), and only where it fits the RAM the board gives its services
 (board.toml's `[services] ram_kib`, every service's state summed): what
 the app needs is its manifest's `service_kib`, else a service's start
-(40 KB). One that does not fit is refused with the reason and runs in the
-page while a window has it open, as on a board that runs none; the page
-says so where it is the budget (`scheduler.board_reason`, at Get Carts'
-install and at the service's start). The app's prefs rows cross between the
+(40 KB); a board without PSRAM also keeps a page's share of its internal
+heap free (`[services] floor_kib`, `native/moycore/moycore_svc.h`'s THE
+FLOOR). One that does not fit is refused, "Can't start <app>: not enough
+memory", and runs in the page while a window has it open, as on a board
+that runs none; the page tells the person once, opening Settings ▸
+Services, where each service and the board's SSH server show the RAM they
+take and the person chooses what to turn off (`scheduler.board_reason`,
+`tell_refused`; owner, 2026-12-09). The app's prefs rows cross between the
 board's rows and the page's both ways (`native/moy_net/moy_svc_prefs.c`),
 each row ahead of the messages sent after it, so a window reads what its
 service wrote; at a session's start the board's rows win. A service that
@@ -2328,8 +2333,19 @@ API, has `_init()` once, then `_update(dt)` and `_draw()` (a game's three, in
 (§3). `quit()` leaves. Several apps run at once: an app the user minimises keeps
 its `_update` every frame with no `_draw` (a player, a download), hearing
 `_minimise()` going in and `_restore()` coming out; a minimised game is
-paused (`docs/os_2026-11/processes.md` §1). Closing the app ends its
+paused (`docs/os_2026-11/processes.md` §1). An app opened again while
+its window is open comes forward as it was. Closing the app ends its
 process, its sound and its wakes.
+
+**On a handheld, going home ends an app's run** (owner, 2026-12-09): Home,
+the bar's back and the home key end it, as closing does, and only services
+run on in the background. An app stays alive there only by the user's
+explicit Minimise (the system menu's, which the console key opens over an
+app; a game's is its pause card's), or by switching away from it in the task
+manager or the screens; it then runs minimised as above and comes back as it
+was. So an app's state (`ui.state`, its module's names) lasts while its run
+does: what it should remember across home, it saves itself, in `prefs` or
+its files (§5).
 
 **Three strikes (#160).** An exception opens the stop card, whose See why
 opens your code at the line. What the Player cannot catch (a hang, an
@@ -2362,12 +2378,16 @@ cart stays on Make, where editing it is how it gets fixed. It arms for
 ## 13. Shipped apps: the console's own
 
 Everything above is a USER app: a cart, editable on Make. A SHIPPED app
-(Settings, Files, Paint, Calc) is a Layer class
+(Settings, Files, Paint, the Handbook) is a Layer class
 in `runtime/`, frozen into the firmware and registered from a manifest; only
-the console's own apps take this path. **Calc** (`runtime/apps/calc_app.py`,
-`system_carts/moybyte.calc.moy`) is the reference: its screen is one
+the console's own apps take this path. **Files** (`runtime/apps/files_app.py`,
+`system_carts/moybyte.files.moy`) is the reference: its screen is a
 `uitree` page, and `uitree_app.app_layer(id, title, build)` makes
-the Layer class below from it, which its manifest's `entry` names.
+the Layer class below from it, which its manifest's `entry` names. Calc
+(`system_carts/moybyte.calc.moy`) is a built-in app cart instead, the
+same page as a cart's `build` with its window floor in `ui.app(min=)`: it
+runs from the store's code area like any installed app (#81), and keeps
+the `calc` marker so an older console still opens the Calc it froze.
 
 **The two files.** An identity cart, `system_carts/moybyte.<slug>.moy`,
 gives the app its tile, title and re-seed, and its manifest declares the
@@ -2429,7 +2449,7 @@ no cart as their identity: they join the router, the app table and
 `ws.app(id)`, not the launcher's claims, and what the frame asks of them is the
 `Layer` protocol's (`moved`, `leave`, ...), never their id.
 `tests/test_app_registry.py` fails a hand-written app name anywhere else, and
-`tests/test_app_api.py` holds the Calc set.
+`tests/test_app_api.py` holds the registry's set, and Calc's as a cart.
 
 **The AppContext** (`runtime/shell/app_context.py`) carries only the roles
 a declaration's `needs` names (a shell surface's, its class's `NEEDS`):
@@ -2477,7 +2497,7 @@ No role hands out the console: `tests/test_app_context.py` fails an app
 module that names the Workstation.
 
 **What it draws with.** Its UI tree page (§3; `uitree_app.app_layer`, as
-Calc's above), into the frame its host, `ctx.ui` (`ui_host.AppHost`),
+Files' above), into the frame its host, `ctx.ui` (`ui_host.AppHost`),
 begins, with `UI = True`; its handlers hand the host the input (`keys`,
 `point`). The engine under it, `runtime/toolkit/ui_draw.py`, is the
 chrome's.

@@ -4,6 +4,7 @@
 //   moy_kernel.boot_failed(text)   what the console's failed boot said
 //   moy_kernel.mode()              'start', 'safe' or 'repl'
 //   moy_kernel.test(kind)          DEV: 'vm_start' or 'heap' on the next boot; restarts
+//   moy_kernel.build()             this image: its ELF's SHA-256's first four bytes
 //   moy_kernel.feed()              a console's frame or a Zero's turn: feeds the task watchdog (#160)
 //   moy_kernel.rest()              the frame loop ended: nothing feeds it now
 //   moy_kernel.watchdog([reset])   (armed, timeout_ms, max_gap_ms, frames)
@@ -263,6 +264,11 @@ static mp_obj_t mod_test(mp_obj_t kind) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_test_obj, mod_test);
 
+static mp_obj_t mod_build(void) {
+    return mp_obj_new_int_from_uint(moy_kernel_build());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_build_obj, mod_build);
+
 static mp_obj_t mod_feed(void) {
     moy_kernel_feed();
     return mp_const_none;
@@ -495,6 +501,7 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_mode), MP_ROM_PTR(&mod_mode_obj) },
     { MP_ROM_QSTR(MP_QSTR_test), MP_ROM_PTR(&mod_test_obj) },
     { MP_ROM_QSTR(MP_QSTR_feed), MP_ROM_PTR(&mod_feed_obj) },
+    { MP_ROM_QSTR(MP_QSTR_build), MP_ROM_PTR(&mod_build_obj) },
     { MP_ROM_QSTR(MP_QSTR_rest), MP_ROM_PTR(&mod_rest_obj) },
     { MP_ROM_QSTR(MP_QSTR_watchdog), MP_ROM_PTR(&mod_watchdog_obj) },
 };

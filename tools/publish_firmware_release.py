@@ -93,6 +93,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import installer_build  # noqa: E402
 import ota_sign  # noqa: E402
 import pack_store  # noqa: E402
 import release_store  # noqa: E402
@@ -471,6 +472,7 @@ def stage_ota(tag, channel, artifacts, workdir, board="tdeck",
     print("%-6s staged %s, %d official carts and %s"
           % (board, addon["cart"], addon["official"], addon["index"]))
     stage_c6(manifest, folder, tag, workdir)
+    stage_installer(manifest, folder, tag, workdir, board)
 
     # Sign it, or say plainly that we did not. A device checking a BAKED channel
     # url refuses an unsigned manifest (moy_ota._require_signature), so an
@@ -478,15 +480,15 @@ def stage_ota(tag, channel, artifacts, workdir, board="tdeck",
     # install, which is worth a loud line in the log rather than a silent one.
     key_pem = ota_sign.read_key()
     if key_pem:
-        manifest["sig"] = ota_sign.sign(manifest, key_pem)
-        if manifest.get("c6"):
-            # Its OWN signature: the app `sig` deliberately covers only the app
-            # fields (widening it would break every deployed verifier), and an
-            # unsigned c6 block inside a signed manifest would hand a network
-            # attacker the radio co-processor. See ota_sign.C6_SCHEME.
-            manifest["c6_sig"] = ota_sign.sign_c6(manifest, key_pem)
-        print("%-6s signed the manifest%s" % (
-            board, " (+ c6 block)" if manifest.get("c6") else ""))
+        # Each block under its OWN signature: the app `sig` deliberately
+        # covers only the app fields (widening it would break every deployed
+        # verifier), and an unsigned c6 or installer block inside a signed
+        # manifest would hand a network attacker the radio co-processor or
+        # the installer. See ota_sign.C6_SCHEME and INSTALLER_SCHEME.
+        ota_sign.sign_all(manifest, key_pem)
+        print("%-6s signed the manifest%s%s" % (
+            board, " (+ c6 block)" if manifest.get("c6") else "",
+            " (+ installer block)" if manifest.get("installer") else ""))
     else:
         print("WARNING: no $%s -- publishing an UNSIGNED manifest, which a "
               "device on a baked channel url will refuse" % ota_sign.ENV_KEY)
@@ -539,6 +541,23 @@ def stage_c6(manifest, folder, tag, workdir):
     }
     print("%-6s staged %s (shim v%d, %d B)"
           % (manifest.get("board", "?"), C6_IMAGE, version, len(data)))
+
+
+def stage_installer(manifest, folder, tag, workdir, board):
+    """Stage a one-slot board's installer image beside its app image, and
+    describe it in the manifest's `installer` block, which the OS writes into
+    its factory partition before the update it rides with
+    (native/moy_installer/README.md): its version string read out of the
+    image, as the OS compares it after the write. A board whose run carries
+    none publishes no block."""
+    src = os.path.join(folder, "moybyte_%s_installer.bin" % board)
+    if not os.path.exists(src):
+        return
+    name = "%s-installer.bin" % board
+    shutil.copyfile(src, os.path.join(workdir, name))
+    manifest["installer"] = installer_build.block(src, asset_url(tag, name))
+    print("%-6s staged %s (%s, %d B)" % (board, name, manifest["installer"]["speaks"],
+                                         manifest["installer"]["size"]))
 
 
 def release_assets(store):

@@ -136,4 +136,7 @@ class moy_cart_t(_c.Structure):
         ("scenes", _c.POINTER(moy_load_file_t)),
         ("images_n", _c.c_size_t),
         ("scenes_n", _c.c_size_t),
+        ("mpy", _c.c_void_p),
+        ("mpy_n", _c.c_size_t),
+        ("mpy_flags", _c.c_uint32),
     ]

@@ -171,8 +171,9 @@ domain and over Lua numerals that a double's rounding reads wrong, and every con
   language (`docs/surface_model_v1.md` L7); an interim memory mechanism (a
   release protocol, a soft-reset backstop and heap arenas were drafted and
   dropped: each is work the VM stop undoes); raising
-  `MOYBYTE_GC_SPLIT_RESERVE`, or executing module text from a flash partition
-  (both declined 2026-09-26, #158). The kernel sprints moved no shipped app,
+  `MOYBYTE_GC_SPLIT_RESERVE` (declined 2026-09-26, #158). Module text runs
+  in place from the code area instead of a partition of its own (owner,
+  2026-12-04, `native/moy_store/code_area.md`). The kernel sprints moved no shipped app,
   editor or Layout class out of Python and changed no cart verb. One VM at a
   time was a non-goal of the sprints; the 2026-11-01 OS direction (#246)
   reopens it with a spike of one MicroPython instance per process.

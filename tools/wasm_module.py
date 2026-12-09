@@ -202,10 +202,11 @@ def key_text(wasm, chip, format=None, override=None):
 
 
 def key_matches(data, wasm, chip):
-    """True when the module file `data` carries exactly the key a board of
-    `chip` built from this tree wants for `wasm`: that .wasm's hash, this
-    tree's compiled-code format version and this chip's compiler flags."""
-    return key_text(wasm, chip).encode() in data
+    """True when the module file `data` carries a key a board of `chip` built
+    from this tree admits for `wasm`: that .wasm's hash, this tree's
+    compiled-code format version and this chip's compiler flags, its `xip`
+    either value (moy_wasm_key.h, XIP)."""
+    return any(key_text(wasm, chip, override={"xip": x}).encode() in data for x in "01")
 
 
 # -- the signature ----------------------------------------------------------------
@@ -302,6 +303,10 @@ def wamrc_flags(chip, override=None):
              "--stack-bounds-checks=%s" % f["stack-bounds"]]
     if f["xip"] == "1":
         args.append("--xip")
+        if f["target"] == "riscv32":
+            # every float constant materialised in registers: a constant-pool
+            # entry in small data is a text relocation (moy_wasm_key.h, XIP)
+            args.append("--mllvm=-riscv-lower-fpimm-cost=3")
     return args
 
 
@@ -477,6 +482,11 @@ def build(wasm, chip, out, key=True, format=None, override=None, sign_with=None,
             if r.returncode != 0 or not os.path.isfile(out):
                 raise ToolError("wamrc failed (%s):\n%s%s"
                                 % (" ".join(cmd), r.stdout, r.stderr))
+            if "--xip" in flags and "text relocations" in r.stdout + r.stderr:
+                # the board's loader refuses an XIP module whose text needs one
+                os.unlink(out)
+                raise ToolError("wamrc left text relocations in an XIP module "
+                                "(%s):\n%s%s" % (" ".join(cmd), r.stdout, r.stderr))
         if cached is not None:
             _aot_keep(out, cached)
     if pem is not None:

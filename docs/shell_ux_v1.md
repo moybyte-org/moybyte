@@ -461,7 +461,7 @@ lives only in a window's title strip and closes the window.
 | Editor | taskbar | back → pop back, to where it was opened from | back; the Code tab types |
 | Settings (incl. wifi setup) | taskbar | back, Esc or B → a page of it, else out of it | back — **delete in the password field just works** |
 | Running game | fullscreen, on the desk too (§3's 2026-10-31 paragraph) | the console's key (§9a) → the pause menu's Quit → return to caller (§2); a game moved to a desk window also closes by its X | a plain key the game reads |
-| Registered app (Calc, Files, …) | the bar: Moy, back, title, status | back, Esc or B → a page of it, else return to caller | back — delete in text fields |
+| Registered app (Files, Handbook, …) | the bar: Moy, back, title, status | back, Esc or B → a page of it, else return to caller | back — delete in text fields |
 | Running tool/app cart | minimal bar (back + title + status) | back, Esc or B → a page of it, else return to caller | back — delete in text fields |
 
 **The T-Deck's Backspace is back wherever no text is typed** (owner,
@@ -564,6 +564,9 @@ back first), whose maximise is the way back to full screen. Over a game
 already in a window the menu has no such row, and a handheld never offers it;
 a handheld's menu has **Minimise** there instead (owner, 2026-11-03): the
 game is held where it is in the running set and the console goes home.
+Over an app cart on a handheld the system menu has **Minimise** after Home:
+the app runs on in the running set and the console goes home, where Home
+ends its run (owner, 2026-12-09; `docs/app_api_v1.md` §11).
 On the desk the card is its game window's: a press off that window (the
 Editor beside a docked or windowed game, the desk) resumes a paused game,
 ends a stopped one as its Home does, and reaches the window under it, which

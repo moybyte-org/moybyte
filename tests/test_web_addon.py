@@ -266,6 +266,45 @@ def test_a_game_puts_the_step_off_and_stops_a_running_one(tmp_path, monkeypatch,
     assert step.error is None and len(os.listdir(root)) == 1
 
 
+class Shared(Console):
+    """A console whose step and update screen hold the radio as ONE lease row
+    ("update"): a release drops it whoever else took it."""
+
+    def hold(self):
+        self.held = 1
+        return True
+
+    def release(self):
+        self.held = 0
+
+
+def test_a_step_that_gave_way_to_the_update_screen_starts_nothing_until_it_is_back(
+        tmp_path, monkeypatch, board):
+    """The update screen takes the step's "update" hold (`give_way`): the
+    confirm's start, a join's nudge and a put-off attempt start nothing while
+    it has it, so no step's end lets go of the row the screen's download runs
+    on (net error 101, the first download after a boot). The screen's exit
+    (`take_back`) starts it again."""
+    _pages, routes, root = _absent(tmp_path, monkeypatch, b"new")
+    clock = [0]
+    monkeypatch.setattr(web_addon, "_now", lambda: clock[0])
+    net = MemNet(routes)
+    inst = Shared(root, net)
+    step = web_addon.AddonStep(inst, BASE + "carts-tdeck.json", absent=True)
+    inst.game = True
+    assert not step.start() and step.due is not None     # an attempt put off
+    inst.game = False
+    assert step.start() and inst.held == 1               # the confirm's start
+    step.give_way()
+    assert step.phase is None and inst.held == 1, "the hold is the screen's now"
+    clock[0] += web_addon.RETRY_MS
+    assert not step.start() and not step.nudge() and not step.poll(clock[0])
+    assert step.phase is None and inst.held == 1 and net.opened == []
+    assert step.take_back()
+    _run(step)
+    assert step.error is None and len(os.listdir(root)) == 1
+
+
 def test_a_failure_backs_off_doubling_to_its_ceiling(tmp_path, monkeypatch, board):
     _pages, _routes, root = _absent(tmp_path, monkeypatch, b"new")
     clock = [0]

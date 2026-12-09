@@ -39,6 +39,7 @@
 #endif
 #if MOY_VOL_LFS2
 #include "lib/littlefs/lfs2.h"
+#include "moy_code.h"
 #endif
 #if MOY_VOL_POSIX
 #include <dirent.h>
@@ -476,12 +477,12 @@ static int vol_open(const moy_vol_t *v, const char *path, int mode,
         #if MOY_VOL_LFS2
         case MOY_VOL_KIND_LFS2:
             f->lcfg.buffer = (uint8_t *)f + sizeof(moy_vol_file_t);
-            rc = lfs_err(lfs2_file_opencfg(
+            rc = lfs_err(MOY_LFS_ROOM((lfs2_t *)v->fs, lfs2_file_opencfg(
                 (lfs2_t *)v->fs, &f->u.lf, path,
                 mode == MOY_VOL_WRITE ? LFS2_O_WRONLY | LFS2_O_CREAT | LFS2_O_TRUNC
                 : mode == MOY_VOL_APPEND ? LFS2_O_WRONLY | LFS2_O_CREAT | LFS2_O_APPEND
                 : mode == MOY_VOL_UPDATE ? LFS2_O_RDWR | LFS2_O_CREAT
-                : LFS2_O_RDONLY, &f->lcfg));
+                : LFS2_O_RDONLY, &f->lcfg)));
             break;
         #endif
         #if MOY_VOL_POSIX
@@ -575,8 +576,8 @@ static int vol_write(moy_vol_file_t *f, const void *buf, size_t n) {
         #endif
         #if MOY_VOL_LFS2
         case MOY_VOL_KIND_LFS2: {
-            lfs2_ssize_t r = lfs2_file_write((lfs2_t *)f->fs, &f->u.lf, buf,
-                                             (lfs2_size_t)n);
+            lfs2_ssize_t r = moy_lfs_write((lfs2_t *)f->fs, &f->u.lf, buf,
+                                           (lfs2_size_t)n);
             if (r < 0) {
                 return lfs_err((int)r);
             }
@@ -672,7 +673,7 @@ static int vol_close(moy_vol_file_t *f) {
         #endif
         #if MOY_VOL_LFS2
         case MOY_VOL_KIND_LFS2:
-            rc = lfs_err(lfs2_file_close((lfs2_t *)f->fs, &f->u.lf));
+            rc = lfs_err(moy_lfs_close((lfs2_t *)f->fs, &f->u.lf));
             break;
         #endif
         #if MOY_VOL_POSIX
@@ -1132,7 +1133,7 @@ static int vol_mkdir(const moy_vol_t *v, const char *path) {
         #endif
         #if MOY_VOL_LFS2
         case MOY_VOL_KIND_LFS2:
-            return lfs_err(lfs2_mkdir((lfs2_t *)v->fs, path));
+            return lfs_err(MOY_LFS_ROOM((lfs2_t *)v->fs, lfs2_mkdir((lfs2_t *)v->fs, path)));
         #endif
         #if MOY_VOL_POSIX
         case MOY_VOL_KIND_POSIX:
@@ -1152,7 +1153,7 @@ static int vol_remove(const moy_vol_t *v, const char *path) {
         #endif
         #if MOY_VOL_LFS2
         case MOY_VOL_KIND_LFS2:
-            return lfs_err(lfs2_remove((lfs2_t *)v->fs, path));
+            return lfs_err(MOY_LFS_ROOM((lfs2_t *)v->fs, lfs2_remove((lfs2_t *)v->fs, path)));
         #endif
         #if MOY_VOL_POSIX
         case MOY_VOL_KIND_POSIX: {
@@ -1177,7 +1178,7 @@ static int native_rename(const moy_vol_t *v, const char *src, const char *dst) {
         #endif
         #if MOY_VOL_LFS2
         case MOY_VOL_KIND_LFS2:
-            return lfs_err(lfs2_rename((lfs2_t *)v->fs, src, dst));
+            return lfs_err(MOY_LFS_ROOM((lfs2_t *)v->fs, lfs2_rename((lfs2_t *)v->fs, src, dst)));
         #endif
         #if MOY_VOL_POSIX
         case MOY_VOL_KIND_POSIX:
@@ -1326,9 +1327,7 @@ int moy_vol_room(const moy_vol_t *v, const char *dir, uint64_t *bytes) {
             lfs2_ssize_t used = lfs2_fs_size(l);
             rc = lfs_err((int)used);
             if (used >= 0) {
-                lfs2_size_t count = l->cfg->block_count;
-                *bytes = (lfs2_size_t)used < count
-                         ? (uint64_t)(count - (lfs2_size_t)used) * l->cfg->block_size : 0;
+                *bytes = (uint64_t)moy_code_free_blocks(l, (uint32_t)used) * l->cfg->block_size;
             }
             break;
         }

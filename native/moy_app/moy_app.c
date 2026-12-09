@@ -81,7 +81,8 @@ struct moy_app {
     uint8_t clip_kind;
     uint32_t clip_seq;
     uint32_t clip_len;
-    char *clip;                 // MOY_APP_CLIP_MAX bytes
+    char *clip;                 // MOY_APP_CLIP_MAX bytes, made at the first put
+                                // (a board with no PSRAM holds none it never uses)
     const moy_input_ptr_t *ptr; // the pointer the surface rows read, or NULL
     uint32_t theme_gen;         // bumped by every write of the look
     int32_t tokens[MOY_APP_TOKENS];
@@ -211,8 +212,7 @@ moy_appabi_t *moy_app_new(const moy_htab_mem_t *mem, moy_settings_t *prefs) {
         a->tokens[i] = a->near[i] = MOY_TOKEN_ABSENT;
     }
     a->grants = moy_htab_new(mem, MOY_KIND_GRANT, MOY_GRANT_SLOTS, sizeof(moy_grant_t));
-    a->clip = mem->alloc(MOY_APP_CLIP_MAX);
-    if (a->grants == NULL || a->clip == NULL) {
+    if (a->grants == NULL) {
         moy_app_free(a);
         return NULL;
     }
@@ -1634,6 +1634,9 @@ int moy_app_clip_put_text(moy_appabi_t *a, uint32_t g, const char *text, size_t 
     if (n > MOY_APP_CLIP_MAX) {
         return MOY_APP_BAD;
     }
+    if (a->clip == NULL && (a->clip = a->mem->alloc(MOY_APP_CLIP_MAX)) == NULL) {
+        return MOY_APP_NOMEM;
+    }
     seq_open(a);
     memcpy(a->clip, text, n);
     a->clip_len = (uint32_t)n;
@@ -1651,7 +1654,7 @@ int moy_app_clip_text(moy_appabi_t *a, uint32_t g, char *out, size_t cap, size_t
     }
     a->counts[MOY_ROW_CLIPBOARD_TEXT] += out != NULL;
     size_t n = a->clip_kind == MOY_CLIP_TEXT ? a->clip_len : 0u;
-    if (out != NULL) {
+    if (out != NULL && n != 0u) {
         memcpy(out, a->clip, n < cap ? n : cap);
     }
     *len = n;

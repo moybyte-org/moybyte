@@ -320,7 +320,7 @@ int main(int argc, char **argv) {
     said("files.new_name", moy_files_new_name("docs", "note", buf, sizeof buf), buf);
     said("files.new_name.untitled", moy_files_new_name("docs", NULL, buf, sizeof buf), buf);
     said("notify", moy_notify("Hello", "from C") >= 0 ? 1 : -1, NULL);
-    said("nav.open_app", moy_nav_open_app("calc"), NULL);
+    said("nav.open_app", moy_nav_open_app("handbook"), NULL);
     said("award", moy_award("first"), NULL);
     said("progress", moy_progress("far", 3), NULL);
     int32_t once = moy_after(60000), every = moy_every(60000);

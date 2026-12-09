@@ -1,7 +1,9 @@
 # Map (grep -n a name to jump there):
 #   poll_online                      report the link, dialling saved credentials first; never waits
 #   OtaUpdater                       the Settings screens' updater, over the kernel's
-#   C6Updater                        the companion radio's updater: moy_ota_c6.py (the P4s)
+#   OtaUpdater.begin_download        the stream's sink: the inactive slot, the card, or the installer's fetch
+#   OtaUpdater.installer_offer       the installer image a one-slot board writes first
+#   OtaUpdater.finish                the next boot's: the slot, or the installer (one slot)
 #   verify_sig                       does a signature sign the payload (the reference)
 """The firmware's identity and the updater's Python face.
 
@@ -15,13 +17,18 @@ pump a step per frame, the boot verdict and the confirm (`moy_ota_health`),
 the card's `ota.json` override and the pending marker -- the store's, read
 under the board's store gate (`with_sd`).
 
-A board's slot ping-pongs between ota_0 and ota_1 and the bootloader rolls a
-never-confirmed image back, so a failed or half-written update cannot brick a
-board; the two consents are the download (into an INACTIVE slot, which changes
-nothing a board runs) and `finish()`, which makes it the next boot's.
+A board with two slots ping-pongs between ota_0 and ota_1 and the bootloader
+rolls a never-confirmed image back, so a failed or half-written update cannot
+brick a board; the two consents are the download (into an INACTIVE slot, which
+changes nothing a board runs) and `finish()`, which makes it the next boot's.
+A board with one slot and the installer (#111, native/moy_installer) keeps the
+same two consents: the download stages the image and its manifest on the card
+(or, with no card, stages nothing, the installer fetching it), and `finish()`
+makes the installer the next boot's ("Restart to install"); the installer
+writes the slot and boots it, and an image that fails comes back to it.
 """
 
-from moy_ota_health import SlotHealth
+from moy_ota_health import INSTALLER, SlotHealth
 
 try:
     import moy_net
@@ -202,7 +209,20 @@ CABLE_KEEP = "keep"
 CABLE_FRESH = "fresh"
 SINK_SLOT = 1
 SINK_C6 = 2
+SINK_FILE = 3
+SINK_INSTALLER = 4
 _VERIFIED = 2
+# THE INSTALLER (moy_ota.h, #111): a board with one app slot updates through
+# the installer in its factory partition. What `download_finish` returns there:
+# the image waits for it, staged on the card (CARD_BIN, its manifest CARD_JSON
+# written last, so a manifest on the card always names a whole image), or for
+# the installer to fetch itself where it speaks the network and no card is in.
+INSTALLER_STAGED = "<installer>"
+INSTALLER_WRITING = "<installer-partition>"
+INSTALLER_CARD = 1
+INSTALLER_NET = 2
+CARD_BIN = "/sd/update/new.bin"
+CARD_JSON = "/sd/update/new.json"
 AGENT = "moybyte-ota"
 
 
@@ -232,6 +252,9 @@ class OtaUpdater(SlotHealth):
         self.joining = False      # the link is being dialled; check_online asks again
         self._dialled = None      # ticks_ms of that dial (poll_online's `since`)
         self._url = None          # the manifest url of the check that is dialling
+        self._fetch = None        # the manifest text the installer is to fetch, or None
+        self._then = None         # (manifest, sink) to download once the installer is written
+        self._inst_failed = False  # the installer's write failed: the update stops there
 
     @property
     def pending(self):
@@ -429,7 +452,20 @@ class OtaUpdater(SlotHealth):
 
     def finish(self):
         """Make the verified slot the next boot's, and record which slot, so the
-        next boot can tell whether the image now running is the one installed."""
+        next boot can tell whether the image now running is the one installed.
+        Where an installer installs it, the installer is the next boot's,
+        handed the manifest to fetch when nothing is on the card."""
+        if self.path == INSTALLER_STAGED:
+            if not self.staged_in_slot():
+                self._failed("nothing verified to install")
+                return False
+            try:
+                moy_net.ota_installer_boot(self._fetch)
+            except OSError as exc:
+                self._failed("installer: %s" % _short(exc))
+                return False
+            self._arm_pending(INSTALLER)
+            return True
         slot = moy_net.ota_activate()
         if slot is None:
             self._failed("set_boot failed")
@@ -439,6 +475,7 @@ class OtaUpdater(SlotHealth):
 
     def cancel(self):
         self._close_file()
+        self._then = None
         self.joining = False
         self._dialled = None
         moy_net.ota_cancel()
@@ -516,6 +553,10 @@ class OtaUpdater(SlotHealth):
         nothing can be verified, and nothing is required."""
         return bool(OTA_PUBLIC_KEYS) and not from_card
 
+    def keys(self):
+        """The keys a block's signature is judged under: the image's."""
+        return OTA_PUBLIC_KEYS
+
     def wifi_online(self):
         if self._wifi is None:
             return False
@@ -587,44 +628,193 @@ class OtaUpdater(SlotHealth):
             " (installs by cable, store %s)" % self.cable if self.cable else ""))
         return m
 
-    def begin_download(self, manifest, sink=SINK_SLOT):
+    def installer(self):
+        """What the board's installer reads (INSTALLER_CARD | INSTALLER_NET,
+        and the ESP-Hosted major its host speaks in bits 8-15), 0 where the
+        board updates into a second slot."""
+        return moy_net.ota_installer()
+
+    def _card_in(self):
+        """Whether the card holds the store, where an image is staged."""
+        try:
+            import card_store
+        except ImportError:
+            # A board whose card shares the panel's bus (device/bus_store.py)
+            # aims the update directory at the card only where the card
+            # took the store; a board with no card at all, at its flash.
+            return self.update_dir == UPDATE_DIR
+        return card_store.STATUS == "mounted"
+
+    def installer_offer(self, manifest):
+        """The checked manifest's `installer` block when this board's
+        installer partition is to be written with it first (moy_ota.h's THE
+        INSTALLER'S UPDATE): the board runs one, the block judges under the
+        manifest's policy, and the partition does not already hold that
+        image. Else None."""
+        blk = manifest.get("installer") if manifest else None
+        if not blk or not self._manifest_text or not self.installer():
+            return None
+        why = moy_net.ota_judge_installer(self._manifest_text,
+                                          self._require_signature(self.from_card),
+                                          self.keys())
+        if why:
+            _log("installer block refused:", why)
+            return None
+        try:
+            size = int(blk.get("size") or 0)
+        except (TypeError, ValueError):
+            return None
+        if moy_net.ota_installer_current(size, (blk.get("sha256") or "").lower()):
+            return None
+        return blk
+
+    def begin_download(self, manifest, sink=SINK_SLOT, installer=None):
         """Open the stream and the sink for the manifest's image (the inactive
-        slot, or the C6 for its block). Raises with the reason."""
+        slot, or the C6 for its block; on a board with an installer the card,
+        or nothing where the installer fetches it). An `installer` block (for
+        the slot, installer_offer's) is written into the installer's
+        partition first, and the image after it. Raises with the reason."""
         self.error = None
+        self._fetch = None
+        self._then = None
+        self._inst_failed = False
+        if installer is None and sink == SINK_SLOT:
+            installer = self.installer_offer(manifest)
+        if installer:
+            _log("the installer first:", installer.get("speaks"))
+            try:
+                moy_net.ota_dl_installer(installer.get("url") or "",
+                                         int(installer.get("size") or 0),
+                                         (installer.get("sha256") or "").lower(),
+                                         installer.get("speaks") or "")
+            except (ValueError, OSError, TypeError) as exc:
+                self.error = "installer: %s" % _short(exc)
+                raise ValueError(self.error)
+            self._then = (manifest, sink)
+            self.path = INSTALLER_WRITING
+            return
+        self._begin_image(manifest, sink)
+
+    def _begin_image(self, manifest, sink):
         url = manifest.get("url")
         if not url:
             raise ValueError("manifest has no url")
         size = int(manifest.get("size", 0) or 0)
         sha = (manifest.get("sha256") or "").lower()
+        speaks = self.installer() if sink == SINK_SLOT else 0
+        if speaks and not self._card_in():
+            if not speaks & INSTALLER_NET or not self._manifest_text:
+                self.error = "needs a card"
+                raise ValueError(self.error)
+            _log("the installer fetches", url)
+            self._fetch = self._manifest_text
+            self.path = INSTALLER_STAGED
+            return
         _log("download", url)
         try:
-            moy_net.ota_dl_begin(url, size, sha, sink)
-        except ValueError as exc:
-            self.error = str(exc)
-            raise
-        self.path = C6_STAGED if sink == SINK_C6 else SLOT_STAGED
+            if speaks:
+                self._with_sd(_card_ready)
+                moy_net.ota_dl_file(url, size, sha, CARD_BIN)
+            else:
+                moy_net.ota_dl_begin(url, size, sha, sink)
+        except (ValueError, OSError) as exc:
+            self.error = _short(exc)
+            raise ValueError(self.error)
+        self.path = (C6_STAGED if sink == SINK_C6 else INSTALLER_STAGED if speaks
+                     else SLOT_STAGED)
 
     def download_step(self, max_bytes=DL_CHUNK):
         """One slice off the wire into the sink: True while more remains."""
+        if self._then is not None:
+            return self._installer_step(max_bytes)
+        if self._fetch is not None or self._inst_failed:
+            return False
         k = moy_net.ota_dl_step(max_bytes)
         if k < 0:
             self._failed("download failed")
         return k > 0
 
+    def _installer_step(self, max_bytes):
+        """The installer's image a slice at a time, then closed (its size,
+        sha256, image and version string checked) and the update's own
+        image begun."""
+        k = moy_net.ota_dl_step(max_bytes)
+        if k > 0:
+            return True
+        if k < 0 or not moy_net.ota_dl_finish():
+            self._then = None
+            self._inst_failed = True
+            self._failed("the installer did not write")
+            self.error = "installer: %s" % self.error
+            return False
+        manifest, sink = self._then
+        self._then = None
+        _log("installer written:", moy_net.ota_installer())
+        try:
+            self._begin_image(manifest, sink)
+        except ValueError:
+            self._inst_failed = True
+            return False
+        return True
+
     def download_finish(self):
-        """The size and sha256 checked: the staged marker, or None with error."""
+        """The size and sha256 checked: the staged marker, or None with error.
+        An image staged on the card has its manifest written beside it."""
+        if self._inst_failed:
+            return None
+        if self._fetch is not None:
+            return self.path
         if not moy_net.ota_dl_finish():
             return self._failed("verify failed")
         st = self._state()
         _log("download verified bytes=%d" % st[2])
+        if self.path == INSTALLER_STAGED:
+            text = self._manifest_text
+            try:
+                self._with_sd(lambda: _card_write(CARD_JSON, text))
+            except OSError as exc:
+                self._with_sd(lambda: _card_clear(CARD_BIN))
+                return self._failed(_store_short(exc))
         return self.path
 
     def staged_in_slot(self):
+        """True when the image is ready to boot into: verified in the slot, or
+        waiting for the installer."""
+        if self.path == INSTALLER_STAGED:
+            return self._fetch is not None or self._state()[0] == _VERIFIED
         st = self._state()
         return st[0] == _VERIFIED and st[1] == SINK_SLOT
 
     def download_cancel(self):
+        self._then = None
         moy_net.ota_cancel()
+
+
+def _card_clear(path):
+    import os
+
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def _card_ready():
+    """The card's update folder made, and the manifest of any image staged
+    before taken off first: the installer reads a manifest only beside a whole
+    image."""
+    import os
+
+    try:
+        os.mkdir(CARD_JSON.rsplit("/", 1)[0])
+    except OSError:
+        pass
+    _card_clear(CARD_JSON)
+
+
+def _card_write(path, text):
+    with open(path, "w") as f:
+        f.write(text)
 
 
 def _short(exc):

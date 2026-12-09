@@ -18,7 +18,8 @@
     "permissions": [
       "lora",
       "prefs",
-      "clipboard"
+      "clipboard",
+      "notifications"
     ],
     "required": [
       "lora",

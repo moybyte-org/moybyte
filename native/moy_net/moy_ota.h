@@ -95,14 +95,20 @@ const char *moy_ota_admit_module(const uint8_t *file, size_t len, const char *sc
                                  int nkeys, size_t *module_len);
 
 // The bytes a manifest's signature covers ("moybyte-ota-v2\n<board>\n
-// <channel>\n<version>\n<size>\n<sha256 lowercased>") and the c6 block's
-// ("moybyte-c6-v1\n<board>\n<version>\n<size>\n<sha256>"), from the manifest's
-// JSON object, as tools/ota_sign.py's canonical and canonical_c6 write them:
-// the length the whole needs, at most `cap` written. A field that is absent,
-// null or false reads as its empty value; a number field reads as Python's
-// int() of it.
+// <channel>\n<version>\n<size>\n<sha256 lowercased>"), the c6 block's
+// (`c6_sig2`: "moybyte-c6-v2\n<board>\n<version>\n<size>\n<sha256>\n<hosted>",
+// the ESP-Hosted version included because it decides whether an installer
+// keeps its network) and the installer block's (`installer_sig`:
+// "moybyte-installer-v1\n<board>\n<speaks>\n<size>\n<sha256>"), from the
+// manifest's JSON object, as tools/ota_sign.py's canonical, canonical_c6 and
+// canonical_installer write them: the length the whole needs, at most `cap`
+// written. A field that is absent, null or false reads as its empty value; a
+// number field reads as Python's int() of it. (A manifest also carries the c6
+// block's `c6_sig` over the first five lines as "moybyte-c6-v1", for the
+// images that read only that.)
 size_t moy_ota_canonical(const char *obj, size_t n, char *out, size_t cap);
 size_t moy_ota_canonical_c6(const char *obj, size_t n, char *out, size_t cap);
+size_t moy_ota_canonical_installer(const char *obj, size_t n, char *out, size_t cap);
 
 enum {
     MOY_OTA_OK = 0,
@@ -112,19 +118,25 @@ enum {
     MOY_OTA_ERR = -1,           // the reason is moy_ota_error()
 };
 
-// THE LAYOUT: what an image needs of the flash that an OTA cannot carry, its
-// partition table. Its id is the first 8 bytes of the SHA-256 over the
-// table's entries (the 32-byte rows that open with ESP_PARTITION_MAGIC, up to
-// the first that does not), as 16 lowercase hex: tools/ota_layout.py's
-// layout_of, which the build stamps into ota_build.json and the publisher
-// into the manifest (`layout`, unsigned: it can only refuse an install).
+// THE LAYOUT: what an image needs of the flash that an OTA cannot carry: its
+// partition table, and a store with a code area (native/moy_store/code_area.md),
+// which only a new store has. Its id is the first 8 bytes of the SHA-256 over
+// the table's entries (the 32-byte rows that open with ESP_PARTITION_MAGIC, up
+// to the first that does not) and then, for an area, MOY_OTA_AREA_ROW, as 16
+// lowercase hex: tools/ota_layout.py's layout_of, which the build stamps into
+// ota_build.json (an area where board.toml declares `code_kib`) and the
+// publisher into the manifest (`layout`, unsigned: it can only refuse an
+// install).
 #define MOY_OTA_LAYOUT_HEX 16
 #define MOY_OTA_TABLE_ROW 32
 #define MOY_OTA_TABLE_MAX 0xC00
-// The id of `n` bytes of a table into `out`: 0, or -1 for no entry.
-int moy_ota_layout_of(const uint8_t *table, size_t n, char out[MOY_OTA_LAYOUT_HEX + 1]);
-// The running table's id: 0, or -1 where the board cannot read one (absence:
-// nothing is compared).
+#define MOY_OTA_AREA_ROW "moybyte code area"     // zero-padded to a row
+// The id of `n` bytes of a table, with a code area or without, into `out`:
+// 0, or -1 for no entry.
+int moy_ota_layout_of(const uint8_t *table, size_t n, int area,
+                      char out[MOY_OTA_LAYOUT_HEX + 1]);
+// The running table's id, with the area where the store has one: 0, or -1
+// where the board cannot read its table (absence: nothing is compared).
 int moy_ota_layout(char out[MOY_OTA_LAYOUT_HEX + 1]);
 // What a judged manifest needs of this board: OK (it installs over the air),
 // FRESH (its `layout` is not `running`: a cable install, and the store
@@ -144,6 +156,10 @@ int moy_ota_judge(const char *text, size_t n, const char *board,
 int moy_ota_judge_c6(const char *text, size_t n, int require_sig,
                      const moy_ota_key_t *keys, int nkeys, char *why,
                      size_t why_cap);
+// The installer block's signature, by the same policy: OK, or ERR.
+int moy_ota_judge_installer(const char *text, size_t n, int require_sig,
+                            const moy_ota_key_t *keys, int nkeys, char *why,
+                            size_t why_cap);
 
 // -- the client ---------------------------------------------------------------------
 
@@ -270,6 +286,8 @@ void moy_net_reap_after(uint32_t ms);
 enum {
     MOY_OTA_SINK_SLOT = 1,          // the inactive app slot
     MOY_OTA_SINK_C6 = 2,            // the companion radio's slave OTA
+    MOY_OTA_SINK_FILE = 3,          // a file on a mounted volume (moy_ota_dl_file)
+    MOY_OTA_SINK_INSTALLER = 4,     // the installer's factory partition (moy_ota_dl_installer)
 };
 
 enum {
@@ -327,6 +345,14 @@ int moy_ota_slot_close(void);
 
 // Make a VERIFIED slot the next boot's: 0 and its label ("ota_1"), or -1.
 int moy_ota_activate(char *label, size_t cap);
+// moy_ota_dl_begin into the file at `path` (MOY_OTA_SINK_FILE, a volume the
+// store has mounted): written as it streams, removed if the download fails or
+// is cancelled, kept once it is VERIFIED.
+int moy_ota_dl_file(const char *url, uint32_t size, const char *sha_hex, const char *path);
+// moy_ota_dl_begin into the installer's partition (MOY_OTA_SINK_INSTALLER,
+// THE INSTALLER'S UPDATE below), the image to say `speaks` as its version.
+int moy_ota_dl_installer(const char *url, uint32_t size, const char *sha_hex,
+                         const char *speaks);
 // Hand a VERIFIED C6 image to the radio and restart it: 0, or -1.
 int moy_ota_c6_commit(void);
 
@@ -344,6 +370,62 @@ void moy_slot_abort(void);
 // board cannot read it).
 int moy_slot_exists(void);
 int moy_table_read(uint32_t at, void *p, size_t n);
+
+// THE INSTALLER (native/moy_installer, #111). A board with one app slot keeps
+// the installer in its factory partition, and an update goes through it:
+// the OS stages the image and its manifest on the card (MOY_OTA_SINK_FILE,
+// MOY_INSTALLER_CARD_BIN and _JSON), or, with no card, hands the installer
+// the manifest it fetched and judged (`manifest`), which the installer
+// fetches and writes itself where it speaks the network. speaks: what the
+// installed installer reads (MOY_INSTALLER_*), 0 where the board has none,
+// and over ESP-Hosted (a P4's C6) the major version of the host it carries,
+// MOY_INSTALLER_HOSTED(speaks): a C6 image of another major leaves that
+// installer without a network (device/moy_ota_c6.py refuses one).
+// boot: the installer checked whole and made the next boot's, the request
+// written first (NULL: none, and any older one forgotten); 0, or -errno.
+// forget: the request dropped, which the OS does once it runs, so a request
+// one boot did not finish is never taken up by a later one.
+#define MOY_INSTALLER_CARD 1
+#define MOY_INSTALLER_NET 2
+#define MOY_INSTALLER_HOSTED(speaks) (((speaks) >> 8) & 0xff)
+#define MOY_INSTALLER_NVS "moy_inst"
+#define MOY_INSTALLER_WANT "want"
+#define MOY_INSTALLER_CARD_BIN "update/new.bin"
+#define MOY_INSTALLER_CARD_JSON "update/new.json"
+#define MOY_INSTALLER_SPEAKS_MAX 32  // esp_app_desc_t's version
+int moy_installer_speaks(void);
+// What an installer whose version string is `version` reads: the same bits.
+int moy_installer_speaks_of(const char *version);
+int moy_installer_boot(const char *manifest, size_t n);
+void moy_installer_forget(void);
+
+// THE INSTALLER'S UPDATE (#111 decision 3): the OS writes the factory
+// partition while it runs from ota_0. A manifest's `installer` block
+// ({"speaks", "size", "sha256", "url"}, under `installer_sig`) names the
+// board's installer; the updater writes it before the update it rides with
+// where the partition does not hold it (moy_installer_current), and before a
+// C6 image whose ESP-Hosted major only the new installer speaks
+// (device/moy_ota_c6.py). The write has nothing beneath it -- the bootloader
+// falls back to this partition alone -- so its order keeps a cut or a bad
+// image from ever looking like an installer: the first sector (the image's
+// header and its version string) is erased at open, the rest written as it
+// streams, and the first sector written last, after the size and SHA-256
+// checked; then the partition is esp_image_verify'd and its version string
+// compared with `speaks`, and either failing erases the first sector again.
+// A partition with no first sector speaks nothing (moy_installer_speaks 0),
+// so the OS never restarts into it and offers an update as a cable install.
+// open: 0 and the partition's size, -ENODEV where the board has none (a
+// second slot); write: the next bytes; close: the order's end, 0 or -errno;
+// abort: a write dropped (its first sector stays erased).
+int moy_inst_open(uint32_t size, uint32_t *cap);
+int moy_inst_write(const void *p, size_t n);
+int moy_inst_close(const char *speaks);
+void moy_inst_abort(void);
+// 1 when the partition's first `size` bytes hash to `sha_hex`, else 0.
+int moy_installer_current(uint32_t size, const char *sha_hex);
+// Whether the board's store has a code area (moy_code.h's moy_code_exists): 1
+// or 0, and 0 where the image has no store.
+int moy_store_area(void);
 
 // The companion radio's sink and its version, where the image has one
 // (native/p4/moy_c6): 0, or an ESP error.

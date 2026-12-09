@@ -14,9 +14,9 @@ A RUN is one object, `Run`: everything the shell holds of a run -- its
 Player, its Project, its audio session, its game canvas (and the run-canvas
 binding over it), its compiled frame, its view and its clock -- and nothing
 of it lives on the Workstation. `ws.run` is the run the shell serves: the
-FRONT run -- the game the user focused last, whose window is the WM's
-"desktop" -- and every other running game is a Proc here, holding its own
-Run. Stepping a Proc, or painting its window, serves its run for that call
+FRONT run -- the game or app cart the user focused last, whose window is
+the WM's "desktop" -- and every other running game or app cart is a Proc
+here, holding its own Run. Stepping a Proc, or painting its window, serves its run for that call
 (`_install` points `ws.run` at it, `_uninstall` back at the front's), so
 the Player, the cart API and the WM read `ws.run`, or the run they were
 handed (`Player.run`), and act on that run alone. One VM steps them all,
@@ -25,7 +25,7 @@ cooperatively, in the frame loop (processes.md §3).
 A Proc's window is a game window (`_Win.kind` "desktop") under its own key,
 `run:<n>`. Focusing it PROMOTES it: its run becomes the front one and the
 front's goes to the Proc, the two window records trading keys, so the
-focused game is always the front one and gets the keys, the pointer, the
+focused run is always the front one and gets the keys, the pointer, the
 audible session, the pause menu and the FPS chip.
 
 The window states (processes.md §1, as built):
@@ -247,7 +247,9 @@ class Procs:
         self.gen = 0                # moves with every sample and every change
         self._front_min = None      # the front Player the last frame minimised
         self._back = None           # the run `_install` serves again after
-        self._scr = [None, -1, -1]      # the front Run, the set's size and the stack's gen (`screen_moved`)
+        self.serving = None         # the Proc whose run `ws.run` is, between them
+        self._scr = [None, -1, -1, None]    # the front Run, the set's size, the stack's gen and
+                                            # the front's cart (`screen_moved`)
 
     # -- the running set ----------------------------------------------------
 
@@ -276,9 +278,10 @@ class Procs:
         return wins is not None and FRONT in wins
 
     def _detachable(self):
-        """The front run can join the running set: a Python or Lua game in
-        a desk window of its own -- not a playtest the Editor holds, not a
-        tool, not a linked match, not a run the kernel's front drives."""
+        """The front run can join the running set: a Python or Lua game or
+        app cart in a desk window of its own -- not a playtest the Editor
+        holds, not a tool or a script, not a linked match, not a run the
+        kernel's front drives."""
         ws = self.ws
         wm = ws.wm
         hand = self.handheld()
@@ -290,7 +293,7 @@ class Procs:
             if win.docked is not None or getattr(win, "own", False) \
                     or getattr(wm, "play_intent", None) == "dev":
                 return False
-        if (pl.is_app() and not (hand and _is_app(ws.cart))) or pl.script \
+        if (pl.is_app() and not _is_app(ws.cart)) or pl.script \
                 or not _fit.shares_runtime(ws.cart) or pl.front \
                 or pl.netplay is not None:
             return False
@@ -364,6 +367,13 @@ class Procs:
                 n -= 1
         return n
 
+    def front_runs(self, cart):
+        """The front run is a live run of `cart` (by its path)."""
+        path = (cart or {}).get("path")
+        front = self.ws.cart
+        return (path is not None and front is not None and front.get("path") == path
+                and self._front_live())
+
     def find(self, cart):
         """The Proc running `cart`, or None."""
         path = (cart or {}).get("path")
@@ -395,10 +405,15 @@ class Procs:
                 ws.wm.bring_to_front(FRONT)
             return False
         cart = cart or {}
-        if cart.get("broken") or (cart.get("type") in BAR_TYPES
-                                  and not (hand and _is_app(cart))):
-            return True
         front = ws.cart
+        if (_is_app(cart) and front is not None and front.get("path") == cart.get("path")
+                and self._front_live() and ws.wm.bring_forward(FRONT)):
+            # An app whose run is the live front comes forward as it was,
+            # its process and its state kept, as a shipped app's window
+            # does (`wm.bring_forward`): only a game's own cart re-runs.
+            return False
+        if cart.get("broken") or (cart.get("type") in BAR_TYPES and not _is_app(cart)):
+            return True
         if front is not None and front.get("path") == cart.get("path"):
             return True             # the front's own cart: a re-run, as ever
         running = self.running()
@@ -559,11 +574,13 @@ class Procs:
         ws = self.ws                    # last: nothing above leaves it served
         self._back = ws.run
         ws.run = p.run
+        self.serving = p
         return was
 
     def _uninstall(self, p, was):
         self.ws.run = self._back
         self._back = None
+        self.serving = None
         if _L is not None and was is not None:
             _L.current(was)
 
@@ -654,16 +671,18 @@ class Procs:
 
     def screen_moved(self):
         """Whether the screens or the one that shows may have moved since
-        the last ask: the front Run, the set's size or the stack's top (the
+        the last ask: the front Run, the cart it runs (one cart opened from
+        another keeps the Run), the set's size or the stack's top (the
         window manager's `content_gen`, which every change of it moves).
         Allocates nothing."""
         m = self._scr
         run = self.ws.run
         n = len(self.list)
         top = self.ws.wm.content_gen
-        if m[0] is run and m[1] == n and m[2] == top:
+        cart = run.project.cart if run.project is not None else None
+        if m[0] is run and m[1] == n and m[2] == top and m[3] is cart:
             return False
-        m[0], m[1], m[2] = run, n, top
+        m[0], m[1], m[2], m[3] = run, n, top, cart
         return True
 
     def screen_icon(self, run):

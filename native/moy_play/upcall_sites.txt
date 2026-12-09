@@ -18,6 +18,7 @@ native/moy_kernel/modmoy_guard.c  guard_call  2  binding: a wake's callback the 
 native/moycore/modmoycore.c  call_py  1  counted APP: a Lua cart's trampoline into a name a VM-kept run registered
 native/moy_wasm/modmoy_wasm.c  read_module  1  binding: a module's bytes read for the Python glue's open
 native/moy_store/modmoy_store.c  int_or  1  binding: a store verb's argument
+native/moy_store/moy_code.c  mod_run  1  binding: a compiled cart's module body, run within the call of the Player that handed it its namespace
 native/moy_store/modmoy_store.c  mod_seed  2  binding: the seed's progress callback and an entry's int
 native/moy_store/modmoy_ufiles.c  json_call  1  binding: a sidecar's records decoded and an op batch encoded, for the Python caller
 native/moy_store/modmoy_ufiles.c  pixels  1  binding: a cart's list of indices made bytes, for the Python caller

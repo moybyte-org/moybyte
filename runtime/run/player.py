@@ -212,6 +212,10 @@ from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, _unbou
                         _format_newer, _api_newer, needs_notice, touches)
 from player_diag import PlayerDiag, _heap_stats, _moycore_sram
 from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
+import code_area as _code_area          # a compiled Python cart's code (#81)
+from crash_guard import proof as _guard_proof
+from binascii import crc32 as _crc32
+import moy_carts as _carts
 
 
 # Compiled-code cache (#66 exec-arena fix, see Player.start): one entry per
@@ -266,6 +270,7 @@ class Player(PlayerDiag):
     us_draw = 0
     cpu = None
     mem = None
+    code = None                       # a compiled cart's code_area.Running, while it runs
 
     def __init__(self, ws, NAMES, run):
         self.ws = ws
@@ -283,6 +288,7 @@ class Player(PlayerDiag):
         self.deaf = False
         self._deaf_ns = None          # (ns, btn, btnp) the deafness took
         self.quit_asked = False
+        self._playtest = False        # this run is the Editor's Play (start)
         self.ns = None
         self.update = None
         self.draw = None
@@ -656,6 +662,12 @@ class Player(PlayerDiag):
         decorator lines inserted at-or-before it. Identity when the cart ran the
         pristine bytecode path."""
         ins = self._native_ins
+        if ins is None and line is not None and NATIVE_CARTS and self.run.project is not None:
+            # A copy this console saved from the rewrite (code_area.save_copy)
+            # names the rewrite's lines, which the current source gives again.
+            cart = self.run.project.cart
+            if _carts.compiled_copy(cart) and _code_area.copy_native(cart):
+                ins = self._native_ins = _nativize(_carts.source_text(cart))[1]
         if line is None or not ins:
             return line
         n = 0
@@ -773,6 +785,9 @@ class Player(PlayerDiag):
         _moybyte.end(self.pid)
         self.pid = None
         self._close_files()
+        # ...and its compiled code's hold on the code area (code_area.Running),
+        # once nothing of the run can call it.
+        code, self.code = self.code, None
         # The dead run's `view(w, h)` must not outlive it: every fullscreen
         # surface shares viewport(), and a lingering view would crop chrome.
         self.run.view = None
@@ -807,6 +822,8 @@ class Player(PlayerDiag):
             if self._app_drawn and self.cart_error is None:
                 self.ws.app_guard.heal()
             self.ws.app_guard.release()
+        # The launch's recent and play rows, left unwritten by the open.
+        self.ws.carts.flush_recent()
         self._end_grant()
         # Nor may its SOUND. The device mixer is a global the cart only ever
         # posts notes to -- libmoy keeps sequencing a looping sfx or music track
@@ -845,6 +862,8 @@ class Player(PlayerDiag):
         self.update = None
         self.draw = None
         self._restore_bg = None
+        if code is not None:
+            code.release()
         # #65: drop the net handler/inbox with the dead run so a stale on_net
         # callback (closing over the cleared ns) can't fire into the next run.
         if self._net is not None:
@@ -968,6 +987,7 @@ class Player(PlayerDiag):
         notice said over its first frames."""
         ws = self.ws
         self._run_seq += 1
+        self._playtest = playtest
         over, self.config_over = self.config_over, None
         t0 = _ticks_ms()
         # Heap stats only in measurement mode: each _heap_stats() is two full
@@ -1099,26 +1119,53 @@ class Player(PlayerDiag):
             elif run:
                 _moy_play.end(run, _moy_play.END_CRASH)
             return ok
-        code, t_compile_native, _ckey, _csig = self._compile_python(project, src, ns)
+        # A compiled cart (main.mpy) has no source to compile, and a source
+        # with its current compiled copy runs the copy (moy_carts.compiled_copy):
+        # its code runs from the code area in place, or is read in
+        # (code_area.run). A console that runs no .mpy reads the source.
+        mpy = _compiled(cart) or (_code_area.runs(cart) and _code_area.current(cart))
+        self._native_ins = None
+        if not mpy and src is None:
+            src = _carts.source_text(cart)
+        if not mpy and src is not None and self._saves_now(cart, src):
+            mpy = self._save_copy(project, src, ns)
+        if mpy:
+            code, t_compile_native, _ckey, _csig = None, 0, None, None
+        else:
+            code, t_compile_native, _ckey, _csig = self._compile_python(project, src, ns)
         if self.netplay is not None:
             # The desync check's world digest, when the link has it armed:
             # the cart's globals entering a checkpoint frame.
             self.netplay.world = lambda: _world_text(ns)
         try:
             t4 = _ticks_ms()
-            if code is None:
+            if code is None and not mpy:
                 # The kid's own syntax error surfaces HERE -> the friendly panel.
                 code = compile(src, "<cart>", "exec")
-            # Cache the outcome (native OR bytecode-fallback) for this source
-            # version -- a repeat PLAY re-execs the same code object (see above).
-            _CODE_CACHE[_ckey] = (_csig, code, self._native_ins, self._native_fail)
+            if not mpy:
+                # Cache the outcome (native OR bytecode-fallback) for this source
+                # version -- a repeat PLAY re-execs the same code object (see above).
+                _CODE_CACHE[_ckey] = (_csig, code, self._native_ins, self._native_fail)
             t_compile = t_compile_native + _ticks_diff(_ticks_ms(), t4)
             t5 = _ticks_ms()
             _was = _cart_text(self._boundary)
             a0 = _allocated()
             self._hook = None
             try:
-                exec(code, ns)
+                if mpy:
+                    try:
+                        self.code = _code_area.run(cart, ns)
+                    except ValueError as exc:
+                        # A copy the loader refuses as another VM's, before
+                        # any of it ran: main's source runs in its place.
+                        if _compiled(cart) or not _code_area.foreign(exc):
+                            raise
+                        print("Moybyte code: %s's copy is another console's: its source runs"
+                              % (cart.get("id") or cart.get("title")))
+                        _code_area.drop_copy(cart)
+                        exec(compile(_carts.source_text(cart), "<cart>", "exec"), ns)
+                else:
+                    exec(code, ns)
                 t_exec = _ticks_diff(_ticks_ms(), t5)
                 t6 = _ticks_ms()
                 # A RESPONSIVE app cart (#181) is told its geometry BEFORE _init, so
@@ -1149,7 +1196,8 @@ class Player(PlayerDiag):
             # exception whose __str__ itself raises would otherwise escape here and
             # become the exact silent device hang the panel exists to prevent.
             self.cart_error = _err_text(exc)
-            self.crash_line = self._python_crash_line(exc, src)
+            self.crash_line = self._python_crash_line(
+                exc, src if src is not None else _carts.source_text(cart))
             self._crashed(exc, self.cart_error)
             self.crash_file = None      # the python tier runs main and nothing else
             h1 = _hs()
@@ -1377,7 +1425,7 @@ class Player(PlayerDiag):
             self._app_id = ws.spine.app_cart_id(cart)
             self._app_drawn = False
             self._boundary = 0 if draws_in_look(cart) else 1
-            if not ws.app_guard.arm(self._app_id):
+            if not ws.app_guard.arm(self._app_id, self._guard_proof(cart)):
                 self._app_id = None
                 return ("app turned off after %d crashes - EDIT it"
                                    % ws.app_guard.STRIKES)
@@ -1405,6 +1453,19 @@ class Player(PlayerDiag):
         return None
 
     @staticmethod
+    def _guard_proof(cart):
+        """What the crash guard's proof names for an app about to run
+        (`crash_guard.proof`): its compiled copy's signature where it runs
+        from that copy, else its source. A run whose proof healed before
+        arms with no write, and its heal writes nothing: the guard's two
+        settings writes are paid once per firmware and code."""
+        if _code_area.runs(cart):
+            sig = _code_area.signature(cart)
+            return None if sig is None else _guard_proof(b"copy:%d" % sig)
+        src = cart.get("src")
+        return None if src is None else _guard_proof(src.encode())
+
+    @staticmethod
     def _wants_layout(ws, cart):
         """Whether the app cart defines `_layout(w, h, fs)`, asked of its
         tier before anything of it runs: a Python cart's source
@@ -1414,6 +1475,8 @@ class Player(PlayerDiag):
         A runtime with no such answer, or one that fails, is fixed."""
         rt = _perms.run_tier(ws, cart)
         if rt == "python":
+            if cart.get("src") is None and _carts.compiled_copy(cart):
+                return _tree.wants(cart) or bool(cart.get("mpy_layout"))   # the copy's trailer
             return _tree.wants(cart) or wants_layout(cart.get("src"))
         probe = getattr((getattr(ws, "runtimes", None) or {}).get(rt), "wants_layout", None)
         if probe is None:
@@ -1667,6 +1730,56 @@ class Player(PlayerDiag):
                       % (project.cart.get("title") or _ckey, self._native_fail))
         t_compile_native = _ticks_diff(_ticks_ms(), t3)
         return code, t_compile_native, _ckey, _csig
+
+    _SEEN_CAP = 24          # the sources `_saves_now` remembers
+
+    def _saves_now(self, cart, src):
+        """Whether this run saves its compiled copy (`_save_copy`). Never a
+        playtest the Editor started, and a source only on its second launch
+        as it stands: the first records it (the `code_seen` row, unwritten
+        until the launch's rows are), so a cart in the dev loop, whose source
+        changes between runs, burns no extent; one that settled saves once."""
+        if self._playtest or not _code_area.saves() or not cart.get("path"):
+            return False
+        rows = self.ws.system
+        seen = rows.get("code_seen", None)
+        seen = seen if type(seen) is dict else {}
+        mark = "%x-%08x" % (len(src), _crc32(src.encode()) & 0xFFFFFFFF)
+        if seen.get(cart["path"]) == mark:
+            return True
+        seen[cart["path"]] = mark
+        while len(seen) > self._SEEN_CAP:
+            for k in seen:
+                if k != cart["path"]:
+                    del seen[k]
+                    break
+        rows.set("code_seen", seen, persist=False)
+        return False
+
+    def _save_copy(self, project, src, ns):
+        """A source run on a console that saves its compiles (#81,
+        code_area.save_copy): the source compiled here, the native rewrite
+        first and its bytecode where the emitter refuses it, as
+        `_compile_python` compiles, and saved as the cart's compiled copy,
+        which this run and every later one runs from the code area. False
+        when nothing was saved, and the run compiles its source as before."""
+        procs = getattr(self.ws, "procs", None)
+        alone = procs is None or not procs.list
+        self._native_ins = None
+        self._native_fail = None
+        ok = False
+        if NATIVE_CARTS:
+            if alone:
+                _CODE_CACHE.clear()
+                _free_native_code()
+            text, ins = _nativize(src)
+            ns["micropython"] = _micropython
+            ok = _code_area.save_copy(project.cart, src, text)
+            if alone:
+                _free_native_code()     # the compile's own machine code, never run
+            if ok:
+                self._native_ins = ins
+        return ok or _code_area.save_copy(project.cart, src)
 
     def _loop_dt(self, dt):
         """The dt an UNPACED tick gets: the loop's own for a tool/app, and for
@@ -2255,7 +2368,7 @@ class Player(PlayerDiag):
                 self.cart_error, ws.cart)
         else:
             self.cart_error = _err_text(exc)
-            self.crash_line = self._python_crash_line(exc, ws.cart.get("src"))
+            self.crash_line = self._python_crash_line(exc, _carts.source_text(ws.cart))
             self.crash_file = None
         self._crashed(exc if self.lua is None else None, self.cart_error)
         self._app_drawn = False     # a run that stopped keeps its strike

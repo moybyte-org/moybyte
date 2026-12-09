@@ -73,6 +73,7 @@ from moy_store_base import _sibling_path, cart_path as _cart_path
 import moy_store
 import app_keys as _keys
 import app_perms as _perms
+import code_area as _code
 from player_fit import fit_notice as _fit_notice, board_share as _board_share
 
 InstallError = _ci.InstallError
@@ -320,6 +321,7 @@ def removed(inst, *folders):
         cart = inst.find(folder)
         if cart is not None:
             _stop_service(cart)
+            _code.forget(cart)
         if _store.recorded(folder):
             inst.op(lambda: _store.note_removed(inst.root(), folder))
         yield from _ci.stepped(inst.op, _ci.remove_steps(inst.root(), folder, inst.keep()))
@@ -351,8 +353,13 @@ def landed(inst, path, consented):
     frame: the consent the install prompt was answered with (`(app id,
     permissions)`, or None when it asked nothing) recorded, a built-in's
     removal record dropped (it is the seed's to keep current again) and so is
-    the browser console's, then the shelf re-read there. Get Carts and `pkg
-    install` both step it."""
+    the browser console's, then the shelf re-read there, and a compiled
+    Python cart's code written into the code area (`code_area.install`): a
+    compiled cart's, or a current compiled copy's, which the cart's full
+    load finds (the shelf entry carries none), so its first open already
+    runs in place; a compiled (wasm) cart's module for this console goes
+    there too (`code_area.install_module`). Get Carts and `pkg install`
+    both step it."""
     yield from consent_steps(inst, consented)
     folder = path.rsplit("/", 1)[-1]
     if _store.recorded(folder):
@@ -360,6 +367,16 @@ def landed(inst, path, consented):
         inst.op(lambda: _store.unremove(inst.root(), [folder]))
     yield
     inst.rescan(path)
+    cart = inst.find(folder)
+    if cart is not None and not _code.wants(cart) and _code.beside(cart):
+        yield
+        cart = inst.op(lambda p=cart["path"]: _store.load(p))
+    if cart is not None and _code.wants(cart):
+        yield
+        inst.op(lambda: _code.install(cart))
+    if cart is not None and cart.get("runtime") == "wasm":
+        yield
+        inst.op(lambda: _code.install_module(cart))
 
 
 def consent_steps(inst, consented):

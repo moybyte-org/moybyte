@@ -903,7 +903,7 @@ seed Seed One=5.1/2 Seed Two=6.1/1
 seed warm Seed One=5.1/2 Seed Two=6.1/1
 seed bump Seed One=5.1/3 Seed Two=6.1/1
 load Seed One 3 [('speed', 9)] 1024 True [] [] None {}
-loaded ['achievements', 'api', 'audio_ring', 'author', 'blocks', 'canvas', 'cfg', 'description', 'edit', 'entries', 'extensions', 'flags', 'format', 'fps', 'genre', 'glass', 'graduated', 'handles', 'icon', 'id', 'images', 'input', 'main', 'map', 'memory', 'native', 'needs', 'palette', 'permissions', 'pictures', 'receives', 'required', 'runtime', 'scene_names', 'scenes', 'sounds', 'sprites', 'src', 'src_after', 'src_before', 'tags', 'title', 'type', 'version', 'wasi', 'writable']
+loaded ['achievements', 'api', 'audio_ring', 'author', 'blocks', 'canvas', 'cfg', 'description', 'edit', 'entries', 'extensions', 'flags', 'format', 'fps', 'genre', 'glass', 'graduated', 'handles', 'icon', 'id', 'images', 'input', 'main', 'map', 'memory', 'mpy', 'mpy_flags', 'mpy_layout', 'native', 'needs', 'palette', 'permissions', 'pictures', 'receives', 'required', 'runtime', 'scene_names', 'scenes', 'sounds', 'sprites', 'src', 'src_after', 'src_before', 'tags', 'title', 'type', 'version', 'wasi', 'writable']
 publish True
 recover True True
 journal 1 None False False
@@ -1829,7 +1829,7 @@ boot ota_0 None None
 confirm [True, False] valid 0 marker 0
 serving [307] valid 1
 canon b'moybyte-ota-v2\\ntdeck\\nunstable\\n1785665581\\n4292512\\nab01010101010101010101010101010101010101010101010101010101010101'
-canon6 b'moybyte-c6-v1\\ntdeck\\n2\\n9\\ncd'
+canon6 b'moybyte-c6-v2\\ntdeck\\n2\\n9\\ncd\\n'
 canon-bad None None
 judge unsigned update
 judge None
@@ -2301,7 +2301,7 @@ def roles_trace(ws):
         return ws.wm.top_kind()
     nv = ctx.nav
     say("nav", nv.is_system_app(cart), cart in nv.projects())
-    say("open_app", nv.open_app("calc"), nv.open_app("nope"), top())
+    say("open_app", nv.open_app("handbook"), nv.open_app("nope"), top())
     ws.home.go_home()
     say("edit", nv.edit(cart, "code"), top())
     ws.home.go_home()
@@ -2583,7 +2583,7 @@ carts 1 True
 journal [1,None] [None,'NO CART']
 cart image {} None [None,None] [2,2,b4]
 nav False True
-open_app True False calc
+open_app True False handbook
 edit True menu
 edit_file True desktop
 open_image True artwork

@@ -19,7 +19,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 
-from ws_helpers import build_desktop_ws, open_cart, settle_badges  # noqa: E402
+from ws_helpers import build_desktop_ws, open_calc, open_cart, settle_badges  # noqa: E402
 
 DT = 1 / 30
 _TAP_FLOOR = 32
@@ -60,6 +60,11 @@ def _tap(ws, drv, x, y):
 
 
 def _open(ws, app):
+    """App `app`'s window; Calc's, a cart's run window."""
+    if app == "calc":
+        open_calc(ws)
+        _frames(ws)
+        return ws.wm.windows["desktop"]
     ws.spine.open_app(ws.app(app))
     _frames(ws)
     return ws.wm.windows[app]
@@ -143,7 +148,7 @@ def test_a_keyboard_s_full_button_toggles_the_focused_window(tmp_path):
     """A board's keyboards press the `full` button (a BLE keyboard's F11):
     the windows' key route answers it before the window's content."""
     ws = _desk(tmp_path)
-    win = _open(ws, "calc")
+    win = _open(ws, "handbook")
     assert ws.wm._route_key(_Keys("full")) and win.full()
     ws.wm._route_key(_Keys("stop"))       # a keyboard's Esc: never leaves
     assert win.full()
@@ -191,7 +196,7 @@ def test_the_bar_and_its_chips_are_hidden_and_the_desk_is_not_drawn(tmp_path, mo
 
 def test_windows_under_a_full_screen_one_are_not_drawn(tmp_path, monkeypatch):
     ws = _desk(tmp_path)
-    _open(ws, "calc")
+    _open(ws, "handbook")
     win = _open(ws, "files")
     ws.wm.toggle_max(win)
     _frames(ws)
@@ -200,7 +205,7 @@ def test_windows_under_a_full_screen_one_are_not_drawn(tmp_path, monkeypatch):
     monkeypatch.setattr(ws.wm, "_draw_app_window",
                         lambda w, f, dt: (seen.append(w.kind), real(w, f, dt)))
     _frames(ws, 4)
-    assert "calc" not in seen and "files" in seen
+    assert "handbook" not in seen and "files" in seen
 
 
 @pytest.mark.parametrize("name", ["min", "max", "close"])

@@ -436,7 +436,7 @@ src = "moybyte.on('go', function(who, k, key) moybyte.exit(day() + #k + #who) en
 h = moycore.svc_start(9, "t.msg", src, '[{}, ["day"]]')
 moycore.svc_step()
 print(moy_evq.post(9, 1, "go", '["run", null]'), moy_evq.post(9, 1, "stop", '[]'))
-print(moycore.svc_info(h)[6:])
+print(moycore.svc_info(h)[6:8])
 moycore.svc_step()
 t = moy_evq.next_call()
 print(t[1:])

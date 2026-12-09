@@ -248,7 +248,8 @@ UNIX_MP_R32 := $(UNIX_MP_SRC)/ports/unix/build-moybyte-board/micropython
 # grant is the boards' too: every call on the card's volume takes the store's
 # lock (native/moy_store/moy_vol.h, THE STORE'S LOCK), and it changes FATFS.
 UNIX_MP_CFLAGS := -DMICROPY_PY_DEFLATE_COMPRESS=1 -ffp-contract=off -DMICROPY_ENABLE_VM_ABORT=1 \
-	-DMICROPY_FATFS_REENTRANT=1 -DMICROPY_FATFS_SYNC_T=uintptr_t -DMICROPY_FATFS_ENABLE_LFN=2
+	-DMICROPY_FATFS_REENTRANT=1 -DMICROPY_FATFS_SYNC_T=uintptr_t -DMICROPY_FATFS_ENABLE_LFN=2 \
+	-DMOY_CODE_LUA_TEST_KEY=1 -DMP_PLAT_EXEC_ROM=moy_code_exec
 # Its floats are computed in SSE registers, at single precision as a board's
 # FPU and the browser's wasm compute them: 32-bit x86 otherwise computes them
 # on the x87 at extended precision, which rounds the same single arithmetic
@@ -279,7 +280,7 @@ UNIX_MP_NATIVE := native
 # (docs/history/kernel_cartpath_2026-10.md), moy_app sprint 5's app ABI
 # (docs/history/kernel_appabi_2026-10.md), moy_ui sprint 6's toolkit
 # (docs/history/kernel_toolkit_2026-10.md).
-UNIX_MP_MODULES ?= moy_gfx moy_lua moycore moy_audio moy_web moy_png moy_index moy_spine moy_store \
+UNIX_MP_MODULES ?= moy_gfx moy_lua moycore moy_audio moy_web moy_png moy_index moy_spine moy_store moy_elf \
     moy_glass moy_input moy_net moy_kernel moy_play moy_app moy_ui moy_uitree
 UNIX_MP_INDEX ?= c
 UNIX_MP_JOBS ?= $(shell nproc 2>/dev/null || echo 4)
@@ -304,6 +305,10 @@ unix-micropython:
 # A native function raises where bytecode raises and names its line, as on
 # every board (tools/patch_native_lines.py).
 	@$(PYTHON) tools/patch_native_lines.py $(UNIX_MP_SRC)
+# The loader runs mapped native code where the port can (MP_PLAT_EXEC_ROM,
+# moy_code_exec: never on a host, which copies it), and the saver aligns it
+# (tools/patch_native_in_place.py).
+	@$(PYTHON) tools/patch_native_in_place.py $(UNIX_MP_SRC)
 # Separate from the clone on purpose (the web runner's build.sh learned the
 # same lesson): a checkout can exist WITHOUT its submodules if a previous run
 # died between the two, and a guarded init could never repair that. It is also

@@ -14,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_wm_windowed import _drv, _moy_desk  # noqa: E402
+from ws_helpers import open_calc  # noqa: E402
 
 import uitree_reference as R  # noqa: E402
 import wm_strip as SE  # noqa: E402
@@ -30,10 +31,11 @@ def _rows(cv, r):
 
 def test_the_strip_s_buttons_are_the_page_s_as_the_reference_placed_them(tmp_path):
     ws = _moy_desk(tmp_path)
-    ws.spine.open_app(ws.app("calc"))
-    ws.frame(1 / 30)
+    open_calc(ws)
+    for _ in range(3):
+        ws.frame(1 / 30)
     wm = ws.wm
-    win = wm.windows["calc"]
+    win = wm.windows["desktop"]
     SE._PAGE[0] = None
     got = wm._frame_buttons(win)
     R.held(__file__, "frame_buttons", got)
@@ -48,10 +50,11 @@ def test_the_strip_s_buttons_are_the_page_s_as_the_reference_placed_them(tmp_pat
 
 def test_a_long_title_is_cut_and_the_buttons_keep_their_place(tmp_path):
     ws = _moy_desk(tmp_path)
-    ws.spine.open_app(ws.app("calc"))
-    ws.frame(1 / 30)
+    open_calc(ws)
+    for _ in range(3):
+        ws.frame(1 / 30)
     wm = ws.wm
-    win = wm.windows["calc"]
+    win = wm.windows["desktop"]
     a = list(wm._strip_args(win))
     short = SE.buttons(a[0], a[1], a[2], a[3], a[4], a[5], a[6], [])
     a[2] = "A window title far too long for any strip this window could ever hold " * 3
@@ -64,10 +67,11 @@ def test_a_long_title_is_cut_and_the_buttons_keep_their_place(tmp_path):
 def test_a_tap_on_close_runs_the_page_s_action(tmp_path):
     import wm_strip_ui
     ws = _moy_desk(tmp_path)
-    ws.spine.open_app(ws.app("calc"))
-    ws.frame(1 / 30)
+    open_calc(ws)
+    for _ in range(3):
+        ws.frame(1 / 30)
     wm = ws.wm
-    win = wm.windows["calc"]
+    win = wm.windows["desktop"]
     ran = []
     real = SE.fire
     SE.fire = lambda name: (ran.append(name), real(name))[1]
@@ -80,17 +84,18 @@ def test_a_tap_on_close_runs_the_page_s_action(tmp_path):
         SE.fire = real
     assert ran == ["close"]
     assert wm_strip_ui.TAP[0] is None         # the WM's hook is held while its action runs
-    assert "calc" not in wm.windows
+    assert "desktop" not in wm.windows
 
 
 def test_a_stamped_strip_is_the_page_drawn_straight(tmp_path):
     """The kept layer holds what the page draws onto the glass itself, and
     a window moved a step stamps the same rows at its new place."""
     ws = _moy_desk(tmp_path)
-    ws.spine.open_app(ws.app("calc"))
-    ws.frame(1 / 30)
+    open_calc(ws)
+    for _ in range(3):
+        ws.frame(1 / 30)
     wm = ws.wm
-    win = wm.windows["calc"]
+    win = wm.windows["desktop"]
     cv = wm.root_canvas
     inset = wm._win_radius(win)
     x, y, w, h = _strip(ws, win)
@@ -111,10 +116,11 @@ def test_a_stamped_strip_is_the_page_drawn_straight(tmp_path):
 
 def test_a_stamp_keeps_inside_the_clip_and_its_layers_are_bounded(tmp_path):
     ws = _moy_desk(tmp_path)
-    ws.spine.open_app(ws.app("calc"))
-    ws.frame(1 / 30)
+    open_calc(ws)
+    for _ in range(3):
+        ws.frame(1 / 30)
     wm = ws.wm
-    win = wm.windows["calc"]
+    win = wm.windows["desktop"]
     cv = wm.root_canvas
     x, y, w, h = _strip(ws, win)
     cv.rect(x, y, w, h, 3)
@@ -145,7 +151,7 @@ def _desk_configs():
 
 @pytest.mark.parametrize("config", _desk_configs())
 def test_nothing_in_the_strip_is_cut_by_the_frame(tmp_path, config):
-    """Every desk config's calc strip: the page's first and last items lie
+    """Every desk config's Calc strip: the page's first and last items lie
     inside the strip, clear of the columns the stamp leaves to the frame
     (the depth's corners, `inset` at each end), and the page inks none of
     those columns -- what it would ink there the stamp would cut."""
@@ -153,11 +159,11 @@ def test_nothing_in_the_strip_is_cut_by_the_frame(tmp_path, config):
     import ui_draw as D
     ws = G._build(G.CONFIGS[config], tmp_path)
     ws.home.open_desk()
-    ws.spine.open_app(ws.app("calc"))
+    open_calc(ws)
     for _ in range(3):
         ws.frame(1 / 30)
     wm = ws.wm
-    win = wm.windows["calc"]
+    win = wm.windows["desktop"]
     rect, unit, title, icon, tone, back, inset = wm._strip_args(win)
     sw, sh = rect[2], rect[3]
     head = SE.head(*wm._strip_args(win))
@@ -188,14 +194,16 @@ def test_the_strip_s_layers_go_with_their_window_and_their_console(tmp_path):
     console finds nothing of the last one's (layers, the canvas they were
     stamped onto, the page)."""
     ws = _moy_desk(tmp_path / "a")
-    ws.spine.open_app(ws.app("calc"))
-    ws.frame(1 / 30)
+    open_calc(ws)
+    for _ in range(3):
+        ws.frame(1 / 30)
     assert any(lay is not None for lay in SE._LAYS)
-    ws.wm.close_window_kind("calc")
+    ws.wm.close_window_kind("desktop")
     ws.frame(1 / 30)
     assert all(lay is None for lay in SE._LAYS)
-    ws.spine.open_app(ws.app("calc"))
-    ws.frame(1 / 30)
+    open_calc(ws)
+    for _ in range(3):
+        ws.frame(1 / 30)
     assert any(lay is not None for lay in SE._LAYS)
     _moy_desk(tmp_path / "b")
     assert all(lay is None for lay in SE._LAYS) and all(k[0] is None for k in SE._KEYS)

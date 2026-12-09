@@ -1,0 +1,465 @@
+#!/usr/bin/env python3
+"""A RISC-V module made to run in place from flash (native/moy_elf/moy_xip.h):
+its text and rodata stay where the code area wrote them, its data and bss are
+RAM the console allocates at its start, and its code reaches that RAM through
+one register, s11, and a table of addresses in RAM (the GOT) filled at start.
+
+    python3 tools/elf_xip.py census linked.elf        # what its text refers to
+    python3 tools/elf_xip.py make linked.elf          # rewrite it in place (elf_cart does)
+
+The toolchain cannot make this module by itself: riscv32 GCC has no PIC base
+register (no FDPIC, no -msingle-pic-base), and its -fPIC code reaches every
+datum and the GOT itself PC-relatively, from the text, which assumes the data
+sit at a fixed distance from the code. So the module is compiled -fPIC with
+s11 kept from the compiler (-ffixed-s11) and linked with its relocations kept
+(-Wl,-q), and this pass rewrites each `auipc rX, %pcrel_hi(T)` whose target T
+is not code:
+
+  * T in the writable segment, within 2 KB of its start: `addi rX, s11, d`,
+    s11 being that segment's address in RAM;
+  * T anywhere else outside the code (rodata, far data, a GOT entry):
+    `lw rX, -4(k+1)(s11)`, slot k of the GOT below s11, which the start fills
+    with the address the auipc would have made had T lain where it lies now.
+
+Both are one 32-bit instruction for one, and every user of the auipc
+(its %pcrel_lo) is left as it is: they add the same low part to the same
+value. A reference to code keeps its auipc, which runs at the instruction
+bus's address. Rodata goes through the GOT too, at its data-bus address, so
+one rule serves every chip: the S3's instruction bus faults a byte load. (The
+C3's answers byte, halfword and word loads, read on glass 2026-12-09, so on a
+C3 alone rodata could stay PC-relative and spare its slots.)
+
+What the module carries for its start is `.moy.xip` (moy_xip.h has the
+layout): the code's range, the GOT's slots and the writable segment's
+pointers, each with the segment its target lies in.
+
+REFUSED (the module then cannot run in place, and elf_cart says which): an
+absolute relocation in the code (an object built without -fPIC: the
+toolchain's own libm), a TLS one, a dynamic relocation into the code or of
+any type but RELATIVE, an instruction that writes s11 (an object built
+without -ffixed-s11: the toolchain's qsort, which calls the module's
+comparator with s11 its own), more than MAX_SLOTS slots, and an `auipc` the
+relocation does not point at.
+
+A PURE FUNCTION MAY BORROW s11. A function that writes s11 is kept when
+neither it nor any function it calls, directly and on down, refers to data
+(none of their instructions is one this pass rewrites) or calls through a
+register: the calling convention makes it give s11 back before it returns,
+and nothing between reads it (a trap saves and restores it). The toolchain's
+soft double-precision helpers (libgcc's __muldf3 on the P4, which calls
+__clzsi2) are such functions.
+"""
+
+import argparse
+import struct
+import sys
+
+MAGIC = b"MOYX"
+VERSION = 1
+SEG_TEXT, SEG_RO, SEG_RW = 0, 1, 2
+SEG_NAMES = ("text", "rodata", "data")
+MAX_SLOTS = 512             # a 12-bit negative offset from s11
+NEAR = 2048                 # an addi's reach from s11
+S11 = 27
+
+EM_RISCV = 243
+PT_LOAD, PT_DYNAMIC = 1, 2
+SHT_SYMTAB, SHT_RELA = 2, 4
+DT_NULL, DT_RELA, DT_RELASZ, DT_INIT_ARRAY, DT_INIT_ARRAYSZ = 0, 7, 8, 25, 27
+
+R = {
+    0: "NONE", 1: "32", 3: "RELATIVE", 5: "JUMP_SLOT",
+    6: "TLS_DTPMOD32", 8: "TLS_DTPREL32", 10: "TLS_TPREL32",
+    16: "BRANCH", 17: "JAL", 18: "CALL", 19: "CALL_PLT", 20: "GOT_HI20",
+    21: "TLS_GOT_HI20", 22: "TLS_GD_HI20", 23: "PCREL_HI20", 24: "PCREL_LO12_I",
+    25: "PCREL_LO12_S", 26: "HI20", 27: "LO12_I", 28: "LO12_S", 29: "TPREL_HI20",
+    30: "TPREL_LO12_I", 31: "TPREL_LO12_S", 32: "TPREL_ADD", 33: "ADD8", 34: "ADD16",
+    35: "ADD32", 36: "ADD64", 37: "SUB8", 38: "SUB16", 39: "SUB32", 40: "SUB64",
+    43: "ALIGN", 44: "RVC_BRANCH", 45: "RVC_JUMP", 51: "RELAX", 52: "SUB6",
+    53: "SET6", 54: "SET8", 55: "SET16", 56: "SET32", 57: "32_PCREL",
+}
+# Relocations the code may keep: PC-relative to code, or the low parts and
+# assembler bookkeeping that ride on a high part this pass handles.
+KEEP = {"BRANCH", "JAL", "CALL", "CALL_PLT", "PCREL_LO12_I", "PCREL_LO12_S", "RELAX", "ALIGN",
+        "RVC_BRANCH", "RVC_JUMP", "ADD8", "ADD16", "ADD32", "SUB6", "SUB8", "SUB16", "SUB32",
+        "SET6", "SET8", "SET16", "SET32", "32_PCREL", "NONE"}
+HI = {"PCREL_HI20", "GOT_HI20"}
+
+
+class XipError(Exception):
+    pass
+
+
+class Elf:
+    """Just enough of an ELF32 little-endian file: its program headers,
+    sections, symbols and relocations."""
+
+    def __init__(self, data):
+        self.b = bytearray(data)
+        if self.b[:4] != b"\x7fELF" or self.b[4] != 1 or self.b[5] != 1:
+            raise XipError("not a 32-bit little-endian ELF")
+        (self.type, self.machine, _v, self.entry, phoff, shoff, _fl, _eh, phsz, phn, shsz, shn,
+         shstrndx) = struct.unpack_from("<HHIIIIIHHHHHH", self.b, 16)
+        self.ph = [struct.unpack_from("<IIIIIIII", self.b, phoff + i * phsz) for i in range(phn)]
+        self.sh = [struct.unpack_from("<IIIIIIIIII", self.b, shoff + i * shsz) for i in range(shn)]
+        names = self.sh[shstrndx]
+        self.names = [self._str(names[4], s[0]) for s in self.sh]
+
+    def _str(self, off, at):
+        end = self.b.index(b"\0", off + at)
+        return self.b[off + at:end].decode()
+
+    def section(self, name):
+        for i, n in enumerate(self.names):
+            if n == name:
+                return self.sh[i]
+        return None
+
+    def loads(self):
+        return [p for p in self.ph if p[0] == PT_LOAD]
+
+    def symbols(self, idx, sizes=False):
+        """(name, value, section index or, with `sizes`, size, type) of each
+        symbol of the table at section `idx`."""
+        s = self.sh[idx]
+        strs = self.sh[s[6]]
+        out = []
+        for i in range(s[5] // 16):
+            name, value, size, info, other, shndx = struct.unpack_from("<IIIBBH", self.b, s[4] + i * 16)
+            out.append((self._str(strs[4], name) if name else "", value,
+                        size if sizes else shndx, info & 0xF))
+        return out
+
+    def function_at(self, addr):
+        """(name, start, end) of the function `addr` lies in, from the symbol
+        table; ("a function", 0, 0) when none holds it."""
+        best = ("a function", 0, 0)
+        for i, s in enumerate(self.sh):
+            if s[1] == SHT_SYMTAB:
+                for name, value, size, typ in self.symbols(i, sizes=True):
+                    if typ == 2 and value <= addr < value + size and value >= best[1]:
+                        best = (name, value, value + size)
+        return best
+
+    def relas(self):
+        """(section the relocations apply to, [(offset, type, sym, addend)], symbols)"""
+        for i, s in enumerate(self.sh):
+            if s[1] != SHT_RELA or self.names[i] == ".rela.dyn":
+                continue
+            syms = self.symbols(s[6])
+            rel = [struct.unpack_from("<IIi", self.b, s[4] + k * 12) for k in range(s[5] // 12)]
+            yield self.sh[s[7]], self.names[s[7]], [(o, i_ & 0xFF, i_ >> 8, a) for o, i_, a in rel], syms
+
+    def dynamic(self):
+        dyn = [p for p in self.ph if p[0] == PT_DYNAMIC]
+        out = {}
+        if dyn:
+            off, n = dyn[0][1], dyn[0][4]
+            for k in range(n // 8):
+                tag, val = struct.unpack_from("<iI", self.b, off + k * 8)
+                if tag == DT_NULL:
+                    break
+                out[tag] = val
+        return out
+
+    def offset_of(self, vaddr):
+        for p in self.loads():
+            if p[2] <= vaddr < p[2] + p[4]:
+                return p[1] + vaddr - p[2]
+        raise XipError("vaddr %#x lies in no segment's file bytes" % vaddr)
+
+    def word(self, vaddr):
+        return struct.unpack_from("<I", self.b, self.offset_of(vaddr))[0]
+
+
+def _sext(v, bits):
+    return v - (1 << bits) if v & (1 << (bits - 1)) else v
+
+
+def writes_s11(text, base):
+    """The addresses in the code `text` (its first byte at `base`) of the
+    instructions that write s11, which the module's own code never does."""
+    out = []
+    i = 0
+    while i + 2 <= len(text):
+        h = text[i] | text[i + 1] << 8
+        if h & 3 != 3:
+            q, f3, rd = h & 3, h >> 13, (h >> 7) & 31
+            rs2 = (h >> 2) & 31
+            w = (q == 1 and f3 in (0, 2, 3)) or (q == 2 and f3 in (0, 2)) or (
+                q == 2 and f3 == 4 and rs2 != 0)
+            if w and rd == S11:
+                out.append(base + i)
+            i += 2
+            continue
+        if i + 4 > len(text):
+            break
+        w = struct.unpack_from("<I", text, i)[0]
+        op, rd, f3 = w & 0x7F, (w >> 7) & 31, (w >> 12) & 7
+        # OP-FP writes an integer register only as a compare, a conversion
+        # to an integer or a move out of the FPU; a float load never does
+        fp_int = op == 0x53 and (w >> 27) in (0x14, 0x18, 0x1C)
+        if rd == S11 and (op in (0x37, 0x17, 0x6F, 0x67, 0x03, 0x13, 0x33, 0x2F) or fp_int
+                          or (op == 0x73 and f3 != 0)):
+            out.append(base + i)
+        i += 4
+    return out
+
+
+def calls(text, base, lo, hi):
+    """The calls the code `text` (its first byte at `base`) makes between
+    `lo` and `hi`: the target of each jal or c.jal that links, None for a
+    jalr or c.jalr (a call through a register)."""
+    out = []
+    i = lo - base
+    while i + 2 <= hi - base and i + 2 <= len(text):
+        h = text[i] | text[i + 1] << 8
+        if h & 3 != 3:
+            if h & 3 == 1 and h >> 13 == 1:                 # c.jal
+                imm = (((h >> 12) & 1) << 11 | ((h >> 11) & 1) << 4 | ((h >> 9) & 3) << 8
+                       | ((h >> 8) & 1) << 10 | ((h >> 7) & 1) << 6 | ((h >> 6) & 1) << 7
+                       | ((h >> 3) & 7) << 1 | ((h >> 2) & 1) << 5)
+                out.append(base + i + _sext(imm, 12))
+            elif (h & 3 == 2 and h >> 13 == 4 and (h >> 12) & 1 and (h >> 2) & 31 == 0
+                    and (h >> 7) & 31 != 0):                # c.jalr
+                out.append(None)
+            i += 2
+            continue
+        if i + 4 > len(text):
+            break
+        w = struct.unpack_from("<I", text, i)[0]
+        if w & 0x7F == 0x6F and (w >> 7) & 31 in (1, 5):
+            imm = ((w >> 31) << 20 | ((w >> 12) & 0xFF) << 12 | ((w >> 20) & 1) << 11
+                   | ((w >> 21) & 0x3FF) << 1)
+            out.append(base + i + _sext(imm, 21))
+        elif w & 0x7F == 0x67 and (w >> 7) & 31 in (1, 5):
+            out.append(None)
+        i += 4
+    return out
+
+
+def pure(e, text, base, rewritten, at):
+    """Whether the function holding `at`, and every function it calls on
+    down, refers to no data and calls through no register."""
+    seen, todo = set(), [at]
+    while todo:
+        _name, lo, hi = e.function_at(todo.pop())
+        if hi <= lo or any(lo <= o < hi for o in rewritten):
+            return False
+        if lo in seen:
+            continue
+        seen.add(lo)
+        for to in calls(text, base, lo, hi):
+            if to is None:
+                return False
+            todo.append(to)
+    return True
+
+
+def analyse(data):
+    """The census and the plan for the linked module `data` (bytes, linked
+    with -Wl,-q): a dict with the counts per relocation type and target, the
+    refusals, the rewrites, the slots and the writable segment's pointers."""
+    e = Elf(data)
+    if e.machine != EM_RISCV:
+        raise XipError("not a RISC-V module")
+    loads = e.loads()
+    if len(loads) != 2 or loads[0][6] & 2 or not loads[1][6] & 2:
+        raise XipError("not one code segment and one writable one (%d loads)" % len(loads))
+    rx, rw = loads
+    if rx[1] != rx[2] or rx[4] != rx[5]:
+        raise XipError("its code segment is not laid at its address in the file")
+    text = e.section(".text")
+    if text is None:
+        raise XipError("no .text")
+    t_lo, t_hi = text[3], text[3] + text[5]
+    rw_lo, rw_hi = rw[2], rw[2] + rw[5]
+
+    def seg(v):
+        if t_lo <= v < t_hi:
+            return SEG_TEXT
+        if rw_lo <= v <= rw_hi:
+            return SEG_RW
+        if rx[2] <= v <= rx[2] + rx[5]:
+            return SEG_RO
+        raise XipError("a reference to %#x, outside the module" % v)
+
+    census, refused = {}, []
+    rewrites, slots = [], {}
+    for _sec, name, rels, syms in e.relas():
+        in_text = name == ".text"
+        for off, typ, si, add in rels:
+            tname = R.get(typ, str(typ))
+            if not in_text:
+                # code-to-code differences in .eh_frame and the like; the
+                # loaded data's own pointers are the dynamic relocations
+                continue
+            if tname in HI:
+                sym = syms[si]
+                if sym[2] == 0 and tname == "PCREL_HI20":
+                    # an undefined weak reference PC-relative (a weak one
+                    # through the GOT is a GOT load): the link made it an
+                    # absolute 0, never an auipc
+                    census[(tname, "undef")] = census.get((tname, "undef"), 0) + 1
+                    if e.word(off) & 0x7F == 0x17:
+                        refused.append("an auipc to the undefined %s at %#x" % (sym[0], off))
+                    continue
+                target = (sym[1] + add) if tname == "PCREL_HI20" else None
+                where = seg(target) if target is not None else SEG_RW
+                census[(tname, SEG_NAMES[where])] = census.get((tname, SEG_NAMES[where]), 0) + 1
+                if where != SEG_TEXT:
+                    rewrites.append((off, where))
+                continue
+            census[(tname, "")] = census.get((tname, ""), 0) + 1
+            if tname not in KEEP:
+                refused.append("%s at %#x (%s)" % (tname, off, syms[si][0] or "a section"))
+
+    dyn = e.dynamic()
+    fixups = []
+    rela_dyn = e.section(".rela.dyn")
+    if rela_dyn is not None:
+        for k in range(rela_dyn[5] // 12):
+            o, info, a = struct.unpack_from("<IIi", e.b, rela_dyn[4] + k * 12)
+            tname = R.get(info & 0xFF, str(info & 0xFF))
+            census[("dynamic " + tname, "")] = census.get(("dynamic " + tname, ""), 0) + 1
+            if tname != "RELATIVE":
+                refused.append("a dynamic %s relocation at %#x" % (tname, o))
+            elif not (rw_lo <= o and o + 4 <= rw_lo + rw[4]):
+                refused.append("a relocation in its code at %#x (not position-independent)" % o)
+            else:
+                fixups.append((o - rw_lo, a & 0xFFFFFFFF, seg(a & 0xFFFFFFFF)))
+
+    code = bytes(e.b[text[4]:text[4] + text[5]])
+    rewritten = [off for off, _w in rewrites]
+    borrows = {}
+    for at in writes_s11(code, t_lo):
+        name, lo, _hi = e.function_at(at)
+        if lo not in borrows:
+            borrows[lo] = pure(e, code, t_lo, rewritten, at)
+        if not borrows[lo]:
+            refused.append("%s writes s11 at %#x (built without -ffixed-s11)" % (name, at))
+
+    patched = []
+    for off, where in rewrites:
+        w = e.word(off)
+        if w & 0x7F != 0x17:
+            refused.append("no auipc at %#x where its relocation points" % off)
+            continue
+        rd = (w >> 7) & 31
+        value = (off + (w & 0xFFFFF000)) & 0xFFFFFFFF
+        d = _sext((value - rw_lo) & 0xFFFFFFFF, 32)
+        if where == SEG_RW and -NEAR <= d < NEAR:
+            new = ((d & 0xFFF) << 20) | (S11 << 15) | (0 << 12) | (rd << 7) | 0x13
+        else:
+            k = slots.setdefault((value, where), len(slots))
+            new = (((-4 * (k + 1)) & 0xFFF) << 20) | (S11 << 15) | (2 << 12) | (rd << 7) | 0x03
+        patched.append((off, new))
+    if len(slots) > MAX_SLOTS:
+        refused.append("%d GOT slots, past %d" % (len(slots), MAX_SLOTS))
+
+    inits = (dyn.get(DT_INIT_ARRAY, 0), dyn.get(DT_INIT_ARRAYSZ, 0) // 4)
+    if inits[1] and not (rw_lo <= inits[0] and inits[0] + 4 * inits[1] <= rw_hi):
+        refused.append("its constructors' table lies outside its data")
+    align = max([s[8] for s in e.sh if rw_lo <= s[3] < rw_hi and s[2] & 2] + [4])
+    return {"elf": e, "census": census, "refused": refused, "patched": patched,
+            "slots": sorted(slots, key=slots.get), "fixups": fixups, "text": (t_lo, t_hi),
+            "rx": (rx[2], rx[5]), "rw": (rw_lo, rw[4], rw[5], rw[1]), "inits": inits,
+            "align": min(align, 16), "entry": e.entry, "near": sum(
+                1 for _o, w in patched if w & 0x7F == 0x13)}
+
+
+def section(plan):
+    """`.moy.xip`'s bytes for `plan` (moy_xip.h, THE SECTION)."""
+    t_lo, t_hi = plan["text"]
+    head = MAGIC + struct.pack("<IIIIIII", VERSION, t_lo, t_hi, plan["align"], len(plan["slots"]),
+                               len(plan["fixups"]), plan["inits"][1])
+    body = b"".join(struct.pack("<II", v, s) for v, s in plan["slots"])
+    body += b"".join(struct.pack("<III", o, v, s) for o, v, s in plan["fixups"])
+    if plan["inits"][1]:
+        body += struct.pack("<I", plan["inits"][0] - plan["rw"][0])
+    return head + body
+
+
+def make(path, objcopy):
+    """Rewrite the linked module at `path` to run in place, and add its
+    `.moy.xip`. Returns the plan; raises XipError naming every refusal."""
+    import os
+    import subprocess
+    import tempfile
+    with open(path, "rb") as f:
+        plan = analyse(f.read())
+    if plan["refused"]:
+        raise XipError("cannot run in place: " + "; ".join(plan["refused"][:6]))
+    e = plan["elf"]
+    for off, new in plan["patched"]:
+        struct.pack_into("<I", e.b, e.offset_of(off), new)
+    with open(path, "wb") as f:
+        f.write(e.b)
+    fd, blob = tempfile.mkstemp(suffix=".xip")
+    with os.fdopen(fd, "wb") as f:
+        f.write(section(plan))
+    try:
+        # the link's kept relocations were this pass's alone
+        kept = sorted({name for _s, name, _r, _y in e.relas()})
+        p = subprocess.run([objcopy, "--add-section", ".moy.xip=" + blob,
+                            "--set-section-flags", ".moy.xip=readonly"]
+                           + ["--remove-relocations=" + n for n in kept] + [path],
+                           capture_output=True, text=True)
+        if p.returncode != 0:
+            raise XipError(p.stderr.strip())
+    finally:
+        os.unlink(blob)
+    return plan
+
+
+def plain(path, objcopy):
+    """The linked module at `path` left as an ordinary one, which a P4
+    relocates (its link's kept relocations dropped, nothing rewritten): what
+    elf_cart makes of a module `make` refuses, where the chip runs both."""
+    import subprocess
+    with open(path, "rb") as f:
+        e = Elf(f.read())
+    kept = sorted({name for _s, name, _r, _y in e.relas()})
+    if kept:
+        p = subprocess.run([objcopy] + ["--remove-relocations=" + n for n in kept] + [path],
+                           capture_output=True, text=True)
+        if p.returncode != 0:
+            raise XipError(p.stderr.strip())
+
+
+def report(plan):
+    lines = ["relocation census of the code (type -> target: count):"]
+    for (t, where), n in sorted(plan["census"].items()):
+        lines.append("  %-22s %-7s %d" % (t, where, n))
+    lines.append("rewritten: %d auipc (%d to addi s11, %d through %d GOT slots); %d data pointers"
+                 % (len(plan["patched"]), plan["near"], len(plan["patched"]) - plan["near"],
+                    len(plan["slots"]), len(plan["fixups"])))
+    lo, n = plan["rx"]
+    _rw, filesz, memsz, _off = plan["rw"]
+    lines.append("in flash: %d B of code and rodata; in RAM: %d B GOT + %d B data + %d B bss"
+                 % (n, 4 * len(plan["slots"]), filesz, memsz - filesz))
+    for r in plan["refused"]:
+        lines.append("REFUSED: " + r)
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("verb", choices=("census", "make"))
+    ap.add_argument("elf")
+    ap.add_argument("--objcopy", default="riscv32-esp-elf-objcopy")
+    a = ap.parse_args(argv)
+    try:
+        if a.verb == "census":
+            with open(a.elf, "rb") as f:
+                print(report(analyse(f.read())))
+        else:
+            print(report(make(a.elf, a.objcopy)))
+    except XipError as ex:
+        print("elf_xip: %s" % ex, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

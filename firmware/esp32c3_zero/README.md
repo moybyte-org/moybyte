@@ -22,7 +22,7 @@ chip changes.
   kernel keeps no small-block pool (`native/moy_kernel/moy_kernel.h`) and a
   half-size log ring (`native/moy_kernel/moy_log.h`). WiFi, the VM's heap and
   the native tier share the chip's internal SRAM, so the Python heap is one
-  block of 64 KB, made at boot and never grown
+  block of 66 KB, made at boot and never grown
   (`boards/MOYBYTE_C3_ZERO/mpconfigboard.h`, `moybyte_patch_gc_split_reserve`):
   the Zero's Python drives the C that does the work, and what is outside
   that block is the room that C takes while it works. The store host holds
@@ -48,8 +48,15 @@ chip changes.
   webhost reads an upload longer than its kept head into a buffer of its
   own, up to `MOY_HTTP_REQ_MAX`, and gives it back when the request ends
   (`native/moy_net/moy_webhost.c`, `HEAD_CAP`), so the room is there between
-  requests rather than held. The WiFi/lwIP window set the XIAO takes is left
+  requests rather than held. Where no block holds a batch (a service
+  running beside it) the board answers it busy, and the page sends smaller
+  ones, down to one op each, before it gives the batch up and says so
+  (`firmware/web_runner/worker.js`, A BOARD TOO BUSY FOR A BATCH). The WiFi/lwIP window set the XIAO takes is left
   out for the same reason (`boards/MOYBYTE_C3_ZERO/sdkconfig.board`).
+- **A C module runs in place.** With no PSRAM to relocate it into, its
+  text stays in its code-area extent and only its data, bss and GOT take
+  internal RAM, at its start (`native/moy_elf/moy_xip.h`); the image takes
+  `moy_elf`'s in-place part alone (`native/moy_elf/README.md`, The C3).
 - **One app slot, no OTA** (owner, 2026-11-17). The table is a factory slot
   and the store (`boards/MOYBYTE_C3_ZERO/partitions-moybyte-c3-zero.csv`).
   The release publishes its manifest as every board's; the board reads it,
@@ -64,7 +71,34 @@ chip changes.
   (`tools/store_image.py`), and, as the C3's only update, the merged image
   as it is, which keeps the store while the table stays. The slot grew by
   64 KB for the fast console (below; owner, 2026-11-26, at the store's
-  expense), and the flash that brings that table formats the store once.
+  expense) and by 256 KB for the apps' services (below; owner, 2026-12-07),
+  and the flash that brings each table formats the store once.
+- **It runs apps' services, and no carts** (owner, 2026-12-07, #81). It
+  takes moycore as its services part (board.toml's `part = "services"`,
+  `native/moycore/micropython.cmake`'s THE SERVICES PART): the Lua tier's
+  services, with moy_lua and moy_app, and no cart runtime, PICO-8 machine,
+  raster or glass, which a board with no screen never runs.
+  `tests/test_moycore_services.py` holds the part to what this board
+  compiles. The service host is the XIAO's (`device/zero_svc.py`), made
+  at the start only where an installed app declares a service (an app
+  installed later starts its service at the next boot). Its Lua states
+  share board.toml's `[services] ram_kib`, and a start must also leave the
+  internal heap its `floor_kib`, what a page needs, once its task and rows
+  and the budget's room are taken (`native/moycore/moycore_svc.h`, THE
+  COST and THE FLOOR); the SSH server is held to the same floor
+  (`device/zero_shell.py`). Moy Mesh fits beside a page, not beside SSH
+  too: one that does not fit is refused "not enough memory", which the
+  page's Settings, Services, shows beside the RAM each takes and the
+  switches its person chooses with (owner, 2026-12-09; `device/zero_svc.py`,
+  THE REPORT). A service refused, or one whose scripts the Python heap
+  cannot read, runs in the page instead. A script with the release's signed chunk beside it (`x.luac`
+  for `x.lua`) runs from the store's code area (board.toml's `[store]
+  code_kib`; `native/moy_store/code_area.md` section 5): written there at
+  its service's first start without passing through the Python heap, with
+  its image beside it (its functions whole), and run where it lies, where
+  the text of Moy Mesh's scripts does not fit that heap. An image commits no chunk unless it is built with a
+  key (`$MOYBYTE_CODE_LUA_PUB`), and the release has none yet; every other
+  script is read as its text.
 - **The browser console is not in its install** (owner, 2026-11-23): the
   add-on cart outgrew this store, so board.toml declares the console online
   (`[web] console = "online"`): the website's install lays down an empty

@@ -312,6 +312,41 @@ before         = "usb_reset"
 # (owner, 2026-11-07, the T-Deck's board.toml).
 headroom_floor_kib = 0
 
+[store]
+# The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
+# stops this far short of the "vfs" partition's end, and installed code is
+# written there once and run in place. A quarter of the 6.375 MiB store the
+# one-slot table leaves (#111), rounded to 256 KiB, as on the T-Deck, whose
+# table this board shares.
+code_kib = 1536
+# LittleFS never grows into the area's last half megabyte (owner,
+# 2026-12-09): installed code keeps that room however full the store gets,
+# and a store that would need it answers the store-full notice.
+code_floor_kib = 512
+
+[installer]
+# The installer in the factory partition (#111, native/moy_installer): built
+# with this board's image, over its own card bus and panel. `screen` is its
+# text screen's driver: the ILI9342C on the spi2 row, the card's MISO its D/C
+# pad, turned to the card around each card transfer
+# (native/moy_installer/app/main/screen_lcd.c). The panel and the card have
+# no power until the AXP2101's rails and the AW9523's outputs are up, which
+# is this board's own C, the OS's (`board_c`: native/moy_cores3's plain-C
+# half, MOY_LCD_BOARD_HOOKS). `net` is its network source with no card
+# (`native`: the chip's own radio), the saved networks read from the internal
+# store.
+screen = "ili9342"
+net = "native"
+board_c = ["native/moy_cores3/moy_cores3_power.c"]
+# The installer's partition is written only by a cable: this much of it stays
+# free for what the installer may yet carry (its build's guard,
+# tools/installer_build.py place).
+headroom_floor_kib = 256
+# No erase starts on a cell under this, the AXP2101's reading of a battery
+# base's cell (moy_board_power); on the cable (VBUS) or with no cell nothing
+# refuses. The T-Deck's board.toml has why this number.
+battery_floor_mv = 3600
+
 [serial]
 # The SoC's own USB-Serial/JTAG: the T-Deck's rules (its board.toml has the
 # why). Attach with both lines asserted, never pulse them.
@@ -518,7 +553,7 @@ why = """
 The native tier (native/moy_elf/README.md): the vendored elf_loader, the
 process model a module runs under and the OS table it calls by ordinal. A
 module's text and data live in PSRAM, loaded when it runs and freed when it
-ends, so what the tier costs at rest is its code in both OTA slots. The tier
+ends, so what the tier costs at rest is its code in the app slot. The tier
 ships on every console board or on none, so this board takes it."""
 
 [[native.shared.take]]

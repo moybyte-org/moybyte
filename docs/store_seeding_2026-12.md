@@ -33,8 +33,9 @@ owner can answer. The numbers this plan measured are in §11 and nowhere else.
    and the browser: precompiled `.mpy`, its pictures a file of the cart,
    loaded through a named host object the Editor hands it, refused with
    "Needs an update." when it was built for another host.
-7. **The other apps follow Junior one at a time** (Paint, Storybook, Music,
-   My Art, Calc, Terminal), each once its crossings into the shell are cut.
+7. **The other apps follow Junior one at a time** (Calc first, a cart
+   since 2026-12-08; then Paint, Storybook, Music, My Art, Terminal), each
+   once its crossings into the shell are cut.
 8. **One door step** (STORE_FORMAT 2) records what each store's official
    carts were seeded as, after the backup archive.
 
@@ -234,10 +235,10 @@ modules in `runtime/` with that pin's `mpy-cross`; the repository holds no
 **A first open is slower from internal flash than from a card** (§11 rows 9
 and 11): the importer reads an `.mpy` in small pieces, and each costs more
 through the internal LittleFS. Two levers, neither needed for Junior to land:
-read each `.mpy` whole before the import, and MicroPython's ROMFS (in the
-pinned release), which maps a partition of `.mpy` files and runs their
-bytecode in place as frozen code runs. ROMFS needs a partition and so a table
-change; it is §12's question 5.
+read each `.mpy` whole before the import, and the code area
+(`native/moy_store/code_area.md`), where an installed cart's `.mpy` files lie in
+mapped flash as a ROMFS image and their bytecode runs in place as frozen
+code runs. It answers §12's question 5 with no table change.
 
 **Trust.** An app cart's code runs with the shell's reach, so it is loaded
 only when its folder's files hash to what the seed recorded for its version
@@ -317,8 +318,9 @@ boards and the browser (`targets`), and its removal holds like any other.
 
 ### 4.5 The other apps
 
-Paint, Storybook, Music, My Art, Calc and Terminal are system apps whose
-modules only they import on every console board (§11 row 5). They follow
+Paint, Storybook, Music, My Art and Terminal are system apps whose
+modules only they import on every console board (§11 row 5); Calc, the
+sixth, became a built-in app cart on 2026-12-08 (#81). They follow
 Junior the same way, one per landing, each with the host it needs (most need
 nothing beyond the app API's contexts, `docs/app_api_v1.md`). Two crossings
 come first: the shell's media status calls `music_app.follow`
@@ -477,9 +479,7 @@ from `sys.modules`.
 4. **Junior on the handhelds.** Junior opens on a desk only. As a cart it
    could reach a handheld later with a layout of its own; is that wanted, or
    does Junior stay a desk app?
-5. **ROMFS (§4.1).** A ROMFS partition would run app code in place, as
-   frozen code runs, and be written by the OTA beside the seed pack. It needs a
-   table change, so a cable flash on every board. Worth a measurement now,
-   or only if `.mpy` opens prove too slow?
-6. **The other apps (§4.5).** All six, or only the big three (Storybook,
-   Paint, Music), leaving Calc and Terminal frozen?
+5. **ROMFS (§4.1).** Answered (owner, 2026-12-04, #81): every tier runs its
+   installed code in place; `native/moy_store/code_area.md` is the design.
+6. **The other apps (§4.5).** The five left, or only the big three
+   (Storybook, Paint, Music), leaving Terminal frozen? (Calc is a cart.)

@@ -44,7 +44,12 @@ Project, audio session, owner tag, game canvas and the binding over it, its
 view and its clock -- and none of it lives on the Workstation (owner,
 2026-11-08, #246 decision 6). The FRONT run is the one `ws.run` names, in
 the WM's `desktop` window, and every other running game is a Proc holding
-its own Run, in a window keyed `run:<n>`. Stepping a Proc points `ws.run`
+its own Run, in a window keyed `run:<n>`. An app cart (`"type": "app"`)
+joins the set as a game does (#81, 2026-12-08: the shipped apps are
+becoming carts, and a frozen app's Layer kept its window and its state
+beside every other), so Notes and Calc stand side by side on the desk; an
+app cart launched again while its run is the front comes forward as it was
+(`wm.bring_forward`), where a game's own cart runs again. Stepping a Proc points `ws.run`
 at its Run for that step, so the Player and the cart API act on that run
 alone (`tests/test_run_object.py` fails code that reaches a run's field on
 the Workstation). Focusing a Proc's window PROMOTES it: the two Runs trade
@@ -82,8 +87,13 @@ window is in one of three states:
 On a handheld (one app fullscreen, a back-stack) the running set keeps no
 windows, and every run but the front one is minimised, so the playing cart
 owns every draw. The pause card's Minimise (`Procs.minimise`) holds the
-front game in the running set and goes home (a launch while a run plays
-replaces it, as before); launching a running cart again, or the task
+front game in the running set and goes home, and the system menu's
+Minimise does the same for an app cart, whose console-key tap opens that
+menu (a launch while a run plays replaces it, as before). The home key,
+the system menu's Home and the bar's back end an app's run: only services
+and what the user minimised run on in the background (owner, 2026-12-09);
+leaving it from the task manager or the screens is a switch and keeps it.
+Launching a running cart again, or the task
 manager's Switch to, brings it back (`Procs.switch`), the run that played
 joining the set. Every run there
 draws on the one glass, so a handheld's runs share the system canvas
@@ -833,13 +843,17 @@ posts' too, comes from that queue's one counter.
   banner over a compiled cart costs its frame no Python and no allocation
   (`tests/test_frame_alloc.py`).
 - **Acting** is a tap or a click on the banner, or Open (and each action the
-  app named) on the task manager's Notifications tab. The posting process's
+  app named) on the task manager's Notifications tab; over a run the kernel
+  drives, a press on the banner gives the console the frame, whose next
+  frame opens it (`moy_chrome_note_at`, `Notices.note_pressed`). The posting process's
   run comes to the front as the task manager's Switch to brings it, a cart no
-  longer running opens again, and the process's `moy_action(id, key)` hook
+  longer running opens again (on a handheld the game in front minimised
+  first, as its pause card's Minimise does), and the process's `moy_action(id, key)` hook
   runs (a run's through `Player.window_event`, a service's through
-  `Scheduler.hook`, under the guard and the rungs). A service has no window,
-  so acting on its notification calls the hook alone until §2's `entries`
-  give a service cart an app. A request (`NOTES.request`) is acted on by
+  `Scheduler.hook`, under the guard and the rungs). A service cart has no
+  window, so acting on its notification calls the hook alone; an app's own
+  service's (§2's `entries`) opens the app too, and the app's window hears
+  the same `moy_action` once it is the front run. A request (`NOTES.request`) is acted on by
   running what was asked, as the user's own input, in place of the hook;
   a process's newer request replaces one nobody opened, and its summary
   is the request ("Wants to open todo.md in Notes").

@@ -7,8 +7,9 @@ PROJECTS cover), its rows the `sysmenu` Popup's, in its groups:
   reach on the surface under it (`Layer.pad_roles`), then the open cart's
   Delete, or the selected card's verbs, Delete set apart under them in a
   menu of its own -- or, with none of those, the System group.
-- The System group after a cart group (`more`): Home, Search, Tasks,
-  beaming, Settings, About, Sleep, Restart.
+- The System group after a cart group (`more`): Home, Minimise (over an
+  app cart on a handheld), Search, Tasks, beaming, Settings, About, Sleep,
+  Restart.
 
 A verb that destroys is a danger row. The keys are the Popup's (its rows
 move and run in the input phase) and the page's focus follows its row

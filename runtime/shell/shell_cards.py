@@ -52,6 +52,9 @@ _PAGE_ROW = {"save": _CARD_ROW["save"],
              "unfull": ("LEAVE FULL SCREEN", "minimize", "Leave full screen"),
              "add": ("ADD A FILE", "getcarts", "Add a file"),
              "home": ("ADD TO HOME SCREEN", "maximize", "Add to Home Screen")}
+# A handheld's Minimise over an app cart: (kind, the chrome's label, icon,
+# the look's text), its action the running set's (`_sysmenu_items`).
+_HAND_MINIMISE = ("item", "MINIMISE", "minimize", "Minimise")
 # The system group's beam row (runtime/run/link_beam.py), by the beam under
 # way: none, a send, a receive.
 _BEAM_ROW = {None: ("RECEIVE NEARBY", "wifi", "Receive nearby"),
@@ -1160,6 +1163,14 @@ class SystemMenuUI:
         ws = self.ws
         if not ws.windowed_chrome and not ws.wm.top_is("launcher"):
             rows.append(_row("item", "menu.home", ws.home.home_key))
+        # Minimise over an app cart on a handheld, the pause card's Minimise
+        # for a game (the console key's tap over an app opens this menu): the
+        # app runs on in the running set and the console goes home
+        # (`Procs.minimise`), where Home ends its run (owner, 2026-12-09).
+        procs = ws.procs
+        if (procs.handheld() and ws.run.player.is_app() and procs.screen_now() is ws.run
+                and procs._detachable()):
+            rows.append(_HAND_MINIMISE[:2] + (procs.minimise,) + _HAND_MINIMISE[2:])
         # SEARCH (#105): only meaningful over the run-grid, so it's offered ONLY
         # from the launcher home -- the label flips to CLEAR SEARCH once a query
         # is active/typing, so the same row both opens and dismisses it.

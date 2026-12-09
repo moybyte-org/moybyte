@@ -135,37 +135,39 @@ def test_calc_takes_backspace_and_its_back_stays_esc(tmp_path):
     (an action's `chars="\\b"`, `Layer.takes_char`), so Backspace and Del
     drop the entry's last digit, on every keyboard; Esc and the T-Deck's
     Mic+Backspace are its back."""
-    from runtime import calc_app
     ws = build_ws(tmp_path)
     drv = make_drv(ws)
-    ws.spine.open_app(ws.app("calc"))
+    open_cart(ws, "Calc")
     _frames(drv)
+
+    def entry():
+        return ws.run.player.tree.engine.s._v["entry"]
     for ch in "123\b":
         drv.type_char(ord(ch))
         _frames(drv, 2)
-    assert calc_app.s.entry == "12" and ws.screen == "calc"
+    assert entry() == "12" and ws.screen == "desktop"
     assert ui_draw.hint_text(), "the T-Deck's back hint there is Mic+Backspace"
     drv.type_char(0x7F)
     _frames(drv, 2)
-    assert calc_app.s.entry == "1"
+    assert entry() == "1"
     ui_draw.input_kind("tdeck")
-    key = _tdeck(ws)
+    key = tdeck_keys(ws, _NOW, whole=True)
     key(d4=BSP)                               # the T-Deck's Backspace: a digit too
     key()
     _frames(drv, 2)
-    assert calc_app.s.entry == "0" and ws.screen == "calc"
+    assert entry() == "0" and ws.screen == "desktop"
     key(d0=MIC)
     key(d0=MIC, d4=BSP)                       # Mic held, Backspace: back
     key(d0=MIC)
     key()
     _frames(drv, 2)
-    assert ws.screen != "calc" and not ws.sysmenu.open
+    assert ws.screen != "desktop" and not ws.sysmenu.open
     assert not ui_draw.hint_text()
-    ws.spine.open_app(ws.app("calc"))
+    open_cart(ws, "Calc")
     _frames(drv)
     drv.escape()
     _frames(drv)
-    assert ws.screen != "calc"
+    assert ws.screen != "desktop"
 
 
 def test_the_tdecks_backspace_clears_the_sprite_and_stays(tmp_path):

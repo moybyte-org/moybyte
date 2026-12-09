@@ -40,8 +40,10 @@
 // deflate stream, and the port's ROM level builds `deflate` read-only).
 #define MICROPY_PY_DEFLATE_COMPRESS         (1)
 
-// THE PYTHON HEAP IS ONE BLOCK OF 64 KB, made when the VM's task starts and
-// never grown (the port's own C3 size, which it makes to double once): the
+// THE PYTHON HEAP IS ONE BLOCK OF 66 KB, made when the VM's task starts and
+// never grown (the port's own C3 size is 64 KB, which it makes to double
+// once; this one is 2 KB more for the apps' services' module, owner
+// 2026-12-08, #81, at the C side's expense): the
 // first of the blocks this board keeps for good, at the same address in
 // every boot. A split heap takes its second area whenever an import first
 // runs out, from wherever the C side's heap has a run at that moment, and
@@ -50,7 +52,7 @@
 // The store host's own modules and objects hold about 42 KB of it; what a
 // request has is the rest, kept in one run by device/zero_host.py's rules
 // (THE HEAP'S SHAPE), which tests/test_zero_heap.py holds.
-#define MICROPY_GC_INITIAL_HEAP_SIZE        (64 * 1024)
+#define MICROPY_GC_INITIAL_HEAP_SIZE        (66 * 1024)
 
 // The VM's task stack, made at boot and kept: 12 KB where the port's is 16,
 // near twice its high-water mark over the Zero suite's whole run on this

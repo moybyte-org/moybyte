@@ -89,7 +89,9 @@ uint16_t moy_scr_mix(uint16_t a, uint16_t b, int k);
 //
 // Moy at min(w, h) / 56 times (at least 3) over the `moybyte` wordmark in
 // the bold face, on the theme's ground; `permille` >= 0 adds a track under
-// it and `status` a line in the dim ink. `pal` is the ground, the ink, the
+// it and `status` a line in the dim ink, broken at its newlines and, where
+// a line is wider than nine tenths of the screen, at its spaces, onto up to
+// three lines. `pal` is the ground, the ink, the
 // dim ink, the value, the track and the track's edge (the track's own colour
 // for none) -- `moy_splash_day` before a theme is stored.
 
@@ -99,6 +101,12 @@ enum { MOY_SPLASH_BG, MOY_SPLASH_INK, MOY_SPLASH_DIM, MOY_SPLASH_VALUE, MOY_SPLA
 extern const uint16_t moy_splash_day[MOY_SPLASH_PAL];
 
 int moy_splash(moy_scr_t *s, const uint16_t *pal, int permille, const char *status, size_t n);
+// The splash for a screen whose status and track change under it (the
+// installer's): Moy and the wordmark stand where they stand with the track
+// and three status lines, so neither moves between states; the track has its
+// room whether it is drawn or not, and the status lines start under it.
+int moy_splash_anchored(moy_scr_t *s, const uint16_t *pal, int permille, const char *status,
+                        size_t n);
 
 // The splash into the (x0, y0) w x h window of an unturned buffer `stride`
 // pixels a row, `cap` pixels long: the canvas's (moy_gfx.splash). The

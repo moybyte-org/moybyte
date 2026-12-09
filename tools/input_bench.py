@@ -1719,11 +1719,9 @@ def surfaces():
                      "ws.projects_grid._region.offset", px=True, axis="h",
                      keys=("right", "left"), where="desk", rect="projects"))
     for app, label in (("settings", "Settings"), ("files", "Files"), ("getcarts", "Get Carts"),
-                       ("storybook", "Storybook"), ("myart", "My Art"), ("calc", "Calc"),
+                       ("storybook", "Storybook"), ("myart", "My Art"),
                        ("appearance", "Appearance")):
-        ins = SCROLL + (("type",) if app == "calc" else ())
-        txt = {"type": ("12+34*5=\r", 10)} if app == "calc" else None
-        s.append(Surface(label, _app(app), "OFF:" + app, px=True, inputs=ins, text=txt))
+        s.append(Surface(label, _app(app), "OFF:" + app, px=True))
         s.append(Surface(label + " full screen", _app(app) + _FULL, "OFF:" + app, px=True,
                          inputs=("fling", "drag", "key_steps", "key_20"), where="full",
                          teardown="_ib_full()"))
@@ -1820,6 +1818,9 @@ def surfaces():
     s.append(Surface("Blocks outline playing",
                      _playing("blocks", COIN, PLAY + " Blocks", "code"), rect=LEFT_PANE,
                      where="desk", teardown=_STOP))
+    s.append(Surface("Calc", [("_ib_desk()", 1.0), ("@run Calc", 4.0)],
+                     "ws.run.player.tree.engine.s._v['entry']", inputs=SCROLL + ("type",),
+                     text={"type": ("12+34*5=\r", 10)}, teardown="ws.spine.exit()"))
     s.append(Surface("Notes", _NOTES, "(lambda h: h.ed.top * 100000 + h.ed.row * 1000 + "
                      "h.ed.col if h else -1)(ws.run.player.ns.get('ed'))",
                      inputs=("fling", "drag", "key_steps", "key_held", "type", "type_fast",

@@ -18,7 +18,7 @@ from runtime import bar_layer as BL
 from runtime import bar_ui, layout_base, shell_layout
 from runtime.layout_base import DEFAULT_BARS, LayoutBase
 from test_content_rect import _inside, _layouts, _open_every_surface, _rect_map, _settle, _tap
-from ws_helpers import build_desktop_ws, build_ws, full_cluster
+from ws_helpers import build_desktop_ws, build_ws, full_cluster, open_calc
 from ws_helpers import boot_on_fixture, fixture_theme, use_theme
 
 @pytest.fixture(autouse=True)
@@ -238,8 +238,9 @@ def test_the_desk_keeps_icons_windows_and_chips_off_a_side_bar(tmp_path):
     assert (dx, dy) == (left[2], top[3])
     for _key, box, pill, _label, _cart in wm._backdrop_layer._icon_rects():
         assert _inside(box, (dx, dy, dw, dh)) and _inside(pill, (dx, dy, dw, dh))
-    ws.spine.open_app(ws.app("calc"))
-    ws.frame(DT)
+    open_calc(ws)
+    for _ in range(3):
+        ws.frame(DT)
     win = wm.windows[wm.z_order[-1]]
     wm._move_window(win, -10_000, win.y)
     assert win.x == dx                                    # a side bar is a wall
@@ -249,6 +250,7 @@ def test_the_desk_keeps_icons_windows_and_chips_off_a_side_bar(tmp_path):
     key, r, label = chips[0]
     assert label == "Calc"                                # (its icon alone draws; its title is whole)
     wm.focus_key = None
+    ws.pointer.down = True                                # a finger's press, then its release
     _tap(ws, r[0] + 2, r[1] + 2)
     ws.pointer.down = False                               # a chip taps as it comes up
     ws.router.handle_pointer()
@@ -260,8 +262,9 @@ def test_a_taskbar_packs_its_chips_from_the_cell_start(tmp_path):
     _pick(ws, (_bar("bottom", 22, ["menu", "separator", "chips", "zone"], [],
                     ["close", "wifi", "battery", "clock"]),))
     ws.home.open_desk()
-    ws.spine.open_app(ws.app("calc"))
-    ws.frame(DT)
+    open_calc(ws)
+    for _ in range(3):
+        ws.frame(DT)
     bar, cell = ws.bar_layer.cell("desk", "chips")
     (_k, r, _l), = ws.wm.chip_rects()
     assert r[0] == bar[1][0] + cell[0] + bar_ui.CHIP_PAD * ws.layout.cs and _inside(r, bar[1])

@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
 from ota_http import Server  # noqa: E402
-from test_ota_signing import TEST_KEYS, sign_with_test_key  # noqa: E402
+from test_ota_signing import TEST_KEYS, _test_sig, ota_sign, sign_with_test_key  # noqa: E402
 import moy_ota_health  # noqa: E402  (the health half: its thresholds and marker)
 import moy_ota_c6  # noqa: E402
 from ui_said import said  # noqa: E402
@@ -788,8 +788,9 @@ def test_https_is_the_boards_and_the_host_says_so(board):
 def test_only_the_signed_updater_skips_the_certificate():
     """VERIFY_NONE is the updater's alone (its manifest is signed): the one
     mode that sets it is MOY_CONN_TLS_SIGNED, which only MOY_HTTPC_SIGNED
-    asks for, and only the updater's two fetches pass that; every other
-    client verifies or is refused."""
+    asks for, and only the updater's two fetches pass that, and the
+    installer's fetch of the image a judged manifest names
+    (native/moy_installer); every other client verifies or is refused."""
     import re
     net = ROOT / "native" / "moy_net"
     port = (net / "moy_net_port.c").read_text()
@@ -800,8 +801,12 @@ def test_only_the_signed_updater_skips_the_certificate():
     users = [m.start() for m in re.finditer(r"MOY_HTTPC_SIGNED", ota)]
     owners = sorted({re.findall(r"\n(?:static )?int (\w+)\(", ota[:i])[-1] for i in users})
     assert owners == ["get_once", "moy_ota_check", "moy_ota_dl_begin"]
+    inst = ROOT / "native" / "moy_installer" / "app" / "main" / "installer_net.c"
+    code = re.sub(r"//[^\n]*", "", inst.read_text())
+    assert sorted({re.findall(r"\n(?:static )?int (\w+)\(", code[:m.start()])[-1]
+                   for m in re.finditer(r"MOY_HTTPC_SIGNED", code)}) == ["open_at"]
     for path in list(ROOT.glob("native/**/*.c")) + list(ROOT.glob("native/**/*.h")):
-        if "wamr" in path.parts or path.name in ("moy_ota.c", "moy_ota.h"):
+        if "wamr" in path.parts or path.name in ("moy_ota.c", "moy_ota.h") or path == inst:
             continue
         assert "MOY_HTTPC_SIGNED" not in path.read_text(errors="replace"), path
 
@@ -1267,6 +1272,132 @@ def test_an_online_update_from_the_manifest_to_the_next_boot(board, monkeypatch)
     assert nxt.boot_check() is None
 
 
+# == one slot: the installer installs (#111) ======================================
+
+@pytest.fixture
+def one_slot(board, tmp_path, monkeypatch):
+    """The board as a one-slot console: no second slot, an installer that
+    reads the card and the network, a card mounted at tmp_path/sd."""
+    m = board.mod
+    nb._slot_reset(cap=0)
+    nb._installer(m.INSTALLER_CARD | m.INSTALLER_NET)
+    nb.ota_installer_forget()
+    sd = tmp_path / "sd"
+    sd.mkdir()
+    monkeypatch.setattr(m, "CARD_BIN", str(sd / "update" / "new.bin"))
+    monkeypatch.setattr(m, "CARD_JSON", str(sd / "update" / "new.json"))
+    board.card_in = True
+    board.u._card_in = lambda: board.card_in
+    board.u._manifest_text = None
+    board.sd = sd
+    yield board
+    nb._installer(0)
+    nb.ota_installer_forget()
+
+
+def test_a_shared_bus_card_is_in_where_the_update_directory_is_the_cards(board, monkeypatch):
+    """A board whose card shares the panel's bus (the T-Deck, the CoreS3) has
+    no card_store: its card holds the staged image exactly where the store
+    aimed the update directory at it (device/bus_store.py's load)."""
+    m = board.mod
+    monkeypatch.setitem(sys.modules, "card_store", None)
+    assert board.u._card_in() is False                      # its flash's directory
+    on_card = m.OtaUpdater(board.card, update_dir=None)
+    assert on_card.update_dir == m.UPDATE_DIR and on_card._card_in() is True
+
+
+def _checked(board, srv, blob, **kw):
+    """check_online over `srv`, as the screen does it: the judged manifest."""
+    m = board.mod
+    m.OTA_PUBLIC_KEYS = TEST_KEYS
+    nb._trust(TEST_KEYS)
+    board.u.poll_online = lambda: True
+    manifest = _manifest(m, blob, srv.url("/fw.bin"), label="0.9", **kw)
+    manifest["sig"] = sign_with_test_key(manifest)
+    _route_manifest(srv, "/latest.json", manifest)
+    srv.routes["/fw.bin"] = (200, {}, blob)
+    board.u._manifest_source = lambda channel=None: (srv.url("/latest.json"), False)
+    return board.u.check_online()
+
+
+def _pump(u):
+    while u.download_step():
+        pass
+    return u.download_finish()
+
+
+def test_one_slot_stages_the_image_and_its_manifest_on_the_card(one_slot):
+    b, m = one_slot, one_slot.mod
+    blob = app_image(70000)
+    with Server() as srv:
+        got = _checked(b, srv, blob)
+        assert got is not None and b.u.cable is None, "an installer takes it over the air"
+        b.u.begin_download(got)
+        assert not (b.sd / "update" / "new.json").exists()
+        assert _pump(b.u) == m.INSTALLER_STAGED
+    assert (b.sd / "update" / "new.bin").read_bytes() == blob
+    assert (b.sd / "update" / "new.json").read_text() == b.u._manifest_text
+    assert b.u.staged_in_slot() is True
+    before = nb._slot()
+    assert b.u.finish() is True
+    assert nb._installer(m.INSTALLER_CARD | m.INSTALLER_NET) is None, "the card needs no request"
+    assert nb._slot() == before, "nothing was written to a slot"
+
+
+def test_one_slot_with_no_card_hands_the_installer_the_judged_manifest(one_slot):
+    b, m = one_slot, one_slot.mod
+    b.card_in = False
+    blob = app_image(5000)
+    with Server() as srv:
+        got = _checked(b, srv, blob)
+        b.u.begin_download(got)
+        assert b.u.download_step() is False
+        assert _pump(b.u) == m.INSTALLER_STAGED
+        assert [p for p, _h in srv.seen if p == "/fw.bin"] == [], "the installer fetches it"
+    assert b.u.finish() is True
+    assert nb._installer(m.INSTALLER_CARD | m.INSTALLER_NET) == b.u._manifest_text
+    nb.ota_installer_forget()
+    assert nb._installer(m.INSTALLER_CARD | m.INSTALLER_NET) is None
+
+
+def test_one_slot_with_no_card_and_a_card_only_installer_needs_a_card(one_slot):
+    b, m = one_slot, one_slot.mod
+    b.card_in = False
+    nb._installer(m.INSTALLER_CARD)
+    with Server() as srv:
+        got = _checked(b, srv, app_image(5000))
+        with pytest.raises(ValueError, match="needs a card"):
+            b.u.begin_download(got)
+
+
+def test_one_slot_a_corrupt_download_leaves_nothing_on_the_card(one_slot):
+    b = one_slot
+    blob = app_image(30000)
+    with Server() as srv:
+        got = _checked(b, srv, blob)
+        srv.routes["/fw.bin"] = (200, {}, blob[:-1] + b"x")
+        b.u.begin_download(got)
+        assert _pump(b.u) is None
+    assert b.u.error == "sha256 mismatch"
+    assert not (b.sd / "update" / "new.bin").exists()
+    assert not (b.sd / "update" / "new.json").exists()
+    assert b.u.finish() is False
+
+
+def test_one_slot_a_boot_on_the_same_version_says_the_old_one_was_kept(one_slot, monkeypatch):
+    b, m = one_slot, one_slot.mod
+    b.card_in = False
+    with Server() as srv:
+        b.u.begin_download(_checked(b, srv, app_image(5000)))
+        _pump(b.u)
+    assert b.u.finish() is True
+    nxt = m.OtaUpdater(b.card, update_dir=str(b.dir))
+    assert nxt.boot_check() == ("rolled_back", "kept %s" % nxt.version_label())
+    monkeypatch.setattr(m, "FIRMWARE_VERSION", m.FIRMWARE_VERSION + 1)
+    monkeypatch.setattr(nxt, "version", lambda: m.FIRMWARE_VERSION)
+    assert nxt.boot_check()[0] == "ok"
+
+
 def _screen_over(tmp_path, board, srv, blob):
     from runtime import host_app
 
@@ -1426,6 +1557,27 @@ def test_a_manifest_without_the_block_is_nothing_to_offer(board):
     assert _c6_check(board, m)[1] == "nopublish"
 
 
+@pytest.mark.parametrize("hosted, verdict", [
+    ("2.12.12", "offer"), ("2.3.2", "offer"), ("3.0.0", "error"), ("", "error")])
+def test_a_c6_image_the_network_installer_cannot_speak_is_never_offered(
+        one_slot, hosted, verdict):
+    """A P4 installer that installs over the network carries an ESP-Hosted
+    host (its version string's `hosted=`): a radio image of another major
+    would leave it without a network, so the OS holds that image back."""
+    m = one_slot.mod
+    nb._installer(m.INSTALLER_CARD | m.INSTALLER_NET | (2 << 8))
+    man = _c6_manifest(m, b"x", "http://x/c6.bin")
+    man["c6"]["hosted"] = hosted
+    cu, got = _c6_check(one_slot, man)
+    assert got == verdict
+    assert verdict == "offer" or "installer speaks 2" in cu.error
+
+
+def test_an_installer_without_a_host_holds_no_c6_image_back():
+    assert moy_ota_c6.installer_skew(1 | 2, "9.0.0") is None
+    assert moy_ota_c6.installer_skew(0, "") is None
+
+
 def test_a_baked_manifest_needs_the_blocks_own_signature(board):
     m = _c6_manifest(board.mod, b"x", "http://x/c6.bin")
     nb._c6(enabled=True)
@@ -1486,6 +1638,209 @@ def test_a_radio_that_refuses_a_write_stops_the_stream_with_it_named(board):
             pass
     assert board.u.error == "c6 write refused"
     assert cu.download_finish() is None
+
+
+# == the installer's own update (#111 decision 3) ====================================
+
+def installer_image(speaks, payload=9000, project="moy_installer"):
+    """An image the host's installer partition takes: an ESP image's first
+    byte, its app description at 0x20 (the magic, the version string at
+    0x30, the project at 0x50), then `payload` bytes."""
+    head = bytearray(0x70)
+    head[0] = 0xE9
+    head[0x20:0x24] = (0xABCD5432).to_bytes(4, "little")
+    head[0x30:0x30 + len(speaks)] = speaks.encode()
+    head[0x50:0x50 + len(project)] = project.encode()
+    return bytes(head) + bytes((i * 5 + 1) & 0xFF for i in range(payload))
+
+
+NEW_INST = "moyinst1 card net hosted=3.1.0"
+
+
+def _inst_block(blob, url, speaks=NEW_INST):
+    return {"speaks": speaks, "size": len(blob), "url": url,
+            "sha256": hashlib.sha256(blob).hexdigest()}
+
+
+def _checked_inst(board, srv, blob, inst_blob, speaks=NEW_INST, sign_inst=True, **kw):
+    """check_online over `srv` for a manifest that carries an installer block,
+    every block signed (the installer's only where `sign_inst`)."""
+    m = board.mod
+    m.OTA_PUBLIC_KEYS = TEST_KEYS
+    nb._trust(TEST_KEYS)
+    board.u.poll_online = lambda: True
+    manifest = _manifest(m, blob, srv.url("/fw.bin"), label="0.9",
+                         installer=_inst_block(inst_blob, srv.url("/inst.bin"), speaks), **kw)
+    manifest["sig"] = sign_with_test_key(manifest)
+    if sign_inst:
+        manifest["installer_sig"] = _test_sig(ota_sign.canonical_installer(manifest))
+    _route_manifest(srv, "/latest.json", manifest)
+    srv.routes["/fw.bin"] = (200, {}, blob)
+    srv.routes["/inst.bin"] = (200, {}, inst_blob)
+    board.u._manifest_source = lambda channel=None: (srv.url("/latest.json"), False)
+    return board.u.check_online()
+
+
+@pytest.fixture
+def inst_part(one_slot):
+    nb._inst_part(cap=1310720)
+    yield one_slot
+    nb._inst_part(cap=1310720)
+
+
+def test_an_update_writes_the_installer_first_then_stages_through_it(inst_part):
+    """A manifest whose installer block the partition does not hold: the
+    installer is written, checked whole and by its version string, and the
+    update is then staged for the NEW installer, which speaks what its string
+    says (here a new ESP-Hosted major)."""
+    b, m = inst_part, inst_part.mod
+    blob, inst = app_image(20000), installer_image(NEW_INST)
+    with Server() as srv:
+        got = _checked_inst(b, srv, blob, inst)
+        assert b.u.installer_offer(got) is not None
+        b.u.begin_download(got)
+        assert _pump(b.u) == m.INSTALLER_STAGED
+        seen = [p for p, _h in srv.seen if p in ("/inst.bin", "/fw.bin")]
+    assert seen == ["/inst.bin", "/fw.bin"], "the installer first"
+    assert nb._inst_part() == inst
+    assert m.moy_net.ota_installer() == 1 | 2 | (3 << 8)
+    assert (b.sd / "update" / "new.bin").read_bytes() == blob
+    assert b.u.finish() is True
+    with Server() as srv:
+        got = _checked_inst(b, srv, blob, inst)
+        assert b.u.installer_offer(got) is None, "the partition holds it: nothing to write"
+
+
+def test_a_corrupt_installer_download_is_refused_and_leaves_no_installer(inst_part):
+    """Bytes that are not the block's: refused at the close, the partition's
+    first sector left erased, so the OS never restarts into it and its next
+    offer is a cable install."""
+    b, m = inst_part, inst_part.mod
+    blob, inst = app_image(20000), installer_image(NEW_INST)
+    with Server() as srv:
+        got = _checked_inst(b, srv, blob, inst)
+        srv.routes["/inst.bin"] = (200, {}, inst[:-1] + b"X")
+        b.u.begin_download(got)
+        assert _pump(b.u) is None
+        assert b.u.error == "installer: sha256 mismatch"
+        assert [p for p, _h in srv.seen if p == "/fw.bin"] == [], "the update stops there"
+        assert m.moy_net.ota_installer() == 0
+        assert set(nb._inst_part()[:4096]) == {0xFF}
+        assert not (b.sd / "update" / "new.json").exists()
+        again = _checked_inst(b, srv, blob, inst)
+    assert again is not None and b.u.cable == m.CABLE_KEEP
+    with pytest.raises(OSError):
+        m.moy_net.ota_installer_boot(None)
+
+
+def test_a_write_cut_short_leaves_no_installer_and_its_header_last(inst_part):
+    """The write's order: the first sector erased at open and written only
+    at the close, so an installer write a reset cuts short (here a cancel
+    after the image's first slices) leaves a partition that speaks nothing
+    rather than a header over half an image."""
+    b, m = inst_part, inst_part.mod
+    inst = installer_image(NEW_INST, payload=60000)
+    with Server() as srv:
+        got = _checked_inst(b, srv, app_image(5000), inst)
+        b.u.begin_download(got)
+        assert m.moy_net.ota_installer() == 0, "the old installer is gone at the first erase"
+        assert b.u.download_step(max_bytes=16384) is True
+        part = nb._inst_part()
+        assert len(part) == 16384 and set(part[:4096]) == {0xFF}
+        assert part[4096:] == inst[4096:16384]
+        b.u.cancel()
+    assert m.moy_net.ota_installer() == 0
+    assert set(nb._inst_part()[:4096]) == {0xFF}
+
+
+@pytest.mark.parametrize("image, why", [
+    (installer_image("moyinst1 card"), "errno 74"),
+    (installer_image(NEW_INST, project="something_else"), "errno 22"),
+    (app_image(9000), "errno 22")], ids=["other_version", "other_project", "an_app"])
+def test_an_installer_that_is_not_the_blocks_is_refused_after_the_write(inst_part, image, why):
+    """The bytes hash as the block says (it was signed over them), but the
+    image they make is not an installer saying the block's version string:
+    the close refuses it and the partition speaks nothing."""
+    b, m = inst_part, inst_part.mod
+    with Server() as srv:
+        got = _checked_inst(b, srv, app_image(5000), image)
+        b.u.begin_download(got)
+        assert _pump(b.u) is None
+    assert b.u.error.startswith("installer: installer refused") and why in b.u.error
+    assert m.moy_net.ota_installer() == 0
+
+
+def test_an_unsigned_installer_block_is_never_written(inst_part):
+    b, m = inst_part, inst_part.mod
+    blob, inst = app_image(5000), installer_image(NEW_INST)
+    with Server() as srv:
+        got = _checked_inst(b, srv, blob, inst, sign_inst=False)
+        assert b.u.installer_offer(got) is None
+        b.u.begin_download(got)
+        assert _pump(b.u) == m.INSTALLER_STAGED
+        assert [p for p, _h in srv.seen if p == "/inst.bin"] == []
+    assert nb._inst_part() == b""
+    assert m.moy_net.ota_installer() == m.INSTALLER_CARD | m.INSTALLER_NET
+
+
+def test_a_two_slot_board_writes_no_installer(board):
+    """A board with a second slot has no installer: a block is ignored."""
+    nb._slot_reset()
+    blob = app_image(5000)
+    with Server() as srv:
+        got = _checked_inst(board, srv, blob, installer_image(NEW_INST))
+        assert board.u.installer_offer(got) is None
+        with pytest.raises(ValueError):
+            board.mod.moy_net.ota_dl_installer(srv.url("/inst.bin"), 100, "", NEW_INST)
+    assert board.u.error is None
+
+
+def test_a_c6_image_of_a_new_major_comes_after_the_installer_that_speaks_it(inst_part):
+    """The C6 rule: a radio image whose ESP-Hosted major the installed
+    installer does not speak is offered where the manifest's installer block
+    speaks it, and that installer is written first, then the radio's image."""
+    b, m = inst_part, inst_part.mod
+    nb._installer(m.INSTALLER_CARD | m.INSTALLER_NET | (2 << 8))
+    c6blob, inst = b"r" * 6000, installer_image(NEW_INST)
+    m.OTA_PUBLIC_KEYS = TEST_KEYS
+    nb._trust(TEST_KEYS)
+    with Server() as srv:
+        srv.routes["/c6.bin"] = (200, {}, c6blob)
+        srv.routes["/inst.bin"] = (200, {}, inst)
+        man = _c6_manifest(m, c6blob, srv.url("/c6.bin"),
+                           installer=_inst_block(inst, srv.url("/inst.bin")))
+        man["c6"]["hosted"] = "3.0.4"
+        man["c6_sig2"] = _test_sig(ota_sign.canonical_c6(man))
+        man["installer_sig"] = _test_sig(ota_sign.canonical_installer(man))
+        cu, verdict = _c6_check(b, man)
+        assert verdict == "offer" and cu.installer is not None
+        cu.begin_download()
+        while cu.download_step():
+            pass
+        assert cu.download_finish() == m.C6_STAGED
+        seen = [p for p, _h in srv.seen if p in ("/inst.bin", "/c6.bin")]
+    assert seen == ["/inst.bin", "/c6.bin"]
+    assert m.moy_net.ota_installer() >> 8 == 3
+    assert nb._c6_record()[0] == c6blob
+
+
+def test_a_c6_image_no_installer_in_the_manifest_speaks_waits(inst_part):
+    b, m = inst_part, inst_part.mod
+    nb._installer(m.INSTALLER_CARD | m.INSTALLER_NET | (2 << 8))
+    inst = installer_image("moyinst1 card net hosted=2.12.1")
+    man = _c6_manifest(m, b"x", "http://x/c6.bin",
+                       installer=_inst_block(inst, "http://x/i.bin", "moyinst1 card net hosted=2.12.1"))
+    man["c6"]["hosted"] = "3.0.4"
+    man["installer_sig"] = _test_sig(ota_sign.canonical_installer(man))
+    cu, verdict = _c6_check(b, man)
+    assert verdict == "error" and "installer speaks 2" in cu.error
+    assert nb._inst_part() == b""
+
+
+def test_the_python_and_c_readings_of_a_version_string_agree():
+    for v in ("moyinst1 card", "moyinst1 card net", "moyinst1 card net hosted=2.12.1",
+              "moyinst1 card net hosted=10.0", "moyinst2 card", "", "moyinst1 card hosted=x"):
+        assert moy_ota_c6.speaks_of(v) == nb._lib().moy_installer_speaks_of(v.encode()), v
 
 
 # == helpers =======================================================================
@@ -1599,6 +1954,8 @@ def test_the_kernel_and_the_tool_agree_on_a_layout():
     import ota_layout
     for t in (TABLE, TABLE_GROWN, TABLE[:64]):
         assert nb._layout_of(t) == ota_layout.layout_of(t)
+        assert nb._layout_of(t, area=True) == ota_layout.layout_of(t, area=True)
+        assert ota_layout.layout_of(t, area=True) != ota_layout.layout_of(t)
     assert ota_layout.layout_of(TABLE) != ota_layout.layout_of(TABLE_GROWN)
     assert nb._layout_of(b"\xff" * 64) is None and ota_layout.layout_of(b"") is None
 
@@ -1612,6 +1969,23 @@ def test_another_layout_installs_by_cable_onto_a_fresh_store(layout_board):
     import ota_layout
     got = _cable_check(layout_board, layout=ota_layout.layout_of(TABLE_GROWN))
     assert got == layout_board.mod.CABLE_FRESH == "fresh"
+
+
+def test_an_image_with_a_code_area_installs_by_cable_onto_a_store_without_one(layout_board):
+    """The same table, but the image's board declares a code area and this
+    store was made by an older image: only a new store has one (owner,
+    2026-12-08, native/moy_store/code_area.md)."""
+    import ota_layout
+    got = _cable_check(layout_board, layout=ota_layout.layout_of(TABLE, area=True))
+    assert got == layout_board.mod.CABLE_FRESH
+
+
+def test_a_store_with_a_code_area_takes_its_next_image_over_the_air(layout_board):
+    import ota_layout
+    nb._table(TABLE, area=True)
+    assert _cable_check(layout_board, layout=ota_layout.layout_of(TABLE, area=True)) is None
+    assert _cable_check(layout_board, layout=ota_layout.layout_of(TABLE_GROWN, area=True)) \
+        == "fresh"
 
 
 def test_a_board_with_no_slot_installs_by_cable_and_keeps_its_store(layout_board):

@@ -316,7 +316,7 @@ static int count_entry(void *ctx, const moy_cat_entry_t *e) {
 
 static int count_cart(void *ctx, const moy_cart_t *c) {
     (void)ctx;
-    CHECK(c->src != NULL && c->e.main != NULL);
+    CHECK((c->src != NULL || c->mpy != NULL) && c->e.main != NULL);
     for (size_t i = 0; i < c->scenes_n; i++) {
         CHECK(c->scenes[i].text != NULL);
     }

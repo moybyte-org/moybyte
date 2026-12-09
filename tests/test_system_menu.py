@@ -220,7 +220,8 @@ def test_an_own_cart_offers_delete_last_in_its_group(tmp_path):
     ws.toggle_sysmenu()
     drv.frame(1 / 30)
     assert _labels(ws) == ["EXTRA", "DELETE CART",
-                           "SYSTEM", "HOME", "TASKS", "SETTINGS", "ABOUT", "RESTART MOYBYTE"]
+                           "SYSTEM", "HOME", "MINIMISE", "TASKS", "SETTINGS", "ABOUT",
+                           "RESTART MOYBYTE"]     # an app on a handheld: Minimise
     head = ws.sysmenu.items[0]
     assert head[0] == "header" and head[4] == "Extra"     # the look's caption
 

@@ -12,12 +12,19 @@ with a switch that is kept across a reboot.
   choice kept, the row reads on while the service runs or its manifest
   starts it at boot.
 - On a page a Zero serves, that Zero's apps' services too, whatever this
-  page has of their devices (`scheduler.board_takes`): the page is the
-  Zero's only screen, so the choice crosses to the Zero
-  (runtime/carts/moy_sync.py's HEADLESS_KEYS), which starts or stops the
-  service itself (device/zero_svc.py); this page starts none the Zero runs.
+  page has of their devices (`scheduler.board_takes`, or one the Zero
+  refused for memory), and the Zero's SSH server where its report names
+  one: the page is the Zero's only screen, so the choice crosses to the
+  Zero (runtime/carts/moy_sync.py's HEADLESS_KEYS), which starts or stops
+  the service or the server itself (device/zero_svc.py, zero_shell.py);
+  this page starts none the Zero runs. Each row says the RAM it holds on
+  the Zero and the page says what is free, as the Zero's report said
+  (scheduler.BOARD_RAM, device/zero_svc.py's THE REPORT), and one the Zero
+  refused for memory says so (scheduler.NO_MEMORY): its person chooses
+  here what to turn off (owner, 2026-12-09).
 
-  listed(ws)          the rows: id, group, title, line, need, on
+  listed(ws)          the rows: id, group, title, line, need, ram, on
+  free_line()         what the Zero says is free, "" where nothing says
   turn(ws, sid, on)   one switched, kept, and started or stopped now
   count_on(ws)        how many rows read on (Settings' row)
 """
@@ -33,6 +40,9 @@ SSH_NEEDS = "It needs the console password: turning it on asks for one."
 APP_LINE = "Keeps %s working with its window closed."
 BOARD_LINE = "Runs on the board, keeping %s working with no page open."
 APP_UNASKED = "Open it once first: it asks for its permissions then."
+BOARD_SSH_LINE = "The board's shell from a computer on your network."
+RAM_LINE = "Uses %d KB of memory."
+FREE_LINE = "The board has %d KB of memory free."
 
 
 def _app_carts(ws):
@@ -49,7 +59,8 @@ def _app_carts(ws):
             continue
         if have is None:
             have = app_perms.services(ws)
-        if app_perms.lacking(cart, have) is not None and not _sched.board_takes(cart):
+        if (app_perms.lacking(cart, have) is not None and not _sched.board_takes(cart)
+                and not _sched.board_refused(app_perms.app_id(cart))):
             continue
         out.append((_sched.service_name(cart), cart))
     return out
@@ -71,25 +82,51 @@ def _unasked(ws, cart):
     return app_perms.asks_first(full, consent.get(app_perms.app_id(full)))
 
 
+def _ram(name):
+    kib = _sched.board_ram(name)
+    return RAM_LINE % kib if kib else ""
+
+
+def _board_ssh():
+    """Whether the page's rows have the Zero's SSH server: this page has
+    none of its own and the Zero's report names one."""
+    return not _ssh.available() and _sched.board_ram(SSH) is not None
+
+
 def listed(ws):
     rows = []
     if _ssh.available():
         pw = _ssh.is_set(ws)
         rows.append({"id": SSH, "group": CONSOLE, "title": "SSH",
                      "line": SSH_LINE % _ssh.hostname(ws), "need": "" if pw else SSH_NEEDS,
-                     "on": pw and _ssh.switched_on(ws)})
+                     "ram": "", "on": pw and _ssh.switched_on(ws)})
+    elif _board_ssh():
+        no = _sched.board_refused(SSH)
+        rows.append({"id": SSH, "group": CONSOLE, "title": "SSH", "line": BOARD_SSH_LINE,
+                     "need": _sched.NO_MEMORY % "SSH" + "." if no else "",
+                     "ram": "" if no else _ram(SSH), "on": _ssh.switched_on(ws)})
     _sched.attach(ws)
+    import app_perms
     for name, cart in _app_carts(ws):
         on = _sched.SCHED.choice(name)
         if on is None:
             on = _running(name, cart) or _sched.wants_autostart(ws, cart)
         title = cart.get("title") or name
-        board = _sched.board_takes(cart)
+        app = app_perms.app_id(cart)
+        no = _sched.board_refused(app)
+        board = no or _sched.board_takes(cart)
         rows.append({"id": APP + name, "group": APPS, "title": title,
                      "line": (BOARD_LINE if board else APP_LINE) % title,
-                     "need": APP_UNASKED if not board and _unasked(ws, cart) else "",
+                     "need": (_sched.NO_MEMORY % title + "." if no
+                              else APP_UNASKED if not board and _unasked(ws, cart) else ""),
+                     "ram": _ram(app) if board and not no else "",
                      "on": bool(on)})
     return rows
+
+
+def free_line():
+    free = _sched.BOARD_RAM.get("free") if _sched.BOARD_RAM is not None else None
+    return FREE_LINE % free if isinstance(free, int) else ""
 
 
 def count_on(ws):
@@ -100,7 +137,7 @@ def turn(ws, sid, on):
     """Service `sid` switched on or off: kept, then started or stopped now
     (a Zero's, by that Zero once the choice reaches it)."""
     if sid == SSH:
-        _ssh.switch(ws, on)
+        _ssh.switch(ws, on)         # the Zero's: its switch crosses to it
         return
     name = sid[len(APP):]
     for n, cart in _app_carts(ws):

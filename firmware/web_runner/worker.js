@@ -147,7 +147,7 @@ let fbAddr = null, fbLen = null;
 // for is inside the body, chosen by web_boot, and the disable-on-404 above is
 // about the ENDPOINT, not about either store. Whether the files half runs at
 // all is settled once at boot by the files.json fetch (see writeFiles).
-let syncPoll = null, syncAck = null, syncOff = null, syncRoot = null, rescan = null;
+let syncPoll = null, syncAck = null, syncOff = null, syncRoot = null, syncTooBusy = null, rescan = null;
 let syncBusy = false, lastSyncAt = 0;
 const SYNC_MS = 1000;
 // How long the board may stay silent before this page admits it is gone. A
@@ -1860,7 +1860,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         + "web_boot.page_start()\n"
         + "from web_boot import assets_json, step_frame_json, apply_events_json, "
         + "reload_cart, idle_collect, fb_addr, fb_len, "
-        + "sync_poll_json, sync_ack, sync_off, sync_root, store_mode, "
+        + "sync_poll_json, sync_ack, sync_busy, sync_off, sync_root, store_mode, "
         + "rescan_store, gpio_poll_json, gpio_ack_json, gpio_off, "
         + "update_poll_json, update_wants_poll, update_ack_json, update_off, "
         + "wifi_poll_json, wifi_wants_poll, wifi_ack_json, wifi_moved, "
@@ -1880,6 +1880,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
     syncPoll = mp.globals.get("sync_poll_json");
     syncAck = mp.globals.get("sync_ack");
     syncOff = mp.globals.get("sync_off");
+    syncTooBusy = mp.globals.get("sync_busy");
     syncRoot = mp.globals.get("sync_root");
     rescan = mp.globals.get("rescan_store");
     cartsPoll = mp.globals.get("carts_poll_json");
@@ -3368,9 +3369,9 @@ function syncPump() {
                          + "Scan the code on its WEB CONSOLE screen to pair again.");
                 return;
             }
-            if (ok) { syncOk(now); outstanding = false; storeFullSaid(r.text); }
+            if (ok) { syncOk(now); outstanding = false; syncBusyRun = 0; storeFullSaid(r.text); }
             else if (r.status === 503 && goodbye(r.text)) closingSaid(r.text);
-            else if (r.status === 503) syncOk(now);     // busy: answered, and asked again
+            else if (r.status === 503) { syncOk(now); busySaid(); return; }
             else syncFailed(now);
             try { syncAck(ok ? 1 : 0); } catch (e) { }
         })
@@ -3380,6 +3381,32 @@ function syncPump() {
             try { syncAck(0); } catch (e) { }
         })
         .finally(() => { syncBusy = false; });
+}
+
+// A BOARD TOO BUSY FOR A BATCH. A 503 that is not the goodbye is a board
+// that answered with no room for this batch now: a Zero's one heap, which
+// holds a request on the live socket whole (moy_live.c, THE REQUESTS). The
+// batch goes again on the next sweep, the batches after it smaller
+// (web_boot.sync_busy) down to one op each. A board still too busy for one
+// after SYNC_BUSY_TRIES answers in a row has the batch dropped, as a full
+// store's is (nothing replays), and the person is told that what they saved
+// is in this tab alone.
+const SYNC_BUSY_TRIES = 30;
+let syncBusyRun = 0;
+function busySaid() {
+    if (++syncBusyRun < SYNC_BUSY_TRIES) {
+        // each smaller size gets its own tries
+        try { if (syncTooBusy(0)) syncBusyRun = 0; } catch (e) { try { syncAck(0); } catch (e2) { } }
+        return;
+    }
+    syncBusyRun = 0;
+    let n = 0;
+    try { n = Number(syncTooBusy(1)) || 0; } catch (e) { }
+    console.log("[moy] sync: the console stayed too busy for a batch, " + n + " file(s) dropped");
+    self.postMessage({ t: "imported", ok: false,
+        s: "The console has no memory free for what you saved: " + n
+           + (n === 1 ? " file was" : " files were") + " not saved on it. "
+           + "Free some on it (Settings, Services) and save again." });
 }
 
 // THE CONSOLE'S STORE IS FULL. A batch its store has no room for is answered
@@ -3452,7 +3479,7 @@ async function podRun(cart) {
 //
 // Only a 503 that says so ({"error":"closing"}, moy_webhost.c's route) is the
 // goodbye. Any other is a board too busy for this request now (a Zero with no
-// room on its one heap for the batch, moy_webhost.py's {"error":"busy"}):
+// room on its one heap for the batch: A BOARD TOO BUSY FOR A BATCH, above):
 // it answered, so it is no loss, and the batch goes again on the next sweep.
 function goodbye(t) {
     try { return (JSON.parse(t) || {}).error === "closing"; } catch (e) { return false; }

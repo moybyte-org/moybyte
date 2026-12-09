@@ -171,6 +171,17 @@ def draws_in_look(cart):
     return _builtin_name(cart.get("path") or "") is not None
 
 
+def look_app(cart):
+    """The name a built-in app cart's buttons take the theme's
+    `app_buttons[name]` by, its folder's (`calc` for `moybyte.calc.moy`),
+    as a shipped app's take its id's; None for any other cart, whose
+    buttons are the look's plain ones."""
+    if not draws_in_look(cart):
+        return None
+    name = _builtin_name(cart.get("path") or "")
+    return name[name.find(".") + 1:name.rfind(".moy")]
+
+
 # -- the kind-scoped user-files handle ---------------------------------------
 
 class ScopedFiles:

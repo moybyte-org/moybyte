@@ -67,6 +67,8 @@ moybyte_patch_native_code_psram
 # (moybyte_patch_native_code_psram above).
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
+# DECLINED moybyte_patch_code_save -- MOY_CODE_SAVE (a console saving its own compiles, #81) is the console boards'; this headless board runs no game cart and its header does not carry it
+# DECLINED moybyte_patch_native_in_place -- it runs the machine code of a copy this board saves (MOY_CODE_SAVE), which it does not
 #
 # An equal-length slice store moves no tail: every board takes it, and
 # tools/patch_slice_store.py carries the measurement.
@@ -84,6 +86,7 @@ moybyte_patch_import_cache
 # as the compiled programs' PWM handles and the backlight do
 # (tools/patch_pwm_ledc_book.py).
 moybyte_patch_pwm_ledc_book
+# DECLINED moybyte_patch_makeimg_slot -- two slots and no installer: its app is ota_0, the first app partition, as stock.
 
 # The console is the SoC's USB-Serial/JTAG, and Improv's setup (below) writes
 # to it while the board boots, right after a flash: it takes what arrived

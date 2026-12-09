@@ -471,7 +471,8 @@ def test_reuse_actions_are_copies(tmp_path):
     # System-app identities are never offered as projects.
     assert "Files" not in app.project_names
     assert "Paint" not in app.project_names
-    assert "Calc" not in app.project_names
+    assert "Handbook" not in app.project_names
+    assert "Notes" in app.project_names and "Calc" in app.project_names   # app carts
     _frames(drv)
     app._in(ui.focus, "%d/add" % app.project_names.index("Star Catcher"))
     _frames(drv)

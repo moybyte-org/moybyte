@@ -251,10 +251,10 @@ void hw_interp_footprint(uint64_t memory, uint64_t module_len, uint64_t pages_fr
 /* The free a load can count on, by a board's own answer
  * (moy_wasm_usable_free): `free_` is the host's configured limit and `room`
  * the pages its heap's pieces hold, as a board's moy_pages_room reports. */
-uint64_t hw_usable_free(uint64_t memory, uint64_t module_len, int interp, uint64_t pages_from,
+uint64_t hw_usable_free(uint64_t memory, uint64_t module_len, int shape, uint64_t pages_from,
                         uint64_t free_, uint64_t room)
 {
-    return moy_wasm_usable_free(memory, module_len, interp != 0, pages_from, free_, room);
+    return moy_wasm_usable_free(memory, module_len, shape, pages_from, free_, room);
 }
 
 /* The app ABI's import adapter (native/moy_app/moy_app_wasm.h), in this same

@@ -92,6 +92,15 @@ CONFIG_MBEDTLS_ECP_DP_SECP224K1_ENABLED=n
 CONFIG_MBEDTLS_ECP_DP_SECP256K1_ENABLED=n
 CONFIG_MBEDTLS_SSL_RENEGOTIATION=n
 
+# --- Curve25519 --------------------------------------------------------------
+# An app's moybyte.x25519 and the console's key_make/key_shared
+# (native/moy_net/moy_crypto.h, runtime/system/app_keys.py) are mbedTLS's
+# Montgomery ladder on Curve25519, which MicroPython's base config turns off;
+# without this line the row answers ABSENT. An app's service on this board
+# needs it (#81: Moy Mesh's node key), as on the XIAO; it costs 3.5 KB of
+# flash.
+CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED=y
+
 # THE CA BUNDLE: ca_roots.pem beside this file, the roots the hosts this
 # image fetches from chain to, with a backup per CA family (the file names the
 # hosts), not ESP-IDF's common bundle: the release's index and assets, the
@@ -163,3 +172,8 @@ CONFIG_LWIP_PPP_PAP_SUPPORT=n
 CONFIG_LWIP_PPP_CHAP_SUPPORT=n
 CONFIG_LOG_MAXIMUM_LEVEL_INFO=n
 CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
+
+# No table of ESP-IDF's error names (esp_err_to_name answers "UNKNOWN
+# ERROR"): the image fills its one slot, and a driver's OSError keeps its
+# number (MicroPython's check_esp_err), which is what the log and a test read.
+CONFIG_ESP_ERR_TO_NAME_LOOKUP=n

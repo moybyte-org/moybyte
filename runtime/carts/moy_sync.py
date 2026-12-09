@@ -617,8 +617,9 @@ BOARD = "board"         # never sent to a browser, never taken from one
 # (a retired setting, one added without an entry) is LOCAL. A PORTABLE key
 # carries the shape its value must have to be taken (None: any JSON value).
 # BOARD keys guard the board: its pairing pin, its update channel, the NTP
-# server its certificate dates rest on, and which of its services run
-# (Settings' Services: SSH's switch and the apps' services); `setup`, a new
+# server its certificate dates rest on, which of its services run
+# (Settings' Services: SSH's switch and the apps' services) and what a Zero's
+# service that ended for memory asked for (device/zero_svc.py, THE NEED); `setup`, a new
 # board's first-run setup due, is its glass's alone (a browser page shows
 # none). The consent records (`consent`, which admit unsigned code through
 # `full_access`) are LOCAL on a console: a page's are ignored. A board with no
@@ -662,17 +663,18 @@ SYSTEM_KEYS = {
     "ntp_server": (BOARD, None),
     "ssh": (BOARD, None),
     "service_run": (BOARD, None),
+    "service_need": (BOARD, None),
     "setup": (BOARD, None),
 }
 
 # The BOARD keys a board with no screen (a Zero) takes from the page it serves
 # and sends it, as PORTABLE keys of the shape named: that page is its only
 # screen, so it is where its person sets them (owner, 2026-12-04, #85). Which
-# of its services run (Settings' Services) is the Zero's (device/zero_svc.py
-# reads them). A console keeps them its own: its glass sets them, and a page
-# it serves runs its own services in the tab, which a switch for the board's
-# would turn on and off.
-HEADLESS_KEYS = {"service_run": dict}
+# of its services run and whether its SSH server does (Settings' Services)
+# are the Zero's (device/zero_svc.py and zero_shell.py read them). A console
+# keeps them its own: its glass sets them, and a page it serves runs its own
+# services in the tab, which a switch for the board's would turn on and off.
+HEADLESS_KEYS = {"service_run": dict, "ssh": bool}
 
 # The app prefs namespaces (native/moy_app's `<ns>_<key>` rows) a page may
 # change: a system app's by its declaration's prefs_ns (tests/test_moy_sync.py holds every

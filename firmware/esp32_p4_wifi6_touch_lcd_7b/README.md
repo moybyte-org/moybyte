@@ -65,7 +65,10 @@ before re-proposing it. And #159's L2 bump (`1665425`) then reached the target
 the whole lever existed for. Why, with numbers:
 `docs/perf_native_gap_v1.md` §6; per-cart fps: `docs/perf/ledger.md`, never here.
 
-OTA is wired on this board like every other. The high-speed USB OTG port,
+OTA is wired on this board like every other: an update goes in through the
+installer in `factory`, from the card the OS staged it on or, with no card,
+over the C6 (`native/moy_installer/README.md`), and the installer's lines go
+out on the CH343's UART. The high-speed USB OTG port,
 the board's USB Type-A connector (Waveshare's wiki; its two Type-C are the
 CH343 and the USB-Serial/JTAG), is the `usb` device API's host (`native/moy_usb/moy_usb.h`: HID reports,
 CDC-ACM serial and USB-MIDI for the process holding it), so MicroPython's
@@ -201,13 +204,17 @@ dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
 
 - `boards/MOYBYTE_P4/` — out-of-tree board def: the `C6_WIFI` variant's
   sdkconfig fragments + `sdkconfig.board` (PSRAM @ 200MHz, 32MB flash, the
-  custom partition table) + `partitions-moybyte-p4.csv` (OTA-shaped 2×6.5 MiB app
-  slots — the default 4MiBplus table's ~1.94MB app can't hold the frozen
-  console — then the 128 KiB coredump partition a panic writes its ESP-IDF
-  core dump to (`tools/coredump.py` reads it), then `pmem` (128 KiB,
-  `native/moy_store/moy_plog.h`), with the tail from 0xD50000
-  left unlisted so mainline auto-builds the vfs over it; a cable flash that moves it erases the new store's first
-  blocks and the store re-seeds, see the CSV).
+  custom partition table) + `partitions-moybyte-p4.csv`: the table at
+  0x10000 and otadata at 0x1D000, one 8.5 MiB app slot (`ota_0`) beside the
+  installer in `factory` (#111, `native/moy_installer`), the 128 KiB coredump
+  partition a panic writes its ESP-IDF core dump to (`tools/coredump.py`
+  reads it), `pmem` (128 KiB, `native/moy_store/moy_plog.h`), then the code
+  area's own 1.5 MiB `code` partition inside the cache's 16 MB window
+  (`native/moy_store/code_area.md`, section 1), with the tail from 0xBA0000
+  to 32 MB left unlisted so mainline auto-builds the vfs over it; a cable
+  flash that moves it erases the new store's first blocks and the store
+  re-seeds, see the CSV. The build prints the app slot's headroom and the
+  installer's.
 - `native/p4/moy_dsi/` (repo root — the P4 SILICON tier since 2026-09-06, shared
   with the Guition JC8012P4A1C and staged here by `board.toml` `[native.p4]`;
   this board names `MOY_DSI_PANEL_EK79007` in its `mpconfigboard.cmake`) — the

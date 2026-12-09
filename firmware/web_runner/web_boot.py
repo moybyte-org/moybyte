@@ -1486,7 +1486,9 @@ def state_json():
     keeps the carts, whether a console serves it, whether its browser has
     full screen, whether it runs as a home-screen app, its host), the card
     up (`card`: its verb, title and lines; None), the notice up
-    (`notice_up`: title, sub, kind; None), the glass's metric class,
+    (`notice_up`: title, sub, kind; None), the notification's banner up
+    (`note_up`: its summary and its card's rect in canvas pixels, where a
+    tap opens it; None), the glass's metric class,
     chrome scale, top bar thickness in glass pixels and the back-stack's
     floor and depth (`glass`), the desk keyboard's
     typing level (`typing`), and the radio link's stats (`link_stats`, EspNowLink.stats: the match's
@@ -1528,6 +1530,10 @@ def state_json():
     ws = _S["ws"]
     st["notice_up"] = (list(ws.notice_up) if ws.notice_up is not None
                        and ws.notices.notice_active() else None)
+    from notifications import NOTES
+    note, rect = NOTES.up(), ws.notices.note_rect()
+    st["note_up"] = ({"summary": note.summary, "rect": list(rect)}
+                     if note is not None and rect is not None else None)
     st["glass"] = {"cls": ws.metric_class, "cs": ws.look.effective_chrome_scale(),
                    "bar": ws.layout.status_h * ws.render_scale,
                    "floor": ws.wm.floor(), "depth": ws.wm.stack.depth()}
@@ -1758,6 +1764,23 @@ def sync_ack(ok):
     if ok:
         _S["sync_acked"] = _S.get("sync_acked", 0) + 1
     return ""
+
+
+def sync_busy(last):
+    """The in-flight batch met a board too busy for it (a 503 that is not
+    its goodbye). Requeued, the watcher that took it shipping less a batch
+    from now on: "1" while its batches can still shrink, "" once they are
+    one op each. `last`: dropped instead (Watch.drop), and how many files it
+    carried."""
+    import moy_sync
+    watchers = _S.get("watchers") or {}
+    w = watchers.get(_S.get("sync_took") or moy_sync.CARTS_ROOT_ID)
+    if w is None:
+        return ""
+    if last:
+        return str(w.drop())
+    w.ack(False)
+    return "1" if w.smaller() else ""
 
 
 def sync_off():
@@ -2279,12 +2302,21 @@ def live_pump(gap_ms=0, hidden=0):
     out = moy_net.live_take() or b""
     served = moy_net.live_served() if hasattr(moy_net, "live_served") else ""
     budget = moy_net.live_budget(ws.system) if hasattr(moy_net, "live_budget") else None
-    if served != st.get("served", "") or budget != st.get("budget"):
-        # The board's 'H': the apps whose services run there and the RAM it
-        # gives its services (#256).
-        st["served"], st["budget"] = served, budget
+    report = moy_net.live_report() if hasattr(moy_net, "live_report") else ""
+    if (served != st.get("served", "") or budget != st.get("budget")
+            or report != st.get("report", "")):
+        # The board's 'H': the apps whose services run there, the RAM it
+        # gives its services (#256) and its report of its RAM, whose
+        # refusals the person is told (device/zero_svc.py's THE REPORT).
+        st["served"], st["budget"], st["report"] = served, budget, report
         import scheduler
-        scheduler.on_board(served.split(",") if served else (), budget=budget)
+        try:
+            got = json.loads(report) if report else None
+        except ValueError:
+            got = None
+        scheduler.on_board(served.split(",") if served else (), budget=budget, report=got)
+        scheduler.tell_refused(ws)
+        ws.mark_dirty()             # Settings' Services, if open, reads it again
     g = _S.get("gpio")
     if g is not None:
         for pl in g.take_live():

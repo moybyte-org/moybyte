@@ -927,6 +927,36 @@ def native_takes(board_dir):
     return out
 
 
+# The parts a shared native module can be taken as: a take's `part` names one,
+# and staging sets <MODULE>_PART before the module's micropython.cmake, which
+# compiles that part alone. One source tree, never a second copy of a module.
+NATIVE_PARTS = {
+    # The Lua tier's services without the cart runtime, PICO-8 machine,
+    # raster or glass (native/moycore/micropython.cmake, THE SERVICES PART):
+    # a board that runs apps' services and no cart (owner, 2026-12-07, #81).
+    "moycore": ("services",),
+    # A C module run in place from the code area, without the relocating
+    # loader or the process model (native/moy_elf/micropython.cmake, THE XIP
+    # PART): a board whose slot has no room for them (#81).
+    "moy_elf": ("xip",),
+}
+
+
+def native_parts(board_dir):
+    """{module name: part} -- the shared native modules this board takes as a
+    part (`part` on its take), each checked against NATIVE_PARTS."""
+    out = {}
+    for module, e in native_takes(board_dir).items():
+        part = e.get("part")
+        if part is None:
+            continue
+        if part not in NATIVE_PARTS.get(module, ()):
+            raise ValueError("board.toml takes native %s as part %r, which it does not have"
+                             % (module, part))
+        out[module] = part
+    return out
+
+
 def _native_of(nat, root):
     """(module name, source dir) for one native source table."""
     deny = {e["module"] for e in nat.get("deny", [])}
@@ -1095,16 +1125,91 @@ def net_defines(board_dir):
 
 
 # board.toml [services]: what the board gives the apps' services that run on
-# it (native/moycore/moycore_svc.h, THE BUDGET). A board without the table
-# sets no budget: its services are held to MOYCORE_SVC_HEAP_MAX each alone.
+# it (native/moycore/moycore_svc.h, THE BUDGET) and the internal RAM it keeps
+# free of them (THE FLOOR). A board without the table sets no budget: its
+# services are held to MOYCORE_SVC_HEAP_MAX each alone.
 SERVICES_PARAMS = {
     "ram_kib": "MOYCORE_SVC_BUDGET_KIB",
+    "floor_kib": "MOYCORE_SVC_FLOOR_KIB",
 }
 
 
 def services_defines(board_dir):
     """board.toml [services] as (DEFINE, value) pairs, as input_defines."""
     return _param_defines(board_dir, "services", SERVICES_PARAMS)
+
+
+# board.toml [store]: the internal store's partition, as the kernel formats a
+# new one (native/moy_store/moy_code.h, THE BOUNDARY). `code_kib` is the code
+# area's first room at the partition's end; LittleFS grows over it as it
+# needs, never into the last `code_floor_kib` (THE FLOOR). A board without
+# `code_kib` formats LittleFS to the partition's end and has no code area.
+STORE_PARAMS = {
+    "code_kib": "MOY_CODE_KIB",
+    "code_floor_kib": "MOY_CODE_FLOOR_KIB",
+}
+
+
+def store_defines(board_dir):
+    """board.toml [store] as (DEFINE, value) pairs, as input_defines."""
+    return _param_defines(board_dir, "store", STORE_PARAMS)
+
+
+def code_kib(board_dir):
+    """The code area's first room on a new store, KiB (0: none)."""
+    return dict(store_defines(board_dir)).get("MOY_CODE_KIB", 0)
+
+
+def code_floor_kib(board_dir):
+    """The code area's room LittleFS never grows into, KiB (0: none)."""
+    return dict(store_defines(board_dir)).get("MOY_CODE_FLOOR_KIB", 0)
+
+
+# The public half of the key a Lua extent's signature verifies under
+# (native/moy_store/moy_code.c, MOY_CODE_LUA_PUB): 64 hex digits in this
+# variable build it into every image the build stages. An image built
+# without it commits no Lua extent (code_area.md section 5).
+LUA_PUB_ENV = "MOYBYTE_CODE_LUA_PUB"
+
+
+def lua_pub_define(env=os.environ):
+    """MOY_CODE_LUA_PUB's value from $MOYBYTE_CODE_LUA_PUB (its 32 bytes,
+    comma-separated), or None where it is unset."""
+    got = env.get(LUA_PUB_ENV, "").strip()
+    if not got:
+        return None
+    try:
+        key = bytes.fromhex(got)
+    except ValueError:
+        key = b""
+    if len(key) != 32:
+        raise ValueError("$%s must be an Ed25519 public key: 64 hex digits" % LUA_PUB_ENV)
+    return ",".join("0x%02x" % b for b in key)
+
+
+def code_partition(board_dir):
+    """Whether the board's partition table gives the code area a partition of
+    its own, a "code" row (native/moy_store/moy_code.h, OR A PARTITION OF ITS
+    OWN): the kernel takes it whole, and `code_kib` does not apply."""
+    try:
+        frag = sdkconfig_path(board_dir)
+        name = sdkconfig_get(board_dir, "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME")
+    except (KeyError, ValueError):
+        return False
+    csv = frag.parent / name
+    if not csv.exists():
+        return False
+    for line in csv.read_text().splitlines():
+        cells = [c.strip() for c in line.split("#", 1)[0].split(",")]
+        if cells[0] == "code":
+            return True
+    return False
+
+
+def code_area(board_dir):
+    """Whether a new store on this board has a code area: a `code_kib`, or
+    a partition of its own."""
+    return code_kib(board_dir) > 0 or code_partition(board_dir)
 
 
 def _param_defines(board_dir, table, params):
@@ -1160,16 +1265,22 @@ def stage_native(board_dir, root=ROOT, quiet=False):
              # are already built with NDEBUG. The .mk twins need no equivalent:
              # the unix and wasm ports put -DNDEBUG in their own CFLAGS.
              "target_compile_definitions(usermod INTERFACE NDEBUG)"]
-    for define, v in input_defines(board_dir) + net_defines(board_dir) + services_defines(board_dir):
+    for define, v in (input_defines(board_dir) + net_defines(board_dir)
+                      + services_defines(board_dir) + store_defines(board_dir)):
         lines.append("target_compile_definitions(usermod INTERFACE %s=%d)" % (define, v))
     for define, v in hw_defines(board_dir):
         lines.append("target_compile_definitions(usermod INTERFACE %s=%d)" % (define, v))
     for define, v in lease_defines(board_dir):
         lines.append('target_compile_definitions(usermod INTERFACE "%s=%s")' % (define, v))
+    pub = lua_pub_define()
+    if pub is not None:
+        lines.append('target_compile_definitions(usermod INTERFACE "MOY_CODE_LUA_PUB=%s")' % pub)
     spec = lease_spec(board_dir)
     if spec is not None:
         lines.append('target_compile_definitions(usermod INTERFACE "MOY_LEASE_ROWS=\\"%s\\"")'
                      % spec)
+    for module, part in sorted(native_parts(board_dir).items()):
+        lines.append('set(%s_PART "%s")' % (module.upper(), part))
     for m, src in mods:
         mirror(src, dest / m, ignore=("__pycache__", "*.pyc", GENERATED),
                keep=(GENERATED,))

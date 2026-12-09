@@ -1017,6 +1017,63 @@ def test_a_board_at_the_repl_is_named_as_one(monkeypatch):
     assert "REPL" in str(exc.value) and "reboot --soft" in str(exc.value)
 
 
+def _flash_waits(monkeypatch, booting):
+    """cmd_flash over a board whose first desk wait runs out, `booting` or
+    not: the resets it sent and the waits it made."""
+    did = []
+    waits = iter([board.NoDesk("no desk", booting), {"stack": ["launcher"]}])
+
+    def wait(name, dirs, port=None, timeout=0, quiet=False, reset=False):
+        did.append(("wait", timeout, reset))
+        got = next(waits)
+        if isinstance(got, Exception):
+            raise got
+        return got
+    monkeypatch.setattr(board, "wait_for_desk", wait)
+    monkeypatch.setattr(board, "esptool_reset", lambda n, d, p: did.append(("reset",)))
+    monkeypatch.setattr(board, "stable", lambda p: p)
+    monkeypatch.setattr(board, "refuse_if_held", lambda p: None)
+    monkeypatch.setattr(board.subprocess, "call", lambda *a, **k: 0)
+    a = argparse.Namespace(build=False, port="/dev/x", force=False, wipe_nvs=False,
+                           timeout=120.0)
+    assert board.cmd_flash("guition_p4", DIRS, a) == 0
+    return did
+
+
+def test_a_flashed_board_still_booting_is_never_reset(monkeypatch):
+    """A reset during a new image's first boot marks it ABORTED and hands the
+    console to its installer: a board that prints its boot is waited for."""
+    assert _flash_waits(monkeypatch, booting=True) == [
+        ("wait", 60.0, True), ("wait", 120.0, False)]
+
+
+def test_a_flashed_board_silent_or_in_its_loader_is_reset_once(monkeypatch):
+    assert _flash_waits(monkeypatch, booting=False) == [
+        ("wait", 60.0, True), ("reset",), ("wait", 60.0, True)]
+
+
+@pytest.mark.parametrize("heard, booting", [
+    (["ESP-ROM:esp32p4", "boot:0x20 (DOWNLOAD)", "waiting for download"], False),
+    ([], False),
+    (["MOYINST boot guition_p4 reason=1", "MOYINST progress copy 400"], True)])
+def test_a_wait_that_runs_out_says_whether_the_board_is_booting(
+        monkeypatch, heard, booting):
+    clock = [0.0]
+    _virtual_time(monkeypatch, clock)
+    left = list(heard)
+
+    class _Talks(_Booting):
+        def drain(self, secs):
+            self.clock[0] += secs
+            got, left[:] = left[:1], left[1:]
+            return got
+    monkeypatch.setattr(board, "P4Board", _Talks(clock, quiet=0.0, desk=1e9))
+    with pytest.raises(board.NoDesk) as exc:
+        board.wait_for_desk("tdeck", DIRS, port="/dev/null", timeout=40,
+                            quiet=True, reset=True)
+    assert exc.value.booting is booting
+
+
 class _ZeroLog:
     """A Zero's serial after a reset: its boot lines, half a second apart."""
 

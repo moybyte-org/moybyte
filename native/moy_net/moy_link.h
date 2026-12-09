@@ -189,6 +189,8 @@ size_t moy_svc_web_served(char *out, size_t cap);
 // The board's budget for its apps' services, as its 'H' said: 1 and the
 // KiB it gives them and the KiB free, or 0 where it sets none.
 int moy_svc_web_budget(uint32_t *kib, uint32_t *free_kib);
+// The board's report of its RAM, as its 'H' said ("" none): its length.
+size_t moy_svc_web_report(char *out, size_t cap);
 #endif
 
 #if (defined(MOY_NET_LIVE) && MOY_NET_LIVE) || (defined(MOY_NET_LIVE_PAGE) && MOY_NET_LIVE_PAGE)
@@ -201,6 +203,10 @@ int moy_svc_web_budget(uint32_t *kib, uint32_t *free_kib);
 // failed), a 'P' plaintext taken, and the rows sent and taken.
 struct moy_settings;
 void moy_svc_prefs_rows(struct moy_settings *rows);
+// The table made now (THE TABLE, moy_svc_prefs.c): the board's, as it first
+// serves an app, so a page's session never makes it mid-heap. 0 where it
+// could not be.
+int moy_svc_prefs_make(void);
 void moy_svc_prefs_start(int board);
 void moy_svc_prefs_baseline(const char *const *apps, int napps);
 int moy_svc_prefs_scan(const char *const *apps, int napps, uint8_t *buf, size_t cap,

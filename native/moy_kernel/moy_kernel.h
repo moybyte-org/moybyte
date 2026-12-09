@@ -107,6 +107,10 @@ const moy_crash_rec_t *moy_kernel_take_crash(void);
 uint32_t moy_kernel_dump(void);
 bool moy_kernel_dump_clear(void);
 
+// This image: the first four bytes of its ELF's SHA-256, as a crash record
+// names it (`build`), so a record kept in the store can say which image made it.
+uint32_t moy_kernel_build(void);
+
 const char *moy_kernel_reset_name(int reason);
 
 // The task watchdog the console's frame feeds (#160): feed once per frame (the

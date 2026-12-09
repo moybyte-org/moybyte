@@ -123,6 +123,12 @@ uint32_t moy_u_new_id(void) {
 
 #define SLOTS 5
 #define CORES 2
+#define TEXT_ENTRY 13               // an in-place module's text: 13..14, the last slot's
+
+// The slots a process's thread takes: the last is its text's where it has one.
+static IRAM_ATTR int slots_of(const moy_u_proc_t *p) {
+    return p->thi != 0 ? SLOTS - 1 : SLOTS;
+}
 
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static DRAM_ATTR uint32_t s_id[CORES], s_gen[CORES], s_next[CORES];
@@ -176,6 +182,11 @@ static IRAM_ATTR void windows_load(const moy_u_space_t *s, int core) {
     RV_WRITE_CSR(pmpcfg0, (uint32_t)(PMP_TOR | PMP_R | PMP_X) << 8
                  | (uint32_t)(PMP_TOR | PMP_R | PMP_W) << 16);
     RV_WRITE_CSR(pmpcfg1, (uint32_t)(PMP_TOR | PMP_R | PMP_W));
+    if (p->thi != 0) {
+        addr_set(TEXT_ENTRY, p->tlo >> 2);
+        addr_set(TEXT_ENTRY + 1, p->thi >> 2);
+        cfg_set(TEXT_ENTRY + 1, PMP_TOR | PMP_R | PMP_X);
+    }
     s_id[core] = s->id;
     s_gen[core] = p->gen;
     s_next[core] = 0;
@@ -202,13 +213,14 @@ static IRAM_ATTR bool window_fault(const moy_u_space_t *s, int core, uint32_t ad
     if (got == 0 || lo == s->slo) {
         return false;
     }
-    for (int k = 0; k < SLOTS; k++) {
+    int n = slots_of(p);
+    for (int k = 0; k < n; k++) {
         if (s_slot_lo[core][k] == lo) {
             return false;
         }
     }
     int k = (int)s_next[core];
-    s_next[core] = (uint32_t)(k + 1) % SLOTS;
+    s_next[core] = (uint32_t)(k + 1) % (uint32_t)n;
     s_slot_lo[core][k] = lo;
     int e = 5 + 2 * k;
     cfg_set(e + 1, 0);
@@ -258,6 +270,9 @@ static uint32_t region_end(const moy_u_space_t *s, uint32_t a, uint32_t perm) {
     }
     if (a >= p->lo && a < p->rx && perm == MOY_U_X) {
         return p->rx;
+    }
+    if (a >= p->tlo && a < p->thi && !(perm & MOY_U_W)) {
+        return p->thi;
     }
     uint32_t end = 0;
     portENTER_CRITICAL_SAFE(&s_mux);
@@ -335,8 +350,10 @@ typedef struct {
     uint32_t entry, ret, sp;
     uint32_t a[5];
     uint32_t glo, ghi;
+    uint32_t s11;
 } moy_u_go_t;
 _Static_assert(offsetof(moy_u_go_t, glo) == 36, "moy_umode.S's GO_GLO");
+_Static_assert(offsetof(moy_u_go_t, s11) == 44, "moy_umode.S's GO_S11");
 
 #define FRAME_WORDS 36
 extern int moy_u_enter(const moy_u_go_t *go);
@@ -347,7 +364,8 @@ static inline moy_uctx_t *uctx_of(uint32_t *f) {
 }
 
 int moy_u_run(moy_u_space_t *s, uint32_t entry, uint32_t ret, uint32_t sp, const uint32_t a[5]) {
-    moy_u_go_t go = { .space = s, .entry = entry, .ret = ret, .sp = sp & ~15u };
+    moy_u_go_t go = { .space = s, .entry = entry, .ret = ret, .sp = sp & ~15u,
+                      .s11 = s->proc->s11 };
     memcpy(go.a, a, sizeof go.a);
     uint32_t core = (uint32_t)esp_cpu_get_core_id();
     go.glo = assist_debug_ll_sp_spill_get_min(core);

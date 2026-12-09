@@ -1413,8 +1413,10 @@ class WasmRuntime:
         return None if shape is None else self.footprint_of(*shape)
 
     def _shape(self, cart):
-        """(pages, module bytes, interpreted) of the cart's load, as
-        `footprint` reads them, or None with nothing to measure."""
+        """(pages, module bytes, shape) of the cart's load, as `footprint`
+        reads them, or None with nothing to measure: the shape is True for
+        the interpreter, False for an AOT module relocated into PSRAM, or the
+        engine's own (moy_wasm.shape: SHAPE_XIP, SHAPE_IN_PLACE)."""
         pages = cart.get("memory")
         path = cart.get("path")
         if not pages or not path:
@@ -1430,8 +1432,14 @@ class WasmRuntime:
         interp = True
         if _moy_wasm.CHIP is not None:
             try:
-                size = _size(aot_path(path, main, _moy_wasm.CHIP, _moy_wasm.FORMAT))
+                module = aot_path(path, main, _moy_wasm.CHIP, _moy_wasm.FORMAT)
+                size = _size(module)
                 interp = False
+                # an XIP module's load holds no text, and none of its file
+                # where the code area holds it (moy_wasm_footprint.h's shapes)
+                shape = getattr(_moy_wasm, "shape", None)
+                if shape is not None:
+                    interp = gate(lambda: shape(module)) if gate is not None else shape(module)
             except OSError:
                 pass
         if size is None:
@@ -1470,8 +1478,10 @@ class WasmRuntime:
         a module file of `module_len` bytes, interpreted or not. What Get
         Carts asks before a download, off the index (#124)."""
         memory = min(int(pages), _MAX_PAGES) * 65536
-        if interp:
+        if interp is True or interp == 1:
             return _moy_wasm.interp_footprint(memory, int(module_len))
+        if interp:
+            return _moy_wasm.footprint(memory, int(module_len), int(interp))
         return _moy_wasm.footprint(memory, int(module_len))
 
     def memory(self, cart=None):
@@ -1491,7 +1501,7 @@ class WasmRuntime:
         verdict counts it -- on a board whose big blocks are pages, what the
         heap's pieces give as whole pages -- and the largest block."""
         memory = min(int(pages), _MAX_PAGES) * 65536
-        return _moy_wasm.usable(memory, int(module_len), bool(interp))
+        return _moy_wasm.usable(memory, int(module_len), int(interp))
 
     RUNNING = -100                       # moy_wasi.h's MOY_WASI_RUNNING
 

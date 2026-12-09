@@ -2955,6 +2955,7 @@ class Workstation:
         # home's Make tab or CHANGE, not a tap-mode on the played tabs.
         if self.usb_drive_refuses():
             return
+        self.close_popover()           # the run is not drawn under a bar popover
         selected = cart if cart is not None else self.launcher.selected()
         self.carts.note_recent(selected)   # #105 desk_mru: every launcher-tap run counts
         self.search_typing = False     # a RUN always ends any in-progress query typing
@@ -3670,6 +3671,7 @@ class Workstation:
             self.setup_if_due()
         sched = _scheduler.SCHED
         _NOTES.drain()                # what compiled programs posted on their own tasks
+        self.notices.note_pressed()   # a press on the banner over a run in front
         if _FRONT.due:
             _FRONT.run_due()          # an app a process opened, outside its own call
         media = _MEDIA[0]

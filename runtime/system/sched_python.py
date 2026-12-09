@@ -172,7 +172,12 @@ class PythonProcs:
         Answers its pid, or None where it ended in its start."""
         import app_perms
         s = self.sched
-        if "asyncio" in (cart.get("src") or ""):
+        src = cart.get("src")
+        if src is None:
+            import moy_carts
+            src = moy_carts.source_text(cart)   # a compiled copy's cart: its main's text
+        src = src or ""
+        if "asyncio" in src:
             import aio
             aio.install(s)
         ns = {"__name__": "__main__", "moybyte": _moybyte}
@@ -182,7 +187,6 @@ class PythonProcs:
         for n in app_perms.absent_names(absent, rec):
             ns[n] = None
         p.ns = ns
-        src = cart.get("src") or ""
 
         def body():
             code = compile(src, "<%s>" % p.name, "exec")

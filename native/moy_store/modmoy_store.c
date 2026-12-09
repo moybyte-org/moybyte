@@ -1027,7 +1027,10 @@ static int load_one(void *ctx, const moy_cart_t *c) {
     update_from(cfg, c->cfg_file.p, c->cfg_file.e);
     put(d, MP_QSTR_cfg, cfg);
     put(d, MP_QSTR_flags, text_or_none(c->flags, c->flags_n));
-    put(d, MP_QSTR_src, big_str(c->src, c->src_n));
+    put(d, MP_QSTR_src, c->src != NULL ? big_str(c->src, c->src_n) : mp_const_none);
+    put(d, MP_QSTR_mpy, c->mpy != NULL ? mp_obj_new_str(c->mpy, c->mpy_n) : mp_const_none);
+    put(d, MP_QSTR_mpy_layout, mp_obj_new_bool(c->mpy_flags & MOY_MPY_LAYOUT));
+    put(d, MP_QSTR_mpy_flags, mp_obj_new_int_from_uint(c->mpy_flags));
     put(d, MP_QSTR_src_before, files_list(c->before, c->before_n));
     put(d, MP_QSTR_src_after, files_list(c->after, c->after_n));
     put(d, MP_QSTR_sprites, text_or_none(c->sprites, c->sprites_n));
@@ -1870,8 +1873,10 @@ MP_DECLARE_CONST_FUN_OBJ_VAR(moy_store_card_ram_obj);
 extern const mp_obj_type_t moy_kvfs_type;
 #if !(defined(__has_include) && __has_include("esp_partition.h"))
 // The unix port's medium, for the host's tests: the RAM image as bytes, and a
-// new one loaded (None: formatted).
-int moy_kvol_ram_load(const uint8_t *img, size_t n);
+// new one loaded (None: formatted, its LittleFS `count` blocks when one is
+// given and short of the image: the rest is the code area, moy_code.h), a
+// third argument a code area of its own of that many blocks.
+int moy_kvol_ram_load(const uint8_t *img, size_t n, uint32_t count, uint32_t area);
 const uint8_t *moy_kvol_ram(size_t *n);
 
 static mp_obj_t mod_kvol_image(void) {
@@ -1881,21 +1886,24 @@ static mp_obj_t mod_kvol_image(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_kvol_image_obj, mod_kvol_image);
 
-static mp_obj_t mod_kvol_load(mp_obj_t img) {
+static mp_obj_t mod_kvol_load(size_t n_args, const mp_obj_t *args) {
     int rc;
+    mp_obj_t img = args[0];
+    uint32_t count = n_args > 1 ? (uint32_t)mp_obj_get_int(args[1]) : 0u;
+    uint32_t area = n_args > 2 ? (uint32_t)mp_obj_get_int(args[2]) : 0u;
     if (img == mp_const_none) {
-        rc = moy_kvol_ram_load(NULL, 0);
+        rc = moy_kvol_ram_load(NULL, 0, count, area);
     } else {
         mp_buffer_info_t b;
         mp_get_buffer_raise(img, &b, MP_BUFFER_READ);
-        rc = moy_kvol_ram_load(b.buf, b.len);
+        rc = moy_kvol_ram_load(b.buf, b.len, 0, area);
     }
     if (rc != 0) {
         mp_raise_OSError(rc);
     }
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(mod_kvol_load_obj, mod_kvol_load);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_kvol_load_obj, 1, 3, mod_kvol_load);
 #define MOY_STORE_KVOL_RAM 1
 #endif
 #endif

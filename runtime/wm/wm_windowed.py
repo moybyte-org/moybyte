@@ -175,8 +175,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # console mode and the home's X leaves it. ws.windowed_chrome follows
         # it through desk_open().
         self.mode = "console"
-        self._app_src = None          # a window-bound app's view of its canvas (_view_src)
-        self._app_wc = None           # app_window_content's last (rect, desk w, h, answer)
+        self._app_src = {}            # a window-bound app's view of its canvas (_view_src), by window
+        self._app_wc = {}             # app_window_content's last (rect, desk w, h, answer), by window
         self._mode_was = "console"    # mode-switch edge detector (_on_nav)
         self._keep_windows = False    # on_relayout: this relayout keeps every window (a mode switch, the status cluster)
         # The desk's window records while console mode runs: outside the

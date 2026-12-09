@@ -4,8 +4,8 @@
 An app gets ONE object with a small number of ROLES on it, and it declares
 which roles it uses:
 
-    class CalcAppLayer:
-        NEEDS = ("surface", "theme", "damage")
+    class HandbookAppLayer:
+        NEEDS = ("surface", "theme", "damage", "clipboard")
 
 `AppContext` is a FILTER over the role set: it attaches only the declared
 roles, so touching an undeclared one is an `AttributeError` on the spot rather

@@ -18,11 +18,12 @@ not a gap; a row nobody chose is.
 | area | S3 | P4 | C3 | decided? where | cost / risk |
 |---|---|---|---|---|---|
 | A Python cart's machine code (`@micropython.native`, auto-native) | committed to internal SRAM by the port's `esp_native_code_commit`; moved to PSRAM by the natpsram branch | stays in the gc heap (PSRAM): MicroPython defines no commit where the PMP split is off; the I-cache is never invalidated over new code | committed to internal SRAM (`MALLOC_CAP_EXEC`), written through the instruction bus, no `fence.i` | INHERITED from MicroPython's esp32 `mpconfigport.h`; S3 and P4 handled by the natpsram and p4icache branches | P4: stale lines execute as old code (p4icache). C3: inert, no cart runs there |
-| A native module (`moy_elf`) | text in PSRAM, fetched through the instruction-bus alias; ranged D-cache write-back and I-cache invalidate | one segment in PSRAM at its data address, run in U-mode; ranged write-back and I-cache invalidate under IDF's cache lock, then `fence.i` | the loader builds (executable internal SRAM through a link wrap) but the board denies the module; no cache over that SRAM, and the binding's `fence.i` after relocation | DECIDED for S3/P4: `native/moy_elf/micropython.cmake`, `native/moy_elf/patches/moybyte.patch`, `docs/os_2026-11/tiers.md` §1; the C3's `fence.i` DECIDED in `native/moy_elf/modmoy_elf.c` (#105), held by `tests/test_native_cache_sync.py`; the module denied in its board.toml | none |
-| A compiled cart's AOT text (WAMR) | PSRAM through the bus mirror (`WASM_MEM_DUAL_BUS_MIRROR`), `os_icache_flush` scoped to the text | PSRAM, scoped sync and `fence.i` | the board denies `moy_wasm` | DECIDED: the fork's `espidf_memmap.c` and `platform_internal.h`, `native/moy_wasm/micropython.cmake` | none |
-| The Python heap | PSRAM (the 64 KB first area is over `SPIRAM_MALLOC_ALWAYSINTERNAL`); growth capped at 512 KB; 3 MB kept outside it (`MOYBYTE_GC_SPLIT_RESERVE`) | PSRAM; growth cap per board (GitHub issue 96's soaks); the split reserve DECLINED | one internal block of 64 KB, never grown | DECIDED: each `mpconfigboard.h`, each `build.sh`'s `# DECLINED moybyte_patch_gc_split_reserve` | P4's reserve is unmeasured, and says so |
-| The Lua heap's internal-SRAM floor | internal first above a floor: 48 KB at boot; the T-Deck lowers it to 24 KB at desk-up, the Guition S3 and the CoreS3 keep 48 KB | the same allocator, internal caps include `MALLOC_CAP_DMA`; floor stays 48 KB | no Lua tier | caps DECIDED (`native/moy_kernel/moy_kmem.h`); the 24 KB INHERITED by omission: `39e482a84` put it in the T-Deck's `moy_runtime.py` before the other ports existed | a Lua cart on the Guition S3 or the CoreS3 runs with 24 KB less internal SRAM than the same cart on the T-Deck. `.claude/rules/boards.md` settles that 16 KB starves the drivers, so 24 KB is a measurement per board, not a copy |
-| A Lua service's task | core 1, 12 KiB stack in PSRAM | core 0, 12 KiB stack in internal SRAM | none | S3 DECIDED (`5ca20087d`, `native/moy_kernel/moy_tasks.h`); P4 INHERITED from the first services build (a WASI service's stack is PSRAM on both) | internal SRAM per live Lua service on a P4 |
+| A saved copy's machine code in the code area (`MOY_CODE_SAVE`) | run where it lies, through the instruction-bus alias of the store's own flash mapping (no page mapped for it), its I-cache lines dropped first | run where it lies, at the mapping's address, the loader's assign dropping the I-cache lines | no copy is saved (the board has no `MOY_CODE_SAVE`) | DECIDED: `moy_code_exec` (`native/moy_store/moy_code.h`), `tools/patch_native_in_place.py`, `native/moy_store/code_area.md` §3 | a copy the hook refuses is copied as RAM-compiled code is |
+| A native module (`moy_elf`) | text in PSRAM, fetched through the instruction-bus alias; ranged D-cache write-back and I-cache invalidate | run in U-mode; in place where its build rewrote it: text and rodata in its code-area extent at the mapping's address (`moy_code_elf` drops the I-cache lines and fences) or in its file's copy in PSRAM (written back, the I-cache lines dropped, `fence.i`), data, bss and GOT in a PSRAM block reached through s11, the text a PMP window RX; a module the rewrite refuses, one segment in PSRAM at its data address, ranged write-back and I-cache invalidate under IDF's cache lock, then `fence.i` | in place from the code area: text and rodata where the extent lies, run through the instruction-bus alias of the store's mapping, its I-cache lines dropped and `fence.i` (`moy_code_elf`); data, bss and GOT in one internal block, reached through s11; no relocating loader | DECIDED for S3/P4: `native/moy_elf/micropython.cmake`, `native/moy_elf/patches/moybyte.patch`, `docs/os_2026-11/tiers.md` §1; the C3's and the P4s' in place DECIDED in `native/moy_elf/moy_xip.h` and `native/moy_store/code_area.md` §5 (owner, 2026-12-09, #81; `native/moy_elf/README.md`, In place on the P4s), its fence held by `tests/test_native_cache_sync.py` | a C3 module's every reference to data is one instruction off s11, and rodata goes through the GOT though the C3's I-bus answers data loads |
+| A compiled cart's AOT text (WAMR) | an XIP module in place from the code area through the instruction-bus alias of the store's mapping (`os_get_ibus_mirror`), its I-cache lines dropped by `moy_code_aot`; from its file, PSRAM through the bus mirror, the load's closing `os_icache_flush` writing the text back and dropping its I-cache lines; an `xip 0` module relocated into PSRAM, `os_icache_flush` scoped to the text | in place at the mapping's address, the I-cache lines dropped and `fence.i`; else PSRAM, scoped sync and `fence.i`; the tools build its XIP modules with every float constant in registers (`-riscv-lower-fpimm-cost=3`), the constant pool's small data being a text relocation | the board denies `moy_wasm` | DECIDED: `native/moy_store/code_area.md` §5, `native/moy_wasm/moy_wasm_key.h` (XIP), the fork's `espidf_memmap.c` and `platform_internal.h` | none |
+| The Python heap | PSRAM (the 64 KB first area is over `SPIRAM_MALLOC_ALWAYSINTERNAL`); growth capped at 512 KB; 3 MB kept outside it (`MOYBYTE_GC_SPLIT_RESERVE`) | PSRAM; growth cap per board (GitHub issue 96's soaks); the split reserve DECLINED | one internal block of 66 KB, never grown | DECIDED: each `mpconfigboard.h`, each `build.sh`'s `# DECLINED moybyte_patch_gc_split_reserve` | P4's reserve is unmeasured, and says so |
+| The Lua heap's internal-SRAM floor | internal first above a floor: 48 KB at boot; the T-Deck lowers it to 24 KB at desk-up, the Guition S3 and the CoreS3 keep 48 KB | the same allocator, internal caps include `MALLOC_CAP_DMA`; floor stays 48 KB | no carts' Lua; a service's state is the one internal heap's (moycore's services part, #81) | caps DECIDED (`native/moy_kernel/moy_kmem.h`); the 24 KB INHERITED by omission: `39e482a84` put it in the T-Deck's `moy_runtime.py` before the other ports existed | a Lua cart on the Guition S3 or the CoreS3 runs with 24 KB less internal SRAM than the same cart on the T-Deck. `.claude/rules/boards.md` settles that 16 KB starves the drivers, so 24 KB is a measurement per board, not a copy |
+| A Lua service's task | core 1, 12 KiB stack in PSRAM | core 0, 12 KiB stack in internal SRAM | core 0 (its only core), 8 KiB stack in internal SRAM, its state collected at a pause of 100 (`moycore_svc.h`, THE PACE) | S3 DECIDED (`5ca20087d`, `native/moy_kernel/moy_tasks.h`); P4 INHERITED from the first services build (a WASI service's stack is PSRAM on both); C3 DECIDED (2026-12-09: Moy Mesh's deepest is under 3 KB, and its state at the default pause held twice what it used) | internal SRAM per live Lua service on a P4 |
 | `malloc`'s internal/PSRAM split | `ALWAYSINTERNAL` 8 KB, `RESERVE_INTERNAL` 32 KB | 16 KB and 50 KB | no PSRAM | INHERITED: MicroPython's `sdkconfig.spiram_sx` (S3), ESP-IDF's default and MicroPython's `sdkconfig.p4` (P4) | more small blocks land internal on a P4; low |
 | Hot code in internal RAM | the Lua VM's loop and lookups in `.iram1` (`MOY_HOT`); FreeRTOS's and the ring buffer's non-ISR code in flash on the consoles | `MOY_HOT` is empty (it keys on `__XTENSA__`); FreeRTOS in IRAM (IDF default) | FreeRTOS, heap and ring buffer in flash | `MOY_HOT` DECIDED for the S3 (`600810c35`, A/B'd on the T-Deck: flash and PSRAM share one bus there), unmeasured on the P4; the IRAM diet DECIDED per board (GitHub issue 276) | an unmeasured lever on the P4 (its flash and PSRAM have separate controllers but share the L2 cache) |
 | The speaker's I2S interrupt with the cache off | `CONFIG_I2S_ISR_IRAM_SAFE` and `on_ovf` in IRAM on the T-Deck and the CoreS3 | the same on all three | no speaker | DECIDED: the P4s in `bee9efd8f` (measured on the Waveshare), the S3s in each `sdkconfig.board` (#105) | none |
@@ -51,8 +52,10 @@ Each file outside the vendored trees that branches on the chip
 `tests/test_chip_divergences.py` fails a new one until it is named here.
 
 - `native/moy_elf/micropython.cmake`, `native/moy_elf/modmoy_elf.c`,
-  `native/moy_elf/moy_os_proc.c`: the loader's per-chip placement, the chip a
-  module names, and a module's core (the table's second row).
+  `native/moy_elf/moy_os_proc.c`, `native/moy_elf/modmoy_xip.c`,
+  `native/moy_elf/moy_xip.h`: the loader's per-chip placement, the chip a
+  module names, a module's core (the table's second row), and the RISC-V
+  call that sets s11 for a module in place.
 - `native/moy_wasm/micropython.cmake`, `native/moy_wasm/modmoy_wasm.c`: the
   WAMR target and its text placement, the provenance key's chip, a service's
   core.
@@ -64,6 +67,12 @@ Each file outside the vendored trees that branches on the chip
 - `native/moy_lua/lua/luaconf.h`: `MOY_HOT` (the hot-code row).
 - `native/moy_alloc/modmoy_alloc.c`: the P4's cache-aligned PSRAM buffers.
 - `native/moy_pages/moy_pages_esp.c`: the PSRAM MMU's write path.
+- `native/moy_store/moy_code.c`: the code-save saver (`MOY_CODE_SAVE`, on
+  every console board) reads an S3's committed native functions at their
+  D-bus alias, because they lie in PSRAM at the I-bus alias, which a byte
+  load faults on (the machine-code row); a P4's stay in the gc heap and are
+  read where they are. Code in the area executes at the I-bus alias on an S3
+  and a C3 and at its address on a P4 (`exec_at`).
 - `native/moy_prof/modmoy_prof.c`, `native/moycore/modmoycore_int.h`: the
   sampler's backtrace and the performance counters each core has.
 - `native/moy_play/moy_play_stop.c`: the chip a compiled cart's footprint
@@ -117,8 +126,11 @@ internal SRAM to PSRAM (the natpsram branch).
    Lua VM's hot loop in `.iram1` on a P4.
 8. **A P4 Lua service's stack is internal SRAM.** Put it in PSRAM, as the S3s'
    and every WASI service's, once a P4 service's frame cost is read under it.
-9. **The C3's module loader has no `fence.i`.** DECIDED: the binding
-   (`native/moy_elf/modmoy_elf.c`) runs one after relocation, and
-   `tests/test_native_cache_sync.py` holds it on both RISC-V chips.
+9. **The C3's module loader has no `fence.i`.** DECIDED: a C3 module runs
+   in place, and `moy_code_elf`'s answer of its execution address
+   (`native/moy_store/moy_code.c`) fences after it drops the I-cache lines;
+   `tests/test_native_cache_sync.py` holds it, the P4's loader's, and a P4
+   module's run in place from its file's copy (`modmoy_elf.c`'s
+   `text_sync`).
 10. **An S3 stack overflow is found late, a RISC-V crash record names one
     frame.** Neither has a cheap fix; recorded so nobody looks for one twice.

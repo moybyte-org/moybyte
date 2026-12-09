@@ -285,7 +285,10 @@ def _whole(at, ct):
     _update(cfg, _span(ct.cfg_file))
     d["cfg"] = cfg
     d["flags"] = _str(ct.flags, ct.flags_n) if ct.flags else None
-    d["src"] = _str(ct.src, ct.src_n)
+    d["src"] = _str(ct.src, ct.src_n) if ct.src or not ct.mpy else None
+    d["mpy"] = _str(ct.mpy, ct.mpy_n) if ct.mpy else None
+    d["mpy_layout"] = bool(ct.mpy_flags & 1)
+    d["mpy_flags"] = int(ct.mpy_flags)
     d["src_before"] = _files_of(ct.before, ct.before_n)
     d["src_after"] = _files_of(ct.after, ct.after_n)
     d["sprites"] = _str(ct.sprites, ct.sprites_n) if ct.sprites else None
