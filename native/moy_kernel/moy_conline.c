@@ -12,6 +12,7 @@
 #include "esp_log.h"
 #include "esp_rom_sys.h"
 #include "esp_rom_uart.h"
+#include "esp_private/cache_utils.h"
 #include "sdkconfig.h"
 #if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
 #include "hal/usb_serial_jtag_ll.h"
@@ -35,7 +36,7 @@ static IRAM_ATTR bool held_back(int64_t now) {
 
 // Up to `cap` bytes off the ring's front into `b`: whole lines, or (`all`)
 // everything. Under the lock.
-static IRAM_ATTR size_t take(char *b, size_t cap, bool all) {
+static inline __attribute__((always_inline)) size_t take(char *b, size_t cap, bool all) {
     size_t n = all ? s_len : s_done;
     n = n < cap ? n : cap;
     for (size_t i = 0; i < n; i++) {
@@ -47,13 +48,22 @@ static IRAM_ATTR size_t take(char *b, size_t cap, bool all) {
     return n;
 }
 
-// The wire. A UART drains at its baud, so ROM's putc waits a bounded time; a
-// USB-Serial/JTAG FIFO drains only while a host reads it, so its bytes go in
-// as the console's own writer puts them, given up while no host takes them.
-#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
-static DRAM_ATTR bool s_gone;
+// ROM's own putc: what a foreign line used before the hooks, and the panic's.
+static IRAM_ATTR void rom_wire(const char *b, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        esp_rom_output_putc(b[i]);
+    }
+}
 
-static IRAM_ATTR void wire(const char *b, size_t n) {
+// The wire, from flash: a foreign writer drains only while the cache is on,
+// and what it leaves waits for the console or the loop. A UART drains at its
+// baud, so ROM's putc waits a bounded time; a USB-Serial/JTAG FIFO drains
+// only while a host reads it, so its bytes go in as the console's own writer
+// puts them, given up while no host takes them.
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+static bool s_gone;
+
+static void wire(const char *b, size_t n) {
     while (n > 0) {
         for (int us = 0; !usb_serial_jtag_ll_txfifo_writable(); us += 10) {
             if (s_gone || us > 5000) {
@@ -70,15 +80,13 @@ static IRAM_ATTR void wire(const char *b, size_t n) {
     }
 }
 #else
-static IRAM_ATTR void wire(const char *b, size_t n) {
-    for (size_t i = 0; i < n; i++) {
-        esp_rom_output_putc(b[i]);
-    }
+static void wire(const char *b, size_t n) {
+    rom_wire(b, n);
 }
 #endif
 
 // The ring's whole lines out, by the caller that holds s_busy.
-static IRAM_ATTR void drain(void) {
+static __attribute__((noinline)) void drain(void) {
     char b[64];
     for (;;) {
         portENTER_CRITICAL_SAFE(&s_mux);
@@ -93,7 +101,7 @@ static IRAM_ATTR void drain(void) {
 
 IRAM_ATTR void moy_conline_foreign(const char *s, size_t n) {
     if (!s_up) {
-        wire(s, n);
+        rom_wire(s, n);
         return;
     }
     int64_t now = moy_now_us();
@@ -112,7 +120,7 @@ IRAM_ATTR void moy_conline_foreign(const char *s, size_t n) {
             s_done = s_len;
         }
     }
-    bool go = s_done > 0 && !s_busy && !held_back(now);
+    bool go = s_done > 0 && !s_busy && !held_back(now) && spi_flash_cache_enabled();
     s_busy = s_busy || go;
     portEXIT_CRITICAL_SAFE(&s_mux);
     if (go) {
@@ -206,7 +214,7 @@ IRAM_ATTR void moy_conline_panic(void) {
     char b[64];
     size_t n;
     while ((n = take(b, sizeof(b), true)) > 0) {
-        wire(b, n);
+        rom_wire(b, n);
     }
 }
 

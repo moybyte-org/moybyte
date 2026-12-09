@@ -45,6 +45,8 @@ STUBS = {
     """,
     "esp_rom_uart.h": "#pragma once\nvoid esp_rom_output_putc(char c);\n",
     "sdkconfig.h": "#pragma once\n",
+    "esp_private/cache_utils.h": "#pragma once\n#include <stdbool.h>\n"
+                                 "static inline bool spi_flash_cache_enabled(void) { return true; }\n",
     "py/mphal.h": "#pragma once\n#include <stddef.h>\ntypedef size_t mp_uint_t;\n",
 }
 

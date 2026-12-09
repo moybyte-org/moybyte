@@ -23,8 +23,9 @@
 // what is left before its own report.
 //
 // Nothing here allocates or blocks a foreign writer: the ring and the state
-// are behind one spinlock, IRAM-safe, so any context may write. Only the
-// console waits, for one foreign burst at most.
+// are behind one spinlock, and the writer's half is IRAM-safe, so any
+// context may write; it drains only while the cache is on. Only the console
+// waits, for one foreign burst at most.
 
 #ifndef MOY_CONLINE_H
 #define MOY_CONLINE_H
@@ -35,10 +36,10 @@
 
 #include "moy_platform.h"
 
-// The ring's bytes (configuration): internal RAM, a quarter of it on a board
+// The ring's bytes (configuration): internal RAM, half of it on a board
 // without PSRAM, whose every resident byte is counted.
 #ifdef MOY_HAS_PSRAM
-#define MOY_CONLINE_RING 1024u
+#define MOY_CONLINE_RING 512u
 #else
 #define MOY_CONLINE_RING 256u
 #endif
