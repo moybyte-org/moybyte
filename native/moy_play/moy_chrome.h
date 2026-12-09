@@ -156,6 +156,10 @@ void moy_chrome_toast_arm(const char *head, const char *name, const char *icon, 
 // posting app) over `name` (its summary) on `icon`'s tile until `until_ms`;
 // an `until_ms` of 0 takes it down.
 void moy_chrome_note(const char *head, const char *name, const char *icon, uint32_t until_ms);
+// Whether canvas pixel (x, y) is on the notification banner as last drawn
+// while it is up at `now`: a press there is the console's (moy_play's front
+// gives the frame back for it), which opens the notification.
+bool moy_chrome_note_at(int32_t x, int32_t y, uint32_t now);
 // What is up at `now`, drawn over the run's RGB565 canvas `px` (`w` x `h`,
 // its palette `pal`) in the kernel's look (MOY_UI_LOOK_KERNEL: the theme
 // chrome_inks last handed over): the notice by moy_ui_unlock at the top
