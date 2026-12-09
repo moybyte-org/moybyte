@@ -757,6 +757,9 @@ static void start(svc_t *s) {
         return;
     }
     *(svc_t **)lua_getextraspace(s->L) = s;
+    #ifdef MOYCORE_SVC_GC_PAUSE
+    lua_gc(s->L, LUA_GCINC, MOYCORE_SVC_GC_PAUSE, 0, 0);
+    #endif
     open_names(s->L);
     lua_pushcfunction(s->L, l_open_run);
     if (failed(s, lua_pcall(s->L, 0, 0, 0), "its roles do not open")) {

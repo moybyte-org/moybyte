@@ -164,6 +164,16 @@ enum {
 #define MOYCORE_SVC_BUDGET ((uint32_t)MOYCORE_SVC_BUDGET_KIB * 1024u)
 #endif
 #define MOYCORE_SVC_WHY 96u
+// THE PACE: a state's collector starts its next cycle once its heap has
+// grown this much past what the last one left (lua_gc's LUA_GCINC pause, a
+// percentage; Lua's own is 200). Where a service's state is internal RAM,
+// on a board with no PSRAM, it starts at once, so the state holds about
+// what it uses and one cycle's garbage rather than twice that, and the
+// budget is spent on what the service keeps. Moy Mesh's state on the
+// boards' model (tests/test_code_area.py) holds about half at 100.
+#ifndef MOY_HAS_PSRAM
+#define MOYCORE_SVC_GC_PAUSE 100
+#endif
 
 // A crash's exit status; a kill's is the process table's MOY_PROC_KILLED
 // (moy_proc_exit.h).
