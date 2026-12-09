@@ -442,7 +442,8 @@ int moy_app_holds(const moy_appabi_t *a, uint32_t g, int role);
 // -- the clipboard -----------------------------------------------------------------
 
 // put_text: OK, or BAD for text over MOY_APP_CLIP_MAX bytes, which keeps the
-// old text. text: OK and the length (copied up to cap; with no buffer, the size
+// old text (NOMEM where the clipboard's buffer, made at the first put, could
+// not be). text: OK and the length (copied up to cap; with no buffer, the size
 // alone, counted only when it fails). kind: MOY_CLIP_*. seq:
 // bumped by every put. A grant without the role answers DENIED (kind and seq
 // as negatives).
