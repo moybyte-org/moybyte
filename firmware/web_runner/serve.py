@@ -166,13 +166,18 @@ if "--close-after" in args:
     close_after = float(args[i + 1])
     del args[i:i + 2]
 # A BUSY BOARD, on a timer: `--busy-after N` answers /sync 503 {"error":"busy"}
-# for BUSY_S seconds from N seconds in, as a Zero does a request its one heap
-# has no room for (moy_webhost.py's poll). Not a goodbye: the page asks again.
+# for BUSY_S seconds (`--busy-for S`) from N seconds in, as a Zero does a
+# request its one heap has no room for (moy_live.c, THE REQUESTS). Not a
+# goodbye: the page asks again, and gives a batch up after a run of them.
 BUSY_S = 10.0
 busy_after = None
 if "--busy-after" in args:
     i = args.index("--busy-after")
     busy_after = float(args[i + 1])
+    del args[i:i + 2]
+if "--busy-for" in args:
+    i = args.index("--busy-for")
+    BUSY_S = float(args[i + 1])
     del args[i:i + 2]
 official_dir = None
 if "--official" in args:

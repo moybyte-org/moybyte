@@ -1760,6 +1760,23 @@ def sync_ack(ok):
     return ""
 
 
+def sync_busy(last):
+    """The in-flight batch met a board too busy for it (a 503 that is not
+    its goodbye). Requeued, the watcher that took it shipping less a batch
+    from now on: "1" while its batches can still shrink, "" once they are
+    one op each. `last`: dropped instead (Watch.drop), and how many files it
+    carried."""
+    import moy_sync
+    watchers = _S.get("watchers") or {}
+    w = watchers.get(_S.get("sync_took") or moy_sync.CARTS_ROOT_ID)
+    if w is None:
+        return ""
+    if last:
+        return str(w.drop())
+    w.ack(False)
+    return "1" if w.smaller() else ""
+
+
 def sync_off():
     """The far end has no /sync at all (a static host, an old read-only board):
     stop sweeping for good. One failed probe, then silence -- the standalone

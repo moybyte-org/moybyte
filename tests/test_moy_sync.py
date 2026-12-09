@@ -476,6 +476,57 @@ def test_a_failed_send_requeues_everything_it_carried(tmp_path):
     assert w.take() is None
 
 
+def test_a_board_too_busy_for_a_batch_gets_smaller_ones_down_to_one_op(tmp_path):
+    """A board with no block of its heap for a batch answers it busy: the
+    batch requeues and the ones after it carry less, down to one op each,
+    and everything still arrives whole."""
+    root = _store(tmp_path)
+    w = StoreWatcher(str(root))
+    for i in range(6):
+        (root / "hop.moy" / ("f%d.lua" % i)).write_text(chr(97 + i) * (PART_MAX - 100))
+    big = "x" * (PART_MAX * 3 + 5)
+    (root / "hop.moy" / "big.lua").write_text(big)
+    w.sweep()
+    first = w.take()
+    assert sum(len(o.get("t", "")) for o in first) > PART_MAX
+    sizes = []
+    w.ack(False)
+    while w.smaller():
+        sizes.append(w.budget)
+    assert sizes == [BATCH_BUDGET // 2, BATCH_BUDGET // 4, 1], sizes
+    got, parts = {}, []
+    while True:
+        ops = w.take()
+        if not ops:
+            break
+        assert len([o for o in ops if "t" in o]) <= 1, ops
+        for o in ops:
+            if o.get("part") is not None:
+                parts.append(o["t"])
+            elif "t" in o:
+                got[o["p"]] = o["t"]
+        w.ack(True)
+    assert "".join(parts) == big
+    assert got["hop.moy/f5.lua"] == "f" * (PART_MAX - 100)
+
+
+def test_a_batch_given_up_ships_again_only_once_it_changes(tmp_path):
+    """A batch a board stayed too busy for is dropped, a file it was mid-way
+    through with it: nothing of it replays until it changes again."""
+    root = _store(tmp_path)
+    w = StoreWatcher(str(root))
+    big = root / "hop.moy" / "big.lua"
+    big.write_text("x" * (BATCH_BUDGET + PART_MAX * 2))
+    w.sweep()
+    assert w.take()
+    assert w.drop() == 1                 # mid-way through the big one
+    assert w.take() is None and w.drop() == 0
+    big.write_text("y" * 10)
+    _bump_mtime(big)
+    w.sweep()
+    assert w.take() == [{"p": "hop.moy/big.lua", "t": "y" * 10}]
+
+
 def test_a_big_file_spans_batches_and_survives_a_mid_file_drop(tmp_path):
     root = _store(tmp_path)
     w = StoreWatcher(str(root))
