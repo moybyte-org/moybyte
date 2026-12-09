@@ -954,12 +954,54 @@ def make_system(services=None):
     and the carts still sync."""
     try:
         from moy_webhost import StoreSystem
-        if services is None:
-            return StoreSystem(CARTS_DIR)
-        return StoreSystem(CARTS_DIR, services.rows, services.keys_changed)
+        return StoreSystem(CARTS_DIR, services.rows if services is not None else None,
+                           keys_changed)
     except Exception as exc:             # noqa: BLE001 -- the store serves regardless
         print("ZERO settings: unavailable:", exc)
         return None
+
+
+def keys_changed(keys):
+    """The settings keys a page's batch changed: the services' switches to
+    the services host (zero_svc), SSH's to the server (zero_shell)."""
+    if SERVICES[0] is not None:
+        SERVICES[0].keys_changed(keys)
+    if "ssh" in keys:
+        try:
+            import zero_shell
+        except ImportError:
+            return
+        if zero_shell.switched() and SERVICES[0] is not None and SERVICES[0].refused:
+            # The server's memory comes back only at a boot (zero_shell's
+            # THE FLOOR), and a service refused for it waits: the board
+            # restarts once this batch is answered, and the page reconnects.
+            print("ZERO ssh: off: restarting, so %s can start"
+                  % ", ".join(sorted(SERVICES[0].refused)))
+            RESTART[0] = 1
+
+
+REPORT_MS = 2000                # how often the board's RAM is said again (THE REPORT)
+RESTART = [0]                   # turns until a restart the SSH switch asked for, 0 none
+RESTART_TURNS = 100             # ...about a second: the batch that asked is answered first
+
+
+def report(services, ssh):
+    """The board's RAM as the page's Settings shows it (zero_svc's THE
+    REPORT): the services host's where there is one, else the SSH server's
+    and the free heap alone; None where neither is."""
+    if services is not None:
+        return services.report(ssh)
+    if ssh is None:
+        return None
+    try:
+        import moycore
+        room = moycore.svc_room()
+    except (ImportError, AttributeError):
+        room = None
+    out = {"ram": {"ssh": (ssh[0] + 1023) >> 10}, "no": ["ssh"] if ssh[1] else []}
+    if room is not None:
+        out["free"] = room[0] >> 10
+    return json.dumps(out)
 
 
 def declares_service(m):
@@ -1423,6 +1465,21 @@ def start():
         # after an unattended update wants to see first.
         task.boot_check()
     host.start(ip)
+    # The terminal over SSH (zero_shell): the server where a password is set
+    # and its switch is on, its sessions' hops served by this loop's
+    # `tail()`. Before the services: a system feature the person switched on
+    # comes first, and a service it leaves no room for is refused for memory
+    # and told to the page, whose Settings, Services, is where its person
+    # chooses (owner, 2026-12-09).
+    try:
+        import zero_shell
+        zero_shell.start(CARTS_DIR, name, host, services.rows if services is not None else None)
+        tail = zero_shell.tail
+        if services is not None:
+            services.on_freed = zero_shell.retry
+    except Exception as exc:             # noqa: BLE001 -- the store serves regardless
+        print("ZERO ssh: unavailable:", exc)
+        zero_shell = tail = None
     # The apps' services that start with the board (zero_svc), before the
     # serving line a cable's reader waits for: their windows reach them over
     # the host's live socket.
@@ -1450,15 +1507,18 @@ def start():
         # guarantees: these modules are running from /, not from this build.
         print("ZERO NOTE: pushed copies are SHADOWING the image for:",
               ", ".join(shadowed))
-    # The terminal over SSH (zero_shell): the server where a password is set,
-    # its sessions' hops served by this loop's `tail()`.
-    try:
-        import zero_shell
-        zero_shell.start(CARTS_DIR, name, host)
-        tail = zero_shell.tail
-    except Exception as exc:             # noqa: BLE001 -- the store serves regardless
-        print("ZERO ssh: unavailable:", exc)
-        tail = None
+    import ticks
+    said = [None, ticks._ticks_ms()]
+
+    def tell():
+        # THE REPORT, said to the live socket's page when it changes.
+        if ticks._ticks_diff(ticks._ticks_ms(), said[1]) < REPORT_MS:
+            return
+        said[1] = ticks._ticks_ms()
+        text = report(services, zero_shell.ram() if zero_shell is not None else None)
+        if text is not None and text != said[0] and hasattr(moy_net, "live_report"):
+            said[0] = text
+            moy_net.live_report(text)
 
     def turn():
         # The console boards poll between frames; this board HAS no frames, so
@@ -1472,6 +1532,12 @@ def start():
             improv.poll()
         if tail is not None:
             tail()
+        tell()
+        if RESTART[0]:
+            RESTART[0] += 1
+            if RESTART[0] > RESTART_TURNS:
+                import machine
+                machine.reset()
         if task is not None:
             # THE ROLLBACK CONFIRM, on the only evidence this board has: the
             # host is up and the loop is still going round. `serving` is the

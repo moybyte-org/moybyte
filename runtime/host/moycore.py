@@ -168,6 +168,16 @@ def svc_budget():
     return (budget or None), held.value
 
 
+def svc_room():
+    """THE FLOOR as the board has it, (internal free, floor, a service's
+    COST, FIRST), or None where it sets none: moycore_svc.h's (the host
+    sets none)."""
+    v = [_lb.ctypes.c_uint32() for _ in range(4)]
+    if not _lb.play_lib().moycore_svc_room(*(_lb.ctypes.byref(x) for x in v)):
+        return None
+    return tuple(x.value for x in v)
+
+
 def register(name, fn):
     _run().register(name, fn)
 

@@ -1121,10 +1121,12 @@ def net_defines(board_dir):
 
 
 # board.toml [services]: what the board gives the apps' services that run on
-# it (native/moycore/moycore_svc.h, THE BUDGET). A board without the table
-# sets no budget: its services are held to MOYCORE_SVC_HEAP_MAX each alone.
+# it (native/moycore/moycore_svc.h, THE BUDGET) and the internal RAM it keeps
+# free of them (THE FLOOR). A board without the table sets no budget: its
+# services are held to MOYCORE_SVC_HEAP_MAX each alone.
 SERVICES_PARAMS = {
     "ram_kib": "MOYCORE_SVC_BUDGET_KIB",
+    "floor_kib": "MOYCORE_SVC_FLOOR_KIB",
 }
 
 

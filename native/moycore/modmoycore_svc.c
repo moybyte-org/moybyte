@@ -82,6 +82,10 @@ const struct moy_app_run *moycore_app_run(mp_obj_t o)
 //   svc_budget() -> (budget, held)   the board's budget for every service's
 //                                 state (None where it sets none) and the
 //                                 bytes they hold now (moycore_svc.h, THE BUDGET)
+//   svc_room() -> (free, floor, cost, first) | None   THE FLOOR: the internal
+//                                 heap's free bytes, the floor, a service's
+//                                 COST and FIRST; None where the board sets
+//                                 no floor (moycore_svc.h)
 
 static void svc_check(int rc)
 {
@@ -188,3 +192,17 @@ static mp_obj_t mod_svc_budget(void)
     return mp_obj_new_tuple(2, t);
 }
 MP_DEFINE_CONST_FUN_OBJ_0(modmoycore_svc_budget_obj, mod_svc_budget);
+
+static mp_obj_t mod_svc_room(void)
+{
+    uint32_t v[4];
+    if (!moycore_svc_room(&v[0], &v[1], &v[2], &v[3])) {
+        return mp_const_none;
+    }
+    mp_obj_t t[4];
+    for (int i = 0; i < 4; i++) {
+        t[i] = mp_obj_new_int_from_uint(v[i]);
+    }
+    return mp_obj_new_tuple(4, t);
+}
+MP_DEFINE_CONST_FUN_OBJ_0(modmoycore_svc_room_obj, mod_svc_room);

@@ -499,7 +499,10 @@ stages 1–6 all absent. Its README is the authority; what bites:
   and an installed app's Lua service starts with the board, holds its
   devices and is the service the page's window reaches over the live
   socket's channel 'm'. Their RAM is board.toml's `[services] ram_kib`
-  (moycore_svc.h's THE BUDGET); a service past it runs in the page. The
+  (moycore_svc.h's THE BUDGET), and on the C3 a start (and the SSH server)
+  must leave the page its `floor_kib` (THE FLOOR); one refused says "not
+  enough memory" in the page's Settings, Services, where its person
+  chooses what to turn off, and runs in the page. The
   services host is made only in a boot whose store holds an app that
   declares a service (`zero_host.make_services`; owner, 2026-12-08). The app
   slots grew for the Lua tier (each partition CSV), so the stores shrank: a

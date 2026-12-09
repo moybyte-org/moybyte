@@ -222,6 +222,19 @@ static void *svc_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
     return p;
 }
 
+int moycore_svc_room(uint32_t *free, uint32_t *floor, uint32_t *cost, uint32_t *first) {
+    #if defined(MOYCORE_SVC_FLOOR) && defined(MOY_ON_BOARD)
+    *free = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    *floor = MOYCORE_SVC_FLOOR;
+    *cost = MOYCORE_SVC_COST;
+    *first = MOYCORE_SVC_FIRST;
+    return 1;
+    #else
+    *free = *floor = *cost = *first = 0u;
+    return 0;
+    #endif
+}
+
 uint32_t moycore_svc_budget(uint32_t *held) {
     *held = __atomic_load_n(&s_held, __ATOMIC_RELAXED);
     #ifdef MOYCORE_SVC_BUDGET

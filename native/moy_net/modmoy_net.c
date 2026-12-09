@@ -478,6 +478,16 @@ static mp_obj_t mod_live_serve(mp_obj_t app, mp_obj_t on) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_live_serve_obj, mod_live_serve);
+
+// live_report(text): the board's word on its RAM, said to the page in 'H'
+// when it changes (moy_live_svc_report; device/zero_svc.py's THE REPORT).
+static mp_obj_t mod_live_report(mp_obj_t text) {
+    size_t n;
+    const char *s = mp_obj_str_get_data(text, &n);
+    moy_live_svc_report(s, n);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_live_report_obj, mod_live_report);
 #endif
 #endif
 
@@ -556,6 +566,16 @@ static mp_obj_t mod_live_served(void) {
     return mp_obj_new_str(apps, n);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_live_served_obj, mod_live_served);
+
+#include "moy_live.h"            // MOY_LIVE_REPORT
+// live_report() -> str: the board's report of its RAM, as its 'H' said; ""
+// where it said none or the socket is shut (moy_svc_web.c).
+static mp_obj_t mod_live_report_page(void) {
+    char text[MOY_LIVE_REPORT];
+    size_t n = moy_svc_web_report(text, sizeof text);
+    return mp_obj_new_str(text, n);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_live_report_page_obj, mod_live_report_page);
 
 // live_msgs() -> (apps, up, down, dropped, rows sent, rows taken): the
 // stand-ins open, the apps' messages sent up and taken down, those dropped,
@@ -1354,6 +1374,7 @@ static const mp_rom_map_elem_t moy_net_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_live_mine), MP_ROM_PTR(&mod_live_mine_obj)},
     #ifdef LIVE_SERVE
     {MP_ROM_QSTR(MP_QSTR_live_serve), MP_ROM_PTR(&mod_live_serve_obj)},
+    {MP_ROM_QSTR(MP_QSTR_live_report), MP_ROM_PTR(&mod_live_report_obj)},
     #endif
     #endif
     #if defined(MOY_NET_LIVE_PAGE) && MOY_NET_LIVE_PAGE
@@ -1364,6 +1385,7 @@ static const mp_rom_map_elem_t moy_net_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_live_kinds), MP_ROM_PTR(&mod_live_kinds_obj)},
     {MP_ROM_QSTR(MP_QSTR_live_devs), MP_ROM_PTR(&mod_live_devs_obj)},
     {MP_ROM_QSTR(MP_QSTR_live_served), MP_ROM_PTR(&mod_live_served_obj)},
+    {MP_ROM_QSTR(MP_QSTR_live_report), MP_ROM_PTR(&mod_live_report_page_obj)},
     {MP_ROM_QSTR(MP_QSTR_live_msgs), MP_ROM_PTR(&mod_live_msgs_obj)},
     {MP_ROM_QSTR(MP_QSTR_live_budget), MP_ROM_PTR(&mod_live_budget_obj)},
     #endif

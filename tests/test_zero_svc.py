@@ -78,8 +78,51 @@ def test_a_service_the_budget_cannot_hold_is_refused_with_the_reason(carts, monk
     monkeypatch.setattr(host.svc, "svc_budget", lambda: (1024 << 10, 0))
     assert host.boot() == []
     m = json.load(open(os.path.join(carts, "moymesh.moy", "manifest.json")))
-    assert host.room(zero_svc.need(m)) == ("it needs 4096 KB and this board gives its "
-                                           "services 1024 KB, 1024 KB of it free")
+    assert host.room(zero_svc.need(m)) == ("not enough memory: it needs 4096 KB and this "
+                                           "board gives its services 1024 KB, 1024 KB of it free")
+    assert host.refused == {"moymesh": host.room(zero_svc.need(m))}
+
+
+def test_a_start_that_would_take_the_floor_is_refused_and_tried_again(carts, monkeypatch):
+    """THE FLOOR (moycore_svc.h): a start is charged its COST, the first
+    start's FIRST and the budget's whole room against the internal heap's
+    free bytes, and refused "not enough memory" where the page's floor
+    would not stay free; the refusal is said in THE REPORT, and the service
+    starts once memory comes back (`retry`, the SSH server switched off)."""
+    _install(carts)
+    host = zero_svc.Services(carts)
+    budget, held = host.svc.svc_budget()
+    budget = budget or 40 << 10
+    monkeypatch.setattr(host.svc, "svc_budget", lambda: (budget, 0))
+    room = {"free": 70 << 10}
+    monkeypatch.setattr(host.svc, "svc_room",
+                        lambda: (room["free"], 40 << 10, 12 << 10, 8 << 10), raising=False)
+    assert host.boot() == []
+    why = host.refused["moymesh"]
+    assert why.startswith(zero_svc.NO_MEMORY + ": it would take %d KB of the 70 KB free"
+                          % ((budget + (20 << 10)) >> 10)), why
+    report = json.loads(host.report((29 << 10, False)))
+    assert report == {"ram": {"ssh": 29}, "no": ["moymesh"], "free": 70}
+    assert json.loads(host.report((29 << 10, True)))["no"] == ["moymesh", "ssh"]
+    assert host.retry() == [] and "moymesh" in host.refused
+    room["free"] = budget + (61 << 10)
+    assert host.retry() == ["moymesh"] and host.refused == {}
+    for _ in range(5):
+        host.turn()
+    report = json.loads(host.report())
+    assert report["no"] == [] and report["ram"]["moymesh"] > 12, report
+    host.stop("moymesh")
+
+
+def test_a_refused_service_switched_off_is_not_tried_again(carts, monkeypatch):
+    _install(carts)
+    host = zero_svc.Services(carts)
+    monkeypatch.setattr(host.svc, "svc_room", lambda: (0, 40 << 10, 0, 0), raising=False)
+    assert host.boot() == [] and "moymesh" in host.refused
+    _switch(host, carts, {"moymesh": False})
+    assert host.refused == {}
+    monkeypatch.setattr(host.svc, "svc_room", lambda: (1 << 20, 40 << 10, 0, 0), raising=False)
+    assert host.retry() == [] and host.running == {}
 
 
 def test_scripts_the_heap_cannot_hold_are_refused_and_the_boot_goes_on(carts, monkeypatch):
@@ -369,9 +412,11 @@ def test_a_start_that_ended_for_memory_is_refused_before_it_allocates(carts, mon
     monkeypatch.setattr(again.svc, "svc_start", lambda *a: made.append(a) or start(*a))
     assert again.boot() == [] and made == [], "refused before its state is made"
     m = json.load(open(os.path.join(carts, "hog.moy", "manifest.json")))
-    assert again.room(zero_svc.need(m), asked).startswith("it ran out of memory at its last start")
+    assert again.room(zero_svc.need(m), asked).startswith(
+        "not enough memory: it ran out at its last start")
     monkeypatch.setattr(again.svc, "svc_budget", lambda: (48 << 10, 0))
-    assert again.room(zero_svc.need(m), asked).startswith("it needs %d KB" % ((asked + 1023) >> 10))
+    assert again.room(zero_svc.need(m), asked).startswith(
+        "not enough memory: it needs %d KB" % ((asked + 1023) >> 10))
     assert again.boot() == [] and made == []
     shutil.rmtree(os.path.join(carts, "hog.moy"))
     _hog(carts, version=2)

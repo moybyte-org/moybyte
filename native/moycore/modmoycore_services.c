@@ -22,6 +22,7 @@ static const mp_rom_map_elem_t moycore_svc_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_svc_step),    MP_ROM_PTR(&modmoycore_svc_step_obj) },
     { MP_ROM_QSTR(MP_QSTR_svc_reset),   MP_ROM_PTR(&modmoycore_svc_reset_obj) },
     { MP_ROM_QSTR(MP_QSTR_svc_budget),  MP_ROM_PTR(&modmoycore_svc_budget_obj) },
+    { MP_ROM_QSTR(MP_QSTR_svc_room),    MP_ROM_PTR(&modmoycore_svc_room_obj) },
 };
 static MP_DEFINE_CONST_DICT(moycore_svc_globals, moycore_svc_globals_table);
 

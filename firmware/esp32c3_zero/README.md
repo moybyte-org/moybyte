@@ -74,10 +74,17 @@ chip changes.
   `tests/test_moycore_services.py` holds the part to what this board
   compiles. The service host is the XIAO's (`device/zero_svc.py`), made
   at the start only where an installed app declares a service (an app
-  installed later starts its service at the next boot), and
-  its budget is board.toml's `[services] ram_kib`; a service past it, or
-  one whose scripts the Python heap cannot read, runs in the page
-  instead. A script with the release's signed chunk beside it (`x.luac`
+  installed later starts its service at the next boot). Its Lua states
+  share board.toml's `[services] ram_kib`, and a start must also leave the
+  internal heap its `floor_kib`, what a page needs, once its task and rows
+  and the budget's room are taken (`native/moycore/moycore_svc.h`, THE
+  COST and THE FLOOR); the SSH server is held to the same floor
+  (`device/zero_shell.py`). Moy Mesh fits beside a page, not beside SSH
+  too: one that does not fit is refused "not enough memory", which the
+  page's Settings, Services, shows beside the RAM each takes and the
+  switches its person chooses with (owner, 2026-12-09; `device/zero_svc.py`,
+  THE REPORT). A service refused, or one whose scripts the Python heap
+  cannot read, runs in the page instead. A script with the release's signed chunk beside it (`x.luac`
   for `x.lua`) runs from the store's code area (board.toml's `[store]
   code_kib`; `native/moy_store/code_area.md` section 5): written there at
   its service's first start without passing through the Python heap, with

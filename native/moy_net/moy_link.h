@@ -189,6 +189,8 @@ size_t moy_svc_web_served(char *out, size_t cap);
 // The board's budget for its apps' services, as its 'H' said: 1 and the
 // KiB it gives them and the KiB free, or 0 where it sets none.
 int moy_svc_web_budget(uint32_t *kib, uint32_t *free_kib);
+// The board's report of its RAM, as its 'H' said ("" none): its length.
+size_t moy_svc_web_report(char *out, size_t cap);
 #endif
 
 #if (defined(MOY_NET_LIVE) && MOY_NET_LIVE) || (defined(MOY_NET_LIVE_PAGE) && MOY_NET_LIVE_PAGE)

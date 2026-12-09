@@ -20,6 +20,7 @@ MP_DECLARE_CONST_FUN_OBJ_0(modmoycore_svc_tasks_obj);
 MP_DECLARE_CONST_FUN_OBJ_0(modmoycore_svc_step_obj);
 MP_DECLARE_CONST_FUN_OBJ_0(modmoycore_svc_reset_obj);
 MP_DECLARE_CONST_FUN_OBJ_0(modmoycore_svc_budget_obj);
+MP_DECLARE_CONST_FUN_OBJ_0(modmoycore_svc_room_obj);
 
 // The app's run a launch hands over: the bytes moy_app's `run()` answers (a
 // moy_app_run_t, native/moy_app/moy_app_run.h), read in place for the open

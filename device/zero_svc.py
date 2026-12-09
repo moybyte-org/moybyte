@@ -36,10 +36,25 @@ names (moycore.svc_budget(): every service's state summed, the allocator's
 cap, moycore_svc.h's THE BUDGET). A start is admitted only where what is
 left holds what the service needs (its manifest's `service_kib`, else
 LUA_SVC_NEED, the console's figure for a start, else more where a start
-of it ended for memory: THE NEED); else it is refused with the reason, and
-the app's service runs in the page while a page has it open, as it does on
-a board that runs none. A service that ends (an error, the budget reached)
-is no longer served, and the page runs it there from its next open.
+of it ended for memory: THE NEED), and, on a board with THE FLOOR
+(moycore.svc_room(), the C3), where the internal heap keeps the floor free
+once the start's COST (and the first start's FIRST) and the budget's whole
+room are taken from it (`room`). Else it is refused, "not enough memory"
+(NO_MEMORY, the reason in the log), the refusal kept (`refused`) and told
+to the page (THE REPORT), whose Settings, Services, is where its person
+chooses what to turn off; the app's service runs in the page while a page
+has it open, as it does on a board that runs none. A refused service that
+wants to run is started again when something gives memory back (`retry`:
+the SSH server switched off, another service's end). A service that ends
+(an error, the budget reached) is no longer served, and the page runs it
+there from its next open.
+
+THE REPORT. What the page's Settings, Services, shows of the board's RAM
+(`report`): the internal heap's free KiB, each running service's (its
+state now, its COST), the SSH server's (device/zero_shell.py's `ram`), and
+the services and the server refused for memory, as JSON the store host
+hands the live socket (moy_net.live_report), which says it to the page in
+'H' when it changes.
 
 THE NEED. A service whose state ended for memory ("not enough memory": its
 state asked for more than its cap or the budget left, moycore_svc_info's
@@ -110,6 +125,7 @@ POLICIES = (NEVER, ON_CRASH, ALWAYS)
 RUN_KEY = "service_run"         # the console's ON AND OFF switches
 NEED_KEY = "service_need"       # THE NEED: {app id: [bytes, stamp]}
 WARNING = 4
+NO_MEMORY = "not enough memory"   # a start THE BUDGET or THE FLOOR refused
 
 
 def runtime():
@@ -324,6 +340,8 @@ class Services:
         self.running = {}       # app id -> Service
         self.down = {}          # app id -> its ends in a row (RESTARTS)
         self.pending = {}       # app id -> (ticks_ms due, folder, manifest)
+        self.refused = {}       # app id -> why, refused for memory (THE BUDGET)
+        self.on_freed = None    # called when a service's end gave memory back
         self.seen = self._switches()    # the switches last acted on (ON AND OFF)
 
     @property
@@ -432,17 +450,26 @@ class Services:
     # -- a service's life ----------------------------------------------------------
 
     def room(self, need, asked=0):
-        """Why a service needing `need` bytes does not fit the board's
-        budget, or None; `asked`, what its last start asked for when it
-        ended for memory (THE NEED), which a board with no budget refuses
-        outright: its cap refused it."""
+        """Why a service needing `need` bytes does not fit the board, or
+        None: THE BUDGET's room, then THE FLOOR where the board keeps one;
+        `asked`, what its last start asked for when it ended for memory (THE
+        NEED), which a board with no budget refuses outright: its cap
+        refused it."""
         budget, held = self.svc.svc_budget()
         need = max(need, asked)
         if budget is not None and budget - held < need:
-            return ("it needs %d KB and this board gives its services %d KB, %d KB of it free"
-                    % ((need + 1023) >> 10, budget >> 10, (budget - held) >> 10))
+            return ("%s: it needs %d KB and this board gives its services %d KB, %d KB of it free"
+                    % (NO_MEMORY, (need + 1023) >> 10, budget >> 10, (budget - held) >> 10))
         if budget is None and asked:
-            return "it ran out of memory at its last start, asking for %d KB" % ((asked + 1023) >> 10)
+            return "%s: it ran out at its last start, asking for %d KB" % (NO_MEMORY, (asked + 1023) >> 10)
+        got = self.svc.svc_room() if hasattr(self.svc, "svc_room") else None
+        if got is not None:
+            free, floor, cost, first = got
+            charge = cost + (first if self._app is None else 0) + (
+                budget - held if budget is not None else need)
+            if free - charge < floor:
+                return ("%s: it would take %d KB of the %d KB free, and a page needs %d KB"
+                        % (NO_MEMORY, (charge + 1023) >> 10, free >> 10, floor >> 10))
         return None
 
     def start(self, app_id, folder, m):
@@ -470,8 +497,11 @@ class Services:
                 why = "its scripts do not fit this board's memory"
         if why is not None:
             s.why = why
+            if why.startswith(NO_MEMORY):
+                self.refused[app_id] = why
             _log(ERR, pid, "%s: %s" % (app_id, why))
             return None
+        self.refused.pop(app_id, None)
         roles, kind = moy_app.policy(perms)
         try:
             s.grant = self.app.grant(app_id, roles, kind=kind, ns=app_id, run=True,
@@ -523,10 +553,44 @@ class Services:
                      "until it or this image changes" % (s.app_id, (asked + 1023) >> 10))
                 return
 
+    def retry(self):
+        """Each service refused for memory that still wants to run started
+        again (something gave memory back): the app ids started."""
+        out = []
+        for app_id, folder, m in self.installed():
+            if app_id in self.refused and app_id not in self.running:
+                if not self.wants(m):
+                    self.refused.pop(app_id, None)
+                elif self.start(app_id, folder, m) is not None:
+                    out.append(app_id)
+        return out
+
+    def report(self, ssh=None):
+        """THE REPORT: the board's RAM as the page's Settings shows it, a
+        JSON text. `ssh`: the SSH server's (bytes, refused) where the image
+        carries one (device/zero_shell.py's `ram`)."""
+        got = self.svc.svc_room() if hasattr(self.svc, "svc_room") else None
+        cost = got[2] if got is not None else 0
+        ram = {}
+        for app_id, s in self.running.items():
+            info = self.svc.svc_info(s.h) if s.h else None
+            if info is not None and info[0] != SVC_EXITED:
+                ram[app_id] = (info[2] + cost + 1023) >> 10
+        no = sorted(self.refused)
+        if ssh is not None:
+            ram["ssh"] = (ssh[0] + 1023) >> 10
+            if ssh[1]:
+                no.append("ssh")
+        out = {"ram": ram, "no": no}
+        if got is not None:
+            out["free"] = got[0] >> 10
+        return json.dumps(out)
+
     def stop(self, app_id):
         """App `app_id`'s service told to stop (its `moy_stop`); its end is
         the next turns', and asked for: no restart follows."""
         self.pending.pop(app_id, None)
+        self.refused.pop(app_id, None)
         s = self.running.get(app_id)
         if s is not None and s.h:
             s.asked = True
@@ -638,6 +702,7 @@ class Services:
         self._answer()
         if self.rows.dirty():
             self.rows.flush()
+        ended = False
         for app_id in list(self.running):
             s = self.running[app_id]
             got = self.svc.svc_info(s.h)
@@ -649,6 +714,7 @@ class Services:
                 s.why = got[5] or "exited %d" % code
                 self.svc.svc_reap(s.h)
             s.h = 0
+            ended = True
             del self.running[app_id]
             self._serve(app_id, False)
             self._end(s)
@@ -658,6 +724,10 @@ class Services:
                 self._record_need(s, asked)
             elif not s.asked:
                 self._unasked(s, code)
+        if ended:
+            self.retry()
+            if self.on_freed is not None:
+                self.on_freed()
         if self.pending:
             self._restarts()
 

@@ -134,17 +134,24 @@ scripts are text and do not fit this board's 66 KB Python heap is refused
 with the reason and runs in the page."""
 
 [services]
-# The RAM this board gives the apps' services, every service's Lua state
-# summed (native/moycore/moycore_svc.h, THE BUDGET). Small: there is no
-# PSRAM, and a service's task stack, grant and handles come out of the same
-# internal heap the store host and a page's live socket use (#81 has the
-# numbers). It is a service's start (zero_svc.LUA_SVC_NEED, 40 KB) and a
-# little room for its state: one small service. A service that would not fit
-# is refused with the reason and runs in the page instead (device/zero_svc.py).
-# Moy Mesh's state fits it only with its scripts' images (#81,
-# native/moy_store/code_area.md section 5), and then leaves the internal heap
-# too little for the page, SSH and the store host beside it.
-ram_kib = 48
+# There is no PSRAM: a service's Lua state, its task, its rows and the app
+# ABI's state all come out of the one internal heap the store host, a page's
+# live socket and the SSH server use (native/moycore/moycore_svc.h, THE
+# COST; the figures on #81).
+#
+# floor_kib: what a page needs of that heap, its load and its live socket at
+# their peak, kept free of the services and of SSH (THE FLOOR). A start that
+# would leave less, its Lua state grown to the budget, is refused "not
+# enough memory", and the person chooses in the page's Settings, Services,
+# what to turn off (owner, 2026-12-09): Moy Mesh fits beside a page, Moy
+# Mesh and the SSH server together do not.
+floor_kib = 40
+# ram_kib: every service's Lua state summed (THE BUDGET), one service's start
+# (zero_svc.LUA_SVC_NEED): what is left of the idle heap past the floor, a
+# service's COST and the first start's FIRST. Moy Mesh's state, its scripts'
+# images held in flash (#81, native/moy_store/code_area.md section 5) and
+# its collector paced at once (THE PACE), stays well under it.
+ram_kib = 40
 
 [store]
 # The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
