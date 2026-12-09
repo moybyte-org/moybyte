@@ -347,8 +347,10 @@ Each takes the tables above and an `[installer]` in its board.toml, and:
   panel, the card or the radio has power, and its card's MISO shares a pad
   with the panel's D/C line, which the installer's card and screen must
   hand back and forth as the OS does; the gauge is the same chip's.
-- **The Elecrow P4**: the Guition P4's installer on its own panel reset pin
-  and its 1-bit SDMMC card (a `sdmmc0` row with no `d1`).
+- **The Elecrow P4**: the Guition P4's installer and its rules (the 16 MB
+  P4 table, `net = "hosted"`, the installer's own update of section 5 and the
+  C6 rule of section 2) on its own panel reset pin and its 1-bit SDMMC card
+  (a `sdmmc0` row with no `d1`).
 - **The Waveshare p4**: the code area moves into a `code` partition
   (section 4), which `native/moy_store/code_area.md` and the kernel's area
   lookup must learn, and its UART console (the CH343's line rules) carries
@@ -362,6 +364,12 @@ Each takes the tables above and an `[installer]` in its board.toml, and:
   OS's own ESP-Hosted.
 
 What every board takes from the two that run it:
+
+- **Its installer's update over the air**, with nothing to add: the
+  publisher stages any `moybyte_<board>_installer.bin` its build leaves in
+  `dist/` as the manifest's installer block (section 5).
+- **Its screens checked on the host**: `tools/installer_screens.py` renders
+  every status at the board's geometry once its `[installer]` names a screen.
 
 - **Its store's code area at the cable install.** A one-slot board's cable
   flash makes a store without the area new (`tools/board_flash.py`'s
