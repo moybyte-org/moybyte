@@ -40,39 +40,37 @@
 
 
 /* a measure's source: the next 'n' bytes of the chunk into 'buf'; 0 when read */
-typedef int (*lua_RomRead) (void *ud, void *buf, size_t n);
+typedef int (*lua_RomRead)(void *ud, void *buf, size_t n);
 
 /* a build's sink: 'n' bytes at offset 'off' of the image; 0 when written */
-typedef int (*lua_RomWrite) (void *ud, size_t off, const void *p, size_t n);
+typedef int (*lua_RomWrite)(void *ud, size_t off, const void *p, size_t n);
 
 
 /* The bytes the image of the 'n'-byte chunk read through 'read' takes: 0
 ** for a chunk that can have none (not MOY_LUAC_FIXED, not stripped, bad). */
-LUA_API size_t (lua_romsize) (lua_RomRead read, void *ud, size_t n);
+size_t lua_romsize(lua_RomRead read, void *ud, size_t n);
 
 /* The image of the 'n'-byte chunk at 'chunk' (which stays where it is),
 ** built for address 'at' in 'size' bytes (lua_romsize's) and written
 ** through 'write', its header last: LUA_OK, or an error and the header
 ** unwritten. */
-LUA_API int (lua_rombuild) (const void *chunk, size_t n, const void *at,
-                            size_t size, lua_RomWrite write, void *ud);
+int lua_rombuild(const void *chunk, size_t n, const void *at, size_t size, lua_RomWrite write, void *ud);
 
 /* The size of the image at 'img' where it is one, built for that address by
 ** this VM, whole within 'room' bytes; else 0. */
-LUA_API size_t (lua_romcheck) (const void *img, size_t room);
+size_t lua_romcheck(const void *img, size_t room);
 
 /* A new state holding the images 'rom[0..n)' that lua_romcheck accepted,
 ** each unless its strings collide with an earlier one's (lua_romheld). */
-LUA_API lua_State *(lua_newstaterom) (lua_Alloc f, void *ud,
-                                      const void *const *rom, int n);
+lua_State *lua_newstaterom(lua_Alloc f, void *ud, const void *const *rom, int n);
 
 /* Whether state 'L' holds image 'img'. */
-LUA_API int (lua_romheld) (lua_State *L, const void *img);
+int lua_romheld(lua_State *L, const void *img);
 
 /* Image 'img''s main function pushed, as lua_load pushes a chunk's: LUA_OK,
 ** or an error pushed (LUA_ERRMEM); -1, nothing pushed, for an image the
 ** state does not hold. */
-LUA_API int (lua_loadrom) (lua_State *L, const void *img);
+int lua_loadrom(lua_State *L, const void *img);
 
 
 #if defined(LUA_CORE)

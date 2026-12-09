@@ -167,6 +167,7 @@
       {"py": "LUA", "hand": true},
       {"py": "put_file(kind, key, sig, path)", "hand": true},
       {"py": "chunk(at)", "hand": true},
+      {"py": "image(at)", "hand": true},
       {"py": "compile(src)", "hand": true, "when": "SAVE",
        "doc": "src compiled by this board and saved as an .mpy's bytes (a board built with MOY_CODE_SAVE)"},
       {"py": "build()", "hand": true, "when": "SAVE",

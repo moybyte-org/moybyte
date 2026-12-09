@@ -128,7 +128,7 @@ bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
 // else NONE (the chunk can have none) or STALE (one made by another VM, for
 // another address, or an extent written before images were made: a put of
 // the same chunk makes it again).
-enum { MOY_CODE_IMAGE_STALE = -1, MOY_CODE_IMAGE_NONE = 0, MOY_CODE_IMAGE_OK = 1 };
+enum { MOY_CODE_IMAGE_OK = 0, MOY_CODE_IMAGE_NONE = 1, MOY_CODE_IMAGE_STALE = -1 };
 int moy_code_image(uint32_t at, const void **img);
 
 // The extent at `at` dropped (0), or a negative errno.

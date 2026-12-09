@@ -27,6 +27,10 @@ VENDORED = (
     "moy_net/monocypher/", "moy_media/minimp3", "p4/moy_dsi/vendor",
 )
 
+# Headers of ours inside a carried tree (native/moy_lua/lua/MODIFICATIONS.md
+# item 7): they own the symbols they declare as any header of ours does.
+OWN_IN_VENDORED = ("moy_lua/lua/lrom.h",)
+
 RULES = {
     "probe": re.compile(r'__has_include\s*\(\s*["<]esp_heap_caps\.h'),
     "clock": re.compile(r"\besp_timer_get_time\s*\(|\bclock_gettime\s*\(\s*CLOCK_MONOTONIC"),
@@ -153,10 +157,16 @@ def test_the_platform_has_one_owner_per_decision():
     assert not stale, "allowlist entries with nothing left to allow: %s" % stale
 
 
+def _typedef_name(st):
+    m = re.match(r"^typedef\s[^(]*\(\s*\*\s*(\w+)\s*\)", st) or re.match(r"^typedef\s.*?\b(\w+)$", st)
+    return m.group(1) if m else None
+
+
 def _header_decls():
-    """Every prototype and extern our headers declare, by name: one line each."""
+    """Every prototype, extern and typedef our headers declare, by name: one
+    line each."""
     decls = {}
-    for rel in _ours():
+    for rel in list(_ours()) + list(OWN_IN_VENDORED):
         if not rel.endswith(".h"):
             continue
         code = re.sub(r'extern "C" \{|#if\w* (?:defined\()?__cplusplus\)?\s*\}\s*#endif', "",
@@ -173,7 +183,11 @@ def _header_decls():
                 cur = []
                 m = (re.match(r"^(?:extern\s+)?[\w\s\*]*?\b(\w+)\s*\(", st)
                      or re.match(r"^extern\s[^(]*?\b(\w+)\s*(\[[^\]]*\])?$", st))
-                if m and not st.startswith(("typedef", "static")):
+                if st.startswith("typedef"):
+                    m = _typedef_name(st)
+                    if m:
+                        decls.setdefault(m, {})[os.path.basename(rel)] = st + ";"
+                elif m and not st.startswith("static"):
                     decls.setdefault(m.group(1), {})[os.path.basename(rel)] = st + ";"
             elif depth == 0:
                 cur.append(ch)
@@ -225,8 +239,12 @@ def test_an_optional_symbol_is_declared_by_its_owner():
             header = m.group(1)
             for line in m.group(2).split("\n"):
                 st = " ".join(line.split())
-                name = re.match(r"^(?:extern\s+)?[\w\s\*]*?\b(\w+)\s*[(\[;]", st)
-                own = decls.get(name.group(1), {}).get(header) if name else None
+                if st.startswith("typedef"):
+                    name = _typedef_name(st.rstrip(";"))
+                else:
+                    name = re.match(r"^(?:extern\s+)?[\w\s\*]*?\b(\w+)\s*[(\[;]", st)
+                    name = name.group(1) if name else None
+                own = decls.get(name, {}).get(header) if name else None
                 if own != st:
                     bad.append("%s: %r is not %s's declaration (%r)" % (rel, st, header, own))
     assert not bad, "\n".join(bad)

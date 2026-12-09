@@ -55,8 +55,7 @@ int32_t moy_crypto_ed25519_verify(const void *pub, size_t pn, const void *p, siz
 typedef int (*lua_RomRead)(void *ud, void *buf, size_t n);
 typedef int (*lua_RomWrite)(void *ud, size_t off, const void *p, size_t n);
 size_t lua_romsize(lua_RomRead read, void *ud, size_t n);
-int lua_rombuild(const void *chunk, size_t n, const void *at, size_t size, lua_RomWrite write,
-                 void *ud);
+int lua_rombuild(const void *chunk, size_t n, const void *at, size_t size, lua_RomWrite write, void *ud);
 size_t lua_romcheck(const void *img, size_t room);
 #endif
 #pragma weak lua_romsize
@@ -756,7 +755,8 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mod_chunk_obj, mod_chunk);
 // put of the same chunk makes again.
 static mp_obj_t mod_image(mp_obj_t at) {
     const void *img;
-    return MP_OBJ_NEW_SMALL_INT(moy_code_image((uint32_t)mp_obj_get_int(at), &img));
+    int rc = moy_code_image((uint32_t)mp_obj_get_int(at), &img);
+    return MP_OBJ_NEW_SMALL_INT(rc == MOY_CODE_IMAGE_OK ? 1 : rc == MOY_CODE_IMAGE_NONE ? 0 : -1);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_image_obj, mod_image);
 
