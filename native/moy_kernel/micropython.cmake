@@ -23,12 +23,14 @@
 # The INTERFACE definitions reach every source of the main component
 # (esp32_common.cmake links `usermod` into it), so MICROPY_ESP_IDF_ENTRY renames
 # the port's app_main in ports/esp32/main.c; the link option reaches the
-# executable through the same chain, and wraps the IDF's panic handler.
+# executable through the same chain, and wraps the IDF's panic handler and
+# Python's stdout (the console's lines, moy_conline.c).
 
 add_library(usermod_moy_kernel INTERFACE)
 
 target_sources(usermod_moy_kernel INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_kernel.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_conline.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_recovery_floor.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_wd.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_kmem.c
@@ -78,7 +80,8 @@ target_compile_definitions(usermod_moy_kernel INTERFACE
     MICROPY_ESP_IDF_ENTRY=mp_port_app_main
 )
 
-target_link_options(usermod_moy_kernel INTERFACE "-Wl,--wrap=esp_panic_handler")
+target_link_options(usermod_moy_kernel INTERFACE "-Wl,--wrap=esp_panic_handler"
+    "-Wl,--wrap=mp_hal_stdout_tx_strn")
 
 # The float functions every tier computes alike (README.md, THE FLOAT
 # FUNCTIONS): MicroPython's lib/libm in place of newlib's, a target of its own

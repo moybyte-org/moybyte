@@ -70,6 +70,9 @@ void moy_match_kernel_poll(uint32_t now);
 void moy_tty_tail(void);
 #endif
 #pragma weak moy_tty_tail
+// The console's lines (moy_conline.h): a board's alone.
+void moy_conline_tick(void);
+#pragma weak moy_conline_tick
 #if __has_include("moy_glass_loop.h")
 #include "moy_glass_loop.h"
 #else
@@ -247,6 +250,10 @@ static void b_repaint(void) {
 }
 
 static void b_tail(uint32_t now, bool drew) {
+    // ESP-IDF's lines an open console line held back (moy_conline.h).
+    if (moy_conline_tick != NULL) {
+        moy_conline_tick();
+    }
     if (moy_input_loop_tail != NULL) {
         moy_input_loop_tail();
     }
