@@ -145,6 +145,9 @@ static inline void moy_wasm_footprint(uint64_t memory, uint64_t module_len,
 #define MOY_WASM_SHAPE_XIP 2       // an XIP module run from its file, kept in PSRAM
 #define MOY_WASM_SHAPE_IN_PLACE 3  // an XIP module run in place from the code area
 
+// The shape a session of the module file at `path` loads in (modmoy_wasm.c).
+int moy_wasm_shape_of(const char *path);
+
 // What an XIP module's load holds beside its text: the object data sections
 // the loader maps (Doom's are a few KB: the stack-size table and a constant),
 // held to a sixteenth of the module, which over-counts them.

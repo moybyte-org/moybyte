@@ -294,6 +294,37 @@ def relocation_groups(aot):
     return groups
 
 
+def native_symbols(aot):
+    """The names an XIP module's native symbol list asks the loader for
+    (aot_loader.c's load_native_symbol_section: a custom section, subtype
+    AOT_CUSTOM_SECTION_NATIVE_SYMBOL, a count and that many u16-prefixed
+    strings), each resolved through the same target_sym_map as a text
+    relocation; the constants (f32#, i32#, f64#, i64#) and the padding
+    (__ignore) are not names. Empty for a module that is not XIP."""
+    def u32(o):
+        return struct.unpack_from("<I", aot, o)[0]
+
+    names = []
+    o = 8
+    while o + 8 <= len(aot):
+        o = (o + 3) & ~3
+        kind, size = u32(o), u32(o + 4)
+        body = o + 8
+        if kind == 100 and u32(body) == 1:
+            p = body + 4
+            count = u32(p)
+            p += 4
+            for _ in range(count):
+                p = (p + 1) & ~1
+                n = struct.unpack_from("<H", aot, p)[0]
+                name = aot[p + 2:p + 2 + n].rstrip(b"\0").decode()
+                p += 2 + n
+                if name and not name.startswith(("f32#", "i32#", "f64#", "i64#", "__ignore")):
+                    names.append(name)
+        o = body + size
+    return names
+
+
 # What aot_loader.c's do_text_relocation resolves without the table, on a
 # non-Windows build without static PGO; any other name goes to
 # resolve_target_sym. A data section's relocations resolve to the text alone.
@@ -409,11 +440,16 @@ def test_every_symbol_a_module_calls_resolves_on_its_chip(chip, tmp_path):
     out = str(tmp_path / ("libcalls_%s.aot" % chip))
     wm.build(libcall_wasm(), chip, out, signed=False)
     with open(out, "rb") as f:
-        groups = relocation_groups(f.read())
-    called = {s for syms in groups.values() for s in syms}
-    assert any(s.startswith("__") for s in called), sorted(called)
+        aot = f.read()
+    groups = relocation_groups(aot)
+    natives = native_symbols(aot)
+    called = {s for syms in groups.values() for s in syms} | set(natives)
+    # a relocated module calls the compiler's helpers (__divdi3 and kin); an
+    # XIP one calls the runtime's intrinsics in their place (aot_intrinsic_*)
+    assert any(s.startswith(("__", "aot_intrinsic_")) for s in called), sorted(called)
     reloc = build_config(chip)[0]
-    missing = unresolved(groups, table(chip))
+    names = table(chip)
+    missing = unresolved(groups, names) | {s for s in natives if s not in names}
     assert not missing, (
         "a module compiled for %s calls %s, which %s does not register as "
         "that chip builds it: the load fails with 'resolve symbol ... failed' "
