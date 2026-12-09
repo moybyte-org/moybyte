@@ -97,6 +97,7 @@ def lib():
     c.moy_install_judge.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
                                     ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p,
                                     ctypes.c_char_p, ctypes.c_size_t]
+    c.moy_install_restore.argtypes = [ctypes.c_int, ctypes.c_uint32, ctypes.c_uint32]
     c.moy_install_run.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32,
                                   ctypes.c_char_p, ctypes.c_size_t]
     return c
@@ -105,7 +106,7 @@ def lib():
 # moy_install.h, restated where Python needs them; the tests
 # below fail on any drift.
 CHUNK, SECTOR = 0x10000, 0x1000
-DONE, REFUSED, FAILED = 0, 1, 2
+DONE, REFUSED, FAILED, BAD = 0, 1, 2, 3
 TO_INSTALLER, TO_SLOT = 0, 1
 SLOT_NONE, SLOT_NEW, SLOT_PENDING, SLOT_VALID, SLOT_INVALID, SLOT_ABORTED = range(6)
 BOOT, RETRY, WAIT = 0, 1, 2
@@ -167,6 +168,7 @@ class Console:
         self.violations = []
         self.cut = None
         self.fail = None
+        self.fail_verify = False
         self.progress = []
         self.next_off = 0
 
@@ -225,7 +227,7 @@ class Console:
             return 0
 
         def verify(_c, n):
-            if not self._op("verify"):
+            if not self._op("verify") or self.fail_verify:
                 return -1
             return 0 if bytes(self.slot[:n]) == self.image else -1
 
@@ -455,7 +457,8 @@ def test_a_failure_at_any_operation_leaves_the_installer_to_try_again(lib, strea
         if name == "consume":
             assert rc == DONE                # the OS deletes a copy of its own image
             continue
-        assert rc in (REFUSED, FAILED) and why, (k, name)
+        assert rc in (REFUSED, FAILED, BAD) and why, (k, name)
+        assert (rc == BAD) == (name == "verify"), (k, name)
         _after(lib, con)
 
 
@@ -508,3 +511,30 @@ def test_an_image_that_crashes_at_boot_waits_after_its_retries(lib):
             break
         boots += 1
     assert boots == RETRIES
+
+
+# ---- the previous image (owner, 2026-12-09) ---------------------------------------------
+
+
+@pytest.mark.parametrize("settled,old,restored,want", [
+    (WAIT, 0x1234, 0, 1),            # a slot that failed, a previous image on the card
+    (WAIT, 0x1234, 0x9999, 1),       # another previous image was written back before
+    (WAIT, 0x1234, 0x1234, 0),       # this one was: wait, never a loop
+    (WAIT, 0, 0, 0),                 # no previous image on the card
+    (BOOT, 0x1234, 0, 0),            # the slot boots: nothing to put back
+    (RETRY, 0x1234, 0, 0),           # its retries first
+])
+def test_the_previous_image_is_written_back_once(lib, settled, old, restored, want):
+    assert lib.moy_install_restore(settled, old, restored) == want
+
+
+def test_a_good_image_that_is_no_app_this_slot_boots_is_bad_not_failed(lib):
+    """Bytes that are the manifest's but do not verify (another chip's
+    revision on glass, 2026-12-09) are not taken up again: a FAILED card
+    source was written again every poll, forever."""
+    for stream in (False, True):
+        con = Console(IMAGE, stream=stream)
+        con.fail_verify = True
+        rc, why = run(lib, con, _want())
+        assert rc == BAD and "verify" in why
+        assert con.boot != TO_SLOT

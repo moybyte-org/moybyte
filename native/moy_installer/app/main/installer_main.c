@@ -36,6 +36,7 @@
 #define NET_TRIES 3                  // ... this many times before a working slot boots back
 #define NVS_NS "moy_inst"
 #define NVS_GIVEN "given"
+#define NVS_RESTORED "restored"     // the tag of the previous image last written back
 
 void inst_log(const char *fmt, ...) {
     char line[160];
@@ -91,6 +92,7 @@ typedef struct {
     moy_inst_want_t want;
     uint32_t len;
     bool net;                       // streamed from the network, else the card's
+    bool previous;                  // the card's previous image, written back
 } source_t;
 
 static source_t s_src;
@@ -115,7 +117,7 @@ static void src_consume(void *ctx) {
     if (s_src.net) {
         net_close();
         net_forget();
-    } else {
+    } else if (!s_src.previous) {
         card_consume();
     }
 }
@@ -135,11 +137,11 @@ static int find_card(void) {
     size_t n;
     const char *why = "";
     s_src.name = "card";
-    if (card_find(text, sizeof(text), &n, &s_src.len, &why) != 1) {
-        static const char *said;
-        if (why != said) {
+    if (card_find("new", text, sizeof(text), &n, &s_src.len, &why) != 1) {
+        static char said[48];
+        if (strcmp(why, said) != 0) {
             inst_log("card: %s", why);
-            said = why;
+            snprintf(said, sizeof(said), "%s", why);
         }
         return 0;
     }
@@ -325,12 +327,28 @@ static void op_progress(void *ctx, int stage, int permille) {
     }
 }
 
-// What the boot has: 1 installed (restart into the slot), 0 nothing to do.
-static int run(void) {
-    memset(&s_src, 0, sizeof(s_src));
-    if (find_card() == 0 && find_net() == 0) {
-        return 0;
+static uint32_t restored_get(void) {
+    nvs_handle_t h;
+    uint32_t v = 0;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u32(h, NVS_RESTORED, &v);
+        nvs_close(h);
     }
+    return v;
+}
+
+static void restored_set(uint32_t v) {
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        if (nvs_set_u32(h, NVS_RESTORED, v) == ESP_OK) {
+            nvs_commit(h);
+        }
+        nvs_close(h);
+    }
+}
+
+// The source in s_src installed: 1 (restart into the slot), or 0.
+static int install(void) {
     static uint8_t buf[MOY_INST_CHUNK];
     moy_inst_ops_t o = {
         .slot_size = (uint32_t)s_slot->size,
@@ -348,25 +366,71 @@ static int run(void) {
     if (rc == MOY_INST_DONE) {
         inst_log("installed %s %lu B in %lu ms", s_src.name, (unsigned long)s_src.len,
                  (unsigned long)(ms() - t0));
+        if (!s_src.previous && restored_get() != 0) {
+            restored_set(0);        // a staged install: a later failure may restore again
+        }
         return 1;
     }
-    inst_log("%s %s: %s", rc == MOY_INST_REFUSED ? "refused" : "failed", s_src.name, why);
+    inst_log("%s %s: %s", rc == MOY_INST_FAILED ? "failed" : "refused", s_src.name, why);
     if (s_src.net) {
         net_close();
-        if (rc == MOY_INST_REFUSED) {
+        if (rc != MOY_INST_FAILED) {
             net_forget();
         } else {
             net_trouble("the download did not finish");
         }
     } else {
-        if (rc == MOY_INST_REFUSED) {
+        if (rc != MOY_INST_FAILED && !s_src.previous) {
             s_card_refused = card_tag();
         }
         card_down();                // a card that failed a read is brought up afresh
     }
-    screen_show(rc == MOY_INST_REFUSED ? "The update was refused" : "The update did not install",
+    screen_show(rc == MOY_INST_FAILED ? "The update did not install" : "The update was refused",
                 -1);
     return 0;
+}
+
+// What the boot has: 1 installed (restart into the slot), 0 nothing to do.
+static int run(void) {
+    memset(&s_src, 0, sizeof(s_src));
+    if (find_card() == 0 && find_net() == 0) {
+        return 0;
+    }
+    return install();
+}
+
+// The previous image on the card, where the ladder says wait: 1 when it was
+// written back (restart into the slot), else 0.
+static int restore(int settled) {
+    static char text[MANIFEST_MAX];
+    size_t n;
+    const char *why = "";
+    memset(&s_src, 0, sizeof(s_src));
+    s_src.name = "previous";
+    s_src.previous = true;
+    uint32_t tag = 0;
+    if (card_find("old", text, sizeof(text), &n, &s_src.len, &why) == 1) {
+        tag = 2166136261u;          // FNV-1a over the manifest: the image it names
+        for (size_t i = 0; i < n; i++) {
+            tag = (tag ^ (uint8_t)text[i]) * 16777619u;
+        }
+        tag |= 1u;
+    }
+    if (!moy_install_restore(settled, tag, restored_get())) {
+        return 0;
+    }
+    inst_log("restoring the previous image");
+    screen_show("Putting the previous version back", -1);
+    if (judge(text, n) != 0) {
+        restored_set(tag);          // a refused one is not judged again
+        return 0;
+    }
+    if (install() != 1) {
+        restored_set(tag);
+        return 0;
+    }
+    restored_set(tag);
+    return 1;
 }
 
 static int slot_state(void) {
@@ -400,6 +464,11 @@ static void settle(void) {
                      given);
             esp_restart();
         }
+    }
+    // the network's request first, then the card's previous image
+    if (!(s_net_wanted && s_net_failed < NET_TRIES) && restore(to) == 1) {
+        screen_show("Restarting", 1000);
+        esp_restart();
     }
     if (said != state * 2 + ok && !s_net_wanted) {
         said = state * 2 + ok;
@@ -440,8 +509,9 @@ static void console_wait(uint32_t wait) {
         if (strcmp(line, "shot") == 0) {
             screen_shot();
         } else if (strcmp(line, "state") == 0) {
-            inst_log("state slot=%d image=%s given=%d screen=%s", slot_state(),
-                     slot_verifies() ? "valid" : "invalid", given_get(), s_screen);
+            inst_log("state slot=%d image=%s given=%d restored=%08lx screen=%s", slot_state(),
+                     slot_verifies() ? "valid" : "invalid", given_get(),
+                     (unsigned long)restored_get(), s_screen);
         }
     }
 }

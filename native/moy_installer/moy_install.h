@@ -36,6 +36,15 @@
 // crashes at boot costs MOY_INST_RETRIES more crashes before the wait. A
 // boot the ladder gives to a slot that was not ABORTED (a cable install's
 // first, an image that confirmed itself) starts the count again.
+//
+// THE PREVIOUS IMAGE (moy_install_restore; owner, 2026-12-09): where the
+// ladder says wait and nothing is staged, the installer writes the previous
+// image back from the card (update/old.bin, installed before the image in
+// the slot, with its manifest update/old.json), judged and hashed before the
+// erase as any card install. Once per previous image: the tag of the one
+// written back is kept, so an image that fails after its restore waits for a
+// staged image, the network or a cable, never a loop between two bad ones;
+// a staged install starts that again.
 
 #ifndef MOY_INSTALL_H
 #define MOY_INSTALL_H
@@ -55,6 +64,8 @@ enum {
     MOY_INST_DONE = 0,              // installed: restart into the slot
     MOY_INST_REFUSED = 1,           // refused before anything was touched
     MOY_INST_FAILED = 2,            // failed after: the next boot is the installer's
+    MOY_INST_BAD = 3,               // the manifest's bytes, but no app this slot boots:
+                                    // the source is not taken up again
 };
 
 // The stage a progress call reports.
@@ -76,7 +87,7 @@ typedef struct {
     int (*verify)(void *ctx, uint32_t len);
     // The next boot pointed at MOY_INST_TO_*, and checked: 0, or -1.
     int (*boot)(void *ctx, int to);
-    // The source used up: a card's update/new.bin renamed update/old.bin, a
+    // The source used up: a card's update/new.* renamed update/cur.* (cur.* to old.*), a
     // network install's request forgotten.
     void (*consume)(void *ctx);
     // The ABORTED image's boot count set to zero: 0, or -1. NULL: none kept.
@@ -131,5 +142,10 @@ enum {
 // `*given` the more boots an ABORTED image already had, set to what the port
 // keeps before it acts (the count only changes on BOOT and RETRY).
 int moy_install_settle(int state, int verifies, int *given);
+
+// Whether to write the previous image back: `settled` the ladder's answer,
+// `old_tag` the previous image's tag on the card (0: none), `restored` the
+// tag of the last one written back (0: none).
+int moy_install_restore(int settled, uint32_t old_tag, uint32_t restored);
 
 #endif // MOY_INSTALL_H

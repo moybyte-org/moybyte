@@ -1,7 +1,9 @@
 // The installer's card: native/moy_sd's bring-up on the board's own bus (the
 // OS's, from the board's profile), under ESP-IDF's FatFS with exFAT on. The
 // staged pair is update/new.bin and its manifest update/new.json; an
-// installed image is renamed update/old.bin.
+// installed image and its manifest become update/cur.*, and the one before it
+// update/old.*, the previous image the installer writes back when the slot
+// fails (moy_install.h, THE BOOT LADDER).
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -113,17 +115,21 @@ void card_down(void) {
     moy_sd_card_release();
 }
 
-int card_find(char *manifest, size_t cap, size_t *mn, uint32_t *bin_len, const char **why) {
+int card_find(const char *stem, char *manifest, size_t cap, size_t *mn, uint32_t *bin_len,
+              const char **why) {
     if (card_up(why) != 0) {
         return 0;
     }
-    char p[40];
+    static char said[48];
+    char p[40], name[16];
     FIL f;
     UINT got = 0;
-    path(p, sizeof(p), "new.json");
+    snprintf(name, sizeof(name), "%s.json", stem);
+    path(p, sizeof(p), name);
     FRESULT r = f_open(&f, p, FA_READ);
     if (r != FR_OK) {
-        *why = "no update/new.json";
+        snprintf(said, sizeof(said), "no update/%s", name);
+        *why = said;
         if (r != FR_NO_FILE && r != FR_NO_PATH) {
             card_down();            // not an answer from a card: pulled, or failing
             *why = "the card does not read";
@@ -133,13 +139,15 @@ int card_find(char *manifest, size_t cap, size_t *mn, uint32_t *bin_len, const c
     r = f_read(&f, manifest, cap, &got);
     f_close(&f);
     if (r != FR_OK) {
-        *why = "update/new.json does not read";
+        *why = "a manifest on the card does not read";
         return 0;
     }
     *mn = got;
-    path(p, sizeof(p), "new.bin");
+    snprintf(name, sizeof(name), "%s.bin", stem);
+    path(p, sizeof(p), name);
     if (f_stat(p, &s_info) != FR_OK) {
-        *why = "no update/new.bin";
+        snprintf(said, sizeof(said), "no update/%s", name);
+        *why = said;
         return 0;
     }
     if (s_open) {
@@ -147,7 +155,7 @@ int card_find(char *manifest, size_t cap, size_t *mn, uint32_t *bin_len, const c
         s_open = false;
     }
     if (f_open(&s_bin, p, FA_READ) != FR_OK) {
-        *why = "update/new.bin does not open";
+        *why = "an image on the card does not open";
         return 0;
     }
     s_open = true;
@@ -189,18 +197,27 @@ int card_read(uint32_t off, uint8_t *buf, size_t n) {
     return 0;
 }
 
+// One pair renamed over another: `to`'s files gone first.
+static void pair_move(const char *from, const char *to) {
+    static const char *const ext[] = {".bin", ".json"};
+    for (int i = 0; i < 2; i++) {
+        char a[40], b[40], na[16], nb[16];
+        snprintf(na, sizeof(na), "%s%s", from, ext[i]);
+        snprintf(nb, sizeof(nb), "%s%s", to, ext[i]);
+        path(a, sizeof(a), na);
+        path(b, sizeof(b), nb);
+        f_unlink(b);
+        if (f_rename(a, b) != FR_OK) {
+            f_unlink(a);
+        }
+    }
+}
+
 void card_consume(void) {
-    char nb[40], ob[40], nj[40];
     if (s_open) {
         f_close(&s_bin);
         s_open = false;
     }
-    path(nb, sizeof(nb), "new.bin");
-    path(ob, sizeof(ob), "old.bin");
-    path(nj, sizeof(nj), "new.json");
-    f_unlink(ob);
-    if (f_rename(nb, ob) != FR_OK) {
-        f_unlink(nb);
-    }
-    f_unlink(nj);
+    pair_move("cur", "old");
+    pair_move("new", "cur");
 }

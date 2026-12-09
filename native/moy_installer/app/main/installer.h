@@ -13,14 +13,17 @@
 void inst_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 // ---- the card (installer_card.c) ---------------------------------------------------
-// update/new.json read into `manifest` (`cap` bytes) and update/new.bin's
-// size: 1, or 0 with no card, no folder or no files (`why` says which).
-int card_find(char *manifest, size_t cap, size_t *mn, uint32_t *bin_len, const char **why);
+// update/<stem>.json read into `manifest` (`cap` bytes) and update/<stem>.bin's
+// size, the image open for card_read: 1, or 0 with no card, no folder or no
+// files (`why` says which). `stem`: "new" (staged) or "old" (the previous).
+int card_find(const char *stem, char *manifest, size_t cap, size_t *mn, uint32_t *bin_len,
+              const char **why);
 // A tag for the staged pair, unchanged until a file of it changes: a refusal
 // is not judged again for the same files.
 uint32_t card_tag(void);
 int card_read(uint32_t off, uint8_t *buf, size_t n);
-// update/new.bin renamed update/old.bin, update/new.json removed.
+// The staged pair installed: update/cur.* (the image before) become update/old.*,
+// update/new.* become update/cur.*.
 void card_consume(void);
 // The card let go: the next card_find brings it up again (a card swapped
 // meanwhile included).

@@ -50,11 +50,19 @@ installer's last word). ESP-IDF's FatFS has no exFAT option, so the build
 takes a copy of the component with `FF_FS_EXFAT` on.
 
 A board gains an installer by board.toml's `[installer]`: its `screen`
-(`axs15231b` or `dsi`), its `net` (`native`: the chip's own radio; none
-reads the card alone) and `headroom_floor_kib`, the part of `factory` it
-keeps free (`tools/installer_build.py place` fails the build under it). A
-board without that table builds none. The version string the build gives it
-(`installer_build.speaks`) is what the OS reads to know its sources.
+(`axs15231b` or `dsi`), its `net` (`native`: the chip's own radio;
+`hosted`: a P4's C6 over ESP-Hosted; none reads the card alone) and
+`headroom_floor_kib`, the part of `factory` it keeps free
+(`tools/installer_build.py place` fails the build under it). A board without
+that table builds none. The version string the build gives it
+(`installer_build.speaks`, `moyinst1 card net hosted=2.12.12`) is what the OS
+reads to know its sources and, over ESP-Hosted, the host it carries.
+
+A `hosted` installer builds the OS build's own copies of `esp_hosted` and
+`esp_wifi_remote` (the versions and patches the OS image carries), linked
+into the installer's components (`installer_build.link_hosted`), with the
+component manager off, and takes its SDIO and ESP-Hosted settings from the
+OS's sdkconfig fragments like everything else.
 
 ## The console
 
@@ -88,10 +96,12 @@ Its sources, in order:
 1. **The card**: `update/new.bin` and its manifest `update/new.json`, written
    by the OS after it downloaded and verified them, on the board's own card
    bus (`native/moy_sd`), FAT or exFAT as the OS reads cards. An installed
-   image is renamed `update/old.bin`; the installer never writes it back by
-   itself.
+   pair becomes `update/cur.bin` and `cur.json`, and the pair installed
+   before it `update/old.bin` and `old.json`: the previous image, which the
+   installer writes back when the slot fails (below).
 2. **The network**, when no card holds an update and the board's
-   `[installer] net` names one (the Guition S3's own radio): the OS asked
+   `[installer] net` names one (the Guition S3's own radio, the Guition
+   P4's C6): the OS asked
    for an install (section 2) and the installer joins the saved network and
    fetches the image itself.
 
@@ -107,7 +117,7 @@ held by `tests/test_moy_installer.py` with the run cut after every operation):
    streams), read it back through the flash and hash it against the
    manifest, then `esp_image_verify` the slot.
 4. Only then the next boot points at `ota_0`; the source is consumed (the
-   card's `new.bin` renamed `old.bin` and its `new.json` removed, the network
+   card's `cur.*` renamed `old.*` and its `new.*` renamed `cur.*`, the network
    request forgotten); restart.
 
 A cut anywhere before step 4 boots the installer again (otadata is erased),
@@ -121,10 +131,21 @@ that are not the manifest's are found after the erase, and the boot stays the
 installer's until a download verifies. That is why the OS asks for a network
 install only after it has fetched and judged the manifest itself: a bad offer
 never erases anything.
+Bytes that are the manifest's but no app the slot boots (`esp_image_verify`
+refuses them, `MOY_INST_BAD`) are not taken up again: the card's pair is
+passed over as refused and a network request forgotten, where a FAILED card
+source was once written again every poll.
 
 With nothing to install, the installer looks at `ota_0`: an image that
 verifies and was not `ABORTED` or `INVALID` gets the boot back, an `ABORTED`
-one that verifies gets more boots (section 3), and anything else waits,
+one that verifies gets more boots (section 3), anything else has the card's
+previous image written back once (**owner, 2026-12-09**, closing #111's open
+point: `update/old.bin`, judged by `old.json` and hashed before the erase as
+any card install, after the network's request had its tries; the tag of the
+one written back is kept in NVS, `moy_inst`/`restored`, so an image that
+fails after its restore waits, never a loop between two bad images, and a
+staged install clears it; the screen says "Putting the previous version
+back"), and otherwise waits,
 saying what it needs (a card or a cable) and polling the card.
 
 ## 2. The network install
@@ -156,14 +177,17 @@ forgotten by the OS that boots, and the update screen says the old version
 was kept.
 
 **The C6 on a P4.** A P4's radio is its C6, reached over ESP-Hosted, and the
-OS updates the C6's slave image over the air. An installer that speaks the
-network carries an ESP-Hosted host of its own, so a slave the OS moves to a
-protocol that host does not speak would leave the installer without a
-network. A P4 installer that speaks the network needs a guard on the OS's
-side for it: a C6 update offered only where the installed installer speaks
-that slave's protocol, or the installer updated first. No P4 installer
-speaks the network, so no P4 has the skew; the Guition P4's installer reads
-the card.
+OS updates the C6's slave image over the air. The Guition P4's installer
+carries an ESP-Hosted host of its own, so a slave the OS moved to a protocol
+that host does not speak would leave the installer without a network. Its
+version string names the host's version (`hosted=`), the OS reads its major
+(`moy_ota.h`'s `MOY_INSTALLER_HOSTED`), and the C6 updater offers a radio
+image only where its manifest's `hosted` has that major
+(`device/moy_ota_c6.py`'s `installer_skew`): ESP-Hosted's host and slave
+agree within a major (the 2.12 host runs the Guition's factory 2.3.2 slave).
+A release that moves the major updates the installer first. A C6 just
+brought up over ESP-Hosted lost its first association on glass, so a join
+the network does not answer is made twice.
 
 ### The PSRAM hand-off (decided against, owner, 2026-12-08)
 
@@ -308,5 +332,5 @@ Each takes the tables above and an `[installer]` in its board.toml, and:
   (section 4), which `native/moy_store/code_area.md` and the kernel's area
   lookup must learn, and its UART console (the CH343's line rules) carries
   the installer's lines.
-- **A P4 that installs over the network**: ESP-Hosted's host and
-  `esp_wifi_remote` in the installer, and the C6 guard of section 2.
+- **A P4 that installs over the network**: `net = "hosted"` in its
+  `[installer]`, as the Guition P4's, and the C6 guard of section 2.

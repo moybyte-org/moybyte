@@ -141,7 +141,7 @@ int moy_install_run(const moy_inst_ops_t *o, const moy_inst_want_t *w, uint32_t 
     }
     if (o->verify(o->ctx, w->size) != 0) {
         say(why, cap, "the slot's image does not verify");
-        return MOY_INST_FAILED;
+        return MOY_INST_BAD;
     }
     // 4: the slot boots only now.
     if (o->fresh != NULL && o->fresh(o->ctx) != 0) {
@@ -169,4 +169,8 @@ int moy_install_settle(int state, int verifies, int *given) {
     }
     *given = 0;
     return MOY_SETTLE_BOOT;
+}
+
+int moy_install_restore(int settled, uint32_t old_tag, uint32_t restored) {
+    return settled == MOY_SETTLE_WAIT && old_tag != 0u && old_tag != restored;
 }
