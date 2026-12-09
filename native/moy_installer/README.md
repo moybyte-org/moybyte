@@ -6,7 +6,8 @@ from the network, and boots it. This file is the design (the sources, the
 order of operations, the boot ladder, the tables, the OS's side, what the
 other consoles need; dated 2026-12) and the code's map. The owner's
 decisions are #111's, and so are the measurements (sizes, times, the failure
-runs). The Guition S3 and the Guition P4 run it (2026-12-08).
+runs). The Guition S3 and the Guition P4 run it (2026-12-08), the T-Deck
+and the CoreS3 too (2026-12-09).
 
 ## What is here
 
@@ -21,7 +22,9 @@ runs). The Guition S3 and the Guition P4 run it (2026-12-08).
   card), `installer_net.c` (the network: the OS's request in NVS, its saved
   networks read from the card or its internal LittleFS, the station, the
   stream with its resume), `installer_screen.c` over a panel's `screen_*.c`
-  (the screen). `tools/installer_screens.py OUT_DIR [BOARD ...]` builds
+  (the screen: `screen_axs.c`, `screen_dsi.c`, and `screen_lcd.c` for the
+  SPI handhelds, whose header says how the panel, the card and the T-Deck's
+  radio share one bus), `installer_power.c` (the battery's floor). `tools/installer_screens.py OUT_DIR [BOARD ...]` builds
   `installer_screen.c`'s picture on the host at each board's geometry and
   writes every screen the installer shows as a PNG, failing one whose text
   reaches the glass's edge (`tests/test_installer_screens.py`).
@@ -35,9 +38,13 @@ The installer links the OS's own bodies: `native/moy_net/moy_ota.c` and
 `native/moy_gfx`'s `moy_splash` draws the kernel's boot splash with a status
 line and a track. A panel's facts are the OS's: the Guition S3's AXS15231B
 from `firmware/guition_jc3248w535/native/moy_axs/moy_axs_panel.h`, a P4's
-DSI panel from `native/p4/moy_dsi/moy_dsi_panel.h`. Only the panel's
-bring-up and its present are the installer's own, because the OS's drivers
-are MicroPython modules with a flush engine the installer does not need.
+DSI panel from `native/p4/moy_dsi/moy_dsi_panel.h`, the T-Deck's ST7789 and
+the CoreS3's ILI9342C from `native/moy_lcd/moy_lcd_panel.h`; the CoreS3's
+rails and its gauge are `firmware/m5stack_cores3_se/native/moy_cores3`'s
+plain-C half (`moy_cores3.h`) over the kernel's I2C bus
+(`native/moy_kernel/moy_bus.c`). Only the panel's bring-up and its present
+are the installer's own, because the OS's drivers are MicroPython modules
+with a flush engine the installer does not need.
 
 ## The build
 
@@ -53,11 +60,14 @@ installer's last word). ESP-IDF's FatFS has no exFAT option, so the build
 takes a copy of the component with `FF_FS_EXFAT` on.
 
 A board gains an installer by board.toml's `[installer]`: its `screen`
-(`axs15231b` or `dsi`), its `net` (`native`: the chip's own radio;
-`hosted`: a P4's C6 over ESP-Hosted; none reads the card alone) and
+(`axs15231b`, `dsi`, `st7789` or `ili9342`), its `net` (`native`: the chip's
+own radio; `hosted`: a P4's C6 over ESP-Hosted; none reads the card alone),
 `headroom_floor_kib`, the part of `factory` it keeps free
-(`tools/installer_build.py place` fails the build under it). A board without
-that table builds none. The version string the build gives it
+(`tools/installer_build.py place` fails the build under it), where the board
+has a gauge `battery_floor_mv` (the board.toml says why its number), and
+where its panel needs the board's own rails (`MOY_LCD_BOARD_HOOKS`)
+`board_c`, the C that brings them up. A board without that table builds
+none. The version string the build gives it
 (`installer_build.speaks`, `moyinst1 card net hosted=2.12.12`) is what the OS
 reads to know its sources and, over ESP-Hosted, the host it carries.
 
@@ -103,7 +113,7 @@ Its sources, in order:
    before it `update/old.bin` and `old.json`: the previous image, which the
    installer writes back when the slot fails (below).
 2. **The network**, when no card holds an update and the board's
-   `[installer] net` names one (the Guition S3's own radio, the Guition
+   `[installer] net` names one (the S3 consoles' own radio, the Guition
    P4's C6): the OS asked
    for an install (section 2) and the installer joins the saved network and
    fetches the image itself.
@@ -113,7 +123,10 @@ held by `tests/test_moy_installer.py` with the run cut after every operation):
 
 1. The manifest judged (board, signature), its size inside the slot, the
    battery not low where a board has a gauge; from a card, the staged image's
-   SHA-256 the manifest's, before anything is erased.
+   SHA-256 the manifest's, before anything is erased. A low battery
+   (`MOY_INST_LOW`) refuses nothing: the screen asks for a charger, the
+   slot is not booted back, and the same source is taken up at the next poll
+   once the cell reads above the floor.
 2. The next boot points at `factory` (`esp_ota_set_boot_partition`, which
    for the factory partition erases `otadata`), and is checked to.
 3. Erase the image's span of `ota_0`, write it (from the network as it
@@ -338,32 +351,21 @@ vfs,      data, fat,      0xBA0000, 0x1460000,
 
 Each takes the tables above and an `[installer]` in its board.toml, and:
 
-- **The T-Deck**: its card shares the SPI host with the panel and the LoRa
-  radio, so its installer brings the bus up once for all three, parks the
-  radio's CS and never tears the card down (`.claude/rules/boards.md`'s
-  T-Deck rules), and its screen driver is the ST7789 over that bus; it has
-  a battery gauge for the low-battery refusal (`power_low`).
-- **The CoreS3**: its power chip (the AXP2101) must be brought up before the
-  panel, the card or the radio has power, and its card's MISO shares a pad
-  with the panel's D/C line, which the installer's card and screen must
-  hand back and forth as the OS does; the gauge is the same chip's.
-- **The Elecrow P4**: the Guition P4's installer and its rules (the 16 MB
-  P4 table, `net = "hosted"`, the installer's own update of section 5 and the
+- **The Elecrow P4** (not converted; it was not on the bench when the
+  others were): the Guition P4's installer and its rules (the 16 MB P4
+  table, `net = "hosted"`, the installer's own update of section 5 and the
   C6 rule of section 2) on its own panel reset pin and its 1-bit SDMMC card
-  (a `sdmmc0` row with no `d1`).
-- **The Waveshare p4**: the code area moves into a `code` partition
-  (section 4), which `native/moy_store/code_area.md` and the kernel's area
-  lookup must learn, and its UART console (the CH343's line rules) carries
-  the installer's lines.
-- **A P4 that installs over the network**: `net = "hosted"` in its
-  `[installer]`, as the Guition P4's, and the C6 guard of section 2. The
-  Elecrow's C6 runs Elecrow's factory slave, whose ESP-Hosted version is
-  unread: the guard needs the manifest's `c6.hosted` and that slave's major
-  to agree with the installer's host before its installer may speak the
-  network. The Waveshare's C6 runs this repo's `c6_slave/` image, on the
-  OS's own ESP-Hosted.
+  (a `sdmmc0` row with no `d1`). Its C6 runs Elecrow's factory slave, whose
+  ESP-Hosted version is unread: the guard needs the manifest's `c6.hosted`
+  and that slave's major to agree with the installer's host before its
+  installer may speak the network.
+- **The Waveshare p4** (not converted): the code area moves into a `code`
+  partition (section 4), which `native/moy_store/code_area.md` and the
+  kernel's area lookup must learn, and its UART console (the CH343's line
+  rules) carries the installer's lines. Its C6 runs this repo's
+  `c6_slave/` image, on the OS's own ESP-Hosted.
 
-What every board takes from the two that run it:
+What every board takes from the ones that run it:
 
 - **Its installer's update over the air**, with nothing to add: the
   publisher stages any `moybyte_<board>_installer.bin` its build leaves in
@@ -371,16 +373,18 @@ What every board takes from the two that run it:
 - **Its screens checked on the host**: `tools/installer_screens.py` renders
   every status at the board's geometry once its `[installer]` names a screen.
 
-- **Its store's code area at the cable install.** A one-slot board's cable
-  flash makes a store without the area new (`tools/board_flash.py`'s
-  `arealess`, keyed on `[installer]`), so a T-Deck or a CoreS3 whose store
-  an older image formatted loses its internal store's files at its first
-  one-slot flash, card or none: on the T-Deck, with no card in, every cart.
+- **Its store at the first one-slot cable install.** The table moves the
+  internal store (`vfs`), and a one-slot board's cable flash makes a store
+  without the code area new (`tools/board_flash.py`'s `arealess`, keyed on
+  `[installer]`), so the first one-slot flash formats the internal store:
+  its files go, card or none (with no card in, every cart and the saved
+  networks); a card's store is untouched.
 - **Its card's room.** A card install keeps three images on the card (the
   staged one, `cur` and `old`), about three times the image.
 - **A crash-at-boot test image** is built for the board's chip revision (a
   P4 image needs `CONFIG_ESP32P4_SELECTS_REV_LESS_V3` as the OS's
   fragments set it, or it is `MOY_INST_BAD` on every Guition P4).
-- **A card-less console recovers only over the network**: the T-Deck and
-  the CoreS3 take `net = "native"` (the S3's), and their saved networks are
-  read from the internal LittleFS, which the installer finds as the OS does.
+- **A card-less console recovers only over the network**: every S3
+  console takes `net = "native"`, its saved networks read from the card's
+  store or, with none, the internal LittleFS, which the installer finds as
+  the OS does.

@@ -39,11 +39,10 @@ not in it, and the panel is one C file. Both builds stamped OTA board id
 `tdeck` against a byte-identical partition table, so a payload from either
 installed into the other's inactive slot — which made the migration an OTA
 rather than a cable flash. The build prints the image's headroom; nothing else
-is current. The slots are 6 MiB since 2026-11-17 (the browser console is an
-add-on cart, not in the image), and the 128 KiB coredump
-partition after them (2026-11-09: a panic's ESP-IDF core dump,
-`tools/coredump.py`) came off the vfs, as did the pmem log's partition after it
-(2026-11-18, `native/moy_store/moy_plog.h`); the table's CSV,
+is current. The table is one 8 MiB app slot beside the installer since
+2026-12-09 (#111), with the 128 KiB coredump partition after it (2026-11-09:
+a panic's ESP-IDF core dump, `tools/coredump.py`) and the pmem log's after
+that (2026-11-18, `native/moy_store/moy_plog.h`); the table's CSV,
 `boards/MOYBYTE_TDECK/partitions-moybyte-tdeck.csv`, carries why.
 
 ---

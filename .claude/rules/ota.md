@@ -21,7 +21,8 @@ paths:
   P4 (2026-08-02: real WiFi, on-device signature check, streamed install, boot
   into the new slot, rollback self-heal). **Timings, sizes and rates live in
   #53**, not here.
-  - **The Guition S3 and the Guition P4 are ONE SLOT and the installer**
+  - **The Guition S3, the Guition P4, the T-Deck and the CoreS3 are ONE SLOT
+    and the installer**
     (#111, `native/moy_installer/README.md`): the OS runs
     from `ota_0` and the installer from `factory`. The OS stages an update
     on the card (`moy_ota.h`, THE INSTALLER: `update/new.bin` and its
