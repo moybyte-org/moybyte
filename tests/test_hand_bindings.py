@@ -45,6 +45,9 @@ HAND_WRITTEN = {
                 "answer dicts and tuples",
     "moy_elf": "loads and steps compiled apps whose service rows call back into "
                "Python; host face registered by its file (`registered: false`)",
+    "moy_xip": "runs an in-place C module's entry and main with its s11 and the "
+               "OS table, and answers tuples over its RAM block; every name is "
+               "a `hand` row of its face",
     "moy_wasm": "a run's start, step and service rows call back into Python; "
                 "native/moy_wasm_web registers the web build's moy_wasm over "
                 "the same face",
