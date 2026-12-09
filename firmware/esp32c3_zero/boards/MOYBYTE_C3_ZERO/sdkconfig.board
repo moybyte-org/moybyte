@@ -177,3 +177,8 @@ CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
 # ERROR"): the image fills its one slot, and a driver's OSError keeps its
 # number (MicroPython's check_esp_err), which is what the log and a test read.
 CONFIG_ESP_ERR_TO_NAME_LOOKUP=n
+# An assert keeps its stop and drops its file and expression text: the image
+# stays in its 2.125 MB slot (Moybyte Island's image verbs, which the Lua
+# tier carries whole, took it 896 B over, 2026-12-10), and a C3 crash record
+# names only `ra` with no core dump either way.
+CONFIG_COMPILER_OPTIMIZATION_CHECKS_SILENT=y
