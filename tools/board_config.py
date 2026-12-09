@@ -935,6 +935,10 @@ NATIVE_PARTS = {
     # raster or glass (native/moycore/micropython.cmake, THE SERVICES PART):
     # a board that runs apps' services and no cart (owner, 2026-12-07, #81).
     "moycore": ("services",),
+    # A C module run in place from the code area, without the relocating
+    # loader or the process model (native/moy_elf/micropython.cmake, THE XIP
+    # PART): a board whose slot has no room for them (#81).
+    "moy_elf": ("xip",),
 }
 
 

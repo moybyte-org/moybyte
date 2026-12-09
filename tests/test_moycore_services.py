@@ -59,7 +59,7 @@ def _include_dirs():
 
 
 def test_the_c3_takes_moycore_as_its_services_part():
-    assert board_config.native_parts(C3) == {"moycore": "services"}
+    assert board_config.native_parts(C3)["moycore"] == "services"
     mods = board_config.native_modules(C3)
     assert {"moycore", "moy_lua", "moy_app"} <= set(mods)
     assert not {"moy_gfx", "moy_glass", "moy_ui"} & set(mods), "the services part needs no raster"

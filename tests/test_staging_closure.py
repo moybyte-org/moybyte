@@ -288,6 +288,9 @@ NATIVE["zero"] = NATIVE["zero"] | {"moycore", "moy_lua", "moy_app", "moy_gfx", "
 # The C3 adds the same services over moycore's services part, which needs
 # neither the raster nor the glass (owner, 2026-12-07, #81).
 NATIVE["c3-zero"] = NATIVE["c3-zero"] | {"moycore", "moy_lua", "moy_app"}
+# ...and moy_elf's in-place part: a C module run from the code area, without
+# the relocating loader or the process model (owner, 2026-12-09, #81).
+NATIVE["c3-zero"] = NATIVE["c3-zero"] | {"moy_elf"}
 
 # The Elecrow P4 is the Waveshare's console on a 16 MB flash
 # (firmware/elecrow_crowpanel_p4_10_1/board.toml): the same native modules and

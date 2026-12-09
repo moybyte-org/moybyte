@@ -1,0 +1,10 @@
+{
+  "title": "In Place",
+  "id": "elf.xip",
+  "moybyte": {
+    "type": "command",
+    "permissions": [
+      "full_access"
+    ]
+  }
+}

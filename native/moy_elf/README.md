@@ -18,6 +18,7 @@ decisions the code rests on.
 | `moy_umode.h`, `moy_umode.c`, `moy_umode.S` | the P4s' isolation: the boot PMP layout, the trap side, the windows |
 | `moy_os_check.c` | generated from `os_table.json`'s `u`: each row's argument rule, checked before a U-mode call runs |
 | `modmoy_elf.c` | the boards' binding (`moy_elf`): store file to PSRAM, signature, verdict, relocation |
+| `moy_xip.h`, `moy_xip.c`, `modmoy_xip.c` | a module run in place from the code area (`moy_xip`): its table, its block, its admission into the area; the C3's part, and the unix port's |
 | `elf_loader/` | Espressif's loader, vendored and patched (`UPSTREAM.md`) |
 | `runtime/host/moyhost_elf.c` | the host's loader: a host module through the dynamic loader, under the same C |
 | `runtime/run/elf_run.py` | `ws.runtimes["elf"]` on every tier: commands, services, and a game in the Player |
@@ -165,19 +166,24 @@ toolkit's `ui` rows are deferred for this tier (`"elf": "deferred"`).
 
 ## The C3
 
-The loader builds for an ESP32-C3 (`modmoy_elf.c`'s CHIP `esp32c3`, and
-`tools/elf_cart.py --chip esp32c3` for its modules), and no image takes it:
-the C3 Zero's board.toml denies it, and what taking it would cost (its flash,
-and a module's internal RAM) is measured on #81. With no PSRAM a module is the
-P4's one segment in executable internal SRAM: the link wraps `esp_elf_malloc`
-to ask the heap for `MALLOC_CAP_EXEC`, which answers with the block's
-instruction-bus address, and the module's data is read and written through
-that address too. Its threads' stacks and its mappings are internal RAM. It
-runs unisolated, as on an S3, so a module's fault resets the board. A build
-that stages no `native/moy_app` (the C3 Zero's) serves no app calls: each
-answers ENOSYS (`moy_os.h`'s `MOY_OS_APP`). A module that uses floats does not
-link for the C3: the toolchain's soft-float `libgcc` for rv32imc is not
-position-independent.
+The C3 Zero takes the in-place part alone (board.toml's take `part = "xip"`,
+`micropython.cmake`'s THE XIP PART): `moy_xip.h`'s loader, the native tier's
+admission into the code area and the verdict, without Espressif's loader or
+the process model, which its slot has no room for (#81 has the cost). A C3
+module is built to run in place (`tools/elf_xip.py`, `-ffixed-s11`): its
+text and rodata stay in its code-area extent, run through the instruction
+bus's alias of the store's mapping, and its data, bss and GOT are one block
+of internal RAM taken at its start, which its code reaches through s11.
+`moy_xip.h`'s header is the authority on the register, the block, the table
+and what the path trusts. The extent is committed only when the module's
+signature verifies with no consent (`moy_code_admit_elf`); an unsigned module
+has no way onto a C3. A module started here is bound to `modmoy_xip.c`'s
+table (`write` to 1 and 2, `moy_log`, `__errno`; every other row ENOSYS) and
+runs on the task that calls it, unisolated, as on an S3, so a module's fault
+resets the board. A module that uses floats does not link for the C3: the
+toolchain's soft-float `libgcc` for rv32imc is not position-independent; one
+that calls the toolchain's `qsort` is refused in place (it calls the
+comparator with s11 its own).
 
 ## Isolation (the P4s)
 

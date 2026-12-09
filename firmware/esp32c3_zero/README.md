@@ -53,6 +53,10 @@ chip changes.
   ones, down to one op each, before it gives the batch up and says so
   (`firmware/web_runner/worker.js`, A BOARD TOO BUSY FOR A BATCH). The WiFi/lwIP window set the XIAO takes is left
   out for the same reason (`boards/MOYBYTE_C3_ZERO/sdkconfig.board`).
+- **A C module runs in place.** With no PSRAM to relocate it into, its
+  text stays in its code-area extent and only its data, bss and GOT take
+  internal RAM, at its start (`native/moy_elf/moy_xip.h`); the image takes
+  `moy_elf`'s in-place part alone (`native/moy_elf/README.md`, The C3).
 - **One app slot, no OTA** (owner, 2026-11-17). The table is a factory slot
   and the store (`boards/MOYBYTE_C3_ZERO/partitions-moybyte-c3-zero.csv`).
   The release publishes its manifest as every board's; the board reads it,

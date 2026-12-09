@@ -14,7 +14,9 @@ with the P4's switches (its includes left out), so a call in a branch for
 another chip is not one, and comments are gone. ROUTING, so a grep is right.
 
 The tests at the end hold the other half of a module's text on RISC-V: a
-fence.i between its relocation and its first instruction, on the P4 and the C3."""
+fence.i between its relocation and its first instruction on the P4, and on
+the C3, whose modules run in place, between the I-cache lines dropped over
+the extent and its first instruction."""
 
 import os
 import re
@@ -114,10 +116,11 @@ def test_the_check_sees_an_unlocked_sync_and_a_branch_no_p4_compiles():
 
 # A RISC-V core may run instructions it fetched before a store to them, so a
 # module's text needs a fence.i between its relocation and its first
-# instruction on every RISC-V chip the loader builds for: the P4's is the
-# loader's flush (esp_elf_arch_flush, which esp_elf_relocate calls under
-# LOAD_PSRAM), the C3's is the binding's, after esp_elf_relocate returns.
-C3 = ("CONFIG_IDF_TARGET_ESP32C3=1", "MOY_ON_BOARD=1")
+# instruction: the P4's is the loader's flush (esp_elf_arch_flush, which
+# esp_elf_relocate calls under LOAD_PSRAM). A C3's module runs in place from
+# the code area (native/moy_elf/moy_xip.h): the answer of its execution
+# address drops the I-cache lines over it and then fences.
+C3 = ("CONFIG_IDF_TARGET_ESP32C3=1", "MOY_ON_BOARD=1", "MICROPY_VFS_LFS2=1")
 LOADER = os.path.join(ROOT, "native", "moy_elf")
 
 
@@ -139,12 +142,10 @@ def test_a_p4_module_load_ends_in_a_fence_i():
     assert '"fence.i"' in body[:body.index("return 0;")]
 
 
-def test_a_c3_module_load_has_a_fence_i_before_the_module_runs():
-    # the loader's flush is not the C3's: it has no PSRAM
-    assert "esp_elf_arch_flush" not in chip_text("elf_loader/src/esp_elf.c", C3)
-    binding = chip_text("modmoy_elf.c", C3)
-    at = binding.index("esp_elf_relocate(elf")
-    fence = binding.find('"fence.i"', at)
-    assert fence != -1, "no fence.i after the C3's relocation"
-    assert fence < binding.index("map_module(elf", at), \
-        "the C3's fence.i comes after the module is mapped"
+def test_a_c3_module_in_place_is_fenced_after_its_lines_are_dropped():
+    code = chip_text(os.path.join("..", "moy_store", "moy_code.c"), C3)
+    body = code[code.index("static uintptr_t exec_at("):]
+    body = body[:body.index("return x;")]
+    drop = body.index("esp_cache_msync(")
+    assert "ESP_CACHE_MSYNC_FLAG_TYPE_INST" in body[drop:]
+    assert body.find('"fence.i"', drop) != -1, "no fence.i after the C3's lines are dropped"

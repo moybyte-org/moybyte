@@ -53,8 +53,10 @@ static const uint8_t s_lua_pub[32] = {
 int32_t moy_crypto_ed25519_verify(const void *pub, size_t pn, const void *p, size_t n, const void *sig, size_t gn);
 #endif
 #pragma weak moy_crypto_ed25519_verify
-// The compiled tier's admission (modmoy_wasm.c), where the image has the tier.
+// The compiled tier's admission (modmoy_wasm.c), where the image has the tier,
+// and the native tier's (native/moy_elf/modmoy_xip.c).
 #pragma weak moy_code_admit_aot
+#pragma weak moy_code_admit_elf
 
 // A Lua chunk's image (native/moy_lua/lua/lrom.h): its functions whole in
 // the extent beside the chunk, where the image has the Lua VM.
@@ -471,6 +473,13 @@ static bool admitted_aot(const area_t *a, uint32_t at, size_t n) {
            && moy_code_admit_aot(at_map(a, at) + MOY_CODE_PAYLOAD, n);
 }
 
+// Whether a written C module passes the native tier's admission, read where
+// it lies.
+static bool admitted_elf(const area_t *a, uint32_t at, size_t n) {
+    return moy_code_admit_elf != NULL && n > 0
+           && moy_code_admit_elf(at_map(a, at) + MOY_CODE_PAYLOAD, n);
+}
+
 static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
                    size_t n, const src_t *src, const uint32_t *after, int nafter) {
     if (key_n == 0 || key_n > MOY_CODE_KEY_MAX) {
@@ -530,7 +539,8 @@ static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
         goto out;
     }
     if ((kind == MOY_CODE_KIND_LUA && !signed_ok(&a, at, n))
-        || (kind == MOY_CODE_KIND_AOT && !admitted_aot(&a, at, n))) {
+        || (kind == MOY_CODE_KIND_AOT && !admitted_aot(&a, at, n))
+        || (kind == MOY_CODE_KIND_ELF && !admitted_elf(&a, at, n))) {
         rc = -MOY_EACCES;
         goto out;
     }
@@ -869,14 +879,16 @@ static bool held_python(const uint8_t *p, size_t n) {
     return false;
 }
 
-#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4) \
+    || defined(CONFIG_IDF_TARGET_ESP32C3)
 #include "esp_cache.h"
 #include "esp_mmu_map.h"
 #include "soc/ext_mem_defs.h"
 #endif
 
 // Whether both ends of `x..x+n` resolve to the same flash pages as `d..d+n`.
-#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4) \
+    || defined(CONFIG_IDF_TARGET_ESP32C3)
 static bool same_flash(uintptr_t d, uintptr_t x, size_t n) {
     size_t ends[2] = {0, n - 1};
     for (int k = 0; k < 2; k++) {
@@ -892,23 +904,31 @@ static bool same_flash(uintptr_t d, uintptr_t x, size_t n) {
 }
 #endif
 
-// Where the mapped flash `d..d+n` executes, or 0: on an ESP32-S3 the I-bus
-// alias, its instruction-cache lines dropped; on a P4 the address itself, its
-// lines dropped too when `drop` says (Python's loader drops its own at the
-// assign); a host executes nothing.
+// Where the mapped flash `d..d+n` executes, or 0: on an ESP32-S3 or C3 the
+// I-bus alias (one MMU table serves both buses), its instruction-cache lines
+// dropped; on a P4 the address itself, its lines dropped too when `drop` says
+// (Python's loader drops its own at the assign); a host executes nothing.
 static uintptr_t exec_at(uintptr_t d, size_t n, bool drop) {
     uintptr_t x = 0;
-    #if defined(CONFIG_IDF_TARGET_ESP32S3)
+    #if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32C3)
     (void)drop;
     if (d >= SOC_DRAM0_CACHE_ADDRESS_LOW && d + n <= SOC_DRAM0_CACHE_ADDRESS_HIGH) {
         x = d - SOC_DRAM0_CACHE_ADDRESS_LOW + SOC_IRAM0_CACHE_ADDRESS_LOW;
+        #if defined(CONFIG_IDF_TARGET_ESP32S3)
         const uintptr_t line = CONFIG_ESP32S3_INSTRUCTION_CACHE_LINE_SIZE;
+        #else
+        const uintptr_t line = 32u;
+        #endif
         uintptr_t lo = x & ~(line - 1), hi = (x + n + line - 1) & ~(line - 1);
         if (!same_flash(d, x, n)
             || esp_cache_msync((void *)lo, hi - lo,
                                ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_TYPE_INST) != ESP_OK) {
             x = 0;
         }
+        #if defined(CONFIG_IDF_TARGET_ESP32C3)
+        // a RISC-V core may hold instructions it fetched before the lines went
+        __asm__ volatile ("fence.i" ::: "memory");
+        #endif
     }
     #elif defined(CONFIG_IDF_TARGET_ESP32P4)
     if (same_flash(d, d, n)) {
@@ -942,6 +962,30 @@ bool moy_code_aot(uint32_t at, const uint8_t **p, size_t *n) {
     if (ok) {
         *p = d;
         *n = h->size;
+    }
+    moy_store_unlock();
+    return ok;
+}
+
+bool moy_code_elf(uint32_t at, const uint8_t **p, size_t *n, uintptr_t *exec) {
+    moy_store_lock();
+    area_t a;
+    const moy_code_head_t *h = NULL;
+    if (area_of(&a) && at >= a.lo && at < a.hi && (at % MOY_CODE_SECTOR) == 0) {
+        h = head_at(&a, at);
+    }
+    const uint8_t *d = h != NULL ? at_map(&a, at) + MOY_CODE_PAYLOAD : NULL;
+    bool ok = h != NULL && live(&a, at) && h->kind == MOY_CODE_KIND_ELF && h->size > 0;
+    uintptr_t x = 0;
+    #if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4) \
+    || defined(CONFIG_IDF_TARGET_ESP32C3)
+    ok = ok && (x = exec_at((uintptr_t)d, h->size, true)) != 0;
+    #endif
+    ok = ok && hold(at);
+    if (ok) {
+        *p = d;
+        *n = h->size;
+        *exec = x;
     }
     moy_store_unlock();
     return ok;
@@ -1445,6 +1489,7 @@ static const mp_rom_map_elem_t moy_code_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_PYTHON), MP_ROM_INT(MOY_CODE_KIND_PYTHON)},
     {MP_ROM_QSTR(MP_QSTR_LUA), MP_ROM_INT(MOY_CODE_KIND_LUA)},
     {MP_ROM_QSTR(MP_QSTR_AOT), MP_ROM_INT(MOY_CODE_KIND_AOT)},
+    {MP_ROM_QSTR(MP_QSTR_ELF), MP_ROM_INT(MOY_CODE_KIND_ELF)},
     {MP_ROM_QSTR(MP_QSTR_evict), MP_ROM_PTR(&mod_evict_obj)},
     {MP_ROM_QSTR(MP_QSTR_put_file), MP_ROM_PTR(&mod_put_file_obj)},
     {MP_ROM_QSTR(MP_QSTR_chunk), MP_ROM_PTR(&mod_chunk_obj)},

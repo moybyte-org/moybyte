@@ -377,9 +377,13 @@ why = "No frame loop to profile (the XIAO's reason)."
 module = "moy_wasm"
 why = "No compiled carts run here (the XIAO's reason)."
 
-[[native.shared.deny]]
+[[native.shared.take]]
 module = "moy_elf"
-why = "No native programs run here yet: the loader builds for the C3, and its flash and a module's internal RAM are measured on #81; taking it needs a larger factory slot."
+part = "xip"
+why = """A C module run in place from the code area (native/moy_elf/moy_xip.h, #81):
+this board has no PSRAM to relocate one into, and its slot has no room for the
+relocating loader and the process model (#81 has their cost), so it takes the
+in-place part alone."""
 
 [[native.shared.take]]
 module = "moy_kernel"

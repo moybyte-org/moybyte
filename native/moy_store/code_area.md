@@ -6,8 +6,8 @@ compiled carts' AOT code. One area and one install-time writer serve all
 four; PSRAM loading stays for the dev loop (#73). This document is the design;
 issue 81 holds the measurements and what is open. The Python tier on the
 consoles is built (`native/moy_store/moy_code.h`, `runtime/carts/code_area.py`),
-and so are Lua's extents and the compiled tier's AOT modules (section 5); C
-modules take the same area next.
+and so are Lua's extents, the compiled tier's AOT modules and, on the C3, C
+modules (section 5).
 
 **Decided 2026-12-08 (owner).**
 
@@ -310,8 +310,8 @@ Its children table and its function objects take the heap too. Anything
 else is copied as before: a function the hook refuses, viper and inline
 assembler (they may take rodata, BSS or a relocation at load), a copy read
 into RAM (section 4), a host. Code that needs relocation (a native module
-MicroPython's linker builds from C) would add an install-time relocation into
-the extent, which is the C modules' mechanism.
+MicroPython's linker builds from C) runs from RAM; the C modules' mechanism
+(section 5) is a module built to need none.
 
 **Alignment** is the writer's: the saver gives each native function's
 leading number 0x80 bytes until its code starts 4-byte aligned in the `.mpy`
@@ -321,8 +321,8 @@ file's bytes 4-byte aligned in the image, whose payload starts aligned
 `moy_code.xip()` counts the functions run in place and those copied since the
 boot, and `xip(False)` copies every later load (a measurement's other half).
 
-**What may run there.** The instruction bus fetches only what the one writer
-committed into a Python extent, held until the reset, so the code cannot be
+**What may run there.** Python's loader is answered only for what the one
+writer committed into a Python extent, held until the reset, so the code cannot be
 rewritten under a function that still points at it (section 2). A saved copy
 runs only on the firmware whose tag it carries (above). Python is sealed by
 nothing (`docs/os_2026-11.md` §4): a program that can call `moy_code.put`
@@ -423,12 +423,21 @@ costs. A host has no area and runs no compiled Python cart.
   script without one, or one the image's key refuses, is read as its text.
   An image is built with a key by `$MOYBYTE_CODE_LUA_PUB`
   (`tools/board_config.py`).
-- **C modules** (`moy_elf`): relocated once at install against the
-  extent's execution address (on the S3 the I-bus alias of the store's
-  mapping, as section 3 runs Python's machine code; on a P4 the mapping
-  itself), and the module stopped before its extent is dropped (the pin).
-  The install-time relocation is theirs alone, and a linked native module's
-  if one ever runs in place.
+- **C modules** (`moy_elf`; owner, 2026-12-09): an extent of kind
+  `MOY_CODE_KIND_ELF` holds one signed module file whole, committed only when
+  the native tier's admission passes it where it was written
+  (`moy_code_admit_elf`: the signature with no consent, the loader's verdict,
+  the module's in-place table). The module is POSITION-INDEPENDENT rather
+  than relocated at install: its text and rodata are never rewritten on the
+  board, and its data, bss and GOT are RAM taken at its start, so an idle
+  module holds no RAM. Its code reaches that RAM through s11 (the SDK's build
+  rewrites every reference to data, `tools/elf_xip.py`), and `moy_code_elf`
+  answers the extent where it lies, held until the reset, with the address
+  it executes at (the I-bus alias on a C3 or S3, as above). `moy_xip.h` is
+  the authority. The C3 runs it first (riscv32; `native/moy_elf/README.md`,
+  The C3); the S3's Xtensa reaches every address through a literal pool in
+  its text, which no register replaces (issue 81 has the toolchain's census),
+  and a P4 would add U-mode's execute on the extent.
 - **AOT** (WAMR XIP, #46; owner, 2026-12-04 and 2026-12-09): an extent of
   kind `MOY_CODE_KIND_AOT` holds one compiled cart's module file whole, its
   signature trailer included, filed under its folder and file name
@@ -466,7 +475,7 @@ costs. A host has no area and runs no compiled Python cart.
   text.
 - **The C3 Zero** keeps an area of `code_kib = 256` in its 1,856 KiB store,
   160 KiB of it the floor (its board.toml says why), which holds its
-  services' Lua chunks alone: it runs no Python cart, so it builds no
+  services' Lua chunks and its C modules: it runs no Python cart, so it builds no
   `MICROPY_VFS_ROM`. The floor holds Moy Mesh's two scripts with their
   images and an update of them (`tests/test_code_area.py`). The area took no
   change to its table.
