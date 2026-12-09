@@ -317,6 +317,7 @@ typedef struct {
     int permille;
     const char *status;
     size_t n;
+    int anchored;
 } splash_t;
 
 // The status broken into lines at each newline and, where a line is wider
@@ -375,14 +376,18 @@ static void splash_paint(moy_scr_t *s, const void *ctx) {
     int cap = moy_scr_cap(MOY_SCR_BOLD, fw);
     int gap = n / 4;
     int block = n + gap + cap;
-    if (a->permille >= 0) {
-        block += desk ? 34 : 22;
+    int bar = desk ? 34 : 22;       // the track's room under the wordmark
+    int first = desk ? 30 : 20;     // the first status line's under that
+    if (a->permille >= 0 || a->anchored) {
+        block += bar;
     }
     int step = desk ? 24 : 16;
     size_t at[SPLASH_LINES], len[SPLASH_LINES];
     int lines = a->n > 0 ? splash_lines(a->status, a->n, fm, W - W / 10, at, len) : 0;
-    if (lines > 0) {
-        block += (desk ? 30 : 20) + (lines - 1) * step;
+    if (a->anchored) {
+        block += first + (SPLASH_LINES - 1) * step;
+    } else if (lines > 0) {
+        block += first + (lines - 1) * step;
     }
     int top = (H - block) / 2;
     moy_scr_fill(s, 0, 0, W, H, pal[MOY_SPLASH_BG]);
@@ -409,9 +414,11 @@ static void splash_paint(moy_scr_t *s, const void *ctx) {
                           pal[MOY_SPLASH_VALUE]);
         }
         y += th;
+    } else if (a->anchored) {
+        y += bar;
     }
     for (int i = 0; i < lines; i++) {
-        y += i == 0 ? (desk ? 30 : 20) : step;
+        y += i == 0 ? first : step;
         const char *t = a->status + at[i];
         int sw = moy_scr_width(MOY_SCR_SANS, fm, t, len[i]);
         moy_scr_text(s, MOY_SCR_SANS, fm, (W - sw) / 2, y, t, len[i], pal[MOY_SPLASH_DIM]);
@@ -419,7 +426,13 @@ static void splash_paint(moy_scr_t *s, const void *ctx) {
 }
 
 int moy_splash(moy_scr_t *s, const uint16_t *pal, int permille, const char *status, size_t n) {
-    splash_t a = {pal != NULL ? pal : moy_splash_day, permille, status, status ? n : 0};
+    splash_t a = {pal != NULL ? pal : moy_splash_day, permille, status, status ? n : 0, 0};
+    return moy_scr_draw(s, splash_paint, &a);
+}
+
+int moy_splash_anchored(moy_scr_t *s, const uint16_t *pal, int permille, const char *status,
+                        size_t n) {
+    splash_t a = {pal != NULL ? pal : moy_splash_day, permille, status, status ? n : 0, 1};
     return moy_scr_draw(s, splash_paint, &a);
 }
 

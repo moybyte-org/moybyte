@@ -92,6 +92,20 @@ def test_a_long_status_breaks_onto_lines():
     assert not fails and not scr.clipped(rows)
 
 
+@pytest.mark.parametrize("board", scr.with_screen() + ["tdeck", "cores3"])
+def test_the_picture_stands_still_between_screens(board):
+    """Moy and the wordmark sit on the same rows on every screen of a board,
+    with the track or without, on one status line or three: the picture
+    never jumps as the installer moves from one state to the next."""
+    geom = scr.geometry(board)
+    lib = _lib(geom)
+    bare, _ = scr.render(lib, geom, "", -1)
+    last = _ink_rows(bare)[-1]           # the wordmark's lowest row
+    for status, permille in scr.statuses():
+        rows, _ = scr.render(lib, geom, scr.line(lib, status), permille)
+        assert rows[:last + 1] == bare[:last + 1], (status, permille)
+
+
 def test_the_tool_writes_a_png_a_screen(tmp_path):
     if scr.library(scr.geometry("tdeck")) is None:
         pytest.skip("no C compiler")

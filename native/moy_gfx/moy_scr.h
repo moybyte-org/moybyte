@@ -101,6 +101,12 @@ enum { MOY_SPLASH_BG, MOY_SPLASH_INK, MOY_SPLASH_DIM, MOY_SPLASH_VALUE, MOY_SPLA
 extern const uint16_t moy_splash_day[MOY_SPLASH_PAL];
 
 int moy_splash(moy_scr_t *s, const uint16_t *pal, int permille, const char *status, size_t n);
+// The splash for a screen whose status and track change under it (the
+// installer's): Moy and the wordmark stand where they stand with the track
+// and three status lines, so neither moves between states; the track has its
+// room whether it is drawn or not, and the status lines start under it.
+int moy_splash_anchored(moy_scr_t *s, const uint16_t *pal, int permille, const char *status,
+                        size_t n);
 
 // The splash into the (x0, y0) w x h window of an unturned buffer `stride`
 // pixels a row, `cap` pixels long: the canvas's (moy_gfx.splash). The

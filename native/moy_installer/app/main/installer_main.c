@@ -470,8 +470,9 @@ static void settle(void) {
     }
     if (said != state * 2 + ok && !s_net_wanted) {
         said = state * 2 + ok;
-        inst_log("waiting: slot state=%d image=%s given=%d", state, ok ? "valid" : "invalid", given);
-        screen_show("Needs a card with update/new.bin, or a cable", -1);
+        inst_log("waiting: slot state=%d image=%s given=%d (a card's update/new.bin or a cable)",
+                 state, ok ? "valid" : "invalid", given);
+        screen_show("Insert a card with the update, or use a cable", -1);
     }
 }
 

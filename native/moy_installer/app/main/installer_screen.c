@@ -1,7 +1,8 @@
 // The installer's screen: the kernel's boot splash (native/moy_gfx's
 // moy_splash, the picture the console boots to) with a status line and a
-// track, drawn into the panel's framebuffer at the geometry the board gives
-// the kernel's screens (MOY_KERNEL_PANEL_W, _H, _ROT, _SWAP).
+// track, Moy and the wordmark standing where every state draws them
+// (moy_splash_anchored), drawn into the panel's framebuffer at the geometry
+// the board gives the kernel's screens (MOY_KERNEL_PANEL_W, _H, _ROT, _SWAP).
 //
 // The picture (screen_draw) and the status lines (screen_trouble) are
 // portable C: tools/installer_screens.py builds this file on the host with
@@ -42,7 +43,7 @@ int screen_draw(uint16_t *fb, uint16_t *band, void *scratch, const char *status,
     }
     s.scratch = scratch;
     s.scratch_n = SCRATCH;
-    return moy_splash(&s, moy_splash_day, permille, status, strlen(status));
+    return moy_splash_anchored(&s, moy_splash_day, permille, status, strlen(status));
 }
 
 // The status line for a network that cannot be reached: what happened, and
