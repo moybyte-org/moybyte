@@ -48,7 +48,10 @@ chip changes.
   webhost reads an upload longer than its kept head into a buffer of its
   own, up to `MOY_HTTP_REQ_MAX`, and gives it back when the request ends
   (`native/moy_net/moy_webhost.c`, `HEAD_CAP`), so the room is there between
-  requests rather than held. The WiFi/lwIP window set the XIAO takes is left
+  requests rather than held. Where no block holds a batch (a service
+  running beside it) the board answers it busy, and the page sends smaller
+  ones, down to one op each, before it gives the batch up and says so
+  (`firmware/web_runner/worker.js`, A BOARD TOO BUSY FOR A BATCH). The WiFi/lwIP window set the XIAO takes is left
   out for the same reason (`boards/MOYBYTE_C3_ZERO/sdkconfig.board`).
 - **One app slot, no OTA** (owner, 2026-11-17). The table is a factory slot
   and the store (`boards/MOYBYTE_C3_ZERO/partitions-moybyte-c3-zero.csv`).
