@@ -873,6 +873,23 @@ def test_the_console_signs_in_and_syncs_a_cart(zero, mirror, tmp_path):
 # -- the claim: setup's password ----------------------------------------------------------
 
 
+# Whether the board's SSH server serves, and whether it was refused for
+# memory (device/zero_shell.py: THE SWITCH, THE FLOOR).
+SSH_STATE = ("(lambda z, s: (bool(s.status() and s.status()[0]), z._state['refused']))"
+             "(__import__('zero_shell'), __import__('ssh_service'))")
+
+
+def _needs_ssh(z):
+    """Skips a test of the board's shell (SSH, or the page's Terminal, a
+    face of the same server) where its person switched SSH off in the page's
+    Settings, Services, or it was refused for memory beside a service. Its
+    password is set (`_needs_password`)."""
+    serving, refused = z.peek(SSH_STATE)
+    if not serving:
+        pytest.skip("SSH is off on this board (%s)"
+                    % ("refused: not enough memory" if refused else "switched off"))
+
+
 def _ssh_banner(z, timeout=3.0):
     """The SSH server's first line at the board's port 22, or None when
     nothing answers there."""
@@ -920,6 +937,8 @@ def test_a_claim_sets_the_password_and_ssh_answers_at_once(zero, mirror, tmp_pat
     loading the page again, and the SSH server answers at once, with no
     reboot. The steps' times are the setup's: the page to its prompt, then
     from the submit the claim, the pairing and the console live."""
+    if zero.password:
+        _needs_ssh(zero)
     pw = zero.password or _bench_password()
     with zero.repl() as r:
         r.remove(STORE + "/system/password")
@@ -1328,6 +1347,7 @@ def test_the_page_s_terminal_runs_the_board_s_shell(zero, mirror, tmp_path):
     socket's terminal channel: native/moy_tty/moy_tty_live.c), and the
     board's internal RAM is read while the page holds it open."""
     _needs_password(zero)
+    _needs_ssh(zero)
     shell = "ln => /\\$\\s*$/.test(ln)"
     steps = sign_in(zero) + [
         {"waitFor": "window.__moyState().then(function (s) { return !!(s.term && "
@@ -1449,6 +1469,7 @@ def test_the_fast_console_runs_through_the_secure_door(zero, mirror, tmp_path):
     pack comes from this machine's http mirror, which headless Chrome fetches
     from an https page and Safari would not (the C3 README)."""
     _needs_password(zero)
+    _needs_ssh(zero)
     zero.restart()
     before = zero.look()["idf"]
     if not _door_open(zero):
@@ -1734,6 +1755,8 @@ def ssh(zero, tmp_path_factory):
     """The board's shell over SSH with the suite's password; the bench
     folder made empty for each test and removed after it (`_bench`)."""
     _needs_password(zero)
+    if not (_ssh_banner(zero) or "").startswith("SSH-2.0"):
+        _needs_ssh(zero)
     assert (_ssh_banner(zero) or "").startswith("SSH-2.0"), \
         "SSH does not answer a board with a password"
     return Z.Ssh(_host(zero), zero.password, str(tmp_path_factory.mktemp("ssh")))
@@ -3408,7 +3431,6 @@ def test_zy_the_suite_keeps_the_board_s_ram(zero):
     looks = [(t, n, k) for t, n, k in zero.trace if k is not None]
     assert looks and looks[0][0] == "the start", "no look at the start: %s" % [
         t for t, _n, _k in zero.trace]
-    start = looks[0][2]
     for t, n, k in looks:
         print("%s after %s (resets %d): python free %d, largest run %d; internal free %d, "
               "largest %d, low-water %d" % ((zero.name, t, n) + k["py"] + k["idf"]))
@@ -3416,9 +3438,12 @@ def test_zy_the_suite_keeps_the_board_s_ram(zero):
     for t, n, k in looks:
         stretches.setdefault(n, []).append((t, k))
     for n, run in sorted(stretches.items()):
+        # A stretch's modules are its boot's: a reset into a store holding an
+        # app with a service makes the services host's at that boot (THE
+        # HEAP'S SHAPE), which the suite's start, with none, did not.
         first = run[0][1]
         for t, k in run:
-            new = sorted(set(k["modules"]) - set(start["modules"]))
+            new = sorted(set(k["modules"]) - set(first["modules"]))
             assert not new, "after %s the board holds %s: a module made for good " \
                 "mid-session" % (t, new)
             if not k["py_one"]:
