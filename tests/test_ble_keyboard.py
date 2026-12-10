@@ -643,47 +643,116 @@ def _boot_mouse(table, m):
     assert m.state == "ready" and m.protocol == "boot"
 
 
-def test_a_long_services_boot_mouse_cccd_is_found_past_its_other_attributes():
-    """Find Information over the HID service names every attribute in it --
-    declarations and values as well as descriptors. A mouse whose service
-    holds several Reports before its Boot Mouse Input (the Orochi V2's
-    shape) puts its CCCD past the descriptor table's size: only CCCDs and
-    Report References are kept, so it is still found and subscribed."""
-    table, stack, m = _machine(cart=False)
+# The Razer Orochi V2's Report Map (Report Map value 51), as the Waveshare P4
+# read it (2026-12-08). Report ID 1 is the mouse: six buttons, two constant
+# bits, two vendor bytes (an 8-bit copy of the motion, clamped at +-127), the
+# wheel, then X and Y as signed 16-bit. IDs 2-6 are consumer, system control,
+# two vendor and a keyboard report.
+OROCHI_MAP = bytes.fromhex(
+    "05010902a10185010901a100050919012906150025017501950681020600ff75"
+    "01950281030940750895021581257f8102050109381581257f75089501810609"
+    "30093116008026ff7f751095028106c0c0050c0901a101850219002a3c021500"
+    "263c02950175108100950575088101c005010980a10185031981298315002501"
+    "75019503810295058101750795088101c005010900a10185040903150026ff00"
+    "350046ff00750895088100c005010900a10185050903150026ff00350046ff00"
+    "750895088100c005010906a1018506050719e029e71500250175019508810205"
+    "0719002aff00150026ff00750895068100c0")
+
+
+def _orochi(m, attrs_out=None):
+    """The Orochi V2's HID service (#5): Protocol Mode 25, six Reports at
+    27..47 (CCCD +1, Report Reference +2), the Report Map 51, the Boot Mouse
+    Input 53 (CCCD 54), HID Information 56, HID Control Point 58. Find
+    Information names every attribute in it, declarations and values too."""
     _pick(m)
     m.connected(5, ADDR)
-    m.on_svc(5, 1, 60, mi.HID_SERVICE)
+    m.on_svc(5, 23, 58, mi.HID_SERVICE)
     m.on_svc_done(5, 0)
-    decl, ref, info = 0x2803, 0x2908, 0x2A4A
-    m.on_chr(5, 2, 3, 0x06, mi.HID_PROTOCOL)
-    attrs = [(2, decl), (3, mi.HID_PROTOCOL)]
-    h = 4
-    for _ in range(6):                            # six input Reports
-        m.on_chr(5, h, h + 1, mi.HID_NOTIFY, mi.HID_REPORT)
+    decl, ref = 0x2803, 0x2908
+    m.on_chr(5, 24, 25, 0x06, mi.HID_PROTOCOL)
+    attrs = [(24, decl), (25, mi.HID_PROTOCOL)]
+    for h in range(26, 50, 4):
+        m.on_chr(5, h, h + 1, 0x1A, mi.HID_REPORT)
         attrs += [(h, decl), (h + 1, mi.HID_REPORT), (h + 2, mi.HID_CCCD), (h + 3, ref)]
-        h += 4
-    m.on_chr(5, h, h + 1, 0x02, 0x2A4B)           # the Report Map
-    attrs += [(h, decl), (h + 1, 0x2A4B)]
-    h += 2
-    m.on_chr(5, h, h + 1, mi.HID_NOTIFY, mi.HID_BOOT_MOUSE)
-    attrs += [(h, decl), (h + 1, mi.HID_BOOT_MOUSE), (h + 2, mi.HID_CCCD)]
-    boot_val, boot_cccd = h + 1, h + 2
-    h += 3
-    m.on_chr(5, h, h + 1, 0x02, info)
-    attrs += [(h, decl), (h + 1, info)]
+    m.on_chr(5, 50, 51, 0x02, 0x2A4B)
+    m.on_chr(5, 52, 53, 0x1A, mi.HID_BOOT_MOUSE)
+    m.on_chr(5, 55, 56, 0x02, 0x2A4A)
+    m.on_chr(5, 57, 58, 0x04, 0x2A4C)
+    attrs += [(50, decl), (51, 0x2A4B), (52, decl), (53, mi.HID_BOOT_MOUSE), (54, mi.HID_CCCD),
+              (55, decl), (56, 0x2A4A), (57, decl), (58, 0x2A4C)]
     m.on_chr_done(5, 0)
-    assert len(attrs) > 24 and attrs.index((boot_cccd, mi.HID_CCCD)) >= 24
     for handle, uuid in attrs[2:]:
         m.on_dsc(5, handle, uuid)
     m.on_dsc_done(5, 0)
-    assert m.protocol == "boot" and m.error is None
-    assert ("write", 5, boot_cccd, b"\x01\x00", True) in stack.calls
-    m.on_write_done(5, boot_cccd, 0)
+    return attrs
+
+
+def _cccd_writes(stack):
+    return [c[2] for c in stack.calls if c[0] == "write" and c[3] == b"\x01\x00"]
+
+
+def test_a_mouse_alone_with_a_map_is_read_in_report_protocol_through_it():
+    """#5: the Orochi V2 notifies its Reports alone, never its Boot Mouse
+    Input, Protocol Mode written or not (a capture on the Waveshare P4,
+    2026-12-10). A mouse alone with a map stays in Report protocol, its
+    Reports subscribed, and its motion, buttons and wheel come through the
+    map -- X and Y the map's 16-bit fields, not the clamped vendor bytes."""
+    table, stack, m = _machine(cart=False)
+    stack.read = lambda conn, handle: stack._rec("read", conn, handle)
+    _orochi(m)
+    assert m.protocol == "report" and m.error is None
+    assert not [c for c in stack.calls if c[0] == "write" and c[2] == 25]   # no Protocol Mode
+    assert _cccd_writes(stack) == [28]
+    for cccd in (28, 32, 36, 40, 44, 48):
+        m.on_write_done(5, cccd, 0)
+    assert _cccd_writes(stack) == [28, 32, 36, 40, 44, 48]                 # not the boot 54
     m.on_enc_change(5, True, True)
     assert m.state == "ready"
     p = mi.Pointer(320, 240)
+    p.place(160, 120)
+    m.notify(5, 27, bytes.fromhex("00ba0800baff0800"))
+    assert not m.apply_mouse(p)                   # before its map, a report is nothing
+    m.read_done(5, 51, OROCHI_MAP)
+    for ref, rid in zip(range(29, 50, 4), range(1, 7)):
+        m.read_done(5, ref, bytes((rid, 1)))      # each Report's ID, input
+    m.notify(5, 27, bytes.fromhex("00ba0800baff0800"))      # X -70, Y +8
+    assert m.apply_mouse(p)
+    table.begin_frame()
+    assert (p.x, p.y) == (90, 128) and table.pointer_buttons == 0
+    m.notify(5, 27, bytes.fromhex("017fe000a600e0ff"))      # left down, X +166, Y -32
+    assert m.apply_mouse(p)
+    table.begin_frame()
+    assert (p.x, p.y) == (256, 96) and table.pointer_buttons == mi.PB_PRIMARY
+    m.notify(5, 27, bytes.fromhex("0200000100000000"))      # right down, the wheel up
+    assert m.apply_mouse(p)
+    table.begin_frame()
+    assert table.pointer_buttons == mi.PB_SECONDARY and (p.x, p.y) == (256, 96)
+
+
+def test_a_mouse_alone_whose_map_is_unreadable_is_read_through_its_boot_input():
+    """Find Information over the HID service names every attribute in it, so
+    the Orochi's Boot Mouse CCCD sits past the descriptor table's size: only
+    CCCDs and Report References are kept, and it is still found. A mouse
+    alone whose map is never read falls back to Boot protocol: Protocol Mode
+    = 0, and its Boot Mouse Input subscribed and read."""
+    table, stack, m = _machine(cart=False)
+    stack.read = lambda conn, handle: stack._rec("read", conn, handle)
+    attrs = _orochi(m)
+    assert len(attrs) > 24 and attrs.index((54, mi.HID_CCCD)) >= 24
+    for cccd in (28, 32, 36, 40, 44, 48):
+        m.on_write_done(5, cccd, 0)
+    m.on_enc_change(5, True, True)
+    m.read_done(5, 51, b"", status=5)
+    m.read_done(5, 51, b"", status=5)             # tried again, and given up on
+    assert m.protocol == "boot"
+    assert ("write", 5, 25, b"\x00", False) in stack.calls
+    assert _cccd_writes(stack)[-1] == 54
+    m.on_write_done(5, 54, 0)
+    assert m.state == "ready"
+    p = mi.Pointer(320, 240)
     p.place(10, 10)
-    m.notify(5, boot_val, bytes((0x01, 3, 2, 0)))
+    m.notify(5, 27, bytes.fromhex("0000000000000000"))     # its Reports are no input now
+    m.notify(5, 53, bytes((0x01, 3, 2, 0)))
     assert m.apply_mouse(p)
     table.begin_frame()
     assert (p.x, p.y) == (13, 12) and table.pointer_buttons == mi.PB_PRIMARY
