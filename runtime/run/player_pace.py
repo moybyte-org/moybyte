@@ -255,9 +255,12 @@ class Pace:
         return took
 
     def front_again(self):
-        """A console frame of a run that wants the front: ask for it again."""
+        """A console frame of a run that wants the front: ask for it again,
+        once Super is up. Super's press gave the frame back, and its tap (the
+        pause menu) or its hold (the task manager) are the console's frames'
+        to read: a front taken while it is held never shows either."""
         pl = self.pl
-        if pl.paused_at or pl.detached:
+        if pl.paused_at or pl.detached or pl.ws.input.held("start"):
             return
         pl.front = self.take_front()
 

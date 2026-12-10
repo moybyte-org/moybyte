@@ -134,6 +134,32 @@ def test_super_gives_the_console_the_frame_and_the_pause_holds_the_run(front):
     assert ws.run.player.front is True and mp.front_live(), "Resume gives the front back"
 
 
+def test_a_front_asked_again_waits_for_supers_release(front):
+    """A touch pad beside the game asks for the front again on the console's
+    next frame; while Super is held its tap or hold is the console's to
+    read, so the front waits for the release (the T-Deck's Mic over Doom
+    opened nothing)."""
+    from runtime.moy_input import InputTable
+    ws, buf, presents = front
+    ws.input = InputTable()
+    open_cart(ws, "Bullet Storm")
+    pl = ws.run.player
+    inp = mp._BOUND[0]
+    assert mp.front_frame(7000, 33333) == 1
+    src = inp.source("kbd")
+    src.set_button("start", True)
+    inp.begin_frame()
+    assert mp.front_frame(7033, 33333) == -1
+    ws.router.handle_input()
+    pl._front_want = True               # what a touch pad on the glass asks
+    ws.frame(1 / 30)
+    assert not pl.front and not mp.front_live(), "the front waits for Super's release"
+    src.set_button("start", False)
+    inp.begin_frame()
+    ws.router.handle_input()
+    assert ws.pause.open and pl.pace.paused
+
+
 def test_the_dev_channels_end_closes_a_run_in_front(front):
     ws, buf, presents = front
     open_cart(ws, "Bullet Storm")
