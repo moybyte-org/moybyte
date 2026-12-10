@@ -620,9 +620,13 @@ def test_the_run_is_on_demand_and_plays_on_through_a_vm_stop(media, tmp_path):
     assert mp.share_held(mp.SHARE_MEDIA) == N.share()
     assert _media_leases() == [run]
     assert _drive(lambda: N.status()[0] == N.PLAYING)
-    # The VM stops: the face's state and the scheduler's rows go with its heap.
+    # The VM stops: the face's state and the scheduler's rows go with its heap,
+    # and the kernel's VM down drops the VM's leases (moy_lease_vm_stop),
+    # never the service's own.
     dev_media._s.update(pid=0, wake=None, every=0, radio=0)
     devices.MEDIA[0] = 0
+    moy_lease.vm_stop()
+    assert _media_leases() == [run]
     moy_evq.vm(False)
     try:
         played = N.status()[16]

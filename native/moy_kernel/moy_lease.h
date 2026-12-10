@@ -46,9 +46,11 @@
 // them all (moy_lease_vm_stop), each as its owner's sweep would, so the
 // next VM finds the drivers closed and free; machine.PWM's LEDC channels go
 // from the LEDC book with them (moy_ledc.h). What is not the VM's stays:
-// the radio's rows (THE RADIO), a C service's pins (the webhost's), and a
-// device a compiled program holds by handle in the kernel's handle table
-// (moy_dev.h, moy_dev_holds), which its process's end lets go.
+// the radio's rows (THE RADIO), a C service's pins (the webhost's), the
+// media service's MEDIA row (its run is its own process and plays on through
+// a stop, moy_media.h), and a device a compiled program holds by handle in
+// the kernel's handle table (moy_dev.h, moy_dev_holds), which its process's
+// end lets go.
 //
 // THE RADIO. The WiFi station is off unless something holds it (the
 // consoles' rule, .claude/rules/boards.md): MOY_LEASE_WIFI is a SHARED class
