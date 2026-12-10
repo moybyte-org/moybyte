@@ -584,6 +584,14 @@ class Procs:
         if _L is not None and was is not None:
             _L.current(was)
 
+    def _front_current(self):
+        """The log's current process is the front run's (the shell where it
+        has none): what a run's end (moybyte.end) frees by is never a run
+        that is still using it."""
+        if _L is not None:
+            pid = getattr(self.ws.run.player, "pid", None)
+            _L.current(pid if pid is not None else _L.SHELL)
+
     def _pace_front(self):
         if _loop is not None:
             _loop.tick(self.ws.run.player.tick_ms)
@@ -609,6 +617,7 @@ class Procs:
             pl.window_event("_minimise")
         p = Proc(key, ws.run)
         ws.run = w
+        self._front_current()
         p.named()
         self._mute(pl)
         if minimised:
@@ -721,6 +730,7 @@ class Procs:
         front = ws.run
         ws.run = p.run
         p.run = front
+        self._front_current()
         pl = ws.run.player
         self._unmute(pl)
         pl.win_state = RUNNING

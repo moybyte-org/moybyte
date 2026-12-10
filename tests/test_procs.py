@@ -140,6 +140,20 @@ def test_focusing_a_background_game_promotes_it(tmp_path):
     assert ws.procs.list == [p]
 
 
+def test_the_logs_current_process_is_the_promoted_runs(tmp_path):
+    """A focus's promotion makes the promoted run the log's current process,
+    and closing the run it displaced leaves that one current, alive."""
+    import moy_log
+    ws, drv, wa, wb = _two(tmp_path)
+    star = ws.procs.list[0].player
+    ws.wm.move_focus("run:1")
+    drv.frame(1 / 30)
+    assert ws.run.player is star and moy_log.current() == star.pid
+    ws.wm.close_window_kind("run:1")
+    drv.frame(1 / 30)
+    assert ws.procs.list == [] and moy_log.current() == star.pid
+
+
 def test_closing_a_background_game_releases_its_run(tmp_path):
     ws, drv, wa, wb = _two(tmp_path)
     p = ws.procs.list[0]

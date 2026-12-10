@@ -3,7 +3,7 @@ docs/os_2026-11/processes.md section 9): a run as a process of the log, a
 process's print, the crash intake, and what a reader asks of the ring.
 
   begin(name)        a run starts: its pid, current until `end`
-  end(pid, why)      it ends; the shell is current again
+  end(pid, why)      it ends; the shell is current again where it was
   printed(text)      a process's print: a record under the current pid,
                      mirrored to serial
   crashed(pid, exc, text)   a run's failure at `crit`: a Python exception's
@@ -51,7 +51,8 @@ def end(pid, why="exit"):
     if _L is None or pid is None or pid == SHELL:
         return
     _L.write(_L.INFO, pid, why)
-    _L.current(_L.SHELL)
+    if _L.current() == pid:
+        _L.current(_L.SHELL)
 
 
 def printed(text):

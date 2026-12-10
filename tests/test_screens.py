@@ -271,6 +271,36 @@ def test_a_handhelds_running_apps_are_its_screens(tmp_path):
     assert ws.run is brick and sc.current() == 2
 
 
+def test_the_logs_current_process_follows_the_front_run(tmp_path):
+    """What a run's end frees is filed under the log's current process, so
+    that is the front run's: the shell's at home, the run Switch to brings
+    forward, and never a run a close ended."""
+    import moy_log
+    ws, drv = _hand(tmp_path)
+    open_cart(ws, "Star Catcher")
+    _frames(ws, drv)
+    star = ws.run.player
+    assert moy_log.current() == star.pid
+    assert ws.procs.minimise()
+    _frames(ws, drv)
+    assert moy_log.current() == moy_log.SHELL
+    open_cart(ws, "Brick Siege")
+    _frames(ws, drv)
+    brick = ws.run.player
+    assert moy_log.current() == brick.pid != star.pid
+    assert ws.procs.screen_go(star.run)          # Switch to
+    _frames(ws, drv)
+    assert ws.run.player is star and moy_log.current() == star.pid
+    (p,) = ws.procs.list
+    assert p.player is brick
+    ws.procs.close(p)
+    _frames(ws, drv)
+    assert moy_log.current() == star.pid
+    ws.spine.exit_to_caller()
+    _frames(ws, drv)
+    assert moy_log.current() == moy_log.SHELL
+
+
 def test_the_screens_allocate_nothing_on_a_still_frame(tmp_path):
     ws, drv, a, b = _two(tmp_path)
     import tracemalloc
