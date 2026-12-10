@@ -1060,7 +1060,9 @@ class Stage:
         finally:
             self.diag(False)
             if opened:
-                b.open("settings")
+                # the window this drag opened closes as its title strip's X
+                # would: a second `open settings` brings it forward instead
+                b.pyval("ws.wm.close_window_kind('settings')", timeout=10)
                 b.drain(1.0)
 
     def cart(self, title, label=None, samples=PERF_SAMPLES):
