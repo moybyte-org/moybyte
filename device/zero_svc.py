@@ -1,6 +1,5 @@
 # Map (grep -n a name to jump there):
 #   chunks                      a service's scripts in load order, as moycore.svc_start takes them
-#   installed_chunk             a signed chunk's live extent in the code area, written there where it is not
 #   need                        the bytes a manifest's service needs (THE NEED); stamp, what a recorded need holds for
 #   Service                     one app's service on this board
 #   Services                    the services this board runs, made at the host's start

@@ -48,9 +48,6 @@ def _sleep_ms(ms):
         _time.sleep(ms / 1000.0)
 
 
-import lua_code as _lua_code
-
-
 def runtime():
     """The Lua tier's services (moycore's svc_* names), or None."""
     try:
@@ -66,7 +63,8 @@ def lua_chunks(cart):
     (None) and the others after their files, as a window's are
     (`lua_ext.cart_chunks`). A script with its signed chunk beside it is its
     installed extent's offset, run in place (runtime/carts/lua_code.py)."""
-    before, main, post = _lua_code.run_chunks(cart)
+    import lua_code     # here: the scheduler's import chain is already at the VM's depth
+    before, main, post = lua_code.run_chunks(cart)
     return ([(s, "@" + n) for n, s in before] + [(main, None)]
             + [(s, "@" + n) for n, s in post])
 
