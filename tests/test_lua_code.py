@@ -182,6 +182,32 @@ def test_a_save_of_a_script_drops_its_chunk(tmp_path):
     assert c["mpy"] is None and c["src"] == "N = 2"
 
 
+def test_a_signed_apps_service_starts_from_its_chunk_and_an_unsigned_one_from_its_text(tmp_path):
+    """Moy Mesh's window starts its service (`service_start`): a signed copy's
+    service has no text loaded (`as_service`'s src None, its chunk beside
+    it), and its start's preparation runs it all the same, as an unsigned
+    copy's runs its text. A Lua main with neither has nothing to run."""
+    from runtime import scheduler
+    cart = tmp_path / "moymesh.moy"
+    shutil.copytree(MESH, cart)
+    lua_sign.sign_cart(str(cart), _pem())
+    shelf = {"id": "moymesh", "title": "Moy Mesh", "type": "app", "runtime": "lua",
+             "main": "main.lua", "entries": {"service": "service.lua"},
+             "path": str(cart), "src": None, "mpy": "main.luac",
+             "src_before": [("mesh.lua", None)], "src_after": []}
+    ws = object()                       # no shelf, no consent: the cart as given
+    run = scheduler.prepared(ws, shelf, True)[0]
+    assert run["type"] == scheduler.SERVICE and run["main"] == "service.lua"
+    assert run["src"] is None           # its chunk, run in place (lua_code)
+    (cart / "service.luac").unlink()
+    run = scheduler.prepared(ws, shelf, True)[0]
+    assert run["src"] == (cart / "service.lua").read_text()
+    bare = dict(shelf, entries=None, type="game")
+    assert scheduler.prepared(ws, bare)[0]["src"] is None       # main.luac beside it
+    (cart / "main.luac").unlink()
+    assert scheduler.prepared(ws, bare) is None
+
+
 def test_an_images_seed_writes_each_scripts_signed_chunk_beside_it(tmp_path):
     """A build with a Lua signing key packs each seed Lua script's signed
     chunk (tools/gen_device_carts.py, `chunks`), and the seed writes it beside

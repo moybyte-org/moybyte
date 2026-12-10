@@ -1475,8 +1475,10 @@ def prepared(ws, cart, service=False):
         if run is None:
             return None
     import app_perms
-    if run.get("src") is None and app_perms.tier_of(run) not in COMPILED:
-        return None
+    tier = app_perms.tier_of(run)
+    if run.get("src") is None and tier not in COMPILED and not (
+            tier == "lua" and _exists("%s/%sc" % (run.get("path"), run.get("main")))):
+        return None                     # a Lua main's signed chunk is its source (lua_code)
     consent = getattr(ws, "consent", None)
     if consent is not None:
         rec = consent.for_run(run)
