@@ -54,18 +54,15 @@ def test_the_release_key_is_an_ed25519_public_half():
     assert len(bytes.fromhex(lua_sign.PUBLIC_KEY)) == 32
 
 
-def test_a_seed_cart_carries_its_signed_chunks_with_a_key_and_none_without(tmp_path):
+def test_a_seed_cart_carries_its_signed_chunks_with_a_key_and_none_without(monkeypatch):
+    """seed_files signs only with a key it is given, or the one a tool's main
+    set (web_pack.sign_lua): a library call signs nothing it did not ask for."""
     from tools import web_pack
     with_key = web_pack.seed_files(str(MESH), lua_key=_pem())
     assert {"main.luac", "mesh.luac", "service.luac"} <= set(with_key)
-    import os
-    os.environ.pop(lua_sign.ENV_KEY, None)
-    no_key = lua_sign.signing_key
-    try:
-        lua_sign.signing_key = lambda source=None: None
-        assert not [n for n in web_pack.seed_files(str(MESH)) if n.endswith(".luac")]
-    finally:
-        lua_sign.signing_key = no_key
+    assert not [n for n in web_pack.seed_files(str(MESH)) if n.endswith(".luac")]
+    monkeypatch.setattr(web_pack, "LUA_KEY", _pem())
+    assert web_pack.seed_files(str(MESH))["main.luac"] == with_key["main.luac"]
 
 
 def _run(tmp_path, body):

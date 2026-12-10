@@ -399,9 +399,9 @@ costs. A host has no area and runs no compiled Python cart.
   Each Lua script `x.lua` of an official cart gets `x.luac` beside it, its
   chunk dumped by this tree's VM (`tools/lua_dump.c`, `LUA_DUMP_FIXED`: the
   chunk format follows the VM, not upstream `luac`) and its signature after
-  it, wherever a seed cart's files are taken with a key at hand
-  (`tools/web_pack.py`'s `seed_files`: the release's index, a cable
-  install's store) and in an image's packed seed (`tools/gen_device_carts.py`,
+  it, wherever a tool takes a seed cart's files with a key at hand
+  (`tools/web_pack.py`'s `seed_files` under `sign_lua`: the release's
+  index, a cable install's store) and in an image's packed seed (`tools/gen_device_carts.py`,
   its `chunks`, which `moy_seed.c` writes beside the scripts). A developer's
   build signs with the developer's key file where it has one, as compiled
   modules are signed with the OTA key's; with none, nothing is signed.

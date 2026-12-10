@@ -671,6 +671,7 @@ def notes(store, channel, boards, workdir, site, manifests=None):
 
 
 def main():
+    web_pack.sign_lua()             # the official Lua carts' chunks (tools/lua_sign.py)
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--artifacts", default="artifacts",
                     help="actions/download-artifact's output folder")

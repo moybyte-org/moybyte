@@ -230,14 +230,27 @@ def publish_cart(page, folder):
     return name, {fn: _sized(data) for fn, data in files.items()}
 
 
+# The Lua signing key's PEM the seed carts' chunks are signed with
+# (seed_files), None for none: a tool's main sets it (`sign_lua`), so a
+# library call, a test's, signs nothing it did not ask for.
+LUA_KEY = None
+
+
+def sign_lua():
+    """Sign the seed carts' Lua chunks from here on with the release's or the
+    developer's key (tools/lua_sign.py's signing_key), where there is one."""
+    global LUA_KEY
+    from tools import lua_sign
+    LUA_KEY = lua_sign.signing_key()
+
+
 def seed_files(src, lua_key=None):
     """{path in the cart: bytes} of the seed cart folder `src`, what an
     official entry installs: every file but the regenerable ones
     (SEED_SKIP), and beside each Lua script `x.lua` its chunk signed with
     the Lua signing key (`x.luac`, tools/lua_sign.py), which lets a console
     run it from its code area in place. `lua_key` is the key's PEM; None
-    takes the release's or the developer's (lua_sign.signing_key), and with
-    none the cart carries no chunk."""
+    takes LUA_KEY (`sign_lua`), and with none the cart carries no chunk."""
     from tools import lua_sign
     out = {}
     for base, dirs, names in os.walk(src):
@@ -250,7 +263,7 @@ def seed_files(src, lua_key=None):
             with open(path, "rb") as f:
                 out[rel] = f.read()
     if any(n.endswith(".lua") for n in out):
-        key = lua_key or lua_sign.signing_key()
+        key = lua_key or LUA_KEY
         if key is not None:
             out.update(lua_sign.signed_chunks(src, key))
     return out
@@ -716,6 +729,7 @@ def main(argv=None):
     ap.add_argument("verb", choices=["modules", "dev-index"])
     ap.add_argument("args", nargs="+", help="modules: BOARD_DIR OUT; dev-index: OUT")
     args = ap.parse_args(argv)
+    sign_lua()
     if args.verb == "dev-index":
         if len(args.args) != 1:
             ap.error("dev-index takes OUT")

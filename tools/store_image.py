@@ -379,6 +379,8 @@ def install_name(image):
 
 
 def main():
+    import web_pack
+    web_pack.sign_lua()             # the installs' Lua chunks, signed where there is a key
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("board_dir", nargs="?")
     ap.add_argument("--image", help="the merged image (default: board.toml's [flash] image)")
