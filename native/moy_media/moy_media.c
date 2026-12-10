@@ -215,26 +215,6 @@ static void block_free(void *p) {
     moy_kfree(p);
 }
 
-// `n` zeroed bytes of internal SRAM, counted in the run's `sram`, where the heap
-// keeps MOY_MEDIA_SRAM_FLOOR free beside them; NULL where it cannot (the
-// caller takes PSRAM) and on a build with no board heap.
-static void *sram_take(media_t *m, size_t n) {
-#ifdef MOY_ON_BOARD
-    if (heap_caps_get_free_size(MOY_KMEM_SRAM_CAPS) < n + MOY_MEDIA_SRAM_FLOOR) {
-        return NULL;
-    }
-    void *p = moy_kalloc(n, MOY_KMEM_INTERNAL | MOY_KMEM_ZERO);
-    if (p != NULL) {
-        m->sram += (uint32_t)n;
-    }
-    return p;
-#else
-    (void)m;
-    (void)n;
-    return NULL;
-#endif
-}
-
 static uint32_t share_of(int ch) {
     return (uint32_t)sizeof(media_t) + MOY_MEDIA_PCM_FRAMES * (uint32_t)ch * sizeof(int16_t)
            + (uint32_t)sizeof(mp3dec_t) + MOY_MEDIA_STACK + MOY_MEDIA_CONN;
@@ -2209,15 +2189,9 @@ static int media_open(uint32_t pid, int rate, int channels) {
     m->keys_r = -1;
     moy_mutex_init(&m->mtx, false);
 #ifdef MOY_ON_BOARD
-    m->stack = sram_take(m, MOY_MEDIA_STACK);
-    if (m->stack == NULL) {
-        m->stack = moy_kalloc(MOY_MEDIA_STACK, MOY_KMEM_PSRAM);
-    }
+    m->stack = moy_kalloc(MOY_MEDIA_STACK, MOY_KMEM_PSRAM);
 #endif
-    m->dec = sram_take(m, sizeof(mp3dec_t));
-    if (m->dec == NULL) {
-        m->dec = block_alloc(sizeof(mp3dec_t));
-    }
+    m->dec = block_alloc(sizeof(mp3dec_t));
     if (m->dec == NULL) {
 #ifdef MOY_ON_BOARD
         moy_kfree(m->stack);

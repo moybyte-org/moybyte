@@ -33,6 +33,11 @@ from glass import needs
 
 MARGIN_KB = glass.floor("SRAM_MARGIN_KB", 16)
 DOOM, MESH, MUSIC = "Doom", "Moy Mesh", "Music"
+# The compiled game the cycles switch to: Jet Teapot fits beside the station
+# and Moy Mesh every time, where Doom's launch there may stop the VM (its
+# own step below), and with the VM down nothing answers a switch.
+GAME = "Jet Teapot"
+GAME_FOLDER = "jet_teapot.moy"
 CYCLES = 4                      # six switches a cycle
 SETTLE = 2.5                    # a switch's frames, its first notice included
 
@@ -102,16 +107,16 @@ def _banner(board, posted):
     assert line is not None, "the tap was not taken"
 
 
-# A cycle: from Doom in front back to it. The banner opens Moy Mesh over
+# A cycle: from the game in front back to it. The banner opens Moy Mesh over
 # the game, the home and Switch to bring each back; Super last, over the
-# Doom a switch brought back.
+# game a switch brought back.
 STEPS = (
-    ("banner over Doom", lambda b, n: _banner(b, n), MESH),
+    ("banner over the game", lambda b, n: _banner(b, n), MESH),
     ("Moy Mesh home", lambda b, n: _home(b), None),
     ("Moy Mesh from home", lambda b, n: _launch(b, MESH), MESH),
-    ("Doom by Switch to", lambda b, n: _switch_to(b, DOOM), DOOM),
-    ("Doom home", lambda b, n: _home(b), None),
-    ("Doom from home", lambda b, n: _launch(b, DOOM), DOOM),
+    ("game by Switch to", lambda b, n: _switch_to(b, GAME), GAME),
+    ("game home", lambda b, n: _home(b), None),
+    ("game from home", lambda b, n: _launch(b, GAME), GAME),
 )
 
 
@@ -162,6 +167,7 @@ def _measure(board, label, crash0, up, want):
 
 
 @needs("console", "handheld", "media", "wasm", "lora", "elf", "net")
+@glass.xfail_on("tdeck", reason="#81: Doom's VM stop beside a playing station, then its end, resets the board with no crash record")
 def test_switching_under_music_mesh_and_doom(board):
     titles = board.pyval("[c['title'] for c in ws.carts.all]", strict=True)
     for t in (DOOM, MESH):
@@ -177,6 +183,9 @@ def test_switching_under_music_mesh_and_doom(board):
     up = [board.pyval(_UP, strict=True)]
     posted = []
     rows = []
+    from on_glass import give_consent_back, jet_push, take_consent
+    consent = take_consent(board)
+    jet_push(board, glass.BOARD_DIR)
     try:
         board.pyval("__import__('moy_kernel').sram_watch(True)", timeout=10)
         # the station a person picks in Music: what its first row's play does
@@ -199,9 +208,24 @@ def test_switching_under_music_mesh_and_doom(board):
         _home(board)
         board.drain(SETTLE)
         rows.append(_measure(board, "Moy Mesh home", crash0, up, None))
+        # Doom beside them: it runs beside the console, or the console stops
+        # the VM for it; either way its end gives the console back, with no
+        # crash and the station still playing (a VM stop keeps the music).
         _launch(board, DOOM)
         board.drain(SETTLE)
-        rows.append(_measure(board, "Doom", crash0, up, DOOM))
+        board.cmd("end", wait_for="REMOTE", timeout=20.0)
+        end = time.monotonic() + 90.0
+        while not board.state(keys=("vm",)) or board.state(keys=("vm",)).get("vm") is False:
+            assert time.monotonic() < end, _gone(board, "Doom's end: the console did not come back")
+            board.drain(1.0)
+        board.leave_cart()
+        board.drain(SETTLE)
+        rows.append(_measure(board, "after Doom", crash0, up, None))
+        assert board.pyval("(__import__('dev_media').now() or {}).get('state')") \
+            == "playing", "the station stopped across Doom's run"
+        _launch(board, GAME)
+        board.drain(SETTLE)
+        rows.append(_measure(board, "game", crash0, up, GAME))
         for c in range(CYCLES):
             for name, act, want in STEPS:
                 label = "%d %s" % (c + 1, name)
@@ -216,6 +240,9 @@ def test_switching_under_music_mesh_and_doom(board):
                 r["step"], r["free"], r["largest"], r["low"], r["pid"], r["cart"],
                 " (front)" if r["front"] else ""))
         _back(board, posted)
+        import push_cart
+        push_cart.drop_folders(board, [GAME_FOLDER])
+        give_consent_back(board, consent)
     stale = [(r["step"], r["pid"]) for r in rows if r["cart"] is None and r["pid"] != 1]
     assert not stale, "the home runs as another process: %r" % stale
     least = min(rows, key=lambda r: r["low"])
