@@ -106,6 +106,10 @@
 // the same core's cache as the shows' and lands while a frame paints. Its
 // stack is PSRAM: it touches no flash, and it lives from the desk's first
 // pointer to the reboot, so an internal one is the idle desk's for good.
+// The `http` API's fetch (native/moy_net/moy_fetch.c) and the LoRa radio's
+// task (native/moy_net/moy_lora.c) have PSRAM stacks for the same reason:
+// neither touches flash, the radio's SPI moves its own buffers (never one
+// on the stack), and both live as long as the desk holds the API.
 #define MOY_TASKS(X) \
     X(LOOP, "moy_loop", MOY_LOOP_TASK_STACK, ESP_TASK_PRIO_MIN + 1, MOY_TASK_CALLER, 0) \
     X(INPUT, "moy_input", MOY_INPUT_TASK_STACK, ESP_TASK_PRIO_MIN + 2, 0, 0) \
@@ -114,8 +118,8 @@
     X(MIC, "moy_mic", 3072, 6, 0, 0) \
     X(MIDI, "midi", 2560, 12, 0, 0) \
     X(MEDIA, "moy_media", MOY_MEDIA_STACK, MOY_MEDIA_PRIO, 0, 0) \
-    X(FETCH, "moy_fetch", 6144, 5, 0, 0) \
-    X(LORA, "moy_lora", 4096, 10, 0, 0) \
+    X(FETCH, "moy_fetch", 6144, 5, 0, 1) \
+    X(LORA, "moy_lora", 4096, 10, 0, 1) \
     X(USBDISK, "usbdisk", 4096, 5, 0, 0) \
     X(USBLIB, "usb_lib", 3072, 6, 0, 1) \
     X(USBCLI, "usb_cli", 4096, 5, 0, 1) \

@@ -336,7 +336,7 @@ static void task_fn(void *arg) {
         ulTaskNotifyTake(pdTRUE, wait);
     }
     R->task = NULL;
-    vTaskDelete(NULL);
+    moy_task_delete(MOY_TASK_LORA, NULL);
 }
 
 static int radio_up(void) {
