@@ -194,7 +194,7 @@ static int put_str(const char *dir, const char *name, span_t s) {
 }
 
 // A base64 string member written as the file's bytes: 0 or an errno value.
-static int put_b64(const char *dir, const char *name, span_t s) {
+static int put_decoded(const char *dir, const char *name, span_t s) {
     size_t tn;
     char *t = decoded(s, &tn);
     uint8_t *bytes = t != NULL ? moy_store_alloc(tn + 1u) : NULL;
@@ -749,7 +749,7 @@ int moy_seed_write(const char *root, const char *folder, const char *json,
         rc = put_str(d, "flags.moyflags", f);
     }
     if (rc == 0 && truthy(f = get(c, ce, "cover"))) {
-        rc = put_b64(d, "cover.png", f);
+        rc = put_decoded(d, "cover.png", f);
     }
     // Its scripts' signed Lua chunks (tools/lua_sign.py): [name, base64] pairs.
     if (rc == 0 && truthy(f = get(c, ce, "chunks"))) {
@@ -766,7 +766,7 @@ int moy_seed_write(const char *root, const char *folder, const char *json,
                 rc = MOY_EINVAL;
                 break;
             }
-            rc = put_b64(d, name, (span_t){ tx, txe });
+            rc = put_decoded(d, name, (span_t){ tx, txe });
             moy_store_free(name, sn + 1u);
         }
     }
