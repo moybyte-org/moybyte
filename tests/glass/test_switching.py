@@ -167,7 +167,6 @@ def _measure(board, label, crash0, up, want):
 
 
 @needs("console", "handheld", "media", "wasm", "lora", "elf", "net")
-@glass.xfail_on("tdeck", reason="#81: Doom's VM stop beside a playing station, then its end, resets the board with no crash record")
 def test_switching_under_music_mesh_and_doom(board):
     titles = board.pyval("[c['title'] for c in ws.carts.all]", strict=True)
     for t in (DOOM, MESH):
@@ -212,10 +211,24 @@ def test_switching_under_music_mesh_and_doom(board):
         # the VM for it; either way its end gives the console back, with no
         # crash and the station still playing (a VM stop keeps the music).
         _launch(board, DOOM)
+        # The run is in front once its load is done (a stop's restart of the
+        # VM included); a refusal stays the console's, with its notice.
+        end = time.monotonic() + 30.0
+        while True:
+            st = board.state(keys=("front", "notice"))
+            if st and st.get("front"):
+                break
+            assert time.monotonic() < end, "Doom did not come up: %r" % (st,)
+            board.drain(0.5)
         board.drain(SETTLE)
-        board.cmd("end", wait_for="REMOTE", timeout=20.0)
+        assert board.cmd("end", wait_for="REMOTE", timeout=20.0) == "REMOTE end"
+        # The console is back when `state` is its own again: a run in front
+        # answers the kernel's, which carries `front`.
         end = time.monotonic() + 90.0
-        while not board.state(keys=("vm",)) or board.state(keys=("vm",)).get("vm") is False:
+        while True:
+            st = board.state(keys=("front", "stack"))
+            if st and not st.get("front") and st.get("stack"):
+                break
             assert time.monotonic() < end, _gone(board, "Doom's end: the console did not come back")
             board.drain(1.0)
         board.leave_cart()
