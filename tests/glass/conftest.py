@@ -26,7 +26,7 @@ import on_glass
 from glass import perf
 
 ORDER = ("boot", "compiled", "carts", "conformance", "panel", "input",
-         "services", "store", "web", "radio", "sram", "ota", "journey", "boards", "memory",
+         "services", "store", "web", "radio", "sram", "ota", "journey", "boards", "switching", "memory",
          "perf", "pair")
 FIRST = ("test_perf_boot_animation", "test_perf_start_probe")
 LAST = "test_perf_drift_"
