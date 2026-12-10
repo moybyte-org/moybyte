@@ -74,6 +74,7 @@ import moy_store
 import app_keys as _keys
 import app_perms as _perms
 import code_area as _code
+import lua_code as _lua
 from player_fit import fit_notice as _fit_notice, board_share as _board_share, \
     given_back as _given_back
 
@@ -364,8 +365,8 @@ def landed(inst, path, consented):
     compiled cart's, or a current compiled copy's, which the cart's full
     load finds (the shelf entry carries none), so its first open already
     runs in place; a compiled (wasm) cart's module for this console goes
-    there too (`code_area.install_module`). Get Carts and `pkg install`
-    both step it."""
+    there too (`code_area.install_module`), and so does a Lua cart's signed
+    chunks (`lua_code.install`). Get Carts and `pkg install` both step it."""
     yield from consent_steps(inst, consented)
     folder = path.rsplit("/", 1)[-1]
     if _store.recorded(folder):
@@ -383,6 +384,9 @@ def landed(inst, path, consented):
     if cart is not None and cart.get("runtime") == "wasm":
         yield
         inst.op(lambda: _code.install_module(cart))
+    if cart is not None and cart.get("path") and _lua.area() is not None:
+        yield
+        inst.op(lambda: _lua.install(cart["path"]))
 
 
 def consent_steps(inst, consented):

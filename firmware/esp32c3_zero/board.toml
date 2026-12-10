@@ -84,7 +84,7 @@ on for it (sdkconfig.board)."""
 
 [[modules.shared.group]]
 files = ["web_addon.py", "cart_index.py", "cart_unpack.py", "cart_files.py",
-         "app_imports.py", "rsa_check.py"]
+         "app_imports.py", "rsa_check.py", "lua_code.py"]
 why = """
 The install the browser console's Get Carts asks this board for: the carts of
 its release and of moybyte-org/carts (or its system/sources), fetched over its
@@ -93,7 +93,9 @@ over cart_index, as on the XIAO).
 With no OTA slot the image never runs the add-on's step, which the cable flash
 does for it.
 rsa_check is the signature arithmetic where there is no kernel, which the
-board never runs (moy_net verifies) but cart_index and moy_ota name."""
+board never runs (moy_net verifies) but cart_index and moy_ota name.
+lua_code puts an app's signed Lua chunks into the code area and finds them
+there (zero_svc's services run them in place)."""
 
 [modules.device]
 source   = "device"

@@ -264,7 +264,8 @@ def _entry(at, e):
 
 
 def _files_of(f, n):
-    return [(_str(f[i].name, f[i].name_n), _str(f[i].text, f[i].n)) for i in range(n)]
+    return [(_str(f[i].name, f[i].name_n), _str(f[i].text, f[i].n) if f[i].text else None)
+            for i in range(n)]
 
 
 def _update(d, v):

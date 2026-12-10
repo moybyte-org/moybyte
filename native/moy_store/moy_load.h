@@ -18,7 +18,8 @@
 typedef struct {
     const char *name;           // NUL-terminated
     size_t name_n;
-    const char *text;           // NUL-terminated
+    const char *text;           // NUL-terminated; NULL: a Lua script whose signed
+                                // chunk lies beside it (moy_cart_t's `mpy`), not read
     size_t n;
 } moy_load_file_t;
 
@@ -41,7 +42,9 @@ typedef struct {
     size_t images_n, scenes_n;
     // A Python main's compiled copy beside it that names main as it stands
     // (native/moy_store/code_area.md section 3): its name, and its trailer's
-    // flags (MOY_MPY_LAYOUT). `src` is then NULL: main's text is not read.
+    // flags (MOY_MPY_LAYOUT); or a Lua main's signed chunk beside it
+    // (`main.luac`, tools/lua_sign.py), flags 0. `src` is then NULL: main's
+    // text is not read.
     const char *mpy;            // NULL: none, or not current
     size_t mpy_n;
     uint32_t mpy_flags;

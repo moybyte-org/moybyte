@@ -675,10 +675,13 @@ def cart_sources(cart):
 
 
 def compiled_copy(cart):
-    """The compiled copy that runs in place of `cart`'s Python main while it
-    names main as it stands (`main.mpy` beside `main.py`,
-    native/moy_store/code_area.md section 3): its name, or None. The load
-    then leaves `src` None, and `source_text` reads main when asked."""
+    """The compiled copy that runs in place of `cart`'s main: a Python main's
+    while it names main as it stands (`main.mpy` beside `main.py`,
+    native/moy_store/code_area.md section 3), a Lua main's signed chunk
+    (`main.luac` beside `main.lua`, runtime/carts/lua_code.py): its name, or
+    None. The load then leaves `src` None (and a Lua script's text in
+    `src_before`/`src_after` None where its chunk lies beside it), and
+    `source_text` reads the script when asked."""
     return (cart or {}).get("mpy")
 
 
@@ -697,8 +700,11 @@ def source_text(cart, name=None):
             cart["src"] = _read(cart["path"] + "/" + cart.get("main", "main.py"))
         return cart.get("src")
     for key in ("src_before", "src_after"):
-        for n, text in cart.get(key) or ():
+        for i, (n, text) in enumerate(cart.get(key) or ()):
             if n == name:
+                if text is None and cart.get("path"):
+                    text = _read(cart["path"] + "/" + n)
+                    cart[key][i] = (n, text)
                 return text
     return None
 
@@ -749,6 +755,8 @@ def save_code(cart, src, force=False, name=None):
     _write_atomic(cart["path"] + "/" + name, src)
     if name == cart.get("main", "main.py"):
         drop_copy(cart)
+    elif name.endswith(".lua"):
+        drop_chunk(cart, name)
     set_source(cart, name, src)
     return (SAVE_OK, "") if ok else (SAVE_KEPT, msg)
 
@@ -896,7 +904,19 @@ def drop_copy(cart):
             _remove(cart["path"] + "/" + main[:-3] + ".mpy")
         except OSError:
             pass
+    elif main.endswith(".lua"):
+        drop_chunk(cart, main)
     cart["mpy"] = None
+
+
+def drop_chunk(cart, name):
+    """Lua script `name`'s signed chunk (`name` + "c", runtime/carts/lua_code.py)
+    removed: the script was written, and the chunk is the text it replaced."""
+    if cart.get("path"):
+        try:
+            _remove(cart["path"] + "/" + name + "c")
+        except OSError:
+            pass
 
 
 # --- persistent cart memory (pmem, TIC-80-style) ----------------------------

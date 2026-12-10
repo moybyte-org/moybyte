@@ -980,7 +980,7 @@ static mp_obj_t files_list(const moy_load_file_t *f, size_t n) {
     mp_obj_t l = mp_obj_new_list(0, NULL);
     for (size_t i = 0; i < n; i++) {
         mp_obj_t t[2] = { mp_obj_new_str(f[i].name, f[i].name_n),
-                          mp_obj_new_str(f[i].text, f[i].n) };
+                          f[i].text != NULL ? mp_obj_new_str(f[i].text, f[i].n) : mp_const_none };
         mp_obj_list_append(l, mp_obj_new_tuple(2, t));
     }
     return l;

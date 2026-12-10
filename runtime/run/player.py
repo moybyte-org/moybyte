@@ -213,6 +213,7 @@ from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, _unbou
 from player_diag import PlayerDiag, _heap_stats, _moycore_sram
 from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
 import code_area as _code_area          # a compiled Python cart's code (#81)
+import lua_code as _lua_code            # a Lua cart's signed chunks, run in place (#81)
 from crash_guard import proof as _guard_proof
 from binascii import crc32 as _crc32
 import moy_carts as _carts
@@ -1103,7 +1104,7 @@ class Player(PlayerDiag):
         t2 = _ticks_ms()
         ns = self._build_namespace(ws, project, cart, wifi, net, gpio, console, over)
         t_api = _ticks_diff(_ticks_ms(), t2)
-        src = project.cart["src"]
+        src = ns.get("_moy_main", project.cart["src"])
         # The driving task's stack high-water mark before the runtime opens,
         # beside the Player's own readings after the open and the frames
         # (moy_play.info): what the cart path costs the S3s' stacks.
@@ -1462,6 +1463,9 @@ class Player(PlayerDiag):
         if _code_area.runs(cart):
             sig = _code_area.signature(cart)
             return None if sig is None else _guard_proof(b"copy:%d" % sig)
+        if cart.get("runtime") == "lua" and _carts.compiled_copy(cart):
+            sig = _lua_code.tag((cart.get("path") or "") + "/" + _carts.compiled_copy(cart))
+            return None if sig is None else _guard_proof(b"chunk:%d" % sig)
         src = cart.get("src")
         return None if src is None else _guard_proof(src.encode())
 
@@ -1642,12 +1646,16 @@ class Player(PlayerDiag):
         # text console's binding uses; both lists are empty for every cart that
         # declares no `sources`, and lua_ext.cart_chunks then builds the same
         # one-entry list the tiers always ran.
+        # A Lua cart's scripts with their signed chunks beside them run from
+        # the code area in place: each is its extent's offset, never its text
+        # (runtime/carts/lua_code.py), and main's is `_moy_main`.
         pre = project.cart.get("src_before")
+        post = project.cart.get("src_after")
         if project.cart.get("runtime") == "lua":
+            pre, ns["_moy_main"], post = _lua_code.run_chunks(project.cart)
             pre = _uitree_chunks(project.cart, pre)
         if pre:
             ns["_moy_pre"] = pre
-        post = project.cart.get("src_after")
         if post:
             ns["_moy_post"] = post
         # #67 dual-runtime seam (Phase 2): a non-python cart never touches the

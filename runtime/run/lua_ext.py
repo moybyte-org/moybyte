@@ -113,10 +113,19 @@ def wants_layout(cart):
     responsive."""
     if UITREE_EXT in (cart.get("extensions") or ()):
         return True
-    texts = [t for _n, t in cart.get("src_before") or ()]
-    texts.append(cart.get("src") or "")
-    texts += [t for _n, t in cart.get("src_after") or ()]
-    for text in texts:
+    main = cart.get("main") or "main.lua"
+    texts = list(cart.get("src_before") or ())
+    texts.append((main, cart.get("src")))
+    texts += cart.get("src_after") or ()
+    for name, text in texts:
+        if text is None and cart.get("path"):
+            # a script whose signed chunk the load took in its text's place
+            # (runtime/carts/lua_code.py): its text, read for the probe alone
+            try:
+                with open(cart["path"] + "/" + name) as f:
+                    text = f.read()
+            except OSError:
+                continue
         if not isinstance(text, str):
             continue
         for d in _LAYOUT_DEFS:

@@ -1029,6 +1029,21 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
             copy = m;
         }
     }
+    // A Lua main with its signed chunk beside it (`main.luac`, tools/lua_sign.py)
+    // runs the chunk from the code area, and main's text is not read; nor is
+    // the text of a source with its own chunk beside it (load_payloads).
+    if (c != NULL && !e->compiled && main_n > 4u && memcmp(main + main_n - 4u, ".lua", 4u) == 0
+        && is_str(e->runtime, "lua")) {
+        char *m = aalloc(&r->a, main_n + 2u);
+        if (m == NULL) {
+            return 0;
+        }
+        memcpy(m, main, main_n);
+        memcpy(m + main_n, "c", 2u);
+        if (has(r, m)) {
+            copy = m;
+        }
+    }
     // A web cart's main is the browser console's pack (native/moy_net/moy_page.h):
     // bytes the webhost serves a piece at a time, never text a load reads.
     if (c != NULL && !e->compiled && copy == NULL && !is_str(e->runtime, "web")) {
@@ -1407,6 +1422,17 @@ static int by_name(const void *a, const void *b) {
     return bytes_cmp(x->name, x->name_n, y->name, y->name_n);
 }
 
+// Whether Lua script `nm` has its signed chunk (`nm` + "c") beside it.
+static int lua_chunk_beside(rd_t *r, const char *nm, size_t nn) {
+    char buf[128];
+    if (nn < 4u || nn + 2u > sizeof buf || memcmp(nm + nn - 4u, ".lua", 4u) != 0) {
+        return 0;
+    }
+    memcpy(buf, nm, nn);
+    memcpy(buf + nn, "c", 2u);
+    return has(r, buf);
+}
+
 static int load_payloads(rd_t *r, moy_cart_t *c, const char *man,
                          const char *mend, moy_cat_note_fn note, void *ctx) {
     moy_cat_entry_t *e = &c->e;
@@ -1467,9 +1493,9 @@ static int load_payloads(rd_t *r, moy_cart_t *c, const char *man,
                         seen_main = 1;
                         continue;
                     }
-                    const char *t;
-                    size_t tn;
-                    int k = text(r, nm, &t, &tn);
+                    const char *t = NULL;
+                    size_t tn = 0;
+                    int k = c->mpy != NULL && lua_chunk_beside(r, nm, nn) ? 1 : text(r, nm, &t, &tn);
                     if (k < 0) {
                         why = "a source that is not UTF-8";
                         break;

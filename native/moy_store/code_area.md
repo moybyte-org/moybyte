@@ -390,23 +390,37 @@ costs. A host has no area and runs no compiled Python cart.
   an image only beside the ones it was built after as they were, whatever
   the area says. A held image also holds those extents until the reset.
 
-  **What the release must add** to make one: a Lua signing key pair whose
-  public half each image is built with (`MOY_CODE_LUA_PUB`, as `moy_ota.py`
-  bakes the OTA's keys) and whose secret half signs at release time beside
-  the OTA's; a step that compiles each official Lua cart's source with this
-  tree's VM (its `lua_dump` with `LUA_DUMP_FIXED`: the chunk format follows
-  the VM, not upstream `luac`) and writes the chunk with its signature
-  appended; and those files published beside the cart, for the install to
-  write with `moy_code.put_file`.
+  **The key and the chunks** (owner, 2026-12-10). The release's Lua signing
+  key is Ed25519, made once by `make lua-keygen` (`tools/lua_sign.py`) and
+  kept beside the OTA key, never in the repo; its public half is
+  `tools/lua_sign.py`'s `PUBLIC_KEY`, which every image is built with
+  (`tools/board_config.py`'s `lua_pub_define`; `$MOYBYTE_CODE_LUA_PUB`
+  replaces it in a test image). The board signs nothing: the build does.
+  Each Lua script `x.lua` of an official cart gets `x.luac` beside it, its
+  chunk dumped by this tree's VM (`tools/lua_dump.c`, `LUA_DUMP_FIXED`: the
+  chunk format follows the VM, not upstream `luac`) and its signature after
+  it, wherever a seed cart's files are taken with a key at hand
+  (`tools/web_pack.py`'s `seed_files`: the release's index, a cable
+  install's store) and in an image's packed seed (`tools/gen_device_carts.py`,
+  its `chunks`, which `moy_seed.c` writes beside the scripts). A developer's
+  build signs with the developer's key file where it has one, as compiled
+  modules are signed with the OTA key's; with none, nothing is signed.
 
   **The door into a run.** `moycore.load` takes, in place of a chunk's text,
   an installed Lua extent's offset (`modmoycore.c`'s `run_chunk`): it is
   resolved by `moy_code_chunk`, which answers only for a live extent of the
   Lua kind and holds it until the reset, and loaded in mode `bf`
   (`moycore_lua_exec_fixed`). That is the one binary a run takes; every text
-  chunk stays mode `t`. Which cart's run hands it an offset, and from which
-  file the install writes the extent, follow the release's format for a
-  compiled Lua cart.
+  chunk stays mode `t`. `runtime/carts/lua_code.py` is the consoles' and the
+  Zeros' one body over it: the store's load leaves a script with its signed
+  chunk beside it unread (main's chunk is the cart's `mpy`, a source's text
+  None, `moy_cat.c`), the install writes every chunk of the cart into the
+  area in the orders its states load them (`lua_code.install`, which Get
+  Carts and `pkg install` step), and a window's run and an app's service
+  take each script as its extent's offset (`run_chunks`), writing one that
+  is missing first. A kid's own cart carries no chunk and compiles from its
+  text, and an Editor write of a script drops the chunk beside it
+  (`moy_carts.drop_chunk`).
 
   **The door into a service** is the same: `moycore.svc_start` takes an
   installed Lua extent's offset in place of a script's text

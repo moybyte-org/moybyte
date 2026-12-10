@@ -412,8 +412,10 @@ def forget(cart):
     folder = (cart.get("path") or "").rstrip("/").rsplit("/", 1)[-1]
     for x in _code.entries():
         # a compiled (wasm) cart's module is filed under its folder and file
-        # name (native/moy_wasm/modmoy_wasm.c, aot_key)
-        if x[3] == key or (folder and x[3].startswith(folder + "/")):
+        # name (native/moy_wasm/modmoy_wasm.c, aot_key), a Lua script's under
+        # its id and its name (runtime/carts/lua_code.py)
+        if x[3] == key or x[3].startswith(key + "/") \
+                or (folder and x[3].startswith(folder + "/")):
             _code.drop(x[0])
 
 

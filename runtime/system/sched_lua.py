@@ -48,6 +48,9 @@ def _sleep_ms(ms):
         _time.sleep(ms / 1000.0)
 
 
+import lua_code as _lua_code
+
+
 def runtime():
     """The Lua tier's services (moycore's svc_* names), or None."""
     try:
@@ -61,10 +64,11 @@ def lua_chunks(cart):
     """Lua service `cart`'s scripts as moycore's svc_start takes them, in
     load order: (text, chunkname) pairs, its main named after the service
     (None) and the others after their files, as a window's are
-    (`lua_ext.cart_chunks`)."""
-    return ([(s, "@" + n) for n, s in cart.get("src_before") or ()]
-            + [(cart.get("src") or "", None)]
-            + [(s, "@" + n) for n, s in cart.get("src_after") or ()])
+    (`lua_ext.cart_chunks`). A script with its signed chunk beside it is its
+    installed extent's offset, run in place (runtime/carts/lua_code.py)."""
+    before, main, post = _lua_code.run_chunks(cart)
+    return ([(s, "@" + n) for n, s in before] + [(main, None)]
+            + [(s, "@" + n) for n, s in post])
 
 
 def env_text(env):

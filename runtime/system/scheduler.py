@@ -1243,12 +1243,25 @@ def as_service(cart):
     if tier in COMPILED:
         run["src"] = ""
         return run
+    path = "%s/%s" % (cart.get("path"), f)
     try:
-        with open("%s/%s" % (cart.get("path"), f)) as fh:
-            run["src"] = fh.read()
+        if tier == "lua" and _exists(path + "c") and _exists(path):
+            run["src"] = None           # its signed chunk runs in place (sched_lua.lua_chunks)
+        else:
+            with open(path) as fh:
+                run["src"] = fh.read()
     except (OSError, TypeError):
         return None
     return run
+
+
+def _exists(path):
+    import os
+    try:
+        os.stat(path)
+        return True
+    except OSError:
+        return False
 
 
 SCHED = Scheduler()
