@@ -1164,6 +1164,16 @@ def test_a_run_that_cannot_start_the_radio_keeps_the_boards_floor(w):
     assert "set_sram_floor" not in w.core.verbs()
 
 
+def test_a_run_beside_a_playing_station_keeps_the_radios_room(w):
+    """A station's connection and the WiFi driver's buffers take internal
+    SRAM through every frame: a run that starts while one plays keeps the
+    radio's room whatever its permissions, and gives it back at its end."""
+    w.mod._station_plays = lambda: True
+    lua_run(w, RadioWs(perms=(), link_up=True)).close()
+    assert ("set_sram_floor", w.mod.RADIO_FLOOR_KB) in w.core.calls
+    assert w.core.calls[-1] == ("set_sram_floor", 24)
+
+
 def test_a_floor_at_or_above_the_radios_is_left_alone(w):
     w.core.floor = 64 * 1024
     lua_run(w, RadioWs()).close()

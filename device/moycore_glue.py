@@ -202,21 +202,36 @@ def _lua_files(ws, project):
 # start takes its buffers from internal SRAM, which a Lua heap grown to a
 # board's lowered floor (the T-Deck's 24 KB, its moy_runtime) has taken: the
 # port's open then fails with ESP_ERR_NO_MEM. A run whose radio is already up
-# (a match's) needs no room kept.
+# (a match's) needs no room kept. A run that starts while a station plays
+# keeps the same room: the stream's connection and the WiFi driver's receive
+# buffers take internal SRAM through every frame (#81).
 RADIO_FLOOR_KB = 64
+
+
+def _station_plays():
+    try:
+        import devices
+    except ImportError:
+        return False
+    media = devices.api("media")
+    return media is not None and bool(media.running())
 
 
 def _radio_room(ws):
     """Raise the Lua heap's SRAM floor to RADIO_FLOOR_KB for a run that may
-    start the radio: the floor (KB) its end puts back (`_put_floor`), or
-    None where the run leaves the floor as it is."""
+    start the radio or starts beside a playing station: the floor (KB) its
+    end puts back (`_put_floor`), or None where the run leaves the floor as
+    it is."""
     has = getattr(ws, "cart_has_perm", None)
     report = getattr(_moycore, "sram_report", None)
-    if has is None or report is None or not has("multiplayer"):
+    if has is None or report is None:
         return None
-    link = getattr(ws, "link", None)
-    if link is not None and link.active:
-        return None
+    if not _station_plays():
+        if not has("multiplayer"):
+            return None
+        link = getattr(ws, "link", None)
+        if link is not None and link.active:
+            return None
     rep = report()
     if rep is None or rep[2] >= RADIO_FLOOR_KB * 1024:
         return None
