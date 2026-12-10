@@ -91,4 +91,4 @@ mode) has its A and B, and X and Y, the other way round.
 | device | how | result |
 |---|---|---|
 | Logitech mouse | its USB dongle, Guition P4 | works (owner, 2026-12-08) |
-| Razer Orochi V2, Bluetooth mode | Bluetooth LE, Waveshare P4 | listed in the picker and bonds (2026-12-08); its pointer on glass is #5's BLE-mouse row |
+| Razer Orochi V2, Bluetooth mode | Bluetooth LE, Waveshare P4 | works: pointer, buttons and wheel (owner, 2026-12-10), read in Report protocol through its map, since it notifies no Boot Mouse Input |
