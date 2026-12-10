@@ -119,9 +119,14 @@ extern const moycore_lua_hooks_t moycore_lua_hooks;
 // The VM opened over moycore_RUN.c, whose console the caller has built: 0, or
 // -1 with the reason in `err`. `app` is the app's run (native/moy_app/
 // moy_app_run.h), which the state copies and holds its role names over, or
-// NULL for a run with none (a game).
+// NULL for a run with none (a game). `rom[0..nrom)` are the images
+// (native/moy_lua/lua/lrom.h) of the installed chunks the run will load, in
+// its load order: the state holds each that holds, so those chunks' functions
+// stay whole in flash (moycore_lua_exec_fixed).
 struct moy_app_run;
-int moycore_lua_open(const struct moy_app_run *app, char *err, size_t n);
+#define MOYCORE_LUA_ROM 4                   // images a run holds: lrom.h's LUAI_MAXROM
+int moycore_lua_open(const struct moy_app_run *app, const void *const *rom, int nrom,
+                     char *err, size_t n);
 // The tier's one sandbox: moycore_sandbox.h, a file of its own so the
 // service path compiles without this header.
 #include "moycore_sandbox.h"
@@ -140,9 +145,12 @@ int moycore_lua_exec(const char *src, size_t len, const char *name, char *err, s
 // The same over a chunk whose text `read` hands Lua's parser a piece at a time.
 int moycore_lua_exec_from(lua_Reader read, void *ud, const char *name, char *err, size_t n);
 // A BINARY chunk the release signed, from an installed Lua extent
-// (native/moy_store/moy_code.h, moy_code_chunk): loaded in mode "bf", so each
-// function's code stays where the chunk lies. Only that door reaches it.
-int moycore_lua_exec_fixed(const char *chunk, size_t len, const char *name, char *err, size_t n);
+// (native/moy_store/moy_code.h, moy_code_chunk): its image `rom` loaded
+// where the state holds it (every function whole where the image lies), else
+// the chunk in mode "bf", so each function's code stays where the chunk lies.
+// Only that door reaches it.
+int moycore_lua_exec_fixed(const char *chunk, size_t len, const void *rom, const char *name,
+                           char *err, size_t n);
 // The load's two brackets: begin before the cart's first chunk, finish after
 // its last (it runs _layout with `layout`'s three words where `layout` is not
 // NULL and the cart defines one, then _init, then settles the collector). 0,

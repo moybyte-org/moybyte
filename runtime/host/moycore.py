@@ -52,11 +52,12 @@ class _Map:
 
 
 def run_begin(fb, w, h, wire, sheet_pix, map_cells, map_w, map_h, snap, aq,
-              pmem_img, cfg, flags, vm, app=None):
+              pmem_img, cfg, flags, vm, app=None, rom=None):
     """The console over the caller's buffers and the VM opened on it, as the
     boards' run_begin, in a row of its own beside the runs open: its handle,
     which `use` makes current again. `cfg` is lua_ext.cfg_blob's bytes,
-    `app` the app's run (moy_app's `run()`) or None."""
+    `app` the app's run (moy_app's `run()`) or None; `rom`, the installed
+    chunks' offsets a board's state holds the images of, has none here."""
     if not vm:
         raise RuntimeError("moycore: a compiled cart runs on wasm_host here")
     r = _lb.HostLuaRun(fb, w, h, sheet_pix,

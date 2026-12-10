@@ -400,14 +400,35 @@ static mp_obj_t mod_layer_restore(mp_obj_t st)
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_layer_restore_obj, mod_layer_restore);
 
+#if __has_include("moy_code.h")
+#include "moy_code.h"
+#else
+bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
+int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img);
+#endif
+#pragma weak moy_code_chunk
+#pragma weak moy_code_image
+
+// An installed Lua extent's image of its chunk (lrom.h), NULL where it has
+// none that holds.
+static const void *chunk_image(uint32_t at)
+{
+    const void *img;
+    return moy_code_image != NULL && moy_code_image(at, NULL, 0, &img) == 0   // MOY_CODE_IMAGE_OK
+        ? img : NULL;
+}
+
 // -- the module surface ------------------------------------------------------
 
 // run_begin(fb, w, h, wire, sheet_pix, map_cells, map_w, map_h,
-//           snap, audio_q, pmem_bytes, cfg, flags, vm, app)
+//           snap, audio_q, pmem_bytes, cfg, flags, vm, app[, rom])
 //
 // Builds the console and opens the VM with libmoy's verb table -- and STOPS.
 // `app` is the app's run, moy_app's `run()` (moycore_app_run), whose role
-// names the Lua state opens, or None for a run with none.
+// names the Lua state opens, or None for a run with none. `rom` is the
+// offsets of the installed Lua extents the run's load() will take, in its
+// order: the state is made holding their images (lrom.h), so each of those
+// chunks loads with its functions whole in flash.
 // `vm` False builds the console alone, for a compiled cart: wasm_open() then
 // hands it to the engine instead of a Lua state.
 // The cart is loaded by load() afterwards, because between the two the host
@@ -422,8 +443,19 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mod_layer_restore_obj, mod_layer_restore);
 
 static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
 {
-    if (n_args != 15) mp_raise_TypeError(MP_ERROR_TEXT("run_begin: 15 args"));
     const struct moy_app_run *app = moycore_app_run(a[14]);
+    const void *rom[MOYCORE_LUA_ROM];
+    int nrom = 0;
+    if (n_args > 15 && a[15] != mp_const_none) {
+        size_t nat = 0;
+        mp_obj_t *at = NULL;
+        mp_obj_get_array(a[15], &nat, &at);
+        for (size_t i = 0; i < nat && nrom < MOYCORE_LUA_ROM; i++) {
+            const void *img = mp_obj_is_int(at[i])
+                ? chunk_image((uint32_t)mp_obj_get_int(at[i])) : NULL;
+            if (img != NULL) rom[nrom++] = img;
+        }
+    }
     int vm = mp_obj_is_true(a[13]);
     if (moycore_run_new() == NULL)
         mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("moycore: every run row is held"));
@@ -532,7 +564,7 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
         return hnd;
     }
     char err[64];
-    if (moycore_lua_open(app, err, sizeof(err)) != 0) {
+    if (moycore_lua_open(app, rom, nrom, err, sizeof(err)) != 0) {
         mp_raise_msg_varg(RUN.L == NULL ? &mp_type_MemoryError : &mp_type_RuntimeError,
                           MP_ERROR_TEXT("%s"), err);
     }
@@ -542,7 +574,7 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
     RUN.open = 1;
     return hnd;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_run_begin_obj, 15, 15, mod_run_begin);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_run_begin_obj, 15, 16, mod_run_begin);
 
 // Run one chunk. Shared by exec() and load(); the only difference between them
 // is whether _init follows.
@@ -589,13 +621,6 @@ static const char *zchunk_read(lua_State *L, void *ud, size_t *size)
 }
 #endif
 
-#if __has_include("moy_code.h")
-#include "moy_code.h"
-#else
-bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
-#endif
-#pragma weak moy_code_chunk
-
 static mp_obj_t run_chunk(mp_obj_t src_obj, mp_obj_t name_obj)
 {
     if (mp_obj_is_int(src_obj)) {
@@ -608,8 +633,9 @@ static mp_obj_t run_chunk(mp_obj_t src_obj, mp_obj_t name_obj)
             || !moy_code_chunk((uint32_t)mp_obj_get_int(src_obj), &chunk, &len)) {
             return mp_obj_new_str("moycore: no installed chunk there", 33);
         }
-        if (moycore_lua_exec_fixed((const char *)chunk, len, mp_obj_str_get_str(name_obj),
-                                   err, sizeof(err)) != 0) {
+        if (moycore_lua_exec_fixed((const char *)chunk, len,
+                                   chunk_image((uint32_t)mp_obj_get_int(src_obj)),
+                                   mp_obj_str_get_str(name_obj), err, sizeof(err)) != 0) {
             return mp_obj_new_str(err, strlen(err));
         }
         return mp_const_none;

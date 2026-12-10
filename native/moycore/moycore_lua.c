@@ -13,11 +13,13 @@
 #include "lua.h"
 #include "lauxlib.h"
 #include "lualib.h"
+#include "lrom.h"                 // a chunk's functions whole (MODIFICATIONS.md, item 7)
 
 #include "moy.h"
 #include "moycore_files.h"
 #include "moycore_layers.h"
 #include "moycore_lua.h"
+_Static_assert(MOYCORE_LUA_ROM == LUAI_MAXROM, "moycore_lua.h's MOYCORE_LUA_ROM is lrom.h's LUAI_MAXROM");
 #include "moycore_run.h"
 #include "moycore_superset.h"
 #if MOYCORE_UITREE
@@ -1622,9 +1624,10 @@ int moycore_lua_call(const char *fn, const char *json, size_t len, char *err, si
     return moycore_mb_global(RUN.L, fn, json, len, err, n);
 }
 
-int moycore_lua_open(const struct moy_app_run *app, char *err, size_t n)
+int moycore_lua_open(const struct moy_app_run *app, const void *const *rom, int nrom,
+                     char *err, size_t n)
 {
-    RUN.L = lua_newstate(l_alloc, NULL);
+    RUN.L = lua_newstaterom(l_alloc, NULL, rom, nrom);
     if (RUN.L == NULL) {
         put_err(err, n, "moycore: no VM");
         return -1;
@@ -1693,9 +1696,13 @@ int moycore_lua_exec_from(lua_Reader read, void *ud, const char *name, char *err
     return 0;
 }
 
-int moycore_lua_exec_fixed(const char *chunk, size_t len, const char *name, char *err, size_t n)
+int moycore_lua_exec_fixed(const char *chunk, size_t len, const void *rom, const char *name,
+                           char *err, size_t n)
 {
-    if (luaL_loadbufferx(RUN.L, chunk, len, name, "bf") != LUA_OK
+    int rc = rom != NULL && lua_romheld(RUN.L, rom)
+        ? lua_loadrom(RUN.L, rom)
+        : luaL_loadbufferx(RUN.L, chunk, len, name, "bf");
+    if (rc != LUA_OK
         || lua_pcall(RUN.L, 0, 0, 0) != LUA_OK) {
         put_err(err, n, lua_tostring(RUN.L, -1));
         lua_pop(RUN.L, 1);

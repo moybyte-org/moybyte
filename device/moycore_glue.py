@@ -342,13 +342,18 @@ class MoycoreRun:
             else:
                 _moycore.p8_memory(None, None)      # no machine this run
 
+        # The cart's scripts (SPEC.md 4, runtime/run/lua_ext.py), known before
+        # its state is made: the state holds the images of those installed in
+        # the code area (runtime/carts/lua_code.py), their functions whole there.
+        chunks = cart_chunks(ns, src)
         self._h = _moycore.run_begin(
             canvas._buf, canvas.w, canvas.h, wire,
             getattr(sheet, "pix", None),
             getattr(tilemap, "cells", None),
             getattr(tilemap, "w", 0) or 0, getattr(tilemap, "h", 0) or 0,
             self.snap, self.aq, self.pmem_img, cfg, flags, True,
-            ns.get("_moy_app") if hasattr(ns, "get") else None)
+            ns.get("_moy_app") if hasattr(ns, "get") else None,
+            [c for c, _n in chunks if isinstance(c, int)])
         self.pmem_saves = _pmem_to(pmem)
         _lua_files(ws, project)
         # The superset, on top of libmoy's table and BEFORE the cart runs.
@@ -398,13 +403,12 @@ class MoycoreRun:
             _moycore.close()
             layer_restore_end(canvas, self)
             raise
-        # The cart's scripts in one call (SPEC.md 4, runtime/run/lua_ext.py): main
-        # keeps the "@cart" name, so a runtime error in it renders `cart:12:`
+        # The cart's scripts in one call: main keeps the "@cart" name, so a runtime error in it renders `cart:12:`
         # -- what player_fit._lua_cart_line parses for the crash-to-code panel
         # (#24) -- and load() is where the verb profiler arms, ahead of the
         # first chunk rather than after a shim that already captured its verbs.
         lay = ns.get("_moy_layout") if hasattr(ns, "get") else None
-        err = _moycore.load(cart_chunks(ns, src), lay)
+        err = _moycore.load(chunks, lay)
         if err:
             try:
                 end_handles(self._pins)

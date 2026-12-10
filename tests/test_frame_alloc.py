@@ -311,9 +311,9 @@ _real = [None]
 
 
 def run_begin(fb, w, h, wire, sheet, cells, mw, mh, snap, aq, pmem, cfg, flags,
-              vm, app):
+              vm, app, rom=None):
     return _real[0].run_begin(fb, w, h, wire, sheet, cells, mw, mh, snap, aq,
-                              pmem, cfg, flags, True, app)
+                              pmem, cfg, flags, True, app, rom)
 
 
 def wasm_open(module, head, pages, sha, path, swapped, allow_unsigned=False,

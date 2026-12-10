@@ -161,6 +161,53 @@ moycore.close()
     assert got["RAN"] == "42"
 
 
+def test_a_runs_state_holds_its_chunks_images_so_their_functions_take_no_heap(tmp_path):
+    """run_begin given the offsets its load() will take makes the state
+    holding their images (lrom.h): the chunks load with every function, its
+    constants and its strings where the image lies, so the run's Lua heap is
+    smaller than the same run's without them by about their size, and it runs
+    the same."""
+    cart = tmp_path / "t.moy"
+    cart.mkdir()
+    (cart / "manifest.json").write_text(json.dumps(
+        {"title": "T", "id": "t", "runtime": "lua", "main": "main.lua",
+         "sources": ["a.lua", "main.lua"]}))
+    (cart / "a.lua").write_text("K = 40\n" + "".join(
+        "function f%d(x) return x .. 'name of a constant %d' end\n" % (i, i) for i in range(200)))
+    (cart / "main.lua").write_text(
+        "N = K function _update() N = N + 1 S = f7('x') end function _draw() end")
+    lua_sign.sign_cart(str(cart), _key())
+    files = {p.name: p.read_bytes() for p in cart.iterdir()}
+    got = _run(tmp_path, '''
+import moy_store, moy_code, moycore, vfs, os
+from array import array
+moy_store.kvol_load(None, 4000)
+vfs.mount(moy_store.KVfs(), "/kv")
+os.mkdir("/kv/t.moy")
+for n, b in %r.items():
+    with open("/kv/t.moy/" + n, "wb") as f:
+        f.write(b)
+import lua_code
+from lua_ext import cart_chunks
+c = moy_store.load("/kv/t.moy")
+pre, main, post = lua_code.run_chunks(c)
+chunks = cart_chunks({"_moy_pre": pre, "_moy_post": post}, main)
+fb = bytearray(16 * 16 * 2)
+snap = array("i", bytearray(4 * moycore.SNAP_LEN))
+aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
+for tag, rom in (("TEXT", None), ("ROM", [s for s, _n in chunks])):
+    h = moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None, None, None, True, None, rom)
+    err = moycore.load(chunks)
+    moycore.tick(1 / 30)
+    moycore.tick(1 / 30)
+    print(tag, err, moycore.get_global("N"), moycore.get_global("S") == "xname of a constant 7", moycore.heap(h))
+    moycore.close()
+''' % (files,))
+    text, rom = got["TEXT"].split(), got["ROM"].split()
+    assert text[:3] == rom[:3] == ["None", "42", "True"]
+    assert int(text[3]) - int(rom[3]) > 200 * 64       # 200 protos and their constants
+
+
 def test_a_save_of_a_script_drops_its_chunk(tmp_path):
     """The Editor writing a script drops the chunk beside it, which names the
     text the write replaced: the next load reads the new text."""

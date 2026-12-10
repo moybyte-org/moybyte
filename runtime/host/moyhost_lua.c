@@ -250,7 +250,7 @@ int hl_open(host_lua *r, const struct moy_app_run *app, char *err, int errlen)
     if (!r->p8mem) r->p8mem = (uint8_t *)malloc(MOY_P8_MEM);
     if (!r->p8rom) r->p8rom = (uint8_t *)malloc(MOY_P8_ROM);
     moycore_lua_p8_memory(r->p8mem && r->p8rom ? r->p8mem : NULL, r->p8rom);
-    return moycore_lua_open(app, err, errlen > 0 ? (size_t)errlen : 0) != 0;
+    return moycore_lua_open(app, NULL, 0, err, errlen > 0 ? (size_t)errlen : 0) != 0;
 }
 
 /* The sheet, flags and map: moycore_run.h's, which says why each is checked

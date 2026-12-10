@@ -371,9 +371,9 @@ costs. A host has no area and runs no compiled Python cart.
   and the chunk loads as item 6 has it; so does an extent written where no
   run held the chunk and its image both (an area LittleFS grew over), which
   the writer then puts alone. A state holds images from its
-  making (`lua_newstaterom`), so the door that makes its state with them is
-  a service's; a cart's run makes its state before its chunk and loads the
-  chunk in place.
+  making (`lua_newstaterom`), so each door makes its state with the images
+  of the chunks it will load: a service's from its scripts, a window's run
+  from the offsets `run_begin` is handed.
 
   **A service's images share their strings.** A service's scripts load in
   one order (`device/zero_svc.py`'s `chunks`: its shared scripts, then its
@@ -409,8 +409,13 @@ costs. A host has no area and runs no compiled Python cart.
   **The door into a run.** `moycore.load` takes, in place of a chunk's text,
   an installed Lua extent's offset (`modmoycore.c`'s `run_chunk`): it is
   resolved by `moy_code_chunk`, which answers only for a live extent of the
-  Lua kind and holds it until the reset, and loaded in mode `bf`
-  (`moycore_lua_exec_fixed`). That is the one binary a run takes; every text
+  Lua kind and holds it until the reset, and loaded with its functions where
+  its image lies when the run's state holds that image, else in mode `bf`
+  (`moycore_lua_exec_fixed`). The state holds the images of the offsets
+  `moycore.run_begin` is handed (its `rom`, the same scripts in the same
+  order: `device/moycore_glue.py`), each unless an earlier one has its
+  strings or one it was built after is not held before it. That is the one
+  binary a run takes; every text
   chunk stays mode `t`. `runtime/carts/lua_code.py` is the consoles' and the
   Zeros' one body over it: the store's load leaves a script with its signed
   chunk beside it unread (main's chunk is the cart's `mpy`, a source's text
