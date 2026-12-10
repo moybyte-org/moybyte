@@ -1058,6 +1058,29 @@ static bool pad_source(moy_hid_t *h, int k) {
     return h->pad_src[k] != 0;
 }
 
+// A mouse alone whose map gives no mouse (unread, or past moy_hidrep) is read
+// through its Boot Mouse Input after all: Protocol Mode = 0, its Reports
+// dropped as input, its Boot Mouse Input subscribed.
+static void boot_mouse_fallback(moy_hid_t *h, moy_hid_link_t *l) {
+    l->mouse_map = false;
+    l->protocol = 1;
+    set_boot_protocol(h, l);
+    MOY_DRV_LOCK(&h->lock);
+    l->nreports = 0;
+    MOY_DRV_UNLOCK(&h->lock);
+    l->nsubs = 0;
+    for (uint8_t i = 0; i < l->nchrs && l->nsubs == 0; i++) {
+        const moy_hid_chr_t *c = &l->chrs[i];
+        if (c->uuid == MOY_HID_UUID_BOOT_MOUSE && (c->props & MOY_HID_PROP_NOTIFY)) {
+            subscribe(h, l, c, true, false);
+        }
+    }
+    l->nsubs_core = l->nsubs;
+    l->sub_next = 0;
+    l->sub_retries = 0;
+    write_next(h, l);
+}
+
 // The link's map is read: the pointer is its mouse too, and a pad takes a
 // free pad source.
 static void map_read(moy_hid_t *h, moy_hid_link_t *l) {
@@ -1080,6 +1103,8 @@ static void map_read(moy_hid_t *h, moy_hid_link_t *l) {
         MOY_DRV_LOCK(&h->lock);
         l->has_mouse = true;
         MOY_DRV_UNLOCK(&h->lock);
+    } else if (l->mouse_map) {
+        boot_mouse_fallback(h, l);
     }
 }
 
@@ -1186,9 +1211,14 @@ void moy_hid_on_dsc_done(moy_hid_t *h, uint16_t conn, int status) {
     // Prefer Boot Host whenever the keyboard exposes it: Protocol Mode = 0 and
     // its keys from the fixed boot report alone, since a Report's keyboard
     // layout is the report map's. A Boot Mouse Input is subscribed beside it,
-    // and its Reports after both, read for consumer reports alone.
+    // and its Reports after both, read for consumer reports alone. A mouse
+    // alone stays in Report protocol and is read through its map: a mouse may
+    // ignore Protocol Mode and notify its Reports alone (the Orochi V2). Its
+    // Boot Mouse Input is read where it has no map or no Report to read, and
+    // where its map gives no mouse (boot_mouse_fallback).
     bool boot = false;
     bool mouse = false;
+    bool reports = false;
     l->protocol_handle = 0;
     l->map_handle = 0;
     for (uint8_t i = 0; i < l->nchrs; i++) {
@@ -1201,8 +1231,12 @@ void moy_hid_on_dsc_done(moy_hid_t *h, uint16_t conn, int status) {
             boot = true;
         } else if (c->uuid == MOY_HID_UUID_BOOT_MOUSE && (c->props & MOY_HID_PROP_NOTIFY)) {
             mouse = true;
+        } else if (c->uuid == MOY_HID_UUID_REPORT && (c->props & MOY_HID_PROP_NOTIFY)) {
+            reports = true;
         }
     }
+    l->mouse_map = mouse && !boot && reports && l->map_handle != 0 && h->ops->read != NULL;
+    mouse = mouse && !l->mouse_map;
     uint16_t want = boot ? MOY_HID_UUID_BOOT_KBD : MOY_HID_UUID_REPORT;
     l->protocol = boot || mouse ? 1 : 2;
     if (l->protocol == 1) {
@@ -1218,7 +1252,7 @@ void moy_hid_on_dsc_done(moy_hid_t *h, uint16_t conn, int status) {
     MOY_DRV_UNLOCK(&h->lock);
     for (uint8_t i = 0; i < l->nchrs && l->nsubs < MOY_HID_INPUTS; i++) {
         moy_hid_chr_t *c = &l->chrs[i];
-        bool is_mouse = c->uuid == MOY_HID_UUID_BOOT_MOUSE;
+        bool is_mouse = mouse && c->uuid == MOY_HID_UUID_BOOT_MOUSE;
         if ((c->uuid == want || is_mouse) && (c->props & MOY_HID_PROP_NOTIFY)) {
             subscribe(h, l, c, is_mouse, false);
         }
@@ -1304,6 +1338,7 @@ void moy_hid_on_notify(moy_hid_t *h, uint16_t conn, uint16_t handle, const uint8
     if (kind >= 0) {
         h->notify_count++;
     }
+    bool map_only = l->mouse_map;
     MOY_DRV_UNLOCK(&h->lock);
     uint16_t tag = tag_of(h, l, at);
     if (mapped >= 0) {
@@ -1324,6 +1359,9 @@ void moy_hid_on_notify(moy_hid_t *h, uint16_t conn, uint16_t handle, const uint8
             moy_hidin_apply(&h->in, tag, &in, MOY_HIDPAD_ANDROID);
         }
         return;
+    }
+    if (map_only) {
+        return;                         // a mouse's report is never a boot keyboard's
     }
     uint8_t mods, keys[6], nkeys;
     uint16_t cu;

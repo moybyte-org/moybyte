@@ -14,7 +14,11 @@
 // host writes Protocol Mode = 0 and takes its keys from the fixed eight-byte
 // boot report alone. A Report-only device's Reports are subscribed and read
 // through its map (THE MAP below); until the map is in, an eight-byte one is
-// decoded as the boot report is. MEDIA KEYS come in a
+// decoded as the boot report is. A mouse alone (a Boot Mouse Input and no Boot
+// Keyboard Input) with a Report Map is a Report-only device whose reports are
+// the map's alone: a mouse may ignore Protocol Mode and notify its Reports
+// only (the Razer Orochi V2). Its Boot Mouse Input is read where it has no map,
+// and where its map, once read, gives no mouse. MEDIA KEYS come in a
 // Consumer Control report: a two-byte report holding one consumer-page usage
 // (little-endian, 0 when nothing is down), the shape most keyboards give
 // their media keys, read from any Report characteristic a keyboard report
@@ -318,6 +322,7 @@ typedef struct {
     moy_hid_report_t reports[MOY_HID_INPUTS];
     uint8_t nreports;
     bool has_mouse;             // a mouse report is subscribed
+    bool mouse_map;             // a mouse read through its map alone, in Report protocol
     // its report map (THE PROFILE's THE MAP): read on the encrypted link once
     // the reports are subscribed, then each Report's reference
     uint16_t map_handle;        // the Report Map characteristic's value, 0 none
