@@ -74,6 +74,7 @@ typedef struct {
     int aq_cap;                 // in int32s
     uint8_t flags[MOY_FLAGS];   // SPEC.md 3.5
     char *cfg;                  // "key\0value\0" pairs, or NULL: every key absent
+    uint8_t *sheet_own;         // the run's own blank sheet (moycore_run_blank_sheet), or NULL
     int cfg_len;
 } moycore_run_t;
 
@@ -102,6 +103,14 @@ void moycore_run_open(moycore_run_t *c, int32_t *snap, int32_t *aq, int aq_cap);
 // A sheet shorter than SPEC.md 3.2's 128x256, or a map shorter than its w*h,
 // is declined (NULL): libmoy would read past it on every sprite.
 void moycore_run_set_sheet(moycore_run_t *c, uint8_t *pix, size_t nbytes);
+// A blank sheet of the run's own, in PSRAM (data out of the caller's heap),
+// freed at moycore_run_close or when the run adopts the caller's
+// (moycore_run_adopt_sheet): 0, or -1 with no memory for it.
+int moycore_run_blank_sheet(moycore_run_t *c);
+// The caller's sheet `pix` in place of the run's own: what the run drew into
+// its own copied into it first, its own freed. Declined (-1) when the run has
+// none of its own or `pix` is short.
+int moycore_run_adopt_sheet(moycore_run_t *c, uint8_t *pix, size_t nbytes);
 void moycore_run_set_map(moycore_run_t *c, uint8_t *cells, size_t nbytes, int w, int h);
 // The tile flags, copied; a short blob leaves the rest zero.
 void moycore_run_set_flags(moycore_run_t *c, const uint8_t *flags, size_t nbytes);

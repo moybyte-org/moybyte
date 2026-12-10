@@ -106,7 +106,9 @@ class ProjectStore:
         self.ws = ws
         self.cart = None
         self.config = None
-        self.sheet = None             # SpriteSheet for the open cart (built on open)
+        self._sheet = None            # SpriteSheet for the open cart: `sheet`
+        self._sheet_later = False     # built at its first read (`defer_sheet`)
+        self.on_sheet = None          # called with the sheet a deferred read built
         self.tilemap = None           # TileMap for the open cart (built on open, #32)
         self.flags = None             # 512 tile flag bytes (SPEC.md 3.5, built on open)
         self.flags_dirty = False      # a toggle not yet saved (with the sheet)
@@ -120,6 +122,33 @@ class ProjectStore:
         self._play_from = None        # (map, its gen, scenes, their gen) copied
         self.play_flags = None        # the run's own tile flags (`play_world`)
         self._flags_seen = None       # the Editor's flags as the run last took them
+
+    @property
+    def sheet(self):
+        """The open cart's SpriteSheet; a deferred one (`defer_sheet`) is built
+        here, at its first read, and handed to `on_sheet`."""
+        if self._sheet_later:
+            self._sheet_later = False
+            self._sheet = self._build_sheet()
+            if self.on_sheet is not None:
+                self.on_sheet(self._sheet)
+        return self._sheet
+
+    @sheet.setter
+    def sheet(self, value):
+        self._sheet = value
+        self._sheet_later = False
+
+    def defer_sheet(self):
+        """The open cart's sheet built at its first read, not now: a run in C
+        of a cart with no sprites draws on a blank sheet of its own
+        (moycore's SHEET_OWN) and reads none, so its launch builds none."""
+        self._sheet = None
+        self._sheet_later = True
+
+    def sheet_deferred(self):
+        """Whether the sheet is deferred and still unread."""
+        return self._sheet_later
 
     # -- builders -------------------------------------------------------------
 

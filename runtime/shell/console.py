@@ -2824,7 +2824,7 @@ class Workstation:
             if _ui is not None:
                 _ui.reset()
         self.cart_error = None
-        self.sheet = self.build_sheet()
+        self.run.project.defer_sheet()
         self.run.project.tilemap = self.build_tilemap()
         # No ws.flags projection: the legacy property-forward set can only
         # shrink (tests/test_console_facade.py), so the one reader -- the

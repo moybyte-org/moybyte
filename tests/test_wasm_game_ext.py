@@ -174,10 +174,11 @@ def test_a_compiled_game_places_its_paint_image(game):
 def test_a_compiled_games_touch_is_pythons(game):
     ws, drv = game
     want = []
+    touch = ws.make_api(ws.run.canvas, ws.input, {})["touch"]   # Python's verb, the reference
     for x, y in ((60, 70), (61, 72)):
         drv.touch(x, y)
         drv.frame(_DT)
-        want.append(ws.run.player.ns["touch"]())
+        want.append(touch())
     drv.touch_up()
     drv.frame(_DT)
     p = _pmem(ws)

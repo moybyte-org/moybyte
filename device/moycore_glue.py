@@ -244,6 +244,36 @@ def _put_floor(kb):
         _moycore.set_sram_floor(kb)
 
 
+def _sheet_of(project):
+    """The sheet run_begin takes for `project`'s run: SHEET_OWN, a blank one
+    of the run's own out of this heap, for a cart with no sprites whose sheet
+    nothing has read yet (`ProjectStore.defer_sheet`), else its sheet's
+    pixels, or None for none."""
+    if project is None:
+        return None
+    later = getattr(project, "sheet_deferred", None)
+    if (later is not None and later() and hasattr(_moycore, "SHEET_OWN")
+            and not (getattr(project, "cart", None) or {}).get("sprites")):
+        return _moycore.SHEET_OWN
+    return getattr(getattr(project, "sheet", None), "pix", None)
+
+
+def _sheet_adopt(project, h, pix):
+    """Run `h` on `project`'s sheet from its first read on, where the run was
+    begun with a sheet of its own (`pix` SHEET_OWN): an Editor that opens it
+    edits what the run draws, as with a sheet built at the launch. The
+    project whose hook it set, else None; `_sheet_drop` takes it back."""
+    if not isinstance(pix, int):
+        return None
+    project.on_sheet = lambda sheet: _moycore.sheet_adopt(h, sheet.pix)
+    return project
+
+
+def _sheet_drop(project):
+    if project is not None:
+        project.on_sheet = None
+
+
 def _pmem_to(pmem):
     """Whether the run saves its own pmem while it plays, from the frame it
     ends with (native/moycore/moycore_run.h): a cart whose pmem the console
@@ -272,7 +302,7 @@ class MoycoreRun:
         self._dt = 0.0
         canvas = ws.run.canvas
         project = ws.run.project
-        sheet = getattr(project, "sheet", None) if project is not None else None
+        sheet_pix = _sheet_of(project)
         # the run's own map (`ProjectStore.play_world`); a harness's bare
         # project carries only `tilemap`
         tilemap = (getattr(project, "play_map", None) or getattr(project, "tilemap", None)
@@ -348,13 +378,14 @@ class MoycoreRun:
         chunks = cart_chunks(ns, src)
         self._h = _moycore.run_begin(
             canvas._buf, canvas.w, canvas.h, wire,
-            getattr(sheet, "pix", None),
+            sheet_pix,
             getattr(tilemap, "cells", None),
             getattr(tilemap, "w", 0) or 0, getattr(tilemap, "h", 0) or 0,
             self.snap, self.aq, self.pmem_img, cfg, flags, True,
             ns.get("_moy_app") if hasattr(ns, "get") else None,
             [c for c, _n in chunks if isinstance(c, int)])
         self.pmem_saves = _pmem_to(pmem)
+        self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
         _lua_files(ws, project)
         # The superset, on top of libmoy's table and BEFORE the cart runs.
         # Anything callable in the namespace that libmoy did not already
@@ -737,6 +768,8 @@ class MoycoreRun:
             if _moycore is not None and _moycore.use(self._h):
                 _moycore.close()
             self._h = 0
+            _sheet_drop(getattr(self, "_sheet_hook", None))
+            self._sheet_hook = None
             _put_floor(self._floor)
             self._floor = None
             layer_restore_end(self.ws.run.canvas, self)
@@ -1219,7 +1252,7 @@ class WasmRun(MoycoreRun):
         self.ns = ns
         self._dt = 0.0
         canvas = ws.run.canvas
-        sheet = getattr(project, "sheet", None) if project is not None else None
+        sheet_pix = _sheet_of(project)
         # the run's own map (`ProjectStore.play_world`); a harness's bare
         # project carries only `tilemap`
         tilemap = (getattr(project, "play_map", None) or getattr(project, "tilemap", None)
@@ -1255,11 +1288,12 @@ class WasmRun(MoycoreRun):
         self._pins = None
         self._h = _moycore.run_begin(
             canvas._buf, canvas.w, canvas.h, wire,
-            getattr(sheet, "pix", None),
+            sheet_pix,
             getattr(tilemap, "cells", None),
             getattr(tilemap, "w", 0) or 0, getattr(tilemap, "h", 0) or 0,
-            self.snap, self.aq, self.pmem_img, cfg, flags, False, None)
+            self.snap, self.aq, self.pmem_img, cfg, flags, False, None, None)
         self.pmem_saves = _pmem_to(pmem)
+        self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
         self.snap[_moycore.SNAP_PLAYERS] = 1
         # The cart's reads and its written files (moy-spec SPEC.md 16.12) are
         # moycore's C over the kernel's volume, inside the board's bus gate

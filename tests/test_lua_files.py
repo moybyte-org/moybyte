@@ -135,7 +135,7 @@ def run(path, src):
     snap = array("i", bytearray(4 * moycore.SNAP_LEN))
     aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
     moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None,
-                      None, None, True, None)
+                      None, None, True, None, None)
     moycore.lua_files(path, "saves/\0options.cfg")
     print("LOAD", moycore.load([(src, "@cart")]))
     print("R", moycore.get_global("R"))

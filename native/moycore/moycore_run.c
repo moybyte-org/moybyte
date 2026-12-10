@@ -273,6 +273,27 @@ void moycore_run_set_sheet(moycore_run_t *c, uint8_t *pix, size_t nbytes) {
     }
 }
 
+int moycore_run_blank_sheet(moycore_run_t *c) {
+    moy_kfree(c->sheet_own);
+    c->sheet_own = moy_kalloc((size_t)MOY_SHEET_W * MOY_SHEET_H, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    if (c->sheet_own == NULL) {
+        return -1;
+    }
+    moycore_run_set_sheet(c, c->sheet_own, (size_t)MOY_SHEET_W * MOY_SHEET_H);
+    return 0;
+}
+
+int moycore_run_adopt_sheet(moycore_run_t *c, uint8_t *pix, size_t nbytes) {
+    if (c->sheet_own == NULL || pix == NULL || nbytes < (size_t)MOY_SHEET_W * MOY_SHEET_H) {
+        return -1;
+    }
+    memcpy(pix, c->sheet_own, (size_t)MOY_SHEET_W * MOY_SHEET_H);
+    moycore_run_set_sheet(c, pix, nbytes);
+    moy_kfree(c->sheet_own);
+    c->sheet_own = NULL;
+    return 0;
+}
+
 void moycore_run_set_map(moycore_run_t *c, uint8_t *cells, size_t nbytes, int w, int h) {
     if (cells && w > 0 && h > 0 && (size_t)w * (size_t)h <= nbytes) {
         moy_map_init(&c->map, cells, w, h);
@@ -368,6 +389,8 @@ int moycore_run_view(const moycore_run_t *c, int *w, int *h) {
 }
 
 void moycore_run_close(moycore_run_t *c) {
+    moy_kfree(c->sheet_own);
+    c->sheet_own = NULL;
     free(c->cfg);
     c->cfg = NULL;
     c->cfg_len = 0;

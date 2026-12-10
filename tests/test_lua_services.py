@@ -752,7 +752,7 @@ aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
 sheet = bytearray(128 * 256)
 g = app.grant("t.app", (), run=True, owner=10)
 moycore.run_begin(fb, W, H, None, sheet, None, 0, 0, snap, aq, None, None, None, True,
-                  app.run(g, ()))
+                  app.run(g, ()), None)
 print("load", moycore.load(((APP, "@cart"),)))
 moycore.tick(0.03125)
 h = moycore.get_global("H")

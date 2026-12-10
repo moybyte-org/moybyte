@@ -53,6 +53,7 @@
 // deletion commit records what that cost).
 
 #include "modmoycore_int.h"
+#include "moy_kmem.h"
 #include "moycore_files.h"
 #include "moycore_svc.h"
 #include "modmoycore_svc.h"     // the service rows, and the app's run
@@ -421,11 +422,14 @@ static const void *chunk_image(uint32_t at)
 // -- the module surface ------------------------------------------------------
 
 // run_begin(fb, w, h, wire, sheet_pix, map_cells, map_w, map_h,
-//           snap, audio_q, pmem_bytes, cfg, flags, vm, app[, rom])
+//           snap, audio_q, pmem_bytes, cfg, flags, vm, app, rom)
 //
+// `sheet_pix` is the caller's sheet, None for none, or SHEET_OWN: a blank
+// sheet of the run's own, out of the caller's heap, which the caller's
+// replaces once it has one (sheet_adopt).
 // Builds the console and opens the VM with libmoy's verb table -- and STOPS.
 // `app` is the app's run, moy_app's `run()` (moycore_app_run), whose role
-// names the Lua state opens, or None for a run with none. `rom` is the
+// names the Lua state opens, or None for a run with none. `rom` is None or the
 // offsets of the installed Lua extents the run's load() will take, in its
 // order: the state is made holding their images (lrom.h), so each of those
 // chunks loads with its functions whole in flash.
@@ -446,7 +450,7 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
     const struct moy_app_run *app = moycore_app_run(a[14]);
     const void *rom[MOYCORE_LUA_ROM];
     int nrom = 0;
-    if (n_args > 15 && a[15] != mp_const_none) {
+    if (a[15] != mp_const_none) {
         size_t nat = 0;
         mp_obj_t *at = NULL;
         mp_obj_get_array(a[15], &nat, &at);
@@ -482,7 +486,7 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
     }
 #endif
 
-    if (a[4] != mp_const_none) {
+    if (a[4] != mp_const_none && !mp_obj_is_int(a[4])) {
         size_t slen = 0;
         RUN.c.sheet.pix = (uint8_t *)moycore_buf_r(a[4], &slen);
         if (slen < (size_t)MOY_SHEET_W * MOY_SHEET_H)
@@ -539,6 +543,9 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
     }
 
     RUN.c.con.sheet  = RUN.c.sheet.pix ? &RUN.c.sheet : NULL;
+    if (mp_obj_is_int(a[4]) && moycore_run_blank_sheet(&RUN.c) != 0) {   // SHEET_OWN
+        mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("run_begin: no memory for a sheet"));
+    }
     RUN.c.con.map    = RUN.c.map.cells ? &RUN.c.map : NULL;
     // SEED IT. libmoy's rnd is xorshift32 over con->rng and treats 0 as "use
     // the golden-ratio constant" -- correct, deterministic, and therefore the
@@ -565,6 +572,8 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
     }
     char err[64];
     if (moycore_lua_open(app, rom, nrom, err, sizeof(err)) != 0) {
+        moy_kfree(RUN.c.sheet_own);          // the run never opened: its own sheet goes
+        RUN.c.sheet_own = NULL;
         mp_raise_msg_varg(RUN.L == NULL ? &mp_type_MemoryError : &mp_type_RuntimeError,
                           MP_ERROR_TEXT("%s"), err);
     }
@@ -574,7 +583,7 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
     RUN.open = 1;
     return hnd;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_run_begin_obj, 15, 16, mod_run_begin);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_run_begin_obj, 16, 16, mod_run_begin);
 
 // Run one chunk. Shared by exec() and load(); the only difference between them
 // is whether _init follows.
@@ -1324,6 +1333,19 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mod_use_obj, mod_use);
 static mp_obj_t mod_runs(void) { return MP_OBJ_NEW_SMALL_INT(moycore_run_count()); }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_runs_obj, mod_runs);
 
+// sheet_adopt(h, pix) -> bool: run `h` draws on the caller's sheet `pix` from
+// now, what it drew into its own (run_begin's SHEET_OWN) copied in first;
+// False for a run with none of its own (it keeps what it has).
+static mp_obj_t mod_sheet_adopt(mp_obj_t h_obj, mp_obj_t pix_obj)
+{
+    moycore_run *r = moycore_run_of((uint32_t)mp_obj_get_int(h_obj));
+    if (r == NULL) return mp_const_false;
+    size_t n = 0;
+    uint8_t *pix = (uint8_t *)moycore_buf_w(pix_obj, &n);
+    return mp_obj_new_bool(moycore_run_adopt_sheet(&r->c, pix, n) == 0);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_sheet_adopt_obj, mod_sheet_adopt);
+
 // heap(h) -- run `h`'s Lua heap in bytes, Lua's own count; None for no run
 // or one with no VM.
 static mp_obj_t mod_heap(mp_obj_t h_obj)
@@ -1488,6 +1510,8 @@ static const mp_rom_map_elem_t moycore_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_use),         MP_ROM_PTR(&mod_use_obj) },
     { MP_ROM_QSTR(MP_QSTR_runs),        MP_ROM_PTR(&mod_runs_obj) },
     { MP_ROM_QSTR(MP_QSTR_heap),        MP_ROM_PTR(&mod_heap_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sheet_adopt), MP_ROM_PTR(&mod_sheet_adopt_obj) },
+    { MP_ROM_QSTR(MP_QSTR_SHEET_OWN),   MP_ROM_INT(1) },
     { MP_ROM_QSTR(MP_QSTR_svc_start),   MP_ROM_PTR(&modmoycore_svc_start_obj) },
     { MP_ROM_QSTR(MP_QSTR_svc_stop),    MP_ROM_PTR(&modmoycore_svc_stop_obj) },
     { MP_ROM_QSTR(MP_QSTR_svc_info),    MP_ROM_PTR(&modmoycore_svc_info_obj) },

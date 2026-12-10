@@ -142,7 +142,7 @@ def begin(colour):
     snap = array("i", bytearray(4 * moycore.SNAP_LEN))
     aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
     h = moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None,
-                          None, None, True, None)
+                          None, None, True, None, None)
     moycore.register("ask", lambda n, c=colour: n * 100 + c)
     print("LOAD", moycore.load([("N = 0 function _update() N = ask(N) end "
                                  "function _draw() cls(%d) end" % colour, "@cart")]))

@@ -2,6 +2,7 @@
 #   color     a colour name or MOY64 index -> index
 #   _Layer    a scroll background: a wider off-screen canvas
 #   make_api  the cart's global namespace: every verb a cart calls
+#   make_run_api  the same for a run in C: its data names and gated objects alone
 """THE cart-API namespace builder (make_api) -- one body for every tier.
 
 Until 2026-08-17 this function existed twice: `runtime/run/host_api.py` (host sim +
@@ -748,4 +749,26 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
                     canvas.print(_t, _a.x + 2, _by + 1, 0)  # black text
 
         ns["draw_scene"] = draw_scene
+    return ns
+
+
+def make_run_api(canvas, config, images=None, scenes=None, wifi=None, net=None,
+                 gpio=None):
+    """The namespace of a run in C (a Lua or a compiled cart): what its
+    runtime reads out of make_api's, and none of the verbs. Every verb such a
+    run calls is its runtime's own (libmoy's table, lua_ext.LIBMOY_VERBS,
+    NATIVE_NAMES and the prelude's), so the closures make_api builds for a
+    Python cart would be made at its launch and never called. The data names
+    (`_moy_cfg`, `_moy_images`, `_moy_scenes`) and the permission-gated
+    objects are make_api's, with make_api's gates."""
+    ns = {"W": canvas.w, "H": canvas.h, "_moy_cfg": config, "_moy_images": images}
+    if scenes is not None:
+        ns["_moy_scenes"] = scenes
+    if wifi is not None:
+        ns["wifi"] = wifi
+    if net is not None:
+        ns["net"] = net
+    if gpio is not None:
+        ns["pin_write"] = gpio.write
+        ns["pin_read"] = gpio.read
     return ns

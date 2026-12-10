@@ -841,7 +841,7 @@ def begin():
     snap = array("i", bytearray(4 * moycore.SNAP_LEN))
     aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
     return moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None,
-                             None, None, True, None), fb, snap, aq
+                             None, None, True, None, None), fb, snap, aq
 r = begin()
 print("LOAD", moycore.load([(at, "@cart")]))
 moycore.tick(1 / 30)

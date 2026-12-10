@@ -58,6 +58,7 @@ import chrome_ops as _ch
 # from cart_api (its one author) and is handed to the session.
 from players import mask_of as _netplay_mask, world_text as _world_text
 from cart_api import CART_BUTTONS as _NET_BUTTONS
+from cart_api import make_run_api
 import os_log as _os_log
 import devices as _devices
 import moybyte as _moybyte
@@ -1583,15 +1584,21 @@ class Player(PlayerDiag):
         if over:
             config = dict(config)
             config.update(over)
-        ns = ws.make_api(self.run.canvas, ws.input, config, project.sheet,
-                         self.run.audio, project.play_map, project.pmem, wifi, project.images,
-                         project.play_scenes,   # #85: scene()/load_scene(), the run's own
-                         net=net,           # #65: capability-gated net.* backend
-                         gpio=gpio,         # #9: capability-gated physical pins
-                         flags=project.play_flags,   # SPEC.md 3.5: the run's own flags
-                         owner=self.owner,  # its layer loans end with it
-                         run=self.run,      # its view() and its clock
-                         files=self._open_files(cart))   # SPEC.md 9.1
+        if cart.get("runtime", "python") == "python":
+            ns = ws.make_api(self.run.canvas, ws.input, config, project.sheet,
+                             self.run.audio, project.play_map, project.pmem, wifi, project.images,
+                             project.play_scenes,   # #85: scene()/load_scene(), the run's own
+                             net=net,           # #65: capability-gated net.* backend
+                             gpio=gpio,         # #9: capability-gated physical pins
+                             flags=project.play_flags,   # SPEC.md 3.5: the run's own flags
+                             owner=self.owner,  # its layer loans end with it
+                             run=self.run,      # its view() and its clock
+                             files=self._open_files(cart))   # SPEC.md 9.1
+        else:
+            # A run in C answers every verb itself: make_api's closures would
+            # be built and never called, and its sheet read (cart_api.make_run_api).
+            ns = make_run_api(self.run.canvas, config, project.images, project.play_scenes,
+                              wifi=wifi, net=net, gpio=gpio)
         # Paint is a regular cartridge with one narrow shell capability. Keep it out
         # of the kid API and inject it only into the shipped app identity that asks
         # for the artwork permission; copied/renamed carts do not inherit it.
