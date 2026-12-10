@@ -1166,18 +1166,22 @@ def code_floor_kib(board_dir):
 
 
 # The public half of the key a Lua extent's signature verifies under
-# (native/moy_store/moy_code.c, MOY_CODE_LUA_PUB): 64 hex digits in this
-# variable build it into every image the build stages. An image built
-# without it commits no Lua extent (code_area.md section 5).
+# (native/moy_store/moy_code.c, MOY_CODE_LUA_PUB): the release key's
+# (tools/lua_sign.py's PUBLIC_KEY), which every image the build stages is
+# built with, or 64 hex digits in this variable in its place (a test key).
 LUA_PUB_ENV = "MOYBYTE_CODE_LUA_PUB"
 
 
 def lua_pub_define(env=os.environ):
-    """MOY_CODE_LUA_PUB's value from $MOYBYTE_CODE_LUA_PUB (its 32 bytes,
-    comma-separated), or None where it is unset."""
+    """MOY_CODE_LUA_PUB's value (its 32 bytes, comma-separated): the key
+    $MOYBYTE_CODE_LUA_PUB names, else the release key's."""
     got = env.get(LUA_PUB_ENV, "").strip()
     if not got:
-        return None
+        here = os.path.dirname(os.path.abspath(__file__))
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import lua_sign
+        got = lua_sign.PUBLIC_KEY
     try:
         key = bytes.fromhex(got)
     except ValueError:

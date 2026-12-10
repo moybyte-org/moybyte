@@ -509,14 +509,16 @@ def test_every_board_with_an_area_reads_its_code_in_place():
             assert board_config.code_kib(b) * 1024 * 2 < _store_bytes(c), c
 
 
-def test_an_image_takes_its_lua_key_from_the_environment():
+def test_an_image_takes_the_release_lua_key_or_the_environments():
     """MOY_CODE_LUA_PUB, the key a Lua extent verifies under, is the 32 bytes
-    $MOYBYTE_CODE_LUA_PUB names in hex; unset, an image has none, and
-    anything but 32 bytes of hex fails the build."""
+    $MOYBYTE_CODE_LUA_PUB names in hex; unset, the release key's public half
+    (tools/lua_sign.py), and anything but 32 bytes of hex fails the build."""
+    from tools import lua_sign
     pub = "c493a485e070ca161759387c5402efbbdfcdb8995ffae328f65eea2b3eea1439"
     got = board_config.lua_pub_define({board_config.LUA_PUB_ENV: pub})
     assert got.split(",")[:2] == ["0xc4", "0x93"] and len(got.split(",")) == 32
-    assert board_config.lua_pub_define({}) is None
+    release = board_config.lua_pub_define({})
+    assert release == ",".join("0x" + lua_sign.PUBLIC_KEY[i:i + 2] for i in range(0, 64, 2))
     for bad in (pub[:-2], pub + "00", "zz" * 32):
         with pytest.raises(ValueError):
             board_config.lua_pub_define({board_config.LUA_PUB_ENV: bad})
