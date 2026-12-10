@@ -230,10 +230,15 @@ def publish_cart(page, folder):
     return name, {fn: _sized(data) for fn, data in files.items()}
 
 
-def seed_files(src):
+def seed_files(src, lua_key=None):
     """{path in the cart: bytes} of the seed cart folder `src`, what an
     official entry installs: every file but the regenerable ones
-    (SEED_SKIP)."""
+    (SEED_SKIP), and beside each Lua script `x.lua` its chunk signed with
+    the Lua signing key (`x.luac`, tools/lua_sign.py), which lets a console
+    run it from its code area in place. `lua_key` is the key's PEM; None
+    takes the release's or the developer's (lua_sign.signing_key), and with
+    none the cart carries no chunk."""
+    from tools import lua_sign
     out = {}
     for base, dirs, names in os.walk(src):
         dirs[:] = sorted(d for d in dirs if d not in SEED_SKIP and not d.startswith("."))
@@ -244,6 +249,10 @@ def seed_files(src):
             rel = os.path.relpath(path, src).replace(os.sep, "/")
             with open(path, "rb") as f:
                 out[rel] = f.read()
+    if any(n.endswith(".lua") for n in out):
+        key = lua_key or lua_sign.signing_key()
+        if key is not None:
+            out.update(lua_sign.signed_chunks(src, key))
     return out
 
 

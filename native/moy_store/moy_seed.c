@@ -193,6 +193,25 @@ static int put_str(const char *dir, const char *name, span_t s) {
     return rc;
 }
 
+// A base64 string member written as the file's bytes: 0 or an errno value.
+static int put_b64(const char *dir, const char *name, span_t s) {
+    size_t tn;
+    char *t = decoded(s, &tn);
+    uint8_t *bytes = t != NULL ? moy_store_alloc(tn + 1u) : NULL;
+    int rc;
+    if (bytes == NULL) {
+        rc = t == NULL ? MOY_EINVAL : MOY_ENOMEM;
+    } else {
+        long bn = moy_b64_decode(t, tn, bytes);
+        rc = bn < 0 ? MOY_EINVAL : put_file(dir, name, (const char *)bytes, (size_t)bn, 1);
+    }
+    moy_store_free(bytes, tn + 1u);
+    if (t != NULL) {
+        moy_store_free(t, tn + 1u);
+    }
+    return rc;
+}
+
 static int put_json(const char *dir, const char *name, span_t s) {
     moy_sb_t b = moy_sb_grown(&STORE_MEM);
     sb_canon(&b, s.v, s.e);
@@ -730,18 +749,25 @@ int moy_seed_write(const char *root, const char *folder, const char *json,
         rc = put_str(d, "flags.moyflags", f);
     }
     if (rc == 0 && truthy(f = get(c, ce, "cover"))) {
-        size_t tn;
-        char *t = decoded(f, &tn);
-        uint8_t *bytes = t != NULL ? moy_store_alloc(tn + 1u) : NULL;
-        if (bytes == NULL) {
-            rc = t == NULL ? MOY_EINVAL : MOY_ENOMEM;
-        } else {
-            long bn = moy_b64_decode(t, tn, bytes);
-            rc = bn < 0 ? MOY_EINVAL : put_file(d, "cover.png", (const char *)bytes, (size_t)bn, 1);
-        }
-        moy_store_free(bytes, tn + 1u);
-        if (t != NULL) {
-            moy_store_free(t, tn + 1u);
+        rc = put_b64(d, "cover.png", f);
+    }
+    // Its scripts' signed Lua chunks (tools/lua_sign.py): [name, base64] pairs.
+    if (rc == 0 && truthy(f = get(c, ce, "chunks"))) {
+        moy_json_iter_t it, pair;
+        const char *v, *ve, *nm, *nme, *tx, *txe;
+        moy_json_iter(&it, f.v, f.e);
+        while (rc == 0 && moy_json_next(&it, NULL, NULL, &v, &ve)) {
+            moy_json_iter(&pair, v, ve);
+            size_t sn;
+            char *name = *v == '[' && moy_json_next(&pair, NULL, NULL, &nm, &nme)
+                         && moy_json_next(&pair, NULL, NULL, &tx, &txe)
+                         ? decoded((span_t){ nm, nme }, &sn) : NULL;
+            if (name == NULL) {
+                rc = MOY_EINVAL;
+                break;
+            }
+            rc = put_b64(d, name, (span_t){ tx, txe });
+            moy_store_free(name, sn + 1u);
         }
     }
     if (rc == 0 && truthy(f = get(c, ce, "images"))) {
