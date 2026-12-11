@@ -689,7 +689,8 @@ def source_text(cart, name=None):
     """The in-RAM text of ONE of `cart`'s scripts, or None when it has no such
     file. `name` None -- or main's own name -- is `src`, read from the
     folder the first time it is asked for when the load left it for a
-    compiled copy (`compiled_copy`)."""
+    compiled copy (`compiled_copy`). A compiled cart's `src/` files load as
+    names alone, each read here the first time it is asked for."""
     if not cart:
         return None
     if is_compiled(cart):

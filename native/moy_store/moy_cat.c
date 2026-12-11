@@ -1328,6 +1328,7 @@ typedef struct {
     const char *sub, *ext;
     int bad;                    // a file that is not UTF-8
     int skip_bad;               // ...is skipped rather than failing the cart
+    int lazy;                   // each file's name, its text left for its reader
 } files_t;
 
 static int files_add(files_t *l, const char *name, size_t nn, const char *t,
@@ -1406,8 +1407,8 @@ static int read_assets(files_t *l) {
             return 0;
         }
         moy_load_file_t f = l->f[i];
-        f.text = t;
-        f.n = tn;
+        f.text = l->lazy ? NULL : t;
+        f.n = l->lazy ? 0 : tn;
         size_t xn = strlen(l->ext);
         f.name_n -= xn;
         ((char *)f.name)[f.name_n] = 0;
@@ -1436,11 +1437,13 @@ static int lua_chunk_beside(rd_t *r, const char *nm, size_t nn) {
 static int load_payloads(rd_t *r, moy_cart_t *c, const char *man,
                          const char *mend, moy_cat_note_fn note, void *ctx) {
     moy_cat_entry_t *e = &c->e;
-    files_t before = { r, NULL, 0, 0, NULL, NULL, 0, 0 };
-    files_t after = { r, NULL, 0, 0, NULL, NULL, 0, 0 };
+    files_t before = { r, NULL, 0, 0, NULL, NULL, 0, 0, 0 };
+    files_t after = { r, NULL, 0, 0, NULL, NULL, 0, 0, 0 };
     const char *why = NULL;
     if (e->compiled) {
-        files_t src = { r, NULL, 0, 0, "src", "", 0, 1 };
+        // A compiled cart's src/ is its Code tab's, never its run's: the
+        // names, each text read when the tab asks (moy_carts.source_text).
+        files_t src = { r, NULL, 0, 0, "src", "", 0, 1, 1 };
         if (read_assets(&src) != 0) {
             return 0;
         }
@@ -1548,8 +1551,8 @@ static int load_payloads(rd_t *r, moy_cart_t *c, const char *man,
     }
     c->sounds = json_file(r, "sounds.json");
     c->blocks = json_file(r, "blocks.json");
-    files_t images = { r, NULL, 0, 0, "images", ".moyimg", 0, 0 };
-    files_t scenes = { r, NULL, 0, 0, SCENES, SCENE_EXT, 0, 0 };
+    files_t images = { r, NULL, 0, 0, "images", ".moyimg", 0, 0, 0 };
+    files_t scenes = { r, NULL, 0, 0, SCENES, SCENE_EXT, 0, 0, 0 };
     if (why == NULL && (read_assets(&images) != 0 || read_assets(&scenes) != 0)) {
         return 0;
     }
