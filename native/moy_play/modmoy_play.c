@@ -38,6 +38,16 @@
 //   kill_below(held)  the kill threshold with the running set holding `held`
 //                     of PROCS, None with no line
 //
+// THE SRAM BUDGET (moy_play.h), every image:
+//
+//   sram([board]) -> (floor, display, radio, audio, lua, svcs, kernel) in
+//                     bytes, None for an absent row; None for no line
+//   sram_fit(row[, free]) -> whether a start of `row`'s owner fits the
+//                     floor with `free` bytes free (default: the internal
+//                     heap's now); True with no line
+//   sram_hold(n)     a test's lever: n bytes of the internal heap held (0:
+//                     given back); the bytes held
+//
 // The radio link and its lockstep session (modmoy_match.c has the list):
 //
 //   Match(...)       the kernel's link; seed_of(seed, frame)
@@ -584,6 +594,33 @@ static mp_obj_t mod_share_held(mp_obj_t row) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_share_held_obj, mod_share_held);
 
+// THE SRAM BUDGET (moy_play.h).
+static mp_obj_t mod_sram(size_t n_args, const mp_obj_t *args) {
+    const char *board = n_args > 0 && args[0] != mp_const_none ? mp_obj_str_get_str(args[0]) : NULL;
+    uint32_t floor = moy_sram_floor(board);
+    if (floor == MOY_SHARE_NONE) {
+        return mp_const_none;
+    }
+    mp_obj_t rows[1 + MOY_SRAM_ROWS];
+    rows[0] = mp_obj_new_int_from_uint(floor);
+    for (uint8_t r = 0; r < MOY_SRAM_ROWS; r++) {
+        rows[1 + r] = share_obj(moy_sram_row(board, r));
+    }
+    return mp_obj_new_tuple(1 + MOY_SRAM_ROWS, rows);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_sram_obj, 0, 1, mod_sram);
+
+static mp_obj_t mod_sram_fit(size_t n_args, const mp_obj_t *args) {
+    uint32_t free_ = n_args > 1 ? (uint32_t)mp_obj_get_int(args[1]) : moy_sram_free();
+    return mp_obj_new_bool(moy_sram_fit((uint8_t)mp_obj_get_int(args[0]), free_) == MOY_PLAY_OK);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_sram_fit_obj, 1, 2, mod_sram_fit);
+
+static mp_obj_t mod_sram_hold(mp_obj_t n) {
+    return mp_obj_new_int_from_uint(moy_sram_hold((uint32_t)mp_obj_get_int(n)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_sram_hold_obj, mod_sram_hold);
+
 #pragma weak moy_play_stop_gives
 // stop_gives() -> what a stop gives a compiled cart back, 0 on a board
 // without the stop (moy_play_stop.c).
@@ -699,6 +736,12 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_AT_OWN), MP_ROM_INT(MOY_PLAY_AT_OWN) },
     { MP_ROM_QSTR(MP_QSTR_shares), MP_ROM_PTR(&mod_shares_obj) },
     { MP_ROM_QSTR(MP_QSTR_share_held), MP_ROM_PTR(&mod_share_held_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sram), MP_ROM_PTR(&mod_sram_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sram_fit), MP_ROM_PTR(&mod_sram_fit_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sram_hold), MP_ROM_PTR(&mod_sram_hold_obj) },
+    { MP_ROM_QSTR(MP_QSTR_SRAM_RADIO), MP_ROM_INT(MOY_SRAM_RADIO) },
+    { MP_ROM_QSTR(MP_QSTR_SRAM_AUDIO), MP_ROM_INT(MOY_SRAM_AUDIO) },
+    { MP_ROM_QSTR(MP_QSTR_SRAM_SVCS), MP_ROM_INT(MOY_SRAM_SVCS) },
     { MP_ROM_QSTR(MP_QSTR_kill_below), MP_ROM_PTR(&mod_kill_below_obj) },
     { MP_ROM_QSTR(MP_QSTR_stop_gives), MP_ROM_PTR(&mod_stop_gives_obj) },
     { MP_ROM_QSTR(MP_QSTR_END_MENU), MP_ROM_INT(MOY_PLAY_END_MENU) },
