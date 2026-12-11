@@ -291,22 +291,18 @@ static bool kv_blank(const kvol_t *k) {
 }
 #endif
 
-// THE BOUNDARY (moy_code.h). A new store's LittleFS takes the partition but
-// its last MOY_CODE_KIB (board.toml's [store] code_kib), the code area's
-// first room, and grows over the area when it runs out (moy_code_room). The
+// THE BOUNDARY (moy_code.h). On a board with a code area (THE FLOOR) a new
+// store's LittleFS takes its first MOY_CODE_STEP blocks alone and the area
+// the rest; LittleFS grows over the area as it runs out (moy_code_room). The
 // mount reads the count from the superblock, so a store an older image
 // formatted to the partition's end mounts whole and has no area.
-#ifndef MOY_CODE_KIB
-#define MOY_CODE_KIB 0
-#endif
-
 #if MOY_KVFS_FLASH
 static uint32_t kv_first(const kvol_t *k) {
-    uint32_t code = MOY_CODE_KIB / 4u;
-    if (k->area > 0u) {
-        return k->blocks;                   // the area has a partition of its own
+    uint32_t floor = (MOY_CODE_FLOOR_KIB + 3u) / 4u;
+    if (k->area > 0u || floor == 0u || MOY_CODE_STEP + floor >= k->blocks) {
+        return k->blocks;                   // an area of its own, or none
     }
-    return code > 0u && code * 2u < k->blocks ? k->blocks - code : k->blocks;
+    return MOY_CODE_STEP;
 }
 #endif
 

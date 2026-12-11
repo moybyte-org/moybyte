@@ -528,7 +528,7 @@ def test_a_one_slot_store_with_its_area_or_none_yet_is_kept(
         monkeypatch, tmp_path, head):
     from tools import store_image
     blocks = 0x660000 // 4096
-    first = store_image.lfs_blocks(blocks, board_config.code_kib(GUITION))
+    first, _most = store_image.lfs_blocks(blocks, board_config.code_floor_kib(GUITION))
     heads = {"area": _lfs_head(first), "grown": _lfs_head(blocks - 1),
              "blank": b"\xff" * board_flash.STORE_ERASE}
     rc, fake = _flash_one_slot(monkeypatch, tmp_path, GUITION, ONE_SLOT_S3, heads[head])

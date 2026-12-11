@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from tools import board_config
+from tools import board_config, store_image
 from tools.mpy_cart import MPY_CROSS, compile_cart
 from unix_mp import require_unix_mp, runtime_tree
 
@@ -217,13 +217,14 @@ print("SAME", all(open("/kv/f%d" % k, "rb").read() == blob for k in range(i)))
     assert got["SAME"] == "True"
 
 
-def test_every_area_keeps_a_floor_within_its_first_room():
-    """Every board with a code area declares the room LittleFS never grows
-    into (owner, 2026-12-09: 160 KiB on the C3, 512 KiB on the consoles),
-    no more than the area it formats with."""
-    for b in (b for b in _boards() if board_config.code_kib(b)):
+def test_every_area_in_a_store_keeps_its_floor():
+    """Every board whose store's tail is its code area declares the room
+    LittleFS never grows into (owner, 2026-12-09: 160 KiB on the C3, 512 KiB
+    on the consoles)."""
+    tails = [b for b in _boards() if board_config.code_area(b) and not board_config.code_partition(b)]
+    assert tails
+    for b in tails:
         floor = board_config.code_floor_kib(b)
-        assert 0 < floor <= board_config.code_kib(b), b
         assert floor == (160 if board_config.load(b)["board"].get("tier") == "headless" else 512), b
 
 
@@ -481,9 +482,9 @@ def test_every_board_with_an_area_reads_its_code_in_place():
     without it every compiled cart is copied into RAM with no word said. A
     headless board runs no Python cart, and its area holds its apps'
     services' Lua chunks alone (device/zero_svc.py, THE CODE AREA), which
-    take Lua's VM and no VFS_ROM. And the area's first room leaves LittleFS
-    most of its partition, where it is the store's tail; an area of its own
-    takes no code_kib."""
+    take Lua's VM and no VFS_ROM. Where the area is the store's tail, the
+    store holds LittleFS's first step above the floor; an area of its own
+    takes no floor."""
     with_area = [b for b in _boards() if board_config.code_area(b)]
     assert with_area, "no board declares a code area"
     assert any(board_config.code_partition(b) for b in with_area)
@@ -498,7 +499,7 @@ def test_every_board_with_an_area_reads_its_code_in_place():
         if board_config.code_partition(b):
             # the kernel takes the partition whole and formats the store to its
             # end, and maps it only inside the cache's first 16 MB (moy_kvfs.c)
-            assert not board_config.code_kib(b), b
+            assert not board_config.code_floor_kib(b), b
             for c in b.glob("boards/*/partitions*.csv"):
                 rows = [[x.strip() for x in ln.split("#", 1)[0].split(",")]
                         for ln in c.read_text().splitlines()]
@@ -506,7 +507,8 @@ def test_every_board_with_an_area_reads_its_code_in_place():
                 assert code and int(code[0][3], 0) + int(code[0][4], 0) <= 0x1000000, c
             continue
         for c in b.glob("boards/*/partitions*.csv"):
-            assert board_config.code_kib(b) * 1024 * 2 < _store_bytes(c), c
+            first, most = store_image.lfs_blocks(_store_bytes(c) // 4096, board_config.code_floor_kib(b))
+            assert first < most, c
 
 
 def test_an_image_takes_the_release_lua_key_or_the_environments():
@@ -543,15 +545,18 @@ def _store_bytes(csv):
 def test_the_website_install_and_the_kernel_format_draw_one_boundary():
     """A store the website writes (tools/store_image.py) and one the kernel
     formats (moy_kvfs.c's kv_first) leave the code area the same room: the
+    first step is LittleFS's and the rest the area's, up to the floor. The
     rule is two copies, one per side of the flash, held together here."""
-    from tools import store_image
     src = (ROOT / "native/moy_store/moy_kvfs.c").read_text()
     body = src[src.index("static uint32_t kv_first"):]
     body = body[:body.index("\n}\n")]
-    assert "MOY_CODE_KIB / 4u" in body and "code * 2u < k->blocks" in body
-    assert store_image.lfs_blocks(928, 1024) == 672
-    assert store_image.lfs_blocks(928, 0) == 928
-    assert store_image.lfs_blocks(400, 1024) == 400      # the area never takes half
+    assert "(MOY_CODE_FLOOR_KIB + 3u) / 4u" in body
+    assert "MOY_CODE_STEP + floor >= k->blocks" in body and "return MOY_CODE_STEP;" in body
+    hdr = (ROOT / "native/moy_store/moy_code.h").read_text()
+    assert re.search(r"#define MOY_CODE_STEP\s+%du" % store_image.STEP, hdr)
+    assert store_image.lfs_blocks(1632, 512) == (64, 1504)
+    assert store_image.lfs_blocks(1632, 0) == (1632, 1632)     # no area
+    assert store_image.lfs_blocks(150, 512) == (150, 150)      # no room for one
 
 
 def test_small_files_that_run_out_at_their_close_are_written_whole(tmp_path):

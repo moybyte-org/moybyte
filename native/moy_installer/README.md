@@ -304,8 +304,9 @@ store the unlisted tail after it, from `0xBA0000` to 32 MB
 code,     data, 0x41,     0xA20000, 0x180000,
 ```
 
-`code_kib` is 1536 on the other one-slot boards (a quarter of the store,
-rounded to 256 KiB); the Waveshare's area is its `code` partition whole.
+On the other one-slot boards the area is the store's tail, what LittleFS
+leaves free above the floor; the Waveshare's area is its `code` partition
+whole.
 
 ## 5. The OS's side
 

@@ -333,3 +333,20 @@ def test_each_board_s_store_mounts_in_micropython_with_the_add_on(name, tmp_path
     assert lines["FITS"] == digest.hex()
     assert lines["HEAD"] == "MOYWEB01 %s %d" % (digest.hex(), len(pack))
     assert lines["WROTE"] == "100000"
+
+
+def test_a_store_with_a_code_area_starts_at_the_kernel_s_first_step():
+    """Where the board keeps a code area, the install's LittleFS is the
+    kernel's first step (moy_code.h's MOY_CODE_STEP), or the fewest blocks
+    its files fit where they outgrow it, never into the floor: the area is
+    the rest (native/moy_store/code_area.md, section 1)."""
+    blocks = 0x660000 // store_image.BLOCK
+    first, most = store_image.lfs_blocks(blocks, 512)
+    assert (first, most) == (store_image.STEP, blocks - 128)
+    small = store_image.store_image({"/a": b"x" * 5000}, most, first)
+    assert store_image.superblock_count(small[:2 * store_image.BLOCK]) == first
+    big = store_image.store_image({"/b": bytes(100 * store_image.BLOCK)}, most, first)
+    n = store_image.superblock_count(big[:2 * store_image.BLOCK])
+    assert first < n == len(big) // store_image.BLOCK < most
+    with pytest.raises(store_image.ImageError):
+        store_image.store_image({"/c": bytes(most * store_image.BLOCK)}, most, first)
