@@ -2645,6 +2645,9 @@ def _mesh_up(zero, wait_s=120):
 SVC_EXITED = 4                   # device/zero_svc.py's SVC_EXITED
 SSH_SWITCHED = ("(lambda z, s: s.switched_on(z._state['ws']))"
                 "(__import__('zero_shell'), __import__('ssh_service'))")
+# The SSH switch moved as a page's batch moves it (zero_host.keys_changed).
+SSH_SWITCH_TO = ("import zero_shell\nzero_shell._state['ws'].system.rows.set('ssh', %r)\n"
+                 "zero_shell.switched()")
 CLICK_SHOTS = os.environ.get("MOYBYTE_CLICK_SHOTS")
 
 
@@ -2665,7 +2668,11 @@ def test_ssh_switched_on_beside_moy_mesh_says_so_and_its_notification_opens_serv
         pytest.skip("Moy Mesh's service does not run on %s: %s" % (zero.name, info))
     serving, _refused = zero.peek(SSH_STATE)
     if serving:
-        pytest.skip("SSH serves on %s: the check starts from it switched off" % zero.name)
+        pytest.skip("SSH serves on %s beside Moy Mesh: nothing to refuse" % zero.name)
+    was = zero.peek(SSH_SWITCHED)
+    if was:
+        with zero.quiet() as r:             # the check starts from it switched off
+            r.run(SSH_SWITCH_TO % False)
     _board_lines(zero, 1.0)
     log = []
 
@@ -2715,6 +2722,9 @@ def test_ssh_switched_on_beside_moy_mesh_says_so_and_its_notification_opens_serv
             "Moy Mesh does not run after SSH off: %s" % (info,)
         assert ssh_now is False, "the SSH switch after its turn off: %r" % (ssh_now,)
     finally:
+        if was:
+            with zero.quiet() as r:         # the switch as the check found it
+                r.run(SSH_SWITCH_TO % True)
         if CLICK_SHOTS:
             os.makedirs(CLICK_SHOTS, exist_ok=True)
             for f in sorted(shots.glob("*.png")) if shots.exists() else ():
