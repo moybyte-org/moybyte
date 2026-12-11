@@ -722,7 +722,7 @@ def wasm_app_reaches_its_roles(board, root):
         assert not st.get("notice"), st["notice"]
         # The run's books hold no crossing but the console's own frame.
         play = st.get("play")
-        assert play is not None and play["upcalls"][1:] == [0, 0, 0, 0, 0], \
+        assert play is not None and run_crossings(board, play, svc0) == [0, 0, 0, 0, 0], \
             (play, services_since(board, svc0))
     finally:
         board.leave_cart()
@@ -773,6 +773,17 @@ def services_since(board, n0):
     return dict((SVC_BITS[i], b - a) for i, (a, b) in enumerate(zip(n0, n1)) if b != a)
 
 
+def run_crossings(board, play, n0):
+    """A run's crossings past the console's frame (its books' upcalls[1:]),
+    less the SERVICE crossings the console's own scheduler tasks made since
+    `n0` (service_counts): a wake the console scheduled (a cron watch, a
+    notice's wait, the first boot's work after a flash) crosses on the
+    loop's frame whatever runs in front, and is no crossing of the run's."""
+    ups = list(play["upcalls"][1:])
+    ups[2] = max(0, ups[2] - services_since(board, n0).get("tasks", 0))
+    return ups
+
+
 def wasm_app_draws_the_toolkit(board, root):
     """App Tree Wasm's UI tree page is drawn by the engine in the toolkit's
     widgets (sdk/include/moybyte/uitree.h): no row fails, the page's pixels
@@ -798,7 +809,7 @@ def _wasm_app_draws_the_toolkit(board, root):
         assert st.get("cart") == APP_TREE[1], st.get("cart")
         assert not st.get("cart_error"), st["cart_error"]
         play = st.get("play")
-        assert play is not None and play["upcalls"][1:] == [0, 0, 0, 0, 0], \
+        assert play is not None and run_crossings(board, play, svc0) == [0, 0, 0, 0, 0], \
             (play, services_since(board, svc0))
         pm = board.pyval(pm_expr, timeout=30, strict=True)
         assert pm[_UI_FAIL] == 0, "a uitree row answered -%d" % pm[_UI_FAIL]
