@@ -558,12 +558,16 @@ class CartManager:
         day = today_ymd(self.ws)
         if not day and old is not None:
             day = old[1]
-        out = {p: [r[0], r[1]] for p, r in recs.items() if p != path}
-        while len(out) >= self._PLAYS_CAP:
-            drop = min(out, key=lambda p: out[p][1])
-            del out[drop]
-        out[path] = [(old[0] if old is not None else 0) + 1, day]
-        self.ws.system.set("plays", out, persist=False)
+        # the records in place, and what they now read as kept beside them,
+        # so the next launch's read finds its own write and parses nothing
+        recs.pop(path, None)
+        while len(recs) >= self._PLAYS_CAP:
+            del recs[min(recs, key=lambda p: recs[p][1])]
+        recs[path] = ((old[0] if old is not None else 0) + 1, day)
+        rows = self.ws.system
+        rows.set("plays", recs, persist=False)
+        self._plays_gen = rows.gen()
+        self._plays_text = rows.text("plays")
 
     def recent(self):
         """The desk_mru path list resolved back to live cart dicts (newest first),
