@@ -835,8 +835,9 @@ static mp_int_t image_num(mp_obj_t o) {
 // bitmap stretched to ddw x ddh at (dx, dy), sspr's pixels (libmoy's
 // moy_bitmap_sspr). `lut` and `palt` as sspr's; `transparent` the Image's
 // own key, an int in 0..63 or anything else for none. Every number may be
-// a float (image_num). False, drawing nothing, when `pix` is not a buffer
-// (an Image built from a list), which the canvas converts and passes again.
+// a float (image_num). False, drawing nothing, when `pix` is not a buffer:
+// the canvas passes an Image built from a list as its converted indices
+// (device_canvas._indices), so a draw is one call.
 // moy_gfx_kernels.c's mg_image.
 static mp_obj_t moy_gfx_image(size_t n_args, const mp_obj_t *a) {
     (void)n_args;

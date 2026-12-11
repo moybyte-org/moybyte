@@ -2130,12 +2130,11 @@ class DeviceCanvas:
             scale = 1
         w = img.w
         h = img.h
-        if self._gfx.image(self._buf, self._stride, self._bh, img.pix, w, h,
-                           0, 0, w, h, x, y, w * scale, h * scale,
-                           -1, img.transparent, flip, self._wire_pal(), self._palt,
-                           self._cam_x, self._cam_y, self._clip_x0, self._clip_y0,
-                           self._clip_x1, self._clip_y1) is False:
-            self.image(img, 0, 0, w, h, x, y, w * scale, h * scale, -1, flip)
+        self._gfx.image(self._buf, self._stride, self._bh, _indices(img), w, h,
+                        0, 0, w, h, x, y, w * scale, h * scale,
+                        -1, img.transparent, flip, self._wire_pal(), self._palt,
+                        self._cam_x, self._cam_y, self._clip_x0, self._clip_y0,
+                        self._clip_x1, self._clip_y1)
 
     def image(self, img, sx, sy, sw, sh, dx, dy, dw=None, dh=None,
               colorkey=-1, flip=0):
@@ -2155,15 +2154,10 @@ class DeviceCanvas:
             dw = sw
         if dh is None:
             dh = sh
-        if self._gfx.image(self._buf, self._stride, self._bh, img.pix, img.w, img.h,
-                           sx, sy, sw, sh, dx, dy, dw, dh, colorkey, img.transparent,
-                           flip, self._wire_pal(), self._palt, self._cam_x, self._cam_y,
-                           self._clip_x0, self._clip_y0,
-                           self._clip_x1, self._clip_y1) is False:
-            self._gfx.image(self._buf, self._stride, self._bh, _indices(img), img.w, img.h,
-                            sx, sy, sw, sh, dx, dy, dw, dh, colorkey, img.transparent,
-                            flip, self._wire_pal(), self._palt, self._cam_x, self._cam_y,
-                            self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
+        self._gfx.image(self._buf, self._stride, self._bh, _indices(img), img.w, img.h,
+                        sx, sy, sw, sh, dx, dy, dw, dh, colorkey, img.transparent,
+                        flip, self._wire_pal(), self._palt, self._cam_x, self._cam_y,
+                        self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
 
     def _bake_indices(self, img):
         # Bake a paint image's MOY64 indices -> an opaque RGB565 buffer ONCE via the
