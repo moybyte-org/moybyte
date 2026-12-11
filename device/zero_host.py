@@ -938,6 +938,39 @@ def _is_password(password):
     return is_password(password, record)
 
 
+def drop_gone_code(root, folders=None):
+    """THE CODE AREA'S REMOVALS (#81): the extents of the carts no longer in
+    `root` dropped, the way a console's removal drops a cart's
+    (code_area.forget): an extent is filed under its cart's folder (a C
+    module, moy_code_key_of) or its id (an app's Lua chunks, lua_code), and a
+    cart's folder is its id and the extension (moy_store_base), so an extent
+    whose key's first part is neither a folder there nor one's id goes.
+    `folders` are the ones a page's batch or Get Carts changed (None: any),
+    and while each is still there nothing is walked. A dropped extent is
+    found by nobody, and its sectors go back at the reset (moy_code.h).
+    Answers the number dropped."""
+    try:
+        import moy_code
+    except ImportError:
+        return 0
+    if moy_code.area() is None:
+        return 0
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return 0
+    if folders is not None and all(f.rstrip("/").rsplit("/", 1)[-1] in names for f in folders):
+        return 0
+    owners = set(names)
+    owners.update(n[:-4] for n in names if n.endswith(".moy"))
+    gone = 0
+    for x in moy_code.entries():
+        if x[3].split("/", 1)[0] not in owners:
+            moy_code.drop(x[0])
+            gone += 1
+    return gone
+
+
 def host_class():
     """The store host: the boards' own `WebHost`, whose kernel answers /gpio
     over this board's pin table. Imported here, not at the top: importing this
@@ -1204,7 +1237,7 @@ class _ZeroInstall:
         pass
 
     def rescan(self, folder=None):
-        pass
+        drop_gone_code(CARTS_DIR, None if folder is None else [folder])
 
 
 def make_addon(ota):
@@ -1451,7 +1484,8 @@ def start():
         name = board_name(me)
     _mkdir(SYSTEM_DIR)
     gc.collect()
-    host = host_class()(CARTS_DIR, auth=SYSTEM_DIR, system=make_system(services))
+    host = host_class()(CARTS_DIR, auth=SYSTEM_DIR, system=make_system(services),
+                        on_sync=lambda folders: drop_gone_code(CARTS_DIR, folders))
     ota, task = make_updater(me)
     addon = make_addon(ota)
     official = make_official(ota, addon)

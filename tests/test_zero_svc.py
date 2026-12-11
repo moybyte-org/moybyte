@@ -345,6 +345,47 @@ def test_a_boot_makes_the_services_host_only_where_an_app_declares_a_service(car
     assert isinstance(zero_host.make_services(), zero_svc.Services)
 
 
+class _CodeArea:
+    """moy_code's face the removal reads: the live extents (at, bytes, kind,
+    key, sig, seq, held), and the ones dropped."""
+
+    def __init__(self, keys):
+        self.live = [(at, 4096, 0, key, 1, at, False) for at, key in enumerate(keys, 1)]
+        self.dropped = []
+
+    def area(self):
+        return (0, 1 << 20)
+
+    def entries(self):
+        return [x for x in self.live if x[0] not in self.dropped]
+
+    def drop(self, at):
+        self.dropped.append(at)
+        return 0
+
+
+def test_a_removal_drops_the_extents_of_the_cart_it_took(carts, monkeypatch):
+    # #81: an app's Lua chunks are filed under its id, a C module under its
+    # folder; what a removal left is found by nobody, so it goes with the cart.
+    import zero_host
+    _install(carts, autostart=False)
+    os.makedirs(os.path.join(carts, "elf.xip"))
+    code = _CodeArea(["moymesh/service.lua", "moymesh/mesh.lua", "pinlight/service.lua",
+                      "pinlight.moy/main.esp32c3.elf", "elf.xip/main.esp32c3.elf"])
+    monkeypatch.setitem(sys.modules, "moy_code", code)
+    assert zero_host.drop_gone_code(carts, ["moymesh.moy"]) == 0
+    assert code.dropped == [], "a batch that left its folders walked the area"
+    assert zero_host.drop_gone_code(carts, ["pinlight.moy"]) == 2
+    assert code.dropped == [3, 4]
+    shutil.rmtree(os.path.join(carts, "moymesh.moy"))
+    zero_host._ZeroInstall(None).rescan(carts + "/moymesh.moy")
+    assert code.dropped == [3, 4], "a rescan reads the board's own store"
+    monkeypatch.setattr(zero_host, "CARTS_DIR", carts)
+    zero_host._ZeroInstall(None).rescan(carts + "/moymesh.moy")
+    assert code.dropped == [3, 4, 1, 2]
+    assert [x[3] for x in code.entries()] == ["elf.xip/main.esp32c3.elf"]
+
+
 def test_the_host_s_start_never_imports_the_services_modules_itself(monkeypatch):
     import builtins
     import zero_host
