@@ -23,7 +23,6 @@ __attribute__((export_name("f32ops"))) float f32ops(float a, float b)
     r += __builtin_sqrtf(a);
     r += __builtin_floorf(a) + __builtin_ceilf(b);
     r += __builtin_truncf(a) + __builtin_rintf(b);
-    r += __builtin_wasm_min_f32(a, b) + __builtin_wasm_max_f32(a, b);
     r += __builtin_copysignf(a, b) + __builtin_fabsf(b);
     r += 1.5f + 3.1415927f;
     f32s[0] = r;
@@ -37,11 +36,32 @@ __attribute__((export_name("f64ops"))) double f64ops(double a, double b)
     r += __builtin_sqrt(a);
     r += __builtin_floor(a) + __builtin_ceil(b);
     r += __builtin_trunc(a) + __builtin_rint(b);
-    r += __builtin_wasm_min_f64(a, b) + __builtin_wasm_max_f64(a, b);
     r += __builtin_copysign(a, b) + __builtin_fabs(b);
     r += 1.5 + 3.141592653589793;
     f64s[0] = r;
     return r < a ? r : a;
+}
+
+/* min and max each in a function of its own: beside each other in one sum
+ * the compiler folds them away. */
+__attribute__((export_name("f32min"))) float f32min(float a, float b)
+{
+    return __builtin_wasm_min_f32(a, b);
+}
+
+__attribute__((export_name("f32max"))) float f32max(float a, float b)
+{
+    return __builtin_wasm_max_f32(a, b);
+}
+
+__attribute__((export_name("f64min"))) double f64min(double a, double b)
+{
+    return __builtin_wasm_min_f64(a, b);
+}
+
+__attribute__((export_name("f64max"))) double f64max(double a, double b)
+{
+    return __builtin_wasm_max_f64(a, b);
 }
 
 __attribute__((export_name("convert"))) int convert(float f, double d, int i, long long l)

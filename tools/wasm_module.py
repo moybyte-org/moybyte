@@ -322,7 +322,7 @@ def wamrc_flags(chip, override=None):
 # may not carry: f64 arithmetic and conversions (no double-precision unit on
 # either chip), the conversions between f32 and i64, i64 division, and the
 # pieces each backend lowers through a call or a table -- cttz on RISC-V, f32
-# division, square root, rounding and constants on the LX7. A compile that
+# division, square root, rounding, min, max and constants on the LX7. A compile that
 # still leaves a relocation fails (`build`).
 XIP_RUNTIME_OPS = {
     "riscv32": ("f64.common", "f64xi32", "f64xi64", "f32xi64",
@@ -334,7 +334,7 @@ XIP_RUNTIME_OPS = {
                "i64.div_s", "i64.div_u", "i64.rem_s", "i64.rem_u",
                "llvm.experimental.constrained.fdiv.f32", "llvm.sqrt.f32",
                "llvm.floor.f32", "llvm.ceil.f32", "llvm.trunc.f32", "llvm.rint.f32",
-               "f32.const"),
+               "llvm.minnum.f32", "llvm.maxnum.f32", "f32.const"),
 }
 
 
