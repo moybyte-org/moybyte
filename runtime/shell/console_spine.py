@@ -511,10 +511,9 @@ class Spine:
                         drop.discard(nm.rpartition(".")[2])
         import uitree as _ui
         for n in drop:
-            d = _ui._DECLS.get(n)
-            if d is not None:
-                _ui.forget(d)
-            sys.modules.pop(n, None)
+            m = sys.modules.pop(n, None)
+            if m is not None:
+                _ui.forget_module(m)
             pkg, _, leaf = n.rpartition(".")
             parent = sys.modules.get(pkg) if pkg else None
             if parent is not None and leaf in parent.__dict__:
