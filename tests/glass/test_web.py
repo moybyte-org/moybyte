@@ -3164,6 +3164,7 @@ def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, ssh, tmp_p
             done = [ln for ln in lines if "official: install %s " % folder in ln]
             with zero.quiet() as r:
                 heap = _carts_heap(r, folder)
+                newer = _updated(zero, r, r.tree(CARTS + "/" + folder)) if heap[5] else []
             print("%s: internal %d free, %d largest, %d low-water; Python heap %d free, "
                   "%d largest run; landed %s" % ((name,) + heap))
             zero.take("zero internal free after %s" % name, heap[0] / 1024.0)
@@ -3175,7 +3176,11 @@ def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, ssh, tmp_p
                     "%s: the board did not install it: %s" % (name, lines[-8:])
                 assert heap[5], "%s: the board said done but its store has no %s" % (
                     name, folder)
-                zero.benched.discard(CARTS + "/" + folder)
+                if newer:
+                    # the release's copy is a newer version than the start's: an
+                    # update the give-back keeps; the same version (another
+                    # build of it) is written back from the bench
+                    zero.benched.discard(CARTS + "/" + folder)
             else:
                 assert refused, \
                     "%s: the board did not stop it at the prompt: %s" % (name, lines[-8:])
