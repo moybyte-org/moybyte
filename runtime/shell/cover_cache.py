@@ -87,11 +87,12 @@ HALF = 2
 ICON = 8
 SIDE = cover_png.SIDE
 
-# Decoded pictures, LRU-bounded by count and by bytes. A BASE is 32KB, so the
-# byte cap holds 48 of them -- every cover on a full shelf, with the picker's
-# beside them.
+# Decoded pictures, LRU-bounded by count and by bytes, the tinted neighbours
+# counted as the decodes are. A BASE is 32KB, so the byte cap holds 32 of
+# them: a T-Deck's Games tab of 21 carts, each cover and its dimmed
+# neighbour's, holds 832 KB, and sweeping it decodes nothing twice.
 _COVER_CACHE_MAX_ENTRIES = 64
-_COVER_CACHE_MAX_BYTES = 48 * SIDE * SIDE * 2
+_COVER_CACHE_MAX_BYTES = 32 * SIDE * SIDE * 2
 # Cover FILES, kept so a second decode of the same cover (another size, or a
 # rebuild after the diet) reads no storage. A cover is at most 64KB and most are
 # a few KB, so this holds every cover a shelf has.
