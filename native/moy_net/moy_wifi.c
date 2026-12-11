@@ -125,7 +125,7 @@ static void retry(void *arg) {
 // transmit power), its deadline armed; a refused ask is retried after the
 // backoff.
 static void connect_now(void) {
-    uint8_t txp = s_txp;
+    uint8_t txp = s_txp < MOY_WIFI_TXP_CAP ? s_txp : MOY_WIFI_TXP_CAP;
     if (txp != s_txp_set && esp_wifi_set_max_tx_power((int8_t)txp) == ESP_OK) {
         s_txp_set = txp;
         s_txp_lowered |= txp != MOY_WIFI_TXP_FULL;

@@ -712,6 +712,17 @@ static inline int moy_wifi_remember(int ok, const char *password,
 #define MOY_WIFI_TXP_MID 44u        // 11 dBm
 #define MOY_WIFI_TXP_FLOOR 34u      // 8.5 dBm
 
+// THE BOARD'S CAP: the most a board's antenna is asked for, whatever step the
+// walk is at, where its board names less than full (MOY_WIFI_TXP_CAP in its
+// mpconfigboard.cmake). The ESP32-C3 SuperMini's falls off a cliff just above
+// 11 dBm: from 12 its page's root (17 KB) slowed, by 13 several times over,
+// and from 17 the board lost its network (2026-12-11, #81 has the numbers);
+// so it asks 8.5 dBm, which serves the root as 11 does, a step clear of the
+// edge.
+#ifndef MOY_WIFI_TXP_CAP
+#define MOY_WIFI_TXP_CAP MOY_WIFI_TXP_FULL
+#endif
+
 // A refusal a garbled handshake gives: the access point never answered the
 // authentication (2) or the 4-way handshake ran out (15, 204, 205). A wrong
 // password gives 15 and 204 too; the walk costs it a round of attempts and

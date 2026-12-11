@@ -267,10 +267,15 @@ chip changes.
   with reason 2 (`AUTH_EXPIRE`) where a lower power joins. The kernel's WiFi
   driver steps the power down by itself after such a refusal and remembers,
   per network, the power that got an address, so a board pays the search once
-  (`native/moy_net/moy_net.h`, the station's transmit power). A board whose
-  antenna is fine joins at full power as any other does. A board that joined
-  lower sends its radio link's frames at 1 Mbps, the only rate a console
-  heard from one (`docs/netplay_v1.md` §4).
+  (`native/moy_net/moy_net.h`, the station's transmit power). Above 11 dBm
+  the bench SuperMini's link falls off a cliff even once it has an address:
+  its page's root slowed by 12 dBm and took several times as long by 13, and
+  a board left at the walk's 11 dBm sat a step from that edge. So this image
+  caps the station at 8.5 dBm, whatever step the walk is at
+  (`MOY_WIFI_TXP_CAP` in `mpconfigboard.cmake`, THE BOARD'S CAP), which a
+  C3 whose antenna is fine pays in range. A board below full power sends its
+  radio link's frames at 1 Mbps, the only rate a console heard from one
+  (`docs/netplay_v1.md` §4).
 
 ## Free pins
 

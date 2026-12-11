@@ -11,6 +11,9 @@ set(SDKCONFIG_DEFAULTS
 
 list(APPEND MICROPY_DEF_BOARD
     MICROPY_HW_BOARD_NAME="Moybyte Zero (ESP32-C3)"
+    # The station asks 8.5 dBm at most: the SuperMini's antenna falls off a
+    # cliff above 11 (native/moy_net/moy_net.h, THE BOARD'S CAP).
+    MOY_WIFI_TXP_CAP=34u
 )
 
 set(MICROPY_PY_BTREE OFF)
