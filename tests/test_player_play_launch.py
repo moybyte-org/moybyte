@@ -10,6 +10,7 @@ import shutil
 from runtime import player as player_mod, player_pace as pace_mod
 from ws_helpers import build_ws, open_cart
 
+REAL = player_mod._moy_play
 FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "placement_lua.moy")
 
 
@@ -19,12 +20,15 @@ class FakePlay:
     def __init__(self, log):
         self.log = log
 
-    def launch(self, path, paced):
+    def launch(self, path, paced, flags=0):
         self.log.append(("launch", os.path.basename(path), paced))
         return 0x15A
 
     def end(self, run, why=END_QUIT):
         self.log.append(("end", run, why))
+
+    def __getattr__(self, name):
+        return getattr(REAL, name)      # the running set's verbs are the real C's
 
 
 def _ws(tmp_path, monkeypatch, log, make=None):

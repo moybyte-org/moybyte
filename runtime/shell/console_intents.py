@@ -12,6 +12,7 @@ import iconsets as _iconsets
 import system_api as _system_api
 import text_modes as _text_modes
 import moybyte as _moybyte
+import moy_play as _P
 
 
 _FRONT_KEY = "desktop"            # the front run's window key (procs.FRONT)
@@ -66,10 +67,10 @@ class Intents:
         """The pid of the run the user is in: the front run while its
         window holds the input, else None (the shell's)."""
         ws = self.ws
-        pl = ws.run.player
-        if pl is None or pl.pid is None or ws.run.project.cart is None:
+        pid = _P.front_pid()
+        if not pid or ws.run.project.cart is None:
             return None
-        return pl.pid if ws.wm.input_holder() == _FRONT_KEY else None
+        return pid if ws.wm.input_holder() == _FRONT_KEY else None
 
     def _intent_handlers(self):
         ws = self.ws

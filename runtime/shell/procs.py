@@ -22,6 +22,14 @@ the Player, the cart API and the WM read `ws.run`, or the run they were
 handed (`Player.run`), and act on that run alone. One VM steps them all,
 cooperatively, in the frame loop (processes.md §3).
 
+Which run is the front one, the set's order and the OS log's current
+process are the kernel's (native/moy_play/moy_play.h, THE RUNNING SET):
+each run is a row from its start (`moy_play.begin`, the Player's) to its
+end (`moybyte.end`, whose kernel half is `moy_play.close`), and `detach`,
+`promote` and `_install`/`_uninstall` move it there (`moy_play.detach`,
+`promote`, `serve`), keeping no copy: a Run here is that row's UI objects,
+keyed by its Player's pid.
+
 A Proc's window is a game window (`_Win.kind` "desktop") under its own key,
 `run:<n>`. Focusing it PROMOTES it: its run becomes the front one and the
 front's goes to the Proc, the two window records trading keys, so the
@@ -67,10 +75,7 @@ import player_fit as _fit
 import iconsets as _iconsets
 import audio_session as _aud
 from player import BAR_TYPES
-try:
-    import moy_log as _L
-except ImportError:  # pragma: no cover - an image without the kernel
-    _L = None
+import moy_play as _P
 try:
     import moy_loop as _loop
 except ImportError:  # host: no kernel loop to pace
@@ -301,15 +306,21 @@ class Procs:
         return ed is None or ed.project is not ws.run.project
 
     def running(self):
-        """The running set as admission counts it, oldest first:
-        (key, need, shares) a run, the front's last. A handheld's front run
-        is the one a launch replaces, so it does not count there."""
+        """The running set as admission counts it, oldest first as the
+        kernel's rows are (moy_play.spine): (key, need, shares) a run, the
+        front's last. A handheld's front run is the one a launch replaces,
+        so it does not count there."""
         ws = self.ws
         rts = getattr(ws, "runtimes", None) or {}
         out = []
+        by = {}
         for p in self.list:
-            c = p.run.project.cart
-            out.append((p.key, _fit.app_need(c), _fit.shares_runtime(c)))
+            by[p.run.player.pid] = p
+        for pid, at in _P.spine():
+            p = by.get(pid) if at == _P.AT_BACK else None
+            if p is not None:
+                c = p.run.project.cart
+                out.append((p.key, _fit.app_need(c), _fit.shares_runtime(c)))
         if self.handheld():
             return out
         if self._detachable():
@@ -564,13 +575,10 @@ class Procs:
 
     def _install(self, p):
         """Serve `p`'s run (`ws.run`) for a step or a paint, until
-        `_uninstall`; answers what the log's current process was."""
-        was = None
-        if _L is not None:
-            was = _L.current()
-            pid = p.run.player.pid
-            if pid is not None:
-                _L.current(pid)
+        `_uninstall`: the current process is its (moy_play.serve), and the
+        run served before is what `_uninstall` puts back."""
+        pid = p.run.player.pid
+        was = _P.serve(pid if pid is not None else 0)
         ws = self.ws                    # last: nothing above leaves it served
         self._back = ws.run
         ws.run = p.run
@@ -581,16 +589,7 @@ class Procs:
         self.ws.run = self._back
         self._back = None
         self.serving = None
-        if _L is not None and was is not None:
-            _L.current(was)
-
-    def _front_current(self):
-        """The log's current process is the front run's (the shell where it
-        has none): what a run's end (moybyte.end) frees by is never a run
-        that is still using it."""
-        if _L is not None:
-            pid = getattr(self.ws.run.player, "pid", None)
-            _L.current(pid if pid is not None else _L.SHELL)
+        _P.serve(was)
 
     def _pace_front(self):
         if _loop is not None:
@@ -617,7 +616,7 @@ class Procs:
             pl.window_event("_minimise")
         p = Proc(key, ws.run)
         ws.run = w
-        self._front_current()
+        _P.detach(pl.pid if pl.pid is not None else 0)
         p.named()
         self._mute(pl)
         if minimised:
@@ -730,8 +729,8 @@ class Procs:
         front = ws.run
         ws.run = p.run
         p.run = front
-        self._front_current()
         pl = ws.run.player
+        _P.promote(pl.pid if pl.pid is not None else 0)
         self._unmute(pl)
         pl.win_state = RUNNING
         if held:

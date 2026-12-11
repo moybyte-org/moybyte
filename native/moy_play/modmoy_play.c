@@ -587,6 +587,66 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mod_share_held_obj, mod_share_held);
 #pragma weak moy_play_stop_gives
 // stop_gives() -> what a stop gives a compiled cart back, 0 on a board
 // without the stop (moy_play_stop.c).
+// THE RUNNING SET (moy_play.h): begin(name[, at]) -> pid, detach(pid),
+// promote(pid), close(pid[, why]), serve(pid) -> the one served before,
+// front_pid(), spine() -> ((pid, place), ...) oldest first, spine_reset().
+static mp_obj_t mod_begin(size_t n_args, const mp_obj_t *args) {
+    uint32_t pid = 0;
+    moy_play_begin(mp_obj_str_get_str(args[0]),
+                   n_args > 1 ? (uint8_t)mp_obj_get_int(args[1]) : MOY_PLAY_AT_FRONT, &pid);
+    return mp_obj_new_int_from_uint(pid);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_begin_obj, 1, 2, mod_begin);
+
+static mp_obj_t mod_detach(mp_obj_t pid) {
+    return mp_obj_new_bool(moy_play_detach((uint32_t)mp_obj_get_int(pid)) == MOY_PLAY_OK);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_detach_obj, mod_detach);
+
+static mp_obj_t mod_promote(mp_obj_t pid) {
+    return mp_obj_new_bool(moy_play_promote((uint32_t)mp_obj_get_int(pid)) == MOY_PLAY_OK);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_promote_obj, mod_promote);
+
+static mp_obj_t mod_close(size_t n_args, const mp_obj_t *args) {
+    const char *why = n_args > 1 ? mp_obj_str_get_str(args[1]) : "exit";
+    return mp_obj_new_bool(moy_play_close((uint32_t)mp_obj_get_int(args[0]), why)
+                           == MOY_PLAY_OK);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_close_obj, 1, 2, mod_close);
+
+static mp_obj_t mod_serve(mp_obj_t pid) {
+    return mp_obj_new_int_from_uint(moy_play_serve((uint32_t)mp_obj_get_int(pid)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_serve_obj, mod_serve);
+
+static mp_obj_t mod_front_pid(void) {
+    return mp_obj_new_int_from_uint(moy_play_front_pid());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_front_pid_obj, mod_front_pid);
+
+static mp_obj_t mod_spine(void) {
+    uint32_t pid;
+    uint8_t at;
+    uint32_t n = 0;
+    while (moy_play_set_at(n, &pid, &at)) {
+        n++;
+    }
+    mp_obj_tuple_t *t = MP_OBJ_TO_PTR(mp_obj_new_tuple(n, NULL));
+    for (uint32_t i = 0; i < n && moy_play_set_at(i, &pid, &at); i++) {
+        mp_obj_t row[2] = { mp_obj_new_int_from_uint(pid), MP_OBJ_NEW_SMALL_INT(at) };
+        t->items[i] = mp_obj_new_tuple(2, row);
+    }
+    return MP_OBJ_FROM_PTR(t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_spine_obj, mod_spine);
+
+static mp_obj_t mod_spine_reset(void) {
+    moy_play_set_reset();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_spine_reset_obj, mod_spine_reset);
+
 static mp_obj_t mod_stop_gives(void) {
     return mp_obj_new_int_from_ull(moy_play_stop_gives != NULL ? moy_play_stop_gives() : 0u);
 }
@@ -626,6 +686,17 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_lockstep), MP_ROM_PTR(&mod_lockstep_obj) },
     { MP_ROM_QSTR(MP_QSTR_front), MP_ROM_PTR(&mod_front_obj) },
     { MP_ROM_QSTR(MP_QSTR_front_live), MP_ROM_PTR(&mod_front_live_obj) },
+    { MP_ROM_QSTR(MP_QSTR_begin), MP_ROM_PTR(&mod_begin_obj) },
+    { MP_ROM_QSTR(MP_QSTR_detach), MP_ROM_PTR(&mod_detach_obj) },
+    { MP_ROM_QSTR(MP_QSTR_promote), MP_ROM_PTR(&mod_promote_obj) },
+    { MP_ROM_QSTR(MP_QSTR_close), MP_ROM_PTR(&mod_close_obj) },
+    { MP_ROM_QSTR(MP_QSTR_serve), MP_ROM_PTR(&mod_serve_obj) },
+    { MP_ROM_QSTR(MP_QSTR_front_pid), MP_ROM_PTR(&mod_front_pid_obj) },
+    { MP_ROM_QSTR(MP_QSTR_spine), MP_ROM_PTR(&mod_spine_obj) },
+    { MP_ROM_QSTR(MP_QSTR_spine_reset), MP_ROM_PTR(&mod_spine_reset_obj) },
+    { MP_ROM_QSTR(MP_QSTR_AT_FRONT), MP_ROM_INT(MOY_PLAY_AT_FRONT) },
+    { MP_ROM_QSTR(MP_QSTR_AT_BACK), MP_ROM_INT(MOY_PLAY_AT_BACK) },
+    { MP_ROM_QSTR(MP_QSTR_AT_OWN), MP_ROM_INT(MOY_PLAY_AT_OWN) },
     { MP_ROM_QSTR(MP_QSTR_shares), MP_ROM_PTR(&mod_shares_obj) },
     { MP_ROM_QSTR(MP_QSTR_share_held), MP_ROM_PTR(&mod_share_held_obj) },
     { MP_ROM_QSTR(MP_QSTR_kill_below), MP_ROM_PTR(&mod_kill_below_obj) },

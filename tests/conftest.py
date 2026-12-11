@@ -460,6 +460,9 @@ def _webhost_switched_off():
 
 
 def _processes_reset():
+    P = sys.modules.get("runtime.moy_play")
+    if P is not None and P._SET[0] is not None:
+        P.spine_reset()             # the running set's rows (moy_play.h), the shell current
     L = sys.modules.get("runtime.moy_log")
     if L is not None:
         L.current(L.SHELL)
@@ -511,7 +514,8 @@ def _processes_reset():
 def _processes_fresh():
     """Whose code runs, who grants what and what the processes posted are
     one per process, as they are one per board: the kernel's current process
-    (`moy_log.current`), which a run makes itself until it ends; the lease
+    (`moy_log.current`), which a run's start makes its own until it ends,
+    with the running set's rows (`moy_play.spine_reset`); the lease
     and device gates (`leases.LEASES.grants`, `devices.grants`), which a
     Workstation binds to its running set as it boots; the notifications
     (`notifications.NOTES`), whose banner stays up BANNER_MS of wall time;

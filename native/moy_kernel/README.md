@@ -31,7 +31,11 @@ items handed to processes, which a compiled program's `item_read` and
 kernel's I2C bus (`moy_bus.h`). Each header states how
 its piece works; `moy_kernel.h` holds the rules every kernel module keeps
 (handles, PSRAM, stopping the VM), and `native/moy_play/moy_play.h` the
-memory shares. The design record is `docs/history/native_kernel_2026-09.md`
+memory shares and the running set: every run the console holds as a
+process from its start to its end, the front run, the OS log's current
+process derived from them, and a process's end sweep of what this kernel
+holds for it (its leases, its queue and device handles, its VM calls, its
+supervisor's wake), which the console's Python reads and never copies. The design record is `docs/history/native_kernel_2026-09.md`
 and its sprint docs beside it.
 
 ## The threading model
