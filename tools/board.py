@@ -656,9 +656,8 @@ def cmd_mem(b, a):
     return 0
 
 
-SRAM = ("(lambda d, m: (lambda g: (g['total'], g['free'], g['unnamed'], g['kalloc'], "
-        "g['sites'], g['parts']))(d.sram_parts(__import__('esp32'), __import__('moy_kernel'), "
-        "m.get('moycore'))))(__import__('dev_channel'), __import__('sys').modules)")
+SRAM = ("(lambda g: (g['total'], g['free'], g['unnamed'], g['kalloc'], g['sites'], "
+        "g['parts'], g['largest'], g['low']))(__import__('dev_channel').sram_here())")
 
 
 def cmd_sram(b, a):
@@ -670,9 +669,9 @@ def cmd_sram(b, a):
     if got is None:
         print("ERR %s" % b.last_error)
         return 1
-    total, free, unnamed, kalloc, sites, parts = got
-    print("internal SRAM %dK, free %dK, unnamed %dK" % (total // 1024, free // 1024,
-                                                      unnamed // 1024))
+    total, free, unnamed, kalloc, sites, parts, largest, low = got
+    print("internal SRAM %dK, free %dK, largest %dK, low %dK, unnamed %dK"
+          % (total // 1024, free // 1024, largest // 1024, low // 1024, unnamed // 1024))
     print("  " + ", ".join("%s %s" % (k, "-" if v is None else "%dK" % (v // 1024))
                            for k, v in sorted(parts.items())))
     if kalloc is None:

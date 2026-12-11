@@ -518,6 +518,27 @@ def sram_parts(esp32=None, kernel=None, moycore=None):
             "tasks": rows, "kalloc": kalloc, "sites": sites or []}
 
 
+def _sram_mods():
+    """(esp32, moy_kernel, moycore) imported, None for each this build
+    lacks: a built-in module is in no `sys.modules` until imported."""
+    try:
+        import esp32
+        import moy_kernel
+    except ImportError:
+        esp32 = moy_kernel = None
+    try:
+        import moycore
+    except ImportError:
+        moycore = None
+    return esp32, moy_kernel, moycore
+
+
+def sram_here():
+    """sram_parts of this board, its modules imported (`tools/board.py BOARD
+    sram`)."""
+    return sram_parts(*_sram_mods())
+
+
 def sram_line(esp32=None, kernel=None, moycore=None):
     """The `SRAM` line, sram_parts in bytes on one line:
 
@@ -2199,16 +2220,7 @@ class DevChannel:
             print(heapcaps_line(esp32, gc))
             return
         if cmd == "sram":
-            try:
-                import esp32
-                import moy_kernel
-            except ImportError:
-                esp32 = moy_kernel = None
-            try:
-                import moycore
-            except ImportError:
-                moycore = None
-            print(sram_line(esp32, moy_kernel, moycore))
+            print(sram_line(*_sram_mods()))
             return
         if cmd == "mem":
             import gc

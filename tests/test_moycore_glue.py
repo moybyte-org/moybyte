@@ -186,6 +186,7 @@ class FakeMoycore(types.ModuleType):
         for verb in ("run_begin", "register", "exec", "load", "layout", "tick",
                      "tick_split", "pmem_image", "retarget", "close",
                      "active", "view", "set_sram_floor", "sram_report", "alloc_stats",
+                     "sram_cap_next",
                      "get_global", "wasm_open", "wasm_ran", "take_frames", "frame",
                      "frame_settle", "frame_presented", "frame_kept",
                      "layer_bind", "scene_put", "image_put", "use", "heap"):
@@ -287,6 +288,10 @@ class FakeMoycore(types.ModuleType):
 
     def _sram_report(self):
         return (self.floor, True, self.floor)
+
+    def _sram_cap_next(self, kb):
+        self._log("sram_cap_next", kb)
+        return 48 if kb is None else kb
 
     def _alloc_stats(self):
         return ()
@@ -982,7 +987,7 @@ def test_the_prelude_runs_before_the_cart_and_after_the_registrations(w):
     """`moycore.register()` between `run_begin` and `load` IS the window a
     cart needs: it captures its globals into locals as it executes."""
     w.run()
-    verbs = w.core.verbs()
+    verbs = [v for v in w.core.verbs() if v != "sram_cap_next"]
     assert verbs[0] == "run_begin"
     assert verbs[-1] == "load"
     assert verbs.count("exec") == 1
@@ -1185,6 +1190,21 @@ def test_a_run_that_fails_to_start_puts_the_floor_back(w):
     with pytest.raises(RuntimeError):
         lua_run(w, RadioWs())
     assert w.core.calls[-1] == ("set_sram_floor", 24)
+
+
+def test_only_a_games_vm_takes_internal_sram(w):
+    """moycore_lua.c's THE BOUND: a run that is no game's (an app's, a
+    wallpaper's) takes its VM from PSRAM; a game's, or a cart that names no
+    type, keeps the SRAM-first speed up to the default bound. Asked before
+    run_begin, whose row takes it."""
+    for kind, want in (("app", 0), ("wallpaper", 0), ("game", None), (None, None)):
+        ws = FakeWs(project=types.SimpleNamespace(
+            cart={} if kind is None else {"type": kind}))
+        w.core.calls.clear()
+        lua_run(w, ws).close()
+        verbs = w.core.verbs()
+        assert verbs.index("sram_cap_next") < verbs.index("run_begin")
+        assert ("sram_cap_next", want) in w.core.calls
 
 
 def test_the_cart_chunk_is_named_for_the_crash_to_code_panel(w):

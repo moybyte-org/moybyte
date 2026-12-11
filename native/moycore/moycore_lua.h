@@ -73,6 +73,8 @@ typedef struct moycore_run {
     uint16_t    gen;             // its run's number, which its handle carries
     uint8_t     gc_gen;          // the collector is generational
     uint8_t     slot;            // its index, 0 .. MOYCORE_RUNS - 1
+    size_t      sram_live;       // its VM's bytes in internal SRAM (THE BOUND)
+    size_t      sram_cap;        // ...and the most it may hold there
 } moycore_run;
 
 // The current row, NULL before the first ask; moycore_RUN reads it.
@@ -306,6 +308,10 @@ void moycore_lua_meters_reset(void);
 // The internal-SRAM floor in bytes, clamped to [16, 256] KiB on a board with
 // two regions; the compiled default where there is one region.
 size_t moycore_lua_set_sram_floor(size_t bytes);
+// THE BOUND: the internal SRAM the next run's VM may hold (moycore_lua.c),
+// which its row takes; SIZE_MAX puts the default (MOYCORE_SRAM_CAP) back.
+// The bytes the next run will be held to.
+size_t moycore_lua_sram_cap_next(size_t bytes);
 // Whether this tier has two regions to choose from (a board, or the host's
 // simulated split armed by moycore_lua_sram_sim).
 int moycore_lua_two_regions(void);

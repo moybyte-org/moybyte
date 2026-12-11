@@ -213,6 +213,8 @@ to whoever called it.
     was made, and a perf hunt spent its last lead re-proposing it.)
   - **The Lua allocator is internal-SRAM-first with a headroom floor and a PSRAM
     fallback** — the all-PSRAM version measured ~2× slower on the S3's OCT bus.
+    That is a game's run, held to a bound (`moycore_lua.c`'s THE BOUND); an
+    app's, a tool's, a script's or a wallpaper's VM is PSRAM.
     `-O2` is the AFFIRMED setting on both boards: `-O3` on the VM measured a
     regression on the P4 and null on the S3, so the in-source pragmas PIN it
     rather than merely inheriting it.

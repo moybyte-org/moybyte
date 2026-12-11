@@ -206,7 +206,7 @@ halves, one switch each:
 | request | where it comes from |
 |---|---|
 | 1–256 bytes | the **small-object pool**: eight size classes (16/32/48/64/96/128/192/256), each carved out of 8KB PSRAM chunks that serve one class apiece |
-| anything larger | `heap_caps_realloc`, **internal SRAM first** down to the `set_sram_floor` headroom, PSRAM when the floor says no |
+| anything larger | `heap_caps_realloc`, **internal SRAM first** down to the `set_sram_floor` headroom and up to the run's bound (`MOYCORE_SRAM_CAP` for a game, none for an app, a tool or a script: `sram_cap_next`), PSRAM when either says no |
 
 The pool exists because on the S3 the IDF allocator costs about **9 µs per
 malloc and 2 µs per free** with its control structures in PSRAM — a Lua `{}` is

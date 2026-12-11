@@ -376,6 +376,13 @@ class MoycoreRun:
         # its state is made: the state holds the images of those installed in
         # the code area (runtime/carts/lua_code.py), their functions whole there.
         chunks = cart_chunks(ns, src)
+        # Only a game's VM takes internal SRAM: the speed lever the
+        # SRAM-first allocator is (moycore_lua.c, THE BOUND) is its frame's,
+        # and an app's, a tool's, a script's or a wallpaper's VM is in PSRAM.
+        cap_next = getattr(_moycore, "sram_cap_next", None)
+        if cap_next is not None:
+            cart = getattr(project, "cart", None) or {}
+            cap_next(None if cart.get("type", "game") == "game" else 0)
         self._h = _moycore.run_begin(
             canvas._buf, canvas.w, canvas.h, wire,
             sheet_pix,

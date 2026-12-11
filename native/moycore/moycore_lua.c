@@ -70,6 +70,20 @@ _Static_assert(MOYCORE_LUA_ROM == LUAI_MAXROM, "moycore_lua.h's MOYCORE_LUA_ROM 
 #endif
 static size_t g_sram_floor = MOYCORE_SRAM_FLOOR;
 
+// THE BOUND. The floor says how much internal SRAM the VM leaves; the bound
+// says how much one run's VM may take, so the speed lever above never
+// becomes the board's whole free heap. Measured on the T-Deck (2026-12-11,
+// #81), the Lua games' VMs held 6 to 23 KB internal, and Moy Mesh's window,
+// an app whose frames are the UI tree's C, 46 KB of the 60 KB free. A game's
+// run is held to MOYCORE_SRAM_CAP; an app's, a tool's or a script's to what
+// the glue asks (moycore_lua_sram_cap_next: none, device/moycore_glue.py),
+// its VM in PSRAM. Each run's row counts its own (sram_live), and the census
+// below counts every run's.
+#ifndef MOYCORE_SRAM_CAP
+#define MOYCORE_SRAM_CAP (48 * 1024)
+#endif
+static size_t g_sram_cap_next = SIZE_MAX;
+
 // The census the floor is set from: live bytes per region, the peak, and how
 // often the floor sent an allocation to PSRAM. Deliberately four numbers where
 // moy_lua reports sixteen -- the size-class buckets were for CHOOSING the
@@ -118,6 +132,7 @@ static inline int mc_region(const void *p)
 
 static inline void census_add(const void *p, size_t n)
 {
+    if (mc_region(p) == 0) RUN.sram_live += n;
     g_live_r[mc_region(p)] += n;
     g_live_total += n;
     if (g_live_total > g_peak) g_peak = g_live_total;
@@ -130,6 +145,7 @@ static inline void census_add(const void *p, size_t n)
 // is right that the standard makes the value indeterminate either way.
 static inline void census_sub_region(int region, size_t n)
 {
+    if (region == 0) RUN.sram_live = RUN.sram_live > n ? RUN.sram_live - n : 0;
     g_live_r[region] -= n;
     g_live_total -= n;
 }
@@ -170,7 +186,8 @@ static void *big_realloc(void *ptr, size_t osize, size_t nsize)
     np = NULL;
     size_t sram_free = heap_caps_get_free_size(MOY_KMEM_SRAM_CAPS);
     if (sram_free < g_sram_free_min) g_sram_free_min = sram_free;
-    if (sram_free >= nsize + g_sram_floor) {
+    size_t mine = RUN.sram_live - (ptr != NULL && oregion == 0 ? osize : 0);
+    if (sram_free >= nsize + g_sram_floor && mine + nsize <= RUN.sram_cap) {
         tried_sram = 1;
         np = heap_caps_realloc(ptr, nsize, MOY_KMEM_SRAM_CAPS);
     }
@@ -183,7 +200,7 @@ static void *big_realloc(void *ptr, size_t osize, size_t nsize)
 #else
     if (g_sram_sim) {                       // the host's simulated split
         if (g_sram_sim < g_sram_free_min) g_sram_free_min = g_sram_sim;
-        if (g_sram_sim < nsize + g_sram_floor) {
+        if (g_sram_sim < nsize + g_sram_floor || nsize > RUN.sram_cap) {
             g_sram_denied++;
             g_psram_fallback = 1;
         }
@@ -785,6 +802,12 @@ size_t moycore_lua_set_sram_floor(size_t bytes)
 #endif
 }
 
+size_t moycore_lua_sram_cap_next(size_t bytes)
+{
+    g_sram_cap_next = bytes;
+    return bytes != SIZE_MAX ? bytes : MOYCORE_SRAM_CAP;
+}
+
 int moycore_lua_two_regions(void)
 {
 #ifdef MOY_ON_BOARD
@@ -958,6 +981,8 @@ static moycore_run *row_make(int slot)
     r->gen = g_row_gen;
     r->owner = g_owner_next;
     g_owner_next = 0;
+    r->sram_cap = g_sram_cap_next != SIZE_MAX ? g_sram_cap_next : MOYCORE_SRAM_CAP;
+    g_sram_cap_next = SIZE_MAX;
     r->proc = moy_proc_take();
     return r;
 }
