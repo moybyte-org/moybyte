@@ -131,6 +131,7 @@ tools/board.py pass tdeck --no-perf   # the suite writes no perf record (a -k ru
 tools/board.py pass --all --record    # the landing pass: each record joins the board's perf history
 tools/board.py perf-baseline tdeck --image COMMIT   # the perf phases by hand on a just-booted board (`fresh`), on the image it has (built from COMMIT)
 tools/board.py tdeck tail 1 --send sram --grep SRAM   # internal SRAM by part: radio, usb, audio, display, vm, kernel, system, unnamed
+tools/board.py tdeck sram                             # the same, and the kernel allocator's internal blocks named by the function that asked
 ```
 
 It is one job, however many boards: run it in the background and take its
