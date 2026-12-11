@@ -92,6 +92,7 @@ DIST = os.path.join(SPIKE, "toolchain", "dist")
 HELLO_SRC = os.path.join(SPIKE, "core6502.c")
 MISALIGNED_SRC = os.path.join(ROOT, "tests", "fixtures", "wasm", "misaligned.c")
 CONVERSIONS_SRC = os.path.join(ROOT, "tests", "fixtures", "wasm", "conversions.c")
+XIP_OPS_SRC = os.path.join(ROOT, "tests", "fixtures", "wasm", "xip_ops.c")
 
 KEY_SECTION = "moybyte.key"
 KEY_MAGIC = "moybyte-aot 1\n"
@@ -303,11 +304,38 @@ def wamrc_flags(chip, override=None):
              "--stack-bounds-checks=%s" % f["stack-bounds"]]
     if f["xip"] == "1":
         args.append("--xip")
+        args.append("--enable-builtin-intrinsics=" + ",".join(XIP_RUNTIME_OPS[f["target"]]))
         if f["target"] == "riscv32":
             # every float constant materialised in registers: a constant-pool
             # entry in small data is a text relocation (moy_wasm_key.h, XIP)
             args.append("--mllvm=-riscv-lower-fpimm-cost=3")
     return args
+
+
+# What an XIP module calls the runtime for, through its symbol table, instead
+# of the chip's own instructions. wamrc's --xip alone names a list per
+# architecture that calls out every f32 operation, every i64 one on a 32-bit
+# core and, on RISC-V, loads every i32 constant from a table, which held Jet
+# Teapot uncapped to two thirds of a relocated module's rate on a P4 (#81).
+# This list keeps only what the chip's code would otherwise reach through a
+# library call or a constant in data, each a text relocation an XIP module
+# may not carry: f64 arithmetic and conversions (no double-precision unit on
+# either chip), the conversions between f32 and i64, i64 division, and the
+# pieces each backend lowers through a call or a table -- cttz on RISC-V, f32
+# division, square root, rounding, min, max and constants on the LX7. A compile that
+# still leaves a relocation fails (`build`).
+XIP_RUNTIME_OPS = {
+    "riscv32": ("f64.common", "f64xi32", "f64xi64", "f32xi64",
+                "f32_demote_f64", "f64_promote_f32",
+                "i64.div_s", "i64.div_u", "i64.rem_s", "i64.rem_u",
+                "llvm.cttz.i32", "llvm.cttz.i64"),
+    "xtensa": ("f64.common", "f64xi32", "f64xi64", "f32xi64",
+               "f32_demote_f64", "f64_promote_f32",
+               "i64.div_s", "i64.div_u", "i64.rem_s", "i64.rem_u",
+               "llvm.experimental.constrained.fdiv.f32", "llvm.sqrt.f32",
+               "llvm.floor.f32", "llvm.ceil.f32", "llvm.trunc.f32", "llvm.rint.f32",
+               "llvm.minnum.f32", "llvm.maxnum.f32", "f32.const"),
+}
 
 
 # -- the wasm container --------------------------------------------------------
@@ -531,6 +559,13 @@ def conversions_wasm():
     a wasm module (bytes): its `check` export counts the float-to-int
     conversions at the limits that gave other than wasm's answer."""
     return _c_wasm(CONVERSIONS_SRC)
+
+
+def xip_ops_wasm():
+    """Every numeric operation a backend may lower through a library call or
+    a constant in data (tests/fixtures/wasm/xip_ops.c) as a wasm module
+    (bytes): what XIP_RUNTIME_OPS must leave no text relocation for."""
+    return _c_wasm(XIP_OPS_SRC)
 
 
 def _c_wasm(src):

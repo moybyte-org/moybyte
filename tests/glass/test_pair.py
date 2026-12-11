@@ -491,9 +491,10 @@ def _talk_over_lora(zero, tmp_path):
         {"key": "Enter"},
         {"waitFor": "window.__moyState().then(function (s) { return s.cart == 'Moy Mesh'; })",
          "timeout": 60000},
-        # home: the channel, then the direct thread the T-Deck's message opened
-        {"wait": 3000}, {"key": "ArrowDown"}, {"wait": 500}, {"key": "Enter"},
-        {"wait": 1500}, {"key": "Enter"}, {"wait": 500}]
+        # home: a row per channel the setup carries (the T-Deck's, which may
+        # be more than one), then the direct thread the T-Deck's message opened
+        {"wait": 3000}] + [{"key": "ArrowDown"}, {"wait": 500}] * len(setup["channels"] or [0]) + [
+        {"key": "Enter"}, {"wait": 1500}, {"key": "Enter"}, {"wait": 500}]
     steps += [{"key": c} for c in to_tdeck]
     steps += [{"key": "Enter"}, {"waitFor": has, "timeout": 90000}, {"shot": "mesh"},
               {"js": MESH_SVC}]

@@ -71,8 +71,8 @@ GLYPH_H = 7
 
 # The tank, brick, turret and star ARE sheet tiles -- open the cart in Paint and
 # redraw any of them. The three that change colour are painted in one placeholder
-# ink that pal() remaps for the draw; the engine keys its baked-sprite cache on
-# the pal STATE (#72), so each tint bakes once and stays a cached blit.
+# ink that pal() remaps for the draw: a sprite is drawn from its indices under
+# the pal of the moment, so a tint costs what a plain draw does.
 TILE_BRICK = 1
 TILE_CANNON = 2
 TILE_STAR = 3
@@ -240,19 +240,18 @@ trace_done = False
 _bg = None
 _bg_dirty = True
 
-# Glyph cache, keyed by EVERYTHING that changes the pixels -- letter, ink color,
-# scale. Letters are the one thing drawn many times a frame in several inks, so
-# they stay PRE-TINTED: a pal() sandwich per letter would break the sprite batch
-# that often. Scale is in the key because the engine caches one baked scale per
-# Image, so drawing one Image at two scales would re-bake it twice a frame.
-_glyph_cache = {}      # (letter, ink, scale) -> Image
+# Glyph cache, one Image per letter and ink. Letters are the one thing drawn
+# many times a frame in several inks, so each ink is its own Image rather than
+# a pal() pair around every letter; spr's scale is free (the picture is drawn
+# from its indices at any size), so one Image serves every scale.
+_glyph_cache = {}      # (letter, ink) -> Image
 
 # HUD text cache: [found_str, for_lifetime, best_str, for_best, for_initials]
 _hud_strs = ["", -1, "", -1, ""]
 
 
-def _glyph(letter, ink, scale):
-    key = (letter, ink, scale)
+def _glyph(letter, ink):
+    key = (letter, ink)
     img = _glyph_cache.get(key)
     if img is None:
         img = image(GLYPH_ROWS[letter], {"#": ink})
@@ -261,7 +260,7 @@ def _glyph(letter, ink, scale):
 
 
 def _draw_glyph(letter, x, y, ink, scale=1):
-    spr(_glyph(letter, ink, scale), x, y, scale)
+    spr(_glyph(letter, ink), x, y, scale)
 
 
 def _draw_hull(horizontal, x, y, body, scale):
@@ -1115,7 +1114,7 @@ def _draw_fx():
 def _draw_trace():
     cls(col("black"))
     gx, gy = _trace_origin()
-    spr(_glyph(trace_letter, col("dark_grey"), TRACE_SCALE), gx, gy, TRACE_SCALE)
+    spr(_glyph(trace_letter, col("dark_grey")), gx, gy, TRACE_SCALE)
     for stroke in trace_strokes:
         lx = -1
         ly = -1

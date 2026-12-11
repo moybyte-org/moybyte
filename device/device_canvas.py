@@ -742,14 +742,15 @@ class DeviceCanvas:
         # that ships a palette but never calls pal() would id as 0 under BOTH
         # tables and reuse sprite variants baked in the other one.
         self._pal_epoch = 0
-        self._wire_pal_arr = None      # #167 fill_spans palette cache (see _wire_pal)
-        self._wire_pal_gen = -1
         self._inks = None              # blit_indices_scale's table under inks:
                                        # [table, its views, the pal gen it holds]
         # The row's draw state and colour table, kept in step on EVERY canvas,
         # gated or not: native/moy_ui's primitives draw into the row through
         # them, so a host canvas (no draw gates) carries the same clip,
-        # palette and op counters a board's does.
+        # palette and op counters a board's does. The colour table is
+        # _wire[_pal_map], kept so by every pal() and palette change, and
+        # each index draw (an Image, a sheet tile, a span, a map) resolves
+        # through it.
         st = self._gate_state = self._crow.state
         self._gate_pal = self._crow.pal
         st[_ST_W] = self.w             # the stride: a new canvas owns its buffer
@@ -1062,11 +1063,9 @@ class DeviceCanvas:
 
     def _unfold_screen(self):
         # Back to the base table (stock or a cart palette). The gate table
-        # mirrors _wire[pal_map] and is rebuilt from it; the fill_spans LUT is
-        # keyed on _palgen and re-derives on its next use.
+        # mirrors _wire[pal_map] and is rebuilt from it.
         self._spal = None
         self._wire = self._wire_base
-        self._wire_pal_gen = -1
         if self._gate_pal is not None:
             self._sync_gate_pal()
 
@@ -1276,7 +1275,6 @@ class DeviceCanvas:
         self._pal_epoch = self._pal_state_next
         self._pal_state_next += 1
         self._palgen = self._pal_state_id()
-        self._wire_pal_gen = -1                # force the fill_spans LUT rebuild
         if getattr(self, "_gate_pal", None) is not None:
             self._sync_gate_pal()              # the C gate's table mirrors it
 
@@ -1725,24 +1723,9 @@ class DeviceCanvas:
         col = -1 if c < 0 else self._col(c)
         self._gfx.fill_spans(self._buf, self._stride, self._bh, arr,
                              -1 if n is None else n, ox, oy, col,
-                             None if col >= 0 else self._wire_pal(),
+                             None if col >= 0 else self._gate_pal,
                              self._cam_x, self._cam_y,
                              self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
-
-    def _wire_pal(self):
-        """A 64-entry RGB565 table for fill_spans' per-quad colour lookup, rebuilt
-        only when the pal state changes (`_palgen` is the same content id the
-        sprite bakes key on)."""
-        if self._wire_pal_gen != self._palgen or self._wire_pal_arr is None:
-            wp = self._wire_pal_arr
-            if wp is None:
-                wp = array("H", bytearray(2 * 64))
-                self._wire_pal_arr = wp
-            pm = self._pal_map
-            for i in range(64):
-                wp[i] = self._wire[pm[i]]
-            self._wire_pal_gen = self._palgen
-        return self._wire_pal_arr
 
     def circ(self, cx, cy, r, c):
         if self._fillp:
@@ -1998,7 +1981,7 @@ class DeviceCanvas:
         # arbitrary scale, unlike spr()'s integer one (#167). Nearest-neighbour
         # and per-destination-pixel by nature (every pixel is a different texel).
         # Native (#167 shape B): one moy_gfx.sspr call, sampling the index sheet
-        # and resolving through the _wire_pal LUT -- the Python lane measured
+        # and resolving through the _gate_pal table -- the Python lane measured
         # 36ms/op at 20x20 on the S3 bench (#66), 90us/PIXEL, which is why the
         # kernel exists. Fallback: that Python lane, kept as the no-moy_gfx
         # path. Host twin: runtime/canvas.py Canvas.sspr.
@@ -2013,7 +1996,7 @@ class DeviceCanvas:
         self._gfx.sspr(self._buf, self._stride, self._bh,
                        sheet.pix, sheet.w, sheet.h, sx, sy, sw, sh,
                        dx, dy, dw, dh, int(colorkey), int(flip),
-                       self._wire_pal(), self._palt,
+                       self._gate_pal, self._palt,
                        self._cam_x, self._cam_y,
                        self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
 
@@ -2037,7 +2020,7 @@ class DeviceCanvas:
         if sw <= 0 or sh <= 0 or scale <= 0:
             return
         if inks is None:
-            pal = self._wire_pal()
+            pal = self._gate_pal
             palt = self._palt
         else:
             pal = self._inks_pal(inks)
@@ -2064,7 +2047,7 @@ class DeviceCanvas:
             st = self._inks = [t, [mv[:64 + k] for k in range(self.INKS + 1)], -1]
         t = st[0]
         if st[2] != self._palgen:
-            wp = self._wire_pal()
+            wp = self._gate_pal
             for i in range(64):
                 t[i] = wp[i]
             st[2] = self._palgen
@@ -2097,7 +2080,7 @@ class DeviceCanvas:
                         tilemap.cells, tilemap.w, tilemap.h,
                         sheet.pix, sheet.w, sheet.h,
                         x0, y0, x1, y1, u, v, du, dv, ck,
-                        self._wire_pal(), self._palt,
+                        self._gate_pal, self._palt,
                         self._cam_x, self._cam_y,
                         self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
 
@@ -2132,7 +2115,7 @@ class DeviceCanvas:
         h = img.h
         self._gfx.image(self._buf, self._stride, self._bh, _indices(img), w, h,
                         0, 0, w, h, x, y, w * scale, h * scale,
-                        -1, img.transparent, flip, self._wire_pal(), self._palt,
+                        -1, img.transparent, flip, self._gate_pal, self._palt,
                         self._cam_x, self._cam_y, self._clip_x0, self._clip_y0,
                         self._clip_x1, self._clip_y1)
 
@@ -2156,7 +2139,7 @@ class DeviceCanvas:
             dh = sh
         self._gfx.image(self._buf, self._stride, self._bh, _indices(img), img.w, img.h,
                         sx, sy, sw, sh, dx, dy, dw, dh, colorkey, img.transparent,
-                        flip, self._wire_pal(), self._palt, self._cam_x, self._cam_y,
+                        flip, self._gate_pal, self._palt, self._cam_x, self._cam_y,
                         self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
 
     def _bake_indices(self, img):
@@ -2236,7 +2219,7 @@ class DeviceCanvas:
         self._gfx.blit_map(self._buf, self._stride, self._bh, dsx, dsy,
                            cells, mw, mh, mx, my, w, h,
                            sheet.pix, sheet.w, sheet.h,
-                           self._wire_pal(), self._palt, int(colorkey), scale,
+                           self._gate_pal, self._palt, int(colorkey), scale,
                            self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
         self._t_map_us += _ticks_diff(_ticks_us(), _t0)
 
@@ -2352,7 +2335,7 @@ class DeviceCanvas:
         _t0 = _ticks_us()              # #63 DRAW2: time the native sprite batch
         self._gfx.blit_batch(self._buf, self._stride, self._bh, a,
                              sheet.pix, sheet.w, sheet.h,
-                             self._wire_pal(), self._palt,
+                             self._gate_pal, self._palt,
                              int(colorkey), scale,
                              self._cam_x, self._cam_y,
                              self._clip_x0, self._clip_y0,
@@ -2393,7 +2376,7 @@ class DeviceCanvas:
         _t0 = _ticks_us()                           # #63 DRAW2: time the native sprite batch
         self._gfx.blit_batch(self._buf, self._stride, self._bh, items,
                              sheet.pix, sheet.w, sheet.h,
-                             self._wire_pal(), self._palt,
+                             self._gate_pal, self._palt,
                              int(colorkey), scale,
                              self._cam_x, self._cam_y,
                              self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
