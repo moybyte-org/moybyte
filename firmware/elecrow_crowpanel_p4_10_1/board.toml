@@ -155,8 +155,10 @@ rasterizes from the same bytes the host draws from."""
 
 [flash]
 # Read by tools/board_flash.py. The merged image flashes at 0x2000 (the P4's
-# bootloader offset); otadata is at 0xd000 on THIS table and is erased first so
-# a board that has taken an OTA boots the slot the cable flash just wrote.
+# bootloader offset) and carries the installer at factory; otadata is at
+# 0x1d000 on this table (the S3 consoles' place) and is erased first, so the
+# cable install's first boot is the installer's, which boots the slot the
+# flash just wrote.
 # No `before`: the CH340K is an external USB-UART and esptool's default reset
 # is reliable on it (2026-11-20: chip-id, flash-id and a full 16 MB read all
 # connected with default_reset). 921600 baud: well under the bridge's ceiling.
@@ -164,7 +166,7 @@ image          = "dist/elecrow_p4/moybyte_elecrow_p4.bin"
 offset         = "0x2000"
 baud           = 921600
 stub           = 2
-otadata_offset = "0xd000"
+otadata_offset = "0x1d000"
 otadata_size   = "0x2000"
 
 [input]
@@ -178,20 +180,38 @@ isr_ring_max = 1024
 # pin's ISR stays hot through a collection; a board without it pays none.
 isr_iram = 1
 
+[installer]
+# The installer in the factory partition (#111, native/moy_installer): built
+# with this board's image, over its own card bus (the 1-bit `sdmmc0` row) and
+# panel (the EK79007, its reset MOY_DSI_LCD_RST_GPIO in mpconfigboard.cmake).
+# `screen` is its text screen's driver: the kernel's splash over MIPI-DSI at
+# the geometry mpconfigboard.h gives the kernel's screens. No `net`: the C6
+# runs Elecrow's factory slave, whose ESP-Hosted major is unread, and the
+# installer speaks the network only over a slave that agrees with its host
+# (native/moy_installer/README.md, sections 2 and 6), so this board's
+# installer installs from a card.
+screen = "dsi"
+# The installer's partition is written only by a cable: this much of it stays
+# free for what the installer may yet carry (its build's guard,
+# tools/installer_build.py place).
+headroom_floor_kib = 256
+
 [image]
 # The OTA-slot headroom this board's app image keeps. The build FAILS under it
 # (moybyte_app_size_guard, tools/esp32_build_lib.sh, MOYBYTE_ALLOW_UNDER_FLOOR=1
-# for an experiment). The slots are 6.5 MiB on this 16MB flash, the Guition P4's
-# cut. Floor 0 (owner, 2026-11-07): with no users the slots are still ours to
-# resize.
+# for an experiment). The one slot is 8.5 MiB beside the installer (#111), the
+# 16 MB P4s' table; the two 6.5 MiB slots before it could no longer hold the
+# image (2026-12-11). Floor 0 (owner, 2026-11-07): with no users the slots are
+# still ours to resize.
 headroom_floor_kib = 0
 
 [store]
 # The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
 # stops this far short of the auto-built vfs tail's end, and installed code is
-# written there once and run in place. A quarter of the 2.69 MiB tail, rounded
-# to 256 KiB; the whole tail lies inside the cache's 16 MB window.
-code_kib = 768
+# written there once and run in place. A quarter of the 5.875 MiB tail the
+# one-slot table leaves (#111), rounded to 256 KiB; the whole tail lies inside
+# the cache's 16 MB window.
+code_kib = 1536
 
 # LittleFS never grows into the area's last half megabyte (owner,
 # 2026-12-09): installed code keeps that room however full the store gets,

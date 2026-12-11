@@ -19,14 +19,14 @@ survives a reset, so the suite resets the board at open (its `[serial]` block
 declares no `attach_only`) and leaves it freshly booted on the desk.
 
 What this board's store changes. The internal store is the tail of the 16 MB
-flash after the two 6.5 MB app slots, a third of the size of the Waveshare's,
-and the seed carts take about half of it:
+flash after the installer, the one 8.5 MiB app slot, the coredump and pmem
+partitions (5.875 MiB from 0xA20000, the code area's 1.5 MiB at its end):
 
 - the suite gives the store back before a test when little of it is free, and
   scopes its compiled-cart fixtures to the test (`on_glass.store_room`); it
   carries no doom-sized upload;
-- the browser console add-on (the pack in `dist/elecrow_p4/`) is larger than
-  the free store, so a board with no card in the TF slot ships without it:
+- when the browser console add-on (the pack in `dist/elecrow_p4/`) is larger
+  than the free store, a board with no card in the TF slot ships without it:
   the add-on step fetches the release index once while a network is saved,
   finds the pack does not fit, records that (`system/addon_room`) and lets the
   radio go. Later boots hold no radio and fetch nothing; the browser console's
@@ -149,8 +149,10 @@ the row.
   first boot's log.
 - **The SD slot is 1-bit.** A 4-bit bring-up would drive GPIO40-42, the touch
   reset, the panel reset and the touch interrupt.
-- **Flash is 16 MB.** The partition table is the Guition P4's (two 6.5 MiB app
-  slots, the store in the tail).
+- **Flash is 16 MB.** The partition table is the Guition P4's (the installer
+  in factory, one 8.5 MiB app slot, the store in the tail; #111,
+  `native/moy_installer/README.md` section 6). The first cable install on it
+  formats the internal store.
 - **Rev < v3 silicon**: `CONFIG_ESP32P4_SELECTS_REV_LESS_V3` as on the 7B.
 - **The panel's scan clock is a guess.** The vendor's 51 MHz is no divisor of
   the 240 MHz PLL; the port runs 60 MHz (65.8 Hz refresh over the vendor's

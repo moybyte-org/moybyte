@@ -169,7 +169,7 @@ moybyte_patch_stdin_ring
 # as the compiled programs' PWM handles and the backlight do
 # (tools/patch_pwm_ledc_book.py).
 moybyte_patch_pwm_ledc_book
-# DECLINED moybyte_patch_makeimg_slot -- two slots and no installer yet (#111): its app is ota_0, the first app partition, as stock.
+moybyte_patch_makeimg_slot
 
 # DECLINED moybyte_patch_usj_improv -- Improv's frames off the USB-Serial/JTAG
 # console: a console with a screen sets its Wi-Fi on glass
@@ -246,9 +246,8 @@ moybyte_stage_handbook
 moybyte_ota_identity elecrow_p4 "${REPO_ROOT}/device/moy_ota.py"
 
 # ---------------------------------------------------------------------------
-# 4) Frozen manifest + partition table (#58: OTA-shaped 2x8 MiB app slots +
-#    auto-vfs tail -- the default 4MiBplus table's ~1.94MB app can't hold the
-#    frozen console) + the stale-sdkconfig guard.
+# 4) Frozen manifest + partition table (one app slot, the installer in factory
+#    and the auto-vfs tail, #111) + the stale-sdkconfig guard.
 # ---------------------------------------------------------------------------
 moybyte_frozen_manifest "${MANIFEST}"
 moybyte_sdkconfig_guard "${BOARD_DIR}" \
@@ -260,3 +259,5 @@ moybyte_sdkconfig_guard "${BOARD_DIR}" \
 # ---------------------------------------------------------------------------
 moybyte_build_and_collect "${BOARD_PARTITION_CSV}" \
   moybyte_elecrow_p4 "flash at offset 0x2000"
+# The installer in the factory partition (native/moy_installer).
+moybyte_build_installer moybyte_elecrow_p4

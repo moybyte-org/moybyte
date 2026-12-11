@@ -37,11 +37,13 @@ CONFIG_CACHE_L2_CACHE_256KB=y
 # The board has 16MB flash (a W25Q128-class NOR on the P4's dedicated QSPI bus).
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 
-# Custom partition table (#58 console staging): the default 4MiBplus table caps
-# the app at ~1.94MB and the frozen console overflows it. OTA-shaped app
-# slots + the coredump partition + auto-vfs tail; the CSV lives in boards/MOYBYTE_ELECROW_P4/ and build.sh copies
-# it into ports/esp32/ (the filename resolves project-relative).
+# Custom partition table: one 8.5 MiB app slot, the installer in factory, the
+# coredump and pmem partitions + auto-vfs tail (#111), the Guition P4's rows;
+# the CSV lives in boards/MOYBYTE_ELECROW_P4/ and build.sh copies it into
+# ports/esp32/ (the filename resolves project-relative). The table sits at
+# 0x10000, past the bootloader's room (the Guition P4's CSV says why).
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-moybyte-elecrow-p4.csv"
+CONFIG_PARTITION_TABLE_OFFSET=0x10000
 
 # Core dumps (owner, 2026-11-03, docs/os_2026-11/processes.md section 10): a
 # panic writes an ELF core dump, CRC32-checked, to the table's coredump
@@ -84,13 +86,10 @@ CONFIG_BT_NIMBLE_NVS_PERSIST=y
 CONFIG_BT_NIMBLE_STATIC_TO_DYNAMIC=n
 
 
-# OTA rollback (#53 on the P4). The partition table has been OTA-shaped since
-# bring-up, but nothing enabled the bootloader's safety net -- so an image that
-# failed to come up would have stayed selected, and a bad update would need a
-# cable. With this, an app that does not call
+# OTA rollback (#53). An app that does not call
 # esp32.Partition.mark_app_valid_cancel_rollback() on its first boot is REVERTED
-# to the previous slot automatically. moy_runtime.run_desktop makes that call
-# once the desktop is up, which is what makes a healthy boot mean "healthy".
+# automatically; moy_runtime.run_desktop makes that call once the desktop is
+# up, which is what makes a healthy boot mean "healthy".
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
 # No image check at a power-on: the bootloader reads and hashes the whole app

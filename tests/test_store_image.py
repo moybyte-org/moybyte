@@ -39,7 +39,7 @@ BOARDS = {
     "guition_s3": ("guition_jc3248w535", 0x9A0000, 0x660000),
     "p4": ("esp32_p4_wifi6_touch_lcd_7b", 0xBA0000, (32 << 20) - 0xBA0000),
     "guition_p4": ("guition_jc8012p4a1c", 0xA20000, (16 << 20) - 0xA20000),
-    "elecrow_p4": ("elecrow_crowpanel_p4_10_1", 0xD50000, (16 << 20) - 0xD50000),
+    "elecrow_p4": ("elecrow_crowpanel_p4_10_1", 0xA20000, (16 << 20) - 0xA20000),
     "cores3": ("m5stack_cores3_se", 0x9A0000, 0x660000),
     "xiao_zero": ("seeed_xiao_esp32s3_zero", 0x500000, 0x300000),
     "c3_zero": ("esp32c3_zero", 0x230000, 0x1D0000),
@@ -120,7 +120,7 @@ def _wasm_pack(size):
 
 def test_the_check_fails_a_pack_that_outgrows_a_board_s_store():
     """Every board with a store is checked, and a pack whose add-on does not
-    fit one fails it."""
+    fit one fails it: one a block over the 16 MB P4s' stores, the smallest."""
     import io
     assert sorted(os.path.basename(d) for d in store_image.board_dirs()) == sorted(b[0] for b in BOARDS.values())
     out = io.StringIO()
@@ -128,8 +128,8 @@ def test_the_check_fails_a_pack_that_outgrows_a_board_s_store():
     p4 = str(_board("elecrow_p4"))
     blocks = store_image.board_store(p4)[1] // store_image.BLOCK
     out = io.StringIO()
-    assert store_image.check(_wasm_pack((blocks + 1) * store_image.BLOCK), out) == [
-        "elecrow_crowpanel_p4_10_1"]
+    assert sorted(store_image.check(_wasm_pack((blocks + 1) * store_image.BLOCK), out)) == [
+        "elecrow_crowpanel_p4_10_1", "guition_jc8012p4a1c"]
     assert "do not fit a store of %d blocks" % blocks in out.getvalue()
 
 

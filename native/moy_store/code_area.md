@@ -29,9 +29,9 @@ modules (section 5).
   up, make the store new, restore (`runtime/carts/moy_backup.py`).
 - `code_kib` is a quarter of the store, rounded to 256 KiB: 1536 KiB on the
   boards with the one-slot table of #111 (the Guition S3 and the Guition P4
-  since 2026-12-08, the T-Deck and the CoreS3 since 2026-12-09), whose
-  stores grew to 6.375 MiB (the S3s) and 5.875 MiB (the Guition P4), and
-  768 KiB on the Elecrow P4 until it takes it. The Waveshare P4's area is a
+  since 2026-12-08, the T-Deck and the CoreS3 since 2026-12-09, the Elecrow
+  P4 since 2026-12-11), whose stores grew to 6.375 MiB (the S3s) and
+  5.875 MiB (the 16 MB P4s). The Waveshare P4's area is a
   1.5 MiB partition of its own (section 1).
 
 ## 1. Where it sits: one partition, LittleFS at the front

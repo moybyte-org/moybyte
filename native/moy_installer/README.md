@@ -353,14 +353,16 @@ rounded to 256 KiB); the Waveshare's area is its `code` partition whole.
 
 Each takes the tables above and an `[installer]` in its board.toml, and:
 
-- **The Elecrow P4** (not converted; it was not on the bench when the
-  others were): the Guition P4's installer and its rules (the 16 MB P4
-  table, `net = "hosted"`, the installer's own update of section 5 and the
-  C6 rule of section 2) on its own panel reset pin and its 1-bit SDMMC card
-  (a `sdmmc0` row with no `d1`). Its C6 runs Elecrow's factory slave, whose
-  ESP-Hosted version is unread: the guard needs the manifest's `c6.hosted`
-  and that slave's major to agree with the installer's host before its
-  installer may speak the network.
+- **The Elecrow P4** (converted 2026-12-11, when its two 6.5 MiB slots
+  could no longer hold the image; built, not yet run on glass): the Guition
+  P4's installer and its rules (the 16 MB P4 table, the installer's own
+  update of section 5) on its own panel reset pin and its 1-bit SDMMC card
+  (a `sdmmc0` row with no `d1`), with no `net`. Its C6 runs Elecrow's
+  factory slave, whose ESP-Hosted version is unread: the guard needs the
+  manifest's `c6.hosted` and that slave's major to agree with the
+  installer's host (section 2) before its installer may speak the network,
+  so it installs from a card until that major is read and `net = "hosted"`
+  is declared.
 
 What every board takes from the ones that run it:
 
