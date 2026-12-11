@@ -173,6 +173,7 @@ void moy_kernel_heaps(const char *tag, const char *when, const char *extra);
 // now, or (`at_stop`) before every heaps line read at a stop's down point and
 // at its run's end; `all` lists every used block, not only the large.
 void moy_kernel_heapwalk(const char *tag);
+void moy_kernel_heapwalk_int(const char *tag);
 void moy_kernel_heapwalk_at_stop(bool on, bool all);
 
 // THE START'S STAMPS (docs/history/kernel_cartpath_2026-10.md section 5.5): ms after

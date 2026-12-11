@@ -482,11 +482,17 @@ static bool w_vmstop(int argc, char **argv, const char *line) {
     return true;
 }
 
-// heapwalk [stop [all]|off]: DEV. PSRAM's large used and free blocks by
-// address, now; `stop` walks again at each stop's down point and its run's
-// end, `all` with every used block (moy_kernel_heapwalk).
+// heapwalk [int|stop [all]|off]: DEV. PSRAM's large used and free blocks by
+// address, now; `int` internal SRAM's; `stop` walks PSRAM again at each
+// stop's down point and its run's end, `all` with every used block
+// (moy_kernel_heapwalk).
 static bool w_heapwalk(int argc, char **argv, const char *line) {
     (void)line;
+    if (argc > 1 && strcmp(argv[1], "int") == 0) {
+        moy_kernel_heapwalk_int("int");
+        moy_loop_say("REMOTE heapwalk int");
+        return true;
+    }
     if (argc > 1) {
         bool on = strcmp(argv[1], "stop") == 0;
         bool all = on && argc > 2 && strcmp(argv[2], "all") == 0;
