@@ -108,7 +108,7 @@ typedef struct {
     uint32_t at;                            // the extent's offset in the partition
     const moy_code_head_t *head;            // through the mapping
     bool pinned;                            // a running cart's
-    bool held;                              // run since the reset: its sectors stay
+    bool held;                              // run since the reset, or running: its sectors stay
 } moy_code_ext_t;
 
 // The area as the store's volume has it: false when there is none (no
@@ -182,14 +182,20 @@ int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **
 bool moy_code_admit_aot(const uint8_t *p, size_t n);
 
 // THE COMPILED TIER'S CODE IN PLACE. A live AOT extent's module file where it
-// lies, held until the reset (the runtime's text pointers point into it for
-// the run), its execution range's instruction-cache lines dropped (a program
+// lies, held for the session that runs it (the runtime's text pointers point
+// into it until the module unloads) until moy_code_aot_done gives that use
+// back, its execution range's instruction-cache lines dropped (a program
 // of the flash invalidates only the data bus's). False for any other extent,
-// for a payload the MMU does not resolve to flash, when the boot's holds are
-// full, and on a host, which executes nothing in place. The address is the
-// data bus's: the S3's runtime fetches through its I-bus alias itself
-// (WAMR's os_get_ibus_mirror), a P4 at the address.
+// for a payload the MMU does not resolve to flash, when MOY_CODE_PINS
+// extents are in use already, and on a host, which executes nothing in
+// place. The address is the data bus's: the S3's runtime fetches through
+// its I-bus alias itself (WAMR's os_get_ibus_mirror), a P4 at the address.
 bool moy_code_aot(uint32_t at, const uint8_t **p, size_t *n);
+
+// The session whose module moy_code_aot answered at `p` unloaded it: its use
+// of the extent goes, and with the last one the extent is held no longer, so
+// an install's eviction may take it.
+void moy_code_aot_done(const uint8_t *p);
 
 // The native tier's admission of a C module's payload `p..p+n`
 // (native/moy_elf/modmoy_xip.c): true when its signature verifies under the

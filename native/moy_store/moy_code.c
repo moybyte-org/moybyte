@@ -87,6 +87,15 @@ static uint32_t s_pins[MOY_CODE_PINS];      // the pinned extents' offsets, 0 fr
 // them, both for the rest of the boot (persistentcode.c, MICROPY_VFS_ROM). So
 // an extent that ran keeps its bytes until a reset, live or dropped.
 static uint32_t s_held[MOY_CODE_HELD];
+// THE RUNS' HOLDS. A compiled module runs from its extent for its session
+// alone: WAMR's text points into it until the module unloads, and nothing
+// does after. So moy_code_aot counts a use of the extent, where a Python or
+// Lua one is held until the reset, and moy_code_aot_done lets the use go:
+// an extent with a use left is held, and one with none is the cache an
+// install's eviction may take.
+static struct {
+    uint32_t at, uses;
+} s_runs[MOY_CODE_PINS];
 static uint32_t s_seq;                      // the highest seq seen, 0 before a walk
 
 // -- the walk -----------------------------------------------------------------
@@ -159,7 +168,32 @@ static bool held(uint32_t at) {
             return true;
         }
     }
+    for (int i = 0; i < MOY_CODE_PINS; i++) {
+        if (s_runs[i].at == at && s_runs[i].uses > 0u) {
+            return true;
+        }
+    }
     return false;
+}
+
+// A use of `at` for a run: false when as many extents are in use already.
+static bool use(uint32_t at) {
+    int free = -1;
+    for (int i = 0; i < MOY_CODE_PINS; i++) {
+        if (s_runs[i].at == at && s_runs[i].uses > 0u) {
+            s_runs[i].uses++;
+            return true;
+        }
+        if (free < 0 && s_runs[i].uses == 0u) {
+            free = i;
+        }
+    }
+    if (free < 0) {
+        return false;
+    }
+    s_runs[free].at = at;
+    s_runs[free].uses = 1u;
+    return true;
 }
 
 // `at` held until the reset: false when the boot's table is full.
@@ -176,9 +210,20 @@ static bool hold(uint32_t at) {
     return false;
 }
 
+// A run's use of `at` given back.
+static void unuse(uint32_t at) {
+    for (int i = 0; i < MOY_CODE_PINS; i++) {
+        if (s_runs[i].at == at && s_runs[i].uses > 0u) {
+            s_runs[i].uses--;
+            return;
+        }
+    }
+}
+
 void moy_code_reset(void) {
     memset(s_pins, 0, sizeof(s_pins));
     memset(s_held, 0, sizeof(s_held));
+    memset(s_runs, 0, sizeof(s_runs));
     s_seq = 0;
 }
 
@@ -1025,13 +1070,27 @@ bool moy_code_aot(uint32_t at, const uint8_t **p, size_t *n) {
     }
     const uint8_t *d = h != NULL ? at_map(&a, at) + MOY_CODE_PAYLOAD : NULL;
     bool ok = h != NULL && live(&a, at) && h->kind == MOY_CODE_KIND_AOT && h->size > 0
-              && exec_at((uintptr_t)d, h->size, true) != 0 && hold(at);
+              && exec_at((uintptr_t)d, h->size, true) != 0 && use(at);
     if (ok) {
         *p = d;
         *n = h->size;
     }
     moy_store_unlock();
     return ok;
+}
+
+void moy_code_aot_done(const uint8_t *p) {
+    moy_store_lock();
+    area_t a;
+    if (area_of(&a)) {
+        for (int i = 0; i < MOY_CODE_PINS; i++) {
+            if (s_runs[i].uses > 0u && at_map(&a, s_runs[i].at) + MOY_CODE_PAYLOAD == p) {
+                unuse(s_runs[i].at);
+                break;
+            }
+        }
+    }
+    moy_store_unlock();
 }
 
 bool moy_code_elf(uint32_t at, const uint8_t **p, size_t *n, uintptr_t *exec) {
@@ -1356,6 +1415,18 @@ static mp_obj_t mod_pin(mp_obj_t at, mp_obj_t on) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_pin_obj, mod_pin);
 
+// use(at, on): a run's use of extent `at` taken (False when the table is
+// full) or given back, as moy_code_aot and moy_code_aot_done take and give a
+// compiled session's.
+static mp_obj_t mod_use(mp_obj_t at_in, mp_obj_t on) {
+    uint32_t at = (uint32_t)mp_obj_get_int(at_in);
+    moy_store_lock();
+    bool ok = mp_obj_is_true(on) ? use(at) : (unuse(at), true);
+    moy_store_unlock();
+    return mp_obj_new_bool(ok);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_use_obj, mod_use);
+
 // view(at) -> the live extent's payload as a read-only memoryview of the
 // mapped flash.
 static mp_obj_t mod_view(mp_obj_t at_in) {
@@ -1546,6 +1617,7 @@ static const mp_rom_map_elem_t moy_code_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_image), MP_ROM_PTR(&mod_image_obj)},
     {MP_ROM_QSTR(MP_QSTR_drop), MP_ROM_PTR(&mod_drop_obj)},
     {MP_ROM_QSTR(MP_QSTR_pin), MP_ROM_PTR(&mod_pin_obj)},
+    {MP_ROM_QSTR(MP_QSTR_use), MP_ROM_PTR(&mod_use_obj)},
     {MP_ROM_QSTR(MP_QSTR_view), MP_ROM_PTR(&mod_view_obj)},
     {MP_ROM_QSTR(MP_QSTR_run), MP_ROM_PTR(&mod_run_obj)},
     {MP_ROM_QSTR(MP_QSTR_xip), MP_ROM_PTR(&mod_xip_obj)},

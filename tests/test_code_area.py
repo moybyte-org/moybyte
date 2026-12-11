@@ -1431,3 +1431,31 @@ print("EVICT", moy_code.evict(), [e[3] for e in moy_code.entries()])
     assert got[1] == ["EVICT", "True ['new', 'old']"]
     assert got[2] == ["EVICT", "True ['old']"]
     assert got[3] == ["EVICT", "False ['old']"]
+
+
+def test_an_ended_runs_extent_is_evicted_where_a_reset_held_one_is_not(tmp_path):
+    """A compiled session holds its extent only while it runs
+    (moy_code_aot's use, moy_code_aot_done; code_area.md section 5): once
+    it ends, the extent is the cache an install's eviction takes, where a
+    Python extent that ran is held until the reset. Two uses of one extent
+    hold it until both are given back. Jet's install met ENOSPC with the
+    extents of ended runs still held (2026-12-11, #81)."""
+    out = _run(tmp_path, '''
+import moy_store, moy_code
+moy_store.kvol_load(None, 4000)
+py = moy_code.put(moy_code.PYTHON, "py", 1, b"p")
+aot = moy_code.put(moy_code.PYTHON, "aot", 2, b"a")
+moy_code.pin(py, True)
+moy_code.pin(py, False)                    # a Python run: held until the reset
+print("USE", moy_code.use(aot, True), moy_code.use(aot, True))
+print("RUNNING", moy_code.evict(), sorted(e[3] for e in moy_code.entries()))
+moy_code.use(aot, False)
+print("ONE", moy_code.evict(), sorted(e[3] for e in moy_code.entries()))
+moy_code.use(aot, False)
+print("ENDED", moy_code.evict(), sorted(e[3] for e in moy_code.entries()))
+''')
+    got = [ln.split(" ", 1) for ln in out]
+    assert got[0] == ["USE", "True True"]
+    assert got[1] == ["RUNNING", "False ['aot', 'py']"]
+    assert got[2] == ["ONE", "False ['aot', 'py']"]
+    assert got[3] == ["ENDED", "True ['py']"]

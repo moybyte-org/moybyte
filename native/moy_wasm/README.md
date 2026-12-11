@@ -92,11 +92,11 @@ product), with the owner's later calls dated where they land.
   #81; it replaced 2026-09-26's "module text in a flash partition, declined").**
   The partition was declined because it was a second writer and a fixed
   split; the code area is neither: one writer for every tier, the store's own
-  partition and mapping, and an extent held until the reset while anything
-  runs from it (`native/moy_store/code_area.md`, section 5). So the tools
-  build XIP modules (the key's `xip 1`), a signed one is written into an
-  AOT extent at install or at its first start, and its session runs the text
-  where it lies; PSRAM loading stays for the dev loop (an unsigned module)
+  partition and mapping, and an extent held while a session runs from it
+  (`native/moy_store/code_area.md`, section 5). So the tools build XIP
+  modules (the key's `xip 1`), a signed one is written into an AOT extent
+  at install or at its first start, and its session runs the text where it
+  lies; PSRAM loading stays for the dev loop (an unsigned module)
   and for a console whose area cannot hold it. XIP code is slower than a
   relocated module's (every call through a table, no LLVM intrinsics); the
   cost and the PSRAM it gives back are #81's measurements.

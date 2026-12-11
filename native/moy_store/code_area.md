@@ -155,7 +155,8 @@ launch writes nothing when the cart's extent is there (the install wrote
 it), so holding changes only what the area can give back before the next
 boot:
 
-- **Many carts launched in one session.** Each distinct extent run is held,
+- **Many carts launched in one session.** Each distinct Python or Lua
+  extent run is held (a compiled module's only while its session runs),
   up to `MOY_CODE_HELD` (64) a boot; the 65th distinct one runs from RAM.
   The area's contents are what installs put there; what holding takes away
   is LittleFS's claim on them. A store that fills grows only up to the
@@ -483,7 +484,11 @@ costs. A host has no area and runs no compiled Python cart.
   holds, `moy_code_evict`), and takes it through `moy_code_aot`, which
   answers only for a live AOT extent whose payload the MMU resolves to flash,
   drops the instruction cache's lines over its execution range (on the S3
-  through the I-bus alias) and holds it until the reset. The session hands
+  through the I-bus alias) and holds it for the session: the module is
+  unloaded before the session ends, and nothing points into the extent after,
+  so the session's end lets it go (`moy_code_aot_done`) and a later install's
+  eviction may take it (the hold until the reset below is Python's and
+  Lua's). The session hands
   the runtime the mapped file; the loader reads it through the data bus and
   runs the text through the instruction bus, on the S3 at the alias
   (`os_get_ibus_mirror`), on a P4 at the address. The admission runs again
