@@ -295,7 +295,7 @@ class Player(PlayerDiag):
         self.update = None
         self.draw = None
         self.cart_error = None        # last cart failure text -> on-canvas error panel
-        self.pid = None               # this run's process in the OS log (os_log.begin)
+        self.pid = None               # this run's process (moy_play.begin), its UI objects' key
         self.crash_seq = 0            # ...and its crash's record there, 0: none
         self._notice = None           # a notice's text: the panel is a notice
                                       # while cart_error still holds it (`notice`)
@@ -783,7 +783,6 @@ class Player(PlayerDiag):
         self._front_want = False
         self.paused_at = 0
         self.pace.audio_held = 0
-        _os_log.end(self.pid)
         _moybyte.end(self.pid)
         self.pid = None
         self._close_files()
@@ -1233,13 +1232,16 @@ class Player(PlayerDiag):
 
 
     def _log_begin(self, cart):
-        """This run is a process of the OS log (runtime/system/os_log.py): a
-        pid named by the cart's id, current until the run's world is
-        released; a re-run without a release ends the last one first."""
-        _os_log.end(self.pid, "restart")
-        _moybyte.end(self.pid)
+        """This run is a process of the running set (moy_play.begin): a pid
+        named by the cart's id, the front run's (current) until the run's
+        world is released. A re-run without a release ends the last one
+        first and keeps its place: a background run's stays in the back."""
+        was = self.pid
+        at = _moy_play.AT_BACK if was is not None and _moy_play.front_pid() != was \
+            else _moy_play.AT_FRONT
+        _moybyte.end(was, "restart")
         c = cart or {}
-        self.pid = _os_log.begin(c.get("id") or c.get("title") or "cart")
+        self.pid = _moy_play.begin(c.get("id") or c.get("title") or "cart", at)
         self.crash_seq = 0
 
     def _crashed(self, exc, text):

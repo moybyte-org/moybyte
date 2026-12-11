@@ -17,7 +17,6 @@ Canonical home is runtime/; build.sh stages a copy into the firmware modules/
 tree, as it does player.py.
 """
 
-import os_log as _os_log
 import moybyte as _moybyte
 import scheduler as _scheduler
 import moy_play as _moy_play
@@ -126,8 +125,7 @@ class Pace:
             pass
         pl._run_handle = 0
         pl.declined = True
-        _os_log.end(pl.pid, "declined")
-        _moybyte.end(pl.pid)
+        _moybyte.end(pl.pid, "declined")
         pl.pid = None
         ws.notices.ask_stop_music(cart)
         return True

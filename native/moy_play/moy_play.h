@@ -502,4 +502,57 @@ void moy_play_stopped_run(void);
 void moy_play_stop_force(bool on);
 bool moy_play_stop_forced(void);
 
+// THE RUNNING SET (#81; owner, 2026-12-10: the kernel is C). Every run the
+// console holds -- a game or an app in any tier, the front one and those in
+// the running set beside it -- is a process (moy_log.h's pid) with a row
+// here, from its start to its end, whatever the Player's run rows above do
+// (a Python run has none; a Lua run's may end before the run, at its bind).
+// A row's place is FRONT (the run the user focused last: at most one), BACK
+// (minimised or throttled beside it) or OWN (a process no window holds: a
+// wallpaper's compiled run). The console's Python keeps each run's UI objects
+// (its Player, canvas, window) keyed by the run's pid, and no copy of the
+// front or of the current process: it reads them here.
+//
+// THE CURRENT PROCESS (moy_log's `current`, whose leases, files and prints a
+// call is filed under) is derived at every transition: the run being served
+// (`serve`: a background run stepped or painted for one call), else the front
+// run, else the shell. A scope that acts as another process for one call
+// (moy_log_set_current, saved and put back) stays the caller's own.
+//
+// A RUN'S END (`close`): its row goes, the front with it, and the C half of a
+// process's end sweep runs -- its leases dropped (moy_lease_sweep), its event
+// queue closed with its device handles (moy_evq_close, moy_dev_sweep), its
+// queued VM calls dropped (moy_vmq_drop) and its supervisor's wake forgotten
+// (moy_super_forget). Any process's end runs the sweep through it, a service's
+// or a command's as well as a run's (a pid with no row sweeps and logs
+// nothing more); the kernel's and the shell's pids never end. The objects the
+// VM made for the process (a Python lease's machine object, its wakes, its
+// asyncio tasks) are the console's to end before it, and what reads its rows
+// after (runtime/system/moybyte.py, END_ORDER). Every call is the VM's task's,
+// or the kernel's while the VM is down.
+enum { MOY_PLAY_AT_FRONT = 0, MOY_PLAY_AT_BACK = 1, MOY_PLAY_AT_OWN = 2 };
+#define MOY_PLAY_SET 16u
+// A run starts: a pid spawned and named `name`, its "start" record written,
+// its row placed `at` (a FRONT start takes the front; a run still there goes
+// BACK). The pid with no row when the set is full (FULL); 0 with no OS log.
+int moy_play_begin(const char *name, uint8_t at, uint32_t *pid);
+// The front run joins the running set (minimised, or under a fresh front):
+// its row goes BACK and the front is none. STALE: no such row.
+int moy_play_detach(uint32_t pid);
+// Run `pid` is the front one; the run that was goes BACK. 0: none is.
+int moy_play_promote(uint32_t pid);
+// Process `pid` ended, `why` its record ("exit", "restart", "declined"): its
+// row out, the sweep above. STALE where it had no row (swept all the same).
+int moy_play_close(uint32_t pid, const char *why);
+// Serve run `pid` (0: none, the front's again) for one step or paint: the
+// current process is its. The one served before, for the caller to put back.
+uint32_t moy_play_serve(uint32_t pid);
+// The front run's pid, 0 with none.
+uint32_t moy_play_front_pid(void);
+// The rows oldest first: row `i`'s pid and place; false past the last.
+bool moy_play_set_at(uint32_t i, uint32_t *pid, uint8_t *place);
+// A VM's start: the rows of the VM before it closed with their sweeps, the
+// front none, the shell current.
+void moy_play_set_reset(void);
+
 #endif // MOY_PLAY_H

@@ -202,8 +202,9 @@ uint32_t moy_play_stack_free(void) {
 #include "moy_kernel.h"
 #pragma weak moy_kernel_arm
 #pragma weak moy_kernel_arm_pid
-// The OS log's current process (moy_log.h): the run's, set by the console
-// as it starts the run, before the launch. Weak: an image without the log.
+// The OS log's current process (moy_log.h): the run's, which its start in
+// the running set (moy_play_begin, below) made current before the launch.
+// Weak: an image without the log.
 #include "moy_log.h"
 #pragma weak moy_log_current
 
@@ -1312,4 +1313,171 @@ size_t moy_play_state_json(char *o, size_t n) {
             moy_match_peer_count(m, 0));
     }
     return at;
+}
+
+// -- the running set (moy_play.h, THE RUNNING SET) -------------------------------
+
+#include "moy_lease.h"
+#include "moy_evq.h"
+#include "moy_vmq.h"
+#include "moy_super.h"
+#pragma weak moy_log_spawn
+#pragma weak moy_log_write
+#pragma weak moy_log_set_current
+#pragma weak moy_lease_sweep
+#pragma weak moy_evq_close
+#pragma weak moy_vmq_drop
+#pragma weak moy_super_forget
+
+// The rows oldest first, `n` of them; `serving` a row's pid or 0. Static and
+// small: the set costs what its rows are, in a board's .bss.
+static struct {
+    uint32_t pid[MOY_PLAY_SET];
+    uint8_t at[MOY_PLAY_SET];
+    uint8_t n;
+    uint32_t serving;
+} g_set;
+
+static int set_of(uint32_t pid) {
+    for (uint8_t i = 0; pid != 0u && i < g_set.n; i++) {
+        if (g_set.pid[i] == pid) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+uint32_t moy_play_front_pid(void) {
+    for (uint8_t i = 0; i < g_set.n; i++) {
+        if (g_set.at[i] == MOY_PLAY_AT_FRONT) {
+            return g_set.pid[i];
+        }
+    }
+    return 0u;
+}
+
+// The current process, derived: the served run's, the front's, the shell's.
+static void set_current(void) {
+    if (moy_log_set_current == NULL) {
+        return;
+    }
+    uint32_t pid = g_set.serving != 0u ? g_set.serving : moy_play_front_pid();
+    moy_log_set_current(pid != 0u ? pid : MOY_LOG_SHELL);
+}
+
+static void set_place(uint8_t at_front_goes) {
+    for (uint8_t i = 0; i < g_set.n; i++) {
+        if (g_set.at[i] == MOY_PLAY_AT_FRONT) {
+            g_set.at[i] = at_front_goes;
+        }
+    }
+}
+
+int moy_play_begin(const char *name, uint8_t at, uint32_t *pid) {
+    *pid = moy_log_spawn != NULL ? moy_log_spawn(name != NULL ? name : "cart") : 0u;
+    if (*pid == 0u) {
+        return MOY_PLAY_NOMEM;
+    }
+    if (moy_log_write != NULL && name != NULL) {
+        char line[64];
+        int k = snprintf(line, sizeof(line), "start %s", name);
+        moy_log_write(MOY_LOG_INFO, *pid, line,
+                      k < 0 ? 0u : (size_t)k < sizeof(line) ? (size_t)k : sizeof(line) - 1u);
+    }
+    if (g_set.n >= MOY_PLAY_SET) {
+        return MOY_PLAY_FULL;
+    }
+    if (at == MOY_PLAY_AT_FRONT) {
+        set_place(MOY_PLAY_AT_BACK);
+    }
+    g_set.pid[g_set.n] = *pid;
+    g_set.at[g_set.n] = at <= MOY_PLAY_AT_OWN ? at : MOY_PLAY_AT_BACK;
+    g_set.n++;
+    set_current();
+    return MOY_PLAY_OK;
+}
+
+int moy_play_detach(uint32_t pid) {
+    int i = set_of(pid);
+    if (i >= 0 && g_set.at[i] == MOY_PLAY_AT_FRONT) {
+        g_set.at[i] = MOY_PLAY_AT_BACK;
+    }
+    set_current();
+    return i >= 0 ? MOY_PLAY_OK : MOY_PLAY_STALE;
+}
+
+int moy_play_promote(uint32_t pid) {
+    int i = set_of(pid);
+    set_place(MOY_PLAY_AT_BACK);
+    if (i >= 0) {
+        g_set.at[i] = MOY_PLAY_AT_FRONT;
+    }
+    set_current();
+    return i >= 0 || pid == 0u ? MOY_PLAY_OK : MOY_PLAY_STALE;
+}
+
+// The C half of process `pid`'s end: what the kernel holds for it.
+static void sweep(uint32_t pid) {
+    if (moy_lease_sweep != NULL) {
+        moy_lease_sweep(pid);
+    }
+    if (moy_evq_close != NULL) {
+        moy_evq_close(pid);             // its device handles with its queue
+    }
+    if (moy_vmq_drop != NULL) {
+        moy_vmq_drop(pid);
+    }
+    if (moy_super_forget != NULL) {
+        moy_super_forget(pid);
+    }
+}
+
+int moy_play_close(uint32_t pid, const char *why) {
+    if (pid <= MOY_LOG_SHELL) {
+        return MOY_PLAY_STALE;          // the kernel and the shell never end
+    }
+    int i = set_of(pid);
+    if (i >= 0) {
+        if (moy_log_write != NULL) {
+            const char *w = why != NULL ? why : "exit";
+            moy_log_write(MOY_LOG_INFO, pid, w, strlen(w));
+        }
+        for (uint8_t k = (uint8_t)i; k + 1u < g_set.n; k++) {
+            g_set.pid[k] = g_set.pid[k + 1u];
+            g_set.at[k] = g_set.at[k + 1u];
+        }
+        g_set.n--;
+        if (g_set.serving == pid) {
+            g_set.serving = 0u;
+        }
+    }
+    sweep(pid);
+    if (i >= 0) {
+        set_current();
+    }
+    return i >= 0 ? MOY_PLAY_OK : MOY_PLAY_STALE;
+}
+
+uint32_t moy_play_serve(uint32_t pid) {
+    uint32_t was = g_set.serving;
+    g_set.serving = set_of(pid) >= 0 ? pid : 0u;
+    set_current();
+    return was;
+}
+
+bool moy_play_set_at(uint32_t i, uint32_t *pid, uint8_t *place) {
+    if (i >= g_set.n) {
+        return false;
+    }
+    *pid = g_set.pid[i];
+    *place = g_set.at[i];
+    return true;
+}
+
+void moy_play_set_reset(void) {
+    while (g_set.n > 0u) {
+        moy_play_close(g_set.pid[g_set.n - 1u], "stop");
+    }
+    g_set.serving = 0u;
+    set_current();
 }

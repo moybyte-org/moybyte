@@ -87,7 +87,7 @@ WHAT = {4: "an illegal instruction", 5: "a breakpoint", 7: "a misaligned access"
 
 from lua_ext import MOY_BUTTONS, cfg_blob, drain_audio, put_scenes, run_face, run_room, wasm_exts
 from moy_input import pointer_state
-import os_log as _os_log
+import moy_play as _moy_play
 
 from array import array
 
@@ -615,7 +615,8 @@ class ElfGame(RunInput):
         player = ws.run.player
         # A run with no player (a wallpaper's) is a process of its own.
         self._own = player is None
-        self.pid = _os_log.begin(cart.get("id") or "cart") if self._own else player.pid
+        self.pid = _moy_play.begin(cart.get("id") or "cart", _moy_play.AT_OWN) \
+            if self._own else player.pid
         self._w, self._h = canvas.w, canvas.h
         self._app = cart.get("type") == "app"
         dual = is_cart(cart)
@@ -804,4 +805,4 @@ class ElfGame(RunInput):
     def _release(self):
         if self._own:
             self._own = False
-            _os_log.end(self.pid)
+            _moy_play.close(self.pid)

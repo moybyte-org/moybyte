@@ -5,6 +5,7 @@
 #   launch            the Player: launch, bind, open, frame, end, info, lockstep
 #   shares            THE SHARES' rows: the lines, the fit check, the kill threshold
 #   front_ops         the run in the kernel loop's front, on the host
+#   begin             the running set: begin, detach, promote, close, serve, front_pid, spine
 #   Match             the radio link and its lockstep session
 #   chrome_panel      the chrome's pieces: panel, toast, banner, strip, menu
 """The kernel's Player (native/moy_play) on CPython, by ctypes: the module
@@ -27,6 +28,10 @@ so this is what it finds.
                    (native/moy_store/moy_files.c), with files_key,
                    files_path_of, files_folder and files_live: the suites'
                    view of it. Host only.
+  begin(name, at), detach(pid), promote(pid), close(pid, why), serve(pid),
+  front_pid(), spine(), spine_reset()
+                   the running set (moy_play.h, THE RUNNING SET): every run
+                   the console holds, the front one, the current process
   shares([board]), share_held(row), kill_below(held), stop_gives()
                    THE SHARES' rows (moy_play.h), as on a board; with
                    share_use(board), share_take and share_give (host only)
@@ -587,6 +592,77 @@ def current():
     d, _ = _play()
     d.moy_play_current.restype = _U32
     return int(d.moy_play_current())
+
+
+# THE RUNNING SET (moy_play.h): every run the console holds, its front and
+# the current process derived from them. Bound once: the shell's frame serves
+# a background run through it every frame.
+AT_FRONT, AT_BACK, AT_OWN = 0, 1, 2
+_SET = [None]
+
+
+def _set():
+    d = _SET[0]
+    if d is None:
+        d = _lib()
+        for name, args, res in (
+                ("moy_play_begin", [ctypes.c_char_p, ctypes.c_uint8, ctypes.POINTER(_U32)],
+                 ctypes.c_int),
+                ("moy_play_detach", [_U32], ctypes.c_int),
+                ("moy_play_promote", [_U32], ctypes.c_int),
+                ("moy_play_close", [_U32, ctypes.c_char_p], ctypes.c_int),
+                ("moy_play_serve", [_U32], _U32),
+                ("moy_play_front_pid", [], _U32),
+                ("moy_play_set_at", [_U32, ctypes.POINTER(_U32), ctypes.POINTER(ctypes.c_uint8)],
+                 _B),
+                ("moy_play_set_reset", [], None)):
+            fn = getattr(d, name)
+            fn.argtypes = args
+            fn.restype = res
+        _SET[0] = d
+    return d
+
+
+def begin(name, at=AT_FRONT):
+    """A run starts: its pid, placed `at` (moy_play_begin)."""
+    pid = _U32(0)
+    _set().moy_play_begin(str(name).encode("utf-8", "replace"), int(at), ctypes.byref(pid))
+    return pid.value
+
+
+def detach(pid):
+    return _set().moy_play_detach(int(pid)) == 0
+
+
+def promote(pid):
+    return _set().moy_play_promote(int(pid)) == 0
+
+
+def close(pid, why="exit"):
+    return _set().moy_play_close(int(pid), str(why).encode()) == 0
+
+
+def serve(pid):
+    return int(_set().moy_play_serve(int(pid)))
+
+
+def front_pid():
+    return int(_set().moy_play_front_pid())
+
+
+def spine():
+    """((pid, place), ...) oldest first."""
+    d = _set()
+    pid, at = _U32(0), ctypes.c_uint8(0)
+    out, i = [], 0
+    while d.moy_play_set_at(i, ctypes.byref(pid), ctypes.byref(at)):
+        out.append((pid.value, at.value))
+        i += 1
+    return tuple(out)
+
+
+def spine_reset():
+    _set().moy_play_set_reset()
 
 
 def mute(run, on):

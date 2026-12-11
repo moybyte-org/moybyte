@@ -977,8 +977,10 @@ size the board define `MOY_LOG_BYTES`) of records `(t_us, seq, process id,
 severity, text)`, the **syslog severities** (`emerg` … `debug`, RFC 5424;
 owner, 2026-11-03). A write takes a lock and allocates nothing; a full ring
 drops its oldest records, and a reader that falls behind restarts at the
-oldest. Process ids: 0 the kernel, 1 the shell, one per run until the
-process table (P1.6) takes over spawn and `current`. Writers: the kernel's
+oldest. Process ids: 0 the kernel, 1 the shell, one per run, spawned by
+the running set in C (`native/moy_play/moy_play.h`, THE RUNNING SET; #81,
+owner 2026-12-10), which also derives `current` at every transition: the
+served run's, else the front run's, else the shell's. Writers: the kernel's
 HITCH (warning), LOOP and PERF (debug) lines and the crash intake (crit);
 the shell's diag lines; each run's start, exit and crash (a Python
 traceback, or the Lua and wasm panel text, at crit); a console script's
