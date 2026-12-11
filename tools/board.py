@@ -685,7 +685,11 @@ def cmd_sram(b, a):
         elf = prof_sample.board_elf(boards()[a.board])
         a2l = prof_sample.addr2line_for(elf)
         addrs = [r[0] for r in sites if r[0]]
-        names = dict(zip(addrs, prof_sample.symbolize(elf, a2l, addrs)))
+        pcs = addrs
+        if "xtensa" in os.path.basename(a2l):
+            # the windowed ABI keeps the call's size in a return address's top bits
+            pcs = [(ra & 0x3fffffff) | 0x40000000 for ra in addrs]
+        names = dict(zip(addrs, prof_sample.symbolize(elf, a2l, pcs)))
     except (SystemExit, OSError) as exc:
         print("  (no symbols: %s)" % exc)
     for ra, n, blocks in sorted(sites, key=lambda r: -r[1]):

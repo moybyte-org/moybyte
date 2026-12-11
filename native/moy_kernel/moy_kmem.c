@@ -16,7 +16,9 @@
 #endif
 
 // THE SITES: every block this allocator gave that lies in internal SRAM, by
-// the code that asked for it (its call's return address), so the dev
+// the code that asked for it (its call's return address as the core saved
+// it: an S3's carries its call's window size in its top two bits, which
+// `tools/board.py BOARD sram` clears to name it), so the dev
 // channel's `sram` names the kernel's share of the heap by its owners
 // (moy_kmem_sites). A table in PSRAM, made at the first internal block; a
 // board with no PSRAM keeps none. A block past the table's room is counted
@@ -30,14 +32,6 @@ typedef struct {
 static site_t *s_sites;
 static uint32_t s_spill;
 static portMUX_TYPE s_sites_mux = portMUX_INITIALIZER_UNLOCKED;
-
-static uint32_t caller_pc(void *ra) {
-    uint32_t pc = (uint32_t)ra;
-#if defined(__XTENSA__)
-    pc = (pc & 0x3fffffffu) | 0x40000000u;  // the windowed ABI's call size in the top bits
-#endif
-    return pc;
-}
 
 static void site_put(void *p, void *ra) {
     if (p == NULL || !esp_ptr_internal(p)) {
@@ -63,7 +57,7 @@ static void site_put(void *p, void *ra) {
         i++;
     }
     if (i < SITES) {
-        s_sites[i] = (site_t){ p, caller_pc(ra), n };
+        s_sites[i] = (site_t){ p, (uint32_t)ra, n };
     } else {
         s_spill += n;
     }
