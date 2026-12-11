@@ -1026,15 +1026,20 @@ def wasm_wants_layout(cart, gate=None):
 
 
 def _sha256_file(path):
+    """The hex SHA-256 of the file at `path`, read through one buffer: a
+    module's main.wasm (Doom's is 450 KB) never passes through the heap."""
     import hashlib
     h = hashlib.sha256()
+    buf = bytearray(4096)
+    mv = memoryview(buf)
     with open(path, "rb") as f:
         while True:
-            b = f.read(4096)
-            if not b:
+            n = f.readinto(buf)
+            if not n:
                 break
-            h.update(b)
-    return "".join("%02x" % c for c in h.digest())
+            h.update(buf if n == len(buf) else mv[:n])
+    import binascii
+    return binascii.hexlify(h.digest()).decode()
 
 
 class CartFrame:
