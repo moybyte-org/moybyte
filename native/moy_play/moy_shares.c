@@ -13,11 +13,9 @@
 
 #include "moy_play.h"
 
-#if defined(__has_include)
-#if __has_include("esp_heap_caps.h")
-#include "esp_heap_caps.h"
-#define SRAM_ON_BOARD 1
-#endif
+#include "moy_platform.h"
+#ifdef MOY_ON_BOARD
+#include "moy_kmem.h"
 #endif
 
 typedef struct {
@@ -185,34 +183,20 @@ int moy_sram_fit(uint8_t row, uint32_t free_) {
     return free_ >= floor && free_ - floor >= need ? MOY_PLAY_OK : MOY_PLAY_FIT;
 }
 
-#define HOLD_PIECES 16
-static void *s_hold[HOLD_PIECES];
-
+// The heap's reading and the hold are the allocator's (moy_kmem.h): the
+// ledger allocates nothing.
 uint32_t moy_sram_hold(uint32_t n) {
-    uint32_t held = 0;
-#ifdef SRAM_ON_BOARD
-    const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA;
-    for (int i = 0; i < HOLD_PIECES; i++) {
-        heap_caps_free(s_hold[i]);
-        s_hold[i] = NULL;
-    }
-    for (int i = 0; i < HOLD_PIECES && held < n; i++) {
-        size_t big = heap_caps_get_largest_free_block(caps);
-        size_t want = n - held < big ? n - held : big;
-        if (want < 64u || (s_hold[i] = heap_caps_malloc(want, caps)) == NULL) {
-            break;
-        }
-        held += (uint32_t)want;
-    }
+#ifdef MOY_ON_BOARD
+    return moy_kmem_sram_hold(n);
 #else
     (void)n;
+    return 0;
 #endif
-    return held;
 }
 
 uint32_t moy_sram_free(void) {
-#ifdef SRAM_ON_BOARD
-    return (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+#ifdef MOY_ON_BOARD
+    return moy_kmem_sram_free();
 #else
     return MOY_SHARE_NONE;
 #endif
