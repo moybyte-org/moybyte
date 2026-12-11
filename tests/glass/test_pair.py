@@ -451,8 +451,19 @@ def _talk_over_lora(zero, tmp_path):
 
     # the T-Deck asks the Zero for its key, which sends the Zero its own
     _tdeck_lua("moybyte.send(ME, 'act', 'ask', %r)" % me)
-    _until("the T-Deck holds the Zero's key",
-           lambda: ((_tdeck_mesh("nodes") or {}).get(me) or {}).get("key"), 60)
+
+    def zero_heard():
+        n = (_tdeck_mesh("nodes") or {}).get(me) or {}
+        return n if (n.get("key") and n.get("heard") or 0) >= (n.get("asked") or 0) else None
+    _until("the T-Deck holds the Zero's key, heard since it asked", zero_heard, 60)
+    # The T-Deck's Moy Mesh keeps its nodes across runs: a Zero whose store
+    # was made new since announces a key its record does not hold (key_new),
+    # and a direct message to it fails ("key changed") until the window's
+    # accept, which a person gives on the note it shows.
+    if zero_heard().get("key_new"):
+        _tdeck_lua("moybyte.send(ME, 'act', 'accept', %r)" % me)
+        _until("the T-Deck took the Zero's new key",
+               lambda: not ((_tdeck_mesh("nodes") or {}).get(me) or {}).get("key_new"), 20)
     _until("the Zero holds the T-Deck's key",
            lambda: ((zero.peek(MESH_ROWS % (("nodes",),))["nodes"] or {}).get(tdeck) or {})
            .get("key"), 60, every=5)
