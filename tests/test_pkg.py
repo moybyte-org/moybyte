@@ -216,6 +216,9 @@ class Inst:
     def rescan(self, folder=None):
         self.rescans.append(folder)
 
+    def removed(self, folder):
+        return pkg.removed(self, folder)
+
     def carts(self):
         return self.shelf
 

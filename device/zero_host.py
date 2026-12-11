@@ -1239,6 +1239,10 @@ class _ZeroInstall:
     def rescan(self, folder=None):
         drop_gone_code(CARTS_DIR, None if folder is None else [folder])
 
+    def removed(self, folder):
+        import web_addon
+        return web_addon.removal(self, folder)
+
 
 def make_addon(ota):
     """The step that brings this image's release to the store once the
