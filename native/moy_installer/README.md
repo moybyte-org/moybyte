@@ -297,11 +297,11 @@ pmem,     data, 0x40,     0xA00000, 0x20000,
 
 The Waveshare P4 (32 MB), table at `0x10000`: the 16 MB P4s' rows, then its
 code area as a partition of its own inside the 16 MB the cache maps, and the
-store the unlisted tail after it, from `0xBA0000` to 32 MB
+store the unlisted tail after it, from `0x1000000` to 32 MB
 (`native/moy_store/code_area.md`, section 1):
 
 ```
-code,     data, 0x41,     0xA20000, 0x180000,
+code,     data, 0x41,     0xA20000, 0x5E0000,
 ```
 
 On the other one-slot boards the area is the store's tail, what LittleFS

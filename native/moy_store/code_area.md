@@ -99,8 +99,9 @@ table, #111).** The cache maps the first 16 MB of flash (`moy_kvfs.c`,
 `0x1000000`), and that board's store runs to 32 MB, so an area at its back
 could never run in place. Its table gives the area a partition of its own
 inside the window instead: `code` (data, subtype `0x41`, ours beside
-`pmem`'s `0x40`), 1.5 MiB at `0xA20000`, and the store is the tail after it,
-from `0xBA0000` (the CSV,
+`pmem`'s `0x40`), everything from `0xA20000` to the 16 MB line (5.875 MiB,
+#81, 2026-12-11), and the store is the 16 MiB tail after it, from
+`0x1000000`, which the kernel reads with `esp_partition_read` (the CSV,
 `firmware/esp32_p4_wifi6_touch_lcd_7b/boards/MOYBYTE_P4/partitions-moybyte-p4.csv`).
 
 - **The kernel takes the partition whole** (`moy_code.h`, OR A PARTITION OF
@@ -108,7 +109,7 @@ from `0xBA0000` (the CSV,
   the store's blocks (so the walk, the writer and the run are the code
   above), a new store's LittleFS takes its own partition to the end, and
   LittleFS never grows into the area (`moy_code_room` refuses). Its
-  20 MiB store needs no growth to share.
+  16 MiB store needs no growth to share.
 - **The board declares no floor**: the table's `code` row is its area
   (`board_config.code_area`, which the OTA layout's stamp and the board's
   capabilities read). `tests/test_code_area.py` holds such a board to

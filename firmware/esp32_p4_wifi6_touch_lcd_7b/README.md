@@ -209,8 +209,8 @@ dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
   installer in `factory` (#111, `native/moy_installer`), the 128 KiB coredump
   partition a panic writes its ESP-IDF core dump to (`tools/coredump.py`
   reads it), `pmem` (128 KiB, `native/moy_store/moy_plog.h`), then the code
-  area's own 1.5 MiB `code` partition inside the cache's 16 MB window
-  (`native/moy_store/code_area.md`, section 1), with the tail from 0xBA0000
+  area's own `code` partition, everything up to the cache's 16 MB line
+  (`native/moy_store/code_area.md`, section 1), with the tail from 0x1000000
   to 32 MB left unlisted so mainline auto-builds the vfs over it; a cable
   flash that moves it erases the new store's first blocks and the store
   re-seeds, see the CSV. The build prints the app slot's headroom and the
