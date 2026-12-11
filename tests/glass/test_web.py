@@ -2318,7 +2318,9 @@ def test_the_film_cart_plays_in_the_page_from_the_board_s_store(zero, mirror, tm
     (its seven files, its atlases one image pack): the page's pull brings
     its film.bin and images.moypak as their bytes (moy_sync.BINARY_SUFFIXES)
     and the page plays the film, dozens of colours a frame where a page
-    without its film draws two lines of text."""
+    without its film draws two lines of text. Three frames a second and a
+    half apart: one falls on a cut now and then (two colours at 26.4 s),
+    never all three."""
     folder = "moybyte.moybyte_island.moy"
     src = ROOT / "system_carts" / folder
     dst = CARTS + "/" + folder
@@ -2328,15 +2330,18 @@ def test_the_film_cart_plays_in_the_page_from_the_board_s_store(zero, mirror, tm
             for p in sorted(src.iterdir()):
                 r.write(dst + "/" + p.name, p.read_bytes())
         steps = sign_in(zero) + [{"wait": 3000}] + _open_steps(folder, "Moybyte Island") + \
-            [{"wait": 6000}, {"js": STATE % "FILM"}, {"shot": "film"}]
+            [{"wait": 6000}, {"js": STATE % "FILM"}, {"shot": "film0"}, {"wait": 1500},
+             {"shot": "film1"}, {"wait": 1500}, {"shot": "film2"}]
         out = _browse(zero, zero.url, steps, tmp_path / "film")
         ran = _tagged(out, "FILM")
         assert ran and ran["cart"] == "Moybyte Island" and not ran["error"], ran
         from PIL import Image
-        with Image.open(tmp_path / "film" / "film.png") as im:
-            colours = len(im.convert("RGB").getcolors(1 << 24))
-        print("%s: the film's frame in the page has %d colours" % (zero.name, colours))
-        assert colours > 12, colours
+        colours = []
+        for i in range(3):
+            with Image.open(tmp_path / "film" / ("film%d.png" % i)) as im:
+                colours.append(len(im.convert("RGB").getcolors(1 << 24)))
+        print("%s: the film's frames in the page have %s colours" % (zero.name, colours))
+        assert max(colours) > 12, (colours, ran.get("sync"))
     finally:
         with zero.repl() as r:
             r.remove(dst)
