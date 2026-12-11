@@ -196,3 +196,30 @@ void moy_kfree(void *p) {
     site_drop(p);
     heap_caps_free(p);
 }
+
+#define SRAM_DMA_CAPS (MOY_KMEM_SRAM_CAPS | MALLOC_CAP_DMA)
+
+uint32_t moy_kmem_sram_free(void) {
+    return (uint32_t)heap_caps_get_free_size(SRAM_DMA_CAPS);
+}
+
+#define HOLD_PIECES 16
+static void *s_hold[HOLD_PIECES];
+
+uint32_t moy_kmem_sram_hold(uint32_t n) {
+    for (int i = 0; i < HOLD_PIECES; i++) {
+        moy_kfree(s_hold[i]);
+        s_hold[i] = NULL;
+    }
+    uint32_t held = 0;
+    for (int i = 0; i < HOLD_PIECES && held < n; i++) {
+        size_t big = heap_caps_get_largest_free_block(SRAM_DMA_CAPS);
+        size_t want = n - held < big ? n - held : big;
+        if (want < 64u
+            || (s_hold[i] = moy_kalloc(want, MOY_KMEM_INTERNAL | MOY_KMEM_DMA)) == NULL) {
+            break;
+        }
+        held += (uint32_t)want;
+    }
+    return held;
+}
