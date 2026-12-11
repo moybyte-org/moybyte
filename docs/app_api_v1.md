@@ -2417,7 +2417,11 @@ copy (`runtime/shell/app_decls.py`, whose header names every key). The
 declaration is what a boot reads: the console registers each app from it
 (`app_slot.AppSlot`) and imports the app's module, makes its context
 with the roles `needs` names (under `prefs_ns`, else its id) and constructs
-it when the app first runs, so a boot holds no app. It claims the identity
+it when the app first runs, so a boot holds no app. Once nothing shows it
+(off the back-stack, not parked, not the return an app jump noted) and it
+holds no work, the frame after the route moved puts it back to its slot and
+takes the modules its build imported out of `sys.modules`
+(`Spine.release_closed`): its next open builds it again. It claims the identity
 cart by its title, the `marker` permission and its folder; its window title
 is `name`, else the cart's title; `min_size` is its resize floor; a
 `service` (`"module:Class"`) is built at boot over the app's context and
@@ -2509,6 +2513,9 @@ it paints the strip after `draw()` and routes a tap in its band before
 
 - `close()`: leaving the screen, by any route. Change-gated and cheap: a
   write costs more than a frame (#154).
+- `holds_work()`: True while it has work that outlives its screen (Music's
+  stream, a host Terminal's session): a closed app holding none is let go.
+  `release()`: it is let go, so what outside it refers back to it drops it.
 - `commit()`: just before the bar's back or the window's X, for an app that
   persists on an idle debounce (#111).
 - `back()`: one page back, answering True, or False on the first page, when
