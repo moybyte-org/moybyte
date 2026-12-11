@@ -1459,3 +1459,29 @@ print("ENDED", moy_code.evict(), sorted(e[3] for e in moy_code.entries()))
     assert got[1] == ["RUNNING", "False ['aot', 'py']"]
     assert got[2] == ["ONE", "False ['aot', 'py']"]
     assert got[3] == ["ENDED", "True ['py']"]
+
+
+def test_stats_count_the_area_live_held_and_free_by_kind(tmp_path):
+    """moy_code.stats(), the board pass's memory probe (the dev channel's
+    CODE line): live extents by kind, the held ones (a dropped one stays
+    held until the reset, its sectors no free space), and the sectors
+    neither holds."""
+    out = _run(tmp_path, '''
+import moy_store, moy_code
+moy_store.kvol_load(None, 4000)            # 96 sectors of area
+print("S0", sorted(moy_code.stats().items()))
+a = moy_code.put(moy_code.PYTHON, "one", 1, b"a" * 100)
+b = moy_code.put(moy_code.PYTHON, "two", 2, b"b" * 5000)
+moy_code.pin(a, True)
+moy_code.pin(a, False)
+moy_code.drop(a)
+print("S1", sorted(moy_code.stats().items()))
+''')
+    got = {ln.split(" ", 1)[0]: dict(eval(ln.split(" ", 1)[1])) for ln in out}
+    area = 96 * 4096
+    assert got["S0"] == {"area": area, "used": 0, "free": area, "held": 0, "held_n": 0,
+                         "n": 0, "python": 0, "lua": 0, "aot": 0, "elf": 0}
+    # `two` is live (two sectors), `one` dropped but held since its pin
+    assert got["S1"]["used"] == got["S1"]["python"] == 2 * 4096
+    assert (got["S1"]["n"], got["S1"]["held"], got["S1"]["held_n"]) == (1, 4096, 1)
+    assert got["S1"]["free"] == area - 3 * 4096

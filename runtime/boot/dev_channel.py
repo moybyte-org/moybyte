@@ -4,6 +4,8 @@
 #   luaprof_line       the LUAPROF line: the interpreter's split
 #   heapcaps_line      the HEAPCAPS line: what each heap holds
 #   sram_parts         the SRAM line: which part holds internal SRAM
+#   code_line          the CODE line: the code area, used, free and held
+#   owners_line        the OWNERS line: the Lua heap and the buffer registry
 #   DevChannel         the serial line commands: one class, every board
 #   DevChannel.run     the command table, after the registered words
 #   DevChannel.report  the per-tick diag line
@@ -655,6 +657,54 @@ def heapcaps_line(esp32=None, gc=None):
             live = gc.mem_alloc()
     out.append(" gc=%s/%s/%s" % (_num(held), _num(live), _num(areas)))
     return "".join(out)
+
+
+CODE_KEYS = ("area", "used", "free", "held", "held_n", "n",
+             "python", "lua", "aot", "elf")
+
+
+def code_line(code=None):
+    """The `CODE` line: the code area (native/moy_store/moy_code.h) in bytes.
+
+        CODE area=A used=U free=F held=H held_n=N n=N python=P lua=L aot=W elf=E
+
+    `moy_code.stats()`: the area's size, the live extents' sectors and their
+    count, the extents run since the reset (live or dropped) and their count,
+    the sectors neither holds, and the live sectors by kind. `CODE -` where
+    there is no area (no `moy_code`, a store formatted without one)."""
+    stats = getattr(code, "stats", None)
+    got = stats() if stats is not None else None
+    if got is None:
+        return "CODE -"
+    return "CODE " + " ".join("%s=%d" % (k, got[k]) for k in CODE_KEYS)
+
+
+def owners_line(moycore=None, moy_alloc=None):
+    """The `OWNERS` line: what the heaps hold by tagged owner, in bytes.
+
+        OWNERS lua_sram=S lua_psram=P buffers=B
+
+    The Lua heap's internal and PSRAM bytes (`moycore.alloc_stats`: its
+    PSRAM is the live bytes outside the pool plus the pool's chunks, which
+    is what the VM holds), and the buffers `moy_alloc`'s registry holds.
+    A figure this build cannot read is `-`."""
+    lua_s = lua_p = buffers = None
+    stats = getattr(moycore, "alloc_stats", None)
+    if stats is not None:
+        s = stats()
+        lua_s, lua_p = s[0], s[1] - s[4] + s[5]
+    reg = getattr(moy_alloc, "stats", None)
+    if reg is not None:
+        buffers = reg()[1]
+    return "OWNERS lua_sram=%s lua_psram=%s buffers=%s" % (
+        _num(lua_s), _num(lua_p), _num(buffers))
+
+
+def _import(name):
+    try:
+        return __import__(name)
+    except ImportError:
+        return None
 
 
 def luaprof_line(st, rng, top=10):
@@ -2221,6 +2271,12 @@ class DevChannel:
             return
         if cmd == "sram":
             print(sram_line(*_sram_mods()))
+            return
+        if cmd == "code":
+            print(code_line(_import("moy_code")))
+            return
+        if cmd == "owners":
+            print(owners_line(_import("moycore"), _import("moy_alloc")))
             return
         if cmd == "mem":
             import gc

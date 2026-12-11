@@ -4,7 +4,7 @@
 #   -- the protocol         protocol, protocol_key, same_protocol, protocol_name, infer_protocol
 #   -- the comparison       band, compare, block
 #   -- the gate             accept_record, baseline, gate_band, verdict, gate, sram_moves
-#   -- the measurement      measure (the boot animation, desk idle, heap, SRAM by part, window drag, the roster, the compiled cart)
+#   -- the measurement      measure (the boot animation, desk idle, heap, SRAM by part, code area, owners, the cycle, window drag, the roster, the compiled cart)
 #   Stage                   one board's phases, their metrics and errors
 #   -- the command line     main (`tools/board.py perf-baseline`)
 """A board's perf measurement: its phases, the record, the band and the gate.
@@ -44,8 +44,23 @@ WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
                     kernel's LOOP line (`ms=`, the pacing sleep left out),
                     because an idle desk may draw no frame at all
     heap            the HEAPCAPS line at the idle desk: internal SRAM free, its
-                    largest block and its low-water, PSRAM free, the gc heap
-                    held and live
+                    largest block and its low-water, PSRAM free, its largest
+                    block and its low-water, the gc heap held and live
+    code area       the CODE line (dev_channel.code_line, moy_code.stats):
+                    the area's size, its live extents' sectors, the sectors
+                    no extent holds, those run since the reset, and the live
+                    ones by kind; each None where the store has no area
+    owners          the OWNERS line (dev_channel.owners_line): the Lua
+                    heap's internal and PSRAM bytes (moycore.alloc_stats)
+                    and the buffers moy_alloc's registry holds, each None
+                    where the build lacks the meter
+    the cycle       one cart per runtime (CYCLE_CARTS) opened and closed
+                    CYCLES times after one that warms it, the heaps, the
+                    owners and the code area read at the idle desk before
+                    and after; each figure's move is a `cycle <runtime> `
+                    metric, held to tools/perf_drift.py's CYCLE (a move past
+                    its floor fails the check) and, as any metric, to the
+                    board's history; a runtime the board lacks reads None
     SRAM by part    the SRAM line (runtime/boot/dev_channel.py, sram_parts):
                     the internal SRAM the radio, USB, audio, the display, the
                     VM, the kernel and the system hold, and the heap's used
@@ -152,6 +167,18 @@ FORMAT = 1
 
 COMPILED = "Jet Teapot"
 COMPILED_FOLDER = "jet_teapot.moy"
+# The native (ELF) tier's cart: the SDK's game fixture (tests/fixtures/elf).
+NATIVE = "Game Native"
+NATIVE_FOLDER = "elf_game.moy"
+
+# THE CYCLE: one cart per runtime opened and closed CYCLES times after one
+# open that warms it, each open played CYCLE_SECS (Stage.cycle). Python's is
+# the probe's quiet cart and Lua's a seed every console carries; the compiled
+# and native tiers' are built here (COMPILED, NATIVE).
+CYCLES = 5
+CYCLE_SECS = 3.0
+CYCLE_CARTS = (("python", "Star Catcher"), ("lua", "Sakura Lua"),
+               ("wasm", COMPILED), ("elf", NATIVE))
 
 # Seconds of drawn-frame counter a cart is read over (two 2 s windows), after
 # a SETTLE_SECS settle; PERF samples taken under PERF DIAG after the first,
@@ -775,7 +802,9 @@ def heap_metrics(line):
     out = {"heap sram free": kib("sram", 1, True),
            "heap sram largest": kib("sram", 2, True),
            "heap sram low": kib("sram", 3, True),
-           "heap psram free": kib("psram", 1)}
+           "heap psram free": kib("psram", 1),
+           "heap psram largest": kib("psram", 2),
+           "heap psram low": kib("psram", 3)}
     largest = out["heap sram largest"]
     if largest["value"] is not None:
         largest["min_move"] = max(SRAM_MIN_MOVE, tlsf_step_kib(largest["value"]))
@@ -783,6 +812,63 @@ def heap_metrics(line):
         m = kib("gc", i)
         m["better"] = LOWER
         out[name] = m
+    return out
+
+
+def _fields(line, head):
+    """{key: int or None} of a `HEAD k=v ...` line ("-" None), or None for a
+    line that is not one or says `HEAD -`."""
+    if not line or not line.startswith(head + " ") or line.strip() == head + " -":
+        return None
+    out = {}
+    for k, v in SRAM_FIELD.findall(line):
+        try:
+            out[k] = int(v)
+        except ValueError:
+            out[k] = None
+    return out
+
+
+# The CODE line's figures (runtime/boot/dev_channel.py, code_line) the record
+# keeps: metric, field, better. The area's numbers are its state, which the
+# carts a board has run move by whole extents, so the gate holds them loosely
+# (CODE_BAND, CODE_MIN_MOVE); what a cart's open and close may leave in it is
+# the cycle's (tools/perf_drift.py, CYCLE).
+CODE_SPEC = (("code area", "area", HIGHER), ("code used", "used", LOWER),
+             ("code free", "free", HIGHER), ("code held", "held", LOWER),
+             ("code python", "python", LOWER), ("code lua", "lua", LOWER),
+             ("code aot", "aot", LOWER), ("code elf", "elf", LOWER))
+CODE_BAND = 50.0
+CODE_MIN_MOVE = 512.0
+
+
+def code_metrics(line):
+    """{name: metric} of a CODE line, KiB; each None where the board has no
+    code area (`CODE -`, or no reply)."""
+    got = _fields(line, "CODE") or {}
+    out = {}
+    for name, key, better in CODE_SPEC:
+        v = got.get(key)
+        m = metric(None if v is None else v / 1024.0, "KiB", better, n=1)
+        m["band"], m["min_move"] = CODE_BAND, CODE_MIN_MOVE
+        out[name] = m
+    return out
+
+
+# The OWNERS line's figures (dev_channel.owners_line): metric, field.
+OWNERS_SPEC = (("lua heap sram", "lua_sram"), ("lua heap psram", "lua_psram"),
+               ("psram buffers", "buffers"))
+
+
+def owners_metrics(line):
+    """{name: metric} of an OWNERS line, KiB; each None where the build
+    lacks its meter (`-`, or no reply)."""
+    got = _fields(line, "OWNERS") or {}
+    out = {}
+    for name, key in OWNERS_SPEC:
+        v = got.get(key)
+        out[name] = metric(None if v is None else v / 1024.0, "KiB", LOWER, n=1,
+                           sram=name == "lua heap sram")
     return out
 
 
@@ -1017,6 +1103,119 @@ class Stage:
             raise RuntimeError("no SRAM reply: an image without the word")
         self.metrics.update(got)
         self.conditions["sram_tasks"] = tasks
+
+    def code(self):
+        """The CODE line: the code area's figures, None where it has none."""
+        self.metrics.update(code_metrics(
+            self.b.cmd("code", wait_for="CODE", timeout=20.0)))
+
+    def owners(self):
+        """The OWNERS line: the Lua heap and the buffer registry."""
+        self.metrics.update(owners_metrics(
+            self.b.cmd("owners", wait_for="OWNERS", timeout=20.0)))
+
+    def memory(self):
+        """{name: metric} of the memory the cycle holds (perf_drift.CYCLE):
+        the heaps after a collect, the owners and the code area, read at
+        the idle desk. A reply missing is a failure: a cycle with nothing
+        to compare measured nothing."""
+        b = self.b
+        out = {}
+        for word, parse in (("heapcaps", heap_metrics), ("owners", owners_metrics),
+                            ("code", code_metrics)):
+            line = b.cmd(word, wait_for=word.upper(), timeout=20.0)
+            if line is None:
+                raise RuntimeError("no %s reply" % word.upper())
+            out.update(parse(line))
+        return out
+
+    def open_close(self, title, secs=CYCLE_SECS):
+        """`title` run from the launcher, played `secs`, and left: one open
+        and close as a person makes it."""
+        import p4_perf
+        b = self.b
+        line = b.cmd("run %s" % title, wait_for="REMOTE run", timeout=20.0)
+        if line is None:
+            raise RuntimeError("board never acknowledged `run %s`" % title)
+        if "no cart match" in line:
+            raise RuntimeError("%s is not on this board's shelf" % title)
+        running = line.split("REMOTE run ", 1)[-1].strip() or title
+        try:
+            for button in p4_perf.TITLE_START.get(running, ()):
+                p4_perf.press(b, button)
+            b.drain(secs)
+            p4_perf._check_ran(b, running)
+        finally:
+            b.leave_cart()
+
+    def cycle(self, runtime, title, n=CYCLES):
+        """`title` opened and closed once to warm what a first open makes for
+        good (its code installed, a cover decoded), then the memory read,
+        the cart opened and closed `n` times and the memory read again:
+        each figure's move is a `cycle <runtime> ` metric (perf_drift.CYCLE),
+        and each past what the cycle allows is the condition
+        `cycle_over[runtime]`, which the check fails on."""
+        import perf_drift
+        self.open_close(title)
+        before = self.memory()
+        for _ in range(n):
+            self.open_close(title)
+        after = self.memory()
+        self.metrics.update(perf_drift.cycle_metrics(runtime, before, after))
+        self.conditions.setdefault("cycles", {})[runtime] = {"title": title, "n": n}
+        over = perf_drift.cycle_over(before, after)
+        kept = self.conditions.setdefault("cycle_over", {})
+        kept.pop(runtime, None)
+        if over:
+            kept[runtime] = over
+
+    def cycle_absent(self, runtime, why):
+        """The runtime's cycle metrics, each None: a tier this board lacks
+        (or cannot run here) measured nothing, never 0."""
+        import perf_drift
+        self.metrics.update(perf_drift.cycle_metrics(runtime, {}, {}))
+        self.conditions.setdefault("cycle_absent", {})[runtime] = why
+
+    def cycle_compiled(self):
+        """The compiled cart's cycle: Jet Teapot built for this chip, pushed,
+        cycled and removed."""
+        from tools import board_config, jet_cart, wasm_module
+        if wasm_module.signing_key() is None:
+            return self.cycle_absent("wasm", "no OTA signing key on this machine")
+        chip = board_config.load(self.board_dir)["board"]["chip"]
+        work = tempfile.mkdtemp(prefix="moy_cycle_jet_")
+        try:
+            self._cycle_pushed("wasm", COMPILED, COMPILED_FOLDER,
+                               jet_cart.build(work, chips=(chip,)))
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    def cycle_native(self):
+        """The native (ELF) cart's cycle: the SDK's game fixture built for
+        this chip and signed, pushed, cycled and removed."""
+        from tools import board_config, elf_cart, wasm_module
+        chip = board_config.load(self.board_dir)["board"]["chip"]
+        if wasm_module.signing_key() is None:
+            return self.cycle_absent("elf", "no OTA signing key on this machine")
+        if not elf_cart.available(chip):
+            return self.cycle_absent("elf", "no %s toolchain for native modules" % chip)
+        work = tempfile.mkdtemp(prefix="moy_cycle_elf_")
+        try:
+            out = os.path.join(work, NATIVE_FOLDER)
+            elf_cart.build(os.path.join(ROOT, "tests", "fixtures", "elf", NATIVE_FOLDER),
+                           out, [chip], signed=True)
+            self._cycle_pushed("elf", NATIVE, NATIVE_FOLDER, out)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    def _cycle_pushed(self, runtime, title, folder, local):
+        import push_cart
+        fresh = push_cart.push_folder(self.b, self.board_dir, local, folder)
+        try:
+            self.cycle(runtime, title)
+        finally:
+            if fresh:
+                push_cart.drop_folders(self.b, [folder])
 
     def desk_loop(self):
         """The idle desk's loop frame: it may draw nothing, so its cost is
