@@ -656,6 +656,44 @@ def cmd_mem(b, a):
     return 0
 
 
+SRAM = ("(lambda d, m: (lambda g: (g['total'], g['free'], g['unnamed'], g['kalloc'], "
+        "g['sites'], g['parts']))(d.sram_parts(__import__('esp32'), __import__('moy_kernel'), "
+        "m.get('moycore'))))(__import__('dev_channel'), __import__('sys').modules)")
+
+
+def cmd_sram(b, a):
+    """Internal SRAM by part, and the kernel allocator's blocks by the
+    function that asked, named from the board's built image (the one this
+    tree built for it: the names are true only of the image it runs)."""
+    need_console(b, a.board)
+    got = b.pyval(SRAM, timeout=30)
+    if got is None:
+        print("ERR %s" % b.last_error)
+        return 1
+    total, free, unnamed, kalloc, sites, parts = got
+    print("internal SRAM %dK, free %dK, unnamed %dK" % (total // 1024, free // 1024,
+                                                      unnamed // 1024))
+    print("  " + ", ".join("%s %s" % (k, "-" if v is None else "%dK" % (v // 1024))
+                           for k, v in sorted(parts.items())))
+    if kalloc is None:
+        print("kernel allocator: keeps no table on this board")
+        return 0
+    print("kernel allocator %d B in internal SRAM" % kalloc)
+    names = {}
+    try:
+        import prof_sample
+        elf = prof_sample.board_elf(boards()[a.board])
+        a2l = prof_sample.addr2line_for(elf)
+        addrs = [r[0] for r in sites if r[0]]
+        names = dict(zip(addrs, prof_sample.symbolize(elf, a2l, addrs)))
+    except (SystemExit, OSError) as exc:
+        print("  (no symbols: %s)" % exc)
+    for ra, n, blocks in sorted(sites, key=lambda r: -r[1]):
+        print("  %7d B %3d  %s" % (n, blocks, names.get(ra) or
+                                   ("past the table" if ra == 0 else "%x" % ra)))
+    return 0
+
+
 def cmd_tap(b, a):
     need_console(b, a.board)
     b.tap(a.x, a.y)
@@ -1196,7 +1234,7 @@ def cmd_c6(name, dirs, a):
 
 ON_THE_CONSOLE = {"state": cmd_state, "py": cmd_py, "run": cmd_run,
                   "leave": cmd_leave, "desk": cmd_desk, "perf": cmd_perf,
-                  "pmem": cmd_pmem, "mem": cmd_mem, "tap": cmd_tap,
+                  "pmem": cmd_pmem, "mem": cmd_mem, "sram": cmd_sram, "tap": cmd_tap,
                   "swipe": cmd_swipe, "open": cmd_open, "tail": cmd_tail,
                   "shot": cmd_shot, "sh": cmd_sh, "remove": cmd_remove,
                   "touches": cmd_touches}
@@ -1309,6 +1347,7 @@ def parser(dirs):
                    help="decode the cells as a NUL-terminated string")
     p.add_argument("--start", type=int, default=0, help="first cell (--text)")
     verb("mem", help="python heap, internal SRAM, PSRAM")
+    verb("sram", help="internal SRAM by part, and the kernel's blocks by the code that asked")
     p = verb("tap", help="a tap at X Y, through the pointer feed")
     p.add_argument("x", type=int)
     p.add_argument("y", type=int)

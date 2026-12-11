@@ -467,8 +467,11 @@ def sram_parts(esp32=None, kernel=None, moycore=None):
     Each part is its tasks' stacks and control blocks where they are
     internal (`moy_kernel.tasks`), the panel flush's bounce slots for the
     display (`moy_kernel.bands`), and the Lua heap's internal bytes for the
-    VM while a Lua run is up (`alloc_stats`). `unnamed` is the heap's used
-    bytes less the parts' heap blocks: IDF's drivers (the radio's buffers
+    VM while a Lua run is up (`alloc_stats`). `kalloc` is the internal SRAM
+    the kernel's allocator holds (`moy_kernel.kalloc_sites`, None where it
+    keeps no table) and `sites` its rows, (return address, bytes, blocks):
+    which code holds it. `unnamed` is the heap's used bytes less the parts'
+    heap blocks and `kalloc`: IDF's drivers (the radio's buffers
     once it is up, USB's records, the I2S DMA), libc and every block no part
     names. A static stack (IDF's idle tasks) is internal SRAM outside the
     heap: its part counts it and `unnamed` does not. Read once at a probe:
@@ -508,17 +511,22 @@ def sram_parts(esp32=None, kernel=None, moycore=None):
         lua = stats()[0]
         parts["vm"] += lua
         heap_held += lua
+    sites = kernel.kalloc_sites() if hasattr(kernel, "kalloc_sites") else None
+    kalloc = None if sites is None else sum(r[1] for r in sites)
     return {"total": total, "free": free, "largest": big, "low": low,
-            "parts": parts, "unnamed": total - free - heap_held, "tasks": rows}
+            "parts": parts, "unnamed": total - free - heap_held - (kalloc or 0),
+            "tasks": rows, "kalloc": kalloc, "sites": sites or []}
 
 
 def sram_line(esp32=None, kernel=None, moycore=None):
     """The `SRAM` line, sram_parts in bytes on one line:
 
         SRAM total=T free=F largest=L low=W unnamed=U radio=N usb=- ...
-            tasks=name:part:bytes,...
+            kalloc=K sites=ra:bytes:blocks,... tasks=name:part:bytes,...
 
-    the tasks those holding internal SRAM, or `SRAM -` off a board."""
+    the tasks those holding internal SRAM, the kernel allocator's internal
+    blocks by the code address that asked (hex; `tools/board.py BOARD sram`
+    names each from the image's symbols), or `SRAM -` off a board."""
     got = sram_parts(esp32, kernel, moycore)
     if got is None:
         return "SRAM -"
@@ -527,6 +535,9 @@ def sram_line(esp32=None, kernel=None, moycore=None):
         out.append(" %s=%d" % (k, got[k]))
     for p in SRAM_PARTS:
         out.append(" %s=%s" % (p, _num(got["parts"][p])))
+    out.append(" kalloc=%s" % _num(got["kalloc"]))
+    out.append(" sites=" + ",".join(
+        "%x:%d:%d" % r for r in sorted(got["sites"], key=lambda r: -r[1])))
     out.append(" tasks=" + ",".join(
         "%s:%s:%d" % (name.replace(" ", "_").replace(",", "_").replace(":", "_"), part, n)
         for name, part, n in got["tasks"] if n))

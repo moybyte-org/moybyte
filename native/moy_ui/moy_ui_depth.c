@@ -224,10 +224,11 @@ static void moy_ui_depth_use_w(const char *name, size_t n, int light) {
         name = moy_theme_seed_names[0];
         n = strlen(name);
     }
-    moy_theme_look_t *look = moy_kalloc(sizeof(moy_theme_look_t), MOY_KMEM_LIBC);
+    moy_theme_look_t *look = moy_kalloc(sizeof(moy_theme_look_t),
+                                        MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
     if (look != NULL) {
         depth_of(d, look, name, n, light);
-        free(look);
+        moy_kfree(look);
     }
 }
 

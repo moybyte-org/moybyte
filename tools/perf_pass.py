@@ -818,6 +818,8 @@ def parse_sram(line):
                 bits = t.split(":")
                 if len(bits) == 3 and bits[2].isdigit():
                     tasks.append((bits[0], bits[1], int(bits[2])))
+        elif k == "sites":
+            continue                    # code addresses, `tools/board.py BOARD sram`'s
         else:
             fields[k] = None if v == "-" else int(v)
     return fields, tasks

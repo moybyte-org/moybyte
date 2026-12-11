@@ -1808,6 +1808,26 @@ def test_the_sram_line_names_the_part_each_task_and_block_holds():
     assert " tasks=wifi:radio:6500," in line and "IDLE0:system:1900" in line
 
 
+def test_the_sram_line_names_the_kernel_allocators_blocks_by_their_site():
+    """The internal SRAM moy_kalloc's blocks hold is `kalloc`, taken from
+    `unnamed`, and `sites` names each by the code address that asked, the
+    largest first; a kernel that keeps no table reads `kalloc=-`."""
+    esp = FakeEsp32({0x800: [(300000, 50000, 15000, 13000)]})
+    k = FakeKernel([("mp_task", 16384, 16700, True)])
+    k.kalloc_sites = lambda: [(0x42001234, 2048, 1), (0x4200abcd, 9000, 3)]
+    from runtime.boot.dev_channel import sram_line, sram_parts
+    got = sram_parts(esp, k, None)
+    assert got["kalloc"] == 11048
+    assert got["unnamed"] == 300000 - 50000 - 16700 - 11048
+    line = sram_line(esp, k, None)
+    assert " kalloc=11048 sites=4200abcd:9000:3,42001234:2048:1 " in line
+    from tools.perf_pass import parse_sram
+    fields, tasks = parse_sram(line)
+    assert fields["kalloc"] == 11048 and tasks == [("mp_task", "vm", 16700)]
+    k.kalloc_sites = lambda: None
+    assert " kalloc=- sites= " in sram_line(esp, k, None)
+
+
 def test_a_part_the_board_lacks_reads_a_dash_and_off_a_board_the_line_is_one(monkeypatch):
     """USB and audio are parts only where their module is built; the display
     only where a flush or a display task is; off a board there is no line."""

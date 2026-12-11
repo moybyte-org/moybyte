@@ -473,7 +473,30 @@ static mp_obj_t mod_bands(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_bands_obj, mod_bands);
 
+// kalloc_sites() -> [(ra, bytes, blocks)], the internal SRAM moy_kalloc's
+// blocks hold now by the code that asked (moy_kmem.h, moy_kmem_sites; ra 0
+// the blocks past its table), or None on a board that keeps no table.
+#include "moy_kmem.h"
+#define KALLOC_ROWS 48
+static mp_obj_t mod_kalloc_sites(void) {
+    moy_kmem_site_t rows[KALLOC_ROWS];
+    int n = moy_kmem_sites(rows, KALLOC_ROWS);
+    if (n < 0) {
+        return mp_const_none;
+    }
+    mp_obj_t l = mp_obj_new_list(0, NULL);
+    for (int i = 0; i < n; i++) {
+        mp_obj_t t[3] = { mp_obj_new_int_from_uint(rows[i].ra),
+                          mp_obj_new_int_from_uint(rows[i].bytes),
+                          mp_obj_new_int_from_uint(rows[i].blocks) };
+        mp_obj_list_append(l, mp_obj_new_tuple(3, t));
+    }
+    return l;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_kalloc_sites_obj, mod_kalloc_sites);
+
 static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_kalloc_sites), MP_ROM_PTR(&mod_kalloc_sites_obj) },
     { MP_ROM_QSTR(MP_QSTR_bands), MP_ROM_PTR(&mod_bands_obj) },
     { MP_ROM_QSTR(MP_QSTR_tasks), MP_ROM_PTR(&mod_tasks_obj) },
     { MP_ROM_QSTR(MP_QSTR_sram_watch), MP_ROM_PTR(&mod_sram_watch_obj) },

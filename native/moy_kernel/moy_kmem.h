@@ -28,6 +28,7 @@
 #include "moy_platform.h"
 
 #include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 
 #define MOY_KMEM_LIBC 0x00u
@@ -56,7 +57,17 @@
 #define MOY_KMEM_SRAM_CAPS (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)
 #endif
 
+// One code site's internal SRAM from this allocator: `ra` the return address
+// of its call (0: blocks past the table's room), its bytes and blocks.
+typedef struct {
+    uint32_t ra, bytes, blocks;
+} moy_kmem_site_t;
+
 #ifdef MOY_ON_BOARD
+// The internal SRAM moy_kalloc's blocks hold now, by the site that asked
+// (moy_kmem.c, THE SITES): up to `max` rows written, their count; -1 on a
+// board that keeps no table (no PSRAM).
+int moy_kmem_sites(moy_kmem_site_t *out, int max);
 void *moy_kalloc(size_t n, unsigned flags);
 void *moy_krealloc(void *p, size_t n, unsigned flags);
 void moy_kfree(void *p);
