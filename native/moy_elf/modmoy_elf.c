@@ -241,6 +241,7 @@ static uint32_t g_in_place, g_from_file, g_relocated;
 typedef struct {
     uint8_t *block;                 // the gate, then the RW part
     uint8_t *file;                  // the file's copy the text runs from; NULL in place
+    const uint8_t *extent;          // the extent moy_code_elf answered, whose use the run holds
 } xip_run_t;
 
 bool moy_code_admit_elf(const uint8_t *p, size_t n) {
@@ -256,11 +257,17 @@ static void scrub_free(void *p) {
     }
 }
 
+// The run let go, the one way out of every start that took its run: its
+// block scrubbed and freed, the file's copy freed, and its use of the extent
+// given back (moy_code_done), so an install's eviction may take it.
 static void xip_unload(void *loaded) {
     xip_run_t *r = loaded;
     moy_elf_maps_drop(r);
     scrub_free(r->block);
     heap_caps_free(r->file);
+    if (r->extent != NULL) {
+        moy_code_done(r->extent);
+    }
     heap_caps_free(r);
 }
 
@@ -371,18 +378,22 @@ static int xip_found(mp_obj_t path, uint8_t *buf, size_t size, uint32_t pid, moy
         return 1;
     }
     int32_t at = moy_code_place(MOY_CODE_KIND_ELF, key, key_n, sig, (uint32_t)size, NULL);
-    int64_t t0 = moy_now_us();
-    if (at <= 0 || !moy_code_elf((uint32_t)at, &q, &qn, &exec)
-        || moy_xip_admit(q, qn, CHIP, MACHINE, &x, err, errlen) != NULL) {
-        return 1;
-    }
-    int64_t t1 = moy_now_us();
     xip_run_t *r = moy_kalloc(sizeof *r, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
-    heap_caps_free(buf);
     if (r == NULL) {
+        heap_caps_free(buf);
         snprintf(err, errlen, "out of memory");
         return -1;
     }
+    int64_t t0 = moy_now_us();
+    if (at > 0 && moy_code_elf((uint32_t)at, &q, &qn, &exec)) {
+        r->extent = q;
+    }
+    if (r->extent == NULL || moy_xip_admit(q, qn, CHIP, MACHINE, &x, err, errlen) != NULL) {
+        xip_unload(r);
+        return 1;
+    }
+    int64_t t1 = moy_now_us();
+    heap_caps_free(buf);
     uint8_t sha[32];
     moy_net_sha256(q, x.n, sha);
     g_in_place++;
@@ -416,8 +427,10 @@ static int xip_load(mp_obj_t path, uint8_t *buf, size_t size, size_t len, moy_xi
         int32_t at = moy_code_place(MOY_CODE_KIND_ELF, key, key_n, sig, (uint32_t)size, &part);
         const uint8_t *q;
         size_t qn;
-        if (at <= 0 || !moy_code_elf((uint32_t)at, &q, &qn, &exec)
-            || moy_xip_parse(q, len, x, why, sizeof why) != 0) {
+        if (at > 0 && moy_code_elf((uint32_t)at, &q, &qn, &exec)) {
+            r->extent = q;              // held while the run lasts, run from or not
+        }
+        if (r->extent == NULL || moy_xip_parse(q, len, x, why, sizeof why) != 0) {
             exec = 0;
         }
     }
@@ -430,7 +443,7 @@ static int xip_load(mp_obj_t path, uint8_t *buf, size_t size, size_t len, moy_xi
         if (moy_xip_parse(buf, len, x, why, sizeof why) != 0
             || text_sync(buf, MOY_U_UP(x->rx_size)) != 0) {
             heap_caps_free(buf);
-            heap_caps_free(r);
+            xip_unload(r);
             snprintf(err, errlen, "refused: its in-place table");
             return -1;
         }

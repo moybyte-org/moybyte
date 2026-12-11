@@ -183,7 +183,7 @@ bool moy_code_admit_aot(const uint8_t *p, size_t n);
 
 // THE COMPILED TIER'S CODE IN PLACE. A live AOT extent's module file where it
 // lies, held for the session that runs it (the runtime's text pointers point
-// into it until the module unloads) until moy_code_aot_done gives that use
+// into it until the module unloads) until moy_code_done gives that use
 // back, its execution range's instruction-cache lines dropped (a program
 // of the flash invalidates only the data bus's). False for any other extent,
 // for a payload the MMU does not resolve to flash, when MOY_CODE_PINS
@@ -192,10 +192,10 @@ bool moy_code_admit_aot(const uint8_t *p, size_t n);
 // its I-bus alias itself (WAMR's os_get_ibus_mirror), a P4 at the address.
 bool moy_code_aot(uint32_t at, const uint8_t **p, size_t *n);
 
-// The session whose module moy_code_aot answered at `p` unloaded it: its use
-// of the extent goes, and with the last one the extent is held no longer, so
-// an install's eviction may take it.
-void moy_code_aot_done(const uint8_t *p);
+// The run whose module moy_code_aot or moy_code_elf answered at `p`
+// unloaded it: its use of the extent goes, and with the last one the extent
+// is held no longer, so an install's eviction may take it.
+void moy_code_done(const uint8_t *p);
 
 // The native tier's admission of a C module's payload `p..p+n`
 // (native/moy_elf/modmoy_xip.c): true when its signature verifies under the
@@ -204,13 +204,15 @@ void moy_code_aot_done(const uint8_t *p);
 bool moy_code_admit_elf(const uint8_t *p, size_t n);
 
 // A C MODULE IN PLACE. A live ELF extent's module file where it lies (the
-// data bus's address), held until the reset, and `*exec` the address its
+// data bus's address), held for the run that starts it (its text, and the
+// GOT its start fills, point into it until the module unloads) until
+// moy_code_done gives that use back, and `*exec` the address its
 // first byte executes at, the instruction cache's lines over it dropped: on
 // an ESP32-C3 or S3 the instruction bus's alias of the same flash page, on a
 // P4 the address itself, and 0 on a host, which executes nothing (its bytes
 // are still answered, for the start's table to be filled and read). False
 // for any other extent, for a payload the MMU does not resolve to flash, and
-// when the boot's holds are full.
+// when MOY_CODE_PINS extents are in use already.
 bool moy_code_elf(uint32_t at, const uint8_t **p, size_t *n, uintptr_t *exec);
 
 // The extent at `at` dropped (0), or a negative errno.

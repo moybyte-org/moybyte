@@ -1435,7 +1435,7 @@ print("EVICT", moy_code.evict(), [e[3] for e in moy_code.entries()])
 
 def test_an_ended_runs_extent_is_evicted_where_a_reset_held_one_is_not(tmp_path):
     """A compiled session holds its extent only while it runs
-    (moy_code_aot's use, moy_code_aot_done; code_area.md section 5): once
+    (moy_code_aot's use, moy_code_done; code_area.md section 5): once
     it ends, the extent is the cache an install's eviction takes, where a
     Python extent that ran is held until the reset. Two uses of one extent
     hold it until both are given back. Jet's install met ENOSPC with the

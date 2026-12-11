@@ -87,11 +87,12 @@ static uint32_t s_pins[MOY_CODE_PINS];      // the pinned extents' offsets, 0 fr
 // them, both for the rest of the boot (persistentcode.c, MICROPY_VFS_ROM). So
 // an extent that ran keeps its bytes until a reset, live or dropped.
 static uint32_t s_held[MOY_CODE_HELD];
-// THE RUNS' HOLDS. A compiled module runs from its extent for its session
-// alone: WAMR's text points into it until the module unloads, and nothing
-// does after. So moy_code_aot counts a use of the extent, where a Python or
-// Lua one is held until the reset, and moy_code_aot_done lets the use go:
-// an extent with a use left is held, and one with none is the cache an
+// THE RUNS' HOLDS. A compiled module and a C module run from their extent
+// for their run alone: WAMR's text, and a C module's text and the GOT its
+// start filled, point into it until the module unloads, and nothing does
+// after. So moy_code_aot and moy_code_elf count a use of the extent, where a
+// Python or Lua one is held until the reset, and moy_code_done lets the use
+// go: an extent with a use left is held, and one with none is the cache an
 // install's eviction may take.
 static struct {
     uint32_t at, uses;
@@ -1079,7 +1080,7 @@ bool moy_code_aot(uint32_t at, const uint8_t **p, size_t *n) {
     return ok;
 }
 
-void moy_code_aot_done(const uint8_t *p) {
+void moy_code_done(const uint8_t *p) {
     moy_store_lock();
     area_t a;
     if (area_of(&a)) {
@@ -1107,7 +1108,7 @@ bool moy_code_elf(uint32_t at, const uint8_t **p, size_t *n, uintptr_t *exec) {
     || defined(CONFIG_IDF_TARGET_ESP32C3)
     ok = ok && (x = exec_at((uintptr_t)d, h->size, true)) != 0;
     #endif
-    ok = ok && hold(at);
+    ok = ok && use(at);
     if (ok) {
         *p = d;
         *n = h->size;
@@ -1416,8 +1417,8 @@ static mp_obj_t mod_pin(mp_obj_t at, mp_obj_t on) {
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_pin_obj, mod_pin);
 
 // use(at, on): a run's use of extent `at` taken (False when the table is
-// full) or given back, as moy_code_aot and moy_code_aot_done take and give a
-// compiled session's.
+// full) or given back, as moy_code_aot or moy_code_elf takes a run's and
+// moy_code_done gives it back.
 static mp_obj_t mod_use(mp_obj_t at_in, mp_obj_t on) {
     uint32_t at = (uint32_t)mp_obj_get_int(at_in);
     moy_store_lock();

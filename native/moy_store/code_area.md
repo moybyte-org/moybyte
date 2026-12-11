@@ -156,7 +156,8 @@ it), so holding changes only what the area can give back before the next
 boot:
 
 - **Many carts launched in one session.** Each distinct Python or Lua
-  extent run is held (a compiled module's only while its session runs),
+  extent run is held (a compiled module's or a C module's only while its
+  run lasts),
   up to `MOY_CODE_HELD` (64) a boot; the 65th distinct one runs from RAM.
   The area's contents are what installs put there; what holding takes away
   is LittleFS's claim on them. A store that fills grows only up to the
@@ -452,7 +453,9 @@ costs. A host has no area and runs no compiled Python cart.
   board, and its data, bss and GOT are RAM taken at its start, so an idle
   module holds no RAM. Its code reaches that RAM through s11 (the SDK's build
   rewrites every reference to data, `tools/elf_xip.py`), and `moy_code_elf`
-  answers the extent where it lies, held until the reset, with the address
+  answers the extent where it lies, held for the run (a use the run's one
+  way out gives back, `moy_code_done`: `moy_xip.stop`, or the U-mode
+  module's unload, whether it ran or its start failed), with the address
   it executes at (the I-bus alias on a C3 or S3, as above). `moy_xip.h` is
   the authority. The C3 runs it (riscv32; `native/moy_elf/README.md`, The
   C3), and the P4s in U-mode, a PMP window RX over the extent, written at
@@ -486,7 +489,7 @@ costs. A host has no area and runs no compiled Python cart.
   drops the instruction cache's lines over its execution range (on the S3
   through the I-bus alias) and holds it for the session: the module is
   unloaded before the session ends, and nothing points into the extent after,
-  so the session's end lets it go (`moy_code_aot_done`) and a later install's
+  so the session's end lets it go (`moy_code_done`) and a later install's
   eviction may take it (the hold until the reset below is Python's and
   Lua's). The session hands
   the runtime the mapped file; the loader reads it through the data bus and

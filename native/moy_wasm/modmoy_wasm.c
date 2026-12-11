@@ -601,7 +601,7 @@ static uint32_t g_in_place, g_from_file;
 #pragma weak moy_code_each
 #pragma weak moy_code_put_file
 #pragma weak moy_code_aot
-#pragma weak moy_code_aot_done
+#pragma weak moy_code_done
 #pragma weak moy_code_evict
 #pragma weak moy_code_drop
 
@@ -1425,8 +1425,8 @@ static void sess_free(sess_t *s)
     if (s->file && !s->in_place) {
         big_free(s->file);
     }
-    if (s->file && s->in_place && moy_code_aot_done != NULL) {
-        moy_code_aot_done(s->file);
+    if (s->file && s->in_place && moy_code_done != NULL) {
+        moy_code_done(s->file);
     }
     if (s->go) {
         vSemaphoreDelete(s->go);

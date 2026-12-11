@@ -179,6 +179,43 @@ moy_xip.stop(h)
     assert rw[filesz:] == bytes(memsz - filesz)
 
 
+@needs_toolchain
+def test_a_c_module_s_run_holds_its_extent_until_its_stop(tmp_path):
+    """A C module's start takes a use of its extent (moy_code_elf) and its
+    stop gives it back (moy_xip.stop, the handle's one way out, which a start
+    refused after the use takes too): while a handle runs, an install's
+    eviction passes the extent over, and once the last one stops the extent
+    is the cache eviction takes. An ELF extent was held until the reset, as
+    Python's are, until 2026-12-11 (#81)."""
+    key = wasm_module.signing_key()
+    if key is None:
+        pytest.skip("no OTA signing key: the unix port admits a module signed with it")
+    exe = require_unix_mp(board_model=True, why="the code area's C")
+    mod = str(tmp_path / "main.esp32c3.elf")
+    shutil.copy(_link(tmp_path), mod)
+    elf_xip.make(mod, elf_cart._tool(CHIP, "objcopy"))
+    elf_cart.finish(mod, CHIP, sign_with=key)
+    script = tmp_path / "drive.py"
+    script.write_text("""import sys
+sys.path.insert(0, %r)
+import moy_store, moy_code, moy_xip
+moy_store.kvol_load(None, 4000)
+at = moy_code.put_file(moy_code.ELF, "elf.xip/main.esp32c3.elf", 1, %r)
+a = moy_xip.start(at)
+b = moy_xip.start(at)
+print("TWO", moy_code.evict(), [e[6] for e in moy_code.entries()])
+moy_xip.stop(a)
+print("ONE", moy_code.evict(), [e[6] for e in moy_code.entries()])
+moy_xip.stop(b)
+print("NONE", [e[6] for e in moy_code.entries()], moy_code.evict(), len(moy_code.entries()))
+""" % (runtime_tree(), mod))
+    run = subprocess.run([exe, "-X", "heapsize=64m", str(script)], capture_output=True,
+                         text=True, timeout=120)
+    assert run.returncode == 0, run.stdout + run.stderr
+    got = dict(ln.split(" ", 1) for ln in run.stdout.splitlines())
+    assert got == {"TWO": "False [True]", "ONE": "False [True]", "NONE": "[False] True 0"}
+
+
 def test_a_float_register_named_like_s11_is_not_s11():
     """fs11 is not s11: a float load into it, or an operation whose result is
     a float, writes no integer register; a compare, a conversion to an

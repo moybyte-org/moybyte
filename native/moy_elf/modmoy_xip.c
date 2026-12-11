@@ -10,7 +10,9 @@
 //       for one the admission refuses, ENOMEM for no RAM
 //   moy_xip.main(handle, argv) -> (status, output): its main run on this task,
 //       what it wrote to fd 1 and 2 and logged; a host runs nothing (status None)
-//   moy_xip.stop(handle): its block freed; the extent stays held until the reset
+//   moy_xip.stop(handle): its block freed and its use of the extent given back
+//       (moy_code_done): an extent no run uses is the cache an install's
+//       eviction may take
 //   moy_xip.info(handle) -> (exec, data, block, block bytes, GOT bytes, s11,
 //       start us, admit us)
 //   moy_xip.block(handle) -> bytes: the block as filled (the host's tests)
@@ -146,6 +148,16 @@ static xip_t *handle(mp_obj_t h) {
     return &g_xip[i];
 }
 
+// The handle let go: its block freed and its use of the extent given back
+// (moy_code_done), whether its start failed or its module stops.
+static void drop(xip_t *m) {
+    if (m->data != 0) {
+        moy_code_done((const uint8_t *)m->data);
+    }
+    moy_kfree(m->raw);
+    memset(m, 0, sizeof *m);
+}
+
 static mp_obj_t mod_start(mp_obj_t at_in) {
     uint32_t at = (uint32_t)mp_obj_get_int(at_in);
     int slot = -1;
@@ -163,16 +175,18 @@ static mp_obj_t mod_start(mp_obj_t at_in) {
     if (!moy_code_elf(at, &p, &n, &m->exec)) {
         mp_raise_OSError(MP_ENOENT);
     }
+    m->data = (uintptr_t)p;             // the run's use of the extent, which drop() gives back
     char err[ERR_MAX];
-    if (admit(p, n, &m->x, err, sizeof err) != NULL) {
-        mp_raise_OSError(MP_EACCES);
-    }
+    int refused = admit(p, n, &m->x, err, sizeof err) != NULL ? MP_EACCES : 0;
     int64_t t1 = moy_now_us();
-    m->data = (uintptr_t)p;
-    m->bytes = moy_xip_block(&m->x, &m->got);
-    m->raw = moy_kalloc(m->bytes + m->x.align, MOY_KMEM_INTERNAL);
-    if (m->raw == NULL) {
-        mp_raise_OSError(MP_ENOMEM);
+    if (refused == 0) {
+        m->bytes = moy_xip_block(&m->x, &m->got);
+        m->raw = moy_kalloc(m->bytes + m->x.align, MOY_KMEM_INTERNAL);
+        refused = m->raw == NULL ? MP_ENOMEM : 0;
+    }
+    if (refused != 0) {
+        drop(m);
+        mp_raise_OSError(refused);
     }
     m->block = (uint8_t *)(((uintptr_t)m->raw + m->x.align - 1) & ~(uintptr_t)(m->x.align - 1));
     // a host executes nothing: its addresses are the bytes' own, for a test
@@ -228,9 +242,7 @@ static mp_obj_t mod_main(mp_obj_t h, mp_obj_t args) {
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_main_obj, mod_main);
 
 static mp_obj_t mod_stop(mp_obj_t h) {
-    xip_t *m = handle(h);
-    moy_kfree(m->raw);
-    memset(m, 0, sizeof *m);
+    drop(handle(h));
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_stop_obj, mod_stop);
