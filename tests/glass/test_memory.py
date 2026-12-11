@@ -401,15 +401,14 @@ try:
             runs.append([v])
     kept, holes = [], []
     for r in runs:
-        n = (len(r) - 1) // 10 * 10
         for i, v in enumerate(r):
-            (holes if i %% 10 and i <= n else kept).append(v)
+            (holes if i %% 10 and i < len(r) - 1 else kept).append(v)
     fill, kept, runs = kept, None, None
     for v in holes:
         for i in range(0, len(v) - 4095, 4096):
             v[i:i + 4096] = ink
         moy_alloc.free(v)
-    nholes, holes = len(holes) // 9, None
+    nholes, holes = len(holes), None
     lg = %(lg)s
     st = (moy_pages.stats(), [r for r in __import__('esp32').idf_heap_info(
         __import__('esp32').HEAP_DATA) if r[0] > (4 << 20)], nholes)
@@ -436,9 +435,12 @@ def a_big_buffer_the_heap_cannot_give_whole_is_pages(board):
     (native/moy_alloc/modmoy_alloc.c). PSRAM is filled with 64 KB buffers,
     up to as many as its size holds (a fixed count a P4's 32 MB outgrows
     leaves it a block of megabytes), and in each run of them side by side
-    nine of every ten are inked and freed: 576 KB holes the tenth pins apart, so the heap's largest block is
-    under the 600 KB asked while its holes hold the pages, two of them
-    enough. Small holes in many, not big ones in a few, so the cut gives
+    all but every tenth and the run's last are inked and freed: holes of at
+    most 576 KB the kept ones pin apart, so the heap's largest block is under
+    the 600 KB asked while its holes hold the pages. A run shorter than
+    eleven gives its middle too, which is where the pages are when PSRAM
+    is cut into short runs (a long suite, the task stacks and decoders it
+    keeps there). Small holes in many, not big ones in a few, so the cut gives
     pages where a long suite has left PSRAM short (800 KB a hole cost the
     400 KB halves the cut once took, and two of those cannot give 600 KB). The
     buffer comes out of the page window, zeroed over the ink, and its pages
