@@ -1411,7 +1411,8 @@ SERVICE_MODULES = ("zero_svc", "app_keys")
 # a block made wherever the heap then stands.
 BUILT_IN = ("binascii", "deflate", "esp32", "gc", "hashlib", "io", "json", "machine",
             "moy_improv", "moy_kernel", "moy_net", "moy_sh", "moy_spine", "moy_ufiles",
-            "moy_web", "os", "time", "zlib", "moycore", "moy_app", "moy_evq", "moy_log")
+            "moy_web", "os", "time", "zlib", "moycore", "moy_app", "moy_evq", "moy_log",
+            "moy_code")
 GC_STEP = 2048
 
 
