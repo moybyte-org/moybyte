@@ -98,8 +98,11 @@ product), with the owner's later calls dated where they land.
   at install or at its first start, and its session runs the text where it
   lies; PSRAM loading stays for the dev loop (an unsigned module)
   and for a console whose area cannot hold it. XIP code is slower than a
-  relocated module's (every call through a table, no LLVM intrinsics); the
-  cost and the PSRAM it gives back are #81's measurements.
+  relocated module's: every call goes through a table, and the operations the
+  chip's code would reach through a library call or a constant in data
+  (`tools/wasm_module.py`'s `XIP_RUNTIME_OPS`: f64, i64 division, a few
+  more) call the runtime; the cost and the PSRAM it gives back are #81's
+  measurements.
 - **Cart storage is the board's**: the store's card, or its internal volume
   without one. Assets are read through the cart's own folder and nothing else.
 - **A compiled cart keeps files (owner, 2026-10-03):** SPEC.md §16.12's

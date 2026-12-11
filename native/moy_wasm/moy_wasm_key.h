@@ -22,7 +22,8 @@
 //
 // XIP (native/moy_store/code_area.md, section 5). A module the tools build
 // is `xip 1`: wamrc's --xip, every call through the module's tables and no
-// relocation in its text, so its text runs where it lies -- in place from
+// relocation in its text (what it still calls the runtime for is
+// tools/wasm_module.py's XIP_RUNTIME_OPS), so its text runs where it lies -- in place from
 // the code area once installed, else from its file read into PSRAM. A
 // module built `xip 0` (before 2026-12-09, or with --field xip=0) is
 // relocated into PSRAM as every module was; the field changes where the text

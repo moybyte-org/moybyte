@@ -67,12 +67,19 @@ def test_the_full_key_leads_with_the_magic_and_the_wasm_hash():
 def test_the_flags_are_the_key_s_fields():
     assert wm.wamrc_flags("esp32s3") == [
         "--target=xtensa", "--cpu=esp32s3", "--opt-level=3", "--size-level=0",
-        "--bounds-checks=1", "--stack-bounds-checks=1", "--xip"]
+        "--bounds-checks=1", "--stack-bounds-checks=1", "--xip",
+        "--enable-builtin-intrinsics=" + ",".join(wm.XIP_RUNTIME_OPS["xtensa"])]
     assert wm.wamrc_flags("esp32p4") == [
         "--target=riscv32", "--cpu=generic-rv32", "--target-abi=ilp32f",
         "--cpu-features=+m,+a,+f,+c,+fast-unaligned-access", "--opt-level=3",
         "--size-level=3", "--bounds-checks=1", "--stack-bounds-checks=1", "--xip",
+        "--enable-builtin-intrinsics=" + ",".join(wm.XIP_RUNTIME_OPS["riscv32"]),
         "--mllvm=-riscv-lower-fpimm-cost=3"]
+    # the chip's own f32 and i32 instructions, and its i64 multiply and shifts
+    for target in ("xtensa", "riscv32"):
+        ops = wm.XIP_RUNTIME_OPS[target]
+        assert not {"f32.common", "i32.common", "i64.common", "i32.const",
+                    "i64.mul", "i64.shl"} & set(ops), target
     # a module built before XIP: relocated into PSRAM, and still admitted
     assert "--xip" not in wm.wamrc_flags("esp32p4", override={"xip": "0"})
 
@@ -232,6 +239,24 @@ def test_the_float_guard_builds_for_execution_in_place(tmp_path, chip):
     wm.build(wm.conversions_wasm(), chip, str(out), signed=False)
     data = out.read_bytes()
     assert data[:4] == b"\0aot"
+
+
+@pytest.mark.parametrize("chip", ["esp32s3", "esp32p4"])
+def test_every_numeric_operation_builds_for_execution_in_place(tmp_path, chip):
+    """The chip's own instructions for what it has (XIP_RUNTIME_OPS), and the
+    runtime for what its backend would reach through a library call or a
+    constant in data: a module using every numeric operation compiles with
+    no text relocation, which `build` refuses."""
+    try:
+        wm.compiler(dict(wm.fields(chip))["target"])
+    except wm.ToolError:
+        pytest.skip("no pinned wamrc for %s" % chip)
+    if not (shutil.which("clang") or os.path.isfile(
+            os.path.join(wm.SPIKE, "toolchain", "wasi-sdk", "bin", "clang"))):
+        pytest.skip("no clang with a wasm32 backend")
+    out = tmp_path / "ops.aot"
+    wm.build(wm.xip_ops_wasm(), chip, str(out), signed=False)
+    assert out.read_bytes()[:4] == b"\0aot"
 
 
 def test_a_module_built_before_xip_is_still_current():
