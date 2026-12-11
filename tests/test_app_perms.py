@@ -322,6 +322,21 @@ def test_a_switch_a_tool_turned_is_given_back_through_the_consoles_records(tmp_p
     assert ws.consent.records() == before[1]
 
 
+def test_a_made_record_a_removal_forgot_is_given_back_unnamed(tmp_path):
+    """A record a push made, left from before the session (a cart since
+    gone), is forgotten when the suite pushes that cart again and removes
+    it: no switch turned, so the give-back names nothing, and the record
+    comes back as it was."""
+    import push_cart
+    ws = build_ws(tmp_path)
+    ws.consent.made("jet_teapot")
+    b = _WsBoard(ws)
+    before = push_cart.consent_take(b)
+    ws.consent.forget("jet_teapot")                      # the pushed cart's removal
+    assert push_cart.consent_give_back(b, before) == []
+    assert ws.consent.records() == before[1]
+
+
 @pytest.mark.parametrize("bad", ["x", 3, {"perms": "prefs"}, {"perms": [1]},
                                  {"perms": [], "off": "prefs"}])
 def test_a_malformed_record_reads_as_none(bad):
