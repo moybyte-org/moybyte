@@ -110,15 +110,9 @@ first 16 MB there, where its store then has no area. A table change goes on
 by cable, which writes the bootloader too. It held a cable flash and an
 over-the-air install through the installer on glass (2026-12-12).
 
-**A partition of its own.** Where a table has a `code` row (data, subtype
-`0x41`, ours beside `pmem`'s `0x40`), the kernel takes the partition whole
-(`moy_code.h`, OR A PARTITION OF ITS OWN): `moy_kvfs.c` maps it beside the
-store, its offsets run on past the store's blocks (so the walk, the writer
-and the run are the code above), a new store's LittleFS takes its own
-partition to the end, and LittleFS never grows into the area
-(`moy_code_room` refuses). Such a board declares no floor: the row is its
-area (`board_config.code_area`). The Waveshare P4 had one from 2026-12-09
-to 2026-12-12; no board's table has one now.
+**One area, the store's tail.** A `code` partition of its own (the
+Waveshare P4's from 2026-12-09) was deleted on 2026-12-12, once the P4's
+cache read past 16 MB and no board's table had one.
 
 ## 2. An extent, and the one writer
 
