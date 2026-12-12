@@ -29,9 +29,9 @@ yet:
   and middle button select and autoscroll (`TextMouse`), select mode's drag
   extends, a drag scrolls the view.
 
-There is no SAVE: every exit path commits (#111). The code-only constants
-and the syntax highlighter's words live here (console.py and chrome.py
-import the constants back)."""
+There is no SAVE: every exit path commits (#111). The syntax highlighter's
+words live here; the code tab's geometry is chrome.py's, so the console
+reflows it with no import of this module."""
 from editors_code import CodeEditor
 from array import array as _array
 
@@ -59,39 +59,16 @@ from cart_verbs import CART_VERBS as _CART_VERBS
 import text_modes as _modes
 
 
-# -- code-editor geometry (single source; console.py imports these back) ------
-# The area/line-height feed console's CodeLayout (responsive) + the crash panel; the
-# button rects + symbol palette are the fixed 320x240 baseline CodeLayout starts from.
-_CODE_X0 = 4
-_CODE_Y0 = 18
-_CODE_LEAD = 2          # rows between two code lines, under the font's line
-_CODE_LH = 8 + _CODE_LEAD   # petme128's line and the lead: the baseline grid
+# -- code-editor geometry: chrome.py's (the code tab's CodeLayout reflows off
+# it); what needs the editor's size stays here.
+from chrome import (_CODE_X0, _CODE_Y0, _CODE_LEAD, _CODE_LH, _CODE_SYMBOLS, _SYM_Y,
+                    _SYM_H, _SYM_CELL, _SYM_MIN, _SYM_MARGIN, _CODE_INSET, _CODE_MARK,
+                    _CODE_STATUS_H)
 _CODE_AREA = (_CODE_X0, _CODE_Y0, CodeEditor.COLS * 8, CodeEditor.ROWS * _CODE_LH)
-# The T-Deck keyboard has no `=`/`[]`/`{}`/`<>`/`%` keys, so the code editor shows a
-# tappable palette of them along the bottom. A lua cart (#67 Phase 5) swaps in the
-# Lua set: `~` joins (for `~=`; `..` is two taps of `.`) and the optional `;` --
-# which Lua never needs -- makes room. SAME length, so the layout geometry is
-# untouched.
-_CODE_SYMBOLS = "=()[]{}<>:;,.\"_%"
+# A lua cart (#67 Phase 5) swaps in the Lua set: `~` joins (for `~=`; `..` is
+# two taps of `.`) and the optional `;` -- which Lua never needs -- makes
+# room. The same length as _CODE_SYMBOLS, so the layout geometry is untouched.
 _LUA_SYMBOLS = "=~()[]{}<>:,.\"_%"
-_SYM_Y = 220
-_SYM_H = 20
-_SYM_CELL = 20
-# The responsive strip (CodeLayout): its keys share out the content width
-# less _SYM_MARGIN each side, never narrower than _SYM_MIN, and it sits
-# _SYM_MARGIN less a key's 1px inset above the content's bottom edge.
-_SYM_MIN = 18
-_SYM_MARGIN = 3
-# The Code tab's one content inset at the font scale: the code, the status
-# line, the symbol keys and the Editor's tab strip start this far in from the
-# content's left edge, and the current line's mark sits _CODE_MARK in, inside
-# that inset and clear of the frame (design review R3-10).
-_CODE_INSET = 8
-_CODE_MARK = 3
-# The status band's height (CodeLayout) at the font scale under a theme's
-# own `ui` face, the same in every theme and mode, and never under that
-# face's line and 1px above and below; petme128's band is 12.
-_CODE_STATUS_H = 20
 _SYM_AREA = (0, _SYM_Y, _SYM_CELL * len(_CODE_SYMBOLS), _SYM_H)
 
 
@@ -272,7 +249,10 @@ class CodeLayer(Layer):
         self._px = self._py = 0       # the pointer as handle_pointer last saw it
         self.page_held = False        # a press on the page's parts holds to its release
         self._ev = 0                  # the key event the last input held (its chords' edge)
-        self.run("fresh")
+        # `run`'s fresh, with no frame asked: nothing shows the page yet (the
+        # desk Editor makes it on a quiet frame, warming a workspace).
+        self._ctx()
+        self.page.run_action(self.page.actions["fresh"], (), "host")
 
     # -- what the page's handlers ask of the host --------------------------------
 

@@ -5,6 +5,7 @@
 #   SettingsLayer.settings_adjust    step a row
 #   SettingsLayer.open_page          a page of its own over the rows (_PAGES)
 #   SettingsLayer.draw               the Settings app
+#   version_words                    About's words: the version and channel, the Updates row, the board
 """The Settings app (#28/#39/#53): the console's AGGREGATOR, a page of rows
 in captioned groups (docs/history/look_2026-10.md step 19), every page of it a
 `uitree` page (runtime/system/settings_rows.py, settings_ui.py and the
@@ -51,7 +52,7 @@ pointer this layer is routed.
 from widgets import rect_in as _rect_in
 import layout_base as _lb
 from crash_guard import clear_core_dump, core_dump, crash_available, crash_lines, last_crash
-from about_ui import version_words, board_words
+import ui_font as _ui_font
 import ssh_service as _ssh
 from layers import Layer
 from audio_session import console_volume
@@ -257,6 +258,7 @@ class SettingsLayer(Layer):
     TITLE = "Settings"              # its window's and its chip's (the app table)
     BAR = "settings"                # its bar strip, whose zone it lends
     ON_WALLPAPER = True
+    TITLE_BAR = True
     zone_gen = 0
     back_title = "Settings"
     # Its pages are the public UI API's, whose frames say what they change:
@@ -1759,6 +1761,51 @@ del _L
 _ENGINES = {"wifi": "wifi", "achievements": "achievements", "licences": "licences", "log": "syslog",
             "permissions": "permits", "password": "password", "services": "services",
             "setup": "setup"}
+
+
+# About's words (the version, the board), which the About card and the
+# crash report say too.
+_CHANNELS = {"stable": "Stable", "unstable": "Beta"}
+
+
+def version_words(updater, channel):
+    """The firmware's version and its update `channel` as About says them
+    ("0.8 · Stable"), None where the console has no `updater` (the host)."""
+    if updater is None:
+        return None
+    try:
+        v = str(updater.version_label())
+    except Exception:  # noqa: BLE001
+        return None
+    ch = _CHANNELS.get(channel)
+    return v + " · " + ch if ch else v
+
+
+def update_words(updater, offered):
+    """About's Updates row: the version a check found ready (`offered`),
+    else up to date; on a board whose next image goes on by cable (one app
+    slot, moy_ota's `site`) it says so, either way."""
+    site = getattr(updater, "site", None)
+    if site is not None and site():
+        return ("%s is out, by cable" % offered) if offered else "Updates by cable"
+    return ("%s is ready" % offered) if offered else "Up to date"
+
+
+def board_words(name):
+    """A board's name as the ui face can draw it: its inch mark (″) a
+    straight quote where the face has none."""
+    if name and "″" in name and not _ui_font.face_draws("ui", name):
+        return name.replace("″", '"')
+    return name
+
+
+def board_of():
+    """This image's board (`[board] ota`), None off a board."""
+    try:
+        import moy_ota
+    except ImportError:
+        return None
+    return getattr(moy_ota, "BOARD", None)
 
 
 def board_name():

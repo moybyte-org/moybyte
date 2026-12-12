@@ -585,7 +585,7 @@ class Notices:
         if c and c.get("path") and c.get("type") != "service":
             procs = ws.procs
             if procs.handheld():
-                if ws.wm.top_is(ws.tasks_layer.id):
+                if ws.wm.top_is(ws.TASKS):
                     ws.close_tasks()
                 if not procs.front_runs(c):
                     procs.minimise()
@@ -616,7 +616,7 @@ class Notices:
         if pl is not None and pl.pid == pid:
             if not procs.handheld():
                 ws.wm.bring_forward("desktop")
-            elif ws.wm.top_is(ws.tasks_layer.id):
+            elif ws.wm.top_is(ws.TASKS):
                 ws.close_tasks()
             return True
         for p in procs.list:

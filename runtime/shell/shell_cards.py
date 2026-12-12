@@ -18,7 +18,7 @@ import layout_base as _lb
 import shell_layout as _shell_layout
 import app_perms as _perms
 import moy_carts as _carts
-import about_ui as _about_ui
+import settings_layer as _set
 
 
 # The 2026-10 look's words and icons for the system menu's rows, by string id
@@ -376,10 +376,10 @@ class PauseMenu:
         if not self.codes:
             cart = ws.cart or {}
             u = ws.updater
-            fw = _about_ui.version_words(u, u.channel() if u is not None else None)
+            fw = _set.version_words(u, u.channel() if u is not None else None)
             cq = _crash_qr()
             self.codes = cq.pages(cq.report(cart.get("id"), cart.get("version"),
-                                            _about_ui.board_of() or "host", fw or "host",
+                                            _set.board_of() or "host", fw or "host",
                                             ws.cart_error, ws.run.player.crash_line))
         self._show_code(0)
 
@@ -1178,7 +1178,7 @@ class SystemMenuUI:
             sid = ("menu.clear_search" if (self.ws.search_typing or self.ws.search_query)
                    else "menu.search")
             rows.append(_row("item", sid, self.ws.home.toggle_search))
-        if not ws.wm.top_is(ws.tasks_layer.id):
+        if not ws.wm.top_is(ws.TASKS):
             rows.append(_row("item", "menu.tasks", ws.open_tasks))
         # Beaming where the console has a radio link that can come up: the
         # receive state opened, or the beam under way stopped.
@@ -1775,8 +1775,9 @@ class AboutCard:
 
     def open(self):
         import uitree_app
+        import about_ui
         self.host.reset()
-        self.page = uitree_app.hosted_page(_about_ui.card_page, self.host, self, env=self)
+        self.page = uitree_app.hosted_page(about_ui.card_page, self.host, self, env=self)
         self.page.bare = True         # the washed content is its ground
         self.page.open(hook="card_opened")
 
@@ -1784,12 +1785,11 @@ class AboutCard:
         """(version, board, updates) as the card says them."""
         ws = self.ws
         u = ws.updater
-        v = _about_ui.version_words(u, ws.toggles.ota_channel() if u is not None else None)
-        from settings_layer import board_name
-        b = board_name()
+        v = _set.version_words(u, ws.toggles.ota_channel() if u is not None else None)
+        b = _set.board_name()
         upd = ""
         if u is not None:
-            upd = _about_ui.update_words(u, getattr(ws.update_ui, "offered", None))
+            upd = _set.update_words(u, getattr(ws.update_ui, "offered", None))
         return ("Version " + v if v else "", b or "", upd)
 
     def updates(self):

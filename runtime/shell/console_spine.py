@@ -428,8 +428,8 @@ class Spine:
             ws.apps.register(slot.id, slot.TITLE, d.get("min_size"))
             ws.app_layers.append(slot)
             ws._apps_by_id[slot.id] = slot
-        for layer in (ws.settings_layer, ws.tasks_layer):
-            self.register_app(layer, cart=False)
+        # The task manager registers when it is first built (ws.tasks_layer).
+        self.register_app(ws.settings_layer, cart=False)
 
     def _app_context(self, d):
         return self.ws.app_context(d["id"], d["needs"], prefs_ns=d.get("prefs_ns"))

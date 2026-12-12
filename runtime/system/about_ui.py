@@ -1,13 +1,11 @@
 # Map (grep -n a name to jump there):
-#   version_words       the firmware's version and channel, as About says them
-#   update_words        the Updates row: ready, up to date, or by cable
 #   list_page           Settings' Licences: the parts and their licences (a desk: and the text)
 #   LicencesPage        the page as Settings hosts it
 #   card_page           the system menu's About card
 """About on the console (docs/history/look_2026-10.md step 32): Settings'
-Licences page and the system menu's About card, `uitree` builds, and the
-words About says (the version, the board) that the card and Settings' About
-rows share.
+Licences page and the system menu's About card, `uitree` builds; the words
+About says (the version, the board) are settings_layer's, which the card
+and Settings' About rows share.
 
 * The About card (`card_page`, hosted by `shell_cards.AboutCard` over the
   washed content): a popover naming Moybyte, the version and the board,
@@ -27,57 +25,16 @@ rows share.
 The page reaches the shell through its AppContext (`LicencesPage.NEEDS`).
 """
 
-import ui_font as _ui_font
 import uitree as ui
 import uitree_app
 import layout_base as _lb
 import licences as _lic
+from settings_layer import board_of
 
-_CHANNELS = {"stable": "Stable", "unstable": "Beta"}
 TITLE = "Licences"
 
 s = ui.state(parts=ui.model(key="id", id="", lic="", group=""), sel=ui.row_of("parts"),
              name="", title="", text="", ver="", board="", upd="")
-
-
-def version_words(updater, channel):
-    """The firmware's version and its update `channel` as About says them
-    ("0.8 · Stable"), None where the console has no `updater` (the host)."""
-    if updater is None:
-        return None
-    try:
-        v = str(updater.version_label())
-    except Exception:  # noqa: BLE001
-        return None
-    ch = _CHANNELS.get(channel)
-    return v + " · " + ch if ch else v
-
-
-def update_words(updater, offered):
-    """About's Updates row: the version a check found ready (`offered`),
-    else up to date; on a board whose next image goes on by cable (one app
-    slot, moy_ota's `site`) it says so, either way."""
-    site = getattr(updater, "site", None)
-    if site is not None and site():
-        return ("%s is out, by cable" % offered) if offered else "Updates by cable"
-    return ("%s is ready" % offered) if offered else "Up to date"
-
-
-def board_words(name):
-    """A board's name as the ui face can draw it: its inch mark (″) a
-    straight quote where the face has none."""
-    if name and "″" in name and not _ui_font.face_draws("ui", name):
-        return name.replace("″", '"')
-    return name
-
-
-def board_of():
-    """This image's board (`[board] ota`), None off a board."""
-    try:
-        import moy_ota
-    except ImportError:
-        return None
-    return getattr(moy_ota, "BOARD", None)
 
 
 def _entry(pid):

@@ -715,7 +715,7 @@ class BarLayer:
         windowed or full screen: the task manager and Settings lend the bar
         no zone there, so they draw no band."""
         ws = self.ws
-        return ws.windowed_chrome and layer in (ws.tasks_layer, ws.settings_layer)
+        return ws.windowed_chrome and layer is not None and layer.TITLE_BAR
 
     def draw_status_strip(self, where):
         """The strip `where` names ("home" / "settings" / "menu" / "tool" /
