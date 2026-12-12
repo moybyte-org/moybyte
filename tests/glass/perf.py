@@ -11,8 +11,13 @@ THE PROBE (`probe`) is the drift test's set, taken twice: first thing after
 the session's boot (test_perf.py's start probe, whose numbers are the
 record's) and last (the drift tests, which hold the end to the start). It is
 the idle desk (drawn fps, the collector's stops, loop ms), the heaps after a
-collect, internal SRAM by part (the SRAM line) and one capped cart, Star
-Catcher, the roster's quietest within a run on every board.
+collect, internal SRAM by part (the SRAM line), the code area (the CODE
+line), the Lua heap and the buffer registry (the OWNERS line) and one capped
+cart, Star Catcher, the roster's quietest within a run on every board.
+
+THE CYCLE (test_perf.py's memory check) opens and closes one cart per
+runtime the board has (perf_pass.CYCLE_CARTS) and holds what each left
+behind to tools/perf_drift.py's CYCLE.
 
 THE GATE. Each metric a check takes is set beside the median of the board's
 last runs under the protocol (`perf_pass.verdict`). One past its band, or
@@ -129,6 +134,8 @@ def probe(st, taken, past=None):
     taken.phase("desk idle", st.desk_idle)
     taken.phase("heap", st.heap)
     taken.phase("sram", st.sram)
+    taken.phase("code", st.code)
+    taken.phase("owners", st.owners)
     taken.phase("desk idle loop", st.desk_loop)
     if past is not None:
         taken.retake(past(st.metrics))
