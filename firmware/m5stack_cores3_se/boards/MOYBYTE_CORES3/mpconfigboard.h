@@ -31,6 +31,9 @@
 // 8 MB (quad here, octal there).
 #define MOYBYTE_GC_SPLIT_RESERVE            (3072 * 1024)
 #define MOYBYTE_GC_GROW_MAX                 (512 * 1024)
+// A grown area whose free tail reaches an eighth of the growth step gives
+// that tail back at a sweep (tools/patch_gc_shrink_tail.py, #112).
+#define MOYBYTE_GC_SHRINK_MIN               (MOYBYTE_GC_GROW_MAX / 8)
 
 #define MICROPY_PY_DEFLATE_COMPRESS         (1)
 #define MICROPY_OPT_MAP_LOOKUP_CACHE_SIZE   (512)

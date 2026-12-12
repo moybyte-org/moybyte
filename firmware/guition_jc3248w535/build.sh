@@ -89,6 +89,9 @@ moybyte_patch_map_load
 # and a board takes it when a profile here shows the same path.
 moybyte_patch_gc_split_reserve
 moybyte_patch_gc_grow_step
+# A grown area gives its free tail back at a sweep, past
+# MOYBYTE_GC_SHRINK_MIN (mpconfigboard.h, #112).
+moybyte_patch_gc_shrink_tail
 
 # 2b) Un-static esp_native_code_free_all (#66) -- shared with both siblings.
 moybyte_patch_native_code_free
