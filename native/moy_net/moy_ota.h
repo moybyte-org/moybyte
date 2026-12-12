@@ -124,7 +124,8 @@ enum {
 // the table's entries (the 32-byte rows that open with ESP_PARTITION_MAGIC, up
 // to the first that does not) and then, for an area, MOY_OTA_AREA_ROW, as 16
 // lowercase hex: tools/ota_layout.py's layout_of, which the build stamps into
-// ota_build.json (an area where board.toml declares `code_kib`) and the
+// ota_build.json (an area where board.toml declares `code_floor_kib` or the
+// table a `code` row) and the
 // publisher into the manifest (`layout`, unsigned: it can only refuse an
 // install).
 #define MOY_OTA_LAYOUT_HEX 16

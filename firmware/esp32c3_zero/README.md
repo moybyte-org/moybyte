@@ -92,8 +92,9 @@ chip changes.
   switches its person chooses with (owner, 2026-12-09; `device/zero_svc.py`,
   THE REPORT). A service refused, or one whose scripts the Python heap
   cannot read, runs in the page instead. A script with the release's signed chunk beside it (`x.luac`
-  for `x.lua`) runs from the store's code area (board.toml's `[store]
-  code_kib`; `native/moy_store/code_area.md` section 5): written there at
+  for `x.lua`) runs from the store's code area (what the store leaves
+  free, board.toml's `[store] code_floor_kib`; `native/moy_store/code_area.md`
+  section 5): written there at
   its service's first start without passing through the Python heap, with
   its image beside it (its functions whole), and run where it lies, where
   the text of Moy Mesh's scripts does not fit that heap. An image commits no chunk unless it is built with a
