@@ -35,7 +35,12 @@ class Pad:
         self.frames(2)
 
     def frames(self, n=1):
+        """`n` frames. The unlock's banner is kept down: it runs on the wall
+        clock and paints every frame while up, so a frame a change failed
+        to owe would be drawn anyway, or not, as the machine's load lets the
+        banner outlive the steps."""
         for _ in range(n):
+            self.ws.toast_until = 0
             self.drv.frame(1 / 30)
 
     def tap(self, *buttons, n=4):
