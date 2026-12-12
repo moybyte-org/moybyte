@@ -289,13 +289,12 @@ def test_a_page_taken_and_stepped_draws_as_a_whole_repaint(tmp_path, bufs, gen):
     p = Pair(tmp_path, "handbook", bufs)
     for ws in (p.a, p.b):
         ws.app("handbook").engine._gen_on = gen
-    p.both("touch", 88, 38)                            # the First game tab, focus on it
+    p.both("type_char", 0x65)                          # E steps to the First game tab
     p.frame()
-    p.both("touch_up")
     for _ in range(3):
         p.frame()
     assert H.s.part == "first"
-    p.keys("down", 2)                                  # into its rows, then the second
+    p.keys("down", 1)                                  # E left focus on its rows: the second
     p.keys("a", 1)
     for _ in range(3):
         p.frame()
