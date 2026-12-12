@@ -1,0 +1,39 @@
+--- a/components/esp_system/port/soc/esp32p4/system_internal.c
++++ b/components/esp_system/port/soc/esp32p4/system_internal.c
+@@ -32,6 +32,7 @@
+ #include "hal/axi_dma_ll.h"
+ #include "hal/dw_gdma_ll.h"
+ #include "hal/dma2d_ll.h"
++#include "hal/sdmmc_ll.h"
+ #include "hal/efuse_hal.h"
+ #include "esp_memory_utils.h"
+ 
+@@ -73,6 +74,28 @@
+         }
+     }
+ 
++    /* Moybyte P4: the SDMMC host's internal DMA is an AXI master too, behind
++     * the CPU port's AHB-to-AXI bridge, and ESP-Hosted's SDIO reads keep it
++     * busy. Reset in the middle of a write burst, it leaves the interconnect
++     * holding a deadlocked transfer (ICM_DLOCK_STATUS master 0, write) that
++     * no CPU reset clears: both of the host's slots then time out every data
++     * transfer until a chip reset. So its transfer is let finish, bounded,
++     * its DMA stopped and its FIFO reset, and the bridge let drain, before
++     * any module's reset below. */
++    if (REG_GET_BIT(HP_SYS_CLKRST_SOC_CLK_CTRL1_REG, HP_SYS_CLKRST_REG_SDMMC_SYS_CLK_EN)) {
++        for (int i = 0; i < 20000 && (SDMMC.idsts.idsts_fsm != 0 || SDMMC.status.data_state_mc_busy); i++) {
++            esp_rom_delay_us(1);
++        }
++        sdmmc_ll_stop_dma(&SDMMC);
++        SDMMC.ctrl.fifo_reset = 1;
++        for (int i = 0; i < 20000 && (SDMMC.ctrl.dma_reset || SDMMC.ctrl.fifo_reset); i++) {
++            esp_rom_delay_us(1);
++        }
++    }
++    for (int i = 0; i < 20000 && REG_GET_BIT(HP_SYSTEM_ICM_CPU_H2X_CFG_REG, HP_SYSTEM_CPU_ICM_H2X_BRIDGE_BUSY); i++) {
++        esp_rom_delay_us(1);
++    }
++
+     // Set Peripheral clk rst
+     SET_PERI_REG_MASK(HP_SYS_CLKRST_HP_RST_EN0_REG, HP_SYS_CLKRST_REG_RST_EN_MSPI_AXI);
+     SET_PERI_REG_MASK(HP_SYS_CLKRST_HP_RST_EN0_REG, HP_SYS_CLKRST_REG_RST_EN_DUAL_MSPI_AXI);
