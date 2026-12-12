@@ -53,7 +53,7 @@ of this machine's network manager or printing one.
 
 ```bash
 tools/board.py tdeck state                    # stack, cart, error, diag, wifi (--json: all)
-tools/board.py tdeck push path/to/cart.moy    # copy to the store, rescan the shelf
+tools/board.py tdeck push path/to/cart.moy    # copy to the store, rescan the shelf (refused on a card board running on its internal store: the card did not mount; --internal pushes anyway)
 tools/board.py tdeck remove cart.moy          # take a folder back off, as the console removes a cart
 tools/board.py tdeck run "Brick Siege"        # by title; checks it came up without an error
 tools/board.py tdeck shot /tmp/tdeck.png      # then Read the PNG to see it

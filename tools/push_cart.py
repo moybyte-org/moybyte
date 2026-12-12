@@ -167,6 +167,30 @@ def _boards(root=ROOT):
 BOARDS = _boards()
 
 
+# Where every board mounts its card (device/card_store.py's SD_MOUNT,
+# runtime/system/usb_drive.py's MOUNT): a store under it is the card's.
+CARD_MOUNT = "/sd"
+
+
+def has_card(board):
+    """Whether `board` has a card slot: one of its hardware rows names the
+    `card` check (tools/board_caps.py)."""
+    import board_caps
+    return "card" in board_caps.facts(os.path.join(ROOT, BOARDS[board]))
+
+
+def off_card(board, carts_root):
+    """Why a push to `carts_root` misses the card, or None. On a board with a
+    card, a store outside it is the internal one the console booted on because
+    the card did not mount, and a cart pushed there is not on the card at the
+    next boot that mounts it."""
+    root = carts_root.rstrip("/") + "/"
+    if not has_card(board) or root.startswith(CARD_MOUNT + "/"):
+        return None
+    return ("%s has a card, and its console is on the internal store (%s): "
+            "the card did not mount at this boot" % (board, carts_root))
+
+
 def serial_cfg(board):
     """The board's [serial] declaration, or a clear failure.
 
@@ -896,6 +920,9 @@ def main(argv=None):
     ap.add_argument("--no-rescan", action="store_true",
                     help="leave the launcher's shelf as it is (it lists what "
                          "the store held when it last scanned)")
+    ap.add_argument("--internal", action="store_true",
+                    help="push to the internal store on a board with a card "
+                         "that did not mount (refused without it)")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
 
@@ -1037,8 +1064,18 @@ def _push(a, cart, names, local, work):
     try:
         # The store the CONSOLE says it uses -- the Guition's is conditional on a
         # TF card being present, so asking beats declaring.
-        dest = a.dest or (str(b.pyval("str(ws.carts_root)", timeout=20)).rstrip("/")
-                          + "/" + os.path.basename(cart))
+        root = None if a.dest else str(b.pyval("str(ws.carts_root)", timeout=20))
+        dest = a.dest or root.rstrip("/") + "/" + os.path.basename(cart)
+        why = root and off_card(a.board, root)
+        if why:
+            said = b.pyval("__import__('card_store').STATUS", timeout=20)
+            if said:
+                why += " (card_store.STATUS: %s)" % said
+            if not a.internal:
+                sys.exit("NOT PUSHED: %s. Reset the board so the card mounts, "
+                         "or pass --internal to push to the internal store."
+                         % why)
+            print("INTERNAL STORE: %s; pushing there (--internal)." % why)
         # ONE probe per session, before the first file: `recv` is a property of
         # the IMAGE, not of the cart, and asking per file would spend a round
         # trip each time to learn the same thing.
