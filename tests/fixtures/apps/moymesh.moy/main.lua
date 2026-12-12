@@ -734,11 +734,7 @@ ui.action("remove_it", "Remove", function()
   ui.pop()
 end)
 ui.action("remove_old", "Remove", function()
-  local l = prefs.get("log") or {}
-  for i = #l, 1, -1 do
-    if l[i].old == old then table.remove(l, i) end
-  end
-  prefs.set("log", l)
+  moybyte.send(ME, "act", "drop_old", old)
   s.removing = false
   key = "ch0"
   _reload()
