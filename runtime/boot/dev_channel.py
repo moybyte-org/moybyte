@@ -1171,8 +1171,9 @@ def _remote_state(ws, keys=None):
                        bool(pl.sched.steady)] if pl.tick_ms else None)
         st["uncap"] = bool(pl.sched.uncapped) if pl.tick_ms else None
         # The run's VM-free verdict (native/moy_play/moy_play.h), the
-        # kernel's rule over the cart's catalogue entry: what the census pins
-        # and the zero-upcall gate reads beside the frame's upcalls. None with
+        # kernel's rule over the cart's catalogue entry and the module the
+        # console picked for it (its launch's): what the census pins and the
+        # zero-upcall gate reads beside the frame's upcalls. None with
         # no cart in front, or no rule in the image.
         v = pl.verdict if st.get("cart") else None
         st["run"] = (None if v is None else

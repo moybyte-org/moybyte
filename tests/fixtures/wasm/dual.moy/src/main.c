@@ -12,7 +12,9 @@
 // palette once and draws over it each frame, 3 blits RGB565, 4 blits indices
 // with no palette, 5 plays the audio verbs at its second update and
 // keeps the stream full at each, 6 blits RGB565 each frame with nothing drawn
-// over it, and 7 blits RGB565 once and draws over it each frame after.
+// over it, 7 blits RGB565 once and draws over it each frame after, 8 blits
+// a frame through a palette each frame with nothing drawn over it, and 9
+// does that once and nothing after.
 
 #include <stdint.h>
 
@@ -186,6 +188,11 @@ static int blitted(void) {
         }
     } else if (mode == 6) {
         moy_blit565(frame16);
+        return 1;
+    } else if (mode == 8 || mode == 9) {
+        if (mode == 8 || frames++ == 0) {
+            moy_blit(frame8, pal);
+        }
         return 1;
     } else if (mode == 7) {
         if (frames++ == 0) {

@@ -1037,8 +1037,12 @@ class Player(PlayerDiag):
             # anything of the run is built here (docs/history/kernel_cartpath_2026-10.md
             # section 5.2): an audio session or a buffer made with the VM up
             # would sit inside the free run the stop is about to widen.
-            run = self.pace.launch(cart)
+            run = self.pace.launch(cart, _rt)
             self._run_handle = run
+            # The run's own verdict: the census's, with the module picked.
+            info = _moy_play.info(run) if run else None
+            if info is not None:
+                self.verdict = (info[0], info[1], info[2])
             if run and self.pace.music_keeps_the_vm(run, cart):
                 return False
             if run and self.pace.stop_for(run, cart):

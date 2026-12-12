@@ -296,13 +296,15 @@ static mp_obj_t raise_rc(int rc) {
 
 // launch(path, paced[, flags]) -> the run's handle; RuntimeError when the
 // cart will not read or its runtime is not in this image. `flags`: HOME,
-// UNSIGNED (moy_play.h), which the stop verdict reads.
+// UNSIGNED (moy_play.h), which the stop verdict reads, and WASM or ELF, the
+// module the console picked for a cart that names native chips (rule 1).
 static mp_obj_t mod_launch(size_t n_args, const mp_obj_t *a) {
     rows_once();
     uint32_t run = 0;
     uint32_t flags = mp_obj_is_true(a[1]) ? MOY_PLAY_PACED : 0u;
     if (n_args > 2) {
-        flags |= (uint32_t)mp_obj_get_int(a[2]) & (MOY_PLAY_HOME | MOY_PLAY_UNSIGNED);
+        flags |= (uint32_t)mp_obj_get_int(a[2])
+                 & (MOY_PLAY_HOME | MOY_PLAY_UNSIGNED | MOY_PLAY_WASM | MOY_PLAY_ELF);
     }
     int rc = moy_play_launch(mp_obj_str_get_str(a[0]), NULL, flags, &run);
     if (rc != MOY_PLAY_OK) {
@@ -522,6 +524,28 @@ static mp_obj_t mod_lockstep(mp_obj_t run_obj) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_lockstep_obj, mod_lockstep);
 
+// program(run, pid, words, wire) -> True when the run is native game `pid`'s
+// (moy_play_program): `words` an array('i') of its frame words, `wire` the
+// console's 64 wire colours.
+static mp_obj_t mod_program(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    mp_buffer_info_t w, p;
+    const int32_t *in = NULL;
+    int n = 0;
+    if (a[2] != mp_const_none) {
+        mp_get_buffer_raise(a[2], &w, MP_BUFFER_READ);
+        in = (const int32_t *)w.buf;
+        n = (int)(w.len / sizeof(int32_t));
+    }
+    mp_get_buffer_raise(a[3], &p, MP_BUFFER_READ);
+    if (p.len < 128u) {
+        mp_raise_ValueError(MP_ERROR_TEXT("program: 64 colours"));
+    }
+    return mp_obj_new_bool(moy_play_program(run_arg(a[0]), (uint32_t)mp_obj_get_int(a[1]), in, n,
+                                            (const uint16_t *)p.buf) == MOY_PLAY_OK);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_program_obj, 4, 4, mod_program);
+
 // front(run) -> True when the run took the loop's foreground (moy_play_front).
 static mp_obj_t mod_front(mp_obj_t run_obj) {
     return mp_obj_new_bool(moy_play_front(run_arg(run_obj)) == MOY_PLAY_OK);
@@ -722,6 +746,7 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_proc_row), MP_ROM_PTR(&mod_proc_obj) },
     { MP_ROM_QSTR(MP_QSTR_lockstep), MP_ROM_PTR(&mod_lockstep_obj) },
     { MP_ROM_QSTR(MP_QSTR_front), MP_ROM_PTR(&mod_front_obj) },
+    { MP_ROM_QSTR(MP_QSTR_program), MP_ROM_PTR(&mod_program_obj) },
     { MP_ROM_QSTR(MP_QSTR_front_live), MP_ROM_PTR(&mod_front_live_obj) },
     { MP_ROM_QSTR(MP_QSTR_begin), MP_ROM_PTR(&mod_begin_obj) },
     { MP_ROM_QSTR(MP_QSTR_detach), MP_ROM_PTR(&mod_detach_obj) },
@@ -752,6 +777,8 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_QUIT), MP_ROM_INT(MOY_PLAY_QUIT) },
     { MP_ROM_QSTR(MP_QSTR_HOME), MP_ROM_INT(MOY_PLAY_HOME) },
     { MP_ROM_QSTR(MP_QSTR_UNSIGNED), MP_ROM_INT(MOY_PLAY_UNSIGNED) },
+    { MP_ROM_QSTR(MP_QSTR_WASM), MP_ROM_INT(MOY_PLAY_WASM) },
+    { MP_ROM_QSTR(MP_QSTR_ELF), MP_ROM_INT(MOY_PLAY_ELF) },
     { MP_ROM_QSTR(MP_QSTR_VIEW), MP_ROM_INT(MOY_PLAY_VIEW) },
     { MP_ROM_QSTR(MP_QSTR_END_QUIT), MP_ROM_INT(MOY_PLAY_END_QUIT) },
     { MP_ROM_QSTR(MP_QSTR_END_CRASH), MP_ROM_INT(MOY_PLAY_END_CRASH) },

@@ -1154,7 +1154,7 @@ class CartFrame:
         n = self.nrects
         self.nrects = 0
         if not n or canvas is None:
-            _moycore.frame_settle()
+            self._write()
             return
         buf = canvas._buf
         stride = getattr(canvas, "_stride", canvas.w)
@@ -1170,9 +1170,13 @@ class CartFrame:
                 b = a + 2 * (x1 - x)
                 if b > a:
                     kept.append((a, bytes(buf[a:b])))
-        _moycore.frame_settle()
+        self._write()
         for a, px in kept:
             buf[a:a + len(px)] = px
+
+    def _write(self):
+        """The frame the game canvas lacks written into it."""
+        _moycore.frame_settle()
 
     def patch(self, x, y, w, h):
         """The console is about to paint an opaque rect over the frame on the
@@ -1193,9 +1197,12 @@ class CartFrame:
         """The frame is on its way to the glass; `kept[off:]` is the copy
         the binding writes the canvas from if the cart draws before its next
         blit."""
-        _moycore.frame_presented(kept, off)
+        self._handed(kept, off)
         self.kept_off = off
         self.nrects = 0
+
+    def _handed(self, kept, off):
+        _moycore.frame_presented(kept, off)
 
     def scratch(self, n):
         """At least `n` bytes of DMA-reachable PSRAM for the frame's
@@ -1229,7 +1236,7 @@ class CartFrame:
             fn = getattr(comp, name, None)
             if fn is not None:
                 fn()
-        _moycore.frame_settle()
+        self._write()
         self._free()
 
     def drop(self):
@@ -1242,6 +1249,58 @@ class CartFrame:
         self._kv = self._kv_s = None
         if b is not None:
             b.release()
+
+
+class SlotFrame(CartFrame):
+    """A native game's frame (runtime/run/elf_run.py's ElfGame) on its way
+    to the glass from its screen (native/moy_kernel/moy_screen_slot.h) as a
+    compiled cart's goes from the cart's memory: its indices through the
+    palette frame's colours or the console's, or its little-endian RGB565.
+    The screen holds the frame the game presented last until the console's
+    next frame call, which runs after the canvas's fence (sync_back), so it
+    is the copy a frame not replaced is shown again from; `settle` writes it
+    into the game canvas in the wire order (the engine's `wire`)."""
+
+    def __init__(self, engine, pid, w, h, ws):
+        CartFrame.__init__(self, w, h)
+        self._e = engine
+        self._pid = pid
+        self._ws = ws
+        px = engine.screen(pid)
+        self._idx = px[:w * h]
+        self._565 = px[:2 * w * h]
+        canvas = ws.run.canvas
+        self._wire = canvas._wire
+        self._swapped = bool(getattr(canvas, "swapped565", False))
+        self.owes = False                # the game canvas lacks the screen's frame
+        self.off = False                 # held aside: the frames go to the canvas
+
+    def shown(self):
+        """The game's frame call took a new frame."""
+        self.owes = True
+
+    def take(self):
+        if not self.owes:
+            return None
+        k = self._e.lut(self._pid, self.lut, self._wire, self._swapped)
+        if k < 0:
+            return None
+        if k == 4:                       # moy_screen_slot.h's DIRECT
+            self.fmt = 1
+            return self._565
+        self.fmt = 2
+        return self._idx
+
+    def _write(self):
+        if not self.owes:
+            return
+        self.owes = False
+        gc = self._ws.run.canvas
+        self._e.wire(self._pid, gc._buf, getattr(gc, "_stride", gc.w), self._wire,
+                     self._swapped)
+
+    def _handed(self, kept, off):
+        pass
 
 
 class WasmRun(MoycoreRun):
