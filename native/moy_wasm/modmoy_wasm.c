@@ -964,6 +964,7 @@ typedef struct sess {
     // handed to the thread, freed by it once the load is done
     uint8_t *file;
     uint32_t file_len;
+    void *high_cap;                 // what is left above its blocks (moy_kmem.h, THE HIGH END)
     bool in_place;                  // `file` is the module's extent in the code area
     bool keep_file;                 // the text runs from `file`: kept until the close
     // the handshake: `go` wakes the thread for a request, `back` wakes the
@@ -1422,6 +1423,7 @@ int moy_wasm_session_live(void)
 
 static void sess_free(sess_t *s)
 {
+    moy_kmem_high_release(s->high_cap);
     if (s->file && !s->in_place) {
         big_free(s->file);
     }
@@ -1551,15 +1553,24 @@ static int sess_open(const char *path, const char *want_sha, uint32_t memory,
         }
     }
     s->waiting = true;
+    // The run's blocks -- its thread's stack, the runtime pool and the linear
+    // memory -- from PSRAM's high end, capped above, so its end gives their
+    // bytes back to the free space below them whole (moy_kmem.h, THE HIGH END).
+    size_t run_n = (size_t)memory + MOY_WASM_STACK_BYTES
+                   + (s->interp ? (size_t)moy_wasm_interp_pool_bytes(s->file_len)
+                                : pool_bytes(s->file_len));
+    void *high = moy_kmem_high_hold(run_n);
     int pe = moy_wasm_spawn(&s->tid, sess_thread, s, MOY_WASM_STACK_BYTES,
                             MOY_WASM_STACK_PSRAM, core, prio);
     if (pe != 0) {
+        moy_kmem_high_release(high);
         sess_free(s);
         snprintf(err, errlen, "could not start the cart's thread");
         return 1;
     }
     s->live = true;
     sess_wait(s);
+    s->high_cap = moy_kmem_high_cap(high, run_n);
     if (s->rc != 0) {
         snprintf(err, errlen, "%s", s->err);
         moy_wasm_session_close();

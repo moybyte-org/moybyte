@@ -245,6 +245,102 @@ void moy_kfree(void *p) {
     heap_caps_free(p);
 }
 
+// THE HIGH END (#112). TLSF cuts a block from the low end of the free block
+// it picks, and serves a small request from the smallest free block that
+// fits. A run's big blocks made the plain way sit at the low end of PSRAM's
+// largest free block, and a small block another task makes while the run
+// lives (a service's Lua state growing, say) is cut from what is left above
+// them; when the run ends its bytes come back below that small block and the
+// free space above it stays a second piece (Doom on the T-Deck: largest free
+// block 4.85 MB at the idle desk, 2.36 MB after one run and for good).
+//
+// The hold takes the low part of the largest free block, all but the run's
+// `n` bytes and THE MARGIN, so the run's blocks are cut from its high end.
+// THE MARGIN is what TLSF's size classes ask beyond `n` (a request is served
+// from a block at least its class's next boundary, a thirty-second of its
+// size above it) and room for the run's own small blocks while it starts.
+// Once the run's blocks are made, the cap takes what is left of the margin
+// above them, and the hold goes back: the free space below the run is whole
+// again, and a small block made while the run lives lands there, at its low
+// end, or in another hole -- never between the run and its free space, which
+// the run's end gives back with the cap in one piece. A heap whose largest
+// block has no such room, or a board with no PSRAM, takes no hold, and the
+// run is made the plain way.
+#define HIGH_MARGIN(n) ((n) / 16u + 64u * 1024u)
+#define HIGH_MIN (256u * 1024u)
+#define HIGH_CAPS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+
+void *moy_kmem_high_hold(size_t n) {
+    #ifdef MOY_HAS_PSRAM
+    size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+    if (n == 0u || largest < n + HIGH_MARGIN(n) + HIGH_MIN) {
+        return NULL;
+    }
+    return heap_caps_malloc(largest - n - HIGH_MARGIN(n), HIGH_CAPS);
+    #else
+    (void)n;
+    return NULL;
+    #endif
+}
+
+#ifdef MOY_HAS_PSRAM
+// The free block highest in [lo, hi): what is left of the margin above the
+// run's blocks.
+typedef struct {
+    uintptr_t lo, hi, at;
+    size_t size;
+} high_rest_t;
+
+static bool high_rest(walker_heap_into_t heap, walker_block_info_t b, void *user) {
+    (void)heap;
+    high_rest_t *r = user;
+    uintptr_t at = (uintptr_t)b.ptr;
+    if (!b.used && at >= r->lo && at < r->hi && at > r->at) {
+        r->at = at;
+        r->size = b.size;
+    }
+    return true;
+}
+
+// What TLSF serves from a free block of `size` bytes: its size class's
+// start (tlsf_fit_size), a thirty-second step below a power of two.
+static size_t high_fit(size_t size) {
+    size_t step = ((size_t)1u << (31 - __builtin_clz((unsigned)size))) / 32u;
+    return size & ~(step - 1u);
+}
+#endif
+
+void *moy_kmem_high_cap(void *hold, size_t n) {
+    #ifdef MOY_HAS_PSRAM
+    if (hold == NULL) {
+        return NULL;
+    }
+    high_rest_t r = {0};
+    r.lo = (uintptr_t)hold + heap_caps_get_allocated_size(hold);
+    r.hi = r.lo + n + HIGH_MARGIN(n);
+    heap_caps_walk(MALLOC_CAP_SPIRAM, high_rest, &r);
+    void *cap = NULL;
+    if (r.at != 0u && r.size >= 1024u) {
+        cap = heap_caps_malloc(high_fit(r.size), HIGH_CAPS);
+        // Another block of that class may have served it: no cap there.
+        if (cap != NULL && ((uintptr_t)cap < r.lo || (uintptr_t)cap >= r.hi)) {
+            heap_caps_free(cap);
+            cap = NULL;
+        }
+    }
+    heap_caps_free(hold);
+    return cap;
+    #else
+    (void)hold;
+    (void)n;
+    return NULL;
+    #endif
+}
+
+void moy_kmem_high_release(void *hold) {
+    heap_caps_free(hold);
+}
+
 #define SRAM_DMA_CAPS (MOY_KMEM_SRAM_CAPS | MALLOC_CAP_DMA)
 
 uint32_t moy_kmem_sram_free(void) {
