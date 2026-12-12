@@ -421,7 +421,7 @@ def test_get_carts_installs_a_compiled_cart_without_its_modules_and_it_plays(tmp
 
         out2, js2 = web_e2e.run(tmp_path, "play", "?handheld=1&dev=1&cart=tier.moy", [
             {"wait": 3000}, {"js": _STATE}, {"js": _CANVAS}, {"shot": "plays"},
-        ], base, profile)
+        ], base, profile, env=web_e2e.AUTOPLAY)
         st = json.loads(js2[0])
         assert st["cart"] == "Tier Wasm" and st["err"] is None and st["notice"] is None, \
             "the installed cart did not play:\n%s" % out2[-3000:]
