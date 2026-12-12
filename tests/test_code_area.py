@@ -221,53 +221,11 @@ def test_every_area_in_a_store_keeps_its_floor():
     """Every board whose store's tail is its code area declares the room
     LittleFS never grows into (owner, 2026-12-09: 160 KiB on the C3, 512 KiB
     on the consoles)."""
-    tails = [b for b in _boards() if board_config.code_area(b) and not board_config.code_partition(b)]
+    tails = [b for b in _boards() if board_config.code_area(b)]
     assert tails
     for b in tails:
         floor = board_config.code_floor_kib(b)
         assert floor == (160 if board_config.load(b)["board"].get("tier") == "headless" else 512), b
-
-
-def test_an_area_of_its_own_follows_the_store_and_is_never_littlefs(tmp_path):
-    """A table's "code" partition (no board's table has one) is the area
-    whole: its offsets run on past the store's blocks, LittleFS formats its
-    own partition to the end, a full store never grows into the area, and a
-    compiled main runs in place from it."""
-    mpy = _mpy(tmp_path)
-    out = _run(tmp_path, '''
-import moy_store, moy_code, os, vfs
-moy_store.kvol_load(None, 0, 8)            # the store whole, eight sectors of area
-print("AREA", moy_code.area())
-vfs.mount(moy_store.KVfs(), "/kv")
-print("SIZE", os.statvfs("/kv")[2])
-data = open(%r, "rb").read()
-import code_area
-at = moy_code.put(moy_code.PYTHON, "c", 1, code_area.romfs([("main.mpy", data)]))
-print("AT", at)
-blob = bytes(4096 * 8)
-try:
-    i = 0
-    while True:
-        with open("/kv/f%%d" %% i, "wb") as f:
-            f.write(blob)
-        i += 1
-except OSError as e:
-    print("NOSPC", e.args[0])
-print("LFS", moy_store.kvol()[2], [e[3] for e in moy_code.entries()])
-f = vfs.VfsRom(moy_code.view(at)).open("main.mpy", "rb")
-g = {"add": 100}
-print("RUN", moy_code.run(f, g), g["ans"])
-moy_code.drop(at)
-print("AGAIN", moy_code.put(moy_code.PYTHON, "d", 1, b"d" * 9000))
-''' % str(mpy))
-    got = dict(ln.split(" ", 1) for ln in out)
-    assert got["AREA"] == "(%d, %d)" % (4096 * 4096, 4104 * 4096)
-    assert got["SIZE"] == "4096"
-    assert got["AT"] == str(4103 * 4096)            # the top sector: filled from the back
-    assert got["NOSPC"] == "28"
-    assert got["LFS"] == "4096 ['c']"
-    assert got["RUN"] == "True 142"
-    assert got["AGAIN"] == str(4101 * 4096)         # three sectors, the top's again
 
 
 def test_a_compiled_main_runs_in_place_from_the_area_and_from_ram_without(tmp_path):
@@ -482,9 +440,8 @@ def test_every_board_with_an_area_reads_its_code_in_place():
     without it every compiled cart is copied into RAM with no word said. A
     headless board runs no Python cart, and its area holds its apps'
     services' Lua chunks alone (device/zero_svc.py, THE CODE AREA), which
-    take Lua's VM and no VFS_ROM. Where the area is the store's tail, the
-    store holds LittleFS's first step above the floor; an area of its own
-    takes no floor."""
+    take Lua's VM and no VFS_ROM. The store holds LittleFS's first step
+    above the floor."""
     with_area = [b for b in _boards() if board_config.code_area(b)]
     assert with_area, "no board declares a code area"
     for b in with_area:
@@ -495,16 +452,6 @@ def test_every_board_with_an_area_reads_its_code_in_place():
             assert "moy_lua" in board_config.native_modules(b), b
         for h in hdrs if not headless else ():
             assert re.search(r"#define\s+MICROPY_VFS_ROM\s+\(1\)", h.read_text()), h
-        if board_config.code_partition(b):
-            # the kernel takes the partition whole and formats the store to its
-            # end, and maps it only inside the cache's first 16 MB (moy_kvfs.c)
-            assert not board_config.code_floor_kib(b), b
-            for c in b.glob("boards/*/partitions*.csv"):
-                rows = [[x.strip() for x in ln.split("#", 1)[0].split(",")]
-                        for ln in c.read_text().splitlines()]
-                code = [r for r in rows if r[0] == "code"]
-                assert code and int(code[0][3], 0) + int(code[0][4], 0) <= 0x1000000, c
-            continue
         for c in b.glob("boards/*/partitions*.csv"):
             first, most = store_image.lfs_blocks(_store_bytes(c) // 4096, board_config.code_floor_kib(b))
             assert first < most, c
@@ -1477,7 +1424,7 @@ def test_a_store_past_16_mb_maps_only_where_the_bootloader_reads_32_bit():
     assert "SPI_MEM_C_USR_ADDR_BITLEN) == 31u" in body and "return 0x1000000u;" in body
     p4 = ROOT / "firmware" / "esp32_p4_wifi6_touch_lcd_7b"
     assert board_config.sdkconfig_get(p4, "CONFIG_BOOTLOADER_CACHE_32BIT_ADDR_QUAD_FLASH") == "y"
-    assert board_config.code_floor_kib(p4) == 512 and not board_config.code_partition(p4)
+    assert board_config.code_floor_kib(p4) == 512
 
 
 def test_stats_count_the_area_live_held_and_free_by_kind(tmp_path):

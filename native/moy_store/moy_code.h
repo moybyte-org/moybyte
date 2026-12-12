@@ -12,13 +12,6 @@
 // partition: it has no code area, and every cart runs its code the way it
 // did.
 //
-// OR A PARTITION OF ITS OWN. Where the table has a "code" data partition
-// (for a store whose tail the cache cannot reach; no board's table has one),
-// that partition whole is the area: its offsets follow the store's
-// blocks (the store's size is the area's first offset), LittleFS formats its
-// own partition to the end and never grows into the area, and the walk, the
-// writer and the run are the same.
-//
 // AN EXTENT is one install of one cart's code: a 128-byte header at its first
 // sector, then its payload at MOY_CODE_PAYLOAD. The header is programmed once,
 // after the payload, with a CRC over itself; two words after it are
@@ -311,16 +304,13 @@ static inline bool moy_code_room(lfs2_t *l) {
     while ((r_ = (call)) == LFS2_ERR_NOSPC && moy_code_room(l)) { } r_; })
 
 // The raw medium under the kernel's volume (moy_kvfs.c): its mapping, its
-// blocks, the area's own partition where there is one, and programs and
-// erases outside littlefs, at offsets that run on past the store's blocks
-// into that partition.
+// blocks, and programs and erases outside littlefs, at offsets inside the
+// store's blocks.
 typedef struct {
     lfs2_t *lfs;                            // the mounted instance
     const uint8_t *map;                     // the partition through the cache
     uint32_t mapped;                        // how much of it, from its start
     uint32_t blocks;                        // the partition's
-    const uint8_t *area_map;                // the "code" partition through the cache
-    uint32_t area_blocks;                   // its blocks, 0: the area is the store's tail
 } moy_kvol_raw_t;
 bool moy_kvol_raw(moy_kvol_raw_t *out);
 // The kernel's volume, mounted at the first ask on a board: false where it
