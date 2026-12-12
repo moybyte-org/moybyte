@@ -444,6 +444,12 @@ class Spine:
             return app
         if app.app is not None:         # (a slot held from before its app was built)
             return app.app
+        # The console's frame asks for an app every frame, and a board's
+        # MicroPython makes this function's cells at each call: the build
+        # (whose comprehension closes over a local) is a function of its own.
+        return self._build(app)
+
+    def _build(self, app):
         ws = self.ws
         d = app.decl
         before = set(sys.modules)
