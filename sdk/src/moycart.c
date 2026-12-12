@@ -644,22 +644,15 @@ static int swapped(void) {
 }
 
 // `n` little-endian RGB565 words from `src` into `dst` in the console's byte
-// order: two a word where both ends are aligned.
+// order, a pixel at a time: GCC reads two pixels' swap in one 32-bit word as a
+// rotated bswap, which an Xtensa core has no instruction for (a libgcc call a
+// word).
 static void words_565(uint16_t *dst, const uint16_t *src, size_t n) {
     if (!swapped()) {
         memcpy(dst, src, 2u * n);
         return;
     }
-    size_t i = 0;
-    if ((((uintptr_t)dst | (uintptr_t)src) & 3u) == 0) {
-        const uint32_t *s32 = (const uint32_t *)(const void *)src;
-        uint32_t *d32 = (uint32_t *)(void *)dst;
-        for (; i + 1 < n; i += 2) {
-            uint32_t v = *s32++;
-            *d32++ = ((v & 0x00FF00FFu) << 8) | ((v >> 8) & 0x00FF00FFu);
-        }
-    }
-    for (; i < n; i++) {
+    for (size_t i = 0; i < n; i++) {
         uint16_t c = src[i];
         dst[i] = (uint16_t)((c >> 8) | ((c & 0xFFu) << 8));
     }
