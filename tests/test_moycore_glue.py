@@ -2568,10 +2568,12 @@ def test_an_open_that_raises_closes_the_console(tmp_path):
 class PresentingCanvas:
     presents_frames = True
 
+    def frame_scratch(self, cf, gw, gh):
+        return cf.scratch(2 * gw * gh)
 
-class DirectColourCanvas:
+
+class DirectColourCanvas(PresentingCanvas):
     """A P4's system canvas: it shows blit565's frames, not blit's."""
-    presents_frames = True
     presents_palette_frames = False
 
 
@@ -2680,7 +2682,7 @@ def test_the_scratch_is_the_runs_and_freed_once_nothing_reads_it(tmp_path):
         # was let go: from here on the canvas is all that holds the game.
         assert world.core.calls == [("frame_settle",)]
 
-        def refuse(n, role, owner=0):
+        def refuse(n, role, owner=0, high=False):
             raise MemoryError
         world.mod._glass = types.SimpleNamespace(buf=refuse,
                                                  ROLE_SCRATCH=g.ROLE_SCRATCH,

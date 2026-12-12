@@ -1,0 +1,8 @@
+# A debug image's heap tracing, for `heapwalk trace` (moy_kernel.c, THE
+# TRACE): build with MOYBYTE_SDKCONFIG_EXTRA set to this file's absolute path.
+# Never in a shipped image: every allocation and free pays for its record.
+CONFIG_HEAP_TRACING_STANDALONE=y
+CONFIG_HEAP_TRACING_STACK_DEPTH=8
+CONFIG_HEAP_TRACE_HASH_MAP=y
+CONFIG_HEAP_TRACE_HASH_MAP_IN_EXT_RAM=y
+CONFIG_HEAP_TRACE_HASH_MAP_SIZE=512

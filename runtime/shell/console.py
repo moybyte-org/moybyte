@@ -65,6 +65,9 @@ _LAZY_MODULES = {
     "editor_app": ("EditorApp",),
     "update_ui": ("UpdateUI",),
     "web_console": ("WebConsole",),
+    "cards_layer": ("CardsLayer",),
+    "code_layer": ("CodeLayer",),
+    "tasks_ui": ("TasksLayer",),
 }
 
 # EditorApp.tab as an Editor is built: what `menu_view` reads before there is one.
@@ -116,6 +119,20 @@ def _build_music_ui(ws):
 
 def _build_paint_layer(ws):
     return _lazy_module("paint_layer").PaintLayer(ws, NAMES)
+
+
+def _build_cards_layer(ws):
+    return _lazy_module("cards_layer").CardsLayer(ws, NAMES, _err_text)
+
+
+def _build_code_layer(ws):
+    return _lazy_module("code_layer").CodeLayer(ws, NAMES)
+
+
+def _build_tasks_layer(ws):
+    layer = _lazy_module("tasks_ui").TasksLayer(ws)
+    ws.spine.register_app(layer, cart=False)
+    return layer
 
 
 def _build_theme_config_layer(ws):
@@ -260,11 +277,6 @@ import bar_ui as _bar_ui
 from status_items import ITEMS as _ITEMS
 import chrome_ops as _ch_ops
 
-# The Editor's Config tab ("Make it mine", #3/#15 -- see cards_layer.py). CART
-# STATE stays on Workstation: ws.run.project.config / ws.saves.apply; the tab's page mutates
-# ws.run.project.config in place.
-from cards_layer import CardsLayer
-
 # The Settings app surface (#28/#39/#53 -- see settings_layer.py). The
 # aggregator: rows + scroll + drawing, owning NO config -- it reads ws state
 # (system/ws.look/diag_live) and dispatches every mutation to the ws setters
@@ -273,16 +285,10 @@ from cards_layer import CardsLayer
 # source of the _SET_* geometry constants; the two tests reach as console._X are
 # imported back here.
 from settings_layer import SettingsLayer
-from tasks_ui import TasksLayer
 from popover import component_for as _component_for
 
-# The Python code editor surface (#24/#39 -- see code_layer.py). CodeLayer owns
-# the full-screen text view + drawing + code-UI state; the shared ws.editor
-# handle (like ws.paint) + save_code/run_code + the code-error state +
-# code_layout stay on ws. code_layer.py is the single source of the code
-# geometry constants + the MicroPython-safe syntax highlighter; the constants
-# tests reach as console._X are imported back here.
-from code_layer import CodeLayer, _CODE_X0, _CODE_Y0, _CODE_LH, _CODE_SYMBOLS
+# The code tab's geometry (chrome.py's); the tests reach it as console._X.
+from chrome import _CODE_X0, _CODE_Y0, _CODE_LH, _CODE_SYMBOLS
 
 # Self-contained support widgets (see widgets.py): Pmem (cart persistent RAM)
 # and the Popup, the one popover, and the Pointer cursor (moy_input.py).
@@ -596,6 +602,16 @@ class Workstation:
     scene_ui = _first_use("scene_ui", _build_scene_ui)
     music_ui = _first_use("music_ui", _build_music_ui)
     paint_layer = _first_use("paint_layer", _build_paint_layer)
+    # The Editor's Config tab ("Make it mine", cards_layer.py; its cart state
+    # stays on ws.run.project.config / ws.saves.apply), the Code tab
+    # (code_layer.py; the shared ws.editor handle, save_code/run_code and the
+    # code error stay on ws) and the task manager (tasks_ui.py, registered as
+    # an app when it is built).
+    cards_layer = _first_use("cards_layer", _build_cards_layer)
+    code_layer = _first_use("code_layer", _build_code_layer)
+    tasks_layer = _first_use("tasks_layer", _build_tasks_layer)
+    _cards_layer = _code_layer = _tasks_layer = None
+    TASKS = "tasks"                 # the task manager's kind (tasks_ui.TasksLayer.id)
     theme_config_layer = _first_use("theme_config_layer", _build_theme_config_layer)
     # The board's inputs as the hints know them (`use_inputs`): None until a
     # board declares them, and then the source names' kinds.
@@ -1299,7 +1315,6 @@ class Workstation:
             self, id, domain, draw=draw, kbd=kbd, ptr=ptr)
         # The cards ("Make it mine") surface is its own Layer now (#3/#15), owning its
         # selection/scroll state (msel/mtop) + draw + taps; cart config/apply stay on ws.
-        self.cards_layer = CardsLayer(self, NAMES, _err_text)
         # The PAINT editor surface (#4/#30) over the cart sheet ("paint"). It reads
         # ws.paint / ws.sheet + dispatches SAVE/GET/PUT/CLOSE to ws. The theme mode's
         # tab ("theme_config") is runtime/editors/theme_editor.py's.
@@ -1312,7 +1327,6 @@ class Workstation:
         self.settings_layer = SettingsLayer(self, _ui_draw.AppHost)
         # The task manager (runtime/system/tasks_ui.py): the running set and
         # the services, their CPU and memory, Switch to and Close.
-        self.tasks_layer = TasksLayer(self)
         self._tasks_return = None     # the kind a handheld's task manager goes back to
         # The system APPS are constructed AND registered below, from the
         # declarations (`_init_apps`) -- Paint's indexed document + reflowing
@@ -1322,7 +1336,6 @@ class Workstation:
         # The Python code editor (#24/#39): the full-screen text view. Owns the drawing
         # + code-UI state (keyboard edge / drag / highlight memo); the shared ws.editor
         # handle + save_code/run_code + code-error state + code_layout stay on ws.
-        self.code_layer = CodeLayer(self, NAMES)
         # The desktop home / launcher (#28): the home composition + grid nav. The Launcher
         # GRID instance stays ws.launcher (the single source); this Layer draws it.
         self.launcher_layer = LauncherHomeLayer(self, NAMES)
@@ -1342,12 +1355,10 @@ class Workstation:
             "webconsole": _WebConsoleLayer(self),   # #197: the parked wasm mode
             "desktop": _PlayerLayer(self),   # Stage 2: the run loop is ws.run.player
 
-            "code": self.code_layer,
             "blocks": _BlocksLayer(self),
             "music": _MusicLayer(self),
             "map": _MapLayer(self),
             "scene": _SceneLayer(self),
-            "cards": self.cards_layer,
         }
         # -- SYSTEM APPS (docs/app_api_v1.md): a cartridge identity backed by a
         # responsive system process. ONE registration wires everything an app
@@ -1400,7 +1411,7 @@ class Workstation:
         desk = self.editor_desk
         if desk is not None and desk.active():
             return desk
-        return self.layer_of(self.menu_view) or self._content_layers["cards"]
+        return self.layer_of(self.menu_view) or self.cards_layer
 
     @property
     def editor_desk(self):
@@ -1418,7 +1429,8 @@ class Workstation:
 
     # The Editor's parts `release_editor` lets go: built at their first use
     # again on the next visit.
-    EDITOR_PARTS = ("block_ui", "map_ui", "scene_ui", "music_ui", "paint_layer")
+    EDITOR_PARTS = ("block_ui", "map_ui", "scene_ui", "music_ui", "paint_layer",
+                    "cards_layer", "code_layer")
 
     def release_editor(self):
         """The Editor was left with its workspace (`Home.go_home`): its parts
@@ -1440,7 +1452,11 @@ class Workstation:
             if mu.music_preview is not None:
                 mu._stop_music_preview()
             mu.release_mic()
-        self._content_layers.pop("paint", None)
+        for key in ("paint", "cards", "code"):
+            self._content_layers.pop(key, None)
+        code = self._code_layer
+        if code is not None:
+            code.release()
         for attr in self.EDITOR_PARTS:
             setattr(self, _SLOTS[attr], None)
 
@@ -1450,13 +1466,17 @@ class Workstation:
         building one."""
         return getattr(self, _SLOTS[attr])
 
+    # The router keys whose layers join the table at their first use.
+    FIRST_USE_LAYERS = ("paint", "theme_config", "code", "cards", TASKS)
+
     def layer_of(self, key):
-        """The content layer for router key `key`, None for none. The paint and
-        theme surfaces join the table at their first use; a declared system
+        """The content layer for router key `key`, None for none. The paint,
+        theme, Code and Config surfaces and the task manager join the table
+        at their first use; a declared system
         app joins it when it is built (`Spine.built`), so an app that never
         ran has none to draw, route to or close."""
         layer = self._content_layers.get(key)
-        if layer is None and key in ("paint", "theme_config"):
+        if layer is None and key in self.FIRST_USE_LAYERS:
             layer = self._content_layers[key] = getattr(self, key + "_layer")
         return layer
 
@@ -1895,16 +1915,12 @@ class Workstation:
         self.launcher.set_layout(self.layout)
         self.relayout_code()             # editor layouts reflow too (#39 step 2)
         # The step-3 responsive editors (#39): each converted layer owns its layout;
-        # an editor surface not built yet takes the live one when it is, and
-        # cards_layer is guarded because relayout is first called before
-        # _build_layers registers it.
-        for _lyr in ("block_ui", "paint_layer", "map_ui", "scene_ui", "music_ui"):
+        # an editor surface not built yet takes the live one when it is.
+        for _lyr in ("block_ui", "paint_layer", "map_ui", "scene_ui", "music_ui",
+                     "cards_layer"):
             _obj = self.built(_lyr)
             if _obj is not None:
                 _obj.relayout(w, h, fs, cs)
-        _obj = getattr(self, "cards_layer", None)
-        if _obj is not None:
-            _obj.relayout(w, h, fs, cs)
         for _app in getattr(self, "app_layers", ()):   # registered system apps
             _relay = getattr(_app, "relayout", None)
             if _relay is not None:
@@ -2844,7 +2860,9 @@ class Workstation:
         self.run.fat_cart = cart
         self.cart = cart
         self.run.project.config = dict(self.cart["cfg"])
-        self.cards_layer.reset()      # no file list or dialog carried to the new cart
+        cards = self._cards_layer
+        if cards is not None:
+            cards.reset()             # no file list or dialog carried to the new cart
         self.editor = None
         self.code_file = None         # a new cart opens on ITS main file, never on
                                       # the name the last one was left showing
@@ -2973,7 +2991,8 @@ class Workstation:
         for app in self.app_layers:
             self.leave_surface(app.id)
         self.leave_surface(self.settings_layer.id)
-        self.leave_surface(self.tasks_layer.id)
+        if self._tasks_layer is not None:
+            self.leave_surface(self.TASKS)
         self.leave_surface("desktop")
         ed = self._editor_app
         if ed is not None and (self.text.editing_theme or ed.project is self.run.project):
@@ -3844,8 +3863,9 @@ class Workstation:
                     app.idle_step()
                     break
             else:
-                if self.cards_layer.view_owed:
-                    self.cards_layer.idle_step()
+                cards = self._cards_layer
+                if cards is not None and cards.view_owed:
+                    cards.idle_step()
                 elif self.settings_layer.view_owed:
                     self.settings_layer.idle_step()
         except Exception as exc:  # noqa: BLE001 -- a picture never ends a session

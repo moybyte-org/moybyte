@@ -737,14 +737,14 @@ def test_nothing_published_on_a_cable_board_is_not_up_to_date(tmp_path, monkeypa
 def test_about_says_a_cable_board_updates_by_cable(tmp_path, monkeypatch):
     """Settings' About and the system menu's About card show the running
     version and, on a board with one app slot, that it updates by cable."""
-    import about_ui
+    import settings_layer
     _ota, _board, _link, ws = _cable_ws(tmp_path, monkeypatch)
     rows = dict(ws.settings_layer._read_about())
     assert rows["Version"].startswith("0.8")
     assert rows["Updates"] == "By cable"
-    assert about_ui.update_words(ws.updater, None) == "Updates by cable"
-    assert about_ui.update_words(ws.updater, "0.9") == "0.9 is out, by cable"
+    assert settings_layer.update_words(ws.updater, None) == "Updates by cable"
+    assert settings_layer.update_words(ws.updater, "0.9") == "0.9 is out, by cable"
     _ota2, board2 = _zero()
     remote = update_link.RemoteUpdater(board2.status(), log=lambda *a: None)
     assert remote.site() is None
-    assert about_ui.update_words(remote, None) == "Up to date"
+    assert settings_layer.update_words(remote, None) == "Up to date"

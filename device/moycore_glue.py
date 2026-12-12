@@ -1093,8 +1093,8 @@ class CartFrame:
     scratch -- the copy shown again when the cart does not replace the frame.
     Anything that must draw over the frame first `settle`s it into the
     canvas, the same bytes the blit would have written; the binding does the
-    same itself before the cart's next hook. The scratch is taken at the
-    first present and freed when the run closes, once nothing still reads
+    same itself before the cart's next hook. The scratch is taken before
+    the run starts and freed when the run closes, once nothing still reads
     it."""
 
     # What moy_fold copies of the game canvas over a frame: MOY_FOLD_MAX_PATCHES
@@ -1199,13 +1199,15 @@ class CartFrame:
 
     def scratch(self, n):
         """At least `n` bytes of DMA-reachable PSRAM for the frame's
-        snapshot, or None when there are none to be had."""
+        snapshot, or None when there are none to be had: a high buffer
+        (moy_glass's), made before the run (WasmRun), so the run's blocks are
+        cut right below it."""
         s = self._scratch
         if s is not None and len(s) >= n:
             return s
         self._free()
         try:
-            b = _glass.buf(n, _glass.ROLE_SCRATCH)
+            b = _glass.buf(n, _glass.ROLE_SCRATCH, 0, True)
         except MemoryError:
             return None
         if b.origin == _glass.ORIGIN_HEAP:
@@ -1228,6 +1230,10 @@ class CartFrame:
             if fn is not None:
                 fn()
         _moycore.frame_settle()
+        self._free()
+
+    def drop(self):
+        """The run never started: the scratch nothing has read goes."""
         self._free()
 
     def _free(self):
@@ -1364,6 +1370,14 @@ class WasmRun(MoycoreRun):
                                       swapped, unsigned_ok, interp, joined, ring,
                                       app, lay, exts)
 
+        # The frame's scratch is made before the run, at the high end of the
+        # free space, so the run's blocks are cut right below it (moy_kmem.h,
+        # THE HIGH END) and the run's end gives both back in one piece.
+        sc = getattr(ws, "sys_canvas", None)
+        frame = None
+        if getattr(sc, "presents_frames", False):
+            frame = CartFrame(canvas.w, canvas.h)
+            sc.frame_scratch(frame, canvas.w, canvas.h)
         try:
             put_wasm_media(ns, exts, _moycore.image_put, _moycore.scene_put)
             if has_module:
@@ -1390,10 +1404,14 @@ class WasmRun(MoycoreRun):
                 err = _open(path + "/" + main, None, True)
         except BaseException:
             _moycore.close()
+            if frame is not None:
+                frame.drop()
             raise
         if err:
             try:
                 _moycore.close()
+                if frame is not None:
+                    frame.drop()
             finally:
                 raise RuntimeError(err)
         self._view = None
@@ -1406,12 +1424,10 @@ class WasmRun(MoycoreRun):
         # canvas can show them that way -- blit565's on every such board,
         # blit's where it can also resolve a palette; everywhere else the
         # blit writes the canvas as it always has.
-        self.frame = None
-        sc = getattr(ws, "sys_canvas", None)
+        self.frame = frame
         self._palette = bool(getattr(sc, "presents_palette_frames", True))
-        if getattr(sc, "presents_frames", False):
-            self.frame = CartFrame(canvas.w, canvas.h)
-            ws.run.cart_frame = self.frame
+        if frame is not None:
+            ws.run.cart_frame = frame
             _moycore.take_frames(True, self._palette)
 
     def mute(self, on):

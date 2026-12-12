@@ -84,9 +84,12 @@ ALLOWANCE = {
     # password starts the SSH server, which keeps its globals parked
     # (native/moy_ssh/README.md, Memory) -- 45 KiB PSRAM, the largest block
     # 60 -> 31 KiB, once; the cover cache swings the end 49 KiB (f07a0551, 679795b2).
+    # The gc heap from #112's first-use modules on: the boot's live heap fits
+    # the first 1 MiB area, so the session's first app grows the one 512 KiB
+    # area the boot grew before, as on the T-Deck and the CoreS3.
     "guition_s3": {"before": "a159c90d",
                    "heap sram free": -16.15, "heap sram largest": -33.0,
-                   PSRAM: -756.77, "heap gc held": 0.25,
+                   PSRAM: -756.77, "heap gc held": 512.0,
                    "sram radio": 3.35, "sram display": 0.0, "sram vm": 0.0,
                    "sram kernel": 0.68, "sram system": 0.0, "sram unnamed": 12.18},
     # 9a0df269 to 0732ac1c. The largest block from 960824bf on: the NimBLE

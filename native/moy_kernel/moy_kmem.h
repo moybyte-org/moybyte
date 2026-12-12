@@ -88,10 +88,14 @@ uint32_t moy_kmem_sram_hold(uint32_t n);
 // first (moy_kmem_high_hold; NULL: none taken), so those blocks are cut from
 // that block's high end. Once they are made, moy_kmem_high_cap gives the
 // hold back and takes what is left above them (NULL: nothing), which the run
-// gives back through moy_kmem_high_release as it ends, with its blocks.
+// gives back through moy_kmem_high_release as it ends, with its blocks; a
+// hold the run never capped goes back through moy_kmem_high_release too.
 void *moy_kmem_high_hold(size_t n);
 void *moy_kmem_high_cap(void *hold, size_t n);
 void moy_kmem_high_release(void *cap);
+// The last run's window, [lo, hi): the free space its blocks and its cap were
+// cut from (0, 0: no run has taken a hold).
+void moy_kmem_high_window(uintptr_t *lo, uintptr_t *hi);
 #else
 static inline void *moy_kmem_high_hold(size_t n) {
     (void)n;

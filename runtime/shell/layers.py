@@ -86,7 +86,8 @@ class Layer:
     its own since it drew, and draws again), `ON_WALLPAPER` (it shows the
     live wallpaper behind it, whose animation keeps frames coming), `BAR`
     (the strip the bar's keys walk while a registered app is on top: the
-    host's "app" strip, its own, or None for none), `leave` (its own way
+    host's "app" strip, its own, or None for none), `TITLE_BAR` (on the
+    desk its bar is its window's title strip, lent no band), `leave` (its own way
     back past its first page, else the host's) and `blur` (the keys went
     to another surface)."""
 
@@ -96,6 +97,7 @@ class Layer:
     ESC_LEAVES = True
     KEYS_IDLE = False
     ON_WALLPAPER = False
+    TITLE_BAR = False
     OWN_QE = False
     BAR = "app"
 

@@ -266,9 +266,20 @@ void moy_kfree(void *p) {
 // the run's end gives back with the cap in one piece. A heap whose largest
 // block has no such room, or a board with no PSRAM, takes no hold, and the
 // run is made the plain way.
+//
+// The cap is a chain, each piece's first word the next's address. A piece
+// TLSF can serve from the free block is its size class's start, up to a
+// thirty-second short of it, and a tail left free at the window's top was
+// the smallest free block there was: a service's Lua threads, made while
+// Doom ran, were cut from it, outlived the run, and parted the window's top
+// from the rest (the `heapwalk run` trace, 2026-12-12). So the cap takes
+// piece after piece until no free block of HIGH_TAIL bytes is left in the
+// window.
 #define HIGH_MARGIN(n) ((n) / 16u + 64u * 1024u)
 #define HIGH_MIN (256u * 1024u)
 #define HIGH_CAPS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+#define HIGH_TAIL 16u
+#define HIGH_PIECES 8
 
 void *moy_kmem_high_hold(size_t n) {
     #ifdef MOY_HAS_PSRAM
@@ -276,7 +287,11 @@ void *moy_kmem_high_hold(size_t n) {
     if (n == 0u || largest < n + HIGH_MARGIN(n) + HIGH_MIN) {
         return NULL;
     }
-    return heap_caps_malloc(largest - n - HIGH_MARGIN(n), HIGH_CAPS);
+    void **hold = heap_caps_malloc(largest - n - HIGH_MARGIN(n), HIGH_CAPS);
+    if (hold != NULL) {
+        *hold = NULL;           // a chain of one: moy_kmem_high_release gives it back
+    }
+    return hold;
     #else
     (void)n;
     return NULL;
@@ -303,33 +318,59 @@ static bool high_rest(walker_heap_into_t heap, walker_block_info_t b, void *user
 }
 
 // What TLSF serves from a free block of `size` bytes: its size class's
-// start (tlsf_fit_size), a thirty-second step below a power of two.
+// start (tlsf_fit_size), a thirty-second step below a power of two, a word
+// for a small block.
 static size_t high_fit(size_t size) {
     size_t step = ((size_t)1u << (31 - __builtin_clz((unsigned)size))) / 32u;
+    if (step < 4u) {
+        step = 4u;              // a small block's classes: its word-aligned sizes
+    }
     return size & ~(step - 1u);
 }
+
+// The last run's window, [lo, hi): what `heapwalk run` walks.
+static uintptr_t s_high_lo, s_high_hi;
 #endif
+
+void moy_kmem_high_window(uintptr_t *lo, uintptr_t *hi) {
+    #ifdef MOY_HAS_PSRAM
+    *lo = s_high_lo;
+    *hi = s_high_hi;
+    #else
+    *lo = *hi = 0u;
+    #endif
+}
 
 void *moy_kmem_high_cap(void *hold, size_t n) {
     #ifdef MOY_HAS_PSRAM
     if (hold == NULL) {
         return NULL;
     }
-    high_rest_t r = {0};
-    r.lo = (uintptr_t)hold + heap_caps_get_allocated_size(hold);
-    r.hi = r.lo + n + HIGH_MARGIN(n);
-    heap_caps_walk(MALLOC_CAP_SPIRAM, high_rest, &r);
-    void *cap = NULL;
-    if (r.at != 0u && r.size >= 1024u) {
-        cap = heap_caps_malloc(high_fit(r.size), HIGH_CAPS);
+    uintptr_t lo = (uintptr_t)hold + heap_caps_get_allocated_size(hold);
+    uintptr_t hi = lo + n + HIGH_MARGIN(n);
+    s_high_lo = lo;
+    s_high_hi = hi;
+    void *caps = NULL;
+    for (int k = 0; k < HIGH_PIECES; k++) {
+        high_rest_t r = {lo, hi, 0u, 0u};
+        heap_caps_walk(MALLOC_CAP_SPIRAM, high_rest, &r);
+        if (r.at == 0u || r.size < HIGH_TAIL) {
+            break;
+        }
+        void *cap = heap_caps_malloc(high_fit(r.size), HIGH_CAPS);
         // Another block of that class may have served it: no cap there.
-        if (cap != NULL && ((uintptr_t)cap < r.lo || (uintptr_t)cap >= r.hi)) {
+        if (cap != NULL && ((uintptr_t)cap < lo || (uintptr_t)cap >= hi)) {
             heap_caps_free(cap);
             cap = NULL;
         }
+        if (cap == NULL) {
+            break;
+        }
+        *(void **)cap = caps;
+        caps = cap;
     }
     heap_caps_free(hold);
-    return cap;
+    return caps;
     #else
     (void)hold;
     (void)n;
@@ -337,8 +378,12 @@ void *moy_kmem_high_cap(void *hold, size_t n) {
     #endif
 }
 
-void moy_kmem_high_release(void *hold) {
-    heap_caps_free(hold);
+void moy_kmem_high_release(void *cap) {
+    while (cap != NULL) {
+        void *next = *(void **)cap;
+        heap_caps_free(cap);
+        cap = next;
+    }
 }
 
 #define SRAM_DMA_CAPS (MOY_KMEM_SRAM_CAPS | MALLOC_CAP_DMA)

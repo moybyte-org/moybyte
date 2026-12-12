@@ -12,6 +12,12 @@ set(SDKCONFIG_DEFAULTS
     ${MICROPY_BOARD_DIR}/sdkconfig.board
 )
 
+# A debug image's extra fragment (native/moy_kernel/sdkconfig.heaptrace) when
+# the build names one; moybyte_sdkconfig_guard stamps it.
+if(NOT "$ENV{MOYBYTE_SDKCONFIG_EXTRA}" STREQUAL "")
+    list(APPEND SDKCONFIG_DEFAULTS $ENV{MOYBYTE_SDKCONFIG_EXTRA})
+endif()
+
 # The GSL3680's firmware, which the kernel's touch driver uploads
 # (MOY_INPUT_TOUCH_FW in mpconfigboard.h).
 list(APPEND MICROPY_SOURCE_BOARD ${MICROPY_BOARD_DIR}/gsl_fw_jc8012.c)

@@ -1249,7 +1249,13 @@ moybyte_sdkconfig_guard() {
   local build_dir stamp want
   build_dir="$(dirname "${gen}")"
   stamp="${build_dir}/.moybyte-sdkconfig-stamp"
-  want="$( { cat "${fragment}" "${cmake}"; echo "MPY_TAG=${MPY_TAG}"; } \
+  # A debug image's extra fragment (MOYBYTE_SDKCONFIG_EXTRA, read by every
+  # mpconfigboard.cmake) is stamped too, so a build with or without it
+  # regenerates the config the other left.
+  local extra="${MOYBYTE_SDKCONFIG_EXTRA:-}"
+  [ -z "${extra}" ] || [ -f "${extra}" ] || { echo "!! MOYBYTE_SDKCONFIG_EXTRA: no ${extra}" >&2; exit 1; }
+  want="$( { cat "${fragment}" "${cmake}"; echo "MPY_TAG=${MPY_TAG}"
+             [ -z "${extra}" ] || { echo "EXTRA=${extra}"; cat "${extra}"; }; } \
            | md5sum | cut -d' ' -f1)"
 
   if [ -f "${gen}" ]; then

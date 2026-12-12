@@ -2,7 +2,7 @@
 // as the module `moy_glass`, the same names the host's ctypes
 // binding (runtime/host/glass_binding.py) gives CPython.
 //
-//   buf(nbytes, role, owner=0) -> Buf     a BUF row and its bytes
+//   buf(nbytes, role, owner=0, high=False) -> Buf   a BUF row and its bytes
 //   Canvas(w, h, caps=0, owner=0)         a CANVAS row
 //   owner(tag, cls=CLASS_CART) -> h       an OWNER row
 //   reclaim(owner, roles=0), owner_end(owner)
@@ -163,6 +163,8 @@ static void buf_gone(glass_buf_obj_t *b) {
     b->h = 0u;
     neuter(b->view);
     b->heap = MP_OBJ_NULL;
+    moy_kmem_high_release(b->cap);
+    b->cap = NULL;
 }
 
 static void buf_hold(glass_buf_obj_t *b, uint32_t h) {
@@ -187,10 +189,13 @@ static void bufs_sweep(void) {
 
 static void buf_drop(glass_buf_obj_t *b) {
     uint32_t h = b->h;
+    void *cap = b->cap;
+    b->cap = NULL;              // given back after the bytes, which it sits above
     buf_gone(b);
     if (h != 0u) {
         moy_buf_release(h);
     }
+    moy_kmem_high_release(cap);
 }
 
 static mp_obj_t buf_release(mp_obj_t self_in) {
@@ -251,25 +256,39 @@ static MP_DEFINE_CONST_OBJ_TYPE(
     attr, buf_attr
     );
 
-// buf(nbytes, role, owner=0) -> Buf.
+// buf(nbytes, role, owner=0, high=False) -> Buf. A HIGH buffer lives beside
+// a run made from PSRAM's high end and goes with it (a compiled cart's frame
+// scratch): its bytes are cut from the high end of the largest free block and
+// capped above until it is released (moy_kmem.h, THE HIGH END), so its end
+// gives them back to the free space below them whole; the plain way where
+// that block has no such room.
 mp_obj_t glass_buf(size_t n_args, const mp_obj_t *a) {
     ready();
     mp_int_t n = mp_obj_get_int(a[0]);
     mp_int_t role = mp_obj_get_int(a[1]);
     uint32_t owner = n_args > 2 ? h_arg(a[2]) : 0u;
+    bool high = n_args > 3 && mp_obj_is_true(a[3]);
     if (n <= 0) {
         mp_raise_ValueError(MP_ERROR_TEXT("size must be positive"));
     }
     uint32_t h;
+    void *hold = high ? moy_kmem_high_hold((size_t)n) : NULL;
     int rc = moy_buf_new(&h, (size_t)n, (uint8_t)role, owner);
     if (rc == MOY_GLASS_FULL) {
         gc_collect();           // a dead Buf's finaliser gives its row back
         rc = moy_buf_new(&h, (size_t)n, (uint8_t)role, owner);
     }
+    if (rc != MOY_GLASS_OK && hold != NULL) {
+        moy_kmem_high_release(hold);    // the plain way, with every byte free
+        hold = NULL;
+        rc = moy_buf_new(&h, (size_t)n, (uint8_t)role, owner);
+    }
+    void *cap = hold != NULL ? moy_kmem_high_cap(hold, (size_t)n) : NULL;
     glass_buf_obj_t *b = mp_obj_malloc_with_finaliser(glass_buf_obj_t, &glass_buf_type);
     b->h = 0u;
     b->view = MP_OBJ_NULL;
     b->heap = MP_OBJ_NULL;
+    b->cap = cap;
     if (rc == MOY_GLASS_OK) {
         moy_buf_row_t *r;
         moy_buf_get(h, &r);
@@ -303,7 +322,7 @@ mp_obj_t glass_buf(size_t n_args, const mp_obj_t *a) {
     b->view = MP_OBJ_FROM_PTR(v);
     return MP_OBJ_FROM_PTR(b);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(glass_buf_obj, 2, 3, glass_buf);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(glass_buf_obj, 2, 4, glass_buf);
 
 // -- owners and rows ------------------------------------------------------------
 

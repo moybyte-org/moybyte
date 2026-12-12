@@ -175,6 +175,11 @@ void moy_kernel_heaps(const char *tag, const char *when, const char *extra);
 void moy_kernel_heapwalk(const char *tag);
 void moy_kernel_heapwalk_int(const char *tag);
 void moy_kernel_heapwalk_at_stop(bool on, bool all);
+// The last compiled run's window and a margin round it, every used block;
+// false: no run has taken a window.
+bool moy_kernel_heapwalk_run(const char *tag);
+// Start THE TRACE (moy_kernel.c): 1 started, 0 refused, -1 not in this image.
+int moy_kernel_heapwalk_trace(void);
 
 // THE START'S STAMPS (docs/history/kernel_cartpath_2026-10.md section 5.5): ms after
 // the app's start (esp_timer's clock; moy_kernel_app_ms is the boot before it)

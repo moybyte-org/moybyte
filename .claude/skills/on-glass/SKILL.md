@@ -65,6 +65,7 @@ tools/board.py tdeck mem                      # python heap, internal SRAM, PSRA
 tools/board.py tdeck psram                    # the kernel allocator's PSRAM blocks of 2 KB and up, by the function that asked
 tools/board.py p4 sh "cd /proc" "ls" "pkg update"   # lines in the C shell's serial session
 tools/board.py tdeck tail 3 --send heapcaps --grep HEAPCAPS  # every heap's total/free/largest/low-water, one line
+tools/board.py tdeck tail 4 --send "heapwalk run"         # every block left in the last compiled run's window (THE TRACE in moy_kernel.c: who made each)
 tools/board.py tdeck tap 160 120              # swipe X0 Y0 X1 Y1 [FRAMES] / open settings
 tools/board.py p4 touches 30                  # each contact's sizes while a person presses (palm bounds)
 tools/board.py tdeck tail 10 --send "diag 1" --grep PERF
