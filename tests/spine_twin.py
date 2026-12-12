@@ -422,6 +422,7 @@ class Settings:
         self._save = save
         self._dirty = 0
         self._gen = 0
+        self._stamp = {}
 
     def load(self, text):
         """Replace every row with the object `text` holds; ValueError when it
@@ -446,6 +447,7 @@ class Settings:
         self._text = rows
         self._dirty = 0
         self._gen = (self._gen + 1) & 0x3fffffff
+        self._stamp = dict.fromkeys(keys, self._gen)
 
     def get(self, key, default=None):
         """The value of `key`'s row, decoded afresh, or `default` when the key
@@ -463,13 +465,17 @@ class Settings:
         self.set_text(key, json.dumps(value), persist)
 
     def set_text(self, key, text, persist=True):
-        """`set` for a value that is already JSON text, kept as written."""
+        """`set` for a value that is already JSON text, kept as written: a
+        str, or its UTF-8 bytes (a bytearray a caller edits in place)."""
+        if isinstance(text, (bytes, bytearray)):
+            text = bytes(text).decode()
         _value(text)
         if _key(key) not in self._text:
             self._keys.append(key)
         self._text[key] = text
         self._dirty += 1
         self._gen = (self._gen + 1) & 0x3fffffff
+        self._stamp[key] = self._gen
         if persist:
             self.flush()
 
@@ -479,6 +485,7 @@ class Settings:
         if _key(key) not in self._text:
             return False
         del self._text[key]
+        del self._stamp[key]
         self._keys.remove(key)
         self._dirty += 1
         self._gen = (self._gen + 1) & 0x3fffffff
@@ -494,6 +501,12 @@ class Settings:
         """The changes since the store was made -- each set, delete and
         load one, written or not -- wrapping at 30 bits."""
         return self._gen
+
+    def stamp(self, key):
+        """The gen `key`'s row was last written at (a set, or the load that
+        read it), 0 for no row: a reader keyed on one row compares this, and
+        another row's write leaves it."""
+        return self._stamp.get(_key(key), 0)
 
     def flush(self):
         """Write the rows when the store is dirty: True when it is clean

@@ -1063,12 +1063,29 @@ static mp_obj_t settings_gen(mp_obj_t self) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(settings_gen_obj, settings_gen);
 
+// The gen `key`'s row was last written at (moy_settings_stamp), 0 for none, a small int.
+static mp_obj_t settings_stamp(mp_obj_t self, mp_obj_t key) {
+    size_t kn;
+    const char *k = settings_key(key, &kn);
+    return MP_OBJ_NEW_SMALL_INT((mp_int_t)(moy_settings_stamp(settings_of(self), k, kn) & 0x3fffffffu));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(settings_stamp_obj, settings_stamp);
+
 // `text` as `key`'s row, kept as written: the text is checked before the key,
 // as the Python twin does.
 static void settings_store(mp_obj_t self, mp_obj_t key, mp_obj_t text,
                            mp_obj_t persist) {
     size_t jn, kn;
-    const char *j = str_arg(text, &jn, MP_ERROR_TEXT("a settings value is JSON text"));
+    const char *j;
+    mp_buffer_info_t bi;
+    if (mp_obj_is_str(text)) {
+        j = mp_obj_str_get_data(text, &jn);
+    } else if (mp_get_buffer(text, &bi, MP_BUFFER_READ)) {
+        j = bi.buf;             // its UTF-8 bytes (a bytearray a caller edits in place)
+        jn = bi.len;
+    } else {
+        mp_raise_TypeError(MP_ERROR_TEXT("a settings value is JSON text"));
+    }
     if (moy_settings_validate(j, jn) != MOY_SETTINGS_OK) {
         raise_settings(MOY_SETTINGS_BADJSON);
     }
@@ -1180,6 +1197,7 @@ static const mp_rom_map_elem_t settings_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_delete), MP_ROM_PTR(&settings_delete_obj) },
     { MP_ROM_QSTR(MP_QSTR_dirty), MP_ROM_PTR(&settings_dirty_obj) },
     { MP_ROM_QSTR(MP_QSTR_gen), MP_ROM_PTR(&settings_gen_obj) },
+    { MP_ROM_QSTR(MP_QSTR_stamp), MP_ROM_PTR(&settings_stamp_obj) },
     { MP_ROM_QSTR(MP_QSTR_flush), MP_ROM_PTR(&settings_flush_obj) },
     { MP_ROM_QSTR(MP_QSTR_keys), MP_ROM_PTR(&settings_keys_obj) },
     { MP_ROM_QSTR(MP_QSTR_dump), MP_ROM_PTR(&settings_dump_obj) },

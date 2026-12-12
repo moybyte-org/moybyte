@@ -160,10 +160,11 @@ def launched(tmp_path_factory, once):
 # What each launch may allocate, in bytes: what it allocates today (#81),
 # rounded up. A Lua cart's scripts stay in its folder (its run reads them as
 # it parses), so a Lua launch is its run's begin, its namespace and the
-# `plays` row's text (`note_recent`); a Lua app's adds the responsive probe,
+# recents (`note_recent`: the `desk_mru` row's text and the one play record
+# it edits into the `plays` row's); a Lua app's adds the responsive probe,
 # a buffer of a few hundred bytes whatever its script's size; a compiled
 # cart's is its run's begin.
-CEILING = {"Brick Siege Lua": 24 << 10, "Mesh Probe": 23 << 10, "Frame Probe": 28 << 10}
+CEILING = {"Brick Siege Lua": 20 << 10, "Mesh Probe": 21 << 10, "Frame Probe": 25 << 10}
 
 
 @pytest.mark.parametrize("title", sorted(CEILING))
