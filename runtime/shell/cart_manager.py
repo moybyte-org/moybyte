@@ -283,14 +283,16 @@ class CartManager:
 
     def rehydrate(self, cart):
         """Load a slimmed cart's full payloads back from the store IN PLACE (the
-        launcher/picker hold the same dict, so every reference fattens at once).
+        launcher/picker hold the same dict, so every reference fattens at once),
+        lean: its sprites' text stays in its folder until the sheet is built
+        (moy_carts.load), which a run in C never asks for (moycore.sheet_file).
         No-op for fat/embedded carts; a failed load leaves the cart slim, which
         `_open_workspace` reads as NOT OPENABLE and refuses on the spot."""
         ws = self.ws
         if not cart.get("lazy") or ws.carts_store is None or not cart.get("path"):
             return cart
         try:
-            full = self.store.call(lambda: moy_catalogue.load(cart["h"]))
+            full = self.store.call(lambda: moy_catalogue.load(cart["h"], True))
         except Exception:  # noqa: BLE001 -- SD hiccup: stay slim, surface downstream
             full = None
         if full:
