@@ -211,6 +211,27 @@ def test_wants_layout_only_fires_on_a_top_level_def():
     assert not system_api.wants_layout(None)
 
 
+@pytest.mark.parametrize("pad", (0, 1, 1000, 1010, 1020, 1030, 2050))
+def test_a_lua_scripts_layout_is_found_in_its_folder_at_any_offset(tmp_path, pad):
+    """A Lua script the lean load left in its folder (its text None) is
+    probed there a piece at a time: a definition across two pieces is found,
+    one not at a line's start is not."""
+    import lua_ext
+    cart = {"path": str(tmp_path), "main": "main.lua", "src": None,
+            "src_after": [("more.lua", None)]}
+    head = "-" * pad + "\n" if pad else ""
+    for body, want in (("function _layout(w, h, fs)\nend\n", True),
+                       ("_layout = function(w, h, fs) end\n", True),
+                       ("_layout=function(w, h, fs) end\n", True),
+                       ("  function _layout(w, h, fs)\nend\n", False),
+                       ("-- function _layout(w, h, fs)\n", False)):
+        (tmp_path / "main.lua").write_text("x = 1\n")
+        (tmp_path / "more.lua").write_text(head + body)
+        assert lua_ext.wants_layout(cart) is want, (pad, body)
+    (tmp_path / "more.lua").unlink()
+    assert not lua_ext.wants_layout(cart)
+
+
 # ---------------------------------------------------------------------------
 # the shipped demo app
 # ---------------------------------------------------------------------------

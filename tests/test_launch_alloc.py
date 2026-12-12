@@ -31,18 +31,25 @@ LUA_APP = {"format": "moy-1", "title": "Mesh Probe", "id": "test.mesh_probe",
            "runtime": "lua", "main": "main.lua",
            "moybyte": {"type": "app", "permissions": ["graphics", "input"]}}
 
-LUA_APP_MAIN = """
-function _draw()
-  cls(1)
-  print("mesh", 4, 4, 7)
-end
-"""
+# An app's script of a few KB, as a real one's is: a table of rows and the
+# draw over them. It defines no `_layout`, so the launch's responsive probe
+# (lua_ext.wants_layout) reads it to its end.
+LUA_APP_MAIN = ("local ROWS = {\n"
+                + "".join('  {name = "node %03d", rssi = -%d, hops = %d, seen = "%02d:%02d"},\n'
+                          % (i, 40 + i % 60, i % 5, i % 24, i % 60) for i in range(80))
+                + "}\n\n"
+                "function _draw()\n"
+                "  cls(1)\n"
+                "  for i, r in ipairs(ROWS) do\n"
+                "    print(r.name .. \" \" .. r.rssi, 4, 4 + i * 8, 7)\n"
+                "  end\n"
+                "end\n")
 
 DRIVER = r'''
 PARTS = {}
 
 
-def _wrap(owner, name, key):
+def _wrap(owner, name, key, static=False):
     real = getattr(owner, name)
 
     def f(*a, **k):
@@ -51,7 +58,7 @@ def _wrap(owner, name, key):
             return real(*a, **k)
         finally:
             PARTS[key] = PARTS.get(key, 0) + gc.mem_alloc() - b
-    setattr(owner, name, f)
+    setattr(owner, name, staticmethod(f) if static else f)
 
 
 def _warm_rows(ws):
@@ -106,6 +113,7 @@ def launches(loop):
     _wrap(player, "make_system_api", "make_system_api")
     _wrap(player_face.AppFace, "bind", "face.bind")
     _wrap(player.Player, "start", "Player.start")
+    _wrap(player.Player, "_wants_layout", "_wants_layout", static=True)
     for name in ("_begin_run", "_prepare_world", "_grant_services",
                  "_build_namespace", "_start_runtime"):
         _wrap(player.Player, name, name)
@@ -152,8 +160,10 @@ def launched(tmp_path_factory, once):
 # What each launch may allocate, in bytes: what it allocates today (#81),
 # rounded up. A Lua cart's scripts stay in its folder (its run reads them as
 # it parses), so a Lua launch is its run's begin, its namespace and the
-# `plays` row's text (`note_recent`); a compiled cart's is its run's begin.
-CEILING = {"Brick Siege Lua": 24 << 10, "Mesh Probe": 24 << 10, "Frame Probe": 28 << 10}
+# `plays` row's text (`note_recent`); a Lua app's adds the responsive probe,
+# a buffer of a few hundred bytes whatever its script's size; a compiled
+# cart's is its run's begin.
+CEILING = {"Brick Siege Lua": 24 << 10, "Mesh Probe": 23 << 10, "Frame Probe": 28 << 10}
 
 
 @pytest.mark.parametrize("title", sorted(CEILING))
