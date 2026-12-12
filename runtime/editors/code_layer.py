@@ -500,7 +500,10 @@ class CodeLayer(Layer):
         if ed is None or check is None:
             self._clear_err()
             return
-        ok, msg = check(ws.cart, ed.text())
+        try:
+            ok, msg = check(ws.cart, ed.text())
+        except MemoryError:
+            return                       # the heap's: the mark stands until the next edit
         if ok:
             self._clear_err()
         else:

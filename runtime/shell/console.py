@@ -2017,6 +2017,23 @@ class Workstation:
         self.notices.notice("USB drive is on", "Turn it off in Settings first")
         return True
 
+    def with_room(self, fn):
+        """`fn()` where the Python heap may be short: a MemoryError gets back
+        what the WM keeps as caches in PSRAM (the fit check's release: the
+        home's retained frame, a dialog's held pages), one at a time, and
+        `fn` runs again, so the heap grows into the room they leave above
+        the C side's reserve (`MOYBYTE_GC_SPLIT_RESERVE`). The frame does
+        the same for an error it sees (`desktop_spine.console_frame`); this
+        is for work whose own handler would turn the error into a verdict,
+        such as a save. With nothing left to give back the error is `fn`'s.
+        `fn` runs again whole, so it is a compile or an atomic write."""
+        while True:
+            try:
+                return fn()
+            except MemoryError:
+                if not self.wm.release_cache():
+                    raise
+
     def open_settings(self):
         sid = self.settings_layer.id
         if self.wm.bring_forward(sid):

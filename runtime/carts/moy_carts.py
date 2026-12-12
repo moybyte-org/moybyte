@@ -609,10 +609,13 @@ SAVE_KEPT = "kept"        # source won't compile but was written ANYWAY (`force`
 def compile_check(src):
     """Return (ok, message). ok is True when `src` is valid Python; otherwise
     message is a short human-readable syntax-error string. Uses compile() (no
-    exec), which exists on both CPython and MicroPython."""
+    exec), which exists on both CPython and MicroPython. A MemoryError is the
+    heap's, not the source's, and is raised (`Workstation.with_room`)."""
     try:
         compile(src, "<cart>", "exec")
         return True, ""
+    except MemoryError:
+        raise
     except SyntaxError as exc:
         msg = getattr(exc, "msg", None) or str(exc)
         lineno = getattr(exc, "lineno", None)
@@ -757,13 +760,20 @@ def save_code(cart, src, force=False, name=None):
     the exit paths write regardless and get SAVE_KEPT plus the syntax message to
     badge with. The gate still refuses on every SOFT path -- the idle debounce
     and the PLAY gate -- so half-typed source is never published mid-typing and
-    a broken cart is never RUN; it surfaces at the next run as crash-to-code."""
+    a broken cart is never RUN; it surfaces at the next run as crash-to-code.
+    A gate the heap was too short for raises its MemoryError on a soft path
+    and writes, KEPT, on an exit."""
     if is_compiled(cart):
         # A compiled cart runs its module, which is rebuilt from `src/` on a
         # computer: a write here would be an edit Play never runs, and no
         # text write may ever replace the module.
         return SAVE_BAD_SYNTAX, "a compiled cart's code is rebuilt on a computer"
-    ok, msg = runtime_compile_check(cart, src)
+    try:
+        ok, msg = runtime_compile_check(cart, src)
+    except MemoryError as exc:
+        if not force:
+            raise                       # the caller's to make room for (compile_check)
+        ok, msg = False, str(exc)       # an exit writes what it cannot check
     if not ok and not force:
         return SAVE_BAD_SYNTAX, msg
     if name is None:
@@ -883,12 +893,15 @@ def save_blocks(cart, program):
     SAVE_BAD_SYNTAX with a message if the compiled source won't parse or the
     program is malformed (a BlockError) -- in which case NEITHER file is touched,
     so a corrupt edit can never truncate the cart or strand a broken main.py.
-    Writes blocks.json first then main.py; both are atomic."""
+    Writes blocks.json first then main.py; both are atomic. A MemoryError is
+    raised, as compile_check raises it."""
     if not is_python(cart):
         return SAVE_BAD_SYNTAX, "blocks make Python, and this cart is not Python"
     blocks = _import_blocks()
     try:
         src = blocks.compile_blocks(program)
+    except MemoryError:
+        raise                           # the heap's, not the program's (compile_check)
     except Exception as exc:            # noqa: BLE001 -- BlockError / bad tree
         return SAVE_BAD_SYNTAX, str(exc)
     ok, msg = compile_check(src)        # belt-and-braces: the emitted code must parse

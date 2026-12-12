@@ -563,7 +563,10 @@ class HistoryRouter:
             ed.dirty = False              # nothing persistable (embedded/non-SD) -> disarm
             return
         src = ed.text()
-        ok, _msg = ws.carts_store.runtime_compile_check(ws.cart, src)
+        try:
+            ok, _msg = ws.carts_store.runtime_compile_check(ws.cart, src)
+        except MemoryError:
+            ok = False                    # the heap's: the next idle window asks again
         if not ok:
             return                        # don't autosave/journal un-parseable source
         # quiet=True keeps the autosave invisible (spec Section 7): it suppresses
