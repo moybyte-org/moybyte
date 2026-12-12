@@ -858,12 +858,14 @@ def test_chrome_boots_the_console(zero, mirror, tmp_path):
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_the_console_signs_in_and_syncs_a_cart(zero, mirror, tmp_path):
     """Booted, the console pairs with the password, makes a cart through the
-    real UI, and after a reload (the board's pull) the shelf it pulled holds
+    real UI (+New, and Enter on the New picker's first row: the Python game),
+    and after a reload (the board's pull) the shelf it pulled holds
     it."""
     _needs_password(zero)
     steps = sign_in(zero) + [
         {"wait": 1500}, {"click": [117, 9]}, {"wait": 1500},
-        {"click": [160, 100]}, {"wait": 8000},
+        {"click": [160, 100]}, {"wait": 800},
+        {"key": "Enter"}, {"wait": 8000},
         {"js": "location.reload(), 1"},
         {"waitFor": "document.getElementById('s').textContent == 'live'", "timeout": 120000},
         {"js": "pzAsk(), 1"}, {"wait": 1000},
