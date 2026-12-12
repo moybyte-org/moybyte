@@ -679,17 +679,19 @@ def code_line(code=None):
     return "CODE " + " ".join("%s=%d" % (k, got[k]) for k in CODE_KEYS)
 
 
-def owners_line(moycore=None, moy_alloc=None):
+def owners_line(moycore=None, moy_alloc=None, covers=None):
     """The `OWNERS` line: what the heaps hold by tagged owner, in bytes.
 
-        OWNERS lua_sram=S lua_psram=P lua_svc=V buffers=B
+        OWNERS lua_sram=S lua_psram=P lua_svc=V buffers=B covers=C
 
     The cart's Lua heap, its internal and PSRAM bytes (`moycore.alloc_stats`:
     its PSRAM is the live bytes outside the pool plus the pool's chunks,
     which is what the VM holds), the bytes every app service's Lua state
     holds (`moycore.svc_budget`), and the buffers `moy_alloc`'s registry
-    holds. A figure this build cannot read is `-`."""
-    lua_s = lua_p = svc = buffers = None
+    holds, and of those the bytes the shelf's cover cache holds (`covers`,
+    `CoverCache.held`: a regenerable cache). A figure this build cannot read
+    is `-`."""
+    lua_s = lua_p = svc = buffers = cov = None
     stats = getattr(moycore, "alloc_stats", None)
     if stats is not None:
         s = stats()
@@ -700,8 +702,11 @@ def owners_line(moycore=None, moy_alloc=None):
     reg = getattr(moy_alloc, "stats", None)
     if reg is not None:
         buffers = reg()[1]
-    return "OWNERS lua_sram=%s lua_psram=%s lua_svc=%s buffers=%s" % (
-        _num(lua_s), _num(lua_p), _num(svc), _num(buffers))
+        held = getattr(covers, "held", None)
+        if held is not None:
+            cov = held()
+    return "OWNERS lua_sram=%s lua_psram=%s lua_svc=%s buffers=%s covers=%s" % (
+        _num(lua_s), _num(lua_p), _num(svc), _num(buffers), _num(cov))
 
 
 def _import(name):
@@ -2280,7 +2285,8 @@ class DevChannel:
             print(code_line(_import("moy_code")))
             return
         if cmd == "owners":
-            print(owners_line(_import("moycore"), _import("moy_alloc")))
+            print(owners_line(_import("moycore"), _import("moy_alloc"),
+                              getattr(ws, "covers", None)))
             return
         if cmd == "mem":
             import gc

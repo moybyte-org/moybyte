@@ -1725,9 +1725,15 @@ def test_the_owners_line_counts_the_lua_pool_and_the_registry():
     class Alloc:
         def stats(self):
             return (3, 12345)
+    class Covers:
+        def held(self):
+            return 2345
     assert owners_line(Moycore(), Alloc()) == \
-        "OWNERS lua_sram=1000 lua_psram=10000 lua_svc=4096 buffers=12345"
-    assert owners_line(None, None) == "OWNERS lua_sram=- lua_psram=- lua_svc=- buffers=-"
+        "OWNERS lua_sram=1000 lua_psram=10000 lua_svc=4096 buffers=12345 covers=-"
+    assert owners_line(Moycore(), Alloc(), Covers()) == \
+        "OWNERS lua_sram=1000 lua_psram=10000 lua_svc=4096 buffers=12345 covers=2345"
+    assert owners_line(None, None, Covers()) == \
+        "OWNERS lua_sram=- lua_psram=- lua_svc=- buffers=- covers=-"
 
 
 def test_code_and_owners_are_dev_channel_words(capsys):
