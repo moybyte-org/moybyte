@@ -98,6 +98,16 @@ class _PmemSaver:
             print("Moybyte pmem save failed:", _err_text(exc))
 
 
+def _has_clips(sounds):
+    """Whether a cart's bank (sounds.json as the load parsed it) names a clip
+    (SPEC.md 8.4), whose PCM the bank model carries."""
+    sfx = sounds.get("sfx") if isinstance(sounds, dict) else None
+    for s in sfx or ():
+        if isinstance(s, dict) and "clip" in s:
+            return True
+    return False
+
+
 class ProjectStore:
     """The open cart's live data, its builders and its commit_* verbs (see the
     module docstring). `Project` subclasses it and adds the op histories."""
@@ -299,19 +309,21 @@ class ProjectStore:
         run is heard, `InputPolicy.heard`) over the
         cart's sound bank (sounds.json), closing the run before it. A cart with
         no bank gets the friendly default so beep() and the Music editor still
-        work. On a console without `moy_audio` the session holds no handle and
+        work. The bank model is built when the Music editor asks the session
+        for it, but for a bank with clips, whose PCM it carries. On a console without `moy_audio` the session holds no handle and
         its verbs do nothing (runtime/run/audio_session.py)."""
         ws = self.ws
         data = self.cart.get("sounds") if self.cart else None
-        bank = AudioBank.from_dict(data) if data else AudioBank.default()
-        if data and self.cart.get("path"):
+        bank = None             # the session builds it when it is asked for
+        if data and self.cart.get("path") and _has_clips(data):
+            bank = AudioBank.from_dict(data)
             store = ws.carts_store
             bank.read_clips(lambda name: store.read_clip(self.cart, name))
         if ws.run.audio is not None:
             ws.run.audio.close()
         pol = getattr(ws, "input_policy", None)
         ws.run.audio = AudioSession(bank, ws.run.player.owner,
-                                    focus=pol is None or pol.heard())
+                                    focus=pol is None or pol.heard(), sounds=data)
 
     # -- the undo journal (Stage 7 of docs/history/shell_ux_technical_plan_v1.md) -------
     #

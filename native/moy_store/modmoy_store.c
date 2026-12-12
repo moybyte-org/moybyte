@@ -1050,7 +1050,8 @@ static int load_one(void *ctx, const moy_cart_t *c) {
 
 // load(path, lean=False): the cart whole, or None when it will not load;
 // lean, without its sprites' text (no "sprites" key), which the sheet reads
-// from the folder where it is built.
+// from the folder where it is built, and a Lua cart's scripts' texts None,
+// which its run reads out of the folder as it parses (moy_load.h).
 static mp_obj_t mod_load(size_t n_args, const mp_obj_t *args) {
     mp_obj_t path = args[0];
     cat_ctx_t c;
@@ -1061,7 +1062,7 @@ static mp_obj_t mod_load(size_t n_args, const mp_obj_t *args) {
     const char *p = path_arg(path);
     int rc = 0;
     GUARD_BEGIN
-    rc = moy_cat_load(p, load_one, cat_note, &c);
+    rc = moy_cat_load(p, c.lean, load_one, cat_note, &c);
     GUARD_END
     if (rc && rc != MOY_FS_NONE) {
         raise_rc(rc);

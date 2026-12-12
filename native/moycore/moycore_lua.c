@@ -1721,6 +1721,41 @@ int moycore_lua_exec_from(lua_Reader read, void *ud, const char *name, char *err
     return 0;
 }
 
+// moycore_lua_exec_file's reader: the folder's files, the piece the parser
+// holds, and how far into the script it has read.
+#define FILE_PIECE 4096u
+typedef struct {
+    struct moycore_files *s;
+    const char *file;
+    size_t fn;
+    uint32_t at;
+    char *piece;
+} file_chunk_t;
+
+static const char *file_piece(lua_State *L, void *ud, size_t *size)
+{
+    (void)L;
+    file_chunk_t *z = (file_chunk_t *)ud;
+    int32_t got = moycore_files_read(z->s, z->file, z->fn, z->at, (uint8_t *)z->piece, FILE_PIECE);
+    *size = got > 0 ? (size_t)got : 0;
+    z->at += (uint32_t)*size;
+    return *size ? z->piece : NULL;
+}
+
+int moycore_lua_exec_file(const char *dir, const char *file, const char *name, char *err, size_t n)
+{
+    file_chunk_t z = { NULL, file, strlen(file), 0, NULL };
+    if (RUN.pack == NULL) RUN.pack = moycore_files_open(dir, NULL, 0);
+    z.s = RUN.pack;
+    if (z.s == NULL || (z.piece = (char *)media_alloc(FILE_PIECE)) == NULL) {
+        put_err(err, n, "moycore: the cart's script does not read");
+        return -1;
+    }
+    int rc = moycore_lua_exec_from(file_piece, &z, name, err, n);
+    media_free(z.piece);
+    return rc;
+}
+
 int moycore_lua_exec_fixed(const char *chunk, size_t len, const void *rom, const char *name,
                            char *err, size_t n)
 {

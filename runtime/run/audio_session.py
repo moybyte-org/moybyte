@@ -66,12 +66,32 @@ def hush():
         na.hush()
 
 
+_DEFAULT = [None]   # the default bank's sounds.json text, made once
+
+
+def _bank_text(sounds):
+    """The sounds.json text the kernel reads for `sounds` (a cart's bank as
+    the load parsed it), the default bank's where it has none."""
+    if sounds:
+        return json.dumps(sounds)
+    t = _DEFAULT[0]
+    if t is None:
+        from audio import AudioBank
+        t = _DEFAULT[0] = json.dumps(AudioBank.default().to_dict())
+    return t
+
+
 class AudioSession:
     """One owner's session over `bank` (the AudioBank the Music editor edits in
-    place; a change of its `rev` reaches the kernel at the next verb)."""
+    place; a change of its `rev` reaches the kernel at the next verb). With
+    `bank` None the session plays `sounds` (a cart's sounds.json as the load
+    parsed it; None for the default bank) as the kernel reads the file, and
+    the bank model is built from them the first time it is asked for (the
+    Music editor's), so a run that never edits its sounds builds none."""
 
-    def __init__(self, bank, owner="cart", focus=True):
-        self.bank = bank
+    def __init__(self, bank, owner="cart", focus=True, sounds=None):
+        self._bank = bank
+        self._sounds = sounds
         self.owner = owner
         self.h = 0
         self._na = na = native()
@@ -96,8 +116,28 @@ class AudioSession:
             if listeners is not None:
                 listeners.append(self)
 
+    @property
+    def bank(self):
+        b = self._bank
+        if b is None:
+            from audio import AudioBank
+            s = self._sounds
+            b = self._bank = AudioBank.from_dict(s) if s else AudioBank.default()
+            self._sounds = None
+            self._pushed, self._rev = b, b.rev      # what the kernel holds
+            if self.h:
+                b.sessions.append(self)
+        return b
+
+    @bank.setter
+    def bank(self, b):
+        self._bank = b
+
     def _push(self):
-        b = self.bank
+        b = self._bank
+        if b is None:
+            self.ok = self._na.bank(self.h, _bank_text(self._sounds))
+            return
         self.ok = self._na.bank(self.h, json.dumps(b.to_dict()))
         self._pushed = b
         self._rev = b.rev
@@ -117,8 +157,8 @@ class AudioSession:
                 self._clips[name] = pcm
 
     def _sync(self):
-        b = self.bank
-        if self.h and (b is not self._pushed or b.rev != self._rev):
+        b = self._bank
+        if self.h and b is not None and (b is not self._pushed or b.rev != self._rev):
             try:
                 self._push()
             except ValueError:
@@ -129,8 +169,8 @@ class AudioSession:
         what plays goes on where it is, over `bank`'s sounds (`moy_aud_bank`
         carries the play). `bank` is the one this session played, as edited,
         or a copy of it."""
-        if bank is not self.bank:
-            old = getattr(self.bank, "sessions", None)
+        if bank is not self._bank:
+            old = getattr(self._bank, "sessions", None)
             if old is not None and self in old:
                 old.remove(self)
             new = getattr(bank, "sessions", None)
@@ -167,10 +207,14 @@ class AudioSession:
 
     def music(self, track, loop=True):
         if self.h:
-            m = self.bank.get_music(int(track))
-            if m is None:
-                return
-            lp = m.loop if loop is None else bool(loop)
+            # an absent track the kernel plays nothing of (moy_audio_music)
+            if loop is None:
+                m = self.bank.get_music(int(track))
+                if m is None:
+                    return
+                lp = m.loop
+            else:
+                lp = bool(loop)
             try:
                 self._sync()
                 self._na.music(self.h, int(track), 1 if lp else 0)
@@ -219,7 +263,7 @@ class AudioSession:
                 self._gone()
 
     def close(self):
-        listeners = getattr(self.bank, "sessions", None)
+        listeners = getattr(self._bank, "sessions", None)
         if listeners is not None and self in listeners:
             listeners.remove(self)
         if self.h:
