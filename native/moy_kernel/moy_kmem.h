@@ -57,17 +57,21 @@
 #define MOY_KMEM_SRAM_CAPS (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)
 #endif
 
-// One code site's internal SRAM from this allocator: `ra` the return address
+// One code site's internal SRAM (or large PSRAM blocks) from this allocator: `ra` the return address
 // of its call (0: blocks past the table's room), its bytes and blocks.
 typedef struct {
     uint32_t ra, bytes, blocks;
 } moy_kmem_site_t;
 
 #ifdef MOY_ON_BOARD
-// The internal SRAM moy_kalloc's blocks hold now, by the site that asked
-// (moy_kmem.c, THE SITES): up to `max` rows written, their count; -1 on a
-// board that keeps no table (no PSRAM).
-int moy_kmem_sites(moy_kmem_site_t *out, int max);
+// The internal SRAM moy_kalloc's blocks hold now (`psram` 0), or its PSRAM
+// blocks of 2 KB and up (`psram` 1), by the site that asked (moy_kmem.c, THE
+// SITES): up to `max` rows written, their count; -1 on a board that keeps no
+// table (no PSRAM).
+int moy_kmem_sites(moy_kmem_site_t *out, int max, int psram);
+// The return address of the call that made block `p`, 0 for one the table
+// does not hold.
+uint32_t moy_kmem_site_of(const void *p);
 void *moy_kalloc(size_t n, unsigned flags);
 void *moy_krealloc(void *p, size_t n, unsigned flags);
 void moy_kfree(void *p);
@@ -79,7 +83,31 @@ uint32_t moy_kmem_sram_free(void);
 // pieces of its largest free block (0: every piece given back); the bytes
 // held.
 uint32_t moy_kmem_sram_hold(uint32_t n);
+// THE HIGH END (moy_kmem.c): a run about to make `n` bytes of blocks it
+// holds only while it lives takes the low part of PSRAM's largest free block
+// first (moy_kmem_high_hold; NULL: none taken), so those blocks are cut from
+// that block's high end. Once they are made, moy_kmem_high_cap gives the
+// hold back and takes what is left above them (NULL: nothing), which the run
+// gives back through moy_kmem_high_release as it ends, with its blocks.
+void *moy_kmem_high_hold(size_t n);
+void *moy_kmem_high_cap(void *hold, size_t n);
+void moy_kmem_high_release(void *cap);
 #else
+static inline void *moy_kmem_high_hold(size_t n) {
+    (void)n;
+    return NULL;
+}
+
+static inline void *moy_kmem_high_cap(void *hold, size_t n) {
+    (void)hold;
+    (void)n;
+    return NULL;
+}
+
+static inline void moy_kmem_high_release(void *cap) {
+    (void)cap;
+}
+
 static inline void *moy_kalloc(size_t n, unsigned flags) {
     return (flags & MOY_KMEM_ZERO) ? calloc(1, n) : malloc(n);
 }

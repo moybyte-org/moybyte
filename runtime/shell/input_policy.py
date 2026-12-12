@@ -201,8 +201,9 @@ class InputPolicy:
         says, on a change (a new run's session is one) or `again`; a paused
         run is left to its pause, which holds the mix itself. A run that has
         ended is not heard: its session stays open for the Music editor's
-        bank, out of the mix, where the speaker's feeder would render it on
-        the VM's core at every frame (native/moy_audio/moy_aud_out.c)."""
+        bank while the Editor holds its project, out of the mix, where the
+        speaker's feeder would render it on the VM's core at every frame
+        (native/moy_audio/moy_aud_out.c), and closes at home (`Run.close_audio`)."""
         ws = self.ws
         run = ws.run
         au = run.audio

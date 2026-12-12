@@ -1293,6 +1293,13 @@ class MusicAppLayer(uitree_app.app_layer("jukebox", "Music", build)):
         if self.shown:
             self._damage.all()
 
+    def holds_work(self):
+        """Something plays or is chosen: the stream it shows goes on."""
+        return self.stream.what is not None
+
+    def release(self):
+        self.stream.on_change = None    # the next build's, at its make
+
     def close(self):
         self.shown = False
         super().close()

@@ -3669,6 +3669,9 @@ class Workstation:
             self._services_due = False
             self.boot_services()
             self.setup_if_due()
+        sp = self.spine
+        if sp.release_owed:
+            sp.release_closed()       # an app a route left, shown by nothing now
         sched = _scheduler.SCHED
         _NOTES.drain()                # what compiled programs posted on their own tasks
         self.notices.note_pressed()   # a press on the banner over a run in front
