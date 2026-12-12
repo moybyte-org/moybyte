@@ -942,12 +942,14 @@ int moy_app_prefs_set(moy_appabi_t *a, uint32_t g, const char *key, size_t n,
     }
     char k[MOY_APP_KEY_MAX + 1u];
     size_t kn = pref_key(row, key, n, k);
-    if (kn == 0u || moy_settings_validate(json, json_n) != MOY_SETTINGS_OK) {
+    if (kn == 0u) {
         return MOY_APP_BAD;
     }
     if (a->prefs == NULL) {
-        return MOY_APP_ABSENT;
+        return moy_settings_validate(json, json_n) == MOY_SETTINGS_OK ? MOY_APP_ABSENT
+                                                                       : MOY_APP_BAD;
     }
+    // the set validates the value: one scan of it, not two
     rc = moy_settings_set(a->prefs, k, kn, json, json_n);
     if (rc != MOY_SETTINGS_OK) {
         return rc == MOY_SETTINGS_NOMEM ? MOY_APP_NOMEM : MOY_APP_BAD;
