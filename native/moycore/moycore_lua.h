@@ -65,7 +65,7 @@ typedef struct moycore_run {
     int         nlay, caplay;
     void       *scenes;          // the .moyscene texts (moycore_scenes_t)
     struct moycore_files *files; // a Lua run's files (moycore_files.h), or NULL
-    struct moycore_files *pack;  // the folder its packed images are read from, or NULL
+    struct moycore_files *pack;  // its cart's folder, read: its packed images, its scripts' text
     uint32_t    owner;           // its OWNER row (moycore_lua_owner), or 0
     uint32_t    proc;            // its process row's handle (the binding's), or 0
     moycore_mb_t mb;             // an app run's `moybyte` table (moycore_lua_own)
@@ -146,6 +146,12 @@ int moycore_lua_call(const char *fn, const char *json, size_t len, char *err, si
 int moycore_lua_exec(const char *src, size_t len, const char *name, char *err, size_t n);
 // The same over a chunk whose text `read` hands Lua's parser a piece at a time.
 int moycore_lua_exec_from(lua_Reader read, void *ud, const char *name, char *err, size_t n);
+// The same over the cart's script `file` in its folder `dir`, read out of the
+// folder a piece at a time as the parser asks (moycore_files_read over the
+// run's `pack`, the folder's own files, never a written copy): the script's
+// text is never held whole.
+int moycore_lua_exec_file(const char *dir, const char *file, const char *name, char *err,
+                          size_t n);
 // A BINARY chunk the release signed, from an installed Lua extent
 // (native/moy_store/moy_code.h, moy_code_chunk): its image `rom` loaded
 // where the state holds it (every function whole where the image lies), else

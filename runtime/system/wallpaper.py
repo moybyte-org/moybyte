@@ -56,7 +56,7 @@ faults the board at every boot strikes out and the desk boots on the fill. A
 proven wallpaper (its source already healed on this firmware) arms for free --
 runtime/shell/crash_guard.py, "What it costs".
 """
-from crash_guard import proof as _guard_proof
+from crash_guard import cart_proof as _cart_proof
 from ui_draw import cart_text as _cart_text
 from widgets import Pmem, _Blit, _err_text
 from file_widgets import Bitmap, cover_indices
@@ -192,10 +192,15 @@ class _Hosted:
         run = type(ws.run)(canvas)    # a run of the shell's kind (procs.Run)
         run.project = project
         run.cart_start_ms = _ticks_ms()
-        pre = cart.get("src_before")
+        if rt == "lua":
+            # its scripts as a window run's are: a signed chunk in place, a
+            # text the load left in the folder read as it parses
+            import lua_code
+            pre, src, post = lua_code.run_chunks(cart, True)
+        else:
+            pre, src, post = cart.get("src_before"), cart.get("src"), cart.get("src_after")
         if pre:
             ns["_moy_pre"] = pre
-        post = cart.get("src_after")
         if post:
             ns["_moy_post"] = post
         back = ws.run
@@ -205,7 +210,7 @@ class _Hosted:
         try:
             _was = _cart_text(True)
             try:
-                h = make(ns, cart.get("src"))
+                h = make(ns, src)
                 if getattr(h, "init", None) is not None:
                     h.init()
                 if getattr(h, "frame", None) is not None:
@@ -670,9 +675,8 @@ class Wallpaper:
                     print("Moybyte wallpaper close:", _err_text(exc))
 
     def _proof(self, cart):
-        """What is about to run, for the crash guard: its source, with the
-        firmware build (`crash_guard.proof`)."""
-        return _guard_proof((cart.get("src") or "").encode())
+        """What is about to run, for the crash guard (`crash_guard.cart_proof`)."""
+        return _cart_proof(cart)
 
     def _painted(self, live):
         """A backdrop frame painted without raising -- the crash guard's heal
@@ -1292,7 +1296,8 @@ class Wallpaper:
             ws = self.ws
             try:
                 ws.carts.rehydrate(cart)
-                src = cart.get("src")
+                import moy_carts
+                src = moy_carts.source_text(cart)
             finally:
                 if cart is not ws.run.fat_cart:
                     ws.carts.reslim(cart)
