@@ -309,6 +309,22 @@ def _rss_kb():
 
 
 @pytest.fixture(autouse=True)
+def _lua_key_given_back():
+    """A tool's main arms web_pack's Lua key for its process
+    (`web_pack.sign_lua`), and a test that runs one would leave every later
+    pack in its worker signing: the key each copy held is put back."""
+    packs = [m for m in (sys.modules.get("web_pack"), sys.modules.get("tools.web_pack")) if m]
+    held = [(m, m.LUA_KEY) for m in packs]
+    yield
+    for m, key in held:
+        m.LUA_KEY = key
+    for name in ("web_pack", "tools.web_pack"):
+        m = sys.modules.get(name)
+        if m is not None and m not in packs:
+            m.LUA_KEY = None
+
+
+@pytest.fixture(autouse=True)
 def _memory_bounded():
     """A test leaves its process at most _GROWTH_MB larger than it found it."""
     before = _rss_kb()
