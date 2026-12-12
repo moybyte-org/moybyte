@@ -5,7 +5,8 @@
 #   Spine.exit           the taskbar app's X: back toward the launcher
 #   Spine.register_app   a system app into the registry
 #   Spine.built          a registered app, built at its first ask
-#   Spine.release_closed a built app nothing shows, back to its slot
+#   Spine.note_route     the route moved: owe a release where it shortened
+#   Spine.release_closed  a built app nothing shows, back to its slot
 #   Spine.open_app       the one app-launch dispatch
 #   Spine.wifi_hold      take a radio hold by tag (and pid)
 #   Spine.wifi_release   let a hold go
@@ -35,6 +36,11 @@ import moy_store_base as _store_base
 from app_slot import AppSlot
 import sys
 
+# Where the console is its process's one (MicroPython: a board, the browser),
+# a released app's modules leave `sys.modules` with it; a CPython process
+# holds many consoles at once (the host's tests), whose apps share them.
+DROP_MODULES = sys.implementation.name == "micropython"
+
 # The radio's holders: a process's tags, each held under its pid, and the
 # owner of the console's own (moy_lease.SHELL, the shell's pid).
 PROC_TAGS = ("cart", "http", "media", "native", "net")
@@ -56,7 +62,9 @@ class Spine:
     def __init__(self, ws):
         self.ws = ws
         self._slots = {}            # app id -> (its AppSlot, the modules its build imported)
-        self.release_owed = False   # a route moved: a built app may be shown by nothing
+        self._opened = set()        # the built apps `open_app` has opened since their build
+        self.release_owed = False   # a kind left the route: a built app may be shown by nothing
+        self.depth = 0              # the back-stack's depth at the route's last move
 
     # -- user apps: identity + the crash guard (#181 / #160) -----------------
 
@@ -459,31 +467,48 @@ class Spine:
         return made
 
     def release_closed(self):
-        """Every built app that nothing shows and nothing will come back to
-        -- off the back-stack, not parked, not the return an app jump noted,
-        holding no work (`Layer.holds_work`) -- is put back to its `AppSlot`:
+        """Every app `open_app` opened that nothing shows now and nothing
+        will come back to -- off the back-stack, not parked, not the return
+        an app jump noted, holding no work (`Layer.holds_work`) -- is put
+        back to its `AppSlot` (one built for a look and never opened stays):
         out of the router's table, `app_layers` and `ws.app`, and the modules
         its build imported out of `sys.modules` (each one no module left
         holds), their `uitree` declarations let go. Its next open builds it
-        again, as its first did. Run at the frame after a route moved
-        (`release_owed`), never inside a route's own verbs."""
+        again, as its first did. Run at the frame after the back-stack
+        grew shorter (`note_route`), never inside a route's own verbs."""
         self.release_owed = False
+        if not self._slots:
+            return
         ws = self.ws
         wm = ws.wm
-        keep = ws.returns.back()
-        for made in list(ws.app_layers):
+        keep = None
+        for made in ws.app_layers:      # (an unbuild swaps its row in place)
             k = made.id
             ent = self._slots.get(k)
-            if (ent is None or made is not ent[0].app or k == keep
+            if (ent is None or k not in self._opened or made is not ent[0].app
                     or wm.stack.has(k) or wm.is_parked(k) or made.holds_work()):
                 continue
-            self._unbuild(made, ent)
+            if keep is None:
+                keep = ws.returns.back() or ""
+            if k != keep:
+                self._unbuild(made, ent)
+
+    def note_route(self, stack):
+        """The route moved (the WM's `on_nav`): a kind can have left it only
+        where the back-stack is shorter than it was, and then the next frame
+        looks for an app to let go (`release_closed`). A window brought
+        forward or dragged moves nothing here."""
+        d = stack.depth()
+        if d < self.depth:
+            self.release_owed = True
+        self.depth = d
 
     def _unbuild(self, made, ent):
         ws = self.ws
         slot, mods = ent
         k = made.id
         del self._slots[k]
+        self._opened.discard(k)
         made.release()
         slot.app = None
         layers = ws.app_layers
@@ -494,7 +519,7 @@ class Spine:
         rc = getattr(ws.wm, "root_ctx", None)
         if rc is not None:
             rc.app_layouts.pop(k, None)
-        if not mods:
+        if not mods or not DROP_MODULES:
             return
         # A module some module outside them holds stays (a second import
         # would make a second copy of it); a package's own binding of its
@@ -614,6 +639,7 @@ class Spine:
             ws.leave_surface(ws.wm.top_kind())   # an app switch is an exit
         self.note_app_caller()        # a jump OUT of an app comes back to it
         ws.app_carts[app.id] = cart
+        self._opened.add(app.id)
         if not self._project_held():
             ws.run.project.cart = cart
         ws.search_typing = False     # #105: an app jump ends any in-progress search typing

@@ -2419,9 +2419,9 @@ declaration is what a boot reads: the console registers each app from it
 with the roles `needs` names (under `prefs_ns`, else its id) and constructs
 it when the app first runs, so a boot holds no app. Once nothing shows it
 (off the back-stack, not parked, not the return an app jump noted) and it
-holds no work, the frame after the route moved puts it back to its slot and
-takes the modules its build imported out of `sys.modules`
-(`Spine.release_closed`): its next open builds it again. It claims the identity
+holds no work, the frame after the back-stack shortened puts it back to its
+slot and, on a board and in the browser, takes the modules its build imported
+out of `sys.modules` (`Spine.release_closed`): its next open builds it again. It claims the identity
 cart by its title, the `marker` permission and its folder; its window title
 is `name`, else the cart's title; `min_size` is its resize floor; a
 `service` (`"module:Class"`) is built at boot over the app's context and

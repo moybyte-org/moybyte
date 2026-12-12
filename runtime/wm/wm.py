@@ -397,10 +397,10 @@ class FullscreenStackWM:
         """A real top-of-stack change happened: bump the content generation so the
         memoized layer stack (Stage 6c) rebuilds on the next access, and give
         back the bar strips of the kinds that left the stack; an app that
-        left it is let go at the next frame (`Spine.release_closed`)."""
+        left it is let go at the next frame (`Spine.note_route`)."""
         self.content_gen += 1
         self.ws.bar_layer.drop_left(self.stack)
-        self.ws.spine.release_owed = True
+        self.ws.spine.note_route(self.stack)
 
     def note_content_change(self):
         """Signal that the ACTIVE content layer changed WITHOUT a stack push/pop -- the
