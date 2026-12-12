@@ -116,11 +116,17 @@ static int g_has_wire;
 // A direct-colour frame (blit's palette, blit565): its words in the
 // console's byte order, held until a cls or the next blit, as the wasm
 // binding keeps it (moy_wasm.c's `kept`); the screen's pixels since then
-// are drawn over it, every other one UNDRAWN.
+// are drawn over it, every other one UNDRAWN. A blit565 frame nothing has
+// drawn over yet is owed (moy_wasm.c's `owed`): `g_owed` is the cart's own,
+// written into g_out at the present, which then holds it as the frame shown
+// (`g_shown`); only a verb drawing on the screen after it settles it into
+// g_direct, so a frame the cart blits whole goes from its memory to the
+// console in one pass.
 #define UNDRAWN 0xFFu
 static uint16_t *g_direct, *g_out;
 static int g_direct_on;
-
+static const uint16_t *g_owed;
+static int g_shown;
 static uint32_t u32_at(const uint8_t *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
@@ -245,9 +251,20 @@ static int same(const char *a, uint32_t an, const char *b, uint32_t bn) {
 
 // -- the drawing verbs ----------------------------------------------------------
 
+static void settle(void);
+static void direct_off(void);
+
+// The target a verb draws on, a frame the screen still owes it settled first.
+static moy_canvas *tgt(void) {
+    if (g_target == &g_screen) {
+        settle();
+    }
+    return g_target;
+}
+
 void moy_cls(int32_t c) {
     if (g_target == &g_screen) {
-        g_direct_on = 0;            // cls replaces the whole screen, a blit's frame too
+        direct_off();               // cls replaces the whole screen, a blit's frame too
     }
     r_cls(g_target, c);
 }
@@ -264,23 +281,23 @@ void moy_view(int32_t w, int32_t h) {
 
 int32_t moy_pix(int32_t x, int32_t y, int32_t c) {
     if (c >= 0) {
-        r_pix(g_target, x, y, c);
+        r_pix(tgt(), x, y, c);
         return 0;
     }
-    return moy_pget(g_target, x, y);
+    return moy_pget(tgt(), x, y);
 }
 
-void moy_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t c) { r_line(g_target, x0, y0, x1, y1, c); }
-void moy_rect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t c) { r_rect(g_target, x, y, w, h, c); }
-void moy_rectb(int32_t x, int32_t y, int32_t w, int32_t h, int32_t c) { r_rectb(g_target, x, y, w, h, c); }
-void moy_circ(int32_t cx, int32_t cy, int32_t r, int32_t c) { r_circ(g_target, cx, cy, r, c); }
-void moy_circb(int32_t cx, int32_t cy, int32_t r, int32_t c) { r_circb(g_target, cx, cy, r, c); }
-void moy_oval(int32_t x, int32_t y, int32_t w, int32_t h, int32_t c) { r_oval(g_target, x, y, w, h, c); }
-void moy_ovalb(int32_t x, int32_t y, int32_t w, int32_t h, int32_t c) { r_ovalb(g_target, x, y, w, h, c); }
+void moy_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t c) { r_line(tgt(), x0, y0, x1, y1, c); }
+void moy_rect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t c) { r_rect(tgt(), x, y, w, h, c); }
+void moy_rectb(int32_t x, int32_t y, int32_t w, int32_t h, int32_t c) { r_rectb(tgt(), x, y, w, h, c); }
+void moy_circ(int32_t cx, int32_t cy, int32_t r, int32_t c) { r_circ(tgt(), cx, cy, r, c); }
+void moy_circb(int32_t cx, int32_t cy, int32_t r, int32_t c) { r_circb(tgt(), cx, cy, r, c); }
+void moy_oval(int32_t x, int32_t y, int32_t w, int32_t h, int32_t c) { r_oval(tgt(), x, y, w, h, c); }
+void moy_ovalb(int32_t x, int32_t y, int32_t w, int32_t h, int32_t c) { r_ovalb(tgt(), x, y, w, h, c); }
 
 void moy_print(const char *s, int32_t len, int32_t x, int32_t y, int32_t c) {
     if (s != NULL && len > 0) {
-        r_print(g_target, (const uint8_t *)s, (size_t)len, x, y, c);
+        r_print(tgt(), (const uint8_t *)s, (size_t)len, x, y, c);
     }
 }
 
@@ -334,6 +351,7 @@ static moy_canvas *layer_of(int32_t h) {
 void moy_draw_layer(int32_t layer, int32_t cx, int32_t cy) {
     moy_canvas *l = layer_of(layer);
     if (l != NULL) {
+        settle();
         moy_blit_window(&g_screen, l, cx, cy);
     }
 }
@@ -345,13 +363,13 @@ void moy_target(int32_t layer) {
     }
 }
 
-void moy_tri(int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32_t x3, int32_t y3, int32_t c) { r_tri(g_target, x1, y1, x2, y2, x3, y3, c); }
-void moy_trib(int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32_t x3, int32_t y3, int32_t c) { r_trib(g_target, x1, y1, x2, y2, x3, y3, c); }
+void moy_tri(int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32_t x3, int32_t y3, int32_t c) { r_tri(tgt(), x1, y1, x2, y2, x3, y3, c); }
+void moy_trib(int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32_t x3, int32_t y3, int32_t c) { r_trib(tgt(), x1, y1, x2, y2, x3, y3, c); }
 
 void moy_tline(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t u, int32_t v, int32_t du,
                int32_t dv, int32_t colorkey) {
     if (g_con.sheet != NULL && g_con.map != NULL) {
-        r_tline(g_target, g_con.sheet, g_con.map, x0, y0, x1, y1, u, v, du, dv, colorkey);
+        r_tline(tgt(), g_con.sheet, g_con.map, x0, y0, x1, y1, u, v, du, dv, colorkey);
     }
 }
 
@@ -359,14 +377,14 @@ void moy_tline(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t u, int32_
 
 void moy_spr(int32_t n, int32_t x, int32_t y, int32_t colorkey, int32_t scale, int32_t flip) {
     if (g_con.sheet != NULL) {
-        r_spr(g_target, g_con.sheet, n, x, y, colorkey, scale, flip);
+        r_spr(tgt(), g_con.sheet, n, x, y, colorkey, scale, flip);
     }
 }
 
 void moy_sspr(int32_t sx, int32_t sy, int32_t sw, int32_t sh, int32_t dx, int32_t dy, int32_t dw,
               int32_t dh, int32_t colorkey, int32_t flip) {
     if (g_con.sheet != NULL) {
-        r_sspr(g_target, g_con.sheet, sx, sy, sw, sh, dx, dy, dw, dh, colorkey, flip);
+        r_sspr(tgt(), g_con.sheet, sx, sy, sw, sh, dx, dy, dw, dh, colorkey, flip);
     }
 }
 
@@ -400,7 +418,7 @@ void moy_fset(int32_t n, int32_t b, int32_t v) {
 void moy_map(int32_t mx, int32_t my, int32_t w, int32_t h, int32_t sx, int32_t sy,
              int32_t colorkey, int32_t scale, int32_t layers) {
     if (g_con.sheet != NULL && g_con.map != NULL) {
-        moy_map_draw_layers(g_target, g_con.map, g_con.sheet, mx, my, w, h, sx, sy, colorkey,
+        moy_map_draw_layers(tgt(), g_con.map, g_con.sheet, mx, my, w, h, sx, sy, colorkey,
                             scale, layers, g_con.flags);
     }
 }
@@ -589,15 +607,14 @@ static size_t screen_n(void) {
     return (size_t)g_screen.w * (size_t)g_screen.h;
 }
 
-// The direct frame's words (mapped at the first), its pixels marked UNDRAWN
-// on the screen: 0 where there is no room or no console colours to draw it
-// with.
-static int direct_begin(void) {
-    size_t n = screen_n();
+// The direct frame's buffers, mapped at the first: g_direct, then g_out. 0
+// where there is no room or no console colours to draw a frame with.
+static int direct_room(void) {
     if (!g_has_wire) {
         return 0;
     }
     if (g_direct == NULL) {
+        size_t n = screen_n();
         void *a = mmap(NULL, 4u * n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (a == MAP_FAILED) {
             return 0;
@@ -605,14 +622,64 @@ static int direct_begin(void) {
         g_direct = (uint16_t *)a;
         g_out = g_direct + n;
     }
-    memset(g_screen.pix, UNDRAWN, n);
-    g_direct_on = 1;
     return 1;
+}
+
+static void direct_off(void) {
+    g_direct_on = 0;
+    g_owed = NULL;
+    g_shown = 0;
+}
+
+// The screen's pixels marked UNDRAWN over the direct frame in g_direct.
+static void direct_begin(void) {
+    memset(g_screen.pix, UNDRAWN, screen_n());
+    g_owed = NULL;
+    g_shown = 0;
+    g_direct_on = 1;
+}
+
+static int swapped(void) {
+    return g_f.in[MOY_FRAME_SWAP] != 0;
+}
+
+// `n` little-endian RGB565 words from `src` into `dst` in the console's byte
+// order: two a word where both ends are aligned.
+static void words_565(uint16_t *dst, const uint16_t *src, size_t n) {
+    if (!swapped()) {
+        memcpy(dst, src, 2u * n);
+        return;
+    }
+    size_t i = 0;
+    if ((((uintptr_t)dst | (uintptr_t)src) & 3u) == 0) {
+        const uint32_t *s32 = (const uint32_t *)(const void *)src;
+        uint32_t *d32 = (uint32_t *)(void *)dst;
+        for (; i + 1 < n; i += 2) {
+            uint32_t v = *s32++;
+            *d32++ = ((v & 0x00FF00FFu) << 8) | ((v >> 8) & 0x00FF00FFu);
+        }
+    }
+    for (; i < n; i++) {
+        uint16_t c = src[i];
+        dst[i] = (uint16_t)((c >> 8) | ((c & 0xFFu) << 8));
+    }
+}
+
+// A verb is about to draw on the screen: the frame it owes, or the one it
+// shows, put in g_direct under its pixels marked UNDRAWN.
+static void settle(void) {
+    if (g_owed != NULL) {
+        words_565(g_direct, g_owed, screen_n());
+        direct_begin();
+    } else if (g_shown) {
+        memcpy(g_direct, g_out, 2u * screen_n());
+        direct_begin();
+    }
 }
 
 static uint16_t wire_of(uint32_t r, uint32_t g, uint32_t b) {
     uint16_t c = (uint16_t)(((r & 0xF8u) << 8) | ((g & 0xFCu) << 3) | (b >> 3));
-    return g_f.in[MOY_FRAME_SWAP] ? (uint16_t)((c >> 8) | ((c & 0xFFu) << 8)) : c;
+    return swapped() ? (uint16_t)((c >> 8) | ((c & 0xFFu) << 8)) : c;
 }
 
 // moy_wasm.c's w_blit: an index frame through the palette's colours, or
@@ -622,13 +689,14 @@ void moy_blit(const uint8_t *frame, const uint8_t *pal) {
     if (frame == NULL) {
         return;
     }
-    if (pal == NULL || !direct_begin()) {
-        g_direct_on = 0;
+    if (pal == NULL || !direct_room()) {
+        direct_off();
         for (size_t i = 0; i < n; i++) {
             g_screen.pix[i] = (moy_pixel)(frame[i] & (MOY_PALETTE - 1));
         }
         return;
     }
+    direct_begin();
     uint16_t lut[256];
     for (int i = 0; i < 256; i++) {
         lut[i] = wire_of(pal[i * 3], pal[i * 3 + 1], pal[i * 3 + 2]);
@@ -638,23 +706,33 @@ void moy_blit(const uint8_t *frame, const uint8_t *pal) {
     }
 }
 
-// moy_wasm.c's w_blit565: little-endian RGB565 words, in the console's order.
+// moy_wasm.c's w_blit565: little-endian RGB565 words, owed until the present
+// or a verb that draws over them.
 void moy_blit565(const uint16_t *frame) {
-    size_t n = screen_n();
-    if (frame == NULL || !direct_begin()) {
+    if (frame == NULL || !direct_room()) {
         return;
     }
-    int swap = g_f.in[MOY_FRAME_SWAP] != 0;
-    for (size_t i = 0; i < n; i++) {
-        uint16_t c = frame[i];
-        g_direct[i] = swap ? (uint16_t)((c >> 8) | ((c & 0xFFu) << 8)) : c;
-    }
+    g_direct_on = 0;
+    g_shown = 0;
+    g_owed = frame;
 }
 
-// The frame to present: the screen's indices, or with a direct frame up the
-// words it shows (a pixel drawn since in the console's colour for it).
+// The frame to present: the screen's indices, the owed frame's words, or
+// with a direct frame drawn over the words it shows (a pixel drawn since in
+// the console's colour for it).
 static void present(void *px) {
     size_t n = screen_n();
+    if (g_owed != NULL) {
+        words_565(g_out, g_owed, n);
+        g_owed = NULL;
+        g_shown = 1;
+        moy_present(g_out, 2u * n);
+        return;
+    }
+    if (g_shown) {
+        moy_present(g_out, 2u * n);
+        return;
+    }
     if (!g_direct_on) {
         moy_present(px, n);
         return;
@@ -845,7 +923,7 @@ void image_sspr(int32_t h, int32_t sx, int32_t sy, int32_t sw, int32_t sh,
     }
     const image_t *im = &g_image[h - 1];
     moy_bitmap b = {im->pix, (int)im->w, (int)im->h};
-    moy_bitmap_sspr(g_target, &b, sx, sy, sw, sh, dx, dy, dw, dh, colorkey, flip);
+    moy_bitmap_sspr(tgt(), &b, sx, sy, sw, sh, dx, dy, dw, dh, colorkey, flip);
 }
 
 void image_spr(int32_t h, int32_t x, int32_t y) {
@@ -964,7 +1042,7 @@ int main(int argc, char **argv) {
         }
         g_target = &g_screen;
         if (g_con.has_bg) {
-            g_direct_on = 0;
+            direct_off();
             r_cls(&g_screen, g_con.bg);
         }
         if (draw != NULL) {
