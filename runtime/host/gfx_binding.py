@@ -87,6 +87,7 @@ _SIGS = (
     # symbols the usermod's MicroPython wrappers call, reached here with no
     # forwarder in between.
     ("mg_fill", [_P, _Z, _I, _I], None),
+    ("mg_sheet_hex", [_P, _Z, _I, _I, _P, _Z, _I], _I),
     ("mg_fill_rect", [_P, _Z, _I, _I, _I, _I, _I, _I], None),
     ("mg_backdrop", [_P, _Z, _I, _I, _I, _I, _I, _P, _Z, ctypes.c_uint16, _I,
                      _I, _I, _I, _I], _I),
@@ -367,6 +368,13 @@ def face(dst, dw, x, y, w, h, face_, fw, fy0, src, sw, cw, ch, fill, quads, r, s
                           0 if quads is None else len(quads) // 5, int(r),
                           int(bool(stepped)), int(ring), int(cam_x), int(cam_y), int(cx0),
                           int(cy0), int(cx1), int(cy1))
+
+
+def sheet_hex(pix, w, h, text, clear):
+    arr = (ctypes.c_char * len(pix)).from_buffer(pix)
+    sb, sn = _bytes(text)
+    return _lib().mg_sheet_hex(ctypes.cast(arr, _P), len(pix), int(w), int(h),
+                               ctypes.cast(sb, _P), sn, int(clear))
 
 
 def tint(dst, src, sw, sx, sy, w, h, col, alpha, dw=0, dx=0, dy=0):

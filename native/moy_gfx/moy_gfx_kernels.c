@@ -38,6 +38,7 @@
 #endif
 
 #include "moy_gfx_kernels.h"
+#include "moy_codec.h"
 #include "moy_text.h"
 
 /* ---- the shape verbs under a fill pattern ------------------------------ */
@@ -109,6 +110,13 @@ void mg_tri(uint16_t *dst, size_t cap, int dw, int x1, int y1, int x2, int y2,
     if (!mg_solid_prologue(&c, dst, dw, cap, col, cam_x, cam_y,
                            &cx0, &cy0, &cx1, &cy1)) return;
     moy_tri(&c, x1, y1, x2, y2, x3, y3, 0);
+}
+
+/* ---- a sheet out of its .moygfx text ------------------------------------ */
+
+int mg_sheet_hex(uint8_t *pix, size_t cap, int w, int h, const char *s, size_t n, int clear)
+{
+    return moy_sheet_hex(pix, cap, w, h, s, n, clear);
 }
 
 /* The sheet verbs: a full table and the transparency mask. */

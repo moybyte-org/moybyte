@@ -10,7 +10,7 @@
  * blit_window, scroll_rect and shift_rect, copy_block, blit_indices and its scaled source-rect form
  * (the sprite pickers'), the system-font (scale > 1) text rasterizer, and
  * the one-byte-a-pixel ops Paint's drawings are marked with (ifill, iline,
- * icopy, iflood). These loops were once written twice (a host shim and modmoy_gfx.c) and had already drifted; this file is
+ * icopy, iflood), and a sheet's decode out of its .moygfx text. These loops were once written twice (a host shim and modmoy_gfx.c) and had already drifted; this file is
  * the one copy.
  *
  * WHY IT MATTERS MORE THAN A TIDY-UP. The goldens
@@ -106,6 +106,10 @@ static inline int mg_is_moy_sheet(int w, int h, size_t len)
     return w == MOY_SHEET_W && h == MOY_SHEET_H &&
            len >= (size_t)(MOY_SHEET_W * MOY_SHEET_H);
 }
+
+/* A .moygfx text into the w x h palette-index sheet `pix` (`cap` bytes),
+ * by moy_codec.h's moy_sheet_hex: the rows read. */
+int mg_sheet_hex(uint8_t *pix, size_t cap, int w, int h, const char *s, size_t n, int clear);
 
 /* -- the libmoy bridge -------------------------------------------------------
  *

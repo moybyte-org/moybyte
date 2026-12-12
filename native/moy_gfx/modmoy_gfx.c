@@ -667,6 +667,18 @@ static mp_obj_t moy_gfx_copy(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_copy_obj, 5, 5, moy_gfx_copy);
 
+// sheet_hex(pix, w, h, text, clear) -> rows: a .moygfx blob decoded into a
+// w x h palette-index sheet (mg_sheet_hex). `text` is a str or bytes.
+static mp_obj_t moy_gfx_sheet_hex(size_t n_args, const mp_obj_t *a) {
+    mp_buffer_info_t pix, src;
+    mp_get_buffer_raise(a[0], &pix, MP_BUFFER_WRITE);
+    mp_get_buffer_raise(a[3], &src, MP_BUFFER_READ);
+    return MP_OBJ_NEW_SMALL_INT(mg_sheet_hex(pix.buf, pix.len, mp_obj_get_int(a[1]),
+                                             mp_obj_get_int(a[2]), src.buf, src.len,
+                                             mp_obj_get_int(a[4])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_sheet_hex_obj, 5, 5, moy_gfx_sheet_hex);
+
 // --- native vector primitives (#43 follow-up) -------------------------------
 //
 // circ/circb/line move the per-scanline / per-pixel rasterizers out of the cart's
@@ -2480,6 +2492,7 @@ static const mp_rom_map_elem_t moy_gfx_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_make_draw_ctx), MP_ROM_PTR(&moy_gfx_make_draw_ctx_obj) },
     { MP_ROM_QSTR(MP_QSTR_make_draw_gate), MP_ROM_PTR(&moy_gfx_make_draw_gate_obj) },
     { MP_ROM_QSTR(MP_QSTR_copy),       MP_ROM_PTR(&moy_gfx_copy_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sheet_hex),  MP_ROM_PTR(&moy_gfx_sheet_hex_obj) },
     { MP_ROM_QSTR(MP_QSTR_fill_spans), MP_ROM_PTR(&moy_gfx_fill_spans_obj) },
     { MP_ROM_QSTR(MP_QSTR_tri),        MP_ROM_PTR(&moy_gfx_tri_obj) },
     { MP_ROM_QSTR(MP_QSTR_sspr),       MP_ROM_PTR(&moy_gfx_sspr_obj) },

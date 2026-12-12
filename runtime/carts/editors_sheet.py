@@ -1,10 +1,10 @@
 """The indexed sprite/tile asset models: _SheetSprite (the blittable view),
 SpriteSheet (8x8 tile sheet + PICO-8 __gfx__-style hex, #4 storage), IconSheet (16x16 tiles -- the
 editable top-bar icon theme), TileMap (grid of tile ids + map.moymap hex,
-#32 storage). Pure logic over two imports: binascii (every target ships it,
-and it is what keeps the hex codecs off the interpreter) and
-moy_store_base's `icon_rows` (the rows of a sheet an icon is cut from, which
-the shelf's scan reads straight off the card)."""
+#32 storage). Pure logic over three imports: binascii (every target ships it,
+and it keeps the encoders off the interpreter), moy_gfx (the sheet's
+decoder, `sheet_hex`) and moy_store_base's `icon_rows` (the rows of a sheet
+an icon is cut from, which the shelf's scan reads straight off the card)."""
 
 from binascii import hexlify as _hexlify
 
@@ -37,67 +37,19 @@ SHEET_ROWS = 32
 SHEET_W = SHEET_COLS * 8          # 128 px
 SHEET_H = SHEET_ROWS * 8          # 256 px
 
-# A .moygfx blob is one hex NIBBLE per pixel, and the only hex primitive either
-# VM implements in C (`bytes.fromhex`) hands back a BYTE per pair -- so this
-# table is what lets a sheet be decoded by C instead of by the interpreter:
-# _NIBBLES splits a packed byte back into its two pixels.
-_NIBBLES = [bytes((_b >> 4, _b & 15)) for _b in range(256)]
-# `_hexlify` (imported at the top) is the ENCODE half of the same bargain, and
-# `to_hex` below packs pixel pairs back into bytes so it can run: the blob's two
-# nibbles per byte are exactly what hex text is, on both sides.
+try:
+    import moy_gfx as _gfx
+except ImportError:  # pragma: no cover - host: the kernel through its binding
+    from runtime import gfx_binding as _gfx
 
 
 def _fill_hex_grid(pix, w, h, text, clear=0):
     """Decode a flat .moygfx hex grid into `pix` (a w*h bytearray of palette
-    indices), for both from_hex classmethods -- a module-level function, not a
-    shared classmethod, because MicroPython has no __func__ rebinding. A `.`
-    is the sheet's clear pixel, `clear`.
-
-    A short blob lands in the TOP rows with tile ids unchanged and the rest
-    stays blank, which is what every pre-512 cart and every PICO-8 import
-    relies on."""
-    y = 0
-    for line in text.split("\n"):
-        line = line.strip()
-        if not line:
-            continue
-        if y >= h:
-            break
-        if "." in line and len(line.split()) == 1:
-            n = min(w, len(line))
-            base = y * w
-            row = bytearray(n)
-            _fill_hex_grid(row, n, 1, line[:n].replace(".", "0"))
-            pix[base:base + n] = row
-            i = line.find(".")
-            while 0 <= i < n:
-                pix[base + i] = clear
-                i = line.find(".", i + 1)
-            y += 1
-            continue
-        n = min(w, len(line))
-        # Fast path: a whole line in one C call, declining anything the
-        # per-pixel path below would read differently -- a line wider than the
-        # grid, an odd length (fromhex takes pairs), and above all a line with
-        # EMBEDDED WHITESPACE, which `bytes.fromhex` SKIPS where the slow path
-        # reads it as a ValueError -> pixel 0, shifting every pixel after it.
-        # Bad hex raises and falls through, so a corrupt blob parses unchanged.
-        if n == len(line) and not (n & 1) and len(line.split()) == 1:
-            try:
-                packed = bytes.fromhex(line)
-            except ValueError:
-                packed = None
-            if packed is not None:
-                base = y * w
-                pix[base:base + n] = b"".join([_NIBBLES[c] for c in packed])
-                y += 1
-                continue
-        for x in range(n):
-            try:
-                pix[y * w + x] = int(line[x], 16)
-            except ValueError:
-                pass
-        y += 1
+    indices), in C (moy_gfx's `sheet_hex`, whose header states the grammar):
+    a `.` is the sheet's clear pixel, `clear`, and a short blob lands in the
+    TOP rows with tile ids unchanged and the rest stays blank, which is what
+    every pre-512 cart and every PICO-8 import relies on."""
+    _gfx.sheet_hex(pix, w, h, text, clear)
 
 
 class _SheetSprite:
@@ -305,7 +257,7 @@ class SpriteSheet:
         """Serialize to h lines of w hex nibbles (PICO-8 __gfx__ style).
 
         Pixel PAIRS are packed into bytes and hexed by binascii, the exact
-        inverse of `_fill_hex_grid`'s `bytes.fromhex` + `_NIBBLES` decode. The
+        inverse of `_fill_hex_grid`'s decode. The
         old per-pixel "%x" allocated a string per pixel and charged 1,364ms for
         one 33KB sheet on the T-Deck, against 222ms this way (on glass
         2026-09-20, #154) -- two thirds of what a sprite commit cost the kid,

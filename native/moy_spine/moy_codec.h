@@ -7,6 +7,7 @@
 //   hex     moy_hex_value      one digit, either case
 //           moy_hex_decode     exactly 2 * want digits
 //           moy_hex_encode     lower case
+//           moy_sheet_hex      a .moygfx text into a sheet, a digit a pixel
 //   UTF-8   moy_utf8_next      one codepoint, by the strict rule
 //           moy_utf8_valid     every byte, by the strict rule
 //           moy_utf8_whole     the bytes up to the last whole sequence
@@ -141,6 +142,65 @@ static MOY_SPINE_OUTLINE void moy_hex_encode(const uint8_t *p, size_t n, char *o
         out[2 * i + 1] = D[p[i] & 15];
     }
     out[2 * n] = '\0';
+}
+
+// A blank, as a .moygfx line is trimmed of them: space, \t, \n, \v, \f, \r.
+static inline int moy_sheet_blank(int c) {
+    return c == ' ' || (c >= '\t' && c <= '\r');
+}
+
+// A .moygfx text (`s`, `n` bytes) into the w x h palette-index sheet `pix`
+// (`cap` bytes): a line trimmed of blanks and a blank one skipped, the k-th
+// line left filling row k up to w, the lines past h ignored. A digit is its
+// pixel. On a line holding a `.` and no inner blank (an icon sheet's row) a
+// `.` is `clear` and anything else 0; on any other line anything else leaves
+// its pixel as it was. A short text fills the top rows and leaves the rest.
+// The rows read.
+static MOY_SPINE_OUTLINE int moy_sheet_hex(uint8_t *pix, size_t cap, int w, int h,
+                                           const char *s, size_t n, int clear) {
+    if (pix == NULL || s == NULL || w <= 0 || h <= 0) {
+        return 0;
+    }
+    if ((size_t)w * (size_t)h > cap) {
+        h = (int)(cap / (size_t)w);
+    }
+    const char *p = s, *end = s + n;
+    int y = 0;
+    while (p < end && y < h) {
+        const char *e = p;
+        while (e < end && *e != '\n') {
+            e++;
+        }
+        const char *a = p, *b = e;
+        p = e < end ? e + 1 : e;
+        while (a < b && moy_sheet_blank((unsigned char)*a)) {
+            a++;
+        }
+        while (b > a && moy_sheet_blank((unsigned char)b[-1])) {
+            b--;
+        }
+        if (a == b) {
+            continue;
+        }
+        int dotted = 0, inner = 0;
+        for (const char *q = a; q < b; q++) {
+            dotted |= *q == '.';
+            inner |= moy_sheet_blank((unsigned char)*q);
+        }
+        dotted = dotted && !inner;
+        int len = (int)(b - a) < w ? (int)(b - a) : w;
+        uint8_t *row = pix + (size_t)y * (size_t)w;
+        for (int x = 0; x < len; x++) {
+            int v = moy_hex_value((unsigned char)a[x]);
+            if (v >= 0) {
+                row[x] = (uint8_t)v;
+            } else if (dotted) {
+                row[x] = a[x] == '.' ? (uint8_t)clear : 0;
+            }
+        }
+        y++;
+    }
+    return y;
 }
 
 // -- UTF-8 -------------------------------------------------------------------------
