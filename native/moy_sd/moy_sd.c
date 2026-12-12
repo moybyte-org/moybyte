@@ -59,6 +59,7 @@
 #include "esp_rom_sys.h"
 #include "soc/reg_base.h"
 #include "soc/lp_wdt_reg.h"
+#include "soc/hp_system_reg.h"
 #include "soc/reset_reasons.h"
 // THE AXI DEADLOCK. The SDMMC host's DMA reaches memory through the AXI
 // interconnect's CPU port, and a restart that cuts one of its write bursts
@@ -69,22 +70,38 @@
 // time out every data transfer (the card's reads, the C6's SDIO), which
 // loops the console to the recovery floor. ESP-IDF's restart idles the DMA
 // first (patches/p4_restart_idles_the_sdmmc_dma.patch); this is the floor
-// under it: a boot that finds the deadlock recorded resets the chip through
-// the LP watchdog's RTC stage, once (a boot that the watchdog's reset began
+// under it: a boot that finds the deadlock held resets the chip through the
+// LP watchdog's RTC stage, once (a boot that the watchdog's reset began
 // leaves it be and says so). The bootloader's own watchdog is still counting
 // here (ESP-IDF disables it as the app's main task starts, after the
 // constructors), so the stage is armed with its counter fed back to 0: a
 // stage-0 hold below a count already past it never matches, and the boot
 // hung in the wait with nothing on its console. A reset that has not come
 // within the wait's bound lets the boot go on, to the recovery floor at worst.
+// HELD, not recorded: the deadlock bit and DLOCK_STATUS are sticky, and a
+// healthy Guition P4 sets them while it runs (INT_RAW 0x3, DLOCK_STATUS
+// 0x8ca, its card and Wi-Fi working), so a boot after any reset may find
+// them. What a healthy board never shows is the CPU port's AHB-to-AXI bridge
+// busy with nothing running (HP_SYSTEM_ICM_CPU_H2X_CFG's BRIDGE_BUSY: 0 in
+// 2000 reads of a running Guition, set on the bad boots #81 read): the bit and a
+// bridge still busy across MOY_H2X_HELD_US are the deadlock.
 #define MOY_ICM_DLOCK_STATUS (DR_REG_AXI_ICM_BASE + 0x8)
 #define MOY_ICM_INT_RAW (DR_REG_AXI_ICM_BASE + 0xc)
 #define MOY_ICM_DLOCK_BIT 1u
 #define MOY_RWDT_STG_RESET_RTC 4u
 #define MOY_RWDT_WAIT_US 200000u
+#define MOY_H2X_HELD_US 1000u
+
+static bool sd_h2x_busy(void) {
+    return (REG_READ(HP_SYSTEM_ICM_CPU_H2X_CFG_REG) & HP_SYSTEM_CPU_ICM_H2X_BRIDGE_BUSY) != 0;
+}
 
 __attribute__((constructor)) static void sd_axi_deadlock_check(void) {
-    if (!(REG_READ(MOY_ICM_INT_RAW) & MOY_ICM_DLOCK_BIT)) {
+    if (!(REG_READ(MOY_ICM_INT_RAW) & MOY_ICM_DLOCK_BIT) || !sd_h2x_busy()) {
+        return;
+    }
+    esp_rom_delay_us(MOY_H2X_HELD_US);
+    if (!sd_h2x_busy()) {
         return;
     }
     uint32_t st = REG_READ(MOY_ICM_DLOCK_STATUS);
