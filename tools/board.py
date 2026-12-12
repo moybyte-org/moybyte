@@ -678,6 +678,14 @@ def cmd_sram(b, a):
         print("kernel allocator: keeps no table on this board")
         return 0
     print("kernel allocator %d B in internal SRAM" % kalloc)
+    _print_sites(a, sites)
+    return 0
+
+
+def _print_sites(a, sites):
+    """Rows (ra, bytes, blocks), largest first, each site named from the
+    board's built image (the one this tree built for it: the names are true
+    only of the image it runs)."""
     names = {}
     try:
         import prof_sample
@@ -694,6 +702,20 @@ def cmd_sram(b, a):
     for ra, n, blocks in sorted(sites, key=lambda r: -r[1]):
         print("  %7d B %3d  %s" % (n, blocks, names.get(ra) or
                                    ("past the table" if ra == 0 else "%x" % ra)))
+
+
+def cmd_psram(b, a):
+    """The kernel allocator's PSRAM blocks of 2 KB and up by the function
+    that asked (`moy_kernel.kalloc_sites(True)`), named from the board's
+    built image."""
+    need_console(b, a.board)
+    sites = b.pyval("__import__('moy_kernel').kalloc_sites(True)", timeout=30)
+    if sites is None:
+        print("kernel allocator: keeps no table on this board" if not b.last_error
+              else "ERR %s" % b.last_error)
+        return 1 if b.last_error else 0
+    print("kernel allocator %d B in PSRAM blocks of 2 KB and up" % sum(r[1] for r in sites))
+    _print_sites(a, sites)
     return 0
 
 
@@ -1237,7 +1259,7 @@ def cmd_c6(name, dirs, a):
 
 ON_THE_CONSOLE = {"state": cmd_state, "py": cmd_py, "run": cmd_run,
                   "leave": cmd_leave, "desk": cmd_desk, "perf": cmd_perf,
-                  "pmem": cmd_pmem, "mem": cmd_mem, "sram": cmd_sram, "tap": cmd_tap,
+                  "pmem": cmd_pmem, "mem": cmd_mem, "sram": cmd_sram, "psram": cmd_psram, "tap": cmd_tap,
                   "swipe": cmd_swipe, "open": cmd_open, "tail": cmd_tail,
                   "shot": cmd_shot, "sh": cmd_sh, "remove": cmd_remove,
                   "touches": cmd_touches}
@@ -1351,6 +1373,7 @@ def parser(dirs):
     p.add_argument("--start", type=int, default=0, help="first cell (--text)")
     verb("mem", help="python heap, internal SRAM, PSRAM")
     verb("sram", help="internal SRAM by part, and the kernel's blocks by the code that asked")
+    verb("psram", help="the kernel's PSRAM blocks of 2 KB and up by the code that asked")
     p = verb("tap", help="a tap at X Y, through the pointer feed")
     p.add_argument("x", type=int)
     p.add_argument("y", type=int)

@@ -100,10 +100,38 @@ static slot_t *take(uint32_t *at) {
     return got;
 }
 
+// THE IDLE END: a saver that has had nothing to write for SAVE_IDLE_MS goes
+// (its stack and control block given back) and the next queued record starts
+// another. The check and the clearing of s_task are under the lock a queue
+// takes, and a queue marks its slot before it lets go of it, so a saver that
+// finds a slot queued stays for the notification that follows.
+#define SAVE_IDLE_MS 2000
+
+static bool idle_end(void) {
+    bool idle = true;
+    moy_mutex_lock(&s_mu);
+    for (int i = 0; i < MOY_SAVE_SLOTS; i++) {
+        if (s_slots[i].queued || s_slots[i].writing) {
+            idle = false;
+        }
+    }
+    if (idle) {
+        s_task = NULL;
+    }
+    moy_mutex_unlock(&s_mu);
+    return idle;
+}
+
 static void saver(void *arg) {
     (void)arg;
     for (;;) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(SAVE_IDLE_MS)) == 0) {
+            if (idle_end()) {
+                moy_task_delete(MOY_TASK_SAVE, NULL);
+                return;
+            }
+            continue;
+        }
         uint32_t at;
         slot_t *s;
         while ((s = take(&at)) != NULL) {

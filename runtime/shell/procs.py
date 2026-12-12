@@ -166,6 +166,16 @@ class Run:
         # ticked by its Python ticks; None before a start.
         self.slots = None
 
+    def close_audio(self):
+        """Its audio session closed (the kernel's row and the bank's blocks
+        given back): its run is over and nothing plays its bank."""
+        a, self.audio = self.audio, None
+        if a is not None:
+            try:
+                a.close()
+            except Exception:  # noqa: BLE001 -- teardown never raises
+                pass
+
 
 def _is_app(cart):
     return (cart or {}).get("type") == "app"
@@ -520,12 +530,7 @@ class Procs:
     def _retire(self, w):
         """An emptied Run: kept as the spare, or its session closed and
         the canvas made for it given back."""
-        if w.audio is not None:
-            try:
-                w.audio.close()
-            except Exception:  # noqa: BLE001 -- teardown never raises
-                pass
-            w.audio = None
+        w.close_audio()
         if self.spare is None:
             self.spare = w
             return
