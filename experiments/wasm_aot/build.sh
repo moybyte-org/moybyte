@@ -17,7 +17,7 @@ WAMR_VERSION="${WAMR_VERSION:-2.4.5}"
 # commit (native/moy_wasm/wamr_vendor.json; tests/test_wamr_vendor.py pins both).
 WAMR_REPO="${WAMR_REPO:-https://gitlab.com/moybyte-group/wasm-micro-runtime.git}"
 WAMR_BRANCH="${WAMR_BRANCH:-moybyte-2.4.5}"
-WAMR_PIN="${WAMR_PIN:-17476bfa7ec3d9709fd96275a56775b5db3bdb1f}"
+WAMR_PIN="${WAMR_PIN:-cdc8d6829f5f4eadeb5f914b38e6cb2e601c7014}"
 # TARGET=p4 (riscv32, the prebuilt wamrc) or TARGET=s3 (xtensa: needs the
 # wamrc toolchain/build_wamrc_xtensa.sh builds -- the prebuilt one has no
 # Xtensa backend, measured 2026-09-24).

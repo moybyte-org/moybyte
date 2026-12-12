@@ -100,16 +100,16 @@ KEY_MAGIC = "moybyte-aot 1\n"
 # The compilers, by the key's `target` field. `sha256` is the pin; `url` is
 # where a missing binary is fetched from: the fork's release assets, kept in
 # the release bucket at tools/<tag>/ (os.moybyte.com/releases/, functions/releases/).
-RELEASE = "https://os.moybyte.com/releases/tools/wamrc-2.4.5-moybyte-4"
+RELEASE = "https://os.moybyte.com/releases/tools/wamrc-2.4.5-moybyte-5"
 COMPILERS = {
     "xtensa": {
         "file": "wamrc-xtensa",
-        "sha256": "731e53a93b96232868c5560cd8869b055549350f252f86e977879d6076245248",
+        "sha256": "09f104135d77dc951d6cff4c399ba3f5e8c961037d3e85c02e67ecd546aa5fdc",
         "url": RELEASE + "/wamrc-xtensa",
     },
     "riscv32": {
         "file": "wamrc-riscv32",
-        "sha256": "731e53a93b96232868c5560cd8869b055549350f252f86e977879d6076245248",
+        "sha256": "09f104135d77dc951d6cff4c399ba3f5e8c961037d3e85c02e67ecd546aa5fdc",
         "url": RELEASE + "/wamrc-riscv32",
     },
 }
