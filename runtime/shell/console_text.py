@@ -141,7 +141,7 @@ class Text:
         cart = ws.run.project.cart
         if cart is None:
             return False
-        src = cart.get("src") or ""
+        src = _carts.source_text(cart) or ""
         if _blocks_mod.is_block_authored_source(src):
             return False                         # already block-authored main.py
         # The default new-cart template is fair game to blockify (it's boilerplate,

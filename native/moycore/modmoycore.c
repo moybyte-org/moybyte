@@ -604,6 +604,11 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_run_begin_obj, 16, 16, mod_run_be
 // it as it inflates, a piece at a time, so the text is never whole in RAM and
 // is held to the same "t" as any other. runtime/host/lua_binding.py's
 // _chunk_text is the host's twin.
+//
+// A (folder, file) src is the cart's script left in its folder (the launch's
+// lean load, runtime/carts/lua_code.py's run_chunks): read out of the folder
+// a piece at a time as the parser asks (moycore_lua_exec_file), held to the
+// same "t". moyhost_lua.c's hl_load takes it as a file and its folder.
 #if MICROPY_PY_DEFLATE
 #include "lib/uzlib/uzlib.h"
 #define MOYCORE_Z_WINDOW 4096
@@ -650,11 +655,25 @@ static mp_obj_t run_chunk(mp_obj_t src_obj, mp_obj_t name_obj)
         }
         return mp_const_none;
     }
-    size_t srclen = 0;
-    const char *src = mp_obj_str_get_data(src_obj, &srclen);
     const char *name = mp_obj_str_get_str(name_obj);
     char err[192];
     int rc;
+    if (mp_obj_is_type(src_obj, &mp_type_tuple)) {
+        // (folder, file): the cart's script, read out of its folder as Lua
+        // parses it (moycore_lua_exec_file), its text never on this heap.
+        size_t nt = 0;
+        mp_obj_t *t = NULL;
+        mp_obj_get_array(src_obj, &nt, &t);
+        if (nt != 2)
+            mp_raise_ValueError(MP_ERROR_TEXT("moycore: a script in a folder is (folder, file)"));
+        if (moycore_lua_exec_file(mp_obj_str_get_str(t[0]), mp_obj_str_get_str(t[1]), name,
+                                  err, sizeof(err)) != 0) {
+            return mp_obj_new_str(err, strlen(err));
+        }
+        return mp_const_none;
+    }
+    size_t srclen = 0;
+    const char *src = mp_obj_str_get_data(src_obj, &srclen);
     if (mp_obj_is_type(src_obj, &mp_type_bytes)) {
         #if MICROPY_PY_DEFLATE
         zchunk_t *z = m_new_maybe(zchunk_t, 1);
@@ -733,7 +752,9 @@ static MP_DEFINE_CONST_FUN_OBJ_2(mod_call_obj, mod_call);
 
 // load(chunks, layout=None) -> None, or the error text. `chunks` is a sequence of
 // (src, chunkname) pairs -- THE WHOLE CART, in the order SPEC.md 4's `sources`
-// gives. Call AFTER any register()s and any exec()s. `layout`, a responsive
+// gives, each src a text, a deflated chunk (bytes), an installed extent's
+// offset, or a (folder, file) pair whose script is read out of the folder as it
+// parses (run_chunk). Call AFTER any register()s and any exec()s. `layout`, a responsive
 // app's (w, h, fs), is what its `_layout` hears before `_init`
 // (moycore_lua_load_finish).
 //

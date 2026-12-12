@@ -237,7 +237,10 @@ uint32_t moy_share_kill_below(uint32_t procs_held);
 // console board and one row per owner of internal SRAM, with the FLOOR the
 // board keeps free of every start for what must stay internal whatever runs
 // (the panel's and the radio's DMA buffers, lwIP's packets, IDF's own
-// allocations). A row is what its owner's start takes of the heap, the S3s'
+// allocations). The S3s' floor is the deepest those dipped under the heap's
+// steady free bytes on the T-Deck with WiFi up and Doom running (2026-12-12:
+// its DMA-capable free against its low-water, the figures on #112), rounded
+// up to whole KiB. A row is what its owner's start takes of the heap, the S3s'
 // measured on the T-Deck (2026-12-11, its internal DMA-capable free at the
 // idle desk against the same with the owner up; the figures are on #81):
 //   DISPLAY  the panel flush's bounce slots and its feeder's stack (boot);
@@ -267,9 +270,9 @@ enum {
 };
 #define MOY_SRAM_LINES(X)                                                          \
     /*  board          FLOOR DISPLAY           RADIO AUDIO             LUA SVCS KERNEL */ \
-    X("tdeck",         24,   48,               40,   8,                48, 4,   4)        \
-    X("guition_s3",    24,   48,               40,   MOY_SHARE_ABSENT, 48, 4,   4)        \
-    X("cores3",        24,   48,               40,   8,                48, 4,   4)        \
+    X("tdeck",         36,   48,               40,   8,                48, 4,   4)        \
+    X("guition_s3",    36,   48,               40,   MOY_SHARE_ABSENT, 48, 4,   4)        \
+    X("cores3",        36,   48,               40,   8,                48, 4,   4)        \
     X("p4",            48,   MOY_SHARE_ABSENT, 48,   8,                48, 4,   4)        \
     X("guition_p4",    48,   MOY_SHARE_ABSENT, 48,   8,                48, 4,   4)        \
     X("elecrow_p4",    48,   MOY_SHARE_ABSENT, 48,   8,                48, 4,   4)

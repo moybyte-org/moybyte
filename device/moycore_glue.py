@@ -205,8 +205,10 @@ def _lua_files(ws, project):
 # port's open then fails with ESP_ERR_NO_MEM. A run whose radio is already up
 # (a match's) needs no room kept. A run that starts while a station plays
 # keeps the same room: the stream's connection and the WiFi driver's receive
-# buffers take internal SRAM through every frame (#81).
-RADIO_FLOOR_KB = 64
+# buffers take internal SRAM through every frame (#81). It is the S3s' SRAM
+# floor and the radio's row together (native/moy_play/moy_play.h, THE SRAM
+# BUDGET), so the station's start is admitted.
+RADIO_FLOOR_KB = 76
 
 
 def _station_plays():
@@ -293,6 +295,24 @@ def _pmem_to(pmem):
     path = getattr(pmem, "path", None) if pmem is not None else None
     return bool(to is not None and path and to(path))
 
+# The arrays a closed run handed run_begin (its snapshot, audio queue and
+# pmem image), kept for the next run: a launch while they lie here makes none.
+_SPARE = []
+
+
+def _run_arrays():
+    """(snap, aq, pmem_img) for a run, zeroed: the spare ones, else new."""
+    if _SPARE:
+        arrs = _SPARE.pop()
+        for a in arrs:
+            for i in range(len(a)):
+                a[i] = 0
+        return arrs
+    return (array("i", bytearray(4 * _moycore.SNAP_LEN)),
+            array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * MoycoreRun.AUDIO_MAX))),
+            array("i", bytearray(4 * 256)))
+
+
 class MoycoreRun:
     """One cart run under moycore. Same shape as LuaCartRun."""
 
@@ -342,9 +362,7 @@ class MoycoreRun:
         self._I_QUIT = _moycore.SNAP_QUIT
         self._I_TEXT = _moycore.SNAP_TEXTMODE
         self._I_KEY = _moycore.SNAP_KEY
-        self.snap = array("i", bytearray(4 * _moycore.SNAP_LEN))
-        self.aq = array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * self.AUDIO_MAX)))
-        self.pmem_img = array("i", bytearray(4 * 256))
+        self.snap, self.aq, self.pmem_img = _run_arrays()
 
         pmem = getattr(ws.run.project, "pmem", None)
         if pmem is not None:
@@ -786,6 +804,8 @@ class MoycoreRun:
             self._pins = None
             if _moycore is not None and _moycore.use(self._h):
                 _moycore.close()
+                if not _SPARE:
+                    _SPARE.append((self.snap, self.aq, self.pmem_img))
             self._h = 0
             _sheet_drop(getattr(self, "_sheet_hook", None))
             self._sheet_hook = None
@@ -1295,9 +1315,7 @@ class WasmRun(MoycoreRun):
         self._I_QUIT = _moycore.SNAP_QUIT
         self._I_TEXT = _moycore.SNAP_TEXTMODE
         self._I_KEY = _moycore.SNAP_KEY
-        self.snap = array("i", bytearray(4 * _moycore.SNAP_LEN))
-        self.aq = array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * self.AUDIO_MAX)))
-        self.pmem_img = array("i", bytearray(4 * 256))
+        self.snap, self.aq, self.pmem_img = _run_arrays()
         pmem = getattr(ws.run.project, "pmem", None)
         cells = getattr(pmem, "cells", None) if pmem is not None else None
         if cells is not None:
