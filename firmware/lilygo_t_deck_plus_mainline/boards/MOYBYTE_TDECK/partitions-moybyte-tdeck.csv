@@ -29,7 +29,7 @@
 # is ours: nothing of ESP-IDF's or MicroPython's looks for it.
 #
 # The vfs -- the store's fallback without a card, its code area at the end
-# ([store] code_kib), and the browser console's add-on beside the seed set --
+# (what LittleFS leaves free, [store] code_floor_kib), and the browser console's add-on beside the seed set --
 # is what is left of the chip.
 #
 # Name,   Type, SubType, Offset,   Size,     Flags

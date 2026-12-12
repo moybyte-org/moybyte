@@ -20,7 +20,8 @@ declares no `attach_only`) and leaves it freshly booted on the desk.
 
 What this board's store changes. The internal store is the tail of the 16 MB
 flash after the installer, the one 8.5 MiB app slot, the coredump and pmem
-partitions (5.875 MiB from 0xA20000, the code area's 1.5 MiB at its end):
+partitions (5.875 MiB from 0xA20000, the code area what LittleFS leaves free
+at its end):
 
 - the suite gives the store back before a test when little of it is free, and
   scopes its compiled-cart fixtures to the test (`on_glass.store_room`); it

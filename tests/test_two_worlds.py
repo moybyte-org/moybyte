@@ -10,6 +10,7 @@ from runtime import host_app, ui_draw
 
 from ws_helpers import build_desktop_ws as _ws, select_on_home
 from ws_helpers import boot_on_fixture, install_shape, settle_badges
+from new_picker import pick_new
 
 @pytest.fixture(autouse=True)
 def _on_the_night_fixture(monkeypatch):
@@ -354,6 +355,7 @@ def test_make_change_and_new_from_the_console_home_open_a_desk_window(tmp_path):
     ws.launcher.sel = 0                           # the "+ New" card
     n0 = len(ws.carts.all)
     ws.home.launch_selected()
+    pick_new(ws)
     drv.frame(1 / 30)
     assert len(ws.carts.all) == n0 + 1
     assert ws.wm.mode == "desktop" and ws.wm.z_order == ["handbook", "menu"]
@@ -452,5 +454,6 @@ def test_fullscreen_tiers_are_untouched(tmp_path):
     ws.home.set_home_tab("make")
     ws.launcher.sel = 0                           # Make's "+ New"
     ws.home.launch_selected()
+    pick_new(ws)
     assert ws.wm.top_kind() == "menu"             # a new game, in the Editor
 

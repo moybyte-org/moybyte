@@ -43,7 +43,8 @@ thing the store holds across them, so its rows are what take handles.
   reread(path) -> entry | None     the cart folder at `path` read again, with
                                    its "h": `catalogue`'s reconcile for that
                                    one folder (see below)
-  load(h) -> cart | None           one cart whole: its entry and its payloads
+  load(h, lean) -> cart | None     one cart whole: its entry and its payloads
+                                   (lean: but its sprites' text, moy_carts.load)
   path(h) -> str                   the cart's folder, composed from its root
                                    and its folder name (moy_store_base)
   handle(path) -> h                the row for a cart folder, made if absent,
@@ -185,8 +186,8 @@ def entry(h):
     return e
 
 
-def load(h):
-    c = moy_carts.load(path(h))
+def load(h, lean=False):
+    c = moy_carts.load(path(h), lean)
     if c:
         c["h"] = h
     return c
@@ -236,18 +237,68 @@ def create(title, root=CARTS_DIR, **fields):
     return _stamp(moy_carts.create(title, root, **fields), root)
 
 
-def new(root=CARTS_DIR, ns=USER_NS, junior=False):
-    """A new game: the template's, or with `junior` (the kids desk's "+ New")
-    one that opens in Editor Junior: the blocks' empty program (blocks.json,
-    and main.py compiled from it) and the manifest's `"editor": "junior"`,
-    nothing else -- no pictures, no levels, no Junior field, so Junior offers
-    no challenge. Made here, not in moy_carts, which a Zero keeps resident."""
-    if junior:
+# The Lua starter: NEW_TEMPLATE's game (moy_carts) in Lua, line for line, so
+# a new game is the same game in either language.
+NEW_LUA_SRC = (
+    "-- My new game: steer the dot onto the star.\n"
+    "x = 0\n"
+    "y = 0\n"
+    "star_x = 0\n"
+    "star_y = 0\n"
+    "score = 0\n"
+    "\n"
+    "function _init()\n"
+    "  x, y = W // 2, H // 2\n"
+    "  star_x, star_y = 60, 60\n"
+    "  score = 0\n"
+    "end\n"
+    "\n"
+    "function _update(dt)\n"
+    "  local speed = 120 * dt\n"
+    "  if btn('left') then x = x - speed end\n"
+    "  if btn('right') then x = x + speed end\n"
+    "  if btn('up') then y = y - speed end\n"
+    "  if btn('down') then y = y + speed end\n"
+    "  if math.abs(x - star_x) < 10 and math.abs(y - star_y) < 10 then\n"
+    "    score = score + 1\n"
+    "    star_x = 16 + flr(rnd(W - 32))\n"
+    "    star_y = 24 + flr(rnd(H - 40))\n"
+    "  end\n"
+    "end\n"
+    "\n"
+    "function _draw()\n"
+    "  cls(col(cfg('bg', 'dark_blue')))\n"
+    "  circ(star_x, star_y, 4, col('white'))\n"
+    "  circ(flr(x), flr(y), cfg('size', 8), col(cfg('color', 'yellow')))\n"
+    "  print('SCORE ' .. score, 8, 8, col('white'))\n"
+    "end\n"
+)
+
+# What Make's New offers (`Home.new_cart_and_edit`), each a kind `new` makes.
+NEW_KINDS = ("junior", "python", "lua")
+
+
+def new(root=CARTS_DIR, ns=USER_NS, kind="python"):
+    """A new game of `kind` (NEW_KINDS): "python" the template's
+    (moy_carts.NEW_TEMPLATE), "lua" the same game in Lua (NEW_LUA_SRC), and
+    "junior" one that opens in Editor Junior: the blocks' empty program
+    (blocks.json, and main.py compiled from it) and the manifest's
+    `"editor": "junior"`, nothing else -- no pictures, no levels, no Junior
+    field, so Junior offers no challenge. Made here, not in moy_carts, which
+    a Zero keeps resident."""
+    if kind == "junior":
         made = moy_carts.create("New Game", root, src="", type="game", ns=ns,
                                 vendor_kept={"editor": "junior"})
         moy_carts.save_blocks(made, moy_carts._import_blocks().empty_program())
-    else:
+    elif kind == "lua":
+        t = moy_carts.NEW_TEMPLATE
+        made = moy_carts.create("New Cart", root, src=NEW_LUA_SRC,
+                                cfg=dict(t["cfg"]), edit=t["edit"], type=t["type"],
+                                runtime="lua", main="main.lua", ns=ns)
+    elif kind == "python":
         made = moy_carts.new_from_template(root, ns=ns)
+    else:
+        raise ValueError("no new game of kind %r" % (kind,))
     return _stamp(made, root)
 
 

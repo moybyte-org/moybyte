@@ -430,9 +430,11 @@ class _Board(_Esptool):
 
 def _flash_over(monkeypatch, tmp_path, board_table, image_entries, codes=()):
     """Flash the P4 with an image whose table is `image_entries` onto a board
-    holding `board_table`."""
+    holding `board_table`, its store holding its code area (the one-slot
+    tests below read that)."""
     fake = _Board(board_table, codes)
     monkeypatch.setattr(board_flash, "subprocess", fake)
+    monkeypatch.setattr(board_flash, "_arealess_store", lambda *a, **k: (None, 0))
     monkeypatch.setattr(board_flash, "ROOT", tmp_path)
     fl = board_config.load(P4)["flash"]
     path = tmp_path / fl["image"]
@@ -495,7 +497,7 @@ class _Store(_Board):
         return rc
 
 
-def _flash_one_slot(monkeypatch, tmp_path, board_dir, entries, head):
+def _flash_one_slot(monkeypatch, tmp_path, board_dir, entries, head, chip_mb=16):
     fake = _Store(_table(entries), head)
     monkeypatch.setattr(board_flash, "subprocess", fake)
     monkeypatch.setattr(board_flash, "ROOT", tmp_path)
@@ -503,18 +505,19 @@ def _flash_one_slot(monkeypatch, tmp_path, board_dir, entries, head):
     path = tmp_path / fl["image"]
     path.parent.mkdir(parents=True, exist_ok=True)
     at = board_flash.table_offset(board_dir) - int(fl["offset"], 0)
-    boot = b"\xe9\x03\x02\x40"                  # a bootloader's header: a 16 MB chip
+    boot = b"\xe9\x03\x02" + bytes([{16: 0x40, 32: 0x50}[chip_mb]])  # a bootloader's header
     path.write_bytes(boot + b"\xe9" * (at - 4) + _table(entries) + b"\xe9" * 64)
     return board_flash.flash(str(board_dir), "/dev/fake", verify=False), fake
 
 
-@pytest.mark.parametrize("board_dir, entries, at, blocks", [
-    (GUITION, ONE_SLOT_S3, 0x9A0000, 0x660000 // 4096),
-    (GUITION_P4, ONE_SLOT_P4, 0xA20000, (0x1000000 - 0xA20000) // 4096)])
+@pytest.mark.parametrize("board_dir, entries, at, blocks, chip_mb", [
+    (GUITION, ONE_SLOT_S3, 0x9A0000, 0x660000 // 4096, 16),
+    (GUITION_P4, ONE_SLOT_P4, 0xA20000, (0x1000000 - 0xA20000) // 4096, 16),
+    (P4, ONE_SLOT_P4, 0xA20000, (0x2000000 - 0xA20000) // 4096, 32)])
 def test_a_one_slot_store_without_its_code_area_is_made_new(
-        monkeypatch, tmp_path, capsys, board_dir, entries, at, blocks):
+        monkeypatch, tmp_path, capsys, board_dir, entries, at, blocks, chip_mb):
     rc, fake = _flash_one_slot(monkeypatch, tmp_path, board_dir, entries,
-                               _lfs_head(blocks))
+                               _lfs_head(blocks), chip_mb)
     assert rc == 0
     assert _verbs(fake.calls) == ["read_flash", "read_flash", "erase_region",
                                   "erase_region", "write_flash"]
@@ -528,7 +531,7 @@ def test_a_one_slot_store_with_its_area_or_none_yet_is_kept(
         monkeypatch, tmp_path, head):
     from tools import store_image
     blocks = 0x660000 // 4096
-    first = store_image.lfs_blocks(blocks, board_config.code_kib(GUITION))
+    first, _most = store_image.lfs_blocks(blocks, board_config.code_floor_kib(GUITION))
     heads = {"area": _lfs_head(first), "grown": _lfs_head(blocks - 1),
              "blank": b"\xff" * board_flash.STORE_ERASE}
     rc, fake = _flash_one_slot(monkeypatch, tmp_path, GUITION, ONE_SLOT_S3, heads[head])
@@ -635,9 +638,11 @@ class _Writer(_Board):
 
 def _flash_whole(monkeypatch, tmp_path, board_table, image_entries, **kw):
     """Flash the P4 with a merged image reaching past NVS (0x9000+0x4000), each
-    byte of NVS's range in it marked, onto a board holding `board_table`."""
+    byte of NVS's range in it marked, onto a board holding `board_table`,
+    its store holding its code area."""
     fake = _Writer(board_table)
     monkeypatch.setattr(board_flash, "subprocess", fake)
+    monkeypatch.setattr(board_flash, "_arealess_store", lambda *a, **k: (None, 0))
     monkeypatch.setattr(board_flash, "ROOT", tmp_path)
     fl = board_config.load(P4)["flash"]
     base = int(fl["offset"], 0)

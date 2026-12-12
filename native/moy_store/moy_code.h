@@ -3,15 +3,18 @@
 // from flash through the mapping the store already reads by.
 //
 // ONE PARTITION, TWO TENANTS. The "vfs" partition's front is the store's
-// LittleFS, which a new store formats short of the partition's end
-// (MOY_CODE_KIB short) and which only ever grows (lfs2_fs_grow); the blocks
-// past it are the code area, filled from the back in extents of whole 4 KB
-// sectors. A store an older image formatted fills the partition: it has no
-// code area, and every cart runs its code the way it did.
+// LittleFS, which a new store formats to its first MOY_CODE_STEP blocks
+// alone and which only ever grows (lfs2_fs_grow), a step at a time as it
+// runs out; the blocks past it are the code area, filled from the back in
+// extents of whole 4 KB sectors. So the area is whatever the store leaves
+// free above THE FLOOR. A board declares an area by its floor (board.toml's
+// [store] code_floor_kib); a store an older image formatted fills the
+// partition: it has no code area, and every cart runs its code the way it
+// did.
 //
 // OR A PARTITION OF ITS OWN. Where the table has a "code" data partition
-// (the 32 MB Waveshare P4, whose store lies mostly past the cache's 16 MB
-// window), that partition whole is the area: its offsets follow the store's
+// (for a store whose tail the cache cannot reach; no board's table has one),
+// that partition whole is the area: its offsets follow the store's
 // blocks (the store's size is the area's first offset), LittleFS formats its
 // own partition to the end and never grows into the area, and the walk, the
 // writer and the run are the same.
@@ -63,6 +66,12 @@
 #endif
 
 #define MOY_CODE_SECTOR   4096u
+// A new store's LittleFS, in blocks, and the least it grows by: one growth
+// is a superblock commit, and a store being filled asks again every block.
+#define MOY_CODE_STEP     64u
+#ifndef MOY_CODE_FLOOR_KIB
+#define MOY_CODE_FLOOR_KIB 0               // THE FLOOR; 0: the board has no area
+#endif
 #define MOY_CODE_MAGIC    0x43594f4du      // "MOYC", little-endian
 #define MOY_CODE_VERSION  1u
 #define MOY_CODE_KEY_MAX  96u

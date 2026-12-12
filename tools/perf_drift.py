@@ -23,6 +23,12 @@ the gc heap -- PSRAM free's drift less the gc heap's growth, which `heap gc
 held` carries: the gc heap grows by whole areas (#62), 512 KiB at the first on
 the S3 consoles, and a session grows it by one or by none, so PSRAM free
 alone reads two sessions of one image half a megabyte apart.
+
+THE CYCLE (`CYCLE`, `cycle_metrics`, `cycle_over`): what one cart's open and
+close leaves behind, per runtime -- the memory read at the idle desk before
+and after perf_pass.CYCLES of them, each figure's move held to its floor (a
+move past it fails the check) and, as the record's `cycle ` metrics, to the
+board's history. A runtime the board lacks reads None.
 """
 
 import perf_pass
@@ -194,3 +200,86 @@ def over_text(board, over):
 def tighten_text(board, tighten):
     return "%s's drift beats its allowance (tools/perf_drift.py ALLOWANCE): %s" % (
         board, "; ".join("%s %+.1f KiB, entry %+.1f" % t for t in tighten))
+
+
+# -- the cycle: a cart opened and closed ------------------------------------------
+
+CYCLE_PREFIX = "cycle "
+
+# What one cart's open and close may leave behind, KiB, read at the idle desk
+# before and after perf_pass.CYCLES of them (perf_pass.Stage.cycle, after one
+# open that warms the cart): name -> (better, floor). A move the worse way
+# past its floor fails the cycle; each move is also a metric the gate holds to
+# the board's history, its floor its own.
+#   internal SRAM free: the probe repeats it to within 1 KiB, twice over;
+#   its largest block and PSRAM's: TLSF's size classes and where the last
+#     allocations fell (the drift's floors), and PSRAM's moves with a gc area;
+#   PSRAM outside gc: two readings' 32 KiB;
+#   the gc heap held: one area grown is no move (#62), a second is;
+#   the gc heap live: what the console keeps of a run (its recent row, the
+#     log ring) is the same after each, so a few KiB is a leak's floor;
+#   the Lua heap and the buffer registry: a closed run holds none of either;
+#   the code area: an open runs the extent it installed once, so used, held
+#     and free move by no sector at all.
+CYCLE = {
+    "heap sram free": (perf_pass.HIGHER, 4.0),
+    "heap sram largest": (perf_pass.HIGHER, 32.0),
+    PSRAM: (perf_pass.HIGHER, 64.0),
+    "heap psram largest": (perf_pass.HIGHER, 576.0),
+    "heap gc held": (perf_pass.LOWER, 768.0),
+    "heap gc live": (perf_pass.LOWER, 16.0),
+    "lua heap sram": (perf_pass.LOWER, 4.0),
+    "lua heap psram": (perf_pass.LOWER, 16.0),
+    "psram buffers": (perf_pass.LOWER, 4.0),
+    "code used": (perf_pass.LOWER, 0.0),
+    "code held": (perf_pass.LOWER, 0.0),
+    "code free": (perf_pass.HIGHER, 0.0),
+}
+
+
+def cycle_moves(before, after):
+    """{name: after less before, KiB, or None} of CYCLE over two memory
+    reads ({name: metric}); None where either lacks it."""
+    out = {}
+    for name in CYCLE:
+        if name == PSRAM:
+            p = [_value(x, "heap psram free") for x in (before, after)]
+            g = [_value(x, "heap gc held") for x in (before, after)]
+            out[name] = None if None in p or None in g else round(
+                (p[1] - p[0]) + (g[1] - g[0]), 2)
+        else:
+            a, b = _value(before, name), _value(after, name)
+            out[name] = None if a is None or b is None else round(b - a, 2)
+    return out
+
+
+def cycle_metrics(runtime, before, after):
+    """{"cycle <runtime> <name>": metric} of every CYCLE name, None where
+    either read lacks it (a runtime the board lacks: both empty)."""
+    out = {}
+    for name, v in cycle_moves(before, after).items():
+        better, floor = CYCLE[name]
+        m = perf_pass.metric(v, "KiB", better, n=1)
+        m["band"], m["min_move"] = 5.0, floor
+        out["%s%s %s" % (CYCLE_PREFIX, runtime, name)] = m
+    return out
+
+
+def cycle_over(before, after):
+    """[(name, move KiB, floor)] of the CYCLE figures that moved the worse
+    way past their floor: what the cycle left behind."""
+    out = []
+    for name, v in cycle_moves(before, after).items():
+        if v is None:
+            continue
+        better, floor = CYCLE[name]
+        if (v < -floor) if better == perf_pass.HIGHER else (v > floor):
+            out.append((name, v, floor))
+    return out
+
+
+def cycle_text(over):
+    """{runtime: [(name, move, floor)]} as one line."""
+    return "; ".join("%s: %s" % (rt, ", ".join(
+        "%s %+.1f KiB (floor %.0f)" % (n, v, f) for n, v, f in rows))
+        for rt, rows in sorted(over.items()))

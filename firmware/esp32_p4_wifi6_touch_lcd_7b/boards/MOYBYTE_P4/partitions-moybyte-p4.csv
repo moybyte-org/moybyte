@@ -1,6 +1,5 @@
-# Moybyte P4 (#58) partition table -- 32MB flash, one app slot, the installer
-# and the code area's own partition (#111, native/moy_installer/README.md,
-# section 4; #81, native/moy_store/code_area.md).
+# Moybyte P4 (#58) partition table -- 32MB flash, one app slot and the
+# installer (#111, native/moy_installer/README.md, section 4).
 #
 # The 16 MB P4s' rows (the Guition P4's CSV says why each sits where it
 # does): the table at 0x10000 (CONFIG_PARTITION_TABLE_OFFSET in
@@ -9,16 +8,12 @@
 # docs/os_2026-11/processes.md section 10) and the pmem log (owner,
 # 2026-11-18, native/moy_store/moy_plog.h; subtype 0x40 is ours).
 #
-# The code area is a partition of its own here (subtype 0x41, ours): the
-# cache maps only the flash's first 16 MB (native/moy_store/moy_kvfs.c), so
-# an area at the back of this board's store, which runs to 32 MB, could never
-# run in place. 1.5 MiB, the code_kib the other one-slot boards start their
-# areas with; LittleFS never grows into it (native/moy_store/moy_code.h, OR A
-# PARTITION OF ITS OWN).
-#
 # The store is the TF card when one mounts; the internal fallback is the tail
-# from 0xBA0000 to 32 MB (20.375 MiB, its first 4.375 MiB inside the cache's
-# window), deliberately UNLISTED: mainline MicroPython auto-builds the vfs
+# from 0xA20000 to 32 MB (21.875 MiB), its code area at the end (what
+# LittleFS leaves free, board.toml's [store] code_floor_kib; #81,
+# native/moy_store/code_area.md). The cache reads the whole chip
+# (sdkconfig.board's 32-bit cache reads), so all of it maps and the area runs
+# in place past the 16 MB line. Deliberately UNLISTED: mainline MicroPython auto-builds the vfs
 # over the unallocated remainder (the "plus" table behavior), and the
 # installer finds it the same way. build.sh copies this file into ports/esp32/
 # at stage time (CONFIG_PARTITION_TABLE_CUSTOM_FILENAME resolves
@@ -40,4 +35,3 @@ factory,  app,  factory,  0x20000,  0x140000,
 ota_0,    app,  ota_0,    0x160000, 0x880000,
 coredump, data, coredump, 0x9E0000, 0x20000,
 pmem,     data, 0x40,     0xA00000, 0x20000,
-code,     data, 0x41,     0xA20000, 0x180000,

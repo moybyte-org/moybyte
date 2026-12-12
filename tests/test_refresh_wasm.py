@@ -89,13 +89,26 @@ class FakeBoard:
         self.closed = True
 
 
-def _wire(monkeypatch, carts_all, files, chip=CHIP, pushed=None):
+SHA = "ab" * 32
+
+
+def _key(chip=CHIP, xip="1", sha=SHA):
+    """A module's key text as the board reads it out of the file."""
+    import wasm_module
+    return (wasm_module.KEY_MAGIC + "wasm %s\n" % sha
+            + wasm_module.key_tail(chip, override={"xip": xip})).encode() + b"\0rest"
+
+
+def _wire(monkeypatch, carts_all, files, chip=CHIP, pushed=None, keys=None):
     """Point refresh_wasm at a FakeBoard reporting `carts_all`/`files`, a
     fixed chip, and a `push_cart.main` that -- unless a test overrides it --
     simulates a clean push: the modules the push does not carry leave the
     destination by push_cart's own rule (`stale_modules`), and the wanted
     module and main.wasm land in it. Returns the list of argv lists every
-    push_cart.main call recorded."""
+    push_cart.main call recorded. `keys` ({cart path: (key, main.wasm's
+    sha)}) is what the board reads of a module; by default the key this tree
+    builds."""
+    keys = keys or {}
     boards = []
 
     def fake_connect(board, port, verbose=False):
@@ -105,6 +118,8 @@ def _wire(monkeypatch, carts_all, files, chip=CHIP, pushed=None):
         return b
     monkeypatch.setattr(push_cart, "connect", fake_connect)
     monkeypatch.setattr(push_cart, "board_chip", lambda board: chip)
+    monkeypatch.setattr(refresh_wasm, "_module_key", lambda b, p, path, main, name, v=False:
+                        keys.get(path, (_key(chip), SHA)))
     calls = []
 
     def fake_push_main(argv):
@@ -293,3 +308,19 @@ def test_a_cli_run_exits_non_zero_on_a_partial_refresh(monkeypatch):
 def test_a_cli_run_exits_clean_when_everything_refreshed(monkeypatch):
     monkeypatch.setattr(refresh_wasm, "refresh", lambda *a, **k: (2, 2))
     assert refresh_wasm.main(["--board", "tdeck"]) == 0
+
+
+def test_a_module_with_another_build_s_key_is_stale(monkeypatch, tmp_path):
+    """The module's name is not enough: one built `xip 0` beside a tree that
+    builds `xip 1`, or one built for another main.wasm, is pushed again from
+    its known source; the key this tree builds is current."""
+    src = _built_cart(str(tmp_path), "w.moy", "W")
+    paths = {"xip": "/moy/carts/x.moy", "wasm": "/moy/carts/y.moy", "ok": "/moy/carts/z.moy"}
+    carts = [cart_entry("W", p) for p in paths.values()]
+    files = {p: {"main.wasm", wanted()} for p in paths.values()}
+    keys = {paths["xip"]: (_key(xip="0"), SHA), paths["wasm"]: (_key(), "cd" * 32)}
+    monkeypatch.setattr(refresh_wasm, "known_sources", lambda paths=None: {"W": ("folder", src)})
+    calls, _ = _wire(monkeypatch, carts, files, keys=keys)
+    done, total = refresh_wasm.refresh("tdeck", "auto", log=lambda s: None)
+    assert (done, total) == (3, 3)
+    assert sorted(c[c.index("--dest") + 1] for c in calls) == sorted([paths["xip"], paths["wasm"]])

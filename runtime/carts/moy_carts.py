@@ -203,6 +203,14 @@ def save_image(cart, name, text):
 # -- Project builds a widgets.Scenes from the raw blobs. json+os only, like the rest.
 
 
+def load_sprites(path):
+    """The sheet's text (sprites.moygfx) of the cart at `path`, or None."""
+    try:
+        return _read(path + "/" + SPRITES_NAME)
+    except OSError:
+        return None
+
+
 def load_scene(path, name):
     """One scene blob (scenes/<name>.moyscene) for the cart at `path`, or None."""
     try:
@@ -343,10 +351,12 @@ def entry(path):
     return _native.entry(path)
 
 
-def load(path):
+def load(path, lean=False):
     """Load one .moy folder WHOLE into a cart dict, or None on error -- its
     `entry` and every one of its PAYLOADS. What opening a cart reads, and what
-    the shelf's rehydrate merges into the entry it holds.
+    the shelf's rehydrate merges into the entry it holds, `lean`: without
+    `sprites`, the key left out, whose one reader (the sheet's builder,
+    ProjectStore._build_sheet) reads the folder's file instead.
 
     A corrupt cart (bad manifest.json, missing main.py, or anything else
     unexpected) returns None instead of throwing, so one broken folder can never
@@ -364,7 +374,7 @@ def load(path):
     image of the cart's images.moypak that no loose one names as a reference
     (moyimg.pack_directory), which a reader of the image reads when it decodes
     it: a pack's texts are never held."""
-    c = _native.load(path)
+    c = _native.load(path, lean)
     if c is not None:
         packed = pack_directory(path)
         if packed:
