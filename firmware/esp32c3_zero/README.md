@@ -53,9 +53,8 @@ chip changes.
   block is made mid-session on purpose: the station sends aggregates, and
   the driver makes a block-ack session's record (120 bytes) when its
   traffic starts one and again after every rejoin. The root's transfer is
-  the air's time, which aggregates shorten, for a fifth of a KB of free
-  heap and the largest block untouched (`sdkconfig.board`, TRANSMIT
-  AGGREGATION, measured 2026-12-12). The WiFi/lwIP window set the XIAO takes is left
+  the air's time, which aggregates shorten; the board pass's heap figures
+  gate what the record costs (`sdkconfig.board`, TRANSMIT AGGREGATION). The WiFi/lwIP window set the XIAO takes is left
   out for the same reason (`boards/MOYBYTE_C3_ZERO/sdkconfig.board`).
 - **A C module runs in place.** With no PSRAM to relocate it into, its
   text stays in its code-area extent and only its data, bss and GOT take

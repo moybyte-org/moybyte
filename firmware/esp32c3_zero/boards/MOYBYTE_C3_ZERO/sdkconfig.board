@@ -128,19 +128,15 @@ CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
 CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=12
 CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=12
 
-# TRANSMIT AGGREGATION, ESP-IDF's default window (TX_BA_WIN 6): the page's
-# root (17.5 KB, about a dozen segments) is the air's time on 2.4 GHz, and
-# aggregates carry its segments in fewer turns at the air. Measured
-# 2026-12-12, four flashes of each image alternated, 19 GETs each after the
-# first: the body 41.5 ms median where single frames took 50.1 (p90 75 where
-# 104), the first byte unchanged (23.8, 24.6). Its memory: the block-ack
-# session's record (120 bytes, made from the wifi task when the station's
-# traffic to its access point starts one, again after a rejoin) and the
-# frames an aggregate holds until its block ack: the internal heap free 0.1
-# to 0.3 KB less at boot and after 20 page loads, its largest block the same
-# 92 KB, its low-water mark after the loads about 1 KB lower (85.8 KB where
-# 86.9, medians), and with a page's live socket open 0.4 KB less (64.2 KB
-# where 64.6), far over the page's floor ([services] floor_kib).
+# TRANSMIT AGGREGATION, ESP-IDF's default window (TX_BA_WIN 6) (2026-12-12):
+# the page's root (17.5 KB, about a dozen segments) is the air's time on
+# 2.4 GHz, and aggregates carry its segments in fewer turns at the air. Its
+# memory is the block-ack session's record (made from the wifi task when the
+# station's traffic starts one, again after a rejoin) and the frames an
+# aggregate holds until its block ack. The board pass gates what it costs and
+# buys: `zero internal free idle`, `zero internal largest idle` and `live`
+# (tests/glass/test_web.py), against the page's floor ([services] floor_kib),
+# and `zero page first byte`.
 CONFIG_ESP_WIFI_AMPDU_TX_ENABLED=y
 
 # A CLOSED CONNECTION'S SLOT GOES BACK IN SECONDS: lwIP keeps a closed TCP
