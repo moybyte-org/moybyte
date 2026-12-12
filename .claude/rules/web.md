@@ -46,18 +46,20 @@ nor those docs will warn you about:
   (owner, 2026-11-17): the website's install writes it into the board's internal
   store (`tools/store_image.py`; a board on a card moves it there on its
   first boot, `moy_seed.bring_addon`, which takes other pages' add-ons off
-  both stores), and `runtime/carts/web_addon.py`'s
-  step installs the one that fits after an update and wherever there is
-  none -- once a network is saved, never during a game, backing off on
-  failure -- unless its owner removed it, and where the pack does not fit
-  the store's free space (the Elecrow with no card in its TF slot) it finds
-  that out once, records it (`system/addon_room`), keeps the radio down and
-  asks again only when the room is there: any removal of it (Get Carts, the
+  both stores), and an update over the air installs the one its new image
+  names before the reboot (owner, 2026-12-12: `runtime/carts/web_addon.py`'s
+  `fetch`, from the update screen's download), unless its owner removed
+  it; where the pack does not fit the store's free space beside the image
+  (the Elecrow with no card in its TF slot) the update records that
+  (`system/addon_room`) and installs the image alone, and Get Carts
+  installs it once the room is there. A cable flash leaves the store
+  alone. Any removal of it (Get Carts, the
   shelf, `pkg remove`, a page's delete) records the console as one line of
   `system/removed` (`moy_seed.ADDON_LINE`, `native/moy_store/moy_removed.c`),
   which installing one from Get Carts drops. Where the one that fits is
-  there, the step takes every other add-on folder off once the image
-  confirms itself (`tidy`), housekeeping that records no removal. A Zero honours the record too,
+  there, every other add-on folder goes once the image confirms itself
+  (`tidy`), housekeeping that records no removal, so a rolled-back image
+  still finds its own. A Zero honours the record too,
   and its root links the way back (`device/zero_host.py`'s `way_back`). Any
   other pack is "needs its page updated", none is "install it from Get
   Carts", so "which console is this board serving?" is still answered by its

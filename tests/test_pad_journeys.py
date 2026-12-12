@@ -35,7 +35,12 @@ class Pad:
         self.frames(2)
 
     def frames(self, n=1):
+        """`n` frames. The unlock's banner is kept down: it runs on the wall
+        clock and paints every frame while up, so a frame a change failed
+        to owe would be drawn anyway, or not, as the machine's load lets the
+        banner outlive the steps."""
         for _ in range(n):
+            self.ws.toast_until = 0
             self.drv.frame(1 / 30)
 
     def tap(self, *buttons, n=4):
@@ -44,6 +49,20 @@ class Pad:
         self.frames(1)
         self.sim.pad_apply(self.drv, self.pads.events(True, set()))
         self.frames(n)
+
+    def hold(self, button, done, most=400):
+        """`button` held down over frames until `done()` holds, then let
+        go; whether it came to."""
+        self.sim.pad_apply(self.drv, self.pads.events(True, {button}))
+        try:
+            for _ in range(most):
+                self.frames(1)
+                if done():
+                    return True
+            return False
+        finally:
+            self.sim.pad_apply(self.drv, self.pads.events(True, set()))
+            self.frames(1)
 
     def taps(self, button, k):
         for _ in range(k):
@@ -253,11 +272,13 @@ def test_paint_by_pad_its_tools_more_and_drawing(handheld):
     p.tap("b")
     assert app.pop is None
     assert eng.focused_id() == "view"
-    held = 0
-    while eng.focused_id() == "view" and held < 400:
-        p.tap("left", n=1)             # the cursor to the drawing's left edge, then past it
-        held += 1
-    assert eng.focused_id().startswith("t_"), "past the drawing's edge the tools take focus"
+    x = app.cur[0]
+    p.taps("left", 12)
+    assert app.cur[0] == x - 12, "each tap a step: taps are not a held arrow's run"
+    assert p.hold("left", lambda: app.cur[0] == 0), "left held runs the cursor to the drawing's edge"
+    assert eng.focused_id() == "view", "a held arrow stops at the edge"
+    p.tap("left")
+    assert eng.focused_id().startswith("t_"), "a fresh press past the drawing's edge: the tools take focus"
     p.until("down", lambda: eng.focused_id() == "t_fill")
     p.tap("a")
     assert app.tool == 3, "A picks the tool"

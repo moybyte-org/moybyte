@@ -86,7 +86,10 @@ WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
     compiled cart   Jet Teapot (`tools/jet_cart.py`), built for the board's
                     chip, pushed, run uncapped as the suites' floor runs it,
                     measured as a roster cart and removed again; absent (with
-                    the reason) when the OTA signing key is not on this machine
+                    the reason) when the OTA signing key is not on this
+                    machine. Where the SDK builds its native module
+                    (NATIVE_CHIPS), the same cart is measured again on it
+                    ("Jet Teapot native uncapped")
 
 and leaves the board as it found it: no cart, diag, uncap and the FPS chip as
 they were, the window it opened closed, the carts it pushed gone.
@@ -168,6 +171,12 @@ FORMAT = 1
 
 COMPILED = "Jet Teapot"
 COMPILED_FOLDER = "jet_teapot.moy"
+COMPILED_ID = "teapot"
+# The chips Jet Teapot's native module is built for beside its wasm one
+# (`jet_cart.py --native`): the same C++ on the console's two tiers, read as
+# "Jet Teapot native uncapped" beside "Jet Teapot uncapped", its consent's
+# full_access on for the one and off for the other.
+NATIVE_CHIPS = ("esp32s3", "esp32p4")
 # The native (ELF) tier's cart: the SDK's game fixture (tests/fixtures/elf).
 NATIVE = "Game Native"
 NATIVE_FOLDER = "elf_game.moy"
@@ -260,6 +269,10 @@ ACCEPT = "accept"
 WORSE = "WORSE"
 LOST = "LOST"
 FAILS = (WORSE, LOST)
+# An information-only metric (`metric(..., gated=False)`): recorded and shown
+# beside its baseline, never WORSE or LOST. A number the board does not
+# control, such as a transfer whose time is the air's, is one.
+INFO = "info"
 STARTS = (FRESH, AFTER_SUITE, PASS)
 # Seconds a board pass needs at the least between one perf stage and its next
 # on the same board: a flash, a boot and a suite.
@@ -284,10 +297,11 @@ BOOT_ANIM_SPEC = (
 # -- the record ----------------------------------------------------------------
 
 
-def metric(value, unit, better, samples=None, n=None, sram=False):
+def metric(value, unit, better, samples=None, n=None, sram=False, gated=True):
     """One measurement: `value` None when the board could not take it (a
     lever it lacks is absent, never 0). `sram`: internal SRAM's band and
-    floor (SRAM_BAND, SRAM_MIN_MOVE) in place of the unit's."""
+    floor (SRAM_BAND, SRAM_MIN_MOVE) in place of the unit's. `gated` False:
+    information only (INFO)."""
     samples = [round(float(s), 3) for s in (samples or ())
                if isinstance(s, (int, float))]
     m = {"value": None if value is None else round(float(value), 2),
@@ -296,7 +310,14 @@ def metric(value, unit, better, samples=None, n=None, sram=False):
     if sram:
         m["band"] = SRAM_BAND
         m["min_move"] = SRAM_MIN_MOVE
+    if not gated:
+        m["gated"] = False
     return m
+
+
+def gated(m):
+    """Whether a metric (or a record's reading of it) gates (INFO)."""
+    return (m or {}).get("gated", True) is not False
 
 
 def min_move(m):
@@ -497,7 +518,8 @@ def band(m, prev=None):
 def compare(rec, prev):
     """[(name, metric, previous value, change %, band %, flag)] in the
     record's order. `flag` is "WORSE", "better" or "" -- a move past the band
-    and the unit's absolute floor, read by the metric's direction."""
+    and the unit's absolute floor, read by the metric's direction -- or INFO
+    for a metric that does not gate."""
     if prev is not None and not same_protocol(rec, prev):
         raise ValueError("not compared: %s's record is %s, %s's %s" % (
             rec.get("commit", "?"), protocol_name(rec.get("protocol")),
@@ -517,6 +539,8 @@ def compare(rec, prev):
             if moved and (change is None or abs(change) > bd):
                 up = v > pv
                 flag = "better" if up == (m.get("better") == HIGHER) else "WORSE"
+        if not gated(m):
+            flag = INFO
         rows.append((name, m, pv, change, bd, flag or ""))
     return rows
 
@@ -591,12 +615,18 @@ def verdict(records, rec, name, m=None, accepts=()):
     else the record's) against the board's history. `flag` is WORSE or
     "better" past the band and the floor, LOST where the metric has a
     baseline and measured nothing (its value None), "warming" with too few
-    records, else ""."""
+    records, INFO for a metric that does not gate (its change still
+    reported), else ""."""
     m = m or rec["metrics"][name]
     base, vals = baseline(records, rec, name, accepts)
     out = {"baseline": base, "n": len(vals), "band": gate_band(m, vals),
            "change": None, "flag": ""}
     v = m.get("value")
+    if not gated(m):
+        if base and v is not None:
+            out["change"] = 100.0 * (v - base) / abs(base)
+        out["flag"] = INFO
+        return out
     if base is None:
         out["flag"] = "warming"
         return out
@@ -618,8 +648,8 @@ def lost(records, rec, labels, accepts=()):
     have = rec.get("metrics") or {}
     seen = []
     for r in records:
-        for name in (r.get("metrics") or {}):
-            if name not in have and name not in seen and any(
+        for name, m in (r.get("metrics") or {}).items():
+            if name not in have and name not in seen and gated(m) and any(
                     name.startswith(lb + " ") for lb in labels):
                 seen.append(name)
     return [n for n in seen if baseline(records, rec, n, accepts)[0] is not None]
@@ -726,7 +756,7 @@ def block(rec, prev, verdicts=None):
                      "-" if change is None else "%+.1f%%" % change,
                      "%.0f%%" % bd,
                      {WORSE: "<<< WORSE", LOST: "<<< LOST: measured nothing",
-                      "better": "better"}.get(flag, "")))
+                      "better": "better", INFO: "info, not gated"}.get(flag, "")))
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]) - 1)]
     lines = [head]
     for r in rows:
@@ -1324,30 +1354,43 @@ class Stage:
         return r.get("windows") or [r["fps"]]
 
     def compiled(self):
-        """Jet Teapot: built for this chip, pushed, measured uncapped, removed."""
+        """Jet Teapot: built for this chip, with its native module where the
+        SDK builds one (NATIVE_CHIPS), pushed, measured uncapped on each,
+        removed."""
         from tools import board_config, jet_cart, wasm_module
         if wasm_module.signing_key() is None:
             raise RuntimeError("no OTA signing key on this machine: a board "
                                "runs only modules signed with the key it trusts")
         chip = board_config.load(self.board_dir)["board"]["chip"]
+        native = (chip,) if chip in NATIVE_CHIPS else ()
         work = tempfile.mkdtemp(prefix="moy_perf_jet_")
         try:
-            self._compiled(jet_cart.build(work, chips=(chip,)))
+            self._compiled(jet_cart.build(work, chips=(chip,), native=native), native)
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
-    def _compiled(self, local):
+    def _compiled(self, local, native=()):
         import push_cart
         b = self.b
         t = time.monotonic()
         fresh = push_cart.push_folder(b, self.board_dir, local, COMPILED_FOLDER)
         self.phases["compiled push"] = round(time.monotonic() - t, 1)
         uncap_was = bool(b.pyval("getattr(ws, 'uncap', False)", timeout=10))
+        opt = "ws.consent.opt(%r, 'full_access', %%r)" % COMPILED_ID
+        was = native and bool(b.pyval("__import__('app_perms').native_opted("
+                                      "ws.consent.get(%r))" % COMPILED_ID, timeout=10))
         try:
             b.cmd("uncap 1", wait_for="REMOTE uncap")
+            if native:
+                b.pyval(opt % False, timeout=10)
             self.cart(COMPILED, "%s uncapped" % COMPILED, COMPILED_SAMPLES)
+            if native:
+                b.pyval(opt % True, timeout=10)
+                self.cart(COMPILED, "%s native uncapped" % COMPILED, COMPILED_SAMPLES)
         finally:
             b.cmd("uncap %d" % uncap_was, wait_for="REMOTE uncap")
+            if native:
+                b.pyval(opt % was, timeout=10)
             if fresh:
                 push_cart.drop_folders(b, [COMPILED_FOLDER])
 
@@ -1387,12 +1430,6 @@ class Stage:
         self.chip = bool(b.pyval("bool(ws.show_fps)", timeout=10, strict=True))
         self.conditions.update(wifi_held=st.get("wifi_held"),
                                windowed=self.windowed)
-        # the boot's network step (runtime/carts/web_addon.py) as the run
-        # found it: [phase, last outcome, still due]; its fetch holds
-        # internal SRAM while it reads, so a heap reading is read beside it
-        self.conditions["addon_step"] = b.pyval(
-            "None if getattr(ws, 'addon', None) is None else "
-            "[ws.addon.phase, ws.addon.error, ws.addon.due is not None]", timeout=10)
         if self.diag_was:
             self.diag(False)
 

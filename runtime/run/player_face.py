@@ -569,8 +569,8 @@ class AppFace:
         return bool(getattr(inp, "pointer_buttons", 0) & _PB_MIDDLE)
 
     def _keys_active(self, inp):
-        if getattr(inp, "last_key", 0):
-            return True
+        if getattr(inp, "last_key", 0) or inp.any_pressed():
+            return True             # a press of any button: a pad's X, Y and shoulders are the verbs' too
         bm = self._masks
         if bm is not None:
             m = bm(_NET_BUTTONS, None, _UI_MASKS)

@@ -811,9 +811,6 @@ class SettingsLayer(Layer):
             self._wifi_ask(ssid)
         if ok and self.showing("setup"):
             self._setup_back = True       # the setup's Wi-Fi step, from the next frame
-        addon = getattr(ws, "addon", None)
-        if ok and addon is not None:
-            addon.nudge()       # a console with no browser console fetches it now
         ws.mark_dirty()
         return ok
 

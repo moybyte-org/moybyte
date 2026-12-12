@@ -268,7 +268,7 @@ set.
 | Jet Teapot uncapped fps and frame ms | `moy_wasm` | history band; it replaces `JET_*_FPS_FLOOR` | the one Jet run (S4) |
 | hello and blit fps, Doom fps | `moy_wasm` | history band; it replaces `WASM_*_FPS_FLOOR` and `DOOM_FPS_FLOOR` | the existing runs |
 | match ticks per second, stall | pair stage | absolute bounds from `docs/netplay_v1.md` §3's lock meters (`lock=late/stall/…`), set when the stage lands | pair stage |
-| Zero: internal free idle and live, largest, live-socket rtt, page root, reload boot, Improv join, claim to live | Zeros | history band. The rtt's p90 is too noisy for a band (A4) and keeps the absolute bound the suite has (power save cannot pass) | already in their suite |
+| Zero: internal free idle and live, largest, live-socket rtt, the page root's first byte, reload boot, Improv join, claim to live | Zeros | history band. The rtt's p90 is too noisy for a band (A4) and keeps the absolute bound the suite has (power save cannot pass). The root's whole transfer (`zero page root`) is the air's time, 2.5-7 ms a segment on 2.4 GHz, and is recorded ungated (`perf_pass.INFO`, `tests/zero_glass.py`'s UNGATED) | already in their suite |
 
 **The bound rule.**
 

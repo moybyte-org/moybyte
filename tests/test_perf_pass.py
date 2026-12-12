@@ -555,6 +555,26 @@ def test_a_metric_with_a_baseline_that_measured_nothing_is_lost():
     assert warm["flag"] == "warming", "nothing to lose without a baseline"
 
 
+def test_an_ungated_metric_reports_its_move_and_never_fails():
+    """An information-only metric (pp.INFO) is shown beside its baseline,
+    and neither a move past the band nor a reading of nothing fails it."""
+    def run(commit, date, ms):
+        return pp.record("c3_zero", {"zero page root": pp.metric(
+            ms, "ms", pp.LOWER, [ms] * 3, gated=False)}, commit, date=date,
+            protocol=pp.protocol(pp.PASS))
+    recs = [run("c%07d" % i, "2026-11-%02dT10:00:00" % (i + 1), 40.0) for i in range(6)]
+    v = pp.verdict(recs, run("ffffffff", "2026-11-30T10:00:00", 120.0), "zero page root")
+    assert v["flag"] == pp.INFO and v["baseline"] == 40.0 and v["change"] == 200.0
+    gone = run("ffffffff", "2026-11-30T10:00:00", None)
+    assert pp.verdict(recs, gone, "zero page root")["flag"] == pp.INFO
+    failed = pp.record("c3_zero", {}, "ffffffff", date="2026-11-30T10:00:00",
+                       errors={"zero page": "no answer"}, protocol=pp.protocol(pp.PASS))
+    assert pp.gate(failed, recs, []) == {}
+    assert [r[-1] for r in pp.compare(recs[-1], recs[-2])] == [pp.INFO]
+    assert pp.metric(1.0, "ms", pp.LOWER) == {k: v for k, v in pp.metric(
+        1.0, "ms", pp.LOWER, gated=False).items() if k != "gated"}
+
+
 def test_a_metric_its_last_ten_runs_read_nothing_for_gates_nothing():
     nothing = [pp.record("tdeck", {"Brick Siege fps": pp.metric(None, "fps", pp.HIGHER)},
                          "n%07d" % i, date="2026-11-20T10:%02d:00" % i,
@@ -867,3 +887,47 @@ def test_the_cycles_memory_read_takes_the_cover_cache_out_of_buffers_and_psram()
     bare = pp.Stage(_MemoryBoard("-"), "p4", "/nonexistent", log=lambda s: None).memory()
     assert bare["psram buffers"]["value"] == 300.0
     assert bare["heap psram free"]["value"] == 4096.0
+
+
+class _Board:
+    """What `Stage._compiled` asks of a board: its expressions and commands,
+    in order, the consent it reads answered with `opted`."""
+
+    def __init__(self, opted):
+        self.opted = opted
+        self.said = []
+
+    def pyval(self, expr, timeout=None, strict=False):
+        self.said.append(expr)
+        return self.opted if "native_opted" in expr else False
+
+    def cmd(self, line, wait_for=None, timeout=None):
+        self.said.append(line)
+
+
+@pytest.mark.parametrize("opted", [False, True])
+def test_jet_is_measured_on_its_wasm_module_then_its_native_one_and_the_choice_put_back(
+        monkeypatch, opted):
+    import push_cart
+    monkeypatch.setattr(push_cart, "push_folder", lambda *a: False)
+    b = _Board(opted)
+    st = pp.Stage(b, "tdeck", "firmware/x", log=lambda *a: None)
+    took = []
+    monkeypatch.setattr(st, "cart", lambda title, label, n: took.append((label, b.said[-1])))
+    st._compiled("/tmp/jet", native=("esp32s3",))
+    opt = "ws.consent.opt(%r, 'full_access', %%r)" % pp.COMPILED_ID
+    assert took == [("Jet Teapot uncapped", opt % False),
+                    ("Jet Teapot native uncapped", opt % True)]
+    assert b.said[-2:] == ["uncap 0", opt % opted]
+
+
+def test_a_chip_with_no_native_build_measures_the_wasm_module_alone(monkeypatch):
+    import push_cart
+    monkeypatch.setattr(push_cart, "push_folder", lambda *a: False)
+    b = _Board(False)
+    st = pp.Stage(b, "c3_zero", "firmware/x", log=lambda *a: None)
+    took = []
+    monkeypatch.setattr(st, "cart", lambda title, label, n: took.append(label))
+    st._compiled("/tmp/jet")
+    assert took == ["Jet Teapot uncapped"]
+    assert not any("consent" in s for s in b.said)

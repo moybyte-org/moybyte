@@ -22,9 +22,9 @@ deliberately nothing else:
     how a browser that cannot scan signs in: the console's password where
     one is set (`passwd`), else the code is the only way in.
   * Whether the page fits this firmware: the browser console is an add-on
-    cart (runtime/carts/web_addon.py), and after a firmware update the one
-    installed fits the old image until the one that fits arrives. The line
-    says so, or how far its update is, and Update it starts one.
+    cart (runtime/carts/web_addon.py), which a firmware update brings with
+    its image. Where the one installed fits another image (a cable flash)
+    or none is, the line says so, or the room it needs.
   * Turning it off, because the toggle that got here lives in Settings and
     Settings is behind this screen. A mode with no visible way out is a
     trap: back (K on the T-Deck, Esc on a keyboard) turns it off, and a
@@ -44,7 +44,7 @@ import uitree_app
 import moy_qr as _qr
 import layout_base as _lb
 
-s = ui.state(address="", sign_in="", note="", stale=False)
+s = ui.state(address="", sign_in="", note="")
 
 
 def web_poll(web):
@@ -52,18 +52,12 @@ def web_poll(web):
     s.address = _split(web.url())
     s.sign_in = web.sign_in_hint() if s.address else ""
     s.note = web.page_note() or ""
-    s.stale = bool(web.page_stale())
-
-
-def update_it():
-    uitree_app.env()._web.update_page()
 
 
 def turn_off():
     uitree_app.env()._web.stop()
 
 
-ui.action("update_it", "Update it", update_it)
 ui.action("turn_off", "Turn off", turn_off, keys=("role:back",))
 
 
@@ -82,7 +76,6 @@ def web_page():
                 ui.label("Waiting for an address", tone="dim", shown="!address")
                 ui.label("{sign_in}", face="caption", tone="dim", wrap="word", shown="address")
                 ui.label("{note}", face="caption", tone="dim", wrap="word", shown="note")
-                ui.button("update_it", shown="stale")
                 ui.button("turn_off", "danger", shown="@touch || @desk")
 
 

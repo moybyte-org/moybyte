@@ -537,8 +537,9 @@ class App(AppLayer):
         return self.engine.pad_roles()
 
     def moved(self):
-        """The page owes a frame (its band drawn before its focus landed): a
-        window behind draws it again too."""
+        """The page owes a frame (its band drawn before its focus landed, or
+        an action run after its frame drew): a window behind draws it again
+        too."""
         return self.engine.owes
 
     def has_page(self):
