@@ -344,6 +344,11 @@ dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
   CLK18/CMD19/D0-3=14-17/reset 54). Constructing `machine.SDCard(slot=1)`
   panics the board. SD card = slot 0, C6 = slot 1, panel = DSI — three
   separate buses, so the T-Deck's #56 SD↔display war does not exist here.
+  The two slots share one host and its DMA, which a restart brings to idle
+  before resetting it (`moybyte_patch_p4_restart_system` in
+  `tools/esp32_build_lib.sh` says why): reset mid-transfer, it left the
+  AXI interconnect deadlocked and both slots failing until a chip reset,
+  which `native/moy_sd`'s boot check now makes (THE AXI DEADLOCK).
 - **WiFi needs NO C6 flash**: the factory ESP-Hosted slave firmware on the C6
   is compatible with v1.28's hosted host and the wiring matches the Espressif
   Function EV board the stock config targets.

@@ -9,14 +9,16 @@
 #   HandbookAppLayer    the app's Layer, and the deep links the Editor opens it with
 #   HandbookAppLayer.handle_pointer  a mouse selects in the code; .context takes a word, offers Copy
 """The Handbook (#27, #87; docs/history/handbook_concepts_2026-12/, concept 01 "Companion
-Book", the owner's pick 2026-12-06): how to make a game here, on the
-console, with no PC.
+Book", the owner's pick 2026-12-06): how to use the console and make a game
+here, with no manual and no PC.
 
-Its chapter rail has three parts: Make your first game (five chapters, each
-a few minutes and each ending in a game that runs), Tricks (collisions,
-damage, sparks, juice, sound) and the Verb reference, a page per verb of
-docs/moy_cart_api.md. The pages are `handbook_book`'s, built from their
-sources at build time; a step shows its words, its code and its picture,
+Its chapter rail has four parts: Start here (the desk, the home, playing,
+the apps, Editor Junior and the Editor, Get Carts, Settings, Wi-Fi,
+updates, each board's keys and the Shortcuts page), the part it opens on;
+First game (five chapters, each a few minutes and each ending in a game
+that runs); Tricks (collisions, damage, sparks, juice, sound); and the Verb
+reference, a page per verb of docs/moy_cart_api.md. The pages are
+`handbook_book`'s, built from their sources at build time; a step shows its words, its code and its picture,
 the picture being that code run (`handbook_book.run`). The code box is as
 tall as its snippet where the room allows (`_fit`), and its text is the
 Code tab's to take: a read-only text editor (`ui.text_editor` over a
@@ -44,10 +46,10 @@ from editors_code import TextMouse
 from ticks import _ticks_ms
 import handbook_book as _hb
 
-PARTS = ("first", "tricks", "verbs")
+PARTS = ("start", "first", "tricks", "verbs")
 
 s = ui.state(
-    part=ui.enum(*PARTS, init="first"),
+    part=ui.enum(*PARTS, init="start"),
     pages=ui.model(key="id", id="", title="", group="", sub=""),
     sel=ui.row_of("pages"),
     pid="", step_i=0,           # the page on show and its step
@@ -61,8 +63,11 @@ s = ui.state(
     body="24 1*", code_row="1*",  # the step's split sizes, as `_fit` worked them out for its room
 )
 ui.app("Handbook", icon="doc")
-ui.labels("PARTS", {"first": "Make your first game", "tricks": "Tricks", "verbs": "Verb reference"})
-ui.labels("PARTS_SHORT", {"first": "First game", "tricks": "Tricks", "verbs": "Verbs"})
+# The part tabs' words: beside the rail (a desk window, as narrow as 434
+# pixels at the render scale 2), and over it alone.
+ui.labels("PARTS", {"start": "Start here", "first": "First game", "tricks": "Tricks",
+                    "verbs": "Verb reference"})
+ui.labels("PARTS_SHORT", {"start": "Start", "first": "First game", "tricks": "Tricks", "verbs": "Verbs"})
 ui.derive("two", cond="@desk && @wide")          # the rail beside the page
 ui.derive("one", cond="!two")
 ui.derive("stepping", cond="two && step_word")
@@ -72,7 +77,7 @@ ui.derive("stepping", cond="two && step_word")
 _TAB_PAGES = {"code": "move", "scene": "v.scene"}
 
 # The line under each row of a part.
-_SUBS = {"first": "Chapter %d", "tricks": "", "verbs": ""}
+_SUBS = {"start": "", "first": "Chapter %d", "tricks": "", "verbs": ""}
 
 _book = [None]
 _body = [None, ()]              # (page, its steps) inflated last

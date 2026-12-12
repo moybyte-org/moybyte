@@ -22,7 +22,9 @@
     tools/board.py tdeck desk                   back to the launcher/desk from anywhere
     tools/board.py tdeck perf "Brick Siege"     median drawn fps; --diag adds phase ms
     tools/board.py tdeck push ports/x.moy       copy a cart folder to the store, rescan;
-                                                a compiled cart gets its chip's module
+                                                a compiled cart gets its chip's module;
+                                                refused on a card board whose card did
+                                                not mount (--internal pushes anyway)
     tools/board.py tdeck addon                  install the browser console add-on
                                                 that fits the board's built image
     tools/board.py tdeck remove x.moy           take it off the store as the console
@@ -1344,6 +1346,9 @@ def parser(dirs):
                         "(scenes/x.moyscene); repeatable")
     p.add_argument("--dest")
     p.add_argument("--no-rescan", action="store_true")
+    p.add_argument("--internal", action="store_true",
+                   help="push to the internal store on a board whose card did "
+                        "not mount (refused without it)")
     p = verb("remove", help="take folders of the carts folder off the store "
                             "the way the console removes a cart (pkg.removed: "
                             "the record, the folder, the files it wrote, its "
@@ -1457,6 +1462,8 @@ def run_verb(a, dirs):
             argv2 += ["--dest", a.dest]
         if a.no_rescan:
             argv2.append("--no-rescan")
+        if a.internal:
+            argv2.append("--internal")
         return push_cart.main(argv2)
     if a.verb == "addon":
         port = a.port or resolve(a.board, dirs)[0]

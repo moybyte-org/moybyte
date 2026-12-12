@@ -824,6 +824,29 @@ moybyte_patch_p4_coredump_dram() {
   fi
 }
 
+# The ESP32-P4 restart patch (every P4 board, marker-guarded like the ones
+# above): ESP-IDF restarts a P4 with a CPU reset and resets a few peripherals
+# by hand, bringing each AXI DMA master to idle before its reset but the
+# SDMMC host's, which it resets in the middle of whatever transfer it is in.
+# ESP-Hosted's SDIO reads keep that DMA busy, and a write burst cut there
+# leaves the AXI interconnect's CPU port deadlocked (ICM_DLOCK_STATUS 0x840,
+# its AHB-to-AXI bridge busy) through every CPU reset after: both of the
+# host's slots, the TF card's and the C6's, then time out their data
+# transfers and the boot loops to the recovery floor (1 restart in 2 to 8 on
+# the Waveshare P4, 2026-12-12). The patch lets the transfer finish
+# (bounded), stops the DMA, resets its FIFO and lets the bridge drain first.
+# native/moy_sd's boot check is the floor under it: a boot that finds the
+# deadlock recorded resets the chip through the LP watchdog. A whole-system
+# reset as the restart (esp_rom_software_reset_system) hung the Waveshare P4
+# silent until EN (2026-12-12).
+moybyte_patch_p4_restart_system() {
+  local f="${IDF_DIR}/components/esp_system/port/soc/esp32p4/system_internal.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte P4: the SDMMC host's internal DMA is an AXI master" "${f}"; then
+    echo "== applying P4 restart patch (the SDMMC DMA idled before its reset)"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_restart_idles_the_sdmmc_dma.patch"
+  fi
+}
+
 # The ESP32-P4 heap-priority patch (both P4 boards, marker-guarded like the
 # ones above). ESP-IDF registers a rev < v3 P4's low SRAM as RETENT_RAM, which
 # serves a plain internal allocation only at medium priority, after every

@@ -20,9 +20,7 @@
 //
 // Two media: the "vfs" partition on a board, and on the unix port a RAM image
 // (MOY_KVFS_RAM_BLOCKS blocks) the host's tests format, fill and read back
-// through VfsLfs2 (tests/test_store_on_vfs.py). Beside either, the code
-// area's own partition where the table has a "code" row (moy_code.h, OR A
-// PARTITION OF ITS OWN), and on the unix port a RAM one a test asks for. An image with no littlefs, or
+// through VfsLfs2 (tests/test_store_on_vfs.py). An image with no littlefs, or
 // neither medium (the browser's), compiles this file to nothing.
 
 #include "moy_cold.h"
@@ -82,12 +80,9 @@ typedef struct {
     const esp_partition_t *part;
     const uint8_t *map;                 // the partition through the cache, or NULL
     uint32_t mapped;                    // how much of it, from its start
-    const esp_partition_t *code;        // the code area's own partition, or NULL
     #else
     uint8_t *ram;
     #endif
-    const uint8_t *amap;                // the code area's own partition's bytes
-    uint32_t area;                      // its blocks, 0: none
     struct lfs2_config cfg;
     uint32_t blocks;                    // the medium's; LittleFS's own is lfs.block_count
     lfs2_t lfs;
@@ -254,16 +249,6 @@ static kvol_t *kvol_new(void) {
         k->mapped = n;
     }
     uint32_t blocks = p->size / 4096;
-    // The code area's own partition, mapped whole where the window reaches
-    // all of it; anywhere else the store has no area.
-    const esp_partition_t *cp = esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
-                                                         ESP_PARTITION_SUBTYPE_ANY, "code");
-    if (cp != NULL && cp->address + cp->size <= window
-        && esp_partition_mmap(cp, 0, cp->size, ESP_PARTITION_MMAP_DATA, &map, &handle) == ESP_OK) {
-        k->code = cp;
-        k->amap = map;
-        k->area = cp->size / 4096;
-    }
     #else
     kvol_t *k = moy_kalloc(sizeof(kvol_t), MOY_KMEM_LIBC | MOY_KMEM_ZERO);
     uint32_t blocks = MOY_KVFS_RAM_BLOCKS;
@@ -321,8 +306,8 @@ static bool kv_blank(const kvol_t *k) {
 #if MOY_KVFS_FLASH
 static uint32_t kv_first(const kvol_t *k) {
     uint32_t floor = (MOY_CODE_FLOOR_KIB + 3u) / 4u;
-    if (k->area > 0u || floor == 0u || MOY_CODE_STEP + floor >= k->blocks) {
-        return k->blocks;                   // an area of its own, or none
+    if (floor == 0u || MOY_CODE_STEP + floor >= k->blocks) {
+        return k->blocks;                   // no area
     }
     return MOY_CODE_STEP;
 }
@@ -366,35 +351,22 @@ lfs2_t *moy_kvol_lfs(void) {
 
 #if !MOY_KVFS_FLASH
 // The host's medium: its image as bytes, a new image (formatted when `img` is
-// NULL), mounted again either way, beside a new code area of its own of
-// `area` blocks (0: none). 0, or an errno.
-static int ram_load(const uint8_t *img, size_t n, uint32_t count, uint32_t area);
+// NULL), mounted again either way. 0, or an errno.
+static int ram_load(const uint8_t *img, size_t n, uint32_t count);
 
-int moy_kvol_ram_load(const uint8_t *img, size_t n, uint32_t count, uint32_t area) {
+int moy_kvol_ram_load(const uint8_t *img, size_t n, uint32_t count) {
     moy_store_lock();
-    int rc = ram_load(img, n, count, area);
+    int rc = ram_load(img, n, count);
     moy_store_unlock();
     return rc;
 }
 
-static int ram_load(const uint8_t *img, size_t n, uint32_t count, uint32_t area) {
+static int ram_load(const uint8_t *img, size_t n, uint32_t count) {
     if (s_kv == NULL && (s_kv = kvol_new()) == NULL) {
         return MP_ENOMEM;
     }
     if (s_kv->err == 0) {
         KL(lfs2_unmount(&s_kv->lfs));
-    }
-    free((void *)s_kv->amap);
-    s_kv->amap = NULL;
-    s_kv->area = 0;
-    if (area > 0u) {
-        uint8_t *a = moy_kalloc(area * 4096u, MOY_KMEM_LIBC);
-        if (a == NULL) {
-            return MP_ENOMEM;
-        }
-        memset(a, 0xff, area * 4096u);
-        s_kv->amap = a;
-        s_kv->area = area;
     }
     size_t cap = (size_t)MOY_KVFS_RAM_BLOCKS * 4096u;
     if (img != NULL) {
@@ -992,8 +964,6 @@ bool moy_kvol_raw(moy_kvol_raw_t *out) {
     }
     out->lfs = &s_kv->lfs;
     out->blocks = s_kv->blocks;
-    out->area_map = s_kv->amap;
-    out->area_blocks = s_kv->area;
     #if MOY_KVFS_FLASH
     out->map = s_kv->map;
     out->mapped = s_kv->map != NULL ? s_kv->mapped : 0u;
@@ -1012,8 +982,7 @@ bool moy_kvol_up(void) {
     #endif
 }
 
-// An offset past the store's partition is the code area's own partition's
-// (moy_code.h): the partition it lies in, the offset inside it, or NULL.
+// The store's medium when [at, at + n) lies in it, or NULL.
 #if MOY_KVFS_FLASH
 typedef const esp_partition_t *kv_part_t;
 #else
@@ -1021,22 +990,13 @@ typedef uint8_t *kv_part_t;
 #endif
 
 static kv_part_t kv_part_of(uint32_t *at, uint32_t n) {
-    uint32_t end = s_kv->blocks * 4096u;
-    if (*at + n <= end) {
-        #if MOY_KVFS_FLASH
-        return s_kv->part;
-        #else
-        return s_kv->ram;
-        #endif
-    }
-    if (*at < end || *at - end + n > s_kv->area * 4096u) {
+    if (*at > s_kv->blocks * 4096u || n > s_kv->blocks * 4096u - *at) {
         return NULL;
     }
-    *at -= end;
     #if MOY_KVFS_FLASH
-    return s_kv->code;
+    return s_kv->part;
     #else
-    return (uint8_t *)s_kv->amap;
+    return s_kv->ram;
     #endif
 }
 
