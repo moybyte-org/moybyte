@@ -1118,16 +1118,29 @@ class Stage:
     def memory(self):
         """{name: metric} of the memory the cycle holds (perf_drift.CYCLE):
         the heaps after a collect, the owners and the code area, read at
-        the idle desk. A reply missing is a failure: a cycle with nothing
-        to compare measured nothing."""
+        the idle desk. The shelf's cover cache (the OWNERS line's `covers`)
+        is taken out of both figures it sits in, the buffers and PSRAM's
+        free: a push's store rescan empties that cache and the desk refills
+        it, bounded, across the opens, which no cart left behind. A reply
+        missing is a failure: a cycle with nothing to compare measured
+        nothing."""
         b = self.b
         out = {}
+        lines = {}
         for word, parse in (("heapcaps", heap_metrics), ("owners", owners_metrics),
                             ("code", code_metrics)):
-            line = b.cmd(word, wait_for=word.upper(), timeout=20.0)
+            line = lines[word] = b.cmd(word, wait_for=word.upper(), timeout=20.0)
             if line is None:
                 raise RuntimeError("no %s reply" % word.upper())
             out.update(parse(line))
+        covers = (_fields(lines["owners"], "OWNERS") or {}).get("covers")
+        if covers is not None:
+            for name, sign, better in (("psram buffers", -1, LOWER),
+                                       ("heap psram free", 1, HIGHER)):
+                m = out.get(name)
+                if m and m.get("value") is not None:
+                    out[name] = metric(round(m["value"] + sign * covers / 1024.0, 2),
+                                       "KiB", better, n=1)
         return out
 
     def open_close(self, title, secs=CYCLE_SECS):

@@ -404,7 +404,8 @@ def sha256_file(path):
 
 
 def compiler(target, fetch=True):
-    """Path to the pinned wamrc for `target`, fetched into DIST if absent."""
+    """Path to the pinned wamrc for `target`, fetched into DIST if absent or
+    not the pin (a compiler an older pin fetched under the same name)."""
     override = os.environ.get("MOYBYTE_WAMRC_%s" % target.upper())
     if override:
         print("wasm_module: using $MOYBYTE_WAMRC_%s=%s -- not the pinned "
@@ -412,7 +413,11 @@ def compiler(target, fetch=True):
         return override
     pin = COMPILERS[target]
     path = os.path.join(DIST, pin["file"])
-    if not os.path.isfile(path):
+    got = sha256_file(path) if os.path.isfile(path) else None
+    if got is not None and got != pin["sha256"] and fetch:
+        os.remove(path)
+        got = None
+    if got is None:
         if not fetch:
             raise ToolError("no %s in %s" % (pin["file"], DIST))
         os.makedirs(DIST, exist_ok=True)
@@ -427,7 +432,7 @@ def compiler(target, fetch=True):
                             % (pin["file"], DIST, pin["url"], exc))
         os.chmod(tmp, 0o755)
         os.replace(tmp, path)
-    got = sha256_file(path)
+        got = sha256_file(path)
     if got != pin["sha256"]:
         raise ToolError("%s hashes to %s, the pin is %s -- not the compiler "
                         "this tree names" % (path, got, pin["sha256"]))

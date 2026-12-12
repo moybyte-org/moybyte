@@ -819,8 +819,10 @@ class Scheduler:
         SERVICE): its app's service, from any process of the app. "start"
         answers its pid where it runs, else 0 with its start asked; "stop"
         1 with its stop asked where it runs or its start was asked, else 0;
-        "running" its pid while it lives, else 0. ABSENT where the caller's
-        app declares no service or no console is attached."""
+        "running" its pid while it lives and is served, else 0. A service
+        the rungs suspended serves nothing, so "running" answers 0 for it,
+        and its app's "start" resumes it (THE RUNGS). ABSENT where the
+        caller's app declares no service or no console is attached."""
         app = self._own_cart(pid)
         if app is None:
             return ABSENT
@@ -829,12 +831,16 @@ class Scheduler:
         if p is not None and p.state == STOPPING:
             p = None
         got = self.asked.get(name)
+        held = p is not None and (p.state == SUSPENDED or _E.held(p.pid))
         if verb == "running":
-            return p.pid if p is not None else 0
+            return p.pid if p is not None and not held else 0
         if verb == "start":
             if p is None and self.choice(name) is False:
                 _log(INFO, None, "%s: turned off in Settings, not started" % name)
                 return 0
+            if held:
+                p.state = SUSPENDED
+                self.resume(p.pid)
             if p is None or got is not None:
                 self._ask(name, "start", app)
             return p.pid if p is not None else 0

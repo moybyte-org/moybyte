@@ -20,6 +20,19 @@ block that was live keeps its address and its table bits. The cut table
 byte past the new end holds only free blocks, which is what the gap byte
 after the allocation table must be.
 
+THE LENT AREAS (a second layer, its own marker, applied over the first):
+only an area grown while the port lends the heap its PSRAM reserve
+(`moybyte_gc_lent`: a compiled cart's run, native/moy_wasm/modmoy_wasm.c's
+THE LOAN) is cut. Cut at the desk, the boot's areas lost the free tails the
+next 9-32 KB requests were served from, and each such request grew a fresh
+512 KB area that a few survivors pinned (the CoreS3, 2026-12-12: cut to
+1,143,144 B in 6 areas at boot, a seventh area of 75 KB holding 32 B after a
+short session; the P4s, which decline the shrink, the same). An area grown
+under the loan is the one the console made beside a big run, and its tail is
+what the run's end gives back. The areas so grown are kept in a table of
+MOYBYTE_GC_LENT_MAX, each forgotten as the sweep frees it; one past the
+table's room is not cut.
+
 The esp32 port's `moybyte_gc_shrink_area` is `heap_caps_realloc` to the
 smaller size: TLSF trims a block in place when it shrinks
 (`tlsf_realloc`'s `block_trim_used`), and the port refuses the cut where the
@@ -126,6 +139,107 @@ HUNKS = [
 ]
 
 
+LENT_MARKER = "Moybyte: area tail shrink, lent areas"
+
+_LENT = """\
+#if MICROPY_GC_SPLIT_HEAP_AUTO && defined(MOYBYTE_GC_SHRINK_MIN)
+// %s (tools/patch_gc_shrink_tail.py): the areas grown
+// while the port lends the heap its reserve (a compiled cart's run), the only
+// ones the sweep cuts; each forgotten as the sweep frees it.
+bool moybyte_gc_lent(void);
+#define MOYBYTE_GC_LENT_MAX 8
+static void *moybyte_gc_lent_areas[MOYBYTE_GC_LENT_MAX];
+static void moybyte_gc_lent_note(void *area, bool lent) {
+    for (size_t i = 0; i < MOYBYTE_GC_LENT_MAX; i++) {
+        if (moybyte_gc_lent_areas[i] == area) {
+            moybyte_gc_lent_areas[i] = lent ? area : NULL;
+            return;
+        }
+    }
+    for (size_t i = 0; lent && i < MOYBYTE_GC_LENT_MAX; i++) {
+        if (moybyte_gc_lent_areas[i] == NULL) {
+            moybyte_gc_lent_areas[i] = area;
+            return;
+        }
+    }
+}
+static bool moybyte_gc_lent_had(void *area) {
+    for (size_t i = 0; i < MOYBYTE_GC_LENT_MAX; i++) {
+        if (moybyte_gc_lent_areas[i] == area) {
+            return true;
+        }
+    }
+    return false;
+}
+#endif
+
+""" % LENT_MARKER
+
+_LENT_PORT = """\
+#if MICROPY_GC_SPLIT_HEAP_AUTO && defined(MOYBYTE_GC_SHRINK_MIN)
+// %s (tools/patch_gc_shrink_tail.py): whether the reserve
+// is lent now (a board's MOYBYTE_GC_SPLIT_LENT); never on a board that keeps
+// it fixed.
+bool moybyte_gc_lent(void) {
+    #if defined(MOYBYTE_GC_SPLIT_LENT) && defined(MOYBYTE_GC_SPLIT_KEEP)
+    return MOYBYTE_GC_SPLIT_RESERVE < MOYBYTE_GC_SPLIT_KEEP;
+    #else
+    return false;
+    #endif
+}
+#endif
+
+""" % LENT_MARKER
+
+LENT_HUNKS = [
+    ("py/gc.c", "lent table",
+     "static bool gc_try_add_heap(size_t failed_alloc) {\n",
+     _LENT + "static bool gc_try_add_heap(size_t failed_alloc) {\n"),
+    ("py/gc.c", "lent grown",
+     "    gc_add(new_heap, (void *)new_heap + to_alloc);\n",
+     "    gc_add(new_heap, (void *)new_heap + to_alloc);\n"
+     "    #if MICROPY_GC_SPLIT_HEAP_AUTO && defined(MOYBYTE_GC_SHRINK_MIN)\n"
+     "    moybyte_gc_lent_note(new_heap, moybyte_gc_lent()); // %s\n"
+     "    #endif\n" % LENT_MARKER),
+    ("py/gc.c", "lent freed",
+     "            MP_PLAT_FREE_HEAP(area);\n"
+     "            area = prev_area;\n",
+     "            #if MICROPY_GC_SPLIT_HEAP_AUTO && defined(MOYBYTE_GC_SHRINK_MIN)\n"
+     "            moybyte_gc_lent_note(area, false); // %s\n"
+     "            #endif\n"
+     "            MP_PLAT_FREE_HEAP(area);\n"
+     "            area = prev_area;\n" % LENT_MARKER),
+    ("py/gc.c", "lent gate",
+     "static void moybyte_gc_shrink_tail(mp_state_mem_area_t *area) {\n",
+     "static void moybyte_gc_shrink_tail(mp_state_mem_area_t *area) {\n"
+     "    if (!moybyte_gc_lent_had(area)) { // %s\n"
+     "        return;\n"
+     "    }\n" % LENT_MARKER),
+    ("ports/esp32/gccollect.c", "lent port",
+     "#if MICROPY_GC_SPLIT_HEAP_AUTO\n"
+     "\n"
+     "// The largest new region that is available to become Python heap is the largest\n",
+     _LENT_PORT +
+     "#if MICROPY_GC_SPLIT_HEAP_AUTO\n"
+     "\n"
+     "// The largest new region that is available to become Python heap is the largest\n"),
+]
+
+
+def _apply_layer(texts, paths, marker, hunks):
+    """`hunks` over `texts` unless every file carries `marker`: whether any
+    was applied; exits naming a hunk that did not match exactly once."""
+    if all(marker in texts[rel] for rel in paths):
+        return False
+    for rel, name, old, new in hunks:
+        n = texts[rel].count(old)
+        if n != 1:
+            sys.exit("!! gc tail-shrink patch did not apply -- %s hunk %r matches %d times "
+                     "(the stock lines changed shape); nothing written" % (rel, name, n))
+        texts[rel] = texts[rel].replace(old, new)
+    return True
+
+
 def apply(mpy_dir):
     """Patch the checkout under `mpy_dir`; returns "patched" or "already", or
     exits naming the hunk that did not match exactly once."""
@@ -134,14 +248,10 @@ def apply(mpy_dir):
     for rel in paths:
         with open(os.path.join(mpy_dir, rel), encoding="utf-8") as fh:
             texts[rel] = fh.read()
-    if all(MARKER in texts[rel] for rel in paths):
+    first = _apply_layer(texts, paths, MARKER, HUNKS)
+    lent = _apply_layer(texts, paths, LENT_MARKER, LENT_HUNKS)
+    if not (first or lent):
         return "already"
-    for rel, name, old, new in HUNKS:
-        n = texts[rel].count(old)
-        if n != 1:
-            sys.exit("!! gc tail-shrink patch did not apply -- %s hunk %r matches %d times "
-                     "(the stock lines changed shape); nothing written" % (rel, name, n))
-        texts[rel] = texts[rel].replace(old, new)
     for rel in paths:
         with open(os.path.join(mpy_dir, rel), "w", encoding="utf-8") as fh:
             fh.write(texts[rel])

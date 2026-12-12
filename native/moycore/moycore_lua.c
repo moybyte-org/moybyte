@@ -184,7 +184,11 @@ static void *big_realloc(void *ptr, size_t osize, size_t nsize)
 #ifdef MOY_ON_BOARD
     int tried_sram = 0;
     np = NULL;
-    size_t sram_free = heap_caps_get_free_size(MOY_KMEM_SRAM_CAPS);
+    // The floor is read over the DMA-capable heap THE SRAM BUDGET reads
+    // (moy_kmem_sram_free): an S3's 8 KB RTC heap is internal and not DMA,
+    // so a floor read over every internal heap left the drivers' heap that
+    // much under it, and the radio's start, held to the same floor, refused.
+    size_t sram_free = moy_kmem_sram_free();
     if (sram_free < g_sram_free_min) g_sram_free_min = sram_free;
     size_t mine = RUN.sram_live - (ptr != NULL && oregion == 0 ? osize : 0);
     if (sram_free >= nsize + g_sram_floor && mine + nsize <= RUN.sram_cap) {

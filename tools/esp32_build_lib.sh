@@ -699,10 +699,10 @@ moybyte_patch_gc_grow_step() {
 
 # A grown area gives its free tail back. Stock MicroPython frees a grown
 # area only when a sweep finds it wholly empty, so one survivor keeps all of
-# it (#112). tools/patch_gc_shrink_tail.py cuts, at each sweep, a grown area
-# whose blocks past its last used one add up to MOYBYTE_GC_SHRINK_MIN
-# (mpconfigboard.h) or more, its block kept in place; a board that defines
-# nothing keeps the stock sweep.
+# it (#112). tools/patch_gc_shrink_tail.py cuts, at each sweep, an area grown
+# while the board's reserve was lent (a compiled cart's run) whose blocks past
+# its last used one add up to MOYBYTE_GC_SHRINK_MIN (mpconfigboard.h) or more,
+# its block kept in place; a board that defines nothing keeps the stock sweep.
 moybyte_patch_gc_shrink_tail() {
   [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_shrink_tail.py" "${MPY_DIR}" || exit 1
