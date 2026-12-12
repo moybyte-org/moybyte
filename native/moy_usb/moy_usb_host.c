@@ -71,6 +71,7 @@
 #define MAP_BYTES 1024                  // a report map read whole, at most
 #define IFS 3                           // HID interfaces of one device driven
 #define CTL_TICKS 50                    // a control transfer's wait, in 10 ms steps
+#define MOY_USB_STOP_MS 3000            // a stop's wait for the library to let go
 
 struct dev;
 
@@ -542,11 +543,16 @@ static void client_task(void *arg) {
     moy_task_delete(MOY_TASK_USBCLI, NULL);
 }
 
-// The stop's order: the root port powered down first, while every layer of
-// the library is up to take the disconnection its interrupt raises (an
-// uninstall with the port still live took that interrupt after the hub
-// driver was gone: a load fault in root_port_callback), its events handled,
-// then every device freed and the library uninstalled.
+// The stop's order: the root port powered down first, as the stop begins and
+// while every layer of the library is up to take the disconnection its
+// interrupt raises (an uninstall with the port still live took that
+// interrupt after the hub driver was gone: a load fault in
+// root_port_callback), its events handled; then, once the client has closed
+// its devices and deregistered, every device freed and the library
+// uninstalled. The port goes down before the client lets go because a
+// device behind a hub kept its halted transfers in flight past the client's
+// wait, the client's deregistration then failed with the device still open,
+// and the free that needs no client waited for ever.
 static void daemon_task(void *arg) {
     (void)arg;
     int step = 0;
@@ -558,7 +564,7 @@ static void daemon_task(void *arg) {
             s_vbus = moy_board_usb_vbus(1);
             asked = xTaskGetTickCount();
         }
-        if (!(H->stopping && H->client_gone)) {
+        if (!H->stopping) {
             if (flags & USB_HOST_LIB_EVENT_FLAGS_NO_CLIENTS) {
                 usb_host_device_free_all();
             }
@@ -566,7 +572,7 @@ static void daemon_task(void *arg) {
             usb_host_lib_set_root_port_power(false);
             since = xTaskGetTickCount();
             step = 1;
-        } else if (step == 1 && xTaskGetTickCount() - since > pdMS_TO_TICKS(200)) {
+        } else if (step == 1 && H->client_gone && xTaskGetTickCount() - since > pdMS_TO_TICKS(200)) {
             if (usb_host_device_free_all() == ESP_OK) {
                 break;
             }
@@ -596,9 +602,31 @@ int moy_usb_host_up(void) {
     return H != NULL;
 }
 
-static int op_start(void) {
-    if (H != NULL) {
+// The stop's end: the daemon has uninstalled the library (`done`), so the
+// state goes and the port's 5 V and PHY with it. 0 while the daemon has not
+// got there within `wait`: the state stays, its stop still under way.
+static int stop_done(TickType_t wait) {
+    if (xSemaphoreTake(H->done, wait) != pdTRUE) {
         return 0;
+    }
+    vSemaphoreDelete(H->done);
+    moy_kfree(H);
+    H = NULL;
+    if (s_vbus >= 0) {
+        moy_board_usb_vbus(0);
+        s_vbus = 0;
+    }
+    if (MOY_USB_PHY_SERIAL) {
+        moy_usb_phy_free();
+    }
+    return 1;
+}
+
+static int op_start(void) {
+    // A stop that outlasted its wait (a hub's disconnection is slow to free)
+    // is let finish here, and the start then makes the host anew.
+    if (H != NULL && (!H->stopping || !stop_done(pdMS_TO_TICKS(MOY_USB_STOP_MS)))) {
+        return H->stopping ? -MOY_USB_EBUSY : 0;
     }
     if (moy_usbdisk_on != NULL && moy_usbdisk_on()) {
         return -MOY_USB_EBUSY;
@@ -642,19 +670,7 @@ static void op_stop(void) {
         return;
     }
     H->stopping = 1;
-    if (xSemaphoreTake(H->done, pdMS_TO_TICKS(3000)) != pdTRUE) {
-        return;                         // the library would not let go: it stays
-    }
-    vSemaphoreDelete(H->done);
-    moy_kfree(H);
-    H = NULL;
-    if (s_vbus >= 0) {
-        moy_board_usb_vbus(0);
-        s_vbus = 0;
-    }
-    if (MOY_USB_PHY_SERIAL) {
-        moy_usb_phy_free();
-    }
+    stop_done(pdMS_TO_TICKS(MOY_USB_STOP_MS));
 }
 
 static int op_line(uint8_t addr, uint32_t baud) {

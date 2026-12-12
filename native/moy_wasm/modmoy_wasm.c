@@ -1583,10 +1583,13 @@ static int sess_open(const char *path, const char *want_sha, uint32_t memory,
     // The run's blocks -- its thread's stack, the runtime pool and the linear
     // memory -- from PSRAM's high end, capped above, so its end gives their
     // bytes back to the free space below them whole (moy_kmem.h, THE HIGH END).
+    // A run whose linear memory only its module declares (`memory` 0: a WASI
+    // command or service) is made the plain way: the hold would leave its
+    // memory no room.
     size_t run_n = (size_t)memory + MOY_WASM_STACK_BYTES
                    + (s->interp ? (size_t)moy_wasm_interp_pool_bytes(s->file_len)
                                 : pool_bytes(s->file_len));
-    void *high = moy_kmem_high_hold(run_n);
+    void *high = memory != 0u ? moy_kmem_high_hold(run_n) : NULL;
     int pe = moy_wasm_spawn(&s->tid, sess_thread, s, MOY_WASM_STACK_BYTES,
                             MOY_WASM_STACK_PSRAM, core, prio);
     if (pe != 0) {

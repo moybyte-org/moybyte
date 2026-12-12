@@ -476,7 +476,9 @@ host and in the browser, within the frame's slack and the guaranteed slice
 measured less the collections inside it) is an overrun, and overruns go
 warning → strike → suspend (the first a warning, every later one a strike,
 `MOY_BG_STRIKES`, 3, suspend the process, whose wakes then stay unserved
-until it is resumed); the shell is never struck. The ladder is the one
+until it is resumed; each `MOY_SUPER_HEAL_US`, a minute, without an
+overrun takes one rung back, a strike before the warning, while the
+process is not suspended); the shell is never struck. The ladder is the one
 supervisor's (`native/moy_kernel/moy_super.h`, §1's service model), which a
 Lua service's callbacks are charged to alike. A callback that never
 returns gets a timer-driven `mp_sched_vm_abort` while the shell survives
@@ -670,7 +672,7 @@ service apart (below) (`runtime/system/scheduler.py`, AN APP'S OWN
 SERVICE; `docs/app_api_v1.md` §7 has the shape and the answers). A compiled
 program's `service_running` and `service_stop` are the kernel's first, on
 its own task: running answers the pid of a Lua, ELF or WASI service live
-under the app's id in its tier's table (`native/moy_app/moy_app.c`,
+under the app's id in its tier's table, 0 for one the rungs suspended (`native/moy_app/moy_app.c`,
 svc_row), and stop hangs that service up there (its TERM), VM or no VM, and
 names it to the scheduler, which ends it as a stop asked once a VM runs
 (`native/moy_kernel/moy_evq.h`, THE STOPS ASKED: its KILL past

@@ -92,8 +92,8 @@
   },
   "upstream": {
     "branch": "moybyte-2.4.5",
-    "commit": "17476bfa7ec3d9709fd96275a56775b5db3bdb1f",
-    "date": "2026-12-09",
+    "commit": "cdc8d6829f5f4eadeb5f914b38e6cb2e601c7014",
+    "date": "2026-12-11",
     "repo": "moybyte-org/wasm-micro-runtime"
   }
 }

@@ -282,13 +282,62 @@ static int key_cmp(const void *x, const void *y) {
     return strcmp(((const jkey_t *)x)->s, ((const jkey_t *)y)->s);
 }
 
+// An object whose `keys` keys are all strings: each key's text is the
+// table's own while the table is written, so no anchor holds it, and a small
+// object sorts its keys on the C stack.
+#define JSON_KEYS_HERE 32
+
+typedef struct {
+    const char *s;
+    size_t n;
+} jstr_t;
+
+static int str_cmp(const void *x, const void *y) {
+    return strcmp(((const jstr_t *)x)->s, ((const jstr_t *)y)->s);
+}
+
+static void json_object(lua_State *L, buf_t *b, int i, int depth, lua_Integer keys) {
+    jstr_t here[JSON_KEYS_HERE];
+    jstr_t *ks = here;
+    int ud = keys > JSON_KEYS_HERE;
+    if (ud) {
+        ks = lua_newuserdatauv(L, (size_t)keys * sizeof *ks, 0);
+    }
+    lua_Integer m = 0;
+    lua_pushnil(L);
+    while (lua_next(L, i) != 0) {
+        lua_pop(L, 1);
+        if (m < keys) {
+            ks[m].s = lua_tolstring(L, -1, &ks[m].n);
+            m++;
+        }
+    }
+    qsort(ks, (size_t)m, sizeof *ks, str_cmp);
+    buf_put(b, "{", 1);
+    for (lua_Integer k = 0; k < m; k++) {
+        if (k) {
+            buf_put(b, ", ", 2);
+        }
+        json_quote(b, ks[k].s, ks[k].n);
+        buf_put(b, ": ", 2);
+        lua_pushlstring(L, ks[k].s, ks[k].n);
+        lua_rawget(L, i);
+        json_put(L, b, lua_gettop(L), depth + 1);
+        lua_pop(L, 1);
+    }
+    buf_put(b, "}", 1);
+    if (ud) {
+        lua_pop(L, 1);
+    }
+}
+
 static void json_table(lua_State *L, buf_t *b, int i, int depth) {
     if (depth >= JSON_DEPTH) {
         luaL_error(L, "a value nested too deep");
     }
     lua_Integer n = (lua_Integer)lua_rawlen(L, i);
     lua_Integer keys = 0;
-    int seq = 1;
+    int seq = 1, strs = 1;
     lua_pushnil(L);
     while (lua_next(L, i) != 0) {
         lua_pop(L, 1);
@@ -296,6 +345,7 @@ static void json_table(lua_State *L, buf_t *b, int i, int depth) {
         if (!lua_isinteger(L, -1) || lua_tointeger(L, -1) < 1 || lua_tointeger(L, -1) > n) {
             seq = 0;
         }
+        strs = strs && lua_type(L, -1) == LUA_TSTRING;
     }
     if (seq) {
         buf_put(b, "[", 1);
@@ -308,6 +358,10 @@ static void json_table(lua_State *L, buf_t *b, int i, int depth) {
             lua_pop(L, 1);
         }
         buf_put(b, "]", 1);
+        return;
+    }
+    if (strs) {
+        json_object(L, b, i, depth, keys);
         return;
     }
     // Each key kept at 2k - 1 of an anchor table, its text at 2k, while the
@@ -415,7 +469,17 @@ static void json_push(lua_State *L, const char *v, const char *end) {
             moy_json_iter_t it;
             const char *k, *ke, *e, *ee;
             lua_Integer i = 0;
-            lua_newtable(L);
+            int narr = 0, nrec = 0;
+            // the table made at its size: no rehash as its members land
+            moy_json_iter(&it, v, end);
+            while (moy_json_next(&it, &k, &ke, &e, &ee)) {
+                if (k != NULL) {
+                    nrec++;
+                } else {
+                    narr++;
+                }
+            }
+            lua_createtable(L, narr, nrec);
             moy_json_iter(&it, v, end);
             while (moy_json_next(&it, &k, &ke, &e, &ee)) {
                 if (k != NULL) {

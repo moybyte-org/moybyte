@@ -100,16 +100,16 @@ KEY_MAGIC = "moybyte-aot 1\n"
 # The compilers, by the key's `target` field. `sha256` is the pin; `url` is
 # where a missing binary is fetched from: the fork's release assets, kept in
 # the release bucket at tools/<tag>/ (os.moybyte.com/releases/, functions/releases/).
-RELEASE = "https://os.moybyte.com/releases/tools/wamrc-2.4.5-moybyte-4"
+RELEASE = "https://os.moybyte.com/releases/tools/wamrc-2.4.5-moybyte-5"
 COMPILERS = {
     "xtensa": {
         "file": "wamrc-xtensa",
-        "sha256": "731e53a93b96232868c5560cd8869b055549350f252f86e977879d6076245248",
+        "sha256": "09f104135d77dc951d6cff4c399ba3f5e8c961037d3e85c02e67ecd546aa5fdc",
         "url": RELEASE + "/wamrc-xtensa",
     },
     "riscv32": {
         "file": "wamrc-riscv32",
-        "sha256": "731e53a93b96232868c5560cd8869b055549350f252f86e977879d6076245248",
+        "sha256": "09f104135d77dc951d6cff4c399ba3f5e8c961037d3e85c02e67ecd546aa5fdc",
         "url": RELEASE + "/wamrc-riscv32",
     },
 }
@@ -404,7 +404,8 @@ def sha256_file(path):
 
 
 def compiler(target, fetch=True):
-    """Path to the pinned wamrc for `target`, fetched into DIST if absent."""
+    """Path to the pinned wamrc for `target`, fetched into DIST if absent or
+    not the pin (a compiler an older pin fetched under the same name)."""
     override = os.environ.get("MOYBYTE_WAMRC_%s" % target.upper())
     if override:
         print("wasm_module: using $MOYBYTE_WAMRC_%s=%s -- not the pinned "
@@ -412,19 +413,26 @@ def compiler(target, fetch=True):
         return override
     pin = COMPILERS[target]
     path = os.path.join(DIST, pin["file"])
-    if not os.path.isfile(path):
+    got = sha256_file(path) if os.path.isfile(path) else None
+    if got is not None and got != pin["sha256"] and fetch:
+        os.remove(path)
+        got = None
+    if got is None:
         if not fetch:
             raise ToolError("no %s in %s" % (pin["file"], DIST))
         os.makedirs(DIST, exist_ok=True)
         tmp = path + ".part"
         try:
-            urllib.request.urlretrieve(pin["url"], tmp)
+            # The release host refuses urllib's own agent (403).
+            req = urllib.request.Request(pin["url"], headers={"User-Agent": "moybyte-wasm-module"})
+            with urllib.request.urlopen(req, timeout=120) as r, open(tmp, "wb") as f:
+                shutil.copyfileobj(r, f)
         except Exception as exc:  # noqa: BLE001
             raise ToolError("no %s in %s and fetching %s failed: %s"
                             % (pin["file"], DIST, pin["url"], exc))
         os.chmod(tmp, 0o755)
         os.replace(tmp, path)
-    got = sha256_file(path)
+        got = sha256_file(path)
     if got != pin["sha256"]:
         raise ToolError("%s hashes to %s, the pin is %s -- not the compiler "
                         "this tree names" % (path, got, pin["sha256"]))

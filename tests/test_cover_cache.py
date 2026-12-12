@@ -694,3 +694,18 @@ def test_a_card_without_a_cover_wears_its_generated_cover(tmp_path):
     assert px[(20 + h // 2) * 320 + 20 + 2] == block              # the block
     ink = [(i % 320, i // 320) for i in range(len(px)) if px[i] == ink_i]
     assert ink and all(20 < x < 20 + w and 20 < y < 20 + h for x, y in ink)
+
+def test_held_is_every_payload_the_cache_holds_and_none_after_a_rescan(tmp_path):
+    """`held`: the pictures, their files and the decode scratch, each buffer
+    once -- what the memory cycle takes off the registry -- and nothing once
+    a rescan has dropped them but the scratch it keeps."""
+    one = _mk_cart(tmp_path, "One", value=3)
+    two = _mk_cart(tmp_path, "Two", value=4)
+    ws = build_ws(tmp_path)
+    _land(ws, one)
+    _land(ws, two)
+    c = ws.covers
+    scratch = len(c._buf) if c._buf is not None else 0
+    assert c.held() == c._bytes + c._src_bytes + scratch > scratch
+    c.invalidate()
+    assert c.held() == scratch

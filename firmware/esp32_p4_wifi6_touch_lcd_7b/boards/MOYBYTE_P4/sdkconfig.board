@@ -76,6 +76,13 @@ CONFIG_ESP_COREDUMP_CHECK_BOOT=n
 # enough host-bound ACL buffers to absorb a burst.
 CONFIG_BT_NIMBLE_TRANSPORT_ACL_FROM_LL_COUNT=64
 
+# NimBLE's pools that nimble_port_init allocates (the 64 ACL buffers above,
+# 19456 B, and MSYS 2's 24 x 320, 7680 B) come from PSRAM: on the C6 over
+# ESP-Hosted no DMA reaches them, the host copies each packet in. In internal
+# SRAM they, with the host task's stack, landed under its largest free block
+# and split it (the start probe's heap sram largest).
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
+
 # NimBLE's host task runs the kernel's C callbacks (native/moy_input): the
 # 12288 bytes it once had were for MicroPython's BLE handlers running Python
 # on this task.

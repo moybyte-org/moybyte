@@ -839,3 +839,31 @@ def test_the_heap_records_psram_largest_and_low():
                           "sram=300000/100000/60000/50000 dma=-  gc=1048576/524288/2")
     assert got["heap psram largest"]["value"] == 2048.0
     assert got["heap psram low"]["value"] == 1024.0
+
+
+class _MemoryBoard:
+    """The three replies a cycle's memory read takes, OWNERS naming covers."""
+
+    def __init__(self, covers):
+        self.replies = {
+            "heapcaps": "HEAPCAPS psram=8388608/4194304/2097152/1048576 "
+                        "sram=400000/200000/100000/90000 dma=-",
+            "owners": "OWNERS lua_sram=0 lua_psram=0 lua_svc=0 buffers=307200 covers=%s"
+                      % covers,
+            "code": "CODE -",
+        }
+
+    def cmd(self, line, wait_for=None, timeout=None):
+        return self.replies[line]
+
+
+def test_the_cycles_memory_read_takes_the_cover_cache_out_of_buffers_and_psram():
+    """The shelf's cover cache refills after a push's rescan whatever cart ran:
+    the cycle reads the registry and PSRAM's free without it."""
+    st = pp.Stage(_MemoryBoard(262144), "p4", "/nonexistent", log=lambda s: None)
+    got = st.memory()
+    assert got["psram buffers"]["value"] == 300.0 - 256.0
+    assert got["heap psram free"]["value"] == 4096.0 + 256.0
+    bare = pp.Stage(_MemoryBoard("-"), "p4", "/nonexistent", log=lambda s: None).memory()
+    assert bare["psram buffers"]["value"] == 300.0
+    assert bare["heap psram free"]["value"] == 4096.0

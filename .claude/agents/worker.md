@@ -32,6 +32,16 @@ Cost is turns × context: every turn re-reads everything so far.
   --build`) and run the checks that cover your change (`tools/board.py pass
   BOARD --skip-build -k <your tests>`, or the one `py`/`tap`/`shot` that
   shows it working).
+- A change to allocation or memory placement (an allocator, a heap's growth
+  or floor, a hold or cap, a gc patch, where a task, buffer or code lives)
+  also runs the memory checks on every board your brief gives you before you
+  hand it back: `tools/board.py pass BOARD --skip-build -k "memory_cycle or
+  start_probe or drift_gc_heap or drift_internal_sram or wasi_commands or
+  radio_starts or usb_host_stops or compiled_code_runs_in_place"`, and your
+  report gives the result per board. Memory changes meet each other on glass,
+  and a batch's one board pass is not where to find that out (owner,
+  2026-12-12: four allocator changes landed on host tests alone and failed
+  together the next morning).
 
 Work only in your worktree (`tools/worktree.py new NAME` makes one that builds
 and tests as it is). Your shell's working directory resets to the MAIN checkout
@@ -39,17 +49,22 @@ before every command, so a relative path or a bare `make`/`git`/build lands
 there: `cd <your worktree> && …` in the same command, or use absolute paths,
 every time, for edits, builds, tests and git alike. Before your first commit,
 check `git -C <main checkout> status` shows nothing of yours. Commit by
-pathspec, one commit per landed outcome. When the phase is done, push your
-branch and open a merge request to `dev` (`glab mr create -R moybyte-group/moybyte
---target-branch dev`) whose description is your report and names the issues it touches (`Refs #N`: dev is not the
-default branch, so a `Closes` there closes nothing); never merge it and never push `dev` or `master`: the main
-session lands merge requests in batches behind one preflight (owner,
-2026-11-24). Release nothing, create no repository, change no settings. No model
+pathspec, one commit per landed outcome. Start from `gitlab/next`
+(`tools/worktree.py new NAME --from gitlab/next`). When the phase is done, push
+your branch to `gitlab` and open a merge request to `next` (`glab mr create -R
+moybyte-group/moybyte --target-branch next`) whose description is your report
+and names the issues it touches (`Refs #N`: `next` is not the default branch, so
+a `Closes` there closes nothing). Never merge it, and never push `next`, `dev` or
+`master`: the main session merges each branch into `next` behind the full host
+suite, and moves `dev` nightly behind one preflight and board pass (owner,
+2026-11-24 and 2026-12-11). Release nothing, create no repository, change no settings. No model
 identifiers in commits or files. Comments and docs state what IS; the story goes
 in the commit message.
 
-Boards: only when your brief gives them to you. Do the board work yourself, never
-through sub-agents. The T-Deck stays at volume 0. Never
+Boards: only the ones your brief gives you; other workers own the rest. To use
+any other board, ask the main session first (SendMessage to `main`, naming the
+board and why) and wait for its yes before opening the port (owner,
+2026-12-11). Do the board work yourself, never through sub-agents. The T-Deck stays at volume 0. Never
 print or copy the OTA signing key.
 
 Spawn no sub-agents.
