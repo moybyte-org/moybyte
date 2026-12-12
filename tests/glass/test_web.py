@@ -237,7 +237,7 @@ class Zero:
         {"py": (free, largest free run), "idf": (free, largest block,
         low-water), "modules": sys.modules, "py_one": whether "py" is the
         whole Python heap, "code": the code area (moy_code.stats), "lua":
-        the Lua heap's (internal, PSRAM) bytes (Z.owned)}. The low-water is each heap region's own, summed;
+        the app services' Lua bytes (Z.owned)}. The low-water is each heap region's own, summed;
         "py" is the first area of a Python heap made of more than one (the
         XIAO's grows into PSRAM), the whole heap of a board with one (the
         C3's)."""

@@ -826,10 +826,11 @@ def test_the_code_line_is_its_metrics_in_kib_and_none_without_an_area():
 
 def test_the_owners_line_is_the_lua_heap_and_the_registry():
     import perf_pass as pp
-    got = pp.owners_metrics("OWNERS lua_sram=2048 lua_psram=- buffers=10240")
+    got = pp.owners_metrics("OWNERS lua_sram=2048 lua_psram=- lua_svc=4096 buffers=10240")
     assert got["lua heap sram"]["value"] == 2.0
     assert got["lua heap psram"]["value"] is None
     assert got["psram buffers"]["value"] == 10.0
+    assert got["lua heap services"]["value"] == 4.0
 
 
 def test_the_heap_records_psram_largest_and_low():

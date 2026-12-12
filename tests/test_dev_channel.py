@@ -1719,12 +1719,15 @@ def test_the_owners_line_counts_the_lua_pool_and_the_registry():
             # sram_live, psram_live, peak, denied, pool_live, pool_cap, chunks
             return (1000, 5000, 0, 0, 3000, 8000, 2)
 
+        def svc_budget(self):
+            return (65536, 4096)
+
     class Alloc:
         def stats(self):
             return (3, 12345)
     assert owners_line(Moycore(), Alloc()) == \
-        "OWNERS lua_sram=1000 lua_psram=10000 buffers=12345"
-    assert owners_line(None, None) == "OWNERS lua_sram=- lua_psram=- buffers=-"
+        "OWNERS lua_sram=1000 lua_psram=10000 lua_svc=4096 buffers=12345"
+    assert owners_line(None, None) == "OWNERS lua_sram=- lua_psram=- lua_svc=- buffers=-"
 
 
 def test_code_and_owners_are_dev_channel_words(capsys):

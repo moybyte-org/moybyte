@@ -428,8 +428,8 @@ def render(picked, until, baseline=None, protocol=perf_pass.PASS,
         out += ["", "## Memory (#81)", "",
                 "The code area at the idle desk (its size, the live extents' "
                 "sectors, the sectors no extent holds, those run since the "
-                "reset, and the live ones by kind), the Lua heap's internal "
-                "and PSRAM bytes and the buffer registry's; the heaps "
+                "reset, and the live ones by kind), the cart's Lua heap, internal "
+                "and PSRAM, the app services' Lua states and the buffer registry; the heaps "
                 "themselves are the desk's `heap` rows. Under it, what one "
                 "cart per runtime left behind when opened and closed "
                 "`perf_pass.CYCLES` times (`tools/perf_drift.py`, CYCLE): "

@@ -51,8 +51,9 @@ WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
                     no extent holds, those run since the reset, and the live
                     ones by kind; each None where the store has no area
     owners          the OWNERS line (dev_channel.owners_line): the Lua
-                    heap's internal and PSRAM bytes (moycore.alloc_stats)
-                    and the buffers moy_alloc's registry holds, each None
+                    heap's internal and PSRAM bytes (moycore.alloc_stats),
+                    the app services' Lua states' (moycore.svc_budget) and
+                    the buffers moy_alloc's registry holds, each None
                     where the build lacks the meter
     the cycle       one cart per runtime (CYCLE_CARTS) opened and closed
                     CYCLES times after one that warms it, the heaps, the
@@ -857,7 +858,7 @@ def code_metrics(line):
 
 # The OWNERS line's figures (dev_channel.owners_line): metric, field.
 OWNERS_SPEC = (("lua heap sram", "lua_sram"), ("lua heap psram", "lua_psram"),
-               ("psram buffers", "buffers"))
+               ("lua heap services", "lua_svc"), ("psram buffers", "buffers"))
 
 
 def owners_metrics(line):
