@@ -1036,7 +1036,8 @@ static heap_trace_record_t *s_trace;
 
 static bool trace_start(void) {
     if (s_trace == NULL) {
-        s_trace = heap_caps_calloc(TRACE_MAX, sizeof(heap_trace_record_t), MALLOC_CAP_SPIRAM);
+        s_trace = moy_kalloc(TRACE_MAX * sizeof(heap_trace_record_t),
+                             MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
         if (s_trace == NULL || heap_trace_init_standalone(s_trace, TRACE_MAX) != ESP_OK) {
             return false;
         }
