@@ -258,7 +258,9 @@ def _sweep_bufs():
         raise held
 
 
-def buf(nbytes, role, owner=0):
+def buf(nbytes, role, owner=0, high=False):
+    # `high` places a board's bytes beside a run at PSRAM's high end; the host
+    # has one heap.
     lib = _lib()
     n = int(nbytes)
     if n <= 0:
