@@ -40,9 +40,7 @@ chip changes.
   `native/moy_kernel/moy_kernel.c`'s `app_main`; newlib's `struct tm` of
   the VM's task, `moy_kernel_reserve`),
   lwIP's TCP control blocks are slots of the image, in internal .bss here
-  (`tools/patch_lwip_pcb_pool.py`, which every board takes), the station sends no aggregates, whose
-  block-ack records the driver makes again after every rejoin
-  (`sdkconfig.board`), and an SSH
+  (`tools/patch_lwip_pcb_pool.py`, which every board takes), and an SSH
   sign-in beside a session runs on the pair of globals the server made at
   its start (`native/moy_ssh/moy_ssh.c`, THE TAKEOVER'S PAIR). A sync batch is the largest of the C's room: the
   webhost reads an upload longer than its kept head into a buffer of its
@@ -51,7 +49,12 @@ chip changes.
   requests rather than held. Where no block holds a batch (a service
   running beside it) the board answers it busy, and the page sends smaller
   ones, down to one op each, before it gives the batch up and says so
-  (`firmware/web_runner/worker.js`, A BOARD TOO BUSY FOR A BATCH). The WiFi/lwIP window set the XIAO takes is left
+  (`firmware/web_runner/worker.js`, A BOARD TOO BUSY FOR A BATCH). One
+  block is made mid-session on purpose: the station sends aggregates, and
+  the driver makes a block-ack session's record (120 bytes) when its
+  traffic starts one and again after every rejoin. The root's transfer is
+  the air's time, which aggregates shorten; the board pass's heap figures
+  gate what the record costs (`sdkconfig.board`, TRANSMIT AGGREGATION). The WiFi/lwIP window set the XIAO takes is left
   out for the same reason (`boards/MOYBYTE_C3_ZERO/sdkconfig.board`).
 - **A C module runs in place.** With no PSRAM to relocate it into, its
   text stays in its code-area extent and only its data, bss and GOT take
@@ -97,9 +100,11 @@ chip changes.
   section 5): written there at
   its service's first start without passing through the Python heap, with
   its image beside it (its functions whole), and run where it lies, where
-  the text of Moy Mesh's scripts does not fit that heap. An image commits no chunk unless it is built with a
-  key (`$MOYBYTE_CODE_LUA_PUB`), and the release has none yet; every other
-  script is read as its text.
+  the text of Moy Mesh's scripts does not fit that heap. Every image is built with the release's Lua key
+  (`lua_sign.PUBLIC_KEY`, or `$MOYBYTE_CODE_LUA_PUB`:
+  `tools/board_config.py`'s `lua_pub_define`), and moybyte-org/carts'
+  builds sign each script's chunk with it; a script with no chunk is read
+  as its text.
 - **The browser console is not in its install** (owner, 2026-11-23): the
   add-on cart outgrew this store, so board.toml declares the console online
   (`[web] console = "online"`): the website's install lays down an empty

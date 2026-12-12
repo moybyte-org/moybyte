@@ -498,6 +498,16 @@ def _pack(z):
     return hashlib.sha256(data[4096:]).hexdigest(), hashlib.sha256(data).hexdigest()
 
 
+def _first_byte(url, timeout=30):
+    """(ms to the answer's first bytes, its head, and ms to its last) of a
+    GET of `url`."""
+    t = time.monotonic()
+    with urllib.request.urlopen(url, timeout=timeout) as r:
+        t1 = time.monotonic()
+        assert r.read(), url
+    return (t1 - t) * 1000, (time.monotonic() - t) * 1000
+
+
 def _mirrors(zero):
     """The mirrors the loader the board serves names, in its order."""
     page = gzip.decompress(_get(zero.url + "/")[0]).decode()
@@ -802,7 +812,9 @@ def test_the_root_and_what_a_page_load_costs_the_board(zero):
     """`/` is gzipped: on an online board the loader, never cached, naming
     this machine's serve.py first; on the XIAO the console's page. The board
     serves it inside its loop, so its serving time is the stall a page load
-    costs (#256)."""
+    costs (#256). The first byte is the wait the board's loop controls and
+    gates; the whole transfer is the air's time and is recorded ungated
+    (zero_glass.UNGATED)."""
     body, head, _ms = _get(zero.url + "/")
     assert head.get("Content-Encoding") == "gzip"
     page = gzip.decompress(body).decode()
@@ -812,12 +824,15 @@ def test_the_root_and_what_a_page_load_costs_the_board(zero):
         assert mirrors[-1] == gen_web_blob.SITE_MIRROR and len(mirrors) == 2, mirrors
     else:
         assert "<canvas id=cv" in page, "the root is the console's page"
-    for path, metric in (("/", "zero page root"), ("/sync", "zero page sync")):
-        ms = [_get(zero.url + path)[2] for _ in range(10)]
-        zero.take(metric, statistics.median(ms), ms)
-        print("%s %s: %d B, served in %.0f ms median, %.0f ms max over 10"
-              % (zero.name, path, len(body) if path == "/" else 0,
-                 statistics.median(ms), max(ms)))
+    first, whole = zip(*[_first_byte(zero.url + "/") for _ in range(10)])
+    zero.take("zero page first byte", statistics.median(first), first)
+    zero.take("zero page root", statistics.median(whole), whole)
+    sync = [_get(zero.url + "/sync")[2] for _ in range(10)]
+    zero.take("zero page sync", statistics.median(sync), sync)
+    print("%s /: %d B, its first byte in %.0f ms median, the whole in %.0f ms "
+          "median, %.0f ms max over 10; /sync in %.0f ms median"
+          % (zero.name, len(body), statistics.median(first),
+             statistics.median(whole), max(whole), statistics.median(sync)))
 
 
 BOOTED = "window.__moyState().then(function (s) { return s && s.stack ? " \
@@ -2707,11 +2722,70 @@ def _mesh_up(zero, wait_s=120):
             info = _svc_look(zero)[0]
         except Exception:  # noqa: BLE001 -- a board mid-reset answers nothing yet
             info = None
-        if info and any(i[0] == MESH_ID and i[2] != SVC_EXITED for i in info):
+        if _mesh_runs(info):
             return info
         if time.monotonic() > end:
             return info
         time.sleep(5)
+
+
+def _mesh_runs(info):
+    return bool(info) and any(i[0] == MESH_ID and i[2] != SVC_EXITED for i in info)
+
+
+MESH_DST = CARTS + "/moymesh.moy"
+# The settings' SSH row written in the REPL: None takes it out.
+SSH_ROW = ("import moy_docs as D\ns = D.load_system(%r)\nv = %r\nif v is None:\n"
+           "    s.pop('ssh', None)\nelse:\n    s['ssh'] = v\nD.save_system(s, %r)")
+
+
+def _mesh_benched(zero):
+    """Moy Mesh's service brought up for a check that needs it, on a board
+    where it does not run: where the store holds no Moy Mesh, the fixture
+    written there (`_bench_over`) asking for `autostart`, with its scripts'
+    signed chunks where this machine holds the Lua signing key
+    (tools/lua_sign.py), since the C3's Python heap cannot read their text
+    and its service runs there from the code area or not at all
+    (firmware/esp32c3_zero/README.md); and the SSH switch turned off, since
+    the server starts before the services at boot and on the C3 leaves no
+    room for one (device/zero_host.py). The board reset. Answers what
+    `_mesh_unbenched` puts back: (whether the folder is the bench's, the
+    settings' SSH row as found)."""
+    import lua_sign
+    with zero.repl(clean=False) as r:
+        ours = MESH_DST.rsplit("/", 1)[1] not in r.eval("__import__('os').listdir(%r)" % CARTS)
+        if ours:
+            _bench_over(zero, r, MESH_DST)
+            files = {f: (MESH_CART / f).read_bytes() for f in os.listdir(MESH_CART)}
+            m = json.loads(files["manifest.json"])
+            m["moybyte"]["permissions"].append("autostart")
+            files["manifest.json"] = json.dumps(m).encode()
+            key = lua_sign.signing_key()
+            if key is not None:
+                files.update(lua_sign.signed_chunks(str(MESH_CART), key))
+            r.mkdirs(MESH_DST)
+            for f, data in sorted(files.items()):
+                r.write(MESH_DST + "/" + f, data)
+        ssh = r.eval("__import__('moy_docs').load_system(%r).get('ssh')" % CARTS)
+        r.run(SSH_ROW % (CARTS, False, CARTS))
+    return ours, ssh
+
+
+def _mesh_unbenched(zero, found):
+    """The board as `_mesh_benched` found it (`found`, its answer; None:
+    nothing to put back): the bench's Moy Mesh taken off, with the code
+    area's extents of a cart no longer there (device/zero_host.py's
+    drop_gone_code), and the SSH row put back. The board reset."""
+    if found is None:
+        return
+    ours, ssh = found
+    with zero.repl(clean=False) as r:
+        if ours:
+            r.remove(MESH_DST)
+            r.run("import zero_host\nzero_host.drop_gone_code(%r)" % CARTS)
+            if not zero.kept.get(MESH_DST):
+                zero.benched.discard(MESH_DST)
+        r.run(SSH_ROW % (CARTS, ssh, CARTS))
 
 
 SVC_EXITED = 4                   # device/zero_svc.py's SVC_EXITED
@@ -2736,10 +2810,18 @@ def test_ssh_switched_on_beside_moy_mesh_says_so_and_its_notification_opens_serv
     MOYBYTE_CLICK_SHOTS names a folder that keeps each step's page."""
     _needs_password(zero)
     info = _mesh_up(zero, 5)
-    if not info or not any(i[0] == MESH_ID and i[2] != SVC_EXITED for i in info):
-        pytest.skip("Moy Mesh's service does not run on %s: %s" % (zero.name, info))
+    found = None
+    if not _mesh_runs(info):
+        found = _mesh_benched(zero)
+        info = _mesh_up(zero, 120)
+        if not _mesh_runs(info):
+            said = _svc_look(zero)[4]
+            _mesh_unbenched(zero, found)
+            pytest.skip("Moy Mesh's service does not run on %s: %s; its log %s"
+                        % (zero.name, info, said))
     serving, _refused = zero.peek(SSH_STATE)
     if serving:
+        _mesh_unbenched(zero, found)
         pytest.skip("SSH serves on %s beside Moy Mesh: nothing to refuse" % zero.name)
     was = zero.peek(SSH_SWITCHED)
     if was:
@@ -2790,13 +2872,13 @@ def test_ssh_switched_on_beside_moy_mesh_says_so_and_its_notification_opens_serv
               "Moy Mesh %s; the ssh switch %r; the board: %s"
               % (zero.name, note, opened, _tagged(out, "AFTER"), info, ssh_now,
                  [ln for ln in log if re.search(r"ssh|svc|memory|restart|ZERO", ln, re.I)][-12:]))
-        assert info and any(i[0] == MESH_ID and i[2] != SVC_EXITED for i in info), \
-            "Moy Mesh does not run after SSH off: %s" % (info,)
+        assert _mesh_runs(info), "Moy Mesh does not run after SSH off: %s" % (info,)
         assert ssh_now is False, "the SSH switch after its turn off: %r" % (ssh_now,)
     finally:
         if was:
             with zero.quiet() as r:         # the switch as the check found it
                 r.run(SSH_SWITCH_TO % True)
+        _mesh_unbenched(zero, found)
         if CLICK_SHOTS:
             os.makedirs(CLICK_SHOTS, exist_ok=True)
             for f in sorted(shots.glob("*.png")) if shots.exists() else ():
