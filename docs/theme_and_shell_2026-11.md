@@ -2269,7 +2269,7 @@ carousel whatever the pick (L17), and the kids desk's home its own (§8.13).
 |---|---|---|---|
 | Games | the installed carts that are games — the seeds and the store's — and not the kid's own | run, fullscreen | PLAY, CHANGE (an editable one), SEARCH (the launcher's search row, `tests/test_launcher_search_favorites.py`) |
 | Mine | the kid's own carts | run | PLAY, CHANGE |
-| Apps | the registered apps (`ws.app_layers`, minus `HIDDEN_APPS`; the kids desk's three, §8.13) | the app fullscreen, pushed | OPEN |
+| Apps | the registered apps (`ws.app_layers`, minus `HIDDEN_APPS`; the kids desk's four, §8.13) | the app fullscreen, pushed | OPEN |
 | Make | "+ New" first, then every editable cart (owner, 2026-10-13): the one projects list (L15) | the Editor: fullscreen, pushed, on a board with no desk; a window on the desk on one with a desk (L18) | NEW, CHANGE, COPY, DEL (DEL asks first); in the desk's Projects window PLAY too, the third button, which runs the cart in a desk window (§8.1) |
 
 Games and Mine do not overlap: a cart the kid made or took to make their own
@@ -2560,9 +2560,10 @@ row at the head of Settings' General group, with no lock and no PIN: "a kid
 smart enough to enter a menu and turn it off deserves the real os". Off, About
 ends in a Kids desk row that turns it on. It is every board's.
 
-- **Fewer apps.** The home's Apps tab and the desk's column show Paint, Music
-  and My Art (`console_home.KIDS_APPS`; My Art is the console's pictures, the
-  spec's "Photos"), and no unclaimed app carts; Games and Mine are as they
+- **Fewer apps.** The home's Apps tab and the desk's column show Paint, Music,
+  My Art and the Handbook (`console_home.KIDS_APPS`; My Art is the console's
+  pictures, the spec's "Photos"; the Handbook opens there on Start here, owner
+  2026-12-12), and no unclaimed app carts; Games and Mine are as they
   are. **Make is where Editor Junior is** (the desk's metrics,
   `Home.junior_here`): there the desk's column keeps Projects and the home its
   Make tab. A board without Junior shows no Make tab and no empty Mine's
@@ -2583,9 +2584,9 @@ ends in a Kids desk row that turns it on. It is every board's.
   bar and shrinks the home's cards. Instead the home has an arrangement of
   its own, whatever the layout or Home style says (`KidsHome`, "kids",
   `Home.set_home_arrangement`; Settings hides Home style): the icons as big
-  as the home holds three (`home_ui.tiles`, `ui.cards` `cols=`: three
-  across, two on the Guition P4's tall glass), so the kids desk's three apps
-  fill the Apps tab and every tab's cards are a finger's.
+  as the home holds four across (`home_ui.tiles`, `ui.cards` `cols=`: four on
+  a 1024x600 desk, three on the T-Deck, two on the Guition P4's tall glass), so the kids desk's apps
+  are big tiles on the Apps tab and every tab's cards are a finger's.
 - **Settings keeps its harmless rows** (owner, 2026-12-04: "it still needs non
   destructive settings eg appearance"): one Settings, filtered by the preset
   (`settings_rows.rows_page`'s `kids`). It shows Grown-up desk, Appearance, UI

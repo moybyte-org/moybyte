@@ -650,6 +650,8 @@ class Spine:
             ws.run.project.cart = cart
         ws.search_typing = False     # #105: an app jump ends any in-progress search typing
         app.open()
+        if ws.kids_desk and app.id == "handbook":
+            app.start_here()             # a kid's Handbook opens on Start here
         ws.wm.activate(app.id)
         ws.ach.played(cart.get("path") or cart.get("title"))
         return True

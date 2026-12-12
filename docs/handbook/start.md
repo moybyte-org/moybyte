@@ -86,7 +86,7 @@ A game keeps what it saves, such as your best score, for the next time you play 
 On the home they are on the *Apps* tab; on a desk the icons down the side open them. *Appearance* opens from *Settings*, and *My Art* from *Paint*'s *Open...*.
 
 ### The kids desk
-On the kids desk the apps are *Paint*, *Music* and *My Art*. A grown-up turns it on and off in *Settings*.
+On the kids desk the apps are *Paint*, *Music*, *My Art* and *Handbook*. A grown-up turns it on and off in *Settings*.
 
 ## Paint and My Art
 <!-- id=paint -->

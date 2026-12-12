@@ -129,7 +129,7 @@ def icons():
             ui.card("open", label="{.name}", sub="{.sub}", image=".pic")
 
 
-KIDS_COLS = 3        # the kids desk's tiles: its three apps (console_home.KIDS_APPS)
+KIDS_COLS = 4        # the kids desk's tiles across: its four apps (console_home.KIDS_APPS)
 
 
 def tiles():

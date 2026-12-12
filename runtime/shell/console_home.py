@@ -64,9 +64,10 @@ def _with_cron(rec, json):
 
 
 # The kids desk (#86, owner 2026-11-30; `SettingsToggles.set_kids_desk`): the
-# apps it shows, in this order -- Paint, Music, and My Art, the console's
-# pictures (the spec's "Photos").
-KIDS_APPS = ("artwork", "jukebox", "myart")
+# apps it shows, in this order -- Paint, Music, My Art, the console's
+# pictures (the spec's "Photos"), and the Handbook (owner, 2026-12-12), which
+# opens there on Start here (`ConsoleSpine.open_app`).
+KIDS_APPS = ("artwork", "jukebox", "myart", "handbook")
 # The setup's first make, a copy of Moy's Jump (docs/junior_learning_2026-12.md).
 STARTER = "moybyte.moys_jump.moy"
 HOME_TAB_IDS = tuple(t for t, _l in HOME_TABS)

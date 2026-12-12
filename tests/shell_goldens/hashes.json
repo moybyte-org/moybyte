@@ -438,12 +438,12 @@
     "junior_win_wide": "d02eb1c2295e77b90e70c15e9d5bb3f0c02760a069d414756dece2e40a4d741b"
   },
   "p4_1024x600_cs2_fs1_kids": {
-    "desk": "50ae951b5feba09bb1297ba69b16e17be18e73ccd7abfc5915d63def229b343c",
-    "desk_window_projects": "3234fb1ad4d829a3d1d1b660bfe4a0cc85066adf2086fe2617cbcda7c8a5c2e8",
-    "launcher": "eb61c79abcf2919d37b35ca2cd554f38da639400e4908c057f1de19b9682b273",
-    "launcher_apps": "89003634d96698eb99baa1272127cef566c6e0b7a988d5d154eca0a0ed4b6209",
-    "launcher_make": "9a2f86615d50b174414be2b2dd3e2dd7b74a018f325d33781539d47aa7eceb50",
-    "launcher_mine": "f7513efe1b0d7eb96f7f9210b39e66fb356f3dcc47504f0d35c378998822e0a2",
+    "desk": "8474b8d09e94fab795a1c993ee24b2bf3e963b1fe00eb359496f147d8704fb43",
+    "desk_window_projects": "e80801b2d04460b0fd4d4ee455ba5e2f42d1405b9803abfbd585ce16c72110ff",
+    "launcher": "03d3af9c55f7ccb83d92e9f1483b7e5b3e26a4337f06cb2baea43907abb9a5ab",
+    "launcher_apps": "5ff1b8913388823442e0daa630d898c0c5f7e4a681e16495567ccdeb121ceba2",
+    "launcher_make": "70fc715c8f93d62346d4082c170fd4e5d17a0b978042a7fa78ac710058b18677",
+    "launcher_mine": "a97879f67909e53dbe7fa203d9b94ae2702c5aacbff903531ce830c948e05b7b",
     "settings": "b7e18bd7fb0052da999adef175fcc6b59a33bf60bc53c9e0032a3eb0624ea5c9"
   },
   "p4_1024x600_cs2_fs1_moy_day": {
@@ -1057,8 +1057,8 @@
     "launcher_mine": "330f962cb15bdc5101f98972ba07e9d9f199d7e673548e77b4e3aa2dee0c86aa"
   },
   "tdeck_320x240_fs1_kids": {
-    "launcher": "fed893f18becab635cd107f63cc924e625fbbb9e1d46d94c3c836854246103d9",
-    "launcher_apps": "eda29c95ca5dd20e41227712b677c2ef2ea68bf55ac8c1ca2681e873bdbc61ee",
+    "launcher": "42b87ffc3d85be1dfcbc2b0359fdabd3ab6924d56d1a8d720803b837c677c4de",
+    "launcher_apps": "46641ddfb17f1a05dcce27fd3ad191557ed7fda4aefc713873b821f55bb460e4",
     "launcher_mine": "cb9ae91e42ebbc11215f63b30cfd00b1945687dcde8df19cf9fa31d4cf0b33f5",
     "settings": "a82f9141a50f0e80e5bda3c63c55a27bb60be794864d0fc482462f191fa8782b"
   },

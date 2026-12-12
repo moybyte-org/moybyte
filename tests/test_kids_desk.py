@@ -1,8 +1,8 @@
 """The kids desk (#86 step 3, owner 2026-11-30): a preset, not a policy.
 
 Offered at the end of the setup (runtime/system/setup_ui.py's `kids` step)
-and turned off by Settings' plain Grown-up desk row: Paint, Music and My Art
-on the home and the desk, Make where Editor Junior is (owner, 2026-12-01: a
+and turned off by Settings' plain Grown-up desk row: Paint, Music, My Art and the
+Handbook (on Start here) on the home and the desk, Make where Editor Junior is (owner, 2026-12-01: a
 player-style board's kids desk plays, the browser makes), a new make an
 empty game in Junior, and Settings' harmless rows alone (owner, 2026-12-04). Every test
 drives the console's own verbs on the P4's desk and the T-Deck's 320x240."""
@@ -18,7 +18,7 @@ from ws_helpers import ship_shelf
 from new_picker import new_rows, pick_new
 
 DT = 1 / 30
-KIDS = ["Paint", "Music", "My Art"]
+KIDS = ["Paint", "Music", "My Art", "Handbook"]
 
 
 def _ws(tmp_path, board, setup=False):
@@ -65,10 +65,41 @@ def test_the_desk_column_holds_play_projects_and_the_kids_apps(tmp_path):
     before = [k for k, _l, _c in desk._icon_catalog()]
     ws.toggles.set_kids_desk(True)
     drv.frame(DT)
-    assert [k for k, _l, _c in desk._icon_catalog()] == ["play", "projects", "artwork", "jukebox", "myart"]
-    assert [r[0] for r in desk._icon_rects()][-1] == "myart", "the column was laid out again"
+    assert [k for k, _l, _c in desk._icon_catalog()] == ["play", "projects", "artwork", "jukebox", "myart", "handbook"]
+    assert [r[0] for r in desk._icon_rects()][-1] == "handbook", "the column was laid out again"
     ws.toggles.set_kids_desk(False)
     assert [k for k, _l, _c in desk._icon_catalog()] == before
+
+
+@pytest.mark.parametrize("board", ["p4", "tdeck"])
+def test_the_kids_desk_opens_the_handbook_on_start_here(tmp_path, board):
+    """Owner, 2026-12-12: kids have the Handbook too. Its tile (the desk's
+    column on the P4, the home's Apps tab on the T-Deck) opens it on Start
+    here's first page, wherever a grown-up left it."""
+    import handbook_app as H
+    ws, drv = _ws(tmp_path, board)
+    book = ws.app("handbook")
+    assert ws.spine.open_app(book)
+    book.show("v.circ", deep=False)                      # left on the Verb reference
+    drv.frame(DT)
+    assert H.s.part == "verbs"
+    if board == "p4":
+        ws.wm.close_window_kind("handbook")
+    else:
+        ws.leave_surface("handbook")
+    ws.toggles.set_kids_desk(True)
+    if board == "p4":
+        ws.home.open_desk()
+        drv.frame(DT)
+        ws.wm._backdrop_layer._open_icon("handbook")
+    else:
+        ws.home.set_home_tab("apps")
+        drv.frame(DT)
+        ws.open(next(c for c in ws.launcher.items if c.get("title") == "Handbook"))
+    for _ in range(3):
+        drv.frame(DT)
+    assert ws.wm.input_kind() == "handbook"
+    assert H.s.part == "start" and H.s.pid == H.book().pages("start")[0] and H.s.title == "Welcome"
 
 
 def test_a_new_make_on_the_kids_desk_is_an_empty_game_in_junior(tmp_path):
@@ -155,8 +186,9 @@ def test_the_kids_desk_scales_nothing(tmp_path, board):
 def test_the_kids_desk_home_is_its_big_tiles_filling_the_home(tmp_path, board):
     """Owner, 2026-12-04: larger touch targets, the kids desk's few apps as
     big tiles on the home -- its own arrangement, not a scale: the icons as
-    big as the home's band holds three, three across on a wide glass and two
-    on the Guition P4's tall one."""
+    big as the home's band holds its four apps across: four on the P4's wide
+    glass, three on the T-Deck's (the fourth a row of its own) and two on the
+    Guition P4's tall one."""
     ws, drv = _ws(tmp_path, board)
     before = type(ws.launcher)
     ws.toggles.set_kids_desk(True)
@@ -169,11 +201,11 @@ def test_the_kids_desk_home_is_its_big_tiles_filling_the_home(tmp_path, board):
     assert type(lw).__name__ == "KidsHome" and lw.tab == "apps"
     c = lw._cells()
     band = c.band
-    cols = 2 if board == "guition_p4" else 3
-    assert c.cols == cols and len(lw.items) == 3
+    cols = {"p4": 4, "tdeck": 3, "guition_p4": 2}[board]
+    assert c.cols == cols and len(lw.items) == 4
     # the tiles fill the band across, and a whole row shows in it
     assert cols * c.px >= band[2] * 3 // 4 and c.side < band[3]
-    for i in range(3):
+    for i in range(cols):
         r = lw.tile_rect(i)
         assert r is not None and r[2] == r[3] >= c.side and band[1] <= r[1]
     # Home style is not the kids desk's to change, and the layout's pick leaves its home

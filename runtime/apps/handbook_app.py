@@ -253,6 +253,11 @@ def part_changed():
         show_page(s.pages[0].id)
 
 
+def _start():
+    s.part = PARTS[0]
+    part_changed()
+
+
 def pick(row):
     """A row taken: its page, in place of the rail where one view shows."""
     _want[0] = None
@@ -440,6 +445,19 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
             _go()
             return
         e.run(_go, action="console")
+        ui.commit(e)
+        self._damage.all()
+
+    def start_here(self):
+        """Open on Start here's rail and its first page, wherever the book
+        was left (the kids desk's Handbook, `ConsoleSpine.open_app`)."""
+        self._back_to = None
+        _want[0] = None
+        e = self.engine
+        if ui._NOW.app is e:
+            _start()
+            return
+        e.run(_start, action="console")
         ui.commit(e)
         self._damage.all()
 
