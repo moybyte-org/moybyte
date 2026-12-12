@@ -1,3 +1,16 @@
+# Map (grep -n a name to jump there):
+#   CartManager                  the shelf's roster, `ws.carts`
+#   CartManager.rescan           the roster read again from the store's catalogue
+#   CartManager.slim             a cart down to its catalogue entry
+#   CartManager.rehydrate        a slim cart's payloads read back for a run
+#   CartManager.reload           a cart read whole for the Editor
+#   CartManager.new              a new cart from a template
+#   CartManager.dup              a cart copied under a new name
+#   CartManager.delete           a cart taken off the shelf and the store
+#   CartManager.toggle_favorite  a cart starred or unstarred
+#   CartManager.note_recent      a launch noted in the recent and plays rows
+#   CartManager.plays            the plays row's records
+#   today_ymd                    the date a play is noted under
 """The shelf's ROSTER (#209 landing C) -- `Workstation.carts`.
 
 The scanned cart list and everything that changes it: the store-writing verbs
