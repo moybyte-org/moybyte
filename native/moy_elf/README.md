@@ -106,7 +106,10 @@ toolkit's `ui` rows are deferred for this tier (`"elf": "deferred"`).
 
 - The OS makes every thread: a task at the process's caps (`moy_os_caps_t`),
   its stack in PSRAM (internal RAM on a C3, below). The defaults (`moy_os_default_caps`) are core 1 at the
-  VM's priority on an S3 and core 0 on a P4, where core 1 is the frame's.
+  VM's priority on an S3 and core 0 on a P4, where core 1 is the frame's;
+  an S3 game's first thread runs on core 0 at that priority, beside the
+  flush feed, so its frames and the console's do not take turns on one CPU
+  (`moy_os_game`).
   A game's threads besides its first (its par lane) have no core on a P4
   or an S3: FreeRTOS SMP runs them on whichever core is free, at the VM
   task's priority, under the compositor and present tasks

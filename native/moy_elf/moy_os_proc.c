@@ -3,9 +3,10 @@
 
 // -- processes --------------------------------------------------------------------------
 
-// The S3s: core 1 only (tiers.md), at the VM's own priority there, so a
-// module that never calls a row still shares the core with the task that
-// stops it. The P4s: core 0 above the idle work, as a Lua service runs.
+// The S3s: core 1 (tiers.md), at the VM's own priority there, so a module
+// that never calls a row still shares the core with the task that stops it;
+// a game's thread runs on core 0 (moy_os_game). The P4s: core 0 above the
+// idle work, as a Lua service runs.
 void moy_os_default_caps(moy_os_caps_t *caps) {
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
     caps->core = 1;
@@ -545,6 +546,14 @@ moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, 
         int vm = (int)uxTaskPriorityGet(NULL);
         c.lane_core = -1;
         c.lane_prio = vm;
+    }
+#endif
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+    // An S3 game's thread on core 0, beside the flush feed: on the VM's core
+    // its frames and the console's share one CPU, where the wasm tier's run
+    // on the VM's task in turn. The VM stops it from core 1 as from its own.
+    if (caps == NULL) {
+        c.core = 0;
     }
 #endif
     uint8_t *copy = NULL;
