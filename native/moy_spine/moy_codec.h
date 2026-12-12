@@ -8,6 +8,8 @@
 //           moy_hex_decode     exactly 2 * want digits
 //           moy_hex_encode     lower case
 //           moy_sheet_hex      a .moygfx text into a sheet, a digit a pixel
+//           moy_map_head       a map.moymap text's `w h` head
+//           moy_map_hex        its rows into a map, two digits a cell
 //   UTF-8   moy_utf8_next      one codepoint, by the strict rule
 //           moy_utf8_valid     every byte, by the strict rule
 //           moy_utf8_whole     the bytes up to the last whole sequence
@@ -196,6 +198,92 @@ static MOY_SPINE_OUTLINE int moy_sheet_hex(uint8_t *pix, size_t cap, int w, int 
                 row[x] = (uint8_t)v;
             } else if (dotted) {
                 row[x] = a[x] == '.' ? (uint8_t)clear : 0;
+            }
+        }
+        y++;
+    }
+    return y;
+}
+
+// The next line of `*p` .. `end` trimmed of blanks into [*a, *b), *p moved
+// past it: 0 at the end of the text, a blank line skipped.
+static inline int moy_sheet_line(const char **p, const char *end, const char **a,
+                                 const char **b) {
+    while (*p < end) {
+        const char *e = *p;
+        while (e < end && *e != '\n') {
+            e++;
+        }
+        *a = *p;
+        *b = e;
+        *p = e < end ? e + 1 : e;
+        while (*a < *b && moy_sheet_blank((unsigned char)**a)) {
+            (*a)++;
+        }
+        while (*b > *a && moy_sheet_blank((unsigned char)(*b)[-1])) {
+            (*b)--;
+        }
+        if (*a < *b) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// A map.moymap text's head: its first line when that is two decimal numbers
+// (`w h`) sets *w and *h; the offset its rows start at (past the head, else
+// the text's start).
+static MOY_SPINE_OUTLINE size_t moy_map_head(const char *s, size_t n, int *w, int *h) {
+    const char *p = s, *a, *b;
+    if (!moy_sheet_line(&p, s + n, &a, &b)) {
+        return 0;
+    }
+    long v[2] = { 0, 0 };
+    int k = 0;
+    while (a < b && k < 2) {
+        if (*a < '0' || *a > '9') {
+            return 0;
+        }
+        while (a < b && *a >= '0' && *a <= '9') {
+            if (v[k] < 100000) {
+                v[k] = v[k] * 10 + (*a - '0');
+            }
+            a++;
+        }
+        k++;
+        while (a < b && moy_sheet_blank((unsigned char)*a)) {
+            a++;
+        }
+    }
+    if (k != 2 || a < b) {
+        return 0;
+    }
+    *w = (int)v[0];
+    *h = (int)v[1];
+    return (size_t)(p - s);
+}
+
+// A map.moymap text's rows (from `s`, past its head) into the w x h cells
+// `cells` (`cap` bytes): the k-th non-blank line fills row k, two hex digits
+// a cell; a pair that is not two digits, or a short row's missing ones,
+// leaves its cell. The rows read.
+static MOY_SPINE_OUTLINE int moy_map_hex(uint8_t *cells, size_t cap, int w, int h,
+                                         const char *s, size_t n) {
+    if (cells == NULL || s == NULL || w <= 0 || h <= 0) {
+        return 0;
+    }
+    if ((size_t)w * (size_t)h > cap) {
+        h = (int)(cap / (size_t)w);
+    }
+    const char *p = s, *a, *b;
+    int y = 0;
+    while (y < h && moy_sheet_line(&p, s + n, &a, &b)) {
+        uint8_t *row = cells + (size_t)y * (size_t)w;
+        for (int x = 0; x < w && a + 2 * x + 2 <= b; x++) {
+            int hi = moy_hex_value((unsigned char)a[2 * x]);
+            int lo = moy_hex_value((unsigned char)a[2 * x + 1]);
+            if (hi >= 0 && lo >= 0) {
+                row[x] = (uint8_t)(hi << 4 | lo);
             }
         }
         y++;

@@ -1036,3 +1036,34 @@ def test_a_sheet_decodes_its_moygfx_text_by_one_grammar(tmp_path):
     out = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stdout + out.stderr
     assert out.stdout.split() == ["True"] * len(_SHEET_HEX), out.stdout
+
+
+# map_hex's grammar (mg_map_head, mg_map_hex): (text, the default size, the
+# size and cells it reads).
+_MAP_HEX = [
+    ("2 2\n0102\n0304", 20, 15, 2, 2, [1, 2, 3, 4]),
+    ("\n  3 1 \n\nff0a", 20, 15, 3, 1, [255, 10, 0]),
+    ("0102", 2, 1, 2, 1, [1, 2]),
+    ("x y\n0102", 2, 2, 2, 2, [0, 0, 1, 2]),
+    ("2 2\nzz05\n0", 0, 0, 2, 2, [0, 5, 0, 0]),
+    ("", 1, 1, 1, 1, [0]),
+]
+
+
+def test_a_map_decodes_its_moymap_text_by_one_grammar(tmp_path):
+    """A map's map.moymap text decoded in C, the same in both compilations:
+    a `w h` head sizes it (else the default does), and each row's pairs of
+    digits are its cells, a pair that is not two digits leaving its cell."""
+    for text, dw, dh, w, h, cells in _MAP_HEX:
+        got = g.map_hex(text, dw, dh)
+        assert (got[0], got[1], list(got[2])) == (w, h, cells), text
+    exe = _require_unix_mp()
+    script = tmp_path / "map_hex.py"
+    script.write_text("import moy_gfx\n"
+                      "for text, dw, dh, w, h, cells in %r:\n"
+                      "    got = moy_gfx.map_hex(text, dw, dh)\n"
+                      "    print((got[0], got[1], list(got[2])) == (w, h, cells))\n"
+                      % (_MAP_HEX,))
+    out = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert out.stdout.split() == ["True"] * len(_MAP_HEX), out.stdout

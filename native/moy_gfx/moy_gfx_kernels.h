@@ -110,6 +110,11 @@ static inline int mg_is_moy_sheet(int w, int h, size_t len)
 /* A .moygfx text into the w x h palette-index sheet `pix` (`cap` bytes),
  * by moy_codec.h's moy_sheet_hex: the rows read. */
 int mg_sheet_hex(uint8_t *pix, size_t cap, int w, int h, const char *s, size_t n, int clear);
+/* A map.moymap text's `w h` head and its rows into a w x h map's cells, by
+ * moy_codec.h's moy_map_head (the offset the rows start at; *w, *h set only
+ * by a head) and moy_map_hex (the rows read). */
+size_t mg_map_head(const char *s, size_t n, int *w, int *h);
+int mg_map_hex(uint8_t *cells, size_t cap, int w, int h, const char *s, size_t n);
 
 /* -- the libmoy bridge -------------------------------------------------------
  *

@@ -511,32 +511,11 @@ class TileMap:
 
     @classmethod
     def from_hex(cls, text, default_w=20, default_h=15):
-        """Parse a map.moymap blob (header `w h` + rows of hex byte pairs). Falls
-        back to the default dims for a missing/blank header so a truncated blob
-        still loads as an empty map rather than throwing."""
-        lines = [ln.strip() for ln in str(text).split("\n")]
-        lines = [ln for ln in lines if ln]
-        w, h = default_w, default_h
-        body = lines
-        if lines:
-            head = lines[0].split()
-            if len(head) == 2:
-                try:
-                    w = int(head[0])
-                    h = int(head[1])
-                    body = lines[1:]
-                except ValueError:
-                    pass
-        tm = cls(w, h)
-        cells = tm.cells
-        for y in range(min(h, len(body))):
-            row = body[y]
-            for x in range(w):
-                i = x * 2
-                if i + 2 <= len(row):
-                    try:
-                        cells[y * w + x] = int(row[i:i + 2], 16) & 0xFF
-                    except ValueError:
-                        pass
+        """Parse a map.moymap blob (header `w h` + rows of hex byte pairs) in C
+        (moy_gfx's `map_hex`, whose header states the grammar). Falls back to
+        the default dims for a missing/blank header so a truncated blob still
+        loads as an empty map rather than throwing."""
+        w, h, cells = _gfx.map_hex(text, default_w, default_h)
+        tm = cls(w, h, cells)
         tm.dirty = False
         return tm
