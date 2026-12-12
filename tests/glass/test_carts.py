@@ -60,8 +60,10 @@ def paint_saves_a_stroke_on_leaving(board, budget_ms=3000):
             "    return (cx + gx, cy + gy)\n"
             "ws.mark_dirty()", strict=True)
         board.drain(1.0)
-        assert board.pyval("bytes(ws.app('artwork').doc.pix) == bytes((ws.app('artwork').doc.pix[0],))"
-                           " * len(ws.app('artwork').doc.pix)", strict=True), "the page is not blank"
+        # One colour, read in place: a copy of the page is 76 KB the heap a
+        # session has run in may not have in one piece.
+        assert board.pyval("(lambda p: min(p) == max(p))(ws.app('artwork').doc.pix)",
+                           strict=True), "the page is not blank"
         # Where the drawing stands on the glass: a window's layout is
         # installed only around its dispatch, so a probe between frames reads
         # the root's and must put the window's in for the question.
@@ -80,7 +82,7 @@ def paint_saves_a_stroke_on_leaving(board, budget_ms=3000):
         kind, name = board.pyval("(ws.app('artwork')._art.doc_kind(), "
                                  "ws.app('artwork')._art.doc_name())", strict=True)
         assert name, "the stroke was not saved under a name"
-        assert board.pyval("ws._paint_pix != bytes((ws._paint_pix[0],)) * len(ws._paint_pix)",
+        assert board.pyval("min(ws._paint_pix) != max(ws._paint_pix)",
                            strict=True), "the swipe drew nothing"
         same = board.pyval(
             "(lambda f: (lambda d: d is not None and bytes(d[2]) == ws._paint_pix)"
