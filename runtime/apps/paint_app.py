@@ -1088,7 +1088,7 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
         if send is not None:
             return send.keys(inp)
         if self.pop is not None:
-            return self.engine.keys(inp)
+            return self._engine_keys(inp)
         f = getattr(inp, "fingers", None)
         if f is not None and self.page is None and self.viewer is None:
             if self._fingers(f):
@@ -1102,7 +1102,16 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
                 return True
             if wy and self._wheel_zoom(-1 if wy < 0 else 1):
                 return True
-        return self.engine.keys(inp)        # the drawing's while it has focus (`view_keys`)
+        return self._engine_keys(inp)       # the drawing's while it has focus (`view_keys`)
+
+    def _engine_keys(self, inp):
+        """The keys to the page's engine. A press or a step that reaches its
+        stops (a tool, a colour, a popover's row) is taken by the engine's
+        next paint, which a stroke frame skips: it owes a whole frame."""
+        if ((getattr(inp, "typed", 0) or inp.any_pressed() or getattr(inp, "rep_word", 0))
+                and self.engine.focused_id() != "view"):
+            self.fill_owed = True
+        return self.engine.keys(inp)
 
     def _fingers(self, f):
         """Two fingers over the drawing (runtime/shell/two_fingers.py): it
@@ -1187,6 +1196,7 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
             d = self.doc
             if not (0 <= self.cur[0] + dx < d.W and 0 <= self.cur[1] + dy < d.H):
                 self._held = 0
+                self.fill_owed = True     # focus steps off the drawing: a whole frame, not a stroke frame
                 return False
         moved = step and (self._held == 1 or self._held > 8)
         if self.viewer is not None:
