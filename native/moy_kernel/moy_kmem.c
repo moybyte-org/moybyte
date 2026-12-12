@@ -308,7 +308,19 @@ static size_t high_fit(size_t size) {
     size_t step = ((size_t)1u << (31 - __builtin_clz((unsigned)size))) / 32u;
     return size & ~(step - 1u);
 }
+
+// The last run's window, [lo, hi): what `heapwalk run` walks.
+static uintptr_t s_high_lo, s_high_hi;
 #endif
+
+void moy_kmem_high_window(uintptr_t *lo, uintptr_t *hi) {
+    #ifdef MOY_HAS_PSRAM
+    *lo = s_high_lo;
+    *hi = s_high_hi;
+    #else
+    *lo = *hi = 0u;
+    #endif
+}
 
 void *moy_kmem_high_cap(void *hold, size_t n) {
     #ifdef MOY_HAS_PSRAM
@@ -318,6 +330,8 @@ void *moy_kmem_high_cap(void *hold, size_t n) {
     high_rest_t r = {0};
     r.lo = (uintptr_t)hold + heap_caps_get_allocated_size(hold);
     r.hi = r.lo + n + HIGH_MARGIN(n);
+    s_high_lo = r.lo;
+    s_high_hi = r.hi;
     heap_caps_walk(MALLOC_CAP_SPIRAM, high_rest, &r);
     void *cap = NULL;
     if (r.at != 0u && r.size >= 1024u) {

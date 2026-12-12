@@ -981,14 +981,26 @@ static void moy_kernel_kstop_line(const char *when) {
 // block moy_kalloc made names the code that asked (moy_kmem_site_of; 0 for
 // one it did not make or does not keep). Gathered
 // under the heap's lock into a table in PSRAM, printed after it; past
-// WALK_MAX rows the rest are counted as small.
+// WALK_MAX rows the rest are counted as small. `heapwalk run` walks only
+// the last compiled run's window (moy_kmem_high_window) and WALK_PAD on
+// each side of it, every used block: what outlives a run and parts the free
+// space it gives back.
+//
+// THE TRACE, in a debug image only (native/moy_kernel/sdkconfig.heaptrace,
+// built with MOYBYTE_SDKCONFIG_EXTRA naming it): `heapwalk trace` records
+// every block made from then on while it is held (ESP-IDF's heap tracing,
+// HEAP_TRACE_LEAKS), and a walk prints each used block's record after it,
+// `HEAPWALK tag by ADDR CALLER...`, the return addresses of the calls that
+// made it (xtensa-esp32s3-elf-addr2line -pfiaC -e micropython.elf).
 #define WALK_MAX 192
 #define WALK_USED 2048u
 #define WALK_FREE (128u * 1024u)
 #define WALK_INT_USED 512u
 #define WALK_INT_FREE 4096u
+#define WALK_PAD (64u * 1024u)
 typedef struct {
     uint32_t n, skipped_used, skipped_bytes, used_min, free_min;
+    uintptr_t lo, hi;           // the window walked; hi 0: the whole heap
     struct { uintptr_t at; uint32_t size, w0; bool used; } b[WALK_MAX];
 } walk_t;
 static walk_t *s_walk;
@@ -998,6 +1010,9 @@ static uint32_t s_walk_used = WALK_USED;
 static bool walk_block(walker_heap_into_t heap, walker_block_info_t blk, void *user) {
     (void)heap;
     walk_t *w = user;
+    if (w->hi != 0u && ((uintptr_t)blk.ptr < w->lo || (uintptr_t)blk.ptr >= w->hi)) {
+        return true;
+    }
     if ((blk.used && blk.size < w->used_min) || (!blk.used && blk.size < w->free_min)
         || w->n >= WALK_MAX) {
         if (blk.used) {
@@ -1014,7 +1029,46 @@ static bool walk_block(walker_heap_into_t heap, walker_block_info_t blk, void *u
     return true;
 }
 
-static void heapwalk(const char *tag, bool internal) {
+#if CONFIG_HEAP_TRACING_STANDALONE
+#include "esp_heap_trace.h"
+#define TRACE_MAX 2048
+static heap_trace_record_t *s_trace;
+
+static bool trace_start(void) {
+    if (s_trace == NULL) {
+        s_trace = heap_caps_calloc(TRACE_MAX, sizeof(heap_trace_record_t), MALLOC_CAP_SPIRAM);
+        if (s_trace == NULL || heap_trace_init_standalone(s_trace, TRACE_MAX) != ESP_OK) {
+            return false;
+        }
+    }
+    return heap_trace_start(HEAP_TRACE_LEAKS) == ESP_OK;
+}
+
+// Each record of a block the walk holds, after the walk's lines.
+static void trace_print(const char *tag, const walk_t *w) {
+    heap_trace_record_t r;
+    size_t n = heap_trace_get_count();
+    for (size_t i = 0; i < n; i++) {
+        if (heap_trace_get(i, &r) != ESP_OK || r.address == NULL) {
+            continue;
+        }
+        uintptr_t at = (uintptr_t)r.address;
+        for (uint32_t k = 0; k < w->n; k++) {
+            if (w->b[k].used && at >= w->b[k].at && at < w->b[k].at + w->b[k].size) {
+                printf("HEAPWALK %s by 0x%08x %u", tag, (unsigned)at, (unsigned)r.size);
+                for (int d = 0; d < CONFIG_HEAP_TRACING_STACK_DEPTH; d++) {
+                    printf(" 0x%08x", (unsigned)(uintptr_t)r.alloced_by[d]);
+                }
+                printf("\n");
+                break;
+            }
+        }
+    }
+}
+#endif
+
+static void heapwalk_in(const char *tag, bool internal, uint32_t used_min, uintptr_t lo,
+                        uintptr_t hi) {
     if (s_walk == NULL) {
         s_walk = moy_kalloc(sizeof(walk_t), MOY_KMEM_PSRAM);
         if (s_walk == NULL) {
@@ -1023,8 +1077,10 @@ static void heapwalk(const char *tag, bool internal) {
         }
     }
     memset(s_walk, 0, sizeof(walk_t));
-    s_walk->used_min = internal ? WALK_INT_USED : s_walk_used;
+    s_walk->used_min = used_min;
     s_walk->free_min = internal ? WALK_INT_FREE : WALK_FREE;
+    s_walk->lo = lo;
+    s_walk->hi = hi;
     heap_caps_walk(internal ? MALLOC_CAP_INTERNAL : MALLOC_CAP_SPIRAM, walk_block, s_walk);
     for (uint32_t k = 0; k < s_walk->n; k++) {
         printf("HEAPWALK %s %s 0x%08x %u 0x%08x 0x%08x\n", tag, s_walk->b[k].used ? "used" : "free",
@@ -1032,9 +1088,16 @@ static void heapwalk(const char *tag, bool internal) {
                (unsigned)s_walk->b[k].w0,
                (unsigned)(s_walk->b[k].used ? moy_kmem_site_of((const void *)s_walk->b[k].at) : 0u));
     }
+    #if CONFIG_HEAP_TRACING_STANDALONE
+    trace_print(tag, s_walk);
+    #endif
     printf("HEAPWALK %s small used=%u bytes=%u\n", tag, (unsigned)s_walk->skipped_used,
            (unsigned)s_walk->skipped_bytes);
     fflush(stdout);
+}
+
+static void heapwalk(const char *tag, bool internal) {
+    heapwalk_in(tag, internal, internal ? WALK_INT_USED : s_walk_used, 0u, 0u);
 }
 
 void moy_kernel_heapwalk(const char *tag) {
@@ -1043,6 +1106,25 @@ void moy_kernel_heapwalk(const char *tag) {
 
 void moy_kernel_heapwalk_int(const char *tag) {
     heapwalk(tag, true);
+}
+
+bool moy_kernel_heapwalk_run(const char *tag) {
+    uintptr_t lo, hi;
+    moy_kmem_high_window(&lo, &hi);
+    if (hi == 0u) {
+        return false;
+    }
+    printf("HEAPWALK %s window 0x%08x 0x%08x\n", tag, (unsigned)lo, (unsigned)hi);
+    heapwalk_in(tag, false, 1u, lo - WALK_PAD, hi + WALK_PAD);
+    return true;
+}
+
+int moy_kernel_heapwalk_trace(void) {
+    #if CONFIG_HEAP_TRACING_STANDALONE
+    return trace_start() ? 1 : 0;
+    #else
+    return -1;
+    #endif
 }
 
 void moy_kernel_heapwalk_at_stop(bool on, bool all) {

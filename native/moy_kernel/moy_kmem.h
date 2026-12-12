@@ -92,6 +92,9 @@ uint32_t moy_kmem_sram_hold(uint32_t n);
 void *moy_kmem_high_hold(size_t n);
 void *moy_kmem_high_cap(void *hold, size_t n);
 void moy_kmem_high_release(void *cap);
+// The last run's window, [lo, hi): the free space its blocks and its cap were
+// cut from (0, 0: no run has taken a hold).
+void moy_kmem_high_window(uintptr_t *lo, uintptr_t *hi);
 #else
 static inline void *moy_kmem_high_hold(size_t n) {
     (void)n;
