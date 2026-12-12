@@ -57,6 +57,9 @@ name: Web console E2E
 #                                  sink with every sample once, a stall
 #                                  starves into silence, a held main thread
 #                                  is counted.
+#   tests/test_web_sound_e2e.py    a cart's music held by the browser's
+#                                  autoplay policy, the console asking for a
+#                                  tap, and heard after one, on each sink.
 #   tests/test_web_music_e2e.py    #251: Music on the boards' MP3 decoder in the
 #                                  wasm -- a dropped song kept in OPFS plays
 #                                  from it, a board's song streams through
@@ -345,7 +348,7 @@ jobs:
             tests/test_web_store_e2e.py tests/test_web_wasm_e2e.py \
             tests/test_web_music_e2e.py tests/test_web_first_run_e2e.py \
             tests/test_web_boot_anim_e2e.py \
-            tests/test_web_audio_stream_e2e.py \
+            tests/test_web_audio_stream_e2e.py tests/test_web_sound_e2e.py \
             tests/test_web_desk_input_e2e.py tests/test_web_gamepad_e2e.py \
             tests/test_web_loader.py \
             tests/test_web_link_e2e.py tests/test_web_setup_e2e.py \

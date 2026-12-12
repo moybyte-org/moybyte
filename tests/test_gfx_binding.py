@@ -1000,3 +1000,70 @@ def test_matches_the_native_moy_gfx(tmp_path):
         assert h == d, (
             "host gfx binding diverged from the native moy_gfx at op %d:\n"
             "  op    : %s\n  host  : %s\n  device: %s" % (i, ops[i], h, d))
+
+
+# sheet_hex's grammar (mg_sheet_hex): (w, h, the pixels before, text, clear,
+# the pixels after, the rows read).
+_SHEET_HEX = [
+    (4, 2, [0] * 8, "0123\n4567", 0, [0, 1, 2, 3, 4, 5, 6, 7], 2),
+    (2, 2, [0] * 4, "fF", 0, [15, 15, 0, 0], 1),
+    (2, 2, [0] * 4, "\n  12 \r\n\n\t34\n", 0, [1, 2, 3, 4], 2),
+    (2, 1, [0] * 2, "12345", 0, [1, 2], 1),
+    (2, 2, [0] * 4, "11\n22\n33", 0, [1, 1, 2, 2], 2),
+    (3, 1, [9] * 3, "1x3", 0, [1, 9, 3], 1),
+    (3, 1, [9] * 3, "1 3", 0, [1, 9, 3], 1),
+    (4, 1, [9] * 4, ".a.g", 16, [16, 10, 16, 0], 1),
+    (3, 1, [9] * 3, ". a", 16, [9, 9, 10], 1),
+    (2, 1, [9] * 2, "", 0, [9, 9], 0),
+]
+
+
+def test_a_sheet_decodes_its_moygfx_text_by_one_grammar(tmp_path):
+    """A sheet's .moygfx text decoded in C, the same in both compilations:
+    digits are pixels, a blank line is skipped, a short blob fills the top
+    rows, and anything but a digit leaves its pixel, but on a dotted row."""
+    for w, h, before, text, clear, after, rows in _SHEET_HEX:
+        pix = bytearray(before)
+        assert g.sheet_hex(pix, w, h, text, clear) == rows, text
+        assert list(pix) == after, text
+    exe = _require_unix_mp()
+    script = tmp_path / "sheet_hex.py"
+    script.write_text("import moy_gfx\n"
+                      "for w, h, before, text, clear, after, rows in %r:\n"
+                      "    pix = bytearray(before)\n"
+                      "    n = moy_gfx.sheet_hex(pix, w, h, text, clear)\n"
+                      "    print(n == rows and list(pix) == after)\n" % (_SHEET_HEX,))
+    out = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert out.stdout.split() == ["True"] * len(_SHEET_HEX), out.stdout
+
+
+# map_hex's grammar (mg_map_head, mg_map_hex): (text, the default size, the
+# size and cells it reads).
+_MAP_HEX = [
+    ("2 2\n0102\n0304", 20, 15, 2, 2, [1, 2, 3, 4]),
+    ("\n  3 1 \n\nff0a", 20, 15, 3, 1, [255, 10, 0]),
+    ("0102", 2, 1, 2, 1, [1, 2]),
+    ("x y\n0102", 2, 2, 2, 2, [0, 0, 1, 2]),
+    ("2 2\nzz05\n0", 0, 0, 2, 2, [0, 5, 0, 0]),
+    ("", 1, 1, 1, 1, [0]),
+]
+
+
+def test_a_map_decodes_its_moymap_text_by_one_grammar(tmp_path):
+    """A map's map.moymap text decoded in C, the same in both compilations:
+    a `w h` head sizes it (else the default does), and each row's pairs of
+    digits are its cells, a pair that is not two digits leaving its cell."""
+    for text, dw, dh, w, h, cells in _MAP_HEX:
+        got = g.map_hex(text, dw, dh)
+        assert (got[0], got[1], list(got[2])) == (w, h, cells), text
+    exe = _require_unix_mp()
+    script = tmp_path / "map_hex.py"
+    script.write_text("import moy_gfx\n"
+                      "for text, dw, dh, w, h, cells in %r:\n"
+                      "    got = moy_gfx.map_hex(text, dw, dh)\n"
+                      "    print((got[0], got[1], list(got[2])) == (w, h, cells))\n"
+                      % (_MAP_HEX,))
+    out = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert out.stdout.split() == ["True"] * len(_MAP_HEX), out.stdout

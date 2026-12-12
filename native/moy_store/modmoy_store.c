@@ -787,6 +787,7 @@ typedef struct {
     const char *root;           // the path's prefix, or the whole path
     size_t root_n;
     int whole_path;
+    int lean;                   // load: the sprites' text left out
 } cat_ctx_t;
 
 static void cat_note(void *ctx, const char *what, const char *path,
@@ -1033,7 +1034,9 @@ static int load_one(void *ctx, const moy_cart_t *c) {
     put(d, MP_QSTR_mpy_flags, mp_obj_new_int_from_uint(c->mpy_flags));
     put(d, MP_QSTR_src_before, files_list(c->before, c->before_n));
     put(d, MP_QSTR_src_after, files_list(c->after, c->after_n));
-    put(d, MP_QSTR_sprites, text_or_none(c->sprites, c->sprites_n));
+    if (!cc->lean) {
+        put(d, MP_QSTR_sprites, text_or_none(c->sprites, c->sprites_n));
+    }
     put(d, MP_QSTR_sounds, c->sounds.p != NULL ? json_obj(c->sounds.p, c->sounds.e, 1u)
                                                 : mp_const_none);
     put(d, MP_QSTR_map, text_or_none(c->map, c->map_n));
@@ -1045,23 +1048,28 @@ static int load_one(void *ctx, const moy_cart_t *c) {
     return 0;
 }
 
-// load(path): the cart whole, or None when it will not load.
-static mp_obj_t mod_load(mp_obj_t path) {
+// load(path, lean=False): the cart whole, or None when it will not load;
+// lean, without its sprites' text (no "sprites" key), which the sheet reads
+// from the folder where it is built, and a Lua cart's scripts' texts None,
+// which its run reads out of the folder as it parses (moy_load.h).
+static mp_obj_t mod_load(size_t n_args, const mp_obj_t *args) {
+    mp_obj_t path = args[0];
     cat_ctx_t c;
     c.root = mp_obj_str_get_data(path, &c.root_n);
     c.whole_path = 1;
+    c.lean = n_args > 1 && mp_obj_is_true(args[1]);
     c.out = mp_const_none;
     const char *p = path_arg(path);
     int rc = 0;
     GUARD_BEGIN
-    rc = moy_cat_load(p, load_one, cat_note, &c);
+    rc = moy_cat_load(p, c.lean, load_one, cat_note, &c);
     GUARD_END
     if (rc && rc != MOY_FS_NONE) {
         raise_rc(rc);
     }
     return c.out;
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(mod_load_obj, mod_load);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_load_obj, 1, 2, mod_load);
 
 // -- the journal ---------------------------------------------------------------------------
 

@@ -161,6 +161,88 @@ moycore.close()
     assert got["RAN"] == "42"
 
 
+def _two_script_cart(folder):
+    folder.mkdir()
+    (folder / "manifest.json").write_text(json.dumps(
+        {"title": "T", "id": "t", "runtime": "lua", "main": "main.lua",
+         "sources": ["a.lua", "main.lua"]}))
+    (folder / "a.lua").write_text("K = 40")
+    (folder / "main.lua").write_text(
+        "N = K function _update() N = N + 1 end function _draw() end")
+
+
+def test_a_lean_load_leaves_an_unsigned_carts_scripts_in_its_folder_and_its_run_reads_them(tmp_path):
+    """The launch's lean load reads no Lua script's text (`src` None, each
+    source's text None) and the window's run takes each as (folder, name),
+    which moycore.load reads out of the folder as it parses, and runs as its
+    text does; the store's reader reads the text when asked
+    (moy_carts.source_text). A service's run still takes the text."""
+    _two_script_cart(tmp_path / "t.moy")
+    files = {p.name: p.read_bytes() for p in (tmp_path / "t.moy").iterdir()}
+    got = _run(tmp_path, '''
+import moy_store, moycore, vfs, os
+from array import array
+moy_store.kvol_load(None, 4000)
+vfs.mount(moy_store.KVfs(), "/kv")
+os.mkdir("/kv/t.moy")
+for n, b in %r.items():
+    with open("/kv/t.moy/" + n, "wb") as f:
+        f.write(b)
+import lua_code, moy_carts
+from lua_ext import cart_chunks
+c = moy_store.load("/kv/t.moy", True)
+print("LEAN", c["src"], c["src_before"], "sprites" in c)
+print("FAT", type(moy_store.load("/kv/t.moy")["src"]).__name__)
+pre, main, post = lua_code.run_chunks(c, True)
+print("CHUNKS", pre, main)
+print("TEXT", type(lua_code.run_chunks(c)[1]).__name__)
+fb = bytearray(16 * 16 * 2)
+snap = array("i", bytearray(4 * moycore.SNAP_LEN))
+aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
+moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None, None, None, True, None, None)
+print("LOAD", moycore.load(cart_chunks({"_moy_pre": pre, "_moy_post": post}, main)))
+moycore.tick(1 / 30)
+moycore.tick(1 / 30)
+print("RAN", moycore.get_global("N"))
+moycore.close()
+print("SRC", moy_carts.source_text(c)[:5], moy_carts.source_text(c, "a.lua"))
+''' % (files,))
+    assert got["LEAN"] == "None [('a.lua', None)] False"
+    assert got["FAT"] == "str"
+    assert got["CHUNKS"] == "[('a.lua', ('/kv/t.moy', 'a.lua'))] ('/kv/t.moy', 'main.lua')"
+    assert got["TEXT"] == "str"
+    assert got["LOAD"] == "None"
+    assert got["RAN"] == "42"
+    assert got["SRC"] == "N = K K = 40"
+
+
+def test_the_hosts_run_reads_a_script_out_of_its_folder_as_a_boards_does(tmp_path):
+    """The host's moycore (runtime/host/moycore.py over moyhost_lua.c) takes
+    a (folder, name) chunk as modmoycore.c does."""
+    try:
+        import moycore
+    except ImportError as exc:
+        pytest.skip("no host moycore: %s" % exc)
+    from array import array
+    from runtime import moy_carts
+    _two_script_cart(tmp_path / "t.moy")
+    c = moy_carts.load(str(tmp_path / "t.moy"), True)
+    assert c["src"] is None and c["src_before"] == [("a.lua", None)]
+    fb = bytearray(16 * 16 * 2)
+    snap = array("i", bytearray(4 * moycore.SNAP_LEN))
+    aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
+    moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None,
+                      None, None, True, None, None)
+    try:
+        folder = c["path"]
+        assert moycore.load([((folder, "a.lua"), "@a.lua"),
+                             ((folder, "main.lua"), "@cart")]) is None
+        moycore.tick(1 / 30)
+        assert moycore.get_global("N") == 41
+    finally:
+        moycore.close()
+
+
 def test_a_runs_state_holds_its_chunks_images_so_their_functions_take_no_heap(tmp_path):
     """run_begin given the offsets its load() will take makes the state
     holding their images (lrom.h): the chunks load with every function, its
@@ -233,7 +315,9 @@ def test_a_signed_apps_service_starts_from_its_chunk_and_an_unsigned_one_from_it
     """Moy Mesh's window starts its service (`service_start`): a signed copy's
     service has no text loaded (`as_service`'s src None, its chunk beside
     it), and its start's preparation runs it all the same, as an unsigned
-    copy's runs its text. A Lua main with neither has nothing to run."""
+    copy's runs its text. A Lua main loaded with neither has its text in
+    its folder (a lean load's); a cart the load did not reach has nothing to
+    run."""
     from runtime import scheduler
     cart = tmp_path / "moymesh.moy"
     shutil.copytree(MESH, cart)
@@ -252,7 +336,9 @@ def test_a_signed_apps_service_starts_from_its_chunk_and_an_unsigned_one_from_it
     bare = dict(shelf, entries=None, type="game")
     assert scheduler.prepared(ws, bare)[0]["src"] is None       # main.luac beside it
     (cart / "main.luac").unlink()
-    assert scheduler.prepared(ws, bare) is None
+    assert scheduler.prepared(ws, bare)[0]["src"] is None       # a lean load's: its text there
+    slim = {k: v for k, v in bare.items() if k != "src"}
+    assert scheduler.prepared(ws, slim) is None
 
 
 def test_an_images_seed_writes_each_scripts_signed_chunk_beside_it(tmp_path):

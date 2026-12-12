@@ -236,6 +236,8 @@ def test_on_the_desk_it_docks_beside_the_panes_and_follows_the_caret(tmp_path):
     assert win.w == editor_desk.BOOK_W * u
     assert d._area()[2] == area[2] - editor_desk.BOOK_W * u - editor_desk.P.GUTTER * u
     assert ws.wm.input_kind() == "menu"                # the keys stay with the code
+    book = ws.app("handbook").engine
+    assert book.band is False and book.band_rect() is None, "docked, it shows no hints band"
     _caret_on(ws, "print")
     for _ in range(2):
         drv.frame(DT)
@@ -244,6 +246,7 @@ def test_on_the_desk_it_docks_beside_the_panes_and_follows_the_caret(tmp_path):
     for _ in range(2):
         drv.frame(DT)
     assert d.book is None and "handbook" not in ws.wm.windows and d._area() == area
+    assert book.band is True                           # its own window keeps one
 
 
 # -- copying from a step's code --------------------------------------------------------
@@ -276,6 +279,50 @@ def _code_xy(ws, app, line, col):
 
 def _clip(ws):
     return ws.app_context("probe", ("clipboard",)).clipboard.text()
+
+
+def _marked(ws):
+    """The lines of the Handbook's rail a row's fill covers, a colour other
+    than the rail's ground in one run across most of the rail: the row it
+    marks (a separator is one line, a focus bar a few pixels wide): the lines
+    of a dozen or more in a row."""
+    cv = ws.glass_canvas
+    cx, cy, _cw, ch = ws.wm.windows["handbook"].content_rect()
+    ground = cv._buf[2 * ((cy + ch - 4) * cv.w + cx + 100):][:2]
+    lines = []
+    for y in range(40, ch - 8):
+        row = bytes(cv._buf[2 * ((cy + y) * cv.w + cx):2 * ((cy + y) * cv.w + cx + 190)])
+        run, best, last = 0, 0, None
+        for i in range(0, len(row), 2):
+            px = row[i:i + 2]
+            run = run + 1 if px == last else 1
+            last = px
+            if px != ground:
+                best = max(best, run)
+        if best >= 120:
+            lines.append(y)
+    block, out = [], []
+    for y in lines + [None]:
+        if block and (y is None or y != block[-1] + 1):
+            if len(block) >= 12:
+                out += block
+            block = []
+        if y is not None:
+            block.append(y)
+    return out
+
+
+def test_the_rail_marks_the_page_on_show(tmp_path):
+    """The page the console shows (a deep link, the docked pane following
+    the caret) is the one its rail marks, wherever the keys' focus is."""
+    ws, drv, app = _book(tmp_path, "v.circ")
+    circ = _marked(ws)
+    app.show("v.cls", deep=False)
+    for _ in range(3):
+        drv.frame(DT)
+    cls = _marked(ws)
+    assert circ and cls, "the rail marks no row"
+    assert max(cls) < min(circ), "cls sits above circ in the rail: its mark did not move up"
 
 
 def test_copy_puts_a_steps_code_on_the_clipboard_whole(tmp_path):
