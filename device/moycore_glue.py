@@ -70,6 +70,7 @@ from lua_ext import (PRELUDE_HANDLES, MOY_BUTTONS, cart_chunks,
                      snap_slots, audio_ops, snap_shared, run_room, run_face, sync_view,
                      drain_audio, cfg_blob, wants_layout)
 from moy_input import pointer_state
+from moy_store_base import SPRITES_NAME
 
 try:
     import moycore as _moycore
@@ -245,17 +246,27 @@ def _put_floor(kb):
 
 
 def _sheet_of(project):
-    """The sheet run_begin takes for `project`'s run: SHEET_OWN, a blank one
-    of the run's own out of this heap, for a cart with no sprites whose sheet
-    nothing has read yet (`ProjectStore.defer_sheet`), else its sheet's
-    pixels, or None for none."""
+    """The sheet run_begin takes for `project`'s run: SHEET_OWN, one of the
+    run's own out of this heap, where nothing has read the sheet yet
+    (`ProjectStore.defer_sheet`) and the run can fill it itself (`_sheet_file`:
+    a cart with no sprites, or one whose sprites are its folder's file), else
+    its sheet's pixels, or None for none."""
     if project is None:
         return None
     later = getattr(project, "sheet_deferred", None)
+    cart = getattr(project, "cart", None) or {}
     if (later is not None and later() and hasattr(_moycore, "SHEET_OWN")
-            and not (getattr(project, "cart", None) or {}).get("sprites")):
+            and (cart.get("path") or not cart.get("sprites"))):
         return _moycore.SHEET_OWN
     return getattr(getattr(project, "sheet", None), "pix", None)
+
+
+def _sheet_file(project, h, pix):
+    """Run `h`'s own sheet (`pix` SHEET_OWN) filled from its cart's sprite
+    file, decoded in C (moycore.sheet_file): no file leaves it blank."""
+    path = (getattr(project, "cart", None) or {}).get("path") if project is not None else None
+    if isinstance(pix, int) and path:
+        _moycore.sheet_file(h, path + "/" + SPRITES_NAME)
 
 
 def _sheet_adopt(project, h, pix):
@@ -392,6 +403,7 @@ class MoycoreRun:
             ns.get("_moy_app") if hasattr(ns, "get") else None,
             [c for c, _n in chunks if isinstance(c, int)])
         self.pmem_saves = _pmem_to(pmem)
+        _sheet_file(project, self._h, sheet_pix)
         self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
         _lua_files(ws, project)
         # The superset, on top of libmoy's table and BEFORE the cart runs.
@@ -1305,6 +1317,7 @@ class WasmRun(MoycoreRun):
             getattr(tilemap, "w", 0) or 0, getattr(tilemap, "h", 0) or 0,
             self.snap, self.aq, self.pmem_img, cfg, flags, False, None, None)
         self.pmem_saves = _pmem_to(pmem)
+        _sheet_file(project, self._h, sheet_pix)
         self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
         self.snap[_moycore.SNAP_PLAYERS] = 1
         # The cart's reads and its written files (moy-spec SPEC.md 16.12) are

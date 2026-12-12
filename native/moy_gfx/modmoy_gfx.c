@@ -667,6 +667,37 @@ static mp_obj_t moy_gfx_copy(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_copy_obj, 5, 5, moy_gfx_copy);
 
+// sheet_hex(pix, w, h, text, clear) -> rows: a .moygfx blob decoded into a
+// w x h palette-index sheet (mg_sheet_hex). `text` is a str or bytes.
+static mp_obj_t moy_gfx_sheet_hex(size_t n_args, const mp_obj_t *a) {
+    mp_buffer_info_t pix, src;
+    mp_get_buffer_raise(a[0], &pix, MP_BUFFER_WRITE);
+    mp_get_buffer_raise(a[3], &src, MP_BUFFER_READ);
+    return MP_OBJ_NEW_SMALL_INT(mg_sheet_hex(pix.buf, pix.len, mp_obj_get_int(a[1]),
+                                             mp_obj_get_int(a[2]), src.buf, src.len,
+                                             mp_obj_get_int(a[4])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_sheet_hex_obj, 5, 5, moy_gfx_sheet_hex);
+
+// map_hex(text, w, h) -> (w, h, cells): a map.moymap text decoded (mg_map_head,
+// mg_map_hex), its head's size, else `w` x `h`, and a new bytearray of cells.
+static mp_obj_t moy_gfx_map_hex(mp_obj_t text, mp_obj_t w_obj, mp_obj_t h_obj) {
+    mp_buffer_info_t src;
+    mp_get_buffer_raise(text, &src, MP_BUFFER_READ);
+    int w = mp_obj_get_int(w_obj), h = mp_obj_get_int(h_obj);
+    size_t at = mg_map_head(src.buf, src.len, &w, &h);
+    if (w < 0 || h < 0) {
+        mp_raise_ValueError(MP_ERROR_TEXT("map_hex: a negative size"));
+    }
+    size_t n = (size_t)w * (size_t)h;
+    uint8_t *cells = m_new0(uint8_t, n ? n : 1);
+    mg_map_hex(cells, n, w, h, (const char *)src.buf + at, src.len - at);
+    mp_obj_t t[3] = { MP_OBJ_NEW_SMALL_INT(w), MP_OBJ_NEW_SMALL_INT(h),
+                      mp_obj_new_bytearray_by_ref(n, cells) };
+    return mp_obj_new_tuple(3, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(moy_gfx_map_hex_obj, moy_gfx_map_hex);
+
 // --- native vector primitives (#43 follow-up) -------------------------------
 //
 // circ/circb/line move the per-scanline / per-pixel rasterizers out of the cart's
@@ -2480,6 +2511,8 @@ static const mp_rom_map_elem_t moy_gfx_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_make_draw_ctx), MP_ROM_PTR(&moy_gfx_make_draw_ctx_obj) },
     { MP_ROM_QSTR(MP_QSTR_make_draw_gate), MP_ROM_PTR(&moy_gfx_make_draw_gate_obj) },
     { MP_ROM_QSTR(MP_QSTR_copy),       MP_ROM_PTR(&moy_gfx_copy_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sheet_hex),  MP_ROM_PTR(&moy_gfx_sheet_hex_obj) },
+    { MP_ROM_QSTR(MP_QSTR_map_hex),    MP_ROM_PTR(&moy_gfx_map_hex_obj) },
     { MP_ROM_QSTR(MP_QSTR_fill_spans), MP_ROM_PTR(&moy_gfx_fill_spans_obj) },
     { MP_ROM_QSTR(MP_QSTR_tri),        MP_ROM_PTR(&moy_gfx_tri_obj) },
     { MP_ROM_QSTR(MP_QSTR_sspr),       MP_ROM_PTR(&moy_gfx_sspr_obj) },

@@ -23,9 +23,9 @@ plays the queue.
 ROWS): its VM, console, layers, paint images and scenes, p8 machine and
 OWNER. `run_begin` answers the run's handle and makes its row current;
 its sheet is the caller's, or with `SHEET_OWN` a blank one of the run's own
-in PSRAM, which `sheet_adopt` swaps for the caller's once the project's
-sheet is built (a cart with no sprites builds none for a run in C,
-`ProjectStore.defer_sheet`);
+in PSRAM, which `sheet_file` fills from the cart's sprite file in C and
+`sheet_adopt` swaps for the caller's once the project's sheet is built (a
+run in C builds none in Python, `ProjectStore.defer_sheet`);
 `use(h)` makes it current again, and every other verb acts on the current
 row, so the glue (`device/moycore_glue.py`) calls `use` before each call into
 its run. A row is held only while its run is, internal SRAM first on a

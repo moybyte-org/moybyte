@@ -9,6 +9,7 @@
 #else
 #include "moy_cartpath.h"
 #endif
+#include "moy_codec.h"
 #include "moy_files.h"
 #include "moy_kmem.h"
 #include "moy_vol.h"
@@ -234,6 +235,50 @@ int moycore_files_bind(moy_console *con, moycore_files_t **slot, const char *dir
     h->files_user = s;
     *slot = s;
     return 0;
+}
+
+// The file at `path` read whole into the kernel's memory and decoded into
+// the sheet, inside the bus gate; a volume that raised is no file.
+typedef struct {
+    const char *path;
+    uint8_t *pix;
+    size_t cap;
+    int rows;
+} sheet_op_t;
+
+static void sheet_body(sheet_op_t *q) {
+    moy_vol_t v;
+    const char *rest;
+    moy_vol_file_t *f;
+    uint32_t n = 0;
+    if (moy_vol_at(q->path, &v, &rest) != 0 || moy_vol_open(&v, rest, MOY_VOL_READ, &f) != 0) {
+        return;
+    }
+    char *text = moy_vol_size(f, &n) == 0 ? moy_kalloc(n ? n : 1u, MOY_KMEM_PSRAM) : NULL;
+    size_t got = 0;
+    if (text != NULL && moy_vol_read(f, text, n, &got) == 0) {
+        q->rows = moy_sheet_hex(q->pix, q->cap, MOY_SHEET_W, MOY_SHEET_H, text, got, 0);
+    }
+    moy_kfree(text);
+    moy_vol_close(f);
+}
+
+int moycore_files_sheet(const char *path, uint8_t *pix, size_t cap) {
+    sheet_op_t q = { path, pix, cap, -1 };
+    int gated = moy_vol_gate_enter(path);
+#if FILES_NLR
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        sheet_body(&q);
+        nlr_pop();
+    } else {
+        moy_store_unwind();
+    }
+#else
+    sheet_body(&q);
+#endif
+    moy_vol_gate_leave(gated);
+    return q.rows;
 }
 
 int moycore_lua_files(const char *dir, const char *writable, size_t n) {

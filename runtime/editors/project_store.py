@@ -141,8 +141,8 @@ class ProjectStore:
 
     def defer_sheet(self):
         """The open cart's sheet built at its first read, not now: a run in C
-        of a cart with no sprites draws on a blank sheet of its own
-        (moycore's SHEET_OWN) and reads none, so its launch builds none."""
+        draws on a sheet of its own (moycore's SHEET_OWN), filled from the
+        cart's sprite file in C, and reads none, so its launch builds none."""
         self._sheet = None
         self._sheet_later = True
 
@@ -157,6 +157,14 @@ class ProjectStore:
         # there's no/bad art. The wallpaper runner passes a cart explicitly.
         cart = cart if cart is not None else self.cart
         hexs = cart.get("sprites") if cart else None
+        ws = getattr(self, "ws", None)
+        if (cart and "sprites" not in cart and cart.get("path")
+                and getattr(ws, "carts_store", None) is not None):
+            # a lean load's cart (moy_carts.load): the text is the folder's
+            try:
+                hexs = ws.with_sd(lambda: ws.carts_store.load_sprites(cart["path"]))
+            except Exception:  # noqa: BLE001
+                hexs = None
         # A cart sheet is 512 tiles -- 16 cols x 32 rows, 128x256 px (moy
         # SPEC.md 3.2). Existing 128-line sheets (every pre-512 cart, every
         # PICO-8 import) parse into the TOP HALF with tile ids unchanged;
