@@ -133,6 +133,30 @@ def test_two_lua_apps_each_reach_only_their_own_grant(tmp_path):
             r.close()
 
 
+def test_a_lua_prefs_string_is_kept_as_its_text(tmp_path):
+    """A string a Lua app keeps in its prefs is written as json.dumps writes
+    it and read back as it was: a backslash in it is a backslash (`\\n` two
+    characters, never a newline), and quotes, control characters, accents,
+    an emoji and a long plain run all keep."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    app = ws.app_abi
+    roles, kind = moy_app.policy(("prefs",))
+    g = app.grant("test.quote", roles, kind=kind, ns="test.quote", run=True)
+    text = 'C:\\new\\table "q" \\u0041 \t\x01 caf\u00e9 \U0001F600 ' + "x" * 3000
+    src = ('T = [==[' + text + ']==]\n'
+           'function _init() prefs.set("k", T) end\n'
+           'function _update() GOT = prefs.get("k", "none") end\n'
+           'function _draw() end\n')
+    r = lb.HostLuaRun(bytearray(16 * 16 * 2), 16, 16, app=app.run(g, roles))
+    try:
+        assert r.load([(src, "@cart")]) is None
+        r.tick(DT)
+        assert r.get_global("GOT") == text
+        assert moy_app.Prefs(app, g).get("k") == text
+    finally:
+        r.close()
+
+
 DRIVER = r'''
 import gc, moycore
 from array import array
