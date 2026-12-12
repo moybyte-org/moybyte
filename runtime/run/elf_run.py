@@ -600,14 +600,14 @@ class ElfRuntime:
         return self.engine.cancel(pid), None
 
 
-def _slot_frame(engine, pid, canvas, ws):
-    """The CartFrame that shows game `pid`'s screen to the glass
-    (moycore_glue's SlotFrame), or None where the image has none."""
+def _slot_frame(engine, canvas, ws):
+    """The CartFrame that shows a game's screen to the glass (moycore_glue's
+    SlotFrame), or None where the image has none."""
     try:
         from moycore_glue import SlotFrame
     except ImportError:
         return None
-    return SlotFrame(engine, pid, canvas.w, canvas.h, ws)
+    return SlotFrame(engine, canvas.w, canvas.h, ws)
 
 
 def make_elf_runtime(ws):
@@ -647,6 +647,17 @@ class ElfGame(RunInput):
         self._ptr = [0, 0, 0, 0]
         self._keys = key_ring()
         data = game_data(ws, cart, ns if ns is not None else {}) if dual else None
+        # Its frames from its screen to the glass, where the system canvas
+        # shows a compiled cart's that way (a wallpaper's are the desk's):
+        # the frame's scratch is made before the game starts, as a wasm
+        # run's is (moycore_glue.WasmRun), so the game's own blocks are never
+        # cut while the scratch's high hold has PSRAM's largest block.
+        self.frame = None
+        sc = getattr(ws, "sys_canvas", None)
+        if dual and not self._own and getattr(sc, "presents_frames", False):
+            self.frame = _slot_frame(self._e, canvas, ws)
+            if self.frame is not None:
+                sc.frame_scratch(self.frame, self._w, self._h)
         if dual:
             # Its files are the store a wasm run's are (moycore_files.h).
             writable = cart.get("writable") or ()
@@ -658,6 +669,9 @@ class ElfGame(RunInput):
                                self._w, self._h, run, 2 if self._app else 1, data)
         data = None
         if why is not None:
+            if self.frame is not None:
+                self.frame.close(getattr(ws, "comp", None))
+                self.frame = None
             self._release()
             raise RuntimeError(why)
         self._dual = dual
@@ -669,16 +683,11 @@ class ElfGame(RunInput):
         self._kept = (self._px, self._w, self._h, 1)
         self._kept565 = (self._px, self._w, self._h, 2)
         self._kind = 0                  # the kind of frame the screen holds (FRAME_*)
-        self._run = 0                   # the kernel Player's run, once play_begin binds it
+        self._run = 0                   # the kernel Player's run, from play_begin to the close
         self._tick = None
-        # Its frames from its screen to the glass, where the system canvas
-        # shows a compiled cart's that way (a wallpaper's are the desk's).
-        self.frame = None
-        sc = getattr(ws, "sys_canvas", None)
-        if dual and not self._own and getattr(sc, "presents_frames", False):
-            self.frame = _slot_frame(self._e, self.pid, canvas, ws)
-            if self.frame is not None:
-                ws.run.cart_frame = self.frame
+        if self.frame is not None:
+            self.frame.attach(self.pid)
+            ws.run.cart_frame = self.frame
         self._masks = [0, 0]
         self._mask_of = getattr(ws.input, "button_masks", None)
         self._pressed = 0
@@ -858,7 +867,8 @@ class ElfGame(RunInput):
         take its frames (THE NATIVE GAME IN FRONT). Returns `play`, which
         the Player calls in place of its per-tick `update`; None for an app,
         a wallpaper's run, or an image whose Player has no native games --
-        the run then ends here and ticks through `update`."""
+        the game then ticks through `update`, and its close ends the run."""
+        self._run = run                 # held to the close, which ends it, bound or not
         prog = getattr(_moy_play, "program", None)
         if not run or self._app or self._own or prog is None:
             return None
@@ -876,7 +886,6 @@ class ElfGame(RunInput):
         except (RuntimeError, TypeError, ValueError, AttributeError) as exc:
             print("PLAY bind:", exc)
             return None
-        self._run = run
         self._tick = tick
         return self.play
 

@@ -329,6 +329,7 @@ typedef struct {
     uint32_t prog;
     int32_t prog_in[MOY_PLAY_PROG_IN];
     uint8_t prog_n;
+    bool prog_over;                 // its frame call said it ended: the console's to report
     uint16_t prog_wire[64];
     uint32_t prog_pressed, prog_ms;
     int32_t prog_key;
@@ -1095,6 +1096,7 @@ int moy_play_program(uint32_t run, uint32_t pid, const int32_t *in, int n,
     snprintf(r->prog_pmem, sizeof(r->prog_pmem), "%s",
              pmem != NULL && strlen(pmem) < sizeof(r->prog_pmem) ? pmem : "");
     r->prog_pmem_ms = 0;
+    r->prog_over = false;
     r->prog = pid;
     return MOY_PLAY_OK;
 }
@@ -1126,7 +1128,7 @@ int moy_play_front(uint32_t run) {
         // never a match's (only a Lua or compiled run steps lockstep).
         moy_match_t *m = moy_match_kernel();
         int w = 0, h = 0, sw = 0, sh = 0;
-        if (F.ops == NULL || r->in == NULL || !r->info.game || r->info.raised
+        if (F.ops == NULL || r->in == NULL || !r->info.game || r->info.raised || r->prog_over
                 || (m != NULL && m->s.live) || prog_screen(r, &sw, &sh) == NULL
                 || F.ops->canvas(F.ops->ctx, &w, &h) == NULL || w != sw || h != sh) {
             return MOY_PLAY_NORT;
@@ -1414,7 +1416,10 @@ static int front_prog(run_t *r, uint32_t now, uint32_t dt_us, uint32_t held,
                                r->prog_ms, wait > PROG_WAIT_US ? PROG_WAIT_US : wait, in,
                                r->prog_n);
         if (rc < 0) {
-            return front_back();        // it ended: the console's next frame says how
+            // It ended: the console's next frame says how, from its own
+            // frame call, and the front takes it no more.
+            r->prog_over = true;
+            return front_back();
         }
         if (rc & MOY_SCREEN_SLOT_SENT) {
             r->prog_pressed = r->prog_ms = 0;

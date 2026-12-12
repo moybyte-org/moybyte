@@ -535,7 +535,8 @@ bool moy_play_lock_seed(uint32_t *seed);
 // refuses it, a banner is up, or the board has none. The board's fence runs
 // before every frame call, which may hand the screen to the game's next
 // present. A game that ends hands the frame back, and the console's next
-// frame reports how; a match is never a native game's front.
+// frame reports how, from its own frame call: the front takes it no more. A
+// match is never a native game's front.
 //
 // The front hands the frame back to the console -- the run still live --
 // when the run needs it: the cart declared a view the board's present does

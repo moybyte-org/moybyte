@@ -1259,28 +1259,36 @@ class SlotFrame(CartFrame):
     The screen holds the frame the game presented last until the console's
     next frame call, which runs after the canvas's fence (sync_back), so it
     is the copy a frame not replaced is shown again from; `settle` writes it
-    into the game canvas in the wire order (the engine's `wire`)."""
+    into the game canvas in the wire order (the engine's `wire`). It is made,
+    its scratch with it, before the game starts (WasmRun's order), and
+    `attach`ed to the game's screen once there is one."""
 
-    def __init__(self, engine, pid, w, h, ws):
+    def __init__(self, engine, w, h, ws):
         CartFrame.__init__(self, w, h)
         self._e = engine
-        self._pid = pid
+        self._pid = 0
+        self._idx = self._565 = None
         self._ws = ws
-        px = engine.screen(pid)
-        self._idx = px[:w * h]
-        self._565 = px[:2 * w * h]
         canvas = ws.run.canvas
         self._wire = canvas._wire
         self._swapped = bool(getattr(canvas, "swapped565", False))
         self.owes = False                # the game canvas lacks the screen's frame
         self.off = False                 # held aside: the frames go to the canvas
 
+    def attach(self, pid):
+        """Show game `pid`'s screen from here on."""
+        px = self._e.screen(pid)
+        n = self.w * self.h
+        self._pid = pid
+        self._idx = px[:n]
+        self._565 = px[:2 * n]
+
     def shown(self):
         """The game's frame call took a new frame."""
         self.owes = True
 
     def take(self):
-        if not self.owes:
+        if not self.owes or not self._pid:
             return None
         k = self._e.lut(self._pid, self.lut, self._wire, self._swapped)
         if k < 0:
@@ -1292,7 +1300,7 @@ class SlotFrame(CartFrame):
         return self._idx
 
     def _write(self):
-        if not self.owes:
+        if not self.owes or not self._pid:
             return
         self.owes = False
         gc = self._ws.run.canvas

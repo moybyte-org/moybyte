@@ -10,7 +10,8 @@ the front takes its frames with the VM up. What each check watches for:
   * a palette frame, which the stand-in (like a P4) does not show, is
     written into the canvas in the wire order, the same frame the wasm
     module draws;
-  * Super hands the frame back with the last frame in the canvas.
+  * Super hands the frame back with the last frame in the canvas;
+  * a game that ends hands the frame back, and the front takes it no more.
 
 A buffer stands in for the board (runtime/host/moy_play.py's `front_ops`);
 the run is the real host Player's over the host's native module of
@@ -122,3 +123,26 @@ def test_super_gives_the_frame_back_with_it_in_the_canvas(tmp_path, front_of):
     assert mp.front_frame(7033, 33333) == -1, "the press gives the frame back"
     assert bytes(buf) in (last, _swapped(last)), "the canvas lacks the frame shown"
     assert not mp.front_live() and mp.info()[6] is False
+
+
+def test_a_game_that_ends_in_front_is_not_taken_again(tmp_path, front_of):
+    from runtime.moy_input import InputTable
+    ws, buf, presents, frames = front_of(tmp_path, 6)
+    ws.input = InputTable()
+    _start(ws, buf, presents, frames)
+    _shown(frames, 2)
+    inp = mp._BOUND[0]
+    src = inp.source("kbd")
+    src.set_button("b", True)           # the fixture's quit()
+    got = None
+    for i in range(1, 40):
+        inp.begin_frame()
+        got = mp.front_frame(9000 + 33 * i, 33333)
+        if got < 0:
+            break
+    assert got == -1, "the game's end did not give the frame back"
+    assert not mp.front_live() and mp.info()[6] is False
+    # the console's next frame reports the end from its own frame call: the
+    # front takes the run no more, or nothing ever would
+    assert ws.run.player.pace.take_front() is False
+    assert mp.front(ws.run.player._run_handle) is False
