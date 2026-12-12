@@ -881,8 +881,8 @@ class Workstation:
         # "UPDATE FW" row that flashes a new image from /sd/update to the inactive slot.
         self._updater = None
         self.c6_updater = None   # P4 only: the radio co-processor's updater (#7/#58)
-        # The browser console add-on's step (runtime/carts/web_addon.AddonStep):
-        # the add-on that fits this image installed after an update; a board's.
+        # The browser console add-on (runtime/carts/web_addon.AddonStep): the
+        # one an update's new image names, and the confirm's tidy; a board's.
         self.addon = None
         # USB mass storage (runtime/system/usb_drive.py): a board whose card a
         # computer can take over USB; None where the image has no driver.
@@ -3768,11 +3768,6 @@ class Workstation:
         # The look's change, applied once a frame, and `custom`'s autosave
         # debounce (theming phase 6 step 5): one attribute read when idle.
         self.look.tick(dt)
-        # The browser console add-on's attempt a game or a failure put off
-        # (web_addon.AddonStep.due): two attribute reads while none is.
-        ad = self.addon
-        if ad is not None and ad.due is not None:
-            ad.poll()
         # A banner over the system canvas this frame (the unlock's, a notice):
         # its soft edges blend over what is under them, so an app that paints
         # a part of its page (Paint's stroke frame) paints it whole meanwhile.

@@ -107,8 +107,7 @@ class WebConsole:
 
     def open_addon(self):
         """The browser console add-on was opened from the shelf: the console
-        turns on (or comes back to its screen), and an add-on that fits
-        another firmware starts updating."""
+        turns on (or comes back to its screen)."""
         addon = getattr(self.ws, "addon", None)
         if addon is not None:
             addon.point(again=True)     # Get Carts may have just installed it
@@ -117,11 +116,10 @@ class WebConsole:
                 self.park()
         else:
             self.toggle()
-        self.update_page(retry=True)
 
     def page_note(self):
         """None while the page this console serves fits its firmware, else
-        one line for the screen: why not, or how far its update is."""
+        one line for the screen: why not, or the room its add-on needs."""
         addon = getattr(self.ws, "addon", None)
         if addon is not None:
             addon.point()
@@ -130,34 +128,12 @@ class WebConsole:
         if state is None or not state():   # an image that names no page
             return None
         why = net.page_why()
-        if addon is not None and addon.busy():
-            got = addon.progress
-            if got is not None and got[1]:
-                return "Updating the browser console: %d%%" % (got[0] * 100 // got[1])
-            return "Updating the browser console..."
         if why is None:
             return None
         room = addon.short_text() if addon is not None else None
         if room is not None:
             return room
-        if addon is not None and addon.error:
-            return "Couldn't update the browser console: %s" % addon.error
         return why[:1].upper() + why[1:]
-
-    def page_stale(self):
-        """True while the page wants an add-on (the one installed fits
-        another firmware, or none is and the console was not removed) and
-        nothing is installing it: the screen offers Update."""
-        addon = getattr(self.ws, "addon", None)
-        return (addon is not None and not addon.busy() and addon.wanted()
-                and addon.short() is None)
-
-    def update_page(self, retry=False):
-        """Start the add-on's update (Update on the screen; turning the
-        console on, `retry`)."""
-        addon = getattr(self.ws, "addon", None)
-        if addon is not None and addon.start(retry=retry):
-            self.ws.mark_dirty()
 
     def on_paired(self):
         """A browser paired with the QR's token: the screen draws a fresh one,
@@ -335,7 +311,6 @@ class WebConsole:
             else:
                 self.ws.spine.wifi_hold("web")
                 wh.start()
-                self.update_page(retry=True)
         except Exception as exc:  # noqa: BLE001
             wh.error = "%s" % exc
             self.ws.spine.wifi_release("web")      # a start that failed holds nothing

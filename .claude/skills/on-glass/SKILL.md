@@ -199,6 +199,7 @@ optimisation's before and after go in its issue.
 ```bash
 tools/board.py p4 flash --build     # build.sh, board_flash.py with its [flash] facts, wait for the desk
 tools/board.py p4 flash --wipe-nvs  # a flash keeps NVS (BT pairings, Wi-Fi); this resets it too
+tools/board.py p4 addon             # the browser console add-on this image names, into its store
 tools/board.py guition_s3 reboot    # attach-only: esptool --after hard_reset; P4: the RTS pulse
 tools/board.py tdeck reboot --soft  # Ctrl-C, then Ctrl-D: for a board sitting at >>>
 tools/board.py guition_s3 wait      # until `state` answers (default 120 s)
@@ -207,7 +208,10 @@ tools/board.py guition_s3 wait      # until `state` answers (default 120 s)
 Two builds may run at once, by hand or in a pass: every ESP32 build races on
 the component manager's cache while it configures, so each holds one
 machine-wide lock for its configure (`.claude/rules/boards.md`), and `pass`
-reruns a build that lost anyway. A board takes most of a minute to reach the desk after a
+reruns a build that lost anyway. A cable flash leaves the store alone, the
+browser console add-on included: only an update over the air brings the one
+its new image names, so after a flash of a new build the page says "needs its
+page updated" until `addon` installs it. A board takes most of a minute to reach the desk after a
 reset — the Guition S3 from its card the longest — and `wait` is what knows
 when it has; a suite started earlier errors every test with "did not answer
 `state`".

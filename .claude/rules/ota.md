@@ -35,8 +35,8 @@ paths:
     dual-OTA (`otadata + ota_0 + ota_1 + vfs`). The C3 Zero is one factory
     slot and the store (owner, 2026-11-17: no OTA): its updater's
     `available()` is False, a new image goes on by cable (the cable flash, or
-    the website's update download, which keeps its carts), and the board
-    installs the browser console add-on that fits it. Its manifest and app
+    the website's update download, which keeps its carts), and its browser
+    console is online, with no add-on (`.claude/rules/web.md`). Its manifest and app
     image are published all the same, and the board answers an offer with
     the cable notice below, whose address is the install page with this
     board's image picked (`update_ui.install_page`). The slot sizes differ per board and are NOT
@@ -105,12 +105,12 @@ paths:
     before this publish, goes (`publish_firmware_release.prune_carts`; a dry
     run names them). A board whose run carries no page its image names keeps
     the manifest already published and fails the publish. On the console,
-    the add-on that fits a new image is installed only AFTER that image
-    confirms itself (`runtime/carts/web_addon.py`, under the radio's "update"
-    hold), so a rollback finds the add-on its old image serves still on the
-    shelf; an install a reset cuts short resumes on the next boot, and the
-    recovery floor never touches the add-on. The same step brings one to a
-    board that has none, unless its owner removed it (`.claude/rules/web.md`).
+    the update installs the add-on the new image names (the manifest's
+    `cart`) BEFORE the reboot, beside the one the old image serves, and a
+    failed one fails the update (`runtime/carts/web_addon.py`'s `fetch`);
+    the old one goes only once the new image confirms itself (`tidy`), so a
+    rollback finds the add-on its old image serves still on the shelf, and
+    the recovery floor never touches the add-on (`.claude/rules/web.md`).
   - **The website's download is an INSTALL, not an update** (owner,
     2026-11-17): each board's is its merged image followed, at the internal
     store's offset, by a store holding the add-on that fits

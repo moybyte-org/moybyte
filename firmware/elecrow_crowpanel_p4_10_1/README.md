@@ -27,13 +27,11 @@ at its end):
   scopes its compiled-cart fixtures to the test (`on_glass.store_room`); it
   carries no doom-sized upload;
 - when the browser console add-on (the pack in `dist/elecrow_p4/`) is larger
-  than the free store, a board with no card in the TF slot ships without it:
-  the add-on step fetches the release index once while a network is saved,
-  finds the pack does not fit, records that (`system/addon_room`) and lets the
-  radio go. Later boots hold no radio and fetch nothing; the browser console's
-  screen says how much room it needs and offers no Update. A card in the slot
-  moves the store onto it, and the next boot installs the add-on there (the
-  screen's Update does it at once when room appears while the console is up).
+  than the free store, a board with no card in the TF slot runs without it:
+  an update checks the room before it writes anything, records that the
+  add-on does not fit (`system/addon_room`) and installs its image alone, and
+  the browser console's screen says how much room the add-on needs. A card in
+  the slot moves the store onto it, and Get Carts installs the add-on there.
   `pkg` and clock-sync checks in the suite skip while the board's release
   names no cart shelf;
 - the idle-SRAM baseline in that guard is this board's own, measured on a
@@ -178,10 +176,9 @@ C6; the SDIO link under a sustained download at 20 MHz.
 A FAT32 card in the slot mounts as the cart store: `card_store.STATUS` reads
 `mounted`, `ws.carts_root` is `/sd/moybyte/carts` and its siblings
 (`store.ver`, `system`) sit under `/sd/moybyte`, as on the Guition P4. With
-the card in, the first boot after a flash installed the browser console
-add-on there (the pack is 2.2 MB, the internal store had 1.2 MB free) and the
-webhost's page state read READY; the following boots start no add-on step and
-raise no WiFi (`ws.wifi.driver_up` false at the desk). A fresh boot's
+the card in, the browser console add-on installed there (the pack is 2.2 MB,
+the internal store had 1.2 MB free) and the webhost's page state read READY;
+a boot raises no WiFi (`ws.wifi.driver_up` false at the desk). A fresh boot's
 internal SRAM there is what the suite's perf start probe holds to the
 board's history.
 
