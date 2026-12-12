@@ -82,7 +82,7 @@ _SIGS = (
     ("moy_removed_drop", [_P, _P], c.c_int),
     ("moy_cat_scan", [_P, _CATFN, _NOTE, c.c_void_p], c.c_int),
     ("moy_cat_entry", [_P, _CATFN, _NOTE, c.c_void_p], c.c_int),
-    ("moy_cat_load", [_P, _LOADFN, _NOTE, c.c_void_p], c.c_int),
+    ("moy_cat_load", [_P, c.c_int, _LOADFN, _NOTE, c.c_void_p], c.c_int),
     ("moy_cat_copy", [_P, _P, _P], c.c_int),
     ("moy_cat_folder", [_P, _S, _P, _P, _S], _S),
     ("moy_json_ws", [c.c_void_p, c.c_void_p], c.c_void_p),
@@ -286,7 +286,7 @@ def _whole(at, ct, lean=False):
     _update(cfg, _span(ct.cfg_file))
     d["cfg"] = cfg
     d["flags"] = _str(ct.flags, ct.flags_n) if ct.flags else None
-    d["src"] = _str(ct.src, ct.src_n) if ct.src or not ct.mpy else None
+    d["src"] = _str(ct.src, ct.src_n) if ct.src else None
     d["mpy"] = _str(ct.mpy, ct.mpy_n) if ct.mpy else None
     d["mpy_layout"] = bool(ct.mpy_flags & 1)
     d["mpy_flags"] = int(ct.mpy_flags)
@@ -558,8 +558,9 @@ def binding():
 
     def load(path, lean=False):
         p = os.fspath(path)
-        rc, out = _walk_cat(_lib().moy_cat_load, _path(p), lambda ct: _whole(p, ct, lean),
-                            _LOADFN)
+        rc, out = _walk_cat(lambda at, fn, note, ctx: _lib().moy_cat_load(at, int(bool(lean)), fn,
+                                                                          note, ctx),
+                            _path(p), lambda ct: _whole(p, ct, lean), _LOADFN)
         if rc and rc != _NONE:
             _raise(rc)
         return out[0] if out else None
