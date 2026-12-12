@@ -75,8 +75,9 @@ extern size_t moybyte_gc_split_reserve;
 // in: measured on the T-Deck 2026-11-04, Brick Siege collected once in 120 s
 // on the stock 1 MB step and on this one, three times on a 256 KB step.
 #define MOYBYTE_GC_GROW_MAX                 (512 * 1024)
-// A grown area whose free tail reaches an eighth of the growth step gives
-// that tail back at a sweep (tools/patch_gc_shrink_tail.py, #112).
+// An area grown while the reserve is lent (a compiled cart's run) whose free
+// tail reaches an eighth of the growth step gives that tail back at a sweep
+// (tools/patch_gc_shrink_tail.py, THE LENT AREAS, #112).
 #define MOYBYTE_GC_SHRINK_MIN               (MOYBYTE_GC_GROW_MAX / 8)
 
 // Paint SAVES pictures, and since 2026-09-07 a `.moyimg` is a deflate stream --

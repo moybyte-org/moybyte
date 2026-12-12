@@ -2340,10 +2340,14 @@ def test_a_gc_grow_step_line_that_changed_shape_FAILS_and_writes_nothing(tmp_pat
     assert gc_c.read_text(encoding="utf-8") == text
 
 
-# The stock lines tools/patch_gc_shrink_tail.py anchors on: the sweep's head,
-# its freeing of an empty grown area, and the esp32 port's split-heap block.
+# The stock lines tools/patch_gc_shrink_tail.py anchors on: the area add, the
+# sweep's head, its freeing of an empty grown area, and the esp32 port's
+# split-heap block.
 _GC_SHRINK_STOCK = {
     "py/gc.c": (
+        "static bool gc_try_add_heap(size_t failed_alloc) {\n"
+        "    gc_add(new_heap, (void *)new_heap + to_alloc);\n"
+        "}\n"
         "// Free unmarked heads and their tails\n"
         "static void gc_sweep_free_blocks(void) {\n"
         "        if (last_used_block == 0 && prev_area != NULL) {\n"
@@ -2380,8 +2384,9 @@ def test_the_gc_tail_shrink_cuts_a_grown_area_that_the_sweep_keeps(tmp_path):
     assert free_at < cut_at < gc_c.index("moybyte_gc_shrink_tail(area);")
     assert gc_c.index("static void moybyte_gc_shrink_tail") < gc_c.index(
         "static void gc_sweep_free_blocks")
-    # Without the board's define both hunks compile to the stock sweep.
-    assert gc_c.count("defined(MOYBYTE_GC_SHRINK_MIN)") == 1
+    # Without the board's define every hunk compiles to the stock sweep: the
+    # helper, the lent table and its three calls.
+    assert gc_c.count("defined(MOYBYTE_GC_SHRINK_MIN)") == 4
     assert "#ifdef MOYBYTE_GC_SHRINK_MIN\n        else if" in gc_c
     port = (tmp_path / "ports/esp32/gccollect.c").read_text(encoding="utf-8")
     assert "heap_caps_realloc(area, bytes, MALLOC_CAP_8BIT)" in port
@@ -2390,6 +2395,41 @@ def test_the_gc_tail_shrink_cuts_a_grown_area_that_the_sweep_keeps(tmp_path):
                                for rel in _GC_SHRINK_STOCK})
     assert again.returncode == 0 and (tmp_path / "py" / "gc.c").read_text(
         encoding="utf-8") == gc_c
+
+
+def test_the_gc_tail_shrink_cuts_only_an_area_grown_while_the_reserve_is_lent(tmp_path):
+    """THE LENT AREAS: an area is noted as it is added, lent or not, and
+    forgotten as the sweep frees it; the cut returns at once for one not
+    noted; the port answers whether the reserve is lent now. A tree that
+    carries the first layer alone gains the second."""
+    assert _shrink(tmp_path).returncode == 0
+    gc_c = (tmp_path / "py" / "gc.c").read_text(encoding="utf-8")
+    table = gc_c.index("static bool moybyte_gc_lent_had")
+    assert table < gc_c.index("static bool gc_try_add_heap")
+    add = gc_c.index("gc_add(new_heap")
+    assert add < gc_c.index("moybyte_gc_lent_note(new_heap, moybyte_gc_lent());")
+    gate = gc_c.index("static void moybyte_gc_shrink_tail")
+    assert gc_c.index("if (!moybyte_gc_lent_had(area)) {", gate) < gc_c.index(
+        "size_t atb", gate)
+    assert gc_c.index("moybyte_gc_lent_note(area, false);") < gc_c.index(
+        "MP_PLAT_FREE_HEAP(area);")
+    port = (tmp_path / "ports/esp32/gccollect.c").read_text(encoding="utf-8")
+    assert "return MOYBYTE_GC_SPLIT_RESERVE < MOYBYTE_GC_SPLIT_KEEP;" in port
+    # the first layer alone (a tree patched before the second): the second lands
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import patch_gc_shrink_tail as P
+    finally:
+        sys.path.pop(0)
+    first = {}
+    for rel, text in _GC_SHRINK_STOCK.items():
+        for f, _, old, new in P.HUNKS:
+            if f == rel:
+                text = text.replace(old, new)
+        first[rel] = text
+    assert P.LENT_MARKER not in first["py/gc.c"]
+    assert _shrink(tmp_path / "old", first).returncode == 0
+    assert (tmp_path / "old" / "py" / "gc.c").read_text(encoding="utf-8") == gc_c
 
 
 def test_a_gc_tail_shrink_line_that_changed_shape_FAILS_and_writes_nothing(tmp_path):
