@@ -37,7 +37,7 @@ import web_pack  # noqa: E402
 BOARDS = {
     "tdeck": ("lilygo_t_deck_plus_mainline", 0x9A0000, 0x660000),
     "guition_s3": ("guition_jc3248w535", 0x9A0000, 0x660000),
-    "p4": ("esp32_p4_wifi6_touch_lcd_7b", 0x1000000, 16 << 20),
+    "p4": ("esp32_p4_wifi6_touch_lcd_7b", 0xA20000, (32 << 20) - 0xA20000),
     "guition_p4": ("guition_jc8012p4a1c", 0xA20000, (16 << 20) - 0xA20000),
     "elecrow_p4": ("elecrow_crowpanel_p4_10_1", 0xA20000, (16 << 20) - 0xA20000),
     "cores3": ("m5stack_cores3_se", 0x9A0000, 0x660000),

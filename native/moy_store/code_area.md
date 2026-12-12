@@ -32,7 +32,8 @@ modules (section 5).
   store's LittleFS takes one step of blocks and the area the rest, so on the
   boards with the one-slot table of #111 the area starts at all of the
   store's 6.375 MiB (the S3s) or 5.875 MiB (the 16 MB P4s) but that step.
-  The Waveshare P4's area is a partition of its own (section 1).
+  The Waveshare P4's 21.875 MiB store maps whole, past the 16 MB line
+  (section 1).
 
 ## 1. Where it sits: one partition, LittleFS at the front
 
@@ -94,29 +95,30 @@ with 2026-12-08's fixed area keeps that LittleFS until it is made new. The floor
 from LittleFS's growth at least, so a store full to the end still has one and
 reads as the layout it was made with.
 
-**The 32 MB Waveshare P4: an area of its own (2026-12-09, with its one-slot
-table, #111).** The cache maps the first 16 MB of flash (`moy_kvfs.c`,
-`0x1000000`), and that board's store runs to 32 MB, so an area at its back
-could never run in place. Its table gives the area a partition of its own
-inside the window instead: `code` (data, subtype `0x41`, ours beside
-`pmem`'s `0x40`), everything from `0xA20000` to the 16 MB line (5.875 MiB,
-#81, 2026-12-11), and the store is the 16 MiB tail after it, from
-`0x1000000`, which the kernel reads with `esp_partition_read` (the CSV,
-`firmware/esp32_p4_wifi6_touch_lcd_7b/boards/MOYBYTE_P4/partitions-moybyte-p4.csv`).
+**The 32 MB Waveshare P4: the cache reads the whole chip (#81,
+2026-12-12).** A cache reads with 24-bit addresses by default, which reach
+the flash's first 16 MB, and that board's store runs to 32 MB. Its
+bootloader is built with ESP-IDF's experimental 32-bit cache reads for quad
+flash (`CONFIG_BOOTLOADER_CACHE_32BIT_ADDR_QUAD_FLASH`, its
+`sdkconfig.board`; its GD25Q256 is on ESP-IDF's list of 32-bit-address
+chips), so its store, the tail from `0xA20000`, maps whole and its area is
+the store's tail as on every other board. The kernel maps past the line only
+when the cache's own register says its reads are 32-bit (`moy_kvfs.c`, THE
+WINDOW): an image with the option over the air onto an older bootloader
+would read the 16 MB below for every address past it, and maps only the
+first 16 MB there, where its store then has no area. A table change goes on
+by cable, which writes the bootloader too. It held a cable flash and an
+over-the-air install through the installer on glass (2026-12-12).
 
-- **The kernel takes the partition whole** (`moy_code.h`, OR A PARTITION OF
-  ITS OWN): `moy_kvfs.c` maps it beside the store, its offsets run on past
-  the store's blocks (so the walk, the writer and the run are the code
-  above), a new store's LittleFS takes its own partition to the end, and
-  LittleFS never grows into the area (`moy_code_room` refuses). Its
-  16 MiB store needs no growth to share.
-- **The board declares no floor**: the table's `code` row is its area
-  (`board_config.code_area`, which the OTA layout's stamp and the board's
-  capabilities read). `tests/test_code_area.py` holds such a board to
-  `MICROPY_VFS_ROM`, to no floor, and to a `code` row inside the window.
-- **The table came by cable, the store re-seeded** (`tools/board_flash.py`
-  erases a moved store's first blocks); what is on its card stays. A console
-  on the older table is offered a cable install.
+**A partition of its own.** Where a table has a `code` row (data, subtype
+`0x41`, ours beside `pmem`'s `0x40`), the kernel takes the partition whole
+(`moy_code.h`, OR A PARTITION OF ITS OWN): `moy_kvfs.c` maps it beside the
+store, its offsets run on past the store's blocks (so the walk, the writer
+and the run are the code above), a new store's LittleFS takes its own
+partition to the end, and LittleFS never grows into the area
+(`moy_code_room` refuses). Such a board declares no floor: the row is its
+area (`board_config.code_area`). The Waveshare P4 had one from 2026-12-09
+to 2026-12-12; no board's table has one now.
 
 ## 2. An extent, and the one writer
 

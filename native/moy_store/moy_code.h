@@ -13,8 +13,8 @@
 // did.
 //
 // OR A PARTITION OF ITS OWN. Where the table has a "code" data partition
-// (the 32 MB Waveshare P4, whose store lies mostly past the cache's 16 MB
-// window), that partition whole is the area: its offsets follow the store's
+// (for a store whose tail the cache cannot reach; no board's table has one),
+// that partition whole is the area: its offsets follow the store's
 // blocks (the store's size is the area's first offset), LittleFS formats its
 // own partition to the end and never grows into the area, and the walk, the
 // writer and the run are the same.

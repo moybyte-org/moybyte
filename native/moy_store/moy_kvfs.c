@@ -205,6 +205,27 @@ static int kv_sync(const struct lfs2_config *c) {
     return 0;
 }
 
+#if MOY_KVFS_FLASH
+// THE WINDOW: how far into the flash the cache reads. A 24-bit address
+// reaches the first 16 MB, the bootloader's default; a bootloader built with
+// CONFIG_BOOTLOADER_CACHE_32BIT_ADDR_QUAD_FLASH (the 32 MB Waveshare P4's)
+// sets the cache's reads to 32-bit addresses, and then the whole chip maps.
+// The register is the answer, not the image's config: an image that takes
+// the option over the air onto an older bootloader would read the 16 MB
+// below for every address past the line.
+#if CONFIG_BOOTLOADER_CACHE_32BIT_ADDR_QUAD_FLASH
+#include "soc/spi_mem_c_reg.h"
+#endif
+static uint32_t kv_window(void) {
+    #if CONFIG_BOOTLOADER_CACHE_32BIT_ADDR_QUAD_FLASH
+    if (REG_GET_FIELD(SPI_MEM_C_USER1_REG, SPI_MEM_C_USR_ADDR_BITLEN) == 31u) {
+        return 0xffffffffu;
+    }
+    #endif
+    return 0x1000000u;
+}
+#endif
+
 // The kernel's instance, mounted at the first ask: the lfs2_t, or NULL.
 static kvol_t *kvol_new(void) {
     #if MOY_KVFS_FLASH
@@ -218,12 +239,13 @@ static kvol_t *kvol_new(void) {
         return NULL;
     }
     k->part = p;
-    // Mapped for its reads (kv_read), as far as the flash's first 16 MB
-    // reach (a 24-bit mapping's, the bootloader's default); read by
-    // esp_partition_read past that, or where the MMU has no room for it.
+    // Mapped for its reads (kv_read), as far as the cache reaches (THE
+    // WINDOW); read by esp_partition_read past that, or where the MMU has no
+    // room for it.
+    uint32_t window = kv_window();
     uint32_t n = p->size;
-    if (p->address + n > 0x1000000u) {
-        n = p->address < 0x1000000u ? 0x1000000u - (uint32_t)p->address : 0u;
+    if (p->address + n > window) {
+        n = p->address < window ? window - (uint32_t)p->address : 0u;
     }
     esp_partition_mmap_handle_t handle;
     const void *map;
@@ -236,7 +258,7 @@ static kvol_t *kvol_new(void) {
     // all of it; anywhere else the store has no area.
     const esp_partition_t *cp = esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
                                                          ESP_PARTITION_SUBTYPE_ANY, "code");
-    if (cp != NULL && cp->address + cp->size <= 0x1000000u
+    if (cp != NULL && cp->address + cp->size <= window
         && esp_partition_mmap(cp, 0, cp->size, ESP_PARTITION_MMAP_DATA, &map, &handle) == ESP_OK) {
         k->code = cp;
         k->amap = map;

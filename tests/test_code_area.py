@@ -229,7 +229,7 @@ def test_every_area_in_a_store_keeps_its_floor():
 
 
 def test_an_area_of_its_own_follows_the_store_and_is_never_littlefs(tmp_path):
-    """A table's "code" partition (the 32 MB Waveshare P4's) is the area
+    """A table's "code" partition (no board's table has one) is the area
     whole: its offsets run on past the store's blocks, LittleFS formats its
     own partition to the end, a full store never grows into the area, and a
     compiled main runs in place from it."""
@@ -487,7 +487,6 @@ def test_every_board_with_an_area_reads_its_code_in_place():
     takes no floor."""
     with_area = [b for b in _boards() if board_config.code_area(b)]
     assert with_area, "no board declares a code area"
-    assert any(board_config.code_partition(b) for b in with_area)
     for b in with_area:
         hdrs = list(b.glob("boards/*/mpconfigboard.h"))
         assert hdrs, b
@@ -1464,3 +1463,18 @@ print("ENDED", moy_code.evict(), sorted(e[3] for e in moy_code.entries()))
     assert got[1] == ["RUNNING", "False ['aot', 'py']"]
     assert got[2] == ["ONE", "False ['aot', 'py']"]
     assert got[3] == ["ENDED", "True ['py']"]
+
+
+def test_a_store_past_16_mb_maps_only_where_the_bootloader_reads_32_bit():
+    """THE WINDOW (moy_kvfs.c): a store or an area past the flash's first
+    16 MB is mapped only where the image asks the bootloader for 32-bit
+    cache reads AND the cache's register says it got them; the 32 MB
+    Waveshare P4 asks, and its store's tail is its area past the line."""
+    src = (ROOT / "native/moy_store/moy_kvfs.c").read_text()
+    body = src[src.index("static uint32_t kv_window"):]
+    body = body[:body.index("\n}\n")]
+    assert "#if CONFIG_BOOTLOADER_CACHE_32BIT_ADDR_QUAD_FLASH" in body
+    assert "SPI_MEM_C_USR_ADDR_BITLEN) == 31u" in body and "return 0x1000000u;" in body
+    p4 = ROOT / "firmware" / "esp32_p4_wifi6_touch_lcd_7b"
+    assert board_config.sdkconfig_get(p4, "CONFIG_BOOTLOADER_CACHE_32BIT_ADDR_QUAD_FLASH") == "y"
+    assert board_config.code_floor_kib(p4) == 512 and not board_config.code_partition(p4)
