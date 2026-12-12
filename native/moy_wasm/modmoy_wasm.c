@@ -1504,10 +1504,11 @@ void moy_wasm_session_close(void)
     sess_free(s);
 }
 
-// moy_wasm_session_open with the session's thread on `core` at `prio`.
+// moy_wasm_session_open with the session's thread on `core` at `prio`, its
+// blocks from PSRAM's high end where `high` (THE HIGH END below).
 static int sess_open(const char *path, const char *want_sha, uint32_t memory,
                      int allow_unsigned, int interp, const moy_wasm_ops *ops,
-                     int core, int prio, char *err, size_t errlen)
+                     int core, int prio, bool high_end, char *err, size_t errlen)
 {
     if (g_run != NULL && g_run->started) {
         snprintf(err, errlen, "a wasm run is already live");
@@ -1585,11 +1586,13 @@ static int sess_open(const char *path, const char *want_sha, uint32_t memory,
     // bytes back to the free space below them whole (moy_kmem.h, THE HIGH END).
     // A run whose linear memory only its module declares (`memory` 0: a WASI
     // command or service) is made the plain way: the hold would leave its
-    // memory no room.
+    // memory no room. While the hold stands, everything the load makes comes
+    // from the run's window and the heap's other pieces; a load that runs out
+    // of memory there is made again the plain way, with the whole heap.
     size_t run_n = (size_t)memory + MOY_WASM_STACK_BYTES
                    + (s->interp ? (size_t)moy_wasm_interp_pool_bytes(s->file_len)
                                 : pool_bytes(s->file_len));
-    void *high = memory != 0u ? moy_kmem_high_hold(run_n) : NULL;
+    void *high = memory != 0u && high_end ? moy_kmem_high_hold(run_n) : NULL;
     int pe = moy_wasm_spawn(&s->tid, sess_thread, s, MOY_WASM_STACK_BYTES,
                             MOY_WASM_STACK_PSRAM, core, prio);
     if (pe != 0) {
@@ -1600,12 +1603,21 @@ static int sess_open(const char *path, const char *want_sha, uint32_t memory,
     }
     s->live = true;
     sess_wait(s);
+    size_t held_free = heap_caps_get_free_size(PSRAM_CAPS);
+    size_t held_largest = heap_caps_get_largest_free_block(PSRAM_CAPS);
     s->high_cap = moy_kmem_high_cap(high, run_n);
     s->lent = true;
     reserve_loan(1);
     if (s->rc != 0) {
         snprintf(err, errlen, "%s", s->err);
         moy_wasm_session_close();
+        if (high != NULL && strncmp(err, OUT_OF_MEMORY, sizeof(OUT_OF_MEMORY) - 1) == 0) {
+            moy_log_say(MOY_LOG_WARNING, MOY_LOG_KERNEL, "WASM held %u KB (free %u KB, largest %u KB): %s; "
+                        "made the plain way", (unsigned)(run_n / 1024u),
+                        (unsigned)(held_free / 1024u), (unsigned)(held_largest / 1024u), err);
+            return sess_open(path, want_sha, memory, allow_unsigned, interp, ops, core, prio,
+                             false, err, errlen);
+        }
         return 1;
     }
     return 0;
@@ -1616,7 +1628,7 @@ int moy_wasm_session_open(const char *path, const char *want_sha, uint32_t memor
                           char *err, size_t errlen)
 {
     return sess_open(path, want_sha, memory, allow_unsigned, interp, ops, MOY_WASM_CORE,
-                     MOY_WASM_PRIO, err, errlen);
+                     MOY_WASM_PRIO, true, err, errlen);
 }
 
 int moy_wasm_session_call(int what, float dt, char *err, size_t errlen)
@@ -2312,7 +2324,7 @@ static mp_obj_t mod_service_start(size_t n_args, const mp_obj_t *args)
     nlr_buf_t nlr;
     if (nlr_push(&nlr) == 0) {
         opened = sess_open(path, sha, 0, unsigned_ok, interp, &v->ops, MOY_WASM_SVC_CORE,
-                           MOY_WASM_SVC_PRIO, err, sizeof(err));
+                           MOY_WASM_SVC_PRIO, false, err, sizeof(err));
         nlr_pop();
     } else {
         moy_wasm_session_use(was);
