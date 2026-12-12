@@ -19,15 +19,9 @@
 #include "py/reader.h"
 #include "py/runtime.h"
 
-// How far LittleFS grows past what it asked for, at least: one growth is a
-// superblock commit, and a store being filled asks again every block.
-#define GROW_STEP 64u                       // blocks
 // THE FLOOR (moy_code.h): the bytes at the partition's end LittleFS never
 // grows into, board.toml's [store] code_floor_kib; the unix port's medium
 // sets its own (moy_code.floor). Never less than the area's last sector.
-#ifndef MOY_CODE_FLOOR_KIB
-#define MOY_CODE_FLOOR_KIB 0
-#endif
 static uint32_t s_floor = MOY_CODE_FLOOR_KIB * 1024u;
 #define MOY_ENOENT 2
 #define MOY_EACCES 13
@@ -1184,7 +1178,7 @@ bool moy_code_room(lfs2_t *l) {
     }
     // the floor stays, the area's last sector at least: the mark that the
     // store was made with one
-    uint32_t to = a.lo + GROW_STEP * MOY_CODE_SECTOR;
+    uint32_t to = a.lo + MOY_CODE_STEP * MOY_CODE_SECTOR;
     if (to > f.bottom) {
         to = f.bottom;
     }

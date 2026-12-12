@@ -3,8 +3,9 @@
 # FACE that way. Press A to FIRE -- one bullet on screen at a time, so every shot
 # counts. Blast the grey enemy tanks before they wreck your EAGLE BASE (bottom
 # center) or before they get you. Brick walls (#) crumble cell-by-cell to bullets;
-# steel walls (S) stop bullets cold. Clear every enemy in the wave to WIN; lose all
-# your lives -- or let the base fall -- and it's GAME OVER (it restarts after a beat).
+# steel walls (S), one of them holding the centre, stop bullets cold. Clear every
+# enemy in the wave to WIN; lose all your lives -- or let the base fall -- and it's
+# GAME OVER (it restarts after a beat).
 #
 # AUTOPLAY (in "Make it mine") is OFF by default -- YOU play. Flip it ON and a little
 # auto-pilot drives your tank (attract mode): it hunts the nearest enemy and fires.

@@ -62,6 +62,7 @@ tools/board.py tdeck py "ws.screen" "len(ws.carts.all)"   # eval on the live con
 tools/board.py tdeck py --exec "ws._x = 1"    # statements, in the shared ws._g namespace
 tools/board.py tdeck pmem [--text]            # the running cart's 256 cells (--text: a string)
 tools/board.py tdeck mem                      # python heap, internal SRAM, PSRAM
+tools/board.py tdeck psram                    # the kernel allocator's PSRAM blocks of 2 KB and up, by the function that asked
 tools/board.py p4 sh "cd /proc" "ls" "pkg update"   # lines in the C shell's serial session
 tools/board.py tdeck tail 3 --send heapcaps --grep HEAPCAPS  # every heap's total/free/largest/low-water, one line
 tools/board.py tdeck tap 160 120              # swipe X0 Y0 X1 Y1 [FRAMES] / open settings

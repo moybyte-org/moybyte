@@ -5,8 +5,9 @@ An OTA writes an app slot and nothing else, so an image built for another
 partition table (a slot resized, the store moved) cannot go on over the air:
 it installs by cable, and the store starts fresh (owner, 2026-12-04, #86).
 Nor can an image whose board declares a code area (board.toml's `[store]
-code_kib`, or a `code` row in its table) go onto a store made without one, which only a new store has
-(native/moy_store/code_area.md; owner, 2026-12-08). The layout id is the
+code_floor_kib`, or a `code` row in its table) go onto a store made without
+one, which only a new store has (native/moy_store/code_area.md; owner,
+2026-12-08). The layout id is the
 first 8 bytes of the SHA-256 over the table's entries (the 32-byte rows that
 open with the magic 0x50AA, up to the first that does not) and then, for an
 area, AREA_ROW, as 16 lowercase hex. native/moy_net/moy_ota.c's
@@ -66,7 +67,7 @@ def main(argv=None):
     st.add_argument("table", help="the build's partition-table.bin")
     st.add_argument("stamp", help="the build's ota_build.json")
     st.add_argument("--board-dir", help="the board's firmware dir: a code area where "
-                    "its board.toml declares [store] code_kib or its table a code row")
+                    "its board.toml declares [store] code_floor_kib or its table a code row")
     args = ap.parse_args(argv)
     area = False
     if args.board_dir:

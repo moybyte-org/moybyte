@@ -26,7 +26,9 @@
     is idempotent from stock) and writes its own build output, `dist/` and the
     browser bundle: nothing a build here does reaches the main checkout.
   * BUILT: the browser console (`firmware/web_runner/build.sh`, `--no-web`
-    skips it), because every board image bakes the tree's own bundle.
+    skips it), because every board image bakes the tree's own bundle; and the
+    host mpy-cross (`make host-mpy-cross`, a few seconds), which compiles
+    carts for the code area and which the host tests that check them need.
   * HOOKED: the repository's git hooks (`make hooks`, `core.hooksPath`
     tools/githooks) are installed when no hooks path is set, so the push
     guard and the checked-out-branch guard run in every tree.
@@ -61,6 +63,7 @@ found through git.
 import argparse
 import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -185,6 +188,26 @@ def clone_mpy(src, dst):
             "--init", path, cwd=dst)
 
 
+UNIX_MPY = ".build/unix_micropython/micropython"
+
+
+def host_mpy_cross(wt):
+    """Build the tree's host mpy-cross (`make host-mpy-cross`) where its
+    Makefile has the target: what was done, or None."""
+    mk = os.path.join(wt, "Makefile")
+    try:
+        with open(mk, encoding="utf-8") as f:
+            if not re.search(r"^host-mpy-cross:", f.read(), re.M):
+                return None
+    except OSError:
+        return None
+    os.makedirs(os.path.join(wt, ".build"), exist_ok=True)
+    with open(os.path.join(wt, ".build", "mpy_cross_build.log"), "w") as log:
+        rc = subprocess.call(["make", "-C", wt, "host-mpy-cross"], stdout=log,
+                             stderr=subprocess.STDOUT)
+    return "built" if rc == 0 else "BUILD FAILED, see .build/mpy_cross_build.log"
+
+
 HOOKS = "tools/githooks"
 
 
@@ -216,6 +239,7 @@ def cmd_new(a, main):
     trees = mpy_trees(main)
     for rel in trees:
         clone_mpy(os.path.join(main, rel), os.path.join(wt, rel))
+    mpy_note = host_mpy_cross(wt) if UNIX_MPY in trees else None
     web = os.path.join(wt, WEB_BUILD)
     web_note = "not built (--no-web)"
     if os.path.isfile(web) and not a.no_web:
@@ -230,6 +254,8 @@ def cmd_new(a, main):
     print("linked: %s" % ", ".join(links(main)))
     print("own MicroPython trees: %s" % ", ".join(
         t.split("/")[1] if t.startswith("firmware/") else "unix" for t in trees))
+    if mpy_note:
+        print("host mpy-cross: %s" % mpy_note)
     if os.path.isfile(web):
         print("browser console: %s" % web_note)
     if hooks:

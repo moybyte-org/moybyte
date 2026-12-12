@@ -2422,6 +2422,15 @@ vocabulary; a theme that casts no shadow frames the page in its `border`,
 the page inside the frame keeping a cover's corners and the frame running
 round them (design review R5-10, F6-04).
 
+**New is one picker** (owner, 2026-11-30). A tap on "+ New" (or its NEW)
+hangs a menu from the card, as a long press hangs the card's own verbs
+(`Home.new_cart_and_edit`, `NEW_ROWS`): a Junior game where Editor Junior is
+(`Home.junior_here`), a Python game, a Lua game. The row makes that game
+(`moy_catalogue.new`: Junior's empty program, `moy_carts.NEW_TEMPLATE`, or
+the same game in Lua, `NEW_LUA_SRC`) and opens it in the Editor. The level
+lives in the cart (`"editor": "junior"`), so the picker only picks the start.
+The kids desk asks nothing (below).
+
 ### 8.11 Kernel mapping, caches and cost
 
 | piece | side | why |
@@ -2558,7 +2567,8 @@ ends in a Kids desk row that turns it on. It is every board's.
   "Games you make show up here" (owner, 2026-12-04; `home_grid._EMPTY`,
   `home_ui.tiles`'s `ui.empty`).
 - **New makes start in Junior** (owner, 2026-12-04). The "+ New" card, worded
-  "New game" there (`Home.new_card`), makes a new, empty game and opens it in
+  "New game" there (`Home.new_card`), offers no picker (§8.10): it makes a
+  new, empty game and opens it in
   Junior (`Home.new_cart_and_edit`, `moy_catalogue.new`): the blocks' empty program
   and the manifest's `"editor": "junior"`, no pictures, levels or challenges.
   Moy guiding the kid to the game they want to make is #90's.

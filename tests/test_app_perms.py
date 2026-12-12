@@ -20,6 +20,7 @@ from runtime import cart_index as ci
 from runtime import host_app
 from ws_helpers import build_ws
 import moy_app
+from new_picker import pick_new  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DT = 1.0 / 30
@@ -442,6 +443,7 @@ def test_a_cart_written_in_the_editor_runs_on_its_manifest_unasked(tmp_path):
     grants them, with no prompt."""
     ws = build_ws(tmp_path)
     ws.home.new_cart_and_edit()
+    pick_new(ws)
     new = ws.run.project.cart
     man_path = Path(new["path"]) / "manifest.json"
     man = json.loads(man_path.read_text())

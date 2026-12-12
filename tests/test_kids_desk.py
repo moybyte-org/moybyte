@@ -15,6 +15,7 @@ from runtime import moy_carts
 from runtime import setup_ui
 from runtime import uitree as ui
 from ws_helpers import ship_shelf
+from new_picker import new_rows, pick_new
 
 DT = 1 / 30
 KIDS = ["Paint", "Music", "My Art"]
@@ -93,6 +94,8 @@ def test_a_new_make_on_the_kids_desk_is_an_empty_game_in_junior(tmp_path):
 def test_a_new_make_on_the_full_desk_is_a_fresh_game(tmp_path):
     ws, _drv = _ws(tmp_path, "p4")
     ws.home.new_cart_and_edit()
+    assert new_rows(ws) == ["Junior game", "Python game", "Lua game"]
+    pick_new(ws)
     assert ws.cart["title"] == "New Cart"
 
 

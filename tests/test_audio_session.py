@@ -278,10 +278,12 @@ def test_a_run_holds_the_focused_cart_session(tmp_path):
         na.sfx(first, 0)
 
 
-def test_a_run_s_end_takes_its_session_from_the_mix_and_keeps_it(tmp_path):
-    """A cart left gives the mix back: the speaker's feeder would render a
-    focused session on the VM's core at every idle frame. The session stays
-    open for the Music editor's bank, and the next run is heard."""
+def test_a_run_s_end_at_home_closes_its_session(tmp_path):
+    """A cart left for the home gives its session back, the kernel's row and
+    the bank's blocks with it (on a T-Deck 40,960 + 9,728 B of PSRAM that
+    stayed till the next run): the speaker's feeder renders nothing for it,
+    and the next run, or the Editor's workspace, which starts one, opens its
+    own and is heard."""
     from ws_helpers import build_ws, open_cart
     ws = build_ws(tmp_path)
     open_cart(ws, "Coin Quest")
@@ -290,7 +292,7 @@ def test_a_run_s_end_takes_its_session_from_the_mix_and_keeps_it(tmp_path):
     ws.home.go_home()
     for _ in range(3):
         ws.frame(1 / 30)
-    assert ws.run.audio is au and au.h and na.focused() == 0
+    assert ws.run.audio is None and not au.h and na.focused() == 0
     open_cart(ws, "Brick Siege")
     assert ws.run.audio.h and na.focused() == ws.run.audio.h
 

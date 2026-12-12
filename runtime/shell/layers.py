@@ -231,6 +231,16 @@ class Layer:
     def blur(self):
         """The keys went to another surface: what is typed is kept."""
 
+    def holds_work(self):
+        """Whether the app has work going that outlives its screen (a
+        stream playing, a session kept): an app that holds none is let go
+        once nothing shows it (`Spine.release_closed`)."""
+        return False
+
+    def release(self):
+        """It is let go (`Spine.release_closed`): what outside it refers
+        back to it lets go of it, so nothing keeps it."""
+
 
 class AppLayer(Layer):
     """A registered app's surface (docs/app_api_v1.md): its pages draw through

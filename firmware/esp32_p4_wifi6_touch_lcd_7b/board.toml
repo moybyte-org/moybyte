@@ -231,6 +231,15 @@ headroom_floor_kib = 256
 # which wipes the store.
 headroom_floor_kib = 0
 
+[store]
+# The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
+# takes the auto-built vfs tail's first 256 KiB alone and installed code the
+# rest, written once and run in place from the back; the cache reads the
+# whole 32 MB here (sdkconfig.board), so the tail maps past the 16 MB line.
+# LittleFS grows over the area's free bottom whenever it runs out, but never
+# into its last half megabyte (owner, 2026-12-09).
+code_floor_kib = 512
+
 [serial]
 # Read by tools/push_cart.py. THE LINE STATE AT OPEN IS BOARD-SPECIFIC AND
 # LOAD-BEARING -- the facts the on-glass suites once typed by hand, as data

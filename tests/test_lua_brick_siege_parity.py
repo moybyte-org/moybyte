@@ -37,6 +37,18 @@ def _need_lua():
         pytest.skip("host lua binding not built (needs a C compiler)")
 
 
+@pytest.mark.parametrize("cart", ("moybyte.brick_siege.moy", "moybyte.brick_siege_lua.moy"))
+def test_one_steel_block_holds_the_centre(cart):
+    """The field's centre cell is steel (tile 9, stored +1 as `0a`), on both
+    tiers: indestructible, and no part of a wave's clear (#86, owner
+    2026-12-10)."""
+    with open(os.path.join(ROOT, "system_carts", cart, "map.moymap")) as f:
+        rows = f.read().split("\n")
+    w, h = (int(v) for v in rows[0].split())
+    cell = rows[1 + h // 2][2 * (w // 2):2 * (w // 2) + 2]
+    assert cell == "0a", "%s's centre cell is %r, not steel" % (cart, cell)
+
+
 def test_brick_siege_lua_parity():
     _need_lua()
     sys.path.insert(0, os.path.join(ROOT, "experiments", "lua_bridge"))

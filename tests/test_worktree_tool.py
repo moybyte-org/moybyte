@@ -397,3 +397,19 @@ def test_the_override_moves_it_anyway(repo):
     subprocess.run(["git", "update-ref", "refs/heads/dev", "HEAD"], cwd=other, env=env,
                    check=True, capture_output=True)
     assert git(repo, "rev-parse", "dev") == git(other, "rev-parse", "HEAD")
+
+
+def test_new_builds_the_host_mpy_cross_beside_its_own_unix_tree(repo):
+    """The code area's carts compile with the host mpy-cross
+    (tools/mpy_cart.py's MPY_CROSS), which a new tree's own unix clone does
+    not have until it is built: `new` runs `make host-mpy-cross` in it."""
+    unix = repo / worktree.UNIX_MPY
+    unix.mkdir(parents=True)
+    git(unix, "init", "-q")
+    commit(unix, "py/main.c", "stock\n", "v1.28")
+    commit(repo, "Makefile", "host-mpy-cross:\n\tmkdir -p %s/mpy-cross/build && "
+           "touch %s/mpy-cross/build/mpy-cross\n" % (worktree.UNIX_MPY, worktree.UNIX_MPY),
+           "make")
+    assert new(repo) == 0
+    assert (wt_path(repo) / worktree.UNIX_MPY / "mpy-cross" / "build" / "mpy-cross").is_file()
+    assert not (repo / worktree.UNIX_MPY / "mpy-cross").exists()
