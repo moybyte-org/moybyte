@@ -54,6 +54,9 @@ moybyte_patch_import_cache
 moybyte_patch_map_load
 moybyte_patch_gc_split_reserve
 moybyte_patch_gc_grow_step
+# A grown area gives its free tail back at a sweep, past
+# MOYBYTE_GC_SHRINK_MIN (mpconfigboard.h, #112).
+moybyte_patch_gc_shrink_tail
 
 # The esp_lcd tx_color no-acquire patch (#66), the T-Deck's: the feeder's bands
 # queue without re-acquiring the bus per band.

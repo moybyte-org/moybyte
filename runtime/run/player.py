@@ -2401,7 +2401,7 @@ class Player(PlayerDiag):
         # paint even if SD is gone.
         self._pmem_flush()
         ws.reset_canvas_state()
-        if ws.web.parked:
+        if ws.web_parked:
             return ws.crash_to_code()
         return False
 

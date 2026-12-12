@@ -83,7 +83,31 @@ uint32_t moy_kmem_sram_free(void);
 // pieces of its largest free block (0: every piece given back); the bytes
 // held.
 uint32_t moy_kmem_sram_hold(uint32_t n);
+// THE HIGH END (moy_kmem.c): a run about to make `n` bytes of blocks it
+// holds only while it lives takes the low part of PSRAM's largest free block
+// first (moy_kmem_high_hold; NULL: none taken), so those blocks are cut from
+// that block's high end. Once they are made, moy_kmem_high_cap gives the
+// hold back and takes what is left above them (NULL: nothing), which the run
+// gives back through moy_kmem_high_release as it ends, with its blocks.
+void *moy_kmem_high_hold(size_t n);
+void *moy_kmem_high_cap(void *hold, size_t n);
+void moy_kmem_high_release(void *cap);
 #else
+static inline void *moy_kmem_high_hold(size_t n) {
+    (void)n;
+    return NULL;
+}
+
+static inline void *moy_kmem_high_cap(void *hold, size_t n) {
+    (void)hold;
+    (void)n;
+    return NULL;
+}
+
+static inline void moy_kmem_high_release(void *cap) {
+    (void)cap;
+}
+
 static inline void *moy_kalloc(size_t n, unsigned flags) {
     return (flags & MOY_KMEM_ZERO) ? calloc(1, n) : malloc(n);
 }

@@ -2340,6 +2340,68 @@ def test_a_gc_grow_step_line_that_changed_shape_FAILS_and_writes_nothing(tmp_pat
     assert gc_c.read_text(encoding="utf-8") == text
 
 
+# The stock lines tools/patch_gc_shrink_tail.py anchors on: the sweep's head,
+# its freeing of an empty grown area, and the esp32 port's split-heap block.
+_GC_SHRINK_STOCK = {
+    "py/gc.c": (
+        "// Free unmarked heads and their tails\n"
+        "static void gc_sweep_free_blocks(void) {\n"
+        "        if (last_used_block == 0 && prev_area != NULL) {\n"
+        "            NEXT_AREA(prev_area) = NEXT_AREA(area);\n"
+        "            MP_PLAT_FREE_HEAP(area);\n"
+        "            area = prev_area;\n"
+        "        }\n"
+        "        prev_area = area;\n"
+        "}\n"),
+    "ports/esp32/gccollect.c": (
+        "#if MICROPY_GC_SPLIT_HEAP_AUTO\n"
+        "\n"
+        "// The largest new region that is available to become Python heap is the largest\n"
+        "// free block in the ESP-IDF system heap.\n"),
+}
+
+
+def _shrink(tmp_path, texts=_GC_SHRINK_STOCK):
+    for rel, text in texts.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    return subprocess.run([sys.executable, str(ROOT / "tools" / "patch_gc_shrink_tail.py"),
+                           str(tmp_path)], capture_output=True, text=True)
+
+
+def test_the_gc_tail_shrink_cuts_a_grown_area_that_the_sweep_keeps(tmp_path):
+    r = _shrink(tmp_path)
+    assert r.returncode == 0, r.stderr
+    gc_c = (tmp_path / "py" / "gc.c").read_text(encoding="utf-8")
+    # The cut is a grown area's that the sweep keeps: the empty-area free
+    # stays first, the first area (prev_area NULL) is never cut.
+    free_at = gc_c.index("MP_PLAT_FREE_HEAP(area);")
+    cut_at = gc_c.index("else if (prev_area != NULL) {")
+    assert free_at < cut_at < gc_c.index("moybyte_gc_shrink_tail(area);")
+    assert gc_c.index("static void moybyte_gc_shrink_tail") < gc_c.index(
+        "static void gc_sweep_free_blocks")
+    # Without the board's define both hunks compile to the stock sweep.
+    assert gc_c.count("defined(MOYBYTE_GC_SHRINK_MIN)") == 1
+    assert "#ifdef MOYBYTE_GC_SHRINK_MIN\n        else if" in gc_c
+    port = (tmp_path / "ports/esp32/gccollect.c").read_text(encoding="utf-8")
+    assert "heap_caps_realloc(area, bytes, MALLOC_CAP_8BIT)" in port
+    assert "CONFIG_HEAP_POISONING_COMPREHENSIVE" in port
+    again = _shrink(tmp_path, {rel: (tmp_path / rel).read_text(encoding="utf-8")
+                               for rel in _GC_SHRINK_STOCK})
+    assert again.returncode == 0 and (tmp_path / "py" / "gc.c").read_text(
+        encoding="utf-8") == gc_c
+
+
+def test_a_gc_tail_shrink_line_that_changed_shape_FAILS_and_writes_nothing(tmp_path):
+    texts = dict(_GC_SHRINK_STOCK)
+    texts["ports/esp32/gccollect.c"] = texts["ports/esp32/gccollect.c"].replace(
+        "largest\n", "biggest\n", 1)
+    r = _shrink(tmp_path, texts)
+    assert r.returncode != 0 and "did not apply" in r.stderr
+    for rel, text in texts.items():
+        assert (tmp_path / rel).read_text(encoding="utf-8") == text
+
+
 # The stock lines tools/patch_gc_ptr_bounds.py anchors on, in stock order: the
 # end of gc_get_ptr_area, the collect's common start, and the two calls the
 # mark makes to find a word's area (gc_collect_root, gc_mark_subtree).

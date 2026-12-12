@@ -727,6 +727,19 @@ def test_the_gc_grow_step_call_and_the_board_define_agree():
             "MOYBYTE_GC_GROW_MAX = %r" % (build, called, defined))
 
 
+def test_the_gc_tail_shrink_call_and_the_board_define_agree():
+    """The tail-shrink patch cuts nothing without MOYBYTE_GC_SHRINK_MIN, and
+    a define without the call names a cut that never happens: the call and
+    the define travel together, both ways."""
+    for build in _esp32_builds():
+        called = _opts_in(build, "moybyte_patch_gc_shrink_tail")
+        hdr = board_config.sdkconfig_path(build.parent).parent / "mpconfigboard.h"
+        defined = "MOYBYTE_GC_SHRINK_MIN" in hdr.read_text(encoding="utf-8")
+        assert called == defined, (
+            "%s: calls the tail-shrink patch = %r but defines "
+            "MOYBYTE_GC_SHRINK_MIN = %r" % (build, called, defined))
+
+
 # The gc mark stack (#96). A board with PSRAM takes
 # tools/patch_gc_stack_psram.py, which keeps the stack in one PSRAM block 4096
 # entries deep, and sets no depth of its own; a board without PSRAM declines
