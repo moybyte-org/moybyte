@@ -1313,10 +1313,10 @@ class Stage:
                 b.pyval("ws.wm.close_window_kind('settings')", timeout=10)
                 b.drain(1.0)
 
-    def cart(self, title, label=None, samples=PERF_SAMPLES):
-        self._cart(title, label, samples)
+    def cart(self, title, label=None, samples=PERF_SAMPLES, tier=None):
+        self._cart(title, label, samples, tier)
 
-    def _cart(self, title, label, n):
+    def _cart(self, title, label, n, tier=None):
         import p4_perf
         b = self.b
         label = label or title
@@ -1332,6 +1332,13 @@ class Stage:
                 # match on the shared tick: the match's numbers, not the cart's.
                 raise RuntimeError("LINKED: a peer made it a match (net=%.0f), "
                                    "not measured" % r["linked"])
+            if tier is not None:
+                # the module the run picked, still running: a run that fell to
+                # another tier, or whose game ended, is not the metric's
+                ran = b.pyval("(ws.run.player.verdict or ('',))[0] if ws.run.player "
+                              "and ws.run.player.cart_error is None else None", timeout=10)
+                if ran != tier:
+                    raise RuntimeError("ran on %r, not %r: not measured" % (ran, tier))
             fps = self._windows(r)
             self.metrics["%s fps" % label] = metric(r["fps"], "fps", HIGHER,
                                                     fps, n=r["n"])
@@ -1396,7 +1403,8 @@ class Stage:
                 push_cart.push_folder(b, self.board_dir, dual, COMPILED_FOLDER)
                 b.pyval("ws.consent.opt(%r, 'full_access', True)" % COMPILED_ID,
                         timeout=10)
-                self.cart(COMPILED, "%s native uncapped" % COMPILED, COMPILED_SAMPLES)
+                self.cart(COMPILED, "%s native uncapped" % COMPILED, COMPILED_SAMPLES,
+                          tier="elf")
         finally:
             b.cmd("uncap %d" % uncap_was, wait_for="REMOTE uncap")
             if fresh:
