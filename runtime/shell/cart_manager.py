@@ -55,6 +55,8 @@ named, which the verbs below already read as "nothing to load".
 # read for the cart's icon, dropped once slim() has baked it. RUN_ONLY are the
 # entry's fields only a run reads, off the rehydrated cart: a "palette" is 64
 # "RRGGBB" strings, ~2.3KB of live heap a shelved PICO-8 import would hold.
+import json
+
 import moy_catalogue
 import moy_carts
 from moy_carts import PAYLOADS
@@ -133,6 +135,10 @@ class CartManager:
         self._plays_text = None
         self._plays_gen = -1
         self._plays = {}
+        # The recents (`desk_mru`), the same way.
+        self._mru_text = None
+        self._mru_gen = -1
+        self._mru = []
 
     # -- the roster ----------------------------------------------------------
 
@@ -506,11 +512,35 @@ class CartManager:
         path = cart.get("path") if cart else None
         if not path:
             return
-        ws = self.ws
-        mru = [p for p in ws.system.get("desk_mru", []) if p != path]
-        mru.insert(0, path)
-        ws.system.set("desk_mru", mru[:self._MRU_CAP], persist=False)
+        rows = self.ws.system
+        mru = self._mru_rows()              # read before the plays write moves gen
         self._note_play(path)
+        if not mru or mru[0] != path:       # a run of the first changes nothing
+            if path in mru:
+                mru.remove(path)
+            mru.insert(0, path)
+            del mru[self._MRU_CAP:]
+            self._mru_text = json.dumps(mru)
+            rows.set_text("desk_mru", self._mru_text, persist=False)
+        # Both caches hold what the writes left, so the next launch reads
+        # neither row while nothing else writes the rows.
+        self._mru_gen = self._plays_gen = rows.gen()
+
+    def _mru_rows(self):
+        """The `desk_mru` paths, newest first: the list `note_recent` keeps
+        in place, read again only when the row's text changed under it."""
+        rows = self.ws.system
+        g = rows.gen()
+        if g == self._mru_gen:
+            return self._mru
+        self._mru_gen = g
+        text = rows.text("desk_mru")
+        if text != self._mru_text:
+            self._mru_text = text
+            got = rows.get("desk_mru", None)
+            self._mru = ([p for p in got if isinstance(p, str)]
+                         if isinstance(got, list) else [])
+        return self._mru
 
     def flush_recent(self):
         """Write the rows `note_recent` left unwritten, if any: nothing when
@@ -565,9 +595,9 @@ class CartManager:
             del recs[min(recs, key=lambda p: recs[p][1])]
         recs[path] = ((old[0] if old is not None else 0) + 1, day)
         rows = self.ws.system
-        rows.set("plays", recs, persist=False)
+        self._plays_text = json.dumps(recs)
+        rows.set_text("plays", self._plays_text, persist=False)
         self._plays_gen = rows.gen()
-        self._plays_text = rows.text("plays")
 
     def recent(self):
         """The desk_mru path list resolved back to live cart dicts (newest first),
