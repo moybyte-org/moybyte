@@ -1471,6 +1471,7 @@ class EditorDesk(Layer):
         self.book = pid
         self._book_word = ""
         self._placed = None
+        app.engine.band = False         # docked, it shows no hints band: the bar's are its keys'
         app.show(pid, deep=False)
         self._dock_book()
         ws.mark_dirty()
@@ -1488,6 +1489,9 @@ class EditorDesk(Layer):
 
     def _book_gone(self):
         self._book_stood = False
+        app = self.ws.app("handbook")
+        if app is not None:
+            app.engine.band = True
         if self.book is not None:
             self.book = None
             self._placed = None

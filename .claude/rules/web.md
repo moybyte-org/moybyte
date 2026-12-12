@@ -662,7 +662,13 @@ nor those docs will warn you about:
   loop's longest frame, step, collect, sweep, send and count
   (`__moyState().loop`), each with the play time it ended at, so an
   underrun names the side that stalled; `tests/test_web_audio_stream_e2e.py`
-  plays a live station a minute on both sinks. The loop's own collect waits
+  plays a live station a minute on both sinks. **The browser holds the
+  context until a user's gesture** (a tap, a click or a key resumes it,
+  `ensureAudio`; a gamepad's press is no gesture): a sound that starts while
+  it is held has the console ask for a tap (the worker's `sounds`, a notice
+  taken down once the context runs), and iOS plays it as `playback`, so its
+  silent switch does not mute the console (`audioKind`);
+  `tests/test_web_sound_e2e.py` holds both sinks to the ask and the tap. The loop's own collect waits
   for a stream to end (`worker.js`, IDLE_QUIET_FRAMES): what a playing frame
   allocates the VM's threshold collects, and a pause the worker added would
   come out of the sink's lead. Two URL flags take it apart on a phone, where
