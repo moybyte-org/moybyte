@@ -1427,15 +1427,17 @@ class SettingsLayer(Layer):
 
     def _close_engine(self, page):
         """Page `page`'s visit is over: its engine keeps its built page and
-        lets the rest go (`Engine.close`)."""
-        from settings_ui import SettingsPages
-        if page in SettingsPages.PAGES:
-            self.pages.close(page)
-        else:
-            holder = _ENGINES.get(page)
-            held = getattr(self, holder) if holder is not None else None
-            if held is not None:          # Set up's, made at its first open
-                held.close()
+        lets the rest go (`Engine.close`); a page never made has nothing to
+        let go, and is not made for it."""
+        holder = _ENGINES.get(page)
+        if holder is None:                # one of settings_ui's pages
+            held = self._made.get("pages")
+            if held is not None and page in held.PAGES:
+                held.close(page)
+            return
+        held = self.setup if holder == "setup" else self._made.get(holder)
+        if held is not None:              # (Set up's, made at its first open)
+            held.close()
 
     def level(self, key):
         """A level row's (value, lowest, highest): the stored value, else the

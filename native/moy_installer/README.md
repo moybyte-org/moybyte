@@ -295,17 +295,11 @@ coredump, data, coredump, 0x9E0000, 0x20000,
 pmem,     data, 0x40,     0xA00000, 0x20000,
 ```
 
-The Waveshare P4 (32 MB), table at `0x10000`: the 16 MB P4s' rows, then its
-code area as a partition of its own inside the 16 MB the cache maps, and the
-store the unlisted tail after it, from `0xBA0000` to 32 MB
-(`native/moy_store/code_area.md`, section 1):
+The Waveshare P4 (32 MB), table at `0x10000`: the 16 MB P4s' rows, and the
+store the unlisted tail after them, from `0xA20000` to 32 MB.
 
-```
-code,     data, 0x41,     0xA20000, 0x180000,
-```
-
-`code_kib` is 1536 on the other one-slot boards (a quarter of the store,
-rounded to 256 KiB); the Waveshare's area is its `code` partition whole.
+On every one-slot board the code area is the store's tail, what LittleFS
+leaves free above the floor (`native/moy_store/code_area.md`, section 1).
 
 ## 5. The OS's side
 

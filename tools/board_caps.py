@@ -26,7 +26,7 @@ The names, and where each comes from:
     web_addon, web_online         `[web] console`, on a board with a `[web]`
                                   table or a console tier
     roster_cut                    `[roster] image` other than "all"
-    code_area                     `[store] code_kib`: a new store keeps a code
+    code_area                     `[store] code_floor_kib`: a new store keeps a code
                                   area (native/moy_store/code_area.md)
     attach_only, resettable       `[serial] attach_only`
     vm_stop, timed_lanes          a lever the board's mpconfigboard.h defines

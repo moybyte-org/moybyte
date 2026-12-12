@@ -25,7 +25,8 @@
 # is ours: nothing of ESP-IDF's or MicroPython's looks for it.
 #
 # The vfs -- the store's fallback without a TF card, its code area at the end
-# ([store] code_kib) -- is what is left of the chip.
+# (what LittleFS leaves free, [store] code_floor_kib) -- is what is left of
+# the chip.
 #
 # Name,   Type, SubType, Offset,   Size,     Flags
 nvs,      data, nvs,     0x9000,   0x14000,

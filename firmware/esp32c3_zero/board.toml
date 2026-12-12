@@ -159,17 +159,14 @@ ram_kib = 36
 
 [store]
 # The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
-# stops this far short of the "vfs" partition's end, and installed code is
-# written there once and run in place. Here it holds the apps' services' Lua
-# chunks alone (device/zero_svc.py, THE CODE AREA; no Python cart runs on
-# this board), each a few sectors, so a seventh of the 1,856 KiB store
-# holds several services and an update of each until the reset. LittleFS
-# grows over the area when it runs out of room, but never into its last
-# 160 KiB (the floor: owner, 2026-12-09), which holds Moy Mesh's two scripts
-# with their images and an update of them, with room for them to grow
-# (tests/test_code_area.py measures them): a full store answers the
-# store-full notice, and the services' code stays in place.
-code_kib = 256
+# takes the "vfs" partition's first 256 KiB alone and installed code the
+# rest, written once and run in place from the back. Here it holds the apps'
+# services' Lua chunks alone (device/zero_svc.py, THE CODE AREA; no Python
+# cart runs on this board). LittleFS grows over the area when it runs out of
+# room, but never into its last 160 KiB (the floor: owner, 2026-12-09), which
+# holds Moy Mesh's two scripts with their images and an update of them, with
+# room for them to grow (tests/test_code_area.py measures them): a full store
+# answers the store-full notice, and the services' code stays in place.
 code_floor_kib = 160
 
 # ---------------------------------------------------------------------------

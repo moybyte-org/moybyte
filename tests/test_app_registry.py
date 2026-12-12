@@ -246,7 +246,8 @@ def test_a_closed_app_goes_back_to_its_slot_and_its_modules_with_it(tmp_path):
     (`Spine.release_closed`): its slot stands where it stood, and the
     modules its build imported leave `sys.modules`; its next open builds it
     again. An app holding work (`holds_work`) stays built. In a process of
-    its own, so no other test's import is counted."""
+    its own, so no other test's import is counted, with the modules dropped
+    as a board drops them (`console_spine.DROP_MODULES`)."""
     import subprocess
     code = (
         "import sys, pathlib\n"
@@ -255,6 +256,7 @@ def test_a_closed_app_goes_back_to_its_slot_and_its_modules_with_it(tmp_path):
         "from ws_helpers import build_ws, device_frames\n"
         "from runtime.app_slot import AppSlot\n"
         "ws = build_ws(pathlib.Path(%r), sys_size=(320, 240))\n"
+        "sys.modules[type(ws.spine).__module__].DROP_MODULES = True   # (a board's)\n"
         "device_frames(ws, 3)\n"
         "def names():\n"
         "    return set(m.rpartition('.')[2] for m in sys.modules)\n"

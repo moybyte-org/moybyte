@@ -368,16 +368,12 @@ before         = "usb_reset"
 headroom_floor_kib = 0
 
 [store]
-# The code area (#81, native/moy_store/moy_code.h): a new store's LittleFS
-# stops this far short of the "vfs" partition's end, where installed code is
-# written once and run in place; LittleFS grows over the area's free bottom
-# whenever it runs out, so a card-less store still fills the partition. A
-# quarter of the 6.375 MiB store the one-slot table leaves (#111), rounded to
-# 256 KiB.
-code_kib = 1536
-# LittleFS never grows into the area's last half megabyte (owner,
-# 2026-12-09): installed code keeps that room however full the store gets,
-# and a store that would need it answers the store-full notice.
+# The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
+# takes the "vfs" partition's first 256 KiB alone and installed code the rest,
+# written once and run in place from the back; LittleFS grows over the area's
+# free bottom whenever it runs out, but never into its last half megabyte
+# (owner, 2026-12-09): installed code keeps that room however full the store
+# gets, and a store that would need it answers the store-full notice.
 code_floor_kib = 512
 
 [installer]
