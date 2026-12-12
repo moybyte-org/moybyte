@@ -221,3 +221,15 @@ def test_about_offers_the_fast_console_where_the_board_has_it(tmp_path):
     ws.page.drain()
     ws.page.fast_again()
     assert ws.page.drain() == [{"do": "go", "url": "http://mojbajt.local/?fast"}]
+
+
+def test_the_volume_is_kept_for_the_pages_next_chime(tmp_path):
+    """Settings' Volume is kept in the page's storage for its next start,
+    whose boot chime plays at it (page_core.html's THE CHIME), as a board's
+    kernel keeps it for its boot's."""
+    ws = build_ws(tmp_path)
+    ws.page = page_link.PageLink()
+    ws.settings_layer.set_level("volume", 3)
+    ws.settings_layer.set_level("volume", 0)
+    assert ws.page.drain() == [{"do": "keep", "key": "vol", "v": 3},
+                               {"do": "keep", "key": "vol", "v": 0}]

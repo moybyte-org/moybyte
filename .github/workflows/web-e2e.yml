@@ -89,6 +89,11 @@ name: Web console E2E
 #                                  ?demo, a sized handheld), a saved theme
 #                                  winning over it, and Esc over a handheld
 #                                  playtest.
+#   tests/test_web_chime_e2e.py    the boot chime with the start: whole from
+#                                  the site's play button, joined late in a
+#                                  frame another origin of the site makes,
+#                                  never late in a tab no click opened, and
+#                                  none at a kept volume of 0.
 #   tests/test_web_boot_anim_e2e.py  the boot animation through the site
 #                                  hero's frame resize, desk and phone, two
 #                                  visits, and the stills shot after it.
@@ -180,6 +185,7 @@ on:
       - "ports/jet/**"              # the Jet carts the wasm suite builds
       - "tools/jet_cart.py"
       - "tools/zopfli_gz.py"
+      - "tools/gen_chime.py"        # writes the boot chime's bytes into the page
       - "tools/gen_web_blob.py"     # the loader page serve.py's loader twin serves
       - "tools/os_site.py"          # My consoles, which the link suite serves
       - "tools/pack_store.py"
@@ -210,6 +216,7 @@ on:
       - "ports/jet/**"
       - "tools/jet_cart.py"
       - "tools/zopfli_gz.py"
+      - "tools/gen_chime.py"
       - "tools/gen_web_blob.py"     # the loader page serve.py's loader twin serves
       - "tools/os_site.py"          # My consoles, which the link suite serves
       - "tools/pack_store.py"
@@ -347,7 +354,7 @@ jobs:
             tests/test_web_p8_e2e.py tests/test_web_update_e2e.py \
             tests/test_web_store_e2e.py tests/test_web_wasm_e2e.py \
             tests/test_web_music_e2e.py tests/test_web_first_run_e2e.py \
-            tests/test_web_boot_anim_e2e.py \
+            tests/test_web_boot_anim_e2e.py tests/test_web_chime_e2e.py \
             tests/test_web_audio_stream_e2e.py tests/test_web_sound_e2e.py \
             tests/test_web_desk_input_e2e.py tests/test_web_gamepad_e2e.py \
             tests/test_web_loader.py \

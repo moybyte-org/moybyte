@@ -312,7 +312,7 @@ return SS.got-Math.round((schedNext-actx.currentTime)*AUDIO_RATE);return SS.got;
 var AUDIO_ASK="Tap to turn on the sound";
 function audioWanted(){if(!actx||actx.state==="running"||actx.state==="closed")return;
 audioBlocked=true;send({type:"page",say:[AUDIO_ASK,"The browser starts it at a tap or a key","ok"]});}
-function audioHeard(){if(actx.state==="running"&&audioBlocked){audioBlocked=false;
+function audioHeard(){chimeTry();if(actx.state==="running"&&audioBlocked){audioBlocked=false;
 send({type:"page",say:[AUDIO_ASK,"","ok",0]});}}
 function playPCM(c){var a=c.p,n=a.length;if(!actx||n<=0)return;
 if(schedEnd>0&&c.at!==schedEnd){if(c.at>schedEnd)SS.gap+=c.at-schedEnd;else SS.dup+=schedEnd-c.at;}
@@ -536,8 +536,22 @@ PERF.sb+=t1-t0;PERF.su+=t2-t1;PERF.sn++;shown();}
 // when the console says them (page_link.py's keep, as a board keeps them in
 // NVS for its next first light); before any console has, the page's scheme
 // picks Moy Day's splash or Moy Night's (MoyBoot.kept).
+// THE CHIME (chime.js, MoyChime) plays with the animation, as a board's beside
+// its own: its "da" at MoyChime.AT of the start's clock, at the console's
+// volume as kept for this start (MoyBoot.kept's vol: 0 is silence, none kept
+// the console's own 7). The context is made as the page loads (THE SINK), and
+// it runs there where the browser lets it: a page opened by a click on the
+// same site (a link, a new tab, a frame the click made) carries that click.
+// It joins where the animation is once the context runs (chimeTry, at the
+// start and when the context's state moves), so it is heard with the frames
+// it was made for or not at all, never after the animation; a page whose
+// context first runs at a tap seconds in hears the rest of it, in step. No
+// animation, no chime; ?chime=0 is a framing page that plays the chime itself.
+// What it did is `__moyChime` (state, at: the animation's ms it was started
+// at, level; why: none, silent, over or off).
 var WASM_BYTES=+"@MOY_WASM_BYTES@"||0,
-START={holds:true,stop:false,anim:true,t0:0,pm:0,drawn:-2,pal:null,fb:null,last:null,raf:0},
+START={holds:true,stop:false,anim:true,t0:0,pm:0,drawn:-2,pal:null,fb:null,last:null,raf:0,
+vol:7,chime:false},CHIME=window.__moyChime={state:"",at:-1,level:0,why:"none"},
 START_SLACK=10000,START_EARLY=250;
 // The glass the console boots on (web_boot.page_boot reads the same query).
 function startGlass(){var q=new URLSearchParams(glassSearch()),z=(q.get("size")||"").split("x"),
@@ -565,7 +579,15 @@ k=MoyBoot.kept(document.documentElement.dataset.scheme!=="light"),g=startGlass()
 W=g[0];H=g[1];alloc();START.pal=k.pal;
 START.anim=k.anim&&!q.get("dev")&&!(q.get("cart")&&!q.get("desktop"));
 START.t0=h&&isFinite(h.t0)?h.t0:PT();if(h&&h.pm)startAt(h.pm);
-startTick();}
+START.vol=k.vol;START.chime=START.anim&&q.get("chime")!=="0"&&!!window.MoyChime;
+if(!START.chime)CHIME.why="off";
+startTick();chimeTry();}
+function chimeTry(){if(!START||!START.chime||!actx)return;var t=PT()-START.t0;
+if(t>=MoyBoot.DURATION){START.chime=false;CHIME.why="over";return;}
+if(actx.state!=="running"){if(actx.state==="suspended")actx.resume().catch(function(){});return;}
+START.chime=false;CHIME.state=actx.state;CHIME.level=START.vol;
+if(!MoyChime.play(actx,audioOut,t,START.vol)){CHIME.why=START.vol>0?"over":"silent";return;}
+CHIME.at=Math.round(t);CHIME.why="";}
 function startShow(){MoyBoot.rgba(START.fb,rgba32);cx.putImageData(img,0,0);
 var sh=window.__moyShown;sh.boot++;sh.last="boot";shown();}
 function startTick(){if(START.stop)return;START.raf=requestAnimationFrame(startTick);

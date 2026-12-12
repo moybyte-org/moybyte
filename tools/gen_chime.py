@@ -8,10 +8,17 @@ predictor at step index 0 (moy_chime.c decodes it).
     python3 tools/gen_chime.py           write the header
     python3 tools/gen_chime.py --check   fail when the header differs from
                                          what the recording gives
+    python3 tools/gen_chime.py --page SRC
+                                         print the page's chime script SRC
+                                         (firmware/web_runner/chime.js) with
+                                         the header's bytes in it, as base64:
+                                         the browser's build (build.sh)
 """
 
+import base64
 import math
 import os
+import re
 import struct
 import sys
 import wave
@@ -139,7 +146,33 @@ def render():
     return "\n".join(lines)
 
 
+def header_chime(path=OUT):
+    """The header's chime as the image carries it: (its IMA-ADPCM bytes, its
+    frames)."""
+    with open(path) as f:
+        text = f.read()
+    frames = int(re.search(r"#define MOY_CHIME_FRAMES (\d+)u", text).group(1))
+    body = text.split("moy_chime_adpcm", 1)[1]
+    return bytes(int(h, 16) for h in re.findall(r"0x([0-9a-f]{2})", body)), frames
+
+
+def page_script(src):
+    """The page's chime script `src` with the header's chime in its
+    @MOY_CHIME@ (base64) and @MOY_CHIME_FRAMES@."""
+    data, frames = header_chime()
+    with open(src) as f:
+        js = f.read()
+    for k in ("@MOY_CHIME@", "@MOY_CHIME_FRAMES@"):
+        if js.count(k) != 1:
+            raise SystemExit("%s: want one %s" % (src, k))
+    return (js.replace("@MOY_CHIME@", base64.b64encode(data).decode("ascii"))
+            .replace("@MOY_CHIME_FRAMES@", str(frames)))
+
+
 def main(argv):
+    if "--page" in argv:
+        sys.stdout.write(page_script(argv[argv.index("--page") + 1]))
+        return 0
     text = render()
     if "--check" in argv:
         try:

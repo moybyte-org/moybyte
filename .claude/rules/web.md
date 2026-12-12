@@ -646,7 +646,9 @@ nor those docs will warn you about:
   is made as the page loads, so its rate reaches the console before boot: the
   sessions mix at 22.05 kHz as on every board and the C upsamples that mix
   once to it (`moy_aud_render_out`), the MP3 decoder resampling to it too, so
-  the page plays the samples one for one and its JS converts nothing. The
+  the page plays the samples one for one and its JS converts nothing (the
+  one sound the page makes itself is the boot chime with its start, before
+  any console runs: page_core.html's THE CHIME). The
   worker posts each frame's samples straight to the sink -- an AudioWorklet
   over a MessageChannel in a secure context, the page's own AudioBufferSource
   schedule on a board-served page over plain HTTP, which has no worklet --

@@ -148,13 +148,18 @@ def level(ws, key):
 
 def set_level(ws, key, v):
     """Store a level row's value, held in its range; VOLUME also sets the
-    console's level, which every audio session mixes at, and BRIGHTNESS
-    the panel's light where the board's dims (the idle ladder's)."""
+    console's level, which every audio session mixes at (a board's kernel
+    keeps it for its boot chime, a browser page for its next start's:
+    `PageLink.volume`), and BRIGHTNESS the panel's light where the board's
+    dims (the idle ladder's)."""
     lo, hi, _dflt = LEVELS[key]
     v = max(lo, min(hi, int(v)))
     ws.system.set(key, v)
     if key == "volume":
         console_volume(v)
+        page = getattr(ws, "page", None)
+        if page is not None:
+            page.volume(v)
     elif key == "brightness":
         lad = getattr(ws, "idle_ladder", None)
         if lad is not None:

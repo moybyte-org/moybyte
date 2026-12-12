@@ -63,7 +63,7 @@ import web_input
 import web_vfs
 from idle_ladder import ROWS as _IDLE_ROWS
 from moy_input import InputTable
-from audio_session import PcmPump
+from audio_session import PcmPump, console_volume
 from chrome import _ticks_ms, _ticks_diff
 
 _S = {}          # the runner singletons: ws / canvas / driver / sink
@@ -471,10 +471,12 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     # page a console serves plays a cart on that console's glass too.
     ws.page = page_link.PageLink(served=_S.get("store_mode") == "board", play=open_cart)
     # What the page's next start plays (page_core.html's THE START): this
-    # console's splash and its Boot animation switch, which the boot's
-    # settings applied before the page was here to keep them.
+    # console's splash, its Boot animation switch and the volume its chime
+    # plays at, which the boot's settings applied before the page was here to
+    # keep them.
     console.keep_splash(ws.theme_colors, ws.page)
     ws.page.boot_anim(getattr(ws, "boot_anim", True))
+    ws.page.volume(console_volume())
     _S["ws"] = ws
     # The pin backend, if the worker's probe found one. Stashed by gpio_enable
     # (which runs BEFORE this, since the probe is answered while the console is

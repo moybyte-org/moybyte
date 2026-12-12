@@ -102,6 +102,12 @@ class PageLink:
         in NVS (console_settings.SettingsToggles.boot_anim_keep)."""
         self._ask("keep", key="anim", v=bool(on))
 
+    def volume(self, level):
+        """The console's volume (0..7) kept for this page's next start, whose
+        chime plays at it (page_core.html's THE CHIME), as a board keeps it
+        for its boot's (moy_kernel_volume_keep)."""
+        self._ask("keep", key="vol", v=int(level))
+
     def splash(self, pal):
         """The splash palette (console.splash_pal's bytes) kept for this
         page's next start, whose first paint plays the boot animation on it
