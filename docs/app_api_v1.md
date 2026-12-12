@@ -1687,7 +1687,9 @@ writers is the app's own business.
 **Budgets and strikes.** Every tier's callbacks are charged to one
 supervisor (`native/moy_kernel/moy_super.h`): a callback over its slice
 (`MOY_BG_CALLBACK_US`, 20 ms) is an overrun, the first a warning and every
-later one a strike, and `MOY_BG_STRIKES` (3) strikes suspend the process
+later one a strike, and `MOY_BG_STRIKES` (3) strikes suspend the process. Each minute without an
+overrun (`MOY_SUPER_HEAL_US`) takes one rung back, a strike before the
+warning, so rare spikes never add up; a suspended process stays so
 until it is resumed: from the task manager, or by its app's `service_start()`,
 and meanwhile its app's `service_running()` answers 0. Python aborts a callback still running after
 `MOY_BG_ABORT_US` (300 ms) and counts a strike; Lua yields a runaway

@@ -18,6 +18,8 @@ collections inside it. A callback over MOY_BG_CALLBACK_US is an OVERRUN:
   MOY_BG_STRIKES strikes     the process is SUSPENDED: its wakes stay
                              registered and are not served until `resume`
 
+Each MOY_SUPER_HEAL_US (a minute) without an overrun takes one rung back, a
+strike before the warning; a suspended process stays so until `resume`.
 The shell's own wakes (pid 1) are never struck. The rungs count over a run;
 a new start is a new process. An abort skips the callback's `finally` and
 `__exit__` (the guard's header says what it puts back).

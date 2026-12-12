@@ -1263,6 +1263,17 @@ class _Mesh(_Window):
             p.set(k, v)
         p.set("log", log or [])
         p.set("nodes", nodes or {})
+        # The service holds the log and the nodes it read at its start: it
+        # starts again over these, its start's NodeInfo taken off the air.
+        self.run("moybyte.service_stop()")
+        for _ in range(20):
+            self.frames(1)
+            if S.SCHED.find("moymesh") is None:
+                break
+        self.run("moybyte.service_start()")
+        self.frames(6)
+        assert S.SCHED.find("moymesh") is not None
+        _sent(self.drv)
 
     def go(self, *pages, lua=""):
         """Back to the home over the prefs as they are, then each page in
@@ -1303,7 +1314,7 @@ def window(tmp_path):
     _sent(drv)
     w = _Mesh(ws, pl, drv)
     yield w
-    _close_mesh(svc, ws)
+    _close_mesh(S.SCHED.find("moymesh") or svc, ws)     # state() starts it again
 
 
 def _now():
