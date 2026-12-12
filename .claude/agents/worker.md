@@ -39,17 +39,22 @@ before every command, so a relative path or a bare `make`/`git`/build lands
 there: `cd <your worktree> && …` in the same command, or use absolute paths,
 every time, for edits, builds, tests and git alike. Before your first commit,
 check `git -C <main checkout> status` shows nothing of yours. Commit by
-pathspec, one commit per landed outcome. When the phase is done, push your
-branch and open a merge request to `dev` (`glab mr create -R moybyte-group/moybyte
---target-branch dev`) whose description is your report and names the issues it touches (`Refs #N`: dev is not the
-default branch, so a `Closes` there closes nothing); never merge it and never push `dev` or `master`: the main
-session lands merge requests in batches behind one preflight (owner,
-2026-11-24). Release nothing, create no repository, change no settings. No model
+pathspec, one commit per landed outcome. Start from `gitlab/next`
+(`tools/worktree.py new NAME --from gitlab/next`). When the phase is done, push
+your branch to `gitlab` and open a merge request to `next` (`glab mr create -R
+moybyte-group/moybyte --target-branch next`) whose description is your report
+and names the issues it touches (`Refs #N`: `next` is not the default branch, so
+a `Closes` there closes nothing). Never merge it, and never push `next`, `dev` or
+`master`: the main session merges each branch into `next` behind the full host
+suite, and moves `dev` nightly behind one preflight and board pass (owner,
+2026-11-24 and 2026-12-11). Release nothing, create no repository, change no settings. No model
 identifiers in commits or files. Comments and docs state what IS; the story goes
 in the commit message.
 
-Boards: only when your brief gives them to you. Do the board work yourself, never
-through sub-agents. The T-Deck stays at volume 0. Never
+Boards: only the ones your brief gives you; other workers own the rest. To use
+any other board, ask the main session first (SendMessage to `main`, naming the
+board and why) and wait for its yes before opening the port (owner,
+2026-12-11). Do the board work yourself, never through sub-agents. The T-Deck stays at volume 0. Never
 print or copy the OTA signing key.
 
 Spawn no sub-agents.
