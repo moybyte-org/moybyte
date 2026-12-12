@@ -238,7 +238,8 @@ class CEngine(Engine):
             raise EngineGap("on a tier with no moy_uitree")
         self._x = None          # the store: made at the first open (`_made`), so a page never opened holds none
         self._shut = False      # closed (`close`): the store keeps its lowered page and no visit
-        self.owes = False       # the last frame drew a band its own focus moved past (OWE)
+        self.owes = False       # the last frame drew before what it shows moved: a band its
+                                # own focus moved past (OWE), or actions run after it drew
         self._lowered = None    # the page function whose tree the store holds
         self._slot, self._names, self._types, self._pushed = {}, [], [], {}
         self.direct = BUILD == "direct"
@@ -1072,6 +1073,7 @@ class CEngine(Engine):
             self.q = []
             for act, args, src in q:
                 self.run_action(act, args, src)
+            self.owes = True        # their writes are the next frame's: a damage mark here is the draw's, spent as it ends
         if q or r & 0xffff:
             S.commit(self)          # a two-way control's write with no hook moves a derive too
         if self.decl.works:
