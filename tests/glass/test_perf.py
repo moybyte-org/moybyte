@@ -3,8 +3,9 @@ animation, the start probe, the roster, the drift of the end from the
 start, and the PERF line every board emits in its one format.
 tests/glass/perf.py has the boot reading, the probe, the gate and the record.
 
-The boot animation runs first in the session, the start probe next and the
-drift checks last (conftest's FIRST and LAST put them there); the roster
+The memory cycle holds what one cart per runtime leaves behind when it is
+opened and closed (tools/perf_drift.py, CYCLE). The boot animation runs
+first in the session, the start probe next and the drift checks last (conftest's FIRST and LAST put them there); the roster
 runs in this module's place.
 The drift checks hold the end probe to the start's: the rates each within
 its band of the start; the memory a session loses within the board's
@@ -148,6 +149,47 @@ def test_perf_roster(board):
     finally:
         st.end(pushed)
     worse = perf.gate(st, taken)
+    assert not worse, perf.worse_text(worse)
+
+
+@needs("console")
+def test_perf_memory_cycle(board):
+    """One cart per runtime the board has (perf_pass.CYCLE_CARTS: Python,
+    Lua, the compiled and the native tier) opened and closed
+    perf_pass.CYCLES times after one that warms it, the memory read at the
+    idle desk before and after: the heaps, the Lua heap, the buffer
+    registry and the code area are where they were (tools/perf_drift.py,
+    CYCLE), each move within its band of the board's history too. A
+    runtime past its floor is cycled once more and fails only when both
+    cycles are; a runtime the board lacks reads None (the condition
+    `cycle_absent` says why)."""
+    st = perf.stage(board)
+    taken = perf.Taken(st)
+    runs = {"wasm": st.cycle_compiled, "elf": st.cycle_native}
+    st.begin()
+    try:
+        st.put_back([t for r, t in perf_pass.CYCLE_CARTS if r in ("python", "lua")])
+        for runtime, title in perf_pass.CYCLE_CARTS:
+            if runtime != "python" and not glass.has(runtime):
+                st.cycle_absent(runtime, "the board lacks the %s tier" % runtime)
+                continue
+            fn = runs.get(runtime) or (lambda r=runtime, t=title: st.cycle(r, t))
+            with perf.lock(title):
+                taken.phase("cycle " + runtime, fn)
+        for runtime in sorted(st.conditions.get("cycle_over") or {}):
+            title = dict(perf_pass.CYCLE_CARTS)[runtime]
+            with perf.lock(title):
+                taken.phase("cycle " + runtime, taken.failed.get("cycle " + runtime)
+                            or runs.get(runtime)
+                            or (lambda r=runtime, t=title: st.cycle(r, t)))
+    finally:
+        st.end()
+    over = dict(st.conditions.get("cycle_over") or {})
+    worse = perf.gate(st, taken)
+    failed = {k: v for k, v in st.errors.items() if k.startswith("cycle ")}
+    assert not failed, failed
+    assert not over, "left behind by a cart's open and close: " + \
+        perf_drift.cycle_text(over)
     assert not worse, perf.worse_text(worse)
 
 

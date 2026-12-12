@@ -496,6 +496,8 @@ def test_the_probe_takes_a_desk_reading_again_before_its_cart(tmp_path, monkeypa
 
         def desk_idle(self): pass
         def sram(self): pass
+        def code(self): pass
+        def owners(self): pass
         def desk_loop(self): pass
         def cart(self, name): pass
 
@@ -809,3 +811,31 @@ def test_the_boot_animation_taken_again_is_a_boot_of_its_own(tmp_path, monkeypat
         got = perf.gate(st, taken)
         assert [n for n, *_ in got] == worse and boots == []
         assert len(reboots) == n
+
+
+def test_the_code_line_is_its_metrics_in_kib_and_none_without_an_area():
+    import perf_pass as pp
+    got = pp.code_metrics("CODE area=1048576 used=40960 free=1003520 held=8192 "
+                          "held_n=2 n=3 python=8192 lua=32768 aot=0 elf=0")
+    assert got["code used"]["value"] == 40.0 and got["code lua"]["value"] == 32.0
+    assert got["code free"]["better"] == pp.HIGHER
+    assert got["code held"]["min_move"] == pp.CODE_MIN_MOVE
+    for line in ("CODE -", None):
+        assert all(m["value"] is None for m in pp.code_metrics(line).values())
+
+
+def test_the_owners_line_is_the_lua_heap_and_the_registry():
+    import perf_pass as pp
+    got = pp.owners_metrics("OWNERS lua_sram=2048 lua_psram=- lua_svc=4096 buffers=10240")
+    assert got["lua heap sram"]["value"] == 2.0
+    assert got["lua heap psram"]["value"] is None
+    assert got["psram buffers"]["value"] == 10.0
+    assert got["lua heap services"]["value"] == 4.0
+
+
+def test_the_heap_records_psram_largest_and_low():
+    import perf_pass as pp
+    got = pp.heap_metrics("HEAPCAPS psram=8388608/4194304/2097152/1048576 "
+                          "sram=300000/100000/60000/50000 dma=-  gc=1048576/524288/2")
+    assert got["heap psram largest"]["value"] == 2048.0
+    assert got["heap psram low"]["value"] == 1024.0

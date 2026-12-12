@@ -45,8 +45,10 @@ the server runs inside the kernel's process, one session served at a time.
   jumps back to the client's step instead of exit(); the log is
   moy_ssh_cli_log; cli_session_begin is a session set up without its loop,
   cli_session_step one turn of it; no tty modes, signals or std fds: the
-  channel's ends are the console's (moy_ssh_cli_fd), its size the
-  console's screen (moy_ssh_cli_winsize); a password is the one asked
+  channel's ends are the console's (moy_ssh_cli_fd), counted in the
+  session's highest fd as the server's channels are (lwIP may number them
+  above the connection), its size the console's screen
+  (moy_ssh_cli_winsize); a password is the one asked
   before the session (moy_ssh_cli_password) and an echoed prompt gets no
   answer; the host key is checked against the console's known hosts
   (moy_ssh_cli_hostkey), not ~/.ssh/known_hosts and a tty prompt; the
@@ -1278,7 +1280,7 @@ diff -ru a/src/cli-chansession.c b/src/cli-chansession.c
  		dropbear_exit("Signal error");
  	}
  	TRACE(("leave send_chansess_pty_req"))
-@@ -333,6 +375,17 @@ static void send_chansess_shell_req(cons
+@@ -333,6 +375,21 @@ static void send_chansess_shell_req(cons
  
  /* Shared for normal client channel and netcat-alike */
  static int cli_init_stdpipe_sess(struct Channel *channel) {
@@ -1288,6 +1290,10 @@ diff -ru a/src/cli-chansession.c b/src/cli-chansession.c
 +	setnonblocking(channel->writefd);
 +	channel->readfd = moy_ssh_cli_fd(MOY_SSH_CLI_IN);
 +	setnonblocking(channel->readfd);
++	/* in the loop's select: lwIP hands out a socket number freed before,
++	 * so this end may be above the connection the select stops at */
++	ses.maxfd = MAX(ses.maxfd, channel->writefd);
++	ses.maxfd = MAX(ses.maxfd, channel->readfd);
 +	channel->errfd = channel->writefd;
 +	channel->extrabuf = cbuf_new(opts.recv_window);
 +	channel->bidir_fd = channel->readfd == channel->writefd;

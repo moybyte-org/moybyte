@@ -273,3 +273,34 @@ def test_the_boot_animation_is_its_own_table_and_never_a_cart(records, tmp_path)
     p4 = text.split("## The boot animation", 1)[1].split("### p4", 1)[1]
     assert {r[2] for r in table(text, "The boot animation", "p4")[2:]} == {"-"}
     assert "Settings' Boot animation is off" in p4
+
+
+def test_memory_is_its_own_section_with_the_cycle_by_runtime(records, tmp_path):
+    """The code area, the Lua heap and the buffer registry are the memory
+    section's rows, and the cycle's moves a table of figure by runtime, a
+    runtime the board lacks a dash with its reason."""
+    import perf_drift as pd
+    quiet = {n: pp.metric(1.0, "KiB", pp.HIGHER, n=1) for n in
+             ("heap sram free", "heap psram free", "heap gc held", "code used")}
+    metrics = dict(pp.code_metrics("CODE area=1048576 used=40960 free=1003520 "
+                                   "held=8192 held_n=2 n=3 python=8192 lua=32768 "
+                                   "aot=0 elf=0"),
+                   **pp.owners_metrics("OWNERS lua_sram=0 lua_psram=0 buffers=10240"))
+    metrics.update(pd.cycle_metrics("python", quiet, quiet))
+    metrics.update(pd.cycle_metrics("elf", {}, {}))
+    r = rec("tdeck", "cccc3333", "2026-11-15T12:00:00",
+            **dict(metrics, **{"Brick Siege fps": fps(60.0)}))
+    r["conditions"]["cycle_absent"] = {"elf": "the board lacks the elf tier"}
+    pp.append(r, str(records / "tdeck.jsonl"))
+    _, text = write(records, tmp_path)
+    cells = table(text, "Memory", "tdeck")
+    split = [r[0] for r in cells].index("KiB moved")
+    idle = {r[0]: r for r in cells[:split]}
+    cycle = {r[0]: r for r in cells[split:]}
+    assert idle["code used"][1:3] == ["KiB", "40"]
+    assert idle["psram buffers"][2] == "10"
+    assert cells[split] == ["KiB moved", "python", "lua", "wasm", "elf"]
+    assert cycle["heap sram free"][1:] == ["0", "-", "-", "-"]
+    assert cycle["code used"][1:] == ["0", "-", "-", "-"]
+    assert "elf: the board lacks the elf tier" in text.split("## Memory", 1)[1]
+    assert "code used" not in text.split("## Memory", 1)[0].split("## The desk", 1)[1]

@@ -232,6 +232,65 @@ void moy_share_give(uint8_t row, uint32_t n);
 // running set's need. MOY_SHARE_NONE with no line.
 uint32_t moy_share_kill_below(uint32_t procs_held);
 //
+// THE SRAM BUDGET (#81, 2026-12-11; configuration, KiB of the internal heap,
+// read against #112's internal SRAM census): beside THE SHARES, one line per
+// console board and one row per owner of internal SRAM, with the FLOOR the
+// board keeps free of every start for what must stay internal whatever runs
+// (the panel's and the radio's DMA buffers, lwIP's packets, IDF's own
+// allocations). A row is what its owner's start takes of the heap, the S3s'
+// measured on the T-Deck (2026-12-11, its internal DMA-capable free at the
+// idle desk against the same with the owner up; the figures are on #81):
+//   DISPLAY  the panel flush's bounce slots and its feeder's stack (boot);
+//   RADIO    the station's start: on a chip whose radio is its own, its
+//            driver's receive buffers, task and queues, which its stop gives
+//            back (native/moy_net/moy_wifi.c, driver_end); on a P4 the C6
+//            link's tasks, made at boot;
+//   AUDIO    the media service's start: the audio task's stack, the decode
+//            lying in PSRAM (native/moy_media/moy_media.h, THE MEMORY);
+//   LUA      a game's Lua heap in internal SRAM, MOYCORE_SRAM_CAP, which its
+//            allocator takes only above the Lua floor and else serves from
+//            PSRAM: it never crosses, so no start of it is refused;
+//   SVCS     an app's service start: its task's control block and its rows
+//            (its state and stack lie in PSRAM, moycore_svc.h, THE COST);
+//   KERNEL   the kernel's internal tasks and allocator (boot).
+// A start of RADIO, AUDIO or SVCS is admitted only where the internal heap's
+// free bytes, less its row, stay at or above FLOOR (moy_sram_fit); refused,
+// the person is told "not enough memory" and nothing is made (the C3's
+// services' refusal, moycore_svc.h's THE FLOOR, on a console): the radio's
+// in moy_wifi.c, the music's in moy_media.c, a service's in the scheduler
+// (runtime/system/scheduler.py, `sram_room`). A row a board lacks is ABSENT,
+// and a build with no line (the host, the browser, the Zeros, whose floor is
+// THE FLOOR's) admits every start.
+enum {
+    MOY_SRAM_DISPLAY = 0, MOY_SRAM_RADIO = 1, MOY_SRAM_AUDIO = 2, MOY_SRAM_LUA = 3,
+    MOY_SRAM_SVCS = 4, MOY_SRAM_KERNEL = 5, MOY_SRAM_ROWS = 6,
+};
+#define MOY_SRAM_LINES(X)                                                          \
+    /*  board          FLOOR DISPLAY           RADIO AUDIO             LUA SVCS KERNEL */ \
+    X("tdeck",         24,   48,               40,   8,                48, 4,   4)        \
+    X("guition_s3",    24,   48,               40,   MOY_SHARE_ABSENT, 48, 4,   4)        \
+    X("cores3",        24,   48,               40,   8,                48, 4,   4)        \
+    X("p4",            48,   MOY_SHARE_ABSENT, 48,   8,                48, 4,   4)        \
+    X("guition_p4",    48,   MOY_SHARE_ABSENT, 48,   8,                48, 4,   4)        \
+    X("elecrow_p4",    48,   MOY_SHARE_ABSENT, 48,   8,                48, 4,   4)
+// `board`'s floor (NULL: the line in use, the shares' choice of line) in
+// bytes, or MOY_SHARE_NONE with no line.
+uint32_t moy_sram_floor(const char *board);
+// `board`'s row in bytes, MOY_SHARE_ABSENT or MOY_SHARE_NONE.
+uint32_t moy_sram_row(const char *board, uint8_t row);
+// THE SRAM CHECK (pure): whether a start of `row`'s owner fits with `free_`
+// bytes of the internal heap free on the line in use: MOY_PLAY_OK, or
+// MOY_PLAY_FIT where free_ less the row would pass under the floor. An
+// absent row has no start to refuse (OK), and with no line everything fits.
+int moy_sram_fit(uint8_t row, uint32_t free_);
+// The internal heap's free bytes now (DMA-capable, the tightest of them on
+// every board): MOY_SHARE_NONE off a board.
+uint32_t moy_sram_free(void);
+// A test's lever on a board: `n` bytes of the internal heap held (0: given
+// back), so a start can be brought to the floor on glass: the bytes held,
+// in pieces of the largest free block; 0 off a board.
+uint32_t moy_sram_hold(uint32_t n);
+//
 // THE STOP VERDICT: whether the launch stops the VM for the run, and when it
 // does not, the first clause that kept it, which the run's `info` names. The
 // policy is `need`: a VM-free run stops the VM only when its fit check fails

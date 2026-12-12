@@ -90,6 +90,7 @@ class Inst:
     def hold(s): return True
     def release(s): pass
     def rescan(s, folder=None): pass
+    def removed(s, folder): return web_addon.removal(s, folder)
 
 
 NET = Net()

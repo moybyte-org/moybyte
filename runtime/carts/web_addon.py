@@ -92,8 +92,11 @@ the one writer of its carts, as with `/update`.
 `inst` is the install role's server as the shell drives it
 (runtime/shell/shell_servers.py's InstallServer, bound), or the Zero's
 stand-in: `net()`, `root()`, `op(fn)` (one store op), `chip()`, `hold()`,
-`release()` and `rescan(folder)`. `index` is the console's own index url, or
-a callable answering it.
+`release()`, `rescan(folder)` and `removed(folder)`, the removal of the cart
+at `folder` stepped (`yield from` it): a console's is the shell's own
+(pkg.removed, as `pkg remove` and the home's Delete step it), a stand-in's
+`removal` below. `index` is the console's own index url, or a callable
+answering it.
 """
 
 import json
@@ -711,6 +714,20 @@ ASK_MS = 600000                 # an install prompt no page answers is cancelled
 WRONG_PASSWORD = "That isn't the console's password."
 
 
+def removal(inst, folder):
+    """`yield from` it: the removal of an install role with no shell of its
+    own (the Zero's, the dev server's): an optional built-in's removal
+    recorded (moy_seed.note_removed), the folder taken off a store op a
+    step, and the folder rescanned, which drops what the role keeps of it
+    (zero_host.drop_gone_code)."""
+    import moy_seed
+    root = inst.root()
+    inst.op(lambda: moy_seed.note_removed(root, folder))
+    yield
+    yield from _ci.stepped(inst.op, _ci.remove_steps(root, folder))
+    inst.rescan(folder)
+
+
 class OfficialCarts:
     """`/official`'s backend on every board (a Zero's zero_host.make_official,
     a console's console_webhost.console_official): the carts of the indexes
@@ -757,10 +774,9 @@ class OfficialCarts:
                board with a password (`locked()`), with that `password`,
                which `unlock(password)` checks: a wrong one stops the
                install (WRONG_PASSWORD)
-      remove   an optional built-in's removal recorded (moy_seed.note_removed,
-               as pkg.removed records it), or a cart the store's record
-               holds, and its folder taken off: "done"; a core cart, or one
-               nothing installed, is refused
+      remove   an optional built-in, or a cart the store's record holds,
+               removed by the install role (`inst.removed`): "done"; a
+               core cart, or one nothing installed, is refused
       cancel   an install stopped while it can be
       offline  `{"on": bool}`: the browser console's own copy in the store
                or not, where the board's console is online and `offline`
@@ -858,7 +874,7 @@ class OfficialCarts:
                     and folder not in self.inst.op(lambda: _ci.load_record(root)):
                 return False, "%s wasn't installed from a shelf" % folder
             self.state = "removing"
-            self._gone = self._removal(root, folder)
+            self._gone = self.inst.removed(folder)
             return True, "queued"
         urls = self._indexes()
         if action == "check" and doc.get("index") is None:
@@ -1174,13 +1190,6 @@ class OfficialCarts:
         self.inst.op(lambda: moy_seed.unremove(root, [folder]))
         self.inst.rescan(job.path)
         return self._end(None)
-
-    def _removal(self, root, folder):
-        import moy_seed
-        self.inst.op(lambda: moy_seed.note_removed(root, folder))
-        yield
-        yield from _ci.stepped(self.inst.op, _ci.remove_steps(root, folder))
-        self.inst.rescan(folder)
 
     def _release(self):
         if self._held:

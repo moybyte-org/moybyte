@@ -162,6 +162,7 @@
       {"py": "drop(at)", "hand": true},
       {"py": "pin(at, on)", "hand": true},
       {"py": "use(at, on)", "hand": true},
+      {"py": "stats()", "hand": true},
       {"py": "view(at)", "hand": true},
       {"py": "run(mpy, globals)", "hand": true},
       {"py": "xip(on=None)", "hand": true,

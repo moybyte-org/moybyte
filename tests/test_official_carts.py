@@ -384,6 +384,24 @@ def _drain(gen_):
         pass
 
 
+def test_a_console_s_get_carts_removal_is_pkg_s_and_drops_the_cart_s_code(
+        tmp_path, monkeypatch):
+    """The page's Remove on a console steps the shell's removal
+    (ShellInstall.removed: pkg.removed): the cart's code-area extents are
+    dropped with its folder, as `pkg remove` drops them."""
+    root, _seed, _shelf = _seeded(tmp_path)
+    forgot = []
+    monkeypatch.setattr(pkg._code, "forget", lambda cart: forgot.append(cart["path"]))
+    quest = "moybyte.coin_quest.moy"
+    oc = web_addon.OfficialCarts(OwnInst(root), OWN)
+    assert oc.request("remove", quest) == (True, "queued")
+    while oc.step(1000):
+        pass
+    assert oc.state == "done" and not os.path.exists(root + "/" + quest)
+    assert [p.rsplit("/", 1)[-1] for p in forgot] == [quest]
+    assert moy_carts.load_removed(root) == [quest]
+
+
 def test_a_removed_optional_cart_stays_removed_and_a_get_brings_it_back(
         tmp_path, keys, monkeypatch):
     root, seed, _shelf = _seeded(tmp_path)
@@ -631,6 +649,9 @@ class ZeroInst:
 
     def rescan(self, folder=None):
         self.rescans.append(folder)
+
+    def removed(self, folder):
+        return web_addon.removal(self, folder)
 
 
 def test_after_an_update_a_zero_brings_the_official_carts_it_holds_to_the_release(

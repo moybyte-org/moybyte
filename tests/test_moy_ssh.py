@@ -1042,6 +1042,30 @@ def test_the_client_signs_in_runs_a_shell_and_keeps_the_host_s_key(client, harne
     assert known.read_text().strip() == line
 
 
+SSH_TARGET = os.environ.get("MOYBYTE_SSH_TARGET", "")
+
+
+@pytest.mark.skipif(not SSH_TARGET, reason="MOYBYTE_SSH_TARGET not set ([-p PORT] USER@HOST, "
+                    "its password MOYBYTE_SSH_TARGET_PASSWORD)")
+def test_the_client_runs_a_shell_on_another_host(client):
+    """The client against a real host (an OpenSSH server, another board's
+    Dropbear): its shell answers two commands, and `exit` ends the session."""
+    words = SSH_TARGET.split()
+    port = words[words.index("-p") + 1] if "-p" in words else "22"
+    pw = os.environ.get("MOYBYTE_SSH_TARGET_PASSWORD", "")
+    ends = cli_log_of(client).count("CLI end ")
+    starts = cli_log_of(client).count("CLI start 0")
+    cli_send(client, "cli %s %s %s" % (port, pw, words[-1]))   # a failure never shows it
+    cli_until(lambda: cli_log_of(client).count("CLI start 0") > starts, "the client never started")
+    cli_send(client, "clisend echo moy$((40+2))moy")
+    cli_until(lambda: "moy42moy" in cli_out(client), "the remote shell never answered: %r"
+              % cli_out(client)[-400:], wait=30)
+    cli_send(client, "clisend echo again$((1+1))")
+    cli_until(lambda: "again2" in cli_out(client), "the second command got no answer")
+    cli_send(client, "clisend exit")
+    assert "status=0" in cli_ended(client, ends)
+
+
 def test_a_host_whose_key_changed_is_refused_before_the_password(client, harness):
     known = client["system"] / "known_hosts"
     # behind another host's line, so the message must name the right one

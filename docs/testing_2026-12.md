@@ -260,7 +260,9 @@ set.
 | desk idle drawn fps | consoles | exactly 0: an idle desk draws nothing, and every record on every board reads 0 (A4) | start probe, end probe |
 | desk idle gc collections, longest pause | consoles | 0 collections at idle (every record reads 0); the pause is reported | start and end probes |
 | desk idle loop ms | consoles | history band | start and end probes |
-| internal SRAM free, largest block, low-water; PSRAM free, largest; gc held and live after a collect | every board | history band at the start probe; drift band at the end (below) | start and end probes |
+| internal SRAM free, largest block, low-water; PSRAM free, largest, low-water; gc held and live after a collect | every board | history band at the start probe; drift band at the end (below) | start and end probes |
+| the code area (size, used, free, held, by kind), the Lua heap, the buffer registry | consoles (None where a board lacks the area or the meter) | history band, loose for the area (`perf_pass.CODE_BAND`) | start and end probes |
+| what one cart per runtime leaves behind, opened and closed `perf_pass.CYCLES` times: the heaps, the Lua heap, the registry, the code area | consoles, each runtime the board has (None where it lacks one) | `tools/perf_drift.py`'s CYCLE floors (a move past one fails, read twice), and the history band | `test_perf_memory_cycle` |
 | the roster's drawn fps and frame ms | consoles | history band | in the test that runs the cart. Star Catcher, Sakura Lua and Brick Siege Lua already run (`cart_runs_and_exits`, the front-run checks); Brick Siege and Letter Blitz get one launch each |
 | window drag fps and frame ms | windowed tier | history band | the drag test, which also holds `a_drag_touches_no_storage_and_rebuilds_no_cache` and the `wm` meters |
 | Jet Teapot uncapped fps and frame ms | `moy_wasm` | history band; it replaces `JET_*_FPS_FLOOR` | the one Jet run (S4) |
