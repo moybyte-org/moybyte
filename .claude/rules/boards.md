@@ -366,7 +366,13 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   high-speed hub is never reached. `p4_usb_hcd_buffer_flash.patch`
   (`moybyte_patch_p4_usb_hcd_buffer_flash`, the same two boards) moves the
   host controller's buffer fill and exec out of IRAM: their callers are flash
-  code, so the placement only held internal SRAM. Each is in `patches/`, and each
+  code, so the placement only held internal SRAM.
+  `p4_restart_idles_the_sdmmc_dma.patch` (`moybyte_patch_p4_restart_system`,
+  every P4) brings the SDMMC host's DMA to idle before a restart resets it:
+  a write burst cut there deadlocks the AXI interconnect's CPU port through
+  every CPU reset, and both of the host's slots, the TF card and the C6,
+  then fail. `native/moy_sd`'s boot check (THE AXI DEADLOCK) resets the chip
+  through the LP watchdog when it finds one. Each is in `patches/`, and each
   patcher is in `tools/esp32_build_lib.sh`. Status and numbers: #58, #202.
 - **A native module runs in U-mode on a P4, and the boot PMP layout and the
   vectors are the kernel's** (`native/moy_elf/moy_umode.h`): both P4 boards

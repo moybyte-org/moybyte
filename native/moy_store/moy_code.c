@@ -98,8 +98,6 @@ static uint32_t s_seq;                      // the highest seq seen, 0 before a 
 typedef struct {
     moy_kvol_raw_t raw;
     uint32_t lo, hi;                        // the area, bytes
-    const uint8_t *base;                    // offset `org` through the cache
-    uint32_t org;
 } area_t;
 
 // The lowest offset LittleFS may reach: the floor's start.
@@ -108,29 +106,19 @@ static uint32_t cap_of(const area_t *a) {
     return a->hi > floor ? a->hi - floor : 0u;
 }
 
-// The area past the store's LittleFS, or the "code" partition whole where
-// the table has one (moy_code.h, OR A PARTITION OF ITS OWN).
+// The area: the store's partition past its LittleFS.
 static bool area_of(area_t *a) {
     if (!moy_kvol_raw(&a->raw)) {
         return false;
     }
-    if (a->raw.area_blocks > 0u) {
-        a->lo = a->raw.blocks * MOY_CODE_SECTOR;
-        a->hi = a->lo + a->raw.area_blocks * MOY_CODE_SECTOR;
-        a->base = a->raw.area_map;
-        a->org = a->lo;
-        return a->base != NULL;
-    }
     a->lo = a->raw.lfs->block_count * MOY_CODE_SECTOR;
     a->hi = a->raw.blocks * MOY_CODE_SECTOR;
-    a->base = a->raw.map;
-    a->org = 0u;
     return a->lo < a->hi && a->hi <= a->raw.mapped;
 }
 
 // Where offset `at` of the area reads through the cache.
 static const uint8_t *at_map(const area_t *a, uint32_t at) {
-    return a->base + (at - a->org);
+    return a->raw.map + at;
 }
 
 bool moy_code_area(uint32_t *lo, uint32_t *hi) {
@@ -970,7 +958,7 @@ static bool held_python(const uint8_t *p, size_t n) {
     if (!area_of(&a) || !moy_code_mapped(p, n)) {
         return false;
     }
-    uint32_t off = (uint32_t)(p - a.base) + a.org;
+    uint32_t off = (uint32_t)(p - a.raw.map);
     for (int i = 0; i < MOY_CODE_HELD; i++) {
         uint32_t at = s_held[i];
         if (at == 0u || at < a.lo || at >= a.hi || off < at + MOY_CODE_PAYLOAD) {
@@ -1135,8 +1123,8 @@ const void *moy_code_exec(const void *code, size_t n) {
 
 uint32_t moy_code_size_blocks(lfs2_t *l) {
     area_t a;
-    if (!area_of(&a) || a.raw.lfs != l || a.raw.area_blocks > 0u) {
-        return l->block_count;              // an area of its own is not the store's
+    if (!area_of(&a) || a.raw.lfs != l) {
+        return l->block_count;
     }
     fit_t f = { .want = 0xffffffffu };
     fit(&a, &f);
@@ -1158,8 +1146,8 @@ static void drop_window(lfs2_t *l) {
 
 bool moy_code_room(lfs2_t *l) {
     area_t a;
-    if (!area_of(&a) || a.raw.lfs != l || a.raw.area_blocks > 0u) {
-        return false;                       // an area of its own never gives LittleFS room
+    if (!area_of(&a) || a.raw.lfs != l) {
+        return false;
     }
     uint32_t cap = cap_of(&a);
     if (a.lo >= cap) {

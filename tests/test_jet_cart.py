@@ -197,6 +197,23 @@ def test_the_carts_share_one_runtime():
         assert len(bodies) == 1, "%s differs between the Jet carts" % name
 
 
+def test_the_teapot_builds_a_native_module(tmp_path):
+    """THE NATIVE MODULE: the teapot's C++ links for an S3 against the SDK
+    alone (its adapter, its C library, libstdc++'s LIBSTDCXX), with nothing
+    left undefined; a cart with no native units has none."""
+    from tools import elf_cart, jet_cart
+    if not elf_cart.available("esp32s3"):
+        pytest.skip("no esp32s3 toolchain")
+    spec = jet_cart.cart_spec("teapot")
+    out = jet_cart.build_native(spec, "esp32s3", str(tmp_path / "main.esp32s3.elf"),
+                                signed=False)
+    with open(out, "rb") as f:
+        assert f.read(4) == b"\x7fELF"
+    with pytest.raises(jet_cart.BuildError):
+        jet_cart.build_native(jet_cart.cart_spec("esp88"), "esp32s3",
+                              str(tmp_path / "esp88.elf"), signed=False)
+
+
 def test_the_toolchain_is_the_tier_s(jet):
     """One wasi-sdk for the tier's compiled carts: the pin the other C cart's
     recipe builds with."""

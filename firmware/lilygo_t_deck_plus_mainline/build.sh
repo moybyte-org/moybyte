@@ -179,6 +179,9 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_p4_coredump_dram -- an ESP32-P4 linker patch: the
 # rev < v3 P4's high-SRAM data section. The S3's linker script has none.
 
+# DECLINED moybyte_patch_p4_restart_system -- an ESP32-P4 restart patch: the
+# P4's SDMMC host's DMA, which this chip's boards do not use.
+
 # DECLINED moybyte_patch_p4_heap_low_sram -- an ESP32-P4 heap patch: the
 # rev < v3 P4's low-SRAM heap priority. The S3 has no such region.
 

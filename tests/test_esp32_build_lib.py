@@ -2686,3 +2686,56 @@ def test_every_board_that_takes_the_ui_engine_stages_its_pages_and_lua_layer():
             for kept in ("uitree_pages.py", "uitree_lua.py"):
                 assert kept in keep, "%s's board.toml does not keep %s" % (name, kept)
     assert len(taking) >= 5, taking
+
+
+# -- the P4 restart patch -------------------------------------------------------
+
+RESTART_C = "components/esp_system/port/soc/esp32p4/system_internal.c"
+
+
+def _stock_restart_file(idf):
+    """system_internal.c as far as the patch reads it: each hunk's stock lines
+    (its context and what it takes out) at about the line it names."""
+    text = (ROOT / "patches" / "p4_restart_idles_the_sdmmc_dma.patch").read_text(encoding="utf-8")
+    lines = []
+    for hunk in text.split("\n@@ ")[1:]:
+        head, *body = hunk.split("\n")
+        start = int(head.split()[0].lstrip("-").split(",")[0])
+        lines += ["// filler"] * (start - 1 - len(lines))
+        lines += [b[1:] for b in body if b[:1] in (" ", "-")]
+    f = idf / RESTART_C
+    f.parent.mkdir(parents=True)
+    f.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return f
+
+
+def test_the_p4_restart_patch_idles_the_sdmmc_before_any_reset_and_is_idempotent(tmp_path):
+    """ESP-IDF's P4 restart resets the SDMMC host mid-transfer; a write burst
+    cut there deadlocks the AXI interconnect through every CPU reset after
+    (moybyte_patch_p4_restart_system says why). The idle must come before the
+    first module reset, and a warm tree is left as it is."""
+    f = _stock_restart_file(tmp_path)
+    r = sh("moybyte_patch_p4_restart_system", IDF_DIR=str(tmp_path), REPO_ROOT=str(ROOT))
+    assert r.returncode == 0, r.stderr
+    src = f.read_text(encoding="utf-8")
+    assert '#include "hal/sdmmc_ll.h"' in src
+    idle = src.index("sdmmc_ll_stop_dma(&SDMMC)")
+    assert idle < src.index("// Set Peripheral clk rst")
+    assert src.index("HP_SYSTEM_CPU_ICM_H2X_BRIDGE_BUSY") < src.index("// Set Peripheral clk rst")
+    r = sh("moybyte_patch_p4_restart_system", IDF_DIR=str(tmp_path), REPO_ROOT=str(ROOT))
+    assert r.returncode == 0 and r.stdout.strip() == ""
+    assert f.read_text(encoding="utf-8") == src
+
+
+def test_the_p4_boot_check_resets_the_chip_once_for_an_axi_deadlock():
+    """The floor under the restart patch (native/moy_sd, THE AXI DEADLOCK): a
+    boot that finds the interconnect's deadlock bit resets the chip through
+    the LP watchdog's RTC stage, and a boot that reset began does not again."""
+    src = (ROOT / "native" / "moy_sd" / "moy_sd.c").read_text(encoding="utf-8")
+    body = src[src.index("static void sd_axi_deadlock_check"):]
+    body = body[:body.index("\n}\n")]
+    assert "MOY_ICM_INT_RAW" in body and "MOY_ICM_DLOCK_BIT" in body
+    assert body.index("RESET_REASON_SYS_RWDT") < body.index("LP_WDT_CONFIG0_REG")
+    assert "MOY_RWDT_STG_RESET_RTC << LP_WDT_WDT_STG0_S" in body
+    assert "__attribute__((constructor))" in src[src.index("THE AXI DEADLOCK"):src.index(
+        "static void sd_axi_deadlock_check")]

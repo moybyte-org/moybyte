@@ -22,7 +22,6 @@ from moy_input import KEY_UP as _KEY_UP, KEY_DOWN as _KEY_DOWN, KEY_LEFT as _KEY
 from moy_input import KEY_PGUP as _KEY_PGUP, KEY_END as _KEY_END, PB_SECONDARY as _PB_SECONDARY
 from moy_input import KEY_F1 as _KEY_F1
 from moy_input import CONTACTS as _CONTACTS, C_PRIMARY as _C_PRIMARY, C_OUT as _C_OUT
-from editor_app import COMMIT_TABS, THEME_TABS
 from chrome import _ticks_ms, _ticks_us, _ticks_diff
 from input_policy import LONG_PRESS_MS
 import ui_draw as _ui_draw
@@ -30,6 +29,23 @@ import ui_draw as _ui_draw
 # the letters whose Ctrl chord the T-Deck's Mic makes inside text, and a board's Super anywhere
 _MIC_CTRL = tuple(ord(c) for c in "zyxcva")
 _SUPER_CTRL = tuple(ord(c) for c in "cvxzaf")
+
+
+def _edits_commit(ws):
+    """Whether the Editor has the input on a tab whose edits the journal
+    commits (editor_app's COMMIT_TABS, or its theme mode's): the Editor
+    module is loaded by then, so its import here is a lookup."""
+    if ws.wm.input_kind() != "menu":
+        return False
+    from editor_app import COMMIT_TABS, THEME_TABS
+    tab = _editor_tab(ws)
+    return tab in COMMIT_TABS or tab in THEME_TABS
+
+
+def _editor_tab(ws):
+    """The Editor's tab, None while there is no Editor."""
+    ed = ws.built("editor_app")
+    return ed.tab if ed is not None else None
 
 
 # How long the console's key is held to open the task manager, ms.
@@ -215,16 +231,12 @@ class InputRouter:
         # tabs re-arm from handle_pointer -- paint/map/scene/music are drawn at
         # rather than typed at, and a debounce they could not arm would fire
         # mid-stroke.
-        if ((i.last_key or pressed)
-                and (ws.editor_app.tab in COMMIT_TABS or ws.editor_app.tab in THEME_TABS)
-                and ws.wm.input_kind() == "menu"):
+        if (i.last_key or pressed) and _edits_commit(ws):
             ws.history.edit_ms = _ticks_ms()
         # Ctrl+Z and Ctrl+Y are the bar's UNDO and REDO on every Editor tab:
         # its own steps, then the journal's (`history_router`).
         k = i.typed
-        if ((k == 0x1A or k == 0x19) and ws.wm.input_kind() == "menu"
-                and (ws.editor_app.tab in COMMIT_TABS or ws.editor_app.tab in THEME_TABS)
-                and ws.modal_layer() is None):
+        if (k == 0x1A or k == 0x19) and _edits_commit(ws) and ws.modal_layer() is None:
             if k == 0x1A:
                 ws.history.undo()
             else:
@@ -490,9 +502,7 @@ class InputRouter:
         # tab's) so it can never be left stale True by a gesture that ended
         # somewhere else; the router refuses to commit under it.
         ws.history.pointer_down = p.down
-        if (click or p.down) and (ws.editor_app.tab in COMMIT_TABS
-                                  or ws.editor_app.tab in THEME_TABS) \
-                and ws.wm.input_kind() == "menu":
+        if (click or p.down) and _edits_commit(ws):
             ws.history.edit_ms = _ticks_ms()
         # THE APP BAR CONTRACT, input half (docs/app_api_v1.md): a tap in a
         # REGISTERED app's bar band belongs to the bar, and the router routes it
@@ -596,7 +606,7 @@ class InputRouter:
             return False
         # Shift held extends the selection, as SELECT mode does.
         select = True if getattr(ws.input, "mods", 0) & _SHIFT else None
-        view = ws.editor_app.tab
+        view = _editor_tab(ws)
         if (ws.wm.input_kind() == "menu" and view in ("code", "theme_config")
                 and ws.editor is not None):
             cl = ws.code_layer if view == "code" else ws.theme_config_layer
@@ -1073,7 +1083,7 @@ class InputRouter:
                 or ws.sysmenu.open or ws.wm.popover_takes_keys() or ws.bar_layer.focus is not None:
             return None
         desk = ws.built_editor_desk
-        if (ws.wm.input_kind() == "menu" and ws.editor_app.tab in ("code", "theme_config")
+        if (ws.wm.input_kind() == "menu" and _editor_tab(ws) in ("code", "theme_config")
                 and ws.editor is not None and (desk is None or desk.caret_keys())):
             return ws.editor
         return self.focused_cart_editor()

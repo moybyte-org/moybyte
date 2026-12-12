@@ -44,7 +44,7 @@ CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
 CONFIG_BOOTLOADER_CACHE_32BIT_ADDR_QUAD_FLASH=y
 
 # Custom partition table: one 8.5 MiB app slot, the installer in factory, the
-# coredump and pmem partitions, the code area's own partition + auto-vfs tail
+# coredump and pmem partitions, the auto-vfs tail (the code area its own tail)
 # (#111); the CSV lives in boards/MOYBYTE_P4/ and build.sh copies it into
 # ports/esp32/ (the filename resolves project-relative). The table sits at
 # 0x10000, past the bootloader's room (the CSV says why the layout is as it is).
