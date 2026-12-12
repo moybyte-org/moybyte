@@ -273,7 +273,7 @@ class Spine:
             return None
         if isinstance(caller, str):
             return caller                  # already a kind (`_return_to_runner`)
-        if caller is ws.editor_app:
+        if caller is ws.built("editor_app"):
             return EDITOR
         kind = getattr(caller, "id", None)
         if isinstance(kind, str) and 0 < len(kind.encode()) <= 15:

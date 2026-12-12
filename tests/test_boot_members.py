@@ -55,3 +55,19 @@ def test_the_task_manager_registers_as_it_is_built(tmp_path):
     assert ws.wm.top_is("tasks")
     ws.close_tasks()
     assert not ws.wm.top_is("tasks")
+
+
+def test_a_run_and_a_settings_visit_build_none_of_them(tmp_path):
+    ws = build_workstation(str(tmp_path / "carts"))
+    for _ in range(5):
+        ws.frame(1 / 30)
+    assert ws.home.launch_named("Star Catcher")
+    for _ in range(10):
+        ws.frame(1 / 30)
+    ws.home.go_home()
+    ws.open_settings()
+    for _ in range(5):
+        ws.frame(1 / 30)
+    ws.home.go_home()
+    ws.frame(1 / 30)
+    assert [a for a in LAZY if ws.built(a) is not None] == []

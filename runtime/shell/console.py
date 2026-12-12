@@ -2855,7 +2855,9 @@ class Workstation:
         self.run.fat_cart = cart
         self.cart = cart
         self.run.project.config = dict(self.cart["cfg"])
-        self.cards_layer.reset()      # no file list or dialog carried to the new cart
+        cards = self._cards_layer
+        if cards is not None:
+            cards.reset()             # no file list or dialog carried to the new cart
         self.editor = None
         self.code_file = None         # a new cart opens on ITS main file, never on
                                       # the name the last one was left showing
