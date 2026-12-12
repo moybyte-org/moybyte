@@ -277,7 +277,7 @@ def _update(d, v):
             d[k] = x
 
 
-def _whole(at, ct):
+def _whole(at, ct, lean=False):
     """The cart's dict, as modmoy_store.c's load_one builds it."""
     d = _entry(at, ct.e)
     del d["icon_rows"]
@@ -292,7 +292,8 @@ def _whole(at, ct):
     d["mpy_flags"] = int(ct.mpy_flags)
     d["src_before"] = _files_of(ct.before, ct.before_n)
     d["src_after"] = _files_of(ct.after, ct.after_n)
-    d["sprites"] = _str(ct.sprites, ct.sprites_n) if ct.sprites else None
+    if not lean:
+        d["sprites"] = _str(ct.sprites, ct.sprites_n) if ct.sprites else None
     d["sounds"] = _span(ct.sounds)
     d["map"] = _str(ct.map, ct.map_n) if ct.map else None
     d["blocks"] = _span(ct.blocks)
@@ -555,9 +556,10 @@ def binding():
             _raise(rc)
         return out[0] if out else None
 
-    def load(path):
+    def load(path, lean=False):
         p = os.fspath(path)
-        rc, out = _walk_cat(_lib().moy_cat_load, _path(p), lambda ct: _whole(p, ct), _LOADFN)
+        rc, out = _walk_cat(_lib().moy_cat_load, _path(p), lambda ct: _whole(p, ct, lean),
+                            _LOADFN)
         if rc and rc != _NONE:
             _raise(rc)
         return out[0] if out else None

@@ -150,10 +150,10 @@ def launched(tmp_path_factory, once):
 
 
 # What each launch may allocate, in bytes: what it allocates today (#81),
-# rounded up. Brick Siege Lua's is its sheet's decode (`_fill_hex_grid`, about
-# 150 KB) and the cart's files read in (`rehydrate`); a compiled cart's its
+# rounded up. Brick Siege Lua's is the cart's files read in (`rehydrate`,
+# main.lua's text the most of it) and its run's begin; a compiled cart's its
 # run's begin; a Lua app's its namespace and its run's begin.
-CEILING = {"Brick Siege Lua": 240 << 10, "Mesh Probe": 28 << 10, "Frame Probe": 36 << 10}
+CEILING = {"Brick Siege Lua": 60 << 10, "Mesh Probe": 28 << 10, "Frame Probe": 36 << 10}
 
 
 @pytest.mark.parametrize("title", sorted(CEILING))

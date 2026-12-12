@@ -425,8 +425,9 @@ static const void *chunk_image(uint32_t at)
 //           snap, audio_q, pmem_bytes, cfg, flags, vm, app, rom)
 //
 // `sheet_pix` is the caller's sheet, None for none, or SHEET_OWN: a blank
-// sheet of the run's own, out of the caller's heap, which the caller's
-// replaces once it has one (sheet_adopt).
+// sheet of the run's own, out of the caller's heap, which sheet_file fills
+// from the cart's file and the caller's replaces once it has one
+// (sheet_adopt).
 // Builds the console and opens the VM with libmoy's verb table -- and STOPS.
 // `app` is the app's run, moy_app's `run()` (moycore_app_run), whose role
 // names the Lua state opens, or None for a run with none. `rom` is None or the
@@ -1346,6 +1347,19 @@ static mp_obj_t mod_sheet_adopt(mp_obj_t h_obj, mp_obj_t pix_obj)
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_sheet_adopt_obj, mod_sheet_adopt);
 
+// sheet_file(h, path) -> bool: run `h`'s own sheet (run_begin's SHEET_OWN)
+// decoded from the cart's .moygfx file at `path` (moycore_files_sheet), so
+// neither the text nor the pixels pass through the Python heap; False for a
+// run with no sheet of its own or a file that does not read.
+static mp_obj_t mod_sheet_file(mp_obj_t h_obj, mp_obj_t path)
+{
+    moycore_run *r = moycore_run_of((uint32_t)mp_obj_get_int(h_obj));
+    if (r == NULL || r->c.sheet_own == NULL) return mp_const_false;
+    return mp_obj_new_bool(moycore_files_sheet(mp_obj_str_get_str(path), r->c.sheet_own,
+                                               (size_t)MOY_SHEET_W * MOY_SHEET_H) >= 0);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_sheet_file_obj, mod_sheet_file);
+
 // heap(h) -- run `h`'s Lua heap in bytes, Lua's own count; None for no run
 // or one with no VM.
 static mp_obj_t mod_heap(mp_obj_t h_obj)
@@ -1525,6 +1539,7 @@ static const mp_rom_map_elem_t moycore_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_runs),        MP_ROM_PTR(&mod_runs_obj) },
     { MP_ROM_QSTR(MP_QSTR_heap),        MP_ROM_PTR(&mod_heap_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_adopt), MP_ROM_PTR(&mod_sheet_adopt_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sheet_file),  MP_ROM_PTR(&mod_sheet_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_SHEET_OWN),   MP_ROM_INT(1) },
     { MP_ROM_QSTR(MP_QSTR_svc_start),   MP_ROM_PTR(&modmoycore_svc_start_obj) },
     { MP_ROM_QSTR(MP_QSTR_svc_stop),    MP_ROM_PTR(&modmoycore_svc_stop_obj) },
