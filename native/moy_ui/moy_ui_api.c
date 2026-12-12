@@ -3316,7 +3316,7 @@ static void floor_open(moy_ui_ctx_t *c, const moy_ui_keep_t *k, moy_ui_box_t ct,
     }
     c->fl.p0 = k->s0;
     c->fl.pn = k->sn;
-    if (o == NULL || !o->has_gen || !(k->kd & MOY_UI_KD_GEN) || o->gen != k->gen
+    if (c->fl.unlike || o == NULL || !o->has_gen || !(k->kd & MOY_UI_KD_GEN) || o->gen != k->gen
         || ct.x != r.x || ct.y != r.y || ct.w != r.w || ct.h != r.h
         || scroll - k->drawn != -dy || c->fl.p0 + c->fl.pn > c->n_prev) {
         c->fl.unlike = 1;
@@ -4411,6 +4411,14 @@ void moy_ui_api_hints(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const uint8_t *it
     }
     if (c->n_nest == 0) {
         c->hint_band = b;
+    }
+    if (mua_armed(c) && c->fl.stage == 0 && mua_rc_meets(mua_rc_of(b), mua_rc_of(c->sh.r))) {
+        // a band that takes rows of R before R opens (a placed page's, back
+        // with its focus's hints): the page under it is not the one planned,
+        // so R draws whole, and the band's part of it is the floor's from here
+        mua_floor_add(c, mua_rc_of(b), 1);
+        c->fl.early = 1;
+        c->fl.unlike = 1;
     }
     moy_ui_span_t st = o != NULL ? o->hint : (moy_ui_span_t){NULL, 0};
     int lead = moy_ui_hints_status(s, b, st, c->fs, mua_ground_of(c), 0);

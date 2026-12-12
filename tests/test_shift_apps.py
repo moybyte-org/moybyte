@@ -645,6 +645,33 @@ def test_an_editor_tabs_key_steps_draw_rows_byte_for_byte(tmp_path, app, bufs):
             app, p.share(), p.kinds)
 
 
+# Pages whose tabs Q and E step (`InputPolicy.tab_step`), as Pair sets each up.
+TAB_PAGES = ("handbook", "appearance", "jukebox", "settings", "editor cards Coin Quest")
+
+
+@pytest.mark.parametrize("bufs", (1, 2, 3))
+@pytest.mark.parametrize("app", TAB_PAGES)
+def test_a_tab_stepped_by_its_key_draws_as_a_whole_repaint(tmp_path, app, bufs):
+    """E twice and Q once, typed alone, each frame after held to a whole
+    repaint's bytes. The Handbook's part tab hands focus to the new part's
+    rows a frame after the switch, so its hints band leaves and comes back:
+    the band that comes back takes the foot of the page the frame's plan
+    kept, before that page opens (moy_ui_api_hints). The Handbook's page
+    carries a gen here, as a placed page's with one (Settings' rows) does."""
+    p = Pair(tmp_path, app, bufs)
+    if app == "handbook":
+        for ws in (p.a, p.b):
+            ws.app("handbook").engine._gen_on = True
+    for key in (0x65, 0x65, 0x71):
+        p.both("type_char", key)
+        p.frame()
+        p.frame(idle=True)
+        for _ in range(4):
+            p.frame()
+    p.keys("down", 2)
+    p.settle()
+
+
 def _badges():
     """Six games of seven badges each, found, under way and locked: a page
     of cards taller than the glass."""
