@@ -1,3 +1,16 @@
+# Map (grep -n a name to jump there):
+#   CartManager                  the shelf's roster, `ws.carts`
+#   CartManager.rescan           the roster read again from the store's catalogue
+#   CartManager.slim             a cart down to its catalogue entry
+#   CartManager.rehydrate        a slim cart's payloads read back for a run
+#   CartManager.reload           a cart read whole for the Editor
+#   CartManager.new              a new cart from a template
+#   CartManager.dup              a cart copied under a new name
+#   CartManager.delete           a cart taken off the shelf and the store
+#   CartManager.toggle_favorite  a cart starred or unstarred
+#   CartManager.note_recent      a launch noted in the recent and plays rows
+#   CartManager.plays            the plays row's records
+#   today_ymd                    the date a play is noted under
 """The shelf's ROSTER (#209 landing C) -- `Workstation.carts`.
 
 The scanned cart list and everything that changes it: the store-writing verbs
@@ -131,10 +144,13 @@ class CartManager:
         self._fav_text = None
         self._fav_gen = -1
         self._fav_paths = ()
-        # The play records as `plays` last decoded them, the same way.
-        self._plays_text = None
-        self._plays_gen = -1
+        # The play records as `plays` last decoded them, the row's stamp
+        # (`stamp`) when it did, and the row's text as `_note_play` writes it
+        # (`_plays_buf`): another row's write reads nothing, and a run edits
+        # its one record in place.
+        self._plays_stamp = -1
         self._plays = {}
+        self._plays_buf = None
         # The recents (`desk_mru`), the same way.
         self._mru_text = None
         self._mru_gen = -1
@@ -525,9 +541,10 @@ class CartManager:
             del mru[self._MRU_CAP:]
             self._mru_text = json.dumps(mru)
             rows.set_text("desk_mru", self._mru_text, persist=False)
-        # Both caches hold what the writes left, so the next launch reads
-        # neither row while nothing else writes the rows.
-        self._mru_gen = self._plays_gen = rows.gen()
+        # The recents' cache holds what its write left (the plays' its
+        # stamp), so the next launch reads neither row while nothing else
+        # writes them.
+        self._mru_gen = rows.gen()
 
     def _mru_rows(self):
         """The `desk_mru` paths, newest first: the list `note_recent` keeps
@@ -554,23 +571,22 @@ class CartManager:
             print("Moybyte recent save failed:", exc)
 
     def _plays_rows(self):
-        """{path: (count, day)} of the well-formed play records."""
+        """{path: (count, day)} of the well-formed play records, decoded
+        again only when the row was written since (its `stamp`)."""
         rows = self.ws.system
-        g = rows.gen()
-        if g == self._plays_gen:
+        st = rows.stamp("plays")
+        if st == self._plays_stamp:
             return self._plays
-        self._plays_gen = g
-        text = rows.text("plays")
-        if text != self._plays_text:
-            self._plays_text = text
-            got = rows.get("plays", None)
-            out = {}
-            if isinstance(got, dict):
-                for path, rec in got.items():
-                    rec = _play_rec(rec)
-                    if rec is not None:
-                        out[path] = rec
-            self._plays = out
+        self._plays_stamp = st
+        got = rows.get("plays", None)
+        out = {}
+        if isinstance(got, dict):
+            for path, rec in got.items():
+                rec = _play_rec(rec)
+                if rec is not None:
+                    out[path] = rec
+        self._plays = out
+        self._plays_buf = None
         return self._plays
 
     def plays(self, cart):
@@ -591,16 +607,26 @@ class CartManager:
         day = today_ymd(self.ws)
         if not day and old is not None:
             day = old[1]
-        # the records in place, and what they now read as kept beside them,
-        # so the next launch's read finds its own write and parses nothing
-        recs.pop(path, None)
+        # The records in place, and the row's text edited as they are: a
+        # record out, one in at the end, as json.dumps writes them in their
+        # order. The text is encoded whole once, after a decode; a launch
+        # after that allocates its one record's bytes, not the row's.
+        buf = self._plays_buf
+        if buf is None:
+            buf = self._plays_buf = bytearray(json.dumps(recs).encode())
+        k = json.dumps(path).encode()
+        if recs.pop(path, None) is not None:
+            _cut_member(buf, k)
         while len(recs) >= self._PLAYS_CAP:
-            del recs[min(recs, key=lambda p: recs[p][1])]
-        recs[path] = ((old[0] if old is not None else 0) + 1, day)
+            gone = min(recs, key=lambda p: recs[p][1])
+            del recs[gone]
+            _cut_member(buf, json.dumps(gone).encode())
+        rec = recs[path] = ((old[0] if old is not None else 0) + 1, day)
+        buf[len(buf) - 1:] = (b", %s: [%d, %d]}" if len(buf) > 2 else b"%s: [%d, %d]}") % (
+            k, rec[0], rec[1])
         rows = self.ws.system
-        self._plays_text = json.dumps(recs)
-        rows.set_text("plays", self._plays_text, persist=False)
-        self._plays_gen = rows.gen()
+        rows.set_text("plays", buf, persist=False)
+        self._plays_stamp = rows.stamp("plays")
 
     def recent(self):
         """The desk_mru path list resolved back to live cart dicts (newest first),
@@ -614,6 +640,26 @@ class CartManager:
             if c is not None:
                 out.append(c)
         return out
+
+
+def _cut_member(buf, k):
+    """Take the member keyed `k` (its key as json.dumps writes it, encoded)
+    out of `buf`, a JSON object's text as json.dumps writes it whose values
+    are arrays of numbers (`plays`), with the separator before it, or after
+    it where it is the first. A key starts after `{` or `, ` and ends at
+    `:`; a match inside another key starts at an escaped quote."""
+    n = len(k)
+    s = buf.find(k)
+    while s > 0 and (buf[s - 1] not in (0x7B, 0x20) or buf[s + n] != 0x3A):
+        s = buf.find(k, s + 1)
+    if s <= 0:
+        return
+    e = buf.find(b"]", s + n) + 1
+    if buf[s - 1] == 0x20:
+        s -= 2                          # ", " before it
+    elif buf[e] == 0x2C:
+        e += 2                          # the first: ", " after it
+    buf[s:e] = b""
 
 
 def _play_rec(rec):

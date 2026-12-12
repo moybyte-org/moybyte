@@ -360,6 +360,8 @@ struct uit {
     uint8_t editing;            // the focused stop is a field whose edit is open (moy_ui_api_typing)
     char focus_key[UIT_ID_MAX + 1];
     char lost[UIT_ID_MAX + 1];      // the focus key a frame drew no stop for and owed the next for
+    uint8_t passing;            // the last frame's stop lost focus to one it drew none of (`lost`)
+    uit_buf_t band_last;        // the hints a placed page's band named the last frame
     // events and trace
     uit_ev_t *evs;
     int nevs, cevs, evat;

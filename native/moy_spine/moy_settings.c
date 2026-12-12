@@ -16,6 +16,7 @@ typedef struct {
     char *buf;              // key_len bytes of key, then json_len of text
     uint32_t key_len;
     uint32_t json_len;
+    uint32_t gen;           // the store's gen its last write reached (moy_settings_stamp)
 } row_t;
 
 struct moy_settings {
@@ -165,6 +166,7 @@ static int put_row(moy_settings_t *s, char *buf, uint32_t key_len,
     s->rows[at].buf = buf;
     s->rows[at].key_len = key_len;
     s->rows[at].json_len = json_len;
+    s->rows[at].gen = s->gen + 1u;
     return MOY_SETTINGS_OK;
 }
 
@@ -216,6 +218,9 @@ static int settings_load(moy_settings_t *s, const char *text, size_t len,
     s->cap = tmp.cap;
     s->dirty = 0u;
     s->gen++;
+    for (uint32_t i = 0; i < s->count; i++) {
+        s->rows[i].gen = s->gen;
+    }
     *rows = s->count;
     return MOY_SETTINGS_OK;
 }
@@ -271,6 +276,14 @@ static int settings_delete(moy_settings_t *s, const char *key, size_t key_len) {
 
 uint32_t moy_settings_gen(const moy_settings_t *s) {
     return s->gen;
+}
+
+uint32_t moy_settings_stamp(const moy_settings_t *s, const char *key, size_t key_len) {
+    moy_settings_lock();
+    int at = find_row(s, key, key_len);
+    uint32_t g = at < 0 ? 0u : s->rows[at].gen;
+    moy_settings_unlock();
+    return g;
 }
 
 uint32_t moy_settings_dirty(const moy_settings_t *s) {
@@ -412,6 +425,9 @@ static int settings_load_file(moy_settings_t *s, const char *text, size_t len,
     s->cap = tmp.cap;
     s->dirty = 0u;
     s->gen++;
+    for (uint32_t i = 0; i < s->count; i++) {
+        s->rows[i].gen = s->gen;
+    }
     *rows = s->count;
     if (passed != NULL) {
         *passed = bad;

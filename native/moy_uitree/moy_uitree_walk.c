@@ -7368,10 +7368,13 @@ static void placed_popover(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, in
     moy_ui_api_popover(c, s, span_of("", 0), 0, NULL);
 }
 
-// A placed page's band hints (`uitree_editor.Engine._hints`): a dialog's; none over a note; under
-// a popover or a closer row, the arrows' walk of its list, what Enter does on the focused stop
-// (and Shift+Enter in a field) and what Back closes; else none while nothing or a text editor
-// holds focus (a text surface keeps its keys), the focused stop's otherwise.
+// A placed page's band hints: a dialog's; none over a note; under a popover or a closer row, the
+// arrows' walk of its list, what Enter does on the focused stop (and Shift+Enter in a field) and
+// what Back closes; else none while nothing or a text editor holds focus (a text surface keeps
+// its keys), the focused stop's otherwise. A focus in passage (its stop gone from the last frame,
+// the page's begin passing it on to a stop of its own: a tab stepped to rows a frame later)
+// keeps the band the last frame drew, hints and all, so the page does not grow by the band for
+// that one frame.
 static void placed_hints(uit_t *e, uit_buf_t *b, int pages)
 {
     b->n = 0;
@@ -7386,6 +7389,8 @@ static void placed_hints(uit_t *e, uit_buf_t *b, int pages)
     if (closer < 0) {
         if (e->has_focused && e->focused.kind != UIT_TEXT_EDITOR)
             hints(e, b, pages);
+        else if (e->passing && e->band_last.n)
+            uit_buf_put(b, e->band_last.p, e->band_last.n - 1);
         return;
     }
     if (pop >= 0)
@@ -7627,6 +7632,8 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     int pages = (flags >> 8) & 0xff;
     uit_id_t last = e->focused;             // the last frame's focus
     int had_last = e->has_focused;
+    if (c->elsewhere)
+        e->passing = 0;                     // the keys went to another surface, not a stop of this page
     // the page
     moy_ui_over_t o;
     moy_ui_over_none(&o);
@@ -7650,11 +7657,15 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
         e->gv += (uint32_t)(input + 1) * 40503u;
     if (e->placed && (flags & UIT_F_BAND)) {
         // a placed page's hints band takes the page's foot only while its focus has hints (a
-        // focus the last frame landed on): the page's layout moves with it, so its gen does
+        // focus the last frame landed on): the page's layout moves with it, and its pixels with
+        // what it names, so its gen does
         uit_buf_t band = {0};
         placed_hints(e, &band, pages ? pages : 1);
+        uint32_t h = 2166136261u;
+        for (uint32_t i = 0; i < band.n; i++)
+            h = (h ^ (uint8_t)band.p[i]) * 16777619u;
         if (band.n)
-            e->gv += 2654435761u;
+            e->gv += 2654435761u + h;
         uit_buf_free(&band);
     }
     e->page_gen = -1;
@@ -7859,7 +7870,7 @@ ids:;
     e->page_tabs = e->page_tabs_now;
     e->page_tabs_gen = e->gen;
     // after: what holds focus, and whether the band named another node's verbs
-    int had = e->has_focused, was_editing = e->editing;
+    int had = e->has_focused, was_editing = e->editing, was_passing = e->passing;
     uit_id_t was = e->focused;
     focus_after(e, c, moved, ahead, had_last ? &last : NULL);
     edit_sync(e, c);
@@ -7873,11 +7884,17 @@ ids:;
         snprintf(e->lost, sizeof e->lost, "%s", e->focus_key);
     } else
         e->lost[0] = 0;
+    e->passing = (uint8_t)(had && !e->has_focused && e->lost[0]);
+    if (e->placed) {
+        e->band_last.n = 0;
+        if (hb.n)
+            uit_buf_put(&e->band_last, hb.p, hb.n - 1);
+    }
     // the hints a moved focus names, which its band shows: a page with no band, drawn while
     // the keys are another surface's (no stop holds focus there and no strip shows its hints),
     // owes no frame for them
     if ((!c->elsewhere || (flags & UIT_F_BAND)) &&
-        (had != e->has_focused || was_editing != e->editing ||
+        (had != e->has_focused || was_editing != e->editing || was_passing != e->passing ||
          (had && (was.node != e->focused.node || was.gen != e->focused.gen)))) {
         uit_buf_t hb2 = {0};
         if (e->placed)

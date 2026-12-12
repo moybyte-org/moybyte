@@ -346,13 +346,16 @@ def test_a_random_walk_agrees_with_the_python_twin(name):
             agree(both(returns, "back"), (step, "back"))
         else:                                            # the settings rows
             op = rnd.choice(("set", "set", "set_text", "set_text", "get", "text",
-                             "delete", "load", "adopt", "flush", "land"))
+                             "delete", "load", "adopt", "flush", "land", "stamp"))
             key = rnd.choice(KEYS)
             persist = rnd.random() < 0.7
             if op == "set":
                 got = both(sets, "set", key, rnd.choice(PYVALUES), persist)
             elif op == "set_text":
-                got = both(sets, "set_text", key, rnd.choice(VALUES), persist)
+                v = rnd.choice(VALUES)
+                if isinstance(v, str) and rnd.random() < 0.3:
+                    v = bytearray(v.encode())       # its UTF-8 bytes, as a caller edits them
+                got = both(sets, "set_text", key, v, persist)
             elif op == "get":
                 got = both(sets, "get", key, rnd.choice([None, 0, "d"]))
             elif op == "delete":

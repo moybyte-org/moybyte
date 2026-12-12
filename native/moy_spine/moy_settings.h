@@ -109,6 +109,10 @@ uint32_t moy_settings_dirty(const moy_settings_t *s);
 // clean or not, wrapping: a reader keyed on what the rows hold compares
 // this, not the rows' text.
 uint32_t moy_settings_gen(const moy_settings_t *s);
+// The gen its key's row was last written at (a set, or the load that read it),
+// or 0 for no row: a reader keyed on one row compares this, and another row's
+// write leaves it. Takes the settings lock.
+uint32_t moy_settings_stamp(const moy_settings_t *s, const char *key, size_t key_len);
 void moy_settings_clean(moy_settings_t *s);
 
 uint32_t moy_settings_count(const moy_settings_t *s);

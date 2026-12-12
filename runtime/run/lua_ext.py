@@ -100,6 +100,41 @@ def uitree_chunks(cart, pre):
 
 
 _LAYOUT_DEFS = ("function _layout(", "_layout = function", "_layout=function")
+# The same, each as it starts a line of a script read as bytes (`_file_defines`).
+_LAYOUT_LINES = (b"\nfunction _layout(", b"\n_layout = function", b"\n_layout=function")
+_LAYOUT_KEEP = max(len(d) for d in _LAYOUT_LINES) - 1
+_LAYOUT_PIECE = 256
+
+
+def _file_defines(path):
+    """Whether the script at `path` defines `_layout` at the start of a
+    line, read a piece at a time into one buffer no larger than the file
+    -- a script a lean load left in its folder (moy_carts.load), whose
+    text the run reads as it parses and no launch holds. Each piece keeps
+    the last bytes of the one before, so a definition across two reads is
+    found. False where the file does not read."""
+    keep = _LAYOUT_KEEP
+    try:
+        with open(path, "rb") as f:
+            size = f.seek(0, 2)
+            f.seek(0)
+            buf = bytearray(keep + min(size, _LAYOUT_PIECE))
+            into = memoryview(buf)[keep:]
+            buf[keep - 1] = 10      # the file's start is a line's
+            at = keep - 1
+            while True:
+                k = f.readinto(into)
+                if not k:
+                    return False
+                end = keep + k
+                for d in _LAYOUT_LINES:
+                    if buf.find(d, at, end) >= 0:
+                        return True
+                for i in range(keep):   # the piece's tail, ahead of the next
+                    buf[i] = buf[end - keep + i]
+                at = 0
+    except OSError:
+        return False
 
 
 def wants_layout(cart):
@@ -110,7 +145,8 @@ def wants_layout(cart):
     canvas is chosen before the VM opens; the run then calls `_layout` only
     where the global is a function, as it finds `_init` (moycore's
     `load`). The UI tree layer defines one, so a cart that declares it is
-    responsive."""
+    responsive. A script the load left in its folder (its text None) is
+    probed there, never read whole (`_file_defines`)."""
     if UITREE_EXT in (cart.get("extensions") or ()):
         return True
     main = cart.get("main") or "main.lua"
@@ -119,13 +155,9 @@ def wants_layout(cart):
     texts += cart.get("src_after") or ()
     for name, text in texts:
         if text is None and cart.get("path"):
-            # a script whose signed chunk the load took in its text's place
-            # (runtime/carts/lua_code.py): its text, read for the probe alone
-            try:
-                with open(cart["path"] + "/" + name) as f:
-                    text = f.read()
-            except OSError:
-                continue
+            if _file_defines(cart["path"] + "/" + name):
+                return True
+            continue
         if not isinstance(text, str):
             continue
         for d in _LAYOUT_DEFS:

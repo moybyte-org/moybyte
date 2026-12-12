@@ -645,6 +645,43 @@ def test_an_editor_tabs_key_steps_draw_rows_byte_for_byte(tmp_path, app, bufs):
             app, p.share(), p.kinds)
 
 
+# Pages whose tabs Q and E step (`InputPolicy.tab_step`), as Pair sets each up.
+TAB_PAGES = ("handbook", "appearance", "jukebox", "settings", "editor cards Coin Quest")
+
+
+@pytest.mark.parametrize("bufs", (1, 2, 3))
+@pytest.mark.parametrize("app", TAB_PAGES)
+def test_a_tab_stepped_by_its_key_draws_as_a_whole_repaint(tmp_path, app, bufs):
+    """E twice and Q once, typed alone, each frame after held to a whole
+    repaint's bytes. The Handbook's part tab hands focus to the new part's
+    rows a frame after the switch; the hints band stays through that frame
+    (a focus in passage keeps it, moy_uitree_walk.c's placed_hints), so on
+    a page with a band every painted frame of the step draws it where it
+    was. The Handbook's page carries a gen here, as a placed page's with
+    one (Settings' rows) does."""
+    p = Pair(tmp_path, app, bufs)
+    if app == "handbook":
+        for ws in (p.a, p.b):
+            ws.app("handbook").engine._gen_on = True
+    eng = getattr(p.a.app(app.split()[0]), "engine", None) if app != "settings" else None
+    band = eng.band_rect() if eng is not None else None
+
+    def frame(idle=False):
+        p.frame(idle=idle)
+        if band is not None and p.a.painted:
+            assert eng.band_rect() == band, "frame %d drew the band at %r, not %r" % (
+                p.n, eng.band_rect(), band)
+
+    for key in (0x65, 0x65, 0x71):
+        p.both("type_char", key)
+        frame()
+        frame(idle=True)
+        for _ in range(4):
+            frame()
+    p.keys("down", 2)
+    p.settle()
+
+
 def _badges():
     """Six games of seven badges each, found, under way and locked: a page
     of cards taller than the glass."""

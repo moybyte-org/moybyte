@@ -25,6 +25,7 @@ already draw that -- but four things a whole-screen hash cannot see:
 
 import ast
 import pytest
+import json
 import os
 import inspect
 from pathlib import Path
@@ -840,3 +841,35 @@ def test_the_play_records_drop_the_one_played_longest_ago_past_the_cap(tmp_path)
     got = ws.system.get("plays")
     assert len(got) == cap and a["path"] in got and "p/0" not in got
     assert "p/1" in got
+
+
+def test_the_play_row_reads_as_json_dumps_of_its_records_in_their_order(tmp_path):
+    """A run edits its one record in the row's text (`_note_play`): out
+    where it stood, in at the end, the longest-ago record out past the cap.
+    The text stays what json.dumps writes of the records in that order,
+    across a write of another row and a write of this one from outside."""
+    ws = build_ws(tmp_path)
+    cap = ws.carts._PLAYS_CAP
+    a, b, c = _real(ws, 3)
+    ws.bar_layer.today = lambda: (2026, 10, 14)
+    want = {}
+
+    def play(cart, day):
+        ws.carts.note_recent(cart)
+        old = want.pop(cart["path"], [0, 0])
+        want[cart["path"]] = [old[0] + 1, day]
+        assert ws.system.text("plays") == json.dumps(want)
+
+    play(a, 20261014)
+    play(b, 20261014)
+    play(a, 20261014)                   # the first of two moves to the end
+    ws.system.set("other", 1)           # another row: the records stand
+    play(b, 20261014)                   # the last stays the last
+    play(c, 20261014)
+    ws.system.set("plays", {"p/%d" % i: [1, 20260101 + i] for i in range(cap)})
+    want = {"p/%d" % i: [1, 20260101 + i] for i in range(cap)}
+    del want["p/0"]                     # the longest ago goes for the new one
+    ws.carts.note_recent(a)
+    want[a["path"]] = [1, 20261014]
+    assert ws.system.text("plays") == json.dumps(want)
+    play(a, 20261014)
