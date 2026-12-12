@@ -833,6 +833,38 @@ def test_the_owners_line_is_the_lua_heap_and_the_registry():
     assert got["lua heap services"]["value"] == 4.0
 
 
+class _CycleBoard:
+    """A board at the idle desk whose cover cache holds `covers` bytes."""
+
+    def __init__(self, covers):
+        self.covers = covers
+
+    def cmd(self, word, wait_for=None, timeout=None):
+        return {"heapcaps": "HEAPCAPS psram=8388608/%d/2097152/1048576 "
+                            "sram=300000/100000/60000/50000 dma=- gc=1048576/524288/2"
+                            % (4194304 - (self.covers or 0)),
+                "owners": "OWNERS lua_sram=- lua_psram=- lua_svc=- buffers=%d covers=%s"
+                          % (102400 + (self.covers or 0), self.covers),
+                "code": "CODE -"}[word]
+
+
+def test_the_cycle_reads_the_cover_cache_as_free_psram():
+    """A cover cache refilled between the cycle's two reads moves neither
+    the buffers nor PSRAM outside the gc heap; with no `covers` figure the
+    reads are the lines' own."""
+    import perf_drift
+    import perf_pass as pp
+    reads = [pp.Stage(_CycleBoard(c), "tdeck", "/nonexistent",
+                      log=lambda s: None).memory() for c in (65536, 262144)]
+    assert reads[0]["psram buffers"]["value"] == 100.0
+    assert reads[0]["heap psram free"]["value"] == 4096.0
+    moves = perf_drift.cycle_moves(*reads)
+    assert moves["psram buffers"] == 0 and moves[perf_drift.PSRAM] == 0
+    bare = pp.Stage(_CycleBoard(None), "tdeck", "/nonexistent", log=lambda s: None).memory()
+    assert bare["psram buffers"]["value"] == 100.0
+    assert bare["heap psram free"]["value"] == 4096.0
+
+
 def test_the_heap_records_psram_largest_and_low():
     import perf_pass as pp
     got = pp.heap_metrics("HEAPCAPS psram=8388608/4194304/2097152/1048576 "
