@@ -65,11 +65,13 @@ one, `time.ticks_us()`.
   service_start()    start this app's own service (its manifest's
                      `"entries": {"service": file}`, docs/app_api_v1.md
                      section 7), from any process of the app: its pid where
-                     it runs, else 0 with its start asked, which the
-                     console runs at its next tick, never inside this call
+                     it runs (resumed where the rungs suspended it), else
+                     0 with its start asked, which the console runs at its
+                     next tick, never inside this call
   service_stop()     its stop asked, run at the next tick: 1 where it runs
                      or its start was asked, else 0
-  service_running()  its pid while it runs, else 0
+  service_running()  its pid while it runs and is served, else 0 (0
+                     while the rungs hold it suspended)
                      Each answers ABSENT (-8) where the app declares no
                      service; the last start or stop asked wins
   name()             the console's name, the one it answers to on the

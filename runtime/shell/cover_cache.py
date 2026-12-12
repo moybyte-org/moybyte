@@ -9,6 +9,7 @@
 #   CoverCache.invalidate      drop what a store rescan could change
 #   CoverCache.diet_release    drop the cover pipeline before a cart runs
 #   CoverCache.prefetch_tick   warm one cart's cover file
+#   CoverCache.held            the registry bytes the cache holds
 """The shelf's COVER + ICON pipeline (#209 landing C) -- `Workstation.covers`.
 
 A cart's cover is its `cover.png` (SPEC.md 3.6), read by runtime/carts/cover_png.py
@@ -878,6 +879,28 @@ class CoverCache:
             if job.src is data:
                 return
         _moybuf.free(data)
+
+    def held(self):
+        """The bytes this cache holds in the buffer registry (`moybuf`): its
+        pictures' pixels and the bakes kept on them, its cover files and the
+        decode scratch. A regenerable cache, bounded by its LRUs: the memory
+        cycle (tools/perf_pass.py) reads the registry less it."""
+        seen = []
+        n = self._src_bytes
+        if self._buf is not None:
+            n += len(self._buf)
+        for img in self._cache.values():
+            for name in ("pix", "_rgb_i"):
+                b = getattr(img, name, None)
+                if b is None:
+                    continue
+                for s in seen:
+                    if b is s:
+                        break
+                else:
+                    seen.append(b)
+                    n += len(b)
+        return n
 
     def _free_img(self, img):
         """#186: release an evicted picture's off-heap payloads -- its pixels

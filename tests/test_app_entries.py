@@ -221,6 +221,33 @@ def test_the_app_starts_asks_after_and_stops_its_own_service(tmp_path, tier):
     assert _as(pl.pid, moybyte.service_stop) == 0   # nothing left to stop
 
 
+def test_a_suspended_service_is_not_running_and_its_apps_start_resumes_it(tmp_path):
+    """A service the rungs suspended serves none of its wakes: its app's
+    `service_running` answers 0, and its app's `service_start` (the person
+    opening the app) resumes it, its rungs from the start."""
+    import moy_evq as E
+    ws = _ws(tmp_path, "python")
+    assert select_on_home(ws, "Both") is not None
+    ws.open()
+    pl = ws.run.player
+    drv = make_drv(ws)
+    for _ in range(6):
+        drv.frame(1 / 30)
+        S.SCHED.poll()
+    p = S.SCHED.find(APP)
+    assert p is not None and _as(pl.pid, moybyte.service_running) == p.pid
+    for _ in range(E.STRIKES + 1):                  # a warning, then the strikes
+        E.charge(p.pid, 2 * 20000, False)
+    assert E.held(p.pid)
+    assert _as(pl.pid, moybyte.service_running) == 0
+    assert _as(pl.pid, moybyte.service_start) == p.pid
+    assert p.state == S.BACKGROUND and not E.held(p.pid)
+    assert (p.overruns, p.strikes) == (0, 0)
+    assert _as(pl.pid, moybyte.service_running) == p.pid
+    S.SCHED.stop(p.pid)
+    _ticks()
+
+
 LUA_APP = '''
 heard = 0
 function _init()

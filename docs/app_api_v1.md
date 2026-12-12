@@ -1660,9 +1660,9 @@ From any process of the app, on every tier (the call table, §10):
 
 | call | answers |
 |---|---|
-| `moybyte.service_start()` | the service's pid where it runs, else 0 with its start asked |
+| `moybyte.service_start()` | the service's pid where it runs (resumed where the rungs suspended it), else 0 with its start asked |
 | `moybyte.service_stop()` | 1 with its stop asked where it runs or its start was asked, else 0 |
-| `moybyte.service_running()` | its pid while it runs, else 0 |
+| `moybyte.service_running()` | its pid while it runs and is served, else 0 (0 while suspended) |
 
 A start or a stop is ASKED: the console runs it at its next tick, as the
 shell, never inside the caller's call, and the last one asked wins. A
@@ -1688,7 +1688,8 @@ writers is the app's own business.
 supervisor (`native/moy_kernel/moy_super.h`): a callback over its slice
 (`MOY_BG_CALLBACK_US`, 20 ms) is an overrun, the first a warning and every
 later one a strike, and `MOY_BG_STRIKES` (3) strikes suspend the process
-until it is resumed. Python aborts a callback still running after
+until it is resumed: from the task manager, or by its app's `service_start()`,
+and meanwhile its app's `service_running()` answers 0. Python aborts a callback still running after
 `MOY_BG_ABORT_US` (300 ms) and counts a strike; Lua yields a runaway
 callback with a count hook; a watchdog strikes and kills a compiled wake
 that stops polling. `runtime/system/sched_python.py`'s header is the ladder.

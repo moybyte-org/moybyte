@@ -665,12 +665,27 @@ static void put_string(moy_sb_t *k, const char *s, const char *s_end) {
     moy_sb_put(k, "\"", 1);
 }
 
+// `s` is text, not a JSON string's body: a backslash in it is a backslash.
+// A run of bytes that stand as they are is written whole.
 size_t moy_json_quote(const char *s, size_t n, char *out, size_t cap) {
     moy_sb_t k = moy_sb_fixed(out, cap);
     const char *p = s, *end = s + n;
     moy_sb_put(&k, "\"", 1);
     while (p < end) {
-        put_cp(&k, next_cp(&p, end));
+        const char *q = p;
+        while (q < end && (unsigned char)*q >= 0x20u && (unsigned char)*q <= 0x7eu
+               && *q != '"' && *q != '\\') {
+            q++;
+        }
+        if (q > p) {
+            moy_sb_put(&k, p, (size_t)(q - p));
+            p = q;
+            continue;
+        }
+        size_t i = 0;
+        int32_t u = moy_utf8_next(p, (size_t)(end - p), &i);
+        put_cp(&k, u < 0 ? (uint32_t)(unsigned char)*p : (uint32_t)u);
+        p += i ? i : 1u;
     }
     moy_sb_put(&k, "\"", 1);
     return k.n;

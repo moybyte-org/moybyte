@@ -42,8 +42,9 @@ extern size_t moybyte_gc_split_reserve;
 #endif
 #define MOYBYTE_GC_SPLIT_RESERVE            (moybyte_gc_split_reserve)
 #define MOYBYTE_GC_GROW_MAX                 (512 * 1024)
-// A grown area whose free tail reaches an eighth of the growth step gives
-// that tail back at a sweep (tools/patch_gc_shrink_tail.py, #112).
+// An area grown while the reserve is lent (a compiled cart's run) whose free
+// tail reaches an eighth of the growth step gives that tail back at a sweep
+// (tools/patch_gc_shrink_tail.py, THE LENT AREAS, #112).
 #define MOYBYTE_GC_SHRINK_MIN               (MOYBYTE_GC_GROW_MAX / 8)
 
 #define MICROPY_PY_DEFLATE_COMPRESS         (1)
