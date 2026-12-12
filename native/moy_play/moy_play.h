@@ -524,10 +524,12 @@ bool moy_play_lock_seed(uint32_t *seed);
 // runtime/run/elf_run.py's ElfGame) keeps the VM, its process the Python
 // Player's, and the Player hands the run its game (`program`: the game's
 // pid, the frame words its messages carry, which the front fills with the
-// pointer and the key typed, and the console's 64 wire colours). In front,
+// pointer and the key typed, the console's 64 wire colours and where its
+// pmem saves). In front,
 // each loop frame is the game's frame call (moy_os_game_frame: the buttons,
 // the pointer, the milliseconds since its last message, its next present
-// waited for), its audio verbs into the run's session, and the frame it
+// waited for), its audio verbs into the run's session, its pmem saved as a
+// compiled run's is (MOYCORE_PMEM_SAVE_MS, moy_save.h), and the frame it
 // presented shown from its screen (moy_screen_slot.h) through the board's
 // `frame` op, or written into the canvas in the wire order where the op
 // refuses it, a banner is up, or the board has none. The board's fence runs
@@ -565,11 +567,12 @@ typedef struct {
 void moy_play_front_ops(const moy_front_ops_t *ops);
 // A native game's run (THE NATIVE GAME IN FRONT): game `pid`, its `n` frame
 // words (MOY_OS_FRAME_IN_*, copied; the front writes the pointer and key
-// words) and the console's 64 wire colours. NORT: the run is not a native
-// game's, or the image has no native tier.
+// words), the console's 64 wire colours and the pmem.bin its pmem saves to
+// while it plays (NULL or "": none). NORT: the run is not a native game's,
+// or the image has no native tier.
 #define MOY_PLAY_PROG_IN 16
 int moy_play_program(uint32_t run, uint32_t pid, const int32_t *in, int n,
-                     const uint16_t *wire64);
+                     const uint16_t *wire64, const char *pmem);
 // Take the loop's foreground for the live run: OK, NORT where the board has
 // no front or the run's canvas is not the one its present composes.
 int moy_play_front(uint32_t run);

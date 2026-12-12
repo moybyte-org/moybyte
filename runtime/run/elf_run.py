@@ -771,15 +771,17 @@ class ElfGame(RunInput):
             self._e.game_snd(self.pid, False)
             audio.snd_close()
 
-    def flush_pmem(self):
+    def flush_pmem(self, whole=False):
         """The game's pmem image into the console's Pmem, if it moved, as a
-        wasm run's (runtime/host/wasm_host.py's flush_pmem)."""
+        wasm run's (runtime/host/wasm_host.py's flush_pmem); `whole`, as it
+        is, moved or not: the run's end, after the kernel's front may have
+        saved what moved while it had the run (THE NATIVE GAME IN FRONT)."""
         img = self._pmem
         if img is None or not self._live:
             return False
         pmem = getattr(self._ws.run.project, "pmem", None)
         cell = getattr(pmem, "cell", None) if pmem is not None else None
-        if cell is None or self._e.game_pmem(self.pid, img) != 1:
+        if cell is None or (self._e.game_pmem(self.pid, img) != 1 and not whole):
             return False
         for i in range(256):
             cell(i, int(img[i]))
@@ -866,7 +868,10 @@ class ElfGame(RunInput):
             _moy_play.bind(run, ws.input, int(getattr(au, "h", 0) or 0), tick)
             if self._words is not None:
                 fill_words(ws, self._words, self._ptr, key_ring(), None, True)
-            if not prog(run, self.pid, self._words, ws.run.canvas._wire):
+            # its pmem saved in front where the console persists it (Pmem.path)
+            pm = getattr(getattr(ws.run.project, "pmem", None), "path", None) \
+                if self._pmem is not None else None
+            if not prog(run, self.pid, self._words, ws.run.canvas._wire, pm or None):
                 return None
         except (RuntimeError, TypeError, ValueError, AttributeError) as exc:
             print("PLAY bind:", exc)
@@ -906,7 +911,7 @@ class ElfGame(RunInput):
         audio verbs and its pmem; its stream let go."""
         if self._dual:
             self._drain_sound()
-            self.flush_pmem()
+            self.flush_pmem(True)
             self._snd_close()
 
     def _release(self):

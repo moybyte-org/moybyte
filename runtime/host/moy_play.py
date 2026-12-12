@@ -754,18 +754,21 @@ def runs():
     return int(d.moy_play_runs())
 
 
-def program(run, pid, words, wire):
+def program(run, pid, words, wire, pmem=None):
     """moy_play_program: the run is native game `pid`'s; `words` an
     array('i') of its frame words (None: none), `wire` the console's 64 wire
-    colours. True when it took."""
+    colours, `pmem` the pmem.bin it saves to in front (None: none). True when
+    it took."""
     d, _ = _play()
-    d.moy_play_program.argtypes = [_U32, _U32, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+    d.moy_play_program.argtypes = [_U32, _U32, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p,
+                                   ctypes.c_char_p]
+    pm = None if pmem is None else str(pmem).encode()
     pal = (ctypes.c_uint16 * 64)(*[int(wire[i]) for i in range(64)])
     if words is None:
-        rc = d.moy_play_program(int(run), int(pid), None, 0, pal)
+        rc = d.moy_play_program(int(run), int(pid), None, 0, pal, pm)
     else:
         arr = (ctypes.c_int32 * len(words))(*[int(v) for v in words])
-        rc = d.moy_play_program(int(run), int(pid), arr, len(words), pal)
+        rc = d.moy_play_program(int(run), int(pid), arr, len(words), pal, pm)
     return rc == 0
 
 

@@ -524,9 +524,9 @@ static mp_obj_t mod_lockstep(mp_obj_t run_obj) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_lockstep_obj, mod_lockstep);
 
-// program(run, pid, words, wire) -> True when the run is native game `pid`'s
-// (moy_play_program): `words` an array('i') of its frame words, `wire` the
-// console's 64 wire colours.
+// program(run, pid, words, wire, pmem) -> True when the run is native game
+// `pid`'s (moy_play_program): `words` an array('i') of its frame words, `wire`
+// the console's 64 wire colours, `pmem` its pmem.bin or None.
 static mp_obj_t mod_program(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
     mp_buffer_info_t w, p;
@@ -541,10 +541,11 @@ static mp_obj_t mod_program(size_t n_args, const mp_obj_t *a) {
     if (p.len < 128u) {
         mp_raise_ValueError(MP_ERROR_TEXT("program: 64 colours"));
     }
+    const char *pm = a[4] == mp_const_none ? NULL : mp_obj_str_get_str(a[4]);
     return mp_obj_new_bool(moy_play_program(run_arg(a[0]), (uint32_t)mp_obj_get_int(a[1]), in, n,
-                                            (const uint16_t *)p.buf) == MOY_PLAY_OK);
+                                            (const uint16_t *)p.buf, pm) == MOY_PLAY_OK);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_program_obj, 4, 4, mod_program);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_program_obj, 5, 5, mod_program);
 
 // front(run) -> True when the run took the loop's foreground (moy_play_front).
 static mp_obj_t mod_front(mp_obj_t run_obj) {

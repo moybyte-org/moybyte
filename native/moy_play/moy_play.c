@@ -41,8 +41,14 @@ int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contac
 int moy_os_game_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms,
                       uint32_t max_us, const int32_t *in, int n_in);
 int moy_os_game_sound(uint32_t pid, int32_t *out, int max);
+int moy_os_game_pmem(uint32_t pid, int32_t out[256]);
 #pragma weak moy_os_game_frame
 #pragma weak moy_os_game_sound
+#pragma weak moy_os_game_pmem
+// native/moy_store/moy_save.h's, where the image links the saver.
+int moy_save_pmem(const char *path, const int32_t *cells);
+#pragma weak moy_save_pmem
+#define SAVE_NOT_HERE 19                // MOY_ENODEV: a volume this task does not reach
 
 _Static_assert(MOY_PLAY_UPC == MOY_UPC_CLASSES, "a run's books carry every crossing class");
 
@@ -326,6 +332,8 @@ typedef struct {
     uint16_t prog_wire[64];
     uint32_t prog_pressed, prog_ms;
     int32_t prog_key;
+    char prog_pmem[160];            // where its pmem saves while it plays ("": none)
+    uint32_t prog_pmem_ms;          // its last save
 } run_t;
 
 // THE RUNS ARE ROWS: MOY_PLAY_RUNS of them, each a run's state, allocated
@@ -1062,7 +1070,7 @@ enum { IN_X = 0, IN_Y = 1, IN_PTR = 2, IN_KEY = 3, IN_SWAP = 5, IN_REP = 13, IN_
 #define PROG_ENDED (-4)                 // moy_os.h's MOY_OS_ENDED
 
 int moy_play_program(uint32_t run, uint32_t pid, const int32_t *in, int n,
-                     const uint16_t *wire64) {
+                     const uint16_t *wire64, const char *pmem) {
     run_t *r = live(run);
     if (r == NULL) {
         return MOY_PLAY_STALE;
@@ -1084,6 +1092,9 @@ int moy_play_program(uint32_t run, uint32_t pid, const int32_t *in, int n,
     }
     r->prog_pressed = r->prog_ms = 0;
     r->prog_key = 0;
+    snprintf(r->prog_pmem, sizeof(r->prog_pmem), "%s",
+             pmem != NULL && strlen(pmem) < sizeof(r->prog_pmem) ? pmem : "");
+    r->prog_pmem_ms = 0;
     r->prog = pid;
     return MOY_PLAY_OK;
 }
@@ -1422,6 +1433,20 @@ static int front_prog(run_t *r, uint32_t now, uint32_t dt_us, uint32_t held,
         }
     }
     r->info.frames++;
+    // Its pmem, saved while it plays as a compiled run's is (moycore_run.h's
+    // MOYCORE_PMEM_SAVE_MS): the image the game handed over, where it moved.
+    if (r->prog_pmem_ms == 0u) {
+        r->prog_pmem_ms = now;
+    }
+    if (r->prog_pmem[0] && moy_os_game_pmem != NULL && moy_save_pmem != NULL
+            && now - r->prog_pmem_ms >= MOYCORE_PMEM_SAVE_MS) {
+        int32_t cells[256];
+        r->prog_pmem_ms = now;
+        if (moy_os_game_pmem(r->prog, cells) == 1
+                && moy_save_pmem(r->prog_pmem, cells) == SAVE_NOT_HERE) {
+            r->prog_pmem[0] = 0;        // the console saves it at the run's end
+        }
+    }
     int w = 0, h = 0;
     uint16_t *px = F.ops->canvas(F.ops->ctx, &w, &h);
     if (px == NULL) {
