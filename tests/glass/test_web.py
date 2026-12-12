@@ -498,6 +498,16 @@ def _pack(z):
     return hashlib.sha256(data[4096:]).hexdigest(), hashlib.sha256(data).hexdigest()
 
 
+def _first_byte(url, timeout=30):
+    """(ms to the answer's first bytes, its head, and ms to its last) of a
+    GET of `url`."""
+    t = time.monotonic()
+    with urllib.request.urlopen(url, timeout=timeout) as r:
+        t1 = time.monotonic()
+        assert r.read(), url
+    return (t1 - t) * 1000, (time.monotonic() - t) * 1000
+
+
 def _mirrors(zero):
     """The mirrors the loader the board serves names, in its order."""
     page = gzip.decompress(_get(zero.url + "/")[0]).decode()
@@ -802,7 +812,9 @@ def test_the_root_and_what_a_page_load_costs_the_board(zero):
     """`/` is gzipped: on an online board the loader, never cached, naming
     this machine's serve.py first; on the XIAO the console's page. The board
     serves it inside its loop, so its serving time is the stall a page load
-    costs (#256)."""
+    costs (#256). The first byte is the wait the board's loop controls and
+    gates; the whole transfer is the air's time and is recorded ungated
+    (zero_glass.UNGATED)."""
     body, head, _ms = _get(zero.url + "/")
     assert head.get("Content-Encoding") == "gzip"
     page = gzip.decompress(body).decode()
@@ -812,12 +824,15 @@ def test_the_root_and_what_a_page_load_costs_the_board(zero):
         assert mirrors[-1] == gen_web_blob.SITE_MIRROR and len(mirrors) == 2, mirrors
     else:
         assert "<canvas id=cv" in page, "the root is the console's page"
-    for path, metric in (("/", "zero page root"), ("/sync", "zero page sync")):
-        ms = [_get(zero.url + path)[2] for _ in range(10)]
-        zero.take(metric, statistics.median(ms), ms)
-        print("%s %s: %d B, served in %.0f ms median, %.0f ms max over 10"
-              % (zero.name, path, len(body) if path == "/" else 0,
-                 statistics.median(ms), max(ms)))
+    first, whole = zip(*[_first_byte(zero.url + "/") for _ in range(10)])
+    zero.take("zero page first byte", statistics.median(first), first)
+    zero.take("zero page root", statistics.median(whole), whole)
+    sync = [_get(zero.url + "/sync")[2] for _ in range(10)]
+    zero.take("zero page sync", statistics.median(sync), sync)
+    print("%s /: %d B, its first byte in %.0f ms median, the whole in %.0f ms "
+          "median, %.0f ms max over 10; /sync in %.0f ms median"
+          % (zero.name, len(body), statistics.median(first),
+             statistics.median(whole), max(whole), statistics.median(sync)))
 
 
 BOOTED = "window.__moyState().then(function (s) { return s && s.stack ? " \

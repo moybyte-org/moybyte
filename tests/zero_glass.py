@@ -580,11 +580,19 @@ METRICS = (
     ("zero live rtt median", "ms", "lower"),
     ("zero live rtt p90", "ms", "lower"),
     ("zero improv join", "ms", "lower"),
+    ("zero page first byte", "ms", "lower"),
     ("zero page root", "ms", "lower"),
     ("zero page sync", "ms", "lower"),
     ("zero page reload boot", "ms", "lower"),
     ("zero claim to live", "ms", "lower"),
 )
+
+
+# The metrics recorded and shown but never gated (perf_pass.INFO): the root's
+# whole transfer is the 2.4 GHz air's time, 2.5-7 ms a segment as busy as the
+# air is (c3_zero, 2026-12-12), so its baseline gates on `zero page first
+# byte`, the wait the board's loop controls.
+UNGATED = ("zero page root",)
 
 
 def zero_record(board, taken, errors, image, secs=None):
@@ -594,7 +602,8 @@ def zero_record(board, taken, errors, image, secs=None):
     metrics = {}
     for name, unit, better in METRICS:
         value, samples = taken.get(name, (None, ()))
-        metrics[name] = perf_pass.metric(value, unit, better, samples)
+        metrics[name] = perf_pass.metric(value, unit, better, samples,
+                                         gated=name not in UNGATED)
     errors = dict(errors)
     for name, _unit, _better in METRICS:
         if metrics[name]["value"] is None and name not in errors:

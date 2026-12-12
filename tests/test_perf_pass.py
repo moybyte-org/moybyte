@@ -555,6 +555,26 @@ def test_a_metric_with_a_baseline_that_measured_nothing_is_lost():
     assert warm["flag"] == "warming", "nothing to lose without a baseline"
 
 
+def test_an_ungated_metric_reports_its_move_and_never_fails():
+    """An information-only metric (pp.INFO) is shown beside its baseline,
+    and neither a move past the band nor a reading of nothing fails it."""
+    def run(commit, date, ms):
+        return pp.record("c3_zero", {"zero page root": pp.metric(
+            ms, "ms", pp.LOWER, [ms] * 3, gated=False)}, commit, date=date,
+            protocol=pp.protocol(pp.PASS))
+    recs = [run("c%07d" % i, "2026-11-%02dT10:00:00" % (i + 1), 40.0) for i in range(6)]
+    v = pp.verdict(recs, run("ffffffff", "2026-11-30T10:00:00", 120.0), "zero page root")
+    assert v["flag"] == pp.INFO and v["baseline"] == 40.0 and v["change"] == 200.0
+    gone = run("ffffffff", "2026-11-30T10:00:00", None)
+    assert pp.verdict(recs, gone, "zero page root")["flag"] == pp.INFO
+    failed = pp.record("c3_zero", {}, "ffffffff", date="2026-11-30T10:00:00",
+                       errors={"zero page": "no answer"}, protocol=pp.protocol(pp.PASS))
+    assert pp.gate(failed, recs, []) == {}
+    assert [r[-1] for r in pp.compare(recs[-1], recs[-2])] == [pp.INFO]
+    assert pp.metric(1.0, "ms", pp.LOWER) == {k: v for k, v in pp.metric(
+        1.0, "ms", pp.LOWER, gated=False).items() if k != "gated"}
+
+
 def test_a_metric_its_last_ten_runs_read_nothing_for_gates_nothing():
     nothing = [pp.record("tdeck", {"Brick Siege fps": pp.metric(None, "fps", pp.HIGHER)},
                          "n%07d" % i, date="2026-11-20T10:%02d:00" % i,

@@ -260,6 +260,10 @@ ACCEPT = "accept"
 WORSE = "WORSE"
 LOST = "LOST"
 FAILS = (WORSE, LOST)
+# An information-only metric (`metric(..., gated=False)`): recorded and shown
+# beside its baseline, never WORSE or LOST. A number the board does not
+# control, such as a transfer whose time is the air's, is one.
+INFO = "info"
 STARTS = (FRESH, AFTER_SUITE, PASS)
 # Seconds a board pass needs at the least between one perf stage and its next
 # on the same board: a flash, a boot and a suite.
@@ -284,10 +288,11 @@ BOOT_ANIM_SPEC = (
 # -- the record ----------------------------------------------------------------
 
 
-def metric(value, unit, better, samples=None, n=None, sram=False):
+def metric(value, unit, better, samples=None, n=None, sram=False, gated=True):
     """One measurement: `value` None when the board could not take it (a
     lever it lacks is absent, never 0). `sram`: internal SRAM's band and
-    floor (SRAM_BAND, SRAM_MIN_MOVE) in place of the unit's."""
+    floor (SRAM_BAND, SRAM_MIN_MOVE) in place of the unit's. `gated` False:
+    information only (INFO)."""
     samples = [round(float(s), 3) for s in (samples or ())
                if isinstance(s, (int, float))]
     m = {"value": None if value is None else round(float(value), 2),
@@ -296,7 +301,14 @@ def metric(value, unit, better, samples=None, n=None, sram=False):
     if sram:
         m["band"] = SRAM_BAND
         m["min_move"] = SRAM_MIN_MOVE
+    if not gated:
+        m["gated"] = False
     return m
+
+
+def gated(m):
+    """Whether a metric (or a record's reading of it) gates (INFO)."""
+    return (m or {}).get("gated", True) is not False
 
 
 def min_move(m):
@@ -497,7 +509,8 @@ def band(m, prev=None):
 def compare(rec, prev):
     """[(name, metric, previous value, change %, band %, flag)] in the
     record's order. `flag` is "WORSE", "better" or "" -- a move past the band
-    and the unit's absolute floor, read by the metric's direction."""
+    and the unit's absolute floor, read by the metric's direction -- or INFO
+    for a metric that does not gate."""
     if prev is not None and not same_protocol(rec, prev):
         raise ValueError("not compared: %s's record is %s, %s's %s" % (
             rec.get("commit", "?"), protocol_name(rec.get("protocol")),
@@ -517,6 +530,8 @@ def compare(rec, prev):
             if moved and (change is None or abs(change) > bd):
                 up = v > pv
                 flag = "better" if up == (m.get("better") == HIGHER) else "WORSE"
+        if not gated(m):
+            flag = INFO
         rows.append((name, m, pv, change, bd, flag or ""))
     return rows
 
@@ -591,12 +606,18 @@ def verdict(records, rec, name, m=None, accepts=()):
     else the record's) against the board's history. `flag` is WORSE or
     "better" past the band and the floor, LOST where the metric has a
     baseline and measured nothing (its value None), "warming" with too few
-    records, else ""."""
+    records, INFO for a metric that does not gate (its change still
+    reported), else ""."""
     m = m or rec["metrics"][name]
     base, vals = baseline(records, rec, name, accepts)
     out = {"baseline": base, "n": len(vals), "band": gate_band(m, vals),
            "change": None, "flag": ""}
     v = m.get("value")
+    if not gated(m):
+        if base and v is not None:
+            out["change"] = 100.0 * (v - base) / abs(base)
+        out["flag"] = INFO
+        return out
     if base is None:
         out["flag"] = "warming"
         return out
@@ -618,8 +639,8 @@ def lost(records, rec, labels, accepts=()):
     have = rec.get("metrics") or {}
     seen = []
     for r in records:
-        for name in (r.get("metrics") or {}):
-            if name not in have and name not in seen and any(
+        for name, m in (r.get("metrics") or {}).items():
+            if name not in have and name not in seen and gated(m) and any(
                     name.startswith(lb + " ") for lb in labels):
                 seen.append(name)
     return [n for n in seen if baseline(records, rec, n, accepts)[0] is not None]
@@ -726,7 +747,7 @@ def block(rec, prev, verdicts=None):
                      "-" if change is None else "%+.1f%%" % change,
                      "%.0f%%" % bd,
                      {WORSE: "<<< WORSE", LOST: "<<< LOST: measured nothing",
-                      "better": "better"}.get(flag, "")))
+                      "better": "better", INFO: "info, not gated"}.get(flag, "")))
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]) - 1)]
     lines = [head]
     for r in rows:
