@@ -26,6 +26,19 @@
 // -- the sizes and priorities the modules share with the table ----------------------
 
 #define MOY_LOOP_TASK_STACK 4096
+// NimBLE's host task, as ESP-IDF's nimble_port_freertos.h sizes and pins it
+// (NIMBLE_HS_STACK_SIZE, NIMBLE_CORE). The P4s give it a static stack that
+// lives for good (native/moy_input/moy_ble_task.c); the S3s keep NimBLE's own.
+#ifdef CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE
+#define MOY_NIMBLE_HOST_STACK CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE
+#else
+#define MOY_NIMBLE_HOST_STACK 4096
+#endif
+#ifdef CONFIG_BT_NIMBLE_PINNED_TO_CORE
+#define MOY_NIMBLE_HOST_CORE CONFIG_BT_NIMBLE_PINNED_TO_CORE
+#else
+#define MOY_NIMBLE_HOST_CORE 0
+#endif
 #ifndef MOY_INPUT_TASK_STACK
 #define MOY_INPUT_TASK_STACK 3072          // a board names its own (mpconfigboard.h)
 #endif
@@ -131,7 +144,8 @@
     X(TLS, "moy_tls", MOY_TLS_STACK, 1, 0, 1) \
     X(ELF, "moy_elf", MOY_TASK_GIVEN, MOY_TASK_GIVEN, MOY_TASK_GIVEN, 1) \
     X(SAVE, "moy_save", 6144, ESP_TASK_PRIO_MIN + 1, 0, 1) \
-    X(BOOT, "moy_boot", MOY_BOOT_PLAY_STACK, ESP_TASK_PRIO_MIN + 1, 0, MOY_BOOT_PLAY_PSRAM)
+    X(BOOT, "moy_boot", MOY_BOOT_PLAY_STACK, ESP_TASK_PRIO_MIN + 1, 0, MOY_BOOT_PLAY_PSRAM) \
+    X(NIMBLE, "nimble_host", MOY_NIMBLE_HOST_STACK, configMAX_PRIORITIES - 4, MOY_NIMBLE_HOST_CORE, 0)
 
 typedef enum {
     #define MOY_TASK_ID(id, name, stack, prio, core, psram) MOY_TASK_##id,

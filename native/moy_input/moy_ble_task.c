@@ -30,6 +30,7 @@
 // peripheral's bond.
 
 #include "moy_kmem.h"
+#include "moy_tasks.h"
 
 #include "py/mpconfig.h"
 
@@ -692,7 +693,7 @@ static void on_reset(int reason) {
 // next start it waits for its notification, so a quick stop and start never
 // makes a task over a TCB the old one still holds (a self-deleted task's TCB
 // stays on FreeRTOS's termination list until the idle task takes it off).
-static StackType_t s_host_stack[NIMBLE_HS_STACK_SIZE / sizeof(StackType_t)];
+static StackType_t s_host_stack[MOY_NIMBLE_HOST_STACK / sizeof(StackType_t)];
 static StaticTask_t s_host_tcb;
 static TaskHandle_t s_host_task;
 
@@ -706,9 +707,8 @@ static void host_task(void *param) {
 
 static void host_spawn(void) {
     if (s_host_task == NULL) {
-        s_host_task = xTaskCreateStaticPinnedToCore(host_task, "nimble_host",
-            NIMBLE_HS_STACK_SIZE / sizeof(StackType_t), NULL, configMAX_PRIORITIES - 4,
-            s_host_stack, &s_host_tcb, NIMBLE_CORE);
+        s_host_task = moy_task_spawn_static(MOY_TASK_NIMBLE, host_task, NULL, s_host_stack,
+                                            &s_host_tcb);
     }
     xTaskNotifyGive(s_host_task);
 }
