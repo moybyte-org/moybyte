@@ -670,7 +670,7 @@ service apart (below) (`runtime/system/scheduler.py`, AN APP'S OWN
 SERVICE; `docs/app_api_v1.md` §7 has the shape and the answers). A compiled
 program's `service_running` and `service_stop` are the kernel's first, on
 its own task: running answers the pid of a Lua, ELF or WASI service live
-under the app's id in its tier's table (`native/moy_app/moy_app.c`,
+under the app's id in its tier's table, 0 for one the rungs suspended (`native/moy_app/moy_app.c`,
 svc_row), and stop hangs that service up there (its TERM), VM or no VM, and
 names it to the scheduler, which ends it as a stop asked once a VM runs
 (`native/moy_kernel/moy_evq.h`, THE STOPS ASKED: its KILL past

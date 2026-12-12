@@ -2188,6 +2188,14 @@ uint32_t moy_wasi_service_term(const char *id, size_t n);
 #endif
 #pragma weak moy_wasi_service_term
 #pragma weak moy_evq_term
+// A service the rungs suspended (moy_super.h) is not running: it serves none
+// of its wakes, so `service_running` answers 0 for it, as the shell's does.
+#if __has_include("moy_super.h")
+#include "moy_super.h"
+#else
+bool moy_super_held(uint32_t pid);
+#endif
+#pragma weak moy_super_held
 
 DOOR(moybyte_service_running) {
     const moy_grant_t *gr = grant_row(a, g);
@@ -2210,7 +2218,7 @@ DOOR(moybyte_service_running) {
     }
     if (pid != 0u && pid != gr->owner && pid <= (uint32_t)INT32_MAX) {
         if (row == MOY_ROW_MOYBYTE_SERVICE_RUNNING) {
-            return (int32_t)pid;
+            return moy_super_held != NULL && moy_super_held(pid) ? 0 : (int32_t)pid;
         }
         uint32_t gone = term[tier] != NULL && moy_evq_term != NULL
                         ? term[tier](gr->id, gr->id_len) : 0u;
