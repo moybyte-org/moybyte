@@ -384,17 +384,15 @@ def _moved(a, b):
     return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
 
 
-# A record `Consent.made` writes for a cart made on the console (a push's):
-# it consents to nothing in particular and turns no switch.
-MADE = {"perms": None, "off": []}
-
-
-def _forgotten_made(was, ram, row):
-    """Whether a record moved only because a removal forgot a made cart's
-    record: it was MADE and is gone. The suite removing a cart it pushed,
-    whose id kept a record from before the session, turned no switch; the
-    record is still given back."""
-    return was == MADE and ram is None and row is None
+def _forgotten(ram, row):
+    """Whether a record moved only because a removal forgot it: it is gone
+    from the console's records and its row. Only a cart's removal
+    (`pkg.removed`) and Get Carts' reinstall forget a record; a switch in
+    Settings turns one entry of a record it keeps. The suite removing a cart
+    it pushed, whose id kept a record from before the session (a made cart's,
+    or one granted at an install since gone), turned no switch; the record
+    is still given back."""
+    return ram is None and row is None
 
 
 def consent_take(b):
@@ -431,7 +429,7 @@ def consent_give_back(b, before):
     if ram == old and row == old:
         return []
     named = sorted(k for k in set(_moved(old, ram) + _moved(old, row)) & set(old)
-                   if not _forgotten_made(old[k], ram.get(k), row.get(k)))
+                   if not _forgotten(ram.get(k), row.get(k)))
     if before[0] is None:
         put = ("(lambda K: ws.system.text(K) is not None and ws.system.delete(K))"
                "(__import__('app_perms').KEY)")
