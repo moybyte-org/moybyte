@@ -172,7 +172,13 @@ FORMAT = 1
 
 COMPILED = "Jet Teapot"
 COMPILED_FOLDER = "jet_teapot.moy"
-COMPILED_ID = "teapot"
+# The native run's consent: full_access for the app the pushed folder is
+# (app_perms.app_id: a pushed cart's id is its folder's), which a console
+# that does not confine native code (app_perms.CONFINING) runs natively only
+# by that choice.
+COMPILED_OPT = ("[ws.consent.opt(__import__('app_perms').app_id(c), 'full_access', True) "
+                "for c in ws.carts.all if (c.get('path') or '').rstrip('/')"
+                ".endswith('/' + %r)]" % COMPILED_FOLDER)
 # The chips Jet Teapot's native module is built for beside its wasm one
 # (`jet_cart.py --native`): the same C++ on the console's two tiers, read as
 # "Jet Teapot native uncapped" beside "Jet Teapot uncapped". The wasm one is
@@ -1401,8 +1407,7 @@ class Stage:
             self.cart(COMPILED, "%s uncapped" % COMPILED, COMPILED_SAMPLES)
             if dual:
                 push_cart.push_folder(b, self.board_dir, dual, COMPILED_FOLDER)
-                b.pyval("ws.consent.opt(%r, 'full_access', True)" % COMPILED_ID,
-                        timeout=10)
+                b.pyval(COMPILED_OPT, timeout=10)
                 self.cart(COMPILED, "%s native uncapped" % COMPILED, COMPILED_SAMPLES,
                           tier="elf")
         finally:

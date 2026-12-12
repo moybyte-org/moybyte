@@ -926,7 +926,7 @@ def test_jet_is_measured_on_the_wasm_cart_then_on_the_native_module_and_the_cons
     monkeypatch.setattr(st, "cart", lambda title, label, n, tier=None:
                         took.append((label, b.said[-1], tier)))
     st._compiled("/tmp/jet", "/tmp/jet_dual")
-    opt = "ws.consent.opt(%r, 'full_access', True)" % pp.COMPILED_ID
+    opt = pp.COMPILED_OPT
     # the wasm metric's cart carries no native module: a cart carrying both
     # keeps the VM for its run, so its wasm run is not the history's; the
     # native metric is the native module's run, or none
