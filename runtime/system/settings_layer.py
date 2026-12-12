@@ -51,14 +51,7 @@ pointer this layer is routed.
 from widgets import rect_in as _rect_in
 import layout_base as _lb
 from crash_guard import clear_core_dump, core_dump, crash_available, crash_lines, last_crash
-from achievements_ui import AchievementsPage
-from about_ui import LicencesPage, version_words, board_words
-from log_ui import LogPage
-from perms_ui import PermsPage
-from password_ui import PasswordPage
-from services_ui import ServicesPage
-from settings_ui import SettingsPages
-import wifi_ui as _wifi_ui
+from about_ui import version_words, board_words
 import ssh_service as _ssh
 from layers import Layer
 from audio_session import console_volume
@@ -372,22 +365,83 @@ class SettingsLayer(Layer):
         # Licences with a licence's text a page under it
         self._rect = (0, 0, 0, 0)     # the layout's content rect, as the page takes it
         self._dt = 0.0                # the frame's dt, for a hosted page's clock
-        self.achievements = AchievementsPage(
-            ws.app_context("achievements", AchievementsPage.NEEDS), self._sub)
-        _pctx = ws.app_context("permissions", PermsPage.NEEDS + ("damage",))
-        self.licences = LicencesPage(ws.app_context("licences", LicencesPage.NEEDS), self._sub)
-        self.syslog = LogPage(self._sub, _pctx.damage, ws)
-        self.permits = PermsPage(_pctx, self._sub, _pctx.damage)
-        self.password = PasswordPage(ws, self._sub, _pctx.damage, done=self._pw_done)
-        self.services = ServicesPage(self, self._sub, _pctx.damage)
-        self.pages = SettingsPages(self, self._sub, _pctx.damage, self._drop)
-        self.wifi = _wifi_ui.WifiPage(self, self._sub, _pctx.damage)
-        self._damage = _pctx.damage
+        # Its pages, each made (its module imported) at its first use (`_made`)
+        self._made = {}
+        # (the Permissions page's roles, `perms_ui.PermsPage.NEEDS`, and the
+        # damage every page draws under)
+        self._pctx = ws.app_context("permissions", ("carts", "install", "nav", "damage"))
+        self._damage = self._pctx.damage
         self.setup = None             # Set up's page, made at its first open (`open_setup`)
         self.setup_alone = False      # the setup was opened over no rows (`open_setup`)
         self._setup_back = False      # the page the setup opened did its job: back to it
         self._rows = None             # the rows' page, made at its first use (`rows`)
         self.back_title = "Settings"
+
+    # -- its pages, each made at its first use -------------------------------
+
+    def _page(self, key):
+        p = self._made.get(key)
+        if p is None:
+            p = self._made[key] = self._make(key)
+        return p
+
+    def _make(self, key):
+        ws, sub, dmg = self.ws, self._sub, self._damage
+        if key == "achievements":
+            from achievements_ui import AchievementsPage as P
+            return P(ws.app_context("achievements", P.NEEDS), sub)
+        if key == "licences":
+            from about_ui import LicencesPage as P
+            return P(ws.app_context("licences", P.NEEDS), sub)
+        if key == "syslog":
+            from log_ui import LogPage
+            return LogPage(sub, dmg, ws)
+        if key == "permits":
+            from perms_ui import PermsPage
+            return PermsPage(self._pctx, sub, dmg)
+        if key == "password":
+            from password_ui import PasswordPage
+            return PasswordPage(ws, sub, dmg, done=self._pw_done)
+        if key == "services":
+            from services_ui import ServicesPage
+            return ServicesPage(self, sub, dmg)
+        if key == "pages":
+            from settings_ui import SettingsPages
+            return SettingsPages(self, sub, dmg, self._drop)
+        import wifi_ui
+        return wifi_ui.WifiPage(self, sub, dmg)
+
+    @property
+    def achievements(self):
+        return self._page("achievements")
+
+    @property
+    def licences(self):
+        return self._page("licences")
+
+    @property
+    def syslog(self):
+        return self._page("syslog")
+
+    @property
+    def permits(self):
+        return self._page("permits")
+
+    @property
+    def password(self):
+        return self._page("password")
+
+    @property
+    def services(self):
+        return self._page("services")
+
+    @property
+    def pages(self):
+        return self._page("pages")
+
+    @property
+    def wifi(self):
+        return self._page("wifi")
 
     @property
     def rows(self):
@@ -909,7 +963,8 @@ class SettingsLayer(Layer):
 
     def wifi_listed(self):
         """How many of the networks the last scan found the panel lists."""
-        return min(len(self.wifi_nets), _wifi_ui.NETS)
+        import wifi_ui
+        return min(len(self.wifi_nets), wifi_ui.NETS)
 
     def _wifi_open(self, _pid=None):
         self.wifi_enter()
@@ -1372,14 +1427,17 @@ class SettingsLayer(Layer):
 
     def _close_engine(self, page):
         """Page `page`'s visit is over: its engine keeps its built page and
-        lets the rest go (`Engine.close`)."""
-        if page in SettingsPages.PAGES:
-            self.pages.close(page)
-        else:
-            holder = _ENGINES.get(page)
-            held = getattr(self, holder) if holder is not None else None
-            if held is not None:          # Set up's, made at its first open
-                held.close()
+        lets the rest go (`Engine.close`); a page never made has nothing to
+        let go, and is not made for it."""
+        holder = _ENGINES.get(page)
+        if holder is None:                # one of settings_ui's pages
+            held = self._made.get("pages")
+            if held is not None and page in held.PAGES:
+                held.close(page)
+            return
+        held = self.setup if holder == "setup" else self._made.get(holder)
+        if held is not None:              # (Set up's, made at its first open)
+            held.close()
 
     def level(self, key):
         """A level row's (value, lowest, highest): the stored value, else the

@@ -173,6 +173,11 @@ class TerminalAppLayer(AppLayer):
         if _LINKED:
             self.close_session()
 
+    def holds_work(self):
+        """A session kept past its close (a host's, the browser's) is the
+        work it holds; a board's is given back at the close."""
+        return not _LINKED and self.face is not None
+
     def close_session(self):
         """The session given back, its arena and grid with it: the next open
         makes a new one."""

@@ -47,7 +47,7 @@ table puts the store somewhere else it erases the new store's first sectors
 too, and says so. Same table, same store: nothing extra is erased and the
 store survives the flash, but for a one-slot board's (`[installer]`) store
 that has no code area where its board.toml gives a new store one (`[store]
-code_kib`): a LittleFS that spans its partition never gets the area, and an
+code_floor_kib`): a LittleFS that spans its partition never gets the area, and an
 image with one reads such a store as a cable install (`tools/ota_layout.py`),
 so the flash reads the store's superblock and erases its first sectors as
 for a moved store. The coredump partition is held the same way: when
@@ -306,24 +306,24 @@ def _image_table(image, offset):
     return None
 
 
-def arealess(head, store_size, code_kib):
+def arealess(head, store_size, floor_kib):
     """Whether a store whose first two blocks are `head` is a LittleFS that
     spans its whole partition of `store_size` bytes where the board's new
-    store keeps a code area (`code_kib`): made by an image without the area,
-    it never gets one (native/moy_store/code_area.md)."""
+    store keeps a code area (`code_floor_kib`): made by an image without the
+    area, it never gets one (native/moy_store/code_area.md)."""
     from tools import store_image
     blocks = store_size // store_image.BLOCK
     count = store_image.superblock_count(head)
     return (count is not None and count >= blocks
-            and store_image.lfs_blocks(blocks, code_kib) < blocks)
+            and store_image.lfs_blocks(blocks, floor_kib)[0] < blocks)
 
 
 def _arealess_store(board_dir, chip, port, baud, stub, image, image_table):
     """(the store to erase, esptool's return code): the image's store when a
     one-slot board's ([installer]) store has no code area its image expects,
     so the console formats it anew with one, else None."""
-    code_kib = board_config.code_kib(board_dir)
-    if not code_kib or not board_config.load(board_dir).get("installer"):
+    floor_kib = board_config.code_floor_kib(board_dir)
+    if not floor_kib or not board_config.load(board_dir).get("installer"):
         return None, 0
     from tools import store_image
     off, size = store_of(parse_table(image_table))
@@ -337,7 +337,7 @@ def _arealess_store(board_dir, chip, port, baud, stub, image, image_table):
         if rc:
             return None, rc
         head = out.read_bytes()
-    if not arealess(head, size, code_kib):
+    if not arealess(head, size, floor_kib):
         return None, 0
     print("!! the board's store at %#x has no code area (its LittleFS spans the "
           "partition): its first %#x bytes are erased so the console formats it "

@@ -239,3 +239,52 @@ def test_a_boot_imports_no_app_module(tmp_path):
     assert out.returncode == 0, out.stderr[-3000:]
     loaded = set(eval(out.stdout.strip().splitlines()[-1]))
     assert loaded.isdisjoint(mods), sorted(loaded & set(mods))
+
+
+def test_a_closed_app_goes_back_to_its_slot_and_its_modules_with_it(tmp_path):
+    """An app nothing shows is let go at the frame after its route moved
+    (`Spine.release_closed`): its slot stands where it stood, and the
+    modules its build imported leave `sys.modules`; its next open builds it
+    again. An app holding work (`holds_work`) stays built. In a process of
+    its own, so no other test's import is counted, with the modules dropped
+    as a board drops them (`console_spine.DROP_MODULES`)."""
+    import subprocess
+    code = (
+        "import sys, pathlib\n"
+        "sys.path[:0] = [%r, %r]\n"
+        "import conftest\n"
+        "from ws_helpers import build_ws, device_frames\n"
+        "from runtime.app_slot import AppSlot\n"
+        "ws = build_ws(pathlib.Path(%r), sys_size=(320, 240))\n"
+        "sys.modules[type(ws.spine).__module__].DROP_MODULES = True   # (a board's)\n"
+        "device_frames(ws, 3)\n"
+        "def names():\n"
+        "    return set(m.rpartition('.')[2] for m in sys.modules)\n"
+        "for kind, mod in (('getcarts', 'getcarts_app'), ('handbook', 'handbook_book')):\n"
+        "    app = ws.app(kind)\n"
+        "    assert ws.spine.open_app(app)\n"
+        "    device_frames(ws, 3)\n"
+        "    assert mod in names(), mod\n"
+        "    ws.home.go_home()\n"
+        "    device_frames(ws, 2)\n"
+        "    assert isinstance(ws.registered_app(kind), AppSlot), kind\n"
+        "    assert ws.layer_of(kind) is None, kind\n"
+        "    assert mod not in names(), mod\n"
+        "    again = ws.app(kind)\n"
+        "    assert again is not app and ws.spine.open_app(again)\n"
+        "    device_frames(ws, 3)\n"
+        "    ws.home.go_home()\n"
+        "    device_frames(ws, 2)\n"
+        "app = ws.app('handbook')\n"
+        "app.holds_work = lambda: True\n"
+        "ws.spine.open_app(app)\n"
+        "device_frames(ws, 3)\n"
+        "ws.home.go_home()\n"
+        "device_frames(ws, 2)\n"
+        "assert ws.registered_app('handbook') is app\n"
+        "print('OK')\n"
+        % (os.path.join(ROOT, "tests"), ROOT, str(tmp_path)))
+    out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True,
+                         text=True, timeout=300)
+    assert out.returncode == 0, out.stderr[-3000:]
+    assert out.stdout.strip().splitlines()[-1] == "OK"

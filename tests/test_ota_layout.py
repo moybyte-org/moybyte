@@ -85,8 +85,8 @@ def test_the_build_stamps_the_table_it_built():
                                         ("esp32c3_zero", True),
                                         ("seeed_xiao_esp32s3_zero", False)])
 def test_a_board_that_declares_a_code_area_stamps_it(tmp_path, board, area):
-    """board.toml's [store] code_kib or a `code` row in its table: the T-Deck's
-    store has an area, the 32 MB Waveshare P4's is a partition of its own
+    """board.toml's [store] code_floor_kib or a `code` row in its table: the T-Deck's
+    store has an area, the 32 MB Waveshare P4's too, past the 16 MB line
     (native/moy_store/code_area.md), the C3 Zero's an area of its own
     services' chunks, the XIAO Zero has none."""
     row = b"\xaa\x50\x00\x00" + (0x10000).to_bytes(4, "little") \

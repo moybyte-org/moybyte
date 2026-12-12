@@ -10,7 +10,8 @@
 // written wait in the slot for the next. On a board one task (moy_tasks.h's
 // SAVE row) writes them, under the store's lock and the bus gate
 // (moy_vol_gate_enter), so the VM waits for one record's write at most, and
-// only when it reaches the store at the same time.
+// only when it reaches the store at the same time. The task starts at the
+// first record queued and ends after two seconds with none.
 //
 // The saver writes only to a volume a task other than the VM's reaches, whose
 // writes leave the cache on: a card, or POSIX. On a card that shares the
