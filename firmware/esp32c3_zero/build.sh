@@ -101,6 +101,9 @@ moybyte_patch_gc_ptr_bounds
 # DECLINED moybyte_patch_tinyusb_msc_psram -- native/moy_usbdisk is denied, and
 #    the C3 has no USB OTG for TinyUSB at all.
 # DECLINED moybyte_patch_psram_retune -- the S3's MSPI timing for PSRAM; no PSRAM.
+# DECLINED moybyte_patch_gc_shrink_tail -- a grown area's free tail given
+#    back to the C side; headless, no app opens and closes here, and the
+#    heap grows in small steps that leave no large tail to cut.
 # DECLINED moybyte_patch_gc_grow_step -- a console's canvas and layers sharing
 #    PSRAM with the heap; headless and without PSRAM. Tried at 16 KB steps
 #    (2026-11-24) and not taken: a heap grown that slowly met

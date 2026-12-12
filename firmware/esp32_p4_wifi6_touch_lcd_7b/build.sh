@@ -205,6 +205,9 @@ moybyte_patch_lfs_sizes
 # The split heap's growth step cap: one growth adds at most the board's
 # MOYBYTE_GC_GROW_MAX (mpconfigboard.h says why its value, #96).
 moybyte_patch_gc_grow_step
+# A grown area gives its free tail back at a sweep, past
+# MOYBYTE_GC_SHRINK_MIN (mpconfigboard.h, #112).
+moybyte_patch_gc_shrink_tail
 # DECLINED moybyte_patch_gc_split_reserve -- the split-heap growth cap (#66).
 # The patch reserves MOYBYTE_GC_SPLIT_RESERVE bytes of PSRAM outside the Python
 # heap, and that define is set by the two S3 boards' mpconfigboard.h alone, so a

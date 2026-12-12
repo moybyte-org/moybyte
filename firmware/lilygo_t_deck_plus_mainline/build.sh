@@ -97,6 +97,9 @@ moybyte_patch_map_load
 # and a board takes it when a profile here shows the same path.
 moybyte_patch_gc_split_reserve
 moybyte_patch_gc_grow_step
+# A grown area gives its free tail back at a sweep, past
+# MOYBYTE_GC_SHRINK_MIN (mpconfigboard.h, #112).
+moybyte_patch_gc_shrink_tail
 
 # 2d) esp_lcd tx_color no-acquire (#66), applied to the IDF tree.
 #     A continuation colour write (lcd_cmd < 0) is queue-only, but esp_lcd still

@@ -167,6 +167,9 @@ moybyte_patch_lwip_pcb_pool
 #    2026-08-25 on stock MicroPython, which carries no such patch at all.
 #    These two move together: take the 120MHz profile and take this with it.
 #
+# DECLINED moybyte_patch_gc_shrink_tail -- a grown area's free tail given
+#    back to the C side; headless, no app opens and closes here, and the
+#    heap grows in small steps that leave no large tail to cut.
 # DECLINED moybyte_patch_gc_grow_step -- the split heap's growth step cap, for
 #    a console whose canvas and layers share PSRAM with the heap; headless, this
 #    board has neither.

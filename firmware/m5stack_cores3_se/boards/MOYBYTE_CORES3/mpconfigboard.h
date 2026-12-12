@@ -29,8 +29,22 @@
 #define MICROPY_PY_MACHINE_I2S              (1)
 // The Python heap's PSRAM reserve and growth step: the T-Deck's, over the same
 // 8 MB (quad here, octal there).
-#define MOYBYTE_GC_SPLIT_RESERVE            (3072 * 1024)
+#define MOYBYTE_GC_SPLIT_KEEP               (3072 * 1024)
+// While a compiled cart's run holds its blocks the reserve is lent down to
+// this: the run took its share at its start, and the console's own Python
+// (the pause card, a notice) still grows beside it. What a run makes after
+// its start (its frame scratch, the music's blocks) fits in what stays.
+// The reserve is a variable for it (native/moy_wasm/modmoy_wasm.c, THE LOAN).
+#define MOYBYTE_GC_SPLIT_LENT               (1024 * 1024)
+#ifndef __ASSEMBLER__
+#include <stddef.h>
+extern size_t moybyte_gc_split_reserve;
+#endif
+#define MOYBYTE_GC_SPLIT_RESERVE            (moybyte_gc_split_reserve)
 #define MOYBYTE_GC_GROW_MAX                 (512 * 1024)
+// A grown area whose free tail reaches an eighth of the growth step gives
+// that tail back at a sweep (tools/patch_gc_shrink_tail.py, #112).
+#define MOYBYTE_GC_SHRINK_MIN               (MOYBYTE_GC_GROW_MAX / 8)
 
 #define MICROPY_PY_DEFLATE_COMPRESS         (1)
 #define MICROPY_OPT_MAP_LOOKUP_CACHE_SIZE   (512)

@@ -178,6 +178,9 @@
 // the heap holding the least of the caps that cost no area and no pause over
 // stock; 512 KB held little less for more areas.
 #define MOYBYTE_GC_GROW_MAX                 (1024 * 1024)
+// A grown area whose free tail reaches an eighth of the growth step gives
+// that tail back at a sweep (tools/patch_gc_shrink_tail.py, #112).
+#define MOYBYTE_GC_SHRINK_MIN               (MOYBYTE_GC_GROW_MAX / 8)
 
 // The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
 // block of scattered 64 KB pages is mapped at, all 32 MB the PSRAM MMU has

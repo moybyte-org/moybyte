@@ -589,8 +589,11 @@ def test_a_run_with_no_modules_publishes_the_wasm_cart_alone(tmp_path, _no_aot):
     assert not [n for n in files if n.endswith(".elf")]
 
 
-def test_a_board_build_makes_its_chip_s_modules_unsigned(tmp_path):
+def test_a_board_build_makes_its_chip_s_modules_unsigned(tmp_path, monkeypatch):
     from tools import elf_cart, wasm_module
+    # main() arms the module's Lua key (`sign_lua`): undone here, so a later
+    # pack in this process does not sign what it never asked to.
+    monkeypatch.setattr(web_pack, "LUA_KEY", web_pack.LUA_KEY)
     assert web_pack.main(["modules", str(ROOT / "firmware" / "esp32c3_zero"),
                           str(tmp_path / "c3")]) == 0
     assert not (tmp_path / "c3").exists()   # no native tier on the C3
