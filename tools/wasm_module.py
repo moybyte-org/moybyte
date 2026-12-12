@@ -418,7 +418,10 @@ def compiler(target, fetch=True):
         os.makedirs(DIST, exist_ok=True)
         tmp = path + ".part"
         try:
-            urllib.request.urlretrieve(pin["url"], tmp)
+            # The release host refuses urllib's own agent (403).
+            req = urllib.request.Request(pin["url"], headers={"User-Agent": "moybyte-wasm-module"})
+            with urllib.request.urlopen(req, timeout=120) as r, open(tmp, "wb") as f:
+                shutil.copyfileobj(r, f)
         except Exception as exc:  # noqa: BLE001
             raise ToolError("no %s in %s and fetching %s failed: %s"
                             % (pin["file"], DIST, pin["url"], exc))
