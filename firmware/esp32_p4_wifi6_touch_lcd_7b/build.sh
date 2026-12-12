@@ -67,6 +67,10 @@ moybyte_patch_p4_ppa_srm_mb_order
 #     The core dump's DRAM region on a rev < v3 P4 (the lib says why).
 moybyte_patch_p4_coredump_dram
 
+#     A restart brings the SDMMC host's DMA to idle before resetting it (the
+#     lib says why).
+moybyte_patch_p4_restart_system
+
 #     The low SRAM's heap priority on a rev < v3 P4 (the lib says why).
 moybyte_patch_p4_heap_low_sram
 
@@ -261,7 +265,7 @@ moybyte_ota_identity p4 "${REPO_ROOT}/device/moy_ota.py"
 
 # ---------------------------------------------------------------------------
 # 4) Frozen manifest + partition table (one app slot beside the installer, the
-#    code area's partition and the auto-vfs tail, #111 -- the default
+#    auto-vfs tail whose own tail is the code area, #111 -- the default
 #    4MiBplus table's ~1.94MB app can't hold the frozen console) + the
 #    stale-sdkconfig guard.
 # ---------------------------------------------------------------------------

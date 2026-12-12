@@ -312,7 +312,7 @@ class Procs:
                 or not _fit.shares_runtime(ws.cart) or pl.front \
                 or pl.netplay is not None:
             return False
-        ed = getattr(ws, "editor_app", None)
+        ed = ws.built("editor_app")
         return ed is None or ed.project is not ws.run.project
 
     def running(self):

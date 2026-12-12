@@ -193,7 +193,7 @@ class InputPolicy:
                 return False
             if win.docked is None:
                 return True
-        ed = getattr(ws, "editor_app", None)
+        ed = ws.built("editor_app")
         return ed is None or not ed.junior
 
     def sound(self, again=False):
@@ -258,6 +258,7 @@ class InputPolicy:
         if leave is None:
             leave = not ws.windowed_chrome
         ws.mark_dirty()
+        ed = ws.built("editor_app")
         if ws.pause.open and not ws.sysmenu.open:
             ws.pause.back()
         elif ws.confirm.open:
@@ -269,9 +270,9 @@ class InputPolicy:
             ws.popover_touch()
         elif ws.about:
             ws.menu_ui.about.close()
-        elif ws.editor_app.junior_keys_back():
+        elif ed is not None and ed.junior_keys_back():
             pass                            # Editor Junior: the game gives the keys back
-        elif ws.editor_app.junior_full_back():
+        elif ed is not None and ed.junior_full_back():
             pass                            # Junior's Play: straight back to Junior
         elif ws.plays_fullscreen() or ws.game_pauses():
             ws.system_key()

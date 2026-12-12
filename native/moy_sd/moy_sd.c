@@ -55,6 +55,51 @@
 
 #define MOY_SD_KHZ 20000
 
+#if MOY_SD_HAVE_IDF && CONFIG_IDF_TARGET_ESP32P4
+#include "esp_rom_sys.h"
+#include "soc/reg_base.h"
+#include "soc/lp_wdt_reg.h"
+#include "soc/reset_reasons.h"
+// THE AXI DEADLOCK. The SDMMC host's DMA reaches memory through the AXI
+// interconnect's CPU port, and a restart that cuts one of its write bursts
+// leaves the interconnect holding the transfer: ICM_DLOCK_STATUS names the
+// CPU port, a write, and the deadlock interrupt's raw bit is set. Nothing
+// but a chip reset clears it -- not ESP-IDF's restart (a CPU reset), not
+// the SDMMC module's own reset -- and until one, both of the host's slots
+// time out every data transfer (the card's reads, the C6's SDIO), which
+// loops the console to the recovery floor. ESP-IDF's restart idles the DMA
+// first (patches/p4_restart_idles_the_sdmmc_dma.patch); this is the floor
+// under it: a boot that finds the deadlock recorded resets the chip through
+// the LP watchdog's RTC stage, once (a boot that the watchdog's reset began
+// leaves it be and says so).
+#define MOY_ICM_DLOCK_STATUS (DR_REG_AXI_ICM_BASE + 0x8)
+#define MOY_ICM_INT_RAW (DR_REG_AXI_ICM_BASE + 0xc)
+#define MOY_ICM_DLOCK_BIT 1u
+#define MOY_RWDT_STG_RESET_RTC 4u
+
+__attribute__((constructor)) static void sd_axi_deadlock_check(void) {
+    if (!(REG_READ(MOY_ICM_INT_RAW) & MOY_ICM_DLOCK_BIT)) {
+        return;
+    }
+    uint32_t st = REG_READ(MOY_ICM_DLOCK_STATUS);
+    if (esp_rom_get_reset_reason(0) == RESET_REASON_SYS_RWDT) {
+        esp_rom_printf("Moybyte P4: AXI deadlock (ICM %08x) after a chip reset; left be\n", (unsigned)st);
+        return;
+    }
+    esp_rom_printf("Moybyte P4: AXI deadlock (ICM %08x) held over the restart; resetting the chip\n",
+        (unsigned)st);
+    esp_rom_delay_us(2000);
+    REG_WRITE(LP_WDT_WPROTECT_REG, 0x50D83AA1u);
+    REG_WRITE(LP_WDT_CONFIG1_REG, 100);
+    REG_WRITE(LP_WDT_CONFIG0_REG, LP_WDT_WDT_EN | (MOY_RWDT_STG_RESET_RTC << LP_WDT_WDT_STG0_S)
+        | LP_WDT_WDT_FLASHBOOT_MOD_EN | (7u << LP_WDT_WDT_SYS_RESET_LENGTH_S)
+        | (7u << LP_WDT_WDT_CPU_RESET_LENGTH_S));
+    REG_WRITE(LP_WDT_WPROTECT_REG, 0);
+    for (;;) {
+    }
+}
+#endif
+
 // A card on the SPI panel's host is reached only with the panel's gate held:
 // the bus's turn, and where the card's MISO is the panel's D/C pad (the
 // CoreS3's), the feeder drained and the pad turned to the card

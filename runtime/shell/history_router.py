@@ -151,7 +151,7 @@ class HistoryRouter:
     def _theme(self):
         """The theme open in the Editor's theme mode (runtime/editors/theme_editor.py),
         or None: its typing keeps its own undo, and no journal."""
-        app = getattr(self.ws, "editor_app", None)
+        app = self.ws.built("editor_app")
         return getattr(app, "theme", None) if app is not None else None
 
     def drop_code_history(self):
@@ -577,7 +577,7 @@ class HistoryRouter:
         `save_current`, which runs the clean-tab guard and routes to that tab's
         persist verb. Nothing is duplicated here -- the ladder has one author."""
         ws = self.ws
-        app = getattr(ws, "editor_app", None)
+        app = ws.built("editor_app")
         if app is None or app.tab != ws.menu_view:
             return
         app.save_current()

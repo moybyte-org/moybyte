@@ -122,6 +122,9 @@ moybyte_patch_gc_ptr_bounds
 # DECLINED moybyte_patch_hosted_rx_psram -- ESP-Hosted's SDIO transport, the
 # P4s' C6 link; this board's radio is on-die and no ESP-Hosted transport is built.
 
+# DECLINED moybyte_patch_p4_restart_system -- an ESP32-P4 restart patch: the
+# P4's SDMMC host's DMA, which this chip's boards do not use.
+
 # DECLINED moybyte_patch_sdspi_stack_bounce -- no card, and no PSRAM stack to bounce from.
 
 # DECLINED moybyte_patch_esp_hosted_bump -- the P4's radio; this one is on-die.

@@ -62,7 +62,13 @@ _LAZY_MODULES = {
     "scene_editor_ui": ("SceneEditorUI",),
     "music_editor_ui": ("MusicEditorUI",),
     "paint_layer": ("PaintLayer",),
+    "editor_app": ("EditorApp",),
+    "update_ui": ("UpdateUI",),
+    "web_console": ("WebConsole",),
 }
+
+# EditorApp.tab as an Editor is built: what `menu_view` reads before there is one.
+EDITOR_FIRST_TAB = "cards"
 
 
 def _lazy_module(name):
@@ -82,6 +88,18 @@ def _build_block_ui(ws):
     ui.relayout(ws.sys_canvas.w, ws.sys_canvas.h, ws.look.effective_font_scale(),
                 ws.look.effective_chrome_scale())
     return ui
+
+
+def _build_editor_app(ws):
+    return _lazy_module("editor_app").EditorApp(ws, NAMES)
+
+
+def _build_update_ui(ws):
+    return _lazy_module("update_ui").UpdateUI(ws, _err_text)
+
+
+def _build_web(ws):
+    return _lazy_module("web_console").WebConsole(ws, NAMES)
 
 
 def _build_map_ui(ws):
@@ -139,13 +157,12 @@ from perf_hud import PerfHud
 # confirm/download/install/done lifecycle + its pump + drawing. The update
 # *queries* (update_available/online_update_available) stay below, and the
 # channel choice (ota_channel/cycle_channel) is `ws.toggles`'
-# (console_settings.py). Same bare-or-package fallback as the editors above.
-from update_ui import UpdateUI
+# (console_settings.py). Built at its first use (`update_ui`).
 
 # The WEB CONSOLE switch (#197, web_console.py): wasm mode's own object -- the
 # pin, the paired url, the park/unpark of the glass, and the connection screen
 # (web_console_ui.py) it holds. The first Workstation collaborator (#209).
-from web_console import WebConsole
+# Built at its first use (`web`); `web_parked` reads its park without it.
 
 # The OS's own names for a Python app (moybyte.py): its events read the rings
 # of the input this Workstation is built over.
@@ -355,10 +372,10 @@ from text_console import TextConsole
 # what says a vault file is a program and which tier runs it.
 import text_modes as _modes
 
-# EditorApp (editor_app.py): the tab ladder + PLAY. ws.menu_view is a
-# forwarding projection of EditorApp.tab; ws.text.set_menu_view/_open_*/leave_menu
-# stay one-line forwards (tested surface).
-from editor_app import EditorApp
+# EditorApp (editor_app.py): the tab ladder + PLAY, built at its first use
+# (`editor_app`, `_build_editor_app` below). ws.menu_view is a forwarding
+# projection of EditorApp.tab; ws.text.set_menu_view/_open_*/leave_menu stay
+# one-line forwards (tested surface).
 
 # FullscreenStackWM (wm.py): viewport composite (#39), the back-stack `screen`
 # projects onto, and the MEMOIZED visible/draw stack (rebuilt only on push/pop
@@ -568,7 +585,12 @@ def draw_splash(cv, frac=None, status=None, pal=None):
 
 
 class Workstation:
-    # The editor surfaces, built at their first use (_LAZY_MODULES above).
+    # The Editor, its surfaces (_LAZY_MODULES above), the update screen and
+    # wasm mode's switch, built at their first use: `built(attr)` answers
+    # without building one.
+    editor_app = _first_use("editor_app", _build_editor_app)
+    update_ui = _first_use("update_ui", _build_update_ui)
+    web = _first_use("web", _build_web)
     block_ui = _first_use("block_ui", _build_block_ui)
     map_ui = _first_use("map_ui", _build_map_ui)
     scene_ui = _first_use("scene_ui", _build_scene_ui)
@@ -920,14 +942,15 @@ class Workstation:
         # drawing, delegated to from handle_input/handle_pointer/frame's
         # screen == "update" branches and from _activate_settings_action. The
         # transient screen state (_upd_phase/_upd_msg/_upd_bin/...) lives on it;
-        # the queries + channel config above/below stay here.
-        self.update_ui = UpdateUI(self, _err_text)
+        # the queries + channel config above/below stay here. Built at its
+        # first use (`update_ui`).
+        self._update_ui = None
         # WASM MODE (#197): the pin, the paired url, the connection screen and
         # the parked flag, all on one object (web_console.py). The webhost above
         # stays a flat Workstation attribute -- the kernel loop's service upcall
         # polls it at the frame tail while it serves -- and this reads it
-        # through `self`.
-        self.web = WebConsole(self, NAMES)
+        # through `self`. Built at its first use (`web`).
+        self._web = None
         # The shelf's cover + icon pipeline (#209 landing C, cover_cache.py): the
         # bounded caches, the per-frame build budget, the idle warmers and the
         # #186 off-heap frees, all on one object. FRAME-HOT -- the grids below
@@ -999,14 +1022,15 @@ class Workstation:
             self.app_context("script_console", TextConsole.NEEDS), NAMES,
             lambda: self.input, lambda: self.run, self._restart_script)
         # The EDITOR app (Stage 3, editor_app.py): owns the tab ladder + the active-tab
-        # state (EditorApp.tab). Built idle here (BEFORE anything can set menu_view,
-        # which is now a forwarding projection of editor_app.tab -- see below). The tab
+        # state (EditorApp.tab). Built at its first use (`editor_app`); until then
+        # menu_view, a forwarding projection of editor_app.tab, reads
+        # EDITOR_FIRST_TAB -- see below. The tab
         # machine (set_menu_view/_open_*/leave_menu) moved onto it; ws keeps one-line
         # forwards so every surface file + test is unchanged. NAMES is injected
         # (Stage 4, docs/history/shell_ux_technical_plan_v1.md): the Editor lends the top
         # bar's left zone (draw_zone/zone_tap, bar_layer.py) so it needs the shared
         # draw toolkit, like the other zone-owning surfaces.
-        self.editor_app = EditorApp(self, NAMES)
+        self._editor_app = None
         # The registered system apps (filled by _init_apps) and the return
         # records: a run's caller kind, popped by exit_to_caller / exit(), and
         # the app an app-to-app jump left, popped by _go_home_or_back.
@@ -1403,7 +1427,8 @@ class Workstation:
         was written as it was left (`leave_surface`), so the next visit
         builds it again over the store, as a reset part rebuilds its editor.
         The Editor lets go of the workspace and its head row (`EditorApp.release`)."""
-        self.editor_app.release()
+        if self._editor_app is not None:
+            self._editor_app.release()
         if self.wm.KEEPS_EDITOR_PARTS:
             for attr in ("map_ui", "scene_ui", "block_ui"):
                 ui = self.built(attr)
@@ -2542,12 +2567,21 @@ class Workstation:
     # Section 6 keeps these shims as tested surface, the future OS-arch capability track
     # is what finally removes them; the router still consults it as the "menu" tab key).
     @property
+    def web_parked(self):
+        """Whether wasm mode has the glass parked (`WebConsole.parked`),
+        False while there is no switch built."""
+        w = self._web
+        return w is not None and w.parked
+
+    @property
     def menu_view(self):
-        return self.editor_app.tab
+        ed = self._editor_app
+        return ed.tab if ed is not None else EDITOR_FIRST_TAB
 
     @menu_view.setter
     def menu_view(self, value):
-        self.editor_app.tab = value
+        if self._editor_app is not None or value != EDITOR_FIRST_TAB:
+            self.editor_app.tab = value
 
     # -- screen projection over the WM back-stack (Stage 6b, wm.py) ------------
     #
@@ -2639,7 +2673,7 @@ class Workstation:
         # the two-writer case the parked switch is designed to prevent. go_home
         # releases the dead run and re-parks (its own tail lists "a crash" as one
         # of the doors it funnels).
-        if self.web.parked:
+        if self.web_parked:
             self.cart_error = None
             self.run.player.crash_line = None
             self.home.go_home()
@@ -2674,7 +2708,7 @@ class Workstation:
         module's trap has none. True when it navigated; False (no project, a
         parked console, a cart with no `src/`, or not a compiled one) keeps
         the card."""
-        if self.run.project is None or self.cart is None or self.web.parked:
+        if self.run.project is None or self.cart is None or self.web_parked:
             return False
         if not _carts.is_compiled(self.cart) or not self.text.code_sources():
             return False
@@ -2774,7 +2808,7 @@ class Workstation:
         # switch (EditorApp.open -> set_tab, below/in open_in_editor) doesn't see a
         # stale tab name and re-commit the fresh (already-current) workspace it
         # just built -- save_current() no-ops on an unrecognized tab.
-        _editor_app = getattr(self, "editor_app", None)
+        _editor_app = self._editor_app
         if _editor_app is not None and _old is not None and _editor_app.project is _old:
             _editor_app.save_current()
             _editor_app.tab = None
@@ -2941,7 +2975,7 @@ class Workstation:
         self.leave_surface(self.settings_layer.id)
         self.leave_surface(self.tasks_layer.id)
         self.leave_surface("desktop")
-        ed = getattr(self, "editor_app", None)
+        ed = self._editor_app
         if ed is not None and (self.text.editing_theme or ed.project is self.run.project):
             self.leave_surface("menu")
 

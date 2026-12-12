@@ -108,13 +108,16 @@ by board, is #158's.
 | the teapot's model, derived from the example's generated mesh | `teapot.moy/teapot.obj` (derived by the same script, `--carts` writing it into the carts repository) |
 | the film's code and Jet configuration, from the same JetExamples commit | `examples/esp32-neon-film/main/` (the same script) |
 | the film's artwork, derived from its generated headers | `esp88.moy/assets.bin` (the same, `--carts`) |
+| the teapot's native module's hooks, live clock and C++ runtime, in `runtime.cpp`'s place (`tools/jet_cart.py --native`, #81) | `native.cpp`, `native.h` |
 
-A built cart is its source folder plus `main.wasm`, and a board's signed
-`main.<chip>.aot`; none of those is ever committed.
+A built cart is its source folder plus `main.wasm`, a board's signed
+`main.<chip>.aot` and, built with `--native`, the teapot's signed
+`main.<chip>.elf`; none of those is ever committed.
 
 ```bash
 python3 tools/jet_cart.py /tmp/carts                      # /tmp/carts/teapot.moy, esp88.moy
 python3 tools/jet_cart.py /tmp/carts --cart esp88 --chip esp32s3 --chip esp32p4   # + signed modules
+python3 tools/jet_cart.py /tmp/carts --cart teapot --chip esp32s3 --native esp32s3  # + its native module
 python3 tools/push_cart.py /tmp/carts/esp88.moy --board guition_s3   # onto a board
 ```
 

@@ -82,7 +82,7 @@
       {"py": "kvol()", "hand": true, "absent": ["host"]},
       {"py": "KVfs", "hand": true, "absent": ["host"]},
       {"py": "kvol_image()", "hand": true, "absent": ["host"]},
-      {"py": "kvol_load(img, count=None, area=0)", "hand": true, "absent": ["host"]},
+      {"py": "kvol_load(img, count=None)", "hand": true, "absent": ["host"]},
       {"py": "card", "hand": true, "absent": ["host"]},
       {"py": "card_stats", "hand": true, "absent": ["host"]},
       {"py": "card_hold", "hand": true, "absent": ["host"]},

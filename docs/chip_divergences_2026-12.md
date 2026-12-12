@@ -51,6 +51,9 @@ Each file outside the vendored trees that branches on the chip
 (`CONFIG_IDF_TARGET_*`, `__XTENSA__`, `__riscv`), and what the branch is.
 `tests/test_chip_divergences.py` fails a new one until it is named here.
 
+- `native/moy_sd/moy_sd.c`: the P4's boot check for an AXI interconnect
+  deadlock left by a restart (THE AXI DEADLOCK in its header), which resets
+  the chip once through the LP watchdog; the S3 and the C3 have no such bus.
 - `native/moy_elf/micropython.cmake`, `native/moy_elf/modmoy_elf.c`,
   `native/moy_elf/moy_os_proc.c`, `native/moy_elf/modmoy_xip.c`,
   `native/moy_elf/moy_xip.h`: the loader's per-chip placement, the chip a
