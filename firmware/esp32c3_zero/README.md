@@ -40,9 +40,7 @@ chip changes.
   `native/moy_kernel/moy_kernel.c`'s `app_main`; newlib's `struct tm` of
   the VM's task, `moy_kernel_reserve`),
   lwIP's TCP control blocks are slots of the image, in internal .bss here
-  (`tools/patch_lwip_pcb_pool.py`, which every board takes), the station sends no aggregates, whose
-  block-ack records the driver makes again after every rejoin
-  (`sdkconfig.board`), and an SSH
+  (`tools/patch_lwip_pcb_pool.py`, which every board takes), and an SSH
   sign-in beside a session runs on the pair of globals the server made at
   its start (`native/moy_ssh/moy_ssh.c`, THE TAKEOVER'S PAIR). A sync batch is the largest of the C's room: the
   webhost reads an upload longer than its kept head into a buffer of its
@@ -51,7 +49,13 @@ chip changes.
   requests rather than held. Where no block holds a batch (a service
   running beside it) the board answers it busy, and the page sends smaller
   ones, down to one op each, before it gives the batch up and says so
-  (`firmware/web_runner/worker.js`, A BOARD TOO BUSY FOR A BATCH). The WiFi/lwIP window set the XIAO takes is left
+  (`firmware/web_runner/worker.js`, A BOARD TOO BUSY FOR A BATCH). One
+  block is made mid-session on purpose: the station sends aggregates, and
+  the driver makes a block-ack session's record (120 bytes) when its
+  traffic starts one and again after every rejoin. The root's transfer is
+  the air's time, which aggregates shorten, for a fifth of a KB of free
+  heap and the largest block untouched (`sdkconfig.board`, TRANSMIT
+  AGGREGATION, measured 2026-12-12). The WiFi/lwIP window set the XIAO takes is left
   out for the same reason (`boards/MOYBYTE_C3_ZERO/sdkconfig.board`).
 - **A C module runs in place.** With no PSRAM to relocate it into, its
   text stays in its code-area extent and only its data, bss and GOT take
