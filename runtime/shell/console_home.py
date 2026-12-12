@@ -408,6 +408,7 @@ class Home:
             # #66 fragmentation fix: ns = None alone kept the world alive through
             # player.update's closure; release clears the dict in place + collects.
             ws.run.player.release_world()
+            ws.run.close_audio()    # the next run's start opens its own
             # #66 pin-field fix (the repeat-run CLIFF's other half): going HOME drops
             # the whole workspace. The fat cart re-slims NOW (not at the next open --
             # reopening the SAME cart otherwise stays fat forever, and its rehydrated

@@ -97,29 +97,21 @@ def test_the_drawings_are_cards_new_drawing_first_and_the_wallpapers_badge(tmp_p
     assert pic[:2] == (88, 66) and pic[3] == _ink(8)
 
 
-def test_a_reopen_decodes_only_the_drawings_that_changed(tmp_path):
+def test_a_closed_my_art_lets_its_pictures_go_and_a_reopen_reads_each_once(tmp_path):
     ws = _ws(tmp_path)
     _draw(ws, "garden")
     _draw(ws, "rocket", c=1)
     app = _open(ws)
-
-    def decoded():
-        return app.engine.pics.stats["decoded"]
-    assert decoded() == 2
+    assert app.engine.pics.stats["decoded"] == 2
     ws.home.go_home()
     _frames(ws)
-    _open(ws)
-    assert decoded() == 2, "a drawing no app wrote was decoded again"
-    ws.home.go_home()
-    path = moy_carts.file_path("drawings", "rocket", ws.carts_root)
-    was = os.stat(path).st_mtime
+    assert ws.registered_app("myart") is not app, "the closed app is let go"
     _draw(ws, "rocket", c=2)            # another app writes it meanwhile
-    os.utime(path, (was, was))          # ...in the same second: the page keeps its order
-    _frames(ws)
-    _open(ws)
-    assert decoded() == 3
-    assert _pic(app, "rocket")[3] == _ink(2)
-    assert _pic(app, "garden")[3] == _ink(8)
+    again = _open(ws)
+    assert again is not app
+    assert again.engine.pics.stats["decoded"] == 2
+    assert _pic(again, "rocket")[3] == _ink(2)
+    assert _pic(again, "garden")[3] == _ink(8)
 
 
 def test_the_pictures_in_view_are_made_one_a_frame_before_it_paints_never_in_a_draw(

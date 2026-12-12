@@ -1076,6 +1076,15 @@ def forget(d):
         del _TMPLS[k]
 
 
+def forget_module(mod):
+    """Let go of every declaration module `mod` made, found by its state
+    object as `decl_of` finds one (a board's are kept by no name): its app
+    let go with its module (`Spine.release_closed`)."""
+    held = [v for v in mod.__dict__.values() if isinstance(v, State)]
+    for d in [x for x in _DECLS.values() if any(x.state is v for v in held)]:
+        forget(d)
+
+
 def state(**decl):
     """Declare the module's state (once): the start of an app's declaration."""
     _declaring("state")

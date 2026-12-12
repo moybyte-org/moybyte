@@ -5,6 +5,7 @@
 #   Spine.exit           the taskbar app's X: back toward the launcher
 #   Spine.register_app   a system app into the registry
 #   Spine.built          a registered app, built at its first ask
+#   Spine.release_closed a built app nothing shows, back to its slot
 #   Spine.open_app       the one app-launch dispatch
 #   Spine.wifi_hold      take a radio hold by tag (and pid)
 #   Spine.wifi_release   let a hold go
@@ -32,6 +33,7 @@ from achievements import is_proc as _is_ach_proc
 import moy_app as _moy_app
 import moy_store_base as _store_base
 from app_slot import AppSlot
+import sys
 
 # The radio's holders: a process's tags, each held under its pid, and the
 # owner of the console's own (moy_lease.SHELL, the shell's pid).
@@ -53,6 +55,8 @@ class Spine:
 
     def __init__(self, ws):
         self.ws = ws
+        self._slots = {}            # app id -> (its AppSlot, the modules its build imported)
+        self.release_owed = False   # a route moved: a built app may be shown by nothing
 
     # -- user apps: identity + the crash guard (#181 / #160) -----------------
 
@@ -434,6 +438,7 @@ class Spine:
             return app.app
         ws = self.ws
         d = app.decl
+        before = set(sys.modules)
         cls = _resolve_app_entry(d["entry"])
         ctx = app.ctx or self._app_context(d)
         if getattr(cls, "UI", False):
@@ -443,6 +448,7 @@ class Spine:
         made = cls(ctx, NAMES) if app.service is None else cls(ctx, NAMES, app.service)
         made.is_app = app.is_app
         app.app = made
+        self._slots[made.id] = (app, [n for n in sys.modules if n not in before])
         layers = ws.app_layers
         layers[layers.index(app)] = made
         ws._apps_by_id[made.id] = made
@@ -451,6 +457,67 @@ class Spine:
         if hook is not None:
             hook(made)
         return made
+
+    def release_closed(self):
+        """Every built app that nothing shows and nothing will come back to
+        -- off the back-stack, not parked, not the return an app jump noted,
+        holding no work (`Layer.holds_work`) -- is put back to its `AppSlot`:
+        out of the router's table, `app_layers` and `ws.app`, and the modules
+        its build imported out of `sys.modules` (each one no module left
+        holds), their `uitree` declarations let go. Its next open builds it
+        again, as its first did. Run at the frame after a route moved
+        (`release_owed`), never inside a route's own verbs."""
+        self.release_owed = False
+        ws = self.ws
+        wm = ws.wm
+        keep = ws.returns.back()
+        for made in list(ws.app_layers):
+            k = made.id
+            ent = self._slots.get(k)
+            if (ent is None or made is not ent[0].app or k == keep
+                    or wm.stack.has(k) or wm.is_parked(k) or made.holds_work()):
+                continue
+            self._unbuild(made, ent)
+
+    def _unbuild(self, made, ent):
+        ws = self.ws
+        slot, mods = ent
+        k = made.id
+        del self._slots[k]
+        made.release()
+        slot.app = None
+        layers = ws.app_layers
+        layers[layers.index(made)] = slot
+        ws._apps_by_id[k] = slot
+        ws._content_layers.pop(k, None)
+        ws._app_hosts.pop(k, None)
+        rc = getattr(ws.wm, "root_ctx", None)
+        if rc is not None:
+            rc.app_layouts.pop(k, None)
+        if not mods:
+            return
+        # A module some module outside them holds stays (a second import
+        # would make a second copy of it); a package's own binding of its
+        # submodule (the host's `runtime.files_app`) holds nothing.
+        drop = set(mods)
+        for n, m in sys.modules.items():
+            if n in drop or m is None:
+                continue
+            for a, v in m.__dict__.items():
+                if type(v) is type(sys):
+                    nm = v.__name__
+                    if nm in drop and nm != n + "." + a:
+                        drop.discard(nm)
+                        drop.discard(nm.rpartition(".")[2])
+        import uitree as _ui
+        for n in drop:
+            m = sys.modules.pop(n, None)
+            if m is not None:
+                _ui.forget_module(m)
+            pkg, _, leaf = n.rpartition(".")
+            parent = sys.modules.get(pkg) if pkg else None
+            if parent is not None and leaf in parent.__dict__:
+                delattr(parent, leaf)
 
     def register_app(self, app, min_size=None, cart=True):
         """Register a SYSTEM APP (docs/app_api_v1.md). `app` is a content Layer
