@@ -1429,7 +1429,8 @@ class Workstation:
 
     # The Editor's parts `release_editor` lets go: built at their first use
     # again on the next visit.
-    EDITOR_PARTS = ("block_ui", "map_ui", "scene_ui", "music_ui", "paint_layer")
+    EDITOR_PARTS = ("block_ui", "map_ui", "scene_ui", "music_ui", "paint_layer",
+                    "cards_layer", "code_layer")
 
     def release_editor(self):
         """The Editor was left with its workspace (`Home.go_home`): its parts
@@ -1451,7 +1452,11 @@ class Workstation:
             if mu.music_preview is not None:
                 mu._stop_music_preview()
             mu.release_mic()
-        self._content_layers.pop("paint", None)
+        for key in ("paint", "cards", "code"):
+            self._content_layers.pop(key, None)
+        code = self._code_layer
+        if code is not None:
+            code.release()
         for attr in self.EDITOR_PARTS:
             setattr(self, _SLOTS[attr], None)
 
