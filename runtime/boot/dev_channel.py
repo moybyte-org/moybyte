@@ -1008,7 +1008,9 @@ def _remote_state(ws, keys=None):
     try:
         if not want("settings"):
             raise _Skip
-        sl = ws.settings_layer
+        sl = ws.built("settings_layer")
+        if sl is None:                       # a probe builds no Settings
+            raise _Skip
         f = sl._focused
         box = sl._host.box(f) if f else None
         st["settings"] = {
