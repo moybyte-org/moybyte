@@ -289,7 +289,7 @@ class _LegacyLayer(Layer):
 
 # -- Phase-1 adapters: real Layer types for the surfaces that were already their
 #    own objects (BlockEditorUI / MapEditorUI / MusicEditorUI / UpdateUI /
-#    SystemMenuUI / AchievementsUI / PerfHud). Each is thin -- it delegates to the
+#    SystemMenuUI / Eggs / PerfHud). Each is thin -- it delegates to the
 #    UI object (+ the minimal Workstation glue: coord translation, the shared
 #    editor-panel backdrop) through its `self.ws` back-ref -- but it gives the
 #    surface a named Layer identity (the step toward its own module) and drops the

@@ -18,7 +18,7 @@ import layout_base as _lb
 import shell_layout as _shell_layout
 import app_perms as _perms
 import moy_carts as _carts
-import settings_layer as _set
+import settings_model as _set
 
 
 # The 2026-10 look's words and icons for the system menu's rows, by string id
@@ -315,7 +315,7 @@ class PauseMenu:
                        else ("Back" if self.page else "Resume"))
         if not self.stopped:
             s.state = "Paused"
-            cur, lo, hi = ws.settings_layer.level("volume")
+            cur, lo, hi = _set.level(ws, "volume")
             s.vol, s.vlo, s.vhi = cur, lo, hi
             s.vicon = "mute" if cur == lo else "volume"
             return focus
@@ -354,7 +354,7 @@ class PauseMenu:
 
     def volume(self, v):
         """Options' slider moved."""
-        self.ws.settings_layer.set_level("volume", v)
+        _set.set_level(self.ws, "volume", v)
         self._put()
 
     def _qr_side(self, desk):

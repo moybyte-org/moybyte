@@ -199,10 +199,6 @@ from system_api import DEVICE_PERMS, draws_in_look, make_run_grant, make_system_
 import moy_app as _moy_app              # the grant policy (native/moy_app)
 import app_perms as _perms
 
-# The cart-facing text editor (docs/history/text_editing_2026-09.md step 3),
-# imported here rather than reached through the shell: it is a leaf over the
-# Files role and the cart's canvas.
-from editor_handle import EditorHandle, TooLarge
 # What the Player decides about a cart (player_fit) and its diagnostics
 # (player_diag), imported by name so a call costs what it did in this file.
 from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, _unbound_hint, RUNTIME_NAMES, _compiled,
@@ -214,7 +210,6 @@ from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, _unbou
 from player_diag import PlayerDiag, _heap_stats, _moycore_sram
 from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
 import code_area as _code_area          # a compiled Python cart's code (#81)
-import lua_code as _lua_code            # a Lua cart's signed chunks, run in place (#81)
 from crash_guard import cart_proof as _cart_proof
 from binascii import crc32 as _crc32
 import moy_carts as _carts
@@ -434,7 +429,11 @@ class Player(PlayerDiag):
         Handed to `make_system_api` as its `editor` factory, so a cart reaches
         it only through the `open_editor` its manifest earned. A document
         past what the heap can hold open is refused with a notice, and the
-        cart gets None, as for no document."""
+        cart gets None, as for no document.
+
+        The handle's module (editor_handle.py, a leaf over the Files role and
+        the cart's canvas) is imported by the first cart that opens one."""
+        from editor_handle import EditorHandle, TooLarge
         try:
             ed = EditorHandle(files, kind, name, mode, canvas, self._theme_colors,
                               clip=clip, host=self.ws, frame=self.face)
@@ -1645,7 +1644,8 @@ class Player(PlayerDiag):
         pre = project.cart.get("src_before")
         post = project.cart.get("src_after")
         if project.cart.get("runtime") == "lua":
-            pre, ns["_moy_main"], post = _lua_code.run_chunks(project.cart, True)
+            import lua_code             # a Lua cart's signed chunks, run in place (#81)
+            pre, ns["_moy_main"], post = lua_code.run_chunks(project.cart, True)
             pre = _uitree_chunks(project.cart, pre)
         if pre:
             ns["_moy_pre"] = pre

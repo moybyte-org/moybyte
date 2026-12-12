@@ -36,7 +36,7 @@ and cannot reach the store through this object.
 from moy_store_base import builtin_name, COVER_FILE
 from file_widgets import Bitmap
 from app_context import NO_STORE
-from picture_copies import PictureCopies
+from picture_copies import PictureCopies, DESK_W, DESK_H, PAPER
 
 try:
     import moy_gfx as _gfx
@@ -53,7 +53,6 @@ try:
 except ImportError:  # pragma: no cover - a board without the layer
     _uf = None
 
-from paint_doc import PaintDocument, DESK_W, DESK_H
 
 # A cart's cover is this square, always (SPEC.md 3.6).
 COVER_SIDE = 128
@@ -298,7 +297,7 @@ class ArtworkService:
             got = files.decode_cover(blob)
             if got is None:
                 got = (COVER_SIDE, COVER_SIDE,
-                       bytes((PaintDocument.PAPER,)) * (COVER_SIDE * COVER_SIDE))
+                       bytes((PAPER,)) * (COVER_SIDE * COVER_SIDE))
             return got
         size = picture_size(blob) if into is not None else None
         if size is not None and size[0] <= self.MAX_W and size[1] <= self.MAX_H:
@@ -310,7 +309,7 @@ class ArtworkService:
                 raise
             except Exception:  # noqa: BLE001 -- the decoder below says what it is
                 pass
-            _gfx.ifill(pix, size[0], size[1], 0, 0, size[0], size[1], PaintDocument.PAPER)
+            _gfx.ifill(pix, size[0], size[1], 0, 0, size[0], size[1], PAPER)
         got = files.decode_image(blob)
         if got is None:
             if blob:

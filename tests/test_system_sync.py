@@ -123,7 +123,7 @@ def test_the_author_key_is_the_stores_own():
 def test_every_settings_toggle_is_classified():
     """A toggle added to SETTINGS_TOGGLES without a SYSTEM_KEYS entry would be
     LOCAL by default -- safe, but a decision nobody made."""
-    from runtime.settings_layer import SETTINGS_TOGGLES
+    from runtime.settings_model import SETTINGS_TOGGLES
     for key, *_ in SETTINGS_TOGGLES:
         assert key in moy_sync.SYSTEM_KEYS, key
 

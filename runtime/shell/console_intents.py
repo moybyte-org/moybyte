@@ -10,7 +10,6 @@ from intents import INTENTS as _INTENTS
 import intents as _intents
 import iconsets as _iconsets
 import system_api as _system_api
-import text_modes as _text_modes
 import moybyte as _moybyte
 import moy_play as _P
 
@@ -204,8 +203,9 @@ class Intents:
             if door == "paint":
                 ok = ws.open_image(kn[1], kn[0])
             else:
-                ok = ws.open_text_cart(kn[1], kn[0], _text_modes.mode_for(
-                    _text_modes.file_name(kn[0], kn[1])))
+                import text_modes       # the editor MODE table, at a text file's open
+                ok = ws.open_text_cart(kn[1], kn[0], text_modes.mode_for(
+                    text_modes.file_name(kn[0], kn[1])))
             return _intents.SHELL if ok else None
         if app is not None:
             return None

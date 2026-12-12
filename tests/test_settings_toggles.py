@@ -4,7 +4,7 @@ Adding an ON/OFF setting used to walk FIVE hand-kept sites, and crisp_pixels
 walked every one of them in 2026-08: the `ws.set_*` verb, the boot apply in
 `load_system`, `_SETTINGS_ROWS` plus its capability splice, the tap-dispatch
 branch, and the dev channel's serial word. Four of the five are now
-`settings_layer.SETTINGS_TOGGLES`, and the fifth -- the verb -- is what the
+`settings_model.SETTINGS_TOGGLES`, and the fifth -- the verb -- is what the
 registry deliberately does NOT absorb, because the phase reset, the canvas hook
 and the keyboard hand-over are each toggle's own behaviour.
 
@@ -31,7 +31,7 @@ import ast
 import inspect
 from pathlib import Path
 
-from runtime.settings_layer import SETTINGS_TOGGLES
+from runtime.settings_model import SETTINGS_TOGGLES
 from ws_helpers import build_ws
 from ws_services import services
 from tools.board_config import runtime_file
@@ -48,7 +48,8 @@ SETTERS = [t[3] for t in SETTINGS_TOGGLES]
 # direction is checked too: a name here that has stopped importing it is dead
 # wiring, which is the failure `test_skin` was written after finding.
 OWNERS = {
-    "settings_layer.py": "declares it, and draws the rows from it",
+    "settings_model.py": "declares it",
+    "settings_layer.py": "draws the rows from it",
     "console_spine.py": "the boot apply (load_system, `ws.spine`)",
     "console_perf.py": "the flat defaults (_init_perf, `ws.perf`)",
     "console_settings.py": "the setters over the one _set_toggle tail (the "

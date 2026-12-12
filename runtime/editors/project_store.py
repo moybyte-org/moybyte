@@ -43,11 +43,6 @@ from audio_session import AudioSession
 # workstation), and a second parser here is exactly the drift the one-body rule
 # forbids.
 from moy_carts import TILE_FLAGS, parse_flags as _parse_flags
-# The block vocabulary/compiler (#29) -- graduation detection recompiles the cart's
-# frozen blocks.json + normalize-compares (Stage 8). Same bare-or-package fallback
-# console.py/block_editor_ui use: bare `blocks` on the device / once host_app aliased
-# it, `runtime.blocks` when a test imports this module directly.
-import blocks as _blocks_mod
 import moy_catalogue
 
 # How slow a code commit has to be before the perf_capture COMMIT line prints.
@@ -387,6 +382,9 @@ class ProjectStore:
             self._journal(name, src, ops=ops)
             return
         if prog is not None:
+            # The block compiler (#29), imported by the block cart's commit:
+            # graduation recompiles its frozen blocks.json and compares.
+            import blocks as _blocks_mod
             self._journal_code_toward(
                 mainf, src, cart,
                 lambda: _blocks_mod.source_roundtrips(prog, src),
@@ -454,9 +452,12 @@ class ProjectStore:
             # same clean-boundary contract commit_sprites documents (in-RAM undo
             # covers edits SINCE the last commit, the journal covers commit-to-
             # commit, so the two never double-count a field tweak).
-            ops = self.config_hist.flush()
+            # (No History yet: no field was edited since the workspace opened.)
+            h = self._config_hist
+            ops = None if h is None else h.flush()
             self._journal("config.json", json.dumps(self.cart["cfg"]), ops=ops)
-            self.config_hist.clear()
+            if h is not None:
+                h.clear()
 
     def commit_manifest(self, title=None, author=None):
         """Persist edited manifest metadata (title/author, #94's "CART INFO"

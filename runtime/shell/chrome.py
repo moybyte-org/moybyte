@@ -38,7 +38,7 @@ import ui_draw as _ui_draw
 # bar_layer/settings_layer OWN these (see their modules); imported here the
 # same way console.py imports them, so Layout/CodeLayout reflow off the same numbers.
 from bar_layer import _STATUS_H, _BAR_ICON, _BAR_GAP, _BAR_Y, _bar_text_w
-from settings_layer import _SET_ROW_H
+from settings_model import _SET_ROW_H
 
 # -- code-editor geometry (single source; code_layer.py and console.py import it)
 # The origin/line-height feed CodeLayout (responsive) + the crash panel; the

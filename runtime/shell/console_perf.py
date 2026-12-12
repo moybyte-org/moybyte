@@ -8,7 +8,7 @@ directly, but for what changes every frame, which lives on `FrameState`
 """
 
 from chrome import (_ticks_ms, _ticks_us, _ticks_diff)
-from settings_layer import SETTINGS_TOGGLES
+from settings_model import SETTINGS_TOGGLES
 
 
 def _ema(cur, sample):

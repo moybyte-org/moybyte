@@ -114,7 +114,7 @@ def test_a_host_that_does_not_start_leaves_the_mode_off():
 
 def test_the_toggle_is_the_registrys_and_never_kept(dev_port):
     from runtime.console_settings import SettingsToggles
-    from runtime.settings_layer import SETTINGS_TOGGLES
+    from runtime.settings_model import SETTINGS_TOGGLES
     entry = [t for t in SETTINGS_TOGGLES if t[0] == "usb_pad"]
     assert entry and entry[0][2] is False           # off by default
     gate = entry[0][4]

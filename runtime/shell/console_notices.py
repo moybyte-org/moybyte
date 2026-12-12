@@ -24,7 +24,6 @@ from notifications import NOTES as _NOTES
 import devices as _devices
 import scheduler as _scheduler
 from status_items import ITEMS as _ITEMS
-import achievements_ui as _ach_ui
 import achievements as _ach
 
 
@@ -334,7 +333,7 @@ class Notices:
         the glass, where the top is busier: over the hint strip on a
         handheld whose input has keys, at the glass's foot over a fullscreen
         game. Its shine crosses it as it comes, and a secret's bursts
-        confetti from its edges (achievements_ui names the heads and the
+        confetti from its edges (achievements.py names the heads and the
         entrance's span)."""
         ws = self.ws
         t = ws.ach.toast
@@ -343,7 +342,7 @@ class Notices:
         cv = ws.sys_canvas
         top = self._note_top()
         el = _ticks_diff(_ticks_ms(), ws.toast_at)
-        burst = 255 if el >= _ach_ui.BURST_MS else max(1, el * 255 // _ach_ui.BURST_MS)
+        burst = 255 if el >= _ach.BURST_MS else max(1, el * 255 // _ach.BURST_MS)
         self.paint_banner(UNLOCK, self.room(UNLOCK, 0, top, cv.w, self._toast_foot() - top), t[0], t[1],
                           t[2], burst, bool(t[3]))
 

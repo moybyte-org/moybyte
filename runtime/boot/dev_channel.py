@@ -106,7 +106,7 @@ except ImportError:        # host, and a board without the kernel
 # serial words below are derived from it -- an entry with a `dev` name IS the
 # command, gate and all, so a new toggle reaches the channel without a branch
 # being written here.
-from settings_layer import SETTINGS_TOGGLES
+from settings_model import SETTINGS_TOGGLES
 from crash_guard import core_dump, last_crash
 
 

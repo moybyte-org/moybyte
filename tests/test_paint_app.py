@@ -308,7 +308,7 @@ def test_paints_full_screen_bake_is_borrowed_and_given_back(tmp_path):
     once and they live as long as the console. The document's own seams are the
     answer: it is LEFT (close) or REPLACED (a new drawing)."""
     from device import device_canvas
-    from runtime.artwork import PaintDocument
+    from runtime.paint_doc import PaintDocument
 
     carts = str(tmp_path / "carts")
     ws = host_app.build_workstation(carts)
@@ -475,7 +475,7 @@ def test_the_backdrop_is_one_screen_sized_bake_the_register_lends(tmp_path,
     reach), and screen-sized is the smallest bake that can fill the screen."""
     ws, wall = _published(tmp_path)
     loans, device_canvas = _lending(monkeypatch, wall)
-    from runtime.artwork import PaintDocument
+    from runtime.paint_doc import PaintDocument
 
     cv = _device_canvas(ws, 320, 240)
     placed = []
@@ -638,7 +638,7 @@ def _wide(ws, name="garden", c=12):
 
 
 def test_an_undo_step_holds_the_tiles_a_mark_reached_not_the_drawing():
-    from runtime.artwork import PaintDocument
+    from runtime.paint_doc import PaintDocument
     d = PaintDocument(1024, 600)
     before = bytes(d.pix)
     d.snapshot()
