@@ -432,14 +432,23 @@ int hl_call(host_lua *r, const char *fn, const char *json, int len, char *err, i
 }
 
 /* The cart's chunks in order, then _layout with `layout`'s (w, h, fs) where it
- * is not NULL, then _init (modmoycore.c's load). */
+ * is not NULL, then _init (modmoycore.c's load). Where `dirs[i]` is not NULL,
+ * `srcs[i]` is a script's file in that folder, read as it parses
+ * (moycore_lua_exec_file), modmoycore.c's (folder, file) src. */
 int hl_load(host_lua *r, const char **srcs, const int *lens, const char **names,
-            int n, const int32_t *layout, char *err, int errlen)
+            const char **dirs, int n, const int32_t *layout, char *err, int errlen)
 {
     if (!LIVE(r) || !RUN.L) return hl_exec(r, "", 0, "", err, errlen);
     moycore_lua_load_begin();
-    for (int i = 0; i < n; i++)
-        if (hl_exec(r, srcs[i], lens[i], names[i], err, errlen)) return 1;
+    for (int i = 0; i < n; i++) {
+        if (dirs[i] != NULL) {
+            if (moycore_lua_exec_file(dirs[i], srcs[i], names[i], err,
+                                      errlen > 0 ? (size_t)errlen : 0) != 0)
+                return 1;
+        } else if (hl_exec(r, srcs[i], lens[i], names[i], err, errlen)) {
+            return 1;
+        }
+    }
     return moycore_lua_load_finish(layout, err, errlen > 0 ? (size_t)errlen : 0) != 0;
 }
 

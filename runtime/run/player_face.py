@@ -89,10 +89,13 @@ class AppFace:
 
     def bind(self, ns, cart):
         """Give a Python app or script its frame (`Player.ui`), which its UI
-        tree page draws in, and draw it on change unless it animates."""
+        tree page draws in, and draw it on change unless it animates. A Lua
+        or compiled app's frame is its run's own (the snapshot the run's
+        begin reads, `ui_room`/`ui_face`), so it gets no Python one."""
         pl = self.pl
-        self._uh = _ui_draw.AppHost(_look_app(cart))
-        pl.ui = [self._uh.ctx, _array("i", [0] * _UI_IN_LEN), pl.run.canvas]
+        if cart.get("runtime", "python") == "python":
+            self._uh = _ui_draw.AppHost(_look_app(cart))
+            pl.ui = [self._uh.ctx, _array("i", [0] * _UI_IN_LEN), pl.run.canvas]
         # Bound once: a getattr that finds a method allocates its
         # bound method every frame.
         self._masks = getattr(pl.ws.input, "button_masks", None)

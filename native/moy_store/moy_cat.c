@@ -173,6 +173,7 @@ typedef struct {
     const char **sib;           // the scan's: the store's cart folders, else NULL
     const size_t *sib_n;
     size_t sibs;
+    int lean;                   // load: a Lua cart's scripts and the sheet left unread
 } rd_t;
 
 // `name` in the folder: its path to open, and the volume it is on.
@@ -1032,8 +1033,10 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
     // A Lua main with its signed chunk beside it (`main.luac`, tools/lua_sign.py)
     // runs the chunk from the code area, and main's text is not read; nor is
     // the text of a source with its own chunk beside it (load_payloads).
+    int lean_lua = 0;
     if (c != NULL && !e->compiled && main_n > 4u && memcmp(main + main_n - 4u, ".lua", 4u) == 0
         && is_str(e->runtime, "lua")) {
+        lean_lua = r->lean;
         char *m = aalloc(&r->a, main_n + 2u);
         if (m == NULL) {
             return 0;
@@ -1046,7 +1049,9 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
     }
     // A web cart's main is the browser console's pack (native/moy_net/moy_page.h):
     // bytes the webhost serves a piece at a time, never text a load reads.
-    if (c != NULL && !e->compiled && copy == NULL && !is_str(e->runtime, "web")) {
+    // A lean load leaves a Lua main's text in the folder, where its run reads
+    // it as it parses (moycore_lua_exec_file).
+    if (c != NULL && !e->compiled && copy == NULL && !lean_lua && !is_str(e->runtime, "web")) {
         moy_buf_t b = { NULL, 0 };
         char *full = ajoin(&r->a, r->path, main);
         int src_rc = full == NULL ? MOY_ENOMEM
@@ -1082,6 +1087,8 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
         c->mpy = copy;
         c->mpy_n = strlen(copy);
         c->mpy_flags = copy_flags;
+    } else if (lean_lua) {
+        c->src = NULL;
     } else if (c != NULL) {
         c->src = "";                    // a module or a pack has no text
     }
@@ -1498,7 +1505,10 @@ static int load_payloads(rd_t *r, moy_cart_t *c, const char *man,
                     }
                     const char *t = NULL;
                     size_t tn = 0;
-                    int k = c->mpy != NULL && lua_chunk_beside(r, nm, nn) ? 1 : text(r, nm, &t, &tn);
+                    int k = c->mpy != NULL && lua_chunk_beside(r, nm, nn) ? 1
+                            : r->lean && is_str(e->runtime, "lua") && nn > 4u
+                              && memcmp(nm + nn - 4u, ".lua", 4u) == 0 ? has(r, nm)
+                            : text(r, nm, &t, &tn);
                     if (k < 0) {
                         why = "a source that is not UTF-8";
                         break;
@@ -1543,7 +1553,7 @@ static int load_payloads(rd_t *r, moy_cart_t *c, const char *man,
     if (why == NULL && (k = text(r, "flags.moyflags", &c->flags, &c->flags_n)) < 0) {
         why = "flags are not UTF-8";
     }
-    if (why == NULL && (k = text(r, SHEET, &c->sprites, &c->sprites_n)) < 0) {
+    if (why == NULL && !r->lean && (k = text(r, SHEET, &c->sprites, &c->sprites_n)) < 0) {
         why = "sprites are not UTF-8";
     }
     if (why == NULL && (k = text(r, "map.moymap", &c->map, &c->map_n)) < 0) {
@@ -1693,11 +1703,12 @@ int moy_cat_entry(const char *path, moy_cat_fn fn, moy_cat_note_fn note,
     return one(path, &v, rest, NULL, fn, note, ctx);
 }
 
-int moy_cat_load(const char *path, moy_load_fn fn, moy_cat_note_fn note,
+int moy_cat_load(const char *path, int lean, moy_load_fn fn, moy_cat_note_fn note,
                  void *ctx) {
     rd_t r;
     memset(&r, 0, sizeof r);
     r.path = path;
+    r.lean = lean;
     moy_vol_t v;
     const char *rest;
     moy_vol_here_t h;

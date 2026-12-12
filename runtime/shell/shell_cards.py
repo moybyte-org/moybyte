@@ -1242,6 +1242,12 @@ class SystemMenuUI:
         rows = self.card_rows(home)
         if not rows:
             return False
+        self.open_for(home, rows, at)
+        return True
+
+    def open_for(self, home, rows, at):
+        """`rows` as a menu of `home`'s selected card, hung at `at` (x, y)
+        as its own group is (`open_card`): Make's New picker."""
         # from the desk's PROJECTS window the menu hangs from its hero's
         # cover, below or above it and inside the window (`_menu_cell`,
         # `surface`), never over the cover it acts on
@@ -1251,7 +1257,6 @@ class SystemMenuUI:
             hx, hy, hw, hh = self._projects()[2]
             at = (hx + hw // 2, hy + hh)
         self.open_at(rows, at, proj)
-        return True
 
     def open_at(self, rows, at, proj=False):
         """`rows` as a menu hung at `at` (x, y) on the glass: a card's

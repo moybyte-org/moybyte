@@ -970,12 +970,16 @@ static void moy_kernel_kstop_line(const char *when) {
 
 // The heaps, one line: `tag i/n when psram=FREE/LARGEST int=... dma=...` and
 // `extra` after them.
+#include "moy_kmem.h"
+
 // THE HEAP WALK (`heapwalk`, a dev word): PSRAM's every used block of at
 // least WALK_USED bytes (every used block at all, `all`) and every free one of
 // at least WALK_FREE, by address, so what splits the free run is named by
 // where it sits; `heapwalk int` walks internal SRAM instead, every used block
 // of at least WALK_INT_USED bytes with its first word (what a block holds is
-// often told by it) and every free one of at least WALK_INT_FREE. Gathered
+// often told by it) and every free one of at least WALK_INT_FREE. A used
+// block moy_kalloc made names the code that asked (moy_kmem_site_of; 0 for
+// one it did not make or does not keep). Gathered
 // under the heap's lock into a table in PSRAM, printed after it; past
 // WALK_MAX rows the rest are counted as small.
 #define WALK_MAX 192
@@ -1023,9 +1027,10 @@ static void heapwalk(const char *tag, bool internal) {
     s_walk->free_min = internal ? WALK_INT_FREE : WALK_FREE;
     heap_caps_walk(internal ? MALLOC_CAP_INTERNAL : MALLOC_CAP_SPIRAM, walk_block, s_walk);
     for (uint32_t k = 0; k < s_walk->n; k++) {
-        printf("HEAPWALK %s %s 0x%08x %u 0x%08x\n", tag, s_walk->b[k].used ? "used" : "free",
+        printf("HEAPWALK %s %s 0x%08x %u 0x%08x 0x%08x\n", tag, s_walk->b[k].used ? "used" : "free",
                (unsigned)s_walk->b[k].at, (unsigned)s_walk->b[k].size,
-               (unsigned)s_walk->b[k].w0);
+               (unsigned)s_walk->b[k].w0,
+               (unsigned)(s_walk->b[k].used ? moy_kmem_site_of((const void *)s_walk->b[k].at) : 0u));
     }
     printf("HEAPWALK %s small used=%u bytes=%u\n", tag, (unsigned)s_walk->skipped_used,
            (unsigned)s_walk->skipped_bytes);

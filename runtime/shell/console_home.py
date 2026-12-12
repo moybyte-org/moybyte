@@ -32,6 +32,13 @@ from moy_store_base import needs_why as _needs_why
 from player_fit import touches as _touches
 import layout_base as _lb
 
+# Make's New picker (`Home.new_cart_and_edit`): (kind, the chrome's label,
+# icon, the look's text), each kind `moy_catalogue.new`'s.
+NEW_ROWS = (("junior", "JUNIOR GAME", "blocks", "Junior game"),
+            ("python", "PYTHON GAME", "code", "Python game"),
+            ("lua", "LUA GAME", "code", "Lua game"))
+
+
 RESUME_MAX = 512        # the kernel's resume record's bytes (MOY_KERNEL_RESUME_MAX)
 
 
@@ -281,18 +288,37 @@ class Home:
         ws.wm.activate("projects")
 
     def new_cart_and_edit(self, grid=None):
-        """The "+ New" card: create a fresh GAME cart (`carts.new()` does the
-        create, the re-scan and the grids), then open it in the Editor. On the
-        kids desk where Editor Junior is, the game is empty and opens in
-        Junior (owner, 2026-12-04); else it is the template's. A no-op on a
-        read-only store (a device without SD writes) or a failed write --
-        `carts.new()` returns None and the home simply stays up."""
+        """The "+ New" card: what to make, as one picker hung from the card
+        (`NEW_ROWS`: a Junior game where Editor Junior is, a Python game, a
+        Lua game; owner, 2026-11-30), each row `new_kind`. The kids desk
+        asks nothing: its new game is a Junior one (owner, 2026-12-04)."""
         ws = self.ws
-        new = ws.carts.new(junior=ws.kids_desk and self.junior_here())
+        grid = grid or ws.launcher
+        if ws.kids_desk:
+            self.new_kind("junior" if self.junior_here() else "python", grid)
+            return
+        rows = [("header", "NEW", None, "", "New")]
+        for kind, label, icon, text in NEW_ROWS:
+            if kind != "junior" or self.junior_here():
+                rows.append(("item", label, self._new_kind_act(kind, grid), icon, text))
+        layer = ws.projects_layer if grid is ws.projects_grid else ws.launcher_layer
+        ws.menu_ui.open_for(layer, rows, layer.card_point())
+
+    def _new_kind_act(self, kind, grid):
+        """A New picker row's action: `new_kind`, behind the menu's close."""
+        ws = self.ws
+        return lambda: ws.defer(lambda: self.new_kind(kind, grid))
+
+    def new_kind(self, kind, grid=None):
+        """Make a game of `kind` (`moy_catalogue.NEW_KINDS`: `carts.new()`
+        does the create, the re-scan and the grids) and open it in the
+        Editor, selected on the home that made it so backing out lands on
+        it. A no-op on a read-only store (a device without SD writes) or a
+        failed write -- `carts.new()` returns None and the home stays up."""
+        ws = self.ws
+        new = ws.carts.new(kind)
         if new is None:
             return
-        # Select the new cart on the home that made it, so backing out of the
-        # Editor lands on the freshly-created project.
         grid = grid or ws.launcher
         for i, it in enumerate(grid.items):
             if it.get("path") == new.get("path"):
@@ -408,6 +434,7 @@ class Home:
             # #66 fragmentation fix: ns = None alone kept the world alive through
             # player.update's closure; release clears the dict in place + collects.
             ws.run.player.release_world()
+            ws.run.close_audio()    # the next run's start opens its own
             # #66 pin-field fix (the repeat-run CLIFF's other half): going HOME drops
             # the whole workspace. The fat cart re-slims NOW (not at the next open --
             # reopening the SAME cart otherwise stays fat forever, and its rehydrated

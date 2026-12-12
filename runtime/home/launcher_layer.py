@@ -1260,16 +1260,19 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         strip's Options. False where the card has none."""
         if not self.card_verbs():
             return False
-        if at is None:
-            grid = self.grid
-            r = grid.hero_rect() if self._carousel() and grid.desk() else None
-            r = r or grid.tile_rect(grid.sel)
-            if r is None:
-                c = self.ws.layout
-                at = (c.cx + c.cw // 2, c.cy + c.ch // 2)
-            else:
-                at = (r[0] + r[2] // 2, r[1] + r[3] // 2)
-        return self.ws.menu_ui.open_card(self, at)
+        return self.ws.menu_ui.open_card(self, at or self.card_point())
+
+    def card_point(self):
+        """The selected card's middle on the system canvas (the desk's
+        hero's), where a menu of it hangs; the content's middle where no
+        card is laid out."""
+        grid = self.grid
+        r = grid.hero_rect() if self._carousel() and grid.desk() else None
+        r = r or grid.tile_rect(grid.sel)
+        if r is None:
+            c = self.ws.layout
+            return (c.cx + c.cw // 2, c.cy + c.ch // 2)
+        return (r[0] + r[2] // 2, r[1] + r[3] // 2)
 
     # -- the lent left zone (Stage 4, #46 zoned bar) --------------------------
 

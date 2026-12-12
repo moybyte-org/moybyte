@@ -70,6 +70,7 @@ from lua_ext import (PRELUDE_HANDLES, MOY_BUTTONS, cart_chunks,
                      snap_slots, audio_ops, snap_shared, run_room, run_face, sync_view,
                      drain_audio, cfg_blob, wants_layout)
 from moy_input import pointer_state
+from moy_store_base import SPRITES_NAME
 
 try:
     import moycore as _moycore
@@ -204,8 +205,10 @@ def _lua_files(ws, project):
 # port's open then fails with ESP_ERR_NO_MEM. A run whose radio is already up
 # (a match's) needs no room kept. A run that starts while a station plays
 # keeps the same room: the stream's connection and the WiFi driver's receive
-# buffers take internal SRAM through every frame (#81).
-RADIO_FLOOR_KB = 64
+# buffers take internal SRAM through every frame (#81). It is the S3s' SRAM
+# floor and the radio's row together (native/moy_play/moy_play.h, THE SRAM
+# BUDGET), so the station's start is admitted.
+RADIO_FLOOR_KB = 76
 
 
 def _station_plays():
@@ -245,17 +248,27 @@ def _put_floor(kb):
 
 
 def _sheet_of(project):
-    """The sheet run_begin takes for `project`'s run: SHEET_OWN, a blank one
-    of the run's own out of this heap, for a cart with no sprites whose sheet
-    nothing has read yet (`ProjectStore.defer_sheet`), else its sheet's
-    pixels, or None for none."""
+    """The sheet run_begin takes for `project`'s run: SHEET_OWN, one of the
+    run's own out of this heap, where nothing has read the sheet yet
+    (`ProjectStore.defer_sheet`) and the run can fill it itself (`_sheet_file`:
+    a cart with no sprites, or one whose sprites are its folder's file), else
+    its sheet's pixels, or None for none."""
     if project is None:
         return None
     later = getattr(project, "sheet_deferred", None)
+    cart = getattr(project, "cart", None) or {}
     if (later is not None and later() and hasattr(_moycore, "SHEET_OWN")
-            and not (getattr(project, "cart", None) or {}).get("sprites")):
+            and (cart.get("path") or not cart.get("sprites"))):
         return _moycore.SHEET_OWN
     return getattr(getattr(project, "sheet", None), "pix", None)
+
+
+def _sheet_file(project, h, pix):
+    """Run `h`'s own sheet (`pix` SHEET_OWN) filled from its cart's sprite
+    file, decoded in C (moycore.sheet_file): no file leaves it blank."""
+    path = (getattr(project, "cart", None) or {}).get("path") if project is not None else None
+    if isinstance(pix, int) and path:
+        _moycore.sheet_file(h, path + "/" + SPRITES_NAME)
 
 
 def _sheet_adopt(project, h, pix):
@@ -281,6 +294,24 @@ def _pmem_to(pmem):
     to = getattr(_moycore, "pmem_to", None)
     path = getattr(pmem, "path", None) if pmem is not None else None
     return bool(to is not None and path and to(path))
+
+# The arrays a closed run handed run_begin (its snapshot, audio queue and
+# pmem image), kept for the next run: a launch while they lie here makes none.
+_SPARE = []
+
+
+def _run_arrays():
+    """(snap, aq, pmem_img) for a run, zeroed: the spare ones, else new."""
+    if _SPARE:
+        arrs = _SPARE.pop()
+        for a in arrs:
+            for i in range(len(a)):
+                a[i] = 0
+        return arrs
+    return (array("i", bytearray(4 * _moycore.SNAP_LEN)),
+            array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * MoycoreRun.AUDIO_MAX))),
+            array("i", bytearray(4 * 256)))
+
 
 class MoycoreRun:
     """One cart run under moycore. Same shape as LuaCartRun."""
@@ -331,9 +362,7 @@ class MoycoreRun:
         self._I_QUIT = _moycore.SNAP_QUIT
         self._I_TEXT = _moycore.SNAP_TEXTMODE
         self._I_KEY = _moycore.SNAP_KEY
-        self.snap = array("i", bytearray(4 * _moycore.SNAP_LEN))
-        self.aq = array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * self.AUDIO_MAX)))
-        self.pmem_img = array("i", bytearray(4 * 256))
+        self.snap, self.aq, self.pmem_img = _run_arrays()
 
         pmem = getattr(ws.run.project, "pmem", None)
         if pmem is not None:
@@ -392,6 +421,7 @@ class MoycoreRun:
             ns.get("_moy_app") if hasattr(ns, "get") else None,
             [c for c, _n in chunks if isinstance(c, int)])
         self.pmem_saves = _pmem_to(pmem)
+        _sheet_file(project, self._h, sheet_pix)
         self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
         _lua_files(ws, project)
         # The superset, on top of libmoy's table and BEFORE the cart runs.
@@ -774,6 +804,8 @@ class MoycoreRun:
             self._pins = None
             if _moycore is not None and _moycore.use(self._h):
                 _moycore.close()
+                if not _SPARE:
+                    _SPARE.append((self.snap, self.aq, self.pmem_img))
             self._h = 0
             _sheet_drop(getattr(self, "_sheet_hook", None))
             self._sheet_hook = None
@@ -1283,9 +1315,7 @@ class WasmRun(MoycoreRun):
         self._I_QUIT = _moycore.SNAP_QUIT
         self._I_TEXT = _moycore.SNAP_TEXTMODE
         self._I_KEY = _moycore.SNAP_KEY
-        self.snap = array("i", bytearray(4 * _moycore.SNAP_LEN))
-        self.aq = array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * self.AUDIO_MAX)))
-        self.pmem_img = array("i", bytearray(4 * 256))
+        self.snap, self.aq, self.pmem_img = _run_arrays()
         pmem = getattr(ws.run.project, "pmem", None)
         cells = getattr(pmem, "cells", None) if pmem is not None else None
         if cells is not None:
@@ -1305,6 +1335,7 @@ class WasmRun(MoycoreRun):
             getattr(tilemap, "w", 0) or 0, getattr(tilemap, "h", 0) or 0,
             self.snap, self.aq, self.pmem_img, cfg, flags, False, None, None)
         self.pmem_saves = _pmem_to(pmem)
+        _sheet_file(project, self._h, sheet_pix)
         self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
         self.snap[_moycore.SNAP_PLAYERS] = 1
         # The cart's reads and its written files (moy-spec SPEC.md 16.12) are

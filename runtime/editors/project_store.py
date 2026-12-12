@@ -98,6 +98,16 @@ class _PmemSaver:
             print("Moybyte pmem save failed:", _err_text(exc))
 
 
+def _has_clips(sounds):
+    """Whether a cart's bank (sounds.json as the load parsed it) names a clip
+    (SPEC.md 8.4), whose PCM the bank model carries."""
+    sfx = sounds.get("sfx") if isinstance(sounds, dict) else None
+    for s in sfx or ():
+        if isinstance(s, dict) and "clip" in s:
+            return True
+    return False
+
+
 class ProjectStore:
     """The open cart's live data, its builders and its commit_* verbs (see the
     module docstring). `Project` subclasses it and adds the op histories."""
@@ -141,8 +151,8 @@ class ProjectStore:
 
     def defer_sheet(self):
         """The open cart's sheet built at its first read, not now: a run in C
-        of a cart with no sprites draws on a blank sheet of its own
-        (moycore's SHEET_OWN) and reads none, so its launch builds none."""
+        draws on a sheet of its own (moycore's SHEET_OWN), filled from the
+        cart's sprite file in C, and reads none, so its launch builds none."""
         self._sheet = None
         self._sheet_later = True
 
@@ -157,6 +167,14 @@ class ProjectStore:
         # there's no/bad art. The wallpaper runner passes a cart explicitly.
         cart = cart if cart is not None else self.cart
         hexs = cart.get("sprites") if cart else None
+        ws = getattr(self, "ws", None)
+        if (cart and "sprites" not in cart and cart.get("path")
+                and getattr(ws, "carts_store", None) is not None):
+            # a lean load's cart (moy_carts.load): the text is the folder's
+            try:
+                hexs = ws.with_sd(lambda: ws.carts_store.load_sprites(cart["path"]))
+            except Exception:  # noqa: BLE001
+                hexs = None
         # A cart sheet is 512 tiles -- 16 cols x 32 rows, 128x256 px (moy
         # SPEC.md 3.2). Existing 128-line sheets (every pre-512 cart, every
         # PICO-8 import) parse into the TOP HALF with tile ids unchanged;
@@ -291,19 +309,21 @@ class ProjectStore:
         run is heard, `InputPolicy.heard`) over the
         cart's sound bank (sounds.json), closing the run before it. A cart with
         no bank gets the friendly default so beep() and the Music editor still
-        work. On a console without `moy_audio` the session holds no handle and
+        work. The bank model is built when the Music editor asks the session
+        for it, but for a bank with clips, whose PCM it carries. On a console without `moy_audio` the session holds no handle and
         its verbs do nothing (runtime/run/audio_session.py)."""
         ws = self.ws
         data = self.cart.get("sounds") if self.cart else None
-        bank = AudioBank.from_dict(data) if data else AudioBank.default()
-        if data and self.cart.get("path"):
+        bank = None             # the session builds it when it is asked for
+        if data and self.cart.get("path") and _has_clips(data):
+            bank = AudioBank.from_dict(data)
             store = ws.carts_store
             bank.read_clips(lambda name: store.read_clip(self.cart, name))
         if ws.run.audio is not None:
             ws.run.audio.close()
         pol = getattr(ws, "input_policy", None)
         ws.run.audio = AudioSession(bank, ws.run.player.owner,
-                                    focus=pol is None or pol.heard())
+                                    focus=pol is None or pol.heard(), sounds=data)
 
     # -- the undo journal (Stage 7 of docs/history/shell_ux_technical_plan_v1.md) -------
     #

@@ -1604,10 +1604,11 @@ def _stage_app_data(dest):
                             moy_carts.encode_moyimg(w, h, bytes(px)), root)
 
 
-def _run(tmp_path, entry="measure", more="", why=None):
+def _run(tmp_path, entry="measure", more="", why=None, stage=None):
     """Boot the T-Deck's console on the boards' model and hand its loop to
     the driver's `entry`: `measure` by default, or a function `more` (driver
-    source) defines. Returns the RESULT line's dict and the run's output."""
+    source) defines. `stage(dest)` adds to the staged card before the boot.
+    Returns the RESULT line's dict and the run's output."""
     exe = require_unix_mp(
         "moycore", "moy_gfx", "moy_audio", board_model=True,
         why=why or (
@@ -1616,6 +1617,8 @@ def _run(tmp_path, entry="measure", more="", why=None):
             "collections that stop the frame and starve a compiled cart's "
             "sound; nothing else in the suite measures a frame's allocation."))
     _stage(tmp_path, exe, apps=True)
+    if stage is not None:
+        stage(tmp_path)
     script = tmp_path / "driver.py"
     script.write_text(DRIVER.replace("@ROOT@", repr(str(tmp_path)))
                       .replace("@WINDOW_MS@", str(WINDOW_MS))

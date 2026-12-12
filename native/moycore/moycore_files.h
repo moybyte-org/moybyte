@@ -54,6 +54,11 @@ int32_t moycore_files_erase(struct moycore_files *s, const char *path, size_t n)
 int32_t moycore_files_list(struct moycore_files *s, const char *prefix, size_t n,
                            uint32_t index, uint8_t *dst, uint32_t cap);
 
+// A cart's sheet out of its .moygfx file at `path` (moy_codec.h's
+// moy_sheet_hex) into `pix`, a MOY_SHEET_W x MOY_SHEET_H sheet of `cap`
+// bytes, inside the bus gate: the rows read, or -1 when the file does not
+// read (`pix` as it was).
+int moycore_files_sheet(const char *path, uint8_t *pix, size_t cap);
 // The browser's keeper (moycore_wasm.c): whether a write of `len` bytes is
 // refused for room, and a write ('p') or an erase ('d') of `path` logged for
 // the cart whose files are kept in `keep_dir`. Weak: none in a build without

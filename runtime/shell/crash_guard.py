@@ -144,6 +144,54 @@ def proof(data):
     return "%x-%08x" % (len(data), crc)
 
 
+def proof_file(path):
+    """`proof` of the bytes of the file at `path`, read a piece at a time
+    into one buffer (a script a lean load left in its folder,
+    moy_carts.load): the same proof its text makes. None where the file
+    does not read."""
+    if _crc32 is None:
+        return None
+    crc = _crc32(build_id().encode())
+    n = 0
+    buf = bytearray(2048)
+    try:
+        with open(path, "rb") as f:
+            while True:
+                k = f.readinto(buf)
+                if not k:
+                    break
+                crc = _crc32(buf if k == len(buf) else memoryview(buf)[:k], crc)
+                n += k
+    except OSError:
+        return None
+    return "%x-%08x" % (n, crc & 0xFFFFFFFF)
+
+
+def cart_proof(cart):
+    """`proof` of the code `cart` is about to run: its compiled copy's
+    signature where it runs from that copy (code_area), a Lua main's signed
+    chunk's where one lies beside it (lua_code), else its main's text, read
+    out of its folder where a lean load left it there (`proof_file`). A run
+    whose proof healed before arms with no write, and its heal writes
+    nothing: the guard's two settings writes are paid once per firmware and
+    code."""
+    import code_area
+    if code_area.runs(cart):
+        sig = code_area.signature(cart)
+        return None if sig is None else proof(b"copy:%d" % sig)
+    lua = cart.get("runtime") == "lua"
+    path = cart.get("path") or ""
+    copy = cart.get("mpy")
+    if lua and copy:
+        import lua_code
+        sig = lua_code.tag(path + "/" + copy)
+        return None if sig is None else proof(b"chunk:%d" % sig)
+    src = cart.get("src")
+    if src is None and lua and path:
+        return proof_file(path + "/" + (cart.get("main") or "main.lua"))
+    return None if src is None else proof(src.encode())
+
+
 def last_crash():
     """The last crash the kernel recorded on this board, as a dict (`kind`,
     `task`, `id`, `role`, `what`, `reset`, `pc`, `cause`, `addr`, `bt`, `core`,

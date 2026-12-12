@@ -203,6 +203,14 @@ def save_image(cart, name, text):
 # -- Project builds a widgets.Scenes from the raw blobs. json+os only, like the rest.
 
 
+def load_sprites(path):
+    """The sheet's text (sprites.moygfx) of the cart at `path`, or None."""
+    try:
+        return _read(path + "/" + SPRITES_NAME)
+    except OSError:
+        return None
+
+
 def load_scene(path, name):
     """One scene blob (scenes/<name>.moyscene) for the cart at `path`, or None."""
     try:
@@ -343,10 +351,15 @@ def entry(path):
     return _native.entry(path)
 
 
-def load(path):
+def load(path, lean=False):
     """Load one .moy folder WHOLE into a cart dict, or None on error -- its
     `entry` and every one of its PAYLOADS. What opening a cart reads, and what
-    the shelf's rehydrate merges into the entry it holds.
+    the shelf's rehydrate merges into the entry it holds, `lean`: without
+    `sprites`, the key left out, whose one reader (the sheet's builder,
+    ProjectStore._build_sheet) reads the folder's file instead, and with a
+    Lua cart's scripts' texts None (`src`, and each in `src_before` and
+    `src_after`), which its run reads out of the folder as it parses
+    (lua_code.run_chunks) and every other reader through `source_text`.
 
     A corrupt cart (bad manifest.json, missing main.py, or anything else
     unexpected) returns None instead of throwing, so one broken folder can never
@@ -364,7 +377,7 @@ def load(path):
     image of the cart's images.moypak that no loose one names as a reference
     (moyimg.pack_directory), which a reader of the image reads when it decodes
     it: a pack's texts are never held."""
-    c = _native.load(path)
+    c = _native.load(path, lean)
     if c is not None:
         packed = pack_directory(path)
         if packed:
@@ -687,17 +700,19 @@ def compiled_copy(cart):
 
 def source_text(cart, name=None):
     """The in-RAM text of ONE of `cart`'s scripts, or None when it has no such
-    file. `name` None -- or main's own name -- is `src`, read from the
-    folder the first time it is asked for when the load left it for a
-    compiled copy (`compiled_copy`). A compiled cart's `src/` files load as
-    names alone, each read here the first time it is asked for."""
+    file: THE reader of a script's text. `name` None -- or main's own name --
+    is `src`. A script whose text the load left in the folder (`src` or a
+    source's text None: a compiled copy beside it, `compiled_copy`, or a lean
+    load's Lua script, `load`) is read from the folder the first time it is
+    asked for. A compiled cart's `src/` files load as names alone, each read
+    here the first time it is asked for."""
     if not cart:
         return None
     if is_compiled(cart):
         srcs = cart.get("src_after") or ()
         name = name if name is not None else (srcs[0][0] if srcs else None)
     elif name is None or name == cart.get("main", "main.py"):
-        if cart.get("src") is None and compiled_copy(cart) and cart.get("path"):
+        if cart.get("src") is None and cart.get("path"):
             cart["src"] = _read(cart["path"] + "/" + cart.get("main", "main.py"))
         return cart.get("src")
     for key in ("src_before", "src_after"):
@@ -1192,7 +1207,7 @@ def duplicate(cart, root=CARTS_DIR, new_title=None, ns=USER_NS):
     if is_compiled(cart) and cart.get("path"):
         return _duplicate_compiled(cart, root, new_title, ns)
     dup = create(new_title or (cart["title"] + " copy"), root,
-                 src=cart["src"], cfg=dict(cart["cfg"]), edit=cart["edit"], type=cart["type"],
+                 src=source_text(cart), cfg=dict(cart["cfg"]), edit=cart["edit"], type=cart["type"],
                  runtime=cart.get("runtime", "python"), main=cart.get("main", "main.py"),
                  scenes=dict(cart.get("scenes") or {}),      # #85: copy scene assets +
                  scene_order=list(cart.get("scene_names") or []),  # their manifest order

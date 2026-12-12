@@ -1180,7 +1180,7 @@ def test_a_run_beside_a_playing_station_keeps_the_radios_room(w):
 
 
 def test_a_floor_at_or_above_the_radios_is_left_alone(w):
-    w.core.floor = 64 * 1024
+    w.core.floor = w.mod.RADIO_FLOOR_KB * 1024
     lua_run(w, RadioWs()).close()
     assert "set_sram_floor" not in w.core.verbs()
 

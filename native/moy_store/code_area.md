@@ -425,7 +425,9 @@ costs. A host has no area and runs no compiled Python cart.
   Carts and `pkg install` step), and a window's run and an app's service
   take each script as its extent's offset (`run_chunks`), writing one that
   is missing first. A kid's own cart carries no chunk and compiles from its
-  text, and an Editor write of a script drops the chunk beside it
+  text: the launch's lean load leaves it unread too, and the window's run
+  reads it out of the cart's folder as it parses (`moycore_lua_exec_file`),
+  where a service's takes the text. An Editor write of a script drops the chunk beside it
   (`moy_carts.drop_chunk`).
 
   **The door into a service** is the same: `moycore.svc_start` takes an

@@ -332,12 +332,12 @@ static void scan_all(const char *root) {
     moy_cat_scan(root, count_entry, NULL, NULL);
     moy_cat_entry(root, count_entry, NULL, NULL);
     moy_cat_entry("/carts/a.moy", count_entry, NULL, NULL);
-    moy_cat_load("/carts/a.moy", count_cart, NULL, NULL);
-    moy_cat_load("/carts/moybyte.hop.moy", count_cart, NULL, NULL);
+    moy_cat_load("/carts/a.moy", 0, count_cart, NULL, NULL);
+    moy_cat_load("/carts/moybyte.hop.moy", 1, count_cart, NULL, NULL);
     for (int i = 0; i < 6; i++) {
         char p[32];
         snprintf(p, sizeof p, "/carts/c%d.moy", i);
-        moy_cat_load(p, count_cart, NULL, NULL);
+        moy_cat_load(p, 0, count_cart, NULL, NULL);
     }
     if (medium == 0) {
         CHECK(fatfs.cdir == cdir);
