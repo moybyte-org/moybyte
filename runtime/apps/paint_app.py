@@ -1185,12 +1185,14 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
                 return True
         dx = (1 if inp.held("right") else 0) - (1 if inp.held("left") else 0)
         dy = (1 if inp.held("down") else 0) - (1 if inp.held("up") else 0)
+        fresh = inp.pressed("left") or inp.pressed("right") or inp.pressed("up") or inp.pressed("down")
         if dx or dy:
-            self._held += 1
+            # a fresh press starts a hold: the keys reach here only on a frame
+            # that holds or presses one, so a tap's release resets nothing
+            self._held = 1 if fresh else self._held + 1
         else:
             self._held = 0
         step = dx or dy
-        fresh = inp.pressed("left") or inp.pressed("right") or inp.pressed("up") or inp.pressed("down")
         if (step and fresh and self.viewer is None and not self._space
                 and self.tool != MOVE and not self._drawing_key and not inp.held("a")):
             d = self.doc
