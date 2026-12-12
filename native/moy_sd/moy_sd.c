@@ -71,11 +71,17 @@
 // first (patches/p4_restart_idles_the_sdmmc_dma.patch); this is the floor
 // under it: a boot that finds the deadlock recorded resets the chip through
 // the LP watchdog's RTC stage, once (a boot that the watchdog's reset began
-// leaves it be and says so).
+// leaves it be and says so). The bootloader's own watchdog is still counting
+// here (ESP-IDF disables it as the app's main task starts, after the
+// constructors), so the stage is armed with its counter fed back to 0: a
+// stage-0 hold below a count already past it never matches, and the boot
+// hung in the wait with nothing on its console. A reset that has not come
+// within the wait's bound lets the boot go on, to the recovery floor at worst.
 #define MOY_ICM_DLOCK_STATUS (DR_REG_AXI_ICM_BASE + 0x8)
 #define MOY_ICM_INT_RAW (DR_REG_AXI_ICM_BASE + 0xc)
 #define MOY_ICM_DLOCK_BIT 1u
 #define MOY_RWDT_STG_RESET_RTC 4u
+#define MOY_RWDT_WAIT_US 200000u
 
 __attribute__((constructor)) static void sd_axi_deadlock_check(void) {
     if (!(REG_READ(MOY_ICM_INT_RAW) & MOY_ICM_DLOCK_BIT)) {
@@ -94,9 +100,10 @@ __attribute__((constructor)) static void sd_axi_deadlock_check(void) {
     REG_WRITE(LP_WDT_CONFIG0_REG, LP_WDT_WDT_EN | (MOY_RWDT_STG_RESET_RTC << LP_WDT_WDT_STG0_S)
         | LP_WDT_WDT_FLASHBOOT_MOD_EN | (7u << LP_WDT_WDT_SYS_RESET_LENGTH_S)
         | (7u << LP_WDT_WDT_CPU_RESET_LENGTH_S));
+    REG_WRITE(LP_WDT_FEED_REG, LP_WDT_FEED);
     REG_WRITE(LP_WDT_WPROTECT_REG, 0);
-    for (;;) {
-    }
+    esp_rom_delay_us(MOY_RWDT_WAIT_US);
+    esp_rom_printf("Moybyte P4: the chip reset did not come; booting on\n");
 }
 #endif
 
