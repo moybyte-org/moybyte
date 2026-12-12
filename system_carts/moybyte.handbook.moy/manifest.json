@@ -6,7 +6,7 @@
   "runtime": "python",
   "main": "main.py",
   "canvas": "320x240",
-  "description": "How to make a game here: five short chapters, tricks for collisions, sparks and sounds, and a page for every verb with its picture.",
+  "description": "How to use the console and make a game on it: the desk, the apps, Wi-Fi and updates, five short chapters, tricks for collisions, sparks and sounds, and a page for every verb with its picture.",
   "moybyte": {
     "type": "app",
     "system": true,
