@@ -39,19 +39,6 @@ NEW_ROWS = (("junior", "JUNIOR GAME", "blocks", "Junior game"),
             ("lua", "LUA GAME", "code", "Lua game"))
 
 
-class _NewKind:
-    """A New picker row's action: `Home.new_kind`, behind the menu's close."""
-
-    def __init__(self, home, kind, grid):
-        self.home, self.kind, self.grid = home, kind, grid
-
-    def __call__(self):
-        self.home.ws.defer(self._make)
-
-    def _make(self):
-        self.home.new_kind(self.kind, self.grid)
-
-
 RESUME_MAX = 512        # the kernel's resume record's bytes (MOY_KERNEL_RESUME_MAX)
 
 
@@ -313,9 +300,14 @@ class Home:
         rows = [("header", "NEW", None, "", "New")]
         for kind, label, icon, text in NEW_ROWS:
             if kind != "junior" or self.junior_here():
-                rows.append(("item", label, _NewKind(self, kind, grid), icon, text))
+                rows.append(("item", label, self._new_kind_act(kind, grid), icon, text))
         layer = ws.projects_layer if grid is ws.projects_grid else ws.launcher_layer
         ws.menu_ui.open_for(layer, rows, layer.card_point())
+
+    def _new_kind_act(self, kind, grid):
+        """A New picker row's action: `new_kind`, behind the menu's close."""
+        ws = self.ws
+        return lambda: ws.defer(lambda: self.new_kind(kind, grid))
 
     def new_kind(self, kind, grid=None):
         """Make a game of `kind` (`moy_catalogue.NEW_KINDS`: `carts.new()`

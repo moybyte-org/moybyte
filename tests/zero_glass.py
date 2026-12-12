@@ -529,9 +529,52 @@ def drift(samples, band):
 
 
 # Each metric's unit and direction, the ledger's Zeros rows in this order.
+# The memory the board pass measures on every board (#81), as the Zero reads
+# it through the raw REPL: the code area (moy_code.stats, the consoles' CODE
+# line) and the app services' Lua heap (moycore.svc_budget's held bytes, the
+# OWNERS line's lua_svc), each None where the image lacks it.
+OWNED = ("try:\n import moy_code\n print('CODE', repr(moy_code.stats()))\n"
+         "except (ImportError, AttributeError):\n print('CODE None')\n"
+         "try:\n import moycore\n print('LUA', repr(moycore.svc_budget()[1]))\n"
+         "except (ImportError, AttributeError):\n print('LUA None')\n")
+
+
+def owned(said):
+    """{"code": moy_code.stats() or None, "lua": the services' Lua bytes or
+    None} of what OWNED printed."""
+    import ast
+    import re
+    code = re.search(r"^CODE (.*)$", said, re.M)
+    lua = re.search(r"^LUA (.*)$", said, re.M)
+    return {"code": ast.literal_eval(code.group(1)) if code else None,
+            "lua": ast.literal_eval(lua.group(1)) if lua else None}
+
+
+def take_owned(zero, got, when):
+    """The code area's used, free and held and the Lua heap, KiB, as the
+    record's `zero ... <when>` metrics (`zero.take`), each one the board
+    lacks None with its reason in `zero.errors`."""
+    code, lua = got["code"], got["lua"]
+    for key in ("used", "free", "held"):
+        name = "zero code %s %s" % (key, when)
+        if code is None:
+            zero.errors[name] = "no code area on this board's store"
+        else:
+            zero.take(name, code[key] / 1024.0)
+    name = "zero lua heap %s" % when
+    if lua is None:
+        zero.errors[name] = "no Lua heap meter in this image"
+    else:
+        zero.take(name, lua / 1024.0)
+
+
 METRICS = (
     ("zero internal free idle", "KiB", "higher"),
     ("zero internal largest idle", "KiB", "higher"),
+    ("zero code used idle", "KiB", "lower"),
+    ("zero code free idle", "KiB", "higher"),
+    ("zero code held idle", "KiB", "lower"),
+    ("zero lua heap idle", "KiB", "lower"),
     ("zero internal free live", "KiB", "higher"),
     ("zero internal largest live", "KiB", "higher"),
     ("zero live rtt median", "ms", "lower"),
