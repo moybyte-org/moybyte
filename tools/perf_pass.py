@@ -86,7 +86,10 @@ WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
     compiled cart   Jet Teapot (`tools/jet_cart.py`), built for the board's
                     chip, pushed, run uncapped as the suites' floor runs it,
                     measured as a roster cart and removed again; absent (with
-                    the reason) when the OTA signing key is not on this machine
+                    the reason) when the OTA signing key is not on this
+                    machine. Where the SDK builds its native module
+                    (NATIVE_CHIPS), the same cart is measured again on it
+                    ("Jet Teapot native uncapped")
 
 and leaves the board as it found it: no cart, diag, uncap and the FPS chip as
 they were, the window it opened closed, the carts it pushed gone.
@@ -168,6 +171,12 @@ FORMAT = 1
 
 COMPILED = "Jet Teapot"
 COMPILED_FOLDER = "jet_teapot.moy"
+COMPILED_ID = "teapot"
+# The chips Jet Teapot's native module is built for beside its wasm one
+# (`jet_cart.py --native`): the same C++ on the console's two tiers, read as
+# "Jet Teapot native uncapped" beside "Jet Teapot uncapped", its consent's
+# full_access on for the one and off for the other.
+NATIVE_CHIPS = ("esp32s3", "esp32p4")
 # The native (ELF) tier's cart: the SDK's game fixture (tests/fixtures/elf).
 NATIVE = "Game Native"
 NATIVE_FOLDER = "elf_game.moy"
@@ -1345,30 +1354,43 @@ class Stage:
         return r.get("windows") or [r["fps"]]
 
     def compiled(self):
-        """Jet Teapot: built for this chip, pushed, measured uncapped, removed."""
+        """Jet Teapot: built for this chip, with its native module where the
+        SDK builds one (NATIVE_CHIPS), pushed, measured uncapped on each,
+        removed."""
         from tools import board_config, jet_cart, wasm_module
         if wasm_module.signing_key() is None:
             raise RuntimeError("no OTA signing key on this machine: a board "
                                "runs only modules signed with the key it trusts")
         chip = board_config.load(self.board_dir)["board"]["chip"]
+        native = (chip,) if chip in NATIVE_CHIPS else ()
         work = tempfile.mkdtemp(prefix="moy_perf_jet_")
         try:
-            self._compiled(jet_cart.build(work, chips=(chip,)))
+            self._compiled(jet_cart.build(work, chips=(chip,), native=native), native)
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
-    def _compiled(self, local):
+    def _compiled(self, local, native=()):
         import push_cart
         b = self.b
         t = time.monotonic()
         fresh = push_cart.push_folder(b, self.board_dir, local, COMPILED_FOLDER)
         self.phases["compiled push"] = round(time.monotonic() - t, 1)
         uncap_was = bool(b.pyval("getattr(ws, 'uncap', False)", timeout=10))
+        opt = "ws.consent.opt(%r, 'full_access', %%r)" % COMPILED_ID
+        was = native and bool(b.pyval("__import__('app_perms').native_opted("
+                                      "ws.consent.get(%r))" % COMPILED_ID, timeout=10))
         try:
             b.cmd("uncap 1", wait_for="REMOTE uncap")
+            if native:
+                b.pyval(opt % False, timeout=10)
             self.cart(COMPILED, "%s uncapped" % COMPILED, COMPILED_SAMPLES)
+            if native:
+                b.pyval(opt % True, timeout=10)
+                self.cart(COMPILED, "%s native uncapped" % COMPILED, COMPILED_SAMPLES)
         finally:
             b.cmd("uncap %d" % uncap_was, wait_for="REMOTE uncap")
+            if native:
+                b.pyval(opt % was, timeout=10)
             if fresh:
                 push_cart.drop_folders(b, [COMPILED_FOLDER])
 

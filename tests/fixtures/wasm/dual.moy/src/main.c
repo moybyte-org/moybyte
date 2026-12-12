@@ -10,8 +10,9 @@
 // too: 0 (none) also runs par's items and a file's round trip, 1 counts its
 // runs in pmem, a pref and a written file, 2 blits a frame through a
 // palette once and draws over it each frame, 3 blits RGB565, 4 blits indices
-// with no palette, and 5 plays the audio verbs at its second update and
-// keeps the stream full at each.
+// with no palette, 5 plays the audio verbs at its second update and
+// keeps the stream full at each, 6 blits RGB565 each frame with nothing drawn
+// over it, and 7 blits RGB565 once and draws over it each frame after.
 
 #include <stdint.h>
 
@@ -176,11 +177,20 @@ void update(float dt) {
     pressed = moy_touch(0, t) ? t[0] << 16 | t[1] : -1;
 }
 
-// Mode 2's frame once and drawn over after, 3's and 4's each frame.
+// Mode 2's frame once and drawn over after, 7's once and drawn over from the
+// next frame, 3's, 4's and 6's each frame.
 static int blitted(void) {
     if (mode == 2) {
         if (frames++ == 0) {
             moy_blit(frame8, pal);
+        }
+    } else if (mode == 6) {
+        moy_blit565(frame16);
+        return 1;
+    } else if (mode == 7) {
+        if (frames++ == 0) {
+            moy_blit565(frame16);
+            return 1;
         }
     } else if (mode == 3) {
         moy_blit565(frame16);
