@@ -1358,7 +1358,7 @@ class Appearance:
         """The Editor's theme mode's hard commit (an exit, a window's X, going
         home): what its Config holds unwritten is written through the look's
         writes (`file_write`). A no-op while no theme is open in the Editor."""
-        app = getattr(self.ws, "editor_app", None)
+        app = self.ws.built("editor_app")
         doc = getattr(app, "theme", None) if app is not None else None
         if doc is not None:
             doc.commit()
