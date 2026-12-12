@@ -15,6 +15,9 @@
   {"click": [117, 9]},
   {"wait": 1500},
   {"click": [160, 100]},
+  {"wait": 800},
+  {"note": "+New opens the New picker, its first row the Python game: Enter makes it"},
+  {"key": "Enter"},
   {"wait": 2000},
   {
    "note": "The board is killed by the harness somewhere in here. 15 consecutive failed sweeps at a 1s cadence is the give-up, so this waits well past it -- and past it is the point: a page that gave up EARLY would be crying wolf at a board that was merely busy.",
