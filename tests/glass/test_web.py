@@ -285,7 +285,7 @@ class Zero:
 
     def settle(self, quiet_s=10, most_s=300):
         """Its serial read until no line of the board's own work after a boot
-        (an update's add-on step: "release:", "Moybyte carts:") has come for
+        (the add-on's tidy, a Zero's step: "release:", "Moybyte carts:") has come for
         `quiet_s`, within `most_s`: a board just flashed fetches its release's
         carts first, and a suite started under that reads a busy board."""
         t0 = last = time.monotonic()

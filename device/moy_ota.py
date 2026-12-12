@@ -668,6 +668,14 @@ class OtaUpdater(SlotHealth):
             return None
         return blk
 
+    def store_bytes(self, manifest):
+        """The bytes the manifest's image takes in the store while it waits
+        for its install: its size where the installer reads it from the card
+        the store is on, else 0 (the slot, or the installer fetching it)."""
+        if self.installer() and self._card_in():
+            return int(manifest.get("size") or 0)
+        return 0
+
     def begin_download(self, manifest, sink=SINK_SLOT, installer=None):
         """Open the stream and the sink for the manifest's image (the inactive
         slot, or the C6 for its block; on a board with an installer the card,

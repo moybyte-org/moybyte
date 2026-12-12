@@ -1,6 +1,7 @@
 # Map (grep -n a name to jump there):
 #   installed              the add-on folders (web_console_<12 hex>.moy) a carts root holds
-#   AddonStep              the add-on that fits this image, and on the XIAO Zero the official carts, brought to it
+#   page_named             the page an update manifest's image names
+#   AddonStep              the add-on that fits this image (a Zero's), an update's beside it, and the XIAO Zero's official carts
 #   official_behind        the official carts a store holds that its release has newer
 #   OfficialCarts          /official's backend: the carts of its shelves a page asks a headless board for
 """The browser console add-on: a cart, one per page (tools/web_pack.py makes
@@ -14,58 +15,51 @@ index's budget: tools/web_pack.py), each naming the page it fits
 (`moybyte.fits`). Every board gets
 the one that fits it through the ordinary install (cart_index.Install: every
 file checked against the signed index before the folder moves into place):
-from Get Carts like any cart, or by this module's step (`AddonStep`). The
-website's install writes it into the store with the image
-(tools/store_image.py).
+from Get Carts like any cart, with a firmware update, or on a Zero by this
+module's step (`AddonStep`). The website's install writes it into the store
+with the image (tools/store_image.py).
 
-AFTER A FIRMWARE UPDATE the add-on that was installed fits the old image, so
-the webhost answers "needs its page updated" until the one that fits the new
-image is installed. `AddonStep` does that: started once the new image has
-confirmed itself (so an image the bootloader rolls back never replaced the
-add-on its predecessor serves), and on every boot whose add-on does not fit,
-which is how an install a reset cut short resumes. It reads the console's own
-index, installs the entry that fits, and takes the add-on folders that no
-longer fit off the shelf. A step is one frame's share (`tick`); the radio is
-the caller's lease (`inst.hold`/`release`).
+A FIRMWARE UPDATE BRINGS ITS ADD-ON (owner, 2026-12-12). The update
+screen (runtime/system/update_ui.py) reads the page the new image names
+from its manifest (`cart`, `page_named`) and, before the image downloads,
+installs that page's add-on from the same release's index beside the one
+this image serves (`fetch`): the room for both checked first, a failure
+the update's own. The old add-on stays until the new image confirms itself;
+then the confirm's `tidy` takes the add-ons that no longer fit off the
+shelf, so an image the bootloader rolls back still finds its own. Where the
+owner removed the console (moy_seed.ADDON_LINE in `system/removed`, which
+Get Carts' install of it drops again) an update brings none. A cable flash
+leaves the store alone (tools/board.py BOARD addon installs it), and the
+website's install writes it into the store with the image. A step is one
+frame's share (`tick`).
 
-WHERE THE ONE THAT FITS IS THERE ALREADY (the website's install, a cable
-push, moy_seed.bring_addon's move to a card) the others are taken off at the
-confirm all the same (`tidy`, once a boot, before the step's start): the
-folders as the shelf lists them, or as the carts folder does where the board
-keeps no shelf (a Zero), so a console's warm boot lists nothing more. That is
-housekeeping, not an owner's removal: it writes no line to `system/removed`.
+WHERE THE ONE THAT FITS IS THERE (an update's, the website's install, a
+cable push, moy_seed.bring_addon's move to a card) the others are taken
+off at the confirm (`tidy`, once a boot): the folders as the shelf lists
+them, or as the carts folder does where the board keeps no shelf (a Zero),
+so a console's warm boot lists nothing more. That is housekeeping, not an
+owner's removal: it writes no line to `system/removed`.
 
-WITH `absent` (every board) a store with NO add-on gets the one that fits
-too, unless its owner removed the console: a removal records it
-(moy_seed.ADDON_LINE in `system/removed`, which Get Carts' install of it
-drops again), and a board with that line never fetches it. A board the
-website's flasher wrote carries the add-on in its store already; the step
-brings it to a wiped store, a cable flash whose add-on step failed, and a
-console that had none before. On a console it waits for a network: it does
-nothing at all where none is saved (`inst.configured()`), never runs while a
-game plays (`inst.playing()`: a start is put off and a running step stops,
-the shelf as it was), and a failed attempt is tried again after RETRY_MS,
-doubling to RETRY_MAX_MS (`due`, which the console's frame polls; a Zero's
-serving loop asks again itself). A boot's confirm starts it, a WiFi join
-(`nudge`) and the update screen's exit start it again. The update screen
-takes the step's "update" hold over (`give_way`) and nothing starts it while
-the screen has it (`take_back`): the hold is one row the two share, so a
-step that ended meanwhile let go of the radio the screen's download ran
-on.
+ON A ZERO the step runs in the serving loop (zero_host.tend_addon) from
+the confirm on, its page being the board's whole use: with `absent` a store
+with NO add-on gets the one that fits too, unless its owner removed it, and
+a failed attempt is tried again after RETRY_MS, doubling to RETRY_MAX_MS
+(`start(retry=True)`). Its radio is the caller's lease (`inst.hold`/`release`).
 
 A STORE TOO SMALL FOR THE ADD-ON is found out once, and not a failure: the
 index names the pack's size, and where it does not fit the store's free space
 (`inst.free()`, the cart index's `need_bytes` and `room_why`) the step records
 the page digest and the bytes it needs in `system/addon_room`, lets the radio
-go and ends with no back-off. An install that runs out of store part way
-(the free count said it fits) is the same finding, recorded as needing more
+go and ends with no back-off; an update's goes on with its image alone. An
+install that runs out of store part way (the free count said it fits) is
+the same finding, recorded as needing more
 than is free once its files are gone; a store too full for the record keeps
 it for the boot. From then on `short` answers it before anything
-else: a boot's or a join's start holds no radio, fetches no index and waits for
-the free space to reach the record, which a mounted card or deleted carts do
-(`short` reads the space again when the screen opens, on a person's press and
-every few seconds while the screen asks). The console's screen says what the
-add-on needs (`short_text`) and offers no Update meanwhile.
+else: a start holds no radio, fetches no index and waits for the free space
+to reach the record, which a mounted card or deleted carts do (`short` reads
+the space again when the screen opens and every few seconds while it asks).
+The console's web console screen says what the add-on needs (`short_text`),
+and Get Carts installs it once there is room.
 
 WITH `carts` (the XIAO Zero, which updates over the air) the same step
 brings the OFFICIAL carts the store holds to the release: every official
@@ -155,6 +149,19 @@ def _now():
     return _ci._ticks_ms()
 
 
+def page_named(manifest):
+    """The 64 hex of the page an update manifest's image names, from the
+    add-on cart it names beside the image (`cart`, tools/web_pack.py's
+    CART_NAME), or None. Unsigned, as the name is: the add-on it picks is
+    still the signed index's, and the new image serves only its own."""
+    name = (manifest or {}).get("cart") or ""
+    head, tail = "moybyte_web-", ".moy.zip"
+    if not (name.startswith(head) and name.endswith(tail)):
+        return None
+    want = name[len(head):-len(tail)]
+    return want if len(want) == 64 else None
+
+
 ROOM_STAMP = "system/addon_room"     # beside the carts folder: the page this store had no room for, and what it needs
 ROOM_RECHECK_MS = 5000               # `short` reads the store's free space again no sooner than this
 OFFICIAL_STAMP = "system/official"   # beside the carts folder: the page the official carts are at
@@ -210,10 +217,9 @@ class AddonStep:
     """The add-on that fits this image, installed over the one that does not
     (and with `absent` where there is none and the console was not removed),
     and with `carts` the official carts the store holds brought to the
-    release (the module's docstring). `phase` is None while idle; `error` the
-    last attempt's failure; `progress` (done, total) while it installs; `due`
-    the ticks_ms an attempt was put off at, else None (`poll` starts it once
-    its wait is over)."""
+    release (the module's docstring); and an update's add-on, beside this
+    image's (`fetch`). `phase` is None while idle; `error` the last attempt's
+    failure; `progress` (done, total) while it installs."""
 
     def __init__(self, inst, index, carts=False, absent=False):
         self.inst = inst
@@ -232,9 +238,9 @@ class AddonStep:
         self._room_at = 0
         self.phase = None
         self.error = None
-        self.wake = None              # called when a step starts: tick me each frame
         self._held = False
-        self._given = False           # the update screen has the hold: nothing starts
+        self._want = None             # the page the running attempt brings
+        self._extra = None            # an update's: what its image takes in the store
         self._job = None
         self._fetch = None
         self._gone = None
@@ -245,8 +251,6 @@ class AddonStep:
         self._removed_at = None       # ...under this page state
         self._tidied = False          # this boot's tidy has run
         self._swept = None            # the folders a tidy takes, rescanned after
-        self.due = None
-        self._due_ms = 0
 
     def point(self, again=False):
         """The page's state read from this console's store: once, or `again`
@@ -275,7 +279,7 @@ class AddonStep:
         root = self.inst.root()
         self.inst.op(lambda: _unremove(root, [_ADDON_LINE]))
         self._removed = None
-        return self.nudge()
+        return self._again()
 
     def _addon_wanted(self):
         if not self.keep:
@@ -298,8 +302,8 @@ class AddonStep:
         attempt that found no room wrote the record (`system/addon_room`, the
         page digest and the bytes), and the step starts nothing, holds no
         radio and asks no index again until the free space reaches it, which
-        a mounted card or deleted carts do. Read again at a `point(again=True)`,
-        a `nudge` or a person's start, and otherwise no more often than
+        a mounted card or deleted carts do. Read again at a `point(again=True)`
+        or a start that is not a retry, and otherwise no more often than
         ROOM_RECHECK_MS."""
         now = _now()
         if self._room is not False and _ci._ticks_diff(now, self._room_at) < ROOM_RECHECK_MS:
@@ -353,8 +357,6 @@ class AddonStep:
         self._gone = self._removals(root, stale)
         self.error = None
         self.phase = "clean"
-        if self.wake is not None:
-            self.wake()
         return True
 
     def drop(self, keep=False):
@@ -366,7 +368,7 @@ class AddonStep:
         self.absent = keep
         self._room = False
         if keep:
-            return self.nudge()
+            return self._again()
         if self.phase is not None and self.phase != "clean":
             self.stop()
         self._tidied = False
@@ -390,27 +392,12 @@ class AddonStep:
         fn = getattr(self.inst, name, None)
         return None if fn is None else fn()
 
-    def _put_off(self, ms):
-        self.due = _now()
-        self._due_ms = ms
-
-    def poll(self, now=None):
-        """The console's frame, while `due` is set: the put-off attempt
-        started once it is due. True while a step runs."""
-        if self.due is None or self.phase is not None:
-            return self.phase is not None
-        if _ci._ticks_diff(_now() if now is None else now, self.due) < self._due_ms:
-            return False
-        self.due = None
-        return self.start(retry=True)
-
-    def nudge(self):
-        """A network was joined: an attempt now, the back-off forgotten."""
+    def _again(self):
+        """An attempt now, the back-off forgotten (the owner's choice)."""
         self._ended = None
         self._wait = RETRY_MS
         self._fitless = False
         self._room = False
-        self.due = None
         return self.start()
 
     def _behind(self):
@@ -433,59 +420,66 @@ class AddonStep:
         return None if job is None else (job.done, job.total)
 
     def start(self, retry=False):
-        """Begin when the add-on needs it: True while a step runs. `retry`
-        waits out the back-off after a failed attempt (a browser asking
-        again, the console's put-off attempt); a boot's start and a person's
-        button do not. Nothing starts where no network is saved, and a game
-        playing puts it off."""
+        """Begin when the add-on or the carts need it: True while a step
+        runs. `retry` waits out the back-off after a failed attempt (the
+        serving loop's turn, a browser asking again); the owner's choice does
+        not."""
         if self.phase is not None:
             return True
-        if self._given:
-            return False
         if retry and (self._fitless or self._ended is not None
                       and _ci._ticks_diff(_now(), self._ended) < self._wait):
             return False
-        if self._ask("configured") is False or not self.wanted():
+        if not self.wanted():
             return False
         if not retry:
-            self._room = False          # a person's press or a boot looks again
+            self._room = False          # the owner's choice looks again
         addon = self._addon_wanted() and self.short() is None
         if not addon and not self._behind():
             return False                # the add-on has no room, the carts nothing to do
-        if self._ask("playing"):
-            self._put_off(RETRY_MS)
+        return self._begin(addon, _ci.page_want())
+
+    def fetch(self, manifest, extra=0):
+        """An update's own (runtime/system/update_ui.py, before its image
+        downloads): the add-on of the page the manifest's image names
+        (`page_named`), installed beside the one this image serves. That one
+        stays until the new image confirms itself and its `tidy` takes it
+        off, so an image the bootloader rolls back still finds its own. The
+        room is checked for the add-on and `extra`, the bytes the image takes
+        in the store while it waits (moy_ota.OtaUpdater.store_bytes), together
+        and before anything is written: no room for the image ends it with
+        the reason, no room for the add-on is recorded as a step's is, and
+        the image goes on alone. True while it runs (`tick` it; the radio is
+        the screen's); False with nothing to fetch: the manifest names no
+        page, the console was removed, or that add-on is there already."""
+        if self.phase is not None:
+            self.stop()
+        self.error = None
+        want = page_named(manifest)
+        if not want or not self.keep or self.removed():
             return False
+        if PREFIX + want[:12] + ".moy" in self._addons(self.inst.root()):
+            return False
+        return self._begin(True, want, extra)
+
+    def _begin(self, addon, want, extra=None):
         url = self.index() if callable(self.index) else self.index
         if not url:
             self.error = "no update address"
             self._ended = _now()
             return False
         self._url = url
+        self._want = want
+        self._extra = extra
         self.error = None
         self.phase = "online"
-        if not self._held:
+        if extra is None and not self._held:
             self._held = True
             self.inst.hold()
         self._addon = addon
-        _ci._log("release: bringing %s to this firmware"
-                 % ("the browser console add-on" if self._addon else "the official carts"))
-        if self.wake is not None:
-            self.wake()
+        _ci._log("release: bringing %s to %s"
+                 % ("the browser console add-on" if self._addon else "the official carts",
+                    "this firmware" if extra is None else "the update"))
         return True
-
-    def give_way(self):
-        """The update screen takes the kernel's updater and the radio's
-        "update" hold: the step stops, its hold left to the screen, and
-        nothing starts it (a confirm, a join, a put-off attempt) until
-        `take_back`."""
-        self._given = True
-        self._held = False
-        self.stop()
-
-    def take_back(self):
-        """The update screen left: the step starts again. True while it runs."""
-        self._given = False
-        return self.start(retry=True)
 
     def stop(self):
         """Drop the step, the shelf as it was, and let the radio go."""
@@ -509,13 +503,8 @@ class AddonStep:
             self.inst.release()
 
     def tick(self, budget_ms=STEP_MS):
-        """One frame's share: True while the step wants the next frame. A
-        game that starts stops it, to start again after it."""
+        """One frame's share: True while the step wants the next frame."""
         if self.phase is None:
-            return False
-        if self._ask("playing"):
-            self.stop()
-            self._put_off(RETRY_MS)
             return False
         try:
             return getattr(self, "_" + self.phase)(budget_ms)
@@ -540,18 +529,22 @@ class AddonStep:
         if self._fetch.step():
             return True
         data, self._fetch = self._fetch.data, None
-        carts = _ci.fitting(_ci.parse_index(data, self._url, self._url))
+        carts = _ci.fitting(_ci.parse_index(data, self._url, self._url), self._want)
         self._queue = []
         self._addon_short = False
         if self._addon:
             fits = [c for c in carts if c.get("runtime") == "web"]
             if not fits:
                 # The release does not change under its image: asking again
-                # until a person or a boot does is a fetch of the index a
-                # minute for nothing.
+                # until the owner does is a fetch of the index a minute for
+                # nothing.
                 self._fitless = True
                 return self._end("no browser console for this firmware")
-            short = self._fits_room(fits[0])
+            free = self._ask("free")
+            why = free and self._extra and _ci.room_why(self._extra, free[0])
+            if why:
+                return self._end(why)       # the update's image has no room itself
+            short = self._fits_room(fits[0], free)
             if short is None:
                 self._keep = fits[0]["folder"]
                 self._queue.append(fits[0])
@@ -565,21 +558,21 @@ class AddonStep:
         self.phase = "install"
         return self._next_job()
 
-    def _fits_room(self, cart):
-        """None when `cart`, the add-on, fits the store's free space (or the
-        store cannot say), else (bytes needed, bytes free), recorded
-        in the store: nothing asks for the add-on again until the room is
-        there (`short`)."""
-        free = self._ask("free")
+    def _fits_room(self, cart, free):
+        """None when `cart`, the add-on, fits the store's `free` space beside
+        an update's image (or the store cannot say), else (bytes needed,
+        bytes free), recorded in the store: nothing asks for the add-on
+        again until the room is there (`short`)."""
         if free is None:
             return None
         chip, fmt = self.inst.chip()
         ranges = bool(getattr(self.inst.net(), "ranges", False))
         need = _ci.need_bytes(_ci.plan(cart, chip, fmt, ranges), free[1])
-        if _ci.room_why(need, free[0]) is None:
+        room = free[0] - (self._extra or 0)
+        if _ci.room_why(need, room) is None:
             return None
-        self._no_room(need, free[0])
-        return need, free[0]
+        self._no_room(need, room)
+        return need, room
 
     def _no_room(self, need, free):
         """The add-on found not to fit: `need` bytes where `free` are free
@@ -591,7 +584,7 @@ class AddonStep:
         self._fitless = True
         self._addon_short = True
         self._addon = False
-        want = _ci.page_want()
+        want = self._want
         if want:
             self._rec = (want, need)
             root = self.inst.root()
@@ -609,7 +602,7 @@ class AddonStep:
         store, its need at least a block more than is free now that the
         install took its files away. False where the store cannot say what
         it has free: the attempt then ends on the install's error, and
-        nothing tries again before a boot, a join or a person's press."""
+        nothing tries again before a boot or the owner's choice."""
         free = self._ask("free")
         chip, fmt = self.inst.chip()
         ranges = bool(getattr(self.inst.net(), "ranges", False))
@@ -649,7 +642,10 @@ class AddonStep:
 
     def _done(self):
         """Every install landed: the official stamp, then the add-ons that no
-        longer fit taken away."""
+        longer fit taken away; an update's leaves them to the new image's
+        confirm (`tidy`)."""
+        if self._extra is not None:
+            return self._end(None, short=self._addon_short)
         root = self.inst.root()
         if self.carts:
             want = _ci.page_want()
@@ -699,8 +695,6 @@ class AddonStep:
             if self._ended is not None:
                 self._wait = min(self._wait * 2, RETRY_MAX_MS)
             self._ended = _now()
-            if not self._fitless:
-                self._put_off(self._wait)
             _ci._log("release: %s" % error)
         if self._job is not None:
             self._job = None

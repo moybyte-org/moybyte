@@ -177,12 +177,14 @@ boot, with no network.
 
 ### 3.5 A board with no seed pack
 
-A `PackStep` beside `web_addon.AddonStep`, under the same rules: started at
-the confirm and on every boot whose image's seed pack is missing, it fetches the
-seed pack the image names from the board's own release, waits for a saved
-network, never runs while a cart plays, backs off on failure, and on success
-runs the seed once. It is the AddonStep's pattern (`runtime/carts/web_addon.py`)
-and shares its lease of the radio; the two run one after the other.
+A `PackStep` of its own: started at the confirm and on every boot whose
+image's seed pack is missing, it fetches the seed pack the image names from
+the board's own release, waits for a saved network, never runs while a cart
+plays, backs off on failure, and on success runs the seed once, under the
+radio's "update" hold. A firmware update already brings the browser console
+add-on its new image names before the reboot (`runtime/carts/web_addon.py`'s
+`fetch`, owner 2026-12-12), and could bring the image's seed pack the same
+way, which would leave this step only a board that has none.
 
 ### 3.6 An edited official cart
 

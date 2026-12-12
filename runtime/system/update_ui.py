@@ -69,6 +69,7 @@ from ticks import _ticks_ms, _ticks_diff, _dots
 # The recovery floor's `update` word names the same sites
 # (native/moy_kernel/moy_recovery_floor.c, K_INSTALL).
 SITE = "https://os.moybyte.com/"
+ADDON_MS = 40                   # the add-on's install a painted frame, while the screen waits on it
 _VARIANTS = {"stable": "stable", "unstable": "beta"}
 
 
@@ -111,6 +112,7 @@ class UpdateUI:
         self._upd_bin = None          # update screen: (path, size) of the found/downloaded image
         self._upd_at = 0              # update screen: timestamp the install finished
         self._online_manifest = None  # the fetched update manifest dict
+        self._addon = None            # the browser console add-on's fetch while it runs
         # The version the last online check offered ("0.9"), which About's
         # Updates row says is ready; None after one found nothing newer.
         self.offered = None
@@ -166,7 +168,6 @@ class UpdateUI:
             return
         if self._boot_verdict_phase():
             return
-        self._addon_yields()
         self.ws.spine.wifi_hold("update")            # the radio lease: _exit_update lets go
         self._check_armed = False              # gate: draw CHECKING... before the blocking fetch
         self._upd_phase = "checking"
@@ -185,18 +186,9 @@ class UpdateUI:
             self._upd_phase = "error"
             self._upd_msg = "no c6 updater"
             return
-        self._addon_yields()
         self.ws.spine.wifi_hold("update")            # the same lease: the manifest rides the link
         self._check_armed = False              # CHECKING... paints first
         self._upd_phase = "c6_checking"
-
-    def _addon_yields(self):
-        """The browser console add-on's step (runtime/carts/web_addon.py) gives
-        the kernel's updater and the "update" hold to this screen, and starts
-        nothing until the screen's exit takes them back."""
-        addon = getattr(self.ws, "addon", None)
-        if addon is not None:
-            addon.give_way()
 
     def _boot_verdict_phase(self):
         """If the last install left a verdict, show THAT before anything else.
@@ -216,20 +208,39 @@ class UpdateUI:
         return True
 
     def _start_download(self):
-        """Open the socket and the inactive slot, and switch to the streaming
-        download phase. Into the slot on every board: no filesystem space, and
-        one write of each byte (the Guition S3's internal VFS cannot hold its
-        own image)."""
+        """The download phase: first the browser console add-on the new image
+        names, installed beside this image's from the release's index
+        (runtime/carts/web_addon.py's `fetch`, the room for it and the image
+        checked together), then the image (`_begin_image`). An add-on that
+        fails fails the update."""
         u = self.ws.updater
         if u is None or not self._online_manifest:
             return
         self.ws.mark_dirty()
+        self._upd_phase = "downloading"
+        addon = getattr(self.ws, "addon", None)
+        m = self._online_manifest
+        if addon is not None and addon.fetch(m, u.store_bytes(m)):
+            self._addon = addon
+            return
+        if addon is not None and addon.error:
+            self._addon_failed(addon)
+            return
+        self._begin_image()
+
+    def _begin_image(self):
+        """Open the socket and the inactive slot for the image. Into the slot
+        on every board: no filesystem space, and one write of each byte (the
+        Guition S3's internal VFS cannot hold its own image)."""
         try:
-            u.begin_download(self._online_manifest)
-            self._upd_phase = "downloading"
+            self.ws.updater.begin_download(self._online_manifest)
         except Exception as exc:               # noqa: BLE001 -- shown to the kid
             self._upd_phase = "error"
             self._upd_msg = self._err_text(exc)[:30]
+
+    def _addon_failed(self, addon):
+        self._upd_phase = "error"
+        self._upd_msg = "browser console: %s" % addon.error
 
     def _exit_update(self):
         """Leave the update screen back to Settings, dropping any in-progress install
@@ -251,10 +262,10 @@ class UpdateUI:
                 cu.cancel()
             except Exception:
                 pass
-        self.ws.spine.wifi_release("update")        # the screen was the radio's reason
-        addon = getattr(self.ws, "addon", None)
+        addon, self._addon = self._addon, None
         if addon is not None:
-            addon.take_back()                       # it gave way to this screen
+            addon.stop()                            # the shelf as it was
+        self.ws.spine.wifi_release("update")        # the screen was the radio's reason
         if self._pg is not None:
             self._pg.close()
         self.ws.wm.goto("settings")   # Stage 6e: pop the update screen, back to Settings
@@ -457,6 +468,16 @@ class UpdateUI:
                 self._upd_phase = "error"
                 self._upd_msg = "no updater"
                 return
+            addon = self._addon
+            if addon is not None:
+                if addon.tick(ADDON_MS):
+                    return
+                self._addon = None
+                if addon.error:
+                    self._addon_failed(addon)
+                else:
+                    self._begin_image()
+                return
             more = u.download_step()           # one chunk: socket -> slot (+ running sha256)
             if u.error:
                 self._upd_phase = "error"
@@ -612,9 +633,14 @@ class UpdateUI:
             say(STORE_WORDS[fresh])
             go, leave = self._install_word("Close"), "Back"
         elif phase == "downloading":
-            done = u.dl_done if u is not None else 0
-            total = u.dl_total if (u is not None and u.dl_total) else 0
-            say("DOWNLOADING...")
+            got = self._addon.progress if self._addon is not None else None
+            if self._addon is not None:
+                done, total = got or (0, 0)
+                say("BROWSER CONSOLE...")
+            else:
+                done = u.dl_done if u is not None else 0
+                total = u.dl_total if (u is not None and u.dl_total) else 0
+                say("DOWNLOADING...")
             say(BAR)
             say((done / total) if total else 0.0)
             if total:
