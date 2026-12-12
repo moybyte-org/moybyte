@@ -32,6 +32,16 @@ Cost is turns × context: every turn re-reads everything so far.
   --build`) and run the checks that cover your change (`tools/board.py pass
   BOARD --skip-build -k <your tests>`, or the one `py`/`tap`/`shot` that
   shows it working).
+- A change to allocation or memory placement (an allocator, a heap's growth
+  or floor, a hold or cap, a gc patch, where a task, buffer or code lives)
+  also runs the memory checks on every board your brief gives you before you
+  hand it back: `tools/board.py pass BOARD --skip-build -k "memory_cycle or
+  start_probe or drift_gc_heap or drift_internal_sram or wasi_commands or
+  radio_starts or usb_host_stops or compiled_code_runs_in_place"`, and your
+  report gives the result per board. Memory changes meet each other on glass,
+  and a batch's one board pass is not where to find that out (owner,
+  2026-12-12: four allocator changes landed on host tests alone and failed
+  together the next morning).
 
 Work only in your worktree (`tools/worktree.py new NAME` makes one that builds
 and tests as it is). Your shell's working directory resets to the MAIN checkout
