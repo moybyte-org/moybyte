@@ -858,12 +858,14 @@ def test_chrome_boots_the_console(zero, mirror, tmp_path):
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_the_console_signs_in_and_syncs_a_cart(zero, mirror, tmp_path):
     """Booted, the console pairs with the password, makes a cart through the
-    real UI, and after a reload (the board's pull) the shelf it pulled holds
+    real UI (+New, and Enter on the New picker's first row: the Python game),
+    and after a reload (the board's pull) the shelf it pulled holds
     it."""
     _needs_password(zero)
     steps = sign_in(zero) + [
         {"wait": 1500}, {"click": [117, 9]}, {"wait": 1500},
-        {"click": [160, 100]}, {"wait": 8000},
+        {"click": [160, 100]}, {"wait": 800},
+        {"key": "Enter"}, {"wait": 8000},
         {"js": "location.reload(), 1"},
         {"waitFor": "document.getElementById('s').textContent == 'live'", "timeout": 120000},
         {"js": "pzAsk(), 1"}, {"wait": 1000},
@@ -2608,16 +2610,23 @@ def _setting(ssh, key):
 def _switch_on(app_id):
     """The steps that turn app `app_id`'s service on in the page's Settings >
     Services, as a hand does (the system menu, the Services row, the arrow
-    keys to its switch, Enter), and wait for the board to take the change."""
-    want = json.dumps("app:%s/on" % app_id)
-    walk = ("(function () { %s; return new Promise(function (ok) { (function step(k) { "
+    keys to its switch, Enter), and wait for the board to take the change.
+    The walk turns at either end of the rows, for up to 20 s (a row the
+    board's report adds is read in as it lands), and presses Enter only on
+    the app's own switch, never on another row's; a js step's value is
+    "SVCROW <the focus it ended on>"."""
+    walk = ("(function () { %s; var want = %s, t0 = Date.now(), last = null, code = 275; "
+            "return new Promise(function (ok) { (function step() { "
             "window.__moyState().then(function (s) { var f = (s.settings || {}).sub_focus; "
-            "if (f == %s || k > 20) return ok('SVCROW ' + JSON.stringify(f)); "
-            "press(275).then(function () { step(k + 1); }); }); })(0); }); })()"
-            % (web_e2e.PRESS_JS, want))
+            "if (f == want) return press(13).then(function () { "
+            "ok('SVCROW ' + JSON.stringify(f)); }); "
+            "if (Date.now() - t0 > 20000) return ok('SVCROW ' + JSON.stringify(f)); "
+            "if (f == last) code = code == 275 ? 274 : 275; "
+            "last = f; press(code).then(step); }); })(); }); })()"
+            % (web_e2e.PRESS_JS, json.dumps("app:%s/on" % app_id)))
     return (web_e2e.menu_pick("Settings") + web_e2e.settings_row("services")
             + [{"waitFor": "window.__moyState().then(s => (s.settings || {}).sub_focus)",
-                "timeout": 10000}, {"js": walk}, ACK0, {"key": "Enter"},
+                "timeout": 10000}, ACK0, {"js": walk},
                {"waitFor": "window.__moyState().then(s => ((s.system || {}).%s || {})[%s] "
                            "=== true)" % (RUN_KEY, json.dumps(app_id)), "timeout": 10000}]
             + SYNCED)
@@ -2644,6 +2653,9 @@ def test_an_imported_cart_and_a_setting_survive_a_reset(zero, mirror, ssh, tmp_p
         out = _browse(zero, zero.url, sign_in(zero) + _import_steps("IMPORTED")
                       + _switch_on(app_id), tmp_path / "in", env={"MOY_UPLOAD": str(archive)})
         assert folder in (_tagged(out, "IMPORTED") or ""), out[-1500:]
+        row = _tagged(out, "SVCROW")
+        assert row == "app:%s/on" % app_id, \
+            "Settings, Services showed no switch for %s: its walk ended on %r" % (app_id, row)
         run = _setting(ssh, RUN_KEY)
         assert (run or {}).get(app_id) is True, "the board took the switch: %r" % run
         rc, _o, err = ssh.run("settings set %s %s" % (key, json.dumps(value)))
