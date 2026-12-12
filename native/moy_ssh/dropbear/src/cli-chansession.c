@@ -381,6 +381,10 @@ static int cli_init_stdpipe_sess(struct Channel *channel) {
 	setnonblocking(channel->writefd);
 	channel->readfd = moy_ssh_cli_fd(MOY_SSH_CLI_IN);
 	setnonblocking(channel->readfd);
+	/* in the loop's select: lwIP hands out a socket number freed before,
+	 * so this end may be above the connection the select stops at */
+	ses.maxfd = MAX(ses.maxfd, channel->writefd);
+	ses.maxfd = MAX(ses.maxfd, channel->readfd);
 	channel->errfd = channel->writefd;
 	channel->extrabuf = cbuf_new(opts.recv_window);
 	channel->bidir_fd = channel->readfd == channel->writefd;
