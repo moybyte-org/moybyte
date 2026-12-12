@@ -393,6 +393,7 @@ void uit_close(uit_t *e)
     shrink((void **)&e->tvl, &e->tvl_cap, 0, sizeof *e->tvl);
     uit_buf_free(&e->scratch);
     uit_buf_free(&e->evtext);
+    uit_buf_free(&e->band_last);
     uit_buf_free(&e->trace);
     uit_buf_free(&e->cells);
     uit_buf_free(&e->fits);
@@ -445,6 +446,7 @@ void uit_free(uit_t *e)
     uit_buf_free(&e->pool); uit_buf_free(&e->scratch); uit_buf_free(&e->evtext); uit_buf_free(&e->cells);
     uit_buf_free(&e->trace);
     uit_buf_free(&e->fits);
+    uit_buf_free(&e->band_last);
     UIT_FREE(e);
 }
 
@@ -2152,6 +2154,7 @@ void uit_open(uit_t *e)
     e->still_ok = 0;
     e->nids = e->nprev = 0;
     e->has_focused = 0;
+    e->passing = 0;
     e->focus_key[0] = 0;
     uit_want_focus(e, NULL);
     for (int i = 0; i < e->nslots; i++) {
