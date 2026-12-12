@@ -2067,6 +2067,9 @@ class _Ws:
     menu_view = "code"
     run = _Run()
 
+    def built(self, attr):
+        return None
+
 
 class _Project:
     def history_for(self, view):
