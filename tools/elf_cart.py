@@ -7,6 +7,7 @@ sdk/README.md).
     python3 tools/elf_cart.py SRC DST --chip host          # the host's, for its tests
     python3 tools/elf_cart.py SRC DST --chip esp32s3 --unsigned
     python3 tools/elf_cart.py module a.c b.c --chip esp32p4 -o out.elf
+    python3 tools/elf_cart.py module a.c --chip esp32s3 --cart --cflag=-DX=1 -o main.esp32s3.elf
     python3 tools/elf_cart.py sdk --chip esp32s3            # the flags another build takes
     python3 tools/elf_cart.py finish built.elf --chip esp32s3   # strip and sign one it linked
 
@@ -94,33 +95,54 @@ ELF_H = os.path.join(ROOT, "native", "moy_elf", "moy_elf.h")
 # printf (lc_stdlib's assert reaches the printf family). A module unwinds
 # nothing, so the S3 links libgcc without its `.eh_frame` ("bare_libgcc",
 # libgcc() below).
+# "opt" is the chip's optimisation level, and "lto" whether a module's own
+# code is compiled and linked as one program (MODULE_LTO, module_flags()).
 CHIPS = {
     "esp32s3": {"tools": "xtensa-esp-elf", "prefix": "xtensa-esp32s3-elf-",
+                "opt": "-O2", "lto": True,
                 "flags": ["-mlongcalls"], "link": ["-Wl,--no-keep-memory"],
                 "strip": [".xt.lit", ".xt.prop", ".xtensa.info"], "libm": False,
                 "bare_libgcc": True},
     # A P4 module runs in place too (tools/elf_xip.py, native/moy_elf/README.md,
     # In place on the P4s) where the rewrite takes it, and is relocated where
     # it does not ("xip": "or relocated": an object that calls back into the
-    # module with s11 its own, the toolchain's qsort).
+    # module with s11 its own, the toolchain's qsort). Built for size: at -O2
+    # a module reaches more distinct data addresses, each a slot of the
+    # in-place GOT, and the SDK's libm fixture no longer fits its slots.
     "esp32p4": {"tools": "riscv32-esp-elf", "prefix": "riscv32-esp-elf-",
+                "opt": "-Os", "lto": True,
                 "flags": ["-march=rv32imafc_zicsr_zifencei", "-mabi=ilp32f", "-ffixed-s11"],
                 "link": ["-Wl,-q"], "strip": [".riscv.attributes"], "libm": True,
                 "bare_libgcc": False, "xip": "or relocated"},
     # No FPU: a float is libgcc's soft-float, linked into the module. A C3
     # module runs in place from flash (tools/elf_xip.py): s11 is its data's,
     # kept from the compiler, and the link keeps its relocations for the pass
-    # that rewrites its references to data.
+    # that rewrites its references to data. Its modules are commands and
+    # services in a small code area, so they are built for size.
     "esp32c3": {"tools": "riscv32-esp-elf", "prefix": "riscv32-esp-elf-",
+                "opt": "-Os", "lto": False,
                 "flags": ["-march=rv32imc_zicsr_zifencei", "-mabi=ilp32", "-ffixed-s11"],
                 "link": ["-Wl,-q"],
                 "strip": [".riscv.attributes"], "libm": True, "bare_libgcc": False, "xip": True},
-    "host": {"tools": None, "prefix": "", "flags": [], "link": [], "strip": [], "libm": False,
-             "bare_libgcc": False},
+    "host": {"tools": None, "prefix": "", "opt": "-Os", "lto": False, "flags": [], "link": [],
+             "strip": [], "libm": False, "bare_libgcc": False},
 }
 
-CFLAGS = ["-Os", "-g", "-fPIC", "-ffunction-sections", "-fdata-sections", "-fvisibility=hidden",
+CFLAGS = ["-g", "-fPIC", "-ffunction-sections", "-fdata-sections", "-fvisibility=hidden",
           "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=0", "-fno-stack-protector"]
+# A module's own code is one program to the compiler (module_flags()). Under
+# -fPIC, GCC's Xtensa backend calls a function directly only where it is
+# static and its unit has one text section, and through a literal (l32r,
+# callx8) everywhere else; its RISC-V backend reaches every datum declared in
+# another unit through the GOT. As one program in one partition, without
+# -ffunction-sections, the module's own functions are static, called
+# directly and inlined across what were its units (a C game's fixed-point
+# helpers, which the wasm AOT compiler inlines across the whole module), and
+# its data are reached PC-relatively; the program's own dead code is dropped
+# before it is compiled. The SDK's runtime (libmoyos(), moycart()) is not
+# part of it: an archive of LTO objects needs the plugin's index, and a build
+# outside this tool (sdk(), sdk/cmake/) links archives of its own.
+MODULE_LTO = ["-flto", "-flto-partition=one", "-fno-function-sections"]
 # The SDK's libm keeps each operation as its source writes it: its range
 # reductions and extra-precision steps count on every product rounding.
 LIBM_FLAGS = ["-ffp-contract=off"]
@@ -187,6 +209,17 @@ def _rows():
         return json.load(f)["version"]
 
 
+def code_flags(chip):
+    """The flags every object of a `chip` module is compiled with."""
+    return CFLAGS + [CHIPS[chip]["opt"]] + CHIPS[chip]["flags"]
+
+
+def module_flags(chip):
+    """The flags a module's own code is compiled and linked with:
+    code_flags() and, where the chip takes it, MODULE_LTO."""
+    return code_flags(chip) + (MODULE_LTO if CHIPS[chip]["lto"] else [])
+
+
 def includes(chip):
     """The SDK's include folders for `chip`: its own, libmoy's (moy.h), and
     on a board the sysroot's headers a board's C library lacks (sockets,
@@ -219,7 +252,7 @@ def libmoyos(chip):
         h.update(os.path.relpath(p, SDK).encode())
         with open(p, "rb") as f:
             h.update(f.read())
-    flags = CFLAGS + CHIPS[chip]["flags"]
+    flags = code_flags(chip)
     h.update(repr((cc, flags)).encode())
     out_dir = os.path.join(CACHE, chip, h.hexdigest()[:16])
     lib = os.path.join(out_dir, "libmoyos.a")
@@ -268,7 +301,7 @@ def moycart(chip):
         h.update(os.path.relpath(p, ROOT).encode())
         with open(p, "rb") as f:
             h.update(f.read())
-    flags = CFLAGS + CHIPS[chip]["flags"]
+    flags = code_flags(chip)
     h.update(repr((cc, flags)).encode())
     out_dir = os.path.join(CACHE, chip, "cart-" + h.hexdigest()[:16])
     obj = os.path.join(out_dir, "moycart.o")
@@ -393,7 +426,7 @@ def build_module(sources, chip, out, cflags=(), signed=True, sign_with=None, car
     (`cart`, moycart()), signed unless `signed` is False (the host's never
     is). Returns `out`."""
     cc, _ar, _strip = toolchain(chip)
-    cmd = ([cc] + CFLAGS + CHIPS[chip]["flags"] + list(cflags) + includes(chip)
+    cmd = ([cc] + module_flags(chip) + list(cflags) + includes(chip)
            + list(sources) + ([moycart(chip)] if cart else []) + LINK + CHIPS[chip]["link"]
            + libs(chip))
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
@@ -499,7 +532,7 @@ def sdk(chip):
     its compiler, its flags, its link flags and libraries, its strip."""
     cc, _ar, strip = toolchain(chip)
     return {"CC": cc, "STRIP": strip,
-            "CFLAGS": " ".join(CFLAGS + CHIPS[chip]["flags"] + includes(chip)),
+            "CFLAGS": " ".join(code_flags(chip) + includes(chip)),
             "LDFLAGS": " ".join(LINK + CHIPS[chip]["link"]), "LIBS": " ".join(libs(chip))}
 
 
@@ -511,6 +544,10 @@ def main(argv=None):
     ap.add_argument("--chip", action="append", default=[], help="a chip to build for")
     ap.add_argument("-o", "--out", help="the module file (module mode)")
     ap.add_argument("--unsigned", action="store_true", help="leave the signature off")
+    ap.add_argument("--cart", action="store_true",
+                    help="a compiled cart's module: link the SDK's adapter (module mode)")
+    ap.add_argument("--cflag", action="append", default=[],
+                    help="a flag of the module's own, as --cflag=-DX=1 (module mode)")
     args = ap.parse_args(argv)
     try:
         if args.src == "sdk":
@@ -527,7 +564,8 @@ def main(argv=None):
         if args.src == "module":
             if len(args.chip) != 1 or not args.out:
                 raise ToolError("module mode takes one --chip and -o")
-            print(build_module(args.rest, args.chip[0], args.out, signed=not args.unsigned))
+            print(build_module(args.rest, args.chip[0], args.out, cflags=args.cflag,
+                               signed=not args.unsigned, cart=args.cart))
             return 0
         if len(args.rest) != 1 or not args.chip:
             raise ToolError("give SRC DST and at least one --chip")
