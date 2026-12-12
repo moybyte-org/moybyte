@@ -253,7 +253,7 @@ class PauseMenu:
             rows = (self.UPDATES, self.HOME) if player.newer else (self.HOME,)
             if player.notice_detail:
                 rows += (self.DETAILS,)
-        elif ws.run.project is None or ws.web.parked:
+        elif ws.run.project is None or ws.web_parked:
             rows = (self.RESTART, self.HOME, self.DETAILS)
         elif _carts.is_compiled(cart):
             rows = ((self.RESTART, self.SEE_CODE, self.HOME, self.DETAILS)

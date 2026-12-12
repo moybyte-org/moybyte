@@ -416,7 +416,7 @@ class Home:
         # drop an edit still sitting in its idle-debounce window.
         ws.leave_every_surface()
         ws.carts.flush_recent()      # the launches' recent rows (CartManager.note_recent)
-        _editor_app = getattr(ws, "editor_app", None)
+        _editor_app = ws.built("editor_app")
         # The parked Editor's workspace (console mode): its window comes back
         # to it, so neither it nor the run state it holds is torn down.
         keep = ws.wm.is_parked("menu") and (
@@ -459,7 +459,7 @@ class Home:
         # close, a crash -- and every one of them funnels through this method. A
         # per-door re-park is the bug class that left the T-Deck without a web
         # console at all; this is the last line of the one door they share.
-        if ws.web.parked:
+        if ws.web_parked:
             ws.wm.goto("webconsole")
 
     # -- the home's cards: the tabs, the search, the arrangement --------------

@@ -365,7 +365,7 @@ class WindowChrome:
         """The theme the Editor's window holds in its theme mode, or None."""
         if win.kind != "menu":
             return None
-        app = getattr(self.ws, "editor_app", None)
+        app = self.ws.built("editor_app")
         return getattr(app, "theme", None)
 
     def _icon_slot(self, win):

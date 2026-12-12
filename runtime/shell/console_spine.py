@@ -248,7 +248,7 @@ class Spine:
         `keys` False: a run already on the stack stays where it is, the
         keys with whoever holds them (the Editor's auto-reload)."""
         ws = self.ws
-        if ws.run.player.cart_error is not None and ws.web.parked and ws.crash_to_code():
+        if ws.run.player.cart_error is not None and ws.web_parked and ws.crash_to_code():
             return                     # a parked console goes home; else the stop card
         if ws.run.player.notice is not None:
             ws.pause.stop()          # a cart this console cannot run: its card over
@@ -667,7 +667,7 @@ class Spine:
         if (wm.is_parked("desktop") and pl.cart_error is None
                 and (pl.update is not None or pl.draw is not None)):
             return True
-        ed = getattr(ws, "editor_app", None)
+        ed = ws.built("editor_app")
         if ed is None or ed.project is not ws.run.project:
             return False
         wins = getattr(wm, "windows", None)
