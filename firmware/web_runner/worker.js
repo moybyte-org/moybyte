@@ -61,6 +61,8 @@
 //   {t:"frame", s, fb}   frame metadata + the RGB565 framebuffer, TRANSFERRED
 //   {t:"cursor", c, i}   the pointer's shape turned: its name and its family's
 //                        picture (web_boot's _cursor_images), the page's CSS cursor
+//   {t:"sounds"}         a sound starts after a silence (a `fresh` chunk): the
+//                        page asks for a tap where its context cannot play yet
 //   {t:"pcm", p, at, fresh}  a frame's samples (Int16Array, TRANSFERRED) for the
 //                        page's sink; to a worklet sink the same over its port
 //   {t:"error", s, msg}  fatal: the page shows it and stops. msg is the
@@ -371,6 +373,7 @@ function shipPCM() {
                           holds: 0, held: 0 };
     else if (LOOP) longest("ship", now - waitFrom.ship);
     waitFrom.ship = now;
+    if (fresh) self.postMessage({ t: "sounds" });
     if (sink === "page") self.postMessage(Object.assign({ t: "pcm" }, c), [b.buffer]);
     else sink.postMessage(c, [b.buffer]);
     return true;

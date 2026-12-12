@@ -215,7 +215,7 @@ from player_diag import PlayerDiag, _heap_stats, _moycore_sram
 from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
 import code_area as _code_area          # a compiled Python cart's code (#81)
 import lua_code as _lua_code            # a Lua cart's signed chunks, run in place (#81)
-from crash_guard import proof as _guard_proof
+from crash_guard import cart_proof as _cart_proof
 from binascii import crc32 as _crc32
 import moy_carts as _carts
 
@@ -1429,7 +1429,7 @@ class Player(PlayerDiag):
             self._app_id = ws.spine.app_cart_id(cart)
             self._app_drawn = False
             self._boundary = 0 if draws_in_look(cart) else 1
-            if not ws.app_guard.arm(self._app_id, self._guard_proof(cart)):
+            if not ws.app_guard.arm(self._app_id, _cart_proof(cart)):
                 self._app_id = None
                 return ("app turned off after %d crashes - EDIT it"
                                    % ws.app_guard.STRIKES)
@@ -1455,22 +1455,6 @@ class Player(PlayerDiag):
         elif self.script:
             ws.binding.bind_app_canvas()
         return None
-
-    @staticmethod
-    def _guard_proof(cart):
-        """What the crash guard's proof names for an app about to run
-        (`crash_guard.proof`): its compiled copy's signature where it runs
-        from that copy, else its source. A run whose proof healed before
-        arms with no write, and its heal writes nothing: the guard's two
-        settings writes are paid once per firmware and code."""
-        if _code_area.runs(cart):
-            sig = _code_area.signature(cart)
-            return None if sig is None else _guard_proof(b"copy:%d" % sig)
-        if cart.get("runtime") == "lua" and _carts.compiled_copy(cart):
-            sig = _lua_code.tag((cart.get("path") or "") + "/" + _carts.compiled_copy(cart))
-            return None if sig is None else _guard_proof(b"chunk:%d" % sig)
-        src = cart.get("src")
-        return None if src is None else _guard_proof(src.encode())
 
     @staticmethod
     def _wants_layout(ws, cart):
@@ -1661,7 +1645,7 @@ class Player(PlayerDiag):
         pre = project.cart.get("src_before")
         post = project.cart.get("src_after")
         if project.cart.get("runtime") == "lua":
-            pre, ns["_moy_main"], post = _lua_code.run_chunks(project.cart)
+            pre, ns["_moy_main"], post = _lua_code.run_chunks(project.cart, True)
             pre = _uitree_chunks(project.cart, pre)
         if pre:
             ns["_moy_pre"] = pre

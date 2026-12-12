@@ -102,13 +102,14 @@ def _read(path):
         return f.read()
 
 
-def script(folder, key, name, after):
+def script(folder, key, name, after, streamed=False):
     """Script `name` of the cart in `folder` as a state takes it: its
     installed chunk's offset (`after` grows by it, up to MAX_AFTER), else
-    its text."""
+    its text, or where `streamed` (folder, name), which moycore.load reads
+    out of the folder as it parses (modmoycore.c's run_chunk)."""
     at = installed_chunk(key + "/" + name, folder + "/" + name + CHUNK, after)
     if at is None:
-        return _read(folder + "/" + name)
+        return (folder, name) if streamed else _read(folder + "/" + name)
     if len(after) < MAX_AFTER:
         after.append(at)
     return at
@@ -166,11 +167,13 @@ def install(folder, m=None):
     return len(done)
 
 
-def run_chunks(cart):
+def run_chunks(cart, streamed=False):
     """A Lua cart's window run's scripts as moycore.load takes them, in its
     order (SPEC.md 4, lua_ext.cart_chunks): ("before" scripts, main, "after"
     scripts), each an installed chunk's offset or, where it has none, its
-    text -- the loaded text where the load read it, else read here."""
+    text -- the loaded text where the load read it, else read here, or
+    where `streamed` (folder, name) for moycore.load to read as it parses
+    (`script`)."""
     folder = cart.get("path") or ""
     key = key_of(cart, folder)
     main = cart.get("main") or "main.lua"
@@ -179,7 +182,7 @@ def run_chunks(cart):
     def one(name, text):
         if folder and (text is None or area() is not None):
             try:
-                return script(folder, key, name, after)
+                return script(folder, key, name, after, streamed)
             except OSError:
                 pass
         return text if text is not None else ""
