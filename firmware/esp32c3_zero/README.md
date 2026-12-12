@@ -100,9 +100,11 @@ chip changes.
   section 5): written there at
   its service's first start without passing through the Python heap, with
   its image beside it (its functions whole), and run where it lies, where
-  the text of Moy Mesh's scripts does not fit that heap. An image commits no chunk unless it is built with a
-  key (`$MOYBYTE_CODE_LUA_PUB`), and the release has none yet; every other
-  script is read as its text.
+  the text of Moy Mesh's scripts does not fit that heap. Every image is built with the release's Lua key
+  (`lua_sign.PUBLIC_KEY`, or `$MOYBYTE_CODE_LUA_PUB`:
+  `tools/board_config.py`'s `lua_pub_define`), and moybyte-org/carts'
+  builds sign each script's chunk with it; a script with no chunk is read
+  as its text.
 - **The browser console is not in its install** (owner, 2026-11-23): the
   add-on cart outgrew this store, so board.toml declares the console online
   (`[web] console = "online"`): the website's install lays down an empty
