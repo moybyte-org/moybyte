@@ -51,7 +51,6 @@ from ticks import _ticks_ms
 
 # The cart API's names, once (see runtime/run/cart_verbs.py) -- the syntax
 # highlighter's builtin class is derived from them below.
-from cart_verbs import CART_VERBS as _CART_VERBS
 
 # The console-wide editor MODE table (docs/theme_and_shell_2026-11.md §10): this tab
 # edits a cart's MAIN file, so its language and its parse gate are the `code`
@@ -97,50 +96,11 @@ def draw_symbol_keys(cv, th, syms, x0, y, cell, h, fs, rects=None, w=None):
                         syms[i], kind="normal", app="code")
 
 
-# --- code-editor syntax highlighting (#24) ---------------------------------
-# The token classes (their MOY64 palette indices name them) and the words each
-# language colours, installed into the text view's C highlight
-# (native/moy_ui/moy_ui_text.c) below:
-_HL_TEXT = 6        # light_grey -- identifiers, operators, punctuation (default)
-_HL_KEYWORD = 12    # blue
-_HL_STRING = 11     # green
-_HL_NUMBER = 9      # orange
-_HL_COMMENT = 5     # dark_grey
-_HL_BUILTIN = 14    # pink -- the cart drawing verbs stand out
-
-_HL_KEYWORDS = (
-    "False", "None", "True", "and", "as", "assert", "break", "class",
-    "continue", "def", "del", "elif", "else", "except", "finally", "for",
-    "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not",
-    "or", "pass", "raise", "return", "try", "while", "with", "yield",
-)
-_HL_LUA_KEYWORDS = (
-    "and", "break", "do", "else", "elseif", "end", "false", "for", "function",
-    "goto", "if", "in", "local", "nil", "not", "or", "repeat", "return",
-    "then", "true", "until", "while",
-)
-# Cart-API verbs + the common builtins a kid actually types.
-#
-# The verb half is DERIVED (runtime/run/cart_verbs.CART_VERBS, pinned against
-# make_api's real namespace by a test) rather than retyped. It used to be a
-# hand-kept copy under a comment reading "keep roughly in sync with make_api";
-# it had drifted to 37 names against make_api's 62, and still highlighted
-# `pset`, which was renamed `pix` long enough ago that no cart uses it.
-#
-# The LANGUAGE builtins below stay local -- they are what a kid types that the
-# cart API does not define, so they are this module's own vocabulary and have
-# no business in a cart-verb list.
-_HL_LANG_BUILTINS = (
-    "abs", "min", "max", "sin", "cos", "range", "len", "int", "str", "float",
-    "round", "sqrt", "bool",
-)
-_HL_BUILTINS = tuple(_CART_VERBS) + _HL_LANG_BUILTINS
-# The classes in the text view's tone order (moy_ui_text.h's MOY_UI_TT_*), and
-# each language's words in it: the builtins, then the keywords over them.
-_HL_CLASSES = (_HL_TEXT, _HL_KEYWORD, _HL_STRING, _HL_NUMBER, _HL_COMMENT, _HL_BUILTIN)
-for _lang, _kw in (("python", _HL_KEYWORDS), ("lua", _HL_LUA_KEYWORDS)):
-    _ui_draw.text_words(_lang, _HL_BUILTINS, _HL_CLASSES.index(_HL_BUILTIN))
-    _ui_draw.text_words(_lang, _kw, _HL_CLASSES.index(_HL_KEYWORD))
+# --- code-editor syntax highlighting (#24): text_modes' (installed at boot,
+# so a text view colours code before this tab is first built) ---
+from text_modes import (_HL_TEXT, _HL_KEYWORD, _HL_STRING, _HL_NUMBER, _HL_COMMENT,
+                        _HL_BUILTIN, _HL_KEYWORDS, _HL_LUA_KEYWORDS, _HL_BUILTINS,
+                        _HL_CLASSES)
 # What a popover's shadow reaches past its card, at the font scale: the rows
 # under it draw again the frame after.
 _POP_PAD = 32
@@ -487,6 +447,15 @@ class CodeLayer(Layer):
         ed.select_sticky = False
         ws.mark_dirty()
         return True
+
+    def release(self):
+        """Let go with the Editor (`Workstation.release_editor`): the page
+        module's handlers forget this host, so nothing keeps it."""
+        mod = self._ui_mod
+        if mod._host[0] is self:
+            mod._host[0] = None
+        if mod.s._v.get("code") is self._docb:
+            mod.s._v["code"] = None
 
     def reset(self):
         """A fresh editor (`ws.text.set_menu_view`): no overlay, no select
