@@ -346,7 +346,7 @@ def draw_pic(cv, x, y, w, h):
 
 def _rows():
     with ui.scroll("rail"):
-        with ui.rows("pages", cur="sel", group="{.group}", changed="moved"):
+        with ui.rows("pages", cur="sel", current="pid", group="{.group}", changed="moved"):
             ui.link("pick", "{.sub}", label="{.title}")
 
 
@@ -527,8 +527,9 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
             ui.commit(e)
         uitree_app.App.draw(self, dt)
         b = e.band_rect()
-        if b is not None and b[3] != _room[4]:
-            _room[4] = b[3]
+        bh = b[3] if b is not None else _room[4] if e.band else 0
+        if bh != _room[4]:
+            _room[4] = bh
             e.run(_fit, action="console")
             ui.commit(e)
             self._damage.all()
