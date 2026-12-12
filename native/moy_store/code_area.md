@@ -27,12 +27,13 @@ modules (section 5).
   from RAM until its store is made new. No shrink and no rebuild at boot is
   built. If one is ever needed, the route is the store's backup door: back
   up, make the store new, restore (`runtime/carts/moy_backup.py`).
-- `code_kib` is a quarter of the store, rounded to 256 KiB: 1536 KiB on the
-  boards with the one-slot table of #111 (the Guition S3 and the Guition P4
-  since 2026-12-08, the T-Deck and the CoreS3 since 2026-12-09, the Elecrow
-  P4 since 2026-12-11), whose stores grew to 6.375 MiB (the S3s) and
-  5.875 MiB (the 16 MB P4s). The Waveshare P4's area is a
-  1.5 MiB partition of its own (section 1).
+- The area is as large as the store leaves free (#81, 2026-12-11; it
+  replaced 2026-12-08's fixed quarter of the store, `code_kib`): a new
+  store's LittleFS takes one step of blocks and the area the rest, so on the
+  boards with the one-slot table of #111 the area starts at all of the
+  store's 6.375 MiB (the S3s) or 5.875 MiB (the 16 MB P4s) but that step.
+  The Waveshare P4's 21.875 MiB store maps whole, past the 16 MB line
+  (section 1).
 
 ## 1. Where it sits: one partition, LittleFS at the front
 
@@ -41,13 +42,15 @@ kernel maps whole for its reads (`native/moy_store/moy_kvfs.c`). A LittleFS
 file is a chain of blocks and can never run in place, so code lives beside
 it, past the blocks LittleFS owns:
 
-- **A new store's LittleFS stops short of the partition's end** by the
-  board's `[store] code_kib` (board.toml; the kernel's format, and the
-  website's install image, `tools/store_image.py`). The blocks past it are
-  the code area. The mount reads LittleFS's block count from its superblock.
+- **A new store's LittleFS takes its partition's first step alone**
+  (`MOY_CODE_STEP` blocks, `moy_code.h`), or the blocks its files need where
+  the website's install image holds more (`tools/store_image.py`), on every
+  board whose board.toml declares a floor (`[store] code_floor_kib`, below).
+  The blocks past it are the code area. The mount reads LittleFS's block
+  count from its superblock.
 - **LittleFS grows over the area and never gives a block back.** A littlefs
-  call that runs out of room (NOSPC) has the area give LittleFS a step of its
-  free bottom (`lfs2_fs_grow`, a superblock commit) and is made again
+  call that runs out of room (NOSPC) has the area give LittleFS a step (the
+  same `MOY_CODE_STEP`) of its free bottom (`lfs2_fs_grow`, a superblock commit) and is made again
   (`moy_code_room`, `MOY_LFS_ROOM`); a write that ran out part-way goes on
   from where it stopped. Data wins over code: an extent on the boundary that
   has not run since the reset is dropped for LittleFS, since its cart's folder
@@ -83,37 +86,39 @@ store new itself: it reads the store's superblock and erases a LittleFS that
 spans its partition (`tools/board_flash.py`, `arealess`). So an image with an area is a different LAYOUT for such a
 board (`tools/ota_layout.py`): its id hashes, after the partition table, one
 record saying the store has an area, which the build adds when the board
-declares `code_kib` and the kernel adds when its store has one
+declares a floor and the kernel adds when its store has one
 (`moy_ota_layout`). A board whose store has none is offered the cable
 install (#86 step 6), never an update that leaves it without an area; a board
 already on an area updates over the air. The record says only that an area
-exists, not its size: a store keeps the room it was made with, and a new
-`code_kib` changes only a new store. The floor keeps the area's last sector
+exists, not its size: a store keeps the boundary it has, so a store made
+with 2026-12-08's fixed area keeps that LittleFS until it is made new. The floor keeps the area's last sector
 from LittleFS's growth at least, so a store full to the end still has one and
 reads as the layout it was made with.
 
-**The 32 MB Waveshare P4: an area of its own (2026-12-09, with its one-slot
-table, #111).** The cache maps the first 16 MB of flash (`moy_kvfs.c`,
-`0x1000000`), and that board's store runs to 32 MB, so an area at its back
-could never run in place. Its table gives the area a partition of its own
-inside the window instead: `code` (data, subtype `0x41`, ours beside
-`pmem`'s `0x40`), 1.5 MiB at `0xA20000`, and the store is the tail after it,
-from `0xBA0000` (the CSV,
-`firmware/esp32_p4_wifi6_touch_lcd_7b/boards/MOYBYTE_P4/partitions-moybyte-p4.csv`).
+**The 32 MB Waveshare P4: the cache reads the whole chip (#81,
+2026-12-12).** A cache reads with 24-bit addresses by default, which reach
+the flash's first 16 MB, and that board's store runs to 32 MB. Its
+bootloader is built with ESP-IDF's experimental 32-bit cache reads for quad
+flash (`CONFIG_BOOTLOADER_CACHE_32BIT_ADDR_QUAD_FLASH`, its
+`sdkconfig.board`; its GD25Q256 is on ESP-IDF's list of 32-bit-address
+chips), so its store, the tail from `0xA20000`, maps whole and its area is
+the store's tail as on every other board. The kernel maps past the line only
+when the cache's own register says its reads are 32-bit (`moy_kvfs.c`, THE
+WINDOW): an image with the option over the air onto an older bootloader
+would read the 16 MB below for every address past it, and maps only the
+first 16 MB there, where its store then has no area. A table change goes on
+by cable, which writes the bootloader too. It held a cable flash and an
+over-the-air install through the installer on glass (2026-12-12).
 
-- **The kernel takes the partition whole** (`moy_code.h`, OR A PARTITION OF
-  ITS OWN): `moy_kvfs.c` maps it beside the store, its offsets run on past
-  the store's blocks (so the walk, the writer and the run are the code
-  above), a new store's LittleFS takes its own partition to the end, and
-  LittleFS never grows into the area (`moy_code_room` refuses). Its
-  20 MiB store needs no growth to share.
-- **The board declares no `code_kib`**: the table's `code` row is its area
-  (`board_config.code_area`, which the OTA layout's stamp and the board's
-  capabilities read). `tests/test_code_area.py` holds such a board to
-  `MICROPY_VFS_ROM`, to no `code_kib`, and to a `code` row inside the window.
-- **The table came by cable, the store re-seeded** (`tools/board_flash.py`
-  erases a moved store's first blocks); what is on its card stays. A console
-  on the older table is offered a cable install.
+**A partition of its own.** Where a table has a `code` row (data, subtype
+`0x41`, ours beside `pmem`'s `0x40`), the kernel takes the partition whole
+(`moy_code.h`, OR A PARTITION OF ITS OWN): `moy_kvfs.c` maps it beside the
+store, its offsets run on past the store's blocks (so the walk, the writer
+and the run are the code above), a new store's LittleFS takes its own
+partition to the end, and LittleFS never grows into the area
+(`moy_code_room` refuses). Such a board declares no floor: the row is its
+area (`board_config.code_area`). The Waveshare P4 had one from 2026-12-09
+to 2026-12-12; no board's table has one now.
 
 ## 2. An extent, and the one writer
 
@@ -163,7 +168,7 @@ boot:
   is LittleFS's claim on them. A store that fills grows only up to the
   lowest held extent, so in the worst case (every extent near the boundary
   has run) none of the area goes back to data until the reset: at most the
-  whole `code_kib` past the floor (its board.toml's). A write past that
+  whole area past the floor (its board.toml's). A write past that
   answers the store-full notice that a reboot would have room for.
 - **An update of a cart launched since the boot.** The new extent is written
   beside the old, and the old, dropped, stays held: each such update costs
@@ -503,8 +508,8 @@ costs. A host has no area and runs no compiled Python cart.
   as before. The fit checks size each shape (`moy_wasm_footprint.h`,
   `MOY_WASM_SHAPE_*`): in place, the load holds neither the file nor the
   text.
-- **The C3 Zero** keeps an area of `code_kib = 256` in its 1,856 KiB store,
-  160 KiB of it the floor (its board.toml says why), which holds its
+- **The C3 Zero** keeps an area in its 1,856 KiB store, what LittleFS leaves
+  free with 160 KiB of it the floor (its board.toml says why), which holds its
   services' Lua chunks and its C modules: it runs no Python cart, so it builds no
   `MICROPY_VFS_ROM`. The floor holds Moy Mesh's two scripts with their
   images and an update of them (`tests/test_code_area.py`). The area took no

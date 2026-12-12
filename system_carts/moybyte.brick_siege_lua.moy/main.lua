@@ -7,8 +7,8 @@
 -- Gameplay is the Python cart's, unchanged: drive the green tank with the arrows
 -- (you MOVE and FACE that way), press A to FIRE -- one bullet on screen at a time.
 -- Blast the grey enemy tanks before they wreck your EAGLE BASE (bottom center).
--- Brick walls (#) crumble cell-by-cell; steel walls (S) stop bullets cold. Clear the
--- wave to WIN; lose your lives -- or the base -- and it's GAME OVER (restarts after a
+-- Brick walls (#) crumble cell-by-cell; steel walls (S), one of them holding the
+-- centre, stop bullets cold. Clear the wave to WIN; lose your lives -- or the base -- and it's GAME OVER (restarts after a
 -- beat). AUTOPLAY (in "Make it mine") is OFF by default; flip it ON for attract mode.
 --
 -- The port is line-faithful by design: same globals, same helper split, same

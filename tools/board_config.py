@@ -1140,12 +1140,12 @@ def services_defines(board_dir):
 
 
 # board.toml [store]: the internal store's partition, as the kernel formats a
-# new one (native/moy_store/moy_code.h, THE BOUNDARY). `code_kib` is the code
-# area's first room at the partition's end; LittleFS grows over it as it
-# needs, never into the last `code_floor_kib` (THE FLOOR). A board without
-# `code_kib` formats LittleFS to the partition's end and has no code area.
+# new one (native/moy_store/moy_code.h, THE BOUNDARY). `code_floor_kib`
+# declares the code area: a new store's LittleFS takes its first step of
+# blocks alone, the area the rest, and LittleFS grows over the area as it
+# needs, never into its last `code_floor_kib` (THE FLOOR). A board without
+# one formats LittleFS to the partition's end and has no code area.
 STORE_PARAMS = {
-    "code_kib": "MOY_CODE_KIB",
     "code_floor_kib": "MOY_CODE_FLOOR_KIB",
 }
 
@@ -1153,11 +1153,6 @@ STORE_PARAMS = {
 def store_defines(board_dir):
     """board.toml [store] as (DEFINE, value) pairs, as input_defines."""
     return _param_defines(board_dir, "store", STORE_PARAMS)
-
-
-def code_kib(board_dir):
-    """The code area's first room on a new store, KiB (0: none)."""
-    return dict(store_defines(board_dir)).get("MOY_CODE_KIB", 0)
 
 
 def code_floor_kib(board_dir):
@@ -1194,7 +1189,7 @@ def lua_pub_define(env=os.environ):
 def code_partition(board_dir):
     """Whether the board's partition table gives the code area a partition of
     its own, a "code" row (native/moy_store/moy_code.h, OR A PARTITION OF ITS
-    OWN): the kernel takes it whole, and `code_kib` does not apply."""
+    OWN): the kernel takes it whole, and `code_floor_kib` does not apply."""
     try:
         frag = sdkconfig_path(board_dir)
         name = sdkconfig_get(board_dir, "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME")
@@ -1211,9 +1206,9 @@ def code_partition(board_dir):
 
 
 def code_area(board_dir):
-    """Whether a new store on this board has a code area: a `code_kib`, or
-    a partition of its own."""
-    return code_kib(board_dir) > 0 or code_partition(board_dir)
+    """Whether a new store on this board has a code area: a floor in its
+    store's tail (`code_floor_kib`), or a partition of its own."""
+    return code_floor_kib(board_dir) > 0 or code_partition(board_dir)
 
 
 def _param_defines(board_dir, table, params):

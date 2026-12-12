@@ -285,16 +285,12 @@ UNIX_MP_MODULES ?= moy_gfx moy_lua moycore moy_audio moy_web moy_png moy_index m
 UNIX_MP_INDEX ?= c
 UNIX_MP_JOBS ?= $(shell nproc 2>/dev/null || echo 4)
 
-.PHONY: unix-micropython
-unix-micropython:
-	@mkdir -p $(UNIX_MP_DIR) $(UNIX_MP_USERMODS)
-# moy_web's generated file is build OUTPUT (gitignored): it names the digest of
-# the web runner's bundle, so on a tree that has never built one it has to
-# exist naming none or this build stops on a missing source file. REQUIRE=0 and quiet
-# on purpose: the generator is strict under CI, where this binary is built and
-# where no wasm bundle exists -- and "this image has no browser console" is not
-# news about a test binary that is not an image.
-	@MOYBYTE_REQUIRE_WEB_BUNDLE=0 $(PYTHON) tools/gen_web_blob.py --quiet >/dev/null
+# The host mpy-cross (tools/mpy_cart.py's MPY_CROSS, which compiles carts
+# for the code area and their tests): the tree at its tag, with the patches
+# that reach what the compiler writes. `tools/worktree.py new` builds it.
+.PHONY: host-mpy-cross
+host-mpy-cross:
+	@mkdir -p $(UNIX_MP_DIR)
 	@bash tools/mpy_tree.sh $(UNIX_MP_SRC) $(UNIX_MP_TAG)
 	@$(PYTHON) tools/patch_fatfs_lfn.py $(UNIX_MP_SRC)
 # A FAT file's close is final, as on every board (tools/patch_fatfs_close.py).
@@ -309,6 +305,18 @@ unix-micropython:
 # moy_code_exec: never on a host, which copies it), and the saver aligns it
 # (tools/patch_native_in_place.py).
 	@$(PYTHON) tools/patch_native_in_place.py $(UNIX_MP_SRC)
+	@$(MAKE) --no-print-directory -C $(UNIX_MP_SRC)/mpy-cross -j$(UNIX_MP_JOBS)
+
+.PHONY: unix-micropython
+unix-micropython: host-mpy-cross
+	@mkdir -p $(UNIX_MP_DIR) $(UNIX_MP_USERMODS)
+# moy_web's generated file is build OUTPUT (gitignored): it names the digest of
+# the web runner's bundle, so on a tree that has never built one it has to
+# exist naming none or this build stops on a missing source file. REQUIRE=0 and quiet
+# on purpose: the generator is strict under CI, where this binary is built and
+# where no wasm bundle exists -- and "this image has no browser console" is not
+# news about a test binary that is not an image.
+	@MOYBYTE_REQUIRE_WEB_BUNDLE=0 $(PYTHON) tools/gen_web_blob.py --quiet >/dev/null
 # Separate from the clone on purpose (the web runner's build.sh learned the
 # same lesson): a checkout can exist WITHOUT its submodules if a previous run
 # died between the two, and a guarded init could never repair that. It is also
@@ -338,7 +346,6 @@ unix-micropython:
 	  f=$(UNIX_MP_SRC)/ports/unix/$$b/frozen_content.c; \
 	  if [ -f "$$f" ] && [ -n "$$(find -L $(UNIX_MP_USERMODS)/ -name '*.[ch]' \
 	      -newer "$$f" -print -quit 2>/dev/null)" ]; then rm -f "$$f"; fi; done
-	@$(MAKE) --no-print-directory -C $(UNIX_MP_SRC)/mpy-cross -j$(UNIX_MP_JOBS)
 	@$(MAKE) --no-print-directory -C $(UNIX_MP_SRC)/ports/unix \
 	    VARIANT=standard MICROPY_PY_SSL=0 MICROPY_PY_FFI=0 BUILD=build-moybyte \
 	    CFLAGS_EXTRA="$(UNIX_MP_CFLAGS)" \

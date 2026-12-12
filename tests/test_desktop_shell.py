@@ -19,6 +19,7 @@ import pytest
 from ws_helpers import boot_on_fixture, use_theme
 from tools.board_config import runtime_file
 from ws_helpers import hint_rects, hint_tap
+from new_picker import pick_new
 
 @pytest.fixture(autouse=True)
 def _on_the_night_fixture(monkeypatch):
@@ -561,8 +562,10 @@ def test_the_make_tabs_new_card_starts_a_project(tmp_path):
     assert ws.launcher.selected().get("type") == "new"
     x, y, w, h = ws.launcher.tile_rect(0)
     drv.click(x + w // 2, y + h // 2)
-    for _ in range(3):                          # (the release, then the deferred start)
+    for _ in range(3):                          # (the release, then the deferred picker)
         drv.frame(1 / 30)
+    pick_new(ws)
+    drv.frame(1 / 30)
     assert ws.screen == "menu"                  # a new project, in the Editor
 
 

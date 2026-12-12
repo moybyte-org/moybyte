@@ -101,7 +101,8 @@ network it served on, and the store's tree is compared with the start's,
 but a cart the suite updated to a newer version of itself (owner,
 2026-12-06: the board pass may update each app).
 
-THE NUMBERS. Internal RAM idle and with the socket open, the Improv join, the
+THE NUMBERS. Internal RAM, the code area and the Lua heap idle, internal
+RAM with the socket open, the Improv join, the
 loader's and /sync's serving time, the page's boot and the claim's submit to
 a live console. Where the pass names
 a file (MOYBYTE_PERF_OUT, with MOYBYTE_PERF_IMAGE the image's stamp)
@@ -235,7 +236,8 @@ class Zero:
         """A serving board's heaps between two requests (`quiet`):
         {"py": (free, largest free run), "idf": (free, largest block,
         low-water), "modules": sys.modules, "py_one": whether "py" is the
-        whole Python heap}. The low-water is each heap region's own, summed;
+        whole Python heap, "code": the code area (moy_code.stats), "lua":
+        the app services' Lua bytes (Z.owned)}. The low-water is each heap region's own, summed;
         "py" is the first area of a Python heap made of more than one (the
         XIAO's grows into PSRAM), the whole heap of a board with one (the
         C3's)."""
@@ -249,7 +251,7 @@ class Zero:
         return {"py": (int(gc_line.group(3)), int(run.group(1)) * 16),
                 "idf": (free, big, sum(r[3] for r in regions if r)),
                 "modules": ast.literal_eval(re.search(r"^MODS (.*)$", said, re.M).group(1)),
-                "py_one": whole == int(gc_line.group(1))}
+                "py_one": whole == int(gc_line.group(1)), **Z.owned(said)}
 
     def restart(self, then=None):
         """A reset through esptool, as `tools/board.py ZERO reboot` makes it,
@@ -431,6 +433,7 @@ def zero(tmp_path_factory):
                                                % Z.INTERNAL_HEAP))
             z.take("zero internal free idle", free / 1024.0)
             z.take("zero internal largest idle", big / 1024.0)
+            Z.take_owned(z, Z.owned(r.run(Z.OWNED)), "idle")
             r.clean()
             z.before_tree, z.before_files = _snapshot(r)
             z.before_carts = _manifests(r, z.before_tree)
@@ -1591,7 +1594,7 @@ def test_the_fast_console_runs_through_the_secure_door(zero, mirror, tmp_path):
 # C side's heap by region, the modules imported.
 LOOK = ("import gc, sys, micropython, esp32\ngc.collect()\nmicropython.mem_info()\n"
         "print('IDF', esp32.idf_heap_info(%d))\nprint('MODS', sorted(sys.modules))\n"
-        "print('PYALL', gc.mem_free() + gc.mem_alloc())" % Z.INTERNAL_HEAP)
+        "print('PYALL', gc.mem_free() + gc.mem_alloc())\n" % Z.INTERNAL_HEAP) + Z.OWNED
 WRONG_PASSWORD = "not-the-bench-password"
 BENCH_WIFI_PASSWORD = "bench-only-never-joined"    # saved beside a network no test joins
 

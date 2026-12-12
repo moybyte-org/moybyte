@@ -19,15 +19,9 @@
 #include "py/reader.h"
 #include "py/runtime.h"
 
-// How far LittleFS grows past what it asked for, at least: one growth is a
-// superblock commit, and a store being filled asks again every block.
-#define GROW_STEP 64u                       // blocks
 // THE FLOOR (moy_code.h): the bytes at the partition's end LittleFS never
 // grows into, board.toml's [store] code_floor_kib; the unix port's medium
 // sets its own (moy_code.floor). Never less than the area's last sector.
-#ifndef MOY_CODE_FLOOR_KIB
-#define MOY_CODE_FLOOR_KIB 0
-#endif
 static uint32_t s_floor = MOY_CODE_FLOOR_KIB * 1024u;
 #define MOY_ENOENT 2
 #define MOY_EACCES 13
@@ -1184,7 +1178,7 @@ bool moy_code_room(lfs2_t *l) {
     }
     // the floor stays, the area's last sector at least: the mark that the
     // store was made with one
-    uint32_t to = a.lo + GROW_STEP * MOY_CODE_SECTOR;
+    uint32_t to = a.lo + MOY_CODE_STEP * MOY_CODE_SECTOR;
     if (to > f.bottom) {
         to = f.bottom;
     }
@@ -1291,6 +1285,66 @@ static mp_obj_t mod_entries(void) {
     return out;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_entries_obj, mod_entries);
+
+typedef struct {
+    uint32_t walked, used, held, held_n, n;
+    uint32_t kinds[MOY_CODE_KIND_ELF + 1];  // live bytes by kind, 0 unknown
+} stats_t;
+
+static int stats_one(void *ctx, const moy_code_ext_t *x) {
+    stats_t *s = ctx;
+    area_t a;
+    uint32_t bytes = x->head->sectors * MOY_CODE_SECTOR;
+    s->walked += bytes;
+    if (x->held) {
+        s->held += bytes;
+        s->held_n++;
+    }
+    if (area_of(&a) && live(&a, x->at)) {
+        s->used += bytes;
+        s->n++;
+        s->kinds[x->head->kind <= MOY_CODE_KIND_ELF ? x->head->kind : 0] += bytes;
+    }
+    return 0;
+}
+
+static void stat_put(mp_obj_t d, qstr k, uint32_t v) {
+    mp_obj_dict_store(d, MP_OBJ_NEW_QSTR(k), mp_obj_new_int_from_uint(v));
+}
+
+// stats() -> {"area", "used", "free", "held", "held_n", "n", "python", "lua",
+// "aot", "elf"}, bytes but the counts, or None: no area on this store. `used`
+// is the live extents' sectors and `n` their count; `held` the sectors of the
+// extents run since the reset (moy_code_pin), live or dropped, and `held_n`
+// theirs; `free` the area's sectors no live or held extent holds; each kind
+// its live extents' sectors. The board pass's memory probe (the dev
+// channel's CODE line).
+static mp_obj_t mod_stats(void) {
+    area_t a;
+    stats_t s = { 0 };
+    moy_store_lock();
+    bool ok = area_of(&a);
+    if (ok) {
+        walk(&a, stats_one, &s);
+    }
+    moy_store_unlock();
+    if (!ok) {
+        return mp_const_none;
+    }
+    mp_obj_t d = mp_obj_new_dict(10);
+    stat_put(d, MP_QSTR_area, a.hi - a.lo);
+    stat_put(d, MP_QSTR_used, s.used);
+    stat_put(d, MP_QSTR_free, a.hi - a.lo - s.walked);
+    stat_put(d, MP_QSTR_held, s.held);
+    stat_put(d, MP_QSTR_held_n, s.held_n);
+    stat_put(d, MP_QSTR_n, s.n);
+    stat_put(d, MP_QSTR_python, s.kinds[MOY_CODE_KIND_PYTHON]);
+    stat_put(d, MP_QSTR_lua, s.kinds[MOY_CODE_KIND_LUA]);
+    stat_put(d, MP_QSTR_aot, s.kinds[MOY_CODE_KIND_AOT]);
+    stat_put(d, MP_QSTR_elf, s.kinds[MOY_CODE_KIND_ELF]);
+    return d;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_stats_obj, mod_stats);
 
 // put(kind, key, sig, data) -> the new extent's offset. OSError(ENOSPC) when
 // no free run fits it.
@@ -1614,6 +1668,7 @@ static const mp_rom_map_elem_t moy_code_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_area), MP_ROM_PTR(&mod_area_obj)},
     {MP_ROM_QSTR(MP_QSTR_floor), MP_ROM_PTR(&mod_floor_obj)},
     {MP_ROM_QSTR(MP_QSTR_entries), MP_ROM_PTR(&mod_entries_obj)},
+    {MP_ROM_QSTR(MP_QSTR_stats), MP_ROM_PTR(&mod_stats_obj)},
     {MP_ROM_QSTR(MP_QSTR_put), MP_ROM_PTR(&mod_put_obj)},
     {MP_ROM_QSTR(MP_QSTR_image), MP_ROM_PTR(&mod_image_obj)},
     {MP_ROM_QSTR(MP_QSTR_drop), MP_ROM_PTR(&mod_drop_obj)},

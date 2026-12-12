@@ -38,11 +38,15 @@ refused by name, the same answer this tool's docstring already gave a
 hand-pushed cart with no source here: push it again from wherever its source
 lives (Doom's is moybyte-org/carts, never this tree, by licence).
 
-WHAT COUNTS AS STALE: whether `main.<chip>.f<format>.aot` -- this board's own
-key, the name `device/moycore_glue.aot_path` looks for -- already sits beside
-the cart's `main.wasm` on the board. When it does, the cart is already native
-and nothing is rebuilt or pushed: a refresh costs one `listdir` for a cart
-that was never stale. When it does not, this builds (or finds) main.wasm and
+WHAT COUNTS AS STALE: a module whose KEY (native/moy_wasm/moy_wasm_key.h)
+is not the one this checkout builds for the cart. `main.<chip>.f<format>.aot`
+-- the name `device/moycore_glue.aot_path` looks for -- must sit beside the
+cart's `main.wasm` on the board, and its key must name the sha256 of that
+`main.wasm` and carry this tree's format and this chip's flags line for line,
+`xip` included: a name alone reads another build's module (an `xip 0` one
+beside a tree that builds `xip 1`) as current. The board reads the key out of
+its own file and hashes its own `main.wasm`, so only the key's text crosses
+the cable. A current cart is left as it is. A stale one: this builds (or finds) main.wasm and
 pushes through `tools/push_cart.py`'s own `--dest`, which compiles a fresh
 UNSIGNED module itself whenever the source it was handed carries none for
 this chip -- the same thing an ordinary push already does for any compiled
@@ -177,6 +181,67 @@ def _remove(board, port, path, names, verbose=False):
         b.close()
 
 
+# Run on the board (pyexec, into ws._g): the key text a module file carries
+# (the bytes from its magic on, at most KEY_READ of them; b'' where it has
+# none) and the sha256 of the cart's main.wasm, hex.
+KEY_READ = 1024
+_KEY_PROBE = """
+def _rw_key(mod, wasm):
+    import hashlib, binascii
+    magic = %r
+    got = b''
+    with open(mod, 'rb') as f:
+        tail = b''
+        while True:
+            b = f.read(4096)
+            if not b:
+                break
+            buf = tail + b
+            i = buf.find(magic)
+            if i >= 0:
+                got = (buf[i:] + f.read(%d))[:%d]
+                break
+            tail = buf[-len(magic):]
+    h = hashlib.sha256()
+    with open(wasm, 'rb') as f:
+        while True:
+            b = f.read(4096)
+            if not b:
+                break
+            h.update(b)
+    return got, binascii.hexlify(h.digest()).decode()
+ws._g['_rw_key'] = _rw_key
+"""
+
+
+def _module_key(board, port, cart_path, main, name, verbose=False):
+    """(the key text the board's module `name` carries, bytes; the sha256 of
+    the cart's `main` on the board, hex), both read by the board."""
+    import push_cart
+    import wasm_module
+    b = push_cart.connect(board, port, verbose)
+    try:
+        b.pyexec(_KEY_PROBE % (wasm_module.KEY_MAGIC.encode(), KEY_READ, KEY_READ),
+                 timeout=20, strict=True)
+        got = b.pyval("ws._g['_rw_key'](%r, %r)" % (cart_path + "/" + name,
+                                                     cart_path + "/" + main),
+                      timeout=60, strict=True)
+        return got[0], got[1]
+    finally:
+        b.close()
+
+
+def key_current(key, wasm_sha, chip):
+    """Whether a module's key (`key`, its text from the magic on) is the one
+    this tree builds for a main.wasm of sha256 `wasm_sha` on `chip`: that
+    hash, this tree's format, this chip's flags, `xip` as this tree builds
+    it (tools/wasm_module.py's key_text)."""
+    import wasm_module
+    want = (wasm_module.KEY_MAGIC + "wasm %s\n" % wasm_sha
+            + wasm_module.key_tail(chip)).encode()
+    return key.startswith(want)
+
+
 def refresh(board, port, paths=DEFAULT_PATHS, log=print, verbose=False):
     """Refresh every compiled cart `board`'s own store has right now.
     Returns (refreshed, total): `total` is 0 when the board carries none (a
@@ -203,7 +268,19 @@ def refresh(board, port, paths=DEFAULT_PATHS, log=print, verbose=False):
             except Exception as exc:  # noqa: BLE001 -- a board hiccup, not this cart's fault
                 log("  refused: could not read %s (%s)" % (cart_path, exc))
                 continue
+            why = None
             if wanted not in names:
+                why = "no %s" % wanted
+            else:
+                try:
+                    key, sha = _module_key(board, port, cart_path, main, wanted, verbose)
+                except Exception as exc:  # noqa: BLE001 -- a board hiccup, not this cart's fault
+                    log("  refused: could not read %s's key (%s)" % (wanted, exc))
+                    continue
+                if not key_current(key, sha, chip):
+                    why = "%s carries another build's key" % wanted
+            if why is not None:
+                log("  stale: %s" % why)
                 src = materialize(title, known, work)
                 if src is None:
                     log("  refused: no known source for %r -- push it again "

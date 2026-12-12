@@ -36,6 +36,12 @@ CONFIG_CACHE_L2_CACHE_256KB=y
 
 # The board has 32MB flash (the generic P4 board assumes 16MB).
 CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
+# The cache reads the whole 32 MB (#81): the bootloader sets its reads to
+# 32-bit addresses, so the store, and the code area at its tail, map past the
+# 16 MB line (native/moy_store/moy_kvfs.c, THE WINDOW). ESP-IDF calls it
+# experimental for quad flash; this board's GD25Q256 is on its list of
+# 32-bit-address chips. Needs CONFIG_IDF_EXPERIMENTAL_FEATURES, above.
+CONFIG_BOOTLOADER_CACHE_32BIT_ADDR_QUAD_FLASH=y
 
 # Custom partition table: one 8.5 MiB app slot, the installer in factory, the
 # coredump and pmem partitions, the code area's own partition + auto-vfs tail
