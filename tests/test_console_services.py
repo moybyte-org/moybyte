@@ -291,3 +291,31 @@ def test_a_console_served_page_keeps_no_password_row(ws):
     assert "password" in keys and "services" in keys
     ws.cart_board = object()
     assert "password" not in [r[0] for r in sl._settings_rows()]
+
+
+# -- THE SRAM BUDGET (native/moy_play/moy_play.h) ----------------------------------
+
+def test_a_service_start_that_would_cross_the_floor_is_refused_and_told(ws, mesh):
+    """On a console with a line, a service's start that would take the
+    internal heap under the board's floor is refused before anything is
+    made, the person told "not enough memory", the notice opening Settings,
+    Services; with room again it starts."""
+    from runtime import moy_play as mp
+    from notifications import NOTES
+    mp.share_use("tdeck")
+    try:
+        line = mp.sram()
+        floor, need = line[0], line[1 + mp.SRAM_SVCS]
+        mp.sram_free(floor + need - 1)
+        assert S.start_cart(ws, mesh) is None
+        assert S.SCHED.find(S.service_name(mesh)) is None
+        told = [n for n in NOTES.list if n.summary == S.NO_MEMORY % "Moy Mesh"]
+        assert len(told) == 1
+        NOTES.act(told[0].id)
+        frames(ws)
+        assert ws.settings_layer.page == "services"
+        mp.sram_free(floor + need)
+        assert S.start_cart(ws, mesh) is not None
+    finally:
+        mp.sram_free(None)
+        mp.share_use(None)

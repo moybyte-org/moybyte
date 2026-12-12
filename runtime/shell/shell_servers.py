@@ -702,6 +702,12 @@ class ShellInstall:
     def carts(self):
         return self._ws.carts.all
 
+    def removed(self, folder):
+        """The browser console's Get Carts' Remove (web_addon.OfficialCarts):
+        the shell's own removal, as `pkg remove` steps it."""
+        import pkg
+        return pkg.removed(self, folder)
+
     def __getattr__(self, name):
         fn = getattr(self._s, name)
         return lambda *a: fn(None, *a)

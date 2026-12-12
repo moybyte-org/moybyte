@@ -801,6 +801,7 @@
   {"test": "tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused", "board": "guition_s3", "target": "glass:tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused"},
   {"test": "tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused", "board": "cores3", "target": "glass:tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused"},
   {"test": "tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused", "board": "guition_p4", "target": "glass:tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused"},
-  {"test": "tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused", "board": "elecrow_p4", "target": "glass:tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused"}
+  {"test": "tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused", "board": "elecrow_p4", "target": "glass:tests/glass/test_store.py::test_a_lua_chunk_signed_by_no_key_of_this_image_is_refused"},
+  {"test": "tests/glass/test_web.py::test_the_page_s_terminal_signs_in_to_a_host_over_ssh", "board": "xiao_zero", "target": "glass:tests/glass/test_web.py::test_the_page_s_terminal_signs_in_to_a_host_over_ssh"}
  ]
 }

@@ -36,6 +36,10 @@ so this is what it finds.
                    THE SHARES' rows (moy_play.h), as on a board; with
                    share_use(board), share_take and share_give (host only)
                    a test stands in for a board's line.
+  sram([board]), sram_fit(row[, free]), sram_hold(n)
+                   THE SRAM BUDGET's lines and its check (moy_play.h), on
+                   the line share_use chose; sram_free(n) sets the free
+                   bytes the check reads (host only)
   front_ops(buf, w, h), front_frame, front_end, state_json
                    the kernel loop's half of a run in front (a board's loop
                    calls the C), over a buffer standing in for a compositor.
@@ -159,6 +163,10 @@ def _lib(real="float"):
                 ("moy_share_take", [_U8, _U32], ctypes.c_int),
                 ("moy_share_give", [_U8, _U32], None),
                 ("moy_share_kill_below", [_U32], _U32),
+                ("moy_sram_floor", [ctypes.c_char_p], _U32),
+                ("moy_sram_row", [ctypes.c_char_p, _U8], _U32),
+                ("moy_sram_fit", [_U8, _U32], ctypes.c_int),
+                ("moy_sram_free", [], _U32),
                 ("moy_play_stop_fit", [ctypes.c_uint64] * 6 + [_B], _U8)):
             f = getattr(d, name)
             f.argtypes = args
@@ -252,6 +260,48 @@ def shares(board=None):
 
 def share_held(row):
     return _lib().moy_share_held(row)
+
+
+# -- THE SRAM BUDGET (native/moy_play/moy_play.h) ----------------------------
+
+SRAM_DISPLAY, SRAM_RADIO, SRAM_AUDIO, SRAM_LUA, SRAM_SVCS, SRAM_KERNEL = range(6)
+SRAM_ROWS = 6
+
+
+def sram(board=None):
+    """(floor, display, radio, audio, lua, svcs, kernel) in bytes for
+    `board`'s line (None: the line in use), None for an absent row; None
+    when there is no line."""
+    d = _lib()
+    b = board.encode() if board is not None else None
+    floor = d.moy_sram_floor(b)
+    if floor == _NONE:
+        return None
+    return (floor,) + tuple(_share(d.moy_sram_row(b, r)) for r in range(SRAM_ROWS))
+
+
+_SRAM_FREE = [None]
+
+
+def sram_free(n=None):
+    """Host only: the internal heap's free bytes `sram_fit` reads (None: the
+    host's own, which has none, so every start fits)."""
+    _SRAM_FREE[0] = n
+
+
+def sram_hold(n):
+    """A board's lever on its internal heap: the host has none to hold."""
+    return 0
+
+
+def sram_fit(row, free=None):
+    """Whether a start of `row`'s owner keeps the floor with `free` bytes of
+    the internal heap free (None: the heap's now, `sram_free`'s on the
+    host)."""
+    d = _lib()
+    if free is None:
+        free = d.moy_sram_free() if _SRAM_FREE[0] is None else _SRAM_FREE[0]
+    return d.moy_sram_fit(row, free) == 0
 
 
 def stop_gives():

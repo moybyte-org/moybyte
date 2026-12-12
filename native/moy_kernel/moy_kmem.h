@@ -75,6 +75,14 @@ uint32_t moy_kmem_site_of(const void *p);
 void *moy_kalloc(size_t n, unsigned flags);
 void *moy_krealloc(void *p, size_t n, unsigned flags);
 void moy_kfree(void *p);
+// THE SRAM BUDGET's reading (native/moy_play/moy_play.h): the internal
+// DMA-capable heap's free bytes now, the tightest internal figure on every
+// board.
+uint32_t moy_kmem_sram_free(void);
+// Its test lever: `n` bytes of that heap held through this allocator, in
+// pieces of its largest free block (0: every piece given back); the bytes
+// held.
+uint32_t moy_kmem_sram_hold(uint32_t n);
 #else
 static inline void *moy_kalloc(size_t n, unsigned flags) {
     return (flags & MOY_KMEM_ZERO) ? calloc(1, n) : malloc(n);

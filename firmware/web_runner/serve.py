@@ -550,6 +550,9 @@ else:
             def rescan(self, folder=None):
                 pass
 
+            def removed(self, folder):
+                return web_addon.removal(self, folder)
+
         backend = web_addon.OfficialCarts(Inst(), base + cfg["index"])
         lock = threading.Lock()
 

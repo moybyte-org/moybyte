@@ -20,7 +20,8 @@
 // TEXT` typing TEXT and Enter into it and `webkey HEX` those bytes: the
 // shell's `ssh` command and its app (native/moy_sh/moy_sh_ssh.c) driven as a
 // terminal does. `cli PORT
-// PW` starts the client's session to moy@127.0.0.1 (moy_ssh.h, THE CLIENT),
+// PW [USER@HOST]` starts the client's session to moy@127.0.0.1, or to USER
+// at HOST (moy_ssh.h, THE CLIENT),
 // `clisend`, `cliclose` and `clistop` drive it, its output `CLI out <hex>`.
 // Usage: ssh_main PORT SYSTEM_DIR
 
@@ -221,9 +222,12 @@ int32_t moy_loop_role(uint32_t grant, uint32_t row, const uint8_t *arg, size_t n
 // a chunk at a time and a little late, then the end of the stream. An end
 // closed with bytes in it unread is lwIP's reset: tcp_close answers it with
 // a RST and drops what that end had not yet sent, so the leg carrying them
-// drops what it holds and ends the stream.
+// drops what it holds and ends the stream. Dropbear's end is numbered above
+// every socket made after it, as lwIP numbers one it freed before: a select
+// that stops at the connection's number misses it.
 #define LEG_CHUNK 4096
 #define LEG_LAG_US 1000
+#define DB_END_FLOOR 512
 
 int __real_moy_tty_pair(int fds[2]);
 
@@ -310,6 +314,11 @@ int __wrap_moy_tty_pair(int fds[2]) {
     pthread_detach(t);
     pthread_create(&t, NULL, leg, down);
     pthread_detach(t);
+    int high = fcntl(db[0], F_DUPFD, DB_END_FLOOR);
+    if (high >= 0) {
+        close(db[0]);
+        db[0] = high;
+    }
     fds[0] = db[0];
     fds[1] = face[0];
     s_face_end = face[0];
@@ -405,9 +414,14 @@ int main(int argc, char **argv) {
                 }
                 (void)!write(web_fd, out, k);
             } else if (strncmp(line, "cli ", 4) == 0) {
-                char port[8] = {0}, pw[128] = {0};
-                sscanf(line + 4, "%7s %127s", port, pw);
-                moy_ssh_cli_req_t req = {"moy", "127.0.0.1", port, pw, s_system, 80, 24};
+                char port[8] = {0}, pw[128] = {0}, at[100] = "moy@127.0.0.1";
+                sscanf(line + 4, "%7s %127s %99s", port, pw, at);
+                char *host = strchr(at, '@');
+                if (host != NULL) {
+                    *host++ = 0;
+                }
+                moy_ssh_cli_req_t req = {host != NULL ? at : "moy", host != NULL ? host : at,
+                                         port, pw, s_system, 80, 24};
                 int r = moy_ssh_cli_start(&req);
                 if (r >= 0) {
                     cli_fd = r;

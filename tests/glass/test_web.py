@@ -1392,6 +1392,58 @@ def test_the_page_s_terminal_runs_the_board_s_shell(zero, mirror, tmp_path):
           "%d low-water; live socket %s" % (zero.name, heap[0], heap[1], heap[2], got["live"]))
 
 
+# A host the page's Terminal signs in to over SSH (the board's own client,
+# native/moy_ssh/moy_ssh_cli.c): `[-p PORT] USER@HOST` and its password.
+SSH_TARGET = os.environ.get("MOYBYTE_SSH_TARGET")
+SSH_TARGET_PASSWORD = os.environ.get("MOYBYTE_SSH_TARGET_PASSWORD")
+
+
+@needs("headless")
+@pytest.mark.skipif(not SSH_TARGET, reason="MOYBYTE_SSH_TARGET not set ([-p PORT] USER@HOST, "
+                    "its password MOYBYTE_SSH_TARGET_PASSWORD)")
+def test_the_page_s_terminal_signs_in_to_a_host_over_ssh(zero, mirror, tmp_path):
+    """The page's Terminal runs `ssh` to another host: its password asked
+    unseen, the remote's shell answers a command typed after its banner,
+    and a second one after that, and `exit` ends the session."""
+    _needs_password(zero)
+    _needs_ssh(zero)
+    shell = "ln => /\\$\\s*$/.test(ln)"
+    has = ("window.__moyState().then(function (s) { return s.term.some("
+           "function (ln) { return ln.indexOf(%s) >= 0; }); })")
+    steps = sign_in(zero) + [
+        {"waitFor": "window.__moyState().then(function (s) { return !!(s.term && "
+                    "s.term.some(%s)); })" % shell, "timeout": 60000},
+    ] + [{"key": c} for c in "ssh " + SSH_TARGET] + [
+        {"key": "Enter"},
+        {"waitFor": has % json.dumps("assword"), "timeout": 60000},
+    ] + [{"key": c} for c in SSH_TARGET_PASSWORD or ""] + [
+        {"key": "Enter"}, {"wait": 8000}, {"js": TERM % "BANNER"},
+    ] + [{"key": c} for c in "echo ssh-$((6*7))"] + [
+        {"key": "Enter"},
+        {"waitFor": has % json.dumps("ssh-42"), "timeout": 30000},
+    ] + [{"key": c} for c in "echo again-$((6*8))"] + [
+        {"key": "Enter"},
+        {"waitFor": has % json.dumps("again-48"), "timeout": 30000},
+        {"js": TERM % "TERM"},
+    ] + [{"key": c} for c in "exit"] + [
+        {"key": "Enter"},
+        {"waitFor": has % json.dumps("[ssh:"), "timeout": 30000},
+    ]
+    log = []
+    out = _browse(zero, zero.url, steps, tmp_path / "ssh",
+                  query="?dev=1&desktop=1&cart=Terminal", check=False,
+                  on_line=lambda _l: log.extend(_board_lines(zero)))
+    banner = _tagged(out, "BANNER")
+    shown = [ln for ln in (banner or {}).get("term", []) if ln.strip()]
+    print("%s: after the sign-in: %s" % (zero.name, shown[-12:]))
+    assert banner and not any("[ssh:" in ln for ln in shown), \
+        "the session ended at its start: %s" % (shown[-12:],)
+    got = _tagged(out, "TERM")
+    assert got and any("again-48" in ln for ln in got["term"]), \
+        "the remote never answered: %s; the board said %s" % (
+            (got or banner or {}).get("term", [])[-20:], log[-40:])
+
+
 # The Terminal's window closed by its strip's X, the rightmost button
 # (runtime/wm/wm_strip.py): a press and a release there.
 CLOSE_TERMINAL = (
@@ -2266,7 +2318,9 @@ def test_the_film_cart_plays_in_the_page_from_the_board_s_store(zero, mirror, tm
     (its seven files, its atlases one image pack): the page's pull brings
     its film.bin and images.moypak as their bytes (moy_sync.BINARY_SUFFIXES)
     and the page plays the film, dozens of colours a frame where a page
-    without its film draws two lines of text."""
+    without its film draws two lines of text. Three frames a second and a
+    half apart: one falls on a cut now and then (two colours at 26.4 s),
+    never all three."""
     folder = "moybyte.moybyte_island.moy"
     src = ROOT / "system_carts" / folder
     dst = CARTS + "/" + folder
@@ -2276,15 +2330,18 @@ def test_the_film_cart_plays_in_the_page_from_the_board_s_store(zero, mirror, tm
             for p in sorted(src.iterdir()):
                 r.write(dst + "/" + p.name, p.read_bytes())
         steps = sign_in(zero) + [{"wait": 3000}] + _open_steps(folder, "Moybyte Island") + \
-            [{"wait": 6000}, {"js": STATE % "FILM"}, {"shot": "film"}]
+            [{"wait": 6000}, {"js": STATE % "FILM"}, {"shot": "film0"}, {"wait": 1500},
+             {"shot": "film1"}, {"wait": 1500}, {"shot": "film2"}]
         out = _browse(zero, zero.url, steps, tmp_path / "film")
         ran = _tagged(out, "FILM")
         assert ran and ran["cart"] == "Moybyte Island" and not ran["error"], ran
         from PIL import Image
-        with Image.open(tmp_path / "film" / "film.png") as im:
-            colours = len(im.convert("RGB").getcolors(1 << 24))
-        print("%s: the film's frame in the page has %d colours" % (zero.name, colours))
-        assert colours > 12, colours
+        colours = []
+        for i in range(3):
+            with Image.open(tmp_path / "film" / ("film%d.png" % i)) as im:
+                colours.append(len(im.convert("RGB").getcolors(1 << 24)))
+        print("%s: the film's frames in the page have %s colours" % (zero.name, colours))
+        assert max(colours) > 12, (colours, ran.get("sync"))
     finally:
         with zero.repl() as r:
             r.remove(dst)

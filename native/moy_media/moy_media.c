@@ -2146,7 +2146,30 @@ int moy_media_open(int rate, int channels) {
     return rc;
 }
 
+// THE SRAM BUDGET (moy_play.h): a start that would take the internal heap
+// under the board's floor is refused before anything is made, and the person
+// told, as the system, whichever client asked.
+static const char NO_SRAM[] = "Can't start the music: not enough memory";
+static const char NO_SRAM_WHY[] = "Close an app or stop a service, then play it again.";
+
+static bool s_sram_told;        // told once until a start passes again
+
+static int sram_refused(void) {
+    if (moy_sram_fit(MOY_SRAM_AUDIO, moy_sram_free()) == MOY_PLAY_OK) {
+        s_sram_told = false;
+        return 0;
+    }
+    if (!s_sram_told && moy_notes_system != NULL) {
+        s_sram_told = true;
+        moy_notes_system(NO_SRAM, sizeof NO_SRAM - 1u, NO_SRAM_WHY, sizeof NO_SRAM_WHY - 1u);
+    }
+    return 1;
+}
+
 static int media_open(uint32_t pid, int rate, int channels) {
+    if (sram_refused()) {
+        return -MOY_MEDIA_ENOMEM;
+    }
 #if MOY_MEDIA_MIX
     moy_aud_out_start();
     rate = moy_aud_out_rate();

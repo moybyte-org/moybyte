@@ -506,6 +506,11 @@ class Scheduler:
             _log(ERR, pid, refusal)
             p.state, p.code = EXITED, EXIT_CRASHED
             return None
+        if not sram_room(SRAM_SVCS):
+            _log(ERR, pid, "its start: not enough internal memory")
+            p.state, p.code = EXITED, EXIT_CRASHED
+            tell_no_room(ws, cart.get("title") or name)
+            return None
         _log(INFO, pid, "start", name)
         tier = app_perms.tier_of(cart)
         if tier == "elf" or (tier in COMPILED and not cart.get("src")):
@@ -1284,6 +1289,33 @@ BOARD_GEN = 0                   # moves with every change of BOARD_RAM (Settings
 SAID = set()                    # apps told their service runs here (`board_reason`)
 TOLD = set()                    # names whose refusal the person was told (`tell_refused`)
 NO_MEMORY = "Can't start %s: not enough memory"
+
+
+# THE SRAM BUDGET's rows a console start asks (native/moy_play/moy_play.h).
+SRAM_RADIO, SRAM_AUDIO, SRAM_SVCS = 1, 2, 4
+
+
+def sram_room(row):
+    """Whether a start of `row`'s owner keeps the board's internal SRAM
+    floor (THE SRAM BUDGET); True where the image has no line."""
+    try:
+        import moy_play
+    except ImportError:
+        return True
+    fit = getattr(moy_play, "sram_fit", None)
+    return fit is None or fit(row)
+
+
+def tell_no_room(ws, title):
+    """A start refused for memory, told: NO_MEMORY, whose act opens
+    Settings, Services, where the person chooses what to turn off."""
+    _log(INFO, None, NO_MEMORY % title)
+    try:
+        from notifications import NOTES
+        NOTES.request(SHELL, NO_MEMORY % title,
+                      (lambda: _to_services(ws)) if ws is not None else (lambda: None))
+    except Exception as exc:     # noqa: BLE001 -- the log has said it
+        _log(ERR, None, "the notice: %s" % exc)
 
 
 def on_board(apps, sched=None, budget=None, report=None):
