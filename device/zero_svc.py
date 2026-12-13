@@ -81,13 +81,14 @@ or the Services switch turned on is a person's, which forgets it. Nothing
 of a refused start is made: the app ABI's state (moy_app.kernel, in the
 C3's one internal heap for good) waits for the first start that runs.
 
-THE ROWS. The app's prefs are the kernel's settings rows (moy_app.kernel),
-read from the store's `system/settings` at the start and written back as a
-service changes them (`turn`); the webhost's system root reads and writes
-the same rows (device/moy_webhost.py's StoreSystem), so a page's batch and a
-service's prefs have one writer. A served app's rows cross to the page's
-rows over the live socket and back (native/moy_net/moy_svc_prefs.c), so its
-window reads what its service wrote.
+THE ROWS. The app's prefs are the kernel's apps' prefs (moy_app.kernel,
+native/moy_spine/moy_settings.h's THE APPS' PREFS), each app's read from its
+own folder's prefs file (moy_docs.PREFS_NAME) at the start and written back
+as a service changes them (`turn`). A served app's rows cross to the page's
+store over the live socket and back (native/moy_net/moy_svc_prefs.c), so its
+window reads what its service wrote. The settings rows (the kernel's too)
+are the board's own: its switches and records, which the webhost's system
+root reads and writes (device/moy_webhost.py's StoreSystem).
 
 RESTARTS. The console's rule (runtime/system/scheduler.py's RESTART
 POLICIES): a service's policy, the settings' `service_restart` {app id:
@@ -277,8 +278,8 @@ class Service:
 
 
 class Services:
-    """The services this board runs, over the kernel's settings rows and
-    app ABI state, made at the host's start."""
+    """The services this board runs, over the kernel's settings rows, apps'
+    prefs and app ABI state, made at the host's start."""
 
     def __init__(self, carts_root):
         import moy_app
@@ -288,6 +289,12 @@ class Services:
         self.svc = runtime()
         self.rows = moy_spine.kernel_settings(self._save, True)
         self.rows.adopt(moy_docs.load_system(carts_root))
+        self.prefs = moy_spine.kernel_prefs(self._save_prefs, True)
+        for ns, text in moy_docs.load_prefs(carts_root):
+            try:
+                self.prefs.rows(ns).load_file(text)
+            except (ValueError, MemoryError) as e:
+                print("ZERO svc: the prefs of %s were not read: %s" % (ns, e))
         self._app = None
         self.running = {}       # app id -> Service
         self.down = {}          # app id -> its ends in a row (RESTARTS)
@@ -299,15 +306,24 @@ class Services:
     @property
     def app(self):
         """The app ABI's state: the kernel's on a board, its prefs the
-        kernel's rows; a host's own over the same rows
+        kernel's apps' prefs; a host's own over the same prefs
         (runtime/shell/console.py's _app_abi). Made at the first start (THE
         NEED: a board whose every service is refused never makes it), and
         kept: the kernel's lives for good."""
         if self._app is None:
             import moy_app
             kernel = getattr(moy_app, "kernel", None)
-            self._app = kernel(True) if kernel is not None else moy_app.App(self.rows)
+            self._app = kernel(True) if kernel is not None else moy_app.App(self.prefs)
         return self._app
+
+    def _save_prefs(self, ns):
+        import moy_docs
+        try:
+            moy_docs.save_prefs_file(ns, self.prefs.rows(ns).file_view(), self.root)
+        except OSError as e:
+            print("ZERO svc: the prefs of %s were not written:" % ns, e)
+            return False
+        return True
 
     def _save(self, _dump):
         import moy_docs
@@ -654,6 +670,7 @@ class Services:
         self._answer()
         if self.rows.dirty():
             self.rows.flush()
+        self.prefs.flush()
         ended = False
         for app_id in list(self.running):
             s = self.running[app_id]

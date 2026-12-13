@@ -261,7 +261,8 @@ class Link:
         end()
         self.ws = ws
         self.pid = None
-        self.key = PROC + "_" + PREFS_KEY   # the process's row of system/settings
+        self.ns = PROC              # the process's prefs namespace
+        self.key = PREFS_KEY        # its row there
         # The unlock banner's payload, (head, title, icon, secret), set when
         # the process's notification arrives; the banner's deadline is the
         # console's own flat field (`ws.toast_until`).
@@ -293,7 +294,7 @@ class Link:
         end()
         cart = self._cart()
         if cart is not None:
-            self.key = _perms.app_id(cart) + "_" + PREFS_KEY
+            self.ns = _perms.app_id(cart)
         self.pid = None if cart is None else _sched.start_cart(self.ws, cart)
         return self.pid
 
@@ -404,13 +405,18 @@ class Link:
 
     # -- the reads: the process's row -------------------------------------------
 
+    def rows(self):
+        """The process's prefs (the apps' prefs store of its namespace)."""
+        return self.ws.app_prefs.rows(self.ns)
+
     def doc(self):
         """The process's row, decoded (`read_badges`), {} where it holds none."""
-        rows = self.ws.system
-        g = rows.gen()
+        prefs = self.ws.app_prefs
+        g = prefs.gen()
         if g != self._rows_gen:
             self._rows_gen = g
-            t = rows.text(self.key)
+            rows = prefs.rows(self.ns, False)
+            t = None if rows is None else rows.text(PREFS_KEY)
             if t != self._text:
                 self._text = t
                 got = None
@@ -432,7 +438,7 @@ class Link:
         for a in SHELL:
             if a["id"] in found:
                 f[a["id"]] = [found[a["id"]], a["title"], a["icon"], a["hint"]]
-        self.ws.system.set(self.key, {SYSTEM: {"name": SHELL_NAME, "found": f}} if f else {})
+        self.rows().set(PREFS_KEY, {SYSTEM: {"name": SHELL_NAME, "found": f}} if f else {})
 
     def has(self, app, ach_id):
         rec = self.doc().get(app)

@@ -500,3 +500,153 @@ int moy_settings_load_file(moy_settings_t *s, const char *text, size_t len, uint
     moy_settings_unlock();
     return r;
 }
+
+// -- the apps' prefs (moy_settings.h, THE APPS' PREFS) -----------------------
+
+typedef struct {
+    moy_prefs_t *table;
+    moy_settings_t *rows;
+    uint8_t n;
+    char ns[MOY_PREFS_NS_MAX + 1u];
+} prefs_ns_t;
+
+struct moy_prefs {
+    const moy_htab_mem_t *mem;
+    prefs_ns_t **v;         // each its own allocation: a store's saver holds it
+    uint32_t count, cap;
+    uint32_t made;          // stores made, which a gen counts too
+    moy_prefs_save_fn save;
+    void *save_ctx;
+};
+
+moy_prefs_t *moy_prefs_new(const moy_htab_mem_t *mem) {
+    moy_prefs_t *p = mem->alloc(sizeof(moy_prefs_t));
+    if (p != NULL) {
+        p->mem = mem;
+    }
+    return p;
+}
+
+void moy_prefs_free(moy_prefs_t *p) {
+    if (p == NULL) {
+        return;
+    }
+    for (uint32_t i = 0; i < p->count; i++) {
+        moy_settings_free(p->v[i]->rows);
+        p->mem->release(p->v[i], sizeof(prefs_ns_t));
+    }
+    if (p->v != NULL) {
+        p->mem->release(p->v, (size_t)p->cap * sizeof(prefs_ns_t *));
+    }
+    p->mem->release(p, sizeof(moy_prefs_t));
+}
+
+static int prefs_thunk(void *ctx, const char *text, size_t len) {
+    (void)text;
+    (void)len;
+    prefs_ns_t *e = ctx;
+    moy_prefs_t *p = e->table;
+    return p->save != NULL && p->save(p->save_ctx, e->ns, e->n, e->rows);
+}
+
+moy_settings_t *moy_prefs_rows(moy_prefs_t *p, const char *ns, size_t n, int make) {
+    if (n == 0u || n > MOY_PREFS_NS_MAX) {
+        return NULL;
+    }
+    moy_settings_t *got = NULL;
+    moy_settings_lock();
+    for (uint32_t i = 0; i < p->count; i++) {
+        if (p->v[i]->n == n && memcmp(p->v[i]->ns, ns, n) == 0) {
+            got = p->v[i]->rows;
+            break;
+        }
+    }
+    if (got == NULL && make) {
+        if (p->count == p->cap) {
+            uint32_t cap = p->cap ? p->cap * 2u : 8u;
+            prefs_ns_t **v = p->mem->alloc((size_t)cap * sizeof(prefs_ns_t *));
+            if (v == NULL) {
+                moy_settings_unlock();
+                return NULL;
+            }
+            if (p->v != NULL) {
+                memcpy(v, p->v, (size_t)p->count * sizeof(prefs_ns_t *));
+                p->mem->release(p->v, (size_t)p->cap * sizeof(prefs_ns_t *));
+            }
+            p->v = v;
+            p->cap = cap;
+        }
+        prefs_ns_t *e = p->mem->alloc(sizeof(prefs_ns_t));
+        moy_settings_t *rows = e != NULL ? moy_settings_new(p->mem) : NULL;
+        if (rows == NULL) {
+            if (e != NULL) {
+                p->mem->release(e, sizeof(prefs_ns_t));
+            }
+            moy_settings_unlock();
+            return NULL;
+        }
+        e->table = p;
+        e->rows = rows;
+        e->n = (uint8_t)n;
+        memcpy(e->ns, ns, n);
+        moy_settings_saver(rows, prefs_thunk, e);
+        p->v[p->count++] = e;
+        p->made++;
+        got = rows;
+    }
+    moy_settings_unlock();
+    return got;
+}
+
+uint32_t moy_prefs_count(const moy_prefs_t *p) {
+    return p->count;
+}
+
+int moy_prefs_at(const moy_prefs_t *p, uint32_t i, const char **ns, size_t *n,
+                 moy_settings_t **rows) {
+    if (i >= p->count) {
+        return 0;
+    }
+    *ns = p->v[i]->ns;
+    *n = p->v[i]->n;
+    *rows = p->v[i]->rows;
+    return 1;
+}
+
+void moy_prefs_clear(moy_prefs_t *p) {
+    moy_settings_lock();
+    for (uint32_t i = 0; i < p->count; i++) {
+        uint32_t rows;
+        moy_settings_load(p->v[i]->rows, "{}", 2, &rows);
+    }
+    moy_settings_unlock();
+}
+
+void moy_prefs_saver(moy_prefs_t *p, moy_prefs_save_fn fn, void *ctx) {
+    p->save = fn;
+    p->save_ctx = ctx;
+}
+
+void *moy_prefs_saver_ctx(const moy_prefs_t *p) {
+    return p->save_ctx;
+}
+
+int moy_prefs_flush(moy_prefs_t *p) {
+    int clean = 1;
+    moy_settings_lock();
+    for (uint32_t i = 0; i < p->count; i++) {
+        clean &= flush(p->v[i]->rows);
+    }
+    moy_settings_unlock();
+    return clean;
+}
+
+uint32_t moy_prefs_gen(const moy_prefs_t *p) {
+    uint32_t g = p->made;
+    moy_settings_lock();
+    for (uint32_t i = 0; i < p->count; i++) {
+        g += p->v[i]->rows->gen;
+    }
+    moy_settings_unlock();
+    return g;
+}

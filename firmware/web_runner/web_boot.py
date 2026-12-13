@@ -403,7 +403,7 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     # OPFS and a board-served one writes them home. What stays in the tab is
     # everything in a browser with no usable OPFS -- and the page says THAT out
     # loud -- and the Settings a board keeps for itself (moy_sync.SYSTEM_KEYS),
-    # or all of them and the badges where the board serves no /console.json.
+    # or all of them where the board serves no /console.json.
     # can_manage is wired AFTER the launcher was built, so rebuild the shelf for it
     # to appear.
     ws.launcher.items = ws.home.launcher_items(ws.carts.all)
@@ -1584,17 +1584,19 @@ def state_json():
 def _services():
     """The apps' services as this page sees them (#256): those its board
     runs (its live socket's 'H'), its budget for them, those running here
-    by name, the channel's counts and the served apps' prefs rows here."""
+    by name, the channel's counts and the served apps' prefs rows here, each
+    under the key it crosses as ('P', `<app>_<key>`)."""
     import scheduler
     here = [p.name for p in scheduler.SCHED.procs.values()
             if p.kind == scheduler.SERVICE and p.state not in (scheduler.EXITED,)]
     import moy_net
     msgs = moy_net.live_msgs() if hasattr(moy_net, "live_msgs") else None
     rows = {}
-    system = getattr(_S.get("ws"), "system", None)
-    for k in (system.keys() if system is not None else ()):
-        if any(k.startswith(a + "_") for a in scheduler.ON_BOARD):
-            rows[k] = system.get(k, None)
+    prefs = getattr(_S.get("ws"), "app_prefs", None)
+    for app in (scheduler.ON_BOARD if prefs is not None else ()):
+        store = prefs.rows(app, False)
+        for k in (store.keys() if store is not None else ()):
+            rows[app + "_" + k] = store.get(k, None)
     return {"board": list(scheduler.ON_BOARD), "here": here, "msgs": msgs,
             "budget": scheduler.BOARD_BUDGET, "said": list(scheduler.SAID), "rows": rows}
 
@@ -2206,7 +2208,7 @@ def live_enable(mac):
         # booted hands its session's first rows ('P') to the first feed,
         # ahead of any pump, and a row given with no rows bound is lost.
         if hasattr(moy_net, "live_budget"):
-            moy_net.live_budget(ws.system)
+            moy_net.live_budget(ws.app_prefs)
     except Exception as exc:         # noqa: BLE001 -- never block a boot
         print("live link unavailable:", exc)
     return ""
@@ -2301,7 +2303,7 @@ def live_pump(gap_ms=0, hidden=0):
     import moy_net
     out = moy_net.live_take() or b""
     served = moy_net.live_served() if hasattr(moy_net, "live_served") else ""
-    budget = moy_net.live_budget(ws.system) if hasattr(moy_net, "live_budget") else None
+    budget = moy_net.live_budget(ws.app_prefs) if hasattr(moy_net, "live_budget") else None
     report = moy_net.live_report() if hasattr(moy_net, "live_report") else ""
     if (served != st.get("served", "") or budget != st.get("budget")
             or report != st.get("report", "")):

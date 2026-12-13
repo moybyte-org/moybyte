@@ -1197,7 +1197,7 @@ MESH_SVC = ("window.__moyState().then(function (s) { return 'MESH ' + JSON.strin
             "{cart: s.cart, svc: s.svc, devs: s.devs}); })")
 MESH_TEXT = "hi-from-the-page"
 SVC_LOOK = ("(lambda s: (s.info(), __import__('moycore').svc_budget(), "
-            "s.rows.get('moymesh_log', None), __import__('moy_lora').owner(), "
+            "s.prefs.rows('moymesh').get('log', None), __import__('moy_lora').owner(), "
             "__import__('moy_log').read(0, 32), __import__('moy_net').live_stats()[16:18]) "
             "if s else None)"
             "(__import__('zero_host').SERVICES[0])")

@@ -31,6 +31,7 @@ from moy_store_base import APPS_DIR, _sibling_path
 WRITTEN_DIR = APPS_DIR
 
 _KEPT = b"abcdefghijklmnopqrstuvwxyz0123456789_-"
+_HEX = b"0123456789abcdefABCDEF"
 _DEVICES = ("con", "prn", "aux", "nul")
 
 
@@ -55,6 +56,29 @@ def key(path):
                             and "1" <= stem[3] <= "9"):
         k = _encode(path, True)
     return k
+
+
+def path_of(name):
+    """The path (bytes) the file named `name` keeps, `key`'s inverse
+    (moy_files.h's moy_files_path_of); None for a name no key makes: a '~',
+    a bad escape, any other byte."""
+    raw = name.encode()
+    out = bytearray()
+    i, n = 0, len(raw)
+    while i < n:
+        c = raw[i]
+        if c == 0x25:
+            hx = raw[i + 1:i + 3]
+            if len(hx) != 2 or any(h not in _HEX for h in hx):
+                return None
+            out.append(int(hx.decode(), 16))
+            i += 3
+        elif c in _KEPT or c == 0x2E:
+            out.append(c)
+            i += 1
+        else:
+            return None
+    return bytes(out) if n else None
 
 
 def cart_id(folder):

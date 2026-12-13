@@ -39,7 +39,7 @@ avoided by ordering.
 """
 
 from chrome import _err_text
-from moy_spine import Settings
+from moy_spine import Prefs, Settings
 
 
 def _rows(save):
@@ -54,6 +54,20 @@ def _rows(save):
         return Settings(save)
     start = getattr(moy_kernel, "start", None)
     return kernel_settings(save, not (start is not None and start() == "return"))
+
+
+def _prefs(save):
+    """The apps' prefs (moy_spine's Prefs, native/moy_spine/moy_settings.h's
+    THE APPS' PREFS): the kernel's where the console runs on a kernel, as
+    `_rows` is, so a VM stop leaves them and a prefs write a service made
+    with no VM waits in them; elsewhere this console's own."""
+    try:
+        import moy_kernel
+        from moy_spine import kernel_prefs
+    except ImportError:
+        return Prefs(save)
+    start = getattr(moy_kernel, "start", None)
+    return kernel_prefs(save, not (start is not None and start() == "return"))
 
 
 def safe_mode():
@@ -133,7 +147,9 @@ class StoreHandle:
 
 
 class SystemStore:
-    """The `system/settings` rows and the hook that writes them.
+    """The `system/settings` rows and the hook that writes them, and the
+    apps' prefs (`apps`, `ws.app_prefs`), each app's kept in its own folder
+    (moy_docs.PREFS_NAME), never in the settings.
 
     Holds the `Settings` `ws.system` aliases (see the module docstring) plus the
     achievements list's two store halves. What it deliberately does NOT own is
@@ -147,6 +163,7 @@ class SystemStore:
         # THE store. `Workstation.__init__` aliases it as `ws.system` and
         # nothing rebinds either name again -- `load()` replaces its rows.
         self.rows = _rows(self._write)
+        self.apps = _prefs(self._write_prefs)
         self.safe = safe_mode()
         self._landed = None           # the rows' gen save_steps just put down
 
@@ -175,7 +192,50 @@ class SystemStore:
             print("Moybyte system load failed:", _err_text(exc))
             loaded = {}
         self.rows.adopt(loaded)
+        self.load_apps()
         return self.rows
+
+    def load_apps(self):
+        """Read every app's prefs file into its store (`apps`), after what a
+        stopped VM left unsaved is written. A file that will not read leaves
+        its app's prefs empty."""
+        apps = self.apps
+        apps.flush()
+        if self.safe or not self.store.ready():
+            return
+        ws = self.ws
+        try:
+            got = self.store.call(lambda: ws.carts_store.load_prefs(ws.carts_root))
+        except Exception as exc:  # noqa: BLE001 -- a bad store must not crash boot
+            print("Moybyte prefs load failed:", _err_text(exc))
+            return
+        for ns, text in got:
+            try:
+                apps.rows(ns).load_file(text)
+            except (ValueError, MemoryError) as exc:
+                print("Moybyte prefs of %s not read: %s" % (ns, _err_text(exc)))
+
+    def _write_prefs(self, ns):
+        """The apps' prefs' save hook: namespace `ns`'s file written from its
+        store, as `_write` writes the settings. False when the write failed."""
+        if self.safe or not self.store.writable():
+            return True
+        ws = self.ws
+        body = self.apps.rows(ns).file_view()
+        try:
+            self.store.call(lambda: ws.carts_store.save_prefs_file(ns, body, ws.carts_root))
+        except Exception as exc:  # noqa: BLE001 -- a failed write just isn't remembered
+            print("Moybyte prefs save failed:", _err_text(exc))
+            return False
+        keep = getattr(ws, "cart_keep", None)
+        if keep is not None and hasattr(keep, "kept"):
+            # The browser's OPFS is of record: it keeps the file as it keeps
+            # a cart's written ones.
+            import cart_files
+            folder = cart_files.key(ns.encode())
+            name = ws.carts_store.PREFS_NAME
+            (keep.kept if len(body) else keep.erased)(folder, name)
+        return True
 
     def _write(self, text):
         """The rows' save hook (`text`, their dump, is not read): the rows'

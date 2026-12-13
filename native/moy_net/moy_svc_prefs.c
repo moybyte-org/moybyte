@@ -1,13 +1,13 @@
 // moy_svc_prefs: an app's prefs rows, shared by its service on the board and
 // its windows on the page (#256; moy_live.c's THE APPS' MESSAGES, 'P').
 //
-// An app whose service runs on the board keeps its prefs (native/moy_app's
-// `<ns>_<key>` settings rows) on both ends: the service writes the board's,
-// a window the page's. Each end scans its rows of the apps served (a row
-// whose key is `<app>_...`) when they changed (moy_settings_gen) and sends
-// each row whose text differs from what the two ends last agreed on, in
-// pieces a frame holds; the other end writes it into its own rows and takes
-// it as agreed, so it never comes back. A row gone on one end goes as a
+// An app whose service runs on the board keeps its prefs (its namespace's
+// store, moy_settings.h's THE APPS' PREFS) on both ends: the service writes
+// the board's, a window the page's. Each end scans the stores of the apps
+// served when any store changed (moy_prefs_gen) and sends each row whose
+// text differs from what the two ends last agreed on, named `<app>_<key>`,
+// in pieces a frame holds; the other end writes it into its own store of
+// the app and takes it as agreed, so it never comes back. A row gone on one end goes as a
 // delete. The scan runs before the end relays its apps' messages, so a row
 // a service wrote before it sent "heard" reaches the page before "heard".
 //
@@ -43,6 +43,8 @@
 #define ROW_MAX (64u * 1024u)           // the longest row that crosses
 #define GONE 0xFFFFFFFFu                // a piece's total: the row deleted
 
+#define KEY_MAX 255u                    // the longest `<app>_<key>` that crosses
+
 typedef struct {
     uint32_t kh, vh;                    // the key's hash and the agreed text's
     uint16_t at, n;                     // the key in the arena
@@ -50,7 +52,7 @@ typedef struct {
 } agreed_t;
 
 static struct {
-    moy_settings_t *rows;
+    moy_prefs_t *rows;
     agreed_t *t;                        // ROWS of them, then the arena
     char *arena;
     uint32_t used, an;                  // rows and arena bytes used
@@ -69,7 +71,7 @@ static uint32_t hash(const char *p, size_t n) {
     return h;
 }
 
-void moy_svc_prefs_rows(struct moy_settings *rows) {
+void moy_svc_prefs_rows(struct moy_prefs *rows) {
     if (R.rows != rows) {
         R.rows = rows;
         R.fresh = 1;
@@ -133,11 +135,44 @@ static void drop(agreed_t *e) {
     *e = R.t[--R.used];                 // its key's bytes stay until a forget
 }
 
-// Whether row key `k` is one of `apps`' (`<app>_...`).
-static int served(const char *k, size_t kn, const char *const *apps, int napps) {
+// The app of `apps` whose row `k` is (`<app>_...`, the longest app that
+// fits), or -1.
+static int app_of(const char *k, size_t kn, const char *const *apps, int napps) {
+    int got = -1;
+    size_t best = 0;
     for (int i = 0; i < napps; i++) {
         size_t an = apps[i] != NULL ? strlen(apps[i]) : 0;
-        if (an && kn > an + 1 && memcmp(k, apps[i], an) == 0 && k[an] == '_') {
+        if (an > best && kn > an + 1 && memcmp(k, apps[i], an) == 0 && k[an] == '_') {
+            got = i;
+            best = an;
+        }
+    }
+    return got;
+}
+
+static int served(const char *k, size_t kn, const char *const *apps, int napps) {
+    return app_of(k, kn, apps, napps) >= 0;
+}
+
+// Row `i` of the stores of `apps`, walked app by app: 1 and its `<app>_<key>`
+// in `key` (KEY_MAX bytes at most; a longer one is passed over) and its text,
+// or 0 past the last. `*a` and `*i` are the walk's place, from 0 and 0. The
+// caller holds the settings lock.
+static int next_row(const char *const *apps, int napps, int *a, uint32_t *i, char *key,
+                    size_t *kn, const char **j, size_t *jn) {
+    for (; *a < napps; (*a)++, *i = 0) {
+        size_t an = apps[*a] != NULL ? strlen(apps[*a]) : 0;
+        moy_settings_t *rows = an ? moy_prefs_rows(R.rows, apps[*a], an, 0) : NULL;
+        const char *k;
+        size_t n;
+        while (rows != NULL && moy_settings_at(rows, (*i)++, &k, &n, j, jn)) {
+            if (an + 1 + n > KEY_MAX) {
+                continue;
+            }
+            memcpy(key, apps[*a], an);
+            key[an] = '_';
+            memcpy(key + an + 1, k, n);
+            *kn = an + 1 + n;
             return 1;
         }
     }
@@ -159,14 +194,15 @@ void moy_svc_prefs_baseline(const char *const *apps, int napps) {
         return;
     }
     moy_settings_lock();
-    const char *k, *j;
+    char k[KEY_MAX];
+    const char *j;
     size_t kn, jn;
-    for (uint32_t i = 0; moy_settings_at(R.rows, i, &k, &kn, &j, &jn); i++) {
-        if (served(k, kn, apps, napps)) {
-            agree(k, kn, hash(j, jn));
-        }
+    int a = 0;
+    uint32_t i = 0;
+    while (next_row(apps, napps, &a, &i, k, &kn, &j, &jn)) {
+        agree(k, kn, hash(j, jn));
     }
-    R.gen = moy_settings_gen(R.rows);
+    R.gen = moy_prefs_gen(R.rows);
     R.fresh = 0;
     moy_settings_unlock();
 }
@@ -211,7 +247,7 @@ int moy_svc_prefs_scan(const char *const *apps, int napps, uint8_t *buf, size_t 
     if (R.rows == NULL || napps == 0 || !ready()) {
         return 0;
     }
-    uint32_t g = moy_settings_gen(R.rows);
+    uint32_t g = moy_prefs_gen(R.rows);
     if (g == R.gen && !R.fresh) {
         return 0;
     }
@@ -222,10 +258,13 @@ int moy_svc_prefs_scan(const char *const *apps, int napps, uint8_t *buf, size_t 
     }
     int rc = 0;
     moy_settings_lock();
-    const char *k, *j;
+    char k[KEY_MAX];
+    const char *j;
     size_t kn, jn;
-    for (uint32_t i = 0; rc == 0 && moy_settings_at(R.rows, i, &k, &kn, &j, &jn); i++) {
-        if (!served(k, kn, apps, napps) || kn > 255 || jn > ROW_MAX) {
+    int a = 0;
+    uint32_t i = 0;
+    while (rc == 0 && next_row(apps, napps, &a, &i, k, &kn, &j, &jn)) {
+        if (jn > ROW_MAX) {
             continue;
         }
         uint32_t vh = hash(j, jn);
@@ -257,10 +296,16 @@ void moy_svc_prefs_give(const uint8_t *p, size_t n, const char *const *apps, int
         return;
     }
     size_t kn = p[2];
-    if (3 + kn + 8 > n || !served((const char *)p + 3, kn, apps, napps)) {
+    int app = 3 + kn + 8 > n ? -1 : app_of((const char *)p + 3, kn, apps, napps);
+    if (app < 0) {
         return;
     }
     const char *k = (const char *)p + 3;
+    size_t an = strlen(apps[app]);
+    moy_settings_t *rows = moy_prefs_rows(R.rows, apps[app], an, 1);
+    if (rows == NULL) {
+        return;
+    }
     const uint8_t *q = p + 3 + kn;
     uint32_t total = 0, at = 0;
     for (int b = 0; b < 4; b++) {
@@ -274,8 +319,8 @@ void moy_svc_prefs_give(const uint8_t *p, size_t n, const char *const *apps, int
         if (e != NULL) {
             drop(e);
         }
-        moy_settings_delete(R.rows, k, kn);
-        R.gen = moy_settings_gen(R.rows);
+        moy_settings_delete(rows, k + an + 1, kn - an - 1);
+        R.gen = moy_prefs_gen(R.rows);
         R.took++;
         return;
     }
@@ -303,12 +348,12 @@ void moy_svc_prefs_give(const uint8_t *p, size_t n, const char *const *apps, int
     }
     const char *j = R.in + kn;
     // the gen this write makes is the scan's to pass over, the row agreed
-    int fresh = moy_settings_gen(R.rows) != R.gen;
+    int fresh = moy_prefs_gen(R.rows) != R.gen;
     if (moy_settings_validate(j, total) == MOY_SETTINGS_OK
-        && moy_settings_set(R.rows, k, kn, j, total) == MOY_SETTINGS_OK) {
+        && moy_settings_set(rows, k + an + 1, kn - an - 1, j, total) == MOY_SETTINGS_OK) {
         agree(k, kn, hash(j, total));
         if (!fresh) {
-            R.gen = moy_settings_gen(R.rows);
+            R.gen = moy_prefs_gen(R.rows);
         }
         R.took++;
     }

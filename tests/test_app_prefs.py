@@ -1,0 +1,135 @@
+"""The apps' prefs (native/moy_spine/moy_settings.h's THE APPS' PREFS): each
+app's prefs rows live in a store of its namespace, kept in its own folder's
+prefs file (moy_docs.PREFS_NAME), never in system/settings.
+
+  * a prefs write never touches system/settings: Moy Mesh's service keeps
+    its log and nodes, its window its read marks, and the settings file is
+    the bytes it was, while the app's own file holds them;
+  * an install whose rows a console before this format kept in the
+    settings (Moy Mesh v6) has them moved by the store's door at its next
+    boot (moy_seed.step_app_prefs), and its window shows the messages it had;
+  * the stores load back at a start, and an app's removal takes its prefs.
+"""
+
+import json
+import os
+import shutil
+
+from runtime import moy_carts, moy_seed
+from runtime import scheduler as S
+from runtime.host import lora_sim
+
+from test_moymesh_app import (CART, TITLE, _Window, _close_mesh, _frames, _hear,
+                              _node_packet, _open_mesh, _prefs, _sent)
+from ws_helpers import build_ws, make_drv, select_on_home
+
+
+def _settings_text(ws):
+    path = moy_carts.system_store_path(ws.carts_root)
+    return open(path).read() if os.path.exists(path) else None
+
+
+def _prefs_file(ws, ns):
+    with open(moy_carts.prefs_path(ns, ws.carts_root)) as f:
+        return moy_carts.parse_settings(f.read())
+
+
+def test_a_prefs_write_never_touches_system_settings(tmp_path):
+    ws, pl, drv, svc = _open_mesh(tmp_path)
+    try:
+        ws.system.flush()
+        before = _settings_text(ws)
+        win = _Window(pl)
+        _sent(drv)
+        _hear(drv, _node_packet(b"kept in its own file", 0xA1B2C3D4, 4242))
+        assert win.last().endswith(": kept in its own file")
+        win.run('prefs.set("seen", {ch0 = 1})')         # the window's own write
+        _frames(drv)
+        assert _settings_text(ws) == before, "the settings file is the bytes it was"
+        assert not [k for k in ws.system.keys() if k.startswith("moymesh")]
+        mine = _prefs_file(ws, "moymesh")
+        assert mine["log"][-1]["text"] == "kept in its own file"
+        assert "!a1b2c3d4" in mine["nodes"] and mine["node"] == _prefs(pl, "node")
+        assert mine["seen"] == {"ch0": 1}
+    finally:
+        _close_mesh(svc, ws)
+
+
+def _v6_store(tmp_path):
+    """A store as a console before the apps' prefs left it: format 1, Moy
+    Mesh installed, its rows in system/settings beside a setting."""
+    carts = tmp_path / "carts"
+    carts.mkdir()
+    shutil.copytree(CART, str(carts / "moymesh.moy"))
+    (tmp_path / "system").mkdir()
+    log = [{"from": "!a1b2c3d4", "text": "heard before the update", "t": 1765000000,
+            "ch": 0, "rssi": -90, "snr": 6}]
+    nodes = {"!a1b2c3d4": {"long": "Their Node", "short": "THEM", "heard": 1765000000}}
+    (tmp_path / "system" / "settings").write_text(moy_carts.settings_text({
+        "theme": "blocks", "moymesh_log": log, "moymesh_nodes": nodes,
+        "moymesh_seen": {"ch0": 1765000000}, "moymesh_region": "EU_868"}))
+    (tmp_path / "store.ver").write_text("moystore 1 %d\n" % moy_seed.RETIRED_GEN)
+    return str(carts)
+
+
+def test_an_installs_rows_move_to_its_own_prefs_at_the_door(tmp_path):
+    _v6_store(tmp_path)
+    lora_sim.install()
+    ws = build_ws(tmp_path)
+    assert moy_seed.load_store_version(ws.carts_root)[0] == moy_seed.STORE_FORMAT
+    assert ws.system.get("theme") == "blocks"
+    assert not [k for k in ws.system.keys() if k.startswith("moymesh")]
+    assert "moymesh" not in _settings_text(ws)
+    mine = _prefs_file(ws, "moymesh")
+    assert mine["log"][0]["text"] == "heard before the update"
+    assert mine["seen"] == {"ch0": 1765000000} and mine["region"] == "EU_868"
+    S.attach(ws)
+    assert select_on_home(ws, TITLE) is not None
+    ws.open()
+    pl = ws.run.player
+    assert pl.cart_error is None, pl.cart_error
+    drv = make_drv(ws)
+    for _ in range(6):
+        drv.frame(1 / 30)
+        S.SCHED.poll()
+    svc = S.SCHED.find("moymesh")
+    try:
+        assert _Window(pl).last().startswith("Their Node ")
+        assert _Window(pl).last().endswith(": heard before the update")
+        assert _prefs(pl, "nodes")["!a1b2c3d4"]["long"] == "Their Node"
+    finally:
+        _close_mesh(svc, ws)
+
+
+def test_the_stores_load_back_at_a_start_and_go_with_the_app(tmp_path):
+    ws = build_ws(tmp_path)
+    ctx = ws.app_context("local.keeper", ("prefs",))
+    ctx.prefs.set("best", {"score": 12})
+    again = build_ws(tmp_path)
+    assert again.app_prefs.rows("local.keeper").get("best") == {"score": 12}
+    assert json.loads(again.app_prefs.rows("local.keeper").text("best")) == {"score": 12}
+    assert "local.keeper" in again.app_prefs.names()
+
+
+def test_an_apps_removal_takes_its_prefs(tmp_path):
+    from runtime import app_perms
+    ws = build_ws(tmp_path)
+    S.attach(ws)
+    made = ws.carts.new()
+    cart = next(c for c in ws.carts.all if c["path"] == made["path"])
+    aid = app_perms.app_id(cart)
+    ws.app_context(aid, ("prefs",)).prefs.set("best", 3)
+    path = moy_carts.prefs_path(aid, ws.carts_root)
+    assert os.path.exists(path)
+    ws.carts.delete(cart)
+    assert not os.path.exists(path)
+    assert ws.app_prefs.rows(aid).get("best") is None
+
+
+def test_every_shell_app_that_keeps_prefs_is_known_to_the_door():
+    """The door's step moves a console app's rows by its namespace
+    (moy_seed.SHELL_PREFS_NS): one that takes the prefs role and is not named
+    there would keep its rows in the settings, unread."""
+    from runtime.app_decls import APPS
+    got = {app.get("prefs_ns") or app["id"] for app in APPS if "prefs" in app["needs"]}
+    assert got and got <= set(moy_seed.SHELL_PREFS_NS), got

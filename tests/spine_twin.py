@@ -525,3 +525,31 @@ class Settings:
     def dump(self):
         return "{" + ", ".join(json.dumps(k) + ": " + self._text[k]
                                for k in self._keys) + "}"
+
+
+class Prefs:
+    """The apps' prefs (moy_settings.h's THE APPS' PREFS): a Settings a
+    namespace, made at its first ask, each one's write landing through
+    `save(ns)`."""
+
+    def __init__(self, save=None):
+        self._save = save
+        self._ns = {}
+
+    def rows(self, ns, make=True):
+        if not isinstance(ns, str) or not 0 < len(ns.encode()) <= 63:
+            raise ValueError("a prefs namespace is 1 to 63 bytes")
+        s = self._ns.get(ns)
+        if s is None and make:
+            s = self._ns[ns] = Settings(
+                lambda _text: False if self._save is None else self._save(ns))
+        return s
+
+    def names(self):
+        return [ns for ns, s in self._ns.items() if s.keys()]
+
+    def flush(self):
+        clean = True
+        for s in self._ns.values():
+            clean = s.flush() and clean
+        return clean

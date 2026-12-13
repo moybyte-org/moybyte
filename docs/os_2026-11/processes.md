@@ -941,9 +941,10 @@ start runs it again.
   nothing. A fresh find writes the row at once; a new value is written
   `SAVE_MS` (2 s) later with what else moved, and at the process's stop. A
   deleted game's badges stay in the row and stay listed under
-  its name. The row is a cart namespace's, so the system root carries it
-  between a board and its page with the portable Settings
-  (`moy_sync.SYSTEM_KEYS`). It crosses whole and the later writer wins:
+  its name. The row is in the process's own prefs file (an app's,
+  `native/moy_spine/moy_settings.h`'s THE APPS' PREFS), so the apps root
+  carries it between a board and its page (`moy_sync.APPS_ROOT`). The file
+  crosses whole and the later writer wins:
   badges found on a board and on its page between two syncs keep only the
   later side's (a per-badge union was weighed on 2026-11-08 and left out).
   There is no migration: a console's old

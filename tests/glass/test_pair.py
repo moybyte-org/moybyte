@@ -49,7 +49,7 @@ from on_glass import ROOT
 MESH_SETUP = ("region", "preset", "slot", "hops", "channels")
 
 
-MESH_ROWS = ("(lambda s: dict((k, s.rows.get('moymesh_' + k, None)) for k in %r) "
+MESH_ROWS = ("(lambda s: dict((k, s.prefs.rows('moymesh').get(k, None)) for k in %r) "
              "if s else None)(__import__('zero_host').SERVICES[0])")
 
 
@@ -82,10 +82,12 @@ def _mesh_on_zero(zero, prefs):
                     m["moybyte"]["permissions"].append("autostart")
                 data = json.dumps(m).encode()
             r.write(dst + "/" + f, data)
-        rows = {"moymesh_" + k: v for k, v in prefs.items()}
-        r.run("import json, moy_docs as D\ns = D.load_system(%r)\ns.update(json.loads(%r))\n"
+        r.run("import json, moy_docs as D\ns = D.load_system(%r)\n"
               "c = s.get('consent')\nif isinstance(c, dict):\n    c.pop(%r, None)\n"
-              "D.save_system(s, %r)" % (CARTS, json.dumps(rows), MESH_ID, CARTS))
+              "D.save_system(s, %r)\nm = {}\nfor ns, t in D.load_prefs(%r):\n"
+              "    if ns == %r:\n        m = D.parse_settings(t)\n"
+              "m.update(json.loads(%r))\nD.save_prefs_file(%r, D.settings_text(m), %r)"
+              % (CARTS, MESH_ID, CARTS, CARTS, MESH_ID, json.dumps(prefs), MESH_ID, CARTS))
     _until("the Zero's service holds the radio", lambda: _svc_look(zero)[3], 60, every=5)
 
 

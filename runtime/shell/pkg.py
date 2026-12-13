@@ -302,6 +302,19 @@ def through(steps):
                 pass
 
 
+def _forget_prefs(inst, aid):
+    """App `aid`'s prefs (the console's apps' prefs, `ws.app_prefs`) gone
+    with it: its store emptied and its file deleted, as its written files
+    and keys are."""
+    import moy_docs
+    import scheduler
+    prefs = getattr(scheduler.SCHED.ws, "app_prefs", None)
+    rows = None if prefs is None else prefs.rows(aid, False)
+    if rows is not None:
+        rows.load("{}")
+    inst.op(lambda: moy_docs.save_prefs_file(aid, "", inst.root()))
+
+
 def _stop_service(cart):
     """App `cart`'s own service, where one runs, told to stop (asked: no
     restart follows): left running, a removed app's service would hold its
@@ -316,8 +329,8 @@ def removed(inst, *folders):
     """`yield from` it, a step a frame: the cart in each of `folders` taken
     off the shelf, its own service stopped first, with what it wrote
     (cart_index.remove_steps, a store op a step), the consents they were installed with forgotten in one write of
-    the records, their keys deleted (app_keys.forget), and the shelf re-read
-    there; an optional built-in's removal recorded first, so the seed never
+    the records, their keys and prefs deleted (app_keys.forget,
+    `_forget_prefs`), and the shelf re-read there; an optional built-in's removal recorded first, so the seed never
     writes it again, and the browser console's, so the board never fetches it
     again (moy_seed.note_removed). Get Carts' Remove, `pkg remove` and the
     shelf's Delete all step it for one folder, through `through`; the
@@ -341,6 +354,7 @@ def removed(inst, *folders):
         if aid is not None:
             yield
             inst.op(lambda: _keys.forget(inst.root(), aid))
+            _forget_prefs(inst, aid)
         yield
         inst.rescan(folder)
 

@@ -85,8 +85,11 @@ def test_theme_settings_and_badges_survive_a_reload(tmp_path):
     assert sysdoc.get("desk_mru"), \
         "the run this load recorded never reached the store: %r\n%r" % (
             sysdoc, first["BATCHES"])
-    assert "first_open" in sysdoc["moybyte.achievements_badges"]["system"]["found"]
     names = json.loads(tree.read_text())
+    prefs = [n for n in names if n.endswith("/moybyte.achievements/%prefs")]
+    assert prefs, "the badges' prefs file never reached the store: %r" % sorted(names)
+    badges = parse_settings(base64.b64decode(names[prefs[0]]).decode())["badges"]
+    assert "first_open" in badges["system"]["found"], badges
     assert not [n for n in names if n.startswith("system/") and "~" in n], \
         "a committed write left its staging behind: %r" % sorted(names)
     assert not [n for n in names if n.startswith("carts/") and n.count("/") == 1], \

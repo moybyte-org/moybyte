@@ -1381,9 +1381,11 @@ Every tier hands a Lua run the same three words (the run's snapshot,
 ## 5. Storage, files and other apps
 
 **Prefs** (`prefs`): `prefs.get(key)`, `prefs.set(key, value)`,
-`prefs.clear(key)`, any value JSON carries, each a row of the console's
-settings namespaced under your app's `id`, saved as it is written; `None`
-(Lua `nil`) for a key never set. Your app and its service share them. Games
+`prefs.clear(key)`, any value JSON carries, each a row of your app's own
+prefs file in its private folder (`apps/<id>/`, never the console's
+settings: `docs/os_2026-11/between_apps.md` §2), saved as it is written; `None`
+(Lua `nil`) for a key never set. Your app and its service share them, and
+removing the app removes them. Games
 hold the same `prefs` (owner, 2026-11-18, #261) and ask for no permission:
 a game's run's grant carries the prefs role alone, under the game's `id`, so a game
 that becomes an app keeps its rows, and beside it a Lua game's granted device
@@ -1651,7 +1653,7 @@ that runs none; the page tells the person once, opening Settings ▸
 Services, where each service and the board's SSH server show the RAM they
 take and the person chooses what to turn off (`scheduler.board_reason`,
 `tell_refused`; owner, 2026-12-09). The app's prefs rows cross between the
-board's rows and the page's both ways (`native/moy_net/moy_svc_prefs.c`),
+board's store of them and the page's both ways (`native/moy_net/moy_svc_prefs.c`),
 each row ahead of the messages sent after it, so a window reads what its
 service wrote; at a session's start the board's rows win. A service that
 ends unasked restarts by the console's restart policy (`device/zero_svc.py`,
@@ -2473,7 +2475,7 @@ a declaration's `needs` names (a shell surface's, its class's `NEEDS`):
 | `ctx.files` | the USER-FILES store (#108), C rows over the layer in `native/moy_store/moy_ufiles.h`: named documents (`docs` is plain Markdown — `files/Documents/<name>.md`, the file's body IS the document), the trash, history sidecars, the image, cover and text codecs, provenance stamps; a grant made for a shared folder (a user app's) reaches the kinds in that folder alone | `files` | `readable()`, `ready()`, `begin()`, `end()`, `list()`, `count()`, `load()`, `save()`, `delete()`, `duplicate()`, `rename()`, `new_name()`, `trash_list()`, `restore()`, `move()`, `empty_trash()`, `history()`, `history_ops()`, `history_commit()`, `encode_image()`, `decode_image()`, `decode_cover()`, `encode_cover()`, `sig()`, `stamp()`, `encode_text()`, `decode_text()`, `provenance()` |
 | `ctx.carts` | the CART store: the live cart list, a new cart, a project's undo journal and its images | the shell | `readable()`, `ready()`, `begin()`, `end()`, `all()`, `can_journal()`, `slug()`, `create()`, `journal()`, `rescan()`, `hydrate()`, `images()`, `save_image()`, `encode_image()` |
 | `ctx.nav` | where the console goes next: another app, the Editor, a document, a run | `launch` | `open_app()`, `is_system_app()`, `projects()`, `edit()`, `open_image()`, `open_text()`, `edit_file()`, `play()`, `run_script()`, `cover()`, `cover_gen()` |
-| `ctx.prefs` | per-app settings on `system/settings`' rows, namespaced per app (the grant's namespace), a write saved as it is made | `prefs` | `get()`, `set()`, `clear()` |
+| `ctx.prefs` | per-app settings, the rows of the grant's namespace's own prefs file (`apps/<id>/`), a write saved as it is made | `prefs` | `get()`, `set()`, `clear()` |
 | `ctx.notify` | the console's own badges and every game's, as Settings lists them: one of the console's awarded by its id, the badges by game (each found one's day, each goal's last value), and today's date on the bar's clock as the badges record it | the shell | `award()`, `groups()`, `today()` |
 | `ctx.wallpaper` | the desktop backdrop, the theme's (`docs/theme_and_shell_2026-11.md` D6): what is shown, the wallpaper carts, a wallpaper's title, a pick (a change to the theme, landing in `custom`; None is NONE, the theme's `desktop` fill), the live preview, My Art's thumbnail, and Paint's picture as Paint and Files copy a drawing into it (its two rows C, over the user-files layer), which a My Art pick copies into the theme | the shell | `current()`, `carts()`, `id_for()`, `title()`, `select()`, `preview()`, `thumbnail()`, `load_copy()`, `save_copy()` |
 | `ctx.artwork` | Paint's open picture, Paint's settings rows: which it is (`(kind, name)`, or None), and following it when its file is renamed under it | the shell | `current()`, `follow()` |

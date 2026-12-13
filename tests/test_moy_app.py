@@ -5,7 +5,7 @@ rows over a pointer, the token table, prefs and the clipboard -- and logs every
 answer; it runs over three implementations and
 the logs must be equal line for line (tests/test_gfx_binding.py's pattern):
 
-  * the oracle, tests/app_twin.py over tests/spine_twin.py's Settings: what
+  * the oracle, tests/app_twin.py over tests/spine_twin.py's Prefs: what
     `Damage`, `Prefs`, `Clipboard` and system_api's policy did before step 4;
   * the C over the host's ctypes binding (runtime/host/moy_app_binding.py), the one
     the CPython console runs;
@@ -65,8 +65,8 @@ class _Servers:
 
 def run(sp, ap, say, mi, root):
     saved = []
-    rows = sp.Settings(lambda text: saved.append(str(text, "utf-8")))
-    app = ap.App(rows)
+    prefs = sp.Prefs(lambda ns: saved.append(ns + " " + prefs.rows(ns).dump()))
+    app = ap.App(prefs)
     g = app.grant("calc", ("damage", "prefs", "clipboard"), ns="calc")
     say("grant", g, app.count(), app.grant("calc", ("prefs",)) == g, app.count())
     g = app.grant("calc", ("damage", "prefs", "clipboard"), ns="calc")
@@ -99,10 +99,11 @@ def run(sp, ap, say, mi, root):
     p = ap.Prefs(app, g)
     say("absent", p.get("k"), p.get("k", 5))
     p.set("k", [1, "two", {"x": None}])
-    say("set", p.get("k"), rows.text("calc_k"), saved[-1])
+    rows = prefs.rows("calc")
+    say("set", p.get("k"), rows.text("k"), saved[-1])
     p.set("n", -3)
     p.set("s", "a\"b")
-    say("more", p.get("n"), p.get("s"), rows.keys())
+    say("more", p.get("n"), p.get("s"), rows.keys(), prefs.names())
     p.clear("k")
     say("clear", p.get("k", "gone"), saved[-1])
     p.clear("nothing")
@@ -271,13 +272,14 @@ def run(sp, ap, say, mi, root):
     # -- artwork: Paint's open picture, its rows
     art = ap.Artwork(app, every)
     say("artwork none", art.current(), art.follow("drawings", "a", "b"))
-    rows.set("paint_doc", "pic 1")
+    paint = prefs.rows("paint")
+    paint.set("doc", "pic 1")
     say("artwork", art.current(), art.follow("drawings", "nope", "x"),
         art.follow("docs", "pic 1", "x"), art.current())
     say("follow", art.follow("drawings", "pic 1", 'pic "2"'), art.current(),
-        rows.get("paint_doc"))
-    rows.set("paint_doc_kind", "project:caf\u00e9.moy")
-    rows.set("paint_doc", "caf\u00e9 \U0001f600")
+        paint.get("doc"))
+    paint.set("doc_kind", "project:caf\u00e9.moy")
+    paint.set("doc", "caf\u00e9 \U0001f600")
     say("unicode", art.current() == ("project:caf\u00e9.moy", "caf\u00e9 \U0001f600"),
         art.follow("project:caf\u00e9.moy", "caf\u00e9 \U0001f600", "n\u00e9w"),
         art.current() == ("project:caf\u00e9.moy", "n\u00e9w"))
@@ -287,10 +289,10 @@ def run(sp, ap, say, mi, root):
             say("followed", len(bad))
         except ValueError:
             say("refused", len(bad))
-    rows.set("paint_doc", 7)
+    paint.set("doc", 7)
     say("not a name", art.current())
-    rows.delete("paint_doc")
-    rows.delete("paint_doc_kind")
+    paint.delete("doc")
+    paint.delete("doc_kind")
     say("tokens", list(ap.tokens()))
 
     # -- a permission changed: every run row of the app recomputed, a

@@ -19,6 +19,7 @@
 #include "moy_seal.h"
 #include "moy_ota.h"
 #include "moy_page.h"
+#include "moy_files.h"
 #include "moy_route.h"
 
 #pragma weak moy_c6_version
@@ -473,7 +474,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mod_live_mine_obj, mod_live_mine);
 #define LIVE_SERVE 1
 static mp_obj_t mod_live_serve(mp_obj_t app, mp_obj_t on) {
     const moy_spine_kernel_t *k = moy_spine_kernel(NULL);
-    moy_svc_prefs_rows(k != NULL ? k->settings : NULL);
+    moy_svc_prefs_rows(k != NULL ? k->prefs : NULL);
     if (mp_obj_is_true(on)) {
         moy_svc_prefs_make();
     }
@@ -481,6 +482,25 @@ static mp_obj_t mod_live_serve(mp_obj_t app, mp_obj_t on) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_live_serve_obj, mod_live_serve);
+
+// moy_sync_apply.c's hook: an app's prefs file landed from the page this
+// board serves, in app folder `id`, so the kernel's store of its namespace
+// (moy_settings.h's THE APPS' PREFS) reads it again, clean, as a start reads
+// it; an app the live socket serves keeps its store, its service's, whose
+// rows cross as 'P' (moy_svc_prefs.c).
+void moy_prefs_landed(const char *id, size_t n, const char *text, size_t len) {
+    const moy_spine_kernel_t *k = moy_spine_kernel(NULL);
+    uint8_t ns[MOY_PREFS_NS_MAX];
+    int nn = k != NULL ? moy_files_path_of(id, n, ns, sizeof(ns)) : -1;
+    if (nn <= 0 || moy_live_svc_serves((const char *)ns, (size_t)nn)) {
+        return;
+    }
+    moy_settings_t *rows = moy_prefs_rows(k->prefs, (const char *)ns, (size_t)nn, 1);
+    uint32_t got, passed;
+    if (rows != NULL) {
+        moy_settings_load_file(rows, text, len, &got, &passed);
+    }
+}
 
 // live_report(text=None) -> str: the board's word on its RAM, said to the
 // page in 'H' when it changes (moy_live_svc_report; device/zero_svc.py's THE
@@ -598,14 +618,14 @@ static mp_obj_t mod_live_msgs(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_live_msgs_obj, mod_live_msgs);
 
-// live_budget(rows) -> (kib, free_kib) | None: the board's budget for its
+// live_budget(prefs) -> (kib, free_kib) | None: the board's budget for its
 // apps' services, as its 'H' said, None where it names none (moy_svc_web.c).
-// `rows` is the console's Settings (moy_spine), whose rows are the page's
-// end of the served apps' prefs (moy_svc_prefs.c).
-moy_settings_t *moy_spine_settings_of(mp_obj_t o);
+// `prefs` is the console's apps' prefs (moy_spine's Prefs), whose stores are
+// the page's end of the served apps' prefs (moy_svc_prefs.c).
+moy_prefs_t *moy_spine_prefs_of(mp_obj_t o);
 
-static mp_obj_t mod_live_budget(mp_obj_t rows) {
-    moy_svc_prefs_rows(moy_spine_settings_of(rows));
+static mp_obj_t mod_live_budget(mp_obj_t prefs) {
+    moy_svc_prefs_rows(moy_spine_prefs_of(prefs));
     uint32_t kib, free_kib;
     if (!moy_svc_web_budget(&kib, &free_kib)) {
         return mp_const_none;

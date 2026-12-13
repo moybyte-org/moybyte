@@ -1,12 +1,13 @@
 """The console's own documents between a board and the page it serves.
 
-A board-served page reads the board's portable Settings and badges through
+A board-served page reads the board's portable Settings through
 GET /console.json and sends its changes back as system batches; the board's C
 parks them for the VM (native/moy_net/moy_webhost.c), which merges them key by
 key (runtime/carts/moy_sync.py's SYSTEM_KEYS, merge_system, SystemReceiver). The
 board is of record, so most of what is pinned here is what a page can NOT do:
 change a key the board keeps for itself, turn on unsigned code, read or write
-anything without a paired session, or take a badge away. The real-browser round trip is
+anything without a paired session. The apps' prefs, the badges among them,
+are no settings: they cross as files of the apps root. The real-browser round trip is
 tests/test_web_board_system_e2e.py.
 """
 
@@ -61,7 +62,7 @@ BOARD_DOC = {
     "ota_channel": "stable", "consent": {"a.b": {"perms": [], "off": []}},
     "app_guard": {"local.calc": [3, 0]},
     "favorites": ["/sd/moybyte/carts/moybyte.star_catcher.moy"],
-    "paint_doc": "sunset.moyimg", "retired_thing": 7,
+    "retired_thing": 7,
 }
 
 
@@ -74,8 +75,7 @@ BOARD_DOC = {
     ("author", PORTABLE),
     ("steady", PORTABLE), ("show_fps", PORTABLE), ("favorites", PORTABLE),
     ("plays", PORTABLE), ("desk_mru", PORTABLE),
-    ("paint_doc", PORTABLE), ("paint_doc_kind", PORTABLE),
-    ("local.notes_draft", PORTABLE), ("moybyte.calc_mem", PORTABLE),
+    ("paint_doc", LOCAL), ("local.notes_draft", LOCAL),
     ("volume", LOCAL), ("brightness", LOCAL), ("idle_dim", LOCAL),
     ("idle_saver", LOCAL), ("idle_blank", LOCAL), ("font_scale", LOCAL),
     ("chrome_scale", LOCAL), ("crisp_pixels", LOCAL), ("two_player", LOCAL),
@@ -128,25 +128,7 @@ def test_every_settings_toggle_is_classified():
         assert key in moy_sync.SYSTEM_KEYS, key
 
 
-def test_every_system_app_that_keeps_prefs_has_its_namespace_listed():
-    """A system app's prefs rows are `<ns>_<key>`, its ns its declaration's
-    prefs_ns or its id: one that takes the prefs role must be named in
-    SYSTEM_PREFS_NS, or its rows stay on each console without anybody having
-    decided so."""
-    from runtime.app_decls import APPS
-    n = 0
-    for app in APPS:
-        if "prefs" in app["needs"]:
-            n += 1
-            ns = app.get("prefs_ns") or app["id"]
-            assert ns in moy_sync.SYSTEM_PREFS_NS, (app["id"], ns)
-    assert n
-
-
 # -- the pull ------------------------------------------------------------------
-
-BADGES_KEY = "moybyte.achievements_badges"     # the achievements process's prefs row
-
 
 def test_the_pull_carries_the_portable_rows_and_never_the_boards_own():
     rows = _Rows(dict(BOARD_DOC, milestones={"played": ["a"]}))
@@ -155,27 +137,12 @@ def test_the_pull_carries_the_portable_rows_and_never_the_boards_own():
     sent = _doc(pull[SETTINGS])
     assert sent == {
         "theme": "dusk", "theme_variant": "dark", "name": "Mia",
-        "author": "mia", "show_fps": True, "paint_doc": "sunset.moyimg",
+        "author": "mia", "show_fps": True,
         "favorites": ["moybyte.star_catcher.moy"]}
     for key in ("ota_channel", "consent", "volume",
                 "app_guard", "retired_thing"):
         assert key not in sent
     assert "milestones" not in sent           # the shell's own count stays each console's
-
-
-def test_the_badges_cross_as_the_achievements_processs_prefs_row():
-    """The badges are a row of the settings file (an app's prefs, its
-    namespace a cart id), so they cross with the portable rows: the board's
-    in its pull, the page's in its batch."""
-    row = {"system": {"name": "Moybyte", "found": {"first_open": [20261012, "First Steps",
-                                                                  "app", "Open a cart"]}}}
-    assert moy_sync.key_class(BADGES_KEY) == moy_sync.PORTABLE
-    pull = moy_sync.system_pull(_Rows(dict(BOARD_DOC, **{BADGES_KEY: row})))
-    assert _doc(pull[SETTINGS])[BADGES_KEY] == row
-    rows = _Rows(BOARD_DOC)
-    page = dict(_doc(moy_sync.system_pull(rows)[SETTINGS]), **{BADGES_KEY: row})
-    assert BADGES_KEY in moy_sync.merge_system(rows, _text(page), "/c")
-    assert rows.get(BADGES_KEY) == row
 
 
 def test_a_pulled_document_lands_under_the_pages_carts_root():
@@ -257,18 +224,6 @@ def test_a_zero_keeps_everything_its_page_sets_but_its_board_keys():
     assert "ota_channel" not in pulled
 
 
-def test_an_installed_carts_prefs_cross_whatever_its_id():
-    """A shelf's ids carry no dot ("moymesh"): an installed cart's prefs
-    cross by its id, and an unknown namespace's stay LOCAL."""
-    page = dict(BOARD_DOC, moymesh_key="k1", gone_key="x")
-    rows = _Rows(BOARD_DOC)
-    changed = moy_sync.merge_system(rows, _text(page), "/carts", carts={"moymesh"})
-    assert "moymesh_key" in changed and rows.get("moymesh_key") == "k1"
-    assert rows.get("gone_key") is None
-    rows, _ = _merge(page)
-    assert rows.get("moymesh_key") is None, "not installed: LOCAL"
-
-
 def test_a_value_of_the_wrong_shape_is_passed_over():
     rows, changed = _merge(dict(BOARD_DOC, show_fps="yes", theme=3,
                                 favorites="all"))
@@ -278,9 +233,9 @@ def test_a_value_of_the_wrong_shape_is_passed_over():
 
 def test_a_portable_key_the_page_dropped_is_dropped_here():
     page = _doc(moy_sync.system_pull(_Rows(BOARD_DOC))[SETTINGS])
-    del page["paint_doc"]
+    del page["show_fps"]
     rows, changed = _merge(page)
-    assert changed == ["paint_doc"] and rows.get("paint_doc") is None
+    assert changed == ["show_fps"] and rows.get("show_fps") is None
     assert rows.get("volume") == 2, "a key the page never had stays"
 
 
@@ -465,7 +420,7 @@ def test_a_host_without_the_system_root_refuses_its_batch(tmp_path):
 
 def test_a_zero_keeps_the_pages_settings_in_its_store(tmp_path, monkeypatch):
     """The Zero has no console to apply them to, and still keeps them
-    (`StoreSystem`, issue 269): a theme a page picks and its badges land in
+    (`StoreSystem`, issue 269): a theme a page picks lands in
     the store's system/settings, and the next page -- a fresh browser, as
     board mode keeps nothing in the tab -- pulls them back. Without it a
     reload came back on the default theme with the custom one on the shelf."""

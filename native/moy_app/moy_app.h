@@ -4,11 +4,11 @@
 // the two equal.
 //
 // A moy_appabi_t is the state the C rows read: the grant table (kind GRANT, rows
-// keyed by the cart's id, each with its surface row), the settings rows prefs
-// writes into, the damage flags, the live token table, the pointer it is bound
+// keyed by the cart's id, each with its surface row), the apps' prefs stores
+// the prefs role writes into (moy_settings.h, THE APPS' PREFS), the damage flags, the live token table, the pointer it is bound
 // to and the clipboard. On a board it is the kernel's (moy_app_kernel: made
 // once, never freed, so a VM stop leaves it and a return start reads it, its
-// rows moy_spine_kernel's); elsewhere each console owns one.
+// prefs moy_spine_kernel's); elsewhere each console owns one.
 //
 // A grant is a row: the app's id, its class, its role mask, its files folder,
 // its prefs namespace and an OWNER handle it names. A SHIPPED grant is the
@@ -99,11 +99,12 @@ typedef struct {
     char folder[MOY_APP_FOLDER_MAX + 1];    // its cart's folder, absolute, "" none
 } moy_grant_t;
 
-// A console's own state over `prefs` (NULL: prefs answer ABSENT), or NULL.
-moy_appabi_t *moy_app_new(const moy_htab_mem_t *mem, moy_settings_t *prefs);
+// A console's own state over the apps' prefs `prefs` (NULL: prefs answer
+// ABSENT), or NULL.
+moy_appabi_t *moy_app_new(const moy_htab_mem_t *mem, moy_prefs_t *prefs);
 void moy_app_free(moy_appabi_t *a);                // NULL is a no-op
 // The kernel's: made at the first call that passes `mem`, over
-// moy_spine_kernel's settings rows. NULL `mem` answers it only once made.
+// moy_spine_kernel's apps' prefs. NULL `mem` answers it only once made.
 moy_appabi_t *moy_app_kernel(const moy_htab_mem_t *mem);
 // What a fresh start puts back: every RUN grant ended, damage and the
 // clipboard cleared. SHIPPED grants stay for their apps' next registration.
@@ -299,7 +300,7 @@ int moy_app_theme_variant(moy_appabi_t *a, uint32_t g, char *out, size_t cap, si
 
 // -- prefs ---------------------------------------------------------------------------
 
-// The settings row `<ns>_<key>` of the grant's namespace, as JSON text. get:
+// Row `key` of the grant's namespace's prefs store, as JSON text. get:
 // OK and the text's length in `*len` (copied up to cap), or ABSENT; with no
 // buffer (`out` NULL) it is the size alone, and counted only when it fails. set: OK
 // (the row written, then flushed through the rows' saver: a failed save leaves
@@ -313,7 +314,7 @@ int moy_app_prefs_clear(moy_appabi_t *a, uint32_t g, const char *key, size_t n);
 
 // -- artwork -----------------------------------------------------------------------
 
-// Paint's open picture: the settings rows `paint_doc_kind` and `paint_doc`, each a
+// Paint's open picture: rows `doc_kind` and `doc` of the `paint` prefs, each a
 // JSON string (no kind row is the drawings kind), which Paint's model writes
 // through its prefs. current: OK and the kind and the name (copied up to each
 // cap; with no buffers, the sizes alone, counted only when it fails), or ABSENT

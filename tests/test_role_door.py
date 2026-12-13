@@ -46,7 +46,7 @@ def run(sp, ap, lp, say):
     table = ap.table()
     row = {name: i for i, name in enumerate(table)}
     say("table", len(table), table[0], table[-1])
-    app = ap.App(sp.Settings(lambda b: None))
+    app = ap.App(sp.Prefs(lambda ns: None))
     g = app.grant("local.door", ("prefs", "clipboard", "theme", "damage", "nav"), ns="door")
     bare = app.grant("local.bare", ("prefs",), ns="bare")
 

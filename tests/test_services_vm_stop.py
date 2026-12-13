@@ -810,9 +810,9 @@ def test_an_elf_and_a_wasi_service_work_files_and_prefs_on_their_own_tasks_throu
     how "here", under the store's lock): with the VM down and nothing serving
     the hops, an ELF and a WASI service each save, load back, rename, load
     again and list documents and set a pref. Once the VM is back the documents
-    read back from the store, and the console's next frame saves both prefs
-    into system/settings."""
-    from runtime.carts.moy_docs import system_store_path
+    read back from the store, and the console's next frame saves both prefs,
+    each into its app's own prefs file."""
+    from runtime.carts.moy_docs import load_prefs, parse_settings
     rounds = 6
     carts, ws = _files_services(tmp_path, elf_built, wasi_built)
     s = fresh
@@ -848,12 +848,11 @@ def test_an_elf_and_a_wasi_service_work_files_and_prefs_on_their_own_tasks_throu
         for i in range(rounds):
             assert bodies.get("%s_r%d" % (tier, i)) == "%s body %d" % (tier, i), sorted(bodies)
     ws.app_abi.files_end_all()
-    with open(system_store_path(str(carts))) as fh:
-        text = fh.read()
+    kept = {}
+    for _ns, text in load_prefs(str(carts)):
+        kept.update(parse_settings(text))
     for tier in ("elf", "wasi"):
-        assert any(line.split(" = ")[0].endswith("_" + tier)
-                   and line.split(" = ")[1] == str(rounds - 1)
-                   for line in text.splitlines()), text
+        assert kept.get(tier) == rounds - 1, kept
     for p in (elf, wasi):
         assert s2.stop(p) and s2.procs[p].code == 0
     moy_evq.close(peer)
@@ -907,8 +906,9 @@ def test_a_program_s_prefs_and_the_console_s_settings_writes_interleave_and_both
     """A WASI service sets its pref on its own task (prefs.set, how "here")
     while the console's Python writes system/settings over and over: the
     settings lock keeps the rows whole, the pref written off the VM's task is
-    saved by the console's next frame, and the file holds both last values."""
-    from runtime.carts.moy_docs import system_store_path
+    saved by the console's next frame into the app's own prefs file, and the
+    two files hold the last values."""
+    from runtime.carts.moy_docs import load_prefs, parse_settings, system_store_path
     from runtime.host_app import build_workstation
     rounds = 40
     carts = tmp_path / "carts"
@@ -943,7 +943,9 @@ def test_a_program_s_prefs_and_the_console_s_settings_writes_interleave_and_both
     with open(system_store_path(str(carts))) as fh:
         rows = dict(line.split(" = ", 1) for line in fh.read().splitlines() if " = " in line)
     assert rows["t_console"] == str(n), rows
-    assert [v for k, v in rows.items() if k.endswith("_wasi")] == [str(rounds - 1)], rows
+    assert not [k for k in rows if k.endswith("_wasi")], rows
+    kept = [parse_settings(text).get("wasi") for _ns, text in load_prefs(str(carts))]
+    assert [v for v in kept if v is not None] == [rounds - 1], kept
     assert s.stop(wasi)
     moy_evq.close(peer)
 

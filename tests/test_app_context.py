@@ -462,35 +462,42 @@ def test_prefs_namespace_defaults_to_the_app_id(tmp_path):
     ws = _ws(tmp_path)
     ctx = ws.app_context("demo", ("prefs",))
     ctx.prefs.set("scroll", 7)
-    assert ws.system.get("demo_scroll") == 7
+    assert ws.app_prefs.rows("demo").get("scroll") == 7
     assert ctx.prefs.get("scroll") == 7
     ctx.prefs.clear("scroll")
-    assert ws.system.text("demo_scroll") is None
+    assert ws.app_prefs.rows("demo").text("scroll") is None
     assert ctx.prefs.get("scroll", "fallback") == "fallback"
 
 
 def test_paints_document_pointer_keeps_its_on_disk_key(tmp_path):
     """The namespace is a constructor argument and not a hard-wired app id for
-    exactly one reason: `paint_doc` has been the key in real cards' system/settings
-    since #108. Renaming it would lose every kid's open drawing on the next
-    boot, silently."""
+    exactly one reason: Paint's open drawing is row `doc` of the `paint`
+    prefs, the row real cards' system/settings kept as `paint_doc` since #108
+    became (moy_seed.step_app_prefs). Another name would lose every kid's
+    open drawing on the next boot, silently."""
     ws = _ws(tmp_path)
     ws.artwork._set_doc_name("hello")
-    assert ws.system.get("paint_doc") == "hello"
+    assert ws.app_prefs.rows("paint").get("doc") == "hello"
     assert ws.artwork.doc_name() == "hello"
 
 
-def test_prefs_writes_and_clears_reach_system_json(tmp_path):
-    """The default `persist=True` path -- the one a real app takes, and the one
-    no test drove. Both halves have to reach the FILE: a cleared key that only
-    left the in-RAM dict is back on the next boot."""
+def test_prefs_writes_and_clears_reach_the_apps_own_file(tmp_path):
+    """The default `persist=True` path -- the one a real app takes. Both
+    halves have to reach the FILE, the app's own (apps/<id>/%prefs): a
+    cleared key that only left the store in RAM is back on the next boot.
+    system/settings never holds them."""
     ws = _ws(tmp_path)
     prefs = ws.app_context("demo", ("prefs",)).prefs
+    settings = _store.system_store_path(ws.carts_root)
+    before = os.path.exists(settings) and _system_json(ws)
     prefs.set("doc", "sketch_1")
-    assert _system_json(ws)["demo_doc"] == "sketch_1"
+    prefs.set("more", 1)
+    assert _prefs_file(ws, "demo") == {"doc": "sketch_1", "more": 1}
     prefs.clear("doc")
-    assert ws.system.text("demo_doc") is None
-    assert "demo_doc" not in _system_json(ws)
+    assert _prefs_file(ws, "demo") == {"more": 1}
+    prefs.clear("more")
+    assert not os.path.exists(_store.prefs_path("demo", ws.carts_root)), "an empty store keeps no file"
+    assert (os.path.exists(settings) and _system_json(ws)) == before
 
 
 # -- the role verbs, EXECUTED against a real store (#208 rank 4) ---------------
@@ -506,6 +513,12 @@ def test_prefs_writes_and_clears_reach_system_json(tmp_path):
 # So each test below drives the verb and asserts what landed on the FILESYSTEM,
 # not what the call returned -- a listing built by the same module that did the
 # write agrees with itself whether or not the bytes moved.
+
+
+def _prefs_file(ws, ns):
+    """App `ns`'s prefs file as it is ON DISK."""
+    with open(_store.prefs_path(ns, ws.carts_root)) as fh:
+        return _store.parse_settings(fh.read())
 
 
 def _system_json(ws):

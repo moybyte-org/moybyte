@@ -58,13 +58,14 @@ owner 2026-10-20, "they should use the store, achievements as well"), rides
 the same watcher into a site-mode browser's OPFS, and between a board and the
 page it serves as the board's VM decides key by key (`SYSTEM_KEYS`): the
 board is of record, its C parks a system batch for the VM, and the VM merges
-it (`SystemReceiver`) -- the portable Settings that changed set and re-applied,
-the badges among them (the achievements process's prefs row, a cart
-namespace's, crossing whole: the later writer's row wins, so badges found
-on both sides between two syncs keep only one side's). A board's pin, update channel and NTP server are never
+it (`SystemReceiver`) -- the portable Settings that changed set and re-applied.
+A board's pin, update channel and NTP server are never
 sent to a page and never taken from one, and its consent records stay its own. A fourth root, the apps'
-private folders (`apps/<id>/<key>`, what a compiled cart wrote: `APPS_ROOT`),
-crosses between a board and the page it serves, every file as bytes.
+private folders (`apps/<id>/<key>`: what a compiled cart wrote, and each
+app's prefs file, the badges among them as the achievements process's:
+`APPS_ROOT`), crosses between a board and the page it serves, every file as
+bytes, the later writer's file winning whole, so badges found on both sides
+between two syncs keep only one side's.
 
 One body, three consumers, so the two sides cannot disagree about the wire:
 
@@ -378,8 +379,7 @@ FILES_ROOT = Root(
 
 # The console's own documents, the files a board keeps BESIDE its carts
 # folder (moy_carts' sibling stores): `system/settings` (the Settings rows and
-# everything else `ws.system` holds, the badges among the apps' prefs) and the
-# shared sprite sheet. A site-mode browser is its own
+# everything else `ws.system` holds) and the shared sprite sheet. A site-mode browser is its own
 # console, so it keeps them in its own OPFS the way a board keeps them on its
 # card, and a reload comes back on the same theme, Settings and badges.
 # Left out on purpose: wifi.json (a browser has no radio, and it is a secret),
@@ -421,7 +421,11 @@ def skip_staged(name):
 
 
 # The apps' private folders (docs/os_2026-11/between_apps.md section 2):
-# `apps/<id>/<key>`, the files a compiled cart wrote (runtime/carts/cart_files.py).
+# `apps/<id>/<key>`, the files a compiled cart wrote (runtime/carts/cart_files.py),
+# and each app's prefs file (moy_docs.PREFS_NAME), which a board takes into its
+# console's store of the app's prefs as it lands (native/moy_net/
+# moy_sync_apply.c's prefs_landed; a served app's are its service's, crossing
+# as 'P' rows, native/moy_net/moy_svc_prefs.c).
 # Every file crosses as bytes, a write staged on its way to its key stays home,
 # and a whole-folder delete is one app. ONE WRITER PER MODE: on a board-served
 # page the board is of record -- the page pulls `/apps.json` and its watcher
@@ -676,30 +680,19 @@ SYSTEM_KEYS = {
 # services in the tab, which a switch for the board's would turn on and off.
 HEADLESS_KEYS = {"service_run": dict, "ssh": bool}
 
-# The app prefs namespaces (native/moy_app's `<ns>_<key>` rows) a page may
-# change: a system app's by its declaration's prefs_ns (tests/test_moy_sync.py holds every
-# app that takes the prefs role to this list), a seed cart's, whose id carries a
-# dot, and an installed cart's, whose id the caller names (`carts`, each its
-# app id: app_perms.app_id), since a shelf's ids need carry none ("moymesh").
-SYSTEM_PREFS_NS = ("paint", "music")
-
 # The keys whose values name carts by PATH (`<carts root>/<folder>`). They cross
 # as folder names and land under the receiver's own carts root: a cart's folder
 # is its id on every console, its root is not.
 CART_PATH_KEYS = ("favorites", "desk_mru", "plays")
 
 
-def key_class(key, headless=False, carts=()):
+def key_class(key, headless=False):
     """PORTABLE, LOCAL or BOARD for a settings key; `headless`, as a board
-    with no screen classes it (every LOCAL key, and HEADLESS_KEYS, PORTABLE);
-    `carts`, the app ids of the carts installed, whose prefs are PORTABLE."""
+    with no screen classes it (every LOCAL key, and HEADLESS_KEYS, PORTABLE).
+    The apps' prefs are no settings key: they cross in their own files
+    (`APPS_ROOT`)."""
     got = SYSTEM_KEYS.get(key)
-    if got is not None:
-        cls = got[0]
-    else:
-        ns = key.split("_", 1)
-        cls = PORTABLE if len(ns) == 2 and ns[1] and (
-            ns[0] in SYSTEM_PREFS_NS or "." in ns[0] or ns[0] in carts) else LOCAL
+    cls = got[0] if got is not None else LOCAL
     if headless and (cls == LOCAL or key in HEADLESS_KEYS):
         return PORTABLE
     return cls
@@ -742,14 +735,13 @@ def rebase_value(key, value, carts_root):
     return value
 
 
-def system_pull(rows, headless=False, carts=()):
+def system_pull(rows, headless=False):
     """The /console.json document: `{"system/settings": text}` -- the
     PORTABLE rows of `rows` (a Settings) as the settings file holds them,
-    cart paths as folder names; `headless`, a board with no screen's;
-    `carts`, as `key_class` takes them."""
+    cart paths as folder names; `headless`, a board with no screen's."""
     doc = {}
     for key in rows.keys():
-        if key_class(key, headless, carts) == PORTABLE:
+        if key_class(key, headless) == PORTABLE:
             doc[key] = rebase_value(key, rows.get(key), None)
     return {SYSTEM_SETTINGS: settings_text(doc)}
 
@@ -764,13 +756,13 @@ def rebase_system(text, carts_root):
     return settings_text(doc)
 
 
-def merge_system(rows, text, carts_root, headless=False, carts=()):
+def merge_system(rows, text, carts_root, headless=False):
     """Merge a browser's settings file `text` into the Settings `rows`: each
     PORTABLE key whose value differs is set (cart paths re-rooted under
     `carts_root`), and a PORTABLE key the document no longer has is deleted --
     unless the document is empty, which says nothing. LOCAL and BOARD keys,
-    and a value of the wrong shape, are passed over; `headless` and `carts`, as
-    `key_class` takes them. One write for the lot.
+    and a value of the wrong shape, are passed over; `headless`, as
+    `key_class` takes it. One write for the lot.
     Returns the keys that changed; TypeError when `text` is not text.
     """
     if not isinstance(text, str):
@@ -778,7 +770,7 @@ def merge_system(rows, text, carts_root, headless=False, carts=()):
     doc = parse_settings(text)
     changed = []
     for key in doc:
-        if key_class(key, headless, carts) != PORTABLE or not _shape_ok(key, doc[key]):
+        if key_class(key, headless) != PORTABLE or not _shape_ok(key, doc[key]):
             continue
         value = rebase_value(key, doc[key], carts_root)
         if rows.get(key) != value:
@@ -786,7 +778,7 @@ def merge_system(rows, text, carts_root, headless=False, carts=()):
             changed.append(key)
     if doc:
         for key in [k for k in rows.keys() if k not in doc]:
-            if key_class(key, headless, carts) == PORTABLE:
+            if key_class(key, headless) == PORTABLE:
                 rows.delete(key, persist=False)
                 changed.append(key)
     if changed:
@@ -807,15 +799,14 @@ class SystemReceiver:
         self._parts = {}
         self.headless = headless
 
-    def apply(self, ops, rows, carts_root, carts=()):
-        """(applied, [(index, reason)], changed keys) of one batch's `ops`;
-        `carts`, as `key_class` takes them."""
+    def apply(self, ops, rows, carts_root):
+        """(applied, [(index, reason)], changed keys) of one batch's `ops`."""
         applied = 0
         errors = []
         changed = []
         going = []
         for i, op in enumerate(ops if isinstance(ops, list) else ()):
-            why = self._one(op, rows, carts_root, changed, carts)
+            why = self._one(op, rows, carts_root, changed)
             if why is None:
                 applied += 1
                 if isinstance(op, dict) and "part" in op:
@@ -826,7 +817,7 @@ class SystemReceiver:
             del self._parts[p]
         return applied, errors, changed
 
-    def _one(self, op, rows, carts_root, changed, carts):
+    def _one(self, op, rows, carts_root, changed):
         if not isinstance(op, dict):
             return "bad op"
         p = op.get("p")
@@ -853,7 +844,7 @@ class SystemReceiver:
         if type(text) is not str:
             return "not a document"
         try:
-            for key in merge_system(rows, text, carts_root, self.headless, carts):
+            for key in merge_system(rows, text, carts_root, self.headless):
                 if key not in changed:
                     changed.append(key)
         except (ValueError, TypeError):

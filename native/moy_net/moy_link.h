@@ -195,14 +195,15 @@ size_t moy_svc_web_report(char *out, size_t cap);
 
 #if (defined(MOY_NET_LIVE) && MOY_NET_LIVE) || (defined(MOY_NET_LIVE_PAGE) && MOY_NET_LIVE_PAGE)
 // An app's prefs rows shared by its service on the board and its windows
-// on the page (moy_svc_prefs.c, its header the contract): the rows they are
-// (the kernel's settings rows; NULL: none cross), a session's start (the
+// on the page (moy_svc_prefs.c, its header the contract): the stores they
+// are in (the apps' prefs, moy_settings.h's THE APPS' PREFS: the kernel's on
+// a board; NULL: none cross), a session's start (the
 // board forgets what was agreed, the page scans again), the rows of `apps`
 // taken as agreed (the page, at the board's 'H'), the rows changed since
 // the last scan sent as 'P' plaintexts through `say` (0, -1 when a say
 // failed), a 'P' plaintext taken, and the rows sent and taken.
-struct moy_settings;
-void moy_svc_prefs_rows(struct moy_settings *rows);
+struct moy_prefs;
+void moy_svc_prefs_rows(struct moy_prefs *rows);
 // The table made now (THE TABLE, moy_svc_prefs.c): the board's, as it first
 // serves an app, so a page's session never makes it mid-heap. 0 where it
 // could not be.

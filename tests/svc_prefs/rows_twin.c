@@ -1,6 +1,8 @@
-// The rows one end of the apps' prefs channel shares (native/moy_net/
-// moy_svc_prefs.c), for tests/test_svc_prefs.py: a settings store over
-// malloc, set, read and deleted by the test.
+// The apps' prefs one end of the apps' prefs channel shares (native/moy_net/
+// moy_svc_prefs.c), for tests/test_svc_prefs.py: a prefs table over malloc
+// (moy_settings.h's THE APPS' PREFS), each row named `<app>_<key>` and kept
+// in app <app>'s store (the name's first '_' parts them), set, read and
+// deleted by the test.
 #include <stdlib.h>
 #include <string.h>
 
@@ -16,28 +18,43 @@ static void release(void *p, size_t n) {
 }
 
 static const moy_htab_mem_t MEM = {zalloc, release};
-static moy_settings_t *S;
+static moy_prefs_t *P;
 
 void *twin_rows(void) {
-    if (S == NULL) {
-        S = moy_settings_new(&MEM);
+    if (P == NULL) {
+        P = moy_prefs_new(&MEM);
     }
-    return S;
+    return P;
+}
+
+// `k`'s app's store (made where `make`), its key in `*key`.
+static moy_settings_t *store(const char *k, const char **key, int make) {
+    const char *u = strchr(k, '_');
+    if (u == NULL) {
+        return NULL;
+    }
+    *key = u + 1;
+    return moy_prefs_rows(P, k, (size_t)(u - k), make);
 }
 
 int twin_set(const char *k, const char *json) {
-    return moy_settings_set(S, k, strlen(k), json, strlen(json));
+    const char *key;
+    moy_settings_t *s = store(k, &key, 1);
+    return s == NULL ? -1 : moy_settings_set(s, key, strlen(key), json, strlen(json));
 }
 
 int twin_delete(const char *k) {
-    return moy_settings_delete(S, k, strlen(k));
+    const char *key;
+    moy_settings_t *s = store(k, &key, 0);
+    return s != NULL && moy_settings_delete(s, key, strlen(key));
 }
 
 // Row `k`'s text into `out` (cap bytes): its length, or -1 where none.
 int twin_get(const char *k, char *out, size_t cap) {
-    const char *j;
+    const char *key, *j;
     size_t jn;
-    if (!moy_settings_get(S, k, strlen(k), &j, &jn)) {
+    moy_settings_t *s = store(k, &key, 0);
+    if (s == NULL || !moy_settings_get(s, key, strlen(key), &j, &jn)) {
         return -1;
     }
     memcpy(out, j, jn < cap ? jn : cap);

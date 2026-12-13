@@ -284,6 +284,11 @@ class WebCartKeep:
     def erased(self, cart, key):
         self.link.queue({"op": "wdel", "cart": cart, "key": key})
 
+    def kept(self, cart, key):
+        """A file the console wrote in an app's folder (its prefs,
+        moy_docs.PREFS_NAME), made durable as a cart's written files are."""
+        self.link.queue({"op": "wput", "cart": cart, "key": key})
+
 
 class _Pick:
     """A question to the player: their own copy of one file. `poll()` is
