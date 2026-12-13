@@ -274,6 +274,13 @@ void moy_prefs_served(const char *id, size_t n, const char *path) {
     moy_buf_free(&b);
 }
 
+int moy_prefs_service_owns(const char *id, size_t n) {
+    uint8_t ns[MOY_PREFS_NS_MAX];
+    int nn = moy_files_path_of(id, n, ns, sizeof(ns));
+    return nn > 0 && moy_live_svc_serves != NULL
+           && moy_live_svc_serves((const char *)ns, (size_t)nn);
+}
+
 void moy_prefs_landed(const char *id, size_t n, const char *text, size_t len) {
     uint8_t ns[MOY_PREFS_NS_MAX];
     int nn;

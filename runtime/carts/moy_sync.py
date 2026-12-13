@@ -430,7 +430,8 @@ def skip_staged(name):
 # its console's store of the app's prefs as it lands, key by key against the
 # file it served the page (moy_settings.h's THE MERGE; native/moy_net/
 # moy_sync_apply.c's prefs_landed, moy_webhost.c's pull); a served app's are
-# its service's, crossing as 'P' rows (native/moy_net/moy_svc_prefs.c).
+# its service's, crossing as 'P' rows (native/moy_net/moy_svc_prefs.c), and
+# the page's file of them is taken and dropped (moy_prefs_service_owns).
 # Every file crosses as bytes, a write staged on its way to its key stays home,
 # and a whole-folder delete is one app. ONE WRITER PER MODE: on a board-served
 # page the board is of record -- the page pulls `/apps.json` and its watcher

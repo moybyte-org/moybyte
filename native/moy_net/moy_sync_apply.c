@@ -83,6 +83,14 @@ void moy_pmem_forget(const char *path);
 void moy_prefs_landed(const char *id, size_t n, const char *text, size_t len);
 #pragma weak moy_prefs_landed
 
+// Whether the app in folder `id` keeps its prefs in its service, whose rows
+// cross key by key as 'P' (native/moy_net/moy_svc_prefs.c): the service's
+// store is of record, and the page's file of them never lands, or a reboot
+// before the service's next write would start it on the page's (modmoy_net.c's;
+// weak: a build that serves no service links none).
+int moy_prefs_service_owns(const char *id, size_t n);
+#pragma weak moy_prefs_service_owns
+
 // `gone`: the file was deleted, every row the page held taken away.
 static void prefs_landed(const op_t *o, int gone) {
     if (moy_prefs_landed == NULL || o->root != MOY_SYNC_APPS || o->nseg != 2
@@ -546,6 +554,11 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
         && !truthy(op, op_end, "pub") && !truthy(op, op_end, "d")) {
         why(out, "not bytes");          // an app's file crosses as bytes alone
         return 1;
+    }
+    if (o->root == MOY_SYNC_APPS && moy_prefs_service_owns != NULL
+        && strcmp(last_seg(o), PREFS_NAME) == 0
+        && moy_prefs_service_owns(o->rel + o->seg[0], o->seg_n[0])) {
+        return 0;                       // taken: its rows crossed as 'P'
     }
     int new_item = 0;
     if (o->root == MOY_SYNC_CARTS) {
