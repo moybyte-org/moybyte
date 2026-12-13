@@ -140,3 +140,4 @@
 134 moy_game_list | int moy_game_list(const char *prefix, size_t n, uint32_t index, void *dst, size_t cap)
 135 moy_lobby | int32_t moy_lobby(void)
 136 moy_files_restore | int32_t moy_files_restore(const char *kind, const char *name, void *restored, size_t restored_cap)
+137 moy_present_lut | int moy_present_lut(const void *px, size_t n, const void *lut, size_t lut_n)
