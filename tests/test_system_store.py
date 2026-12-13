@@ -240,6 +240,16 @@ def test_a_stepped_save_is_two_sessions_and_yields_to_a_newer_write(tmp_path):
     assert next(steps, None) is None and not ws.system.dirty()
     got = moy_carts.load_system(ws.carts_root)
     assert got["k"] == 2 and got["other"] == 3
+    # a flush of the same rows between the two takes the rows' file view,
+    # which on a board empties the one the first op wrote: the second op
+    # takes the view again, so the file is the rows' whole
+    ws.system.set("k", 4, False)
+    steps = ws.prefs.save_steps()
+    next(steps)
+    ws.system.flush()
+    assert next(steps, None) is None and not ws.system.dirty()
+    with open(moy_carts.system_store_path(ws.carts_root)) as f:
+        assert f.read() == ws.system.file()
 
 
 def test_a_read_only_console_attempts_no_write(tmp_path):

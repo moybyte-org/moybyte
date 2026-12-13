@@ -203,15 +203,16 @@ class SystemStore:
         `_write` writes them, a store op a frame (moy_docs.save_system_steps)
         -- for a write that must not hold one frame for all three of its
         writes (the install prompt's consent: 120 ms on the T-Deck's card).
+        Each op writes the C side's copy (`Settings.file_view`), as `_write`
+        does: it runs in an app's frames (Get Carts' install and Remove).
         A change to the rows between the two is written whole by `flush`."""
         rows = self.rows
         if self.safe or not self.store.writable() or not rows.dirty():
             rows.flush()
             return
         gen = rows.gen()
-        text = rows.dump()
         ws = self.ws
-        steps = ws.carts_store.save_system_steps(text, ws.carts_root)
+        steps = ws.carts_store.save_system_steps(rows.file_view, ws.carts_root)
         try:
             self.store.call(lambda: next(steps))
             yield
