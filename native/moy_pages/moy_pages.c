@@ -252,6 +252,52 @@ bool moy_pages_grow(void *p, size_t n) {
     return ok;
 }
 
+bool moy_pages_cut(void *p, size_t n) {
+    const moy_pages_ops_t *o = P.ops;
+    if (!moy_pages_owns(p) || n == 0 || o->run_trim == NULL) {
+        return false;
+    }
+    size_t bytes = lines(n);
+    uint32_t slot;
+    o->lock();
+    block_t *b = block_at(p, &slot);
+    bool ok = b != NULL && bytes <= b->bytes;
+    if (ok && bytes < b->bytes) {
+        // The run the new end falls in, and how much of it stays.
+        size_t at = 0, keep = 0;
+        uint32_t r = 0;
+        for (; r < b->nruns; r++) {
+            size_t rb = r + 1u == b->nruns ? b->bytes - at : (size_t)b->run_pages[r] * MOY_PAGE;
+            if (at + rb >= bytes) {
+                keep = bytes - at;
+                break;
+            }
+            at += rb;
+        }
+        // The window lets go of the cut bytes before the heap has them back.
+        uint32_t need = pages_of(bytes);
+        uintptr_t va = P.base + (uintptr_t)b->first * MOY_PAGE;
+        if ((size_t)need * MOY_PAGE > bytes) {
+            o->forget(va + bytes, (size_t)need * MOY_PAGE - bytes);
+        }
+        if (need < b->pages) {
+            o->unmap(va + (uintptr_t)need * MOY_PAGE, b->pages - need);
+            mark(b->first + need, b->pages - need, false);
+            P.nused -= b->pages - need;
+        }
+        o->run_trim(b->runs[r], keep);
+        for (uint32_t k = r + 1u; k < b->nruns; k++) {
+            o->run_free(b->runs[k]);
+        }
+        b->nruns = (uint8_t)(r + 1u);
+        b->run_pages[r] = (uint8_t)pages_of(keep);
+        b->pages = (uint16_t)need;
+        b->bytes = (uint32_t)bytes;
+    }
+    o->unlock();
+    return ok;
+}
+
 bool moy_pages_free(void *p) {
     if (!moy_pages_owns(p)) {
         return false;

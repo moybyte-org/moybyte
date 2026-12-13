@@ -40,6 +40,8 @@ def lib():
         ("moy_pages_alloc", [ctypes.c_size_t], P),
         ("moy_pages_free", [P], ctypes.c_bool),
         ("moy_pages_grow", [P, ctypes.c_size_t], ctypes.c_bool),
+        ("moy_pages_cut", [P, ctypes.c_size_t], ctypes.c_bool),
+        ("moy_pages_host_forgot", [], U32),
         ("moy_pages_room", [], ctypes.c_size_t),
         ("moy_pages_owns", [P], ctypes.c_bool),
         ("moy_pages_stats", [ctypes.POINTER(Stats)], None),
@@ -227,6 +229,51 @@ def test_a_grow_in_too_many_pieces_gives_back_only_what_it_took(heap):
     assert heap.moy_pages_host_free_pages() == free
     assert stats(heap).runs == 8
     assert heap.moy_pages_grow(p, 16 * PAGE)
+
+
+def test_a_cut_keeps_the_block_where_it_stands_and_gives_the_rest_back(heap):
+    """A gc area's tail cut (tools/patch_gc_shrink_tail.py): the pages past
+    the new end unmapped and given back, the run it ends in trimmed, the
+    window's lines over the rest of its last page dropped first."""
+    free = heap.moy_pages_host_free_pages()
+    p = heap.moy_pages_alloc(8 * PAGE)
+    before = entries(heap, p, 8)
+    assert heap.moy_pages_cut(p, 3 * PAGE + 1000)
+    assert entries(heap, p, 4) == before[:4], "its bytes stay where they were"
+    assert entries(heap, p, 8)[4:] == [-1] * 4
+    assert stats(heap).used == 4
+    assert heap.moy_pages_host_forgot() == PAGE - 1024    # 1000 rounds to a line
+    assert heap.moy_pages_host_free_pages() == free - 4   # the tail in its last page
+    assert not heap.moy_pages_grow(p, 5 * PAGE), "its last page is the heap's too"
+    assert heap.moy_pages_cut(p, PAGE)                    # to a whole page: nothing to drop
+    assert heap.moy_pages_host_forgot() == PAGE - 1024
+    assert heap.moy_pages_host_free_pages() == free - 2
+    heap.moy_pages_free(p)
+    assert heap.moy_pages_host_free_pages() == free
+
+
+def test_a_cut_up_block_gives_back_the_runs_past_its_new_end(heap):
+    for page in range(0, 256, 4):                       # free runs of three pages
+        heap.moy_pages_host_pin(page)
+    free = heap.moy_pages_host_free_pages()
+    p = heap.moy_pages_alloc(16 * PAGE)
+    assert stats(heap).runs == 15
+    assert heap.moy_pages_cut(p, 5 * PAGE)
+    s = stats(heap)
+    assert (s.used, s.runs) == (5, 5)
+    assert heap.moy_pages_host_free_pages() == free - 10    # a page and its tail's, each
+    assert -1 not in entries(heap, p, 5)
+    heap.moy_pages_free(p)
+    assert heap.moy_pages_host_free_pages() == free
+
+
+def test_only_a_block_s_own_bytes_are_cut(heap):
+    p = heap.moy_pages_alloc(8 * PAGE)
+    assert not heap.moy_pages_cut(p, 9 * PAGE), "a cut never grows"
+    assert heap.moy_pages_cut(p, 8 * PAGE)
+    assert not heap.moy_pages_cut(p + PAGE, PAGE)
+    assert not heap.moy_pages_cut(0x1000, PAGE)
+    assert stats(heap).used == 8
 
 
 def test_the_room_is_the_whole_pages_the_heap_s_pieces_give_at_most_the_window_s(lib):

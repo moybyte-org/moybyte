@@ -27,6 +27,7 @@
 
 #if CONFIG_SPIRAM
 
+#include <assert.h>
 #include <stdio.h>
 
 #include "esp_attr.h"
@@ -195,6 +196,21 @@ static void pg_unmap(uintptr_t va, uint32_t n) {
     }
 }
 
+#if !CONFIG_HEAP_POISONING_COMPREHENSIVE
+// TLSF trims a shrinking block in place (tlsf_realloc's block_trim_used);
+// comprehensive poisoning moves every block it reallocates, so there no run
+// is trimmed (s_ops' run_trim is NULL).
+static void pg_run_trim(void *run, size_t bytes) {
+    void *kept = heap_caps_realloc(run, bytes + PG_TAIL, MALLOC_CAP_SPIRAM);
+    assert(kept == run);
+    (void)kept;
+}
+#endif
+
+static void pg_forget(uintptr_t va, size_t bytes) {
+    esp_cache_msync((void *)va, bytes, ESP_CACHE_MSYNC_FLAG_DIR_M2C);
+}
+
 static void *pg_meta_alloc(size_t n) {
     return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
 }
@@ -213,7 +229,12 @@ static void pg_unlock(void) {
 
 static const moy_pages_ops_t s_ops = {
     pg_run_alloc, pg_run_free, pg_largest, pg_room, pg_take, pg_map, pg_unmap,
-    pg_meta_alloc, pg_meta_free, pg_lock, pg_unlock,
+#if CONFIG_HEAP_POISONING_COMPREHENSIVE
+    NULL,
+#else
+    pg_run_trim,
+#endif
+    pg_forget, pg_meta_alloc, pg_meta_free, pg_lock, pg_unlock,
 };
 
 // From app_main, before the VM: its stack is internal, which esp_mmu_map()
