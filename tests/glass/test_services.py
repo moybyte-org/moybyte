@@ -87,7 +87,8 @@ def the_event_rings_keep_their_records(board):
     times over loses nothing, a burst past the depth drops the oldest and the
     reader reads the gap as one LOST record, and reading allocates nothing.
     The records are posted on the `local` source, whose latch they leave
-    alone."""
+    alone. The read span stores no name the snippets' shared namespace
+    (`ws._g`) lacks: a first store can grow that dict, which counts."""
     board.pyexec("import array, gc, moy_input as I\n"
                  "t = ws.input\n"
                  "s = t.source('local')\n"
@@ -104,6 +105,7 @@ def the_event_rings_keep_their_records(board):
                  "    s.post(I.EV_EDGE, i, 0, 1)\n"
                  "n = t.events(ws._eb, ws._er)\n"
                  "first = (ws._eb[I.EV_KIND], ws._eb[I.EV_B], ws._eb[I.EV_FIELDS + I.EV_A])\n"
+                 "m0 = m1 = 0\n"
                  "gc.collect()\n"
                  "m0 = gc.mem_alloc()\n"
                  "for i in range(100):\n"
