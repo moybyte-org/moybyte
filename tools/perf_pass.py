@@ -88,8 +88,9 @@ WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
                     measured as a roster cart and removed again; absent (with
                     the reason) when the OTA signing key is not on this
                     machine. Where the SDK builds its native module
-                    (NATIVE_CHIPS), the same cart is measured again on it
-                    ("Jet Teapot native uncapped")
+                    (NATIVE_CHIPS), the cart built with it too is pushed over
+                    it and measured on that module ("Jet Teapot native
+                    uncapped")
 
 and leaves the board as it found it: no cart, diag, uncap and the FPS chip as
 they were, the window it opened closed, the carts it pushed gone.
@@ -174,8 +175,10 @@ COMPILED_FOLDER = "jet_teapot.moy"
 COMPILED_ID = "teapot"
 # The chips Jet Teapot's native module is built for beside its wasm one
 # (`jet_cart.py --native`): the same C++ on the console's two tiers, read as
-# "Jet Teapot native uncapped" beside "Jet Teapot uncapped", its consent's
-# full_access on for the one and off for the other.
+# "Jet Teapot native uncapped" beside "Jet Teapot uncapped". The wasm one is
+# the cart as published, with no native module: a cart carrying both keeps
+# the VM for its run whichever module runs (native/moy_play/moy_play.h, THE
+# VM-FREE RULE), so its wasm run is not the one the metric's history holds.
 NATIVE_CHIPS = ("esp32s3", "esp32p4")
 # The native (ELF) tier's cart: the SDK's game fixture (tests/fixtures/elf).
 NATIVE = "Game Native"
@@ -1354,45 +1357,52 @@ class Stage:
         return r.get("windows") or [r["fps"]]
 
     def compiled(self):
-        """Jet Teapot: built for this chip, with its native module where the
-        SDK builds one (NATIVE_CHIPS), pushed, measured uncapped on each,
-        removed."""
+        """Jet Teapot: built for this chip, pushed, measured uncapped, and
+        where the SDK builds its native module (NATIVE_CHIPS), built with it
+        too and measured on it; removed."""
         from tools import board_config, jet_cart, wasm_module
         if wasm_module.signing_key() is None:
             raise RuntimeError("no OTA signing key on this machine: a board "
                                "runs only modules signed with the key it trusts")
         chip = board_config.load(self.board_dir)["board"]["chip"]
-        native = (chip,) if chip in NATIVE_CHIPS else ()
         work = tempfile.mkdtemp(prefix="moy_perf_jet_")
         try:
-            self._compiled(jet_cart.build(work, chips=(chip,), native=native), native)
+            local = jet_cart.build(os.path.join(work, "wasm"), chips=(chip,))
+            dual = (jet_cart.build(os.path.join(work, "native"), chips=(chip,),
+                                   native=(chip,))
+                    if chip in NATIVE_CHIPS else None)
+            self._compiled(local, dual)
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
-    def _compiled(self, local, native=()):
+    def _compiled(self, local, dual=None):
+        """The cart `local` pushed and run uncapped on its wasm module ("Jet
+        Teapot uncapped"); then the cart `dual`, which carries the native
+        module too, pushed over it and run on that module, its consent's
+        full_access turned on ("Jet Teapot native uncapped"). The consent
+        records go back as they were (push_cart.consent_give_back), and the
+        folder goes where the push made it."""
         import push_cart
         b = self.b
+        consent = push_cart.consent_take(b) if dual else None
         t = time.monotonic()
         fresh = push_cart.push_folder(b, self.board_dir, local, COMPILED_FOLDER)
         self.phases["compiled push"] = round(time.monotonic() - t, 1)
         uncap_was = bool(b.pyval("getattr(ws, 'uncap', False)", timeout=10))
-        opt = "ws.consent.opt(%r, 'full_access', %%r)" % COMPILED_ID
-        was = native and bool(b.pyval("__import__('app_perms').native_opted("
-                                      "ws.consent.get(%r))" % COMPILED_ID, timeout=10))
         try:
             b.cmd("uncap 1", wait_for="REMOTE uncap")
-            if native:
-                b.pyval(opt % False, timeout=10)
             self.cart(COMPILED, "%s uncapped" % COMPILED, COMPILED_SAMPLES)
-            if native:
-                b.pyval(opt % True, timeout=10)
+            if dual:
+                push_cart.push_folder(b, self.board_dir, dual, COMPILED_FOLDER)
+                b.pyval("ws.consent.opt(%r, 'full_access', True)" % COMPILED_ID,
+                        timeout=10)
                 self.cart(COMPILED, "%s native uncapped" % COMPILED, COMPILED_SAMPLES)
         finally:
             b.cmd("uncap %d" % uncap_was, wait_for="REMOTE uncap")
-            if native:
-                b.pyval(opt % was, timeout=10)
             if fresh:
                 push_cart.drop_folders(b, [COMPILED_FOLDER])
+            if dual:
+                push_cart.consent_give_back(b, consent)
 
     # -- the whole stage ---------------------------------------------------
 

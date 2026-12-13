@@ -891,43 +891,58 @@ def test_the_cycles_memory_read_takes_the_cover_cache_out_of_buffers_and_psram()
 
 class _Board:
     """What `Stage._compiled` asks of a board: its expressions and commands,
-    in order, the consent it reads answered with `opted`."""
+    in order."""
 
-    def __init__(self, opted):
-        self.opted = opted
+    def __init__(self):
         self.said = []
 
     def pyval(self, expr, timeout=None, strict=False):
         self.said.append(expr)
-        return self.opted if "native_opted" in expr else False
+        return False
 
     def cmd(self, line, wait_for=None, timeout=None):
         self.said.append(line)
 
 
-@pytest.mark.parametrize("opted", [False, True])
-def test_jet_is_measured_on_its_wasm_module_then_its_native_one_and_the_choice_put_back(
-        monkeypatch, opted):
+def _pushes(monkeypatch, b, fresh=True):
+    """push_cart's verbs on `b`, each said in order."""
     import push_cart
-    monkeypatch.setattr(push_cart, "push_folder", lambda *a: False)
-    b = _Board(opted)
+    monkeypatch.setattr(push_cart, "push_folder",
+                        lambda _b, _d, local, folder: b.said.append(("push", local)) or fresh)
+    monkeypatch.setattr(push_cart, "drop_folders",
+                        lambda _b, folders: b.said.append(("drop", list(folders))))
+    monkeypatch.setattr(push_cart, "consent_take",
+                        lambda _b: b.said.append("take") or ("row", {}))
+    monkeypatch.setattr(push_cart, "consent_give_back",
+                        lambda _b, before: b.said.append(("give back", before)))
+
+
+def test_jet_is_measured_on_the_wasm_cart_then_on_the_native_module_and_the_consent_put_back(
+        monkeypatch):
+    b = _Board()
+    _pushes(monkeypatch, b)
     st = pp.Stage(b, "tdeck", "firmware/x", log=lambda *a: None)
     took = []
     monkeypatch.setattr(st, "cart", lambda title, label, n: took.append((label, b.said[-1])))
-    st._compiled("/tmp/jet", native=("esp32s3",))
-    opt = "ws.consent.opt(%r, 'full_access', %%r)" % pp.COMPILED_ID
-    assert took == [("Jet Teapot uncapped", opt % False),
-                    ("Jet Teapot native uncapped", opt % True)]
-    assert b.said[-2:] == ["uncap 0", opt % opted]
+    st._compiled("/tmp/jet", "/tmp/jet_dual")
+    opt = "ws.consent.opt(%r, 'full_access', True)" % pp.COMPILED_ID
+    # the wasm metric's cart carries no native module: a cart carrying both
+    # keeps the VM for its run, so its wasm run is not the history's
+    assert took == [("Jet Teapot uncapped", "uncap 1"),
+                    ("Jet Teapot native uncapped", opt)]
+    assert b.said.index(("push", "/tmp/jet")) < b.said.index(("push", "/tmp/jet_dual"))
+    assert b.said[0] == "take"
+    assert b.said[-3:] == ["uncap 0", ("drop", [pp.COMPILED_FOLDER]),
+                           ("give back", ("row", {}))]
 
 
 def test_a_chip_with_no_native_build_measures_the_wasm_module_alone(monkeypatch):
-    import push_cart
-    monkeypatch.setattr(push_cart, "push_folder", lambda *a: False)
-    b = _Board(False)
+    b = _Board()
+    _pushes(monkeypatch, b, fresh=False)
     st = pp.Stage(b, "c3_zero", "firmware/x", log=lambda *a: None)
     took = []
     monkeypatch.setattr(st, "cart", lambda title, label, n: took.append(label))
     st._compiled("/tmp/jet")
     assert took == ["Jet Teapot uncapped"]
-    assert not any("consent" in s for s in b.said)
+    assert not any("consent" in str(s) or s == "take" for s in b.said)
+    assert not any(isinstance(s, tuple) and s[0] == "drop" for s in b.said)
