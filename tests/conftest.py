@@ -262,12 +262,12 @@ def _ledger_caches_back():
     mm = sys.modules.get("moy_mem")
     if mm is not None and hasattr(mm, "chaos"):
         mm.chaos(mm.CHAOS_OFF)
-    dc = sys.modules.get("device_canvas")
-    if dc is not None:
-        dc._SHORT[0] = 0
-    uh = sys.modules.get("ui_host")
-    if uh is not None:
-        uh._NO_ROOM[0] = None
+    short = getattr(sys.modules.get("device_canvas"), "_SHORT", None)   # a test's stand-in has none
+    if short is not None:
+        short[0] = 0
+    no_room = getattr(sys.modules.get("ui_host"), "_NO_ROOM", None)
+    if no_room is not None:
+        no_room[0] = None
 
 
 @pytest.fixture(autouse=True)
