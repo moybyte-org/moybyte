@@ -1370,14 +1370,19 @@ static MP_DEFINE_CONST_FUN_OBJ_2(mod_sheet_adopt_obj, mod_sheet_adopt);
 
 // sheet_file(h, path) -> bool: run `h`'s own sheet (run_begin's SHEET_OWN)
 // decoded from the cart's .moygfx file at `path` (moycore_files_sheet), so
-// neither the text nor the pixels pass through the Python heap; False for a
-// run with no sheet of its own or a file that does not read.
+// neither the text nor the pixels pass through the Python heap, and its p8
+// machine's sheet bytes packed again from it (moycore_lua_p8_sheet); False
+// for a run with no sheet of its own or a file that does not read.
 static mp_obj_t mod_sheet_file(mp_obj_t h_obj, mp_obj_t path)
 {
     moycore_run *r = moycore_run_of((uint32_t)mp_obj_get_int(h_obj));
     if (r == NULL || r->c.sheet_own == NULL) return mp_const_false;
-    return mp_obj_new_bool(moycore_files_sheet(mp_obj_str_get_str(path), r->c.sheet_own,
-                                               (size_t)MOY_SHEET_W * MOY_SHEET_H) >= 0);
+    if (moycore_files_sheet(mp_obj_str_get_str(path), r->c.sheet_own,
+                            (size_t)MOY_SHEET_W * MOY_SHEET_H) < 0) {
+        return mp_const_false;
+    }
+    moycore_lua_p8_sheet(r);
+    return mp_const_true;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_sheet_file_obj, mod_sheet_file);
 

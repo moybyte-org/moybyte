@@ -766,6 +766,19 @@ void moycore_lua_p8_memory(uint8_t *mem, uint8_t *rom)
     g_p8_next_rom = rom;
 }
 
+void moycore_lua_p8_sheet(moycore_run *r)
+{
+    const uint8_t *px;
+    uint32_t a;
+    if (r == NULL || r->p8mem == NULL || r->c.con.sheet == NULL) return;
+    px = r->c.con.sheet->pix;
+    for (a = 0; a < 0x2000; a++) {
+        uint8_t v = (uint8_t)((px[a * 2] & 15) | ((px[a * 2 + 1] & 15) << 4));
+        r->p8mem[a] = v;
+        if (r->p8rom) r->p8rom[a] = v;
+    }
+}
+
 // -- the meters ----------------------------------------------------------------
 
 void moycore_lua_meters(moycore_lua_meters_t *out)

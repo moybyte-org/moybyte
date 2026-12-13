@@ -15,7 +15,7 @@ import glass
 from glass import needs
 from on_glass import (a_cart_error_names_its_line, a_held_stick_keeps_the_front, CART_ERRORS, cart_up, KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
                       _home_desk, _in_the_room, _internal_heap, _runs_clean, run_gone, launched, can_front,
-                      a_vm_free_frame_makes_no_crossing, push_fixture)
+                      a_vm_free_frame_makes_no_crossing, push_fixture, _push_folder, RESCAN)
 
 
 def paint_saves_a_stroke_on_leaving(board, budget_ms=3000):
@@ -541,3 +541,39 @@ def test_the_console_s_atan2_is_the_wasm_s(board, tmp_path):
           % (len(ATAN2_ARGS) - len(apart), len(ATAN2_ARGS), glass.BOARD, apart))
     assert len(deck) == len(wasm) == len(ATAN2_ARGS)
     assert not apart, apart
+
+
+# An imported PICO-8 cart reads its sheet as memory: 0x0000-0x1fff is the
+# sprite sheet, its upper half doubling as map rows 32-63, as on PICO-8. The
+# machine packs those bytes from the sheet when it opens, and a board run's
+# own sheet is filled from its file after that (device/moycore_glue.py's
+# _sheet_file), so the run packs them again once it is
+# (moycore_lua_p8_sheet). Sheet row 64 begins with pixels 2, 1: the byte at
+# 0x1000 is 0x12, and map cell (0, 32) is that byte.
+P8_SHEET_TITLE = "P8 Sheet Probe"
+P8_SHEET_SRC = ("pico-8 cartridge // http://www.pico-8.com\nversion 42\n__lua__\n"
+                "-- " + P8_SHEET_TITLE + "\n"
+                "byte, cell, low = peek(0x1000), mget(0, 32), peek(0x0000)\n"
+                "function _update() end\n"
+                "function _draw() cls(0) end\n"
+                "__gfx__\n"
+                + "".join(("21" if y == 64 else "70" if y == 0 else "00") + "0" * 126 + "\n"
+                          for y in range(128)))
+
+
+@needs("console", "lua")
+def test_an_imported_p8_cart_reads_its_sheet_as_memory(board, tmp_path):
+    import import_p8
+    src = tmp_path / "sheet_probe.p8"
+    src.write_text(P8_SHEET_SRC, encoding="utf-8")
+    local = tmp_path / "p8_sheet_probe.moy"
+    import_p8.import_p8(str(src), str(local))
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
+    _push_folder(board, board.board_dir, str(local), root.rstrip("/") + "/p8_sheet_probe.moy")
+    board.pyval(RESCAN, timeout=60)
+
+    def read(b):
+        got = b.pyval("[ws.run.player.lua.get_global(k) for k in ('byte', 'cell', 'low')]",
+                      timeout=10, strict=True)
+        assert got == [0x12, 0x12, 0x07], got
+    _runs_clean(board, P8_SHEET_TITLE, read)

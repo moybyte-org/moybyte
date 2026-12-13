@@ -814,6 +814,12 @@
   {"test": "tests/glass/test_perf.py::test_perf_memory_cycle", "board": "guition_p4", "target": "glass:tests/glass/test_perf.py::test_perf_memory_cycle"},
   {"test": "tests/glass/test_perf.py::test_perf_memory_cycle", "board": "guition_s3", "target": "glass:tests/glass/test_perf.py::test_perf_memory_cycle"},
   {"test": "tests/glass/test_perf.py::test_perf_memory_cycle", "board": "p4", "target": "glass:tests/glass/test_perf.py::test_perf_memory_cycle"},
-  {"test": "tests/glass/test_perf.py::test_perf_memory_cycle", "board": "tdeck", "target": "glass:tests/glass/test_perf.py::test_perf_memory_cycle"}
+  {"test": "tests/glass/test_perf.py::test_perf_memory_cycle", "board": "tdeck", "target": "glass:tests/glass/test_perf.py::test_perf_memory_cycle"},
+  {"test": "tests/glass/test_carts.py::test_an_imported_p8_cart_reads_its_sheet_as_memory", "board": "cores3", "target": "glass:tests/glass/test_carts.py::test_an_imported_p8_cart_reads_its_sheet_as_memory"},
+  {"test": "tests/glass/test_carts.py::test_an_imported_p8_cart_reads_its_sheet_as_memory", "board": "elecrow_p4", "target": "glass:tests/glass/test_carts.py::test_an_imported_p8_cart_reads_its_sheet_as_memory"},
+  {"test": "tests/glass/test_carts.py::test_an_imported_p8_cart_reads_its_sheet_as_memory", "board": "guition_p4", "target": "glass:tests/glass/test_carts.py::test_an_imported_p8_cart_reads_its_sheet_as_memory"},
+  {"test": "tests/glass/test_carts.py::test_an_imported_p8_cart_reads_its_sheet_as_memory", "board": "guition_s3", "target": "glass:tests/glass/test_carts.py::test_an_imported_p8_cart_reads_its_sheet_as_memory"},
+  {"test": "tests/glass/test_carts.py::test_an_imported_p8_cart_reads_its_sheet_as_memory", "board": "p4", "target": "glass:tests/glass/test_carts.py::test_an_imported_p8_cart_reads_its_sheet_as_memory"},
+  {"test": "tests/glass/test_carts.py::test_an_imported_p8_cart_reads_its_sheet_as_memory", "board": "tdeck", "target": "glass:tests/glass/test_carts.py::test_an_imported_p8_cart_reads_its_sheet_as_memory"}
  ]
 }
