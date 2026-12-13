@@ -49,9 +49,6 @@ from moy_input import (PB_MIDDLE as _PB_MIDDLE, SHIFT as _SHIFT, CTRL as _CTRL, 
 from editors_code import TextMouse
 from ticks import _ticks_ms
 
-# The cart API's names, once (see runtime/run/cart_verbs.py) -- the syntax
-# highlighter's builtin class is derived from them below.
-
 # The console-wide editor MODE table (docs/theme_and_shell_2026-11.md §10): this tab
 # edits a cart's MAIN file, so its language and its parse gate are the `code`
 # mode's, asked here rather than re-derived.
@@ -96,9 +93,9 @@ def draw_symbol_keys(cv, th, syms, x0, y, cell, h, fs, rects=None, w=None):
                         syms[i], kind="normal", app="code")
 
 
-# --- code-editor syntax highlighting (#24): text_modes' (installed at boot,
+# --- code-editor syntax highlighting (#24): code_words' (installed at boot,
 # so a text view colours code before this tab is first built) ---
-from text_modes import (_HL_TEXT, _HL_KEYWORD, _HL_STRING, _HL_NUMBER, _HL_COMMENT,
+from code_words import (_HL_TEXT, _HL_KEYWORD, _HL_STRING, _HL_NUMBER, _HL_COMMENT,
                         _HL_BUILTIN, _HL_KEYWORDS, _HL_LUA_KEYWORDS, _HL_BUILTINS,
                         _HL_CLASSES)
 # What a popover's shadow reaches past its card, at the font scale: the rows
