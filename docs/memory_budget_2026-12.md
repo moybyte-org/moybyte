@@ -243,7 +243,10 @@ in `moy_mem.h`.
   that drops a row freed past `moy_kfree`; `moy_mem_give` refuses a block it
   has no entry for.
 - THE SHARES: `moy_shares.c`'s held counts and `moy_share_take`/`give`; the
-  lines stay as caps and `moy_share_kill_below` reads the rows.
+  lines stay as caps, and `moy_share_held` (which `moy_share_kill_below` and
+  the Player's `given_back` read) answers from the ledger for the refused
+  kinds (MEDIA, RINGS, ELF, LANES) only: the standing rows' bookings move
+  neither figure before phase 5's reservations.
 - `moy_buf.h`: `moy_buf_row_t`'s `cls` and the stats' `kernel_bytes`,
   `cart_bytes` and `evictions`, which the ledger answers (the pixel
   allocator books each buffer under its use, and the pool's eviction is a
@@ -344,9 +347,10 @@ the P4s' drag fps and a big Python cart on `p4` and `guition_p4`.
    `moy_mem.stats()`, the ratchet and the pass metrics. Where a refusal would
    move behaviour, the ledger counts and does not refuse for one pass cycle:
    the lanes' pthread stacks and the media service's mixed figure are charged
-   to their rows (the caps refuse them exactly as THE SHARES' takes did), and
-   PROCS, which `player_fit` and the scheduler read, is counted past its cap
-   (`over`) and never refused.
+   to their rows (the caps refuse them exactly as THE SHARES' takes did),
+   PROCS is counted past its cap (`over`) and never refused, and
+   `moy_share_held`, which `player_fit` and `moy_share_kill_below` read,
+   answers for the refused kinds only (4.5).
 2. **The heap.** The gc patch over the ledger (4.2) and its areas as pages
    (section 9). If the pages spike fails its gates, phase 3 waits.
 3. **Big buffers.** `moy_mem.buf`, the counting patch and its test; the

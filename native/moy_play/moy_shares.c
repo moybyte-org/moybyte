@@ -91,7 +91,15 @@ uint32_t moy_share_row(const char *board, uint8_t row) {
 }
 
 uint32_t moy_share_held(uint8_t row) {
-    return row < MOY_SHARE_ROWS ? moy_mem_held(row) : 0;
+    switch (row) {
+    case MOY_SHARE_MEDIA:
+    case MOY_SHARE_RINGS:
+    case MOY_SHARE_ELF:
+    case MOY_SHARE_LANES:
+        return moy_mem_held(row);
+    default:
+        return 0;
+    }
 }
 
 uint32_t moy_share_kill_below(uint32_t procs_held) {
@@ -105,7 +113,7 @@ uint32_t moy_share_kill_below(uint32_t procs_held) {
         if (cap == MOY_SHARE_ABSENT) {
             continue;
         }
-        uint32_t held = r == MOY_SHARE_PROCS ? procs_held : moy_mem_held(r);
+        uint32_t held = r == MOY_SHARE_PROCS ? procs_held : moy_share_held(r);
         sum += held < cap ? cap - held : 0;
     }
     return sum;

@@ -58,6 +58,31 @@ def test_admission_counts_the_procs_row(name):
     assert fit.board_share(name) == mp.shares(name)[mp.SHARE_PROCS]
 
 
+def test_held_and_the_kill_threshold_read_only_what_runs_reserved(board):
+    """moy_share_held answers for the refused kinds (MEDIA, RINGS, ELF,
+    LANES): what the standing rows and PROCS book in the ledger moves neither
+    the Player's given_back nor moy_share_kill_below."""
+    from runtime import moy_mem as mm
+    assert board("tdeck")
+    kill, procs, kernel = mp.kill_below(0), mp.share_held(mp.SHARE_PROCS), mm.held(mm.KERNEL)
+    rows = [mm.row(mm.PROCS, "a window"), mm.row(mm.KERNEL, "a block")]
+    ps = [mm.take(r, 64 * KIB) for r in rows]
+    try:
+        assert mm.held(mm.KERNEL) == kernel + 64 * KIB
+        assert mp.share_held(mp.SHARE_PROCS) == procs == 0
+        assert mp.share_held(mm.KERNEL) == 0
+        assert mp.kill_below(0) == kill
+    finally:
+        for p, r in zip(ps, rows):
+            assert mm.give(p) == mm.OK and mm.end(r) == mm.OK
+    lanes = mm.row(mm.LANES, "a lane")
+    assert mm.charge(lanes, 8 * KIB) == mm.OK
+    assert mp.share_held(mp.SHARE_LANES) == 8 * KIB
+    assert mp.kill_below(0) == kill - 8 * KIB
+    mm.uncharge(lanes, 8 * KIB)
+    assert mm.end(lanes) == mm.OK
+
+
 def test_an_event_ring_is_a_take_from_the_rings_row(board):
     """native/moy_input's rings a task writes are takes from the PSRAM
     ledger's RINGS row (native/moy_kernel/moy_mem.h), held to THE SHARES'

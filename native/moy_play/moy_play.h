@@ -218,10 +218,11 @@ int moy_share_use(const char *board);
 uint32_t moy_share_cap(uint8_t row);
 // `board`'s row (NULL: the line in use) in bytes, ABSENT or NONE.
 uint32_t moy_share_row(const char *board, uint8_t row);
-// What a row's kind holds in the PSRAM ledger (native/moy_kernel/moy_mem.h,
-// whose MOY_MEM_* kinds are these rows index for index): its rows' blocks
-// and charges. The ledger holds every take of a row to its cap on the line in
-// use (THE CAPS there).
+// What a run's takes hold of a refused row (MEDIA, RINGS, ELF, LANES) in the
+// PSRAM ledger (native/moy_kernel/moy_mem.h, whose MOY_MEM_* kinds are these
+// rows index for index): its rows' blocks and charges, which the ledger holds
+// to the row's cap on the line in use (THE CAPS there). Any other row is 0
+// here; moy_mem_held(kind) is everything a kind holds.
 uint32_t moy_share_held(uint8_t row);
 // THE KILL THRESHOLD: the PSRAM free below which the shares can no longer be
 // kept, so a background process is killed (its moy_stop first): every
