@@ -195,7 +195,7 @@ static void *svc_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
         osize = 0;
     }
     if (nsize == 0) {
-        free(ptr);
+        moy_kfree(ptr);
         s->heap -= (uint32_t)osize;
         __atomic_sub_fetch(&s_held, (uint32_t)osize, __ATOMIC_RELAXED);
         return NULL;
@@ -367,11 +367,11 @@ static int console_k(lua_State *L, int status, lua_KContext ctx) {
     lua_settop(L, 0);
     luaL_checkstack(L, 2, NULL);
     if (s->ans != NULL && moy_app_lua_json_push(L, s->ans, s->ans_n)) {
-        free(s->ans);
+        moy_kfree(s->ans);
         s->ans = NULL;
         return 1;
     }
-    free(s->ans);
+    moy_kfree(s->ans);
     s->ans = NULL;
     lua_pushnil(L);
     lua_pushfstring(L, "the console refused %s", s->req_name);
@@ -543,13 +543,13 @@ static void end(svc_t *s, int32_t code) {
         s->L = NULL;
     }
     s->co = NULL;
-    free(s->src);
+    moy_kfree(s->src);
     s->src = NULL;
-    free(s->env);
+    moy_kfree(s->env);
     s->env = NULL;
-    free(s->msg);
+    moy_kfree(s->msg);
     s->msg = NULL;
-    free(s->ans);
+    moy_kfree(s->ans);
     s->ans = NULL;
     s->req = REQ_NONE;
     s->exit = code;
@@ -782,12 +782,12 @@ static void start(svc_t *s) {
     if (failed(s, lua_pcall(s->L, 0, 0, 0), "its names do not open")) {
         return;
     }
-    free(s->env);
+    moy_kfree(s->env);
     s->env = NULL;
     if (failed(s, load_chunks(s), "it does not load")) {
         return;
     }
-    free(s->src);
+    moy_kfree(s->src);
     s->src = NULL;
     begin(s, s->start_ms * 1000u, 0, THEN_CHUNK);
 }
@@ -812,7 +812,7 @@ static int take_mail(svc_t *s) {
                 return nargs;
             }
         }
-        free(s->msg);
+        moy_kfree(s->msg);
         s->msg = NULL;
         char small[256];
         int rc = moy_evq_take(s->pid, &s->ev, small, sizeof small);
@@ -822,7 +822,7 @@ static int take_mail(svc_t *s) {
                 return -1;
             }
             if (moy_evq_take(s->pid, &s->ev, big, s->ev.n + 1u) != MOY_EVQ_OK) {
-                free(big);
+                moy_kfree(big);
                 return -1;
             }
             s->msg = big;
@@ -957,7 +957,7 @@ static void row_free(uint32_t slot) {
         moy_task_delete(MOY_TASK_SVC, s->task);
     }
     #endif
-    free(s);
+    moy_kfree(s);
 }
 
 // A done row no scheduler will reap (its VM stopped), freed with the event
@@ -996,9 +996,9 @@ int moycore_svc_start(uint32_t pid, const char *id, const moycore_svc_chunk_t *c
     char *copy = pack_chunks(chunks, count, &n);
     char *envc = env != NULL ? mem_copy(env, envn) : NULL;
     if (s == NULL || copy == NULL || (env != NULL && envc == NULL)) {
-        free(s);
-        free(copy);
-        free(envc);
+        moy_kfree(s);
+        moy_kfree(copy);
+        moy_kfree(envc);
         return MOYCORE_SVC_NOMEM;
     }
     s->src = copy;
@@ -1022,9 +1022,9 @@ int moycore_svc_start(uint32_t pid, const char *id, const moycore_svc_chunk_t *c
     s->state = MOYCORE_SVC_STARTING;
     if (!moy_evq_has(pid)) {
         if (moy_evq_open(pid, id != NULL ? id : "service", NULL, 0u) != MOY_EVQ_OK) {
-            free(copy);
-            free(envc);
-            free(s);
+            moy_kfree(copy);
+            moy_kfree(envc);
+            moy_kfree(s);
             return MOYCORE_SVC_NOMEM;
         }
         s->own_q = 1;
@@ -1036,9 +1036,9 @@ int moycore_svc_start(uint32_t pid, const char *id, const moycore_svc_chunk_t *c
         if (s->own_q) {
             moy_evq_close(pid);
         }
-        free(copy);
-        free(envc);
-        free(s);
+        moy_kfree(copy);
+        moy_kfree(envc);
+        moy_kfree(s);
         return MOYCORE_SVC_NOMEM;
     }
     #else
@@ -1166,7 +1166,7 @@ void moycore_svc_reset(void) {
                 end(s, MOY_PROC_KILLED);
             }
             row_put(i, NULL);
-            free(s);
+            moy_kfree(s);
         }
     }
     #endif

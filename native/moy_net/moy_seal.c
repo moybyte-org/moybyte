@@ -129,7 +129,7 @@ static void *seal_alloc(size_t n) {
 }
 
 static void seal_free(void *p) {
-    free(p);
+    moy_kfree(p);
 }
 
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;

@@ -38,7 +38,7 @@ static void *mem_alloc(size_t n) {
 
 static void mem_release(void *p, size_t n) {
     (void)n;
-    free(p);
+    moy_kfree(p);
 }
 
 static const moy_htab_mem_t s_mem = { mem_alloc, mem_release };

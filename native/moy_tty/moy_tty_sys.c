@@ -140,7 +140,7 @@ void *moy_tty_calloc(size_t n, size_t size) {
 }
 
 void moy_tty_free(void *p) {
-    free(p);
+    moy_kfree(p);
 }
 
 int moy_tty_pair(int fds[2]) {

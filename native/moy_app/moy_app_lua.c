@@ -1069,7 +1069,7 @@ static int l_io_type(lua_State *L) {
 static int file_close(lua_State *L) {
     file_t *f = file_check(L);
     int rc = file_save(L, f);
-    free(f->p);
+    moy_kfree(f->p);
     f->p = NULL;
     f->closed = 1;
     if (rc != 0) {
@@ -1083,7 +1083,7 @@ static int file_gc(lua_State *L) {
     file_t *f = luaL_checkudata(L, 1, FILE_MT);
     if (!f->closed) {
         file_save(L, f);
-        free(f->p);
+        moy_kfree(f->p);
         f->p = NULL;
         f->closed = 1;
     }

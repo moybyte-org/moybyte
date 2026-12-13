@@ -317,9 +317,13 @@ A mechanism promoted into one body needs a test, or it rots.
   `device/` outside the verdict sites, and of PSRAM allocations and frees in
   `native/` outside `moy_kmem.c`, `moy_mem.c` and `moy_pages` (any
   `heap_caps_*` allocation or free, a pthread `stack_alloc_caps`), with the
-  vendored trees' reasoned allowances (WAMR's until the fork's hook lands).
+  vendored trees' reasoned allowances (WAMR's until the fork's hook lands);
+  and a pinned count of the C library's `free()` in a native file that takes
+  from `moy_kalloc` (Lua's own libc pairs), since such a free leaves the
+  block's entry stale.
 - **Pass metrics, gated LOWER:** the ledger's refusals, cache refusals,
-  drops and strays per session from `moy_mem.stats()` (the dev channel's
+  drops, strays and stale entries (a booked block freed past `moy_kfree`,
+  its address made again) per session from `moy_mem.stats()` (the dev channel's
   `ledger` word, `tools/perf_pass.py`'s `LEDGER_SPEC`, held by
   `test_perf_drift_ledger`), and a growth-stall meter, `gc.grows()` (the
   time `gc_try_add_heap` takes, which phase 2's drops and fences join) in

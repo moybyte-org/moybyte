@@ -1280,7 +1280,7 @@ static int s_open, s_closed;
 
 int moy_slot_open(uint32_t size, uint32_t *cap) {
     *cap = moy_slot_host_cap;
-    free(moy_slot_host_data);
+    moy_kfree(moy_slot_host_data);
     moy_slot_host_data = moy_kalloc(moy_slot_host_cap ? moy_slot_host_cap : 1, MOY_KMEM_LIBC);
     moy_slot_host_n = 0;
     s_open = 1;
@@ -1367,7 +1367,7 @@ int moy_inst_open(uint32_t size, uint32_t *cap) {
     if (size > *cap) {
         return -EFBIG;
     }
-    free(moy_inst_host_data);
+    moy_kfree(moy_inst_host_data);
     moy_inst_host_data = moy_kalloc(*cap, MOY_KMEM_LIBC);
     if (moy_inst_host_data == NULL) {
         return -ENOMEM;

@@ -12,6 +12,11 @@ new one came from.
     block the ledger cannot see. The vendored trees we carry have their own
     pins, with their reasons.
 
+And one count that is pinned where it stands: the C library's free() in a
+native file that takes blocks from moy_kalloc. moy_kalloc books its blocks in
+the ledger and moy_kfree unbooks them; a free() leaves the entry behind, which
+the ledger counts as `stale` when the address is made again.
+
 A count that went down fails too, until its pin is lowered to it: that is
 what makes it a ratchet."""
 
@@ -82,6 +87,16 @@ VENDORED = {
                           "books its blocks (native/moy_wasm/README.md)"),
     "moy_elf/elf_loader/": (2, "the ELF loader's adapter: a loaded image's text and data"),
 }
+
+# A free() the file pairs with its own C-library allocation, never with
+# moy_kalloc.
+LIBC_FREES = {
+    "moycore/moycore_lua.c": (2, "Lua's big-block allocator (libc realloc) and the "
+                                 "host's chunk (posix_memalign)"),
+}
+
+KALLOC = re.compile(r"\bmoy_k(?:re)?alloc\(")
+LIBC_FREE = re.compile(r"(?<![\w.>])free\(")
 
 CALLS = re.compile(r"\b(heap_caps_(?:malloc|calloc|realloc|aligned_alloc|aligned_calloc"
                    r"|malloc_prefer|calloc_prefer|realloc_prefer|free|aligned_free)"
@@ -172,3 +187,27 @@ def test_direct_psram_allocations_only_go_down():
             del got[k]
         _ratchet({prefix: n}, {prefix: pin}, "the vendored %s's PSRAM calls" % prefix)
     _ratchet(got, DIRECT, "direct PSRAM allocations and frees outside the allocator")
+
+
+def test_a_file_that_takes_from_moy_kalloc_frees_through_moy_kfree():
+    native = os.path.join(ROOT, "native")
+    got = Counter()
+    for dp, _dn, fn in os.walk(native):
+        for f in fn:
+            if not f.endswith(".c"):
+                continue
+            path = os.path.join(dp, f)
+            rel = os.path.relpath(path, native).replace(os.sep, "/")
+            if rel.startswith(ALLOCATOR) or NOT_IMAGE.search("/" + rel) \
+                    or rel.startswith(tuple(VENDORED)) or rel.startswith("moy_wasm/core/"):
+                continue
+            code = _code(path)
+            if KALLOC.search(code):
+                n = len(LIBC_FREE.findall(code))
+                if n:
+                    got[rel] = n
+    pinned = {k: n for k, (n, _why) in LIBC_FREES.items()}
+    assert got == pinned, (
+        "free() in a file that takes from moy_kalloc (file: count): %s, pinned %s. A "
+        "block moy_kalloc made goes back through moy_kfree, which unbooks it from "
+        "the PSRAM ledger; free() leaves its entry stale." % (dict(got), pinned))
