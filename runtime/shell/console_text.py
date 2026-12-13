@@ -16,13 +16,6 @@ input policy's (runtime/shell/input_policy.py).
 import ui_draw as _ui_draw
 import moy_carts as _carts
 
-# The block vocabulary/compiler (#29). Imported under whichever name it's known by:
-# bare `blocks` on the device (frozen top-level) and on the host once host_app has
-# aliased it, or `runtime.blocks` when a test loads console/moy_runtime directly
-# without that alias (the device path is plain `import blocks`). Mirrors
-# moy_carts._import_blocks so neither module hard-depends on import order.
-import blocks as _blocks_mod
-
 # The inputs that type (`can_type`).
 _TYPING_INPUTS = ("keys", "tdeck")
 # The input source a paired Bluetooth keyboard is (`use_inputs`): it types
@@ -142,7 +135,8 @@ class Text:
         if cart is None:
             return False
         src = _carts.source_text(cart) or ""
-        if _blocks_mod.is_block_authored_source(src):
+        import blocks                            # the block compiler (#29)
+        if blocks.is_block_authored_source(src):
             return False                         # already block-authored main.py
         # The default new-cart template is fair game to blockify (it's boilerplate,
         # not the kid's own code) -- treat it as no real code.

@@ -22,6 +22,7 @@ console can do:
 
 import ui_draw as _ui_draw
 from chrome import _ticks_ms, _ticks_diff
+from settings_model import level as _settings_level
 
 DIM, SAVER, BLANK = 1, 2, 3
 
@@ -70,7 +71,7 @@ class IdleLadder:
         panel, an even step of its light a level, the highest full and the
         lowest still lit: the kernel's light top now, or None where the
         board's light cannot dim."""
-        v, lo, hi = self.ws.settings_layer.level("brightness")
+        v, lo, hi = _settings_level(self.ws, "brightness")
         if level is not None:
             v = max(lo, min(hi, int(level)))
         return self.loop.light_top(255 * (v - lo + 1) // (hi - lo + 1))

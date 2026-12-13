@@ -481,14 +481,21 @@ def test_a_walk_keeps_the_kids_place_in_the_code(tmp_path):
 
 def test_the_frame_loop_calls_the_router_directly(tmp_path):
     """`frame()` runs the tick every iteration, so it must name the collaborator
-    -- never a `self._journal_idle_tick()` forward (doc 3b)."""
-    calls = [n for n in ast.walk(_fn("frame"))
+    -- never a `self._journal_idle_tick()` forward (doc 3b) -- and read it as
+    built (`self._history`), so a desk no Editor opened builds no router."""
+    frame = _fn("frame")
+    calls = [n for n in ast.walk(frame)
              if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
              and n.func.attr == "idle_tick"]
     assert len(calls) == 1
     fn = calls[0].func
-    assert isinstance(fn.value, ast.Attribute) and fn.value.attr == "history"
-    assert isinstance(fn.value.value, ast.Name) and fn.value.value.id == "self"
+    assert isinstance(fn.value, ast.Name)
+    binds = [n for n in ast.walk(frame) if isinstance(n, ast.Assign)
+             and any(isinstance(t, ast.Name) and t.id == fn.value.id for t in n.targets)]
+    assert len(binds) == 1
+    got = binds[0].value
+    assert isinstance(got, ast.Attribute) and got.attr == "_history"
+    assert isinstance(got.value, ast.Name) and got.value.id == "self"
 
 
 def test_the_keypress_site_stores_the_tick_it_does_not_call(tmp_path):

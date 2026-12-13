@@ -26,7 +26,7 @@ surfaces a route lands on, and the radio service the lease powers.
 
 from app_decls import APPS
 from chrome import DEFAULT_VARIANT, NAMES
-from settings_layer import SETTINGS_TOGGLES
+from settings_model import SETTINGS_TOGGLES
 from moy_spine import (EDITOR, ROUTE_APP, ROUTE_EDITOR, ROUTE_WINDOW)
 from ui_draw import AppHost
 from layers import Layer
@@ -394,7 +394,7 @@ class Spine:
         (`_go_home_or_back`: the Editor Files opened on a project returns to the
         Files shelf, not to the launcher)."""
         ws = self.ws
-        if ws.wm.top_is(ws.settings_layer.id):  # Stage 6d: ask the stack top
+        if ws.wm.top_is(ws.SETTINGS):  # Stage 6d: ask the stack top
             ws.exit_settings()
         elif not ws.wm.top_is("launcher"):
             self._go_home_or_back()
@@ -428,8 +428,8 @@ class Spine:
             ws.apps.register(slot.id, slot.TITLE, d.get("min_size"))
             ws.app_layers.append(slot)
             ws._apps_by_id[slot.id] = slot
-        # The task manager registers when it is first built (ws.tasks_layer).
-        self.register_app(ws.settings_layer, cart=False)
+        # The task manager and Settings register when they are first built
+        # (ws.tasks_layer, ws.settings_layer).
 
     def _app_context(self, d):
         return self.ws.app_context(d["id"], d["needs"], prefs_ns=d.get("prefs_ns"))

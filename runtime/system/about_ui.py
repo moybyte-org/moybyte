@@ -29,7 +29,7 @@ import uitree as ui
 import uitree_app
 import layout_base as _lb
 import licences as _lic
-from settings_layer import board_of
+from settings_model import board_of
 
 TITLE = "Licences"
 

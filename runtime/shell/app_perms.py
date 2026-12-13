@@ -436,7 +436,7 @@ def run_admits_unsigned(ws, cart):
 
 def board_words():
     """This board's name as Settings' About says it, or None (the host)."""
-    from settings_layer import board_name
+    from settings_model import board_name
     return board_name()
 
 

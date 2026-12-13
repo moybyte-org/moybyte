@@ -1,6 +1,6 @@
 # Map (grep -n a name to jump there):
-#   _ConfigOps               the CONFIG tab's undo op codec
 #   Project                  the open cart (ProjectStore) plus the Editor's op histories
+#   Project.config_hist      the CONFIG tab's op history, built at its first read
 #   Project.history_for      the op history for a tab
 """The open cart's live WORKSPACE (Stage 1 of docs/history/shell_ux_technical_plan_v1.md).
 
@@ -13,7 +13,7 @@ edits at every frame (`flag_edits`). Its data, builders and commit_*
 verbs are `ProjectStore` (runtime/editors/project_store.py), the store's half, which
 crosses with the store (docs/history/native_kernel_2026-09.md, sprint 1b). What this
 file adds is the Editor's half: the per-tab op-history registry (`history_for`,
-`_HISTORY_TABS`), the CONFIG tab's undo codec (`_ConfigOps`) and its History --
+`_HISTORY_TABS`), the CONFIG tab's History (over `op_history.ConfigCodec`) --
 the hooks the commits drain into their journal lines.
 
 The six live-data fields are exposed back on Workstation as forwarding
@@ -22,37 +22,28 @@ Canonical home is runtime/; every board stages it.
 """
 
 from project_store import ProjectStore
-# The #111 op-history core: CONFIG's fine-grained undo lives directly on Project
-# (there is no separate ConfigEditor class the way paint/map/scene/music have one --
-# see _ConfigOps below).
-from op_history import History, OpCodec
-
-
-class _ConfigOps(OpCodec):
-    """OpCodec for the CONFIG tab (#111 phase 4): an op is `{"k":key,"o":old,
-    "n":new}` -- one field's old/new value, a single-cell codec shape
-    (invert is O(1): write `o`/`n` straight back). The doc is the Project
-    itself (config lives directly in `doc.config`, a plain dict -- there is no
-    separate ConfigEditor instance the way paint/map/scene/music each have
-    one, so no editor-identity guard is needed; `Project.reset_config_history`
-    re-baselines whenever the live dict is replaced wholesale)."""
-
-    def apply(self, doc, op):
-        doc.config[op["k"]] = op["n"]
-
-    def invert(self, doc, op):
-        doc.config[op["k"]] = op["o"]
 
 
 class Project(ProjectStore):
     """The open cart's data and persistence verbs (`ProjectStore`) plus the
     Editor's op histories: one History per tab, resolved by `history_for`."""
 
-    def __init__(self, ws):
-        ProjectStore.__init__(self, ws)
-        self.config_hist = History(self, _ConfigOps())  # #111: CONFIG tab op-history
+    _config_hist = None
 
     # -- CONFIG tab op-history (#111 phase 4) ---------------------------------
+
+    @property
+    def config_hist(self):
+        """The CONFIG tab's op-history: CONFIG's fine-grained undo lives directly
+        on Project (there is no separate ConfigEditor the way paint/map/scene/
+        music have one; op_history.ConfigCodec), built at its first read -- the
+        Config tab's first edit, undo or commit -- so a cart's run imports no
+        op-history core."""
+        h = self._config_hist
+        if h is None:
+            from op_history import History, ConfigCodec
+            h = self._config_hist = History(self, ConfigCodec())
+        return h
 
     def reset_config_history(self):
         """Fresh #111 op-history for `config`: called whenever the live dict is
@@ -61,7 +52,7 @@ class Project(ProjectStore):
         superseded config can never be replayed against the new one -- the same
         "clean boundary" reset paint/map/scene/music get from dropping their
         whole editor instance on a reload."""
-        self.config_hist = History(self, _ConfigOps())
+        self._config_hist = None
 
     def record_config(self, key, old, new):
         """Record one field's old/new value (#111): called by every config

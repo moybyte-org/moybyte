@@ -15,6 +15,12 @@ there (`artwork.follow`).
 from file_widgets import cover_indices
 
 
+# The drawings a board makes (owner, 2026-10-21): a desk board's, and a
+# handheld's and a game's; and a blank drawing's paper index.
+DESK_W, DESK_H = 1024, 600
+GAME_W, GAME_H = 320, 240
+PAPER = 7
+
 DRAWINGS = "drawings"
 WALL_TITLE = "Wallpaper"
 

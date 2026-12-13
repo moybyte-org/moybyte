@@ -31,6 +31,7 @@ True while typed keys are its own (B and ESC are then the text field's);
 
 import ui_draw as _ui_draw
 import layout_base as _lb
+import settings_model as _settings
 from status_items import ITEMS as _ITEMS, CAP as _CAP
 
 
@@ -540,17 +541,16 @@ class _Console(_Rows):
         ws = self.ws
         s.light = bool(ws.panel_light)
         s.radio = ws.wifi is not None
-        sl = ws.settings_layer
-        cur, lo, hi = sl.level("volume")
+        cur, lo, hi = _settings.level(ws, "volume")
         s.vol, s.vlo, s.vhi = cur, lo, hi
         s.vicon = "mute" if cur == lo else "volume"
-        s.bri, s.blo, s.bhi = sl.level("brightness")
+        s.bri, s.blo, s.bhi = _settings.level(ws, "brightness")
         s.net = self._network()
         s.wicon = "wifi_off" if s.net == "Off" else "wifi"
         _Rows.poll(self, s)
 
     def level(self, key, v):
-        self.ws.settings_layer.set_level(key, v)
+        _settings.set_level(self.ws, key, v)
         self.ws.mark_dirty()
 
     def wifi(self):

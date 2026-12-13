@@ -498,12 +498,15 @@ class InputRouter:
         ws._ptr_last_y = py
         # ...and a touch in an editor tab re-arms that same debounce. Past the idle
         # fast-path above, so a frame the pointer did nothing in pays nothing. The
-        # held-finger flag is stored UNCONDITIONALLY (the pointer is global, not a
-        # tab's) so it can never be left stale True by a gesture that ended
-        # somewhere else; the router refuses to commit under it.
-        ws.history.pointer_down = p.down
+        # held-finger flag is stored on every frame once an Editor has built the
+        # router (the pointer is global, not a tab's) so it can never be left
+        # stale True by a gesture that ended somewhere else; the router refuses
+        # to commit under it.
         if (click or p.down) and _edits_commit(ws):
             ws.history.edit_ms = _ticks_ms()
+        h = ws._history
+        if h is not None:
+            h.pointer_down = p.down
         # THE APP BAR CONTRACT, input half (docs/app_api_v1.md): a tap in a
         # REGISTERED app's bar band belongs to the bar, and the router routes it
         # BEFORE the app's own handle_pointer -- checked inside the walk (not

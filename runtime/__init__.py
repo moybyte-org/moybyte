@@ -145,10 +145,19 @@ for _name, _face, _binding, _lazy in _FACES:
         _register(_name, _face, _binding)
 
 
-from .editors_code import CodeEditor  # noqa: E402
-from .editors_paint_map import PaintEditor  # noqa: E402
-from .editors_sheet import SpriteSheet  # noqa: E402
 from .input import InputState  # noqa: E402
+
+# The editor cores by name, imported when first asked for (`from runtime
+# import CodeEditor`): the package's import loads none of the Editor.
+_EDITOR_CORES = {"CodeEditor": "editors_code", "PaintEditor": "editors_paint_map",
+                 "SpriteSheet": "editors_sheet"}
+
+
+def __getattr__(name):
+    mod = _EDITOR_CORES.get(name)
+    if mod is None:
+        raise AttributeError(name)
+    return getattr(_importlib.import_module("." + mod, __name__), name)
 from .moy_image import Image  # noqa: E402
 
 __all__ = [

@@ -14,11 +14,9 @@ except ImportError:  # pragma: no cover - host: the kernel through its binding
 
 import moybuf as _moybuf
 from file_widgets import Bitmap
-
-# The drawings a board makes (owner, 2026-10-21): a desk board's, and a
-# handheld's and a game's.
-DESK_W, DESK_H = 1024, 600
-GAME_W, GAME_H = 320, 240
+# The drawings' sizes and paper (picture_copies.py, which the desk's artwork
+# service reads without loading this model).
+from picture_copies import DESK_W, DESK_H, GAME_W, GAME_H, PAPER as _PAPER
 
 
 def _invalidate_bitmap(img):
@@ -44,7 +42,7 @@ class PaintDocument:
     document is their one owner, and `release` gives them back when its app
     replaces it."""
 
-    PAPER = 7
+    PAPER = _PAPER
     # The off-heap loan key for this document's bake (#186). The app id, so a
     # reader of moy_alloc's ledger can name what is holding the memory.
     # Released by PaintAppLayer._return_bakes.

@@ -106,7 +106,7 @@ except ImportError:        # host, and a board without the kernel
 # serial words below are derived from it -- an entry with a `dev` name IS the
 # command, gate and all, so a new toggle reaches the channel without a branch
 # being written here.
-from settings_layer import SETTINGS_TOGGLES
+from settings_model import SETTINGS_TOGGLES
 from crash_guard import core_dump, last_crash
 
 
@@ -1008,7 +1008,9 @@ def _remote_state(ws, keys=None):
     try:
         if not want("settings"):
             raise _Skip
-        sl = ws.settings_layer
+        sl = ws.built("settings_layer")
+        if sl is None:                       # a probe builds no Settings
+            raise _Skip
         f = sl._focused
         box = sl._host.box(f) if f else None
         st["settings"] = {

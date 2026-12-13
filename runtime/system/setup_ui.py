@@ -46,7 +46,7 @@ import uitree_app
 import layout_base as _lb
 import ssh_service as _ssh
 from chrome import theme_modes
-from settings_layer import NAME_MAX
+from settings_model import NAME_MAX
 
 STEPS = ("hello", "look", "wifi", "name", "password", "kids", "make")
 MODES = ("light", "dark")

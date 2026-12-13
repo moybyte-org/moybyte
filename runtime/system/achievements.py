@@ -25,6 +25,13 @@ declares (None for an app that declares none), `clock_day()`, today as
 YYYYMMDD off the bar's clock (0 without one), and `row_stamp()`, which
 moves when the row's text does, so the process can hold the row in memory
 and read it again only after a write that is not its own (`seed`, a sync).
+
+The desk's Easter eggs (`Eggs`, `ws.ach_ui`): the Konami code on the home,
+seven taps on the bar's clock and five on Settings' title, each awarding the
+console's hidden badge through `notify.award`. A first find shows the unlock
+banner ("You found a secret!", with confetti, `BURST_MS`); a second shows
+nothing. Settings' Achievements page is achievements_ui.py, loaded when it
+is first opened.
 """
 
 import scheduler as _sched
@@ -184,6 +191,67 @@ def end():
                 break
             if not sched.stop(old.pid):
                 break
+
+
+# The badge banner's entrance: its shine across, a secret's confetti out.
+BURST_MS = 420
+
+
+class Eggs:
+    """The three hidden Easter eggs: their trigger state and their steps.
+    Each awards its hidden badge (`notify.award`), whose first find is the
+    unlock banner; the Konami code's badge, and every secret's, bursts
+    confetti from it."""
+
+    _KONAMI = ("up", "up", "down", "down", "left", "right", "left", "right", "b", "a")
+    _CLOCK_TAP_GOAL = 7
+    _SECRET_TAP_GOAL = 5
+
+    NEEDS = ("notify",)
+
+    def __init__(self, ctx):
+        self._notify = ctx.notify
+        self._konami_pos = 0          # how far into the Konami sequence we are (home)
+        self._clock_taps = 0          # clock taps on the bar (Time Traveler)
+        self._secret_taps = 0         # Settings-title taps (Secret Finder's door)
+
+    def konami_watch(self, i):
+        """The Konami Easter egg (#21) watches every button press on the
+        home, the bar's over it included, for the secret sequence: a passive
+        observer, so the nav still runs."""
+        for b in self._KONAMI:
+            if i.pressed(b):
+                self._konami_step(b)
+                return
+
+    def _konami_step(self, name):
+        """Advance the home's Konami sequence on a button press; the full code in
+        order awards "Secret Coder". A wrong key restarts (but still counts if it's
+        the sequence's first key, so a fresh start works)."""
+        seq = self._KONAMI
+        if name == seq[self._konami_pos]:
+            self._konami_pos += 1
+        else:
+            self._konami_pos = 1 if name == seq[0] else 0
+        if self._konami_pos >= len(seq):
+            self._konami_pos = 0
+            self._notify.award("konami")
+
+    def _tap_clock(self):
+        """Count a clock tap; the _CLOCK_TAP_GOAL'th in a row awards "Time
+        Traveler". Any other bar tap resets the run."""
+        self._clock_taps += 1
+        if self._clock_taps >= self._CLOCK_TAP_GOAL:
+            self._clock_taps = 0
+            self._notify.award("clock_tinker")
+
+    def _tap_secret_door(self):
+        """Count a Settings-title tap (the hidden door); the _SECRET_TAP_GOAL'th
+        knocks it open -> "Secret Finder"."""
+        self._secret_taps += 1
+        if self._secret_taps >= self._SECRET_TAP_GOAL:
+            self._secret_taps = 0
+            self._notify.award("secret_door")
 
 
 class Link:

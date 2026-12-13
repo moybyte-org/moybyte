@@ -27,9 +27,8 @@ tree so the device freezes it (same pattern as the editor cores). Keep it depend
 free apart from the shared editor cores below.
 """
 
-# The cores the shell itself needs, each from its own module, so a start that
-# never opens the Editor loads none of the others.
-from editors_code import CodeEditor
+# The sprite core the shell's bar icons are made of (editors_sheet.py); the
+# Editor's cores load with the Editor.
 from editors_sheet import _SheetSprite
 # (the #111 op-history core is history_router.py's import now, not this file's --
 # #209 landing E took the code tab's History and its typing-burst codec with it)
@@ -68,6 +67,8 @@ _LAZY_MODULES = {
     "cards_layer": ("CardsLayer",),
     "code_layer": ("CodeLayer",),
     "tasks_ui": ("TasksLayer",),
+    "settings_layer": ("SettingsLayer",),
+    "history_router": ("HistoryRouter",),
 }
 
 # EditorApp.tab as an Editor is built: what `menu_view` reads before there is one.
@@ -95,6 +96,10 @@ def _build_block_ui(ws):
 
 def _build_editor_app(ws):
     return _lazy_module("editor_app").EditorApp(ws, NAMES)
+
+
+def _build_history(ws):
+    return _lazy_module("history_router").HistoryRouter(ws, ws.store)
 
 
 def _build_update_ui(ws):
@@ -131,6 +136,12 @@ def _build_code_layer(ws):
 
 def _build_tasks_layer(ws):
     layer = _lazy_module("tasks_ui").TasksLayer(ws)
+    ws.spine.register_app(layer, cart=False)
+    return layer
+
+
+def _build_settings_layer(ws):
+    layer = _lazy_module("settings_layer").SettingsLayer(ws, _ui_draw.AppHost)
     ws.spine.register_app(layer, cart=False)
     return layer
 
@@ -230,11 +241,6 @@ from cart_manager import CartManager
 # settings (load_system's cascade) stays kernel policy, below.
 from system_store import (StoreHandle, SystemStore)
 
-# The #111 undo ROUTER (#209 landing E, history_router.py): the bar UNDO/REDO
-# pair, the code tab's typing burst, the tab-scoped journal walk they fall
-# through to, and the idle-typing autosave the frame loop ticks. Takes the same
-# StoreHandle -- the walk re-derived that guard by hand until this landing.
-from history_router import HistoryRouter
 from input_policy import InputPolicy
 
 # The ≡ system menu's rows and actions (#52); its drawing is the kernel's chrome
@@ -255,8 +261,7 @@ from play_sheet import PlaySheet
 # (console_notices.py), and the banner's
 # DEADLINE the unlock pushes into at event time is created in _init_overlays
 # below (#209 landing B). Same bare-or-package fallback.
-from achievements_ui import AchievementsUI
-from achievements import Link as _AchLink
+from achievements import Link as _AchLink, Eggs as _Eggs
 
 # The Layer protocol + the self-contained surface adapters (extracted from this
 # file -- see layers.py): the router builds the stack from these. layers.py is a
@@ -277,14 +282,6 @@ import bar_ui as _bar_ui
 from status_items import ITEMS as _ITEMS
 import chrome_ops as _ch_ops
 
-# The Settings app surface (#28/#39/#53 -- see settings_layer.py). The
-# aggregator: rows + scroll + drawing, owning NO config -- it reads ws state
-# (system/ws.look/diag_live) and dispatches every mutation to the ws setters
-# (`ws.toggles`); the wallpaper cluster is single-sourced on
-# ws.look (the launcher shares that backdrop). settings_layer.py is the single
-# source of the _SET_* geometry constants; the two tests reach as console._X are
-# imported back here.
-from settings_layer import SettingsLayer
 from popover import component_for as _component_for
 
 # The code tab's geometry (chrome.py's); the tests reach it as console._X.
@@ -373,10 +370,6 @@ SCRIPT_ID = "script:%s/%s"       # a script's app id: its file kind and name (`r
 # on -- scrollback + prompt, drawn by the shell as the run's `_draw` so a
 # script cannot paint over the line it is reading from.
 from text_console import TextConsole
-
-# The editor MODE table (text_modes.py): here for `script_runtime`, which is
-# what says a vault file is a program and which tier runs it.
-import text_modes as _modes
 
 # EditorApp (editor_app.py): the tab ladder + PLAY, built at its first use
 # (`editor_app`, `_build_editor_app` below). ws.menu_view is a forwarding
@@ -612,7 +605,24 @@ class Workstation:
     tasks_layer = _first_use("tasks_layer", _build_tasks_layer)
     _cards_layer = _code_layer = _tasks_layer = None
     TASKS = "tasks"                 # the task manager's kind (tasks_ui.TasksLayer.id)
+    # The Settings app (#28/#39/#53, settings_layer.py): the aggregator screen,
+    # owning NO config -- it reads ws state and dispatches every mutation to
+    # the ws setters. Built and registered as an app when Settings first
+    # opens; what the desk reads of it without opening it (the toggles'
+    # registry, the levels, About's words) is settings_model.py.
+    settings_layer = _first_use("settings_layer", _build_settings_layer)
+    _settings_layer = None
+    SETTINGS = "settings"           # its kind (settings_layer.SettingsLayer.id)
     theme_config_layer = _first_use("theme_config_layer", _build_theme_config_layer)
+    # The #111 undo ROUTER (history_router.py): the bar UNDO/REDO pair over
+    # both undo mechanisms (each Editor tab's in-RAM op stack, then the
+    # tab-scoped durable journal walk), the code tab's typing burst, and the
+    # idle-typing autosave `frame()` ticks once it is built. It reaches the
+    # project, the editor and the store (`ws.store`, the StoreHandle) through
+    # `ws` per call. `history.edit_ms` is the ONE piece the kernel writes:
+    # handle_input stores an Editor tab's keystroke tick straight onto it.
+    history = _first_use("history", _build_history)
+    _history = None
     # The board's inputs as the hints know them (`use_inputs`): None until a
     # board declares them, and then the source names' kinds.
     input_kinds = None
@@ -1081,16 +1091,6 @@ class Workstation:
         # to when its window closes (`open_in_editor`, `editor_closed`):
         # (tab, the card's path, the desk's windows then), or None.
         self._editor_from = None
-        # The #111 UNDO ROUTER (#209 landing E, history_router.py): the bar
-        # UNDO/REDO pair over both undo mechanisms (each Editor tab's in-RAM op
-        # stack, then the tab-scoped durable journal walk), the code tab's typing
-        # burst, and the idle-typing autosave `frame()` ticks. Built here, where
-        # its state used to sit -- it reaches the project, the editor and the
-        # store through `self` per call, so nothing it needs has to exist yet.
-        # `history.edit_ms` is the ONE piece the kernel writes: handle_input
-        # stores the keystroke tick straight onto it (doc 3e -- an attribute
-        # store per keypress, never a call).
-        self.history = HistoryRouter(self, self.store)
         self.input_policy = InputPolicy(self)
         # (cart/config/sheet/tilemap/images/pmem live on self.run.project now -- Stage 1;
         # ns/_update/_draw/cart_error/crash_line/_cart_start_ms live on
@@ -1230,11 +1230,11 @@ class Workstation:
         # achievements process (runtime/system/achievements.py), which
         # load_achievements() starts.
         self.ach = _AchLink(self)
-        # The three Easter eggs (#21, achievements_ui.py): their trigger state
+        # The three Easter eggs (#21, achievements.Eggs): their trigger state
         # (_konami_pos/_clock_taps/_secret_taps), reset on screen changes
         # (go_home/settings/desktop tap) so a stray sequence never carries
         # between contexts.
-        self.ach_ui = AchievementsUI(self.app_context("eggs", AchievementsUI.NEEDS))
+        self.ach_ui = _Eggs(self.app_context("eggs", _Eggs.NEEDS))
         # A transient SYSTEM banner (#53): something the machine did on its own and
         # the kid should hear about without going looking. Distinct from the
         # achievement toast, which celebrates something the KID did. First user is
@@ -1321,10 +1321,6 @@ class Workstation:
         self._paint_layer = None      # built at its first use
         self.built_editor_desk = None      # the desk Editor, at its first use on a desk
         self._theme_config_layer = None
-        # The Settings app (#28/#39/#53): the aggregator screen. Owns its page of
-        # rows and panels; reads ws config/system state + dispatches every
-        # mutation to ws setters (it owns NO config).
-        self.settings_layer = SettingsLayer(self, _ui_draw.AppHost)
         # The task manager (runtime/system/tasks_ui.py): the running set and
         # the services, their CPU and memory, Switch to and Close.
         self._tasks_return = None     # the kind a handheld's task manager goes back to
@@ -1467,7 +1463,7 @@ class Workstation:
         return getattr(self, _SLOTS[attr])
 
     # The router keys whose layers join the table at their first use.
-    FIRST_USE_LAYERS = ("paint", "theme_config", "code", "cards", TASKS)
+    FIRST_USE_LAYERS = ("paint", "theme_config", "code", "cards", TASKS, SETTINGS)
 
     def layer_of(self, key):
         """The content layer for router key `key`, None for none. The paint,
@@ -1578,8 +1574,7 @@ class Workstation:
             if zoomed and desk:
                 self._hold_desk()
             return
-        sl = self.settings_layer
-        settings = wm.stack.has(sl.id)
+        settings = wm.stack.has(self.SETTINGS)
         glass = self.glass_canvas
         if not desk:
             if wm.mode == "console":
@@ -1611,7 +1606,7 @@ class Workstation:
         self.mark_dirty()
         if settings:
             self.open_settings()
-            sl.focus_row("font_scale")
+            self.settings_layer.focus_row("font_scale")
 
     def _hold_desk(self):
         """A zoomed glass (the page's, `Appearance.zoom`) stands the
@@ -2990,7 +2985,8 @@ class Workstation:
         nothing pending costs nothing."""
         for app in self.app_layers:
             self.leave_surface(app.id)
-        self.leave_surface(self.settings_layer.id)
+        if self._settings_layer is not None:
+            self.leave_surface(self.SETTINGS)
         if self._tasks_layer is not None:
             self.leave_surface(self.TASKS)
         self.leave_surface("desktop")
@@ -3085,7 +3081,10 @@ class Workstation:
                 print("Moybyte script read failed:", exc)
         if src is None:
             return (False, "CAN'T READ IT")
-        runtime = _modes.script_runtime(name)
+        # The editor MODE table (text_modes.py) says a vault file is a program
+        # and which tier runs it.
+        import text_modes
+        runtime = text_modes.script_runtime(name)
         if not runtime:
             return (False, "NOT A SCRIPT")
         title = str(name)
@@ -3780,10 +3779,10 @@ class Workstation:
         # Undo journal (Stage 7): the idle-typing autosave debounce runs BEFORE the
         # redraw gate below, so it fires even on a static (redraw-skipped) editor
         # frame. The router is called DIRECTLY here (#209 landing E, doc 3b: the
-        # frame loop never goes through a forward). Unlike `covers` above it is not
-        # bound to a local -- one call site, so a local would be one store more
-        # than the two attribute loads it saves nothing on.
-        self.history.idle_tick()
+        # frame loop never goes through a forward), once an Editor has built it.
+        router = self._history
+        if router is not None:
+            router.idle_tick()
         # The look's change, applied once a frame, and `custom`'s autosave
         # debounce (theming phase 6 step 5): one attribute read when idle.
         self.look.tick(dt)
@@ -3866,8 +3865,10 @@ class Workstation:
                 cards = self._cards_layer
                 if cards is not None and cards.view_owed:
                     cards.idle_step()
-                elif self.settings_layer.view_owed:
-                    self.settings_layer.idle_step()
+                else:
+                    st = self._settings_layer
+                    if st is not None and st.view_owed:
+                        st.idle_step()
         except Exception as exc:  # noqa: BLE001 -- a picture never ends a session
             if not self._idle_warned:
                 self._idle_warned = True
