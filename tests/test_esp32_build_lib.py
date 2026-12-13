@@ -2227,6 +2227,32 @@ def test_a_deleted_module_regenerates_the_frozen_content(tmp_path):
         == (True, False)
 
 
+def test_makemanifest_writes_the_frozen_content_again_when_the_c_qstrs_move(tmp_path):
+    """A C qstr a frozen module already used (`moy_mem.room`) left an
+    incremental build's frozen_content.c declaring it beside the C build's:
+    tools/patch_frozen_qstrs.py makes the generated qstr header an input of
+    makemanifest's newer-than check, in every board's build and the browser
+    console's."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import patch_frozen_qstrs
+    pinned = ROOT / ".build" / "unix_micropython" / "micropython" / "tools" / "makemanifest.py"
+    if not pinned.exists():
+        pytest.skip("no pinned MicroPython checkout (make unix-micropython)")
+    text = patch_frozen_qstrs.patch_text(pinned.read_text(encoding="utf-8"))
+    compile(text, str(pinned), "exec")
+    at = text.index(patch_frozen_qstrs.MARKER)
+    assert "qstrdefs.generated.h" in text[at:at + 300]
+    assert text.index("ts_newest = max(ts_newest, get_timestamp(") \
+        < text.index("if ts_newest < get_timestamp(args.output, 0):")
+    mpy = tmp_path / "mpy" / "tools"
+    mpy.mkdir(parents=True)
+    (mpy / "makemanifest.py").write_text(pinned.read_text(encoding="utf-8"))
+    assert patch_frozen_qstrs.apply(str(tmp_path / "mpy")) == "patched"
+    assert patch_frozen_qstrs.apply(str(tmp_path / "mpy")) == "already"
+    for build in ("tools/esp32_build_lib.sh", "firmware/web_runner/build.sh"):
+        assert "tools/patch_frozen_qstrs.py" in (ROOT / build).read_text(encoding="utf-8"), build
+
+
 def test_a_board_config_change_regenerates_the_frozen_content(tmp_path):
     """frozen_content.c names the qstrs the C build provides: a module the
     board turns off (MICROPY_PY_FRAMEBUF) takes `fill` with it."""

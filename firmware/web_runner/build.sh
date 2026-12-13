@@ -179,6 +179,9 @@ PYEOF
   "${PY}" "${REPO_ROOT}/tools/patch_slice_store.py" "${MPY_DIR}"
   # A hash map grows at three quarters full, as on every console board.
   "${PY}" "${REPO_ROOT}/tools/patch_map_load.py" "${MPY_DIR}"
+  # frozen_content.c is written again when the C build's qstrs move, as on
+  # every board.
+  "${PY}" "${REPO_ROOT}/tools/patch_frozen_qstrs.py" "${MPY_DIR}"
   # The port's float width yields to the variant's (variant/mpconfigvariant.h:
   # the boards' REPR_C singles). Guarded, so a port line that changed shape
   # stops the build here, by name.
