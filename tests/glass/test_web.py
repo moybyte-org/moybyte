@@ -870,7 +870,10 @@ def test_chrome_boots_the_console(zero, mirror, tmp_path):
     board with a password boots no console in a browser it has not paired."""
     _needs_password(zero)
     steps = [{"js": "'FIRST ' + JSON.stringify({boot: window.moyBoot || null})"}] + \
-        sign_in(zero) + [{"waitFor": BOOTED, "timeout": 120000},
+        sign_in(zero) + [
+             {"js": "'LINK ' + JSON.stringify((document.getElementById('s') || {}).textContent"
+                    " || null)"},
+             {"waitFor": BOOTED, "timeout": 120000},
              {"js": "location.reload(), 1"},
              {"waitFor": BOOTED, "timeout": 120000},
              {"js": "'BOOT ' + JSON.stringify({boot: window.moyBoot || null})"}]
@@ -881,7 +884,9 @@ def test_chrome_boots_the_console(zero, mirror, tmp_path):
             out = b.run(steps, base=base, query="?handheld=1&dev=1")
         boot = _tagged(out, "BOOT")
         took = [float(v) for v in re.findall(r"waitFor -> (\d+)", out)]
-        assert len(took) == 2 and all(took), "the console booted twice: %s" % took
+        assert len(took) == 2 and all(took), (
+            "over %s the console did not boot, then boot again on the reload (ms: %s); "
+            "its sync said %r once signed in" % (name, took, _tagged(out, "LINK")))
         if name == "ip":
             zero.take("zero page reload boot", took[-1], took[-1:])
         if zero.online:
