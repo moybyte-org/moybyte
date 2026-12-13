@@ -67,8 +67,9 @@ def _tdeck_lua(src):
 
 def _mesh_on_zero(zero, prefs):
     """Moy Mesh into the Zero's store, asking for `autostart`, its prefs
-    `prefs` and no consent record, so the page's first run of it asks its
-    first-run question (the Zero keeps the record a page answers); the
+    `prefs` (a key whose value is None taken off, so it holds no row the
+    peer lacks) and no consent record, so the page's first run of it asks
+    its first-run question (the Zero keeps the record a page answers); the
     board reset, until its service holds the radio."""
     with zero.repl(clean=False) as r:
         dst = CARTS + "/moymesh.moy"
@@ -86,7 +87,9 @@ def _mesh_on_zero(zero, prefs):
               "c = s.get('consent')\nif isinstance(c, dict):\n    c.pop(%r, None)\n"
               "D.save_system(s, %r)\nm = {}\nfor ns, t in D.load_prefs(%r):\n"
               "    if ns == %r:\n        m = D.parse_settings(t)\n"
-              "m.update(json.loads(%r))\nD.save_prefs_file(%r, D.settings_text(m), %r)"
+              "for k, v in json.loads(%r).items():\n"
+              "    if v is None:\n        m.pop(k, None)\n    else:\n        m[k] = v\n"
+              "D.save_prefs_file(%r, D.settings_text(m), %r)"
               % (CARTS, MESH_ID, CARTS, CARTS, MESH_ID, json.dumps(prefs), MESH_ID, CARTS))
     _until("the Zero's service holds the radio", lambda: _svc_look(zero)[3], 60, every=5)
 
@@ -448,10 +451,14 @@ def _talk_over_lora(zero, tmp_path):
     assert tdeck, "the T-Deck's service names its node"
     tag = os.urandom(2).hex()
     to_zero, to_tdeck = "tdeck-to-zero-" + tag, "zero-to-tdeck-" + tag
-    _mesh_on_zero(zero, {k: v for k, v in setup.items() if v is not None})
+    # The T-Deck's setup rows as its store holds them, a row it lacks taken
+    # off the Zero too: both nodes then check the same rows into one setup,
+    # whatever an earlier run left in the Zero's store (a T-Deck whose Moy
+    # Mesh was removed, which takes its prefs, holds none).
+    _mesh_on_zero(zero, setup)
     got = zero.peek(MESH_ROWS % ((MESH_SETUP + ("node",)),))
     me = got.pop("node")
-    assert all(got[k] == setup[k] for k in MESH_SETUP if setup[k] is not None), (got, setup)
+    assert all(got[k] == setup[k] for k in MESH_SETUP), (got, setup)
     print("moymesh: the T-Deck is %s, the Zero %s, on %s" % (tdeck, me, setup))
 
     # the T-Deck asks the Zero for its key, which sends the Zero its own
