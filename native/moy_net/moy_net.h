@@ -308,6 +308,24 @@ int moy_sync_path(const char *p, size_t n, int history);
 void moy_sync_apply(const moy_sync_store_t *s, int root, const char *ops,
                     const char *ops_end, moy_sync_result_t *res);
 
+// An app's prefs file between the board and the page it serves
+// (runtime/carts/moy_docs.py's PREFS_NAME, in app folder `id`, `n` bytes),
+// taken by the console's store of that app's prefs (moy_settings.h's THE
+// APPS' PREFS, THE MERGE). modmoy_net.c's, and moy_net_host.c's
+// moy_prefs_service_owns: a build with no console's prefs links none, so
+// each consumer takes them weak.
+// - moy_prefs_served: the file served to the page (the webhost's pull), the
+//   base the page's next one is merged against.
+// - moy_prefs_landed: the file landed from the page with `text` (`len`
+//   bytes; "" when it was deleted, every row the page held taken away),
+//   merged into the store.
+// - moy_prefs_service_owns: whether the app keeps its prefs in its service,
+//   whose rows cross key by key as 'P' (moy_svc_prefs.c): the service's
+//   store is of record, and the page's file of them never lands.
+void moy_prefs_served(const char *id, size_t n, const char *path);
+void moy_prefs_landed(const char *id, size_t n, const char *text, size_t len);
+int moy_prefs_service_owns(const char *id, size_t n);
+
 // -- the webhost (moy_webhost.c) ---------------------------------------------------
 //
 // The console's own HTTP server: the baked bundle (native/moy_web) and the

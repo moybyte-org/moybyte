@@ -1083,10 +1083,9 @@ static int is_binary(const char *name) {
     return 0;
 }
 
-// An app's prefs file served to the page (moy_docs.py's PREFS_NAME, in app
-// folder `id`): the base the page's next one is merged against
-// (modmoy_net.c's; weak: a build with no console's prefs links none).
-void moy_prefs_served(const char *id, size_t n, const char *path);
+// An app's prefs file served to the page: the base the page's next one is
+// merged against (moy_net.h declares it; weak: a build with no console's
+// prefs links none).
 #pragma weak moy_prefs_served
 
 // The walk's one path and rel, grown and cut in place.
