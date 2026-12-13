@@ -127,6 +127,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 
 import pytest
 
@@ -325,6 +326,11 @@ class Zero:
         self.b.close()
 
 
+# An app's prefs file in its folder of the apps root, or its backup
+# (runtime/carts/moy_docs.py's PREFS_NAME).
+PREFS_FILE = re.compile(r"^%s/apps/[^/]+/\.?%%prefs(\.moybak)?$" % re.escape(STORE))
+
+
 def _settings_row(line):
     """Whether `line` is a settings file's whole row: `key = <JSON>`."""
     key, eq, value = line.partition(" = ")
@@ -333,6 +339,19 @@ def _settings_row(line):
     except ValueError:
         return False
     return bool(key and eq)
+
+
+def _whole_rows(text, backup):
+    """Whether `text` is a settings file whole, a `key = value` row a line; a
+    backup's (`backup`) after the stamp line that names its text's length and
+    CRC (runtime/carts/moy_fs.py)."""
+    if backup:
+        stamp, _, text = text.partition("\n")
+        parts = stamp.split(" ")
+        if (len(parts) != 3 or parts[0] != "#moyfs1" or int(parts[1]) != len(text.encode())
+                or int(parts[2]) != zlib.crc32(text.encode())):
+            return False
+    return text.endswith("\n") and all(_settings_row(ln) for ln in text.splitlines())
 
 
 def _snapshot(r):
@@ -2509,16 +2528,24 @@ def test_a_full_store_refuses_a_cart_says_so_and_corrupts_nothing(zero, mirror, 
           "the fill held %d B and %d blocks were free"
           % (zero.name, said, state, refused[-5:], landed, filled, left_after))
     # what a page's pairing writes, the publish marker every save overwrites
-    # (runtime/carts/moy_fs.py: never cleared), and the settings the page
-    # keeps on the board with their backup (a Zero keeps everything its page
-    # sets: runtime/carts/moy_sync.py's key_class), which a full store leaves
-    # whole, a `key = value` row a line
+    # (runtime/carts/moy_fs.py: never cleared), the settings the page keeps
+    # on the board (a Zero keeps everything its page sets:
+    # runtime/carts/moy_sync.py's key_class) and the apps' prefs, which a
+    # running service writes as it works (Moy Mesh a node it heard), each
+    # with its backup: a full store leaves each whole, a `key = value` row a
+    # line
     settings = STORE + "/system/settings"
     ours = (STORE + "/system/webkeys", STORE + "/.publish", settings,
             STORE + "/system/.settings.moybak")
     rows = (files1.get(settings) or b"").decode()
     assert rows.endswith("\n") and all(_settings_row(ln) for ln in rows.splitlines()), \
         "the settings were left torn: %r" % rows[-300:]
+    prefs = sorted(p for p in set(tree0) | set(tree1) if PREFS_FILE.match(p))
+    for p in prefs:
+        text = (files1.get(p) or b"").decode()
+        assert not text or _whole_rows(text, p.endswith(".moybak")), \
+            "%s was left torn: %r" % (p, text[-300:])
+    ours += tuple(prefs)
     changed = sorted(p for p, data in files0.items() if p not in ours and files1.get(p) != data)
     sizes = sorted(p for p, s in tree0.items() if p not in ours and tree1.get(p) != s)
     new = sorted(p for p in tree1 if p not in tree0 and p not in ours)
