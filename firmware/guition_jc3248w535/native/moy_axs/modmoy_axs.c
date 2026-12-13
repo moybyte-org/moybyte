@@ -1318,8 +1318,8 @@ static MP_DEFINE_CONST_FUN_OBJ_1(moy_axs_disarm_fold_obj, moy_axs_disarm_fold);
 
 // fold_stats() -> (frames_folded, armed, inflight, windowed) -- the proof:
 // `windowed` climbing 1:1 with `frames_folded` = play frames shipping the
-// game rect alone (the first of a run stays full to lay the bezels). The
-// fourth field is this panel's alone; moy_lcd ships three and says why.
+// game rect alone (the first of a run stays full to lay the bezels), as
+// moy_lcd's does.
 static mp_obj_t moy_axs_fold_stats(void) {
     mp_obj_t t[4] = {
         mp_obj_new_int_from_uint(moy_fold.frames),

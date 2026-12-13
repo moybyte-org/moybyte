@@ -587,6 +587,26 @@ void moy_fold_band(uint8_t *slot, int dst_w, int y, int rows) {
     }
 }
 
+void moy_fold_band_game(uint8_t *slot, int y, int rows) {
+    const moy_fold_t *f = &moy_fold;
+    const int sc = f->scale;
+    const int rw = f->vw * sc;
+    uint16_t *dst = (uint16_t *)slot;
+    moy_fold_snap_wait(true);            // the first band pays the residue
+    int last_gy = -1;
+    const uint16_t *last_row = NULL;
+    for (int r = 0; r < rows; r++, dst += rw) {
+        int gy = (y + r - f->oy) / sc;
+        if (gy == last_gy) {
+            memcpy(dst, last_row, (size_t)rw * 2u);
+            continue;
+        }
+        moy_fold_expand(dst, f, gy, sc);
+        last_gy = gy;
+        last_row = dst;
+    }
+}
+
 // Whether a patch covers view row `gy`, and view pixel (gx, gy) with patches
 // applied: the rotated gather's walk for the few rows the console drew on.
 static bool moy_fold_patched(const moy_fold_t *f, int gy) {
@@ -692,7 +712,10 @@ void moy_fold_window_rect(const moy_fold_rot_t *geom, int align, int win[4]) {
     // the panel as moy_fold_turn maps it.
     const int lw = f->vw * f->scale, lh = f->vh * f->scale;
     int px0, py0;
-    if (geom->rot == 0) {
+    if (geom->rot == MOY_FOLD_STRAIGHT) {
+        px0 = f->ox;
+        py0 = f->oy;
+    } else if (geom->rot == 0) {
         px0 = f->oy;
         py0 = geom->panel_h - f->ox - lw;
     } else {
@@ -700,8 +723,9 @@ void moy_fold_window_rect(const moy_fold_rot_t *geom, int align, int win[4]) {
         py0 = f->ox;
     }
     const int m = align - 1;
-    int px1 = (px0 + lh + m) & ~m;
-    int py1 = (py0 + lw + m) & ~m;
+    const bool straight = geom->rot == MOY_FOLD_STRAIGHT;
+    int px1 = (px0 + (straight ? lw : lh) + m) & ~m;
+    int py1 = (py0 + (straight ? lh : lw) + m) & ~m;
     px0 &= ~m;
     py0 &= ~m;
     if (px1 > geom->panel_w) {

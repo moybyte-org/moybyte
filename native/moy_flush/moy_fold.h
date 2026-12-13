@@ -195,7 +195,9 @@ extern moy_fold_t moy_fold;
 // the PHYSICAL panel P[py][px], plus the physical rect this flush ships:
 //   rot 0:  P[py][px] = L[px][panel_h-1-py]
 //   rot 1:  P[py][px] = L[panel_w-1-px][py]
-// (moy_axs's LANDSCAPE block is where those two came from and why.)
+// (moy_axs's LANDSCAPE block is where those two came from and why.) A
+// straight-through panel (moy_lcd) is MOY_FOLD_STRAIGHT: P[py][px] = L[py][px].
+#define MOY_FOLD_STRAIGHT 2
 typedef struct {
     int panel_w, panel_h;       // PHYSICAL panel size
     int rot;                    // 0 or 1
@@ -311,6 +313,12 @@ void moy_fold_composite(uint8_t *fb, int fb_w, int fb_h);
 // a bounce slot. The straight-through form (moy_lcd): one destination row per
 // logical row, contiguous.
 void moy_fold_band(uint8_t *slot, int dst_w, int y, int rows);
+
+// FEEDER side. The straight-through form over the game's window: logical rows
+// [y, y+rows) of the game's rectangle alone, each as wide as the game at its
+// scale -- the window moy_fold_window_rect gives a MOY_FOLD_STRAIGHT panel at
+// `align` 1, which holds nothing but the game.
+void moy_fold_band_game(uint8_t *slot, int y, int rows);
 
 // FEEDER side. The rotated form (moy_axs): physical rows [py0, py0+rows) of the
 // window `geom` describes, gathered out of the logical game rectangle. `rows`
