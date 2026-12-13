@@ -1398,12 +1398,12 @@ def test_release_bakes_returns_the_loan_and_leaves_the_layers_alone():
     dev.release_bakes("artwork")
     assert _lent(m, "artwork") == 0
     assert img._rgb_i is None
-    assert lay._comp._b.live, "release_bakes is not reclaim_layers"
+    assert lay.live, "release_bakes is not reclaim_layers"
 
     dev.release_bakes("artwork")        # idempotent: nothing lent, nothing freed
     assert _lent(m, "artwork") == 0
     dev.reclaim_layers("artwork")
-    assert not lay._comp._b.live
+    assert not lay.live
 
 
 def test_a_cart_image_is_drawn_and_never_baked():

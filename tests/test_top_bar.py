@@ -1100,20 +1100,21 @@ def test_bar_strip_cache_survives_alternating_canvases(tmp_path):
 
     On P4 glass that was 72ms of an 86ms Settings frame, twice per gesture (press
     edge and release edge), because the P4's new_layer pre-collects. Counting
-    new_layer is the assertion because it is the expensive part; a rebuild that
-    reused the buffer would be cheap and would not have shown up on glass."""
+    the strip's layer (a ledger cache, `new_cache`) is the assertion because it
+    is the expensive part; a rebuild that reused the buffer would be cheap and
+    would not have shown up on glass."""
     ws = _ws(tmp_path)
     ws.open_settings()
     root = ws.sys_canvas
     other = root.new_layer(root.w, root.h)      # stand-in for a window buffer
     builds = []
     for cv in (root, other):
-        orig = cv.new_layer
+        orig = cv.new_cache
 
-        def spy(w, h, *a, _orig=orig, _cv=cv, **k):
-            builds.append(_cv)          # host Canvas.new_layer has no `owner`
-            return _orig(w, h, *a, **k)
-        cv.new_layer = spy
+        def spy(w, h, order, _orig=orig, _cv=cv):
+            builds.append(_cv)
+            return _orig(w, h, order)
+        cv.new_cache = spy
 
     # Alternate destinations the way a gesture does: buffer, root, root, ..., buffer.
     order = [other] + [root] * 6 + [other]
