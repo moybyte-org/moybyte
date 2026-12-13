@@ -4,6 +4,7 @@
 #include "moy_platform.h"
 
 #include "moy_kmem.h"
+#include "moy_mem.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -197,8 +198,12 @@ static void *big_realloc(void *ptr, size_t osize, size_t nsize)
     }
     if (np == NULL) {
         if (!tried_sram) g_sram_denied++;   // the FLOOR turned it away, not a
-        np = heap_caps_realloc(ptr, nsize,  // failed internal allocation
-                               MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        // failed internal allocation. PSRAM's refusal is growth nobody
+        // declared: its shortfall goes to the VM's task, which drops caches
+        // for it, and it is asked once more (moy_mem.h, THE SHORTFALL).
+        for (int k = 0; np == NULL && (k == 0 || (k == 1 && moy_mem_post(nsize, nsize))); k++) {
+            np = heap_caps_realloc(ptr, nsize, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        }
         if (np != NULL) g_psram_fallback = 1;
     }
 #else
@@ -339,14 +344,22 @@ static inline int pool_class(size_t n)
 }
 
 // sz is a power of two AND the alignment, because the free path recovers the
-// chunk from a block with one AND. On the boards that is heap_caps_aligned_
-// alloc, whose TLSF trims both the leading gap and the tail back into the heap
-// -- so the alignment costs a bigger search, not a bigger allocation.
+// chunk from a block with one AND. On the boards a chunk is a block of the
+// PSRAM ledger's PROCS row (moy_mem.h), an aligned TLSF block that trims both
+// the leading gap and the tail back into the heap -- so the alignment costs a
+// bigger search, not a bigger allocation. A chunk the heap refuses is growth
+// nobody declared: its shortfall goes to the VM's task, which drops caches
+// for it, and it is asked once more (THE SHORTFALL), on a service's own task
+// as on the VM's.
 static mc_chunk *chunk_new(size_t sz)
 {
     void *raw, *base;
 #ifdef MOY_ON_BOARD
-    raw = heap_caps_aligned_alloc(sz, sz, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    uint32_t row = moy_mem_kind_row(MOY_MEM_PROCS);
+    raw = moy_mem_try(row, sz, sz, MOY_KMEM_PSRAM);
+    if (raw == NULL && moy_mem_post(sz, sz)) {
+        raw = moy_mem_try(row, sz, sz, MOY_KMEM_PSRAM);
+    }
     if (raw == NULL) return NULL;
     base = raw;
 #elif defined(__unix__) || defined(__APPLE__) || defined(__EMSCRIPTEN__)
@@ -364,7 +377,7 @@ static mc_chunk *chunk_new(size_t sz)
 static void chunk_free(mc_chunk *c)
 {
 #ifdef MOY_ON_BOARD
-    heap_caps_free(c->raw);           // aligned or not: TLSF blocks are the same
+    (void)moy_mem_give(c->raw);
 #else
     free(c->raw);
 #endif
