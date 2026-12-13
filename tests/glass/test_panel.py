@@ -223,7 +223,12 @@ def _wm_meters_measured(board, win):
             if got.get(name) is not None:
                 seen.setdefault(name, got[name])
 
-    missing = [n for n in _WM_METERS if n not in seen]
+    # Under the chaos lever's `drop` every take drops the drag backdrop
+    # before a frame's paint ends, so the WM draws the desk live through the
+    # drag (wm_paint._capture_backdrop) and restores nothing: `wmr` has no
+    # frame to measure.
+    want = [n for n in _WM_METERS if not (n == "wmr" and glass.CHAOS == "drop")]
+    missing = [n for n in want if n not in seen]
     assert not missing, (
         "%s never carried a number across a whole window drag (saw %r) -- "
         "the column is dead, not merely quiet" % (missing, seen))
