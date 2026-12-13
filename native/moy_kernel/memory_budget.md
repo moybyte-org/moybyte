@@ -238,10 +238,10 @@ Each board's two figures are its `mpconfigboard.h`'s, which the kernel
 hands the ledger at boot (`moy_mem_heap_reserve`); the P4s keep no desk
 reserve (decided 2026-12-13), so their reserve is their runs' reservations
 alone. A hold that passes in a few allocations leaves the reserve and a
-growth step free too (`moy_mem_heap_floor`): the pads that place a run of
+growth step free too (`moy_mem_heap_floor`): a pad that would place a run of
 pages at the top of PSRAM's largest block (`native/moy_pages/moy_pages_esp.c`)
-stop there, since the gc grows and the other core allocates while they are
-held. The run in front reserves on the PROCS row: the Player asks
+is taken only where it leaves that free, since the gc grows and the other
+core allocates while it is held. The run in front reserves on the PROCS row: the Player asks
 `moy_mem.need` with the load's footprint before a compiled or native cart
 loads (`runtime/run/player.py`: a compiled cart's is the footprint its fit
 check reads, `moy_wasm_footprint.h`; a native module's its own sizes from the

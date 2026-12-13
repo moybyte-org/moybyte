@@ -84,9 +84,11 @@ static uint32_t s_entry_flags;
 // run was to come from; what a step leaves above the run is padded again,
 // until less than PG_PAD_LEAST would be. The pads are held for those few
 // allocations, while another core allocates (wifi, audio, the flush) and the
-// gc may grow: so they stop at the ledger's floor (moy_mem_heap_floor), the
-// reserve and a growth step left free beside them, and a run the floor
-// leaves no pad for lands where the heap puts it.
+// gc may grow: so a pad is taken only where the ledger's floor
+// (moy_mem_heap_floor, the reserve and a growth step) stays free beside it
+// and the run, and a run the floor leaves no whole pad for lands where the
+// heap puts it. A pad cut down to the floor would only split the block
+// under the run, not lift the run to its top.
 #define PG_PAD_LEAST (16u * 1024u)
 #define PG_PADS 6
 
@@ -119,11 +121,9 @@ static void *pg_run_alloc(size_t bytes) {
             break;
         }
         size_t p = big - fit;
-        if (p > free - fit - floor) {
-            p = free - fit - floor;
-        }
         p -= p % pg_step(p);
-        if (p < PG_PAD_LEAST || (pad[np] = heap_caps_malloc(p, MALLOC_CAP_SPIRAM)) == NULL) {
+        if (p < PG_PAD_LEAST || p > free - fit - floor
+            || (pad[np] = heap_caps_malloc(p, MALLOC_CAP_SPIRAM)) == NULL) {
             break;
         }
         np++;
