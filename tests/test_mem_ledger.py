@@ -69,6 +69,24 @@ def test_the_standing_rows_are_one_per_kind_and_never_end(heap):
     assert mm.kind_name(mm.RINGS) == "rings" and mm.kind_name(mm.KINDS) is None
 
 
+def test_the_rows_live_on_the_heap_and_a_heap_without_room_keeps_the_standing_ones():
+    """The rows are made beside the table from the ledger's heap, off
+    internal SRAM; a heap that cannot hold them leaves the standing rows,
+    and a row asked past them is refused by name."""
+    try:
+        mm.fake(8 * MIB, 512)
+        assert mm.fake_read()[1] == 2                        # the rows and the table
+        r = mm.row(mm.BUFS, "a sheet")
+        assert r and mm.end(r) == mm.OK
+        mm.fake(1 * KIB, 512)
+        assert mm.stats()[3] == 0                            # no table either
+        assert all(mm.kind_row(k) for k in range(mm.KINDS))
+        assert mm.row(mm.BUFS, "a sheet") == 0
+        assert "all %d rows are live" % (1 + mm.KINDS) in mm.why()
+    finally:
+        mm.fake(0)
+
+
 def test_the_table_keeps_its_high_water_and_refuses_past_its_room(heap):
     r = mm.row(mm.BUFS, "many")
     got = []

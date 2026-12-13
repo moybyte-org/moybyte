@@ -53,14 +53,21 @@ static const char *const KIND_NAMES[MOY_MEM_KINDS] = {
     "procs", "media", "rings", "elf", "lanes", "heap", "glass", "bufs", "kernel", "cache",
 };
 
+// The rows live beside the block table, off internal SRAM where the board
+// has PSRAM; if that block cannot be had, the standing rows alone.
+#define STANDING (1u + MOY_MEM_KINDS)
+
 static struct {
     const moy_mem_ops_t *ops;
     ent_t *tab;
     uint32_t cap, used;
-    row_t rows[MOY_MEM_ROWS];
+    row_t *rows;
+    uint32_t nrows;
     moy_mem_stats_t st;
     char why[200];
 } M;
+
+static row_t s_standing[STANDING];
 
 static moy_mutex_t s_lock = MOY_MUTEX_INIT;
 static int s_state;             // 0 unmade, 1 being made, 2 made
@@ -82,6 +89,15 @@ static void make(const moy_mem_ops_t *ops, uint32_t entries) {
     lock();
     unlock();
     M.ops = ops;
+    M.rows = ops->alloc(MOY_MEM_ROWS * sizeof(row_t), 0u, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    if (M.rows != NULL) {
+        memset(M.rows, 0, MOY_MEM_ROWS * sizeof(row_t));
+        M.nrows = MOY_MEM_ROWS;
+    } else {
+        memset(s_standing, 0, sizeof s_standing);
+        M.rows = s_standing;
+        M.nrows = STANDING;
+    }
     if (entries > 0u) {
         M.tab = ops->alloc(entries * sizeof(ent_t), 0u, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
         if (M.tab != NULL) {
@@ -146,7 +162,7 @@ static uint32_t handle_of(uint32_t idx) {
 
 static row_t *row_at(uint32_t h, uint32_t *idx) {
     uint32_t i = h & 0xFFu;
-    if (i == 0u || i >= MOY_MEM_ROWS || !M.rows[i].live || M.rows[i].gen != (h >> 8)) {
+    if (i == 0u || i >= M.nrows || !M.rows[i].live || M.rows[i].gen != (h >> 8)) {
         return NULL;
     }
     if (idx != NULL) {
@@ -157,7 +173,7 @@ static row_t *row_at(uint32_t h, uint32_t *idx) {
 
 static uint32_t kind_held(uint8_t kind) {
     uint32_t sum = 0;
-    for (uint32_t i = 1; i < MOY_MEM_ROWS; i++) {
+    for (uint32_t i = 1; i < M.nrows; i++) {
         const row_t *r = &M.rows[i];
         if (r->live && r->kind == kind) {
             sum += r->bytes + r->charge + r->pending;
@@ -210,14 +226,14 @@ uint32_t moy_mem_row(uint8_t kind, const char *tag) {
     }
     ensure();
     lock();
-    uint32_t i = 1u + MOY_MEM_KINDS;
-    while (i < MOY_MEM_ROWS && M.rows[i].live) {
+    uint32_t i = STANDING;
+    while (i < M.nrows && M.rows[i].live) {
         i++;
     }
-    if (i == MOY_MEM_ROWS) {
+    if (i == M.nrows) {
         M.st.refused++;
         snprintf(M.why, sizeof M.why, "moy_mem: no row for '%s': all %u rows are live; end "
-                 "a row its owner left (moy_mem_end)", tag, (unsigned)MOY_MEM_ROWS);
+                 "a row its owner left (moy_mem_end)", tag, (unsigned)M.nrows);
         unlock();
         return 0u;
     }
@@ -578,11 +594,17 @@ void moy_mem_host_remake(const moy_mem_ops_t *ops, uint32_t entries) {
     lock();
     const moy_mem_ops_t *old = M.ops;
     ent_t *tab = M.tab;
+    row_t *rows = M.rows != s_standing ? M.rows : NULL;
     memset(&M, 0, sizeof M);
     __atomic_store_n(&s_state, 0, __ATOMIC_RELEASE);
     unlock();
-    if (tab != NULL && old != NULL) {
-        old->free(tab);
+    if (old != NULL) {
+        if (tab != NULL) {
+            old->free(tab);
+        }
+        if (rows != NULL) {
+            old->free(rows);
+        }
     }
     (void)ensure_with(ops, entries);
 }

@@ -101,11 +101,10 @@ static const moy_mem_ops_t FAKE = { fake_alloc, fake_release, fake_free, fake_la
 // The ledger made again over a fake heap of `size` bytes and a table of
 // `entries`; 0 bytes: over the C library again, as the host runs.
 void moy_mem_host_fake(uint32_t size, uint32_t entries) {
+    moy_mem_host_remake(NULL, 0u);      // the old fake's blocks go back to it first
     memset(&F, 0, sizeof F);
     F.size = size;
-    if (size == 0u) {
-        moy_mem_host_remake(NULL, 0u);
-    } else {
+    if (size != 0u) {
         moy_mem_host_remake(&FAKE, entries);
     }
 }
