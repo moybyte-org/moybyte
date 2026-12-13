@@ -238,6 +238,15 @@ The kernel's face (`native/moy_kernel/face.json`) gains `moy_mem`:
   makes it again, and the drop's epoch repaints whatever a frame drew while
   it went. A C verb reads a cache's bytes after its last gc allocation, so
   no drop lands inside one; no Python pin exists.
+  A dropped canvas cache draws nothing rather than raising MemoryError
+  (2026-12-13): a raise would need a handler at every reader of every cache
+  (the ratchet counts them down), where a draw of nothing costs one frame
+  that the moved epoch repaints whole. The guard is the chaos goldens
+  (`tests/test_shell_goldens.py`, `test_the_goldens_hold_under_the_chaos_lever`):
+  every shell surface, with every unheld cache dropped at each take or every
+  cache refused (against a reference whose covers alone are refused: a
+  cover is content), draws the same pixels as with its caches, so a frame that
+  showed a dropped cache's nothing, or a cache's stale pixels, fails it.
 - `layer.keep(order)` makes a layer a cache where it stands (a parked
   window's stamp; no headroom is asked of what exists), and `keep(-1)`
   makes it required again, false where it was dropped meanwhile.
