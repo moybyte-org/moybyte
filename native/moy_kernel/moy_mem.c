@@ -1152,6 +1152,10 @@ size_t moy_mem_heap_room(void) {
     return big < room ? big : room;
 }
 
+size_t moy_mem_heap_floor(void) {
+    return reserve() + M.step;
+}
+
 void *moy_mem_heap_area(size_t n) {
     return take(moy_mem_kind_row(MOY_MEM_HEAP), n, 0u, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK,
                 (uint32_t)(uintptr_t)__builtin_return_address(0), false);
