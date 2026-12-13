@@ -725,6 +725,7 @@ class _BackdropLayer(Layer):
             t[1] = was[1]
             t[2] = was[2]
             t[3] = was[3]
+            was[0] = was[1] = None          # (the outer context and canvas are not kept)
         self._popped = host.popped(self._pop)
         if host.moving:
             self._fed += 1                  # (it moves on: the next frame draws it again)
