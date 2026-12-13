@@ -2230,7 +2230,7 @@ def roles_trace(ws):
     p = ctx.prefs
     say("prefs absent", p.get("k"), p.get("k", 5))
     p.set("k", [1, "two"])
-    say("prefs set", _n(p.get("k")), _n(ws.system.get("tracer_k")))
+    say("prefs set", _n(p.get("k")), _n(ws.app_prefs.rows("tracer").get("k")))
     p.clear("k")
     say("prefs cleared", p.get("k", "gone"))
 
