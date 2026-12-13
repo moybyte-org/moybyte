@@ -359,11 +359,11 @@ def _probe_cache(board, want, least):
 _FILL = """
 import gc, moy_alloc, moy_mem
 gc.collect()
-ws._pp_fill = [None] * 1024
+ws._pp_fill = [None] * 4096
 n = 0
 for k in (16384, 4096):
     try:
-        while n < 1024 and moy_mem.stats()[0] > %d:
+        while n < 4096 and moy_mem.stats()[0] > %d:
             ws._pp_fill[n] = moy_alloc.alloc(k)
             n += 1
     except MemoryError:
