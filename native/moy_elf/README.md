@@ -360,8 +360,11 @@ frames carry the pointer and the key typed. What its wasm twin's binding hands
 the console it hands over the rows `moy_game_sound` to `moy_game_list`, 128 to
 134 (`moy_os.h`, A GAME'S CHANNELS): the audio verbs and the stream, the pmem
 image, the cart's files (a hop to the VM's task, over
-`native/moycore/moycore_files.h`), and a frame that is palette indices or
-RGB565 on its MIXED screen (`moy_screen_slot.h`); its par items take a second
+`native/moycore/moycore_files.h`), and a frame on its MIXED screen
+(`moy_screen_slot.h`): indices, a palette frame or little-endian RGB565, which
+the console shows from the screen as a compiled cart's frame goes from the
+cart's memory (`moycore_glue.SlotFrame`), and, played full screen, in the
+kernel's front (`moy_play.h`, THE NATIVE GAME IN FRONT); its par items take a second
 thread, on whichever core is free (`moy_os_caps_t`'s lane). Which module runs is
 `runtime/shell/app_perms.py`'s `tier_of`; a module runs with `full_access`
 consented, asked for only where it runs.

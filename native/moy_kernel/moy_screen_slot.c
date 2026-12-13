@@ -25,7 +25,8 @@ typedef struct {
     uint32_t pid;               // 0: free
     int w, h, depth;
     uint8_t *px;
-    volatile uint8_t direct;    // a MIXED slot's frame is RGB565
+    volatile uint8_t kind;      // a MIXED slot's frame: 0, DIRECT or PALETTE
+    uint8_t shown_once;         // a frame was presented
     volatile uint8_t state;
     volatile uint8_t closed;
     volatile uint8_t waiting;   // a present waits for the frame to be let go
@@ -124,7 +125,10 @@ int moy_screen_slot_present(uint32_t pid, const void *px, size_t n) {
     }
     size_t one = (size_t)s->w * (size_t)s->h;
     bool mixed = s->depth == MOY_SCREEN_SLOT_MIXED;
-    if (px == NULL || (mixed ? n != one && n != 2u * one : n != one * (size_t)s->depth)) {
+    // A MIXED frame by its size; a 512-pixel screen has no palette frames.
+    uint8_t kind = n == 2u * one ? MOY_SCREEN_SLOT_DIRECT
+                   : n == one + MOY_SCREEN_SLOT_PAL_BYTES ? MOY_SCREEN_SLOT_PALETTE : 0u;
+    if (px == NULL || (mixed ? n != one && kind == 0u : n != one * (size_t)s->depth)) {
         return -EINVAL;
     }
     s->presenter = moy_sync_me();
@@ -152,7 +156,8 @@ int moy_screen_slot_present(uint32_t pid, const void *px, size_t n) {
     }
     memcpy(s->px, px, n);
     MOY_SYNC_LOCK(&s_lock);
-    s->direct = mixed && n != one;
+    s->kind = mixed ? kind : 0u;
+    s->shown_once = 1;
     s->state = READY;
     MOY_SYNC_UNLOCK(&s_lock);
     moy_sync_wake(&s->shown, s->console);
@@ -219,7 +224,7 @@ int moy_screen_slot_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_
             moy_sync_wake(&s->room, s->presenter);
         }
         if (ready) {
-            return out | MOY_SCREEN_SLOT_SHOWN | (s->direct ? MOY_SCREEN_SLOT_DIRECT : 0);
+            return out | MOY_SCREEN_SLOT_SHOWN | s->kind;
         }
         if (hops != s->served) {
             s->served = hops;
@@ -257,4 +262,65 @@ const uint8_t *moy_screen_slot_pixels(uint32_t pid, int *w, int *h, int *depth) 
     *h = s->h;
     *depth = s->depth == 1 ? 1 : 2;
     return s->px;
+}
+
+static inline uint16_t wire_of(uint16_t le, int swapped) {
+    return swapped ? (uint16_t)((le >> 8) | ((le & 0xFFu) << 8)) : le;
+}
+
+static void lut_of(const slot_t *s, uint16_t *out, const uint16_t *wire64, int swapped) {
+    if (s->kind == MOY_SCREEN_SLOT_PALETTE) {
+        const uint8_t *c = s->px + (size_t)s->w * (size_t)s->h;
+        for (int i = 0; i < 256; i++) {
+            out[i] = wire_of((uint16_t)(c[2 * i] | c[2 * i + 1] << 8), swapped);
+        }
+    } else {
+        for (int i = 0; i < 256; i++) {
+            out[i] = wire64 != NULL ? wire64[i & 63] : 0u;
+        }
+    }
+}
+
+int moy_screen_slot_lut(uint32_t pid, uint16_t *out, const uint16_t *wire64, int swapped) {
+    slot_t *s = slot_of(pid);
+    if (s == NULL || s->px == NULL) {
+        return -ENODEV;
+    }
+    lut_of(s, out, wire64, swapped);
+    return s->kind;
+}
+
+int moy_screen_slot_wire(uint32_t pid, uint16_t *dst, int stride, const uint16_t *wire64,
+                         int swapped) {
+    slot_t *s = slot_of(pid);
+    if (s == NULL || s->px == NULL || !s->shown_once) {
+        return -ENODEV;
+    }
+    int w = s->w, h = s->h;
+    if (s->depth != MOY_SCREEN_SLOT_MIXED && s->depth != 1) {
+        for (int y = 0; y < h; y++) {
+            memcpy(dst + (size_t)y * (size_t)stride, s->px + 2u * (size_t)y * (size_t)w,
+                   2u * (size_t)w);
+        }
+        return 0;
+    }
+    uint16_t lut[256];
+    if (s->kind != MOY_SCREEN_SLOT_DIRECT) {
+        lut_of(s, lut, wire64, swapped);
+    }
+    for (int y = 0; y < h; y++) {
+        uint16_t *d = dst + (size_t)y * (size_t)stride;
+        if (s->kind == MOY_SCREEN_SLOT_DIRECT) {
+            const uint8_t *r = s->px + 2u * (size_t)y * (size_t)w;
+            for (int x = 0; x < w; x++) {
+                d[x] = wire_of((uint16_t)(r[2 * x] | r[2 * x + 1] << 8), swapped);
+            }
+        } else {
+            const uint8_t *r = s->px + (size_t)y * (size_t)w;
+            for (int x = 0; x < w; x++) {
+                d[x] = lut[r[x]];
+            }
+        }
+    }
+    return 0;
 }

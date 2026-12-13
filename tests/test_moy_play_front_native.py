@@ -1,0 +1,148 @@
+"""A native game in the kernel loop's front (native/moy_play/moy_play.h, THE
+NATIVE GAME IN FRONT): a compiled cart that carries a native module runs it,
+the Player hands the run its game (runtime/run/elf_run.py's play_begin), and
+the front takes its frames with the VM up. What each check watches for:
+
+  * the run's verdict names the module the console picked ("native"), and
+    the Player takes the front for it;
+  * a front frame shows the game's RGB565 frame through the board's `frame`
+    op, little-endian as the cart made it, and the canvas holds none of it;
+  * a palette frame, which the stand-in (like a P4) does not show, is
+    written into the canvas in the wire order, the same frame the wasm
+    module draws;
+  * Super hands the frame back with the last frame in the canvas;
+  * a game that ends hands the frame back, and the front takes it no more.
+
+A buffer stands in for the board (runtime/host/moy_play.py's `front_ops`);
+the run is the real host Player's over the host's native module of
+tests/fixtures/wasm/dual.moy.
+"""
+
+import ctypes
+
+import pytest
+
+from test_compiled_cart import _frame, _twins
+
+mp = pytest.importorskip("runtime.moy_play")
+
+W, H = 320, 240
+
+
+def _swapped(b):
+    out = bytearray(len(b))
+    out[0::2] = b[1::2]
+    out[1::2] = b[0::2]
+    return bytes(out)
+
+
+@pytest.fixture
+def front_of():
+    try:
+        mp._play()
+    except RuntimeError as exc:
+        pytest.skip(str(exc))
+    made = []
+
+    def make(tmp_path, mode):
+        ws = _twins(tmp_path, mode=mode)
+        made.append(ws)
+        mp.chrome_notice("", "", "check", 0)
+        mp.chrome_toast_arm("", "", "", False, 0)
+        mp.chrome_note("", "", "", 0)
+        buf = (ctypes.c_uint16 * (W * H))()
+        presents, frames = [], []
+        return ws, buf, presents, frames
+
+    yield make
+    if mp.front_live():
+        mp.front_end(mp.END_MENU)
+    mp.front_ops(None, 0, 0)
+    for ws in made:
+        ws.spine.exit()
+
+
+def _start(ws, buf, presents, frames):
+    from ws_helpers import open_cart, quiesce
+    ws.front_bind = lambda: mp.front_ops(buf, W, H, presents, frames)
+    quiesce(ws)
+    open_cart(ws, "Dual N")
+    p = ws.run.player
+    assert p.cart_error is None, p.cart_error
+    assert type(p.lua).__name__ == "ElfGame"
+    assert p.verdict[0] == "elf" and p.verdict[2] == "native", p.verdict
+    assert p.front is True, "the Player did not take the front"
+
+
+def _shown(frames, n=6):
+    """`n` front frames, the last that showed one through the frame op."""
+    got = None
+    for i in range(1, 40):
+        mp.front_frame(1000 + 33 * i, 33333)
+        shown = [f for f in frames if f is not None]
+        if len(shown) >= n:
+            return shown[-1]
+        got = shown[-1] if shown else got
+    return got
+
+
+def test_a_native_run_shows_its_frames_from_its_screen(tmp_path, front_of):
+    ws, buf, presents, frames = front_of(tmp_path, 6)
+    ws.front_bind = None
+    _, wasm = _frame(ws, "Dual W")
+    _start(ws, buf, presents, frames)
+    last = _shown(frames)
+    assert last is not None, "the frame op showed nothing"
+    # little-endian as the cart made it: the wire's own on a canonical
+    # wire, swapped on the host's
+    assert wasm in (last, _swapped(last))
+    assert not any(buf), "a frame was written into the canvas"
+
+
+def test_a_palette_frame_is_written_into_the_canvas(tmp_path, front_of):
+    ws, buf, presents, frames = front_of(tmp_path, 8)
+    ws.front_bind = None
+    _, wasm = _frame(ws, "Dual W")
+    _start(ws, buf, presents, frames)
+    for i in range(1, 8):
+        mp.front_frame(1000 + 33 * i, 33333)
+    assert True in presents, "nothing was presented from the canvas"
+    assert bytes(buf) == wasm
+
+
+def test_super_gives_the_frame_back_with_it_in_the_canvas(tmp_path, front_of):
+    from runtime.moy_input import InputTable
+    ws, buf, presents, frames = front_of(tmp_path, 6)
+    ws.input = InputTable()
+    _start(ws, buf, presents, frames)
+    last = _shown(frames, 3)
+    inp = mp._BOUND[0]
+    src = inp.source("kbd")
+    src.set_button("start", True)
+    inp.begin_frame()
+    assert mp.front_frame(7033, 33333) == -1, "the press gives the frame back"
+    assert bytes(buf) in (last, _swapped(last)), "the canvas lacks the frame shown"
+    assert not mp.front_live() and mp.info()[6] is False
+
+
+def test_a_game_that_ends_in_front_is_not_taken_again(tmp_path, front_of):
+    from runtime.moy_input import InputTable
+    ws, buf, presents, frames = front_of(tmp_path, 6)
+    ws.input = InputTable()
+    _start(ws, buf, presents, frames)
+    _shown(frames, 2)
+    inp = mp._BOUND[0]
+    src = inp.source("kbd")
+    src.set_button("b", True)           # the fixture's quit()
+    got = None
+    for i in range(1, 40):
+        inp.begin_frame()
+        got = mp.front_frame(9000 + 33 * i, 33333)
+        if got < 0:
+            break
+    assert got == -1, "the game's end did not give the frame back"
+    assert not mp.front_live() and mp.info()[6] is False
+    # the console's next frame reports the end from its own frame call: the
+    # front takes the run no more, or nothing ever would
+    assert ws.run.player.pace.take_front() is False
+    assert mp.front(ws.run.player._run_handle) is False

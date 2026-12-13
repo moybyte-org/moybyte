@@ -74,12 +74,14 @@ class Pace:
         pl.tick_edges = getattr(inp, "tick_edges", None)
         pl.keep_edges = getattr(inp, "keep_edges", None)
 
-    def launch(self, cart):
+    def launch(self, cart, tier=None):
         """Launch a runtime cart's run in the kernel's Player (native/moy_play)
         BEFORE its runtime loads, so the load and _init are in the run's books
         (its upcalls by class since the launch): the run's handle, or 0 where
         the image has no Player or the cart no folder. A lockstep match's
-        frame is the Player's too (moy_play_lockstep)."""
+        frame is the Player's too (moy_play_lockstep). `tier` is the module
+        the console picked for the run (app_perms.run_tier), which the
+        kernel's rule reads for a cart that names native chips."""
         pl = self.pl
         launch = getattr(_moy_play, "launch", None)
         path = cart.get("path") if cart else None
@@ -96,6 +98,8 @@ class Pace:
             flags |= getattr(_moy_play, "HOME", 0)
         if _perms.run_admits_unsigned(ws, cart):
             flags |= getattr(_moy_play, "UNSIGNED", 0)
+        if cart.get("native"):
+            flags |= getattr(_moy_play, {"elf": "ELF", "wasm": "WASM"}.get(tier, ""), 0)
         try:
             return launch(path, paced, flags) if flags else launch(path, paced)
         except RuntimeError as exc:
@@ -225,7 +229,7 @@ class Pace:
         pl = self.pl
         pl._front_want = False
         if (pl.play is None or pl._tool or pl.cart_error is not None
-                or not (pl.verdict and pl.verdict[1])):
+                or not (pl.verdict and (pl.verdict[1] or pl.verdict[2] == "native"))):
             return False
         ws = pl.ws
         bind = getattr(ws, "front_bind", None)

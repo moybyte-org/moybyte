@@ -67,6 +67,7 @@
 #include "moy_net.h"
 #include "moy_ota.h"
 #include "moy_os.h"
+#include "moy_screen_slot.h"
 #include "moy_log.h"
 #include "moy_loop.h"
 #include "moy_sh.h"
@@ -896,6 +897,44 @@ static mp_obj_t mod_screen(mp_obj_t pid) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_screen_obj, mod_screen);
 
+// wire(pid, canvas, stride, wire64, swapped) -- the frame the game's screen
+// holds written into `canvas` (RGB565 words, `stride` a row) in the wire
+// order, indices through the console's 64 colours `wire64`
+// (moy_screen_slot_wire): False with none.
+static mp_obj_t mod_wire(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    mp_buffer_info_t d, p;
+    mp_get_buffer_raise(a[1], &d, MP_BUFFER_WRITE);
+    mp_get_buffer_raise(a[3], &p, MP_BUFFER_READ);
+    uint32_t pid = (uint32_t)mp_obj_get_int(a[0]);
+    int stride = mp_obj_get_int(a[2]);
+    int w = 0, h = 0, depth = 0;
+    if (moy_screen_slot_size(pid, &w, &h, &depth) != 0 || stride < w
+            || d.len < 2u * ((size_t)stride * (size_t)(h - 1) + (size_t)w) || p.len < 128u) {
+        return mp_const_false;
+    }
+    return mp_obj_new_bool(moy_screen_slot_wire(pid, (uint16_t *)d.buf, stride,
+                                                (const uint16_t *)p.buf,
+                                                mp_obj_is_true(a[4])) == 0);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_wire_obj, 5, 5, mod_wire);
+
+// lut(pid, out, wire64, swapped) -> the kind of the frame the game's screen
+// holds, its 256 wire colours in `out` (moy_screen_slot_lut); -1 for none.
+static mp_obj_t mod_lut(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    mp_buffer_info_t o, p;
+    mp_get_buffer_raise(a[1], &o, MP_BUFFER_WRITE);
+    mp_get_buffer_raise(a[2], &p, MP_BUFFER_READ);
+    if (o.len < 512u || p.len < 128u) {
+        mp_raise_ValueError(MP_ERROR_TEXT("lut: 256 colours from 64"));
+    }
+    int k = moy_screen_slot_lut((uint32_t)mp_obj_get_int(a[0]), (uint16_t *)o.buf,
+                                (const uint16_t *)p.buf, mp_obj_is_true(a[3]));
+    return MP_OBJ_NEW_SMALL_INT(k < 0 ? -1 : k);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_lut_obj, 4, 4, mod_lut);
+
 static mp_obj_t mod_game_stop(mp_obj_t pid) {
     return mp_obj_new_int(moy_os_game_stop((uint32_t)mp_obj_get_int(pid)));
 }
@@ -1055,6 +1094,8 @@ static const mp_rom_map_elem_t moy_elf_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_game), MP_ROM_PTR(&mod_game_obj) },
     { MP_ROM_QSTR(MP_QSTR_frame), MP_ROM_PTR(&mod_frame_obj) },
     { MP_ROM_QSTR(MP_QSTR_screen), MP_ROM_PTR(&mod_screen_obj) },
+    { MP_ROM_QSTR(MP_QSTR_wire), MP_ROM_PTR(&mod_wire_obj) },
+    { MP_ROM_QSTR(MP_QSTR_lut), MP_ROM_PTR(&mod_lut_obj) },
     { MP_ROM_QSTR(MP_QSTR_game_stop), MP_ROM_PTR(&mod_game_stop_obj) },
     { MP_ROM_QSTR(MP_QSTR_game_sound), MP_ROM_PTR(&mod_game_sound_obj) },
     { MP_ROM_QSTR(MP_QSTR_game_snd), MP_ROM_PTR(&mod_game_snd_obj) },
