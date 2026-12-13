@@ -140,7 +140,7 @@ class _CoverJob:
     `src` is the cover file and `pix` the decode scratch it runs in; both are
     ALIASED here until the job is done, which is what the #186 order guards."""
 
-    def __init__(self, src, div, swapped, work):
+    def __init__(self, src, div, swapped, work, take):
         self.done = False
         self.img = None
         self.src = src
@@ -153,16 +153,20 @@ class _CoverJob:
             fmt = cover_png.RGB565_SW if swapped else cover_png.RGB565
             pal = None
         self.side = SIDE // div
-        self.job = cover_png.Job(src, div, fmt, pal, work)
-        self.refused = False
+        # The picture is a ledger cache (moy_mem.COVER), held while it
+        # decodes, asked before the decode starts: where the ledger has no
+        # headroom for it there is no cover this time, and the size is not
+        # asked for again until a layer is released (`take`,
+        # DeviceCanvas.cache_bytes).
+        out = take(cover_png.out_size(div, fmt))
+        self.refused = not out.live
         self.out = None
-        if self.job.ok:
-            # The picture is a ledger cache (moy_mem.COVER), held while it
-            # decodes: where the ledger has no headroom for it there is no
-            # cover this time, and the next ask tries again.
-            out = _mem.cache(cover_png.out_size(div, fmt), _mem.COVER)
-            self.refused = not out.live
-            self.out = out.hold() if out.live else None
+        if out.live:
+            self.job = cover_png.Job(src, div, fmt, pal, work)
+            if self.job.ok:
+                self.out = out.hold()
+            else:
+                _mem.free(out)
         if self.out is None:
             self.done = True
 
@@ -407,7 +411,7 @@ class CoverCache:
         if base is None or cv is None:
             return None
         w, h = base.w, base.h
-        out = _mem.cache(2 * w * h, _mem.COVER)
+        out = self._take(2 * w * h)
         if not out.live:
             return None                  # no headroom: the card draws the BASE
         if not cv.tint565(out, base.pix, w, 0, 0, w, h, c, alpha):
@@ -456,8 +460,10 @@ class CoverCache:
             native = cover_png.native() is not None
             if native and self._buf is None:
                 self._buf = _mem.buf(cover_png.WORK)
-            self.ws.perf.note_cost("cover.build")     # one decode of one size
-            job = _CoverJob(src, div, self._swapped(), self._buf if native else None)
+            job = _CoverJob(src, div, self._swapped(), self._buf if native else None,
+                            self._take)
+            if not job.refused:
+                self.ws.perf.note_cost("cover.build")     # one decode of one size
             if not job.done:
                 jobs[key] = job
         if not job.done:
@@ -473,6 +479,12 @@ class CoverCache:
             # A file that read but does not decode is no cover, at ANY size.
             self._none[path] = True
         return self._finish(key, job.img)
+
+    def _take(self, n):
+        """A COVER cache of `n` bytes, asked through the system canvas, which
+        asks no more for a size the ledger refused until a layer is released
+        (DeviceCanvas.cache_bytes)."""
+        return self.ws.sys_canvas.cache_bytes(n, _mem.COVER)
 
     def _swapped(self):
         """The system canvas's 565 byte order, which BASE and HALF are

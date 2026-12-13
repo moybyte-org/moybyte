@@ -3243,23 +3243,15 @@ def test_shell_surfaces_match_goldens(config_name, tmp_path, request,
         % (config_name, "\n".join(off), REBASELINE_CMD))
 
 
-class _NoCovers:
-    """`moy_mem` as the cover cache sees it with no headroom for a cover:
-    each COVER cache refused, every other call the ledger's."""
-
-    def __init__(self, mm):
-        self._mm = mm
-
-    def __getattr__(self, name):
-        return getattr(self._mm, name)
-
-    def cache(self, n, order):
-        mm = self._mm
-        mm.chaos(mm.CHAOS_REFUSE)
-        try:
-            return mm.cache(n, order)
-        finally:
-            mm.chaos(mm.CHAOS_OFF)
+def _no_cover(covers, n):
+    """`CoverCache._take` with no headroom for a cover: each COVER cache
+    refused, every other cache the ledger's."""
+    from runtime import moy_mem as mm
+    mm.chaos(mm.CHAOS_REFUSE)
+    try:
+        return mm.cache(n, mm.COVER)
+    finally:
+        mm.chaos(mm.CHAOS_OFF)
 
 
 @pytest.mark.parametrize("mode", ["drop", "refuse"])
@@ -3280,7 +3272,7 @@ def test_the_goldens_hold_under_the_chaos_lever(config_name, mode, tmp_path, req
     assert want is not None, "no goldens stored for config %r" % config_name
     if mode == "refuse":
         with monkeypatch.context() as m:
-            m.setattr(cover_cache, "_mem", _NoCovers(mm))
+            m.setattr(cover_cache.CoverCache, "_take", _no_cover)
             want = capture(config_name, tmp_path / "ref" / "carts")
     pngs = []
     mm.chaos(mm.CHAOS_DROP if mode == "drop" else mm.CHAOS_REFUSE)

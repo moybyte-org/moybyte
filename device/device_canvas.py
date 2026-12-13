@@ -2728,6 +2728,20 @@ class DeviceCanvas:
         # windows, tests) is the kernel's, freed by release().
         return lay
 
+    def cache_bytes(self, n, order):
+        """A ledger cache of `n` bytes that is no layer (`moy_mem.cache`: a
+        shelf cover's picture), asked under new_cache's rule: a size refused
+        is not asked for again until a layer is released (`_SHORT`), and is
+        a buffer that is not live meanwhile."""
+        n = int(n)
+        short = _SHORT[0]
+        if short and n >= short:
+            return _REFUSED
+        b = _mem.cache(n, order)
+        if not b.live:
+            _SHORT[0] = n if not short or n < short else short
+        return b
+
     def new_cache(self, w, h, order):
         """A layer the ledger may drop (native/moy_kernel/moy_mem.h, THE
         CACHES): `order` is moy_mem's drop order (STAMP, SNAPSHOT, RETAINED,
