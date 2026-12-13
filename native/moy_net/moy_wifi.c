@@ -941,7 +941,7 @@ int moy_wifi_scan_poll(moy_wifi_ap_t *out, int max) {
         return -1;
     }
     if (esp_wifi_scan_get_ap_records(&n, recs) != ESP_OK) {
-        heap_caps_free(recs);
+        moy_kfree(recs);
         return -1;
     }
     for (int i = 0; i < n; i++) {
@@ -950,7 +950,7 @@ int moy_wifi_scan_poll(moy_wifi_ap_t *out, int max) {
         out[i].rssi = recs[i].rssi;
         out[i].auth = (uint8_t)recs[i].authmode;
     }
-    heap_caps_free(recs);
+    moy_kfree(recs);
     return n;
 }
 

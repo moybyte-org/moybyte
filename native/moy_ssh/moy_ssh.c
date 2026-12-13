@@ -95,11 +95,7 @@ static void *raw_alloc(size_t n) {
 }
 
 static void raw_free(void *p) {
-#ifdef ESP_PLATFORM
-    heap_caps_free(p);
-#else
-    free(p);
-#endif
+    moy_kfree(p);
 }
 
 static void count(size_t add, size_t sub) {

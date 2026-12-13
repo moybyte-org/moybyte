@@ -2276,8 +2276,8 @@ static void task_end(media_t *m) {
         vTaskDelay(1);
     }
     vTaskDelete(m->task);
-    heap_caps_free(m->tcb);
-    heap_caps_free(m->stack);
+    moy_kfree(m->tcb);
+    moy_kfree(m->stack);
 }
 #endif
 

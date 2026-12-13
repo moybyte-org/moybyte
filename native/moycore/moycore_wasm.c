@@ -142,11 +142,7 @@ static void *wmem_calloc(size_t n, size_t size)
 
 static void wmem_free(void *p)
 {
-#ifdef MOY_ON_BOARD
-    heap_caps_free(p);
-#else
-    free(p);
-#endif
+    moy_kfree(p);
 }
 
 static void files_close(void);

@@ -63,7 +63,7 @@ void *moy_tty_calloc(size_t n, size_t size) {
 }
 
 void moy_tty_free(void *p) {
-    heap_caps_free(p);
+    moy_kfree(p);
 }
 
 // lwIP has no socketpair: a listener on the loopback, connected once.

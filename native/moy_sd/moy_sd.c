@@ -197,7 +197,7 @@ const moy_sd_stats_t *moy_sd_stats(int reset) {
 
 void moy_sd_card_release(void) {
     if (s_card != NULL) {
-        heap_caps_free(s_card);
+        moy_kfree(s_card);
         s_card = NULL;
     }
     if (s_bounce != NULL) {

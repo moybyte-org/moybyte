@@ -1132,11 +1132,7 @@ static void deep_free(void) {
     if (A.pcm.ring == NULL || A.pcm.ring == A.pcm_ring) {
         return;
     }
-#if MOY_ON_BOARD
-    heap_caps_free(A.pcm.ring);
-#else
-    free(A.pcm.ring);
-#endif
+    moy_kfree(A.pcm.ring);
     if (moy_share_give != NULL) {
         moy_share_give(AUD_SHARE_RINGS, A.pcm.cap * (uint32_t)sizeof(int16_t));
     }

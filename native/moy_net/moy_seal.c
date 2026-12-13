@@ -88,7 +88,7 @@ static void *seal_alloc(size_t n) {
 }
 
 static void seal_free(void *p) {
-    heap_caps_free(p);
+    moy_kfree(p);
 }
 
 static SemaphoreHandle_t s_lock;
