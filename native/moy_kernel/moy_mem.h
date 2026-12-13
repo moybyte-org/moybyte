@@ -79,6 +79,10 @@ enum {
 #define MOY_MEM_ROWS 64u                // rows at once, the standing ones included
 #define MOY_MEM_TAG 11u
 #define MOY_MEM_BLOCK_MAX ((1u << 25) - 1u)   // the most bytes one block may hold
+// A bytes, bytearray or array this big or bigger that the shell keeps is a
+// BUFS block (moy_mem.buf), never a gc-heap object (memory_budget.md, decision
+// 8); tools/patch_gc_big.py counts the ones made on the gc heap.
+#define MOY_MEM_GC_BIG 8192u
 
 // The heap the ledger books against: the board's (moy_kmem.c) or a host's
 // stand-in. `alloc` places a block as moy_kalloc's flags name (moy_kmem.h,
@@ -155,6 +159,9 @@ int moy_mem_book(uint32_t row, void *p, size_t n, uint32_t ra);
 uint32_t moy_mem_unbook(void *p);
 int moy_mem_move(void *p, uint32_t row);                // a block to another row
 uint32_t moy_mem_ra_of(const void *p);                  // its caller, 0 for none
+uint32_t moy_mem_row_of(const void *p);                 // its row, 0 for none
+// Every block of `row` given back (the VM's end, for its BUFS row): how many.
+uint32_t moy_mem_give_row(uint32_t row);
 
 // A cache's bytes given back to make room for a take (the glass pool's
 // eviction): counted as a drop.

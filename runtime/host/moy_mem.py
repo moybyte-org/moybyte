@@ -10,8 +10,9 @@ runs), `fake_largest(n)` caps that heap's largest free block, `fake_read()`
 is (used, allocs, frees, calls made under the ledger's lock, blocks made as
 pages), `fake_pages(n)` gives that heap a window whose blocks start at `n`
 bytes; `row`, `end`, `take`, `give`, `charge`, `uncharge`, `book`, `unbook`,
-`move`, `resize`, `row_bytes` and THE HEAP's `heap_*` are the C face's calls,
-an address an int."""
+`move`, `resize`, `row_of`, `give_row`, `row_bytes` and THE HEAP's `heap_*`
+are the C face's calls, an address an int; `buf` and `free` are THE
+BUFFERS, as the boards' module has them."""
 
 import ctypes
 import os
@@ -45,6 +46,9 @@ _HAND = (
     ("moy_mem_row_bytes", [_U32], _U32),
     ("moy_mem_dropped", [_Z], None),
     ("moy_mem_resize", [_P, _Z], _P),
+    ("moy_mem_row_of", [_P], _U32),
+    ("moy_mem_give_row", [_U32], _U32),
+    ("moy_mem_why", [], ctypes.c_char_p),
     ("moy_mem_heap_reserve", [_Z, _Z], None),
     ("moy_mem_heap_lend", [_I], None),
     ("moy_mem_heap_lent", [], ctypes.c_bool),
@@ -126,6 +130,64 @@ def dropped(n):
 
 def resize(p, n):
     return _hand().moy_mem_resize(p, int(n))
+
+
+# THE BUFFERS (moy_mem.h, modmoy_mem.c): each live view, by id, with its
+# address. A view is a CPython memoryview over the ledger's block; free()
+# releases it, so a kept view raises as a board's neutered one does.
+_BUFS = {}
+_PSRAM, _ZERO, _SPILL = 0x02, 0x40, 0x100
+
+
+def buf(n):
+    """A zeroed writable memoryview of a BUFS block of `n` bytes."""
+    n = int(n)
+    if n <= 0:
+        raise ValueError("moy_mem.buf: a buffer holds 1 byte or more")
+    p = take(kind_row(BUFS), (n + 63) & ~63, 64, _PSRAM | _SPILL | _ZERO)
+    if not p:
+        raise MemoryError("moy_mem.buf(%d): %s" % (n, _hand().moy_mem_why().decode()))
+    view = memoryview((ctypes.c_ubyte * n).from_address(p)).cast("B")
+    _BUFS[id(view)] = (view, p)
+    return view
+
+
+def free(view):
+    """`view`, a moy_mem.buf view, given back once and released."""
+    if not isinstance(view, memoryview):
+        raise TypeError("moy_mem.free: pass the memoryview moy_mem.buf gave")
+    held = _BUFS.get(id(view))
+    if held is None or held[0] is not view:
+        raise ValueError("moy_mem.free: not a live moy_mem.buf view (a slice, one freed "
+                         "already, or another owner's memory): free the view moy_mem.buf "
+                         "returned, once")
+    try:
+        view.release()
+    except BufferError:
+        raise ValueError("moy_mem.free: the view is still exported (a ctypes array or "
+                         "another buffer over it): drop that first, then free the view") from None
+    del _BUFS[id(view)]
+    give(held[1])
+
+
+def bufs():
+    """[(address, bytes), ...] of every live buffer."""
+    r = kind_row(BUFS)
+    return [(p, len(v)) for v, p in _BUFS.values() if row_of(p) == r]
+
+
+def row_of(p):
+    return _hand().moy_mem_row_of(p)
+
+
+def give_row(r):
+    """Every block of row `r` given back, as the VM's end gives its BUFS row:
+    the views of the ones that were buffers released."""
+    for key, (view, p) in list(_BUFS.items()):
+        if row_of(p) == r:
+            del _BUFS[key]
+            view.release()
+    return _hand().moy_mem_give_row(int(r))
 
 
 def heap_reserve(keep, lent):

@@ -581,6 +581,52 @@ uint32_t moy_mem_ra_of(const void *p) {
     return ra;
 }
 
+uint32_t moy_mem_row_of(const void *p) {
+    if (p == NULL || !made() || M.cap == 0u) {
+        return 0u;
+    }
+    lock();
+    uint32_t s = find((uintptr_t)p), h = 0u;
+    if (s != UINT32_MAX && ROW_OF(M.tab[s].nr) != 0u) {
+        h = handle_of(ROW_OF(M.tab[s].nr));
+    }
+    unlock();
+    return h;
+}
+
+uint32_t moy_mem_give_row(uint32_t row) {
+    if (!made() || M.cap == 0u) {
+        return 0u;
+    }
+    uint32_t n = 0u;
+    for (;;) {
+        // A batch taken off the table under the lock, freed outside it.
+        void *batch[16];
+        uint32_t k = 0u;
+        lock();
+        uint32_t i;
+        if (row_at(row, &i) != NULL) {
+            for (uint32_t s = 0u; s < M.cap && k < 16u;) {
+                if (M.tab[s].p != 0u && ROW_OF(M.tab[s].nr) == i) {
+                    batch[k++] = (void *)M.tab[s].p;
+                    off_row(&M.tab[s]);
+                    remove_at(s);       // the run after it shifts back into `s`
+                } else {
+                    s++;
+                }
+            }
+        }
+        unlock();
+        for (uint32_t j = 0u; j < k; j++) {
+            M.ops->free(batch[j]);
+        }
+        n += k;
+        if (k < 16u) {
+            return n;
+        }
+    }
+}
+
 void moy_mem_dropped(size_t n) {
     ensure();
     lock();

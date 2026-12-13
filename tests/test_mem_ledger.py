@@ -369,3 +369,48 @@ def test_a_cut_area_keeps_its_place_and_its_row_bytes_true(s3_heap):
     assert mm.resize(0x12345640, 4 * KIB) is None and "never booked" in mm.why()
     mm.give(area)
     assert mm.held(mm.HEAP) == 0
+
+
+# -- THE BUFFERS (moy_mem.buf, memory_budget.md decision 8) -----------------------
+
+def test_a_buffer_is_a_zeroed_bufs_block_and_free_gives_it_back_and_releases_the_view(heap):
+    held = mm.held(mm.BUFS)
+    v = mm.buf(20000)                           # a block of whole cache lines
+    assert len(v) == 20000 and not any(v[:64]) and not any(v[-64:])
+    v[5:8] = b"abc"
+    assert bytes(v[5:8]) == b"abc"
+    assert mm.held(mm.BUFS) == held + 20032
+    mm.free(v)
+    assert mm.held(mm.BUFS) == held
+    with pytest.raises(ValueError):
+        v[0]                                    # a kept view raises, never reads freed memory
+
+
+def test_free_refuses_a_slice_a_second_free_and_anything_else(heap):
+    v = mm.buf(9000)
+    with pytest.raises(ValueError, match="free the view moy_mem.buf returned, once"):
+        mm.free(v[10:])
+    with pytest.raises(TypeError):
+        mm.free(bytearray(10))
+    mm.free(v)
+    with pytest.raises(ValueError):
+        mm.free(v)
+
+
+def test_a_buffer_the_heap_cannot_give_raises_memoryerror_naming_the_ledger(heap):
+    mm.fake_largest(4096)
+    with pytest.raises(MemoryError, match=r"moy_mem.buf\(9216\): moy_mem: 'bufs' asked 9216"):
+        mm.buf(9216)
+
+
+def test_the_vms_end_gives_back_every_buffer_it_left(heap):
+    vs = [mm.buf(10240 + 64 * i) for i in range(20)]   # past one batch of the sweep
+    other = mm.take(mm.kind_row(mm.GLASS), 8192)
+    used = mm.fake_read()[0]
+    assert mm.give_row(mm.kind_row(mm.BUFS)) == 20
+    assert mm.held(mm.BUFS) == 0
+    assert mm.fake_read()[0] == used - sum(10240 + 64 * i for i in range(20))
+    assert mm.row_of(other) == mm.kind_row(mm.GLASS), "another row's block stays"
+    with pytest.raises(ValueError):
+        vs[0][0]
+    mm.give(other)

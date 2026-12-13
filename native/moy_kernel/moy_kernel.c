@@ -971,6 +971,7 @@ static void moy_kernel_kstop_line(const char *when) {
 // The heaps, one line: `tag i/n when psram=FREE/LARGEST int=... dma=...` and
 // `extra` after them.
 #include "moy_kmem.h"
+#include "moy_mem.h"
 
 // THE HEAP WALK (`heapwalk`, a dev word): PSRAM's every used block of at
 // least WALK_USED bytes (every used block at all, `all`) and every free one of
@@ -1441,6 +1442,8 @@ soft_reset_exit:
     if (moy_alloc_vm_swept != NULL) {
         moy_alloc_vm_swept();
     }
+    // MOY: every moy_mem.buf the VM left died with its heap (moy_mem.h).
+    (void)moy_mem_give_row(moy_mem_kind_row(MOY_MEM_BUFS));
 
     // Free any native code pointers that point to iRAM.
     esp_native_code_free_all();
@@ -1502,8 +1505,6 @@ static void moy_k_app_began(void) {
 
 void moy_pages_boot(void);
 #pragma weak moy_pages_boot
-
-#include "moy_mem.h"
 
 void app_main(void) {
     moy_k_app_began();

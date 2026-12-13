@@ -14,7 +14,9 @@
 // the block. MOY_KMEM_PAGES, which only the PSRAM ledger's takes read
 // (moy_mem.h), makes a block PSRAM pages (native/moy_pages/moy_pages.h) where
 // the board has a window and the block is big enough, one heap block where
-// the window has no room. With none of SMALL, PSRAM or INTERNAL (MOY_KMEM_LIBC) it is the C
+// the window has no room; MOY_KMEM_SPILL makes it one heap block first and
+// pages only where the heap has no block that size, so a buffer whose reads
+// are hot pays the window's mapping only when the heap is cut. With none of SMALL, PSRAM or INTERNAL (MOY_KMEM_LIBC) it is the C
 // library's malloc, placed by ESP-IDF's own rule.
 //
 // On a board built without PSRAM (moy_platform.h's MOY_HAS_PSRAM) MOY_KMEM_PSRAM
@@ -43,6 +45,7 @@
 #define MOY_KMEM_DMA 0x20u
 #define MOY_KMEM_ZERO 0x40u
 #define MOY_KMEM_PAGES 0x80u
+#define MOY_KMEM_SPILL 0x100u
 
 // MOY_KMEM_SRAM_CAPS: the heap caps of the internal SRAM a latency-bound block
 // lives in, which MOY_KMEM_INTERNAL asks and every placement or meter of

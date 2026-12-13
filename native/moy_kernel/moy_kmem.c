@@ -118,6 +118,12 @@ static void *ledger_alloc(size_t n, size_t align, unsigned flags) {
         : (flags & MOY_KMEM_INTERNAL) ? MOY_KMEM_SRAM_CAPS | dma : MALLOC_CAP_8BIT | dma;
     void *p = (flags & MOY_KMEM_ZERO) ? heap_caps_aligned_calloc(align, 1, n, caps)
         : heap_caps_aligned_alloc(align, n, caps);
+    if (p == NULL && (flags & MOY_KMEM_SPILL) && moy_pages_alloc != NULL) {
+        p = moy_pages_alloc(n);
+        if (p != NULL && (flags & MOY_KMEM_ZERO)) {
+            memset(p, 0, n);
+        }
+    }
     if (p == NULL && (flags & MOY_KMEM_PSRAM) && (flags & MOY_KMEM_INTERNAL_OK)) {
         caps = MALLOC_CAP_8BIT | dma;
         p = (flags & MOY_KMEM_ZERO) ? heap_caps_aligned_calloc(align, 1, n, caps)

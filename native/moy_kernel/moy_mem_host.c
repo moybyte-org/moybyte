@@ -77,7 +77,8 @@ static size_t fake_largest(void) {
 static void *fake_alloc(size_t n, size_t align, unsigned flags) {
     (void)align;
     F.locked += moy_mem_host_locked() ? 1u : 0u;
-    bool pages = (flags & MOY_KMEM_PAGES) && F.pages_from != 0u && n >= F.pages_from;
+    bool pages = (flags & (MOY_KMEM_PAGES | MOY_KMEM_SPILL)) && F.pages_from != 0u
+        && n >= F.pages_from && ((flags & MOY_KMEM_PAGES) || n > fake_largest());
     if (n > (pages ? fake_free() : fake_largest())) {
         return NULL;
     }

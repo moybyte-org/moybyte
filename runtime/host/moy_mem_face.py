@@ -8,8 +8,8 @@ import face_ctypes as _f
 
 __all__ = (
     "stats", "held", "why", "kind_name", "PROCS", "MEDIA", "RINGS", "ELF", "LANES", "HEAP",
-    "GLASS", "BUFS", "KERNEL", "CACHE", "KINDS", "ROW_MIN", "OK", "FIT", "NOMEM", "STALE",
-    "FULL", "HELD", "BAD",
+    "GLASS", "BUFS", "KERNEL", "CACHE", "KINDS", "ROW_MIN", "GC_BIG", "OK", "FIT", "NOMEM",
+    "STALE", "FULL", "HELD", "BAD",
 )
 
 PROCS = 0
@@ -24,6 +24,7 @@ KERNEL = 8
 CACHE = 9
 KINDS = 10
 ROW_MIN = 4096
+GC_BIG = 8192
 OK = 0
 FIT = 1
 NOMEM = 2
