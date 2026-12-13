@@ -1,0 +1,134 @@
+// moy_mem: the PSRAM ledger, the one owner of PSRAM (docs/memory_budget_2026-12.md).
+//
+// ROWS. A row is an owner of PSRAM: the kernel, a run, a service, the media
+// service, a lane set, the glass, a cache. It holds its KIND, its CLASS, a
+// tag, and its bytes: the blocks booked to it and what it is CHARGED beyond
+// them (a pthread stack, a service's declared figure). Each kind has a
+// standing row (moy_mem_kind_row), made with the ledger; a run or a service
+// makes a row of its own (moy_mem_row) and ends it (moy_mem_end) once it
+// holds nothing.
+//
+// BLOCKS. The block table is an open-addressed hash on the address, sized at
+// init for PSRAM over MOY_MEM_ROW_MIN plus MOY_MEM_TABLE_EXTRA, so it cannot
+// fill while PSRAM has room; its high-water mark is a stat. An entry is a
+// block's address, its bytes, its row and the return address of the call
+// that made it. moy_kalloc books every PSRAM block of MOY_MEM_ROW_MIN or more
+// to the KERNEL row and every internal one to no row (the `sram` census's
+// sites, moy_kmem.h); a take books its block whatever its size. A board
+// without PSRAM keeps no table: its rows are counters.
+//
+// THE CAPS are THE SHARES' lines (native/moy_play/moy_play.h): a take or a
+// charge of MEDIA, RINGS, ELF or LANES past its kind's cap on the line in use
+// is refused, and an ABSENT row refuses every one; PROCS, which admission and
+// the scheduler read, is counted and never refused (a take past it is a stat,
+// `over`); the other kinds have no cap. With no line nothing is refused.
+//
+// THE LOCK. One mutex, a leaf: nothing else is taken while it is held and
+// nothing allocates under it. A take reserves its bytes in its row under the
+// lock, allocates outside it, and books or undoes them under it. A function
+// passed to moy_mem_each runs under it and must neither allocate nor lock.
+// Nothing here runs from an ISR or a timer callback.
+//
+// A refusal sets the ledger's last reason (moy_mem_why): the row, the bytes,
+// what stood in the way and the fix.
+
+#ifndef MOY_MEM_H
+#define MOY_MEM_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+// The kinds. The first five are THE SHARES' rows, index for index.
+enum {
+    MOY_MEM_PROCS = 0, MOY_MEM_MEDIA = 1, MOY_MEM_RINGS = 2, MOY_MEM_ELF = 3,
+    MOY_MEM_LANES = 4, MOY_MEM_HEAP = 5, MOY_MEM_GLASS = 6, MOY_MEM_BUFS = 7,
+    MOY_MEM_KERNEL = 8, MOY_MEM_CACHE = 9, MOY_MEM_KINDS = 10,
+};
+
+// The classes: a REQUIRED row is memory something cannot run without, a
+// CACHE row memory whose loss costs a repaint or a re-read. A row's class is
+// its kind's: CACHE rows are caches, every other kind is required.
+enum { MOY_MEM_REQUIRED = 0, MOY_MEM_CACHED = 1 };
+
+enum {
+    MOY_MEM_OK = 0,
+    MOY_MEM_FIT = 1,            // past its kind's cap, or the kind absent
+    MOY_MEM_NOMEM = 2,          // the heap gave nothing
+    MOY_MEM_STALE = 3,          // no such row, or no such block
+    MOY_MEM_FULL = 4,           // the row table or the block table is full
+    MOY_MEM_HELD = 5,           // a row ended while it still holds bytes
+    MOY_MEM_BAD = 6,            // an argument no row could take
+};
+
+#define MOY_MEM_ROW_MIN 4096u           // moy_kalloc's smallest booked PSRAM block
+#define MOY_MEM_TABLE_EXTRA 512u        // entries beyond PSRAM / ROW_MIN: internal blocks, small takes
+#define MOY_MEM_ROWS 64u                // rows at once, the standing ones included
+#define MOY_MEM_TAG 11u
+#define MOY_MEM_BLOCK_MAX ((1u << 25) - 1u)   // the most bytes one block may hold
+
+// The heap the ledger books against: the board's (moy_kmem.c) or a host's
+// stand-in. `alloc` places a block as moy_kalloc's flags name (moy_kmem.h),
+// aligned to `align` (0: the heap's own); `free_total` and `largest` read
+// PSRAM (NULL: unknown); `internal` says a block is internal SRAM.
+typedef struct {
+    void *(*alloc)(size_t n, size_t align, unsigned kmem_flags);
+    void (*free)(void *p);
+    size_t (*free_total)(void);
+    size_t (*largest)(void);
+    bool (*internal)(const void *p);
+} moy_mem_ops_t;
+
+typedef struct {
+    uintptr_t addr;
+    uint32_t bytes, ra;
+    uint32_t row;               // its row's handle, 0 for an internal block
+} moy_mem_block_t;
+
+typedef struct {
+    uint32_t psram_free, psram_largest;  // the heap now, 0 where unknown
+    uint32_t table_cap, table_used, table_high;
+    uint32_t rows, rows_high;
+    uint32_t refused;           // takes and charges refused, every reason
+    uint32_t over;              // PROCS takes past its cap: counted, not refused
+    uint32_t cache_refused;     // caches refused for want of headroom
+    uint32_t drops, drop_bytes; // caches given back to make room
+    uint32_t strays;            // gives of a block the table has no entry for
+    uint32_t stale;             // entries a new block at the same address replaced
+} moy_mem_stats_t;
+
+// The ledger made over `ops` with a block table of `entries` (0: none, a
+// board without PSRAM). A second call changes nothing. Until it is made the
+// host's C library stands in (moy_mem_host.c), so the host and the browser
+// count without a call.
+int moy_mem_init(const moy_mem_ops_t *ops, uint32_t entries);
+
+uint32_t moy_mem_row(uint8_t kind, const char *tag);    // a row's handle, 0 refused
+uint32_t moy_mem_kind_row(uint8_t kind);                // the kind's standing row
+int moy_mem_end(uint32_t row);                          // OK, STALE, or HELD
+void *moy_mem_take(uint32_t row, size_t n, size_t align, unsigned kmem_flags);
+int moy_mem_give(void *p);                              // OK, or STALE: not freed
+int moy_mem_charge(uint32_t row, size_t n);             // OK, FIT or STALE
+void moy_mem_uncharge(uint32_t row, size_t n);
+
+// A block another allocator of the ledger made (moy_kalloc, moy_pages)
+// booked to `row`, and taken off the table again (its row, 0 for none).
+// Booking never refuses: the block exists. FULL where the table is.
+int moy_mem_book(uint32_t row, void *p, size_t n, uint32_t ra);
+uint32_t moy_mem_unbook(void *p);
+int moy_mem_move(void *p, uint32_t row);                // a block to another row
+uint32_t moy_mem_ra_of(const void *p);                  // its caller, 0 for none
+
+// A cache's bytes given back to make room for a take (the glass pool's
+// eviction): counted as a drop.
+void moy_mem_dropped(size_t n);
+
+uint32_t moy_mem_held(uint8_t kind);                    // a kind's rows, bytes and charges
+uint32_t moy_mem_row_bytes(uint32_t row);
+const char *moy_mem_why(void);
+void moy_mem_stats(moy_mem_stats_t *out);
+// Every booked block, under the lock: `fn` neither allocates nor locks.
+void moy_mem_each(void (*fn)(const moy_mem_block_t *b, void *ctx), void *ctx);
+const char *moy_mem_kind_name(uint8_t kind);
+
+#endif // MOY_MEM_H

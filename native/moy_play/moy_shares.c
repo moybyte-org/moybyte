@@ -1,5 +1,6 @@
-// THE SHARES' ROWS (moy_play.h): the per-board lines, the fit check every
-// taker of a row asks, and the kill threshold they derive; and THE SRAM
+// THE SHARES' ROWS (moy_play.h): the per-board lines, which the PSRAM
+// ledger (native/moy_kernel/moy_mem.h) holds its takers to as caps, and the
+// kill threshold they derive from what the ledger's rows hold; and THE SRAM
 // BUDGET's lines beside them, with the check a start of an owner asks.
 
 #include <stddef.h>
@@ -13,6 +14,7 @@
 
 #include "moy_play.h"
 
+#include "moy_mem.h"
 #include "moy_platform.h"
 #ifdef MOY_ON_BOARD
 #include "moy_kmem.h"
@@ -50,7 +52,6 @@ static const share_line_t *own(void) {
 
 static const share_line_t *s_line;
 static bool s_chosen;
-static uint32_t s_held[MOY_SHARE_ROWS];
 
 static const share_line_t *line(void) {
     return s_chosen ? s_line : own();
@@ -75,7 +76,6 @@ int moy_share_use(const char *board) {
         s_line = l;
         s_chosen = true;
     }
-    memset(s_held, 0, sizeof(s_held));
     return 0;
 }
 
@@ -91,25 +91,7 @@ uint32_t moy_share_row(const char *board, uint8_t row) {
 }
 
 uint32_t moy_share_held(uint8_t row) {
-    return row < MOY_SHARE_ROWS ? s_held[row] : 0;
-}
-
-int moy_share_take(uint8_t row, uint32_t n) {
-    uint32_t cap = moy_share_cap(row);
-    if (cap == MOY_SHARE_NONE) {
-        return MOY_PLAY_OK;
-    }
-    if (cap == MOY_SHARE_ABSENT || n > cap - s_held[row]) {
-        return MOY_PLAY_FIT;
-    }
-    s_held[row] += n;
-    return MOY_PLAY_OK;
-}
-
-void moy_share_give(uint8_t row, uint32_t n) {
-    if (row < MOY_SHARE_ROWS && line() != NULL) {
-        s_held[row] -= n < s_held[row] ? n : s_held[row];
-    }
+    return row < MOY_SHARE_ROWS ? moy_mem_held(row) : 0;
 }
 
 uint32_t moy_share_kill_below(uint32_t procs_held) {
@@ -123,7 +105,7 @@ uint32_t moy_share_kill_below(uint32_t procs_held) {
         if (cap == MOY_SHARE_ABSENT) {
             continue;
         }
-        uint32_t held = r == MOY_SHARE_PROCS ? procs_held : s_held[r];
+        uint32_t held = r == MOY_SHARE_PROCS ? procs_held : moy_mem_held(r);
         sum += held < cap ? cap - held : 0;
     }
     return sum;

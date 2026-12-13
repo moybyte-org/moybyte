@@ -75,17 +75,25 @@ int moy_wasm_tlane_here(void) {
 #define SP_EXPORT "__stack_pointer"
 #define STACK_EXPORT "moy_lane_stack"
 
-// THE SHARES' LANES row (native/moy_play/moy_play.h's MOY_SHARE_LANES;
-// tests/test_audio_ring.py holds the two equal), its ledger weak.
-#define TL_SHARE_LANES 4
-#if __has_include("moy_play.h")
-#include "moy_play.h"
+// The lanes' stacks are pthread stacks (moy_wasm_thread.c), charged to a
+// LANES row of the PSRAM ledger (native/moy_kernel/moy_mem.h, held to THE
+// SHARES' LANES cap, native/moy_play/moy_play.h; tests/test_audio_ring.py
+// holds the two kinds equal); the ledger weak.
+#define TL_LANES_KIND 4
+#if __has_include("moy_mem.h")
+#include "moy_mem.h"
 #else
-int moy_share_take(uint8_t row, uint32_t n);
-void moy_share_give(uint8_t row, uint32_t n);
+uint32_t moy_mem_row(uint8_t kind, const char *tag);
+int moy_mem_end(uint32_t row);
+int moy_mem_charge(uint32_t row, size_t n);
+void moy_mem_uncharge(uint32_t row, size_t n);
+const char *moy_mem_why(void);
 #endif
-#pragma weak moy_share_take
-#pragma weak moy_share_give
+#pragma weak moy_mem_row
+#pragma weak moy_mem_end
+#pragma weak moy_mem_charge
+#pragma weak moy_mem_uncharge
+#pragma weak moy_mem_why
 
 static const char *const EXPORTS[MOY_WASM_TLANES] = {"moy_audio", "moy_timer"};
 static const uint32_t ARGS[MOY_WASM_TLANES] = {2, 1};   // moy_audio(buf, n), moy_timer(t_us)
@@ -127,7 +135,8 @@ typedef struct {
     lane_t lane[MOY_WASM_TLANES];
     moy_wasm_tlane_sink_t sink;
     esp_timer_handle_t tick;
-    uint32_t taken;                     // bytes of the LANES row
+    uint32_t row;                       // the LANES row its stacks are charged to
+    uint32_t taken;                     // the bytes charged
 } tls_t;
 
 static tls_t *g_tl;
@@ -360,8 +369,9 @@ void moy_wasm_tlanes_stop(void) {
     for (int k = 0; k < MOY_WASM_TLANES; k++) {
         lane_free(&t->lane[k]);
     }
-    if (t->taken && moy_share_give != NULL) {
-        moy_share_give(TL_SHARE_LANES, t->taken);
+    if (t->row != 0u) {
+        moy_mem_uncharge(t->row, t->taken);
+        (void)moy_mem_end(t->row);
     }
     g_tl = NULL;
     moy_kfree(t);
@@ -396,12 +406,15 @@ int moy_wasm_tlanes_start(moy_wasm_env env, const moy_wasm_tlane_sink_t *sink,
         return 0;
     }
     uint32_t need = (uint32_t)__builtin_popcount(mask) * MOY_WASM_STACK_BYTES;
-    if (moy_share_take != NULL && moy_share_take(TL_SHARE_LANES, need) != 0) {
-        snprintf(err, errlen, "the lanes do not fit THE SHARES' LANES row");
-        moy_wasm_tlanes_stop();
-        return -1;
+    if (moy_mem_row != NULL) {
+        t->row = moy_mem_row(TL_LANES_KIND, "lanes");
+        if (t->row == 0u || moy_mem_charge(t->row, need) != 0) {
+            snprintf(err, errlen, "the lanes' stacks: %s", moy_mem_why());
+            moy_wasm_tlanes_stop();
+            return -1;
+        }
+        t->taken = need;
     }
-    t->taken = need;
     int core = (MOY_WASM_CORE + 1) % portNUM_PROCESSORS;
     for (int k = 0; k < MOY_WASM_TLANES; k++) {
         lane_t *l = &t->lane[k];

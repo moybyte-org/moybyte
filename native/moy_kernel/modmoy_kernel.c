@@ -474,9 +474,9 @@ static mp_obj_t mod_bands(void) {
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_bands_obj, mod_bands);
 
 // kalloc_sites(psram=False) -> [(ra, bytes, blocks)], the internal SRAM
-// moy_kalloc's blocks hold now (with `psram`, its PSRAM blocks of 2 KB and
-// up) by the code that asked (moy_kmem.h, moy_kmem_sites; ra 0 the blocks
-// past its table), or None on a board that keeps no table.
+// moy_kalloc's blocks hold now (with `psram`, every PSRAM block the ledger
+// booked) by the code that asked (moy_kmem.h, moy_kmem_sites), or None on a
+// board that keeps no table.
 #include "moy_kmem.h"
 #define KALLOC_ROWS 48
 static mp_obj_t mod_kalloc_sites(size_t n_args, const mp_obj_t *args) {

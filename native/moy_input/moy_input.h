@@ -118,8 +118,9 @@
 // brings is its ring alone, no latch: made with moy_input_ring_open, ended
 // with moy_input_ring_close (its handle then stale), MOY_INPUT_RING_SOURCES of
 // them beside the latch sources, read by the same readers. A ring a task
-// writes (FIFO, POLL) is written with moy_input_post and taken from THE
-// SHARES' RINGS row (native/moy_play/moy_play.h) like every task's ring; an
+// writes (FIFO, POLL) is written with moy_input_post and taken from the PSRAM
+// ledger's RINGS row (native/moy_kernel/moy_mem.h), held to THE SHARES' RINGS
+// cap, like every task's ring; an
 // ISR's is internal RAM, under the kernel's internal cap, and is written only
 // through a moy_input_isr_t (moy_input_isr_put), which touches nothing but the
 // ring, its lock and the clock, so it is safe from an IRAM ISR where its text

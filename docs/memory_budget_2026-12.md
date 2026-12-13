@@ -41,10 +41,12 @@ outside any ledger: section 3.)
 
 ## 2. Decisions
 
-1. **One ledger, folded from what exists** (`+native/moy_kernel/moy_mem.h`,
-   `moy_kmem.c` grown into it). `moy_kalloc`'s sites table becomes the ledger's
-   block table, and every PSRAM block of `MOY_MEM_ROW_MIN` (4 KiB) or more is
-   an entry of it, so nothing bypasses it. The glass's cache and pool rows are
+1. **One ledger, folded from what exists** (`native/moy_kernel/moy_mem.h`:
+   the portable ledger `moy_mem.c` over a heap's operations, which
+   `moy_kmem.c` gives a board and `moy_mem_host.c` the host and the browser).
+   `moy_kalloc`'s sites table is the ledger's block table, and every PSRAM
+   block of `MOY_MEM_ROW_MIN` (4 KiB) or more is an entry of it, so nothing
+   bypasses it. The glass's cache and pool rows are
    its view of ledger entries, THE SHARES' lines are its caps, and the split
    reserve is its rule for the heap. Section 4.5 lists what each loses. Every
    app, WM and editor stays Python (`native/moy_kernel/README.md`): Python asks
@@ -101,7 +103,7 @@ outside any ledger: section 3.)
 | `tdeck`, `guition_s3`, `cores3` | 8 MB shared by the heap and the C side; the VM stop exists | the whole design |
 | `p4`, `guition_p4`, `elecrow_p4` | 32 MB; no reserve today (each `build.sh` declines it); no VM stop | the whole design; the desk's figure is the owner's to set (section 4.2), never the PROCS cap |
 | `xiao_zero` | 8 MB; headless, no shares line, no WM | rows counted, no caches, no reserve rule |
-| `c3_zero` | none: one internal heap | an ABSENCE: no table (the sites table is not kept there today, `moy_kmem.h`), no caches, counters at most. Its mechanism stays `zero_host.LASTING` and `tests/test_zero_heap.py`; an ESP-IDF block that splits its heap is no ledger's |
+| `c3_zero` | none: one internal heap | an ABSENCE: no table (`moy_kmem.h`), no caches; a take and a give pass to the heap uncounted. Its mechanism stays `zero_host.LASTING` and `tests/test_zero_heap.py`; an ESP-IDF block that splits its heap is no ledger's |
 | host, browser | none | the same C over fake heap ops; a test stands in for a board's line and its heap, as `moy_share_use` and `tests/test_moy_pages.py` do |
 
 ## 4. The ledger
@@ -110,26 +112,38 @@ outside any ledger: section 3.)
 
 A **row** is an owner: the heap, a run, a service, the media service, a
 lane, the glass's kernel buffers, a cache. It holds its kind (HEAP, PROCS,
-MEDIA, RINGS, ELF, LANES, GLASS, BUFS, KERNEL, CACHE), its class, its bytes, and for
-a run its reservation. Required rows aggregate: a Lua heap's chunks or a
+MEDIA, RINGS, ELF, LANES, GLASS, BUFS, KERNEL, CACHE), its class, its bytes,
+what it is charged beyond its blocks (a pthread stack, a declared figure),
+and for a run its reservation. Each kind has a standing row, made with the
+ledger (`moy_mem_kind_row`); a run or a service makes its own and ends it
+once it holds nothing. Required rows aggregate: a Lua heap's chunks or a
 run's blocks add bytes to one row. A cache row is one block, with its order,
 its hold count and its owner's drop function.
 
 A **block** is a table entry: address, bytes, row, the caller's return
 address. The table is an open-addressed hash on the address, so a give is
-O(1); it is sized at boot for PSRAM's size over `MOY_MEM_ROW_MIN`, so it
-cannot fill while PSRAM has room, and its high-water mark is a stat. A take
-is of `MOY_MEM_ROW_MIN` or more, and a `moy_kalloc` block that size with no
-row of its own is the KERNEL row's. Smaller blocks, and ESP-IDF's and lwIP's
-own, belong to no row: the reserve keeps room for them.
+O(1); it is sized at boot for PSRAM's size over `MOY_MEM_ROW_MIN`, plus
+`MOY_MEM_TABLE_EXTRA` entries for `moy_kalloc`'s internal blocks (the
+`sram` census's sites) and takes under that size, so it cannot fill while
+PSRAM has room, and its high-water mark is a stat. A take is booked whatever
+its size, and a `moy_kalloc` PSRAM block of `MOY_MEM_ROW_MIN` or more is the
+KERNEL row's. Smaller `moy_kalloc` blocks, and ESP-IDF's and lwIP's own,
+belong to no row: the reserve keeps room for them.
 
 ### 4.2 The C face
 
 ```c
 uint32_t moy_mem_row(uint8_t kind, const char *tag);              // an owner; 0 refused
+uint32_t moy_mem_kind_row(uint8_t kind);                          // the kind's standing row
+int moy_mem_end(uint32_t row);                                    // refused while it holds bytes
 void *moy_mem_take(uint32_t row, size_t n, size_t align, unsigned kmem_flags);
 void *moy_mem_resize(void *p, size_t n);                          // in place or moved
-void moy_mem_give(void *p);                                       // its row from the table
+int moy_mem_give(void *p);                                        // its row from the table
+int moy_mem_charge(uint32_t row, size_t n);                       // bytes beyond its blocks
+void moy_mem_uncharge(uint32_t row, size_t n);
+int moy_mem_book(uint32_t row, void *p, size_t n, uint32_t ra);   // moy_kalloc's, moy_pages'
+uint32_t moy_mem_unbook(void *p);
+int moy_mem_move(void *p, uint32_t row);                          // a pooled buffer lent again
 void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,
                     void (*drop)(void *ctx), void *ctx);          // NULL: no headroom
 void moy_mem_hold(void *cache);                                   // a held cache is never dropped
@@ -230,9 +244,12 @@ in `moy_mem.h`.
   has no entry for.
 - THE SHARES: `moy_shares.c`'s held counts and `moy_share_take`/`give`; the
   lines stay as caps and `moy_share_kill_below` reads the rows.
-- `moy_buf.h`: `moy_buf_row_t`'s `cls`, `MOY_ORIGIN_HEAP`, and the stats'
-  `kernel_bytes`, `cart_bytes`, `pool_bytes`, `heap_rows`, `heap_bytes` and
-  `evictions`, which `moy_mem_stats` answers.
+- `moy_buf.h`: `moy_buf_row_t`'s `cls` and the stats' `kernel_bytes`,
+  `cart_bytes` and `evictions`, which the ledger answers (the pixel
+  allocator books each buffer under its use, and the pool's eviction is a
+  drop); `MOY_ORIGIN_HEAP` and the stats' `heap_rows` and `heap_bytes` go
+  with the gc-heap fallback (phase 3). `pool_bytes` stays: it is the pool's
+  bound, which the glass keeps.
 - THE LOAN: `g_loans`, `reserve_loan` and `moybyte_gc_split_reserve`.
 
 ## 5. How each holder moves
@@ -244,7 +261,7 @@ in `moy_mem.h`.
 | a native module's memory and stack | `heap_caps_aligned_alloc` (`native/moy_elf/moy_os.c`, `moy_os_proc.c`) | its run's PROCS row, ELF for its text |
 | a Lua game's heap | `heap_caps_aligned_alloc` chunks (`native/moycore/moycore_lua.c`) | the run's PROCS row, the chunks adding bytes |
 | a Lua service's heap | the same, on its own task | the service's row; a chunk past free room posts its shortfall |
-| the media service, rings, lanes | `moy_share_take` beside `moy_kalloc`; stacks from pthread's `stack_alloc_caps` (`native/moy_wasm/moy_wasm_thread.c`) | takes; a pthread stack is charged to its row in phase 1 and moved to a static task over a ledger block later |
+| the media service, rings, lanes | the rings take from the RINGS row; the media service's figure and the lanes' pthread stacks (`stack_alloc_caps`, `native/moy_wasm/moy_wasm_thread.c`) are charged to their rows, their blocks `moy_kalloc`'s | takes; a pthread stack moved to a static task over a ledger block |
 | the code area | flash, mapped in place (`native/moy_store/code_area.md`) | no row: it is not PSRAM |
 | canvases, compositor buffers, scan buffers | glass rows, `moy_alloc.malloc_dma` | GLASS rows |
 | WM hold layers, retained frame, stamps, snapshots, backdrop | glass layers, released by `release_cache` | caches through `new_cache` |
@@ -277,7 +294,7 @@ When `release_cache` goes, `docs/theme_and_shell_2026-11.md` §8.1
 
 A mechanism promoted into one body needs a test, or it rots.
 
-- `+tests/test_mem_ledger.py` builds the ledger on the host over a fake heap
+- `tests/test_mem_ledger.py` builds the ledger on the host over a fake heap
   of each board's line: a cache refused inside the reserve plus a step; drops
   in the table's order, no further than needed, never of a held cache, and
   stopping when the rest cannot help; a reservation drawn down and its rest
@@ -292,14 +309,19 @@ A mechanism promoted into one body needs a test, or it rots.
   boards' model of desktop MicroPython (`tests/unix_mp.py`), whose build
   takes the counting patch, and fails a `bytes`, `bytearray` or `array` of
   `MOY_MEM_GC_BIG` or more; other big gc allocations are metered, not failed.
-- **A ratchet, from phase 1:** a pinned count, which only goes down, of
-  MemoryError handlers in `runtime/` and `device/` outside the verdict sites,
-  and of PSRAM allocations and frees in `native/` outside `moy_kmem.c` and
-  `moy_pages` (any `heap_caps_*` call, a pthread `stack_alloc_caps`), with
-  vendored WAMR's reasoned allowance until the fork's hook lands.
-- **Pass metrics, gated LOWER:** cache refusals and drops per session from
-  `moy_mem.stats()`, and a growth-stall meter (the time `gc_try_add_heap`
-  spends dropping and fencing) in `tools/patch_gc_meters.py`. A modal open
+- **A ratchet, from phase 1** (`tests/test_mem_ratchet.py`): a pinned count
+  per file, which only goes down, of MemoryError handlers in `runtime/` and
+  `device/` outside the verdict sites, and of PSRAM allocations and frees in
+  `native/` outside `moy_kmem.c`, `moy_mem.c` and `moy_pages` (any
+  `heap_caps_*` allocation or free, a pthread `stack_alloc_caps`), with the
+  vendored trees' reasoned allowances (WAMR's until the fork's hook lands).
+- **Pass metrics, gated LOWER:** the ledger's refusals, cache refusals,
+  drops and strays per session from `moy_mem.stats()` (the dev channel's
+  `ledger` word, `tools/perf_pass.py`'s `LEDGER_SPEC`, held by
+  `test_perf_drift_ledger`), and a growth-stall meter, `gc.grows()` (the
+  time `gc_try_add_heap` takes, which phase 2's drops and fences join) in
+  `tools/patch_gc_meters.py`; the block table's high-water mark beside them
+  as information. A modal open
   and a window drag are timed at the end of the drift session as well as at
   its start. `guition_s3` joins the perf ledger's boards.
 
@@ -320,9 +342,11 @@ the P4s' drag fps and a big Python cart on `p4` and `guition_p4`.
 
 1. **Count.** The fold (4.5) with THE SHARES' lines as caps, its host test,
    `moy_mem.stats()`, the ratchet and the pass metrics. Where a refusal would
-   move behaviour (a stack charged to its row, MEDIA's mixed figure, PROCS
-   read by `player_fit` and the scheduler), the ledger counts and does not
-   refuse for one pass cycle.
+   move behaviour, the ledger counts and does not refuse for one pass cycle:
+   the lanes' pthread stacks and the media service's mixed figure are charged
+   to their rows (the caps refuse them exactly as THE SHARES' takes did), and
+   PROCS, which `player_fit` and the scheduler read, is counted past its cap
+   (`over`) and never refused.
 2. **The heap.** The gc patch over the ledger (4.2) and its areas as pages
    (section 9). If the pages spike fails its gates, phase 3 waits.
 3. **Big buffers.** `moy_mem.buf`, the counting patch and its test; the

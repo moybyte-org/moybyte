@@ -85,8 +85,6 @@ ALLOWED = {
         "the DMA buffer allocator: the caller's caps are the allocation",
     ("moy_alloc/modmoy_alloc.c", "sram"):
         "a buffer's registry node: read once a buffer, any internal heap serves it",
-    ("moy_glass/modmoy_glass.c", "alloc"):
-        "the canvas pixels: aligned DMA-capable blocks the PPA and the panel read",
     ("moy_kernel/moy_devbus.c", "alloc"): "a bus transfer's DMA bounce buffer",
     ("moy_pages/moy_pages_esp.c", "alloc"):
         "a block's runs, 64 KB-aligned PSRAM heap blocks, and the pads that place them",

@@ -702,21 +702,20 @@ def _print_sites(a, sites):
     except (SystemExit, OSError) as exc:
         print("  (no symbols: %s)" % exc)
     for ra, n, blocks in sorted(sites, key=lambda r: -r[1]):
-        print("  %7d B %3d  %s" % (n, blocks, names.get(ra) or
-                                   ("past the table" if ra == 0 else "%x" % ra)))
+        print("  %7d B %3d  %s" % (n, blocks, names.get(ra) or "%x" % ra))
 
 
 def cmd_psram(b, a):
-    """The kernel allocator's PSRAM blocks of 2 KB and up by the function
-    that asked (`moy_kernel.kalloc_sites(True)`), named from the board's
-    built image."""
+    """Every PSRAM block the ledger booked by the function that asked
+    (`moy_kernel.kalloc_sites(True)`, native/moy_kernel/moy_mem.h), named
+    from the board's built image."""
     need_console(b, a.board)
     sites = b.pyval("__import__('moy_kernel').kalloc_sites(True)", timeout=30)
     if sites is None:
         print("kernel allocator: keeps no table on this board" if not b.last_error
               else "ERR %s" % b.last_error)
         return 1 if b.last_error else 0
-    print("kernel allocator %d B in PSRAM blocks of 2 KB and up" % sum(r[1] for r in sites))
+    print("the ledger's booked PSRAM blocks: %d B" % sum(r[1] for r in sites))
     _print_sites(a, sites)
     return 0
 

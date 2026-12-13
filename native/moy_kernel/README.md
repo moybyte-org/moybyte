@@ -43,7 +43,8 @@ and its sprint docs beside it.
 Who runs where, and what each may touch. The platform layer every module
 builds on is three headers: `moy_platform.h` (what a build is for, the
 monotonic clock, the mutex), `moy_kmem.h` (every allocation, its placement in
-its flags) and `moy_tasks.h` (every task the native tier starts, one table);
+its flags, each PSRAM block booked in the PSRAM ledger, `moy_mem.h`) and
+`moy_tasks.h` (every task the native tier starts, one table);
 `tests/test_native_platform.py` holds our C to them. A fourth sets a level:
 `moy_cold.h`, the first include of a unit that waits on a card, a flash or a
 network (native/moy_store's and native/moy_net's), builds it at -Os on a
@@ -87,7 +88,8 @@ that hold VM state before it sweeps.
 - A hold across a wait, an allocation or a copy: a `moy_mutex_t`
   (`moy_platform.h`). The lease table (recursive: a driver reached under it
   may lease again), the store's volume lock (`moy_store_lock`, recursive and
-  per task), the settings, the watch on a run, and `moy_lock.h`, which the
+  per task), the PSRAM ledger's (`moy_mem.h`, a leaf: nothing is taken or
+  allocated under it), the settings, the watch on a run, and `moy_lock.h`, which the
   app ABI's seqlock writers and the tiers' service tables take.
 - The locks a module makes itself (a radio's timed lock, a runner's binary
   semaphores, the audio output's start-and-stop pair) are the guard's

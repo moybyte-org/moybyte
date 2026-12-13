@@ -17,10 +17,11 @@
 // that is the binding's to answer (a gc-heap buffer, recorded as a HEAP row,
 // which the gate expects never to see).
 //
-// What the kernel's share counts is the CLASS of a row's owner: rows on loan to
-// no owner (the system canvas, the paint buffers, the bar's strip cache) and
-// the pool's free rows are the kernel's; rows on loan to a cart-class owner are
-// cart memory, counted against what a cart has and gone with the run.
+// THE LEDGER. Every buffer's bytes are booked in the PSRAM ledger
+// (native/moy_kernel/moy_mem.h) by the pixel allocator, under its USE: the
+// bar's strip and the map cache (role CACHE) and the pool's free rows are
+// caches; a row on loan to a cart-class owner is cart memory, gone with the
+// run; every other row is the glass's own. The pool's eviction is a drop.
 //
 // WHAT IS A ROW: every off-heap buffer a canvas holds -- the game and system
 // canvases, a cart's small canvas, layers, the pool, bakes, scratches (the
@@ -66,19 +67,33 @@ enum {
     MOY_ORIGIN_ALLOC = 2,       // the pixel allocator, fresh
 };
 
-// Whose memory a row is.
+// Whose memory an owner's loans are.
 enum {
     MOY_CLASS_KERNEL = 0,
     MOY_CLASS_CART = 1,
+};
+
+// What a buffer is to the ledger, which the pixel allocator books it under.
+enum {
+    MOY_USE_KERNEL = 0,         // the glass's own: GLASS
+    MOY_USE_CART = 1,           // on loan to a cart-class owner: PROCS
+    MOY_USE_CACHE = 2,          // role CACHE: CACHE
+    MOY_USE_POOL = 3,           // a free row in the pool: CACHE
 };
 
 #define MOY_GLASS_ROWS 256u         // each of the glass's kinded tables
 #define MOY_OWNER_TAG 15u
 
 typedef struct {
-    // n zeroed bytes, 64-byte aligned and DMA-reachable, or NULL.
-    void *(*alloc)(size_t n);
+    // n zeroed bytes, 64-byte aligned and DMA-reachable, booked under `use`,
+    // or NULL.
+    void *(*alloc)(size_t n, uint8_t use);
     void (*release)(void *p, size_t n);
+    // A buffer booked under another use: lent from the pool, or pooled.
+    // NULL: nothing is booked.
+    void (*reuse)(void *p, uint8_t use);
+    // `n` pooled bytes freed to make room for an allocation. NULL: not counted.
+    void (*evicted)(size_t n);
     // The pixel heap's free total and its largest free block, for the census.
     size_t (*free_total)(void);
     size_t (*largest)(void);
@@ -91,8 +106,7 @@ typedef struct {
     uint32_t holder;            // the client's tag
     uint8_t role;
     uint8_t origin;
-    uint8_t cls;                // MOY_CLASS_*: the owner's, fixed at the loan
-    uint8_t pad;
+    uint8_t pad[2];
 } moy_buf_row_t;
 
 typedef struct {
@@ -110,10 +124,7 @@ typedef struct {
     uint32_t pool_bound;
     uint32_t heap_rows;                 // HEAP-origin rows: the gate wants 0
     uint32_t heap_bytes;
-    uint32_t kernel_bytes;              // kernel-class loans, the pool not counted
-    uint32_t cart_bytes;
     uint32_t owners;
-    uint32_t evictions;                 // NOMEM retries that freed the pool
     uint32_t px_free;                   // the pixel heap now
     uint32_t px_largest;
 } moy_glass_stats_t;

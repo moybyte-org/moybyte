@@ -8,6 +8,7 @@
 #include "esp_memory_utils.h"
 #include "freertos/FreeRTOS.h"
 #include "moy_kernel.h"
+#include "moy_mem.h"
 
 #ifdef MOY_HAS_PSRAM
 #define PSRAM_CAPS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
@@ -15,192 +16,139 @@
 #define PSRAM_CAPS MALLOC_CAP_8BIT       // no PSRAM: the one internal heap (moy_platform.h)
 #endif
 
-// THE SITES: every block this allocator gave that lies in internal SRAM, and
-// every PSRAM one of at least SITE_PSRAM_MIN bytes, by the code that asked
-// for it (its call's return address as the core saved it: an S3's carries its
+// THE SITES are the PSRAM ledger's block table (moy_mem.h): moy_kalloc books
+// every block it gives that lies in internal SRAM to no row, and every PSRAM
+// one of MOY_MEM_ROW_MIN bytes or more to the KERNEL row, under the return
+// address of the call that asked (as the core saved it: an S3's carries its
 // call's window size in its top two bits, which `tools/board.py BOARD sram`
-// and `psram` clear to name it), so the dev channel's `sram` names the
-// kernel's share of internal SRAM by its owners and `psram` the large PSRAM
-// blocks (moy_kmem_sites), and the heap walk names each block it lists
-// (moy_kmem_site_of). A table in PSRAM, made at the first such block; a board
-// with no PSRAM keeps none. A block past the table's room is counted by size
-// alone, under return address 0.
+// and `psram` clear to name it). So the dev channel's `sram` names the
+// kernel's share of internal SRAM by its owners and `psram` every booked
+// PSRAM block (moy_kmem_sites), and the heap walk names each block it lists
+// (moy_kmem_site_of). A board with no PSRAM keeps no table.
+static bool booked(void *p, size_t n) {
 #ifdef MOY_HAS_PSRAM
-#define SITES 512
-#define SITE_PSRAM_MIN 2048u
-typedef struct {
-    void *p;
-    uint32_t ra, n;
-} site_t;
-static site_t *s_sites;
-static uint32_t s_spill[2];             // [0] internal, [1] PSRAM
-static portMUX_TYPE s_sites_mux = portMUX_INITIALIZER_UNLOCKED;
-
-// Which of the two a block is counted under; -1 for a block the table skips
-// (a small PSRAM block, the kernel pool's among them).
-static int site_kind(void *p, uint32_t n) {
-    if (esp_ptr_internal(p)) {
-        return 0;
-    }
-    return n >= SITE_PSRAM_MIN ? 1 : -1;
+    return esp_ptr_internal(p) || n >= MOY_MEM_ROW_MIN;
+#else
+    (void)p, (void)n;
+    return false;
+#endif
 }
 
-static void site_put(void *p, void *ra, size_t want) {
-    if (p == NULL || (!esp_ptr_internal(p) && want < SITE_PSRAM_MIN)) {
+static void book(void *p, size_t n, void *ra) {
+    if (p != NULL && booked(p, n)) {
+        (void)moy_mem_book(esp_ptr_internal(p) ? 0u : moy_mem_kind_row(MOY_MEM_KERNEL), p, n,
+                           (uint32_t)(uintptr_t)ra);
+    }
+}
+
+typedef struct {
+    moy_kmem_site_t *out;
+    int max, k, psram;
+} sites_t;
+
+static void site_add(const moy_mem_block_t *b, void *ctx) {
+    sites_t *s = ctx;
+    if (esp_ptr_internal((const void *)b->addr) == (s->psram != 0)) {
         return;
     }
-    if (s_sites == NULL) {
-        site_t *t = heap_caps_calloc(SITES, sizeof(site_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        if (t == NULL) {
+    int j = 0;
+    while (j < s->k && s->out[j].ra != b->ra) {
+        j++;
+    }
+    if (j == s->k) {
+        if (s->k == s->max) {
             return;
         }
-        portENTER_CRITICAL_SAFE(&s_sites_mux);
-        if (s_sites == NULL) {
-            s_sites = t;
-            t = NULL;
-        }
-        portEXIT_CRITICAL_SAFE(&s_sites_mux);
-        heap_caps_free(t);
+        s->out[s->k++] = (moy_kmem_site_t){ b->ra, 0, 0 };
     }
-    uint32_t n = (uint32_t)heap_caps_get_allocated_size(p);
-    int kind = site_kind(p, n);
-    if (kind < 0) {
-        return;
-    }
-    portENTER_CRITICAL_SAFE(&s_sites_mux);
-    int i = 0;
-    while (i < SITES && s_sites[i].p != NULL) {
-        i++;
-    }
-    if (i < SITES) {
-        s_sites[i] = (site_t){ p, (uint32_t)ra, n };
-    } else {
-        s_spill[kind] += n;
-    }
-    portEXIT_CRITICAL_SAFE(&s_sites_mux);
-}
-
-static void site_drop(void *p) {
-    if (p == NULL || s_sites == NULL) {
-        return;
-    }
-    uint32_t n = (uint32_t)heap_caps_get_allocated_size(p);
-    int kind = site_kind(p, n);
-    if (kind < 0) {
-        return;
-    }
-    portENTER_CRITICAL_SAFE(&s_sites_mux);
-    int i = 0;
-    while (i < SITES && s_sites[i].p != p) {
-        i++;
-    }
-    if (i < SITES) {
-        s_sites[i].p = NULL;
-    } else if (s_spill[kind] >= n) {
-        s_spill[kind] -= n;
-    }
-    portEXIT_CRITICAL_SAFE(&s_sites_mux);
-}
-
-// A row whose block the heap no longer holds was freed past moy_kfree (a
-// plain free() of a moy_kalloc block): the walk finds it gone, and it goes.
-static bool site_seen(walker_heap_into_t heap, walker_block_info_t b, void *seen) {
-    (void)heap;
-    for (int i = 0; b.used && i < SITES; i++) {
-        if (s_sites[i].p == b.ptr) {
-            ((uint8_t *)seen)[i] = 1;
-        }
-    }
-    return true;
+    s->out[j].bytes += b->bytes;
+    s->out[j].blocks++;
 }
 
 int moy_kmem_sites(moy_kmem_site_t *out, int max, int psram) {
-    int k = 0;
-    if (s_sites == NULL) {
-        return 0;
-    }
-    uint8_t *seen = heap_caps_calloc(SITES, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (seen == NULL) {
-        return 0;
-    }
-    heap_caps_walk(psram ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL, site_seen, seen);
-    portENTER_CRITICAL_SAFE(&s_sites_mux);
-    for (int i = 0; i < SITES; i++) {
-        void *p = s_sites[i].p;
-        if (p == NULL || esp_ptr_internal(p) == (psram != 0)) {
-            continue;
-        }
-        if (!seen[i]) {
-            s_sites[i].p = NULL;
-            continue;
-        }
-        int j = 0;
-        while (j < k && out[j].ra != s_sites[i].ra) {
-            j++;
-        }
-        if (j == k) {
-            if (k == max) {
-                continue;
-            }
-            out[k++] = (moy_kmem_site_t){ s_sites[i].ra, 0, 0 };
-        }
-        out[j].bytes += s_sites[i].n;
-        out[j].blocks++;
-    }
-    uint32_t spill = s_spill[psram ? 1 : 0];
-    if (spill > 0 && k < max) {
-        out[k++] = (moy_kmem_site_t){ 0, spill, 0 };
-    }
-    portEXIT_CRITICAL_SAFE(&s_sites_mux);
-    heap_caps_free(seen);
-    return k;
-}
-
-uint32_t moy_kmem_site_of(const void *p) {
-    uint32_t ra = 0;
-    if (s_sites == NULL || p == NULL) {
-        return 0;
-    }
-    portENTER_CRITICAL_SAFE(&s_sites_mux);
-    for (int i = 0; i < SITES; i++) {
-        if (s_sites[i].p == p) {
-            ra = s_sites[i].ra;
-            break;
-        }
-    }
-    portEXIT_CRITICAL_SAFE(&s_sites_mux);
-    return ra;
-}
+#ifdef MOY_HAS_PSRAM
+    sites_t s = { out, max, 0, psram };
+    moy_mem_each(site_add, &s);
+    return s.k;
 #else
-#define site_put(p, ra, want) ((void)(p), (void)(ra), (void)(want))
-#define site_drop(p) ((void)(p))
-int moy_kmem_sites(moy_kmem_site_t *out, int max, int psram) {
-    (void)out, (void)max, (void)psram;
+    (void)out, (void)max, (void)psram, (void)site_add;
     return -1;
+#endif
 }
 
 uint32_t moy_kmem_site_of(const void *p) {
-    (void)p;
-    return 0;
+    return moy_mem_ra_of(p);
 }
-#endif
 
+// THE LEDGER'S HEAP: moy_kalloc's placement, the small-block pool included,
+// with an alignment, and the PSRAM heap's readings. The table is sized for
+// PSRAM over MOY_MEM_ROW_MIN.
 static void *kalloc(size_t n, unsigned flags);
 
+static void *ledger_alloc(size_t n, size_t align, unsigned flags) {
+    if (align <= 4u) {
+        void *p = (flags & MOY_KMEM_SMALL) ? moy_kpool_alloc(n) : NULL;
+        return p != NULL ? p : kalloc(n, flags);
+    }
+    uint32_t dma = (flags & MOY_KMEM_DMA) ? MALLOC_CAP_DMA : 0u;
+    uint32_t caps = (flags & MOY_KMEM_PSRAM) ? PSRAM_CAPS | dma
+        : (flags & MOY_KMEM_INTERNAL) ? MOY_KMEM_SRAM_CAPS | dma : MALLOC_CAP_8BIT | dma;
+    void *p = (flags & MOY_KMEM_ZERO) ? heap_caps_aligned_calloc(align, 1, n, caps)
+        : heap_caps_aligned_alloc(align, n, caps);
+    if (p == NULL && (flags & MOY_KMEM_PSRAM) && (flags & MOY_KMEM_INTERNAL_OK)) {
+        caps = MALLOC_CAP_8BIT | dma;
+        p = (flags & MOY_KMEM_ZERO) ? heap_caps_aligned_calloc(align, 1, n, caps)
+            : heap_caps_aligned_alloc(align, n, caps);
+    }
+    return p;
+}
+
+static size_t psram_free(void) {
+    return heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+}
+
+static size_t psram_largest(void) {
+    return heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+}
+
+static bool internal(const void *p) {
+    return esp_ptr_internal(p);
+}
+
+static void ledger_free(void *p) {
+    if (!moy_kpool_free(p)) {
+        heap_caps_free(p);
+    }
+}
+
+static const moy_mem_ops_t LEDGER_OPS = { ledger_alloc, ledger_free, psram_free,
+                                          psram_largest, internal };
+
+const moy_mem_ops_t *moy_mem_platform(uint32_t *entries) {
+#ifdef MOY_HAS_PSRAM
+    *entries = (uint32_t)(heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / MOY_MEM_ROW_MIN)
+               + MOY_MEM_TABLE_EXTRA;
+#else
+    *entries = 0u;
+#endif
+    return &LEDGER_OPS;
+}
+
+
 void *moy_kalloc(size_t n, unsigned flags) {
+    if (flags & MOY_KMEM_SMALL) {
+        void *p = moy_kpool_alloc(n);
+        if (p != NULL) {
+            return p;
+        }
+    }
     void *p = kalloc(n, flags);
-    site_put(p, __builtin_return_address(0), n);
+    book(p, n, __builtin_return_address(0));
     return p;
 }
 
 static void *kalloc(size_t n, unsigned flags) {
     void *p = NULL;
-    if (flags & MOY_KMEM_SMALL) {
-        p = moy_kpool_alloc(n);
-        if (p != NULL) {
-            return p;
-        }
-    }
     uint32_t dma = (flags & MOY_KMEM_DMA) ? MALLOC_CAP_DMA : 0u;
     bool zero = (flags & MOY_KMEM_ZERO) != 0u;
     if (flags & MOY_KMEM_PSRAM) {
@@ -221,9 +169,13 @@ static void *kalloc(size_t n, unsigned flags) {
     return zero ? calloc(1, n) : malloc(n);
 }
 
+// A block keeps its row through a move; one the ledger never booked is
+// booked as moy_kalloc books a new one.
 void *moy_krealloc(void *p, size_t n, unsigned flags) {
     uint32_t dma = (flags & MOY_KMEM_DMA) ? MALLOC_CAP_DMA : 0u;
-    site_drop(p);
+    size_t was = p != NULL ? heap_caps_get_allocated_size(p) : 0u;
+    uint32_t ra = moy_mem_ra_of(p);
+    uint32_t row = moy_mem_unbook(p);
     void *q;
     if (flags & MOY_KMEM_PSRAM) {
         q = heap_caps_realloc(p, n, PSRAM_CAPS | dma);
@@ -232,8 +184,17 @@ void *moy_krealloc(void *p, size_t n, unsigned flags) {
     } else {
         q = realloc(p, n);
     }
-    // a failed realloc leaves `p` as it was, its site unknown from here on
-    site_put(q != NULL ? q : p, __builtin_return_address(0), n);
+    if (q == NULL) {
+        if (p != NULL && (row != 0u || booked(p, was))) {
+            (void)moy_mem_book(row, p, was, ra);    // a failed realloc leaves `p` as it was
+        }
+        return NULL;
+    }
+    if (row != 0u) {
+        (void)moy_mem_book(row, q, n, ra);
+    } else {
+        book(q, n, __builtin_return_address(0));
+    }
     return q;
 }
 
@@ -241,7 +202,7 @@ void moy_kfree(void *p) {
     if (p == NULL || moy_kpool_free(p)) {
         return;
     }
-    site_drop(p);
+    (void)moy_mem_unbook(p);
     heap_caps_free(p);
 }
 

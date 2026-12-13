@@ -34,8 +34,8 @@ so this is what it finds.
                    the console holds, the front one, the current process
   shares([board]), share_held(row), kill_below(held), stop_gives()
                    THE SHARES' rows (moy_play.h), as on a board; with
-                   share_use(board), share_take and share_give (host only)
-                   a test stands in for a board's line.
+                   share_use(board) (host only) a test stands in for a
+                   board's line, which the PSRAM ledger's takes are held to.
   sram([board]), sram_fit(row[, free]), sram_hold(n)
                    THE SRAM BUDGET's lines and its check (moy_play.h), on
                    the line share_use chose; sram_free(n) sets the free
@@ -128,7 +128,8 @@ def build(verbose=False, real="float"):
     if real == "float":
         return host_native.build(verbose)
     # A library of its own: it exists to differ from the console's.
-    return native_build.build_parts("moy_play_" + real, [PART], _CACHE,
+    import moy_mem
+    return native_build.build_parts("moy_play_" + real, [PART, moy_mem.PART], _CACHE,
                                     cflags=native_build.BASE_CFLAGS + ["-DMOY_TICK_REAL=" + real],
                                     verbose=verbose)
 
@@ -160,8 +161,6 @@ def _lib(real="float"):
                 ("moy_share_use", [ctypes.c_char_p], ctypes.c_int),
                 ("moy_share_row", [ctypes.c_char_p, _U8], _U32),
                 ("moy_share_held", [_U8], _U32),
-                ("moy_share_take", [_U8, _U32], ctypes.c_int),
-                ("moy_share_give", [_U8, _U32], None),
                 ("moy_share_kill_below", [_U32], _U32),
                 ("moy_sram_floor", [ctypes.c_char_p], _U32),
                 ("moy_sram_row", [ctypes.c_char_p, _U8], _U32),
@@ -324,22 +323,9 @@ def stop_fit(total, block, free, largest, held, media=0, force=False):
 
 def share_use(board=None):
     """Host only: stand in for `board`'s line (None: the image's own, which
-    on the host is no line), its rows' holdings cleared. False for a board
-    no line has. Garbage is collected first: a taker freed after the switch
-    gives back bytes the cleared rows never held (an input table an earlier
-    test dropped, freed by the collector in the middle of a measurement)."""
-    import gc
-    gc.collect()
+    on the host is no line): the caps the PSRAM ledger holds its takers to
+    (runtime/host/moy_mem.py). False for a board no line has."""
     return _lib().moy_share_use(board.encode() if board is not None else None) == 0
-
-
-def share_take(row, n):
-    """Host only: the fit check's take, True when the bytes fit."""
-    return _lib().moy_share_take(row, n) == 0
-
-
-def share_give(row, n):
-    _lib().moy_share_give(row, n)
 
 
 _IMG = [None]

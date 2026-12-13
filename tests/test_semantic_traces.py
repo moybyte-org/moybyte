@@ -1496,7 +1496,12 @@ say("reuse", rows("cart"), int(again._comp._b.origin == mg.ORIGIN_POOL),
     "pool", pool())
 console.release()
 st = mg.stats()
-say("release", "rows", st[0], "heap", st[5], "kernel", st[7], "cart", st[8])
+try:
+    import moy_mem
+except ImportError:
+    from runtime import moy_mem
+say("release", "rows", st[0], "heap", st[5], "glass", moy_mem.held(moy_mem.GLASS),
+    "cart", moy_mem.held(moy_mem.PROCS))
 k0 = mg.kernel_epoch()
 mg.kernel_bump()
 say("kernel", int(mg.kernel_epoch() != k0))
@@ -1509,7 +1514,7 @@ layer 55129292ac68 owner 5.0.1 rows 2.0.1:r1:o2:4096 canvas 3.1.1
 lent 2.0.1:r1:o2:4096,2.1.1:r1:o2:1024,2.2.1:r1:o2:1024 console 2.3.1
 reclaim - pool [(1024, 2), (4096, 1)] live 0 0 0
 reuse 2.0.3:r1:o1:4096 1 pool [(1024, 2)]
-release rows 3 heap 0 kernel 0 cart 4096
+release rows 3 heap 0 glass 0 cart 4096
 kernel 1
 """
 
