@@ -4,7 +4,7 @@
 #   -- the protocol         protocol, protocol_key, same_protocol, protocol_name, infer_protocol
 #   -- the comparison       band, compare, block
 #   -- the gate             accept_record, baseline, gate_band, verdict, gate, sram_moves
-#   -- the measurement      measure (the boot animation, desk idle, heap, SRAM by part, code area, owners, ledger, the cycle, window drag, the roster, the compiled cart)
+#   -- the measurement      measure (the boot animation, desk idle, heap, SRAM by part, code area, owners, ledger, the cycle, window drag, modal open, the roster, the compiled cart)
 #   Stage                   one board's phases, their metrics and errors
 #   -- the command line     main (`tools/board.py perf-baseline`)
 """A board's perf measurement: its phases, the record, the band and the gate.
@@ -74,6 +74,9 @@ WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
     window drag     on a windowed tier, the dev channel's `drag` (the top
                     window's title strip oscillated, a window opened for it
                     when none is) under PERF DIAG: drawn fps and frame ms
+    modal open      the system menu opened over the idle desk MODAL_OPENS
+                    times: the median ms of the frame that first draws it
+                    (its caches made and its page painted whole)
     the roster      `tools/p4_perf.py`'s DEFAULT_ROSTER, the carts #66 tracks
                     on every console board: each run from the launcher, its
                     drawn fps as `p4_perf.measure` takes it (PERF DIAG off,
@@ -217,6 +220,20 @@ PERF_SAMPLES = 2
 COMPILED_SAMPLES = 5
 IDLE_SECS = 6.0
 DRAG_FRAMES = 300
+# Times the system menu is opened over the idle desk for its first frame.
+MODAL_OPENS = 5
+# The next frame `ws.frame` draws timed once (the board's `ticks_us`), into
+# `ws._modal_us`, and the system menu opened for it.
+_MODAL_ARM = ("import time\n"
+              "ws._modal_us = None\n"
+              "def _modal_once(dt, _f=ws.frame):\n"
+              "    t = time.ticks_us()\n"
+              "    r = _f(dt)\n"
+              "    ws._modal_us = time.ticks_diff(time.ticks_us(), t)\n"
+              "    del ws.frame\n"
+              "    return r\n"
+              "ws.frame = _modal_once\n"
+              "ws.toggle_sysmenu()")
 # Loop frames per drawn frame past which a loop spins rather than paces.
 SPIN_RATIO = 4.0
 
@@ -1354,6 +1371,31 @@ class Stage:
                 # would: a second `open settings` brings it forward instead
                 b.pyval("ws.wm.close_window_kind('settings')", timeout=10)
                 b.drain(1.0)
+
+    def modal_open(self):
+        """The system menu opened over the idle desk, MODAL_OPENS times, and
+        closed after each: `modal open frame`, the median wall time of the
+        frame that first draws it."""
+        b = self.b
+        ms = []
+        try:
+            for _ in range(MODAL_OPENS):
+                b.pyexec(_MODAL_ARM, timeout=10, strict=True)
+                us = None
+                for _ in range(20):
+                    b.drain(0.25)
+                    us = b.pyval("ws._modal_us", timeout=10)
+                    if us is not None:
+                        break
+                if us is None:
+                    raise RuntimeError("the system menu's frame never drew")
+                ms.append(us / 1000.0)
+                b.pyexec("ws.toggle_sysmenu()", timeout=10)
+                b.drain(1.0)
+        finally:
+            b.pyexec("try:\n    del ws.frame\nexcept AttributeError:\n    pass\n"
+                     "if ws.sysmenu.open:\n    ws.toggle_sysmenu()", timeout=10)
+        self.metrics["modal open frame"] = metric(statistics.median(ms), "ms", LOWER, ms)
 
     def cart(self, title, label=None, samples=PERF_SAMPLES, tier=None):
         self._cart(title, label, samples, tier)
