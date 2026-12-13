@@ -1255,15 +1255,22 @@ static void moy_kernel_vm_down(void **heap) {
 
 // THE SHORTFALL's way to the VM's task (moy_mem.h): a compiled run's thread
 // through its session's own handshake (the VM's task is blocked in that
-// session's call and serves it there), no task while the VM's task is blocked
-// in another session's call, and any other task through moy_vmq's hop, which
-// the VM's task serves at the scheduler's poll and the kernel's frame while
-// no VM runs.
+// session's call and serves it there); while the VM's task is blocked in
+// another session's call, once that call returns (moy_wasm_vm_wait, bounded
+// by the runaway watch: a game's frame delays a service's memory, never
+// refuses it); and from there, as from any other task, through moy_vmq's
+// hop, which the VM's task serves at the scheduler's poll, before its next
+// frame, and the kernel's frame while no VM runs.
 int moy_wasm_on_vm(void (*fn)(void *arg), void *arg);
+bool moy_wasm_vm_wait(void);
 #pragma weak moy_wasm_on_vm
+#pragma weak moy_wasm_vm_wait
 
 static bool mem_post(void (*fn)(void *arg), void *arg) {
     int r = moy_wasm_on_vm != NULL ? moy_wasm_on_vm(fn, arg) : -1;
+    if (r == -2 && moy_wasm_vm_wait != NULL && moy_wasm_vm_wait()) {
+        r = -1;
+    }
     if (r != -1) {
         return r == 0;
     }

@@ -58,8 +58,10 @@
 // heap refuses it, then tries once more. On the VM's task the drops are made
 // in place; on another task the shortfall is posted to the VM's task through
 // the poster the kernel gives the ledger (moy_mem_poster: a session's own
-// handshake, else moy_vmq's hop), the caller waiting for the drops. With no
-// poster, or one that cannot reach the VM's task, it is refused.
+// handshake, else moy_vmq's hop, after the compiled frame the VM's task is
+// blocked in returns), the caller waiting for the drops. With no poster, or
+// one that cannot reach the VM's task in the runaway watch's bound, it is
+// refused.
 //
 // THE CACHES (memory_budget.md, 4.4). A cache is one block of the CACHE
 // row whose loss costs its holder a repaint or a re-read: its ORDER (the drop

@@ -388,9 +388,13 @@ def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
     idle: a shortfall a cache's drop makes is served (posts and drops rise,
     the post answers True); one the caches left cannot make is answered
     False at once, nothing dropped. With the VM's task blocked in a stuck
-    compiled cart's frame, a post from a thread that is not that cart's is
-    refused at once (the kernel's poster's -2): the VM's task cannot run it,
-    and waiting would hang both. Then a WASI command's memory.grow with PSRAM
+    compiled cart's frame, a post from a thread that is not that cart's
+    waits for the frame to return (moy_wasm_vm_wait): the runaway watch ends
+    the frame at its budget, and the post, of 64 KB past what PSRAM had free
+    when it asked, is then served on the VM's task through moy_vmq's hop (the
+    served outcome, which is the deterministic one: the watch always ends
+    Stuck Wasm's frame well inside the wait's bound, and the probe cache or
+    the stuck run's own end makes the 64 KB). Then a WASI command's memory.grow with PSRAM
     filled to its last 128 KB beside a cache of 384 to 768 KB: the grow runs
     short on the command's own thread, its shortfall is served on the VM's
     task, and the grow succeeds. Each probe cache is made from the headroom
@@ -422,12 +426,14 @@ def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
     finally:
         board.pyexec(_UNPROBE, strict=True)
 
-    # the VM's task blocked in another session's call: refused, not waited on
+    # the VM's task blocked in another session's call: the post waits for the
+    # frame the runaway watch ends, then is served before the next
     title = STUCK["wasm"][0]
     board.pyval("__import__('moy_play').watch(%d)" % STUCK_BUDGET_MS, strict=True)
     try:
+        _probe_cache(board, 768 * 1024, 384 * 1024)
         st0 = board.pyval(_ST, strict=True)
-        board.pyval("__import__('moy_wasm').post_probe(%d, 0, 500)" % (st0[0] + st0[2] + (1 << 20)),
+        board.pyval("__import__('moy_wasm').post_probe(%d, 0, 500, True)" % (64 * 1024),
                     strict=True)
         line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
         assert line is not None and "no cart match" not in line, line
@@ -438,9 +444,11 @@ def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
             board.leave_cart()
     finally:
         board.pyval("__import__('moy_play').watch(0)", strict=True)
-    assert not posted and "no VM's task took the shortfall" in why, (posted, ms, why)
-    assert ms >= 500 and st1[4] == st0[4], (ms, st0, st1)
-    print("POST refused while the VM waits on %s: after %d ms" % (title, ms))
+        board.pyexec(_UNPROBE, strict=True)
+    assert posted, "a shortfall posted while %s held the VM's task was refused: %s" % (title, why)
+    assert ms >= STUCK_BUDGET_MS and st1[4] == st0[4] + 1, (ms, st0, st1)
+    print("POST served once %s's frame ended: after %d ms, stats %r -> %r"
+          % (title, ms, st0, st1))
 
     # a compiled run's memory.grow, short off the VM's task
     n0 = len(board.lines)

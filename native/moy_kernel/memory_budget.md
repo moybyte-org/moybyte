@@ -75,7 +75,13 @@ outside any ledger: section 3.)
 5. **Only the VM's task drops**, by task identity, with or without a VM on it
    (the kernel's frames during a stop and the VM's restart run on that task).
    A take on any other task never drops: a run reserves its need first (6),
-   and a shortfall nobody declared is posted to the VM's task (4.2).
+   and a shortfall nobody declared is posted to the VM's task (4.2). A
+   service that runs short has priority over a compiled game's frame (owner,
+   2026-12-13): with the VM's task blocked in that frame, its post waits for
+   the frame to return and is served before the next, and an uncommon
+   one-frame stutter is the price. The drops stay the VM's task's: the
+   glass's buffer table, which a cache's drop edits, has no lock because
+   only that task touches it.
 6. **A run's need is a reservation.** `moy_mem_need` drops caches until the
    need fits, then holds it as the run's row: the run's takes draw it down,
    and what is left goes back once its load is answered, since the blocks a
@@ -184,10 +190,17 @@ the VM's) asks `moy_mem_post` when the heap refuses it, then tries once
 more. On the VM's task the drops are made in place; elsewhere the shortfall
 goes to the VM's task through the poster the kernel gives the ledger at the
 VM task's start (`moy_kernel.c`): a compiled run's thread through its
-session's `vm_fn` handshake, `moy_vmq`'s hop for the rest, and no task while
-the VM's task is blocked in another session's call, which nothing else can
-reach (`moy_wasm_on_vm`'s -2). With no way to the VM's task the post is
-refused with its reason. A native module's maps post nothing: its frame can
+session's `vm_fn` handshake, and `moy_vmq`'s hop for the rest, which the VM's
+task serves before its next frame. While the VM's task is blocked in another
+session's call (a compiled game's frame, which nothing else can reach:
+`moy_wasm_on_vm`'s -2), the poster waits for that call to return and then
+hops (`moy_wasm_vm_wait`). It holds nothing while it waits, and the wait is
+bounded by the runaway watch's longest budget and a poll either side
+(`native/moy_play/moy_play.h`), which ends a stuck frame; a frame that waits
+on the posting service itself ends the wait at that bound, as does a post
+from one of that session's lanes at once, since its frame waits on the lane.
+With no way to the VM's task, or past the bound, the post is refused with its
+reason. A native module's maps post nothing: its frame can
 hold the VM's task.
 
 **The heap.** The gc patch (`tools/patch_gc_ledger.py`, which replaces
