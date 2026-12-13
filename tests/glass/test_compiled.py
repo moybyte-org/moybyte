@@ -25,6 +25,7 @@ import time
 import pytest
 
 import glass
+import on_glass
 from glass import needs, chaos
 from on_glass import (cart_up, APP_ROLES, APP_SHORT, APP_TREE, JET_TITLE, RESCAN, ROOT, STUCK,
                       STUCK_BUDGET_MS, WASM_APPS, WASM_CARTS, WASM_STEP_20000,
@@ -339,6 +340,22 @@ ws._pp_lay = None
 """
 
 
+# The headroom the probes below are made from: PSRAM free and the caches
+# the ledger may drop, over the reserve and a growth step. A session's gc
+# heap keeps the areas it grew wherever a survivor pins one
+# (tools/patch_gc_shrink_tail.py cuts only an area grown beside a run), and
+# no drop takes them back: an 8 MB board's long session leaves less than
+# the 768 KB probe and what the stuck run and the WASI command take beside
+# it. Below this, the check boots the board first, which gives it the
+# headroom a boot has (over 2 MB on the T-Deck, the CoreS3 and the Guition S3).
+POST_ROOM = 1024 * 1024
+
+
+def _post_room(board):
+    s = board.pyval("__import__('moy_mem').stats()", strict=True)
+    return s[0] + s[15] - s[19] - s[20]
+
+
 def _probe_cache(board, want, least):
     """A ledger cache of `want` bytes from the headroom (_PROBE), at least
     `least`: (bytes, free, reserve, step, live), asserted live."""
@@ -401,9 +418,15 @@ def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
     short on the command's own thread, its shortfall is served on the VM's
     task, and the grow succeeds. Each probe cache is made from the headroom
     the ledger's figures give at the time (_PROBE), the desk's caches
-    dropped for it first."""
+    dropped for it first; a session that left less headroom than POST_ROOM
+    boots the board first."""
     import tempfile
     from tools import wasm_cart
+    if _post_room(board) < POST_ROOM:
+        on_glass.reboot(board, board_dir)
+        room = _post_room(board)
+        assert room >= POST_ROOM, "a boot leaves %d B of headroom (%r)" % (
+            room, board.pyval("__import__('moy_mem').stats()", strict=True))
     wasm_signing_key()
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     out = os.path.join(tempfile.mkdtemp(prefix="moy_post_"), "wasi_probe.moy")
