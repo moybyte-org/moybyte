@@ -305,6 +305,9 @@ host-mpy-cross:
 # moy_code_exec: never on a host, which copies it), and the saver aligns it
 # (tools/patch_native_in_place.py).
 	@$(PYTHON) tools/patch_native_in_place.py $(UNIX_MP_SRC)
+# gc.big() counts the big byte buffers made on the gc heap, for
+# tests/test_big_alloc.py (tools/patch_gc_big.py).
+	@$(PYTHON) tools/patch_gc_big.py $(UNIX_MP_SRC)
 	@$(MAKE) --no-print-directory -C $(UNIX_MP_SRC)/mpy-cross -j$(UNIX_MP_JOBS)
 
 .PHONY: unix-micropython

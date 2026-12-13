@@ -2890,8 +2890,18 @@ def test_the_p4_boot_check_resets_the_chip_once_for_an_axi_deadlock():
 # A patcher keyed on its marker alone skips a tree patched by its older text,
 # and the image compiles the old patch silently: the keyed patchers' marker
 # carries a digest of their hunks (tools/patch_key.py).
+def _gc_big_stock():
+    """The stock lines tools/patch_gc_big.py anchors on, from its hunks."""
+    P = _tool("patch_gc_big")
+    texts = {}
+    for f, _n, old, _new in P.HUNKS:
+        texts[f] = texts.get(f, "") + "/* stock */\n" + old
+    return texts
+
+
 _KEYED = (
     ("patch_gc_ledger", lambda: _GC_LEDGER_STOCK, ("MARKER",)),
+    ("patch_gc_big", _gc_big_stock, ("MARKER",)),
     ("patch_gc_shrink_tail", lambda: _GC_SHRINK_STOCK, ("MARKER", "LENT_MARKER")),
 )
 

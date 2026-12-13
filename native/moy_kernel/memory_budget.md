@@ -20,7 +20,7 @@ answers a shortage its own way:
 | THE SHARES (`native/moy_play/moy_play.h`, `native/moy_play/moy_shares.c`) | a cap and a count per kind, lockless, VM task only | the taker refuses; the count is kept apart from the allocation |
 | the glass's buffer table (`native/moy_glass/moy_buf.h`) | every off-heap pixel buffer, its role, owner and liveness, and the pool | the pool is evicted and the allocation tried once more; then a gc-heap buffer |
 | `moy_kmem` (`native/moy_kernel/moy_kmem.h`) | placement, the sites table of large blocks, THE HIGH END | NULL |
-| the `moybuf` registry (`native/moy_alloc/`, `runtime/toolkit/moybuf.py`) | Python's off-heap payloads | a `bytearray` on the gc heap instead |
+| the `moybuf` registry (`native/moy_alloc/`, the Python `moybuf` over it until phase 3) | Python's off-heap payloads | a `bytearray` on the gc heap instead |
 | the WMs (`release_cache` in `runtime/wm/wm.py` and `runtime/wm/wm_windowed.py`) | their caches, in a fixed order | released by whichever caller caught the error |
 
 The week of 2026-12-08 showed the gaps (#112 has the readings). The S3
@@ -208,9 +208,12 @@ alone. Until phase 5's reservations a run lends the reserve whole
 
 The kernel's face (`native/moy_kernel/face.json`) gains `moy_mem`:
 
-- `moy_mem.buf(n, row=None)`: a required C-owned buffer as a memoryview,
-  given back by `moy_mem.free(view)`; the VM's BUFS row unless a run's row is
-  named. It replaces `moybuf.alloc` and `moybuf.take`.
+- `moy_mem.buf(n)`: a required C-owned buffer as a zeroed memoryview of the
+  VM's BUFS row, one heap block where PSRAM has one and pages where only the
+  window has room (`MOY_KMEM_SPILL`), given back by `moy_mem.free(view)`,
+  which neuters the view; the VM's end gives back every buffer it left
+  (`moy_mem_give_row`). `moy_mem.bufs()` lists them for the memory census.
+  It replaced `moybuf.alloc` and `moybuf.take`, with no gc-heap fallback.
 - `canvas.new_cache(w, h, order)` and `moy_mem.cache(n, order)`: always an
   object, with one flag, `live`, which is false when it was refused or has
   been dropped. A draw into or read from one that is not live raises
@@ -275,9 +278,10 @@ in `moy_mem.h`.
 | the code area | flash, mapped in place (`native/moy_store/code_area.md`) | no row: it is not PSRAM |
 | canvases, compositor buffers, scan buffers | glass rows, `moy_alloc.malloc_dma` | GLASS rows |
 | WM hold layers, retained frame, stamps, snapshots, backdrop | glass layers, released by `release_cache` | caches through `new_cache` |
-| the shelf's covers | `moybuf` payloads, decoded into a gc `bytearray` and copied out (`runtime/shell/cover_cache.py`) | caches through `moy_mem.cache`, decoded in place |
-| sprite sheets, map cells, Paint's temporaries | `bytearray` (`runtime/carts/editors_sheet.py`, `runtime/editors/editors_paint_map.py`); Paint's pages are already `moybuf` (`runtime/toolkit/paint_doc.py`) | BUFS rows through `moy_mem.buf` |
-| the PICO-8 machine | a gc-heap pair (`device/moycore_glue.py`, `_p8_buffers`) | the run's PROCS row |
+| the shelf's covers | `moy_mem.buf` payloads, decoded in place (`runtime/shell/cover_cache.py`) | caches through `moy_mem.cache` |
+| sprite sheets, map cells | `bytearray` (`runtime/carts/editors_sheet.py`): read by the run, the Editor's parts and a desk window's project at once, with no single owner to give a buffer back | BUFS rows through `moy_mem.buf` |
+| Paint's pages and the map editor's temporaries | `moy_mem.buf` (`runtime/toolkit/paint_doc.py`, `runtime/editors/editors_paint_map.py`) | BUFS rows |
+| the PICO-8 machine | a BUFS pair (`device/moycore_glue.py`, `_p8_pair`) | the run's PROCS row |
 | WAMR's own allocations | the vendored platform's `heap_caps` calls; its maps already through `moy_pages` (`native/moy_wasm/moy_wasm_mem.c`'s wraps) | through the fork's platform hook, re-vendored, the copy never edited |
 
 ## 6. What it deletes, and what stays
@@ -293,9 +297,9 @@ handlers that make a cache and catch its failure (`runtime/wm/wm_overlays.py`,
 `runtime/system/wallpaper.py`), which test `live` instead; `moybuf`'s fallback.
 
 Stays, as a verdict once the caches are gone: the Editor's "too large" on
-open, the idle autosave's "not now", the fit notice, and `_p8_for` in
-`device/moycore_glue.py`, whose refusal ends the PICO-8 launch with the fit
-notice instead of starting the slower port.
+open, the idle autosave's "not now", the fit notice, and `_p8_pair` in
+`device/moycore_glue.py`, whose refusal runs the slower port and says so on
+the console's log.
 
 When `release_cache` goes, `docs/theme_and_shell_2026-11.md` §8.1
 (Memory) is corrected to the drop order and holds in the same commit.
@@ -314,11 +318,13 @@ A mechanism promoted into one body needs a test, or it rots.
 - **The chaos lever** (`moy_mem.chaos`): one mode drops every unheld cache
   at each growth and take, the other refuses every cache. The pixel goldens
   and the journey (`tests/test_first_ten_minutes.py`) run under both.
-- `+tests/test_big_alloc.py` runs the shell's paths (a frame, a modal open
-  and closed, the pause card, an Editor tab switch, a save, Paint open) on the
-  boards' model of desktop MicroPython (`tests/unix_mp.py`), whose build
-  takes the counting patch, and fails a `bytes`, `bytearray` or `array` of
-  `MOY_MEM_GC_BIG` or more; other big gc allocations are metered, not failed.
+- `tests/test_big_alloc.py` runs the shell's paths (home frames, a modal
+  open and closed, a game's frames, the pause card, the Editor's tabs, a save,
+  Paint open) on the boards' model of desktop MicroPython (`tests/unix_mp.py`),
+  whose build takes the counting patch (`tools/patch_gc_big.py`, `gc.big`),
+  and fails a `bytes`, `bytearray` or `array` of `MOY_MEM_GC_BIG` or more
+  that its `_allowed` does not name with a reason; other big gc allocations
+  are metered, not failed.
 - **A ratchet, from phase 1** (`tests/test_mem_ratchet.py`): a pinned count
   per file, which only goes down, of MemoryError handlers in `runtime/` and
   `device/` outside the verdict sites, and of PSRAM allocations and frees in
