@@ -291,6 +291,13 @@ int32_t moycore_scene_flags(const char *name, size_t n, int32_t i, uint8_t *dst,
 // once are handed two pairs.
 void moycore_lua_p8_memory(uint8_t *mem, uint8_t *rom);
 
+// Run `r`'s machine's sheet bytes (0x0000-0x1fff, whose upper half doubles as
+// map rows 32-63) packed again from its sheet, in memory and in its ROM
+// snapshot. The machine seeds them when it opens (moy_p8_open), so a run
+// whose own sheet is filled after that (modmoycore.c's sheet_file) calls this
+// once it is, or it peeks, reloads and mgets a blank sheet.
+void moycore_lua_p8_sheet(moycore_run *r);
+
 // The collector: `mode` as lua_gc_mode() spells it (-1 read only, 0 stop,
 // 1 restart, 2 incremental, 3 generational), armed for the next load and
 // applied to the live VM.

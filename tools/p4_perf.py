@@ -118,7 +118,7 @@ COUNTER = ("(pump.last, pump.drawn, "
 _TICKS_PERIOD = 1 << 30
 
 
-def measure(board, title, secs, log, diag=False, settle=4.0):
+def measure(board, title, secs, log, diag=False, settle=4.0, ready=None):
     """Run `title` from the launcher and measure its drawn fps for `secs`:
     from the drawn-frame counter with PERF DIAG off, from its PERF samples
     (phases included) under `diag`, which the caller has switched on. None if
@@ -135,6 +135,10 @@ def measure(board, title, secs, log, diag=False, settle=4.0):
     running = line.split("REMOTE run ", 1)[-1].strip() or title
     for button in TITLE_START.get(running, ()):
         press(board, button)
+    # `ready(board, running)`: returns once the run has reached what is to be
+    # measured (a scripted cart's scene, tools/p8_bench.py)
+    if ready is not None:
+        ready(board, running)
     # Discard the first seconds (`settle`): a cart's opening frames build
     # sprite caches and touch cold flash, which is real but is not what it
     # runs at.

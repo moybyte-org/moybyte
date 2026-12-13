@@ -1,6 +1,6 @@
 """Performance as checks (docs/testing_2026-12.md section 5): the boot
-animation, the start probe, the roster, the drift of the end from the
-start, and the PERF line every board emits in its one format.
+animation, the start probe, the roster, the PICO-8 bench, the drift of the
+end from the start, and the PERF line every board emits in its one format.
 tests/glass/perf.py has the boot reading, the probe, the gate and the record.
 
 The memory cycle holds what one cart per runtime leaves behind when it is
@@ -148,6 +148,27 @@ def test_perf_roster(board):
                 taken.phase(perf_pass.COMPILED, st.compiled)
     finally:
         st.end(pushed)
+    worse = perf.gate(st, taken)
+    assert not worse, perf.worse_text(worse)
+
+
+@needs("console", "lua")
+def test_perf_p8_bench(board):
+    """The PICO-8 bench (tools/p8_bench.py): each cart this machine's corpus
+    holds, imported, driven into play by its scenario and measured uncapped
+    as a roster cart, within its history band; one the corpus lacks is
+    ABSENT, its metrics None and gating nothing."""
+    import p8_bench
+    st = perf.stage(board)
+    taken = perf.Taken(st)
+    st.begin()
+    try:
+        for entry in p8_bench.BENCH:
+            label = p8_bench.label(entry["lid"])
+            with perf.lock(label):
+                taken.phase(label, lambda e=entry: st.p8_bench(e))
+    finally:
+        st.end()
     worse = perf.gate(st, taken)
     assert not worse, perf.worse_text(worse)
 

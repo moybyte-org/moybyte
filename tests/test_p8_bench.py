@@ -1,0 +1,112 @@
+"""The PICO-8 bench's driver and its absence (tools/p8_bench.py).
+
+No BBS cart is here or fetched (.claude/rules/testing.md): each case writes a
+few lines of p8 source into a corpus folder of its own and runs the bench's
+build of it on the real Player."""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+import p8_bench  # noqa: E402
+import perf_pass  # noqa: E402
+from runtime import moy_carts  # noqa: E402
+
+# Each tick: btn(1) held counts into `held`, btnp(4) presses into `presses`,
+# btn() with no argument records the bitfield, and the first rnd is kept.
+PROBE = """pico-8 cartridge // http://www.pico-8.com
+version 42
+__lua__
+held, presses, mask, first = 0, 0, 0, nil
+function _update()
+  if first == nil then first = rnd(1000) end
+  if btn(1) then held = held + 1 end
+  if btnp(4) then presses = presses + 1 end
+  mask = btn()
+end
+function _draw() cls(0) end
+"""
+
+ENTRY = {"lid": "probe-1",
+         "hold": [("right", 10, 5, 0), ("o", 20, 2, 10)],
+         "steps": [(15, "marked = p8bench_tick")],
+         "play": 1}
+
+
+def _need_lua():
+    from runtime import lua_binding
+    if not lua_binding.HostLuaRun.available():
+        pytest.skip("host lua binding not built (needs a C compiler)")
+
+
+def _run(tmp_path, ticks):
+    """The probe built from a corpus of its own and run `ticks` logic
+    ticks on the Player; its Lua state."""
+    from ws_helpers import build_ws
+    corpus = tmp_path / "corpus"
+    corpus.mkdir(parents=True, exist_ok=True)
+    (corpus / "probe-1.p8").write_text(PROBE, encoding="utf-8")
+    ws = build_ws(tmp_path / "ws")
+    out = Path(ws.carts_root) / p8_bench.folder("probe-1")
+    assert p8_bench.build(ENTRY, str(out), str(corpus)) == str(out)
+    cart = moy_carts.load(str(out))
+    assert cart["title"] == p8_bench.title("probe-1")
+    ws.launcher.items.append(cart)
+    ws.launcher.sel = len(ws.launcher.items) - 1
+    ws.open()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    for _ in range(ticks):
+        ws.input.begin_frame()
+        ws.frame(1.0 / 30)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    return ws.run.player.lua
+
+
+def test_the_driver_plays_its_timeline_in_ticks(tmp_path):
+    """A hold reads held over its span and nowhere else, a repeating press
+    is one edge each period, a step runs on its tick, and the driver counts
+    the ticks it ran."""
+    _need_lua()
+    lua = _run(tmp_path, 45)
+    assert lua.get_global("p8bench_tick") == 45
+    assert lua.get_global("held") == 5            # right over ticks 10..14
+    assert lua.get_global("presses") == 3         # o at ticks 20, 30 and 40
+    assert lua.get_global("marked") == 15
+    assert lua.get_global("mask") == 0            # nothing held at tick 45
+
+
+def test_the_driver_seeds_rnd(tmp_path):
+    """Two runs of a scenario draw the same `rnd`."""
+    _need_lua()
+    a = _run(tmp_path / "a", 2).get_global("first")
+    b = _run(tmp_path / "b", 2).get_global("first")
+    assert a is not None and a == b
+
+
+def test_a_cart_the_corpus_lacks_is_absent(tmp_path, monkeypatch):
+    """No corpus, or no such cart in it: the cart's metrics are None and
+    gate nothing, the condition names it, and no board is asked anything."""
+    monkeypatch.setenv("MOY_P8_CORPUS", str(tmp_path))
+    assert all(p8_bench.source(e["lid"]) is None for e in p8_bench.BENCH)
+    st = perf_pass.Stage(None, "tdeck", str(tmp_path))
+    for e in p8_bench.BENCH:
+        st.p8_bench(e)
+    for e in p8_bench.BENCH:
+        for suffix in (" fps", " frame"):
+            m = st.metrics[p8_bench.label(e["lid"]) + suffix]
+            assert m["value"] is None and not perf_pass.gated(m)
+    assert st.conditions["p8_absent"] == [e["lid"] for e in p8_bench.BENCH]
+    assert not st.errors
+
+
+def test_the_bench_is_one_table_of_known_buttons():
+    lids = [e["lid"] for e in p8_bench.BENCH]
+    assert len(set(lids)) == len(lids)
+    for e in p8_bench.BENCH:
+        assert e["why"] and e["play"] > 0
+        for b, start, n, every in e["hold"]:
+            assert b in p8_bench.BUTTONS and start >= 0 and n > 0 and every >= 0
