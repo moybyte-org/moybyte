@@ -1,4 +1,4 @@
-"""The PSRAM ledger's ratchet (docs/memory_budget_2026-12.md section 7): two
+"""The PSRAM ledger's ratchet (native/moy_kernel/memory_budget.md section 7): two
 pinned counts that may only go down, per file, so the failure names where a
 new one came from.
 

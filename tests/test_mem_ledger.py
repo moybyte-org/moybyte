@@ -1,4 +1,4 @@
-"""The PSRAM ledger (native/moy_kernel/moy_mem.h, docs/memory_budget_2026-12.md)
+"""The PSRAM ledger (native/moy_kernel/moy_mem.h, native/moy_kernel/memory_budget.md)
 on the host, over a fake heap standing in for a board's PSRAM and the host's
 build of THE SHARES' lines standing in for its caps (runtime/host/moy_mem.py,
 runtime/host/moy_play.py's share_use).

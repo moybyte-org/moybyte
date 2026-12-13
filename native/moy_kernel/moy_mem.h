@@ -1,4 +1,4 @@
-// moy_mem: the PSRAM ledger, the one owner of PSRAM (docs/memory_budget_2026-12.md).
+// moy_mem: the PSRAM ledger, the one owner of PSRAM (native/moy_kernel/memory_budget.md).
 //
 // ROWS. A row is an owner of PSRAM: the kernel, a run, a service, the media
 // service, a lane set, the glass, a cache. It holds its KIND, its CLASS, a

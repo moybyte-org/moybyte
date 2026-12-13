@@ -248,7 +248,7 @@ def drifted(end, names):
 
 
 # The LEDGER line's figures, counted since the boot: the end probe's are the
-# session's (docs/memory_budget_2026-12.md section 7).
+# session's (native/moy_kernel/memory_budget.md section 7).
 SESSION = "session "
 LEDGER = tuple(name for name, _k, _u, _g in perf_pass.LEDGER_SPEC)
 
@@ -300,7 +300,7 @@ def test_perf_drift_ledger(end_probe):
     """What the session cost the PSRAM ledger, read at its end: the takes
     refused, the caches refused and dropped, the gives of blocks it never
     booked and the gc's growth stall, each within its band of the board's
-    history, which gates them LOWER (docs/memory_budget_2026-12.md section
+    history, which gates them LOWER (native/moy_kernel/memory_budget.md section
     7)."""
     worse = perf.gate_keys([SESSION + name for name in LEDGER])
     assert not worse, perf.worse_text(worse)

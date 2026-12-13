@@ -192,7 +192,7 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   down to 1 MB while a compiled cart runs (`native/moy_wasm/modmoy_wasm.c`,
   THE LOAN); without it one fragmented allocation takes every byte and every
   big cart fails to load until a hard reset. One owner for PSRAM, the ledger
-  that takes over the reserve, is `docs/memory_budget_2026-12.md`.
+  that takes over the reserve, is `native/moy_kernel/memory_budget.md`.
 - **The WiFi radio is a LEASE (2026-09-07)**: off unless something holds it.
   The holds are the lease table's radio rows (`native/moy_kernel/moy_lease.h`,
   THE RADIO), and the station's power follows them in C

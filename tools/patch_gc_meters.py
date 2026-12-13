@@ -29,7 +29,7 @@ to. The patch adds all three, as functions on the stock `gc` module:
         added an area, and the time the ask took, from its call to its
         answer: since boot, wrapping, and the longest since the previous call,
         which resets it. Read by the dev channel's `mem` word, the board
-        pass's `mem grow stall` (docs/memory_budget_2026-12.md section 7).
+        pass's `mem grow stall` (native/moy_kernel/memory_budget.md section 7).
 
 A host without the patch has none of them, and its readers report absence.
 

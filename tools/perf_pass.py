@@ -916,7 +916,7 @@ def owners_metrics(line):
 # drops are counts since the session's boot, and the gc's growth stall the
 # time its growths took (tools/patch_gc_meters.py), the longest since the
 # last read; each gates LOWER against the board's history
-# (docs/memory_budget_2026-12.md section 7). The block table's high-water
+# (native/moy_kernel/memory_budget.md section 7). The block table's high-water
 # mark is information, for sizing the table from data.
 LEDGER_SPEC = (("ledger refused", "refused", "count", True),
                ("ledger cache refusals", "cache_refused", "count", True),
