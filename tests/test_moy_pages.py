@@ -294,7 +294,7 @@ def test_the_room_is_the_whole_pages_the_heap_s_pieces_give_at_most_the_window_s
 
 
 def test_a_big_moy_alloc_buffer_is_the_heap_s_first_then_pages():
-    """moy_alloc.alloc (moybuf's payloads: Paint's drawing, 614,400 B) asks the
+    """moy_alloc.alloc (a caps-named buffer, as big as Paint's 614,400 B drawing) asks the
     heap for one block first and takes pages only where it has none, zeroed
     as the heap's calloc is; every buffer goes back through the one release
     that tells the two apart. Pages first would make every big buffer pay the

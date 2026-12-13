@@ -430,7 +430,7 @@ ws._pg_cut = out
 
 
 def a_big_buffer_the_heap_cannot_give_whole_is_pages(board):
-    """moy_alloc.alloc (moybuf's payloads: Paint's drawing, 614,400 B) takes
+    """moy_alloc.alloc (a caps-named buffer, as big as Paint's 614,400 B drawing) takes
     PSRAM pages where the heap has no block that size
     (native/moy_alloc/modmoy_alloc.c). PSRAM is filled with 64 KB buffers,
     up to as many as its size holds (a fixed count a P4's 32 MB outgrows
