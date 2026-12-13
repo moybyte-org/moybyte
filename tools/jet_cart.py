@@ -422,7 +422,7 @@ def build_native(spec, chip, out, verbose=False, signed=True):
         raise BuildError("%s has no native module" % spec.name)
     cc = elf_cart.toolchain(chip)[0]
     cxx = cc[:-3] + "g++"
-    base = (elf_cart.CFLAGS + elf_cart.CHIPS[chip]["flags"] + NATIVE_CXXFLAGS
+    base = (elf_cart.module_flags(chip) + NATIVE_CXXFLAGS
             + ["-ffile-prefix-map=%s/=" % ROOT] + elf_cart.includes(chip) + ["-I", spec.src])
     for d in spec.includes:
         base += ["-I", d]
