@@ -49,12 +49,10 @@ chip changes.
   requests rather than held. Where no block holds a batch (a service
   running beside it) the board answers it busy, and the page sends smaller
   ones, down to one op each, before it gives the batch up and says so
-  (`firmware/web_runner/worker.js`, A BOARD TOO BUSY FOR A BATCH). One
-  block is made mid-session on purpose: the station sends aggregates, and
-  the driver makes a block-ack session's record (120 bytes) when its
-  traffic starts one and again after every rejoin. The root's transfer is
-  the air's time, which aggregates shorten; the board pass's heap figures
-  gate what the record costs (`sdkconfig.board`, TRANSMIT AGGREGATION). The WiFi/lwIP window set the XIAO takes is left
+  (`firmware/web_runner/worker.js`, A BOARD TOO BUSY FOR A BATCH). The
+  station sends no aggregates, whose block-ack records the driver makes
+  mid-session, again after every rejoin (`sdkconfig.board`, NO TRANSMIT
+  AGGREGATION). The WiFi/lwIP window set the XIAO takes is left
   out for the same reason (`boards/MOYBYTE_C3_ZERO/sdkconfig.board`).
 - **A C module runs in place.** With no PSRAM to relocate it into, its
   text stays in its code-area extent and only its data, bss and GOT take
