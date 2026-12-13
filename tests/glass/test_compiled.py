@@ -351,20 +351,30 @@ def _probe_cache(board, want, least):
     return made
 
 
+# PSRAM filled to its last `%d` bytes, in 16 KB blocks and then 4 KB ones
+# for the pieces a 16 KB block no longer fits. The list is made, and the gc
+# heap collected, before PSRAM is short: a gc heap that had to grow past the
+# reserve meanwhile would raise MemoryError and leave the fill short of its
+# mark, a different shortfall each run.
 _FILL = """
-import moy_alloc, moy_mem
-ws._pp_fill = []
-try:
-    while moy_mem.stats()[0] > %d:
-        ws._pp_fill.append(moy_alloc.alloc(16 * 1024))
-except MemoryError:
-    pass
-ws._pp_filled = (moy_mem.stats()[0], ws._pp_lay.live, len(ws._pp_fill))
+import gc, moy_alloc, moy_mem
+gc.collect()
+ws._pp_fill = [None] * 1024
+n = 0
+for k in (16384, 4096):
+    try:
+        while n < 1024 and moy_mem.stats()[0] > %d:
+            ws._pp_fill[n] = moy_alloc.alloc(k)
+            n += 1
+    except MemoryError:
+        pass
+ws._pp_filled = (moy_mem.stats()[0], ws._pp_lay.live, n)
 """
 
 _UNFILL = """
 for v in getattr(ws, '_pp_fill', None) or ():
-    __import__('moy_alloc').free(v)
+    if v is not None:
+        __import__('moy_alloc').free(v)
 ws._pp_fill = None
 """ + _UNPROBE
 
@@ -442,12 +452,14 @@ def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
         board.pyexec(_FILL % (128 * 1024), strict=True, timeout=60)
         filled = board.pyval("ws._pp_filled", strict=True)
         assert filled[1], "the cache was refused (%r)" % (filled,)
+        assert filled[0] < 4 * 65536, "PSRAM was not filled short of the grow (%r)" % (filled,)
         assert _said_since(board, n0, "SH end ", 40), board.lines[n0:]
     finally:
         board.pyexec(_UNFILL, strict=True)
     st1 = board.pyval(_ST, strict=True)
     said = [l for l in board.lines[n0:] if l.startswith("SH ")]
-    assert "SH grew 4 pages, last byte 7" in said and "SH end 0" in said, said
+    assert "SH grew 4 pages, last byte 7" in said and "SH end 0" in said, (
+        said, filled, st0, st1, board.pyval("__import__('moy_mem').why()", strict=True))
     assert st1[4] > st0[4] and st1[3] > st0[3], (filled, st0, st1)
     print("POST grow: filled %r, stats %r -> %r" % (filled, st0, st1))
 
