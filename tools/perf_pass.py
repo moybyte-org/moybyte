@@ -912,8 +912,9 @@ def owners_metrics(line):
 
 
 # The LEDGER line's figures (dev_channel.ledger_line) the record keeps:
-# metric, field, unit, gated. The PSRAM ledger's refusals, cache refusals and
-# drops are counts since the session's boot, and the gc's growth stall the
+# metric, field, unit, gated. The PSRAM ledger's refusals, cache refusals,
+# drops, strays and stale entries (a booked block freed past moy_kfree, its
+# address made again) are counts since the session's boot, and the gc's growth stall the
 # time its growths took (tools/patch_gc_meters.py), the longest since the
 # last read; each gates LOWER against the board's history
 # (native/moy_kernel/memory_budget.md section 7). The block table's high-water
@@ -922,6 +923,7 @@ LEDGER_SPEC = (("ledger refused", "refused", "count", True),
                ("ledger cache refusals", "cache_refused", "count", True),
                ("ledger drops", "drops", "count", True),
                ("ledger strays", "strays", "count", True),
+               ("ledger stale", "stale", "count", True),
                ("ledger table high", "table_high", "count", False),
                ("gc grow stall", "grow_us", "us", True),
                ("gc grow stall longest", "grow_max_us", "us", True))

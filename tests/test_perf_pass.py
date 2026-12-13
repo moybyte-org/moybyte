@@ -515,7 +515,7 @@ def test_the_probe_takes_a_desk_reading_again_before_its_cart(tmp_path, monkeypa
 
 def test_the_ledger_line_gates_its_counts_lower_and_informs_its_table():
     """The LEDGER line (runtime/boot/dev_channel.py's ledger_line): the
-    ledger's refusals, cache refusals, drops and strays and the gc's growth
+    ledger's refusals, cache refusals, drops, strays and stale entries and the gc's growth
     stall each gate LOWER; the table's high-water mark is information; a
     figure the build lacks is None, never 0."""
     from runtime.dev_channel import ledger_line
@@ -541,6 +541,7 @@ def test_the_ledger_line_gates_its_counts_lower_and_informs_its_table():
     assert "procs=1000 media=2000 grows=9 added=4 grow_us=12345 grow_max_us=3000" in line
     got = pp.ledger_metrics(line)
     assert got["ledger refused"]["value"] == 3 and got["ledger drops"]["value"] == 7
+    assert got["ledger stale"]["value"] == 2
     assert got["gc grow stall"]["value"] == 12345 and got["gc grow stall longest"]["value"] == 3000
     assert all(m["better"] == pp.LOWER for m in got.values())
     assert not pp.gated(got["ledger table high"]) and pp.gated(got["ledger drops"])
