@@ -2231,6 +2231,8 @@ def test_an_owned_image_is_lent_by_the_register_and_by_nothing_else():
     class _Residency:
         """moy_mem's two buffer verbs, counted."""
 
+        Buf = memoryview
+
         def __init__(self):
             self.live = 0
 

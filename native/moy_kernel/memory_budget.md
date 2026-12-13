@@ -208,10 +208,17 @@ alone. Until phase 5's reservations a run lends the reserve whole
 
 The kernel's face (`native/moy_kernel/face.json`) gains `moy_mem`:
 
-- `moy_mem.buf(n)`: a required C-owned buffer as a zeroed memoryview of the
-  VM's BUFS row, one heap block where PSRAM has one and pages where only the
-  window has room (`MOY_KMEM_SPILL`), given back by `moy_mem.free(view)`,
-  which neuters the view; the VM's end gives back every buffer it left
+- `moy_mem.buf(n)`: a required buffer, a `moy_mem.Buf` handle on a zeroed
+  block of the VM's BUFS row, one heap block where PSRAM has one and pages
+  where only the window has room (`MOY_KMEM_SPILL`). The handle owns the
+  block: it is made with a finaliser, so the block goes back when the
+  collector frees the last reference, with no explicit free and no view to
+  outlive it (it reads and writes as a fixed-length bytearray, a slice read
+  being a copy). A finaliser runs at a collection, so a dropped buffer holds
+  PSRAM until the next one; a refused take collects once and asks again
+  before it raises. `moy_mem.free(buf)` gives the block back now, for an
+  owner that wants it back now, and the handle is dead after (a read raises
+  naming the fix); the VM's end gives back whatever its sweep left
   (`moy_mem_give_row`). `moy_mem.bufs()` lists them for the memory census.
   It replaced `moybuf.alloc` and `moybuf.take`, with no gc-heap fallback.
 - `canvas.new_cache(w, h, order)` and `moy_mem.cache(n, order)`: always an
@@ -279,7 +286,7 @@ in `moy_mem.h`.
 | canvases, compositor buffers, scan buffers | glass rows, `moy_alloc.malloc_dma` | GLASS rows |
 | WM hold layers, retained frame, stamps, snapshots, backdrop | glass layers, released by `release_cache` | caches through `new_cache` |
 | the shelf's covers | `moy_mem.buf` payloads, decoded in place (`runtime/shell/cover_cache.py`) | caches through `moy_mem.cache` |
-| sprite sheets, map cells | `bytearray` (`runtime/carts/editors_sheet.py`): read by the run, the Editor's parts and a desk window's project at once, with no single owner to give a buffer back | BUFS rows through `moy_mem.buf` |
+| sprite sheets, map cells | `moy_mem.buf` handles (`runtime/carts/editors_sheet.py`), given back when the run, the Editor's parts and a desk window's project have all let them go | BUFS rows |
 | Paint's pages and the map editor's temporaries | `moy_mem.buf` (`runtime/toolkit/paint_doc.py`, `runtime/editors/editors_paint_map.py`) | BUFS rows |
 | the PICO-8 machine | a BUFS pair (`device/moycore_glue.py`, `_p8_pair`) | the run's PROCS row |
 | WAMR's own allocations | the vendored platform's `heap_caps` calls; its maps already through `moy_pages` (`native/moy_wasm/moy_wasm_mem.c`'s wraps) | through the fork's platform hook, re-vendored, the copy never edited |

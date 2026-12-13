@@ -373,28 +373,34 @@ def test_a_cut_area_keeps_its_place_and_its_row_bytes_true(s3_heap):
 
 # -- THE BUFFERS (moy_mem.buf, memory_budget.md decision 8) -----------------------
 
-def test_a_buffer_is_a_zeroed_bufs_block_and_free_gives_it_back_and_releases_the_view(heap):
+def test_a_buffer_is_a_zeroed_bufs_block_and_free_gives_it_back_and_empties_it(heap):
     held = mm.held(mm.BUFS)
     v = mm.buf(20000)                           # a block of whole cache lines
     assert len(v) == 20000 and not any(v[:64]) and not any(v[-64:])
     v[5:8] = b"abc"
-    assert bytes(v[5:8]) == b"abc"
+    assert bytes(v[5:8]) == b"abc" and v[6] == ord("b")
     assert mm.held(mm.BUFS) == held + 20032
     mm.free(v)
     assert mm.held(mm.BUFS) == held
-    with pytest.raises(ValueError):
-        v[0]                                    # a kept view raises, never reads freed memory
+    with pytest.raises(ValueError, match="take a new one"):
+        mm.free(v)
 
 
-def test_free_refuses_a_slice_a_second_free_and_anything_else(heap):
+def test_a_buffer_nothing_references_gives_its_block_back(heap):
+    import gc
+    held = mm.held(mm.BUFS)
     v = mm.buf(9000)
-    with pytest.raises(ValueError, match="free the view moy_mem.buf returned, once"):
-        mm.free(v[10:])
+    copy = v[:100]                              # a slice is a copy: it holds no block
+    del v
+    gc.collect()
+    assert mm.held(mm.BUFS) == held and len(copy) == 100
+
+
+def test_free_refuses_anything_but_a_buf(heap):
     with pytest.raises(TypeError):
         mm.free(bytearray(10))
-    mm.free(v)
-    with pytest.raises(ValueError):
-        mm.free(v)
+    with pytest.raises(TypeError):
+        mm.free(memoryview(bytearray(10)))
 
 
 def test_a_buffer_the_heap_cannot_give_raises_memoryerror_naming_the_ledger(heap):
@@ -411,6 +417,8 @@ def test_the_vms_end_gives_back_every_buffer_it_left(heap):
     assert mm.held(mm.BUFS) == 0
     assert mm.fake_read()[0] == used - sum(10240 + 64 * i for i in range(20))
     assert mm.row_of(other) == mm.kind_row(mm.GLASS), "another row's block stays"
-    with pytest.raises(ValueError):
-        vs[0][0]
+    del vs                                      # their finalisers give nothing twice
+    import gc
+    gc.collect()
+    assert mm.fake_read()[0] == used - sum(10240 + 64 * i for i in range(20))
     mm.give(other)

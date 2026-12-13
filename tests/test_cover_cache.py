@@ -50,6 +50,8 @@ def _on_the_night_fixture(monkeypatch):
 class _Tracker:
     """Single-owner off-heap storage, plus a free-time job census."""
 
+    Buf = memoryview
+
     def __init__(self):
         self.live = {}
         self.freed = 0

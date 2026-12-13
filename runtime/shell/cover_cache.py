@@ -926,7 +926,7 @@ class CoverCache:
         freed = []
         for name in ("pix", "_rgb_i"):
             b = getattr(img, name, None)
-            if isinstance(b, memoryview):
+            if isinstance(b, _mem.Buf):
                 dup = False
                 for s in freed:
                     if b is s:

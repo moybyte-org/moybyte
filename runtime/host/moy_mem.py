@@ -15,6 +15,7 @@ are the C face's calls, an address an int; `buf` and `free` are THE
 BUFFERS, as the boards' module has them."""
 
 import ctypes
+import weakref
 import os
 
 import face_ctypes
@@ -132,48 +133,70 @@ def resize(p, n):
     return _hand().moy_mem_resize(p, int(n))
 
 
-# THE BUFFERS (moy_mem.h, modmoy_mem.c): each live view, by id, with its
-# address. A view is a CPython memoryview over the ledger's block; free()
-# releases it, so a kept view raises as a board's neutered one does.
-_BUFS = {}
+# THE BUFFERS (moy_mem.h, modmoy_mem.c): a Buf is a bytearray of fixed
+# length whose bytes the ledger books as a BUFS block; a finaliser gives the
+# block back when the last reference goes, as a board's collector does, and
+# free() gives it back now and empties the handle.
 _PSRAM, _ZERO, _SPILL = 0x02, 0x40, 0x100
+_LIVE = {}                      # id(Buf) -> (its block, bytes, finaliser), while live
+
+
+class Buf(bytearray):
+    """A moy_mem.buf handle: its bytes, and the block it owns."""
+    __slots__ = ("__weakref__", "_p", "_fin")
+
+    def extent(self, byte):
+        """One past the last byte that is not `byte` (0 when every one is)."""
+        return len(self.rstrip(bytes((byte,))))
+
+
+def _gone(key, p):
+    _LIVE.pop(key, None)
+    give(p)
 
 
 def buf(n):
-    """A zeroed writable memoryview of a BUFS block of `n` bytes."""
+    """A zeroed Buf of `n` bytes, a BUFS block of whole cache lines."""
     n = int(n)
     if n <= 0:
         raise ValueError("moy_mem.buf: a buffer holds 1 byte or more")
-    p = take(kind_row(BUFS), (n + 63) & ~63, 64, _PSRAM | _SPILL | _ZERO)
+    whole = (n + 63) & ~63
+    p = take(kind_row(BUFS), whole, 64, _PSRAM | _SPILL | _ZERO)
+    if not p:
+        import gc
+        gc.collect()            # the Bufs nothing references give theirs back
+        p = take(kind_row(BUFS), whole, 64, _PSRAM | _SPILL | _ZERO)
     if not p:
         raise MemoryError("moy_mem.buf(%d): %s" % (n, _hand().moy_mem_why().decode()))
-    view = memoryview((ctypes.c_ubyte * n).from_address(p)).cast("B")
-    _BUFS[id(view)] = (view, p)
-    return view
+    b = Buf(n)
+    b._p = p
+    b._fin = weakref.finalize(b, _gone, id(b), p)
+    _LIVE[id(b)] = (p, whole, b._fin)
+    return b
 
 
-def free(view):
-    """`view`, a moy_mem.buf view, given back once and released."""
-    if not isinstance(view, memoryview):
-        raise TypeError("moy_mem.free: pass the memoryview moy_mem.buf gave")
-    held = _BUFS.get(id(view))
-    if held is None or held[0] is not view:
-        raise ValueError("moy_mem.free: not a live moy_mem.buf view (a slice, one freed "
-                         "already, or another owner's memory): free the view moy_mem.buf "
-                         "returned, once")
+def free(b):
+    """`b`, a Buf, given back now; the handle is empty after."""
+    if not isinstance(b, Buf):
+        raise TypeError("moy_mem.free: pass the Buf moy_mem.buf gave")
+    if not b._fin.alive:
+        raise ValueError("moy_mem: this Buf was freed (moy_mem.free): take a new one "
+                         "with moy_mem.buf")
+    b._fin()
     try:
-        view.release()
+        del b[:]                # empty, as a board's dead handle reads nothing
     except BufferError:
-        raise ValueError("moy_mem.free: the view is still exported (a ctypes array or "
-                         "another buffer over it): drop that first, then free the view") from None
-    del _BUFS[id(view)]
-    give(held[1])
+        pass                    # still exported: its bytes are its own, only the block went
 
 
 def bufs():
-    """[(address, bytes), ...] of every live buffer."""
+    """[(address, bytes), ...] of every live buffer's block."""
     r = kind_row(BUFS)
-    return [(p, len(v)) for v, p in _BUFS.values() if row_of(p) == r]
+    out = []
+    for p, whole, _fin in _LIVE.values():
+        if row_of(p) == r:
+            out.append((p, whole))
+    return out
 
 
 def row_of(p):
@@ -181,12 +204,11 @@ def row_of(p):
 
 
 def give_row(r):
-    """Every block of row `r` given back, as the VM's end gives its BUFS row:
-    the views of the ones that were buffers released."""
-    for key, (view, p) in list(_BUFS.items()):
+    """Every block of row `r` given back, as the VM's end gives its BUFS row."""
+    for key, (p, _whole, fin) in list(_LIVE.items()):
         if row_of(p) == r:
-            del _BUFS[key]
-            view.release()
+            del _LIVE[key]
+            fin.detach()
     return _hand().moy_mem_give_row(int(r))
 
 

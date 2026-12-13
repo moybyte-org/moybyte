@@ -353,6 +353,8 @@ class _Loans:
     hands out memoryviews, and free refuses a foreign or already-freed
     buffer."""
 
+    Buf = memoryview
+
     def __init__(self):
         self.live = {}
         self.freed = 0
@@ -1174,6 +1176,8 @@ def test_paints_frame_path_is_found_on_the_class_or_its_first_base():
 
 class _PixLedger:
     """moy_mem's buffers over a ledger: what is lent, and what came back."""
+
+    Buf = memoryview
 
     def __init__(self):
         self.live = {}

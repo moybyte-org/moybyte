@@ -158,7 +158,8 @@ def _bake_buf(img, nbytes):
     into a ValueError, or worse if the id were reused. The desktop backdrop is
     the first image to have both an owner and off-heap pixels (#186), so this
     was reachable rather than hypothetical."""
-    if isinstance(img.pix, memoryview) and getattr(img, "_owner", None) is None:
+    if (isinstance(img.pix, (memoryview, _mem.Buf))
+            and getattr(img, "_owner", None) is None):
         return _mem.buf(nbytes)
     return bytearray(nbytes)
 

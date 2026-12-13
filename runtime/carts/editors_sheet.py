@@ -8,6 +8,8 @@ an icon is cut from, which the shelf's scan reads straight off the card)."""
 
 from binascii import hexlify as _hexlify
 
+import moy_mem as _mem
+
 from moy_store_base import icon_rows
 
 
@@ -84,7 +86,10 @@ class SpriteSheet:
         self.rows = rows
         self.w = cols * self.TILE
         self.h = rows * self.TILE
-        self.pix = pix if pix is not None else bytearray(self.w * self.h)
+        # A sheet's pixels are a Buf (moy_mem.buf): off the gc heap, given back
+        # when the last reader (the run, an Editor part, a desk window's
+        # project) lets the sheet go.
+        self.pix = pix if pix is not None else _mem.buf(self.w * self.h)
         self.dirty = False
         self.gen = 0          # bumps on every pset, so a running cart's tile cache
                               # can detect a sprite edit and rebuild (host/device parity)
@@ -275,13 +280,14 @@ class SpriteSheet:
         every pre-512 cart and every PICO-8 import already is. Brick Siege
         paints 16 of its 256 rows, so the whole-sheet blob charged its every
         save 33,023 characters to persist 2,063 -- and a store write is a floor
-        plus the payload. `rstrip` finds the last painted pixel in C for 5ms
+        plus the payload. `Buf.extent` finds the last painted pixel in C for 5ms
         (measured on glass 2026-09-20, T-Deck). An entirely blank sheet
         serializes to "", which every reader of the blob already treats as no
         art at all."""
         w = self.w
         pix = self.pix
-        ink = len(pix.rstrip(b"\x00"))          # one past the last painted pixel
+        # one past the last painted pixel
+        ink = pix.extent(0) if type(pix) is _mem.Buf else len(bytes(pix).rstrip(b"\x00"))
         rows = []
         for y in range(min(self.h, -(-ink // w))):
             row = pix[y * w:y * w + w]
@@ -376,7 +382,7 @@ class IconSheet(SpriteSheet):
         # writes the clear pixel as `.`.
         self.clear = clear
         if clear and pix is None:
-            self.pix = bytearray(bytes((clear,)) * (self.w * self.h))
+            self.pix[:] = bytes((clear,)) * len(self.pix)
 
     def pset(self, x, y, c):
         if c == self.clear and 0 <= x < self.w and 0 <= y < self.h:
@@ -414,6 +420,14 @@ class IconSheet(SpriteSheet):
         return sheet
 
 
+def _cells(n, cells=None):
+    """A map's `n` cells as a Buf: zeroed, or a copy of `cells`."""
+    out = _mem.buf(n)
+    if cells is not None:
+        out[:] = cells
+    return out
+
+
 class TileMap:
     """A w x h grid of tile ids laid over a SpriteSheet -- the data a native
     map() blit walks (#32). Each cell holds a sprite id (0..count-1) or -1 for
@@ -435,7 +449,8 @@ class TileMap:
     def __init__(self, w=20, h=15, cells=None):
         self.w = w
         self.h = h
-        self.cells = cells if cells is not None else bytearray(w * h)
+        # The cells are a Buf (moy_mem.buf), as a sheet's pixels are.
+        self.cells = _cells(w * h, cells)
         self.dirty = False
         self.gen = 0          # bumps on every mset, so a running cart's map cache
                               # can detect an edit and rebuild (host/device parity)
@@ -486,7 +501,7 @@ class TileMap:
         ow = self.w
         cw = ow if ow < new_w else new_w
         ch = self.h if self.h < new_h else new_h
-        new = bytearray(new_w * new_h)
+        new = _mem.buf(new_w * new_h)
         for y in range(ch):
             src = y * ow
             dst = y * new_w

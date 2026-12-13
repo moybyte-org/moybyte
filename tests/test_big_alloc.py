@@ -158,16 +158,7 @@ def _allowed(counted):
     }
 
 
-# The paths that build a cart's sprite sheet, whose pixels
-# (editors_sheet.SpriteSheet.pix, 32,768 B) stay a gc bytearray: the sheet is
-# read by the run, the Editor's parts and a desk window's project at once,
-# and has no single owner to give a buffer back.
-_SHEET = pytest.mark.xfail(strict=True, reason="#112: the sprite sheet has no single owner yet")
-
-
-@pytest.mark.parametrize("path", [pytest.param(p, marks=_SHEET)
-                                  if p in ("play", "pause", "editor", "save") else p
-                                  for p in PATHS])
+@pytest.mark.parametrize("path", PATHS)
 def test_a_path_makes_no_big_byte_buffer_on_the_gc_heap(counted, path):
     _n, kinds = counted[path]
     allowed = _allowed(counted)

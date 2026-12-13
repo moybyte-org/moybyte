@@ -8,10 +8,13 @@
 //   held(kind)         a kind's rows: their blocks and charges, in bytes
 //   why()              the last refusal, with its fix
 //   kind_name(kind)
-//   buf(n), free(view), bufs() THE BUFFERS, below
+//   buf(n), free(buf), bufs(), Buf THE BUFFERS, below
 //   PROCS .. CACHE, KINDS, ROW_MIN, GC_BIG
 
+#include <string.h>
+
 #include "py/binary.h"
+#include "py/gc.h"
 #include "py/objarray.h"
 #include "py/runtime.h"
 
@@ -24,13 +27,20 @@
 
 #include "modmoy_mem_face.h"
 
-// THE BUFFERS (memory_budget.md, decision 8): buf(n) is a zeroed writable
-// memoryview of a block of the VM's BUFS row, off the gc heap, 64-byte
-// aligned, one heap block where PSRAM has one and pages where only the
-// board's window has room (MOY_KMEM_SPILL); free(view) gives it
-// back and neuters the view (len 0), so a kept view raises instead of
-// reading freed memory. The VM's end gives back every buffer it left
-// (moy_mem_give_row from the kernel's teardown).
+// THE BUFFERS (memory_budget.md, decision 8): buf(n) is a Buf, a handle on a
+// zeroed block of the VM's BUFS row, off the gc heap, aligned to a cache
+// line, one heap block where PSRAM has one and pages where only the board's
+// window has room (MOY_KMEM_SPILL). The handle owns the block: made with a
+// finaliser, it gives the block back when the collector frees it, so the
+// bytes live exactly as long as anything references the handle. A Buf reads
+// and writes as a bytearray of fixed length (an index, a slice, len, ==, the
+// buffer protocol, and extent(byte)); a slice read is a copy, so no view
+// outlives the handle.
+// free(buf) gives the block back now, and the handle is dead after: a read
+// raises naming the fix. A finaliser runs at a collection, so a refused take
+// collects once and asks again before it raises. The VM's end gives back
+// whatever its sweep left (moy_mem_give_row from the kernel's teardown).
+
 // A P4's GDMA and PPA read and write PSRAM by whole cache lines, so a buffer
 // there starts and ends on one.
 #if defined(ESP_PLATFORM) && defined(CONFIG_CACHE_L2_CACHE_LINE_SIZE) \
@@ -40,41 +50,196 @@
 #define BUF_LINE 64
 #endif
 
+typedef struct {
+    mp_obj_base_t base;
+    uint8_t *p;                 // NULL once freed
+    size_t n;
+} buf_obj_t;
+
+static const mp_obj_type_t buf_type;
+
+static buf_obj_t *live(mp_obj_t self_in) {
+    buf_obj_t *b = MP_OBJ_TO_PTR(self_in);
+    if (b->p == NULL) {
+        mp_raise_ValueError(MP_ERROR_TEXT("moy_mem: this Buf was freed (moy_mem.free): "
+                                          "take a new one with moy_mem.buf"));
+    }
+    return b;
+}
+
+static void *take_buf(size_t whole) {
+    return moy_mem_take(moy_mem_kind_row(MOY_MEM_BUFS), whole, BUF_LINE,
+                        MOY_KMEM_PSRAM | MOY_KMEM_SPILL | MOY_KMEM_ZERO);
+}
+
 static mp_obj_t mem_buf(mp_obj_t n_in) {
     mp_int_t n = mp_obj_get_int(n_in);
     if (n <= 0) {
         mp_raise_ValueError(MP_ERROR_TEXT("moy_mem.buf: a buffer holds 1 byte or more"));
     }
     size_t whole = ((size_t)n + BUF_LINE - 1u) & ~(size_t)(BUF_LINE - 1u);
-    void *p = moy_mem_take(moy_mem_kind_row(MOY_MEM_BUFS), whole, BUF_LINE,
-                           MOY_KMEM_PSRAM | MOY_KMEM_SPILL | MOY_KMEM_ZERO);
+    // The handle first: a gc allocation that collects runs its finalisers
+    // before the block is asked for.
+    buf_obj_t *b = mp_obj_malloc_with_finaliser(buf_obj_t, &buf_type);
+    b->p = NULL;
+    b->n = 0;
+    void *p = take_buf(whole);
+    if (p == NULL) {
+        gc_collect();           // the Bufs nothing references give theirs back
+        p = take_buf(whole);
+    }
     if (p == NULL) {
         mp_raise_msg_varg(&mp_type_MemoryError, MP_ERROR_TEXT("moy_mem.buf(%d): %s"),
                           (int)n, moy_mem_why());
     }
-    mp_obj_array_t *view = MP_OBJ_TO_PTR(mp_obj_new_memoryview(BYTEARRAY_TYPECODE, (size_t)n, p));
-    view->typecode |= 0x80;     // writable
-    return MP_OBJ_FROM_PTR(view);
+    b->p = p;
+    b->n = (size_t)n;
+    return MP_OBJ_FROM_PTR(b);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mem_buf_obj, mem_buf);
 
-static mp_obj_t mem_free(mp_obj_t view_in) {
-    if (!mp_obj_is_type(view_in, &mp_type_memoryview)) {
-        mp_raise_TypeError(MP_ERROR_TEXT("moy_mem.free: pass the memoryview moy_mem.buf gave"));
+static void give(buf_obj_t *b) {
+    void *p = b->p;
+    b->p = NULL;
+    b->n = 0;
+    if (p != NULL) {
+        (void)moy_mem_give(p);
     }
-    mp_obj_array_t *view = MP_OBJ_TO_PTR(view_in);
-    if (view->items == NULL || view->free != 0
-        || moy_mem_row_of(view->items) != moy_mem_kind_row(MOY_MEM_BUFS)) {
-        mp_raise_ValueError(MP_ERROR_TEXT("moy_mem.free: not a live moy_mem.buf view (a slice, "
-                                          "one freed already, or another owner's memory): "
-                                          "free the view moy_mem.buf returned, once"));
+}
+
+static mp_obj_t buf_del(mp_obj_t self_in) {
+    give(MP_OBJ_TO_PTR(self_in));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(buf_del_obj, buf_del);
+
+static mp_obj_t mem_free(mp_obj_t buf_in) {
+    if (!mp_obj_is_type(buf_in, &buf_type)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("moy_mem.free: pass the Buf moy_mem.buf gave"));
     }
-    (void)moy_mem_give(view->items);
-    view->len = 0;
-    view->items = NULL;
+    give(live(buf_in));
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mem_free_obj, mem_free);
+
+static mp_int_t buf_get_buffer(mp_obj_t self_in, mp_buffer_info_t *info, mp_uint_t flags) {
+    (void)flags;
+    buf_obj_t *b = live(self_in);
+    info->buf = b->p;
+    info->len = b->n;
+    info->typecode = BYTEARRAY_TYPECODE;
+    return 0;
+}
+
+static mp_obj_t buf_unary_op(mp_unary_op_t op, mp_obj_t self_in) {
+    buf_obj_t *b = MP_OBJ_TO_PTR(self_in);
+    switch (op) {
+        case MP_UNARY_OP_LEN:
+            return MP_OBJ_NEW_SMALL_INT(live(self_in)->n);
+        case MP_UNARY_OP_BOOL:
+            return mp_obj_new_bool(b->n != 0);
+        default:
+            return MP_OBJ_NULL;
+    }
+}
+
+static mp_obj_t buf_binary_op(mp_binary_op_t op, mp_obj_t lhs, mp_obj_t rhs) {
+    if (op != MP_BINARY_OP_EQUAL) {
+        return MP_OBJ_NULL;
+    }
+    buf_obj_t *b = live(lhs);
+    mp_buffer_info_t other;
+    if (!mp_get_buffer(rhs, &other, MP_BUFFER_READ)) {
+        return mp_const_false;
+    }
+    return mp_obj_new_bool(other.len == b->n && memcmp(other.buf, b->p, b->n) == 0);
+}
+
+static mp_obj_t buf_subscr(mp_obj_t self_in, mp_obj_t index, mp_obj_t value) {
+    if (value == MP_OBJ_NULL) {
+        return MP_OBJ_NULL;     // no deletion: a Buf's length is fixed
+    }
+    buf_obj_t *b = live(self_in);
+    if (mp_obj_is_type(index, &mp_type_slice)) {
+        mp_bound_slice_t sl;
+        if (!mp_seq_get_fast_slice_indexes(b->n, index, &sl)) {
+            mp_raise_NotImplementedError(MP_ERROR_TEXT("moy_mem.Buf: a slice with a step"));
+        }
+        size_t k = sl.stop > sl.start ? (size_t)(sl.stop - sl.start) : 0u;
+        if (value == MP_OBJ_SENTINEL) {
+            return mp_obj_new_bytearray(k, b->p + sl.start);
+        }
+        mp_buffer_info_t src;
+        mp_get_buffer_raise(value, &src, MP_BUFFER_READ);
+        if (src.len != k) {
+            mp_raise_ValueError(MP_ERROR_TEXT("moy_mem.Buf: a slice store keeps the length"));
+        }
+        memmove(b->p + sl.start, src.buf, k);
+        return mp_const_none;
+    }
+    size_t i = mp_get_index(&buf_type, b->n, index, false);
+    if (value == MP_OBJ_SENTINEL) {
+        return MP_OBJ_NEW_SMALL_INT(b->p[i]);
+    }
+    b->p[i] = (uint8_t)mp_obj_get_int(value);
+    return mp_const_none;
+}
+
+// Iteration holds the handle, so the block lives as long as the loop.
+typedef struct {
+    mp_obj_base_t base;
+    mp_fun_1_t iternext;
+    mp_obj_t buf;
+    size_t i;
+} buf_it_t;
+
+static mp_obj_t buf_it_next(mp_obj_t it_in) {
+    buf_it_t *it = MP_OBJ_TO_PTR(it_in);
+    buf_obj_t *b = live(it->buf);
+    if (it->i >= b->n) {
+        return MP_OBJ_STOP_ITERATION;
+    }
+    return MP_OBJ_NEW_SMALL_INT(b->p[it->i++]);
+}
+
+static mp_obj_t buf_getiter(mp_obj_t self_in, mp_obj_iter_buf_t *iter_buf) {
+    MP_STATIC_ASSERT(sizeof(buf_it_t) <= sizeof(mp_obj_iter_buf_t));
+    buf_it_t *it = (buf_it_t *)iter_buf;
+    it->base.type = &mp_type_polymorph_iter;
+    it->iternext = buf_it_next;
+    it->buf = self_in;
+    it->i = 0;
+    return MP_OBJ_FROM_PTR(it);
+}
+
+// extent(byte) -> one past the last byte that is not `byte` (0 when every one
+// is): a sheet's painted extent without a copy.
+static mp_obj_t buf_extent(mp_obj_t self_in, mp_obj_t byte_in) {
+    buf_obj_t *b = live(self_in);
+    uint8_t v = (uint8_t)mp_obj_get_int(byte_in);
+    size_t n = b->n;
+    while (n > 0u && b->p[n - 1u] == v) {
+        n--;
+    }
+    return MP_OBJ_NEW_SMALL_INT(n);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(buf_extent_obj, buf_extent);
+
+static const mp_rom_map_elem_t buf_locals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR___del__), MP_ROM_PTR(&buf_del_obj) },
+    { MP_ROM_QSTR(MP_QSTR_extent), MP_ROM_PTR(&buf_extent_obj) },
+};
+static MP_DEFINE_CONST_DICT(buf_locals, buf_locals_table);
+
+static MP_DEFINE_CONST_OBJ_TYPE(
+    buf_type, MP_QSTR_Buf, MP_TYPE_FLAG_ITER_IS_GETITER,
+    iter, buf_getiter,
+    unary_op, buf_unary_op,
+    binary_op, buf_binary_op,
+    subscr, buf_subscr,
+    buffer, buf_get_buffer,
+    locals_dict, &buf_locals
+    );
 
 // bufs() -> [(address, bytes), ...] of every live buffer: what the memory
 // census (device/mem_census.py) names by owner. The walk runs under the
@@ -119,6 +284,7 @@ static const mp_rom_map_elem_t mem_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_buf), MP_ROM_PTR(&mem_buf_obj) },
     { MP_ROM_QSTR(MP_QSTR_free), MP_ROM_PTR(&mem_free_obj) },
     { MP_ROM_QSTR(MP_QSTR_bufs), MP_ROM_PTR(&mem_bufs_obj) },
+    { MP_ROM_QSTR(MP_QSTR_Buf), MP_ROM_PTR(&buf_type) },
     MOY_FACE_MOY_MEM_ROWS
 };
 static MP_DEFINE_CONST_DICT(mem_globals, mem_globals_table);

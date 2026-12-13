@@ -265,7 +265,7 @@ class ProjectStore:
                            sc, sc.gen if sc is not None else 0)
         pm, ps = self.play_map, self.play_scenes
         if fresh or pm is None or ps is None or tm is None or sc is None:
-            self.play_map = None if tm is None else TileMap(tm.w, tm.h, bytearray(tm.cells))
+            self.play_map = None if tm is None else TileMap(tm.w, tm.h, tm.cells)
             self.play_scenes = None if sc is None else sc.copy()
             return False
         if was == self._play_from:

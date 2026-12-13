@@ -296,7 +296,7 @@ def offheap(ws, depth=14, modules=None):
             if k in seen:
                 continue
             seen.add(k)
-            if isinstance(obj, memoryview):
+            if isinstance(obj, memoryview) or isinstance(obj, getattr(_moy_mem, "Buf", ())):
                 a = _addr(obj)
                 if a in want:
                     found.append((path, want.pop(a)))
