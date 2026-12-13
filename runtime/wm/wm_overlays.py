@@ -5,7 +5,7 @@
 #   WindowOverlays.pause_changed       the pause menu came or went: its debts
 #   WindowOverlays._pop_wash_changed   the riding scrim's debts
 #   WindowOverlays._pop_restore        put back what a closed popover covered
-#   WindowOverlays._pop_paint          the open popover over the retained frame
+#   WindowOverlays._pop_marks_paint    a ride frame's owed marks, drawn before the popover paints over them
 #   WindowOverlays._pop_wash_paint     the riding scrim over its snapshot
 #   WindowOverlays._pause_paint        the riding pause menu's scrim and card
 #   WindowOverlays._scrim_game         wash the game's fresh frame under the scrim
@@ -105,15 +105,19 @@ class WindowOverlays:
             if s[2] > 0:
                 return True
         return (self._pop_wash[2] > 0 or self._pause_owed > 0 or self._mark_owed > 0
-                or self._icon_owed > 0)
+                or self._desk_mark_owed > 0 or self._icon_owed > 0)
 
     def _pop_marks(self, n):
         """The popover took the keys from the focused window or gave them
         back, and the window draws its focus mark accordingly (one a
         screen): owe its stamp, as it now draws, to every buffer. The
         system menu's wash keeps its own (`_wash_focus`); a window under
-        another repaints whole."""
+        another repaints whole. With no window focused the desk's column
+        holds the mark: its column, as it now shows, is owed the same way."""
         win = self.windows.get(self.focus_key) if self.focus_key is not None else None
+        if win is None and self._backdrop_layer.mark_moved():
+            self._desk_mark_owed = n
+            return
         if (win is None or win.minimized or win.kind == "desktop" or win.buf is None
                 or win._marked == self._marks_for(win)):
             return
@@ -145,7 +149,11 @@ class WindowOverlays:
         """A ride frame's owed stamp of the focused window (`_pop_marks`):
         its buffer drawn as it shows now first -- kept as it was and drawn
         without its mark, or put back -- then stamped, before the popover
-        paints over it."""
+        paints over it. The desk's column, owed the same way, is drawn as
+        it shows now."""
+        if self._desk_mark_owed > 0:
+            self._desk_mark_owed -= 1
+            self._backdrop_layer.mark_again()
         if self._mark_owed <= 0:
             return
         win = self.windows.get(self.focus_key) if self.focus_key is not None else None
@@ -277,6 +285,7 @@ class WindowOverlays:
         w[4] = False
         self._pause_owed = 0
         self._mark_owed = 0
+        self._desk_mark_owed = 0
         self._mark_kept = False
         self._icon_owed = 0
         self._wash_focus_drop()
@@ -306,6 +315,8 @@ class WindowOverlays:
             # buffer's owed stamp, and its kept buffer, are spent.
             if self._mark_owed > 0:
                 self._mark_owed -= 1
+            if self._desk_mark_owed > 0:
+                self._desk_mark_owed -= 1     # the desk draws its column as it shows
             if self._icon_owed > 0:
                 self._icon_owed -= 1          # the bar drawn whole, as it stands
             if self._mark_kept:

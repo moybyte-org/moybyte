@@ -999,59 +999,52 @@ def test_a_console_whose_largest_block_is_too_small_says_so(tmp_path):
                                 "enough."), ws.run.player.notice
 
 
-def _parked_desk(tmp_path):
-    """A P4-shaped console in console mode over three parked windows."""
-    ws = host_app.build_workstation(_store(tmp_path, _hello), sys_size=(1024, 600),
-                                    font_scale=1, windowed=True)
-    for app in ("settings", "handbook", "files"):
-        if app == "settings":
-            ws.open_settings()
-        else:
-            ws.spine.open_app(ws.app(app))
-    ws.wm.sync_windows()
-    wins = dict(ws.wm.windows)
-    ws.home.open_library()                            # the desk's PLAY
-    ws.launcher_layer.prealloc_retained()
-    return ws, wins
+class _Room:
+    """`moy_mem.room` as the Player asks it, counted: the ledger's drops for
+    a load's need (native/moy_kernel/moy_mem.h, THE DROPS)."""
+
+    def __init__(self):
+        self.asked = []
+
+    def __call__(self, total, block):
+        self.asked.append((total, block))
+        return True
 
 
-def test_a_failed_fit_releases_parked_stamps_until_it_passes(tmp_path):
-    """A compiled cart that does not fit gets back the parked window stamps,
-    oldest first and one at a time, and stops releasing once it fits
-    (docs/theme_and_shell_2026-11.md §8.1); the released window re-renders once
-    when the desk comes back."""
+def test_a_failed_fit_asks_the_ledger_for_room_and_runs_once_it_fits(tmp_path, monkeypatch):
+    """A compiled cart that does not fit has the ledger drop the unheld
+    caches its load's own takes would drop, in the ledger's order, for its
+    need, and runs when what is free then fits it
+    (docs/theme_and_shell_2026-11.md §8.1)."""
     _binding_or_skip()
-    ws, wins = _parked_desk(tmp_path)
+    from runtime import player as player_mod
+    ws = host_app.build_workstation(_store(tmp_path, _hello))
     rt = ws.runtimes["wasm"]
-
-    def freed():
-        return sum(1 for w in wins.values() if w.buf is None)
+    room = _Room()
+    monkeypatch.setattr(player_mod._mem, "room", room)
 
     class Growing(_Runtime):
         def memory(self, cart=None):
             need = self.real.footprint(ws.cart)
-            n = freed()
-            return (need[0], need[1]) if n >= 2 else (n, n)
+            return (need[0], need[1]) if room.asked else (1, 1)
 
     ws.runtimes["wasm"] = Growing(rt)
     open_cart(ws, "Hello Wasm")
     assert ws.run.player.notice is None and ws.run.player.cart_error is None
-    assert [k for k, w in wins.items() if w.buf is None] == ["settings", "handbook"]
-    assert wins["files"].buf is not None
-    assert ws.launcher_layer._lib_cache is not None
-    ws.spine.exit_to_caller()
-    ws.home.open_desk()
-    assert all(w.buf is not None for w in wins.values())
+    need = rt.footprint(ws.cart)
+    assert room.asked == [(need[0], need[1])]
 
 
-def test_a_fit_that_never_passes_releases_everything_then_says_so(tmp_path):
+def test_a_fit_the_ledgers_drops_cannot_make_says_so(tmp_path, monkeypatch):
     _binding_or_skip()
-    ws, wins = _parked_desk(tmp_path)
+    from runtime import player as player_mod
+    ws = host_app.build_workstation(_store(tmp_path, _hello))
+    room = _Room()
+    monkeypatch.setattr(player_mod._mem, "room", room)
     ws.runtimes["wasm"] = _Runtime(ws.runtimes["wasm"], memory=(1, 1))
     open_cart(ws, "Hello Wasm")
     assert ws.run.player.notice is not None
-    assert all(w.buf is None for w in wins.values())
-    assert ws.launcher_layer._lib_cache is None
+    assert len(room.asked) == 1
 
 
 def test_the_notice_never_reads_as_a_fit():

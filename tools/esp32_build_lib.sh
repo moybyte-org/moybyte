@@ -1509,6 +1509,11 @@ moybyte_build_and_collect() {
   local bout="build-${BOARD}"
   moybyte_native_config_guard "${bout}"
   moybyte_frozen_guard "${bout}"
+  # ...and makemanifest writes frozen_content.c again when the C build's
+  # qstrs move, which the guard cannot see before the build: its qstr pool
+  # would otherwise declare one the C build now provides too.
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_frozen_qstrs.py" "${MPY_DIR}" || exit 1
   local port_make=(make -j"${BUILD_JOBS}" BOARD_DIR="${BOARD_DIR}"
     USER_C_MODULES="${SCRIPT_DIR}/native/micropython.cmake"
     FROZEN_MANIFEST="${MANIFEST}")

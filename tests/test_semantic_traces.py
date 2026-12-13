@@ -1489,8 +1489,8 @@ lay2 = small.new_layer(32, 16, owner="cart")
 console = cv.new_layer(32, 16)
 say("lent", rows("cart"), "console", h_(console._comp.buf_h))
 cv.reclaim_layers("cart")
-say("reclaim", rows("cart"), "pool", pool(), "live", int(lay._comp._b.live),
-    int(small._comp._b.live), int(lay2._comp._b.live))
+say("reclaim", rows("cart"), "pool", pool(), "live", int(lay.live),
+    int(small.live), int(lay2.live))
 again = cv.new_layer(64, 32, owner="cart")
 say("reuse", rows("cart"), int(again._comp._b.origin == mg.ORIGIN_POOL),
     "pool", pool())

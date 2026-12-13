@@ -270,6 +270,108 @@ def _ledger_caches_back():
         no_room[0] = None
 
 
+# The module globals that hold a console one per process, as a board holds
+# one: (module, what lets it go). Each keeps the last console a test built,
+# and with it every canvas row and ledger cache that console made, until a
+# later test's console replaces it; a worker that ran a dozen consoles' tests
+# held a dozen consoles' caches and filled the ledger's slots
+# (MOY_MEM_CACHES), after which every cache a test asked for was refused.
+def _strip_reset(m):
+    m.reset()                       # its own: the strip's layers, canvas and page
+
+
+def _code_ui_reset(m):
+    m._ws[0] = None
+
+
+def _editor_ui_reset(m):
+    m._host[0] = None
+
+
+def _storybook_reset(m):
+    m._LAYER[0] = None
+
+
+def _bar_engine_reset(m):
+    m._PAGE[0] = None
+
+
+def _carousel_reset(m):
+    m._PK[0] = m._PK[1] = None
+
+
+def _devices_reset(m):
+    m.console = m.grants = m.cart_of = None
+
+
+def _handbook_reset(m):
+    m.s._v["code"].ed.clip = None   # the console's clipboard, which `open` lends it
+
+
+def _music_reset(m):
+    m.STREAM.on_change = None       # the app's frame-owed callback, its layer bound
+
+
+def _editor_settings_reset(m):
+    m._put[0] = ()                  # the pickers' pictures, their renders the host's
+
+
+def _moycore_reset(m):
+    for h in list(m._RUNS):         # a Lua run the test left open, and its console
+        m._CUR[0] = h
+        m.close()
+
+
+_CONSOLE_GLOBALS = (("wm_strip", _strip_reset), ("code_ui", _code_ui_reset),
+                    ("editor_ui", _editor_ui_reset), ("storybook_app", _storybook_reset),
+                    ("bar_engine", _bar_engine_reset), ("home_carousel", _carousel_reset),
+                    ("devices", _devices_reset), ("handbook_app", _handbook_reset),
+                    ("music_app", _music_reset), ("editor_settings", _editor_settings_reset),
+                    ("moycore", _moycore_reset))
+
+# A host's ledger has no PSRAM to run short of: a cache it refuses for want
+# of a slot or a table entry is a console some test kept, never the headroom
+# rule, and the test that met it fails saying so.
+_LEAK_WHY = ("every cache slot is taken", "the block table is full")
+# A console is a web of cycles, so the caches of one a test let go stay
+# booked until the collector's oldest generation runs, which a file of
+# console tests outpaces: past this many live caches (a quarter of
+# MOY_MEM_CACHES) a test's teardown collects.
+_CACHES_COLLECT = 64
+
+
+@pytest.fixture(autouse=True)
+def _console_globals_back():
+    """After each test, the module globals that hold a console let it go
+    (`_CONSOLE_GLOBALS`), so its canvas rows and ledger caches go with the
+    test's references; and a test whose cache the ledger refused for a slot
+    or a table entry fails, naming the reason, instead of drawing without
+    it and failing downstream on what it did not draw."""
+    mm = sys.modules.get("moy_mem")
+    st = mm.stats() if mm is not None and hasattr(mm, "stats") else None
+    yield
+    for name, reset in _CONSOLE_GLOBALS:
+        m = sys.modules.get(name)
+        if m is not None:
+            try:
+                reset(m)
+            except AttributeError:      # a test's stand-in for the module
+                pass
+    mm = sys.modules.get("moy_mem")
+    if st is None and mm is not None and hasattr(mm, "stats"):
+        st = (0,) * 16
+    if st is not None:
+        now = mm.stats()
+        if now[14] > _CACHES_COLLECT:
+            import gc
+            gc.collect()
+        why = mm.why()
+        if now[9] > st[9] and any(w in why for w in _LEAK_WHY):
+            pytest.fail("the ledger refused %d cache(s) this test asked for: %s (%d caches "
+                        "live): a module global or fixture still holds an earlier "
+                        "test's console" % (now[9] - st[9], why, now[14]), pytrace=False)
+
+
 @pytest.fixture(autouse=True)
 def _theme_shape_back():
     """The toolkit's installed shape is one per process (native/moy_ui), as it
@@ -368,6 +470,8 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers", "first_run: the test's carts are asked before their first run "
         "(app_perms.asks_first), as a cart that arrived as files is")
+    config.addinivalue_line(   # here, not tests/glass/'s: a host test imports `glass`
+        "markers", "chaos: the board pass's chaos stage runs the check too (MOYBYTE_GLASS_CHAOS)")
 
 
 def pytest_runtest_setup(item):
@@ -381,8 +485,8 @@ def pytest_runtest_setup(item):
 
 # The canvas rows a test file may leave live, garbage collected, past those
 # live as it began: its last console's few stay reachable from the module
-# globals that name it (`devices.console`, `ui_draw.UI_TARGET`, an editor
-# module's `_host`); the glass has MOY_GLASS_ROWS (256). The rows an earlier
+# globals that name it and no teardown lets go (`ui_draw.UI_TARGET`; those
+# `_CONSOLE_GLOBALS` names are let go); the glass has MOY_GLASS_ROWS (256). The rows an earlier
 # file's console still holds, through a global this file never rebinds, are
 # that file's, so the count a file begins with is where it is measured from.
 CANVAS_ROWS_A_FILE_LEAVES = 64

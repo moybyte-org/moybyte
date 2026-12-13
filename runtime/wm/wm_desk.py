@@ -229,8 +229,7 @@ class _BackdropLayer(Layer):
         # touch shows none): it alone is painted again over the cache
         # (`_parts_again`) where the backdrop under it can be put back and no
         # gesture restores a union.
-        mark = (wm.focus_key is None and not _ui_draw.on_bar()
-                and _ui_draw.input_kind() != "touch" and not self.ws.sysmenu.open)
+        mark = self._mark_now()
         if mark != self._mark:
             self._mark = mark
             self._fed += 1
@@ -364,6 +363,29 @@ class _BackdropLayer(Layer):
             self.wm._desk_count += 1
             self._sig_gen = self.wm._desk_count
         return self._sig_gen
+
+    def _mark_now(self):
+        """Whether the column shows its focus mark: the keys are the desk's
+        (no window's, not the bar's, not the system menu's) and not touch's."""
+        return (self.wm.focus_key is None and not _ui_draw.on_bar()
+                and _ui_draw.input_kind() != "touch" and not self.ws.sysmenu.open)
+
+    def mark_moved(self):
+        """Whether the column's focus mark, as last drawn, is not the one
+        it shows now (a menu took the keys from the desk or gave them back)."""
+        return self._mark != self._mark_now()
+
+    def mark_again(self):
+        """A popover ride frame's owed column (`WindowedWM._pop_marks`):
+        drawn as it shows now, its mark come or gone, onto this buffer and
+        into the cache. Where the backdrop under it cannot be put back, the
+        frame after repaints whole."""
+        self._mark = self._mark_now()
+        self._fed += 1
+        if self.wm._backdrop is None or self.ws.wallpaper.restore_key(False) is None:
+            self.ws.mark_dirty()
+            return
+        self._parts_again(True)
 
     def _parts_again(self, col):
         """The parts of the desk that moved, painted again over the cached
@@ -703,6 +725,7 @@ class _BackdropLayer(Layer):
             t[1] = was[1]
             t[2] = was[2]
             t[3] = was[3]
+            was[0] = was[1] = None          # (the outer context and canvas are not kept)
         self._popped = host.popped(self._pop)
         if host.moving:
             self._fed += 1                  # (it moves on: the next frame draws it again)

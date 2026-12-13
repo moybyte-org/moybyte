@@ -2794,7 +2794,9 @@ class DeviceCanvas:
     def __enter__(self):
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, kind, exc, tb):
+        # three named arguments, not `*exc`: a tuple made per block is a
+        # frame's garbage (tests/test_frame_alloc.py)
         self.unhold()
 
     def keep(self, order):
