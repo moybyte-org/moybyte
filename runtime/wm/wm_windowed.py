@@ -338,6 +338,9 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # as the popover found it.
         self._mark_owed = 0
         self._mark_kept = False
+        # ...and with no window focused, the desk's column, which holds the
+        # mark (`_pop_marks`, `_BackdropLayer.mark_again`).
+        self._desk_mark_owed = 0
         # The bar's status icons, one marked open while the control center or
         # the Wi-Fi panel hangs from it (`BarLayer.tile_on` 8 and up): owed to
         # every buffer as they now draw when the mark comes, goes or moves
