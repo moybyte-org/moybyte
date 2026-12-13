@@ -1,5 +1,6 @@
 # Map (grep -n a name to jump there):
 #   -- WASI commands in the shell     wasi_commands_run
+#   -- the shortfall posted off the VM's task  a_posted_shortfall_is_served_on_the_vms_task
 #   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_runs_in_place
 #   -- an unsigned module's admission  wasm_unsigned_cart_follows_its_consent
 #   -- a cart too big for the board   wasm_too_big_cart_opens_the_notice
@@ -282,6 +283,138 @@ def wasi_commands_run(board, board_dir):
     if not rust:
         pytest.skip("no rustc with the wasm32-wasip1 target for the Rust hello")
     runs("wasi.hello/hello on glass", (0, ["hello from rust, 3 args", "on", "glass"]))
+
+# -- the shortfall posted off the VM's task (native/moy_kernel/moy_mem.h) -------
+
+# moy_mem.stats() fields: free, reserved, the caches' bytes, drops, posts
+_ST = "(lambda s: (s[0], s[17], s[15], s[10], s[16]))(__import__('moy_mem').stats())"
+
+
+def _post_answer(board, timeout=20.0):
+    """moy_wasm.post_probe()'s answer, (posted, waited_ms, why), waited for."""
+    end = time.time() + timeout
+    while time.time() < end:
+        got = board.pyval("__import__('moy_wasm').post_probe()", strict=True)
+        if got is not None:
+            return got
+        board.drain(0.2)
+    raise AssertionError("the post probe had no answer in %d s: its shortfall hangs (%s)"
+                         % (timeout, _where(board)))
+
+
+def _post_from_a_thread(board, total, hold_ms=0):
+    """A shortfall of `total` bytes posted from a thread of moy_wasm's own
+    (moy_wasm.post_probe): (posted, waited_ms, why), the stats before, after."""
+    st0 = board.pyval(_ST, strict=True)
+    board.pyval("__import__('moy_wasm').post_probe(%d, 0, %d)" % (total, hold_ms), strict=True)
+    got = _post_answer(board, timeout=hold_ms / 1000.0 + 20.0)
+    return got, st0, board.pyval(_ST, strict=True)
+
+
+_FILL = """
+import moy_alloc, moy_mem
+for h in (512, 448, 384):
+    ws._pp_lay = ws.bound_sys_canvas.new_cache(1024, h, moy_mem.STAMP)
+    if ws._pp_lay.live:
+        break
+ws._pp_fill = []
+try:
+    while moy_mem.stats()[0] > %d:
+        ws._pp_fill.append(moy_alloc.alloc(16 * 1024))
+except MemoryError:
+    pass
+ws._pp_filled = (moy_mem.stats()[0], ws._pp_lay.live, len(ws._pp_fill))
+"""
+
+_UNFILL = """
+for v in ws._pp_fill:
+    __import__('moy_alloc').free(v)
+ws._pp_fill = ws._pp_lay = None
+"""
+
+
+def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
+    """THE SHORTFALL (native/moy_kernel/moy_mem.h): a take off the VM's task
+    that PSRAM cannot give posts its shortfall to the VM's task, which drops
+    caches for it, and the asker goes on.
+
+    From a thread of moy_wasm's own (moy_wasm.post_probe), with the desk
+    idle: a shortfall a cache's drop makes is served (posts and drops rise,
+    the post answers True); one the caches left cannot make is answered
+    False at once, nothing dropped. With the VM's task blocked in a stuck
+    compiled cart's frame, a post from a thread that is not that cart's is
+    refused at once (the kernel's poster's -2): the VM's task cannot run it,
+    and waiting would hang both. Then a WASI command's memory.grow with PSRAM
+    filled to its last 128 KB beside a cache of 768 KB to 1 MB (what the
+    reserve leaves a cache): the grow runs short on
+    the command's own thread, its shortfall is served on the VM's task, and
+    the grow succeeds."""
+    import tempfile
+    from tools import wasm_cart
+    wasm_signing_key()
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    out = os.path.join(tempfile.mkdtemp(prefix="moy_post_"), "wasi_probe.moy")
+    wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / "wasi_probe.moy"), out, chips=())
+    _push_folder(board, board_dir, out, root + "/wasi_probe.moy")
+    board.pyval(RESCAN, timeout=60)
+
+    # served: a cache the drops make it from
+    board.pyexec("ws._pp_lay = ws.bound_sys_canvas.new_cache(512, 512, "
+                 "__import__('moy_mem').STAMP)", strict=True)
+    try:
+        assert board.pyval("ws._pp_lay.live", strict=True), "the probe's cache was refused"
+        free, keep = board.pyval(_ST, strict=True)[:2]
+        (posted, _ms, why), st0, st1 = _post_from_a_thread(board, free - keep + 64 * 1024)
+        assert posted, "a shortfall the caches make was refused: %s" % why
+        assert st1[4] == st0[4] + 1 and st1[3] > st0[3], (st0, st1)
+        print("\nPOST served: stats %r -> %r" % (st0, st1))
+
+        # refused once: more than every cache holds
+        free, keep, caches = board.pyval(_ST, strict=True)[:3]
+        (posted, ms, why), st0, st1 = _post_from_a_thread(board, free + caches + (1 << 20))
+        assert not posted and "the caches left cannot make the rest" in why, why
+        assert st1[4] == st0[4] + 1 and st1[3] == st0[3], (st0, st1)
+    finally:
+        board.pyexec("ws._pp_lay = None", strict=True)
+
+    # the VM's task blocked in another session's call: refused, not waited on
+    title = STUCK["wasm"][0]
+    board.pyval("__import__('moy_play').watch(%d)" % STUCK_BUDGET_MS, strict=True)
+    try:
+        st0 = board.pyval(_ST, strict=True)
+        board.pyval("__import__('moy_wasm').post_probe(%d, 0, 500)" % (st0[0] + st0[2] + (1 << 20)),
+                    strict=True)
+        line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
+        assert line is not None and "no cart match" not in line, line
+        try:
+            posted, ms, why = _post_answer(board, timeout=30.0)
+            st1 = board.pyval(_ST, strict=True)
+        finally:
+            board.leave_cart()
+    finally:
+        board.pyval("__import__('moy_play').watch(0)", strict=True)
+    assert not posted and "no VM's task took the shortfall" in why, (posted, ms, why)
+    assert ms >= 500 and st1[4] == st0[4], (ms, st0, st1)
+    print("POST refused while the VM waits on %s: after %d ms" % (title, ms))
+
+    # a compiled run's memory.grow, short off the VM's task
+    n0 = len(board.lines)
+    board._write_line("sh wasi.probe/probe grow 4 3000")
+    time.sleep(1.0)
+    st0 = board.pyval(_ST, strict=True)
+    try:
+        board.pyexec(_FILL % (128 * 1024), strict=True, timeout=60)
+        filled = board.pyval("ws._pp_filled", strict=True)
+        assert filled[1], "the cache was refused (%r)" % (filled,)
+        assert _said_since(board, n0, "SH end ", 40), board.lines[n0:]
+    finally:
+        board.pyexec(_UNFILL, strict=True)
+    st1 = board.pyval(_ST, strict=True)
+    said = [l for l in board.lines[n0:] if l.startswith("SH ")]
+    assert "SH grew 4 pages, last byte 7" in said and "SH end 0" in said, said
+    assert st1[4] > st0[4] and st1[3] > st0[3], (filled, st0, st1)
+    print("POST grow: filled %r, stats %r -> %r" % (filled, st0, st1))
+
 
 # -- native (ELF) commands in the shell (native/moy_elf/README.md) -------------------
 
@@ -2477,6 +2610,11 @@ def test_a_doom_sized_file_is_skipped_when_current_and_sent_when_not(board):
 @needs("console", "wasm")
 def test_wasi_commands_run_in_the_shell(board):
     wasi_commands_run(board, glass.BOARD_DIR)
+
+
+@needs("console", "wasm")
+def test_a_posted_shortfall_is_served_on_the_vms_task(board, stuck_carts):
+    a_posted_shortfall_is_served_on_the_vms_task(board, glass.BOARD_DIR)
 
 
 @needs("console", "elf")

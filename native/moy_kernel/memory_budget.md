@@ -374,6 +374,15 @@ A mechanism promoted into one body needs a test, or it rots.
   given back; a take on another task drops nothing and posts its shortfall;
   no drop runs under the lock, and a drop function allocates nothing; a
   refusal's text names the row, the bytes and the fix.
+- `test_a_posted_shortfall_is_served_on_the_vms_task`
+  (`tests/glass/test_compiled.py`) takes the shortfall's cross-task path on
+  glass through `moy_wasm.post_probe`, a thread of moy_wasm's own: a
+  shortfall a cache's drop makes is served on the VM's task, one the caches
+  cannot make is refused at once, and one posted while the VM's task is
+  blocked in a stuck compiled cart's frame is refused (the -2) rather than
+  waited on; then a WASI command's `memory.grow`, with PSRAM filled to its
+  last 128 KB beside a cache, runs short on its own thread and succeeds once
+  the VM's task dropped the cache.
 - **The chaos lever** (`moy_mem.chaos`): one mode drops every unheld cache
   at each growth and take, the other refuses every cache. The pixel goldens
   and the journey (`tests/test_first_ten_minutes.py`) run under both. On

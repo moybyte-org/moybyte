@@ -2430,7 +2430,80 @@ static const mp_rom_obj_tuple_t mod_stack_obj = {
     { MP_ROM_INT(MOY_WASM_STACK_BYTES), MOY_WASM_STACK_PSRAM ? MP_ROM_TRUE : MP_ROM_FALSE }
 };
 
+// post_probe(total, block, hold_ms) starts THE SHORTFALL's test lever
+// (native/moy_kernel/moy_mem.h); post_probe() -> None while it waits, else
+// (posted, waited_ms, why). A thread of its own waits, up to 15 s, until the
+// VM's task has been blocked in one session's call for `hold_ms` (a stuck
+// cart's frame), then asks moy_mem_post(total, block) from there: the case
+// nothing but that session's own thread can reach, which the kernel's
+// poster refuses (moy_wasm_on_vm's -2). With no session's call to wait for
+// (hold_ms 0) it asks at once, through moy_vmq's hop.
+#define PROBE_WAIT_US 15000000
+static struct {
+    volatile int state;             // 0 none, 1 waiting, 2 answered
+    bool posted;
+    uint32_t waited_ms, hold_ms;
+    size_t total, block;
+    char why[200];
+} g_probe;
+
+static void *probe_thread(void *arg)
+{
+    (void)arg;
+    int64_t t0 = moy_now_us(), since = 0;
+    sess_t *held = NULL;
+    while (g_probe.hold_ms != 0 && moy_now_us() - t0 < PROBE_WAIT_US) {
+        sess_t *w = NULL;
+        for (sess_t *s = g_sessions; s != NULL; s = s->next) {
+            w = s->live && s->waiting ? s : w;
+        }
+        if (w == NULL || w != held) {
+            held = w;
+            since = moy_now_us();
+        } else if (moy_now_us() - since >= (int64_t)g_probe.hold_ms * 1000) {
+            break;
+        }
+        vTaskDelay(1);
+    }
+    g_probe.waited_ms = (uint32_t)((moy_now_us() - t0) / 1000);
+    g_probe.posted = moy_mem_post(g_probe.total, g_probe.block);
+    snprintf(g_probe.why, sizeof g_probe.why, "%s", g_probe.posted ? "" : moy_mem_why());
+    __atomic_store_n(&g_probe.state, 2, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+static mp_obj_t mod_post_probe(size_t n_args, const mp_obj_t *a)
+{
+    if (n_args == 0) {
+        int st = __atomic_load_n(&g_probe.state, __ATOMIC_ACQUIRE);
+        if (st != 2) {
+            return mp_const_none;
+        }
+        mp_obj_t t[3] = { mp_obj_new_bool(g_probe.posted), INT(g_probe.waited_ms),
+                          mp_obj_new_str(g_probe.why, strlen(g_probe.why)) };
+        return mp_obj_new_tuple(3, t);
+    }
+    if (n_args != 3 || g_probe.state == 1) {
+        mp_raise_ValueError(MP_ERROR_TEXT("moy_wasm.post_probe(total, block, hold_ms) once "
+                                          "the last one answered; post_probe() reads it"));
+    }
+    g_probe.total = (size_t)mp_obj_get_int(a[0]);
+    g_probe.block = (size_t)mp_obj_get_int(a[1]);
+    g_probe.hold_ms = (uint32_t)mp_obj_get_int(a[2]);
+    g_probe.state = 1;
+    pthread_t tid;
+    if (moy_wasm_spawn(&tid, probe_thread, NULL, 4096, false, MOY_WASM_SVC_CORE,
+                       MOY_WASM_SVC_PRIO) != 0) {
+        g_probe.state = 0;
+        mp_raise_OSError(MP_ENOMEM);
+    }
+    pthread_detach(tid);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_post_probe_obj, 0, 3, mod_post_probe);
+
 static const mp_rom_map_elem_t moy_wasm_globals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_post_probe), MP_ROM_PTR(&mod_post_probe_obj) },
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_wasm) },
     { MP_ROM_QSTR(MP_QSTR_start), MP_ROM_PTR(&mod_start_obj) },
     { MP_ROM_QSTR(MP_QSTR_done), MP_ROM_PTR(&mod_done_obj) },
