@@ -525,3 +525,61 @@ class Settings:
     def dump(self):
         return "{" + ", ".join(json.dumps(k) + ": " + self._text[k]
                                for k in self._keys) + "}"
+
+
+class Prefs:
+    """The apps' prefs (moy_settings.h's THE APPS' PREFS): a Settings a
+    namespace, made at its first ask, each one's write landing through
+    `save(ns)`."""
+
+    def __init__(self, save=None):
+        self._save = save
+        self._ns = {}
+        self._base = {}
+
+    def rows(self, ns, make=True):
+        if not isinstance(ns, str) or not 0 < len(ns.encode()) <= 63:
+            raise ValueError("a prefs namespace is 1 to 63 bytes")
+        s = self._ns.get(ns)
+        if s is None and make:
+            s = self._ns[ns] = Settings(
+                lambda _text: False if self._save is None else self._save(ns))
+        return s
+
+    def names(self):
+        return [ns for ns, s in self._ns.items() if s.keys()]
+
+    @staticmethod
+    def _file_rows(text):
+        rows = {}
+        for line in text.splitlines():
+            k, eq, v = line.partition("=")
+            k, v = k.strip(), v.strip()
+            if eq and k and not k.startswith("#"):
+                rows[k] = v
+        return rows
+
+    def agree(self, ns, text):
+        self.rows(ns)
+        self._base[ns] = self._file_rows(text)
+        return True
+
+    def merge(self, ns, text):
+        s = self.rows(ns)
+        got = self._file_rows(text)
+        base = self._base.get(ns)
+        for k, v in got.items():
+            if base is None or base.get(k) != v:
+                s.set_text(k, v, False)
+        for k in s.keys() if base is not None else ():
+            if k in base and k not in got:
+                s.delete(k, False)
+        self._base[ns] = got
+        s._dirty += 1
+        return True
+
+    def flush(self):
+        clean = True
+        for s in self._ns.values():
+            clean = s.flush() and clean
+        return clean

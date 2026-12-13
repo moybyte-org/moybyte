@@ -1,10 +1,10 @@
 // moy_app's MicroPython binding: the app ABI's C rows (moy_app.h) as role
 // objects over a grant, the grant policy, and the state they read.
 //
-//   App(settings)        a console's own state, prefs written into `settings`
-//                        (a moy_spine.Settings; None: prefs answer ABSENT)
-//   kernel(fresh)        a view of the kernel's (moy_app_kernel), whose rows
-//                        are the kernel's settings; `fresh` ends RUN grants
+//   App(prefs)           a console's own state, prefs written into `prefs`
+//                        (a moy_spine.Prefs; None: prefs answer ABSENT)
+//   kernel(fresh)        a view of the kernel's (moy_app_kernel), whose prefs
+//                        are the kernel's apps' prefs; `fresh` ends RUN grants
 //   app.grant(id, roles, kind=None, ns=None, run=False) -> handle
 //   app.regrant(id, roles, svc, kind=None) -> rows   every RUN row of `id` recomputed
 //   app.end(h), app.count(), app.damage_take(), app.damage_drop(), app.counts()
@@ -71,10 +71,10 @@
 #include "moy_app_wasm.h"
 #include "moy_crypto.h"
 
-// native/moy_spine's binding: the allocator kernel state takes, the C rows a
-// Settings holds, and what its saver raised.
+// native/moy_spine's binding: the allocator kernel state takes, the C table a
+// Prefs holds, and what its saver raised.
 const moy_htab_mem_t *moy_spine_mem(void);
-moy_settings_t *moy_spine_settings_of(mp_obj_t o);
+moy_prefs_t *moy_spine_prefs_of(mp_obj_t o);
 void moy_spine_settings_raise(void);
 
 // -- errors -------------------------------------------------------------------------
@@ -119,7 +119,7 @@ static mp_obj_t json_call(qstr name, mp_obj_t arg) {
 typedef struct {
     mp_obj_base_t base;
     moy_appabi_t *a;
-    mp_obj_t rows;          // the Settings prefs write into, kept alive
+    mp_obj_t rows;          // the Prefs the prefs role writes into, kept alive
     mp_obj_t pointer;       // the Pointer the rows are bound to, kept alive
     mp_obj_t servers;       // {role: the console's server for its other rows}
     mp_obj_t served;        // {role: {verb: calls}}: those rows' counters
@@ -159,11 +159,11 @@ static void app_init(app_obj_t *o) {
 static mp_obj_t app_make_new(const mp_obj_type_t *type, size_t n_args,
                              size_t n_kw, const mp_obj_t *args) {
     mp_arg_check_num(n_args, n_kw, 1, 1, false);
-    moy_settings_t *rows = NULL;
+    moy_prefs_t *rows = NULL;
     if (args[0] != mp_const_none) {
-        rows = moy_spine_settings_of(args[0]);
+        rows = moy_spine_prefs_of(args[0]);
         if (rows == NULL) {
-            mp_raise_TypeError(MP_ERROR_TEXT("prefs are a moy_spine.Settings"));
+            mp_raise_TypeError(MP_ERROR_TEXT("prefs are a moy_spine.Prefs"));
         }
     }
     app_obj_t *o = mp_obj_malloc_with_finaliser(app_obj_t, type);

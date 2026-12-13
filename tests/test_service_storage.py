@@ -145,7 +145,7 @@ def test_a_service_writes_a_file_and_a_pref_that_its_app_reads(ws, tier):
     assert app["prefs"].get("seen") == 3
     # the app writes, the service reads: one store, one namespace
     app["prefs"].set("from_app", "hi")
-    assert ws.system.get(APP + "_from_app") == "hi"
+    assert ws.app_prefs.rows(APP).get("from_app") == "hi"
 
 
 def test_the_service_holds_a_grant_of_its_own(ws, tier):

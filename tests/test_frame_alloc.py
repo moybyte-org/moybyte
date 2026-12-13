@@ -1174,7 +1174,7 @@ def achievements(loop, info):
     import moy_loop
     from gc import mem_alloc
     ws = loop.ws
-    earned = ws.system.get(ws.ach.key, None)
+    earned = ws.ach.rows().get(ws.ach.key, None)
     ws.ach.seed({"first_open": 20261012, "first_run": 0, "konami": 0})
     ws.open_settings()
     # the rows page swiped, its pictures met once: what each frame of a drag
@@ -1219,7 +1219,7 @@ def achievements(loop, info):
         gc.enable()
         moy_loop.swipe(W // 2, H * 3 // 4, W // 2, H // 4, 25)
     ws.exit_settings()
-    ws.system.set(ws.ach.key, earned if earned is not None else {})
+    ws.ach.rows().set(ws.ach.key, earned if earned is not None else {})
     for _ in range(30):
         loop.step()
 

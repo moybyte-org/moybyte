@@ -210,7 +210,9 @@ def test_every_store_touch_runs_inside_one_sd_session(tmp_path):
     ws.with_sd = counting
     ws.system.set("k", 1)
     ws.prefs.load()
-    assert len(sessions) == 2
+    assert len(sessions) == 3           # the write; the settings' read, the apps' prefs'
+    ws.app_prefs.rows("demo").set("k", 1)
+    assert len(sessions) == 4
 
 
 def test_a_stepped_save_is_two_sessions_and_yields_to_a_newer_write(tmp_path):

@@ -2,7 +2,7 @@
 the page (native/moy_net/moy_svc_prefs.c, #256; moy_live.c's 'P').
 
 The two ends are the one C file built twice, each loaded as its own library
-with its own settings store (tests/svc_prefs/rows_twin.c), and the test
+with its own apps' prefs (tests/svc_prefs/rows_twin.c), and the test
 carries each end's 'P' plaintexts to the other as the live socket would.
 What it holds: a row the service writes reaches the window's rows, in
 pieces a frame holds when it is long; a row the window writes reaches the

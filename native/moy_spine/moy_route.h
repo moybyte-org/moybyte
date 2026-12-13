@@ -144,8 +144,9 @@ int moy_returns_take_back(moy_returns_t *r, moy_kind_t *out);
 
 // -- the kernel's own tables --------------------------------------------------
 
-// The console's registry, back-stack, return records and settings rows
-// (system/settings, moy_settings.h) as kernel
+// The console's registry, back-stack, return records, settings rows
+// (system/settings, moy_settings.h) and apps' prefs (moy_settings.h's THE
+// APPS' PREFS) as kernel
 // singletons (docs/history/kernel_cartpath_2026-10.md §5.4): made once, from `mem`, at
 // the first call that passes one, and never freed, so a VM stop's sweep leaves
 // them and a return start reads them. The VM's objects are views of these
@@ -156,6 +157,7 @@ typedef struct {
     moy_back_t *back;
     moy_returns_t *returns;
     moy_settings_t *settings;
+    moy_prefs_t *prefs;
 } moy_spine_kernel_t;
 
 const moy_spine_kernel_t *moy_spine_kernel(const moy_htab_mem_t *mem);

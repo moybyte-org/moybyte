@@ -1,0 +1,7 @@
+brightness = 7
+local.my_game_best = 12
+moybyte.achievements_badges = {"system": {"name": "Moybyte", "found": {"first_open": [20261115, "First steps", "star", "Open a cart"]}}}
+moybyte.bench_speed = 2.5
+paint_doc = "sun"
+paint_doc_kind = "drawings"
+theme = "blocks"

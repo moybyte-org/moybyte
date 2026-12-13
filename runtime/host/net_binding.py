@@ -118,6 +118,7 @@ _SIGS = (
     ("moy_web_stamp_text", [], _P),
     ("moy_net_free", [ctypes.c_void_p], None),
     ("moy_net_host_stamp", [_P], None),
+    ("moy_net_host_serve_prefs", [_P], None),
     ("moy_page_name", [ctypes.c_void_p, ctypes.c_void_p], None),
     ("moy_net_host_loader", [ctypes.c_char_p, _Z, _I], _I),
     ("moy_page_forget", [], None),
@@ -956,6 +957,13 @@ def _c6_record():
             ctypes.c_int.in_dll(d, "moy_net_host_c6_ended").value,
             ctypes.c_int.in_dll(d, "moy_net_host_c6_active").value,
             ctypes.c_int.in_dll(d, "moy_net_host_c6_writes").value)
+
+def serve_prefs(folder):
+    """Name app folder `folder` (None: none) as the one whose service keeps
+    its prefs, as a Zero's live socket serving its app does
+    (moy_sync_apply.c's moy_prefs_service_owns)."""
+    _lib().moy_net_host_serve_prefs(None if folder is None else folder.encode())
+
 
 def _bake(blobs, stamp="0 0 none", carts=None):
     """Name the page {served name: bytes} the way an image names one, and

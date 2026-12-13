@@ -426,7 +426,7 @@ def _open_achievements(ws):
     game's goal under way."""
     from test_shell_goldens import GOLDEN_BADGES
     ws.ach.seed(dict(GOLDEN_BADGES))
-    ws.system.set(ws.ach.key, dict(ws.system.get(ws.ach.key), **{
+    ws.ach.rows().set(ws.ach.key, dict(ws.ach.rows().get(ws.ach.key), **{
         "moybyte.harpoon_pop": {"name": "Harpoon Pop", "value": {"high_tide": 3},
                                 "found": {"first_clear": [20261020, "Bubble Buster", "star",
                                                           "Clear level 1"]}}}))

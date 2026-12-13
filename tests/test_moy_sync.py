@@ -886,8 +886,9 @@ def test_the_system_root_is_the_carts_folders_parent():
 def test_the_system_files_are_the_stores_own_names():
     """The list names moy_carts' sibling stores, so a renamed store cannot
     leave the browser keeping a file nothing writes."""
-    from runtime import moy_carts
-    assert moy_sync.SYSTEM_FILES == (moy_carts.SETTINGS_NAME, moy_carts.SHARED_SHEET_NAME)
+    from runtime import moy_carts, moy_seed
+    assert moy_sync.SYSTEM_FILES == (moy_carts.SETTINGS_NAME, moy_carts.SHARED_SHEET_NAME,
+                                     moy_seed.STORE_VER_NAME)
     assert moy_carts.WIFI_STORE_NAME not in moy_sync.SYSTEM_FILES
 
 

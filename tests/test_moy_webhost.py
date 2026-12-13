@@ -1230,6 +1230,34 @@ def test_sync_routes_an_apps_batch_into_the_apps_root(tmp_path):
     assert not (apps / "tetris").exists()
 
 
+def test_a_served_apps_prefs_file_from_the_page_never_reaches_the_boards_disk(tmp_path):
+    """An app whose service runs on the board keeps its prefs in the
+    service's store, whose rows cross key by key as 'P': the page's file of
+    them is taken and dropped, written, published or deleted, so a reboot
+    never starts the service on the page's copy. Another app's lands."""
+    from runtime import net_binding
+    root = _store(tmp_path)
+    apps = _apps(tmp_path)
+    (apps / "moymesh").mkdir()
+    (apps / "moymesh" / "%prefs").write_bytes(b"log = [1]\n")
+    h = wh.WebHost(str(root))
+    net_binding.serve_prefs("moymesh")
+    try:
+        page = base64.b64encode(b"log = [0]\n").decode()
+        r = h.handle_http("POST", "/sync", _batch(
+            {"p": "moymesh/%prefs", "b": page}, {"p": "pong/%prefs", "b": page},
+            root="apps"))
+        assert json.loads(r.split(b"\r\n\r\n", 1)[1]) == {"ok": 2, "err": []}
+        assert (apps / "moymesh" / "%prefs").read_bytes() == b"log = [1]\n"
+        assert (apps / "pong" / "%prefs").read_bytes() == b"log = [0]\n"
+        r = h.handle_http("POST", "/sync", _batch({"p": "moymesh/%prefs", "d": 1},
+                                                  root="apps"))
+        assert json.loads(r.split(b"\r\n\r\n", 1)[1])["ok"] == 1
+        assert (apps / "moymesh" / "%prefs").read_bytes() == b"log = [1]\n"
+    finally:
+        net_binding.serve_prefs(None)
+
+
 def test_sync_refuses_an_apps_op_that_is_not_one_apps_bytes(tmp_path):
     """Text, a staged name, a path deeper than an app's flat folder and a
     whole-folder delete of anything but one app are each refused."""

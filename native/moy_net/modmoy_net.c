@@ -19,6 +19,8 @@
 #include "moy_seal.h"
 #include "moy_ota.h"
 #include "moy_page.h"
+#include "moy_files.h"
+#include "moy_fs.h"
 #include "moy_route.h"
 
 #pragma weak moy_c6_version
@@ -239,6 +241,54 @@ static mp_obj_t mod_wifi_remember(mp_obj_t ok, mp_obj_t password,
     return mp_obj_new_bool(moy_wifi_remember(mp_obj_is_true(ok), p, pn, s, sn));
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(mod_wifi_remember_obj, mod_wifi_remember);
+
+// An app's prefs file between this board and the page it serves (moy_docs.py's
+// PREFS_NAME, in app folder `id`, `n` bytes): the kernel's store of the app's
+// prefs (moy_settings.h's THE APPS' PREFS) takes it by THE MERGE. Served to
+// the page (moy_webhost.c's pull), it is the base the page's next file is
+// merged against; landed from the page (moy_sync_apply.c), it is merged, and
+// the console's next frame writes the merge over the file (its prefs flush).
+// An app the live socket serves keeps its store, its service's, whose rows
+// cross key by key as 'P' (moy_svc_prefs.c).
+int moy_live_svc_serves(const char *app, size_t n);
+#pragma weak moy_live_svc_serves
+
+static moy_prefs_t *prefs_for(const char *id, size_t n, uint8_t *ns, int *nn) {
+    const moy_spine_kernel_t *k = moy_spine_kernel(NULL);
+    *nn = k != NULL ? moy_files_path_of(id, n, ns, MOY_PREFS_NS_MAX) : -1;
+    if (*nn <= 0 || (moy_live_svc_serves != NULL
+                     && moy_live_svc_serves((const char *)ns, (size_t)*nn))) {
+        return NULL;
+    }
+    return k->prefs;
+}
+
+void moy_prefs_served(const char *id, size_t n, const char *path) {
+    uint8_t ns[MOY_PREFS_NS_MAX];
+    int nn;
+    moy_prefs_t *p = prefs_for(id, n, ns, &nn);
+    moy_buf_t b = { 0 };
+    if (p != NULL && moy_fs_read_file(path, 256u * 1024u, &b) == 0) {
+        moy_prefs_agree(p, (const char *)ns, (size_t)nn, (const char *)b.p, b.n);
+    }
+    moy_buf_free(&b);
+}
+
+int moy_prefs_service_owns(const char *id, size_t n) {
+    uint8_t ns[MOY_PREFS_NS_MAX];
+    int nn = moy_files_path_of(id, n, ns, sizeof(ns));
+    return nn > 0 && moy_live_svc_serves != NULL
+           && moy_live_svc_serves((const char *)ns, (size_t)nn);
+}
+
+void moy_prefs_landed(const char *id, size_t n, const char *text, size_t len) {
+    uint8_t ns[MOY_PREFS_NS_MAX];
+    int nn;
+    moy_prefs_t *p = prefs_for(id, n, ns, &nn);
+    if (p != NULL) {
+        moy_prefs_merge(p, (const char *)ns, (size_t)nn, text, len);
+    }
+}
 
 #endif // MOY_NET_SERVE
 
@@ -473,7 +523,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mod_live_mine_obj, mod_live_mine);
 #define LIVE_SERVE 1
 static mp_obj_t mod_live_serve(mp_obj_t app, mp_obj_t on) {
     const moy_spine_kernel_t *k = moy_spine_kernel(NULL);
-    moy_svc_prefs_rows(k != NULL ? k->settings : NULL);
+    moy_svc_prefs_rows(k != NULL ? k->prefs : NULL);
     if (mp_obj_is_true(on)) {
         moy_svc_prefs_make();
     }
@@ -598,14 +648,14 @@ static mp_obj_t mod_live_msgs(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_live_msgs_obj, mod_live_msgs);
 
-// live_budget(rows) -> (kib, free_kib) | None: the board's budget for its
+// live_budget(prefs) -> (kib, free_kib) | None: the board's budget for its
 // apps' services, as its 'H' said, None where it names none (moy_svc_web.c).
-// `rows` is the console's Settings (moy_spine), whose rows are the page's
-// end of the served apps' prefs (moy_svc_prefs.c).
-moy_settings_t *moy_spine_settings_of(mp_obj_t o);
+// `prefs` is the console's apps' prefs (moy_spine's Prefs), whose stores are
+// the page's end of the served apps' prefs (moy_svc_prefs.c).
+moy_prefs_t *moy_spine_prefs_of(mp_obj_t o);
 
-static mp_obj_t mod_live_budget(mp_obj_t rows) {
-    moy_svc_prefs_rows(moy_spine_settings_of(rows));
+static mp_obj_t mod_live_budget(mp_obj_t prefs) {
+    moy_svc_prefs_rows(moy_spine_prefs_of(prefs));
     uint32_t kib, free_kib;
     if (!moy_svc_web_budget(&kib, &free_kib)) {
         return mp_const_none;

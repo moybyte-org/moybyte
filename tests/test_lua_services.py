@@ -678,7 +678,7 @@ import moy_log as L
 import moybyte
 from status_items import ITEMS
 
-app = moy_app.App(moy_spine.Settings(lambda b: None))
+app = moy_app.App(moy_spine.Prefs(lambda ns: None))
 
 
 def panel(pid, *args):

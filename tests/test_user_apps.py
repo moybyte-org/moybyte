@@ -283,7 +283,7 @@ def test_the_demo_app_saves_a_document_the_rest_of_the_console_can_read(tmp_path
     again = ns["open_editor"](names[0])
     assert again.text() == "HELLO\nWORLD"
     # ...and its own prefs slot remembers it, namespaced under the app id.
-    assert ws.system.get("moybyte.notes_last") == names[0]
+    assert ws.app_prefs.rows("moybyte.notes").get("last") == names[0]
 
 
 def test_the_demo_apps_prefs_cannot_see_the_shells_own_settings(tmp_path):
@@ -292,10 +292,10 @@ def test_the_demo_apps_prefs_cannot_see_the_shells_own_settings(tmp_path):
     _frames(ws)
     prefs = ws.run.player.ns["prefs"]
     ws.system.set("theme", "night")
-    assert prefs.get("theme") is None       # reads moybyte.notes_theme, not theme
+    assert prefs.get("theme") is None       # reads its own store's theme, not the setting
     prefs.set("theme", "hacked")
-    assert ws.system.get("theme") == "night"    # ...and writes moybyte.notes_theme
-    assert ws.system.get("moybyte.notes_theme") == "hacked"
+    assert ws.system.get("theme") == "night"    # ...and writes its own
+    assert ws.app_prefs.rows("moybyte.notes").get("theme") == "hacked"
 
 
 def test_a_user_app_is_always_exitable_through_the_hosts_bar(tmp_path):

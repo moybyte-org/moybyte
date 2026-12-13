@@ -611,7 +611,7 @@ def _open_mesh(tmp_path, tweak=None, name=None, node=None, paired=False):
     if name is not None:
         ws.system.set("name", name)
     if node is not None:
-        ws.system.set("moymesh_node", node)
+        ws.app_prefs.rows("moymesh").set("node", node)
     if paired:
         from runtime import app_keys
         app_keys.make(ws.carts_root, "moymesh", "node")

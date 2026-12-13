@@ -4,9 +4,11 @@ on every tier, CPython included (runtime/host/moy_store_binding.py).
   * no module under runtime/carts defines a body for a function the C store
     exports: a def named after one of its rows (or the name runtime/carts'
     store modules call it by) only calls the row;
-  * the trial's store (tests/fixtures/store_trial/, STORE_FORMAT 1) opens,
-    unchanged, on the current tree, and a format step goes through the one
-    door with the export before it and the warm bar after it;
+  * the trial's store (tests/fixtures/store_trial/, STORE_FORMAT 1) opens on
+    the current tree, changed by the steps of the formats after it alone (2:
+    the apps' prefs leave system/settings for their own folders), and a
+    format step goes through the one door with the export before it and the
+    warm bar after it;
   * the door's export holds the kid's work, thumbnails aside;
   * a folder copied from another board (#127) drops the rows bound to that
     board and keeps the rest, the same board keeps everything for one small
@@ -162,10 +164,19 @@ def trial(tmp_path):
     return base
 
 
-def test_the_trial_store_opens_unchanged(trial):
+SETTINGS = "system/settings"
+PREFS = {"apps/local.my_game/%prefs": b"best = 12\n",
+         "apps/moybyte.achievements/%prefs":
+             b'badges = {"system": {"name": "Moybyte", "found": {"first_open": '
+             b'[20261115, "First steps", "star", "Open a cart"]}}}\n',
+         "apps/moybyte.bench/%prefs": b"speed = 2.5\n",
+         "apps/paint/%prefs": b'doc = "sun"\ndoc_kind = "drawings"\n'}
+
+
+def test_the_trial_store_opens_changed_by_its_steps_alone(trial):
     root = trial + "/carts"
     before = _tree(trial)
-    assert moy_seed.load_store_version(root)[0] == moy_seed.STORE_FORMAT == 1
+    assert moy_seed.load_store_version(root)[0] == 1 and moy_seed.STORE_FORMAT == 2
     moy_carts.ensure_dirs(root)
     moy_seed.sweep_store(root, ROSTER)
     moy_seed.seed_builtins(ROSTER, root)
@@ -173,10 +184,51 @@ def test_the_trial_store_opens_unchanged(trial):
     assert shelf >= {"My Game", "Bench", "Untouched"}
     after = _tree(trial)
     after.pop(".publish", None)
-    # A later RETIRED generation re-stamps the generation alone.
-    assert after.pop("store.ver").split()[:2] == before.pop("store.ver").split()[:2]
+    for k in [k for k in after if k.endswith(".moybak")]:
+        after.pop(k)                    # each crash-safe write's backup
+    assert after.pop("store.ver").split()[:2] == [b"moystore", b"2"]
+    before.pop("store.ver")
+    # the export the door wrote before the step, in the user files
+    assert [k for k in after if k not in before and k.endswith(".zip")] == [
+        moy_backup.backups_dir(root)[len(trial) + 1:] + "/moybyte-format-1.zip"]
+    for k in [k for k in after if k.endswith(".zip")]:
+        after.pop(k)
+    # 1 -> 2: each app's prefs rows in its own folder, the settings keep the rest
+    assert {k: after.pop(k) for k in PREFS} == PREFS
+    assert after.pop(SETTINGS) == b'brightness = 7\ntheme = "blocks"\n'
+    before.pop(SETTINGS)
     assert after == before
     assert "# edited" in moy_carts.load(root + "/moybyte.bench.moy")["src"]
+
+
+def test_the_app_prefs_step_runs_again_whole_after_a_power_loss(trial, monkeypatch):
+    """The step writes every prefs file before the settings lose their rows:
+    stopped between the two, the next boot moves the same rows again."""
+    root = trial + "/carts"
+    from runtime import moy_docs
+    real = moy_docs.save_system_file
+
+    def lost(*a):
+        raise OSError(5, "power")
+    monkeypatch.setattr(moy_docs, "save_system_file", lost)
+    with pytest.raises(OSError):
+        moy_seed.step_app_prefs(root)
+    monkeypatch.setattr(moy_docs, "save_system_file", real)
+    moy_seed.sweep_store(root, ROSTER)
+    tree = _tree(trial)
+    assert {k: tree[k] for k in PREFS} == PREFS
+    assert tree[SETTINGS] == b'brightness = 7\ntheme = "blocks"\n'
+
+
+def test_a_prefs_row_is_its_apps_by_the_longest_namespace(trial):
+    spaces = moy_seed.app_namespaces(trial + "/carts")
+    assert {"paint", "music", "local.my_game", "moybyte.bench"} <= spaces
+    got = {k: moy_seed._prefs_ns(k, spaces | {"moymesh", "moy"}) for k in (
+        "moymesh_log", "moy_x", "paint_doc", "moybyte.gone_hiscore", "theme", "service_run",
+        "paint_", "music")}
+    assert got == {"moymesh_log": "moymesh", "moy_x": "moy", "paint_doc": "paint",
+                   "moybyte.gone_hiscore": "moybyte.gone", "theme": None,
+                   "service_run": None, "paint_": None, "music": None}
 
 
 def test_a_format_step_goes_through_the_door_after_the_export(trial, monkeypatch):
@@ -189,11 +241,11 @@ def test_a_format_step_goes_through_the_door_after_the_export(trial, monkeypatch
         with open(r + "/moybyte.bench.moy/stepped", "w") as f:
             f.write("2")
 
-    monkeypatch.setattr(moy_seed, "STORE_FORMAT", 2)
-    monkeypatch.setitem(moy_seed.FORMAT_STEPS, 1, step)
+    monkeypatch.setattr(moy_seed, "STORE_FORMAT", 3)
+    monkeypatch.setitem(moy_seed.FORMAT_STEPS, 2, step)
     moy_seed.sweep_store(root, ROSTER)
     assert seen == [(root, ["moybyte-format-1.zip"])]
-    assert moy_seed.load_store_version(root) == (2, moy_seed.RETIRED_GEN)
+    assert moy_seed.load_store_version(root) == (3, moy_seed.RETIRED_GEN)
     # The bar: a warm store's door is one small read.
     reads = []
     real = moy_seed._read
@@ -208,7 +260,6 @@ def test_a_format_step_goes_through_the_door_after_the_export(trial, monkeypatch
 
 def test_an_export_that_cannot_be_written_runs_no_step(trial, monkeypatch):
     root = trial + "/carts"
-    monkeypatch.setattr(moy_seed, "STORE_FORMAT", 2)
     monkeypatch.setitem(moy_seed.FORMAT_STEPS, 1, lambda r: pytest.fail("stepped"))
 
     def full(r, fmt):
@@ -248,7 +299,7 @@ def test_the_doors_export_holds_the_kids_work(trial):
     with zipfile.ZipFile(path) as z:
         names = set(z.namelist())
         man = json.loads(z.read("moybyte/backup.json"))
-    assert man["store"] == moy_seed.STORE_FORMAT and man["carts"] == "carts"
+    assert man["store"] == 1 and man["carts"] == "carts"      # the trial's stamp
     assert "moybyte/carts/local.my_game.moy/journal/journal.jsonl" in names
     assert "moybyte/carts/moybyte.bench.moy/pmem.bin" in names
     assert not any("/thumbs/" in m or "moybyte.untouched.moy" in m for m in names)

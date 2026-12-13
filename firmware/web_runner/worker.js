@@ -1015,6 +1015,7 @@ async function initStore(fetched) {
         if (w === "none") anyNone = true;
     }
     if (site) await seedWritten();
+    if (site) await siteDoor();
     if (!site) {
         persist("board", "carts are kept on the console");
     } else if (!anySite) {
@@ -1032,6 +1033,35 @@ async function initStore(fetched) {
         sitePersist((loaded ? "loaded" : "seeded") + " in "
                     + (performance.now() - t0).toFixed(0) + "ms");
     }
+}
+
+// The store's format door (moy_sync.site_door: moy_seed's steps, the backup
+// export first), run once every root is in the VFS and before the console
+// boots; each file it wrote goes into its root's store of record, in the
+// order written, so a reload part-way steps again from where the store is.
+async function siteDoor() {
+    mp.runPython("import moy_sync, json\n_moy_door = json.dumps(moy_sync.site_door("
+                 + JSON.stringify(VFS.carts) + "))\n");
+    const wrote = JSON.parse(mp.globals.get("_moy_door"));
+    mp.runPython("del _moy_door");
+    for (const [id, rel] of wrote) {
+        const root = store.rootById(id);
+        let data;
+        try { data = mp.FS.readFile(root.vfs + "/" + rel); } catch (e) { continue; }
+        try {
+            if (id === "apps") {
+                const cut = rel.indexOf("/");
+                if (writtenStore) await store.commitWritten(writtenStore, rel.slice(0, cut),
+                                                           rel.slice(cut + 1), data);
+            } else if (opfsStores[id]) {
+                await store.seed(opfsStores[id], { [rel]: data });
+            }
+        } catch (e) {
+            console.log("[moy] store door: " + id + "/" + rel + " not kept -- " + e);
+            return;
+        }
+    }
+    if (wrote.length) console.log("[moy] store door: " + wrote.length + " file(s)");
 }
 
 // The written files OPFS keeps, into the VFS before the console boots, with

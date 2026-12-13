@@ -354,7 +354,10 @@ const moy_spine_kernel_t *moy_spine_kernel(const moy_htab_mem_t *mem) {
     k.back = moy_back_new(mem);
     k.returns = k.apps != NULL ? moy_returns_new(mem, k.apps) : NULL;
     k.settings = moy_settings_new(mem);
-    if (k.apps == NULL || k.back == NULL || k.returns == NULL || k.settings == NULL) {
+    k.prefs = moy_prefs_new(mem);
+    if (k.apps == NULL || k.back == NULL || k.returns == NULL || k.settings == NULL
+        || k.prefs == NULL) {
+        moy_prefs_free(k.prefs);
         moy_settings_free(k.settings);
         moy_returns_free(k.returns);
         moy_apps_free(k.apps);

@@ -1083,6 +1083,12 @@ static int is_binary(const char *name) {
     return 0;
 }
 
+// An app's prefs file served to the page (moy_docs.py's PREFS_NAME, in app
+// folder `id`): the base the page's next one is merged against
+// (modmoy_net.c's; weak: a build with no console's prefs links none).
+void moy_prefs_served(const char *id, size_t n, const char *path);
+#pragma weak moy_prefs_served
+
 // The walk's one path and rel, grown and cut in place.
 typedef struct {
     char path[MOY_WEB_PATH_MAX + 512];
@@ -1120,6 +1126,10 @@ static void walk(out_t *o, walk_t *w, size_t pn, size_t rn, int depth,
                 moy_pmem_settle(w->path);   // the file holds the newest save
             }
             binary_value(o, w->path, w->rel, first);
+            if (w->bytes && depth == 0 && moy_prefs_served != NULL
+                && strcmp(name, "%prefs") == 0) {
+                moy_prefs_served(w->rel, rn, w->path);
+            }
         } else {
             text_value(o, w->path, w->rel, first);
         }

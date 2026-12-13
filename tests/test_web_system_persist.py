@@ -85,8 +85,11 @@ def test_theme_settings_and_badges_survive_a_reload(tmp_path):
     assert sysdoc.get("desk_mru"), \
         "the run this load recorded never reached the store: %r\n%r" % (
             sysdoc, first["BATCHES"])
-    assert "first_open" in sysdoc["moybyte.achievements_badges"]["system"]["found"]
     names = json.loads(tree.read_text())
+    prefs = [n for n in names if n.endswith("/moybyte.achievements/%prefs")]
+    assert prefs, "the badges' prefs file never reached the store: %r" % sorted(names)
+    badges = parse_settings(base64.b64decode(names[prefs[0]]).decode())["badges"]
+    assert "first_open" in badges["system"]["found"], badges
     assert not [n for n in names if n.startswith("system/") and "~" in n], \
         "a committed write left its staging behind: %r" % sorted(names)
     assert not [n for n in names if n.startswith("carts/") and n.count("/") == 1], \
@@ -99,3 +102,34 @@ def test_theme_settings_and_badges_survive_a_reload(tmp_path):
     assert st["show_fps"] is False
     assert "first_open" in st["ach"], st["ach"]
     assert st["system"].get("desk_mru") == sysdoc["desk_mru"]
+
+
+def test_a_stored_console_from_before_the_apps_prefs_steps_through_the_door(tmp_path):
+    """A browser's store from before format 2: its settings hold the apps'
+    prefs rows (a badge found, Paint's open drawing) and no stamp. Its first
+    load steps it as a board's door does (moy_seed.site_door): the export in
+    its user files first, each app's rows into its own prefs file, the
+    settings without them and the stamp, all in the store; the badge found
+    before is still found, on that load and the next."""
+    tree = tmp_path / "opfs.json"
+    stored = {"theme": "blocks",
+              "moybyte.achievements_badges": {"system": {"name": "Moybyte", "found": {
+                  "decorator": [20261115, "Home Decorator", "heart", "Pick a wallpaper"]}}},
+              "paint_doc": "sun", "paint_doc_kind": "drawings"}
+    tree.write_text(json.dumps({SETTINGS: base64.b64encode(
+        settings_text(stored).encode()).decode()}))
+    first = _load("?desktop=1", tree)
+    assert "decorator" in first["STATE"]["ach"], first["STATE"]["ach"]
+    names = json.loads(tree.read_text())
+    sysdoc = _doc(tree, SETTINGS)
+    assert sysdoc["theme"] == "blocks" and not [k for k in sysdoc if "_doc" in k or "badges" in k], \
+        sysdoc
+    stamp = [n for n in names if n.endswith("/store.ver")]
+    assert stamp and base64.b64decode(names[stamp[0]]).decode().startswith("moystore 2 "), \
+        sorted(names)
+    assert [n for n in names if n.endswith("Backups/moybyte-format-1.zip")], sorted(names)
+    paint = [n for n in names if n.endswith("/paint/%prefs")]
+    assert paint and parse_settings(base64.b64decode(names[paint[0]]).decode()) == {
+        "doc": "sun", "doc_kind": "drawings"}, sorted(names)
+    second = _load("?desktop=1", tree)
+    assert "decorator" in second["STATE"]["ach"], second["STATE"]["ach"]

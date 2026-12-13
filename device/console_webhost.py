@@ -112,9 +112,9 @@ class ConsoleSystem:
     """The system root's board half: the pull a page seeds its console from,
     and the merge of what it sends back, over the live console. A changed
     Setting is re-applied through the verbs boot uses (`apply_system_keys`),
-    so a theme picked in the page is the board's when its glass comes back,
-    and a badge earned there (the achievements process's prefs row) is the
-    board's too."""
+    so a theme picked in the page is the board's when its glass comes back.
+    The apps' prefs, a badge earned there among them, cross as files of the
+    apps root (moy_sync.APPS_ROOT)."""
 
     def __init__(self, ws):
         self.ws = ws
@@ -122,22 +122,15 @@ class ConsoleSystem:
 
     def pull(self):
         ws = self.ws
-        return moy_sync.system_pull(ws.system, carts=_app_ids(ws))
+        return moy_sync.system_pull(ws.system)
 
     def apply(self, ops):
         """(applied, [(index, reason)]) of one batch's ops."""
         ws = self.ws
-        applied, errors, changed = self._rx.apply(ops, ws.system, ws.carts_root, _app_ids(ws))
+        applied, errors, changed = self._rx.apply(ops, ws.system, ws.carts_root)
         if changed:
             ws.spine.apply_system_keys(changed)
         return applied, errors
-
-
-def _app_ids(ws):
-    """The app ids of the carts on the shelf: the prefs namespaces a page may
-    change (moy_sync.key_class's `carts`)."""
-    import app_perms
-    return {app_perms.app_id(c) for c in ws.carts.all or ()}
 
 
 def _system_dir(ws):

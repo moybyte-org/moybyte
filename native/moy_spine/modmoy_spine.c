@@ -1283,6 +1283,187 @@ static MP_DEFINE_CONST_OBJ_TYPE(
     locals_dict, &settings_locals
     );
 
+// -- Prefs: the apps' prefs, one Settings a namespace ---------------------------------
+
+// The table of every app's prefs stores (moy_settings.h, THE APPS' PREFS):
+// rows(ns) is namespace `ns`'s store as a Settings that shares it (made where
+// none is held; None for a namespace no store holds when `make` is False),
+// names() the namespaces held, flush() every dirty store written, gen() the
+// changes to any store. Each store's write lands through `save(ns)`, which
+// writes the namespace's file from rows(ns).file_view() and answers False
+// where it failed (the store stays dirty and the next write carries it).
+typedef struct {
+    mp_obj_base_t base;
+    moy_prefs_t *p;
+    mp_obj_t save;          // save(ns), or None
+    bool own;               // false: a view of the kernel's table
+} prefs_obj_t;
+
+static const mp_obj_type_t prefs_type;
+
+static int prefs_saver(void *ctx, const char *ns, size_t n, moy_settings_t *rows) {
+    (void)rows;
+    prefs_obj_t *o = ctx;
+    if (o->save == mp_const_none) {
+        return 0;
+    }
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        mp_obj_t r = mp_call_function_1(o->save, mp_obj_new_str(ns, n));
+        nlr_pop();
+        return r != mp_const_false;
+    }
+    MP_STATE_VM(moy_spine_save_exc) = MP_OBJ_FROM_PTR(nlr.ret_val);
+    return 0;
+}
+
+static prefs_obj_t *prefs_view(moy_prefs_t *p, mp_obj_t save, bool own) {
+    prefs_obj_t *o = mp_obj_malloc_with_finaliser(prefs_obj_t, &prefs_type);
+    o->p = p;
+    o->save = save;
+    o->own = own;
+    moy_prefs_saver(p, prefs_saver, o);
+    return o;
+}
+
+static mp_obj_t prefs_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw,
+                               const mp_obj_t *all_args) {
+    (void)type;
+    enum { ARG_save };
+    static const mp_arg_t allowed[] = {
+        { MP_QSTR_save, MP_ARG_OBJ, { .u_obj = mp_const_none } },
+    };
+    mp_arg_val_t args[MP_ARRAY_SIZE(allowed)];
+    mp_arg_parse_all_kw_array(n_args, n_kw, all_args, MP_ARRAY_SIZE(allowed),
+                              allowed, args);
+    moy_prefs_t *p = moy_prefs_new(&spine_mem);
+    if (p == NULL) {
+        no_memory();
+    }
+    return MP_OBJ_FROM_PTR(prefs_view(p, args[ARG_save].u_obj, true));
+}
+
+static moy_prefs_t *prefs_of(mp_obj_t self) {
+    return ((prefs_obj_t *)MP_OBJ_TO_PTR(self))->p;
+}
+
+// The C table a Prefs object holds, or NULL for any other object: what
+// native/moy_app's and moy_net's bindings reach the apps' prefs through.
+moy_prefs_t *moy_spine_prefs_of(mp_obj_t o) {
+    return mp_obj_is_type(o, &prefs_type) ? prefs_of(o) : NULL;
+}
+
+static mp_obj_t prefs_rows(size_t n_args, const mp_obj_t *args) {
+    size_t n;
+    const char *ns = mp_obj_str_get_data(args[1], &n);
+    bool make = n_args < 3 || mp_obj_is_true(args[2]);
+    moy_settings_t *rows = moy_prefs_rows(prefs_of(args[0]), ns, n, make);
+    if (rows == NULL) {
+        if (!make) {
+            return mp_const_none;
+        }
+        if (n == 0u || n > MOY_PREFS_NS_MAX) {
+            mp_raise_ValueError(MP_ERROR_TEXT("a prefs namespace is 1 to 63 bytes"));
+        }
+        no_memory();
+    }
+    settings_obj_t *o = mp_obj_malloc_with_finaliser(settings_obj_t, &settings_type);
+    o->s = rows;
+    o->save = mp_const_none;
+    o->own = false;
+    o->file = NULL;
+    o->file_cap = 0;
+    o->file_view = MP_OBJ_NULL;
+    return MP_OBJ_FROM_PTR(o);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(prefs_rows_obj, 2, 3, prefs_rows);
+
+static mp_obj_t prefs_names(mp_obj_t self) {
+    moy_prefs_t *p = prefs_of(self);
+    mp_obj_t out = mp_obj_new_list(0, NULL);
+    moy_settings_lock();
+    const char *ns;
+    size_t n;
+    moy_settings_t *rows;
+    for (uint32_t i = 0; moy_prefs_at(p, i, &ns, &n, &rows); i++) {
+        if (moy_settings_count(rows) > 0u) {
+            mp_obj_list_append(out, mp_obj_new_str(ns, n));
+        }
+    }
+    moy_settings_unlock();
+    return out;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(prefs_names_obj, prefs_names);
+
+static mp_obj_t prefs_flush(mp_obj_t self) {
+    int clean = moy_prefs_flush(prefs_of(self));
+    moy_spine_settings_raise();
+    return bool_obj(clean);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(prefs_flush_obj, prefs_flush);
+
+static mp_obj_t prefs_gen(mp_obj_t self) {
+    return MP_OBJ_NEW_SMALL_INT((mp_int_t)(moy_prefs_gen(prefs_of(self)) & 0x3fffffffu));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(prefs_gen_obj, prefs_gen);
+
+static mp_obj_t prefs_clear(mp_obj_t self) {
+    moy_prefs_clear(prefs_of(self));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(prefs_clear_obj, prefs_clear);
+
+// agree(ns, text) / merge(ns, text): moy_settings.h's THE MERGE.
+static mp_obj_t prefs_agree(mp_obj_t self, mp_obj_t ns_in, mp_obj_t text_in) {
+    size_t n, len;
+    const char *ns = mp_obj_str_get_data(ns_in, &n);
+    const char *text = mp_obj_str_get_data(text_in, &len);
+    return bool_obj(moy_prefs_agree(prefs_of(self), ns, n, text, len));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(prefs_agree_obj, prefs_agree);
+
+static mp_obj_t prefs_merge(mp_obj_t self, mp_obj_t ns_in, mp_obj_t text_in) {
+    size_t n, len;
+    const char *ns = mp_obj_str_get_data(ns_in, &n);
+    const char *text = mp_obj_str_get_data(text_in, &len);
+    return bool_obj(moy_prefs_merge(prefs_of(self), ns, n, text, len));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(prefs_merge_obj, prefs_merge);
+
+static mp_obj_t prefs_del(mp_obj_t self_in) {
+    prefs_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    if (self->p == NULL) {
+        return mp_const_none;
+    }
+    if (self->own) {
+        moy_prefs_free(self->p);
+    } else if (moy_prefs_saver_ctx(self->p) == self) {
+        // The kernel's stores outlive this VM: their saver goes with the view.
+        moy_prefs_saver(self->p, NULL, NULL);
+    }
+    self->p = NULL;
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(prefs_del_obj, prefs_del);
+
+static const mp_rom_map_elem_t prefs_locals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_rows), MP_ROM_PTR(&prefs_rows_obj) },
+    { MP_ROM_QSTR(MP_QSTR_names), MP_ROM_PTR(&prefs_names_obj) },
+    { MP_ROM_QSTR(MP_QSTR_flush), MP_ROM_PTR(&prefs_flush_obj) },
+    { MP_ROM_QSTR(MP_QSTR_gen), MP_ROM_PTR(&prefs_gen_obj) },
+    { MP_ROM_QSTR(MP_QSTR_clear), MP_ROM_PTR(&prefs_clear_obj) },
+    { MP_ROM_QSTR(MP_QSTR_agree), MP_ROM_PTR(&prefs_agree_obj) },
+    { MP_ROM_QSTR(MP_QSTR_merge), MP_ROM_PTR(&prefs_merge_obj) },
+    { MP_ROM_QSTR(MP_QSTR___del__), MP_ROM_PTR(&prefs_del_obj) },
+};
+static MP_DEFINE_CONST_DICT(prefs_locals, prefs_locals_table);
+
+static MP_DEFINE_CONST_OBJ_TYPE(
+    prefs_type, MP_QSTR_Prefs, MP_TYPE_FLAG_NONE,
+    make_new, prefs_make_new,
+    locals_dict, &prefs_locals
+    );
+
 // -- CrashGuard: the strike ledger over the settings rows ----------------------------
 
 // runtime/shell/crash_guard.py's CrashGuard, call for call: the slot's text is read
@@ -1605,6 +1786,22 @@ static mp_obj_t mod_kernel_settings(mp_obj_t save, mp_obj_t fresh) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_kernel_settings_obj, mod_kernel_settings);
 
+// kernel_prefs(save, fresh) -> Prefs: a view of the kernel's apps' prefs
+// (moy_spine_kernel's), which outlive the VM, writing through `save`, as
+// kernel_settings is of its settings rows. `fresh` empties every store, as
+// every start but a return start asks (the console loads the files next).
+static mp_obj_t mod_kernel_prefs(mp_obj_t save, mp_obj_t fresh) {
+    const moy_spine_kernel_t *k = moy_spine_kernel(&spine_mem);
+    if (k == NULL) {
+        no_memory();
+    }
+    if (mp_obj_is_true(fresh)) {
+        moy_prefs_clear(k->prefs);
+    }
+    return MP_OBJ_FROM_PTR(prefs_view(k->prefs, save, false));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_kernel_prefs_obj, mod_kernel_prefs);
+
 // -- the module --------------------------------------------------------------------
 
 static const mp_rom_map_elem_t moy_spine_globals_table[] = {
@@ -1614,11 +1811,13 @@ static const mp_rom_map_elem_t moy_spine_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_BackStack), MP_ROM_PTR(&back_type) },
     { MP_ROM_QSTR(MP_QSTR_Returns), MP_ROM_PTR(&returns_type) },
     { MP_ROM_QSTR(MP_QSTR_Settings), MP_ROM_PTR(&settings_type) },
+    { MP_ROM_QSTR(MP_QSTR_Prefs), MP_ROM_PTR(&prefs_type) },
     { MP_ROM_QSTR(MP_QSTR_StaleHandle), MP_ROM_PTR(&stale_type) },
     { MP_ROM_QSTR(MP_QSTR_CrashGuard), MP_ROM_PTR(&guard_type) },
     { MP_ROM_QSTR(MP_QSTR_set_mirror), MP_ROM_PTR(&mod_set_mirror_obj) },
     { MP_ROM_QSTR(MP_QSTR_kernel), MP_ROM_PTR(&mod_kernel_obj) },
     { MP_ROM_QSTR(MP_QSTR_kernel_settings), MP_ROM_PTR(&mod_kernel_settings_obj) },
+    { MP_ROM_QSTR(MP_QSTR_kernel_prefs), MP_ROM_PTR(&mod_kernel_prefs_obj) },
     { MP_ROM_QSTR(MP_QSTR_SLOT_BITS), MP_ROM_INT(8) },
     { MP_ROM_QSTR(MP_QSTR_KIND_SHIFT), MP_ROM_INT(MOY_HTAB_KIND_SHIFT) },
     { MP_ROM_QSTR(MP_QSTR_GEN_SHIFT), MP_ROM_INT(MOY_HTAB_GEN_SHIFT) },

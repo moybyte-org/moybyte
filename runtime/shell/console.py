@@ -474,11 +474,11 @@ def _kernel_tables():
     return tables
 
 
-def _app_abi(rows):
+def _app_abi(prefs):
     """The app ABI's state (native/moy_app): the kernel's where the console
     runs on a kernel (a board), so a VM stop leaves its grants and clipboard
-    for the next VM, its prefs the kernel's settings rows; elsewhere this
-    console's own, its prefs written into `rows`. Every start ends the run
+    for the next VM, its prefs the kernel's apps' prefs; elsewhere this
+    console's own, its prefs written into `prefs` (a moy_spine.Prefs). Every start ends the run
     grants, the stopped VM's runs' and Python services', but for a return
     start's services on tasks of their own, which ran on through the stop
     and keep theirs (scheduler.kept_pids, taken back at the first frame); a
@@ -487,7 +487,7 @@ def _app_abi(rows):
     try:
         import moy_kernel
     except ImportError:
-        return _moy_app.App(rows)
+        return _moy_app.App(prefs)
     start = getattr(moy_kernel, "start", None)
     returning = start is not None and start() == "return"
     app = _moy_app.kernel(not returning)
@@ -821,11 +821,15 @@ class Workstation:
         # `system.set`, and a write persists itself.
         self.prefs = SystemStore(self, self.store)
         self.system = self.prefs.rows
+        # The apps' prefs, a store a namespace, each kept in its app's own
+        # folder (system_store.SystemStore.apps): what the prefs role reads
+        # and writes, loaded beside the settings.
+        self.app_prefs = self.prefs.apps
         # The app ABI's state (native/moy_app): the grants every AppContext
         # holds, the damage flags the frame gate folds, the clipboard, and
-        # prefs written into the rows above. The kernel's on a board, so a VM
-        # stop leaves it; this console's own elsewhere.
-        self.app_abi = _app_abi(self.system)
+        # prefs written into the apps' prefs above. The kernel's on a board, so
+        # a VM stop leaves it; this console's own elsewhere.
+        self.app_abi = _app_abi(self.app_prefs)
         self._damage_take = self.app_abi.damage_take
         self._files_end_all = self.app_abi.files_end_all
         self._damage_drop = self.app_abi.damage_drop

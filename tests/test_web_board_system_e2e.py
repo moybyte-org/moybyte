@@ -5,7 +5,8 @@ The page seeds its console from the board's GET /console.json and sends its
 changes back as system batches; the twin merges them through the same bodies a
 board's VM runs (runtime/carts/moy_sync.py's SystemReceiver). So a theme named
 through Appearance and a badge earned by opening a cart land in the twin's
-system/settings (the badges as the achievements process's row) beside its carts, and the next page load --
+system/settings (the badges in the achievements process's own prefs file,
+apps/moybyte.achievements/%prefs) beside its carts, and the next page load --
 a fresh profile, since board mode keeps nothing in the browser -- comes back
 on them. The twin is a Zero's (no `--update glass`), which keeps every key
 its page sets and sends them back, its consent records and LOCAL settings
@@ -110,9 +111,9 @@ def test_the_theme_and_badges_a_page_picks_live_on_the_board(tmp_path):
         # THE BOARD has them, beside its carts, as a board keeps them...
         rows = parse_settings((top / "system" / "settings").read_text())
         assert rows["theme"] == "nikola", (rows, log.read_text()[-2000:])
-        badges = rows.get("moybyte.achievements_badges")
-        if isinstance(badges, str):
-            badges = json.loads(badges)
+        assert "moybyte.achievements_badges" not in rows, "an app's prefs are no setting"
+        prefs = top / "apps" / "moybyte.achievements" / "%prefs"
+        badges = parse_settings(prefs.read_text()).get("badges") if prefs.exists() else None
         assert "first_open" in ((badges or {}).get("system") or {}).get("found", {}), \
             (badges, log.read_text()[-2000:])
         # ...the run under the board's own carts root, not the page's...

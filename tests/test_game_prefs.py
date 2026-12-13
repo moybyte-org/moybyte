@@ -4,7 +4,6 @@ JSON in the console's settings under the game's id, kept across a restart of
 its run. The compiled tier's are tests/test_wasm_game_ext.py's.
 """
 
-import json
 
 import pytest
 
@@ -68,13 +67,13 @@ def test_a_game_keeps_its_prefs_across_a_restart(tmp_path, runtime):
 
 
 def test_a_games_prefs_are_its_own_and_an_app_with_its_id_reads_them(tmp_path):
-    """Two games keep two sets; the rows are the console's settings,
-    namespaced by the cart's id, as an app's are."""
+    """Two games keep two sets; the rows are the apps' prefs, a store a
+    cart's id, as an app's are."""
     ws = build_ws(tmp_path)
     _game(tmp_path, ws, "Prefs One", _PY, "python", "main.py")
     _play(ws)
     _play(ws)
     _game(tmp_path, ws, "Prefs Two", _PY, "python", "main.py")
     assert _play(ws) == [1, -1], "another game starts from none"
-    rows = json.dumps(sorted(k for k in ws.system.keys() if k.endswith("_runs")))
-    assert rows.count("_runs") == 2, rows
+    kept = [ns for ns in ws.app_prefs.names() if ws.app_prefs.rows(ns).text("runs")]
+    assert len(kept) == 2, kept

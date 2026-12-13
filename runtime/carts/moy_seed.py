@@ -467,18 +467,102 @@ RETIRED_GEN = 10
 # backup archive (runtime/carts/moy_backup.py) in the user files. An export
 # that cannot be written runs no step: the store stays in its format, readable
 # by nothing that changed, and the next boot tries again. A store AHEAD of this
-# firmware (a newer image's, then a downgrade) is not touched. No step exists:
-# none is written until a format changes (CLAUDE.md, "A store format change
-# goes through ONE door").
+# firmware (a newer image's, then a downgrade) is not touched (CLAUDE.md, "A
+# store format change goes through ONE door").
+#
+# THE STEPS. 1 -> 2 (owner, 2026-12-13, `step_app_prefs`): the apps' prefs
+# leave system/settings, each app's rows for its own folder's prefs file
+# (moy_docs.PREFS_NAME, native/moy_spine/moy_settings.h's THE APPS' PREFS).
 #
 # A BACKUP is a copy of the whole folder the carts folder sits in, `system/`
 # and its settings included, and a restore is that folder put back and a boot
 # (#127, tools/console_backup.py). A folder older than this firmware comes
 # through the door above like any store.
-STORE_FORMAT = 1
+STORE_FORMAT = 2
 STORE_VER_NAME = "store.ver"
 RECORD_NAME = "installed.json"
-FORMAT_STEPS = {}
+# The console's own apps that hold prefs, by namespace (runtime/shell/
+# app_decls.py's `prefs_ns`; tests/test_app_prefs.py holds the two equal).
+SHELL_PREFS_NS = ("paint", "music")
+
+
+def app_namespaces(root=CARTS_DIR):
+    """The prefs namespaces of the store at `root`: each cart's app id (its
+    manifest's id, else its title's slug: moy_app.id_for) and the console's
+    own apps' (SHELL_PREFS_NS)."""
+    try:
+        from moy_app import id_for
+    except ImportError:
+        id_for = None
+    out = set(SHELL_PREFS_NS)
+    for name, is_dir in (_listing(root) or {}).items():
+        if not is_dir or not name.endswith(CART_EXT):
+            continue
+        try:
+            m = json.loads(_read_recover(cart_path(root, name) + "/manifest.json"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(m, dict):
+            continue
+        cid, title = m.get("id"), m.get("title")
+        aid = id_for(cid, title) if id_for is not None else cid
+        if isinstance(aid, str) and aid:
+            out.add(aid)
+    return out
+
+
+def _prefs_ns(key, spaces):
+    """The namespace settings key `key` is a prefs row of: the longest of
+    `spaces` it starts with before a '_', else the part before its first '_'
+    where that holds a '.' (an app id: no setting has one), else None."""
+    got = None
+    for ns in spaces:
+        if len(key) > len(ns) + 1 and key[len(ns)] == "_" and key.startswith(ns) and (
+                got is None or len(ns) > len(got)):
+            got = ns
+    if got is None:
+        head = key.split("_", 1)
+        if len(head) == 2 and head[1] and "." in head[0]:
+            got = head[0]
+    return got
+
+
+def step_app_prefs(root):
+    """Format 1 -> 2: every prefs row (`<ns>_<key>`, `_prefs_ns`) leaves
+    system/settings for its app's prefs file, its text as it was. Each file
+    is written before the settings lose the rows, so a step a power loss
+    stops runs again whole at the next boot. The paths it wrote, in order."""
+    import moy_docs
+    import moy_spine
+    try:
+        text = _read_recover(moy_docs.system_store_path(root))
+    except OSError:
+        return []
+    src = moy_spine.Settings()
+    src.load_file(text)
+    spaces = app_namespaces(root)
+    keep = moy_spine.Settings()
+    moved = {}
+    for key in src.keys():
+        ns = _prefs_ns(key, spaces)
+        if ns is None:
+            keep.set_text(key, src.text(key), False)
+            continue
+        rows = moved.get(ns)
+        if rows is None:
+            rows = moved[ns] = moy_spine.Settings()
+        rows.set_text(key[len(ns) + 1:], src.text(key), False)
+    if not moved:
+        return []
+    wrote = []
+    for ns in moved:
+        moy_docs.save_prefs_file(ns, moved[ns].file(), root)
+        wrote.append(moy_docs.prefs_path(ns, root))
+    moy_docs.save_system_file(keep.file(), root)
+    return wrote + [moy_docs.system_store_path(root)]
+
+
+FORMAT_STEPS = {1: step_app_prefs}
 _VER_HEAD = "moystore "
 
 
@@ -549,19 +633,52 @@ def _export(root, fmt):
     return moy_backup.archive(root, name="moybyte-format-%d.zip" % fmt)
 
 
-def step_store(root, ver, export=_export):
+def step_store(root, ver, export=_export, wrote=None):
     """The store at `root`, stamped `ver`, taken to STORE_FORMAT through
     FORMAT_STEPS, each step stamped as it lands; `export(root, format)` runs
     before the first (None skips it: a restore's stage, whose archive is the
-    export). Returns the stamp it leaves."""
+    export). Returns the stamp it leaves; `wrote`, a list, gets each path the
+    export, the steps and the stamps wrote, in order."""
     fmt, gen = ver
     if export is not None and fmt < STORE_FORMAT:
-        export(root, fmt)
+        got = export(root, fmt)
+        if wrote is not None and got:
+            wrote.append(got[0])
     while fmt < STORE_FORMAT:
-        FORMAT_STEPS[fmt](root)
+        paths = FORMAT_STEPS[fmt](root)
         fmt += 1
         _save_store_version(root, fmt, gen)
+        if wrote is not None:
+            wrote.extend(paths or ())
+            wrote.append(store_version_path(root))
     return (fmt, gen)
+
+
+def site_door(root=CARTS_DIR):
+    """THE DOOR for a site-mode browser's store, whose roots the page reads
+    out of its store of record into the VFS and writes back what this wrote
+    (firmware/web_runner/worker.js's siteDoor): the format steps alone, the
+    export first, as sweep_store runs them. The paths written, in order.
+    A browser's store kept no stamp before format 2 (moy_sync.SYSTEM_FILES
+    holds it since), so one with system/settings and no stamp is in format
+    1, and one with neither is new, stamped in this format."""
+    import moy_docs
+    ver = load_store_version(root)
+    if ver is None:
+        if not _exists(moy_docs.system_store_path(root)):
+            _save_store_version(root, STORE_FORMAT, RETIRED_GEN)
+            return [store_version_path(root)]
+        ver = (1, RETIRED_GEN)
+        _save_store_version(root, 1, RETIRED_GEN)       # the export names it
+    if ver[0] >= STORE_FORMAT:
+        return []
+    wrote = []
+    try:
+        step_store(root, ver, _export, wrote)
+    except OSError as exc:
+        print("store: format %d kept, no export (%r)" % (ver[0], exc))
+        return []
+    return wrote
 
 
 def sweep_store(root=CARTS_DIR, seed=None, export=_export, board=None):

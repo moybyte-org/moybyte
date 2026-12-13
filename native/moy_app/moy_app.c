@@ -76,7 +76,7 @@ static int32_t evq_answer(int rc) {
 struct moy_app {
     const moy_htab_mem_t *mem;
     moy_htab_t *grants;
-    moy_settings_t *prefs;
+    moy_prefs_t *prefs;
     uint32_t damage;            // MOY_DAMAGE_* bits
     uint8_t clip_kind;
     uint32_t clip_seq;
@@ -200,7 +200,7 @@ static const struct { const char *perm; int role; } PERMS[] = MOY_APP_PERMS;
 static moy_appabi_t *s_states;
 static uint32_t s_serial;
 
-moy_appabi_t *moy_app_new(const moy_htab_mem_t *mem, moy_settings_t *prefs) {
+moy_appabi_t *moy_app_new(const moy_htab_mem_t *mem, moy_prefs_t *prefs) {
     moy_appabi_t *a = mem->alloc(sizeof(moy_appabi_t));
     if (a == NULL) {
         return NULL;
@@ -249,7 +249,7 @@ moy_appabi_t *moy_app_kernel(const moy_htab_mem_t *mem) {
     if (k == NULL) {
         return NULL;
     }
-    s_kernel = moy_app_new(mem, k->settings);
+    s_kernel = moy_app_new(mem, k->prefs);
     return s_kernel;
 }
 
@@ -871,16 +871,17 @@ int moy_app_theme_variant(moy_appabi_t *a, uint32_t g, char *out, size_t cap, si
 
 // -- prefs ------------------------------------------------------------------------------
 
-// `<ns>_<key>` into `out`: its length, or 0 for a key that is empty or too long.
-static size_t pref_key(const moy_grant_t *g, const char *key, size_t n,
-                       char out[MOY_APP_KEY_MAX + 1u]) {
-    if (n == 0u || (size_t)g->ns_len + 1u + n > MOY_APP_KEY_MAX) {
-        return 0u;
-    }
-    memcpy(out, g->ns, g->ns_len);
-    out[g->ns_len] = '_';
-    memcpy(out + g->ns_len + 1u, key, n);
-    return (size_t)g->ns_len + 1u + n;
+// Whether `key` (n bytes) is a key the grant's namespace may hold: not empty,
+// and `<ns>_<key>`, the name a row crosses the live socket under
+// (native/moy_net/moy_svc_prefs.c), at most MOY_APP_KEY_MAX bytes.
+static int pref_key_ok(const moy_grant_t *g, size_t n) {
+    return n > 0u && (size_t)g->ns_len + 1u + n <= MOY_APP_KEY_MAX;
+}
+
+// The grant's namespace's store (moy_settings.h, THE APPS' PREFS), made
+// where `make` asks; NULL with none.
+static moy_settings_t *pref_rows(moy_appabi_t *a, const moy_grant_t *g, int make) {
+    return a->prefs == NULL ? NULL : moy_prefs_rows(a->prefs, g->ns, g->ns_len, make);
 }
 
 static int prefs_read(moy_appabi_t *a, uint32_t g, const char *key, size_t n,
@@ -890,18 +891,14 @@ static int prefs_read(moy_appabi_t *a, uint32_t g, const char *key, size_t n,
     if (row == NULL) {
         return rc;
     }
-    char k[MOY_APP_KEY_MAX + 1u];
-    size_t kn = pref_key(row, key, n, k);
-    const char *j;
-    size_t jn;
-    if (kn == 0u) {
+    if (!pref_key_ok(row, n)) {
         return MOY_APP_BAD;
     }
-    if (a->prefs == NULL) {
-        return MOY_APP_ABSENT;
-    }
+    const char *j;
+    size_t jn;
     moy_settings_lock();
-    if (!moy_settings_get(a->prefs, k, kn, &j, &jn)) {
+    moy_settings_t *rows = pref_rows(a, row, 0);
+    if (rows == NULL || !moy_settings_get(rows, key, n, &j, &jn)) {
         moy_settings_unlock();
         return MOY_APP_ABSENT;
     }
@@ -913,12 +910,13 @@ static int prefs_read(moy_appabi_t *a, uint32_t g, const char *key, size_t n,
     return MOY_APP_OK;
 }
 
-// A prefs write persisted: saved now on the VM's task; from any other task
-// left in the rows and owed, saved by the VM's next frame (moy_app_files_end_all)
-// or, with no VM, by the next start's load, which flushes the rows first.
-static void prefs_save(moy_appabi_t *a) {
+// A prefs write persisted: the store saved now on the VM's task; from any
+// other task left in the store and owed, saved by the VM's next frame
+// (moy_app_files_end_all) or, with no VM, by the next start's load, which
+// flushes the stores first. The caller holds the settings lock.
+static void prefs_save(moy_appabi_t *a, moy_settings_t *rows) {
     if (on_vm()) {
-        moy_settings_flush(a->prefs);
+        moy_settings_flush(rows);
     } else {
         __atomic_add_fetch(&a->prefs_owed, 1u, __ATOMIC_RELAXED);
     }
@@ -940,21 +938,24 @@ int moy_app_prefs_set(moy_appabi_t *a, uint32_t g, const char *key, size_t n,
     if (row == NULL) {
         return rc;
     }
-    char k[MOY_APP_KEY_MAX + 1u];
-    size_t kn = pref_key(row, key, n, k);
-    if (kn == 0u) {
+    if (!pref_key_ok(row, n)) {
         return MOY_APP_BAD;
     }
     if (a->prefs == NULL) {
         return moy_settings_validate(json, json_n) == MOY_SETTINGS_OK ? MOY_APP_ABSENT
                                                                        : MOY_APP_BAD;
     }
+    moy_settings_lock();
+    moy_settings_t *rows = pref_rows(a, row, 1);
     // the set validates the value: one scan of it, not two
-    rc = moy_settings_set(a->prefs, k, kn, json, json_n);
+    rc = rows == NULL ? MOY_SETTINGS_NOMEM : moy_settings_set(rows, key, n, json, json_n);
+    if (rc == MOY_SETTINGS_OK) {
+        prefs_save(a, rows);
+    }
+    moy_settings_unlock();
     if (rc != MOY_SETTINGS_OK) {
         return rc == MOY_SETTINGS_NOMEM ? MOY_APP_NOMEM : MOY_APP_BAD;
     }
-    prefs_save(a);
     return MOY_APP_OK;
 }
 
@@ -965,16 +966,17 @@ int moy_app_prefs_clear(moy_appabi_t *a, uint32_t g, const char *key, size_t n) 
     if (row == NULL) {
         return rc;
     }
-    char k[MOY_APP_KEY_MAX + 1u];
-    size_t kn = pref_key(row, key, n, k);
-    if (kn == 0u) {
+    if (!pref_key_ok(row, n)) {
         return MOY_APP_BAD;
     }
-    if (a->prefs == NULL || !moy_settings_delete(a->prefs, k, kn)) {
-        return MOY_APP_ABSENT;
+    moy_settings_lock();
+    moy_settings_t *rows = pref_rows(a, row, 0);
+    int had = rows != NULL && moy_settings_delete(rows, key, n);
+    if (had) {
+        prefs_save(a, rows);
     }
-    prefs_save(a);
-    return MOY_APP_OK;
+    moy_settings_unlock();
+    return had ? MOY_APP_OK : MOY_APP_ABSENT;
 }
 
 // -- artwork ----------------------------------------------------------------------------
@@ -1074,20 +1076,25 @@ static long json_str(const char *j, size_t jn, char *out, size_t cap) {
 }
 
 // One of Paint's rows, decoded: its length, or -1 when it is absent or not a string.
+static moy_settings_t *art_rows(const moy_appabi_t *a, int make) {
+    return a->prefs == NULL ? NULL
+                            : moy_prefs_rows(a->prefs, MOY_APP_ARTWORK_NS,
+                                             sizeof(MOY_APP_ARTWORK_NS) - 1u, make);
+}
+
 static long art_row(const moy_appabi_t *a, const char *key, char *out, size_t cap) {
     const char *j;
     size_t jn;
-    if (a->prefs == NULL) {
-        return -1;
-    }
     moy_settings_lock();
-    long r = moy_settings_get(a->prefs, key, strlen(key), &j, &jn) ? json_str(j, jn, out, cap) : -1;
+    moy_settings_t *rows = art_rows(a, 0);
+    long r = rows != NULL && moy_settings_get(rows, key, strlen(key), &j, &jn)
+                 ? json_str(j, jn, out, cap) : -1;
     moy_settings_unlock();
     return r;
 }
 
-#define ART_KIND MOY_APP_ARTWORK_NS "_doc_kind"
-#define ART_DOC MOY_APP_ARTWORK_NS "_doc"
+#define ART_KIND "doc_kind"
+#define ART_DOC "doc"
 static const char DRAWINGS[] = "drawings";
 
 int moy_app_artwork_current(moy_appabi_t *a, uint32_t g, char *kind, size_t kcap,
@@ -1153,11 +1160,17 @@ int moy_app_artwork_follow(moy_appabi_t *a, uint32_t g, const char *kind, size_t
     if ((size_t)k != kn || memcmp(have, kind, kn) != 0) {
         return MOY_APP_ABSENT;
     }
-    rc = moy_settings_set(a->prefs, ART_DOC, sizeof(ART_DOC) - 1u, row, rn);
+    moy_settings_lock();
+    moy_settings_t *rows = art_rows(a, 1);
+    rc = rows == NULL ? MOY_SETTINGS_NOMEM
+                      : moy_settings_set(rows, ART_DOC, sizeof(ART_DOC) - 1u, row, rn);
+    if (rc == MOY_SETTINGS_OK) {
+        moy_settings_flush(rows);
+    }
+    moy_settings_unlock();
     if (rc != MOY_SETTINGS_OK) {
         return rc == MOY_SETTINGS_NOMEM ? MOY_APP_NOMEM : MOY_APP_BAD;
     }
-    moy_settings_flush(a->prefs);
     return MOY_APP_OK;
 }
 
@@ -1200,7 +1213,7 @@ uint32_t moy_app_files_end_all(moy_appabi_t *a) {
     uint32_t n = a->sessions;
     a->sessions = 0u;
     if (__atomic_exchange_n(&a->prefs_owed, 0u, __ATOMIC_RELAXED) != 0u && a->prefs != NULL) {
-        moy_settings_flush(a->prefs);
+        moy_prefs_flush(a->prefs);
     }
     return n;
 }

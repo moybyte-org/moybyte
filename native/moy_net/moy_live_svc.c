@@ -84,6 +84,15 @@ void moy_live_svc_serve(const char *app, int on) {
     }
 }
 
+int moy_live_svc_serves(const char *app, size_t n) {
+    for (int i = 0; i < APPS; i++) {
+        if (strlen(S.app[i]) == n && n > 0 && memcmp(S.app[i], app, n) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 // Where the image runs the apps' services (it takes moycore, whole on the
 // XIAO Zero or its services part on the C3), 'H' names their budget and the
 // served apps' prefs rows cross; a board that runs none carries none of it.
