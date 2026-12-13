@@ -367,10 +367,12 @@ A mechanism promoted into one body needs a test, or it rots.
   `ledger` word, `tools/perf_pass.py`'s `LEDGER_SPEC`, held by
   `test_perf_drift_ledger`), and a growth-stall meter, `gc.grows()` (the
   time `gc_try_add_heap` takes, which phase 2's drops and fences join) in
-  `tools/patch_gc_meters.py`; the block table's high-water mark beside them
-  as information. A modal open
-  and a window drag are timed at the end of the drift session as well as at
-  its start. `guition_s3` joins the perf ledger's boards.
+  `tools/patch_gc_meters.py`; the block table's high-water mark and the
+  bytes the caches hold (`ledger caches`) beside them as information. A
+  modal's first frame (`modal open`) and a window drag are timed at the end
+  of the drift session, each a `session ` metric `test_perf_drift_felt`
+  gates against the board's history. The drift counts the caches as free
+  room (`tools/perf_drift.py`). `guition_s3` joins the perf ledger's boards.
 
 The on-glass memory checks gate every phase on each board it touches:
 `test_perf_memory_cycle`, `test_perf_start_probe`, `test_perf_drift_gc_heap`
