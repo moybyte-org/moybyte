@@ -273,6 +273,10 @@ void moy_kfree(void *p) {
 //
 // The hold takes the low part of the largest free block, all but the run's
 // `n` bytes and THE MARGIN, so the run's blocks are cut from its high end.
+// It asks a size that is its own class's start (high_fit, rounded down): a
+// size inside a class is served as that class's next boundary, up to a
+// thirty-second of it more (half a megabyte past 16 MB), which on a P4's
+// 20 MB block took the whole window and left the run's pool no room.
 // THE MARGIN is what TLSF's size classes ask beyond `n` (a request is served
 // from a block at least its class's next boundary, a thirty-second of its
 // size above it) and room for the run's own small blocks while it starts.
@@ -298,13 +302,26 @@ void moy_kfree(void *p) {
 #define HIGH_TAIL 16u
 #define HIGH_PIECES 8
 
+#ifdef MOY_HAS_PSRAM
+// What TLSF serves from a free block of `size` bytes: its size class's
+// start (tlsf_fit_size), a thirty-second step below a power of two, a word
+// for a small block.
+static size_t high_fit(size_t size) {
+    size_t step = ((size_t)1u << (31 - __builtin_clz((unsigned)size))) / 32u;
+    if (step < 4u) {
+        step = 4u;              // a small block's classes: its word-aligned sizes
+    }
+    return size & ~(step - 1u);
+}
+#endif
+
 void *moy_kmem_high_hold(size_t n) {
     #ifdef MOY_HAS_PSRAM
     size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
     if (n == 0u || largest < n + HIGH_MARGIN(n) + HIGH_MIN) {
         return NULL;
     }
-    void **hold = heap_caps_malloc(largest - n - HIGH_MARGIN(n), HIGH_CAPS);
+    void **hold = heap_caps_malloc(high_fit(largest - n - HIGH_MARGIN(n)), HIGH_CAPS);
     if (hold != NULL) {
         *hold = NULL;           // a chain of one: moy_kmem_high_release gives it back
     }
@@ -332,17 +349,6 @@ static bool high_rest(walker_heap_into_t heap, walker_block_info_t b, void *user
         r->size = b.size;
     }
     return true;
-}
-
-// What TLSF serves from a free block of `size` bytes: its size class's
-// start (tlsf_fit_size), a thirty-second step below a power of two, a word
-// for a small block.
-static size_t high_fit(size_t size) {
-    size_t step = ((size_t)1u << (31 - __builtin_clz((unsigned)size))) / 32u;
-    if (step < 4u) {
-        step = 4u;              // a small block's classes: its word-aligned sizes
-    }
-    return size & ~(step - 1u);
 }
 
 // The last run's window, [lo, hi): what `heapwalk run` walks.
