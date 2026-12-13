@@ -156,7 +156,8 @@ enum { MOY_MEM_CHAOS_OFF = 0, MOY_MEM_CHAOS_DROP = 1, MOY_MEM_CHAOS_REFUSE = 2 }
 // `free_total` and `largest` read PSRAM (NULL: unknown); `internal` says a
 // block is internal SRAM; `resize` makes a block hold `n` bytes where it
 // stands and returns it, or NULL with the block as it was (NULL: nothing is
-// resized).
+// resized); `page_room` reads the bytes a block of pages could be made of
+// now (moy_pages_room; NULL: the free bytes).
 typedef struct {
     void *(*alloc)(size_t n, size_t align, unsigned kmem_flags);
     void (*free)(void *p);
@@ -165,6 +166,7 @@ typedef struct {
     bool (*internal)(const void *p);
     void *(*resize)(void *p, size_t n);
     bool (*paged)(const void *p);       // a block made as pages (NULL: none is)
+    size_t (*page_room)(void);
 } moy_mem_ops_t;
 
 typedef struct {
@@ -272,8 +274,11 @@ void moy_mem_need_end(uint32_t row);
 // runs' reservations and a block of `block`, after the drops the VM's task
 // made for them (posted to it from another task, the caller waiting); and
 // the kernel's way to reach that task: `post(fn, arg)` runs fn(arg) on it
-// and returns once it has, or false where it cannot.
+// and returns once it has, or false where it cannot. moy_mem_post_pages:
+// the same for a block of `total` bytes made of pages, which the free bytes
+// hold only as whole pages (`page_room`).
 bool moy_mem_post(size_t total, size_t block);
+bool moy_mem_post_pages(size_t total);
 void moy_mem_poster(bool (*post)(void (*fn)(void *arg), void *arg));
 // The calling task is the VM's from now on: the one task that drops.
 void moy_mem_vm(void);

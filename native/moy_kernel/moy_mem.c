@@ -953,18 +953,30 @@ bool moy_mem_cached(const void *p) {
 static size_t reserved(uint32_t but);
 static size_t psram_largest(void);
 
+// The bytes a block of pages could be made of now: whole pages, which the
+// free bytes hold fewer of than their sum where the heap is in pieces.
+static size_t page_room(void) {
+    return M.ops->page_room != NULL ? M.ops->page_room() : psram_free();
+}
+
 // Whether PSRAM has `total` bytes free beside what the runs but row index
-// `but` have still to take, and a block of `block`; on the VM's task, after
-// the unheld caches it took to get there were dropped in the drop order.
-static bool room_here(size_t total, size_t block, uint32_t but) {
+// `but` have still to take, and a block of `block` (with `pages`, `total`
+// as one block of pages: that many bytes in whole pages); on the VM's task,
+// after the unheld caches it took to get there were dropped in the drop
+// order.
+static bool room_here(size_t total, size_t block, uint32_t but, bool pages) {
     for (;;) {
         size_t free = psram_free(), keep = reserved(but), big = psram_largest();
         size_t have = free == SIZE_MAX ? SIZE_MAX : free > keep ? free - keep : 0u;
+        if (pages) {
+            size_t whole = page_room();
+            have = whole < have ? whole : have;
+        }
         if (have >= total && big >= block) {
             return true;
         }
         bool total_short = have < total;
-        if (!on_vm() || !drop_one(total_short ? total : block, total_short ? keep : 0u, false)) {
+        if (!on_vm() || !drop_one(total_short ? total : block, total_short ? keep : 0u, pages)) {
             return false;
         }
     }
@@ -973,24 +985,24 @@ static bool room_here(size_t total, size_t block, uint32_t but) {
 typedef struct {
     size_t total, block;
     uint32_t but;
-    bool ok;
+    bool pages, ok;
 } post_t;
 
 static void post_served(void *arg) {
     post_t *q = arg;
-    q->ok = room_here(q->total, q->block, q->but);
+    q->ok = room_here(q->total, q->block, q->but, q->pages);
 }
 
 // room_here from any task: on another one, posted to the VM's task through
 // the kernel's poster, the caller waiting for it (THE SHORTFALL). `who`
 // names the asker in the refusal.
-static bool room_for(size_t total, size_t block, uint32_t but, const char *who) {
-    if (room_here(total, block, but)) {
+static bool room_for(size_t total, size_t block, uint32_t but, bool pages, const char *who) {
+    if (room_here(total, block, but, pages)) {
         return true;
     }
     bool (*post)(void (*fn)(void *arg), void *arg) = M.post;
     bool posted = false;
-    post_t q = { total, block, but, false };
+    post_t q = { total, block, but, pages, false };
     if (!on_vm() && post != NULL && post(post_served, &q)) {
         posted = true;
         lock();
@@ -1000,11 +1012,12 @@ static bool room_for(size_t total, size_t block, uint32_t but, const char *who) 
             return true;
         }
     }
-    size_t free = psram_free(), big = psram_largest();
+    size_t free = psram_free(), big = psram_largest(), whole = pages ? page_room() : 0u;
     lock();
-    snprintf(M.why, sizeof M.why, "moy_mem: %s needs %u bytes and a block of %u: PSRAM has "
+    snprintf(M.why, sizeof M.why, "moy_mem: %s needs %u bytes %s %u: PSRAM has "
              "%u free, %u of it reserved for runs, its largest block %u, and %s; close what "
-             "holds PSRAM", who, (unsigned)total, (unsigned)block,
+             "holds PSRAM", who, (unsigned)total, pages ? "as pages, which whole pages hold"
+             : "and a block of", (unsigned)(pages ? whole : block),
              (unsigned)(free == SIZE_MAX ? 0u : free), (unsigned)reserved(but),
              (unsigned)(big == SIZE_MAX ? 0u : big),
              on_vm() || posted ? "the caches left cannot make the rest"
@@ -1015,12 +1028,17 @@ static bool room_for(size_t total, size_t block, uint32_t but, const char *who) 
 
 bool moy_mem_room(size_t total, size_t block) {
     ensure();
-    return room_here(total, block, 0u);
+    return room_here(total, block, 0u, false);
 }
 
 bool moy_mem_post(size_t total, size_t block) {
     ensure();
-    return room_for(total, block, 0u, "a shortfall");
+    return room_for(total, block, 0u, false, "a shortfall");
+}
+
+bool moy_mem_post_pages(size_t total) {
+    ensure();
+    return room_for(total, 0u, 0u, true, "a shortfall of pages");
 }
 
 void moy_mem_poster(bool (*post)(void (*fn)(void *arg), void *arg)) {
@@ -1054,7 +1072,7 @@ int moy_mem_need(uint32_t row, size_t total, size_t block) {
     lock();
     snprintf(who, sizeof who, "'%s'", r->tag);
     unlock();
-    if (!room_for(total, block, i, who)) {
+    if (!room_for(total, block, i, false, who)) {
         lock();
         M.st.refused++;
         unlock();

@@ -9,7 +9,8 @@ a fake PSRAM heap of `size` bytes (0: the C library's again, as the host
 runs), `fake_largest(n)` caps that heap's largest free block, `fake_read()`
 is (used, allocs, frees, calls made under the ledger's lock, blocks made as
 pages), `fake_pages(n)` gives that heap a window whose blocks start at `n`
-bytes; `row`, `end`, `take`, `give`, `charge`, `uncharge`, `book`, `unbook`,
+bytes, `fake_scatter(n)` leaves `n` of its free bytes in pieces no page can
+use; `row`, `end`, `take`, `give`, `charge`, `uncharge`, `book`, `unbook`,
 `move`, `resize`, `row_of`, `give_row`, `row_bytes`, THE HEAP's `heap_*` and
 THE CACHES' `cache_raw`, `cache_of`, `uncache`, `hold`, `unhold` and `cached`
 are the C face's calls, an address an int (a raw cache's drops are recorded
@@ -37,6 +38,7 @@ _HAND = (
     ("moy_mem_host_fake", [_U32, _U32], None),
     ("moy_mem_host_fake_largest", [_U32], None),
     ("moy_mem_host_fake_pages", [_U32], None),
+    ("moy_mem_host_fake_scatter", [_U32], None),
     ("moy_mem_host_fake_read", [ctypes.POINTER(_U32 * 5)], None),
     ("moy_mem_row", [_U8, ctypes.c_char_p], _U32),
     ("moy_mem_kind_row", [_U8], _U32),
@@ -70,6 +72,7 @@ _HAND = (
     ("moy_mem_need", [_U32, _Z, _Z], _I),
     ("moy_mem_need_end", [_U32], None),
     ("moy_mem_post", [_Z, _Z], ctypes.c_bool),
+    ("moy_mem_post_pages", [_Z], ctypes.c_bool),
     ("moy_mem_host_poster", [ctypes.c_bool], None),
 )
 
@@ -88,6 +91,10 @@ def fake_largest(n):
 
 def fake_pages(from_bytes):
     _hand().moy_mem_host_fake_pages(int(from_bytes))
+
+
+def fake_scatter(n):
+    _hand().moy_mem_host_fake_scatter(int(n))
 
 
 def fake_read():
@@ -395,6 +402,10 @@ def need_end_row(r):
 
 def post(total, block):
     return _hand().moy_mem_post(int(total), int(block))
+
+
+def post_pages(total):
+    return _hand().moy_mem_post_pages(int(total))
 
 
 def poster(on):

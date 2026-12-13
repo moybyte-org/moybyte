@@ -50,7 +50,7 @@ void *__wrap_os_mmap(void *hint, size_t size, int prot, int flags, os_file_handl
     void *p = memory_map(hint, size, prot, flags, file);
     if (p == NULL && prot == MMAP_PROT_NONE) {
         size_t from = moy_pages_from();
-        if (moy_mem_post(size, from != 0u && size >= from ? 0u : size)) {
+        if (from != 0u && size >= from ? moy_mem_post_pages(size) : moy_mem_post(size, size)) {
             p = memory_map(hint, size, prot, flags, file);
         }
     }

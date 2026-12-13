@@ -165,6 +165,7 @@ void moy_mem_vm(void);                                            // the task th
 int moy_mem_need(uint32_t row, size_t total, size_t block);       // the reservation (2.6); 0: met
 void moy_mem_need_end(uint32_t row);                              // the run is over
 bool moy_mem_post(size_t total, size_t block);                    // the shortfall (4.2)
+bool moy_mem_post_pages(size_t total);                            // the same, in whole pages
 void moy_mem_poster(bool (*post)(void (*fn)(void *), void *));    // the kernel's way to the VM
 void *moy_mem_heap_grow(size_t needed, size_t want, size_t *got); // the gc's growth (4.2)
 size_t moy_mem_heap_floor(void);                                  // the reserve and a step
@@ -188,7 +189,9 @@ declared (a compiled run's `memory.grow` past its reservation and the memory
 of a run that declares none, `native/moy_wasm/moy_wasm_mem.c`; a Lua chunk
 or big block, `native/moycore/moycore_lua.c`, on a service's own task as on
 the VM's) asks `moy_mem_post` when the heap refuses it, then tries once
-more. On the VM's task the drops are made in place; elsewhere the shortfall
+more; a memory made of pages asks `moy_mem_post_pages`, whose room is the
+whole pages the free blocks hold, fewer than their bytes where the heap is
+in pieces. On the VM's task the drops are made in place; elsewhere the shortfall
 goes to the VM's task through the poster the kernel gives the ledger at the
 VM task's start (`moy_kernel.c`): a compiled run's thread through its
 session's `vm_fn` handshake, and `moy_vmq`'s hop for the rest, which the VM's

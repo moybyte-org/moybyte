@@ -85,6 +85,7 @@
       {"py": "elsewhere(yes)", "hand": true, "absent": ["mp"]},
       {"py": "drop_next()", "hand": true, "absent": ["mp"]},
       {"py": "fake_pages(from_bytes)", "hand": true, "absent": ["mp"]},
+      {"py": "fake_scatter(n)", "hand": true, "absent": ["mp"]},
       {"py": "resize(p, n)", "hand": true, "absent": ["mp"]},
       {"py": "row_of(p)", "hand": true, "absent": ["mp"]},
       {"py": "give_row(r)", "hand": true, "absent": ["mp"]},
@@ -96,6 +97,7 @@
       {"py": "need_row(r, total, block)", "hand": true, "absent": ["mp"]},
       {"py": "need_end_row(r)", "hand": true, "absent": ["mp"]},
       {"py": "post(total, block)", "hand": true, "absent": ["mp"]},
+      {"py": "post_pages(total)", "hand": true, "absent": ["mp"]},
       {"py": "poster(on)", "hand": true, "absent": ["mp"]}
     ]
   },
