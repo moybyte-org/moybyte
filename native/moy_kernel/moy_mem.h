@@ -185,6 +185,8 @@ typedef struct {
     uint32_t posts;             // shortfalls posted to the VM's task
     uint32_t reserved;          // what the runs have still to take of their needs
     uint32_t runs;              // rows that reserve now (THE RUNS)
+    uint32_t reserve;           // the reserve now: the desk's figure, or the lent one and the runs'
+    uint32_t step;              // the heap's growth step, which a cache leaves above the reserve
 } moy_mem_stats_t;
 
 // The ledger made over `ops` with a block table of `entries` (0: none, a

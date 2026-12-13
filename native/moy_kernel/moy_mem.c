@@ -1258,6 +1258,8 @@ void moy_mem_stats(moy_mem_stats_t *out) {
     }
     out->reserved = (uint32_t)reserved(0u);
     out->runs = (uint32_t)__atomic_load_n(&M.runs, __ATOMIC_RELAXED);
+    out->reserve = (uint32_t)reserve();
+    out->step = (uint32_t)M.step;
     unlock();
     out->psram_free = M.ops->free_total ? (uint32_t)M.ops->free_total() : 0u;
     out->psram_largest = M.ops->largest ? (uint32_t)M.ops->largest() : 0u;

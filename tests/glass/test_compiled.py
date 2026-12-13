@@ -286,8 +286,10 @@ def wasi_commands_run(board, board_dir):
 
 # -- the shortfall posted off the VM's task (native/moy_kernel/moy_mem.h) -------
 
-# moy_mem.stats() fields: free, reserved, the caches' bytes, drops, posts
-_ST = "(lambda s: (s[0], s[17], s[15], s[10], s[16]))(__import__('moy_mem').stats())"
+# moy_mem.stats() fields: free, reserved, the caches' bytes, drops, posts,
+# the reserve, the growth step
+_ST = ("(lambda s: (s[0], s[17], s[15], s[10], s[16], s[19], s[20]))"
+       "(__import__('moy_mem').stats())")
 
 
 def _post_answer(board, timeout=20.0):
@@ -311,12 +313,46 @@ def _post_from_a_thread(board, total, hold_ms=0):
     return got, st0, board.pyval(_ST, strict=True)
 
 
+# The probe's cache, sized from the ledger's own figures as it stands: a
+# cache is made only where PSRAM free, less it, stays at or above the reserve
+# plus one growth step (memory_budget.md, decision 3), so `want` bytes are
+# asked of the drops first (moy_mem.room, on the VM's task: the desk's own
+# caches may hold that headroom) and the cache is what the headroom then
+# leaves, up to `want`, less a margin for what a frame takes meanwhile. A
+# plain ledger cache, so it is the same on every board: no canvas, and no
+# size the canvas's refusal memo bars. ws._pp_made: (bytes, free, reserve,
+# step, live).
+_PROBE = """
+import moy_mem
+s = moy_mem.stats()
+moy_mem.room(%(want)d + s[19] + s[20], %(want)d + s[20])
+s = moy_mem.stats()
+n = min(%(want)d, max(0, s[0] - s[19] - s[20] - 16384) // 4096 * 4096)
+ws._pp_lay = moy_mem.cache(n, moy_mem.STAMP) if n >= %(least)d else None
+ws._pp_made = (n, s[0], s[19], s[20], ws._pp_lay is not None and ws._pp_lay.live)
+"""
+
+_UNPROBE = """
+if getattr(ws, '_pp_lay', None) is not None:
+    __import__('moy_mem').free(ws._pp_lay)
+ws._pp_lay = None
+"""
+
+
+def _probe_cache(board, want, least):
+    """A ledger cache of `want` bytes from the headroom (_PROBE), at least
+    `least`: (bytes, free, reserve, step, live), asserted live."""
+    board.pyexec(_PROBE % {"want": want, "least": least}, strict=True, timeout=60)
+    made = board.pyval("ws._pp_made", strict=True)
+    assert made[4], ("the probe's cache was refused: %d bytes of at least %d, PSRAM free "
+                     "%d over a reserve %d and a growth step %d (%s)"
+                     % (made[0], least, made[1], made[2], made[3],
+                        board.pyval("__import__('moy_mem').why()", strict=True)))
+    return made
+
+
 _FILL = """
 import moy_alloc, moy_mem
-for h in (512, 448, 384):
-    ws._pp_lay = ws.bound_sys_canvas.new_cache(1024, h, moy_mem.STAMP)
-    if ws._pp_lay.live:
-        break
 ws._pp_fill = []
 try:
     while moy_mem.stats()[0] > %d:
@@ -327,10 +363,10 @@ ws._pp_filled = (moy_mem.stats()[0], ws._pp_lay.live, len(ws._pp_fill))
 """
 
 _UNFILL = """
-for v in ws._pp_fill:
+for v in getattr(ws, '_pp_fill', None) or ():
     __import__('moy_alloc').free(v)
-ws._pp_fill = ws._pp_lay = None
-"""
+ws._pp_fill = None
+""" + _UNPROBE
 
 
 def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
@@ -345,10 +381,11 @@ def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
     compiled cart's frame, a post from a thread that is not that cart's is
     refused at once (the kernel's poster's -2): the VM's task cannot run it,
     and waiting would hang both. Then a WASI command's memory.grow with PSRAM
-    filled to its last 128 KB beside a cache of 768 KB to 1 MB (what the
-    reserve leaves a cache): the grow runs short on
-    the command's own thread, its shortfall is served on the VM's task, and
-    the grow succeeds."""
+    filled to its last 128 KB beside a cache of 384 to 768 KB: the grow runs
+    short on the command's own thread, its shortfall is served on the VM's
+    task, and the grow succeeds. Each probe cache is made from the headroom
+    the ledger's figures give at the time (_PROBE), the desk's caches
+    dropped for it first."""
     import tempfile
     from tools import wasm_cart
     wasm_signing_key()
@@ -359,10 +396,8 @@ def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
     board.pyval(RESCAN, timeout=60)
 
     # served: a cache the drops make it from
-    board.pyexec("ws._pp_lay = ws.bound_sys_canvas.new_cache(512, 512, "
-                 "__import__('moy_mem').STAMP)", strict=True)
     try:
-        assert board.pyval("ws._pp_lay.live", strict=True), "the probe's cache was refused"
+        _probe_cache(board, 256 * 1024, 128 * 1024)
         free, keep = board.pyval(_ST, strict=True)[:2]
         (posted, _ms, why), st0, st1 = _post_from_a_thread(board, free - keep + 64 * 1024)
         assert posted, "a shortfall the caches make was refused: %s" % why
@@ -375,7 +410,7 @@ def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
         assert not posted and "the caches left cannot make the rest" in why, why
         assert st1[4] == st0[4] + 1 and st1[3] == st0[3], (st0, st1)
     finally:
-        board.pyexec("ws._pp_lay = None", strict=True)
+        board.pyexec(_UNPROBE, strict=True)
 
     # the VM's task blocked in another session's call: refused, not waited on
     title = STUCK["wasm"][0]
@@ -401,8 +436,9 @@ def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
     n0 = len(board.lines)
     board._write_line("sh wasi.probe/probe grow 4 3000")
     time.sleep(1.0)
-    st0 = board.pyval(_ST, strict=True)
     try:
+        _probe_cache(board, 768 * 1024, 384 * 1024)
+        st0 = board.pyval(_ST, strict=True)
         board.pyexec(_FILL % (128 * 1024), strict=True, timeout=60)
         filled = board.pyval("ws._pp_filled", strict=True)
         assert filled[1], "the cache was refused (%r)" % (filled,)

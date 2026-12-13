@@ -5,7 +5,8 @@
 //   stats()            (psram_free, psram_largest, table_cap, table_used,
 //                      table_high, rows, rows_high, refused, over,
 //                      cache_refused, drops, drop_bytes, strays, stale,
-//                      caches, cache_bytes, posts, reserved, runs)
+//                      caches, cache_bytes, posts, reserved, runs,
+//                      reserve, step)
 //   held(kind)         a kind's rows: their blocks and charges, in bytes
 //   why()              the last refusal, with its fix
 //   kind_name(kind)
