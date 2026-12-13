@@ -223,11 +223,14 @@ def _wm_meters_measured(board, win):
             if got.get(name) is not None:
                 seen.setdefault(name, got[name])
 
-    # Under the chaos lever's `drop` every take drops the drag backdrop
-    # before a frame's paint ends, so the WM draws the desk live through the
-    # drag (wm_paint._capture_backdrop) and restores nothing: `wmr` has no
-    # frame to measure.
-    want = [n for n in _WM_METERS if not (n == "wmr" and glass.CHAOS == "drop")]
+    # The drag backdrop is a ledger cache (moy_mem.BACKDROP), and under the
+    # chaos lever there is none to restore from: under `drop` every take
+    # drops it before a frame's paint ends, and under `refuse` none is made
+    # (one made before the lever survives only on a board the session
+    # resets, and the drop stage before it took the attached boards'). The WM
+    # then draws the desk live through the drag (wm_paint._capture_backdrop)
+    # and restores nothing: `wmr` has no frame to measure.
+    want = [n for n in _WM_METERS if not (n == "wmr" and glass.CHAOS in ("drop", "refuse"))]
     missing = [n for n in want if n not in seen]
     assert not missing, (
         "%s never carried a number across a whole window drag (saw %r) -- "
