@@ -7,7 +7,7 @@
 static mp_obj_t face_moy_mem_stats(void) {
     moy_mem_stats_t out;
     moy_mem_stats(&out);
-    mp_obj_t t_[19] = {
+    mp_obj_t t_[21] = {
         mp_obj_new_int_from_uint(out.psram_free),
         mp_obj_new_int_from_uint(out.psram_largest),
         mp_obj_new_int_from_uint(out.table_cap),
@@ -27,8 +27,10 @@ static mp_obj_t face_moy_mem_stats(void) {
         mp_obj_new_int_from_uint(out.posts),
         mp_obj_new_int_from_uint(out.reserved),
         mp_obj_new_int_from_uint(out.runs),
+        mp_obj_new_int_from_uint(out.reserve),
+        mp_obj_new_int_from_uint(out.step),
     };
-    return mp_obj_new_tuple(19, t_);
+    return mp_obj_new_tuple(21, t_);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_mem_stats_obj, face_moy_mem_stats);
 

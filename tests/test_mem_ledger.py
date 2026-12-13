@@ -592,6 +592,22 @@ def test_on_the_vms_task_a_shortfall_is_dropped_for_in_place(s3_line):
     mm.give(filler)
 
 
+def test_a_shortfall_of_pages_counts_whole_pages(s3_line):
+    """A memory made of pages has only the whole pages of the free bytes:
+    free bytes in pieces count for a plain shortfall and not for one of
+    pages, which drops a cache to make the pages up."""
+    mm.fake_pages(256 * KIB)
+    a = mm.cache_raw(mm.STAMP, 600 * KIB)
+    filler = _down_to(1 * MIB)
+    mm.fake_scatter(400 * KIB)
+    assert mm.post(800 * KIB, 0) and mm.cached(a), "800 KiB of bytes are free"
+    assert mm.post_pages(800 * KIB) and not mm.cached(a), "624 KiB of pages: a drop"
+    assert not mm.post_pages(4 * MIB)
+    assert "as pages, which whole pages hold" in mm.why()
+    mm.fake_scatter(0)
+    mm.give(filler)
+
+
 def test_no_drop_runs_under_the_lock(s3_line):
     a = mm.cache_raw(mm.STAMP, 600 * KIB)
     filler = _down_to(300 * KIB)

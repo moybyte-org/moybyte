@@ -59,8 +59,10 @@
 // heap refuses it, then tries once more. On the VM's task the drops are made
 // in place; on another task the shortfall is posted to the VM's task through
 // the poster the kernel gives the ledger (moy_mem_poster: a session's own
-// handshake, else moy_vmq's hop), the caller waiting for the drops. With no
-// poster, or one that cannot reach the VM's task, it is refused.
+// handshake, else moy_vmq's hop, after the compiled frame the VM's task is
+// blocked in returns), the caller waiting for the drops. With no poster, or
+// one that cannot reach the VM's task in the runaway watch's bound, it is
+// refused.
 //
 // THE CACHES (memory_budget.md, 4.4). A cache is one block of the CACHE
 // row whose loss costs its holder a repaint or a re-read: its ORDER (the drop
@@ -155,7 +157,8 @@ enum { MOY_MEM_CHAOS_OFF = 0, MOY_MEM_CHAOS_DROP = 1, MOY_MEM_CHAOS_REFUSE = 2 }
 // `free_total` and `largest` read PSRAM (NULL: unknown); `internal` says a
 // block is internal SRAM; `resize` makes a block hold `n` bytes where it
 // stands and returns it, or NULL with the block as it was (NULL: nothing is
-// resized).
+// resized); `page_room` reads the bytes a block of pages could be made of
+// now (moy_pages_room; NULL: the free bytes).
 typedef struct {
     void *(*alloc)(size_t n, size_t align, unsigned kmem_flags);
     void (*free)(void *p);
@@ -164,6 +167,7 @@ typedef struct {
     bool (*internal)(const void *p);
     void *(*resize)(void *p, size_t n);
     bool (*paged)(const void *p);       // a block made as pages (NULL: none is)
+    size_t (*page_room)(void);
 } moy_mem_ops_t;
 
 typedef struct {
@@ -186,6 +190,8 @@ typedef struct {
     uint32_t posts;             // shortfalls posted to the VM's task
     uint32_t reserved;          // what the runs have still to take of their needs
     uint32_t runs;              // rows that reserve now (THE RUNS)
+    uint32_t reserve;           // the reserve now: the desk's figure, or the lent one and the runs'
+    uint32_t step;              // the heap's growth step, which a cache leaves above the reserve
 } moy_mem_stats_t;
 
 // The ledger made over `ops` with a block table of `entries` (0: none, a
@@ -217,6 +223,9 @@ bool moy_mem_heap_lent(void);
 // The bytes one growth could take now: PSRAM's free bytes less the reserve,
 // at most its largest block. A pure query, for gc_info under the gc's mutex.
 size_t moy_mem_heap_room(void);
+// The PSRAM an allocator's passing hold leaves free: the reserve and one
+// growth step, read without the lock like the room.
+size_t moy_mem_heap_floor(void);
 // The VM's first area: a HEAP block of exactly `n` bytes, or NULL.
 void *moy_mem_heap_area(size_t n);
 // A grown area of at least `needed` and at most `want` bytes, its size in
@@ -266,8 +275,11 @@ void moy_mem_need_end(uint32_t row);
 // runs' reservations and a block of `block`, after the drops the VM's task
 // made for them (posted to it from another task, the caller waiting); and
 // the kernel's way to reach that task: `post(fn, arg)` runs fn(arg) on it
-// and returns once it has, or false where it cannot.
+// and returns once it has, or false where it cannot. moy_mem_post_pages:
+// the same for a block of `total` bytes made of pages, which the free bytes
+// hold only as whole pages (`page_room`).
 bool moy_mem_post(size_t total, size_t block);
+bool moy_mem_post_pages(size_t total);
 void moy_mem_poster(bool (*post)(void (*fn)(void *arg), void *arg));
 // The calling task is the VM's from now on: the one task that drops.
 void moy_mem_vm(void);

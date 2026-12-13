@@ -72,6 +72,7 @@ void mem_allocator_free(mem_allocator_t allocator, void *ptr);
 #include "moy_log.h"
 #include "moy_evq.h"
 #include "moy_vmq.h"
+#include "moy_play.h"
 #include "moy_loop.h"
 #include "moy_proc_exit.h"
 #include "../moy_net/moy_ota.h"
@@ -1000,6 +1001,11 @@ typedef struct sess {
 // desk carries two pointers and not the structs.
 static sess_t *g_sess;
 
+// The session whose call the VM's task is blocked in now (sess_wait), or
+// NULL: what THE SHORTFALL's wait reads (moy_wasm_vm_wait). Written by the VM's
+// task alone.
+static sess_t *volatile g_vm_in;
+
 // -- the runtime's allocator ---------------------------------------------------
 //
 // One runtime serves every open session (WAMR counts its inits): it is made
@@ -1074,6 +1080,8 @@ static void rt_free(void *p)
 // request the thread makes at once is never refused as unserved.
 static void sess_wait(sess_t *s)
 {
+    sess_t *was = g_vm_in;
+    g_vm_in = s;
     for (;;) {
         xSemaphoreTake(s->back, portMAX_DELAY);
         void (*fn)(void *) = s->vm_fn;
@@ -1085,6 +1093,7 @@ static void sess_wait(sess_t *s)
         xSemaphoreGive(s->vm_done);
     }
     s->waiting = false;
+    g_vm_in = was;
 }
 
 int moy_wasm_register_rows(const char *module, const NativeSymbol *rows, uint32_t n)
@@ -1098,6 +1107,44 @@ int moy_wasm_register_rows(const char *module, const NativeSymbol *rows, uint32_
         s->rt_heap = false;
     }
     return ok ? 1 : 0;
+}
+
+// THE SHORTFALL's wait (moy_mem.h): with the VM's task blocked in a
+// session's call that is not the calling task's (moy_wasm_on_vm's -2), wait
+// for that call to return: true once the VM's task is out of every session's
+// call, and the poster hops through moy_vmq like any other task, which the
+// VM's task serves before its next frame. The wait is bounded by the runaway
+// watch's longest budget and a poll either side, which ends a stuck frame:
+// false past it, and false at once for a lane of that session, whose frame
+// waits on the lane. The caller holds nothing while it waits, so a frame
+// that waits on the caller's own service ends the wait at the bound, never
+// in a deadlock.
+#define VM_WAIT_US ((int64_t)(MOY_PLAY_STUCK_MAX_MS + 2u * MOY_PLAY_WATCH_POLL_MS) * 1000)
+
+static bool lane_of(const sess_t *s)
+{
+    for (int i = 1; i <= LANES_MAX; i++) {
+        if (s->lane[i].up && pthread_equal(s->lane[i].tid, pthread_self())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool moy_wasm_vm_wait(void)
+{
+    sess_t *in = g_vm_in;
+    if (in != NULL && (in->thread == xTaskGetCurrentTaskHandle() || lane_of(in))) {
+        return false;
+    }
+    int64_t end = moy_now_us() + VM_WAIT_US;
+    while (g_vm_in != NULL) {
+        if (moy_now_us() >= end) {
+            return false;
+        }
+        vTaskDelay(1);
+    }
+    return true;
 }
 
 int moy_wasm_on_vm(void (*fn)(void *arg), void *arg)
@@ -2430,13 +2477,16 @@ static const mp_rom_obj_tuple_t mod_stack_obj = {
     { MP_ROM_INT(MOY_WASM_STACK_BYTES), MOY_WASM_STACK_PSRAM ? MP_ROM_TRUE : MP_ROM_FALSE }
 };
 
-// post_probe(total, block, hold_ms) starts THE SHORTFALL's test lever
+// post_probe(total, block, hold_ms[, relative]) starts THE SHORTFALL's test lever
 // (native/moy_kernel/moy_mem.h); post_probe() -> None while it waits, else
-// (posted, waited_ms, why). A thread of its own waits, up to 15 s, until the
-// VM's task has been blocked in one session's call for `hold_ms` (a stuck
-// cart's frame), then asks moy_mem_post(total, block) from there: the case
-// nothing but that session's own thread can reach, which the kernel's
-// poster refuses (moy_wasm_on_vm's -2). With no session's call to wait for
+// (posted, waited_ms, why), waited_ms from the start to the answer. With
+// `relative`, `total` is asked beyond PSRAM's free less the runs'
+// reservations as they stand when it asks. A
+// thread of its own waits, up to 15 s, until the VM's task has been blocked
+// in one session's call for `hold_ms` (a stuck cart's frame), then asks
+// moy_mem_post(total, block) from there: the case nothing but that session's
+// own thread can reach, which the kernel's poster answers once the call
+// returns (moy_wasm_vm_wait). With no session's call to wait for
 // (hold_ms 0) it asks at once, through moy_vmq's hop.
 #define PROBE_WAIT_US 15000000
 static struct {
@@ -2444,6 +2494,7 @@ static struct {
     bool posted;
     uint32_t waited_ms, hold_ms;
     size_t total, block;
+    bool relative;
     char why[200];
 } g_probe;
 
@@ -2465,8 +2516,14 @@ static void *probe_thread(void *arg)
         }
         vTaskDelay(1);
     }
+    size_t total = g_probe.total;
+    if (g_probe.relative) {
+        moy_mem_stats_t st;
+        moy_mem_stats(&st);
+        total += st.psram_free > st.reserved ? st.psram_free - st.reserved : 0u;
+    }
+    g_probe.posted = moy_mem_post(total, g_probe.block);
     g_probe.waited_ms = (uint32_t)((moy_now_us() - t0) / 1000);
-    g_probe.posted = moy_mem_post(g_probe.total, g_probe.block);
     snprintf(g_probe.why, sizeof g_probe.why, "%s", g_probe.posted ? "" : moy_mem_why());
     __atomic_store_n(&g_probe.state, 2, __ATOMIC_RELEASE);
     return NULL;
@@ -2483,13 +2540,15 @@ static mp_obj_t mod_post_probe(size_t n_args, const mp_obj_t *a)
                           mp_obj_new_str(g_probe.why, strlen(g_probe.why)) };
         return mp_obj_new_tuple(3, t);
     }
-    if (n_args != 3 || g_probe.state == 1) {
-        mp_raise_ValueError(MP_ERROR_TEXT("moy_wasm.post_probe(total, block, hold_ms) once "
-                                          "the last one answered; post_probe() reads it"));
+    if (n_args < 3 || g_probe.state == 1) {
+        mp_raise_ValueError(MP_ERROR_TEXT("moy_wasm.post_probe(total, block, hold_ms[, "
+                                          "relative]) once the last one answered; "
+                                          "post_probe() reads it"));
     }
     g_probe.total = (size_t)mp_obj_get_int(a[0]);
     g_probe.block = (size_t)mp_obj_get_int(a[1]);
     g_probe.hold_ms = (uint32_t)mp_obj_get_int(a[2]);
+    g_probe.relative = n_args > 3 && mp_obj_is_true(a[3]);
     g_probe.state = 1;
     pthread_t tid;
     if (moy_wasm_spawn(&tid, probe_thread, NULL, 4096, false, MOY_WASM_SVC_CORE,
@@ -2500,7 +2559,7 @@ static mp_obj_t mod_post_probe(size_t n_args, const mp_obj_t *a)
     pthread_detach(tid);
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_post_probe_obj, 0, 3, mod_post_probe);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_post_probe_obj, 0, 4, mod_post_probe);
 
 static const mp_rom_map_elem_t moy_wasm_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_post_probe), MP_ROM_PTR(&mod_post_probe_obj) },

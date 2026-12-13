@@ -198,14 +198,22 @@ int main(int argc, char **argv) {
         return app();
     }
     if (strcmp(verb, "grow") == 0 && argc > 3) {
-        // `grow PAGES MS`: wait MS (the console sets PSRAM short meanwhile),
-        // then grow the linear memory by PAGES and write its last byte
-        for (int ms = atoi(argv[3]); ms > 0; ms -= 20) {
+        // `grow PAGES FILE`: wait while FILE is there (the console sets
+        // PSRAM short meanwhile and deletes it), at most a minute, then
+        // grow the linear memory by PAGES and write its last byte
+        int waited = 0;
+        while (access(argv[3], F_OK) == 0 && waited < 60000) {
             usleep(20000);
+            waited += 20;
         }
+        if (access(argv[3], F_OK) == 0) {
+            fprintf(stderr, "grow: %s still there after %d ms\n", argv[3], waited);
+            return 2;
+        }
+        long pages = (long)__builtin_wasm_memory_size(0);
         long was = (long)__builtin_wasm_memory_grow(0, atoi(argv[2]));
         if (was < 0) {
-            printf("grow refused\n");
+            fprintf(stderr, "grow refused: %s pages past %ld\n", argv[2], pages);
             return 1;
         }
         volatile uint8_t *end = (volatile uint8_t *)(__builtin_wasm_memory_size(0) * 65536 - 1);

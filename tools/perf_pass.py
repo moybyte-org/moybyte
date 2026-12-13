@@ -323,6 +323,10 @@ BOOT_ANIM_SPEC = (
     ("draw max", "draw_us_max", "us", LOWER, 25.0, 500.0),
     ("draw avg", "draw_us_avg", "us", LOWER, 10.0, 500.0),
 )
+# Seconds the phase waits for an animation still playing to hand back: its
+# length (MOY_BOOT_ANIM_DURATION_MS, 3.8 s) and the frames the console owed
+# it, with room to spare.
+BOOT_ANIM_WAIT_S = 15.0
 
 
 # -- the record ----------------------------------------------------------------
@@ -1149,16 +1153,24 @@ class Stage:
     def boot_anim(self):
         """The boot animation the board's boot played (boot_anim_metrics),
         read only while the VM is the boot's: a VM started again since (a
-        soft reset) is no boot to read, and fails the phase. Where none
-        played, why is the condition `boot_anim`."""
+        soft reset) is no boot to read, and fails the phase. The desk answers
+        before the animation has played its length (a T-Deck's desk is up in
+        less), so one still playing is waited for, up to BOOT_ANIM_WAIT_S
+        from the first reading: one that has not handed back by then fails
+        the phase. Where none played, why is the condition `boot_anim`."""
         b = self.b
-        start = b.state(keys=["start"]).get("start")
-        if start is None:
-            raise RuntimeError("no kernel start: a tier without the kernel")
-        if start.get("kind") != "boot":
-            raise RuntimeError("not at a boot: the VM started again since it "
-                               "(start %r)" % start.get("kind"))
-        anim = start.get("anim")
+        end = time.monotonic() + BOOT_ANIM_WAIT_S
+        while True:
+            start = b.state(keys=["start"]).get("start")
+            if start is None:
+                raise RuntimeError("no kernel start: a tier without the kernel")
+            if start.get("kind") != "boot":
+                raise RuntimeError("not at a boot: the VM started again since it "
+                                   "(start %r)" % start.get("kind"))
+            anim = start.get("anim")
+            if anim is None or anim.get("done") or time.monotonic() >= end:
+                break
+            b.drain(0.5)
         if anim is not None and not anim.get("done"):
             raise RuntimeError("the boot animation has not handed back: %r" % (anim,))
         self.metrics.update(boot_anim_metrics(anim))

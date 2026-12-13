@@ -43,7 +43,7 @@ static bool never_internal(const void *p) {
 }
 
 static const moy_mem_ops_t LIBC = { libc_alloc, libc_free, NULL, NULL, never_internal, NULL,
-                                    NULL };
+                                    NULL, NULL };
 
 const moy_mem_ops_t *moy_mem_platform(uint32_t *entries) {
     *entries = HOST_ENTRIES;
@@ -65,7 +65,7 @@ typedef union {
 } fake_hdr_t;
 
 static struct {
-    size_t size, used, largest, pages_from;
+    size_t size, used, largest, pages_from, scatter;
     uint32_t allocs, frees, locked, pages;
 } F;
 
@@ -78,12 +78,17 @@ static size_t fake_largest(void) {
     return F.largest != 0u && F.largest < f ? F.largest : f;
 }
 
+static size_t fake_page_room(void) {
+    size_t f = fake_free();
+    return f > F.scatter ? f - F.scatter : 0u;
+}
+
 static void *fake_alloc(size_t n, size_t align, unsigned flags) {
     (void)align;
     F.locked += moy_mem_host_locked() ? 1u : 0u;
     bool pages = (flags & (MOY_KMEM_PAGES | MOY_KMEM_SPILL)) && F.pages_from != 0u
         && n >= F.pages_from && ((flags & MOY_KMEM_PAGES) || n > fake_largest());
-    if (n > (pages ? fake_free() : fake_largest())) {
+    if (n > (pages ? fake_page_room() : fake_largest())) {
         return NULL;
     }
     fake_hdr_t *h = libc_alloc(sizeof(fake_hdr_t) + n, 0u, flags);
@@ -122,7 +127,7 @@ static bool fake_paged(const void *p) {
 }
 
 static const moy_mem_ops_t FAKE = { fake_alloc, fake_release, fake_free, fake_largest,
-                                    never_internal, fake_resize, fake_paged };
+                                    never_internal, fake_resize, fake_paged, fake_page_room };
 
 // The ledger made again over a fake heap of `size` bytes and a table of
 // `entries`; 0 bytes: over the C library again, as the host runs.
@@ -141,6 +146,12 @@ void moy_mem_host_fake_largest(uint32_t largest) {
 
 void moy_mem_host_fake_pages(uint32_t from) {
     F.pages_from = from;
+}
+
+// `bytes` of the fake heap's free bytes in pieces smaller than a page, which
+// no block of pages can use (0: none).
+void moy_mem_host_fake_scatter(uint32_t bytes) {
+    F.scatter = bytes;
 }
 
 // [used, allocs, frees, calls under the lock, blocks made as pages]

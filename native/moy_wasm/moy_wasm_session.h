@@ -130,6 +130,12 @@ void moy_wasm_session_terminate(void);
 // blocked in a call of a session's, which nothing else can reach until that
 // call returns (the call is then not made).
 int moy_wasm_on_vm(void (*fn)(void *arg), void *arg);
+// THE SHORTFALL's wait (native/moy_kernel/moy_mem.h), from a task that got
+// -2 above: true once the MicroPython task is out of every session's call,
+// waited for up to the runaway watch's longest budget and a poll either
+// side; false past that, or at once from a lane of that session (its frame
+// waits on the lane). The caller holds nothing while it waits.
+bool moy_wasm_vm_wait(void);
 
 #ifndef MOY_WASM_JS
 // From ops->runtime_up: register `rows` for imports from `module` as they
