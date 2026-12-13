@@ -43,7 +43,8 @@ def pytest_configure(config):
     for line in ("needs(*names): the capabilities the check needs (tools/board_caps.py)",
                  "peer_needs(*names): what a pair check needs of the peer board",
                  "check(name): the generic check a [[hardware.resource]] row names",
-                 "xfail_on(*boards, reason): a strict xfail on boards new to the check"):
+                 "xfail_on(*boards, reason): a strict xfail on boards new to the check",
+                 "chaos: the chaos stage runs the check too (MOYBYTE_GLASS_CHAOS)"):
         config.addinivalue_line("markers", line)
 
 
@@ -99,6 +100,11 @@ def pytest_collection_modifyitems(config, items):
         for item in items:
             item.add_marker(skip)
         return
+    if glass.CHAOS:
+        out = [it for it in items if not list(it.iter_markers("chaos"))]
+        if out:
+            config.hook.pytest_deselected(items=out)
+            items[:] = [it for it in items if it not in out]
     for item in items:
         unmet = _unmet(item, "needs", glass.CAPS)
         unmet += ["check:" + m.args[0] for m in item.iter_markers("check")
@@ -149,6 +155,8 @@ def board():
     with on_glass.session(glass.PORT, board_dir=glass.BOARD_DIR) as b:
         glass.arm(b)
         yield b
+        if glass.CHAOS:
+            b.cmd("chaos off", wait_for="CHAOS ")
         if p4 and glass.has("resettable"):
             b.ser.write(b"\r\x03")
             b.drain(0.5)

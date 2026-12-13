@@ -524,7 +524,7 @@ def test_the_ledger_line_gates_its_counts_lower_and_informs_its_table():
         KINDS = 2
 
         def stats(self):
-            return (100, 50, 2560, 40, 90, 12, 14, 3, 1, 0, 7, 70000, 0, 2)
+            return (100, 50, 2560, 40, 90, 12, 14, 3, 1, 0, 7, 70000, 0, 2, 5, 3072)
 
         def kind_name(self, k):
             return ("procs", "media")[k]
@@ -543,6 +543,7 @@ def test_the_ledger_line_gates_its_counts_lower_and_informs_its_table():
     assert got["ledger refused"]["value"] == 3 and got["ledger drops"]["value"] == 7
     assert got["ledger stale"]["value"] == 2
     assert got["gc grow stall"]["value"] == 12345 and got["gc grow stall longest"]["value"] == 3000
+    assert got["ledger caches"]["value"] == 3.0 and not pp.gated(got["ledger caches"])
     assert all(m["better"] == pp.LOWER for m in got.values())
     assert not pp.gated(got["ledger table high"]) and pp.gated(got["ledger drops"])
     bare = pp.ledger_metrics(ledger_line(Mem(), None))
@@ -1009,3 +1010,20 @@ def test_a_run_on_another_tier_than_asked_is_not_measured(monkeypatch, ran):
         st.cart("Jet Teapot", "Jet Teapot native uncapped", 2, tier="elf")
     assert "Jet Teapot native uncapped fps" not in st.metrics
     assert b.said[-1] == "leave"
+
+
+def test_the_modal_arm_times_the_menus_first_frame_and_gives_frame_back(tmp_path, monkeypatch):
+    """`modal open`'s arm, run on a host console as the dev channel runs it
+    on a board: the next frame opens the system menu and is timed into
+    `ws._modal_us`, and `ws.frame` is the console's own again after it."""
+    import time
+    from ws_helpers import build_desktop_ws
+    ws = build_desktop_ws(tmp_path)
+    ws.frame(1 / 30)
+    monkeypatch.setattr(time, "ticks_us", lambda: int(time.monotonic() * 1e6), raising=False)
+    monkeypatch.setattr(time, "ticks_diff", lambda a, b: a - b, raising=False)
+    exec(pp._MODAL_ARM, {"ws": ws})
+    assert ws.sysmenu.open and ws._modal_us is None
+    ws.frame(1 / 30)
+    assert ws._modal_us is not None and ws._modal_us >= 0
+    assert "frame" not in vars(ws)

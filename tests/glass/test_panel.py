@@ -3,7 +3,7 @@ session that leaks, a DSI scan's underruns, the windowed tier's meters and a
 drag, the PPA, and the idle ladder's blank, wake and saver."""
 
 import glass
-from glass import needs, check
+from glass import needs, check, chaos
 from on_glass import display_underruns_are_zero, perf_diag
 
 
@@ -223,7 +223,12 @@ def _wm_meters_measured(board, win):
             if got.get(name) is not None:
                 seen.setdefault(name, got[name])
 
-    missing = [n for n in _WM_METERS if n not in seen]
+    # Under the chaos lever's `drop` every take drops the drag backdrop
+    # before a frame's paint ends, so the WM draws the desk live through the
+    # drag (wm_paint._capture_backdrop) and restores nothing: `wmr` has no
+    # frame to measure.
+    want = [n for n in _WM_METERS if not (n == "wmr" and glass.CHAOS == "drop")]
+    missing = [n for n in want if n not in seen]
     assert not missing, (
         "%s never carried a number across a whole window drag (saw %r) -- "
         "the column is dead, not merely quiet" % (missing, seen))
@@ -335,6 +340,7 @@ def test_the_ppa_composite_is_live(board):
 
 
 @needs("console", "windowed")
+@chaos
 def test_the_wm_meters_answer_for_the_frame_they_measured(board):
     wm_meters_answer_for_the_frame_they_measured(board)
 
@@ -381,6 +387,7 @@ ws._glass_desk = (_n, _frame)
 
 
 @needs("console", "windowed")
+@chaos
 def test_a_window_opened_under_a_banner_leaves_no_banner_and_its_first_tap_no_desk(board):
     """A window opens under an unlock's banner (an app's first open on a
     fresh console): once the banner's time is up, every buffer holds the
@@ -434,6 +441,7 @@ def test_idle_screen_blank_and_wake(board):
 
 
 @needs("console")
+@chaos
 def test_the_saver_comes_and_its_wake_repaints(board):
     idle_saver_and_wake(board)
 

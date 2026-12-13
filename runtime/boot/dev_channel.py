@@ -714,7 +714,7 @@ def owners_line(moycore=None, moy_mem=None, covers=None):
 # moy_mem_stats_t, in its order), by the name the line gives each.
 LEDGER_FIELDS = ("psram_free", "psram_largest", "table_cap", "table_used", "table_high",
                  "rows", "rows_high", "refused", "over", "cache_refused", "drops",
-                 "drop_bytes", "strays", "stale")
+                 "drop_bytes", "strays", "stale", "caches", "cache_bytes")
 
 
 def ledger_line(moy_mem=None, gc=None):
@@ -737,6 +737,22 @@ def ledger_line(moy_mem=None, gc=None):
     parts += ["%s=%s" % (k, _num(v)) for k, v in zip(("grows", "added", "grow_us",
                                                       "grow_max_us"), g)]
     return "LEDGER " + " ".join(parts)
+
+
+CHAOS_MODES = ("off", "drop", "refuse")
+
+
+def chaos_line(moy_mem, args):
+    """`chaos drop|refuse|off`: the ledger's chaos lever
+    (native/moy_kernel/memory_budget.md §4.3), so a board's frames run with
+    every cache dropped at each take or every cache refused. CHAOS <mode>,
+    or REMOTE chaos: and what is missing."""
+    if moy_mem is None:
+        return "REMOTE chaos: this image has no PSRAM ledger (moy_mem)"
+    if len(args) != 1 or args[0] not in CHAOS_MODES:
+        return "REMOTE chaos: one of %s" % "|".join(CHAOS_MODES)
+    moy_mem.chaos(getattr(moy_mem, "CHAOS_" + args[0].upper()))
+    return "CHAOS %s" % args[0]
 
 
 def _import(name):
@@ -1368,6 +1384,9 @@ class DevChannel:
       mem             a forced collect + the live/free split
       ledger          the LEDGER line: the PSRAM ledger's counts and each
                       kind's bytes, and the gc's growth stall (ledger_line)
+      chaos drop|refuse|off   the ledger's chaos lever (chaos_line): drop
+                      every unheld cache at each take, refuse every cache, or
+                      neither. Never persists; a boot is `off`
       bl 0|1          panel backlight. The board keeps RENDERING either way, so
                       a dark screen is a fine way to bench unattended.
       vol <0-7>       master audio level; 0 is silent
@@ -2326,6 +2345,9 @@ class DevChannel:
         if cmd == "ledger":
             import gc
             print(ledger_line(_import("moy_mem"), gc))
+            return
+        if cmd == "chaos":
+            print(chaos_line(_import("moy_mem"), parts[1:]))
             return
         if cmd == "mem":
             import gc

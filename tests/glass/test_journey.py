@@ -40,7 +40,7 @@ import json
 import os
 
 import glass
-from glass import needs
+from glass import needs, chaos
 
 NAME = "Journey Moy"
 PASSWORD = "moonbeam42"
@@ -380,6 +380,7 @@ def _faster(w):
 
 
 @needs("console", "uitree")
+@chaos
 def test_the_first_ten_minutes_from_the_setup_to_a_first_make(board):
     import on_glass
     import push_cart as pc

@@ -47,10 +47,22 @@ def _on_the_night_fixture(monkeypatch):
     boot_on_fixture(monkeypatch)
 
 
+class _TrackedBuf(bytearray):
+    """A tracked buffer: a moy_mem.Buf's bytes, `live` and holds."""
+    live = True
+
+    def hold(self):
+        return self
+
+    def unhold(self):
+        pass
+
+
 class _Tracker:
     """Single-owner off-heap storage, plus a free-time job census."""
 
-    Buf = memoryview
+    Buf = _TrackedBuf
+    COVER = 8
 
     def __init__(self):
         self.live = {}
@@ -59,9 +71,15 @@ class _Tracker:
         self.covers = None      # set once the console exists
 
     def buf(self, n):
-        v = memoryview(bytearray(n))
+        v = _TrackedBuf(n)
         self.live[id(v)] = v
         return v
+
+    def cache(self, n, order):
+        return self.buf(n)
+
+    def epoch(self):
+        return 0
 
     def take(self, payload):
         v = self.buf(len(payload))
@@ -791,9 +809,47 @@ def test_a_job_dropped_mid_decode_gives_its_picture_back(tmp_path):
     covers.invalidate()
     held = moy_mem.held(moy_mem.BUFS)
     src = covers._src_load(cart["path"])
-    job = cover_cache._CoverJob(src, cover_cache.BASE, False, None)
+    job = cover_cache._CoverJob(src, cover_cache.BASE, False, None, covers._take)
     assert job.out is not None
     covers._jobs[(cart["path"], cover_cache.BASE)] = job
     covers.invalidate()
     assert job.out is None and covers._jobs == {}
     assert moy_mem.held(moy_mem.BUFS) == held
+
+
+def test_a_refused_cover_is_not_asked_for_again_until_a_layer_is_released(tmp_path):
+    """A cover the ledger refuses for want of headroom is not asked for on
+    every frame its card is drawn (the Guition S3's idle desk sits near its
+    line, and refused the same 32 KB picture 90 times a suite): its size is
+    asked again once a layer is released (DeviceCanvas.cache_bytes), and
+    the cover then lands."""
+    import moy_mem
+    import device_canvas
+    cart = _mk_cart(tmp_path)
+    ws = build_ws(tmp_path)
+    covers = ws.covers
+    covers.invalidate()
+    device_canvas._SHORT[0] = 0
+    base = moy_mem.stats()[9]
+    moy_mem.chaos(moy_mem.CHAOS_REFUSE)
+    try:
+        for _ in range(5):
+            covers._ms = 0
+            covers._built = False
+            assert covers.cover_for(cart) is None
+        assert moy_mem.stats()[9] == base + 1, "the refused size was asked again"
+    finally:
+        moy_mem.chaos(moy_mem.CHAOS_OFF)
+    covers._ms = 0
+    covers._built = False
+    assert covers.cover_for(cart) is None, "asked again before any room came back"
+    lay = ws.sys_canvas.new_layer(8, 8)
+    lay.release()
+    got = None
+    for _ in range(20):
+        covers._ms = 0
+        covers._built = False
+        got = covers.cover_for(cart)
+        if got is not None:
+            break
+    assert got is not None and got.w == cover_cache.SIDE

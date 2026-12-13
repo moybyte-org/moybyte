@@ -6,7 +6,7 @@
 #   text_at                           the (line, column) under a point of a text view (`ui.text_view`)
 #   text_aim                          a text view's move, aimed before its frame begins
 #   text_cover                        a text view's rows another pass drew over
-#   held_layer                        a console's hold layer, minted; release_held frees one
+#   held_layer                        a console's hold layer, a ledger cache
 """The host side of the public UI API's verbs: `AppHost`, which gathers one
 app's input from the app protocol's handlers and begins its frame
 (moy_ui_api_host_begin), and `Hold`, the page under a modal held while the
@@ -22,6 +22,8 @@ rebound. MicroPython-safe; a frame allocates nothing here.
 """
 
 from array import array
+
+import moy_mem as _mem
 
 import moy_ui as _C
 
@@ -630,6 +632,7 @@ class Hold:
     def __init__(self):
         self.key = None
         self.snapped = False            # the page kept as it was (`snap`)
+        self._kept = None               # ...its layer, held while it is kept
         self._shown = -1                # the frame that drew the page alone and still
         self._over = -1                 # the frame a dialog opened over it first draws
         self._src = None                # this frame's page: the last frame's buffer
@@ -652,7 +655,7 @@ class Hold:
         changes nothing of it (`Workstation._animating`'s word)."""
         held = ws.held_pages
         if (self.key is None or held[1] is not self or self.key != key
-                or ws.animating(dt, pages)):
+                or held[0] is None or not held[0].live or ws.animating(dt, pages)):
             return False
         x, y, w, h = rect
         cv.blit_strip_rect(held[0], 0, 0, x, y, w, h)
@@ -706,6 +709,7 @@ class Hold:
         next modal asks for room again (`held_layer`)."""
         _NO_ROOM[0] = None
         self.key = None
+        self._unhold()
         self.snapped = False
         self._at.clear()
         self._drew = None
@@ -714,12 +718,22 @@ class Hold:
 
     def snap(self, ws, cv):
         """Keep the whole frame of `cv` as it is, before a modal draws over
-        it, where there is room for it (`held_layer`)."""
-        lay = held_layer(ws, cv, 2)
+        it, where there is room for it (`held_layer`'s `need`: nothing draws
+        that frame again while the modal is up)."""
+        self._unhold()
+        lay = held_layer(ws, cv, 2, True)
         self.snapped = lay is not None
         if lay is not None:
             lay.blit_strip(cv, 0, 0)
             ws.held_pages[3] = self
+            self._kept = lay.hold()     # the ledger's drops pass it while the modal is up
+
+    def _unhold(self):
+        lay = self._kept
+        self._kept = None
+        if lay is not None:
+            lay.unhold()
+            lay.keep(_mem.HELD_PAGE)    # a required layer `need` made: a cache again
 
     def unsnap(self, ws, cv):
         """Put the frame `snap` kept back into `cv`."""
@@ -1014,53 +1028,48 @@ def _whole_retained(cv):
 # A console's holds share two layers of its canvas's size, one modal up at
 # a time: `ws.held_pages` = [the layer the page is held in washed, the Hold
 # whose page it holds, the layer a frame is kept in as it was (`Hold.snap`),
-# the Hold that kept it]. Kept across modals (minting one is a third of a
-# dialog's first frame on the T-Deck: the pause card mints both on an idle
-# frame); the fit check's release frees them.
+# the Hold that kept it]. Each is a ledger cache (moy_mem.HELD_PAGE), kept
+# across modals (minting one is a third of a dialog's first frame on the
+# T-Deck: the pause card mints both on an idle frame) until the ledger drops
+# it; the kept frame is held while its modal is up. A frame kept that nothing
+# draws again (a paused run's, on a canvas the run draws into) is the only
+# copy of it while its card is up: refused as a cache, it is a required layer
+# for as long, and a cache again after (`Hold.snap`).
 
-# The canvas size a hold layer last found no room at: not asked for again
-# until a modal closes or a hold layer is given back, because each ask the
-# glass cannot serve collects the whole heap first, and `Hold.layer` asks on
-# every still frame of a modal.
+# The canvas size a hold layer was last refused at: not asked for again
+# until a modal closes, because `Hold.layer` asks on every still frame of a
+# modal and each refusal is counted (moy_mem.stats' cache_refused).
 _NO_ROOM = [None]
 
 
-def held_layer(ws, cv, i=0):
+def held_layer(ws, cv, i=0, need=False):
     """Console `ws`'s hold layer `i` -- 0 the page held washed, 2 the frame
     kept as it was (`Hold.snap`) -- of canvas `cv`'s size: minted where
     there is none of it (an idle frame's work where a modal will want it,
     so the modal's first frame does not mint it); None with no room, or
-    while the frame kept in another size is still up."""
+    while the frame kept in another size is still up. `need`: a cache
+    refused is a required layer instead, None only where none fits."""
     held = ws.held_pages
     lay = held[i]
-    if lay is not None and lay.w == cv.w and lay.h == cv.h:
+    if lay is not None and lay.live and lay.w == cv.w and lay.h == cv.h:
         return lay
-    if lay is not None and i and held[3] is not None and held[3].snapped:
+    if lay is not None and lay.live and i and held[3] is not None and held[3].snapped:
         return None
-    if _NO_ROOM[0] == (cv.w, cv.h):
+    if _NO_ROOM[0] == (cv.w, cv.h) and not need:
         return None
     _release(lay)
     held[i] = held[i + 1] = None
     try:
-        lay = held[i] = cv.new_layer(cv.w, cv.h)
-    except Exception:  # noqa: BLE001
+        lay = cv.new_cache(cv.w, cv.h, _mem.HELD_PAGE)
+        if need and not lay.live:
+            lay = cv.new_layer(cv.w, cv.h)
+    except Exception:  # noqa: BLE001 -- a canvas with no pixels to hold, or no room once the caches went
+        lay = None
+    if lay is None or not lay.live:
         _NO_ROOM[0] = (cv.w, cv.h)
         return None
+    held[i] = lay
     return lay
-
-
-def release_held(ws):
-    """Free one of console `ws`'s hold layers (the fit check's release):
-    the washed page's, then the kept frame's while no modal is up over it.
-    True when there was one; the next modal mints it again."""
-    held = ws.held_pages
-    for i in (0, 2):
-        if held[i] is not None and not (i and held[3] is not None and held[3].snapped):
-            _release(held[i])
-            held[i] = held[i + 1] = None
-            _NO_ROOM[0] = None
-            return True
-    return False
 
 
 def _release(lay):

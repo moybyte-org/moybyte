@@ -12,7 +12,7 @@ import time
 import pytest
 
 import glass
-from glass import needs
+from glass import needs, chaos
 from on_glass import (a_cart_error_names_its_line, a_held_stick_keeps_the_front, CART_ERRORS, cart_up, KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
                       _home_desk, _in_the_room, _internal_heap, _runs_clean, run_gone, launched, can_front,
                       a_vm_free_frame_makes_no_crossing, push_fixture)
@@ -249,11 +249,18 @@ def _free_heaps(board):
     return _internal_heap(board)[0], _psram_heap(board)[0]
 
 
+def _cache_bytes(board):
+    """The bytes the PSRAM ledger's caches hold (moy_mem.stats' cache_bytes):
+    room the ledger gives back where a take needs it."""
+    return board.pyval("__import__('moy_mem').stats()[15]", strict=True)
+
+
 # The pause menu keeps the paused frame whole in PSRAM (a 320x240 RGB565
 # layer, 153,600 bytes) so the scrim can dim it under the card, and its
-# washed copy in another; both are minted on an idle frame and kept
-# (`PauseMenu.prealloc`). What it may take: a layer an idle frame had not
-# minted yet, and the card's own widgets.
+# washed copy in another: ledger caches (moy_mem.HELD_PAGE), made on an idle
+# frame and kept until the ledger drops them (`PauseMenu.prealloc`). What it
+# may take beyond the caches it holds: a layer an idle frame had not made
+# yet, and the card's own widgets.
 PAUSE_PSRAM_MAX = 160 * 1024
 # What a resume may leave behind in PSRAM, against the run before the menu,
 # and the shadow blend's tables (moy_shape.c `lut_get`: 4,096 B and the
@@ -287,6 +294,7 @@ def pause_menu_holds_the_heap(board, spec="star"):
         title = st["cart"]
         floor = board.pyval("__import__('moycore').sram_report()[2]", strict=True)
         sram0, psram0 = _free_heaps(board)
+        cache0 = _cache_bytes(board)
 
         board.pyexec("ws.system_key()", strict=True)
         paused = True
@@ -294,6 +302,7 @@ def pause_menu_holds_the_heap(board, spec="star"):
         assert board.pyval("ws.pause.open", strict=True) is True
         assert board.pyval("ws.run.player.pace.paused", strict=True) is True
         sram1, psram1 = _free_heaps(board)
+        cache1 = _cache_bytes(board)
 
         board.pyexec("ws.system_key()", strict=True)
         paused = False
@@ -306,17 +315,21 @@ def pause_menu_holds_the_heap(board, spec="star"):
         board.drain(1.0)
         assert board.state(keys=("frames",))["frames"] > f0, "the game is not ticking after resume"
         sram2, psram2 = _free_heaps(board)
+        cache2 = _cache_bytes(board)
     finally:
         if paused:
             board.pyexec("ws.pause.close()")
         board.leave_cart()
     print("\nPAUSE internal SRAM free %d -> %d (open) -> %d, floor %d; "
-          "PSRAM free %d -> %d (open) -> %d"
-          % (sram0, sram1, sram2, floor, psram0, psram1, psram2))
+          "PSRAM free %d -> %d (open) -> %d; caches %d -> %d (open) -> %d"
+          % (sram0, sram1, sram2, floor, psram0, psram1, psram2, cache0, cache1, cache2))
     assert min(sram0, sram1, sram2) >= floor, (sram0, sram1, sram2, floor)
     assert sram0 - sram1 <= WASM_RUN_SRAM_MAX, (sram0, sram1)
-    assert psram0 - psram1 <= PAUSE_PSRAM_MAX, (psram0, psram1)
-    assert psram0 - psram2 <= PAUSE_PSRAM_LEAK_MAX, (psram0, psram2)
+    # what the card took and left, less what the ledger's caches took and left
+    assert (psram0 - psram1) - (cache1 - cache0) <= PAUSE_PSRAM_MAX, \
+        (psram0, psram1, cache0, cache1)
+    assert (psram0 - psram2) - (cache2 - cache0) <= PAUSE_PSRAM_LEAK_MAX, \
+        (psram0, psram2, cache0, cache2)
     return {"sram": (sram0, sram1, sram2), "psram": (psram0, psram1, psram2)}
 
 
@@ -429,6 +442,7 @@ def test_a_lua_cart_runs_and_exits(board):
 
 
 @needs("console")
+@chaos
 def test_the_pause_menu_holds_the_heap(board):
     pause_menu_holds_the_heap(board, "star")
 
@@ -472,11 +486,13 @@ def test_a_cart_error_names_its_line(board, cart_errors, title, words, line):
 
 
 @needs("console")
+@chaos
 def test_leaving_paint_saves_a_stroke(board):
     paint_saves_a_stroke_on_leaving(board)
 
 
 @needs("console")
+@chaos
 def test_files_opens_a_note_in_notes(board):
     """Files' Open on a note starts Notes on that document. Run inside Files'
     handler, the open went past the T-Deck's 16 KB VM stack and reset the

@@ -12,16 +12,19 @@
 //
 // THE POOL is the set of free BUF rows, keyed by byte size: a layer a dead
 // owner gave back waits there for the next layer of its size, up to the pool's
-// bound in bytes; above it a released buffer is freed. When the allocator
-// refuses, the pool is evicted and the allocation tried once more; NOMEM after
-// that is the binding's to answer (a gc-heap buffer, recorded as a HEAP row,
-// which the gate expects never to see).
+// bound in bytes; above it a released buffer is freed. Each pooled row is a
+// ledger cache of the first drop order (MOY_GLASS_POOL_ORDER), made where its
+// bytes stand, so no headroom is asked of it. NOMEM from the allocator, once
+// the ledger has dropped what it could, is the binding's to answer.
 //
 // THE LEDGER. Every buffer's bytes are booked in the PSRAM ledger
-// (native/moy_kernel/moy_mem.h) by the pixel allocator, under its USE: the
-// bar's strip and the map cache (role CACHE) and the pool's free rows are
-// caches; a row on loan to a cart-class owner is cart memory, gone with the
-// run; every other row is the glass's own. The pool's eviction is a drop.
+// (native/moy_kernel/moy_mem.h) by the pixel allocator, under its USE: a row
+// on loan to a cart-class owner is cart memory, gone with the run; every
+// other row is the glass's own. A CACHE row is one the ledger may drop
+// (moy_buf_cache, or moy_buf_keep on a row made otherwise): its drop
+// (moy_glass_dropped, which the binding hands the ledger) points every canvas
+// drawing into it at nowhere, ends the row as a release does, and tells the
+// binding (moy_glass_on_gone), which neuters the row's views.
 //
 // WHAT IS A ROW: every off-heap buffer a canvas holds -- the game and system
 // canvases, a cart's small canvas, layers, the pool, bakes, scratches (the
@@ -78,8 +81,10 @@ enum {
     MOY_USE_KERNEL = 0,         // the glass's own: GLASS
     MOY_USE_CART = 1,           // on loan to a cart-class owner: PROCS
     MOY_USE_CACHE = 2,          // role CACHE: CACHE
-    MOY_USE_POOL = 3,           // a free row in the pool: CACHE
 };
+
+// The pool's drop order: the ledger's first (moy_mem.h, MOY_MEM_POOL).
+#define MOY_GLASS_POOL_ORDER 0u
 
 #define MOY_GLASS_ROWS 256u         // each of the glass's kinded tables
 #define MOY_OWNER_TAG 15u
@@ -89,11 +94,15 @@ typedef struct {
     // or NULL.
     void *(*alloc)(size_t n, uint8_t use);
     void (*release)(void *p, size_t n);
-    // A buffer booked under another use: lent from the pool, or pooled.
-    // NULL: nothing is booked.
+    // A buffer booked under another use: lent from the pool, or a cache made
+    // required again.
     void (*reuse)(void *p, uint8_t use);
-    // `n` pooled bytes freed to make room for an allocation. NULL: not counted.
-    void (*evicted)(size_t n);
+    // n zeroed bytes as above made a ledger cache of `order` whose drop is
+    // moy_glass_dropped(ctx), or NULL: no headroom.
+    void *(*cache)(size_t n, uint8_t order, void *ctx);
+    // An allocated buffer made such a cache where it stands: MOY_GLASS_OK or
+    // MOY_GLASS_FULL.
+    int (*keep)(void *p, uint8_t order, void *ctx);
     // The pixel heap's free total and its largest free block, for the census.
     size_t (*free_total)(void);
     size_t (*largest)(void);
@@ -149,9 +158,20 @@ uint32_t moy_glass_kernel_epoch(void);
 void moy_glass_kernel_bump(void);
 
 // A buffer of `nbytes` on loan to `owner` (0: the kernel's): the pool's free row
-// of that size first, then the allocator, then -- after evicting the pool -- the
-// allocator once more. OK, FULL, NOMEM, STALE (a dead owner) or BAD.
+// of that size first, then the allocator (whose take the ledger answers with
+// its drops). OK, FULL, NOMEM, STALE (a dead owner) or BAD.
 int moy_buf_new(uint32_t *h, size_t nbytes, uint8_t role, uint32_t owner);
+// A buffer of `nbytes` the kernel holds as a ledger cache of `order` (moy_mem.h's
+// drop order): NOMEM where the ledger refuses it for want of headroom.
+int moy_buf_cache(uint32_t *h, size_t nbytes, uint8_t role, uint8_t order);
+// Row `h` made a ledger cache of `order` where it stands, or (order -1) a
+// required buffer again: OK, FULL (no cache slot) or STALE (the row went:
+// a dropped cache).
+int moy_buf_keep(uint32_t h, int order);
+// The ledger's drop of a cache row (ctx: its handle), and the binding's word
+// for it.
+void moy_glass_dropped(void *ctx);
+void moy_glass_on_gone(void (*gone)(uint32_t h));
 // A HEAP row: bytes the binding holds on the VM's heap, counted.
 int moy_buf_heap(uint32_t *h, size_t nbytes, uint8_t role, uint32_t owner);
 // The row `h` names, or STALE.

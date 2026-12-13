@@ -35,6 +35,7 @@ other extracted UIs use, since console.py builds the one BarLayer instance a
 Workstation holds; the rect hit-test `_in` is widgets', imported directly. The trivial time helpers `_ticks_ms`/
 `_ticks_diff` are duplicated here (time-only) for the clock.
 """
+import moy_mem as _mem
 import wallclock as _wc
 from layout_base import (BAR_ROWS, bar_rects_of, bars_in_force,
                          content_of)
@@ -1289,7 +1290,8 @@ class BarLayer:
         # hooks -- '_end_batch' AttributeError -- and it wouldn't be recorded for the
         # browser anyway), so rebuild whenever either changes.
         canvas_changed = slot[2] is not cv
-        size_changed = strip is None or strip.w != bw or strip.h != bh
+        size_changed = (strip is None or not strip.live or strip.w != bw
+                        or strip.h != bh)
         fresh = size_changed or canvas_changed or slot[1] is None
         part = 0
         blk = self._block(key[0])
@@ -1304,18 +1306,28 @@ class BarLayer:
             if part & ~_KEY_PARTS:
                 fresh = True
                 part = 0
-        if fresh:
-            # (Re)build the cached strip. new_layer gives a same-type/-palette canvas the
+        if fresh and (size_changed or canvas_changed):
+            # (Re)build the cached strip. new_cache gives a same-type/-palette canvas the
             # bar body draws into in BAR coordinates, so the cached pixels are
             # byte-identical to drawing straight onto cv at the bar's rect. Reuse the
-            # buffer across re-renders when the size is unchanged; allocate a fresh
-            # layer on first build / a resize / a canvas swap.
-            if size_changed or canvas_changed:
-                self.ws.perf.note_cost("bar.strip.alloc")
-                _release_layer(strip)              # the old size's / canvas's
+            # buffer across re-renders when the size is unchanged; make a fresh
+            # one on first build / a resize / a canvas swap / a drop. It is a
+            # ledger cache (moy_mem.STRIP) where there is headroom for one, and
+            # a layer the bar keeps where there is not: the bar draws either way.
+            self.ws.perf.note_cost("bar.strip.alloc")
+            _release_layer(strip)              # the old size's / canvas's
+            strip = cv.new_cache(bw, bh, _mem.STRIP)
+            if not strip.live:
                 strip = cv.new_layer(bw, bh)
-                slot[0] = strip
-                slot[2] = cv
+            slot[0] = strip
+            slot[2] = cv
+        with strip.hold():
+            return self._lay_bar(cv, slot, strip, key, i, blk, fresh, part, rect, blit)
+
+    def _lay_bar(self, cv, slot, strip, key, i, blk, fresh, part, rect, blit):
+        """`_draw_bar`'s render and blit, its strip held from the drops."""
+        bx, by, bw, bh = rect
+        if fresh:
             self.ws.perf.note_cost("bar.strip.render")
             self._render_cart_bar(strip, key, i)
         elif part:

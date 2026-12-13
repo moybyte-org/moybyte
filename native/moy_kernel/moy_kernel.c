@@ -1255,6 +1255,8 @@ static void moy_kernel_vm_down(void **heap) {
 
 static void moy_vm_task(void *pvParameter) {
     volatile uint32_t sp = (uint32_t)esp_cpu_get_sp();
+    // MOY: this task is the one that drops the ledger's caches (moy_mem.h).
+    moy_mem_vm();
     #if MICROPY_PY_THREAD
     mp_thread_init(pxTaskGetStackStart(NULL), MICROPY_TASK_STACK_SIZE / sizeof(uintptr_t));
     #endif
@@ -1495,13 +1497,19 @@ static void moy_kernel_console_locks(void) {
     #endif
 }
 
-// The gc heap's reserve, the board's two figures (moy_mem.h, THE HEAP); a
-// board that defines none keeps none. A call of the kernel's own, so the
-// mp_task copy stays the record's.
+// The gc heap's reserve, the board's two figures, and its growth step, which
+// a cache leaves above the reserve (moy_mem.h, THE HEAP); a board that
+// defines no reserve keeps none. A call of the kernel's own, so the mp_task
+// copy stays the record's.
+#ifndef MOYBYTE_GC_SPLIT_KEEP
+#define MOYBYTE_GC_SPLIT_KEEP 0u
+#define MOYBYTE_GC_SPLIT_LENT 0u
+#endif
+#ifndef MOYBYTE_GC_GROW_MAX
+#define MOYBYTE_GC_GROW_MAX 0u
+#endif
 static void moy_kernel_heap_reserve(void) {
-    #ifdef MOYBYTE_GC_SPLIT_KEEP
-    moy_mem_heap_reserve(MOYBYTE_GC_SPLIT_KEEP, MOYBYTE_GC_SPLIT_LENT);
-    #endif
+    moy_mem_heap_reserve(MOYBYTE_GC_SPLIT_KEEP, MOYBYTE_GC_SPLIT_LENT, MOYBYTE_GC_GROW_MAX);
 }
 
 // MOY: when app_main began, on the RTC's clock (s_app_ms), after a power-on

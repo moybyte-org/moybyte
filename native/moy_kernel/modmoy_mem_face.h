@@ -7,7 +7,7 @@
 static mp_obj_t face_moy_mem_stats(void) {
     moy_mem_stats_t out;
     moy_mem_stats(&out);
-    mp_obj_t t_[14] = {
+    mp_obj_t t_[16] = {
         mp_obj_new_int_from_uint(out.psram_free),
         mp_obj_new_int_from_uint(out.psram_largest),
         mp_obj_new_int_from_uint(out.table_cap),
@@ -22,10 +22,31 @@ static mp_obj_t face_moy_mem_stats(void) {
         mp_obj_new_int_from_uint(out.drop_bytes),
         mp_obj_new_int_from_uint(out.strays),
         mp_obj_new_int_from_uint(out.stale),
+        mp_obj_new_int_from_uint(out.caches),
+        mp_obj_new_int_from_uint(out.cache_bytes),
     };
-    return mp_obj_new_tuple(14, t_);
+    return mp_obj_new_tuple(16, t_);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_mem_stats_obj, face_moy_mem_stats);
+
+static mp_obj_t face_moy_mem_epoch(void) {
+    return mp_obj_new_int_from_uint(moy_mem_epoch());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_mem_epoch_obj, face_moy_mem_epoch);
+
+static mp_obj_t face_moy_mem_room(mp_obj_t a0, mp_obj_t a1) {
+    size_t total = (size_t)mp_obj_get_int(a0);
+    size_t block = (size_t)mp_obj_get_int(a1);
+    return mp_obj_new_bool(moy_mem_room(total, block));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_mem_room_obj, face_moy_mem_room);
+
+static mp_obj_t face_moy_mem_chaos(mp_obj_t a0) {
+    int mode = (int)mp_obj_get_int(a0);
+    moy_mem_chaos(mode);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_mem_chaos_obj, face_moy_mem_chaos);
 
 static mp_obj_t face_moy_mem_held(mp_obj_t a0) {
     uint8_t kind = (uint8_t)mp_obj_get_int(a0);
@@ -48,6 +69,9 @@ static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_mem_kind_name_obj, face_moy_mem_kind_n
 
 #define MOY_FACE_MOY_MEM_ROWS \
     { MP_ROM_QSTR(MP_QSTR_stats), MP_ROM_PTR(&face_moy_mem_stats_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_epoch), MP_ROM_PTR(&face_moy_mem_epoch_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_room), MP_ROM_PTR(&face_moy_mem_room_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_chaos), MP_ROM_PTR(&face_moy_mem_chaos_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_held), MP_ROM_PTR(&face_moy_mem_held_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_why), MP_ROM_PTR(&face_moy_mem_why_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_kind_name), MP_ROM_PTR(&face_moy_mem_kind_name_obj) }, \
@@ -70,4 +94,17 @@ static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_mem_kind_name_obj, face_moy_mem_kind_n
     { MP_ROM_QSTR(MP_QSTR_STALE), MP_ROM_INT(MOY_MEM_STALE) }, \
     { MP_ROM_QSTR(MP_QSTR_FULL), MP_ROM_INT(MOY_MEM_FULL) }, \
     { MP_ROM_QSTR(MP_QSTR_HELD), MP_ROM_INT(MOY_MEM_HELD) }, \
-    { MP_ROM_QSTR(MP_QSTR_BAD), MP_ROM_INT(MOY_MEM_BAD) },
+    { MP_ROM_QSTR(MP_QSTR_BAD), MP_ROM_INT(MOY_MEM_BAD) }, \
+    { MP_ROM_QSTR(MP_QSTR_POOL), MP_ROM_INT(MOY_MEM_POOL) }, \
+    { MP_ROM_QSTR(MP_QSTR_STAMP), MP_ROM_INT(MOY_MEM_STAMP) }, \
+    { MP_ROM_QSTR(MP_QSTR_SNAPSHOT), MP_ROM_INT(MOY_MEM_SNAPSHOT) }, \
+    { MP_ROM_QSTR(MP_QSTR_RETAINED), MP_ROM_INT(MOY_MEM_RETAINED) }, \
+    { MP_ROM_QSTR(MP_QSTR_HELD_PAGE), MP_ROM_INT(MOY_MEM_HELD_PAGE) }, \
+    { MP_ROM_QSTR(MP_QSTR_BACKDROP), MP_ROM_INT(MOY_MEM_BACKDROP) }, \
+    { MP_ROM_QSTR(MP_QSTR_STRIP), MP_ROM_INT(MOY_MEM_STRIP) }, \
+    { MP_ROM_QSTR(MP_QSTR_BAKE), MP_ROM_INT(MOY_MEM_BAKE) }, \
+    { MP_ROM_QSTR(MP_QSTR_COVER), MP_ROM_INT(MOY_MEM_COVER) }, \
+    { MP_ROM_QSTR(MP_QSTR_ORDERS), MP_ROM_INT(MOY_MEM_ORDERS) }, \
+    { MP_ROM_QSTR(MP_QSTR_CHAOS_OFF), MP_ROM_INT(MOY_MEM_CHAOS_OFF) }, \
+    { MP_ROM_QSTR(MP_QSTR_CHAOS_DROP), MP_ROM_INT(MOY_MEM_CHAOS_DROP) }, \
+    { MP_ROM_QSTR(MP_QSTR_CHAOS_REFUSE), MP_ROM_INT(MOY_MEM_CHAOS_REFUSE) },

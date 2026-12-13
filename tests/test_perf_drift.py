@@ -33,6 +33,17 @@ def test_moves_are_end_less_start_and_psram_is_net_of_the_gc_heap():
     assert d["sram unnamed"] is None
 
 
+def test_the_ledgers_caches_count_as_free_room():
+    """A cache is made from headroom and given back to the take that needs
+    it: the pool and the desk's caches a session ends with are no drift."""
+    start = probe(heap_psram_free=4000.0, heap_gc_held=1000.0, ledger_caches=5000.0)
+    end = probe(heap_psram_free=2500.0, heap_gc_held=1000.0, ledger_caches=6400.0)
+    assert pd.moves(start, end)[pd.PSRAM] == -100.0
+    # an image with no meter for them reads PSRAM as before
+    assert pd.moves(probe(heap_psram_free=4000.0, heap_gc_held=1000.0),
+                    probe(heap_psram_free=3900.0, heap_gc_held=1000.0))[pd.PSRAM] == -100.0
+
+
 def test_a_record_s_drift_block_reads_as_the_metrics():
     d = pd.of_block({"heap psram free": -1148.5, "heap gc held": 512.0,
                      "heap sram free": -63.0})

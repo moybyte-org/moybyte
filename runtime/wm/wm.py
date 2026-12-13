@@ -321,12 +321,14 @@ class FullscreenStackWM:
         mode; nothing does on this WM."""
         return False
 
-    def release_cache(self):
-        """The fit check's release (shell_layout §3): free one retained
-        cache a failed fit check can have back -- here the home's retained
-        frame, then the layer a dialog's page is held in. True when
-        something was freed."""
-        return self.ws.launcher_layer.release_retained() or self.ws.binding.release_held()
+    def hold_caches(self):
+        """The ledger's holds on what this WM keeps as caches: none here
+        (the held pages hold their own, `ui_draw.Hold`)."""
+
+    def caches_moved(self):
+        """The ledger dropped a cache (moy_mem.epoch): the home's captures
+        are not trusted again."""
+        self.ws.launcher_layer.caches_moved()
 
     def prealloc(self):
         """An idle frame's mint of what a WM's first modal frame would

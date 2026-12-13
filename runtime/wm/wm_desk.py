@@ -24,6 +24,7 @@ from array import array
 
 from layers import Layer
 from widgets import _ticks_ms
+import moy_mem as _mem
 import ui_draw as _ui_draw
 import chrome_ops as _ch_ops
 import layout_base as _layout_base
@@ -224,11 +225,12 @@ class _BackdropLayer(Layer):
         moves = wm.desk_moves(dt)             # its pixels move on their own
         # The column's page took input or moves (a press, a focus step), or
         # its focus mark came or went (the keys went to a window or the bar,
-        # or came back; touch shows none): it alone is painted again over the
-        # cache (`_parts_again`) where the backdrop under it can be put back
-        # and no gesture restores a union.
+        # or came back, a menu over the desk took them or gave them back;
+        # touch shows none): it alone is painted again over the cache
+        # (`_parts_again`) where the backdrop under it can be put back and no
+        # gesture restores a union.
         mark = (wm.focus_key is None and not _ui_draw.on_bar()
-                and _ui_draw.input_kind() != "touch")
+                and _ui_draw.input_kind() != "touch" and not self.ws.sysmenu.open)
         if mark != self._mark:
             self._mark = mark
             self._fed += 1
@@ -245,6 +247,7 @@ class _BackdropLayer(Layer):
             if wm._gesture_hist and not gesture:
                 wm._gesture_hist = []         # gesture over: drop the damage trail
             wm._rest = None                   # a live desk lays every buffer whole
+            wm._paint_epoch = _mem.epoch()
             self._draw_desktop(dt)
             if not moves:
                 # (a desk that moves renders live again next frame: its

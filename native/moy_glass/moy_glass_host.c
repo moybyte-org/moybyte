@@ -44,12 +44,32 @@ static void px_release(void *p, size_t n) {
     (void)moy_mem_give(p);
 }
 
+// A cache made required again is uncached; any other buffer moves rows.
 static void px_reuse(void *p, uint8_t use) {
-    (void)moy_mem_move(p, row_of(use));
+    if (moy_mem_uncache(p, row_of(use)) != MOY_MEM_OK) {
+        (void)moy_mem_move(p, row_of(use));
+    }
 }
 
-static void px_evicted(size_t n) {
-    moy_mem_dropped(n);
+static void px_dropped(void *ctx) {
+    moy_buf_row_t *r;
+    if (moy_buf_get((uint32_t)(uintptr_t)ctx, &r) == MOY_GLASS_OK) {
+        host_live_bytes -= r->nbytes;
+    }
+    moy_glass_dropped(ctx);
+}
+
+static void *px_cache(size_t n, uint8_t order, void *ctx) {
+    void *p = moy_mem_cache(order, n ? n : 1u, MOY_KMEM_PSRAM | MOY_KMEM_ZERO, px_dropped, ctx);
+    if (p != NULL) {
+        host_live_bytes += n;
+    }
+    return p;
+}
+
+static int px_keep(void *p, uint8_t order, void *ctx) {
+    return moy_mem_cache_of(p, order, px_dropped, ctx) == MOY_MEM_OK ? MOY_GLASS_OK
+                                                                     : MOY_GLASS_FULL;
 }
 
 static size_t px_free_total(void) {
@@ -61,7 +81,7 @@ static size_t px_largest(void) {
 }
 
 static const moy_htab_mem_t host_mem = { tab_alloc, tab_release };
-static const moy_glass_px_t host_px = { px_alloc, px_release, px_reuse, px_evicted,
+static const moy_glass_px_t host_px = { px_alloc, px_release, px_reuse, px_cache, px_keep,
                                         px_free_total, px_largest };
 
 int moy_glass_host_init(uint32_t pool_bound) {

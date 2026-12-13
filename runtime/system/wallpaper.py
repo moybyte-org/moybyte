@@ -751,7 +751,7 @@ class Wallpaper:
         if k is None:
             return self._kept("bg", bg)
         img = self._bd_img
-        if (k is not self._bd_key or img is None or getattr(img, "_rgb_i", None) is None
+        if (k is not self._bd_key or img is None or not self._baked(img)
                 or k[1] != bg or k[2] != cv.w or k[3] != cv.h or k[4] != self._bg_word(bg)):
             return None
         return self._kept("bd", k)
@@ -903,28 +903,33 @@ class Wallpaper:
 
     def _draw_backdrop(self, cv, rec, bg):
         """Rasterise the backdrop once per (records, fill, size, the fill's
-        RGB `_bg_word`) into the one wallpaper bake -- the picture's slot,
-        PIC_OWNER (D6) -- and blit it 1:1 after. Where the bake cannot be had it is drawn onto the
-        canvas inside its clip, each paint."""
+        RGB `_bg_word`) into the one wallpaper bake, a ledger cache
+        (moy_mem.BAKE), and blit it 1:1 after. Where the ledger refuses the
+        bake, or has dropped it, it is drawn onto the canvas inside its clip,
+        each paint, until a bake is had again."""
         img = self._bd_img
         key = (rec, bg, cv.w, cv.h, self._bg_word(bg))
         if img is None:
-            img = self._bd_img = Bitmap(cv.w, cv.h, None, self.PIC_OWNER)
-        if key != self._bd_key or getattr(img, "_rgb_i", None) is None:
+            img = self._bd_img = Bitmap(cv.w, cv.h, None)
+        if key != self._bd_key or not self._baked(img):
             img.w = cv.w
             img.h = cv.h
             self._bd_key = None
             self._pic_canvas = cv
             self.rasters += 1
-            try:
-                cv.backdrop(rec, bg, img)
-            except MemoryError:
-                img._rgb_i = None
-                cv.backdrop(rec, bg)
+            if cv.backdrop(rec, bg, img, order=_mem.BAKE) is None:
+                cv.backdrop(rec, bg)    # no headroom for the bake: drawn each paint
                 return False
             self._bd_key = key
         cv.blit565(img._rgb_i, img.w, img.h, 0, 0)
         return True
+
+    @staticmethod
+    def _baked(img):
+        """Whether the backdrop's bake, a ledger cache (moy_mem.BAKE), holds
+        its pixels still."""
+        b = getattr(img, "_bake", None)
+        return getattr(img, "_rgb_i", None) is not None and b is not None and b.live
 
     def _bg_word(self, bg):
         """What the fill `bg` paints: an index into the live theme's block

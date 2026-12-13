@@ -42,7 +42,7 @@ class Saves:
         # here, which refused every commit of its Code tab with a Python message.
         cart, store = ws.run.project.cart, ws.carts_store
         try:
-            ok, msg = ws.with_room(lambda: store.runtime_compile_check(cart, src))
+            ok, msg = store.runtime_compile_check(cart, src)
         except MemoryError as exc:
             ok, msg = False, str(exc)      # no room left: refused, or written by an exit
         if not ok:

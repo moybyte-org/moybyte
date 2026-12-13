@@ -4,14 +4,12 @@ Each binding is the run's (`ws.run`, procs.Run: `bound`, `stock`,
 canvas of that size (SPEC.md 3.1), `bind_app_canvas` gives a responsive app
 cart the whole system surface (#181) -- or, on the desk, a window surface of
 its own (`_bind_window_canvas`) -- and `release_run_canvas` undoes either at
-the run's death. `release_held` frees one of the layers a modal holds the
-surface under it in. The console's `ws.binding`; the composite and the
+the run's death. The console's `ws.binding`; the composite and the
 coordinates the frame reads every frame (`_composite_game`, `game_view`,
 `game_xy`, `app_window_size`) stay on the class.
 """
 
 from chrome import _err_text
-import ui_draw as _ui_draw
 
 
 class CanvasBinding:
@@ -145,10 +143,3 @@ class CanvasBinding:
         run.bound = run.stock = None
         run.promoted = False
         ws.surface_write()
-
-    def release_held(self):
-        """Free one of the layers a modal holds what is under it in -- a
-        page held washed, the frame under the pause card (`ui_draw.Hold`) --
-        the fit check's last releases: True when there was one."""
-        ws = self.ws
-        return _ui_draw.release_held(ws)

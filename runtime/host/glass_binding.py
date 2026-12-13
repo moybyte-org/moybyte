@@ -87,6 +87,9 @@ _SIGS = (
     ("moy_glass_stats", [ctypes.POINTER(_Stats)], None),
     ("moy_buf_new", [_PU32, _Z, ctypes.c_uint8, _U32], _I),
     ("moy_buf_heap", [_PU32, _Z, ctypes.c_uint8, _U32], _I),
+    ("moy_buf_cache", [_PU32, _Z, ctypes.c_uint8, ctypes.c_uint8], _I),
+    ("moy_buf_keep", [_U32, _I], _I),
+    ("moy_glass_on_gone", [ctypes.c_void_p], None),
     ("moy_buf_set_holder", [_U32, _U32], _I),
     ("moy_buf_release", [_U32], _I),
     ("moy_buf_slots", [], _U32),
@@ -143,6 +146,7 @@ def _lib():
         d = native_build.load_cdll(path, _SIGS)
         if d.moy_glass_host_init(POOL_BYTES) != OK:
             raise MemoryError("glass: no tables")
+        d.moy_glass_on_gone(ctypes.cast(_ON_GONE, ctypes.c_void_p))
         _LIB[0] = d
     return _LIB[0]
 
@@ -167,27 +171,48 @@ def _collect():
 
 
 # The Buf holding each live BUF row, by handle, so an owner's end or reclaim
-# releases the views of the rows it returned (_sweep_bufs).
+# releases the views of the rows it returned (_sweep_bufs), and the ledger's
+# drop of a cache row releases its view in that same call (_on_gone).
 _HELD = {}
+
+
+def _dropped(h):
+    ref = _HELD.get(h)
+    b = ref() if ref is not None else None
+    if b is not None and b.h == h:
+        try:
+            b._gone()
+        except BufferError as exc:          # something holds the bytes: loud
+            print("moy_glass: a dropped cache's view is still exported:", exc)
+
+
+_ON_GONE = ctypes.CFUNCTYPE(None, ctypes.c_uint32)(_dropped)
 
 
 class Buf:
     """A BUF row and its bytes; `view` is their writable memoryview."""
 
-    __slots__ = ("h", "view", "_heap", "__weakref__")
+    __slots__ = ("h", "view", "_heap", "_cv", "__weakref__")
 
     def __init__(self, h, view, heap=None):
         self.h = h
         self.view = view
         self._heap = heap
+        self._cv = None
         _HELD[h] = weakref.ref(self)
 
     def _gone(self):
-        """The row went: the view raises on every use from here on."""
+        """The row went: the view raises on every use from here on, and the
+        canvas drawing into it (`watch`) draws nowhere, as a board's canvas
+        does through its neutered view."""
         if _HELD.get(self.h) is not None and _HELD[self.h]() is self:
             del _HELD[self.h]
         self.h = 0
         self._heap = None
+        cv = self._cv() if self._cv is not None else None
+        self._cv = None
+        if cv is not None:
+            cv.release()
         self.view.release()
 
     def _row(self):
@@ -225,6 +250,34 @@ class Buf:
             if lib:
                 lib.moy_buf_release(h)
         self._gone()
+
+    def _hold_by(self, d):
+        if self.h:
+            p = _lib().moy_glass_host_px(self.h)
+            if p:
+                import moy_mem
+                (moy_mem.hold if d > 0 else moy_mem.unhold)(p)
+        return self
+
+    def hold(self):
+        """Keep this cache from the ledger's drops until unhold(); `with
+        buf.hold():` holds for the block."""
+        return self._hold_by(1)
+
+    def unhold(self):
+        self._hold_by(-1)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self._hold_by(-1)
+
+    def keep(self, order):
+        """This buffer made a ledger cache of `order` where it stands, or
+        (-1) a required buffer again: False where the row went."""
+        return bool(self.h) and self._row() is not None \
+            and _lib().moy_buf_keep(self.h, int(order)) == OK
 
     def __del__(self):
         try:
@@ -280,6 +333,35 @@ def buf(nbytes, role, owner=0, high=False):
     if rc != OK:
         _raise(rc, "buffer")
     return Buf(h.value, memoryview(ba), ba)
+
+
+def watch(b, cv):
+    """Host only: canvas `cv` draws into Buf `b`'s view, so the row's going
+    points it at nothing (DeviceCanvas.release) before the view is released.
+    A board's neutered view is that already."""
+    b._cv = weakref.ref(cv)
+
+
+def cache(nbytes, order, role=ROLE_LAYER):
+    """A buffer the kernel holds as a ledger cache of `order`: not live, with
+    an empty view, where the ledger refuses it for want of headroom."""
+    lib = _lib()
+    n = int(nbytes)
+    if n <= 0 or not 0 <= int(order) < 9:
+        raise ValueError("moy_glass.cache: a size of 1 or more and one of moy_mem's drop "
+                         "orders")
+    h = ctypes.c_uint32()
+    rc = lib.moy_buf_cache(ctypes.byref(h), n, int(role), int(order))
+    if rc == OK:
+        return Buf(h.value, _view(lib.moy_glass_host_px(h.value), n))
+    if rc != NOMEM:
+        _raise(rc, "buffer")
+    b = Buf.__new__(Buf)
+    b.h = 0
+    b._heap = None
+    b._cv = None
+    b.view = memoryview(bytearray(0))
+    return b
 
 
 def owner(tag, cls=CLASS_CART):

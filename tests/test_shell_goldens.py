@@ -3243,6 +3243,49 @@ def test_shell_surfaces_match_goldens(config_name, tmp_path, request,
         % (config_name, "\n".join(off), REBASELINE_CMD))
 
 
+def _no_cover(covers, n):
+    """`CoverCache._take` with no headroom for a cover: each COVER cache
+    refused, every other cache the ledger's."""
+    from runtime import moy_mem as mm
+    mm.chaos(mm.CHAOS_REFUSE)
+    try:
+        return mm.cache(n, mm.COVER)
+    finally:
+        mm.chaos(mm.CHAOS_OFF)
+
+
+@pytest.mark.parametrize("mode", ["drop", "refuse"])
+@pytest.mark.parametrize("config_name", sorted(CONFIGS))
+def test_the_goldens_hold_under_the_chaos_lever(config_name, mode, tmp_path, request,
+                                                monkeypatch):
+    """The ledger's chaos lever (native/moy_kernel/memory_budget.md 7): with
+    every unheld cache dropped at each take, each surface draws its golden
+    -- a cache saves a repaint, never changes one. With every cache refused
+    it draws what it draws where only the shelf's covers are refused: a
+    cover is the one cache that is content, and a cover refused shows the
+    cart's lettered face, as one still decoding does."""
+    if _updating(request):
+        pytest.skip("re-baselining: the goldens are being written")
+    from runtime import moy_mem as mm
+    from runtime import cover_cache
+    want = _load_goldens().get(config_name)
+    assert want is not None, "no goldens stored for config %r" % config_name
+    if mode == "refuse":
+        with monkeypatch.context() as m:
+            m.setattr(cover_cache.CoverCache, "_take", _no_cover)
+            want = capture(config_name, tmp_path / "ref" / "carts")
+    pngs = []
+    mm.chaos(mm.CHAOS_DROP if mode == "drop" else mm.CHAOS_REFUSE)
+    try:
+        # (a path as deep as the reference's: a dialog's hints fit its text)
+        got = capture(config_name, tmp_path / "run" / "carts", want, pngs)
+    finally:
+        mm.chaos(mm.CHAOS_OFF)
+    moved = sorted(s for s in set(got) | set(want) if got.get(s) != want.get(s))
+    assert not moved, ("SHELL PIXELS MOVED under the chaos lever (%s) -- config %r: %s"
+                       % (mode, config_name, moved)) + pixel_goldens.message(pngs)
+
+
 def test_goldens_do_not_read_the_wall_clock(tmp_path, request, monkeypatch):
     """A slow machine renders the same goldens: with the input clock jumping
     past the pointer's linger on every read, the config whose page lies under

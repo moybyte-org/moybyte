@@ -49,6 +49,35 @@ typedef struct {
     uint32_t bytes, charge, pending, blocks;
 } row_t;
 
+// The task that asks: a board's FreeRTOS task, and off a board one for every
+// caller (the host and the desktop VM run their VM's work on one).
+#ifdef MOY_ON_BOARD
+typedef TaskHandle_t who_t;
+static who_t me(void) {
+    return xTaskGetCurrentTaskHandle();
+}
+#else
+typedef void *who_t;
+static who_t me(void) {
+    return (void *)1;
+}
+#endif
+
+// A cache (moy_mem.h, THE CACHES): its block, its order and age, its holds,
+// whether it is pages, and its owner's drop.
+typedef struct {
+    uintptr_t p;                // 0: a free slot
+    uint32_t n, seq;
+    uint8_t order, holds, paged;
+    void (*drop)(void *ctx);
+    void *ctx;
+} cache_t;
+
+static const char *const ORDER_NAMES[MOY_MEM_ORDERS] = {
+    "pool", "stamp", "snapshot", "retained", "held page", "backdrop", "strip", "bake",
+    "cover",
+};
+
 static const char *const KIND_NAMES[MOY_MEM_KINDS] = {
     "procs", "media", "rings", "elf", "lanes", "heap", "glass", "bufs", "kernel", "cache",
 };
@@ -65,7 +94,13 @@ static struct {
     uint32_t nrows;
     moy_mem_stats_t st;
     size_t keep, lent;          // THE HEAP's reserve: at the desk, while a run is lent it
+    size_t step;                // the heap's growth step, which a cache leaves above it
     int lends;
+    cache_t *caches;            // MOY_MEM_CACHES of them, or none
+    uint32_t seq, epoch;
+    int chaos;
+    who_t vm;                   // the task that drops, or none yet
+    bool elsewhere;             // the host's tests: the caller is not the VM's task
     char why[200];
 } M;
 
@@ -105,6 +140,11 @@ static void make(const moy_mem_ops_t *ops, uint32_t entries) {
         if (M.tab != NULL) {
             memset(M.tab, 0, entries * sizeof(ent_t));
             M.cap = entries;
+            M.caches = ops->alloc(MOY_MEM_CACHES * sizeof(cache_t), 0u,
+                                  MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+            if (M.caches != NULL) {
+                memset(M.caches, 0, MOY_MEM_CACHES * sizeof(cache_t));
+            }
         }
     }
     for (uint8_t k = 0; k < MOY_MEM_KINDS; k++) {
@@ -115,6 +155,9 @@ static void make(const moy_mem_ops_t *ops, uint32_t entries) {
         snprintf(r->tag, sizeof r->tag, "%s", KIND_NAMES[k]);
     }
     M.st.rows = M.st.rows_high = MOY_MEM_KINDS;
+#ifndef MOY_ON_BOARD
+    M.vm = me();                // off a board every caller is the VM's task
+#endif
 }
 
 static bool ensure_with(const moy_mem_ops_t *ops, uint32_t entries) {
@@ -383,8 +426,16 @@ static int put(uintptr_t p, uint32_t n, uint32_t i, uint32_t ra) {
     return MOY_MEM_OK;
 }
 
+static bool on_vm(void);
+static bool drop_one(size_t need, size_t keep, bool pages);
+static void drop_all(void);
+static uint32_t cache_slot(uintptr_t p);
+static size_t psram_free(void);
+static size_t reserve(void);
+
 // A take under `ra`. `quiet`: a heap that gives nothing is neither counted
-// nor named, for a caller that asks again smaller (moy_mem_heap_grow).
+// nor named nor answered with a drop, for a caller that asks again smaller
+// (moy_mem_heap_grow) or frees room of its own first (moy_mem_try).
 static void *take(uint32_t row, size_t n, size_t align, unsigned kmem_flags, uint32_t ra,
                   bool quiet) {
     ensure();
@@ -408,8 +459,15 @@ static void *take(uint32_t row, size_t n, size_t align, unsigned kmem_flags, uin
         return NULL;
     }
     r->pending += (uint32_t)n;
+    bool drops = !quiet && r->kind != MOY_MEM_CACHE && on_vm();
     unlock();
+    if (drops && M.chaos == MOY_MEM_CHAOS_DROP) {
+        drop_all();
+    }
     void *p = M.ops->alloc(n, align, kmem_flags);
+    while (p == NULL && drops && drop_one(n, 0u, (kmem_flags & MOY_KMEM_PAGES) != 0u)) {
+        p = M.ops->alloc(n, align, kmem_flags);
+    }
     lock();
     r->pending -= (uint32_t)n;
     if (p == NULL && !quiet) {
@@ -506,6 +564,12 @@ int moy_mem_give(void *p) {
         unlock();
         return MOY_MEM_STALE;
     }
+    if (ROW_OF(M.tab[s].nr) == 1u + MOY_MEM_CACHE) {
+        uint32_t c = cache_slot((uintptr_t)p);
+        if (c != UINT32_MAX) {
+            M.caches[c].p = 0u;
+        }
+    }
     off_row(&M.tab[s]);
     remove_at(s);
     unlock();
@@ -546,6 +610,10 @@ uint32_t moy_mem_unbook(void *p) {
     if (s != UINT32_MAX) {
         uint32_t i = ROW_OF(M.tab[s].nr);
         h = i != 0u ? handle_of(i) : 0u;
+        uint32_t c = i == 1u + MOY_MEM_CACHE ? cache_slot((uintptr_t)p) : UINT32_MAX;
+        if (c != UINT32_MAX) {
+            M.caches[c].p = 0u;
+        }
         off_row(&M.tab[s]);
         remove_at(s);
     }
@@ -632,21 +700,279 @@ uint32_t moy_mem_give_row(uint32_t row) {
     }
 }
 
-void moy_mem_dropped(size_t n) {
+// -- the caches ----------------------------------------------------------------
+
+static bool on_vm(void) {
+    return M.vm != (who_t)0 && !M.elsewhere && me() == M.vm;
+}
+
+void moy_mem_vm(void) {
     ensure();
-    lock();
+    M.vm = me();
+}
+
+static const char *oname(uint8_t order) {
+    return order < MOY_MEM_ORDERS ? ORDER_NAMES[order] : "?";
+}
+
+// Under the lock: the cache slot of block `p`, or UINT32_MAX.
+static uint32_t cache_slot(uintptr_t p) {
+    if (M.caches == NULL) {
+        return UINT32_MAX;
+    }
+    for (uint32_t c = 0u; c < MOY_MEM_CACHES; c++) {
+        if (M.caches[c].p == p) {
+            return c;
+        }
+    }
+    return UINT32_MAX;
+}
+
+// Under the lock: a cache slot for block `p` of `n` bytes, or UINT32_MAX.
+static uint32_t cache_put(uintptr_t p, uint32_t n, uint8_t order, void (*drop)(void *ctx),
+                          void *ctx) {
+    uint32_t c = cache_slot(0u);
+    if (c == UINT32_MAX) {
+        return c;
+    }
+    bool paged = M.ops->paged != NULL && M.ops->paged((const void *)p);
+    M.caches[c] = (cache_t){ p, n, ++M.seq, order, 0u, paged ? 1u : 0u, drop, ctx };
+    return c;
+}
+
+// Under the lock: the unheld cache to drop next -- the lowest order, the
+// oldest in it -- or UINT32_MAX.
+static uint32_t victim(void) {
+    uint32_t best = UINT32_MAX;
+    for (uint32_t c = 0u; M.caches != NULL && c < MOY_MEM_CACHES; c++) {
+        const cache_t *k = &M.caches[c];
+        if (k->p == 0u || k->holds != 0u) {
+            continue;
+        }
+        if (best == UINT32_MAX || k->order < M.caches[best].order
+            || (k->order == M.caches[best].order && k->seq < M.caches[best].seq)) {
+            best = c;
+        }
+    }
+    return best;
+}
+
+// Cache `c` off both tables under the lock, then dropped and freed after it.
+static void drop_at(uint32_t c) {
+    cache_t k = M.caches[c];
+    M.caches[c].p = 0u;
+    uint32_t s = find(k.p);
+    if (s != UINT32_MAX) {
+        off_row(&M.tab[s]);
+        remove_at(s);
+    }
     M.st.drops++;
-    M.st.drop_bytes += (uint32_t)n;
+    M.st.drop_bytes += k.n;
+    __atomic_add_fetch(&M.epoch, 1u, __ATOMIC_RELEASE);
     unlock();
+    if (k.drop != NULL) {
+        k.drop(k.ctx);
+    }
+    M.ops->free((void *)k.p);
+    lock();
+}
+
+// One cache dropped toward `need` bytes with `keep` left free beside them
+// (the reserve, for a growth): false where none can help -- the unheld ones
+// hold less than the shortfall, or only contiguity is short and each left is
+// pages, which a take that is no pages cannot use.
+static bool drop_one(size_t need, size_t keep, bool pages) {
+    size_t free = psram_free();
+    lock();
+    uint32_t c = victim();
+    if (c != UINT32_MAX && free != SIZE_MAX) {
+        size_t unheld = 0u;
+        bool flat = false;
+        for (uint32_t i = 0u; i < MOY_MEM_CACHES; i++) {
+            const cache_t *k = &M.caches[i];
+            if (k->p != 0u && k->holds == 0u) {
+                unheld += k->n;
+                flat = flat || !k->paged;
+            }
+        }
+        size_t want = need + keep;
+        if (free < want ? free + unheld < want : (!pages && !flat)) {
+            c = UINT32_MAX;
+        }
+    }
+    if (c != UINT32_MAX) {
+        drop_at(c);
+    }
+    unlock();
+    return c != UINT32_MAX;
+}
+
+static void drop_all(void) {
+    lock();
+    for (uint32_t c = victim(); c != UINT32_MAX; c = victim()) {
+        drop_at(c);
+    }
+    unlock();
+}
+
+void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,
+                    void (*drop)(void *ctx), void *ctx) {
+    uint32_t ra = (uint32_t)(uintptr_t)__builtin_return_address(0);
+    ensure();
+    if (order >= MOY_MEM_ORDERS || n == 0u || n > MOY_MEM_BLOCK_MAX) {
+        snprintf(M.why, sizeof M.why, "moy_mem: a cache of %u bytes of order %u: its order is "
+                 "one of moy_mem.h's and a block holds 1 to %u", (unsigned)n, (unsigned)order,
+                 (unsigned)MOY_MEM_BLOCK_MAX);
+        return NULL;
+    }
+    size_t free = psram_free(), line = reserve() + M.step, big = SIZE_MAX;
+    if (free != SIZE_MAX && free >= n && free - n < line + 2u * M.step) {
+        big = M.ops->largest != NULL ? M.ops->largest() : SIZE_MAX;
+    }
+    const char *no = M.caches == NULL ? "this board keeps no caches"
+        : M.chaos == MOY_MEM_CHAOS_REFUSE ? "the chaos lever refuses every cache"
+        : free != SIZE_MAX && (free < n || free - n < line) ? "PSRAM's free bytes"
+        : big != SIZE_MAX && (big >= n ? big - n : big) < M.step ? "PSRAM's largest block"
+        : NULL;
+    void *p = NULL;
+    if (no == NULL) {
+        p = take(moy_mem_kind_row(MOY_MEM_CACHE), n, 64u, kmem_flags, ra, true);
+        no = p == NULL ? "the heap gave none" : NULL;
+    }
+    lock();
+    if (p != NULL && cache_put((uintptr_t)p, (uint32_t)n, order, drop, ctx) == UINT32_MAX) {
+        no = "every cache slot is taken";
+    }
+    if (no != NULL) {
+        M.st.cache_refused++;
+        snprintf(M.why, sizeof M.why, "moy_mem: a %s cache of %u bytes refused (%s): free %u, "
+                 "the reserve %u and a growth step %u stay the heap's; its holder draws "
+                 "without it", oname(order), (unsigned)n, no,
+                 (unsigned)(free == SIZE_MAX ? 0u : free), (unsigned)reserve(),
+                 (unsigned)M.step);
+    }
+    unlock();
+    if (no != NULL && p != NULL) {
+        (void)moy_mem_give(p);
+        p = NULL;
+    }
+    return p;
+}
+
+int moy_mem_cache_of(void *p, uint8_t order, void (*drop)(void *ctx), void *ctx) {
+    if (p == NULL || order >= MOY_MEM_ORDERS) {
+        return MOY_MEM_BAD;
+    }
+    if (!made() || M.cap == 0u) {
+        return MOY_MEM_STALE;
+    }
+    lock();
+    uint32_t s = find((uintptr_t)p);
+    int rc = MOY_MEM_STALE;
+    if (s != UINT32_MAX) {
+        uint32_t c = cache_slot((uintptr_t)p);
+        ent_t *e = &M.tab[s];
+        if (c == UINT32_MAX) {
+            c = cache_put((uintptr_t)p, BYTES_OF(e->nr), order, drop, ctx);
+        } else {
+            M.caches[c] = (cache_t){ (uintptr_t)p, BYTES_OF(e->nr), ++M.seq, order, 0u,
+                                     M.caches[c].paged, drop, ctx };
+        }
+        if (c == UINT32_MAX) {
+            snprintf(M.why, sizeof M.why, "moy_mem: no cache slot for a %s of %u bytes: all %u "
+                     "are live", oname(order), (unsigned)BYTES_OF(e->nr),
+                     (unsigned)MOY_MEM_CACHES);
+            rc = MOY_MEM_FULL;
+        } else {
+            uint32_t n = BYTES_OF(e->nr);
+            off_row(e);
+            e->nr = n | ((1u + MOY_MEM_CACHE) << ROW_BITS);
+            M.rows[1u + MOY_MEM_CACHE].bytes += n;
+            M.rows[1u + MOY_MEM_CACHE].blocks++;
+            rc = MOY_MEM_OK;
+        }
+    }
+    unlock();
+    return rc;
+}
+
+int moy_mem_uncache(void *p, uint32_t row) {
+    if (p == NULL || !made() || M.cap == 0u) {
+        return MOY_MEM_STALE;
+    }
+    lock();
+    uint32_t c = cache_slot((uintptr_t)p), i;
+    int rc = MOY_MEM_STALE;
+    if (c != UINT32_MAX && row_at(row, &i) != NULL) {
+        M.caches[c].p = 0u;
+        rc = MOY_MEM_OK;
+    }
+    unlock();
+    return rc == MOY_MEM_OK ? moy_mem_move(p, row) : rc;
+}
+
+static void hold_by(void *cache, int d) {
+    if (cache == NULL || !made()) {
+        return;
+    }
+    lock();
+    uint32_t c = cache_slot((uintptr_t)cache);
+    if (c != UINT32_MAX) {
+        cache_t *k = &M.caches[c];
+        k->holds = (uint8_t)(d > 0 ? (k->holds < 255u ? k->holds + 1u : 255u)
+                                   : (k->holds ? k->holds - 1u : 0u));
+    }
+    unlock();
+}
+
+void moy_mem_hold(void *cache) {
+    hold_by(cache, 1);
+}
+
+void moy_mem_unhold(void *cache) {
+    hold_by(cache, -1);
+}
+
+bool moy_mem_cached(const void *p) {
+    if (p == NULL || !made()) {
+        return false;
+    }
+    lock();
+    bool yes = cache_slot((uintptr_t)p) != UINT32_MAX;
+    unlock();
+    return yes;
+}
+
+bool moy_mem_room(size_t total, size_t block) {
+    ensure();
+    for (;;) {
+        size_t free = psram_free(), big = M.ops->largest != NULL ? M.ops->largest() : SIZE_MAX;
+        if (free >= total && big >= block) {
+            return true;
+        }
+        if (!on_vm() || !drop_one(free < total ? total : block, 0u, false)) {
+            return false;
+        }
+    }
+}
+
+uint32_t moy_mem_epoch(void) {
+    return __atomic_load_n(&M.epoch, __ATOMIC_ACQUIRE);
+}
+
+void moy_mem_chaos(int mode) {
+    ensure();
+    M.chaos = mode;
 }
 
 // -- the heap ------------------------------------------------------------------
 
-void moy_mem_heap_reserve(size_t keep, size_t lent) {
+void moy_mem_heap_reserve(size_t keep, size_t lent, size_t step) {
     ensure();
     lock();
     M.keep = keep;
     M.lent = lent;
+    M.step = step;
     unlock();
 }
 
@@ -686,25 +1012,15 @@ void *moy_mem_heap_area(size_t n) {
                 (uint32_t)(uintptr_t)__builtin_return_address(0), false);
 }
 
-void *moy_mem_heap_grow(size_t needed, size_t want, size_t *got) {
-    uint32_t ra = (uint32_t)(uintptr_t)__builtin_return_address(0);
-    ensure();
-    *got = 0u;
-    uint32_t row = moy_mem_kind_row(MOY_MEM_HEAP);
+// One growth's asks: as much of `want` as the reserve leaves, as pages; then
+// one block of PSRAM's largest; then `needed` alone. NULL where the reserve
+// leaves less than `needed` or no ask is given.
+static void *grow_once(size_t needed, size_t want, size_t *got, uint32_t ra) {
     size_t free = psram_free(), keep = reserve();
     size_t room = free > keep ? free - keep : 0u;
     if (room < needed) {
-        lock();
-        M.st.refused++;
-        snprintf(M.why, sizeof M.why, "moy_mem: the gc heap's growth of %u bytes is past the "
-                 "reserve: PSRAM has %u free and %u stay the C side's%s; free what the "
-                 "console holds", (unsigned)needed, (unsigned)free, (unsigned)keep,
-                 moy_mem_heap_lent() ? " while a run is lent it" : "");
-        unlock();
         return NULL;
     }
-    // As much of `want` as the reserve leaves, as pages; then one block of
-    // PSRAM's largest; then `needed` alone.
     size_t n = want > needed ? want : needed;
     n = n < room ? n : room;
     size_t big = psram_largest();
@@ -714,17 +1030,44 @@ void *moy_mem_heap_grow(size_t needed, size_t want, size_t *got) {
             continue;
         }
         tried = ask[k];
-        void *p = take(row, ask[k], 0u, MOY_KMEM_PSRAM | MOY_KMEM_PAGES, ra, true);
+        void *p = take(moy_mem_kind_row(MOY_MEM_HEAP), ask[k], 0u,
+                       MOY_KMEM_PSRAM | MOY_KMEM_PAGES, ra, true);
         if (p != NULL) {
             *got = ask[k];
             return p;
         }
     }
+    return NULL;
+}
+
+void *moy_mem_heap_grow(size_t needed, size_t want, size_t *got) {
+    uint32_t ra = (uint32_t)(uintptr_t)__builtin_return_address(0);
+    ensure();
+    *got = 0u;
+    bool drops = on_vm();
+    if (drops && M.chaos == MOY_MEM_CHAOS_DROP) {
+        drop_all();
+    }
+    void *p = grow_once(needed, want, got, ra);
+    while (p == NULL && drops && drop_one(needed, reserve(), true)) {
+        p = grow_once(needed, want, got, ra);
+    }
+    if (p != NULL) {
+        return p;
+    }
+    size_t free = psram_free(), keep = reserve();
     lock();
     M.st.refused++;
-    snprintf(M.why, sizeof M.why, "moy_mem: the gc heap's growth of %u bytes found neither "
-             "the pages nor a block for it (free %u, largest %u); free what the console "
-             "holds", (unsigned)needed, (unsigned)free, (unsigned)psram_largest());
+    if (free < keep || free - keep < needed) {
+        snprintf(M.why, sizeof M.why, "moy_mem: the gc heap's growth of %u bytes is past the "
+                 "reserve: PSRAM has %u free and %u stay the C side's%s; free what the "
+                 "console holds", (unsigned)needed, (unsigned)free, (unsigned)keep,
+                 moy_mem_heap_lent() ? " while a run is lent it" : "");
+    } else {
+        snprintf(M.why, sizeof M.why, "moy_mem: the gc heap's growth of %u bytes found neither "
+                 "the pages nor a block for it (free %u, largest %u); free what the console "
+                 "holds", (unsigned)needed, (unsigned)free, (unsigned)psram_largest());
+    }
     unlock();
     return NULL;
 }
@@ -762,6 +1105,12 @@ void moy_mem_stats(moy_mem_stats_t *out) {
     *out = M.st;
     out->table_cap = M.cap;
     out->table_used = M.used;
+    for (uint32_t c = 0u; M.caches != NULL && c < MOY_MEM_CACHES; c++) {
+        if (M.caches[c].p != 0u) {
+            out->caches++;
+            out->cache_bytes += M.caches[c].n;
+        }
+    }
     unlock();
     out->psram_free = M.ops->free_total ? (uint32_t)M.ops->free_total() : 0u;
     out->psram_largest = M.ops->largest ? (uint32_t)M.ops->largest() : 0u;
@@ -791,6 +1140,7 @@ void moy_mem_host_remake(const moy_mem_ops_t *ops, uint32_t entries) {
     lock();
     const moy_mem_ops_t *old = M.ops;
     ent_t *tab = M.tab;
+    cache_t *caches = M.caches;
     row_t *rows = M.rows != s_standing ? M.rows : NULL;
     memset(&M, 0, sizeof M);
     __atomic_store_n(&s_state, 0, __ATOMIC_RELEASE);
@@ -798,6 +1148,9 @@ void moy_mem_host_remake(const moy_mem_ops_t *ops, uint32_t entries) {
     if (old != NULL) {
         if (tab != NULL) {
             old->free(tab);
+        }
+        if (caches != NULL) {
+            old->free(caches);
         }
         if (rows != NULL) {
             old->free(rows);
@@ -808,5 +1161,22 @@ void moy_mem_host_remake(const moy_mem_ops_t *ops, uint32_t entries) {
 
 bool moy_mem_host_locked(void) {
     return s_locked;
+}
+
+// The host's tests: the caller stands in for a task that is not the VM's.
+void moy_mem_host_elsewhere(bool yes) {
+    M.elsewhere = yes;
+}
+
+// The host's tests: the next drop in the order made now, whatever room
+// there is; whether there was one.
+bool moy_mem_host_drop_next(void) {
+    lock();
+    uint32_t c = victim();
+    if (c != UINT32_MAX) {
+        drop_at(c);
+    }
+    unlock();
+    return c != UINT32_MAX;
 }
 #endif

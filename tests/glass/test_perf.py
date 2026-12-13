@@ -204,6 +204,9 @@ def end_probe(board):
         pytest.skip("the start probe did not run")
     st = perf.stage(board)
     taken = perf.Taken(st)
+    # the dev channel's shell session the suite's `sh` lines left parked
+    # (native/moy_sh/moy_sh_board.c): the suite's, not the session's it reads
+    board.cmd("sh exit", wait_for="SH exit", timeout=15)
     st.begin()
     try:
         # one past its band is taken once more by the phase that took it,
@@ -213,6 +216,11 @@ def end_probe(board):
             return [name for name, _, _, _ in drifted(metrics, list(metrics))]
         perf.probe(st, taken, past)
         taken.retake(past(st.metrics))
+        # the long session's cost to what the person feels, read last: a
+        # modal's first frame and a window's drag
+        taken.phase("modal open", st.modal_open)
+        if st.windowed:
+            taken.phase("window drag", st.drag)
         perf.RUN.conditions["end"] = {k: st.conditions.get(k)
                                       for k in ("wifi_held", "sram_tasks")}
     finally:
@@ -222,7 +230,7 @@ def end_probe(board):
         b = m.get("value")
         perf.RUN.drift[name] = None if a is None or b is None else round(b - a, 2)
     perf.RUN.metrics.update(perf_drift.metrics(perf.RUN.start, st.metrics))
-    perf.RUN.metrics.update({SESSION + name: st.metrics[name] for name in LEDGER
+    perf.RUN.metrics.update({SESSION + name: st.metrics[name] for name in LEDGER + FELT
                              if name in st.metrics})
     return st.metrics
 
@@ -251,6 +259,9 @@ def drifted(end, names):
 # session's (native/moy_kernel/memory_budget.md section 7).
 SESSION = "session "
 LEDGER = tuple(name for name, _k, _u, _g in perf_pass.LEDGER_SPEC)
+# What the session cost what the person feels, read at its end: a modal's
+# first frame and a window's drag (where windows are).
+FELT = ("modal open frame", "window drag fps", "window drag frame")
 
 RATES = ("desk idle fps", "desk idle loop", "%s fps" % perf.PROBE_CART,
          "%s frame" % perf.PROBE_CART)
@@ -303,4 +314,15 @@ def test_perf_drift_ledger(end_probe):
     history, which gates them LOWER (native/moy_kernel/memory_budget.md section
     7)."""
     worse = perf.gate_keys([SESSION + name for name in LEDGER])
+    assert not worse, perf.worse_text(worse)
+
+
+@needs("console")
+def test_perf_drift_felt(end_probe):
+    """A modal's first frame and a window's drag at the session's end, each
+    within its band of the board's history: the caches a long session drops
+    or is refused are what those frames make or blit."""
+    names = [SESSION + n for n in FELT if n in end_probe]
+    assert SESSION + "modal open frame" in names, "the modal's frame was not read"
+    worse = perf.gate_keys(names)
     assert not worse, perf.worse_text(worse)

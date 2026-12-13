@@ -10,9 +10,13 @@ runs), `fake_largest(n)` caps that heap's largest free block, `fake_read()`
 is (used, allocs, frees, calls made under the ledger's lock, blocks made as
 pages), `fake_pages(n)` gives that heap a window whose blocks start at `n`
 bytes; `row`, `end`, `take`, `give`, `charge`, `uncharge`, `book`, `unbook`,
-`move`, `resize`, `row_of`, `give_row`, `row_bytes` and THE HEAP's `heap_*`
-are the C face's calls, an address an int; `buf` and `free` are THE
-BUFFERS, as the boards' module has them."""
+`move`, `resize`, `row_of`, `give_row`, `row_bytes`, THE HEAP's `heap_*` and
+THE CACHES' `cache_raw`, `cache_of`, `uncache`, `hold`, `unhold` and `cached`
+are the C face's calls, an address an int (a raw cache's drops are recorded
+for `seen_drops()`), and `elsewhere(yes)` stands the caller in for a task that
+is not the VM's, and `drop_next()` drops the next cache in the order now;
+`buf`, `free` and `cache` are THE BUFFERS and THE CACHES, as
+the boards' module has them."""
 
 import ctypes
 import weakref
@@ -46,12 +50,19 @@ _HAND = (
     ("moy_mem_unbook", [_P], _U32),
     ("moy_mem_move", [_P, _U32], _I),
     ("moy_mem_row_bytes", [_U32], _U32),
-    ("moy_mem_dropped", [_Z], None),
+    ("moy_mem_cache", [_U8, _Z, ctypes.c_uint, _P, _P], _P),
+    ("moy_mem_cache_of", [_P, _U8, _P, _P], _I),
+    ("moy_mem_uncache", [_P, _U32], _I),
+    ("moy_mem_hold", [_P], None),
+    ("moy_mem_unhold", [_P], None),
+    ("moy_mem_cached", [_P], ctypes.c_bool),
+    ("moy_mem_host_elsewhere", [ctypes.c_bool], None),
+    ("moy_mem_host_drop_next", [], ctypes.c_bool),
     ("moy_mem_resize", [_P, _Z], _P),
     ("moy_mem_row_of", [_P], _U32),
     ("moy_mem_give_row", [_U32], _U32),
     ("moy_mem_why", [], ctypes.c_char_p),
-    ("moy_mem_heap_reserve", [_Z, _Z], None),
+    ("moy_mem_heap_reserve", [_Z, _Z, _Z], None),
     ("moy_mem_heap_lend", [_I], None),
     ("moy_mem_heap_lent", [], ctypes.c_bool),
     ("moy_mem_heap_room", [], _Z),
@@ -126,8 +137,57 @@ def row_bytes(r):
     return _hand().moy_mem_row_bytes(int(r))
 
 
-def dropped(n):
-    _hand().moy_mem_dropped(int(n))
+# THE CACHES' raw face, for the ledger's tests: a raw cache's drop records
+# its address.
+_SEEN = []
+_DROP = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+
+
+@_DROP
+def _raw_dropped(ctx):
+    _SEEN.append(ctx)
+
+
+def cache_raw(order, n, flags=0x02):
+    return _hand().moy_mem_cache(int(order), int(n), int(flags),
+                                 ctypes.cast(_raw_dropped, _P), None)
+
+
+def cache_of(p, order):
+    return _hand().moy_mem_cache_of(p, int(order), ctypes.cast(_raw_dropped, _P), p)
+
+
+def uncache(p, r):
+    return _hand().moy_mem_uncache(p, int(r))
+
+
+def hold(p):
+    _hand().moy_mem_hold(p)
+
+
+def unhold(p):
+    _hand().moy_mem_unhold(p)
+
+
+def cached(p):
+    return _hand().moy_mem_cached(p)
+
+
+def seen_drops():
+    """The raw caches dropped since the last call, by address (a cache_raw's
+    context is none: 0)."""
+    out = [p or 0 for p in _SEEN]
+    del _SEEN[:]
+    return out
+
+
+def elsewhere(yes):
+    _hand().moy_mem_host_elsewhere(bool(yes))
+
+
+def drop_next():
+    """The next cache in the drop order dropped now: whether there was one."""
+    return _hand().moy_mem_host_drop_next()
 
 
 def resize(p, n):
@@ -143,12 +203,81 @@ _LIVE = {}                      # id(Buf) -> (its block, bytes, finaliser), whil
 
 
 class Buf(bytearray):
-    """A moy_mem.buf handle: its bytes, and the block it owns."""
-    __slots__ = ("__weakref__", "_p", "_fin")
+    """A moy_mem.buf handle: its bytes, and the block it owns. One made by
+    cache() is a ledger cache: not live once refused or dropped, when it
+    reads empty."""
+    __slots__ = ("__weakref__", "_p", "_fin", "_cache")
 
     def extent(self, byte):
         """One past the last byte that is not `byte` (0 when every one is)."""
         return len(self.rstrip(bytes((byte,))))
+
+    @property
+    def live(self):
+        return self._fin is not None and self._fin.alive
+
+    def hold(self):
+        if getattr(self, "_cache", False) and self.live:
+            hold(self._p)
+        return self
+
+    def unhold(self):
+        if getattr(self, "_cache", False) and self.live:
+            unhold(self._p)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.unhold()
+
+
+# A cache's drop, by the handle's key: its block left the ledger, so the
+# handle forgets it and reads empty.
+_CACHES = {}
+
+
+@_DROP
+def _cache_dropped(ctx):
+    ref = _CACHES.pop(ctx or 0, None)
+    entry = _LIVE.pop(ctx or 0, None)
+    if entry is not None:
+        entry[2].detach()
+    b = ref() if ref is not None else None
+    if b is not None:
+        try:
+            del b[:]
+        except BufferError:
+            pass                # exported: its bytes are its own, only the block went
+
+
+def cache(n, order):
+    """A Buf of `n` bytes whose block is a ledger cache of `order`: not live
+    where the ledger refuses it."""
+    n = int(n)
+    if n <= 0 or not 0 <= int(order) < ORDERS:
+        raise ValueError("moy_mem.cache: a size of 1 or more and one of moy_mem's drop "
+                         "orders (POOL .. COVER)")
+    whole = (n + 63) & ~63
+    b = Buf(0)
+    b._cache = True
+    b._fin = None
+    key = id(b)
+    p = _hand().moy_mem_cache(int(order), whole, _PSRAM | _ZERO,
+                              ctypes.cast(_cache_dropped, _P), key)
+    if not p:
+        return b
+    b.extend(bytes(n))
+    b._p = p
+    b._fin = weakref.finalize(b, _cache_gone, key, p)
+    _LIVE[key] = (p, whole, b._fin)
+    _CACHES[key] = weakref.ref(b)
+    return b
+
+
+def _cache_gone(key, p):
+    _CACHES.pop(key, None)
+    _gone(key, p)
 
 
 def _gone(key, p):
@@ -172,6 +301,7 @@ def buf(n):
         raise MemoryError("moy_mem.buf(%d): %s" % (n, _hand().moy_mem_why().decode()))
     b = Buf(n)
     b._p = p
+    b._cache = False
     b._fin = weakref.finalize(b, _gone, id(b), p)
     _LIVE[id(b)] = (p, whole, b._fin)
     return b
@@ -181,6 +311,8 @@ def free(b):
     """`b`, a Buf, given back now; the handle is empty after."""
     if not isinstance(b, Buf):
         raise TypeError("moy_mem.free: pass the Buf moy_mem.buf gave")
+    if b._cache and not b.live:
+        return                  # refused or dropped: nothing to give
     if not b._fin.alive:
         raise ValueError("moy_mem: this Buf was freed (moy_mem.free): take a new one "
                          "with moy_mem.buf")
@@ -214,8 +346,8 @@ def give_row(r):
     return _hand().moy_mem_give_row(int(r))
 
 
-def heap_reserve(keep, lent):
-    _hand().moy_mem_heap_reserve(int(keep), int(lent))
+def heap_reserve(keep, lent, step=0):
+    _hand().moy_mem_heap_reserve(int(keep), int(lent), int(step))
 
 
 def heap_lend(delta):

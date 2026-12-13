@@ -24,7 +24,7 @@ import time
 import pytest
 
 import glass
-from glass import needs
+from glass import needs, chaos
 from on_glass import (cart_up, APP_ROLES, APP_SHORT, APP_TREE, JET_TITLE, RESCAN, ROOT, STUCK,
                       STUCK_BUDGET_MS, WASM_APPS, WASM_CARTS, WASM_STEP_20000,
                       _RUN_CRC, _UI_FAIL, _UI_FRAMES, _door, _push_folder,
@@ -2361,6 +2361,7 @@ def test_an_unsigned_cart_runs_natively_only_with_native_granted(board, wasm_car
 
 
 @needs("console", "wasm")
+@chaos
 def test_a_compiled_cart_too_big_for_the_board_opens_the_notice(board, wasm_carts):
     wasm_too_big_cart_opens_the_notice(board, glass.BOARD_DIR)
 

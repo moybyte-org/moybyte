@@ -486,13 +486,15 @@ static void unload(void *loaded) {
     esp_elf_t *elf = loaded;
     moy_elf_maps_drop(elf);
     esp_elf_deinit(elf);
-    heap_caps_free(elf);
+    moy_kfree(elf);
 }
 
 // The file at `path` read, admitted (`flags`' MOY_OS_UNSIGNED: the cart's
 // consent), checked and relocated into *m for process `pid`, and its place
 // recorded for a core dump (moy_elf_maps.h): 0, or -1 with the reason in err.
-// Raises only when the file cannot be read.
+// Raises only when the file cannot be read. The file's copy and the loader
+// go back through moy_kfree, which takes them off the PSRAM ledger where
+// moy_kalloc booked them.
 static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m, char *err,
                 size_t errlen) {
     memset(m, 0, sizeof *m);
@@ -535,7 +537,7 @@ static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m,
     mp_uint_t got = mp_stream_rw(f, buf, (mp_uint_t)size, &e, MP_STREAM_RW_READ);
     mp_stream_close(f);
     if (e != 0 || got != (mp_uint_t)size) {
-        heap_caps_free(buf);
+        moy_kfree(buf);
         snprintf(err, errlen, "the module would not read");
         return -1;
     }
@@ -556,14 +558,14 @@ static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m,
     const char *bad = moy_ota_admit_module(buf, len, MOY_ELF_SIG_SCHEME, CHIP,
                                            (flags & MOY_OS_UNSIGNED) != 0, NULL, 0, &len);
     if (bad != NULL) {
-        heap_caps_free(buf);
+        moy_kfree(buf);
         snprintf(err, errlen, "refused: %s", bad);
         return -1;
     }
     moy_elf_info_t info;
     char why[ERR_MAX - sizeof "refused: "];
     if (moy_elf_check(buf, len, MACHINE, MOY_OS_ROWS, 0, &info, why, sizeof why) != 0) {
-        heap_caps_free(buf);
+        moy_kfree(buf);
         snprintf(err, errlen, "refused: %s", why);
         return -1;
     }
@@ -585,14 +587,14 @@ static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m,
         return 0;
     }
     if (xr != MOY_XIP_NONE) {
-        heap_caps_free(buf);
+        moy_kfree(buf);
         snprintf(err, errlen, "refused: %s", why);
         return -1;
     }
 #endif
     esp_elf_t *elf = moy_kalloc(sizeof *elf, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (elf == NULL) {
-        heap_caps_free(buf);
+        moy_kfree(buf);
         snprintf(err, errlen, "out of memory");
         return -1;
     }
@@ -601,25 +603,25 @@ static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m,
 #ifdef MOY_OS_UMODE
     uint32_t text_end, data_at;
     if (u_layout(buf, len, &text_end, &data_at) != 0) {
-        heap_caps_free(buf);
-        heap_caps_free(elf);
+        moy_kfree(buf);
+        moy_kfree(elf);
         snprintf(err, errlen, "refused: its program headers");
         return -1;
     }
     g_last = NULL;
 #endif
     int r = esp_elf_relocate(elf, buf, len);
-    heap_caps_free(buf);
+    moy_kfree(buf);
     if (r != 0) {
         esp_elf_deinit(elf);
-        heap_caps_free(elf);
+        moy_kfree(elf);
         snprintf(err, errlen, "load: the module would not relocate (%d)", r);
         return -1;
     }
 #ifdef MOY_OS_UMODE
     if (u_module(elf, text_end, data_at, m, err, errlen) != 0) {
         esp_elf_deinit(elf);
-        heap_caps_free(elf);
+        moy_kfree(elf);
         return -1;
     }
 #else

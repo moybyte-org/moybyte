@@ -1923,3 +1923,25 @@ def test_boot_play_parts_name_the_kernels_figures():
                    "done": True, "fps": 30.1, "draw_us_avg": 9000,
                    "beats": (12, 9, 10, 8), "beats_own": (61, 104, 120, 187), "fails": 0,
                    "gap_at_ms": 1320}
+
+
+def test_chaos_throws_the_ledgers_lever_and_refuses_a_mode_it_lacks(capsys):
+    """`chaos drop|refuse|off` (the board pass's chaos stage throws it): a
+    cache asked for under `refuse` is refused, `off` puts the lever back, and
+    a word with no mode says which it takes and changes nothing."""
+    import moy_mem
+    ws, ch = make()
+    try:
+        ch.run(ws, "chaos refuse")
+        assert capsys.readouterr().out.strip() == "CHAOS refuse"
+        before = moy_mem.stats()[9]
+        assert not moy_mem.cache(4096, moy_mem.COVER).live
+        assert moy_mem.stats()[9] == before + 1
+        ch.run(ws, "chaos sideways")
+        assert capsys.readouterr().out.strip() == "REMOTE chaos: one of off|drop|refuse"
+        assert not moy_mem.cache(4096, moy_mem.COVER).live
+        ch.run(ws, "chaos off")
+        assert capsys.readouterr().out.strip() == "CHAOS off"
+        assert moy_mem.cache(4096, moy_mem.COVER).live
+    finally:
+        moy_mem.chaos(moy_mem.CHAOS_OFF)

@@ -9,7 +9,9 @@
 //   why()              the last refusal, with its fix
 //   kind_name(kind)
 //   buf(n), free(buf), bufs(), Buf THE BUFFERS, below
-//   PROCS .. CACHE, KINDS, ROW_MIN, GC_BIG
+//   cache(n, order)    a Buf the ledger may drop: THE CACHES, below
+//   epoch(), chaos(mode)
+//   PROCS .. CACHE, KINDS, ROW_MIN, GC_BIG, POOL .. COVER, CHAOS_*
 
 #include <string.h>
 
@@ -50,10 +52,19 @@
 #define BUF_LINE 64
 #endif
 
+// THE CACHES (moy_mem.h): cache(n, order) is a Buf whose block is a ledger
+// cache of `order`, made only from headroom. A refused one, and one the
+// ledger dropped, is not live: `live` is False, len() is 0, free() does
+// nothing, the buffer protocol gives no bytes (a C verb draws nothing from
+// it), and an index or a slice raises MemoryError naming the fix. hold()
+// keeps it from the drops until unhold(); `with c.hold():` holds for the
+// block.
+
 typedef struct {
     mp_obj_base_t base;
-    uint8_t *p;                 // NULL once freed
+    uint8_t *p;                 // NULL once freed or dropped
     size_t n;
+    bool cache;                 // made by cache(): its loss is a drop, not a free
 } buf_obj_t;
 
 static const mp_obj_type_t buf_type;
@@ -61,6 +72,11 @@ static const mp_obj_type_t buf_type;
 static buf_obj_t *live(mp_obj_t self_in) {
     buf_obj_t *b = MP_OBJ_TO_PTR(self_in);
     if (b->p == NULL) {
+        if (b->cache) {
+            mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT(
+                "moy_mem: this cache is not live (refused, or dropped to make room): test "
+                "`live` before using it and make it again with moy_mem.cache"));
+        }
         mp_raise_ValueError(MP_ERROR_TEXT("moy_mem: this Buf was freed (moy_mem.free): "
                                           "take a new one with moy_mem.buf"));
     }
@@ -80,6 +96,7 @@ static mp_obj_t mem_buf(mp_obj_t n_in) {
     buf_obj_t *b = mp_obj_malloc_with_finaliser(buf_obj_t, &buf_type);
     b->p = NULL;
     b->n = 0;
+    b->cache = false;
     uint32_t row = moy_mem_kind_row(MOY_MEM_BUFS);
     void *p = moy_mem_try(row, whole, BUF_LINE, BUF_FLAGS);
     if (p == NULL) {
@@ -95,6 +112,69 @@ static mp_obj_t mem_buf(mp_obj_t n_in) {
     return MP_OBJ_FROM_PTR(b);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mem_buf_obj, mem_buf);
+
+// The ledger's drop: the handle reads as dropped from now on, allocating
+// nothing; the ledger frees the block.
+static void cache_dropped(void *ctx) {
+    buf_obj_t *b = ctx;
+    b->p = NULL;
+    b->n = 0;
+}
+
+static mp_obj_t mem_cache(mp_obj_t n_in, mp_obj_t order_in) {
+    mp_int_t n = mp_obj_get_int(n_in);
+    mp_int_t order = mp_obj_get_int(order_in);
+    if (n <= 0 || order < 0 || order >= MOY_MEM_ORDERS) {
+        mp_raise_ValueError(MP_ERROR_TEXT("moy_mem.cache: a size of 1 or more and one of "
+                                          "moy_mem's drop orders (POOL .. COVER)"));
+    }
+    size_t whole = ((size_t)n + BUF_LINE - 1u) & ~(size_t)(BUF_LINE - 1u);
+    buf_obj_t *b = mp_obj_malloc_with_finaliser(buf_obj_t, &buf_type);
+    b->p = NULL;
+    b->n = 0;
+    b->cache = true;
+    b->p = moy_mem_cache((uint8_t)order, whole, BUF_FLAGS, cache_dropped, b);
+    b->n = b->p != NULL ? (size_t)n : 0u;
+    return MP_OBJ_FROM_PTR(b);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mem_cache_obj, mem_cache);
+
+static mp_obj_t buf_hold(mp_obj_t self_in) {
+    buf_obj_t *b = MP_OBJ_TO_PTR(self_in);
+    if (b->cache && b->p != NULL) {
+        moy_mem_hold(b->p);
+    }
+    return self_in;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(buf_hold_obj, buf_hold);
+
+static mp_obj_t buf_unhold(mp_obj_t self_in) {
+    buf_obj_t *b = MP_OBJ_TO_PTR(self_in);
+    if (b->cache && b->p != NULL) {
+        moy_mem_unhold(b->p);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(buf_unhold_obj, buf_unhold);
+
+static mp_obj_t buf_enter(mp_obj_t self_in) {
+    return self_in;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(buf_enter_obj, buf_enter);
+
+static mp_obj_t buf_exit(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    return buf_unhold(a[0]);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(buf_exit_obj, 4, 4, buf_exit);
+
+static void buf_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
+    if (dest[0] == MP_OBJ_NULL && attr == MP_QSTR_live) {
+        dest[0] = mp_obj_new_bool(((buf_obj_t *)MP_OBJ_TO_PTR(self_in))->p != NULL);
+        return;
+    }
+    dest[1] = MP_OBJ_SENTINEL;  // the methods: locals_dict
+}
 
 static void give(buf_obj_t *b) {
     void *p = b->p;
@@ -115,15 +195,26 @@ static mp_obj_t mem_free(mp_obj_t buf_in) {
     if (!mp_obj_is_type(buf_in, &buf_type)) {
         mp_raise_TypeError(MP_ERROR_TEXT("moy_mem.free: pass the Buf moy_mem.buf gave"));
     }
+    buf_obj_t *b = MP_OBJ_TO_PTR(buf_in);
+    if (b->cache && b->p == NULL) {
+        return mp_const_none;   // refused or dropped: nothing to give
+    }
     give(live(buf_in));
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mem_free_obj, mem_free);
 
+// A cache that is not live reads as no bytes through the buffer protocol, so
+// a C verb handed one draws nothing, as a dropped glass cache's view does.
+static uint8_t s_none[1];
+
 static mp_int_t buf_get_buffer(mp_obj_t self_in, mp_buffer_info_t *info, mp_uint_t flags) {
     (void)flags;
-    buf_obj_t *b = live(self_in);
-    info->buf = b->p;
+    buf_obj_t *b = MP_OBJ_TO_PTR(self_in);
+    if (!(b->cache && b->p == NULL)) {
+        b = live(self_in);
+    }
+    info->buf = b->p != NULL ? b->p : s_none;
     info->len = b->n;
     info->typecode = BYTEARRAY_TYPECODE;
     return 0;
@@ -133,7 +224,7 @@ static mp_obj_t buf_unary_op(mp_unary_op_t op, mp_obj_t self_in) {
     buf_obj_t *b = MP_OBJ_TO_PTR(self_in);
     switch (op) {
         case MP_UNARY_OP_LEN:
-            return MP_OBJ_NEW_SMALL_INT(live(self_in)->n);
+            return MP_OBJ_NEW_SMALL_INT(b->cache ? b->n : live(self_in)->n);
         case MP_UNARY_OP_BOOL:
             return mp_obj_new_bool(b->n != 0);
         default:
@@ -226,12 +317,17 @@ static MP_DEFINE_CONST_FUN_OBJ_2(buf_extent_obj, buf_extent);
 static const mp_rom_map_elem_t buf_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___del__), MP_ROM_PTR(&buf_del_obj) },
     { MP_ROM_QSTR(MP_QSTR_extent), MP_ROM_PTR(&buf_extent_obj) },
+    { MP_ROM_QSTR(MP_QSTR_hold), MP_ROM_PTR(&buf_hold_obj) },
+    { MP_ROM_QSTR(MP_QSTR_unhold), MP_ROM_PTR(&buf_unhold_obj) },
+    { MP_ROM_QSTR(MP_QSTR___enter__), MP_ROM_PTR(&buf_enter_obj) },
+    { MP_ROM_QSTR(MP_QSTR___exit__), MP_ROM_PTR(&buf_exit_obj) },
 };
 static MP_DEFINE_CONST_DICT(buf_locals, buf_locals_table);
 
 static MP_DEFINE_CONST_OBJ_TYPE(
     buf_type, MP_QSTR_Buf, MP_TYPE_FLAG_ITER_IS_GETITER,
     iter, buf_getiter,
+    attr, buf_attr,
     unary_op, buf_unary_op,
     binary_op, buf_binary_op,
     subscr, buf_subscr,
@@ -281,6 +377,7 @@ static const mp_rom_map_elem_t mem_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_mem) },
     { MP_ROM_QSTR(MP_QSTR_buf), MP_ROM_PTR(&mem_buf_obj) },
     { MP_ROM_QSTR(MP_QSTR_free), MP_ROM_PTR(&mem_free_obj) },
+    { MP_ROM_QSTR(MP_QSTR_cache), MP_ROM_PTR(&mem_cache_obj) },
     { MP_ROM_QSTR(MP_QSTR_bufs), MP_ROM_PTR(&mem_bufs_obj) },
     { MP_ROM_QSTR(MP_QSTR_Buf), MP_ROM_PTR(&buf_type) },
     MOY_FACE_MOY_MEM_ROWS

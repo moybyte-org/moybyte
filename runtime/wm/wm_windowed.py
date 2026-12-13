@@ -5,7 +5,7 @@
 #   WindowedWM.close_window_kind  close one window by its kind
 #   WindowedWM.enter_console      the desk's PLAY: park the windows, the home fullscreen
 #   WindowedWM.leave_console      the home's X: the route's restore op, the windows back
-#   WindowedWM.release_cache      the fit check's release: parked stamps, then the home's
+#   WindowedWM.hold_caches        the ledger's holds on the backdrop and the snapshots
 #   WindowedWM.show_desk          the HOME key on the desk: minimise all, or restore all
 """The WINDOWED window manager -- the big-screen / P4 "One" presentation tier
 (#73 / #58 "Desktop look"; spec docs/shell_ux_v1.md §3's tier table).
@@ -80,7 +80,7 @@ keys and the pointer). The draw stack's choice of what a frame paints stays
 here, with the window table, the modes and the window verbs.
 """
 
-import gc
+import moy_mem as _mem
 
 from wm import FullscreenStackWM
 from widgets import _err_text
@@ -365,6 +365,11 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self._backdrop_layer = _BackdropLayer(self)
         self._backdrop = None
         self._backdrop_valid = False
+        self._paint_epoch = 0             # moy_mem.epoch() as the desk last painted live
+        # The caches the WM holds from the ledger's drops (`hold_caches`):
+        # the backdrop through a drag or a resize, the overlays' snapshots
+        # while a popover or the scrim rides.
+        self._holding = [None] * 6
         self._desk_tile = 0               # the system button's state the cache holds
         self._tile_shown = 0              # ...and the one the buffers last took
         self.backdrop_disabled = False   # A/B measurement knob (P4 remote `cache`)
@@ -715,6 +720,10 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         at = self.stack.index("desk")
         self.parked = _Parked(st[at + 1:] if at >= 0 else [], self.z_order,
                                self.windows, self.focus_key)
+        for g in self.parked.order:
+            buf = self.parked.wins[g].buf
+            if buf is not None:
+                buf.keep(_mem.STAMP)     # a stamp the ledger may drop, oldest first
         self.windows = {}
         self._kinds = []
         self.z_order = []
@@ -783,6 +792,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         for g in self.z_order:
             win = self.windows[g]
             win._stamp_streak = 0
+            if win.buf is not None and not win.buf.keep(-1):
+                self._drop_win(win)      # its stamp was dropped while parked
             if win.kind == "desktop":
                 continue
             if win.buf is None:
@@ -816,47 +827,46 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         if self.focus_key is not None and self.windows[self.focus_key].minimized:
             self.move_focus("desktop" if "desktop" in self.windows else None)
 
-    def release_cache(self):
-        """The fit check's and a window buffer's release (`_mint`): the
-        parked stamps oldest-first, one per call, then the popover's
-        snapshots when none is live, then the home's retained frame and the
-        layer a dialog's page is held in, then the drag backdrop while no
-        drag or resize reads it."""
-        p = self.parked
-        if p is not None:
-            for g in p.order:
-                win = p.wins[g]
-                if win.buf is not None:
-                    self._drop_win(win)
-                    return True
-        if not self._pop_live():
-            held = False
-            for s in self._pop_slots:
-                if s[0] is not None:
-                    self._release_layer(s[0])
-                    s[0] = None
-                    held = True
-            if self._pop_face is not None:
-                self._release_layer(self._pop_face)
-                self._pop_face = None
-                held = True
-            if self._pop_wash[0] is not None:
-                self._release_layer(self._pop_wash[0])
-                self._pop_wash[0] = None
-                held = True
-            if self._wash_win[1] is not None:
-                self._release_layer(self._wash_win[1])
-                self._wash_win[1] = None
-                held = True
-            if held:
-                return True
-        if FullscreenStackWM.release_cache(self):
-            return True
-        if self._backdrop is not None and self._drag is None and self._resize is None:
-            self.drop_backdrop()
+    def hold_caches(self):
+        """The ledger's holds on the WM's caches (moy_mem.h, THE CACHES), set
+        to what reads them now: the drag backdrop through a drag or a
+        resize, the overlays' snapshots while a popover or the scrim rides.
+        Asked each frame and when a snapshot is made; allocates nothing."""
+        g = self._drag is not None or self._resize is not None
+        live = self._pop_live()
+        self._hold_at(0, self._backdrop if g else None)
+        self._hold_at(1, self._pop_slots[0][0] if live else None)
+        self._hold_at(2, self._pop_slots[1][0] if live else None)
+        self._hold_at(3, self._pop_face if live else None)
+        self._hold_at(4, self._pop_wash[0] if live else None)
+        self._hold_at(5, self._wash_win[1] if live else None)
+
+    def _hold_at(self, i, lay):
+        h = self._holding
+        was = h[i]
+        if was is lay:
+            return
+        if was is not None:
+            was.unhold()
+        if lay is not None:
+            lay.hold()
+        h[i] = lay
+
+    def caches_moved(self):
+        """The ledger dropped a cache (moy_mem.epoch): the home's captures
+        are not trusted again, a dropped backdrop or snapshot is forgotten
+        with what it held, and every buffer is laid whole."""
+        FullscreenStackWM.caches_moved(self)
+        bd = self._backdrop
+        if bd is not None and not bd.live:
+            self._backdrop = None
             self._backdrop_valid = False
-            return True
-        return False
+        for lay in (self._pop_slots[0][0], self._pop_slots[1][0], self._pop_face,
+                    self._pop_wash[0], self._wash_win[1]):
+            if lay is not None and not lay.live:
+                self._pop_reset()
+                break
+        self._desk_whole()
 
     def _slots(self):
         """The back-stack's kinds ABOVE THE DESK, one window each, bottom ->
@@ -1328,21 +1338,10 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         win.built = (win.x, win.y, win.w, win.h, win.saved, win.row, win.docked)
 
     def _mint(self, w, h):
-        """A window buffer of `w` by `h` from the root canvas. Where the
-        glass has no room, the caches the WM holds go back one at a time
-        (`release_cache`: parked stamps, the overlays' snapshots, the home's
-        retained frame, a dialog's held page, the drag backdrop) and it is
-        asked again, then once more after a collection; MemoryError where
-        nothing was enough."""
-        new_layer = self.root_canvas.new_layer
-        while True:
-            try:
-                return new_layer(w, h)
-            except MemoryError:
-                if not self.release_cache():
-                    break
-        gc.collect()
-        return new_layer(w, h)
+        """A window buffer of `w` by `h` from the root canvas: its take
+        drops the ledger's caches where PSRAM has no room for it (moy_mem.h,
+        THE DROPS); MemoryError where they were not enough."""
+        return self.root_canvas.new_layer(w, h)
 
     def resize_window(self, win, w, h):
         """Apply a new OUTER size (a resize's release / a restore): clamp to a

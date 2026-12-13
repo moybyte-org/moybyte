@@ -33,6 +33,7 @@ from wm_parts import _Win, _overlap, _grow, _set_rect, MODE_MARK, _SHOWN
 from wm_chrome import _SHADOW
 from widgets import _Blit, _ticks_ms
 import layout_base as _layout_base
+import moy_mem as _mem
 import ui_draw as _ui_draw
 import touch_pad as _tpad
 import wm_strip as _strip
@@ -88,15 +89,18 @@ class WindowPaint:
     # -- the drag backdrop cache (#58 drag perf) -------------------------------
 
     def _ensure_backdrop(self):
-        """The full-screen off-screen cache buffer (lazily allocated, re-made if
-        the root canvas size changed under it)."""
+        """The full-screen off-screen cache buffer, a ledger cache
+        (moy_mem.BACKDROP, held through a drag or a resize: `hold_caches`),
+        made lazily and again once dropped or when the root canvas's size
+        changed under it: None where the ledger has no headroom for it."""
         sc = self.root_canvas
         cache = self._backdrop
-        if cache is None or cache.w != sc.w or cache.h != sc.h:
+        if cache is None or not cache.live or cache.w != sc.w or cache.h != sc.h:
             self.drop_backdrop()
-            cache = self._backdrop = sc.new_layer(sc.w, sc.h)
+            cache = sc.new_cache(sc.w, sc.h, _mem.BACKDROP)
+            self._backdrop = cache if cache.live else None
             self._backdrop_valid = False
-        return cache
+        return self._backdrop
 
     def _capture_backdrop(self):
         """Snapshot the just-rendered desktop backdrop -- the root canvas with NO
@@ -120,20 +124,19 @@ class WindowPaint:
             return
         try:
             cache = self._ensure_backdrop()
+            if cache is None or _mem.epoch() != self._paint_epoch:
+                # No headroom for it, or a cache went while the desk painted:
+                # the desk renders live until a window opens or closes, which
+                # moves what is free, and the capture is tried once more then
+                # -- never every frame, since each refusal is counted.
+                self._backdrop_valid = False
+                self._backdrop_short = len(self.windows)
+                return
             self.ws.perf.note_cost("desk.backdrop")
             cache.blit_strip(self.root_canvas, 0, 0)
             self._backdrop_valid = True
             self._backdrop_short = -1
             self._desk_tile = self.ws.bar_layer.tile_on()
-        except MemoryError:
-            # The glass's worth of memory was not there (a board's PSRAM in
-            # pieces): the desk renders live until a window opens or closes,
-            # which moves what is free, and the capture is tried once more
-            # then -- never every frame, since a refused buffer has evicted
-            # the pool and compacted the heap first.
-            self._backdrop_valid = False
-            self.drop_backdrop()
-            self._backdrop_short = len(self.windows)
         except Exception:  # noqa: BLE001 -- a recording root with no pixels
             self._backdrop_valid = False   # to snapshot forfeits the cache;
             self.drop_backdrop()          # the drag re-renders live. Mark the
@@ -673,7 +676,8 @@ class WindowPaint:
 
     def _shape_sig(self):
         """The frame's window SHAPE: which windows exist, z-order, geometry,
-        minimised state, focus. The ONE signature both retained-pixel voiders
+        minimised and washed state (a washed window's outline fringe, which
+        the desk draws, takes its washed body's colour), focus. The ONE signature both retained-pixel voiders
         key on (window stamps AND the desk-restore streak) -- a change means
         pixels somewhere stopped being covered by what covered them last frame.
 
@@ -684,14 +688,15 @@ class WindowPaint:
         k = self._shape_keys
         order = self.z_order
         windows = self.windows
-        moved = len(k) != 1 + 7 * len(order)
+        moved = len(k) != 1 + 8 * len(order)
         if moved:
-            k[:] = [None] * (1 + 7 * len(order))
+            k[:] = [None] * (1 + 8 * len(order))
         i = 1
         for key in order:
             w = windows[key]
             if (k[i] != key or k[i + 1] != w.x or k[i + 2] != w.y or k[i + 3] != w.w
-                    or k[i + 4] != w.h or k[i + 5] != w.minimized or k[i + 6] != w.kind):
+                    or k[i + 4] != w.h or k[i + 5] != w.minimized or k[i + 6] != w.kind
+                    or k[i + 7] != w.dimmed):
                 k[i] = key
                 k[i + 1] = w.x
                 k[i + 2] = w.y
@@ -699,8 +704,9 @@ class WindowPaint:
                 k[i + 4] = w.h
                 k[i + 5] = w.minimized
                 k[i + 6] = w.kind
+                k[i + 7] = w.dimmed
                 moved = True
-            i += 7
+            i += 8
         if moved:
             self._place_gen += 1
         if moved or k[0] != self.focus_key:

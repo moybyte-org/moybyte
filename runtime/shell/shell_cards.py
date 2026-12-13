@@ -673,7 +673,7 @@ class PauseMenu:
         top = ws.wm.top_is_player()
         if self._capture and top and ws.sysmenu.open and self.shows_bar():
             self._capture = False
-            if self.prealloc() is not None:
+            if ws.run.canvas is cv:
                 hold.snap(ws, cv)
                 _ui_draw.scrim(cv, ws.theme_colors, self.scrim_rect())
                 hold.keep(ws, cv, (0, 0, cv.w, cv.h), self._washed_key(cv), True)
@@ -698,7 +698,7 @@ class PauseMenu:
             self._capture = False         # a notice over the screen it opened from
         elif self._capture:
             self._capture = False
-            if self.prealloc() is not None:
+            if ws.run.canvas is cv:
                 hold.snap(ws, cv)
         elif hold.snapped and hold.put(ws, cv, (0, 0, cv.w, cv.h), self._washed_key(cv)):
             ws.icon_spec()

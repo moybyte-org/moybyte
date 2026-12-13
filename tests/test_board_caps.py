@@ -131,7 +131,7 @@ def test_every_name_the_suite_asks_for_is_one_a_board_can_declare():
 def test_the_sets_are_what_the_tomls_say():
     c = {b: board_caps.caps(d) for b, d in DIRS.items()}
     assert {"handheld", "console", "fullscreen", "esp32s3", "wasm", "elf", "lua", "sd",
-            "vm_stop", "attach_only", "lora", "battery", "check:panel"} <= c["tdeck"]
+            "vm_stop", "attach_only", "lora", "battery", "check:panel", "caches"} <= c["tdeck"]
     assert {"desktop", "console", "windowed", "esp32p4", "ppa", "dsi", "resettable",
             "gpio", "check:lease"} <= c["p4"]
     assert "vm_stop" not in c["p4"] and "fullscreen" not in c["p4"]
@@ -140,7 +140,7 @@ def test_the_sets_are_what_the_tomls_say():
     assert "lease:spi2" in c["p4"] and "spi2" in c["cores3"] and "lease:spi2" not in c["cores3"]
     for z in ("xiao_zero", "c3_zero"):
         assert {"headless", "web_online", "roster_cut"} <= c[z]
-        assert not c[z] & {"console", "wasm", "play"}, c[z] & {"console", "wasm", "play"}
+        assert not c[z] & {"console", "wasm", "play", "caches"}, c[z] & {"console", "wasm", "play"}
     # a never row is no capability: the Guition S3's battery pads
     assert "battery" not in c["guition_s3"]
     for b, d in DIRS.items():
