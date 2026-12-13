@@ -470,13 +470,18 @@ function _reload()
   shape_channel()
 end
 
--- Thread `key` read: its unread count goes.
+-- Thread `key` read: its unread count goes. The prefs' `seen` keeps when
+-- each thread was last read, and only for the threads there are: one the log
+-- no longer holds has nothing unread, and its mark would outlive it.
 local function mark_seen()
   local t = threads[key]
   if t and t.unread > 0 then
     local seen = prefs.get("seen")
     seen = type(seen) == "table" and seen or {}
     seen[key] = t.last
+    for k in pairs(seen) do
+      if threads[k] == nil then seen[k] = nil end
+    end
     prefs.set("seen", seen)
     t.unread = 0
     shape_home()

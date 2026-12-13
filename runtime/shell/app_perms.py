@@ -83,7 +83,11 @@ turned off since; `"unreviewed"`, the index whose unreviewed warning the
 user accepted for it; and `"revoked": true` once that cart's index withdrew
 the installed version (cart_index's "AN INDEX MAY REVOKE"), which refuses
 every launch (REVOKED_REFUSAL) until an install or a removal writes the
-record again. A malformed entry reads as no entry.
+record again. A malformed entry reads as no entry. The browser console's
+add-on (`moy_seed.is_addon`) holds none: it asks nothing and runs no program
+here, and the console takes an add-on a release replaces off its shelf with
+no removal (runtime/carts/web_addon.py), so a record of one would outlive it;
+the records read drop any they find and are written again.
 
 A compiled cart carrying a native module beside its wasm one (`is_dual`)
 asks for `full_access` too where its native module runs (`perms_of`,
@@ -92,6 +96,7 @@ asks for `full_access` too where its native module runs (`perms_of`,
 
 import moy_app as _moy_app
 from moy_store_base import builtin_name, id_in_folder, vendor, api_of, api_above, API_LEVEL
+from moy_seed import is_addon as _is_addon
 
 ALL = ("python", "lua", "wasm", "elf")
 
@@ -753,6 +758,11 @@ class Consent:
             except Exception:  # noqa: BLE001 -- an unreadable slot is no record
                 d = None
             self._d = d if isinstance(d, dict) else {}
+            gone = [aid for aid in self._d if _is_addon(aid)]
+            for aid in gone:
+                del self._d[aid]
+            if gone:
+                self._put()
         return self._d
 
     def _put(self):
@@ -835,8 +845,8 @@ class Consent:
         """Carts made on this console, as apps `aids`: each a record
         consenting to nothing in particular (`perms` None), so it runs on its
         manifest as written and is never asked. A record one has already
-        stays; the records are written once."""
-        new = [aid for aid in aids if self.get(aid) is None]
+        stays, an add-on gets none; the records are written once."""
+        new = [aid for aid in aids if self.get(aid) is None and not _is_addon(aid)]
         for aid in new:
             self._all()[aid] = {"perms": None, "off": []}
         if new:

@@ -166,7 +166,8 @@ TEXT_MAX = 200                          -- bytes a message carries
 LONG_MAX = 24                           -- mesh.proto: the long name newer devices keep
 LONG_READ, SHORT_MAX = 39, 4            -- mesh.options: User names' max_size less 1
 KEY = "node"                            -- this node's key pair, by the console's name
-NODES_MAX = 40                          -- nodes the table keeps
+NODES_MAX = 40                          -- nodes the table keeps, the most recently heard
+                                        -- (as Meshtastic's NodeDB does)
 HW_MODEL = 255                          -- mesh.proto HardwareModel PRIVATE_HW
 ROLE = 1                                -- config.proto Role CLIENT_MUTE
 SYNC, PREAMBLE = 0x2B, 16
@@ -796,11 +797,15 @@ local function notify(key, id, payload, where)
 end
 
 -- A direct message from node `frm` (pid, flags) under the nodes' keys or a
--- legacy one under channel `ci`'s, or a channel's text.
+-- legacy one under channel `ci`'s, or a channel's text: kept as a message
+-- this node sends is, at most TEXT_MAX bytes, and with no control character
+-- but a line break, so what the log keeps is bounded by KEEP and TEXT_MAX
+-- (a control character is six bytes of the prefs' JSON).
 local function text(frm, payload, ci, rssi, snr, dm, pki)
     if not utf8_ok(payload) then
         return
     end
+    payload = clip(payload:gsub("[\0-\9\11-\31\127]", ""), TEXT_MAX)
     local id = node_name(frm)
     if dm then
         log({ from = id, dm = id, text = payload, pki = pki, rssi = rssi, snr = snr })

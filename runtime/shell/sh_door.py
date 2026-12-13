@@ -471,8 +471,9 @@ class ShellDoor:
         return fn(*argv)
 
     def out(self, text):
+        """`text` on standard output: a str, or a buffer written as it is."""
         if self.io is not None and text:
-            self.io.write(1, text.encode())
+            self.io.write(1, text.encode() if isinstance(text, str) else text)
 
     def err(self, name, text):
         if self.io is not None:

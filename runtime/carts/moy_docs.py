@@ -245,9 +245,12 @@ def mark_setup(root=CARTS_DIR):
         pass
 
 
-def save_system_steps(settings, root=CARTS_DIR):
-    """`save_system` as two store ops, a resume each (moy_fs.
-    _write_atomic_steps)."""
+def save_system_steps(text, root=CARTS_DIR):
+    """`save_system_file` as two store ops, a resume each (moy_fs.
+    _write_atomic_steps). `text()` gives the file's text for each: a
+    Settings' `file_view`, taken again for the second, because a write of the
+    rows between the two empties the first's view (the caller writes the
+    second only where the rows have not changed, so the text is the same)."""
     ensure_dirs(root)
     _mkdir(_sibling_path(root, SYSTEM_DIR))
-    yield from _write_atomic_steps(system_store_path(root), settings_text(settings))
+    yield from _write_atomic_steps(system_store_path(root), text)
