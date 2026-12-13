@@ -576,7 +576,7 @@ class WindowPaint:
         self._play_bezel(sc, ox, oy, scale, src)
         self._blit_game(sc, gc, ox, oy, scale, src=src)
 
-    def play_viewport(self):
+    def play_viewport(self, trim=False):
         """The game rect, (ox, oy, scale), a run the kernel drives in front
         composes (native/moy_play's front): console mode's fullscreen game
         (FullscreenStackWM's one body, this tier's z-order empty), or on the desk a game full screen at the top of the windows, once
@@ -584,11 +584,12 @@ class WindowPaint:
         scans (the front keeps that glass and draws only the game), the
         touch pad standing in it included once it stands still
         (`TouchPad.still`). None otherwise, and for a cart-declared view,
-        which the console composes."""
+        which the console composes, but in console mode a trim a `trim`
+        front shows (FullscreenStackWM.play_viewport)."""
+        if self.mode != "desktop":
+            return None if self.z_order else FullscreenStackWM.play_viewport(self, trim)
         if self._view_src() is not None:
             return None
-        if self.mode != "desktop":
-            return None if self.z_order else FullscreenStackWM.play_viewport(self)
         win = self.windows.get("desktop")
         order = self.z_order
         if (win is None or self.ws.run.app_window_canvas or not self.game_full()

@@ -1278,19 +1278,24 @@ static mp_obj_t moy_axs_fold_snap_fence(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(moy_axs_fold_snap_fence_obj, moy_axs_fold_snap_fence);
 
-// snap_stats() -> (snaps, snaps_sync, timeouts, wait_us): DMA snapshots,
-// memcpy snapshots (the engine declined: alignment, size, a refusal), copies
-// that never landed (the engine is then retired for the session), and what
-// the last VM-side snap fence waited. The PUMP line prints them as
-// snap=a/b snapto= snapwait=; `snaps` climbing 1:1 with fold= is the proof.
+// snap_stats() -> (snaps, snaps_sync, timeouts, wait_us, fence_waits,
+// fence_wait_us): DMA snapshots, memcpy snapshots (the engine declined:
+// alignment, size, a refusal), copies that never landed (the engine is then
+// retired for the session), what the last VM-side snap fence waited, and the
+// fold fences since boot that found the last flush's feed still reading the
+// snapshot, with what they waited in all. The PUMP line prints them as
+// snap=a/b snapto= snapwait= fencewait=n/ms; `snaps` climbing 1:1 with fold=
+// is the proof.
 static mp_obj_t moy_axs_snap_stats(void) {
-    mp_obj_t t[4] = {
+    mp_obj_t t[6] = {
         mp_obj_new_int_from_uint(moy_fold.snaps),
         mp_obj_new_int_from_uint(moy_fold.snaps_sync),
         mp_obj_new_int_from_uint(moy_fold.snap_timeouts),
         mp_obj_new_int_from_uint(moy_fold.snap_wait_us),
+        mp_obj_new_int_from_uint(moy_fold.fence_waits),
+        mp_obj_new_int_from_uint(moy_fold.fence_wait_us),
     };
-    return mp_obj_new_tuple(4, t);
+    return mp_obj_new_tuple(6, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(moy_axs_snap_stats_obj, moy_axs_snap_stats);
 
@@ -1313,8 +1318,8 @@ static MP_DEFINE_CONST_FUN_OBJ_1(moy_axs_disarm_fold_obj, moy_axs_disarm_fold);
 
 // fold_stats() -> (frames_folded, armed, inflight, windowed) -- the proof:
 // `windowed` climbing 1:1 with `frames_folded` = play frames shipping the
-// game rect alone (the first of a run stays full to lay the bezels). The
-// fourth field is this panel's alone; moy_lcd ships three and says why.
+// game rect alone (the first of a run stays full to lay the bezels), as
+// moy_lcd's does.
 static mp_obj_t moy_axs_fold_stats(void) {
     mp_obj_t t[4] = {
         mp_obj_new_int_from_uint(moy_fold.frames),

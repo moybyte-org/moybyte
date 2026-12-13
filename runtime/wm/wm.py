@@ -621,11 +621,13 @@ class FullscreenStackWM:
         self._vp_val = (ox, oy, scale)
         return self._vp_val
 
-    def play_viewport(self):
+    def play_viewport(self, trim=False):
         """Console mode's fullscreen game rect, (ox, oy, scale): what a run
         the kernel drives in front composes (native/moy_play's front), on
         both tiers (the windowed tier's console mode asks here). None for a
-        cart-declared view, which the console composes, and while the touch
+        cart-declared view, which the console composes -- unless `trim`, a
+        front that shows a band of the canvas's rows (the banded fold), and
+        the view is such a band (`view_rows`) -- and while the touch
         pad standing in the bands is not yet glass the front can keep: a pad
         that is not still (`TouchPad.still`), whose changes the console's
         frame draws, or a glass that does not hold this play's bands and pad
@@ -633,7 +635,7 @@ class FullscreenStackWM:
         game. A still pad in this play's bands is kept (the S3 fold's
         moy_fold_keep, the DSI board's bands), the front drawing the pad's
         changes into it."""
-        if self._view_src() is not None:
+        if self._view_src() is not None and not (trim and self.view_rows()):
             return None
         vp = FullscreenStackWM.viewport(self)
         if self._pad_takes(vp) and not (self.ws.tpad.still() and self._bezel_held()):
@@ -695,6 +697,19 @@ class FullscreenStackWM:
             gw = gc.w
             gh = gc.h
         return 0 <= (px - ox) // scale < gw and 0 <= (py - oy) // scale < gh
+
+    def view_rows(self):
+        """The rows of the game canvas the composite shows, (sy, rows): the
+        whole canvas with no view in force, a view's rows where it spans the
+        canvas's width (a trim: the p8 importer's 128x120 of 128x128), None
+        for a view that crops columns too (a region)."""
+        gc = self.ws.run.canvas
+        src = self._view_src()
+        if src is None:
+            return (0, gc.h)
+        if src[0] != 0 or src[2] != gc.w:
+            return None
+        return (src[1], src[3])
 
     def _view_src(self):
         """The cart view rect the COMPOSITE honors, or None. One source of

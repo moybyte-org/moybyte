@@ -45,7 +45,12 @@
 // wire. `src` is read only during SYNTHESIS, which the feeder finishes before
 // the last band ships, so `moy_fold_fence` waits for the feed to complete
 // (`bnc_next == bnc_total`) and NOT for the transfer -- two volatile reads on
-// the ordinary cadence. The caller must fence before it overwrites the
+// the ordinary cadence. `fence_waits` and `fence_wait_us` count the fences
+// that found the feed still going and what they waited: a frame faster than
+// the panel's feed, whose next present would wait on the drain anyway. That
+// meter is why there is ONE scratch: a second, letting frame N+1's snapshot
+// overlap frame N's feed, buys at most what the fence waits, and the drain
+// that follows it takes most of that back (docs/perf/levers.md). The caller must fence before it overwrites the
 // snapshot; that is the one rule outside this file, and the whole reason the
 // canvas snapshots into a flush-private scratch rather than handing over the
 // live game canvas, which the next cart frame would draw over mid-band.
@@ -180,6 +185,8 @@ typedef struct {
     uint32_t snap_timeouts;     // copies that never completed (retires the engine)
     uint32_t snap_wait_us;      // what the last VM-side snap fence waited
     uint32_t frame_arms;        // a compiled cart's frames armed (the lever's meter)
+    uint32_t fence_waits;       // VM fences that found the feed still reading `src`
+    uint32_t fence_wait_us;     // ...and what they waited, in all
 } moy_fold_t;
 
 extern moy_fold_t moy_fold;
@@ -188,7 +195,9 @@ extern moy_fold_t moy_fold;
 // the PHYSICAL panel P[py][px], plus the physical rect this flush ships:
 //   rot 0:  P[py][px] = L[px][panel_h-1-py]
 //   rot 1:  P[py][px] = L[panel_w-1-px][py]
-// (moy_axs's LANDSCAPE block is where those two came from and why.)
+// (moy_axs's LANDSCAPE block is where those two came from and why.) A
+// straight-through panel (moy_lcd) is MOY_FOLD_STRAIGHT: P[py][px] = L[py][px].
+#define MOY_FOLD_STRAIGHT 2
 typedef struct {
     int panel_w, panel_h;       // PHYSICAL panel size
     int rot;                    // 0 or 1
@@ -304,6 +313,12 @@ void moy_fold_composite(uint8_t *fb, int fb_w, int fb_h);
 // a bounce slot. The straight-through form (moy_lcd): one destination row per
 // logical row, contiguous.
 void moy_fold_band(uint8_t *slot, int dst_w, int y, int rows);
+
+// FEEDER side. The straight-through form over the game's window: logical rows
+// [y, y+rows) of the game's rectangle alone, each as wide as the game at its
+// scale -- the window moy_fold_window_rect gives a MOY_FOLD_STRAIGHT panel at
+// `align` 1, which holds nothing but the game.
+void moy_fold_band_game(uint8_t *slot, int y, int rows);
 
 // FEEDER side. The rotated form (moy_axs): physical rows [py0, py0+rows) of the
 // window `geom` describes, gathered out of the logical game rectangle. `rows`

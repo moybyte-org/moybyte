@@ -70,14 +70,11 @@
 #define MICROPY_FATFS_ENABLE_LFN            (2)
 #define MICROPY_FATFS_SYNC_T                uintptr_t
 
-// Audio is a MAX98357 mono I2S amp (BCK 7 / WS 5 / DOUT 6), driven by the
-// `moy_audio` usermod's core-1 feeder task. `machine.I2S` is on because
-// device_audio.py falls back to it when that task cannot be created -- the
-// usermod owns the peripheral otherwise, and two owners would clash.
-//
-// (An earlier revision of this line said ES8311. That is the P4's codec, not
-// this board's; the mistake was harmless because the pins live in
-// device_audio.py, but it is the kind of thing that gets copied.)
+// Audio is a MAX98357 mono I2S amp (BCK 7 / WS 5 / DOUT 6), fed by the
+// kernel's audio task (native/moy_audio/moy_aud_out.c) on core 0, off the
+// VM's: a cart's synth rendered on core 1 came out of every frame of the cart
+// that made it (A/B'd 2026-12-13 on the p8 bench).
+#define MOY_AUDIO_CORE                      (0)
 #define MICROPY_PY_MACHINE_I2S              (1)
 
 // The Python heap may grow on demand (split heap), but never into this much

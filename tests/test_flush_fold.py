@@ -70,6 +70,7 @@ def test_the_scenarios_cover_the_fold_as_a_whole():
                  "fold_disarm_performs_the_composite",
                  "fold_bands_match_the_composite",
                  "fold_rot_bands_match_the_composite",
+                 "fold_game_bands_match_the_composite",
                  "fold_fence_waits_for_the_feed",
                  "fold_reset_keeps_the_meter",
                  # THE BEZEL: the theme's desktop around the game.

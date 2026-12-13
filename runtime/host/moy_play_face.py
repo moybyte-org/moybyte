@@ -107,6 +107,7 @@ class moy_front_ops_t(_c.Structure):
         ("ctx", _c.c_void_p),
         ("frame", _c.CFUNCTYPE(_c.c_bool, _c.c_void_p, _c.POINTER(_c.c_uint8), _c.POINTER(_c.c_uint16), _c.POINTER(_c.c_void_p))),
         ("frame_fence", _c.CFUNCTYPE(None, _c.c_void_p)),
+        ("view", _c.CFUNCTYPE(_c.c_bool, _c.c_void_p, _c.c_int, _c.c_int, _c.POINTER(_c.c_int), _c.POINTER(_c.c_int))),
     ]
 
 

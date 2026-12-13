@@ -392,8 +392,9 @@ order of preference:
    thread: wasm, AOT or interpreted, and ELF. Today's par lanes run on core 0
    *below* every task there and are taken back when late
    (`native/moy_wasm/README.md`), which a deadline cannot ride; the audio
-   feeder is near the top priority on its board's `MOY_AUDIO_CORE`, core 1 on
-   the T-Deck and core 0 on the P4s (`native/moy_audio/moy_aud_out.c`).
+   feeder is near the top priority on its board's `MOY_AUDIO_CORE`, core 0 on
+   the P4s, the T-Deck and the CoreS3, core 1 on the Guition S3
+   (`native/moy_audio/moy_aud_out.c`).
    A timed lane is therefore a new thing: `moy_audio(buf, n)` fills the
    app's ring (never inside the feeder), and
    `moy_timer(t_us)` runs from an OS-owned `esp_timer` with the tick's
@@ -515,7 +516,8 @@ decoder for size bought nothing (A/B'd 2026-11-04; the numbers are #246's).
 On the Waveshare P4 a stream costs a heavy cart a few frames a second too.
 The P4s' feeder runs on core 0, off the VM's core: on core 1 its stereo
 stage cost a heavy cart frames whether a stream played or not (A/B'd
-2026-11-05). While it plays the feeder
+2026-11-05). The T-Deck's and the CoreS3's do too: on core 1 a PICO-8 cart's
+synth came out of every frame (A/B'd 2026-12-13 on the p8 bench). While it plays the feeder
 is no longer lazy (the open starts the output), its I²S DMA ring is permanent
 internal SRAM (6 KiB on the T-Deck, 24 KiB on a P4: 12 × 512 stereo
 frames), and a

@@ -2283,8 +2283,15 @@ do
   -- p8 math over the sandboxed Lua math lib (the moy api only registers
   -- rnd/flr; a python cart gets abs/min/max from python builtins, a lua cart
   -- gets them here). p8 angles are TURNS (0..1) and sin is flipped (+y down).
-  function sin(t) return -msin((t or 0) * 6.283185307179586) end
-  function cos(t) return mcos((t or 0) * 6.283185307179586) end
+  -- The whole turns go first, exactly, as moy_p8.c's p8_turn takes them.
+  local mceil = math.ceil
+  local function p8turn(t)
+    t = (t or 0) * 1
+    if t >= 1 or t <= -1 then t = t - (t < 0 and mceil(t) or mfloor(t)) end
+    return t
+  end
+  function sin(t) return -msin(p8turn(t) * 6.283185307179586) end
+  function cos(t) return mcos(p8turn(t) * 6.283185307179586) end
   local mabs = math.abs
   function flr(v) return mfloor(v or 0) end
   function abs(v) return mabs(v or 0) end

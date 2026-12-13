@@ -506,8 +506,9 @@ never crashes, verified on glass at every threshold.
 
 ### Shipped — the cores and the P4 critical sections
 
-- **The cores.** The audio feeder is a task pinned to core 1 on every board
-  that takes moy_audio (`native/moy_audio/moy_aud_out.c`), the input task is
+- **The cores.** The audio feeder is a task pinned to its board's
+  `MOY_AUDIO_CORE` (`native/moy_audio/moy_aud_out.c`): core 0, off the VM's,
+  on the P4s, the T-Deck and the CoreS3, core 1 on the Guition S3. The input task is
   pinned to core 0 (`native/moy_input/moy_input_task.c`), and the kernel's
   loop task runs on the core that creates it
   (`native/moy_kernel/moy_loop_board.c`).

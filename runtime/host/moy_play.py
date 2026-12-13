@@ -780,12 +780,13 @@ def front_live():
 _FRONT_CB = dict(_FrontOps._fields_)
 _FCANVAS, _FPRESENT, _FMAP = _FRONT_CB["canvas"], _FRONT_CB["present"], _FRONT_CB["map"]
 _FFRAME, _FFENCE = _FRONT_CB["frame"], _FRONT_CB["frame_fence"]
+_FVIEW = _FRONT_CB["view"]
 
 
 _FRONT = []
 
 
-def front_ops(buf, w, h, presents=None, frames=None, glass=None):
+def front_ops(buf, w, h, presents=None, frames=None, glass=None, view=None):
     """Stand a compositor in for the front: the run draws into `buf` (a
     ctypes array of w*h uint16), and each present appends whether the frame
     drew to `presents`. With `frames` (a list) the stand-in shows a compiled
@@ -795,7 +796,11 @@ def front_ops(buf, w, h, presents=None, frames=None, glass=None):
     oy, scale), fb a writable RGB565 buffer -- the game stands at (ox, oy)
     `scale` times on that glass, a finger maps through it as on a board, and
     each present that drew draws the touch pad's changes into fb as a DSI
-    board's does (moy_tpad_paint, one buffer). None withdraws."""
+    board's does (moy_tpad_paint, one buffer). With `view` -- (vw, vh, sy,
+    rows), the declared view the bind was made for and the canvas rows the
+    glass shows for it -- the stand-in composes that view as the banded
+    fold does (moy_play.h's `view` op), a finger mapping into those rows.
+    None withdraws."""
     d, _ = _play()
     d.moy_play_front_ops.argtypes = [ctypes.c_void_p]
     if buf is None:
@@ -814,16 +819,22 @@ def front_ops(buf, w, h, presents=None, frames=None, glass=None):
             import moy_input            # type: ignore[import-not-found]
             moy_input.tpad_paint(glass[0], glass[1], glass[2], 1)
 
+    sy, rows = (view[2], view[3]) if view is not None else (0, h)
+
     def map_(ctx, x, y):
         if glass is None:
             return 0 <= x[0] < w and 0 <= y[0] < h
         _fb, _gw, _gh, ox, oy, sc = glass
         gx = int((x[0] - ox) / sc)
         gy = int((y[0] - oy) / sc)
-        inside = x[0] >= ox and y[0] >= oy and gx < w and gy < h
+        inside = x[0] >= ox and y[0] >= oy and gx < w and gy < rows
         x[0] = gx
-        y[0] = gy
+        y[0] = gy + sy
         return inside
+
+    def view_(ctx, vw, vh, psy, prows):
+        psy[0], prows[0] = sy, rows
+        return (vw, vh) == (view[0], view[1])
 
     kept = (ctypes.c_uint8 * (2 * w * h))()
 
@@ -840,8 +851,9 @@ def front_ops(buf, w, h, presents=None, frames=None, glass=None):
 
     cbs = (_FCANVAS(canvas), _FPRESENT(present), _FMAP(map_),
            _FFRAME(frame) if frames is not None else _FFRAME(),
-           _FFENCE(fence) if frames is not None else _FFENCE())
-    ops = _FrontOps(cbs[0], cbs[1], cbs[2], None, cbs[3], cbs[4])
+           _FFENCE(fence) if frames is not None else _FFENCE(),
+           _FVIEW(view_) if view is not None else _FVIEW())
+    ops = _FrontOps(cbs[0], cbs[1], cbs[2], None, cbs[3], cbs[4], cbs[5])
     _FRONT[:] = [buf, cbs, ops, kept]
     d.moy_play_front_ops(ctypes.byref(ops))
     return True

@@ -96,6 +96,9 @@ and `PERF` lines split it by stage, `HITCH` names the stage of a frame over
 | Cart-VM collector on the generational schedule | Lua's incremental collector paced itself into one frame; the generational one does not | `4be6cd4de` 2026-09-20 (#107) | `native/moycore/moycore_lua.c` |
 | The pointer as the compositor's plane | on the DSI compositors (the three P4s) the kernel stamps the pointer into the buffer it shows and the loop moves it between shows, so a mouse move repaints nothing and a visible cursor no longer holds the windowed WM off its still path; measured per screen and event with `tools/wm_split.py` | 2026-12-02 (#84) | `native/moy_glass/moy_cursor.h`; `docs/surface_model_v1.md` §14.1 |
 | The quiet game's copy off the engine | on the Guition P4 the game canvas's copy, which the cart's next tick waits for, is the AXI GDMA's on the bounce worker instead of the SRM engine's (which reads PSRAM at a third of its rate), and the scale is submitted from it in the same job; a cart whose tick filled most of its slot had spent the rest at that fence instead of asleep | 2026-12-04 (#86) | `copy_scale` in `native/p4/moy_ppa/modmoy_ppa.c`, `native/moy_glass/moy_present_rot.c` |
+| The game window on the 320x240 panels | a folded flush whose bezels the glass already holds ships the game's rect alone on the T-Deck and the CoreS3 too (`moy_fold_window` over a straight panel, `moy_fold_band_game`), as the Guition S3's has since 2026-08: a PICO-8 import's 256x240 of the 320x240 panel, which a flush-bound frame waits out for less (the A/B is on #7) | 2026-12-13 | THE GAME WINDOW in `native/moy_lcd/modmoy_lcd.c` |
+| A small canvas in the kernel's front on the 320x240 S3s | a run whose canvas is its own (every PICO-8 import's 128x128) takes the kernel loop's foreground on the T-Deck and the CoreS3, folded into console mode's rect as the Guition S3 folds its game, and a declared view the console shows as a band of rows (the importer's 128x120 trim) goes with it (moy_play.h's `view` op): the console's Python frame, which had driven every such run, is gone from it (the A/B is on #7) | 2026-12-13 | `_front_binder` in `device/desktop_spine.py`; the banded fold's front in `native/moy_glass/modmoy_glass.c` |
+| The audio feeder off the VM's core | the synth renders on core 0, beside the panel's feeder, so a cart's own sound no longer comes out of its frames; on the P4s first (their stereo stage), then on the T-Deck and the CoreS3, where a PICO-8 cart's music had rendered inside every frame of the cart (the A/B is on #7); the Guition S3 keeps core 1 until it is measured there | P4s `e49ad3c62` 2026-11-05; T-Deck and CoreS3 2026-12-13 | `MOY_AUDIO_CORE` in each board's `mpconfigboard.h`; `native/moy_kernel/moy_tasks.h` |
 | A stream's decoder in internal SRAM | REVERTED (owner, 2026-12-10, #81): the media task's stack and decoder state are PSRAM on every board, since a station's start with them internal took a T-Deck's internal SRAM to 8 KB free; a board whose decode does not keep up is measured and decided on its own (the lever was the owner's over QIO flash and an IRAM decoder copy, 2026-11-10) | `28c6bea20` 2026-11-10 (#66) | `native/moy_media/moy_media.h` |
 | A cart's machine code in PSRAM | the auto-native compile's code goes to a PSRAM block and runs through the page's I-bus alias, so a Python cart takes no internal SRAM for it; the code runs through the I-cache like flash code, a frame cost within a few percent (the A/B is on #91) | `1ad07d5a1` 2026-12-05 (#91) | `tools/patch_native_code_psram.py`, taken by each S3 board with PSRAM |
 | QIO flash | the S3 boards read their flash over four data lines where DIO had two, so every instruction-cache miss (the firmware, frozen bytecode, a saved copy's native code, a compiled cart in place) refills at twice the rate; the second-stage bootloader switches the chip, so a board that took the image by OTA reads in DIO until a cable flash (the A/B is on #81) | 2026-12-09 (#81) | each S3 board's `sdkconfig.board` |
@@ -126,6 +129,21 @@ miss; a method cache keyed by (type, name) is what would remove it.
   band intermittently blocked the VM on a full SPI queue. `BOUNCE_SLOTS` is 2.
   The same verdict retired a core-1 present task unbuilt: a perfect feeder buys
   the same zero.
+- **A second fold snapshot scratch on the S3s** (declined unbuilt
+  2026-12-13, the meter `493743090`): frame N+1's snapshot overlapping frame
+  N's feed can give back at most what the fold fence waits (`fencewait=` on
+  the PUMP line, `snap_stats()`), and a frame that waits there waits on the
+  panel: the present's drain after the fence waits for the wire, which a
+  second scratch cannot shorten. The fence read nothing on the p8 bench's
+  carts through the console's frame; in the kernel's front (`e028ae7aa`) a
+  flush-bound one waits there, and the game window on the 320x240 panels
+  (`3201f7c94`) shortened the wire it waits for instead. The A/B is on #7.
+- **Overlapping the next logic tick with the frame's send** (declined unbuilt
+  2026-12-13): the S3 flush is already asynchronous, so the next frame's tick
+  runs while the panel takes the last one, and the p8 bench's split showed the
+  VM busy for the whole frame with no flush wait. The idle a panel-bound cart
+  has is the panel's (the fold fence's wait, above), not the tick's. The
+  split is on #7.
 - **The double game canvas on the P4** (`26e1f9f`, 2026-07-27): copy-on-swap
   to make the deferred composite fence-free; the fence was nearly free and the
   swap's retention copy was not (`docs/perf_native_gap_v1.md` §6).

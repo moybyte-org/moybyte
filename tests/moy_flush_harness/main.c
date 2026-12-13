@@ -1447,6 +1447,60 @@ static void sc_fold_bands_match_the_composite(void) {
     fold_check_linear(128, 120, 32, 0, 2, 1);
 }
 
+// THE GAME WINDOW on the straight-through panel (moy_lcd): the window is the
+// game's rect exactly, and its bands are the composite's pixels there.
+static void fold_check_game(int vw, int vh, int ox, int oy, int scale,
+                            int band_rows) {
+    fold_arm_or_fail(vw, vh, ox, oy, scale, FOLD_W, FOLD_H);
+    moy_fold_composite((uint8_t *)f_ref, FOLD_W, FOLD_H);
+    const moy_fold_rot_t geom = { FOLD_W, FOLD_H, MOY_FOLD_STRAIGHT, 0, 0, 0 };
+    int win[4];
+    moy_fold_window_rect(&geom, 1, win);
+    CHECK_EQ(win[0], ox);
+    CHECK_EQ(win[1], oy);
+    CHECK_EQ(win[2], vw * scale);
+    CHECK_EQ(win[3], vh * scale);
+    for (int y = 0; y < win[3]; y += band_rows) {
+        int rows = (y + band_rows <= win[3]) ? band_rows : (win[3] - y);
+        memset(f_slot, 0x3B, sizeof f_slot);
+        moy_fold_band_game((uint8_t *)f_slot, win[1] + y, rows);
+        for (int r = 0; r < rows; r++) {
+            for (int c = 0; c < win[2]; c++) {
+                uint16_t got = f_slot[r * win[2] + c];
+                uint16_t want = f_ref[(size_t)(win[1] + y + r) * FOLD_W + win[0] + c];
+                if (got != want) {
+                    h_fail("game window %dx%d @(%d,%d) x%d bands=%d: (%d,%d) is "
+                           "%04x, the composite has %04x", vw, vh, ox, oy, scale,
+                           band_rows, win[0] + c, win[1] + y + r, got, want);
+                }
+            }
+        }
+    }
+}
+
+static void sc_fold_game_bands_match_the_composite(void) {
+    // A p8 import's 128x120 at 2x on the 320x240 panels, at band sizes that
+    // do and do not divide it, and one smaller than the row repeat.
+    fold_check_game(128, 120, 32, 0, 2, 32);
+    fold_check_game(128, 120, 32, 0, 2, 36);
+    fold_check_game(128, 120, 32, 0, 2, 1);
+    // Scale 1 with all four bezels outside the window, and an odd offset.
+    fold_check_game(128, 128, 96, 56, 1, 32);
+    fold_check_game(64, 64, 95, 55, 2, 32);
+    // The straight panel's window, as moy_lcd decides it: the first fold of
+    // a geometry lays the bezels, the next ships the game's rect alone.
+    moy_fold_glass_t glass = { 0 };
+    const moy_fold_rot_t geom = { FOLD_W, FOLD_H, MOY_FOLD_STRAIGHT, 0, 0, 0 };
+    int win[4];
+    fold_arm_or_fail(128, 120, 32, 0, 2, FOLD_W, FOLD_H);
+    CHECK(!moy_fold_window(&glass, moy_fold_consume(), &geom, 1, win));
+    moy_fold_end();
+    fold_arm_or_fail(128, 120, 32, 0, 2, FOLD_W, FOLD_H);
+    CHECK(moy_fold_window(&glass, moy_fold_consume(), &geom, 1, win));
+    moy_fold_end();
+    CHECK(win[0] == 32 && win[1] == 0 && win[2] == 256 && win[3] == 240);
+}
+
 static void sc_fold_rot_bands_match_the_composite(void) {
     // The Guition's stock viewport, scale 1 (320x240 in a 480x320 frame).
     fold_check_rot(320, 240, 80, 40, 1, 0, 0, 0, FOLD_PW, FOLD_PH);
@@ -2551,6 +2605,8 @@ static const scenario_t SCENARIOS[] = {
       sc_fold_window_ships_the_game_once_the_glass_holds_it },
     { "fold_rot_bands_match_the_composite",
       sc_fold_rot_bands_match_the_composite },
+    { "fold_game_bands_match_the_composite",
+      sc_fold_game_bands_match_the_composite },
     { "fold_fence_waits_for_the_feed", sc_fold_fence_waits_for_the_feed },
     { "fold_reset_keeps_the_meter", sc_fold_reset_keeps_the_meter },
     { "fold_snap_arm_geometry", sc_fold_snap_arm_geometry },
