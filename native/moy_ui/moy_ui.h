@@ -425,8 +425,11 @@ const moy_ui_depth_t *moy_ui_depth(void);
 // desk laid out at its glass metrics on a half-size surface (2), else 1.
 int moy_ui_render_scale(void);
 // A shadow's size: the theme's, a smaller one (a quarter of the blur, half the
-// offset: a window being dragged), or none.
-enum { MOY_UI_UNDER_FULL = 0, MOY_UI_UNDER_SMALL = 1, MOY_UI_UNDER_NONE = 2 };
+// offset: a window being dragged), or none; MOY_UI_UNDER_WASH or'd into it to
+// the frame_under calls: the window's body is washed (MOY_UI_FRAME_WASH), and
+// its outline's partly covered pixels take the washed body's colour.
+enum { MOY_UI_UNDER_FULL = 0, MOY_UI_UNDER_SMALL = 1, MOY_UI_UNDER_NONE = 2,
+       MOY_UI_UNDER_WASH = 4 };
 enum { MOY_UI_CAST_WINDOW = 0, MOY_UI_CAST_CARD = 1, MOY_UI_CAST_KEY = 2 };
 // A w x h window's frame geometry under the depth: [0] its corners' radius,
 // [1] its foot (the rows under the content its bottom corners need), [2..5]
@@ -753,8 +756,10 @@ int moy_ui_part(const char *name, size_t n);
 // WindowChrome._win_edge), so the body paints those columns too, as it
 // paints the foot. MOY_UI_FRAME_WASH is no button either: the content's
 // surface is dimmed under a modal (moy_ui_api_dims), so the depth's body
-// round it, its foot and matte, is washed in the look's scrim with it; the
-// ring and the strip stay.
+// round it, its foot and matte, is washed in the look's scrim with it, in
+// the body's own colour, so a frame drawn again lands on the same pixels;
+// its outline's partly covered pixels are the frame_under call's, with
+// MOY_UI_UNDER_WASH. The ring and the strip stay.
 #define MOY_UI_FRAME_MIN 1
 #define MOY_UI_FRAME_BACK 2
 #define MOY_UI_FRAME_MATTE 8

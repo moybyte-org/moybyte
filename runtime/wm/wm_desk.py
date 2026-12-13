@@ -225,11 +225,12 @@ class _BackdropLayer(Layer):
         moves = wm.desk_moves(dt)             # its pixels move on their own
         # The column's page took input or moves (a press, a focus step), or
         # its focus mark came or went (the keys went to a window or the bar,
-        # or came back; touch shows none): it alone is painted again over the
-        # cache (`_parts_again`) where the backdrop under it can be put back
-        # and no gesture restores a union.
+        # or came back, a menu over the desk took them or gave them back;
+        # touch shows none): it alone is painted again over the cache
+        # (`_parts_again`) where the backdrop under it can be put back and no
+        # gesture restores a union.
         mark = (wm.focus_key is None and not _ui_draw.on_bar()
-                and _ui_draw.input_kind() != "touch")
+                and _ui_draw.input_kind() != "touch" and not self.ws.sysmenu.open)
         if mark != self._mark:
             self._mark = mark
             self._fed += 1

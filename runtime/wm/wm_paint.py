@@ -676,7 +676,8 @@ class WindowPaint:
 
     def _shape_sig(self):
         """The frame's window SHAPE: which windows exist, z-order, geometry,
-        minimised state, focus. The ONE signature both retained-pixel voiders
+        minimised and washed state (a washed window's outline fringe, which
+        the desk draws, takes its washed body's colour), focus. The ONE signature both retained-pixel voiders
         key on (window stamps AND the desk-restore streak) -- a change means
         pixels somewhere stopped being covered by what covered them last frame.
 
@@ -687,14 +688,15 @@ class WindowPaint:
         k = self._shape_keys
         order = self.z_order
         windows = self.windows
-        moved = len(k) != 1 + 7 * len(order)
+        moved = len(k) != 1 + 8 * len(order)
         if moved:
-            k[:] = [None] * (1 + 7 * len(order))
+            k[:] = [None] * (1 + 8 * len(order))
         i = 1
         for key in order:
             w = windows[key]
             if (k[i] != key or k[i + 1] != w.x or k[i + 2] != w.y or k[i + 3] != w.w
-                    or k[i + 4] != w.h or k[i + 5] != w.minimized or k[i + 6] != w.kind):
+                    or k[i + 4] != w.h or k[i + 5] != w.minimized or k[i + 6] != w.kind
+                    or k[i + 7] != w.dimmed):
                 k[i] = key
                 k[i + 1] = w.x
                 k[i + 2] = w.y
@@ -702,8 +704,9 @@ class WindowPaint:
                 k[i + 4] = w.h
                 k[i + 5] = w.minimized
                 k[i + 6] = w.kind
+                k[i + 7] = w.dimmed
                 moved = True
-            i += 7
+            i += 8
         if moved:
             self._place_gen += 1
         if moved or k[0] != self.focus_key:

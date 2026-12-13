@@ -124,7 +124,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         self._beside_fn = self._beside   # bound once: `_band_frame` hands it each step
         # what the hint strip's key was made of, and the key (`_outside_key`)
         self._ok = [None, None, None, None, None, None, None, None, None, None, None]
-        self._st_parts = [None] * 16  # the statics key's parts (`_statics_key`)
+        self._st_parts = [None] * 17  # the statics key's parts (`_statics_key`)
         # Retained WHOLE-frame cache (2026-07-27, the damage-model doctrine at
         # shelf granularity): the last full home frame, captured at the END of
         # a live paint (right after our own last pixel -- overlays/cursor draw
@@ -205,8 +205,9 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
     def _statics_key(self, cv):
         """Everything the home frame's STATIC chrome (wallpaper backdrop +
         Library panel fill/header/footer) is a pure function of: the shared
-        base plus the wallpaper, the search field and the keys a modal's hint
-        strip names (`modal_keys`, the bar's left out). A key change forces
+        base plus the wallpaper, the search field, the keys a modal's hint
+        strip names (`modal_keys`, the bar's left out) and, with a modal's
+        strip up, the back key it names them with (`ui_draw.hint_text`). A key change forces
         full paints until the streak re-arms. Where the keys are -- the bar,
         a card -- is not in it: the tabs are the bar's, which a band frame
         draws, the hint strip names the bar's keys under its own key
@@ -236,12 +237,14 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         v[13] = g.arrangement
         v[14] = g.statics_sel()
         v[15] = self._back_tip
+        # the back key a modal's hint strip names them with (Mic+Backspace)
+        v[16] = None if v[7] is None else _ui_draw.hint_text()
         k = self._sk.v
         i = 0
         if k is not None:
-            while i < 16 and v[i] == k[i]:
+            while i < 17 and v[i] == k[i]:
                 i += 1
-        return k if i == 16 else tuple(v)
+        return k if i == 17 else tuple(v)
 
     def _retained_key(self, cv, statics=None):
         """Everything the WHOLE home frame's pixels are a pure function of: the

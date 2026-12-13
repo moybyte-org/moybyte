@@ -1438,6 +1438,7 @@ def dims(reset=False):
 # lands twice on the same pixel.
 
 UNDER_FULL, UNDER_SMALL, UNDER_NONE = 0, 1, 2
+UNDER_WASH = 4      # or'd into a mode: the window's body is washed (FRAME_WASH)
 CAST_WINDOW, CAST_CARD, CAST_KEY = 0, 1, 2
 _DEPTH = [(0,) * 15]
 
@@ -1465,7 +1466,9 @@ def frame_geom(w, h, title_h, active=True, mode=UNDER_FULL):
 
 def frame_under(cv, th, rect, title_h, active, mode=UNDER_FULL):
     """What window `rect` leaves to the pixels under it: its shadow at `mode`'s
-    size and its outline's partly covered pixels, blended over them."""
+    size and its outline's partly covered pixels, blended over them (with
+    UNDER_WASH or'd in, in its washed body's colour: a window `frame` draws
+    with FRAME_WASH)."""
     _C.frame_under(cv, _LOOK if th is _TH else _look(th), rect, title_h, active, mode)
 
 
