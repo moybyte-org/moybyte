@@ -260,13 +260,25 @@ def _cache_bytes(board):
 # washed copy in another: ledger caches (moy_mem.HELD_PAGE), made on an idle
 # frame and kept until the ledger drops them (`PauseMenu.prealloc`). What it
 # may take beyond the caches it holds: a layer an idle frame had not made
-# yet, and the card's own widgets.
+# yet, and the card's own widgets. Under the chaos lever's `refuse` the bar's
+# strip over the card is a layer the bar keeps where its cache was refused
+# (`BarLayer._draw_bar`), the cache it stands in for counted out as a cache is
+# (`_pause_strips`).
 PAUSE_PSRAM_MAX = 160 * 1024
 # What a resume may leave behind in PSRAM, against the run before the menu,
 # and the shadow blend's tables (moy_shape.c `lut_get`: 4,096 B and the
 # heap's 4-byte header), minted at a boot's first shadow and kept since
 # 94beb3d51 -- the card's own shadow, when the suite starts at this test.
 PAUSE_PSRAM_LEAK_MAX = 4096 + 4100
+
+
+def _pause_strips(board):
+    """The bytes of the pause bar's strips. One the card's open makes under
+    the chaos lever's `refuse` is a layer: the lever refuses every cache, and
+    the bar keeps a layer where its strip's cache was refused."""
+    return board.pyval(
+        "sum(s[0].w * s[0].h * 2 for b in ws.bar_layer._bar_strips.get('pause', ()) "
+        "for s in b if s and s[0] is not None)", strict=True)
 
 
 def pause_menu_holds_the_heap(board, spec="star"):
@@ -295,6 +307,7 @@ def pause_menu_holds_the_heap(board, spec="star"):
         floor = board.pyval("__import__('moycore').sram_report()[2]", strict=True)
         sram0, psram0 = _free_heaps(board)
         cache0 = _cache_bytes(board)
+        strips0 = _pause_strips(board) if glass.CHAOS == "refuse" else 0
 
         board.pyexec("ws.system_key()", strict=True)
         paused = True
@@ -303,6 +316,7 @@ def pause_menu_holds_the_heap(board, spec="star"):
         assert board.pyval("ws.run.player.pace.paused", strict=True) is True
         sram1, psram1 = _free_heaps(board)
         cache1 = _cache_bytes(board)
+        stand = _pause_strips(board) - strips0 if glass.CHAOS == "refuse" else 0
 
         board.pyexec("ws.system_key()", strict=True)
         paused = False
@@ -326,8 +340,9 @@ def pause_menu_holds_the_heap(board, spec="star"):
     assert min(sram0, sram1, sram2) >= floor, (sram0, sram1, sram2, floor)
     assert sram0 - sram1 <= WASM_RUN_SRAM_MAX, (sram0, sram1)
     # what the card took and left, less what the ledger's caches took and left
-    assert (psram0 - psram1) - (cache1 - cache0) <= PAUSE_PSRAM_MAX, \
-        (psram0, psram1, cache0, cache1)
+    # and, under `refuse`, the strip layers standing in for its cache
+    assert (psram0 - psram1) - (cache1 - cache0) - stand <= PAUSE_PSRAM_MAX, \
+        (psram0, psram1, cache0, cache1, stand)
     assert (psram0 - psram2) - (cache2 - cache0) <= PAUSE_PSRAM_LEAK_MAX, \
         (psram0, psram2, cache0, cache2)
     return {"sram": (sram0, sram1, sram2), "psram": (psram0, psram1, psram2)}
