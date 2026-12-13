@@ -196,8 +196,13 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
     rect is the WM's `play_viewport`: console mode's fullscreen game, or a
     game full screen on the desk once the glass around it is still, whose
     surround the bind keeps (no bezel cleared), as it keeps console mode's
-    bands while the touch pad stands in them. A window's run and a
-    cart-declared view leave the run to the console. A bind that took pushes
+    bands while the touch pad stands in them. On a folding panel the canvas
+    is the run's own (a small canvas on the 320x240 panels folds into console
+    mode's rect too), and a cart-declared view the console shows as a band of
+    its rows (a trim: `wm.view_rows`) is the bind's, with the declaration it
+    was made for: the kernel keeps the run in front while the cart declares
+    that one (moy_play.h's `view` op). A window's run and any other view leave
+    the run to the console. A bind that took pushes
     the console's half of the PERF line once for the run: the console's
     frame does not run while it is in front."""
     fold = getattr(comp, "snap_scale_fold", None) is not None
@@ -207,14 +212,16 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
         cf = ws.run.cart_frame
         if cf is None or frame_scratch is None:
             return None
-        return frame_scratch(cf, game.w, game.h)
+        gc = ws.run.canvas if fold else game
+        return frame_scratch(cf, gc.w, gc.h)
 
     def bind():
-        if game is sys_canvas:
+        gc = ws.run.canvas if fold else game
+        if gc is sys_canvas:
             took = glass.front(comp, None, frames())
         else:
             vp = getattr(ws.wm, "play_viewport", None)
-            g = vp() if vp is not None else None
+            g = vp(fold) if vp is not None else None
             if g is None:
                 return False
             r = getattr(ws, "render_scale", 1)
@@ -223,10 +230,16 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
             sys_canvas.bezel = _wm_bezel(ws)
             bz = sys_canvas.bezel_wire()
             if fold:
+                rows = ws.wm.view_rows()
+                if rows is None:
+                    return False
+                v = ws.run.view
+                dw, dh = (int(v[0]), int(v[1])) if v else (0, 0)
                 # the touch pad standing in the bands is the glass the fold keeps
-                scr = sys_canvas.front_scratch(game.w, game.h)
-                took = glass.front(comp, (game._buf, game.w, game.h, ox, oy, scale, scr,
-                                          bz, ws.tpad.shows()), frames())
+                scr = sys_canvas.front_scratch(gc.w, gc.h)
+                took = glass.front(comp, (gc._buf, gc.w, gc.h, ox, oy, scale, scr,
+                                          bz, ws.tpad.shows(), dw, dh, rows[0], rows[1]),
+                                   frames())
             else:
                 # the touch pad standing in the bands is the console's glass
                 keep = getattr(ws.wm, "mode", None) == "desktop" or ws.tpad.shows()

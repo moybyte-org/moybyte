@@ -541,7 +541,7 @@ bool moy_play_lock_seed(uint32_t *seed);
 //
 // The front hands the frame back to the console -- the run still live --
 // when the run needs it: the cart declared a view the board's present does
-// not compose, it raised (the console's next frame reports it), or the link
+// not compose (its `view` op), it raised (the console's next frame reports it), or the link
 // asked for a cart. It ENDS the run, freezing its books, when the run is
 // over: quit() (END_QUIT), a Ctrl-C (END_SERIAL), the
 // dev channel's `end` (END_MENU). The console's next frame takes the route.
@@ -564,6 +564,12 @@ typedef struct {
     // Nothing still reads the cart's memory or writes the copy `frame`
     // kept: before the cart's next hook, and before the run leaves the front.
     void (*frame_fence)(void *ctx);
+    // The cart's declared view (`w` x `h`, 0 x 0 for none) is the one this
+    // front was bound for, composed as the console composes it: the rows
+    // [`*sy`, `*sy` + `*vh`) of the canvas reach the glass. False: the run
+    // goes back to the console. NULL: the front composes no view, and a run
+    // that declares one stays the console's.
+    bool (*view)(void *ctx, int w, int h, int *sy, int *vh);
 } moy_front_ops_t;
 #define MOY_PLAY_FREE_DT 0.1f           // a free-running cart's dt clamp
 void moy_play_front_ops(const moy_front_ops_t *ops);

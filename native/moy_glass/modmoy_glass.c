@@ -1027,12 +1027,18 @@ bool moy_glass_loop_overlap(uint32_t v[7], uint8_t *has) {
 // full-screen window on the desk, every scan buffer already holding it). A
 // banded panel larger than its game canvas (the Guition S3's) takes `game`
 // and the fold's `scratch` -- (buf, w, h, ox, oy, scale, scratch, bezel,
-// keep) -- and each present snapshots the canvas into the scratch, which the
-// flush resolves band by band with `bezel` around it (moy_fold.h,
-// moy_fold_bezel), as the console's blit_game does; with `keep` the glass
-// around the game is the frame the console last presented (its touch pad
-// standing in it), which the fold keeps (moy_fold_keep), the pad's changes
-// drawn into it (moy_tpad_paint).
+// keep[, vw, vh, sy, rows]) -- and each present snapshots the canvas into the
+// scratch, which the flush resolves band by band with `bezel` around it
+// (moy_fold.h, moy_fold_bezel), as the console's blit_game does; with `keep`
+// the glass around the game is the frame the console last presented (its
+// touch pad standing in it), which the fold keeps (moy_fold_keep), the pad's
+// changes drawn into it (moy_tpad_paint). So does a small canvas on the
+// 320x240 panels, whose fold scales it into console mode's rect. The last
+// four are the cart's declared view (vw x vh, 0 x 0 for none) and the rows of
+// the canvas the console shows for it, [sy, sy + rows): a trim the console
+// honours (the p8 importer's 128x120 of 128x128) snapshots those rows alone,
+// and the front keeps the run only while it declares that view (moy_play.h's
+// `view` op). Without them the bind is for no view and the whole canvas.
 //
 // `frames`, a 64-aligned PSRAM buffer (the run's CartFrame scratch), lets a
 // compiled run's frame go to the glass from the cart's memory, as the
@@ -1052,6 +1058,7 @@ typedef struct {
     void *ctx;
     bool (*frame)(void *ctx, const uint8_t *px, const uint16_t *lut, const uint8_t **kept);
     void (*frame_fence)(void *ctx);
+    bool (*view)(void *ctx, int w, int h, int *sy, int *vh);
 } moy_front_ops_t;                      // moy_play.h's, field for field
 #endif
 
@@ -1090,6 +1097,9 @@ static struct {
     bool dsi;
     uint16_t *game;
     int gw, gh, ox, oy, scale;
+    int vsy, vgh;                       // the rows of the canvas the glass shows
+    int dw, dh;                         // ...for this declared view (0 x 0: none)
+    bool viewed;                        // the bind was told the view (the `view` op)
     uint8_t *scr;                       // the fold's scratch (a banded game canvas)
     uint16_t *kept;                     // the glass around it the fold keeps, or NULL
     size_t scr_len;
@@ -1160,8 +1170,9 @@ static void front_fold_present(void *ctx, bool drew) {
     moy_fold_fence();                   // the last flush has read the scratch
     bool pad = front_kept_pad(c);
     bool async_copy = false;
-    if (moy_fold_arm_snap((const uint8_t *)G.game, (size_t)G.gw * (size_t)G.gh * 2u, 0,
-                          G.scr, G.scr_len, G.gw, G.gh, 0, G.gw, G.ox, G.oy, G.scale,
+    if (moy_fold_arm_snap((const uint8_t *)G.game, (size_t)G.gw * (size_t)G.gh * 2u,
+                          (size_t)G.vsy * (size_t)G.gw * 2u, G.scr, G.scr_len,
+                          G.gw, G.vgh, 0, G.gw, G.ox, G.oy, G.scale,
                           (int)c->w, (int)c->h, &async_copy)) {
         moy_fold_keep(G.kept, (int)c->w, pad);
     } else {
@@ -1174,8 +1185,9 @@ static void front_fold_present(void *ctx, bool drew) {
         } else if (G.kept != dst) {
             memcpy(dst, G.kept, n * 2u);
         }
-        mg_blit565_scale(dst, n, (int)c->w, (int)c->h, G.ox, G.oy, G.game,
-                         (size_t)G.gw * (size_t)G.gh, G.gw, G.gh, G.scale);
+        mg_blit565_scale(dst, n, (int)c->w, (int)c->h, G.ox, G.oy,
+                         G.game + (size_t)G.vsy * (size_t)G.gw,
+                         (size_t)G.gw * (size_t)G.vgh, G.gw, G.vgh, G.scale);
     }
     moy_banded_present(&c->b);
 }
@@ -1197,7 +1209,7 @@ static bool front_banded_frame(void *ctx, const uint8_t *px, const uint16_t *lut
     moy_fold_fence();                   // the last flush has read the copy
     bool pad = front_kept_pad(c);
     if (!moy_fold_arm_frame(px, n, lut != NULL ? MOY_FOLD_IDX8 : MOY_FOLD_LE565, lut,
-                            G.fr, G.fr_len, G.gw, G.gh, 0, 0, G.gw, G.gh, G.ox, G.oy,
+                            G.fr, G.fr_len, G.gw, G.gh, 0, G.vsy, G.gw, G.vgh, G.ox, G.oy,
                             G.scale, (int)c->w, (int)c->h, NULL, 0, NULL, 0, &off,
                             &async_copy)) {
         return false;
@@ -1413,10 +1425,17 @@ static bool front_frames(size_t n_args, const mp_obj_t *a) {
 static bool front_game_map(void *ctx, int32_t *x, int32_t *y) {
     (void)ctx;
     int32_t gx = (*x - G.ox) / G.scale, gy = (*y - G.oy) / G.scale;
-    bool in = *x >= G.ox && *y >= G.oy && gx < G.gw && gy < G.gh;
+    bool in = *x >= G.ox && *y >= G.oy && gx < G.gw && gy < G.vgh;
     *x = gx;
-    *y = gy;
+    *y = gy + G.vsy;
     return in;
+}
+
+static bool front_game_view(void *ctx, int w, int h, int *sy, int *vh) {
+    (void)ctx;
+    *sy = G.vsy;
+    *vh = G.vgh;
+    return w == G.dw && h == G.dh;
 }
 
 static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
@@ -1440,7 +1459,7 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         mp_obj_t *g;
         size_t ng;
         mp_obj_get_array(a[1], &ng, &g);
-        if (ng != 9) {
+        if (ng != 9 && ng != 13) {
             mp_raise_ValueError(MP_ERROR_TEXT("front: game"));
         }
         size_t n;
@@ -1450,13 +1469,22 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         G.ox = (int)mp_obj_get_int(g[3]);
         G.oy = (int)mp_obj_get_int(g[4]);
         G.scale = (int)mp_obj_get_int(g[5]);
+        G.vgh = G.gh;
+        if (ng == 13) {
+            G.dw = (int)mp_obj_get_int(g[9]);
+            G.dh = (int)mp_obj_get_int(g[10]);
+            G.vsy = (int)mp_obj_get_int(g[11]);
+            G.vgh = (int)mp_obj_get_int(g[12]);
+            G.viewed = true;
+        }
         mp_buffer_info_t sb;
         mp_get_buffer_raise(g[6], &sb, MP_BUFFER_WRITE);
         G.scr = sb.buf;
         G.scr_len = sb.len;
         glass_banded_obj_t *c = MP_OBJ_TO_PTR(a[0]);
         if (G.scale < 1 || n < (size_t)G.gw * (size_t)G.gh || G.ox < 0 || G.oy < 0
-                || G.ox + G.gw * G.scale > c->w || G.oy + G.gh * G.scale > c->h) {
+                || G.vsy < 0 || G.vgh < 1 || G.vsy + G.vgh > G.gh
+                || G.ox + G.gw * G.scale > c->w || G.oy + G.vgh * G.scale > c->h) {
             mp_raise_ValueError(MP_ERROR_TEXT("front: game"));
         }
         // `keep`: the glass around the game is the frame on the panel now
@@ -1473,6 +1501,9 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         G.ops.canvas = front_fold_canvas;
         G.ops.present = front_fold_present;
         G.ops.map = front_game_map;
+        if (G.viewed) {
+            G.ops.view = front_game_view;
+        }
         if (front_frames(n_args, a)) {
             G.ops.frame = front_banded_frame;
             G.ops.frame_fence = front_banded_frame_fence;
@@ -1592,6 +1623,9 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         MP_STATE_VM(moy_glass_front_game) = g[0];
     } else {
         return mp_const_false;
+    }
+    if (G.vgh == 0) {
+        G.vgh = G.gh;                   // no view: every row reaches the glass
     }
     G.ops.ctx = MP_OBJ_TO_PTR(a[0]);
     MP_STATE_VM(moy_glass_front_comp) = a[0];

@@ -1117,6 +1117,19 @@ static void prog_settle(run_t *r) {
     }
 }
 
+// The rows of the canvas the glass shows for the run's declared view, as
+// the board's front was bound for it: false when it was bound for another,
+// or composes none and the run declares one.
+static bool front_view(const run_t *r, int h, int *sy, int *vh) {
+    *sy = 0;
+    *vh = h;
+    if (F.ops->view == NULL) {
+        return !r->view;
+    }
+    return F.ops->view(F.ops->ctx, r->view ? r->view_w : 0, r->view ? r->view_h : 0,
+                       sy, vh);
+}
+
 int moy_play_front(uint32_t run) {
     run_t *r = live(run);
     if (r == NULL) {
@@ -1147,7 +1160,9 @@ int moy_play_front(uint32_t run) {
     // front (moy_play.h); with the VM down no frame hand-off is taken, and
     // the kernel's present shows the canvas the cart's blits write.
     bool wasm = moycore_RUN.wasm;
-    if (F.ops == NULL || r->rt->vm || r->in == NULL || r->view || r->info.raised
+    int vsy, vh;
+    if (F.ops == NULL || r->rt->vm || r->in == NULL
+            || !front_view(r, moycore_RUN.c.canvas.h, &vsy, &vh) || r->info.raised
             || (!r->info.vm_down && (wasm ? F.ops->frame == NULL || moycore_wasm_owed == NULL
                                           : strcmp(r->rt->name, "lua") != 0))) {
         return MOY_PLAY_NORT;
@@ -1342,8 +1357,10 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
     if (out & MOY_PLAY_QUIT) {
         return front_ended(MOY_PLAY_END_QUIT);
     }
-    if (out & MOY_PLAY_VIEW) {
-        return front_back();            // a view the console composes
+    // a view the console composes; else the rows of it the glass shows
+    int vsy, vh;
+    if (!front_view(r, h, &vsy, &vh)) {
+        return front_back();
     }
     if (render && shows) {
         // The frame the cart blitted goes from its memory; a banner over it,
@@ -1367,7 +1384,8 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
         }
     }
     if (render) {
-        moy_chrome_overlay_draw(px, w, h, moycore_RUN.c.canvas.wire, now);
+        moy_chrome_overlay_draw(px + (size_t)vsy * (size_t)w, w, vh,
+                                moycore_RUN.c.canvas.wire, now);
     }
     F.ops->present(F.ops->ctx, render);
     return render ? 1 : 0;
