@@ -77,9 +77,11 @@ outside any ledger: section 3.)
    A take on any other task never drops: a run reserves its need first (6),
    and a shortfall nobody declared is posted to the VM's task (4.2).
 6. **A run's need is a reservation.** `moy_mem_need` drops caches until the
-   need fits, then holds it as the run's row: the run's takes on its own task
-   draw it down, and what is left goes back at the run's end. While it stands,
-   neither the heap nor a cache may grow into it.
+   need fits, then holds it as the run's row: the run's takes draw it down,
+   and what is left goes back once its load is answered, since the blocks a
+   runtime makes past the ledger (WAMR's own) draw nothing down; the row
+   reserves until the run's end. While it stands, neither the heap nor a
+   cache may grow into it.
 7. **The reserve is the desk's figure plus what a declared run has still to
    take** (section 4.2). No holder lends it; the boolean loan goes.
 8. **Big byte buffers leave the gc heap,** after the heap's areas are pages
@@ -154,7 +156,10 @@ uint32_t moy_mem_epoch(void);                                     // moved by ev
 bool moy_mem_room(size_t total, size_t block);                    // the drops a fit check asks
 void moy_mem_chaos(int mode);                                     // the guards (7)
 void moy_mem_vm(void);                                            // the task that drops (2.5)
-int moy_mem_need(uint32_t row, size_t total, size_t block);       // the reservation (2.6)
+int moy_mem_need(uint32_t row, size_t total, size_t block);       // the reservation (2.6); 0: met
+void moy_mem_need_end(uint32_t row);                              // the run is over
+bool moy_mem_post(size_t total, size_t block);                    // the shortfall (4.2)
+void moy_mem_poster(bool (*post)(void (*fn)(void *), void *));    // the kernel's way to the VM
 void *moy_mem_heap_grow(size_t needed, size_t want, size_t *got); // the gc's growth (4.2)
 const char *moy_mem_why(void);  // the last refusal, with its fix
 void moy_mem_stats(moy_mem_stats_t *out);
@@ -171,12 +176,19 @@ internal and made at start. A drop of a glass row fences the compositor
 first (every fence is a synchronous wait on the calling task), so no present
 reads freed bytes and no present pins anything.
 
-**The shortfall.** A take on another task that would need a drop (a
-compiled run's `memory.grow` past its reservation, a run opened with no
-declared memory, a Lua service's chunk) posts its shortfall to the VM's task
-(the session's `vm_fn` handshake, `moy_vmq` for the rest) and waits for the
-answer: the drops, then its own retry once. With no VM's task to serve it,
-the take is refused with its reason.
+**The shortfall.** A take on another task drops nothing. Growth nobody
+declared (a compiled run's `memory.grow` past its reservation and the memory
+of a run that declares none, `native/moy_wasm/moy_wasm_mem.c`; a Lua chunk
+or big block, `native/moycore/moycore_lua.c`, on a service's own task as on
+the VM's) asks `moy_mem_post` when the heap refuses it, then tries once
+more. On the VM's task the drops are made in place; elsewhere the shortfall
+goes to the VM's task through the poster the kernel gives the ledger at the
+VM task's start (`moy_kernel.c`): a compiled run's thread through its
+session's `vm_fn` handshake, `moy_vmq`'s hop for the rest, and no task while
+the VM's task is blocked in another session's call, which nothing else can
+reach (`moy_wasm_on_vm`'s -2). With no way to the VM's task the post is
+refused with its reason. A native module's maps post nothing: its frame can
+hold the VM's task.
 
 **The heap.** The gc patch (`tools/patch_gc_ledger.py`, which replaces
 `moybyte_patch_gc_split_reserve` on every board with PSRAM) keeps
@@ -208,8 +220,15 @@ today's reserve, tightening the heap exactly where the failures were.
 Each board's two figures are its `mpconfigboard.h`'s, which the kernel
 hands the ledger at boot (`moy_mem_heap_reserve`); the P4s keep no desk
 reserve (decided 2026-12-13), so their reserve is their runs' reservations
-alone. Until phase 5's reservations a run lends the reserve whole
-(`moy_mem_heap_lend`, THE LOAN), which takes it to the lent figure.
+alone. The run in front reserves on the PROCS row: the Player asks
+`moy_mem.need` with the load's footprint before a compiled or native cart
+loads (`runtime/run/player.py`: a compiled cart's is the footprint its fit
+check reads, `moy_wasm_footprint.h`; a native module's its own sizes from the
+file, `runtime/run/elf_run.py`), meets it once the load is answered and ends
+it at the run's end; the VM's end ends it too, since the run's Player goes
+with the VM (`moy_kernel.c`). A Lua cart reserves nothing: its chunks are
+undeclared growth, and a Python cart's is the heap's growth rule. A service
+on the Zeros keeps its `service_kib`.
 
 ### 4.3 The Python face
 
@@ -256,8 +275,12 @@ The kernel's face (`native/moy_kernel/face.json`) gains `moy_mem`:
   as dirty, as it reads the kernel's (`moy_glass_kernel_epoch`), and the WM
   forgets every capture taken before it.
 - `moy_mem.room(total, block)`: the drops a load's own takes would make, made
-  before it, for an admission's fit check (the Player's).
-- `moy_mem.need(total, block)`, `moy_mem.stats()`, `moy_mem.chaos(mode)` (7).
+  before it, for an admission's fit check.
+- `moy_mem.need(total, block)`: the run in front reserves its need on the
+  PROCS row (4.2), false with the reason in `moy_mem.why()`; `need(0, 0)`
+  once its load is answered, `moy_mem.need_end()` at its end.
+- `moy_mem.stats()` (its `posts` and `reserved` among them),
+  `moy_mem.chaos(mode)` (7).
 
 ### 4.4 Classes and the drop order
 
@@ -305,10 +328,10 @@ order is one table in `moy_mem.h`.
 | holder | today | in the ledger |
 |---|---|---|
 | gc heap areas | `MP_PLAT_ALLOC_HEAP` under the split reserve | HEAP blocks, pages (section 9) |
-| a compiled run's blocks, window, frame scratch and AOT load | `moy_kmem_high_hold`, the loan, a high glass buffer made before the run | one PROCS row reserved whole by `moy_mem_need`; the hold places it |
-| a native module's memory and stack | `heap_caps_aligned_alloc` (`native/moy_elf/moy_os.c`, `moy_os_proc.c`) | its run's PROCS row, ELF for its text |
-| a Lua game's heap | `heap_caps_aligned_alloc` chunks (`native/moycore/moycore_lua.c`) | the run's PROCS row, the chunks adding bytes |
-| a Lua service's heap | the same, on its own task | the service's row; a chunk past free room posts its shortfall |
+| a compiled run's blocks, window, frame scratch and AOT load | `moy_kmem_high_hold`, the loan, a high glass buffer made before the run | the PROCS row's reservation of the load's footprint (`moy_mem.need`); the high hold, sized to that footprint, places the blocks, and the frame scratch is made inside the reserved room |
+| a native module's memory and stack | `heap_caps_aligned_alloc` (`native/moy_elf/moy_os.c`, `moy_os_proc.c`) | the PROCS row's blocks (`moy_mem_take`), drawing its reservation down; its text the ELF loader's |
+| a Lua game's heap | `heap_caps_aligned_alloc` chunks (`native/moycore/moycore_lua.c`) | the PROCS row's blocks, the chunks adding bytes; a chunk or big block PSRAM refuses posts its shortfall |
+| a Lua service's heap | the same, on its own task | the same, posted from its own task |
 | the media service, rings, lanes | the rings take from the RINGS row; the media service's figure and the lanes' pthread stacks (`stack_alloc_caps`, `native/moy_wasm/moy_wasm_thread.c`) are charged to their rows, their blocks `moy_kalloc`'s | takes; a pthread stack moved to a static task over a ledger block |
 | the code area | flash, mapped in place (`native/moy_store/code_area.md`) | no row: it is not PSRAM |
 | canvases, compositor buffers, scan buffers | glass rows, `moy_alloc.malloc_dma` | GLASS rows |
