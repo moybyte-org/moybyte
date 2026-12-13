@@ -1503,6 +1503,8 @@ static void moy_k_app_began(void) {
 void moy_pages_boot(void);
 #pragma weak moy_pages_boot
 
+#include "moy_mem.h"
+
 void app_main(void) {
     moy_k_app_began();
     // Hook for a board to run code at start up.
@@ -1520,6 +1522,12 @@ void app_main(void) {
     if (moy_pages_boot != NULL) {
         moy_pages_boot();
     }
+
+    // MOY: the gc heap's reserve, the board's two figures (moy_mem.h, THE
+    // HEAP); a board that defines none keeps none.
+    #ifdef MOYBYTE_GC_SPLIT_KEEP
+    moy_mem_heap_reserve(MOYBYTE_GC_SPLIT_KEEP, MOYBYTE_GC_SPLIT_LENT);
+    #endif
 
     // MOY: the OS log's ring, before the intake writes the crash into it and
     // before the VM's first heap area (moy_log.h).

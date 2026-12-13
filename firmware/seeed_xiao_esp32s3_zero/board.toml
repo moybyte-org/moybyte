@@ -249,7 +249,7 @@ takes the same host over moycore's services part."""
 # The RAM this board gives the apps' services that run on it, every
 # service's Lua state summed (native/moycore/moycore_svc.h, THE BUDGET;
 # tools/board_config.py SERVICES_PARAMS). Generous: the 8 MB PSRAM holds
-# the Python heap (MOYBYTE_GC_SPLIT_RESERVE aside) and little else on a
+# the Python heap and little else on a
 # board with no panel, and Moy Mesh's service holds about 140 KB idle
 # (#256). A service that would not fit is refused with the reason and runs
 # in the page instead (device/zero_svc.py).

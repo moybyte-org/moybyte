@@ -64,6 +64,8 @@ static struct {
     row_t *rows;
     uint32_t nrows;
     moy_mem_stats_t st;
+    size_t keep, lent;          // THE HEAP's reserve: at the desk, while a run is lent it
+    int lends;
     char why[200];
 } M;
 
@@ -381,8 +383,10 @@ static int put(uintptr_t p, uint32_t n, uint32_t i, uint32_t ra) {
     return MOY_MEM_OK;
 }
 
-void *moy_mem_take(uint32_t row, size_t n, size_t align, unsigned kmem_flags) {
-    uint32_t ra = (uint32_t)(uintptr_t)__builtin_return_address(0);
+// A take under `ra`. `quiet`: a heap that gives nothing is neither counted
+// nor named, for a caller that asks again smaller (moy_mem_heap_grow).
+static void *take(uint32_t row, size_t n, size_t align, unsigned kmem_flags, uint32_t ra,
+                  bool quiet) {
     ensure();
     if (n == 0u || n > MOY_MEM_BLOCK_MAX) {
         snprintf(M.why, sizeof M.why, "moy_mem: a take of %u bytes: a block holds 1 to %u",
@@ -408,13 +412,13 @@ void *moy_mem_take(uint32_t row, size_t n, size_t align, unsigned kmem_flags) {
     void *p = M.ops->alloc(n, align, kmem_flags);
     lock();
     r->pending -= (uint32_t)n;
-    if (p == NULL) {
+    if (p == NULL && !quiet) {
         M.st.refused++;
         snprintf(M.why, sizeof M.why, "moy_mem: '%s' asked %u bytes and the heap gave none "
                  "(free %u, largest %u): give back what the row's owner holds", r->tag,
                  (unsigned)n, (unsigned)(M.ops->free_total ? M.ops->free_total() : 0u),
                  (unsigned)(M.ops->largest ? M.ops->largest() : 0u));
-    } else if (M.cap != 0u && put((uintptr_t)p, (uint32_t)n, i, ra) != MOY_MEM_OK) {
+    } else if (p != NULL && M.cap != 0u && put((uintptr_t)p, (uint32_t)n, i, ra) != MOY_MEM_OK) {
         M.st.refused++;
         unlock();
         M.ops->free(p);
@@ -422,6 +426,59 @@ void *moy_mem_take(uint32_t row, size_t n, size_t align, unsigned kmem_flags) {
     }
     unlock();
     return p;
+}
+
+void *moy_mem_take(uint32_t row, size_t n, size_t align, unsigned kmem_flags) {
+    return take(row, n, align, kmem_flags, (uint32_t)(uintptr_t)__builtin_return_address(0),
+                false);
+}
+
+void *moy_mem_resize(void *p, size_t n) {
+    if (p == NULL || n == 0u || n > MOY_MEM_BLOCK_MAX) {
+        snprintf(M.why, sizeof M.why, "moy_mem: a resize of %p to %u bytes: a block holds 1 "
+                 "to %u", p, (unsigned)n, (unsigned)MOY_MEM_BLOCK_MAX);
+        return NULL;
+    }
+    if (!made() || M.ops->resize == NULL) {
+        snprintf(M.why, sizeof M.why, "moy_mem: this heap resizes no block where it stands: "
+                 "take a new block and give the old one");
+        return NULL;
+    }
+    if (M.cap == 0u) {
+        return M.ops->resize(p, n);
+    }
+    lock();
+    uint32_t s = find((uintptr_t)p);
+    if (s == UINT32_MAX) {
+        M.st.strays++;
+        snprintf(M.why, sizeof M.why, "moy_mem: a resize of %p, which the ledger never "
+                 "booked: resize a block the ledger took", p);
+        unlock();
+        return NULL;
+    }
+    uint32_t i = ROW_OF(M.tab[s].nr), was = BYTES_OF(M.tab[s].nr);
+    if (n > was && i != 0u && fits(&M.rows[i], (uint32_t)n - was) != MOY_MEM_OK) {
+        unlock();
+        return NULL;
+    }
+    unlock();
+    void *q = M.ops->resize(p, n);
+    lock();
+    s = find((uintptr_t)p);
+    if (q == NULL) {
+        snprintf(M.why, sizeof M.why, "moy_mem: a block of %u bytes at %p cannot hold %u "
+                 "where it stands: take a new block and give the old one", (unsigned)was, p,
+                 (unsigned)n);
+    } else if (s != UINT32_MAX) {
+        ent_t *e = &M.tab[s];
+        e->nr = (uint32_t)n | (ROW_OF(e->nr) << ROW_BITS);
+        if (i != 0u) {
+            row_t *r = &M.rows[i];
+            r->bytes = r->bytes - (was < r->bytes ? was : r->bytes) + (uint32_t)n;
+        }
+    }
+    unlock();
+    return q;
 }
 
 int moy_mem_give(void *p) {
@@ -530,6 +587,95 @@ void moy_mem_dropped(size_t n) {
     M.st.drops++;
     M.st.drop_bytes += (uint32_t)n;
     unlock();
+}
+
+// -- the heap ------------------------------------------------------------------
+
+void moy_mem_heap_reserve(size_t keep, size_t lent) {
+    ensure();
+    lock();
+    M.keep = keep;
+    M.lent = lent;
+    unlock();
+}
+
+void moy_mem_heap_lend(int delta) {
+    ensure();
+    lock();
+    M.lends += delta;
+    M.lends = M.lends > 0 ? M.lends : 0;
+    unlock();
+}
+
+bool moy_mem_heap_lent(void) {
+    return __atomic_load_n(&M.lends, __ATOMIC_RELAXED) > 0;
+}
+
+static size_t reserve(void) {
+    return moy_mem_heap_lent() ? M.lent : M.keep;
+}
+
+static size_t psram_free(void) {
+    return M.ops->free_total != NULL ? M.ops->free_total() : SIZE_MAX;
+}
+
+static size_t psram_largest(void) {
+    return M.ops->largest != NULL ? M.ops->largest() : SIZE_MAX;
+}
+
+size_t moy_mem_heap_room(void) {
+    ensure();
+    size_t free = psram_free(), keep = reserve(), big = psram_largest();
+    size_t room = free > keep ? free - keep : 0u;
+    return big < room ? big : room;
+}
+
+void *moy_mem_heap_area(size_t n) {
+    return take(moy_mem_kind_row(MOY_MEM_HEAP), n, 0u, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK,
+                (uint32_t)(uintptr_t)__builtin_return_address(0), false);
+}
+
+void *moy_mem_heap_grow(size_t needed, size_t want, size_t *got) {
+    uint32_t ra = (uint32_t)(uintptr_t)__builtin_return_address(0);
+    ensure();
+    *got = 0u;
+    uint32_t row = moy_mem_kind_row(MOY_MEM_HEAP);
+    size_t free = psram_free(), keep = reserve();
+    size_t room = free > keep ? free - keep : 0u;
+    if (room < needed) {
+        lock();
+        M.st.refused++;
+        snprintf(M.why, sizeof M.why, "moy_mem: the gc heap's growth of %u bytes is past the "
+                 "reserve: PSRAM has %u free and %u stay the C side's%s; free what the "
+                 "console holds", (unsigned)needed, (unsigned)free, (unsigned)keep,
+                 moy_mem_heap_lent() ? " while a run is lent it" : "");
+        unlock();
+        return NULL;
+    }
+    // As much of `want` as the reserve leaves, as pages; then one block of
+    // PSRAM's largest; then `needed` alone.
+    size_t n = want > needed ? want : needed;
+    n = n < room ? n : room;
+    size_t big = psram_largest();
+    size_t ask[3] = { n, big < n ? big : n, needed }, tried = SIZE_MAX;
+    for (int k = 0; k < 3; k++) {
+        if (ask[k] < needed || ask[k] >= tried) {
+            continue;
+        }
+        tried = ask[k];
+        void *p = take(row, ask[k], 0u, MOY_KMEM_PSRAM | MOY_KMEM_PAGES, ra, true);
+        if (p != NULL) {
+            *got = ask[k];
+            return p;
+        }
+    }
+    lock();
+    M.st.refused++;
+    snprintf(M.why, sizeof M.why, "moy_mem: the gc heap's growth of %u bytes found neither "
+             "the pages nor a block for it (free %u, largest %u); free what the console "
+             "holds", (unsigned)needed, (unsigned)free, (unsigned)psram_largest());
+    unlock();
+    return NULL;
 }
 
 // -- reading -------------------------------------------------------------------

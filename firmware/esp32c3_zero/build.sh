@@ -73,6 +73,8 @@ moybyte_patch_usj_improv
 # WiFi's, lwIP's and the native tier's, and stock growth takes it to the last
 # byte: a C3 Zero in setup mode measured 17 KB left for them.
 moybyte_patch_gc_split_reserve
+# DECLINED moybyte_patch_gc_ledger -- the gc heap's areas as the PSRAM
+#    ledger's: this board has no PSRAM and keeps no ledger table (moy_kmem.h).
 # A TCP connection's control block is a slot made with the image: made at
 # its SYN, it sat for the connection's life and 2 MSL after wherever a
 # session's work had left this one heap, splitting its free run.

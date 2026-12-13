@@ -1,7 +1,7 @@
 """A frame the Python heap could not hold (`device/desktop_spine.console_frame`).
 
 On the S3 boards the Python heap grows into PSRAM only while the C side keeps
-its reserve (`MOYBYTE_GC_SPLIT_RESERVE`), and the WM's caches -- the home's
+its reserve (native/moy_kernel/moy_mem.h, THE HEAP), and the WM's caches -- the home's
 retained frame, a dialog's held page -- are glass buffers in that same PSRAM.
 On the Guition S3 they held enough of it that opening the Editor's Blocks
 page ran the heap short on every frame and the page never drew. The frame

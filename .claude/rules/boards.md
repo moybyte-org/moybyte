@@ -187,12 +187,14 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   request still getting its own size: 512 KB on the S3s, and on the P4s the
   value each board's soak chose (#96), because every area lengthens every
   collection.
-  `MOYBYTE_GC_SPLIT_RESERVE` (each board's `mpconfigboard.h`, applied by
-  `moybyte_patch_gc_split_reserve`) keeps 3 MB outside it at the desk, lent
-  down to 1 MB while a compiled cart runs (`native/moy_wasm/modmoy_wasm.c`,
-  THE LOAN); without it one fragmented allocation takes every byte and every
-  big cart fails to load until a hard reset. One owner for PSRAM, the ledger
-  that takes over the reserve, is `native/moy_kernel/memory_budget.md`.
+  Every area is a block of the PSRAM ledger's HEAP row, taken as 64 KB pages
+  where it can be (`moybyte_patch_gc_ledger`; `native/moy_kernel/moy_mem.h`,
+  THE HEAP; the design is `native/moy_kernel/memory_budget.md`), and a growth
+  leaves the C side the board's reserve: `MOYBYTE_GC_SPLIT_KEEP` (3 MB on the
+  S3s) at the desk, `MOYBYTE_GC_SPLIT_LENT` (1 MB) while a compiled cart runs
+  (`native/moy_wasm/modmoy_wasm.c`, THE LOAN), none on the P4s; without it
+  one fragmented allocation takes every byte and every big cart fails to load
+  until a hard reset.
 - **The WiFi radio is a LEASE (2026-09-07)**: off unless something holds it.
   The holds are the lease table's radio rows (`native/moy_kernel/moy_lease.h`,
   THE RADIO), and the station's power follows them in C

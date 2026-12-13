@@ -34,13 +34,10 @@
 // this: the run took its share at its start, and the console's own Python
 // (the pause card, a notice) still grows beside it. What a run makes after
 // its start (its frame scratch, the music's blocks) fits in what stays.
-// The reserve is a variable for it (native/moy_wasm/modmoy_wasm.c, THE LOAN).
+// The PSRAM ledger holds the heap to the one or the other
+// (native/moy_kernel/moy_mem.h, THE HEAP; the loan is
+// native/moy_wasm/modmoy_wasm.c's THE LOAN).
 #define MOYBYTE_GC_SPLIT_LENT               (1024 * 1024)
-#ifndef __ASSEMBLER__
-#include <stddef.h>
-extern size_t moybyte_gc_split_reserve;
-#endif
-#define MOYBYTE_GC_SPLIT_RESERVE            (moybyte_gc_split_reserve)
 #define MOYBYTE_GC_GROW_MAX                 (512 * 1024)
 // An area grown while the reserve is lent (a compiled cart's run) whose free
 // tail reaches an eighth of the growth step gives that tail back at a sweep

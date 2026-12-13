@@ -43,6 +43,7 @@
 #include "sdkconfig.h"
 #include "esp_heap_caps.h"
 #include "moy_kmem.h"
+#include "moy_mem.h"
 #include "esp_task.h"
 #include "esp_timer.h"
 #include "esp_task_wdt.h"
@@ -1428,22 +1429,12 @@ int moy_wasm_session_live(void)
 // MOYBYTE_GC_SPLIT_LENT while a session lives, whose blocks are made: with
 // Doom in place on the T-Deck PSRAM's free bytes sat under the whole reserve,
 // so the console's own Python could not grow at all and its allocations
-// failed (#112).
-#ifdef MOYBYTE_GC_SPLIT_LENT
-size_t moybyte_gc_split_reserve = MOYBYTE_GC_SPLIT_KEEP;
-static int g_loans;
-
+// failed (#112). The PSRAM ledger keeps the figures and the count
+// (native/moy_kernel/moy_mem.h, THE HEAP).
 static void reserve_loan(int delta)
 {
-    g_loans += delta;
-    moybyte_gc_split_reserve = g_loans > 0 ? MOYBYTE_GC_SPLIT_LENT : MOYBYTE_GC_SPLIT_KEEP;
+    moy_mem_heap_lend(delta);
 }
-#else
-static void reserve_loan(int delta)
-{
-    (void)delta;
-}
-#endif
 
 static void sess_free(sess_t *s)
 {

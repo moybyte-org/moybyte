@@ -172,7 +172,7 @@ def console_frame(ws, dt):
     could not hold gets back what the WM keeps as caches in PSRAM (the fit
     check's release: the home's retained frame, a dialog's held page, parked
     stamps), one a frame, so the heap can grow into the room they leave
-    above the C side's reserve (`MOYBYTE_GC_SPLIT_RESERVE`); the next frame
+    above the C side's reserve (native/moy_kernel/moy_mem.h, THE HEAP); the next frame
     draws again. With nothing left to give back the error is the frame's."""
     try:
         ws.frame(dt)

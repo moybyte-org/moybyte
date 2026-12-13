@@ -2356,6 +2356,96 @@ def test_a_gc_grow_step_line_that_changed_shape_FAILS_and_writes_nothing(tmp_pat
     assert gc_c.read_text(encoding="utf-8") == text
 
 
+# The stock lines tools/patch_gc_ledger.py anchors on: gc_try_add_heap's
+# query, its allocation and its refusal, the port's query and the port's
+# initial heap size.
+_GC_LEDGER_STOCK = {
+    "py/gc.c": (
+        "static bool gc_try_add_heap(size_t failed_alloc) {\n"
+        "    size_t needed = failed_alloc + MAX(2048, failed_alloc * 13 / 512);\n"
+        "\n"
+        "    size_t avail = gc_get_max_new_split();\n"
+        "\n"
+        "    DEBUG_printf(\"gc_try_add_heap failed_alloc \" UINT_FMT \", \"\n"
+        "        \"needed \" UINT_FMT \", avail \" UINT_FMT \" bytes \\n\",\n"
+        "        failed_alloc,\n"
+        "        needed,\n"
+        "        avail);\n"
+        "\n"
+        "    if (avail < needed) {\n"
+        "        // Can't fit this allocation, or system heap has nearly run out anyway\n"
+        "        return false;\n"
+        "    }\n"
+        "    size_t to_alloc = MIN(avail, MAX(total_heap, needed));\n"
+        "\n"
+        "    mp_state_mem_area_t *new_heap = MP_PLAT_ALLOC_HEAP(to_alloc);\n"
+        "\n"
+        "    if (new_heap == NULL) {\n"
+        "        // This should only fail:\n"
+        "        // - In a threaded environment if another thread has\n"
+        "        //   allocated while this function ran.\n"
+        "        // - If there is a bug in gc_get_max_new_split().\n"
+        "        return false;\n"
+        "    }\n"
+        "\n"
+        "    gc_add(new_heap, (void *)new_heap + to_alloc);\n"
+        "}\n"),
+    "ports/esp32/gccollect.c": (
+        "#if MICROPY_GC_SPLIT_HEAP_AUTO\n"
+        "\n"
+        "// The largest new region that is available to become Python heap is the largest\n"
+        "// free block in the ESP-IDF system heap.\n"
+        "size_t gc_get_max_new_split(void) {\n"
+        "    return heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT);\n"
+        "}\n"),
+    "ports/esp32/mpconfigport.h": (
+        "#ifndef MICROPY_GC_INITIAL_HEAP_SIZE\n"
+        "#define MICROPY_GC_INITIAL_HEAP_SIZE        (64 * 1024)\n"
+        "#endif\n"
+        "#endif\n"),
+}
+
+
+def _ledger(tmp_path, texts=_GC_LEDGER_STOCK):
+    for rel, text in texts.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    return subprocess.run([sys.executable, str(ROOT / "tools" / "patch_gc_ledger.py"),
+                           str(tmp_path)], capture_output=True, text=True)
+
+
+def test_the_gc_ledger_patch_hands_the_growth_and_the_areas_to_the_ledger(tmp_path):
+    r = _ledger(tmp_path)
+    assert r.returncode == 0, r.stderr
+    gc_c = (tmp_path / "py" / "gc.c").read_text(encoding="utf-8")
+    assert "gc_get_max_new_split()" not in gc_c and "avail" not in gc_c, \
+        "the growth asks the ledger, not the query"
+    grow = gc_c.index("moy_mem_heap_grow(needed, MAX(total_heap, needed),")
+    assert grow < gc_c.index("if (new_heap == NULL) {") < gc_c.index("gc_add(new_heap")
+    assert "MP_PLAT_ALLOC_HEAP" not in gc_c
+    port = (tmp_path / "ports/esp32/gccollect.c").read_text(encoding="utf-8")
+    assert "    return moy_mem_heap_room();\n" in port
+    # The shrink patch's anchor survives this one.
+    assert "// The largest new region that is available to become Python heap is the largest\n" in port
+    cfg = (tmp_path / "ports/esp32/mpconfigport.h").read_text(encoding="utf-8")
+    assert "#define MP_PLAT_ALLOC_HEAP(size) moy_mem_heap_area(size)" in cfg
+    assert "#define MP_PLAT_FREE_HEAP(ptr) ((void)moy_mem_give(ptr))" in cfg
+    again = _ledger(tmp_path, {rel: (tmp_path / rel).read_text(encoding="utf-8")
+                               for rel in _GC_LEDGER_STOCK})
+    assert again.returncode == 0 and (tmp_path / "py" / "gc.c").read_text(
+        encoding="utf-8") == gc_c
+
+
+def test_a_gc_ledger_line_that_changed_shape_FAILS_and_writes_nothing(tmp_path):
+    texts = dict(_GC_LEDGER_STOCK)
+    texts["py/gc.c"] = texts["py/gc.c"].replace("MIN(avail, MAX(total_heap, needed))",
+                                                "MIN(MAX(total_heap, needed), avail)")
+    r = _ledger(tmp_path, texts)
+    assert r.returncode != 0 and "did not apply" in r.stderr
+    for rel, text in texts.items():
+        assert (tmp_path / rel).read_text(encoding="utf-8") == text
+
+
 # The stock lines tools/patch_gc_shrink_tail.py anchors on: the area add, the
 # sweep's head, its freeing of an empty grown area, and the esp32 port's
 # split-heap block.
@@ -2404,9 +2494,9 @@ def test_the_gc_tail_shrink_cuts_a_grown_area_that_the_sweep_keeps(tmp_path):
     # helper, the lent table and its three calls.
     assert gc_c.count("defined(MOYBYTE_GC_SHRINK_MIN)") == 4
     assert "#ifdef MOYBYTE_GC_SHRINK_MIN\n        else if" in gc_c
+    # The cut is the PSRAM ledger's, in place (tools/patch_gc_ledger.py).
     port = (tmp_path / "ports/esp32/gccollect.c").read_text(encoding="utf-8")
-    assert "heap_caps_realloc(area, bytes, MALLOC_CAP_8BIT)" in port
-    assert "CONFIG_HEAP_POISONING_COMPREHENSIVE" in port
+    assert "return moy_mem_resize(area, bytes) == area;" in port
     again = _shrink(tmp_path, {rel: (tmp_path / rel).read_text(encoding="utf-8")
                                for rel in _GC_SHRINK_STOCK})
     assert again.returncode == 0 and (tmp_path / "py" / "gc.c").read_text(
@@ -2430,7 +2520,7 @@ def test_the_gc_tail_shrink_cuts_only_an_area_grown_while_the_reserve_is_lent(tm
     assert gc_c.index("moybyte_gc_lent_note(area, false);") < gc_c.index(
         "MP_PLAT_FREE_HEAP(area);")
     port = (tmp_path / "ports/esp32/gccollect.c").read_text(encoding="utf-8")
-    assert "return MOYBYTE_GC_SPLIT_RESERVE < MOYBYTE_GC_SPLIT_KEEP;" in port
+    assert "return moy_mem_heap_lent();" in port
     # the first layer alone (a tree patched before the second): the second lands
     sys.path.insert(0, str(ROOT / "tools"))
     try:

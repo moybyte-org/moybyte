@@ -2,6 +2,7 @@
 
 #include "moy_kmem.h"
 
+#include <assert.h>
 #include <string.h>
 
 #include "esp_heap_caps.h"
@@ -80,12 +81,34 @@ uint32_t moy_kmem_site_of(const void *p) {
     return moy_mem_ra_of(p);
 }
 
+// THE PAGES (native/moy_pages/moy_pages.h): weak, for an image without the
+// module.
+void *moy_pages_alloc(size_t n);
+bool moy_pages_free(void *p);
+bool moy_pages_owns(const void *p);
+bool moy_pages_grow(void *p, size_t n);
+bool moy_pages_cut(void *p, size_t n);
+#pragma weak moy_pages_alloc
+#pragma weak moy_pages_free
+#pragma weak moy_pages_owns
+#pragma weak moy_pages_grow
+#pragma weak moy_pages_cut
+
 // THE LEDGER'S HEAP: moy_kalloc's placement, the small-block pool included,
-// with an alignment, and the PSRAM heap's readings. The table is sized for
-// PSRAM over MOY_MEM_ROW_MIN.
+// with an alignment, pages for MOY_KMEM_PAGES, and the PSRAM heap's readings.
+// The table is sized for PSRAM over MOY_MEM_ROW_MIN.
 static void *kalloc(size_t n, unsigned flags);
 
 static void *ledger_alloc(size_t n, size_t align, unsigned flags) {
+    if ((flags & MOY_KMEM_PAGES) && moy_pages_alloc != NULL) {
+        void *p = moy_pages_alloc(n);
+        if (p != NULL) {
+            if (flags & MOY_KMEM_ZERO) {
+                memset(p, 0, n);
+            }
+            return p;
+        }
+    }
     if (align <= 4u) {
         void *p = (flags & MOY_KMEM_SMALL) ? moy_kpool_alloc(n) : NULL;
         return p != NULL ? p : kalloc(n, flags);
@@ -116,13 +139,36 @@ static bool internal(const void *p) {
 }
 
 static void ledger_free(void *p) {
+    if (moy_pages_free != NULL && moy_pages_free(p)) {
+        return;
+    }
     if (!moy_kpool_free(p)) {
         heap_caps_free(p);
     }
 }
 
+// Pages are cut or grown where they stand; a heap block only shrinks, which
+// TLSF does in place (tlsf_realloc's block_trim_used), except under
+// comprehensive poisoning, which moves every block it reallocates.
+static void *ledger_resize(void *p, size_t n) {
+    if (moy_pages_owns != NULL && moy_pages_owns(p)) {
+        return moy_pages_cut(p, n) || moy_pages_grow(p, n) ? p : NULL;
+    }
+#if CONFIG_HEAP_POISONING_COMPREHENSIVE
+    (void)n;
+    return NULL;
+#else
+    if (n > heap_caps_get_allocated_size(p)) {
+        return NULL;
+    }
+    void *q = heap_caps_realloc(p, n, MALLOC_CAP_8BIT);
+    assert(q == p);
+    return q;
+#endif
+}
+
 static const moy_mem_ops_t LEDGER_OPS = { ledger_alloc, ledger_free, psram_free,
-                                          psram_largest, internal };
+                                          psram_largest, internal, ledger_resize };
 
 const moy_mem_ops_t *moy_mem_platform(uint32_t *entries) {
 #ifdef MOY_HAS_PSRAM

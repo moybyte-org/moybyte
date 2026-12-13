@@ -4,7 +4,8 @@ build of THE SHARES' lines standing in for its caps (runtime/host/moy_mem.py,
 runtime/host/moy_play.py's share_use).
 
 What phase 1 counts: rows and their blocks, the caps, the counted-only PROCS,
-the lock discipline, and every refusal's text."""
+the lock discipline, and every refusal's text. Phase 2's: THE HEAP, the gc
+heap's areas as the HEAP row's blocks, held to the reserve."""
 
 import pytest
 
@@ -193,7 +194,7 @@ def test_nothing_reaches_the_heap_under_the_lock(heap):
         mm.give(p)
     mm.fake_largest(1)
     assert not mm.take(r, 4 * KIB)
-    used, allocs, frees, locked = mm.fake_read()
+    used, allocs, frees, locked, _pages = mm.fake_read()
     assert allocs >= 3 and frees >= 3
     assert locked == 0
     mm.end(r)
@@ -255,3 +256,116 @@ def test_the_glass_books_its_buffers_by_use():
     assert mm.held(mm.CACHE) == x0 + 500
     g.evict()
     assert mm.held(mm.CACHE) == x0 and mm.held(mm.GLASS) == k0
+
+
+# -- THE HEAP (moy_mem.h; tools/patch_gc_ledger.py calls these) ----------------
+
+KEEP, LENT = 3 * MIB, 1 * MIB         # an S3's figures (its mpconfigboard.h)
+
+
+@pytest.fixture
+def s3_heap(heap):
+    """The fake 8 MiB PSRAM with an S3's reserve and a window whose blocks
+    start at 256 KiB (moy_pages.h's MOY_PAGES_MIN)."""
+    mm.heap_reserve(KEEP, LENT)
+    mm.fake_pages(256 * KIB)
+    yield
+    while mm.heap_lent():
+        mm.heap_lend(-1)
+
+
+def _fill(n):
+    """PSRAM taken down by `n` bytes in one KERNEL block, given back by the
+    caller."""
+    return mm.take(mm.kind_row(mm.KERNEL), n)
+
+
+def test_an_area_is_a_block_of_the_heap_row_and_a_give_frees_it(s3_heap):
+    first = mm.heap_area(64 * KIB)
+    assert first and mm.held(mm.HEAP) == 64 * KIB
+    area, got = mm.heap_grow(20 * KIB, 512 * KIB)
+    assert area and got == 512 * KIB
+    assert mm.held(mm.HEAP) == 576 * KIB
+    assert mm.fake_read()[4] == 1, "the grown area is pages, the first one block"
+    assert mm.give(area) == mm.OK and mm.give(first) == mm.OK
+    assert mm.held(mm.HEAP) == 0
+
+
+def test_a_growth_needs_pages_not_one_contiguous_block(s3_heap):
+    """PSRAM in pieces: no block holds the step, but its pages add up."""
+    mm.fake_largest(128 * KIB)
+    area, got = mm.heap_grow(300 * KIB, 512 * KIB)
+    assert area and got == 512 * KIB
+    mm.give(area)
+
+
+def test_without_the_pages_a_growth_takes_the_largest_block_never_less_than_needed(s3_heap):
+    mm.fake_pages(0)
+    mm.fake_largest(200 * KIB)
+    area, got = mm.heap_grow(150 * KIB, 512 * KIB)
+    assert area and got == 200 * KIB, "as much of the step as one block holds"
+    mm.give(area)
+    refused = mm.stats()[7]
+    assert mm.heap_grow(250 * KIB, 512 * KIB) == (None, 0), "never an area too small"
+    assert mm.stats()[7] == refused + 1
+    assert "growth of 256000 bytes" in mm.why()
+    assert "free what the console holds" in mm.why()
+
+
+def test_a_growth_leaves_the_desk_reserve_and_the_lent_one_while_a_run_is_lent_it(s3_heap):
+    """The reserve is the desk's figure, and the lent figure while a run holds
+    the loan: a growth that would cut into it is refused whole, never cut
+    down below what was needed."""
+    free = 8 * MIB - mm.fake_read()[0]
+    hog = _fill(free - KEEP - 200 * KIB)          # 200 KiB of room past the desk's reserve
+    assert mm.heap_room() == 200 * KIB
+    area, got = mm.heap_grow(150 * KIB, 512 * KIB)
+    assert area and got == 200 * KIB, "the step cut to the room, at least what was needed"
+    mm.give(area)
+    assert mm.heap_grow(300 * KIB, 512 * KIB) == (None, 0)
+    why = mm.why()
+    assert "past the reserve" in why and "%d stay the C side's" % KEEP in why
+    mm.heap_lend(1)
+    assert mm.heap_lent()
+    assert mm.heap_room() == 200 * KIB + KEEP - LENT
+    area, got = mm.heap_grow(300 * KIB, 512 * KIB)
+    assert area and got == 512 * KIB
+    mm.give(area)
+    mm.heap_lend(-1)
+    assert not mm.heap_lent()
+    assert mm.heap_grow(300 * KIB, 512 * KIB) == (None, 0)
+    mm.give(hog)
+
+
+def test_a_board_with_no_reserve_grows_to_its_last_bytes(heap):
+    """The P4s keep no desk reserve (their mpconfigboard.h define neither
+    figure): the room is what PSRAM has."""
+    free = 8 * MIB - mm.fake_read()[0]
+    hog = _fill(free - 300 * KIB)
+    assert mm.heap_room() == 300 * KIB
+    area, got = mm.heap_grow(100 * KIB, 2 * MIB)
+    assert area and got == 300 * KIB
+    mm.give(area)
+    mm.give(hog)
+
+
+def test_the_room_is_a_query_that_never_reaches_the_heap(s3_heap):
+    before = mm.fake_read()[1:3]
+    mm.fake_largest(64 * KIB)
+    assert mm.heap_room() == 64 * KIB
+    assert mm.fake_read()[1:3] == before
+
+
+def test_a_cut_area_keeps_its_place_and_its_row_bytes_true(s3_heap):
+    """The lent areas' tail cut (tools/patch_gc_shrink_tail.py) goes through
+    moy_mem_resize: in place, the HEAP row's bytes follow it."""
+    area, got = mm.heap_grow(20 * KIB, 512 * KIB)
+    used = mm.fake_read()[0]
+    assert mm.resize(area, 96 * KIB) == area
+    assert mm.held(mm.HEAP) == 96 * KIB
+    assert mm.fake_read()[0] == used - (512 - 96) * KIB
+    assert mm.resize(area, 128 * KIB) is None, "a heap block does not grow where it stands"
+    assert "cannot hold" in mm.why() and mm.held(mm.HEAP) == 96 * KIB
+    assert mm.resize(0x12345640, 4 * KIB) is None and "never booked" in mm.why()
+    mm.give(area)
+    assert mm.held(mm.HEAP) == 0

@@ -101,7 +101,7 @@ outside any ledger: section 3.)
 | boards | PSRAM | the ledger there |
 |---|---|---|
 | `tdeck`, `guition_s3`, `cores3` | 8 MB shared by the heap and the C side; the VM stop exists | the whole design |
-| `p4`, `guition_p4`, `elecrow_p4` | 32 MB; no reserve today (each `build.sh` declines it); no VM stop | the whole design; the desk's figure is the owner's to set (section 4.2), never the PROCS cap |
+| `p4`, `guition_p4`, `elecrow_p4` | 32 MB; no VM stop | the whole design; no desk reserve (section 4.2), so a growth's room is what PSRAM has until a run reserves |
 | `xiao_zero` | 8 MB; headless, no shares line, no WM | rows counted, no caches, no reserve rule |
 | `c3_zero` | none: one internal heap | an ABSENCE: no table (`moy_kmem.h`), no caches; a take and a give pass to the heap uncounted. Its mechanism stays `zero_host.LASTING` and `tests/test_zero_heap.py`; an ESP-IDF block that splits its heap is no ledger's |
 | host, browser | none | the same C over fake heap ops; a test stands in for a board's line and its heap, as `moy_share_use` and `tests/test_moy_pages.py` do |
@@ -137,7 +137,7 @@ uint32_t moy_mem_row(uint8_t kind, const char *tag);              // an owner; 0
 uint32_t moy_mem_kind_row(uint8_t kind);                          // the kind's standing row
 int moy_mem_end(uint32_t row);                                    // refused while it holds bytes
 void *moy_mem_take(uint32_t row, size_t n, size_t align, unsigned kmem_flags);
-void *moy_mem_resize(void *p, size_t n);                          // in place or moved
+void *moy_mem_resize(void *p, size_t n);                          // in place, or NULL
 int moy_mem_give(void *p);                                        // its row from the table
 int moy_mem_charge(uint32_t row, size_t n);                       // bytes beyond its blocks
 void moy_mem_uncharge(uint32_t row, size_t n);
@@ -149,7 +149,7 @@ void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,
 void moy_mem_hold(void *cache);                                   // a held cache is never dropped
 void moy_mem_unhold(void *cache);
 int moy_mem_need(uint32_t row, size_t total, size_t block);       // the reservation (2.6)
-int moy_mem_heap_grow(size_t needed);                             // the gc's growth (4.2)
+void *moy_mem_heap_grow(size_t needed, size_t want, size_t *got); // the gc's growth (4.2)
 const char *moy_mem_why(void);  // the last refusal, with its fix
 void moy_mem_stats(moy_mem_stats_t *out);
 ```
@@ -172,17 +172,22 @@ declared memory, a Lua service's chunk) posts its shortfall to the VM's task
 answer: the drops, then its own retry once. With no VM's task to serve it,
 the take is refused with its reason.
 
-**The heap.** The gc patch (`+tools/patch_gc_ledger.py`, replacing
-`moybyte_patch_gc_split_reserve`) keeps `gc_get_max_new_split` a pure query
-(the smaller of the largest free block and free less the reserve), since
-`gc_info` and `gc.mem_free()` call it under the gc mutex. The drops happen in
-`gc_try_add_heap`, which runs after `GC_EXIT`: on the VM's task it calls
-`moy_mem_heap_grow(needed)`, and a growth smaller than `needed` is refused
-instead of adding an area that cannot hold the request. An area is a HEAP
-row's block, taken and given through `MP_PLAT_ALLOC_HEAP` and its free; the
-lent areas' tail cut (`moybyte_patch_gc_shrink_tail`) goes through
-`moy_mem_resize`. The VM's restart takes its first area the same way, so it
-can drop the pool before `moy_kernel_recovery(MOY_WHY_HEAP)`.
+**The heap.** The gc patch (`tools/patch_gc_ledger.py`, which replaces
+`moybyte_patch_gc_split_reserve` on every board with PSRAM) keeps
+`gc_get_max_new_split` a pure query (`moy_mem_heap_room`: the smaller of the
+largest free block and free less the reserve), since `gc_info` and
+`gc.mem_free()` call it under the gc mutex. The growth happens in
+`gc_try_add_heap`, which runs after `GC_EXIT`: it calls
+`moy_mem_heap_grow(needed, step, &got)`, which takes as much of the growth
+step as the reserve leaves, as pages (section 9), then one block of PSRAM's
+largest, then `needed` alone, and refuses a growth that cannot have `needed`
+instead of adding an area that cannot hold the request. Phase 4's drops join
+it there, on the VM's task. An area is a HEAP row's block, taken and given
+through `MP_PLAT_ALLOC_HEAP` and its free; the lent areas' tail cut
+(`moybyte_patch_gc_shrink_tail`) goes through `moy_mem_resize`, which cuts
+pages where they stand (`moy_pages_cut`) and trims a heap block in place. The
+VM's restart takes its first area the same way, so it can drop the pool
+before `moy_kernel_recovery(MOY_WHY_HEAP)`.
 
 **The reserve.** It is the board's desk figure (`MOYBYTE_GC_SPLIT_KEEP`)
 while no run holds a reservation, and `MOYBYTE_GC_SPLIT_LENT` plus what the
@@ -193,9 +198,11 @@ arithmetic that counts a Python world living in the VM heap
 (`runtime/run/player_fit.py`), so it would count that twice; on a P4 at an
 empty desk it is the whole PROCS cap; and on an S3 desk it is larger than
 today's reserve, tightening the heap exactly where the failures were.
-**The owner's configuration decision:** each board's two figures, and on the
-P4s whether the desk keeps any reserve at all (today none, so the P4s'
-reserve would be their runs' reservations alone).
+Each board's two figures are its `mpconfigboard.h`'s, which the kernel
+hands the ledger at boot (`moy_mem_heap_reserve`); the P4s keep no desk
+reserve (decided 2026-12-13), so their reserve is their runs' reservations
+alone. Until phase 5's reservations a run lends the reserve whole
+(`moy_mem_heap_lend`, THE LOAN), which takes it to the lent figure.
 
 ### 4.3 The Python face
 
@@ -253,7 +260,7 @@ in `moy_mem.h`.
   drop); `MOY_ORIGIN_HEAP` and the stats' `heap_rows` and `heap_bytes` go
   with the gc-heap fallback (phase 3). `pool_bytes` stays: it is the pool's
   bound, which the glass keeps.
-- THE LOAN: `g_loans`, `reserve_loan` and `moybyte_gc_split_reserve`.
+- THE LOAN: `reserve_loan` and the ledger's `moy_mem_heap_lend` (phase 5).
 
 ## 5. How each holder moves
 

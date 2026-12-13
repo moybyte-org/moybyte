@@ -699,6 +699,26 @@ def test_the_gc_split_reserve_call_and_the_board_define_agree():
             "MOYBYTE_GC_SPLIT_RESERVE = %r" % (build, called, defined))
 
 
+def test_the_gc_ledger_and_the_split_reserve_are_one_or_the_other_and_the_cut_rides_the_ledger():
+    """A board's gc heap is held to a reserve by the PSRAM ledger
+    (tools/patch_gc_ledger.py) or by the split-reserve patch, never both:
+    their hunks are one function's. The lent areas' tail cut goes through the
+    ledger (moy_mem_resize), so it is taken only over it. A reserve figure
+    (MOYBYTE_GC_SPLIT_KEEP and its lent MOYBYTE_GC_SPLIT_LENT, which the
+    kernel hands the ledger at boot) is the ledger's, defined in pairs."""
+    for build in _esp32_builds():
+        ledger = _opts_in(build, "moybyte_patch_gc_ledger")
+        split = _opts_in(build, "moybyte_patch_gc_split_reserve")
+        assert not (ledger and split), "%s: takes both gc reserve patches" % build
+        if _opts_in(build, "moybyte_patch_gc_shrink_tail"):
+            assert ledger, "%s: cuts an area's tail without the ledger" % build
+        hdr = (board_config.sdkconfig_path(build.parent).parent
+               / "mpconfigboard.h").read_text(encoding="utf-8")
+        keep, lent = "MOYBYTE_GC_SPLIT_KEEP" in hdr, "MOYBYTE_GC_SPLIT_LENT" in hdr
+        assert keep == lent, "%s: defines one reserve figure of the two" % build
+        assert not keep or ledger, "%s: a reserve figure no ledger reads" % build
+
+
 def test_the_improv_call_and_the_board_define_agree():
     """Improv's frames leave the console only where the patch routes them AND
     the board defines MOY_IMPROV (native/moy_kernel/moy_improv.h): a call

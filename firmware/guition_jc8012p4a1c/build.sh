@@ -166,9 +166,12 @@ moybyte_patch_gc_grow_step
 #    at boot and keeps it; cut, the area's next request grows a fresh one of
 #    up to the step, which its survivors then pin: more held, in more areas,
 #    than the uncut heap (2026-12-12; the commit has the readings).
-# DECLINED moybyte_patch_gc_split_reserve -- the split-heap growth cap (#66).
-# MOYBYTE_GC_SPLIT_RESERVE is set by the two S3 boards' mpconfigboard.h alone,
-# so a call here reserves 0. Whether a P4 wants a reserve is unmeasured (#58).
+# The gc heap's areas are the PSRAM ledger's (native/moy_kernel/memory_budget.md
+# section 4.2): pages where they can be. This board defines no reserve
+# (mpconfigboard.h): a P4 keeps none at the desk (2026-12-13).
+moybyte_patch_gc_ledger
+# DECLINED moybyte_patch_gc_split_reserve -- the reserve for a board without
+#    PSRAM; the PSRAM ledger holds this one's heap (moybyte_patch_gc_ledger).
 
 # DECLINED moybyte_patch_mdns_psram -- measured on the two S3s, whose internal
 # SRAM is the squeeze (#246); this board's mDNS keeps the component's statics.

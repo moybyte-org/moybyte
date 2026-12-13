@@ -29,6 +29,19 @@
 // passed to moy_mem_each runs under it and must neither allocate nor lock.
 // Nothing here runs from an ISR or a timer callback.
 //
+// THE HEAP. The gc heap's areas are blocks of the HEAP row, taken as pages
+// (native/moy_pages/moy_pages.h) where the board has a window, so a growth
+// needs free 64 KB-aligned runs, not one contiguous block. MicroPython takes
+// its first area through MP_PLAT_ALLOC_HEAP (moy_mem_heap_area), grows in
+// gc_try_add_heap after GC_EXIT (moy_mem_heap_grow), cuts a lent area's
+// free tail (moy_mem_resize) and frees an area through MP_PLAT_FREE_HEAP
+// (moy_mem_give): tools/patch_gc_ledger.py and tools/patch_gc_shrink_tail.py.
+// A growth leaves the C side the RESERVE: the board's desk figure (`keep`,
+// MOYBYTE_GC_SPLIT_KEEP), or its `lent` figure (MOYBYTE_GC_SPLIT_LENT) while a
+// run is lent it (moy_mem_heap_lend). A growth that would leave less, or
+// that PSRAM cannot give `needed` bytes of, is refused whole: never an area
+// too small to hold the request that grew it.
+//
 // A refusal sets the ledger's last reason (moy_mem_why): the row, the bytes,
 // what stood in the way and the fix.
 
@@ -68,15 +81,19 @@ enum {
 #define MOY_MEM_BLOCK_MAX ((1u << 25) - 1u)   // the most bytes one block may hold
 
 // The heap the ledger books against: the board's (moy_kmem.c) or a host's
-// stand-in. `alloc` places a block as moy_kalloc's flags name (moy_kmem.h),
-// aligned to `align` (0: the heap's own); `free_total` and `largest` read
-// PSRAM (NULL: unknown); `internal` says a block is internal SRAM.
+// stand-in. `alloc` places a block as moy_kalloc's flags name (moy_kmem.h,
+// MOY_KMEM_PAGES included), aligned to `align` (0: the heap's own);
+// `free_total` and `largest` read PSRAM (NULL: unknown); `internal` says a
+// block is internal SRAM; `resize` makes a block hold `n` bytes where it
+// stands and returns it, or NULL with the block as it was (NULL: nothing is
+// resized).
 typedef struct {
     void *(*alloc)(size_t n, size_t align, unsigned kmem_flags);
     void (*free)(void *p);
     size_t (*free_total)(void);
     size_t (*largest)(void);
     bool (*internal)(const void *p);
+    void *(*resize)(void *p, size_t n);
 } moy_mem_ops_t;
 
 typedef struct {
@@ -110,6 +127,26 @@ void *moy_mem_take(uint32_t row, size_t n, size_t align, unsigned kmem_flags);
 int moy_mem_give(void *p);                              // OK, or STALE: not freed
 int moy_mem_charge(uint32_t row, size_t n);             // OK, FIT or STALE
 void moy_mem_uncharge(uint32_t row, size_t n);
+
+// The block at `p` holding `n` bytes where it stands, its row's bytes moved
+// with it: `p`, or NULL (the block as it was, the reason in moy_mem_why).
+void *moy_mem_resize(void *p, size_t n);
+
+// THE HEAP's calls. The reserve's two figures, from the board at boot (both
+// 0 until then: no reserve); a run lent the reserve (+1) or giving it back
+// (-1); whether one is lent now.
+void moy_mem_heap_reserve(size_t keep, size_t lent);
+void moy_mem_heap_lend(int delta);
+bool moy_mem_heap_lent(void);
+// The bytes one growth could take now: PSRAM's free bytes less the reserve,
+// at most its largest block. A pure query, for gc_info under the gc's mutex.
+size_t moy_mem_heap_room(void);
+// The VM's first area: a HEAP block of exactly `n` bytes, or NULL.
+void *moy_mem_heap_area(size_t n);
+// A grown area of at least `needed` and at most `want` bytes, its size in
+// *got: as much of `want` as the reserve and PSRAM allow, as pages where
+// the board has them. NULL where not even `needed` can be had.
+void *moy_mem_heap_grow(size_t needed, size_t want, size_t *got);
 
 // A block another allocator of the ledger made (moy_kalloc, moy_pages)
 // booked to `row`, and taken off the table again (its row, 0 for none).

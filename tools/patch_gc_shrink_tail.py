@@ -21,9 +21,9 @@ byte past the new end holds only free blocks, which is what the gap byte
 after the allocation table must be.
 
 THE LENT AREAS (a second layer, its own marker, applied over the first):
-only an area grown while the port lends the heap its PSRAM reserve
-(`moybyte_gc_lent`: a compiled cart's run, native/moy_wasm/modmoy_wasm.c's
-THE LOAN) is cut. Cut at the desk, the boot's areas lost the free tails the
+only an area grown while a run is lent the heap's PSRAM reserve
+(`moybyte_gc_lent`, the ledger's `moy_mem_heap_lent`: a compiled cart's run,
+native/moy_wasm/modmoy_wasm.c's THE LOAN) is cut. Cut at the desk, the boot's areas lost the free tails the
 next 9-32 KB requests were served from, and each such request grew a fresh
 512 KB area that a few survivors pinned (the CoreS3, 2026-12-12: cut to
 1,143,144 B in 6 areas at boot, a seventh area of 75 KB holding 32 B after a
@@ -33,11 +33,14 @@ what the run's end gives back. The areas so grown are kept in a table of
 MOYBYTE_GC_LENT_MAX, each forgotten as the sweep frees it; one past the
 table's room is not cut.
 
-The esp32 port's `moybyte_gc_shrink_area` is `heap_caps_realloc` to the
-smaller size: TLSF trims a block in place when it shrinks
-(`tlsf_realloc`'s `block_trim_used`), and the port refuses the cut where the
-heap moves every reallocated block (comprehensive poisoning). A port without
-the function never defines MOYBYTE_GC_SHRINK_MIN, and the sweep is stock.
+The esp32 port's `moybyte_gc_shrink_area` is the PSRAM ledger's
+`moy_mem_resize` (native/moy_kernel/moy_mem.h, THE HEAP: every area is a
+block of its HEAP row, `tools/patch_gc_ledger.py`), which cuts an area of
+pages where it stands and trims a heap block in place (`tlsf_realloc`'s
+`block_trim_used`), refusing where the heap moves every reallocated block
+(comprehensive poisoning); the row's bytes follow the cut. So a board takes
+this patch over the ledger's, and a board without the ledger never defines
+MOYBYTE_GC_SHRINK_MIN, and its sweep is stock.
 
 Applied by `moybyte_patch_gc_shrink_tail` in tools/esp32_build_lib.sh, to
 `py/gc.c` and `ports/esp32/gccollect.c`. All-or-nothing: every hunk must
@@ -86,22 +89,13 @@ static void moybyte_gc_shrink_tail(mp_state_mem_area_t *area) {
 
 _PORT = """\
 #if MICROPY_GC_SPLIT_HEAP_AUTO && defined(MOYBYTE_GC_SHRINK_MIN)
-// %s (tools/patch_gc_shrink_tail.py): the area's block
-// ends at area + bytes and keeps its address. TLSF trims a shrinking block
-// in place; comprehensive poisoning reallocates by copying, so there the
-// area keeps its bytes.
-#include <assert.h>
-#include "esp_heap_caps.h"
+// %s (tools/patch_gc_shrink_tail.py): the area, a block of the
+// PSRAM ledger's HEAP row, ends at area + bytes and keeps its address
+// (moy_mem_resize: pages cut where they stand, a heap block trimmed in place,
+// refused where the heap would move it), and the row's bytes follow it.
+void *moy_mem_resize(void *p, size_t n);
 bool moybyte_gc_shrink_area(void *area, size_t bytes) {
-    #if CONFIG_HEAP_POISONING_COMPREHENSIVE
-    (void)area;
-    (void)bytes;
-    return false;
-    #else
-    void *kept = heap_caps_realloc(area, bytes, MALLOC_CAP_8BIT);
-    assert(kept == area);
-    return kept == area;
-    #endif
+    return moy_mem_resize(area, bytes) == area;
 }
 #endif
 
@@ -177,15 +171,11 @@ static bool moybyte_gc_lent_had(void *area) {
 
 _LENT_PORT = """\
 #if MICROPY_GC_SPLIT_HEAP_AUTO && defined(MOYBYTE_GC_SHRINK_MIN)
-// %s (tools/patch_gc_shrink_tail.py): whether the reserve
-// is lent now (a board's MOYBYTE_GC_SPLIT_LENT); never on a board that keeps
-// it fixed.
+// %s (tools/patch_gc_shrink_tail.py): whether a run is lent
+// the reserve now (the PSRAM ledger's moy_mem_heap_lent).
+bool moy_mem_heap_lent(void);
 bool moybyte_gc_lent(void) {
-    #if defined(MOYBYTE_GC_SPLIT_LENT) && defined(MOYBYTE_GC_SPLIT_KEEP)
-    return MOYBYTE_GC_SPLIT_RESERVE < MOYBYTE_GC_SPLIT_KEEP;
-    #else
-    return false;
-    #endif
+    return moy_mem_heap_lent();
 }
 #endif
 

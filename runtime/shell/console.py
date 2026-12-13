@@ -2022,7 +2022,7 @@ class Workstation:
         what the WM keeps as caches in PSRAM (the fit check's release: the
         home's retained frame, a dialog's held pages), one at a time, and
         `fn` runs again, so the heap grows into the room they leave above
-        the C side's reserve (`MOYBYTE_GC_SPLIT_RESERVE`). The frame does
+        the C side's reserve (native/moy_kernel/moy_mem.h, THE HEAP). The frame does
         the same for an error it sees (`desktop_spine.console_frame`); this
         is for work whose own handler would turn the error into a verdict,
         such as a save, or that would be lost with it, such as a deferred

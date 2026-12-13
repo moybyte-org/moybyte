@@ -53,19 +53,16 @@
 // The biggest corpus cart's VM peaks near 1.8MB live and the pool that serves
 // it holds up to half that again at its parse-time peak; a card with two
 // dozen carts grows the launcher's heap 1.5MB at boot. 3MB keeps the biggest
-// cart loadable behind that. See tools/esp32_build_lib.sh.
+// cart loadable behind that. See tools/patch_gc_ledger.py.
 #define MOYBYTE_GC_SPLIT_KEEP               (3072 * 1024)
 // While a compiled cart's run holds its blocks the reserve is lent down to
 // this: the run took its share at its start, and the console's own Python
 // (the pause card, a notice) still grows beside it. What a run makes after
 // its start (its frame scratch, the music's blocks) fits in what stays.
-// The reserve is a variable for it (native/moy_wasm/modmoy_wasm.c, THE LOAN).
+// The PSRAM ledger holds the heap to the one or the other
+// (native/moy_kernel/moy_mem.h, THE HEAP; the loan is
+// native/moy_wasm/modmoy_wasm.c's THE LOAN).
 #define MOYBYTE_GC_SPLIT_LENT               (1024 * 1024)
-#ifndef __ASSEMBLER__
-#include <stddef.h>
-extern size_t moybyte_gc_split_reserve;
-#endif
-#define MOYBYTE_GC_SPLIT_RESERVE            (moybyte_gc_split_reserve)
 
 // One growth of the Python heap adds at most this much (tools/patch_gc_grow_step.py):
 // the stock step is the whole heap, so a 20-32 KB request a collect could not

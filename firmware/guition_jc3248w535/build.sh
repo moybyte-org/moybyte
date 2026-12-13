@@ -87,7 +87,11 @@ moybyte_patch_map_load
 # `__thread` variable. Measured on the P4s (RISC-V), where the TLS slot's
 # lookup was ~5% of an Editor frame; on this Xtensa board it is unmeasured,
 # and a board takes it when a profile here shows the same path.
-moybyte_patch_gc_split_reserve
+# The gc heap's areas are the PSRAM ledger's (native/moy_kernel/memory_budget.md
+# section 4.2): pages where they can be, the reserve kept for the C side.
+moybyte_patch_gc_ledger
+# DECLINED moybyte_patch_gc_split_reserve -- the reserve for a board without
+#    PSRAM; the PSRAM ledger holds this one's heap (moybyte_patch_gc_ledger).
 moybyte_patch_gc_grow_step
 # A grown area gives its free tail back at a sweep, past
 # MOYBYTE_GC_SHRINK_MIN (mpconfigboard.h, #112).

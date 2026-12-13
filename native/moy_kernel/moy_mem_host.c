@@ -42,7 +42,7 @@ static bool never_internal(const void *p) {
     return false;
 }
 
-static const moy_mem_ops_t LIBC = { libc_alloc, libc_free, NULL, NULL, never_internal };
+static const moy_mem_ops_t LIBC = { libc_alloc, libc_free, NULL, NULL, never_internal, NULL };
 
 const moy_mem_ops_t *moy_mem_platform(uint32_t *entries) {
     *entries = HOST_ENTRIES;
@@ -50,16 +50,19 @@ const moy_mem_ops_t *moy_mem_platform(uint32_t *entries) {
 }
 
 // THE FAKE HEAP: `size` bytes, whose largest free block is what the test
-// set (moy_mem_host_fake_largest) or else all that is free. A call into it
-// under the ledger's lock is counted (moy_mem_host_fake_read).
+// set (moy_mem_host_fake_largest) or else all that is free. A MOY_KMEM_PAGES
+// take of the window's smallest block or more (moy_mem_host_fake_pages; 0:
+// no window) needs only that many bytes free. A block shrinks where it
+// stands and never grows. A call into it under the ledger's lock is counted
+// (moy_mem_host_fake_read).
 typedef union {
     size_t n;
     long double align;          // what follows the header is aligned as malloc's
 } fake_hdr_t;
 
 static struct {
-    size_t size, used, largest;
-    uint32_t allocs, frees, locked;
+    size_t size, used, largest, pages_from;
+    uint32_t allocs, frees, locked, pages;
 } F;
 
 static size_t fake_free(void) {
@@ -74,7 +77,8 @@ static size_t fake_largest(void) {
 static void *fake_alloc(size_t n, size_t align, unsigned flags) {
     (void)align;
     F.locked += moy_mem_host_locked() ? 1u : 0u;
-    if (n > fake_largest()) {
+    bool pages = (flags & MOY_KMEM_PAGES) && F.pages_from != 0u && n >= F.pages_from;
+    if (n > (pages ? fake_free() : fake_largest())) {
         return NULL;
     }
     fake_hdr_t *h = libc_alloc(sizeof(fake_hdr_t) + n, 0u, flags);
@@ -84,6 +88,7 @@ static void *fake_alloc(size_t n, size_t align, unsigned flags) {
     h->n = n;
     F.used += n;
     F.allocs++;
+    F.pages += pages ? 1u : 0u;
     return h + 1;
 }
 
@@ -95,8 +100,19 @@ static void fake_release(void *p) {
     free(h);
 }
 
+static void *fake_resize(void *p, size_t n) {
+    F.locked += moy_mem_host_locked() ? 1u : 0u;
+    fake_hdr_t *h = (fake_hdr_t *)p - 1;
+    if (n > h->n) {
+        return NULL;
+    }
+    F.used -= h->n - n;
+    h->n = n;
+    return p;
+}
+
 static const moy_mem_ops_t FAKE = { fake_alloc, fake_release, fake_free, fake_largest,
-                                    never_internal };
+                                    never_internal, fake_resize };
 
 // The ledger made again over a fake heap of `size` bytes and a table of
 // `entries`; 0 bytes: over the C library again, as the host runs.
@@ -113,12 +129,17 @@ void moy_mem_host_fake_largest(uint32_t largest) {
     F.largest = largest;
 }
 
-// [used, allocs, frees, calls under the lock]
-void moy_mem_host_fake_read(uint32_t out[4]) {
+void moy_mem_host_fake_pages(uint32_t from) {
+    F.pages_from = from;
+}
+
+// [used, allocs, frees, calls under the lock, blocks made as pages]
+void moy_mem_host_fake_read(uint32_t out[5]) {
     out[0] = (uint32_t)F.used;
     out[1] = F.allocs;
     out[2] = F.frees;
     out[3] = F.locked;
+    out[4] = F.pages;
 }
 
 #endif

@@ -7,9 +7,11 @@ library (runtime/host/host_native.py), over the C library's heap.
 Host only, for the tests: `fake(size, entries)` makes the ledger again over
 a fake PSRAM heap of `size` bytes (0: the C library's again, as the host
 runs), `fake_largest(n)` caps that heap's largest free block, `fake_read()`
-is (used, allocs, frees, calls made under the ledger's lock); `row`, `end`,
-`take`, `give`, `charge`, `uncharge`, `book`, `unbook`, `move` and
-`row_bytes` are the C face's calls, an address an int."""
+is (used, allocs, frees, calls made under the ledger's lock, blocks made as
+pages), `fake_pages(n)` gives that heap a window whose blocks start at `n`
+bytes; `row`, `end`, `take`, `give`, `charge`, `uncharge`, `book`, `unbook`,
+`move`, `resize`, `row_bytes` and THE HEAP's `heap_*` are the C face's calls,
+an address an int."""
 
 import ctypes
 import os
@@ -28,7 +30,8 @@ _I = ctypes.c_int
 _HAND = (
     ("moy_mem_host_fake", [_U32, _U32], None),
     ("moy_mem_host_fake_largest", [_U32], None),
-    ("moy_mem_host_fake_read", [ctypes.POINTER(_U32 * 4)], None),
+    ("moy_mem_host_fake_pages", [_U32], None),
+    ("moy_mem_host_fake_read", [ctypes.POINTER(_U32 * 5)], None),
     ("moy_mem_row", [_U8, ctypes.c_char_p], _U32),
     ("moy_mem_kind_row", [_U8], _U32),
     ("moy_mem_end", [_U32], _I),
@@ -41,6 +44,13 @@ _HAND = (
     ("moy_mem_move", [_P, _U32], _I),
     ("moy_mem_row_bytes", [_U32], _U32),
     ("moy_mem_dropped", [_Z], None),
+    ("moy_mem_resize", [_P, _Z], _P),
+    ("moy_mem_heap_reserve", [_Z, _Z], None),
+    ("moy_mem_heap_lend", [_I], None),
+    ("moy_mem_heap_lent", [], ctypes.c_bool),
+    ("moy_mem_heap_room", [], _Z),
+    ("moy_mem_heap_area", [_Z], _P),
+    ("moy_mem_heap_grow", [_Z, _Z, ctypes.POINTER(_Z)], _P),
 )
 
 
@@ -56,8 +66,12 @@ def fake_largest(n):
     _hand().moy_mem_host_fake_largest(int(n))
 
 
+def fake_pages(from_bytes):
+    _hand().moy_mem_host_fake_pages(int(from_bytes))
+
+
 def fake_read():
-    out = (_U32 * 4)()
+    out = (_U32 * 5)()
     _hand().moy_mem_host_fake_read(ctypes.byref(out))
     return tuple(out)
 
@@ -108,3 +122,34 @@ def row_bytes(r):
 
 def dropped(n):
     _hand().moy_mem_dropped(int(n))
+
+
+def resize(p, n):
+    return _hand().moy_mem_resize(p, int(n))
+
+
+def heap_reserve(keep, lent):
+    _hand().moy_mem_heap_reserve(int(keep), int(lent))
+
+
+def heap_lend(delta):
+    _hand().moy_mem_heap_lend(int(delta))
+
+
+def heap_lent():
+    return _hand().moy_mem_heap_lent()
+
+
+def heap_room():
+    return _hand().moy_mem_heap_room()
+
+
+def heap_area(n):
+    return _hand().moy_mem_heap_area(int(n))
+
+
+def heap_grow(needed, want):
+    """(area, its bytes); (None, 0) where refused."""
+    got = _Z(0)
+    p = _hand().moy_mem_heap_grow(int(needed), int(want), ctypes.byref(got))
+    return p, got.value

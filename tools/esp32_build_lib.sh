@@ -702,7 +702,9 @@ moybyte_patch_gc_grow_step() {
 # it (#112). tools/patch_gc_shrink_tail.py cuts, at each sweep, an area grown
 # while the board's reserve was lent (a compiled cart's run) whose blocks past
 # its last used one add up to MOYBYTE_GC_SHRINK_MIN (mpconfigboard.h) or more,
-# its block kept in place; a board that defines nothing keeps the stock sweep.
+# its block kept in place by the PSRAM ledger (moy_mem_resize), so a board
+# takes it over moybyte_patch_gc_ledger; a board that defines nothing keeps
+# the stock sweep.
 moybyte_patch_gc_shrink_tail() {
   [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_shrink_tail.py" "${MPY_DIR}" || exit 1
@@ -729,7 +731,21 @@ moybyte_patch_gc_stack_psram() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_stack_psram.py" "${MPY_DIR}" || exit 1
 }
 
-# Split-heap growth reserve. MicroPython's esp32 port grows the Python heap
+# The gc heap's areas are the PSRAM ledger's (native/moy_kernel/memory_budget.md
+# section 4.2): each one a block of its HEAP row, taken as PSRAM pages where
+# the board has a window, a growth leaving the C side the board's reserve
+# (MOYBYTE_GC_SPLIT_KEEP at the desk, MOYBYTE_GC_SPLIT_LENT while a run is lent
+# it; neither defined: none) and refused whole rather than made too small.
+# tools/patch_gc_ledger.py is the patch; all-or-nothing, idempotent. Every
+# board with PSRAM takes it in place of moybyte_patch_gc_split_reserve, before
+# moybyte_patch_gc_grow_step and moybyte_patch_gc_shrink_tail.
+moybyte_patch_gc_ledger() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_ledger.py" "${MPY_DIR}" || exit 1
+}
+
+# Split-heap growth reserve, on a board without PSRAM (the PSRAM boards take
+# moybyte_patch_gc_ledger). MicroPython's esp32 port grows the Python heap
 # on demand by DOUBLING it, from the same ESP heap the Lua VM, the panel DMA
 # and the layer pool allocate from, and gives an area back only when a sweep
 # finds it wholly empty. On an 8MB
