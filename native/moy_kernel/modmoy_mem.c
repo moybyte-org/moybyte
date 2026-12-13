@@ -67,10 +67,7 @@ static buf_obj_t *live(mp_obj_t self_in) {
     return b;
 }
 
-static void *take_buf(size_t whole) {
-    return moy_mem_take(moy_mem_kind_row(MOY_MEM_BUFS), whole, BUF_LINE,
-                        MOY_KMEM_PSRAM | MOY_KMEM_SPILL | MOY_KMEM_ZERO);
-}
+#define BUF_FLAGS (MOY_KMEM_PSRAM | MOY_KMEM_SPILL | MOY_KMEM_ZERO)
 
 static mp_obj_t mem_buf(mp_obj_t n_in) {
     mp_int_t n = mp_obj_get_int(n_in);
@@ -83,10 +80,11 @@ static mp_obj_t mem_buf(mp_obj_t n_in) {
     buf_obj_t *b = mp_obj_malloc_with_finaliser(buf_obj_t, &buf_type);
     b->p = NULL;
     b->n = 0;
-    void *p = take_buf(whole);
+    uint32_t row = moy_mem_kind_row(MOY_MEM_BUFS);
+    void *p = moy_mem_try(row, whole, BUF_LINE, BUF_FLAGS);
     if (p == NULL) {
         gc_collect();           // the Bufs nothing references give theirs back
-        p = take_buf(whole);
+        p = moy_mem_take(row, whole, BUF_LINE, BUF_FLAGS);
     }
     if (p == NULL) {
         mp_raise_msg_varg(&mp_type_MemoryError, MP_ERROR_TEXT("moy_mem.buf(%d): %s"),

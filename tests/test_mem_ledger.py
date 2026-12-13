@@ -396,6 +396,23 @@ def test_a_buffer_nothing_references_gives_its_block_back(heap):
     assert mm.held(mm.BUFS) == held and len(copy) == 100
 
 
+def test_a_take_a_collect_can_answer_counts_no_refusal(heap):
+    import gc
+
+    class Cycle:                                # a Buf only the collector frees
+        pass
+    mm.fake(1200 * 1024, 512)
+    refused = mm.stats()[7]
+    c = Cycle()
+    c.me, c.buf = c, mm.buf(700 * 1024)
+    del c
+    assert mm.fake_read()[0] >= 700 * 1024, "the cycle holds its block until a collect"
+    v = mm.buf(700 * 1024)                      # past the free room until the collect
+    assert len(v) == 700 * 1024 and mm.stats()[7] == refused
+    mm.free(v)
+    gc.collect()
+
+
 def test_free_refuses_anything_but_a_buf(heap):
     with pytest.raises(TypeError):
         mm.free(bytearray(10))

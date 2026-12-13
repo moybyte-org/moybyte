@@ -128,6 +128,9 @@ uint32_t moy_mem_row(uint8_t kind, const char *tag);    // a row's handle, 0 ref
 uint32_t moy_mem_kind_row(uint8_t kind);                // the kind's standing row
 int moy_mem_end(uint32_t row);                          // OK, STALE, or HELD
 void *moy_mem_take(uint32_t row, size_t n, size_t align, unsigned kmem_flags);
+// A take that counts no refusal, for a caller that frees room and asks
+// again with moy_mem_take (moy_mem.buf, which collects in between).
+void *moy_mem_try(uint32_t row, size_t n, size_t align, unsigned kmem_flags);
 int moy_mem_give(void *p);                              // OK, or STALE: not freed
 int moy_mem_charge(uint32_t row, size_t n);             // OK, FIT or STALE
 void moy_mem_uncharge(uint32_t row, size_t n);

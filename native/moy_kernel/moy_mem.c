@@ -433,6 +433,11 @@ void *moy_mem_take(uint32_t row, size_t n, size_t align, unsigned kmem_flags) {
                 false);
 }
 
+void *moy_mem_try(uint32_t row, size_t n, size_t align, unsigned kmem_flags) {
+    return take(row, n, align, kmem_flags, (uint32_t)(uintptr_t)__builtin_return_address(0),
+                true);
+}
+
 void *moy_mem_resize(void *p, size_t n) {
     if (p == NULL || n == 0u || n > MOY_MEM_BLOCK_MAX) {
         snprintf(M.why, sizeof M.why, "moy_mem: a resize of %p to %u bytes: a block holds 1 "

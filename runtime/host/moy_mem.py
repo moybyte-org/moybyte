@@ -38,6 +38,7 @@ _HAND = (
     ("moy_mem_kind_row", [_U8], _U32),
     ("moy_mem_end", [_U32], _I),
     ("moy_mem_take", [_U32, _Z, _Z, ctypes.c_uint], _P),
+    ("moy_mem_try", [_U32, _Z, _Z, ctypes.c_uint], _P),
     ("moy_mem_give", [_P], _I),
     ("moy_mem_charge", [_U32, _Z], _I),
     ("moy_mem_uncharge", [_U32, _Z], None),
@@ -161,11 +162,12 @@ def buf(n):
     if n <= 0:
         raise ValueError("moy_mem.buf: a buffer holds 1 byte or more")
     whole = (n + 63) & ~63
-    p = take(kind_row(BUFS), whole, 64, _PSRAM | _SPILL | _ZERO)
+    r, flags = kind_row(BUFS), _PSRAM | _SPILL | _ZERO
+    p = _hand().moy_mem_try(r, whole, 64, flags)
     if not p:
         import gc
         gc.collect()            # the Bufs nothing references give theirs back
-        p = take(kind_row(BUFS), whole, 64, _PSRAM | _SPILL | _ZERO)
+        p = take(r, whole, 64, flags)
     if not p:
         raise MemoryError("moy_mem.buf(%d): %s" % (n, _hand().moy_mem_why().decode()))
     b = Buf(n)
