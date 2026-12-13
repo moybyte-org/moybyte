@@ -5,7 +5,7 @@
 #   WindowOverlays.pause_changed       the pause menu came or went: its debts
 #   WindowOverlays._pop_wash_changed   the riding scrim's debts
 #   WindowOverlays._pop_restore        put back what a closed popover covered
-#   WindowOverlays._pop_paint          the open popover over the retained frame
+#   WindowOverlays._pop_marks_paint    a ride frame's owed marks, drawn before the popover paints over them
 #   WindowOverlays._pop_wash_paint     the riding scrim over its snapshot
 #   WindowOverlays._pause_paint        the riding pause menu's scrim and card
 #   WindowOverlays._scrim_game         wash the game's fresh frame under the scrim
