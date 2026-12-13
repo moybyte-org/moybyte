@@ -46,6 +46,26 @@ def test_the_gauge_reads_the_cell_through_its_divider_and_holds_it_a_while():
     assert gauge.level() == 55 and adc.reads == reads      # held: per-frame asks are free
 
 
+def test_an_empty_sockets_probe_reads_as_no_cell_where_it_peaks():
+    """With no cell fitted, the Waveshare P4's node reads the charger
+    probing for one: about 0.6 V rising to as much as 3.5 V every two
+    seconds or so (2026-12-13). A read at its top is in a low cell's range;
+    the gauge answers the lowest of its window, so no level shows, and a
+    cell's steady reads still do."""
+    adc = _Adc(213_000)                                    # 0.64 V at BAT
+    gauge = battery.Battery(20, 3, hold_mv=4150, adc=adc)
+    assert gauge.level() is None
+    adc.uv = 1_159_000                                     # 3.48 V: the probe's top
+    gauge._at = None
+    assert battery.percent(3477) == 4                      # a low cell, read alone
+    assert gauge.level() is None and gauge.charging() is False
+    adc.uv = 1_266_667                                     # 3.8 V: a cell, steady
+    for _ in range(battery.WINDOW):
+        gauge._at = None
+        gauge.level()
+    assert gauge.level() == 55
+
+
 def test_a_gauge_that_will_not_read_is_none():
     class _Dead:
         def read_uv(self):

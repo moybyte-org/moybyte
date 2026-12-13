@@ -7,7 +7,12 @@ below are the board's `battery` row in board.toml.
 `Battery(pin, ratio).level()` is the charge in percent, or None where no cell
 reads (no ADC, or a voltage no cell rests at). It reads at most every
 REFRESH_MS, since the bar and the popover ask every frame they draw, as the
-mean of SAMPLES calibrated reads through a LiPo's resting curve. A charger
+mean of SAMPLES calibrated reads through a LiPo's resting curve, and answers
+the lowest of its last WINDOW reads: a cell rests steady, while a socket with
+none fitted reads the charger probing for one, a sawtooth that climbs from
+about 0.6 V to as much as 3.5 V and falls back every two seconds or so (the
+Waveshare P4, 2026-12-13), whose top one read can catch and show as a low
+cell. A charger
 holds the cell above its resting voltage, so on USB the level reads high: the
 T-Deck has no charge-status line to tell the two apart.
 
@@ -45,6 +50,7 @@ NO_CELL_MV = 2500
 NO_CELL_HIGH_MV = 4400
 REFRESH_MS = 5000
 SAMPLES = 8
+WINDOW = 3
 
 
 def percent(mv):
@@ -76,6 +82,8 @@ class Battery:
         self._at = None
         self._level = None
         self._held = False
+        self._mvs = [None] * WINDOW     # the last reads, mV: a ring
+        self._i = 0
 
     def _open(self):
         if self._adc is None:
@@ -102,6 +110,12 @@ class Battery:
             self._level, self._held = None, False
             return
         self._held = self.hold_mv is not None and mv >= self.hold_mv
+        mvs = self._mvs
+        mvs[self._i] = mv
+        self._i = (self._i + 1) % WINDOW
+        for v in mvs:               # the window's lowest, the reads it holds yet
+            if v is not None and v < mv:
+                mv = v
         self._level = None if self._held else percent(mv)
 
     def level(self):
