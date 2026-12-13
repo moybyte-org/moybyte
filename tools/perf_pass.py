@@ -941,13 +941,16 @@ def owners_metrics(line):
 # time its growths took (tools/patch_gc_meters.py), the longest since the
 # last read; each gates LOWER against the board's history
 # (native/moy_kernel/memory_budget.md section 7). The block table's high-water
-# mark is information, for sizing the table from data.
+# mark is information, for sizing the table from data, and so are the bytes
+# the ledger's caches hold now, which the drift counts as free room
+# (tools/perf_drift.py).
 LEDGER_SPEC = (("ledger refused", "refused", "count", True),
                ("ledger cache refusals", "cache_refused", "count", True),
                ("ledger drops", "drops", "count", True),
                ("ledger strays", "strays", "count", True),
                ("ledger stale", "stale", "count", True),
                ("ledger table high", "table_high", "count", False),
+               ("ledger caches", "cache_bytes", "KiB", False),
                ("gc grow stall", "grow_us", "us", True),
                ("gc grow stall longest", "grow_max_us", "us", True))
 
@@ -956,7 +959,11 @@ def ledger_metrics(line):
     """{name: metric} of a LEDGER line; each None where the build lacks its
     meter (`-`, `LEDGER -`, or no reply)."""
     got = _fields(line, "LEDGER") or {}
-    return {name: metric(got.get(key), unit, LOWER, n=1, gated=gate)
+
+    def value(key, unit):
+        v = got.get(key)
+        return round(v / 1024.0, 2) if unit == "KiB" and v is not None else v
+    return {name: metric(value(key, unit), unit, LOWER, n=1, gated=gate)
             for name, key, unit, gate in LEDGER_SPEC}
 
 

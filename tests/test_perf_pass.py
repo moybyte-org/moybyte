@@ -524,7 +524,7 @@ def test_the_ledger_line_gates_its_counts_lower_and_informs_its_table():
         KINDS = 2
 
         def stats(self):
-            return (100, 50, 2560, 40, 90, 12, 14, 3, 1, 0, 7, 70000, 0, 2)
+            return (100, 50, 2560, 40, 90, 12, 14, 3, 1, 0, 7, 70000, 0, 2, 5, 3072)
 
         def kind_name(self, k):
             return ("procs", "media")[k]
@@ -543,6 +543,7 @@ def test_the_ledger_line_gates_its_counts_lower_and_informs_its_table():
     assert got["ledger refused"]["value"] == 3 and got["ledger drops"]["value"] == 7
     assert got["ledger stale"]["value"] == 2
     assert got["gc grow stall"]["value"] == 12345 and got["gc grow stall longest"]["value"] == 3000
+    assert got["ledger caches"]["value"] == 3.0 and not pp.gated(got["ledger caches"])
     assert all(m["better"] == pp.LOWER for m in got.values())
     assert not pp.gated(got["ledger table high"]) and pp.gated(got["ledger drops"])
     bare = pp.ledger_metrics(ledger_line(Mem(), None))
