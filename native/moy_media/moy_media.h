@@ -50,9 +50,10 @@
 // the service through feed_icy(): its metadata interval, which the feed's
 // bytes are taken apart by as a board's connection's are, and its name.
 //
-// THE MEMORY is the MEDIA row of THE SHARES (native/moy_play/moy_play.h):
-// open() takes moy_media_share() from it and refuses with -ENOSPC where the
-// row is absent or full, before anything is allocated. The service's state,
+// THE MEMORY is a MEDIA row of the PSRAM ledger (native/moy_kernel/moy_mem.h),
+// held to THE SHARES' MEDIA cap (native/moy_play/moy_play.h): open() charges
+// it moy_media_share() and refuses with -ENOSPC where the cap is absent or
+// full, before anything is allocated. The service's state,
 // its buffers and its decoded ring are one PSRAM block, and the URL's client
 // buffers are kernel memory (moy_ota.h). The task's stack, which carries
 // minimp3's ~16.7 KB scratch through every frame's decode, and the decoder's
@@ -213,8 +214,8 @@ typedef struct {
     char artist[MOY_MEDIA_TEXT_MAX];
 } moy_media_probe_t;
 
-// The bytes the run holds of the MEDIA row, or with none running what open()
-// takes from it on this image (a stereo output's decoded ring is twice a mono
+// The bytes the run's MEDIA row is charged, or with none running what open()
+// charges on this image (a stereo output's decoded ring is twice a mono
 // one's).
 uint32_t moy_media_share(void);
 // Whether this image plays a stream: its output exists (a board's speaker, or

@@ -936,11 +936,7 @@ static void *media_alloc(size_t n)
 
 static void media_free(void *p)
 {
-#ifdef MOY_ON_BOARD
-    heap_caps_free(p);
-#else
-    free(p);
-#endif
+    moy_kfree(p);
 }
 
 static void tab_release(void *p, size_t n)

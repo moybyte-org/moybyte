@@ -57,17 +57,17 @@
 #define MOY_KMEM_SRAM_CAPS (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)
 #endif
 
-// One code site's internal SRAM (or large PSRAM blocks) from this allocator: `ra` the return address
-// of its call (0: blocks past the table's room), its bytes and blocks.
+// One code site's internal SRAM (or booked PSRAM blocks) from this allocator:
+// `ra` the return address of its call, its bytes and blocks.
 typedef struct {
     uint32_t ra, bytes, blocks;
 } moy_kmem_site_t;
 
 #ifdef MOY_ON_BOARD
-// The internal SRAM moy_kalloc's blocks hold now (`psram` 0), or its PSRAM
-// blocks of 2 KB and up (`psram` 1), by the site that asked (moy_kmem.c, THE
-// SITES): up to `max` rows written, their count; -1 on a board that keeps no
-// table (no PSRAM).
+// The internal SRAM moy_kalloc's blocks hold now (`psram` 0), or every PSRAM
+// block the ledger booked (`psram` 1), by the site that asked (moy_kmem.c,
+// THE SITES): up to `max` rows written, their count; -1 on a board that keeps
+// no table (no PSRAM).
 int moy_kmem_sites(moy_kmem_site_t *out, int max, int psram);
 // The return address of the call that made block `p`, 0 for one the table
 // does not hold.

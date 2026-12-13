@@ -2487,8 +2487,8 @@ static mp_obj_t moy_gfx_membench(void) {
         MB_BEST(r[8], mb_resolve(d8p, chunk, lut));
     }
     if (d16p && chunk) MB_BEST(r[9], mb_bounce(d16p, chunk));
-    free(d16s); free(d16p); free(d8s); free(d8p);
-    free(src16); free(src8); free(chunk);
+    moy_kfree(d16s); moy_kfree(d16p); moy_kfree(d8s); moy_kfree(d8p);
+    moy_kfree(src16); moy_kfree(src8); moy_kfree(chunk);
     mp_obj_t items[10];
     for (int i = 0; i < 10; i++) items[i] = mp_obj_new_int(r[i]);
     return mp_obj_new_tuple(10, items);

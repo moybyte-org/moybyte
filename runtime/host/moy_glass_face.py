@@ -17,10 +17,7 @@ class moy_glass_stats_t(_c.Structure):
         ("pool_bound", _c.c_uint32),
         ("heap_rows", _c.c_uint32),
         ("heap_bytes", _c.c_uint32),
-        ("kernel_bytes", _c.c_uint32),
-        ("cart_bytes", _c.c_uint32),
         ("owners", _c.c_uint32),
-        ("evictions", _c.c_uint32),
         ("px_free", _c.c_uint32),
         ("px_largest", _c.c_uint32),
     ]

@@ -204,7 +204,8 @@ void moy_wasm_session_lane_wait(int lane);
 // suspends the lane's task (AOT code reads a termination only at an import
 // return, so a spinning lane would otherwise hold its core), mutes the ring
 // and strikes the lane for the session's life; a trap strikes it too. Each
-// lane's task stack is MOY_WASM_STACK_BYTES taken from THE SHARES' LANES row.
+// lane's task stack is MOY_WASM_STACK_BYTES charged to a LANES row of the
+// PSRAM ledger (native/moy_kernel/moy_mem.h), held to THE SHARES' LANES cap.
 #define MOY_WASM_TLANE_AUDIO 0
 #define MOY_WASM_TLANE_TIMER 1
 #define MOY_WASM_TLANES 2
@@ -228,7 +229,7 @@ typedef struct {
 int moy_wasm_tlanes_start(moy_wasm_env env, const moy_wasm_tlane_sink_t *sink,
                           char *err, size_t errlen);
 // From the session's thread, before the runtime goes: every lane stopped,
-// a struck one's task deleted, and the LANES row given back.
+// a struck one's task deleted, and the LANES row ended.
 void moy_wasm_tlanes_stop(void);
 
 // Whether the calling task is one of the running session's lanes: an import

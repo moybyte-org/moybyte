@@ -569,6 +569,18 @@ void gc_collect_start(void) {
     gc_collect_start_common();
 }
 
+static void *gc_alloc_tail(size_t n_bytes) {
+        if (collected) {
+            #if MICROPY_GC_SPLIT_HEAP_AUTO
+            if (!added && gc_try_add_heap(n_bytes)) {
+                added = true;
+                continue;
+            }
+            #endif
+            return NULL;
+        }
+}
+
 void gc_collect_end(void) {
     MP_STATE_THREAD(gc_lock_depth) &= ~GC_COLLECT_FLAG;
     GC_EXIT();
@@ -631,6 +643,10 @@ def test_the_gc_meters_patch_times_every_collect_and_registers_both_reads(
     assert "MP_ROM_QSTR(MP_QSTR_pauses), MP_ROM_PTR(&gc_pauses_obj)" in m
     assert "MP_ROM_QSTR(MP_QSTR_areas), MP_ROM_PTR(&gc_areas_obj)" in m
     assert m.index("gc_areas_obj, gc_areas)") < m.index("mp_module_gc_globals_table[]")
+    # the growth stall: the heap's ask timed where gc_alloc makes it
+    assert "if (!added && MOYBYTE_GC_GROW(gc_try_add_heap(n_bytes))) {" in c
+    assert c.index("#define MOYBYTE_GC_GROW(e)") < c.index("void *gc_alloc_tail(")
+    assert "MP_ROM_QSTR(MP_QSTR_grows), MP_ROM_PTR(&gc_grows_obj)" in m
 
 
 def test_the_gc_meters_patch_is_idempotent_and_independent_of_the_run_hints(

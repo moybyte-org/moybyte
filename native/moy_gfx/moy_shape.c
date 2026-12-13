@@ -727,7 +727,7 @@ static const mask_t *mask_get(int r, int b, int stepped, mask_t *spare) {
     mask_t *m = &s_mask[lru];
     uint8_t *T = NULL;
     if (C > 0) {
-        free(m->T);
+        moy_kfree(m->T);
         m->T = NULL;
         T = (uint8_t *)SHAPE_ALLOC((size_t)(C * C + 1) / 2);
     }
@@ -1303,10 +1303,10 @@ void moy_shape_reset(int caches) {
     memset(s_cov_r, 0, sizeof(s_cov_r));
     memset(s_cov_use, 0, sizeof(s_cov_use));
     for (int k = 0; k < MASK_SLOTS; k++) {
-        free(s_mask[k].T);
+        moy_kfree(s_mask[k].T);
         s_mask[k].T = NULL;
     }
-    free(s_lut.t);
+    moy_kfree(s_lut.t);
     s_lut.t = NULL;
 }
 

@@ -201,7 +201,7 @@ enum {
 //          PROCS need;
 //   LANES  the timed lanes' task stacks.
 // A row a board has no budget for is ABSENT (MOY_SHARE_ABSENT), never 0: the
-// fit check refuses every take from it, so nothing of that kind exists on
+// ledger refuses every take from it, so nothing of that kind exists on
 // that board. An S3's rows are cut from what its desk keeps free above the
 // cart's floor after a game, WiFi up (a heap trace of both S3s, #246,
 // 2026-11-04: about 1 MB on the T-Deck, about 500 KB on the Guition S3): ELF
@@ -214,7 +214,7 @@ enum {
 // ELF rows are half the Waveshare's; the Elecrow P4's desk is the Waveshare's
 // (the same unrotated 1024x600 over 32 MiB), and so is its line. The image's own line is the one its mpconfigboard.h
 // names (MOY_SHARES_BOARD); a build that names none (the host, the browser,
-// the Zero) has no shares, and nothing it takes is counted.
+// the Zero) has no shares, and the ledger refuses nothing there.
 #define MOY_SHARE_ABSENT 0xFFFFFFFFu
 #define MOY_SHARE_NONE 0xFFFFFFFEu      // the build has no shares line
 enum {
@@ -237,14 +237,12 @@ int moy_share_use(const char *board);
 uint32_t moy_share_cap(uint8_t row);
 // `board`'s row (NULL: the line in use) in bytes, ABSENT or NONE.
 uint32_t moy_share_row(const char *board, uint8_t row);
+// What a run's takes hold of a refused row (MEDIA, RINGS, ELF, LANES) in the
+// PSRAM ledger (native/moy_kernel/moy_mem.h, whose MOY_MEM_* kinds are these
+// rows index for index): its rows' blocks and charges, which the ledger holds
+// to the row's cap on the line in use (THE CAPS there). Any other row is 0
+// here; moy_mem_held(kind) is everything a kind holds.
 uint32_t moy_share_held(uint8_t row);
-// THE FIT CHECK: `n` more bytes of a row. 0 when they fit (and are counted
-// held), MOY_PLAY_FIT when the row is absent or they would pass its cap.
-// With no line everything fits and nothing is counted. The ledger takes no
-// lock: a take and its give happen where the taker is made and freed, on the
-// VM's task or at boot before it.
-int moy_share_take(uint8_t row, uint32_t n);
-void moy_share_give(uint8_t row, uint32_t n);
 // THE KILL THRESHOLD: the PSRAM free below which the shares can no longer be
 // kept, so a background process is killed (its moy_stop first): every
 // present row's cap less what it holds, PROCS's held being `procs_held`, the

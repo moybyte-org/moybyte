@@ -1,0 +1,257 @@
+"""The PSRAM ledger (native/moy_kernel/moy_mem.h, native/moy_kernel/memory_budget.md)
+on the host, over a fake heap standing in for a board's PSRAM and the host's
+build of THE SHARES' lines standing in for its caps (runtime/host/moy_mem.py,
+runtime/host/moy_play.py's share_use).
+
+What phase 1 counts: rows and their blocks, the caps, the counted-only PROCS,
+the lock discipline, and every refusal's text."""
+
+import pytest
+
+from runtime import moy_mem as mm
+from runtime import moy_play as mp
+
+KIB, MIB = 1024, 1 << 20
+CONSOLES = ("tdeck", "guition_s3", "cores3", "p4", "guition_p4", "elecrow_p4")
+
+
+@pytest.fixture
+def heap():
+    """An 8 MiB fake PSRAM heap and a table of 512 entries; the host's own
+    ledger again afterwards."""
+    mm.fake(8 * MIB, 512)
+    yield
+    mp.share_use(None)
+    mm.fake(0)
+
+
+def test_a_take_books_its_bytes_to_its_row_and_a_give_returns_them(heap):
+    r = mm.row(mm.BUFS, "sheet")
+    assert r
+    p = mm.take(r, 12 * KIB)
+    q = mm.take(r, 5000)
+    assert p and q
+    assert mm.row_bytes(r) == 12 * KIB + 5000
+    assert mm.held(mm.BUFS) == 12 * KIB + 5000
+    st = mm.stats()
+    assert st[3] == 2, "the two blocks and nothing else in the table"   # table_used
+    assert mm.give(p) == mm.OK and mm.give(q) == mm.OK
+    assert mm.row_bytes(r) == 0 and mm.held(mm.BUFS) == 0
+    assert mm.end(r) == mm.OK
+    assert mm.end(r) == mm.STALE
+
+
+def test_a_row_ends_only_once_it_holds_nothing(heap):
+    r = mm.row(mm.PROCS, "a run")
+    p = mm.take(r, 8 * KIB)
+    assert mm.charge(r, 1000) == mm.OK
+    assert mm.end(r) == mm.HELD
+    why = mm.why()
+    assert "'a run'" in why and "8192 bytes" in why and "give its blocks" in why
+    mm.give(p)
+    mm.uncharge(r, 1000)
+    assert mm.end(r) == mm.OK
+
+
+def test_a_give_of_a_block_the_ledger_never_booked_is_refused_and_not_freed(heap):
+    before = mm.stats()[12]                                  # strays
+    used = mm.fake_read()[0]
+    assert mm.give(0x12345640) == mm.STALE
+    assert mm.stats()[12] == before + 1
+    assert "never booked" in mm.why() and "moy_kfree" in mm.why()
+    assert mm.fake_read()[0] == used, "a stray is never handed to the heap"
+
+
+def test_the_standing_rows_are_one_per_kind_and_never_end(heap):
+    rows = {mm.kind_row(k) for k in range(mm.KINDS)}
+    assert len(rows) == mm.KINDS and 0 not in rows
+    assert all(mm.end(r) == mm.STALE for r in rows)
+    assert mm.kind_name(mm.RINGS) == "rings" and mm.kind_name(mm.KINDS) is None
+
+
+def test_the_rows_live_on_the_heap_and_a_heap_without_room_keeps_the_standing_ones():
+    """The rows are made beside the table from the ledger's heap, off
+    internal SRAM; a heap that cannot hold them leaves the standing rows,
+    and a row asked past them is refused by name."""
+    try:
+        mm.fake(8 * MIB, 512)
+        assert mm.fake_read()[1] == 2                        # the rows and the table
+        r = mm.row(mm.BUFS, "a sheet")
+        assert r and mm.end(r) == mm.OK
+        mm.fake(1 * KIB, 512)
+        assert mm.stats()[3] == 0                            # no table either
+        assert all(mm.kind_row(k) for k in range(mm.KINDS))
+        assert mm.row(mm.BUFS, "a sheet") == 0
+        assert "all %d rows are live" % (1 + mm.KINDS) in mm.why()
+    finally:
+        mm.fake(0)
+
+
+def test_the_table_keeps_its_high_water_and_refuses_past_its_room(heap):
+    r = mm.row(mm.BUFS, "many")
+    got = []
+    while True:
+        p = mm.take(r, 4 * KIB)
+        if not p:
+            break
+        got.append(p)
+    st = mm.stats()
+    assert st[2] == 512 and st[4] == st[3] == len(got) == 511     # cap, high, used
+    assert "block table is full" in mm.why() and "MOY_MEM_ROW_MIN" in mm.why()
+    for p in got:
+        mm.give(p)
+    assert mm.stats()[3] == 0 and mm.stats()[4] == len(got)
+    mm.end(r)
+
+
+def test_a_heap_refusal_names_the_row_the_bytes_and_the_heap(heap):
+    mm.fake_largest(64 * KIB)
+    r = mm.row(mm.GLASS, "canvas")
+    assert not mm.take(r, 128 * KIB)
+    why = mm.why()
+    assert "'canvas'" in why and "131072 bytes" in why and "largest 65536" in why
+    assert mm.row_bytes(r) == 0
+    mm.end(r)
+
+
+@pytest.mark.parametrize("name", CONSOLES)
+@pytest.mark.parametrize("kind", (mm.MEDIA, mm.RINGS, mm.ELF, mm.LANES))
+def test_a_shares_kind_is_held_to_its_cap_on_each_line(heap, name, kind):
+    """Takes and charges together fit up to the kind's cap on the line and not
+    one byte past it, the refusal naming the row, the cap and the fix; an
+    absent kind refuses every one, the smallest too."""
+    mp.share_use(name)
+    cap = mp.shares(name)[kind]
+    r = mm.row(kind, "probe")
+    if cap is None:
+        assert mm.charge(r, 1) == mm.FIT
+        assert "no %s row" % mm.kind_name(kind) in mm.why()
+        mm.end(r)
+        return
+    p = mm.take(r, 4 * KIB)
+    assert p
+    assert mm.charge(r, cap - 4 * KIB - 100) == mm.OK
+    assert mm.charge(r, 100) == mm.OK
+    assert mm.held(kind) == cap
+    assert mm.charge(r, 1) == mm.FIT
+    assert not mm.take(r, 4 * KIB)
+    why = mm.why()
+    assert "'probe'" in why and "cap is %d" % cap in why and "moy_play.h" in why
+    mm.uncharge(r, 100)
+    assert mm.charge(r, 101) == mm.FIT
+    assert mm.charge(r, 100) == mm.OK
+    mm.give(p)
+    mm.uncharge(r, cap)
+    assert mm.held(kind) == 0
+    mm.end(r)
+
+
+@pytest.mark.parametrize("name", CONSOLES)
+def test_procs_is_counted_and_never_refused(heap, name):
+    """Admission and the scheduler read PROCS (runtime/run/player_fit.py), so
+    phase 1 counts a take past its cap (`over`) and refuses nothing."""
+    mp.share_use(name)
+    cap = mp.shares(name)[mm.PROCS]
+    r = mm.row(mm.PROCS, "run")
+    over = mm.stats()[8]
+    assert mm.charge(r, cap) == mm.OK
+    p = mm.take(r, 8 * KIB)
+    assert p and mm.stats()[8] == over + 1
+    mm.give(p)
+    mm.uncharge(r, cap)
+    mm.end(r)
+
+
+def test_with_no_line_nothing_is_refused_and_everything_is_counted(heap):
+    r = mm.row(mm.RINGS, "rings")
+    assert mm.charge(r, 1 << 30) == mm.OK
+    assert mm.held(mm.RINGS) == 1 << 30
+    mm.uncharge(r, 1 << 30)
+    mm.end(r)
+
+
+@pytest.mark.parametrize("name", CONSOLES)
+def test_the_kill_threshold_reads_the_ledgers_rows(heap, name):
+    mp.share_use(name)
+    rows = mp.shares(name)
+    present = sum(v for v in rows if v is not None)
+    assert mp.kill_below(0) == present
+    if rows[mm.RINGS]:
+        r = mm.row(mm.RINGS, "ring")
+        p = mm.take(r, 4 * KIB)
+        assert mp.share_held(mm.RINGS) == 4 * KIB
+        assert mp.kill_below(0) == present - 4 * KIB
+        mm.give(p)
+        mm.end(r)
+
+
+def test_nothing_reaches_the_heap_under_the_lock(heap):
+    """The lock is a leaf: the heap is asked outside it (moy_mem.h, THE LOCK)."""
+    r = mm.row(mm.BUFS, "b")
+    ps = [mm.take(r, n) for n in (4 * KIB, 9000, 64 * KIB)]
+    for p in ps:
+        mm.give(p)
+    mm.fake_largest(1)
+    assert not mm.take(r, 4 * KIB)
+    used, allocs, frees, locked = mm.fake_read()
+    assert allocs >= 3 and frees >= 3
+    assert locked == 0
+    mm.end(r)
+
+
+def test_a_booked_block_moves_between_rows_and_unbooks(heap):
+    """What another allocator of the ledger made (moy_kalloc, moy_pages) is
+    booked, moved as the glass moves a pooled buffer, and taken off again."""
+    a, b = mm.row(mm.GLASS, "lent"), mm.kind_row(mm.CACHE)
+    cache = mm.held(mm.CACHE)
+    addr = 0x40000000
+    assert mm.book(a, addr, 16 * KIB) == mm.OK
+    assert mm.row_bytes(a) == 16 * KIB
+    assert mm.move(addr, b) == mm.OK
+    assert mm.row_bytes(a) == 0 and mm.held(mm.CACHE) == cache + 16 * KIB
+    assert mm.unbook(addr) == b
+    assert mm.held(mm.CACHE) == cache
+    assert mm.unbook(addr) == 0
+    mm.end(a)
+
+
+def test_a_block_booked_again_at_its_address_replaces_the_old(heap):
+    """A block freed past the ledger leaves its entry; the next block made at
+    that address replaces it and the old row loses its bytes (`stale`)."""
+    a, b = mm.row(mm.BUFS, "old"), mm.row(mm.BUFS, "new")
+    stale = mm.stats()[13]
+    mm.book(a, 0x48000000, 8 * KIB)
+    mm.book(b, 0x48000000, 4 * KIB)
+    assert mm.row_bytes(a) == 0 and mm.row_bytes(b) == 4 * KIB
+    assert mm.stats()[13] == stale + 1
+    mm.unbook(0x48000000)
+    mm.end(a)
+    mm.end(b)
+
+
+def test_a_drop_is_counted(heap):
+    d, n = mm.stats()[10], mm.stats()[11]
+    mm.dropped(4096)
+    assert mm.stats()[10] == d + 1 and mm.stats()[11] == n + 4096
+
+
+def test_the_glass_books_its_buffers_by_use():
+    """The glass's pixel allocator books each buffer in the ledger
+    (native/moy_glass/moy_buf.h, THE LEDGER): the glass's own under GLASS, a
+    cart owner's under PROCS, the CACHE role and the pool under CACHE."""
+    from runtime import glass_binding as g
+    k0, c0, x0 = mm.held(mm.GLASS), mm.held(mm.PROCS), mm.held(mm.CACHE)
+    o = g.owner("t_ledger")
+    a = g.buf(300, g.ROLE_SCRATCH)
+    b = g.buf(500, g.ROLE_LAYER, o)
+    c = g.buf(700, g.ROLE_CACHE)
+    assert mm.held(mm.GLASS) == k0 + 300
+    assert mm.held(mm.PROCS) == c0 + 500
+    assert mm.held(mm.CACHE) == x0 + 700
+    a.release()
+    c.release()
+    g.owner_end(o)                          # the layer goes to the pool: a cache
+    assert mm.held(mm.PROCS) == c0
+    assert mm.held(mm.CACHE) == x0 + 500
+    g.evict()
+    assert mm.held(mm.CACHE) == x0 and mm.held(mm.GLASS) == k0

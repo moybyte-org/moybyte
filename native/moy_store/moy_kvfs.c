@@ -253,7 +253,7 @@ static kvol_t *kvol_new(void) {
     kvol_t *k = moy_kalloc(sizeof(kvol_t), MOY_KMEM_LIBC | MOY_KMEM_ZERO);
     uint32_t blocks = MOY_KVFS_RAM_BLOCKS;
     if (k == NULL || (k->ram = moy_kalloc(blocks * 4096u, MOY_KMEM_LIBC)) == NULL) {
-        free(k);
+        moy_kfree(k);
         return NULL;
     }
     memset(k->ram, 0xff, blocks * 4096u);

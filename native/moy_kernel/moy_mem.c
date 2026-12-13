@@ -1,0 +1,615 @@
+// moy_mem: the PSRAM ledger (moy_mem.h has the rules).
+
+#include "moy_mem.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "moy_kmem.h"
+#include "moy_platform.h"
+#ifdef MOY_THREADS
+#include <sched.h>
+#endif
+
+#if __has_include("moy_play.h")
+#include "moy_play.h"
+#else
+uint32_t moy_share_cap(uint8_t row);
+#endif
+#pragma weak moy_share_cap
+
+// moy_share_cap's two answers that are no cap (moy_play.h), restated for a
+// build without the Player.
+#define CAP_ABSENT 0xFFFFFFFFu
+#define CAP_NONE 0xFFFFFFFEu
+#ifdef MOY_SHARE_ABSENT
+_Static_assert(CAP_ABSENT == MOY_SHARE_ABSENT && CAP_NONE == MOY_SHARE_NONE,
+               "moy_play.h's MOY_SHARE_ABSENT and MOY_SHARE_NONE");
+#endif
+
+// The heap and table size the ledger is made with when nobody made it first:
+// the board's (moy_kmem.c), or the host's C library (moy_mem_host.c).
+const moy_mem_ops_t *moy_mem_platform(uint32_t *entries);
+
+#define ROW_BITS 25u
+#define ROW_OF(nr) ((nr) >> ROW_BITS)
+#define BYTES_OF(nr) ((nr) & MOY_MEM_BLOCK_MAX)
+
+typedef struct {
+    uintptr_t p;                // 0: a free slot
+    uint32_t ra;
+    uint32_t nr;                // bytes, and the row's index above ROW_BITS
+} ent_t;
+
+typedef struct {
+    uint8_t kind;
+    uint8_t live;
+    uint16_t gen;
+    char tag[MOY_MEM_TAG + 1u];
+    uint32_t bytes, charge, pending, blocks;
+} row_t;
+
+static const char *const KIND_NAMES[MOY_MEM_KINDS] = {
+    "procs", "media", "rings", "elf", "lanes", "heap", "glass", "bufs", "kernel", "cache",
+};
+
+// The rows live beside the block table, off internal SRAM where the board
+// has PSRAM; if that block cannot be had, the standing rows alone.
+#define STANDING (1u + MOY_MEM_KINDS)
+
+static struct {
+    const moy_mem_ops_t *ops;
+    ent_t *tab;
+    uint32_t cap, used;
+    row_t *rows;
+    uint32_t nrows;
+    moy_mem_stats_t st;
+    char why[200];
+} M;
+
+static row_t s_standing[STANDING];
+
+static moy_mutex_t s_lock = MOY_MUTEX_INIT;
+static int s_state;             // 0 unmade, 1 being made, 2 made
+static bool s_locked;           // the host's tests read it (moy_mem_host_locked)
+
+static void lock(void) {
+    moy_mutex_lock(&s_lock);
+    s_locked = true;
+}
+
+static void unlock(void) {
+    s_locked = false;
+    moy_mutex_unlock(&s_lock);
+}
+
+static void make(const moy_mem_ops_t *ops, uint32_t entries) {
+    // The mutex is made before the table is published: its control block is
+    // a moy_kalloc block, which books nothing while the ledger is being made.
+    lock();
+    unlock();
+    M.ops = ops;
+    M.rows = ops->alloc(MOY_MEM_ROWS * sizeof(row_t), 0u, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    if (M.rows != NULL) {
+        memset(M.rows, 0, MOY_MEM_ROWS * sizeof(row_t));
+        M.nrows = MOY_MEM_ROWS;
+    } else {
+        memset(s_standing, 0, sizeof s_standing);
+        M.rows = s_standing;
+        M.nrows = STANDING;
+    }
+    if (entries > 0u) {
+        M.tab = ops->alloc(entries * sizeof(ent_t), 0u, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+        if (M.tab != NULL) {
+            memset(M.tab, 0, entries * sizeof(ent_t));
+            M.cap = entries;
+        }
+    }
+    for (uint8_t k = 0; k < MOY_MEM_KINDS; k++) {
+        row_t *r = &M.rows[1u + k];
+        r->kind = k;
+        r->live = 1u;
+        r->gen = 1u;
+        snprintf(r->tag, sizeof r->tag, "%s", KIND_NAMES[k]);
+    }
+    M.st.rows = M.st.rows_high = MOY_MEM_KINDS;
+}
+
+static bool ensure_with(const moy_mem_ops_t *ops, uint32_t entries) {
+    int st = __atomic_load_n(&s_state, __ATOMIC_ACQUIRE);
+    if (st == 2) {
+        return true;
+    }
+    int zero = 0;
+    if (__atomic_compare_exchange_n(&s_state, &zero, 1, false, __ATOMIC_ACQ_REL,
+                                    __ATOMIC_ACQUIRE)) {
+        if (ops == NULL) {
+            ops = moy_mem_platform(&entries);
+        }
+        make(ops, entries);
+        __atomic_store_n(&s_state, 2, __ATOMIC_RELEASE);
+        return true;
+    }
+    return false;               // being made
+}
+
+// The ledger made, waiting while another task makes it. The task making it
+// never comes here: what it allocates meanwhile is booked by no one
+// (moy_mem_book does not wait).
+static void ensure(void) {
+    while (!ensure_with(NULL, 0u)) {
+#if defined(MOY_ON_BOARD)
+        vTaskDelay(1);
+#elif defined(MOY_THREADS)
+        sched_yield();
+#endif
+    }
+}
+
+static bool made(void) {
+    return __atomic_load_n(&s_state, __ATOMIC_ACQUIRE) == 2;
+}
+
+int moy_mem_init(const moy_mem_ops_t *ops, uint32_t entries) {
+    return ensure_with(ops, entries) ? MOY_MEM_OK : MOY_MEM_BAD;
+}
+
+// -- rows ----------------------------------------------------------------------
+
+static uint32_t handle_of(uint32_t idx) {
+    return ((uint32_t)M.rows[idx].gen << 8) | idx;
+}
+
+static row_t *row_at(uint32_t h, uint32_t *idx) {
+    uint32_t i = h & 0xFFu;
+    if (i == 0u || i >= M.nrows || !M.rows[i].live || M.rows[i].gen != (h >> 8)) {
+        return NULL;
+    }
+    if (idx != NULL) {
+        *idx = i;
+    }
+    return &M.rows[i];
+}
+
+static uint32_t kind_held(uint8_t kind) {
+    uint32_t sum = 0;
+    for (uint32_t i = 1; i < M.nrows; i++) {
+        const row_t *r = &M.rows[i];
+        if (r->live && r->kind == kind) {
+            sum += r->bytes + r->charge + r->pending;
+        }
+    }
+    return sum;
+}
+
+static const char *kname(uint8_t kind) {
+    return kind < MOY_MEM_KINDS ? KIND_NAMES[kind] : "?";
+}
+
+// Under the lock: whether `n` more bytes of `r` keep its kind within its cap.
+static int fits(const row_t *r, uint32_t n) {
+    if (r->kind > MOY_MEM_LANES || moy_share_cap == NULL) {
+        return MOY_MEM_OK;
+    }
+    uint32_t cap = moy_share_cap(r->kind);
+    if (cap == CAP_NONE) {
+        return MOY_MEM_OK;
+    }
+    uint32_t held = kind_held(r->kind);
+    bool past = cap == CAP_ABSENT || n > cap - (held < cap ? held : cap);
+    if (!past) {
+        return MOY_MEM_OK;
+    }
+    if (r->kind == MOY_MEM_PROCS) {
+        M.st.over++;
+        return MOY_MEM_OK;
+    }
+    M.st.refused++;
+    if (cap == CAP_ABSENT) {
+        snprintf(M.why, sizeof M.why, "moy_mem: '%s' refused %u bytes: this board's line has "
+                 "no %s row (native/moy_play/moy_play.h, THE SHARES' ROWS)", r->tag,
+                 (unsigned)n, kname(r->kind));
+    } else {
+        snprintf(M.why, sizeof M.why, "moy_mem: '%s' refused %u bytes: the %s cap is %u and "
+                 "its rows hold %u; give one of them back or raise the board's line "
+                 "(native/moy_play/moy_play.h, THE SHARES' ROWS)", r->tag, (unsigned)n,
+                 kname(r->kind), (unsigned)cap, (unsigned)held);
+    }
+    return MOY_MEM_FIT;
+}
+
+uint32_t moy_mem_row(uint8_t kind, const char *tag) {
+    if (kind >= MOY_MEM_KINDS || tag == NULL) {
+        snprintf(M.why, sizeof M.why, "moy_mem: no kind %u: a row's kind is one of "
+                 "moy_mem.h's MOY_MEM_*", (unsigned)kind);
+        return 0u;
+    }
+    ensure();
+    lock();
+    uint32_t i = STANDING;
+    while (i < M.nrows && M.rows[i].live) {
+        i++;
+    }
+    if (i == M.nrows) {
+        M.st.refused++;
+        snprintf(M.why, sizeof M.why, "moy_mem: no row for '%s': all %u rows are live; end "
+                 "a row its owner left (moy_mem_end)", tag, (unsigned)M.nrows);
+        unlock();
+        return 0u;
+    }
+    row_t *r = &M.rows[i];
+    uint16_t gen = (uint16_t)(r->gen + 1u);
+    memset(r, 0, sizeof *r);
+    r->gen = gen != 0u ? gen : 1u;
+    r->kind = kind;
+    r->live = 1u;
+    snprintf(r->tag, sizeof r->tag, "%s", tag);
+    if (++M.st.rows > M.st.rows_high) {
+        M.st.rows_high = M.st.rows;
+    }
+    uint32_t h = handle_of(i);
+    unlock();
+    return h;
+}
+
+uint32_t moy_mem_kind_row(uint8_t kind) {
+    if (kind >= MOY_MEM_KINDS) {
+        return 0u;
+    }
+    ensure();
+    return handle_of(1u + kind);
+}
+
+int moy_mem_end(uint32_t row) {
+    lock();
+    uint32_t i;
+    row_t *r = row_at(row, &i);
+    int rc = MOY_MEM_OK;
+    if (r == NULL || i <= MOY_MEM_KINDS) {
+        rc = MOY_MEM_STALE;
+    } else if (r->bytes || r->charge || r->pending) {
+        snprintf(M.why, sizeof M.why, "moy_mem: '%s' ended holding %u bytes in %u blocks and "
+                 "%u charged: give its blocks and uncharge it first", r->tag,
+                 (unsigned)r->bytes, (unsigned)r->blocks, (unsigned)r->charge);
+        rc = MOY_MEM_HELD;
+    } else {
+        r->live = 0u;
+        M.st.rows--;
+    }
+    unlock();
+    return rc;
+}
+
+int moy_mem_charge(uint32_t row, size_t n) {
+    ensure();
+    lock();
+    row_t *r = row_at(row, NULL);
+    int rc = r == NULL ? MOY_MEM_STALE : fits(r, (uint32_t)n);
+    if (rc == MOY_MEM_OK) {
+        r->charge += (uint32_t)n;
+    }
+    unlock();
+    return rc;
+}
+
+void moy_mem_uncharge(uint32_t row, size_t n) {
+    lock();
+    row_t *r = row_at(row, NULL);
+    if (r != NULL) {
+        r->charge -= (uint32_t)n < r->charge ? (uint32_t)n : r->charge;
+    }
+    unlock();
+}
+
+// -- the block table -------------------------------------------------------------
+
+static uint32_t slot_of(uintptr_t p) {
+    uint64_t h = (uint64_t)(p >> 2) * 0x9E3779B97F4A7C15ull;
+    return (uint32_t)((h >> 32) % M.cap);
+}
+
+static uint32_t find(uintptr_t p) {
+    if (M.cap == 0u) {
+        return UINT32_MAX;
+    }
+    for (uint32_t s = slot_of(p), k = 0; k < M.cap; k++, s = s + 1u == M.cap ? 0u : s + 1u) {
+        if (M.tab[s].p == p) {
+            return s;
+        }
+        if (M.tab[s].p == 0u) {
+            break;
+        }
+    }
+    return UINT32_MAX;
+}
+
+// The entry at `s` gone, the run after it shifted back so no probe breaks.
+static void remove_at(uint32_t s) {
+    uint32_t hole = s;
+    for (uint32_t j = s + 1u == M.cap ? 0u : s + 1u; M.tab[j].p != 0u;
+         j = j + 1u == M.cap ? 0u : j + 1u) {
+        uint32_t home = slot_of(M.tab[j].p);
+        bool moves = hole <= j ? (home <= hole || home > j) : (home <= hole && home > j);
+        if (moves) {
+            M.tab[hole] = M.tab[j];
+            hole = j;
+        }
+    }
+    M.tab[hole].p = 0u;
+    M.used--;
+}
+
+static void off_row(const ent_t *e) {
+    uint32_t i = ROW_OF(e->nr);
+    if (i != 0u) {
+        row_t *r = &M.rows[i];
+        uint32_t n = BYTES_OF(e->nr);
+        r->bytes -= n < r->bytes ? n : r->bytes;
+        r->blocks -= r->blocks ? 1u : 0u;
+    }
+}
+
+// Under the lock: `p` booked to row index `i`. FULL where the table is.
+static int put(uintptr_t p, uint32_t n, uint32_t i, uint32_t ra) {
+    if (M.cap == 0u) {
+        return MOY_MEM_FULL;
+    }
+    uint32_t s = find(p);
+    if (s != UINT32_MAX) {
+        M.st.stale++;               // freed past the ledger, its address made again
+        off_row(&M.tab[s]);
+        remove_at(s);
+    }
+    if (M.used + 1u >= M.cap) {
+        snprintf(M.why, sizeof M.why, "moy_mem: the block table is full (%u entries): it is "
+                 "sized at boot for PSRAM over MOY_MEM_ROW_MIN plus MOY_MEM_TABLE_EXTRA",
+                 (unsigned)M.cap);
+        return MOY_MEM_FULL;
+    }
+    s = slot_of(p);
+    while (M.tab[s].p != 0u) {
+        s = s + 1u == M.cap ? 0u : s + 1u;
+    }
+    M.tab[s] = (ent_t){ p, ra, (n & MOY_MEM_BLOCK_MAX) | (i << ROW_BITS) };
+    if (++M.used > M.st.table_high) {
+        M.st.table_high = M.used;
+    }
+    if (i != 0u) {
+        M.rows[i].bytes += n;
+        M.rows[i].blocks++;
+    }
+    return MOY_MEM_OK;
+}
+
+void *moy_mem_take(uint32_t row, size_t n, size_t align, unsigned kmem_flags) {
+    uint32_t ra = (uint32_t)(uintptr_t)__builtin_return_address(0);
+    ensure();
+    if (n == 0u || n > MOY_MEM_BLOCK_MAX) {
+        snprintf(M.why, sizeof M.why, "moy_mem: a take of %u bytes: a block holds 1 to %u",
+                 (unsigned)n, (unsigned)MOY_MEM_BLOCK_MAX);
+        return NULL;
+    }
+    lock();
+    uint32_t i;
+    row_t *r = row_at(row, &i);
+    if (r == NULL) {
+        M.st.refused++;
+        snprintf(M.why, sizeof M.why, "moy_mem: a take of %u bytes from row %u, which is no "
+                 "live row: make it with moy_mem_row", (unsigned)n, (unsigned)row);
+        unlock();
+        return NULL;
+    }
+    if (fits(r, (uint32_t)n) != MOY_MEM_OK) {
+        unlock();
+        return NULL;
+    }
+    r->pending += (uint32_t)n;
+    unlock();
+    void *p = M.ops->alloc(n, align, kmem_flags);
+    lock();
+    r->pending -= (uint32_t)n;
+    if (p == NULL) {
+        M.st.refused++;
+        snprintf(M.why, sizeof M.why, "moy_mem: '%s' asked %u bytes and the heap gave none "
+                 "(free %u, largest %u): give back what the row's owner holds", r->tag,
+                 (unsigned)n, (unsigned)(M.ops->free_total ? M.ops->free_total() : 0u),
+                 (unsigned)(M.ops->largest ? M.ops->largest() : 0u));
+    } else if (M.cap != 0u && put((uintptr_t)p, (uint32_t)n, i, ra) != MOY_MEM_OK) {
+        M.st.refused++;
+        unlock();
+        M.ops->free(p);
+        return NULL;
+    }
+    unlock();
+    return p;
+}
+
+int moy_mem_give(void *p) {
+    if (p == NULL) {
+        return MOY_MEM_OK;
+    }
+    if (!made()) {
+        return MOY_MEM_STALE;
+    }
+    if (M.cap == 0u) {
+        M.ops->free(p);             // no table: the counters were never kept
+        return MOY_MEM_OK;
+    }
+    lock();
+    uint32_t s = find((uintptr_t)p);
+    if (s == UINT32_MAX) {
+        M.st.strays++;
+        snprintf(M.why, sizeof M.why, "moy_mem: a give of %p, which the ledger never booked: "
+                 "give a block where it was taken (moy_kfree for moy_kalloc's)", p);
+        unlock();
+        return MOY_MEM_STALE;
+    }
+    off_row(&M.tab[s]);
+    remove_at(s);
+    unlock();
+    M.ops->free(p);
+    return MOY_MEM_OK;
+}
+
+int moy_mem_book(uint32_t row, void *p, size_t n, uint32_t ra) {
+    if (p == NULL || n > MOY_MEM_BLOCK_MAX) {
+        return MOY_MEM_BAD;
+    }
+    if (!made() && !ensure_with(NULL, 0u)) {
+        return MOY_MEM_STALE;
+    }
+    if (M.cap == 0u) {
+        return MOY_MEM_OK;
+    }
+    lock();
+    uint32_t i = 0u;
+    row_t *r = row == 0u ? NULL : row_at(row, &i);
+    int rc = MOY_MEM_STALE;
+    if (row == 0u || r != NULL) {
+        if (r != NULL && r->kind == MOY_MEM_PROCS) {
+            (void)fits(r, (uint32_t)n);     // counted, never refused
+        }
+        rc = put((uintptr_t)p, (uint32_t)n, i, ra);
+    }
+    unlock();
+    return rc;
+}
+
+uint32_t moy_mem_unbook(void *p) {
+    if (p == NULL || !made() || M.cap == 0u) {
+        return 0u;
+    }
+    lock();
+    uint32_t s = find((uintptr_t)p), h = 0u;
+    if (s != UINT32_MAX) {
+        uint32_t i = ROW_OF(M.tab[s].nr);
+        h = i != 0u ? handle_of(i) : 0u;
+        off_row(&M.tab[s]);
+        remove_at(s);
+    }
+    unlock();
+    return h;
+}
+
+int moy_mem_move(void *p, uint32_t row) {
+    if (p == NULL || !made() || M.cap == 0u) {
+        return MOY_MEM_STALE;
+    }
+    lock();
+    uint32_t i;
+    uint32_t s = find((uintptr_t)p);
+    row_t *r = row_at(row, &i);
+    int rc = MOY_MEM_STALE;
+    if (s != UINT32_MAX && r != NULL) {
+        ent_t *e = &M.tab[s];
+        off_row(e);
+        uint32_t n = BYTES_OF(e->nr);
+        e->nr = n | (i << ROW_BITS);
+        r->bytes += n;
+        r->blocks++;
+        rc = MOY_MEM_OK;
+    }
+    unlock();
+    return rc;
+}
+
+uint32_t moy_mem_ra_of(const void *p) {
+    if (p == NULL || !made() || M.cap == 0u) {
+        return 0u;
+    }
+    lock();
+    uint32_t s = find((uintptr_t)p);
+    uint32_t ra = s == UINT32_MAX ? 0u : M.tab[s].ra;
+    unlock();
+    return ra;
+}
+
+void moy_mem_dropped(size_t n) {
+    ensure();
+    lock();
+    M.st.drops++;
+    M.st.drop_bytes += (uint32_t)n;
+    unlock();
+}
+
+// -- reading -------------------------------------------------------------------
+
+uint32_t moy_mem_held(uint8_t kind) {
+    ensure();
+    lock();
+    uint32_t n = kind < MOY_MEM_KINDS ? kind_held(kind) : 0u;
+    unlock();
+    return n;
+}
+
+uint32_t moy_mem_row_bytes(uint32_t row) {
+    ensure();
+    lock();
+    row_t *r = row_at(row, NULL);
+    uint32_t n = r == NULL ? 0u : r->bytes + r->charge;
+    unlock();
+    return n;
+}
+
+const char *moy_mem_why(void) {
+    return M.why;
+}
+
+const char *moy_mem_kind_name(uint8_t kind) {
+    return kind < MOY_MEM_KINDS ? KIND_NAMES[kind] : NULL;
+}
+
+void moy_mem_stats(moy_mem_stats_t *out) {
+    ensure();
+    lock();
+    *out = M.st;
+    out->table_cap = M.cap;
+    out->table_used = M.used;
+    unlock();
+    out->psram_free = M.ops->free_total ? (uint32_t)M.ops->free_total() : 0u;
+    out->psram_largest = M.ops->largest ? (uint32_t)M.ops->largest() : 0u;
+}
+
+void moy_mem_each(void (*fn)(const moy_mem_block_t *b, void *ctx), void *ctx) {
+    ensure();
+    lock();
+    for (uint32_t s = 0; s < M.cap; s++) {
+        const ent_t *e = &M.tab[s];
+        if (e->p == 0u) {
+            continue;
+        }
+        uint32_t i = ROW_OF(e->nr);
+        moy_mem_block_t b = { e->p, BYTES_OF(e->nr), e->ra,
+                              i != 0u ? handle_of(i) : 0u };
+        fn(&b, ctx);
+    }
+    unlock();
+}
+
+#ifndef MOY_ON_BOARD
+// The host's tests (moy_mem_host.c): the ledger made again over `ops` (NULL:
+// the platform's), every row and entry forgotten, and whether a call is
+// inside the lock.
+void moy_mem_host_remake(const moy_mem_ops_t *ops, uint32_t entries) {
+    lock();
+    const moy_mem_ops_t *old = M.ops;
+    ent_t *tab = M.tab;
+    row_t *rows = M.rows != s_standing ? M.rows : NULL;
+    memset(&M, 0, sizeof M);
+    __atomic_store_n(&s_state, 0, __ATOMIC_RELEASE);
+    unlock();
+    if (old != NULL) {
+        if (tab != NULL) {
+            old->free(tab);
+        }
+        if (rows != NULL) {
+            old->free(rows);
+        }
+    }
+    (void)ensure_with(ops, entries);
+}
+
+bool moy_mem_host_locked(void) {
+    return s_locked;
+}
+#endif

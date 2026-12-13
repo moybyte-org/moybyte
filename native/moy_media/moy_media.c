@@ -14,6 +14,7 @@
 #include "minimp3.h"
 #include "moy_input.h"
 #include "moy_log.h"
+#include "moy_mem.h"
 #include "moy_notes.h"
 #include "moy_play.h"
 #include "moy_vol.h"
@@ -77,7 +78,8 @@ typedef struct {
     uint32_t pid;                   // the service's own, spawned at its start
     int out_rate, out_ch;
     uint32_t out_need;              // the decoded ring's room one frame may take
-    uint32_t share;                 // what the open took from the MEDIA row
+    uint32_t row;                   // its MEDIA row in the PSRAM ledger (moy_mem.h)
+    uint32_t share;                 // what the row is charged: the open's figure, less `sram`
 
     // the list and the commands: under the lock
     uint16_t e_src[MOY_MEDIA_ENTRIES], e_title[MOY_MEDIA_ENTRIES];
@@ -2166,6 +2168,11 @@ static int sram_refused(void) {
     return 1;
 }
 
+static void row_end(uint32_t row, uint32_t charged) {
+    moy_mem_uncharge(row, charged);
+    (void)moy_mem_end(row);
+}
+
 static int media_open(uint32_t pid, int rate, int channels) {
     if (sram_refused()) {
         return -MOY_MEDIA_ENOMEM;
@@ -2188,16 +2195,24 @@ static int media_open(uint32_t pid, int rate, int channels) {
     }
     s_rate = rate;
     s_channels = channels;
+    // The run's row is charged the open's figure: its blocks are moy_kalloc's
+    // (the KERNEL row) and its stack and state are placed where they fit.
     uint32_t share = share_of(channels);
-    if (moy_share_take(MOY_SHARE_MEDIA, share) != MOY_PLAY_OK) {
+    uint32_t row = moy_mem_row(MOY_MEM_MEDIA, "media");
+    if (row == 0u) {
+        return -MOY_MEDIA_ENOSPC;
+    }
+    if (moy_mem_charge(row, share) != MOY_MEM_OK) {
+        (void)moy_mem_end(row);
         return -MOY_MEDIA_ENOSPC;
     }
     media_t *m = block_alloc(sizeof(media_t) + MOY_MEDIA_PCM_FRAMES * (size_t)channels * sizeof(int16_t));
     if (m == NULL) {
-        moy_share_give(MOY_SHARE_MEDIA, share);
+        row_end(row, share);
         return -MOY_MEDIA_ENOMEM;
     }
     m->pid = pid;
+    m->row = row;
     m->share = share;
     m->out = (int16_t *)(m + 1);
     m->out_rate = rate;
@@ -2220,7 +2235,7 @@ static int media_open(uint32_t pid, int rate, int channels) {
         moy_kfree(m->stack);
 #endif
         block_free(m);
-        moy_share_give(MOY_SHARE_MEDIA, share);
+        row_end(row, share);
         return -MOY_MEDIA_ENOMEM;
     }
     mp3dec_init(m->dec);
@@ -2230,7 +2245,7 @@ static int media_open(uint32_t pid, int rate, int channels) {
 #endif
         block_free(m->dec);
         block_free(m);
-        moy_share_give(MOY_SHARE_MEDIA, share);
+        row_end(row, share);
         return moy_loop_job == NULL ? -MOY_MEDIA_ENODEV : -MOY_MEDIA_EBUSY;
     }
 #ifdef MOY_ON_BOARD
@@ -2246,12 +2261,12 @@ static int media_open(uint32_t pid, int rate, int channels) {
         moy_kfree(m->stack);
         block_free(m->dec);
         block_free(m);
-        moy_share_give(MOY_SHARE_MEDIA, share);
+        row_end(row, share);
         return -MOY_MEDIA_ENOMEM;
     }
 #endif
     // the row counts PSRAM: what internal SRAM holds goes back to it
-    moy_share_give(MOY_SHARE_MEDIA, m->sram);
+    moy_mem_uncharge(row, m->sram);
     m->share -= m->sram;
 #if MOY_MEDIA_MIX
     moy_aud_lock();
@@ -2276,8 +2291,8 @@ static void task_end(media_t *m) {
         vTaskDelay(1);
     }
     vTaskDelete(m->task);
-    heap_caps_free(m->tcb);
-    heap_caps_free(m->stack);
+    moy_kfree(m->tcb);
+    moy_kfree(m->stack);
 }
 #endif
 
@@ -2310,7 +2325,7 @@ static void reap(media_t *m) {
     task_end(m);                        // idle: it waits on its notification and holds nothing
 #endif
     moy_mutex_destroy(&m->mtx);
-    uint32_t share = m->share, pid = m->pid;
+    uint32_t share = m->share, row = m->row, pid = m->pid;
     s_end.runs++;
     s_end.pid = pid;
     s_end.client = m->client;
@@ -2321,7 +2336,7 @@ static void reap(media_t *m) {
     file_close(m, 0);
     block_free(m->dec);
     block_free(m);
-    moy_share_give(MOY_SHARE_MEDIA, share);
+    row_end(row, share);
     moy_lease_let(pid, MOY_LEASE_MEDIA);    // STALE where the row's drop ended the run
     uint32_t mask;
     moy_lease_wifi_release(pid, "media", 5, &mask);

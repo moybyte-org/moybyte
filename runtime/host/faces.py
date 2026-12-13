@@ -20,6 +20,7 @@ FACES = (
     ("moy_loop", "moy_loop", False, True),
     ("moy_lora", "moy_lora", False, True),
     ("moy_media", "moy_media", False, True),
+    ("moy_mem", "moy_mem", False, False),
     ("moy_mic", "moy_mic", False, False),
     ("moy_midi", "moy_midi", False, False),
     ("moy_play", "moy_play", False, True),

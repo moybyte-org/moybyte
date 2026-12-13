@@ -18,7 +18,7 @@ from runtime.moyimg import encode_moyimg
 from unix_mp import require_unix_mp
 
 DRIVER = r'''
-import moycore, moy_play, moy_glass
+import moycore, moy_play, moy_glass, moy_mem
 from array import array
 
 moy_glass.stats()                       # the glass's tables, as a board has them
@@ -42,7 +42,7 @@ print("LIVE", cart_rows())
 moycore.close()
 print("CLOSED", cart_rows())
 moy_play.end(run)
-print("ENDED", cart_rows(), moy_glass.stats()[8])
+print("ENDED", cart_rows(), moy_mem.held(moy_mem.PROCS))
 '''
 
 

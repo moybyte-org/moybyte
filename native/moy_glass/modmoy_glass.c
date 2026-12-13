@@ -32,6 +32,7 @@
 #include <string.h>
 
 #include "moy_kmem.h"
+#include "moy_mem.h"
 #ifdef MOY_ON_BOARD
 #include "moy_pages.h"
 #endif
@@ -58,23 +59,36 @@ static void tab_release(void *p, size_t n) {
     moy_kfree(p);
 }
 
+// Every buffer is booked in the PSRAM ledger (moy_buf.h, THE LEDGER): its use
+// names the standing row of its kind.
+static uint32_t row_of(uint8_t use) {
+    return moy_mem_kind_row(use == MOY_USE_CART ? MOY_MEM_PROCS
+                            : use == MOY_USE_KERNEL ? MOY_MEM_GLASS : MOY_MEM_CACHE);
+}
+
+#define PX_FLAGS (MOY_KMEM_PSRAM | MOY_KMEM_DMA | MOY_KMEM_ZERO)
+
 #ifdef MOY_ON_BOARD
 // A big buffer is PSRAM pages mapped side by side (moy_pages.h), which a
 // heap cut into pieces still gives while it has the pages free; the heap's
 // own block where the window has no room or the buffer is small.
-static void *px_alloc(size_t n) {
+static void *px_alloc(size_t n, uint8_t use) {
     void *p = moy_pages_alloc(n);
     if (p != NULL) {
         memset(p, 0, n);
+        (void)moy_mem_book(row_of(use), p, n, (uint32_t)(uintptr_t)__builtin_return_address(0));
         return p;
     }
-    return heap_caps_aligned_calloc(64, 1, n, MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA);
+    return moy_mem_take(row_of(use), n, 64u, PX_FLAGS);
 }
 
 static void px_release(void *p, size_t n) {
     (void)n;
-    if (!moy_pages_free(p)) {
-        heap_caps_free(p);
+    if (moy_pages_owns(p)) {
+        (void)moy_mem_unbook(p);
+        moy_pages_free(p);
+    } else {
+        (void)moy_mem_give(p);
     }
 }
 
@@ -86,23 +100,32 @@ static size_t px_largest(void) {
     return heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
 }
 #else
-static void *px_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_ZERO);
+static void *px_alloc(size_t n, uint8_t use) {
+    return moy_mem_take(row_of(use), n, 64u, PX_FLAGS);
 }
 
 static void px_release(void *p, size_t n) {
     (void)n;
-    moy_kfree(p);
+    (void)moy_mem_give(p);
 }
 
 #endif
 
+static void px_reuse(void *p, uint8_t use) {
+    (void)moy_mem_move(p, row_of(use));
+}
+
+static void px_evicted(size_t n) {
+    moy_mem_dropped(n);
+}
+
 static const moy_htab_mem_t glass_mem = { tab_alloc, tab_release };
 #ifdef MOY_ON_BOARD
-static const moy_glass_px_t glass_px = { px_alloc, px_release, px_free_total,
-                                         px_largest };
+static const moy_glass_px_t glass_px = { px_alloc, px_release, px_reuse, px_evicted,
+                                         px_free_total, px_largest };
 #else
-static const moy_glass_px_t glass_px = { px_alloc, px_release, NULL, NULL };
+static const moy_glass_px_t glass_px = { px_alloc, px_release, px_reuse, px_evicted,
+                                         NULL, NULL };
 #endif
 
 static void ready(void) {
@@ -362,17 +385,21 @@ static mp_obj_t glass_owner_end(mp_obj_t h) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(glass_owner_end_obj, glass_owner_end);
 
-// row(h) -> (nbytes, role, origin, owner, holder, cls)
+// row(h) -> (nbytes, role, origin, owner, holder, cls): `cls` its owner's
+// class, the kernel's for a row on loan to none.
 static mp_obj_t glass_row(mp_obj_t h) {
     ready();
     moy_buf_row_t *r;
     if (moy_buf_get(h_arg(h), &r) != MOY_GLASS_OK) {
         raise_rc(MOY_GLASS_STALE, "buffer");
     }
+    moy_owner_row_t *o;
+    uint8_t cls = r->owner != 0u && moy_owner_get(r->owner, &o) == MOY_GLASS_OK
+        ? o->cls : MOY_CLASS_KERNEL;
     mp_obj_t t[6] = {
         mp_obj_new_int_from_uint(r->nbytes), MP_OBJ_NEW_SMALL_INT(r->role),
         MP_OBJ_NEW_SMALL_INT(r->origin), mp_obj_new_int_from_uint(r->owner),
-        mp_obj_new_int_from_uint(r->holder), MP_OBJ_NEW_SMALL_INT(r->cls),
+        mp_obj_new_int_from_uint(r->holder), MP_OBJ_NEW_SMALL_INT(cls),
     };
     return mp_obj_new_tuple(6, t);
 }
@@ -414,16 +441,15 @@ static mp_obj_t glass_stats(void) {
     ready();
     moy_glass_stats_t s;
     moy_glass_stats(&s);
-    mp_obj_t t[14] = {
+    mp_obj_t t[11] = {
         MP_OBJ_NEW_SMALL_INT(s.rows), MP_OBJ_NEW_SMALL_INT(s.peak),
         MP_OBJ_NEW_SMALL_INT(s.pool_rows), mp_obj_new_int_from_uint(s.pool_bytes),
         mp_obj_new_int_from_uint(s.pool_bound), MP_OBJ_NEW_SMALL_INT(s.heap_rows),
-        mp_obj_new_int_from_uint(s.heap_bytes), mp_obj_new_int_from_uint(s.kernel_bytes),
-        mp_obj_new_int_from_uint(s.cart_bytes), MP_OBJ_NEW_SMALL_INT(s.owners),
-        MP_OBJ_NEW_SMALL_INT(s.evictions), mp_obj_new_int_from_uint(s.px_free),
-        mp_obj_new_int_from_uint(s.px_largest), MP_OBJ_NEW_SMALL_INT(moy_canvas_count()),
+        mp_obj_new_int_from_uint(s.heap_bytes), MP_OBJ_NEW_SMALL_INT(s.owners),
+        mp_obj_new_int_from_uint(s.px_free), mp_obj_new_int_from_uint(s.px_largest),
+        MP_OBJ_NEW_SMALL_INT(moy_canvas_count()),
     };
-    return mp_obj_new_tuple(14, t);
+    return mp_obj_new_tuple(11, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(glass_stats_obj, glass_stats);
 

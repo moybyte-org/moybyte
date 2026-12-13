@@ -231,9 +231,9 @@ int moy_wasi_web_instantiate(moy_wasi_web_run_t *run, char *err, size_t errlen) 
 
 void moy_wasi_web_close(moy_wasi_web_module_t *m) {
     web_cmd_close();
-    free(m->imports);
-    free(m->exports);
-    free(m->text);
+    moy_kfree(m->imports);
+    moy_kfree(m->exports);
+    moy_kfree(m->text);
     memset(m, 0, sizeof *m);
 }
 

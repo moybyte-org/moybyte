@@ -320,7 +320,7 @@ void moycore_run_flag_xor(moycore_run_t *c, int n, int mask) {
 }
 
 int moycore_run_set_cfg(moycore_run_t *c, const char *blob, size_t len) {
-    free(c->cfg);
+    moy_kfree(c->cfg);
     c->cfg = NULL;
     c->cfg_len = 0;
     if (!blob || len == 0) {
@@ -391,7 +391,7 @@ int moycore_run_view(const moycore_run_t *c, int *w, int *h) {
 void moycore_run_close(moycore_run_t *c) {
     moy_kfree(c->sheet_own);
     c->sheet_own = NULL;
-    free(c->cfg);
+    moy_kfree(c->cfg);
     c->cfg = NULL;
     c->cfg_len = 0;
     if (CUR == c) {

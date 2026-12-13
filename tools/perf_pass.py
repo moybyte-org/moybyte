@@ -4,7 +4,7 @@
 #   -- the protocol         protocol, protocol_key, same_protocol, protocol_name, infer_protocol
 #   -- the comparison       band, compare, block
 #   -- the gate             accept_record, baseline, gate_band, verdict, gate, sram_moves
-#   -- the measurement      measure (the boot animation, desk idle, heap, SRAM by part, code area, owners, the cycle, window drag, the roster, the compiled cart)
+#   -- the measurement      measure (the boot animation, desk idle, heap, SRAM by part, code area, owners, ledger, the cycle, window drag, the roster, the compiled cart)
 #   Stage                   one board's phases, their metrics and errors
 #   -- the command line     main (`tools/board.py perf-baseline`)
 """A board's perf measurement: its phases, the record, the band and the gate.
@@ -55,6 +55,11 @@ WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
                     the app services' Lua states' (moycore.svc_budget) and
                     the buffers moy_alloc's registry holds, each None
                     where the build lacks the meter
+    ledger          the LEDGER line (dev_channel.ledger_line): the PSRAM
+                    ledger's refusals, cache refusals, drops and strays
+                    since the boot, the gc's growth stall and its longest
+                    (LEDGER_SPEC), each gated LOWER; None where the build
+                    lacks the meter
     the cycle       one cart per runtime (CYCLE_CARTS) opened and closed
                     CYCLES times after one that warms it, the heaps, the
                     owners and the code area read at the idle desk before
@@ -217,8 +222,8 @@ SPIN_RATIO = 4.0
 
 # The default noise band a unit's change must pass to be flagged, in %, and the
 # least absolute move that can flag at all.
-DEFAULT_BAND = {"fps": 5.0, "ms": 10.0, "us": 25.0, "KiB": 5.0, "/min": 25.0}
-MIN_MOVE = {"fps": 1.0, "ms": 1.0, "us": 500.0, "KiB": 32.0, "/min": 2.0}
+DEFAULT_BAND = {"fps": 5.0, "ms": 10.0, "us": 25.0, "KiB": 5.0, "/min": 25.0, "count": 25.0}
+MIN_MOVE = {"fps": 1.0, "ms": 1.0, "us": 500.0, "KiB": 32.0, "/min": 2.0, "count": 2.0}
 # How many MADs of spread a change must clear when the samples are noisier
 # than the default band.
 MAD_K = 3.0
@@ -912,6 +917,32 @@ def owners_metrics(line):
     return out
 
 
+# The LEDGER line's figures (dev_channel.ledger_line) the record keeps:
+# metric, field, unit, gated. The PSRAM ledger's refusals, cache refusals,
+# drops, strays and stale entries (a booked block freed past moy_kfree, its
+# address made again) are counts since the session's boot, and the gc's growth stall the
+# time its growths took (tools/patch_gc_meters.py), the longest since the
+# last read; each gates LOWER against the board's history
+# (native/moy_kernel/memory_budget.md section 7). The block table's high-water
+# mark is information, for sizing the table from data.
+LEDGER_SPEC = (("ledger refused", "refused", "count", True),
+               ("ledger cache refusals", "cache_refused", "count", True),
+               ("ledger drops", "drops", "count", True),
+               ("ledger strays", "strays", "count", True),
+               ("ledger stale", "stale", "count", True),
+               ("ledger table high", "table_high", "count", False),
+               ("gc grow stall", "grow_us", "us", True),
+               ("gc grow stall longest", "grow_max_us", "us", True))
+
+
+def ledger_metrics(line):
+    """{name: metric} of a LEDGER line; each None where the build lacks its
+    meter (`-`, `LEDGER -`, or no reply)."""
+    got = _fields(line, "LEDGER") or {}
+    return {name: metric(got.get(key), unit, LOWER, n=1, gated=gate)
+            for name, key, unit, gate in LEDGER_SPEC}
+
+
 def boot_anim_metrics(anim):
     """{"boot anim <name>": metric} of the dev channel's start `anim` (its
     own band and floor, BOOT_ANIM_SPEC), each None where none played
@@ -1153,6 +1184,11 @@ class Stage:
         """The OWNERS line: the Lua heap and the buffer registry."""
         self.metrics.update(owners_metrics(
             self.b.cmd("owners", wait_for="OWNERS", timeout=20.0)))
+
+    def ledger(self):
+        """The LEDGER line: the PSRAM ledger's counts and the growth stall."""
+        self.metrics.update(ledger_metrics(
+            self.b.cmd("ledger", wait_for="LEDGER", timeout=20.0)))
 
     def memory(self):
         """{name: metric} of the memory the cycle holds (perf_drift.CYCLE):

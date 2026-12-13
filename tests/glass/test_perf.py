@@ -222,6 +222,8 @@ def end_probe(board):
         b = m.get("value")
         perf.RUN.drift[name] = None if a is None or b is None else round(b - a, 2)
     perf.RUN.metrics.update(perf_drift.metrics(perf.RUN.start, st.metrics))
+    perf.RUN.metrics.update({SESSION + name: st.metrics[name] for name in LEDGER
+                             if name in st.metrics})
     return st.metrics
 
 
@@ -244,6 +246,11 @@ def drifted(end, names):
             out.append((name, base, val, bd))
     return out
 
+
+# The LEDGER line's figures, counted since the boot: the end probe's are the
+# session's (native/moy_kernel/memory_budget.md section 7).
+SESSION = "session "
+LEDGER = tuple(name for name, _k, _u, _g in perf_pass.LEDGER_SPEC)
 
 RATES = ("desk idle fps", "desk idle loop", "%s fps" % perf.PROBE_CART,
          "%s frame" % perf.PROBE_CART)
@@ -286,3 +293,14 @@ def test_perf_drift_internal_sram(end_probe):
     (#91)."""
     drift_holds(end_probe, ["heap sram free", "heap sram largest"] + [
         "sram %s" % p for p in perf_pass.SRAM_PARTS])
+
+
+@needs("console")
+def test_perf_drift_ledger(end_probe):
+    """What the session cost the PSRAM ledger, read at its end: the takes
+    refused, the caches refused and dropped, the gives of blocks it never
+    booked and the gc's growth stall, each within its band of the board's
+    history, which gates them LOWER (native/moy_kernel/memory_budget.md section
+    7)."""
+    worse = perf.gate_keys([SESSION + name for name in LEDGER])
+    assert not worse, perf.worse_text(worse)

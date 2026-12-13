@@ -122,7 +122,7 @@ int moy_screen_slot_open(uint32_t pid, int w, int h, int depth) {
     if (px == NULL) {
         return -ENOMEM;
     }
-    free(s->px);
+    moy_kfree(s->px);
     memset(s, 0, sizeof(*s));
     s->w = w;
     s->h = h;
@@ -149,7 +149,7 @@ void moy_screen_slot_close(uint32_t pid) {
         writing = s->state == WRITING;
         MOY_SYNC_UNLOCK(&s_lock);
     }
-    free(s->px);
+    moy_kfree(s->px);
     s->px = NULL;
     __atomic_store_n(&s->pid, 0u, __ATOMIC_RELEASE);
 }

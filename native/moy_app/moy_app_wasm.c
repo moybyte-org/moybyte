@@ -183,7 +183,7 @@ static int32_t run(void *e, int how, int row, const span_t *f, int nf, uint8_t *
         r = h.r;
     }
     if (buf != stack) {
-        free(buf);
+        moy_kfree(buf);
     }
     return r;
 }

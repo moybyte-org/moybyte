@@ -103,7 +103,7 @@ static int open_run(run_t *r, moy_canvas *c) {
         if (sh != NULL) {
             moy_theme_shape(name, strlen(name), sh);
             moy_ui_shape_use(sh);
-            free(sh);
+            moy_kfree(sh);
         }
         moy_ui_look_set(MOY_UI_LOOK_RUN, tok);
         s_gen = gen;

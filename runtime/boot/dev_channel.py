@@ -6,6 +6,7 @@
 #   sram_parts         the SRAM line: which part holds internal SRAM
 #   code_line          the CODE line: the code area, used, free and held
 #   owners_line        the OWNERS line: the Lua heaps and the buffer registry
+#   ledger_line        the LEDGER line: the PSRAM ledger's counts and the gc's growth stall
 #   DevChannel         the serial line commands: one class, every board
 #   DevChannel.run     the command table, after the registered words
 #   DevChannel.report  the per-tick diag line
@@ -709,6 +710,35 @@ def owners_line(moycore=None, moy_alloc=None, covers=None):
         _num(lua_s), _num(lua_p), _num(svc), _num(buffers), _num(cov))
 
 
+# The PSRAM ledger's stats() fields the LEDGER line carries (moy_mem.h's
+# moy_mem_stats_t, in its order), by the name the line gives each.
+LEDGER_FIELDS = ("psram_free", "psram_largest", "table_cap", "table_used", "table_high",
+                 "rows", "rows_high", "refused", "over", "cache_refused", "drops",
+                 "drop_bytes", "strays", "stale")
+
+
+def ledger_line(moy_mem=None, gc=None):
+    """The `LEDGER` line: the PSRAM ledger's counts since boot
+    (native/moy_kernel/moy_mem.h), each kind's bytes, and the gc's growth
+    stall (tools/patch_gc_meters.py, gc.grows(); the longest since the last
+    read, which this read resets).
+
+        LEDGER psram_free=F ... stale=T procs=P ... cache=C grows=N added=A
+               grow_us=U grow_max_us=M
+
+    A figure this build cannot read is `-`; `LEDGER -` with no ledger."""
+    if moy_mem is None:
+        return "LEDGER -"
+    st = moy_mem.stats()
+    parts = ["%s=%d" % (k, v) for k, v in zip(LEDGER_FIELDS, st)]
+    parts += ["%s=%d" % (moy_mem.kind_name(k), moy_mem.held(k)) for k in range(moy_mem.KINDS)]
+    grows = getattr(gc, "grows", None)
+    g = grows() if grows is not None else (None,) * 4
+    parts += ["%s=%s" % (k, _num(v)) for k, v in zip(("grows", "added", "grow_us",
+                                                      "grow_max_us"), g)]
+    return "LEDGER " + " ".join(parts)
+
+
 def _import(name):
     try:
         return __import__(name)
@@ -1336,6 +1366,8 @@ class DevChannel:
       skip, gov       retired with FRAMESKIP and the governor (#217); both
                       decline and name `steady`
       mem             a forced collect + the live/free split
+      ledger          the LEDGER line: the PSRAM ledger's counts and each
+                      kind's bytes, and the gc's growth stall (ledger_line)
       bl 0|1          panel backlight. The board keeps RENDERING either way, so
                       a dark screen is a fine way to bench unattended.
       vol <0-7>       master audio level; 0 is silent
@@ -2290,6 +2322,10 @@ class DevChannel:
         if cmd == "owners":
             print(owners_line(_import("moycore"), _import("moy_alloc"),
                               getattr(ws, "covers", None)))
+            return
+        if cmd == "ledger":
+            import gc
+            print(ledger_line(_import("moy_mem"), gc))
             return
         if cmd == "mem":
             import gc

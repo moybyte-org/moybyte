@@ -1,0 +1,394 @@
+# One owner for PSRAM (2026-12)
+
+**Decided (owner, 2026-12-13): PSRAM has one owner, a ledger in the kernel,
+on every board that shares it between the Python heap and the C side.** It
+reverses the 2026-09-27 decision not to build an interim memory mechanism
+(`native/moy_kernel/README.md`, Decisions): that decision held that the VM
+stop undoes such work, which is true only while a compiled game runs in front.
+The shell, the Editor and every app run with the VM up, and the P4s have no
+stop at all (`MOY_PLAY_KEEP_LEVER`, `native/moy_play/moy_play.h`). This
+document is the design; #112 holds the readings and the phases' state.
+
+## 1. The problem
+
+PSRAM has many accountants and no owner. Each keeps part of the picture and
+answers a shortage its own way:
+
+| accountant | what it knows | its answer to a shortage |
+|---|---|---|
+| the split reserve (`moybyte_patch_gc_split_reserve`, `tools/esp32_build_lib.sh`) and its loan (`native/moy_wasm/modmoy_wasm.c`, THE LOAN) | PSRAM free and the largest block against a figure a boolean lowers | the heap does not grow; Python raises MemoryError |
+| THE SHARES (`native/moy_play/moy_play.h`, `native/moy_play/moy_shares.c`) | a cap and a count per kind, lockless, VM task only | the taker refuses; the count is kept apart from the allocation |
+| the glass's buffer table (`native/moy_glass/moy_buf.h`) | every off-heap pixel buffer, its role, owner and liveness, and the pool | the pool is evicted and the allocation tried once more; then a gc-heap buffer |
+| `moy_kmem` (`native/moy_kernel/moy_kmem.h`) | placement, the sites table of large blocks, THE HIGH END | NULL |
+| the `moybuf` registry (`native/moy_alloc/`, `runtime/toolkit/moybuf.py`) | Python's off-heap payloads | a `bytearray` on the gc heap instead |
+| the WMs (`release_cache` in `runtime/wm/wm.py` and `runtime/wm/wm_windowed.py`) | their caches, in a fixed order | released by whichever caller caught the error |
+
+The week of 2026-12-08 showed the gaps (#112 has the readings). The S3
+journey's save and deferred open failed on small requests with free room
+inside the gc heap: its free bytes lay in holes, PSRAM free sat under the
+reserve so the heap could not grow, and WM caches (two hold layers and the
+home's retained frame) held the difference. `Workstation.with_room` gives the
+caches back and runs the work again, but the next modal makes them again
+wherever PSRAM stands, inside the reserve included, so a long session drifts
+down: the pause card check failed back to back, and the Code tab ran out after
+long sessions. A compiled run's frame scratch took PSRAM's largest block before
+native Doom's zone asked for it. On a P4 a run's high-end hold starved its own
+AOT load, answered by a retry without the hold. The P4s' drift allowances
+(`tools/perf_drift.py`) were raised twice. Each was fixed at its own site, and
+`runtime/` and `device/` carry dozens of MemoryError handlers. (The C3's
+failure of the same week, an ESP-IDF setting that split its one heap, is
+outside any ledger: section 3.)
+
+## 2. Decisions
+
+1. **One ledger, folded from what exists** (`native/moy_kernel/moy_mem.h`:
+   the portable ledger `moy_mem.c` over a heap's operations, which
+   `moy_kmem.c` gives a board and `moy_mem_host.c` the host and the browser).
+   `moy_kalloc`'s sites table is the ledger's block table, and every PSRAM
+   block of `MOY_MEM_ROW_MIN` (4 KiB) or more is an entry of it, so nothing
+   bypasses it. The glass's cache and pool rows are
+   its view of ledger entries, THE SHARES' lines are its caps, and the split
+   reserve is its rule for the heap. Section 4.5 lists what each loses. Every
+   app, WM and editor stays Python (`native/moy_kernel/README.md`): Python asks
+   the ledger, it does not keep one.
+2. **Two classes.** A *required* row is memory something cannot run without: a
+   gc heap area, a run (its blocks, window, frame scratch and load), a native
+   module's memory, a Lua heap, the media service, a ring, ELF text, a lane's
+   stack, the system and game canvases, the compositors' buffers, a C-owned
+   byte buffer. A *cache* row is memory whose loss costs a repaint or a
+   re-read. One table in `moy_mem.h` gives every glass role its class
+   (section 4.4).
+3. **A cache is made only from headroom.** A cache of `n` bytes is made only
+   where PSRAM free, less `n`, stays at or above the reserve plus one growth
+   step (`MOYBYTE_GC_GROW_MAX`). Within two steps of that line the largest
+   free block must also stay a step; further from it the block is not asked,
+   since asking walks the heap with interrupts off. A refused cache is a
+   cache that is not live (4.3), and its holder draws without it. Caches
+   cannot crowd out the heap's growth, so a session cannot drift down
+   through them.
+4. **One eviction path.** When a required take would fail, the ledger drops
+   caches in a declared order until the allocation succeeds, and the
+   allocation attempt is the fit test. It stops when the caches left cannot
+   help: when they hold less than the shortfall, or when only contiguity is
+   short and every cache left is pages, whose drop gives back scattered runs.
+   This replaces every per-site retry (section 6).
+5. **Only the VM's task drops**, by task identity, with or without a VM on it
+   (the kernel's frames during a stop and the VM's restart run on that task).
+   A take on any other task never drops: a run reserves its need first (6),
+   and a shortfall nobody declared is posted to the VM's task (4.2).
+6. **A run's need is a reservation.** `moy_mem_need` drops caches until the
+   need fits, then holds it as the run's row: the run's takes on its own task
+   draw it down, and what is left goes back at the run's end. While it stands,
+   neither the heap nor a cache may grow into it.
+7. **The reserve is the desk's figure plus what a declared run has still to
+   take** (section 4.2). No holder lends it; the boolean loan goes.
+8. **Big byte buffers leave the gc heap,** after the heap's areas are pages
+   (section 9). A `bytes`, `bytearray` or `array` of `MOY_MEM_GC_BIG` (8 KiB)
+   or more that the shell keeps (a sprite sheet, a map's cells, Paint's
+   temporaries, a cover's decode, the PICO-8 machine's memory) is a required
+   ledger row reached as a memoryview; the code that fills and reads it stays
+   Python.
+9. **Nothing degrades silently.** A refused required take raises MemoryError
+   naming the row, the bytes, PSRAM's free and largest, what was dropped and
+   the fix. `moybuf`'s gc-heap fallback, the glass's HEAP-origin buffers and
+   the PICO-8 pair's slower port go: their callers get that error once the
+   caches are gone, and the launch's verdict says it (section 6). Cache
+   refusals and drops are gated pass metrics (section 7).
+10. **No fixed region for the Python heap** (section 9).
+
+## 3. Per board
+
+| boards | PSRAM | the ledger there |
+|---|---|---|
+| `tdeck`, `guition_s3`, `cores3` | 8 MB shared by the heap and the C side; the VM stop exists | the whole design |
+| `p4`, `guition_p4`, `elecrow_p4` | 32 MB; no reserve today (each `build.sh` declines it); no VM stop | the whole design; the desk's figure is the owner's to set (section 4.2), never the PROCS cap |
+| `xiao_zero` | 8 MB; headless, no shares line, no WM | rows counted, no caches, no reserve rule |
+| `c3_zero` | none: one internal heap | an ABSENCE: no table (`moy_kmem.h`), no caches; a take and a give pass to the heap uncounted. Its mechanism stays `zero_host.LASTING` and `tests/test_zero_heap.py`; an ESP-IDF block that splits its heap is no ledger's |
+| host, browser | none | the same C over fake heap ops; a test stands in for a board's line and its heap, as `moy_share_use` and `tests/test_moy_pages.py` do |
+
+## 4. The ledger
+
+### 4.1 Rows and blocks
+
+A **row** is an owner: the heap, a run, a service, the media service, a
+lane, the glass's kernel buffers, a cache. It holds its kind (HEAP, PROCS,
+MEDIA, RINGS, ELF, LANES, GLASS, BUFS, KERNEL, CACHE), its class, its bytes,
+what it is charged beyond its blocks (a pthread stack, a declared figure),
+and for a run its reservation. Each kind has a standing row, made with the
+ledger (`moy_mem_kind_row`); a run or a service makes its own and ends it
+once it holds nothing. Required rows aggregate: a Lua heap's chunks or a
+run's blocks add bytes to one row. A cache row is one block, with its order,
+its hold count and its owner's drop function.
+
+A **block** is a table entry: address, bytes, row, the caller's return
+address. The table is an open-addressed hash on the address, so a give is
+O(1); it is sized at boot for PSRAM's size over `MOY_MEM_ROW_MIN`, plus
+`MOY_MEM_TABLE_EXTRA` entries for `moy_kalloc`'s internal blocks (the
+`sram` census's sites) and takes under that size, so it cannot fill while
+PSRAM has room, and its high-water mark is a stat. A take is booked whatever
+its size, and a `moy_kalloc` PSRAM block of `MOY_MEM_ROW_MIN` or more is the
+KERNEL row's. Smaller `moy_kalloc` blocks, and ESP-IDF's and lwIP's own,
+belong to no row: the reserve keeps room for them.
+
+### 4.2 The C face
+
+```c
+uint32_t moy_mem_row(uint8_t kind, const char *tag);              // an owner; 0 refused
+uint32_t moy_mem_kind_row(uint8_t kind);                          // the kind's standing row
+int moy_mem_end(uint32_t row);                                    // refused while it holds bytes
+void *moy_mem_take(uint32_t row, size_t n, size_t align, unsigned kmem_flags);
+void *moy_mem_resize(void *p, size_t n);                          // in place or moved
+int moy_mem_give(void *p);                                        // its row from the table
+int moy_mem_charge(uint32_t row, size_t n);                       // bytes beyond its blocks
+void moy_mem_uncharge(uint32_t row, size_t n);
+int moy_mem_book(uint32_t row, void *p, size_t n, uint32_t ra);   // moy_kalloc's, moy_pages'
+uint32_t moy_mem_unbook(void *p);
+int moy_mem_move(void *p, uint32_t row);                          // a pooled buffer lent again
+void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,
+                    void (*drop)(void *ctx), void *ctx);          // NULL: no headroom
+void moy_mem_hold(void *cache);                                   // a held cache is never dropped
+void moy_mem_unhold(void *cache);
+int moy_mem_need(uint32_t row, size_t total, size_t block);       // the reservation (2.6)
+int moy_mem_heap_grow(size_t needed);                             // the gc's growth (4.2)
+const char *moy_mem_why(void);  // the last refusal, with its fix
+void moy_mem_stats(moy_mem_stats_t *out);
+```
+
+**The lock.** One FreeRTOS mutex, a leaf: nothing else is taken while it is
+held and nothing allocates under it. A take checks and reserves its bytes in
+its row under the lock, allocates outside it, and commits or undoes them
+under it. Drops are chosen under the lock and run after it is released. A
+drop function is C, allocates nothing and takes no lock: it marks its owner's
+row not live and neuters its views, and the ledger frees the block. Takes,
+gives and drops never run from an ISR or a timer callback; an ISR's ring is
+internal and made at start. A drop of a glass row fences the compositor
+first (every fence is a synchronous wait on the calling task), so no present
+reads freed bytes and no present pins anything.
+
+**The shortfall.** A take on another task that would need a drop (a
+compiled run's `memory.grow` past its reservation, a run opened with no
+declared memory, a Lua service's chunk) posts its shortfall to the VM's task
+(the session's `vm_fn` handshake, `moy_vmq` for the rest) and waits for the
+answer: the drops, then its own retry once. With no VM's task to serve it,
+the take is refused with its reason.
+
+**The heap.** The gc patch (`+tools/patch_gc_ledger.py`, replacing
+`moybyte_patch_gc_split_reserve`) keeps `gc_get_max_new_split` a pure query
+(the smaller of the largest free block and free less the reserve), since
+`gc_info` and `gc.mem_free()` call it under the gc mutex. The drops happen in
+`gc_try_add_heap`, which runs after `GC_EXIT`: on the VM's task it calls
+`moy_mem_heap_grow(needed)`, and a growth smaller than `needed` is refused
+instead of adding an area that cannot hold the request. An area is a HEAP
+row's block, taken and given through `MP_PLAT_ALLOC_HEAP` and its free; the
+lent areas' tail cut (`moybyte_patch_gc_shrink_tail`) goes through
+`moy_mem_resize`. The VM's restart takes its first area the same way, so it
+can drop the pool before `moy_kernel_recovery(MOY_WHY_HEAP)`.
+
+**The reserve.** It is the board's desk figure (`MOYBYTE_GC_SPLIT_KEEP`)
+while no run holds a reservation, and `MOYBYTE_GC_SPLIT_LENT` plus what the
+runs' reservations have still to take while one does. A service declares no
+need and never lowers it. The other candidate, a reserve derived from the
+shares' unheld caps plus a floor, was rejected: PROCS is admission
+arithmetic that counts a Python world living in the VM heap
+(`runtime/run/player_fit.py`), so it would count that twice; on a P4 at an
+empty desk it is the whole PROCS cap; and on an S3 desk it is larger than
+today's reserve, tightening the heap exactly where the failures were.
+**The owner's configuration decision:** each board's two figures, and on the
+P4s whether the desk keeps any reserve at all (today none, so the P4s'
+reserve would be their runs' reservations alone).
+
+### 4.3 The Python face
+
+The kernel's face (`native/moy_kernel/face.json`) gains `moy_mem`:
+
+- `moy_mem.buf(n, row=None)`: a required C-owned buffer as a memoryview,
+  given back by `moy_mem.free(view)`; the VM's BUFS row unless a run's row is
+  named. It replaces `moybuf.alloc` and `moybuf.take`.
+- `canvas.new_cache(w, h, order)` and `moy_mem.cache(n, order)`: always an
+  object, with one flag, `live`, which is false when it was refused or has
+  been dropped. A draw into or read from one that is not live raises
+  MemoryError naming its fix (make it again); a view taken from it is
+  neutered by the drop, so a kept memoryview cannot reach freed bytes. A C
+  verb reads a cache's bytes after its last gc allocation, so no drop lands
+  inside one; no Python pin exists.
+- `with c.hold():` keeps a cache through a drag, a resize or a live modal,
+  frames at a time.
+- `moy_mem.epoch()`: bumped by every drop; the frame gate reads a moved epoch
+  as dirty, as it reads the kernel's (`moy_glass_kernel_epoch`).
+- `moy_mem.need(total, block)`, `moy_mem.stats()`, `moy_mem.chaos(mode)` (7).
+
+### 4.4 Classes and the drop order
+
+| glass role (`moy_buf.h`) | class |
+|---|---|
+| LAYER | required; a cache when made by `new_cache` |
+| BAKE | required for a run's picture; a cache for the wallpaper's |
+| SCRATCH | required; a run's frame scratch is inside its reservation |
+| CACHE (the bar's strip, the map cache) | cache |
+| PAINT | required |
+| POOL | the pool: exempt from the headroom rule up to its bound, so a drifted session keeps it; dropped first, as today's NOMEM eviction does. A layer released past the bound is freed |
+
+The drop order keeps today's (`WindowedWM.release_cache`, then
+`FullscreenStackWM.release_cache`): the pool, parked stamps oldest first, the
+overlays' snapshots, the home's retained frame, held pages, the drag
+backdrop. Today's conditions become holds: the snapshots while a popover is
+live, the backdrop through a drag or a resize, a modal's held pages while it
+is up. Never given back today and added after them: the bar's strip and the
+map cache, the wallpaper's bake, the shelf's covers. The order is one table
+in `moy_mem.h`.
+
+### 4.5 What the fold deletes
+
+- `moy_kmem.c`'s sites: `s_spill`, the linear scan, the portMUX and the walk
+  that drops a row freed past `moy_kfree`; `moy_mem_give` refuses a block it
+  has no entry for.
+- THE SHARES: `moy_shares.c`'s held counts and `moy_share_take`/`give`; the
+  lines stay as caps, and `moy_share_held` (which `moy_share_kill_below` and
+  the Player's `given_back` read) answers from the ledger for the refused
+  kinds (MEDIA, RINGS, ELF, LANES) only: the standing rows' bookings move
+  neither figure before phase 5's reservations.
+- `moy_buf.h`: `moy_buf_row_t`'s `cls` and the stats' `kernel_bytes`,
+  `cart_bytes` and `evictions`, which the ledger answers (the pixel
+  allocator books each buffer under its use, and the pool's eviction is a
+  drop); `MOY_ORIGIN_HEAP` and the stats' `heap_rows` and `heap_bytes` go
+  with the gc-heap fallback (phase 3). `pool_bytes` stays: it is the pool's
+  bound, which the glass keeps.
+- THE LOAN: `g_loans`, `reserve_loan` and `moybyte_gc_split_reserve`.
+
+## 5. How each holder moves
+
+| holder | today | in the ledger |
+|---|---|---|
+| gc heap areas | `MP_PLAT_ALLOC_HEAP` under the split reserve | HEAP blocks, pages (section 9) |
+| a compiled run's blocks, window, frame scratch and AOT load | `moy_kmem_high_hold`, the loan, a high glass buffer made before the run | one PROCS row reserved whole by `moy_mem_need`; the hold places it |
+| a native module's memory and stack | `heap_caps_aligned_alloc` (`native/moy_elf/moy_os.c`, `moy_os_proc.c`) | its run's PROCS row, ELF for its text |
+| a Lua game's heap | `heap_caps_aligned_alloc` chunks (`native/moycore/moycore_lua.c`) | the run's PROCS row, the chunks adding bytes |
+| a Lua service's heap | the same, on its own task | the service's row; a chunk past free room posts its shortfall |
+| the media service, rings, lanes | the rings take from the RINGS row; the media service's figure and the lanes' pthread stacks (`stack_alloc_caps`, `native/moy_wasm/moy_wasm_thread.c`) are charged to their rows, their blocks `moy_kalloc`'s | takes; a pthread stack moved to a static task over a ledger block |
+| the code area | flash, mapped in place (`native/moy_store/code_area.md`) | no row: it is not PSRAM |
+| canvases, compositor buffers, scan buffers | glass rows, `moy_alloc.malloc_dma` | GLASS rows |
+| WM hold layers, retained frame, stamps, snapshots, backdrop | glass layers, released by `release_cache` | caches through `new_cache` |
+| the shelf's covers | `moybuf` payloads, decoded into a gc `bytearray` and copied out (`runtime/shell/cover_cache.py`) | caches through `moy_mem.cache`, decoded in place |
+| sprite sheets, map cells, Paint's temporaries | `bytearray` (`runtime/carts/editors_sheet.py`, `runtime/editors/editors_paint_map.py`); Paint's pages are already `moybuf` (`runtime/toolkit/paint_doc.py`) | BUFS rows through `moy_mem.buf` |
+| the PICO-8 machine | a gc-heap pair (`device/moycore_glue.py`, `_p8_buffers`) | the run's PROCS row |
+| WAMR's own allocations | the vendored platform's `heap_caps` calls; its maps already through `moy_pages` (`native/moy_wasm/moy_wasm_mem.c`'s wraps) | through the fork's platform hook, re-vendored, the copy never edited |
+
+## 6. What it deletes, and what stays
+
+Deleted: `Workstation.with_room` and its callers; `desktop_spine.console_frame`'s
+MemoryError release; `release_cache` in both WMs, `WindowedWM._mint`'s loop and
+the Player's fit-check loop (`runtime/run/player.py`); `sess_open`'s retry
+without the hold and `glass_buf`'s (`native/moy_glass/modmoy_glass.c`); the
+glass's NOMEM eviction; the take, allocate, give-back-on-failure pattern in
+the media service, the input rings, the audio ring and the lanes; the
+handlers that make a cache and catch its failure (`runtime/wm/wm_overlays.py`,
+`runtime/wm/wm_paint.py`, `runtime/shell/screens.py`,
+`runtime/system/wallpaper.py`), which test `live` instead; `moybuf`'s fallback.
+
+Stays, as a verdict once the caches are gone: the Editor's "too large" on
+open, the idle autosave's "not now", the fit notice, and `_p8_for` in
+`device/moycore_glue.py`, whose refusal ends the PICO-8 launch with the fit
+notice instead of starting the slower port.
+
+When `release_cache` goes, `docs/theme_and_shell_2026-11.md` §8.1
+(Memory) is corrected to the drop order and holds in the same commit.
+
+## 7. The guards
+
+A mechanism promoted into one body needs a test, or it rots.
+
+- `tests/test_mem_ledger.py` builds the ledger on the host over a fake heap
+  of each board's line: a cache refused inside the reserve plus a step; drops
+  in the table's order, no further than needed, never of a held cache, and
+  stopping when the rest cannot help; a reservation drawn down and its rest
+  given back; a take on another task drops nothing and posts its shortfall;
+  no drop runs under the lock, and a drop function allocates nothing; a
+  refusal's text names the row, the bytes and the fix.
+- **The chaos lever** (`moy_mem.chaos`): one mode drops every unheld cache
+  at each growth and take, the other refuses every cache. The pixel goldens
+  and the journey (`tests/test_first_ten_minutes.py`) run under both.
+- `+tests/test_big_alloc.py` runs the shell's paths (a frame, a modal open
+  and closed, the pause card, an Editor tab switch, a save, Paint open) on the
+  boards' model of desktop MicroPython (`tests/unix_mp.py`), whose build
+  takes the counting patch, and fails a `bytes`, `bytearray` or `array` of
+  `MOY_MEM_GC_BIG` or more; other big gc allocations are metered, not failed.
+- **A ratchet, from phase 1** (`tests/test_mem_ratchet.py`): a pinned count
+  per file, which only goes down, of MemoryError handlers in `runtime/` and
+  `device/` outside the verdict sites, and of PSRAM allocations and frees in
+  `native/` outside `moy_kmem.c`, `moy_mem.c` and `moy_pages` (any
+  `heap_caps_*` allocation or free, a pthread `stack_alloc_caps`), with the
+  vendored trees' reasoned allowances (WAMR's until the fork's hook lands);
+  and a pinned count of the C library's `free()` in a native file that takes
+  from `moy_kalloc` (Lua's own libc pairs), since such a free leaves the
+  block's entry stale.
+- **Pass metrics, gated LOWER:** the ledger's refusals, cache refusals,
+  drops, strays and stale entries (a booked block freed past `moy_kfree`,
+  its address made again) per session from `moy_mem.stats()` (the dev channel's
+  `ledger` word, `tools/perf_pass.py`'s `LEDGER_SPEC`, held by
+  `test_perf_drift_ledger`), and a growth-stall meter, `gc.grows()` (the
+  time `gc_try_add_heap` takes, which phase 2's drops and fences join) in
+  `tools/patch_gc_meters.py`; the block table's high-water mark beside them
+  as information. A modal open
+  and a window drag are timed at the end of the drift session as well as at
+  its start. `guition_s3` joins the perf ledger's boards.
+
+The on-glass memory checks gate every phase on each board it touches:
+`test_perf_memory_cycle`, `test_perf_start_probe`, `test_perf_drift_gc_heap`
+and `test_perf_drift_internal_sram` (under `tools/perf_drift.py`'s
+allowances, which this work tightens and never raises),
+`test_wasi_commands_run_in_the_shell`, the radio's and the USB host's starts
+under a grown Lua heap (`tests/glass/test_sram.py`),
+`test_compiled_code_runs_in_place_from_the_code_area`, and
+`test_the_pause_menu_holds_the_heap` (`tests/glass/test_carts.py`), which
+reads the card's caches from `moy_mem.stats()`.
+
+## 8. Phases
+
+Each lands green on its own: the host suite, the gating checks above, and
+the P4s' drag fps and a big Python cart on `p4` and `guition_p4`.
+
+1. **Count.** The fold (4.5) with THE SHARES' lines as caps, its host test,
+   `moy_mem.stats()`, the ratchet and the pass metrics. Where a refusal would
+   move behaviour, the ledger counts and does not refuse for one pass cycle:
+   the lanes' pthread stacks and the media service's mixed figure are charged
+   to their rows (the caps refuse them exactly as THE SHARES' takes did),
+   PROCS is counted past its cap (`over`) and never refused, and
+   `moy_share_held`, which `player_fit` and `moy_share_kill_below` read,
+   answers for the refused kinds only (4.5).
+2. **The heap.** The gc patch over the ledger (4.2) and its areas as pages
+   (section 9). If the pages spike fails its gates, phase 3 waits.
+3. **Big buffers.** `moy_mem.buf`, the counting patch and its test; the
+   sheets, cells, Paint's temporaries, the covers' decode and the PICO-8 pair
+   move; `moybuf`'s fallback goes.
+4. **Caches.** `new_cache`, holds, drops, the epoch and the chaos lever; the
+   WM's caches, the pool, the bar's strip, the map cache, the wallpaper's bake
+   and the covers move; every release path in section 6 goes in the same
+   phase, since each is the other half of one.
+5. **Runs.** Reservations for compiled, native and Lua runs, the shortfall
+   post, the reserve rule (4.2); the loan and both retries without the hold
+   go.
+
+## 9. Open: a fixed region for the Python heap
+
+**For.** One contiguous region made at boot keeps C blocks out of the heap
+and the heap out of C's way: no reserve arithmetic, no area that one survivor
+keeps among C blocks, and a VM stop gives back one block whole.
+
+**Against.** A fixed region is sized for the heap's peak (the Editor's
+compile, the first-run scan) for the whole session, and on an 8 MB S3 that is
+PSRAM a compiled game with the VM up cannot have; the heap's room must move
+both ways. It does not touch the journey's failure, which was holes inside
+the gc heap and caches holding PSRAM. Raising the reserve, the cheap form of
+the same idea, was declined on 2026-09-26 (#158).
+
+**Decision: areas, as pages, before big buffers move.** Moving big buffers
+off the heap (phase 3) puts C blocks under `MOY_PAGES_MIN` among the heap's
+areas, where TLSF places them, and a growth step needs one contiguous block.
+A gc area taken as pages (`native/moy_pages/moy_pages.h`) needs only free
+64 KB-aligned runs, which such blocks break far less often; a heap cut finer
+than 64 KB still refuses them, so pages are a better odds, not immunity. So
+phase 2 takes areas as pages, and big buffers move only after it passes.
+
+Left open: whether a page in the middle of an area that a sweep finds empty
+is unmapped; and whether the drop order should put the covers before the
+home's retained frame, which phase 4's metrics decide.

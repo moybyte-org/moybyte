@@ -26,6 +26,41 @@
       {"py": "pin_clock(us)", "c": "moy_log_pin_clock", "example": [1000]}
     ]
   },
+  "moy_mem": {
+    "about": "the PSRAM ledger, native/moy_kernel/moy_mem.h",
+    "host": "moy_mem",
+    "headers": ["moy_mem.h"],
+    "consts": [
+      "MOY_MEM_PROCS as PROCS", "MOY_MEM_MEDIA as MEDIA", "MOY_MEM_RINGS as RINGS",
+      "MOY_MEM_ELF as ELF", "MOY_MEM_LANES as LANES", "MOY_MEM_HEAP as HEAP",
+      "MOY_MEM_GLASS as GLASS", "MOY_MEM_BUFS as BUFS", "MOY_MEM_KERNEL as KERNEL",
+      "MOY_MEM_CACHE as CACHE", "MOY_MEM_KINDS as KINDS", "MOY_MEM_ROW_MIN as ROW_MIN",
+      "MOY_MEM_OK as OK", "MOY_MEM_FIT as FIT", "MOY_MEM_NOMEM as NOMEM",
+      "MOY_MEM_STALE as STALE", "MOY_MEM_FULL as FULL", "MOY_MEM_HELD as HELD",
+      "MOY_MEM_BAD as BAD"
+    ],
+    "rows": [
+      {"py": "stats()", "c": "moy_mem_stats", "out": {"out": ["psram_free", "psram_largest", "table_cap", "table_used", "table_high", "rows", "rows_high", "refused", "over", "cache_refused", "drops", "drop_bytes", "strays", "stale"]}},
+      {"py": "held(kind)", "c": "moy_mem_held"},
+      {"py": "why()", "c": "moy_mem_why", "example": []},
+      {"py": "kind_name(kind)", "c": "moy_mem_kind_name", "example": [2]},
+      {"py": "fake(size, entries=4096)", "hand": true, "absent": ["mp"]},
+      {"py": "fake_largest(n)", "hand": true, "absent": ["mp"]},
+      {"py": "fake_read()", "hand": true, "absent": ["mp"]},
+      {"py": "row(kind, tag)", "hand": true, "absent": ["mp"]},
+      {"py": "kind_row(kind)", "hand": true, "absent": ["mp"]},
+      {"py": "end(r)", "hand": true, "absent": ["mp"]},
+      {"py": "take(r, n, align=0, flags=2)", "hand": true, "absent": ["mp"]},
+      {"py": "give(p)", "hand": true, "absent": ["mp"]},
+      {"py": "charge(r, n)", "hand": true, "absent": ["mp"]},
+      {"py": "uncharge(r, n)", "hand": true, "absent": ["mp"]},
+      {"py": "book(r, p, n, ra=0)", "hand": true, "absent": ["mp"]},
+      {"py": "unbook(p)", "hand": true, "absent": ["mp"]},
+      {"py": "move(p, r)", "hand": true, "absent": ["mp"]},
+      {"py": "row_bytes(r)", "hand": true, "absent": ["mp"]},
+      {"py": "dropped(n)", "hand": true, "absent": ["mp"]}
+    ]
+  },
   "moy_lease": {
     "about": "the lease table, native/moy_kernel/moy_lease.h",
     "host": "moy_lease",

@@ -307,11 +307,21 @@ def offheap(ws, depth=14, modules=None):
             "unowned": sorted(want.items())}
 
 
+def _ledger():
+    """The PSRAM ledger's kinds as {name: bytes} (native/moy_kernel/moy_mem.h),
+    or None where the module is absent."""
+    try:
+        import moy_mem as m
+    except ImportError:
+        return None
+    return {m.kind_name(k): m.held(k) for k in range(m.KINDS)}
+
+
 def pool():
     """The glass's buffer rows (native/moy_glass): the pool as {nbytes:
-    rows}, the paint bakes on loan as {owner handle: bytes}, and the table's
-    split by owner class and origin -- `glass`, the census's field -- or None
-    where the module is absent."""
+    rows}, the paint bakes on loan as {owner handle: bytes} and the table's
+    counts (`glass`), beside the PSRAM ledger's bytes by kind (`ledger`), or
+    None where the module is absent."""
     try:
         import moy_glass as g
     except ImportError:
@@ -330,10 +340,9 @@ def pool():
             "glass": {"rows": st[0], "peak": st[1], "pool_rows": st[2],
                       "pool_bytes": st[3], "pool_bound": st[4],
                       "heap_rows": st[5], "heap_bytes": st[6],
-                      "kernel_bytes": st[7], "cart_bytes": st[8],
-                      "owners": st[9], "evictions": st[10],
-                      "psram_free": st[11], "psram_largest": st[12],
-                      "canvases": st[13]}}
+                      "owners": st[7], "psram_free": st[8], "psram_largest": st[9],
+                      "canvases": st[10]},
+            "ledger": _ledger()}
 
 
 def _type_names(modules=None):

@@ -127,7 +127,7 @@ static void restore(link_t *l) {
         snprintf(b, sizeof b, "\x1b[%d;%dH", l->kept_cur[0] + 1, l->kept_cur[1] + 1);
         moy_sh_app_write(l->app, b);
     }
-    free(l->kept);
+    moy_kfree(l->kept);
     l->kept = NULL;
 }
 
@@ -302,7 +302,7 @@ static void r_close(moy_sh_app_t *a, void *st) {
     (void)a;
     (void)st;
     link_t *l = link_of();
-    free(l->kept);
+    moy_kfree(l->kept);
     l->kept = NULL;
     l->app = NULL;
     l->in_n = l->out_n = 0;
@@ -342,7 +342,7 @@ static void *h_alloc(void *ctx, size_t n) {
 
 static void h_free(void *ctx, void *p) {
     (void)ctx;
-    free(p);
+    moy_kfree(p);
 }
 
 static const moy_sh_app_heap_t HEAP = {h_alloc, h_free, NULL};
@@ -372,7 +372,7 @@ moy_sh_screen_t *moy_sh_screen_new(int cols, int rows, const char *root) {
     }
     f->t = moy_term_new(cols, rows, rows, t_alloc, t_free, f);
     if (f->t == NULL) {
-        free(f);
+        moy_kfree(f);
         return NULL;
     }
     open_remote(f);
@@ -385,7 +385,7 @@ void moy_sh_screen_free(moy_sh_screen_t *f) {
     }
     moy_sh_screen_end_app(f);
     moy_term_free(f->t);
-    free(f);
+    moy_kfree(f);
 }
 
 int moy_sh_screen_run(moy_sh_screen_t *f, const char *text, size_t n) {

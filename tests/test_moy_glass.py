@@ -110,13 +110,14 @@ def test_the_pool_is_bounded_and_the_bound_evicts():
         g.set_pool_bound(st[4])
 
 
-def test_the_census_split_counts_heap_rows_and_owner_classes():
-    k0, c0 = g.stats()[7], g.stats()[8]
+def test_the_host_never_falls_back_to_the_heap():
+    """What each buffer is to the PSRAM ledger is tests/test_mem_ledger.py's;
+    a gc-heap row is the glass's own count."""
     o = g.owner("t_split")
     a = g.buf(300, g.ROLE_SCRATCH)
     b = g.buf(500, g.ROLE_LAYER, o)
-    assert g.stats()[7] == k0 + 300 and g.stats()[8] == c0 + 500
-    assert g.stats()[5] == 0, "the host never falls back to the heap"
+    assert g.row(b.h)[5] == g.CLASS_CART and g.row(a.h)[5] == g.CLASS_KERNEL
+    assert g.stats()[5] == 0
     a.release()
     g.owner_end(o)
     assert not b.live
