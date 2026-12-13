@@ -180,3 +180,38 @@ def test_a_prefs_file_landing_with_no_base_takes_its_keys_and_drops_none(Prefs):
     board.merge("notes", _file(theirs=2, mine=3))
     assert {k: rows.get(k) for k in rows.keys()} == {"mine": 3, "theirs": 2}
 
+
+# -- a site-mode browser's store takes the same step (moy_seed.site_door) ------
+
+def test_a_site_mode_store_with_app_rows_steps_through_the_door(tmp_path):
+    """A browser's store kept no stamp before format 2: its settings with
+    app rows and no stamp is format 1, stepped as a board's is, the export
+    first, and each file the door wrote is named by its root for the page
+    to write into that root's store of record (worker.js's siteDoor)."""
+    from runtime import moy_sync
+    carts = _v6_store(tmp_path)
+    os.remove(str(tmp_path / "store.ver"))
+    settings = moy_carts.load_system(carts)
+    settings["moybyte.achievements_badges"] = {"system": {"found": {"first_open": [20261201]}}}
+    moy_carts.save_system(settings, carts)
+    wrote = moy_sync.site_door(carts)
+    assert wrote[0] == ["files", "Backups/moybyte-format-1.zip"], wrote
+    assert sorted(w for w in wrote[1:-2]) == [
+        ["apps", "moybyte.achievements/%prefs"], ["apps", "moymesh/%prefs"]], wrote
+    assert wrote[-2:] == [["system", "system/settings"], ["system", "store.ver"]], wrote
+    assert moy_seed.load_store_version(carts)[0] == moy_seed.STORE_FORMAT
+    left = moy_carts.load_system(carts)
+    assert left == {"theme": "blocks"}, left
+    got = dict(moy_carts.load_prefs(carts))
+    assert "heard before the update" in got["moymesh"]
+    assert "first_open" in got["moybyte.achievements"]
+    assert moy_sync.site_door(carts) == [], "a store in this format steps no more"
+
+
+def test_a_new_site_mode_store_is_stamped_in_this_format_with_no_export(tmp_path):
+    from runtime import moy_sync
+    carts = tmp_path / "carts"
+    carts.mkdir()
+    assert moy_sync.site_door(str(carts)) == [["system", "store.ver"]]
+    assert moy_seed.load_store_version(str(carts))[0] == moy_seed.STORE_FORMAT
+    assert not (tmp_path / "files").exists()

@@ -1732,7 +1732,18 @@ def sync_poll_json():
     posts one body at a time and acks before polling again -- but a poll that
     fell through to the files root while a carts batch was still unanswered
     would hand out a second body on that promise, and `sync_ack` would then
-    settle the wrong one."""
+    settle the wrong one.
+
+    The settings rows a change left unwritten (a launch's recents and
+    milestones, cart_manager.note_recent) are written first: a board writes
+    them at the run's end, and a tab can close before that, so the page's
+    store takes them within a sweep."""
+    rows = getattr(_S.get("ws"), "system", None)
+    if rows is not None and rows.dirty():
+        try:
+            rows.flush()
+        except Exception as exc:  # noqa: BLE001 -- the next sweep tries again
+            print("sync: settings not written:", exc)
     live = _watchers()
     for w in live:
         if w.busy():

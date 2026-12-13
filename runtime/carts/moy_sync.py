@@ -381,7 +381,9 @@ FILES_ROOT = Root(
 
 # The console's own documents, the files a board keeps BESIDE its carts
 # folder (moy_carts' sibling stores): `system/settings` (the Settings rows and
-# everything else `ws.system` holds) and the shared sprite sheet. A site-mode browser is its own
+# everything else `ws.system` holds), the shared sprite sheet and the store's
+# stamp (`store.ver`, which a site-mode browser keeps since format 2:
+# moy_seed.site_door). A site-mode browser is its own
 # console, so it keeps them in its own OPFS the way a board keeps them on its
 # card, and a reload comes back on the same theme, Settings and badges.
 # Left out on purpose: wifi.json (a browser has no radio, and it is a secret),
@@ -391,7 +393,7 @@ FILES_ROOT = Root(
 # (staging).
 SYSTEM_ROOT_ID = "system"
 SYSTEM_SETTINGS = "system/settings"
-SYSTEM_FILES = (SYSTEM_SETTINGS, "shared.moygfx")
+SYSTEM_FILES = (SYSTEM_SETTINGS, "shared.moygfx", "store.ver")
 # What crosses between a board and the page it serves: the pull, and the
 # documents a system batch may carry. The shared sheet stays on each console
 # in board mode.
@@ -545,6 +547,23 @@ _SERVED = [None]
 
 def served_carts():
     return _SERVED[0]
+
+
+def site_door(carts_root):
+    """moy_seed.site_door over a site-mode browser's store: [[root id, rel]]
+    of each file it wrote, in order, for the page to write into that root's
+    store of record (firmware/web_runner/worker.js's siteDoor)."""
+    import moy_seed
+    out = []
+    for path in moy_seed.site_door(carts_root):
+        best = None
+        for root in SYNC_ROOTS:
+            base = root.path(carts_root).rstrip("/") + "/"
+            if path.startswith(base) and (best is None or len(base) > len(best[1])):
+                best = (root.id, base)
+        if best is not None:
+            out.append([best[0], path[len(best[1]):]])
+    return out
 
 
 def seed_store(root_id, src, carts_root):

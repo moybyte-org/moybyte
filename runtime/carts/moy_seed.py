@@ -531,13 +531,13 @@ def step_app_prefs(root):
     """Format 1 -> 2: every prefs row (`<ns>_<key>`, `_prefs_ns`) leaves
     system/settings for its app's prefs file, its text as it was. Each file
     is written before the settings lose the rows, so a step a power loss
-    stops runs again whole at the next boot."""
+    stops runs again whole at the next boot. The paths it wrote, in order."""
     import moy_docs
     import moy_spine
     try:
         text = _read_recover(moy_docs.system_store_path(root))
     except OSError:
-        return
+        return []
     src = moy_spine.Settings()
     src.load_file(text)
     spaces = app_namespaces(root)
@@ -553,10 +553,13 @@ def step_app_prefs(root):
             rows = moved[ns] = moy_spine.Settings()
         rows.set_text(key[len(ns) + 1:], src.text(key), False)
     if not moved:
-        return
+        return []
+    wrote = []
     for ns in moved:
         moy_docs.save_prefs_file(ns, moved[ns].file(), root)
+        wrote.append(moy_docs.prefs_path(ns, root))
     moy_docs.save_system_file(keep.file(), root)
+    return wrote + [moy_docs.system_store_path(root)]
 
 
 FORMAT_STEPS = {1: step_app_prefs}
@@ -630,19 +633,52 @@ def _export(root, fmt):
     return moy_backup.archive(root, name="moybyte-format-%d.zip" % fmt)
 
 
-def step_store(root, ver, export=_export):
+def step_store(root, ver, export=_export, wrote=None):
     """The store at `root`, stamped `ver`, taken to STORE_FORMAT through
     FORMAT_STEPS, each step stamped as it lands; `export(root, format)` runs
     before the first (None skips it: a restore's stage, whose archive is the
-    export). Returns the stamp it leaves."""
+    export). Returns the stamp it leaves; `wrote`, a list, gets each path the
+    export, the steps and the stamps wrote, in order."""
     fmt, gen = ver
     if export is not None and fmt < STORE_FORMAT:
-        export(root, fmt)
+        got = export(root, fmt)
+        if wrote is not None and got:
+            wrote.append(got[0])
     while fmt < STORE_FORMAT:
-        FORMAT_STEPS[fmt](root)
+        paths = FORMAT_STEPS[fmt](root)
         fmt += 1
         _save_store_version(root, fmt, gen)
+        if wrote is not None:
+            wrote.extend(paths or ())
+            wrote.append(store_version_path(root))
     return (fmt, gen)
+
+
+def site_door(root=CARTS_DIR):
+    """THE DOOR for a site-mode browser's store, whose roots the page reads
+    out of its store of record into the VFS and writes back what this wrote
+    (firmware/web_runner/worker.js's siteDoor): the format steps alone, the
+    export first, as sweep_store runs them. The paths written, in order.
+    A browser's store kept no stamp before format 2 (moy_sync.SYSTEM_FILES
+    holds it since), so one with system/settings and no stamp is in format
+    1, and one with neither is new, stamped in this format."""
+    import moy_docs
+    ver = load_store_version(root)
+    if ver is None:
+        if not _exists(moy_docs.system_store_path(root)):
+            _save_store_version(root, STORE_FORMAT, RETIRED_GEN)
+            return [store_version_path(root)]
+        ver = (1, RETIRED_GEN)
+        _save_store_version(root, 1, RETIRED_GEN)       # the export names it
+    if ver[0] >= STORE_FORMAT:
+        return []
+    wrote = []
+    try:
+        step_store(root, ver, _export, wrote)
+    except OSError as exc:
+        print("store: format %d kept, no export (%r)" % (ver[0], exc))
+        return []
+    return wrote
 
 
 def sweep_store(root=CARTS_DIR, seed=None, export=_export, board=None):
