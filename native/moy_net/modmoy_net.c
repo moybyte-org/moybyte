@@ -20,6 +20,7 @@
 #include "moy_ota.h"
 #include "moy_page.h"
 #include "moy_files.h"
+#include "moy_fs.h"
 #include "moy_route.h"
 
 #pragma weak moy_c6_version
@@ -240,6 +241,47 @@ static mp_obj_t mod_wifi_remember(mp_obj_t ok, mp_obj_t password,
     return mp_obj_new_bool(moy_wifi_remember(mp_obj_is_true(ok), p, pn, s, sn));
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(mod_wifi_remember_obj, mod_wifi_remember);
+
+// An app's prefs file between this board and the page it serves (moy_docs.py's
+// PREFS_NAME, in app folder `id`, `n` bytes): the kernel's store of the app's
+// prefs (moy_settings.h's THE APPS' PREFS) takes it by THE MERGE. Served to
+// the page (moy_webhost.c's pull), it is the base the page's next file is
+// merged against; landed from the page (moy_sync_apply.c), it is merged, and
+// the console's next frame writes the merge over the file (its prefs flush).
+// An app the live socket serves keeps its store, its service's, whose rows
+// cross key by key as 'P' (moy_svc_prefs.c).
+int moy_live_svc_serves(const char *app, size_t n);
+#pragma weak moy_live_svc_serves
+
+static moy_prefs_t *prefs_for(const char *id, size_t n, uint8_t *ns, int *nn) {
+    const moy_spine_kernel_t *k = moy_spine_kernel(NULL);
+    *nn = k != NULL ? moy_files_path_of(id, n, ns, MOY_PREFS_NS_MAX) : -1;
+    if (*nn <= 0 || (moy_live_svc_serves != NULL
+                     && moy_live_svc_serves((const char *)ns, (size_t)*nn))) {
+        return NULL;
+    }
+    return k->prefs;
+}
+
+void moy_prefs_served(const char *id, size_t n, const char *path) {
+    uint8_t ns[MOY_PREFS_NS_MAX];
+    int nn;
+    moy_prefs_t *p = prefs_for(id, n, ns, &nn);
+    moy_buf_t b = { 0 };
+    if (p != NULL && moy_fs_read_file(path, 256u * 1024u, &b) == 0) {
+        moy_prefs_agree(p, (const char *)ns, (size_t)nn, (const char *)b.p, b.n);
+    }
+    moy_buf_free(&b);
+}
+
+void moy_prefs_landed(const char *id, size_t n, const char *text, size_t len) {
+    uint8_t ns[MOY_PREFS_NS_MAX];
+    int nn;
+    moy_prefs_t *p = prefs_for(id, n, ns, &nn);
+    if (p != NULL) {
+        moy_prefs_merge(p, (const char *)ns, (size_t)nn, text, len);
+    }
+}
 
 #endif // MOY_NET_SERVE
 
@@ -482,25 +524,6 @@ static mp_obj_t mod_live_serve(mp_obj_t app, mp_obj_t on) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_live_serve_obj, mod_live_serve);
-
-// moy_sync_apply.c's hook: an app's prefs file landed from the page this
-// board serves, in app folder `id`, so the kernel's store of its namespace
-// (moy_settings.h's THE APPS' PREFS) reads it again, clean, as a start reads
-// it; an app the live socket serves keeps its store, its service's, whose
-// rows cross as 'P' (moy_svc_prefs.c).
-void moy_prefs_landed(const char *id, size_t n, const char *text, size_t len) {
-    const moy_spine_kernel_t *k = moy_spine_kernel(NULL);
-    uint8_t ns[MOY_PREFS_NS_MAX];
-    int nn = k != NULL ? moy_files_path_of(id, n, ns, sizeof(ns)) : -1;
-    if (nn <= 0 || moy_live_svc_serves((const char *)ns, (size_t)nn)) {
-        return;
-    }
-    moy_settings_t *rows = moy_prefs_rows(k->prefs, (const char *)ns, (size_t)nn, 1);
-    uint32_t got, passed;
-    if (rows != NULL) {
-        moy_settings_load_file(rows, text, len, &got, &passed);
-    }
-}
 
 // live_report(text=None) -> str: the board's word on its RAM, said to the
 // page in 'H' when it changes (moy_live_svc_report; device/zero_svc.py's THE

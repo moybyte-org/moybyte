@@ -1413,6 +1413,23 @@ static mp_obj_t prefs_clear(mp_obj_t self) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(prefs_clear_obj, prefs_clear);
 
+// agree(ns, text) / merge(ns, text): moy_settings.h's THE MERGE.
+static mp_obj_t prefs_agree(mp_obj_t self, mp_obj_t ns_in, mp_obj_t text_in) {
+    size_t n, len;
+    const char *ns = mp_obj_str_get_data(ns_in, &n);
+    const char *text = mp_obj_str_get_data(text_in, &len);
+    return bool_obj(moy_prefs_agree(prefs_of(self), ns, n, text, len));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(prefs_agree_obj, prefs_agree);
+
+static mp_obj_t prefs_merge(mp_obj_t self, mp_obj_t ns_in, mp_obj_t text_in) {
+    size_t n, len;
+    const char *ns = mp_obj_str_get_data(ns_in, &n);
+    const char *text = mp_obj_str_get_data(text_in, &len);
+    return bool_obj(moy_prefs_merge(prefs_of(self), ns, n, text, len));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(prefs_merge_obj, prefs_merge);
+
 static mp_obj_t prefs_del(mp_obj_t self_in) {
     prefs_obj_t *self = MP_OBJ_TO_PTR(self_in);
     if (self->p == NULL) {
@@ -1435,6 +1452,8 @@ static const mp_rom_map_elem_t prefs_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_flush), MP_ROM_PTR(&prefs_flush_obj) },
     { MP_ROM_QSTR(MP_QSTR_gen), MP_ROM_PTR(&prefs_gen_obj) },
     { MP_ROM_QSTR(MP_QSTR_clear), MP_ROM_PTR(&prefs_clear_obj) },
+    { MP_ROM_QSTR(MP_QSTR_agree), MP_ROM_PTR(&prefs_agree_obj) },
+    { MP_ROM_QSTR(MP_QSTR_merge), MP_ROM_PTR(&prefs_merge_obj) },
     { MP_ROM_QSTR(MP_QSTR___del__), MP_ROM_PTR(&prefs_del_obj) },
 };
 static MP_DEFINE_CONST_DICT(prefs_locals, prefs_locals_table);

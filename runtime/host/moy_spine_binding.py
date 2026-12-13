@@ -109,6 +109,8 @@ _SIGS = (
     ("moy_prefs_saver_ctx", [_P], _P),
     ("moy_prefs_flush", [_P], c.c_int),
     ("moy_prefs_gen", [_P], _U32),
+    ("moy_prefs_agree", [_P, _P, _SIZE, _P, _SIZE], c.c_int),
+    ("moy_prefs_merge", [_P, _P, _SIZE, _P, _SIZE], c.c_int),
 )
 
 # moy_settings_save_fn: (ctx, text, len) -> nonzero when it landed.
@@ -672,6 +674,14 @@ def binding(sanitize=False):
 
         def clear(self):
             lib.moy_prefs_clear(self._p)
+
+        def agree(self, ns, text):
+            b, t = raw(ns, "a prefs namespace is a str"), raw(text, "a prefs file is text")
+            return bool(lib.moy_prefs_agree(self._p, b, len(b), t, len(t)))
+
+        def merge(self, ns, text):
+            b, t = raw(ns, "a prefs namespace is a str"), raw(text, "a prefs file is text")
+            return bool(lib.moy_prefs_merge(self._p, b, len(b), t, len(t)))
 
     class _PrefsRows(_View, Settings):
         # A namespace's store: its saver is the table's, whose raise its

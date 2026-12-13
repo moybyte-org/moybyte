@@ -64,8 +64,10 @@ sent to a page and never taken from one, and its consent records stay its own. A
 private folders (`apps/<id>/<key>`: what a compiled cart wrote, and each
 app's prefs file, the badges among them as the achievements process's:
 `APPS_ROOT`), crosses between a board and the page it serves, every file as
-bytes, the later writer's file winning whole, so badges found on both sides
-between two syncs keep only one side's.
+bytes; a prefs file that lands on the board is merged key by key into its
+console's store of the app's prefs (native/moy_spine/moy_settings.h's THE
+MERGE), so each side's change to another key is kept, while the badges, one
+key, keep the later side's.
 
 One body, three consumers, so the two sides cannot disagree about the wire:
 
@@ -422,10 +424,11 @@ def skip_staged(name):
 
 # The apps' private folders (docs/os_2026-11/between_apps.md section 2):
 # `apps/<id>/<key>`, the files a compiled cart wrote (runtime/carts/cart_files.py),
-# and each app's prefs file (moy_docs.PREFS_NAME), which a board takes into its
-# console's store of the app's prefs as it lands (native/moy_net/
-# moy_sync_apply.c's prefs_landed; a served app's are its service's, crossing
-# as 'P' rows, native/moy_net/moy_svc_prefs.c).
+# and each app's prefs file (moy_docs.PREFS_NAME), which a board merges into
+# its console's store of the app's prefs as it lands, key by key against the
+# file it served the page (moy_settings.h's THE MERGE; native/moy_net/
+# moy_sync_apply.c's prefs_landed, moy_webhost.c's pull); a served app's are
+# its service's, crossing as 'P' rows (native/moy_net/moy_svc_prefs.c).
 # Every file crosses as bytes, a write staged on its way to its key stays home,
 # and a whole-folder delete is one app. ONE WRITER PER MODE: on a board-served
 # page the board is of record -- the page pulls `/apps.json` and its watcher

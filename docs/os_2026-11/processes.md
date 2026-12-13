@@ -943,10 +943,11 @@ start runs it again.
   deleted game's badges stay in the row and stay listed under
   its name. The row is in the process's own prefs file (an app's,
   `native/moy_spine/moy_settings.h`'s THE APPS' PREFS), so the apps root
-  carries it between a board and its page (`moy_sync.APPS_ROOT`). The file
-  crosses whole and the later writer wins:
-  badges found on a board and on its page between two syncs keep only the
-  later side's (a per-badge union was weighed on 2026-11-08 and left out).
+  carries it between a board and its page (`moy_sync.APPS_ROOT`), where the
+  board merges the page's file key by key (`moy_settings.h`'s THE MERGE).
+  The badges are ONE key, so the later writer's row wins: badges found on a
+  board and on its page between two syncs keep only the later side's (a
+  per-badge union was weighed on 2026-11-08 and left out).
   There is no migration: a console's old
   `achievements.json` is never read again (CLAUDE.md: a format change goes through the one door, never a legacy reader).
 - **The `notify` role is the console's face of it.** In

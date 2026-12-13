@@ -190,4 +190,20 @@ int moy_prefs_flush(moy_prefs_t *p);
 // keyed on what the stores hold compares this.
 uint32_t moy_prefs_gen(const moy_prefs_t *p);
 
+// THE MERGE. A namespace's file also crosses whole between a board and the
+// page it serves (runtime/carts/moy_sync.py's APPS_ROOT), and each end may
+// have changed other keys since the two last agreed, so a file that lands is
+// merged key by key against a BASE, the text the two ends last agreed on:
+// agree records it (the text the board served its page), merge takes a
+// landed text and makes it the base after. Merging, a key the landed text
+// holds at the base's text is this end's to keep; any other it holds is set;
+// a key the base held and the landed text does not is deleted; a key neither
+// the base nor the landed text holds is this end's, kept. With no base yet
+// (agree never ran for the namespace) every key the text holds is set and
+// none deleted. The store is dirty after a merge, as the file on disk then
+// holds the other end's text. 1, or 0 for a text that will not parse or no
+// memory (a merge then sets what it could, and the base is gone).
+int moy_prefs_agree(moy_prefs_t *p, const char *ns, size_t n, const char *text, size_t len);
+int moy_prefs_merge(moy_prefs_t *p, const char *ns, size_t n, const char *text, size_t len);
+
 #endif // MOY_SETTINGS_H

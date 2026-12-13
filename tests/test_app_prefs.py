@@ -15,6 +15,8 @@ import json
 import os
 import shutil
 
+import pytest
+
 from runtime import moy_carts, moy_seed
 from runtime import scheduler as S
 from runtime.host import lora_sim
@@ -133,3 +135,48 @@ def test_every_shell_app_that_keeps_prefs_is_known_to_the_door():
     from runtime.app_decls import APPS
     got = {app.get("prefs_ns") or app["id"] for app in APPS if "prefs" in app["needs"]}
     assert got and got <= set(moy_seed.SHELL_PREFS_NS), got
+
+
+# -- THE MERGE (moy_settings.h): a prefs file between a board and its page ----
+
+def _prefs_faces():
+    from runtime import moy_spine_binding
+    import spine_twin
+    return [moy_spine_binding.binding().Prefs, spine_twin.Prefs]
+
+
+def _file(**rows):
+    return moy_carts.settings_text(rows)
+
+
+@pytest.mark.parametrize("Prefs", _prefs_faces(), ids=["c", "twin"])
+def test_a_landed_prefs_file_keeps_what_each_end_changed(Prefs):
+    """The board served its page the file (agree), then each end changed
+    other keys: the board `a` and a new `e`, the page `b`, a new `d` and
+    took `c` away. The page's file lands whole and the merge keeps both
+    ends' changes; the page's next file is merged against the one before."""
+    board = Prefs(lambda ns: True)
+    rows = board.rows("moymesh")
+    for k in "abc":
+        rows.set(k, 1)
+    board.agree("moymesh", _file(a=1, b=1, c=1))
+    rows.set("a", 2)
+    rows.set("e", 7)
+    assert board.merge("moymesh", _file(a=1, b=2, d=5))
+    assert {k: rows.get(k) for k in rows.keys()} == {"a": 2, "b": 2, "d": 5, "e": 7}
+    assert rows.dirty(), "the file on disk is the page's: the merge is written over it"
+    rows.flush()
+    assert board.merge("moymesh", _file(a=1, b=3, d=5))
+    assert {k: rows.get(k) for k in rows.keys()} == {"a": 2, "b": 3, "d": 5, "e": 7}
+    assert board.merge("moymesh", "")               # the page's file deleted:
+    assert {k: rows.get(k) for k in rows.keys()} == {"e": 7}   # what it held goes
+
+
+@pytest.mark.parametrize("Prefs", _prefs_faces(), ids=["c", "twin"])
+def test_a_prefs_file_landing_with_no_base_takes_its_keys_and_drops_none(Prefs):
+    board = Prefs(lambda ns: True)
+    rows = board.rows("notes")
+    rows.set("mine", 1)
+    board.merge("notes", _file(theirs=2, mine=3))
+    assert {k: rows.get(k) for k in rows.keys()} == {"mine": 3, "theirs": 2}
+

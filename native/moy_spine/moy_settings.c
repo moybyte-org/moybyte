@@ -506,6 +506,8 @@ int moy_settings_load_file(moy_settings_t *s, const char *text, size_t len, uint
 typedef struct {
     moy_prefs_t *table;
     moy_settings_t *rows;
+    uint32_t *base;         // THE MERGE's base: a key's hash, its text's, a row each
+    uint32_t nbase;         // rows in it; UINT32_MAX: no base
     uint8_t n;
     char ns[MOY_PREFS_NS_MAX + 1u];
 } prefs_ns_t;
@@ -533,6 +535,9 @@ void moy_prefs_free(moy_prefs_t *p) {
     }
     for (uint32_t i = 0; i < p->count; i++) {
         moy_settings_free(p->v[i]->rows);
+        if (p->v[i]->base != NULL) {
+            p->mem->release(p->v[i]->base, (size_t)p->v[i]->nbase * 2u * sizeof(uint32_t));
+        }
         p->mem->release(p->v[i], sizeof(prefs_ns_t));
     }
     if (p->v != NULL) {
@@ -587,6 +592,8 @@ moy_settings_t *moy_prefs_rows(moy_prefs_t *p, const char *ns, size_t n, int mak
         }
         e->table = p;
         e->rows = rows;
+        e->base = NULL;
+        e->nbase = UINT32_MAX;
         e->n = (uint8_t)n;
         memcpy(e->ns, ns, n);
         moy_settings_saver(rows, prefs_thunk, e);
@@ -596,6 +603,115 @@ moy_settings_t *moy_prefs_rows(moy_prefs_t *p, const char *ns, size_t n, int mak
     }
     moy_settings_unlock();
     return got;
+}
+
+static prefs_ns_t *prefs_entry(moy_prefs_t *p, const char *ns, size_t n) {
+    moy_settings_t *rows = moy_prefs_rows(p, ns, n, 1);
+    for (uint32_t i = 0; rows != NULL && i < p->count; i++) {
+        if (p->v[i]->rows == rows) {
+            return p->v[i];
+        }
+    }
+    return NULL;
+}
+
+static uint32_t fnv(const char *s, size_t n) {
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < n; i++) {
+        h = (h ^ (uint8_t)s[i]) * 16777619u;
+    }
+    return h;
+}
+
+// The rows of `text` (THE SETTINGS FILE) in a store of their own, or NULL.
+static moy_settings_t *prefs_parse(moy_prefs_t *p, const char *text, size_t len) {
+    moy_settings_t *t = moy_settings_new(p->mem);
+    uint32_t rows, passed;
+    if (t != NULL && moy_settings_load_file(t, text, len, &rows, &passed) != MOY_SETTINGS_OK) {
+        moy_settings_free(t);
+        t = NULL;
+    }
+    return t;
+}
+
+// `e`'s base: `t`'s rows. 0 with no memory, the base then gone.
+static int prefs_base(prefs_ns_t *e, const moy_settings_t *t) {
+    moy_prefs_t *p = e->table;
+    if (e->base != NULL) {
+        p->mem->release(e->base, (size_t)e->nbase * 2u * sizeof(uint32_t));
+    }
+    e->base = NULL;
+    e->nbase = UINT32_MAX;
+    uint32_t *b = t->count ? p->mem->alloc((size_t)t->count * 2u * sizeof(uint32_t)) : NULL;
+    if (t->count && b == NULL) {
+        return 0;
+    }
+    const char *k, *j;
+    size_t kn, jn;
+    for (uint32_t i = 0; moy_settings_at(t, i, &k, &kn, &j, &jn); i++) {
+        b[2u * i] = fnv(k, kn);
+        b[2u * i + 1u] = fnv(j, jn);
+    }
+    e->base = b;
+    e->nbase = t->count;
+    return 1;
+}
+
+// The base's text hash for key hash `kh`, else 0 with none.
+static int base_of(const prefs_ns_t *e, uint32_t kh, uint32_t *vh) {
+    for (uint32_t i = 0; i < e->nbase; i++) {
+        if (e->base[2u * i] == kh) {
+            *vh = e->base[2u * i + 1u];
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int moy_prefs_agree(moy_prefs_t *p, const char *ns, size_t n, const char *text, size_t len) {
+    moy_settings_lock();
+    prefs_ns_t *e = prefs_entry(p, ns, n);
+    moy_settings_t *t = e != NULL ? prefs_parse(p, text, len) : NULL;
+    int ok = t != NULL && prefs_base(e, t);
+    moy_settings_free(t);
+    moy_settings_unlock();
+    return ok;
+}
+
+int moy_prefs_merge(moy_prefs_t *p, const char *ns, size_t n, const char *text, size_t len) {
+    moy_settings_lock();
+    prefs_ns_t *e = prefs_entry(p, ns, n);
+    moy_settings_t *t = e != NULL ? prefs_parse(p, text, len) : NULL;
+    if (t == NULL) {
+        moy_settings_unlock();
+        return 0;
+    }
+    int ok = 1;
+    const char *k, *j;
+    size_t kn, jn;
+    for (uint32_t i = 0; moy_settings_at(t, i, &k, &kn, &j, &jn); i++) {
+        uint32_t vh;
+        if (e->nbase != UINT32_MAX && base_of(e, fnv(k, kn), &vh) && vh == fnv(j, jn)) {
+            continue;                   // the other end left it: this end's stands
+        }
+        ok &= moy_settings_set(e->rows, k, kn, j, jn) == MOY_SETTINGS_OK;
+    }
+    for (uint32_t i = 0; e->nbase != UINT32_MAX && i < e->rows->count;) {
+        const row_t *r = &e->rows->rows[i];
+        uint32_t vh, kh = fnv(r->buf, r->key_len);
+        const char *j2;
+        size_t jn2;
+        if (base_of(e, kh, &vh) && !moy_settings_get(t, r->buf, r->key_len, &j2, &jn2)) {
+            moy_settings_delete(e->rows, r->buf, r->key_len);  // the other end took it away
+            continue;
+        }
+        i++;
+    }
+    ok &= prefs_base(e, t);
+    e->rows->dirty++;                   // the file holds the other end's text: write the merge
+    moy_settings_free(t);
+    moy_settings_unlock();
+    return ok;
 }
 
 uint32_t moy_prefs_count(const moy_prefs_t *p) {
