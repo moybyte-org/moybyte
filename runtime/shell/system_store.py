@@ -197,8 +197,10 @@ class SystemStore:
 
     def load_apps(self):
         """Read every app's prefs file into its store (`apps`), after what a
-        stopped VM left unsaved is written. A file that will not read leaves
-        its app's prefs empty."""
+        stopped VM left unsaved is written. A folder whose name no prefs
+        store takes leaves its app's prefs empty; a refused take raises, as
+        the settings' own adopt does (native/moy_kernel/memory_budget.md,
+        decision 9)."""
         apps = self.apps
         apps.flush()
         if self.safe or not self.store.ready():
@@ -212,7 +214,7 @@ class SystemStore:
         for ns, text in got:
             try:
                 apps.rows(ns).load_file(text)
-            except (ValueError, MemoryError) as exc:
+            except ValueError as exc:
                 print("Moybyte prefs of %s not read: %s" % (ns, _err_text(exc)))
 
     def _write_prefs(self, ns):

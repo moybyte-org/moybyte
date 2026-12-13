@@ -293,7 +293,7 @@ class Services:
         for ns, text in moy_docs.load_prefs(carts_root):
             try:
                 self.prefs.rows(ns).load_file(text)
-            except (ValueError, MemoryError) as e:
+            except ValueError as e:
                 print("ZERO svc: the prefs of %s were not read: %s" % (ns, e))
         self._app = None
         self.running = {}       # app id -> Service
