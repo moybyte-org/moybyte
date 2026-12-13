@@ -2747,9 +2747,9 @@ class DeviceCanvas:
         CACHES): `order` is moy_mem's drop order (STAMP, SNAPSHOT, RETAINED,
         HELD_PAGE, BACKDROP, STRIP, BAKE). Always a layer; `live` is False
         where the ledger refused it for want of headroom, and turns False when
-        it is dropped, after which a draw into it or from it writes nothing on
-        a board and raises on the host: its holder tests `live` before each
-        use and draws without it, or makes it again. `hold()` keeps it from
+        it is dropped, after which a draw into it or from it writes nothing
+        (native/moy_kernel/memory_budget.md §4.3): its holder tests `live`
+        before each use and draws without it, or makes it again. `hold()` keeps it from
         the drops until `unhold()`, and `with lay.hold():` for the block.
         A size refused is not asked for again (each refusal is counted, and
         holders ask on frames) until a layer is released: one that size or
