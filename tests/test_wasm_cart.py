@@ -1047,43 +1047,79 @@ def _parked_desk(tmp_path):
     return ws, wins
 
 
-def test_a_failed_fit_releases_parked_stamps_until_it_passes(tmp_path):
-    """A compiled cart that does not fit gets back the parked window stamps,
-    oldest first and one at a time, and stops releasing once it fits
-    (docs/theme_and_shell_2026-11.md §8.1); the released window re-renders once
-    when the desk comes back."""
+class _Ledger(_Runtime):
+    """The host runtime whose memory is the ledger's fake PSRAM (free,
+    largest), and whose footprint may be set."""
+
+    def __init__(self, real, need=None):
+        super().__init__(real)
+        self.need = need
+
+    def footprint(self, cart):
+        return self.need if self.need is not None else self.real.footprint(cart)
+
+    def memory(self, cart=None):
+        from runtime import moy_mem as mm
+        st = mm.stats()
+        return st[0], st[1]
+
+
+@pytest.fixture
+def fake_psram():
+    """The ledger over a fake PSRAM heap, so a fit's need meets the caches the
+    desk holds (native/moy_kernel/moy_mem.h, THE RUNS); the host's own again
+    afterwards."""
+    from runtime import moy_mem as mm
+    mm.fake(24 << 20, 1 << 16)
+    yield mm
+    mm.need_end()
+    mm.fake(0)
+
+
+STAMP = 1024 * 600 // 3 + 1                # under one parked window's stamp
+
+
+def test_a_fit_that_needs_room_gets_it_through_the_needs_drops(tmp_path, fake_psram):
+    """A compiled cart whose load finds PSRAM short reserves its footprint
+    once the ledger's drops make the room: the parked windows' stamps first,
+    oldest first, no further than the need (native/moy_kernel/memory_budget.md,
+    decision 6); a dropped stamp's window draws again when the desk comes
+    back."""
     _binding_or_skip()
+    mm = fake_psram
     ws, wins = _parked_desk(tmp_path)
-    rt = ws.runtimes["wasm"]
-
-    def freed():
-        return sum(1 for w in wins.values() if w.buf is None)
-
-    class Growing(_Runtime):
-        def memory(self, cart=None):
-            need = self.real.footprint(ws.cart)
-            n = freed()
-            return (need[0], need[1]) if n >= 2 else (n, n)
-
-    ws.runtimes["wasm"] = Growing(rt)
+    rt = ws.runtimes["wasm"] = _Ledger(ws.runtimes["wasm"])
+    cart = next(c for c in ws.carts.all if c["title"] == "Hello Wasm")
+    total = rt.footprint(cart)[0]
+    filler = mm.take(mm.kind_row(mm.KERNEL), mm.stats()[0] - total + STAMP + STAMP // 2)
+    assert filler
+    drops = mm.stats()[10]
     open_cart(ws, "Hello Wasm")
     assert ws.run.player.notice is None and ws.run.player.cart_error is None
-    assert [k for k, w in wins.items() if w.buf is None] == ["settings", "handbook"]
-    assert wins["files"].buf is not None
-    assert ws.launcher_layer._lib_cache is not None
+    assert mm.stats()[10] == drops + 2
+    assert [k for k, w in wins.items() if not w.buf.live] == ["settings", "handbook"]
     ws.spine.exit_to_caller()
+    mm.give(filler)
     ws.home.open_desk()
-    assert all(w.buf is not None for w in wins.values())
+    ws.wm.sync_windows()
+    assert all(w.buf.live for w in ws.wm.windows.values())
 
 
-def test_a_fit_that_never_passes_releases_everything_then_says_so(tmp_path):
+def test_a_fit_that_never_passes_says_so_once_and_drops_nothing(tmp_path, fake_psram):
+    """A need the caches cannot make is refused at once: the fit notice, one
+    refusal counted, and no cache dropped for nothing."""
     _binding_or_skip()
+    mm = fake_psram
     ws, wins = _parked_desk(tmp_path)
-    ws.runtimes["wasm"] = _Runtime(ws.runtimes["wasm"], memory=(1, 1))
+    st = mm.stats()
+    ws.runtimes["wasm"] = _Ledger(ws.runtimes["wasm"], need=(st[0] + st[15] + (1 << 20), 0))
+    refused, drops = st[7], st[10]
     open_cart(ws, "Hello Wasm")
     assert ws.run.player.notice is not None
-    assert all(w.buf is None for w in wins.values())
-    assert ws.launcher_layer._lib_cache is None
+    assert ws.run.player.notice_title == "Too big for this console."
+    assert mm.stats()[7] == refused + 1 and mm.stats()[10] == drops
+    assert all(w.buf.live for w in wins.values())
+    assert not mm.heap_lent()
 
 
 def test_the_notice_never_reads_as_a_fit():
