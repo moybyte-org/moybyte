@@ -15,15 +15,15 @@
     "native/moycore/libmoy/LICENSE": "b405680e72b1cea95fea5072fd140185d793e860867f3d9f66d4af244dcd0d5a",
     "native/moycore/libmoy/moy_cartpath.h": "d986866b483614dc045a622fe6b58d7b3cd9f5e908bc9177d7a7343bf6fb0799",
     "native/moycore/libmoy/moy_lua.c": "12ed885c1ed95fc4b60a15390b6195139eeb9af5d0838ed189ae9d1741f6a0f1",
-    "native/moycore/libmoy/moy_p8.c": "d3dac60efd94c44dbc215bcd5cf350dc41220f9cc384c38add292143ac97a678",
+    "native/moycore/libmoy/moy_p8.c": "45c8ec6205c4c75f148d43ee8a7b3c5f928735971c1605344b578694c5d476ec",
     "native/moycore/libmoy/moy_wasm.c": "02e74ba9c67fc8d8d7db67d295d105922e0a14dd06869a67e408678be4fc9883",
     "native/moycore/libmoy/moy_wasm.h": "5ae16696e9049850736a25aebadedb118c3f0ef9bdcb22e5c0bec2ed7a0e2550",
     "sdk/include/moy_cart.h": "53f35f1c9b7c0d0c07361c491002fe346c6df782f78b227d547d21e48d77275c",
     "tools/wat.py": "cc7332d29d4642fede58d2521f343c836c3e4457f4b309b9f1f8553d24817796"
   },
   "upstream": {
-    "commit": "178fa57cd1afff21f84a02a158b0ba1e78cbe5da",
-    "date": "2026-12-08",
+    "commit": "3767c8651cc7e8f5c465e6d236f1c1b46e2f4cfd",
+    "date": "2026-12-13",
     "dirty": false,
     "repo": "moybyte-org/moy-spec"
   }

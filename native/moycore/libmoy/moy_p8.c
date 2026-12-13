@@ -2110,10 +2110,32 @@ static int l_sgn(lua_State *L)
     return 1;
 }
 
-/* p8 angles are TURNS (0..1) and its sin is flipped (+y is down). */
+/* p8 angles are TURNS (0..1), and PICO-8's sin and cos repeat every whole
+ * turn exactly, so the whole turns go before the multiply: t*2pi of a large
+ * t lands off the period by its own rounding, and sends libm's argument
+ * reduction down its multi-word path (newlib's __kernel_rem_pio2f, the most
+ * expensive thing a timer-driven cart does). Taking them off is exact: in
+ * range it subtracts the truncation, which drops no bits, and past 2^31 every
+ * float is already whole, so t - t is the +0 that subtraction gives in range
+ * too, or the NaN an infinity brought. A turn inside (-1, 1) passes untouched,
+ * and NaN fails both compares. The shim's Lua lane (p8_lua_port.py) spells the
+ * same steps, and test/p8lib.moy holds the two to one answer. */
+static lua_Number p8_turn(lua_State *L, int i)
+{
+    lua_Number t = num_or0(L, i);
+    if (t >= (lua_Number)1 || t <= (lua_Number)-1) {
+        if (t > (lua_Number)-2147483648.0 && t < (lua_Number)2147483648.0)
+            t = (lua_Number)(t - (lua_Number)(int32_t)t);
+        else
+            t = (lua_Number)(t - t);
+    }
+    return t;
+}
+
+/* ... and its sin is flipped (+y is down). */
 static int l_sin(lua_State *L)
 {
-    lua_Number t = num_or0(L, 1);
+    lua_Number t = p8_turn(L, 1);
     lua_pushnumber(L, (lua_Number)(-(lua_Number)l_mathop(sin)(
                        (lua_Number)(t * P8_TAU))));
     return 1;
@@ -2121,7 +2143,7 @@ static int l_sin(lua_State *L)
 
 static int l_cos(lua_State *L)
 {
-    lua_Number t = num_or0(L, 1);
+    lua_Number t = p8_turn(L, 1);
     lua_pushnumber(L, (lua_Number)l_mathop(cos)((lua_Number)(t * P8_TAU)));
     return 1;
 }
