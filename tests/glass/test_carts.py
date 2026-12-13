@@ -12,7 +12,7 @@ import time
 import pytest
 
 import glass
-from glass import needs
+from glass import needs, chaos
 from on_glass import (a_cart_error_names_its_line, a_held_stick_keeps_the_front, CART_ERRORS, cart_up, KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
                       _home_desk, _in_the_room, _internal_heap, _runs_clean, run_gone, launched, can_front,
                       a_vm_free_frame_makes_no_crossing, push_fixture)
@@ -442,6 +442,7 @@ def test_a_lua_cart_runs_and_exits(board):
 
 
 @needs("console")
+@chaos
 def test_the_pause_menu_holds_the_heap(board):
     pause_menu_holds_the_heap(board, "star")
 
@@ -485,11 +486,13 @@ def test_a_cart_error_names_its_line(board, cart_errors, title, words, line):
 
 
 @needs("console")
+@chaos
 def test_leaving_paint_saves_a_stroke(board):
     paint_saves_a_stroke_on_leaving(board)
 
 
 @needs("console")
+@chaos
 def test_files_opens_a_note_in_notes(board):
     """Files' Open on a note starts Notes on that document. Run inside Files'
     handler, the open went past the T-Deck's 16 KB VM stack and reset the

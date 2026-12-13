@@ -12,6 +12,10 @@ The names, and where each comes from:
     handheld, desktop, headless   `[board] tier`
     console                       a handheld or desktop tier (the dev channel)
     fullscreen, windowed          the handheld tier, the desktop tier
+    caches                        a console tier: its shell keeps caches in the
+                                  PSRAM ledger (native/moy_kernel/memory_budget.md
+                                  §4.3), which the pass's chaos stage drops
+                                  and refuses
     esp32s3, esp32p4, esp32c3     `[board] chip`
     wasm, elf, lua, sd, ppa, ...  each shared native module the board compiles
                                   in (`board_config.native_modules`), less its
@@ -142,6 +146,7 @@ def caps(board_dir):
         out.add(tier)
     if tier in ("handheld", "desktop"):
         out.add("console")
+        out.add("caches")
         out.add("fullscreen" if tier == "handheld" else "windowed")
     if chip:
         out.add(chip)

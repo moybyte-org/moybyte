@@ -3,7 +3,7 @@ the picker kernel, the last-frame shifts, fonts, layouts, themes and the
 glyph lane, each a corpus the host's frame is the reference for."""
 
 import glass
-from glass import needs
+from glass import needs, chaos
 from on_glass import (FONT_PROBE, GLYPH_CASES, PAINTER_SCENES, SPRITE_FIXTURE, SPRITE_SCENES,
                       _SPRITE_THEME, _home_desk, _painter_src, font_answer,
                       font_corpus, known_look, painter_host_frames, sprite_host_frames)
@@ -580,6 +580,7 @@ def the_theme_font_is_installed(board):
 
 
 @needs("console")
+@chaos
 def test_the_painter_matches_the_host(board):
     painter_matches_host(board)
 
