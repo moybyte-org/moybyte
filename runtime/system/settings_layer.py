@@ -1,11 +1,8 @@
 # Map (grep -n a name to jump there):
-#   -- settings-screen geometry      the Settings constants (console.py imports them back)
-#   -- the settings-toggle registry  the rows a toggle derives
 #   SettingsLayer                    the Settings app: its pages, rows and panels
 #   SettingsLayer.settings_adjust    step a row
 #   SettingsLayer.open_page          a page of its own over the rows (_PAGES)
 #   SettingsLayer.draw               the Settings app
-#   version_words                    About's words: the version and channel, the Updates row, the board
 """The Settings app (#28/#39/#53): the console's AGGREGATOR, a page of rows
 in captioned groups (docs/history/look_2026-10.md step 19), every page of it a
 `uitree` page (runtime/system/settings_rows.py, settings_ui.py and the
