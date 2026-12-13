@@ -769,14 +769,13 @@ def test_a_healthy_app_leaves_no_strike_behind(tmp_path):
 
 def _count_writes(monkeypatch):
     writes = []
-    real = moy_carts.save_system
+    real = moy_carts.save_system_file
 
-    def counted(settings, root=moy_carts.CARTS_DIR):
-        writes.append(json.loads(settings if isinstance(settings, str)
-                                 else json.dumps(settings)))
-        return real(settings, root)
+    def counted(text, root=moy_carts.CARTS_DIR):
+        writes.append(moy_carts.parse_settings(str(text, "utf-8")))
+        return real(text, root)
 
-    monkeypatch.setattr(moy_carts, "save_system", counted)
+    monkeypatch.setattr(moy_carts, "save_system_file", counted)
     return writes
 
 

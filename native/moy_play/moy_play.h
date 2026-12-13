@@ -20,6 +20,15 @@
 //      `moybyte.prefs` keeps it too (WHY_IMPORT, the extension named): the
 //      Python console hands its scenes and paint images to the run, and makes
 //      the grant its prefs are served from.
+// A compiled cart that carries a native module too ("moybyte": {"native":
+// [chips]}) runs one of the two, which the Python console picks
+// (runtime/shell/app_perms.py's tier_of): rule 1 reads the launch's choice
+// (MOY_PLAY_WASM, MOY_PLAY_ELF) and keeps the VM where none was made (the
+// census's verdict). Its wasm module's run is any compiled cart's. Its
+// native module's keeps the VM (WHY_NATIVE: the game's process is the
+// Python Player's, runtime/run/elf_run.py) and passes rules 2 and 3, which
+// let its frames run in the kernel's front (THE NATIVE GAME IN FRONT, below);
+// a native cart with no wasm module is the same run.
 // A cart that fails it runs with the VM up, and `why` names the first clause
 // it failed. Everything outside the native set keeps the VM, by name:
 // `network`, `console`, `pins`, `files` and every `files:<folder>`, `prefs`, and
@@ -79,8 +88,9 @@
 //
 // The binding builds the run's console over Python's buffers before `open`,
 // and closes it after `end`. A VM-free Lua run on a board whose compositor
-// gives the kernel a front is the loop's foreground (below); every other run
-// is driven by the console's frame upcall.
+// gives the kernel a front is the loop's foreground (below), and so is a
+// compiled run or a native game with the VM up where the board takes it;
+// every other run is driven by the console's frame upcall.
 
 #ifndef MOY_PLAY_H
 #define MOY_PLAY_H
@@ -107,12 +117,13 @@ enum {
     MOY_PLAY_FREE = 0,          // no reason: the run needs no VM
     MOY_PLAY_WHY_BROKEN = 1,    // the manifest would not read
     MOY_PLAY_WHY_RUNTIME = 2,   // the runtime is Python, or one no row runs VM-free, or
-                                // a native module beside the wasm one (the console picks)
+                                // a native module beside the wasm one, no module picked
     MOY_PLAY_WHY_NORT = 3,      // the runtime's row is not in this image
     MOY_PLAY_WHY_TYPE = 4,      // not a game
     MOY_PLAY_WHY_PERM = 5,      // a permission outside the native set
     MOY_PLAY_WHY_IMPORT = 6,    // a compiled app imports a row the Python console serves
-    MOY_PLAY_WHY_COUNT = 7,
+    MOY_PLAY_WHY_NATIVE = 7,    // its native module runs: a game the front may take
+    MOY_PLAY_WHY_COUNT = 8,
 };
 
 bool moy_play_vm_free(const moy_cat_entry_t *e, uint8_t *why);
@@ -125,6 +136,9 @@ bool moy_play_vm_free(const moy_cat_entry_t *e, uint8_t *why);
 // (WHY_IMPORT), the import named in `imp` ("moybyte.app.<name>").
 bool moy_play_vm_free_at(const char *path, const moy_cat_entry_t *e, uint8_t *why,
                          char *imp, size_t cap);
+// The verdict of a launch: with its flags' choice of module (rule 1).
+bool moy_play_vm_free_as(const char *path, const moy_cat_entry_t *e, uint32_t flags,
+                         uint8_t *why);
 // Rule 2 alone: the entry is a game, with the store's default.
 bool moy_play_is_game(const moy_cat_entry_t *e);
 
@@ -137,8 +151,13 @@ struct moy_input_contact;
 
 // Launch flags: on the tick model; the run's route is HOME (the launcher
 // started it, and its exit lands there); the cart's consent admits an
-// unsigned compiled module (moy_ota_admit_module's `consented`).
-enum { MOY_PLAY_PACED = 1u, MOY_PLAY_HOME = 2u, MOY_PLAY_UNSIGNED = 4u };
+// unsigned compiled module (moy_ota_admit_module's `consented`); the module
+// the console picked for a cart that names native chips, its wasm one or its
+// native one (rule 1).
+enum {
+    MOY_PLAY_PACED = 1u, MOY_PLAY_HOME = 2u, MOY_PLAY_UNSIGNED = 4u,
+    MOY_PLAY_WASM = 8u, MOY_PLAY_ELF = 16u,
+};
 
 // THE SHARES (2026-10-05; configuration, derived from #224's measurements,
 // where each board's standing against them is kept). On each S3 board, at the
@@ -499,6 +518,27 @@ bool moy_play_lock_seed(uint32_t *seed);
 // board that shows its frames: the console's own composite is what shows
 // them otherwise (CartFrame).
 //
+// THE NATIVE GAME IN FRONT. A native module's game (rule 1's WHY_NATIVE,
+// runtime/run/elf_run.py's ElfGame) keeps the VM, its process the Python
+// Player's, and the Player hands the run its game (`program`: the game's
+// pid, the frame words its messages carry, which the front fills with the
+// pointer and the key typed, the console's 64 wire colours and where its
+// pmem saves). In front,
+// each loop frame is the game's frame call (moy_os_game_frame: the buttons,
+// the pointer, the milliseconds since its last message, its next present
+// waited for), its audio verbs into the run's session, its pmem saved as a
+// compiled run's is (MOYCORE_PMEM_SAVE_MS, moy_save.h), and the frame it
+// presented shown from its screen (moy_screen_slot.h) through the board's
+// `frame` op, or written into the canvas in the wire order where the op
+// refuses it, a banner is up, or the board has none. Its presents lend their
+// pixels while it is in front (moy_screen_slot.h's THE LEND): the board's
+// `frame` op reads them where they lie, as a compiled cart's memory, and the
+// game has them back once the op's copy is fenced. The board's fence runs
+// before every frame call, which may hand the screen to the game's next
+// present. A game that ends hands the frame back, and the console's next
+// frame reports how, from its own frame call: the front takes it no more. A
+// match is never a native game's front.
+//
 // The front hands the frame back to the console -- the run still live --
 // when the run needs it: the cart declared a view the board's present does
 // not compose, it raised (the console's next frame reports it), or the link
@@ -527,6 +567,14 @@ typedef struct {
 } moy_front_ops_t;
 #define MOY_PLAY_FREE_DT 0.1f           // a free-running cart's dt clamp
 void moy_play_front_ops(const moy_front_ops_t *ops);
+// A native game's run (THE NATIVE GAME IN FRONT): game `pid`, its `n` frame
+// words (MOY_OS_FRAME_IN_*, copied; the front writes the pointer and key
+// words), the console's 64 wire colours and the pmem.bin its pmem saves to
+// while it plays (NULL or "": none). NORT: the run is not a native game's,
+// or the image has no native tier.
+#define MOY_PLAY_PROG_IN 16
+int moy_play_program(uint32_t run, uint32_t pid, const int32_t *in, int n,
+                     const uint16_t *wire64, const char *pmem);
 // Take the loop's foreground for the live run: OK, NORT where the board has
 // no front or the run's canvas is not the one its present composes.
 int moy_play_front(uint32_t run);

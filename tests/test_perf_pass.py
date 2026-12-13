@@ -962,13 +962,15 @@ def test_jet_is_measured_on_the_wasm_cart_then_on_the_native_module_and_the_cons
     _pushes(monkeypatch, b)
     st = pp.Stage(b, "tdeck", "firmware/x", log=lambda *a: None)
     took = []
-    monkeypatch.setattr(st, "cart", lambda title, label, n: took.append((label, b.said[-1])))
+    monkeypatch.setattr(st, "cart", lambda title, label, n, tier=None:
+                        took.append((label, b.said[-1], tier)))
     st._compiled("/tmp/jet", "/tmp/jet_dual")
-    opt = "ws.consent.opt(%r, 'full_access', True)" % pp.COMPILED_ID
+    opt = pp.COMPILED_OPT
     # the wasm metric's cart carries no native module: a cart carrying both
-    # keeps the VM for its run, so its wasm run is not the history's
-    assert took == [("Jet Teapot uncapped", "uncap 1"),
-                    ("Jet Teapot native uncapped", opt)]
+    # keeps the VM for its run, so its wasm run is not the history's; the
+    # native metric is the native module's run, or none
+    assert took == [("Jet Teapot uncapped", "uncap 1", None),
+                    ("Jet Teapot native uncapped", opt, "elf")]
     assert b.said.index(("push", "/tmp/jet")) < b.said.index(("push", "/tmp/jet_dual"))
     assert b.said[0] == "take"
     assert b.said[-3:] == ["uncap 0", ("drop", [pp.COMPILED_FOLDER]),
@@ -980,8 +982,30 @@ def test_a_chip_with_no_native_build_measures_the_wasm_module_alone(monkeypatch)
     _pushes(monkeypatch, b, fresh=False)
     st = pp.Stage(b, "c3_zero", "firmware/x", log=lambda *a: None)
     took = []
-    monkeypatch.setattr(st, "cart", lambda title, label, n: took.append(label))
+    monkeypatch.setattr(st, "cart", lambda title, label, n, tier=None: took.append(label))
     st._compiled("/tmp/jet")
     assert took == ["Jet Teapot uncapped"]
     assert not any("consent" in str(s) or s == "take" for s in b.said)
     assert not any(isinstance(s, tuple) and s[0] == "drop" for s in b.said)
+
+
+@pytest.mark.parametrize("ran", ["wasm", None])
+def test_a_run_on_another_tier_than_asked_is_not_measured(monkeypatch, ran):
+    import p4_perf
+
+    class B(_Board):
+        def pyval(self, expr, timeout=None, strict=False):
+            self.said.append(expr)
+            return ran if "verdict" in expr else False
+
+        def leave_cart(self):
+            self.said.append("leave")
+
+    b = B()
+    st = pp.Stage(b, "cores3", "firmware/x", log=lambda *a: None)
+    monkeypatch.setattr(p4_perf, "measure", lambda *a, **k: {
+        "title": "Jet Teapot", "fps": 16.0, "n": 4})
+    with pytest.raises(RuntimeError, match="not measured"):
+        st.cart("Jet Teapot", "Jet Teapot native uncapped", 2, tier="elf")
+    assert "Jet Teapot native uncapped fps" not in st.metrics
+    assert b.said[-1] == "leave"

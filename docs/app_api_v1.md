@@ -245,7 +245,9 @@ The API is frozen (`API_FROZEN` beside the level; owner, 2026-12-08): every
 change bumps the level, and the API is add-only. Level 1 is the API as it was
 before the image verbs; level 2 adds them: `spr` and `sspr` drawing an Image
 given as their first argument, on the screen and on a layer
-(`cart_verbs.IMAGE_DRAWS`), and `moybyte.images`' `image_sspr`. A console
+(`cart_verbs.IMAGE_DRAWS`), and `moybyte.images`' `image_sspr`; level 3 adds
+the OS row `moy_present_lut`, a native module's palette frame presented from
+its own memory. A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -1968,6 +1970,7 @@ rows are §3's, every app's with no permission):
 | `moybyte.status_remove` | none |  | `moybyte.status_remove` | `moybyte_status_remove`, `moybyte.os.status_remove` | `moy_status_remove` |
 | `moy_screen` | none |  |  | `moybyte.os.screen` | `moy_screen` |
 | `moy_present` | none |  |  | `moybyte.os.present` | `moy_present` |
+| `moy_present_lut` | none |  |  |  | `moy_present_lut` |
 | `moy_game_data` | none |  |  |  | `moy_game_data` |
 | `moy_game_sound` | none |  |  |  | `moy_game_sound` |
 | `moy_game_snd` | none |  |  |  | `moy_game_snd` |

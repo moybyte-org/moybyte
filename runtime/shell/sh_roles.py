@@ -445,16 +445,13 @@ def _svc_policy(d, sch, rows, a):
 # -- settings ---------------------------------------------------------------------------
 
 
-def _settings_text(rows):
-    from moy_carts import settings_text
-    return settings_text(rows.dump() or "{}")
-
-
 def r_settings(d, a):
     ws = d.ws
     rows = ws.system
     if not a or a == ["list"]:
-        d.out(_settings_text(rows))
+        # the file's text from the C side's copy: a session may list it
+        # while an app runs, and a copy in the Python heap is the file's length
+        d.out(rows.file_view())
         return 0
     verb = a[0]
     if verb == "get" and len(a) == 2:

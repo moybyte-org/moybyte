@@ -411,12 +411,14 @@ def binding(sanitize=False):
 
         def _saver(self):
             # The rows' saver (moy_settings_saver): the hook behind a thunk,
-            # which holds what the hook raises for flush() to raise.
+            # called with the dump as a read-only memoryview, as the native
+            # binding calls it, and holding what the hook raises for flush()
+            # to raise.
             def thunk(_ctx, text, n):
                 if self._save is None:
                     return 0
                 try:
-                    return int(self._save(c.string_at(text, n).decode()) is not False)
+                    return int(self._save(memoryview(c.string_at(text, n))) is not False)
                 except BaseException as exc:    # noqa: BLE001 -- raised by flush()
                     self._exc = exc
                     return 0
@@ -547,6 +549,9 @@ def binding(sanitize=False):
 
         def file(self):
             return self._sized(lib.moy_settings_file)
+
+        def file_view(self):
+            return memoryview(self.file().encode("utf-8"))
 
     def view(cls, p, **extra):
         # A view of a kernel table: its finaliser frees nothing.

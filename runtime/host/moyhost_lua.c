@@ -578,7 +578,7 @@ uint32_t hl_handle(host_lua *r)
  * Python's. */
 void hl_play_rows(int wasm) { moy_play_rows(true, wasm != 0, true); }
 
-/* `flags`: bit 0 paced, then moy_play.h's MOY_PLAY_HOME and _UNSIGNED. */
+/* `flags`: bit 0 paced, then moy_play.h's MOY_PLAY_HOME, _UNSIGNED, _WASM and _ELF. */
 int hl_play_launch(const char *cart, int flags, uint32_t *run)
 { return moy_play_launch(cart, NULL, (uint32_t)flags, run); }
 

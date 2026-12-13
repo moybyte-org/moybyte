@@ -140,13 +140,15 @@ def test_pmem_a_pref_and_a_file_last_across_runs_on_both_targets(tmp_path):
         ws.spine.exit()
 
 
-@pytest.mark.parametrize("mode", [2, 3, 4, 6, 7])
+@pytest.mark.parametrize("mode", [2, 3, 4, 6, 7, 8, 9])
 def test_a_blit_shows_the_same_frame_on_both_targets(tmp_path, mode):
     """2: a palette blit once, drawn over each frame after (the kept frame);
     3: blit565 and 4: a blit of indices, each frame, drawn over; 6: blit565
     each frame, nothing over it (the frame the adapter owes); 7: blit565
     once with nothing over it, drawn over from the next frame (the frame it
-    showed)."""
+    showed); 8: a palette blit each frame, nothing over it (the indices and
+    colours the adapter owes); 9: a palette blit once, nothing after (the
+    palette frame shown again)."""
     ws = _twins(tmp_path, mode=mode)
     try:
         wasm, native = _pair(ws)

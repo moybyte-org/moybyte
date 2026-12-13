@@ -30,6 +30,9 @@ free apart from the shared editor cores below.
 # The sprite core the shell's bar icons are made of (editors_sheet.py); the
 # Editor's cores load with the Editor.
 from editors_sheet import _SheetSprite
+# The code highlighter's words, installed into the text view's C highlight as
+# the module is imported (code_words.py): every text view colours code.
+import code_words as _code_words  # noqa: F401
 # (the #111 op-history core is history_router.py's import now, not this file's --
 # #209 landing E took the code tab's History and its typing-burst codec with it)
 # The glass (native/moy_glass): the frame gate folds a dirty frame into the
@@ -66,6 +69,7 @@ _LAZY_MODULES = {
     "web_console": ("WebConsole",),
     "cards_layer": ("CardsLayer",),
     "code_layer": ("CodeLayer",),
+    "editors_code": ("CodeEditor",),
     "tasks_ui": ("TasksLayer",),
     "settings_layer": ("SettingsLayer",),
     "history_router": ("HistoryRouter",),
@@ -134,16 +138,20 @@ def _build_code_layer(ws):
     return _lazy_module("code_layer").CodeLayer(ws, NAMES)
 
 
-def _build_tasks_layer(ws):
-    layer = _lazy_module("tasks_ui").TasksLayer(ws)
+def _shell_app(ws, layer):
+    """The shell's own app `layer` (the task manager, Settings), registered
+    as no cart's at its first build: the one register_app call the console
+    makes (every other app is declared in its manifest)."""
     ws.spine.register_app(layer, cart=False)
     return layer
+
+
+def _build_tasks_layer(ws):
+    return _shell_app(ws, _lazy_module("tasks_ui").TasksLayer(ws))
 
 
 def _build_settings_layer(ws):
-    layer = _lazy_module("settings_layer").SettingsLayer(ws, _ui_draw.AppHost)
-    ws.spine.register_app(layer, cart=False)
-    return layer
+    return _shell_app(ws, _lazy_module("settings_layer").SettingsLayer(ws, _ui_draw.AppHost))
 
 
 def _build_theme_config_layer(ws):

@@ -7,7 +7,8 @@
 // What the wasm binding hands its console the module hands across the game's
 // channels (native/moy_elf/moy_os.h, A GAME'S CHANNELS): the audio verbs and
 // the stream, the pmem image once a frame it moved, the cart's files, and a
-// frame blit made direct colour, presented as RGB565 on its MIXED screen.
+// blit's frame on its MIXED screen (native/moy_kernel/moy_screen_slot.h): its
+// indices and their colours, or RGB565, little-endian.
 // Its prefs are the app rows (moy_prefs_*) over the grant the Player makes a
 // game's run.
 //
@@ -113,20 +114,32 @@ static moy_frame_t g_f;
 static uint32_t g_ms;
 static uint16_t g_wire[MOY_PALETTE];
 static int g_has_wire;
-// A direct-colour frame (blit's palette, blit565): its words in the
-// console's byte order, held until a cls or the next blit, as the wasm
-// binding keeps it (moy_wasm.c's `kept`); the screen's pixels since then
-// are drawn over it, every other one UNDRAWN. A blit565 frame nothing has
-// drawn over yet is owed (moy_wasm.c's `owed`): `g_owed` is the cart's own,
-// written into g_out at the present, which then holds it as the frame shown
-// (`g_shown`); only a verb drawing on the screen after it settles it into
-// g_direct, so a frame the cart blits whole goes from its memory to the
-// console in one pass.
+// A direct-colour frame (blit's palette, blit565): its words held until a
+// cls or the next blit, as the wasm binding keeps it (moy_wasm.c's `kept`);
+// the screen's pixels since then are drawn over it, every other one UNDRAWN.
+// Every word here is little-endian RGB565, as the cart's blit565 makes it:
+// the console resolves the wire order as it shows a frame
+// (native/moy_kernel/moy_screen_slot.h). A blit nothing has drawn over yet is
+// owed (moy_wasm.c's `owed`): `g_owed` is the cart's blit565 frame, or
+// `g_owed_idx` its blit's indices through `g_lut`, the cart's own memory,
+// presented from there (a palette frame as its indices and their colours,
+// moy_present_lut), which the console copies or, in its front, shows where
+// it lies (moy_screen_slot.h's THE LEND). `g_shown` is then the kind of frame
+// shown and `g_shown_at` the cart's memory it was shown from: a frame
+// nothing drew on since is not presented again, the console showing it
+// still, and only a verb drawing on the screen after it settles it into
+// g_direct, from the cart's memory as it is then. g_out is the frame a
+// verb drew over a direct one, merged.
 #define UNDRAWN 0xFFu
+#define PAL_BYTES 512u          // moy_screen_slot.h's MOY_SCREEN_SLOT_PAL_BYTES
+enum { SHOWN_NONE, SHOWN_565, SHOWN_IDX };
 static uint16_t *g_direct, *g_out;
 static int g_direct_on;
 static const uint16_t *g_owed;
+static const uint8_t *g_owed_idx;
+static uint16_t g_lut[256];
 static int g_shown;
+static const uint8_t *g_shown_at;
 static uint32_t u32_at(const uint8_t *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
@@ -628,51 +641,48 @@ static int direct_room(void) {
 static void direct_off(void) {
     g_direct_on = 0;
     g_owed = NULL;
-    g_shown = 0;
+    g_owed_idx = NULL;
+    g_shown = SHOWN_NONE;
 }
 
 // The screen's pixels marked UNDRAWN over the direct frame in g_direct.
 static void direct_begin(void) {
     memset(g_screen.pix, UNDRAWN, screen_n());
     g_owed = NULL;
-    g_shown = 0;
+    g_owed_idx = NULL;
+    g_shown = SHOWN_NONE;
     g_direct_on = 1;
 }
 
+// Whether the console's words are byte-swapped (its frame's MOY_FRAME_SWAP):
+// the palette's words in g_wire are in that order.
 static int swapped(void) {
     return g_f.in[MOY_FRAME_SWAP] != 0;
 }
 
-// `n` little-endian RGB565 words from `src` into `dst` in the console's byte
-// order, a pixel at a time: GCC reads two pixels' swap in one 32-bit word as a
-// rotated bswap, which an Xtensa core has no instruction for (a libgcc call a
-// word).
-static void words_565(uint16_t *dst, const uint16_t *src, size_t n) {
-    if (!swapped()) {
-        memcpy(dst, src, 2u * n);
-        return;
-    }
+// `n` indices through the colours at `lut` into `dst`.
+static void words_idx(uint16_t *dst, const uint8_t *idx, const uint16_t *lut, size_t n) {
     for (size_t i = 0; i < n; i++) {
-        uint16_t c = src[i];
-        dst[i] = (uint16_t)((c >> 8) | ((c & 0xFFu) << 8));
+        dst[i] = lut[idx[i]];
     }
 }
 
 // A verb is about to draw on the screen: the frame it owes, or the one it
 // shows, put in g_direct under its pixels marked UNDRAWN.
 static void settle(void) {
+    size_t n = screen_n();
     if (g_owed != NULL) {
-        words_565(g_direct, g_owed, screen_n());
-        direct_begin();
-    } else if (g_shown) {
-        memcpy(g_direct, g_out, 2u * screen_n());
-        direct_begin();
+        memcpy(g_direct, g_owed, 2u * n);
+    } else if (g_owed_idx != NULL) {
+        words_idx(g_direct, g_owed_idx, g_lut, n);
+    } else if (g_shown == SHOWN_565) {
+        memcpy(g_direct, g_shown_at, 2u * n);
+    } else if (g_shown == SHOWN_IDX) {
+        words_idx(g_direct, g_shown_at, g_lut, n);
+    } else {
+        return;
     }
-}
-
-static uint16_t wire_of(uint32_t r, uint32_t g, uint32_t b) {
-    uint16_t c = (uint16_t)(((r & 0xF8u) << 8) | ((g & 0xFCu) << 3) | (b >> 3));
-    return swapped() ? (uint16_t)((c >> 8) | ((c & 0xFFu) << 8)) : c;
+    direct_begin();
 }
 
 // moy_wasm.c's w_blit: an index frame through the palette's colours, or
@@ -689,14 +699,14 @@ void moy_blit(const uint8_t *frame, const uint8_t *pal) {
         }
         return;
     }
-    direct_begin();
-    uint16_t lut[256];
     for (int i = 0; i < 256; i++) {
-        lut[i] = wire_of(pal[i * 3], pal[i * 3 + 1], pal[i * 3 + 2]);
+        uint32_t r = pal[i * 3], g = pal[i * 3 + 1], b = pal[i * 3 + 2];
+        g_lut[i] = (uint16_t)(((r & 0xF8u) << 8) | ((g & 0xFCu) << 3) | (b >> 3));
     }
-    for (size_t i = 0; i < n; i++) {
-        g_direct[i] = lut[frame[i]];
-    }
+    g_direct_on = 0;
+    g_shown = SHOWN_NONE;
+    g_owed = NULL;
+    g_owed_idx = frame;
 }
 
 // moy_wasm.c's w_blit565: little-endian RGB565 words, owed until the present
@@ -706,33 +716,46 @@ void moy_blit565(const uint16_t *frame) {
         return;
     }
     g_direct_on = 0;
-    g_shown = 0;
+    g_shown = SHOWN_NONE;
+    g_owed_idx = NULL;
     g_owed = frame;
 }
 
-// The frame to present: the screen's indices, the owed frame's words, or
-// with a direct frame drawn over the words it shows (a pixel drawn since in
-// the console's colour for it).
+// The frame to present: the owed frame (its words, or its indices and
+// their colours) from the cart's memory, nothing where the frame shown
+// stands, the screen's indices, or a direct frame with the screen drawn over
+// it (a pixel drawn since in the console's colour for it, little-endian).
 static void present(void *px) {
     size_t n = screen_n();
     if (g_owed != NULL) {
-        words_565(g_out, g_owed, n);
+        moy_present(g_owed, 2u * n);
+        g_shown_at = (const uint8_t *)g_owed;
+        g_shown = SHOWN_565;
         g_owed = NULL;
-        g_shown = 1;
-        moy_present(g_out, 2u * n);
         return;
     }
-    if (g_shown) {
-        moy_present(g_out, 2u * n);
+    if (g_owed_idx != NULL) {
+        moy_present_lut(g_owed_idx, n, g_lut, PAL_BYTES);
+        g_shown_at = g_owed_idx;
+        g_shown = SHOWN_IDX;
+        g_owed_idx = NULL;
+        return;
+    }
+    if (g_shown != SHOWN_NONE) {
         return;
     }
     if (!g_direct_on) {
         moy_present(px, n);
         return;
     }
+    uint16_t le[MOY_PALETTE];
+    for (int i = 0; i < MOY_PALETTE; i++) {
+        uint16_t c = g_wire[i];
+        le[i] = swapped() ? (uint16_t)((c >> 8) | ((c & 0xFFu) << 8)) : c;
+    }
     const moy_pixel *s = g_screen.pix;
     for (size_t i = 0; i < n; i++) {
-        g_out[i] = s[i] == UNDRAWN ? g_direct[i] : g_wire[s[i] & (MOY_PALETTE - 1)];
+        g_out[i] = s[i] == UNDRAWN ? g_direct[i] : le[s[i] & (MOY_PALETTE - 1)];
     }
     moy_present(g_out, 2u * n);
 }
@@ -779,11 +802,17 @@ extern void par_item(int32_t i, int32_t arg) HOOK;
 
 // moy_wasm.c's w_par: the calling thread and a lane take the items in turn,
 // the next untaken one each, and par returns when every one has. The lane is
-// a thread of the game's, on whichever core is free where the console gives
-// it one (moy_os.h's moy_os_caps_t); each item runs on its
-// thread's own C stack, so `stacks` is the wasm module's alone.
+// a thread of the game's, made at the first par and parked between calls, on
+// whichever core is free where the console gives it one (moy_os.h's
+// moy_os_caps_t); each item runs on its thread's own C stack, so `stacks` is
+// the wasm module's alone. The kernel's mutex is a binary semaphore
+// (native/moy_elf/moy_os.c), which any thread may give: `g_par_go` wakes the
+// lane, `g_par_done` says it is through, both held empty between calls.
 static pthread_mutex_t g_par_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_par_go = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_par_done = PTHREAD_MUTEX_INITIALIZER;
 static int32_t g_par_next, g_par_n, g_par_arg;
+static int g_par_lane;          // 0 not made yet, 1 parked, -1 none to be had
 
 static void par_take(void) {
     for (;;) {
@@ -799,8 +828,24 @@ static void par_take(void) {
 
 static void *par_lane(void *u) {
     (void)u;
-    par_take();
-    return NULL;
+    while (pthread_mutex_lock(&g_par_go) == 0) {
+        par_take();
+        pthread_mutex_unlock(&g_par_done);
+    }
+    return NULL;                // the game's end
+}
+
+static int par_lane_up(void) {
+    if (g_par_lane == 0) {
+        pthread_mutex_lock(&g_par_go);
+        pthread_mutex_lock(&g_par_done);
+        pthread_t lane;
+        g_par_lane = pthread_create(&lane, NULL, par_lane, NULL) == 0 ? 1 : -1;
+        if (g_par_lane == 1) {
+            pthread_detach(lane);
+        }
+    }
+    return g_par_lane == 1;
 }
 
 void moy_par(int32_t n, int32_t arg, void *stacks, int32_t size) {
@@ -809,14 +854,18 @@ void moy_par(int32_t n, int32_t arg, void *stacks, int32_t size) {
     if (par_item == NULL || n <= 0) {
         return;
     }
+    pthread_mutex_lock(&g_par_lock);
     g_par_n = n;
     g_par_arg = arg;
     g_par_next = 0;
-    pthread_t lane;
-    int go = n > 1 && pthread_create(&lane, NULL, par_lane, NULL) == 0;
+    pthread_mutex_unlock(&g_par_lock);
+    int go = n > 1 && par_lane_up();
+    if (go) {
+        pthread_mutex_unlock(&g_par_go);
+    }
     par_take();
     if (go) {
-        pthread_join(lane, NULL);
+        pthread_mutex_lock(&g_par_done);
     }
 }
 

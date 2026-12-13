@@ -233,7 +233,8 @@ moy_os_proc_t *moy_os_service(const moy_os_module_t *m, const moy_os_caps_t *cap
 // NUL-joined) its manifest's "writable" entries: its files (A GAME'S
 // CHANNELS), opened here, on the console's task. A depth of
 // MOY_SCREEN_SLOT_MIXED is such a game's: each frame it presents is palette
-// indices or RGB565 (moy_screen_slot.h), and the frame call says which.
+// indices, a palette frame or little-endian RGB565 (moy_screen_slot.h), and
+// the frame call says which.
 moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, uint32_t pid,
                            const char *id, int w, int h, int depth, const moy_app_run_t *run,
                            const void *data, size_t n, const char *dir, const char *writable,
@@ -286,6 +287,7 @@ int moy_os_game_pmem(uint32_t pid, int32_t out[256]);
 #define MOY_OS_FRAME_SENT 1
 #define MOY_OS_FRAME_SHOWN 2
 #define MOY_OS_FRAME_DIRECT 4           // the frame shown is RGB565 (a MIXED screen's)
+#define MOY_OS_FRAME_PALETTE 8          // ...indices and their 256 colours
 #define MOY_OS_ENDED (-4)
 // An app's input words: the pointer's x and y on the screen, its state
 // (lua_ext.snap_shared's flags, 0 none), the key typed this frame (0 none),

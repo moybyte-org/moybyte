@@ -309,10 +309,10 @@ class Services:
             self._app = kernel(True) if kernel is not None else moy_app.App(self.rows)
         return self._app
 
-    def _save(self, text):
+    def _save(self, _dump):
         import moy_docs
         try:
-            moy_docs.save_system(text, self.root)
+            moy_docs.save_system_file(self.rows.file_view(), self.root)
         except OSError as e:
             print("ZERO svc: the settings were not written:", e)
             return False

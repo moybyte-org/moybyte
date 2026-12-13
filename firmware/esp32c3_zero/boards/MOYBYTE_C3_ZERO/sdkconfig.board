@@ -128,16 +128,21 @@ CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
 CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=12
 CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=12
 
-# TRANSMIT AGGREGATION, ESP-IDF's default window (TX_BA_WIN 6) (2026-12-12):
-# the page's root (17.5 KB, about a dozen segments) is the air's time on
-# 2.4 GHz, and aggregates carry its segments in fewer turns at the air. Its
-# memory is the block-ack session's record (made from the wifi task when the
-# station's traffic starts one, again after a rejoin) and the frames an
-# aggregate holds until its block ack. The board pass gates what it costs and
-# buys: `zero internal free idle`, `zero internal largest idle` and `live`
-# (tests/glass/test_web.py), against the page's floor ([services] floor_kib),
-# and `zero page first byte`.
-CONFIG_ESP_WIFI_AMPDU_TX_ENABLED=y
+# NO TRANSMIT AGGREGATION: the driver makes a block-ack session's record
+# (120 bytes) each time the station's traffic to its access point starts
+# one, keeps it until the station leaves, and makes it again after every
+# rejoin, from the wifi task, wherever the heap then stands: the first came
+# in the middle of a page's session and the rejoin's behind a page
+# reconnecting, and each cut the free run it landed in for good (a heap walk
+# with an allocation hook named the driver's ampdu request, 2026-11-28). No
+# call of the driver's makes it at the start instead. Turned on for a
+# shorter page root (d0bd89da6, 2026-12-12), it failed the suite's heap
+# trace in its first full board pass: internal RAM's largest block cut by a
+# step from an SSH session's traffic to the next reset
+# (tests/glass/test_web.py, test_zy_the_suite_keeps_the_board_s_ram).
+# What this board sends is a page's answers, a sync and a terminal, which
+# single frames carry; it still takes the access point's aggregates.
+CONFIG_ESP_WIFI_AMPDU_TX_ENABLED=n
 
 # A CLOSED CONNECTION'S SLOT GOES BACK IN SECONDS: lwIP keeps a closed TCP
 # connection's control block for twice the maximum segment lifetime, two

@@ -84,6 +84,13 @@ def _lib():
         d.moy_os_game_screen.argtypes = [_U32, ctypes.POINTER(_I), ctypes.POINTER(_I),
                                          ctypes.POINTER(_I)]
         d.moy_os_game_screen.restype = _P
+        d.moy_screen_slot_wire.argtypes = [_U32, _P, _I, _P, _I]
+        d.moy_screen_slot_wire.restype = _I
+        d.moy_screen_slot_lut.argtypes = [_U32, _P, _P, _I]
+        d.moy_screen_slot_lut.restype = _I
+        d.moy_screen_slot_size.argtypes = [_U32, ctypes.POINTER(_I), ctypes.POINTER(_I),
+                                           ctypes.POINTER(_I)]
+        d.moy_screen_slot_size.restype = _I
         d.moy_os_game_stop.argtypes = [_U32]
         d.moy_os_game_stop.restype = _I
         d.moy_os_game_sound.argtypes = [_U32, _P, _I]
@@ -303,6 +310,42 @@ def screen(pid):
         return None
     n = w.value * h.value * depth.value
     return memoryview((ctypes.c_uint8 * n).from_address(addr)).cast("B")
+
+
+def _addr(buf):
+    """The address of a writable buffer's bytes, no copy."""
+    if isinstance(buf, ctypes.Array):
+        return ctypes.addressof(buf)
+    mv = memoryview(buf).cast("B")
+    return ctypes.addressof((ctypes.c_uint8 * len(mv)).from_buffer(mv))
+
+
+def wire(pid, canvas, stride, wire64, swapped):
+    """moy_screen_slot_wire: the frame game `pid`'s screen holds written into
+    `canvas` (RGB565 words, `stride` a row) in the wire order; False with
+    none."""
+    w, h, depth = _I(), _I(), _I()
+    lib = _lib()
+    if lib.moy_screen_slot_size(int(pid), ctypes.byref(w), ctypes.byref(h),
+                                ctypes.byref(depth)) != 0:
+        return False
+    n = len(memoryview(canvas).cast("B")) // 2 if not isinstance(canvas, ctypes.Array) \
+        else ctypes.sizeof(canvas) // 2
+    if int(stride) < w.value or n < int(stride) * (h.value - 1) + w.value:
+        return False
+    keep = memoryview(wire64).cast("B")
+    pal = (ctypes.c_uint8 * len(keep)).from_buffer_copy(keep)
+    return lib.moy_screen_slot_wire(int(pid), _addr(canvas), int(stride),
+                                    ctypes.addressof(pal), 1 if swapped else 0) == 0
+
+
+def lut(pid, out, wire64, swapped):
+    """moy_screen_slot_lut: the 256 wire colours of the frame game `pid`'s
+    screen holds into `out` (an array('H') of 256), its kind; -1 for none."""
+    pal = (ctypes.c_uint8 * 128).from_buffer_copy(memoryview(wire64).cast("B")[:128])
+    k = _lib().moy_screen_slot_lut(int(pid), _addr(out), ctypes.addressof(pal),
+                                   1 if swapped else 0)
+    return -1 if k < 0 else k
 
 
 def game_stop(pid):

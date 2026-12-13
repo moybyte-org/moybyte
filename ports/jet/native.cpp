@@ -8,7 +8,8 @@
 // (cart_init, cart_update, cart_draw) and holds the live clock native.h names
 // and the C++ runtime a module links none of. The heap is the SDK C library's
 // malloc, which reports no peak, so the HUD's heap cells read 0. par's items
-// run one after another on the frame's own stack: an S3 gives a game one core.
+// are the SDK adapter's moy_par's (sdk/src/moycart.c): the frame's thread and
+// a lane take them in turn, each on its own thread's stack.
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -28,10 +29,15 @@ void init(void) { cart_init(); }
 void update(float dt) { cart_update(dt); }
 void draw(void) { cart_draw(); }
 
+struct CartJob {
+    void (*fn)(int i, void *ctx);
+    void *ctx;
+};
+
 void par_item(int32_t i, int32_t arg)
 {
-    (void)i;
-    (void)arg;
+    const CartJob *job = (const CartJob *)(uintptr_t)arg;
+    job->fn(i, job->ctx);
 }
 
 int32_t jet_native_ms(void)
@@ -53,7 +59,8 @@ size_t cart_item_stack_peak(void) { return 0; }
 
 void cart_par(int n, void (*fn)(int i, void *ctx), void *ctx)
 {
-    for (int i = 0; i < n; i++) fn(i, ctx);
+    CartJob job = {fn, ctx};
+    moy_par(n, (int32_t)(uintptr_t)&job, nullptr, 0);
 }
 
 }  // extern "C"

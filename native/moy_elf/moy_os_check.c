@@ -671,6 +671,13 @@ static int u_check_136(const moy_u_space_t *u, const char *kind, const char *nam
         && U_BUF(restored, u_n((size_t)restored_cap, 1), MOY_U_W);
 }
 
+// 137 moy_present_lut
+_Static_assert(U_REGS(const void *) + U_REGS(size_t) + U_REGS(const void *) + U_REGS(size_t) <= 7, "moy_present_lut's registers");
+static int u_check_137(const moy_u_space_t *u, const void *px, size_t n, const void *lut, size_t lut_n) {
+    return U_BUF(px, u_n((size_t)n, 1), MOY_U_R)
+        && U_BUF(lut, u_n((size_t)lut_n, 1), MOY_U_R);
+}
+
 int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     u_check_fn *fn;
     switch (row) {
@@ -770,6 +777,7 @@ int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     case 133: fn = (u_check_fn *)(void *)u_check_133; break;
     case 134: fn = (u_check_fn *)(void *)u_check_134; break;
     case 136: fn = (u_check_fn *)(void *)u_check_136; break;
+    case 137: fn = (u_check_fn *)(void *)u_check_137; break;
     default: return 1;
     }
     return fn(u, a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
