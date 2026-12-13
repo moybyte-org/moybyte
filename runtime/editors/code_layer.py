@@ -447,12 +447,15 @@ class CodeLayer(Layer):
 
     def release(self):
         """Let go with the Editor (`Workstation.release_editor`): the page
-        module's handlers forget this host, so nothing keeps it."""
+        module's handlers forget this host, so nothing keeps it. The state's
+        document goes back to the declaration's own: a `ui.doc` state always
+        holds one, and the module outlives this host."""
         mod = self._ui_mod
         if mod._host[0] is self:
             mod._host[0] = None
-        if mod.s._v.get("code") is self._docb:
-            mod.s._v["code"] = None
+        st = mod.s
+        if st._v.get("code") is self._docb:
+            st._v["code"] = st._init["code"]
 
     def reset(self):
         """A fresh editor (`ws.text.set_menu_view`): no overlay, no select
