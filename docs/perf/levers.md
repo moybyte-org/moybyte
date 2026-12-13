@@ -126,6 +126,19 @@ miss; a method cache keyed by (type, name) is what would remove it.
   band intermittently blocked the VM on a full SPI queue. `BOUNCE_SLOTS` is 2.
   The same verdict retired a core-1 present task unbuilt: a perfect feeder buys
   the same zero.
+- **A second fold snapshot scratch on the S3s** (declined unbuilt
+  2026-12-13, the meter `493743090`): frame N+1's snapshot overlapping frame
+  N's feed can give back at most what the fold fence waits, and the fence
+  meter (`fencewait=` on the PUMP line) read nothing on the p8 bench's carts
+  but a fraction of a millisecond on one T-Deck cart's draw-only frames. A
+  compiled cart that does wait there (Doom on the CoreS3) waits on the panel:
+  the present's drain after the fence waits for the wire, which a second
+  scratch cannot shorten. The A/B is on #7.
+- **Overlapping the next logic tick with the frame's send** (declined unbuilt
+  2026-12-13): the S3 flush is already asynchronous, so the next frame's tick
+  runs while the panel takes the last one, and the p8 bench's split shows the
+  VM busy for the whole frame with no flush wait. The idle a panel-bound cart
+  has is the panel's, not the tick's. The split is on #7.
 - **The double game canvas on the P4** (`26e1f9f`, 2026-07-27): copy-on-swap
   to make the deferred composite fence-free; the fence was nearly free and the
   swap's retention copy was not (`docs/perf_native_gap_v1.md` §6).
