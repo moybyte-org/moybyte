@@ -353,7 +353,10 @@ A mechanism promoted into one body needs a test, or it rots.
   refusal's text names the row, the bytes and the fix.
 - **The chaos lever** (`moy_mem.chaos`): one mode drops every unheld cache
   at each growth and take, the other refuses every cache. The pixel goldens
-  and the journey (`tests/test_first_ten_minutes.py`) run under both.
+  and the journey (`tests/test_first_ten_minutes.py`) run under both. On
+  glass the dev channel's `chaos drop|refuse|off` throws it, and the board
+  pass's chaos stage (`tools/board_pass.py`) runs the suite's checks marked
+  `chaos` under both modes on every board whose set has `caches`.
 - `tests/test_big_alloc.py` runs the shell's paths (home frames, a modal
   open and closed, a game's frames, the pause card, the Editor's tabs, a save,
   Paint open) on the boards' model of desktop MicroPython (`tests/unix_mp.py`),
