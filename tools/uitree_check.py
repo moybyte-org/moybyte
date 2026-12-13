@@ -246,7 +246,11 @@ def _nodes(n):
 
 
 def _import(target):
-    """The module, imported fresh in the checker's collecting run. A cart (a
+    """The module, imported in the checker's collecting run. A module name
+    is dropped from `sys.modules` and imported again, but a runtime module's
+    bare name resolves through `runtime.FlatFinder` to `runtime.<name>`,
+    which is the one already imported where there is one, so it is not run
+    again. A file is executed afresh as a module of its own. A cart (a
     `.moy` folder, or its main script) names `ui` without importing it, as
     the Player hands it the API (runtime/run/player_tree.py), and is an
     app's (`cart:NAME`): the shell's own names are refused it (N09)."""
