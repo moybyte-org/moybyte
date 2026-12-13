@@ -7,8 +7,15 @@
 // THE SLOT is w x h pixels of `depth` bytes (1 palette indices, 2 RGB565),
 // or a MIXED slot (MOY_SCREEN_SLOT_MIXED, a game built from a compiled
 // cart's source: sdk/src/moycart.c) of two bytes a pixel whose every frame
-// is either, by its size, in the kernel's memory, opened by the program's runner on the VM's task as
-// the program starts and closed at its end. Its frame has one writer at a
+// is one of three, by its size: w x h indices in the console's palette, the
+// same followed by their own 256 colours (a palette frame, blit's), or
+// w x h RGB565 words (a direct frame, blit565's). A MIXED slot's colours are
+// little-endian, as the cart's blit565 hands them over, whatever the board's
+// wire order: the board resolves the order as it shows the frame
+// (native/moy_flush/moy_fold.h's LE565 and IDX8, the PPA's scale, or
+// moy_screen_slot_wire). The slot is in the kernel's memory, opened by the
+// program's runner on the VM's task as the program starts and closed at its
+// end. Its frame has one writer at a
 // time: FREE, the program's present copies its screen in (WRITING) and makes
 // it READY; the console's frame call takes a READY one (TAKEN) and keeps it
 // until a present waits with a newer one: a frame call lets it go (FREE)
@@ -18,6 +25,18 @@
 // at the call's start, since its program presents after the call returns.
 // A present while the frame is not FREE waits for it, in slices, and
 // answers EINTR once the slot is closed.
+//
+// THE LEND. While the console lends (moy_screen_slot_lend: the kernel's
+// front, which shows a frame from wherever it lies), a present does not
+// copy: the slot holds the program's pointer (a palette frame's colours
+// copied in, 512 bytes) and the present returns once the console no longer
+// reads the program's pixels. To the program that is a copy that returned
+// later: its pixels are its own again when present returns. Once the
+// console's show of the frame it took is fenced it says what it keeps of it
+// (moy_screen_slot_shown): its own copy, which lets the program go at once,
+// the copy the frame taken from then; or none, and the slot copies the frame
+// in. The lend's end writes the frame shown into the
+// slot, as a copying present would have left it.
 //
 // THE FRAME MESSAGE: each frame call posts the system's "frame" message,
 // [held, pressed, ms, words...], to the process unless its queue holds one
@@ -54,6 +73,20 @@ int moy_screen_slot_size(uint32_t pid, int *w, int *h, int *depth);
 // while the last is not let go. 0, or an errno negated (ENODEV no slot,
 // EINVAL a size not the slot's, EINTR the slot closed).
 int moy_screen_slot_present(uint32_t pid, const void *px, size_t n);
+// The same for a MIXED slot's palette frame whose colours lie apart: `n`
+// (w * h) indices at `px` and their 256 little-endian RGB565 colours at
+// `lut`.
+int moy_screen_slot_present_lut(uint32_t pid, const void *px, size_t n, const uint16_t *lut);
+
+// The console's task. THE LEND (above): `on` lends from the next present;
+// off, a frame still lent or kept as the console's copy is written into the
+// slot first (the console's show of it fenced).
+void moy_screen_slot_lend(uint32_t pid, int on);
+// The console's task, once a frame call took a frame and the console's show
+// of it is fenced: `kept` the copy of the frame's pixels (its indices, or its
+// words) the console keeps until its next show or the lend's end, which lets
+// a lent frame go now, or NULL for none, which copies it into the slot.
+void moy_screen_slot_shown(uint32_t pid, const uint8_t *kept);
 
 // The VM's task, once a frame: the frame message posted unless one waits
 // unread (its arguments followed by the `n_in` words at `in`), then up to
@@ -61,11 +94,13 @@ int moy_screen_slot_present(uint32_t pid, const void *px, size_t n);
 // program's hops served meanwhile (0 where no task can block: stepped). A
 // mask: MOY_SCREEN_SLOT_SENT where the message was posted,
 // MOY_SCREEN_SLOT_SHOWN where a newer frame was presented and taken, and
-// MOY_SCREEN_SLOT_DIRECT with SHOWN where a MIXED slot's frame is RGB565;
+// with SHOWN the MIXED slot's kind of frame, DIRECT or PALETTE (none: indices);
 // -ENODEV for no slot.
 #define MOY_SCREEN_SLOT_SENT 1
 #define MOY_SCREEN_SLOT_SHOWN 2
-#define MOY_SCREEN_SLOT_DIRECT 4
+#define MOY_SCREEN_SLOT_DIRECT 4        // RGB565 words
+#define MOY_SCREEN_SLOT_PALETTE 8       // indices, then their 256 colours
+#define MOY_SCREEN_SLOT_PAL_BYTES 512u  // a palette frame's colours
 int moy_screen_slot_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms,
                           const int32_t *in, int n_in, uint32_t max_ms);
 // Any task: a hop of process `pid` queued (moy_vmq_hop): the frame call
@@ -75,5 +110,16 @@ void moy_screen_slot_kick(uint32_t pid);
 // call took), `depth` the bytes a pixel it holds (a MIXED slot's 2); NULL
 // for none.
 const uint8_t *moy_screen_slot_pixels(uint32_t pid, int *w, int *h, int *depth);
+// Any task: the 256 wire-order colours of the frame the slot holds into
+// `out` -- a palette frame's own, or the console's 64 `wire64` (already in
+// the wire order) for indices -- and its kind; -ENODEV for no slot.
+int moy_screen_slot_lut(uint32_t pid, uint16_t *out, const uint16_t *wire64, int swapped);
+// The console's task, between frame calls: the frame the slot holds written
+// into `dst`, a canvas `stride` pixels a row, at its origin, in the wire
+// order (`swapped`: byte-swapped words); indices in the console's palette
+// through `wire64`, its 64 colours in that order. 0, or -ENODEV for no slot
+// or nothing presented yet.
+int moy_screen_slot_wire(uint32_t pid, uint16_t *dst, int stride, const uint16_t *wire64,
+                         int swapped);
 
 #endif // MOY_SCREEN_SLOT_H

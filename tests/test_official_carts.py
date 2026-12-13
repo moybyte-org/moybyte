@@ -326,9 +326,9 @@ def test_another_build_lists_its_release_s_official_carts_by_api_level(tmp_path,
     assert ci.addon_unfit(ci.parse_index(routes[OWN], OWN, OWN))
     monkeypatch.setattr(ci, "page_want", lambda: digest)
     assert not ci.addon_unfit(ci.parse_index(routes[OWN], OWN, OWN))
-    # a console a level behind: every cart listed, the ones that need this level
-    # saying they need a newer firmware, the rest got as before
-    monkeypatch.setattr(moy_store_base, "API_LEVEL", moy_store_base.API_LEVEL - 1)
+    # a console before the image verbs (level 1): every cart listed, the ones
+    # that need a later level saying they need a newer firmware, the rest got as before
+    monkeypatch.setattr(moy_store_base, "API_LEVEL", 1)
     ahead = [c for c in ci.fitting(ci.parse_index(routes[OWN], OWN, OWN)) if ci.is_official(c)]
     assert len(ahead) == len(official)
     newer = {c["id"] for c in ahead if ci.newer_why(c) is not None}
@@ -493,7 +493,7 @@ def test_moybyte_island_on_a_c3_and_on_a_console_before_level_2(tmp_path, keys, 
     assert sorted(os.listdir(os.path.join(root, folder))) == sorted(os.listdir(SEEDS / folder))
     monkeypatch.setattr(ci, "entry_max", most)
     c, = [c for c in ci.parse_index(routes[OWN], OWN, OWN) if c["folder"] == folder]
-    assert c["moybyte"]["api"] == moy_store_base.API_LEVEL == 2
+    assert c["moybyte"]["api"] == 2 <= moy_store_base.API_LEVEL
     assert ci.newer_why(c) is None
     monkeypatch.setattr(moy_store_base, "API_LEVEL", 1)
     assert "API level 2" in ci.newer_why(c)

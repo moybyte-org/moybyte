@@ -1122,7 +1122,7 @@ for i in range(st.DEPTH - st.depth()):
 say("deep", st.depth(), tried(st.goto, "more"), st.goto("desk"), st.depth())
 
 written = []
-s = sp.Settings(lambda text: written.append(text))
+s = sp.Settings(lambda text: written.append(str(text, "utf-8")))
 say("load", s.load('{"theme": "outline", "fs": 2, "favorites": ["/a.moy"]}'),
     sorted(s.keys()), s.dirty())
 s.set("fs", 3)
@@ -1141,7 +1141,7 @@ r.delete("a")
 r.set("a", None)
 say("dump", r.dump(), r.dirty(), r.flush())
 lands = []
-w = sp.Settings(lambda text: lands.append(text) or len(lands) > 1)
+w = sp.Settings(lambda text: lands.append(str(text, "utf-8")) or len(lands) > 1)
 w.set("a", 1)
 say("failed", w.dirty(), len(lands), w.flush(), w.dirty(), len(lands), w.flush())
 w.set("b", 2, False)

@@ -11,7 +11,7 @@
 static const char *const NATIVE_PERMS[] = { "graphics", "input", "audio", "multiplayer" };
 
 static const char *const WHY[MOY_PLAY_WHY_COUNT] = {
-    "free", "broken", "runtime", "absent", "type", "permission", "import",
+    "free", "broken", "runtime", "absent", "type", "permission", "import", "native",
 };
 
 // native/moy_app's table, where the image carries it: a compiled app's imports
@@ -194,13 +194,22 @@ static bool has_chips(moy_cat_json_t f) {
     return false;
 }
 
-static uint8_t verdict(const char *path, const moy_cat_entry_t *e, char *imp, size_t cap) {
+static uint8_t verdict(const char *path, const moy_cat_entry_t *e, uint32_t flags, char *imp,
+                       size_t cap) {
     if (e->broken != NULL) {
         return MOY_PLAY_WHY_BROKEN;
     }
-    // 1: the runtime, with the store's default.
-    const moy_rt_ops_t *rt;
-    if (e->runtime.v == NULL) {
+    // 1: the runtime, with the store's default; a cart that names native
+    // chips runs the module the launch says the console picked, and keeps
+    // the VM where no launch said (the census).
+    bool elf = (flags & MOY_PLAY_ELF) != 0u;
+    if (has_chips(e->native) && !elf && !(flags & MOY_PLAY_WASM)) {
+        return MOY_PLAY_WHY_RUNTIME;
+    }
+    const moy_rt_ops_t *rt = NULL;
+    if (elf) {
+        // the native module's run: rules 2 and 3 below, as a game's
+    } else if (e->runtime.v == NULL) {
         if (!e->spec) {
             return MOY_PLAY_WHY_RUNTIME;            // "python"
         }
@@ -216,14 +225,12 @@ static uint8_t verdict(const char *path, const moy_cat_entry_t *e, char *imp, si
     } else {
         return MOY_PLAY_WHY_RUNTIME;
     }
-    if (rt->vm || has_chips(e->native)) {
-        // a compiled cart carrying a native module too: the Python console
-        // picks which module runs (runtime/shell/app_perms.py's tier_of)
+    if (rt != NULL && rt->vm) {
         return MOY_PLAY_WHY_RUNTIME;
     }
     // 2: a game, with the store's default; or a compiled app, or a compiled
     // game declaring the app extension, where the image reads its imports.
-    bool wasm = str_is(e->runtime, "wasm");
+    bool wasm = !elf && str_is(e->runtime, "wasm");
     bool app = path != NULL && wasm && (str_is(e->type, "app") || declares(e, APP_EXT))
                && moy_app_wasm_imports != NULL && moy_app_wasm_row_named != NULL
                && moy_app_table_c_row != NULL;
@@ -259,7 +266,7 @@ static uint8_t verdict(const char *path, const moy_cat_entry_t *e, char *imp, si
     if (app && !imports_free(path, e, imp, cap)) {
         return MOY_PLAY_WHY_IMPORT;
     }
-    return MOY_PLAY_FREE;
+    return elf ? MOY_PLAY_WHY_NATIVE : MOY_PLAY_FREE;
 }
 
 bool moy_play_is_game(const moy_cat_entry_t *e) {
@@ -270,9 +277,18 @@ bool moy_play_vm_free(const moy_cat_entry_t *e, uint8_t *why) {
     return moy_play_vm_free_at(NULL, e, why, NULL, 0);
 }
 
+bool moy_play_vm_free_as(const char *path, const moy_cat_entry_t *e, uint32_t flags,
+                         uint8_t *why) {
+    uint8_t w = verdict(path, e, flags, NULL, 0);
+    if (why != NULL) {
+        *why = w;
+    }
+    return w == MOY_PLAY_FREE;
+}
+
 bool moy_play_vm_free_at(const char *path, const moy_cat_entry_t *e, uint8_t *why,
                          char *imp, size_t cap) {
-    uint8_t w = verdict(path, e, imp, cap);
+    uint8_t w = verdict(path, e, 0u, imp, cap);
     if (why != NULL) {
         *why = w;
     }

@@ -1041,6 +1041,21 @@ def test_the_log_keeps_its_budget_and_every_thread(mesh):
     assert log[-1]["text"] == "chatter 39"
 
 
+def test_a_heard_text_is_kept_clipped_and_with_no_control_character(mesh):
+    """A text heard is kept as a sent one is, at most TEXT_MAX (200) bytes,
+    and its control characters but a line break are dropped (each is six
+    bytes of the prefs' JSON): what the log keeps is bounded by its count
+    and that length."""
+    ws, pl, drv, svc = mesh
+    _sent(drv)
+    me = _me(pl)
+    body = b"a\x01b\x1bc\nd\x7fef" + "ж".encode() * 105
+    _hear(drv, _packet(_data(1, body), THEM, 77, to=me))
+    rec, = _dm_log(pl)
+    assert rec["text"] == "abc\ndef" + "ж" * 96
+    assert len(rec["text"].encode()) == 199     # a 2-byte character is not cut
+
+
 def test_the_manifest_asks_for_the_radio_and_names_its_service():
     with open(os.path.join(CART, "manifest.json")) as f:
         man = json.load(f)
@@ -1378,6 +1393,21 @@ def test_a_heard_message_counts_unread_until_its_thread_opens(window):
     window.frames()
     window.run("__R = threads.ch0.unread")
     assert window.get("__R") >= 1, "heard while the home is on top: unread"
+
+
+def test_a_thread_read_keeps_read_marks_only_for_the_threads_there_are(window):
+    """The window's `seen` (when each thread was last read) loses the marks
+    of threads the log no longer holds when a thread is read, so it holds at
+    most one a thread: a mark per thread ever read would grow without bound."""
+    now = _now()
+    stale = {"!%08x" % (0x10000000 + i): now - 5000 for i in range(50)}
+    window.state(log=_chat(now), nodes=_nodes(now), seen=dict(stale, ch0=now - 2000))
+    window.go()
+    window.key("run")                           # ch0 read
+    window.run("__R = threads.ch0.unread")
+    assert window.get("__R") == 0
+    seen = window.pl.ns["prefs"].get("seen")
+    assert "ch0" in seen and not set(seen) & set(stale)
 
 
 def test_opening_a_message_s_notification_shows_its_thread(window):

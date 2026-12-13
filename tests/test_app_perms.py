@@ -255,6 +255,21 @@ def test_consent_records_turns_and_forgets():
     assert c.get("a.b") is None and c.ids() == ["mine"]
 
 
+def test_the_records_hold_no_browser_console_add_on():
+    """An add-on asks nothing and runs nothing here, and a release's tidy
+    takes the one it replaces off the shelf with no removal: the records keep
+    none. A cable push's `made` of one records nothing, and a row that holds
+    some (one add-on a release, before this door) is read without them and
+    written again at once."""
+    made = {"perms": None, "off": []}
+    store = _Store(consent={"web_console_0123456789ab": made, "a.b": made,
+                            "web_console_ba9876543210": made})
+    c = P.Consent(store)
+    assert c.ids() == ["a.b"] and list(store["consent"]) == ["a.b"]
+    c.made("web_console_fedcba987654", "c.d")
+    assert sorted(store["consent"]) == ["a.b", "c.d"]
+
+
 def test_a_row_written_beside_the_records_is_read_again_and_its_apps_regranted():
     """The records live in RAM over the store's row: a row a tool wrote back
     is not what the console reads until `reload`, which names (and regrants)

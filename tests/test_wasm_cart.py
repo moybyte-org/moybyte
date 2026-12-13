@@ -1137,7 +1137,7 @@ def test_a_cart_the_table_refuses_never_reaches_the_kernels_launch(tmp_path, mon
     launched = []
     pace = ws.run.player.pace
     real = pace.launch
-    monkeypatch.setattr(pace, "launch", lambda cart: launched.append(cart) or real(cart))
+    monkeypatch.setattr(pace, "launch", lambda cart, *tier: launched.append(cart) or real(cart, *tier))
     open_cart(ws, "Older Wasm")
     assert ws.run.player.notice_title == "Needs an update.", ws.run.player.cart_error
     assert launched == []

@@ -300,7 +300,9 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   into Python. A compiled cart's frame folds straight from the cart's memory
   (blit's palette or blit565's byte swap resolved per band), so no canvas holds
   it -- from the console's frame, or in C from the kernel's front, which
-  takes a fullscreen compiled play with the VM up (`moy_glass.front`). The
+  takes a fullscreen compiled play with the VM up (`moy_glass.front`). A
+  native game's frame takes the same road from its screen's slot, its
+  colours little-endian as a cart's blit565 (`moy_screen_slot.h`). The
   game WINDOW is the Guition S3's alone — it needs a panel whose GRAM
   keeps the bezels. `moy_fold.h` is the authority.
 - **The panel rules live in `native/moy_lcd`'s C**: DMA only from internal
@@ -427,6 +429,8 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   a game full screen on the desk once the glass around it is still) runs in
   the kernel's front with the VM up, and the same scale and snapshot are C
   (`moy_glass.front`'s frame op, `moy_play.h`): no console Python a frame.
+  A native game's blit565 frame is the same, from its screen's slot
+  (`moycore_glue.SlotFrame`; THE NATIVE GAME IN FRONT).
   A native wallpaper's frame skips the game canvas too, palette or not:
   the desk's cover scale (`blit_cover`'s `frame`) reads it from the
   program's screen slot, which holds the last frame taken between frame

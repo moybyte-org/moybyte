@@ -392,8 +392,9 @@ def _bench_over(z, r, dst):
 
 def _give_back(z, r):
     """Put back the cart folders a bench copy holds (`_bench_over`), remove
-    what is new, write back what changed, but a cart the suite updated
-    (`_updated`): what differs after."""
+    what is new and the code area's extents of a cart no longer there
+    (device/zero_host.py's drop_gone_code), write back what changed, but a
+    cart the suite updated (`_updated`): what differs after."""
     for dst in sorted(z.benched):
         r.remove(dst)
         for p, data in sorted((z.kept[dst] or {}).items()):
@@ -407,6 +408,7 @@ def _give_back(z, r):
                 p.startswith(q + "/") for q in now if q not in z.before_tree and q != p):
             continue
         r.remove(p)
+    r.run("import zero_host\nzero_host.drop_gone_code(%r)" % CARTS)
     for p, data in z.before_files.items():
         if r.read(p) != data:
             r.write(p, data)

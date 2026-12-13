@@ -57,7 +57,17 @@ manifest (tools/elf_cart.py), and its manifest's `"moybyte": {"native":
 A compiled cart (`"runtime": "wasm"`) naming chips carries both modules
 (sdk/README.md, "A compiled cart"), and where the console runs its native
 one (app_perms.tier_of) its game is handed `game_data` at its start and
-hears the pointer and the key typed in its frame words.
+hears the pointer and the key typed in its frame words. Its frames are a
+compiled cart's: its indices in the console's palette, a palette frame
+(its indices and their colours) or RGB565, the colours little-endian
+(native/moy_kernel/moy_screen_slot.h). Where the system canvas shows a
+compiled cart's frames from the cart's memory (`presents_frames`), a game's
+go to the glass from its screen the same way (moycore_glue's SlotFrame,
+the run's `cart_frame`), and everywhere else the draw writes them into the
+canvas in its wire order (the engine's `wire`). A game's run is the
+kernel Player's too (`play_begin`): full screen, the kernel's front takes
+its frames (native/moy_play/moy_play.h, THE NATIVE GAME IN FRONT) and no
+console Python runs a frame.
 An app's service entry `<stem>.elf` (scheduler.as_service) is a module
 `<stem>.<chip>.elf` a chip, the chips those the folder carries.
 A module that carries a signature must verify; one with none runs only when
@@ -68,7 +78,7 @@ flag), the one rule the compiled tier's AOT modules follow too.
 REFUSED = -3
 RUNNING = -100          # moy_os.h's MOY_OS_RUNNING
 ENDED = -4              # moy_os.h's MOY_OS_ENDED
-FRAME_SENT, FRAME_SHOWN, FRAME_DIRECT = 1, 2, 4
+FRAME_SENT, FRAME_SHOWN, FRAME_DIRECT, FRAME_PALETTE = 1, 2, 4, 8
 MIXED = 3               # moy_screen_slot.h's MOY_SCREEN_SLOT_MIXED: a compiled cart's screen
 # moy_os.h's MOY_OS_SOUND_*, in moycore_run.h's AQ_* order (lua_ext.drain_audio's
 # ops), and MOY_OS_SOUND_MAX.
@@ -88,6 +98,7 @@ WHAT = {4: "an illegal instruction", 5: "a breakpoint", 7: "a misaligned access"
 from lua_ext import MOY_BUTTONS, cfg_blob, drain_audio, put_scenes, run_face, run_room, wasm_exts
 from moy_input import pointer_state
 import moy_play as _moy_play
+from ticks import _ticks_us, _ticks_diff
 
 from array import array
 
@@ -589,6 +600,16 @@ class ElfRuntime:
         return self.engine.cancel(pid), None
 
 
+def _slot_frame(engine, canvas, ws):
+    """The CartFrame that shows a game's screen to the glass (moycore_glue's
+    SlotFrame), or None where the image has none."""
+    try:
+        from moycore_glue import SlotFrame
+    except ImportError:
+        return None
+    return SlotFrame(engine, canvas.w, canvas.h, ws)
+
+
 def make_elf_runtime(ws):
     """The native tier on a board, or None when the image carries none."""
     try:
@@ -626,6 +647,17 @@ class ElfGame(RunInput):
         self._ptr = [0, 0, 0, 0]
         self._keys = key_ring()
         data = game_data(ws, cart, ns if ns is not None else {}) if dual else None
+        # Its frames from its screen to the glass, where the system canvas
+        # shows a compiled cart's that way (a wallpaper's are the desk's):
+        # the frame's scratch is made before the game starts, as a wasm
+        # run's is (moycore_glue.WasmRun), so the game's own blocks are never
+        # cut while the scratch's high hold has PSRAM's largest block.
+        self.frame = None
+        sc = getattr(ws, "sys_canvas", None)
+        if dual and not self._own and getattr(sc, "presents_frames", False):
+            self.frame = _slot_frame(self._e, canvas, ws)
+            if self.frame is not None:
+                sc.frame_scratch(self.frame, self._w, self._h)
         if dual:
             # Its files are the store a wasm run's are (moycore_files.h).
             writable = cart.get("writable") or ()
@@ -637,6 +669,9 @@ class ElfGame(RunInput):
                                self._w, self._h, run, 2 if self._app else 1, data)
         data = None
         if why is not None:
+            if self.frame is not None:
+                self.frame.close(getattr(ws, "comp", None))
+                self.frame = None
             self._release()
             raise RuntimeError(why)
         self._dual = dual
@@ -647,6 +682,12 @@ class ElfGame(RunInput):
         self._px = self._e.screen(self.pid)
         self._kept = (self._px, self._w, self._h, 1)
         self._kept565 = (self._px, self._w, self._h, 2)
+        self._kind = 0                  # the kind of frame the screen holds (FRAME_*)
+        self._run = 0                   # the kernel Player's run, from play_begin to the close
+        self._tick = None
+        if self.frame is not None:
+            self.frame.attach(self.pid)
+            ws.run.cart_frame = self.frame
         self._masks = [0, 0]
         self._mask_of = getattr(ws.input, "button_masks", None)
         self._pressed = 0
@@ -692,8 +733,12 @@ class ElfGame(RunInput):
                 sent(words)
         if got & FRAME_SHOWN:
             self._shown = True
+            self._kind = got & (FRAME_DIRECT | FRAME_PALETTE)
             self._direct = bool(got & FRAME_DIRECT)
             self.presented += 1
+            f = self.frame
+            if f is not None and not f.off:
+                f.shown()
         if self._sound is not None:
             self._drain_sound()
 
@@ -735,15 +780,17 @@ class ElfGame(RunInput):
             self._e.game_snd(self.pid, False)
             audio.snd_close()
 
-    def flush_pmem(self):
+    def flush_pmem(self, whole=False):
         """The game's pmem image into the console's Pmem, if it moved, as a
-        wasm run's (runtime/host/wasm_host.py's flush_pmem)."""
+        wasm run's (runtime/host/wasm_host.py's flush_pmem); `whole`, as it
+        is, moved or not: the run's end, after the kernel's front may have
+        saved what moved while it had the run (THE NATIVE GAME IN FRONT)."""
         img = self._pmem
         if img is None or not self._live:
             return False
         pmem = getattr(self._ws.run.project, "pmem", None)
         cell = getattr(pmem, "cell", None) if pmem is not None else None
-        if cell is None or self._e.game_pmem(self.pid, img) != 1:
+        if cell is None or (self._e.game_pmem(self.pid, img) != 1 and not whole):
             return False
         for i in range(256):
             cell(i, int(img[i]))
@@ -771,20 +818,85 @@ class ElfGame(RunInput):
     def kept(self):
         """(screen, w, h, depth) of the last frame the run presented, which
         its slot holds until the next tick's update (moy_screen_slot.h), or
-        None before the first."""
+        None before the first, and for a frame the canvas's words cannot
+        take as they are: a palette frame, or a direct one on a byte-swapped
+        wire."""
         if not self.presented or self._px is None:
             return None
-        return self._kept565 if self._app or self._direct else self._kept
+        if self._app:
+            return self._kept565
+        if self._kind == FRAME_DIRECT and not getattr(self._ws.run.canvas, "swapped565", False):
+            return self._kept565
+        return self._kept if self._kind == 0 else None
 
     def _draw(self):
-        if (self._shown or self.owe) and not self.from_slot and self._px is not None \
-                and self.presented:
-            self.owe = False
-            if self._app or self._direct:
-                self._ws.run.canvas.blit565(self._px, self._w, self._h, 0, 0)
-            else:
-                self._ws.run.canvas.blit_indices(self._px, self._w, self._h, 0, 0)
-            self._shown = False
+        if not (self._shown or self.owe) or self._px is None or not self.presented:
+            return
+        f = self.frame
+        if f is not None and not f.off:
+            self._shown = self.owe = False      # the composite takes it (cart_frame)
+            return
+        if self.from_slot and self.kept() is not None:
+            return
+        self.owe = False
+        self._shown = False
+        canvas = self._ws.run.canvas
+        if self._app:
+            canvas.blit565(self._px, self._w, self._h, 0, 0)
+        elif self._kind == 0:
+            canvas.blit_indices(self._px, self._w, self._h, 0, 0)
+        else:
+            self._e.wire(self.pid, canvas._buf, getattr(canvas, "_stride", canvas.w),
+                         canvas._wire, getattr(canvas, "swapped565", False))
+
+    def mute(self, on):
+        """Held aside, its frames go to its canvas, which its window shows;
+        given back, to the glass from its screen again (a compiled run's
+        WasmRun.mute)."""
+        RunInput.mute(self, on)
+        f = self.frame
+        if f is not None and f.off != bool(on):
+            f.off = bool(on)
+            if on:
+                f.settle()
+
+    def play_begin(self, run, tick):
+        """Hand the run to the kernel's Player, which launched `run` before
+        this game started (`Pace.launch`): its input table, its audio
+        session and its game (moy_play_program), so the kernel's front can
+        take its frames (THE NATIVE GAME IN FRONT). Returns `play`, which
+        the Player calls in place of its per-tick `update`; None for an app,
+        a wallpaper's run, or an image whose Player has no native games --
+        the game then ticks through `update`, and its close ends the run."""
+        self._run = run                 # held to the close, which ends it, bound or not
+        prog = getattr(_moy_play, "program", None)
+        if not run or self._app or self._own or prog is None:
+            return None
+        ws = self._ws
+        try:
+            au = ws.run.audio
+            _moy_play.bind(run, ws.input, int(getattr(au, "h", 0) or 0), tick)
+            if self._words is not None:
+                fill_words(ws, self._words, self._ptr, key_ring(), None, True)
+            # its pmem saved in front where the console persists it (Pmem.path)
+            pm = getattr(getattr(ws.run.project, "pmem", None), "path", None) \
+                if self._pmem is not None else None
+            if not prog(run, self.pid, self._words, ws.run.canvas._wire, pm or None):
+                return None
+        except (RuntimeError, TypeError, ValueError, AttributeError) as exc:
+            print("PLAY bind:", exc)
+            return None
+        self._tick = tick
+        return self.play
+
+    def play(self, n, dt, draw):
+        """`n` ticks of `dt` on the console's frame, as `update` runs them."""
+        t = self._tick
+        for _ in range(n):
+            t0 = _ticks_us()
+            self._update(dt)
+            if t is not None:
+                t.note_tick(_ticks_diff(_ticks_us(), t0) / 1000000.0)
 
     def close(self):
         if self._live:
@@ -793,13 +905,22 @@ class ElfGame(RunInput):
             self._px = self._kept = self._kept565 = None
             self._e.game_stop(self.pid)
             self._release()
+        f = self.frame
+        if f is not None:
+            self.frame = None
+            if self._ws.run.cart_frame is f:
+                self._ws.run.cart_frame = None
+            f.close(getattr(self._ws, "comp", None))
+        run, self._run = self._run, 0
+        if run:
+            _moy_play.end(run)
 
     def _closing(self):
         """What the game handed over last, while its record holds it: its
         audio verbs and its pmem; its stream let go."""
         if self._dual:
             self._drain_sound()
-            self.flush_pmem()
+            self.flush_pmem(True)
             self._snd_close()
 
     def _release(self):

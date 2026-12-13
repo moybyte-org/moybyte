@@ -130,7 +130,7 @@ def _dev_channel_commands():
                             if isinstance(e, ast.Constant))
 
     # A settings toggle's own serial word is the 6th field of its entry.
-    for node in ast.walk(_tree(runtime_file("settings_layer.py"))):
+    for node in ast.walk(_tree(runtime_file("settings_model.py"))):
         if not (isinstance(node, ast.Assign)
                 and any(getattr(t, "id", "") == "SETTINGS_TOGGLES"
                         for t in node.targets)):
