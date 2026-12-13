@@ -376,6 +376,16 @@ static int is_str(moy_cat_json_t f, const char *s) {
     return f.v != NULL && *f.v == '"' && moy_json_str_is(f.v, f.e, s, strlen(s));
 }
 
+// Whether `e` runs on runtime `rt` as its cart dict names it (modmoy_store.c's
+// entry_dict): the manifest's "runtime", else "lua" for a spec cart and
+// "python" for any other.
+static int runtime_is(const moy_cat_entry_t *e, const char *rt) {
+    if (e->runtime.v != NULL) {
+        return is_str(e->runtime, rt);
+    }
+    return strcmp(rt, e->spec ? "lua" : "python") == 0;
+}
+
 // SPEC.md 13's `format`: "moy-" and a level, a decimal integer from 1 with no
 // sign and no leading zero. A cart at any level is a spec cart; the Player
 // compares the level with the console's (player_fit.FORMAT_LEVEL).
@@ -1019,7 +1029,7 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
     const char *copy = NULL;
     uint32_t copy_flags = 0;
     if (c != NULL && !e->compiled && main_n > 3u && memcmp(main + main_n - 3u, ".py", 3u) == 0
-        && (e->runtime.v == NULL || is_str(e->runtime, "python"))) {
+        && runtime_is(e, "python")) {
         char *m = aalloc(&r->a, main_n + 2u);
         if (m == NULL) {
             return 0;
@@ -1035,7 +1045,7 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
     // the text of a source with its own chunk beside it (load_payloads).
     int lean_lua = 0;
     if (c != NULL && !e->compiled && main_n > 4u && memcmp(main + main_n - 4u, ".lua", 4u) == 0
-        && is_str(e->runtime, "lua")) {
+        && runtime_is(e, "lua")) {
         lean_lua = r->lean;
         char *m = aalloc(&r->a, main_n + 2u);
         if (m == NULL) {
@@ -1506,7 +1516,7 @@ static int load_payloads(rd_t *r, moy_cart_t *c, const char *man,
                     const char *t = NULL;
                     size_t tn = 0;
                     int k = c->mpy != NULL && lua_chunk_beside(r, nm, nn) ? 1
-                            : r->lean && is_str(e->runtime, "lua") && nn > 4u
+                            : r->lean && runtime_is(e, "lua") && nn > 4u
                               && memcmp(nm + nn - 4u, ".lua", 4u) == 0 ? has(r, nm)
                             : text(r, nm, &t, &tn);
                     if (k < 0) {

@@ -216,6 +216,27 @@ print("SRC", moy_carts.source_text(c)[:5], moy_carts.source_text(c, "a.lua"))
     assert got["SRC"] == "N = K K = 40"
 
 
+def test_a_spec_cart_with_no_runtime_loads_lean_as_the_lua_cart_it_is(tmp_path):
+    """A spec cart whose manifest names no runtime is a Lua cart (its dict's
+    `runtime`, as PICO-8's importer writes it), so a lean load leaves its
+    scripts in the folder as it does a declared one's: an imported cart's
+    shim and main never reach the Python heap whole."""
+    from runtime import moy_carts
+    folder = tmp_path / "p.moy"
+    folder.mkdir()
+    (folder / "manifest.json").write_text(json.dumps(
+        {"format": "moy-1", "title": "P", "main": "main.lua",
+         "sources": ["p8.lua", "main.lua"]}))
+    (folder / "p8.lua").write_text("K = 40")
+    (folder / "main.lua").write_text("function _draw() end")
+    lean = moy_carts.load(str(folder), True)
+    assert lean["runtime"] == "lua"
+    assert lean["src"] is None and lean["src_before"] == [("p8.lua", None)]
+    fat = moy_carts.load(str(folder))
+    assert fat["src"] == "function _draw() end"
+    assert fat["src_before"] == [("p8.lua", "K = 40")]
+
+
 def test_the_hosts_run_reads_a_script_out_of_its_folder_as_a_boards_does(tmp_path):
     """The host's moycore (runtime/host/moycore.py over moyhost_lua.c) takes
     a (folder, name) chunk as modmoycore.c does."""

@@ -439,10 +439,13 @@ below, so re-check against those, not against it.
   BAT). The ETA6098's STAT drives the LED beside it and no GPIO, and no pin
   sees `VCC'_5V`, so BAT's voltage is all the console reads of the power
   path: at the charger's 4.2 V hold (`hold_mv`) a USB-C feeds the board and
-  no cell's level reads, with a cell or without one. A full cell on USB and an
-  empty socket read the same, and the socket is mostly empty (owner,
-  2026-12-05), so the bar then shows no battery at all; a cell alone, under
-  the board's load, reads below it and gives its level.
+  no cell's level reads. An empty socket on USB reads the charger probing for
+  a cell instead, a sawtooth from about 0.6 V up to as much as 3.5 V every
+  two seconds or so (2026-12-13), whose top alone would read as a low cell:
+  the gauge answers the lowest of its last reads, which the sawtooth puts
+  under any cell's. The socket is mostly empty (owner, 2026-12-05), so the bar
+  then shows no battery at all; a cell alone, under the board's load, reads
+  below the hold and gives its level.
 - **Battery connector J4 is 2-pin (GND/BAT)**; the wiki calls it MX1.25, rated
   ~1A per contact — **a mismatch with the fitted 2A charge setting**. Either bypass
   J4 (solder leads / JST-PH / XT30) or swap R89 to 150K for 1.2A. Meter the polarity
