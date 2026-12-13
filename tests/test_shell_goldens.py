@@ -3243,6 +3243,77 @@ def test_shell_surfaces_match_goldens(config_name, tmp_path, request,
         % (config_name, "\n".join(off), REBASELINE_CMD))
 
 
+class _NoCovers:
+    """`moy_mem` as the cover cache sees it with no headroom for a cover:
+    each COVER cache refused, every other call the ledger's."""
+
+    def __init__(self, mm):
+        self._mm = mm
+
+    def __getattr__(self, name):
+        return getattr(self._mm, name)
+
+    def cache(self, n, order):
+        mm = self._mm
+        mm.chaos(mm.CHAOS_REFUSE)
+        try:
+            return mm.cache(n, order)
+        finally:
+            mm.chaos(mm.CHAOS_OFF)
+
+
+# A surface whose pixels the chaos lever moves, and why: each is a frame the
+# lever found its cached and its live paint disagree on, the live one the
+# frame as it is drawn whole, and each the same with no cache at all (the
+# windowed WM's backdrop or the snapshot stubbed out). (surface, mode): why.
+CHAOS_MOVES = {
+    ("osk_desk_wifi", "drop"): "a window cut by the on-screen keyboard: the "
+    "desk laid from the drag backdrop takes the antialiasing of its bottom "
+    "corners, which the live desk keeps",
+    ("osk_desk_wifi", "refuse"): "as with the drop",
+    ("status_desk_menu", "refuse"): "the bar's menu over the desk: the "
+    "snapshot under it keeps the desk's focus mark from before the menu took "
+    "the keys, which the live desk draws without",
+    ("open_with", "refuse"): "the open-with menu over a T-Deck's home: the "
+    "home's retained frame keeps its back hint as the home drew it before "
+    "the menu took the keys (Mic+Backspace); the home drawn live under the "
+    "menu reads Backspace as the menu's",
+}
+
+
+@pytest.mark.parametrize("mode", ["drop", "refuse"])
+@pytest.mark.parametrize("config_name", sorted(CONFIGS))
+def test_the_goldens_hold_under_the_chaos_lever(config_name, mode, tmp_path, request,
+                                                monkeypatch):
+    """The ledger's chaos lever (native/moy_kernel/memory_budget.md 7): with
+    every unheld cache dropped at each take, each surface draws its golden
+    -- a cache saves a repaint, never changes one. With every cache refused
+    it draws what it draws where only the shelf's covers are refused: a
+    cover is the one cache that is content, and a cover refused shows the
+    cart's lettered face, as one still decoding does."""
+    if _updating(request):
+        pytest.skip("re-baselining: the goldens are being written")
+    from runtime import moy_mem as mm
+    from runtime import cover_cache
+    want = _load_goldens().get(config_name)
+    assert want is not None, "no goldens stored for config %r" % config_name
+    if mode == "refuse":
+        with monkeypatch.context() as m:
+            m.setattr(cover_cache, "_mem", _NoCovers(mm))
+            want = capture(config_name, tmp_path / "ref" / "carts")
+    pngs = []
+    mm.chaos(mm.CHAOS_DROP if mode == "drop" else mm.CHAOS_REFUSE)
+    try:
+        # (a path as deep as the reference's: a dialog's hints fit its text)
+        got = capture(config_name, tmp_path / "run" / "carts", want, pngs)
+    finally:
+        mm.chaos(mm.CHAOS_OFF)
+    moved = sorted(s for s in set(got) | set(want) if got.get(s) != want.get(s)
+                   and (s, mode) not in CHAOS_MOVES)
+    assert not moved, ("SHELL PIXELS MOVED under the chaos lever (%s) -- config %r: %s"
+                       % (mode, config_name, moved)) + pixel_goldens.message(pngs)
+
+
 def test_goldens_do_not_read_the_wall_clock(tmp_path, request, monkeypatch):
     """A slow machine renders the same goldens: with the input clock jumping
     past the pointer's linger on every read, the config whose page lies under

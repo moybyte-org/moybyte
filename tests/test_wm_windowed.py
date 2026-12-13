@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 from ws_helpers import build_desktop_ws, install_shape, select_on_home, use_theme, settle_badges
+from runtime import moy_mem as mm
 
 
 def _ws(tmp_path, **kw):
@@ -2840,10 +2841,9 @@ def test_a_released_stamp_re_renders_once_on_return(tmp_path, monkeypatch):
     wins = _desk_with_three(ws, drv)
     ws.home.open_library()
     drv.frame(1 / 30)
-    old = wins["settings"].buf._comp
-    assert ws.wm.release_cache()                  # the oldest parked stamp
-    assert wins["settings"].buf is None and old._buf is None
-    assert wins["handbook"].buf is not None
+    while wins["settings"].buf.live:              # the oldest parked stamp
+        assert mm.drop_next()
+    assert wins["handbook"].buf.live
     seen = _content_draws(ws, monkeypatch)
     ws.home.open_desk()                               # the X's verb
     assert seen == ["settings"]                  # once, the path a resize takes
@@ -2852,24 +2852,27 @@ def test_a_released_stamp_re_renders_once_on_return(tmp_path, monkeypatch):
     assert ws.wm.windows["settings"] is w
 
 
-def test_the_fit_release_goes_oldest_first_then_the_home_frame(tmp_path):
+def test_the_drops_take_the_stamps_oldest_first_then_the_home_frame(tmp_path):
+    """Parked stamps are ledger caches (moy_mem.STAMP), dropped oldest first
+    and before the home's retained frame (moy_mem.RETAINED)."""
     ws = _ws(tmp_path)
     drv = _drv(ws)
     wins = _desk_with_three(ws, drv)
     ws.home.open_library()
     drv.frame(1 / 30)
     ws.launcher_layer.prealloc_retained()
-    assert ws.launcher_layer._lib_cache is not None
-    freed = []
-    while ws.wm.release_cache():
-        freed.append([k for k in ("settings", "handbook", "menu")
-                      if wins[k].buf is None])
-    assert freed[:3] == [["settings"], ["settings", "handbook"],
-                         ["settings", "handbook", "menu"]]
-    assert len(freed) == 4 and ws.launcher_layer._lib_cache is None
-    assert not ws.wm.release_cache()
+    home = ws.launcher_layer._lib_cache
+    assert home is not None and home.live
+    gone = []
+    while mm.drop_next():
+        now = [k for k in ("settings", "handbook", "menu") if not wins[k].buf.live]
+        if now != (gone[-1] if gone else []):
+            gone.append(now)
+            assert home.live, "the home's frame went before a parked stamp"
+    assert gone == [["settings"], ["settings", "handbook"], ["settings", "handbook", "menu"]]
+    assert not home.live
     ws.home.open_desk()
-    assert all(w.buf is not None for w in wins.values())
+    assert all(w.buf is not None and w.buf.live for w in wins.values())
 
 
 def test_a_parked_kind_reopened_fullscreen_is_found_in_place(tmp_path, monkeypatch):
@@ -3780,24 +3783,23 @@ def _game_only_moved(ws, drv, ring, over=None):
             assert cx <= x < cx + cw and cy <= y < cy + ch, (x, y)
 
 
-def test_the_fit_check_releases_a_closed_popovers_snapshots(tmp_path):
+def test_a_popovers_snapshots_are_held_while_it_rides_and_dropped_after(tmp_path):
     ws, drv = _popover_desk(tmp_path)
     ws.widget_tap("control")
     for _ in range(3):
         drv.frame(1 / 30)
     wm = ws.wm
     snap = wm._pop_slots[wm._pop_cur][0]
-    assert snap is not None and snap._comp._buf is not None
-    while wm.release_cache():
+    assert snap is not None and snap.live
+    while mm.drop_next():
         pass
-    assert wm._pop_slots[wm._pop_cur][0] is snap         # live: kept
+    assert snap.live, "held while the popover rides"
     ws.widget_tap("control")
-    for _ in range(3):
+    for _ in range(6):
         drv.frame(1 / 30)
-    while wm.release_cache():
+    while mm.drop_next():
         pass
-    assert all(s[0] is None for s in wm._pop_slots)
-    assert snap._comp._buf is None
+    assert not snap.live
 
 
 def test_the_editor_and_its_playtest_are_titled_by_app_and_cart(tmp_path):
@@ -4826,15 +4828,14 @@ def test_a_desk_cache_short_of_memory_is_tried_again_when_a_window_goes(tmp_path
     ws, drv, ring = _scrim_desk(tmp_path, windows=True)
     wm = ws.wm
     rc = ws.sys_canvas
-    real = rc.new_layer
+    real = rc.new_cache
     asks = []
 
-    def short(w, h, *a, **k):
+    def short(w, h, order):
         if (w, h) == (rc.w, rc.h):
-            asks.append((w, h))
-            raise MemoryError("memory allocation failed")
-        return real(w, h, *a, **k)
-    rc.new_layer = short
+            return _refused(real, w, h, order, asks)
+        return real(w, h, order)
+    rc.new_cache = short
     try:
         wm.drop_backdrop()
         wm._backdrop_valid = False
@@ -4845,7 +4846,7 @@ def test_a_desk_cache_short_of_memory_is_tried_again_when_a_window_goes(tmp_path
         assert len(asks) == 1                      # once, not every frame
         assert not wm._backdrop_valid and not wm._backdrop_unsupported
     finally:
-        del rc.new_layer
+        del rc.new_cache
     wm.close_window_kind("handbook")                   # what is free moved
     ring.settle(drv)
     assert wm._backdrop_valid
@@ -5140,19 +5141,33 @@ def test_the_frame_path_is_found_on_the_class_or_its_first_base():
     assert not far, "the frame reads these past the first base: %s" % far
 
 
-def _no_room_over(ws, least):
-    """The root canvas's glass with no room for a layer of `least` bytes or
-    more, as a long session's PSRAM leaves a Guition P4: such a mint raises
-    MemoryError. Returns the list each refused ask is noted in."""
-    asks = []
-    real = ws.sys_canvas.new_layer
+def _refused(make, w, h, order, asks=None):
+    """A cache layer the ledger refused (moy_mem's chaos lever), noted in
+    `asks` where the ledger was asked (`new_cache` asks no more for a size
+    it was refused at until a layer is released)."""
+    was = mm.stats()[9]
+    mm.chaos(mm.CHAOS_REFUSE)
+    try:
+        lay = make(w, h, order)
+    finally:
+        mm.chaos(mm.CHAOS_OFF)
+    if asks is not None and mm.stats()[9] != was:
+        asks.append((w, h, order))
+    return lay
 
-    def new_layer(w, h, *a, **k):
+
+def _no_room_over(ws, least):
+    """The root canvas's glass with no headroom for a cache of `least` bytes
+    or more, as a long session's PSRAM leaves a Guition P4: such a cache is
+    refused. Returns the list each refusal is noted in."""
+    asks = []
+    real = ws.sys_canvas.new_cache
+
+    def new_cache(w, h, order):
         if w * h * 2 >= least:
-            asks.append((w, h))
-            raise MemoryError("memory allocation failed")
-        return real(w, h, *a, **k)
-    ws.sys_canvas.new_layer = new_layer
+            return _refused(real, w, h, order, asks)
+        return real(w, h, order)
+    ws.sys_canvas.new_cache = new_cache
     return asks
 
 
@@ -5486,35 +5501,22 @@ def test_a_maximise_with_no_room_comes_back_as_it_was_and_keeps_drawing(tmp_path
     assert win.full() and win.buf.w == root.w
 
 
-def test_a_window_buffer_takes_the_wms_caches_back_before_it_is_refused(tmp_path):
-    """Where the glass has no room for a window's buffer, the caches the WM
-    holds (the overlays' snapshots, the home's retained frame, the drag
-    backdrop) go back one at a time and the buffer is asked again: the
-    maximise lands with nobody told."""
+def test_a_window_buffer_takes_the_ledgers_caches_before_it_is_refused(tmp_path):
+    """Where PSRAM has no room for a window's buffer, its take drops the
+    ledger's unheld caches (the overlays' snapshots, the home's retained
+    frame, the drag backdrop) until it fits: the maximise lands with nobody
+    told."""
     ws, drv, win = _settings_window(tmp_path)
     wm = ws.wm
     root = wm.root_canvas
     told = _told(ws)
-    made = root.new_layer
-    freed = []
-    release = wm.release_cache
-
-    def counted():
-        got = release()
-        freed.append(got)
-        return got
-
-    wm.release_cache = counted
-
-    def after_a_release(w, h):
-        if not any(freed):
-            raise MemoryError("memory allocation failed, allocating %d bytes" % (2 * w * h))
-        return made(w, h)
-
-    root.new_layer = after_a_release
-    wm.toggle_max(win)
-    del root.new_layer
-    assert any(freed)
+    drops = mm.stats()[10]
+    mm.chaos(mm.CHAOS_DROP)
+    try:
+        wm.toggle_max(win)
+    finally:
+        mm.chaos(mm.CHAOS_OFF)
+    assert mm.stats()[10] > drops
     assert win.full() and win.buf.w == root.w
     drv.frame(1 / 30)
     assert told == []

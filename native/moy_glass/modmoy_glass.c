@@ -3,6 +3,7 @@
 // binding (runtime/host/glass_binding.py) gives CPython.
 //
 //   buf(nbytes, role, owner=0, high=False) -> Buf   a BUF row and its bytes
+//   cache(nbytes, order, role=ROLE_LAYER) -> Buf     a row the ledger may drop
 //   Canvas(w, h, caps=0, owner=0)         a CANVAS row
 //   owner(tag, cls=CLASS_CART) -> h       an OWNER row
 //   reclaim(owner, roles=0), owner_end(owner)
@@ -14,9 +15,11 @@
 // collection -- the view is neutered (length 0, no items) in that same call, so
 // a draw through a view a canvas still holds writes nothing instead of writing
 // memory the pool has lent again. A slice taken of the view is a view of its
-// own and is not neutered: nothing keeps one. A HEAP row's bytes are a bytearray
-// the Buf holds: the last resort when PSRAM refuses even after the pool is
-// evicted, counted so the gate sees it.
+// own and is not neutered: nothing keeps one. A cache row's Buf is neutered
+// the same way when the ledger drops it (buf_dropped); hold(), unhold() and
+// keep(order) are its holds and its class. A HEAP row's bytes are a bytearray
+// the Buf holds: the last resort when PSRAM refuses even after the ledger's
+// drops, counted so the gate sees it.
 //
 // A Canvas holds its row: `state` and `pal` are views of the row's draw state
 // and colour table, which the draw gates read in C (native/moy_gfx), and
@@ -33,9 +36,6 @@
 
 #include "moy_kmem.h"
 #include "moy_mem.h"
-#ifdef MOY_ON_BOARD
-#include "moy_pages.h"
-#endif
 
 #include "modmoy_glass_int.h"
 
@@ -66,31 +66,11 @@ static uint32_t row_of(uint8_t use) {
                             : use == MOY_USE_KERNEL ? MOY_MEM_GLASS : MOY_MEM_CACHE);
 }
 
-#define PX_FLAGS (MOY_KMEM_PSRAM | MOY_KMEM_DMA | MOY_KMEM_ZERO)
-
-#ifdef MOY_ON_BOARD
 // A big buffer is PSRAM pages mapped side by side (moy_pages.h), which a
 // heap cut into pieces still gives while it has the pages free; the heap's
 // own block where the window has no room or the buffer is small.
-static void *px_alloc(size_t n, uint8_t use) {
-    void *p = moy_pages_alloc(n);
-    if (p != NULL) {
-        memset(p, 0, n);
-        (void)moy_mem_book(row_of(use), p, n, (uint32_t)(uintptr_t)__builtin_return_address(0));
-        return p;
-    }
-    return moy_mem_take(row_of(use), n, 64u, PX_FLAGS);
-}
-
-static void px_release(void *p, size_t n) {
-    (void)n;
-    if (moy_pages_owns(p)) {
-        (void)moy_mem_unbook(p);
-        moy_pages_free(p);
-    } else {
-        (void)moy_mem_give(p);
-    }
-}
+#ifdef MOY_ON_BOARD
+#define PX_FLAGS (MOY_KMEM_PSRAM | MOY_KMEM_DMA | MOY_KMEM_ZERO | MOY_KMEM_PAGES)
 
 static size_t px_free_total(void) {
     return heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
@@ -100,6 +80,9 @@ static size_t px_largest(void) {
     return heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
 }
 #else
+#define PX_FLAGS (MOY_KMEM_PSRAM | MOY_KMEM_DMA | MOY_KMEM_ZERO)
+#endif
+
 static void *px_alloc(size_t n, uint8_t use) {
     return moy_mem_take(row_of(use), n, 64u, PX_FLAGS);
 }
@@ -109,29 +92,41 @@ static void px_release(void *p, size_t n) {
     (void)moy_mem_give(p);
 }
 
-#endif
-
+// A cache made required again is uncached; any other buffer moves rows.
 static void px_reuse(void *p, uint8_t use) {
-    (void)moy_mem_move(p, row_of(use));
+    if (moy_mem_uncache(p, row_of(use)) != MOY_MEM_OK) {
+        (void)moy_mem_move(p, row_of(use));
+    }
 }
 
-static void px_evicted(size_t n) {
-    moy_mem_dropped(n);
+static void *px_cache(size_t n, uint8_t order, void *ctx) {
+    return moy_mem_cache(order, n, PX_FLAGS, moy_glass_dropped, ctx);
 }
+
+static int px_keep(void *p, uint8_t order, void *ctx) {
+    return moy_mem_cache_of(p, order, moy_glass_dropped, ctx) == MOY_MEM_OK ? MOY_GLASS_OK
+                                                                            : MOY_GLASS_FULL;
+}
+
+_Static_assert(MOY_GLASS_POOL_ORDER == MOY_MEM_POOL, "the pool is the ledger's first order");
 
 static const moy_htab_mem_t glass_mem = { tab_alloc, tab_release };
 #ifdef MOY_ON_BOARD
-static const moy_glass_px_t glass_px = { px_alloc, px_release, px_reuse, px_evicted,
+static const moy_glass_px_t glass_px = { px_alloc, px_release, px_reuse, px_cache, px_keep,
                                          px_free_total, px_largest };
 #else
-static const moy_glass_px_t glass_px = { px_alloc, px_release, px_reuse, px_evicted,
+static const moy_glass_px_t glass_px = { px_alloc, px_release, px_reuse, px_cache, px_keep,
                                          NULL, NULL };
 #endif
 
+static void buf_dropped(uint32_t h);
+
 static void ready(void) {
-    if (!moy_glass_ready()
-        && moy_glass_init(&glass_mem, &glass_px, MOY_GLASS_POOL_BYTES) != MOY_GLASS_OK) {
-        mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("glass: no tables"));
+    if (!moy_glass_ready()) {
+        if (moy_glass_init(&glass_mem, &glass_px, MOY_GLASS_POOL_BYTES) != MOY_GLASS_OK) {
+            mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("glass: no tables"));
+        }
+        moy_glass_on_gone(buf_dropped);
     }
 }
 
@@ -210,6 +205,15 @@ static void bufs_sweep(void) {
     }
 }
 
+// The ledger dropped a cache row (moy_glass_dropped): its Buf's view is
+// neutered now, on the VM's task, allocating nothing.
+static void buf_dropped(uint32_t h) {
+    glass_buf_obj_t *b = buf_at[buf_slot(h)];
+    if (b != NULL && b->h == h) {
+        buf_gone(b);
+    }
+}
+
 static void buf_drop(glass_buf_obj_t *b) {
     uint32_t h = b->h;
     void *cap = b->cap;
@@ -226,6 +230,58 @@ static mp_obj_t buf_release(mp_obj_t self_in) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(buf_release_obj, buf_release);
+
+static moy_buf_row_t *buf_row(glass_buf_obj_t *b);
+
+// A cache's holds (moy_mem.h, THE CACHES): hold() keeps it from the ledger's
+// drops until unhold(); `with buf.hold():` holds for the block. Nothing on a
+// Buf that is no cache, or no longer live.
+static mp_obj_t buf_hold_by(mp_obj_t self_in, int d) {
+    moy_buf_row_t *r = buf_row(MP_OBJ_TO_PTR(self_in));
+    if (r != NULL && r->px != NULL) {
+        if (d > 0) {
+            moy_mem_hold(r->px);
+        } else {
+            moy_mem_unhold(r->px);
+        }
+    }
+    return self_in;
+}
+
+static mp_obj_t buf_hold_fn(mp_obj_t self_in) {
+    return buf_hold_by(self_in, 1);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(buf_hold_obj, buf_hold_fn);
+
+static mp_obj_t buf_unhold_fn(mp_obj_t self_in) {
+    buf_hold_by(self_in, -1);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(buf_unhold_obj, buf_unhold_fn);
+
+static mp_obj_t buf_enter(mp_obj_t self_in) {
+    return self_in;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(buf_enter_obj, buf_enter);
+
+static mp_obj_t buf_exit(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    buf_hold_by(a[0], -1);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(buf_exit_obj, 4, 4, buf_exit);
+
+// keep(order) -> live: the buffer made a ledger cache of `order` where it
+// stands; keep(-1) makes a cache required again. False where the row went
+// (a dropped cache) or no cache slot is left.
+static mp_obj_t buf_keep(mp_obj_t self_in, mp_obj_t order) {
+    glass_buf_obj_t *b = MP_OBJ_TO_PTR(self_in);
+    if (buf_row(b) == NULL) {
+        return mp_const_false;
+    }
+    return mp_obj_new_bool(moy_buf_keep(b->h, (int)mp_obj_get_int(order)) == MOY_GLASS_OK);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(buf_keep_obj, buf_keep);
 
 static moy_buf_row_t *buf_row(glass_buf_obj_t *b) {
     moy_buf_row_t *r;
@@ -263,6 +319,26 @@ static void buf_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
             break;
         case MP_QSTR_release:
             dest[0] = MP_OBJ_FROM_PTR(&buf_release_obj);
+            dest[1] = self_in;
+            break;
+        case MP_QSTR_hold:
+            dest[0] = MP_OBJ_FROM_PTR(&buf_hold_obj);
+            dest[1] = self_in;
+            break;
+        case MP_QSTR_unhold:
+            dest[0] = MP_OBJ_FROM_PTR(&buf_unhold_obj);
+            dest[1] = self_in;
+            break;
+        case MP_QSTR___enter__:
+            dest[0] = MP_OBJ_FROM_PTR(&buf_enter_obj);
+            dest[1] = self_in;
+            break;
+        case MP_QSTR___exit__:
+            dest[0] = MP_OBJ_FROM_PTR(&buf_exit_obj);
+            dest[1] = self_in;
+            break;
+        case MP_QSTR_keep:
+            dest[0] = MP_OBJ_FROM_PTR(&buf_keep_obj);
             dest[1] = self_in;
             break;
         case MP_QSTR___del__:
@@ -346,6 +422,40 @@ mp_obj_t glass_buf(size_t n_args, const mp_obj_t *a) {
     return MP_OBJ_FROM_PTR(b);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(glass_buf_obj, 2, 4, glass_buf);
+
+// cache(nbytes, order, role=ROLE_LAYER) -> Buf: a buffer the kernel holds as
+// a ledger cache of `order` (moy_mem.h's drop order). Where the ledger
+// refuses it for want of headroom the Buf is not live and its view is empty.
+static mp_obj_t glass_cache(size_t n_args, const mp_obj_t *a) {
+    ready();
+    mp_int_t n = mp_obj_get_int(a[0]);
+    mp_int_t order = mp_obj_get_int(a[1]);
+    mp_int_t role = n_args > 2 ? mp_obj_get_int(a[2]) : MOY_ROLE_LAYER;
+    if (n <= 0 || order < 0 || order >= MOY_MEM_ORDERS) {
+        mp_raise_ValueError(MP_ERROR_TEXT("moy_glass.cache: a size of 1 or more and one of "
+                                          "moy_mem's drop orders"));
+    }
+    glass_buf_obj_t *b = mp_obj_malloc_with_finaliser(glass_buf_obj_t, &glass_buf_type);
+    b->h = 0u;
+    b->heap = MP_OBJ_NULL;
+    b->cap = NULL;
+    uint32_t h;
+    int rc = moy_buf_cache(&h, (size_t)n, (uint8_t)role, (uint8_t)order);
+    if (rc != MOY_GLASS_OK && rc != MOY_GLASS_NOMEM) {
+        raise_rc(rc, "buffer");
+    }
+    moy_buf_row_t *r = NULL;
+    if (rc == MOY_GLASS_OK) {
+        moy_buf_get(h, &r);
+        buf_hold(b, h);
+    }
+    mp_obj_array_t *v = MP_OBJ_TO_PTR(
+        mp_obj_new_memoryview(BYTEARRAY_TYPECODE, r ? (size_t)n : 0u, r ? r->px : NULL));
+    v->typecode |= 0x80;
+    b->view = MP_OBJ_FROM_PTR(v);
+    return MP_OBJ_FROM_PTR(b);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(glass_cache_obj, 2, 3, glass_cache);
 
 // -- owners and rows ------------------------------------------------------------
 
@@ -1626,6 +1736,7 @@ static const mp_rom_map_elem_t glass_globals_table[] = {
     #endif
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_glass) },
     { MP_ROM_QSTR(MP_QSTR_buf), MP_ROM_PTR(&glass_buf_obj) },
+    { MP_ROM_QSTR(MP_QSTR_cache), MP_ROM_PTR(&glass_cache_obj) },
     { MP_ROM_QSTR(MP_QSTR_loop_bind), MP_ROM_PTR(&glass_loop_bind_obj) },
     { MP_ROM_QSTR(MP_QSTR_Canvas), MP_ROM_PTR(&glass_canvas_type) },
     { MP_ROM_QSTR(MP_QSTR_owner), MP_ROM_PTR(&glass_owner_obj) },

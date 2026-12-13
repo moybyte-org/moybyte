@@ -42,6 +42,33 @@
 // that PSRAM cannot give `needed` bytes of, is refused whole: never an area
 // too small to hold the request that grew it.
 //
+// THE CACHES (memory_budget.md, 4.4). A cache is one block of the CACHE
+// row whose loss costs its holder a repaint or a re-read: its ORDER (the drop
+// order below), its HOLDS and its owner's DROP function. A cache is made only
+// from HEADROOM: where PSRAM free, less its bytes, stays at or above the
+// reserve plus one growth step, and within two steps of that line where the
+// largest free block stays a step as well (moy_mem_cache; NULL is a refusal,
+// counted, and the holder draws without it). A block another row holds is
+// made a cache where it stands (moy_mem_cache_of: the glass's pool, a parked
+// window's stamp), with no headroom asked: it exists already.
+//
+// THE DROPS. When a required take or a growth of the heap finds no room on
+// the VM's task (moy_mem_vm), the ledger drops caches in the drop order,
+// oldest first within an order, never a held one, one at a time with the
+// allocation asked again after each: the allocation is the fit test. It
+// stops when the unheld caches hold less than the shortfall, or when only
+// contiguity is short and every one left is pages, whose drop gives back
+// scattered runs. A drop is chosen under the lock and run after it: the
+// cache leaves the table, its owner's drop function runs (C that allocates
+// nothing and takes no lock: it marks what the cache backed as gone and
+// neuters its views), the block is freed and the EPOCH moves, which the
+// console's frame gate reads as dirty. A take on any other task, and every
+// quiet take (moy_mem_try, a growth's smaller asks), drops nothing.
+//
+// THE CHAOS LEVER (moy_mem_chaos, the guards of memory_budget.md 7): DROP
+// drops every unheld cache at each required take and growth on the VM's
+// task; REFUSE refuses every cache moy_mem_cache is asked for.
+//
 // A refusal sets the ledger's last reason (moy_mem_why): the row, the bytes,
 // what stood in the way and the fix.
 
@@ -74,6 +101,23 @@ enum {
     MOY_MEM_BAD = 6,            // an argument no row could take
 };
 
+// The drop order (memory_budget.md 4.4), first dropped first.
+enum {
+    MOY_MEM_POOL = 0,           // the glass's pool: exempt from headroom up to its bound
+    MOY_MEM_STAMP = 1,          // a parked window's stamp
+    MOY_MEM_SNAPSHOT = 2,       // an overlay's snapshot
+    MOY_MEM_RETAINED = 3,       // the home's retained frame
+    MOY_MEM_HELD_PAGE = 4,      // a modal's held page
+    MOY_MEM_BACKDROP = 5,       // the drag backdrop
+    MOY_MEM_STRIP = 6,          // the bar's strip
+    MOY_MEM_BAKE = 7,           // the wallpaper's bake
+    MOY_MEM_COVER = 8,          // a shelf cover
+    MOY_MEM_ORDERS = 9,
+};
+
+enum { MOY_MEM_CHAOS_OFF = 0, MOY_MEM_CHAOS_DROP = 1, MOY_MEM_CHAOS_REFUSE = 2 };
+
+#define MOY_MEM_CACHES 256u             // caches at once
 #define MOY_MEM_ROW_MIN 4096u           // moy_kalloc's smallest booked PSRAM block
 #define MOY_MEM_TABLE_EXTRA 512u        // entries beyond PSRAM / ROW_MIN: internal blocks, small takes
 #define MOY_MEM_ROWS 64u                // rows at once, the standing ones included
@@ -98,6 +142,7 @@ typedef struct {
     size_t (*largest)(void);
     bool (*internal)(const void *p);
     void *(*resize)(void *p, size_t n);
+    bool (*paged)(const void *p);       // a block made as pages (NULL: none is)
 } moy_mem_ops_t;
 
 typedef struct {
@@ -116,6 +161,7 @@ typedef struct {
     uint32_t drops, drop_bytes; // caches given back to make room
     uint32_t strays;            // gives of a block the table has no entry for
     uint32_t stale;             // entries a new block at the same address replaced
+    uint32_t caches, cache_bytes;   // the caches now, held ones included
 } moy_mem_stats_t;
 
 // The ledger made over `ops` with a block table of `entries` (0: none, a
@@ -139,10 +185,10 @@ void moy_mem_uncharge(uint32_t row, size_t n);
 // with it: `p`, or NULL (the block as it was, the reason in moy_mem_why).
 void *moy_mem_resize(void *p, size_t n);
 
-// THE HEAP's calls. The reserve's two figures, from the board at boot (both
-// 0 until then: no reserve); a run lent the reserve (+1) or giving it back
-// (-1); whether one is lent now.
-void moy_mem_heap_reserve(size_t keep, size_t lent);
+// THE HEAP's calls. The reserve's two figures and the growth step, from the
+// board at boot (all 0 until then: no reserve); a run lent the reserve (+1)
+// or giving it back (-1); whether one is lent now.
+void moy_mem_heap_reserve(size_t keep, size_t lent, size_t step);
 void moy_mem_heap_lend(int delta);
 bool moy_mem_heap_lent(void);
 // The bytes one growth could take now: PSRAM's free bytes less the reserve,
@@ -166,9 +212,27 @@ uint32_t moy_mem_row_of(const void *p);                 // its row, 0 for none
 // Every block of `row` given back (the VM's end, for its BUFS row): how many.
 uint32_t moy_mem_give_row(uint32_t row);
 
-// A cache's bytes given back to make room for a take (the glass pool's
-// eviction): counted as a drop.
-void moy_mem_dropped(size_t n);
+// THE CACHES' calls. A cache of `n` bytes of `order`, placed as `kmem_flags`
+// name, aligned to 64 bytes: NULL where headroom refuses it (the reason in
+// moy_mem_why). `drop(ctx)` runs when the ledger drops it.
+void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,
+                    void (*drop)(void *ctx), void *ctx);
+// A booked block made a cache of `order` where it stands, or a cache made a
+// block of `row` again: OK, STALE (no such block, or no such cache: it was
+// dropped), FULL (no cache slot) or BAD.
+int moy_mem_cache_of(void *p, uint8_t order, void (*drop)(void *ctx), void *ctx);
+int moy_mem_uncache(void *p, uint32_t row);
+void moy_mem_hold(void *cache);         // a held cache is never dropped
+void moy_mem_unhold(void *cache);
+bool moy_mem_cached(const void *p);     // a live cache
+uint32_t moy_mem_epoch(void);           // moved by every drop; compare with !=
+// The drops a load's own takes would make, made before it: unheld caches in
+// the drop order until PSRAM has `total` bytes free and a block of `block`,
+// on the VM's task; whether it has them now (an admission's fit check).
+bool moy_mem_room(size_t total, size_t block);
+void moy_mem_chaos(int mode);           // MOY_MEM_CHAOS_*
+// The calling task is the VM's from now on: the one task that drops.
+void moy_mem_vm(void);
 
 uint32_t moy_mem_held(uint8_t kind);                    // a kind's rows, bytes and charges
 uint32_t moy_mem_row_bytes(uint32_t row);

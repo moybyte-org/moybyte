@@ -7,9 +7,11 @@ import ctypes as _c
 import face_ctypes as _f
 
 __all__ = (
-    "stats", "held", "why", "kind_name", "PROCS", "MEDIA", "RINGS", "ELF", "LANES", "HEAP",
-    "GLASS", "BUFS", "KERNEL", "CACHE", "KINDS", "ROW_MIN", "GC_BIG", "OK", "FIT", "NOMEM",
-    "STALE", "FULL", "HELD", "BAD",
+    "stats", "epoch", "room", "chaos", "held", "why", "kind_name", "PROCS", "MEDIA", "RINGS",
+    "ELF", "LANES", "HEAP", "GLASS", "BUFS", "KERNEL", "CACHE", "KINDS", "ROW_MIN", "GC_BIG",
+    "OK", "FIT", "NOMEM", "STALE", "FULL", "HELD", "BAD", "POOL", "STAMP", "SNAPSHOT",
+    "RETAINED", "HELD_PAGE", "BACKDROP", "STRIP", "BAKE", "COVER", "ORDERS", "CHAOS_OFF",
+    "CHAOS_DROP", "CHAOS_REFUSE",
 )
 
 PROCS = 0
@@ -32,6 +34,19 @@ STALE = 3
 FULL = 4
 HELD = 5
 BAD = 6
+POOL = 0
+STAMP = 1
+SNAPSHOT = 2
+RETAINED = 3
+HELD_PAGE = 4
+BACKDROP = 5
+STRIP = 6
+BAKE = 7
+COVER = 8
+ORDERS = 9
+CHAOS_OFF = 0
+CHAOS_DROP = 1
+CHAOS_REFUSE = 2
 
 
 class moy_mem_stats_t(_c.Structure):
@@ -50,11 +65,16 @@ class moy_mem_stats_t(_c.Structure):
         ("drop_bytes", _c.c_uint32),
         ("strays", _c.c_uint32),
         ("stale", _c.c_uint32),
+        ("caches", _c.c_uint32),
+        ("cache_bytes", _c.c_uint32),
     ]
 
 
 _SIGS = (
     ("moy_mem_stats", [_c.POINTER(moy_mem_stats_t)], None),
+    ("moy_mem_epoch", [], _c.c_uint32),
+    ("moy_mem_room", [_c.c_size_t, _c.c_size_t], _c.c_bool),
+    ("moy_mem_chaos", [_c.c_int], None),
     ("moy_mem_held", [_c.c_uint8], _c.c_uint32),
     ("moy_mem_why", [], _c.c_char_p),
     ("moy_mem_kind_name", [_c.c_uint8], _c.c_char_p),
@@ -70,7 +90,19 @@ def stats():
     _lib().moy_mem_stats(_c.byref(out))
     return (out.psram_free, out.psram_largest, out.table_cap, out.table_used, out.table_high,
             out.rows, out.rows_high, out.refused, out.over, out.cache_refused, out.drops,
-            out.drop_bytes, out.strays, out.stale)
+            out.drop_bytes, out.strays, out.stale, out.caches, out.cache_bytes)
+
+
+def epoch():
+    return _lib().moy_mem_epoch()
+
+
+def room(total, block):
+    return bool(_lib().moy_mem_room(int(total), int(block)))
+
+
+def chaos(mode):
+    _lib().moy_mem_chaos(int(mode))
 
 
 def held(kind):

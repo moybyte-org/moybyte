@@ -125,6 +125,7 @@ class _CoverImage:
         self.w = w
         self.h = h
         self.pix = pix
+        self.nbytes = len(pix)
         self.transparent = -1
         _SERIAL[0] = self.serial = (_SERIAL[0] + 1) & 0x3fffffff
 
@@ -153,8 +154,16 @@ class _CoverJob:
             pal = None
         self.side = SIDE // div
         self.job = cover_png.Job(src, div, fmt, pal, work)
-        self.out = _mem.buf(cover_png.out_size(div, fmt)) if self.job.ok else None
-        if not self.job.ok:
+        self.refused = False
+        self.out = None
+        if self.job.ok:
+            # The picture is a ledger cache (moy_mem.COVER), held while it
+            # decodes: where the ledger has no headroom for it there is no
+            # cover this time, and the next ask tries again.
+            out = _mem.cache(cover_png.out_size(div, fmt), _mem.COVER)
+            self.refused = not out.live
+            self.out = out.hold() if out.live else None
+        if self.out is None:
             self.done = True
 
     def drop(self):
@@ -175,6 +184,7 @@ class _CoverJob:
                     self.done = True
                 elif r > 0:
                     # The picture was decoded in place, in its own buffer.
+                    self.out.unhold()
                     self.img = _CoverImage(self.side, self.side, self.out)
                     self.out = None
                     self.done = True
@@ -256,6 +266,7 @@ class CoverCache:
                                  # surface opens, not after (p4_clicks measured the
                                  # cold pipeline as two ~1s clicks). Latched False once
                                  # every cart is known; re-armed by a store re-scan.
+        self._epoch = _mem.epoch()   # the ledger's drops as the LRU last saw them
         self._pf_i = 0           # phase-1 cursor: carts warmed this arm (#200)
         self._pb_i = 0           # phase-2 cursor: prebuild specs settled this arm
 
@@ -264,9 +275,16 @@ class CoverCache:
     def begin_frame(self):
         """Reset the per-frame cover-build budget -- which is a TIME slice, not
         a count (see cover_for). Called at the TOP of every `frame()`, painted
-        or not, and it is one of exactly two calls the loop makes here."""
+        or not, and it is one of exactly two calls the loop makes here. A
+        moved drop epoch (moy_mem.epoch) sends the covers the ledger dropped
+        out of the LRU, so no card keeps one (`gen`)."""
         self._built = False
         self._ms = 0
+        e = _mem.epoch()
+        if e != self._epoch:
+            self._epoch = e
+            for key in list(self._cache):
+                self._held_live(key)
 
     def take_deferred(self):
         """True (once) when a build was pushed past this frame's budget.
@@ -318,7 +336,7 @@ class CoverCache:
             return None
         key = (path, div)
         cache = self._cache
-        if key in cache:
+        if key in cache and self._held_live(key):
             order = self._order
             try:
                 order.remove(key)
@@ -376,7 +394,7 @@ class CoverCache:
             return None
         key = (path, c, alpha)
         cache = self._cache
-        if key in cache:
+        if key in cache and self._held_live(key):
             order = self._order
             try:
                 order.remove(key)
@@ -389,7 +407,9 @@ class CoverCache:
         if base is None or cv is None:
             return None
         w, h = base.w, base.h
-        out = _mem.buf(2 * w * h)
+        out = _mem.cache(2 * w * h, _mem.COVER)
+        if not out.live:
+            return None                  # no headroom: the card draws the BASE
         if not cv.tint565(out, base.pix, w, 0, 0, w, h, c, alpha):
             _mem.free(out)
             return self._finish(key, None)
@@ -447,6 +467,8 @@ class CoverCache:
             self._deferred = True    # keep frames coming until it lands
             return None
         jobs.pop(key, None)
+        if job.refused:
+            return None                  # no headroom: the card draws without it
         if job.img is None:
             # A file that read but does not decode is no cover, at ANY size.
             self._none[path] = True
@@ -585,7 +607,7 @@ class CoverCache:
                 self._order.remove(k)
                 img = cache.pop(k, None)
                 if img is not None:
-                    self._bytes -= len(img.pix)
+                    self._bytes -= img.nbytes
                     self._free_img(img)
             src = self._src
             for p in [p for p in self._src_order if p in paths]:
@@ -604,7 +626,7 @@ class CoverCache:
             k = order.pop(0)
             img = cache.pop(k, None)
             if img is not None:
-                self._bytes -= len(img.pix)
+                self._bytes -= img.nbytes
                 self._free_img(img)           # #186: pix + bakes off-heap
         if not order:
             self._bytes = 0
@@ -872,15 +894,32 @@ class CoverCache:
         order.append(key)
         self.gen += 1
         if img is not None:
-            self._bytes += len(img.pix)
+            self._bytes += img.nbytes
         while (len(order) > _COVER_CACHE_MAX_ENTRIES
                or self._bytes > _COVER_CACHE_MAX_BYTES):
             old_key = order.pop(0)
             old_img = cache.pop(old_key, None)
             if old_img is not None:
-                self._bytes -= len(old_img.pix)
+                self._bytes -= old_img.nbytes
                 self._free_img(old_img)   # #186: pix + bakes off-heap
         return img
+
+    def _held_live(self, key):
+        """Whether the LRU's entry `key` still holds its picture: a cover the
+        ledger dropped (moy_mem.COVER) leaves the LRU here, and its cart's
+        next ask decodes it again."""
+        img = self._cache[key]
+        if img is None or img.pix.live:
+            return True
+        self._cache.pop(key)
+        try:
+            self._order.remove(key)
+        except ValueError:
+            pass
+        self._bytes -= img.nbytes
+        self._free_img(img)
+        self.gen += 1
+        return False
 
     # -- #186 frees ----------------------------------------------------------
 

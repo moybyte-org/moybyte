@@ -42,6 +42,7 @@ try:
     import moy_glass as _glass
 except ImportError:  # pragma: no cover - host: the ctypes binding
     from runtime import glass_binding as _glass
+import moy_mem as _mem
 
 # THE EDITOR SURFACES ARE IMPORTED AT THEIR FIRST USE (docs/history/kernel_cartpath_2026-10.md
 # section 5.5): the block, map, scene and music editors' UIs and the sprite/icon
@@ -1185,6 +1186,9 @@ class Workstation:
         # a buffer the backend retains may still hold the kernel's picture.
         self._kepoch = _glass.kernel_epoch()
         self._kframes = 0
+        # The ledger's drops (moy_mem.epoch): a moved epoch is the kernel's
+        # epoch's twin, and the WM forgets what a dropped cache held.
+        self._mepoch = _mem.epoch()
         # The status items' generation the last painted frame showed: an item
         # that moved since (`status_items`) is the bar's and an open menu's.
         self._status_seen = _ITEMS.gen
@@ -2025,25 +2029,6 @@ class Workstation:
         self.notices.notice("USB drive is on", "Turn it off in Settings first")
         return True
 
-    def with_room(self, fn):
-        """`fn()` where the Python heap may be short: a MemoryError gets back
-        what the WM keeps as caches in PSRAM (the fit check's release: the
-        home's retained frame, a dialog's held pages), one at a time, and
-        `fn` runs again, so the heap grows into the room they leave above
-        the C side's reserve (native/moy_kernel/moy_mem.h, THE HEAP). The frame does
-        the same for an error it sees (`desktop_spine.console_frame`); this
-        is for work whose own handler would turn the error into a verdict,
-        such as a save, or that would be lost with it, such as a deferred
-        transition. With nothing left to give back the error is `fn`'s.
-        `fn` runs again whole: a compile, an atomic write, a transition."""
-        while True:
-            try:
-                return fn()
-            except MemoryError:
-                if not self.wm.release_cache():
-                    raise
-                print("Moybyte: the heap was short, a cache given back")
-
     def open_settings(self):
         sid = self.settings_layer.id
         if self.wm.bring_forward(sid):
@@ -2678,16 +2663,15 @@ class Workstation:
         """Run the deferred transitions queued BEFORE this drain started
         (frame()'s tail, after the flush presented the acknowledgment). A
         transition that defers another action leaves it for the next frame --
-        its own result must paint first. One short of heap gets the WM's
-        caches back and runs again (`with_room`): popped, it is not asked
-        twice, and a lost one is a tap that did nothing."""
+        its own result must paint first. Popped, one is not asked twice, and
+        a lost one is a tap that did nothing."""
         q = self.deferred
         paint = False
         for _ in range(len(q)):
             fn, _toast, paints = q.pop(0)
             paint = paint or paints
             _t0 = _ticks_ms() if self.perf_capture else 0
-            self.with_room(fn)
+            fn()
             if self.perf_capture:
                 print("DEFER ms=%d fn=%s"
                       % (_ticks_diff(_ticks_ms(), _t0),
@@ -3623,10 +3607,15 @@ class Workstation:
         reads as dirty for as many frames as the backend retains, so no buffer
         keeps the kernel's picture."""
         k = _glass.kernel_epoch()
-        if k != self._kepoch:
+        m = _mem.epoch()
+        if k != self._kepoch or m != self._mepoch:
+            if m != self._mepoch:
+                self.wm.caches_moved()
             self._kepoch = k
+            self._mepoch = m
             self._kframes = max(1, getattr(self.bound_sys_canvas or self.run.canvas,
                                            "RETAINED_FRAMES", 1))
+        self.wm.hold_caches()
         if self._kframes:
             self._kframes -= 1
             self.frame_state.dirty = True
@@ -3757,7 +3746,7 @@ class Workstation:
         _NOTES.drain()                # what compiled programs posted on their own tasks
         self.notices.note_pressed()   # a press on the banner over a run in front
         if _FRONT.due:
-            _FRONT.run_due(self.with_room)   # an app a process opened, outside its own call
+            _FRONT.run_due()          # an app a process opened, outside its own call
         media = _MEDIA[0]
         if media is not None:
             media.frame()             # a stream a compiled program's handle started

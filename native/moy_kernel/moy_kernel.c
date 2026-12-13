@@ -1255,6 +1255,8 @@ static void moy_kernel_vm_down(void **heap) {
 
 static void moy_vm_task(void *pvParameter) {
     volatile uint32_t sp = (uint32_t)esp_cpu_get_sp();
+    // MOY: this task is the one that drops the ledger's caches (moy_mem.h).
+    moy_mem_vm();
     #if MICROPY_PY_THREAD
     mp_thread_init(pxTaskGetStackStart(NULL), MICROPY_TASK_STACK_SIZE / sizeof(uintptr_t));
     #endif
@@ -1524,11 +1526,17 @@ void app_main(void) {
         moy_pages_boot();
     }
 
-    // MOY: the gc heap's reserve, the board's two figures (moy_mem.h, THE
-    // HEAP); a board that defines none keeps none.
-    #ifdef MOYBYTE_GC_SPLIT_KEEP
-    moy_mem_heap_reserve(MOYBYTE_GC_SPLIT_KEEP, MOYBYTE_GC_SPLIT_LENT);
+    // MOY: the gc heap's reserve, the board's two figures, and its growth
+    // step, which a cache leaves above the reserve (moy_mem.h, THE HEAP); a
+    // board that defines no reserve keeps none.
+    #ifndef MOYBYTE_GC_SPLIT_KEEP
+    #define MOYBYTE_GC_SPLIT_KEEP 0u
+    #define MOYBYTE_GC_SPLIT_LENT 0u
     #endif
+    #ifndef MOYBYTE_GC_GROW_MAX
+    #define MOYBYTE_GC_GROW_MAX 0u
+    #endif
+    moy_mem_heap_reserve(MOYBYTE_GC_SPLIT_KEEP, MOYBYTE_GC_SPLIT_LENT, MOYBYTE_GC_GROW_MAX);
 
     // MOY: the OS log's ring, before the intake writes the crash into it and
     // before the VM's first heap area (moy_log.h).

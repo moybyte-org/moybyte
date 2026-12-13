@@ -64,6 +64,7 @@ import devices as _devices
 import moybyte as _moybyte
 from moy_play import Tick as TickScheduler     # the kernel's tick model
 import moy_play as _moy_play
+import moy_mem as _mem
 import moy_input as _mi
 from lua_ext import uitree_chunks as _uitree_chunks
 import player_tree as _tree
@@ -1954,13 +1955,11 @@ class Player(PlayerDiag):
                                    "no main.%s.elf" % make.engine.CHIP
                                    if hasattr(make, "engine") else None)
                 fit = _cart_fit(make, cart)
-                # A failed fit gets back what the WM holds as caches -- parked
-                # window stamps oldest-first, then the home's retained frame
-                # and a dialog's held page -- one at a time, until the check
-                # passes or nothing is left
-                # (docs/theme_and_shell_2026-11.md §8.1).
-                while (fit is not None and not _fits(fit)
-                       and ws.wm.release_cache()):
+                # A failed fit has the ledger drop the unheld caches the
+                # load's own takes would drop, in its order, until the need
+                # fits or none is left (native/moy_kernel/moy_mem.h, THE DROPS).
+                if fit is not None and not _fits(fit):
+                    _mem.room(fit[0][0], fit[0][1])
                     fit = _cart_fit(make, cart)
                 if fit is not None and not _fits(fit):
                     raise _Refused(fit_notice(cart.get("title"), fit[0], fit[1]),

@@ -34,6 +34,7 @@ leaf: it imports no home module.
 from array import array
 
 import home_band as _band
+import moy_mem as _mem
 import ui_draw as _ui_draw
 import cart_listing as _cl
 import iconsets as _iconsets
@@ -933,15 +934,18 @@ class Launcher:
             return False
         m = 0 if r else self.layout.fs - 1
         g = self._face_geo
-        if (self._face_lay is None or g[0] is not cv or g[1] != side or g[2] != m
-                or g[3] != cap):
+        if (self._face_lay is None or not self._face_lay.live or g[0] is not cv
+                or g[1] != side or g[2] != m or g[3] != cap):
             self.release_faces()
             s = side + 2 * m
             try:
-                self._face_lay = cv.new_layer(s, s * cap)
+                lay = cv.new_cache(s, s * cap, _mem.RETAINED)
             except Exception:  # noqa: BLE001 -- a recording canvas: draw the cards
                 self._faces_off = True
                 return False
+            if not lay.live:
+                return False             # no headroom: the cards are drawn as they are
+            self._face_lay = lay
             self._face_geo = (cv, side, m, cap)
             self._face_fill = [None] * cap
             self._face_of = None
@@ -958,8 +962,8 @@ class Launcher:
         return True
 
     def release_faces(self):
-        """Give the faces' layer back (the fit check's release, a layout
-        change, an arrangement left): True when there was one."""
+        """Give the faces' layer back (a layout change, an arrangement left):
+        True when there was one."""
         lay = self._face_lay
         if lay is None:
             return False
@@ -972,7 +976,7 @@ class Launcher:
 
     def faces_bytes(self):
         """The faces' layer's bytes, 0 where none is kept."""
-        if self._face_lay is None:
+        if self._face_lay is None or not self._face_lay.live:
             return 0
         g = self._face_geo
         s = g[1] + 2 * g[2]
@@ -1145,8 +1149,9 @@ class Launcher:
             return False
         g = self._face_geo
         ready = self.cover_ready
-        if (self._face_lay is None or self.face_key is None or ready is None
-                or self._host is None or self._put is None or self._put[0] is not self.items):
+        if (self._face_lay is None or not self._face_lay.live or self.face_key is None
+                or ready is None or self._host is None or self._put is None
+                or self._put[0] is not self.items):
             return False
         c = self._cells()
         if c.side != g[1] or (0 if c.r else self.layout.fs - 1) != g[2]:

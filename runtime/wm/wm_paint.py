@@ -33,6 +33,7 @@ from wm_parts import _Win, _overlap, _grow, _set_rect, MODE_MARK, _SHOWN
 from wm_chrome import _SHADOW
 from widgets import _Blit, _ticks_ms
 import layout_base as _layout_base
+import moy_mem as _mem
 import ui_draw as _ui_draw
 import touch_pad as _tpad
 import wm_strip as _strip
@@ -88,15 +89,18 @@ class WindowPaint:
     # -- the drag backdrop cache (#58 drag perf) -------------------------------
 
     def _ensure_backdrop(self):
-        """The full-screen off-screen cache buffer (lazily allocated, re-made if
-        the root canvas size changed under it)."""
+        """The full-screen off-screen cache buffer, a ledger cache
+        (moy_mem.BACKDROP, held through a drag or a resize: `hold_caches`),
+        made lazily and again once dropped or when the root canvas's size
+        changed under it: None where the ledger has no headroom for it."""
         sc = self.root_canvas
         cache = self._backdrop
-        if cache is None or cache.w != sc.w or cache.h != sc.h:
+        if cache is None or not cache.live or cache.w != sc.w or cache.h != sc.h:
             self.drop_backdrop()
-            cache = self._backdrop = sc.new_layer(sc.w, sc.h)
+            cache = sc.new_cache(sc.w, sc.h, _mem.BACKDROP)
+            self._backdrop = cache if cache.live else None
             self._backdrop_valid = False
-        return cache
+        return self._backdrop
 
     def _capture_backdrop(self):
         """Snapshot the just-rendered desktop backdrop -- the root canvas with NO
@@ -120,20 +124,19 @@ class WindowPaint:
             return
         try:
             cache = self._ensure_backdrop()
+            if cache is None or _mem.epoch() != self._paint_epoch:
+                # No headroom for it, or a cache went while the desk painted:
+                # the desk renders live until a window opens or closes, which
+                # moves what is free, and the capture is tried once more then
+                # -- never every frame, since each refusal is counted.
+                self._backdrop_valid = False
+                self._backdrop_short = len(self.windows)
+                return
             self.ws.perf.note_cost("desk.backdrop")
             cache.blit_strip(self.root_canvas, 0, 0)
             self._backdrop_valid = True
             self._backdrop_short = -1
             self._desk_tile = self.ws.bar_layer.tile_on()
-        except MemoryError:
-            # The glass's worth of memory was not there (a board's PSRAM in
-            # pieces): the desk renders live until a window opens or closes,
-            # which moves what is free, and the capture is tried once more
-            # then -- never every frame, since a refused buffer has evicted
-            # the pool and compacted the heap first.
-            self._backdrop_valid = False
-            self.drop_backdrop()
-            self._backdrop_short = len(self.windows)
         except Exception:  # noqa: BLE001 -- a recording root with no pixels
             self._backdrop_valid = False   # to snapshot forfeits the cache;
             self.drop_backdrop()          # the drag re-renders live. Mark the

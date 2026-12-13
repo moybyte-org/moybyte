@@ -94,6 +94,9 @@ except ImportError:  # pragma: no cover - host tree: the ctypes binding
 # a layer takes from the canvas that made it), so one console's run end never
 # returns the pixels another's run is drawing into.
 _ROLE_LAYER = _glass_mod.ROLE_LAYER
+# The host's glass points a layer's canvas at nothing when its row goes, as a
+# board's neutered view does by itself (runtime/host/glass_binding.py, watch).
+_WATCH = getattr(_glass_mod, "watch", None)
 _ROLE_BAKE = _glass_mod.ROLE_BAKE
 _ROLE_SCRATCH = _glass_mod.ROLE_SCRATCH
 _BAKE_MASK = 1 << _ROLE_BAKE
@@ -221,6 +224,20 @@ def _paint_bake_buf(img, nbytes, owners=_OWNERS):
     img._bake = b
     _BAKED.append(img)
     return b.view
+
+
+def _cache_bake(img, nbytes, order):
+    """`img`'s bake as a ledger cache of drop `order` (`img._bake`, a ROLE_BAKE
+    row no owner holds): the one it has while it is live and of this size, or
+    a new one; None where the ledger has no headroom for it."""
+    b = getattr(img, "_bake", None)
+    if b is not None and b.live and b.nbytes == nbytes:
+        return b.view
+    if b is not None:
+        b.release()
+    b = _glass_mod.cache(nbytes, order, _ROLE_BAKE)
+    img._bake = b if b.live else None
+    return b.view if b.live else None
 
 
 def _sweep_bakes():
@@ -2483,15 +2500,16 @@ class DeviceCanvas:
                 o = 2 * (ty * stride + x0)
                 d[o:o + 2 * (x1 - x0)] = row[2 * (x0 - x):2 * (x1 - x)]
 
-    def backdrop(self, rec, c, img=None, surface=None):
+    def backdrop(self, rec, c, img=None, surface=None, order=-1):
         """A theme's backdrop (`moy_gfx.backdrop`, native/moy_gfx/moy_backdrop.h):
         the records `rec` over colour `c`, across the whole surface. Into
         `img`'s one RGB565 bake (`_rgb_i`, img.w x img.h, lent to img's owner
-        as a picture's bake is: _paint_bake_buf), or, with no img, onto this
-        canvas inside its clip; `surface` (x, y, w, h) places the surface the
-        shapes are laid out on, in this canvas's pixels (a bar's strip takes
-        its rows of the screen's). The shapes drawn, or -1 where `rec` is
-        malformed and the fill alone is drawn."""
+        as a picture's bake is: _paint_bake_buf; with `order`, a ledger cache
+        of that drop order, `img._bake`, None where the ledger refuses it), or,
+        with no img, onto this canvas inside its clip; `surface` (x, y, w, h)
+        places the surface the shapes are laid out on, in this canvas's pixels
+        (a bar's strip takes its rows of the screen's). The shapes drawn, or
+        -1 where `rec` is malformed and the fill alone is drawn."""
         if self._batch_arr[0] > 4:
             self.flush_batch()
         col = self._col(c)
@@ -2499,7 +2517,13 @@ class DeviceCanvas:
         if img is not None:
             w = img.w
             h = img.h
-            buf = _paint_bake_buf(img, w * h * 2, self._owners)
+            if order < 0:
+                buf = _paint_bake_buf(img, w * h * 2, self._owners)
+            else:
+                buf = _cache_bake(img, w * h * 2, order)
+                if buf is None:
+                    img._rgb_i = None
+                    return None
             n = g.backdrop(buf, w, 0, 0, w, h, rec, col, WIRE_SWAPPED, 0, 0, w, h)
             img._rgb_i = buf
             return n
@@ -2675,7 +2699,10 @@ class DeviceCanvas:
         # The compact-first collect a big GC-heap layer needs lives in _LayerComp,
         # on the one path that allocates from the gc heap.
         own = 0 if owner is None else _owner_h(owner, self._owners)
-        lay = self._make_layer(_LayerComp(int(w), int(h), self._gfx, own))
+        comp = _LayerComp(int(w), int(h), self._gfx, own)
+        lay = self._make_layer(comp)
+        if _WATCH is not None:
+            _WATCH(comp._b, lay)
         lay._owners = self._owners
         lay.RETAINED_FRAMES = 1        # #113: a layer is ONE persistent buffer (the class
                                        # default 2 describes the ROOT ping-pong only) -- a
@@ -2701,6 +2728,69 @@ class DeviceCanvas:
         # windows, tests) is the kernel's, freed by release().
         return lay
 
+    def new_cache(self, w, h, order):
+        """A layer the ledger may drop (native/moy_kernel/moy_mem.h, THE
+        CACHES): `order` is moy_mem's drop order (STAMP, SNAPSHOT, RETAINED,
+        HELD_PAGE, BACKDROP, STRIP, BAKE). Always a layer; `live` is False
+        where the ledger refused it for want of headroom, and turns False when
+        it is dropped, after which a draw into it or from it writes nothing on
+        a board and raises on the host: its holder tests `live` before each
+        use and draws without it, or makes it again. `hold()` keeps it from
+        the drops until `unhold()`, and `with lay.hold():` for the block.
+        A size refused is not asked for again (each refusal is counted, and
+        holders ask on frames) until a layer is released: one that size or
+        larger is refused here meanwhile (`_SHORT`)."""
+        w = int(w)
+        h = int(h)
+        short = _SHORT[0]
+        if short and w * h * 2 >= short:
+            comp = _LayerComp(w, h, self._gfx, 0, _ROLE_LAYER, -2)
+        else:
+            comp = _LayerComp(w, h, self._gfx, 0, _ROLE_LAYER, int(order))
+            if not comp._b.live:
+                _SHORT[0] = w * h * 2 if not short or w * h * 2 < short else short
+        lay = self._make_layer(comp)
+        if _WATCH is not None and comp._b is not _REFUSED:
+            _WATCH(comp._b, lay)
+        lay._owners = self._owners
+        lay.RETAINED_FRAMES = 1
+        if self._wire is not _PAL565_WIRE_BUF:
+            lay.palette = self._palette
+        lay.shift_costs(self.LAYER_SHIFT_COST, self.LAYER_SHIFT_COST)
+        return lay
+
+    @property
+    def live(self):
+        """Whether this canvas still has its pixels: False for a cache the
+        ledger refused or dropped, and for a released layer."""
+        b = getattr(self._comp, "_b", self)
+        return b is self or (b is not None and b.live)
+
+    def hold(self):
+        b = getattr(self._comp, "_b", None)
+        if b is not None:
+            b.hold()
+        return self
+
+    def unhold(self):
+        b = getattr(self._comp, "_b", None)
+        if b is not None:
+            b.unhold()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.unhold()
+
+    def keep(self, order):
+        """This layer made a ledger cache of `order` where it stands (a
+        parked window's stamp), or with `order` -1 a required layer again:
+        False where its pixels are gone (a dropped cache), and the holder
+        makes it again."""
+        b = getattr(self._comp, "_b", None)
+        return b is not None and b.keep(int(order))
+
     def release(self):
         """Free this LAYER's pixel buffer now (see _LayerComp.release): the
         windowed WM's verb for a window that died or is being rebuilt, the drag
@@ -2710,6 +2800,8 @@ class DeviceCanvas:
         next user. A root canvas (no releasable compositor) ignores it."""
         rel = getattr(self._comp, "release", None)
         if rel is not None:
+            if self.live:
+                _SHORT[0] = 0           # room again, maybe: a refused cache asks again
             rel()
             self._buf = _NO_PIXELS
             self._crow.point(_NO_PIXELS)
@@ -3055,6 +3147,33 @@ class SystemCanvas(DeviceCanvas):
 _NO_PIXELS = bytearray(2)
 
 
+class _Refused:
+    """The buffer of a cache layer refused without asking (`new_cache`'s
+    `_SHORT`): not live, no bytes, nothing to hold or give back."""
+    live = False
+    h = 0
+    nbytes = 0
+    view = memoryview(bytearray(0))
+
+    def hold(self):
+        return self
+
+    def unhold(self):
+        pass
+
+    def release(self):
+        pass
+
+    def keep(self, order):
+        return False
+
+
+_REFUSED = _Refused()
+# The fewest bytes a cache was refused at since a layer was last released
+# (0: none): `new_cache` asks no more for that size or larger until then.
+_SHORT = [0]
+
+
 def _blit565_resize_py(d, stride, buf, w, h, x, y, tw, th, cx0, cy0, cx1, cy1):
     """`blit565_resize` with no kernel: the same sampling (each target
     pixel's centre in the source), a target row at a time. Its own function:
@@ -3090,10 +3209,12 @@ class _LayerComp:
     of the pool; when PSRAM refuses even after the pool is evicted, the glass
     falls back to the gc heap (compacting first for a big one) and counts it."""
 
-    def __init__(self, w, h, gfx, owner=0, role=_ROLE_LAYER):
+    def __init__(self, w, h, gfx, owner=0, role=_ROLE_LAYER, order=-1):
         self._w = w
         self._h = h
-        b = _glass_mod.buf(w * h * 2, role, owner)
+        b = (_REFUSED if order == -2
+             else _glass_mod.buf(w * h * 2, role, owner) if order < 0
+             else _glass_mod.cache(w * h * 2, order, role))
         self._b = b
         self._buf = b.view
         self._gfx = gfx

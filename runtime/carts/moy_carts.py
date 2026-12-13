@@ -610,7 +610,7 @@ def compile_check(src):
     """Return (ok, message). ok is True when `src` is valid Python; otherwise
     message is a short human-readable syntax-error string. Uses compile() (no
     exec), which exists on both CPython and MicroPython. A MemoryError is the
-    heap's, not the source's, and is raised (`Workstation.with_room`)."""
+    heap's, not the source's, and is raised."""
     try:
         compile(src, "<cart>", "exec")
         return True, ""

@@ -251,6 +251,26 @@ def _theme_reset():
 
 
 @pytest.fixture(autouse=True)
+def _ledger_caches_back():
+    """The PSRAM ledger is one per process (native/moy_kernel/moy_mem.c), as
+    it is one per board: its chaos lever goes back off after each test, and
+    the memories of a refused cache (`device_canvas._SHORT`, the hold
+    layers' `ui_host._NO_ROOM`) with it, so a refusal one test made is no
+    later test's."""
+    yield
+    import sys
+    mm = sys.modules.get("moy_mem")
+    if mm is not None and hasattr(mm, "chaos"):
+        mm.chaos(mm.CHAOS_OFF)
+    dc = sys.modules.get("device_canvas")
+    if dc is not None:
+        dc._SHORT[0] = 0
+    uh = sys.modules.get("ui_host")
+    if uh is not None:
+        uh._NO_ROOM[0] = None
+
+
+@pytest.fixture(autouse=True)
 def _theme_shape_back():
     """The toolkit's installed shape is one per process (native/moy_ui), as it
     is one per board, and a workstation installs its theme's at boot. A test

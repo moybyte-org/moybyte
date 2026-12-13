@@ -88,9 +88,8 @@ def test_forced_save_code_keeps_unparseable_source_and_still_reports_it(tmp_path
 
 def test_a_gate_short_of_heap_refuses_a_soft_save_and_an_exit_writes(tmp_path, monkeypatch):
     """A parse gate the heap was too short for says nothing of the source: a
-    soft save raises it (the console's `with_room` makes room and asks
-    again), and an exit writes the line anyway, KEPT, as it writes one that
-    does not parse."""
+    soft save raises it, and an exit writes the line anyway, KEPT, as it
+    writes one that does not parse."""
     import builtins
     from runtime import moy_carts
     root = str(tmp_path / "carts")

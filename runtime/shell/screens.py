@@ -35,6 +35,7 @@ the last draws every buffer whole again (`glass_void` on the window
 manager). Where the layers find no room it cuts.
 """
 
+import moy_mem as _mem
 from ticks import _ticks_ms, _ticks_diff
 import ui_draw as _ui_draw
 import shell_layout as _SL
@@ -79,10 +80,11 @@ class Slide:
         if (not getattr(cv, "SLIDE_MS", None) or getattr(cv, "copy_last_into", None) is None
                 or getattr(cv, "copy_into", None) is None):
             return False
-        try:
-            self.out = cv.new_layer(cv.w, cv.h)
-            self.inc = cv.new_layer(cv.w, cv.h)
-        except MemoryError:
+        # Two ledger caches, held through the slide: where the ledger has no
+        # headroom for them the switch cuts.
+        self.out = cv.new_cache(cv.w, cv.h, _mem.SNAPSHOT).hold()
+        self.inc = cv.new_cache(cv.w, cv.h, _mem.SNAPSHOT).hold()
+        if not (self.out.live and self.inc.live):
             self._release()
             return False
         cv.copy_last_into(self.out, 0, 0, cv.w, cv.h)

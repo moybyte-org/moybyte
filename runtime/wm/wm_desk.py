@@ -24,6 +24,7 @@ from array import array
 
 from layers import Layer
 from widgets import _ticks_ms
+import moy_mem as _mem
 import ui_draw as _ui_draw
 import chrome_ops as _ch_ops
 import layout_base as _layout_base
@@ -245,6 +246,7 @@ class _BackdropLayer(Layer):
             if wm._gesture_hist and not gesture:
                 wm._gesture_hist = []         # gesture over: drop the damage trail
             wm._rest = None                   # a live desk lays every buffer whole
+            wm._paint_epoch = _mem.epoch()
             self._draw_desktop(dt)
             if not moves:
                 # (a desk that moves renders live again next frame: its

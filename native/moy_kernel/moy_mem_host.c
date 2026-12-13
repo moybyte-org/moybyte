@@ -42,7 +42,8 @@ static bool never_internal(const void *p) {
     return false;
 }
 
-static const moy_mem_ops_t LIBC = { libc_alloc, libc_free, NULL, NULL, never_internal, NULL };
+static const moy_mem_ops_t LIBC = { libc_alloc, libc_free, NULL, NULL, never_internal, NULL,
+                                    NULL };
 
 const moy_mem_ops_t *moy_mem_platform(uint32_t *entries) {
     *entries = HOST_ENTRIES;
@@ -56,7 +57,10 @@ const moy_mem_ops_t *moy_mem_platform(uint32_t *entries) {
 // stands and never grows. A call into it under the ledger's lock is counted
 // (moy_mem_host_fake_read).
 typedef union {
-    size_t n;
+    struct {
+        size_t n;
+        bool paged;
+    } b;
     long double align;          // what follows the header is aligned as malloc's
 } fake_hdr_t;
 
@@ -86,7 +90,8 @@ static void *fake_alloc(size_t n, size_t align, unsigned flags) {
     if (h == NULL) {
         return NULL;
     }
-    h->n = n;
+    h->b.n = n;
+    h->b.paged = pages;
     F.used += n;
     F.allocs++;
     F.pages += pages ? 1u : 0u;
@@ -96,7 +101,7 @@ static void *fake_alloc(size_t n, size_t align, unsigned flags) {
 static void fake_release(void *p) {
     F.locked += moy_mem_host_locked() ? 1u : 0u;
     fake_hdr_t *h = (fake_hdr_t *)p - 1;
-    F.used -= h->n;
+    F.used -= h->b.n;
     F.frees++;
     free(h);
 }
@@ -104,16 +109,20 @@ static void fake_release(void *p) {
 static void *fake_resize(void *p, size_t n) {
     F.locked += moy_mem_host_locked() ? 1u : 0u;
     fake_hdr_t *h = (fake_hdr_t *)p - 1;
-    if (n > h->n) {
+    if (n > h->b.n) {
         return NULL;
     }
-    F.used -= h->n - n;
-    h->n = n;
+    F.used -= h->b.n - n;
+    h->b.n = n;
     return p;
 }
 
+static bool fake_paged(const void *p) {
+    return ((const fake_hdr_t *)p - 1)->b.paged;
+}
+
 static const moy_mem_ops_t FAKE = { fake_alloc, fake_release, fake_free, fake_largest,
-                                    never_internal, fake_resize };
+                                    never_internal, fake_resize, fake_paged };
 
 // The ledger made again over a fake heap of `size` bytes and a table of
 // `entries`; 0 bytes: over the C library again, as the host runs.

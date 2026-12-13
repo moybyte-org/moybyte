@@ -146,8 +146,14 @@ uint32_t moy_mem_unbook(void *p);
 int moy_mem_move(void *p, uint32_t row);                          // a pooled buffer lent again
 void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,
                     void (*drop)(void *ctx), void *ctx);          // NULL: no headroom
+int moy_mem_cache_of(void *p, uint8_t order, void (*drop)(void *ctx), void *ctx);
+int moy_mem_uncache(void *p, uint32_t row);                       // a cache made required again
 void moy_mem_hold(void *cache);                                   // a held cache is never dropped
 void moy_mem_unhold(void *cache);
+uint32_t moy_mem_epoch(void);                                     // moved by every drop
+bool moy_mem_room(size_t total, size_t block);                    // the drops a fit check asks
+void moy_mem_chaos(int mode);                                     // the guards (7)
+void moy_mem_vm(void);                                            // the task that drops (2.5)
 int moy_mem_need(uint32_t row, size_t total, size_t block);       // the reservation (2.6)
 void *moy_mem_heap_grow(size_t needed, size_t want, size_t *got); // the gc's growth (4.2)
 const char *moy_mem_why(void);  // the last refusal, with its fix
@@ -181,8 +187,9 @@ largest free block and free less the reserve), since `gc_info` and
 `moy_mem_heap_grow(needed, step, &got)`, which takes as much of the growth
 step as the reserve leaves, as pages (section 9), then one block of PSRAM's
 largest, then `needed` alone, and refuses a growth that cannot have `needed`
-instead of adding an area that cannot hold the request. Phase 4's drops join
-it there, on the VM's task. An area is a HEAP row's block, taken and given
+instead of adding an area that cannot hold the request. The drops join it
+there, on the VM's task: a growth the reserve or PSRAM refuses drops caches
+and asks again. An area is a HEAP row's block, taken and given
 through `MP_PLAT_ALLOC_HEAP` and its free; the lent areas' tail cut
 (`moybyte_patch_gc_shrink_tail`) goes through `moy_mem_resize`, which cuts
 pages where they stand (`moy_pages_cut`) and trims a heap block in place. The
@@ -223,15 +230,24 @@ The kernel's face (`native/moy_kernel/face.json`) gains `moy_mem`:
   It replaced `moybuf.alloc` and `moybuf.take`, with no gc-heap fallback.
 - `canvas.new_cache(w, h, order)` and `moy_mem.cache(n, order)`: always an
   object, with one flag, `live`, which is false when it was refused or has
-  been dropped. A draw into or read from one that is not live raises
-  MemoryError naming its fix (make it again); a view taken from it is
-  neutered by the drop, so a kept memoryview cannot reach freed bytes. A C
-  verb reads a cache's bytes after its last gc allocation, so no drop lands
-  inside one; no Python pin exists.
-- `with c.hold():` keeps a cache through a drag, a resize or a live modal,
-  frames at a time.
+  been dropped. The drop neuters its views as a released layer's are, so a
+  kept view cannot reach freed bytes: a draw into or from a canvas cache
+  that is not live draws nothing, a C verb handed a `moy_mem.cache` that is
+  not live gets no bytes, and an index into one raises MemoryError naming
+  its fix (make it again). Its holder tests `live` and draws without it or
+  makes it again, and the drop's epoch repaints whatever a frame drew while
+  it went. A C verb reads a cache's bytes after its last gc allocation, so
+  no drop lands inside one; no Python pin exists.
+- `layer.keep(order)` makes a layer a cache where it stands (a parked
+  window's stamp; no headroom is asked of what exists), and `keep(-1)`
+  makes it required again, false where it was dropped meanwhile.
+- `c.hold()` keeps a cache from the drops until `c.unhold()`, frames at a
+  time (a drag, a resize, a live modal); `with c.hold():` for a block.
 - `moy_mem.epoch()`: bumped by every drop; the frame gate reads a moved epoch
-  as dirty, as it reads the kernel's (`moy_glass_kernel_epoch`).
+  as dirty, as it reads the kernel's (`moy_glass_kernel_epoch`), and the WM
+  forgets every capture taken before it.
+- `moy_mem.room(total, block)`: the drops a load's own takes would make, made
+  before it, for an admission's fit check (the Player's).
 - `moy_mem.need(total, block)`, `moy_mem.stats()`, `moy_mem.chaos(mode)` (7).
 
 ### 4.4 Classes and the drop order
@@ -241,18 +257,21 @@ The kernel's face (`native/moy_kernel/face.json`) gains `moy_mem`:
 | LAYER | required; a cache when made by `new_cache` |
 | BAKE | required for a run's picture; a cache for the wallpaper's |
 | SCRATCH | required; a run's frame scratch is inside its reservation |
-| CACHE (the bar's strip, the map cache) | cache |
+| CACHE | cache; no buffer is made with it (the bar's strip is a LAYER made by `new_cache`, and no map cache exists) |
 | PAINT | required |
 | POOL | the pool: exempt from the headroom rule up to its bound, so a drifted session keeps it; dropped first, as today's NOMEM eviction does. A layer released past the bound is freed |
 
-The drop order keeps today's (`WindowedWM.release_cache`, then
-`FullscreenStackWM.release_cache`): the pool, parked stamps oldest first, the
-overlays' snapshots, the home's retained frame, held pages, the drag
-backdrop. Today's conditions become holds: the snapshots while a popover is
-live, the backdrop through a drag or a resize, a modal's held pages while it
-is up. Never given back today and added after them: the bar's strip and the
-map cache, the wallpaper's bake, the shelf's covers. The order is one table
-in `moy_mem.h`.
+The drop order keeps the order the WMs' `release_cache` gave back in before
+it (2026-12-13): the pool, parked stamps oldest first, the overlays'
+snapshots, the home's retained frame (the band's backdrop and the cards'
+faces with it), held pages, the drag backdrop; then what was never given
+back before: the bar's strips, the wallpaper's bake, the shelf's covers.
+That release's conditions are holds (`WindowedWM.hold_caches`,
+`ui_host.Hold`): the snapshots while a popover rides, the backdrop through
+a drag or a resize, the frame under a modal while it is up; a screen
+slide holds its two frames while it runs. The bar keeps a strip that is no
+cache where the ledger refuses one, since the bar draws every frame. The
+order is one table in `moy_mem.h`.
 
 ### 4.5 What the fold deletes
 
@@ -295,7 +314,8 @@ in `moy_mem.h`.
 
 Deleted: `Workstation.with_room` and its callers; `desktop_spine.console_frame`'s
 MemoryError release; `release_cache` in both WMs, `WindowedWM._mint`'s loop and
-the Player's fit-check loop (`runtime/run/player.py`); `sess_open`'s retry
+the Player's fit-check loop (`runtime/run/player.py`), which asks
+`moy_mem.room` once instead; `sess_open`'s retry
 without the hold and `glass_buf`'s (`native/moy_glass/modmoy_glass.c`); the
 glass's NOMEM eviction; the take, allocate, give-back-on-failure pattern in
 the media service, the input rings, the audio ring and the lanes; the

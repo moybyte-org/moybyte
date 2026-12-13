@@ -291,38 +291,9 @@ def test_save_persists_blocks_and_main_and_reloads(tmp_path):
     assert again.program == be.program
 
 
-def test_a_save_short_of_heap_gets_a_cache_back_and_saves(tmp_path, monkeypatch):
-    """A compile that runs out of heap is the heap's, not the program's: the
-    WM gives a cache back and the save runs again (`Workstation.with_room`),
-    where it once read "BAD: MemoryError" and left blocks.json as it was."""
-    import sys
-    ws, cart, root = _ws_with_block_cart(tmp_path)
-    ws.text.open_blocks()
-    be = ws.block_ui.blocks_ed
-    be.add_var("score")
-    go_to_insert(be, 1)
-    be.insert_block("set_var", {"var": "score", "value": 0})
-    real = blocks.compile_blocks
-    short = [2]                       # the UI's compile and the store's each fail once
-
-    def compile_blocks(prog):
-        if short[0]:
-            short[0] -= 1
-            raise MemoryError("memory allocation failed, allocating 12056 bytes")
-        return real(prog)
-    monkeypatch.setattr(blocks, "compile_blocks", compile_blocks)
-    monkeypatch.setattr(sys.modules[type(ws.block_ui).__module__]._blocks_mod,
-                        "compile_blocks", compile_blocks)
-    given = []
-    monkeypatch.setattr(ws.wm, "release_cache", lambda: given.append(1) or True)
-    assert ws.block_ui.save_blocks() is True and ws.block_ui.blk_status is None
-    assert len(given) == 2 and short == [0]
-    assert moy_carts.load(cart["path"])["blocks"] == be.program
-
-
-def test_a_save_with_no_cache_left_says_so(tmp_path, monkeypatch):
-    """With nothing left to give back, the error is the save's: shown, and
-    nothing written."""
+def test_a_save_short_of_heap_says_so(tmp_path, monkeypatch):
+    """A compile the heap was too short for, once the ledger's caches are
+    gone, is the save's error: shown, and nothing written."""
     import sys
     ws, cart, root = _ws_with_block_cart(tmp_path)
     ws.text.open_blocks()
@@ -331,27 +302,8 @@ def test_a_save_with_no_cache_left_says_so(tmp_path, monkeypatch):
         raise MemoryError("memory allocation failed")
     monkeypatch.setattr(sys.modules[type(ws.block_ui).__module__]._blocks_mod,
                         "compile_blocks", compile_blocks)
-    monkeypatch.setattr(ws.wm, "release_cache", lambda: False)
     assert ws.block_ui.save_blocks() is False
     assert ws.block_ui.blk_status.startswith("BAD: ")
-
-
-def test_a_deferred_transition_short_of_heap_gets_a_cache_back_and_runs(tmp_path, monkeypatch):
-    """A deferred transition (setup's Make opening the copy, a cart start) is
-    popped before it runs: one that ran out of heap was lost, a tap that did
-    nothing. It gets a cache back and runs again (`with_room`)."""
-    ws, _, _ = _ws_with_block_cart(tmp_path)
-    short, ran, given = [1], [], []
-
-    def transition():
-        if short[0]:
-            short[0] -= 1
-            raise MemoryError("memory allocation failed, allocating 32768 bytes")
-        ran.append(1)
-    monkeypatch.setattr(ws.wm, "release_cache", lambda: given.append(1) or True)
-    ws.defer(transition)
-    ws.run_deferred()
-    assert ran == [1] and given == [1] and not ws.deferred
 
 
 def test_compile_check_raises_a_short_heap(monkeypatch):

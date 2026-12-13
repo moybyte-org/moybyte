@@ -1187,10 +1187,9 @@ class BlockEditorUI:
         # unchanged; a program with no objects is returned as-is (byte-identical).
         prog = _blocks_mod.prune_empty_objects(be.program)
         # Always compile-check first so the kid sees a problem before it persists.
-        # A heap too short for either gets the WM's caches back (`with_room`).
         store = ws.carts_store
         try:
-            src, (ok, msg) = ws.with_room(lambda: _compiled(prog, store))
+            src, (ok, msg) = _compiled(prog, store)
         except Exception as exc:  # noqa: BLE001 -- BlockError on a corrupt tree
             self.blk_status = "BAD: " + self._err_text(exc)
             return False
@@ -1210,8 +1209,8 @@ class BlockEditorUI:
             ws.ach.award("first_code")
             return True
         try:
-            status, smsg = ws.with_sd(lambda: ws.with_room(
-                lambda: ws.carts_store.save_blocks(ws.run.project.cart, prog)))
+            status, smsg = ws.with_sd(
+                lambda: ws.carts_store.save_blocks(ws.run.project.cart, prog))
             if status != ws.carts_store.SAVE_OK:
                 self.blk_status = "CAN'T SAVE " + str(smsg)
                 return False

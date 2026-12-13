@@ -1602,23 +1602,28 @@ the T-Deck the home is the floor and it is absent. Esc and B do the same
 from a keyboard. No DESKTOP row joins the system menu: the bar's back is the
 one way out of anything (L0).
 
-**Memory.** Parked stamps are caches: when the Player's fit check for a
-cart's canvas against the largest free block fails (fragmentation is the
-real failure, #66), the WM releases parked stamps oldest-first until the
-check passes, and a released window re-renders once on return, the path a
-resize takes. The home's `_lib_cache`
-lives across switches (the home is console mode's root and hot on return)
-and is released by the same fit-check path after the stamps, and after it
-the layers a modal keeps what lies under it in, kept across modals: a
-dialog's held page and the frame under the pause card (`ui_host.Hold`),
-and last the drag backdrop (`WindowedWM.release_cache`). A window's buffer
-takes the same caches back, one at a time, where the glass has no room
-for it (`WindowedWM._mint`), and so does a console frame that raised
-MemoryError (`desktop_spine.console_frame`): on an S3 the Python heap
-grows into PSRAM only above the C side's reserve, which these caches hold
-too, so the heap grows into the room each gives back; a maximise or a resize that still does not
-fit puts the window back at the rect and size it had and says "Not enough
-memory", and a new window that does not fit is refused (#96). The Waveshare
+**Memory.** What the shell keeps to save a repaint is a cache of the PSRAM
+ledger (`native/moy_kernel/memory_budget.md` §4.4), made only from the
+headroom above the heap's reserve and a growth step, and dropped by the
+ledger alone, on the VM's task, in its drop order: the glass's pool,
+parked stamps oldest-first (a parked window's buffer is made a cache where
+it stands, and one dropped re-renders once on return, the path a resize
+takes), the overlays' snapshots, the home's retained frame (its
+`_lib_cache`, the band's backdrop and the cards' faces, which live across
+switches: the home is console mode's root and hot on return), the layers a
+modal keeps what lies under it in (a dialog's held page and the frame under
+the pause card, `ui_host.Hold`), the drag backdrop, the bar's strips, the
+wallpaper's bake and the shelf's covers. The ledger drops when a take or
+the Python heap's growth finds no room, and the Player's fit check asks it
+to (`moy_mem.room`) before it refuses a cart. What reads a cache across
+frames holds it: the backdrop through a drag or a resize and the overlays'
+snapshots while they ride (`WindowedWM.hold_caches`), the frame under a
+modal while the modal is up (`Hold.snap`). A drop moves the ledger's epoch,
+which the frame gate reads as dirty: every capture taken before it is
+forgotten and every buffer is laid whole (`caches_moved`). A maximise or a
+resize that does not fit once the caches are gone puts the window back at
+the rect and size it had and says "Not enough memory", and a new window
+that does not fit is refused (#96). The Waveshare
 P4's off-heap census is `tools/mem_census.py p4 offheap`, its numbers in #58.
 
 **Window buffers are PSRAM pages** (owner, 2026-12-03, #96). A window

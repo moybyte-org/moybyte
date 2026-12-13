@@ -1031,9 +1031,13 @@ def bench_all(b, out_path):
     bench.start(); pyexec(b, "ws.defer(ws.home.open_desk)"); b.drain(4.0)
     bench.stop("X, three windows back")
     pyexec(b, "ws.home.open_library()"); b.drain(3.0)
-    pyexec(b, "ws.wm.release_cache()")
+    # every unheld cache dropped by one take under the ledger's chaos lever
+    pyexec(b, "import moy_mem\n"
+              "moy_mem.chaos(moy_mem.CHAOS_DROP)\n"
+              "moy_mem.free(moy_mem.buf(64))\n"
+              "moy_mem.chaos(moy_mem.CHAOS_OFF)")
     bench.start(); pyexec(b, "ws.defer(ws.home.open_desk)"); b.drain(4.0)
-    bench.stop("X, one stamp released")
+    bench.stop("X, the stamps dropped")
     # A live wallpaper behind the parked desk: the home's own backdrop is the
     # only one that may animate.
     live = pyval(b, "[ws.look.wp_id_for(c) for c in ws.look.wallpaper_carts()]") or []

@@ -2347,6 +2347,6 @@ from ui_scroll import drag_steps, PaintRing, ScrollRegion, DragTap
 from ui_cover import initial_block, initial_cover, initial_parts
 from ui_host import (AppHost, wash_page, NO_WASH, HOLD_PUT, HOLD_LAST, HOLD_DRAW,
                      HOLD_LEFT, Hold, text_at, text_aim, text_reveal, text_cover,
-                     held_layer, release_held)
+                     held_layer)
 
 _load_metrics()

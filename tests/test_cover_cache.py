@@ -47,10 +47,22 @@ def _on_the_night_fixture(monkeypatch):
     boot_on_fixture(monkeypatch)
 
 
+class _TrackedBuf(bytearray):
+    """A tracked buffer: a moy_mem.Buf's bytes, `live` and holds."""
+    live = True
+
+    def hold(self):
+        return self
+
+    def unhold(self):
+        pass
+
+
 class _Tracker:
     """Single-owner off-heap storage, plus a free-time job census."""
 
-    Buf = memoryview
+    Buf = _TrackedBuf
+    COVER = 8
 
     def __init__(self):
         self.live = {}
@@ -59,9 +71,15 @@ class _Tracker:
         self.covers = None      # set once the console exists
 
     def buf(self, n):
-        v = memoryview(bytearray(n))
+        v = _TrackedBuf(n)
         self.live[id(v)] = v
         return v
+
+    def cache(self, n, order):
+        return self.buf(n)
+
+    def epoch(self):
+        return 0
 
     def take(self, payload):
         v = self.buf(len(payload))

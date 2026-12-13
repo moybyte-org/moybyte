@@ -173,8 +173,12 @@ static void *ledger_resize(void *p, size_t n) {
 #endif
 }
 
+static bool paged(const void *p) {
+    return moy_pages_owns != NULL && moy_pages_owns(p);
+}
+
 static const moy_mem_ops_t LEDGER_OPS = { ledger_alloc, ledger_free, psram_free,
-                                          psram_largest, internal, ledger_resize };
+                                          psram_largest, internal, ledger_resize, paged };
 
 const moy_mem_ops_t *moy_mem_platform(uint32_t *entries) {
 #ifdef MOY_HAS_PSRAM

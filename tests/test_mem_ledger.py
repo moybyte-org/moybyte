@@ -5,7 +5,9 @@ runtime/host/moy_play.py's share_use).
 
 What phase 1 counts: rows and their blocks, the caps, the counted-only PROCS,
 the lock discipline, and every refusal's text. Phase 2's: THE HEAP, the gc
-heap's areas as the HEAP row's blocks, held to the reserve."""
+heap's areas as the HEAP row's blocks, held to the reserve. Phase 4's: THE
+CACHES, made only from headroom, dropped in the declared order on the VM's
+task alone, and the chaos lever."""
 
 import pytest
 
@@ -76,7 +78,7 @@ def test_the_rows_live_on_the_heap_and_a_heap_without_room_keeps_the_standing_on
     and a row asked past them is refused by name."""
     try:
         mm.fake(8 * MIB, 512)
-        assert mm.fake_read()[1] == 2                        # the rows and the table
+        assert mm.fake_read()[1] == 3                # the rows, the table and the caches
         r = mm.row(mm.BUFS, "a sheet")
         assert r and mm.end(r) == mm.OK
         mm.fake(1 * KIB, 512)
@@ -230,10 +232,6 @@ def test_a_block_booked_again_at_its_address_replaces_the_old(heap):
     mm.end(b)
 
 
-def test_a_drop_is_counted(heap):
-    d, n = mm.stats()[10], mm.stats()[11]
-    mm.dropped(4096)
-    assert mm.stats()[10] == d + 1 and mm.stats()[11] == n + 4096
 
 
 def test_the_glass_books_its_buffers_by_use():
@@ -439,3 +437,200 @@ def test_the_vms_end_gives_back_every_buffer_it_left(heap):
     gc.collect()
     assert mm.fake_read()[0] == used - sum(10240 + 64 * i for i in range(20))
     mm.give(other)
+
+
+# -- THE CACHES (moy_mem.h) -----------------------------------------------------
+
+STEP = 512 * KIB                      # an S3's growth step (MOYBYTE_GC_GROW_MAX)
+CACHES, CACHE_BYTES, DROPS, DROP_BYTES, CACHE_REFUSED = 14, 15, 10, 11, 9
+
+
+@pytest.fixture
+def s3_line(heap):
+    """The fake 8 MiB PSRAM with an S3's reserve and growth step; the chaos
+    lever off and the caller the VM's task again afterwards."""
+    mm.heap_reserve(KEEP, LENT, STEP)
+    yield
+    mm.chaos(mm.CHAOS_OFF)
+    mm.elsewhere(False)
+    mm.seen_drops()
+
+
+def _down_to(free):
+    """PSRAM taken down to `free` bytes in one KERNEL block."""
+    return _fill(8 * MIB - mm.fake_read()[0] - free)
+
+
+def test_a_cache_is_made_only_from_headroom(s3_line):
+    """Rule 3: free less the cache stays at the reserve plus a step."""
+    filler = _down_to(KEEP + STEP + 300 * KIB)
+    ok = mm.cache_raw(mm.STAMP, 200 * KIB)
+    assert ok and mm.cached(ok)
+    refused = mm.stats()[CACHE_REFUSED]
+    assert not mm.cache_raw(mm.STAMP, 200 * KIB), "the second would sit inside the line"
+    assert mm.stats()[CACHE_REFUSED] == refused + 1
+    why = mm.why()
+    assert "stamp cache" in why and "refused" in why and "draws without it" in why
+    mm.give(ok)
+    mm.give(filler)
+    assert not mm.cached(ok)
+
+
+def test_near_the_line_a_cache_leaves_the_largest_block_a_step(s3_line):
+    filler = _down_to(KEEP + 3 * STEP)
+    mm.fake_largest(STEP + 64 * KIB)
+    assert not mm.cache_raw(mm.STAMP, 128 * KIB)
+    assert "largest block" in mm.why()
+    mm.fake_largest(0)
+    p = mm.cache_raw(mm.STAMP, 128 * KIB)
+    assert p
+    mm.give(p)
+    mm.give(filler)
+
+
+def test_a_required_take_drops_caches_in_order_oldest_first_no_further_than_needed(s3_line):
+    a = mm.cache_raw(mm.RETAINED, 600 * KIB)
+    b = mm.cache_raw(mm.STAMP, 600 * KIB)
+    c = mm.cache_raw(mm.STAMP, 600 * KIB)
+    d = mm.cache_raw(mm.POOL, 100 * KIB)
+    filler = _down_to(400 * KIB)
+    epoch = mm.epoch()
+    drops = mm.stats()[DROPS]
+    p = mm.take(mm.kind_row(mm.BUFS), 1000 * KIB)
+    assert p, mm.why()
+    assert not mm.cached(d) and not mm.cached(b), "the pool, then the oldest stamp"
+    assert mm.cached(c) and mm.cached(a), "no further than the take needed"
+    assert mm.stats()[DROPS] == drops + 2 and mm.epoch() != epoch
+    for q in (p, a, c, filler):
+        mm.give(q)
+
+
+def test_a_held_cache_is_never_dropped(s3_line):
+    a = mm.cache_raw(mm.POOL, 600 * KIB)
+    b = mm.cache_raw(mm.BACKDROP, 600 * KIB)
+    mm.hold(a)
+    filler = _down_to(300 * KIB)
+    p = mm.take(mm.kind_row(mm.BUFS), 800 * KIB)
+    assert p and mm.cached(a) and not mm.cached(b)
+    mm.unhold(a)
+    q = mm.take(mm.kind_row(mm.BUFS), 600 * KIB)
+    assert q and not mm.cached(a), "unheld, it is the next drop"
+    for r in (p, q, filler):
+        mm.give(r)
+
+
+def test_the_drops_stop_when_the_caches_left_cannot_help(s3_line):
+    a = mm.cache_raw(mm.STAMP, 100 * KIB)
+    filler = _down_to(100 * KIB)
+    drops = mm.stats()[DROPS]
+    assert not mm.take(mm.kind_row(mm.BUFS), 1 * MIB)
+    assert mm.cached(a) and mm.stats()[DROPS] == drops, "100 KiB of caches cannot make 1 MiB"
+    mm.give(a)
+    mm.give(filler)
+
+
+def test_scattered_pages_are_not_dropped_for_a_contiguous_take(s3_line):
+    mm.fake_pages(256 * KIB)
+    a = mm.cache_raw(mm.STAMP, 512 * KIB, 0x02 | 0x80)
+    assert a
+    mm.fake_largest(64 * KIB)
+    drops = mm.stats()[DROPS]
+    assert not mm.take(mm.kind_row(mm.BUFS), 128 * KIB)
+    assert mm.cached(a) and mm.stats()[DROPS] == drops
+    mm.fake_largest(0)
+    mm.give(a)
+
+
+def test_a_take_on_another_task_drops_nothing(s3_line):
+    a = mm.cache_raw(mm.STAMP, 600 * KIB)
+    filler = _down_to(300 * KIB)
+    mm.elsewhere(True)
+    assert not mm.take(mm.kind_row(mm.BUFS), 800 * KIB)
+    assert mm.cached(a)
+    mm.elsewhere(False)
+    p = mm.take(mm.kind_row(mm.BUFS), 800 * KIB)
+    assert p and not mm.cached(a)
+    mm.give(p)
+    mm.give(filler)
+
+
+def test_no_drop_runs_under_the_lock(s3_line):
+    a = mm.cache_raw(mm.STAMP, 600 * KIB)
+    filler = _down_to(300 * KIB)
+    locked = mm.fake_read()[3]
+    p = mm.take(mm.kind_row(mm.BUFS), 800 * KIB)
+    assert p and not mm.cached(a) and mm.seen_drops() == [0]
+    assert mm.fake_read()[3] == locked, "the drop and the free ran after the lock"
+    mm.give(p)
+    mm.give(filler)
+
+
+def test_a_growth_drops_caches_to_keep_the_reserve(s3_line):
+    a = mm.cache_raw(mm.BAKE, 1 * MIB)
+    filler = _down_to(KEEP + 200 * KIB)
+    area, got = mm.heap_grow(400 * KIB, STEP)
+    assert area and got >= 400 * KIB and not mm.cached(a)
+    assert mm.fake_read()[0] + KEEP <= 8 * MIB
+    mm.give(area)
+    mm.give(filler)
+
+
+def test_a_cache_made_where_it_stands_and_made_required_again(s3_line):
+    r = mm.row(mm.GLASS, "a window")
+    p = mm.take(r, 64 * KIB)
+    assert mm.cache_of(p, mm.STAMP) == mm.OK
+    assert mm.row_bytes(r) == 0 and mm.held(mm.CACHE) == 64 * KIB
+    assert mm.uncache(p, r) == mm.OK
+    assert mm.row_bytes(r) == 64 * KIB and not mm.cached(p)
+    assert mm.uncache(p, r) == mm.STALE, "a block that is no cache"
+    mm.give(p)
+    mm.end(r)
+
+
+def test_the_chaos_lever_drops_every_unheld_cache_or_refuses_every_one(s3_line):
+    a = mm.cache_raw(mm.COVER, 64 * KIB)
+    b = mm.cache_raw(mm.COVER, 64 * KIB)
+    mm.hold(b)
+    mm.chaos(mm.CHAOS_DROP)
+    p = mm.take(mm.kind_row(mm.BUFS), 4 * KIB)
+    assert not mm.cached(a) and mm.cached(b), "every unheld cache, at a take that fits"
+    mm.chaos(mm.CHAOS_REFUSE)
+    assert not mm.cache_raw(mm.COVER, 4 * KIB)
+    assert "chaos" in mm.why()
+    mm.chaos(mm.CHAOS_OFF)
+    mm.unhold(b)
+    for q in (p, b):
+        mm.give(q)
+
+
+def test_a_cache_buffer_is_live_until_dropped_and_then_reads_empty(s3_line):
+    c = mm.cache(100 * KIB, mm.COVER)
+    assert c.live and len(c) == 100 * KIB
+    c[0] = 7
+    filler = _down_to(200 * KIB)
+    with c.hold():
+        p = mm.take(mm.kind_row(mm.BUFS), 250 * KIB)
+        assert not p and c.live, "held: the take is refused, never the cache"
+    p = mm.take(mm.kind_row(mm.BUFS), 250 * KIB)
+    assert p and not c.live and len(c) == 0
+    mm.free(c)                                  # a dropped cache: nothing to give
+    mm.give(p)
+    mm.give(filler)
+    mm.chaos(mm.CHAOS_REFUSE)
+    refused = mm.cache(64, mm.COVER)
+    assert not refused.live and len(refused) == 0
+
+
+def test_a_dropped_glass_cache_points_its_canvas_nowhere_and_releases_its_view(s3_line):
+    from runtime import glass_binding as g
+    b = g.cache(64 * KIB, mm.SNAPSHOT)
+    assert b.live and b.nbytes == 64 * KIB
+    view = b.view
+    mm.chaos(mm.CHAOS_DROP)
+    keep = g.buf(64, g.ROLE_SCRATCH)            # a take: every unheld cache drops
+    assert not b.live
+    with pytest.raises(ValueError):
+        view[0]
+    keep.release()
+    mm.chaos(mm.CHAOS_REFUSE)
+    assert not g.cache(64, mm.SNAPSHOT).live

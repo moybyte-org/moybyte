@@ -35,7 +35,6 @@ VERDICTS = {
 }
 
 HANDLERS = {
-    "device/desktop_spine.py": 1,
     "device/moy_webhost.py": 1,
     "device/moycore_glue.py": 1,
     "device/zero_host.py": 1,
@@ -51,14 +50,9 @@ HANDLERS = {
     "runtime/editors/text_modes.py": 1,
     "runtime/run/audio_session.py": 2,
     "runtime/run/player_diag.py": 1,
-    "runtime/shell/console.py": 1,
     "runtime/shell/console_saves.py": 1,
     "runtime/shell/cover_cache.py": 2,
-    "runtime/shell/screens.py": 1,
-    "runtime/system/wallpaper.py": 1,
-    "runtime/wm/wm_overlays.py": 3,
-    "runtime/wm/wm_paint.py": 1,
-    "runtime/wm/wm_windowed.py": 4,
+    "runtime/wm/wm_windowed.py": 3,
 }
 
 ALLOCATOR = ("moy_kernel/moy_kmem.c", "moy_kernel/moy_mem.c", "moy_pages/")

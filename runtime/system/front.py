@@ -87,20 +87,14 @@ class Front:
         _notes().request(pid, summary, then)
         return wait
 
-    def run_due(self, run=None):
-        """What processes asked since the last frame, in the order asked,
-        each through `run(then)` where given (the console's `with_room`: an
-        open short of heap gets its caches back and runs again, where the
-        frame's own release would lose it). A request one of these makes
-        waits for the next frame."""
+    def run_due(self):
+        """What processes asked since the last frame, in the order asked. A
+        request one of these makes waits for the next frame."""
         due = self.due
         if due:
             self.due = []
             for then in due:
-                if run is None:
-                    then()
-                else:
-                    run(then)
+                then()
 
     def come(self, pid):
         """Process `pid`'s run comes to the front: True where it is there."""
