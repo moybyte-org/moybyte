@@ -1007,7 +1007,7 @@ def test_a_compiled_run_reserves_its_footprint_meets_it_and_gives_it_back(tmp_pa
     assert ws.run.player.notice is None and ws.run.player.cart_error is None
     total, block = real.footprint(ws.cart)
     assert asked == [(total, block, False), (0, 0, True)], "reserved, then met"
-    assert moy_mem.heap_lent() and moy_mem.stats()[17] == 0
+    assert moy_mem.stats()[17:19] == (0, 1), "nothing left to take, the row reserving"
     ws.spine.exit_to_caller()
     assert not moy_mem.heap_lent(), "the run's end gives it back"
     for runtime in (_Runtime(real, memory=(1, 1)),

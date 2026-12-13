@@ -443,7 +443,7 @@ def test_the_vms_end_gives_back_every_buffer_it_left(heap):
 
 STEP = 512 * KIB                      # an S3's growth step (MOYBYTE_GC_GROW_MAX)
 CACHES, CACHE_BYTES, DROPS, DROP_BYTES, CACHE_REFUSED = 14, 15, 10, 11, 9
-REFUSED, POSTS, RESERVED = 7, 16, 17
+REFUSED, POSTS, RESERVED, RUNS = 7, 16, 17, 18
 
 
 @pytest.fixture
@@ -672,7 +672,7 @@ def test_a_runs_need_drops_caches_until_it_fits_and_holds_its_room(s3_line):
     need = 5 * MIB + 200 * KIB
     assert mm.need(need, 1 * MIB), mm.why()
     assert not mm.cached(a), "the stamp went to make the need's room"
-    assert mm.heap_lent() and mm.stats()[RESERVED] == need
+    assert mm.heap_lent() and mm.stats()[RESERVED] == need and mm.stats()[RUNS] == 1
     free = 8 * MIB - mm.fake_read()[0]
     assert mm.heap_room() == max(0, free - LENT - need)
     assert mm.heap_grow(64 * KIB, STEP) == (None, 0), "the heap never grows into it"
@@ -686,6 +686,7 @@ def test_a_runs_need_drops_caches_until_it_fits_and_holds_its_room(s3_line):
     assert mm.heap_room() == free - LENT
     mm.need_end()
     assert not mm.heap_lent() and mm.heap_room() == max(0, free - KEEP)
+    assert mm.stats()[RUNS] == 0
     mm.give(load)
     mm.give(filler)
 

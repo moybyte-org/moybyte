@@ -279,7 +279,7 @@ The kernel's face (`native/moy_kernel/face.json`) gains `moy_mem`:
 - `moy_mem.need(total, block)`: the run in front reserves its need on the
   PROCS row (4.2), false with the reason in `moy_mem.why()`; `need(0, 0)`
   once its load is answered, `moy_mem.need_end()` at its end.
-- `moy_mem.stats()` (its `posts` and `reserved` among them),
+- `moy_mem.stats()` (its `posts`, `reserved` and `runs` among them),
   `moy_mem.chaos(mode)` (7).
 
 ### 4.4 Classes and the drop order

@@ -69,6 +69,7 @@ class moy_mem_stats_t(_c.Structure):
         ("cache_bytes", _c.c_uint32),
         ("posts", _c.c_uint32),
         ("reserved", _c.c_uint32),
+        ("runs", _c.c_uint32),
     ]
 
 
@@ -93,7 +94,7 @@ def stats():
     return (out.psram_free, out.psram_largest, out.table_cap, out.table_used, out.table_high,
             out.rows, out.rows_high, out.refused, out.over, out.cache_refused, out.drops,
             out.drop_bytes, out.strays, out.stale, out.caches, out.cache_bytes, out.posts,
-            out.reserved)
+            out.reserved, out.runs)
 
 
 def epoch():
