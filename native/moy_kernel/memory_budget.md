@@ -105,7 +105,7 @@ outside any ledger: section 3.)
 | `tdeck`, `guition_s3`, `cores3` | 8 MB shared by the heap and the C side; the VM stop exists | the whole design |
 | `p4`, `guition_p4`, `elecrow_p4` | 32 MB; no VM stop | the whole design; no desk reserve (section 4.2), so a growth's room is what PSRAM has until a run reserves |
 | `xiao_zero` | 8 MB; headless, no shares line, no WM | rows counted, no caches, no reserve rule |
-| `c3_zero` | none: one internal heap | an ABSENCE: no table (`moy_kmem.h`), no caches; a take and a give pass to the heap uncounted. Its mechanism stays `zero_host.LASTING` and `tests/test_zero_heap.py`; an ESP-IDF block that splits its heap is no ledger's |
+| `c3_zero` | none: one internal heap | an ABSENCE: no table (`moy_kmem.h`), no caches, no rows but the standing ones (static, never a heap block); a take and a give pass to the heap uncounted. Its mechanism stays `zero_host.LASTING` and `tests/test_zero_heap.py`; an ESP-IDF block that splits its heap is no ledger's |
 | host, browser | none | the same C over fake heap ops; a test stands in for a board's line and its heap, as `moy_share_use` and `tests/test_moy_pages.py` do |
 
 ## 4. The ledger

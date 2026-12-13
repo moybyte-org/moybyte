@@ -15,7 +15,8 @@
 // that made it. moy_kalloc books every PSRAM block of MOY_MEM_ROW_MIN or more
 // to the KERNEL row and every internal one to no row (the `sram` census's
 // sites, moy_kmem.h); a take books its block whatever its size. A board
-// without PSRAM keeps no table: its rows are counters.
+// without PSRAM keeps no table: its rows are counters, the standing ones
+// alone (a row asked there is refused), static, no heap block.
 //
 // THE CAPS are THE SHARES' lines (native/moy_play/moy_play.h): a take or a
 // charge of MEDIA, RINGS, ELF or LANES past its kind's cap on the line in use

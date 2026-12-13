@@ -85,7 +85,9 @@ static const char *const KIND_NAMES[MOY_MEM_KINDS] = {
 };
 
 // The rows live beside the block table, off internal SRAM where the board
-// has PSRAM; if that block cannot be had, the standing rows alone.
+// has PSRAM; a board with no table (moy_kmem.h: no PSRAM), where nothing is
+// booked to a row, keeps the standing rows alone and gives its one heap no
+// block for them, as does one whose block cannot be had.
 #define STANDING (1u + MOY_MEM_KINDS)
 
 static struct {
@@ -129,7 +131,8 @@ static void make(const moy_mem_ops_t *ops, uint32_t entries) {
     lock();
     unlock();
     M.ops = ops;
-    M.rows = ops->alloc(MOY_MEM_ROWS * sizeof(row_t), 0u, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    M.rows = entries > 0u
+        ? ops->alloc(MOY_MEM_ROWS * sizeof(row_t), 0u, MOY_KMEM_PSRAM | MOY_KMEM_ZERO) : NULL;
     if (M.rows != NULL) {
         memset(M.rows, 0, MOY_MEM_ROWS * sizeof(row_t));
         M.nrows = MOY_MEM_ROWS;

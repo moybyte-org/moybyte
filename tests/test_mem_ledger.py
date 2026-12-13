@@ -91,6 +91,20 @@ def test_the_rows_live_on_the_heap_and_a_heap_without_room_keeps_the_standing_on
         mm.fake(0)
 
 
+def test_a_board_with_no_table_gives_its_heap_no_block_for_rows():
+    """The C3's ledger (no PSRAM, no table: moy_kmem.h) keeps the standing
+    rows alone, static: its one heap gives the ledger no block, so making it
+    at boot costs the board's internal SRAM nothing."""
+    try:
+        mm.fake(8 * MIB, 0)
+        assert mm.stats()[3] == 0
+        assert mm.fake_read()[:2] == (0, 0)
+        assert all(mm.kind_row(k) for k in range(mm.KINDS))
+        assert mm.row(mm.BUFS, "a sheet") == 0
+    finally:
+        mm.fake(0)
+
+
 def test_the_table_keeps_its_high_water_and_refuses_past_its_room(heap):
     r = mm.row(mm.BUFS, "many")
     got = []
