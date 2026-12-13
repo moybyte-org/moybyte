@@ -96,20 +96,22 @@ def test_the_shell_registers_exactly_the_declared_apps(tmp_path):
 # -- structural: the hand-written lists cannot grow back --------------------
 
 def test_console_has_no_per_app_registration_line():
-    """`register_app` may appear exactly twice in the Workstation's spine half
-    (runtime/shell/console_spine.py, where the declaration loop lives): its own
-    definition and the ONE call inside that loop, over the declared apps and
-    the shell's own two (`_declared_apps`)."""
-    src = _read("runtime/shell/console_spine.py")
-    tree = ast.parse(src)
-    calls = [n for n in ast.walk(tree)
-             if isinstance(n, ast.Call)
-             and isinstance(n.func, ast.Attribute)
-             and n.func.attr == "register_app"]
-    assert len(calls) == 1, (
-        "console_spine.py makes %d register_app calls; the declaration loop should "
-        "make exactly one. Apps are declared in their manifest, not here." % len(calls))
-    defs = [n for n in ast.walk(tree)
+    """`register_app` is defined once, in the Workstation's spine half
+    (runtime/shell/console_spine.py), and called once in the console: by
+    `_shell_app` in runtime/shell/console.py, for the shell's own two (the
+    task manager and Settings) at their first build. Every other app is
+    declared in its manifest and joins in the spine's declaration loop."""
+    def calls(rel):
+        return [n for n in ast.walk(ast.parse(_read(rel)))
+                if isinstance(n, ast.Call)
+                and isinstance(n.func, ast.Attribute)
+                and n.func.attr == "register_app"]
+    spine, console = calls("runtime/shell/console_spine.py"), calls("runtime/shell/console.py")
+    assert not spine and len(console) == 1, (
+        "console_spine.py makes %d register_app calls and console.py %d; the shell's "
+        "own two register through console.py's _shell_app, every other app is declared "
+        "in its manifest, not here." % (len(spine), len(console)))
+    defs = [n for n in ast.walk(ast.parse(_read("runtime/shell/console_spine.py")))
             if isinstance(n, ast.FunctionDef) and n.name == "register_app"]
     assert len(defs) == 1
 

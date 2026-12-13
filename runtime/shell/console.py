@@ -134,16 +134,20 @@ def _build_code_layer(ws):
     return _lazy_module("code_layer").CodeLayer(ws, NAMES)
 
 
-def _build_tasks_layer(ws):
-    layer = _lazy_module("tasks_ui").TasksLayer(ws)
+def _shell_app(ws, layer):
+    """The shell's own app `layer` (the task manager, Settings), registered
+    as no cart's at its first build: the one register_app call the console
+    makes (every other app is declared in its manifest)."""
     ws.spine.register_app(layer, cart=False)
     return layer
+
+
+def _build_tasks_layer(ws):
+    return _shell_app(ws, _lazy_module("tasks_ui").TasksLayer(ws))
 
 
 def _build_settings_layer(ws):
-    layer = _lazy_module("settings_layer").SettingsLayer(ws, _ui_draw.AppHost)
-    ws.spine.register_app(layer, cart=False)
-    return layer
+    return _shell_app(ws, _lazy_module("settings_layer").SettingsLayer(ws, _ui_draw.AppHost))
 
 
 def _build_theme_config_layer(ws):
