@@ -129,7 +129,8 @@ def build(verbose=False, ui_dir=None, cache=None):
     test's own, which the console never loads."""
     if ui_dir is None:
         return host_native.build(verbose)
-    return native_build.build_parts("moy_glass", [_part(ui_dir)], cache or _CACHE,
+    import moy_mem
+    return native_build.build_parts("moy_glass", [_part(ui_dir), moy_mem.PART], cache or _CACHE,
                                     cflags=native_build.BASE_CFLAGS + ["-DMOY_PIXEL_RGB565=1"],
                                     verbose=verbose)
 

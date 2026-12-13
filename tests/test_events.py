@@ -273,7 +273,9 @@ def test_ring_sources_are_counted_and_a_closed_one_is_taken_again():
 
 
 def test_a_task_ring_source_takes_from_the_rings_row_and_an_isr_ring_is_internal():
+    import gc
     from runtime import moy_play as mp
+    gc.collect()                        # rings other tests left as garbage
     assert mp.share_use("tdeck")
     try:
         t = mi.InputTable()
@@ -295,26 +297,26 @@ def test_a_task_ring_source_takes_from_the_rings_row_and_an_isr_ring_is_internal
         mp.share_use(None)
 
 
-def test_a_table_dropped_before_the_line_switch_gives_nothing_back_after_it():
-    """share_use clears the rows: a ring opened before it and freed after it
-    gave back bytes the row never held, and a later measurement read its own
-    take as gone (CI, 2026-11-06: `(0 - 544) == 1056` above)."""
+def test_a_ring_opened_before_the_line_switch_gives_back_what_it_took_after_it():
+    """The ledger's rows outlive share_use: a table and its ring opened before
+    it and freed after it give back exactly the bytes they booked."""
     import gc
     from runtime import moy_play as mp
+    gc.collect()
+    before = mp.share_held(mp.SHARE_RINGS)
     old = mi.InputTable()
     old.ring_source("uart0", mi.PROV_FIFO, 64)
+    took = mp.share_held(mp.SHARE_RINGS) - before
+    assert took >= 64 * 16
     old.cycle = old                     # garbage only the collector frees
     del old
     was = gc.isenabled()
     gc.disable()
     try:
         assert mp.share_use("tdeck")
-        t = mi.InputTable()
-        f = t.ring_source("uart1", mi.PROV_FIFO, 64)
-        held = mp.share_held(mp.SHARE_RINGS)
+        assert mp.share_held(mp.SHARE_RINGS) == before + took
         gc.collect()
-        assert mp.share_held(mp.SHARE_RINGS) == held
-        f.close()
+        assert mp.share_held(mp.SHARE_RINGS) == before
     finally:
         mp.share_use(None)
         if was:
