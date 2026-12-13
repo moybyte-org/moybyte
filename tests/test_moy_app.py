@@ -65,7 +65,7 @@ class _Servers:
 
 def run(sp, ap, say, mi, root):
     saved = []
-    rows = sp.Settings(saved.append)
+    rows = sp.Settings(lambda text: saved.append(str(text, "utf-8")))
     app = ap.App(rows)
     g = app.grant("calc", ("damage", "prefs", "clipboard"), ns="calc")
     say("grant", g, app.count(), app.grant("calc", ("prefs",)) == g, app.count())

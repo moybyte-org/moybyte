@@ -53,6 +53,8 @@ HOST_ONLY = ("test_the_settings_file_on_the_card_is_byte_identical",
 # The settings file's reader and writer are C's alone: the twin has neither.
 VM_NATIVE_ONLY = ("test_the_file_is_the_bytes_json_dumps_writes",
                   "test_the_settings_file_is_its_rows_sorted_one_a_line",
+                  "test_a_file_view_is_the_file_in_the_c_sides_memory",
+                  "test_a_write_takes_no_run_of_the_files_length_from_the_python_heap",
                   "test_the_settings_files_reader_passes_over_what_it_cannot_read",
                   "test_the_settings_file_keeps_only_keys_and_lines_it_can_read_back")
 

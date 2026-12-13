@@ -61,6 +61,9 @@ class _AngryStore:
     def save_system(self, settings, root):
         raise OSError("card gone")
 
+    def save_system_file(self, text, root):
+        raise OSError("card gone")
+
 
 # ---------------------------------------------------------------------------
 # 1. the store identity

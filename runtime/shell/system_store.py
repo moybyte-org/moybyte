@@ -148,7 +148,7 @@ class SystemStore:
         # nothing rebinds either name again -- `load()` replaces its rows.
         self.rows = _rows(self._write)
         self.safe = safe_mode()
-        self._landed = None           # the text save_steps just put down
+        self._landed = None           # the rows' gen save_steps just put down
 
     # -- system/settings ---------------------------------------------------------
 
@@ -178,16 +178,21 @@ class SystemStore:
         return self.rows
 
     def _write(self, text):
-        """The rows' save hook: `text` is the file, written when a writable
-        store is wired. False when the write failed, so the rows stay dirty and
-        the next write carries it; True when it landed or when this build has
-        nowhere to put one (`can_manage` is False where the carts are baked
-        into the image: that is not a failure to retry)."""
-        if self.safe or not self.store.writable() or text == self._landed:
+        """The rows' save hook (`text`, their dump, is not read): the rows'
+        file written when a writable store is wired, from the C side's copy
+        of it (`Settings.file_view`), so a write takes no free run of the
+        file's length from the Python heap. False when the write failed, so
+        the rows stay dirty and the next write carries it; True when it
+        landed or when this build has nowhere to put one (`can_manage` is
+        False where the carts are baked into the image: that is not a failure
+        to retry)."""
+        rows = self.rows
+        if self.safe or not self.store.writable() or rows.gen() == self._landed:
             return True
         ws = self.ws
+        body = rows.file_view()
         try:
-            self.store.call(lambda: ws.carts_store.save_system(text, ws.carts_root))
+            self.store.call(lambda: ws.carts_store.save_system_file(body, ws.carts_root))
         except Exception as exc:  # noqa: BLE001 -- a failed write just isn't remembered
             print("Moybyte system save failed:", _err_text(exc))
             return False
@@ -212,7 +217,7 @@ class SystemStore:
             yield
             if rows.gen() == gen:
                 self.store.call(lambda: next(steps, None))
-                self._landed = text
+                self._landed = gen
         except Exception as exc:  # noqa: BLE001 -- flush below writes it whole
             print("Moybyte system save failed:", _err_text(exc))
         try:

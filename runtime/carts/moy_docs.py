@@ -1,7 +1,8 @@
 # Map (grep -n a name to jump there):
 #   _load_store_json        a system JSON store's value, healed from its backup
 #   -- known WiFi networks  load_wifi, save_wifi, remember_wifi, forget_wifi
-#   -- system settings      parse_settings, settings_text, load_system, save_system(_steps)
+#   -- system settings      parse_settings, settings_text, load_system, save_system(_steps),
+#                           save_system_file
 """The console's own documents beside the carts folder: the known WiFi
 networks, a JSON file read back through `_load_store_json`, and the settings, the plain-text `system/settings`; each
 written atomically and read back through a reader that heals a truncated
@@ -217,9 +218,16 @@ def load_system(root=CARTS_DIR):
 
 def save_system(settings, root=CARTS_DIR):
     """Persist the settings, atomically. Ensures `system/` exists."""
+    save_system_file(settings_text(settings), root)
+
+
+def save_system_file(text, root=CARTS_DIR):
+    """Persist the settings file's own text, atomically: a str, or a buffer
+    as a save hook gets it from its rows (`Settings.file_view`, which never
+    copies the file into the Python heap). Ensures `system/` exists."""
     ensure_dirs(root)
     _mkdir(_sibling_path(root, SYSTEM_DIR))
-    _write_atomic(system_store_path(root), settings_text(settings))
+    _write_atomic(system_store_path(root), text)
 
 
 def mark_setup(root=CARTS_DIR):

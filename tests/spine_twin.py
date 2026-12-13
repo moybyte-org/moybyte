@@ -510,11 +510,11 @@ class Settings:
 
     def flush(self):
         """Write the rows when the store is dirty: True when it is clean
-        afterwards. `save` is called with `dump()`; a False answer is a write
-        that failed."""
+        afterwards. `save` is called with `dump()` as a read-only memoryview;
+        a False answer is a write that failed."""
         if not self._dirty:
             return True
-        if self._save is None or self._save(self.dump()) is False:
+        if self._save is None or self._save(memoryview(self.dump().encode())) is False:
             return False
         self._dirty = 0
         return True

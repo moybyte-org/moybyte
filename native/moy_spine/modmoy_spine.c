@@ -12,7 +12,9 @@
 // Every table, record and row the components keep is allocated by spine_alloc:
 // PSRAM on a board (native/moy_kernel/moy_kernel.h: kernel data is
 // MALLOC_CAP_SPIRAM unless it is latency-bound), malloc elsewhere. What a
-// component hands Python is a small int, a str or a list of them; a kind is an
+// component hands Python is a small int, a str or a list of them, but for the
+// settings file's whole text, which crosses as a read-only memoryview over C
+// memory (the save hook's dump, Settings.file_view); a kind is an
 // interned str (a qstr, made once per kind), so top(), has() and index() on the
 // frame path allocate nothing. An object a constructor made frees its C state in
 // __del__, so the collector reclaims what the Python twin's garbage would. The
@@ -28,6 +30,8 @@
 #include <string.h>
 
 #include "py/mperrno.h"
+#include "py/binary.h"
+#include "py/objarray.h"
 #include "py/objexcept.h"
 #include "py/objlist.h"
 #include "py/objstr.h"
@@ -790,15 +794,35 @@ typedef struct {
     moy_settings_t *s;
     mp_obj_t save;          // the hook that writes the file, or None
     bool own;               // false: a view of the kernel's rows
+    char *file;             // file_view()'s text, spine_alloc's, or NULL
+    size_t file_cap;
+    mp_obj_t file_view;     // the view over it, emptied when it is replaced
 } settings_obj_t;
 
 static moy_settings_t *settings_of(mp_obj_t self) {
     return ((settings_obj_t *)MP_OBJ_TO_PTR(self))->s;
 }
 
+// A read-only memoryview over `n` bytes of C memory, and its end: an emptied
+// view reads as b"", so one kept past the memory it named reads nothing.
+static mp_obj_t c_view(const char *p, size_t n) {
+    return mp_obj_new_memoryview(BYTEARRAY_TYPECODE, n, (void *)p);
+}
+
+static void c_view_end(mp_obj_t view) {
+    if (view != MP_OBJ_NULL) {
+        ((mp_obj_array_t *)MP_OBJ_TO_PTR(view))->len = 0;
+    }
+}
+
 // The rows' saver (moy_settings_saver): the object's hook, called with the
-// dump. What the hook raises is held and raised by settings_raise() once the
-// C flush has returned, so the flush frees what it took on every path.
+// dump as a read-only memoryview over the flush's own copy, which is emptied
+// when the hook returns. The text never enters the Python heap: a write is
+// the whole file, and a copy of it there needs one free run of the file's
+// length, which a heap that cannot grow (a run holding PSRAM down to the
+// split reserve) may not have. What the hook raises is held and raised by
+// settings_raise() once the C flush has returned, so the flush frees what it
+// took on every path.
 MP_REGISTER_ROOT_POINTER(mp_obj_t moy_spine_save_exc);
 
 static int settings_saver(void *ctx, const char *text, size_t n) {
@@ -806,13 +830,16 @@ static int settings_saver(void *ctx, const char *text, size_t n) {
     if (o->save == mp_const_none) {
         return 0;
     }
+    mp_obj_t view = MP_OBJ_NULL;
     nlr_buf_t nlr;
     if (nlr_push(&nlr) == 0) {
-        mp_obj_t r = mp_call_function_1(
-            o->save, mp_obj_new_str_copy(&mp_type_str, (const byte *)text, n));
+        view = c_view(text, n);
+        mp_obj_t r = mp_call_function_1(o->save, view);
         nlr_pop();
+        c_view_end(view);
         return r != mp_const_false;
     }
+    c_view_end(view);
     MP_STATE_VM(moy_spine_save_exc) = MP_OBJ_FROM_PTR(nlr.ret_val);
     return 0;
 }
@@ -844,6 +871,9 @@ static mp_obj_t settings_make_new(const mp_obj_type_t *type, size_t n_args,
     settings_obj_t *o = mp_obj_malloc_with_finaliser(settings_obj_t, type);
     o->save = args[ARG_save].u_obj;
     o->own = true;
+    o->file = NULL;
+    o->file_cap = 0;
+    o->file_view = MP_OBJ_NULL;
     o->s = moy_settings_new(&spine_mem);
     if (o->s == NULL) {
         no_memory();
@@ -1044,6 +1074,39 @@ static mp_obj_t settings_file(mp_obj_t self) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(settings_file_obj, settings_file);
 
+// file_view() -> file()'s text as a read-only memoryview over this object's
+// own C buffer (spine_alloc's: PSRAM on a board), never the Python heap: what
+// a save hook writes, so a write needs no free run of the file's length in a
+// heap that may have none. The view holds until this object's next
+// file_view(), which empties it (it then reads as b"").
+static mp_obj_t file_view_locked(void *ctx) {
+    settings_obj_t *o = ctx;
+    size_t n = moy_settings_file(o->s, NULL, 0);
+    if (o->file == NULL || n + 1u > o->file_cap) {
+        char *buf = spine_alloc(n + 1u);
+        if (buf == NULL) {
+            no_memory();
+        }
+        if (o->file != NULL) {
+            spine_release(o->file, o->file_cap);
+        }
+        o->file = buf;
+        o->file_cap = n + 1u;
+    }
+    moy_settings_file(o->s, o->file, n);
+    return mp_obj_new_int_from_uint(n);
+}
+
+static mp_obj_t settings_file_view(mp_obj_t self_in) {
+    settings_obj_t *o = MP_OBJ_TO_PTR(self_in);
+    c_view_end(o->file_view);
+    o->file_view = MP_OBJ_NULL;
+    size_t n = mp_obj_get_int(settings_locked(file_view_locked, o));
+    o->file_view = c_view(o->file, n);
+    return o->file_view;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(settings_file_view_obj, settings_file_view);
+
 // The write hook, when the store is dirty: True when it is clean afterwards.
 static mp_obj_t settings_flush(mp_obj_t self_in) {
     int clean = moy_settings_flush(settings_of(self_in));
@@ -1183,6 +1246,12 @@ static mp_obj_t settings_del(mp_obj_t self_in) {
         moy_settings_saver(self->s, NULL, NULL);
     }
     self->s = NULL;
+    c_view_end(self->file_view);
+    self->file_view = MP_OBJ_NULL;
+    if (self->file != NULL) {
+        spine_release(self->file, self->file_cap);
+        self->file = NULL;
+    }
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(settings_del_obj, settings_del);
@@ -1203,6 +1272,7 @@ static const mp_rom_map_elem_t settings_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_dump), MP_ROM_PTR(&settings_dump_obj) },
     { MP_ROM_QSTR(MP_QSTR_load_file), MP_ROM_PTR(&settings_load_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_file), MP_ROM_PTR(&settings_file_obj) },
+    { MP_ROM_QSTR(MP_QSTR_file_view), MP_ROM_PTR(&settings_file_view_obj) },
     { MP_ROM_QSTR(MP_QSTR___del__), MP_ROM_PTR(&settings_del_obj) },
 };
 static MP_DEFINE_CONST_DICT(settings_locals, settings_locals_table);
@@ -1527,6 +1597,9 @@ static mp_obj_t mod_kernel_settings(mp_obj_t save, mp_obj_t fresh) {
     o->s = k->settings;
     o->save = save;
     o->own = false;
+    o->file = NULL;
+    o->file_cap = 0;
+    o->file_view = MP_OBJ_NULL;
     moy_settings_saver(o->s, settings_saver, o);
     return MP_OBJ_FROM_PTR(o);
 }
