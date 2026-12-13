@@ -4,13 +4,16 @@
 //
 //   stats()            (psram_free, psram_largest, table_cap, table_used,
 //                      table_high, rows, rows_high, refused, over,
-//                      cache_refused, drops, drop_bytes, strays, stale)
+//                      cache_refused, drops, drop_bytes, strays, stale,
+//                      caches, cache_bytes, posts, reserved)
 //   held(kind)         a kind's rows: their blocks and charges, in bytes
 //   why()              the last refusal, with its fix
 //   kind_name(kind)
 //   buf(n), free(buf), bufs(), Buf THE BUFFERS, below
 //   cache(n, order)    a Buf the ledger may drop: THE CACHES, below
 //   epoch(), chaos(mode)
+//   need(total, block) the run in front reserves its need: THE RUNS, below
+//   need_end()
 //   PROCS .. CACHE, KINDS, ROW_MIN, GC_BIG, POOL .. COVER, CHAOS_*
 
 #include <string.h>
@@ -373,8 +376,33 @@ static mp_obj_t mem_bufs(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mem_bufs_obj, mem_bufs);
 
+// THE RUNS (moy_mem.h). need(total, block) -> bool: the run in front (the
+// Player's: a compiled or native cart) reserves the footprint its load takes
+// on the PROCS row, once the drops make room for it; False, with the reason
+// in why(), where they cannot. need(0, 0) once its load is answered: its need
+// is met. need_end() at the run's end.
+static mp_obj_t mem_need(mp_obj_t total_in, mp_obj_t block_in) {
+    mp_int_t total = mp_obj_get_int(total_in);
+    mp_int_t block = mp_obj_get_int(block_in);
+    if (total < 0 || block < 0) {
+        mp_raise_ValueError(MP_ERROR_TEXT("moy_mem.need: sizes of 0 or more: (0, 0) says "
+                                          "the need is met"));
+    }
+    return mp_obj_new_bool(moy_mem_need(moy_mem_kind_row(MOY_MEM_PROCS), (size_t)total,
+                                        (size_t)block) == MOY_MEM_OK);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mem_need_obj, mem_need);
+
+static mp_obj_t mem_need_end(void) {
+    moy_mem_need_end(moy_mem_kind_row(MOY_MEM_PROCS));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mem_need_end_obj, mem_need_end);
+
 static const mp_rom_map_elem_t mem_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_mem) },
+    { MP_ROM_QSTR(MP_QSTR_need), MP_ROM_PTR(&mem_need_obj) },
+    { MP_ROM_QSTR(MP_QSTR_need_end), MP_ROM_PTR(&mem_need_end_obj) },
     { MP_ROM_QSTR(MP_QSTR_buf), MP_ROM_PTR(&mem_buf_obj) },
     { MP_ROM_QSTR(MP_QSTR_free), MP_ROM_PTR(&mem_free_obj) },
     { MP_ROM_QSTR(MP_QSTR_cache), MP_ROM_PTR(&mem_cache_obj) },

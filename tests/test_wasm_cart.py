@@ -987,6 +987,38 @@ def test_a_load_that_still_runs_out_of_memory_gets_the_same_notice(tmp_path):
     assert ws.run.player.cart_error.endswith("refused: bad signature")
 
 
+def test_a_compiled_run_reserves_its_footprint_meets_it_and_gives_it_back(tmp_path,
+                                                                        monkeypatch):
+    """The load's footprint is the run's reservation (native/moy_kernel/moy_mem.h,
+    THE RUNS): asked before the load, met once the load is answered, and
+    gone at the run's end; a refused fit or a failed load leaves none."""
+    _binding_or_skip()
+    import moy_mem
+    ws = host_app.build_workstation(_store(tmp_path, _hello))
+    real = ws.runtimes["wasm"]
+    asked = []
+    need = moy_mem.need
+
+    def watched(total, block):
+        asked.append((total, block, moy_mem.heap_lent()))
+        return need(total, block)
+    monkeypatch.setattr(moy_mem, "need", watched)
+    open_cart(ws, "Hello Wasm")
+    assert ws.run.player.notice is None and ws.run.player.cart_error is None
+    total, block = real.footprint(ws.cart)
+    assert asked == [(total, block, False), (0, 0, True)], "reserved, then met"
+    assert moy_mem.heap_lent() and moy_mem.stats()[17] == 0
+    ws.spine.exit_to_caller()
+    assert not moy_mem.heap_lent(), "the run's end gives it back"
+    for runtime in (_Runtime(real, memory=(1, 1)),
+                    _Runtime(real, start=RuntimeError("refused: bad signature"))):
+        ws.runtimes["wasm"] = runtime
+        open_cart(ws, "Hello Wasm")
+        assert ws.run.player.notice or ws.run.player.cart_error
+        assert not moy_mem.heap_lent()
+        ws.spine.exit_to_caller()
+
+
 def test_a_console_whose_largest_block_is_too_small_says_so(tmp_path):
     _binding_or_skip()
     ws = host_app.build_workstation(_store(tmp_path, _hello))

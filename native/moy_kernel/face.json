@@ -47,13 +47,15 @@
       "MOY_MEM_CHAOS_REFUSE as CHAOS_REFUSE"
     ],
     "rows": [
-      {"py": "stats()", "c": "moy_mem_stats", "out": {"out": ["psram_free", "psram_largest", "table_cap", "table_used", "table_high", "rows", "rows_high", "refused", "over", "cache_refused", "drops", "drop_bytes", "strays", "stale", "caches", "cache_bytes"]}},
+      {"py": "stats()", "c": "moy_mem_stats", "out": {"out": ["psram_free", "psram_largest", "table_cap", "table_used", "table_high", "rows", "rows_high", "refused", "over", "cache_refused", "drops", "drop_bytes", "strays", "stale", "caches", "cache_bytes", "posts", "reserved"]}},
       {"py": "epoch()", "c": "moy_mem_epoch", "example": []},
       {"py": "room(total, block)", "c": "moy_mem_room", "example": [0, 0]},
       {"py": "chaos(mode)", "c": "moy_mem_chaos", "example": [0]},
       {"py": "held(kind)", "c": "moy_mem_held"},
       {"py": "why()", "c": "moy_mem_why", "example": []},
       {"py": "kind_name(kind)", "c": "moy_mem_kind_name", "example": [2]},
+      {"py": "need(total, block)", "hand": true},
+      {"py": "need_end()", "hand": true},
       {"py": "buf(n)", "hand": true},
       {"py": "cache(n, order)", "hand": true},
       {"py": "free(buf)", "hand": true},
@@ -87,11 +89,14 @@
       {"py": "row_of(p)", "hand": true, "absent": ["mp"]},
       {"py": "give_row(r)", "hand": true, "absent": ["mp"]},
       {"py": "heap_reserve(keep, lent, step=0)", "hand": true, "absent": ["mp"]},
-      {"py": "heap_lend(delta)", "hand": true, "absent": ["mp"]},
       {"py": "heap_lent()", "hand": true, "absent": ["mp"]},
       {"py": "heap_room()", "hand": true, "absent": ["mp"]},
       {"py": "heap_area(n)", "hand": true, "absent": ["mp"]},
-      {"py": "heap_grow(needed, want)", "hand": true, "absent": ["mp"]}
+      {"py": "heap_grow(needed, want)", "hand": true, "absent": ["mp"]},
+      {"py": "need_row(r, total, block)", "hand": true, "absent": ["mp"]},
+      {"py": "need_end_row(r)", "hand": true, "absent": ["mp"]},
+      {"py": "post(total, block)", "hand": true, "absent": ["mp"]},
+      {"py": "poster(on)", "hand": true, "absent": ["mp"]}
     ]
   },
   "moy_lease": {

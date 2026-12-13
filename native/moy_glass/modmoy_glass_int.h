@@ -53,7 +53,6 @@ typedef struct {
     uint32_t h;
     mp_obj_t view;              // the memoryview handed out
     mp_obj_t heap;              // a HEAP row's bytearray, or MP_OBJ_NULL
-    void *cap;                  // a high buffer's cap (moy_kmem.h, THE HIGH END), or NULL
 } glass_buf_obj_t;
 
 // glass_buf, the module's buf(): a compositor takes its buffers through it.

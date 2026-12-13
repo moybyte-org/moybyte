@@ -7,7 +7,8 @@ What phase 1 counts: rows and their blocks, the caps, the counted-only PROCS,
 the lock discipline, and every refusal's text. Phase 2's: THE HEAP, the gc
 heap's areas as the HEAP row's blocks, held to the reserve. Phase 4's: THE
 CACHES, made only from headroom, dropped in the declared order on the VM's
-task alone, and the chaos lever."""
+task alone, and the chaos lever. Phase 5's: THE RUNS, a run's need held as a
+reservation the reserve counts, and THE SHORTFALL, posted to the VM's task."""
 
 import pytest
 
@@ -268,8 +269,7 @@ def s3_heap(heap):
     mm.heap_reserve(KEEP, LENT)
     mm.fake_pages(256 * KIB)
     yield
-    while mm.heap_lent():
-        mm.heap_lend(-1)
+    mm.need_end()
 
 
 def _fill(n):
@@ -310,10 +310,10 @@ def test_without_the_pages_a_growth_takes_the_largest_block_never_less_than_need
     assert "free what the console holds" in mm.why()
 
 
-def test_a_growth_leaves_the_desk_reserve_and_the_lent_one_while_a_run_is_lent_it(s3_heap):
-    """The reserve is the desk's figure, and the lent figure while a run holds
-    the loan: a growth that would cut into it is refused whole, never cut
-    down below what was needed."""
+def test_a_growth_leaves_the_desk_reserve_and_the_lent_one_while_a_run_reserves(s3_heap):
+    """The reserve is the desk's figure, and the lent figure while a run
+    reserves (its need met, nothing left to take): a growth that would cut
+    into it is refused whole, never cut down below what was needed."""
     free = 8 * MIB - mm.fake_read()[0]
     hog = _fill(free - KEEP - 200 * KIB)          # 200 KiB of room past the desk's reserve
     assert mm.heap_room() == 200 * KIB
@@ -323,13 +323,13 @@ def test_a_growth_leaves_the_desk_reserve_and_the_lent_one_while_a_run_is_lent_i
     assert mm.heap_grow(300 * KIB, 512 * KIB) == (None, 0)
     why = mm.why()
     assert "past the reserve" in why and "%d stay the C side's" % KEEP in why
-    mm.heap_lend(1)
+    assert mm.need(64 * KIB, 0) and mm.need(0, 0)
     assert mm.heap_lent()
     assert mm.heap_room() == 200 * KIB + KEEP - LENT
     area, got = mm.heap_grow(300 * KIB, 512 * KIB)
     assert area and got == 512 * KIB
     mm.give(area)
-    mm.heap_lend(-1)
+    mm.need_end()
     assert not mm.heap_lent()
     assert mm.heap_grow(300 * KIB, 512 * KIB) == (None, 0)
     mm.give(hog)
@@ -443,6 +443,7 @@ def test_the_vms_end_gives_back_every_buffer_it_left(heap):
 
 STEP = 512 * KIB                      # an S3's growth step (MOYBYTE_GC_GROW_MAX)
 CACHES, CACHE_BYTES, DROPS, DROP_BYTES, CACHE_REFUSED = 14, 15, 10, 11, 9
+REFUSED, POSTS, RESERVED = 7, 16, 17
 
 
 @pytest.fixture
@@ -453,6 +454,8 @@ def s3_line(heap):
     yield
     mm.chaos(mm.CHAOS_OFF)
     mm.elsewhere(False)
+    mm.poster(False)
+    mm.need_end()
     mm.seen_drops()
 
 
@@ -541,16 +544,37 @@ def test_scattered_pages_are_not_dropped_for_a_contiguous_take(s3_line):
     mm.give(a)
 
 
-def test_a_take_on_another_task_drops_nothing(s3_line):
+def test_a_take_on_another_task_drops_nothing_and_posts_its_shortfall(s3_line):
+    """THE SHORTFALL: off the VM's task a take drops nothing; its owner posts
+    the shortfall, the VM's task makes the drops, and the take is asked once
+    more. With no way to the VM's task the post is refused, naming why."""
     a = mm.cache_raw(mm.STAMP, 600 * KIB)
     filler = _down_to(300 * KIB)
     mm.elsewhere(True)
     assert not mm.take(mm.kind_row(mm.BUFS), 800 * KIB)
     assert mm.cached(a)
-    mm.elsewhere(False)
+    assert not mm.post(800 * KIB, 800 * KIB) and mm.cached(a)
+    assert "no VM's task took the shortfall" in mm.why()
+    mm.poster(True)
+    posts = mm.stats()[POSTS]
+    assert mm.post(800 * KIB, 800 * KIB) and not mm.cached(a)
+    assert mm.stats()[POSTS] == posts + 1
     p = mm.take(mm.kind_row(mm.BUFS), 800 * KIB)
-    assert p and not mm.cached(a)
+    assert p, "its own retry, once the drops made the room"
+    mm.poster(False)
+    mm.elsewhere(False)
     mm.give(p)
+    mm.give(filler)
+
+
+def test_on_the_vms_task_a_shortfall_is_dropped_for_in_place(s3_line):
+    a = mm.cache_raw(mm.STAMP, 600 * KIB)
+    filler = _down_to(300 * KIB)
+    posts = mm.stats()[POSTS]
+    assert mm.post(800 * KIB, 0) and not mm.cached(a)
+    assert mm.stats()[POSTS] == posts, "nothing posted: the VM's task drops itself"
+    assert not mm.post(4 * MIB, 0), "no cache left can make it"
+    assert "cannot make the rest" in mm.why()
     mm.give(filler)
 
 
@@ -634,3 +658,65 @@ def test_a_dropped_glass_cache_points_its_canvas_nowhere_and_releases_its_view(s
     keep.release()
     mm.chaos(mm.CHAOS_REFUSE)
     assert not g.cache(64, mm.SNAPSHOT).live
+
+
+# -- THE RUNS (moy_mem.h) -------------------------------------------------------
+
+def test_a_runs_need_drops_caches_until_it_fits_and_holds_its_room(s3_line):
+    """Decision 6: the need drops what it must, then the row holds it; its
+    takes draw it down; met, the rest goes back and the reserve is the lent
+    figure; ended, the desk's again. Neither the heap nor a cache grows into
+    what is left."""
+    a = mm.cache_raw(mm.STAMP, 600 * KIB)
+    filler = _down_to(5 * MIB)
+    need = 5 * MIB + 200 * KIB
+    assert mm.need(need, 1 * MIB), mm.why()
+    assert not mm.cached(a), "the stamp went to make the need's room"
+    assert mm.heap_lent() and mm.stats()[RESERVED] == need
+    free = 8 * MIB - mm.fake_read()[0]
+    assert mm.heap_room() == max(0, free - LENT - need)
+    assert mm.heap_grow(64 * KIB, STEP) == (None, 0), "the heap never grows into it"
+    assert "a run's reservation among them" in mm.why()
+    assert not mm.cache_raw(mm.STAMP, 64 * KIB), "nor a cache"
+    load = mm.take(mm.kind_row(mm.PROCS), 4 * MIB)
+    assert load and mm.stats()[RESERVED] == need - 4 * MIB, "its take draws it down"
+    assert mm.need(0, 0), "the load answered: its need is met"
+    assert mm.stats()[RESERVED] == 0 and mm.heap_lent()
+    free = 8 * MIB - mm.fake_read()[0]
+    assert mm.heap_room() == free - LENT
+    mm.need_end()
+    assert not mm.heap_lent() and mm.heap_room() == max(0, free - KEEP)
+    mm.give(load)
+    mm.give(filler)
+
+
+def test_a_need_counts_what_other_runs_have_still_to_take(s3_line):
+    filler = _down_to(4 * MIB)
+    a = mm.row(mm.PROCS, "a run")
+    b = mm.row(mm.PROCS, "b run")
+    assert mm.need_row(a, 3 * MIB, 0) == mm.OK
+    assert mm.need_row(b, 2 * MIB, 0) == mm.NOMEM, "3 of the 4 free are a's"
+    assert "'b run' needs 2097152 bytes" in mm.why() and "3145728 of it reserved" in mm.why()
+    assert mm.need_row(b, 1 * MIB, 0) == mm.OK
+    assert mm.stats()[RESERVED] == 4 * MIB
+    assert mm.end(a) == mm.OK and mm.end(b) == mm.OK, "an ended row's reservation goes"
+    assert not mm.heap_lent() and mm.stats()[RESERVED] == 0
+    mm.give(filler)
+
+
+def test_a_need_the_caches_cannot_make_is_refused_naming_the_run_and_the_fix(s3_line):
+    a = mm.cache_raw(mm.STAMP, 100 * KIB)
+    filler = _down_to(1 * MIB)
+    r = mm.row(mm.PROCS, "doom")
+    refused = mm.stats()[REFUSED]
+    assert mm.need_row(r, 2 * MIB, 0) == mm.NOMEM
+    assert mm.cached(a), "100 KiB of caches cannot make 1 MiB: none dropped"
+    assert mm.stats()[REFUSED] == refused + 1 and not mm.heap_lent()
+    why = mm.why()
+    assert "'doom' needs 2097152 bytes" in why and "close what holds PSRAM" in why
+    assert mm.need_row(r, 512 * KIB, 2 * MIB) == mm.NOMEM, "a block it cannot have"
+    assert mm.need_row(mm.kind_row(mm.CACHE), 64, 0) == mm.BAD
+    assert mm.end(r) == mm.OK
+    assert mm.need_row(r, 64, 0) == mm.STALE and "no live row" in mm.why()
+    mm.give(a)
+    mm.give(filler)

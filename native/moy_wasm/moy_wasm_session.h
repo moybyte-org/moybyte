@@ -125,8 +125,10 @@ void moy_wasm_session_terminate(void);
 // From a session's thread: run fn(arg) on the MicroPython task, which is
 // blocked in a call of that session's (or steps a WASI command's,
 // modmoy_wasm.c), and wait for it. fn runs with the VM available
-// and must catch its own exceptions. Returns 0, or -1 when there is no task
-// waiting to serve it (the call is then not made).
+// and must catch its own exceptions. Returns 0; -1 when there is no task
+// waiting to serve it; -2 from any other task while the MicroPython task is
+// blocked in a call of a session's, which nothing else can reach until that
+// call returns (the call is then not made).
 int moy_wasm_on_vm(void (*fn)(void *arg), void *arg);
 
 #ifndef MOY_WASM_JS

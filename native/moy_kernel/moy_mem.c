@@ -47,6 +47,8 @@ typedef struct {
     uint16_t gen;
     char tag[MOY_MEM_TAG + 1u];
     uint32_t bytes, charge, pending, blocks;
+    uint32_t need, at;          // a run's reservation, and its bytes when it was made
+    uint8_t run;                // it reserves (moy_mem_need) until moy_mem_need_end
 } row_t;
 
 // The task that asks: a board's FreeRTOS task, and off a board one for every
@@ -93,15 +95,16 @@ static struct {
     row_t *rows;
     uint32_t nrows;
     moy_mem_stats_t st;
-    size_t keep, lent;          // THE HEAP's reserve: at the desk, while a run is lent it
+    size_t keep, lent;          // THE HEAP's reserve: at the desk, while a run reserves
     size_t step;                // the heap's growth step, which a cache leaves above it
-    int lends;
+    int runs;                   // rows that reserve (THE RUNS)
+    bool (*post)(void (*fn)(void *arg), void *arg);   // the shortfall's way to the VM's task
     cache_t *caches;            // MOY_MEM_CACHES of them, or none
     uint32_t seq, epoch;
     int chaos;
     who_t vm;                   // the task that drops, or none yet
     bool elsewhere;             // the host's tests: the caller is not the VM's task
-    char why[200];
+    char why[256];
 } M;
 
 static row_t s_standing[STANDING];
@@ -318,6 +321,10 @@ int moy_mem_end(uint32_t row) {
                  (unsigned)r->bytes, (unsigned)r->blocks, (unsigned)r->charge);
         rc = MOY_MEM_HELD;
     } else {
+        if (r->run) {
+            r->run = 0u;
+            __atomic_sub_fetch(&M.runs, 1, __ATOMIC_RELAXED);
+        }
         r->live = 0u;
         M.st.rows--;
     }
@@ -943,17 +950,139 @@ bool moy_mem_cached(const void *p) {
     return yes;
 }
 
-bool moy_mem_room(size_t total, size_t block) {
-    ensure();
+static size_t reserved(uint32_t but);
+static size_t psram_largest(void);
+
+// Whether PSRAM has `total` bytes free beside what the runs but row index
+// `but` have still to take, and a block of `block`; on the VM's task, after
+// the unheld caches it took to get there were dropped in the drop order.
+static bool room_here(size_t total, size_t block, uint32_t but) {
     for (;;) {
-        size_t free = psram_free(), big = M.ops->largest != NULL ? M.ops->largest() : SIZE_MAX;
-        if (free >= total && big >= block) {
+        size_t free = psram_free(), keep = reserved(but), big = psram_largest();
+        size_t have = free == SIZE_MAX ? SIZE_MAX : free > keep ? free - keep : 0u;
+        if (have >= total && big >= block) {
             return true;
         }
-        if (!on_vm() || !drop_one(free < total ? total : block, 0u, false)) {
+        bool total_short = have < total;
+        if (!on_vm() || !drop_one(total_short ? total : block, total_short ? keep : 0u, false)) {
             return false;
         }
     }
+}
+
+typedef struct {
+    size_t total, block;
+    uint32_t but;
+    bool ok;
+} post_t;
+
+static void post_served(void *arg) {
+    post_t *q = arg;
+    q->ok = room_here(q->total, q->block, q->but);
+}
+
+// room_here from any task: on another one, posted to the VM's task through
+// the kernel's poster, the caller waiting for it (THE SHORTFALL). `who`
+// names the asker in the refusal.
+static bool room_for(size_t total, size_t block, uint32_t but, const char *who) {
+    if (room_here(total, block, but)) {
+        return true;
+    }
+    bool (*post)(void (*fn)(void *arg), void *arg) = M.post;
+    bool posted = false;
+    post_t q = { total, block, but, false };
+    if (!on_vm() && post != NULL && post(post_served, &q)) {
+        posted = true;
+        lock();
+        M.st.posts++;
+        unlock();
+        if (q.ok) {
+            return true;
+        }
+    }
+    size_t free = psram_free(), big = psram_largest();
+    lock();
+    snprintf(M.why, sizeof M.why, "moy_mem: %s needs %u bytes and a block of %u: PSRAM has "
+             "%u free, %u of it reserved for runs, its largest block %u, and %s; close what "
+             "holds PSRAM", who, (unsigned)total, (unsigned)block,
+             (unsigned)(free == SIZE_MAX ? 0u : free), (unsigned)reserved(but),
+             (unsigned)(big == SIZE_MAX ? 0u : big),
+             on_vm() || posted ? "the caches left cannot make the rest"
+             : "no VM's task took the shortfall");
+    unlock();
+    return false;
+}
+
+bool moy_mem_room(size_t total, size_t block) {
+    ensure();
+    return room_here(total, block, 0u);
+}
+
+bool moy_mem_post(size_t total, size_t block) {
+    ensure();
+    return room_for(total, block, 0u, "a shortfall");
+}
+
+void moy_mem_poster(bool (*post)(void (*fn)(void *arg), void *arg)) {
+    ensure();
+    M.post = post;
+}
+
+// -- the runs ------------------------------------------------------------------
+
+int moy_mem_need(uint32_t row, size_t total, size_t block) {
+    ensure();
+    lock();
+    uint32_t i;
+    row_t *r = row_at(row, &i);
+    int rc = r == NULL ? MOY_MEM_STALE
+        : r->kind == MOY_MEM_CACHE || ((uint64_t)total >> 32) != 0u ? MOY_MEM_BAD : MOY_MEM_OK;
+    if (rc == MOY_MEM_STALE) {
+        snprintf(M.why, sizeof M.why, "moy_mem: a need of %u bytes for row %u, which is no live "
+                 "row: make it with moy_mem_row", (unsigned)total, (unsigned)row);
+    } else if (rc == MOY_MEM_BAD) {
+        snprintf(M.why, sizeof M.why, "moy_mem: a need for '%s': a run's row (no cache) "
+                 "needs at most %u bytes", r->tag, (unsigned)UINT32_MAX);
+    } else if (total == 0u) {
+        r->need = 0u;               // met: what is left goes back, the row still a run's
+    }
+    unlock();
+    if (rc != MOY_MEM_OK || total == 0u) {
+        return rc;
+    }
+    char who[MOY_MEM_TAG + 3u];
+    lock();
+    snprintf(who, sizeof who, "'%s'", r->tag);
+    unlock();
+    if (!room_for(total, block, i, who)) {
+        lock();
+        M.st.refused++;
+        unlock();
+        return MOY_MEM_NOMEM;
+    }
+    lock();
+    r = row_at(row, NULL);
+    if (r != NULL) {
+        r->need = (uint32_t)total;
+        r->at = r->bytes + r->charge + r->pending;
+        if (!r->run) {
+            r->run = 1u;
+            __atomic_add_fetch(&M.runs, 1, __ATOMIC_RELAXED);
+        }
+    }
+    unlock();
+    return r != NULL ? MOY_MEM_OK : MOY_MEM_STALE;
+}
+
+void moy_mem_need_end(uint32_t row) {
+    lock();
+    row_t *r = row_at(row, NULL);
+    if (r != NULL && r->run) {
+        r->run = 0u;
+        r->need = 0u;
+        __atomic_sub_fetch(&M.runs, 1, __ATOMIC_RELAXED);
+    }
+    unlock();
 }
 
 uint32_t moy_mem_epoch(void) {
@@ -976,20 +1105,36 @@ void moy_mem_heap_reserve(size_t keep, size_t lent, size_t step) {
     unlock();
 }
 
-void moy_mem_heap_lend(int delta) {
-    ensure();
-    lock();
-    M.lends += delta;
-    M.lends = M.lends > 0 ? M.lends : 0;
-    unlock();
+bool moy_mem_heap_lent(void) {
+    return __atomic_load_n(&M.runs, __ATOMIC_RELAXED) > 0;
 }
 
-bool moy_mem_heap_lent(void) {
-    return __atomic_load_n(&M.lends, __ATOMIC_RELAXED) > 0;
+// What a run's row has still to take of its reservation: its need less what
+// it has taken since the need was made.
+static uint32_t left(const row_t *r) {
+    if (!r->live || !r->run) {
+        return 0u;
+    }
+    uint32_t now = r->bytes + r->charge + r->pending;
+    uint32_t drawn = now > r->at ? now - r->at : 0u;
+    return r->need > drawn ? r->need - drawn : 0u;
+}
+
+// What every run but row index `but` has still to take. Read without the
+// lock, as THE HEAP's room is: a figure a take moves meanwhile is a step
+// behind, never torn.
+static size_t reserved(uint32_t but) {
+    size_t sum = 0u;
+    for (uint32_t i = 1u; i < M.nrows; i++) {
+        if (i != but) {
+            sum += left(&M.rows[i]);
+        }
+    }
+    return sum;
 }
 
 static size_t reserve(void) {
-    return moy_mem_heap_lent() ? M.lent : M.keep;
+    return moy_mem_heap_lent() ? M.lent + reserved(0u) : M.keep;
 }
 
 static size_t psram_free(void) {
@@ -1062,7 +1207,7 @@ void *moy_mem_heap_grow(size_t needed, size_t want, size_t *got) {
         snprintf(M.why, sizeof M.why, "moy_mem: the gc heap's growth of %u bytes is past the "
                  "reserve: PSRAM has %u free and %u stay the C side's%s; free what the "
                  "console holds", (unsigned)needed, (unsigned)free, (unsigned)keep,
-                 moy_mem_heap_lent() ? " while a run is lent it" : "");
+                 moy_mem_heap_lent() ? ", a run's reservation among them" : "");
     } else {
         snprintf(M.why, sizeof M.why, "moy_mem: the gc heap's growth of %u bytes found neither "
                  "the pages nor a block for it (free %u, largest %u); free what the console "
@@ -1111,6 +1256,7 @@ void moy_mem_stats(moy_mem_stats_t *out) {
             out->cache_bytes += M.caches[c].n;
         }
     }
+    out->reserved = (uint32_t)reserved(0u);
     unlock();
     out->psram_free = M.ops->free_total ? (uint32_t)M.ops->free_total() : 0u;
     out->psram_largest = M.ops->largest ? (uint32_t)M.ops->largest() : 0u;
@@ -1166,6 +1312,20 @@ bool moy_mem_host_locked(void) {
 // The host's tests: the caller stands in for a task that is not the VM's.
 void moy_mem_host_elsewhere(bool yes) {
     M.elsewhere = yes;
+}
+
+// The host's tests: a poster that serves a shortfall at once, as the VM's
+// task would (`on`), or none.
+static bool host_post(void (*fn)(void *arg), void *arg) {
+    bool was = M.elsewhere;
+    M.elsewhere = false;
+    fn(arg);
+    M.elsewhere = was;
+    return true;
+}
+
+void moy_mem_host_poster(bool on) {
+    M.post = on ? host_post : NULL;
 }
 
 // The host's tests: the next drop in the order made now, whatever room

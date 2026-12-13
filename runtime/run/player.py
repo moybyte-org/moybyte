@@ -725,6 +725,7 @@ class Player(PlayerDiag):
         self._wasm = False
         self._lua_split = None
         self.play = None
+        _mem.need_end()                # the run's reservation goes with it
         if lua is not None:
             try:
                 lua.close()
@@ -1955,15 +1956,20 @@ class Player(PlayerDiag):
                                    "no main.%s.elf" % make.engine.CHIP
                                    if hasattr(make, "engine") else None)
                 fit = _cart_fit(make, cart)
-                # A failed fit has the ledger drop the unheld caches the
-                # load's own takes would drop, in its order, until the need
-                # fits or none is left (native/moy_kernel/moy_mem.h, THE DROPS).
-                if fit is not None and not _fits(fit):
-                    _mem.room(fit[0][0], fit[0][1])
-                    fit = _cart_fit(make, cart)
-                if fit is not None and not _fits(fit):
-                    raise _Refused(fit_notice(cart.get("title"), fit[0], fit[1]),
-                                   _ch.say_title(_ch.SAY_FIT))
+                # The load's footprint is the run's reservation: the ledger
+                # drops the unheld caches the load's takes would drop, in its
+                # order, until the need fits, then holds it, so neither the
+                # heap nor a cache grows into it before the load takes it
+                # (native/moy_kernel/moy_mem.h, THE RUNS). Met once the load
+                # is answered; given back at the run's end (_close_lua).
+                if fit is not None:
+                    reserved = _mem.need(fit[0][0], fit[0][1])
+                    if not reserved or not _fits(fit):
+                        fit = _cart_fit(make, cart)
+                    if not reserved or not _fits(fit):
+                        _mem.need_end()
+                        raise _Refused(fit_notice(cart.get("title"), fit[0], fit[1]),
+                                       _ch.say_title(_ch.SAY_FIT))
             # The app's run rides the namespace into the runtime's open: a
             # Lua app's state opens its role names over it, a compiled app's
             # imports serve it. A game has none, and the console's state is
@@ -1991,6 +1997,8 @@ class Player(PlayerDiag):
                 lua = make(ns, src)
             finally:
                 _cart_text(_was)
+            if runtime == "wasm" or runtime == "elf":
+                _mem.need(0, 0)            # the load is answered: its need is met
             if runtime == "wasm" and getattr(lua, "interp", False):
                 # Not an error and not a panel: the cart plays, on the
                 # interpreter rather than the module this console wanted.
@@ -2017,6 +2025,7 @@ class Player(PlayerDiag):
                     lua.close()
                 except Exception:  # noqa: BLE001
                     pass
+            _mem.need_end()
             self.cart_error = _lua_err_text(exc)
             # a load/syntax or _init error carries its `cart:N:` position, so
             # EDIT drops on the line exactly like a Python SyntaxError (#24) --
