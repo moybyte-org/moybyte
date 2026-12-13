@@ -799,12 +799,22 @@ def test_a_boot_that_played_none_where_the_board_played_one_is_lost():
 
 
 class _BootBoard:
-    def __init__(self, start, kept=True):
+    """A board's `start` field: `start`, or each of `starts` in turn (the
+    last kept), one a reading; `drained` the seconds the phase waited."""
+
+    def __init__(self, start, kept=True, starts=None):
         self.start, self.kept = start, kept
+        self.starts = list(starts or ())
+        self.drained = 0.0
 
     def state(self, keys=None):
         assert keys == ["start"]
+        if self.starts:
+            self.start = self.starts.pop(0)
         return {"start": self.start}
+
+    def drain(self, secs):
+        self.drained += secs
 
     def pyval(self, expr, timeout=None):
         assert "boot_anim" in expr
@@ -818,9 +828,11 @@ class _BootBoard:
      "has not handed back"),
     (None, "no kernel start"),
 ])
-def test_the_boot_animation_is_read_only_at_the_boot(start, error):
+def test_the_boot_animation_is_read_only_at_the_boot(start, error, monkeypatch):
     """A VM started again since the boot (a soft reset) is no boot to read:
-    the phase fails and records nothing."""
+    the phase fails and records nothing; so does an animation that has not
+    handed back within BOOT_ANIM_WAIT_S."""
+    monkeypatch.setattr(pp, "BOOT_ANIM_WAIT_S", 0.0)
     st = pp.Stage(_BootBoard(start), "guition_p4", "/nonexistent", log=lambda s: None)
     st._phase(pp.BOOT_ANIM, st.boot_anim)
     if error is None:
@@ -829,6 +841,20 @@ def test_the_boot_animation_is_read_only_at_the_boot(start, error):
         assert pp.BOOT_ANIM not in st.errors
     else:
         assert st.metrics == {} and error in st.errors[pp.BOOT_ANIM]
+
+
+def test_an_animation_still_playing_is_waited_for():
+    """The desk answers before the animation has played its length (the
+    T-Deck's, and every reading of a boot the gate took again): the phase
+    reads it again until it hands back, and records the finished one."""
+    board = _BootBoard(None, starts=[
+        {"kind": "boot", "anim": _anim(35.7, 11, 76, 40000, 20131, done=False)},
+        {"kind": "boot", "anim": _anim(35.7, 11, 76, 50000, 20131, done=False)},
+        {"kind": "boot", "anim": _anim(35.7, 11, 76, 59076, 20131)}])
+    st = pp.Stage(board, "tdeck", "/nonexistent", log=lambda s: None)
+    st._phase(pp.BOOT_ANIM, st.boot_anim)
+    assert pp.BOOT_ANIM not in st.errors and board.drained > 0
+    assert st.metrics["boot anim draw max"]["value"] == 59076
 
 
 @pytest.mark.parametrize("kept, why", [(False, "Settings' Boot animation is off"),
