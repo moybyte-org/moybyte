@@ -65,7 +65,7 @@ ARGS_TAG = "<!-- perf_ledger:"
 DESK_PREFIXES = ("desk idle", "heap ", "sram ", "window drag")
 ZERO_PREFIX = "zero "            # a Zero's metrics (tests/zero_glass.py METRICS)
 BOOT_PREFIX = perf_pass.BOOT_ANIM + " "
-MEMORY_PREFIXES = ("code ", "lua heap ", "psram buffers")
+MEMORY_PREFIXES = ("code ", "lua heap ", "psram buffers", "ledger ", "gc grow ")
 CYCLE_PREFIX = "cycle "          # tools/perf_drift.py's CYCLE moves
 SUFFIXES = (" fps", " frame")
 
@@ -291,7 +291,7 @@ def _table_of(name):
     "memory" or "cart"."""
     if name == perf_pass.BOOT_ANIM or name.startswith(BOOT_PREFIX):
         return "boot"
-    if _is_memory(name) or name.startswith(CYCLE_PREFIX) or name in ("code", "owners"):
+    if _is_memory(name) or name.startswith(CYCLE_PREFIX) or name in ("code", "owners", "ledger"):
         return "memory"
     return "desk" if _is_desk(name) else "cart"
 
