@@ -958,7 +958,7 @@ def _c6_record():
             ctypes.c_int.in_dll(d, "moy_net_host_c6_active").value,
             ctypes.c_int.in_dll(d, "moy_net_host_c6_writes").value)
 
-def serve_prefs(folder):
+def _serve_prefs(folder):
     """Name app folder `folder` (None: none) as the one whose service keeps
     its prefs, as a Zero's live socket serving its app does
     (moy_sync_apply.c's moy_prefs_service_owns)."""

@@ -1241,7 +1241,7 @@ def test_a_served_apps_prefs_file_from_the_page_never_reaches_the_boards_disk(tm
     (apps / "moymesh").mkdir()
     (apps / "moymesh" / "%prefs").write_bytes(b"log = [1]\n")
     h = wh.WebHost(str(root))
-    net_binding.serve_prefs("moymesh")
+    net_binding._serve_prefs("moymesh")
     try:
         page = base64.b64encode(b"log = [0]\n").decode()
         r = h.handle_http("POST", "/sync", _batch(
@@ -1255,7 +1255,7 @@ def test_a_served_apps_prefs_file_from_the_page_never_reaches_the_boards_disk(tm
         assert json.loads(r.split(b"\r\n\r\n", 1)[1])["ok"] == 1
         assert (apps / "moymesh" / "%prefs").read_bytes() == b"log = [1]\n"
     finally:
-        net_binding.serve_prefs(None)
+        net_binding._serve_prefs(None)
 
 
 def test_sync_refuses_an_apps_op_that_is_not_one_apps_bytes(tmp_path):
