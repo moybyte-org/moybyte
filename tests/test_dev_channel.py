@@ -1711,7 +1711,7 @@ def test_the_code_line_is_the_areas_stats_or_a_dash():
     assert code_line(None) == "CODE -"
 
 
-def test_the_owners_line_counts_the_lua_pool_and_the_registry():
+def test_the_owners_line_counts_the_lua_pool_and_the_buffers():
     from runtime.dev_channel import owners_line
 
     class Moycore:
@@ -1722,15 +1722,17 @@ def test_the_owners_line_counts_the_lua_pool_and_the_registry():
         def svc_budget(self):
             return (65536, 4096)
 
-    class Alloc:
-        def stats(self):
-            return (3, 12345)
+    class Mem:
+        BUFS = 7
+
+        def held(self, kind):
+            return 12345 if kind == self.BUFS else 99
     class Covers:
         def held(self):
             return 2345
-    assert owners_line(Moycore(), Alloc()) == \
+    assert owners_line(Moycore(), Mem()) == \
         "OWNERS lua_sram=1000 lua_psram=10000 lua_svc=4096 buffers=12345 covers=-"
-    assert owners_line(Moycore(), Alloc(), Covers()) == \
+    assert owners_line(Moycore(), Mem(), Covers()) == \
         "OWNERS lua_sram=1000 lua_psram=10000 lua_svc=4096 buffers=12345 covers=2345"
     assert owners_line(None, None, Covers()) == \
         "OWNERS lua_sram=- lua_psram=- lua_svc=- buffers=- covers=-"

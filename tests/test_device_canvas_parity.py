@@ -2229,12 +2229,12 @@ def test_an_owned_image_is_lent_by_the_register_and_by_nothing_else():
     m, _host, dev = _both()
 
     class _Residency:
-        """moybuf's two verbs, counted."""
+        """moy_mem's two buffer verbs, counted."""
 
         def __init__(self):
             self.live = 0
 
-        def alloc(self, n):
+        def buf(self, n):
             self.live += 1
             return memoryview(bytearray(n))
 
@@ -2242,7 +2242,7 @@ def test_an_owned_image_is_lent_by_the_register_and_by_nothing_else():
             self.live -= 1
 
     res = _Residency()
-    m._moybuf = res
+    m._mem = res
     img = _owned_paint_image(m, 320, 240, owner="wallpaper_bg")
     img.pix = memoryview(bytearray(img.pix))     # off-heap pixels, as the backdrop has
     dev.spr(img, 0, 0)

@@ -75,10 +75,7 @@ def _text_bytes(s):
 # keeps gc bytearrays -- their owners drop them implicitly (sheet gen bumps,
 # cart ns teardown) and an explicit free there would leak. A cart's PAINT
 # image is the exception this rule cost us; see _paint_bake_buf.
-try:
-    import moybuf as _moybuf
-except ImportError:
-    _moybuf = None
+import moy_mem as _mem
 try:
     import moy_glass as _glass_mod
 except ImportError:  # pragma: no cover - host tree: the ctypes binding
@@ -161,9 +158,8 @@ def _bake_buf(img, nbytes):
     into a ValueError, or worse if the id were reused. The desktop backdrop is
     the first image to have both an owner and off-heap pixels (#186), so this
     was reachable rather than hypothetical."""
-    if (_moybuf is not None and isinstance(img.pix, memoryview)
-            and getattr(img, "_owner", None) is None):
-        return _moybuf.alloc(nbytes)
+    if isinstance(img.pix, memoryview) and getattr(img, "_owner", None) is None:
+        return _mem.buf(nbytes)
     return bytearray(nbytes)
 
 

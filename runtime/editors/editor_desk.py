@@ -34,7 +34,7 @@ half-size surface) the focused pane stands alone over the panes area, as a
 grown one does, and the keys move it to the next. On a handheld the
 Editor is one tab at a time under its one bar (`EditorApp`)."""
 
-import moybuf
+import moy_mem
 import editor_heads as Heads
 import editor_panes as P
 import editor_parts as Parts
@@ -1935,10 +1935,10 @@ class EditorDesk(Layer):
             # The still dimmed at the game's own size, then scaled: the same
             # pixels as the panel's colour over the scaled frame, at a
             # scale's square fewer blends.
-            dim = moybuf.alloc(2 * gc.w * gc.h)
+            dim = moy_mem.buf(2 * gc.w * gc.h)
             cv.tint565(dim, gc._buf, gc.w, 0, 0, gc.w, gc.h, th["panel"], 140)
             cv.blit565_resize(dim, gc.w, gc.h, gx, gy, gw, gh)
-            moybuf.free(dim)
+            moy_mem.free(dim)
         if not live:
             d = 48 * u                  # Play over the still (a tap on the slot plays)
             _V.glyph(cv, "run", (gx + (gw - d) // 2, gy + (gh - d) // 2, d, d), th["ink"], u)

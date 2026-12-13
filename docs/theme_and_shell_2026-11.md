@@ -960,8 +960,8 @@ package that names it. Petme128 stays the carts' font, and the cart
   8px cell (below).
   Scaled text emits per-row runs through the span fill, not per-pixel stores.
 - **The format is aligned.** Its header and tables are naturally aligned, and
-  the parser assembles multi-byte fields from bytes or requires a `moybuf`
-  (64-byte aligned) buffer. GCC on the S3 faults on an unaligned 16- or 32-bit
+  the parser assembles multi-byte fields from bytes or requires a
+  `moy_mem.buf` (64-byte aligned) buffer. GCC on the S3 faults on an unaligned 16- or 32-bit
   load, which host and wasm do not reproduce, so a fuzzed font is loaded on
   glass at an odd address (`tests/on_glass.py`'s `fonts_match_host`).
 
@@ -1037,7 +1037,7 @@ the host's answers; `tests/on_glass.py`'s `fonts_match_host` loads the fuzz
 corpus on glass at an odd address.
 
 Ruled 2026-10-13, each the pick that builds least:
-  - **Bytes, not a `moybuf`.** The reader assembles `size` from its bytes
+  - **Bytes, not a `moy_mem.buf`.** The reader assembles `size` from its bytes
     and every other field is one, so a source at any address is read alike
     and no caller aligns anything.
   - **Advances in the file, the glyph box fixed.** A per-glyph advance

@@ -680,7 +680,7 @@ def code_line(code=None):
     return "CODE " + " ".join("%s=%d" % (k, got[k]) for k in CODE_KEYS)
 
 
-def owners_line(moycore=None, moy_alloc=None, covers=None):
+def owners_line(moycore=None, moy_mem=None, covers=None):
     """The `OWNERS` line: what the heaps hold by tagged owner, in bytes.
 
         OWNERS lua_sram=S lua_psram=P lua_svc=V buffers=B covers=C
@@ -688,8 +688,8 @@ def owners_line(moycore=None, moy_alloc=None, covers=None):
     The cart's Lua heap, its internal and PSRAM bytes (`moycore.alloc_stats`:
     its PSRAM is the live bytes outside the pool plus the pool's chunks,
     which is what the VM holds), the bytes every app service's Lua state
-    holds (`moycore.svc_budget`), and the buffers `moy_alloc`'s registry
-    holds, and of those the bytes the shelf's cover cache holds (`covers`,
+    holds (`moycore.svc_budget`), and the buffers the PSRAM ledger's BUFS
+    rows hold (`moy_mem.buf`), and of those the bytes the shelf's cover cache holds (`covers`,
     `CoverCache.held`: a regenerable cache). A figure this build cannot read
     is `-`."""
     lua_s = lua_p = svc = buffers = cov = None
@@ -700,9 +700,9 @@ def owners_line(moycore=None, moy_alloc=None, covers=None):
     budget = getattr(moycore, "svc_budget", None)
     if budget is not None:
         svc = budget()[1]
-    reg = getattr(moy_alloc, "stats", None)
-    if reg is not None:
-        buffers = reg()[1]
+    held_by = getattr(moy_mem, "held", None)
+    if held_by is not None:
+        buffers = held_by(moy_mem.BUFS)
         held = getattr(covers, "held", None)
         if held is not None:
             cov = held()
@@ -2319,7 +2319,7 @@ class DevChannel:
             print(code_line(_import("moy_code")))
             return
         if cmd == "owners":
-            print(owners_line(_import("moycore"), _import("moy_alloc"),
+            print(owners_line(_import("moycore"), _import("moy_mem"),
                               getattr(ws, "covers", None)))
             return
         if cmd == "ledger":

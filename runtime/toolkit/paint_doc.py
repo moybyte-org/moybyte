@@ -12,7 +12,7 @@ try:
 except ImportError:  # pragma: no cover - host: the kernel through its binding
     from runtime import gfx_binding as _gfx
 
-import moybuf as _moybuf
+import moy_mem as _mem
 from file_widgets import Bitmap
 # The drawings' sizes and paper (picture_copies.py, which the desk's artwork
 # service reads without loading this model).
@@ -37,7 +37,7 @@ class PaintDocument:
     step. `dirty` is the rect the marks changed since the canvas last mended
     its bake (`take_dirty`).
 
-    Its pixels are off the gc heap (`moybuf`, #186): a desk drawing is 600 KB
+    Its pixels are a BUFS block off the gc heap (`moy_mem.buf`): a desk drawing is 600 KB
     every collect would scan, in one run the heap must find whole. The
     document is their one owner, and `release` gives them back when its app
     replaces it."""
@@ -56,7 +56,7 @@ class PaintDocument:
     def __init__(self, width=GAME_W, height=GAME_H, seed=False):
         self.W = int(width)
         self.H = int(height)
-        self.pix = _moybuf.alloc(self.W * self.H)
+        self.pix = _mem.buf(self.W * self.H)
         _gfx.ifill(self.pix, self.W, self.H, 0, 0, self.W, self.H, self.PAPER)
         self.image = Bitmap(self.W, self.H, self.pix, self.OWNER)
         self.tiles_x = (self.W + self.TILE - 1) // self.TILE
@@ -93,7 +93,7 @@ class PaintDocument:
         self.pix = None
         self.image = None
         if pix is not None:
-            _moybuf.free(pix)
+            _mem.free(pix)
 
     def invalidate(self):
         """Every pixel changed: the whole bake goes."""

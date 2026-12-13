@@ -60,15 +60,10 @@ from crash_guard import cart_proof as _cart_proof
 from ui_draw import cart_text as _cart_text
 from widgets import Pmem, _Blit, _err_text
 from file_widgets import Bitmap, cover_indices
-# #186: the picture's resampled indices. Off-heap for the same reason its
-# RGB565 bake is (device_canvas._paint_bake_buf) -- a screenful of indices is
-# 153,600 bytes on the Guition's 480x320 desk, and that board's largest
-# contiguous gc run after use is 126 KB. alloc() degrades to a plain
-# bytearray on the host and wherever PSRAM is out, so this stays one code path.
-try:
-    import moybuf as _moybuf
-except ImportError:
-    _moybuf = None
+# The picture's resampled indices are a BUFS block (`moy_mem.buf`), off the gc
+# heap for the same reason its RGB565 bake is (device_canvas._paint_bake_buf):
+# a screenful of indices is a run the gc heap would have to find whole.
+import moy_mem as _mem
 from moyimg import file_sig, text_sig
 from moy_image import (load_picture_bake, load_wallpaper_preview,
                        save_picture_bake, save_wallpaper_preview)
@@ -441,10 +436,7 @@ class Wallpaper:
         if ref is None:
             return None
         folder, file, blob = ref
-        if _moybuf is not None:
-            self._pic_pix = pix = _moybuf.alloc(cw * ch)
-        else:                  # pragma: no cover - every tier has moybuf
-            pix = bytearray(cw * ch)
+        self._pic_pix = pix = _mem.buf(cw * ch)
 
         def read():
             if blob is not None:
@@ -483,8 +475,8 @@ class Wallpaper:
         does not match). The canvas nulls the bake as it frees, so a draw that
         raced this would re-bake rather than read returned RAM."""
         self.release_picture_bake()
-        if self._pic_pix is not None and _moybuf is not None:
-            _moybuf.free(self._pic_pix)
+        if self._pic_pix is not None:
+            _mem.free(self._pic_pix)
         self._pic_pix = None
         self._pic_data = None
         self._pic_bitmap = None

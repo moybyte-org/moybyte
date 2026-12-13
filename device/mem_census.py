@@ -11,7 +11,7 @@ the host tool and read once when this module is first imported. Unarmed,
   - `mark(tag)` records one row at a step of the boot (`desktop_spine` and
     the boards' `moy_runtime` call it): ticks_ms, the gc heap's areas and
     bytes held, the bytes allocated (live and garbage alike), PSRAM free and
-    largest, and the `moy_alloc` registry. The file's text "live" also runs a
+    largest, and the buffers (`moy_mem.bufs`). The file's text "live" also runs a
     collect at each mark and records what is live then, and each area's
     occupancy -- which perturbs the boot it measures, so the default ("lite")
     does not.
@@ -24,7 +24,7 @@ the same clock, so the boot's marks place each growth in its step.
 After boot, on a running console (each is the `py` verb's expression):
 
   snap()            the heap figures at one moment (one collect)
-  offheap(ws)       the registry's buffers by the first path that reaches
+  offheap(ws)       the buffers (`moy_mem.buf`) by the first path that reaches
                     each from `ws` and every module, in bytes
   referrers(addr)   the heap blocks that hold an address, link by link out
                     to the object that owns it (gc.refs())
@@ -61,9 +61,9 @@ except ImportError:
     _esp32 = None
 
 try:
-    import moy_alloc as _moy_alloc
+    import moy_mem as _moy_mem
 except ImportError:
-    _moy_alloc = None
+    _moy_mem = None
 
 FLAG = "/mem_census"
 
@@ -115,8 +115,12 @@ def _area_map():
 
 
 def _registry():
-    fn = getattr(_moy_alloc, "stats", None) if _moy_alloc is not None else None
-    return fn() if fn is not None else None
+    """(count, bytes) of the live buffers, or None."""
+    fn = getattr(_moy_mem, "bufs", None) if _moy_mem is not None else None
+    if fn is None:
+        return None
+    live = fn()
+    return (len(live), sum(n for _a, n in live))
 
 
 def mark(tag):
@@ -263,11 +267,11 @@ def _children(obj):
 
 
 def offheap(ws, depth=14, modules=None):
-    """Every live registry buffer, named by the first path that reaches it:
+    """Every live buffer (`moy_mem.buf`), named by the first path that reaches it:
     `ws` first, then each module's globals. The glass's buffers are not
-    the registry's: they are its rows, which pool() counts. Returns {"total": (count, bytes),
+    among them: they are its rows, which pool() counts. Returns {"total": (count, bytes),
     "owners": [(path, bytes)], "unowned": [(address, bytes)]}."""
-    live_fn = getattr(_moy_alloc, "live", None) if _moy_alloc is not None else None
+    live_fn = getattr(_moy_mem, "bufs", None) if _moy_mem is not None else None
     if live_fn is None:
         return None
     mods = sys.modules if modules is None else modules
@@ -420,7 +424,7 @@ LATE = ("covers", "launcher", "projects_grid", "wm", "carts", "store", "carts_st
 
 
 def cut(ws, keep=("mem_census", "gc", "sys", "builtins", "micropython",
-                  "uctypes", "esp32", "moy_alloc"), modules=None):
+                  "uctypes", "esp32", "moy_mem"), modules=None):
     """Drop every attribute of `ws` (LATE ones last), then every module's
     globals, collecting after each; record (what, freed bytes, used bytes per
     area) into CUTS and return it. Each row is also printed as it is taken,

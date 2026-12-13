@@ -53,7 +53,7 @@ WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
     owners          the OWNERS line (dev_channel.owners_line): the Lua
                     heap's internal and PSRAM bytes (moycore.alloc_stats),
                     the app services' Lua states' (moycore.svc_budget) and
-                    the buffers moy_alloc's registry holds, each None
+                    the buffers the ledger's BUFS rows hold, each None
                     where the build lacks the meter
     ledger          the LEDGER line (dev_channel.ledger_line): the PSRAM
                     ledger's refusals, cache refusals, drops and strays
@@ -1175,7 +1175,7 @@ class Stage:
             self.b.cmd("code", wait_for="CODE", timeout=20.0)))
 
     def owners(self):
-        """The OWNERS line: the Lua heap and the buffer registry."""
+        """The OWNERS line: the Lua heap and the buffers."""
         self.metrics.update(owners_metrics(
             self.b.cmd("owners", wait_for="OWNERS", timeout=20.0)))
 

@@ -173,12 +173,13 @@ NATIVE = {
 
 # A usermod that registers more than its own name: moy_kernel is the kernel's
 # entry, its frame loop (the module `moy_loop`), the lease table (the module
-# `moy_lease`) and the service model's queues (the module `moy_evq`); moy_app builds the
+# `moy_lease`), the service model's queues (the module `moy_evq`) and the PSRAM
+# ledger (the module `moy_mem`); moy_app builds the
 # user-files layer it serves the files role over, the module `moy_ufiles`; the
 # device APIs' drivers register beside the module of the directory they live
 # in (`moy_http` and `moy_lora` in moy_net, `moy_mic` in moy_audio, `moy_gatt`
 # and `moy_midi` in moy_input).
-USERMOD_MODULES = {"moy_kernel": {"moy_kernel", "moy_loop", "moy_lease", "moy_evq"},
+USERMOD_MODULES = {"moy_kernel": {"moy_kernel", "moy_loop", "moy_lease", "moy_evq", "moy_mem"},
                    "moy_app": {"moy_app", "moy_ufiles"},
                    "moy_net": {"moy_net", "moy_http", "moy_lora"},
                    "moy_audio": {"moy_audio", "moy_mic"},

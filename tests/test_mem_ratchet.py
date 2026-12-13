@@ -31,13 +31,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VERDICTS = {
     ("runtime/editors/editor_handle.py", "__init__"): "the Editor's \"too large\" on open",
     ("runtime/shell/history_router.py", "_autosave_code"): "the idle autosave's \"not now\"",
-    ("device/moycore_glue.py", "_p8_for"): "the PICO-8 launch's verdict",
+    ("device/moycore_glue.py", "_p8_pair"): "the PICO-8 launch's verdict",
 }
 
 HANDLERS = {
     "device/desktop_spine.py": 1,
     "device/moy_webhost.py": 1,
-    "device/moycore_glue.py": 2,
+    "device/moycore_glue.py": 1,
     "device/zero_host.py": 1,
     "device/zero_setup.py": 1,
     "device/zero_svc.py": 2,
@@ -56,7 +56,6 @@ HANDLERS = {
     "runtime/shell/cover_cache.py": 2,
     "runtime/shell/screens.py": 1,
     "runtime/system/wallpaper.py": 1,
-    "runtime/toolkit/moybuf.py": 2,
     "runtime/wm/wm_overlays.py": 3,
     "runtime/wm/wm_paint.py": 1,
     "runtime/wm/wm_windowed.py": 4,

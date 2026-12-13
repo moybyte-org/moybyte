@@ -21,7 +21,7 @@ try:
 except ImportError:  # pragma: no cover - a port with only uio
     import uio as _io
 
-import moybuf as _moybuf
+import moy_mem as _mem
 import story_doc as _doc
 
 SW, SH = _doc.SW, _doc.SH
@@ -156,15 +156,15 @@ def read_indices(blob, dw, dh, out):
 def read_picture(cv, blob, dw, dh):
     """The picture `blob` at dw x dh as `cv`'s RGB565 words: a _Pic over an
     off-heap buffer, or None."""
-    idx = _moybuf.alloc(dw * dh)
+    idx = _mem.buf(dw * dh)
     try:
         if not read_indices(blob, dw, dh, idx):
             return None
-        rgb = _moybuf.alloc(2 * dw * dh)
+        rgb = _mem.buf(2 * dw * dh)
         cv.bake565(idx, dw, dh, rgb)
         return _Pic(rgb, dw, dh)
     finally:
-        _moybuf.free(idx)
+        _mem.free(idx)
 
 
 class Images:
@@ -217,7 +217,7 @@ class Images:
         pic = self._pics.pop(key)
         self._order.remove(key)
         self._bytes -= 2 * pic.w * pic.h
-        _moybuf.free(pic.rgb)
+        _mem.free(pic.rgb)
 
     def forget(self, name=None):
         """Drop a picture (all of them with no name), its size too."""

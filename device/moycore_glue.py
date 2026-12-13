@@ -109,32 +109,35 @@ from app_perms import run_admits_unsigned
 
 _P8_BUFFERS = []
 
+# The machine's memory and its 0x4300 ROM snapshot, in bytes.
+_P8_MEM, _P8_ROM = 65536, 0x4300
+
+
+def _p8_pair():
+    """The PICO-8 machine's memory and ROM snapshot as two BUFS blocks
+    (`moy_mem.buf`, memory_budget.md decision 8), or [] when the ledger
+    cannot give them. The machine is OPTIONAL (moy.h: a host that does not
+    open it offers no __moy_p8 globals, and the port shim keeps its Lua for
+    exactly that), so a refusal runs the slower port rather than failing the
+    cart, and says so on the console's log."""
+    import moy_mem
+    pair = []
+    try:
+        pair.append(moy_mem.buf(_P8_MEM))
+        pair.append(moy_mem.buf(_P8_ROM))
+    except MemoryError as exc:
+        for b in pair:
+            moy_mem.free(b)
+        print("Moybyte p8 machine REFUSED, this run is the slower port:", exc)
+        return []
+    return pair
+
 
 def _p8_buffers():
-    """The PICO-8 machine's 64KB memory and 0x4300 ROM snapshot, once -- or
-    an empty list when the heap cannot give them, which the caller passes on
-    as "no machine".
-
-    The machine is OPTIONAL (moy.h: a host that does not open it offers no
-    __moy_p8 globals, and the port shim keeps its Lua for exactly that), so
-    failing to allocate it must not fail the cart. It did: on the Guition,
-    with the desk and its store up, the S3's MicroPython heap has hundreds of
-    KB free and no 64KB run of it, and every Lua cart -- conformance scenes
-    that never touch the machine included -- died with "MemoryError:
-    allocating 65536 bytes" before drawing a pixel (on glass, 2026-09-03).
-    A collect first is what usually finds the run; a run that still is not
-    there is a slower p8 port, not a dead one. Retried per run rather than
-    remembered, because fragmentation changes."""
+    """The reserved pair, taken once and held for the session; [] while the
+    ledger cannot give it, asked again at the next run."""
     if not _P8_BUFFERS:
-        import gc
-        gc.collect()
-        try:
-            mem = bytearray(65536)
-            rom = bytearray(0x4300)
-        except MemoryError:
-            return []
-        _P8_BUFFERS.append(mem)
-        _P8_BUFFERS.append(rom)
+        _P8_BUFFERS.extend(_p8_pair())
     return _P8_BUFFERS
 
 
@@ -143,31 +146,37 @@ _P8_HOLDER = [None]     # the run the reserved pair is lent to
 
 def _p8_for(run):
     """The machine's buffers for `run`: the reserved pair while no open run
-    holds it, else a pair of its own (two p8 runs at once must not share a
-    machine), or [] when the heap cannot give one."""
+    holds it, else a pair of its own that the run gives back at its close
+    (two p8 runs at once must not share a machine), or [] when the ledger
+    cannot give one."""
     held = _P8_HOLDER[0]
     if held is None or not held._h:
         bufs = _p8_buffers()
         if bufs:
             _P8_HOLDER[0] = run
         return bufs
-    try:
-        return [bytearray(65536), bytearray(0x4300)]
-    except MemoryError:
-        return []
+    run._p8_own = _p8_pair()
+    return run._p8_own
+
+
+def _p8_give(run):
+    """A run's own pair back to the ledger, at its close."""
+    own = getattr(run, "_p8_own", None)
+    run._p8_own = None
+    if own:
+        import moy_mem
+        for b in own:
+            moy_mem.free(b)
 
 
 def reserve_p8_memory():
     """Take the PICO-8 machine's buffers NOW, while the heap is still whole.
 
-    Called from device_boot ahead of the cart-store scan, because that scan is
-    what fragments the heap: after it an S3 has hundreds of KB free and no
-    64KB run of it, and _p8_buffers' first-run allocation fails -- measured on
-    the Guition, where every p8 port then ran without its machine. 81KB held
-    for the whole session is the price of a port running at C speed on every
-    board rather than only on the ones whose heap happened to have room. True
-    when the machine is provisioned; False on a build with no moycore or no
-    room even at boot, in which case first-run allocation stays the fallback."""
+    Called from device_boot ahead of the cart-store scan: 81KB held for the
+    whole session is the price of a port running at C speed on every board.
+    True when the machine is provisioned; False on a build with no moycore or
+    no room even at boot, in which case first-run allocation stays the
+    fallback."""
     if _moycore is None or not hasattr(_moycore, "p8_memory"):
         return False
     return bool(_p8_buffers())
@@ -390,10 +399,9 @@ class MoycoreRun:
                 wire = None
 
         cfg = cfg_blob(ns.get("_moy_cfg") if hasattr(ns, "get") else None) or None
-        # The PICO-8 machine's memory (moy-spec libmoy moy_p8.c), from THIS
-        # heap and handed over like the framebuffer -- not from the ESP heap,
-        # which the S3 boards' MicroPython heap leaves 1.5KB of. Allocated
-        # once; moycore reseeds it per run.
+        # The PICO-8 machine's memory (moy-spec libmoy moy_p8.c), BUFS blocks
+        # handed over like the framebuffer. Taken once; moycore reseeds it
+        # per run.
         if hasattr(_moycore, "p8_memory"):
             bufs = _p8_for(self)
             if bufs:
@@ -807,6 +815,7 @@ class MoycoreRun:
                 if not _SPARE:
                     _SPARE.append((self.snap, self.aq, self.pmem_img))
             self._h = 0
+            _p8_give(self)
             _sheet_drop(getattr(self, "_sheet_hook", None))
             self._sheet_hook = None
             _put_floor(self._floor)

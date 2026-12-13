@@ -5,9 +5,11 @@
 // buffers, and a device-lifetime allocation is what a scan buffer, a paint
 // buffer and a layer are (device/dsi_panel.py, device/device_canvas.py).
 //
-// alloc/free (#186) is the registry-backed pair beside it, for payloads that
-// must not be walked by every gc mark phase; runtime/toolkit/moybuf.py is the Python
-// discipline over it. See the moy_buf block below for what the registry buys.
+// alloc/free (#186) is the registry-backed pair beside it: a freeable buffer
+// of the heap_caps the caller names (the on-glass suites' DMA scratch). The
+// console's own buffers are the PSRAM ledger's (moy_mem.buf,
+// native/moy_kernel/modmoy_mem.c). See the moy_buf block below for what the
+// registry buys.
 
 #include "moy_alloc.h"
 
@@ -67,17 +69,14 @@ static mp_obj_t moy_alloc_malloc_dma(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_alloc_malloc_dma_obj, 1, 2, moy_alloc_malloc_dma);
 
-// -- moy_buf (#186): GC-invisible byte storage with an explicit free ---------
+// -- alloc/free: heap_caps storage with an explicit free ---------------------
 //
-// MicroPython's GC mark phase conservatively scans every word of every live
-// gc-heap block, so warm byte caches (cover runs/bitmaps, RGB565 bakes) tax
-// EVERY collect: measured on the T-Deck, live 638KB -> ~114ms a collect,
-// live 1427KB -> ~243ms. alloc() places such payloads outside the gc heap
-// (PSRAM by default); free() returns them. A registry of live allocations
+// alloc() places a buffer outside the gc heap, in the heap_caps it names
+// (PSRAM by default); free() returns it. A registry of live allocations
 // makes free() refuse any pointer this module did not hand out -- a wrong
 // free raises ValueError instead of corrupting the heap -- and a freed view
 // is neutered (len 0, items NULL) so a stale read raises instead of reading
-// freed memory. Python-side discipline lives in runtime/toolkit/moybuf.py.
+// freed memory.
 
 #if MOY_HAVE_HEAP_CAPS
 typedef struct _moy_buf_node_t {
@@ -193,8 +192,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(moy_alloc_free_obj, moy_alloc_free);
 
 // The VM's teardown, after its sweep (native/moy_kernel/moy_kernel.c): every
 // view that named a registry buffer died with the heap, so every buffer still
-// live is unreachable and goes back now. A cover's bytes and its decode scratch
-// are what a soft reset used to strand, 46,456 B of PSRAM a cycle.
+// live is unreachable and goes back now.
 void moy_alloc_vm_swept(void) {
 #if MOY_HAVE_HEAP_CAPS
     while (moy_buf_live != NULL) {

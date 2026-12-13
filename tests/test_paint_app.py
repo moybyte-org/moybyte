@@ -349,27 +349,20 @@ def test_paints_full_screen_bake_is_borrowed_and_given_back(tmp_path):
 # --------------------------------------------------------------------------- #
 
 class _Loans:
-    """moybuf with the C registry's single-owner rule enforced (see
-    tests/test_moybuf.py): alloc hands out REAL memoryviews so the residency
-    checks fire, and free refuses a foreign or already-freed buffer."""
+    """moy_mem's buffers with the ledger's single-owner rule enforced: buf
+    hands out memoryviews, and free refuses a foreign or already-freed
+    buffer."""
 
     def __init__(self):
         self.live = {}
         self.freed = 0
 
-    def alloc(self, n):
+    def buf(self, n):
         v = memoryview(bytearray(n))
         self.live[id(v)] = n
         return v
 
-    def take(self, payload):
-        b = self.alloc(len(payload))
-        b[:] = payload
-        return b
-
     def free(self, buf):
-        if not isinstance(buf, memoryview):
-            return
         if id(buf) not in self.live:
             raise AssertionError("freed a foreign or already-freed buffer")
         del self.live[id(buf)]
@@ -399,14 +392,14 @@ def _lending(monkeypatch, wall):
     aw = _sys.modules[type(wall).__module__]
     dc._owner_done("wallpaper_bg")     # an earlier test's backdrop: its own lifetime
     loans = _Loans()
-    monkeypatch.setattr(dc, "_moybuf", loans)
-    monkeypatch.setattr(aw, "_moybuf", loans)
+    monkeypatch.setattr(dc, "_mem", loans)
+    monkeypatch.setattr(aw, "_mem", loans)
     return _Ledger(loans, dc), dc
 
 
 class _Ledger:
     """Every off-heap buffer the picture holds: the wallpaper component's
-    indices through moybuf's tracked allocator, and the canvas's bake, which
+    indices through moy_mem's tracked buffers, and the canvas's bake, which
     is the glass's loan to the picture's owner."""
 
     def __init__(self, loans, dc):
@@ -1180,13 +1173,13 @@ def test_paints_frame_path_is_found_on_the_class_or_its_first_base():
 
 
 class _PixLedger:
-    """moybuf over a ledger: what is lent, and what came back."""
+    """moy_mem's buffers over a ledger: what is lent, and what came back."""
 
     def __init__(self):
         self.live = {}
         self.freed = 0
 
-    def alloc(self, n):
+    def buf(self, n):
         b = memoryview(bytearray(n))
         self.live[id(b)] = b
         return b
@@ -1201,11 +1194,11 @@ def test_a_drawings_pixels_are_off_the_heap_and_go_back_when_it_is_replaced(
         tmp_path, monkeypatch):
     """A desk drawing is 600 KB: on the gc heap every collect scans it and
     it wants one run of the heap whole, which a long session's heap stops
-    having. Its pixels are moybuf's, the document their one owner, and a
+    having. Its pixels are a moy_mem buffer, the document their one owner, and a
     replaced document gives them back."""
     from runtime import paint_doc
     ledger = _PixLedger()
-    monkeypatch.setattr(paint_doc, "_moybuf", ledger)
+    monkeypatch.setattr(paint_doc, "_mem", ledger)
     carts = str(tmp_path / "carts")
     ws = host_app.build_workstation(carts)
     app = _open_paint(ws)
