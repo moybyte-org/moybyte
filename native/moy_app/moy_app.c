@@ -947,6 +947,14 @@ int moy_app_prefs_set(moy_appabi_t *a, uint32_t g, const char *key, size_t n,
     }
     moy_settings_lock();
     moy_settings_t *rows = pref_rows(a, row, 1);
+    const char *had;
+    size_t had_n;
+    if (rows != NULL && moy_settings_get(rows, key, n, &had, &had_n) && had_n == json_n
+        && memcmp(had, json, json_n) == 0) {
+        prefs_save(a, rows);            // the text it holds: no change, written only if owed
+        moy_settings_unlock();
+        return MOY_APP_OK;
+    }
     // the set validates the value: one scan of it, not two
     rc = rows == NULL ? MOY_SETTINGS_NOMEM : moy_settings_set(rows, key, n, json, json_n);
     if (rc == MOY_SETTINGS_OK) {

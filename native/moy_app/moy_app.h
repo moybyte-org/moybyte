@@ -304,7 +304,8 @@ int moy_app_theme_variant(moy_appabi_t *a, uint32_t g, char *out, size_t cap, si
 // OK and the text's length in `*len` (copied up to cap), or ABSENT; with no
 // buffer (`out` NULL) it is the size alone, and counted only when it fails. set: OK
 // (the row written, then flushed through the rows' saver: a failed save leaves
-// it dirty for the next), BAD (no key, a key too long, `json` not one value)
+// it dirty for the next; the text the row holds already changes nothing and
+// writes nothing but a save still owed), BAD (no key, a key too long, `json` not one value)
 // or NOMEM. clear: OK, or ABSENT when there was no row.
 int moy_app_prefs_get(moy_appabi_t *a, uint32_t g, const char *key, size_t n,
                       char *out, size_t cap, size_t *len);

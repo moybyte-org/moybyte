@@ -57,6 +57,29 @@ def test_a_prefs_write_never_touches_system_settings(tmp_path):
         _close_mesh(svc, ws)
 
 
+def test_a_pref_set_to_the_text_it_holds_writes_nothing(tmp_path):
+    """A set whose value is the row's own text changes nothing, so nothing is
+    written: a running service that sets what it already holds leaves its
+    prefs file alone (a full store's check on a Zero reads that)."""
+    ws, pl, drv, svc = _open_mesh(tmp_path)
+    try:
+        win = _Window(pl)
+        _sent(drv)
+        win.run('prefs.set("seen", {ch0 = 1})')
+        _frames(drv)
+        path = moy_carts.prefs_path("moymesh", ws.carts_root)
+        assert _prefs_file(ws, "moymesh")["seen"] == {"ch0": 1}
+        os.remove(path)
+        win.run('prefs.set("seen", {ch0 = 1})')
+        _frames(drv)
+        assert not os.path.exists(path), "an unchanged pref wrote the file again"
+        win.run('prefs.set("seen", {ch0 = 2})')
+        _frames(drv)
+        assert _prefs_file(ws, "moymesh")["seen"] == {"ch0": 2}
+    finally:
+        _close_mesh(svc, ws)
+
+
 def _v6_store(tmp_path):
     """A store as a console before the apps' prefs left it: format 1, Moy
     Mesh installed, its rows in system/settings beside a setting."""
