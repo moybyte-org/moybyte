@@ -802,11 +802,17 @@ extern void par_item(int32_t i, int32_t arg) HOOK;
 
 // moy_wasm.c's w_par: the calling thread and a lane take the items in turn,
 // the next untaken one each, and par returns when every one has. The lane is
-// a thread of the game's, on whichever core is free where the console gives
-// it one (moy_os.h's moy_os_caps_t); each item runs on its
-// thread's own C stack, so `stacks` is the wasm module's alone.
+// a thread of the game's, made at the first par and parked between calls, on
+// whichever core is free where the console gives it one (moy_os.h's
+// moy_os_caps_t); each item runs on its thread's own C stack, so `stacks` is
+// the wasm module's alone. The kernel's mutex is a binary semaphore
+// (native/moy_elf/moy_os.c), which any thread may give: `g_par_go` wakes the
+// lane, `g_par_done` says it is through, both held empty between calls.
 static pthread_mutex_t g_par_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_par_go = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_par_done = PTHREAD_MUTEX_INITIALIZER;
 static int32_t g_par_next, g_par_n, g_par_arg;
+static int g_par_lane;          // 0 not made yet, 1 parked, -1 none to be had
 
 static void par_take(void) {
     for (;;) {
@@ -822,8 +828,24 @@ static void par_take(void) {
 
 static void *par_lane(void *u) {
     (void)u;
-    par_take();
-    return NULL;
+    while (pthread_mutex_lock(&g_par_go) == 0) {
+        par_take();
+        pthread_mutex_unlock(&g_par_done);
+    }
+    return NULL;                // the game's end
+}
+
+static int par_lane_up(void) {
+    if (g_par_lane == 0) {
+        pthread_mutex_lock(&g_par_go);
+        pthread_mutex_lock(&g_par_done);
+        pthread_t lane;
+        g_par_lane = pthread_create(&lane, NULL, par_lane, NULL) == 0 ? 1 : -1;
+        if (g_par_lane == 1) {
+            pthread_detach(lane);
+        }
+    }
+    return g_par_lane == 1;
 }
 
 void moy_par(int32_t n, int32_t arg, void *stacks, int32_t size) {
@@ -832,14 +854,18 @@ void moy_par(int32_t n, int32_t arg, void *stacks, int32_t size) {
     if (par_item == NULL || n <= 0) {
         return;
     }
+    pthread_mutex_lock(&g_par_lock);
     g_par_n = n;
     g_par_arg = arg;
     g_par_next = 0;
-    pthread_t lane;
-    int go = n > 1 && pthread_create(&lane, NULL, par_lane, NULL) == 0;
+    pthread_mutex_unlock(&g_par_lock);
+    int go = n > 1 && par_lane_up();
+    if (go) {
+        pthread_mutex_unlock(&g_par_go);
+    }
     par_take();
     if (go) {
-        pthread_join(lane, NULL);
+        pthread_mutex_lock(&g_par_done);
     }
 }
 
