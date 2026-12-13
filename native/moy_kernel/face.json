@@ -58,7 +58,15 @@
       {"py": "unbook(p)", "hand": true, "absent": ["mp"]},
       {"py": "move(p, r)", "hand": true, "absent": ["mp"]},
       {"py": "row_bytes(r)", "hand": true, "absent": ["mp"]},
-      {"py": "dropped(n)", "hand": true, "absent": ["mp"]}
+      {"py": "dropped(n)", "hand": true, "absent": ["mp"]},
+      {"py": "fake_pages(from_bytes)", "hand": true, "absent": ["mp"]},
+      {"py": "resize(p, n)", "hand": true, "absent": ["mp"]},
+      {"py": "heap_reserve(keep, lent)", "hand": true, "absent": ["mp"]},
+      {"py": "heap_lend(delta)", "hand": true, "absent": ["mp"]},
+      {"py": "heap_lent()", "hand": true, "absent": ["mp"]},
+      {"py": "heap_room()", "hand": true, "absent": ["mp"]},
+      {"py": "heap_area(n)", "hand": true, "absent": ["mp"]},
+      {"py": "heap_grow(needed, want)", "hand": true, "absent": ["mp"]}
     ]
   },
   "moy_lease": {
