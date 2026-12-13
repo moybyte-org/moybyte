@@ -61,7 +61,7 @@ NOT_IMAGE = re.compile(r"(_host\.c|/fuzz_[^/]*\.c|/test_apps/)")
 
 DIRECT = {
     "moy_alloc/modmoy_alloc.c": 7,
-    "moy_elf/modmoy_elf.c": 23,
+    "moy_elf/modmoy_elf.c": 12,
     "moy_elf/moy_os.c": 5,
     "moy_elf/moy_os_proc.c": 2,
     "moy_flush/moy_flush.c": 4,
