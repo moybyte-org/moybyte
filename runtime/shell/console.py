@@ -66,6 +66,7 @@ _LAZY_MODULES = {
     "web_console": ("WebConsole",),
     "cards_layer": ("CardsLayer",),
     "code_layer": ("CodeLayer",),
+    "editors_code": ("CodeEditor",),
     "tasks_ui": ("TasksLayer",),
     "settings_layer": ("SettingsLayer",),
     "history_router": ("HistoryRouter",),
