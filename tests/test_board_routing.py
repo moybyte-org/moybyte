@@ -963,7 +963,8 @@ def test_web_runner_audio_pulls_the_kernels_mix():
 
 def test_the_feeder_task_is_pinned_lazy_and_chunked():
     """The I2S feed is a native C task PINNED TO THE BOARD'S MOY_AUDIO_CORE
-    (core 1 unless named; the P4s name 0, off the VM's core) that owns the IDF
+    (core 1 unless named; the P4s, the T-Deck and the CoreS3 name 0, off the
+    VM's core) that owns the IDF
     i2s_std channel and feeds it continuously, decoupled from the frame: the VM
     cannot run Python there, only a pure-C task can. It is created at the
     first focus of a session (moy_aud_focus -> moy_aud_out_start), never at
@@ -983,7 +984,9 @@ def test_the_feeder_task_is_pinned_lazy_and_chunked():
     assert "#define MOY_AUDIO_PRIO (ESP_TASK_TIMER_PRIO - 1)" in tasks
     for board in ("esp32_p4_wifi6_touch_lcd_7b/boards/MOYBYTE_P4",
                   "guition_jc8012p4a1c/boards/MOYBYTE_GUITION_P4",
-                  "elecrow_crowpanel_p4_10_1/boards/MOYBYTE_ELECROW_P4"):
+                  "elecrow_crowpanel_p4_10_1/boards/MOYBYTE_ELECROW_P4",
+                  "lilygo_t_deck_plus_mainline/boards/MOYBYTE_TDECK",
+                  "m5stack_cores3_se/boards/MOYBYTE_CORES3"):
         h = (Path("firmware") / board / "mpconfigboard.h").read_text(encoding="utf-8")
         assert re.search(r"#define MOY_AUDIO_CORE\s+\(0\)", h), board
     for fn in ("i2s_new_channel(", "i2s_channel_init_std_mode(",

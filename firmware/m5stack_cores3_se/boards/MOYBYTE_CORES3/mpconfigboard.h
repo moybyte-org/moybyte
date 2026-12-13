@@ -52,6 +52,10 @@ extern size_t moybyte_gc_split_reserve;
 #define MOY_WASM_STACK_BYTES                (16 * 1024)
 #define MOY_WASM_STACK_PSRAM                (1)
 #define MOY_SERIAL_RING_BYTES               (32768)
+// The audio feeder (native/moy_audio/moy_aud_out.c) on core 0, off the VM's:
+// a cart's synth rendered on core 1 came out of every frame of the cart that
+// made it (A/B'd 2026-12-13 on the p8 bench).
+#define MOY_AUDIO_CORE                      (0)
 
 // The panel (native/moy_lcd): an ILI9342C on SPI2, landscape-native, its D/C
 // on the bus's MISO pad (the spi2 row names no tft_dc), its write clock the

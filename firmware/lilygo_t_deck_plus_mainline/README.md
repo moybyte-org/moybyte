@@ -291,7 +291,7 @@ while the peripheral **keeps** taking frames, which is exactly the pair of facts
 a counter can show and an ear cannot.
 
 The bank is `AudioBank.default()`, so this needs no card and no cart. The
-core-1 feeder task keeps running after the smoke returns — `moy_audio.audio_stop()`
+feeder task keeps running after the smoke returns — `moy_audio.audio_stop()`
 from the REPL stops it.
 
 #### `MODE = "desktop"` (stage 6) — the console

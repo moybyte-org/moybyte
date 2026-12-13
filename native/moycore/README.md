@@ -123,7 +123,7 @@ traps -- so nothing here is touched from another core.
 mono, a queue of 2,048 frames unless the manifest's `"moybyte":
 {"audio_ring": n}` asks otherwise; moy-spec SPEC.md §16.9) is libmoy's
 `moy_stream`, and where the image carries `moy_audio` (its cmake defines
-`MOY_AUDIO_SND`) and the core-1 feeder runs, moycore points the binding's
+`MOY_AUDIO_SND`) and the feeder runs, moycore points the binding's
 `snd` at it (`native/moy_audio/moy_audio_snd.h`): the feeder adds the queue
 into every chunk after the synth, under the same master level, so the cart's
 §8 verbs, the console's sounds and Settings' volume all still apply and the
