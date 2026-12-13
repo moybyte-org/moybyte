@@ -1,11 +1,12 @@
 # Map (grep -n a name to jump there):
 #   reserve_p8_memory     take the PICO-8 buffers while the heap is whole
 #   MoycoreRun            one Lua cart run under moycore
-#   -- the compiled cart  aot_path, wasm_head, missing_imports, CartFrame, WasmRun
+#   -- the compiled cart  aot_path, wasm_head, missing_imports, CartFrame, SlotFrame, WasmRun
 #   aot_path              where a cart's compiled module for a chip lives
 #   missing_imports       what a module imports that this console's table cannot link
 #   wasm_exports          the names a module exports
 #   CartFrame             a compiled cart's frame on its way to the glass
+#   SlotFrame             a native game's frame on its way to the glass, as a CartFrame
 #   WasmRun               one compiled cart run
 #   LuaRuntime            ws.runtimes["lua"]
 #   make_moycore_runtime  the Lua runtime factory
