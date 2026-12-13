@@ -32,7 +32,8 @@ skips, exit 0, where the records are absent (CI has none) or a board it names
 has none on this machine.
 
 THE TABLES. Per board, the carts (the roster `tools/p4_perf.py` runs, then any
-other cart a record carries): drawn fps and frame ms. Then the desk: idle,
+other cart a record carries, the PICO-8 bench's `p8 <lid>` among them, `-` on
+a machine whose corpus lacks the cart): drawn fps and frame ms. Then the desk: idle,
 collector, heap and window drag. Then memory: the code area, the Lua heap
 and the buffer registry at the idle desk, and what one cart per runtime left
 behind when opened and closed (its `cycle` metrics, tools/perf_drift.py).

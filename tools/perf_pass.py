@@ -96,6 +96,13 @@ WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
                     (NATIVE_CHIPS), the cart built with it too is pushed over
                     it and measured on that module ("Jet Teapot native
                     uncapped")
+    PICO-8 bench    where the board runs Lua carts, the carts of
+                    tools/p8_bench.py's BENCH this machine's corpus holds:
+                    each imported with its driver, pushed, run uncapped,
+                    measured as a roster cart once its scripted scenario has
+                    reached play (`p8 <lid> fps`, `p8 <lid> frame`) and
+                    removed; a cart the corpus lacks is ABSENT, its metrics
+                    None and information only (the condition `p8_absent`)
 
 and leaves the board as it found it: no cart, diag, uncap and the FPS chip as
 they were, the window it opened closed, the carts it pushed gone.
@@ -215,6 +222,9 @@ PERF_SAMPLES = 2
 # Jet Teapot's frame cost follows the teapot's turn, 39 to 54 ms on an S3
 # over about 9 s: two samples read whichever half of the turn they landed on.
 COMPILED_SAMPLES = 5
+# PERF's phases a PICO-8 bench cart's record keeps (its condition `split`):
+# the loop's work, the cart's update and draw, the console's draw and flush.
+SPLIT = ("busy", "logic", "render", "draw", "flush")
 IDLE_SECS = 6.0
 DRAG_FRAMES = 300
 # Loop frames per drawn frame past which a loop spins rather than paces.
@@ -1355,16 +1365,17 @@ class Stage:
                 b.pyval("ws.wm.close_window_kind('settings')", timeout=10)
                 b.drain(1.0)
 
-    def cart(self, title, label=None, samples=PERF_SAMPLES, tier=None):
-        self._cart(title, label, samples, tier)
+    def cart(self, title, label=None, samples=PERF_SAMPLES, tier=None,
+             ready=None, split=False):
+        self._cart(title, label, samples, tier, ready, split)
 
-    def _cart(self, title, label, n, tier=None):
+    def _cart(self, title, label, n, tier=None, ready=None, split=False):
         import p4_perf
         b = self.b
         label = label or title
         try:
             r = p4_perf.measure(b, title, FPS_SECS, lambda *x: None,
-                                settle=SETTLE_SECS)
+                                settle=SETTLE_SECS, ready=ready)
             if r is None:
                 raise RuntimeError("not on this board's shelf")
             if r["title"] != title:
@@ -1392,6 +1403,11 @@ class Stage:
                 self.diag(False)
             self.metrics["%s frame" % label] = perf_metrics(samples, label)[
                 "%s frame" % label]
+            if split:
+                # where the frame went: PERF's phase ms, each a median
+                self.conditions.setdefault("split", {})[label] = {
+                    k: p4_perf._median(s.get(k) for s in samples)
+                    for k in SPLIT}
             if samples and all(spins(s) for s in samples):
                 self.errors["%s frame" % label] = (
                     "the loop spins between drawn frames (%d loop frames a "
@@ -1452,6 +1468,72 @@ class Stage:
                 push_cart.drop_folders(b, [COMPILED_FOLDER])
             if dual:
                 push_cart.consent_give_back(b, consent)
+
+    # -- the PICO-8 bench --------------------------------------------------
+
+    def p8_bench(self, entry):
+        """One cart of the PICO-8 bench (tools/p8_bench.py): imported from
+        the corpus with its driver, pushed, run uncapped, measured as a
+        roster cart once its scenario has reached play, removed. A cart the
+        corpus lacks is ABSENT: its metrics None and information only, the
+        condition `p8_absent` naming it, and nothing fails."""
+        import p8_bench
+        lid = entry["lid"]
+        label = p8_bench.label(lid)
+        if p8_bench.source(lid) is None:
+            for suffix, unit, better in ((" fps", "fps", HIGHER),
+                                         (" frame", "ms", LOWER)):
+                self.metrics[label + suffix] = metric(None, unit, better,
+                                                      gated=False)
+            self.conditions.setdefault("p8_absent", []).append(lid)
+            return
+        work = tempfile.mkdtemp(prefix="moy_p8_bench_")
+        try:
+            local = p8_bench.build(entry, os.path.join(work, p8_bench.folder(lid)))
+            self._p8_bench(entry, local)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    def _p8_bench(self, entry, local):
+        import p8_bench
+        import push_cart
+        b = self.b
+        lid = entry["lid"]
+        folder = p8_bench.folder(lid)
+        t = time.monotonic()
+        fresh = push_cart.push_folder(b, self.board_dir, local, folder)
+        self.phases["%s push" % p8_bench.label(lid)] = round(time.monotonic() - t, 1)
+        uncap_was = bool(b.pyval("getattr(ws, 'uncap', False)", timeout=10))
+
+        def ready(board, running):
+            self.conditions.setdefault("p8_play", {})[lid] = self._p8_play(entry)
+        try:
+            b.cmd("uncap 1", wait_for="REMOTE uncap")
+            self.cart(p8_bench.title(lid), p8_bench.label(lid), ready=ready,
+                      split=True)
+        finally:
+            b.cmd("uncap %d" % uncap_was, wait_for="REMOTE uncap")
+            if fresh:
+                push_cart.drop_folders(b, [folder])
+
+    def _p8_play(self, entry):
+        """Waits for the scenario's `play` tick (`p8bench_tick`, the driver's
+        count of logic ticks); the tick it read. A run that failed, or has
+        not reached it in the time its ticks take at a quarter of the cart's
+        rate (a scenario that stalled), fails the cart's phase."""
+        import p8_bench
+        b = self.b
+        want = entry["play"]
+        limit = time.monotonic() + max(20.0, 4.0 * want / p8_bench.RATE)
+        tick = None
+        while time.monotonic() < limit:
+            tick, error = b.pyval(p8_bench.TICK_READ, timeout=10) or (None, None)
+            if error:
+                raise RuntimeError("the cart failed at tick %r: %s" % (tick, error))
+            if isinstance(tick, int) and tick >= want:
+                return tick
+            b.drain(0.5)
+        raise RuntimeError("the scenario stalled at tick %r of %d" % (tick, want))
 
     # -- the whole stage ---------------------------------------------------
 
