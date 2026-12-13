@@ -32,7 +32,9 @@ ledger keeps; a board without PSRAM keeps that one. The growth step's cap
 Applied by `moybyte_patch_gc_ledger` in tools/esp32_build_lib.sh, to
 `py/gc.c`, `ports/esp32/gccollect.c` and `ports/esp32/mpconfigport.h`.
 All-or-nothing: every hunk must match exactly once or nothing is written and
-the exit is non-zero. A tree already carrying the marker is left as it is.
+the exit is non-zero. A tree carrying this version is left as it is; one
+carrying another version (tools/patch_key.py) or the split-reserve patch is
+refused, naming the reset.
 The host's unix build applies none of the gc patches.
 """
 
@@ -41,7 +43,11 @@ from __future__ import annotations
 import os
 import sys
 
+import patch_key
+
 MARKER = "Moybyte: gc ledger"
+# What moybyte_patch_gc_split_reserve leaves in gccollect.c.
+SPLIT_RESERVE = "MOYBYTE_GC_SPLIT_RESERVE"
 
 HUNKS = [
     ("py/gc.c", "query",
@@ -115,15 +121,21 @@ HUNKS = [
 
 def apply(mpy_dir):
     """Patch the checkout under `mpy_dir`; returns "patched" or "already", or
-    exits naming the hunk that did not match exactly once."""
+    exits naming the hunk that did not match exactly once, or the patch an
+    older tree carries in its place."""
     paths = sorted({f for f, _, _, _ in HUNKS})
     texts = {}
     for rel in paths:
         with open(os.path.join(mpy_dir, rel), encoding="utf-8") as fh:
             texts[rel] = fh.read()
-    if all(MARKER in texts[rel] for rel in paths):
+    k, hunks = patch_key.keyed(MARKER, HUNKS)
+    if patch_key.state(texts, MARKER, k, mpy_dir, "gc ledger patch") == "applied":
         return "already"
-    for rel, name, old, new in HUNKS:
+    if SPLIT_RESERVE in texts["ports/esp32/gccollect.c"]:
+        sys.exit("!! gc ledger patch: %s carries moybyte_patch_gc_split_reserve, which this "
+                 "patch replaces: reset the tree to stock and build again -- git -C %s "
+                 "checkout -- . -- every patcher applies from stock" % (mpy_dir, mpy_dir))
+    for rel, name, old, new in hunks:
         n = texts[rel].count(old)
         if n != 1:
             sys.exit("!! gc ledger patch did not apply -- %s hunk %r matches %d times "

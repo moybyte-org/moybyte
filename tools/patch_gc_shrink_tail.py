@@ -45,7 +45,8 @@ MOYBYTE_GC_SHRINK_MIN, and its sweep is stock.
 Applied by `moybyte_patch_gc_shrink_tail` in tools/esp32_build_lib.sh, to
 `py/gc.c` and `ports/esp32/gccollect.c`. All-or-nothing: every hunk must
 match exactly once or nothing is written and the exit is non-zero. A tree
-already carrying the marker is left as it is. The host's unix build applies
+carrying this version of a layer is left as it is, and one carrying another
+version of it is refused, naming the reset (tools/patch_key.py). The host's unix build applies
 none of the gc patches. Independent of the other gc patches: no hunk touches
 their lines.
 """
@@ -54,6 +55,8 @@ from __future__ import annotations
 
 import os
 import sys
+
+import patch_key
 
 MARKER = "Moybyte: area tail shrink"
 
@@ -216,10 +219,12 @@ LENT_HUNKS = [
 ]
 
 
-def _apply_layer(texts, paths, marker, hunks):
-    """`hunks` over `texts` unless every file carries `marker`: whether any
-    was applied; exits naming a hunk that did not match exactly once."""
-    if all(marker in texts[rel] for rel in paths):
+def _apply_layer(texts, mpy_dir, marker, hunks):
+    """`hunks` over `texts` unless the tree carries this version of them
+    (tools/patch_key.py): whether any was applied; exits naming a hunk that
+    did not match exactly once, or a tree with another version."""
+    k, hunks = patch_key.keyed(marker, hunks)
+    if patch_key.state(texts, marker, k, mpy_dir, "gc tail-shrink patch") == "applied":
         return False
     for rel, name, old, new in hunks:
         n = texts[rel].count(old)
@@ -238,8 +243,8 @@ def apply(mpy_dir):
     for rel in paths:
         with open(os.path.join(mpy_dir, rel), encoding="utf-8") as fh:
             texts[rel] = fh.read()
-    first = _apply_layer(texts, paths, MARKER, HUNKS)
-    lent = _apply_layer(texts, paths, LENT_MARKER, LENT_HUNKS)
+    first = _apply_layer(texts, mpy_dir, MARKER, HUNKS)
+    lent = _apply_layer(texts, mpy_dir, LENT_MARKER, LENT_HUNKS)
     if not (first or lent):
         return "already"
     for rel in paths:

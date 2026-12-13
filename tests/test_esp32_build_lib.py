@@ -2529,7 +2529,7 @@ def test_the_gc_tail_shrink_cuts_only_an_area_grown_while_the_reserve_is_lent(tm
         sys.path.pop(0)
     first = {}
     for rel, text in _GC_SHRINK_STOCK.items():
-        for f, _, old, new in P.HUNKS:
+        for f, _, old, new in P.patch_key.keyed(P.MARKER, P.HUNKS)[1]:
             if f == rel:
                 text = text.replace(old, new)
         first[rel] = text
@@ -2885,3 +2885,60 @@ def test_the_p4_boot_check_resets_the_chip_once_for_an_axi_deadlock():
     assert "MOY_RWDT_STG_RESET_RTC << LP_WDT_WDT_STG0_S" in body
     assert "__attribute__((constructor))" in src[src.index("THE AXI DEADLOCK"):src.index(
         "static void sd_axi_deadlock_check")]
+
+
+# A patcher keyed on its marker alone skips a tree patched by its older text,
+# and the image compiles the old patch silently: the keyed patchers' marker
+# carries a digest of their hunks (tools/patch_key.py).
+_KEYED = (
+    ("patch_gc_ledger", lambda: _GC_LEDGER_STOCK, ("MARKER",)),
+    ("patch_gc_shrink_tail", lambda: _GC_SHRINK_STOCK, ("MARKER", "LENT_MARKER")),
+)
+
+
+def _tool(name):
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import importlib
+        return importlib.import_module(name)
+    finally:
+        sys.path.pop(0)
+
+
+@pytest.mark.parametrize("name, stock, markers", _KEYED, ids=[k[0] for k in _KEYED])
+def test_a_patch_body_that_changes_under_the_same_marker_is_refused_on_a_patched_tree(
+        tmp_path, name, stock, markers):
+    """Each hunk's body changed with its marker kept: the tree its old text
+    patched is refused with the reset named, never taken for this version."""
+    P = _tool(name)
+    for rel, text in stock().items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    assert P.apply(str(tmp_path)) == "patched"
+    assert P.apply(str(tmp_path)) == "already"
+    patched = {rel: (tmp_path / rel).read_text(encoding="utf-8") for rel in stock()}
+    for attr in ("HUNKS", "LENT_HUNKS"):
+        hunks = getattr(P, attr, None)
+        if hunks is None:
+            continue
+        for i, (f, n, old, new) in enumerate(hunks):
+            changed = list(hunks)
+            changed[i] = (f, n, old, new + "/* changed */\n")
+            with pytest.MonkeyPatch.context() as mp:
+                mp.setattr(P, attr, changed)
+                with pytest.raises(SystemExit) as err:
+                    P.apply(str(tmp_path))
+            assert "another version of this patch" in str(err.value)
+            assert "checkout -- ." in str(err.value)
+            for rel, text in patched.items():
+                assert (tmp_path / rel).read_text(encoding="utf-8") == text
+
+
+def test_the_gc_ledger_patch_names_the_split_reserve_a_tree_carries(tmp_path):
+    texts = dict(_GC_LEDGER_STOCK)
+    texts["ports/esp32/gccollect.c"] = texts["ports/esp32/gccollect.c"].replace(
+        "    return heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT);\n",
+        "    if (pool <= MOYBYTE_GC_SPLIT_RESERVE) return 0;\n")
+    r = _ledger(tmp_path, texts)
+    assert r.returncode != 0 and "moybyte_patch_gc_split_reserve" in r.stderr
+    assert "checkout -- ." in r.stderr
