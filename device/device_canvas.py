@@ -2794,7 +2794,7 @@ class DeviceCanvas:
     def __enter__(self):
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, typ, val, tb):         # named, not *exc: a tuple a frame would allocate
         self.unhold()
 
     def keep(self, order):

@@ -270,7 +270,7 @@ class Buf:
     def __enter__(self):
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, typ, val, tb):         # named, not *exc: a tuple a frame would allocate
         self._hold_by(-1)
 
     def keep(self, order):
