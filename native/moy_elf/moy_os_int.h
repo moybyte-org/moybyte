@@ -7,6 +7,7 @@
 #include "moy_platform.h"
 
 #include "moy_kmem.h"
+#include "moy_mem.h"
 #include "moy_tasks.h"
 
 #include <errno.h>

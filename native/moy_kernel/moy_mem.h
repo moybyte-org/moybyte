@@ -37,10 +37,29 @@
 // free tail (moy_mem_resize) and frees an area through MP_PLAT_FREE_HEAP
 // (moy_mem_give): tools/patch_gc_ledger.py and tools/patch_gc_shrink_tail.py.
 // A growth leaves the C side the RESERVE: the board's desk figure (`keep`,
-// MOYBYTE_GC_SPLIT_KEEP), or its `lent` figure (MOYBYTE_GC_SPLIT_LENT) while a
-// run is lent it (moy_mem_heap_lend). A growth that would leave less, or
-// that PSRAM cannot give `needed` bytes of, is refused whole: never an area
-// too small to hold the request that grew it.
+// MOYBYTE_GC_SPLIT_KEEP) while no run reserves, and its `lent` figure
+// (MOYBYTE_GC_SPLIT_LENT) plus what the runs have still to take while one
+// does (THE RUNS). A growth that would leave less, or that PSRAM cannot give
+// `needed` bytes of, is refused whole: never an area too small to hold the
+// request that grew it.
+//
+// THE RUNS. A run's need is a reservation (moy_mem_need): the caches its
+// load's takes would drop are dropped first, until PSRAM has its total free
+// beside what other runs have still to take, and a block of its largest;
+// then the row holds it. What the row takes from then on draws it down, and
+// neither the heap nor a cache may grow into what is left: both are held to
+// the reserve, which counts it. A row's need is met (moy_mem_need with 0)
+// when its load is answered, since the blocks a runtime makes past the
+// ledger (WAMR's own) draw nothing down; the row reserves, and the reserve
+// stays the lent figure, until moy_mem_need_end or its moy_mem_end.
+//
+// THE SHORTFALL. Growth nobody declared -- a Lua chunk, a compiled run's
+// memory.grow, a run with no declared memory -- asks moy_mem_post when the
+// heap refuses it, then tries once more. On the VM's task the drops are made
+// in place; on another task the shortfall is posted to the VM's task through
+// the poster the kernel gives the ledger (moy_mem_poster: a session's own
+// handshake, else moy_vmq's hop), the caller waiting for the drops. With no
+// poster, or one that cannot reach the VM's task, it is refused.
 //
 // THE CACHES (memory_budget.md, 4.4). A cache is one block of the CACHE
 // row whose loss costs its holder a repaint or a re-read: its ORDER (the drop
@@ -63,7 +82,8 @@
 // nothing and takes no lock: it marks what the cache backed as gone and
 // neuters its views), the block is freed and the EPOCH moves, which the
 // console's frame gate reads as dirty. A take on any other task, and every
-// quiet take (moy_mem_try, a growth's smaller asks), drops nothing.
+// quiet take (moy_mem_try, a growth's smaller asks), drops nothing: growth
+// nobody declared posts its shortfall to the VM's task (THE SHORTFALL).
 //
 // THE CHAOS LEVER (moy_mem_chaos, the guards of memory_budget.md 7): DROP
 // drops every unheld cache at each required take and growth on the VM's
@@ -162,6 +182,9 @@ typedef struct {
     uint32_t strays;            // gives of a block the table has no entry for
     uint32_t stale;             // entries a new block at the same address replaced
     uint32_t caches, cache_bytes;   // the caches now, held ones included
+    uint32_t posts;             // shortfalls posted to the VM's task
+    uint32_t reserved;          // what the runs have still to take of their needs
+    uint32_t runs;              // rows that reserve now (THE RUNS)
 } moy_mem_stats_t;
 
 // The ledger made over `ops` with a block table of `entries` (0: none, a
@@ -186,10 +209,9 @@ void moy_mem_uncharge(uint32_t row, size_t n);
 void *moy_mem_resize(void *p, size_t n);
 
 // THE HEAP's calls. The reserve's two figures and the growth step, from the
-// board at boot (all 0 until then: no reserve); a run lent the reserve (+1)
-// or giving it back (-1); whether one is lent now.
+// board at boot (all 0 until then: no reserve); whether a run reserves now,
+// so the reserve is the lent figure (THE RUNS).
 void moy_mem_heap_reserve(size_t keep, size_t lent, size_t step);
-void moy_mem_heap_lend(int delta);
 bool moy_mem_heap_lent(void);
 // The bytes one growth could take now: PSRAM's free bytes less the reserve,
 // at most its largest block. A pure query, for gc_info under the gc's mutex.
@@ -231,6 +253,21 @@ uint32_t moy_mem_epoch(void);           // moved by every drop; compare with !=
 // on the VM's task; whether it has them now (an admission's fit check).
 bool moy_mem_room(size_t total, size_t block);
 void moy_mem_chaos(int mode);           // MOY_MEM_CHAOS_*
+
+// THE RUNS' calls. Row `row` reserves `total` bytes with a block of `block`
+// once the drops make room for them: OK; NOMEM (nothing reserved, the reason
+// in moy_mem_why); STALE; BAD (a cache row, or past 4 GB). With
+// `total` 0 its need is met: what is left of it goes back and the row still
+// reserves. moy_mem_need_end: the run is over, the row reserves no more.
+int moy_mem_need(uint32_t row, size_t total, size_t block);
+void moy_mem_need_end(uint32_t row);
+// THE SHORTFALL's calls: whether PSRAM has `total` bytes free beside the
+// runs' reservations and a block of `block`, after the drops the VM's task
+// made for them (posted to it from another task, the caller waiting); and
+// the kernel's way to reach that task: `post(fn, arg)` runs fn(arg) on it
+// and returns once it has, or false where it cannot.
+bool moy_mem_post(size_t total, size_t block);
+void moy_mem_poster(bool (*post)(void (*fn)(void *arg), void *arg));
 // The calling task is the VM's from now on: the one task that drops.
 void moy_mem_vm(void);
 

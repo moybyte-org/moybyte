@@ -197,6 +197,22 @@ int main(int argc, char **argv) {
     if (strcmp(verb, "app") == 0) {
         return app();
     }
+    if (strcmp(verb, "grow") == 0 && argc > 3) {
+        // `grow PAGES MS`: wait MS (the console sets PSRAM short meanwhile),
+        // then grow the linear memory by PAGES and write its last byte
+        for (int ms = atoi(argv[3]); ms > 0; ms -= 20) {
+            usleep(20000);
+        }
+        long was = (long)__builtin_wasm_memory_grow(0, atoi(argv[2]));
+        if (was < 0) {
+            printf("grow refused\n");
+            return 1;
+        }
+        volatile uint8_t *end = (volatile uint8_t *)(__builtin_wasm_memory_size(0) * 65536 - 1);
+        *end = 7;
+        printf("grew %d pages, last byte %d\n", atoi(argv[2]), *end);
+        return 0;
+    }
     if (strcmp(verb, "hostile") == 0 && argc > 2) {
         return hostile(argv[2]);
     }

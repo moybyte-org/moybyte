@@ -714,7 +714,8 @@ def owners_line(moycore=None, moy_mem=None, covers=None):
 # moy_mem_stats_t, in its order), by the name the line gives each.
 LEDGER_FIELDS = ("psram_free", "psram_largest", "table_cap", "table_used", "table_high",
                  "rows", "rows_high", "refused", "over", "cache_refused", "drops",
-                 "drop_bytes", "strays", "stale", "caches", "cache_bytes")
+                 "drop_bytes", "strays", "stale", "caches", "cache_bytes", "posts",
+                 "reserved", "runs")
 
 
 def ledger_line(moy_mem=None, gc=None):

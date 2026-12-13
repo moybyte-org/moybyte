@@ -52,7 +52,8 @@ static volatile uint8_t g_never;
 // with a stack of its own: 0 when it faults.
 static uint32_t u_bind(moy_os_proc_t *p) {
     uint32_t len = 1024;
-    uint8_t *stack = heap_caps_aligned_alloc(MOY_U_ALIGN, len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    uint8_t *stack = moy_mem_take(moy_mem_kind_row(MOY_MEM_PROCS), len, MOY_U_ALIGN,
+                                  MOY_KMEM_PSRAM);
     if (stack == NULL) {
         return 0;
     }
@@ -239,7 +240,7 @@ static bool proc_end(moy_os_proc_t *p) {
 #ifdef MOY_OS_UMODE
         moy_os_u_scrub_free(m->mem);
 #elif defined(MOY_ON_BOARD)
-        heap_caps_free(m->mem);
+        (void)moy_mem_give(m->mem);
 #endif
         moy_os_free(m);
     }

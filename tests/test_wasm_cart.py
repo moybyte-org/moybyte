@@ -987,6 +987,38 @@ def test_a_load_that_still_runs_out_of_memory_gets_the_same_notice(tmp_path):
     assert ws.run.player.cart_error.endswith("refused: bad signature")
 
 
+def test_a_compiled_run_reserves_its_footprint_meets_it_and_gives_it_back(tmp_path,
+                                                                        monkeypatch):
+    """The load's footprint is the run's reservation (native/moy_kernel/moy_mem.h,
+    THE RUNS): asked before the load, met once the load is answered, and
+    gone at the run's end; a refused fit or a failed load leaves none."""
+    _binding_or_skip()
+    import moy_mem
+    ws = host_app.build_workstation(_store(tmp_path, _hello))
+    real = ws.runtimes["wasm"]
+    asked = []
+    need = moy_mem.need
+
+    def watched(total, block):
+        asked.append((total, block, moy_mem.heap_lent()))
+        return need(total, block)
+    monkeypatch.setattr(moy_mem, "need", watched)
+    open_cart(ws, "Hello Wasm")
+    assert ws.run.player.notice is None and ws.run.player.cart_error is None
+    total, block = real.footprint(ws.cart)
+    assert asked == [(total, block, False), (0, 0, True)], "reserved, then met"
+    assert moy_mem.stats()[17:19] == (0, 1), "nothing left to take, the row reserving"
+    ws.spine.exit_to_caller()
+    assert not moy_mem.heap_lent(), "the run's end gives it back"
+    for runtime in (_Runtime(real, memory=(1, 1)),
+                    _Runtime(real, start=RuntimeError("refused: bad signature"))):
+        ws.runtimes["wasm"] = runtime
+        open_cart(ws, "Hello Wasm")
+        assert ws.run.player.notice or ws.run.player.cart_error
+        assert not moy_mem.heap_lent()
+        ws.spine.exit_to_caller()
+
+
 def test_a_console_whose_largest_block_is_too_small_says_so(tmp_path):
     _binding_or_skip()
     ws = host_app.build_workstation(_store(tmp_path, _hello))
@@ -999,52 +1031,96 @@ def test_a_console_whose_largest_block_is_too_small_says_so(tmp_path):
                                 "enough."), ws.run.player.notice
 
 
-class _Room:
-    """`moy_mem.room` as the Player asks it, counted: the ledger's drops for
-    a load's need (native/moy_kernel/moy_mem.h, THE DROPS)."""
+def _parked_desk(tmp_path):
+    """A P4-shaped console in console mode over three parked windows."""
+    ws = host_app.build_workstation(_store(tmp_path, _hello), sys_size=(1024, 600),
+                                    font_scale=1, windowed=True)
+    for app in ("settings", "handbook", "files"):
+        if app == "settings":
+            ws.open_settings()
+        else:
+            ws.spine.open_app(ws.app(app))
+    ws.wm.sync_windows()
+    wins = dict(ws.wm.windows)
+    ws.home.open_library()                            # the desk's PLAY
+    ws.launcher_layer.prealloc_retained()
+    return ws, wins
 
-    def __init__(self):
-        self.asked = []
-
-    def __call__(self, total, block):
-        self.asked.append((total, block))
-        return True
 
 
-def test_a_failed_fit_asks_the_ledger_for_room_and_runs_once_it_fits(tmp_path, monkeypatch):
-    """A compiled cart that does not fit has the ledger drop the unheld
-    caches its load's own takes would drop, in the ledger's order, for its
-    need, and runs when what is free then fits it
-    (docs/theme_and_shell_2026-11.md §8.1)."""
+class _Ledger(_Runtime):
+    """The host runtime whose memory is the ledger's fake PSRAM (free,
+    largest), and whose footprint may be set."""
+
+    def __init__(self, real, need=None):
+        super().__init__(real)
+        self.need = need
+
+    def footprint(self, cart):
+        return self.need if self.need is not None else self.real.footprint(cart)
+
+    def memory(self, cart=None):
+        from runtime import moy_mem as mm
+        st = mm.stats()
+        return st[0], st[1]
+
+
+@pytest.fixture
+def fake_psram():
+    """The ledger over a fake PSRAM heap, so a fit's need meets the caches the
+    desk holds (native/moy_kernel/moy_mem.h, THE RUNS); the host's own again
+    afterwards."""
+    from runtime import moy_mem as mm
+    mm.fake(24 << 20, 1 << 16)
+    yield mm
+    mm.need_end()
+    mm.fake(0)
+
+
+STAMP = 1024 * 600 // 3 + 1                # under one parked window's stamp
+
+
+def test_a_fit_that_needs_room_gets_it_through_the_needs_drops(tmp_path, fake_psram):
+    """A compiled cart whose load finds PSRAM short reserves its footprint
+    once the ledger's drops make the room: the parked windows' stamps first,
+    oldest first, no further than the need (native/moy_kernel/memory_budget.md,
+    decision 6); a dropped stamp's window draws again when the desk comes
+    back."""
     _binding_or_skip()
-    from runtime import player as player_mod
-    ws = host_app.build_workstation(_store(tmp_path, _hello))
-    rt = ws.runtimes["wasm"]
-    room = _Room()
-    monkeypatch.setattr(player_mod._mem, "room", room)
-
-    class Growing(_Runtime):
-        def memory(self, cart=None):
-            need = self.real.footprint(ws.cart)
-            return (need[0], need[1]) if room.asked else (1, 1)
-
-    ws.runtimes["wasm"] = Growing(rt)
+    mm = fake_psram
+    ws, wins = _parked_desk(tmp_path)
+    rt = ws.runtimes["wasm"] = _Ledger(ws.runtimes["wasm"])
+    cart = next(c for c in ws.carts.all if c["title"] == "Hello Wasm")
+    total = rt.footprint(cart)[0]
+    filler = mm.take(mm.kind_row(mm.KERNEL), mm.stats()[0] - total + STAMP + STAMP // 2)
+    assert filler
+    drops = mm.stats()[10]
     open_cart(ws, "Hello Wasm")
     assert ws.run.player.notice is None and ws.run.player.cart_error is None
-    need = rt.footprint(ws.cart)
-    assert room.asked == [(need[0], need[1])]
+    assert mm.stats()[10] == drops + 2
+    assert [k for k, w in wins.items() if not w.buf.live] == ["settings", "handbook"]
+    ws.spine.exit_to_caller()
+    mm.give(filler)
+    ws.home.open_desk()
+    ws.wm.sync_windows()
+    assert all(w.buf.live for w in ws.wm.windows.values())
 
 
-def test_a_fit_the_ledgers_drops_cannot_make_says_so(tmp_path, monkeypatch):
+def test_a_fit_that_never_passes_says_so_once_and_drops_nothing(tmp_path, fake_psram):
+    """A need the caches cannot make is refused at once: the fit notice, one
+    refusal counted, and no cache dropped for nothing."""
     _binding_or_skip()
-    from runtime import player as player_mod
-    ws = host_app.build_workstation(_store(tmp_path, _hello))
-    room = _Room()
-    monkeypatch.setattr(player_mod._mem, "room", room)
-    ws.runtimes["wasm"] = _Runtime(ws.runtimes["wasm"], memory=(1, 1))
+    mm = fake_psram
+    ws, wins = _parked_desk(tmp_path)
+    st = mm.stats()
+    ws.runtimes["wasm"] = _Ledger(ws.runtimes["wasm"], need=(st[0] + st[15] + (1 << 20), 0))
+    refused, drops = st[7], st[10]
     open_cart(ws, "Hello Wasm")
     assert ws.run.player.notice is not None
-    assert len(room.asked) == 1
+    assert ws.run.player.notice_title == "Too big for this console."
+    assert mm.stats()[7] == refused + 1 and mm.stats()[10] == drops
+    assert all(w.buf.live for w in wins.values())
+    assert not mm.heap_lent()
 
 
 def test_the_notice_never_reads_as_a_fit():

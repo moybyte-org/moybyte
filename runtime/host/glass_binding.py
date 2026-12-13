@@ -270,7 +270,7 @@ class Buf:
     def __enter__(self):
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, typ, val, tb):         # named, not *exc: a tuple a frame would allocate
         self._hold_by(-1)
 
     def keep(self, order):
@@ -312,9 +312,7 @@ def _sweep_bufs():
         raise held
 
 
-def buf(nbytes, role, owner=0, high=False):
-    # `high` places a board's bytes beside a run at PSRAM's high end; the host
-    # has one heap.
+def buf(nbytes, role, owner=0):
     lib = _lib()
     n = int(nbytes)
     if n <= 0:

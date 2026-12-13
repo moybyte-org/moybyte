@@ -1216,15 +1216,15 @@ class CartFrame:
 
     def scratch(self, n):
         """At least `n` bytes of DMA-reachable PSRAM for the frame's
-        snapshot, or None when there are none to be had: a high buffer
-        (moy_glass's), made before the run (WasmRun), so the run's blocks are
-        cut right below it."""
+        snapshot, or None when there are none to be had: made before the
+        run's load (WasmRun), inside the room the run reserved
+        (native/moy_kernel/moy_mem.h, THE RUNS)."""
         s = self._scratch
         if s is not None and len(s) >= n:
             return s
         self._free()
         try:
-            b = _glass.buf(n, _glass.ROLE_SCRATCH, 0, True)
+            b = _glass.buf(n, _glass.ROLE_SCRATCH, 0)
         except MemoryError:
             return None
         if b.origin == _glass.ORIGIN_HEAP:
@@ -1447,9 +1447,9 @@ class WasmRun(MoycoreRun):
                                       swapped, unsigned_ok, interp, joined, ring,
                                       app, lay, exts)
 
-        # The frame's scratch is made before the run, at the high end of the
-        # free space, so the run's blocks are cut right below it (moy_kmem.h,
-        # THE HIGH END) and the run's end gives both back in one piece.
+        # The frame's scratch is made before the run's load, inside the room
+        # the Player reserved for the run (native/moy_kernel/moy_mem.h, THE
+        # RUNS).
         sc = getattr(ws, "sys_canvas", None)
         frame = None
         if getattr(sc, "presents_frames", False):

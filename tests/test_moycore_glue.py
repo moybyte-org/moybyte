@@ -2682,7 +2682,7 @@ def test_the_scratch_is_the_runs_and_freed_once_nothing_reads_it(tmp_path):
         # was let go: from here on the canvas is all that holds the game.
         assert world.core.calls == [("frame_settle",)]
 
-        def refuse(n, role, owner=0, high=False):
+        def refuse(n, role, owner=0):
             raise MemoryError
         world.mod._glass = types.SimpleNamespace(buf=refuse,
                                                  ROLE_SCRATCH=g.ROLE_SCRATCH,

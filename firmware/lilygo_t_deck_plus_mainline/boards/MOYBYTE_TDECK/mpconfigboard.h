@@ -87,13 +87,12 @@
 // dozen carts grows the launcher's heap 1.5MB at boot. 3MB keeps the biggest
 // cart loadable behind that. See tools/patch_gc_ledger.py.
 #define MOYBYTE_GC_SPLIT_KEEP               (3072 * 1024)
-// While a compiled cart's run holds its blocks the reserve is lent down to
-// this: the run took its share at its start, and the console's own Python
-// (the pause card, a notice) still grows beside it. What a run makes after
-// its start (its frame scratch, the music's blocks) fits in what stays.
-// The PSRAM ledger holds the heap to the one or the other
-// (native/moy_kernel/moy_mem.h, THE HEAP; the loan is
-// native/moy_wasm/modmoy_wasm.c's THE LOAN).
+// While a compiled or native cart's run reserves its need, the reserve is
+// this plus what the run has still to take: the run takes its share as it
+// loads, and the console's own Python (the pause card, a notice) still grows
+// beside it. What a run makes after its load (the music's blocks) fits in
+// what stays. The PSRAM ledger holds the heap to the one or the other
+// (native/moy_kernel/moy_mem.h, THE HEAP and THE RUNS).
 #define MOYBYTE_GC_SPLIT_LENT               (1024 * 1024)
 
 // One growth of the Python heap adds at most this much (tools/patch_gc_grow_step.py):
@@ -104,7 +103,7 @@
 // in: measured on the T-Deck 2026-11-04, Brick Siege collected once in 120 s
 // on the stock 1 MB step and on this one, three times on a 256 KB step.
 #define MOYBYTE_GC_GROW_MAX                 (512 * 1024)
-// An area grown while the reserve is lent (a compiled cart's run) whose free
+// An area grown while a run reserves (a compiled or native cart's) whose free
 // tail reaches an eighth of the growth step gives that tail back at a sweep
 // (tools/patch_gc_shrink_tail.py, THE LENT AREAS, #112).
 #define MOYBYTE_GC_SHRINK_MIN               (MOYBYTE_GC_GROW_MAX / 8)

@@ -21,14 +21,15 @@ byte past the new end holds only free blocks, which is what the gap byte
 after the allocation table must be.
 
 THE LENT AREAS (a second layer, its own marker, applied over the first):
-only an area grown while a run is lent the heap's PSRAM reserve
-(`moybyte_gc_lent`, the ledger's `moy_mem_heap_lent`: a compiled cart's run,
-native/moy_wasm/modmoy_wasm.c's THE LOAN) is cut. Cut at the desk, the boot's areas lost the free tails the
+only an area grown while a run reserves its need, which lends the heap the
+reserve down to its lent figure (`moybyte_gc_lent`, the ledger's
+`moy_mem_heap_lent`: a compiled or native cart's run, native/moy_kernel/moy_mem.h's
+THE RUNS) is cut. Cut at the desk, the boot's areas lost the free tails the
 next 9-32 KB requests were served from, and each such request grew a fresh
 512 KB area that a few survivors pinned (the CoreS3, 2026-12-12: cut to
 1,143,144 B in 6 areas at boot, a seventh area of 75 KB holding 32 B after a
 short session; the P4s, which decline the shrink, the same). An area grown
-under the loan is the one the console made beside a big run, and its tail is
+while a run reserves is the one the console made beside a big run, and its tail is
 what the run's end gives back. The areas so grown are kept in a table of
 MOYBYTE_GC_LENT_MAX, each forgotten as the sweep frees it; one past the
 table's room is not cut.

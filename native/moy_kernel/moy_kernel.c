@@ -1253,10 +1253,29 @@ static void moy_kernel_vm_down(void **heap) {
     s_start = MOY_START_RETURN;
 }
 
+// THE SHORTFALL's way to the VM's task (moy_mem.h): a compiled run's thread
+// through its session's own handshake (the VM's task is blocked in that
+// session's call and serves it there), no task while the VM's task is blocked
+// in another session's call, and any other task through moy_vmq's hop, which
+// the VM's task serves at the scheduler's poll and the kernel's frame while
+// no VM runs.
+int moy_wasm_on_vm(void (*fn)(void *arg), void *arg);
+#pragma weak moy_wasm_on_vm
+
+static bool mem_post(void (*fn)(void *arg), void *arg) {
+    int r = moy_wasm_on_vm != NULL ? moy_wasm_on_vm(fn, arg) : -1;
+    if (r != -1) {
+        return r == 0;
+    }
+    return moy_vmq_hop(0u, fn, arg, NULL) == MOY_VMQ_OK;
+}
+
 static void moy_vm_task(void *pvParameter) {
     volatile uint32_t sp = (uint32_t)esp_cpu_get_sp();
-    // MOY: this task is the one that drops the ledger's caches (moy_mem.h).
+    // MOY: this task is the one that drops the ledger's caches (moy_mem.h),
+    // and the one a shortfall on another task is posted to.
     moy_mem_vm();
+    moy_mem_poster(mem_post);
     #if MICROPY_PY_THREAD
     mp_thread_init(pxTaskGetStackStart(NULL), MICROPY_TASK_STACK_SIZE / sizeof(uintptr_t));
     #endif
@@ -1444,8 +1463,11 @@ soft_reset_exit:
     if (moy_alloc_vm_swept != NULL) {
         moy_alloc_vm_swept();
     }
-    // MOY: every moy_mem.buf the VM left died with its heap (moy_mem.h).
+    // MOY: every moy_mem.buf the VM left died with its heap, and the
+    // reservation its Player's run made with its Player (moy_mem.h, THE RUNS):
+    // a game the stop keeps in front took its load's need already.
     (void)moy_mem_give_row(moy_mem_kind_row(MOY_MEM_BUFS));
+    moy_mem_need_end(moy_mem_kind_row(MOY_MEM_PROCS));
 
     // Free any native code pointers that point to iRAM.
     esp_native_code_free_all();

@@ -965,7 +965,6 @@ typedef struct sess {
     // handed to the thread, freed by it once the load is done
     uint8_t *file;
     uint32_t file_len;
-    bool lent;                      // it holds a loan of the reserve (THE LOAN)
     void *high_cap;                 // what is left above its blocks (moy_kmem.h, THE HIGH END)
     bool in_place;                  // `file` is the module's extent in the code area
     bool keep_file;                 // the text runs from `file`: kept until the close
@@ -1104,7 +1103,13 @@ int moy_wasm_register_rows(const char *module, const NativeSymbol *rows, uint32_
 int moy_wasm_on_vm(void (*fn)(void *arg), void *arg)
 {
     sess_t *s = sess_here();
-    if (!s || !s->live || !s->waiting || xTaskGetCurrentTaskHandle() != s->thread) {
+    TaskHandle_t me = xTaskGetCurrentTaskHandle();
+    if (!s || !s->live || !s->waiting || me != s->thread) {
+        for (sess_t *o = g_sessions; o != NULL; o = o->next) {
+            if (o->live && o->waiting && o->thread != me) {
+                return -2;          // the VM's task waits on that session, not on this task
+            }
+        }
         return -1;
     }
     s->vm_arg = arg;
@@ -1423,24 +1428,8 @@ int moy_wasm_session_live(void)
     return g_sess != NULL && g_sess->live;
 }
 
-// THE LOAN. On a board whose split heap keeps a reserve of PSRAM for the C
-// side (MOYBYTE_GC_SPLIT_KEEP, its mpconfigboard.h), the reserve stands at
-// the desk, where it keeps a big cart's start loadable, and is lent down to
-// MOYBYTE_GC_SPLIT_LENT while a session lives, whose blocks are made: with
-// Doom in place on the T-Deck PSRAM's free bytes sat under the whole reserve,
-// so the console's own Python could not grow at all and its allocations
-// failed (#112). The PSRAM ledger keeps the figures and the count
-// (native/moy_kernel/moy_mem.h, THE HEAP).
-static void reserve_loan(int delta)
-{
-    moy_mem_heap_lend(delta);
-}
-
 static void sess_free(sess_t *s)
 {
-    if (s->lent) {
-        reserve_loan(-1);
-    }
     moy_kmem_high_release(s->high_cap);
     if (s->file && !s->in_place) {
         big_free(s->file);
@@ -1496,10 +1485,11 @@ void moy_wasm_session_close(void)
 }
 
 // moy_wasm_session_open with the session's thread on `core` at `prio`, its
-// blocks from PSRAM's high end where `high` (THE HIGH END below).
+// blocks from PSRAM's high end where it declares its `memory` (THE HIGH END
+// below).
 static int sess_open(const char *path, const char *want_sha, uint32_t memory,
                      int allow_unsigned, int interp, const moy_wasm_ops *ops,
-                     int core, int prio, bool high_end, char *err, size_t errlen)
+                     int core, int prio, char *err, size_t errlen)
 {
     if (g_run != NULL && g_run->started) {
         snprintf(err, errlen, "a wasm run is already live");
@@ -1572,18 +1562,21 @@ static int sess_open(const char *path, const char *want_sha, uint32_t memory,
         }
     }
     s->waiting = true;
-    // The run's blocks -- its thread's stack, the runtime pool and the linear
-    // memory -- from PSRAM's high end, capped above, so its end gives their
-    // bytes back to the free space below them whole (moy_kmem.h, THE HIGH END).
-    // A run whose linear memory only its module declares (`memory` 0: a WASI
-    // command or service) is made the plain way: the hold would leave its
-    // memory no room. While the hold stands, everything the load makes comes
-    // from the run's window and the heap's other pieces; a load that runs out
-    // of memory there is made again the plain way, with the whole heap.
-    size_t run_n = (size_t)memory + MOY_WASM_STACK_BYTES
-                   + (s->interp ? (size_t)moy_wasm_interp_pool_bytes(s->file_len)
-                                : pool_bytes(s->file_len));
-    void *high = memory != 0u && high_end ? moy_kmem_high_hold(run_n) : NULL;
+    // The run's blocks -- its thread's stack, the runtime pool, the text the
+    // loader maps and the linear memory -- from PSRAM's high end, capped above,
+    // so its end gives their bytes back to the free space below them whole
+    // (moy_kmem.h, THE HIGH END). The window is the load's footprint, the
+    // reservation the Player made for the run (moy_mem.h, THE RUNS), so
+    // everything the load makes fits in it. A run whose linear memory only its
+    // module declares (`memory` 0: a WASI command or service) reserves nothing
+    // and is made the plain way: its memory is undeclared growth.
+    uint64_t run_total = 0, run_block = 0;
+    if (memory != 0u) {
+        moy_wasm_shape_footprint(memory, s->file_len, shape, moy_pages_from(), &run_total,
+                                 &run_block);
+    }
+    size_t run_n = (size_t)run_total;
+    void *high = run_n != 0u ? moy_kmem_high_hold(run_n) : NULL;
     int pe = moy_wasm_spawn(&s->tid, sess_thread, s, MOY_WASM_STACK_BYTES,
                             MOY_WASM_STACK_PSRAM, core, prio);
     if (pe != 0) {
@@ -1594,21 +1587,10 @@ static int sess_open(const char *path, const char *want_sha, uint32_t memory,
     }
     s->live = true;
     sess_wait(s);
-    size_t held_free = heap_caps_get_free_size(PSRAM_CAPS);
-    size_t held_largest = heap_caps_get_largest_free_block(PSRAM_CAPS);
     s->high_cap = moy_kmem_high_cap(high, run_n);
-    s->lent = true;
-    reserve_loan(1);
     if (s->rc != 0) {
         snprintf(err, errlen, "%s", s->err);
         moy_wasm_session_close();
-        if (high != NULL && strncmp(err, OUT_OF_MEMORY, sizeof(OUT_OF_MEMORY) - 1) == 0) {
-            moy_log_say(MOY_LOG_WARNING, MOY_LOG_KERNEL, "WASM held %u KB (free %u KB, largest %u KB): %s; "
-                        "made the plain way", (unsigned)(run_n / 1024u),
-                        (unsigned)(held_free / 1024u), (unsigned)(held_largest / 1024u), err);
-            return sess_open(path, want_sha, memory, allow_unsigned, interp, ops, core, prio,
-                             false, err, errlen);
-        }
         return 1;
     }
     return 0;
@@ -1619,7 +1601,7 @@ int moy_wasm_session_open(const char *path, const char *want_sha, uint32_t memor
                           char *err, size_t errlen)
 {
     return sess_open(path, want_sha, memory, allow_unsigned, interp, ops, MOY_WASM_CORE,
-                     MOY_WASM_PRIO, true, err, errlen);
+                     MOY_WASM_PRIO, err, errlen);
 }
 
 int moy_wasm_session_call(int what, float dt, char *err, size_t errlen)
@@ -2315,7 +2297,7 @@ static mp_obj_t mod_service_start(size_t n_args, const mp_obj_t *args)
     nlr_buf_t nlr;
     if (nlr_push(&nlr) == 0) {
         opened = sess_open(path, sha, 0, unsigned_ok, interp, &v->ops, MOY_WASM_SVC_CORE,
-                           MOY_WASM_SVC_PRIO, false, err, sizeof(err));
+                           MOY_WASM_SVC_PRIO, err, sizeof(err));
         nlr_pop();
     } else {
         moy_wasm_session_use(was);
@@ -2448,7 +2430,80 @@ static const mp_rom_obj_tuple_t mod_stack_obj = {
     { MP_ROM_INT(MOY_WASM_STACK_BYTES), MOY_WASM_STACK_PSRAM ? MP_ROM_TRUE : MP_ROM_FALSE }
 };
 
+// post_probe(total, block, hold_ms) starts THE SHORTFALL's test lever
+// (native/moy_kernel/moy_mem.h); post_probe() -> None while it waits, else
+// (posted, waited_ms, why). A thread of its own waits, up to 15 s, until the
+// VM's task has been blocked in one session's call for `hold_ms` (a stuck
+// cart's frame), then asks moy_mem_post(total, block) from there: the case
+// nothing but that session's own thread can reach, which the kernel's
+// poster refuses (moy_wasm_on_vm's -2). With no session's call to wait for
+// (hold_ms 0) it asks at once, through moy_vmq's hop.
+#define PROBE_WAIT_US 15000000
+static struct {
+    volatile int state;             // 0 none, 1 waiting, 2 answered
+    bool posted;
+    uint32_t waited_ms, hold_ms;
+    size_t total, block;
+    char why[200];
+} g_probe;
+
+static void *probe_thread(void *arg)
+{
+    (void)arg;
+    int64_t t0 = moy_now_us(), since = 0;
+    sess_t *held = NULL;
+    while (g_probe.hold_ms != 0 && moy_now_us() - t0 < PROBE_WAIT_US) {
+        sess_t *w = NULL;
+        for (sess_t *s = g_sessions; s != NULL; s = s->next) {
+            w = s->live && s->waiting ? s : w;
+        }
+        if (w == NULL || w != held) {
+            held = w;
+            since = moy_now_us();
+        } else if (moy_now_us() - since >= (int64_t)g_probe.hold_ms * 1000) {
+            break;
+        }
+        vTaskDelay(1);
+    }
+    g_probe.waited_ms = (uint32_t)((moy_now_us() - t0) / 1000);
+    g_probe.posted = moy_mem_post(g_probe.total, g_probe.block);
+    snprintf(g_probe.why, sizeof g_probe.why, "%s", g_probe.posted ? "" : moy_mem_why());
+    __atomic_store_n(&g_probe.state, 2, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+static mp_obj_t mod_post_probe(size_t n_args, const mp_obj_t *a)
+{
+    if (n_args == 0) {
+        int st = __atomic_load_n(&g_probe.state, __ATOMIC_ACQUIRE);
+        if (st != 2) {
+            return mp_const_none;
+        }
+        mp_obj_t t[3] = { mp_obj_new_bool(g_probe.posted), INT(g_probe.waited_ms),
+                          mp_obj_new_str(g_probe.why, strlen(g_probe.why)) };
+        return mp_obj_new_tuple(3, t);
+    }
+    if (n_args != 3 || g_probe.state == 1) {
+        mp_raise_ValueError(MP_ERROR_TEXT("moy_wasm.post_probe(total, block, hold_ms) once "
+                                          "the last one answered; post_probe() reads it"));
+    }
+    g_probe.total = (size_t)mp_obj_get_int(a[0]);
+    g_probe.block = (size_t)mp_obj_get_int(a[1]);
+    g_probe.hold_ms = (uint32_t)mp_obj_get_int(a[2]);
+    g_probe.state = 1;
+    pthread_t tid;
+    if (moy_wasm_spawn(&tid, probe_thread, NULL, 4096, false, MOY_WASM_SVC_CORE,
+                       MOY_WASM_SVC_PRIO) != 0) {
+        g_probe.state = 0;
+        mp_raise_OSError(MP_ENOMEM);
+    }
+    pthread_detach(tid);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_post_probe_obj, 0, 3, mod_post_probe);
+
 static const mp_rom_map_elem_t moy_wasm_globals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_post_probe), MP_ROM_PTR(&mod_post_probe_obj) },
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_wasm) },
     { MP_ROM_QSTR(MP_QSTR_start), MP_ROM_PTR(&mod_start_obj) },
     { MP_ROM_QSTR(MP_QSTR_done), MP_ROM_PTR(&mod_done_obj) },

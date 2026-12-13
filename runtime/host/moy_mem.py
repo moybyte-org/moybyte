@@ -63,11 +63,14 @@ _HAND = (
     ("moy_mem_give_row", [_U32], _U32),
     ("moy_mem_why", [], ctypes.c_char_p),
     ("moy_mem_heap_reserve", [_Z, _Z, _Z], None),
-    ("moy_mem_heap_lend", [_I], None),
     ("moy_mem_heap_lent", [], ctypes.c_bool),
     ("moy_mem_heap_room", [], _Z),
     ("moy_mem_heap_area", [_Z], _P),
     ("moy_mem_heap_grow", [_Z, _Z, ctypes.POINTER(_Z)], _P),
+    ("moy_mem_need", [_U32, _Z, _Z], _I),
+    ("moy_mem_need_end", [_U32], None),
+    ("moy_mem_post", [_Z, _Z], ctypes.c_bool),
+    ("moy_mem_host_poster", [ctypes.c_bool], None),
 )
 
 
@@ -228,7 +231,7 @@ class Buf(bytearray):
     def __enter__(self):
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, typ, val, tb):         # named, not *exc: a tuple a frame would allocate
         self.unhold()
 
 
@@ -350,10 +353,6 @@ def heap_reserve(keep, lent, step=0):
     _hand().moy_mem_heap_reserve(int(keep), int(lent), int(step))
 
 
-def heap_lend(delta):
-    _hand().moy_mem_heap_lend(int(delta))
-
-
 def heap_lent():
     return _hand().moy_mem_heap_lent()
 
@@ -371,3 +370,34 @@ def heap_grow(needed, want):
     got = _Z(0)
     p = _hand().moy_mem_heap_grow(int(needed), int(want), ctypes.byref(got))
     return p, got.value
+
+
+# THE RUNS (moy_mem.h): the run in front reserves on the PROCS row, as the
+# boards' module has it; the raw calls take any row, for the ledger's tests.
+def need(total, block):
+    """The run in front reserves `total` bytes with a block of `block`, once
+    the drops make room (0, 0: its need is met): whether it does."""
+    return need_row(kind_row(PROCS), total, block) == OK
+
+
+def need_end():
+    """The run in front is over: it reserves no more."""
+    need_end_row(kind_row(PROCS))
+
+
+def need_row(r, total, block):
+    return _hand().moy_mem_need(int(r), int(total), int(block))
+
+
+def need_end_row(r):
+    _hand().moy_mem_need_end(int(r))
+
+
+def post(total, block):
+    return _hand().moy_mem_post(int(total), int(block))
+
+
+def poster(on):
+    """A poster that serves a shortfall at once as the VM's task (`on`), or
+    none."""
+    _hand().moy_mem_host_poster(bool(on))
