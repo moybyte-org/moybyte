@@ -43,7 +43,8 @@ def paint_saves_a_stroke_on_leaving(board, budget_ms=3000):
             "    return ok\n"
             "a._art.save = _paint_timed\n"
             "def _paint_leave():\n"
-            "    ws._paint_pix = bytes(ws.app('artwork').doc.pix)\n"
+            "    p = ws.app('artwork').doc.pix\n"
+            "    ws._paint_pix = (min(p) != max(p), __import__('hashlib').sha256(p).digest())\n"
             "    ws.home.go_home()\n"
             "    return 1\n"
             "def _paint_glass(px, py):\n"
@@ -60,8 +61,10 @@ def paint_saves_a_stroke_on_leaving(board, budget_ms=3000):
             "    return (cx + gx, cy + gy)\n"
             "ws.mark_dirty()", strict=True)
         board.drain(1.0)
-        assert board.pyval("bytes(ws.app('artwork').doc.pix) == bytes((ws.app('artwork').doc.pix[0],))"
-                           " * len(ws.app('artwork').doc.pix)", strict=True), "the page is not blank"
+        # The page read in place (one colour; its digest at the leave): a copy
+        # of it is 76 KB the heap a session has run in may not have in one piece.
+        assert board.pyval("(lambda p: min(p) == max(p))(ws.app('artwork').doc.pix)",
+                           strict=True), "the page is not blank"
         # Where the drawing stands on the glass: a window's layout is
         # installed only around its dispatch, so a probe between frames reads
         # the root's and must put the window's in for the question.
@@ -80,10 +83,10 @@ def paint_saves_a_stroke_on_leaving(board, budget_ms=3000):
         kind, name = board.pyval("(ws.app('artwork')._art.doc_kind(), "
                                  "ws.app('artwork')._art.doc_name())", strict=True)
         assert name, "the stroke was not saved under a name"
-        assert board.pyval("ws._paint_pix != bytes((ws._paint_pix[0],)) * len(ws._paint_pix)",
-                           strict=True), "the swipe drew nothing"
+        assert board.pyval("ws._paint_pix[0]", strict=True), "the swipe drew nothing"
         same = board.pyval(
-            "(lambda f: (lambda d: d is not None and bytes(d[2]) == ws._paint_pix)"
+            "(lambda f: (lambda d: d is not None"
+            " and __import__('hashlib').sha256(d[2]).digest() == ws._paint_pix[1])"
             "(f.decode_image(f.load(%r, %r)[0])))(ws.app('artwork')._art._files)" % (kind, name),
             strict=True)
         assert same, "the saved drawing does not read back as the page"

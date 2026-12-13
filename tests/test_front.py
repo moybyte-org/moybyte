@@ -313,3 +313,15 @@ def test_a_shell_apps_grant_is_the_shells_and_a_grant_no_run_holds_asks(tmp_path
     assert nav.open_app("artwork")
     _frames(drv)
     assert ws.wm.top_kind() == "artwork"
+
+
+def test_a_due_open_runs_through_the_console_s_runner():
+    """The console runs each due open through `with_room`: one short of heap
+    gets the WM's caches back and runs again, where the frame's own release
+    came after the queue was emptied and the open was lost."""
+    f = F.Front()
+    f.due = []
+    ran, seen = [], []
+    f.due.append(lambda: ran.append(1))
+    f.run_due(lambda then: seen.append(then) or then())
+    assert ran == [1] and len(seen) == 1 and f.due == []

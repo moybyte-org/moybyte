@@ -533,8 +533,8 @@ class ProjectStore:
         _t_write = _t_burst = _t_ops = 0
         try:
             # moy_carts.save_code always returns a (status, message) 2-tuple.
-            status, smsg = ws.with_sd(
-                lambda: ws.carts_store.save_code(self.cart, src, force, name))
+            status, smsg = ws.with_sd(lambda: ws.with_room(
+                lambda: ws.carts_store.save_code(self.cart, src, force, name)))
             _t_write = _ticks_diff(_ticks_ms(), _t0)
             if status == ws.carts_store.SAVE_BAD_SYNTAX:
                 ws.cart_error = "Can't save: " + str(smsg)
