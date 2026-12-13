@@ -532,7 +532,10 @@ bool moy_play_lock_seed(uint32_t *seed);
 // compiled run's is (MOYCORE_PMEM_SAVE_MS, moy_save.h), and the frame it
 // presented shown from its screen (moy_screen_slot.h) through the board's
 // `frame` op, or written into the canvas in the wire order where the op
-// refuses it, a banner is up, or the board has none. The board's fence runs
+// refuses it, a banner is up, or the board has none. Its presents lend their
+// pixels while it is in front (moy_screen_slot.h's THE LEND): the board's
+// `frame` op reads them where they lie, as a compiled cart's memory, and the
+// game has them back once the op's copy is fenced. The board's fence runs
 // before every frame call, which may hand the screen to the game's next
 // present. A game that ends hands the frame back, and the console's next
 // frame reports how, from its own frame call: the front takes it no more. A

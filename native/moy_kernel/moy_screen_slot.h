@@ -26,6 +26,18 @@
 // A present while the frame is not FREE waits for it, in slices, and
 // answers EINTR once the slot is closed.
 //
+// THE LEND. While the console lends (moy_screen_slot_lend: the kernel's
+// front, which shows a frame from wherever it lies), a present does not
+// copy: the slot holds the program's pointer (a palette frame's colours
+// copied in, 512 bytes) and the present returns once the console no longer
+// reads the program's pixels. To the program that is a copy that returned
+// later: its pixels are its own again when present returns. Once the
+// console's show of the frame it took is fenced it says what it keeps of it
+// (moy_screen_slot_shown): its own copy, which lets the program go at once,
+// the copy the frame taken from then; or none, and the slot copies the frame
+// in. The lend's end writes the frame shown into the
+// slot, as a copying present would have left it.
+//
 // THE FRAME MESSAGE: each frame call posts the system's "frame" message,
 // [held, pressed, ms, words...], to the process unless its queue holds one
 // unread (moy_evq_queued), so a slow program is never flooded: the frame
@@ -61,6 +73,20 @@ int moy_screen_slot_size(uint32_t pid, int *w, int *h, int *depth);
 // while the last is not let go. 0, or an errno negated (ENODEV no slot,
 // EINVAL a size not the slot's, EINTR the slot closed).
 int moy_screen_slot_present(uint32_t pid, const void *px, size_t n);
+// The same for a MIXED slot's palette frame whose colours lie apart: `n`
+// (w * h) indices at `px` and their 256 little-endian RGB565 colours at
+// `lut`.
+int moy_screen_slot_present_lut(uint32_t pid, const void *px, size_t n, const uint16_t *lut);
+
+// The console's task. THE LEND (above): `on` lends from the next present;
+// off, a frame still lent or kept as the console's copy is written into the
+// slot first (the console's show of it fenced).
+void moy_screen_slot_lend(uint32_t pid, int on);
+// The console's task, once a frame call took a frame and the console's show
+// of it is fenced: `kept` the copy of the frame's pixels (its indices, or its
+// words) the console keeps until its next show or the lend's end, which lets
+// a lent frame go now, or NULL for none, which copies it into the slot.
+void moy_screen_slot_shown(uint32_t pid, const uint8_t *kept);
 
 // The VM's task, once a frame: the frame message posted unless one waits
 // unread (its arguments followed by the `n_in` words at `in`), then up to

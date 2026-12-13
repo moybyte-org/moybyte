@@ -1372,3 +1372,13 @@ int32_t moy_files_restore(const char *kind, const char *name, void *restored, si
     return ((moy_os_fn_moy_files_restore *)__moy_os->fn[136])(kind, name, restored, restored_cap);
 }
 #endif
+
+#if MOY_OS_ROW(137)
+#include "moybyte/os.h"
+typedef int moy_os_fn_moy_present_lut(const void *px, size_t n, const void *lut, size_t lut_n);
+MOY_OS_USED(137);
+int moy_present_lut(const void *px, size_t n, const void *lut, size_t lut_n)
+{
+    return ((moy_os_fn_moy_present_lut *)__moy_os->fn[137])(px, n, lut, lut_n);
+}
+#endif

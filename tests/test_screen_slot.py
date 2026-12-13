@@ -2,7 +2,9 @@
 frame is TAKEN by the console's frame call and stays taken, its pixels
 readable in the slot, until a present waits with a newer one. A native
 wallpaper's desk scales the kept frame from there (runtime/run/elf_run.py's
-`kept`), so a paint that took no new frame shows the last one again."""
+`kept`), so a paint that took no new frame shows the last one again.
+While the console lends (the kernel's front), a present hands its pixels
+over where they lie and returns once the console reads them no more."""
 
 import ctypes
 import threading
@@ -19,6 +21,10 @@ _SIGS = (
     ("moy_screen_slot_close", [ctypes.c_uint32], None),
     ("moy_screen_slot_present", [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_size_t],
      ctypes.c_int),
+    ("moy_screen_slot_present_lut", [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_size_t,
+                                     ctypes.c_char_p], ctypes.c_int),
+    ("moy_screen_slot_lend", [ctypes.c_uint32, ctypes.c_int], None),
+    ("moy_screen_slot_shown", [ctypes.c_uint32, ctypes.c_char_p], None),
 )
 SHOWN = 2
 PID = 7341
@@ -79,3 +85,129 @@ def test_a_frame_call_that_lets_go_waits_for_the_frame_past_its_time(slot):
     finally:
         t.join(5)
     assert rc == [0] and bytes(px) == b"\x07" * 8
+
+
+def _present_in_thread(slot, buf, n):
+    rc = []
+    t = threading.Thread(target=lambda: rc.append(slot.moy_screen_slot_present(PID, buf, n)))
+    t.start()
+    return t, rc
+
+
+def test_a_lent_frame_is_read_where_it_lies_until_the_console_keeps_a_copy(slot):
+    slot.moy_screen_slot_lend(PID, 1)
+    buf = ctypes.create_string_buffer(bytes(range(8)), 8)
+    kept = ctypes.create_string_buffer(bytes(range(8)), 8)
+    t, rc = _present_in_thread(slot, buf, 8)
+    try:
+        assert _frame(1000)
+        t.join(0.1)
+        assert t.is_alive()                 # the console still reads its pixels
+        buf[0] = b"\x63"
+        assert bytes(moy_evq.screen_pixels(PID))[0] == 0x63     # where they lie
+        slot.moy_screen_slot_shown(PID, kept)   # its show fenced, with a copy of its own
+        t.join(5)
+        assert not t.is_alive()             # which lets the program go at once
+        assert not _frame(0)
+    finally:
+        t.join(5)
+    assert rc == [0]
+    buf[0] = b"\x09"                       # the program's again
+    assert bytes(moy_evq.screen_pixels(PID)) == bytes(range(8))  # the console's copy
+    newer = ctypes.create_string_buffer(b"\x0b" * 8, 8)
+    t, rc = _present_in_thread(slot, newer, 8)
+    try:
+        t.join(0.1)
+        assert t.is_alive()                 # the frame taken stays until a call lets it go
+        assert bytes(moy_evq.screen_pixels(PID)) == bytes(range(8))
+        assert _frame(1000)
+        assert bytes(moy_evq.screen_pixels(PID)) == b"\x0b" * 8
+        slot.moy_screen_slot_shown(PID, kept)
+    finally:
+        t.join(5)
+    assert rc == [0]
+    kept[1] = b"\x2a"
+    slot.moy_screen_slot_lend(PID, 0)       # the lend's end: the frame shown is the slot's
+    kept[1] = b"\x00"
+    assert bytes(moy_evq.screen_pixels(PID)) == bytes([0, 0x2a, 2, 3, 4, 5, 6, 7])
+
+
+def test_a_lent_frame_the_console_keeps_no_copy_of_is_copied_in(slot):
+    slot.moy_screen_slot_lend(PID, 1)
+    buf = ctypes.create_string_buffer(b"\x05" * 8, 8)
+    t, rc = _present_in_thread(slot, buf, 8)
+    try:
+        assert _frame(1000)
+        slot.moy_screen_slot_shown(PID, None)
+        t.join(5)
+        assert rc == [0]                    # back at once, the frame copied in
+        buf[0] = b"\x01"
+        assert bytes(moy_evq.screen_pixels(PID)) == b"\x05" * 8
+        assert not _frame(0)
+        assert bytes(moy_evq.screen_pixels(PID)) == b"\x05" * 8
+    finally:
+        t.join(5)
+        slot.moy_screen_slot_lend(PID, 0)
+
+
+def test_a_lent_frame_still_lent_when_the_lend_ends_is_copied_in(slot):
+    slot.moy_screen_slot_lend(PID, 1)
+    buf = ctypes.create_string_buffer(b"\x06" * 8, 8)
+    t, rc = _present_in_thread(slot, buf, 8)
+    try:
+        assert _frame(1000)
+        slot.moy_screen_slot_lend(PID, 0)
+        t.join(5)
+        assert rc == [0]
+    finally:
+        t.join(5)
+    buf[0] = b"\x01"
+    assert bytes(moy_evq.screen_pixels(PID)) == b"\x06" * 8
+
+
+def test_a_closed_slot_answers_a_lent_present(slot):
+    slot.moy_screen_slot_lend(PID, 1)
+    buf = ctypes.create_string_buffer(8)
+    t, rc = _present_in_thread(slot, buf, 8)
+    assert _frame(1000)
+    slot.moy_screen_slot_close(PID)
+    t.join(5)
+    assert not t.is_alive()
+    assert slot.moy_screen_slot_open(PID, 4, 2, 1) == 0   # the fixture closes it
+
+
+MIXED, PALETTE = 3, 8
+
+
+def test_a_palette_frame_whose_colours_lie_apart_is_one_with_them_after_it(slot):
+    w, h = 32, 16                           # 512 pixels: the smallest with palette frames
+    assert slot.moy_screen_slot_open(PID + 1, w, h, MIXED) == 0
+    try:
+        idx = bytes(i & 0xFF for i in range(w * h))
+        lut = bytes(range(256)) * 2
+        assert slot.moy_screen_slot_present_lut(PID + 1, idx, w * h, lut) == 0
+        got = moy_evq.screen_frame(PID + 1, 0, 0, 0, 50)
+        assert got & SHOWN and got & PALETTE
+        assert bytes(moy_evq.screen_pixels(PID + 1))[:w * h + 512] == idx + lut
+        assert slot.moy_screen_slot_present_lut(PID + 1, idx, w * h + 512, lut) < 0
+        assert slot.moy_screen_slot_present_lut(PID, idx[:8], 8, lut) < 0   # not MIXED
+    finally:
+        slot.moy_screen_slot_close(PID + 1)
+
+
+def test_a_lent_frame_taken_and_not_shown_is_copied_in_by_the_next_frame_call(slot):
+    slot.moy_screen_slot_lend(PID, 1)
+    buf = ctypes.create_string_buffer(b"\x04" * 8, 8)
+    t, rc = _present_in_thread(slot, buf, 8)
+    try:
+        assert _frame(1000)
+        t.join(0.1)
+        assert t.is_alive()
+        assert not _frame(0)
+        t.join(5)
+        assert rc == [0]
+        buf[0] = b"\x01"
+        assert bytes(moy_evq.screen_pixels(PID)) == b"\x04" * 8
+    finally:
+        t.join(5)
+        slot.moy_screen_slot_lend(PID, 0)

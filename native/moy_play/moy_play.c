@@ -1135,6 +1135,10 @@ int moy_play_front(uint32_t run) {
         }
         F.run = run;
         F.live = true;
+        // Its presents lend their pixels from here (moy_screen_slot.h's
+        // THE LEND): the board shows a frame from where it lies, as a
+        // compiled cart's from its memory, and fences it as that does.
+        moy_screen_slot_lend(r->prog, F.ops->frame != NULL);
         return MOY_PLAY_OK;
     }
     moycore_run_use(r->mc);
@@ -1167,6 +1171,7 @@ static void front_settle(void) {
         if (F.ops->frame_fence != NULL) {
             F.ops->frame_fence(F.ops->ctx);
         }
+        moy_screen_slot_lend(r->prog, 0);
         prog_settle(r);
         return;
     }
@@ -1473,8 +1478,20 @@ static int front_prog(run_t *r, uint32_t now, uint32_t dt_us, uint32_t held,
         }
         const uint8_t *copy = NULL;
         if (fr != NULL && F.ops->frame(F.ops->ctx, fr, lp, &copy)) {
+            // A lent frame goes back to its game once the show has its copy
+            // (moy_screen_slot.h's THE LEND): the game draws its next frame
+            // while the panel takes this one.
+            if (copy != NULL && F.ops->frame_fence != NULL) {
+                F.ops->frame_fence(F.ops->ctx);
+            } else {
+                copy = NULL;
+            }
+            moy_screen_slot_shown(r->prog, copy);
             return 1;
         }
+    }
+    if (rc & MOY_SCREEN_SLOT_SHOWN) {
+        moy_screen_slot_shown(r->prog, NULL);   // the frame is the slot's own now
     }
     prog_settle(r);
     if (over) {

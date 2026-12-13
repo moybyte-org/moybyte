@@ -122,11 +122,14 @@ static int g_has_wire;
 // (native/moy_kernel/moy_screen_slot.h). A blit nothing has drawn over yet is
 // owed (moy_wasm.c's `owed`): `g_owed` is the cart's blit565 frame, or
 // `g_owed_idx` its blit's indices through `g_lut`, the cart's own memory,
-// copied into g_out at the present, which then holds it as the frame shown
-// (`g_shown`, the kind of frame g_out holds); only a verb drawing on the
-// screen after it settles it into g_direct, so a frame the cart blits whole
-// goes from its memory to the console in one copy, a palette frame as its
-// indices and their colours.
+// presented from there (a palette frame as its indices and their colours,
+// moy_present_lut), which the console copies or, in its front, shows where
+// it lies (moy_screen_slot.h's THE LEND). `g_shown` is then the kind of frame
+// shown and `g_shown_at` the cart's memory it was shown from: a frame
+// nothing drew on since is not presented again, the console showing it
+// still, and only a verb drawing on the screen after it settles it into
+// g_direct, from the cart's memory as it is then. g_out is the frame a
+// verb drew over a direct one, merged.
 #define UNDRAWN 0xFFu
 #define PAL_BYTES 512u          // moy_screen_slot.h's MOY_SCREEN_SLOT_PAL_BYTES
 enum { SHOWN_NONE, SHOWN_565, SHOWN_IDX };
@@ -136,6 +139,7 @@ static const uint16_t *g_owed;
 static const uint8_t *g_owed_idx;
 static uint16_t g_lut[256];
 static int g_shown;
+static const uint8_t *g_shown_at;
 static uint32_t u32_at(const uint8_t *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
@@ -672,11 +676,9 @@ static void settle(void) {
     } else if (g_owed_idx != NULL) {
         words_idx(g_direct, g_owed_idx, g_lut, n);
     } else if (g_shown == SHOWN_565) {
-        memcpy(g_direct, g_out, 2u * n);
+        memcpy(g_direct, g_shown_at, 2u * n);
     } else if (g_shown == SHOWN_IDX) {
-        const uint8_t *b = (const uint8_t *)g_out;
-        memcpy(g_lut, b + n, PAL_BYTES);
-        words_idx(g_direct, b, g_lut, n);
+        words_idx(g_direct, g_shown_at, g_lut, n);
     } else {
         return;
     }
@@ -719,29 +721,27 @@ void moy_blit565(const uint16_t *frame) {
     g_owed = frame;
 }
 
-// The frame to present: the screen's indices, the owed frame (its words, or
-// its indices and their colours), the frame shown again, or with a direct
-// frame drawn over the words it shows (a pixel drawn since in the console's
-// colour for it, little-endian).
+// The frame to present: the owed frame (its words, or its indices and
+// their colours) from the cart's memory, nothing where the frame shown
+// stands, the screen's indices, or a direct frame with the screen drawn over
+// it (a pixel drawn since in the console's colour for it, little-endian).
 static void present(void *px) {
     size_t n = screen_n();
-    uint8_t *out = (uint8_t *)g_out;
     if (g_owed != NULL) {
-        memcpy(g_out, g_owed, 2u * n);
-        g_owed = NULL;
+        moy_present(g_owed, 2u * n);
+        g_shown_at = (const uint8_t *)g_owed;
         g_shown = SHOWN_565;
-    } else if (g_owed_idx != NULL) {
-        memcpy(out, g_owed_idx, n);
-        memcpy(out + n, g_lut, PAL_BYTES);
-        g_owed_idx = NULL;
-        g_shown = SHOWN_IDX;
-    }
-    if (g_shown == SHOWN_565) {
-        moy_present(g_out, 2u * n);
+        g_owed = NULL;
         return;
     }
-    if (g_shown == SHOWN_IDX) {
-        moy_present(g_out, n + PAL_BYTES);
+    if (g_owed_idx != NULL) {
+        moy_present_lut(g_owed_idx, n, g_lut, PAL_BYTES);
+        g_shown_at = g_owed_idx;
+        g_shown = SHOWN_IDX;
+        g_owed_idx = NULL;
+        return;
+    }
+    if (g_shown != SHOWN_NONE) {
         return;
     }
     if (!g_direct_on) {
@@ -802,11 +802,17 @@ extern void par_item(int32_t i, int32_t arg) HOOK;
 
 // moy_wasm.c's w_par: the calling thread and a lane take the items in turn,
 // the next untaken one each, and par returns when every one has. The lane is
-// a thread of the game's, on whichever core is free where the console gives
-// it one (moy_os.h's moy_os_caps_t); each item runs on its
-// thread's own C stack, so `stacks` is the wasm module's alone.
+// a thread of the game's, made at the first par and parked between calls, on
+// whichever core is free where the console gives it one (moy_os.h's
+// moy_os_caps_t); each item runs on its thread's own C stack, so `stacks` is
+// the wasm module's alone. The kernel's mutex is a binary semaphore
+// (native/moy_elf/moy_os.c), which any thread may give: `g_par_go` wakes the
+// lane, `g_par_done` says it is through, both held empty between calls.
 static pthread_mutex_t g_par_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_par_go = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_par_done = PTHREAD_MUTEX_INITIALIZER;
 static int32_t g_par_next, g_par_n, g_par_arg;
+static int g_par_lane;          // 0 not made yet, 1 parked, -1 none to be had
 
 static void par_take(void) {
     for (;;) {
@@ -822,8 +828,24 @@ static void par_take(void) {
 
 static void *par_lane(void *u) {
     (void)u;
-    par_take();
-    return NULL;
+    while (pthread_mutex_lock(&g_par_go) == 0) {
+        par_take();
+        pthread_mutex_unlock(&g_par_done);
+    }
+    return NULL;                // the game's end
+}
+
+static int par_lane_up(void) {
+    if (g_par_lane == 0) {
+        pthread_mutex_lock(&g_par_go);
+        pthread_mutex_lock(&g_par_done);
+        pthread_t lane;
+        g_par_lane = pthread_create(&lane, NULL, par_lane, NULL) == 0 ? 1 : -1;
+        if (g_par_lane == 1) {
+            pthread_detach(lane);
+        }
+    }
+    return g_par_lane == 1;
 }
 
 void moy_par(int32_t n, int32_t arg, void *stacks, int32_t size) {
@@ -832,14 +854,18 @@ void moy_par(int32_t n, int32_t arg, void *stacks, int32_t size) {
     if (par_item == NULL || n <= 0) {
         return;
     }
+    pthread_mutex_lock(&g_par_lock);
     g_par_n = n;
     g_par_arg = arg;
     g_par_next = 0;
-    pthread_t lane;
-    int go = n > 1 && pthread_create(&lane, NULL, par_lane, NULL) == 0;
+    pthread_mutex_unlock(&g_par_lock);
+    int go = n > 1 && par_lane_up();
+    if (go) {
+        pthread_mutex_unlock(&g_par_go);
+    }
     par_take();
     if (go) {
-        pthread_join(lane, NULL);
+        pthread_mutex_lock(&g_par_done);
     }
 }
 

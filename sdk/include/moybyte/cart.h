@@ -26,7 +26,8 @@
 // audio verbs and its stream reach the run's session and the speaker, its
 // pmem, prefs and written files last as the wasm module's do, its blits show
 // through a palette and as RGB565, and moy_par's items run on two cores
-// where the console gives a game a second one (a P4), as a wasm run's do.
+// where the console gives a game a second one (the S3s and the P4s), as a
+// wasm run's do.
 // Where it differs: an import called from one of par's items traps in wasm
 // and runs in the native module, which shares the cart's state with the
 // other core, and a wasm module's traps (a blit outside _draw, a second blit

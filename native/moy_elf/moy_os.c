@@ -1242,8 +1242,9 @@ int moy_os_moy_term_size(int *cols, int *rows) {
 // -- the rows: a game's screen -------------------------------------------------------
 //
 // A game's screen is its pid's slot (native/moy_kernel/moy_screen_slot.h),
-// opened with the game and closed at its stop: moy_present copies the
-// module's pixels in, waiting while the console holds the last frame.
+// opened with the game and closed at its stop: moy_present hands the
+// module's pixels over, waiting while the console holds the last frame
+// (moy_screen_slot.h: copied in, or lent while the front shows them).
 
 int moy_os_moy_screen(int *w, int *h) {
     thr_t *t = moy_os_enter();
@@ -1274,6 +1275,25 @@ int moy_os_moy_present(const void *px, size_t n) {
     int r = moy_screen_slot_present(t->p->pid, px, n);
     if (r != 0) {
         // a game's slot gone is its stop
+        moy_os_errno_set(r == -ENODEV ? EINTR : -r);
+        r = -1;
+    }
+    moy_os_leave(t);
+    return r;
+}
+
+// A palette frame whose 256 colours lie apart from its indices
+// (moy_screen_slot_present_lut): `lut_n` is their 512 bytes.
+int moy_os_moy_present_lut(const void *px, size_t n, const void *lut, size_t lut_n) {
+    thr_t *t = moy_os_enter();
+    if (t == NULL || !t->p->game) {
+        moy_os_errno_set(ENODEV);
+        moy_os_leave(t);
+        return -1;
+    }
+    int r = lut_n == MOY_SCREEN_SLOT_PAL_BYTES
+            ? moy_screen_slot_present_lut(t->p->pid, px, n, (const uint16_t *)lut) : -EINVAL;
+    if (r != 0) {
         moy_os_errno_set(r == -ENODEV ? EINTR : -r);
         r = -1;
     }
