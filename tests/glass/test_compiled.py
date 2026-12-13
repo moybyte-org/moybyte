@@ -395,7 +395,9 @@ def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
     served outcome, which is the deterministic one: the watch always ends
     Stuck Wasm's frame well inside the wait's bound, and the probe cache or
     the stuck run's own end makes the 64 KB). Then a WASI command's memory.grow with PSRAM
-    filled to its last 128 KB beside a cache of 384 to 768 KB: the grow runs
+    filled to its last 128 KB beside a cache of 384 to 768 KB (the command
+    loaded first, its grow waiting for a file the console deletes once the
+    fill is done, so the grow never meets a fill half made): the grow runs
     short on the command's own thread, its shortfall is served on the VM's
     task, and the grow succeeds. Each probe cache is made from the headroom
     the ledger's figures give at the time (_PROBE), the desk's caches
@@ -450,24 +452,34 @@ def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
     print("POST served once %s's frame ended: after %d ms, stats %r -> %r"
           % (title, ms, st0, st1))
 
-    # a compiled run's memory.grow, short off the VM's task
+    # a compiled run's memory.grow, short off the VM's task: the command
+    # loaded first (a sh line is served before the next one), and its grow
+    # waits for the file the console deletes once PSRAM is filled
+    st, out = _sh(board, "cd; mkdir -p Documents; cd Documents; echo go > grow.go; pwd")
+    assert st == 0 and out, out
+    go = out[-1].rstrip("/") + "/grow.go"
     n0 = len(board.lines)
-    board._write_line("sh wasi.probe/probe grow 4 3000")
-    time.sleep(1.0)
+    board._write_line("sh cd; cd Documents; wasi.probe/probe grow 4 grow.go")
+    filled = st0 = why = None
     try:
         _probe_cache(board, 768 * 1024, 384 * 1024)
         st0 = board.pyval(_ST, strict=True)
         board.pyexec(_FILL % (128 * 1024), strict=True, timeout=60)
         filled = board.pyval("ws._pp_filled", strict=True)
+        board.pyexec("__import__('os').remove(%r)" % go, strict=True)
         assert filled[1], "the cache was refused (%r)" % (filled,)
         assert filled[0] < 4 * 65536, "PSRAM was not filled short of the grow (%r)" % (filled,)
         assert _said_since(board, n0, "SH end ", 40), board.lines[n0:]
+        why = board.pyval("__import__('moy_mem').why()", strict=True)
     finally:
+        board.pyexec("try:\n __import__('os').remove(%r)\nexcept OSError:\n pass" % go,
+                     strict=True)
+        _said_since(board, n0, "SH end ", 40)
         board.pyexec(_UNFILL, strict=True)
     st1 = board.pyval(_ST, strict=True)
     said = [l for l in board.lines[n0:] if l.startswith("SH ")]
     assert "SH grew 4 pages, last byte 7" in said and "SH end 0" in said, (
-        said, filled, st0, st1, board.pyval("__import__('moy_mem').why()", strict=True))
+        said, filled, st0, st1, why)
     assert st1[4] > st0[4] and st1[3] > st0[3], (filled, st0, st1)
     print("POST grow: filled %r, stats %r -> %r" % (filled, st0, st1))
 
