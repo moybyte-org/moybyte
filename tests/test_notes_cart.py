@@ -455,7 +455,7 @@ def test_the_last_note_reopens_on_the_next_launch(tmp_path):
     moy_carts.save_file("docs", "kept", "still here", ws.carts_root)
     ns, drv = _open(ws)
     _tap(drv, _box(ws, "kept/open"), finger=True)
-    assert ws.system.get("moybyte.notes_last") == "kept"
+    assert ws.app_prefs.rows("moybyte.notes").get("last") == "kept"
     ws.spine.exit_to_caller()
     ns, _drv = _open(ws)
     assert ns["ed"] is not None and ns["ed"].name() == "kept"
@@ -508,7 +508,7 @@ def test_the_request_is_taken_once_and_a_re_run_lands_on_the_list(tmp_path):
     app._act("OPEN", "letter")
     _frames(host_app.ConsoleDriver(ws))
     assert ws._text_request is None
-    ws.system.delete("moybyte.notes_last")
+    ws.app_prefs.rows("moybyte.notes").delete("last")
     ws.run.player.start(ws.run.project)
     _frames(host_app.ConsoleDriver(ws))
     assert ws.run.player.ns["ed"] is None

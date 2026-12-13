@@ -287,7 +287,7 @@ def test_a_lua_app_starts_its_own_service(tmp_path, tier):
         S.SCHED.poll()
     p = S.SCHED.find(APP)
     assert p is not None and p.cart["runtime"] == tier
-    assert ws.system.get(APP + "_heard") == [9]
+    assert ws.app_prefs.rows(APP).get("heard") == [9]
 
 
 SHARED_LUA = 'ME = "local.both"\nPONG = 40\n'
@@ -332,7 +332,7 @@ def test_a_lua_service_runs_its_apps_shared_scripts_first(tmp_path):
         drv.frame(1 / 30)
         S.SCHED.poll()
     assert S.SCHED.find(APP) is not None
-    assert ws.system.get(APP + "_heard") == [42]
+    assert ws.app_prefs.rows(APP).get("heard") == [42]
 
 
 def test_a_python_entry_takes_no_shared_lua_scripts(tmp_path):
