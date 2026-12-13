@@ -171,11 +171,14 @@ domain and over Lua numerals that a double's rounding reads wrong, and every con
   reason and the choices (`native/moy_sh/moy_sh_floor.h`), fed by the board's
   C input drivers through the kernel's input table, the card mounted from C
   as it opens.
+- **PSRAM has one owner, a ledger in the kernel (owner, 2026-12-13,
+  `docs/memory_budget_2026-12.md`).** It reverses 2026-09-27's "no interim
+  memory mechanism": the VM stop undoes such work only while a compiled game
+  runs in front, and the shell and the Editor run with the VM up.
 - **Not built, by decision (2026-09-27):** a retained widget tree, in any
-  language (`docs/surface_model_v1.md` L7); an interim memory mechanism (a
-  release protocol, a soft-reset backstop and heap arenas were drafted and
-  dropped: each is work the VM stop undoes); raising
-  `MOYBYTE_GC_SPLIT_RESERVE` (declined 2026-09-26, #158). Module text runs
+  language (`docs/surface_model_v1.md` L7); a soft-reset backstop; raising
+  `MOYBYTE_GC_SPLIT_RESERVE` (declined 2026-09-26, #158). A fixed region for
+  the Python heap stays unbuilt (`docs/memory_budget_2026-12.md` §9). Module text runs
   in place from the code area instead of a partition of its own (owner,
   2026-12-04, `native/moy_store/code_area.md`). The kernel sprints moved no shipped app,
   editor or Layout class out of Python and changed no cart verb. One VM at a
