@@ -470,6 +470,8 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers", "first_run: the test's carts are asked before their first run "
         "(app_perms.asks_first), as a cart that arrived as files is")
+    config.addinivalue_line(   # here, not tests/glass/'s: a host test imports `glass`
+        "markers", "chaos: the board pass's chaos stage runs the check too (MOYBYTE_GLASS_CHAOS)")
 
 
 def pytest_runtest_setup(item):

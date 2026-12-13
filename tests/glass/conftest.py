@@ -43,8 +43,7 @@ def pytest_configure(config):
     for line in ("needs(*names): the capabilities the check needs (tools/board_caps.py)",
                  "peer_needs(*names): what a pair check needs of the peer board",
                  "check(name): the generic check a [[hardware.resource]] row names",
-                 "xfail_on(*boards, reason): a strict xfail on boards new to the check",
-                 "chaos: the chaos stage runs the check too (MOYBYTE_GLASS_CHAOS)"):
+                 "xfail_on(*boards, reason): a strict xfail on boards new to the check"):
         config.addinivalue_line("markers", line)
 
 
