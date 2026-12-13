@@ -1523,12 +1523,14 @@ static bool front_game_map(void *ctx, int32_t *x, int32_t *y) {
     return in;
 }
 
+#if MOY_GLASS_BANDED
 static bool front_game_view(void *ctx, int w, int h, int *sy, int *vh) {
     (void)ctx;
     *sy = G.vsy;
     *vh = G.vgh;
     return w == G.dw && h == G.dh;
 }
+#endif
 
 static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
     if (moy_play_front_ops == NULL) {
