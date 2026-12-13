@@ -2025,14 +2025,16 @@ class Workstation:
         the C side's reserve (`MOYBYTE_GC_SPLIT_RESERVE`). The frame does
         the same for an error it sees (`desktop_spine.console_frame`); this
         is for work whose own handler would turn the error into a verdict,
-        such as a save. With nothing left to give back the error is `fn`'s.
-        `fn` runs again whole, so it is a compile or an atomic write."""
+        such as a save, or that would be lost with it, such as a deferred
+        transition. With nothing left to give back the error is `fn`'s.
+        `fn` runs again whole: a compile, an atomic write, a transition."""
         while True:
             try:
                 return fn()
             except MemoryError:
                 if not self.wm.release_cache():
                     raise
+                print("Moybyte: the heap was short, a cache given back")
 
     def open_settings(self):
         sid = self.settings_layer.id
@@ -2668,14 +2670,16 @@ class Workstation:
         """Run the deferred transitions queued BEFORE this drain started
         (frame()'s tail, after the flush presented the acknowledgment). A
         transition that defers another action leaves it for the next frame --
-        its own result must paint first."""
+        its own result must paint first. One short of heap gets the WM's
+        caches back and runs again (`with_room`): popped, it is not asked
+        twice, and a lost one is a tap that did nothing."""
         q = self.deferred
         paint = False
         for _ in range(len(q)):
             fn, _toast, paints = q.pop(0)
             paint = paint or paints
             _t0 = _ticks_ms() if self.perf_capture else 0
-            fn()
+            self.with_room(fn)
             if self.perf_capture:
                 print("DEFER ms=%d fn=%s"
                       % (_ticks_diff(_ticks_ms(), _t0),
@@ -3745,7 +3749,7 @@ class Workstation:
         _NOTES.drain()                # what compiled programs posted on their own tasks
         self.notices.note_pressed()   # a press on the banner over a run in front
         if _FRONT.due:
-            _FRONT.run_due()          # an app a process opened, outside its own call
+            _FRONT.run_due(self.with_room)   # an app a process opened, outside its own call
         media = _MEDIA[0]
         if media is not None:
             media.frame()             # a stream a compiled program's handle started

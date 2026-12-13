@@ -336,6 +336,24 @@ def test_a_save_with_no_cache_left_says_so(tmp_path, monkeypatch):
     assert ws.block_ui.blk_status.startswith("BAD: ")
 
 
+def test_a_deferred_transition_short_of_heap_gets_a_cache_back_and_runs(tmp_path, monkeypatch):
+    """A deferred transition (setup's Make opening the copy, a cart start) is
+    popped before it runs: one that ran out of heap was lost, a tap that did
+    nothing. It gets a cache back and runs again (`with_room`)."""
+    ws, _, _ = _ws_with_block_cart(tmp_path)
+    short, ran, given = [1], [], []
+
+    def transition():
+        if short[0]:
+            short[0] -= 1
+            raise MemoryError("memory allocation failed, allocating 32768 bytes")
+        ran.append(1)
+    monkeypatch.setattr(ws.wm, "release_cache", lambda: given.append(1) or True)
+    ws.defer(transition)
+    ws.run_deferred()
+    assert ran == [1] and given == [1] and not ws.deferred
+
+
 def test_compile_check_raises_a_short_heap(monkeypatch):
     """compile_check's verdict is the source's: a MemoryError is raised, never
     a syntax message."""
