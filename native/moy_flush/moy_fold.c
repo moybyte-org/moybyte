@@ -335,10 +335,13 @@ void moy_fold_fence(void) {
     // transfer, which is strictly earlier than a drain and is a few volatile
     // reads on the ordinary cadence.
     moy_fold_snap_fence();
-    if (!moy_fold.inflight || !moy_flush.frame_busy) {
+    if (!moy_fold.inflight || !moy_flush.frame_busy
+            || moy_flush.bnc_next >= moy_flush.bnc_total) {
         return;
     }
-    int64_t deadline = esp_timer_get_time() + MOY_FLUSH_TIMEOUT_US;
+    int64_t t0 = esp_timer_get_time();
+    int64_t deadline = t0 + MOY_FLUSH_TIMEOUT_US;
+    moy_fold.fence_waits++;
     MP_THREAD_GIL_EXIT();
     while (moy_flush.frame_busy
             && moy_flush.bnc_next < moy_flush.bnc_total
@@ -346,6 +349,7 @@ void moy_fold_fence(void) {
         esp_rom_delay_us(20);
     }
     MP_THREAD_GIL_ENTER();
+    moy_fold.fence_wait_us += (uint32_t)(esp_timer_get_time() - t0);
 }
 
 void moy_fold_snap_release(void) {

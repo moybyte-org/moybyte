@@ -192,7 +192,7 @@ def fold_stats():
 
 
 def snap_stats():
-    return (0, 0, 0, 0)
+    return (0, 0, 0, 0, 0, 0)
 
 
 def pump_stats():

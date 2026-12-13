@@ -239,7 +239,7 @@ def test_the_PUMP_line_reports_a_LIVE_fold_count():
 
 
 def test_the_PUMP_line_carries_the_snapshot_meters_only_where_they_exist():
-    """snap=dma/memcpy snapto= snapwait= come from `snap_stats`, and a
+    """snap=dma/memcpy snapto= snapwait= fencewait= come from `snap_stats`, and a
     compositor without the verb prints none of them -- absence, never 0,
     is how a board says it lacks the lever."""
     comp = FoldingComp(12)
@@ -248,7 +248,7 @@ def test_the_PUMP_line_carries_the_snapshot_meters_only_where_they_exist():
     dd._diag_pump(diag, comp)
     assert "snap=" not in diag.line("PUMP")
 
-    comp.snap_stats = lambda: (5763, 2, 1, 1400)
+    comp.snap_stats = lambda: (5763, 2, 1, 1400, 48, 214755)
     diag = FakeDiag()
     dd._diag_pump(diag, comp)
     line = diag.line("PUMP")
@@ -256,6 +256,7 @@ def test_the_PUMP_line_carries_the_snapshot_meters_only_where_they_exist():
     assert "snap=5763/2" in line
     assert "snapto=1" in line
     assert "snapwait=1.40" in line
+    assert "fencewait=48/214.8" in line
 
 
 def test_a_serialized_board_prints_no_PUMP_line_at_all():
