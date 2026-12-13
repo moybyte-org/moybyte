@@ -1495,6 +1495,15 @@ static void moy_kernel_console_locks(void) {
     #endif
 }
 
+// The gc heap's reserve, the board's two figures (moy_mem.h, THE HEAP); a
+// board that defines none keeps none. A call of the kernel's own, so the
+// mp_task copy stays the record's.
+static void moy_kernel_heap_reserve(void) {
+    #ifdef MOYBYTE_GC_SPLIT_KEEP
+    moy_mem_heap_reserve(MOYBYTE_GC_SPLIT_KEEP, MOYBYTE_GC_SPLIT_LENT);
+    #endif
+}
+
 // MOY: when app_main began, on the RTC's clock (s_app_ms), after a power-on
 // only; a call of the kernel's own, so the mp_task copy stays the record's.
 static void moy_k_app_began(void) {
@@ -1524,11 +1533,8 @@ void app_main(void) {
         moy_pages_boot();
     }
 
-    // MOY: the gc heap's reserve, the board's two figures (moy_mem.h, THE
-    // HEAP); a board that defines none keeps none.
-    #ifdef MOYBYTE_GC_SPLIT_KEEP
-    moy_mem_heap_reserve(MOYBYTE_GC_SPLIT_KEEP, MOYBYTE_GC_SPLIT_LENT);
-    #endif
+    // MOY: the gc heap's reserve (moy_kernel_heap_reserve).
+    moy_kernel_heap_reserve();
 
     // MOY: the OS log's ring, before the intake writes the crash into it and
     // before the VM's first heap area (moy_log.h).
