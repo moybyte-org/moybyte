@@ -98,9 +98,11 @@ outside any ledger: section 3.)
    Python.
 9. **Nothing degrades silently.** A refused required take raises MemoryError
    naming the row, the bytes, PSRAM's free and largest, what was dropped and
-   the fix. `moybuf`'s gc-heap fallback, the glass's HEAP-origin buffers and
-   the PICO-8 pair's slower port go: their callers get that error once the
-   caches are gone, and the launch's verdict says it (section 6). Cache
+   the fix. `moybuf`'s gc-heap fallback and the glass's HEAP-origin buffers
+   go: their callers get that error once the caches are gone, and the
+   launch's verdict says it (section 6). The PICO-8 pair's slower port stays
+   (owner, 2026-12-14: "lets keep it"): a refused pair runs it and says so on
+   the console's log, which is not silent. Cache
    refusals and drops are gated pass metrics (section 7).
 10. **No fixed region for the Python heap** (section 9).
 
