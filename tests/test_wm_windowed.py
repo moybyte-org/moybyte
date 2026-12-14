@@ -5505,11 +5505,18 @@ def test_a_window_buffer_takes_the_ledgers_caches_before_it_is_refused(tmp_path)
     """Where PSRAM has no room for a window's buffer, its take drops the
     ledger's unheld caches (the overlays' snapshots, the home's retained
     frame, the drag backdrop) until it fits: the maximise lands with nobody
-    told."""
+    told. The glass's pool holds no buffer of the full size first: an
+    earlier test's console, collected while this one's opens, gives its
+    full-screen buffer back to the pool, and a buffer lent from there is
+    made with no take."""
+    import gc
+    from runtime import glass_binding
     ws, drv, win = _settings_window(tmp_path)
     wm = ws.wm
     root = wm.root_canvas
     told = _told(ws)
+    gc.collect()
+    glass_binding.evict()
     drops = mm.stats()[10]
     mm.chaos(mm.CHAOS_DROP)
     try:
