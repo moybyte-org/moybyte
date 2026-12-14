@@ -43,8 +43,16 @@ RULES = {"MOY_CHROME_ARGS": json.dumps(["--host-resolver-rules=MAP *.%s 127.0.0.
 # Every document: once the page's script has made its context, a spy on its
 # output (`__heard`: the samples that sounded, the loudest, and the
 # animation's ms when the first did), and in a frame its findings posted to
-# the page that framed it.
-SPY = r"""(() => { addEventListener("DOMContentLoaded", () => {
+# the page that framed it. `__da()` is when the chime's first sample is heard
+# on the animation's clock, by the output's own timestamp read now (a chime
+# that joined late: when it would have been, which is where it is in step).
+SPY = r"""(() => {
+const S0 = AudioBufferSourceNode.prototype.start;
+AudioBufferSourceNode.prototype.start = function (when, off) {
+  window.__chimeStart = [when || 0, off || 0]; return S0.apply(this, arguments); };
+window.__da = () => { const s = window.__chimeStart, o = actx.getOutputTimestamp();
+  return s ? Math.round(o.performanceTime + (s[0] - s[1] - o.contextTime) * 1000 - START.t0) : null; };
+addEventListener("DOMContentLoaded", () => {
   if (typeof actx === "undefined" || !actx || typeof audioOut === "undefined") return;
   const H = window.__heard = {n: 0, peak: 0, first: -1};
   const sp = actx.createScriptProcessor(1024, 1, 1);
@@ -59,7 +67,7 @@ SPY = r"""(() => { addEventListener("DOMContentLoaded", () => {
   };
   audioOut.connect(sp); sp.connect(actx.destination); window.__spy = sp;
   if (parent !== window) setInterval(() => parent.postMessage({chimeSpy: {heard: H,
-    chime: window.__moyChime, ctx: actx.state}}, "*"), 200);
+    chime: window.__moyChime, ctx: actx.state, da: window.__da()}}, "*"), 200);
 }); })()"""
 # A page that frames the player once its own start has played 900 ms, as
 # moybyte.com's power button does after its zoom (its clock in ?startat=).
@@ -120,13 +128,15 @@ def test_the_sites_play_button_plays_the_whole_chime_with_the_animation(tmp_path
               "timeout": 30000},
              {"js": "(() => { const w = %s.contentWindow; return 'CHIME ' + JSON.stringify("
                     "{heard: w.__heard, chime: w.__moyChime, ctx: w.actx.state,"
-                    " late: w.actx.outputLatency || w.actx.baseLatency || 0}); })()" % FRAME}]
+                    " late: (w.actx.outputLatency || 0) + (w.actx.baseLatency || 0), da: w.__da()}); })()" % FRAME}]
     _out, js = web_e2e.run(tmp_path, "hero", "index.html", steps,
                            "http://127.0.0.1:%d" % site, tmp_path / "chrome",
                            boot_ms=500, init=SPY)
     st = _said(js)
     assert st["ctx"] == "running" and st["chime"]["why"] == "", st
     assert 0 <= st["chime"]["at"] < AT and st["chime"]["level"] == 7, st
+    # the "da" is heard on the beat, by the output's own clock
+    assert abs(st["da"] - AT) <= 5, st
     # the spy sees the samples the output's own delay ahead of the speaker
     lead = AT - round(st["late"] * 1000)
     assert lead - 100 <= st["heard"]["first"] <= lead + 300 and st["heard"]["peak"] > 3000, st
@@ -142,6 +152,7 @@ def test_a_page_of_the_same_site_that_frames_the_player_late_hears_the_rest(tmp_
     st = _said(js)
     assert st["ctx"] == "running" and st["chime"]["why"] == "", st
     assert AT < st["chime"]["at"] < 3800, ("it joined where the animation was", st)
+    assert abs(st["da"] - AT) <= 5, ("in step with the animation", st)
     assert st["heard"]["first"] >= st["chime"]["at"] - 50, st
 
 

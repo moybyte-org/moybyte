@@ -3,21 +3,32 @@
 // same bytes: moy_chime_data.h's IMA-ADPCM, which build.sh writes into DATA
 // below as base64 (tools/gen_chime.py --page), decoded as
 // moy_chime.c decodes it and played on the page's AudioContext, its first
-// frame (the "da") sounding at AT of the animation's time, as a board's does
-// at MOY_BOOT_ANIM_CHIME_MS. tests/test_web_chime.py holds the decode to the
-// C's reference (gen_chime.adpcm_decode).
+// frame (the "da") HEARD at AT of the animation's time, as a board's is at
+// MOY_BOOT_ANIM_CHIME_MS. When a context's sound is heard is its output's own
+// timestamp (getOutputTimestamp), taken once it holds still: it moves while
+// the output device starts, and the page makes its context as it loads, just
+// before the start's first frame. tests/test_web_chime.py
+// holds the decode to the C's reference (gen_chime.adpcm_decode).
 //
-//   MoyChime.pcm()                     the chime's samples, a Float32Array at RATE
-//   MoyChime.play(ctx, out, t, level)  the chime on the running AudioContext ctx
-//                                      into node `out`, the animation at t ms:
-//                                      whole where t is before AT, else from the
-//                                      sample the animation has reached, so it is
-//                                      heard with the animation and never after
-//                                      it; at `level` 0..7, the console's (linear,
-//                                      level / 7, as every stream's). The source
-//                                      node, or null where none of it is left
-//   MoyChime.AT, RATE, FRAMES, MS      its onset, its rate, its length in frames
-//                                      and in ms
+//   MoyChime.pcm()                      the chime's samples, a Float32Array at RATE
+//   MoyChime.heard(ctx)                 when ctx's time 0 is heard, on
+//                                       performance.now()'s clock: NaN until its
+//                                       output's timestamp has held still for
+//                                       40 ms (a browser with none: until the
+//                                       context has run 300 ms, from currentTime
+//                                       and its two latencies)
+//   MoyChime.play(ctx, out, at, level)  the chime on the running AudioContext ctx
+//                                       into node `out`, its "da" heard at `at`
+//                                       (performance.now()'s clock): whole where
+//                                       that is still ahead, else from the sample
+//                                       heard now, so it is heard with the
+//                                       animation and never after it; at `level`
+//                                       0..7, the console's (linear, level / 7, as
+//                                       every stream's). The source node; false
+//                                       while `heard` is NaN (ask again a frame
+//                                       later); null where none of it is left
+//   MoyChime.AT, RATE, FRAMES, MS       its onset, its rate, its length in frames
+//                                       and in ms
 (function (G) {
 "use strict";
 const DATA = "@MOY_CHIME@", RATE = 22050, FRAMES = +"@MOY_CHIME_FRAMES@" || 0, AT = 800;
@@ -52,9 +63,32 @@ function pcm() {
     return (PCM = out);
 }
 
-function play(ctx, out, t, level) {
-    const from = (t - AT) / 1000, len = FRAMES / RATE;
-    if (!ctx || ctx.state !== "running" || !(level > 0) || !FRAMES || from >= len) return null;
+let CLK = null;      // the output's clock as last read: {ctx, h, pt}
+
+function heard(ctx) {
+    const now = G.performance.now(), o = ctx.getOutputTimestamp ? ctx.getOutputTimestamp() : null;
+    if (!o || !(o.performanceTime > 0)) {
+        return ctx.currentTime < 0.3 ? NaN
+            : now + ((ctx.outputLatency || 0) + (ctx.baseLatency || 0) - ctx.currentTime) * 1000;
+    }
+    const h = o.performanceTime - o.contextTime * 1000;
+    if (!CLK || CLK.ctx !== ctx || Math.abs(h - CLK.h) > 2) {
+        CLK = { ctx, h, pt: now };
+        return NaN;
+    }
+    return now - CLK.pt >= 40 ? h : NaN;
+}
+
+function play(ctx, out, at, level) {
+    const len = FRAMES / RATE;
+    if (!ctx || ctx.state !== "running" || !(level > 0) || !FRAMES
+        || G.performance.now() >= at + len * 1000) return null;
+    const h = heard(ctx);
+    if (h !== h) return false;
+    // The context's time the "da" is heard at, and how far into the chime the
+    // output is where it starts now.
+    const c = (at - h) / 1000, now = ctx.currentTime, from = now - c;
+    if (from >= len) return null;
     const buf = ctx.createBuffer(1, FRAMES, RATE);
     buf.getChannelData(0).set(pcm());
     const src = ctx.createBufferSource(), g = ctx.createGain();
@@ -62,12 +96,10 @@ function play(ctx, out, t, level) {
     g.gain.value = Math.min(7, level) / 7;
     src.connect(g);
     g.connect(out);
-    // The output's own delay is taken off, so the note is heard with its frame.
-    const late = ctx.outputLatency || ctx.baseLatency || 0;
-    if (from < 0) src.start(ctx.currentTime + Math.max(0, -from - late));
-    else src.start(ctx.currentTime, Math.min(len, from + late));
+    if (from <= 0) src.start(c);
+    else src.start(now, from);
     return src;
 }
 
-G.MoyChime = { AT, RATE, FRAMES, MS: Math.ceil(FRAMES * 1000 / RATE), pcm, play };
+G.MoyChime = { AT, RATE, FRAMES, MS: Math.ceil(FRAMES * 1000 / RATE), pcm, heard, play };
 })(typeof self !== "undefined" ? self : globalThis);
