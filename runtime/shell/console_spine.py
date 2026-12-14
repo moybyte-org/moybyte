@@ -5,6 +5,8 @@
 #   Spine.exit           the taskbar app's X: back toward the launcher
 #   Spine.register_app   a system app into the registry
 #   Spine.built          a registered app, built at its first ask
+#   Spine.note_route     the route moved: owe a release where it shortened
+#   Spine.release_closed  a built app nothing shows, back to its slot
 #   Spine.open_app       the one app-launch dispatch
 #   Spine.wifi_hold      take a radio hold by tag (and pid)
 #   Spine.wifi_release   let a hold go
@@ -24,7 +26,7 @@ surfaces a route lands on, and the radio service the lease powers.
 
 from app_decls import APPS
 from chrome import DEFAULT_VARIANT, NAMES
-from settings_layer import SETTINGS_TOGGLES
+from settings_model import SETTINGS_TOGGLES
 from moy_spine import (EDITOR, ROUTE_APP, ROUTE_EDITOR, ROUTE_WINDOW)
 from ui_draw import AppHost
 from layers import Layer
@@ -32,6 +34,12 @@ from achievements import is_proc as _is_ach_proc
 import moy_app as _moy_app
 import moy_store_base as _store_base
 from app_slot import AppSlot
+import sys
+
+# Where the console is its process's one (MicroPython: a board, the browser),
+# a released app's modules leave `sys.modules` with it; a CPython process
+# holds many consoles at once (the host's tests), whose apps share them.
+DROP_MODULES = sys.implementation.name == "micropython"
 
 # The radio's holders: a process's tags, each held under its pid, and the
 # owner of the console's own (moy_lease.SHELL, the shell's pid).
@@ -53,6 +61,10 @@ class Spine:
 
     def __init__(self, ws):
         self.ws = ws
+        self._slots = {}            # app id -> (its AppSlot, the modules its build imported)
+        self._opened = set()        # the built apps `open_app` has opened since their build
+        self.release_owed = False   # a kind left the route: a built app may be shown by nothing
+        self.depth = 0              # the back-stack's depth at the route's last move
 
     # -- user apps: identity + the crash guard (#181 / #160) -----------------
 
@@ -66,9 +78,9 @@ class Spine:
         """True when `cart` is an app cart the Player runs as a USER APP -- a
         `type: "app"` cart that no registered shell app claims as its identity.
 
-        The claim check matters: `moybyte.calc.moy` is also `type: "app"`, but the
-        launcher dispatches it to `CalcAppLayer` and its `main.py` is only the
-        older-shell fallback body."""
+        The claim check matters: `moybyte.files.moy` is also `type: "app"`, but
+        the launcher dispatches it to the Files app the shell registers, and
+        its `main.py` is only the older-shell fallback body."""
         return (cart is not None and cart.get("type") == "app"
                 and not self.is_system_app(cart))
 
@@ -236,7 +248,7 @@ class Spine:
         `keys` False: a run already on the stack stays where it is, the
         keys with whoever holds them (the Editor's auto-reload)."""
         ws = self.ws
-        if ws.run.player.cart_error is not None and ws.web.parked and ws.crash_to_code():
+        if ws.run.player.cart_error is not None and ws.web_parked and ws.crash_to_code():
             return                     # a parked console goes home; else the stop card
         if ws.run.player.notice is not None:
             ws.pause.stop()          # a cart this console cannot run: its card over
@@ -261,7 +273,7 @@ class Spine:
             return None
         if isinstance(caller, str):
             return caller                  # already a kind (`_return_to_runner`)
-        if caller is ws.editor_app:
+        if caller is ws.built("editor_app"):
             return EDITOR
         kind = getattr(caller, "id", None)
         if isinstance(kind, str) and 0 < len(kind.encode()) <= 15:
@@ -382,7 +394,7 @@ class Spine:
         (`_go_home_or_back`: the Editor Files opened on a project returns to the
         Files shelf, not to the launcher)."""
         ws = self.ws
-        if ws.wm.top_is(ws.settings_layer.id):  # Stage 6d: ask the stack top
+        if ws.wm.top_is(ws.SETTINGS):  # Stage 6d: ask the stack top
             ws.exit_settings()
         elif not ws.wm.top_is("launcher"):
             self._go_home_or_back()
@@ -416,8 +428,8 @@ class Spine:
             ws.apps.register(slot.id, slot.TITLE, d.get("min_size"))
             ws.app_layers.append(slot)
             ws._apps_by_id[slot.id] = slot
-        for layer in (ws.settings_layer, ws.tasks_layer):
-            self.register_app(layer, cart=False)
+        # The task manager and Settings register when they are first built
+        # (ws.tasks_layer, ws.settings_layer).
 
     def _app_context(self, d):
         return self.ws.app_context(d["id"], d["needs"], prefs_ns=d.get("prefs_ns"))
@@ -432,8 +444,15 @@ class Spine:
             return app
         if app.app is not None:         # (a slot held from before its app was built)
             return app.app
+        # The console's frame asks for an app every frame, and a board's
+        # MicroPython makes this function's cells at each call: the build
+        # (whose comprehension closes over a local) is a function of its own.
+        return self._build(app)
+
+    def _build(self, app):
         ws = self.ws
         d = app.decl
+        before = set(sys.modules)
         cls = _resolve_app_entry(d["entry"])
         ctx = app.ctx or self._app_context(d)
         if getattr(cls, "UI", False):
@@ -443,6 +462,7 @@ class Spine:
         made = cls(ctx, NAMES) if app.service is None else cls(ctx, NAMES, app.service)
         made.is_app = app.is_app
         app.app = made
+        self._slots[made.id] = (app, [n for n in sys.modules if n not in before])
         layers = ws.app_layers
         layers[layers.index(app)] = made
         ws._apps_by_id[made.id] = made
@@ -451,6 +471,84 @@ class Spine:
         if hook is not None:
             hook(made)
         return made
+
+    def release_closed(self):
+        """Every app `open_app` opened that nothing shows now and nothing
+        will come back to -- off the back-stack, not parked, not the return
+        an app jump noted, holding no work (`Layer.holds_work`) -- is put
+        back to its `AppSlot` (one built for a look and never opened stays):
+        out of the router's table, `app_layers` and `ws.app`, and the modules
+        its build imported out of `sys.modules` (each one no module left
+        holds), their `uitree` declarations let go. Its next open builds it
+        again, as its first did. Run at the frame after the back-stack
+        grew shorter (`note_route`), never inside a route's own verbs."""
+        self.release_owed = False
+        if not self._slots:
+            return
+        ws = self.ws
+        wm = ws.wm
+        keep = None
+        for made in ws.app_layers:      # (an unbuild swaps its row in place)
+            k = made.id
+            ent = self._slots.get(k)
+            if (ent is None or k not in self._opened or made is not ent[0].app
+                    or wm.stack.has(k) or wm.is_parked(k) or made.holds_work()):
+                continue
+            if keep is None:
+                keep = ws.returns.back() or ""
+            if k != keep:
+                self._unbuild(made, ent)
+
+    def note_route(self, stack):
+        """The route moved (the WM's `on_nav`): a kind can have left it only
+        where the back-stack is shorter than it was, and then the next frame
+        looks for an app to let go (`release_closed`). A window brought
+        forward or dragged moves nothing here."""
+        d = stack.depth()
+        if d < self.depth:
+            self.release_owed = True
+        self.depth = d
+
+    def _unbuild(self, made, ent):
+        ws = self.ws
+        slot, mods = ent
+        k = made.id
+        del self._slots[k]
+        self._opened.discard(k)
+        made.release()
+        slot.app = None
+        layers = ws.app_layers
+        layers[layers.index(made)] = slot
+        ws._apps_by_id[k] = slot
+        ws._content_layers.pop(k, None)
+        ws._app_hosts.pop(k, None)
+        rc = getattr(ws.wm, "root_ctx", None)
+        if rc is not None:
+            rc.app_layouts.pop(k, None)
+        if not mods or not DROP_MODULES:
+            return
+        # A module some module outside them holds stays (a second import
+        # would make a second copy of it); a package's own binding of its
+        # submodule (the host's `runtime.files_app`) holds nothing.
+        drop = set(mods)
+        for n, m in sys.modules.items():
+            if n in drop or m is None:
+                continue
+            for a, v in m.__dict__.items():
+                if type(v) is type(sys):
+                    nm = v.__name__
+                    if nm in drop and nm != n + "." + a:
+                        drop.discard(nm)
+                        drop.discard(nm.rpartition(".")[2])
+        import uitree as _ui
+        for n in drop:
+            m = sys.modules.pop(n, None)
+            if m is not None:
+                _ui.forget_module(m)
+            pkg, _, leaf = n.rpartition(".")
+            parent = sys.modules.get(pkg) if pkg else None
+            if parent is not None and leaf in parent.__dict__:
+                delattr(parent, leaf)
 
     def register_app(self, app, min_size=None, cart=True):
         """Register a SYSTEM APP (docs/app_api_v1.md). `app` is a content Layer
@@ -500,11 +598,17 @@ class Spine:
     def app_min_size(self, kind):
         """The registered windowed resize minimum for app `kind`, or None.
         The Editor's window stops at its workspace's combined minimum while
-        the desk Editor shows workspaces (`EditorDesk.min_window`)."""
+        the desk Editor shows workspaces (`EditorDesk.min_window`); the run's
+        window at its UI tree app's `ui.app(min=)` (an app cart's, Calc's)."""
         ws = self.ws
         if kind == "menu":
             desk = ws.editor_desk
             return desk.min_window() if desk is not None and desk.active() else None
+        if kind == "desktop":
+            tree = getattr(getattr(ws.run, "player", None), "tree", None)
+            app = getattr(getattr(tree, "decl", None), "app", None)
+            m = getattr(app, "min", None)
+            return (int(m[0]), int(m[1])) if m is not None else None
         h = ws.apps.find(kind)
         return ws.apps.min_size(h) if h else None
 
@@ -541,10 +645,13 @@ class Spine:
             ws.leave_surface(ws.wm.top_kind())   # an app switch is an exit
         self.note_app_caller()        # a jump OUT of an app comes back to it
         ws.app_carts[app.id] = cart
+        self._opened.add(app.id)
         if not self._project_held():
             ws.run.project.cart = cart
         ws.search_typing = False     # #105: an app jump ends any in-progress search typing
         app.open()
+        if ws.kids_desk and app.id == "handbook":
+            app.start_here()             # a kid's Handbook opens on Start here
         ws.wm.activate(app.id)
         ws.ach.played(cart.get("path") or cart.get("title"))
         return True
@@ -562,7 +669,7 @@ class Spine:
         if (wm.is_parked("desktop") and pl.cart_error is None
                 and (pl.update is not None or pl.draw is not None)):
             return True
-        ed = getattr(ws, "editor_app", None)
+        ed = ws.built("editor_app")
         if ed is None or ed.project is not ws.run.project:
             return False
         wins = getattr(wm, "windows", None)
@@ -591,7 +698,8 @@ class Spine:
         service's view of the interface at once -- every holder scans or
         connects next, and the ESP-NOW link must find the service owning the
         interface it activates.
-        Idempotent per tag and holder. The console's own holders: "web" (wasm
+        Idempotent per tag and holder, but "sh", which is counted: each
+        hold is let go by its own release. The console's own holders: "web" (wasm
         mode, released when its socket actually closes), "update" (the online
         update screen), "settings" (the WIFI panel, through its wifi role),
         "link" (a match), "carts" (the Get Carts app while it fetches), "ssh"

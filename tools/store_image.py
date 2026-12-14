@@ -38,7 +38,12 @@ flash from the end of the last partition to the end of the chip (ports/esp32
 main.c), the chip's size being the one its bootloader's header names. The
 image holds the used blocks only: it is made at the fewest blocks that fit,
 so every block it allocates is in that prefix, and then grown to the
-partition's count (lfs_fs_grow), which rewrites only the superblock.
+partition's count (lfs_fs_grow), which rewrites only the superblock -- or,
+on a board whose board.toml gives the store a code area (`[store]
+code_floor_kib`), to the kernel's first step where its files fit in that,
+and left at the fewest otherwise: the area is the rest, as the kernel formats
+a new store (native/moy_store/moy_code.h, THE BOUNDARY), and the files never
+reach into its floor.
 
 littlefs-python (pyproject's dev extra) writes it; CI's firmware build
 installs it beside zopfli. tests/test_store_image.py mounts the result in the
@@ -70,7 +75,7 @@ BLOCK = 4096                    # moy_kvfs.c's block size, and the flash's secto
 READ = PROG = LOOKAHEAD = 32    # moy_kvfs.c's KV_READ, KV_PROG, KV_LOOKAHEAD
 CACHE = 128                     # its KV_CACHE
 CYCLES = 100
-TABLE_AT = 0x8000               # CONFIG_PARTITION_TABLE_OFFSET on every board
+TABLE_ATS = (0x8000, 0x10000)   # CONFIG_PARTITION_TABLE_OFFSET's (board_flash.PT_OFFSETS)
 STORE_LABEL = "vfs"
 CARTS = "/moy/carts"            # the internal store's carts folder on every board
 INSTALL = "_install"
@@ -84,9 +89,11 @@ class ImageError(Exception):
 def partitions(merged, offset):
     """[(label, type, subtype, offset, size)] of the table in `merged` (the
     bytes written at flash `offset`)."""
-    at = TABLE_AT - offset
+    ats = [t - offset for t in TABLE_ATS
+           if t >= offset and merged[t - offset:t - offset + 2] == b"\xaa\x50"]
+    at = ats[0] if ats else 0
     out = []
-    for i in range(at, at + 0xC00, 32):
+    for i in range(at, at + 0xC00 if ats else 0, 32):
         magic = struct.unpack_from("<H", merged, i)[0]
         if magic != 0x50AA:
             break
@@ -94,7 +101,7 @@ def partitions(merged, offset):
         label = merged[i + 12:i + 28].split(b"\0", 1)[0].decode()
         out.append((label, kind, sub, off, size))
     if not out:
-        raise ImageError("no partition table at 0x%x" % TABLE_AT)
+        raise ImageError("no partition table at %s" % " or ".join("0x%x" % t for t in TABLE_ATS))
     return out
 
 
@@ -156,9 +163,11 @@ def _fs(blocks):
                     lookahead_size=LOOKAHEAD, cache_size=CACHE, block_cycles=CYCLES)
 
 
-def store_image(files, blocks):
-    """The used blocks of a LittleFS of `blocks` blocks holding `files`
-    ({absolute path: bytes})."""
+def store_image(files, blocks, first=None):
+    """The used blocks of a LittleFS holding `files` ({absolute path:
+    bytes}), within `blocks` blocks: of `blocks`, or of `first` where that is
+    given (a store with a code area), or of the fewest that fit where they
+    outgrow `first`."""
     from littlefs import LittleFSError
     need = sum(-(-len(b) // BLOCK) for b in files.values())
     n = need + 4
@@ -175,7 +184,8 @@ def store_image(files, blocks):
             break
         except LittleFSError:
             n += max(4, n // 32)
-    fs.fs_grow(blocks)
+    if first is None or first > n:
+        fs.fs_grow(blocks if first is None else first)
     fs.unmount()
     return bytes(fs.context.buffer[:n * BLOCK])
 
@@ -193,7 +203,45 @@ def addon_files(pack):
     return {"%s/%s/%s" % (CARTS, folder, name): data for name, data in files.items()}
 
 
-def install_image(merged, offset, pack, carts=None):
+STEP = 64                       # moy_code.h's MOY_CODE_STEP, blocks
+
+
+def lfs_blocks(blocks, floor_kib):
+    """(first, most): the blocks a new store's LittleFS takes of a partition
+    of `blocks`, and the most it may grow to, short of the code area's floor
+    (`floor_kib`, 0 where the board has no area): moy_kvfs.c's kv_first and
+    moy_code.c's cap_of."""
+    floor = -(-floor_kib // 4)
+    if not floor or STEP + floor >= blocks:
+        return blocks, blocks
+    return STEP, blocks - floor
+
+
+_SUPER = struct.Struct("<6I")   # littlefs's inline superblock: version, block size,
+                                # block count, name max, file max, attr max
+
+
+def superblock_count(head):
+    """The block count a store's superblock says, from the store's first two
+    blocks (`head`, its metadata pair), or None where neither holds one (an
+    erased store, or none of ours). Of the pair the block with the later
+    revision is current, and in a block the last superblock written: a grow
+    (lfs_fs_grow) appends a new one."""
+    best = None
+    for b in range(min(len(head) // BLOCK, 2)):
+        block = head[b * BLOCK:(b + 1) * BLOCK]
+        rev = struct.unpack_from("<I", block)[0]
+        count = None
+        for at in range(4, BLOCK - _SUPER.size + 1):
+            version, size, n, _name, _file, _attr = _SUPER.unpack_from(block, at)
+            if version >> 16 == 2 and size == BLOCK and 0 < n < 1 << 24:
+                count = n
+        if count is not None and (best is None or (rev - best[0]) & 0x80000000 == 0):
+            best = (rev, count)
+    return best[1] if best else None
+
+
+def install_image(merged, offset, pack, carts=None, floor_kib=0):
     """The install: `merged` (written at `offset`), 0xFF to the store, and the
     store holding the add-on for `pack`, none where `pack` is None (a board
     whose console is online), and `carts` ({path: bytes}, `installs`).
@@ -202,7 +250,8 @@ def install_image(merged, offset, pack, carts=None):
     if at - offset < len(merged):
         raise ImageError("the merged image runs into the store at 0x%x" % at)
     files = dict(addon_files(pack) if pack is not None else {}, **(carts or {}))
-    store = store_image(files, size // BLOCK)
+    first, most = lfs_blocks(size // BLOCK, floor_kib)
+    store = store_image(files, most, first if first < most else None)
     return merged + b"\xff" * (at - offset - len(merged)) + store
 
 
@@ -343,6 +392,8 @@ def install_name(image):
 
 
 def main():
+    import web_pack
+    web_pack.sign_lua()             # the installs' Lua chunks, signed where there is a key
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("board_dir", nargs="?")
     ap.add_argument("--image", help="the merged image (default: board.toml's [flash] image)")
@@ -370,7 +421,7 @@ def main():
             with open(pack, "rb") as f:
                 body = f.read()
         carts = installs(a.board_dir)
-        out = install_image(merged, offset, body, carts)
+        out = install_image(merged, offset, body, carts, board_config.code_floor_kib(a.board_dir))
     except (ImageError, web_pack.PageError) as exc:
         print("!! %s: %s" % (a.board_dir, exc), file=sys.stderr)
         return 1

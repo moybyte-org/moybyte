@@ -5,7 +5,7 @@
     "native/moy_wasm/wamr/core/config.h": "589dabe8ca01f472b744576593d7371b37c174524b2eb307e26c0296002dcc06",
     "native/moy_wasm/wamr/core/iwasm/aot/aot_intrinsic.c": "4a79281e93abb3ba944ce45fc8a12370cc1a2babd58c99b10624b3252db1b855",
     "native/moy_wasm/wamr/core/iwasm/aot/aot_intrinsic.h": "0d13f69af73c1e51ed9131724c658b6c2773a11c3c301d2392be7b4cbc9bd375",
-    "native/moy_wasm/wamr/core/iwasm/aot/aot_loader.c": "90eb1046ee5de38357f75aa465b71f0a2672dfc1ea2db31a2be7bf04e687b897",
+    "native/moy_wasm/wamr/core/iwasm/aot/aot_loader.c": "89c258ac4d72d695b8eb78ebd560b97aea94306cb1b5fccc18974c295fa4ab45",
     "native/moy_wasm/wamr/core/iwasm/aot/aot_reloc.h": "aff58ad1392902f75f5ff093b12d69421a29bfa4e7dd4a6a3225ed258c0da7e1",
     "native/moy_wasm/wamr/core/iwasm/aot/aot_runtime.c": "169e5c7a9e60a01db389956bac5c0720bbfa5e8992567f056a9833f23a546d0d",
     "native/moy_wasm/wamr/core/iwasm/aot/aot_runtime.h": "1cfb51f6d86c7af11da129961c2ea1da958fab3d9aefe38a24d48e1355db80ac",
@@ -92,8 +92,8 @@
   },
   "upstream": {
     "branch": "moybyte-2.4.5",
-    "commit": "7011ffb83bbc1f16f46384c76ecce5896efbf12f",
-    "date": "2026-11-11",
+    "commit": "cdc8d6829f5f4eadeb5f914b38e6cb2e601c7014",
+    "date": "2026-12-11",
     "repo": "moybyte-org/wasm-micro-runtime"
   }
 }

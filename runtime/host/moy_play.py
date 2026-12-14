@@ -5,6 +5,7 @@
 #   launch            the Player: launch, bind, open, frame, end, info, lockstep
 #   shares            THE SHARES' rows: the lines, the fit check, the kill threshold
 #   front_ops         the run in the kernel loop's front, on the host
+#   begin             the running set: begin, detach, promote, close, serve, front_pid, spine
 #   Match             the radio link and its lockstep session
 #   chrome_panel      the chrome's pieces: panel, toast, banner, strip, menu
 """The kernel's Player (native/moy_play) on CPython, by ctypes: the module
@@ -27,10 +28,18 @@ so this is what it finds.
                    (native/moy_store/moy_files.c), with files_key,
                    files_path_of, files_folder and files_live: the suites'
                    view of it. Host only.
-  shares([board]), share_held(row), kill_below(held)
+  begin(name, at), detach(pid), promote(pid), close(pid, why), serve(pid),
+  front_pid(), spine(), spine_reset()
+                   the running set (moy_play.h, THE RUNNING SET): every run
+                   the console holds, the front one, the current process
+  shares([board]), share_held(row), kill_below(held), stop_gives()
                    THE SHARES' rows (moy_play.h), as on a board; with
-                   share_use(board), share_take and share_give (host only)
-                   a test stands in for a board's line.
+                   share_use(board) (host only) a test stands in for a
+                   board's line, which the PSRAM ledger's takes are held to.
+  sram([board]), sram_fit(row[, free]), sram_hold(n)
+                   THE SRAM BUDGET's lines and its check (moy_play.h), on
+                   the line share_use chose; sram_free(n) sets the free
+                   bytes the check reads (host only)
   front_ops(buf, w, h), front_frame, front_end, state_json
                    the kernel loop's half of a run in front (a board's loop
                    calls the C), over a buffer standing in for a compositor.
@@ -119,7 +128,8 @@ def build(verbose=False, real="float"):
     if real == "float":
         return host_native.build(verbose)
     # A library of its own: it exists to differ from the console's.
-    return native_build.build_parts("moy_play_" + real, [PART], _CACHE,
+    import moy_mem
+    return native_build.build_parts("moy_play_" + real, [PART, moy_mem.PART], _CACHE,
                                     cflags=native_build.BASE_CFLAGS + ["-DMOY_TICK_REAL=" + real],
                                     verbose=verbose)
 
@@ -151,9 +161,11 @@ def _lib(real="float"):
                 ("moy_share_use", [ctypes.c_char_p], ctypes.c_int),
                 ("moy_share_row", [ctypes.c_char_p, _U8], _U32),
                 ("moy_share_held", [_U8], _U32),
-                ("moy_share_take", [_U8, _U32], ctypes.c_int),
-                ("moy_share_give", [_U8, _U32], None),
                 ("moy_share_kill_below", [_U32], _U32),
+                ("moy_sram_floor", [ctypes.c_char_p], _U32),
+                ("moy_sram_row", [ctypes.c_char_p, _U8], _U32),
+                ("moy_sram_fit", [_U8, _U32], ctypes.c_int),
+                ("moy_sram_free", [], _U32),
                 ("moy_play_stop_fit", [ctypes.c_uint64] * 6 + [_B], _U8)):
             f = getattr(d, name)
             f.argtypes = args
@@ -249,6 +261,53 @@ def share_held(row):
     return _lib().moy_share_held(row)
 
 
+# -- THE SRAM BUDGET (native/moy_play/moy_play.h) ----------------------------
+
+SRAM_DISPLAY, SRAM_RADIO, SRAM_AUDIO, SRAM_LUA, SRAM_SVCS, SRAM_KERNEL = range(6)
+SRAM_ROWS = 6
+
+
+def sram(board=None):
+    """(floor, display, radio, audio, lua, svcs, kernel) in bytes for
+    `board`'s line (None: the line in use), None for an absent row; None
+    when there is no line."""
+    d = _lib()
+    b = board.encode() if board is not None else None
+    floor = d.moy_sram_floor(b)
+    if floor == _NONE:
+        return None
+    return (floor,) + tuple(_share(d.moy_sram_row(b, r)) for r in range(SRAM_ROWS))
+
+
+_SRAM_FREE = [None]
+
+
+def sram_free(n=None):
+    """Host only: the internal heap's free bytes `sram_fit` reads (None: the
+    host's own, which has none, so every start fits)."""
+    _SRAM_FREE[0] = n
+
+
+def sram_hold(n):
+    """A board's lever on its internal heap: the host has none to hold."""
+    return 0
+
+
+def sram_fit(row, free=None):
+    """Whether a start of `row`'s owner keeps the floor with `free` bytes of
+    the internal heap free (None: the heap's now, `sram_free`'s on the
+    host)."""
+    d = _lib()
+    if free is None:
+        free = d.moy_sram_free() if _SRAM_FREE[0] is None else _SRAM_FREE[0]
+    return d.moy_sram_fit(row, free) == 0
+
+
+def stop_gives():
+    """What a VM stop gives a compiled cart back: 0, the host has no stop."""
+    return 0
+
+
 def kill_below(procs_held):
     """The kill threshold with the running set holding `procs_held` of
     PROCS, or None with no line."""
@@ -264,22 +323,9 @@ def stop_fit(total, block, free, largest, held, media=0, force=False):
 
 def share_use(board=None):
     """Host only: stand in for `board`'s line (None: the image's own, which
-    on the host is no line), its rows' holdings cleared. False for a board
-    no line has. Garbage is collected first: a taker freed after the switch
-    gives back bytes the cleared rows never held (an input table an earlier
-    test dropped, freed by the collector in the middle of a measurement)."""
-    import gc
-    gc.collect()
+    on the host is no line): the caps the PSRAM ledger holds its takers to
+    (runtime/host/moy_mem.py). False for a board no line has."""
     return _lib().moy_share_use(board.encode() if board is not None else None) == 0
-
-
-def share_take(row, n):
-    """Host only: the fit check's take, True when the bytes fit."""
-    return _lib().moy_share_take(row, n) == 0
-
-
-def share_give(row, n):
-    _lib().moy_share_give(row, n)
 
 
 _IMG = [None]
@@ -435,7 +481,7 @@ END_QUIT, END_MENU, END_CRASH, END_LINK, END_SERIAL = range(1, 6)
 _WHAT = ("ok", "stale run", "full", "no memory", "no such cart",
          "runtime not in this image", "newer", "does not fit", "raised", "ended",
          "needs the VM")
-_WHY = ("free", "broken", "runtime", "absent", "type", "permission", "import")
+_WHY = ("free", "broken", "runtime", "absent", "type", "permission", "import", "native")
 
 
 def _play():
@@ -456,6 +502,8 @@ STOP_WHYS = ("stops", "rule", "lever", "fits", "place", "lease", "ota", "front",
 # launch()'s flags beyond `paced` (moy_play.h).
 HOME = 2
 UNSIGNED = 4
+WASM = 8
+ELF = 16
 
 
 def launch(path, paced, flags=0):
@@ -584,6 +632,77 @@ def current():
     return int(d.moy_play_current())
 
 
+# THE RUNNING SET (moy_play.h): every run the console holds, its front and
+# the current process derived from them. Bound once: the shell's frame serves
+# a background run through it every frame.
+AT_FRONT, AT_BACK, AT_OWN = 0, 1, 2
+_SET = [None]
+
+
+def _set():
+    d = _SET[0]
+    if d is None:
+        d = _lib()
+        for name, args, res in (
+                ("moy_play_begin", [ctypes.c_char_p, ctypes.c_uint8, ctypes.POINTER(_U32)],
+                 ctypes.c_int),
+                ("moy_play_detach", [_U32], ctypes.c_int),
+                ("moy_play_promote", [_U32], ctypes.c_int),
+                ("moy_play_close", [_U32, ctypes.c_char_p], ctypes.c_int),
+                ("moy_play_serve", [_U32], _U32),
+                ("moy_play_front_pid", [], _U32),
+                ("moy_play_set_at", [_U32, ctypes.POINTER(_U32), ctypes.POINTER(ctypes.c_uint8)],
+                 _B),
+                ("moy_play_set_reset", [], None)):
+            fn = getattr(d, name)
+            fn.argtypes = args
+            fn.restype = res
+        _SET[0] = d
+    return d
+
+
+def begin(name, at=AT_FRONT):
+    """A run starts: its pid, placed `at` (moy_play_begin)."""
+    pid = _U32(0)
+    _set().moy_play_begin(str(name).encode("utf-8", "replace"), int(at), ctypes.byref(pid))
+    return pid.value
+
+
+def detach(pid):
+    return _set().moy_play_detach(int(pid)) == 0
+
+
+def promote(pid):
+    return _set().moy_play_promote(int(pid)) == 0
+
+
+def close(pid, why="exit"):
+    return _set().moy_play_close(int(pid), str(why).encode()) == 0
+
+
+def serve(pid):
+    return int(_set().moy_play_serve(int(pid)))
+
+
+def front_pid():
+    return int(_set().moy_play_front_pid())
+
+
+def spine():
+    """((pid, place), ...) oldest first."""
+    d = _set()
+    pid, at = _U32(0), ctypes.c_uint8(0)
+    out, i = [], 0
+    while d.moy_play_set_at(i, ctypes.byref(pid), ctypes.byref(at)):
+        out.append((pid.value, at.value))
+        i += 1
+    return tuple(out)
+
+
+def spine_reset():
+    _set().moy_play_set_reset()
+
+
 def mute(run, on):
     """A run held aside reads no input while `on` (moy_play.h)."""
     d, _ = _play()
@@ -621,6 +740,24 @@ def runs():
     return int(d.moy_play_runs())
 
 
+def program(run, pid, words, wire, pmem=None):
+    """moy_play_program: the run is native game `pid`'s; `words` an
+    array('i') of its frame words (None: none), `wire` the console's 64 wire
+    colours, `pmem` the pmem.bin it saves to in front (None: none). True when
+    it took."""
+    d, _ = _play()
+    d.moy_play_program.argtypes = [_U32, _U32, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p,
+                                   ctypes.c_char_p]
+    pm = None if pmem is None else str(pmem).encode()
+    pal = (ctypes.c_uint16 * 64)(*[int(wire[i]) for i in range(64)])
+    if words is None:
+        rc = d.moy_play_program(int(run), int(pid), None, 0, pal, pm)
+    else:
+        arr = (ctypes.c_int32 * len(words))(*[int(v) for v in words])
+        rc = d.moy_play_program(int(run), int(pid), arr, len(words), pal, pm)
+    return rc == 0
+
+
 def front(run):
     """moy_play_front: True when the run took the kernel loop's foreground.
     The host has no compositor to give it one; `front_ops` stands a buffer in
@@ -643,12 +780,13 @@ def front_live():
 _FRONT_CB = dict(_FrontOps._fields_)
 _FCANVAS, _FPRESENT, _FMAP = _FRONT_CB["canvas"], _FRONT_CB["present"], _FRONT_CB["map"]
 _FFRAME, _FFENCE = _FRONT_CB["frame"], _FRONT_CB["frame_fence"]
+_FVIEW = _FRONT_CB["view"]
 
 
 _FRONT = []
 
 
-def front_ops(buf, w, h, presents=None, frames=None, glass=None):
+def front_ops(buf, w, h, presents=None, frames=None, glass=None, view=None):
     """Stand a compositor in for the front: the run draws into `buf` (a
     ctypes array of w*h uint16), and each present appends whether the frame
     drew to `presents`. With `frames` (a list) the stand-in shows a compiled
@@ -658,7 +796,11 @@ def front_ops(buf, w, h, presents=None, frames=None, glass=None):
     oy, scale), fb a writable RGB565 buffer -- the game stands at (ox, oy)
     `scale` times on that glass, a finger maps through it as on a board, and
     each present that drew draws the touch pad's changes into fb as a DSI
-    board's does (moy_tpad_paint, one buffer). None withdraws."""
+    board's does (moy_tpad_paint, one buffer). With `view` -- (vw, vh, sy,
+    rows), the declared view the bind was made for and the canvas rows the
+    glass shows for it -- the stand-in composes that view as the banded
+    fold does (moy_play.h's `view` op), a finger mapping into those rows.
+    None withdraws."""
     d, _ = _play()
     d.moy_play_front_ops.argtypes = [ctypes.c_void_p]
     if buf is None:
@@ -677,16 +819,22 @@ def front_ops(buf, w, h, presents=None, frames=None, glass=None):
             import moy_input            # type: ignore[import-not-found]
             moy_input.tpad_paint(glass[0], glass[1], glass[2], 1)
 
+    sy, rows = (view[2], view[3]) if view is not None else (0, h)
+
     def map_(ctx, x, y):
         if glass is None:
             return 0 <= x[0] < w and 0 <= y[0] < h
         _fb, _gw, _gh, ox, oy, sc = glass
         gx = int((x[0] - ox) / sc)
         gy = int((y[0] - oy) / sc)
-        inside = x[0] >= ox and y[0] >= oy and gx < w and gy < h
+        inside = x[0] >= ox and y[0] >= oy and gx < w and gy < rows
         x[0] = gx
-        y[0] = gy
+        y[0] = gy + sy
         return inside
+
+    def view_(ctx, vw, vh, psy, prows):
+        psy[0], prows[0] = sy, rows
+        return (vw, vh) == (view[0], view[1])
 
     kept = (ctypes.c_uint8 * (2 * w * h))()
 
@@ -703,8 +851,9 @@ def front_ops(buf, w, h, presents=None, frames=None, glass=None):
 
     cbs = (_FCANVAS(canvas), _FPRESENT(present), _FMAP(map_),
            _FFRAME(frame) if frames is not None else _FFRAME(),
-           _FFENCE(fence) if frames is not None else _FFENCE())
-    ops = _FrontOps(cbs[0], cbs[1], cbs[2], None, cbs[3], cbs[4])
+           _FFENCE(fence) if frames is not None else _FFENCE(),
+           _FVIEW(view_) if view is not None else _FVIEW())
+    ops = _FrontOps(cbs[0], cbs[1], cbs[2], None, cbs[3], cbs[4], cbs[5])
     _FRONT[:] = [buf, cbs, ops, kept]
     d.moy_play_front_ops(ctypes.byref(ops))
     return True
@@ -1333,6 +1482,7 @@ _CSIGS = (
     ("moy_chrome_notice", [_CS, _CS, _CS, _U32], None),
     ("moy_chrome_toast_arm", [_CS, _CS, _CS, _B, _U32], None),
     ("moy_chrome_note", [_CS, _CS, _CS, _U32], None),
+    ("moy_chrome_note_pressed", [], ctypes.c_bool),
     ("moy_chrome_overlay_draw", [_CP, _CI, _CI, _CP, _U32], _B),
     ("moy_chrome_title", [_CS, ctypes.c_size_t, _CI, _CI], _CI),
     ("moy_chrome_crash_title", [_CS, ctypes.c_size_t, _CS, _CI], _CI),
@@ -1435,6 +1585,10 @@ def chrome_toast_arm(head, name, icon, secret, until_ms):
 
 def chrome_note(head, name, icon, until_ms):
     _clib().moy_chrome_note(_b(head), _b(name), _b(icon), int(until_ms) & 0xFFFFFFFF)
+
+
+def chrome_note_pressed():
+    return bool(_clib().moy_chrome_note_pressed())
 
 
 def chrome_overlay_draw(buf, w, h, pal, now_ms):

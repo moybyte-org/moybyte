@@ -24,6 +24,8 @@ already draw that -- but four things a whole-screen hash cannot see:
 """
 
 import ast
+import pytest
+import json
 import os
 import inspect
 from pathlib import Path
@@ -34,6 +36,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 from runtime import cart_manager, console, moy_carts  # noqa: E402
 from ws_helpers import build_ws  # noqa: E402
+from new_picker import new_rows, pick_new  # noqa: E402
 
 
 def _mk(root, title, **kw):
@@ -343,8 +346,38 @@ def test_new_cart_and_edit_opens_the_cart_new_returned(tmp_path):
     ws = build_ws(tmp_path)
     ws.home.set_home_tab("make")
     ws.home.new_cart_and_edit()
+    pick_new(ws)
     assert ws.cart is not None
     assert ws.launcher.selected().get("path") == ws.cart["path"]
+
+
+def test_new_offers_python_and_lua_and_makes_the_one_picked(tmp_path):
+    """Make's New is one picker (owner, 2026-11-30): a Python game and a Lua
+    game here, where Editor Junior is not; the Lua one is the template's
+    game in main.lua."""
+    ws = build_ws(tmp_path)
+    ws.home.set_home_tab("make")
+    ws.home.new_cart_and_edit()
+    assert new_rows(ws) == ["Python game", "Lua game"]
+    pick_new(ws, "Lua game")
+    assert ws.cart.get("runtime") == "lua" and ws.cart.get("type") == "game"
+    with open(ws.cart["path"] + "/main.lua") as f:
+        assert "function _draw()" in f.read()
+
+
+def test_the_lua_starter_plays(tmp_path):
+    """The Lua game New makes runs: the template's game, no error."""
+    from runtime import host_app, lua_binding
+    if not lua_binding.HostLuaRun.available():
+        pytest.skip("host lua binding not built (needs a C compiler)")
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    drv = host_app.ConsoleDriver(ws)
+    drv.frame(1 / 30)
+    made = ws.carts.new("lua")
+    assert ws.home.launch_named(made["path"].rsplit("/", 1)[-1])
+    for _ in range(10):
+        drv.frame(1 / 30)
+    assert ws.cart_error is None and ws.cart.get("path") == made["path"]
 
 
 def test_new_cart_and_edit_stays_put_on_a_read_only_store(tmp_path):
@@ -808,3 +841,35 @@ def test_the_play_records_drop_the_one_played_longest_ago_past_the_cap(tmp_path)
     got = ws.system.get("plays")
     assert len(got) == cap and a["path"] in got and "p/0" not in got
     assert "p/1" in got
+
+
+def test_the_play_row_reads_as_json_dumps_of_its_records_in_their_order(tmp_path):
+    """A run edits its one record in the row's text (`_note_play`): out
+    where it stood, in at the end, the longest-ago record out past the cap.
+    The text stays what json.dumps writes of the records in that order,
+    across a write of another row and a write of this one from outside."""
+    ws = build_ws(tmp_path)
+    cap = ws.carts._PLAYS_CAP
+    a, b, c = _real(ws, 3)
+    ws.bar_layer.today = lambda: (2026, 10, 14)
+    want = {}
+
+    def play(cart, day):
+        ws.carts.note_recent(cart)
+        old = want.pop(cart["path"], [0, 0])
+        want[cart["path"]] = [old[0] + 1, day]
+        assert ws.system.text("plays") == json.dumps(want)
+
+    play(a, 20261014)
+    play(b, 20261014)
+    play(a, 20261014)                   # the first of two moves to the end
+    ws.system.set("other", 1)           # another row: the records stand
+    play(b, 20261014)                   # the last stays the last
+    play(c, 20261014)
+    ws.system.set("plays", {"p/%d" % i: [1, 20260101 + i] for i in range(cap)})
+    want = {"p/%d" % i: [1, 20260101 + i] for i in range(cap)}
+    del want["p/0"]                     # the longest ago goes for the new one
+    ws.carts.note_recent(a)
+    want[a["path"]] = [1, 20261014]
+    assert ws.system.text("plays") == json.dumps(want)
+    play(a, 20261014)

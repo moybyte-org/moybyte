@@ -46,18 +46,20 @@ nor those docs will warn you about:
   (owner, 2026-11-17): the website's install writes it into the board's internal
   store (`tools/store_image.py`; a board on a card moves it there on its
   first boot, `moy_seed.bring_addon`, which takes other pages' add-ons off
-  both stores), and `runtime/carts/web_addon.py`'s
-  step installs the one that fits after an update and wherever there is
-  none -- once a network is saved, never during a game, backing off on
-  failure -- unless its owner removed it, and where the pack does not fit
-  the store's free space (the Elecrow with no card in its TF slot) it finds
-  that out once, records it (`system/addon_room`), keeps the radio down and
-  asks again only when the room is there: any removal of it (Get Carts, the
+  both stores), and an update over the air installs the one its new image
+  names before the reboot (owner, 2026-12-12: `runtime/carts/web_addon.py`'s
+  `fetch`, from the update screen's download), unless its owner removed
+  it; where the pack does not fit the store's free space beside the image
+  (the Elecrow with no card in its TF slot) the update records that
+  (`system/addon_room`) and installs the image alone, and Get Carts
+  installs it once the room is there. A cable flash leaves the store
+  alone. Any removal of it (Get Carts, the
   shelf, `pkg remove`, a page's delete) records the console as one line of
   `system/removed` (`moy_seed.ADDON_LINE`, `native/moy_store/moy_removed.c`),
   which installing one from Get Carts drops. Where the one that fits is
-  there, the step takes every other add-on folder off once the image
-  confirms itself (`tidy`), housekeeping that records no removal. A Zero honours the record too,
+  there, every other add-on folder goes once the image confirms itself
+  (`tidy`), housekeeping that records no removal, so a rolled-back image
+  still finds its own. A Zero honours the record too,
   and its root links the way back (`device/zero_host.py`'s `way_back`). Any
   other pack is "needs its page updated", none is "install it from Get
   Carts", so "which console is this board serving?" is still answered by its
@@ -107,10 +109,10 @@ nor those docs will warn you about:
   source, `gamepad`, which joins the console's inputs as the `pad` kind
   while one is connected (`web_boot._gamepad`, `Workstation.input_joined`),
   so its focus and its hints show from the moment it connects. So the
-  browser's table is the boards' sixteen-name `InputTable`, never the
-  simulator's eight: X, Y, Select and Start reach the shell as a board's
-  do, and the shoulders type Q and E, the T-Deck's L and R (none while a
-  field takes text or a game owns the keys). **A browser shows a pad only
+  browser's table is the boards' eighteen-name `InputTable`, never the
+  simulator's eight: X, Y, Select, Start and the shoulders `l` and `r`
+  reach the shell as a board's do (the router makes the shoulders the tab
+  keys outside a game). **A browser shows a pad only
   to a secure context**: Firefox's `getGamepads()` answers none over plain
   HTTP, so a board-served page may see no pad where the site (https) and
   localhost do.
@@ -301,9 +303,11 @@ nor those docs will warn you about:
   parks (its seal checked) for `console_webhost.ConsoleSystem` (a Zero's
   `StoreSystem` keeps them and applies nothing); the board is of record
   and takes a page's change KEY BY KEY (`moy_sync.SYSTEM_KEYS`: an unknown key
-  is LOCAL, so the consent records are never taken; the update channel is
+  is LOCAL, so a console never takes the consent records; the update channel is
   never sent and never taken, and the badges row crosses whole, the later
-  writer's winning). Its directory is the carts folder's
+  writer's winning). A Zero, whose page is its only screen, keeps every key
+  its page sets but its BOARD ones, the consent records and the carts' prefs
+  among them (`moy_sync.key_class`'s `headless`; owner, 2026-12-07). Its directory is the carts folder's
   parent and proves nothing, so the page watches it only when the pull
   answered (the worker's `seeded` list); firmware without it 404s the pull and
   400s the batch, and that page keeps them in the tab. Cart paths in
@@ -371,8 +375,9 @@ nor those docs will warn you about:
     only inside a user's gesture: the page opens it at once while the tap
     that asked is still active (`navigator.userActivation`), else at the
     player's next tap or key (page_core.html, THE ASKS).
-  - **The sweep cannot persist an install**: the wire carries text and covers,
-    never a module or a WAD. The keeper writes the folder and the record into
+  - **The sweep cannot persist an install**: the wire carries text, covers
+    and a cart's data and image pack (`moy_sync.BINARY_SUFFIXES`), never a
+    module or a WAD. The keeper writes the folder and the record into
     OPFS behind one marker file (`moy_store.commitInstall`), boot rolls an
     interrupted one forward or away before the store is read
     (`recoverInstalls`), and the watcher ADOPTS the landed folder instead of
@@ -400,8 +405,8 @@ nor those docs will warn you about:
   - **A hook's catch rethrows anything that is not an `Error`**: the VM's own
     longjmp unwinds as a JavaScript exception through the cart's frames, and
     swallowing it would strand MicroPython's nlr.
-  - **A page a board serves gets no `main.wasm`** (the wire carries text and
-    covers), so its scan leaves the board's compiled carts off its shelf
+  - **A page a board serves gets no `main.wasm`** (the wire carries text,
+    covers and a cart's `*.bin` data and `*.moypak` images, never a module), so its scan leaves the board's compiled carts off its shelf
     (`moy_carts.load`: no main, no cart); they play on the board.
   - **The site-mode sweep must pass a file it cannot carry by stat**
     (`moy_sync_watch.StoreWatcher`, crc None): when it re-read every binary file on
@@ -641,7 +646,9 @@ nor those docs will warn you about:
   is made as the page loads, so its rate reaches the console before boot: the
   sessions mix at 22.05 kHz as on every board and the C upsamples that mix
   once to it (`moy_aud_render_out`), the MP3 decoder resampling to it too, so
-  the page plays the samples one for one and its JS converts nothing. The
+  the page plays the samples one for one and its JS converts nothing (the
+  one sound the page makes itself is the boot chime with its start, before
+  any console runs: page_core.html's THE CHIME). The
   worker posts each frame's samples straight to the sink -- an AudioWorklet
   over a MessageChannel in a secure context, the page's own AudioBufferSource
   schedule on a board-served page over plain HTTP, which has no worklet --
@@ -659,7 +666,13 @@ nor those docs will warn you about:
   loop's longest frame, step, collect, sweep, send and count
   (`__moyState().loop`), each with the play time it ended at, so an
   underrun names the side that stalled; `tests/test_web_audio_stream_e2e.py`
-  plays a live station a minute on both sinks. The loop's own collect waits
+  plays a live station a minute on both sinks. **The browser holds the
+  context until a user's gesture** (a tap, a click or a key resumes it,
+  `ensureAudio`; a gamepad's press is no gesture): a sound that starts while
+  it is held has the console ask for a tap (the worker's `sounds`, a notice
+  taken down once the context runs), and iOS plays it as `playback`, so its
+  silent switch does not mute the console (`audioKind`);
+  `tests/test_web_sound_e2e.py` holds both sinks to the ask and the tap. The loop's own collect waits
   for a stream to end (`worker.js`, IDLE_QUIET_FRAMES): what a playing frame
   allocates the VM's threshold collects, and a pause the worker added would
   come out of the sink's lead. Two URL flags take it apart on a phone, where

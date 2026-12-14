@@ -336,9 +336,9 @@ which is what makes pixel parity a fact rather than a hope."""
 # Read by tools/board_flash.py (Phase A of the board-port kit, #202): the
 # facts a cable flash needs, beside the board they describe. The merged image
 # flashes at the S3's bootloader offset 0x0; otadata (0x1d000 on THIS table --
-# the P4's sits at 0xd000, and confusing the two is a one-digit slip someone
-# has already made) is erased first so the bootloader boots ota_0, the slot
-# the flash just wrote, instead of a stale ota_1 left by a prior OTA.
+# the P4s' table puts it there too, at another table offset) is erased first,
+# so the bootloader boots the installer, which gives the boot to the OS the
+# flash just wrote in ota_0 (#111).
 # `before = "usb_reset"`: measured 2026-08-17 -- default_reset write-times-out
 # against a wedged USB-Serial/JTAG node while usb_reset connects, in every
 # state tried.
@@ -358,13 +358,49 @@ before         = "usb_reset"
 # took the image near the floor, and to 7 MiB (owner, 2026-10-26) when the
 # look's steps took it back there: the theme fonts stay in the image, and the
 # vfs (the store's fallback without a card) gives the room. They are 6 MiB
-# since 2026-11-17, when the browser console left the image for its add-on
-# cart (native/moy_net/moy_page.h).
+# from 2026-11-17, when the browser console left the image for its add-on
+# cart (native/moy_net/moy_page.h). The one slot is 8 MiB since 2026-12-09,
+# beside the installer (#111).
 # Floor 0 (owner, 2026-11-07): with no users the slots are still ours to
 # resize, so a growing image costs nothing yet; at the first release the
 # choice is to reject a feature, shrink, or re-cut the slots by cable,
 # which wipes the store.
 headroom_floor_kib = 0
+
+[store]
+# The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
+# takes the "vfs" partition's first 256 KiB alone and installed code the rest,
+# written once and run in place from the back; LittleFS grows over the area's
+# free bottom whenever it runs out, but never into its last half megabyte
+# (owner, 2026-12-09): installed code keeps that room however full the store
+# gets, and a store that would need it answers the store-full notice.
+code_floor_kib = 512
+
+[installer]
+# The installer in the factory partition (#111, native/moy_installer): built
+# with this board's image, over its own card bus and panel. `screen` is its
+# text screen's driver: the ST7789 on the spi2 row, which the card and the
+# LoRa radio share; the installer has the bus to itself, brought up once and
+# never torn down, the radio's select parked
+# (native/moy_installer/app/main/screen_lcd.c, THE BUS IS THE INSTALLER'S
+# ALONE). `net` is its network source with no card (`native`: the chip's own
+# radio), the saved networks read from the internal store.
+screen = "st7789"
+net = "native"
+# The installer's partition is written only by a cable: this much of it stays
+# free for what the installer may yet carry (its build's guard,
+# tools/installer_build.py place).
+headroom_floor_kib = 256
+# No erase starts on a cell under this, read on the battery row's ADC as
+# device/battery.py reads it (installer_power.c); on the cable the charger
+# holds the node above it, so only a board on its cell alone refuses. A cell
+# here has about a tenth of its charge left on device/battery.py's resting
+# curve, and an install takes minutes and a percent or two of it; what the
+# floor guards is the voltage: the radio's transmit bursts sag the cell a
+# tenth of a volt or more under the reading, and the 3.3 V rail, then the
+# chip, gives out a few tenths lower, which mid-write would leave the board
+# restarting into the installer on a cell that cannot finish either.
+battery_floor_mv = 3600
 
 [serial]
 # Read by tools/push_cart.py. This board's USB-Serial/JTAG is ON the SoC, which
@@ -415,6 +451,46 @@ baud = 115200
 ball_coast = 0
 
 # ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# THE PROFILE (native/moy_kernel/moy_board.h): what a driver reads at boot
+# beside its row's pins, one table a device, checked by tools/board_config.py
+# PROFILE. A device with no table is absent. The pins are the [hardware] rows
+# below; both reach the image as its board profile (moy_board.gen.h).
+
+# The kernel's I2C bus (native/moy_kernel/moy_bus.h), on the `i2c0` row's
+# pins: the keyboard (0x55) and the GT911 touch.
+[profile.bus]
+port = 0
+hz = 400000
+# The C3 keyboard clock-stretches for tens of milliseconds (#69): a stretch
+# past this many microseconds fails the read, which the keyboard's driver holds
+# over as one stale frame.
+stretch_us = 5000
+
+# The ST7789 on the `spi2` row (native/moy_lcd), at the S3 SPI master's 80 MHz
+# write clock.
+[profile.panel]
+pclk_hz = 80000000
+
+# The speaker (native/moy_audio/moy_aud_out.c): the MAX98357 amp on I2S0 and
+# the `speaker` row's pins, behind the board power gate (GPIO 10, driven at
+# boot), 22,050 Hz mono.
+[profile.speaker]
+i2s = 0
+rate = 22050
+
+# The GT911 (native/moy_input/moy_input_task.c): y then x, its INT line (the
+# `i2c0` row's touch_int) gating the reads (#74); its Y runs opposite the
+# screen.
+[profile.touch]
+kind = "gt911"
+yx = true
+swap = false
+flip_x = false
+flip_y = true
+raw_w = 320
+raw_h = 240
 
 # ---------------------------------------------------------------------------
 # THE HARDWARE (docs/os_2026-11/hardware.md section 1): every GPIO of the chip
@@ -592,7 +668,7 @@ why = """
 The native tier (native/moy_elf/README.md): the vendored elf_loader, the
 process model a module runs under and the OS table it calls by ordinal. A
 module's text and data live in PSRAM, loaded when it runs and freed when it
-ends, so what the tier costs at rest is its code in both OTA slots. The tier
+ends, so what the tier costs at rest is its code in the app slot. The tier
 ships on every console board or on none, so this board takes it."""
 
 [[native.shared.take]]

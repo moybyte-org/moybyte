@@ -197,7 +197,9 @@ def _write_atomic_steps(path, data):
     after it the backup is whole -- and a save of ANOTHER file between the two
     (which takes the one marker) cannot leave this publish unmarked. A backup
     that is no longer this save's makes the second op the whole save
-    (`_publish_mark`)."""
-    _publish_bak(path, data)
+    (`_publish_mark`). `data` is the text, or a function that gives it for
+    each op (a buffer a write between the two may take back: the settings
+    rows' `file_view`)."""
+    _publish_bak(path, data() if callable(data) else data)
     yield
-    _publish_mark(path, data)
+    _publish_mark(path, data() if callable(data) else data)

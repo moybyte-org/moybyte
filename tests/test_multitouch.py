@@ -383,13 +383,10 @@ def test_a_cancelled_lift_reaches_the_pointer_for_one_frame(table):
 
 def _board_palm():
     import os
-    import re
-    h = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "firmware",
-                     "esp32_p4_wifi6_touch_lcd_7b", "boards", "MOYBYTE_P4", "mpconfigboard.h")
-    with open(h) as f:
-        text = f.read()
-    return tuple(int(re.search(r"#define MOY_INPUT_TOUCH_%s\s+\((\d+)\)" % k, text).group(1))
-                 for k in ("SMALL", "LARGE", "NEAR"))
+    from tools import board_config
+    t = board_config.profile(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
+        __file__))), "firmware", "esp32_p4_wifi6_touch_lcd_7b"))["touch"]
+    return tuple(t.get("palm_" + k, 0) for k in ("small", "large", "near"))
 
 
 def _replay_p4():

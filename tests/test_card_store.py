@@ -455,36 +455,81 @@ def test_a_card_with_no_filesystem_leaves_the_bus_up_and_says_so(monkeypatch):
 
 
 @pytest.mark.parametrize("board,want", [
-    (TDECK, {"MOY_HW_SPI2_SD_CS": 39, "MOY_HW_SPI2_RADIO_CS": 9}),
-    (GUITION_S3, {"MOY_HW_SPI3_SCLK": 12, "MOY_HW_SPI3_MOSI": 11,
-                  "MOY_HW_SPI3_MISO": 13, "MOY_HW_SPI3_CS": 10}),
+    (TDECK, {"spi2.sd_cs": 39, "spi2.radio_cs": 9}),
+    (GUITION_S3, {"spi3.sclk": 12, "spi3.mosi": 11, "spi3.miso": 13, "spi3.cs": 10}),
     (ROOT_DIR / "firmware" / "esp32_p4_wifi6_touch_lcd_7b",
-     {"MOY_HW_SDMMC0_CLK": 43, "MOY_HW_SDMMC0_CMD": 44, "MOY_HW_SDMMC0_D0": 39,
-      "MOY_HW_SDMMC0_D1": 40, "MOY_HW_SDMMC0_D2": 41, "MOY_HW_SDMMC0_D3": 42}),
+     {"sdmmc0.clk": 43, "sdmmc0.cmd": 44, "sdmmc0.d0": 39,
+      "sdmmc0.d1": 40, "sdmmc0.d2": 41, "sdmmc0.d3": 42}),
     (ROOT_DIR / "firmware" / "guition_jc8012p4a1c",
-     {"MOY_HW_SDMMC0_CLK": 43, "MOY_HW_SDMMC0_CMD": 44, "MOY_HW_SDMMC0_D0": 39,
-      "MOY_HW_SDMMC0_D1": 40, "MOY_HW_SDMMC0_D2": 41, "MOY_HW_SDMMC0_D3": 42}),
+     {"sdmmc0.clk": 43, "sdmmc0.cmd": 44, "sdmmc0.d0": 39,
+      "sdmmc0.d1": 40, "sdmmc0.d2": 41, "sdmmc0.d3": 42}),
 ])
 def test_the_card_c_reads_its_pins_from_the_boards_hardware_table(board, want):
-    """native/moy_sd/moy_sd.c picks the card's shape and pins from the
-    board.toml [hardware] rows (hw_defines): the T-Deck's `sd_cs` on the
+    """native/moy_sd/moy_sd.c picks the card's shape from which board.toml
+    [hardware] rows the board has (hw_defines' MOY_HAS_*) and reads their pins
+    from the board's profile at the bring-up: the T-Deck's `sd_cs` on the
     panel's spi2 is an attach, with the radio's CS parked; the Guition S3's
     spi3 a bus of its own (host 2, never the panel's SPI2); the P4s' sdmmc0
     slot 0 -- the C6's slot 1 is never named."""
     from tools import board_config
+    pins = {"%s.%s" % (r, p): g for r, p, g in board_config.profile_pins(str(board))}
+    assert {k: pins.get(k) for k in want} == want
     d = dict(board_config.hw_defines(str(board)))
-    assert {k: d.get(k) for k in want} == want
-    shapes = [k for k in ("MOY_HW_SDMMC0_CLK", "MOY_HW_SPI2_SD_CS", "MOY_HW_SPI3_CS") if k in d]
+    shapes = [k for k in ("MOY_HAS_SDMMC0_CLK", "MOY_HAS_SPI2_SD_CS", "MOY_HAS_SPI3_CS") if k in d]
     assert len(shapes) == 1, shapes
+    mod = (ROOT_DIR / "native" / "moy_sd" / "moy_sd.c").read_text(encoding="utf-8")
+    for key in want:
+        row, pin = key.split(".")
+        assert '"%s"' % pin in mod, key
+
+
+def _c_body(src, signature):
+    """The body of the C function whose definition starts with `signature`."""
+    at = src.index(signature)
+    open_at = src.index("{", at)
+    depth = 0
+    for i in range(open_at, len(src)):
+        depth += {"{": 1, "}": -1}.get(src[i], 0)
+        if depth == 0:
+            return src[open_at:i + 1]
+    raise AssertionError("unbalanced " + signature)
+
+
+def test_the_t_decks_card_is_asked_once_the_panels_rail_has_settled():
+    """The T-Deck's card rides the rail the panel's bring-up raises (`power
+    poweron`). A card asked before that rail has settled answers card_init
+    with a timeout, and the VM's boot reaches the card at the edge of the
+    settling, so a quicker boot fell back to the internal store with the card
+    in the slot. The wait is the card bring-up's own, before the bus's gate
+    (a wait under the gate would hold the boot animation's bands off), so no
+    asker -- the VM's boot or the recovery floor -- can come too soon."""
+    from tools import board_config
+    pins = {"%s.%s" % (r, p): g for r, p, g in board_config.profile_pins(str(TDECK))}
+    assert pins.get("power.poweron") == 10 and pins.get("spi2.sd_cs") == 39
+    native = ROOT_DIR / "native"
+    lcd = (native / "moy_lcd" / "modmoy_lcd.c").read_text(encoding="utf-8")
+    bringup = _c_body(lcd, "static esp_err_t moy_lcd_bringup(")
+    raised = bringup.index('moy_board_pin("power", "poweron")')
+    assert bringup.index("s_rail_us = moy_now_us()") > raised
+    assert "#define MOY_LCD_RAIL_SETTLE_US 400000" in lcd
+    settled = _c_body(lcd, "void moy_lcd_rail_settled(void)")
+    assert "s_rail_us + MOY_LCD_RAIL_SETTLE_US - moy_now_us()" in settled
+    sd = (native / "moy_sd" / "moy_sd.c").read_text(encoding="utf-8")
+    up = _c_body(sd, "int moy_sd_card_up(")
+    assert up.index("rail_settled();") < up.index("card_gate(1);") < up.index("spi_up(what)")
+    floor = (native / "moy_kernel" / "moy_recovery_floor.c").read_text(encoding="utf-8")
+    recovery = _c_body(floor, "void moy_kernel_recovery(int why)")
+    assert recovery.index("moy_lcd_rail_settled();") < recovery.index("k_card(k);")
+    assert "vTaskDelay(pdMS_TO_TICKS(400))" not in floor
 
 
 def test_the_p4s_name_the_ldo_that_powers_their_slot():
     """moy_sd's SDMMC bring-up switches the slot's LDO on before CMD0; without
     it the card times out whether one is there or not."""
-    for b in ("esp32_p4_wifi6_touch_lcd_7b/boards/MOYBYTE_P4",
-              "guition_jc8012p4a1c/boards/MOYBYTE_GUITION_P4"):
-        text = (ROOT_DIR / "firmware" / b / "mpconfigboard.h").read_text()
-        assert "#define MOY_SD_MMC_LDO_REG                  (0x501151D8u)" in text, b
+    from tools import board_config
+    for b in ("esp32_p4_wifi6_touch_lcd_7b", "guition_jc8012p4a1c"):
+        prof = board_config.profile(str(ROOT_DIR / "firmware" / b))
+        assert prof["card"]["ldo_reg"] == 0x501151D8, b
 
 
 @pytest.mark.parametrize("path,names", [

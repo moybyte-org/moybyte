@@ -38,7 +38,7 @@ import pytest
 
 import glass
 from glass import check, needs, peer_needs
-from glass.test_web import (CARTS, MATCH_CARTS, MATCH_HOLD_S, MESH_CART, MESH_SVC, Z,
+from glass.test_web import (CARTS, MATCH_CARTS, MATCH_HOLD_S, MESH_CART, MESH_ID, MESH_SVC, Z,
                             _bench_over, _browse, _dm, _folder_of, _needs_password,
                             _svc_look, _tagged, _until, card_up, mirror, sign_in, zero)
 from on_glass import ROOT
@@ -49,7 +49,7 @@ from on_glass import ROOT
 MESH_SETUP = ("region", "preset", "slot", "hops", "channels")
 
 
-MESH_ROWS = ("(lambda s: dict((k, s.rows.get('moymesh_' + k, None)) for k in %r) "
+MESH_ROWS = ("(lambda s: dict((k, s.prefs.rows('moymesh').get(k, None)) for k in %r) "
              "if s else None)(__import__('zero_host').SERVICES[0])")
 
 
@@ -67,7 +67,10 @@ def _tdeck_lua(src):
 
 def _mesh_on_zero(zero, prefs):
     """Moy Mesh into the Zero's store, asking for `autostart`, its prefs
-    `prefs`; the board reset, until its service holds the radio."""
+    `prefs` (a key whose value is None taken off, so it holds no row the
+    peer lacks) and no consent record, so the page's first run of it asks
+    its first-run question (the Zero keeps the record a page answers); the
+    board reset, until its service holds the radio."""
     with zero.repl(clean=False) as r:
         dst = CARTS + "/moymesh.moy"
         _bench_over(zero, r, dst)
@@ -80,9 +83,14 @@ def _mesh_on_zero(zero, prefs):
                     m["moybyte"]["permissions"].append("autostart")
                 data = json.dumps(m).encode()
             r.write(dst + "/" + f, data)
-        rows = {"moymesh_" + k: v for k, v in prefs.items()}
-        r.run("import json, moy_docs as D\ns = D.load_system(%r)\ns.update(json.loads(%r))\n"
-              "D.save_system(s, %r)" % (CARTS, json.dumps(rows), CARTS))
+        r.run("import json, moy_docs as D\ns = D.load_system(%r)\n"
+              "c = s.get('consent')\nif isinstance(c, dict):\n    c.pop(%r, None)\n"
+              "D.save_system(s, %r)\nm = {}\nfor ns, t in D.load_prefs(%r):\n"
+              "    if ns == %r:\n        m = D.parse_settings(t)\n"
+              "for k, v in json.loads(%r).items():\n"
+              "    if v is None:\n        m.pop(k, None)\n    else:\n        m[k] = v\n"
+              "D.save_prefs_file(%r, D.settings_text(m), %r)"
+              % (CARTS, MESH_ID, CARTS, CARTS, MESH_ID, json.dumps(prefs), MESH_ID, CARTS))
     _until("the Zero's service holds the radio", lambda: _svc_look(zero)[3], 60, every=5)
 
 
@@ -443,16 +451,31 @@ def _talk_over_lora(zero, tmp_path):
     assert tdeck, "the T-Deck's service names its node"
     tag = os.urandom(2).hex()
     to_zero, to_tdeck = "tdeck-to-zero-" + tag, "zero-to-tdeck-" + tag
-    _mesh_on_zero(zero, {k: v for k, v in setup.items() if v is not None})
+    # The T-Deck's setup rows as its store holds them, a row it lacks taken
+    # off the Zero too: both nodes then check the same rows into one setup,
+    # whatever an earlier run left in the Zero's store (a T-Deck whose Moy
+    # Mesh was removed, which takes its prefs, holds none).
+    _mesh_on_zero(zero, setup)
     got = zero.peek(MESH_ROWS % ((MESH_SETUP + ("node",)),))
     me = got.pop("node")
-    assert all(got[k] == setup[k] for k in MESH_SETUP if setup[k] is not None), (got, setup)
+    assert all(got[k] == setup[k] for k in MESH_SETUP), (got, setup)
     print("moymesh: the T-Deck is %s, the Zero %s, on %s" % (tdeck, me, setup))
 
     # the T-Deck asks the Zero for its key, which sends the Zero its own
     _tdeck_lua("moybyte.send(ME, 'act', 'ask', %r)" % me)
-    _until("the T-Deck holds the Zero's key",
-           lambda: ((_tdeck_mesh("nodes") or {}).get(me) or {}).get("key"), 60)
+
+    def zero_heard():
+        n = (_tdeck_mesh("nodes") or {}).get(me) or {}
+        return n if (n.get("key") and n.get("heard") or 0) >= (n.get("asked") or 0) else None
+    _until("the T-Deck holds the Zero's key, heard since it asked", zero_heard, 60)
+    # The T-Deck's Moy Mesh keeps its nodes across runs: a Zero whose store
+    # was made new since announces a key its record does not hold (key_new),
+    # and a direct message to it fails ("key changed") until the window's
+    # accept, which a person gives on the note it shows.
+    if zero_heard().get("key_new"):
+        _tdeck_lua("moybyte.send(ME, 'act', 'accept', %r)" % me)
+        _until("the T-Deck took the Zero's new key",
+               lambda: not ((_tdeck_mesh("nodes") or {}).get(me) or {}).get("key_new"), 20)
     _until("the Zero holds the T-Deck's key",
            lambda: ((zero.peek(MESH_ROWS % (("nodes",),))["nodes"] or {}).get(tdeck) or {})
            .get("key"), 60, every=5)
@@ -467,26 +490,42 @@ def _talk_over_lora(zero, tmp_path):
     assert heard and heard["from"] == tdeck, "the Zero's service kept it: %s" % heard
     print("moymesh: the T-Deck sent %s; the Zero heard %s" % (sent, heard))
 
-    # Zero -> T-Deck: typed into the page's window, in the thread that opened
+    # Zero -> T-Deck: typed into the page's window, in the thread that opened.
+    # The window opens on its first-run question and then its home, which
+    # must list that thread before a key walks to it: a walk that missed it
+    # would type into a channel, on the air to every node that hears it.
     has = ("window.__moyState().then(function (s) { var l = s.svc && s.svc.rows && "
            "s.svc.rows.moymesh_log; return !!(l && l.some(function (m) { return m.text == %s"
            " && m.state == 'delivered'; })); })" % json.dumps(to_tdeck))
+    thread = ("window.__moyState().then(function (s) { var l = s.svc && s.svc.rows && "
+              "s.svc.rows.moymesh_log; return %%s!!(l && l.some(function (m) { "
+              "return m.dm == %s; })); })" % json.dumps(tdeck))
     steps = sign_in(zero) + [
         {"waitFor": "window.__moyState().then(function (s) { return !!(s.svc && "
                     "s.svc.board.indexOf('moymesh') >= 0); })", "timeout": 120000},
         {"js": "WORKER.postMessage({t: 'open', cart: 'moymesh.moy'}), 1"},
     ] + card_up("/LoRa/") + [
+        {"js": "window.__moyState().then(function (s) { return 'CARD ' + JSON.stringify("
+               "!!(s.card && /LoRa/.test(s.card.lines.join(' ')))); })"},
         {"js": "cv.focus(), 'focused'"}, {"key": "ArrowRight"}, {"wait": 300},
         {"key": "Enter"},
         {"waitFor": "window.__moyState().then(function (s) { return s.cart == 'Moy Mesh'; })",
          "timeout": 60000},
-        # home: the channel, then the direct thread the T-Deck's message opened
-        {"wait": 3000}, {"key": "ArrowDown"}, {"wait": 500}, {"key": "Enter"},
-        {"wait": 1500}, {"key": "Enter"}, {"wait": 500}]
+        {"waitFor": thread % "", "timeout": 60000},
+        {"js": thread % "'THREAD ' + "},
+        {"wait": 3000}, {"shot": "home"}]
+    out = _browse(zero, zero.url, steps, tmp_path / "lora", query="?dev=1&desktop=1")
+    assert _tagged(out, "CARD"), "the page's first run of Moy Mesh asked nothing: %s" % out[-1500:]
+    assert _tagged(out, "THREAD"), \
+        "the page's Moy Mesh lists no direct thread with the T-Deck (%s)" % tdeck
+    # home: a row per channel the setup carries (the T-Deck's, which may be
+    # more than one), then the direct thread the T-Deck's message opened
+    steps = [{"key": "ArrowDown"}, {"wait": 500}] * len(setup["channels"] or [0]) + [
+        {"key": "Enter"}, {"wait": 1500}, {"key": "Enter"}, {"wait": 500}]
     steps += [{"key": c} for c in to_tdeck]
     steps += [{"key": "Enter"}, {"waitFor": has, "timeout": 90000}, {"shot": "mesh"},
               {"js": MESH_SVC}]
-    out = _browse(zero, zero.url, steps, tmp_path / "lora", query="?dev=1&desktop=1")
+    out = zero.browser().run(steps, out=tmp_path / "lora")
     page = _tagged(out, "MESH")
     assert page and page["devs"]["opens"] == 0, page
     mine = _dm(page["svc"]["rows"].get("moymesh_log"), to_tdeck, tdeck)

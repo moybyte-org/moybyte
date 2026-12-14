@@ -13,7 +13,8 @@ survivor is never given back (docs/history/native_kernel_2026-09.md section
 With MOYBYTE_GC_GROW_MAX defined (a board's mpconfigboard.h), a growth adds
 at most that many bytes, unless the request itself needs more: a big
 allocation still gets an area of its own size. Undefined, the stock doubling
-stands. The heap's ceiling stays MOYBYTE_GC_SPLIT_RESERVE's.
+stands. The heap's ceiling stays the PSRAM ledger's reserve
+(tools/patch_gc_ledger.py).
 
 Applied by `moybyte_patch_gc_grow_step` in tools/esp32_build_lib.sh, to
 `py/gc.c`. All-or-nothing: the hunk must match exactly once or nothing is

@@ -434,7 +434,7 @@ def test_find_bar_type_and_navigate(tmp_path):
     drv.frame(DT)
     drv.set_mods(0)
     assert (ws.editor.row, ws.editor.col) == r0
-    assert ws.input_policy.cancel()                       # Mic (the T-Deck's cancel) closes it
+    ws.input_policy.back()                                # Esc, B, the T-Deck's Mic+Backspace close it
     assert not cl._find_open
 
 
@@ -1176,3 +1176,19 @@ def test_selected_code_reads_in_every_seed_theme(tmp_path, theme, variant):
     li, lg = _lum(ink), _lum(ground)
     ratio = (max(li, lg) + 0.05) / (min(li, lg) + 0.05)
     assert ratio >= 3, (theme, variant, ratio)
+
+
+def test_going_home_leaves_the_code_page_its_own_document(tmp_path):
+    """The Code tab's host lets go of its document as the Editor is left
+    (`CodeLayer.release`), and the page module, which lasts the process,
+    holds its declaration's own: a `ui.doc` state always holds a document,
+    so its templates ({code.match}) read one in whatever runs next."""
+    import code_ui
+    ws = _ws(tmp_path)
+    drv = _enter_code(ws)
+    drv.frame(DT)
+    held = code_ui.s._v["code"]
+    ws.release_editor()
+    doc = code_ui.s._v["code"]
+    assert doc is not held and doc is code_ui.s._init["code"]
+    assert doc.match == 0

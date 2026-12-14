@@ -192,7 +192,7 @@ def fold_stats():
 
 
 def snap_stats():
-    return (0, 0, 0, 0)
+    return (0, 0, 0, 0, 0, 0)
 
 
 def pump_stats():
@@ -311,9 +311,9 @@ _real = [None]
 
 
 def run_begin(fb, w, h, wire, sheet, cells, mw, mh, snap, aq, pmem, cfg, flags,
-              vm, app):
+              vm, app, rom):
     return _real[0].run_begin(fb, w, h, wire, sheet, cells, mw, mh, snap, aq,
-                              pmem, cfg, flags, True, app)
+                              pmem, cfg, flags, True, app, rom)
 
 
 def wasm_open(module, head, pages, sha, path, swapped, allow_unsigned=False,
@@ -1174,7 +1174,7 @@ def achievements(loop, info):
     import moy_loop
     from gc import mem_alloc
     ws = loop.ws
-    earned = ws.system.get(ws.ach.key, None)
+    earned = ws.ach.rows().get(ws.ach.key, None)
     ws.ach.seed({"first_open": 20261012, "first_run": 0, "konami": 0})
     ws.open_settings()
     # the rows page swiped, its pictures met once: what each frame of a drag
@@ -1219,7 +1219,7 @@ def achievements(loop, info):
         gc.enable()
         moy_loop.swipe(W // 2, H * 3 // 4, W // 2, H // 4, 25)
     ws.exit_settings()
-    ws.system.set(ws.ach.key, earned if earned is not None else {})
+    ws.ach.rows().set(ws.ach.key, earned if earned is not None else {})
     for _ in range(30):
         loop.step()
 
@@ -1604,10 +1604,11 @@ def _stage_app_data(dest):
                             moy_carts.encode_moyimg(w, h, bytes(px)), root)
 
 
-def _run(tmp_path, entry="measure", more="", why=None):
+def _run(tmp_path, entry="measure", more="", why=None, stage=None):
     """Boot the T-Deck's console on the boards' model and hand its loop to
     the driver's `entry`: `measure` by default, or a function `more` (driver
-    source) defines. Returns the RESULT line's dict and the run's output."""
+    source) defines. `stage(dest)` adds to the staged card before the boot.
+    Returns the RESULT line's dict and the run's output."""
     exe = require_unix_mp(
         "moycore", "moy_gfx", "moy_audio", board_model=True,
         why=why or (
@@ -1616,6 +1617,8 @@ def _run(tmp_path, entry="measure", more="", why=None):
             "collections that stop the frame and starve a compiled cart's "
             "sound; nothing else in the suite measures a frame's allocation."))
     _stage(tmp_path, exe, apps=True)
+    if stage is not None:
+        stage(tmp_path)
     script = tmp_path / "driver.py"
     script.write_text(DRIVER.replace("@ROOT@", repr(str(tmp_path)))
                       .replace("@WINDOW_MS@", str(WINDOW_MS))
@@ -2063,6 +2066,9 @@ class _Run:
 class _Ws:
     menu_view = "code"
     run = _Run()
+
+    def built(self, attr):
+        return None
 
 
 class _Project:

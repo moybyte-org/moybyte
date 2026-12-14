@@ -417,7 +417,7 @@ def capture(cfg, carts_dir):
     # game's, a goal under way) with a badge opened and a goal's bar, the
     # unlock banner (a secret's, its confetti out whole) and the notice.
     ws.ach.seed({"first_open": 20261012, "secret_door": 0})
-    ws.system.set(ws.ach.key, dict(ws.system.get(ws.ach.key), **{
+    ws.ach.rows().set(ws.ach.key, dict(ws.ach.rows().get(ws.ach.key), **{
         "moybyte.harpoon_pop": {"name": "Harpoon Pop", "value": {"high_tide": 3}}}))
     ws.open_settings()
     sl.open_page("achievements")

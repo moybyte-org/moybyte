@@ -183,7 +183,7 @@ class _FakeConsole:
     def __init__(self, board="p4", carts_root="/moy/carts", files=None,
                  corrupt=False, has_recv=True, max_window=32768,
                  drop_at=None, flip_at=None, stall_at=None, free=None,
-                 full_at=None, rate=None, rate_deaf=False):
+                 full_at=None, rate=None, rate_deaf=False, card_status=None):
         self.port = "/dev/fake"
         self.baudrate = rate or 115200  # the host's end, as the tool sets it
         self.write_timeout = 2.0
@@ -195,6 +195,7 @@ class _FakeConsole:
         self.full_at = full_at          # the store runs out of room here
         self.ws = _WS(carts_root, self.fs)
         self.board = board
+        self.card_status = card_status  # card_store.STATUS; None: no module
         self.has_recv = has_recv        # False = an image from before `recv`
         self.max_window = max_window
         self.drop_at = drop_at          # a byte the ring swallowed: not counted
@@ -253,6 +254,8 @@ class _FakeConsole:
             return self.fs
         if name == "_ota_build":
             return types.SimpleNamespace(BOARD=self.board)
+        if name == "card_store" and self.card_status is not None:
+            return types.SimpleNamespace(STATUS=self.card_status)
         if name == "app_perms":
             return types.SimpleNamespace(app_id=lambda cart: cart["id"])
         return __import__(name, *rest)
@@ -778,6 +781,43 @@ def test_the_probe_runs_once_for_the_whole_cart(monkeypatch, tmp_path):
     assert len(dev.fs.files) == 3
 
 
+# -- a board with a card ------------------------------------------------------
+
+
+def test_a_push_to_a_card_board_on_its_internal_store_is_refused(
+        monkeypatch, tmp_path):
+    """A card that failed to mount at boot leaves the console on its internal
+    store, and a cart pushed there is not on the card at the next boot that
+    mounts it. The push says so plainly and writes nothing; --internal is the
+    one way to push there anyway."""
+    dev = _FakeConsole(board="guition_p4", carts_root="/moy/carts",
+                       card_status="mount failed: OSError(262)")
+    monkeypatch.setattr(push_cart, "P4Board", _factory(dev))
+    cart = _cart(tmp_path, {"main.py": b"x = 1\n"})
+    with pytest.raises(SystemExit) as exc:
+        push_cart.main([cart, "--board", "guition_p4"])
+    said = str(exc.value)
+    assert "NOT PUSHED" in said and "internal store (/moy/carts)" in said
+    assert "OSError(262)" in said and "--internal" in said
+    assert dev.fs.files == {}
+    assert push_cart.main([cart, "--board", "guition_p4", "--internal"]) == 0
+    assert dev.fs.files == {"/moy/carts/demo.moy/main.py": b"x = 1\n"}
+
+
+def test_only_a_board_with_a_card_and_a_store_off_it_is_refused():
+    """The card's mount point is every board's one (card_store, usb_drive),
+    and a board with no slot has only its internal store."""
+    sys.path.insert(0, os.path.join(ROOT, "device"))
+    import card_store
+    from runtime.system import usb_drive
+    assert push_cart.CARD_MOUNT == card_store.SD_MOUNT == usb_drive.MOUNT
+    assert push_cart.has_card("p4") and push_cart.has_card("tdeck")
+    assert not push_cart.has_card("xiao_zero")
+    assert push_cart.off_card("p4", "/sd/moybyte/carts") is None
+    assert push_cart.off_card("xiao_zero", "/moy/carts") is None
+    assert "did not mount" in push_cart.off_card("p4", "/moy/carts")
+
+
 # -- a cable push is consented ------------------------------------------------
 
 
@@ -936,14 +976,14 @@ def test_the_whole_walk_windows_at_the_boards_declared_size(
     its UART has, 16384 on the USB boards, which backpressure for real."""
     monkeypatch.setattr(p4_autotest.P4Board, "reset",   # the CH343 line pulse
                         lambda self, **kw: None)        # is p4_autotest's
-    dev = _FakeConsole(board=board, carts_root="/moy/carts")
+    dev = _FakeConsole(board=board, carts_root="/sd/moybyte/carts")
     monkeypatch.setattr(push_cart, "P4Board", _factory(dev))
     cart = _cart(tmp_path, {"main.lua": BIG})
     assert push_cart.main([cart, "--board", board]) == 0
     window = int(push_cart.serial_cfg(board)["window"])
     assert dev.acks == [min((k + 1) * window, len(BIG))
                         for k in range((len(BIG) + window - 1) // window)]
-    assert dev.fs.files == {"/moy/carts/demo.moy/main.lua": BIG}
+    assert dev.fs.files == {"/sd/moybyte/carts/demo.moy/main.lua": BIG}
 
 
 def test_an_attach_only_board_is_asked_who_it_is_and_never_reset(
@@ -1196,13 +1236,13 @@ def test_a_module_built_for_another_main_wasm_is_replaced(monkeypatch, tmp_path,
     stale = os.path.join(cart, name)
     wm.build(b"\0asm\1\0\0\0", "esp32p4", stale,
              signed=False)
-    dev = _FakeConsole(board="p4", carts_root="/moy/carts")
+    dev = _FakeConsole(board="p4", carts_root="/sd/moybyte/carts")
     monkeypatch.setattr(p4_autotest.P4Board, "reset", lambda self, **kw: None)
     monkeypatch.setattr(push_cart, "P4Board", _factory(dev))
     assert push_cart.main([cart, "--board", "p4"]) == 0
     with open(os.path.join(cart, "main.wasm"), "rb") as f:
         wasm = f.read()
-    assert wm.key_matches(dev.fs.files["/moy/carts/demo.moy/" + name],
+    assert wm.key_matches(dev.fs.files["/sd/moybyte/carts/demo.moy/" + name],
                           wasm, "esp32p4")
     assert "built for another main.wasm" in capsys.readouterr().out
 

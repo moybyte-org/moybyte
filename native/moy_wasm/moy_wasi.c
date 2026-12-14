@@ -148,7 +148,7 @@ static void *w_alloc(size_t n) {
 }
 
 static void w_free(void *p) {
-    free(p);
+    moy_kfree(p);
 }
 
 static char *w_strdup(const char *p) {
@@ -933,7 +933,7 @@ static int32_t call_wait(moy_wasi_t *w, uint32_t ticket, int64_t t0) {
                     }
                 }
             }
-            free(ans);
+            moy_kfree(ans);
             return v;
         }
         if (rc != MOY_VMQ_WAITING) {

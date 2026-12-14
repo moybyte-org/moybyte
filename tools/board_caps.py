@@ -12,6 +12,10 @@ The names, and where each comes from:
     handheld, desktop, headless   `[board] tier`
     console                       a handheld or desktop tier (the dev channel)
     fullscreen, windowed          the handheld tier, the desktop tier
+    caches                        a console tier: its shell keeps caches in the
+                                  PSRAM ledger (native/moy_kernel/memory_budget.md
+                                  §4.3), which the pass's chaos stage drops
+                                  and refuses
     esp32s3, esp32p4, esp32c3     `[board] chip`
     wasm, elf, lua, sd, ppa, ...  each shared native module the board compiles
                                   in (`board_config.native_modules`), less its
@@ -26,6 +30,8 @@ The names, and where each comes from:
     web_addon, web_online         `[web] console`, on a board with a `[web]`
                                   table or a console tier
     roster_cut                    `[roster] image` other than "all"
+    code_area                     `[store] code_floor_kib`: a new store keeps a code
+                                  area (native/moy_store/code_area.md)
     attach_only, resettable       `[serial] attach_only`
     vm_stop, timed_lanes          a lever the board's mpconfigboard.h defines
                                   (DEFINES): the kernel's VM stop for a run
@@ -140,6 +146,7 @@ def caps(board_dir):
         out.add(tier)
     if tier in ("handheld", "desktop"):
         out.add("console")
+        out.add("caches")
         out.add("fullscreen" if tier == "handheld" else "windowed")
     if chip:
         out.add(chip)
@@ -157,6 +164,8 @@ def caps(board_dir):
         out.add("web_" + board_config.web_console(board_dir))
     if board_config.roster_only(board_dir):
         out.add("roster_cut")
+    if board_config.code_area(board_dir):
+        out.add("code_area")
     out.add("attach_only" if cfg.get("serial", {}).get("attach_only") else "resettable")
     out.update(cap for cap, name in DEFINES.items()
                if _define(board_dir, name) not in (None, "0"))

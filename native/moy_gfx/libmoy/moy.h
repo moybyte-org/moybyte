@@ -269,6 +269,28 @@ void moy_spr(moy_canvas *c, const moy_sheet *s, int n, int x, int y,
 void moy_sspr(moy_canvas *c, const moy_sheet *s, int sx, int sy, int sw, int sh,
               int dx, int dy, int dw, int dh, int colorkey, int flip);
 
+/* An index bitmap of any size, one byte a pixel, row after row: a picture a
+ * host holds for its cart beside the sheet (a console's own image extension),
+ * which no SPEC.md verb names. */
+typedef struct {
+    const uint8_t *pix;          /* w*h indices, yours */
+    int            w, h;
+} moy_bitmap;
+
+/* moy_sspr's pixels sampled from a bitmap instead of the sheet: the sw x sh
+ * region at sx, sy stretched nearest-neighbour to dw x dh at dx, dy, under
+ * camera, clip, pal and palt, `colorkey` transparent (-1 for none) and `flip`
+ * as spr's. Where sspr samples 0 past the sheet's edge, a sample past the
+ * bitmap's draws nothing, and so does an index past the palette (64 and up).
+ * A whole-number enlargement on each axis (dw a multiple of sw and dh of sh,
+ * 1:1 included) is the same formula's pixels resolved once per source pixel,
+ * so a picture placed, flipped or scaled costs a table lookup per pixel and
+ * no copy of the picture. Any other stretch is computed in 32 bits, so one
+ * whose dw * sw or dh * sh passes 2^31 draws nothing. */
+void moy_bitmap_sspr(moy_canvas *c, const moy_bitmap *b,
+                     int sx, int sy, int sw, int sh,
+                     int dx, int dy, int dw, int dh, int colorkey, int flip);
+
 void moy_map_init(moy_map *m, uint8_t *cells, int w, int h);
 int  moy_mget(const moy_map *m, int x, int y);          /* -1 empty OR out of range */
 void moy_mset(moy_map *m, int x, int y, int tile);      /* negative clears */

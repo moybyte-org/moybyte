@@ -27,6 +27,10 @@ VENDORED = (
     "moy_net/monocypher/", "moy_media/minimp3", "p4/moy_dsi/vendor",
 )
 
+# Headers of ours inside a carried tree (native/moy_lua/lua/MODIFICATIONS.md
+# item 7): they own the symbols they declare as any header of ours does.
+OWN_IN_VENDORED = ("moy_lua/lua/lrom.h",)
+
 RULES = {
     "probe": re.compile(r'__has_include\s*\(\s*["<]esp_heap_caps\.h'),
     "clock": re.compile(r"\besp_timer_get_time\s*\(|\bclock_gettime\s*\(\s*CLOCK_MONOTONIC"),
@@ -81,15 +85,12 @@ ALLOWED = {
         "the DMA buffer allocator: the caller's caps are the allocation",
     ("moy_alloc/modmoy_alloc.c", "sram"):
         "a buffer's registry node: read once a buffer, any internal heap serves it",
-    ("moy_glass/modmoy_glass.c", "alloc"):
-        "the canvas pixels: aligned DMA-capable blocks the PPA and the panel read",
     ("moy_kernel/moy_devbus.c", "alloc"): "a bus transfer's DMA bounce buffer",
     ("moy_pages/moy_pages_esp.c", "alloc"):
         "a block's runs, 64 KB-aligned PSRAM heap blocks, and the pads that place them",
     ("moy_net/moy_lora.c", "alloc"): "the radio's SPI transfer buffers, DMA-capable",
     ("moy_sd/moy_sd.c", "alloc"): "the card's bounce buffer, in the caps the host's DMA takes",
     ("moy_elf/modmoy_elf.c", "alloc"): "a program's memory: aligned to its sandbox's unit",
-    ("moy_elf/moy_os*.c", "alloc"): "a program's memory and stacks: aligned to its sandbox's unit",
     ("moycore/moycore_lua.c", "alloc"):
         "the Lua state's allocator over its own pool (lua_Alloc's realloc contract)",
     ("moy_elf/moy_os.c", "mutex"):
@@ -153,10 +154,16 @@ def test_the_platform_has_one_owner_per_decision():
     assert not stale, "allowlist entries with nothing left to allow: %s" % stale
 
 
+def _typedef_name(st):
+    m = re.match(r"^typedef\s[^(]*\(\s*\*\s*(\w+)\s*\)", st) or re.match(r"^typedef\s.*?\b(\w+)$", st)
+    return m.group(1) if m else None
+
+
 def _header_decls():
-    """Every prototype and extern our headers declare, by name: one line each."""
+    """Every prototype, extern and typedef our headers declare, by name: one
+    line each."""
     decls = {}
-    for rel in _ours():
+    for rel in list(_ours()) + list(OWN_IN_VENDORED):
         if not rel.endswith(".h"):
             continue
         code = re.sub(r'extern "C" \{|#if\w* (?:defined\()?__cplusplus\)?\s*\}\s*#endif', "",
@@ -173,7 +180,11 @@ def _header_decls():
                 cur = []
                 m = (re.match(r"^(?:extern\s+)?[\w\s\*]*?\b(\w+)\s*\(", st)
                      or re.match(r"^extern\s[^(]*?\b(\w+)\s*(\[[^\]]*\])?$", st))
-                if m and not st.startswith(("typedef", "static")):
+                if st.startswith("typedef"):
+                    m = _typedef_name(st)
+                    if m:
+                        decls.setdefault(m, {})[os.path.basename(rel)] = st + ";"
+                elif m and not st.startswith("static"):
                     decls.setdefault(m.group(1), {})[os.path.basename(rel)] = st + ";"
             elif depth == 0:
                 cur.append(ch)
@@ -225,8 +236,12 @@ def test_an_optional_symbol_is_declared_by_its_owner():
             header = m.group(1)
             for line in m.group(2).split("\n"):
                 st = " ".join(line.split())
-                name = re.match(r"^(?:extern\s+)?[\w\s\*]*?\b(\w+)\s*[(\[;]", st)
-                own = decls.get(name.group(1), {}).get(header) if name else None
+                if st.startswith("typedef"):
+                    name = _typedef_name(st.rstrip(";"))
+                else:
+                    name = re.match(r"^(?:extern\s+)?[\w\s\*]*?\b(\w+)\s*[(\[;]", st)
+                    name = name.group(1) if name else None
+                own = decls.get(name, {}).get(header) if name else None
                 if own != st:
                     bad.append("%s: %r is not %s's declaration (%r)" % (rel, st, header, own))
     assert not bad, "\n".join(bad)

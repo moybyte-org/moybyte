@@ -56,6 +56,10 @@ moybyte_patch_p4_ppa_srm_mb_order
 #     The core dump's DRAM region on a rev < v3 P4 (the lib says why).
 moybyte_patch_p4_coredump_dram
 
+#     A restart brings the SDMMC host's DMA to idle before resetting it (the
+#     lib says why).
+moybyte_patch_p4_restart_system
+
 #     The low SRAM's heap priority on a rev < v3 P4 (the lib says why).
 moybyte_patch_p4_heap_low_sram
 
@@ -99,6 +103,10 @@ moybyte_patch_native_code_free
 moybyte_patch_native_code_icache
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
+# The save fields on RAM-compiled code alone (MOY_CODE_SAVE, #81).
+moybyte_patch_code_save
+# A saved copy's machine code runs in place from the code area (#81).
+moybyte_patch_native_in_place
 
 # 2e) REPR_C -- applied 2026-08-24, and NOT for the S3's reason. This stood as
 #     "DECLINED, an open question" for a week because the only argument was
@@ -165,6 +173,7 @@ moybyte_patch_stdin_ring
 # as the compiled programs' PWM handles and the backlight do
 # (tools/patch_pwm_ledc_book.py).
 moybyte_patch_pwm_ledc_book
+moybyte_patch_makeimg_slot
 
 # DECLINED moybyte_patch_usj_improv -- Improv's frames off the USB-Serial/JTAG
 # console: a console with a screen sets its Wi-Fi on glass
@@ -185,12 +194,17 @@ moybyte_patch_lfs_sizes
 # The split heap's growth step cap: one growth adds at most the board's
 # MOYBYTE_GC_GROW_MAX (mpconfigboard.h says why its value, #96).
 moybyte_patch_gc_grow_step
-# DECLINED moybyte_patch_gc_split_reserve -- the split-heap growth cap (#66).
-# The patch reserves MOYBYTE_GC_SPLIT_RESERVE bytes of PSRAM outside the Python
-# heap, and that define is set by the two S3 boards' mpconfigboard.h alone, so a
-# call here reserves 0 -- the patch applies and the cap computes to nothing.
-# Whether a P4 with 32MB of PSRAM wants a reserve at all is unmeasured (#58);
-# the day it is, the board sets the define and takes the call back.
+# DECLINED moybyte_patch_gc_shrink_tail -- a grown area's free tail given
+#    back to the C side at a sweep (#112). A P4's heap grows to its 2 MB step
+#    at boot and keeps it; cut, the area's next request grows a fresh one of
+#    up to the step, which its survivors then pin: more held, in more areas,
+#    than the uncut heap (2026-12-12; the commit has the readings).
+# The gc heap's areas are the PSRAM ledger's (native/moy_kernel/memory_budget.md
+# section 4.2): pages where they can be. This board defines no reserve
+# (mpconfigboard.h): a P4 keeps none at the desk (2026-12-13).
+moybyte_patch_gc_ledger
+# DECLINED moybyte_patch_gc_split_reserve -- the reserve for a board without
+#    PSRAM; the PSRAM ledger holds this one's heap (moybyte_patch_gc_ledger).
 
 # DECLINED moybyte_patch_mdns_psram -- measured on the two S3s, whose internal
 # SRAM is the squeeze (#246); this board's mDNS keeps the component's statics.
@@ -241,9 +255,8 @@ moybyte_stage_handbook
 moybyte_ota_identity elecrow_p4 "${REPO_ROOT}/device/moy_ota.py"
 
 # ---------------------------------------------------------------------------
-# 4) Frozen manifest + partition table (#58: OTA-shaped 2x8 MiB app slots +
-#    auto-vfs tail -- the default 4MiBplus table's ~1.94MB app can't hold the
-#    frozen console) + the stale-sdkconfig guard.
+# 4) Frozen manifest + partition table (one app slot, the installer in factory
+#    and the auto-vfs tail, #111) + the stale-sdkconfig guard.
 # ---------------------------------------------------------------------------
 moybyte_frozen_manifest "${MANIFEST}"
 moybyte_sdkconfig_guard "${BOARD_DIR}" \
@@ -255,3 +268,5 @@ moybyte_sdkconfig_guard "${BOARD_DIR}" \
 # ---------------------------------------------------------------------------
 moybyte_build_and_collect "${BOARD_PARTITION_CSV}" \
   moybyte_elecrow_p4 "flash at offset 0x2000"
+# The installer in the factory partition (native/moy_installer).
+moybyte_build_installer moybyte_elecrow_p4

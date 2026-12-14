@@ -6,7 +6,7 @@
 
 #include "moycore_svc.h"
 #include "moycore_moybyte.h"
-#include "moycore_lua.h"
+#include "moycore_sandbox.h"      // the tier's one sandbox, without the cart runtime
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +16,7 @@
 #include "lauxlib.h"
 #include "lua.h"
 #include "lualib.h"
+#include "lrom.h"                 // a chunk's functions whole (MODIFICATIONS.md, item 7)
 #include "moy_evq.h"
 #include "moy_json.h"
 #include "moy_proc_exit.h"
@@ -117,6 +118,8 @@ typedef struct {
     uint32_t budget;
     uint8_t aborted;
     uint8_t exiting;
+    uint8_t nomem;              // it ended for memory (LUA_ERRMEM)
+    uint32_t asked;             // the most its state asked to hold and was refused
     int32_t exit_req;
     // the message it delivers: taken from its event queue, handed to each of
     // its handlers in turn (msg_next the next to look at, moycore_mb_next)
@@ -192,21 +195,24 @@ static void *svc_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
         osize = 0;
     }
     if (nsize == 0) {
-        free(ptr);
+        moy_kfree(ptr);
         s->heap -= (uint32_t)osize;
         __atomic_sub_fetch(&s_held, (uint32_t)osize, __ATOMIC_RELAXED);
         return NULL;
     }
     if (nsize > osize) {
         uint32_t more = (uint32_t)(nsize - osize);
-        if (s->heap + more > MOYCORE_SVC_HEAP_MAX) {
-            return NULL;
-        }
+        bool refused = s->heap + more > MOYCORE_SVC_HEAP_MAX;
         #ifdef MOYCORE_SVC_BUDGET
-        if (__atomic_load_n(&s_held, __ATOMIC_RELAXED) + more > MOYCORE_SVC_BUDGET) {
+        refused = refused
+                  || __atomic_load_n(&s_held, __ATOMIC_RELAXED) + more > MOYCORE_SVC_BUDGET;
+        #endif
+        if (refused) {
+            if (s->heap + more > s->asked) {
+                s->asked = s->heap + more;
+            }
             return NULL;
         }
-        #endif
     }
     void *p = mem_realloc(ptr, nsize);
     if (p != NULL) {
@@ -214,6 +220,19 @@ static void *svc_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
         __atomic_add_fetch(&s_held, (uint32_t)nsize - (uint32_t)osize, __ATOMIC_RELAXED);
     }
     return p;
+}
+
+int moycore_svc_room(uint32_t *free, uint32_t *floor, uint32_t *cost, uint32_t *first) {
+    #if defined(MOYCORE_SVC_FLOOR) && defined(MOY_ON_BOARD)
+    *free = (uint32_t)heap_caps_get_free_size(MOY_KMEM_SRAM_CAPS);
+    *floor = MOYCORE_SVC_FLOOR;
+    *cost = MOYCORE_SVC_COST;
+    *first = MOYCORE_SVC_FIRST;
+    return 1;
+    #else
+    *free = *floor = *cost = *first = 0u;
+    return 0;
+    #endif
 }
 
 uint32_t moycore_svc_budget(uint32_t *held) {
@@ -271,6 +290,7 @@ static int resume(svc_t *s, int nargs) {
     } else {
         const char *m = lua_tostring(co, -1);
         snprintf(s->why, sizeof s->why, "%s", m != NULL ? m : "an error object");
+        s->nomem = s->nomem || rc == LUA_ERRMEM;
         out = CALL_ERR;
     }
     luaL_unref(s->L, LUA_REGISTRYINDEX, s->co_ref);
@@ -347,11 +367,11 @@ static int console_k(lua_State *L, int status, lua_KContext ctx) {
     lua_settop(L, 0);
     luaL_checkstack(L, 2, NULL);
     if (s->ans != NULL && moy_app_lua_json_push(L, s->ans, s->ans_n)) {
-        free(s->ans);
+        moy_kfree(s->ans);
         s->ans = NULL;
         return 1;
     }
-    free(s->ans);
+    moy_kfree(s->ans);
     s->ans = NULL;
     lua_pushnil(L);
     lua_pushfstring(L, "the console refused %s", s->req_name);
@@ -523,13 +543,13 @@ static void end(svc_t *s, int32_t code) {
         s->L = NULL;
     }
     s->co = NULL;
-    free(s->src);
+    moy_kfree(s->src);
     s->src = NULL;
-    free(s->env);
+    moy_kfree(s->env);
     s->env = NULL;
-    free(s->msg);
+    moy_kfree(s->msg);
     s->msg = NULL;
-    free(s->ans);
+    moy_kfree(s->ans);
     s->ans = NULL;
     s->req = REQ_NONE;
     s->exit = code;
@@ -615,11 +635,16 @@ static void after(svc_t *s, int rc) {
 
 // A service's scripts as its start keeps them, one block: per script its
 // chunk's name (NUL-ended, empty for the service's own `=id`), its length
-// (4 bytes) and its text.
+// (4 bytes) and its text. An installed chunk (`fixed`) keeps its address and
+// its image's (NULL for none) instead of its bytes, its length's top bit
+// (FIXED) set: both lie in the code area for the boot (moycore_svc.h).
+#define FIXED 0x80000000u
+
 static char *pack_chunks(const moycore_svc_chunk_t *chunks, size_t count, size_t *out) {
     size_t n = 0;
     for (size_t i = 0; i < count; i++) {
-        n += (chunks[i].name != NULL ? strlen(chunks[i].name) : 0u) + 1u + 4u + chunks[i].n;
+        n += (chunks[i].name != NULL ? strlen(chunks[i].name) : 0u) + 1u + 4u
+             + (chunks[i].fixed ? 2u * sizeof(const char *) : chunks[i].n);
     }
     char *p = mem_realloc(NULL, n + 1u);
     if (p == NULL) {
@@ -630,13 +655,19 @@ static char *pack_chunks(const moycore_svc_chunk_t *chunks, size_t count, size_t
         size_t k = chunks[i].name != NULL ? strlen(chunks[i].name) : 0u;
         memcpy(at, chunks[i].name != NULL ? chunks[i].name : "", k + 1u);
         at += k + 1u;
-        uint32_t len = (uint32_t)chunks[i].n;
+        uint32_t len = (uint32_t)chunks[i].n | (chunks[i].fixed ? FIXED : 0u);
         memcpy(at, &len, 4u);
         at += 4u;
-        if (len) {
-            memcpy(at, chunks[i].src, len);
+        if (chunks[i].fixed) {
+            memcpy(at, &chunks[i].src, sizeof(const char *));
+            memcpy(at + sizeof(const char *), &chunks[i].rom, sizeof(const void *));
+            at += 2u * sizeof(const char *);
+        } else {
+            if (chunks[i].n) {
+                memcpy(at, chunks[i].src, chunks[i].n);
+            }
+            at += chunks[i].n;
         }
-        at += len;
     }
     *out = n;
     return p;
@@ -661,53 +692,102 @@ static int load_chunks(svc_t *s) {
         if (!lua_checkstack(s->L, 2)) {
             return LUA_ERRMEM;          // no error pushed: "it does not load"
         }
-        if (count == 0 && at + len < s->n) {
+        size_t step = (len & FIXED) ? 2u * sizeof(const char *) : len;
+        if (count == 0 && at + step < s->n) {
             int rc = luaL_loadbufferx(s->L, CHUNKS, sizeof CHUNKS - 1u, "=chunks", "t");
             if (rc != LUA_OK) {
                 return rc;
             }
         }
-        int rc = luaL_loadbufferx(s->L, s->src + at, len, *name ? name : s->id, "t");
+        int rc;
+        const void *rom = NULL;
+        if (len & FIXED) {
+            memcpy(&rom, s->src + at + sizeof(const char *), sizeof rom);
+        }
+        if (rom != NULL && lua_romheld(s->L, rom)) {
+            // its functions whole where its image lies (MODIFICATIONS.md, item 7)
+            rc = lua_loadrom(s->L, rom);
+        } else if (len & FIXED) {
+            // the release's signed chunk, its code read where it lies (mode
+            // "bf": native/moy_lua/lua/MODIFICATIONS.md, item 6)
+            const char *p;
+            memcpy(&p, s->src + at, sizeof p);
+            rc = luaL_loadbufferx(s->L, p, len & ~FIXED, *name ? name : s->id, "bf");
+        } else {
+            rc = luaL_loadbufferx(s->L, s->src + at, len, *name ? name : s->id, "t");
+        }
         if (rc != LUA_OK) {
             return rc;
         }
-        at += len;
+        at += step;
     }
     return count > 1 ? lua_pcall(s->L, count, 1, 0) : LUA_OK;
 }
 
+// A step of its start that did not return LUA_OK ends it with its error.
+static bool failed(svc_t *s, int rc, const char *what) {
+    if (rc == LUA_OK) {
+        return false;
+    }
+    const char *m = lua_tostring(s->L, -1);
+    snprintf(s->why, sizeof s->why, "%s", m != NULL ? m : what);
+    s->nomem = rc == LUA_ERRMEM;
+    end(s, MOYCORE_SVC_EXIT_CRASHED);
+    return true;
+}
+
+// The images its installed chunks have, in the order its scripts load: the
+// order their writer built each after the ones before it (device/zero_svc.py),
+// so a state holds each after the images whose strings it shares (lrom.h).
+static int images(const svc_t *s, const void **rom) {
+    int k = 0;
+    for (size_t at = 0; at < s->n;) {
+        at += strlen(s->src + at) + 1u;
+        uint32_t len;
+        memcpy(&len, s->src + at, 4u);
+        at += 4u;
+        if (!(len & FIXED)) {
+            at += len;
+            continue;
+        }
+        const void *img;
+        memcpy(&img, s->src + at + sizeof(const char *), sizeof img);
+        at += 2u * sizeof(const char *);
+        if (img != NULL && k < LUAI_MAXROM) {
+            rom[k++] = img;
+        }
+    }
+    return k;
+}
+
 static void start(svc_t *s) {
-    s->L = lua_newstate(svc_alloc, s);
+    const void *rom[LUAI_MAXROM];
+    s->L = lua_newstaterom(svc_alloc, s, rom, images(s, rom));
     if (s->L == NULL) {
         snprintf(s->why, sizeof s->why, "no memory for its state");
+        s->nomem = 1;
         end(s, MOYCORE_SVC_EXIT_CRASHED);
         return;
     }
     *(svc_t **)lua_getextraspace(s->L) = s;
+    #ifdef MOYCORE_SVC_GC_PAUSE
+    lua_gc(s->L, LUA_GCINC, MOYCORE_SVC_GC_PAUSE, 0, 0);
+    #endif
     open_names(s->L);
     lua_pushcfunction(s->L, l_open_run);
-    if (lua_pcall(s->L, 0, 0, 0) != LUA_OK) {
-        const char *m = lua_tostring(s->L, -1);
-        snprintf(s->why, sizeof s->why, "%s", m != NULL ? m : "its roles do not open");
-        end(s, MOYCORE_SVC_EXIT_CRASHED);
+    if (failed(s, lua_pcall(s->L, 0, 0, 0), "its roles do not open")) {
         return;
     }
     lua_pushcfunction(s->L, l_open_env);
-    if (lua_pcall(s->L, 0, 0, 0) != LUA_OK) {
-        const char *m = lua_tostring(s->L, -1);
-        snprintf(s->why, sizeof s->why, "%s", m != NULL ? m : "its names do not open");
-        end(s, MOYCORE_SVC_EXIT_CRASHED);
+    if (failed(s, lua_pcall(s->L, 0, 0, 0), "its names do not open")) {
         return;
     }
-    free(s->env);
+    moy_kfree(s->env);
     s->env = NULL;
-    if (load_chunks(s) != LUA_OK) {
-        const char *m = lua_tostring(s->L, -1);
-        snprintf(s->why, sizeof s->why, "%s", m != NULL ? m : "it does not load");
-        end(s, MOYCORE_SVC_EXIT_CRASHED);
+    if (failed(s, load_chunks(s), "it does not load")) {
         return;
     }
-    free(s->src);
+    moy_kfree(s->src);
     s->src = NULL;
     begin(s, s->start_ms * 1000u, 0, THEN_CHUNK);
 }
@@ -732,7 +812,7 @@ static int take_mail(svc_t *s) {
                 return nargs;
             }
         }
-        free(s->msg);
+        moy_kfree(s->msg);
         s->msg = NULL;
         char small[256];
         int rc = moy_evq_take(s->pid, &s->ev, small, sizeof small);
@@ -742,7 +822,7 @@ static int take_mail(svc_t *s) {
                 return -1;
             }
             if (moy_evq_take(s->pid, &s->ev, big, s->ev.n + 1u) != MOY_EVQ_OK) {
-                free(big);
+                moy_kfree(big);
                 return -1;
             }
             s->msg = big;
@@ -877,7 +957,7 @@ static void row_free(uint32_t slot) {
         moy_task_delete(MOY_TASK_SVC, s->task);
     }
     #endif
-    free(s);
+    moy_kfree(s);
 }
 
 // A done row no scheduler will reap (its VM stopped), freed with the event
@@ -916,9 +996,9 @@ int moycore_svc_start(uint32_t pid, const char *id, const moycore_svc_chunk_t *c
     char *copy = pack_chunks(chunks, count, &n);
     char *envc = env != NULL ? mem_copy(env, envn) : NULL;
     if (s == NULL || copy == NULL || (env != NULL && envc == NULL)) {
-        free(s);
-        free(copy);
-        free(envc);
+        moy_kfree(s);
+        moy_kfree(copy);
+        moy_kfree(envc);
         return MOYCORE_SVC_NOMEM;
     }
     s->src = copy;
@@ -942,9 +1022,9 @@ int moycore_svc_start(uint32_t pid, const char *id, const moycore_svc_chunk_t *c
     s->state = MOYCORE_SVC_STARTING;
     if (!moy_evq_has(pid)) {
         if (moy_evq_open(pid, id != NULL ? id : "service", NULL, 0u) != MOY_EVQ_OK) {
-            free(copy);
-            free(envc);
-            free(s);
+            moy_kfree(copy);
+            moy_kfree(envc);
+            moy_kfree(s);
             return MOYCORE_SVC_NOMEM;
         }
         s->own_q = 1;
@@ -956,9 +1036,9 @@ int moycore_svc_start(uint32_t pid, const char *id, const moycore_svc_chunk_t *c
         if (s->own_q) {
             moy_evq_close(pid);
         }
-        free(copy);
-        free(envc);
-        free(s);
+        moy_kfree(copy);
+        moy_kfree(envc);
+        moy_kfree(s);
         return MOYCORE_SVC_NOMEM;
     }
     #else
@@ -998,6 +1078,7 @@ int moycore_svc_info(uint32_t h, moycore_svc_info_t *out) {
     }
     out->wakes = (uint8_t)(s->mb_open ? moycore_mb_count(&s->mb) : 0u);
     out->mail = (uint8_t)moy_evq_queued(s->pid);
+    out->need = s->state == MOYCORE_SVC_EXITED && s->nomem ? s->asked : 0u;
     return MOYCORE_SVC_OK;
 }
 
@@ -1085,7 +1166,7 @@ void moycore_svc_reset(void) {
                 end(s, MOY_PROC_KILLED);
             }
             row_put(i, NULL);
-            free(s);
+            moy_kfree(s);
         }
     }
     #endif

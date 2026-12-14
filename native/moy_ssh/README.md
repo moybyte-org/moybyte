@@ -15,8 +15,9 @@ is `runtime/system/ssh_service.py`.
 | `moy_ssh_run.c` | the run: the server's task, made at the first start and parked between a stop and the next, and its hold on the face task; the console's start and stop (`moy_ssh.h`'s THE RUN) |
 | `modmoy_ssh.c` | the module `moy_ssh`: `start`, `stop`, `stats`, `hash`, over the run |
 | `port/` | Dropbear's options (`localoptions.h`), its `config.h`, the names the port renames (`moy_ssh_port.h`, `moy_ssh_names.h`), and in `port/esp/` the headers ESP-IDF lacks |
+| `moy_ssh_cli.c`, `port/moy_ssh_cli.h` | the client (#21, `moy_ssh.h`'s THE CLIENT): a session on its own task over Dropbear's client half (`cli-*.c`), and the hooks that half calls; built where the board has PSRAM (The client, below) |
 | `dropbear/`, `patches/`, `dropbear_vendor.json` | the vendored Dropbear (`UPSTREAM.md`) |
-| `host/ssh_main.c` | the host harness `tests/test_moy_ssh.py` builds: the run, the face (`native/moy_tty`) and the board's shell over a folder, the console's task a thread, the face's socket pair a board's loopback (its bytes cross a thread, a little late, its sends counted), and a VM that answers `passwd` and the console's rows |
+| `host/ssh_main.c` | the host harness `tests/test_moy_ssh.py` builds, the client compiled in: the run, the face (`native/moy_tty`) and the board's shell over a folder, the console's task a thread, the face's socket pair a board's loopback (its bytes cross a thread, a little late, its sends counted), and a VM that answers `passwd` and the console's rows |
 
 ## SFTP
 
@@ -96,6 +97,39 @@ account. In the shell `/etc` is that folder, and `/etc/dropbear`, `/.ssh`
 and the home's `.ssh` (a session's home is the user's files folder,
 `docs/os_2026-11/system.md` §4) name it too: an older ssh-copy-id installs
 a key on a Dropbear server in the first, a current one in the home's.
+
+## The client
+
+`moy_ssh_cli_start` opens one outgoing session (#21): Dropbear's client half,
+vendored beside the server, on a task of its own made at the first start and
+parked between sessions. One Dropbear serves both roles (`ses.isserver` says
+whose session runs), and its allocator and globals are one set, so THE LOCK
+(`moy_ssh.h`) lets one role in at a time: while a client session runs, a
+connection to the server is closed unanswered, and a client does not start
+while a session is served. No `ssh` out from inside an `ssh` in, then.
+
+The client has its own options, session state and allocation epoch, and puts
+back the server's exit and log functions and the algorithm lists, reset to
+the build's tables (`moy_ssh_algos_reset`) so that neither role's strict-kex
+mark reaches the other's next session. It asks nothing mid-session: the
+password is given at the start, offered once (asked again, the host refused
+it, and the session ends saying so), and an echoed keyboard-interactive
+prompt gets no answer. The first key a host shows is kept in the system
+folder's `known_hosts` (`host port SHA256:...`, read and written on the
+console's task) and said on the session's screen; one that differs ends the
+session before a password is sent. The channel's ends are a socket pair
+whose other end is the console's, and the terminal it asks the remote for is
+xterm-256color (`port/moy_ssh_cli.h`, `MOY_SSH_CLI_TERM`), what the console's
+grid reads (`native/moy_sh/moy_term.h`).
+
+The shell's `ssh [-p PORT] USER@HOST[:PORT]` is its face
+(`native/moy_sh/moy_sh_ssh.c`): it asks the password unseen, holds the radio
+and resolves the host as `ping` does, and opens the `ssh` app, which starts
+the session and shows it full screen until a key after its end. A board
+builds the client where it has PSRAM (`CONFIG_SPIRAM`, `micropython.cmake`);
+elsewhere `cli-*.c` and `moy_ssh_cli.c` stay out, and the command says the
+console has no SSH client. The harness's `webshell` drives the command
+through a web face, as a terminal types it.
 
 ## Boards
 

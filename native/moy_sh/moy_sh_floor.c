@@ -264,7 +264,11 @@ int moy_sh_floor_frame(moy_sh_floor_t *fl, const moy_sh_floor_in_t *in, int *cho
         fl->full = full;
         r |= MOY_SH_FACE_HIT;
     }
-    int dirty = !fl->drawn || fl->owed || (r & MOY_SH_FACE_HIT) || in->ptr || fl->ptr;
+    // A frame whose keys the page's stops take is drawn: the draw is where a
+    // stop moves or is pressed (the T-Deck's key row, entered by the cancel).
+    int stops = (r & MOY_SH_FACE_KEYS)
+                && (typed || in->left || in->right || in->up || in->down);
+    int dirty = !fl->drawn || fl->owed || (r & MOY_SH_FACE_HIT) || stops || in->ptr || fl->ptr;
     fl->ptr = in->ptr;
     if (!dirty) {
         return 0;

@@ -82,7 +82,7 @@ def _as(app, name, *args, pid=4242):
 
 def _row(ws):
     """The process's prefs row, as it stands in system/settings."""
-    t = ws.system.text(ws.ach.key)
+    t = ws.ach.rows().text(ws.ach.key)
     return json.loads(t) if t else None
 
 

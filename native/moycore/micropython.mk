@@ -22,6 +22,7 @@
 MOYCORE_MOD_DIR := $(USERMOD_DIR)
 
 SRC_USERMOD += $(MOYCORE_MOD_DIR)/modmoycore.c
+SRC_USERMOD += $(MOYCORE_MOD_DIR)/modmoycore_svc.c
 SRC_USERMOD += $(MOYCORE_MOD_DIR)/moycore_prof.c
 SRC_USERMOD += $(MOYCORE_MOD_DIR)/moycore_pmu.c
 SRC_USERMOD += $(MOYCORE_MOD_DIR)/moycore_wasm.c
@@ -29,6 +30,7 @@ SRC_USERMOD_LIB_C += $(MOYCORE_MOD_DIR)/moycore_run.c
 SRC_USERMOD_LIB_C += $(MOYCORE_MOD_DIR)/moycore_lua.c
 SRC_USERMOD_LIB_C += $(MOYCORE_MOD_DIR)/moycore_files.c
 SRC_USERMOD_LIB_C += $(MOYCORE_MOD_DIR)/moycore_svc.c
+SRC_USERMOD_LIB_C += $(MOYCORE_MOD_DIR)/moycore_sandbox.c
 SRC_USERMOD_LIB_C += $(MOYCORE_MOD_DIR)/moycore_moybyte.c
 SRC_USERMOD_LIB_C += $(MOYCORE_MOD_DIR)/libmoy_binding.c
 SRC_USERMOD_LIB_C += $(MOYCORE_MOD_DIR)/libmoy_p8_binding.c

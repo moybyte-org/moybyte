@@ -1,11 +1,12 @@
 # Map (grep -n a name to jump there):
 #   reserve_p8_memory     take the PICO-8 buffers while the heap is whole
 #   MoycoreRun            one Lua cart run under moycore
-#   -- the compiled cart  aot_path, wasm_head, missing_imports, CartFrame, WasmRun
+#   -- the compiled cart  aot_path, wasm_head, missing_imports, CartFrame, SlotFrame, WasmRun
 #   aot_path              where a cart's compiled module for a chip lives
 #   missing_imports       what a module imports that this console's table cannot link
 #   wasm_exports          the names a module exports
 #   CartFrame             a compiled cart's frame on its way to the glass
+#   SlotFrame             a native game's frame on its way to the glass, as a CartFrame
 #   WasmRun               one compiled cart run
 #   LuaRuntime            ws.runtimes["lua"]
 #   make_moycore_runtime  the Lua runtime factory
@@ -49,7 +50,7 @@ all: a trampoline marshals scalars and tuples, so a Layer comes back as
 "unsupported value". They take the same route they take under moy_lua --
 int-handle functions on this side, Lua wrappers on that side -- and the route
 is literally the same code (`moy_lua_glue.install_handles` +
-`PRELUDE_HANDLES`, run through `moycore.exec` before the cart loads), because
+`run_prelude`, through `moycore.exec` before the cart loads), because
 two copies of a wrapper is how the two runtimes would start drifting.
 
 That is a correction, and worth stating plainly: the first version read "layers
@@ -62,7 +63,7 @@ split it justified.
 
 from array import array
 
-from lua_ext import (PRELUDE_HANDLES, MOY_BUTTONS, cart_chunks,
+from lua_ext import (run_prelude, MOY_BUTTONS, cart_chunks,
                      LIBMOY_VERBS, NOT_REGISTRABLE, NATIVE_NAMES, ROLE_NAMES,
                      install_handles, end_handles, put_scenes, put_wasm_media,
                      wasm_exts, layer_restore,
@@ -70,6 +71,7 @@ from lua_ext import (PRELUDE_HANDLES, MOY_BUTTONS, cart_chunks,
                      snap_slots, audio_ops, snap_shared, run_room, run_face, sync_view,
                      drain_audio, cfg_blob, wants_layout)
 from moy_input import pointer_state
+from moy_store_base import SPRITES_NAME
 
 try:
     import moycore as _moycore
@@ -108,32 +110,35 @@ from app_perms import run_admits_unsigned
 
 _P8_BUFFERS = []
 
+# The machine's memory and its 0x4300 ROM snapshot, in bytes.
+_P8_MEM, _P8_ROM = 65536, 0x4300
+
+
+def _p8_pair():
+    """The PICO-8 machine's memory and ROM snapshot as two BUFS blocks
+    (`moy_mem.buf`, memory_budget.md decision 8), or [] when the ledger
+    cannot give them. The machine is OPTIONAL (moy.h: a host that does not
+    open it offers no __moy_p8 globals, and the port shim keeps its Lua for
+    exactly that), so a refusal runs the slower port rather than failing the
+    cart, and says so on the console's log."""
+    import moy_mem
+    pair = []
+    try:
+        pair.append(moy_mem.buf(_P8_MEM))
+        pair.append(moy_mem.buf(_P8_ROM))
+    except MemoryError as exc:
+        for b in pair:
+            moy_mem.free(b)
+        print("Moybyte p8 machine REFUSED, this run is the slower port:", exc)
+        return []
+    return pair
+
 
 def _p8_buffers():
-    """The PICO-8 machine's 64KB memory and 0x4300 ROM snapshot, once -- or
-    an empty list when the heap cannot give them, which the caller passes on
-    as "no machine".
-
-    The machine is OPTIONAL (moy.h: a host that does not open it offers no
-    __moy_p8 globals, and the port shim keeps its Lua for exactly that), so
-    failing to allocate it must not fail the cart. It did: on the Guition,
-    with the desk and its store up, the S3's MicroPython heap has hundreds of
-    KB free and no 64KB run of it, and every Lua cart -- conformance scenes
-    that never touch the machine included -- died with "MemoryError:
-    allocating 65536 bytes" before drawing a pixel (on glass, 2026-09-03).
-    A collect first is what usually finds the run; a run that still is not
-    there is a slower p8 port, not a dead one. Retried per run rather than
-    remembered, because fragmentation changes."""
+    """The reserved pair, taken once and held for the session; [] while the
+    ledger cannot give it, asked again at the next run."""
     if not _P8_BUFFERS:
-        import gc
-        gc.collect()
-        try:
-            mem = bytearray(65536)
-            rom = bytearray(0x4300)
-        except MemoryError:
-            return []
-        _P8_BUFFERS.append(mem)
-        _P8_BUFFERS.append(rom)
+        _P8_BUFFERS.extend(_p8_pair())
     return _P8_BUFFERS
 
 
@@ -142,31 +147,37 @@ _P8_HOLDER = [None]     # the run the reserved pair is lent to
 
 def _p8_for(run):
     """The machine's buffers for `run`: the reserved pair while no open run
-    holds it, else a pair of its own (two p8 runs at once must not share a
-    machine), or [] when the heap cannot give one."""
+    holds it, else a pair of its own that the run gives back at its close
+    (two p8 runs at once must not share a machine), or [] when the ledger
+    cannot give one."""
     held = _P8_HOLDER[0]
     if held is None or not held._h:
         bufs = _p8_buffers()
         if bufs:
             _P8_HOLDER[0] = run
         return bufs
-    try:
-        return [bytearray(65536), bytearray(0x4300)]
-    except MemoryError:
-        return []
+    run._p8_own = _p8_pair()
+    return run._p8_own
+
+
+def _p8_give(run):
+    """A run's own pair back to the ledger, at its close."""
+    own = getattr(run, "_p8_own", None)
+    run._p8_own = None
+    if own:
+        import moy_mem
+        for b in own:
+            moy_mem.free(b)
 
 
 def reserve_p8_memory():
     """Take the PICO-8 machine's buffers NOW, while the heap is still whole.
 
-    Called from device_boot ahead of the cart-store scan, because that scan is
-    what fragments the heap: after it an S3 has hundreds of KB free and no
-    64KB run of it, and _p8_buffers' first-run allocation fails -- measured on
-    the Guition, where every p8 port then ran without its machine. 81KB held
-    for the whole session is the price of a port running at C speed on every
-    board rather than only on the ones whose heap happened to have room. True
-    when the machine is provisioned; False on a build with no moycore or no
-    room even at boot, in which case first-run allocation stays the fallback."""
+    Called from device_boot ahead of the cart-store scan: 81KB held for the
+    whole session is the price of a port running at C speed on every board.
+    True when the machine is provisioned; False on a build with no moycore or
+    no room even at boot, in which case first-run allocation stays the
+    fallback."""
     if _moycore is None or not hasattr(_moycore, "p8_memory"):
         return False
     return bool(_p8_buffers())
@@ -202,21 +213,38 @@ def _lua_files(ws, project):
 # start takes its buffers from internal SRAM, which a Lua heap grown to a
 # board's lowered floor (the T-Deck's 24 KB, its moy_runtime) has taken: the
 # port's open then fails with ESP_ERR_NO_MEM. A run whose radio is already up
-# (a match's) needs no room kept.
-RADIO_FLOOR_KB = 64
+# (a match's) needs no room kept. A run that starts while a station plays
+# keeps the same room: the stream's connection and the WiFi driver's receive
+# buffers take internal SRAM through every frame (#81). It is the S3s' SRAM
+# floor and the radio's row together (native/moy_play/moy_play.h, THE SRAM
+# BUDGET), so the station's start is admitted.
+RADIO_FLOOR_KB = 76
+
+
+def _station_plays():
+    try:
+        import devices
+    except ImportError:
+        return False
+    media = devices.api("media")
+    return media is not None and bool(media.running())
 
 
 def _radio_room(ws):
     """Raise the Lua heap's SRAM floor to RADIO_FLOOR_KB for a run that may
-    start the radio: the floor (KB) its end puts back (`_put_floor`), or
-    None where the run leaves the floor as it is."""
+    start the radio or starts beside a playing station: the floor (KB) its
+    end puts back (`_put_floor`), or None where the run leaves the floor as
+    it is."""
     has = getattr(ws, "cart_has_perm", None)
     report = getattr(_moycore, "sram_report", None)
-    if has is None or report is None or not has("multiplayer"):
+    if has is None or report is None:
         return None
-    link = getattr(ws, "link", None)
-    if link is not None and link.active:
-        return None
+    if not _station_plays():
+        if not has("multiplayer"):
+            return None
+        link = getattr(ws, "link", None)
+        if link is not None and link.active:
+            return None
     rep = report()
     if rep is None or rep[2] >= RADIO_FLOOR_KB * 1024:
         return None
@@ -229,6 +257,46 @@ def _put_floor(kb):
         _moycore.set_sram_floor(kb)
 
 
+def _sheet_of(project):
+    """The sheet run_begin takes for `project`'s run: SHEET_OWN, one of the
+    run's own out of this heap, where nothing has read the sheet yet
+    (`ProjectStore.defer_sheet`) and the run can fill it itself (`_sheet_file`:
+    a cart with no sprites, or one whose sprites are its folder's file), else
+    its sheet's pixels, or None for none."""
+    if project is None:
+        return None
+    later = getattr(project, "sheet_deferred", None)
+    cart = getattr(project, "cart", None) or {}
+    if (later is not None and later() and hasattr(_moycore, "SHEET_OWN")
+            and (cart.get("path") or not cart.get("sprites"))):
+        return _moycore.SHEET_OWN
+    return getattr(getattr(project, "sheet", None), "pix", None)
+
+
+def _sheet_file(project, h, pix):
+    """Run `h`'s own sheet (`pix` SHEET_OWN) filled from its cart's sprite
+    file, decoded in C (moycore.sheet_file): no file leaves it blank."""
+    path = (getattr(project, "cart", None) or {}).get("path") if project is not None else None
+    if isinstance(pix, int) and path:
+        _moycore.sheet_file(h, path + "/" + SPRITES_NAME)
+
+
+def _sheet_adopt(project, h, pix):
+    """Run `h` on `project`'s sheet from its first read on, where the run was
+    begun with a sheet of its own (`pix` SHEET_OWN): an Editor that opens it
+    edits what the run draws, as with a sheet built at the launch. The
+    project whose hook it set, else None; `_sheet_drop` takes it back."""
+    if not isinstance(pix, int):
+        return None
+    project.on_sheet = lambda sheet: _moycore.sheet_adopt(h, sheet.pix)
+    return project
+
+
+def _sheet_drop(project):
+    if project is not None:
+        project.on_sheet = None
+
+
 def _pmem_to(pmem):
     """Whether the run saves its own pmem while it plays, from the frame it
     ends with (native/moycore/moycore_run.h): a cart whose pmem the console
@@ -236,6 +304,24 @@ def _pmem_to(pmem):
     to = getattr(_moycore, "pmem_to", None)
     path = getattr(pmem, "path", None) if pmem is not None else None
     return bool(to is not None and path and to(path))
+
+# The arrays a closed run handed run_begin (its snapshot, audio queue and
+# pmem image), kept for the next run: a launch while they lie here makes none.
+_SPARE = []
+
+
+def _run_arrays():
+    """(snap, aq, pmem_img) for a run, zeroed: the spare ones, else new."""
+    if _SPARE:
+        arrs = _SPARE.pop()
+        for a in arrs:
+            for i in range(len(a)):
+                a[i] = 0
+        return arrs
+    return (array("i", bytearray(4 * _moycore.SNAP_LEN)),
+            array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * MoycoreRun.AUDIO_MAX))),
+            array("i", bytearray(4 * 256)))
+
 
 class MoycoreRun:
     """One cart run under moycore. Same shape as LuaCartRun."""
@@ -257,7 +343,7 @@ class MoycoreRun:
         self._dt = 0.0
         canvas = ws.run.canvas
         project = ws.run.project
-        sheet = getattr(project, "sheet", None) if project is not None else None
+        sheet_pix = _sheet_of(project)
         # the run's own map (`ProjectStore.play_world`); a harness's bare
         # project carries only `tilemap`
         tilemap = (getattr(project, "play_map", None) or getattr(project, "tilemap", None)
@@ -286,9 +372,7 @@ class MoycoreRun:
         self._I_QUIT = _moycore.SNAP_QUIT
         self._I_TEXT = _moycore.SNAP_TEXTMODE
         self._I_KEY = _moycore.SNAP_KEY
-        self.snap = array("i", bytearray(4 * _moycore.SNAP_LEN))
-        self.aq = array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * self.AUDIO_MAX)))
-        self.pmem_img = array("i", bytearray(4 * 256))
+        self.snap, self.aq, self.pmem_img = _run_arrays()
 
         pmem = getattr(ws.run.project, "pmem", None)
         if pmem is not None:
@@ -316,10 +400,9 @@ class MoycoreRun:
                 wire = None
 
         cfg = cfg_blob(ns.get("_moy_cfg") if hasattr(ns, "get") else None) or None
-        # The PICO-8 machine's memory (moy-spec libmoy moy_p8.c), from THIS
-        # heap and handed over like the framebuffer -- not from the ESP heap,
-        # which the S3 boards' MicroPython heap leaves 1.5KB of. Allocated
-        # once; moycore reseeds it per run.
+        # The PICO-8 machine's memory (moy-spec libmoy moy_p8.c), BUFS blocks
+        # handed over like the framebuffer. Taken once; moycore reseeds it
+        # per run.
         if hasattr(_moycore, "p8_memory"):
             bufs = _p8_for(self)
             if bufs:
@@ -327,14 +410,28 @@ class MoycoreRun:
             else:
                 _moycore.p8_memory(None, None)      # no machine this run
 
+        # The cart's scripts (SPEC.md 4, runtime/run/lua_ext.py), known before
+        # its state is made: the state holds the images of those installed in
+        # the code area (runtime/carts/lua_code.py), their functions whole there.
+        chunks = cart_chunks(ns, src)
+        # Only a game's VM takes internal SRAM: the speed lever the
+        # SRAM-first allocator is (moycore_lua.c, THE BOUND) is its frame's,
+        # and an app's, a tool's, a script's or a wallpaper's VM is in PSRAM.
+        cap_next = getattr(_moycore, "sram_cap_next", None)
+        if cap_next is not None:
+            cart = getattr(project, "cart", None) or {}
+            cap_next(None if cart.get("type", "game") == "game" else 0)
         self._h = _moycore.run_begin(
             canvas._buf, canvas.w, canvas.h, wire,
-            getattr(sheet, "pix", None),
+            sheet_pix,
             getattr(tilemap, "cells", None),
             getattr(tilemap, "w", 0) or 0, getattr(tilemap, "h", 0) or 0,
             self.snap, self.aq, self.pmem_img, cfg, flags, True,
-            ns.get("_moy_app") if hasattr(ns, "get") else None)
+            ns.get("_moy_app") if hasattr(ns, "get") else None,
+            [c for c, _n in chunks if isinstance(c, int)])
         self.pmem_saves = _pmem_to(pmem)
+        _sheet_file(project, self._h, sheet_pix)
+        self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
         _lua_files(ws, project)
         # The superset, on top of libmoy's table and BEFORE the cart runs.
         # Anything callable in the namespace that libmoy did not already
@@ -355,7 +452,7 @@ class MoycoreRun:
             imgs = ns.get("_moy_images") if hasattr(ns, "get") else None
             for name in (imgs or ()):
                 blob = imgs[name]
-                if isinstance(blob, (str, bytes)):
+                if isinstance(blob, (str, bytes, tuple)):
                     _moycore.image_put(name, blob)
             put_scenes(ns, _moycore.scene_put)
             self._pins = install_handles(ns, _moycore.register, self.call)
@@ -368,7 +465,7 @@ class MoycoreRun:
                     raise RuntimeError(err)
             if hasattr(_moycore, "layer_restore"):
                 layer_restore(_moycore.layer_restore, canvas, self)
-            err = _moycore.exec(PRELUDE_HANDLES, "prelude")
+            err = run_prelude(_moycore.exec)
             if err:
                 raise RuntimeError(err)
             # The namespace's OWN prelude, if it brought one (the text console's
@@ -383,13 +480,12 @@ class MoycoreRun:
             _moycore.close()
             layer_restore_end(canvas, self)
             raise
-        # The cart's scripts in one call (SPEC.md 4, runtime/run/lua_ext.py): main
-        # keeps the "@cart" name, so a runtime error in it renders `cart:12:`
+        # The cart's scripts in one call: main keeps the "@cart" name, so a runtime error in it renders `cart:12:`
         # -- what player_fit._lua_cart_line parses for the crash-to-code panel
         # (#24) -- and load() is where the verb profiler arms, ahead of the
         # first chunk rather than after a shim that already captured its verbs.
         lay = ns.get("_moy_layout") if hasattr(ns, "get") else None
-        err = _moycore.load(cart_chunks(ns, src), lay)
+        err = _moycore.load(chunks, lay)
         if err:
             try:
                 end_handles(self._pins)
@@ -717,7 +813,12 @@ class MoycoreRun:
             self._pins = None
             if _moycore is not None and _moycore.use(self._h):
                 _moycore.close()
+                if not _SPARE:
+                    _SPARE.append((self.snap, self.aq, self.pmem_img))
             self._h = 0
+            _p8_give(self)
+            _sheet_drop(getattr(self, "_sheet_hook", None))
+            self._sheet_hook = None
             _put_floor(self._floor)
             self._floor = None
             layer_restore_end(self.ws.run.canvas, self)
@@ -974,15 +1075,20 @@ def wasm_wants_layout(cart, gate=None):
 
 
 def _sha256_file(path):
+    """The hex SHA-256 of the file at `path`, read through one buffer: a
+    module's main.wasm (Doom's is 450 KB) never passes through the heap."""
     import hashlib
     h = hashlib.sha256()
+    buf = bytearray(4096)
+    mv = memoryview(buf)
     with open(path, "rb") as f:
         while True:
-            b = f.read(4096)
-            if not b:
+            n = f.readinto(buf)
+            if not n:
                 break
-            h.update(b)
-    return "".join("%02x" % c for c in h.digest())
+            h.update(buf if n == len(buf) else mv[:n])
+    import binascii
+    return binascii.hexlify(h.digest()).decode()
 
 
 class CartFrame:
@@ -997,8 +1103,8 @@ class CartFrame:
     scratch -- the copy shown again when the cart does not replace the frame.
     Anything that must draw over the frame first `settle`s it into the
     canvas, the same bytes the blit would have written; the binding does the
-    same itself before the cart's next hook. The scratch is taken at the
-    first present and freed when the run closes, once nothing still reads
+    same itself before the cart's next hook. The scratch is taken before
+    the run starts and freed when the run closes, once nothing still reads
     it."""
 
     # What moy_fold copies of the game canvas over a frame: MOY_FOLD_MAX_PATCHES
@@ -1058,7 +1164,7 @@ class CartFrame:
         n = self.nrects
         self.nrects = 0
         if not n or canvas is None:
-            _moycore.frame_settle()
+            self._write()
             return
         buf = canvas._buf
         stride = getattr(canvas, "_stride", canvas.w)
@@ -1074,9 +1180,13 @@ class CartFrame:
                 b = a + 2 * (x1 - x)
                 if b > a:
                     kept.append((a, bytes(buf[a:b])))
-        _moycore.frame_settle()
+        self._write()
         for a, px in kept:
             buf[a:a + len(px)] = px
+
+    def _write(self):
+        """The frame the game canvas lacks written into it."""
+        _moycore.frame_settle()
 
     def patch(self, x, y, w, h):
         """The console is about to paint an opaque rect over the frame on the
@@ -1097,19 +1207,24 @@ class CartFrame:
         """The frame is on its way to the glass; `kept[off:]` is the copy
         the binding writes the canvas from if the cart draws before its next
         blit."""
-        _moycore.frame_presented(kept, off)
+        self._handed(kept, off)
         self.kept_off = off
         self.nrects = 0
 
+    def _handed(self, kept, off):
+        _moycore.frame_presented(kept, off)
+
     def scratch(self, n):
         """At least `n` bytes of DMA-reachable PSRAM for the frame's
-        snapshot, or None when there are none to be had."""
+        snapshot, or None when there are none to be had: made before the
+        run's load (WasmRun), inside the room the run reserved
+        (native/moy_kernel/moy_mem.h, THE RUNS)."""
         s = self._scratch
         if s is not None and len(s) >= n:
             return s
         self._free()
         try:
-            b = _glass.buf(n, _glass.ROLE_SCRATCH)
+            b = _glass.buf(n, _glass.ROLE_SCRATCH, 0)
         except MemoryError:
             return None
         if b.origin == _glass.ORIGIN_HEAP:
@@ -1131,7 +1246,11 @@ class CartFrame:
             fn = getattr(comp, name, None)
             if fn is not None:
                 fn()
-        _moycore.frame_settle()
+        self._write()
+        self._free()
+
+    def drop(self):
+        """The run never started: the scratch nothing has read goes."""
         self._free()
 
     def _free(self):
@@ -1140,6 +1259,66 @@ class CartFrame:
         self._kv = self._kv_s = None
         if b is not None:
             b.release()
+
+
+class SlotFrame(CartFrame):
+    """A native game's frame (runtime/run/elf_run.py's ElfGame) on its way
+    to the glass from its screen (native/moy_kernel/moy_screen_slot.h) as a
+    compiled cart's goes from the cart's memory: its indices through the
+    palette frame's colours or the console's, or its little-endian RGB565.
+    The screen holds the frame the game presented last until the console's
+    next frame call, which runs after the canvas's fence (sync_back), so it
+    is the copy a frame not replaced is shown again from; `settle` writes it
+    into the game canvas in the wire order (the engine's `wire`). It is made,
+    its scratch with it, before the game starts (WasmRun's order), and
+    `attach`ed to the game's screen once there is one."""
+
+    def __init__(self, engine, w, h, ws):
+        CartFrame.__init__(self, w, h)
+        self._e = engine
+        self._pid = 0
+        self._idx = self._565 = None
+        self._ws = ws
+        canvas = ws.run.canvas
+        self._wire = canvas._wire
+        self._swapped = bool(getattr(canvas, "swapped565", False))
+        self.owes = False                # the game canvas lacks the screen's frame
+        self.off = False                 # held aside: the frames go to the canvas
+
+    def attach(self, pid):
+        """Show game `pid`'s screen from here on."""
+        px = self._e.screen(pid)
+        n = self.w * self.h
+        self._pid = pid
+        self._idx = px[:n]
+        self._565 = px[:2 * n]
+
+    def shown(self):
+        """The game's frame call took a new frame."""
+        self.owes = True
+
+    def take(self):
+        if not self.owes or not self._pid:
+            return None
+        k = self._e.lut(self._pid, self.lut, self._wire, self._swapped)
+        if k < 0:
+            return None
+        if k == 4:                       # moy_screen_slot.h's DIRECT
+            self.fmt = 1
+            return self._565
+        self.fmt = 2
+        return self._idx
+
+    def _write(self):
+        if not self.owes or not self._pid:
+            return
+        self.owes = False
+        gc = self._ws.run.canvas
+        self._e.wire(self._pid, gc._buf, getattr(gc, "_stride", gc.w), self._wire,
+                     self._swapped)
+
+    def _handed(self, kept, off):
+        pass
 
 
 class WasmRun(MoycoreRun):
@@ -1200,7 +1379,7 @@ class WasmRun(MoycoreRun):
         self.ns = ns
         self._dt = 0.0
         canvas = ws.run.canvas
-        sheet = getattr(project, "sheet", None) if project is not None else None
+        sheet_pix = _sheet_of(project)
         # the run's own map (`ProjectStore.play_world`); a harness's bare
         # project carries only `tilemap`
         tilemap = (getattr(project, "play_map", None) or getattr(project, "tilemap", None)
@@ -1219,9 +1398,7 @@ class WasmRun(MoycoreRun):
         self._I_QUIT = _moycore.SNAP_QUIT
         self._I_TEXT = _moycore.SNAP_TEXTMODE
         self._I_KEY = _moycore.SNAP_KEY
-        self.snap = array("i", bytearray(4 * _moycore.SNAP_LEN))
-        self.aq = array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * self.AUDIO_MAX)))
-        self.pmem_img = array("i", bytearray(4 * 256))
+        self.snap, self.aq, self.pmem_img = _run_arrays()
         pmem = getattr(ws.run.project, "pmem", None)
         cells = getattr(pmem, "cells", None) if pmem is not None else None
         if cells is not None:
@@ -1236,11 +1413,13 @@ class WasmRun(MoycoreRun):
         self._pins = None
         self._h = _moycore.run_begin(
             canvas._buf, canvas.w, canvas.h, wire,
-            getattr(sheet, "pix", None),
+            sheet_pix,
             getattr(tilemap, "cells", None),
             getattr(tilemap, "w", 0) or 0, getattr(tilemap, "h", 0) or 0,
-            self.snap, self.aq, self.pmem_img, cfg, flags, False, None)
+            self.snap, self.aq, self.pmem_img, cfg, flags, False, None, None)
         self.pmem_saves = _pmem_to(pmem)
+        _sheet_file(project, self._h, sheet_pix)
+        self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
         self.snap[_moycore.SNAP_PLAYERS] = 1
         # The cart's reads and its written files (moy-spec SPEC.md 16.12) are
         # moycore's C over the kernel's volume, inside the board's bus gate
@@ -1268,6 +1447,14 @@ class WasmRun(MoycoreRun):
                                       swapped, unsigned_ok, interp, joined, ring,
                                       app, lay, exts)
 
+        # The frame's scratch is made before the run's load, inside the room
+        # the Player reserved for the run (native/moy_kernel/moy_mem.h, THE
+        # RUNS).
+        sc = getattr(ws, "sys_canvas", None)
+        frame = None
+        if getattr(sc, "presents_frames", False):
+            frame = CartFrame(canvas.w, canvas.h)
+            sc.frame_scratch(frame, canvas.w, canvas.h)
         try:
             put_wasm_media(ns, exts, _moycore.image_put, _moycore.scene_put)
             if has_module:
@@ -1294,10 +1481,14 @@ class WasmRun(MoycoreRun):
                 err = _open(path + "/" + main, None, True)
         except BaseException:
             _moycore.close()
+            if frame is not None:
+                frame.drop()
             raise
         if err:
             try:
                 _moycore.close()
+                if frame is not None:
+                    frame.drop()
             finally:
                 raise RuntimeError(err)
         self._view = None
@@ -1310,12 +1501,10 @@ class WasmRun(MoycoreRun):
         # canvas can show them that way -- blit565's on every such board,
         # blit's where it can also resolve a palette; everywhere else the
         # blit writes the canvas as it always has.
-        self.frame = None
-        sc = getattr(ws, "sys_canvas", None)
+        self.frame = frame
         self._palette = bool(getattr(sc, "presents_palette_frames", True))
-        if getattr(sc, "presents_frames", False):
-            self.frame = CartFrame(canvas.w, canvas.h)
-            ws.run.cart_frame = self.frame
+        if frame is not None:
+            ws.run.cart_frame = frame
             _moycore.take_frames(True, self._palette)
 
     def mute(self, on):
@@ -1413,8 +1602,10 @@ class WasmRuntime:
         return None if shape is None else self.footprint_of(*shape)
 
     def _shape(self, cart):
-        """(pages, module bytes, interpreted) of the cart's load, as
-        `footprint` reads them, or None with nothing to measure."""
+        """(pages, module bytes, shape) of the cart's load, as `footprint`
+        reads them, or None with nothing to measure: the shape is True for
+        the interpreter, False for an AOT module relocated into PSRAM, or the
+        engine's own (moy_wasm.shape: SHAPE_XIP, SHAPE_IN_PLACE)."""
         pages = cart.get("memory")
         path = cart.get("path")
         if not pages or not path:
@@ -1430,8 +1621,14 @@ class WasmRuntime:
         interp = True
         if _moy_wasm.CHIP is not None:
             try:
-                size = _size(aot_path(path, main, _moy_wasm.CHIP, _moy_wasm.FORMAT))
+                module = aot_path(path, main, _moy_wasm.CHIP, _moy_wasm.FORMAT)
+                size = _size(module)
                 interp = False
+                # an XIP module's load holds no text, and none of its file
+                # where the code area holds it (moy_wasm_footprint.h's shapes)
+                shape = getattr(_moy_wasm, "shape", None)
+                if shape is not None:
+                    interp = gate(lambda: shape(module)) if gate is not None else shape(module)
             except OSError:
                 pass
         if size is None:
@@ -1470,8 +1667,10 @@ class WasmRuntime:
         a module file of `module_len` bytes, interpreted or not. What Get
         Carts asks before a download, off the index (#124)."""
         memory = min(int(pages), _MAX_PAGES) * 65536
-        if interp:
+        if interp is True or interp == 1:
             return _moy_wasm.interp_footprint(memory, int(module_len))
+        if interp:
+            return _moy_wasm.footprint(memory, int(module_len), int(interp))
         return _moy_wasm.footprint(memory, int(module_len))
 
     def memory(self, cart=None):
@@ -1485,13 +1684,23 @@ class WasmRuntime:
         m = _moy_wasm.mem()
         return m[3], m[4]
 
+    def install_shape(self):
+        """The shape a module installed now loads in, asked before its
+        download (Get Carts): in place from the code area where sessions run
+        modules from it (moy_wasm.area), which the install writes it into,
+        else False, relocated into PSRAM. A guess the module itself may
+        overrule (an `xip 0` build, an unsigned one): the Player's check at
+        launch reads its file and answers for that."""
+        area = getattr(_moy_wasm, "area", None)
+        return _moy_wasm.SHAPE_IN_PLACE if area is not None and area()[0] else False
+
     def memory_of(self, pages, module_len, interp):
         """`memory` for a load of `footprint_of`'s numbers: the engine's
         answer (moy_wasm.usable), the free PSRAM as the kernel's VM-stop
         verdict counts it -- on a board whose big blocks are pages, what the
         heap's pieces give as whole pages -- and the largest block."""
         memory = min(int(pages), _MAX_PAGES) * 65536
-        return _moy_wasm.usable(memory, int(module_len), bool(interp))
+        return _moy_wasm.usable(memory, int(module_len), int(interp))
 
     RUNNING = -100                       # moy_wasi.h's MOY_WASI_RUNNING
 

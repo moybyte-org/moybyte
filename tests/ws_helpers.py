@@ -252,6 +252,18 @@ def editor_row(ws):
     return [t for t, _g, _r in ws.editor_app.zone_cells(zone)]
 
 
+def open_calc(ws):
+    """Calc, a cart, opened as the desk's icon and the home's Apps tab open
+    it: full screen on a handheld, the run window on the desk. Its crash
+    guard's strikes are cleared first: a workstation built on a test's
+    `tmp_path` keeps its settings beside it, in the session's shared folder,
+    where each abandoned run (never ended, so never healed) left one, and a
+    third would turn Calc off for every later test."""
+    cart = next(c for c in ws.carts.all if c["title"] == "Calc")
+    ws.app_guard.forgive(ws.spine.app_cart_id(cart))
+    ws.open(cart)
+
+
 def open_cart(ws, title, plan="solo"):
     """Open a seeded cart by TITLE. Games, the kid's carts and apps live in
     the home's tabs; a WALLPAPER leaves them (spec shell_ux_v1.md) but stays

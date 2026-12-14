@@ -250,7 +250,7 @@ int hl_open(host_lua *r, const struct moy_app_run *app, char *err, int errlen)
     if (!r->p8mem) r->p8mem = (uint8_t *)malloc(MOY_P8_MEM);
     if (!r->p8rom) r->p8rom = (uint8_t *)malloc(MOY_P8_ROM);
     moycore_lua_p8_memory(r->p8mem && r->p8rom ? r->p8mem : NULL, r->p8rom);
-    return moycore_lua_open(app, err, errlen > 0 ? (size_t)errlen : 0) != 0;
+    return moycore_lua_open(app, NULL, 0, err, errlen > 0 ? (size_t)errlen : 0) != 0;
 }
 
 /* The sheet, flags and map: moycore_run.h's, which says why each is checked
@@ -352,6 +352,18 @@ void hl_register(host_lua *r, const char *name, int idx)
 int hl_image_put(host_lua *r, const char *name, const char *text, int n)
 { return !LIVE(r) || n < 0 || moycore_lua_image_put(name, text, (size_t)n) != 0; }
 
+/* A packed paint image: its text the `n` bytes at `at` of images.moypak in
+ * the cart folder `dir` (moycore_lua_image_put_at). */
+int hl_image_put_at(host_lua *r, const char *name, const char *dir, long at, long n)
+{
+    return !LIVE(r) || at < 0 || n < 0
+           || moycore_lua_image_put_at(name, dir, (uint32_t)at, (size_t)n) != 0;
+}
+
+/* The bytes the run's decoded images hold (moycore_lua_image_held). */
+long hl_image_held(host_lua *r)
+{ return LIVE(r) ? (long)moycore_lua_image_held() : -1; }
+
 int hl_scene_put(host_lua *r, const char *name, const char *text, int n)
 { return !LIVE(r) || n < 0 || moycore_lua_scene_put(name, text, (size_t)n) != 0; }
 
@@ -420,14 +432,23 @@ int hl_call(host_lua *r, const char *fn, const char *json, int len, char *err, i
 }
 
 /* The cart's chunks in order, then _layout with `layout`'s (w, h, fs) where it
- * is not NULL, then _init (modmoycore.c's load). */
+ * is not NULL, then _init (modmoycore.c's load). Where `dirs[i]` is not NULL,
+ * `srcs[i]` is a script's file in that folder, read as it parses
+ * (moycore_lua_exec_file), modmoycore.c's (folder, file) src. */
 int hl_load(host_lua *r, const char **srcs, const int *lens, const char **names,
-            int n, const int32_t *layout, char *err, int errlen)
+            const char **dirs, int n, const int32_t *layout, char *err, int errlen)
 {
     if (!LIVE(r) || !RUN.L) return hl_exec(r, "", 0, "", err, errlen);
     moycore_lua_load_begin();
-    for (int i = 0; i < n; i++)
-        if (hl_exec(r, srcs[i], lens[i], names[i], err, errlen)) return 1;
+    for (int i = 0; i < n; i++) {
+        if (dirs[i] != NULL) {
+            if (moycore_lua_exec_file(dirs[i], srcs[i], names[i], err,
+                                      errlen > 0 ? (size_t)errlen : 0) != 0)
+                return 1;
+        } else if (hl_exec(r, srcs[i], lens[i], names[i], err, errlen)) {
+            return 1;
+        }
+    }
     return moycore_lua_load_finish(layout, err, errlen > 0 ? (size_t)errlen : 0) != 0;
 }
 
@@ -557,7 +578,7 @@ uint32_t hl_handle(host_lua *r)
  * Python's. */
 void hl_play_rows(int wasm) { moy_play_rows(true, wasm != 0, true); }
 
-/* `flags`: bit 0 paced, then moy_play.h's MOY_PLAY_HOME and _UNSIGNED. */
+/* `flags`: bit 0 paced, then moy_play.h's MOY_PLAY_HOME, _UNSIGNED, _WASM and _ELF. */
 int hl_play_launch(const char *cart, int flags, uint32_t *run)
 { return moy_play_launch(cart, NULL, (uint32_t)flags, run); }
 

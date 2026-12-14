@@ -30,8 +30,11 @@ from widgets import rect_in as _in   # one hit-test
 # The strip's words and keys: the star's, the verbs' letters, the strips'
 # keys a modal or the bar names, the strip's lead.
 _UNFAVOURITE = "Remove favourite"   # the star's words on a card that wears it
-_VERB_KEY = {"c": "change", "/": "search", "n": "new", "y": "copy", "x": "delete",
-             "p": "window"}
+_VERB_KEY = {"c": "change", "/": "search", "n": "new", "p": "window", "m": "options",
+             "\x04": "copy", "\x7f": "delete"}
+# The verbs a keyboard without Del or Ctrl (the T-Deck's) reaches in the
+# card's menu, M (`options`), not on the strip.
+_MENU_VERBS = ("copy", "delete")
 _FAVOURITE_KEY = "f"     # the selected card's star, on every tab that draws one
 # The inputs (ui_draw.INPUTS) that type those letters: a gamepad has no C.
 _LETTER_INPUTS = ("keys", "tdeck")
@@ -86,7 +89,12 @@ class HomeHints:
         desk = tuple(self._desk_verbs())
         if desk and "new" in zone and "new" not in desk:
             desk = ("new",) + desk           # Make's N, off the card's buttons
+        tdeck = _ui_draw.hint_kind() == "tdeck"
+        menu = False
         for v in (desk + tuple(v for v in zone if v == "search")) if desk else zone:
+            if tdeck and v in _MENU_VERBS:
+                menu = True
+                continue
             k, words = _VERB_HINT[v]
             if on is not None and (v == on or k == "confirm"):
                 if v != on:
@@ -95,6 +103,9 @@ class HomeHints:
             items.append(k)
             items.append(words)
             verbs.append(v)
+        if menu:
+            items.extend(_VERB_HINT["options"])
+            verbs.append("options")
         it = self.favourable()
         if it is not None:
             # the star last, the first to go where the strip runs short (`_hint_rows`)
@@ -354,10 +365,15 @@ class HomeHints:
 
     def _hint_keys(self, i):
         """The hint strip's keys, typed (an edge: a held key acts once):
-        C, /, N, Y, X and P the verbs it names, Q and E the tabs, F the
-        selected card's favourite star."""
+        C, /, N, P, Del and Ctrl+D the verbs it names, M the card's menu,
+        Q and E the tabs, as a pad's shoulders L and R are, F the selected
+        card's favourite star."""
+        i = self.ws.input
+        if i.pressed("l") or i.pressed("r"):
+            self.ws.home.step_home_tab(-1 if i.pressed("l") else 1, self.grid)
+            return True
         k = self.ws.input.typed
-        if not (32 < k < 127):
+        if not (32 < k <= 127 or k == 0x04):
             return False
         ch = chr(k).lower()
         if ch in ("q", "e"):
@@ -366,8 +382,11 @@ class HomeHints:
         if ch == _FAVOURITE_KEY:
             return self.toggle_favourite()
         v = _VERB_KEY.get(ch)
-        if v is None or not (v in self.zone_verbs() or v in self.card_verbs()
-                             or (v == "window" and v in self._desk_verbs())):
+        if v == "options":
+            if not self.card_verbs():
+                return False
+        elif v is None or not (v in self.zone_verbs() or v in self.card_verbs()
+                               or (v == "window" and v in self._desk_verbs())):
             return False
         self._do_verb(v)
         return True

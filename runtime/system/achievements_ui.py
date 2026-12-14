@@ -1,21 +1,16 @@
 # Map (grep -n a name to jump there):
-#   AchievementsUI              the three Easter eggs: their trigger state and steps
 #   fill                        the badges as the page shows them, from notify.groups()
 #   achievements_page           the page: the count, the badges by game, a badge's popover
 #   AchievementsPage            the page as Settings hosts it
-"""Achievements on the console (#21, docs/history/look_2026-10.md step 32): the
-hidden Easter eggs, Settings' Achievements page, a `uitree` build, and the
-unlock banner's burst.
+"""Achievements on the console (#21, docs/history/look_2026-10.md step 32):
+Settings' Achievements page, a `uitree` build, loaded when the page is first
+opened. The hidden Easter eggs and the unlock banner's burst are the
+process's end (achievements.py: `Eggs`, `BURST_MS`), which the desk holds.
 
 The badges are the achievements process's (runtime/system/achievements.py,
 docs/app_api_v1.md section 9): the console's own and every game's.
-This module draws, and keeps the eggs; both reach the badges through their
-AppContext's `notify` role.
+The page reaches the badges through its AppContext's `notify` role.
 
-* The eggs: the Konami code on the home, seven taps on the bar's clock and
-  five on Settings' title, each awarding the console's hidden badge through
-  `notify.award`. A first find shows the unlock banner ("You found a
-  secret!", with confetti); a second shows nothing.
 * The page is a page of Settings (`SettingsLayer`, Settings' way back): the
   count, then the badges as cards under a caption a game (`notify.groups`:
   the console's own first, then each game that declares a badge, then each
@@ -26,7 +21,7 @@ AppContext's `notify` role.
   its card's top: the day it was found, or its goal's bar. The desk's foot names the focused badge.
 * The banner is a page of `banner_ui.banner` (a toast with its sub line),
   painted by the console (`console_notices.Notices._draw_toast`) with the
-  head the process posted and the confetti's burst named here.
+  head the process posted and the confetti's burst (`achievements.BURST_MS`).
 """
 
 import uitree as ui
@@ -41,7 +36,6 @@ COUNT_LINE = ("{none?None found yet:}{every?All {total} found!:}"
 SECRET = "Secret"
 SECRET_HOW = "Keep exploring"
 NOT_FOUND = "Not found yet"
-BURST_MS = 420                 # the badge banner's entrance: its shine across, a secret's confetti out
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August",
            "September", "October", "November", "December")
 
@@ -61,63 +55,6 @@ def day_line(day, today=0):
 def goal_line(value, goal):
     """A goal under way, as its card and its popover say it."""
     return "%d of %d" % (min(value, goal), goal)
-
-
-class AchievementsUI:
-    """The three hidden Easter eggs: their trigger state and their steps.
-    Each awards its hidden badge (`notify.award`), whose first find is the
-    unlock banner; the Konami code's badge, and every secret's, bursts
-    confetti from it."""
-
-    _KONAMI = ("up", "up", "down", "down", "left", "right", "left", "right", "b", "a")
-    _CLOCK_TAP_GOAL = 7
-    _SECRET_TAP_GOAL = 5
-
-    NEEDS = ("notify",)
-
-    def __init__(self, ctx):
-        self._notify = ctx.notify
-        self._konami_pos = 0          # how far into the Konami sequence we are (home)
-        self._clock_taps = 0          # clock taps on the bar (Time Traveler)
-        self._secret_taps = 0         # Settings-title taps (Secret Finder's door)
-
-    def konami_watch(self, i):
-        """The Konami Easter egg (#21) watches every button press on the
-        home, the bar's over it included, for the secret sequence: a passive
-        observer, so the nav still runs."""
-        for b in self._KONAMI:
-            if i.pressed(b):
-                self._konami_step(b)
-                return
-
-    def _konami_step(self, name):
-        """Advance the home's Konami sequence on a button press; the full code in
-        order awards "Secret Coder". A wrong key restarts (but still counts if it's
-        the sequence's first key, so a fresh start works)."""
-        seq = self._KONAMI
-        if name == seq[self._konami_pos]:
-            self._konami_pos += 1
-        else:
-            self._konami_pos = 1 if name == seq[0] else 0
-        if self._konami_pos >= len(seq):
-            self._konami_pos = 0
-            self._notify.award("konami")
-
-    def _tap_clock(self):
-        """Count a clock tap; the _CLOCK_TAP_GOAL'th in a row awards "Time
-        Traveler". Any other bar tap resets the run."""
-        self._clock_taps += 1
-        if self._clock_taps >= self._CLOCK_TAP_GOAL:
-            self._clock_taps = 0
-            self._notify.award("clock_tinker")
-
-    def _tap_secret_door(self):
-        """Count a Settings-title tap (the hidden door); the _SECRET_TAP_GOAL'th
-        knocks it open -> "Secret Finder"."""
-        self._secret_taps += 1
-        if self._secret_taps >= self._SECRET_TAP_GOAL:
-            self._secret_taps = 0
-            self._notify.award("secret_door")
 
 
 s = ui.state(badges=ui.model(key="id", id="", title="", sub="", how="", state="", icon="",

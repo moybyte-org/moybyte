@@ -382,25 +382,36 @@ _PS_LARGEST = ("max(r[2] for r in __import__('esp32').idf_heap_info(__import__('
                " if r[0] > (4 << 20))")
 
 _CUT_AND_ASK = """
-import moy_alloc, moy_pages
+import moy_alloc, moy_pages, uctypes
 fill = []
 out = None
 ink = b'\\xa5' * 4096
 zero = bytes(4096)
+cap = sum(r[0] for r in __import__('esp32').idf_heap_info(
+    __import__('esp32').HEAP_DATA) if r[0] > (4 << 20)) // (64 * 1024)
 try:
-    while %(lg)s >= 480 * 1024 and len(fill) < 200:
-        fill.append(moy_alloc.alloc(400 * 1024))
-    big = len(fill)
-    while %(lg)s >= 128 * 1024 and len(fill) < big + 400:
+    while %(lg)s >= 128 * 1024 and len(fill) < cap:
         fill.append(moy_alloc.alloc(64 * 1024))
-    for v in fill[:big:2]:
+    fill.sort(key=uctypes.addressof)
+    runs = [[fill[0]]]
+    for v in fill[1:]:
+        if uctypes.addressof(v) - uctypes.addressof(runs[-1][-1]) < 65 * 1024:
+            runs[-1].append(v)
+        else:
+            runs.append([v])
+    kept, holes = [], []
+    for r in runs:
+        for i, v in enumerate(r):
+            (holes if i %% 10 and i < len(r) - 1 else kept).append(v)
+    fill, kept, runs = kept, None, None
+    for v in holes:
         for i in range(0, len(v) - 4095, 4096):
             v[i:i + 4096] = ink
         moy_alloc.free(v)
-    fill = fill[1:big:2] + fill[big:]
+    nholes, holes = len(holes), None
     lg = %(lg)s
     st = (moy_pages.stats(), [r for r in __import__('esp32').idf_heap_info(
-        __import__('esp32').HEAP_DATA) if r[0] > (4 << 20)])
+        __import__('esp32').HEAP_DATA) if r[0] > (4 << 20)], nholes)
     used = st[0][1]
     try:
         v = moy_alloc.alloc(600 * 1024)
@@ -419,12 +430,19 @@ ws._pg_cut = out
 
 
 def a_big_buffer_the_heap_cannot_give_whole_is_pages(board):
-    """moy_alloc.alloc (moybuf's payloads: Paint's drawing, 614,400 B) takes
+    """moy_alloc.alloc (a caps-named buffer, as big as Paint's 614,400 B drawing) takes
     PSRAM pages where the heap has no block that size
-    (native/moy_alloc/modmoy_alloc.c). PSRAM is filled with 400 KB buffers,
-    its rest with 64 KB ones, and every other 400 KB buffer is inked and
-    freed: holes no free neighbour can join, so the heap's largest block is
-    under the 600 KB asked while it holds megabytes of whole pages. The
+    (native/moy_alloc/modmoy_alloc.c). PSRAM is filled with 64 KB buffers,
+    up to as many as its size holds (a fixed count a P4's 32 MB outgrows
+    leaves it a block of megabytes), and in each run of them side by side
+    all but every tenth and the run's last are inked and freed: holes of at
+    most 576 KB the kept ones pin apart, so the heap's largest block is under
+    the 600 KB asked while its holes hold the pages. A run shorter than
+    eleven gives its middle too, which is where the pages are when PSRAM
+    is cut into short runs (a long suite, the task stacks and decoders it
+    keeps there). Small holes in many, not big ones in a few, so the cut gives
+    pages where a long suite has left PSRAM short (800 KB a hole cost the
+    400 KB halves the cut once took, and two of those cannot give 600 KB). The
     buffer comes out of the page window, zeroed over the ink, and its pages
     go back with it. The cut, the buffer and the fill's free are one exec, so
     no frame allocates between them."""

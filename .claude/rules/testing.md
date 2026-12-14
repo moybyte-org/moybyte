@@ -23,6 +23,13 @@ paths:
   the access with where the memory was freed, serially and every time, instead
   of corrupting the heap for a later test to die on. Preflight does not run it.
 
+- **One module object per runtime name.** `runtime.<folder>.<name>` resolves
+  to `runtime.<name>` (`FlatFinder`, `runtime/__init__.py`): a second copy of
+  `glass_binding` once took the glass's one drop callback, and a dropped cache
+  was drawn into after it was freed (4c5d47be2). A test that pops or swaps a
+  module in `sys.modules` puts it back; conftest's `_canvas_module_kept` fails
+  one that leaves `device_canvas` on another module (31e61c9ae).
+
 - **The hosted console's browser suites have one net, and their skips have TEETH.**
   The `tests/test_web_*_e2e.py` suites (sync, persist, p8, update, store, wasm) are
   the only checks that drive the wasm head in real headless Chrome; all are

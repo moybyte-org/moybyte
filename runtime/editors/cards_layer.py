@@ -476,13 +476,6 @@ class CardsLayer(Layer):
         """A dialog closes, else Files goes back to the cards."""
         return bool(self._opened and self.page.back())
 
-    def cancel(self):
-        """Mic in a dialog: it closes, as its Cancel does."""
-        if self._opened and self.s.asking != "none":
-            self.run("cancel")
-            return True
-        return Layer.cancel(self)
-
     # -- the checks ------------------------------------------------------------------
 
     def _validate_field(self, f):

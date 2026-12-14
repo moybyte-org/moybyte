@@ -93,6 +93,15 @@ size_t moy_web_live_kinds(char *out, size_t cap);
 // the page, and a pass's pushes (the stand-ins open, or -1 when the socket
 // failed). Its counts: messages up, down, and dropped (too long for a frame).
 void moy_live_svc_serve(const char *app, int on);
+// Whether app `app` (`n` bytes) is served now.
+int moy_live_svc_serves(const char *app, size_t n);
+// The board's word on its RAM (the service host's, device/zero_svc.py's THE
+// REPORT): `n` bytes of text with no ';', MOY_LIVE_REPORT at most, said to
+// the page in 'H' when it changes.
+#define MOY_LIVE_REPORT 192u
+void moy_live_svc_report(const char *text, size_t n);
+// ...the report as it stands ("" none).
+const char *moy_live_svc_said(void);
 void moy_live_svc_start(void);
 void moy_live_svc_end(void);
 int moy_live_svc_message(const uint8_t *p, size_t n);

@@ -52,11 +52,12 @@ class _Map:
 
 
 def run_begin(fb, w, h, wire, sheet_pix, map_cells, map_w, map_h, snap, aq,
-              pmem_img, cfg, flags, vm, app=None):
+              pmem_img, cfg, flags, vm, app=None, rom=None):
     """The console over the caller's buffers and the VM opened on it, as the
     boards' run_begin, in a row of its own beside the runs open: its handle,
     which `use` makes current again. `cfg` is lua_ext.cfg_blob's bytes,
-    `app` the app's run (moy_app's `run()`) or None."""
+    `app` the app's run (moy_app's `run()`) or None; `rom`, the installed
+    chunks' offsets a board's state holds the images of, has none here."""
     if not vm:
         raise RuntimeError("moycore: a compiled cart runs on wasm_host here")
     r = _lb.HostLuaRun(fb, w, h, sheet_pix,
@@ -135,13 +136,13 @@ def svc_stop(h):
 
 
 def svc_info(h):
-    """(state, exit, heap, cpu_us, strikes, why, wakes, mail), or None for a
-    stale handle."""
+    """(state, exit, heap, cpu_us, strikes, why, wakes, mail, need), or None
+    for a stale handle."""
     i = _lb.SvcInfo()
     if _lb.play_lib().moycore_svc_info(h, _lb.ctypes.byref(i)):
         return None
     return (i.state, i.exit, i.heap, i.cpu_us, i.strikes, i.why.decode("utf-8", "replace"),
-            i.wakes, i.mail)
+            i.wakes, i.mail, i.need)
 
 
 def svc_reap(h):
@@ -166,6 +167,16 @@ def svc_budget():
     held = _lb.ctypes.c_uint32()
     budget = _lb.play_lib().moycore_svc_budget(_lb.ctypes.byref(held))
     return (budget or None), held.value
+
+
+def svc_room():
+    """THE FLOOR as the board has it, (internal free, floor, a service's
+    COST, FIRST), or None where it sets none: moycore_svc.h's (the host
+    sets none)."""
+    v = [_lb.ctypes.c_uint32() for _ in range(4)]
+    if not _lb.play_lib().moycore_svc_room(*(_lb.ctypes.byref(x) for x in v)):
+        return None
+    return tuple(x.value for x in v)
 
 
 def register(name, fn):

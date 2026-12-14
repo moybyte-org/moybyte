@@ -8,7 +8,8 @@
 // constructors run once (esp_elf_request), and the process is moy_os's. On a
 // P4 the module runs in U-mode (moy_umode.h): the loader's one segment is the
 // block, 128-aligned after the gate this file writes, and its constructors run
-// on its first thread.
+// on its first thread. A P4 module built to run in place (moy_xip.h) is not
+// relocated: IN PLACE below.
 //
 //   moy_elf.CHIP, ROWS, VERSION
 //   moy_elf.command(path, argv, roots, pid, id, bg_pid, budget_ms[, flags]) -> (status, err)
@@ -27,8 +28,13 @@
 //   moy_elf.info(pid) -> (threads, handles, wakes, events, mapped, cpu_us) or None
 //   moy_elf.stats() -> (started, swept, killed, leaked)
 //   moy_elf.mem() -> (internal free, internal largest, psram free, psram largest)
-//   moy_elf.load() -> (read_us, check_us, reloc_us, internal free before, after):
-//       the last load's cost, which the calling task waits out
+//   moy_elf.load() -> (read_us, check_us, reloc_us, internal free before, after,
+//       where, held): the last load's cost, which the calling task waits out,
+//       where its text runs (0 relocated, 1 in place from its file's copy, 2
+//       in place from the code area) and the RAM its run holds
+//   moy_elf.area([on]) -> (on, in place, from a file, relocated): whether an
+//       in-place module runs from the code area, and each way's loads since
+//       the boot; None on an S3
 //   moy_elf.faults() -> [(pid, name, cause, pc, addr)], the newest first: the
 //       U-mode modules killed where they stood (moy_os_faults); [] on an S3
 //   moy_elf.umode() -> (pmpcfg0..3) on this core, or None where modules do not
@@ -61,13 +67,17 @@
 #include "moy_net.h"
 #include "moy_ota.h"
 #include "moy_os.h"
+#include "moy_screen_slot.h"
 #include "moy_log.h"
 #include "moy_loop.h"
 #include "moy_sh.h"
 #ifdef MOY_OS_UMODE
 #include "esp_cache.h"
+#include "esp_rom_crc.h"
 #include "riscv/csr.h"
+#include "moy_code.h"
 #include "moy_umode.h"
+#include "moy_xip.h"
 #endif
 
 #define PSRAM_CAPS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
@@ -83,20 +93,22 @@
 #define CHIP "esp32p4"
 #define CHIP_QSTR MP_QSTR_esp32p4
 #define MACHINE MOY_ELF_EM_RISCV
-#elif CONFIG_IDF_TARGET_ESP32C3
-#define CHIP "esp32c3"
-#define CHIP_QSTR MP_QSTR_esp32c3
-#define MACHINE MOY_ELF_EM_RISCV
 #else
-#error "moy_elf: a chip the SDK does not build for"
+#error "moy_elf: a chip the SDK does not build for (a C3 takes its in-place part, moy_xip.h)"
 #endif
 
 // The last load's cost: the file's read, its signature, verdict and sha256
-// (moy_elf_maps.h), its relocation (the loader's cache flush included), all on the calling task;
-// and the internal SRAM free before it and once the module is loaded.
+// (moy_elf_maps.h), its relocation (the loader's cache flush included) or
+// its start in place, all on the calling task; the internal SRAM free
+// before it and once the module is loaded; where its text runs (LOAD_*) and
+// the RAM the run holds for it while it runs (the loader's segment and
+// gate, or the block and the file's copy).
+enum { LOAD_RELOCATED = 0, LOAD_FROM_FILE = 1, LOAD_IN_PLACE = 2 };
 static struct {
     int64_t read_us, check_us, reloc_us;
     size_t int_before, int_loaded;
+    int where;
+    size_t held;
 } g_load;
 
 // A module imports nothing, so every name is unknown.
@@ -104,20 +116,6 @@ static uintptr_t resolve_none(const char *name) {
     (void)name;
     return 0;
 }
-
-#if CONFIG_IDF_TARGET_ESP32C3
-// The C3's segment is executable internal SRAM: the heap answers MALLOC_CAP_EXEC
-// with the block's instruction-bus address, through which the loader writes
-// it and the module reads its data, and heap_caps_free takes that address back.
-void *__real_esp_elf_malloc(uint32_t n, bool exec);
-
-void *__wrap_esp_elf_malloc(uint32_t n, bool exec) {
-    if (!exec) {
-        return __real_esp_elf_malloc(n, exec);
-    }
-    return heap_caps_malloc(n, MALLOC_CAP_EXEC);
-}
-#endif
 
 #ifdef MOY_OS_UMODE
 // The loader's executable allocation (a P4 has one: the segment) is a module's
@@ -230,6 +228,235 @@ static int u_module(esp_elf_t *elf, uint32_t text_end, uint32_t data_at, moy_os_
 }
 #endif
 
+#ifdef MOY_OS_UMODE
+// IN PLACE (moy_xip.h; README.md, "In place on the P4s"). A module that
+// carries an in-place table runs with its text and rodata where they lie,
+// nothing relocated: in its extent of the code area when its signature
+// admits it there (moy_code_admit_elf), written at its first run and found
+// by the runs after, else in its file's copy in PSRAM (no area, no room, no
+// signature, area(False)). Its block is the gate RX, then [GOT | data | bss]
+// RW, which its code reaches through s11 (moy_u_run sets it on every way in).
+static bool g_area_off;
+static uint32_t g_in_place, g_from_file, g_relocated;
+
+typedef struct {
+    uint8_t *block;                 // the gate, then the RW part
+    uint8_t *file;                  // the file's copy the text runs from; NULL in place
+    const uint8_t *extent;          // the extent moy_code_elf answered, whose use the run holds
+} xip_run_t;
+
+bool moy_code_admit_elf(const uint8_t *p, size_t n) {
+    moy_xip_t x;
+    char err[ERR_MAX];
+    return moy_xip_admit(p, n, CHIP, MACHINE, &x, err, sizeof err) == NULL;
+}
+
+static void scrub_free(void *p) {
+    if (p != NULL) {
+        memset(p, 0, heap_caps_get_allocated_size(p));
+        heap_caps_free(p);
+    }
+}
+
+// The run let go, the one way out of every start that took its run: its
+// block scrubbed and freed, the file's copy freed, and its use of the extent
+// given back (moy_code_done), so an install's eviction may take it.
+static void xip_unload(void *loaded) {
+    xip_run_t *r = loaded;
+    moy_elf_maps_drop(r);
+    scrub_free(r->block);
+    heap_caps_free(r->file);
+    if (r->extent != NULL) {
+        moy_code_done(r->extent);
+    }
+    heap_caps_free(r);
+}
+
+// A module's text written into PSRAM by the CPU: written back, the
+// instruction caches' lines over it dropped, and this core's fetches fenced.
+static int text_sync(const uint8_t *p, size_t n) {
+    if (esp_cache_msync((void *)p, n, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED)
+        != ESP_OK
+        || esp_cache_msync((void *)p, n, ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_TYPE_INST)
+        != ESP_OK) {
+        return -1;
+    }
+    __asm__ volatile ("fence.i" ::: "memory");
+    return 0;
+}
+
+// The module whose bytes (read through `x`) execute at `exec` started into
+// *m: its block taken and filled, its gate written, its entry and
+// constructors checked inside its text. 0, or -1 with the reason.
+static int xip_module(const moy_xip_t *x, uintptr_t exec, xip_run_t *r, moy_os_module_t *m,
+                      char *err, size_t errlen) {
+    size_t got;
+    size_t rw = MOY_U_UP(moy_xip_block(x, &got));
+    uint8_t *b = heap_caps_aligned_alloc(MOY_U_ALIGN, GATE + rw, PSRAM_CAPS);
+    if (b == NULL) {
+        snprintf(err, errlen, "out of memory: no PSRAM for the module's data");
+        return -1;
+    }
+    memset(b, 0, GATE + rw);
+    r->block = b;
+    // a P4 reads its flash and PSRAM at the address it executes them
+    uint32_t s11 = (uint32_t)moy_xip_fill(x, b + GATE, exec, exec);
+    moy_u_gate((uint32_t)b, MOY_OS_VERSION, MOY_OS_ROWS, &m->uret);
+    m->ulo = (uint32_t)b;
+    m->urx = (uint32_t)b + GATE;
+    m->uhi = (uint32_t)b + GATE + rw;
+    m->utlo = MOY_U_DOWN(exec);
+    m->uthi = MOY_U_UP(exec + x->rx_size);
+    m->us11 = s11;
+    m->uvbase = (uint32_t)exec;
+    m->utable = (uint32_t)b;
+    uint32_t lo = (uint32_t)exec + x->text_lo, hi = (uint32_t)exec + x->text_hi;
+    uint32_t entry = (uint32_t)exec + x->entry;
+    if (entry < lo || entry >= hi) {
+        snprintf(err, errlen, "refused: its entry is not in its text");
+        return -1;
+    }
+    uint32_t ni;
+    const uint32_t *init = moy_xip_inits(x, s11, &ni);
+    for (uint32_t i = 0; i < ni; i++) {
+        if (init[i] == 0 || init[i] == UINT32_MAX) {
+            continue;
+        }
+        if (init[i] < lo || init[i] >= hi || m->uinits == MOY_OS_INITS) {
+            snprintf(err, errlen, "refused: a constructor outside its text, or too many");
+            return -1;
+        }
+        m->uinit[m->uinits++] = init[i];
+    }
+    m->entry = (moy_elf_entry_fn)(uintptr_t)entry;
+    m->loaded = r;
+    m->unload = xip_unload;
+    return 0;
+}
+
+// The run's module started from the bytes `x` was read from, executing at
+// `exec`, and its place recorded for a core dump: 0, or -1 with the reason
+// (the run then let go).
+static int xip_start(xip_run_t *r, const moy_xip_t *x, uintptr_t exec, uint32_t pid,
+                     const uint8_t sha[32], moy_os_module_t *m, char *err, size_t errlen) {
+    if (xip_module(x, exec, r, m, err, errlen) != 0) {
+        xip_unload(r);
+        return -1;
+    }
+    moy_elf_maps_add(r, pid, 0, (uint32_t)exec, x->rx_size, sha);
+    return 0;
+}
+
+// The area's identity for the module file at `path` (`buf`, `size` bytes):
+// its folder and name, and the crc32 of its bytes. False where no module runs
+// from the area (area(False), a path with no folder).
+static bool xip_key(mp_obj_t path, const uint8_t *buf, size_t size, char *key, size_t *key_n,
+                    uint32_t *sig) {
+    if (g_area_off || !moy_code_key_of(mp_obj_str_get_str(path), key, key_n)) {
+        return false;
+    }
+    *sig = esp_rom_crc32_le(0, buf, size);
+    return true;
+}
+
+// THE WARM WAY: the module file at `path` (`buf`, `size` bytes) found in the
+// area, admitted where it lies (the image's keys may have changed since it
+// was written) and started there, buf freed: 0, or -1 with the reason. 1
+// when the area holds no such extent, or none that admits: the cold way
+// (xip_load) then takes the file.
+static int xip_found(mp_obj_t path, uint8_t *buf, size_t size, uint32_t pid, moy_os_module_t *m,
+                     char *err, size_t errlen) {
+    char key[MOY_CODE_KEY_MAX];
+    size_t key_n;
+    uint32_t sig;
+    const uint8_t *q;
+    size_t qn;
+    uintptr_t exec;
+    moy_xip_t x;
+    char why[ERR_MAX];
+    if (moy_xip_parse(buf, size, &x, why, sizeof why) == MOY_XIP_NONE
+        || !xip_key(path, buf, size, key, &key_n, &sig)) {
+        return 1;
+    }
+    int32_t at = moy_code_place(MOY_CODE_KIND_ELF, key, key_n, sig, (uint32_t)size, NULL);
+    xip_run_t *r = moy_kalloc(sizeof *r, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    if (r == NULL) {
+        heap_caps_free(buf);
+        snprintf(err, errlen, "out of memory");
+        return -1;
+    }
+    int64_t t0 = moy_now_us();
+    if (at > 0 && moy_code_elf((uint32_t)at, &q, &qn, &exec)) {
+        r->extent = q;
+    }
+    if (r->extent == NULL || moy_xip_admit(q, qn, CHIP, MACHINE, &x, err, errlen) != NULL) {
+        xip_unload(r);
+        return 1;
+    }
+    int64_t t1 = moy_now_us();
+    heap_caps_free(buf);
+    uint8_t sha[32];
+    moy_net_sha256(q, x.n, sha);
+    g_in_place++;
+    g_load.where = LOAD_IN_PLACE;
+    g_load.check_us = t1 - t0;
+    return xip_start(r, &x, exec, pid, sha, m, err, errlen);
+}
+
+// THE COLD WAY: the module file at `path` (`buf`: its `size` bytes,
+// 128-aligned in PSRAM, `len` of them without its signature's trailer),
+// admitted and checked, with its in-place table `x`, started in place into
+// *m: from its extent of the area, written there now (the writer admits it
+// where it lands), where its signature admits it there (buf then freed),
+// else from buf, which the run keeps. 0, or -1 with the reason; buf is the
+// run's or freed either way.
+static int xip_load(mp_obj_t path, uint8_t *buf, size_t size, size_t len, moy_xip_t *x,
+                    uint32_t pid, const uint8_t sha[32], moy_os_module_t *m, char *err,
+                    size_t errlen) {
+    xip_run_t *r = moy_kalloc(sizeof *r, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    if (r == NULL) {
+        heap_caps_free(buf);
+        snprintf(err, errlen, "out of memory");
+        return -1;
+    }
+    uintptr_t exec = 0;
+    char key[MOY_CODE_KEY_MAX], why[ERR_MAX];
+    size_t key_n;
+    uint32_t sig;
+    if (len < size && xip_key(path, buf, size, key, &key_n, &sig)) {
+        moy_code_part_t part = { buf, size, NULL };
+        int32_t at = moy_code_place(MOY_CODE_KIND_ELF, key, key_n, sig, (uint32_t)size, &part);
+        const uint8_t *q;
+        size_t qn;
+        if (at > 0 && moy_code_elf((uint32_t)at, &q, &qn, &exec)) {
+            r->extent = q;              // held while the run lasts, run from or not
+        }
+        if (r->extent == NULL || moy_xip_parse(q, len, x, why, sizeof why) != 0) {
+            exec = 0;
+        }
+    }
+    if (exec != 0) {
+        heap_caps_free(buf);
+        g_in_place++;
+        g_load.where = LOAD_IN_PLACE;
+    } else {
+        // from the file's copy: its table read where the copy lies
+        if (moy_xip_parse(buf, len, x, why, sizeof why) != 0
+            || text_sync(buf, MOY_U_UP(x->rx_size)) != 0) {
+            heap_caps_free(buf);
+            xip_unload(r);
+            snprintf(err, errlen, "refused: its in-place table");
+            return -1;
+        }
+        r->file = buf;
+        exec = (uintptr_t)buf;
+        g_from_file++;
+        g_load.where = LOAD_FROM_FILE;
+    }
+    return xip_start(r, x, exec, pid, sha, m, err, errlen);
+}
+#endif
+
 _Static_assert(MOY_ELF_MAPS_SLOTS >= MOY_OS_PROCS, "a slot for every process's module");
 
 // The module's code where moy_elf_maps.h says: the segment on a P4, every
@@ -259,13 +486,15 @@ static void unload(void *loaded) {
     esp_elf_t *elf = loaded;
     moy_elf_maps_drop(elf);
     esp_elf_deinit(elf);
-    heap_caps_free(elf);
+    moy_kfree(elf);
 }
 
 // The file at `path` read, admitted (`flags`' MOY_OS_UNSIGNED: the cart's
 // consent), checked and relocated into *m for process `pid`, and its place
 // recorded for a core dump (moy_elf_maps.h): 0, or -1 with the reason in err.
-// Raises only when the file cannot be read.
+// Raises only when the file cannot be read. The file's copy and the loader
+// go back through moy_kfree, which takes them off the PSRAM ledger where
+// moy_kalloc booked them.
 static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m, char *err,
                 size_t errlen) {
     memset(m, 0, sizeof *m);
@@ -277,6 +506,7 @@ static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m,
     }
 #endif
     g_load.int_before = heap_caps_get_free_size(INTERNAL_CAPS);
+    size_t free_before = heap_caps_get_free_size(MALLOC_CAP_8BIT);
     int64_t t0 = moy_now_us();
     mp_obj_t args[2] = { path, MP_OBJ_NEW_QSTR(MP_QSTR_rb) };
     mp_obj_t f = mp_call_function_n_kw(MP_OBJ_FROM_PTR(&mp_builtin_open_obj), 2, 0, args);
@@ -290,7 +520,15 @@ static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m,
         snprintf(err, errlen, "the module is empty, unreadable or too big");
         return -1;
     }
+#ifdef MOY_OS_UMODE
+    // aligned for an in-place text's window (moy_umode.h), its tail zeroed
+    uint8_t *buf = heap_caps_aligned_alloc(MOY_U_ALIGN, MOY_U_UP(size), PSRAM_CAPS);
+    if (buf != NULL) {
+        memset(buf + size, 0, MOY_U_UP(size) - (size_t)size);
+    }
+#else
     uint8_t *buf = moy_kalloc((size_t)size, MOY_KMEM_PSRAM);
+#endif
     if (buf == NULL) {
         mp_stream_close(f);
         snprintf(err, errlen, "out of memory: no PSRAM for the module file");
@@ -299,32 +537,64 @@ static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m,
     mp_uint_t got = mp_stream_rw(f, buf, (mp_uint_t)size, &e, MP_STREAM_RW_READ);
     mp_stream_close(f);
     if (e != 0 || got != (mp_uint_t)size) {
-        heap_caps_free(buf);
+        moy_kfree(buf);
         snprintf(err, errlen, "the module would not read");
         return -1;
     }
     size_t len = (size_t)size;
     int64_t t1 = moy_now_us();
+#ifdef MOY_OS_UMODE
+    int warm = xip_found(path, buf, (size_t)size, pid, m, err, errlen);
+    if (warm <= 0) {
+        if (warm == 0) {
+            g_load.read_us = t1 - t0;
+            g_load.reloc_us = moy_now_us() - t1 - g_load.check_us;
+            g_load.int_loaded = heap_caps_get_free_size(INTERNAL_CAPS);
+            g_load.held = free_before - heap_caps_get_free_size(MALLOC_CAP_8BIT);
+        }
+        return warm;
+    }
+#endif
     const char *bad = moy_ota_admit_module(buf, len, MOY_ELF_SIG_SCHEME, CHIP,
                                            (flags & MOY_OS_UNSIGNED) != 0, NULL, 0, &len);
     if (bad != NULL) {
-        heap_caps_free(buf);
+        moy_kfree(buf);
         snprintf(err, errlen, "refused: %s", bad);
         return -1;
     }
     moy_elf_info_t info;
     char why[ERR_MAX - sizeof "refused: "];
     if (moy_elf_check(buf, len, MACHINE, MOY_OS_ROWS, 0, &info, why, sizeof why) != 0) {
-        heap_caps_free(buf);
+        moy_kfree(buf);
         snprintf(err, errlen, "refused: %s", why);
         return -1;
     }
     uint8_t sha[32];
     moy_net_sha256(buf, len, sha);
     int64_t t2 = moy_now_us();
+#ifdef MOY_OS_UMODE
+    moy_xip_t x;
+    int xr = moy_xip_parse(buf, len, &x, why, sizeof why);
+    if (xr == 0) {
+        if (xip_load(path, buf, (size_t)size, len, &x, pid, sha, m, err, errlen) != 0) {
+            return -1;
+        }
+        g_load.read_us = t1 - t0;
+        g_load.check_us = t2 - t1;
+        g_load.reloc_us = moy_now_us() - t2;
+        g_load.int_loaded = heap_caps_get_free_size(INTERNAL_CAPS);
+        g_load.held = free_before - heap_caps_get_free_size(MALLOC_CAP_8BIT);
+        return 0;
+    }
+    if (xr != MOY_XIP_NONE) {
+        moy_kfree(buf);
+        snprintf(err, errlen, "refused: %s", why);
+        return -1;
+    }
+#endif
     esp_elf_t *elf = moy_kalloc(sizeof *elf, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (elf == NULL) {
-        heap_caps_free(buf);
+        moy_kfree(buf);
         snprintf(err, errlen, "out of memory");
         return -1;
     }
@@ -333,32 +603,25 @@ static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m,
 #ifdef MOY_OS_UMODE
     uint32_t text_end, data_at;
     if (u_layout(buf, len, &text_end, &data_at) != 0) {
-        heap_caps_free(buf);
-        heap_caps_free(elf);
+        moy_kfree(buf);
+        moy_kfree(elf);
         snprintf(err, errlen, "refused: its program headers");
         return -1;
     }
     g_last = NULL;
 #endif
     int r = esp_elf_relocate(elf, buf, len);
-    heap_caps_free(buf);
+    moy_kfree(buf);
     if (r != 0) {
         esp_elf_deinit(elf);
-        heap_caps_free(elf);
+        moy_kfree(elf);
         snprintf(err, errlen, "load: the module would not relocate (%d)", r);
         return -1;
     }
-#if CONFIG_IDF_TARGET_ESP32C3
-    // The loader wrote the segment through the instruction bus, and no cache
-    // sits over the C3's internal SRAM, but the core may hold instructions it
-    // fetched before those writes: fence.i orders them before the module's
-    // first fetch. (A PSRAM chip's sync is the loader's esp_elf_arch_flush.)
-    __asm__ volatile ("fence.i" ::: "memory");
-#endif
 #ifdef MOY_OS_UMODE
     if (u_module(elf, text_end, data_at, m, err, errlen) != 0) {
         esp_elf_deinit(elf);
-        heap_caps_free(elf);
+        moy_kfree(elf);
         return -1;
     }
 #else
@@ -369,6 +632,11 @@ static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m,
     g_load.check_us = t2 - t1;
     g_load.reloc_us = moy_now_us() - t2;
     g_load.int_loaded = heap_caps_get_free_size(INTERNAL_CAPS);
+    g_load.where = LOAD_RELOCATED;
+    g_load.held = free_before - heap_caps_get_free_size(MALLOC_CAP_8BIT);
+#ifdef MOY_OS_UMODE
+    g_relocated++;
+#endif
     m->entry = (moy_elf_entry_fn)(uintptr_t)elf->entry;
     m->loaded = elf;
     m->unload = unload;
@@ -631,6 +899,44 @@ static mp_obj_t mod_screen(mp_obj_t pid) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_screen_obj, mod_screen);
 
+// wire(pid, canvas, stride, wire64, swapped) -- the frame the game's screen
+// holds written into `canvas` (RGB565 words, `stride` a row) in the wire
+// order, indices through the console's 64 colours `wire64`
+// (moy_screen_slot_wire): False with none.
+static mp_obj_t mod_wire(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    mp_buffer_info_t d, p;
+    mp_get_buffer_raise(a[1], &d, MP_BUFFER_WRITE);
+    mp_get_buffer_raise(a[3], &p, MP_BUFFER_READ);
+    uint32_t pid = (uint32_t)mp_obj_get_int(a[0]);
+    int stride = mp_obj_get_int(a[2]);
+    int w = 0, h = 0, depth = 0;
+    if (moy_screen_slot_size(pid, &w, &h, &depth) != 0 || stride < w
+            || d.len < 2u * ((size_t)stride * (size_t)(h - 1) + (size_t)w) || p.len < 128u) {
+        return mp_const_false;
+    }
+    return mp_obj_new_bool(moy_screen_slot_wire(pid, (uint16_t *)d.buf, stride,
+                                                (const uint16_t *)p.buf,
+                                                mp_obj_is_true(a[4])) == 0);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_wire_obj, 5, 5, mod_wire);
+
+// lut(pid, out, wire64, swapped) -> the kind of the frame the game's screen
+// holds, its 256 wire colours in `out` (moy_screen_slot_lut); -1 for none.
+static mp_obj_t mod_lut(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    mp_buffer_info_t o, p;
+    mp_get_buffer_raise(a[1], &o, MP_BUFFER_WRITE);
+    mp_get_buffer_raise(a[2], &p, MP_BUFFER_READ);
+    if (o.len < 512u || p.len < 128u) {
+        mp_raise_ValueError(MP_ERROR_TEXT("lut: 256 colours from 64"));
+    }
+    int k = moy_screen_slot_lut((uint32_t)mp_obj_get_int(a[0]), (uint16_t *)o.buf,
+                                (const uint16_t *)p.buf, mp_obj_is_true(a[3]));
+    return MP_OBJ_NEW_SMALL_INT(k < 0 ? -1 : k);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_lut_obj, 4, 4, mod_lut);
+
 static mp_obj_t mod_game_stop(mp_obj_t pid) {
     return mp_obj_new_int(moy_os_game_stop((uint32_t)mp_obj_get_int(pid)));
 }
@@ -704,16 +1010,38 @@ static mp_obj_t mod_check(void) {
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_check_obj, mod_check);
 
 // load() -> (read_us, check_us, reloc_us, internal free before, internal
-// free loaded): the last load's.
+// free loaded, where, held): the last load's.
 static mp_obj_t mod_load(void) {
-    mp_obj_t t[5] = {
+    mp_obj_t t[7] = {
         mp_obj_new_int_from_ll(g_load.read_us), mp_obj_new_int_from_ll(g_load.check_us),
         mp_obj_new_int_from_ll(g_load.reloc_us), mp_obj_new_int_from_uint(g_load.int_before),
-        mp_obj_new_int_from_uint(g_load.int_loaded),
+        mp_obj_new_int_from_uint(g_load.int_loaded), MP_OBJ_NEW_SMALL_INT(g_load.where),
+        mp_obj_new_int_from_uint(g_load.held),
     };
-    return mp_obj_new_tuple(5, t);
+    return mp_obj_new_tuple(7, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_load_obj, mod_load);
+
+// area([on]) -> (on, in place, from a file, relocated): whether a module
+// that runs in place runs from the code area (False: from its file's copy,
+// a measurement's other half), and how many loads took each way since the
+// boot; None where no module runs in place (an S3).
+static mp_obj_t mod_area(size_t n_args, const mp_obj_t *args) {
+#ifdef MOY_OS_UMODE
+    if (n_args > 0) {
+        g_area_off = !mp_obj_is_true(args[0]);
+    }
+    mp_obj_t t[4] = {
+        mp_obj_new_bool(!g_area_off), mp_obj_new_int_from_uint(g_in_place),
+        mp_obj_new_int_from_uint(g_from_file), mp_obj_new_int_from_uint(g_relocated),
+    };
+    return mp_obj_new_tuple(4, t);
+#else
+    (void)n_args, (void)args;
+    return mp_const_none;
+#endif
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_area_obj, 0, 1, mod_area);
 
 static mp_obj_t mod_faults(void) {
     moy_os_fault_t f[MOY_OS_FAULTS];
@@ -756,6 +1084,7 @@ static const mp_rom_map_elem_t moy_elf_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_VERSION), MP_ROM_INT(MOY_OS_VERSION) },
     { MP_ROM_QSTR(MP_QSTR_command), MP_ROM_PTR(&mod_command_obj) },
     { MP_ROM_QSTR(MP_QSTR_load), MP_ROM_PTR(&mod_load_obj) },
+    { MP_ROM_QSTR(MP_QSTR_area), MP_ROM_PTR(&mod_area_obj) },
     { MP_ROM_QSTR(MP_QSTR_start), MP_ROM_PTR(&mod_start_obj) },
     { MP_ROM_QSTR(MP_QSTR_on_net), MP_ROM_PTR(&mod_on_net_obj) },
     { MP_ROM_QSTR(MP_QSTR_NET), MP_ROM_INT(MOY_OS_NET) },
@@ -767,6 +1096,8 @@ static const mp_rom_map_elem_t moy_elf_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_game), MP_ROM_PTR(&mod_game_obj) },
     { MP_ROM_QSTR(MP_QSTR_frame), MP_ROM_PTR(&mod_frame_obj) },
     { MP_ROM_QSTR(MP_QSTR_screen), MP_ROM_PTR(&mod_screen_obj) },
+    { MP_ROM_QSTR(MP_QSTR_wire), MP_ROM_PTR(&mod_wire_obj) },
+    { MP_ROM_QSTR(MP_QSTR_lut), MP_ROM_PTR(&mod_lut_obj) },
     { MP_ROM_QSTR(MP_QSTR_game_stop), MP_ROM_PTR(&mod_game_stop_obj) },
     { MP_ROM_QSTR(MP_QSTR_game_sound), MP_ROM_PTR(&mod_game_sound_obj) },
     { MP_ROM_QSTR(MP_QSTR_game_snd), MP_ROM_PTR(&mod_game_snd_obj) },

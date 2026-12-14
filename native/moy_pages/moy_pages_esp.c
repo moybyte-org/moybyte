@@ -27,6 +27,7 @@
 
 #if CONFIG_SPIRAM
 
+#include <assert.h>
 #include <stdio.h>
 
 #include "esp_attr.h"
@@ -49,6 +50,7 @@ bool IRAM_ATTR __wrap_esp_psram_check_ptr_addr(const void *p) {
 #include "freertos/FreeRTOS.h"
 #include "hal/mmu_ll.h"
 #include "moy_kmem.h"
+#include "moy_mem.h"
 #include "moy_platform.h"
 #include "soc/ext_mem_defs.h"
 
@@ -81,7 +83,12 @@ static uint32_t s_entry_flags;
 // two), so a pad is cut down to a whole step, or it would take the bytes the
 // run was to come from; what a step leaves above the run is padded again,
 // until less than PG_PAD_LEAST would be. The pads are held for those few
-// allocations; another task allocating then finds the heap's other blocks.
+// allocations, while another core allocates (wifi, audio, the flush) and the
+// gc may grow: so a pad is taken only where the ledger's floor
+// (moy_mem_heap_floor, the reserve and a growth step) stays free beside it
+// and the run, and a run the floor leaves no whole pad for lands where the
+// heap puts it. A pad cut down to the floor would only split the block
+// under the run, not lift the run to its top.
 #define PG_PAD_LEAST (16u * 1024u)
 #define PG_PADS 6
 
@@ -106,15 +113,17 @@ static void *pg_run_alloc(size_t bytes) {
     size_t want = bytes + PG_TAIL;
     void *pad[PG_PADS];
     int np = 0;
+    size_t fit = pg_fit(want), floor = moy_mem_heap_floor();
     while (np < PG_PADS) {
         size_t big = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
-        size_t fit = pg_fit(want);
-        if (big < fit + PG_PAD_LEAST) {
+        size_t free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+        if (big < fit + PG_PAD_LEAST || free < fit + floor + PG_PAD_LEAST) {
             break;
         }
         size_t p = big - fit;
         p -= p % pg_step(p);
-        if (p < PG_PAD_LEAST || (pad[np] = heap_caps_malloc(p, MALLOC_CAP_SPIRAM)) == NULL) {
+        if (p < PG_PAD_LEAST || p > free - fit - floor
+            || (pad[np] = heap_caps_malloc(p, MALLOC_CAP_SPIRAM)) == NULL) {
             break;
         }
         np++;
@@ -195,6 +204,21 @@ static void pg_unmap(uintptr_t va, uint32_t n) {
     }
 }
 
+#if !CONFIG_HEAP_POISONING_COMPREHENSIVE
+// TLSF trims a shrinking block in place (tlsf_realloc's block_trim_used);
+// comprehensive poisoning moves every block it reallocates, so there no run
+// is trimmed (s_ops' run_trim is NULL).
+static void pg_run_trim(void *run, size_t bytes) {
+    void *kept = heap_caps_realloc(run, bytes + PG_TAIL, MALLOC_CAP_SPIRAM);
+    assert(kept == run);
+    (void)kept;
+}
+#endif
+
+static void pg_forget(uintptr_t va, size_t bytes) {
+    esp_cache_msync((void *)va, bytes, ESP_CACHE_MSYNC_FLAG_DIR_M2C);
+}
+
 static void *pg_meta_alloc(size_t n) {
     return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
 }
@@ -213,7 +237,12 @@ static void pg_unlock(void) {
 
 static const moy_pages_ops_t s_ops = {
     pg_run_alloc, pg_run_free, pg_largest, pg_room, pg_take, pg_map, pg_unmap,
-    pg_meta_alloc, pg_meta_free, pg_lock, pg_unlock,
+#if CONFIG_HEAP_POISONING_COMPREHENSIVE
+    NULL,
+#else
+    pg_run_trim,
+#endif
+    pg_forget, pg_meta_alloc, pg_meta_free, pg_lock, pg_unlock,
 };
 
 // From app_main, before the VM: its stack is internal, which esp_mmu_map()

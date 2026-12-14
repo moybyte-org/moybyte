@@ -230,8 +230,8 @@ Nothing is pending the owner.
 - **Deleting a cart asks first** (owner, 2026-10-20). Round 4's m23 made
   Make's X and DEL delete on one press (550e2428), on the belief that the
   Trash restores a cart; it does not -- a cart's delete removes its folder,
-  and the Trash holds a kid's files alone -- so m23 is reversed: X, DEL,
-  the desk PROJECTS window's Delete, a card menu's Delete and the system
+  and the Trash holds a kid's files alone -- so m23 is reversed: the Del
+  key (2e68bc668), DEL, the desk PROJECTS window's Delete, a card menu's Delete and the system
   menu's "Delete cart" all open one `ui.dialog`, "Delete <title>?" over
   "This can't be undone.", Cancel (where focus opens) and Delete (the
   danger button), dimming what is behind it (D-01;
@@ -383,9 +383,10 @@ The input decisions of #77 (the input tracker is #18):
    home card's verbs and, under a pad, the desk Editor's other workspaces.
    `tests/test_pad_minimum.py` walks every app and Editor tab with the four
    alone and fails the first surface that needs a fifth.
-4. **L and R are the tab keys**: Q and E on the T-Deck and every keyboard,
-   which a pad's shoulders type (`native/moy_input/moy_hid.h`'s THE PAD;
-   Ctrl+PgUp and Ctrl+PgDn while a text field has the keys).
+4. **L and R are the tab keys**: Q and E on the T-Deck and every keyboard;
+   a pad's shoulders are the `l` and `r` buttons (`native/moy_input/moy_hid.h`'s
+   THE PAD), which the router makes the tab keys outside a game, in a text
+   field too (`InputRouter._tab_key`).
 5. **The on-screen keyboard (#58) turns its pages with a key of its own**
    (123, #+=, ABC) and hides with its Hide key; a pad's X and Select are
    their shortcuts.
@@ -959,8 +960,8 @@ package that names it. Petme128 stays the carts' font, and the cart
   8px cell (below).
   Scaled text emits per-row runs through the span fill, not per-pixel stores.
 - **The format is aligned.** Its header and tables are naturally aligned, and
-  the parser assembles multi-byte fields from bytes or requires a `moybuf`
-  (64-byte aligned) buffer. GCC on the S3 faults on an unaligned 16- or 32-bit
+  the parser assembles multi-byte fields from bytes or requires a
+  `moy_mem.buf` (64-byte aligned) buffer. GCC on the S3 faults on an unaligned 16- or 32-bit
   load, which host and wasm do not reproduce, so a fuzzed font is loaded on
   glass at an odd address (`tests/on_glass.py`'s `fonts_match_host`).
 
@@ -1036,7 +1037,7 @@ the host's answers; `tests/on_glass.py`'s `fonts_match_host` loads the fuzz
 corpus on glass at an odd address.
 
 Ruled 2026-10-13, each the pick that builds least:
-  - **Bytes, not a `moybuf`.** The reader assembles `size` from its bytes
+  - **Bytes, not a `moy_mem.buf`.** The reader assembles `size` from its bytes
     and every other field is one, so a source at any address is read alike
     and no caller aligns anything.
   - **Advances in the file, the glyph box fixed.** A per-glyph advance
@@ -1601,23 +1602,28 @@ the T-Deck the home is the floor and it is absent. Esc and B do the same
 from a keyboard. No DESKTOP row joins the system menu: the bar's back is the
 one way out of anything (L0).
 
-**Memory.** Parked stamps are caches: when the Player's fit check for a
-cart's canvas against the largest free block fails (fragmentation is the
-real failure, #66), the WM releases parked stamps oldest-first until the
-check passes, and a released window re-renders once on return, the path a
-resize takes. The home's `_lib_cache`
-lives across switches (the home is console mode's root and hot on return)
-and is released by the same fit-check path after the stamps, and after it
-the layers a modal keeps what lies under it in, kept across modals: a
-dialog's held page and the frame under the pause card (`ui_host.Hold`),
-and last the drag backdrop (`WindowedWM.release_cache`). A window's buffer
-takes the same caches back, one at a time, where the glass has no room
-for it (`WindowedWM._mint`), and so does a console frame that raised
-MemoryError (`desktop_spine.console_frame`): on an S3 the Python heap
-grows into PSRAM only above the C side's reserve, which these caches hold
-too, so the heap grows into the room each gives back; a maximise or a resize that still does not
-fit puts the window back at the rect and size it had and says "Not enough
-memory", and a new window that does not fit is refused (#96). The Waveshare
+**Memory.** What the shell keeps to save a repaint is a cache of the PSRAM
+ledger (`native/moy_kernel/memory_budget.md` §4.4), made only from the
+headroom above the heap's reserve and a growth step, and dropped by the
+ledger alone, on the VM's task, in its drop order: the glass's pool,
+parked stamps oldest-first (a parked window's buffer is made a cache where
+it stands, and one dropped re-renders once on return, the path a resize
+takes), the overlays' snapshots, the home's retained frame (its
+`_lib_cache`, the band's backdrop and the cards' faces, which live across
+switches: the home is console mode's root and hot on return), the layers a
+modal keeps what lies under it in (a dialog's held page and the frame under
+the pause card, `ui_host.Hold`), the drag backdrop, the bar's strips, the
+wallpaper's bake and the shelf's covers. The ledger drops when a take or
+the Python heap's growth finds no room, and when the Player reserves a
+compiled or native cart's need (`moy_mem.need`) before it refuses one. What reads a cache across
+frames holds it: the backdrop through a drag or a resize and the overlays'
+snapshots while they ride (`WindowedWM.hold_caches`), the frame under a
+modal while the modal is up (`Hold.snap`). A drop moves the ledger's epoch,
+which the frame gate reads as dirty: every capture taken before it is
+forgotten and every buffer is laid whole (`caches_moved`). A maximise or a
+resize that does not fit once the caches are gone puts the window back at
+the rect and size it had and says "Not enough memory", and a new window
+that does not fit is refused (#96). The Waveshare
 P4's off-heap census is `tools/mem_census.py p4 offheap`, its numbers in #58.
 
 **Window buffers are PSRAM pages** (owner, 2026-12-03, #96). A window
@@ -2263,7 +2269,7 @@ carousel whatever the pick (L17), and the kids desk's home its own (§8.13).
 |---|---|---|---|
 | Games | the installed carts that are games — the seeds and the store's — and not the kid's own | run, fullscreen | PLAY, CHANGE (an editable one), SEARCH (the launcher's search row, `tests/test_launcher_search_favorites.py`) |
 | Mine | the kid's own carts | run | PLAY, CHANGE |
-| Apps | the registered apps (`ws.app_layers`, minus `HIDDEN_APPS`; the kids desk's three, §8.13) | the app fullscreen, pushed | OPEN |
+| Apps | the registered apps (`ws.app_layers`, minus `HIDDEN_APPS`; the kids desk's four, §8.13) | the app fullscreen, pushed | OPEN |
 | Make | "+ New" first, then every editable cart (owner, 2026-10-13): the one projects list (L15) | the Editor: fullscreen, pushed, on a board with no desk; a window on the desk on one with a desk (L18) | NEW, CHANGE, COPY, DEL (DEL asks first); in the desk's Projects window PLAY too, the third button, which runs the cart in a desk window (§8.1) |
 
 Games and Mine do not overlap: a cart the kid made or took to make their own
@@ -2346,7 +2352,7 @@ B comes back to the shelf. The hint strip names
 its keys: on a keyboard C, /, N, Y and X its verbs, and the tabs' action;
 on a gamepad, which has no letters, the verb its confirm does (Play,
 Open, New, or Change on Make), X for the card's list and the tabs'
-shoulders, L and R, which type Q and E. Both are shortcuts (§1.6): the
+shoulders, L and R. Both are shortcuts (§1.6): the
 system menu Start opens carries the card's list too, and up reaches the
 tabs. Under touch there is no strip, and the home lays out in its
 height too; a long press opens the card's list.
@@ -2420,6 +2426,15 @@ generated cover is (`ui_cover.initial_cover`), so New stays off that
 vocabulary; a theme that casts no shadow frames the page in its `border`,
 the page inside the frame keeping a cover's corners and the frame running
 round them (design review R5-10, F6-04).
+
+**New is one picker** (owner, 2026-11-30). A tap on "+ New" (or its NEW)
+hangs a menu from the card, as a long press hangs the card's own verbs
+(`Home.new_cart_and_edit`, `NEW_ROWS`): a Junior game where Editor Junior is
+(`Home.junior_here`), a Python game, a Lua game. The row makes that game
+(`moy_catalogue.new`: Junior's empty program, `moy_carts.NEW_TEMPLATE`, or
+the same game in Lua, `NEW_LUA_SRC`) and opens it in the Editor. The level
+lives in the cart (`"editor": "junior"`), so the picker only picks the start.
+The kids desk asks nothing (below).
 
 ### 8.11 Kernel mapping, caches and cost
 
@@ -2545,9 +2560,10 @@ row at the head of Settings' General group, with no lock and no PIN: "a kid
 smart enough to enter a menu and turn it off deserves the real os". Off, About
 ends in a Kids desk row that turns it on. It is every board's.
 
-- **Fewer apps.** The home's Apps tab and the desk's column show Paint, Music
-  and My Art (`console_home.KIDS_APPS`; My Art is the console's pictures, the
-  spec's "Photos"), and no unclaimed app carts; Games and Mine are as they
+- **Fewer apps.** The home's Apps tab and the desk's column show Paint, Music,
+  My Art and the Handbook (`console_home.KIDS_APPS`; My Art is the console's
+  pictures, the spec's "Photos"; the Handbook opens there on Start here, owner
+  2026-12-12), and no unclaimed app carts; Games and Mine are as they
   are. **Make is where Editor Junior is** (the desk's metrics,
   `Home.junior_here`): there the desk's column keeps Projects and the home its
   Make tab. A board without Junior shows no Make tab and no empty Mine's
@@ -2557,7 +2573,8 @@ ends in a Kids desk row that turns it on. It is every board's.
   "Games you make show up here" (owner, 2026-12-04; `home_grid._EMPTY`,
   `home_ui.tiles`'s `ui.empty`).
 - **New makes start in Junior** (owner, 2026-12-04). The "+ New" card, worded
-  "New game" there (`Home.new_card`), makes a new, empty game and opens it in
+  "New game" there (`Home.new_card`), offers no picker (§8.10): it makes a
+  new, empty game and opens it in
   Junior (`Home.new_cart_and_edit`, `moy_catalogue.new`): the blocks' empty program
   and the manifest's `"editor": "junior"`, no pictures, levels or challenges.
   Moy guiding the kid to the game they want to make is #90's.
@@ -2567,9 +2584,9 @@ ends in a Kids desk row that turns it on. It is every board's.
   bar and shrinks the home's cards. Instead the home has an arrangement of
   its own, whatever the layout or Home style says (`KidsHome`, "kids",
   `Home.set_home_arrangement`; Settings hides Home style): the icons as big
-  as the home holds three (`home_ui.tiles`, `ui.cards` `cols=`: three
-  across, two on the Guition P4's tall glass), so the kids desk's three apps
-  fill the Apps tab and every tab's cards are a finger's.
+  as the home holds four across (`home_ui.tiles`, `ui.cards` `cols=`: four on
+  a 1024x600 desk, three on the T-Deck, two on the Guition P4's tall glass), so the kids desk's apps
+  are big tiles on the Apps tab and every tab's cards are a finger's.
 - **Settings keeps its harmless rows** (owner, 2026-12-04: "it still needs non
   destructive settings eg appearance"): one Settings, filtered by the preset
   (`settings_rows.rows_page`'s `kids`). It shows Grown-up desk, Appearance, UI

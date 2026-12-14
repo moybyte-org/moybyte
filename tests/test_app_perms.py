@@ -20,6 +20,7 @@ from runtime import cart_index as ci
 from runtime import host_app
 from ws_helpers import build_ws
 import moy_app
+from new_picker import pick_new  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DT = 1.0 / 30
@@ -254,6 +255,21 @@ def test_consent_records_turns_and_forgets():
     assert c.get("a.b") is None and c.ids() == ["mine"]
 
 
+def test_the_records_hold_no_browser_console_add_on():
+    """An add-on asks nothing and runs nothing here, and a release's tidy
+    takes the one it replaces off the shelf with no removal: the records keep
+    none. A cable push's `made` of one records nothing, and a row that holds
+    some (one add-on a release, before this door) is read without them and
+    written again at once."""
+    made = {"perms": None, "off": []}
+    store = _Store(consent={"web_console_0123456789ab": made, "a.b": made,
+                            "web_console_ba9876543210": made})
+    c = P.Consent(store)
+    assert c.ids() == ["a.b"] and list(store["consent"]) == ["a.b"]
+    c.made("web_console_fedcba987654", "c.d")
+    assert sorted(store["consent"]) == ["a.b", "c.d"]
+
+
 def test_a_row_written_beside_the_records_is_read_again_and_its_apps_regranted():
     """The records live in RAM over the store's row: a row a tool wrote back
     is not what the console reads until `reload`, which names (and regrants)
@@ -318,6 +334,25 @@ def test_a_switch_a_tool_turned_is_given_back_through_the_consoles_records(tmp_p
     assert ws.system.text("consent") == text
     assert push_cart.consent_give_back(b, before) == []
     ws.consent.made("moybyte.pushed")                    # a record a push added
+    assert push_cart.consent_give_back(b, before) == []
+    assert ws.consent.records() == before[1]
+
+
+@pytest.mark.parametrize("aid,make", [
+    ("jet_teapot", lambda c: c.made("jet_teapot")),
+    ("elf.game", lambda c: c.record("elf.game", ["full_access"])),
+])
+def test_a_record_a_removal_forgot_is_given_back_unnamed(tmp_path, aid, make):
+    """A record left from before the session (a made cart's, or one granted
+    at an install since gone) is forgotten when the suite pushes that cart
+    again and removes it: no switch turned, so the give-back names nothing,
+    and the record comes back as it was."""
+    import push_cart
+    ws = build_ws(tmp_path)
+    make(ws.consent)
+    b = _WsBoard(ws)
+    before = push_cart.consent_take(b)
+    ws.consent.forget(aid)                               # the pushed cart's removal
     assert push_cart.consent_give_back(b, before) == []
     assert ws.consent.records() == before[1]
 
@@ -427,6 +462,7 @@ def test_a_cart_written_in_the_editor_runs_on_its_manifest_unasked(tmp_path):
     grants them, with no prompt."""
     ws = build_ws(tmp_path)
     ws.home.new_cart_and_edit()
+    pick_new(ws)
     new = ws.run.project.cart
     man_path = Path(new["path"]) / "manifest.json"
     man = json.loads(man_path.read_text())
@@ -533,6 +569,32 @@ def test_install_is_a_tap_away(tmp_path):
         if app.phase == "done":
             break
     assert app.phase == "done" and (tmp_path / "carts" / "radio.moy").exists()
+
+
+def test_the_prompt_over_a_long_desk_shelf_keeps_its_buttons(tmp_path):
+    """On the desk the shelf stays drawn under the prompt, and its cards are
+    more stops than a frame records: the prompt's buttons still take the
+    keys, since nothing under a dialog is recorded."""
+    repo = Repo("https://mit.example/carts", "Test carts")
+    for k in range(48):
+        repo.add("c%02d" % k, name="C%02d" % k, runtime="lua", modules=(),
+                 moybyte={"permissions": ["pins"]})
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1280, 800), windowed=True,
+                                    panel_diagonal_in=7.0)
+    ci.save_sources(str(tmp_path / "carts"), [repo.url("index.json")])
+    ws.cart_net = MemNet(repo.routes())
+    ws.pointer.visible = False
+    app = ws.app("getcarts")
+    _get(ws, app, "c00")
+    assert app.desk and app.phase == "consent"
+    _frames(ws, 2)
+    assert app.engine.focus_key == "No" and app.page_host().box("Install") is not None
+    app.handle_input(_In("right"))
+    _frames(ws, 2)
+    assert app.engine.focus_key == "Install"
+    app.handle_input(_In("a"))
+    _settle(ws, app)
+    assert app.phase == "done" and (tmp_path / "carts" / "c00.moy").exists()
 
 
 def test_a_denied_install_leaves_nothing(tmp_path):

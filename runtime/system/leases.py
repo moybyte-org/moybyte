@@ -380,17 +380,18 @@ class Leases:
             _N.drop(obj._h)
 
     def sweep(self, pid):
-        """Process `pid` ended: each object's driver ended, then its leases
-        dropped, every pin they held left safe and its radio holds let go
-        (the station powered down when they were the last). Answers how
-        many."""
+        """Process `pid` ended: each object's driver ended, ahead of the
+        kernel's sweep of its rows (moy_play.close), which drops them, leaves
+        every pin they held safe and lets its radio holds go."""
         for obj in self.held.pop(pid, ()):
             if _N.live(obj._h):
                 obj._end()
-        n = _N.sweep(pid)
+
+    def settled(self, pid):
+        """After the kernel's sweep: the station follows the radio holds
+        that went with `pid`'s rows."""
         if self.settle is not None:
-            self.settle()          # its radio holds went with its rows
-        return n
+            self.settle()
 
     def of(self, pid, name):
         """The live object process `pid` holds for `name`, or None."""
@@ -477,6 +478,7 @@ class Leases:
 
 LEASES = Leases(_machine)
 _moybyte.on_end("leases", LEASES.sweep)
+_moybyte.on_end("devices", LEASES.settled)
 
 
 def lease(name, **cfg):

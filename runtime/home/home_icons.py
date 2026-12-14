@@ -41,7 +41,7 @@ class KidsHome(IconHome):
     """The kids desk's home (docs/theme_and_shell_2026-11.md §8.13): the
     icons arrangement, its tiles as big as the home holds
     `home_ui.KIDS_COLS` of them (the engine's icons with `cols=`,
-    `home_ui.tiles`), so the kids desk's three apps fill the Apps tab and
+    `home_ui.tiles`), so the kids desk's apps are big tiles on the Apps tab and
     every tab's cards are a finger's. Its pictures are whole covers where
     a tile takes one."""
 

@@ -1,10 +1,11 @@
 """Performance as checks (docs/testing_2026-12.md section 5): the boot
-animation, the start probe, the roster, the drift of the end from the
-start, and the PERF line every board emits in its one format.
+animation, the start probe, the roster, the PICO-8 bench, the drift of the
+end from the start, and the PERF line every board emits in its one format.
 tests/glass/perf.py has the boot reading, the probe, the gate and the record.
 
-The boot animation runs first in the session, the start probe next and the
-drift checks last (conftest's FIRST and LAST put them there); the roster
+The memory cycle holds what one cart per runtime leaves behind when it is
+opened and closed (tools/perf_drift.py, CYCLE). The boot animation runs
+first in the session, the start probe next and the drift checks last (conftest's FIRST and LAST put them there); the roster
 runs in this module's place.
 The drift checks hold the end probe to the start's: the rates each within
 its band of the start; the memory a session loses within the board's
@@ -151,6 +152,68 @@ def test_perf_roster(board):
     assert not worse, perf.worse_text(worse)
 
 
+@needs("console", "lua")
+def test_perf_p8_bench(board):
+    """The PICO-8 bench (tools/p8_bench.py): each cart this machine's corpus
+    holds, imported, driven into play by its scenario and measured uncapped
+    as a roster cart, within its history band; one the corpus lacks is
+    ABSENT, its metrics None and gating nothing."""
+    import p8_bench
+    st = perf.stage(board)
+    taken = perf.Taken(st)
+    st.begin()
+    try:
+        for entry in p8_bench.BENCH:
+            label = p8_bench.label(entry["lid"])
+            with perf.lock(label):
+                taken.phase(label, lambda e=entry: st.p8_bench(e))
+    finally:
+        st.end()
+    worse = perf.gate(st, taken)
+    assert not worse, perf.worse_text(worse)
+
+
+@needs("console")
+def test_perf_memory_cycle(board):
+    """One cart per runtime the board has (perf_pass.CYCLE_CARTS: Python,
+    Lua, the compiled and the native tier) opened and closed
+    perf_pass.CYCLES times after one that warms it, the memory read at the
+    idle desk before and after: the heaps, the Lua heap, the buffer
+    registry and the code area are where they were (tools/perf_drift.py,
+    CYCLE), each move within its band of the board's history too. A
+    runtime past its floor is cycled once more and fails only when both
+    cycles are; a runtime the board lacks reads None (the condition
+    `cycle_absent` says why)."""
+    st = perf.stage(board)
+    taken = perf.Taken(st)
+    runs = {"wasm": st.cycle_compiled, "elf": st.cycle_native}
+    st.begin()
+    try:
+        st.put_back([t for r, t in perf_pass.CYCLE_CARTS if r in ("python", "lua")])
+        for runtime, title in perf_pass.CYCLE_CARTS:
+            if runtime != "python" and not glass.has(runtime):
+                st.cycle_absent(runtime, "the board lacks the %s tier" % runtime)
+                continue
+            fn = runs.get(runtime) or (lambda r=runtime, t=title: st.cycle(r, t))
+            with perf.lock(title):
+                taken.phase("cycle " + runtime, fn)
+        for runtime in sorted(st.conditions.get("cycle_over") or {}):
+            title = dict(perf_pass.CYCLE_CARTS)[runtime]
+            with perf.lock(title):
+                taken.phase("cycle " + runtime, taken.failed.get("cycle " + runtime)
+                            or runs.get(runtime)
+                            or (lambda r=runtime, t=title: st.cycle(r, t)))
+    finally:
+        st.end()
+    over = dict(st.conditions.get("cycle_over") or {})
+    worse = perf.gate(st, taken)
+    failed = {k: v for k, v in st.errors.items() if k.startswith("cycle ")}
+    assert not failed, failed
+    assert not over, "left behind by a cart's open and close: " + \
+        perf_drift.cycle_text(over)
+    assert not worse, perf.worse_text(worse)
+
+
 # -- the drift: start against end ------------------------------------------------
 
 
@@ -162,6 +225,9 @@ def end_probe(board):
         pytest.skip("the start probe did not run")
     st = perf.stage(board)
     taken = perf.Taken(st)
+    # the dev channel's shell session the suite's `sh` lines left parked
+    # (native/moy_sh/moy_sh_board.c): the suite's, not the session's it reads
+    board.cmd("sh exit", wait_for="SH exit", timeout=15)
     st.begin()
     try:
         # one past its band is taken once more by the phase that took it,
@@ -171,6 +237,11 @@ def end_probe(board):
             return [name for name, _, _, _ in drifted(metrics, list(metrics))]
         perf.probe(st, taken, past)
         taken.retake(past(st.metrics))
+        # the long session's cost to what the person feels, read last: a
+        # modal's first frame and a window's drag
+        taken.phase("modal open", st.modal_open)
+        if st.windowed:
+            taken.phase("window drag", st.drag)
         perf.RUN.conditions["end"] = {k: st.conditions.get(k)
                                       for k in ("wifi_held", "sram_tasks")}
     finally:
@@ -180,6 +251,14 @@ def end_probe(board):
         b = m.get("value")
         perf.RUN.drift[name] = None if a is None or b is None else round(b - a, 2)
     perf.RUN.metrics.update(perf_drift.metrics(perf.RUN.start, st.metrics))
+    perf.RUN.metrics.update({SESSION + name: dict(st.metrics[name]) for name in LEDGER + FELT
+                             if name in st.metrics})
+    # less what the suite's checks made the ledger count on purpose (perf.forcing)
+    for name, key, _u, _g in perf_pass.LEDGER_SPEC:
+        m = perf.RUN.metrics.get(SESSION + name)
+        if key in perf.RUN.forced and m is not None and m.get("value") is not None:
+            m["value"] -= perf.RUN.forced[key]
+    perf.RUN.conditions["forced"] = dict(perf.RUN.forced)
     return st.metrics
 
 
@@ -202,6 +281,15 @@ def drifted(end, names):
             out.append((name, base, val, bd))
     return out
 
+
+# The LEDGER line's figures, counted since the boot: the end probe's, less
+# what the checks made on purpose (perf.forcing), are the session's
+# (native/moy_kernel/memory_budget.md section 7).
+SESSION = "session "
+LEDGER = tuple(name for name, _k, _u, _g in perf_pass.LEDGER_SPEC)
+# What the session cost what the person feels, read at its end: a modal's
+# first frame and a window's drag (where windows are).
+FELT = ("modal open frame", "window drag fps", "window drag frame")
 
 RATES = ("desk idle fps", "desk idle loop", "%s fps" % perf.PROBE_CART,
          "%s frame" % perf.PROBE_CART)
@@ -244,3 +332,25 @@ def test_perf_drift_internal_sram(end_probe):
     (#91)."""
     drift_holds(end_probe, ["heap sram free", "heap sram largest"] + [
         "sram %s" % p for p in perf_pass.SRAM_PARTS])
+
+
+@needs("console")
+def test_perf_drift_ledger(end_probe):
+    """What the session cost the PSRAM ledger, read at its end: the takes
+    refused, the caches refused and dropped, the gives of blocks it never
+    booked and the gc's growth stall, each within its band of the board's
+    history, which gates them LOWER (native/moy_kernel/memory_budget.md section
+    7)."""
+    worse = perf.gate_keys([SESSION + name for name in LEDGER])
+    assert not worse, perf.worse_text(worse)
+
+
+@needs("console")
+def test_perf_drift_felt(end_probe):
+    """A modal's first frame and a window's drag at the session's end, each
+    within its band of the board's history: the caches a long session drops
+    or is refused are what those frames make or blit."""
+    names = [SESSION + n for n in FELT if n in end_probe]
+    assert SESSION + "modal open frame" in names, "the modal's frame was not read"
+    worse = perf.gate_keys(names)
+    assert not worse, perf.worse_text(worse)

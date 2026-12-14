@@ -142,6 +142,36 @@ def test_a_cart_made_in_chrome_lands_on_disk(tmp_path):
         assert "main.py" in {e["file"] for e in entries}, entries
 
 
+def _colours(png):
+    from PIL import Image
+    with Image.open(png) as im:
+        return len(im.convert("RGB").getcolors(1 << 24))
+
+
+def test_a_film_cart_served_from_a_boards_store_plays_in_the_page(tmp_path):
+    """Moybyte Island from a board's store: the pull carries its film.bin and
+    its images.moypak as their bytes (moy_sync.BINARY_SUFFIXES), and the page
+    plays the film from them, many colours a frame. The same cart without its
+    film.bin draws only the two lines saying the film did not reach it, the
+    control that the count tells the two apart."""
+    web_e2e.require("sync")
+    film = "moybyte.moybyte_island.moy"
+    seen = {}
+    for case in ("whole", "no_film"):
+        store = tmp_path / case / "store"
+        store.mkdir(parents=True)
+        for cart in (film, "moybyte.star_catcher.moy"):
+            shutil.copytree(ROOT / "system_carts" / cart, store / cart)
+        if case == "no_film":
+            (store / film / "film.bin").unlink()
+        with _twin(store) as base:
+            out = _browsershot("sync_film.json", base, tmp_path / case / "shots")
+        st = _played(out)
+        assert st and st["cart"] == "Moybyte Island" and st["err"] is None, out[-3000:]
+        seen[case] = _colours(tmp_path / case / "shots" / "film.png")
+    assert seen["whole"] > 12 and seen["no_film"] <= 4, seen
+
+
 def _files_wasm_zip(tmp_path):
     """The Files Wasm fixture built (tools/wasm_cart.py) and zipped as an
     export is, its sources left behind: the cart a page plays from its VFS."""

@@ -10,7 +10,7 @@
  * blit_window, scroll_rect and shift_rect, copy_block, blit_indices and its scaled source-rect form
  * (the sprite pickers'), the system-font (scale > 1) text rasterizer, and
  * the one-byte-a-pixel ops Paint's drawings are marked with (ifill, iline,
- * icopy, iflood). These loops were once written twice (a host shim and modmoy_gfx.c) and had already drifted; this file is
+ * icopy, iflood), and a sheet's decode out of its .moygfx text. These loops were once written twice (a host shim and modmoy_gfx.c) and had already drifted; this file is
  * the one copy.
  *
  * WHY IT MATTERS MORE THAN A TIDY-UP. The goldens
@@ -106,6 +106,15 @@ static inline int mg_is_moy_sheet(int w, int h, size_t len)
     return w == MOY_SHEET_W && h == MOY_SHEET_H &&
            len >= (size_t)(MOY_SHEET_W * MOY_SHEET_H);
 }
+
+/* A .moygfx text into the w x h palette-index sheet `pix` (`cap` bytes),
+ * by moy_codec.h's moy_sheet_hex: the rows read. */
+int mg_sheet_hex(uint8_t *pix, size_t cap, int w, int h, const char *s, size_t n, int clear);
+/* A map.moymap text's `w h` head and its rows into a w x h map's cells, by
+ * moy_codec.h's moy_map_head (the offset the rows start at; *w, *h set only
+ * by a head) and moy_map_hex (the rows read). */
+size_t mg_map_head(const char *s, size_t n, int *w, int *h);
+int mg_map_hex(uint8_t *cells, size_t cap, int w, int h, const char *s, size_t n);
 
 /* -- the libmoy bridge -------------------------------------------------------
  *
@@ -255,6 +264,11 @@ void mg_sspr(uint16_t *dst, size_t cap, int dw,
              int sx, int sy, int sw, int sh, int dx, int dy, int ddw, int ddh,
              int ck, int flip, const uint16_t *lut, const uint8_t *palt,
              int cam_x, int cam_y, int cx0, int cy0, int cx1, int cy1);
+void mg_image(uint16_t *dst, size_t cap, int dw,
+              const uint8_t *pix, size_t pix_len, int pw, int ph,
+              int sx, int sy, int sw, int sh, int dx, int dy, int ddw, int ddh,
+              int ck, int ck2, int flip, const uint16_t *lut, const uint8_t *palt,
+              int cam_x, int cam_y, int cx0, int cy0, int cx1, int cy1);
 /* u/v/du/dv are 16.16 fixed point. */
 void mg_tline(uint16_t *dst, size_t cap, int dw,
               const uint8_t *cells, size_t cells_len, int mw, int mh,

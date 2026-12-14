@@ -10,6 +10,7 @@ from runtime import host_app, ui_draw
 
 from ws_helpers import build_desktop_ws as _ws, select_on_home
 from ws_helpers import boot_on_fixture, install_shape, settle_badges
+from new_picker import pick_new
 
 @pytest.fixture(autouse=True)
 def _on_the_night_fixture(monkeypatch):
@@ -115,8 +116,8 @@ def test_a_long_app_title_keeps_every_desk_icon_on_the_canvas(tmp_path):
     its icon with. The cell sizes to the LONGEST label, so an unbounded title
     marched the last column past the right edge -- and an icon drawn off the
     canvas is unreachable, not merely ugly. It clips inside its band instead."""
-    long_title = "CALCULATING MACHINE DELUXE"
-    ws = _desk_on_a_black_field(tmp_path, size=(3072, 1800), fs=3, titles={"calc": long_title})
+    long_title = "THE HANDBOOK OF EVERY TRICK"
+    ws = _desk_on_a_black_field(tmp_path, size=(3072, 1800), fs=3, titles={"handbook": long_title})
     cv = ws.sys_canvas
     rects = ws.wm._backdrop_layer._icon_rects()
     assert any(label == long_title for _k, _b, _p, label, _c in rects)
@@ -324,7 +325,7 @@ def test_make_change_and_new_from_the_console_home_open_a_desk_window(tmp_path):
     to the console-mode home, on the tab and the card it came from (R5-05)."""
     ws = _ws(tmp_path)
     drv = _drv(ws)
-    ws.spine.open_app(ws.app("calc"))
+    ws.spine.open_app(ws.app("handbook"))
     drv.frame(1 / 30)
     ws.home.open_library()
     drv.frame(1 / 30)
@@ -334,7 +335,7 @@ def test_make_change_and_new_from_the_console_home_open_a_desk_window(tmp_path):
     ws.home.launch_selected()                          # Make's tap edits
     drv.frame(1 / 30)
     assert ws.wm.mode == "desktop" and ws.wm.desk_open()
-    assert ws.wm.z_order == ["calc", "menu"] and ws.screen == "menu"
+    assert ws.wm.z_order == ["handbook", "menu"] and ws.screen == "menu"
     assert ws.cart.get("path") == want
     ws.wm.close_window_kind("menu")               # the Editor's X
     drv.frame(1 / 30)
@@ -345,7 +346,7 @@ def test_make_change_and_new_from_the_console_home_open_a_desk_window(tmp_path):
     assert _select(ws, "Star Catcher")
     ws.home.change_selected()                          # CHANGE = the Editor, a window
     drv.frame(1 / 30)
-    assert ws.wm.mode == "desktop" and ws.wm.z_order == ["calc", "menu"]
+    assert ws.wm.mode == "desktop" and ws.wm.z_order == ["handbook", "menu"]
     ws.wm.close_window_kind("menu")
     drv.frame(1 / 30)
     assert ws.wm.mode == "console" and ws.launcher.tab == "games"
@@ -354,9 +355,10 @@ def test_make_change_and_new_from_the_console_home_open_a_desk_window(tmp_path):
     ws.launcher.sel = 0                           # the "+ New" card
     n0 = len(ws.carts.all)
     ws.home.launch_selected()
+    pick_new(ws)
     drv.frame(1 / 30)
     assert len(ws.carts.all) == n0 + 1
-    assert ws.wm.mode == "desktop" and ws.wm.z_order == ["calc", "menu"]
+    assert ws.wm.mode == "desktop" and ws.wm.z_order == ["handbook", "menu"]
     assert ws.cart.get("type") == "game"
     made = ws.cart.get("path")
     ws.wm.close_window_kind("menu")
@@ -366,7 +368,7 @@ def test_make_change_and_new_from_the_console_home_open_a_desk_window(tmp_path):
     # The parked windows came through the trip untouched.
     ws.home.open_desk()
     drv.frame(1 / 30)
-    assert ws.wm.z_order == ["calc"]
+    assert ws.wm.z_order == ["handbook"]
 
 
 def test_closing_the_editor_stays_on_the_desk_once_another_window_opened(tmp_path):
@@ -452,5 +454,6 @@ def test_fullscreen_tiers_are_untouched(tmp_path):
     ws.home.set_home_tab("make")
     ws.launcher.sel = 0                           # Make's "+ New"
     ws.home.launch_selected()
+    pick_new(ws)
     assert ws.wm.top_kind() == "menu"             # a new game, in the Editor
 

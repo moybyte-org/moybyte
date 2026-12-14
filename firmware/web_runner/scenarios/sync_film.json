@@ -1,0 +1,7 @@
+{"query": "?handheld=1&dev=1", "boot_ms": 20000, "steps": [
+  {"note": "A BOARD-served page plays the film cart from what the pull brought: its main.lua and sounds as text, its film.bin and images.moypak as bytes.", "wait": 2500},
+  {"js": "WORKER.postMessage({t:'open',cart:'moybyte.moybyte_island.moy'}),'opened'"},
+  {"wait": 7000},
+  {"js": "__moyState().then(s => JSON.stringify({cart: s.cart, err: s.cart_error, pmem: s.pmem}))"},
+  {"shot": "film"}
+]}

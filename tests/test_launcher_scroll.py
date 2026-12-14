@@ -584,8 +584,11 @@ def test_the_strip_shows_the_verbs_the_input_has_keys_for(tmp_path, kind, monkey
         if kind == "pad":
             assert (items, verbs) == (["confirm", "Change", "options", "Options"],
                                       ["change", "options"])
+        elif kind == "keys":
+            assert items[::2] == ["N", "C", "Ctrl D", "Del"]
         else:
-            assert items[::2] == ["N", "C", "Y", "X"]
+            assert items[::2] == ["N", "C", "options"], "the T-Deck's M: the card's menu"
+            assert verbs == ["new", "change", "options"]
     finally:
         ui_draw.input_kind("keys")
 

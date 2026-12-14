@@ -10,7 +10,7 @@ REPL, WiFi via the C6, GT911 touch, SD, the DSI panel and the console run on
 glass, the launcher under `WindowedWM`. Colours are canonical RGB565 (the
 T-Deck's byte-swapped wire order is `PAL565_WIRE`), the DPI scans out a
 `num_fbs` ping-pong, and the 180° panel mount takes both touch flips
-(`MOY_INPUT_TOUCH_FLIP_X/Y` in `mpconfigboard.h`). Play speed comes from the
+(`flip_x` and `flip_y` in board.toml's `[profile.touch]`). Play speed comes from the
 quiet-frame partial repaint (`WindowedWM.draw_stack`), the hardware-PPA game
 composite and the async-composite overlap; the numbers are #58's and #66's.
 
@@ -65,7 +65,10 @@ before re-proposing it. And #159's L2 bump (`1665425`) then reached the target
 the whole lever existed for. Why, with numbers:
 `docs/perf_native_gap_v1.md` §6; per-cart fps: `docs/perf/ledger.md`, never here.
 
-OTA is wired on this board like every other. The high-speed USB OTG port,
+OTA is wired on this board like every other: an update goes in through the
+installer in `factory`, from the card the OS staged it on or, with no card,
+over the C6 (`native/moy_installer/README.md`), and the installer's lines go
+out on the CH343's UART. The high-speed USB OTG port,
 the board's USB Type-A connector (Waveshare's wiki; its two Type-C are the
 CH343 and the USB-Serial/JTAG), is the `usb` device API's host (`native/moy_usb/moy_usb.h`: HID reports,
 CDC-ACM serial and USB-MIDI for the process holding it), so MicroPython's
@@ -201,13 +204,17 @@ dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
 
 - `boards/MOYBYTE_P4/` — out-of-tree board def: the `C6_WIFI` variant's
   sdkconfig fragments + `sdkconfig.board` (PSRAM @ 200MHz, 32MB flash, the
-  custom partition table) + `partitions-moybyte-p4.csv` (OTA-shaped 2×6.5 MiB app
-  slots — the default 4MiBplus table's ~1.94MB app can't hold the frozen
-  console — then the 128 KiB coredump partition a panic writes its ESP-IDF
-  core dump to (`tools/coredump.py` reads it), then `pmem` (128 KiB,
-  `native/moy_store/moy_plog.h`), with the tail from 0xD50000
-  left unlisted so mainline auto-builds the vfs over it; a cable flash that moves it erases the new store's first
-  blocks and the store re-seeds, see the CSV).
+  custom partition table) + `partitions-moybyte-p4.csv`: the table at
+  0x10000 and otadata at 0x1D000, one 8.5 MiB app slot (`ota_0`) beside the
+  installer in `factory` (#111, `native/moy_installer`), the 128 KiB coredump
+  partition a panic writes its ESP-IDF core dump to (`tools/coredump.py`
+  reads it), `pmem` (128 KiB, `native/moy_store/moy_plog.h`), with the tail
+  from 0xA20000 to 32 MB left unlisted (its code area at the end, mapped
+  past the 16 MB line by the bootloader's 32-bit cache reads,
+  `native/moy_store/code_area.md`, section 1) so mainline auto-builds the vfs over it; a cable
+  flash that moves it erases the new store's first blocks and the store
+  re-seeds, see the CSV. The build prints the app slot's headroom and the
+  installer's.
 - `native/p4/moy_dsi/` (repo root — the P4 SILICON tier since 2026-09-06, shared
   with the Guition JC8012P4A1C and staged here by `board.toml` `[native.p4]`;
   this board names `MOY_DSI_PANEL_EK79007` in its `mpconfigboard.cmake`) — the
@@ -305,7 +312,7 @@ dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
   card-or-no-card. `native/moy_sd/moy_sd.c` pokes it before the card's first
   command: `0x501151D8 |= (1<<7)|(1<<14)` then `|= (1<<8)`
   (PMU_EXT_LDO_P1_0P2A: SW-own, tie to 3.3V rail, power on; the register is
-  `MOY_SD_MMC_LDO_REG` in `mpconfigboard.h`), then brings slot 0 up once from
+  board.toml's `[profile.card]` `ldo_reg`), then brings slot 0 up once from
   the board.toml `sdmmc0` row (4-bit, 20 MHz; never torn down). The console
   calls it as `moy_sd.up()` from `device/p4_desktop.py`'s `p4_card` (shared
   with the Guition P4), and the kernel's recovery floor with no VM; then
@@ -337,6 +344,11 @@ dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
   CLK18/CMD19/D0-3=14-17/reset 54). Constructing `machine.SDCard(slot=1)`
   panics the board. SD card = slot 0, C6 = slot 1, panel = DSI — three
   separate buses, so the T-Deck's #56 SD↔display war does not exist here.
+  The two slots share one host and its DMA, which a restart brings to idle
+  before resetting it (`moybyte_patch_p4_restart_system` in
+  `tools/esp32_build_lib.sh` says why): reset mid-transfer, it left the
+  AXI interconnect deadlocked and both slots failing until a chip reset,
+  which `native/moy_sd`'s boot check now makes (THE AXI DEADLOCK).
 - **WiFi needs NO C6 flash**: the factory ESP-Hosted slave firmware on the C6
   is compatible with v1.28's hosted host and the wiring matches the Espressif
   Function EV board the stock config targets.
@@ -427,10 +439,13 @@ below, so re-check against those, not against it.
   BAT). The ETA6098's STAT drives the LED beside it and no GPIO, and no pin
   sees `VCC'_5V`, so BAT's voltage is all the console reads of the power
   path: at the charger's 4.2 V hold (`hold_mv`) a USB-C feeds the board and
-  no cell's level reads, with a cell or without one. A full cell on USB and an
-  empty socket read the same, and the socket is mostly empty (owner,
-  2026-12-05), so the bar then shows no battery at all; a cell alone, under
-  the board's load, reads below it and gives its level.
+  no cell's level reads. An empty socket on USB reads the charger probing for
+  a cell instead, a sawtooth from about 0.6 V up to as much as 3.5 V every
+  two seconds or so (2026-12-13), whose top alone would read as a low cell:
+  the gauge answers the lowest of its last reads, which the sawtooth puts
+  under any cell's. The socket is mostly empty (owner, 2026-12-05), so the bar
+  then shows no battery at all; a cell alone, under the board's load, reads
+  below the hold and gives its level.
 - **Battery connector J4 is 2-pin (GND/BAT)**; the wiki calls it MX1.25, rated
   ~1A per contact — **a mismatch with the fitted 2A charge setting**. Either bypass
   J4 (solder leads / JST-PH / XT30) or swap R89 to 150K for 1.2A. Meter the polarity

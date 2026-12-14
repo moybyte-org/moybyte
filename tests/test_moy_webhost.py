@@ -239,6 +239,29 @@ def test_a_theme_packages_font_crosses_both_ways_as_its_bytes(tmp_path):
     assert (root / "dusk.moy" / "parts.moygfx").read_bytes() == sheet
 
 
+def test_a_carts_data_and_image_pack_cross_both_ways_as_their_bytes(tmp_path):
+    """The kernel's two copies of the binary rule take a cart's data
+    (`*.bin`) and its image pack (`*.moypak`) as runtime/carts/moy_sync's
+    BINARY_SUFFIXES does: the pull hands them as their bytes, and the apply
+    writes them from a batch."""
+    import base64
+    root = _store(tmp_path)
+    film = bytes((i * 151 + (i >> 9)) & 255 for i in range(70000))
+    pak = b"moypak1\n" + bytes(range(256)) * 40
+    (root / "hop.moy" / "film.bin").write_bytes(film)
+    (root / "hop.moy" / "images.moypak").write_bytes(pak)
+    b = _pull(root)
+    assert base64.b64decode(b["hop.moy/film.bin"]["b"]) == film
+    assert base64.b64decode(b["hop.moy/images.moypak"]["b"]) == pak
+    h = wh.WebHost(str(root), port=0)
+    resp = h.handle_http("POST", "/sync", _batch(
+        {"p": "hop.moy/data.bin", "b": base64.b64encode(film[:3000]).decode()},
+        {"p": "hop.moy/more.moypak", "b": base64.b64encode(pak[:3000]).decode()}))
+    assert _json(resp) == {"ok": 2, "err": []}, resp
+    assert (root / "hop.moy" / "data.bin").read_bytes() == film[:3000]
+    assert (root / "hop.moy" / "more.moypak").read_bytes() == pak[:3000]
+
+
 def test_a_recorded_sound_crosses_from_the_browser_to_the_board_and_back(tmp_path):
     """A cart's recording (SPEC.md 8.4: `{"clip": "clip_00.pcm"}` in its
     sounds.json, 16-bit mono at 11,025 Hz) through the real wire both ways:
@@ -289,9 +312,9 @@ def test_an_unreadable_file_is_skipped_not_fatal(tmp_path):
     the store is the kid's, and one odd file in it should cost that file. And
     it is ABSENT, never present and empty."""
     root = _store(tmp_path)
-    (root / "hop.moy" / "blob.bin").write_bytes(b"\xff\xfe\x00\x01")
+    (root / "hop.moy" / "blob.dat").write_bytes(b"\xff\xfe\x00\x01")
     b = _pull(root)
-    assert "hop.moy/blob.bin" not in b
+    assert "hop.moy/blob.dat" not in b
     assert "hop.moy/main.py" in b, "one bad file killed the rest"
 
 
@@ -1205,6 +1228,34 @@ def test_sync_routes_an_apps_batch_into_the_apps_root(tmp_path):
                                               root="apps"))
     assert json.loads(r.split(b"\r\n\r\n", 1)[1])["ok"] == 1
     assert not (apps / "tetris").exists()
+
+
+def test_a_served_apps_prefs_file_from_the_page_never_reaches_the_boards_disk(tmp_path):
+    """An app whose service runs on the board keeps its prefs in the
+    service's store, whose rows cross key by key as 'P': the page's file of
+    them is taken and dropped, written, published or deleted, so a reboot
+    never starts the service on the page's copy. Another app's lands."""
+    from runtime import net_binding
+    root = _store(tmp_path)
+    apps = _apps(tmp_path)
+    (apps / "moymesh").mkdir()
+    (apps / "moymesh" / "%prefs").write_bytes(b"log = [1]\n")
+    h = wh.WebHost(str(root))
+    net_binding._serve_prefs("moymesh")
+    try:
+        page = base64.b64encode(b"log = [0]\n").decode()
+        r = h.handle_http("POST", "/sync", _batch(
+            {"p": "moymesh/%prefs", "b": page}, {"p": "pong/%prefs", "b": page},
+            root="apps"))
+        assert json.loads(r.split(b"\r\n\r\n", 1)[1]) == {"ok": 2, "err": []}
+        assert (apps / "moymesh" / "%prefs").read_bytes() == b"log = [1]\n"
+        assert (apps / "pong" / "%prefs").read_bytes() == b"log = [0]\n"
+        r = h.handle_http("POST", "/sync", _batch({"p": "moymesh/%prefs", "d": 1},
+                                                  root="apps"))
+        assert json.loads(r.split(b"\r\n\r\n", 1)[1])["ok"] == 1
+        assert (apps / "moymesh" / "%prefs").read_bytes() == b"log = [1]\n"
+    finally:
+        net_binding._serve_prefs(None)
 
 
 def test_sync_refuses_an_apps_op_that_is_not_one_apps_bytes(tmp_path):

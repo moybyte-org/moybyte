@@ -23,11 +23,13 @@
 //   MoyBoot.rgba(fb, out)             fb's pixels into out, a Uint32Array
 //                                     over an ImageData's bytes
 //   MoyBoot.kept(dark)                what the next start plays on: {pal,
-//                                     anim}, the splash palette and Settings'
-//                                     Boot animation switch the console kept
-//                                     (page_link.py's keep, MoyBoot.keep),
-//                                     else Moy Day's splash or, `dark`, Moy
-//                                     Night's, and the animation on
+//                                     anim, vol}, the splash palette, Settings'
+//                                     Boot animation switch and the console's
+//                                     volume (the chime's level, 0..7) the
+//                                     console kept (page_link.py's keep,
+//                                     MoyBoot.keep), else Moy Day's splash or,
+//                                     `dark`, Moy Night's, the animation on and
+//                                     the volume the console starts at, 7
 //   MoyBoot.DURATION, STILL           the timeline's ends, ms
 (function (G) {
 "use strict";
@@ -985,7 +987,7 @@ function stored() {
 function kept(dark) {
     const o = stored();
     return { pal: Array.isArray(o.pal) && o.pal.length === 6 ? o.pal : dark ? NIGHT : DAY,
-        anim: o.anim !== false };
+        anim: o.anim !== false, vol: o.vol >= 0 && o.vol <= 7 ? o.vol | 0 : 7 };
 }
 function keep(k, v) {
     const o = stored();

@@ -82,7 +82,7 @@ _SIGS = (
     ("moy_removed_drop", [_P, _P], c.c_int),
     ("moy_cat_scan", [_P, _CATFN, _NOTE, c.c_void_p], c.c_int),
     ("moy_cat_entry", [_P, _CATFN, _NOTE, c.c_void_p], c.c_int),
-    ("moy_cat_load", [_P, _LOADFN, _NOTE, c.c_void_p], c.c_int),
+    ("moy_cat_load", [_P, c.c_int, _LOADFN, _NOTE, c.c_void_p], c.c_int),
     ("moy_cat_copy", [_P, _P, _P], c.c_int),
     ("moy_cat_folder", [_P, _S, _P, _P, _S], _S),
     ("moy_json_ws", [c.c_void_p, c.c_void_p], c.c_void_p),
@@ -264,7 +264,8 @@ def _entry(at, e):
 
 
 def _files_of(f, n):
-    return [(_str(f[i].name, f[i].name_n), _str(f[i].text, f[i].n)) for i in range(n)]
+    return [(_str(f[i].name, f[i].name_n), _str(f[i].text, f[i].n) if f[i].text else None)
+            for i in range(n)]
 
 
 def _update(d, v):
@@ -276,7 +277,7 @@ def _update(d, v):
             d[k] = x
 
 
-def _whole(at, ct):
+def _whole(at, ct, lean=False):
     """The cart's dict, as modmoy_store.c's load_one builds it."""
     d = _entry(at, ct.e)
     del d["icon_rows"]
@@ -285,10 +286,14 @@ def _whole(at, ct):
     _update(cfg, _span(ct.cfg_file))
     d["cfg"] = cfg
     d["flags"] = _str(ct.flags, ct.flags_n) if ct.flags else None
-    d["src"] = _str(ct.src, ct.src_n)
+    d["src"] = _str(ct.src, ct.src_n) if ct.src else None
+    d["mpy"] = _str(ct.mpy, ct.mpy_n) if ct.mpy else None
+    d["mpy_layout"] = bool(ct.mpy_flags & 1)
+    d["mpy_flags"] = int(ct.mpy_flags)
     d["src_before"] = _files_of(ct.before, ct.before_n)
     d["src_after"] = _files_of(ct.after, ct.after_n)
-    d["sprites"] = _str(ct.sprites, ct.sprites_n) if ct.sprites else None
+    if not lean:
+        d["sprites"] = _str(ct.sprites, ct.sprites_n) if ct.sprites else None
     d["sounds"] = _span(ct.sounds)
     d["map"] = _str(ct.map, ct.map_n) if ct.map else None
     d["blocks"] = _span(ct.blocks)
@@ -551,9 +556,11 @@ def binding():
             _raise(rc)
         return out[0] if out else None
 
-    def load(path):
+    def load(path, lean=False):
         p = os.fspath(path)
-        rc, out = _walk_cat(_lib().moy_cat_load, _path(p), lambda ct: _whole(p, ct), _LOADFN)
+        rc, out = _walk_cat(lambda at, fn, note, ctx: _lib().moy_cat_load(at, int(bool(lean)), fn,
+                                                                          note, ctx),
+                            _path(p), lambda ct: _whole(p, ct, lean), _LOADFN)
         if rc and rc != _NONE:
             _raise(rc)
         return out[0] if out else None

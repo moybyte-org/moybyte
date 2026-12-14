@@ -119,12 +119,15 @@ static moycore_run *hw_row(host_wasm *r)
 }
 #define WRUN (*hw_row(r))
 
-/* The run's console goes; the run object stays its owner's to free. */
+/* The run's console goes, and the binding over it first: its layers are
+ * freed through the console's host, which the row holds. The run object stays
+ * its owner's to free. */
 static void hw_release(host_wasm *r)
 {
     moycore_run *row = moycore_run_of(r->rh);
     if (row) {
         moycore_run_use(row);
+        moy_wasm_close(&r->w);
         moycore_lua_close();             /* its scenes and paint images */
         moycore_run_close(&row->c);
         moycore_run_end(row);
@@ -251,10 +254,10 @@ void hw_interp_footprint(uint64_t memory, uint64_t module_len, uint64_t pages_fr
 /* The free a load can count on, by a board's own answer
  * (moy_wasm_usable_free): `free_` is the host's configured limit and `room`
  * the pages its heap's pieces hold, as a board's moy_pages_room reports. */
-uint64_t hw_usable_free(uint64_t memory, uint64_t module_len, int interp, uint64_t pages_from,
+uint64_t hw_usable_free(uint64_t memory, uint64_t module_len, int shape, uint64_t pages_from,
                         uint64_t free_, uint64_t room)
 {
-    return moy_wasm_usable_free(memory, module_len, interp != 0, pages_from, free_, room);
+    return moy_wasm_usable_free(memory, module_len, shape, pages_from, free_, room);
 }
 
 /* The app ABI's import adapter (native/moy_app/moy_app_wasm.h), in this same
@@ -546,6 +549,13 @@ int hw_image_put(host_wasm *r, const char *name, const char *text, int n)
     return n < 0 || moycore_lua_image_put(name, text, (size_t)n) != 0;
 }
 
+/* A packed paint image (moycore_lua_image_put_at). */
+int hw_image_put_at(host_wasm *r, const char *name, const char *dir, long at, long n)
+{
+    hw_row(r);
+    return at < 0 || n < 0 || moycore_lua_image_put_at(name, dir, (uint32_t)at, (size_t)n) != 0;
+}
+
 int hw_scene_put(host_wasm *r, const char *name, const char *text, int n)
 {
     hw_row(r);                          /* its row, the one the tables are put in */
@@ -774,7 +784,6 @@ void hw_free(host_wasm *r)
         }
     /* the store is the open run's; with another still open the next run's first row replaces it */
     if (G_RUNS == NULL && moy_uitree_wasm_end != NULL) moy_uitree_wasm_end();
-    moy_wasm_close(&r->w);
     if (r->env) wasm_runtime_destroy_exec_env(r->env);
     if (r->inst) wasm_runtime_deinstantiate(r->inst);
     if (r->module) wasm_runtime_unload(r->module);

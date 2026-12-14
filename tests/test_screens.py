@@ -9,7 +9,7 @@ import pytest
 
 from runtime import moy_input as mi
 from runtime import ui_draw
-from ws_helpers import (build_desktop_ws, build_ws, hold_ticks, make_drv, no_unlock_banner,
+from ws_helpers import (build_desktop_ws, build_ws, hold_ticks, make_drv, no_unlock_banner, open_calc,
                         open_cart, settle_badges)
 
 _DT = 1 / 30
@@ -150,12 +150,12 @@ def test_a_full_screen_row_is_the_desks_bar_in_size(tmp_path):
     ws, drv = _desk(tmp_path, panel_diagonal_in=7.0)
     a = _full(ws, drv, "settings")
     _full(ws, drv, "files")
-    _full(ws, drv, "calc")
+    _full(ws, drv, "handbook")
     ws.screens.go(0)
     _frames(ws, drv)
     bar, cell = ws.bar_layer.cell("desk", "screens")
     import bar_engine
-    r = bar_engine._PAGE[0].rect_of("3/screen")     # Calc's: no neighbour of it marked
+    r = bar_engine._PAGE[0].rect_of("3/screen")     # Handbook's: no neighbour of it marked
     on_bar = _ink(ws.wm.root_canvas, (r[0], bar[1][1] + cell[1], r[2], cell[3]))
     ws.screens.go(1)
     _frames(ws, drv)
@@ -271,6 +271,36 @@ def test_a_handhelds_running_apps_are_its_screens(tmp_path):
     assert ws.run is brick and sc.current() == 2
 
 
+def test_the_logs_current_process_follows_the_front_run(tmp_path):
+    """What a run's end frees is filed under the log's current process, so
+    that is the front run's: the shell's at home, the run Switch to brings
+    forward, and never a run a close ended."""
+    import moy_log
+    ws, drv = _hand(tmp_path)
+    open_cart(ws, "Star Catcher")
+    _frames(ws, drv)
+    star = ws.run.player
+    assert moy_log.current() == star.pid
+    assert ws.procs.minimise()
+    _frames(ws, drv)
+    assert moy_log.current() == moy_log.SHELL
+    open_cart(ws, "Brick Siege")
+    _frames(ws, drv)
+    brick = ws.run.player
+    assert moy_log.current() == brick.pid != star.pid
+    assert ws.procs.screen_go(star.run)          # Switch to
+    _frames(ws, drv)
+    assert ws.run.player is star and moy_log.current() == star.pid
+    (p,) = ws.procs.list
+    assert p.player is brick
+    ws.procs.close(p)
+    _frames(ws, drv)
+    assert moy_log.current() == star.pid
+    ws.spine.exit_to_caller()
+    _frames(ws, drv)
+    assert moy_log.current() == moy_log.SHELL
+
+
 def test_the_screens_allocate_nothing_on_a_still_frame(tmp_path):
     ws, drv, a, b = _two(tmp_path)
     import tracemalloc
@@ -360,7 +390,7 @@ def _calc_and_full(tmp_path, slide, whole):
     from the drag's backdrop cache."""
     ws, drv = _desk(tmp_path, slide, panel_diagonal_in=7.0)
     ws.wm.backdrop_disabled = whole
-    ws.spine.open_app(ws.app("calc"))
+    open_calc(ws)
     _frames(ws, drv)
     _full(ws, drv, "settings")
     return ws, drv
@@ -384,7 +414,7 @@ def test_a_window_dragged_after_a_slide_shows_a_whole_repaint(tmp_path, bufs):
         _ringed(ws, drv, rs)
         _ringed(tw, tdrv, rt)
     assert rs.glass() == rt.glass()
-    win = ws.wm.windows["calc"]
+    win = ws.wm.windows["desktop"]
     x0, y0 = win.x, win.y
     gx, gy = win.x + win.w // 2, win.y + win.title_h // 2
     for d in (drv, tdrv):
@@ -492,15 +522,13 @@ def test_projects_hands_its_screen_to_the_editor_it_opens(tmp_path):
     assert [n for n, _r, _s in ws.wm.frame_buttons(e)][0] == "back"   # the way back shows
 
 
-@pytest.mark.parametrize("how", ["backspace", "esc", "b", "chevron", "close"])
+@pytest.mark.parametrize("how", ["esc", "b", "chevron", "close"])
 def test_the_editors_back_gives_the_screen_to_projects_again(tmp_path, how):
     ws, drv, s, card = _projects_full(tmp_path)
     ws.home.change_selected(ws.projects_grid)
     _frames(ws, drv)
     e = ws.wm.windows["menu"]
-    if how == "backspace":
-        drv.type_char(0x08)
-    elif how == "esc":
+    if how == "esc":
         drv.escape()
     elif how == "b":
         drv.press("b")

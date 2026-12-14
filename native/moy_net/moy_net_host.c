@@ -52,6 +52,18 @@ unsigned char moy_web_online;
 unsigned char moy_web_loader[65536];
 unsigned int moy_web_loader_len;
 
+// The app folder whose prefs its service keeps (moy_sync_apply.c's
+// moy_prefs_service_owns), as a test names it; "" none.
+static char host_served[64];
+
+void moy_net_host_serve_prefs(const char *id) {
+    snprintf(host_served, sizeof(host_served), "%s", id ? id : "");
+}
+
+int moy_prefs_service_owns(const char *id, size_t n) {
+    return host_served[0] && strlen(host_served) == n && memcmp(host_served, id, n) == 0;
+}
+
 void moy_net_host_stamp(const char *stamp) {
     snprintf(moy_web_stamp, sizeof(moy_web_stamp), "%s", stamp ? stamp : "");
 }

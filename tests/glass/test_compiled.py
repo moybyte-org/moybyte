@@ -1,6 +1,7 @@
 # Map (grep -n a name to jump there):
 #   -- WASI commands in the shell     wasi_commands_run
-#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates
+#   -- the shortfall posted off the VM's task  a_posted_shortfall_is_served_on_the_vms_task
+#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_runs_in_place
 #   -- an unsigned module's admission  wasm_unsigned_cart_follows_its_consent
 #   -- a cart too big for the board   wasm_too_big_cart_opens_the_notice
 #   -- the timed lanes                timed_lanes_run
@@ -24,7 +25,8 @@ import time
 import pytest
 
 import glass
-from glass import needs
+import on_glass
+from glass import needs, chaos, perf
 from on_glass import (cart_up, APP_ROLES, APP_SHORT, APP_TREE, JET_TITLE, RESCAN, ROOT, STUCK,
                       STUCK_BUDGET_MS, WASM_APPS, WASM_CARTS, WASM_STEP_20000,
                       _RUN_CRC, _UI_FAIL, _UI_FRAMES, _door, _push_folder,
@@ -283,6 +285,234 @@ def wasi_commands_run(board, board_dir):
         pytest.skip("no rustc with the wasm32-wasip1 target for the Rust hello")
     runs("wasi.hello/hello on glass", (0, ["hello from rust, 3 args", "on", "glass"]))
 
+# -- the shortfall posted off the VM's task (native/moy_kernel/moy_mem.h) -------
+
+# moy_mem.stats() fields: free, reserved, the caches' bytes, drops, posts,
+# the reserve, the growth step
+_ST = ("(lambda s: (s[0], s[17], s[15], s[10], s[16], s[19], s[20]))"
+       "(__import__('moy_mem').stats())")
+
+
+def _post_answer(board, timeout=20.0):
+    """moy_wasm.post_probe()'s answer, (posted, waited_ms, why), waited for."""
+    end = time.time() + timeout
+    while time.time() < end:
+        got = board.pyval("__import__('moy_wasm').post_probe()", strict=True)
+        if got is not None:
+            return got
+        board.drain(0.2)
+    raise AssertionError("the post probe had no answer in %d s: its shortfall hangs (%s)"
+                         % (timeout, _where(board)))
+
+
+def _post_from_a_thread(board, total, hold_ms=0):
+    """A shortfall of `total` bytes posted from a thread of moy_wasm's own
+    (moy_wasm.post_probe): (posted, waited_ms, why), the stats before, after."""
+    st0 = board.pyval(_ST, strict=True)
+    board.pyval("__import__('moy_wasm').post_probe(%d, 0, %d)" % (total, hold_ms), strict=True)
+    got = _post_answer(board, timeout=hold_ms / 1000.0 + 20.0)
+    return got, st0, board.pyval(_ST, strict=True)
+
+
+# The probe's cache, sized from the ledger's own figures as it stands: a
+# cache is made only where PSRAM free, less it, stays at or above the reserve
+# plus one growth step (memory_budget.md, decision 3), so `want` bytes are
+# asked of the drops first (moy_mem.room, on the VM's task: the desk's own
+# caches may hold that headroom) and the cache is what the headroom then
+# leaves, up to `want`, less a margin for what a frame takes meanwhile. A
+# plain ledger cache, so it is the same on every board: no canvas, and no
+# size the canvas's refusal memo bars. ws._pp_made: (bytes, free, reserve,
+# step, live).
+_PROBE = """
+import moy_mem
+s = moy_mem.stats()
+moy_mem.room(%(want)d + s[19] + s[20], %(want)d + s[20])
+s = moy_mem.stats()
+n = min(%(want)d, max(0, s[0] - s[19] - s[20] - 16384) // 4096 * 4096)
+ws._pp_lay = moy_mem.cache(n, moy_mem.STAMP) if n >= %(least)d else None
+ws._pp_made = (n, s[0], s[19], s[20], ws._pp_lay is not None and ws._pp_lay.live)
+"""
+
+_UNPROBE = """
+if getattr(ws, '_pp_lay', None) is not None:
+    __import__('moy_mem').free(ws._pp_lay)
+ws._pp_lay = None
+"""
+
+
+# The headroom the probes below are made from: PSRAM free and the caches
+# the ledger may drop, over the reserve and a growth step. A session's gc
+# heap keeps the areas it grew wherever a survivor pins one
+# (tools/patch_gc_shrink_tail.py cuts only an area grown beside a run), and
+# no drop takes them back: an 8 MB board's long session leaves less than
+# the 768 KB probe and what the stuck run and the WASI command take beside
+# it. Below this, the check boots the board first, which gives it the
+# headroom a boot has (over 2 MB on the T-Deck, the CoreS3 and the Guition S3).
+POST_ROOM = 1024 * 1024
+
+
+def _post_room(board):
+    s = board.pyval("__import__('moy_mem').stats()", strict=True)
+    return s[0] + s[15] - s[19] - s[20]
+
+
+def _probe_cache(board, want, least):
+    """A ledger cache of `want` bytes from the headroom (_PROBE), at least
+    `least`: (bytes, free, reserve, step, live), asserted live."""
+    board.pyexec(_PROBE % {"want": want, "least": least}, strict=True, timeout=60)
+    made = board.pyval("ws._pp_made", strict=True)
+    assert made[4], ("the probe's cache was refused: %d bytes of at least %d, PSRAM free "
+                     "%d over a reserve %d and a growth step %d (%s)"
+                     % (made[0], least, made[1], made[2], made[3],
+                        board.pyval("__import__('moy_mem').why()", strict=True)))
+    return made
+
+
+# PSRAM filled to its last `%d` bytes, in 16 KB blocks and then 4 KB ones
+# for the pieces a 16 KB block no longer fits. The list is made, and the gc
+# heap collected, before PSRAM is short: a gc heap that had to grow past the
+# reserve meanwhile would raise MemoryError and leave the fill short of its
+# mark, a different shortfall each run.
+_FILL = """
+import gc, moy_alloc, moy_mem
+gc.collect()
+ws._pp_fill = [None] * 4096
+n = 0
+for k in (16384, 4096):
+    try:
+        while n < 4096 and moy_mem.stats()[0] > %d:
+            ws._pp_fill[n] = moy_alloc.alloc(k)
+            n += 1
+    except MemoryError:
+        pass
+ws._pp_filled = (moy_mem.stats()[0], ws._pp_lay.live, n)
+"""
+
+_UNFILL = """
+for v in getattr(ws, '_pp_fill', None) or ():
+    if v is not None:
+        __import__('moy_alloc').free(v)
+ws._pp_fill = None
+""" + _UNPROBE
+
+
+def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
+    """THE SHORTFALL (native/moy_kernel/moy_mem.h): a take off the VM's task
+    that PSRAM cannot give posts its shortfall to the VM's task, which drops
+    caches for it, and the asker goes on.
+
+    From a thread of moy_wasm's own (moy_wasm.post_probe), with the desk
+    idle: a shortfall a cache's drop makes is served (posts and drops rise,
+    the post answers True); one the caches left cannot make is answered
+    False at once, nothing dropped. With the VM's task blocked in a stuck
+    compiled cart's frame, a post from a thread that is not that cart's
+    waits for the frame to return (moy_wasm_vm_wait): the runaway watch ends
+    the frame at its budget, and the post, of 64 KB past what PSRAM had free
+    when it asked, is then served on the VM's task through moy_vmq's hop (the
+    served outcome, which is the deterministic one: the watch always ends
+    Stuck Wasm's frame well inside the wait's bound, and the probe cache or
+    the stuck run's own end makes the 64 KB). Then a WASI command's memory.grow with PSRAM
+    filled to its last 128 KB beside a cache of 384 to 768 KB (the command
+    loaded first, its grow waiting for a file the console deletes once the
+    fill is done, so the grow never meets a fill half made): the grow runs
+    short on the command's own thread, its shortfall is served on the VM's
+    task, and the grow succeeds. Each probe cache is made from the headroom
+    the ledger's figures give at the time (_PROBE), the desk's caches
+    dropped for it first; a session that left less headroom than POST_ROOM
+    boots the board first."""
+    import tempfile
+    from tools import wasm_cart
+    if _post_room(board) < POST_ROOM:
+        on_glass.reboot(board, board_dir)
+        room = _post_room(board)
+        assert room >= POST_ROOM, "a boot leaves %d B of headroom (%r)" % (
+            room, board.pyval("__import__('moy_mem').stats()", strict=True))
+    wasm_signing_key()
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    out = os.path.join(tempfile.mkdtemp(prefix="moy_post_"), "wasi_probe.moy")
+    wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / "wasi_probe.moy"), out, chips=())
+    _push_folder(board, board_dir, out, root + "/wasi_probe.moy")
+    board.pyval(RESCAN, timeout=60)
+    with perf.forcing(board):
+        _shortfall_probes(board)
+
+
+def _shortfall_probes(board):
+    """a_posted_shortfall_is_served_on_the_vms_task's probes, the WASI probe
+    on the board's shelf: every drop and refusal they make is theirs."""
+    # served: a cache the drops make it from
+    try:
+        _probe_cache(board, 256 * 1024, 128 * 1024)
+        free, keep = board.pyval(_ST, strict=True)[:2]
+        (posted, _ms, why), st0, st1 = _post_from_a_thread(board, free - keep + 64 * 1024)
+        assert posted, "a shortfall the caches make was refused: %s" % why
+        assert st1[4] == st0[4] + 1 and st1[3] > st0[3], (st0, st1)
+        print("\nPOST served: stats %r -> %r" % (st0, st1))
+
+        # refused once: more than every cache holds
+        free, keep, caches = board.pyval(_ST, strict=True)[:3]
+        (posted, ms, why), st0, st1 = _post_from_a_thread(board, free + caches + (1 << 20))
+        assert not posted and "the caches left cannot make the rest" in why, why
+        assert st1[4] == st0[4] + 1 and st1[3] == st0[3], (st0, st1)
+    finally:
+        board.pyexec(_UNPROBE, strict=True)
+
+    # the VM's task blocked in another session's call: the post waits for the
+    # frame the runaway watch ends, then is served before the next
+    title = STUCK["wasm"][0]
+    board.pyval("__import__('moy_play').watch(%d)" % STUCK_BUDGET_MS, strict=True)
+    try:
+        _probe_cache(board, 768 * 1024, 384 * 1024)
+        st0 = board.pyval(_ST, strict=True)
+        board.pyval("__import__('moy_wasm').post_probe(%d, 0, 500, True)" % (64 * 1024),
+                    strict=True)
+        line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
+        assert line is not None and "no cart match" not in line, line
+        try:
+            posted, ms, why = _post_answer(board, timeout=30.0)
+            st1 = board.pyval(_ST, strict=True)
+        finally:
+            board.leave_cart()
+    finally:
+        board.pyval("__import__('moy_play').watch(0)", strict=True)
+        board.pyexec(_UNPROBE, strict=True)
+    assert posted, "a shortfall posted while %s held the VM's task was refused: %s" % (title, why)
+    assert ms >= STUCK_BUDGET_MS and st1[4] == st0[4] + 1, (ms, st0, st1)
+    print("POST served once %s's frame ended: after %d ms, stats %r -> %r"
+          % (title, ms, st0, st1))
+
+    # a compiled run's memory.grow, short off the VM's task: the command
+    # loaded first (a sh line is served before the next one), and its grow
+    # waits for the file the console deletes once PSRAM is filled
+    st, out = _sh(board, "cd; mkdir -p Documents; cd Documents; echo go > grow.go; pwd")
+    assert st == 0 and out, out
+    go = out[-1].rstrip("/") + "/grow.go"
+    n0 = len(board.lines)
+    board._write_line("sh cd; cd Documents; wasi.probe/probe grow 4 grow.go")
+    filled = st0 = why = None
+    try:
+        _probe_cache(board, 768 * 1024, 384 * 1024)
+        st0 = board.pyval(_ST, strict=True)
+        board.pyexec(_FILL % (128 * 1024), strict=True, timeout=60)
+        filled = board.pyval("ws._pp_filled", strict=True)
+        board.pyexec("__import__('os').remove(%r)" % go, strict=True)
+        assert filled[1], "the cache was refused (%r)" % (filled,)
+        assert filled[0] < 4 * 65536, "PSRAM was not filled short of the grow (%r)" % (filled,)
+        assert _said_since(board, n0, "SH end ", 40), board.lines[n0:]
+        why = board.pyval("__import__('moy_mem').why()", strict=True)
+    finally:
+        board.pyexec("try:\n __import__('os').remove(%r)\nexcept OSError:\n pass" % go,
+                     strict=True)
+        _said_since(board, n0, "SH end ", 40)
+        board.pyexec(_UNFILL, strict=True)
+    st1 = board.pyval(_ST, strict=True)
+    said = [l for l in board.lines[n0:] if l.startswith("SH ")]
+    assert "SH grew 4 pages, last byte 7" in said and "SH end 0" in said, (
+        said, filled, st0, st1, why)
+    assert st1[4] > st0[4] and st1[3] > st0[3], (filled, st0, st1)
+    print("POST grow: filled %r, stats %r -> %r" % (filled, st0, st1))
+
+
 # -- native (ELF) commands in the shell (native/moy_elf/README.md) -------------------
 
 
@@ -426,6 +656,63 @@ def elf_umode_isolates(board, board_dir):
     _elf_attacks(board, root, chip, signed)
     stats = board.pyval("__import__('moy_elf').stats()", strict=True)
     assert stats[3] == 0, stats
+
+
+def elf_runs_in_place(board, board_dir):
+    """A P4 runs a signed C module in place (native/moy_elf/README.md, In
+    place on the P4s): a driver-like one and a threaded one written into the
+    code area at their first run and found there by the runs after, their
+    text in flash and only their data in RAM, in U-mode; one that faults
+    there ends alone with its own pc; area(False) runs one from its file's
+    copy instead; a reboot keeps the extents and the next run starts from
+    them, its data fresh. Prints what each way holds."""
+    import tempfile
+    from on_glass import reboot
+    from tools import elf_cart, wasm_module
+    chip = _wasm_chip(board_dir)
+    if not elf_cart.available(chip):
+        pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
+    if wasm_module.signing_key() is None:
+        pytest.skip("no OTA signing key: only a signed module runs from the code area")
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    tmp = tempfile.mkdtemp(prefix="moy_elf_")
+    for name in ("elf_xip", "elf_probe", "elf_wild"):
+        out = os.path.join(tmp, name + ".moy")
+        elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / (name + ".moy")), out, [chip])
+        _push_folder(board, board_dir, out, root + "/" + name + ".moy")
+    board.pyval(RESCAN, timeout=60)
+    elf = "__import__('moy_elf')"
+
+    def runs(line, want, where):
+        got = _sh(board, line, timeout=120)
+        assert got == want, "%s -> %r (%s)" % (line, got, _where(board))
+        load = board.pyval(elf + ".load()", strict=True)
+        assert load[5] == where, (line, load)
+        return load
+
+    board.pyval(elf + ".area(True)", strict=True)
+    runs("elf.xip/xip bump 3", (8, ["counter 8 total 6 ring 0 made 42"]), 2)
+    area = runs("elf.xip/xip", (0, ["counter 0 total 5 ring 0 made 42"]), 2)
+    runs("elf.probe/probe threads", (0, ["count 4000", "joined 6"]), 2)
+    st, got = _sh(board, "elf.wild/wild store 0x4ff40000", timeout=60)
+    assert st == 139 and "killed" in " ".join(got), (st, got)
+    fault = board.pyval(elf + ".faults()[0]", strict=True)
+    assert fault[2] == 7 and "wild" in fault[1] and fault[3] < 0x10000, fault
+    assert board.pyval(elf + ".load()[5]", strict=True) == 2
+    board.pyval(elf + ".area(False)", strict=True)
+    try:
+        copy = runs("elf.xip/xip", (0, ["counter 0 total 5 ring 0 made 42"]), 1)
+    finally:
+        board.pyval(elf + ".area(True)", strict=True)
+    print("\nELF %s in place holds %d B, from its file %d B; started in %d us, "
+          "admitted in %d us" % (chip, area[6], copy[6], area[2], area[1]))
+    reboot(board, board_dir)
+    n0 = board.pyval(elf + ".area()[1]", strict=True)
+    runs("elf.xip/xip bump 0", (1, ["counter 1 total 10 ring 1 made 42"]), 2)
+    assert board.pyval(elf + ".area()[1]", strict=True) == n0 + 1
+    stats = board.pyval(elf + ".stats()", strict=True)
+    assert stats[3] == 0, stats
+    _elf_healthy(board, "the in-place runs")
 
 
 def _elf_healthy(board, what, f0=None):
@@ -665,7 +952,7 @@ def wasm_app_reaches_its_roles(board, root):
         assert not st.get("notice"), st["notice"]
         # The run's books hold no crossing but the console's own frame.
         play = st.get("play")
-        assert play is not None and play["upcalls"][1:] == [0, 0, 0, 0, 0], \
+        assert play is not None and run_crossings(board, play, svc0) == [0, 0, 0, 0, 0], \
             (play, services_since(board, svc0))
     finally:
         board.leave_cart()
@@ -716,6 +1003,17 @@ def services_since(board, n0):
     return dict((SVC_BITS[i], b - a) for i, (a, b) in enumerate(zip(n0, n1)) if b != a)
 
 
+def run_crossings(board, play, n0):
+    """A run's crossings past the console's frame (its books' upcalls[1:]),
+    less the SERVICE crossings the console's own scheduler tasks made since
+    `n0` (service_counts): a wake the console scheduled (a cron watch, a
+    notice's wait, the first boot's work after a flash) crosses on the
+    loop's frame whatever runs in front, and is no crossing of the run's."""
+    ups = list(play["upcalls"][1:])
+    ups[2] = max(0, ups[2] - services_since(board, n0).get("tasks", 0))
+    return ups
+
+
 def wasm_app_draws_the_toolkit(board, root):
     """App Tree Wasm's UI tree page is drawn by the engine in the toolkit's
     widgets (sdk/include/moybyte/uitree.h): no row fails, the page's pixels
@@ -741,7 +1039,7 @@ def _wasm_app_draws_the_toolkit(board, root):
         assert st.get("cart") == APP_TREE[1], st.get("cart")
         assert not st.get("cart_error"), st["cart_error"]
         play = st.get("play")
-        assert play is not None and play["upcalls"][1:] == [0, 0, 0, 0, 0], \
+        assert play is not None and run_crossings(board, play, svc0) == [0, 0, 0, 0, 0], \
             (play, services_since(board, svc0))
         pm = board.pyval(pm_expr, timeout=30, strict=True)
         assert pm[_UI_FAIL] == 0, "a uitree row answered -%d" % pm[_UI_FAIL]
@@ -2203,6 +2501,24 @@ def test_the_hello_wasm_cart_holds_its_floor(board, wasm_carts):
     _holds(board, wasm_carts["hello"], "WASM_HELLO_FPS_FLOOR", check=hello_read_its_greeting)
 
 
+@needs("console", "wasm", "code_area")
+def test_an_installed_compiled_cart_runs_in_place_from_the_code_area(board, wasm_carts):
+    """The hello cart's signed XIP module goes into an AOT extent at its first
+    start and its session runs the text where it lies
+    (native/moy_store/code_area.md, section 5): the engine counts a run in
+    place, and the extent is filed under the cart's folder."""
+    if board.pyval("__import__('moy_code').area()", strict=True) is None:
+        pytest.skip("this board's store predates the code area (an older image formatted it)")
+    before = board.pyval("__import__('moy_wasm').area()", strict=True)
+    assert before[0], "sessions run modules from the code area"
+    wasm_cart_fps(board, wasm_carts["hello"], check=hello_read_its_greeting)
+    after = board.pyval("__import__('moy_wasm').area()", strict=True)
+    keys = board.pyval("(lambda c: [e[3] for e in c.entries() if e[2] == c.AOT])"
+                       "(__import__('moy_code'))", strict=True)
+    assert after[1] > before[1], (before, after)
+    assert any(k.startswith("wasm_hello.moy/") for k in keys), keys
+
+
 @needs("console", "wasm")
 def test_a_full_frame_blit_cart_holds_its_floor(board, wasm_carts):
     _holds(board, wasm_carts["blit"], "WASM_BLIT_FPS_FLOOR")
@@ -2275,6 +2591,7 @@ def test_an_unsigned_cart_runs_natively_only_with_native_granted(board, wasm_car
 
 
 @needs("console", "wasm")
+@chaos
 def test_a_compiled_cart_too_big_for_the_board_opens_the_notice(board, wasm_carts):
     wasm_too_big_cart_opens_the_notice(board, glass.BOARD_DIR)
 
@@ -2392,6 +2709,11 @@ def test_wasi_commands_run_in_the_shell(board):
     wasi_commands_run(board, glass.BOARD_DIR)
 
 
+@needs("console", "wasm")
+def test_a_posted_shortfall_is_served_on_the_vms_task(board, stuck_carts):
+    a_posted_shortfall_is_served_on_the_vms_task(board, glass.BOARD_DIR)
+
+
 @needs("console", "elf")
 def test_elf_commands_run_in_the_shell(board):
     elf_commands_run(board, glass.BOARD_DIR)
@@ -2400,3 +2722,8 @@ def test_elf_commands_run_in_the_shell(board):
 @needs("console", "elf", "esp32p4")
 def test_elf_modules_run_isolated_in_u_mode(board):
     elf_umode_isolates(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf", "esp32p4")
+def test_a_signed_module_runs_in_place_from_the_code_area(board):
+    elf_runs_in_place(board, glass.BOARD_DIR)

@@ -43,6 +43,7 @@
 #include "sdkconfig.h"
 #include "esp_heap_caps.h"
 #include "moy_kmem.h"
+#include "moy_mem.h"
 #include "esp_task.h"
 #include "esp_timer.h"
 #include "esp_task_wdt.h"
@@ -71,10 +72,13 @@ void mem_allocator_free(mem_allocator_t allocator, void *ptr);
 #include "moy_log.h"
 #include "moy_evq.h"
 #include "moy_vmq.h"
+#include "moy_play.h"
 #include "moy_loop.h"
 #include "moy_proc_exit.h"
 #include "../moy_net/moy_ota.h"
 #include "../moy_store/moy_vol.h"
+#include "../moy_store/moy_code.h"
+#include "../moy_store/moy_fs.h"
 
 // A VM runs (native/moy_kernel's loop): weak, so an image without the kernel
 // always has one.
@@ -199,9 +203,13 @@ static void big_free(void *p)
 
 // The block the module file of `size` bytes is read into, for a linear
 // memory of `hold` (moy_wasm_file_read): its own size, pages where it is
-// big, when the memory may be pages; else one the memory takes back.
+// big, when the memory may be pages; else one the memory takes back. A file
+// kept for the run (`hold` 0: a run's, an XIP module's) is a big block.
 static uint8_t *file_alloc(uint32_t hold, uint32_t size)
 {
+    if (hold == 0) {
+        return big_alloc(size);             // kept for the run: no memory takes it back
+    }
     if (hold != 0 && moy_wasm_piece(hold, moy_pages_from()) == 0) {
         void *p = moy_pages_alloc(size);
         return p != NULL ? p : moy_kalloc(size, MOY_KMEM_PSRAM);
@@ -258,8 +266,9 @@ static bool check_key(run_t *r, wasm_module_t module)
     const uint8_t *got = key + magic + wasm_line;
     size_t got_len = len - magic - wasm_line;
     const size_t want_len = sizeof(KEY_TAIL) - 1;
-    if (got_len == want_len && memcmp(got, KEY_TAIL, want_len) == 0) {
-        return true;
+    if (got_len == want_len && memcmp(got, KEY_TAIL, want_len - 2) == 0
+        && (got[want_len - 2] == '0' || got[want_len - 2] == '1') && got[want_len - 1] == '\n') {
+        return true;                        // the last line, `xip`, may be either (moy_wasm_key.h)
     }
     // Name the first line that differs, as "got | want".
     size_t i = 0;
@@ -578,6 +587,211 @@ static const char *admit(const uint8_t *file, uint32_t len, bool consented,
     return why;
 }
 
+// -- the code area (native/moy_store/code_area.md, section 5) ----------------
+//
+// An installed module built for execution in place (wamrc --xip, the key's
+// `xip 1`) runs from an AOT extent of the code area: its text where the one
+// writer put it, through the store's own mapping, and no copy of the file or
+// the text in PSRAM. The writer commits a module only when it passes the
+// admission below with no consent, so an unsigned module (the dev loop's)
+// never runs from flash: it is read into PSRAM as every module was.
+// area(False): sessions read every module into PSRAM (a measurement's other
+// half); and how many ran in place and how many XIP modules from their file.
+static bool g_area_off;
+static uint32_t g_in_place, g_from_file;
+
+#pragma weak moy_code_each
+#pragma weak moy_code_put_file
+#pragma weak moy_code_aot
+#pragma weak moy_code_done
+#pragma weak moy_code_evict
+#pragma weak moy_code_drop
+
+bool moy_code_admit_aot(const uint8_t *p, size_t n)
+{
+    uint32_t m;
+    return n <= MOY_WASM_FILE_MAX && admit(p, (uint32_t)n, false, &m) == NULL;
+}
+
+// The identity a module's extent is filed under: its folder and file name
+// ("doom.moy/main.esp32s3.f2.aot"), which code_area.forget drops by the folder.
+static bool aot_key(const char *path, char *key, size_t *key_n)
+{
+    const char *end = path + strlen(path), *k = path;
+    int seen = 0;
+    for (const char *q = end; q > path; q--) {
+        if (q[-1] == '/' && ++seen == 2) {
+            k = q;
+            break;
+        }
+    }
+    size_t n = (size_t)(end - k);
+    if (n == 0 || n > MOY_CODE_KEY_MAX) {
+        return false;
+    }
+    memcpy(key, k, n);
+    *key_n = n;
+    return true;
+}
+
+// What the module file at `path` is: its size, whether it is built for
+// execution in place, and whether it carries a signature, with a number for
+// its content (the crc32 of the signature, which covers every byte). False
+// for a file that does not read.
+typedef struct {
+    uint32_t size, sig;
+    bool xip, signed_;
+} aot_file_t;
+
+static bool aot_file(const char *path, aot_file_t *out)
+{
+    static const char magic[] = MOY_OTA_MODULE_MAGIC;
+    const size_t mn = sizeof(magic) - 1;
+    moy_vol_t v;
+    const char *rest;
+    moy_vol_file_t *f = NULL;
+    uint32_t head32[64];                    // the loader's parse aligns to the buffer's words
+    uint8_t *head = (uint8_t *)head32, tail[4 + sizeof(magic)];
+    size_t got = 0;
+    uint32_t size = 0, k = 0, crc = 0;
+    int gated = moy_vol_gate_enter(path);
+    int e = moy_vol_at(path, &v, &rest);
+    if (e == 0) {
+        e = moy_vol_open(&v, rest, MOY_VOL_READ, &f);
+    }
+    if (e == 0) {
+        e = moy_vol_size(f, &size);
+    }
+    if (e == 0 && size < sizeof(head32) + sizeof(tail)) {
+        e = MOY_EIO;
+    }
+    if (e == 0) {
+        e = moy_vol_read(f, head, sizeof(head32), &got);
+        e = e == 0 && got != sizeof(head32) ? MOY_EIO : e;
+    }
+    if (e == 0 && (e = moy_vol_seek(f, size - 4 - mn)) == 0) {
+        e = moy_vol_read(f, tail, 4 + mn, &got);
+        e = e == 0 && got != 4 + mn ? MOY_EIO : e;
+    }
+    bool signed_ = false;
+    if (e == 0) {
+        memcpy(&k, tail, 4);
+        signed_ = memcmp(tail + 4, magic, mn) == 0 && k >= 64 && k <= 1024
+                  && k + 4 + mn < size;
+    }
+    if (e == 0 && signed_ && (e = moy_vol_seek(f, size - 4 - mn - k)) == 0) {
+        uint8_t buf[128];
+        for (uint32_t done = 0; e == 0 && done < k;) {
+            size_t want = k - done < sizeof(buf) ? k - done : sizeof(buf);
+            e = moy_vol_read(f, buf, want, &got);
+            e = e == 0 && got != want ? MOY_EIO : e;
+            crc = e == 0 ? moy_fs_crc32(crc, buf, want) : crc;
+            done += (uint32_t)want;
+        }
+    }
+    if (f != NULL) {
+        moy_vol_close(f);
+    }
+    moy_vol_gate_leave(gated);
+    if (e != 0) {
+        return false;
+    }
+    out->size = size;
+    out->sig = crc;
+    out->signed_ = signed_;
+    out->xip = wasm_runtime_is_xip_file(head, sizeof(head32));
+    return true;
+}
+
+typedef struct {
+    const char *key;
+    size_t key_n;
+    uint32_t sig, size;
+    uint32_t at;                    // the current extent, 0 none
+    uint32_t stale[8];              // the cart's older ones
+    int n_stale;
+} aot_find_t;
+
+static int aot_find_one(void *ctx, const moy_code_ext_t *x)
+{
+    aot_find_t *a = ctx;
+    if (x->head->kind != MOY_CODE_KIND_AOT || x->head->key_n != a->key_n
+        || memcmp(x->head->key, a->key, a->key_n) != 0) {
+        return 0;
+    }
+    if (x->head->sig == a->sig && x->head->size == a->size) {
+        a->at = x->at;
+    } else if (a->n_stale < (int)MP_ARRAY_SIZE(a->stale)) {
+        a->stale[a->n_stale++] = x->at;
+    }
+    return 0;
+}
+
+static void aot_find(aot_find_t *a)
+{
+    a->at = 0;
+    a->n_stale = 0;
+    moy_store_lock();
+    moy_code_each(aot_find_one, a);
+    moy_store_unlock();
+}
+
+// The module at `path` in the code area, written there first when it is not
+// yet (an install that did not, or one LittleFS took back): MOY_WASM_SHAPE_IN_PLACE
+// with `*p`/`*n` the file where it lies, held until the reset;
+// MOY_WASM_SHAPE_XIP for an XIP module the area does not hold (no area, no
+// room, no signature, area(False)); MOY_WASM_SHAPE_AOT for a module that
+// copies its text, or a file that does not read (its load says why).
+// `write` false answers without writing (the fit check's question).
+static int aot_place(const char *path, bool write, const uint8_t **p, size_t *n)
+{
+    aot_file_t af;
+    char key[MOY_CODE_KEY_MAX];
+    size_t key_n;
+    if (!aot_file(path, &af) || !af.xip) {
+        return MOY_WASM_SHAPE_AOT;
+    }
+    if (!af.signed_ || g_area_off || moy_code_aot == NULL || !aot_key(path, key, &key_n)) {
+        return MOY_WASM_SHAPE_XIP;
+    }
+    aot_find_t a = { .key = key, .key_n = key_n, .sig = af.sig, .size = af.size };
+    aot_find(&a);
+    if (a.at == 0 && !write) {
+        return MOY_WASM_SHAPE_XIP;
+    }
+    if (a.at == 0) {
+        int32_t at;
+        for (;;) {
+            int gated = moy_vol_gate_enter(path);
+            at = moy_code_put_file(MOY_CODE_KIND_AOT, key, key_n, af.sig, path, NULL, 0);
+            moy_vol_gate_leave(gated);
+            if (at != -MOY_ENOSPC || !moy_code_evict()) {
+                break;
+            }
+        }
+        if (at <= 0) {
+            return MOY_WASM_SHAPE_XIP;
+        }
+        aot_find(&a);
+        for (int i = 0; i < a.n_stale; i++) {
+            moy_code_drop(a.stale[i]);
+        }
+        a.at = (uint32_t)at;
+    }
+    if (p == NULL) {
+        return MOY_WASM_SHAPE_IN_PLACE;
+    }
+    return moy_code_aot(a.at, p, n) ? MOY_WASM_SHAPE_IN_PLACE : MOY_WASM_SHAPE_XIP;
+}
+
+// The shape a session of the module file at `path` loads in, written into the
+// area by nothing: the kernel's VM-stop verdict sizes the load by it
+// (native/moy_play/moy_play_stop.c).
+int moy_wasm_shape_of(const char *path)
+{
+    return aot_place(path, false, NULL, NULL);
+}
+
 static void read_file(run_t *r, mp_obj_t path)
 {
     read_module(path, 0, &r->file, &r->file_len);
@@ -752,6 +966,9 @@ typedef struct sess {
     // handed to the thread, freed by it once the load is done
     uint8_t *file;
     uint32_t file_len;
+    void *high_cap;                 // what is left above its blocks (moy_kmem.h, THE HIGH END)
+    bool in_place;                  // `file` is the module's extent in the code area
+    bool keep_file;                 // the text runs from `file`: kept until the close
     // the handshake: `go` wakes the thread for a request, `back` wakes the
     // task when the request is done OR when the thread asks for the VM, and
     // `vm_done` tells the thread its VM request ran
@@ -783,6 +1000,11 @@ typedef struct sess {
 // above lists every open one. Allocated per session, from PSRAM, so an idle
 // desk carries two pointers and not the structs.
 static sess_t *g_sess;
+
+// The session whose call the VM's task is blocked in now (sess_wait), or
+// NULL: what THE SHORTFALL's wait reads (moy_wasm_vm_wait). Written by the VM's
+// task alone.
+static sess_t *volatile g_vm_in;
 
 // -- the runtime's allocator ---------------------------------------------------
 //
@@ -858,6 +1080,8 @@ static void rt_free(void *p)
 // request the thread makes at once is never refused as unserved.
 static void sess_wait(sess_t *s)
 {
+    sess_t *was = g_vm_in;
+    g_vm_in = s;
     for (;;) {
         xSemaphoreTake(s->back, portMAX_DELAY);
         void (*fn)(void *) = s->vm_fn;
@@ -869,6 +1093,7 @@ static void sess_wait(sess_t *s)
         xSemaphoreGive(s->vm_done);
     }
     s->waiting = false;
+    g_vm_in = was;
 }
 
 int moy_wasm_register_rows(const char *module, const NativeSymbol *rows, uint32_t n)
@@ -884,10 +1109,54 @@ int moy_wasm_register_rows(const char *module, const NativeSymbol *rows, uint32_
     return ok ? 1 : 0;
 }
 
+// THE SHORTFALL's wait (moy_mem.h): with the VM's task blocked in a
+// session's call that is not the calling task's (moy_wasm_on_vm's -2), wait
+// for that call to return: true once the VM's task is out of every session's
+// call, and the poster hops through moy_vmq like any other task, which the
+// VM's task serves before its next frame. The wait is bounded by the runaway
+// watch's longest budget and a poll either side, which ends a stuck frame:
+// false past it, and false at once for a lane of that session, whose frame
+// waits on the lane. The caller holds nothing while it waits, so a frame
+// that waits on the caller's own service ends the wait at the bound, never
+// in a deadlock.
+#define VM_WAIT_US ((int64_t)(MOY_PLAY_STUCK_MAX_MS + 2u * MOY_PLAY_WATCH_POLL_MS) * 1000)
+
+static bool lane_of(const sess_t *s)
+{
+    for (int i = 1; i <= LANES_MAX; i++) {
+        if (s->lane[i].up && pthread_equal(s->lane[i].tid, pthread_self())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool moy_wasm_vm_wait(void)
+{
+    sess_t *in = g_vm_in;
+    if (in != NULL && (in->thread == xTaskGetCurrentTaskHandle() || lane_of(in))) {
+        return false;
+    }
+    int64_t end = moy_now_us() + VM_WAIT_US;
+    while (g_vm_in != NULL) {
+        if (moy_now_us() >= end) {
+            return false;
+        }
+        vTaskDelay(1);
+    }
+    return true;
+}
+
 int moy_wasm_on_vm(void (*fn)(void *arg), void *arg)
 {
     sess_t *s = sess_here();
-    if (!s || !s->live || !s->waiting || xTaskGetCurrentTaskHandle() != s->thread) {
+    TaskHandle_t me = xTaskGetCurrentTaskHandle();
+    if (!s || !s->live || !s->waiting || me != s->thread) {
+        for (sess_t *o = g_sessions; o != NULL; o = o->next) {
+            if (o->live && o->waiting && o->thread != me) {
+                return -2;          // the VM's task waits on that session, not on this task
+            }
+        }
         return -1;
     }
     s->vm_arg = arg;
@@ -1120,7 +1389,7 @@ static void *sess_thread(void *arg)
     // which read back as garbage bytecode -- an early, spurious
     // "Exception: unreachable" on every interpreted run. An interpreted
     // session keeps the file until teardown instead.
-    if (!s->interp) {
+    if (!s->interp && !s->keep_file) {
         big_free(s->file);
         s->file = NULL;
     }
@@ -1208,8 +1477,12 @@ int moy_wasm_session_live(void)
 
 static void sess_free(sess_t *s)
 {
-    if (s->file) {
+    moy_kmem_high_release(s->high_cap);
+    if (s->file && !s->in_place) {
         big_free(s->file);
+    }
+    if (s->file && s->in_place && moy_code_done != NULL) {
+        moy_code_done(s->file);
     }
     if (s->go) {
         vSemaphoreDelete(s->go);
@@ -1258,7 +1531,9 @@ void moy_wasm_session_close(void)
     sess_free(s);
 }
 
-// moy_wasm_session_open with the session's thread on `core` at `prio`.
+// moy_wasm_session_open with the session's thread on `core` at `prio`, its
+// blocks from PSRAM's high end where it declares its `memory` (THE HIGH END
+// below).
 static int sess_open(const char *path, const char *want_sha, uint32_t memory,
                      int allow_unsigned, int interp, const moy_wasm_ops *ops,
                      int core, int prio, char *err, size_t errlen)
@@ -1288,8 +1563,23 @@ static int sess_open(const char *path, const char *want_sha, uint32_t memory,
         memcpy(s->want_sha, want_sha, 65);
     }
     g_sess = s;
-    if (moy_loop_vm != NULL && !moy_loop_vm()) {
-        int e = read_module_c(path, memory, &s->file, &s->file_len);
+    // An XIP module runs in place from the code area, written there first
+    // where it is not yet; one the area does not hold runs from its file,
+    // which it keeps, so the linear memory takes no block back from it.
+    const uint8_t *placed = NULL;
+    size_t placed_n = 0;
+    int shape = s->interp ? MOY_WASM_SHAPE_INTERP : aot_place(path, true, &placed, &placed_n);
+    if (shape == MOY_WASM_SHAPE_IN_PLACE) {
+        s->file = (uint8_t *)placed;
+        s->file_len = (uint32_t)placed_n;
+        s->in_place = true;
+    }
+    s->keep_file = shape == MOY_WASM_SHAPE_IN_PLACE || shape == MOY_WASM_SHAPE_XIP;
+    uint32_t hold = shape == MOY_WASM_SHAPE_XIP ? 0 : memory;
+    if (s->in_place) {
+        g_in_place++;
+    } else if (moy_loop_vm != NULL && !moy_loop_vm()) {
+        int e = read_module_c(path, hold, &s->file, &s->file_len);
         if (e != 0) {
             sess_free(s);
             snprintf(err, errlen, "the module file would not read (errno %d)", e);
@@ -1298,7 +1588,7 @@ static int sess_open(const char *path, const char *want_sha, uint32_t memory,
     } else {
         nlr_buf_t nlr;
         if (nlr_push(&nlr) == 0) {
-            read_module(mp_obj_new_str(path, strlen(path)), memory, &s->file, &s->file_len);
+            read_module(mp_obj_new_str(path, strlen(path)), hold, &s->file, &s->file_len);
             nlr_pop();
         } else {
             sess_free(s);
@@ -1314,17 +1604,37 @@ static int sess_open(const char *path, const char *want_sha, uint32_t memory,
             sess_free(s);
             return 1;
         }
+        if (shape == MOY_WASM_SHAPE_XIP) {
+            g_from_file++;
+        }
     }
     s->waiting = true;
+    // The run's blocks -- its thread's stack, the runtime pool, the text the
+    // loader maps and the linear memory -- from PSRAM's high end, capped above,
+    // so its end gives their bytes back to the free space below them whole
+    // (moy_kmem.h, THE HIGH END). The window is the load's footprint, the
+    // reservation the Player made for the run (moy_mem.h, THE RUNS), so
+    // everything the load makes fits in it. A run whose linear memory only its
+    // module declares (`memory` 0: a WASI command or service) reserves nothing
+    // and is made the plain way: its memory is undeclared growth.
+    uint64_t run_total = 0, run_block = 0;
+    if (memory != 0u) {
+        moy_wasm_shape_footprint(memory, s->file_len, shape, moy_pages_from(), &run_total,
+                                 &run_block);
+    }
+    size_t run_n = (size_t)run_total;
+    void *high = run_n != 0u ? moy_kmem_high_hold(run_n) : NULL;
     int pe = moy_wasm_spawn(&s->tid, sess_thread, s, MOY_WASM_STACK_BYTES,
                             MOY_WASM_STACK_PSRAM, core, prio);
     if (pe != 0) {
+        moy_kmem_high_release(high);
         sess_free(s);
         snprintf(err, errlen, "could not start the cart's thread");
         return 1;
     }
     s->live = true;
     sess_wait(s);
+    s->high_cap = moy_kmem_high_cap(high, run_n);
     if (s->rc != 0) {
         snprintf(err, errlen, "%s", s->err);
         moy_wasm_session_close();
@@ -1421,19 +1731,51 @@ static MP_DEFINE_CONST_FUN_OBJ_0(mod_result_obj, mod_result);
 // file of `module_bytes` for a cart declaring `memory` bytes of linear memory
 // takes from PSRAM at its peak, and the largest single free block it needs
 // (moy_wasm_footprint.h). usable() is what a board can give it.
-static mp_obj_t mod_footprint(mp_obj_t memory_in, mp_obj_t module_in)
+//
+// footprint(memory, module_bytes, shape) sizes a load of another shape
+// (moy_wasm_footprint.h's MOY_WASM_SHAPE_*: SHAPE_XIP runs an XIP module from
+// its file, SHAPE_IN_PLACE from the code area); shape(path) says which a
+// module file's session takes.
+static mp_obj_t mod_footprint(size_t n_args, const mp_obj_t *args)
 {
-    mp_int_t memory = mp_obj_get_int(memory_in);
-    mp_int_t module = mp_obj_get_int(module_in);
+    mp_int_t memory = mp_obj_get_int(args[0]);
+    mp_int_t module = mp_obj_get_int(args[1]);
+    int shape = n_args > 2 ? (int)mp_obj_get_int(args[2]) : MOY_WASM_SHAPE_AOT;
     if (memory < 0 || module < 0) {
         mp_raise_ValueError(MP_ERROR_TEXT("sizes must not be negative"));
     }
     uint64_t total, block;
-    moy_wasm_footprint((uint64_t)memory, (uint64_t)module, moy_pages_from(), &total, &block);
+    moy_wasm_shape_footprint((uint64_t)memory, (uint64_t)module, shape, moy_pages_from(),
+                             &total, &block);
     mp_obj_t t[2] = { mp_obj_new_int_from_ull(total), mp_obj_new_int_from_ull(block) };
     return mp_obj_new_tuple(2, t);
 }
-static MP_DEFINE_CONST_FUN_OBJ_2(mod_footprint_obj, mod_footprint);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_footprint_obj, 2, 3, mod_footprint);
+
+// shape(path, install=False) -> the shape a session of the AOT module file at
+// `path` loads in (MOY_WASM_SHAPE_*): SHAPE_IN_PLACE when the code area holds
+// it, or, with `install`, once it is written there (an install's step);
+// SHAPE_XIP for an XIP module run from its file; SHAPE_AOT otherwise.
+static mp_obj_t mod_shape(size_t n_args, const mp_obj_t *args)
+{
+    bool install = n_args > 1 && mp_obj_is_true(args[1]);
+    return MP_OBJ_NEW_SMALL_INT(aot_place(mp_obj_str_get_str(args[0]), install, NULL, NULL));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_shape_obj, 1, 2, mod_shape);
+
+// area(on=None) -> (on, in_place, from_file): whether sessions run XIP modules
+// from the code area, and how many since the boot ran in place and how many
+// ran from their file. `on` False reads every module into PSRAM from the
+// next session on: a measurement's other half.
+static mp_obj_t mod_area(size_t n_args, const mp_obj_t *args)
+{
+    if (n_args > 0) {
+        g_area_off = !mp_obj_is_true(args[0]);
+    }
+    mp_obj_t t[3] = { mp_obj_new_bool(!g_area_off), INT(g_in_place), INT(g_from_file) };
+    return mp_obj_new_tuple(3, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_area_obj, 0, 1, mod_area);
 
 // interp_footprint(memory, module_bytes) -> (total, block): footprint()'s
 // twin for a session with no AOT module for this console (moy_wasm_session's
@@ -1455,7 +1797,7 @@ static mp_obj_t mod_interp_footprint(mp_obj_t memory_in, mp_obj_t module_in)
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_interp_footprint_obj, mod_interp_footprint);
 
-// usable(memory, module_bytes, interp) -> (free, largest): what the load
+// usable(memory, module_bytes, shape) -> (free, largest): what the load
 // footprint() or interp_footprint() sizes can count on, the PSRAM's free
 // total as the kernel's VM-stop verdict counts it (moy_wasm_footprint.h's
 // moy_wasm_usable_free: on a board whose big blocks are pages, what the
@@ -1468,8 +1810,10 @@ static mp_obj_t mod_usable(mp_obj_t memory_in, mp_obj_t module_in, mp_obj_t inte
     if (memory < 0 || module < 0) {
         mp_raise_ValueError(MP_ERROR_TEXT("sizes must not be negative"));
     }
+    int shape = mp_obj_is_int(interp_in) ? (int)mp_obj_get_int(interp_in)
+                : mp_obj_is_true(interp_in) ? MOY_WASM_SHAPE_INTERP : MOY_WASM_SHAPE_AOT;
     uint64_t free_ = moy_wasm_usable_free((uint64_t)memory, (uint64_t)module,
-                                          mp_obj_is_true(interp_in), moy_pages_from(),
+                                          shape, moy_pages_from(),
                                           heap_caps_get_free_size(PSRAM_CAPS),
                                           moy_pages_room());
     mp_obj_t t[2] = { mp_obj_new_int_from_ull(free_),
@@ -2133,7 +2477,92 @@ static const mp_rom_obj_tuple_t mod_stack_obj = {
     { MP_ROM_INT(MOY_WASM_STACK_BYTES), MOY_WASM_STACK_PSRAM ? MP_ROM_TRUE : MP_ROM_FALSE }
 };
 
+// post_probe(total, block, hold_ms[, relative]) starts THE SHORTFALL's test lever
+// (native/moy_kernel/moy_mem.h); post_probe() -> None while it waits, else
+// (posted, waited_ms, why), waited_ms from the start to the answer. With
+// `relative`, `total` is asked beyond PSRAM's free less the runs'
+// reservations as they stand when it asks. A
+// thread of its own waits, up to 15 s, until the VM's task has been blocked
+// in one session's call for `hold_ms` (a stuck cart's frame), then asks
+// moy_mem_post(total, block) from there: the case nothing but that session's
+// own thread can reach, which the kernel's poster answers once the call
+// returns (moy_wasm_vm_wait). With no session's call to wait for
+// (hold_ms 0) it asks at once, through moy_vmq's hop.
+#define PROBE_WAIT_US 15000000
+static struct {
+    volatile int state;             // 0 none, 1 waiting, 2 answered
+    bool posted;
+    uint32_t waited_ms, hold_ms;
+    size_t total, block;
+    bool relative;
+    char why[200];
+} g_probe;
+
+static void *probe_thread(void *arg)
+{
+    (void)arg;
+    int64_t t0 = moy_now_us(), since = 0;
+    sess_t *held = NULL;
+    while (g_probe.hold_ms != 0 && moy_now_us() - t0 < PROBE_WAIT_US) {
+        sess_t *w = NULL;
+        for (sess_t *s = g_sessions; s != NULL; s = s->next) {
+            w = s->live && s->waiting ? s : w;
+        }
+        if (w == NULL || w != held) {
+            held = w;
+            since = moy_now_us();
+        } else if (moy_now_us() - since >= (int64_t)g_probe.hold_ms * 1000) {
+            break;
+        }
+        vTaskDelay(1);
+    }
+    size_t total = g_probe.total;
+    if (g_probe.relative) {
+        moy_mem_stats_t st;
+        moy_mem_stats(&st);
+        total += st.psram_free > st.reserved ? st.psram_free - st.reserved : 0u;
+    }
+    g_probe.posted = moy_mem_post(total, g_probe.block);
+    g_probe.waited_ms = (uint32_t)((moy_now_us() - t0) / 1000);
+    snprintf(g_probe.why, sizeof g_probe.why, "%s", g_probe.posted ? "" : moy_mem_why());
+    __atomic_store_n(&g_probe.state, 2, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+static mp_obj_t mod_post_probe(size_t n_args, const mp_obj_t *a)
+{
+    if (n_args == 0) {
+        int st = __atomic_load_n(&g_probe.state, __ATOMIC_ACQUIRE);
+        if (st != 2) {
+            return mp_const_none;
+        }
+        mp_obj_t t[3] = { mp_obj_new_bool(g_probe.posted), INT(g_probe.waited_ms),
+                          mp_obj_new_str(g_probe.why, strlen(g_probe.why)) };
+        return mp_obj_new_tuple(3, t);
+    }
+    if (n_args < 3 || g_probe.state == 1) {
+        mp_raise_ValueError(MP_ERROR_TEXT("moy_wasm.post_probe(total, block, hold_ms[, "
+                                          "relative]) once the last one answered; "
+                                          "post_probe() reads it"));
+    }
+    g_probe.total = (size_t)mp_obj_get_int(a[0]);
+    g_probe.block = (size_t)mp_obj_get_int(a[1]);
+    g_probe.hold_ms = (uint32_t)mp_obj_get_int(a[2]);
+    g_probe.relative = n_args > 3 && mp_obj_is_true(a[3]);
+    g_probe.state = 1;
+    pthread_t tid;
+    if (moy_wasm_spawn(&tid, probe_thread, NULL, 4096, false, MOY_WASM_SVC_CORE,
+                       MOY_WASM_SVC_PRIO) != 0) {
+        g_probe.state = 0;
+        mp_raise_OSError(MP_ENOMEM);
+    }
+    pthread_detach(tid);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_post_probe_obj, 0, 4, mod_post_probe);
+
 static const mp_rom_map_elem_t moy_wasm_globals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_post_probe), MP_ROM_PTR(&mod_post_probe_obj) },
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_wasm) },
     { MP_ROM_QSTR(MP_QSTR_start), MP_ROM_PTR(&mod_start_obj) },
     { MP_ROM_QSTR(MP_QSTR_done), MP_ROM_PTR(&mod_done_obj) },
@@ -2145,6 +2574,14 @@ static const mp_rom_map_elem_t moy_wasm_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_footprint), MP_ROM_PTR(&mod_footprint_obj) },
     { MP_ROM_QSTR(MP_QSTR_interp_footprint), MP_ROM_PTR(&mod_interp_footprint_obj) },
     { MP_ROM_QSTR(MP_QSTR_usable), MP_ROM_PTR(&mod_usable_obj) },
+    { MP_ROM_QSTR(MP_QSTR_shape), MP_ROM_PTR(&mod_shape_obj) },
+    { MP_ROM_QSTR(MP_QSTR_area), MP_ROM_PTR(&mod_area_obj) },
+    // The shapes a load takes (moy_wasm_footprint.h): footprint()'s and
+    // usable()'s third argument, shape()'s answer.
+    { MP_ROM_QSTR(MP_QSTR_SHAPE_AOT), MP_ROM_INT(MOY_WASM_SHAPE_AOT) },
+    { MP_ROM_QSTR(MP_QSTR_SHAPE_INTERP), MP_ROM_INT(MOY_WASM_SHAPE_INTERP) },
+    { MP_ROM_QSTR(MP_QSTR_SHAPE_XIP), MP_ROM_INT(MOY_WASM_SHAPE_XIP) },
+    { MP_ROM_QSTR(MP_QSTR_SHAPE_IN_PLACE), MP_ROM_INT(MOY_WASM_SHAPE_IN_PLACE) },
     { MP_ROM_QSTR(MP_QSTR_command_start), MP_ROM_PTR(&mod_command_start_obj) },
     { MP_ROM_QSTR(MP_QSTR_command_step), MP_ROM_PTR(&mod_command_step_obj) },
     { MP_ROM_QSTR(MP_QSTR_command_stop), MP_ROM_PTR(&mod_command_stop_obj) },

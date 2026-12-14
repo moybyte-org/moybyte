@@ -162,9 +162,10 @@ rasterizes from the same bytes the host draws from."""
 
 [flash]
 # Read by tools/board_flash.py (#202 Phase A). The merged image flashes at
-# 0x2000 (the P4's bootloader offset); otadata is at 0xd000 on this table
-# (the Waveshare's table head, on 16MB instead of 32MB) and is erased first so a
-# board that has taken an OTA boots the slot the cable flash just wrote.
+# 0x2000 (the P4's bootloader offset) and carries the installer at factory;
+# otadata is at 0x1d000 on this table (the S3 consoles' place) and is erased
+# first, so the cable install's first boot is the installer's, which boots the
+# slot the flash just wrote.
 # No `before`: this board flashes over the P4's OWN USB-Serial/JTAG (no
 # external UART bridge), which esptool's default reset drives cleanly --
 # measured 2026-09-06: chip_id, a 16MB read_flash and the first write_flash
@@ -172,7 +173,7 @@ rasterizes from the same bytes the host draws from."""
 image          = "dist/guition_p4/moybyte_guition_p4.bin"
 offset         = "0x2000"
 baud           = 921600
-otadata_offset = "0xd000"
+otadata_offset = "0x1d000"
 otadata_size   = "0x2000"
 
 [input]
@@ -185,6 +186,20 @@ isr_ring_max = 1024
 # The ISR writer's text is IRAM (moy_input.h MOY_INPUT_ISR_IRAM), so a lease
 # pin's ISR stays hot through a collection; a board without it pays none.
 isr_iram = 1
+
+[installer]
+# The installer in the factory partition (#111, native/moy_installer): built
+# with this board's image, over its own card bus and panel. `screen` is its
+# text screen's driver: the JD9365 over MIPI-DSI, landscape on its portrait
+# glass, drawn with the kernel's splash at the geometry mpconfigboard.h gives
+# the kernel's screens. `net` is its network source with no card (`hosted`:
+# the C6 over ESP-Hosted, the host the OS carries).
+screen = "dsi"
+net = "hosted"
+# The installer's partition is written only by a cable: this much of it stays
+# free for what the installer may yet carry (its build's guard,
+# tools/installer_build.py place).
+headroom_floor_kib = 256
 
 [image]
 # The OTA-slot headroom this board's app image keeps.
@@ -201,14 +216,24 @@ isr_iram = 1
 # to 7.875 MiB (owner, 2026-11-06) for the SSH server and its mDNS responder
 # (native/moy_ssh, about 67 KB, and the IDF's mdns, about 27 KB), which at
 # 7.75 MiB left the image under the floor; the internal vfs went to 192 KiB.
-# They are 6.5 MiB since 2026-11-17, when the browser console left the image
-# for its add-on cart (native/moy_net/moy_page.h), and the internal vfs has
-# the 2.5 MiB back.
+# They were 6.5 MiB from 2026-11-17, when the browser console left the image
+# for its add-on cart (native/moy_net/moy_page.h), and the internal vfs had
+# the 2.5 MiB back. The one slot is 8.5 MiB since 2026-12-08, beside the
+# installer (#111).
 # Floor 0 (owner, 2026-11-07): with no users the slots are still ours to
 # resize, so a growing image costs nothing yet; at the first release the
 # choice is to reject a feature, shrink, or re-cut the slots by cable,
 # which wipes the store.
 headroom_floor_kib = 0
+
+[store]
+# The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
+# takes the auto-built vfs tail's first 256 KiB alone and installed code the rest,
+# written once and run in place from the back; LittleFS grows over the area's
+# free bottom whenever it runs out, but never into its last half megabyte
+# (owner, 2026-12-09): installed code keeps that room however full the store
+# gets, and a store that would need it answers the store-full notice.
+code_floor_kib = 512
 
 [serial]
 # Read by tools/push_cart.py. THE LINE STATE AT OPEN IS BOARD-SPECIFIC AND
@@ -242,6 +267,63 @@ window      = 16384
 baud = 115200
 
 # ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# THE PROFILE (native/moy_kernel/moy_board.h): what a driver reads at boot
+# beside its row's pins, one table a device, checked by tools/board_config.py
+# PROFILE. A device with no table is absent. The pins are the [hardware] rows
+# below; both reach the image as its board profile (moy_board.gen.h).
+
+# The TF card's power (native/moy_sd/moy_sd.h; its SDMMC slot 0 pins are the
+# `sdmmc0` row): LDO channel 4's register, which PMU_EXT_LDO_P1_0P2A owns.
+[profile.card]
+ldo_reg = 0x501151D8
+
+# The kernel's I2C bus (native/moy_kernel/moy_bus.h), on the `i2c0` row's
+# pins: the GSL3680 touch and the ES8311/ES7210 codecs.
+[profile.bus]
+port = 0
+hz = 400000
+
+# The speaker (native/moy_audio/moy_aud_out.c, #82): the ES8311 codec on the
+# bus, clocked from MCLK, and its power amplifier's enable, on I2S0 and the
+# `speaker` row's pins, at 44.1 kHz (the mix's layout, stereo to a mono DAC,
+# is the board's mpconfigboard.h).
+[profile.speaker]
+codec = "es8311"
+i2s = 0
+rate = 44100
+
+# The GSL3680 at 0x40 (native/moy_input/moy_input_task.c), RST and INT on the
+# `i2c0` row (INT held low across a reset to pick the address), RAM-loaded with
+# this glass's firmware (the board's mpconfigboard.h names it). It reports
+# LANDSCAPE, aligned with the desk at ROTATION 270 (no swap, no flips), in its
+# sensor's space: 26 x 14 electrodes of 64 counts, 1664 x 896 (the panel
+# configuration's, gsl_config_data_id in Guition's demo), whose edge bands
+# (moy_touch.h's THE EDGES) are stretched back out first; then the space the
+# owner's held targets measured (2026-12-05, eighteen of them) maps onto the
+# 1280x800 glass. At ROTATION 90 both flips go true.
+[profile.touch]
+kind = "gsl3680"
+addr = 0x40
+swap = false
+flip_x = false
+flip_y = false
+raw_x0 = 3
+raw_y0 = -12
+raw_w = 1651
+raw_h = 933
+edge_w = 1664
+edge_h = 896
+# Each edge's bands, x's low and high end then y's: [bounds, gains in 1/128].
+# Two measurements anchor each edge (2026-12-05): a finger slid along the
+# bezel lands on the glass's last pixel (raw top ~17, right ~1642, bottom
+# ~883, left ~20), and a press 40 px in lands where it was aimed. The bottom
+# is the sensor's weak edge: its last 40 px are ~8 counts.
+edges = [[[45], [218]],
+         [[45], [191]],
+         [[36, 45], [320, 142]],
+         [[20, 45], [735, 150]]]
 
 # ---------------------------------------------------------------------------
 # THE HARDWARE (docs/os_2026-11/hardware.md section 1): every GPIO of the chip
@@ -451,7 +533,7 @@ why = """
 The native tier (native/moy_elf/README.md): the vendored elf_loader, the
 process model a module runs under and the OS table it calls by ordinal. A
 module's text and data live in PSRAM, loaded when it runs and freed when it
-ends, so what the tier costs at rest is its code in both OTA slots. The tier
+ends, so what the tier costs at rest is its code in the app slot. The tier
 ships on every console board or on none, so this board takes it."""
 
 [[native.shared.take]]

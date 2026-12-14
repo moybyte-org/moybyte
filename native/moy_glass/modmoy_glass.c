@@ -2,7 +2,8 @@
 // as the module `moy_glass`, the same names the host's ctypes
 // binding (runtime/host/glass_binding.py) gives CPython.
 //
-//   buf(nbytes, role, owner=0) -> Buf     a BUF row and its bytes
+//   buf(nbytes, role, owner=0) -> Buf        a BUF row and its bytes
+//   cache(nbytes, order, role=ROLE_LAYER) -> Buf     a row the ledger may drop
 //   Canvas(w, h, caps=0, owner=0)         a CANVAS row
 //   owner(tag, cls=CLASS_CART) -> h       an OWNER row
 //   reclaim(owner, roles=0), owner_end(owner)
@@ -14,9 +15,11 @@
 // collection -- the view is neutered (length 0, no items) in that same call, so
 // a draw through a view a canvas still holds writes nothing instead of writing
 // memory the pool has lent again. A slice taken of the view is a view of its
-// own and is not neutered: nothing keeps one. A HEAP row's bytes are a bytearray
-// the Buf holds: the last resort when PSRAM refuses even after the pool is
-// evicted, counted so the gate sees it.
+// own and is not neutered: nothing keeps one. A cache row's Buf is neutered
+// the same way when the ledger drops it (buf_dropped); hold(), unhold() and
+// keep(order) are its holds and its class. A HEAP row's bytes are a bytearray
+// the Buf holds: the last resort when PSRAM refuses even after the ledger's
+// drops, counted so the gate sees it.
 //
 // A Canvas holds its row: `state` and `pal` are views of the row's draw state
 // and colour table, which the draw gates read in C (native/moy_gfx), and
@@ -32,9 +35,7 @@
 #include <string.h>
 
 #include "moy_kmem.h"
-#ifdef MOY_ON_BOARD
-#include "moy_pages.h"
-#endif
+#include "moy_mem.h"
 
 #include "modmoy_glass_int.h"
 
@@ -58,25 +59,18 @@ static void tab_release(void *p, size_t n) {
     moy_kfree(p);
 }
 
-#ifdef MOY_ON_BOARD
+// Every buffer is booked in the PSRAM ledger (moy_buf.h, THE LEDGER): its use
+// names the standing row of its kind.
+static uint32_t row_of(uint8_t use) {
+    return moy_mem_kind_row(use == MOY_USE_CART ? MOY_MEM_PROCS
+                            : use == MOY_USE_KERNEL ? MOY_MEM_GLASS : MOY_MEM_CACHE);
+}
+
 // A big buffer is PSRAM pages mapped side by side (moy_pages.h), which a
 // heap cut into pieces still gives while it has the pages free; the heap's
 // own block where the window has no room or the buffer is small.
-static void *px_alloc(size_t n) {
-    void *p = moy_pages_alloc(n);
-    if (p != NULL) {
-        memset(p, 0, n);
-        return p;
-    }
-    return heap_caps_aligned_calloc(64, 1, n, MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA);
-}
-
-static void px_release(void *p, size_t n) {
-    (void)n;
-    if (!moy_pages_free(p)) {
-        heap_caps_free(p);
-    }
-}
+#ifdef MOY_ON_BOARD
+#define PX_FLAGS (MOY_KMEM_PSRAM | MOY_KMEM_DMA | MOY_KMEM_ZERO | MOY_KMEM_PAGES)
 
 static size_t px_free_total(void) {
     return heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
@@ -86,29 +80,53 @@ static size_t px_largest(void) {
     return heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
 }
 #else
-static void *px_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_ZERO);
+#define PX_FLAGS (MOY_KMEM_PSRAM | MOY_KMEM_DMA | MOY_KMEM_ZERO)
+#endif
+
+static void *px_alloc(size_t n, uint8_t use) {
+    return moy_mem_take(row_of(use), n, 64u, PX_FLAGS);
 }
 
 static void px_release(void *p, size_t n) {
     (void)n;
-    moy_kfree(p);
+    (void)moy_mem_give(p);
 }
 
-#endif
+// A cache made required again is uncached; any other buffer moves rows.
+static void px_reuse(void *p, uint8_t use) {
+    if (moy_mem_uncache(p, row_of(use)) != MOY_MEM_OK) {
+        (void)moy_mem_move(p, row_of(use));
+    }
+}
+
+static void *px_cache(size_t n, uint8_t order, void *ctx) {
+    return moy_mem_cache(order, n, PX_FLAGS, moy_glass_dropped, ctx);
+}
+
+static int px_keep(void *p, uint8_t order, void *ctx) {
+    return moy_mem_cache_of(p, order, moy_glass_dropped, ctx) == MOY_MEM_OK ? MOY_GLASS_OK
+                                                                            : MOY_GLASS_FULL;
+}
+
+_Static_assert(MOY_GLASS_POOL_ORDER == MOY_MEM_POOL, "the pool is the ledger's first order");
 
 static const moy_htab_mem_t glass_mem = { tab_alloc, tab_release };
 #ifdef MOY_ON_BOARD
-static const moy_glass_px_t glass_px = { px_alloc, px_release, px_free_total,
-                                         px_largest };
+static const moy_glass_px_t glass_px = { px_alloc, px_release, px_reuse, px_cache, px_keep,
+                                         px_free_total, px_largest };
 #else
-static const moy_glass_px_t glass_px = { px_alloc, px_release, NULL, NULL };
+static const moy_glass_px_t glass_px = { px_alloc, px_release, px_reuse, px_cache, px_keep,
+                                         NULL, NULL };
 #endif
 
+static void buf_dropped(uint32_t h);
+
 static void ready(void) {
-    if (!moy_glass_ready()
-        && moy_glass_init(&glass_mem, &glass_px, MOY_GLASS_POOL_BYTES) != MOY_GLASS_OK) {
-        mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("glass: no tables"));
+    if (!moy_glass_ready()) {
+        if (moy_glass_init(&glass_mem, &glass_px, MOY_GLASS_POOL_BYTES) != MOY_GLASS_OK) {
+            mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("glass: no tables"));
+        }
+        moy_glass_on_gone(buf_dropped);
     }
 }
 
@@ -185,6 +203,15 @@ static void bufs_sweep(void) {
     }
 }
 
+// The ledger dropped a cache row (moy_glass_dropped): its Buf's view is
+// neutered now, on the VM's task, allocating nothing.
+static void buf_dropped(uint32_t h) {
+    glass_buf_obj_t *b = buf_at[buf_slot(h)];
+    if (b != NULL && b->h == h) {
+        buf_gone(b);
+    }
+}
+
 static void buf_drop(glass_buf_obj_t *b) {
     uint32_t h = b->h;
     buf_gone(b);
@@ -198,6 +225,58 @@ static mp_obj_t buf_release(mp_obj_t self_in) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(buf_release_obj, buf_release);
+
+static moy_buf_row_t *buf_row(glass_buf_obj_t *b);
+
+// A cache's holds (moy_mem.h, THE CACHES): hold() keeps it from the ledger's
+// drops until unhold(); `with buf.hold():` holds for the block. Nothing on a
+// Buf that is no cache, or no longer live.
+static mp_obj_t buf_hold_by(mp_obj_t self_in, int d) {
+    moy_buf_row_t *r = buf_row(MP_OBJ_TO_PTR(self_in));
+    if (r != NULL && r->px != NULL) {
+        if (d > 0) {
+            moy_mem_hold(r->px);
+        } else {
+            moy_mem_unhold(r->px);
+        }
+    }
+    return self_in;
+}
+
+static mp_obj_t buf_hold_fn(mp_obj_t self_in) {
+    return buf_hold_by(self_in, 1);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(buf_hold_obj, buf_hold_fn);
+
+static mp_obj_t buf_unhold_fn(mp_obj_t self_in) {
+    buf_hold_by(self_in, -1);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(buf_unhold_obj, buf_unhold_fn);
+
+static mp_obj_t buf_enter(mp_obj_t self_in) {
+    return self_in;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(buf_enter_obj, buf_enter);
+
+static mp_obj_t buf_exit(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    buf_hold_by(a[0], -1);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(buf_exit_obj, 4, 4, buf_exit);
+
+// keep(order) -> live: the buffer made a ledger cache of `order` where it
+// stands; keep(-1) makes a cache required again. False where the row went
+// (a dropped cache) or no cache slot is left.
+static mp_obj_t buf_keep(mp_obj_t self_in, mp_obj_t order) {
+    glass_buf_obj_t *b = MP_OBJ_TO_PTR(self_in);
+    if (buf_row(b) == NULL) {
+        return mp_const_false;
+    }
+    return mp_obj_new_bool(moy_buf_keep(b->h, (int)mp_obj_get_int(order)) == MOY_GLASS_OK);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(buf_keep_obj, buf_keep);
 
 static moy_buf_row_t *buf_row(glass_buf_obj_t *b) {
     moy_buf_row_t *r;
@@ -237,6 +316,26 @@ static void buf_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
             dest[0] = MP_OBJ_FROM_PTR(&buf_release_obj);
             dest[1] = self_in;
             break;
+        case MP_QSTR_hold:
+            dest[0] = MP_OBJ_FROM_PTR(&buf_hold_obj);
+            dest[1] = self_in;
+            break;
+        case MP_QSTR_unhold:
+            dest[0] = MP_OBJ_FROM_PTR(&buf_unhold_obj);
+            dest[1] = self_in;
+            break;
+        case MP_QSTR___enter__:
+            dest[0] = MP_OBJ_FROM_PTR(&buf_enter_obj);
+            dest[1] = self_in;
+            break;
+        case MP_QSTR___exit__:
+            dest[0] = MP_OBJ_FROM_PTR(&buf_exit_obj);
+            dest[1] = self_in;
+            break;
+        case MP_QSTR_keep:
+            dest[0] = MP_OBJ_FROM_PTR(&buf_keep_obj);
+            dest[1] = self_in;
+            break;
         case MP_QSTR___del__:
             dest[0] = MP_OBJ_FROM_PTR(&buf_release_obj);
             dest[1] = self_in;
@@ -251,7 +350,9 @@ static MP_DEFINE_CONST_OBJ_TYPE(
     attr, buf_attr
     );
 
-// buf(nbytes, role, owner=0) -> Buf.
+// buf(nbytes, role, owner=0) -> Buf. A compiled cart's frame scratch is one,
+// made before its run's load inside the room the run reserved (moy_mem.h,
+// THE RUNS).
 mp_obj_t glass_buf(size_t n_args, const mp_obj_t *a) {
     ready();
     mp_int_t n = mp_obj_get_int(a[0]);
@@ -305,6 +406,39 @@ mp_obj_t glass_buf(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(glass_buf_obj, 2, 3, glass_buf);
 
+// cache(nbytes, order, role=ROLE_LAYER) -> Buf: a buffer the kernel holds as
+// a ledger cache of `order` (moy_mem.h's drop order). Where the ledger
+// refuses it for want of headroom the Buf is not live and its view is empty.
+static mp_obj_t glass_cache(size_t n_args, const mp_obj_t *a) {
+    ready();
+    mp_int_t n = mp_obj_get_int(a[0]);
+    mp_int_t order = mp_obj_get_int(a[1]);
+    mp_int_t role = n_args > 2 ? mp_obj_get_int(a[2]) : MOY_ROLE_LAYER;
+    if (n <= 0 || order < 0 || order >= MOY_MEM_ORDERS) {
+        mp_raise_ValueError(MP_ERROR_TEXT("moy_glass.cache: a size of 1 or more and one of "
+                                          "moy_mem's drop orders"));
+    }
+    glass_buf_obj_t *b = mp_obj_malloc_with_finaliser(glass_buf_obj_t, &glass_buf_type);
+    b->h = 0u;
+    b->heap = MP_OBJ_NULL;
+    uint32_t h;
+    int rc = moy_buf_cache(&h, (size_t)n, (uint8_t)role, (uint8_t)order);
+    if (rc != MOY_GLASS_OK && rc != MOY_GLASS_NOMEM) {
+        raise_rc(rc, "buffer");
+    }
+    moy_buf_row_t *r = NULL;
+    if (rc == MOY_GLASS_OK) {
+        moy_buf_get(h, &r);
+        buf_hold(b, h);
+    }
+    mp_obj_array_t *v = MP_OBJ_TO_PTR(
+        mp_obj_new_memoryview(BYTEARRAY_TYPECODE, r ? (size_t)n : 0u, r ? r->px : NULL));
+    v->typecode |= 0x80;
+    b->view = MP_OBJ_FROM_PTR(v);
+    return MP_OBJ_FROM_PTR(b);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(glass_cache_obj, 2, 3, glass_cache);
+
 // -- owners and rows ------------------------------------------------------------
 
 static mp_obj_t glass_owner(size_t n_args, const mp_obj_t *a) {
@@ -343,17 +477,21 @@ static mp_obj_t glass_owner_end(mp_obj_t h) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(glass_owner_end_obj, glass_owner_end);
 
-// row(h) -> (nbytes, role, origin, owner, holder, cls)
+// row(h) -> (nbytes, role, origin, owner, holder, cls): `cls` its owner's
+// class, the kernel's for a row on loan to none.
 static mp_obj_t glass_row(mp_obj_t h) {
     ready();
     moy_buf_row_t *r;
     if (moy_buf_get(h_arg(h), &r) != MOY_GLASS_OK) {
         raise_rc(MOY_GLASS_STALE, "buffer");
     }
+    moy_owner_row_t *o;
+    uint8_t cls = r->owner != 0u && moy_owner_get(r->owner, &o) == MOY_GLASS_OK
+        ? o->cls : MOY_CLASS_KERNEL;
     mp_obj_t t[6] = {
         mp_obj_new_int_from_uint(r->nbytes), MP_OBJ_NEW_SMALL_INT(r->role),
         MP_OBJ_NEW_SMALL_INT(r->origin), mp_obj_new_int_from_uint(r->owner),
-        mp_obj_new_int_from_uint(r->holder), MP_OBJ_NEW_SMALL_INT(r->cls),
+        mp_obj_new_int_from_uint(r->holder), MP_OBJ_NEW_SMALL_INT(cls),
     };
     return mp_obj_new_tuple(6, t);
 }
@@ -395,16 +533,15 @@ static mp_obj_t glass_stats(void) {
     ready();
     moy_glass_stats_t s;
     moy_glass_stats(&s);
-    mp_obj_t t[14] = {
+    mp_obj_t t[11] = {
         MP_OBJ_NEW_SMALL_INT(s.rows), MP_OBJ_NEW_SMALL_INT(s.peak),
         MP_OBJ_NEW_SMALL_INT(s.pool_rows), mp_obj_new_int_from_uint(s.pool_bytes),
         mp_obj_new_int_from_uint(s.pool_bound), MP_OBJ_NEW_SMALL_INT(s.heap_rows),
-        mp_obj_new_int_from_uint(s.heap_bytes), mp_obj_new_int_from_uint(s.kernel_bytes),
-        mp_obj_new_int_from_uint(s.cart_bytes), MP_OBJ_NEW_SMALL_INT(s.owners),
-        MP_OBJ_NEW_SMALL_INT(s.evictions), mp_obj_new_int_from_uint(s.px_free),
-        mp_obj_new_int_from_uint(s.px_largest), MP_OBJ_NEW_SMALL_INT(moy_canvas_count()),
+        mp_obj_new_int_from_uint(s.heap_bytes), MP_OBJ_NEW_SMALL_INT(s.owners),
+        mp_obj_new_int_from_uint(s.px_free), mp_obj_new_int_from_uint(s.px_largest),
+        MP_OBJ_NEW_SMALL_INT(moy_canvas_count()),
     };
-    return mp_obj_new_tuple(14, t);
+    return mp_obj_new_tuple(11, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(glass_stats_obj, glass_stats);
 
@@ -982,12 +1119,18 @@ bool moy_glass_loop_overlap(uint32_t v[7], uint8_t *has) {
 // full-screen window on the desk, every scan buffer already holding it). A
 // banded panel larger than its game canvas (the Guition S3's) takes `game`
 // and the fold's `scratch` -- (buf, w, h, ox, oy, scale, scratch, bezel,
-// keep) -- and each present snapshots the canvas into the scratch, which the
-// flush resolves band by band with `bezel` around it (moy_fold.h,
-// moy_fold_bezel), as the console's blit_game does; with `keep` the glass
-// around the game is the frame the console last presented (its touch pad
-// standing in it), which the fold keeps (moy_fold_keep), the pad's changes
-// drawn into it (moy_tpad_paint).
+// keep[, vw, vh, sy, rows]) -- and each present snapshots the canvas into the
+// scratch, which the flush resolves band by band with `bezel` around it
+// (moy_fold.h, moy_fold_bezel), as the console's blit_game does; with `keep`
+// the glass around the game is the frame the console last presented (its
+// touch pad standing in it), which the fold keeps (moy_fold_keep), the pad's
+// changes drawn into it (moy_tpad_paint). So does a small canvas on the
+// 320x240 panels, whose fold scales it into console mode's rect. The last
+// four are the cart's declared view (vw x vh, 0 x 0 for none) and the rows of
+// the canvas the console shows for it, [sy, sy + rows): a trim the console
+// honours (the p8 importer's 128x120 of 128x128) snapshots those rows alone,
+// and the front keeps the run only while it declares that view (moy_play.h's
+// `view` op). Without them the bind is for no view and the whole canvas.
 //
 // `frames`, a 64-aligned PSRAM buffer (the run's CartFrame scratch), lets a
 // compiled run's frame go to the glass from the cart's memory, as the
@@ -1007,6 +1150,7 @@ typedef struct {
     void *ctx;
     bool (*frame)(void *ctx, const uint8_t *px, const uint16_t *lut, const uint8_t **kept);
     void (*frame_fence)(void *ctx);
+    bool (*view)(void *ctx, int w, int h, int *sy, int *vh);
 } moy_front_ops_t;                      // moy_play.h's, field for field
 #endif
 
@@ -1045,6 +1189,9 @@ static struct {
     bool dsi;
     uint16_t *game;
     int gw, gh, ox, oy, scale;
+    int vsy, vgh;                       // the rows of the canvas the glass shows
+    int dw, dh;                         // ...for this declared view (0 x 0: none)
+    bool viewed;                        // the bind was told the view (the `view` op)
     uint8_t *scr;                       // the fold's scratch (a banded game canvas)
     uint16_t *kept;                     // the glass around it the fold keeps, or NULL
     size_t scr_len;
@@ -1115,8 +1262,9 @@ static void front_fold_present(void *ctx, bool drew) {
     moy_fold_fence();                   // the last flush has read the scratch
     bool pad = front_kept_pad(c);
     bool async_copy = false;
-    if (moy_fold_arm_snap((const uint8_t *)G.game, (size_t)G.gw * (size_t)G.gh * 2u, 0,
-                          G.scr, G.scr_len, G.gw, G.gh, 0, G.gw, G.ox, G.oy, G.scale,
+    if (moy_fold_arm_snap((const uint8_t *)G.game, (size_t)G.gw * (size_t)G.gh * 2u,
+                          (size_t)G.vsy * (size_t)G.gw * 2u, G.scr, G.scr_len,
+                          G.gw, G.vgh, 0, G.gw, G.ox, G.oy, G.scale,
                           (int)c->w, (int)c->h, &async_copy)) {
         moy_fold_keep(G.kept, (int)c->w, pad);
     } else {
@@ -1129,8 +1277,9 @@ static void front_fold_present(void *ctx, bool drew) {
         } else if (G.kept != dst) {
             memcpy(dst, G.kept, n * 2u);
         }
-        mg_blit565_scale(dst, n, (int)c->w, (int)c->h, G.ox, G.oy, G.game,
-                         (size_t)G.gw * (size_t)G.gh, G.gw, G.gh, G.scale);
+        mg_blit565_scale(dst, n, (int)c->w, (int)c->h, G.ox, G.oy,
+                         G.game + (size_t)G.vsy * (size_t)G.gw,
+                         (size_t)G.gw * (size_t)G.vgh, G.gw, G.vgh, G.scale);
     }
     moy_banded_present(&c->b);
 }
@@ -1152,7 +1301,7 @@ static bool front_banded_frame(void *ctx, const uint8_t *px, const uint16_t *lut
     moy_fold_fence();                   // the last flush has read the copy
     bool pad = front_kept_pad(c);
     if (!moy_fold_arm_frame(px, n, lut != NULL ? MOY_FOLD_IDX8 : MOY_FOLD_LE565, lut,
-                            G.fr, G.fr_len, G.gw, G.gh, 0, 0, G.gw, G.gh, G.ox, G.oy,
+                            G.fr, G.fr_len, G.gw, G.gh, 0, G.vsy, G.gw, G.vgh, G.ox, G.oy,
                             G.scale, (int)c->w, (int)c->h, NULL, 0, NULL, 0, &off,
                             &async_copy)) {
         return false;
@@ -1368,11 +1517,20 @@ static bool front_frames(size_t n_args, const mp_obj_t *a) {
 static bool front_game_map(void *ctx, int32_t *x, int32_t *y) {
     (void)ctx;
     int32_t gx = (*x - G.ox) / G.scale, gy = (*y - G.oy) / G.scale;
-    bool in = *x >= G.ox && *y >= G.oy && gx < G.gw && gy < G.gh;
+    bool in = *x >= G.ox && *y >= G.oy && gx < G.gw && gy < G.vgh;
     *x = gx;
-    *y = gy;
+    *y = gy + G.vsy;
     return in;
 }
+
+#if MOY_GLASS_BANDED
+static bool front_game_view(void *ctx, int w, int h, int *sy, int *vh) {
+    (void)ctx;
+    *sy = G.vsy;
+    *vh = G.vgh;
+    return w == G.dw && h == G.dh;
+}
+#endif
 
 static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
     if (moy_play_front_ops == NULL) {
@@ -1395,7 +1553,7 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         mp_obj_t *g;
         size_t ng;
         mp_obj_get_array(a[1], &ng, &g);
-        if (ng != 9) {
+        if (ng != 9 && ng != 13) {
             mp_raise_ValueError(MP_ERROR_TEXT("front: game"));
         }
         size_t n;
@@ -1405,13 +1563,22 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         G.ox = (int)mp_obj_get_int(g[3]);
         G.oy = (int)mp_obj_get_int(g[4]);
         G.scale = (int)mp_obj_get_int(g[5]);
+        G.vgh = G.gh;
+        if (ng == 13) {
+            G.dw = (int)mp_obj_get_int(g[9]);
+            G.dh = (int)mp_obj_get_int(g[10]);
+            G.vsy = (int)mp_obj_get_int(g[11]);
+            G.vgh = (int)mp_obj_get_int(g[12]);
+            G.viewed = true;
+        }
         mp_buffer_info_t sb;
         mp_get_buffer_raise(g[6], &sb, MP_BUFFER_WRITE);
         G.scr = sb.buf;
         G.scr_len = sb.len;
         glass_banded_obj_t *c = MP_OBJ_TO_PTR(a[0]);
         if (G.scale < 1 || n < (size_t)G.gw * (size_t)G.gh || G.ox < 0 || G.oy < 0
-                || G.ox + G.gw * G.scale > c->w || G.oy + G.gh * G.scale > c->h) {
+                || G.vsy < 0 || G.vgh < 1 || G.vsy + G.vgh > G.gh
+                || G.ox + G.gw * G.scale > c->w || G.oy + G.vgh * G.scale > c->h) {
             mp_raise_ValueError(MP_ERROR_TEXT("front: game"));
         }
         // `keep`: the glass around the game is the frame on the panel now
@@ -1428,6 +1595,9 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         G.ops.canvas = front_fold_canvas;
         G.ops.present = front_fold_present;
         G.ops.map = front_game_map;
+        if (G.viewed) {
+            G.ops.view = front_game_view;
+        }
         if (front_frames(n_args, a)) {
             G.ops.frame = front_banded_frame;
             G.ops.frame_fence = front_banded_frame_fence;
@@ -1548,6 +1718,9 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
     } else {
         return mp_const_false;
     }
+    if (G.vgh == 0) {
+        G.vgh = G.gh;                   // no view: every row reaches the glass
+    }
     G.ops.ctx = MP_OBJ_TO_PTR(a[0]);
     MP_STATE_VM(moy_glass_front_comp) = a[0];
     moy_play_front_ops(&G.ops);
@@ -1581,6 +1754,7 @@ static const mp_rom_map_elem_t glass_globals_table[] = {
     #endif
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_glass) },
     { MP_ROM_QSTR(MP_QSTR_buf), MP_ROM_PTR(&glass_buf_obj) },
+    { MP_ROM_QSTR(MP_QSTR_cache), MP_ROM_PTR(&glass_cache_obj) },
     { MP_ROM_QSTR(MP_QSTR_loop_bind), MP_ROM_PTR(&glass_loop_bind_obj) },
     { MP_ROM_QSTR(MP_QSTR_Canvas), MP_ROM_PTR(&glass_canvas_type) },
     { MP_ROM_QSTR(MP_QSTR_owner), MP_ROM_PTR(&glass_owner_obj) },

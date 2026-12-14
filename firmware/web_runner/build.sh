@@ -179,6 +179,9 @@ PYEOF
   "${PY}" "${REPO_ROOT}/tools/patch_slice_store.py" "${MPY_DIR}"
   # A hash map grows at three quarters full, as on every console board.
   "${PY}" "${REPO_ROOT}/tools/patch_map_load.py" "${MPY_DIR}"
+  # frozen_content.c is written again when the C build's qstrs move, as on
+  # every board.
+  "${PY}" "${REPO_ROOT}/tools/patch_frozen_qstrs.py" "${MPY_DIR}"
   # The port's float width yields to the variant's (variant/mpconfigvariant.h:
   # the boards' REPR_C singles). Guarded, so a port line that changed shape
   # stops the build here, by name.
@@ -495,8 +498,10 @@ PYEOF
 
 # ---------------------------------------------------------------------------
 # 4. The driver page: page_core.html (present + input + audio + the start),
-#    boot_anim.js (the start's boot animation) + page_tail.js (the worker
-#    transport + the module-script loader) -- plain files in this directory.
+#    boot_anim.js (the start's boot animation), chime.js (its chime, the
+#    image's bytes written in by tools/gen_chime.py --page) + page_tail.js
+#    (the worker transport + the module-script loader) -- plain files in this
+#    directory.
 # ---------------------------------------------------------------------------
 echo "== generating index.html"
 # @MOY_BUILD@ becomes worker.js's CONTENT HASH, which the page appends to the
@@ -510,7 +515,9 @@ echo "== generating index.html"
 # browser pair a new worker with a cached store module.
 MOY_BUILD="$(cat "${SCRIPT_DIR}/worker.js" "${SCRIPT_DIR}/moy_store.mjs" \
   | sha1sum | cut -c1-12)"
-cat "${SCRIPT_DIR}/page_core.html" "${SCRIPT_DIR}/boot_anim.js" "${SCRIPT_DIR}/page_tail.js" \
+"${PY}" "${REPO_ROOT}/tools/gen_chime.py" --page "${SCRIPT_DIR}/chime.js" > "${STAGE_DIR}/chime.js"
+cat "${SCRIPT_DIR}/page_core.html" "${SCRIPT_DIR}/boot_anim.js" "${STAGE_DIR}/chime.js" \
+    "${SCRIPT_DIR}/page_tail.js" \
   | sed "s/@MOY_BUILD@/${MOY_BUILD}/" > "${STAGE_DIR}/index.html"
 
 # ---------------------------------------------------------------------------

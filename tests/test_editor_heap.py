@@ -32,12 +32,13 @@ import test_frame_alloc as FA  # noqa: E402
 
 # What a visit imports, imported before the readings (the driver checks the
 # visit imports nothing else, so a new import names itself here).
-MODULES = ("block_editor_ui", "block_pictures", "clip_record", "dev_ble", "dev_camera",
-           "dev_leds", "dev_lora", "dev_mic", "dev_midi", "dev_usb", "editor_blocks",
+MODULES = ("block_editor_ui", "block_pictures", "cards_layer", "clip_record", "code_layer",
+           "code_ui", "dev_ble", "dev_camera", "editor_settings", "uitree_doc",
+           "dev_leds", "dev_lora", "dev_mic", "dev_midi", "dev_usb", "editor_app", "editor_blocks",
            "editor_music", "editor_scene", "editor_sound", "editor_ui", "editors_base",
            "editors_block", "editors_music", "editors_scene", "map_editor_ui",
            "music_editor_ui", "music_view", "note_grid", "paint_layer", "scene_editor_ui",
-           "uitree_editor", "uitree_pics", "view_host")
+           "history_router", "uitree_editor", "uitree_pics", "view_host")
 
 DRIVER = r'''
 def visits(loop):

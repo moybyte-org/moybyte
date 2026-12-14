@@ -308,6 +308,24 @@ int moy_sync_path(const char *p, size_t n, int history);
 void moy_sync_apply(const moy_sync_store_t *s, int root, const char *ops,
                     const char *ops_end, moy_sync_result_t *res);
 
+// An app's prefs file between the board and the page it serves
+// (runtime/carts/moy_docs.py's PREFS_NAME, in app folder `id`, `n` bytes),
+// taken by the console's store of that app's prefs (moy_settings.h's THE
+// APPS' PREFS, THE MERGE). modmoy_net.c's, and moy_net_host.c's
+// moy_prefs_service_owns: a build with no console's prefs links none, so
+// each consumer takes them weak.
+// - moy_prefs_served: the file served to the page (the webhost's pull), the
+//   base the page's next one is merged against.
+// - moy_prefs_landed: the file landed from the page with `text` (`len`
+//   bytes; "" when it was deleted, every row the page held taken away),
+//   merged into the store.
+// - moy_prefs_service_owns: whether the app keeps its prefs in its service,
+//   whose rows cross key by key as 'P' (moy_svc_prefs.c): the service's
+//   store is of record, and the page's file of them never lands.
+void moy_prefs_served(const char *id, size_t n, const char *path);
+void moy_prefs_landed(const char *id, size_t n, const char *text, size_t len);
+int moy_prefs_service_owns(const char *id, size_t n);
+
 // -- the webhost (moy_webhost.c) ---------------------------------------------------
 //
 // The console's own HTTP server: the baked bundle (native/moy_web) and the
@@ -557,7 +575,7 @@ int moy_net_online(void);
 // 1 online, 0 to poll again, -MOY_NET_ENET when no link came.
 int moy_net_await(uint32_t *since);
 
-// -- the shell's network commands (native/moy_sh: ifconfig, ping, nslookup) --------
+// -- the shell's network commands (native/moy_sh: ifconfig, ping, nslookup, ssh) ---
 //
 // What the shell's C commands read and ask of the network on a board. The
 // shell takes each weakly (moy_sh_cmds.c), so a build without them (the
@@ -586,8 +604,12 @@ int moy_wifi_link(void);
 // station that is the board's own (MOY_NET_WIFI_OWN, the Zero's) is up
 // whoever holds it, so there it takes no row: the lease table is made at its
 // first take, and one made in the middle of a session splits the C3's heap
-// for good. Called on the console's task (the session's hop): the book may
-// start the driver, which reads NVS, and a runner's stack may be PSRAM.
+// for good. The tag's holds are counted, the shell's Python commands' with
+// these (moy_lease.h's THE RADIO): a session's `ssh` holds the radio for its
+// whole length (moy_sh_ssh.c), and a `ping` or a `wifi scan` ending meanwhile
+// keeps it up. Called on the console's task
+// (the session's hop): the book may start the driver, which reads NVS, and a
+// runner's stack may be PSRAM.
 int moy_wifi_shell_hold(int on);
 
 // The resolver, polled (moy_net_port.c: lwIP's, on its own task, IPv4):
@@ -707,6 +729,17 @@ static inline int moy_wifi_remember(int ok, const char *password,
 #define MOY_WIFI_TXP_FULL 80u       // 20 dBm
 #define MOY_WIFI_TXP_MID 44u        // 11 dBm
 #define MOY_WIFI_TXP_FLOOR 34u      // 8.5 dBm
+
+// THE BOARD'S CAP: the most a board's antenna is asked for, whatever step the
+// walk is at, where its board names less than full (MOY_WIFI_TXP_CAP in its
+// mpconfigboard.cmake). The ESP32-C3 SuperMini's falls off a cliff just above
+// 11 dBm: from 12 its page's root (17 KB) slowed, by 13 several times over,
+// and from 17 the board lost its network (2026-12-11, #81 has the numbers);
+// so it asks 8.5 dBm, which serves the root as 11 does, a step clear of the
+// edge.
+#ifndef MOY_WIFI_TXP_CAP
+#define MOY_WIFI_TXP_CAP MOY_WIFI_TXP_FULL
+#endif
 
 // A refusal a garbled handshake gives: the access point never answered the
 // authentication (2) or the 4-way handshake ran out (15, 204, 205). A wrong

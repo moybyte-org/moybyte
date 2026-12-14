@@ -86,8 +86,25 @@ product), with the owner's later calls dated where they land.
   reserve runs on every board; one above it is a warning at check time and
   the fit notice on a board that cannot hold it ("A cart too big for the
   board"), never an error panel. Raising what a board fits is kernel work, not
-  a per-cart exception; the larger reserve and module text in a flash
-  partition were measured and declined (2026-09-26, #158).
+  a per-cart exception; the larger reserve was measured and declined
+  (2026-09-26, #158).
+- **An installed module's text runs in place from flash (owner, 2026-12-04,
+  #81; it replaced 2026-09-26's "module text in a flash partition, declined").**
+  The partition was declined because it was a second writer and a fixed
+  split; the code area is neither: one writer for every tier, the store's own
+  partition and mapping, and an extent held while a session runs from it
+  (`native/moy_store/code_area.md`, section 5). So the tools build XIP
+  modules (the key's `xip 1`), a signed one is written into an AOT extent
+  at install or at its first start, and its session runs the text where it
+  lies; PSRAM loading stays for the dev loop (an unsigned module)
+  and for a console whose area cannot hold it. XIP code calls the module's
+  own functions directly, as a relocated module does (the fork's wamrc puts
+  every call through the function table only for a module whose text is
+  beyond Xtensa's CALL8 reach, 512 KB), and is slower than a relocated
+  module's where the operations the chip's code would reach through a
+  library call or a constant in data (`tools/wasm_module.py`'s
+  `XIP_RUNTIME_OPS`: f64, i64 division, a few more) call the runtime; the
+  cost and the PSRAM it gives back are #81's measurements.
 - **Cart storage is the board's**: the store's card, or its internal volume
   without one. Assets are read through the cart's own folder and nothing else.
 - **A compiled cart keeps files (owner, 2026-10-03):** SPEC.md §16.12's
@@ -186,7 +203,14 @@ are in it), plus `psram_min`.
 psram_free, psram_largest)`. `footprint(memory, module_bytes)` → `(total,
 block)`: what loading a module file of `module_bytes` for a cart declaring
 `memory` bytes of linear memory holds in PSRAM at its peak, and the largest
-single free block that peak asks for (see "A cart too big for the board").
+single free block that peak asks for (see "A cart too big for the board");
+a third argument sizes another shape (`SHAPE_XIP`, `SHAPE_IN_PLACE`,
+`moy_wasm_footprint.h`), and `shape(path, install=False)` says which a
+session of a module file takes, writing it into the code area first with
+`install`. `area(on=None)` -> `(on, in_place, from_file)`: whether sessions
+run XIP modules from the code area, and how many since the boot ran in place
+and from their file; `area(False)` reads every later module into PSRAM, a
+measurement's other half.
 `KEY` is the key this build wants after the wasm
 line, `FORMAT` the compiled-code format version alone, `FORK` the fork commit
 this engine was vendored from (diagnostic only since 2026-09-30 -- it plays no
@@ -355,10 +379,10 @@ nothing else; a run's state is PSRAM, taken by the first `start`. During a run:
 
 | what | where |
 |---|---|
-| the module file | PSRAM, read once; a run keeps it for its passes, a cart's session frees it once the module is loaded (below). PSRAM pages where it is 256 KB or more and the linear memory is (below) |
+| the module file | in place, the code area's extent (`native/moy_store/code_area.md`, section 5): no RAM. Otherwise PSRAM, read once; a run keeps it for its passes, a session running an XIP module from it keeps it for the run, and a session relocating a module frees it once the module is loaded (below). PSRAM pages where it is 256 KB or more and the linear memory is (below) |
 | the runtime's pool (module and instance structures, the module's data segments, the loader's relocation tables while it relocates, the exec env) | PSRAM, `MOY_WASM_POOL_BYTES` (256 KB; 320 KB on the P4 boards, whose loader holds more) plus a quarter of the module (`MOY_WASM_POOL_SHARE`), allocated at the run's start and freed at its end; in a cart's session PSRAM pages where the heap has no block for it |
 | the import tables | flash: the WASI, `moybyte.term`, `moybyte.os` and `moybyte.app` rows are const, in their names' strcmp order (`tools/gen_os_table.py` generates the last two that way), and the fork's `wasm_runtime_register_natives_sorted` registers them where they are, refusing a table out of order (`tests/test_wasm_native_tables.py`). Only libmoy's verb table, moy-spec's and not in that order, is copied to PSRAM per cart run for WAMR to sort. Each registration's node (20 bytes) comes from PSRAM's heap, not the session's pool (`moy_wasm_register_rows`) |
-| the AOT text | PSRAM: the S3 fetches it through the instruction-bus alias, the P4's external RAM carries no PMP entry |
+| the AOT text | an XIP module's: where the file lies, flash in place (the S3 through the instruction-bus alias, a P4 at the address, its flash window executable) or the file in PSRAM; a relocated module's: PSRAM, which the S3 fetches through the instruction-bus alias and the P4's external RAM carries no PMP entry for |
 | linear memory | as the next row; PSRAM pages where the heap has no block for it and it is 256 KB or more (below) |
 | AOT data sections, any runtime allocation of 1 KB or more | PSRAM only (`WASM_ESPIDF_PSRAM_THRESHOLD` in the fork's esp-idf platform) |
 | the run's stack | per board, `MOY_WASM_STACK_BYTES` / `MOY_WASM_STACK_PSRAM` in `mpconfigboard.h`: 16 KB in PSRAM on every board |
@@ -501,7 +525,12 @@ table: on a T-Deck that retry ran out of memory with the VM down
 ## The cache sync
 
 On the S3 the loader writes the text through the data bus and fetches it
-through the instruction bus, so the two must be made to agree. The fork does
+through the instruction bus, so the two must be made to agree. (An XIP
+module's text is never written by the loader: in place, `moy_code_aot` drops
+the instruction cache's lines over the extent before the load; from a file
+in PSRAM, the load's closing sync is the one that matters. The loader
+measures the text's size in the buffer it reads, never from the code's
+address on the other bus.) The fork does
 it by RANGE, twice (right after the copy, because the loader reads the text
 back through the instruction alias before relocating it, and at the end of the
 load): `esp_cache_msync` write-back on the data range, then invalidate on the
@@ -539,11 +568,13 @@ opt 3
 size 0                 | 3
 bounds 1
 stack-bounds 1
-xip 0
+xip 1
 ```
 
 Everything after the wasm line must equal `"format " MOY_WASM_FORMAT_VERSION
-"\n"` plus the chip's block in `moy_wasm_key.h`, byte for byte; an absent,
+"\n"` plus the chip's block in `moy_wasm_key.h`, byte for byte but the last
+line, where `xip 0` (a module relocated into PSRAM) is admitted beside the
+build's `xip 1` (`moy_wasm_key.h`, XIP); an absent,
 malformed or different key is refused with the first field that differs,
 after the parse and before anything in the module runs. `tools/wasm_module.py`
 reads the same header to write keys and to choose wamrc's flags, so a module

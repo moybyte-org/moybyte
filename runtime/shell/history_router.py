@@ -151,7 +151,7 @@ class HistoryRouter:
     def _theme(self):
         """The theme open in the Editor's theme mode (runtime/editors/theme_editor.py),
         or None: its typing keeps its own undo, and no journal."""
-        app = getattr(self.ws, "editor_app", None)
+        app = self.ws.built("editor_app")
         return getattr(app, "theme", None) if app is not None else None
 
     def drop_code_history(self):
@@ -563,7 +563,10 @@ class HistoryRouter:
             ed.dirty = False              # nothing persistable (embedded/non-SD) -> disarm
             return
         src = ed.text()
-        ok, _msg = ws.carts_store.runtime_compile_check(ws.cart, src)
+        try:
+            ok, _msg = ws.carts_store.runtime_compile_check(ws.cart, src)
+        except MemoryError:
+            ok = False                    # the heap's: the next idle window asks again
         if not ok:
             return                        # don't autosave/journal un-parseable source
         # quiet=True keeps the autosave invisible (spec Section 7): it suppresses
@@ -577,7 +580,7 @@ class HistoryRouter:
         `save_current`, which runs the clean-tab guard and routes to that tab's
         persist verb. Nothing is duplicated here -- the ladder has one author."""
         ws = self.ws
-        app = getattr(ws, "editor_app", None)
+        app = ws.built("editor_app")
         if app is None or app.tab != ws.menu_view:
             return
         app.save_current()

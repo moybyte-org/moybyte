@@ -61,6 +61,8 @@
 //   {t:"frame", s, fb}   frame metadata + the RGB565 framebuffer, TRANSFERRED
 //   {t:"cursor", c, i}   the pointer's shape turned: its name and its family's
 //                        picture (web_boot's _cursor_images), the page's CSS cursor
+//   {t:"sounds"}         a sound starts after a silence (a `fresh` chunk): the
+//                        page asks for a tap where its context cannot play yet
 //   {t:"pcm", p, at, fresh}  a frame's samples (Int16Array, TRANSFERRED) for the
 //                        page's sink; to a worklet sink the same over its port
 //   {t:"error", s, msg}  fatal: the page shows it and stops. msg is the
@@ -147,7 +149,7 @@ let fbAddr = null, fbLen = null;
 // for is inside the body, chosen by web_boot, and the disable-on-404 above is
 // about the ENDPOINT, not about either store. Whether the files half runs at
 // all is settled once at boot by the files.json fetch (see writeFiles).
-let syncPoll = null, syncAck = null, syncOff = null, syncRoot = null, rescan = null;
+let syncPoll = null, syncAck = null, syncOff = null, syncRoot = null, syncTooBusy = null, rescan = null;
 let syncBusy = false, lastSyncAt = 0;
 const SYNC_MS = 1000;
 // How long the board may stay silent before this page admits it is gone. A
@@ -371,6 +373,7 @@ function shipPCM() {
                           holds: 0, held: 0 };
     else if (LOOP) longest("ship", now - waitFrom.ship);
     waitFrom.ship = now;
+    if (fresh) self.postMessage({ t: "sounds" });
     if (sink === "page") self.postMessage(Object.assign({ t: "pcm" }, c), [b.buffer]);
     else sink.postMessage(c, [b.buffer]);
     return true;
@@ -1012,6 +1015,7 @@ async function initStore(fetched) {
         if (w === "none") anyNone = true;
     }
     if (site) await seedWritten();
+    if (site) await siteDoor();
     if (!site) {
         persist("board", "carts are kept on the console");
     } else if (!anySite) {
@@ -1029,6 +1033,35 @@ async function initStore(fetched) {
         sitePersist((loaded ? "loaded" : "seeded") + " in "
                     + (performance.now() - t0).toFixed(0) + "ms");
     }
+}
+
+// The store's format door (moy_sync.site_door: moy_seed's steps, the backup
+// export first), run once every root is in the VFS and before the console
+// boots; each file it wrote goes into its root's store of record, in the
+// order written, so a reload part-way steps again from where the store is.
+async function siteDoor() {
+    mp.runPython("import moy_sync, json\n_moy_door = json.dumps(moy_sync.site_door("
+                 + JSON.stringify(VFS.carts) + "))\n");
+    const wrote = JSON.parse(mp.globals.get("_moy_door"));
+    mp.runPython("del _moy_door");
+    for (const [id, rel] of wrote) {
+        const root = store.rootById(id);
+        let data;
+        try { data = mp.FS.readFile(root.vfs + "/" + rel); } catch (e) { continue; }
+        try {
+            if (id === "apps") {
+                const cut = rel.indexOf("/");
+                if (writtenStore) await store.commitWritten(writtenStore, rel.slice(0, cut),
+                                                           rel.slice(cut + 1), data);
+            } else if (opfsStores[id]) {
+                await store.seed(opfsStores[id], { [rel]: data });
+            }
+        } catch (e) {
+            console.log("[moy] store door: " + id + "/" + rel + " not kept -- " + e);
+            return;
+        }
+    }
+    if (wrote.length) console.log("[moy] store door: " + wrote.length + " file(s)");
 }
 
 // The written files OPFS keeps, into the VFS before the console boots, with
@@ -1860,7 +1893,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         + "web_boot.page_start()\n"
         + "from web_boot import assets_json, step_frame_json, apply_events_json, "
         + "reload_cart, idle_collect, fb_addr, fb_len, "
-        + "sync_poll_json, sync_ack, sync_off, sync_root, store_mode, "
+        + "sync_poll_json, sync_ack, sync_busy, sync_off, sync_root, store_mode, "
         + "rescan_store, gpio_poll_json, gpio_ack_json, gpio_off, "
         + "update_poll_json, update_wants_poll, update_ack_json, update_off, "
         + "wifi_poll_json, wifi_wants_poll, wifi_ack_json, wifi_moved, "
@@ -1880,6 +1913,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
     syncPoll = mp.globals.get("sync_poll_json");
     syncAck = mp.globals.get("sync_ack");
     syncOff = mp.globals.get("sync_off");
+    syncTooBusy = mp.globals.get("sync_busy");
     syncRoot = mp.globals.get("sync_root");
     rescan = mp.globals.get("rescan_store");
     cartsPoll = mp.globals.get("carts_poll_json");
@@ -3368,9 +3402,9 @@ function syncPump() {
                          + "Scan the code on its WEB CONSOLE screen to pair again.");
                 return;
             }
-            if (ok) { syncOk(now); outstanding = false; storeFullSaid(r.text); }
+            if (ok) { syncOk(now); outstanding = false; syncBusyRun = 0; storeFullSaid(r.text); }
             else if (r.status === 503 && goodbye(r.text)) closingSaid(r.text);
-            else if (r.status === 503) syncOk(now);     // busy: answered, and asked again
+            else if (r.status === 503) { syncOk(now); busySaid(); return; }
             else syncFailed(now);
             try { syncAck(ok ? 1 : 0); } catch (e) { }
         })
@@ -3380,6 +3414,32 @@ function syncPump() {
             try { syncAck(0); } catch (e) { }
         })
         .finally(() => { syncBusy = false; });
+}
+
+// A BOARD TOO BUSY FOR A BATCH. A 503 that is not the goodbye is a board
+// that answered with no room for this batch now: a Zero's one heap, which
+// holds a request on the live socket whole (moy_live.c, THE REQUESTS). The
+// batch goes again on the next sweep, the batches after it smaller
+// (web_boot.sync_busy) down to one op each. A board still too busy for one
+// after SYNC_BUSY_TRIES answers in a row has the batch dropped, as a full
+// store's is (nothing replays), and the person is told that what they saved
+// is in this tab alone.
+const SYNC_BUSY_TRIES = 30;
+let syncBusyRun = 0;
+function busySaid() {
+    if (++syncBusyRun < SYNC_BUSY_TRIES) {
+        // each smaller size gets its own tries
+        try { if (syncTooBusy(0)) syncBusyRun = 0; } catch (e) { try { syncAck(0); } catch (e2) { } }
+        return;
+    }
+    syncBusyRun = 0;
+    let n = 0;
+    try { n = Number(syncTooBusy(1)) || 0; } catch (e) { }
+    console.log("[moy] sync: the console stayed too busy for a batch, " + n + " file(s) dropped");
+    self.postMessage({ t: "imported", ok: false,
+        s: "The console has no memory free for what you saved: " + n
+           + (n === 1 ? " file was" : " files were") + " not saved on it. "
+           + "Free some on it (Settings, Services) and save again." });
 }
 
 // THE CONSOLE'S STORE IS FULL. A batch its store has no room for is answered
@@ -3452,7 +3512,7 @@ async function podRun(cart) {
 //
 // Only a 503 that says so ({"error":"closing"}, moy_webhost.c's route) is the
 // goodbye. Any other is a board too busy for this request now (a Zero with no
-// room on its one heap for the batch, moy_webhost.py's {"error":"busy"}):
+// room on its one heap for the batch: A BOARD TOO BUSY FOR A BATCH, above):
 // it answered, so it is no loss, and the batch goes again on the next sweep.
 function goodbye(t) {
     try { return (JSON.parse(t) || {}).error === "closing"; } catch (e) { return false; }
@@ -3540,7 +3600,8 @@ function loop() {
         if (LOOP) longest("step", _d);
         const sounded = shipPCM();
         if (s && (s.indexOf('"clip"') >= 0 || s.indexOf('"ask"') >= 0
-                  || s.indexOf('"cursor"') >= 0 || s.indexOf('"text"') >= 0)) {
+                  || s.indexOf('"cursor"') >= 0 || s.indexOf('"text"') >= 0
+                  || s.indexOf('"unsaved"') >= 0)) {
             // A copy in the console: the page puts its text on the browser's
             // clipboard. An ask of a console row: the page does it
             // (page_link.py). The pointer's shape turned: the page sets its
@@ -3552,6 +3613,7 @@ function loop() {
             if (o.ask) self.postMessage({ t: "ask", a: o.ask });
             if (o.cursor) self.postMessage({ t: "cursor", c: o.cursor, i: o.cimg || null });
             if (o.text !== undefined) self.postMessage({ t: "text", on: !!o.text });
+            if (o.unsaved !== undefined) self.postMessage({ t: "unsaved", on: !!o.unsaved });
             if (!o.paint) s = "";
         }
         if (s) { WP.painted++; WP.bytes += s.length; shipFrame(s); }

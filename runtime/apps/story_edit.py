@@ -445,6 +445,8 @@ class Editor:
         app = self.app
         if self.menu is not None:
             return False
+        if not k and (getattr(inp, "wheel_x", 0) or getattr(inp, "wheel_y", 0)):
+            return False                # the wheel is the page's: it scrolls the part under the pointer
         if self.writing:
             return self._slide_keys(inp, k)
         if k in (ord("p"), ord("P")):

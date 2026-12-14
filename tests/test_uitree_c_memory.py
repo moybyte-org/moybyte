@@ -36,8 +36,10 @@ import test_frame_alloc as FA  # noqa: E402
 DESK_MAX = 20 * 1024 - 256
 # The lowered trees and state values of the pages below, kept after each is
 # left (52,333 B when this was written, 9.7 KB of it values; the rows page is
-# 17 KB of it).
-KEPT_MAX = 56 * 1024
+# 17 KB of it). Each page's engine also keeps the buffer its band's last
+# words are held in (`band_last`, 12 B a page, the band kept through a focus
+# in passage).
+KEPT_MAX = 57 * 1024
 ROUNDS = 20
 
 DRIVER = r'''

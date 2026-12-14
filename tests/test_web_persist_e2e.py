@@ -475,7 +475,10 @@ def test_a_crash_is_readable_on_a_phone(tmp_path):
     try:
         out, js = web_e2e.run(
             tmp_path, "crash_readable", "?handheld=1",
-            [{"js": "(onWorker({t:'error',s:%s,msg:%s}),1)"
+            # The console's first frame is shown before the error is posted:
+            # its assets and its first frame each say "live" as they land.
+            [{"waitFor": "window.__moyShown.console > 0", "timeout": 30000},
+             {"js": "(onWorker({t:'error',s:%s,msg:%s}),1)"
                     % (json.dumps(tb), json.dumps(tb))}, read,
              {"js": "(onWorker({t:'error',s:%s,msg:%s}),1)"
                     % (json.dumps(abort + "\n" + frames), json.dumps(abort))},

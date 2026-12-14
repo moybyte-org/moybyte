@@ -29,9 +29,9 @@ yet:
   and middle button select and autoscroll (`TextMouse`), select mode's drag
   extends, a drag scrolls the view.
 
-There is no SAVE: every exit path commits (#111). The code-only constants
-and the syntax highlighter's words live here (console.py and chrome.py
-import the constants back)."""
+There is no SAVE: every exit path commits (#111). The syntax highlighter's
+words live here; the code tab's geometry is chrome.py's, so the console
+reflows it with no import of this module."""
 from editors_code import CodeEditor
 from array import array as _array
 
@@ -49,49 +49,22 @@ from moy_input import (PB_MIDDLE as _PB_MIDDLE, SHIFT as _SHIFT, CTRL as _CTRL, 
 from editors_code import TextMouse
 from ticks import _ticks_ms
 
-# The cart API's names, once (see runtime/run/cart_verbs.py) -- the syntax
-# highlighter's builtin class is derived from them below.
-from cart_verbs import CART_VERBS as _CART_VERBS
-
 # The console-wide editor MODE table (docs/theme_and_shell_2026-11.md §10): this tab
 # edits a cart's MAIN file, so its language and its parse gate are the `code`
 # mode's, asked here rather than re-derived.
 import text_modes as _modes
 
 
-# -- code-editor geometry (single source; console.py imports these back) ------
-# The area/line-height feed console's CodeLayout (responsive) + the crash panel; the
-# button rects + symbol palette are the fixed 320x240 baseline CodeLayout starts from.
-_CODE_X0 = 4
-_CODE_Y0 = 18
-_CODE_LEAD = 2          # rows between two code lines, under the font's line
-_CODE_LH = 8 + _CODE_LEAD   # petme128's line and the lead: the baseline grid
+# -- code-editor geometry: chrome.py's (the code tab's CodeLayout reflows off
+# it); what needs the editor's size stays here.
+from chrome import (_CODE_X0, _CODE_Y0, _CODE_LEAD, _CODE_LH, _CODE_SYMBOLS, _SYM_Y,
+                    _SYM_H, _SYM_CELL, _SYM_MIN, _SYM_MARGIN, _CODE_INSET, _CODE_MARK,
+                    _CODE_STATUS_H)
 _CODE_AREA = (_CODE_X0, _CODE_Y0, CodeEditor.COLS * 8, CodeEditor.ROWS * _CODE_LH)
-# The T-Deck keyboard has no `=`/`[]`/`{}`/`<>`/`%` keys, so the code editor shows a
-# tappable palette of them along the bottom. A lua cart (#67 Phase 5) swaps in the
-# Lua set: `~` joins (for `~=`; `..` is two taps of `.`) and the optional `;` --
-# which Lua never needs -- makes room. SAME length, so the layout geometry is
-# untouched.
-_CODE_SYMBOLS = "=()[]{}<>:;,.\"_%"
+# A lua cart (#67 Phase 5) swaps in the Lua set: `~` joins (for `~=`; `..` is
+# two taps of `.`) and the optional `;` -- which Lua never needs -- makes
+# room. The same length as _CODE_SYMBOLS, so the layout geometry is untouched.
 _LUA_SYMBOLS = "=~()[]{}<>:,.\"_%"
-_SYM_Y = 220
-_SYM_H = 20
-_SYM_CELL = 20
-# The responsive strip (CodeLayout): its keys share out the content width
-# less _SYM_MARGIN each side, never narrower than _SYM_MIN, and it sits
-# _SYM_MARGIN less a key's 1px inset above the content's bottom edge.
-_SYM_MIN = 18
-_SYM_MARGIN = 3
-# The Code tab's one content inset at the font scale: the code, the status
-# line, the symbol keys and the Editor's tab strip start this far in from the
-# content's left edge, and the current line's mark sits _CODE_MARK in, inside
-# that inset and clear of the frame (design review R3-10).
-_CODE_INSET = 8
-_CODE_MARK = 3
-# The status band's height (CodeLayout) at the font scale under a theme's
-# own `ui` face, the same in every theme and mode, and never under that
-# face's line and 1px above and below; petme128's band is 12.
-_CODE_STATUS_H = 20
 _SYM_AREA = (0, _SYM_Y, _SYM_CELL * len(_CODE_SYMBOLS), _SYM_H)
 
 
@@ -120,50 +93,11 @@ def draw_symbol_keys(cv, th, syms, x0, y, cell, h, fs, rects=None, w=None):
                         syms[i], kind="normal", app="code")
 
 
-# --- code-editor syntax highlighting (#24) ---------------------------------
-# The token classes (their MOY64 palette indices name them) and the words each
-# language colours, installed into the text view's C highlight
-# (native/moy_ui/moy_ui_text.c) below:
-_HL_TEXT = 6        # light_grey -- identifiers, operators, punctuation (default)
-_HL_KEYWORD = 12    # blue
-_HL_STRING = 11     # green
-_HL_NUMBER = 9      # orange
-_HL_COMMENT = 5     # dark_grey
-_HL_BUILTIN = 14    # pink -- the cart drawing verbs stand out
-
-_HL_KEYWORDS = (
-    "False", "None", "True", "and", "as", "assert", "break", "class",
-    "continue", "def", "del", "elif", "else", "except", "finally", "for",
-    "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not",
-    "or", "pass", "raise", "return", "try", "while", "with", "yield",
-)
-_HL_LUA_KEYWORDS = (
-    "and", "break", "do", "else", "elseif", "end", "false", "for", "function",
-    "goto", "if", "in", "local", "nil", "not", "or", "repeat", "return",
-    "then", "true", "until", "while",
-)
-# Cart-API verbs + the common builtins a kid actually types.
-#
-# The verb half is DERIVED (runtime/run/cart_verbs.CART_VERBS, pinned against
-# make_api's real namespace by a test) rather than retyped. It used to be a
-# hand-kept copy under a comment reading "keep roughly in sync with make_api";
-# it had drifted to 37 names against make_api's 62, and still highlighted
-# `pset`, which was renamed `pix` long enough ago that no cart uses it.
-#
-# The LANGUAGE builtins below stay local -- they are what a kid types that the
-# cart API does not define, so they are this module's own vocabulary and have
-# no business in a cart-verb list.
-_HL_LANG_BUILTINS = (
-    "abs", "min", "max", "sin", "cos", "range", "len", "int", "str", "float",
-    "round", "sqrt", "bool",
-)
-_HL_BUILTINS = tuple(_CART_VERBS) + _HL_LANG_BUILTINS
-# The classes in the text view's tone order (moy_ui_text.h's MOY_UI_TT_*), and
-# each language's words in it: the builtins, then the keywords over them.
-_HL_CLASSES = (_HL_TEXT, _HL_KEYWORD, _HL_STRING, _HL_NUMBER, _HL_COMMENT, _HL_BUILTIN)
-for _lang, _kw in (("python", _HL_KEYWORDS), ("lua", _HL_LUA_KEYWORDS)):
-    _ui_draw.text_words(_lang, _HL_BUILTINS, _HL_CLASSES.index(_HL_BUILTIN))
-    _ui_draw.text_words(_lang, _kw, _HL_CLASSES.index(_HL_KEYWORD))
+# --- code-editor syntax highlighting (#24): code_words' (installed at boot,
+# so a text view colours code before this tab is first built) ---
+from code_words import (_HL_TEXT, _HL_KEYWORD, _HL_STRING, _HL_NUMBER, _HL_COMMENT,
+                        _HL_BUILTIN, _HL_KEYWORDS, _HL_LUA_KEYWORDS, _HL_BUILTINS,
+                        _HL_CLASSES)
 # What a popover's shadow reaches past its card, at the font scale: the rows
 # under it draw again the frame after.
 _POP_PAD = 32
@@ -272,7 +206,10 @@ class CodeLayer(Layer):
         self._px = self._py = 0       # the pointer as handle_pointer last saw it
         self.page_held = False        # a press on the page's parts holds to its release
         self._ev = 0                  # the key event the last input held (its chords' edge)
-        self.run("fresh")
+        # `run`'s fresh, with no frame asked: nothing shows the page yet (the
+        # desk Editor makes it on a quiet frame, warming a workspace).
+        self._ctx()
+        self.page.run_action(self.page.actions["fresh"], (), "host")
 
     # -- what the page's handlers ask of the host --------------------------------
 
@@ -483,8 +420,8 @@ class CodeLayer(Layer):
             return True
         return False
 
-    def cancel(self):
-        """Mic, Esc or B over the editor: See why's popover closes, else an
+    def back(self):
+        """Esc or B over the editor: See why's popover closes, else an
         open overlay."""
         ws = self.ws
         if ws.crash_popup is not None:
@@ -493,7 +430,32 @@ class CodeLayer(Layer):
             return True
         return self.close_overlay()
 
-    back = cancel
+    def dismiss(self):
+        """Esc in the code with no overlay open (`back` closes those): the
+        selection dropped, the text kept (§5.1 rule 4). False with none:
+        Esc is then the tab's back."""
+        ws = self.ws
+        ed = ws.editor
+        if ed is None or ws.crash_popup is not None or self.s.over != "none" or self.s.finding:
+            return False
+        if not ed.has_selection():
+            return False
+        ed.clear_select()
+        ed.select_sticky = False
+        ws.mark_dirty()
+        return True
+
+    def release(self):
+        """Let go with the Editor (`Workstation.release_editor`): the page
+        module's handlers forget this host, so nothing keeps it. The state's
+        document goes back to the declaration's own: a `ui.doc` state always
+        holds one, and the module outlives this host."""
+        mod = self._ui_mod
+        if mod._host[0] is self:
+            mod._host[0] = None
+        st = mod.s
+        if st._v.get("code") is self._docb:
+            st._v["code"] = st._init["code"]
 
     def reset(self):
         """A fresh editor (`ws.text.set_menu_view`): no overlay, no select
@@ -538,7 +500,10 @@ class CodeLayer(Layer):
         if ed is None or check is None:
             self._clear_err()
             return
-        ok, msg = check(ws.cart, ed.text())
+        try:
+            ok, msg = check(ws.cart, ed.text())
+        except MemoryError:
+            return                       # the heap's: the mark stands until the next edit
         if ok:
             self._clear_err()
         else:

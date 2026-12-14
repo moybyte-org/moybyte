@@ -121,6 +121,9 @@ FEATURES = {
     # frames or the console's (page_core.html's `__moyShown`).
     "bootshown": (lambda: "__moyShown" in (DIST / "index.html").read_text(),
                   "dist/ predates the page's __moyShown"),
+    # The boot chime with the page's start (chime.js, page_core.html's THE CHIME).
+    "chime": (lambda: "__moyChime" in (DIST / "index.html").read_text(),
+              "dist/ predates the page's boot chime"),
     # The site's console runs the shell itself (build.sh --site, dist_site/).
     "site_shell": (lambda: ((DIST_SITE / "micropython.wasm").exists()
                             and b"neofetch" in (DIST_SITE / "micropython.wasm").read_bytes()),

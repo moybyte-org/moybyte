@@ -106,9 +106,8 @@ typedef struct {
     int up;
 } moy_link_stats_t;
 
-// Bring ESP-NOW up over the running WiFi with a ring of `rxbuf` bytes (kept
-// across a stop on a board with PSRAM, given back at the stop on one
-// without; resized only while the link is down). Idempotent.
+// Bring ESP-NOW up over the running WiFi with a ring of `rxbuf` bytes, given
+// back at the stop (resized only while the link is down). Idempotent.
 int moy_link_start(uint32_t rxbuf);
 void moy_link_stop(void);
 // ESP-NOW brought up and down once over a just-started station, link down:
@@ -189,18 +188,25 @@ size_t moy_svc_web_served(char *out, size_t cap);
 // The board's budget for its apps' services, as its 'H' said: 1 and the
 // KiB it gives them and the KiB free, or 0 where it sets none.
 int moy_svc_web_budget(uint32_t *kib, uint32_t *free_kib);
+// The board's report of its RAM, as its 'H' said ("" none): its length.
+size_t moy_svc_web_report(char *out, size_t cap);
 #endif
 
 #if (defined(MOY_NET_LIVE) && MOY_NET_LIVE) || (defined(MOY_NET_LIVE_PAGE) && MOY_NET_LIVE_PAGE)
 // An app's prefs rows shared by its service on the board and its windows
-// on the page (moy_svc_prefs.c, its header the contract): the rows they are
-// (the kernel's settings rows; NULL: none cross), a session's start (the
+// on the page (moy_svc_prefs.c, its header the contract): the stores they
+// are in (the apps' prefs, moy_settings.h's THE APPS' PREFS: the kernel's on
+// a board; NULL: none cross), a session's start (the
 // board forgets what was agreed, the page scans again), the rows of `apps`
 // taken as agreed (the page, at the board's 'H'), the rows changed since
 // the last scan sent as 'P' plaintexts through `say` (0, -1 when a say
 // failed), a 'P' plaintext taken, and the rows sent and taken.
-struct moy_settings;
-void moy_svc_prefs_rows(struct moy_settings *rows);
+struct moy_prefs;
+void moy_svc_prefs_rows(struct moy_prefs *rows);
+// The table made now (THE TABLE, moy_svc_prefs.c): the board's, as it first
+// serves an app, so a page's session never makes it mid-heap. 0 where it
+// could not be.
+int moy_svc_prefs_make(void);
 void moy_svc_prefs_start(int board);
 void moy_svc_prefs_baseline(const char *const *apps, int napps);
 int moy_svc_prefs_scan(const char *const *apps, int napps, uint8_t *buf, size_t cap,

@@ -787,6 +787,7 @@ typedef struct {
     const char *root;           // the path's prefix, or the whole path
     size_t root_n;
     int whole_path;
+    int lean;                   // load: the sprites' text left out
 } cat_ctx_t;
 
 static void cat_note(void *ctx, const char *what, const char *path,
@@ -980,7 +981,7 @@ static mp_obj_t files_list(const moy_load_file_t *f, size_t n) {
     mp_obj_t l = mp_obj_new_list(0, NULL);
     for (size_t i = 0; i < n; i++) {
         mp_obj_t t[2] = { mp_obj_new_str(f[i].name, f[i].name_n),
-                          mp_obj_new_str(f[i].text, f[i].n) };
+                          f[i].text != NULL ? mp_obj_new_str(f[i].text, f[i].n) : mp_const_none };
         mp_obj_list_append(l, mp_obj_new_tuple(2, t));
     }
     return l;
@@ -1027,10 +1028,15 @@ static int load_one(void *ctx, const moy_cart_t *c) {
     update_from(cfg, c->cfg_file.p, c->cfg_file.e);
     put(d, MP_QSTR_cfg, cfg);
     put(d, MP_QSTR_flags, text_or_none(c->flags, c->flags_n));
-    put(d, MP_QSTR_src, big_str(c->src, c->src_n));
+    put(d, MP_QSTR_src, c->src != NULL ? big_str(c->src, c->src_n) : mp_const_none);
+    put(d, MP_QSTR_mpy, c->mpy != NULL ? mp_obj_new_str(c->mpy, c->mpy_n) : mp_const_none);
+    put(d, MP_QSTR_mpy_layout, mp_obj_new_bool(c->mpy_flags & MOY_MPY_LAYOUT));
+    put(d, MP_QSTR_mpy_flags, mp_obj_new_int_from_uint(c->mpy_flags));
     put(d, MP_QSTR_src_before, files_list(c->before, c->before_n));
     put(d, MP_QSTR_src_after, files_list(c->after, c->after_n));
-    put(d, MP_QSTR_sprites, text_or_none(c->sprites, c->sprites_n));
+    if (!cc->lean) {
+        put(d, MP_QSTR_sprites, text_or_none(c->sprites, c->sprites_n));
+    }
     put(d, MP_QSTR_sounds, c->sounds.p != NULL ? json_obj(c->sounds.p, c->sounds.e, 1u)
                                                 : mp_const_none);
     put(d, MP_QSTR_map, text_or_none(c->map, c->map_n));
@@ -1042,23 +1048,28 @@ static int load_one(void *ctx, const moy_cart_t *c) {
     return 0;
 }
 
-// load(path): the cart whole, or None when it will not load.
-static mp_obj_t mod_load(mp_obj_t path) {
+// load(path, lean=False): the cart whole, or None when it will not load;
+// lean, without its sprites' text (no "sprites" key), which the sheet reads
+// from the folder where it is built, and a Lua cart's scripts' texts None,
+// which its run reads out of the folder as it parses (moy_load.h).
+static mp_obj_t mod_load(size_t n_args, const mp_obj_t *args) {
+    mp_obj_t path = args[0];
     cat_ctx_t c;
     c.root = mp_obj_str_get_data(path, &c.root_n);
     c.whole_path = 1;
+    c.lean = n_args > 1 && mp_obj_is_true(args[1]);
     c.out = mp_const_none;
     const char *p = path_arg(path);
     int rc = 0;
     GUARD_BEGIN
-    rc = moy_cat_load(p, load_one, cat_note, &c);
+    rc = moy_cat_load(p, c.lean, load_one, cat_note, &c);
     GUARD_END
     if (rc && rc != MOY_FS_NONE) {
         raise_rc(rc);
     }
     return c.out;
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(mod_load_obj, mod_load);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_load_obj, 1, 2, mod_load);
 
 // -- the journal ---------------------------------------------------------------------------
 
@@ -1870,8 +1881,9 @@ MP_DECLARE_CONST_FUN_OBJ_VAR(moy_store_card_ram_obj);
 extern const mp_obj_type_t moy_kvfs_type;
 #if !(defined(__has_include) && __has_include("esp_partition.h"))
 // The unix port's medium, for the host's tests: the RAM image as bytes, and a
-// new one loaded (None: formatted).
-int moy_kvol_ram_load(const uint8_t *img, size_t n);
+// new one loaded (None: formatted, its LittleFS `count` blocks when one is
+// given and short of the image: the rest is the code area, moy_code.h).
+int moy_kvol_ram_load(const uint8_t *img, size_t n, uint32_t count);
 const uint8_t *moy_kvol_ram(size_t *n);
 
 static mp_obj_t mod_kvol_image(void) {
@@ -1881,21 +1893,23 @@ static mp_obj_t mod_kvol_image(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_kvol_image_obj, mod_kvol_image);
 
-static mp_obj_t mod_kvol_load(mp_obj_t img) {
+static mp_obj_t mod_kvol_load(size_t n_args, const mp_obj_t *args) {
     int rc;
+    mp_obj_t img = args[0];
+    uint32_t count = n_args > 1 ? (uint32_t)mp_obj_get_int(args[1]) : 0u;
     if (img == mp_const_none) {
-        rc = moy_kvol_ram_load(NULL, 0);
+        rc = moy_kvol_ram_load(NULL, 0, count);
     } else {
         mp_buffer_info_t b;
         mp_get_buffer_raise(img, &b, MP_BUFFER_READ);
-        rc = moy_kvol_ram_load(b.buf, b.len);
+        rc = moy_kvol_ram_load(b.buf, b.len, 0);
     }
     if (rc != 0) {
         mp_raise_OSError(rc);
     }
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(mod_kvol_load_obj, mod_kvol_load);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_kvol_load_obj, 1, 2, mod_kvol_load);
 #define MOY_STORE_KVOL_RAM 1
 #endif
 #endif

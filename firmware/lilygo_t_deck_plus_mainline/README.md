@@ -39,11 +39,10 @@ not in it, and the panel is one C file. Both builds stamped OTA board id
 `tdeck` against a byte-identical partition table, so a payload from either
 installed into the other's inactive slot — which made the migration an OTA
 rather than a cable flash. The build prints the image's headroom; nothing else
-is current. The slots are 6 MiB since 2026-11-17 (the browser console is an
-add-on cart, not in the image), and the 128 KiB coredump
-partition after them (2026-11-09: a panic's ESP-IDF core dump,
-`tools/coredump.py`) came off the vfs, as did the pmem log's partition after it
-(2026-11-18, `native/moy_store/moy_plog.h`); the table's CSV,
+is current. The table is one 8 MiB app slot beside the installer since
+2026-12-09 (#111), with the 128 KiB coredump partition after it (2026-11-09:
+a panic's ESP-IDF core dump, `tools/coredump.py`) and the pmem log's after
+that (2026-11-18, `native/moy_store/moy_plog.h`); the table's CSV,
 `boards/MOYBYTE_TDECK/partitions-moybyte-tdeck.csv`, carries why.
 
 ---
@@ -73,15 +72,17 @@ Outputs land in `dist/tdeck_mainline/`:
 
 | file | what it is | where it goes |
 |---|---|---|
-| `moybyte_tdeck.bin` | bootloader + partition table + app, merged | cable flash at **0x0** (the S3's bootloader offset; the P4's is 0x2000) |
-| `moybyte_tdeck_app.bin` | the app partition alone | what an OTA writes into the inactive slot |
-| `moybyte_tdeck_install.bin` | the merged image, then at the internal store's 0xC60000 a store holding the browser console add-on (`tools/store_image.py firmware/lilygo_t_deck_plus_mainline`) | the website's install at **0x0**: it erases the internal store, an SD card is not touched, and the first boot on a card moves the add-on there |
+| `moybyte_tdeck.bin` | bootloader + partition table + the installer in `factory` + the OS in `ota_0`, merged | cable flash at **0x0** (the S3's bootloader offset; the P4's is 0x2000) |
+| `moybyte_tdeck_app.bin` | the OS alone | what an update installs into `ota_0`, through the installer |
+| `moybyte_tdeck_installer.bin` | the installer alone (`native/moy_installer`) | `factory`, at 0x20000; what an update's installer block writes |
+| `moybyte_tdeck_install.bin` | the merged image, then at the internal store's 0x9A0000 a store holding the browser console add-on (`tools/store_image.py firmware/lilygo_t_deck_plus_mainline`) | the website's install at **0x0**: it erases the internal store, an SD card is not touched, and the first boot on a card moves the add-on there |
 
-The merged image leaves `otadata` (0x1D000) erased, so the bootloader falls back
-to `ota_0` — the same effect the fork build got by erasing that region
-explicitly. The flash target erases it anyway, because a board that has taken an
-OTA is running `ota_1` and would otherwise boot the stale slot and look like the
-flash did nothing.
+The board has one app slot beside the installer (#111): the OS in `ota_0`, the
+installer in `factory`, which takes an update from the card the OS staged it
+on, or over Wi-Fi with no card (`native/moy_installer/README.md`). The merged
+image leaves `otadata` (0x1D000) erased, and the flash target erases it too, so
+the bootloader boots `factory` once: the installer finds the OS in `ota_0`
+verifying and gives it the boot.
 
 ### Which mode an image boots
 
@@ -253,7 +254,7 @@ would be a teardown after the attach.
 #### `MODE = "audio"` (stage 5)
 
 The speaker is a MAX98357 class-D amp on I2S: BCK GPIO 7, WS GPIO 5, DOUT
-GPIO 6 (board.toml's `speaker` row, `MOY_HW_SPEAKER_*`, from LilyGO's `I2SPlay`
+GPIO 6 (board.toml's `speaker` row, from LilyGO's `I2SPlay`
 example). I2S is its own peripheral, not the SPI host the panel and the card
 share, so audio takes no part in the bus rules below. The amp sits behind the
 board power rail with the panel (`BOARD_POWERON`, GPIO 10, driven high at
@@ -290,7 +291,7 @@ while the peripheral **keeps** taking frames, which is exactly the pair of facts
 a counter can show and an ear cannot.
 
 The bank is `AudioBank.default()`, so this needs no card and no cart. The
-core-1 feeder task keeps running after the smoke returns — `moy_audio.audio_stop()`
+feeder task keeps running after the smoke returns — `moy_audio.audio_stop()`
 from the REPL stops it.
 
 #### `MODE = "desktop"` (stage 6) — the console
@@ -377,7 +378,7 @@ holds each one's row (`docs/os_2026-11/hardware.md` §1), from the vendor's
 keyboard with its interrupt on GPIO46, and the touch), the trackball, the
 speaker, the power rail, the backlight, the battery, the SX1262's reset,
 busy and DIO1 (17, 13, 45), the ES7210 mic (MCLK 48, LRCK 21, SCK 47,
-DIN 14), the GPS on UART0, USB, and the octal flash and PSRAM. The one
+DIN 14), the GPS on UART0, USB, and the quad flash and octal PSRAM. The one
 expansion connector is the Grove port, UART0 on 43/44, which the T-Deck Plus
 gives to its GPS. So the board has no free GPIO and no `lease` row: its
 hardware reaches apps only through device APIs.
@@ -776,7 +777,10 @@ Every one of these was learned by hanging or bricking a board.
 *this* tree.
 
 - **SD shares SPI2 with the panel.** `moy_lcd.init()` runs `spi_bus_initialize()`
-  once and never tears it down. Nothing may touch SD before it; the SD card
+  once and never tears it down. Nothing may touch SD before it, nor before
+  the power rail it raises (GPIO 10) has settled: `moy_sd`'s bring-up waits
+  out the rest of the rail's 400 ms (`moy_lcd_rail_settled`), however soon
+  after the panel the VM's boot or the recovery floor asks for it. The SD card
   attaches to the already-initialised host through `moy_sd`
   (`sdspi_host_init_device`, no bus re-init), never `machine.SDCard`; no SD
   device may be torn down between ops; and no panel flush may overlap an SD

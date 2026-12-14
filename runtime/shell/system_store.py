@@ -39,7 +39,7 @@ avoided by ordering.
 """
 
 from chrome import _err_text
-from moy_spine import Settings
+from moy_spine import Prefs, Settings
 
 
 def _rows(save):
@@ -54,6 +54,20 @@ def _rows(save):
         return Settings(save)
     start = getattr(moy_kernel, "start", None)
     return kernel_settings(save, not (start is not None and start() == "return"))
+
+
+def _prefs(save):
+    """The apps' prefs (moy_spine's Prefs, native/moy_spine/moy_settings.h's
+    THE APPS' PREFS): the kernel's where the console runs on a kernel, as
+    `_rows` is, so a VM stop leaves them and a prefs write a service made
+    with no VM waits in them; elsewhere this console's own."""
+    try:
+        import moy_kernel
+        from moy_spine import kernel_prefs
+    except ImportError:
+        return Prefs(save)
+    start = getattr(moy_kernel, "start", None)
+    return kernel_prefs(save, not (start is not None and start() == "return"))
 
 
 def safe_mode():
@@ -133,7 +147,9 @@ class StoreHandle:
 
 
 class SystemStore:
-    """The `system/settings` rows and the hook that writes them.
+    """The `system/settings` rows and the hook that writes them, and the
+    apps' prefs (`apps`, `ws.app_prefs`), each app's kept in its own folder
+    (moy_docs.PREFS_NAME), never in the settings.
 
     Holds the `Settings` `ws.system` aliases (see the module docstring) plus the
     achievements list's two store halves. What it deliberately does NOT own is
@@ -147,8 +163,9 @@ class SystemStore:
         # THE store. `Workstation.__init__` aliases it as `ws.system` and
         # nothing rebinds either name again -- `load()` replaces its rows.
         self.rows = _rows(self._write)
+        self.apps = _prefs(self._write_prefs)
         self.safe = safe_mode()
-        self._landed = None           # the text save_steps just put down
+        self._landed = None           # the rows' gen save_steps just put down
 
     # -- system/settings ---------------------------------------------------------
 
@@ -175,19 +192,69 @@ class SystemStore:
             print("Moybyte system load failed:", _err_text(exc))
             loaded = {}
         self.rows.adopt(loaded)
+        self.load_apps()
         return self.rows
 
-    def _write(self, text):
-        """The rows' save hook: `text` is the file, written when a writable
-        store is wired. False when the write failed, so the rows stay dirty and
-        the next write carries it; True when it landed or when this build has
-        nowhere to put one (`can_manage` is False where the carts are baked
-        into the image: that is not a failure to retry)."""
-        if self.safe or not self.store.writable() or text == self._landed:
-            return True
+    def load_apps(self):
+        """Read every app's prefs file into its store (`apps`), after what a
+        stopped VM left unsaved is written. A folder whose name no prefs
+        store takes leaves its app's prefs empty; a refused take raises, as
+        the settings' own adopt does (native/moy_kernel/memory_budget.md,
+        decision 9)."""
+        apps = self.apps
+        apps.flush()
+        if self.safe or not self.store.ready():
+            return
         ws = self.ws
         try:
-            self.store.call(lambda: ws.carts_store.save_system(text, ws.carts_root))
+            got = self.store.call(lambda: ws.carts_store.load_prefs(ws.carts_root))
+        except Exception as exc:  # noqa: BLE001 -- a bad store must not crash boot
+            print("Moybyte prefs load failed:", _err_text(exc))
+            return
+        for ns, text in got:
+            try:
+                apps.rows(ns).load_file(text)
+            except ValueError as exc:
+                print("Moybyte prefs of %s not read: %s" % (ns, _err_text(exc)))
+
+    def _write_prefs(self, ns):
+        """The apps' prefs' save hook: namespace `ns`'s file written from its
+        store, as `_write` writes the settings. False when the write failed."""
+        if self.safe or not self.store.writable():
+            return True
+        ws = self.ws
+        body = self.apps.rows(ns).file_view()
+        try:
+            self.store.call(lambda: ws.carts_store.save_prefs_file(ns, body, ws.carts_root))
+        except Exception as exc:  # noqa: BLE001 -- a failed write just isn't remembered
+            print("Moybyte prefs save failed:", _err_text(exc))
+            return False
+        keep = getattr(ws, "cart_keep", None)
+        if keep is not None and hasattr(keep, "kept"):
+            # The browser's OPFS is of record: it keeps the file as it keeps
+            # a cart's written ones.
+            import cart_files
+            folder = cart_files.key(ns.encode())
+            name = ws.carts_store.PREFS_NAME
+            (keep.kept if len(body) else keep.erased)(folder, name)
+        return True
+
+    def _write(self, text):
+        """The rows' save hook (`text`, their dump, is not read): the rows'
+        file written when a writable store is wired, from the C side's copy
+        of it (`Settings.file_view`), so a write takes no free run of the
+        file's length from the Python heap. False when the write failed, so
+        the rows stay dirty and the next write carries it; True when it
+        landed or when this build has nowhere to put one (`can_manage` is
+        False where the carts are baked into the image: that is not a failure
+        to retry)."""
+        rows = self.rows
+        if self.safe or not self.store.writable() or rows.gen() == self._landed:
+            return True
+        ws = self.ws
+        body = rows.file_view()
+        try:
+            self.store.call(lambda: ws.carts_store.save_system_file(body, ws.carts_root))
         except Exception as exc:  # noqa: BLE001 -- a failed write just isn't remembered
             print("Moybyte system save failed:", _err_text(exc))
             return False
@@ -198,21 +265,22 @@ class SystemStore:
         `_write` writes them, a store op a frame (moy_docs.save_system_steps)
         -- for a write that must not hold one frame for all three of its
         writes (the install prompt's consent: 120 ms on the T-Deck's card).
+        Each op writes the C side's copy (`Settings.file_view`), as `_write`
+        does: it runs in an app's frames (Get Carts' install and Remove).
         A change to the rows between the two is written whole by `flush`."""
         rows = self.rows
         if self.safe or not self.store.writable() or not rows.dirty():
             rows.flush()
             return
         gen = rows.gen()
-        text = rows.dump()
         ws = self.ws
-        steps = ws.carts_store.save_system_steps(text, ws.carts_root)
+        steps = ws.carts_store.save_system_steps(rows.file_view, ws.carts_root)
         try:
             self.store.call(lambda: next(steps))
             yield
             if rows.gen() == gen:
                 self.store.call(lambda: next(steps, None))
-                self._landed = text
+                self._landed = gen
         except Exception as exc:  # noqa: BLE001 -- flush below writes it whole
             print("Moybyte system save failed:", _err_text(exc))
         try:

@@ -88,8 +88,8 @@ class Front:
         return wait
 
     def run_due(self):
-        """What processes asked since the last frame, in the order asked.
-        A request one of these makes waits for the next frame."""
+        """What processes asked since the last frame, in the order asked. A
+        request one of these makes waits for the next frame."""
         due = self.due
         if due:
             self.due = []

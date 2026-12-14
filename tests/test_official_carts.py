@@ -27,6 +27,7 @@ import board_flash  # noqa: E402
 import gen_device_carts as gen  # noqa: E402
 import gen_web_blob  # noqa: E402
 import web_pack  # noqa: E402
+from tools import api_level  # noqa: E402
 from test_ota_signing import TEST_KEYS  # noqa: E402
 from test_pkg import Inst, _sign  # noqa: E402
 
@@ -51,7 +52,7 @@ FIXTURES = {"moybyte.bench", "moybyte.bench_lua", "moybyte.brick_siege_lua",
 # Junior's second starter, joined them on 2026-12-02 (docs/junior_learning_2026-12.md
 # §3.14): seeding it is the owner's call.
 UNSEEDED = {"moybyte.bullet_storm", "moybyte.sakura_c",
-            "moybyte.two_paddles", "moybyte.catch_the_stars"}
+            "moybyte.two_paddles", "moybyte.catch_the_stars", "moybyte.moybyte_island"}
 
 
 def _official():
@@ -107,6 +108,9 @@ def test_the_record_reads_only_optional_built_ins_once_each(tmp_path):
     assert rec.read_text() == "moybyte.letter_blitz.moy\nmoybyte.paint.moy\n"
 
 
+OPTIONAL_OPENS = {"handbook"}
+
+
 def test_the_core_set_holds_what_the_shell_opens_and_names():
     """Each core cart's reason, held to the code that gives it."""
     mans = _manifests()
@@ -134,6 +138,10 @@ def test_the_core_set_holds_what_the_shell_opens_and_names():
         text = path.read_text()
         opened |= set(re.findall(r'(?:ws\.app|open_app)\("(\w+)"\)', text))
     assert opened, "the scan found the shell's opens"
+    # what the shell opens by id that a console image carries whole, the app and its
+    # pages (handbook_data.py), whether or not its cart is on the shelf: the
+    # Handbook, F1's (console_input._help_key) as the Editor's "?" is
+    opened -= OPTIONAL_OPENS
     for app in sorted(opened):
         assert folder[app] in core, "%s opens %s, whose cart is not core" % (sources, app)
 
@@ -270,7 +278,8 @@ def test_every_seed_cart_but_a_fixture_is_an_official_entry_of_its_release(tmp_p
         "a fixture's zip or cover was published"
     assert set(board_flash.offered_carts()) == {cid + ".moy" for cid in mans}
     for cid, c in official.items():
-        assert c["moybyte"]["api"] == moy_store_base.API_LEVEL and "fits" not in c["moybyte"]
+        src = str(ROOT / "system_carts" / (cid + ".moy"))
+        assert c["moybyte"]["api"] == api_level.cart_level(src, mans[cid]) and "fits" not in c["moybyte"]
         assert c["moybyte"]["core"] == (cid in moy_seed.CORE)
         assert c["version"] == mans[cid]["version"] and c["name"] == mans[cid]["title"]
         assert c["runtime"] == mans[cid].get("runtime", "python")
@@ -317,13 +326,18 @@ def test_another_build_lists_its_release_s_official_carts_by_api_level(tmp_path,
     assert ci.addon_unfit(ci.parse_index(routes[OWN], OWN, OWN))
     monkeypatch.setattr(ci, "page_want", lambda: digest)
     assert not ci.addon_unfit(ci.parse_index(routes[OWN], OWN, OWN))
-    # a release a level ahead: listed, each saying it needs a newer firmware
-    monkeypatch.setattr(moy_store_base, "API_LEVEL", moy_store_base.API_LEVEL - 1)
+    # a console before the image verbs (level 1): every cart listed, the ones
+    # that need a later level saying they need a newer firmware, the rest got as before
+    monkeypatch.setattr(moy_store_base, "API_LEVEL", 1)
     ahead = [c for c in ci.fitting(ci.parse_index(routes[OWN], OWN, OWN)) if ci.is_official(c)]
     assert len(ahead) == len(official)
+    newer = {c["id"] for c in ahead if ci.newer_why(c) is not None}
+    assert newer == {c["id"] for c in official if c["moybyte"]["api"] > moy_store_base.API_LEVEL}
+    assert "moybyte.moybyte_island" in newer and len(newer) < len(ahead)
     for c in ahead:
-        assert "Needs a newer firmware" in ci.newer_why(c)
-        assert "API level %d" % (moy_store_base.API_LEVEL + 1) in ci.newer_why(c)
+        if c["id"] in newer:
+            assert "Needs a newer firmware" in ci.newer_why(c)
+            assert "API level %d" % (moy_store_base.API_LEVEL + 1) in ci.newer_why(c)
 
 
 def test_a_python_built_in_from_anywhere_else_is_still_refused():
@@ -370,6 +384,24 @@ def _drain(gen_):
         pass
 
 
+def test_a_console_s_get_carts_removal_is_pkg_s_and_drops_the_cart_s_code(
+        tmp_path, monkeypatch):
+    """The page's Remove on a console steps the shell's removal
+    (ShellInstall.removed: pkg.removed): the cart's code-area extents are
+    dropped with its folder, as `pkg remove` drops them."""
+    root, _seed, _shelf = _seeded(tmp_path)
+    forgot = []
+    monkeypatch.setattr(pkg._code, "forget", lambda cart: forgot.append(cart["path"]))
+    quest = "moybyte.coin_quest.moy"
+    oc = web_addon.OfficialCarts(OwnInst(root), OWN)
+    assert oc.request("remove", quest) == (True, "queued")
+    while oc.step(1000):
+        pass
+    assert oc.state == "done" and not os.path.exists(root + "/" + quest)
+    assert [p.rsplit("/", 1)[-1] for p in forgot] == [quest]
+    assert moy_carts.load_removed(root) == [quest]
+
+
 def test_a_removed_optional_cart_stays_removed_and_a_get_brings_it_back(
         tmp_path, keys, monkeypatch):
     root, seed, _shelf = _seeded(tmp_path)
@@ -404,6 +436,67 @@ def test_a_removed_optional_cart_stays_removed_and_a_get_brings_it_back(
     assert moy_carts.load_removed(root) == []
     assert os.path.exists(root + "/" + quest + "/scenes")
     assert _rows(root, carts)[quest] == "installed"
+
+
+def test_moybyte_island_installs_from_its_release_as_it_is_committed(tmp_path, keys, monkeypatch):
+    """The largest official cart by its bytes, its 197 atlases one image
+    pack: a console's Get Carts reads the whole index and installs it, and a
+    board asked by a page reads its entry as the index streams (EntryRead);
+    what lands is the committed folder."""
+    root, _seed, _shelf = _seeded(tmp_path)
+    folder = "moybyte.moybyte_island.moy"
+    assert not os.path.exists(root + "/" + folder), "an unseeded cart"
+    digest, routes = _release(tmp_path)
+    monkeypatch.setattr(ci, "page_want", lambda: digest)
+    inst = OwnInst(root, MemNet(routes))
+    read = ci.EntryRead(MemNet(routes), OWN, folder, "moybyte.moybyte_island", OWN)
+    while read.step():
+        pass
+    c, = ci.fitting(read.carts)
+    assert len(c["assets"][0]["files"]) < 10 and len(json.dumps(c)) < ci.ENTRY_MAX
+    job = ci.Install(c, ci.plan(c), inst.net(), root, inst.op)
+    while job.step():
+        pass
+    assert job.path, job.error
+    _drain(pkg.landed(inst, job.path, None))
+    src = SEEDS / folder
+    want = sorted(str(f.relative_to(src)) for f in src.rglob("*") if f.is_file())
+    got = sorted(os.path.relpath(os.path.join(b, n), root + "/" + folder)
+                 for b, _d, ns in os.walk(root + "/" + folder) for n in ns)
+    assert [n for n in got if n in want] == want
+    for n in want:
+        with open(os.path.join(root, folder, n), "rb") as f:
+            assert f.read() == (src / n).read_bytes(), n
+
+
+def test_moybyte_island_on_a_c3_and_on_a_console_before_level_2(tmp_path, keys, monkeypatch):
+    """A C3's Python heap reads at most ENTRY_MAX of one entry, and the
+    island's (seven files, its atlases one image pack) is inside it: the read
+    finds it and the install lands it (in the heap a C3 has:
+    tests/test_install_heap.py). A console at API level 1 lists it as
+    needing a newer firmware."""
+    folder = "moybyte.moybyte_island.moy"
+    root, _seed, _shelf = _seeded(tmp_path)
+    digest, routes = _release(tmp_path)
+    monkeypatch.setattr(ci, "page_want", lambda: digest)
+    most = ci.entry_max
+    monkeypatch.setattr(ci, "entry_max", lambda: ci.ENTRY_MAX)
+    read = ci.EntryRead(MemNet(routes), OWN, folder, "moybyte.moybyte_island", OWN)
+    while read.step():
+        pass
+    c, = ci.fitting(read.carts)
+    inst = OwnInst(root, MemNet(routes))
+    job = ci.Install(c, ci.plan(c), inst.net(), root, inst.op)
+    while job.step():
+        pass
+    assert job.path, job.error
+    assert sorted(os.listdir(os.path.join(root, folder))) == sorted(os.listdir(SEEDS / folder))
+    monkeypatch.setattr(ci, "entry_max", most)
+    c, = [c for c in ci.parse_index(routes[OWN], OWN, OWN) if c["folder"] == folder]
+    assert c["moybyte"]["api"] == 2 <= moy_store_base.API_LEVEL
+    assert ci.newer_why(c) is None
+    monkeypatch.setattr(moy_store_base, "API_LEVEL", 1)
+    assert "API level 2" in ci.newer_why(c)
 
 
 def _rows(root, carts):
@@ -556,6 +649,9 @@ class ZeroInst:
 
     def rescan(self, folder=None):
         self.rescans.append(folder)
+
+    def removed(self, folder):
+        return web_addon.removal(self, folder)
 
 
 def test_after_an_update_a_zero_brings_the_official_carts_it_holds_to_the_release(

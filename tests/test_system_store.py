@@ -61,6 +61,9 @@ class _AngryStore:
     def save_system(self, settings, root):
         raise OSError("card gone")
 
+    def save_system_file(self, text, root):
+        raise OSError("card gone")
+
 
 # ---------------------------------------------------------------------------
 # 1. the store identity
@@ -207,7 +210,9 @@ def test_every_store_touch_runs_inside_one_sd_session(tmp_path):
     ws.with_sd = counting
     ws.system.set("k", 1)
     ws.prefs.load()
-    assert len(sessions) == 2
+    assert len(sessions) == 3           # the write; the settings' read, the apps' prefs'
+    ws.app_prefs.rows("demo").set("k", 1)
+    assert len(sessions) == 4
 
 
 def test_a_stepped_save_is_two_sessions_and_yields_to_a_newer_write(tmp_path):
@@ -237,6 +242,16 @@ def test_a_stepped_save_is_two_sessions_and_yields_to_a_newer_write(tmp_path):
     assert next(steps, None) is None and not ws.system.dirty()
     got = moy_carts.load_system(ws.carts_root)
     assert got["k"] == 2 and got["other"] == 3
+    # a flush of the same rows between the two takes the rows' file view,
+    # which on a board empties the one the first op wrote: the second op
+    # takes the view again, so the file is the rows' whole
+    ws.system.set("k", 4, False)
+    steps = ws.prefs.save_steps()
+    next(steps)
+    ws.system.flush()
+    assert next(steps, None) is None and not ws.system.dirty()
+    with open(moy_carts.system_store_path(ws.carts_root)) as f:
+        assert f.read() == ws.system.file()
 
 
 def test_a_read_only_console_attempts_no_write(tmp_path):

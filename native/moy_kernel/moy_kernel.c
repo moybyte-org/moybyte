@@ -33,7 +33,8 @@
 // `state`, with `KERNEL recovery ...` printed every few seconds.
 //
 // THE CRASH RECORD (moy_crash.h): __wrap_esp_panic_handler fills it in RTC
-// memory and calls the real handler; the intake copies it to NVS
+// memory on a boot's first panic entry (a fault inside the handling leaves
+// it as it is) and calls the real handler; the intake copies it to NVS
 // (namespace moy_kernel, key crash) before the VM starts and clears the RTC
 // copy. A clean boot touches no NVS.
 //
@@ -45,6 +46,8 @@
 // leaves it with moy_kernel_rest, so the REPL is never watched.
 
 #include "moy_kernel_int.h"
+#include "moy_conline.h"
+#include "moy_board.h"
 
 RTC_NOINIT_ATTR moy_kstate_t moy_k_kst;
 RTC_NOINIT_ATTR moy_crash_rec_t moy_k_krec;
@@ -73,7 +76,16 @@ void __real_esp_panic_handler(panic_info_t *info);
 
 static const DRAM_ATTR char s_abort_at[] = "abort() was called at ";
 
+// The panic this boot recorded first. A fault inside the panic's own handling
+// (its print, its dump, the other core's entry) enters the wrapper again, and
+// the record keeps the crash that started it, not a fault on the way down.
+static DRAM_ATTR uint32_t s_recorded;
+
 IRAM_ATTR void __wrap_esp_panic_handler(panic_info_t *info) {
+    if (__atomic_exchange_n(&s_recorded, 1u, __ATOMIC_ACQ_REL) != 0u) {
+        __real_esp_panic_handler(info);
+        return;
+    }
     moy_crash_rec_t *r = &moy_k_krec;
     bool cache = spi_flash_cache_enabled();
     for (size_t i = 0; i < sizeof(*r); i++) {
@@ -146,6 +158,7 @@ IRAM_ATTR void __wrap_esp_panic_handler(panic_info_t *info) {
         moy_kernel_copy_text(r->what, MOY_CRASH_WHAT_LEN, what);
     }
     moy_crash_seal(r);
+    moy_conline_panic();
     __real_esp_panic_handler(info);
 }
 
@@ -293,6 +306,10 @@ const moy_crash_rec_t *moy_kernel_take_crash(void) {
     return moy_kernel_last_crash();
 }
 
+uint32_t moy_kernel_build(void) {
+    return s_build;
+}
+
 // The core dump a panic wrote to the coredump partition (sdkconfig.board's
 // CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH; tools/coredump.py reads it): its size
 // once its checksum holds, else 0. A board on a table without the partition,
@@ -379,14 +396,18 @@ void nlr_jump_fail(void *val) {
 // The kernel's serial and its screens' scratch (moy_kernel_int.h)
 // ---------------------------------------------------------------------------
 
-void moy_k_out(const char *s) {
-    size_t n = strlen(s);
+static size_t moy_k_wire(const char *s, size_t n) {
     #if MICROPY_HW_ESP_USB_SERIAL_JTAG
     usb_serial_jtag_tx_strn(s, n);
     #endif
     #if MICROPY_HW_ENABLE_UART_REPL
     uart_stdout_tx_strn(s, n);
     #endif
+    return n;
+}
+
+void moy_k_out(const char *s) {
+    moy_conline_console(s, strlen(s), moy_k_wire);
 }
 
 void moy_k_printf(const char *fmt, ...) {
@@ -426,8 +447,10 @@ void moy_k_scr_reserve(void) {
 void moy_k_geom(moy_rgeom_t *g) {
     moy_rgeom_init(g, MOY_KERNEL_PANEL_W, MOY_KERNEL_PANEL_H,
                    MOY_KERNEL_PANEL_ROT, MOY_KERNEL_PANEL_SWAP);
-    #if defined(MOY_INPUT_TOUCH_KIND) && !defined(MOY_INPUT_KBD_TDECK)
-    g->touch = 1;                       // touch only: the web screen's handheld sizes
+    #if !defined(MOY_INPUT_KBD_TDECK)
+    if (moy_board()->touch.kind != MOY_BOARD_NONE) {
+        g->touch = 1;                   // touch only: the web screen's handheld sizes
+    }
     #endif
     moy_k_scr_reserve();
     if (s_scr_mem == NULL) {
@@ -957,17 +980,39 @@ static void moy_kernel_kstop_line(const char *when) {
 
 // The heaps, one line: `tag i/n when psram=FREE/LARGEST int=... dma=...` and
 // `extra` after them.
-// THE PSRAM WALK (`heapwalk`, a dev word): every used block of at least
-// WALK_USED bytes (every used block at all, `all`) and every free one of at
-// least WALK_FREE, by address, so what splits the free run is named by where
-// it sits. Gathered under the heap's lock into a static table, printed after
-// it; past WALK_MAX rows the rest are counted as small.
-#define WALK_MAX 96
+#include "moy_kmem.h"
+#include "moy_mem.h"
+
+// THE HEAP WALK (`heapwalk`, a dev word): PSRAM's every used block of at
+// least WALK_USED bytes (every used block at all, `all`) and every free one of
+// at least WALK_FREE, by address, so what splits the free run is named by
+// where it sits; `heapwalk int` walks internal SRAM instead, every used block
+// of at least WALK_INT_USED bytes with its first word (what a block holds is
+// often told by it) and every free one of at least WALK_INT_FREE. A used
+// block moy_kalloc made names the code that asked (moy_kmem_site_of; 0 for
+// one it did not make or does not keep). Gathered
+// under the heap's lock into a table in PSRAM, printed after it; past
+// WALK_MAX rows the rest are counted as small. `heapwalk run` walks only
+// the last compiled run's window (moy_kmem_high_window) and WALK_PAD on
+// each side of it, every used block: what outlives a run and parts the free
+// space it gives back.
+//
+// THE TRACE, in a debug image only (native/moy_kernel/sdkconfig.heaptrace,
+// built with MOYBYTE_SDKCONFIG_EXTRA naming it): `heapwalk trace` records
+// every block made from then on while it is held (ESP-IDF's heap tracing,
+// HEAP_TRACE_LEAKS), and a walk prints each used block's record after it,
+// `HEAPWALK tag by ADDR CALLER...`, the return addresses of the calls that
+// made it (xtensa-esp32s3-elf-addr2line -pfiaC -e micropython.elf).
+#define WALK_MAX 192
 #define WALK_USED 2048u
 #define WALK_FREE (128u * 1024u)
+#define WALK_INT_USED 512u
+#define WALK_INT_FREE 4096u
+#define WALK_PAD (64u * 1024u)
 typedef struct {
-    uint32_t n, skipped_used, skipped_bytes;
-    struct { uintptr_t at; uint32_t size; bool used; } b[WALK_MAX];
+    uint32_t n, skipped_used, skipped_bytes, used_min, free_min;
+    uintptr_t lo, hi;           // the window walked; hi 0: the whole heap
+    struct { uintptr_t at; uint32_t size, w0; bool used; } b[WALK_MAX];
 } walk_t;
 static walk_t *s_walk;
 static bool s_walk_on;
@@ -976,7 +1021,10 @@ static uint32_t s_walk_used = WALK_USED;
 static bool walk_block(walker_heap_into_t heap, walker_block_info_t blk, void *user) {
     (void)heap;
     walk_t *w = user;
-    if ((blk.used && blk.size < s_walk_used) || (!blk.used && blk.size < WALK_FREE)
+    if (w->hi != 0u && ((uintptr_t)blk.ptr < w->lo || (uintptr_t)blk.ptr >= w->hi)) {
+        return true;
+    }
+    if ((blk.used && blk.size < w->used_min) || (!blk.used && blk.size < w->free_min)
         || w->n >= WALK_MAX) {
         if (blk.used) {
             w->skipped_used++;
@@ -987,27 +1035,108 @@ static bool walk_block(walker_heap_into_t heap, walker_block_info_t blk, void *u
     w->b[w->n].at = (uintptr_t)blk.ptr;
     w->b[w->n].size = (uint32_t)blk.size;
     w->b[w->n].used = blk.used;
+    w->b[w->n].w0 = (blk.used && blk.size >= 4u) ? *(const uint32_t *)blk.ptr : 0u;
     w->n++;
     return true;
 }
 
-void moy_kernel_heapwalk(const char *tag) {
+#if CONFIG_HEAP_TRACING_STANDALONE
+#include "esp_heap_trace.h"
+#define TRACE_MAX 2048
+static heap_trace_record_t *s_trace;
+
+static bool trace_start(void) {
+    if (s_trace == NULL) {
+        s_trace = moy_kalloc(TRACE_MAX * sizeof(heap_trace_record_t),
+                             MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+        if (s_trace == NULL || heap_trace_init_standalone(s_trace, TRACE_MAX) != ESP_OK) {
+            return false;
+        }
+    }
+    return heap_trace_start(HEAP_TRACE_LEAKS) == ESP_OK;
+}
+
+// Each record of a block the walk holds, after the walk's lines.
+static void trace_print(const char *tag, const walk_t *w) {
+    heap_trace_record_t r;
+    size_t n = heap_trace_get_count();
+    for (size_t i = 0; i < n; i++) {
+        if (heap_trace_get(i, &r) != ESP_OK || r.address == NULL) {
+            continue;
+        }
+        uintptr_t at = (uintptr_t)r.address;
+        for (uint32_t k = 0; k < w->n; k++) {
+            if (w->b[k].used && at >= w->b[k].at && at < w->b[k].at + w->b[k].size) {
+                printf("HEAPWALK %s by 0x%08x %u", tag, (unsigned)at, (unsigned)r.size);
+                for (int d = 0; d < CONFIG_HEAP_TRACING_STACK_DEPTH; d++) {
+                    printf(" 0x%08x", (unsigned)(uintptr_t)r.alloced_by[d]);
+                }
+                printf("\n");
+                break;
+            }
+        }
+    }
+}
+#endif
+
+static void heapwalk_in(const char *tag, bool internal, uint32_t used_min, uintptr_t lo,
+                        uintptr_t hi) {
     if (s_walk == NULL) {
-        s_walk = moy_kalloc(sizeof(walk_t), MOY_KMEM_INTERNAL);
+        s_walk = moy_kalloc(sizeof(walk_t), MOY_KMEM_PSRAM);
         if (s_walk == NULL) {
             printf("HEAPWALK %s: no memory\n", tag);
             return;
         }
     }
     memset(s_walk, 0, sizeof(walk_t));
-    heap_caps_walk(MALLOC_CAP_SPIRAM, walk_block, s_walk);
+    s_walk->used_min = used_min;
+    s_walk->free_min = internal ? WALK_INT_FREE : WALK_FREE;
+    s_walk->lo = lo;
+    s_walk->hi = hi;
+    heap_caps_walk(internal ? MALLOC_CAP_INTERNAL : MALLOC_CAP_SPIRAM, walk_block, s_walk);
     for (uint32_t k = 0; k < s_walk->n; k++) {
-        printf("HEAPWALK %s %s 0x%08x %u\n", tag, s_walk->b[k].used ? "used" : "free",
-               (unsigned)s_walk->b[k].at, (unsigned)s_walk->b[k].size);
+        printf("HEAPWALK %s %s 0x%08x %u 0x%08x 0x%08x\n", tag, s_walk->b[k].used ? "used" : "free",
+               (unsigned)s_walk->b[k].at, (unsigned)s_walk->b[k].size,
+               (unsigned)s_walk->b[k].w0,
+               (unsigned)(s_walk->b[k].used ? moy_kmem_site_of((const void *)s_walk->b[k].at) : 0u));
     }
+    #if CONFIG_HEAP_TRACING_STANDALONE
+    trace_print(tag, s_walk);
+    #endif
     printf("HEAPWALK %s small used=%u bytes=%u\n", tag, (unsigned)s_walk->skipped_used,
            (unsigned)s_walk->skipped_bytes);
     fflush(stdout);
+}
+
+static void heapwalk(const char *tag, bool internal) {
+    heapwalk_in(tag, internal, internal ? WALK_INT_USED : s_walk_used, 0u, 0u);
+}
+
+void moy_kernel_heapwalk(const char *tag) {
+    heapwalk(tag, false);
+}
+
+void moy_kernel_heapwalk_int(const char *tag) {
+    heapwalk(tag, true);
+}
+
+bool moy_kernel_heapwalk_run(const char *tag) {
+    uintptr_t lo, hi;
+    moy_kmem_high_window(&lo, &hi);
+    if (hi == 0u) {
+        return false;
+    }
+    printf("HEAPWALK %s window 0x%08x 0x%08x\n", tag, (unsigned)lo, (unsigned)hi);
+    heapwalk_in(tag, false, 1u, lo - WALK_PAD, hi + WALK_PAD);
+    return true;
+}
+
+int moy_kernel_heapwalk_trace(void) {
+    #if CONFIG_HEAP_TRACING_STANDALONE
+    return trace_start() ? 1 : 0;
+    #else
+    return -1;
+    #endif
 }
 
 void moy_kernel_heapwalk_at_stop(bool on, bool all) {
@@ -1134,8 +1263,36 @@ static void moy_kernel_vm_down(void **heap) {
     s_start = MOY_START_RETURN;
 }
 
+// THE SHORTFALL's way to the VM's task (moy_mem.h): a compiled run's thread
+// through its session's own handshake (the VM's task is blocked in that
+// session's call and serves it there); while the VM's task is blocked in
+// another session's call, once that call returns (moy_wasm_vm_wait, bounded
+// by the runaway watch: a game's frame delays a service's memory, never
+// refuses it); and from there, as from any other task, through moy_vmq's
+// hop, which the VM's task serves at the scheduler's poll, before its next
+// frame, and the kernel's frame while no VM runs.
+int moy_wasm_on_vm(void (*fn)(void *arg), void *arg);
+bool moy_wasm_vm_wait(void);
+#pragma weak moy_wasm_on_vm
+#pragma weak moy_wasm_vm_wait
+
+static bool mem_post(void (*fn)(void *arg), void *arg) {
+    int r = moy_wasm_on_vm != NULL ? moy_wasm_on_vm(fn, arg) : -1;
+    if (r == -2 && moy_wasm_vm_wait != NULL && moy_wasm_vm_wait()) {
+        r = -1;
+    }
+    if (r != -1) {
+        return r == 0;
+    }
+    return moy_vmq_hop(0u, fn, arg, NULL) == MOY_VMQ_OK;
+}
+
 static void moy_vm_task(void *pvParameter) {
     volatile uint32_t sp = (uint32_t)esp_cpu_get_sp();
+    // MOY: this task is the one that drops the ledger's caches (moy_mem.h),
+    // and the one a shortfall on another task is posted to.
+    moy_mem_vm();
+    moy_mem_poster(mem_post);
     #if MICROPY_PY_THREAD
     mp_thread_init(pxTaskGetStackStart(NULL), MICROPY_TASK_STACK_SIZE / sizeof(uintptr_t));
     #endif
@@ -1323,6 +1480,11 @@ soft_reset_exit:
     if (moy_alloc_vm_swept != NULL) {
         moy_alloc_vm_swept();
     }
+    // MOY: every moy_mem.buf the VM left died with its heap, and the
+    // reservation its Player's run made with its Player (moy_mem.h, THE RUNS):
+    // a game the stop keeps in front took its load's need already.
+    (void)moy_mem_give_row(moy_mem_kind_row(MOY_MEM_BUFS));
+    moy_mem_need_end(moy_mem_kind_row(MOY_MEM_PROCS));
 
     // Free any native code pointers that point to iRAM.
     esp_native_code_free_all();
@@ -1374,6 +1536,21 @@ static void moy_kernel_console_locks(void) {
     #endif
 }
 
+// The gc heap's reserve, the board's two figures, and its growth step, which
+// a cache leaves above the reserve (moy_mem.h, THE HEAP); a board that
+// defines no reserve keeps none. A call of the kernel's own, so the mp_task
+// copy stays the record's.
+#ifndef MOYBYTE_GC_SPLIT_KEEP
+#define MOYBYTE_GC_SPLIT_KEEP 0u
+#define MOYBYTE_GC_SPLIT_LENT 0u
+#endif
+#ifndef MOYBYTE_GC_GROW_MAX
+#define MOYBYTE_GC_GROW_MAX 0u
+#endif
+static void moy_kernel_heap_reserve(void) {
+    moy_mem_heap_reserve(MOYBYTE_GC_SPLIT_KEEP, MOYBYTE_GC_SPLIT_LENT, MOYBYTE_GC_GROW_MAX);
+}
+
 // MOY: when app_main began, on the RTC's clock (s_app_ms), after a power-on
 // only; a call of the kernel's own, so the mp_task copy stays the record's.
 static void moy_k_app_began(void) {
@@ -1394,11 +1571,17 @@ void app_main(void) {
     // MOY: the C side's console locks, made with the boot's own blocks.
     moy_kernel_console_locks();
 
+    // MOY: ESP-IDF's lines held off the console's open line (moy_conline.h).
+    moy_conline_init();
+
     // MOY: the PSRAM page window, from this internal stack (moy_pages.h); an
     // image without the module resolves to no call.
     if (moy_pages_boot != NULL) {
         moy_pages_boot();
     }
+
+    // MOY: the gc heap's reserve (moy_kernel_heap_reserve).
+    moy_kernel_heap_reserve();
 
     // MOY: the OS log's ring, before the intake writes the crash into it and
     // before the VM's first heap area (moy_log.h).

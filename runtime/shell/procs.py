@@ -14,18 +14,26 @@ A RUN is one object, `Run`: everything the shell holds of a run -- its
 Player, its Project, its audio session, its game canvas (and the run-canvas
 binding over it), its compiled frame, its view and its clock -- and nothing
 of it lives on the Workstation. `ws.run` is the run the shell serves: the
-FRONT run -- the game the user focused last, whose window is the WM's
-"desktop" -- and every other running game is a Proc here, holding its own
-Run. Stepping a Proc, or painting its window, serves its run for that call
+FRONT run -- the game or app cart the user focused last, whose window is
+the WM's "desktop" -- and every other running game or app cart is a Proc
+here, holding its own Run. Stepping a Proc, or painting its window, serves its run for that call
 (`_install` points `ws.run` at it, `_uninstall` back at the front's), so
 the Player, the cart API and the WM read `ws.run`, or the run they were
 handed (`Player.run`), and act on that run alone. One VM steps them all,
 cooperatively, in the frame loop (processes.md §3).
 
+Which run is the front one, the set's order and the OS log's current
+process are the kernel's (native/moy_play/moy_play.h, THE RUNNING SET):
+each run is a row from its start (`moy_play.begin`, the Player's) to its
+end (`moybyte.end`, whose kernel half is `moy_play.close`), and `detach`,
+`promote` and `_install`/`_uninstall` move it there (`moy_play.detach`,
+`promote`, `serve`), keeping no copy: a Run here is that row's UI objects,
+keyed by its Player's pid.
+
 A Proc's window is a game window (`_Win.kind` "desktop") under its own key,
 `run:<n>`. Focusing it PROMOTES it: its run becomes the front one and the
 front's goes to the Proc, the two window records trading keys, so the
-focused game is always the front one and gets the keys, the pointer, the
+focused run is always the front one and gets the keys, the pointer, the
 audible session, the pause menu and the FPS chip.
 
 The window states (processes.md §1, as built):
@@ -67,10 +75,7 @@ import player_fit as _fit
 import iconsets as _iconsets
 import audio_session as _aud
 from player import BAR_TYPES
-try:
-    import moy_log as _L
-except ImportError:  # pragma: no cover - an image without the kernel
-    _L = None
+import moy_play as _P
 try:
     import moy_loop as _loop
 except ImportError:  # host: no kernel loop to pace
@@ -161,6 +166,16 @@ class Run:
         # ticked by its Python ticks; None before a start.
         self.slots = None
 
+    def close_audio(self):
+        """Its audio session closed (the kernel's row and the bank's blocks
+        given back): its run is over and nothing plays its bank."""
+        a, self.audio = self.audio, None
+        if a is not None:
+            try:
+                a.close()
+            except Exception:  # noqa: BLE001 -- teardown never raises
+                pass
+
 
 def _is_app(cart):
     return (cart or {}).get("type") == "app"
@@ -247,7 +262,9 @@ class Procs:
         self.gen = 0                # moves with every sample and every change
         self._front_min = None      # the front Player the last frame minimised
         self._back = None           # the run `_install` serves again after
-        self._scr = [None, -1, -1]      # the front Run, the set's size and the stack's gen (`screen_moved`)
+        self.serving = None         # the Proc whose run `ws.run` is, between them
+        self._scr = [None, -1, -1, None]    # the front Run, the set's size, the stack's gen and
+                                            # the front's cart (`screen_moved`)
 
     # -- the running set ----------------------------------------------------
 
@@ -276,9 +293,10 @@ class Procs:
         return wins is not None and FRONT in wins
 
     def _detachable(self):
-        """The front run can join the running set: a Python or Lua game in
-        a desk window of its own -- not a playtest the Editor holds, not a
-        tool, not a linked match, not a run the kernel's front drives."""
+        """The front run can join the running set: a Python or Lua game or
+        app cart in a desk window of its own -- not a playtest the Editor
+        holds, not a tool or a script, not a linked match, not a run the
+        kernel's front drives."""
         ws = self.ws
         wm = ws.wm
         hand = self.handheld()
@@ -290,23 +308,29 @@ class Procs:
             if win.docked is not None or getattr(win, "own", False) \
                     or getattr(wm, "play_intent", None) == "dev":
                 return False
-        if (pl.is_app() and not (hand and _is_app(ws.cart))) or pl.script \
+        if (pl.is_app() and not _is_app(ws.cart)) or pl.script \
                 or not _fit.shares_runtime(ws.cart) or pl.front \
                 or pl.netplay is not None:
             return False
-        ed = getattr(ws, "editor_app", None)
+        ed = ws.built("editor_app")
         return ed is None or ed.project is not ws.run.project
 
     def running(self):
-        """The running set as admission counts it, oldest first:
-        (key, need, shares) a run, the front's last. A handheld's front run
-        is the one a launch replaces, so it does not count there."""
+        """The running set as admission counts it, oldest first as the
+        kernel's rows are (moy_play.spine): (key, need, shares) a run, the
+        front's last. A handheld's front run is the one a launch replaces,
+        so it does not count there."""
         ws = self.ws
         rts = getattr(ws, "runtimes", None) or {}
         out = []
+        by = {}
         for p in self.list:
-            c = p.run.project.cart
-            out.append((p.key, _fit.app_need(c), _fit.shares_runtime(c)))
+            by[p.run.player.pid] = p
+        for pid, at in _P.spine():
+            p = by.get(pid) if at == _P.AT_BACK else None
+            if p is not None:
+                c = p.run.project.cart
+                out.append((p.key, _fit.app_need(c), _fit.shares_runtime(c)))
         if self.handheld():
             return out
         if self._detachable():
@@ -364,6 +388,13 @@ class Procs:
                 n -= 1
         return n
 
+    def front_runs(self, cart):
+        """The front run is a live run of `cart` (by its path)."""
+        path = (cart or {}).get("path")
+        front = self.ws.cart
+        return (path is not None and front is not None and front.get("path") == path
+                and self._front_live())
+
     def find(self, cart):
         """The Proc running `cart`, or None."""
         path = (cart or {}).get("path")
@@ -395,10 +426,15 @@ class Procs:
                 ws.wm.bring_to_front(FRONT)
             return False
         cart = cart or {}
-        if cart.get("broken") or (cart.get("type") in BAR_TYPES
-                                  and not (hand and _is_app(cart))):
-            return True
         front = ws.cart
+        if (_is_app(cart) and front is not None and front.get("path") == cart.get("path")
+                and self._front_live() and ws.wm.bring_forward(FRONT)):
+            # An app whose run is the live front comes forward as it was,
+            # its process and its state kept, as a shipped app's window
+            # does (`wm.bring_forward`): only a game's own cart re-runs.
+            return False
+        if cart.get("broken") or (cart.get("type") in BAR_TYPES and not _is_app(cart)):
+            return True
         if front is not None and front.get("path") == cart.get("path"):
             return True             # the front's own cart: a re-run, as ever
         running = self.running()
@@ -494,12 +530,7 @@ class Procs:
     def _retire(self, w):
         """An emptied Run: kept as the spare, or its session closed and
         the canvas made for it given back."""
-        if w.audio is not None:
-            try:
-                w.audio.close()
-            except Exception:  # noqa: BLE001 -- teardown never raises
-                pass
-            w.audio = None
+        w.close_audio()
         if self.spare is None:
             self.spare = w
             return
@@ -549,23 +580,21 @@ class Procs:
 
     def _install(self, p):
         """Serve `p`'s run (`ws.run`) for a step or a paint, until
-        `_uninstall`; answers what the log's current process was."""
-        was = None
-        if _L is not None:
-            was = _L.current()
-            pid = p.run.player.pid
-            if pid is not None:
-                _L.current(pid)
+        `_uninstall`: the current process is its (moy_play.serve), and the
+        run served before is what `_uninstall` puts back."""
+        pid = p.run.player.pid
+        was = _P.serve(pid if pid is not None else 0)
         ws = self.ws                    # last: nothing above leaves it served
         self._back = ws.run
         ws.run = p.run
+        self.serving = p
         return was
 
     def _uninstall(self, p, was):
         self.ws.run = self._back
         self._back = None
-        if _L is not None and was is not None:
-            _L.current(was)
+        self.serving = None
+        _P.serve(was)
 
     def _pace_front(self):
         if _loop is not None:
@@ -592,6 +621,7 @@ class Procs:
             pl.window_event("_minimise")
         p = Proc(key, ws.run)
         ws.run = w
+        _P.detach(pl.pid if pl.pid is not None else 0)
         p.named()
         self._mute(pl)
         if minimised:
@@ -654,16 +684,18 @@ class Procs:
 
     def screen_moved(self):
         """Whether the screens or the one that shows may have moved since
-        the last ask: the front Run, the set's size or the stack's top (the
+        the last ask: the front Run, the cart it runs (one cart opened from
+        another keeps the Run), the set's size or the stack's top (the
         window manager's `content_gen`, which every change of it moves).
         Allocates nothing."""
         m = self._scr
         run = self.ws.run
         n = len(self.list)
         top = self.ws.wm.content_gen
-        if m[0] is run and m[1] == n and m[2] == top:
+        cart = run.project.cart if run.project is not None else None
+        if m[0] is run and m[1] == n and m[2] == top and m[3] is cart:
             return False
-        m[0], m[1], m[2] = run, n, top
+        m[0], m[1], m[2], m[3] = run, n, top, cart
         return True
 
     def screen_icon(self, run):
@@ -703,6 +735,7 @@ class Procs:
         ws.run = p.run
         p.run = front
         pl = ws.run.player
+        _P.promote(pl.pid if pl.pid is not None else 0)
         self._unmute(pl)
         pl.win_state = RUNNING
         if held:

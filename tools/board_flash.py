@@ -42,10 +42,15 @@ the tail MicroPython builds from the end of the last partition. A filesystem
 does not mount at another offset or size, and MicroPython's `inisetup` formats
 only a first sector that reads all 0xFF: anything else prints "filesystem
 appears to be corrupted" on every boot and the console never starts. So the
-flash reads the board's table (0x8000) before it writes, and when the image's
+flash reads the board's table (PT_OFFSETS) before it writes, and when the image's
 table puts the store somewhere else it erases the new store's first sectors
 too, and says so. Same table, same store: nothing extra is erased and the
-store survives the flash. The coredump partition is held the same way: when
+store survives the flash, but for a one-slot board's (`[installer]`) store
+that has no code area where its board.toml gives a new store one (`[store]
+code_floor_kib`): a LittleFS that spans its partition never gets the area, and an
+image with one reads such a store as a cable install (`tools/ota_layout.py`),
+so the flash reads the store's superblock and erases its first sectors as
+for a moved store. The coredump partition is held the same way: when
 the image's table puts it where the board's did not, its bytes are whatever
 the old table kept there, so the flash erases it and the console reads no dump
 until a panic writes one; and so is the pmem log's partition (`pmem`,
@@ -147,8 +152,21 @@ def _esptool(chip, port, baud, *args, stub=None):
     return subprocess.call(cmd, env=env)
 
 
-PT_OFFSET = 0x8000   # ESP-IDF's default table offset, which every board here keeps
+# Where a table may sit (CONFIG_PARTITION_TABLE_OFFSET): ESP-IDF's default,
+# and 0x10000 on the P4s with an installer, whose bootloader nearly fills the
+# room below 0x8000. A table is the first of them whose first row has the magic:
+# a merged image pads what lies below its table with 0xFF, so a board flashed
+# onto the later offset holds no stale table at the earlier one.
+PT_OFFSETS = (0x8000, 0x10000)
 PT_SIZE = 0xC00      # the entries; the rest of the sector is the signature area
+
+
+def table_offset(board_dir):
+    """Where the board's image puts its table: its CONFIG_PARTITION_TABLE_OFFSET."""
+    try:
+        return int(board_config.sdkconfig_get(board_dir, "CONFIG_PARTITION_TABLE_OFFSET"), 0)
+    except KeyError:
+        return PT_OFFSETS[0]
 _ENTRY = struct.Struct("<2sBBII16sI")   # magic, type, subtype, offset, size, label, flags
 _MAGIC = b"\xaa\x50"
 _TYPE_DATA = 1
@@ -276,25 +294,72 @@ def _describe_store(store):
 
 def _image_table(image, offset):
     """The partition table sector inside a merged image written at `offset`,
-    or None when the image does not reach it (an app-only image)."""
-    at = PT_OFFSET - offset
-    if at < 0:
-        return None
+    or None when the image does not reach one (an app-only image)."""
     with open(image, "rb") as f:
-        f.seek(at)
-        blob = f.read(PT_SIZE)
-    return blob if len(blob) == PT_SIZE else None
+        for pt in PT_OFFSETS:
+            if pt < offset:
+                continue
+            f.seek(pt - offset)
+            blob = f.read(PT_SIZE)
+            if len(blob) == PT_SIZE and blob[:2] == _MAGIC:
+                return blob
+    return None
 
 
-def _read_board_table(chip, port, baud, before, stub=None):
-    """(esptool's return code, the board's table sector)."""
+def arealess(head, store_size, floor_kib):
+    """Whether a store whose first two blocks are `head` is a LittleFS that
+    spans its whole partition of `store_size` bytes where the board's new
+    store keeps a code area (`code_floor_kib`): made by an image without the
+    area, it never gets one (native/moy_store/code_area.md)."""
+    from tools import store_image
+    blocks = store_size // store_image.BLOCK
+    count = store_image.superblock_count(head)
+    return (count is not None and count >= blocks
+            and store_image.lfs_blocks(blocks, floor_kib)[0] < blocks)
+
+
+def _arealess_store(board_dir, chip, port, baud, stub, image, image_table):
+    """(the store to erase, esptool's return code): the image's store when a
+    one-slot board's ([installer]) store has no code area its image expects,
+    so the console formats it anew with one, else None."""
+    floor_kib = board_config.code_floor_kib(board_dir)
+    if not floor_kib or not board_config.load(board_dir).get("installer"):
+        return None, 0
+    from tools import store_image
+    off, size = store_of(parse_table(image_table))
+    if size is None:
+        with open(image, "rb") as f:
+            size = store_image.flash_bytes(f.read(4)) - off
     with tempfile.TemporaryDirectory() as tmp:
-        out = Path(tmp) / "table.bin"
-        args = ["--before", str(before)] if before else []
-        rc = _esptool(chip, port, baud, *args, "--after", "no_reset",
-                      "read_flash", hex(PT_OFFSET), hex(PT_SIZE), str(out),
-                      stub=stub)
-        return rc, out.read_bytes() if out.exists() else b""
+        out = Path(tmp) / "store-head.bin"
+        rc = _esptool(chip, port, baud, "--after", "no_reset", "read_flash",
+                      hex(off), hex(STORE_ERASE), str(out), stub=stub)
+        if rc:
+            return None, rc
+        head = out.read_bytes()
+    if not arealess(head, size, floor_kib):
+        return None, 0
+    print("!! the board's store at %#x has no code area (its LittleFS spans the "
+          "partition): its first %#x bytes are erased so the console formats it "
+          "with one; the store re-seeds" % (off, STORE_ERASE))
+    return (off, size), 0
+
+
+def read_table(chip, port, baud, before, stub=None):
+    """(esptool's return code, the board's table sector: the first of
+    PT_OFFSETS holding one, else the last read)."""
+    rc, blob = 0, b""
+    with tempfile.TemporaryDirectory() as tmp:
+        for pt in PT_OFFSETS:
+            out = Path(tmp) / ("table-%x.bin" % pt)
+            args = ["--before", str(before)] if before else []
+            rc = _esptool(chip, port, baud, *args, "--after", "no_reset",
+                          "read_flash", hex(pt), hex(PT_SIZE), str(out),
+                          stub=stub)
+            blob = out.read_bytes() if out.exists() else b""
+            if rc or blob[:2] == _MAGIC:
+                break
+    return rc, blob
 
 
 def _verify_identity(board_dir, port):
@@ -357,8 +422,7 @@ def flash(board_dir, port, verify=True, wipe_nvs=False):
     offset = int(str(fl["offset"]), 0)
     image_table = _image_table(image, offset)
     if image_table:
-        rc, board_table = _read_board_table(chip, port, baud, fl.get("before"),
-                                           stub)
+        rc, board_table = read_table(chip, port, baud, fl.get("before"), stub)
         if rc:
             return rc
         new_store = moved_store(board_table, image_table)
@@ -368,6 +432,11 @@ def flash(board_dir, port, verify=True, wipe_nvs=False):
                   "formats a fresh filesystem; the store re-seeds"
                   % (_describe_store(store_of(parse_table(board_table))),
                      _describe_store(new_store), STORE_ERASE))
+        if not new_store:
+            new_store, rc = _arealess_store(board_dir, chip, port, baud, stub,
+                                            image, image_table)
+            if rc:
+                return rc
         new_core = moved_coredump(board_table, image_table)
         if new_core:
             print("!! this image's partition table places the coredump partition at "

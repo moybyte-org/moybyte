@@ -30,18 +30,19 @@ pytest.importorskip("littlefs", reason="littlefs-python is the dev extra's (make
 import board_config  # noqa: E402
 import gen_web_blob  # noqa: E402
 import store_image  # noqa: E402
+import board_flash  # noqa: E402
 import web_pack  # noqa: E402
 
 # Each board: its folder, the store's offset and size its table and chip give.
 BOARDS = {
-    "tdeck": ("lilygo_t_deck_plus_mainline", 0xC60000, 0x3A0000),
-    "guition_s3": ("guition_jc3248w535", 0xC60000, 0x3A0000),
-    "p4": ("esp32_p4_wifi6_touch_lcd_7b", 0xD50000, (32 << 20) - 0xD50000),
-    "guition_p4": ("guition_jc8012p4a1c", 0xD50000, (16 << 20) - 0xD50000),
-    "elecrow_p4": ("elecrow_crowpanel_p4_10_1", 0xD50000, (16 << 20) - 0xD50000),
-    "cores3": ("m5stack_cores3_se", 0xC60000, 0x3A0000),
+    "tdeck": ("lilygo_t_deck_plus_mainline", 0x9A0000, 0x660000),
+    "guition_s3": ("guition_jc3248w535", 0x9A0000, 0x660000),
+    "p4": ("esp32_p4_wifi6_touch_lcd_7b", 0xA20000, (32 << 20) - 0xA20000),
+    "guition_p4": ("guition_jc8012p4a1c", 0xA20000, (16 << 20) - 0xA20000),
+    "elecrow_p4": ("elecrow_crowpanel_p4_10_1", 0xA20000, (16 << 20) - 0xA20000),
+    "cores3": ("m5stack_cores3_se", 0x9A0000, 0x660000),
     "xiao_zero": ("seeed_xiao_esp32s3_zero", 0x500000, 0x300000),
-    "c3_zero": ("esp32c3_zero", 0x1F0000, 0x210000),
+    "c3_zero": ("esp32c3_zero", 0x230000, 0x1D0000),
 }
 SIZES = {1: 0, 2: 1, 4: 2, 8: 3, 16: 4, 32: 5}
 TYPES = {"app": 0, "data": 1}
@@ -73,7 +74,7 @@ def _flash_mb(board):
 
 def _merged(board, offset, app=b"app" * 1000):
     """A merged image as MicroPython's makeimg writes one: the bootloader's
-    header naming the chip size, the table from the board's CSV at 0x8000,
+    header naming the chip size, the table from the board's CSV at its offset,
     the app at the first app partition, 0xFF between."""
     rows = _csv(board)
     table = bytearray()
@@ -84,7 +85,7 @@ def _merged(board, offset, app=b"app" * 1000):
     app_at = min(int(r[3], 0) for r in rows if r[1] == "app")
     img = bytearray(b"\xff" * (app_at - offset))
     img[0:4] = bytes((0xE9, 3, 2, (SIZES[_flash_mb(board)] << 4) | 0xF))
-    t = store_image.TABLE_AT - offset
+    t = board_flash.table_offset(board) - offset
     img[t:t + len(table)] = table
     return bytes(img) + app
 
@@ -119,15 +120,15 @@ def _wasm_pack(size):
 
 def test_the_check_fails_a_pack_that_outgrows_a_board_s_store():
     """Every board with a store is checked, and a pack whose add-on does not
-    fit one fails it."""
+    fit one fails it: one a block over the 16 MB P4s' stores, the smallest."""
     import io
     assert sorted(os.path.basename(d) for d in store_image.board_dirs()) == sorted(b[0] for b in BOARDS.values())
     out = io.StringIO()
     assert store_image.check(_wasm_pack(1 << 20), out) == [], out.getvalue()
-    p4 = str(_board("guition_p4"))
+    p4 = str(_board("elecrow_p4"))
     blocks = store_image.board_store(p4)[1] // store_image.BLOCK
     out = io.StringIO()
-    assert store_image.check(_wasm_pack((blocks + 1) * store_image.BLOCK), out) == [
+    assert sorted(store_image.check(_wasm_pack((blocks + 1) * store_image.BLOCK), out)) == [
         "elecrow_crowpanel_p4_10_1", "guition_jc8012p4a1c"]
     assert "do not fit a store of %d blocks" % blocks in out.getvalue()
 
@@ -332,3 +333,20 @@ def test_each_board_s_store_mounts_in_micropython_with_the_add_on(name, tmp_path
     assert lines["FITS"] == digest.hex()
     assert lines["HEAD"] == "MOYWEB01 %s %d" % (digest.hex(), len(pack))
     assert lines["WROTE"] == "100000"
+
+
+def test_a_store_with_a_code_area_starts_at_the_kernel_s_first_step():
+    """Where the board keeps a code area, the install's LittleFS is the
+    kernel's first step (moy_code.h's MOY_CODE_STEP), or the fewest blocks
+    its files fit where they outgrow it, never into the floor: the area is
+    the rest (native/moy_store/code_area.md, section 1)."""
+    blocks = 0x660000 // store_image.BLOCK
+    first, most = store_image.lfs_blocks(blocks, 512)
+    assert (first, most) == (store_image.STEP, blocks - 128)
+    small = store_image.store_image({"/a": b"x" * 5000}, most, first)
+    assert store_image.superblock_count(small[:2 * store_image.BLOCK]) == first
+    big = store_image.store_image({"/b": bytes(100 * store_image.BLOCK)}, most, first)
+    n = store_image.superblock_count(big[:2 * store_image.BLOCK])
+    assert first < n == len(big) // store_image.BLOCK < most
+    with pytest.raises(store_image.ImageError):
+        store_image.store_image({"/c": bytes(most * store_image.BLOCK)}, most, first)

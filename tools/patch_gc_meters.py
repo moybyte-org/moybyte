@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Collection pauses and heap areas, read through MicroPython's `gc` module.
+"""Collection pauses, heap areas and growth stalls, read through MicroPython's
+`gc` module.
 
     python3 tools/patch_gc_meters.py <micropython checkout>
 
-MicroPython neither counts nor times its collections, and does not say how many
-areas a `MICROPY_GC_SPLIT_HEAP_AUTO` heap has grown to. The patch adds both, as
-two functions on the stock `gc` module:
+MicroPython neither counts nor times its collections or its heap's growths,
+and does not say how many areas a `MICROPY_GC_SPLIT_HEAP_AUTO` heap has grown
+to. The patch adds all three, as functions on the stock `gc` module:
 
     gc.pauses() -> (collections, pause_us, longest_us)
         Every collection `gc_collect()` runs -- an explicit `gc.collect()` and
@@ -22,7 +23,15 @@ two functions on the stock `gc` module:
         The heap's areas and the bytes they take from the system allocator,
         tables and pool. Read by the dev channel's `heapcaps` word.
 
-A host without the patch has neither function, and its readers report absence.
+    gc.grows() -> (tries, added, stall_us, longest_us)
+        THE GROWTH STALL: every time an allocation no collection could place
+        asks the heap to grow (`gc_try_add_heap`, a split heap's), whether it
+        added an area, and the time the ask took, from its call to its
+        answer: since boot, wrapping, and the longest since the previous call,
+        which resets it. Read by the dev channel's `mem` word, the board
+        pass's `mem grow stall` (native/moy_kernel/memory_budget.md section 7).
+
+A host without the patch has none of them, and its readers report absence.
 
 Applied by `moybyte_patch_gc_meters` in tools/esp32_build_lib.sh, to
 `py/gc.c` and `py/modgc.c`. All-or-nothing: every hunk must match exactly once
@@ -61,9 +70,28 @@ static bool moybyte_gc_pause_open;
             } \\
         } \\
 } while (0)
+// [0] growths asked, [1] areas added, [2] their us, since boot, wrapping;
+// [3] the longest since gc.grows() last read it.
+uint32_t moybyte_gc_grow[4];
+static inline void moybyte_gc_grow_note(uint32_t t0, bool added) {
+    uint32_t us = (uint32_t)mp_hal_ticks_us() - t0;
+    moybyte_gc_grow[0] += 1;
+    moybyte_gc_grow[1] += added ? 1 : 0;
+    moybyte_gc_grow[2] += us;
+    if (us > moybyte_gc_grow[3]) {
+        moybyte_gc_grow[3] = us;
+    }
+}
+#define MOYBYTE_GC_GROW(e) ({ \
+        uint32_t moybyte_t0_ = (uint32_t)mp_hal_ticks_us(); \
+        bool moybyte_ok_ = (e); \
+        moybyte_gc_grow_note(moybyte_t0_, moybyte_ok_); \
+        moybyte_ok_; \
+})
 #else
 #define MOYBYTE_GC_PAUSE_START()
 #define MOYBYTE_GC_PAUSE_END()
+#define MOYBYTE_GC_GROW(e) (e)
 #endif
 
 """ % MARKER
@@ -108,6 +136,19 @@ static mp_obj_t gc_areas(void) {
 }
 MP_DEFINE_CONST_FUN_OBJ_0(gc_areas_obj, gc_areas);
 
+// grows(): (tries, added, stall us, longest us). The longest is since the
+// previous call, which resets it.
+extern uint32_t moybyte_gc_grow[4];
+static mp_obj_t gc_grows(void) {
+    mp_obj_t t[4];
+    for (int i = 0; i < 4; i++) {
+        t[i] = mp_obj_new_int_from_uint(moybyte_gc_grow[i]);
+    }
+    moybyte_gc_grow[3] = 0;
+    return mp_obj_new_tuple(4, t);
+}
+MP_DEFINE_CONST_FUN_OBJ_0(gc_grows_obj, gc_grows);
+
 """ % MARKER
 
 # (file, name, stock text, patched text). Each stock text must occur exactly
@@ -140,6 +181,9 @@ HUNKS = [
      "    #endif\n"
      "    MOYBYTE_GC_PAUSE_END(); // Moybyte: gc meters\n"
      "}\n"),
+    ("py/gc.c", "grow",
+     "            if (!added && gc_try_add_heap(n_bytes)) {\n",
+     "            if (!added && MOYBYTE_GC_GROW(gc_try_add_heap(n_bytes))) { // Moybyte: gc meters\n"),
     ("py/modgc.c", "accessors",
      "static const mp_rom_map_elem_t mp_module_gc_globals_table[] = {\n",
      _ACCESSORS +
@@ -148,7 +192,8 @@ HUNKS = [
      "    { MP_ROM_QSTR(MP_QSTR_mem_alloc), MP_ROM_PTR(&gc_mem_alloc_obj) },\n",
      "    { MP_ROM_QSTR(MP_QSTR_mem_alloc), MP_ROM_PTR(&gc_mem_alloc_obj) },\n"
      "    { MP_ROM_QSTR(MP_QSTR_pauses), MP_ROM_PTR(&gc_pauses_obj) }, // %s\n"
-     "    { MP_ROM_QSTR(MP_QSTR_areas), MP_ROM_PTR(&gc_areas_obj) },\n" % MARKER),
+     "    { MP_ROM_QSTR(MP_QSTR_areas), MP_ROM_PTR(&gc_areas_obj) },\n"
+     "    { MP_ROM_QSTR(MP_QSTR_grows), MP_ROM_PTR(&gc_grows_obj) },\n" % MARKER),
 ]
 
 
@@ -185,7 +230,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     what = apply(a.mpy_dir)
     if what == "patched":
-        print("== patched py/gc.c + py/modgc.c: gc.pauses() and gc.areas()")
+        print("== patched py/gc.c + py/modgc.c: gc.pauses(), gc.areas() and gc.grows()")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,7 @@
-// THE SHARES' ROWS (moy_play.h): the per-board lines, the fit check every
-// taker of a row asks, and the kill threshold they derive.
+// THE SHARES' ROWS (moy_play.h): the per-board lines, which the PSRAM
+// ledger (native/moy_kernel/moy_mem.h) holds its takers to as caps, and the
+// kill threshold they derive from what the ledger's rows hold; and THE SRAM
+// BUDGET's lines beside them, with the check a start of an owner asks.
 
 #include <stddef.h>
 #include <string.h>
@@ -11,6 +13,12 @@
 #endif
 
 #include "moy_play.h"
+
+#include "moy_mem.h"
+#include "moy_platform.h"
+#ifdef MOY_ON_BOARD
+#include "moy_kmem.h"
+#endif
 
 typedef struct {
     const char *board;
@@ -44,7 +52,6 @@ static const share_line_t *own(void) {
 
 static const share_line_t *s_line;
 static bool s_chosen;
-static uint32_t s_held[MOY_SHARE_ROWS];
 
 static const share_line_t *line(void) {
     return s_chosen ? s_line : own();
@@ -69,7 +76,6 @@ int moy_share_use(const char *board) {
         s_line = l;
         s_chosen = true;
     }
-    memset(s_held, 0, sizeof(s_held));
     return 0;
 }
 
@@ -85,24 +91,14 @@ uint32_t moy_share_row(const char *board, uint8_t row) {
 }
 
 uint32_t moy_share_held(uint8_t row) {
-    return row < MOY_SHARE_ROWS ? s_held[row] : 0;
-}
-
-int moy_share_take(uint8_t row, uint32_t n) {
-    uint32_t cap = moy_share_cap(row);
-    if (cap == MOY_SHARE_NONE) {
-        return MOY_PLAY_OK;
-    }
-    if (cap == MOY_SHARE_ABSENT || n > cap - s_held[row]) {
-        return MOY_PLAY_FIT;
-    }
-    s_held[row] += n;
-    return MOY_PLAY_OK;
-}
-
-void moy_share_give(uint8_t row, uint32_t n) {
-    if (row < MOY_SHARE_ROWS && line() != NULL) {
-        s_held[row] -= n < s_held[row] ? n : s_held[row];
+    switch (row) {
+    case MOY_SHARE_MEDIA:
+    case MOY_SHARE_RINGS:
+    case MOY_SHARE_ELF:
+    case MOY_SHARE_LANES:
+        return moy_mem_held(row);
+    default:
+        return 0;
     }
 }
 
@@ -117,10 +113,83 @@ uint32_t moy_share_kill_below(uint32_t procs_held) {
         if (cap == MOY_SHARE_ABSENT) {
             continue;
         }
-        uint32_t held = r == MOY_SHARE_PROCS ? procs_held : s_held[r];
+        uint32_t held = r == MOY_SHARE_PROCS ? procs_held : moy_share_held(r);
         sum += held < cap ? cap - held : 0;
     }
     return sum;
+}
+
+typedef struct {
+    const char *board;
+    uint32_t floor;
+    uint32_t kib[MOY_SRAM_ROWS];
+} sram_line_t;
+
+#define SLINE(b, f, d, r, a, l, s, k) { b, f, { d, r, a, l, s, k } },
+static const sram_line_t SLINES[] = { MOY_SRAM_LINES(SLINE) };
+#undef SLINE
+#define NSLINES (sizeof(SLINES) / sizeof(SLINES[0]))
+
+// The SRAM line follows the shares' choice: the line `moy_share_use` named,
+// else the image's own.
+static const sram_line_t *sram_line(const char *board) {
+    if (board == NULL) {
+        const share_line_t *l = line();
+        board = l != NULL ? l->board : NULL;
+    }
+    if (board == NULL) {
+        return NULL;
+    }
+    for (size_t i = 0; i < NSLINES; i++) {
+        if (strcmp(SLINES[i].board, board) == 0) {
+            return &SLINES[i];
+        }
+    }
+    return NULL;
+}
+
+uint32_t moy_sram_floor(const char *board) {
+    const sram_line_t *l = sram_line(board);
+    return l == NULL ? MOY_SHARE_NONE : l->floor * 1024u;
+}
+
+uint32_t moy_sram_row(const char *board, uint8_t row) {
+    const sram_line_t *l = sram_line(board);
+    if (l == NULL) {
+        return MOY_SHARE_NONE;
+    }
+    if (row >= MOY_SRAM_ROWS || l->kib[row] == MOY_SHARE_ABSENT) {
+        return MOY_SHARE_ABSENT;
+    }
+    return l->kib[row] * 1024u;
+}
+
+int moy_sram_fit(uint8_t row, uint32_t free_) {
+    uint32_t need = moy_sram_row(NULL, row);
+    if (need >= MOY_SHARE_NONE || free_ >= MOY_SHARE_NONE) {
+        return MOY_PLAY_OK;
+    }
+    uint32_t floor = moy_sram_floor(NULL);
+    return free_ >= floor && free_ - floor >= need ? MOY_PLAY_OK : MOY_PLAY_FIT;
+}
+
+// The heap's reading and the hold are the allocator's (moy_kmem.h): the
+// ledger allocates nothing.
+uint32_t moy_sram_hold(uint32_t n) {
+#ifdef MOY_ON_BOARD
+    return moy_kmem_sram_hold(n);
+#else
+    (void)n;
+    return 0;
+#endif
+}
+
+uint32_t moy_sram_free(void) {
+#ifdef MOY_ON_BOARD
+    return moy_kmem_sram_free();
+#else
+    return MOY_SHARE_NONE;
+#endif
 }
 
 uint8_t moy_play_stop_fit(uint64_t total, uint64_t block, uint64_t free_, uint64_t largest,

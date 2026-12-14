@@ -1,9 +1,10 @@
 """The OS log's Python half (native/moy_kernel/moy_log.h; the design is
-docs/os_2026-11/processes.md section 9): a run as a process of the log, a
-process's print, the crash intake, and what a reader asks of the ring.
+docs/os_2026-11/processes.md section 9): a process's print, the crash
+intake, and what a reader asks of the ring. A run's process starts and ends
+in C (moy_play's running set: `begin`, `close`), which also keeps the log's
+current process: the served run's, else the front run's, else the shell's.
 
-  begin(name)        a run starts: its pid, current until `end`
-  end(pid, why)      it ends; the shell is current again
+  current()          the current process's pid (moy_log's)
   printed(text)      a process's print: a record under the current pid,
                      mirrored to serial
   crashed(pid, exc, text)   a run's failure at `crit`: a Python exception's
@@ -16,7 +17,9 @@ process's print, the crash intake, and what a reader asks of the ring.
   install_logging()  a VM with no `logging` gets moy_logging under that name
                      (run at import)
 
-Every function is a quiet no-op where the image has no `moy_log`.
+Every function is a quiet no-op where the image has no `moy_log`. Importing
+it is a VM's start: the runs of the VM before it are closed in C, so the
+shell is current (moy_play.spine_reset).
 """
 
 try:
@@ -24,8 +27,11 @@ try:
 except ImportError:  # pragma: no cover - an image without the kernel
     _L = None
 
-if _L is not None:
-    _L.current(_L.SHELL)     # a VM starts in the shell, a stopped run's pid done
+try:
+    import moy_play as _P
+    _P.spine_reset()
+except (ImportError, AttributeError, RuntimeError):  # pragma: no cover - no Player
+    pass
 
 try:
     import sys as _sys
@@ -38,20 +44,8 @@ INFO = 6
 SHELL = 1
 
 
-def begin(name):
-    if _L is None:
-        return SHELL
-    pid = _L.spawn(name)
-    _L.current(pid)
-    _L.write(_L.INFO, pid, "start", name)
-    return pid
-
-
-def end(pid, why="exit"):
-    if _L is None or pid is None or pid == SHELL:
-        return
-    _L.write(_L.INFO, pid, why)
-    _L.current(_L.SHELL)
+def current():
+    return _L.current() if _L is not None else SHELL
 
 
 def printed(text):

@@ -64,6 +64,7 @@ from array import array
 from moy_input import CTRL as _CTRL, ALT as _ALT, SHIFT as _SHIFT
 
 import home_band as _band
+import moy_mem as _mem
 import ui_draw as _ui_draw
 from widgets import rect_in as _in   # one hit-test
 
@@ -108,6 +109,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         self._back_tip = False        # a mouse rests on the bar's way back to the desk
         self._tip_at = [None, None, None]   # its pill's (w, h), and the layout and look it was laid out in
         self._on_open = self._band_open     # the handheld band's card opened (`Carousel.on_open`)
+        self._on_menu = self._band_menu     # ...and its card's menu button tapped (`on_menu`)
         self._on_bar = False          # the keys are on the home's bar (BarLayer.focus_enter)
         # The band frame's keys (`_band_frame`; #58/#66: a FULL home repaint
         # stacks megabytes of writes on a board): the band table's
@@ -122,7 +124,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         self._beside_fn = self._beside   # bound once: `_band_frame` hands it each step
         # what the hint strip's key was made of, and the key (`_outside_key`)
         self._ok = [None, None, None, None, None, None, None, None, None, None, None]
-        self._st_parts = [None] * 16  # the statics key's parts (`_statics_key`)
+        self._st_parts = [None] * 17  # the statics key's parts (`_statics_key`)
         # Retained WHOLE-frame cache (2026-07-27, the damage-model doctrine at
         # shelf granularity): the last full home frame, captured at the END of
         # a live paint (right after our own last pixel -- overlays/cursor draw
@@ -134,8 +136,9 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         # still frame): the P4 root rotates its buffers, so after present the
         # canvas's CURRENT buffer may hold an older frame, and an idle capture
         # of it would cache another screen's pixels under this frame's key.
-        self._lib_cache = None        # cv.new_layer sized to the canvas
+        self._lib_cache = None        # a RETAINED cache sized to the canvas
         self._lib_key = None          # _retained_key at capture
+        self._paint_epoch = 0         # moy_mem.epoch() as this paint began
         self._cap_owed = None         # (frame, key, parts) a still frame owes
         self._debt_owed = None        # the frame a step left a buffer behind (`debt_due`)
         self._lib_unsupported = False # web RecordingLayer: no pixels to copy
@@ -144,7 +147,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         # backdrop from it (the cards lie on the wallpaper, so the band cannot
         # shift). The key is what the capture was taken under -- the canvas,
         # the theme, the wallpaper and the band rect.
-        self._band_bg = None          # cv.new_layer sized to the band
+        self._band_bg = None          # a RETAINED cache sized to the band
         self._band_key = None
         # The desk home's still-backdrop frames (`_try_still_frame`): the
         # keys its parts are named under in the band host's paints
@@ -202,8 +205,9 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
     def _statics_key(self, cv):
         """Everything the home frame's STATIC chrome (wallpaper backdrop +
         Library panel fill/header/footer) is a pure function of: the shared
-        base plus the wallpaper, the search field and the keys a modal's hint
-        strip names (`modal_keys`, the bar's left out). A key change forces
+        base plus the wallpaper, the search field, the keys a modal's hint
+        strip names (`modal_keys`, the bar's left out) and, with a modal's
+        strip up, the back key it names them with (`ui_draw.hint_text`). A key change forces
         full paints until the streak re-arms. Where the keys are -- the bar,
         a card -- is not in it: the tabs are the bar's, which a band frame
         draws, the hint strip names the bar's keys under its own key
@@ -233,12 +237,14 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         v[13] = g.arrangement
         v[14] = g.statics_sel()
         v[15] = self._back_tip
+        # the back key a modal's hint strip names them with (Mic+Backspace)
+        v[16] = None if v[7] is None else _ui_draw.hint_text()
         k = self._sk.v
         i = 0
         if k is not None:
-            while i < 16 and v[i] == k[i]:
+            while i < 17 and v[i] == k[i]:
                 i += 1
-        return k if i == 16 else tuple(v)
+        return k if i == 17 else tuple(v)
 
     def _retained_key(self, cv, statics=None):
         """Everything the WHOLE home frame's pixels are a pure function of: the
@@ -271,7 +277,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         of the key. Returns True when the frame was presented."""
         ws = self.ws
         cache = self._lib_cache
-        if (cache is None or self._lib_unsupported
+        if (cache is None or not cache.live or self._lib_unsupported
                 or self.grid.dragging or self.grid.flinging
                 or ws.animating(dt)):
             return False
@@ -302,49 +308,49 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         g = self._grid_or_none()
         if g is not None and not g.moving and ws.screen == self.id:
             g.mint_faces()               # (only under the home: a face is the home's)
-        cache = self._lib_cache
         try:
-            if cache is None or cache.w != cv.w or cache.h != cv.h:
-                self._lib_cache = cv.new_layer(cv.w, cv.h)
-                self._lib_key = None      # freshly minted: no captured pixels
-                self._lib_parts = None
+            self._frame_cache(cv)
             self._band_layer(cv)
         except Exception:  # noqa: BLE001
             self._lib_cache = None
             self._band_bg = None
             self._lib_unsupported = True
 
+    def _frame_cache(self, cv):
+        """The retained frame's layer, a ledger cache (moy_mem.RETAINED),
+        made again where it is gone or the canvas's size moved: None where
+        the ledger has no headroom for it, and the home paints live."""
+        cache = self._lib_cache
+        if cache is None or not cache.live or cache.w != cv.w or cache.h != cv.h:
+            if cache is not None:
+                cache.release()
+            cache = cv.new_cache(cv.w, cv.h, _mem.RETAINED)
+            self._lib_cache = cache if cache.live else None
+            self._lib_key = None          # freshly made: no captured pixels
+            self._lib_parts = None
+        return self._lib_cache
+
     def _band_layer(self, cv):
-        """The band backdrop's layer, minted (or re-minted for a new band
-        size) on demand."""
+        """The band backdrop's layer, a ledger cache (moy_mem.RETAINED) made
+        (or made again for a new band size, or once dropped) on demand: None
+        where the ledger has no headroom for it."""
         bx, by, bw, bh = self.grid.band_rect()
         bg = self._band_bg
-        if bg is None or bg.w != bw or bg.h != bh:
-            if bg is not None and getattr(bg, "release", None) is not None:
+        if bg is None or not bg.live or bg.w != bw or bg.h != bh:
+            if bg is not None:
                 bg.release()
-            self._band_bg = bg = cv.new_layer(bw, bh)
+            bg = cv.new_cache(bw, bh, _mem.RETAINED)
+            self._band_bg = bg = bg if bg.live else None
             self._band_key = None
         return bg
 
-    def release_retained(self):
-        """Free the retained-frame layer (the fit check's release, after any
-        parked window stamps): True when there was one. The next settled
-        visit re-mints and re-captures it. The band's backdrop and the
-        cards' kept faces go with it."""
-        freed = self.grid.release_faces()
-        for name in ("_lib_cache", "_band_bg"):
-            cache = getattr(self, name)
-            if cache is None:
-                continue
-            setattr(self, name, None)
-            rel = getattr(cache, "release", None)
-            if rel is not None:
-                rel()
-            freed = True
+    def caches_moved(self):
+        """The ledger dropped a cache (moy_mem.epoch): a frame painted while
+        it went may have drawn a dropped layer's nothing, so no capture taken
+        before is trusted again."""
         self._lib_key = None
         self._lib_parts = None
         self._band_key = None
-        return freed
 
     def _band_key_of(self, cv):
         ws = self.ws
@@ -366,6 +372,8 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         key = self._band_key_of(cv)
         try:
             bg = self._band_layer(cv)
+            if bg is None:
+                return
             bx, by, _bw, _bh = self.grid.band_rect()
             bg.blit_strip(cv, -bx, -by)
             self._band_key = key
@@ -408,12 +416,14 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         if parts is None and self._carousel():
             parts = self._still_parts(cv, ws.wallpaper.restore_key(True))
         bar = ws.bar_layer.shown_gen("home")
+        if _mem.epoch() != self._paint_epoch:
+            self._lib_key = None        # a cache went while it painted: not this one
+            return
         try:
-            cache = self._lib_cache
+            cache = self._frame_cache(cv)
+            if cache is None:
+                return
             lp = self._lib_parts
-            if cache is None or cache.w != cv.w or cache.h != cv.h:
-                cache = self._lib_cache = cv.new_layer(cv.w, cv.h)
-                lp = None
             ws.perf.note_cost("home.frame.capture")
             if parts is not None and lp is not None and lp[0] == parts[0]:
                 # The captured frame has this one's backdrop: only the
@@ -461,9 +471,11 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         selection is the hero beside the band (`_try_still_frame`). Never
         while search is open."""
         bd = self._bd_now
+        bg = self._band_bg
         if bd is not None:
             fill = self.ws.wallpaper.restorer(cv, bd)
-        elif (self._band_bg is None or self._band_key is None
+            bg = None
+        elif (bg is None or not bg.live or self._band_key is None
               or self._band_key != self._band_key_of(cv)):
             return False
         else:
@@ -472,8 +484,12 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             return False
         steps = (bd is not None and not self._lib_unsupported
                  and not (self._carousel() and self.grid.desk()))
-        return _band_frame(self, cv, dt, self.grid, self.id, fill, self.strip,
-                           timed=True, steps=steps)
+        if bg is None:
+            return _band_frame(self, cv, dt, self.grid, self.id, fill, self.strip,
+                               timed=True, steps=steps)
+        with bg.hold():
+            return _band_frame(self, cv, dt, self.grid, self.id, fill, self.strip,
+                               timed=True, steps=steps)
 
     def _face_key(self, bd):
         """What the cards' kept faces (`Launcher._faces_for`) are drawn
@@ -909,6 +925,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         (Layout.grid_bottom)."""
         ws = self.ws
         cv = ws.sys_canvas
+        self._paint_epoch = _mem.epoch()
         if ws.menu_ui.put_home(cv, dt):
             # the system menu's frame of the home, washed: the buffers hold
             # the scrim, no frame of the home's own (no band paint names
@@ -920,6 +937,8 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             self.details_owed()
         if self.grid.on_open is not self._on_open:
             self.grid.on_open = self._on_open
+        if self.grid.on_menu is not self._on_menu:
+            self.grid.on_menu = self._on_menu
         self.grid.wall_ink = self._wall()
         self.grid.ground = _ground_of(ws)
         # Kinetic fling (#113) and the shelf's glide: advance the row BEFORE
@@ -1161,6 +1180,12 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         at rest): the active tab's tap, behind the painted frame (#184)."""
         self.ws.defer(self._launch)
 
+    def _band_menu(self):
+        """The handheld band's menu button tapped on its centre card (the
+        twin of the pad's menu chord): the card's menu, at the painted
+        frame's tail, as a long press opens it."""
+        self.ws.defer(self.open_card_menu, toast=False)
+
     def _change(self):
         self.ws.home.change_selected(self.grid)
 
@@ -1251,16 +1276,19 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         strip's Options. False where the card has none."""
         if not self.card_verbs():
             return False
-        if at is None:
-            grid = self.grid
-            r = grid.hero_rect() if self._carousel() and grid.desk() else None
-            r = r or grid.tile_rect(grid.sel)
-            if r is None:
-                c = self.ws.layout
-                at = (c.cx + c.cw // 2, c.cy + c.ch // 2)
-            else:
-                at = (r[0] + r[2] // 2, r[1] + r[3] // 2)
-        return self.ws.menu_ui.open_card(self, at)
+        return self.ws.menu_ui.open_card(self, at or self.card_point())
+
+    def card_point(self):
+        """The selected card's middle on the system canvas (the desk's
+        hero's), where a menu of it hangs; the content's middle where no
+        card is laid out."""
+        grid = self.grid
+        r = grid.hero_rect() if self._carousel() and grid.desk() else None
+        r = r or grid.tile_rect(grid.sel)
+        if r is None:
+            c = self.ws.layout
+            return (c.cx + c.cw // 2, c.cy + c.ch // 2)
+        return (r[0] + r[2] // 2, r[1] + r[3] // 2)
 
     # -- the lent left zone (Stage 4, #46 zoned bar) --------------------------
 
@@ -1364,9 +1392,6 @@ class HomeWindowLayer(LauncherHomeLayer):
 
     def prealloc_retained(self):
         return
-
-    def release_retained(self):
-        return False
 
     def _panel_fill(self, cv, r):
         """The band's backdrop: the window's panel."""

@@ -436,7 +436,7 @@ src = "moybyte.on('go', function(who, k, key) moybyte.exit(day() + #k + #who) en
 h = moycore.svc_start(9, "t.msg", src, '[{}, ["day"]]')
 moycore.svc_step()
 print(moy_evq.post(9, 1, "go", '["run", null]'), moy_evq.post(9, 1, "stop", '[]'))
-print(moycore.svc_info(h)[6:])
+print(moycore.svc_info(h)[6:8])
 moycore.svc_step()
 t = moy_evq.next_call()
 print(t[1:])
@@ -678,7 +678,7 @@ import moy_log as L
 import moybyte
 from status_items import ITEMS
 
-app = moy_app.App(moy_spine.Settings(lambda b: None))
+app = moy_app.App(moy_spine.Prefs(lambda ns: None))
 
 
 def panel(pid, *args):
@@ -752,7 +752,7 @@ aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
 sheet = bytearray(128 * 256)
 g = app.grant("t.app", (), run=True, owner=10)
 moycore.run_begin(fb, W, H, None, sheet, None, 0, 0, snap, aq, None, None, None, True,
-                  app.run(g, ()))
+                  app.run(g, ()), None)
 print("load", moycore.load(((APP, "@cart"),)))
 moycore.tick(0.03125)
 h = moycore.get_global("H")

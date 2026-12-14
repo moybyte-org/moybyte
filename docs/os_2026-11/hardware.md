@@ -25,10 +25,13 @@ a per-chip GPIO list (`CHIP_GPIO`) that names the strapping, flash, PSRAM
 and USB pads, none of which a `lease` row may hold; every `class` row names a
 device API (`DEVICE_APIS`), and where that API has a module the image stages
 it; every `os` and `never` row has a `why`. `tests/test_board_toml.py`
-holds each board to it. The table reaches the C as defines
-(`board_config.hw_defines`, staged into the board's build): `MOY_API_<API>`
-for each API a class row names and `MOY_HW_<ROW>_<PIN>` for each named pin,
-which the device APIs' drivers are built from. This is the Zero's pin allowlist
+holds each board to it. The table reaches the C two ways. As defines
+(`board_config.hw_defines`, staged into the board's build), which decide what
+is compiled in: `MOY_API_<API>` for each API a class row names and
+`MOY_HAS_<ROW>_<PIN>` for each named pin. And as the board's profile
+(`native/moy_kernel/moy_board.h`, generated into the image beside the
+`[profile]` tables), which the drivers read their pins from at boot:
+`moy_board_pin(row, pin)`, -1 for a pin the board does not have. This is the Zero's pin allowlist
 generalised (`firmware/web_runner/gpio_link.py`: "the allowlist is the
 security model").
 
@@ -389,8 +392,9 @@ order of preference:
    thread: wasm, AOT or interpreted, and ELF. Today's par lanes run on core 0
    *below* every task there and are taken back when late
    (`native/moy_wasm/README.md`), which a deadline cannot ride; the audio
-   feeder is near the top priority on its board's `MOY_AUDIO_CORE`, core 1 on
-   the T-Deck and core 0 on the P4s (`native/moy_audio/moy_aud_out.c`).
+   feeder is near the top priority on its board's `MOY_AUDIO_CORE`, core 0 on
+   the P4s, the T-Deck and the CoreS3, core 1 on the Guition S3
+   (`native/moy_audio/moy_aud_out.c`).
    A timed lane is therefore a new thing: `moy_audio(buf, n)` fills the
    app's ring (never inside the feeder), and
    `moy_timer(t_us)` runs from an OS-owned `esp_timer` with the tick's
@@ -512,7 +516,8 @@ decoder for size bought nothing (A/B'd 2026-11-04; the numbers are #246's).
 On the Waveshare P4 a stream costs a heavy cart a few frames a second too.
 The P4s' feeder runs on core 0, off the VM's core: on core 1 its stereo
 stage cost a heavy cart frames whether a stream played or not (A/B'd
-2026-11-05). While it plays the feeder
+2026-11-05). The T-Deck's and the CoreS3's do too: on core 1 a PICO-8 cart's
+synth came out of every frame (A/B'd 2026-12-13 on the p8 bench). While it plays the feeder
 is no longer lazy (the open starts the output), its I²S DMA ring is permanent
 internal SRAM (6 KiB on the T-Deck, 24 KiB on a P4: 12 × 512 stereo
 frames), and a

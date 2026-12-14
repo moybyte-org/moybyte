@@ -167,6 +167,30 @@ def _boards(root=ROOT):
 BOARDS = _boards()
 
 
+# Where every board mounts its card (device/card_store.py's SD_MOUNT,
+# runtime/system/usb_drive.py's MOUNT): a store under it is the card's.
+CARD_MOUNT = "/sd"
+
+
+def has_card(board):
+    """Whether `board` has a card slot: one of its hardware rows names the
+    `card` check (tools/board_caps.py)."""
+    import board_caps
+    return "card" in board_caps.facts(os.path.join(ROOT, BOARDS[board]))
+
+
+def off_card(board, carts_root):
+    """Why a push to `carts_root` misses the card, or None. On a board with a
+    card, a store outside it is the internal one the console booted on because
+    the card did not mount, and a cart pushed there is not on the card at the
+    next boot that mounts it."""
+    root = carts_root.rstrip("/") + "/"
+    if not has_card(board) or root.startswith(CARD_MOUNT + "/"):
+        return None
+    return ("%s has a card, and its console is on the internal store (%s): "
+            "the card did not mount at this boot" % (board, carts_root))
+
+
 def serial_cfg(board):
     """The board's [serial] declaration, or a clear failure.
 
@@ -360,6 +384,17 @@ def _moved(a, b):
     return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
 
 
+def _forgotten(ram, row):
+    """Whether a record moved only because a removal forgot it: it is gone
+    from the console's records and its row. Only a cart's removal
+    (`pkg.removed`) and Get Carts' reinstall forget a record; a switch in
+    Settings turns one entry of a record it keeps. The suite removing a cart
+    it pushed, whose id kept a record from before the session (a made cart's,
+    or one granted at an install since gone), turned no switch; the record
+    is still given back."""
+    return ram is None and row is None
+
+
 def consent_take(b):
     """The consent records now, as `consent_give_back` takes them: (the
     store row's text, the records it holds); None when the board did not
@@ -393,7 +428,8 @@ def consent_give_back(b, before):
     old = before[1]
     if ram == old and row == old:
         return []
-    named = sorted(set(_moved(old, ram) + _moved(old, row)) & set(old))
+    named = sorted(k for k in set(_moved(old, ram) + _moved(old, row)) & set(old)
+                   if not _forgotten(ram.get(k), row.get(k)))
     if before[0] is None:
         put = ("(lambda K: ws.system.text(K) is not None and ws.system.delete(K))"
                "(__import__('app_perms').KEY)")
@@ -882,6 +918,9 @@ def main(argv=None):
     ap.add_argument("--no-rescan", action="store_true",
                     help="leave the launcher's shelf as it is (it lists what "
                          "the store held when it last scanned)")
+    ap.add_argument("--internal", action="store_true",
+                    help="push to the internal store on a board with a card "
+                         "that did not mount (refused without it)")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
 
@@ -1023,8 +1062,18 @@ def _push(a, cart, names, local, work):
     try:
         # The store the CONSOLE says it uses -- the Guition's is conditional on a
         # TF card being present, so asking beats declaring.
-        dest = a.dest or (str(b.pyval("str(ws.carts_root)", timeout=20)).rstrip("/")
-                          + "/" + os.path.basename(cart))
+        root = None if a.dest else str(b.pyval("str(ws.carts_root)", timeout=20))
+        dest = a.dest or root.rstrip("/") + "/" + os.path.basename(cart)
+        why = root and off_card(a.board, root)
+        if why:
+            said = b.pyval("__import__('card_store').STATUS", timeout=20)
+            if said:
+                why += " (card_store.STATUS: %s)" % said
+            if not a.internal:
+                sys.exit("NOT PUSHED: %s. Reset the board so the card mounts, "
+                         "or pass --internal to push to the internal store."
+                         % why)
+            print("INTERNAL STORE: %s; pushing there (--internal)." % why)
         # ONE probe per session, before the first file: `recv` is a property of
         # the IMAGE, not of the cart, and asking per file would spend a round
         # trip each time to learn the same thing.

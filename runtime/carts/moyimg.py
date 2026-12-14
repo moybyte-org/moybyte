@@ -9,6 +9,13 @@ sidecar and a preview sidecar both validate against.
 The store's half of what was moy_image.py: this file crosses with the store
 (docs/history/native_kernel_2026-09.md, sprint 1b); `Image` and the wallpaper-preview
 sidecar stay in moy_image.py. MicroPython-safe (json + binascii + deflate).
+
+A cart may carry its paint images in one file, `images.moypak` (PACK_FILE):
+the same .moyimg texts, one after another, behind a directory of where each
+one is. `pack_images` writes one, `pack_directory` reads its directory into
+the references a cart's `images` holds, and every reader of a cart's image
+(`decode_moyimg`, `image_text`, the C tiers' image_put) takes a reference as
+it takes a text, reading only that image's bytes from the file.
 """
 
 import gc
@@ -193,6 +200,89 @@ def encode_moyimg(width, height, indices):
     })
 
 
+# --- a cart's images in one file ------------------------------------------
+#
+# images.moypak: PACK_MAGIC (8 bytes), the entry count and the directory's
+# length in bytes (two u32, little-endian), the directory -- each entry its
+# name's length (u8), its name (UTF-8, the image's name in `image(name)`), and
+# its text's offset from the file's start and length in bytes (two u32) --
+# then the texts, each a whole .moyimg. A loose images/<name>.moyimg of the
+# same name wins over the packed one (moy_carts.load). One file where a cart
+# has many images: a store's install record and index entry name it once.
+PACK_FILE = "images.moypak"
+PACK_MAGIC = b"moypak1\n"
+PACK_MAX = 255                           # entries: a run holds at most 256 images
+
+
+def pack_images(items):
+    """The bytes of an images.moypak holding `items`, [(name, .moyimg text)],
+    in that order."""
+    import struct
+    if len(items) > PACK_MAX:
+        raise ValueError("a pack holds at most %d images" % PACK_MAX)
+    names = [n.encode("utf-8") for n, _t in items]
+    texts = [t.encode("utf-8") if isinstance(t, str) else bytes(t) for _n, t in items]
+    if any(not 0 < len(n) < 256 for n in names):
+        raise ValueError("an image's name is 1 to 255 bytes")
+    dir_n = sum(1 + len(n) + 8 for n in names)
+    at = len(PACK_MAGIC) + 8 + dir_n
+    head = [PACK_MAGIC, struct.pack("<II", len(items), dir_n)]
+    for n, t in zip(names, texts):
+        head.append(bytes([len(n)]) + n + struct.pack("<II", at, len(t)))
+        at += len(t)
+    return b"".join(head + texts)
+
+
+def pack_directory(folder):
+    """{name: (folder, offset, length)}: the references to the images of the
+    cart in `folder`'s images.moypak, {} when it has none or it is not one
+    (a cart then has fewer images, as with an unreadable loose one)."""
+    import struct
+    try:
+        f = open(folder + "/" + PACK_FILE, "rb")
+    except OSError:
+        return {}
+    out = {}
+    try:
+        head = f.read(len(PACK_MAGIC) + 8)
+        if len(head) != len(PACK_MAGIC) + 8 or head[:len(PACK_MAGIC)] != PACK_MAGIC:
+            return {}
+        count, dir_n = struct.unpack("<II", head[len(PACK_MAGIC):])
+        d = f.read(dir_n)
+        size = f.seek(0, 2)
+        p = 0
+        for _ in range(count):
+            ln = d[p]
+            name = str(d[p + 1:p + 1 + ln], "utf-8")
+            at, n = struct.unpack("<II", d[p + 1 + ln:p + 9 + ln])
+            p += 9 + ln
+            if at + n <= size:
+                out[name] = (folder, at, n)
+    except (MemoryError, KeyboardInterrupt):
+        raise
+    except Exception:  # noqa: BLE001 -- a torn directory: the entries read so far
+        pass
+    finally:
+        f.close()
+    return out
+
+
+def image_text(blob):
+    """A cart image's .moyimg text: `blob` itself, or for a pack's reference
+    (pack_directory) its bytes read from the pack; None when they will not
+    read."""
+    if not isinstance(blob, tuple):
+        return blob
+    folder, at, n = blob
+    try:
+        with open(folder + "/" + PACK_FILE, "rb") as f:
+            f.seek(at)
+            data = f.read(n)
+    except OSError:
+        return None
+    return data if len(data) == n else None
+
+
 def decode_moyimg(text):
     """Decode a ``.moyimg`` into ``(w, h, bytes)``, or None when it is not one.
 
@@ -208,7 +298,14 @@ def decode_moyimg(text):
     idiom for the same reason: it is one big CONTIGUOUS allocation on a heap that
     fragments over a session, so the run that serves it routinely exists and is
     merely not free yet. Costing nothing when the heap is fine is the point of
-    doing it on the failure rather than before the attempt."""
+    doing it on the failure rather than before the attempt.
+
+    `text` may be a pack's reference (pack_directory): its bytes are read
+    first."""
+    if isinstance(text, tuple):
+        text = image_text(text)
+        if text is None:
+            return None
     got = _blob_header(text)
     if got is None:
         return None

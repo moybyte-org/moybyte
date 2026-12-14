@@ -30,7 +30,7 @@
 
 #include <string.h>
 
-#include "py/mpconfig.h"         // mpconfigboard.h: MOY_SD_MMC_LDO_REG
+#include "py/mpconfig.h"         // the board's MOY_HAS_<ROW>_<PIN>
 #include "moy_sd.h"
 
 #ifdef MOY_ON_BOARD
@@ -47,6 +47,7 @@
 #if SOC_SDMMC_HOST_SUPPORTED
 #include "driver/sdmmc_host.h"
 #endif
+#include "moy_board.h"
 #define MOY_SD_HAVE_IDF 1
 #else
 #define MOY_SD_HAVE_IDF 0
@@ -54,15 +55,85 @@
 
 #define MOY_SD_KHZ 20000
 
+#if MOY_SD_HAVE_IDF && CONFIG_IDF_TARGET_ESP32P4
+#include "esp_rom_sys.h"
+#include "soc/reg_base.h"
+#include "soc/lp_wdt_reg.h"
+#include "soc/hp_system_reg.h"
+#include "soc/reset_reasons.h"
+// THE AXI DEADLOCK. The SDMMC host's DMA reaches memory through the AXI
+// interconnect's CPU port, and a restart that cuts one of its write bursts
+// leaves the interconnect holding the transfer: ICM_DLOCK_STATUS names the
+// CPU port, a write, and the deadlock interrupt's raw bit is set. Nothing
+// but a chip reset clears it -- not ESP-IDF's restart (a CPU reset), not
+// the SDMMC module's own reset -- and until one, both of the host's slots
+// time out every data transfer (the card's reads, the C6's SDIO), which
+// loops the console to the recovery floor. ESP-IDF's restart idles the DMA
+// first (patches/p4_restart_idles_the_sdmmc_dma.patch); this is the floor
+// under it: a boot that finds the deadlock held resets the chip through the
+// LP watchdog's RTC stage, once (a boot that the watchdog's reset began
+// leaves it be and says so). The bootloader's own watchdog is still counting
+// here (ESP-IDF disables it as the app's main task starts, after the
+// constructors), so the stage is armed with its counter fed back to 0: a
+// stage-0 hold below a count already past it never matches, and the boot
+// hung in the wait with nothing on its console. A reset that has not come
+// within the wait's bound lets the boot go on, to the recovery floor at worst.
+// HELD, not recorded: the deadlock bit and DLOCK_STATUS are sticky, and a
+// healthy Guition P4 sets them while it runs (INT_RAW 0x3, DLOCK_STATUS
+// 0x8ca, its card and Wi-Fi working), so a boot after any reset may find
+// them. What a healthy board never shows is the CPU port's AHB-to-AXI bridge
+// busy with nothing running (HP_SYSTEM_ICM_CPU_H2X_CFG's BRIDGE_BUSY: 0 in
+// 2000 reads of a running Guition, set on the bad boots #81 read): the bit and a
+// bridge still busy across MOY_H2X_HELD_US are the deadlock.
+#define MOY_ICM_DLOCK_STATUS (DR_REG_AXI_ICM_BASE + 0x8)
+#define MOY_ICM_INT_RAW (DR_REG_AXI_ICM_BASE + 0xc)
+#define MOY_ICM_DLOCK_BIT 1u
+#define MOY_RWDT_STG_RESET_RTC 4u
+#define MOY_RWDT_WAIT_US 200000u
+#define MOY_H2X_HELD_US 1000u
+
+static bool sd_h2x_busy(void) {
+    return (REG_READ(HP_SYSTEM_ICM_CPU_H2X_CFG_REG) & HP_SYSTEM_CPU_ICM_H2X_BRIDGE_BUSY) != 0;
+}
+
+__attribute__((constructor)) static void sd_axi_deadlock_check(void) {
+    if (!(REG_READ(MOY_ICM_INT_RAW) & MOY_ICM_DLOCK_BIT) || !sd_h2x_busy()) {
+        return;
+    }
+    esp_rom_delay_us(MOY_H2X_HELD_US);
+    if (!sd_h2x_busy()) {
+        return;
+    }
+    uint32_t st = REG_READ(MOY_ICM_DLOCK_STATUS);
+    if (esp_rom_get_reset_reason(0) == RESET_REASON_SYS_RWDT) {
+        esp_rom_printf("Moybyte P4: AXI deadlock (ICM %08x) after a chip reset; left be\n", (unsigned)st);
+        return;
+    }
+    esp_rom_printf("Moybyte P4: AXI deadlock (ICM %08x) held over the restart; resetting the chip\n",
+        (unsigned)st);
+    esp_rom_delay_us(2000);
+    REG_WRITE(LP_WDT_WPROTECT_REG, 0x50D83AA1u);
+    REG_WRITE(LP_WDT_CONFIG1_REG, 100);
+    REG_WRITE(LP_WDT_CONFIG0_REG, LP_WDT_WDT_EN | (MOY_RWDT_STG_RESET_RTC << LP_WDT_WDT_STG0_S)
+        | LP_WDT_WDT_FLASHBOOT_MOD_EN | (7u << LP_WDT_WDT_SYS_RESET_LENGTH_S)
+        | (7u << LP_WDT_WDT_CPU_RESET_LENGTH_S));
+    REG_WRITE(LP_WDT_FEED_REG, LP_WDT_FEED);
+    REG_WRITE(LP_WDT_WPROTECT_REG, 0);
+    esp_rom_delay_us(MOY_RWDT_WAIT_US);
+    esp_rom_printf("Moybyte P4: the chip reset did not come; booting on\n");
+}
+#endif
+
 // A card on the SPI panel's host is reached only with the panel's gate held:
 // the bus's turn, and where the card's MISO is the panel's D/C pad (the
 // CoreS3's), the feeder drained and the pad turned to the card
-// (native/moy_lcd's moy_lcd_card_gate, which nests). Weak: a board without
-// that panel calls nothing.
+// (native/moy_lcd's moy_lcd_card_gate, which nests). Weak, as is
+// moy_lcd_rail_settled below: a board without that panel calls nothing.
 #if __has_include("moy_lcd.h")
 #include "moy_lcd.h"
 #else
 void moy_lcd_card_gate(int on);
+void moy_lcd_rail_settled(void);
 #endif
 #pragma weak moy_lcd_card_gate
 static void card_gate(int on) {
@@ -71,25 +142,35 @@ static void card_gate(int on) {
     }
 }
 
-// Which card the board has, from its board.toml [hardware] rows
-// (tools/board_config.py's hw_defines): `sdmmc0` an SDMMC card on slot 0; an
-// `sd_cs` on `spi2` a card attached to the panel's bus, the `radio_cs` beside
-// it parked; `spi3` a card on a bus of its own.
-#if defined(MOY_HW_SDMMC0_CLK)
+// The card rides the rail the panel's bring-up raised: it is asked once that
+// has settled (moy_lcd_rail_settled), however soon after the panel its asker
+// comes: the recovery floor straight after it, the VM's boot at the edge of
+// the rail's settling, so a boot that came quicker met the card unanswering
+// and fell back to the internal store. Before the gate, so the wait holds
+// no bus.
+#pragma weak moy_lcd_rail_settled
+static void rail_settled(void) {
+    if (moy_lcd_rail_settled != NULL) {
+        moy_lcd_rail_settled();
+    }
+}
+
+// Which card the board has, from which of its board.toml [hardware] rows it
+// has (tools/board_config.py's hw_defines): `sdmmc0` an SDMMC card on slot 0;
+// an `sd_cs` on `spi2` a card attached to the panel's bus, the `radio_cs`
+// beside it parked where there is one; `spi3` a card on a bus of its own. The
+// pins are the profile's, read at the bring-up (moy_board.h).
+#if defined(MOY_HAS_SDMMC0_CLK)
 #define SD_MMC 1
-#elif defined(MOY_HW_SPI2_SD_CS)
+#elif defined(MOY_HAS_SPI2_SD_CS)
 #define SD_SPI_HOST SPI2_HOST
-#define SD_SPI_CS MOY_HW_SPI2_SD_CS
+#define SD_SPI_ROW "spi2"
+#define SD_SPI_CS "sd_cs"
 #define SD_SPI_ATTACH 1
-#if defined(MOY_HW_SPI2_RADIO_CS)
-#define SD_PARK_CS MOY_HW_SPI2_RADIO_CS
-#endif
-#elif defined(MOY_HW_SPI3_CS)
+#elif defined(MOY_HAS_SPI3_CS)
 #define SD_SPI_HOST SPI3_HOST
-#define SD_SPI_CS MOY_HW_SPI3_CS
-#define SD_SPI_SCK MOY_HW_SPI3_SCLK
-#define SD_SPI_MOSI MOY_HW_SPI3_MOSI
-#define SD_SPI_MISO MOY_HW_SPI3_MISO
+#define SD_SPI_ROW "spi3"
+#define SD_SPI_CS "cs"
 #endif
 
 #define MOY_SD_SECTOR 512
@@ -130,7 +211,7 @@ const moy_sd_stats_t *moy_sd_stats(int reset) {
 
 void moy_sd_card_release(void) {
     if (s_card != NULL) {
-        heap_caps_free(s_card);
+        moy_kfree(s_card);
         s_card = NULL;
     }
     if (s_bounce != NULL) {
@@ -206,9 +287,9 @@ static int spi_io(uint32_t start, uint8_t *buf, uint32_t count, int write) {
 static int spi_up(const char **what) {
 #if !defined(SD_SPI_ATTACH)
     spi_bus_config_t bus = {
-        .sclk_io_num = SD_SPI_SCK,
-        .mosi_io_num = SD_SPI_MOSI,
-        .miso_io_num = SD_SPI_MISO,
+        .sclk_io_num = moy_board_pin(SD_SPI_ROW, "sclk"),
+        .mosi_io_num = moy_board_pin(SD_SPI_ROW, "mosi"),
+        .miso_io_num = moy_board_pin(SD_SPI_ROW, "miso"),
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
         .max_transfer_sz = MOY_SD_RUN * MOY_SD_SECTOR,
@@ -223,15 +304,16 @@ static int spi_up(const char **what) {
 #else
     esp_err_t err;
 #endif
-#if defined(SD_PARK_CS)
-    gpio_set_level(SD_PARK_CS, 1);
-    gpio_config_t park = {
-        .pin_bit_mask = 1ULL << SD_PARK_CS,
-        .mode = GPIO_MODE_OUTPUT,
-    };
-    gpio_config(&park);
-    gpio_set_level(SD_PARK_CS, 1);
-#endif
+    int park_cs = moy_board_pin(SD_SPI_ROW, "radio_cs");
+    if (park_cs >= 0) {
+        gpio_set_level(park_cs, 1);
+        gpio_config_t park = {
+            .pin_bit_mask = 1ULL << park_cs,
+            .mode = GPIO_MODE_OUTPUT,
+        };
+        gpio_config(&park);
+        gpio_set_level(park_cs, 1);
+    }
     err = sdspi_host_init();
     if (err != ESP_OK) {
         return failed(err, "host_init", what);
@@ -239,7 +321,7 @@ static int spi_up(const char **what) {
     s_host_inited = true;
     sdspi_device_config_t dev = SDSPI_DEVICE_CONFIG_DEFAULT();
     dev.host_id = SD_SPI_HOST;
-    dev.gpio_cs = (gpio_num_t)SD_SPI_CS;
+    dev.gpio_cs = (gpio_num_t)moy_board_pin(SD_SPI_ROW, SD_SPI_CS);
     err = sdspi_host_init_device(&dev, &s_dev);
     if (err != ESP_OK) {
         return failed(err, "init_device", what);
@@ -257,29 +339,23 @@ static int spi_up(const char **what) {
 // Stock MicroPython never enables it, and without it the card times out
 // whether one is there or not.
 static int mmc_up(const char **what) {
-#if defined(MOY_SD_MMC_LDO_REG)
-    volatile uint32_t *ldo = (volatile uint32_t *)MOY_SD_MMC_LDO_REG;
-    *ldo |= (1u << 7) | (1u << 14);
-    *ldo |= 1u << 8;
-    vTaskDelay(pdMS_TO_TICKS(10));
-#endif
+    uint32_t ldo_reg = moy_board()->card.ldo_reg;
+    if (ldo_reg != 0) {
+        volatile uint32_t *ldo = (volatile uint32_t *)ldo_reg;
+        *ldo |= (1u << 7) | (1u << 14);
+        *ldo |= 1u << 8;
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
     sdmmc_slot_config_t cfg = SDMMC_SLOT_CONFIG_DEFAULT();
-    cfg.clk = (gpio_num_t)MOY_HW_SDMMC0_CLK;
-    cfg.cmd = (gpio_num_t)MOY_HW_SDMMC0_CMD;
-    cfg.d0 = (gpio_num_t)MOY_HW_SDMMC0_D0;
-#if defined(MOY_HW_SDMMC0_D1)
-    cfg.width = 4;
-    cfg.d1 = (gpio_num_t)MOY_HW_SDMMC0_D1;
-    cfg.d2 = (gpio_num_t)MOY_HW_SDMMC0_D2;
-    cfg.d3 = (gpio_num_t)MOY_HW_SDMMC0_D3;
-#else
+    cfg.clk = (gpio_num_t)moy_board_pin("sdmmc0", "clk");
+    cfg.cmd = (gpio_num_t)moy_board_pin("sdmmc0", "cmd");
+    cfg.d0 = (gpio_num_t)moy_board_pin("sdmmc0", "d0");
     // A row with no d1 is a 1-bit bus: the pins D1 to D3 would use are other
     // signals on that board.
-    cfg.width = 1;
-    cfg.d1 = GPIO_NUM_NC;
-    cfg.d2 = GPIO_NUM_NC;
-    cfg.d3 = GPIO_NUM_NC;
-#endif
+    cfg.d1 = (gpio_num_t)moy_board_pin("sdmmc0", "d1");
+    cfg.d2 = (gpio_num_t)moy_board_pin("sdmmc0", "d2");
+    cfg.d3 = (gpio_num_t)moy_board_pin("sdmmc0", "d3");
+    cfg.width = cfg.d1 == GPIO_NUM_NC ? 1 : 4;
     // The host is initialised here or by whoever holds another slot
     // (ESP-Hosted's).
     esp_err_t err = sdmmc_host_init();
@@ -311,6 +387,7 @@ int moy_sd_card_up(uint32_t *sectors, const char **what) {
     *what = "";
     if (s_card == NULL) {
 #if defined(SD_SPI_HOST)
+        rail_settled();
         card_gate(1);
         int err = spi_up(what);
         card_gate(0);

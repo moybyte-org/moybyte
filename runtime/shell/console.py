@@ -27,10 +27,12 @@ tree so the device freezes it (same pattern as the editor cores). Keep it depend
 free apart from the shared editor cores below.
 """
 
-# The cores the shell itself needs, each from its own module, so a start that
-# never opens the Editor loads none of the others.
-from editors_code import CodeEditor
+# The sprite core the shell's bar icons are made of (editors_sheet.py); the
+# Editor's cores load with the Editor.
 from editors_sheet import _SheetSprite
+# The code highlighter's words, installed into the text view's C highlight as
+# the module is imported (code_words.py): every text view colours code.
+import code_words as _code_words  # noqa: F401
 # (the #111 op-history core is history_router.py's import now, not this file's --
 # #209 landing E took the code tab's History and its typing-burst codec with it)
 # The glass (native/moy_glass): the frame gate folds a dirty frame into the
@@ -40,6 +42,7 @@ try:
     import moy_glass as _glass
 except ImportError:  # pragma: no cover - host: the ctypes binding
     from runtime import glass_binding as _glass
+import moy_mem as _mem
 
 # THE EDITOR SURFACES ARE IMPORTED AT THEIR FIRST USE (docs/history/kernel_cartpath_2026-10.md
 # section 5.5): the block, map, scene and music editors' UIs and the sprite/icon
@@ -62,7 +65,19 @@ _LAZY_MODULES = {
     "scene_editor_ui": ("SceneEditorUI",),
     "music_editor_ui": ("MusicEditorUI",),
     "paint_layer": ("PaintLayer",),
+    "editor_app": ("EditorApp",),
+    "update_ui": ("UpdateUI",),
+    "web_console": ("WebConsole",),
+    "cards_layer": ("CardsLayer",),
+    "code_layer": ("CodeLayer",),
+    "editors_code": ("CodeEditor",),
+    "tasks_ui": ("TasksLayer",),
+    "settings_layer": ("SettingsLayer",),
+    "history_router": ("HistoryRouter",),
 }
+
+# EditorApp.tab as an Editor is built: what `menu_view` reads before there is one.
+EDITOR_FIRST_TAB = "cards"
 
 
 def _lazy_module(name):
@@ -84,6 +99,22 @@ def _build_block_ui(ws):
     return ui
 
 
+def _build_editor_app(ws):
+    return _lazy_module("editor_app").EditorApp(ws, NAMES)
+
+
+def _build_history(ws):
+    return _lazy_module("history_router").HistoryRouter(ws, ws.store)
+
+
+def _build_update_ui(ws):
+    return _lazy_module("update_ui").UpdateUI(ws, _err_text)
+
+
+def _build_web(ws):
+    return _lazy_module("web_console").WebConsole(ws, NAMES)
+
+
 def _build_map_ui(ws):
     return _lazy_module("map_editor_ui").MapEditorUI(ws, NAMES)
 
@@ -98,6 +129,30 @@ def _build_music_ui(ws):
 
 def _build_paint_layer(ws):
     return _lazy_module("paint_layer").PaintLayer(ws, NAMES)
+
+
+def _build_cards_layer(ws):
+    return _lazy_module("cards_layer").CardsLayer(ws, NAMES, _err_text)
+
+
+def _build_code_layer(ws):
+    return _lazy_module("code_layer").CodeLayer(ws, NAMES)
+
+
+def _shell_app(ws, layer):
+    """The shell's own app `layer` (the task manager, Settings), registered
+    as no cart's at its first build: the one register_app call the console
+    makes (every other app is declared in its manifest)."""
+    ws.spine.register_app(layer, cart=False)
+    return layer
+
+
+def _build_tasks_layer(ws):
+    return _shell_app(ws, _lazy_module("tasks_ui").TasksLayer(ws))
+
+
+def _build_settings_layer(ws):
+    return _shell_app(ws, _lazy_module("settings_layer").SettingsLayer(ws, _ui_draw.AppHost))
 
 
 def _build_theme_config_layer(ws):
@@ -139,13 +194,12 @@ from perf_hud import PerfHud
 # confirm/download/install/done lifecycle + its pump + drawing. The update
 # *queries* (update_available/online_update_available) stay below, and the
 # channel choice (ota_channel/cycle_channel) is `ws.toggles`'
-# (console_settings.py). Same bare-or-package fallback as the editors above.
-from update_ui import UpdateUI
+# (console_settings.py). Built at its first use (`update_ui`).
 
 # The WEB CONSOLE switch (#197, web_console.py): wasm mode's own object -- the
 # pin, the paired url, the park/unpark of the glass, and the connection screen
 # (web_console_ui.py) it holds. The first Workstation collaborator (#209).
-from web_console import WebConsole
+# Built at its first use (`web`); `web_parked` reads its park without it.
 
 # The OS's own names for a Python app (moybyte.py): its events read the rings
 # of the input this Workstation is built over.
@@ -196,11 +250,6 @@ from cart_manager import CartManager
 # settings (load_system's cascade) stays kernel policy, below.
 from system_store import (StoreHandle, SystemStore)
 
-# The #111 undo ROUTER (#209 landing E, history_router.py): the bar UNDO/REDO
-# pair, the code tab's typing burst, the tab-scoped journal walk they fall
-# through to, and the idle-typing autosave the frame loop ticks. Takes the same
-# StoreHandle -- the walk re-derived that guard by hand until this landing.
-from history_router import HistoryRouter
 from input_policy import InputPolicy
 
 # The ≡ system menu's rows and actions (#52); its drawing is the kernel's chrome
@@ -221,8 +270,7 @@ from play_sheet import PlaySheet
 # (console_notices.py), and the banner's
 # DEADLINE the unlock pushes into at event time is created in _init_overlays
 # below (#209 landing B). Same bare-or-package fallback.
-from achievements_ui import AchievementsUI
-from achievements import Link as _AchLink
+from achievements import Link as _AchLink, Eggs as _Eggs
 
 # The Layer protocol + the self-contained surface adapters (extracted from this
 # file -- see layers.py): the router builds the stack from these. layers.py is a
@@ -243,29 +291,10 @@ import bar_ui as _bar_ui
 from status_items import ITEMS as _ITEMS
 import chrome_ops as _ch_ops
 
-# The Editor's Config tab ("Make it mine", #3/#15 -- see cards_layer.py). CART
-# STATE stays on Workstation: ws.run.project.config / ws.saves.apply; the tab's page mutates
-# ws.run.project.config in place.
-from cards_layer import CardsLayer
-
-# The Settings app surface (#28/#39/#53 -- see settings_layer.py). The
-# aggregator: rows + scroll + drawing, owning NO config -- it reads ws state
-# (system/ws.look/diag_live) and dispatches every mutation to the ws setters
-# (`ws.toggles`); the wallpaper cluster is single-sourced on
-# ws.look (the launcher shares that backdrop). settings_layer.py is the single
-# source of the _SET_* geometry constants; the two tests reach as console._X are
-# imported back here.
-from settings_layer import SettingsLayer
-from tasks_ui import TasksLayer
 from popover import component_for as _component_for
 
-# The Python code editor surface (#24/#39 -- see code_layer.py). CodeLayer owns
-# the full-screen text view + drawing + code-UI state; the shared ws.editor
-# handle (like ws.paint) + save_code/run_code + the code-error state +
-# code_layout stay on ws. code_layer.py is the single source of the code
-# geometry constants + the MicroPython-safe syntax highlighter; the constants
-# tests reach as console._X are imported back here.
-from code_layer import CodeLayer, _CODE_X0, _CODE_Y0, _CODE_LH, _CODE_SYMBOLS
+# The code tab's geometry (chrome.py's); the tests reach it as console._X.
+from chrome import _CODE_X0, _CODE_Y0, _CODE_LH, _CODE_SYMBOLS
 
 # Self-contained support widgets (see widgets.py): Pmem (cart persistent RAM)
 # and the Popup, the one popover, and the Pointer cursor (moy_input.py).
@@ -351,14 +380,10 @@ SCRIPT_ID = "script:%s/%s"       # a script's app id: its file kind and name (`r
 # script cannot paint over the line it is reading from.
 from text_console import TextConsole
 
-# The editor MODE table (text_modes.py): here for `script_runtime`, which is
-# what says a vault file is a program and which tier runs it.
-import text_modes as _modes
-
-# EditorApp (editor_app.py): the tab ladder + PLAY. ws.menu_view is a
-# forwarding projection of EditorApp.tab; ws.text.set_menu_view/_open_*/leave_menu
-# stay one-line forwards (tested surface).
-from editor_app import EditorApp
+# EditorApp (editor_app.py): the tab ladder + PLAY, built at its first use
+# (`editor_app`, `_build_editor_app` below). ws.menu_view is a forwarding
+# projection of EditorApp.tab; ws.text.set_menu_view/_open_*/leave_menu stay
+# one-line forwards (tested surface).
 
 # FullscreenStackWM (wm.py): viewport composite (#39), the back-stack `screen`
 # projects onto, and the MEMOIZED visible/draw stack (rebuilt only on push/pop
@@ -450,11 +475,11 @@ def _kernel_tables():
     return tables
 
 
-def _app_abi(rows):
+def _app_abi(prefs):
     """The app ABI's state (native/moy_app): the kernel's where the console
     runs on a kernel (a board), so a VM stop leaves its grants and clipboard
-    for the next VM, its prefs the kernel's settings rows; elsewhere this
-    console's own, its prefs written into `rows`. Every start ends the run
+    for the next VM, its prefs the kernel's apps' prefs; elsewhere this
+    console's own, its prefs written into `prefs` (a moy_spine.Prefs). Every start ends the run
     grants, the stopped VM's runs' and Python services', but for a return
     start's services on tasks of their own, which ran on through the stop
     and keep theirs (scheduler.kept_pids, taken back at the first frame); a
@@ -463,7 +488,7 @@ def _app_abi(rows):
     try:
         import moy_kernel
     except ImportError:
-        return _moy_app.App(rows)
+        return _moy_app.App(prefs)
     start = getattr(moy_kernel, "start", None)
     returning = start is not None and start() == "return"
     app = _moy_app.kernel(not returning)
@@ -568,13 +593,45 @@ def draw_splash(cv, frac=None, status=None, pal=None):
 
 
 class Workstation:
-    # The editor surfaces, built at their first use (_LAZY_MODULES above).
+    # The Editor, its surfaces (_LAZY_MODULES above), the update screen and
+    # wasm mode's switch, built at their first use: `built(attr)` answers
+    # without building one.
+    editor_app = _first_use("editor_app", _build_editor_app)
+    update_ui = _first_use("update_ui", _build_update_ui)
+    web = _first_use("web", _build_web)
     block_ui = _first_use("block_ui", _build_block_ui)
     map_ui = _first_use("map_ui", _build_map_ui)
     scene_ui = _first_use("scene_ui", _build_scene_ui)
     music_ui = _first_use("music_ui", _build_music_ui)
     paint_layer = _first_use("paint_layer", _build_paint_layer)
+    # The Editor's Config tab ("Make it mine", cards_layer.py; its cart state
+    # stays on ws.run.project.config / ws.saves.apply), the Code tab
+    # (code_layer.py; the shared ws.editor handle, save_code/run_code and the
+    # code error stay on ws) and the task manager (tasks_ui.py, registered as
+    # an app when it is built).
+    cards_layer = _first_use("cards_layer", _build_cards_layer)
+    code_layer = _first_use("code_layer", _build_code_layer)
+    tasks_layer = _first_use("tasks_layer", _build_tasks_layer)
+    _cards_layer = _code_layer = _tasks_layer = None
+    TASKS = "tasks"                 # the task manager's kind (tasks_ui.TasksLayer.id)
+    # The Settings app (#28/#39/#53, settings_layer.py): the aggregator screen,
+    # owning NO config -- it reads ws state and dispatches every mutation to
+    # the ws setters. Built and registered as an app when Settings first
+    # opens; what the desk reads of it without opening it (the toggles'
+    # registry, the levels, About's words) is settings_model.py.
+    settings_layer = _first_use("settings_layer", _build_settings_layer)
+    _settings_layer = None
+    SETTINGS = "settings"           # its kind (settings_layer.SettingsLayer.id)
     theme_config_layer = _first_use("theme_config_layer", _build_theme_config_layer)
+    # The #111 undo ROUTER (history_router.py): the bar UNDO/REDO pair over
+    # both undo mechanisms (each Editor tab's in-RAM op stack, then the
+    # tab-scoped durable journal walk), the code tab's typing burst, and the
+    # idle-typing autosave `frame()` ticks once it is built. It reaches the
+    # project, the editor and the store (`ws.store`, the StoreHandle) through
+    # `ws` per call. `history.edit_ms` is the ONE piece the kernel writes:
+    # handle_input stores an Editor tab's keystroke tick straight onto it.
+    history = _first_use("history", _build_history)
+    _history = None
     # The board's inputs as the hints know them (`use_inputs`): None until a
     # board declares them, and then the source names' kinds.
     input_kinds = None
@@ -765,11 +822,15 @@ class Workstation:
         # `system.set`, and a write persists itself.
         self.prefs = SystemStore(self, self.store)
         self.system = self.prefs.rows
+        # The apps' prefs, a store a namespace, each kept in its app's own
+        # folder (system_store.SystemStore.apps): what the prefs role reads
+        # and writes, loaded beside the settings.
+        self.app_prefs = self.prefs.apps
         # The app ABI's state (native/moy_app): the grants every AppContext
         # holds, the damage flags the frame gate folds, the clipboard, and
-        # prefs written into the rows above. The kernel's on a board, so a VM
-        # stop leaves it; this console's own elsewhere.
-        self.app_abi = _app_abi(self.system)
+        # prefs written into the apps' prefs above. The kernel's on a board, so
+        # a VM stop leaves it; this console's own elsewhere.
+        self.app_abi = _app_abi(self.app_prefs)
         self._damage_take = self.app_abi.damage_take
         self._files_end_all = self.app_abi.files_end_all
         self._damage_drop = self.app_abi.damage_drop
@@ -859,8 +920,8 @@ class Workstation:
         # "UPDATE FW" row that flashes a new image from /sd/update to the inactive slot.
         self._updater = None
         self.c6_updater = None   # P4 only: the radio co-processor's updater (#7/#58)
-        # The browser console add-on's step (runtime/carts/web_addon.AddonStep):
-        # the add-on that fits this image installed after an update; a board's.
+        # The browser console add-on (runtime/carts/web_addon.AddonStep): the
+        # one an update's new image names, and the confirm's tidy; a board's.
         self.addon = None
         # USB mass storage (runtime/system/usb_drive.py): a board whose card a
         # computer can take over USB; None where the image has no driver.
@@ -920,14 +981,15 @@ class Workstation:
         # drawing, delegated to from handle_input/handle_pointer/frame's
         # screen == "update" branches and from _activate_settings_action. The
         # transient screen state (_upd_phase/_upd_msg/_upd_bin/...) lives on it;
-        # the queries + channel config above/below stay here.
-        self.update_ui = UpdateUI(self, _err_text)
+        # the queries + channel config above/below stay here. Built at its
+        # first use (`update_ui`).
+        self._update_ui = None
         # WASM MODE (#197): the pin, the paired url, the connection screen and
         # the parked flag, all on one object (web_console.py). The webhost above
         # stays a flat Workstation attribute -- the kernel loop's service upcall
         # polls it at the frame tail while it serves -- and this reads it
-        # through `self`.
-        self.web = WebConsole(self, NAMES)
+        # through `self`. Built at its first use (`web`).
+        self._web = None
         # The shelf's cover + icon pipeline (#209 landing C, cover_cache.py): the
         # bounded caches, the per-frame build budget, the idle warmers and the
         # #186 off-heap frees, all on one object. FRAME-HOT -- the grids below
@@ -999,14 +1061,15 @@ class Workstation:
             self.app_context("script_console", TextConsole.NEEDS), NAMES,
             lambda: self.input, lambda: self.run, self._restart_script)
         # The EDITOR app (Stage 3, editor_app.py): owns the tab ladder + the active-tab
-        # state (EditorApp.tab). Built idle here (BEFORE anything can set menu_view,
-        # which is now a forwarding projection of editor_app.tab -- see below). The tab
+        # state (EditorApp.tab). Built at its first use (`editor_app`); until then
+        # menu_view, a forwarding projection of editor_app.tab, reads
+        # EDITOR_FIRST_TAB -- see below. The tab
         # machine (set_menu_view/_open_*/leave_menu) moved onto it; ws keeps one-line
         # forwards so every surface file + test is unchanged. NAMES is injected
         # (Stage 4, docs/history/shell_ux_technical_plan_v1.md): the Editor lends the top
         # bar's left zone (draw_zone/zone_tap, bar_layer.py) so it needs the shared
         # draw toolkit, like the other zone-owning surfaces.
-        self.editor_app = EditorApp(self, NAMES)
+        self._editor_app = None
         # The registered system apps (filled by _init_apps) and the return
         # records: a run's caller kind, popped by exit_to_caller / exit(), and
         # the app an app-to-app jump left, popped by _go_home_or_back.
@@ -1041,16 +1104,6 @@ class Workstation:
         # to when its window closes (`open_in_editor`, `editor_closed`):
         # (tab, the card's path, the desk's windows then), or None.
         self._editor_from = None
-        # The #111 UNDO ROUTER (#209 landing E, history_router.py): the bar
-        # UNDO/REDO pair over both undo mechanisms (each Editor tab's in-RAM op
-        # stack, then the tab-scoped durable journal walk), the code tab's typing
-        # burst, and the idle-typing autosave `frame()` ticks. Built here, where
-        # its state used to sit -- it reaches the project, the editor and the
-        # store through `self` per call, so nothing it needs has to exist yet.
-        # `history.edit_ms` is the ONE piece the kernel writes: handle_input
-        # stores the keystroke tick straight onto it (doc 3e -- an attribute
-        # store per keypress, never a call).
-        self.history = HistoryRouter(self, self.store)
         self.input_policy = InputPolicy(self)
         # (cart/config/sheet/tilemap/images/pmem live on self.run.project now -- Stage 1;
         # ns/_update/_draw/cart_error/crash_line/_cart_start_ms live on
@@ -1137,6 +1190,9 @@ class Workstation:
         # a buffer the backend retains may still hold the kernel's picture.
         self._kepoch = _glass.kernel_epoch()
         self._kframes = 0
+        # The ledger's drops (moy_mem.epoch): a moved epoch is the kernel's
+        # epoch's twin, and the WM forgets what a dropped cache held.
+        self._mepoch = _mem.epoch()
         # The status items' generation the last painted frame showed: an item
         # that moved since (`status_items`) is the bar's and an open menu's.
         self._status_seen = _ITEMS.gen
@@ -1190,11 +1246,11 @@ class Workstation:
         # achievements process (runtime/system/achievements.py), which
         # load_achievements() starts.
         self.ach = _AchLink(self)
-        # The three Easter eggs (#21, achievements_ui.py): their trigger state
+        # The three Easter eggs (#21, achievements.Eggs): their trigger state
         # (_konami_pos/_clock_taps/_secret_taps), reset on screen changes
         # (go_home/settings/desktop tap) so a stray sequence never carries
         # between contexts.
-        self.ach_ui = AchievementsUI(self.app_context("eggs", AchievementsUI.NEEDS))
+        self.ach_ui = _Eggs(self.app_context("eggs", _Eggs.NEEDS))
         # A transient SYSTEM banner (#53): something the machine did on its own and
         # the kid should hear about without going looking. Distinct from the
         # achievement toast, which celebrates something the KID did. First user is
@@ -1275,20 +1331,14 @@ class Workstation:
             self, id, domain, draw=draw, kbd=kbd, ptr=ptr)
         # The cards ("Make it mine") surface is its own Layer now (#3/#15), owning its
         # selection/scroll state (msel/mtop) + draw + taps; cart config/apply stay on ws.
-        self.cards_layer = CardsLayer(self, NAMES, _err_text)
         # The PAINT editor surface (#4/#30) over the cart sheet ("paint"). It reads
         # ws.paint / ws.sheet + dispatches SAVE/GET/PUT/CLOSE to ws. The theme mode's
         # tab ("theme_config") is runtime/editors/theme_editor.py's.
         self._paint_layer = None      # built at its first use
         self.built_editor_desk = None      # the desk Editor, at its first use on a desk
         self._theme_config_layer = None
-        # The Settings app (#28/#39/#53): the aggregator screen. Owns its page of
-        # rows and panels; reads ws config/system state + dispatches every
-        # mutation to ws setters (it owns NO config).
-        self.settings_layer = SettingsLayer(self, _ui_draw.AppHost)
         # The task manager (runtime/system/tasks_ui.py): the running set and
         # the services, their CPU and memory, Switch to and Close.
-        self.tasks_layer = TasksLayer(self)
         self._tasks_return = None     # the kind a handheld's task manager goes back to
         # The system APPS are constructed AND registered below, from the
         # declarations (`_init_apps`) -- Paint's indexed document + reflowing
@@ -1298,7 +1348,6 @@ class Workstation:
         # The Python code editor (#24/#39): the full-screen text view. Owns the drawing
         # + code-UI state (keyboard edge / drag / highlight memo); the shared ws.editor
         # handle + save_code/run_code + code-error state + code_layout stay on ws.
-        self.code_layer = CodeLayer(self, NAMES)
         # The desktop home / launcher (#28): the home composition + grid nav. The Launcher
         # GRID instance stays ws.launcher (the single source); this Layer draws it.
         self.launcher_layer = LauncherHomeLayer(self, NAMES)
@@ -1318,12 +1367,10 @@ class Workstation:
             "webconsole": _WebConsoleLayer(self),   # #197: the parked wasm mode
             "desktop": _PlayerLayer(self),   # Stage 2: the run loop is ws.run.player
 
-            "code": self.code_layer,
             "blocks": _BlocksLayer(self),
             "music": _MusicLayer(self),
             "map": _MapLayer(self),
             "scene": _SceneLayer(self),
-            "cards": self.cards_layer,
         }
         # -- SYSTEM APPS (docs/app_api_v1.md): a cartridge identity backed by a
         # responsive system process. ONE registration wires everything an app
@@ -1376,7 +1423,7 @@ class Workstation:
         desk = self.editor_desk
         if desk is not None and desk.active():
             return desk
-        return self.layer_of(self.menu_view) or self._content_layers["cards"]
+        return self.layer_of(self.menu_view) or self.cards_layer
 
     @property
     def editor_desk(self):
@@ -1394,7 +1441,8 @@ class Workstation:
 
     # The Editor's parts `release_editor` lets go: built at their first use
     # again on the next visit.
-    EDITOR_PARTS = ("block_ui", "map_ui", "scene_ui", "music_ui", "paint_layer")
+    EDITOR_PARTS = ("block_ui", "map_ui", "scene_ui", "music_ui", "paint_layer",
+                    "cards_layer", "code_layer")
 
     def release_editor(self):
         """The Editor was left with its workspace (`Home.go_home`): its parts
@@ -1403,7 +1451,8 @@ class Workstation:
         was written as it was left (`leave_surface`), so the next visit
         builds it again over the store, as a reset part rebuilds its editor.
         The Editor lets go of the workspace and its head row (`EditorApp.release`)."""
-        self.editor_app.release()
+        if self._editor_app is not None:
+            self._editor_app.release()
         if self.wm.KEEPS_EDITOR_PARTS:
             for attr in ("map_ui", "scene_ui", "block_ui"):
                 ui = self.built(attr)
@@ -1415,7 +1464,11 @@ class Workstation:
             if mu.music_preview is not None:
                 mu._stop_music_preview()
             mu.release_mic()
-        self._content_layers.pop("paint", None)
+        for key in ("paint", "cards", "code"):
+            self._content_layers.pop(key, None)
+        code = self._code_layer
+        if code is not None:
+            code.release()
         for attr in self.EDITOR_PARTS:
             setattr(self, _SLOTS[attr], None)
 
@@ -1425,13 +1478,17 @@ class Workstation:
         building one."""
         return getattr(self, _SLOTS[attr])
 
+    # The router keys whose layers join the table at their first use.
+    FIRST_USE_LAYERS = ("paint", "theme_config", "code", "cards", TASKS, SETTINGS)
+
     def layer_of(self, key):
-        """The content layer for router key `key`, None for none. The paint and
-        theme surfaces join the table at their first use; a declared system
+        """The content layer for router key `key`, None for none. The paint,
+        theme, Code and Config surfaces and the task manager join the table
+        at their first use; a declared system
         app joins it when it is built (`Spine.built`), so an app that never
         ran has none to draw, route to or close."""
         layer = self._content_layers.get(key)
-        if layer is None and key in ("paint", "theme_config"):
+        if layer is None and key in self.FIRST_USE_LAYERS:
             layer = self._content_layers[key] = getattr(self, key + "_layer")
         return layer
 
@@ -1533,8 +1590,7 @@ class Workstation:
             if zoomed and desk:
                 self._hold_desk()
             return
-        sl = self.settings_layer
-        settings = wm.stack.has(sl.id)
+        settings = wm.stack.has(self.SETTINGS)
         glass = self.glass_canvas
         if not desk:
             if wm.mode == "console":
@@ -1566,7 +1622,7 @@ class Workstation:
         self.mark_dirty()
         if settings:
             self.open_settings()
-            sl.focus_row("font_scale")
+            self.settings_layer.focus_row("font_scale")
 
     def _hold_desk(self):
         """A zoomed glass (the page's, `Appearance.zoom`) stands the
@@ -1870,16 +1926,12 @@ class Workstation:
         self.launcher.set_layout(self.layout)
         self.relayout_code()             # editor layouts reflow too (#39 step 2)
         # The step-3 responsive editors (#39): each converted layer owns its layout;
-        # an editor surface not built yet takes the live one when it is, and
-        # cards_layer is guarded because relayout is first called before
-        # _build_layers registers it.
-        for _lyr in ("block_ui", "paint_layer", "map_ui", "scene_ui", "music_ui"):
+        # an editor surface not built yet takes the live one when it is.
+        for _lyr in ("block_ui", "paint_layer", "map_ui", "scene_ui", "music_ui",
+                     "cards_layer"):
             _obj = self.built(_lyr)
             if _obj is not None:
                 _obj.relayout(w, h, fs, cs)
-        _obj = getattr(self, "cards_layer", None)
-        if _obj is not None:
-            _obj.relayout(w, h, fs, cs)
         for _app in getattr(self, "app_layers", ()):   # registered system apps
             _relay = getattr(_app, "relayout", None)
             if _relay is not None:
@@ -2542,12 +2594,21 @@ class Workstation:
     # Section 6 keeps these shims as tested surface, the future OS-arch capability track
     # is what finally removes them; the router still consults it as the "menu" tab key).
     @property
+    def web_parked(self):
+        """Whether wasm mode has the glass parked (`WebConsole.parked`),
+        False while there is no switch built."""
+        w = self._web
+        return w is not None and w.parked
+
+    @property
     def menu_view(self):
-        return self.editor_app.tab
+        ed = self._editor_app
+        return ed.tab if ed is not None else EDITOR_FIRST_TAB
 
     @menu_view.setter
     def menu_view(self, value):
-        self.editor_app.tab = value
+        if self._editor_app is not None or value != EDITOR_FIRST_TAB:
+            self.editor_app.tab = value
 
     # -- screen projection over the WM back-stack (Stage 6b, wm.py) ------------
     #
@@ -2606,7 +2667,8 @@ class Workstation:
         """Run the deferred transitions queued BEFORE this drain started
         (frame()'s tail, after the flush presented the acknowledgment). A
         transition that defers another action leaves it for the next frame --
-        its own result must paint first."""
+        its own result must paint first. Popped, one is not asked twice, and
+        a lost one is a tap that did nothing."""
         q = self.deferred
         paint = False
         for _ in range(len(q)):
@@ -2639,7 +2701,7 @@ class Workstation:
         # the two-writer case the parked switch is designed to prevent. go_home
         # releases the dead run and re-parks (its own tail lists "a crash" as one
         # of the doors it funnels).
-        if self.web.parked:
+        if self.web_parked:
             self.cart_error = None
             self.run.player.crash_line = None
             self.home.go_home()
@@ -2674,7 +2736,7 @@ class Workstation:
         module's trap has none. True when it navigated; False (no project, a
         parked console, a cart with no `src/`, or not a compiled one) keeps
         the card."""
-        if self.run.project is None or self.cart is None or self.web.parked:
+        if self.run.project is None or self.cart is None or self.web_parked:
             return False
         if not _carts.is_compiled(self.cart) or not self.text.code_sources():
             return False
@@ -2774,7 +2836,7 @@ class Workstation:
         # switch (EditorApp.open -> set_tab, below/in open_in_editor) doesn't see a
         # stale tab name and re-commit the fresh (already-current) workspace it
         # just built -- save_current() no-ops on an unrecognized tab.
-        _editor_app = getattr(self, "editor_app", None)
+        _editor_app = self._editor_app
         if _editor_app is not None and _old is not None and _editor_app.project is _old:
             _editor_app.save_current()
             _editor_app.tab = None
@@ -2810,7 +2872,9 @@ class Workstation:
         self.run.fat_cart = cart
         self.cart = cart
         self.run.project.config = dict(self.cart["cfg"])
-        self.cards_layer.reset()      # no file list or dialog carried to the new cart
+        cards = self._cards_layer
+        if cards is not None:
+            cards.reset()             # no file list or dialog carried to the new cart
         self.editor = None
         self.code_file = None         # a new cart opens on ITS main file, never on
                                       # the name the last one was left showing
@@ -2824,7 +2888,7 @@ class Workstation:
             if _ui is not None:
                 _ui.reset()
         self.cart_error = None
-        self.sheet = self.build_sheet()
+        self.run.project.defer_sheet()
         self.run.project.tilemap = self.build_tilemap()
         # No ws.flags projection: the legacy property-forward set can only
         # shrink (tests/test_console_facade.py), so the one reader -- the
@@ -2933,15 +2997,20 @@ class Workstation:
         """Every surface that can hold an edit is left (`leave_surface`): each
         registered app, Settings (a Name still typed, its radio lease), the
         task manager (its page's visit), the run (a cart app's editor handles) and the Editor where it holds the
-        run's project or the theme's icons. Going home and the hand-off to an
+        run's project or the theme's icons, and the update screen (what it
+        started dropped, the radio let go). Going home and the hand-off to an
         update take it; each `close()` is change-gated, so a surface with
         nothing pending costs nothing."""
         for app in self.app_layers:
             self.leave_surface(app.id)
-        self.leave_surface(self.settings_layer.id)
-        self.leave_surface(self.tasks_layer.id)
+        if self._update_ui is not None:
+            self.leave_surface("update")
+        if self._settings_layer is not None:
+            self.leave_surface(self.SETTINGS)
+        if self._tasks_layer is not None:
+            self.leave_surface(self.TASKS)
         self.leave_surface("desktop")
-        ed = getattr(self, "editor_app", None)
+        ed = self._editor_app
         if ed is not None and (self.text.editing_theme or ed.project is self.run.project):
             self.leave_surface("menu")
 
@@ -2955,6 +3024,7 @@ class Workstation:
         # home's Make tab or CHANGE, not a tap-mode on the played tabs.
         if self.usb_drive_refuses():
             return
+        self.close_popover()           # the run is not drawn under a bar popover
         selected = cart if cart is not None else self.launcher.selected()
         self.carts.note_recent(selected)   # #105 desk_mru: every launcher-tap run counts
         self.search_typing = False     # a RUN always ends any in-progress query typing
@@ -3031,7 +3101,10 @@ class Workstation:
                 print("Moybyte script read failed:", exc)
         if src is None:
             return (False, "CAN'T READ IT")
-        runtime = _modes.script_runtime(name)
+        # The editor MODE table (text_modes.py) says a vault file is a program
+        # and which tier runs it.
+        import text_modes
+        runtime = text_modes.script_runtime(name)
         if not runtime:
             return (False, "NOT A SCRIPT")
         title = str(name)
@@ -3541,10 +3614,15 @@ class Workstation:
         reads as dirty for as many frames as the backend retains, so no buffer
         keeps the kernel's picture."""
         k = _glass.kernel_epoch()
-        if k != self._kepoch:
+        m = _mem.epoch()
+        if k != self._kepoch or m != self._mepoch:
+            if m != self._mepoch:
+                self.wm.caches_moved()
             self._kepoch = k
+            self._mepoch = m
             self._kframes = max(1, getattr(self.bound_sys_canvas or self.run.canvas,
                                            "RETAINED_FRAMES", 1))
+        self.wm.hold_caches()
         if self._kframes:
             self._kframes -= 1
             self.frame_state.dirty = True
@@ -3668,8 +3746,12 @@ class Workstation:
             self._services_due = False
             self.boot_services()
             self.setup_if_due()
+        sp = self.spine
+        if sp.release_owed:
+            sp.release_closed()       # an app a route left, shown by nothing now
         sched = _scheduler.SCHED
         _NOTES.drain()                # what compiled programs posted on their own tasks
+        self.notices.note_pressed()   # a press on the banner over a run in front
         if _FRONT.due:
             _FRONT.run_due()          # an app a process opened, outside its own call
         media = _MEDIA[0]
@@ -3722,18 +3804,13 @@ class Workstation:
         # Undo journal (Stage 7): the idle-typing autosave debounce runs BEFORE the
         # redraw gate below, so it fires even on a static (redraw-skipped) editor
         # frame. The router is called DIRECTLY here (#209 landing E, doc 3b: the
-        # frame loop never goes through a forward). Unlike `covers` above it is not
-        # bound to a local -- one call site, so a local would be one store more
-        # than the two attribute loads it saves nothing on.
-        self.history.idle_tick()
+        # frame loop never goes through a forward), once an Editor has built it.
+        router = self._history
+        if router is not None:
+            router.idle_tick()
         # The look's change, applied once a frame, and `custom`'s autosave
         # debounce (theming phase 6 step 5): one attribute read when idle.
         self.look.tick(dt)
-        # The browser console add-on's attempt a game or a failure put off
-        # (web_addon.AddonStep.due): two attribute reads while none is.
-        ad = self.addon
-        if ad is not None and ad.due is not None:
-            ad.poll()
         # A banner over the system canvas this frame (the unlock's, a notice):
         # its soft edges blend over what is under them, so an app that paints
         # a part of its page (Paint's stroke frame) paints it whole meanwhile.
@@ -3810,10 +3887,13 @@ class Workstation:
                     app.idle_step()
                     break
             else:
-                if self.cards_layer.view_owed:
-                    self.cards_layer.idle_step()
-                elif self.settings_layer.view_owed:
-                    self.settings_layer.idle_step()
+                cards = self._cards_layer
+                if cards is not None and cards.view_owed:
+                    cards.idle_step()
+                else:
+                    st = self._settings_layer
+                    if st is not None and st.view_owed:
+                        st.idle_step()
         except Exception as exc:  # noqa: BLE001 -- a picture never ends a session
             if not self._idle_warned:
                 self._idle_warned = True

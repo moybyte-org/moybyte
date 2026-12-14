@@ -50,16 +50,18 @@
 // the service through feed_icy(): its metadata interval, which the feed's
 // bytes are taken apart by as a board's connection's are, and its name.
 //
-// THE MEMORY is the MEDIA row of THE SHARES (native/moy_play/moy_play.h):
-// open() takes moy_media_share() from it and refuses with -ENOSPC where the
-// row is absent or full, before anything is allocated. The service's state,
+// THE MEMORY is a MEDIA row of the PSRAM ledger (native/moy_kernel/moy_mem.h),
+// held to THE SHARES' MEDIA cap (native/moy_play/moy_play.h): open() charges
+// it moy_media_share() and refuses with -ENOSPC where the cap is absent or
+// full, before anything is allocated. The service's state,
 // its buffers and its decoded ring are one PSRAM block, and the URL's client
 // buffers are kernel memory (moy_ota.h). The task's stack, which carries
 // minimp3's ~16.7 KB scratch through every frame's decode, and the decoder's
-// state are internal SRAM where the heap keeps MOY_MEDIA_SRAM_FLOOR free
-// beside them, else PSRAM: a decode that keeps them off the PSRAM cache and
-// bus slows the other core's frame less (#66). What internal SRAM holds goes back to the row, so the row
-// counts the run's PSRAM, and status() names the internal bytes (`sram`).
+// state are PSRAM on every board (owner, 2026-12-10, #81): internal SRAM is
+// the display's, the radio's and the cache-off path's, and a station's start
+// with them internal took a T-Deck to 8 KB free. A board whose decode cannot
+// keep up is the one to measure and overturn it for. The row counts the
+// run's PSRAM, and status()'s `sram` stays 0.
 // The run's end frees all of it and gives the row back; nothing is held
 // while no stream runs. An S3's VM stop counts what the row holds
 // (moy_play_stop.c: a game that fits only without the music is the verdict
@@ -126,7 +128,6 @@
 #define MOY_MEDIA_WIN_BYTES (16u * 1024u)   // the decoder's window
 #define MOY_MEDIA_WIN_MIN (8u * 1024u)      // a frame is decoded with this much ahead
 #define MOY_MEDIA_PCM_FRAMES 16384u         // decoded, in the output's rate and channels
-#define MOY_MEDIA_SRAM_FLOOR (16u * 1024u)  // internal SRAM open() leaves free beside the stack and state
 #define MOY_MEDIA_METER_FRAMES 256u         // the decode meter's window, frames
 #define MOY_MEDIA_CONN (20u * 1024u)        // a URL's client: its head and URL buffers
 #define MOY_MEDIA_ENTRIES 32
@@ -213,8 +214,8 @@ typedef struct {
     char artist[MOY_MEDIA_TEXT_MAX];
 } moy_media_probe_t;
 
-// The bytes the run holds of the MEDIA row, or with none running what open()
-// takes from it on this image (a stereo output's decoded ring is twice a mono
+// The bytes the run's MEDIA row is charged, or with none running what open()
+// charges on this image (a stereo output's decoded ring is twice a mono
 // one's).
 uint32_t moy_media_share(void);
 // Whether this image plays a stream: its output exists (a board's speaker, or

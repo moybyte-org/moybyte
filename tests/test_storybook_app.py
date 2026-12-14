@@ -448,6 +448,32 @@ def _tap_part(ws, app, part):
     _frames(ws, 2)
 
 
+def test_the_wheel_scrolls_the_slide_strip_while_the_slide_has_the_keys(tmp_path):
+    root = str(tmp_path / "carts")
+    _seed(root, (("big", "Big", 14),))
+    ws, app = _desk(tmp_path, seed=False)
+    app._open_story(app.stories[0], "deck")
+    app.ed.opened()
+    app.page = "slide"
+    app.cur = 1
+    _frames(ws, 3)
+    assert app.ed.on_slide, "a slide opens with the keys on it"
+    drv = host_app.ConsoleDriver(ws)
+    cx, cy, _cw, _ch = ws.wm.windows["storybook"].content_rect()
+    x, y, w, h = app._ui.box("thumbs")
+    drv.hover(cx + x + w // 2, cy + y + h // 3)
+    for _ in range(2):
+        ws.mark_dirty()
+        drv.frame(_DT)
+    top = app._ui.box("0/goto_slide")[1]
+    drv.wheel(0, 3)
+    for _ in range(20):
+        ws.mark_dirty()
+        drv.frame(_DT)
+    assert app._ui.box("0/goto_slide")[1] < top, "a notch down scrolled the strip"
+    assert app.ed.on_slide, "and left the keys where they were"
+
+
 def test_the_sorters_new_slide_card_opens_the_layouts(tmp_path):
     ws, app = _desk(tmp_path)
     app._open_story(app.stories[0], "deck")

@@ -21,7 +21,16 @@ extern const uint32_t moy_theme_moy64[64];
 #define TAB 8
 #define NONE 0xFFFFFFFFu
 
-enum { GROUND, ESC, CSI, SKIP };
+enum { GROUND, ESC, CSI, SKIP, G0 };
+
+// DEC special graphics (ESC ( 0), 0x5F-0x7E: the line drawing a full-screen
+// program borders its panes with
+static const uint16_t DEC_GRAPHICS[32] = {
+    0x00A0, 0x25C6, 0x2592, 0x2409, 0x240C, 0x240D, 0x240A, 0x00B0,
+    0x00B1, 0x2424, 0x240B, 0x2518, 0x2510, 0x250C, 0x2514, 0x253C,
+    0x23BA, 0x23BB, 0x2500, 0x23BC, 0x23BD, 0x251C, 0x2524, 0x2534,
+    0x252C, 0x2502, 0x2264, 0x2265, 0x03C0, 0x2260, 0x00A3, 0x00B7,
+};
 
 struct moy_term {
     moy_term_alloc_fn alloc;
@@ -39,6 +48,14 @@ struct moy_term {
     uint32_t attr;
     int sx, sy;
     uint32_t sattr;
+    int top, bot;                       // the scroll region's rows (DECSTBM)
+    uint32_t *alt;                      // the main screen's rows while the alternate is up
+    int alt_on, alt_cols, alt_rows, alt_used;
+    int lnm;                            // LF is a new line at column 0 (the default)
+    int irm;                            // insert mode: a character pushes the line right
+    int awm;                            // autowrap (the default)
+    int dec;                            // G0 is the line drawing
+    uint32_t last;                      // the last character put, which REP repeats
     uint8_t st, priv;
     int np;
     int par[PARAMS];
@@ -116,6 +133,9 @@ moy_term_t *moy_term_new(int cols, int rows, int lines, moy_term_alloc_fn alloc,
     t->shown = 1;
     t->attr = MOY_TERM_INK << MOY_TERM_FG_AT;
     t->sattr = t->attr;
+    t->bot = rows - 1;
+    t->lnm = 1;
+    t->awm = 1;
     t->low = 0;
     blank_all(t);
     return t;
@@ -123,6 +143,9 @@ moy_term_t *moy_term_new(int cols, int rows, int lines, moy_term_alloc_fn alloc,
 
 void moy_term_free(moy_term_t *t) {
     if (t != NULL) {
+        if (t->alt != NULL) {
+            t->free(t->ctx, t->alt);
+        }
         t->free(t->ctx, t->cell);
         t->free(t->ctx, t);
     }
@@ -139,6 +162,10 @@ uint32_t moy_term_gen(const moy_term_t *t) {
 
 // -- the cursor's moves -------------------------------------------------------
 
+static int clamp_k(int k, int n) {
+    return k < 1 ? 1 : k > n ? n : k;
+}
+
 static void scroll_up(moy_term_t *t) {
     if (t->n < t->cap) {
         t->n++;
@@ -150,29 +177,149 @@ static void scroll_up(moy_term_t *t) {
     changed(t, t->rows - 1);
 }
 
-static void index_down(moy_term_t *t) {
-    if (t->cy < t->rows - 1) {
-        t->cy++;
-    } else {
+// Rows top..bot moved up `k` in place, the bottom ones blank: a region's
+// scroll, a line deleted, any scroll on the alternate screen.
+static void rows_up(moy_term_t *t, int top, int bot, int k) {
+    k = clamp_k(k, bot - top + 1);
+    for (int y = top; y + k <= bot; y++) {
+        memcpy(line(t, y), line(t, y + k), (size_t)t->cols * sizeof(uint32_t));
+    }
+    for (int y = bot - k + 1; y <= bot; y++) {
+        fill(line(t, y), t->cols);
+    }
+    changed(t, top);
+}
+
+static void rows_down(moy_term_t *t, int top, int bot, int k) {
+    k = clamp_k(k, bot - top + 1);
+    for (int y = bot; y - k >= top; y--) {
+        memcpy(line(t, y), line(t, y - k), (size_t)t->cols * sizeof(uint32_t));
+    }
+    for (int y = top; y < top + k; y++) {
+        fill(line(t, y), t->cols);
+    }
+    changed(t, top);
+}
+
+// A line feed at the region's bottom: the screen's top line joins the
+// scrollback when the region is the whole main screen, else the region turns.
+static void feed(moy_term_t *t) {
+    if (t->top == 0 && t->bot == t->rows - 1 && !t->alt_on) {
         scroll_up(t);
+    } else {
+        rows_up(t, t->top, t->bot, 1);
+    }
+}
+
+static void index_down(moy_term_t *t) {
+    if (t->cy == t->bot) {
+        feed(t);
+    } else if (t->cy < t->rows - 1) {
+        t->cy++;
+    }
+    see_cursor(t);
+}
+
+static void index_up(moy_term_t *t) {
+    if (t->cy == t->top) {
+        rows_down(t, t->top, t->bot, 1);
+    } else if (t->cy > 0) {
+        t->cy--;
     }
     see_cursor(t);
 }
 
 static void put(moy_term_t *t, uint32_t cp) {
+    if (t->dec && cp >= 0x5F && cp <= 0x7E) {
+        cp = DEC_GRAPHICS[cp - 0x5F];
+    }
+    t->last = cp;
     if (t->wrap) {
         t->wrap = 0;
         t->cx = 0;
         index_down(t);
     }
-    line(t, t->cy)[t->cx] = cp | t->attr;
+    uint32_t *l = line(t, t->cy);
+    if (t->irm) {
+        memmove(l + t->cx + 1, l + t->cx, (size_t)(t->cols - t->cx - 1) * sizeof(uint32_t));
+    }
+    l[t->cx] = cp | t->attr;
     changed(t, t->cy);
     see_cursor(t);
-    if (t->cx == t->cols - 1) {
-        t->wrap = 1;
-    } else {
+    if (t->cx < t->cols - 1) {
         t->cx++;
+    } else if (t->awm) {
+        t->wrap = 1;
     }
+}
+
+// ICH and DCH: `k` blanks in at the cursor, the line pushed right, or `k`
+// cells out, the line pulled left; ECH: `k` cells blank in place.
+static void chars(moy_term_t *t, uint8_t final, int k) {
+    uint32_t *l = line(t, t->cy);
+    int x = t->cx, room = t->cols - x;
+    k = clamp_k(k, room);
+    if (final == '@') {
+        memmove(l + x + k, l + x, (size_t)(room - k) * sizeof(uint32_t));
+        fill(l + x, k);
+    } else if (final == 'P') {
+        memmove(l + x, l + x + k, (size_t)(room - k) * sizeof(uint32_t));
+        fill(l + t->cols - k, k);
+    } else {
+        fill(l + x, k);
+    }
+    t->wrap = 0;
+    changed(t, t->cy);
+}
+
+// ?1049 (and ?1047, ?47): the alternate screen, the main one's rows and
+// cursor kept until it goes. A grid that cannot keep them clears on the way
+// back instead.
+static void alternate(moy_term_t *t, int on) {
+    if (on == t->alt_on) {
+        return;
+    }
+    size_t n = (size_t)t->rows * (size_t)t->cols;
+    if (on) {
+        t->sx = t->cx;
+        t->sy = t->cy;
+        t->sattr = t->attr;
+        if (t->alt == NULL) {
+            t->alt = t->alloc(t->ctx, n * sizeof(uint32_t));
+        }
+        for (int y = 0; t->alt != NULL && y < t->rows; y++) {
+            memcpy(t->alt + (size_t)y * (size_t)t->cols, line(t, y),
+                   (size_t)t->cols * sizeof(uint32_t));
+        }
+        t->alt_cols = t->cols;
+        t->alt_rows = t->rows;
+        t->alt_used = t->used;
+        t->alt_on = 1;
+    }
+    for (int y = 0; y < t->rows; y++) {
+        fill(line(t, y), t->cols);
+        if (!on && t->alt != NULL && y < t->alt_rows) {
+            int m = t->cols < t->alt_cols ? t->cols : t->alt_cols;
+            memcpy(line(t, y), t->alt + (size_t)y * (size_t)t->alt_cols, (size_t)m * sizeof(uint32_t));
+        }
+        changed(t, y);
+    }
+    if (!on) {
+        t->alt_on = 0;
+        t->used = clamp(t->alt_used, 1, t->rows);
+        t->cx = clamp(t->sx, 0, t->cols - 1);
+        t->cy = clamp(t->sy, 0, t->rows - 1);
+        t->attr = t->sattr;
+        if (t->alt != NULL) {
+            t->free(t->ctx, t->alt);
+            t->alt = NULL;
+        }
+    } else {
+        t->used = t->rows;
+    }
+    t->top = 0;
+    t->bot = t->rows - 1;
+    t->wrap = 0;
 }
 
 static void erase(moy_term_t *t, int y, int x0, int x1) {
@@ -183,6 +330,11 @@ static void erase(moy_term_t *t, int y, int x0, int x1) {
 }
 
 static void reset(moy_term_t *t) {
+    alternate(t, 0);
+    t->top = 0;
+    t->bot = t->rows - 1;
+    t->irm = t->dec = 0;
+    t->awm = 1;
     for (int y = 0; y < t->rows; y++) {
         erase(t, y, 0, t->cols);
     }
@@ -227,13 +379,29 @@ int moy_term_nearest(uint32_t rgb) {
     return best;
 }
 
+// xterm's 256 colours past the sixteen: the 6x6x6 cube, then 24 greys.
+static uint32_t xterm_rgb(int n) {
+    if (n >= 232) {
+        uint32_t g = (uint32_t)(8 + 10 * (n - 232));
+        return g << 16 | g << 8 | g;
+    }
+    n -= 16;
+    int r = n / 36, g = n / 6 % 6, b = n % 6;
+    return (uint32_t)(r ? 55 + 40 * r : 0) << 16 | (uint32_t)(g ? 55 + 40 * g : 0) << 8
+           | (uint32_t)(b ? 55 + 40 * b : 0);
+}
+
 // SGR 38/48's colour at par[i] (`2;R;G;B` or `5;N`): a base colour's index,
-// or -1 for one it names none of; *used the parameters it took.
-static int sgr_colour(const moy_term_t *t, int i, int np, int *used) {
+// or -1 for one it names none of; *used the parameters it took, *ansi 1 for
+// `5;N` under sixteen, an ANSI colour an ink keeps as the theme's.
+static int sgr_colour(const moy_term_t *t, int i, int np, int *used, int *ansi) {
     int mode = i < np ? t->par[i] : -1;
+    *ansi = 0;
     if (mode == 5) {
         *used = 2;
-        return i + 1 < np && t->par[i + 1] < 16 ? t->par[i + 1] : -1;
+        int n = i + 1 < np ? t->par[i + 1] : -1;
+        *ansi = n >= 0 && n < 16;
+        return *ansi ? n : n >= 16 && n < 256 ? moy_term_nearest(xterm_rgb(n)) : -1;
     }
     if (mode == 2) {
         *used = 4;
@@ -275,12 +443,13 @@ static void sgr(moy_term_t *t) {
         } else if (v == 49) {
             bg = 0;
         } else if (v == 38 || v == 48) {
-            int used, c = sgr_colour(t, i + 1, np, &used);
+            int used, ansi, c = sgr_colour(t, i + 1, np, &used, &ansi);
             if (c >= 0 && v == 48) {
                 bg = (uint32_t)c + 1u;
             } else if (c >= 0) {
-                // 38;5;N keeps N an ANSI ink (the theme's); an RGB is the colour
-                fg = t->par[i + 1] == 5 ? (uint32_t)c : MOY_TERM_PAL + (uint32_t)c;
+                // 38;5;N under sixteen keeps N an ANSI ink (the theme's); the
+                // rest are the nearest base colour exactly
+                fg = ansi ? (uint32_t)c : MOY_TERM_PAL + (uint32_t)c;
             }
             i += used;
         }
@@ -294,11 +463,27 @@ static int arg(const moy_term_t *t, int i, int dflt) {
 
 static void csi(moy_term_t *t, uint8_t final) {
     int last = t->rows - 1;
-    if (t->priv) {
-        if (t->par[0] == 25 && (final == 'h' || final == 'l')) {
-            t->shown = final == 'h';
-            t->gen++;
+    if (final == 'h' || final == 'l') {
+        int on = final == 'h';
+        for (int i = 0; i < (t->np ? t->np : 1); i++) {
+            int m = t->par[i];
+            if (t->priv && m == 25) {
+                t->shown = on;
+            } else if (t->priv && m == 7) {
+                t->awm = on;
+                t->wrap = 0;
+            } else if (t->priv && (m == 1049 || m == 1047 || m == 47)) {
+                alternate(t, on);
+            } else if (!t->priv && m == 4) {
+                t->irm = on;
+            } else if (!t->priv && m == 20) {
+                t->lnm = on;
+            }
         }
+        see_cursor(t);
+        return;
+    }
+    if (t->priv) {
         return;
     }
     switch (final) {
@@ -306,9 +491,11 @@ static void csi(moy_term_t *t, uint8_t final) {
             t->cy = clamp(t->cy - arg(t, 0, 1), 0, last);
             break;
         case 'B':
+        case 'e':
             t->cy = clamp(t->cy + arg(t, 0, 1), 0, last);
             break;
         case 'C':
+        case 'a':
             t->cx = clamp(t->cx + arg(t, 0, 1), 0, t->cols - 1);
             break;
         case 'D':
@@ -323,8 +510,52 @@ static void csi(moy_term_t *t, uint8_t final) {
             t->cx = 0;
             break;
         case 'G':
+        case '`':
             t->cx = clamp(arg(t, 0, 1) - 1, 0, t->cols - 1);
             break;
+        case 'I':
+            t->cx = clamp((t->cx / TAB + arg(t, 0, 1)) * TAB, 0, t->cols - 1);
+            break;
+        case 'Z':
+            t->cx = clamp(((t->cx + TAB - 1) / TAB - arg(t, 0, 1)) * TAB, 0, t->cols - 1);
+            break;
+        case 'r': {
+            int top = arg(t, 0, 1) - 1, bot = arg(t, 1, t->rows) - 1;
+            if (top < bot && bot <= last) {
+                t->top = top;
+                t->bot = bot;
+                t->cx = t->cy = 0;
+            }
+            break;
+        }
+        case 'L':
+        case 'M':
+            if (t->cy >= t->top && t->cy <= t->bot) {
+                if (final == 'L') {
+                    rows_down(t, t->cy, t->bot, arg(t, 0, 1));
+                } else {
+                    rows_up(t, t->cy, t->bot, arg(t, 0, 1));
+                }
+                t->cx = 0;
+            }
+            break;
+        case 'S':
+            rows_up(t, t->top, t->bot, arg(t, 0, 1));
+            return;
+        case 'T':
+            rows_down(t, t->top, t->bot, arg(t, 0, 1));
+            return;
+        case '@':
+        case 'P':
+        case 'X':
+            chars(t, final, arg(t, 0, 1));
+            return;
+        case 'b':
+            // REP: the last character again, at most a screen's worth
+            for (int k = clamp_k(arg(t, 0, 1), t->rows * t->cols); t->last != 0 && k > 0; k--) {
+                put(t, t->last);
+            }
+            return;
         case 'd':
             t->cy = clamp(arg(t, 0, 1) - 1, 0, last);
             break;
@@ -348,7 +579,7 @@ static void csi(moy_term_t *t, uint8_t final) {
                 erase(t, t->cy, t->cx, t->cols);
             } else if (m == 1) {
                 erase(t, t->cy, 0, t->cx + 1);
-            } else {
+            } else if (!t->alt_on) {        // the alternate screen is all shown
                 t->used = 0;
             }
             break;
@@ -405,10 +636,11 @@ static void esc(moy_term_t *t, uint8_t c) {
             index_down(t);
             break;
         case 'M':
-            if (t->cy > 0) {
-                t->cy--;
-            }
+            index_up(t);
             break;
+        case '(':
+            t->st = G0;
+            return;
         case 'c':
             reset(t);
             drop_scrollback(t);
@@ -428,7 +660,9 @@ static void control(moy_term_t *t, uint8_t c) {
         case '\n':
         case 0x0B:
         case 0x0C:
-            t->cx = 0;
+            if (t->lnm) {
+                t->cx = 0;
+            }
             t->wrap = 0;
             index_down(t);
             break;
@@ -491,6 +725,11 @@ static void byte(moy_term_t *t, uint8_t c) {
         return;
     }
     if (t->st == SKIP) {
+        t->st = GROUND;
+        return;
+    }
+    if (t->st == G0) {
+        t->dec = c == '0';
         t->st = GROUND;
         return;
     }
@@ -569,6 +808,11 @@ int moy_term_resize(moy_term_t *t, int cols, int rows) {
     t->wrap = 0;
     t->sx = clamp(t->sx, 0, cols - 1);
     t->sy = clamp(t->sy, 0, rows - 1);
+    t->top = 0;
+    t->bot = rows - 1;
+    if (t->alt_on) {
+        t->used = rows;             // the alternate screen is all shown
+    }
     t->low = t->base;
     t->gen++;
     return 0;

@@ -69,6 +69,7 @@ from ticks import _ticks_ms, _ticks_diff, _dots
 # The recovery floor's `update` word names the same sites
 # (native/moy_kernel/moy_recovery_floor.c, K_INSTALL).
 SITE = "https://os.moybyte.com/"
+ADDON_MS = 40                   # the add-on's install a painted frame, while the screen waits on it
 _VARIANTS = {"stable": "stable", "unstable": "beta"}
 
 
@@ -111,6 +112,9 @@ class UpdateUI:
         self._upd_bin = None          # update screen: (path, size) of the found/downloaded image
         self._upd_at = 0              # update screen: timestamp the install finished
         self._online_manifest = None  # the fetched update manifest dict
+        self._addon = None            # the browser console add-on's fetch while it runs
+        self._open = False            # the screen is open: a way out of it lets go (`close`)
+        self._live = False            # the screen holds the radio for a check or a download
         # The version the last online check offered ("0.9"), which About's
         # Updates row says is ready; None after one found nothing newer.
         self.offered = None
@@ -131,6 +135,7 @@ class UpdateUI:
         self.ws.wm.goto("update")     # Stage 6e: push the update screen onto the back-stack
         self.ws.mark_dirty()
         self._page().open()
+        self._open = True
         self._upd_bin = None
         self._upd_msg = ""
         u = self.ws.updater
@@ -157,6 +162,7 @@ class UpdateUI:
         self.ws.wm.goto("update")     # Stage 6e: push the update screen onto the back-stack
         self.ws.mark_dirty()
         self._page().open()
+        self._open = True
         self._upd_bin = None
         self._upd_msg = ""
         self._online_manifest = None
@@ -166,8 +172,8 @@ class UpdateUI:
             return
         if self._boot_verdict_phase():
             return
-        self._addon_yields()
-        self.ws.spine.wifi_hold("update")            # the radio lease: _exit_update lets go
+        self.ws.spine.wifi_hold("update")            # the radio lease: every way out lets go
+        self._live = True
         self._check_armed = False              # gate: draw CHECKING... before the blocking fetch
         self._upd_phase = "checking"
 
@@ -179,23 +185,17 @@ class UpdateUI:
         self.ws.wm.goto("update")
         self.ws.mark_dirty()
         self._page().open()
+        self._open = True
         self._upd_bin = None
         self._upd_msg = ""
         if getattr(self.ws, "c6_updater", None) is None:
             self._upd_phase = "error"
             self._upd_msg = "no c6 updater"
             return
-        self._addon_yields()
         self.ws.spine.wifi_hold("update")            # the same lease: the manifest rides the link
+        self._live = True
         self._check_armed = False              # CHECKING... paints first
         self._upd_phase = "c6_checking"
-
-    def _addon_yields(self):
-        """The browser console add-on's step (runtime/carts/web_addon.py) gives
-        the kernel's updater and the "update" hold to this screen."""
-        addon = getattr(self.ws, "addon", None)
-        if addon is not None:
-            addon.stop(release=False)
 
     def _boot_verdict_phase(self):
         """If the last install left a verdict, show THAT before anything else.
@@ -215,26 +215,70 @@ class UpdateUI:
         return True
 
     def _start_download(self):
-        """Open the socket and the inactive slot, and switch to the streaming
-        download phase. Into the slot on every board: no filesystem space, and
-        one write of each byte (the Guition S3's internal VFS cannot hold its
-        own image)."""
+        """The download phase: first the browser console add-on the new image
+        names, installed beside this image's from the release's index
+        (runtime/carts/web_addon.py's `fetch`, the room for it and the image
+        checked together), then the image (`_begin_image`). An add-on that
+        fails fails the update."""
         u = self.ws.updater
         if u is None or not self._online_manifest:
             return
         self.ws.mark_dirty()
+        self._upd_phase = "downloading"
+        addon = getattr(self.ws, "addon", None)
+        m = self._online_manifest
+        if addon is not None and addon.fetch(m, u.store_bytes(m)):
+            self._addon = addon
+            return
+        if addon is not None and addon.error:
+            self._addon_failed(addon)
+            return
+        self._begin_image()
+
+    def _begin_image(self):
+        """Open the socket and the inactive slot for the image. Into the slot
+        on every board: no filesystem space, and one write of each byte (the
+        Guition S3's internal VFS cannot hold its own image)."""
         try:
-            u.begin_download(self._online_manifest)
-            self._upd_phase = "downloading"
+            self.ws.updater.begin_download(self._online_manifest)
         except Exception as exc:               # noqa: BLE001 -- shown to the kid
             self._upd_phase = "error"
             self._upd_msg = self._err_text(exc)[:30]
+
+    def _addon_failed(self, addon):
+        self._upd_phase = "error"
+        self._upd_msg = "browser console: %s" % addon.error
 
     def _exit_update(self):
         """Leave the update screen back to Settings, dropping any in-progress install
         or download (the inactive slot may be half-written, but it was never set
         bootable; the socket and any partial file are closed)."""
-        u = self.ws.updater
+        self._let_go()
+        self._open = False
+        if self._pg is not None:
+            self._pg.close()
+        self.ws.wm.goto("settings")   # Stage 6e: pop the update screen, back to Settings
+        self.ws.mark_dirty()
+
+    def close(self):
+        """The screen left by a route of the shell's (going home: the bar's
+        Moy, `Workstation.leave_every_surface`): what it started is dropped
+        and the radio let go, as `_exit_update` does. Past the point of no
+        return ("done": the reboot's own call) nothing is touched."""
+        if not self._open or self._upd_phase == "done":
+            return
+        self._let_go()
+        self._open = False
+        if self._pg is not None:
+            self._pg.close()
+
+    def _let_go(self, cancel=True):
+        """Stop what the screen started -- the browser console add-on's fetch
+        and, with `cancel`, the updater's install or download and the C6's --
+        and let the radio ("update") go: every way out of the screen, and
+        (without `cancel`: what a remote updater says stays on its screen) a
+        phase that waits on the person with nothing in flight (`_RESTS`)."""
+        u = self.ws.updater if cancel else None
         if u is not None:
             try:
                 u.cancel()
@@ -244,20 +288,17 @@ class UpdateUI:
                 u.download_cancel()
             except Exception:
                 pass
-        cu = getattr(self.ws, "c6_updater", None)
+        cu = getattr(self.ws, "c6_updater", None) if cancel else None
         if cu is not None:
             try:
                 cu.cancel()
             except Exception:
                 pass
-        self.ws.spine.wifi_release("update")        # the screen was the radio's reason
-        addon = getattr(self.ws, "addon", None)
+        addon, self._addon = self._addon, None
         if addon is not None:
-            addon.start(retry=True)                 # it yielded to this screen
-        if self._pg is not None:
-            self._pg.close()
-        self.ws.wm.goto("settings")   # Stage 6e: pop the update screen, back to Settings
-        self.ws.mark_dirty()
+            addon.stop()                            # the shelf as it was
+        self._live = False
+        self.ws.spine.wifi_release("update")        # the screen was the radio's reason
 
     def _in_slot(self):
         """True when the image is already in the inactive slot (streamed there and
@@ -391,7 +432,19 @@ class UpdateUI:
 
     def _pump_update(self, dt):
         """Advance the install one chunk (called each painted frame on the update
-        screen). Drives begin->step*N->finish->reset through the updater backend."""
+        screen). Drives begin->step*N->finish->reset through the updater backend.
+        A phase that waits on the person with nothing in flight (`_RESTS`:
+        a failure, nothing to install) holds no radio, however the screen is
+        left after it."""
+        self._rest()
+        self._pump(dt)
+        self._rest()
+
+    def _rest(self):
+        if self._live and self._upd_phase in _RESTS:
+            self._let_go(cancel=False)
+
+    def _pump(self, dt):
         u = self.ws.updater
         ph = self._upd_phase
         if ph and ph.startswith("c6_"):
@@ -455,6 +508,16 @@ class UpdateUI:
             if u is None:
                 self._upd_phase = "error"
                 self._upd_msg = "no updater"
+                return
+            addon = self._addon
+            if addon is not None:
+                if addon.tick(ADDON_MS):
+                    return
+                self._addon = None
+                if addon.error:
+                    self._addon_failed(addon)
+                else:
+                    self._begin_image()
                 return
             more = u.download_step()           # one chunk: socket -> slot (+ running sha256)
             if u.error:
@@ -611,9 +674,14 @@ class UpdateUI:
             say(STORE_WORDS[fresh])
             go, leave = self._install_word("Close"), "Back"
         elif phase == "downloading":
-            done = u.dl_done if u is not None else 0
-            total = u.dl_total if (u is not None and u.dl_total) else 0
-            say("DOWNLOADING...")
+            got = self._addon.progress if self._addon is not None else None
+            if self._addon is not None:
+                done, total = got or (0, 0)
+                say("BROWSER CONSOLE...")
+            else:
+                done = u.dl_done if u is not None else 0
+                total = u.dl_total if (u is not None and u.dl_total) else 0
+                say("DOWNLOADING...")
             say(BAR)
             say((done / total) if total else 0.0)
             if total:
@@ -623,7 +691,12 @@ class UpdateUI:
             leave = "Cancel"
         elif phase == "confirm" and self._upd_bin:
             path, size = self._upd_bin
-            if self._in_slot():
+            installer = path == INSTALLER_STAGED
+            if installer:
+                fetch = getattr(u, "_fetch", None) is not None
+                head = "READY TO INSTALL:" if fetch else "ON THE CARD:"
+                name = str((self._online_manifest or {}).get("label") or "firmware")
+            elif self._in_slot():
                 head = "DOWNLOADED:"
                 name = str((self._online_manifest or {}).get("label") or "firmware")
             else:
@@ -632,7 +705,8 @@ class UpdateUI:
             say(name[:24])
             say("%d KB" % (size // 1024))
             say("running: %s" % slot)
-            go, leave = "Install", "Cancel"
+            # One slot (moy_ota.INSTALLER_STAGED): the installer writes it.
+            go, leave = ("Restart to install" if installer else "Install"), "Cancel"
         elif phase == "install":
             done = u.done if u is not None else 0
             total = u.total if (u is not None and u.total) else 1
@@ -766,6 +840,7 @@ BAR = None                      # in a screen's lines: the progress bar, its fra
 CABLE = ()                      # a screen's first line: the cable body's label, words, address, store
 MISHAP = ("mishap",)            # a screen's first line: what happened, what it means, the cause exact
 INSTALL_PAGE = "Install page"   # A's verb where a browser opens the install page
+INSTALLER_STAGED = "<installer>"  # moy_ota.INSTALLER_STAGED (this screen also runs in a browser)
 
 
 s = ui.state(cap="", head=ui.model(key="n", n="", text=""), bar=False, frac=0,
@@ -774,6 +849,9 @@ s = ui.state(cap="", head=ui.model(key="n", n="", text=""), bar=False, frac=0,
              c_label="", c_words="", c_page="", c_store="", m_title="", m_line="", m_cause="")
 
 
+# The phases that wait on the person with nothing in flight: reaching one lets
+# the radio go (`UpdateUI._rest`).
+_RESTS = ("error", "uptodate", "nopublish", "cable", "c6_uptodate")
 # B leaves these; A leaves the last eight too (but where it opens the install page)
 _LEAVE_ANY = ("error", "uptodate", "updated", "rolledback", "nopublish", "handed", "c6_uptodate",
               "cable")

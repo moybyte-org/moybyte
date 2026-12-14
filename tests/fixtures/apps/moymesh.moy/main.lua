@@ -470,13 +470,18 @@ function _reload()
   shape_channel()
 end
 
--- Thread `key` read: its unread count goes.
+-- Thread `key` read: its unread count goes. The prefs' `seen` keeps when
+-- each thread was last read, and only for the threads there are: one the log
+-- no longer holds has nothing unread, and its mark would outlive it.
 local function mark_seen()
   local t = threads[key]
   if t and t.unread > 0 then
     local seen = prefs.get("seen")
     seen = type(seen) == "table" and seen or {}
     seen[key] = t.last
+    for k in pairs(seen) do
+      if threads[k] == nil then seen[k] = nil end
+    end
     prefs.set("seen", seen)
     t.unread = 0
     shape_home()
@@ -501,6 +506,12 @@ local function open_thread(k)
   key = k
   _reload()                     -- a direct thread with nothing in it yet is a row while it is `key`
   ui.push("thread", k)
+end
+
+-- The service's notification opened (the console calls it as the window
+-- comes forward): its action is the thread's key, shown by the hook below.
+function moy_action(_, k)
+  if k ~= "default" then ui.post("notified", k) end
 end
 
 local function retune(st)
@@ -531,6 +542,7 @@ ui.hook("thread_shown", function()
   mark_seen()
 end)
 ui.hook("news", news)
+ui.hook("notified", function(k) open_thread(k) end, { takes = "arg" })
 ui.hook("tick", function() _reload() end)
 
 -- -- the home and the nodes -----------------------------------------------------
@@ -727,11 +739,7 @@ ui.action("remove_it", "Remove", function()
   ui.pop()
 end)
 ui.action("remove_old", "Remove", function()
-  local l = prefs.get("log") or {}
-  for i = #l, 1, -1 do
-    if l[i].old == old then table.remove(l, i) end
-  end
-  prefs.set("log", l)
+  moybyte.send(ME, "act", "drop_old", old)
   s.removing = false
   key = "ch0"
   _reload()
@@ -845,7 +853,7 @@ ui.action("details_link", "Details", function() s.more = not s.more end)
 -- -- the pages ---------------------------------------------------------------------------
 
 ui.page("home", function()
-  ui.scroll("home", { snap = true }, function()
+  ui.scroll("home", function()
     ui.group("", { look = "card" }, function()
       ui.rows("convs", function()
         ui.link("open", { label = "{.name}", value = "{.age}", sub = "{.sub}", icon = "{.icon}", count = "{.count}",
@@ -872,7 +880,7 @@ ui.page("thread", function()
       ui.link("chan", { label = "{t.label}", value = "", tag = "{t.tag}", focus = true })
     end,
   })
-  ui.scroll("thread", { follow = true, snap = true }, function()
+  ui.scroll("thread", { follow = true }, function()
     ui.label("{t.first}", { icon = "{t.first_icon}",
                             shown = "first_line" })
     ui.rows("msgs", { by = "kind" }, {
@@ -931,7 +939,7 @@ ui.page("thread", function()
 end, { title = "", arg = "conv", shown = "thread_shown" })
 
 ui.page("message", function()
-  ui.scroll("message", { snap = true }, function()
+  ui.scroll("message", function()
     ui.bubble("{msg.text}", { max = 1, lines = 0, head = "{msg.head}", signal = "{msg.bars}" })
     ui.switch("pick.dir", {
       ["in"] = function()
@@ -954,7 +962,7 @@ end, { title = "Message", arg = "msg" })
 ui.page("nodes", function()
   ui.empty("No nodes heard yet", { icon = "radio", lines = { "A node shows here once its radio is heard." },
                                    shown = "!heard_nodes" })
-  ui.scroll("node_list", { snap = true }, function()
+  ui.scroll("node_list", function()
     ui.group("Heard \u{b7} {heard}", { shown = "heard_nodes" }, function()
       ui.rows("heard_nodes", function()
         ui.link("message_node", { label = "{.label}", value = "{.age}", signal = "{.bars}", focus = true })
@@ -964,7 +972,7 @@ ui.page("nodes", function()
 end, { title = "Nodes" })
 
 ui.page("radio", function()
-  ui.scroll("radio", { snap = true }, function()
+  ui.scroll("radio", function()
     ui.group("This node", function()
       ui.field("long", { label = "Name", max = 39, hint = "{console}", commit = true, on = "save_long" })
       ui.field("short", { label = "Short name", max = 4, hint = "{auto}", commit = true, on = "save_short" })
@@ -982,7 +990,7 @@ ui.page("radio", function()
 end, { title = "Radio" })
 
 ui.page("region", function()
-  ui.scroll("regions", { snap = true }, function()
+  ui.scroll("regions", function()
     ui.group("Region", function()
       ui.rows("regions", { current = "region", check = true }, function()
         ui.link("pick_region", { label = "{.i}", value = "{.place}", focus = ".on" })
@@ -992,7 +1000,7 @@ ui.page("region", function()
 end, { title = "Region" })
 
 ui.page("preset", function()
-  ui.scroll("presets", { snap = true }, function()
+  ui.scroll("presets", function()
     ui.note({ icon = "warn", lines = { "Every radio on a mesh uses one preset.",
                                        "On another one you hear none of them." } })
     ui.group("Preset", function()
@@ -1009,7 +1017,7 @@ ui.page("preset", function()
 end, { title = "Preset" })
 
 ui.page("channel", function()
-  ui.scroll("channel", { snap = true }, function()
+  ui.scroll("channel", function()
     ui.group("Channel", function()
       ui.field("ch_name", { label = "Name", max = CHANNEL_NAME_MAX, hint = "{ch.hint}", commit = true,
                             on = "save_name" })
@@ -1052,7 +1060,7 @@ ui.page("replaced", function()
 end, { title = "{ch.title}" })
 
 ui.page("add", function()
-  ui.scroll("add", { snap = true }, function()
+  ui.scroll("add", function()
     ui.group("From a link", function()
       ui.field("url", { label = "", max = LINK_MAX, hint = "meshtastic.org/e/#\u{2026}", on = "read_url" })
     end)
@@ -1073,7 +1081,7 @@ ui.page("add", function()
 end, { title = "Add channel" })
 
 ui.page("link", function()
-  ui.scroll("link", { snap = true }, function()
+  ui.scroll("link", function()
     ui.group("", { look = "card" }, function()
       ui.rows("lk_chans", function() ui.info("Channel", { value = "{.line}" }) end)
       ui.info("Preset", { value = "{lk.preset}" })

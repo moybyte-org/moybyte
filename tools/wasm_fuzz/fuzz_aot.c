@@ -63,7 +63,9 @@ static int check_key(wasm_module_t module)
         return 0;
     const uint8_t *got = key + magic + wasm_line;
     size_t got_len = len - magic - wasm_line;
-    return got_len == sizeof(KEY_TAIL) - 1 && memcmp(got, KEY_TAIL, got_len) == 0;
+    const size_t want = sizeof(KEY_TAIL) - 1;      /* its last line, xip, either value */
+    return got_len == want && memcmp(got, KEY_TAIL, want - 2) == 0
+           && (got[want - 2] == '0' || got[want - 2] == '1') && got[want - 1] == '\n';
 }
 
 static int up, consent = 1;

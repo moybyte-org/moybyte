@@ -49,6 +49,7 @@ for _k in range(FACTS):
 _decl["cards"] = ui.model("id", id="", name="", sub="", pic=ui.IMAGE)    # the band's cards
 _decl["sel"] = ui.row_of("cards")        # ...the one it rests on
 _decl["tone"] = ""       # ...and its caption's ink ("" the theme's)
+_decl["menu_on"] = False  # ...and whether a card has a menu (`Launcher.on_menu`)
 _decl["side"] = 64       # ...its cards' side (the desk shelf's, in glass pixels)
 _decl["caption"] = ""    # ...and the desk shelf's caption
 _decl["empty"] = ""      # what a tab with no card says (`Launcher.band_put`), "" none
@@ -87,12 +88,19 @@ def _hero():
     uitree_app.env().hero_press()
 
 
+def _menu():
+    uitree_app.env().band_menu()
+
+
 ui.hook("put", put)
 ui.hook("band_put", band_put)
 ui.hook("band_set", band_set)
 ui.action("press", "Choose", _press, takes="arg")
 ui.action("open", "Open", _open, takes="row")
 ui.action("play", "Open", _hero)
+# the selected card's menu: the menu button a focused card draws where a pad reaches the
+# menu only by a chord (the engine's twin, Select+A's); its keys are the home's own
+ui.action("menu", "Menu", _menu, keys=("role:menu",), when="menu_on", off="hide")
 
 
 def _empty():
@@ -121,7 +129,7 @@ def icons():
             ui.card("open", label="{.name}", sub="{.sub}", image=".pic")
 
 
-KIDS_COLS = 3        # the kids desk's tiles: its three apps (console_home.KIDS_APPS)
+KIDS_COLS = 4        # the kids desk's tiles across: its four apps (console_home.KIDS_APPS)
 
 
 def tiles():

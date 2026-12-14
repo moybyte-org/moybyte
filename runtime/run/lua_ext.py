@@ -37,6 +37,11 @@ Canonical here in runtime/ like every other shared console module; the boards
 and the web runner stage it by name. Pure source and closures: it imports
 nothing at load (the UI tree layer's frozen chunks only when a cart declares
 it), so it costs a frozen module and no runtime dependency.
+
+Resident at the idle desk (#112): the Lua runtime the boot makes
+(moycore_glue), the compiled runner (elf_run) and the Player bind its frame
+seam at their import. The one large thing it makes, the joined prelude, is
+made at each run's start (`prelude_handles`).
 """
 
 # SPEC.md 4: the cart's scripts as the (src, chunkname) pairs both Lua tiers
@@ -100,6 +105,41 @@ def uitree_chunks(cart, pre):
 
 
 _LAYOUT_DEFS = ("function _layout(", "_layout = function", "_layout=function")
+# The same, each as it starts a line of a script read as bytes (`_file_defines`).
+_LAYOUT_LINES = (b"\nfunction _layout(", b"\n_layout = function", b"\n_layout=function")
+_LAYOUT_KEEP = max(len(d) for d in _LAYOUT_LINES) - 1
+_LAYOUT_PIECE = 256
+
+
+def _file_defines(path):
+    """Whether the script at `path` defines `_layout` at the start of a
+    line, read a piece at a time into one buffer no larger than the file
+    -- a script a lean load left in its folder (moy_carts.load), whose
+    text the run reads as it parses and no launch holds. Each piece keeps
+    the last bytes of the one before, so a definition across two reads is
+    found. False where the file does not read."""
+    keep = _LAYOUT_KEEP
+    try:
+        with open(path, "rb") as f:
+            size = f.seek(0, 2)
+            f.seek(0)
+            buf = bytearray(keep + min(size, _LAYOUT_PIECE))
+            into = memoryview(buf)[keep:]
+            buf[keep - 1] = 10      # the file's start is a line's
+            at = keep - 1
+            while True:
+                k = f.readinto(into)
+                if not k:
+                    return False
+                end = keep + k
+                for d in _LAYOUT_LINES:
+                    if buf.find(d, at, end) >= 0:
+                        return True
+                for i in range(keep):   # the piece's tail, ahead of the next
+                    buf[i] = buf[end - keep + i]
+                at = 0
+    except OSError:
+        return False
 
 
 def wants_layout(cart):
@@ -110,13 +150,19 @@ def wants_layout(cart):
     canvas is chosen before the VM opens; the run then calls `_layout` only
     where the global is a function, as it finds `_init` (moycore's
     `load`). The UI tree layer defines one, so a cart that declares it is
-    responsive."""
+    responsive. A script the load left in its folder (its text None) is
+    probed there, never read whole (`_file_defines`)."""
     if UITREE_EXT in (cart.get("extensions") or ()):
         return True
-    texts = [t for _n, t in cart.get("src_before") or ()]
-    texts.append(cart.get("src") or "")
-    texts += [t for _n, t in cart.get("src_after") or ()]
-    for text in texts:
+    main = cart.get("main") or "main.lua"
+    texts = list(cart.get("src_before") or ())
+    texts.append((main, cart.get("src")))
+    texts += cart.get("src_after") or ()
+    for name, text in texts:
+        if text is None and cart.get("path"):
+            if _file_defines(cart["path"] + "/" + name):
+                return True
+            continue
         if not isinstance(text, str):
             continue
         for d in _LAYOUT_DEFS:
@@ -423,9 +469,9 @@ LIBMOY_VERBS = frozenset((
 # make_layer/draw_layer/image/Image are object-valued, and objects do not cross
 # any of these bindings -- moy_lua passed scalars, moycore passes scalars and
 # tuples, the host's ctypes binding passes ints, strings and tuples of ints.
-# They ride install_handles + PRELUDE_HANDLES below instead, which is also why
-# a moybyte layer can take an Image (`lay:spr(image("bg"), ...)`) where libmoy's
-# sheet-tile pair cannot.
+# They ride install_handles + prelude_handles() below instead, and an image's
+# table reaches spr/sspr (`spr(image("bg"), x, y)`) through moycore_lua.c's C
+# wrappers of libmoy's pair.
 #
 # The placement verbs (#214) are the prelude's Lua over the run's C
 # (moycore_scene.h): scene()/load_scene()/actors() answer a LIST of row
@@ -490,20 +536,6 @@ def layer_restore_end(canvas, run):
         canvas._lrs_run = None
 
 
-# What a Lua cart's layer answers: every drawing verb, and the draw STATE that
-# scopes it -- libmoy's own LAYER_VERBS (native/moycore/libmoy/moy_lua.c), the
-# set moy-spec's players give a layer, and tests/test_lua_layers.py holds the
-# two lists equal. Each method is the SCREEN's verb, libmoy's C, run against
-# the layer's canvas (native/moycore/moycore_layers.h), so a layer's camera,
-# clip and palettes are its own and nothing per call crosses into Python.
-# `spr` also places a paint image, which is the console's object and the one
-# layer draw that goes through Python.
-LAYER_VERBS = (
-    "cls", "pix", "line", "rect", "rectb", "circ", "circb", "oval", "ovalb",
-    "print", "camera", "clip", "pal", "palt", "fillp", "spr", "map",
-    "tri", "trib", "sspr", "tline",
-)
-
 # The prelude in two chunks, because moycore takes only one of them.
 #
 # Under moy_lua every verb is a registered Python trampoline, so both
@@ -511,33 +543,31 @@ LAYER_VERBS = (
 # rnd/flr are among them -- shadowing a lua_CFunction with a Lua one there
 # would be a pessimisation AND a semantic change (libmoy's rnd draws from the
 # console's rng, which is the thing the spec pins). So PRELUDE_FASTMATH is
-# moy_lua's alone; PRELUDE_HANDLES is shared, and shared as SOURCE rather than
-# as a second copy, so a fix to the layer wrappers cannot land on one runtime
-# and miss the other.
-PRELUDE_HANDLES = """
+# moy_lua's alone; the handles prelude (`prelude_handles`) is shared, and shared
+# as SOURCE rather than as a second copy, so a fix to the layer wrappers cannot
+# land on one runtime and miss the other.
+PRELUDE_LAYERS = """
 do
-  local layer_new, layer_spr_img = __layer_new, __layer_spr_img
-  local layer_canvas, layer_verb = __layer_canvas, __layer_verb
-  local layer_blit, image_h = __layer_blit, __image_handle
-  __layer_new, __layer_spr_img, __layer_canvas = nil, nil, nil
+  local layer_new, layer_canvas = __layer_new, __layer_canvas
+  local layer_verb, layer_blit, image_h = __layer_verb, __layer_blit, __image_handle
+  __layer_new, __layer_canvas = nil, nil
   __layer_verb, __layer_blit, __image_handle = nil, nil, nil
   local setmt, type = setmetatable, type
-  -- The methods every layer shares (LAYER_VERBS in runtime/run/lua_ext.py): the
-  -- screen's own verbs, run against the layer's canvas `__c`. Each one sets
-  -- `__e`, which tells draw_layer the pixels moved since it last looked.
+  -- The methods every layer shares, what a Lua cart's layer answers: every
+  -- drawing verb, and the draw STATE that scopes it -- libmoy's own
+  -- LAYER_VERBS (native/moycore/libmoy/moy_lua.c), the set moy-spec's players
+  -- give a layer; tests/test_lua_layers.py holds the two lists equal. Each is
+  -- the screen's verb, libmoy's C, run against the layer's canvas `__c`
+  -- (native/moycore/moycore_layers.h), so a layer's camera, clip and palettes
+  -- are its own and nothing per call crosses into Python; `spr` and `sspr`
+  -- also draw a paint image (moycore_lua.c's wrappers). Each one sets `__e`,
+  -- which tells draw_layer the pixels moved since it last looked.
   local Layer = {}
   Layer.__index = Layer
-  for _, name in ipairs({@LAYER_VERBS@}) do
+  for _, name in ipairs({"cls", "pix", "line", "rect", "rectb", "circ", "circb",
+                         "oval", "ovalb", "print", "camera", "clip", "pal", "palt",
+                         "fillp", "spr", "map", "tri", "trib", "sspr", "tline"}) do
     Layer[name] = layer_verb(_ENV[name])
-  end
-  local spr_tile = Layer.spr
-  function Layer.spr(self, img, x, y, ...)
-    if type(img) == "table" then
-      self.__e = true
-      layer_spr_img(self.__id, img.__img, x or 0, y or 0)
-    else
-      return spr_tile(self, img, x, y, ...)
-    end
   end
   function make_layer(w, h)
     local id = layer_new(w, h)
@@ -896,14 +926,26 @@ do
 end
 """
 
-# One name for everything the handle registry backs, because every runtime
-# feeds `PRELUDE_HANDLES` to its VM alongside one `install_handles` call and a
-# second name would be a second thing to remember to send.
-PRELUDE_HANDLES = (PRELUDE_HANDLES.replace(
-    "@LAYER_VERBS@", ", ".join('"%s"' % v for v in LAYER_VERBS))
-    + PRELUDE_EDITOR + PRELUDE_APP + PRELUDE_MOYBYTE + PRELUDE_NET)
+_PRELUDE = (PRELUDE_LAYERS, PRELUDE_EDITOR, PRELUDE_APP, PRELUDE_MOYBYTE, PRELUDE_NET)
 
-_LUA_PRELUDE = PRELUDE_HANDLES + PRELUDE_FASTMATH
+
+def prelude_handles():
+    """Everything the handle registry backs, as the Lua chunks every runtime
+    runs in order alongside one `install_handles` call (`run_prelude`). Each
+    piece is a `do ... end` block of its own, so none needs the others'
+    text, and each is a frozen string as written: a run's start makes none
+    (joined, the text was 11 KB of heap the desk held for no run, #112)."""
+    return _PRELUDE
+
+
+def run_prelude(exec_chunk):
+    """Run `prelude_handles()` through a VM's `exec_chunk(src, name)`, in
+    order: the first error it answers, else None."""
+    for src in prelude_handles():
+        err = exec_chunk(src, "prelude")
+        if err:
+            return err
+    return None
 
 
 # Moybyte's extensions a compiled cart imports from (native/moycore/
@@ -931,7 +973,7 @@ def put_wasm_media(ns, exts, image_put, scene_put):
         imgs = ns.get("_moy_images") if hasattr(ns, "get") else None
         for name in (imgs or ()):
             blob = imgs[name]
-            if isinstance(blob, (str, bytes)):
+            if isinstance(blob, (str, bytes, tuple)):
                 image_put(name, blob)
     if exts & 1:
         put_scenes(ns, scene_put)
@@ -953,7 +995,7 @@ def put_scenes(ns, put):
 
 
 def install_handles(ns, reg, call=None):
-    """Register the int-handle half of PRELUDE_HANDLES that is Python's: the
+    """Register the int-handle half of `prelude_handles()` that is Python's: the
     editor handle (#112), for a cart that earned `open_editor`, the app names
     over the Python face's tables, the console calls of the run's `moybyte`
     table and its window events. Return the list that PINS the run's

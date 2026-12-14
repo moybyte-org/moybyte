@@ -19,6 +19,8 @@
 #include "moy_seal.h"
 #include "moy_ota.h"
 #include "moy_page.h"
+#include "moy_files.h"
+#include "moy_fs.h"
 #include "moy_route.h"
 
 #pragma weak moy_c6_version
@@ -239,6 +241,54 @@ static mp_obj_t mod_wifi_remember(mp_obj_t ok, mp_obj_t password,
     return mp_obj_new_bool(moy_wifi_remember(mp_obj_is_true(ok), p, pn, s, sn));
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(mod_wifi_remember_obj, mod_wifi_remember);
+
+// An app's prefs file between this board and the page it serves (moy_docs.py's
+// PREFS_NAME, in app folder `id`, `n` bytes): the kernel's store of the app's
+// prefs (moy_settings.h's THE APPS' PREFS) takes it by THE MERGE. Served to
+// the page (moy_webhost.c's pull), it is the base the page's next file is
+// merged against; landed from the page (moy_sync_apply.c), it is merged, and
+// the console's next frame writes the merge over the file (its prefs flush).
+// An app the live socket serves keeps its store, its service's, whose rows
+// cross key by key as 'P' (moy_svc_prefs.c).
+int moy_live_svc_serves(const char *app, size_t n);
+#pragma weak moy_live_svc_serves
+
+static moy_prefs_t *prefs_for(const char *id, size_t n, uint8_t *ns, int *nn) {
+    const moy_spine_kernel_t *k = moy_spine_kernel(NULL);
+    *nn = k != NULL ? moy_files_path_of(id, n, ns, MOY_PREFS_NS_MAX) : -1;
+    if (*nn <= 0 || (moy_live_svc_serves != NULL
+                     && moy_live_svc_serves((const char *)ns, (size_t)*nn))) {
+        return NULL;
+    }
+    return k->prefs;
+}
+
+void moy_prefs_served(const char *id, size_t n, const char *path) {
+    uint8_t ns[MOY_PREFS_NS_MAX];
+    int nn;
+    moy_prefs_t *p = prefs_for(id, n, ns, &nn);
+    moy_buf_t b = { 0 };
+    if (p != NULL && moy_fs_read_file(path, 256u * 1024u, &b) == 0) {
+        moy_prefs_agree(p, (const char *)ns, (size_t)nn, (const char *)b.p, b.n);
+    }
+    moy_buf_free(&b);
+}
+
+int moy_prefs_service_owns(const char *id, size_t n) {
+    uint8_t ns[MOY_PREFS_NS_MAX];
+    int nn = moy_files_path_of(id, n, ns, sizeof(ns));
+    return nn > 0 && moy_live_svc_serves != NULL
+           && moy_live_svc_serves((const char *)ns, (size_t)nn);
+}
+
+void moy_prefs_landed(const char *id, size_t n, const char *text, size_t len) {
+    uint8_t ns[MOY_PREFS_NS_MAX];
+    int nn;
+    moy_prefs_t *p = prefs_for(id, n, ns, &nn);
+    if (p != NULL) {
+        moy_prefs_merge(p, (const char *)ns, (size_t)nn, text, len);
+    }
+}
 
 #endif // MOY_NET_SERVE
 
@@ -473,11 +523,27 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mod_live_mine_obj, mod_live_mine);
 #define LIVE_SERVE 1
 static mp_obj_t mod_live_serve(mp_obj_t app, mp_obj_t on) {
     const moy_spine_kernel_t *k = moy_spine_kernel(NULL);
-    moy_svc_prefs_rows(k != NULL ? k->settings : NULL);
+    moy_svc_prefs_rows(k != NULL ? k->prefs : NULL);
+    if (mp_obj_is_true(on)) {
+        moy_svc_prefs_make();
+    }
     moy_live_svc_serve(mp_obj_str_get_str(app), mp_obj_is_true(on));
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_live_serve_obj, mod_live_serve);
+
+// live_report(text=None) -> str: the board's word on its RAM, said to the
+// page in 'H' when it changes (moy_live_svc_report; device/zero_svc.py's THE
+// REPORT), and the report as it stands.
+static mp_obj_t mod_live_report(size_t n_args, const mp_obj_t *args) {
+    if (n_args > 0) {
+        size_t n;
+        const char *s = mp_obj_str_get_data(args[0], &n);
+        moy_live_svc_report(s, n);
+    }
+    return mp_obj_new_str(moy_live_svc_said(), strlen(moy_live_svc_said()));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_live_report_obj, 0, 1, mod_live_report);
 #endif
 #endif
 
@@ -557,6 +623,16 @@ static mp_obj_t mod_live_served(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_live_served_obj, mod_live_served);
 
+#include "moy_live.h"            // MOY_LIVE_REPORT
+// live_report() -> str: the board's report of its RAM, as its 'H' said; ""
+// where it said none or the socket is shut (moy_svc_web.c).
+static mp_obj_t mod_live_report_page(void) {
+    char text[MOY_LIVE_REPORT];
+    size_t n = moy_svc_web_report(text, sizeof text);
+    return mp_obj_new_str(text, n);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_live_report_page_obj, mod_live_report_page);
+
 // live_msgs() -> (apps, up, down, dropped, rows sent, rows taken): the
 // stand-ins open, the apps' messages sent up and taken down, those dropped,
 // and their prefs rows each way (moy_svc_web.c, moy_svc_prefs.c).
@@ -572,14 +648,14 @@ static mp_obj_t mod_live_msgs(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_live_msgs_obj, mod_live_msgs);
 
-// live_budget(rows) -> (kib, free_kib) | None: the board's budget for its
+// live_budget(prefs) -> (kib, free_kib) | None: the board's budget for its
 // apps' services, as its 'H' said, None where it names none (moy_svc_web.c).
-// `rows` is the console's Settings (moy_spine), whose rows are the page's
-// end of the served apps' prefs (moy_svc_prefs.c).
-moy_settings_t *moy_spine_settings_of(mp_obj_t o);
+// `prefs` is the console's apps' prefs (moy_spine's Prefs), whose stores are
+// the page's end of the served apps' prefs (moy_svc_prefs.c).
+moy_prefs_t *moy_spine_prefs_of(mp_obj_t o);
 
-static mp_obj_t mod_live_budget(mp_obj_t rows) {
-    moy_svc_prefs_rows(moy_spine_settings_of(rows));
+static mp_obj_t mod_live_budget(mp_obj_t prefs) {
+    moy_svc_prefs_rows(moy_spine_prefs_of(prefs));
     uint32_t kib, free_kib;
     if (!moy_svc_web_budget(&kib, &free_kib)) {
         return mp_const_none;
@@ -1158,6 +1234,22 @@ static mp_obj_t mod_ota_judge_c6(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_ota_judge_c6_obj, 2, 3, mod_ota_judge_c6);
 
+// ota_judge_installer(text, require_sig, keys=None) -> None, or why it is refused.
+static mp_obj_t mod_ota_judge_installer(size_t n_args, const mp_obj_t *args) {
+    size_t n;
+    const char *t = mp_obj_str_get_data(args[0], &n);
+    moy_ota_key_t *keys = m_new(moy_ota_key_t, KEYS_MAX);
+    int nk = keys_of(n_args > 2 ? args[2] : mp_const_none, keys, KEYS_MAX);
+    char why[MOY_OTA_ERR_MAX] = "no usable key";
+    int rc = nk == 0 ? MOY_OTA_ERR
+             : moy_ota_judge_installer(t, n, mp_obj_is_true(args[1]), nk < 0 ? NULL : keys,
+                                       nk, why, sizeof(why));
+    m_del(moy_ota_key_t, keys, KEYS_MAX);
+    return rc == MOY_OTA_OK ? mp_const_none : ota_text(why);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_ota_judge_installer_obj, 2, 3,
+                                           mod_ota_judge_installer);
+
 // ota_canonical(text) / ota_canonical_c6(text) -> the bytes a signature
 // covers, or None when the manifest does not make one.
 static mp_obj_t canon_of(mp_obj_t text, size_t (*fn)(const char *, size_t, char *, size_t)) {
@@ -1182,6 +1274,11 @@ static mp_obj_t mod_ota_canonical_c6(mp_obj_t text) {
     return canon_of(text, moy_ota_canonical_c6);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_ota_canonical_c6_obj, mod_ota_canonical_c6);
+
+static mp_obj_t mod_ota_canonical_installer(mp_obj_t text) {
+    return canon_of(text, moy_ota_canonical_installer);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_ota_canonical_installer_obj, mod_ota_canonical_installer);
 
 // ota_check(url, board, require_sig) -> (0, text) | (1, None) | (-1, reason),
 // or (2, text) / (3, text) for an image that installs by cable (moy_ota.h's
@@ -1213,6 +1310,62 @@ static mp_obj_t mod_ota_dl_begin(size_t n_args, const mp_obj_t *args) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_ota_dl_begin_obj, 4, 4, mod_ota_dl_begin);
+
+// ota_dl_file(url, size, sha256, path): ota_dl_begin into the file at `path`;
+// raises ValueError(reason).
+static mp_obj_t mod_ota_dl_file(size_t n_args, const mp_obj_t *args) {
+    if (moy_ota_dl_file(mp_obj_str_get_str(args[0]), (uint32_t)mp_obj_get_int(args[1]),
+                        mp_obj_str_get_str(args[2]), mp_obj_str_get_str(args[3])) != 0) {
+        ota_raise();
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_ota_dl_file_obj, 4, 4, mod_ota_dl_file);
+
+// ota_dl_installer(url, size, sha256, speaks): ota_dl_begin into the
+// installer's partition; raises ValueError(reason).
+static mp_obj_t mod_ota_dl_installer(size_t n_args, const mp_obj_t *args) {
+    if (moy_ota_dl_installer(mp_obj_str_get_str(args[0]), (uint32_t)mp_obj_get_int(args[1]),
+                             mp_obj_str_get_str(args[2]), mp_obj_str_get_str(args[3])) != 0) {
+        ota_raise();
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_ota_dl_installer_obj, 4, 4, mod_ota_dl_installer);
+
+// ota_installer_current(size, sha256) -> whether the installer's partition
+// holds that image.
+static mp_obj_t mod_ota_installer_current(mp_obj_t size, mp_obj_t sha) {
+    return mp_obj_new_bool(moy_installer_current((uint32_t)mp_obj_get_int(size),
+                                                 mp_obj_str_get_str(sha)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_ota_installer_current_obj, mod_ota_installer_current);
+
+// ota_installer() -> what the board's installer reads (moy_ota.h's
+// MOY_INSTALLER_CARD | _NET), 0 where it has none.
+static mp_obj_t mod_ota_installer(void) {
+    return MP_OBJ_NEW_SMALL_INT(moy_installer_speaks());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_ota_installer_obj, mod_ota_installer);
+
+// ota_installer_boot(manifest): the installer made the next boot's, handed
+// `manifest` (str) to fetch, or none (None); OSError(errno).
+static mp_obj_t mod_ota_installer_boot(mp_obj_t manifest) {
+    size_t n = 0;
+    const char *m = manifest == mp_const_none ? NULL : mp_obj_str_get_data(manifest, &n);
+    int rc = moy_installer_boot(m, n);
+    if (rc != 0) {
+        mp_raise_OSError(-rc);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_ota_installer_boot_obj, mod_ota_installer_boot);
+
+static mp_obj_t mod_ota_installer_forget(void) {
+    moy_installer_forget();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_ota_installer_forget_obj, mod_ota_installer_forget);
 
 static mp_obj_t mod_ota_slot_begin(mp_obj_t size) {
     if (moy_ota_slot_begin((uint32_t)mp_obj_get_int(size)) != 0) {
@@ -1321,11 +1474,19 @@ static const mp_rom_map_elem_t moy_net_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_ota_judge), MP_ROM_PTR(&mod_ota_judge_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_canonical), MP_ROM_PTR(&mod_ota_canonical_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_canonical_c6), MP_ROM_PTR(&mod_ota_canonical_c6_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_canonical_installer), MP_ROM_PTR(&mod_ota_canonical_installer_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_check), MP_ROM_PTR(&mod_ota_check_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_judge_c6), MP_ROM_PTR(&mod_ota_judge_c6_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_judge_installer), MP_ROM_PTR(&mod_ota_judge_installer_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_dl_begin), MP_ROM_PTR(&mod_ota_dl_begin_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_slot_begin), MP_ROM_PTR(&mod_ota_slot_begin_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_activate), MP_ROM_PTR(&mod_ota_activate_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_dl_file), MP_ROM_PTR(&mod_ota_dl_file_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_dl_installer), MP_ROM_PTR(&mod_ota_dl_installer_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_installer_current), MP_ROM_PTR(&mod_ota_installer_current_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_installer), MP_ROM_PTR(&mod_ota_installer_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_installer_boot), MP_ROM_PTR(&mod_ota_installer_boot_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_installer_forget), MP_ROM_PTR(&mod_ota_installer_forget_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_c6_version), MP_ROM_PTR(&mod_ota_c6_version_obj)},
     {MP_ROM_QSTR(MP_QSTR_http_open), MP_ROM_PTR(&mod_http_open_obj)},
     {MP_ROM_QSTR(MP_QSTR_http_readinto), MP_ROM_PTR(&mod_http_readinto_obj)},
@@ -1354,6 +1515,7 @@ static const mp_rom_map_elem_t moy_net_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_live_mine), MP_ROM_PTR(&mod_live_mine_obj)},
     #ifdef LIVE_SERVE
     {MP_ROM_QSTR(MP_QSTR_live_serve), MP_ROM_PTR(&mod_live_serve_obj)},
+    {MP_ROM_QSTR(MP_QSTR_live_report), MP_ROM_PTR(&mod_live_report_obj)},
     #endif
     #endif
     #if defined(MOY_NET_LIVE_PAGE) && MOY_NET_LIVE_PAGE
@@ -1364,6 +1526,7 @@ static const mp_rom_map_elem_t moy_net_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_live_kinds), MP_ROM_PTR(&mod_live_kinds_obj)},
     {MP_ROM_QSTR(MP_QSTR_live_devs), MP_ROM_PTR(&mod_live_devs_obj)},
     {MP_ROM_QSTR(MP_QSTR_live_served), MP_ROM_PTR(&mod_live_served_obj)},
+    {MP_ROM_QSTR(MP_QSTR_live_report), MP_ROM_PTR(&mod_live_report_page_obj)},
     {MP_ROM_QSTR(MP_QSTR_live_msgs), MP_ROM_PTR(&mod_live_msgs_obj)},
     {MP_ROM_QSTR(MP_QSTR_live_budget), MP_ROM_PTR(&mod_live_budget_obj)},
     #endif

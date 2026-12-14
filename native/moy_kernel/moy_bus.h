@@ -2,10 +2,11 @@
 // address. The touch controllers, the T-Deck's keyboard and the P4s' codec
 // share it, so it is the kernel's rather than any one driver's.
 //
-// A board names its bus in mpconfigboard.h (MOY_BUS_I2C_PORT, _SDA, _SCL and
-// _HZ, and MOY_BUS_I2C_STRETCH_US where a device clock-stretches past what a
-// transfer may wait); without them every call answers MOY_BUS_NONE. The bus installs on the
-// first moy_bus_add and stays for the console's lifetime.
+// A board names its bus in its profile (moy_board.h: board.toml's
+// [profile.bus] port, hz and, where a device clock-stretches past what a
+// transfer may wait, stretch_us; its pins the i2c0 row's); without one every
+// call answers MOY_BUS_NONE. The bus installs on the first moy_bus_add, which
+// reads the profile, and stays for the console's lifetime.
 //
 // It drives the IDF's legacy I2C driver (driver/i2c.h), the one MicroPython's
 // machine.I2C links in these images (MICROPY_HW_ESP_NEW_I2C_DRIVER is 0): the

@@ -90,6 +90,7 @@ class Inst:
     def hold(s): return True
     def release(s): pass
     def rescan(s, folder=None): pass
+    def removed(s, folder): return web_addon.removal(s, folder)
 
 
 NET = Net()
@@ -115,12 +116,12 @@ def whole():
     f = ci.index_fetch(NET, URL)
     while f.step():
         pass
-    got = [c for c in ci.parse_index(f.data, URL) if c["folder"] == FOLDER]
+    got = [c for c in ci.parse_index(f.data, URL, URL) if c["folder"] == FOLDER]
     return None if got else "not found"
 
 
 def stream():
-    e = ci.EntryRead(NET, URL, FOLDER)
+    e = ci.EntryRead(NET, URL, FOLDER, None, URL)
     while e.step():
         pass
     return None if e.carts else "none"
@@ -159,8 +160,10 @@ def least(fn, lo, hi, step):
     return hi
 
 
-assert install() is None
-assert whole() is None
+err = install()
+assert err is None, err
+err = whole()
+assert err is None, err
 print("BOUND", attempt(install, %(bound)d), attempt(whole, %(bound)d),
       attempt(stream, %(entry_bound)d))
 if %(measure)r:
@@ -210,10 +213,33 @@ def _indented(repo):
     return json.dumps(json.loads(repo.index()), indent=2).encode() + b"\n"
 
 
-def _run(tmp_path, measure=False, bound=INSTALL_BOUND):
+def _island_repo():
+    """The release-sized index with Moybyte Island in it as it is committed:
+    its seven files, its atlases in one image pack."""
+    root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "system_carts", ISLAND)
+    files = {}
+    for n in sorted(os.listdir(root)):
+        with open(os.path.join(root, n), "rb") as f:
+            files[n] = f.read()
+    repo = Repo(BASE)
+    repo.add(ISLAND[:-len(".moy")], runtime="lua", name="Moybyte Island", files=files,
+             moybyte={"api": 2})
+    n = 0
+    while len(_indented(repo)) < INDEX_BYTES:
+        n += 1
+        repo.add("filler_%02d" % n, extra=dict(("f%d.bin" % i, b"x" * 64) for i in range(20)))
+    repo.files["index.json"] = _sign(_indented(repo))
+    return repo
+
+
+ISLAND = "moybyte.moybyte_island.moy"
+
+
+def _run(tmp_path, measure=False, bound=INSTALL_BOUND, repo=None, folder="target.moy"):
     from unix_mp import require_unix_mp, runtime_tree
     exe = require_unix_mp(board_model=True, why="a board's heap is the boards' model's")
-    repo = _repo()
+    repo = repo or _repo()
     data = tmp_path / "data"
     data.mkdir()
     url_map = {}
@@ -228,7 +254,7 @@ def _run(tmp_path, measure=False, bound=INSTALL_BOUND):
     script.write_text(_SCRIPT % {
         "runtime": runtime_tree(), "map": str(tmp_path / "map.json"), "keys": TEST_KEYS,
         "index_url": repo.url("index.json"), "root": str(root),
-        "folder": "target.moy", "bound": bound, "entry_bound": ENTRY_BOUND,
+        "folder": folder, "bound": bound, "entry_bound": ENTRY_BOUND,
         "measure": measure})
     out = subprocess.run([exe, "-X", "heapsize=2M", str(script)], capture_output=True,
                          text=True, timeout=600)
@@ -241,6 +267,16 @@ def test_an_install_fits_the_heap_a_c3_has_and_reading_the_index_whole_does_not(
     got = _run(tmp_path)
     assert got["BOUND"][0] == "None", got
     assert got["BOUND"][1] != "None", "the whole index fits the bound: it proves nothing"
+    assert got["BOUND"][2] == "None", got
+
+
+def test_moybyte_island_installs_in_the_heap_a_c3_has(tmp_path):
+    """The film cart, its atlases one image pack (seven files): its entry
+    reads in the heap a C3 has beside a page's session, and the whole
+    install lands in INSTALL_BOUND (what lands is the committed folder:
+    tests/test_official_carts.py)."""
+    got = _run(tmp_path, repo=_island_repo(), folder=ISLAND)
+    assert got["BOUND"][0] == "None", got
     assert got["BOUND"][2] == "None", got
 
 

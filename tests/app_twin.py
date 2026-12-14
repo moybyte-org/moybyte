@@ -268,8 +268,8 @@ class Pointer(tuple):
 
 
 class App:
-    def __init__(self, settings):
-        self._rows = settings
+    def __init__(self, prefs):
+        self._rows = prefs
         self._grants = {}           # handle -> [id, run, roles, kind, ns]
         self._gen = [1] * SLOTS
         self._damage = 0
@@ -554,15 +554,18 @@ class Prefs(_Role):
     def _key(self, g, key):
         if not isinstance(key, str):
             raise TypeError("a str")
-        k = g[4] + "_" + key
-        if not key or len(k.encode()) > KEY_MAX:
+        if not key or len((g[4] + "_" + key).encode()) > KEY_MAX:
             raise ValueError("an argument the role refuses")
-        return k
+        return key
+
+    def _store(self, g, make):
+        prefs = self._app._rows
+        return None if prefs is None else prefs.rows(g[4], make)
 
     def get(self, key, default=None):
         g = self._app._hold(self._g, "prefs", "prefs.get")
         k = self._key(g, key)
-        rows = self._app._rows
+        rows = self._store(g, False)
         t = None if rows is None else rows.text(k)
         return default if t is None else json.loads(t)
 
@@ -570,14 +573,16 @@ class Prefs(_Role):
         g = self._app._hold(self._g, "prefs", "prefs.set")
         k = self._key(g, key)
         text = json.dumps(value)
-        if self._app._rows is not None:
-            self._app._rows.set_text(k, text)
+        rows = self._store(g, True)
+        if rows is not None:
+            rows.set_text(k, text)
 
     def clear(self, key):
         g = self._app._hold(self._g, "prefs", "prefs.clear")
         k = self._key(g, key)
-        if self._app._rows is not None:
-            self._app._rows.delete(k)
+        rows = self._store(g, False)
+        if rows is not None:
+            rows.delete(k)
 
 
 class Clipboard(_Role):
@@ -656,11 +661,12 @@ def id_for(cart_id, title):
 
 
 class Artwork(_Role):
-    """Paint's open picture: the rows paint_doc_kind and paint_doc."""
+    """Paint's open picture: rows doc_kind and doc of the paint prefs."""
 
     def _rows_text(self, key):
-        rows = self._app._rows
-        t = None if rows is None else rows.text("paint_" + key)
+        prefs = self._app._rows
+        rows = None if prefs is None else prefs.rows("paint", False)
+        t = None if rows is None else rows.text(key)
         v = None if t is None else json.loads(t)
         return v if isinstance(v, str) else None
 
@@ -684,7 +690,7 @@ class Artwork(_Role):
         name = self._rows_text("doc")
         if name != old or (self._rows_text("doc_kind") or "drawings") != kind:
             return False
-        self._app._rows.set_text("paint_doc", json.dumps(new))
+        self._app._rows.rows("paint").set_text("doc", json.dumps(new))
         return True
 
 

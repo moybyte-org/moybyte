@@ -211,6 +211,27 @@ def test_wants_layout_only_fires_on_a_top_level_def():
     assert not system_api.wants_layout(None)
 
 
+@pytest.mark.parametrize("pad", (0, 1, 1000, 1010, 1020, 1030, 2050))
+def test_a_lua_scripts_layout_is_found_in_its_folder_at_any_offset(tmp_path, pad):
+    """A Lua script the lean load left in its folder (its text None) is
+    probed there a piece at a time: a definition across two pieces is found,
+    one not at a line's start is not."""
+    import lua_ext
+    cart = {"path": str(tmp_path), "main": "main.lua", "src": None,
+            "src_after": [("more.lua", None)]}
+    head = "-" * pad + "\n" if pad else ""
+    for body, want in (("function _layout(w, h, fs)\nend\n", True),
+                       ("_layout = function(w, h, fs) end\n", True),
+                       ("_layout=function(w, h, fs) end\n", True),
+                       ("  function _layout(w, h, fs)\nend\n", False),
+                       ("-- function _layout(w, h, fs)\n", False)):
+        (tmp_path / "main.lua").write_text("x = 1\n")
+        (tmp_path / "more.lua").write_text(head + body)
+        assert lua_ext.wants_layout(cart) is want, (pad, body)
+    (tmp_path / "more.lua").unlink()
+    assert not lua_ext.wants_layout(cart)
+
+
 # ---------------------------------------------------------------------------
 # the shipped demo app
 # ---------------------------------------------------------------------------
@@ -262,7 +283,7 @@ def test_the_demo_app_saves_a_document_the_rest_of_the_console_can_read(tmp_path
     again = ns["open_editor"](names[0])
     assert again.text() == "HELLO\nWORLD"
     # ...and its own prefs slot remembers it, namespaced under the app id.
-    assert ws.system.get("moybyte.notes_last") == names[0]
+    assert ws.app_prefs.rows("moybyte.notes").get("last") == names[0]
 
 
 def test_the_demo_apps_prefs_cannot_see_the_shells_own_settings(tmp_path):
@@ -271,10 +292,10 @@ def test_the_demo_apps_prefs_cannot_see_the_shells_own_settings(tmp_path):
     _frames(ws)
     prefs = ws.run.player.ns["prefs"]
     ws.system.set("theme", "night")
-    assert prefs.get("theme") is None       # reads moybyte.notes_theme, not theme
+    assert prefs.get("theme") is None       # reads its own store's theme, not the setting
     prefs.set("theme", "hacked")
-    assert ws.system.get("theme") == "night"    # ...and writes moybyte.notes_theme
-    assert ws.system.get("moybyte.notes_theme") == "hacked"
+    assert ws.system.get("theme") == "night"    # ...and writes its own
+    assert ws.app_prefs.rows("moybyte.notes").get("theme") == "hacked"
 
 
 def test_a_user_app_is_always_exitable_through_the_hosts_bar(tmp_path):
@@ -414,24 +435,24 @@ def test_a_game_gets_prefs_and_no_other_app_api(tmp_path):
 
 
 def test_an_identity_cart_of_a_shipped_app_is_not_a_user_app(tmp_path):
-    """`moybyte.calc.moy` is `type: "app"` too, but the launcher dispatches it to the
-    shell's CalcAppLayer -- its `main.py` is only the older-shell fallback. It
+    """`moybyte.files.moy` is `type: "app"` too, but the launcher dispatches it to the
+    shell's FilesAppLayer -- its `main.py` is only the older-shell fallback. It
     must not be handed the user-app surface, and it must not take crash
     strikes for a body nobody runs."""
     ws = build_ws(tmp_path)
-    calc = next(c for c in ws.carts.all if c["title"] == "Calc")
-    assert ws.spine.is_user_app(calc) is False
-    assert ws.spine.cart_broken(calc) is False
+    files = next(c for c in ws.carts.all if c["title"] == "Files")
+    assert ws.spine.is_user_app(files) is False
+    assert ws.spine.cart_broken(files) is False
 
 
-def _copy_of_calc(carts_dir, folder):
-    """A cart in `folder` whose manifest is the built-in Calc's, word for
+def _copy_of_files(carts_dir, folder):
+    """A cart in `folder` whose manifest is the built-in Files's, word for
     word: its id, its title, its marker and `"system": true`."""
     import shutil
     d = Path(carts_dir) / folder
-    shutil.copytree(ROOT / "system_carts" / "moybyte.calc.moy", d)
+    shutil.copytree(ROOT / "system_carts" / "moybyte.files.moy", d)
     man = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
-    man["id"] = "moybyte.calc"
+    man["id"] = "moybyte.files"
     man.setdefault("moybyte", {})["system"] = True
     (d / "manifest.json").write_text(json.dumps(man), encoding="utf-8")
     return d
@@ -439,24 +460,24 @@ def _copy_of_calc(carts_dir, folder):
 
 def test_a_user_cart_copying_a_built_ins_manifest_gets_no_built_in_privileges(tmp_path):
     """A built-in is known by where it came from, the firmware's seed, not by
-    anything its manifest says: a cart installed beside it with Calc's
+    anything its manifest says: a cart installed beside it with Files's
     manifest, and one copied onto the card into a folder of the built-ins'
-    namespace the seed never wrote, are neither Calc nor any built-in, and
-    share none of Calc's grant key (its prefs and consent)."""
+    namespace the seed never wrote, are neither Files nor any built-in, and
+    share none of Files's grant key (its prefs and consent)."""
     from runtime.moy_store_base import builtin_name
     carts = tmp_path / "carts"
     carts.mkdir()
-    _copy_of_calc(carts, "my_calc.moy")
-    _copy_of_calc(carts, "moybyte.calc_too.moy")
+    _copy_of_files(carts, "my_files.moy")
+    _copy_of_files(carts, "moybyte.files_too.moy")
     ws = build_ws(tmp_path)
     by = {Path(c["path"]).name: c for c in ws.carts.all if c.get("path")}
-    calc = by["moybyte.calc.moy"]
-    assert ws.spine.is_system_app(calc) and system_api.draws_in_look(calc)
-    for folder in ("my_calc.moy", "moybyte.calc_too.moy"):
+    files = by["moybyte.files.moy"]
+    assert ws.spine.is_system_app(files) and system_api.draws_in_look(files)
+    for folder in ("my_files.moy", "moybyte.files_too.moy"):
         fake = by[folder]
-        assert fake["title"] == "Calc" and "calc" in fake["permissions"]
+        assert fake["title"] == "Files" and "files" in fake["permissions"]
         assert fake["id"] == folder[:-4]
-        assert app_perms.app_id(fake) != app_perms.app_id(calc)
+        assert app_perms.app_id(fake) != app_perms.app_id(files)
         assert builtin_name(fake["path"]) is None
         assert not ws.spine.is_system_app(fake)
         assert not system_api.draws_in_look(fake)
@@ -744,6 +765,56 @@ def test_a_healthy_app_leaves_no_strike_behind(tmp_path):
     assert ws.app_guard.strikes("moybyte.notes") == 0
     assert ws.app_guard.last_open() is None
     assert ws.spine.cart_broken(ws.cart) is False
+
+
+def _count_writes(monkeypatch):
+    writes = []
+    real = moy_carts.save_system_file
+
+    def counted(text, root=moy_carts.CARTS_DIR):
+        writes.append(moy_carts.parse_settings(str(text, "utf-8")))
+        return real(text, root)
+
+    monkeypatch.setattr(moy_carts, "save_system_file", counted)
+    return writes
+
+
+def test_a_proven_app_opens_with_no_settings_write(tmp_path, monkeypatch):
+    """The guard's two writes are paid once per firmware and code
+    (crash_guard.proof), and the launch's recent and play rows are written
+    after the run, not before its first frame: a second open of a healthy
+    app writes nothing until it is left."""
+    ws = build_ws(tmp_path)
+    writes = _count_writes(monkeypatch)
+    _open(ws, "Notes")
+    assert len(writes) == 1                  # the arm, carrying the recent rows
+    notes = ws.cart["path"]
+    assert writes[0]["desk_mru"][0] == notes
+    _frames(ws, CrashGuard.HEAL_FRAMES + 1)
+    assert writes[-1][crash_guard.KEY]["proven"]["moybyte.notes"]   # the heal
+    ws.home.go_home()
+    del writes[:]
+
+    _open(ws, "Notes")
+    _frames(ws, CrashGuard.HEAL_FRAMES + 1)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    assert writes == [], "a proven app wrote on its open"
+    assert ws.system.dirty()
+    ws.home.go_home()
+    assert writes and writes[-1]["plays"][notes][0] == 2
+    assert not ws.system.dirty()
+
+
+def test_a_proven_app_arms_again_when_its_code_changes(tmp_path, monkeypatch):
+    ws = build_ws(tmp_path)
+    _open(ws, "Notes")
+    _frames(ws, CrashGuard.HEAL_FRAMES + 1)
+    ws.home.go_home()
+    main = Path(next(c for c in ws.carts.all if c.get("title") == "Notes")["path"]) / "main.py"
+    main.write_text(main.read_text() + "\n# changed\n")
+    writes = _count_writes(monkeypatch)
+    _open(ws, "Notes")
+    assert writes and writes[0][crash_guard.KEY]["open"] == "moybyte.notes"
 
 
 def test_a_game_is_not_guarded(tmp_path):

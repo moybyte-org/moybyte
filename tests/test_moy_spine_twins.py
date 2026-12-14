@@ -53,6 +53,8 @@ HOST_ONLY = ("test_the_settings_file_on_the_card_is_byte_identical",
 # The settings file's reader and writer are C's alone: the twin has neither.
 VM_NATIVE_ONLY = ("test_the_file_is_the_bytes_json_dumps_writes",
                   "test_the_settings_file_is_its_rows_sorted_one_a_line",
+                  "test_a_file_view_is_the_file_in_the_c_sides_memory",
+                  "test_a_write_takes_no_run_of_the_files_length_from_the_python_heap",
                   "test_the_settings_files_reader_passes_over_what_it_cannot_read",
                   "test_the_settings_file_keeps_only_keys_and_lines_it_can_read_back")
 
@@ -346,13 +348,16 @@ def test_a_random_walk_agrees_with_the_python_twin(name):
             agree(both(returns, "back"), (step, "back"))
         else:                                            # the settings rows
             op = rnd.choice(("set", "set", "set_text", "set_text", "get", "text",
-                             "delete", "load", "adopt", "flush", "land"))
+                             "delete", "load", "adopt", "flush", "land", "stamp"))
             key = rnd.choice(KEYS)
             persist = rnd.random() < 0.7
             if op == "set":
                 got = both(sets, "set", key, rnd.choice(PYVALUES), persist)
             elif op == "set_text":
-                got = both(sets, "set_text", key, rnd.choice(VALUES), persist)
+                v = rnd.choice(VALUES)
+                if isinstance(v, str) and rnd.random() < 0.3:
+                    v = bytearray(v.encode())       # its UTF-8 bytes, as a caller edits them
+                got = both(sets, "set_text", key, v, persist)
             elif op == "get":
                 got = both(sets, "get", key, rnd.choice([None, 0, "d"]))
             elif op == "delete":
@@ -583,25 +588,22 @@ def test_kernel_data_is_allocated_from_psram():
 
 
 def test_the_shares_rows_hold_what_the_kernel_places_in_psram():
-    """THE SHARES' ROWS (native/moy_play/moy_play.h): the ledger allocates
-    nothing of its own, and a ring a task writes -- PSRAM by the rule above
-    (native/moy_input/moy_input.c) -- is a take from the RINGS row before it
-    is allocated and a give when it is freed, while an ISR's internal ring
-    stays under the kernel's internal cap and takes nothing."""
+    """THE SHARES' ROWS (native/moy_play/moy_play.h) are caps the PSRAM ledger
+    (native/moy_kernel/moy_mem.h) holds its takers to: the lines allocate
+    nothing of their own, and a ring a task writes -- PSRAM by the rule above
+    (native/moy_input/moy_input.c) -- is a take from the ledger's RINGS row and
+    a give back to it, while an ISR's internal ring stays under the kernel's
+    internal cap and takes nothing."""
     play = os.path.join(ROOT, "native", "moy_play")
     shares = _code(os.path.join(play, "moy_shares.c"))
-    assert not ALLOC_CALLS.findall(shares), "the ledger allocates"
-    header = open(os.path.join(play, "moy_play.h")).read()
-    rings = int(re.search(r"MOY_SHARE_RINGS = (\d+)", header).group(1))
-    raw = open(os.path.join(ROOT, "native", "moy_input", "moy_input.c")).read()
-    assert "#define RINGS_ROW %du" % rings in raw
+    assert not ALLOC_CALLS.findall(shares), "the lines allocate"
     code = _code(os.path.join(ROOT, "native", "moy_input", "moy_input.c"))
     new = re.search(r"static moy_input_ring_t \*ring_new\(.*?\n\}", code, re.S).group(0)
-    assert new.index("moy_share_take(RINGS_ROW") < new.index("ring_alloc(")
-    assert "!internal && moy_share_take" in new
+    assert "!internal && moy_mem_take" in new
+    assert "moy_mem_kind_row(RINGS_KIND)" in new
     drop = re.search(r"static void ring_drop\(.*?\n\}", code, re.S).group(0)
-    assert "!g->internal && moy_share_give" in drop
-    # every ring the input table frees goes through the give
+    assert "!g->internal && moy_mem_give" in drop
+    # every ring the input table frees goes through the drop
     outside = code.replace(new, " ").replace(drop, " ")
     assert re.findall(r"\bring_free\(", outside) == ["ring_free("]   # the definition
 

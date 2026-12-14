@@ -186,6 +186,7 @@ class FakeMoycore(types.ModuleType):
         for verb in ("run_begin", "register", "exec", "load", "layout", "tick",
                      "tick_split", "pmem_image", "retarget", "close",
                      "active", "view", "set_sram_floor", "sram_report", "alloc_stats",
+                     "sram_cap_next",
                      "get_global", "wasm_open", "wasm_ran", "take_frames", "frame",
                      "frame_settle", "frame_presented", "frame_kept",
                      "layer_bind", "scene_put", "image_put", "use", "heap"):
@@ -287,6 +288,10 @@ class FakeMoycore(types.ModuleType):
 
     def _sram_report(self):
         return (self.floor, True, self.floor)
+
+    def _sram_cap_next(self, kb):
+        self._log("sram_cap_next", kb)
+        return 48 if kb is None else kb
 
     def _alloc_stats(self):
         return ()
@@ -981,11 +986,13 @@ def test_the_deny_lists_are_the_shared_ones_and_not_a_local_copy(w):
 def test_the_prelude_runs_before_the_cart_and_after_the_registrations(w):
     """`moycore.register()` between `run_begin` and `load` IS the window a
     cart needs: it captures its globals into locals as it executes."""
+    from runtime.lua_ext import prelude_handles
+
     w.run()
-    verbs = w.core.verbs()
+    verbs = [v for v in w.core.verbs() if v != "sram_cap_next"]
     assert verbs[0] == "run_begin"
     assert verbs[-1] == "load"
-    assert verbs.count("exec") == 1
+    assert verbs.count("exec") == len(prelude_handles())
     # EVERY registration, not merely the first: the prelude copies
     # `__layer_new` and its siblings into locals and then nils the
     # globals, so a handle registered after the exec is captured as nil and
@@ -998,11 +1005,11 @@ def test_the_prelude_is_the_shared_source_and_omits_the_fastmath_half(w):
     """`PRELUDE_FASTMATH` is moy_lua's alone: shadowing libmoy's C `rnd` with
     a Lua one is a pessimisation AND a semantic change -- libmoy's draws from
     the console rng the C seeds, which is the sequence SPEC.md 9 pins."""
-    from runtime.lua_ext import PRELUDE_HANDLES, PRELUDE_FASTMATH
+    from runtime.lua_ext import prelude_handles, PRELUDE_FASTMATH
 
     w.run()
-    src = [c[1] for c in w.core.calls if c[0] == "exec"][0]
-    assert src == PRELUDE_HANDLES
+    src = "".join(c[1] for c in w.core.calls if c[0] == "exec")
+    assert src == "".join(prelude_handles())
     assert PRELUDE_FASTMATH not in src
     assert "function rnd(" not in src
 
@@ -1019,7 +1026,7 @@ def test_every_handle_the_prelude_consumes_is_registered(w):
     that read the Python face's tables (`__themes`, `__files_badge`) are gated
     the same way, on the role their permission names, and `__net_send` on
     `multiplayer` (`net` in the namespace)."""
-    from runtime.lua_ext import PRELUDE_HANDLES
+    from runtime.lua_ext import prelude_handles
 
     w.run()
     # Fields, a metamethod and the prelude's own functions, not handles: a
@@ -1029,9 +1036,9 @@ def test_every_handle_the_prelude_consumes_is_registered(w):
     # hl_new, never registered.
     fields = {"__id", "__img", "__c", "__e", "__index", "__moybyte_event", "__net_msg"}
     natives = {"__layer_canvas", "__layer_verb", "__layer_blit",
-               "__layer_new", "__layer_spr_img", "__image_handle",
+               "__layer_new", "__image_handle",
                "__scene_names", "__scene_rows", "__draw_scene"}
-    wanted = set(re.findall(r"__\w+", PRELUDE_HANDLES)) - fields - natives
+    wanted = set(re.findall(r"__\w+", "".join(prelude_handles()))) - fields - natives
     gated = {n for n in wanted
              if n.startswith("__ed_") or n in ("__themes", "__files_badge", "__net_send")}
     assert gated, "the editor handles vanished from the prelude"
@@ -1062,10 +1069,10 @@ def test_the_scene_texts_go_to_the_run_in_order_before_the_prelude(w):
 
 
 def test_the_editor_handles_are_registered_for_a_cart_that_earned_them(w):
-    from runtime.lua_ext import PRELUDE_HANDLES
+    from runtime.lua_ext import prelude_handles
 
     w.run(ns=make_ns(open_editor=lambda name=None, mode=None: None))
-    wanted = set(re.findall(r"__ed_\w+", PRELUDE_HANDLES))
+    wanted = set(re.findall(r"__ed_\w+", "".join(prelude_handles())))
     assert wanted <= {n for n in w.core.registered if n.startswith("__")}
 
 
@@ -1093,7 +1100,7 @@ def test_the_paint_images_go_to_the_run_before_the_prelude(w):
     assert ("image_put", "bg", "text-of-bg") in w.core.calls
     verbs = w.core.verbs()
     assert verbs.index("image_put") < verbs.index("exec")
-    for name in ("__layer_new", "__layer_spr_img", "__image_handle"):
+    for name in ("__layer_new", "__image_handle"):
         assert name not in w.core.registered, name
 
 
@@ -1164,8 +1171,18 @@ def test_a_run_that_cannot_start_the_radio_keeps_the_boards_floor(w):
     assert "set_sram_floor" not in w.core.verbs()
 
 
+def test_a_run_beside_a_playing_station_keeps_the_radios_room(w):
+    """A station's connection and the WiFi driver's buffers take internal
+    SRAM through every frame: a run that starts while one plays keeps the
+    radio's room whatever its permissions, and gives it back at its end."""
+    w.mod._station_plays = lambda: True
+    lua_run(w, RadioWs(perms=(), link_up=True)).close()
+    assert ("set_sram_floor", w.mod.RADIO_FLOOR_KB) in w.core.calls
+    assert w.core.calls[-1] == ("set_sram_floor", 24)
+
+
 def test_a_floor_at_or_above_the_radios_is_left_alone(w):
-    w.core.floor = 64 * 1024
+    w.core.floor = w.mod.RADIO_FLOOR_KB * 1024
     lua_run(w, RadioWs()).close()
     assert "set_sram_floor" not in w.core.verbs()
 
@@ -1175,6 +1192,21 @@ def test_a_run_that_fails_to_start_puts_the_floor_back(w):
     with pytest.raises(RuntimeError):
         lua_run(w, RadioWs())
     assert w.core.calls[-1] == ("set_sram_floor", 24)
+
+
+def test_only_a_games_vm_takes_internal_sram(w):
+    """moycore_lua.c's THE BOUND: a run that is no game's (an app's, a
+    wallpaper's) takes its VM from PSRAM; a game's, or a cart that names no
+    type, keeps the SRAM-first speed up to the default bound. Asked before
+    run_begin, whose row takes it."""
+    for kind, want in (("app", 0), ("wallpaper", 0), ("game", None), (None, None)):
+        ws = FakeWs(project=types.SimpleNamespace(
+            cart={} if kind is None else {"type": kind}))
+        w.core.calls.clear()
+        lua_run(w, ws).close()
+        verbs = w.core.verbs()
+        assert verbs.index("sram_cap_next") < verbs.index("run_begin")
+        assert ("sram_cap_next", want) in w.core.calls
 
 
 def test_the_cart_chunk_is_named_for_the_crash_to_code_panel(w):
@@ -2538,10 +2570,12 @@ def test_an_open_that_raises_closes_the_console(tmp_path):
 class PresentingCanvas:
     presents_frames = True
 
+    def frame_scratch(self, cf, gw, gh):
+        return cf.scratch(2 * gw * gh)
 
-class DirectColourCanvas:
+
+class DirectColourCanvas(PresentingCanvas):
     """A P4's system canvas: it shows blit565's frames, not blit's."""
-    presents_frames = True
     presents_palette_frames = False
 
 

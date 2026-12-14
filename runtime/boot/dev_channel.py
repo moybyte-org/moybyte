@@ -4,6 +4,9 @@
 #   luaprof_line       the LUAPROF line: the interpreter's split
 #   heapcaps_line      the HEAPCAPS line: what each heap holds
 #   sram_parts         the SRAM line: which part holds internal SRAM
+#   code_line          the CODE line: the code area, used, free and held
+#   owners_line        the OWNERS line: the Lua heaps and the buffer registry
+#   ledger_line        the LEDGER line: the PSRAM ledger's counts and the gc's growth stall
 #   DevChannel         the serial line commands: one class, every board
 #   DevChannel.run     the command table, after the registered words
 #   DevChannel.report  the per-tick diag line
@@ -104,7 +107,7 @@ except ImportError:        # host, and a board without the kernel
 # serial words below are derived from it -- an entry with a `dev` name IS the
 # command, gate and all, so a new toggle reaches the channel without a branch
 # being written here.
-from settings_layer import SETTINGS_TOGGLES
+from settings_model import SETTINGS_TOGGLES
 from crash_guard import core_dump, last_crash
 
 
@@ -467,8 +470,11 @@ def sram_parts(esp32=None, kernel=None, moycore=None):
     Each part is its tasks' stacks and control blocks where they are
     internal (`moy_kernel.tasks`), the panel flush's bounce slots for the
     display (`moy_kernel.bands`), and the Lua heap's internal bytes for the
-    VM while a Lua run is up (`alloc_stats`). `unnamed` is the heap's used
-    bytes less the parts' heap blocks: IDF's drivers (the radio's buffers
+    VM while a Lua run is up (`alloc_stats`). `kalloc` is the internal SRAM
+    the kernel's allocator holds (`moy_kernel.kalloc_sites`, None where it
+    keeps no table) and `sites` its rows, (return address, bytes, blocks):
+    which code holds it. `unnamed` is the heap's used bytes less the parts'
+    heap blocks and `kalloc`: IDF's drivers (the radio's buffers
     once it is up, USB's records, the I2S DMA), libc and every block no part
     names. A static stack (IDF's idle tasks) is internal SRAM outside the
     heap: its part counts it and `unnamed` does not. Read once at a probe:
@@ -508,17 +514,43 @@ def sram_parts(esp32=None, kernel=None, moycore=None):
         lua = stats()[0]
         parts["vm"] += lua
         heap_held += lua
+    sites = kernel.kalloc_sites() if hasattr(kernel, "kalloc_sites") else None
+    kalloc = None if sites is None else sum(r[1] for r in sites)
     return {"total": total, "free": free, "largest": big, "low": low,
-            "parts": parts, "unnamed": total - free - heap_held, "tasks": rows}
+            "parts": parts, "unnamed": total - free - heap_held - (kalloc or 0),
+            "tasks": rows, "kalloc": kalloc, "sites": sites or []}
+
+
+def _sram_mods():
+    """(esp32, moy_kernel, moycore) imported, None for each this build
+    lacks: a built-in module is in no `sys.modules` until imported."""
+    try:
+        import esp32
+        import moy_kernel
+    except ImportError:
+        esp32 = moy_kernel = None
+    try:
+        import moycore
+    except ImportError:
+        moycore = None
+    return esp32, moy_kernel, moycore
+
+
+def sram_here():
+    """sram_parts of this board, its modules imported (`tools/board.py BOARD
+    sram`)."""
+    return sram_parts(*_sram_mods())
 
 
 def sram_line(esp32=None, kernel=None, moycore=None):
     """The `SRAM` line, sram_parts in bytes on one line:
 
         SRAM total=T free=F largest=L low=W unnamed=U radio=N usb=- ...
-            tasks=name:part:bytes,...
+            kalloc=K sites=ra:bytes:blocks,... tasks=name:part:bytes,...
 
-    the tasks those holding internal SRAM, or `SRAM -` off a board."""
+    the tasks those holding internal SRAM, the kernel allocator's internal
+    blocks by the code address that asked (hex; `tools/board.py BOARD sram`
+    names each from the image's symbols), or `SRAM -` off a board."""
     got = sram_parts(esp32, kernel, moycore)
     if got is None:
         return "SRAM -"
@@ -527,6 +559,9 @@ def sram_line(esp32=None, kernel=None, moycore=None):
         out.append(" %s=%d" % (k, got[k]))
     for p in SRAM_PARTS:
         out.append(" %s=%s" % (p, _num(got["parts"][p])))
+    out.append(" kalloc=%s" % _num(got["kalloc"]))
+    out.append(" sites=" + ",".join(
+        "%x:%d:%d" % r for r in sorted(got["sites"], key=lambda r: -r[1])))
     out.append(" tasks=" + ",".join(
         "%s:%s:%d" % (name.replace(" ", "_").replace(",", "_").replace(":", "_"), part, n)
         for name, part, n in got["tasks"] if n))
@@ -623,6 +658,109 @@ def heapcaps_line(esp32=None, gc=None):
             live = gc.mem_alloc()
     out.append(" gc=%s/%s/%s" % (_num(held), _num(live), _num(areas)))
     return "".join(out)
+
+
+CODE_KEYS = ("area", "used", "free", "held", "held_n", "n",
+             "python", "lua", "aot", "elf")
+
+
+def code_line(code=None):
+    """The `CODE` line: the code area (native/moy_store/moy_code.h) in bytes.
+
+        CODE area=A used=U free=F held=H held_n=N n=N python=P lua=L aot=W elf=E
+
+    `moy_code.stats()`: the area's size, the live extents' sectors and their
+    count, the extents run since the reset (live or dropped) and their count,
+    the sectors neither holds, and the live sectors by kind. `CODE -` where
+    there is no area (no `moy_code`, a store formatted without one)."""
+    stats = getattr(code, "stats", None)
+    got = stats() if stats is not None else None
+    if got is None:
+        return "CODE -"
+    return "CODE " + " ".join("%s=%d" % (k, got[k]) for k in CODE_KEYS)
+
+
+def owners_line(moycore=None, moy_mem=None, covers=None):
+    """The `OWNERS` line: what the heaps hold by tagged owner, in bytes.
+
+        OWNERS lua_sram=S lua_psram=P lua_svc=V buffers=B covers=C
+
+    The cart's Lua heap, its internal and PSRAM bytes (`moycore.alloc_stats`:
+    its PSRAM is the live bytes outside the pool plus the pool's chunks,
+    which is what the VM holds), the bytes every app service's Lua state
+    holds (`moycore.svc_budget`), and the buffers the PSRAM ledger's BUFS
+    rows hold (`moy_mem.buf`), and of those the bytes the shelf's cover cache holds (`covers`,
+    `CoverCache.held`: a regenerable cache). A figure this build cannot read
+    is `-`."""
+    lua_s = lua_p = svc = buffers = cov = None
+    stats = getattr(moycore, "alloc_stats", None)
+    if stats is not None:
+        s = stats()
+        lua_s, lua_p = s[0], s[1] - s[4] + s[5]
+    budget = getattr(moycore, "svc_budget", None)
+    if budget is not None:
+        svc = budget()[1]
+    held_by = getattr(moy_mem, "held", None)
+    if held_by is not None:
+        buffers = held_by(moy_mem.BUFS)
+        held = getattr(covers, "held", None)
+        if held is not None:
+            cov = held()
+    return "OWNERS lua_sram=%s lua_psram=%s lua_svc=%s buffers=%s covers=%s" % (
+        _num(lua_s), _num(lua_p), _num(svc), _num(buffers), _num(cov))
+
+
+# The PSRAM ledger's stats() fields the LEDGER line carries (moy_mem.h's
+# moy_mem_stats_t, in its order), by the name the line gives each.
+LEDGER_FIELDS = ("psram_free", "psram_largest", "table_cap", "table_used", "table_high",
+                 "rows", "rows_high", "refused", "over", "cache_refused", "drops",
+                 "drop_bytes", "strays", "stale", "caches", "cache_bytes", "posts",
+                 "reserved", "runs")
+
+
+def ledger_line(moy_mem=None, gc=None):
+    """The `LEDGER` line: the PSRAM ledger's counts since boot
+    (native/moy_kernel/moy_mem.h), each kind's bytes, and the gc's growth
+    stall (tools/patch_gc_meters.py, gc.grows(); the longest since the last
+    read, which this read resets).
+
+        LEDGER psram_free=F ... stale=T procs=P ... cache=C grows=N added=A
+               grow_us=U grow_max_us=M
+
+    A figure this build cannot read is `-`; `LEDGER -` with no ledger."""
+    if moy_mem is None:
+        return "LEDGER -"
+    st = moy_mem.stats()
+    parts = ["%s=%d" % (k, v) for k, v in zip(LEDGER_FIELDS, st)]
+    parts += ["%s=%d" % (moy_mem.kind_name(k), moy_mem.held(k)) for k in range(moy_mem.KINDS)]
+    grows = getattr(gc, "grows", None)
+    g = grows() if grows is not None else (None,) * 4
+    parts += ["%s=%s" % (k, _num(v)) for k, v in zip(("grows", "added", "grow_us",
+                                                      "grow_max_us"), g)]
+    return "LEDGER " + " ".join(parts)
+
+
+CHAOS_MODES = ("off", "drop", "refuse")
+
+
+def chaos_line(moy_mem, args):
+    """`chaos drop|refuse|off`: the ledger's chaos lever
+    (native/moy_kernel/memory_budget.md §4.3), so a board's frames run with
+    every cache dropped at each take or every cache refused. CHAOS <mode>,
+    or REMOTE chaos: and what is missing."""
+    if moy_mem is None:
+        return "REMOTE chaos: this image has no PSRAM ledger (moy_mem)"
+    if len(args) != 1 or args[0] not in CHAOS_MODES:
+        return "REMOTE chaos: one of %s" % "|".join(CHAOS_MODES)
+    moy_mem.chaos(getattr(moy_mem, "CHAOS_" + args[0].upper()))
+    return "CHAOS %s" % args[0]
+
+
+def _import(name):
+    try:
+        return __import__(name)
+    except ImportError:
+        return None
 
 
 def luaprof_line(st, rng, top=10):
@@ -917,7 +1055,9 @@ def _remote_state(ws, keys=None):
     try:
         if not want("settings"):
             raise _Skip
-        sl = ws.settings_layer
+        sl = ws.built("settings_layer")
+        if sl is None:                       # a probe builds no Settings
+            raise _Skip
         f = sl._focused
         box = sl._host.box(f) if f else None
         st["settings"] = {
@@ -1080,8 +1220,9 @@ def _remote_state(ws, keys=None):
                        bool(pl.sched.steady)] if pl.tick_ms else None)
         st["uncap"] = bool(pl.sched.uncapped) if pl.tick_ms else None
         # The run's VM-free verdict (native/moy_play/moy_play.h), the
-        # kernel's rule over the cart's catalogue entry: what the census pins
-        # and the zero-upcall gate reads beside the frame's upcalls. None with
+        # kernel's rule over the cart's catalogue entry and the module the
+        # console picked for it (its launch's): what the census pins and the
+        # zero-upcall gate reads beside the frame's upcalls. None with
         # no cart in front, or no rule in the image.
         v = pl.verdict if st.get("cart") else None
         st["run"] = (None if v is None else
@@ -1242,6 +1383,11 @@ class DevChannel:
       skip, gov       retired with FRAMESKIP and the governor (#217); both
                       decline and name `steady`
       mem             a forced collect + the live/free split
+      ledger          the LEDGER line: the PSRAM ledger's counts and each
+                      kind's bytes, and the gc's growth stall (ledger_line)
+      chaos drop|refuse|off   the ledger's chaos lever (chaos_line): drop
+                      every unheld cache at each take, refuse every cache, or
+                      neither. Never persists; a boot is `off`
       bl 0|1          panel backlight. The board keeps RENDERING either way, so
                       a dark screen is a fine way to bench unattended.
       vol <0-7>       master audio level; 0 is silent
@@ -2188,16 +2334,21 @@ class DevChannel:
             print(heapcaps_line(esp32, gc))
             return
         if cmd == "sram":
-            try:
-                import esp32
-                import moy_kernel
-            except ImportError:
-                esp32 = moy_kernel = None
-            try:
-                import moycore
-            except ImportError:
-                moycore = None
-            print(sram_line(esp32, moy_kernel, moycore))
+            print(sram_line(*_sram_mods()))
+            return
+        if cmd == "code":
+            print(code_line(_import("moy_code")))
+            return
+        if cmd == "owners":
+            print(owners_line(_import("moycore"), _import("moy_mem"),
+                              getattr(ws, "covers", None)))
+            return
+        if cmd == "ledger":
+            import gc
+            print(ledger_line(_import("moy_mem"), gc))
+            return
+        if cmd == "chaos":
+            print(chaos_line(_import("moy_mem"), parts[1:]))
             return
         if cmd == "mem":
             import gc

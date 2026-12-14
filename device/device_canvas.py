@@ -21,7 +21,7 @@ _LayerComp its off-GC-heap DMA buffer as a BUF row and every canvas its CANVAS
 row. Also here: Image (indexed sprite, re-exported from
 moy_image), _LayerComp (the scroll-layer compositor), the MOY64 RGB565
 palette LUTs (PAL565 / PAL565_SW / PAL565_WIRE / _PAL565_WIRE_BUF), and the native-detection flags
-(LAYER_COPY_ASYNC / _RGB_KEY / _FONT8).
+(LAYER_COPY_ASYNC / _FONT8).
 
 Imports: `array` + the leaf device_util tick helpers; the native modules
 (moy_gfx/moy_alloc/framebuf) are imported lazily inside methods, and the
@@ -75,10 +75,7 @@ def _text_bytes(s):
 # keeps gc bytearrays -- their owners drop them implicitly (sheet gen bumps,
 # cart ns teardown) and an explicit free there would leak. A cart's PAINT
 # image is the exception this rule cost us; see _paint_bake_buf.
-try:
-    import moybuf as _moybuf
-except ImportError:
-    _moybuf = None
+import moy_mem as _mem
 try:
     import moy_glass as _glass_mod
 except ImportError:  # pragma: no cover - host tree: the ctypes binding
@@ -97,6 +94,9 @@ except ImportError:  # pragma: no cover - host tree: the ctypes binding
 # a layer takes from the canvas that made it), so one console's run end never
 # returns the pixels another's run is drawing into.
 _ROLE_LAYER = _glass_mod.ROLE_LAYER
+# The host's glass points a layer's canvas at nothing when its row goes, as a
+# board's neutered view does by itself (runtime/host/glass_binding.py, watch).
+_WATCH = getattr(_glass_mod, "watch", None)
 _ROLE_BAKE = _glass_mod.ROLE_BAKE
 _ROLE_SCRATCH = _glass_mod.ROLE_SCRATCH
 _BAKE_MASK = 1 << _ROLE_BAKE
@@ -156,14 +156,14 @@ def _bake_buf(img, nbytes):
 
     Not for an image that names an OWNER, whose bakes are the loan register's
     business alone. This path's buffers are freed by whoever owns the pixels
-    (CoverCache for a cover) and by _cache_rgb's variant eviction, and a buffer
+    (CoverCache for a cover), and a buffer
     the register also held would be freed twice -- which the C registry turns
     into a ValueError, or worse if the id were reused. The desktop backdrop is
     the first image to have both an owner and off-heap pixels (#186), so this
     was reachable rather than hypothetical."""
-    if (_moybuf is not None and isinstance(img.pix, memoryview)
+    if (isinstance(img.pix, (memoryview, _mem.Buf))
             and getattr(img, "_owner", None) is None):
-        return _moybuf.alloc(nbytes)
+        return _mem.buf(nbytes)
     return bytearray(nbytes)
 
 
@@ -226,6 +226,20 @@ def _paint_bake_buf(img, nbytes, owners=_OWNERS):
     return b.view
 
 
+def _cache_bake(img, nbytes, order):
+    """`img`'s bake as a ledger cache of drop `order` (`img._bake`, a ROLE_BAKE
+    row no owner holds): the one it has while it is live and of this size, or
+    a new one; None where the ledger has no headroom for it."""
+    b = getattr(img, "_bake", None)
+    if b is not None and b.live and b.nbytes == nbytes:
+        return b.view
+    if b is not None:
+        b.release()
+    b = _glass_mod.cache(nbytes, order, _ROLE_BAKE)
+    img._bake = b if b.live else None
+    return b.view if b.live else None
+
+
 def _sweep_bakes():
     """Forget the bakes whose rows have gone (their owner reclaimed them): an
     image that still points at one re-bakes on its next draw, never reads the
@@ -249,6 +263,29 @@ def _release_bakes(owner, owners=_OWNERS):
     if h is not None:
         _glass_mod.reclaim(h, _BAKE_MASK)
         _sweep_bakes()
+
+def _indices(img):
+    """An Image's pixels as one byte each, which moy_gfx.image reads: a bytes,
+    bytearray or memoryview `pix` as it stands (a paint image, a cart's
+    buffer), so an edit to it shows on the next draw; any other sequence (the
+    list from_ascii builds) converted once and kept on the image as `_ix`,
+    a negative index, its own `transparent` one and a missing tail as 255,
+    which draws nothing, and every other index masked to the palette."""
+    pix = img.pix
+    if isinstance(pix, (bytes, bytearray, memoryview)):
+        return pix
+    ix = getattr(img, "_ix", None)
+    if ix is None:
+        n = img.w * img.h
+        t = img.transparent
+        m = len(pix)
+        ix = bytearray(n)
+        for i in range(n):
+            p = pix[i] if i < m else -1
+            ix[i] = p & 63 if p is not None and p >= 0 and p != t else 255
+        img._ix = ix
+    return ix
+
 
 # MOY64 palette as RGB565 (libmoy's moy_data.c, the spec's palette.json, baked).
 PAL565 = (
@@ -398,12 +435,6 @@ _PAL565_INDEX = {}
 for _i in range(len(PAL565_WIRE) - 1, -1, -1):
     _PAL565_INDEX[PAL565_WIRE[_i]] = _i
 del _i
-
-# RGB565 colour-key for native sprite blits: transparent sprite pixels are baked
-# to this value so moy_gfx.blit565 skips them. Magenta is absent from MOY64; a
-# visible pixel that happens to equal it is nudged by one LSB when the cache is
-# built (see DeviceCanvas._cache_rgb), so it can never read as transparent.
-_RGB_KEY = 0xF81F
 
 # GDMA async layer copy (#54 St.2 / #63 / #66): tied to the SRAM-bounce flush.
 # The copy is correct and fast (layer 7ms -> 0.04ms, plus it keeps the dcache
@@ -654,7 +685,6 @@ class DeviceCanvas:
         # (#72's Letter Blitz disease) now re-bakes once per distinct tint.
         self._pal_state_ids = None    # state key -> id (lazy; identity = 0)
         self._pal_state_next = 1
-        self._rgb_bakes = 0           # per-pixel bake count (test/diag proof)
         # Alloc-free state keys for the COMMON tints: a running count of entries that
         # differ from identity (pal) / opaque (palt), and the single differing index
         # while exactly one does (-1 none, -2 unknown/multi). A one-entry remap -- the
@@ -726,14 +756,15 @@ class DeviceCanvas:
         # that ships a palette but never calls pal() would id as 0 under BOTH
         # tables and reuse sprite variants baked in the other one.
         self._pal_epoch = 0
-        self._wire_pal_arr = None      # #167 fill_spans palette cache (see _wire_pal)
-        self._wire_pal_gen = -1
         self._inks = None              # blit_indices_scale's table under inks:
                                        # [table, its views, the pal gen it holds]
         # The row's draw state and colour table, kept in step on EVERY canvas,
         # gated or not: native/moy_ui's primitives draw into the row through
         # them, so a host canvas (no draw gates) carries the same clip,
-        # palette and op counters a board's does.
+        # palette and op counters a board's does. The colour table is
+        # _wire[_pal_map], kept so by every pal() and palette change, and
+        # each index draw (an Image, a sheet tile, a span, a map) resolves
+        # through it.
         st = self._gate_state = self._crow.state
         self._gate_pal = self._crow.pal
         st[_ST_W] = self.w             # the stride: a new canvas owns its buffer
@@ -982,11 +1013,23 @@ class DeviceCanvas:
             c = int(c0) & 63
             v = int(c1) & 63
             sp[c] = v
-            self._wire[c] = self._wire_base[v]
-            self._palgen = self._pal_state_id()   # spal is part of the key
-            self._wire_pal_gen = -1
-            if self._gate_pal is not None:
-                self._sync_gate_pal()
+            word = self._wire_base[v]
+            self._wire[c] = word
+            # A fresh id rather than a content one: nothing keeps a bake per
+            # palette state any more, so what the id guards is a 64-entry
+            # table, and a fade's 64 calls a frame must each cost a few
+            # stores, not a key built and looked up.
+            self._palgen = self._pal_state_next
+            self._pal_state_next += 1
+            gp = self._gate_pal
+            if gp is not None:            # the gate table is _wire[pal_map]
+                if self._pal_delta:
+                    pm = self._pal_map
+                    for i in range(64):
+                        if pm[i] == c:
+                            gp[i] = word
+                else:
+                    gp[c] = word
             self._pal_dirty = True
             return
         # The gate's RGB565 table is maintained INCREMENTALLY here (one poke per
@@ -1034,11 +1077,9 @@ class DeviceCanvas:
 
     def _unfold_screen(self):
         # Back to the base table (stock or a cart palette). The gate table
-        # mirrors _wire[pal_map] and is rebuilt from it; the fill_spans LUT is
-        # keyed on _palgen and re-derives on its next use.
+        # mirrors _wire[pal_map] and is rebuilt from it.
         self._spal = None
         self._wire = self._wire_base
-        self._wire_pal_gen = -1
         if self._gate_pal is not None:
             self._sync_gate_pal()
 
@@ -1248,7 +1289,6 @@ class DeviceCanvas:
         self._pal_epoch = self._pal_state_next
         self._pal_state_next += 1
         self._palgen = self._pal_state_id()
-        self._wire_pal_gen = -1                # force the fill_spans LUT rebuild
         if getattr(self, "_gate_pal", None) is not None:
             self._sync_gate_pal()              # the C gate's table mirrors it
 
@@ -1697,24 +1737,9 @@ class DeviceCanvas:
         col = -1 if c < 0 else self._col(c)
         self._gfx.fill_spans(self._buf, self._stride, self._bh, arr,
                              -1 if n is None else n, ox, oy, col,
-                             None if col >= 0 else self._wire_pal(),
+                             None if col >= 0 else self._gate_pal,
                              self._cam_x, self._cam_y,
                              self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
-
-    def _wire_pal(self):
-        """A 64-entry RGB565 table for fill_spans' per-quad colour lookup, rebuilt
-        only when the pal state changes (`_palgen` is the same content id the
-        sprite bakes key on)."""
-        if self._wire_pal_gen != self._palgen or self._wire_pal_arr is None:
-            wp = self._wire_pal_arr
-            if wp is None:
-                wp = array("H", bytearray(2 * 64))
-                self._wire_pal_arr = wp
-            pm = self._pal_map
-            for i in range(64):
-                wp[i] = self._wire[pm[i]]
-            self._wire_pal_gen = self._palgen
-        return self._wire_pal_arr
 
     def circ(self, cx, cy, r, c):
         if self._fillp:
@@ -1970,7 +1995,7 @@ class DeviceCanvas:
         # arbitrary scale, unlike spr()'s integer one (#167). Nearest-neighbour
         # and per-destination-pixel by nature (every pixel is a different texel).
         # Native (#167 shape B): one moy_gfx.sspr call, sampling the index sheet
-        # and resolving through the _wire_pal LUT -- the Python lane measured
+        # and resolving through the _gate_pal table -- the Python lane measured
         # 36ms/op at 20x20 on the S3 bench (#66), 90us/PIXEL, which is why the
         # kernel exists. Fallback: that Python lane, kept as the no-moy_gfx
         # path. Host twin: runtime/canvas.py Canvas.sspr.
@@ -1985,7 +2010,7 @@ class DeviceCanvas:
         self._gfx.sspr(self._buf, self._stride, self._bh,
                        sheet.pix, sheet.w, sheet.h, sx, sy, sw, sh,
                        dx, dy, dw, dh, int(colorkey), int(flip),
-                       self._wire_pal(), self._palt,
+                       self._gate_pal, self._palt,
                        self._cam_x, self._cam_y,
                        self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
 
@@ -2009,7 +2034,7 @@ class DeviceCanvas:
         if sw <= 0 or sh <= 0 or scale <= 0:
             return
         if inks is None:
-            pal = self._wire_pal()
+            pal = self._gate_pal
             palt = self._palt
         else:
             pal = self._inks_pal(inks)
@@ -2036,7 +2061,7 @@ class DeviceCanvas:
             st = self._inks = [t, [mv[:64 + k] for k in range(self.INKS + 1)], -1]
         t = st[0]
         if st[2] != self._palgen:
-            wp = self._wire_pal()
+            wp = self._gate_pal
             for i in range(64):
                 t[i] = wp[i]
             st[2] = self._palgen
@@ -2069,133 +2094,67 @@ class DeviceCanvas:
                         tilemap.cells, tilemap.w, tilemap.h,
                         sheet.pix, sheet.w, sheet.h,
                         x0, y0, x1, y1, u, v, du, dv, ck,
-                        self._wire_pal(), self._palt,
+                        self._gate_pal, self._palt,
                         self._cam_x, self._cam_y,
                         self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
 
     def spr(self, img, x, y, scale=1, flip=0):
-        # TIC-80 flip: 0=none, 1=h, 2=v, 3=both (#11). Camera offsets the dst; the
-        # clip rect is passed to the native blit (or honoured in the fallback). pal +
-        # palt are baked into the cached RGB565 copy (re-baked when _palgen changes).
-        # An Image blit is NOT part of an auto-batch (#63): flush any pending sheet-tile
-        # run first (so it lands underneath), then draw this one immediately.
-        if self._batch_arr[0] > 4:
-            self.flush_batch()
-        x = int(x) - self._cam_x
-        y = int(y) - self._cam_y
-        scale = int(scale)
-        flip = int(flip)
-        if scale < 1:
-            scale = 1
-        # Paint-image fast path (#63 Fold 3): a big MOY64 index bitmap (images/*.moyimg)
-        # bakes to RGB565 ONCE via the native blit_indices kernel (one C call over the
-        # whole bitmap, NOT the per-pixel _cache_rgb loop over ~77k px), cached on the
-        # Image by identity; then blit565 stamps it opaquely per frame. Only the 1:1
-        # placement under an identity palette takes it (a scaled/flipped/recoloured paint
-        # image falls through to the general cached path -- correct, just slower once).
-        # The clean full-screen-background path is spr(bg, 0, 0) into a make_layer once,
-        # then draw_layer per frame -- the bake happens off the per-frame hot path.
-        if (getattr(img, "_paint", False) and scale == 1 and flip == 0
-                and self._palgen == 0):
+        # An Image placed at x, y: `scale` a whole-number enlargement, `flip`
+        # TIC-80's (0 none, 1 h, 2 v, 3 both, #11). The whole picture through
+        # moy_gfx.image, so nothing is baked -- but for the SYSTEM's pictures
+        # (the desk's backdrop, a window's raster: `_paint`), which a 1:1
+        # opaque placement under the identity palette bakes to RGB565 once
+        # (_bake_indices, kept on the image as _rgb_i, lent off the gc heap to
+        # an owned one) and stamps with blit565, the desk's per-frame copy.
+        # A cart's numbers go to the kernel as they are (it truncates a float
+        # as int() does): each int() here was a builtin's lookup and call.
+        if (scale == 1 and flip == 0 and self._palgen == 0
+                and getattr(img, "_paint", False)):
+            if self._batch_arr[0] > 4:
+                self.flush_batch()
             if getattr(img, "_rgb_i", None) is None:
                 self._bake_indices(img)
-            self._gfx.blit565(self._buf, self._stride, self._bh, x, y,
+            self._gfx.blit565(self._buf, self._stride, self._bh,
+                              int(x) - self._cam_x, int(y) - self._cam_y,
                               img._rgb_i, img.w, img.h, -1,
                               self._clip_x0, self._clip_y0,
                               self._clip_x1, self._clip_y1)
             return
-        # Blit a cached, pre-scaled+flipped+pal-applied RGB565 copy in one C call. The
-        # cache lives on the Image (sheet tiles are reused across frames via the
-        # make_api tile cache, so the rebuild is once-per-(sprite,scale,flip,pal)).
-        # #63 fast-by-default: the last-used bake is the hot single slot; on a miss the
-        # per-Image VARIANT dict ((scale, flip, pal-state-id) -> bake) is consulted
-        # before re-baking, so a sprite drawn at alternating tints/scales each frame
-        # (the pal()/spr()/pal() kid idiom, glyphs at 2 sizes, ...) bakes each variant
-        # ONCE and swaps, instead of the per-frame per-pixel rebake #72 diagnosed.
-        if (getattr(img, "_rgb", None) is None
-                or getattr(img, "_rgb_scale", 0) != scale
-                or getattr(img, "_rgb_flip", -1) != flip
-                or getattr(img, "_rgb_palgen", -1) != self._palgen):
-            if not self._rgb_variant(img, scale, flip):
-                self._cache_rgb(img, scale, flip)
-        self._gfx.blit565(self._buf, self._stride, self._bh, x, y,
-                          img._rgb, img._rgb_w, img._rgb_h, _RGB_KEY,
-                          self._clip_x0, self._clip_y0,
-                          self._clip_x1, self._clip_y1)
+        if self._batch_arr[0] > 4:
+            self.flush_batch()
+        scale = scale // 1
+        if scale < 1:
+            scale = 1
+        w = img.w
+        h = img.h
+        self._gfx.image(self._buf, self._stride, self._bh, _indices(img), w, h,
+                        0, 0, w, h, x, y, w * scale, h * scale,
+                        -1, img.transparent, flip, self._gate_pal, self._palt,
+                        self._cam_x, self._cam_y, self._clip_x0, self._clip_y0,
+                        self._clip_x1, self._clip_y1)
 
-    def _rgb_variant(self, img, scale, flip):
-        # Promote a previously-baked (scale, flip, pal-state) variant into the hot
-        # single slot (reference swaps, no pixel work). False -> the caller re-bakes.
-        var = getattr(img, "_rgb_variants", None)
-        if var is None:
-            return False
-        v = var.get((scale, flip, self._palgen))
-        if v is None:
-            return False
-        img._rgb, img._rgb_w, img._rgb_h = v
-        img._rgb_scale = scale
-        img._rgb_flip = flip
-        img._rgb_palgen = self._palgen
-        return True
-
-    def _cache_rgb(self, img, scale, flip=0):
-        # Bake the indexed sprite into an RGB565 buffer at `scale`, mirrored per
-        # `flip`, with pal remap + palt transparency applied; transparent pixels set
-        # to _RGB_KEY so blit565 skips them. Built rarely (cached), so the per-pixel
-        # loop here is fine -- it's the per-frame blit that matters.
-        import framebuf
-
-        w = img.w * scale
-        h = img.h * scale
-        buf = _bake_buf(img, w * h * 2)   # #186: off-heap for off-heap images
-        fb = framebuf.FrameBuffer(buf, w, h, framebuf.RGB565)
-        fb.fill(_RGB_KEY)
-        pal = self._wire
-        pmap = self._pal_map
-        palt = self._palt
-        t = img.transparent
-        pix = img.pix
-        iw = img.w
-        ih = img.h
-        fx = flip & 1
-        fy = (flip >> 1) & 1
-        for sy in range(ih):
-            ssy = (ih - 1 - sy) if fy else sy
-            base = ssy * iw
-            for sx in range(iw):
-                ssx = (iw - 1 - sx) if fx else sx
-                p = pix[base + ssx]
-                if p == t or p < 0 or palt[p & 63]:
-                    continue
-                col = pal[pmap[p & 63]]
-                if col == _RGB_KEY:
-                    col ^= 0x20          # nudge a visible pixel off the colour-key
-                fb.fill_rect(sx * scale, sy * scale, scale, scale, col)
-        img._rgb = buf
-        img._rgb_w = w
-        img._rgb_h = h
-        img._rgb_scale = scale
-        img._rgb_flip = flip
-        img._rgb_palgen = self._palgen
-        # #63 fast-by-default: remember this bake in the per-Image variant dict so a
-        # later return to this (scale, flip, tint) swaps references instead of
-        # re-baking. Capped small: sprites are tiny (a variant is w*h*scale^2*2B) but
-        # a pathological cart could churn states -- past 6 variants, drop and re-learn.
-        var = getattr(img, "_rgb_variants", None)
-        if var is None:
-            var = img._rgb_variants = {}
-        elif len(var) >= 6:
-            if _moybuf is not None:
-                # #186: off-heap variants must be returned before the dict
-                # forgets them -- EXCEPT the buffer the hot _rgb slot still
-                # aliases (it frees when the image is evicted, or when a
-                # later re-bake drops it from both places).
-                for _v in var.values():
-                    if isinstance(_v[0], memoryview) and _v[0] is not img._rgb:
-                        _moybuf.free(_v[0])
-            var.clear()
-        var[(scale, flip, self._palgen)] = (buf, w, h)
-        self._rgb_bakes += 1
+    def image(self, img, sx, sy, sw, sh, dx, dy, dw=None, dh=None,
+              colorkey=-1, flip=0):
+        # The sw x sh region at (sx, sy) of an Image stretched to dw x dh at
+        # (dx, dy): sspr's pixels sampled from the picture -- libmoy's
+        # moy_bitmap_sspr, through moy_gfx.image -- under camera, clip, pal
+        # and palt, with `colorkey` and the Image's own `transparent` index
+        # both keyed. A sample past the picture, or an index past the palette
+        # (a negative one in a list), draws nothing. Drawn from the indices on
+        # every call: a whole-number enlargement resolves each source pixel
+        # once, and nothing is baked or kept beyond a list's one conversion
+        # (_indices). An Image blit is NOT part of an auto-batch (#63): a
+        # pending sheet-tile run is flushed first, so it lands underneath.
+        if self._batch_arr[0] > 4:
+            self.flush_batch()
+        if dw is None:
+            dw = sw
+        if dh is None:
+            dh = sh
+        self._gfx.image(self._buf, self._stride, self._bh, _indices(img), img.w, img.h,
+                        sx, sy, sw, sh, dx, dy, dw, dh, colorkey, img.transparent,
+                        flip, self._gate_pal, self._palt, self._cam_x, self._cam_y,
+                        self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
 
     def _bake_indices(self, img):
         # Bake a paint image's MOY64 indices -> an opaque RGB565 buffer ONCE via the
@@ -2274,7 +2233,7 @@ class DeviceCanvas:
         self._gfx.blit_map(self._buf, self._stride, self._bh, dsx, dsy,
                            cells, mw, mh, mx, my, w, h,
                            sheet.pix, sheet.w, sheet.h,
-                           self._wire_pal(), self._palt, int(colorkey), scale,
+                           self._gate_pal, self._palt, int(colorkey), scale,
                            self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
         self._t_map_us += _ticks_diff(_ticks_us(), _t0)
 
@@ -2390,7 +2349,7 @@ class DeviceCanvas:
         _t0 = _ticks_us()              # #63 DRAW2: time the native sprite batch
         self._gfx.blit_batch(self._buf, self._stride, self._bh, a,
                              sheet.pix, sheet.w, sheet.h,
-                             self._wire_pal(), self._palt,
+                             self._gate_pal, self._palt,
                              int(colorkey), scale,
                              self._cam_x, self._cam_y,
                              self._clip_x0, self._clip_y0,
@@ -2431,7 +2390,7 @@ class DeviceCanvas:
         _t0 = _ticks_us()                           # #63 DRAW2: time the native sprite batch
         self._gfx.blit_batch(self._buf, self._stride, self._bh, items,
                              sheet.pix, sheet.w, sheet.h,
-                             self._wire_pal(), self._palt,
+                             self._gate_pal, self._palt,
                              int(colorkey), scale,
                              self._cam_x, self._cam_y,
                              self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
@@ -2541,15 +2500,16 @@ class DeviceCanvas:
                 o = 2 * (ty * stride + x0)
                 d[o:o + 2 * (x1 - x0)] = row[2 * (x0 - x):2 * (x1 - x)]
 
-    def backdrop(self, rec, c, img=None, surface=None):
+    def backdrop(self, rec, c, img=None, surface=None, order=-1):
         """A theme's backdrop (`moy_gfx.backdrop`, native/moy_gfx/moy_backdrop.h):
         the records `rec` over colour `c`, across the whole surface. Into
         `img`'s one RGB565 bake (`_rgb_i`, img.w x img.h, lent to img's owner
-        as a picture's bake is: _paint_bake_buf), or, with no img, onto this
-        canvas inside its clip; `surface` (x, y, w, h) places the surface the
-        shapes are laid out on, in this canvas's pixels (a bar's strip takes
-        its rows of the screen's). The shapes drawn, or -1 where `rec` is
-        malformed and the fill alone is drawn."""
+        as a picture's bake is: _paint_bake_buf; with `order`, a ledger cache
+        of that drop order, `img._bake`, None where the ledger refuses it), or,
+        with no img, onto this canvas inside its clip; `surface` (x, y, w, h)
+        places the surface the shapes are laid out on, in this canvas's pixels
+        (a bar's strip takes its rows of the screen's). The shapes drawn, or
+        -1 where `rec` is malformed and the fill alone is drawn."""
         if self._batch_arr[0] > 4:
             self.flush_batch()
         col = self._col(c)
@@ -2557,7 +2517,13 @@ class DeviceCanvas:
         if img is not None:
             w = img.w
             h = img.h
-            buf = _paint_bake_buf(img, w * h * 2, self._owners)
+            if order < 0:
+                buf = _paint_bake_buf(img, w * h * 2, self._owners)
+            else:
+                buf = _cache_bake(img, w * h * 2, order)
+                if buf is None:
+                    img._rgb_i = None
+                    return None
             n = g.backdrop(buf, w, 0, 0, w, h, rec, col, WIRE_SWAPPED, 0, 0, w, h)
             img._rgb_i = buf
             return n
@@ -2733,7 +2699,10 @@ class DeviceCanvas:
         # The compact-first collect a big GC-heap layer needs lives in _LayerComp,
         # on the one path that allocates from the gc heap.
         own = 0 if owner is None else _owner_h(owner, self._owners)
-        lay = self._make_layer(_LayerComp(int(w), int(h), self._gfx, own))
+        comp = _LayerComp(int(w), int(h), self._gfx, own)
+        lay = self._make_layer(comp)
+        if _WATCH is not None:
+            _WATCH(comp._b, lay)
         lay._owners = self._owners
         lay.RETAINED_FRAMES = 1        # #113: a layer is ONE persistent buffer (the class
                                        # default 2 describes the ROOT ping-pong only) -- a
@@ -2759,6 +2728,85 @@ class DeviceCanvas:
         # windows, tests) is the kernel's, freed by release().
         return lay
 
+    def cache_bytes(self, n, order):
+        """A ledger cache of `n` bytes that is no layer (`moy_mem.cache`: a
+        shelf cover's picture), asked under new_cache's rule: a size refused
+        is not asked for again until a layer is released (`_SHORT`), and is
+        a buffer that is not live meanwhile."""
+        n = int(n)
+        short = _SHORT[0]
+        if short and n >= short:
+            return _REFUSED
+        b = _mem.cache(n, order)
+        if not b.live:
+            _SHORT[0] = n if not short or n < short else short
+        return b
+
+    def new_cache(self, w, h, order):
+        """A layer the ledger may drop (native/moy_kernel/moy_mem.h, THE
+        CACHES): `order` is moy_mem's drop order (STAMP, SNAPSHOT, RETAINED,
+        HELD_PAGE, BACKDROP, STRIP, BAKE). Always a layer; `live` is False
+        where the ledger refused it for want of headroom, and turns False when
+        it is dropped, after which a draw into it or from it writes nothing
+        (native/moy_kernel/memory_budget.md §4.3): its holder tests `live`
+        before each use and draws without it, or makes it again. `hold()` keeps it from
+        the drops until `unhold()`, and `with lay.hold():` for the block.
+        A size refused is not asked for again (each refusal is counted, and
+        holders ask on frames) until a layer is released: one that size or
+        larger is refused here meanwhile (`_SHORT`)."""
+        w = int(w)
+        h = int(h)
+        short = _SHORT[0]
+        if short and w * h * 2 >= short:
+            comp = _LayerComp(w, h, self._gfx, 0, _ROLE_LAYER, -2)
+        else:
+            comp = _LayerComp(w, h, self._gfx, 0, _ROLE_LAYER, int(order))
+            if not comp._b.live:
+                _SHORT[0] = w * h * 2 if not short or w * h * 2 < short else short
+        lay = self._make_layer(comp)
+        if _WATCH is not None and comp._b is not _REFUSED:
+            _WATCH(comp._b, lay)
+        lay._owners = self._owners
+        lay.RETAINED_FRAMES = 1
+        if self._wire is not _PAL565_WIRE_BUF:
+            lay.palette = self._palette
+        lay.shift_costs(self.LAYER_SHIFT_COST, self.LAYER_SHIFT_COST)
+        return lay
+
+    @property
+    def live(self):
+        """Whether this canvas still has its pixels: False for a cache the
+        ledger refused or dropped, and for a released layer."""
+        b = getattr(self._comp, "_b", self)
+        return b is self or (b is not None and b.live)
+
+    def hold(self):
+        b = getattr(self._comp, "_b", None)
+        if b is not None:
+            b.hold()
+        return self
+
+    def unhold(self):
+        b = getattr(self._comp, "_b", None)
+        if b is not None:
+            b.unhold()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, exc, tb):
+        # three named arguments, not `*exc`: a tuple made per block is a
+        # frame's garbage (tests/test_frame_alloc.py)
+        self.unhold()
+
+    def keep(self, order):
+        """This layer made a ledger cache of `order` where it stands (a
+        parked window's stamp), or with `order` -1 a required layer again:
+        False where its pixels are gone (a dropped cache), and the holder
+        makes it again."""
+        b = getattr(self._comp, "_b", None)
+        return b is not None and b.keep(int(order))
+
     def release(self):
         """Free this LAYER's pixel buffer now (see _LayerComp.release): the
         windowed WM's verb for a window that died or is being rebuilt, the drag
@@ -2768,6 +2816,8 @@ class DeviceCanvas:
         next user. A root canvas (no releasable compositor) ignores it."""
         rel = getattr(self._comp, "release", None)
         if rel is not None:
+            if self.live:
+                _SHORT[0] = 0           # room again, maybe: a refused cache asks again
             rel()
             self._buf = _NO_PIXELS
             self._crow.point(_NO_PIXELS)
@@ -3113,6 +3163,33 @@ class SystemCanvas(DeviceCanvas):
 _NO_PIXELS = bytearray(2)
 
 
+class _Refused:
+    """The buffer of a cache layer refused without asking (`new_cache`'s
+    `_SHORT`): not live, no bytes, nothing to hold or give back."""
+    live = False
+    h = 0
+    nbytes = 0
+    view = memoryview(bytearray(0))
+
+    def hold(self):
+        return self
+
+    def unhold(self):
+        pass
+
+    def release(self):
+        pass
+
+    def keep(self, order):
+        return False
+
+
+_REFUSED = _Refused()
+# The fewest bytes a cache was refused at since a layer was last released
+# (0: none): `new_cache` asks no more for that size or larger until then.
+_SHORT = [0]
+
+
 def _blit565_resize_py(d, stride, buf, w, h, x, y, tw, th, cx0, cy0, cx1, cy1):
     """`blit565_resize` with no kernel: the same sampling (each target
     pixel's centre in the source), a target row at a time. Its own function:
@@ -3148,10 +3225,12 @@ class _LayerComp:
     of the pool; when PSRAM refuses even after the pool is evicted, the glass
     falls back to the gc heap (compacting first for a big one) and counts it."""
 
-    def __init__(self, w, h, gfx, owner=0, role=_ROLE_LAYER):
+    def __init__(self, w, h, gfx, owner=0, role=_ROLE_LAYER, order=-1):
         self._w = w
         self._h = h
-        b = _glass_mod.buf(w * h * 2, role, owner)
+        b = (_REFUSED if order == -2
+             else _glass_mod.buf(w * h * 2, role, owner) if order < 0
+             else _glass_mod.cache(w * h * 2, order, role))
         self._b = b
         self._buf = b.view
         self._gfx = gfx

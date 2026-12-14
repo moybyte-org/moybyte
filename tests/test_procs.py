@@ -140,6 +140,20 @@ def test_focusing_a_background_game_promotes_it(tmp_path):
     assert ws.procs.list == [p]
 
 
+def test_the_logs_current_process_is_the_promoted_runs(tmp_path):
+    """A focus's promotion makes the promoted run the log's current process,
+    and closing the run it displaced leaves that one current, alive."""
+    import moy_log
+    ws, drv, wa, wb = _two(tmp_path)
+    star = ws.procs.list[0].player
+    ws.wm.move_focus("run:1")
+    drv.frame(1 / 30)
+    assert ws.run.player is star and moy_log.current() == star.pid
+    ws.wm.close_window_kind("run:1")
+    drv.frame(1 / 30)
+    assert ws.procs.list == [] and moy_log.current() == star.pid
+
+
 def test_closing_a_background_game_releases_its_run(tmp_path):
     ws, drv, wa, wb = _two(tmp_path)
     p = ws.procs.list[0]
@@ -515,3 +529,94 @@ def test_the_divisor_follows_the_loops_period(tmp_path):
     for _ in range(120):
         drv.frame(1 / 60)
     assert ws.procs.n == procs.THROTTLE_MIN
+
+
+def _calc_tape(ws, drv, keys="7+5="):
+    from ws_helpers import open_calc
+    open_calc(ws)
+    drv.frame(1 / 30)
+    for k in keys:
+        ws.run.player.tree.act("key", k)
+    drv.frame(1 / 30)
+    return [r.line for r in ws.run.player.ns["s"].tape]
+
+
+def test_an_app_opened_again_comes_forward_as_it_was(tmp_path):
+    """A shipped app's window opened again came forward with its state
+    (`wm.bring_forward`); an app cart's run does the same, its process kept,
+    where a game's own cart runs again."""
+    ws = build_desktop_ws(tmp_path)
+    drv = make_drv(ws)
+    ws.home.open_desk()
+    drv.frame(1 / 30)
+    assert _calc_tape(ws, drv) == ["7 + 5 = 12"]
+    ns = ws.run.player.ns
+    from ws_helpers import open_calc
+    open_calc(ws)
+    drv.frame(1 / 30)
+    assert ws.run.player.ns is ns
+    assert [r.line for r in ns["s"].tape] == ["7 + 5 = 12"]
+
+
+def test_two_app_carts_run_side_by_side_on_the_desk(tmp_path):
+    """Apps are carts, so the running set holds them as it holds games:
+    Notes opened beside Calc leaves Calc in its own window, its state kept,
+    and focusing it brings it back to the front."""
+    ws = build_desktop_ws(tmp_path)
+    drv = make_drv(ws)
+    ws.home.open_desk()
+    drv.frame(1 / 30)
+    _calc_tape(ws, drv)
+    notes = next(c for c in ws.carts.all if c["title"] == "Notes")
+    ws.app_guard.forgive(ws.spine.app_cart_id(notes))
+    ws.open(notes)
+    drv.frame(1 / 30)
+    assert ws.cart["title"] == "Notes" and ws.run.player.cart_error is None
+    assert [p.title() for p in ws.procs.list] == ["Calc"]
+    p = ws.procs.list[0]
+    assert p.app and p.key in ws.wm.windows
+    assert [r.line for r in p.player.ns["s"].tape] == ["7 + 5 = 12"]
+    from ws_helpers import open_calc
+    open_calc(ws)
+    drv.frame(1 / 30)
+    assert ws.cart["title"] == "Calc"
+    assert [r.line for r in ws.run.player.ns["s"].tape] == ["7 + 5 = 12"]
+    assert [q.title() for q in ws.procs.list] == ["Notes"]
+
+
+def test_an_app_held_aside_lays_out_in_its_own_window(tmp_path):
+    """An app cart held aside in its window draws its page at that window's
+    content size, never at the front app's: Calc's window is smaller than
+    Notes', and Notes beside it was laid out to Calc's (a band of desk at its
+    window's foot, on both P4s, 2026-12-09)."""
+    ws = build_desktop_ws(tmp_path)
+    drv = make_drv(ws)
+    ws.home.open_desk()
+    drv.frame(1 / 30)
+    notes = next(c for c in ws.carts.all if c["title"] == "Notes")
+    ws.app_guard.forgive(ws.spine.app_cart_id(notes))
+    ws.open(notes)
+    drv.frame(1 / 30)
+    from ws_helpers import open_calc
+    open_calc(ws)
+    drv.frame(1 / 30)
+    front = ws.wm.windows["desktop"]
+    ws.wm.resize_window(front, front.w - 60, front.h - 40)
+    for _ in range(4):
+        drv.frame(1 / 30)
+    assert ws.cart["title"] == "Calc"
+    sw, sh = ws.wm.app_surface()
+
+    def own(key):
+        _x, _y, cw, ch = ws.wm.windows[key].content_rect()
+        return (min(cw, sw), min(ch, sh))
+    assert ws.app_window_size() == own("desktop")
+    p = ws.procs.list[0]
+    assert p.title() == "Notes" and own(p.key) != own("desktop")
+    was = ws.procs._install(p)             # as its step and its paint serve it
+    try:
+        assert ws.app_window_size() == own(p.key)
+        assert ws.bar_layer.content_rect("tool")[2:] == own(p.key)
+    finally:
+        ws.procs._uninstall(p, was)
+    assert ws.app_window_size() == own("desktop")

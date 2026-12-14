@@ -51,7 +51,7 @@ pytestmark = pytest.mark.skipif(
 
 
 @contextlib.contextmanager
-def _twin(tmp_path, mode, close_after=None, busy_after=None):
+def _twin(tmp_path, mode, close_after=None, busy_after=None, busy_for=None):
     """serve.py's board twin with a faked /update of the given shape.
 
     Yields `(base_url, process)`. The process is handed out because one test
@@ -72,6 +72,8 @@ def _twin(tmp_path, mode, close_after=None, busy_after=None):
         argv += ["--close-after", str(close_after)]
     if busy_after is not None:
         argv += ["--busy-after", str(busy_after)]
+    if busy_for is not None:
+        argv += ["--busy-for", str(busy_for)]
     server = subprocess.Popen(argv, cwd=RUNNER, stdout=open(tmp_path / "twin.log", "w"),
                               stderr=subprocess.STDOUT)
     base = "http://127.0.0.1:%d" % port
@@ -94,7 +96,7 @@ def _twin(tmp_path, mode, close_after=None, busy_after=None):
 
 def _probes(scenario, base, outdir):
     run = subprocess.run(
-        ["node", "browsershot.mjs", "scenarios/" + scenario, str(outdir)],
+        ["node", "browsershot.mjs", os.path.join("scenarios", scenario), str(outdir)],
         cwd=RUNNER, env=dict(os.environ, MOY_BASE=base),
         capture_output=True, text=True, timeout=300)
     assert run.returncode == 0, \
@@ -379,6 +381,44 @@ def test_a_busy_board_is_neither_a_goodbye_nor_lost(tmp_path):
         assert p["live"]["link"] is None, p["live"]
         assert p["after"]["link"] is None, (
             "a busy board was reported as gone: %r" % (p["after"],))
+
+
+def test_a_batch_a_board_stays_too_busy_for_is_given_up_and_said(tmp_path):
+    """A board that answers every push busy (a Zero whose heap has no block
+    for even one op's batch) is asked again, the batches smaller, and after a
+    run of busy answers the page gives the batch up and says that what was
+    saved is not on the console: a silent retry forever was the C3's full
+    store test with Moy Mesh running."""
+    web_e2e.require("update")
+    from runtime.carts import moy_pack
+    src = tmp_path / "src" / "zbench.busy.moy"
+    src.mkdir(parents=True)
+    (src / "manifest.json").write_text(json.dumps({
+        "format": "moy-1", "version": 1, "title": "Busy", "id": "zbench.busy",
+        "runtime": "python", "main": "main.py", "canvas": "128x128",
+        "moybyte": {"type": "game", "permissions": ["graphics"]}}))
+    (src / "main.py").write_text("def _draw():\n    cls(1)\n" + "# pad\n" * 6000)
+    archive = tmp_path / "zbench.busy.moy"
+    moy_pack.pack(str(src), str(archive))
+    said = "/no memory free/.test(window.__moyImported || '')"
+    # the page booted and its mode settled (GET /sync answered) before the
+    # twin turns busy, then the import's push meets it
+    scenario = {"query": "?handheld=1&dev=1", "boot_ms": 15000, "steps": [
+        {"wait": 40000},
+        {"file": str(archive), "as": "__up"},
+        {"js": "pzImport(new File([window.__up], window.__upName)), "
+               "JSON.stringify({at:'import'})"},
+        {"waitFor": said, "timeout": 120000},
+        {"js": "JSON.stringify({at:'said',imported:window.__moyImported,"
+               "link:window.__moyLink||null})"}]}
+    (tmp_path / "busy.json").write_text(json.dumps(scenario))
+    with _twin(tmp_path, "headless", busy_after=25.0, busy_for=600.0) as (base, _server):
+        p, out = _probes(str(tmp_path / "busy.json"), base, tmp_path / "shots")
+    busy = (tmp_path / "twin.log").read_text().count("BUSY POST /sync")
+    got = p["said"]
+    assert busy >= 30, "the page gave up after %d busy answers" % busy
+    assert "not saved on it" in got["imported"], got
+    assert got["link"] is None, "a busy board was reported as gone: %r" % (got,)
 
 
 def test_a_board_that_says_goodbye_is_not_reported_as_lost(tmp_path):

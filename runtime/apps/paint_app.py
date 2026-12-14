@@ -54,14 +54,14 @@ from drawing_pages import GamePage, StoryPage, shown, stories_here, dot as _dot
 
 
 # The tools, in their order: (icon, key, word). Shape's icon is the shape in use.
-TOOLS = (("pencil", "P", "Pencil"), ("paint", "B", "Brush"), ("eraser", "E", "Eraser"),
+TOOLS = (("pencil", "P", "Pencil"), ("paint", "B", "Brush"), ("eraser", "X", "Eraser"),
          ("bucket", "F", "Fill"), ("rect", "S", "Shape"), ("spray", "A", "Spray"),
          ("picker", "I", "Pick"), ("pan", "Space", "Move"))
 PENCIL, BRUSH, ERASER, FILL, SHAPE, SPRAY, PICK, MOVE = range(8)
 TOOL_IDS = ("pencil", "brush", "eraser", "fill", "shape", "spray", "pick", "move")
 SHAPES = (("line", "Line"), ("rect", "Rect"), ("oval", "Oval"))
 # A tool's key, typed: the tool (a repeat on the tool in use opens the brush).
-_TOOL_KEYS = {ord("p"): PENCIL, ord("b"): BRUSH, ord("e"): ERASER, ord("f"): FILL,
+_TOOL_KEYS = {ord("p"): PENCIL, ord("b"): BRUSH, ord("x"): ERASER, ord("f"): FILL,
               ord("s"): SHAPE, ord("a"): SPRAY, ord("i"): PICK}
 # The verbs' keys, typed.
 KEYS = {ord("c"): "colours", ord("m"): "more", ord("z"): "zoom", ord("n"): "new",
@@ -358,7 +358,7 @@ ui.action("show", "Show", _verb("show"), icon="maximize")
 ui.action("colours", "Colours", _verb("colours"), keys=("c",), hint="Colours", when="draw",
           off="hide")
 ui.action("brush", "Brush", _verb("brush"), icon="brush")
-ui.action("more", "More\tM", _verb("more"), icon="more", keys=("m", "role:more"), hint="More")
+ui.action("more", "More\tM", _verb("more"), icon="more", keys=("role:more",), hint="More")
 ui.action("zoom", "Zoom", _verb("zoom"), keys=("z",), hint="Zoom")
 ui.action("close_pop", "Close", close_pop)
 ui.hook("use_moved", use_moved)
@@ -1088,7 +1088,7 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
         if send is not None:
             return send.keys(inp)
         if self.pop is not None:
-            return self.engine.keys(inp)
+            return self._engine_keys(inp)
         f = getattr(inp, "fingers", None)
         if f is not None and self.page is None and self.viewer is None:
             if self._fingers(f):
@@ -1102,7 +1102,16 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
                 return True
             if wy and self._wheel_zoom(-1 if wy < 0 else 1):
                 return True
-        return self.engine.keys(inp)        # the drawing's while it has focus (`view_keys`)
+        return self._engine_keys(inp)       # the drawing's while it has focus (`view_keys`)
+
+    def _engine_keys(self, inp):
+        """The keys to the page's engine. A press or a step that reaches its
+        stops (a tool, a colour, a popover's row) is taken by the engine's
+        next paint, which a stroke frame skips: it owes a whole frame."""
+        if ((getattr(inp, "typed", 0) or inp.any_pressed() or getattr(inp, "rep_word", 0))
+                and self.engine.focused_id() != "view"):
+            self.fill_owed = True
+        return self.engine.keys(inp)
 
     def _fingers(self, f):
         """Two fingers over the drawing (runtime/shell/two_fingers.py): it
@@ -1176,17 +1185,20 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
                 return True
         dx = (1 if inp.held("right") else 0) - (1 if inp.held("left") else 0)
         dy = (1 if inp.held("down") else 0) - (1 if inp.held("up") else 0)
+        fresh = inp.pressed("left") or inp.pressed("right") or inp.pressed("up") or inp.pressed("down")
         if dx or dy:
-            self._held += 1
+            # a fresh press starts a hold: the keys reach here only on a frame
+            # that holds or presses one, so a tap's release resets nothing
+            self._held = 1 if fresh else self._held + 1
         else:
             self._held = 0
         step = dx or dy
-        fresh = inp.pressed("left") or inp.pressed("right") or inp.pressed("up") or inp.pressed("down")
         if (step and fresh and self.viewer is None and not self._space
                 and self.tool != MOVE and not self._drawing_key and not inp.held("a")):
             d = self.doc
             if not (0 <= self.cur[0] + dx < d.W and 0 <= self.cur[1] + dy < d.H):
                 self._held = 0
+                self.fill_owed = True     # focus steps off the drawing: a whole frame, not a stroke frame
                 return False
         moved = step and (self._held == 1 or self._held > 8)
         if self.viewer is not None:

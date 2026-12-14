@@ -11,7 +11,7 @@ leave it.
 import pytest
 
 from runtime.moy_input import InputTable
-from ws_helpers import build_desktop_ws, build_ws, make_drv, use_theme
+from ws_helpers import build_desktop_ws, build_ws, make_drv, open_calc, use_theme
 
 DT = 1 / 30
 
@@ -36,7 +36,11 @@ def _press(ws, name):
 
 
 def _open(ws, app_id):
-    ws.spine.open_app(ws.app(app_id))
+    """A shipped app by its id, Calc (a cart) as the home's Apps tab opens it."""
+    if app_id == "calc":
+        open_calc(ws)
+    else:
+        ws.spine.open_app(ws.app(app_id))
 
 
 def _tap_back(ws, drv, where):

@@ -173,12 +173,13 @@ NATIVE = {
 
 # A usermod that registers more than its own name: moy_kernel is the kernel's
 # entry, its frame loop (the module `moy_loop`), the lease table (the module
-# `moy_lease`) and the service model's queues (the module `moy_evq`); moy_app builds the
+# `moy_lease`), the service model's queues (the module `moy_evq`) and the PSRAM
+# ledger (the module `moy_mem`); moy_app builds the
 # user-files layer it serves the files role over, the module `moy_ufiles`; the
 # device APIs' drivers register beside the module of the directory they live
 # in (`moy_http` and `moy_lora` in moy_net, `moy_mic` in moy_audio, `moy_gatt`
 # and `moy_midi` in moy_input).
-USERMOD_MODULES = {"moy_kernel": {"moy_kernel", "moy_loop", "moy_lease", "moy_evq"},
+USERMOD_MODULES = {"moy_kernel": {"moy_kernel", "moy_loop", "moy_lease", "moy_evq", "moy_mem"},
                    "moy_app": {"moy_app", "moy_ufiles"},
                    "moy_net": {"moy_net", "moy_http", "moy_lora"},
                    "moy_audio": {"moy_audio", "moy_mic"},
@@ -285,6 +286,12 @@ for _table in (NATIVE, HOST_ONLY, GENERATED, PACKAGES):
 # The XIAO adds the Lua tier its apps' services run on (device/zero_svc.py,
 # #256), taken whole as the consoles take it (owner, 2026-11-26).
 NATIVE["zero"] = NATIVE["zero"] | {"moycore", "moy_lua", "moy_app", "moy_gfx", "moy_glass"}
+# The C3 adds the same services over moycore's services part, which needs
+# neither the raster nor the glass (owner, 2026-12-07, #81).
+NATIVE["c3-zero"] = NATIVE["c3-zero"] | {"moycore", "moy_lua", "moy_app"}
+# ...and moy_elf's in-place part: a C module run from the code area, without
+# the relocating loader or the process model (owner, 2026-12-09, #81).
+NATIVE["c3-zero"] = NATIVE["c3-zero"] | {"moy_elf"}
 
 # The Elecrow P4 is the Waveshare's console on a 16 MB flash
 # (firmware/elecrow_crowpanel_p4_10_1/board.toml): the same native modules and

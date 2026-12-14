@@ -484,19 +484,13 @@ def test_moyimg_asset_roundtrip_and_image_accessor(tmp_path):
     reloaded = moy_carts.load(c["path"])
     assert reloaded["images"] == {"pic": blob}          # the asset round-trips on disk
 
-    # image("pic") returns the SAME Image across calls (memoised, so its bake cache is
-    # stable), tagged _paint, with the decoded index pixels; image(name) misses -> None.
+    # image("pic") returns the SAME Image across calls (memoised), with the decoded
+    # index pixels; image(name) misses -> None.
     cv = Canvas(8, 8)
     api = host_app.make_api(cv, StubInput(), {}, images=reloaded["images"])
     im = api["image"]("pic")
     assert im is not None and im.w == w and im.h == h
-    assert bytes(im.pix) == raw and getattr(im, "_paint", False) is True
-    # #186: and tagged with the RUN that owns it, which is what lets the device
-    # canvas take its full-screen RGB565 bake off the gc heap (where a 150KB
-    # contiguous run is not there to be had) and give it back at reclaim.
-    assert im._owner == "cart"
-    assert host_app.make_api(cv, StubInput(), {}, images=reloaded["images"],
-                             owner="wallpaper")["image"]("pic")._owner == "wallpaper"
+    assert bytes(im.pix) == raw
     assert api["image"]("pic") is im                    # memoised: same object
     assert api["image"]("missing") is None              # unknown asset -> None
     # The ASCII-art form of image() still works (dispatch on str vs rows list).

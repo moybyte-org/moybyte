@@ -34,6 +34,7 @@ leaf: it imports no home module.
 from array import array
 
 import home_band as _band
+import moy_mem as _mem
 import ui_draw as _ui_draw
 import cart_listing as _cl
 import iconsets as _iconsets
@@ -371,6 +372,7 @@ class Launcher:
         self._faces = False           # ...and whether it stamps them
         self._fed = False             # its host took input since its last pass
         self.on_open = None           # () -> the band's card opened (Enter, a tap)
+        self.on_menu = None           # () -> the selected card's menu (its menu button)
         if layout is None:
             # a bare Launcher(items) (unit construction); lazy, so there is
             # no launcher_layer<->console module-load cycle
@@ -801,7 +803,8 @@ class Launcher:
             home_ui.ui.commit(pg)
             put = True
         q = self._set
-        if q is None or q[0] != self._sel or q[1] is not self.wall_ink or self._set_more(q):
+        if (q is None or q[0] != self._sel or q[1] is not self.wall_ink or q[2] is not self.on_menu
+                or self._set_more(q)):
             import home_ui
             pg = self._bpage
             pg.run(home_ui.band_set, action="band_set")
@@ -866,13 +869,20 @@ class Launcher:
         (`wall_ink`), else the theme's (home_ui's `band_set`)."""
         s.sel = str(self._sel)
         s.tone = "" if self.wall_ink is None else "#FFFFFF"
-        self._set = (self._sel, self.wall_ink)
+        s.menu_on = self.on_menu is not None
+        self._set = (self._sel, self.wall_ink, self.on_menu)
 
     def band_open(self, row):
         """The band page's card action (Enter, a tap on a card): the
         home's `on_open`."""
         if self.on_open is not None:
             self.on_open()
+
+    def band_menu(self):
+        """The band page's menu role (its menu button on the focused card):
+        the home's `on_menu`."""
+        if self.on_menu is not None:
+            self.on_menu()
 
     def _band_picture(self, node, pic, r):
         """A card of the band's page (the engine's picture call, `r` its box,
@@ -924,15 +934,18 @@ class Launcher:
             return False
         m = 0 if r else self.layout.fs - 1
         g = self._face_geo
-        if (self._face_lay is None or g[0] is not cv or g[1] != side or g[2] != m
-                or g[3] != cap):
+        if (self._face_lay is None or not self._face_lay.live or g[0] is not cv
+                or g[1] != side or g[2] != m or g[3] != cap):
             self.release_faces()
             s = side + 2 * m
             try:
-                self._face_lay = cv.new_layer(s, s * cap)
+                lay = cv.new_cache(s, s * cap, _mem.RETAINED)
             except Exception:  # noqa: BLE001 -- a recording canvas: draw the cards
                 self._faces_off = True
                 return False
+            if not lay.live:
+                return False             # no headroom: the cards are drawn as they are
+            self._face_lay = lay
             self._face_geo = (cv, side, m, cap)
             self._face_fill = [None] * cap
             self._face_of = None
@@ -949,8 +962,8 @@ class Launcher:
         return True
 
     def release_faces(self):
-        """Give the faces' layer back (the fit check's release, a layout
-        change, an arrangement left): True when there was one."""
+        """Give the faces' layer back (a layout change, an arrangement left):
+        True when there was one."""
         lay = self._face_lay
         if lay is None:
             return False
@@ -963,7 +976,7 @@ class Launcher:
 
     def faces_bytes(self):
         """The faces' layer's bytes, 0 where none is kept."""
-        if self._face_lay is None:
+        if self._face_lay is None or not self._face_lay.live:
             return 0
         g = self._face_geo
         s = g[1] + 2 * g[2]
@@ -1136,8 +1149,9 @@ class Launcher:
             return False
         g = self._face_geo
         ready = self.cover_ready
-        if (self._face_lay is None or self.face_key is None or ready is None
-                or self._host is None or self._put is None or self._put[0] is not self.items):
+        if (self._face_lay is None or not self._face_lay.live or self.face_key is None
+                or ready is None or self._host is None or self._put is None
+                or self._put[0] is not self.items):
             return False
         c = self._cells()
         if c.side != g[1] or (0 if c.r else self.layout.fs - 1) != g[2]:
@@ -1350,14 +1364,15 @@ _TAB_NAME = dict(HOME_TABS)
 _TAB_NOUN = {"games": ("GAME", "GAMES"), "mine": ("CART", "CARTS"),
              "apps": ("APP", "APPS"), "make": ("PROJECT", "PROJECTS")}
 _KIND_NAME = {"game": "Game", "app": "App", "tool": "Tool", "wallpaper": "Wallpaper"}
-# The home's hint strip (steps 17 and 18): each verb's key and words. The
-# keys stay off the T-Deck keyboard's buttons (moy_kbd.c: w a s d, l, k), so
-# Duplicate is Y on a keyboard, and a gamepad's Y names nothing on the home: its X
-# opens the card's verbs ("options"), the star among them.
+# The home's hint strip (steps 17 and 18): each verb's key and words, the
+# console's keys for them (docs/history/input_review_2026-12.md §5.1 rule 8): Del
+# deletes and Ctrl+D duplicates on a desk keyboard; the T-Deck, which has
+# neither, reaches both in the card's menu, which M opens there as a pad's X
+# does ("options"), the star among its rows.
 _VERB_HINT = {"play": ("confirm", "Play"), "open": ("confirm", "Open"),
               "change": ("C", "Change"), "search": ("search", "Search"),
-              "new": ("N", "New"), "copy": ("Y", "Duplicate"),
-              "delete": ("X", "Delete"),
+              "new": ("N", "New"), "copy": ("Ctrl D", "Duplicate"),
+              "delete": ("Del", "Delete"),
               "favourite": ("F", "Add favourite"), "options": ("options", "Options"),
               "window": ("P", "Play")}
 SHELF_GAP = 42       # the details block's foot to the shelf's caption, in

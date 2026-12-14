@@ -23,11 +23,10 @@ bug it fixes:
     take-once drain) are what keep a deferred cover landing on the next frame
     instead of never or forever.
 
-The tracker is the same single-owner fake `tests/test_moybuf.py` installs: its
-`alloc`/`take` hand back REAL memoryviews so the ownership checks fire, and its
-`free` refuses a foreign or double free the way the C registry does. Here it
-also records, at every free, how many jobs were still in flight -- which is the
-order assertion itself, not a proxy for one.
+The tracker stands in for `moy_mem` (the cache's and the canvas's): its `buf`
+hands back memoryviews, its `free` refuses a foreign or double free as the
+ledger does, and it records, at every free, how many jobs were still in flight
+-- which is the order assertion itself, not a proxy for one.
 """
 
 from pathlib import Path
@@ -48,8 +47,22 @@ def _on_the_night_fixture(monkeypatch):
     boot_on_fixture(monkeypatch)
 
 
+class _TrackedBuf(bytearray):
+    """A tracked buffer: a moy_mem.Buf's bytes, `live` and holds."""
+    live = True
+
+    def hold(self):
+        return self
+
+    def unhold(self):
+        pass
+
+
 class _Tracker:
     """Single-owner off-heap storage, plus a free-time job census."""
+
+    Buf = _TrackedBuf
+    COVER = 8
 
     def __init__(self):
         self.live = {}
@@ -57,21 +70,25 @@ class _Tracker:
         self.jobs_at_free = []
         self.covers = None      # set once the console exists
 
-    def alloc(self, n):
-        v = memoryview(bytearray(n))
+    def buf(self, n):
+        v = _TrackedBuf(n)
         self.live[id(v)] = v
         return v
 
+    def cache(self, n, order):
+        return self.buf(n)
+
+    def epoch(self):
+        return 0
+
     def take(self, payload):
-        v = self.alloc(len(payload))
+        v = self.buf(len(payload))
         v[:] = payload
         return v
 
     def free(self, buf):
         if self.covers is not None:
             self.jobs_at_free.append(len(self.covers._jobs))
-        if not isinstance(buf, memoryview):
-            return              # gc-owned fallback storage: no-op
         if id(buf) not in self.live:
             raise AssertionError("freed a foreign or already-freed buffer")
         del self.live[id(buf)]
@@ -87,8 +104,13 @@ def _mk_cart(tmp_path, name="Covered", value=5):
 
 
 def _tracked_ws(tmp_path, monkeypatch):
+    import importlib
+    from runtime.host_canvas import install
+    install()
     tr = _Tracker()
-    monkeypatch.setattr(cover_cache, "_moybuf", tr)
+    monkeypatch.setattr(cover_cache, "_mem", tr)
+    # The canvas a cover's bakes come from: the live module a board stages.
+    monkeypatch.setattr(importlib.import_module("device_canvas"), "_mem", tr)
     ws = build_ws(tmp_path)
     tr.covers = ws.covers
     return ws, tr
@@ -112,6 +134,9 @@ class _FakeJob:
         self.pix = pix
         self.done = False
 
+    def drop(self):
+        pass                    # it holds no picture of its own
+
 
 # -- the #186 free order --------------------------------------------------------
 
@@ -120,7 +145,7 @@ def test_a_rescan_frees_a_blob_an_in_flight_job_was_reading(tmp_path, monkeypatc
     first, so the alias guard has nothing to decline and the blob really goes.
 
     The guard exists for the LRU, which evicts under a live job and must leak
-    rather than free (test_moybuf pins that half). A wholesale drop is the
+    rather than free (the file eviction test pins that half). A wholesale drop is the
     other case: the job is going away in the same breath, so the payload must
     not survive it."""
     cart = _mk_cart(tmp_path)
@@ -196,7 +221,7 @@ def test_no_payload_is_freed_while_a_job_is_still_in_flight(tmp_path, monkeypatc
     # The host decodes with no scratch (the native reader is the one that
     # takes it), so hand it one: it is the free with no guard at all.
     if covers._buf is None:
-        covers._buf = tr.alloc(cover_png.WORK)
+        covers._buf = tr.buf(cover_png.WORK)
     scratch = covers._buf
 
     covers._jobs[("half-built", 1)] = _FakeJob(src=None, pix=scratch)
@@ -484,7 +509,9 @@ def test_the_diet_release_hands_back_the_decode_scratch_and_re_arms(tmp_path):
     ws = build_ws(tmp_path)
     covers = ws.covers
     _land(ws, cart)
-    covers._buf = bytearray(cover_png.WORK)
+    import moy_mem
+    if covers._buf is None:
+        covers._buf = moy_mem.buf(cover_png.WORK)
     covers._seen = False
     covers.diet_release()
     assert covers._buf is None
@@ -694,3 +721,135 @@ def test_a_card_without_a_cover_wears_its_generated_cover(tmp_path):
     assert px[(20 + h // 2) * 320 + 20 + 2] == block              # the block
     ink = [(i % 320, i // 320) for i in range(len(px)) if px[i] == ink_i]
     assert ink and all(20 < x < 20 + w and 20 < y < 20 + h for x, y in ink)
+
+def test_held_is_every_payload_the_cache_holds_and_none_after_a_rescan(tmp_path):
+    """`held`: the pictures, their files and the decode scratch, each buffer
+    once -- what the memory cycle takes off the registry -- and nothing once
+    a rescan has dropped them but the scratch it keeps."""
+    one = _mk_cart(tmp_path, "One", value=3)
+    two = _mk_cart(tmp_path, "Two", value=4)
+    ws = build_ws(tmp_path)
+    _land(ws, one)
+    _land(ws, two)
+    c = ws.covers
+    scratch = len(c._buf) if c._buf is not None else 0
+    assert c.held() == c._bytes + c._src_bytes + scratch > scratch
+    c.invalidate()
+    assert c.held() == scratch
+
+
+# -- the payloads' owners -----------------------------------------------------------
+
+def test_cover_payloads_live_off_heap(tmp_path, monkeypatch):
+    cart = _mk_cart(tmp_path)
+    ws, tr = _tracked_ws(tmp_path, monkeypatch)
+    img = _land(ws, cart)
+    src = ws.covers._src_get(cart["path"])
+    assert src is not None
+    assert id(img.pix) in tr.live and id(src) in tr.live    # the picture and the file
+
+
+def test_rescan_frees_every_payload(tmp_path, monkeypatch):
+    a = _mk_cart(tmp_path, "CoverA", 5)
+    b = _mk_cart(tmp_path, "CoverB", 9)
+    ws, tr = _tracked_ws(tmp_path, monkeypatch)
+    _land(ws, a)
+    _land(ws, b)
+    assert tr.live                                       # payloads are warm
+    ws.carts.apply(list(ws.carts.all))                   # the store re-scan
+    assert tr.live == {}                                 # ...frees ALL of it
+
+
+def test_cover_lru_eviction_frees_the_old_card(tmp_path, monkeypatch):
+    cart = _mk_cart(tmp_path)
+    ws, tr = _tracked_ws(tmp_path, monkeypatch)
+    monkeypatch.setattr(cover_cache, "_COVER_CACHE_MAX_ENTRIES", 1)
+    img1 = _land(ws, cart)
+    freed_before = tr.freed
+    _land(ws, cart, 2)                   # the second size evicts the first
+    assert tr.freed > freed_before
+    assert img1.pix is None              # nulled: a stale draw raises, loudly
+
+
+def test_file_eviction_frees_unless_a_job_reads_it(tmp_path, monkeypatch):
+    a = _mk_cart(tmp_path, "CoverA", 5)
+    b = _mk_cart(tmp_path, "CoverB", 9)
+    ws, tr = _tracked_ws(tmp_path, monkeypatch)
+    _land(ws, a)
+    blob_a = ws.covers._src_get(a["path"])
+    # Shrink the byte cap so the next put evicts cart A's file.
+    monkeypatch.setattr(cover_cache, "_COVER_SRC_MAX_BYTES", 1)
+    ws.covers._jobs[("fake", 1)] = _FakeJob(src=blob_a)   # a decode holding the file
+    # Store B's file the way a load does: the put evicts A's.
+    ws.covers._src_put(b["path"], tr.take(moy_carts.load_cover(b["path"])))
+    assert ws.covers._src_get(a["path"]) is None          # evicted from the LRU
+    assert id(blob_a) in tr.live         # ...but NOT freed: the job reads it
+    # With the job gone, the same eviction path frees.
+    ws.covers._jobs = {}
+    ws.covers._free_src(blob_a)
+    assert id(blob_a) not in tr.live
+
+
+def test_free_cover_img_is_alias_safe(tmp_path, monkeypatch):
+    ws, tr = _tracked_ws(tmp_path, monkeypatch)
+    img = cover_cache._CoverImage(4, 3, tr.take(b"\x01" * 12))
+    img._rgb_i = img.pix                  # ALIASES the pixels
+    ws.covers._free_img(img)              # a double free would raise (tracker)
+    assert tr.live == {}
+    assert img.pix is None and img._rgb_i is None
+
+
+def test_a_job_dropped_mid_decode_gives_its_picture_back(tmp_path):
+    """A decode decodes in place, into its picture's own buffer: a rescan
+    that drops the job before it finishes gives that buffer back."""
+    import moy_mem
+    cart = _mk_cart(tmp_path)
+    ws = build_ws(tmp_path)
+    covers = ws.covers
+    covers.invalidate()
+    held = moy_mem.held(moy_mem.BUFS)
+    src = covers._src_load(cart["path"])
+    job = cover_cache._CoverJob(src, cover_cache.BASE, False, None, covers._take)
+    assert job.out is not None
+    covers._jobs[(cart["path"], cover_cache.BASE)] = job
+    covers.invalidate()
+    assert job.out is None and covers._jobs == {}
+    assert moy_mem.held(moy_mem.BUFS) == held
+
+
+def test_a_refused_cover_is_not_asked_for_again_until_a_layer_is_released(tmp_path):
+    """A cover the ledger refuses for want of headroom is not asked for on
+    every frame its card is drawn (the Guition S3's idle desk sits near its
+    line, and refused the same 32 KB picture 90 times a suite): its size is
+    asked again once a layer is released (DeviceCanvas.cache_bytes), and
+    the cover then lands."""
+    import moy_mem
+    import device_canvas
+    cart = _mk_cart(tmp_path)
+    ws = build_ws(tmp_path)
+    covers = ws.covers
+    covers.invalidate()
+    device_canvas._SHORT[0] = 0
+    base = moy_mem.stats()[9]
+    moy_mem.chaos(moy_mem.CHAOS_REFUSE)
+    try:
+        for _ in range(5):
+            covers._ms = 0
+            covers._built = False
+            assert covers.cover_for(cart) is None
+        assert moy_mem.stats()[9] == base + 1, "the refused size was asked again"
+    finally:
+        moy_mem.chaos(moy_mem.CHAOS_OFF)
+    covers._ms = 0
+    covers._built = False
+    assert covers.cover_for(cart) is None, "asked again before any room came back"
+    lay = ws.sys_canvas.new_layer(8, 8)
+    lay.release()
+    got = None
+    for _ in range(20):
+        covers._ms = 0
+        covers._built = False
+        got = covers.cover_for(cart)
+        if got is not None:
+            break
+    assert got is not None and got.w == cover_cache.SIDE

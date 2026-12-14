@@ -38,7 +38,7 @@ static void *mem_alloc(size_t n) {
 
 static void mem_release(void *p, size_t n) {
     (void)n;
-    free(p);
+    moy_kfree(p);
 }
 
 static const moy_htab_mem_t s_mem = { mem_alloc, mem_release };
@@ -624,6 +624,15 @@ static void book_u(void) {
     }
 }
 
+// The shell's "sh" holds, counted while its row holds the tag (THE RADIO): a
+// hold that finds the tag clear starts the count again, so a reset, a sweep
+// or a drop that let it go leaves no count behind.
+static uint32_t s_sh_holds;
+
+static bool shell_sh(uint32_t owner, uint32_t bit) {
+    return owner == MOY_LEASE_SHELL && bit == moy_lease_wifi_bit("sh", 2);
+}
+
 static int wifi_hold_u(uint32_t owner, const char *tag, size_t n, uint32_t *mask) {
     uint32_t bit = moy_lease_wifi_bit(tag, n);
     if (bit == 0u || owner == 0u) {
@@ -650,6 +659,9 @@ static int wifi_hold_u(uint32_t owner, const char *tag, size_t n, uint32_t *mask
         r->owner = owner;
         r->cls = MOY_LEASE_WIFI;
     }
+    if (shell_sh(owner, bit)) {
+        s_sh_holds = (r->tags & bit) ? s_sh_holds + 1u : 1u;
+    }
     r->tags |= bit;
     *mask = moy_lease_wifi_mask();
     return MOY_LEASE_OK;
@@ -663,6 +675,10 @@ static int wifi_release_u(uint32_t owner, const char *tag, size_t n, uint32_t *m
     for (uint32_t s = 0; s_tab != NULL && s < moy_htab_slots(s_tab); s++) {
         moy_lease_row_t *r = wifi_at(s);
         if (r != NULL && (owner == 0u || r->owner == owner)) {
+            if (owner != 0u && shell_sh(r->owner, bit) && (r->tags & bit) && s_sh_holds > 1u) {
+                s_sh_holds--;               // another command's hold stays
+                continue;
+            }
             r->tags &= ~bit;
             if (r->tags == 0u) {
                 moy_htab_release(s_tab, moy_htab_at(s_tab, s));
@@ -743,7 +759,7 @@ static uint32_t vm_stop_u(void) {
     for (uint32_t s = 0; s_tab != NULL && s < moy_htab_slots(s_tab); s++) {
         uint32_t at = moy_htab_at(s_tab, s);
         const moy_lease_row_t *r = at != 0 ? moy_htab_row(s_tab, s) : NULL;
-        bool device = r != NULL && is_device(r->cls)
+        bool device = r != NULL && is_device(r->cls) && r->cls != MOY_LEASE_MEDIA
                       && !(moy_dev_holds != NULL && moy_dev_holds(r->owner, r->cls));
         if (r != NULL && (device || (r->flags & MOY_LEASE_VM))) {
             moy_lease_drop(at);

@@ -193,7 +193,7 @@ def _read_bytes(path):
 
 def _read_payload(path):
     """What a watcher ships of the file at `path`: its text, its BYTES for a
-    BINARY_FILES name, or None (skip it). Retried on OSError like `_read_text`."""
+    binary one that crosses (is_binary), or None (skip it). Retried on OSError like `_read_text`."""
     return _read_bytes(path) if is_binary(path) else _read_text(path)
 
 
@@ -241,8 +241,8 @@ class StoreWatcher:
     rewrite (the reload path re-writing every pulled file) from re-shipping
     the whole store.
 
-    A file the wire cannot carry (a binary one other than a cover: a compiled
-    cart's main.wasm, a data file, a WAD) is in the snapshot too, its crc None,
+    A file the wire cannot carry (a binary one is_binary does not name: a
+    compiled cart's main.wasm, a WAD) is in the snapshot too, its crc None,
     so the stat walk passes it like any unchanged file: read once, it is not
     read again until it moves, and it never becomes an op, written or deleted.
     Left out, it was read whole on EVERY sweep, which is seconds of a frame
@@ -263,6 +263,7 @@ class StoreWatcher:
         self._pending_dc = []        # cart folders to delete, in order
         self._inflight = None        # (paths, dcs) awaiting ack
         self._partial = None         # (rel, text, next_part) mid-file resume
+        self.budget = BATCH_BUDGET   # a batch's text, until `smaller`
         self._hot = ()
         self._newest = None          # the newest mtime a sweep saw
         self._newest_at = 0          # and when (_ticks_ms) it first saw it
@@ -496,7 +497,7 @@ class StoreWatcher:
         if self._inflight is not None:
             return None
         ops = []
-        budget = BATCH_BUDGET
+        budget = self.budget
         paths = []
         dcs = []
         # Resume a file whose parts span batches first: its text was captured
@@ -563,6 +564,28 @@ class StoreWatcher:
         self._inflight = (paths, dcs)
         return ops
 
+    def drop(self):
+        """Settle the in-flight batch as refused: what it carried ships again
+        only once it changes again, and a file it was mid-way through with
+        it. How many files it carried."""
+        fl = self._inflight
+        self._inflight = None
+        n = len(fl[0]) if fl is not None else 0
+        if self._partial is not None:
+            n += 1
+            self._partial = None
+        return n
+
+    def smaller(self):
+        """The batches after this one carry less: a board with no block of
+        its heap for a batch answers it busy (moy_live.c, THE REQUESTS), and
+        one op a batch is the least a batch carries. False when they are
+        already one op each."""
+        if self.budget <= 1:
+            return False
+        self.budget = self.budget // 2 if self.budget > PART_MAX // 2 else 1
+        return True
+
     def _emit_parts(self, ops, rel, text, idx, budget):
         """Emit chunk ops for `text` (or a binary file's bytes, BINARY_PART at
         a time, each piece its own base64) from part `idx` until done or the
@@ -626,5 +649,5 @@ class StoreWatcher:
 
 def _crc(text):
     if not isinstance(text, str):
-        return _crc32(text) & 0xFFFFFFFF           # a BINARY_FILES file's bytes
+        return _crc32(text) & 0xFFFFFFFF           # a binary file's bytes (is_binary)
     return _crc32(text.encode("utf-8")) & 0xFFFFFFFF

@@ -20,6 +20,7 @@ enum { LOG_ERR = 3, LOG_WARNING = 4 };
 typedef struct {
     uint32_t pid;               // 0: a free row
     uint32_t age;               // when it was last charged, to forget the oldest
+    int64_t since;              // its last overrun, or the last rung it healed
     uint8_t overruns;
     uint8_t strikes;
     uint8_t held;
@@ -56,6 +57,20 @@ static row_t *row_of(uint32_t pid, bool make) {
     return oldest;
 }
 
+// The rungs `r` healed by now (moy_super.h): one for each MOY_SUPER_HEAL_US
+// since its last overrun, a strike before the warning. Under the lock.
+static void heal(row_t *r, int64_t now) {
+    while (!r->held && r->overruns != 0u && now - r->since >= MOY_SUPER_HEAL_US) {
+        if (r->strikes != 0u) {
+            r->strikes--;
+            r->overruns--;
+        } else {
+            r->overruns = 0;
+        }
+        r->since += MOY_SUPER_HEAL_US;
+    }
+}
+
 // Whether `pid` has a screen the console shows (moy_super.h: its wakes are
 // frames).
 static bool on_screen(uint32_t pid) {
@@ -74,6 +89,9 @@ int moy_super_charge(uint32_t pid, uint32_t cost_us, bool aborted) {
     uint32_t strikes;
     MOY_SYNC_LOCK(&s_lock);
     row_t *r = row_of(pid, true);
+    int64_t now = moy_now_us();
+    heal(r, now);
+    r->since = now;
     r->age = ++s_age;
     if (r->overruns < 255u) {
         r->overruns++;
@@ -136,6 +154,9 @@ bool moy_super_resume(uint32_t pid) {
 void moy_super_info(uint32_t pid, uint32_t *overruns, uint32_t *strikes) {
     MOY_SYNC_LOCK(&s_lock);
     row_t *r = row_of(pid, false);
+    if (r != NULL) {
+        heal(r, moy_now_us());
+    }
     *overruns = r != NULL ? r->overruns : 0u;
     *strikes = r != NULL ? r->strikes : 0u;
     MOY_SYNC_UNLOCK(&s_lock);

@@ -6,7 +6,7 @@
  * (moycore_scenes_put, in the order runtime/toolkit/widgets.py's Scenes keeps, the
  * first the default active scene), so the Editor's unsaved placement reaches
  * the run as it reaches a Python cart. Three natives, which the handles
- * prelude (runtime/run/lua_ext.py's PRELUDE_HANDLES) captures and clears:
+ * prelude (runtime/run/lua_ext.py's prelude_handles()) captures and clears:
  *
  *   __scene_names()     the scene names in order
  *   __scene_rows(name)  a scene's rows as fresh tables {tag, tile, x, y,
@@ -289,7 +289,8 @@ static inline int mcs_floordiv(int a, int b)
 
 /* The canvas's Image path for a rotated tile: -1 and palt-transparent pixels
  * skipped, the rest through the draw-time store, at `scale`, camera and clip
- * applied (device_canvas's _cache_rgb and blit565). */
+ * applied (device_canvas's image path, which this keeps for a rotated tile's
+ * signed pixels). */
 static void mcs_blit(moy_canvas *c, const int8_t *pix, int w, int h, int x, int y, int scale)
 {
     int px0 = x - c->cam_x, py0 = y - c->cam_y;

@@ -16,7 +16,7 @@ static void *mem_alloc(size_t n) {
 
 static void mem_release(void *p, size_t n) {
     (void)n;
-    free(p);
+    moy_kfree(p);
 }
 
 static const moy_htab_mem_t s_mem = { mem_alloc, mem_release };
@@ -40,7 +40,7 @@ int moy_proc_add(uint32_t pid, uint8_t tier, uint8_t kind, const char *id,
         }
         p->tab = moy_htab_new(&s_mem, MOY_KIND_PROC, MOY_PROC_ROWS, sizeof(moy_proc_row_t));
         if (p->tab == NULL) {
-            free(p);
+            moy_kfree(p);
             return MOY_PROC_NOMEM;
         }
         s_p = p;

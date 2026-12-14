@@ -63,7 +63,7 @@ import web_input
 import web_vfs
 from idle_ladder import ROWS as _IDLE_ROWS
 from moy_input import InputTable
-from audio_session import PcmPump
+from audio_session import PcmPump, console_volume
 from chrome import _ticks_ms, _ticks_diff
 
 _S = {}          # the runner singletons: ws / canvas / driver / sink
@@ -403,7 +403,7 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     # OPFS and a board-served one writes them home. What stays in the tab is
     # everything in a browser with no usable OPFS -- and the page says THAT out
     # loud -- and the Settings a board keeps for itself (moy_sync.SYSTEM_KEYS),
-    # or all of them and the badges where the board serves no /console.json.
+    # or all of them where the board serves no /console.json.
     # can_manage is wired AFTER the launcher was built, so rebuild the shelf for it
     # to appear.
     ws.launcher.items = ws.home.launcher_items(ws.carts.all)
@@ -471,10 +471,12 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     # page a console serves plays a cart on that console's glass too.
     ws.page = page_link.PageLink(served=_S.get("store_mode") == "board", play=open_cart)
     # What the page's next start plays (page_core.html's THE START): this
-    # console's splash and its Boot animation switch, which the boot's
-    # settings applied before the page was here to keep them.
+    # console's splash, its Boot animation switch and the volume its chime
+    # plays at, which the boot's settings applied before the page was here to
+    # keep them.
     console.keep_splash(ws.theme_colors, ws.page)
     ws.page.boot_anim(getattr(ws, "boot_anim", True))
+    ws.page.volume(console_volume())
     _S["ws"] = ws
     # The pin backend, if the worker's probe found one. Stashed by gpio_enable
     # (which runs BEFORE this, since the probe is answered while the console is
@@ -1165,8 +1167,10 @@ def _step(dt, played):
     Returns "" when the console skipped the redraw (#44 dirty gate: nothing
     moved) -- the page then simply keeps the pixels it already has. Otherwise
     a small JSON string carrying what does not live in the framebuffer:
-    whether it painted, the cart title and the input hint, and where a copy
-    changed the console's clipboard its text (`clip`), and where text mode
+    whether it painted, the cart title and the input hint, where a copy
+    changed the console's clipboard its text (`clip`), where an Editor edit
+    began or ended waiting for its autosave (`unsaved`: the page asks before
+    a tab closes over one), and where text mode
     turned its new state (`text`: the page opens and closes the phone's
     keyboard with it, page_core.html's THE PHONE'S KEYBOARD), which a frame
     that did not paint carries too (its `paint` 0). `played` is the
@@ -1213,8 +1217,11 @@ def _step(dt, played):
     text = 1 if ws.input.text_mode else 0
     typed = text != _TEXT[0]
     _TEXT[0] = text
+    unsaved = 0 if ws.history.edit_ms is None else 1
+    owed = unsaved != _UNSAVED[0]
+    _UNSAVED[0] = unsaved
     if (clip is None and asks is None and not moved and not painted and not turned
-            and not typed):
+            and not typed and not owed):
         return ""
     cv = _S.get("canvas") or ws.sys_canvas
     out = {"paint": 1 if painted else 0, "cart": _cart_title(),
@@ -1227,6 +1234,8 @@ def _step(dt, played):
         out["zoom"] = zoom
     if typed:
         out["text"] = text
+    if owed:
+        out["unsaved"] = unsaved
     if turned:
         out["cursor"] = shape or "arrow"
         out["cimg"] = _cursor_images(fam, large, shape or "arrow", fill)
@@ -1287,6 +1296,10 @@ _ZOOM = [None]
 # Whether the console was in text mode at the last frame (`text` in the JSON
 # of a frame where it turned).
 _TEXT = [0]
+
+# Whether an Editor edit waited for its autosave at the last frame
+# (`unsaved` in the JSON of a frame where it turned: the page's guard).
+_UNSAVED = [0]
 
 
 def glass(w, h, zoom, zooms):
@@ -1475,7 +1488,9 @@ def state_json():
     keeps the carts, whether a console serves it, whether its browser has
     full screen, whether it runs as a home-screen app, its host), the card
     up (`card`: its verb, title and lines; None), the notice up
-    (`notice_up`: title, sub, kind; None), the glass's metric class,
+    (`notice_up`: title, sub, kind; None), the notification's banner up
+    (`note_up`: its summary and its card's rect in canvas pixels, where a
+    tap opens it; None), the glass's metric class,
     chrome scale, top bar thickness in glass pixels and the back-stack's
     floor and depth (`glass`), the desk keyboard's
     typing level (`typing`), and the radio link's stats (`link_stats`, EspNowLink.stats: the match's
@@ -1517,6 +1532,10 @@ def state_json():
     ws = _S["ws"]
     st["notice_up"] = (list(ws.notice_up) if ws.notice_up is not None
                        and ws.notices.notice_active() else None)
+    from notifications import NOTES
+    note, rect = NOTES.up(), ws.notices.note_rect()
+    st["note_up"] = ({"summary": note.summary, "rect": list(rect)}
+                     if note is not None and rect is not None else None)
     st["glass"] = {"cls": ws.metric_class, "cs": ws.look.effective_chrome_scale(),
                    "bar": ws.layout.status_h * ws.render_scale,
                    "floor": ws.wm.floor(), "depth": ws.wm.stack.depth()}
@@ -1567,17 +1586,19 @@ def state_json():
 def _services():
     """The apps' services as this page sees them (#256): those its board
     runs (its live socket's 'H'), its budget for them, those running here
-    by name, the channel's counts and the served apps' prefs rows here."""
+    by name, the channel's counts and the served apps' prefs rows here, each
+    under the key it crosses as ('P', `<app>_<key>`)."""
     import scheduler
     here = [p.name for p in scheduler.SCHED.procs.values()
             if p.kind == scheduler.SERVICE and p.state not in (scheduler.EXITED,)]
     import moy_net
     msgs = moy_net.live_msgs() if hasattr(moy_net, "live_msgs") else None
     rows = {}
-    system = getattr(_S.get("ws"), "system", None)
-    for k in (system.keys() if system is not None else ()):
-        if any(k.startswith(a + "_") for a in scheduler.ON_BOARD):
-            rows[k] = system.get(k, None)
+    prefs = getattr(_S.get("ws"), "app_prefs", None)
+    for app in (scheduler.ON_BOARD if prefs is not None else ()):
+        store = prefs.rows(app, False)
+        for k in (store.keys() if store is not None else ()):
+            rows[app + "_" + k] = store.get(k, None)
     return {"board": list(scheduler.ON_BOARD), "here": here, "msgs": msgs,
             "budget": scheduler.BOARD_BUDGET, "said": list(scheduler.SAID), "rows": rows}
 
@@ -1713,7 +1734,18 @@ def sync_poll_json():
     posts one body at a time and acks before polling again -- but a poll that
     fell through to the files root while a carts batch was still unanswered
     would hand out a second body on that promise, and `sync_ack` would then
-    settle the wrong one."""
+    settle the wrong one.
+
+    The settings rows a change left unwritten (a launch's recents and
+    milestones, cart_manager.note_recent) are written first: a board writes
+    them at the run's end, and a tab can close before that, so the page's
+    store takes them within a sweep."""
+    rows = getattr(_S.get("ws"), "system", None)
+    if rows is not None and rows.dirty():
+        try:
+            rows.flush()
+        except Exception as exc:  # noqa: BLE001 -- the next sweep tries again
+            print("sync: settings not written:", exc)
     live = _watchers()
     for w in live:
         if w.busy():
@@ -1747,6 +1779,23 @@ def sync_ack(ok):
     if ok:
         _S["sync_acked"] = _S.get("sync_acked", 0) + 1
     return ""
+
+
+def sync_busy(last):
+    """The in-flight batch met a board too busy for it (a 503 that is not
+    its goodbye). Requeued, the watcher that took it shipping less a batch
+    from now on: "1" while its batches can still shrink, "" once they are
+    one op each. `last`: dropped instead (Watch.drop), and how many files it
+    carried."""
+    import moy_sync
+    watchers = _S.get("watchers") or {}
+    w = watchers.get(_S.get("sync_took") or moy_sync.CARTS_ROOT_ID)
+    if w is None:
+        return ""
+    if last:
+        return str(w.drop())
+    w.ack(False)
+    return "1" if w.smaller() else ""
 
 
 def sync_off():
@@ -2172,7 +2221,7 @@ def live_enable(mac):
         # booted hands its session's first rows ('P') to the first feed,
         # ahead of any pump, and a row given with no rows bound is lost.
         if hasattr(moy_net, "live_budget"):
-            moy_net.live_budget(ws.system)
+            moy_net.live_budget(ws.app_prefs)
     except Exception as exc:         # noqa: BLE001 -- never block a boot
         print("live link unavailable:", exc)
     return ""
@@ -2267,13 +2316,22 @@ def live_pump(gap_ms=0, hidden=0):
     import moy_net
     out = moy_net.live_take() or b""
     served = moy_net.live_served() if hasattr(moy_net, "live_served") else ""
-    budget = moy_net.live_budget(ws.system) if hasattr(moy_net, "live_budget") else None
-    if served != st.get("served", "") or budget != st.get("budget"):
-        # The board's 'H': the apps whose services run there and the RAM it
-        # gives its services (#256).
-        st["served"], st["budget"] = served, budget
+    budget = moy_net.live_budget(ws.app_prefs) if hasattr(moy_net, "live_budget") else None
+    report = moy_net.live_report() if hasattr(moy_net, "live_report") else ""
+    if (served != st.get("served", "") or budget != st.get("budget")
+            or report != st.get("report", "")):
+        # The board's 'H': the apps whose services run there, the RAM it
+        # gives its services (#256) and its report of its RAM, whose
+        # refusals the person is told (device/zero_svc.py's THE REPORT).
+        st["served"], st["budget"], st["report"] = served, budget, report
         import scheduler
-        scheduler.on_board(served.split(",") if served else (), budget=budget)
+        try:
+            got = json.loads(report) if report else None
+        except ValueError:
+            got = None
+        scheduler.on_board(served.split(",") if served else (), budget=budget, report=got)
+        scheduler.tell_refused(ws)
+        ws.mark_dirty()             # Settings' Services, if open, reads it again
     g = _S.get("gpio")
     if g is not None:
         for pl in g.take_live():

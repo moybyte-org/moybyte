@@ -19,7 +19,7 @@ static uint8_t s_heap[HEAP_MAX];        // a page's state: 0 free, 1 a run's, 2 
 static uint16_t s_len[HEAP_MAX];        // a run's pages at its first, tail included
 static uint32_t s_npages;
 static int32_t s_table[MOY_PAGES_MAX];  // a window page's physical page, -1 unmapped
-static uint32_t s_errors, s_taken, s_locked;
+static uint32_t s_errors, s_taken, s_locked, s_forgot;
 
 static void *h_run_alloc(size_t bytes) {
     s_errors += bytes % MOY_PAGES_LINE != 0;
@@ -98,6 +98,29 @@ static void h_unmap(uintptr_t va, uint32_t n) {
     }
 }
 
+static void h_run_trim(void *run, size_t bytes) {
+    s_errors += bytes % MOY_PAGES_LINE != 0;
+    uint32_t first = (uint32_t)(((uintptr_t)run - HEAP_BASE) / MOY_PAGE);
+    uint32_t k = (uint32_t)(bytes / MOY_PAGE) + 1u;
+    if (first >= s_npages || s_len[first] < k) {
+        s_errors++;
+        return;
+    }
+    memset(s_heap + first + k, 0, s_len[first] - k);
+    s_len[first] = (uint16_t)k;
+}
+
+// The window's lines dropped: only over mapped pages, and before the pages
+// they cover go back to the heap (moy_pages_host_forgot counts the bytes).
+static void h_forget(uintptr_t va, size_t bytes) {
+    uint32_t first = (uint32_t)((va - WIN_BASE) / MOY_PAGE);
+    uint32_t last = (uint32_t)((va + bytes - 1u - WIN_BASE) / MOY_PAGE);
+    for (uint32_t i = first; i <= last; i++) {
+        s_errors += s_table[i] == -1 || s_heap[s_table[i]] != 1;
+    }
+    s_forgot += (uint32_t)bytes;
+}
+
 static void *h_meta_alloc(size_t n) {
     return malloc(n);
 }
@@ -118,7 +141,7 @@ static void h_unlock(void) {
 
 static const moy_pages_ops_t s_ops = {
     h_run_alloc, h_run_free, h_largest, h_room, h_take, h_map, h_unmap,
-    h_meta_alloc, h_meta_free, h_lock, h_unlock,
+    h_run_trim, h_forget, h_meta_alloc, h_meta_free, h_lock, h_unlock,
 };
 
 // A fresh heap of `heap_pages` and a window of `window_pages` (0: none).
@@ -130,7 +153,7 @@ int moy_pages_host_reset(uint32_t heap_pages, uint32_t window_pages) {
     for (uint32_t i = 0; i < MOY_PAGES_MAX; i++) {
         s_table[i] = -1;
     }
-    s_errors = s_taken = s_locked = 0;
+    s_errors = s_taken = s_locked = s_forgot = 0;
     return window_pages ? moy_pages_init(&s_ops, WIN_BASE, window_pages) : 0;
 }
 
@@ -158,4 +181,8 @@ uint32_t moy_pages_host_errors(void) {
 
 uintptr_t moy_pages_host_window(void) {
     return WIN_BASE;
+}
+
+uint32_t moy_pages_host_forgot(void) {
+    return s_forgot;
 }

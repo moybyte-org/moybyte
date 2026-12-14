@@ -30391,7 +30391,7 @@ The successor to #161, opened the day it closed: #161 made a board's *staging* d
 
 ### The lineup
 
-- **Guition JC1060P470-class (P4 + C6, 1024×600 DSI touch)** — the COST path (~$33–37 vs the Waveshare 7B's ~$80; `biz` bom_pricing says the $100 retail floor needs it as the electronics core). A **variant port** of the shipped P4: same chip, same C6-over-SDIO, same resolution class. Its job is to prove variants are cheap. (#12 evaluated it in June and was closed by buying the Waveshare; the price argument never went away.)
+- **Guition JC1060P470-class (P4 + C6, 1024×600 DSI touch)** — the cheaper P4 path (~$33–37 vs the Waveshare 7B's ~$80). A **variant port** of the shipped P4: same chip, same C6-over-SDIO, same resolution class. Its job is to prove variants are cheap. (#12 evaluated it in June and was closed by buying the Waveshare; the price argument never went away.)
 - **Guition JC3248W535 (S3, 3.5" 320×480 QSPI AXS15231B, touch on the same chip)** — a **new port class**: QSPI panel (not `moy_lcd`'s ST7789-over-SPI), touch-only input (no keyboard/trackball), portrait 320×480 on the fullscreen tier. A working pin map + sdkconfig already exists in the owner's ESPHome config (`Work/esphome/JC3248W535.yaml`); pins verified, tuning NOT (it runs a 64B cache line — our T-Deck's on-glass verdict was 32B for the GDMA handoff; A/B per board).
 
 ### Phases
@@ -43564,7 +43564,7 @@ Small fixes, one checklist (owner, 2026-11-27: "one big issue with a checklist r
 
 ### Description
 
-The order of work after v0.21 (owner, 2026-11-27), aligned with the direction in biz's `strategy/direction_2026-11.md` (2026-11-11).
+The order of work after v0.21 (owner, 2026-11-27).
 - **The line:** *"Just turn it on and make something."*
 - **The next step is the trial:** a P4 board in a stand with a keyboard and mouse, for a few households of kids and parents, with no manual. A stranger's first ten minutes is the product.
 
@@ -43608,7 +43608,7 @@ These stay in their issues, untouched or closed as not planned with the `deferre
 - UI tree front parity beyond the stable API;
 - the window manager in C;
 - rollback, Download Play, invitations;
-- the store and online sharing (biz's cart catalog idea);
+- the store and online sharing;
 - the device web browser;
 - the charm ideas but friendly failure and celebrations;
 - the big subsystems listed in the deferred issues.

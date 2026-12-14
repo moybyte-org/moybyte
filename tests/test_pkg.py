@@ -216,6 +216,9 @@ class Inst:
     def rescan(self, folder=None):
         self.rescans.append(folder)
 
+    def removed(self, folder):
+        return pkg.removed(self, folder)
+
     def carts(self):
         return self.shelf
 
@@ -522,6 +525,44 @@ def test_the_install_role_s_transport_is_the_worker_s_where_https_verifies(tmp_p
     assert InstallServer(ws).net(None) is ws.cart_net
 
 
+def test_what_the_running_set_holds_counts_as_free(tmp_path, monkeypatch):
+    """Get Carts refuses what could never play, not what the apps running
+    now leave no room for: the Player says that at launch."""
+    e = _entry("dm")
+    p = ci.plan(e, "esp32s3", 2)
+    tight = Inst(str(tmp_path), fit=((3 << 20, 1 << 20), (2 << 20, 8 << 20)))
+    monkeypatch.setattr(pkg, "_board_share", lambda: None)
+    monkeypatch.setattr(pkg, "_given_back", lambda: 0)
+    assert pkg.fit_why(tight, e, p) is not None
+    monkeypatch.setattr(pkg, "_given_back", lambda: 1 << 20)
+    assert pkg.fit_why(tight, e, p) is None
+
+
+def test_a_module_is_sized_in_the_shape_its_install_gives_it(tmp_path):
+    """The engine sizes an installed module in place from the code area, not
+    as a copy in PSRAM, where it says an install puts it there."""
+    from runtime.shell_servers import InstallServer
+    from ws_helpers import build_ws
+    asked = []
+
+    class Engine:
+        def footprint_of(self, pages, module_len, interp):
+            asked.append(interp)
+            return (1, 1)
+
+        def memory_of(self, pages, module_len, interp):
+            return (2, 2)
+    ws = build_ws(tmp_path)
+    ws.runtimes["wasm"] = Engine()
+    srv = InstallServer(ws)
+    assert srv.fit(None, "wasm", 4, 100, False) == ((1, 1), (2, 2))
+    assert srv.fit(None, "wasm", 4, 100, True) == ((1, 1), (2, 2))
+    ws.runtimes["wasm"].install_shape = lambda: 3
+    srv.fit(None, "wasm", 4, 100, False)
+    srv.fit(None, "wasm", 4, 100, True)
+    assert asked == [False, True, 3, True]
+
+
 def test_install_brings_its_depends_first_and_refuses_what_it_cannot(tmp_path):
     repo = Repo(BASE)
     repo.add("base")
@@ -808,3 +849,81 @@ def test_pkg_install_through_the_shells_door(tmp_path):
     assert _role(ws, "pkg", "remove", "dm")[0] == 0
     assert app_keys.public(ws.carts_root, aid, "node") is None, "its keys go with it"
     assert _role(ws, "pkg", "frob")[0] == 2
+
+
+class _Code:
+    """code_area's writer as pkg reaches it, recording what it is asked."""
+
+    def __init__(self):
+        import code_area
+        self.wants = code_area.wants
+        self.beside = code_area.beside
+        self.calls = []
+
+    def install(self, cart):
+        self.calls.append(("install", cart["id"]))
+
+    def forget(self, cart):
+        self.calls.append(("forget", cart["id"]))
+
+
+def test_a_compiled_python_cart_lands_in_the_code_area_and_leaves_it(tmp_path, monkeypatch):
+    """native/moy_store/code_area.md section 2: the install writes a compiled
+    Python cart's code into the area once it has landed, and its removal
+    drops it; a cart of another kind is never handed to the area."""
+    code = _Code()
+    monkeypatch.setattr(pkg, "_code", code)
+    repo = Repo(BASE)
+    for cid, main in (("pc", "main.mpy"), ("src", "main.py")):
+        man = {"format": "moy-1", "title": cid, "runtime": "python", "main": main,
+               "id": cid}
+        repo.add(cid, runtime="python", files={"manifest.json": json.dumps(man).encode(),
+                                               main: b"M\x06\x00\x1f"})
+    inst, p, out, err = _pkg(tmp_path, repo)
+
+    def find(folder):
+        d = inst.root() + "/" + folder
+        if not os.path.isdir(d):
+            return None
+        with open(d + "/manifest.json") as f:
+            man = json.load(f)
+        return {"id": man["id"], "path": d, "main": man["main"], "runtime": man["runtime"]}
+    inst.find = find
+    inst.locked = lambda: False             # a console with no password set
+    assert done(p.install(["pc", "src"], yes=True)) == 0, err
+    assert code.calls == [("install", "pc")]
+    for _ in pkg.through(pkg.removed(inst, "pc.moy")):
+        pass
+    assert code.calls[-1] == ("forget", "pc")
+
+
+def test_a_source_cart_with_its_compiled_copy_lands_in_the_code_area(tmp_path, monkeypatch):
+    """An official app's layout (main.py, main.mpy beside it) lands in the
+    area at install, not at its first open: the shelf entry carries no copy,
+    so the landing takes the cart's full load, which runs the copy only
+    while it names main as it stands; a stale copy is left to the source."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    from mpy_cart import trailer
+    code = _Code()
+    monkeypatch.setattr(pkg, "_code", code)
+    repo = Repo(BASE)
+    src = b"def _draw():\n    cls(0)\n"
+    for cid, named in (("cp", src), ("old", b"x = 1\n")):
+        man = {"format": "moy-1", "title": cid, "runtime": "python", "main": "main.py",
+               "id": cid}
+        repo.add(cid, runtime="python", files={"manifest.json": json.dumps(man).encode(),
+                                               "main.py": src,
+                                               "main.mpy": b"M\x06\x00\x1f" + trailer(named)})
+    inst, p, out, err = _pkg(tmp_path, repo)
+
+    def find(folder):
+        d = inst.root() + "/" + folder
+        if not os.path.isdir(d):
+            return None
+        with open(d + "/manifest.json") as f:
+            man = json.load(f)
+        return {"id": man["id"], "path": d, "main": man["main"], "runtime": man["runtime"]}
+    inst.find = find
+    inst.locked = lambda: False
+    assert done(p.install(["cp", "old"], yes=True)) == 0, err
+    assert code.calls == [("install", "cp")]

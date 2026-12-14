@@ -53,7 +53,7 @@ of this machine's network manager or printing one.
 
 ```bash
 tools/board.py tdeck state                    # stack, cart, error, diag, wifi (--json: all)
-tools/board.py tdeck push path/to/cart.moy    # copy to the store, rescan the shelf
+tools/board.py tdeck push path/to/cart.moy    # copy to the store, rescan the shelf (refused on a card board running on its internal store: the card did not mount; --internal pushes anyway)
 tools/board.py tdeck remove cart.moy          # take a folder back off, as the console removes a cart
 tools/board.py tdeck run "Brick Siege"        # by title; checks it came up without an error
 tools/board.py tdeck shot /tmp/tdeck.png      # then Read the PNG to see it
@@ -62,8 +62,10 @@ tools/board.py tdeck py "ws.screen" "len(ws.carts.all)"   # eval on the live con
 tools/board.py tdeck py --exec "ws._x = 1"    # statements, in the shared ws._g namespace
 tools/board.py tdeck pmem [--text]            # the running cart's 256 cells (--text: a string)
 tools/board.py tdeck mem                      # python heap, internal SRAM, PSRAM
+tools/board.py tdeck psram                    # the kernel allocator's PSRAM blocks of 2 KB and up, by the function that asked
 tools/board.py p4 sh "cd /proc" "ls" "pkg update"   # lines in the C shell's serial session
 tools/board.py tdeck tail 3 --send heapcaps --grep HEAPCAPS  # every heap's total/free/largest/low-water, one line
+tools/board.py tdeck tail 4 --send "heapwalk run"         # every block left in the last compiled run's window (THE TRACE in moy_kernel.c: who made each)
 tools/board.py tdeck tap 160 120              # swipe X0 Y0 X1 Y1 [FRAMES] / open settings
 tools/board.py p4 touches 30                  # each contact's sizes while a person presses (palm bounds)
 tools/board.py tdeck tail 10 --send "diag 1" --grep PERF
@@ -131,6 +133,7 @@ tools/board.py pass tdeck --no-perf   # the suite writes no perf record (a -k ru
 tools/board.py pass --all --record    # the landing pass: each record joins the board's perf history
 tools/board.py perf-baseline tdeck --image COMMIT   # the perf phases by hand on a just-booted board (`fresh`), on the image it has (built from COMMIT)
 tools/board.py tdeck tail 1 --send sram --grep SRAM   # internal SRAM by part: radio, usb, audio, display, vm, kernel, system, unnamed
+tools/board.py tdeck sram                             # the same, and the kernel allocator's internal blocks named by the function that asked
 ```
 
 It is one job, however many boards: run it in the background and take its
@@ -197,6 +200,7 @@ optimisation's before and after go in its issue.
 ```bash
 tools/board.py p4 flash --build     # build.sh, board_flash.py with its [flash] facts, wait for the desk
 tools/board.py p4 flash --wipe-nvs  # a flash keeps NVS (BT pairings, Wi-Fi); this resets it too
+tools/board.py p4 addon             # the browser console add-on this image names, into its store
 tools/board.py guition_s3 reboot    # attach-only: esptool --after hard_reset; P4: the RTS pulse
 tools/board.py tdeck reboot --soft  # Ctrl-C, then Ctrl-D: for a board sitting at >>>
 tools/board.py guition_s3 wait      # until `state` answers (default 120 s)
@@ -205,7 +209,10 @@ tools/board.py guition_s3 wait      # until `state` answers (default 120 s)
 Two builds may run at once, by hand or in a pass: every ESP32 build races on
 the component manager's cache while it configures, so each holds one
 machine-wide lock for its configure (`.claude/rules/boards.md`), and `pass`
-reruns a build that lost anyway. A board takes most of a minute to reach the desk after a
+reruns a build that lost anyway. A cable flash leaves the store alone, the
+browser console add-on included: only an update over the air brings the one
+its new image names, so after a flash of a new build the page says "needs its
+page updated" until `addon` installs it. A board takes most of a minute to reach the desk after a
 reset — the Guition S3 from its card the longest — and `wait` is what knows
 when it has; a suite started earlier errors every test with "did not answer
 `state`".

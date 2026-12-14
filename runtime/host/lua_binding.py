@@ -1,3 +1,10 @@
+# Map (grep -n a name to jump there):
+#   _lua_names     every vendored Lua file the library compiles
+#   build          the host's one library, None with no C compiler
+#   _img_decode    a paint image decoded by the Python codec for the C side
+#   kernel         the audio sessions wired to the audio library
+#   HostLuaRun     one Lua run: open, tick, draw, its images and layers
+#   play_lib       the Player's library handle
 """The host's Lua run and the kernel's Player, by ctypes.
 
 CPython runs a Lua cart through the C a board runs, not a twin of it: the VM
@@ -88,7 +95,7 @@ def _lua_names():
 # context (native/moycore/moycore_uitree.h, native/moy_ui/moy_ui_run.h).
 PART = native_build.Part("lua", list(_RASTER) + [
     "moy_lua.c", "moy_cartpath.h", "moy_p8.c", "moycore_run.h", "moycore_run.c", "moycore_lua.h",
-    "moycore_lua.c", "moycore_files.h", "moycore_files.c", "moy_files.h", "moy_files.c",
+    "moycore_lua.c", "moycore_sandbox.h", "moycore_sandbox.c", "moycore_files.h", "moycore_files.c", "moy_files.h", "moy_files.c",
     "moycore_layers.h", "moycore_superset.h", "moycore_scene.h",
     "moy_gfx_kernels.h", "moy_gfx_kernels.c", "moy_gfx_base.h", "moy_gfx_base.c",
     "moy_text.h", "moy_text.c",
@@ -164,6 +171,9 @@ _SIGS = (
     ("hl_set_dispatch", [_P, _P], None),
     ("hl_register", [_P, _C, _I], None),
     ("hl_image_put", [_P, _C, _C, _I], _I),
+    ("hl_image_put_at", [_P, _C, _C, ctypes.c_long, ctypes.c_long], _I),
+    ("hl_image_held", [_P], ctypes.c_long),
+    ("moycore_lua_image_cache", [ctypes.c_size_t], ctypes.c_size_t),
     ("hl_scene_put", [_P, _C, _C, _I], _I),
     ("hl_layer_bind", [_P, _P, _I, _I, _I], _I),
     ("hl_layer_restore", [_P, _P], None),
@@ -171,8 +181,8 @@ _SIGS = (
     ("hl_exec", [_P, _C, _I, _C, _P, _I], _I),
     ("hl_own", [_P, _U32, _P, _I], _I),
     ("hl_call", [_P, _C, _C, _I, _P, _I], _I),
-    ("hl_load", [_P, ctypes.POINTER(_C), ctypes.POINTER(_I), ctypes.POINTER(_C), _I,
-                 _P, _P, _I], _I),
+    ("hl_load", [_P, ctypes.POINTER(_C), ctypes.POINTER(_I), ctypes.POINTER(_C),
+                 ctypes.POINTER(_C), _I, _P, _P, _I], _I),
     ("hl_layout", [_P, _I, _I, _I, _P, _I], _I),
     ("hl_tick", [_P, _F, _I, _P, _I], _I),
     ("hl_pmem_image", [_P, _P, _I], _I),
@@ -277,7 +287,7 @@ def _lib():
     return _LIB[0] or None
 
 
-SNAP_LEN = 34
+SNAP_LEN = 36
 SNAP_BTN, SNAP_BTNP, SNAP_BTN_P1, SNAP_BTNP_P1 = 0, 1, 2, 3
 SNAP_PLAYERS, SNAP_TIME_MS = 4, 5
 SNAP_TOUCH_X, SNAP_TOUCH_Y, SNAP_TOUCH_DOWN, SNAP_TOUCH_MS = 6, 7, 8, 9
@@ -390,10 +400,27 @@ class HostLuaRun:
 
     def image_put(self, name, text):
         """A paint image's .moyimg text for the run's image(name), decoded in
-        the run at its first call (moycore_lua.c). Before load()."""
+        the run at its first call (moycore_lua.c), or a packed image's
+        reference (moyimg.pack_directory), read from the pack at each decode.
+        Before load()."""
+        if isinstance(text, tuple):
+            folder, at, n = text
+            if self._d.hl_image_put_at(self._r, str(name).encode(), os.fsencode(folder), at, n) != 0:
+                raise MemoryError("image_put: the run holds its images")
+            return
         raw = text.encode() if isinstance(text, str) else bytes(text)
         if self._d.hl_image_put(self._r, str(name).encode(), raw, len(raw)) != 0:
             raise MemoryError("image_put: the run holds its images")
+
+    def image_held(self):
+        """The bytes the run's decoded images hold (moycore_lua.c's THE
+        INDICES ARE A CACHE)."""
+        return self._d.hl_image_held(self._r)
+
+    def image_cache(self, nbytes=0):
+        """The decoded images' budget, every run's: set to `nbytes` unless
+        0, and returned."""
+        return self._d.moycore_lua_image_cache(int(nbytes))
 
     def scene_put(self, name, text):
         """A scene's .moyscene text for the run's scene verbs, which parse
@@ -526,15 +553,20 @@ class HostLuaRun:
     def load(self, chunks, layout=None):
         """The cart's chunks in order, then `_layout(*layout)` where `layout`
         is given and the cart defines one, then `_init`: None, or the error.
-        `chunks` is [(src, chunkname), ...], SPEC.md 4's `sources`."""
+        `chunks` is [(src, chunkname), ...], SPEC.md 4's `sources`, a src
+        (folder, file) being a script the C reads out of its folder as it
+        parses (modmoycore.c's run_chunk)."""
         n = len(chunks)
-        bufs = [self._chunk_text(s) for s, _ in chunks]
+        bufs = [s[1].encode() if isinstance(s, tuple) else self._chunk_text(s)
+                for s, _ in chunks]
         srcs = (_C * n)(*bufs)
         lens = (_I * n)(*[len(b) for b in bufs])
         names = (_C * n)(*[nm.encode() for _, nm in chunks])
+        dirs = (_C * n)(*[s[0].encode() if isinstance(s, tuple) else None
+                          for s, _ in chunks])
         err = ctypes.create_string_buffer(256)
         lay = (_I * 3)(*layout) if layout is not None else None
-        return self._err(self._d.hl_load(self._r, srcs, lens, names, n,
+        return self._err(self._d.hl_load(self._r, srcs, lens, names, dirs, n,
                                          ctypes.cast(lay, _P) if lay is not None else None,
                                          ctypes.cast(err, _P), 256), err)
 

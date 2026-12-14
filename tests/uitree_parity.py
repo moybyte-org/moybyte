@@ -29,6 +29,8 @@ A step of a script, one string each:
     swipe:D    a touch at the centre of the content rect dragged D px down (up
                when negative) in SWIPE_MOVES moves, a frame each, and let go:
                the drag and the fling a finger gives the page
+    wheel:N    the pointer over the centre of the content rect and the wheel
+               turned N notches down (up when negative)
 
 `compare` reports the FIRST step whose frame differs: its index and step,
 the bounding box of the difference, the count of pixels, and a PNG of the
@@ -140,9 +142,11 @@ def _step(ws, driver, step):
         _pane_tap(ws, driver, int(arg))
     elif op == "swipe":
         _swipe(ws, driver, int(arg))
+    elif op == "wheel":
+        _wheel(ws, driver, int(arg))
     else:
         raise ValueError("parity step %r: one of k:NAME t:TEXT enter del back f:N idle:N zone:N cell:NAME "
-                         "key:SPEC div:N:D pane:N swipe:D" % step)
+                         "key:SPEC div:N:D pane:N swipe:D wheel:N" % step)
 
 
 _KEYS = {"Left": 0x110, "Right": 0x111, "Up": 0x112, "Down": 0x113, "Tab": 9, "Enter": 13,
@@ -204,6 +208,16 @@ def _swipe(ws, driver, d):
         driver.touch_drag(x, y + d * k // SWIPE_MOVES)
         driver.frame(DT)
     driver.touch_up()
+    driver.frame(DT)
+
+
+def _wheel(ws, driver, n):
+    """The pointer over the centre of the content rect, then `n` notches of
+    the wheel down (up when negative)."""
+    lay = ws.layout
+    driver.hover(lay.cx + lay.cw // 2, lay.cy + lay.ch // 2)
+    driver.frame(DT)
+    driver.wheel(0, n)
     driver.frame(DT)
 
 

@@ -10,7 +10,7 @@ a notice rather than a boot failure when it cannot be built:
   ws.link / ws.net     the ESP-NOW link, INERT until a multiplayer cart arms it
   ws.updater           the OTA updater over the board's store gate
   ws.cart_net          Get Carts' network (device/cart_net.py, over the kernel's client)
-  ws.addon             the browser console add-on's step (runtime/carts/web_addon.py)
+  ws.addon             the browser console add-on: an update's, and the confirm's tidy (runtime/carts/web_addon.py)
   ws.c6_updater        the companion radio's updater, where there is one
   ws.reboot_hook       the system menu's real reset
   ws.webhost           the web console, constructed and not started
@@ -39,35 +39,6 @@ def c6_updater_class():
 
 
 from cart_net import CartNet  # noqa: F401 -- ws.cart_net's class, and the tests'
-
-
-class _AddonInst:
-    """The install role's server for the add-on's step: the shell's, with
-    the radio held as the update's ("update"), not Get Carts' ("carts"); a
-    network saved (`configured`) and a game playing (`playing`) as the step
-    asks."""
-
-    def __init__(self, ws):
-        from shell_servers import ShellInstall
-        self._s = ShellInstall(ws)
-        self._ws = ws
-
-    def __getattr__(self, name):
-        return getattr(self._s, name)
-
-    def hold(self):
-        return self._ws.spine.wifi_hold("update")
-
-    def release(self):
-        self._ws.spine.wifi_release("update")
-
-    def configured(self):
-        w = getattr(self._ws, "wifi", None)
-        return bool(w is not None and w.known())
-
-    def playing(self):
-        procs = getattr(self._ws, "procs", None)
-        return bool(procs is not None and procs.playing())
 
 
 def wire_links(ws, link_id, update_dir, carts_root, with_sd, c6_updater, log,
@@ -107,16 +78,16 @@ def wire_links(ws, link_id, update_dir, carts_root, with_sd, c6_updater, log,
     # kernel's client; the app takes its own radio lease.
     ws.cart_net = CartNet(ws.wifi, autoconnect_wifi)
     # The browser console add-on (runtime/carts/web_addon.py): the release's own
-    # index beside the update manifest is one more Get Carts reads, and the
-    # step that installs the add-on fitting this image -- over one that does
-    # not fit, and where there is none unless the console was removed -- runs
-    # after the confirm (desktop_spine.make_service) under the radio's
-    # "update" hold.
+    # index beside the update manifest is one more Get Carts reads; an update
+    # installs the add-on its new image names from it before the reboot
+    # (update_ui's download), and the confirm takes the ones that no longer
+    # fit off the shelf (desktop_spine.make_service, `tidy`).
     if ws.updater is not None:
         try:
             import web_addon
+            from shell_servers import ShellInstall
             ws.cart_own = ws.updater.own_index()
-            ws.addon = web_addon.AddonStep(_AddonInst(ws), ws.updater.own_index,
+            ws.addon = web_addon.AddonStep(ShellInstall(ws), ws.updater.own_index,
                                            absent=True)
         except Exception as exc:  # noqa: BLE001
             log("boot", "browser console add-on step unavailable: %s" % exc)

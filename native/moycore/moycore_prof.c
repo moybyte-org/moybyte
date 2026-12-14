@@ -479,7 +479,7 @@ static void lprof_zero(void)
 // the kind of crash that reads as "the profiler broke the console".
 void moycore_lprof_forget(void)
 {
-    if (g_lp) { free(g_lp); g_lp = NULL; }
+    if (g_lp) { moy_kfree(g_lp); g_lp = NULL; }
     moycore_lp_on = 0;
     g_lp_cart = NULL;
 }

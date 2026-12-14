@@ -49,8 +49,9 @@ its glass has no row to spare, and its pad no button free (its directions
 walk the keys).
 
 A GAMEPAD drives it as a grid: the directions move the focused key, A types
-it, B deletes (held, it repeats), X turns the page, Y is Space, Start is
-Enter and Select hides it; the strip under its keys names them. Select hides
+it, B deletes (held, it repeats), X turns the page, Y is Space, Start's
+tap is Enter, on its release, so Start held is still the task manager
+(`InputRouter`), and Select hides it; the strip under its keys names them. Select hides
 it as it comes up, and only pressed alone: on a pad with two face buttons
 (the CoreS3's) it is the shift of X and Y, and a chord's button still down
 as Select comes up goes down as itself, which the keys take as no press.
@@ -557,14 +558,24 @@ class Osk:
             self.turn(_BOTTOM_TO[self.page])
         elif i.pressed("y"):
             self._type(_SP)
-        elif i.pressed("start"):
-            self._type(_CR)
-        elif not i.pressed("select"):
+        elif not i.pressed("select") and not i.pressed("start"):
             took = False
+        if i.pressed("start") and not i.pressed("select"):
+            return False                    # the console's key: its tap is Enter (`start_enter`)
         if took:
             i.spend_edges()
             self.ws.mark_dirty()
         return took
+
+    def start_enter(self):
+        """Start tapped over the keys, a pad the input in use: Enter, typed
+        on its release (`InputRouter`), so Start held is still the task
+        manager. False where the keys do not show."""
+        if not self.shown or _ui_draw.input_kind() != "pad":
+            return False
+        self._type(_CR)
+        self.ws.mark_dirty()
+        return True
 
     def tapped(self):
         """A tap anywhere while Hide holds it hidden: it shows again at the

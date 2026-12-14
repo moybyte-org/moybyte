@@ -161,30 +161,25 @@
 #include "moy_flush.h"
 #include "moy_fold.h"     // the GAME FOLD: the latch, the fence, both gathers
 #include "moy_light_ledc.h"
+#include "moy_board.h"
+#include "moy_axs_panel.h"  // the glass: geometry, opcodes, the init sequence
 
 // ---- board facts (Guition JC3248W535; pins from the owner's working ESPHome
 // definition -- treat as verified)
-// LOGICAL geometry (what the console draws; WIDTH/HEIGHT exports): landscape.
-#define MOY_AXS_W            480
-#define MOY_AXS_H            320
-// PHYSICAL geometry (what the panel scans; the window + the bands): portrait.
-#define MOY_AXS_PANEL_W      320
-#define MOY_AXS_PANEL_H      480
 #define MOY_AXS_FB_BYTES     (MOY_AXS_W * MOY_AXS_H * 2)
 #define MOY_AXS_PANEL_ROW_BYTES (MOY_AXS_PANEL_W * 2)
 
 #define MOY_AXS_SPI_HOST     SPI2_HOST
-#define MOY_AXS_PIN_SCK      47
-#define MOY_AXS_PIN_D0       21
-#define MOY_AXS_PIN_D1       48
-#define MOY_AXS_PIN_D2       40
-#define MOY_AXS_PIN_D3       39
-#define MOY_AXS_PIN_CS       45
-#define MOY_AXS_PIN_BL       1
+// The pins are the board profile's (native/moy_kernel/moy_board.h): the panel
+// row's clk, d0..d3 and cs, read at the bring-up, and the backlight row's bl.
+static int axs_bl(void) {
+    static int pin = -2;
+    if (pin == -2) {
+        pin = moy_board_pin("backlight", "bl");
+    }
+    return pin;
+}
 
-// 40 MHz -- the ESPHome data_rate proven on this glass. The QSPI bridge's
-// ceiling is unpublished; do not raise without an on-glass A/B.
-#define MOY_AXS_PCLK_HZ      (40 * 1000 * 1000)
 
 // Bands of 32 PHYSICAL rows = 20480 B. 480/32 = 15 bands a frame; a band is
 // ~1.0ms of transfer at 40MHz x 4 lines, so two slots buffer ~2ms.
@@ -210,15 +205,6 @@
 _Static_assert(MOY_AXS_BAND_BYTES <= 32768,
                "a band must fit one SPI DMA transaction (S3: 32768 B)");
 
-// The QSPI opcodes (see THE QSPI PROTOCOL above).
-#define AXS_OP_CMD1          0x02   // header byte 0: params follow on 1 line
-#define AXS_OP_PIX4          0x32   // header byte 0: data follows on 4 lines
-#define CMD_INVOFF           0x20
-#define CMD_SLPOUT           0x11
-#define CMD_DISPON           0x29
-#define CMD_MADCTL           0x36
-#define CMD_COLMOD           0x3A
-#define CMD_RAMWR            0x2C
 
 static spi_device_handle_t s_dev;
 static bool s_bus_up;
@@ -413,7 +399,11 @@ static IRAM_ATTR void moy_axs_post_cb(spi_transaction_t *t) {
     }
 }
 
+// A pin the profile does not have (-1) is absent: nothing to park.
 static void moy_axs_park_pin(int gpio, int level) {
+    if (gpio < 0) {
+        return;
+    }
     gpio_config_t cfg = {
         .pin_bit_mask = 1ULL << gpio,
         .mode = GPIO_MODE_OUTPUT,
@@ -525,26 +515,6 @@ static void moy_axs_set_full_window(void) {
     s_win_bands = MOY_AXS_BANDS;
 }
 
-typedef struct {
-    uint8_t cmd;
-    uint8_t len;
-    uint16_t delay_ms;
-    uint8_t data[8];
-} moy_axs_cmd_t;
-
-// ESPHome's AXS15231 model init, verbatim, plus the DCS tail its display.py
-// appends (PIXFMT/MADCTL/INVOFF/SLPOUT/DISPON) -- the sequence proven on this
-// exact glass by the owner's working ESPHome build. See INIT above.
-static const moy_axs_cmd_t MOY_AXS_INIT[] = {
-    { 0xBB, 8,   0, {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5A, 0xA5} },
-    { 0xC1, 1,   0, {0x33} },
-    { 0xBB, 8,   0, {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00} },
-    { CMD_COLMOD, 1, 0, {0x55} },      // RGB565
-    { CMD_MADCTL, 1, 0, {0x00} },      // portrait-native, RGB order, no flips
-    { CMD_INVOFF, 0, 0, {0} },
-    { CMD_SLPOUT, 0, 130, {0} },
-    { CMD_DISPON, 0, 20, {0} },
-};
 
 // ---- the panel brought up: the binding's init() and the kernel's ----------
 // No raise and no VM in here: the kernel's recovery floor (native/moy_kernel)
@@ -553,7 +523,7 @@ static void moy_axs_decide_window(void);
 
 static esp_err_t moy_axs_bringup(int nfbs, int pclk_hz, const char **what) {
     // Backlight LOW before anything else (#45): power-on GRAM is noise.
-    moy_axs_park_pin(MOY_AXS_PIN_BL, 0);
+    moy_axs_park_pin(axs_bl(), 0);
 
     for (int i = 0; i < nfbs; i++) {
         s_fbs[i] = heap_caps_malloc(MOY_AXS_FB_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -578,11 +548,11 @@ static esp_err_t moy_axs_bringup(int nfbs, int pclk_hz, const char **what) {
     }
 
     spi_bus_config_t bus_cfg = {
-        .sclk_io_num = MOY_AXS_PIN_SCK,
-        .data0_io_num = MOY_AXS_PIN_D0,
-        .data1_io_num = MOY_AXS_PIN_D1,
-        .data2_io_num = MOY_AXS_PIN_D2,
-        .data3_io_num = MOY_AXS_PIN_D3,
+        .sclk_io_num = moy_board_pin("panel", "clk"),
+        .data0_io_num = moy_board_pin("panel", "d0"),
+        .data1_io_num = moy_board_pin("panel", "d1"),
+        .data2_io_num = moy_board_pin("panel", "d2"),
+        .data3_io_num = moy_board_pin("panel", "d3"),
         .max_transfer_sz = MOY_AXS_BAND_BYTES + 64,
         .flags = SPICOMMON_BUSFLAG_MASTER | SPICOMMON_BUSFLAG_QUAD,
         // The done-ISR lands on CORE 0 with the feeder (the VM core never
@@ -601,7 +571,7 @@ static esp_err_t moy_axs_bringup(int nfbs, int pclk_hz, const char **what) {
     spi_device_interface_config_t dev_cfg = {
         .clock_speed_hz = pclk_hz,
         .mode = 0,
-        .spics_io_num = MOY_AXS_PIN_CS,
+        .spics_io_num = moy_board_pin("panel", "cs"),
         // Bands the ISR has not STARTED yet: with NO_RETURN_RESULT a slot
         // frees the moment the ISR picks the band up, and the engine never
         // hands over more than its bounce slots' worth -- so a full queue can
@@ -806,7 +776,7 @@ int moy_axs_kland(void) {
 
 // The light at `level` (moy_light.h: 0 off, 255 full; see BACKLIGHT above).
 void moy_axs_kbacklight(int level) {
-    moy_light_ledc_set(MOY_AXS_PIN_BL, false, level);
+    moy_light_ledc_set(axs_bl(), false, level);
 }
 
 // The light's hardware setting now: the channel's duty (moy_light_ledc_duty).
@@ -1308,19 +1278,24 @@ static mp_obj_t moy_axs_fold_snap_fence(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(moy_axs_fold_snap_fence_obj, moy_axs_fold_snap_fence);
 
-// snap_stats() -> (snaps, snaps_sync, timeouts, wait_us): DMA snapshots,
-// memcpy snapshots (the engine declined: alignment, size, a refusal), copies
-// that never landed (the engine is then retired for the session), and what
-// the last VM-side snap fence waited. The PUMP line prints them as
-// snap=a/b snapto= snapwait=; `snaps` climbing 1:1 with fold= is the proof.
+// snap_stats() -> (snaps, snaps_sync, timeouts, wait_us, fence_waits,
+// fence_wait_us): DMA snapshots, memcpy snapshots (the engine declined:
+// alignment, size, a refusal), copies that never landed (the engine is then
+// retired for the session), what the last VM-side snap fence waited, and the
+// fold fences since boot that found the last flush's feed still reading the
+// snapshot, with what they waited in all. The PUMP line prints them as
+// snap=a/b snapto= snapwait= fencewait=n/ms; `snaps` climbing 1:1 with fold=
+// is the proof.
 static mp_obj_t moy_axs_snap_stats(void) {
-    mp_obj_t t[4] = {
+    mp_obj_t t[6] = {
         mp_obj_new_int_from_uint(moy_fold.snaps),
         mp_obj_new_int_from_uint(moy_fold.snaps_sync),
         mp_obj_new_int_from_uint(moy_fold.snap_timeouts),
         mp_obj_new_int_from_uint(moy_fold.snap_wait_us),
+        mp_obj_new_int_from_uint(moy_fold.fence_waits),
+        mp_obj_new_int_from_uint(moy_fold.fence_wait_us),
     };
-    return mp_obj_new_tuple(4, t);
+    return mp_obj_new_tuple(6, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(moy_axs_snap_stats_obj, moy_axs_snap_stats);
 
@@ -1343,8 +1318,8 @@ static MP_DEFINE_CONST_FUN_OBJ_1(moy_axs_disarm_fold_obj, moy_axs_disarm_fold);
 
 // fold_stats() -> (frames_folded, armed, inflight, windowed) -- the proof:
 // `windowed` climbing 1:1 with `frames_folded` = play frames shipping the
-// game rect alone (the first of a run stays full to lay the bezels). The
-// fourth field is this panel's alone; moy_lcd ships three and says why.
+// game rect alone (the first of a run stays full to lay the bezels), as
+// moy_lcd's does.
 static mp_obj_t moy_axs_fold_stats(void) {
     mp_obj_t t[4] = {
         mp_obj_new_int_from_uint(moy_fold.frames),

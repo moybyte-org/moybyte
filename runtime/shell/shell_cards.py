@@ -18,7 +18,7 @@ import layout_base as _lb
 import shell_layout as _shell_layout
 import app_perms as _perms
 import moy_carts as _carts
-import about_ui as _about_ui
+import settings_model as _set
 
 
 # The 2026-10 look's words and icons for the system menu's rows, by string id
@@ -52,6 +52,9 @@ _PAGE_ROW = {"save": _CARD_ROW["save"],
              "unfull": ("LEAVE FULL SCREEN", "minimize", "Leave full screen"),
              "add": ("ADD A FILE", "getcarts", "Add a file"),
              "home": ("ADD TO HOME SCREEN", "maximize", "Add to Home Screen")}
+# A handheld's Minimise over an app cart: (kind, the chrome's label, icon,
+# the look's text), its action the running set's (`_sysmenu_items`).
+_HAND_MINIMISE = ("item", "MINIMISE", "minimize", "Minimise")
 # The system group's beam row (runtime/run/link_beam.py), by the beam under
 # way: none, a send, a receive.
 _BEAM_ROW = {None: ("RECEIVE NEARBY", "wifi", "Receive nearby"),
@@ -250,7 +253,7 @@ class PauseMenu:
             rows = (self.UPDATES, self.HOME) if player.newer else (self.HOME,)
             if player.notice_detail:
                 rows += (self.DETAILS,)
-        elif ws.run.project is None or ws.web.parked:
+        elif ws.run.project is None or ws.web_parked:
             rows = (self.RESTART, self.HOME, self.DETAILS)
         elif _carts.is_compiled(cart):
             rows = ((self.RESTART, self.SEE_CODE, self.HOME, self.DETAILS)
@@ -312,7 +315,7 @@ class PauseMenu:
                        else ("Back" if self.page else "Resume"))
         if not self.stopped:
             s.state = "Paused"
-            cur, lo, hi = ws.settings_layer.level("volume")
+            cur, lo, hi = _set.level(ws, "volume")
             s.vol, s.vlo, s.vhi = cur, lo, hi
             s.vicon = "mute" if cur == lo else "volume"
             return focus
@@ -351,7 +354,7 @@ class PauseMenu:
 
     def volume(self, v):
         """Options' slider moved."""
-        self.ws.settings_layer.set_level("volume", v)
+        _set.set_level(self.ws, "volume", v)
         self._put()
 
     def _qr_side(self, desk):
@@ -373,10 +376,10 @@ class PauseMenu:
         if not self.codes:
             cart = ws.cart or {}
             u = ws.updater
-            fw = _about_ui.version_words(u, u.channel() if u is not None else None)
+            fw = _set.version_words(u, u.channel() if u is not None else None)
             cq = _crash_qr()
             self.codes = cq.pages(cq.report(cart.get("id"), cart.get("version"),
-                                            _about_ui.board_of() or "host", fw or "host",
+                                            _set.board_of() or "host", fw or "host",
                                             ws.cart_error, ws.run.player.crash_line))
         self._show_code(0)
 
@@ -670,7 +673,7 @@ class PauseMenu:
         top = ws.wm.top_is_player()
         if self._capture and top and ws.sysmenu.open and self.shows_bar():
             self._capture = False
-            if self.prealloc() is not None:
+            if ws.run.canvas is cv:
                 hold.snap(ws, cv)
                 _ui_draw.scrim(cv, ws.theme_colors, self.scrim_rect())
                 hold.keep(ws, cv, (0, 0, cv.w, cv.h), self._washed_key(cv), True)
@@ -695,7 +698,7 @@ class PauseMenu:
             self._capture = False         # a notice over the screen it opened from
         elif self._capture:
             self._capture = False
-            if self.prealloc() is not None:
+            if ws.run.canvas is cv:
                 hold.snap(ws, cv)
         elif hold.snapped and hold.put(ws, cv, (0, 0, cv.w, cv.h), self._washed_key(cv)):
             ws.icon_spec()
@@ -1160,6 +1163,14 @@ class SystemMenuUI:
         ws = self.ws
         if not ws.windowed_chrome and not ws.wm.top_is("launcher"):
             rows.append(_row("item", "menu.home", ws.home.home_key))
+        # Minimise over an app cart on a handheld, the pause card's Minimise
+        # for a game (the console key's tap over an app opens this menu): the
+        # app runs on in the running set and the console goes home
+        # (`Procs.minimise`), where Home ends its run (owner, 2026-12-09).
+        procs = ws.procs
+        if (procs.handheld() and ws.run.player.is_app() and procs.screen_now() is ws.run
+                and procs._detachable()):
+            rows.append(_HAND_MINIMISE[:2] + (procs.minimise,) + _HAND_MINIMISE[2:])
         # SEARCH (#105): only meaningful over the run-grid, so it's offered ONLY
         # from the launcher home -- the label flips to CLEAR SEARCH once a query
         # is active/typing, so the same row both opens and dismisses it.
@@ -1167,7 +1178,7 @@ class SystemMenuUI:
             sid = ("menu.clear_search" if (self.ws.search_typing or self.ws.search_query)
                    else "menu.search")
             rows.append(_row("item", sid, self.ws.home.toggle_search))
-        if not ws.wm.top_is(ws.tasks_layer.id):
+        if not ws.wm.top_is(ws.TASKS):
             rows.append(_row("item", "menu.tasks", ws.open_tasks))
         # Beaming where the console has a radio link that can come up: the
         # receive state opened, or the beam under way stopped.
@@ -1231,6 +1242,12 @@ class SystemMenuUI:
         rows = self.card_rows(home)
         if not rows:
             return False
+        self.open_for(home, rows, at)
+        return True
+
+    def open_for(self, home, rows, at):
+        """`rows` as a menu of `home`'s selected card, hung at `at` (x, y)
+        as its own group is (`open_card`): Make's New picker."""
         # from the desk's PROJECTS window the menu hangs from its hero's
         # cover, below or above it and inside the window (`_menu_cell`,
         # `surface`), never over the cover it acts on
@@ -1240,7 +1257,6 @@ class SystemMenuUI:
             hx, hy, hw, hh = self._projects()[2]
             at = (hx + hw // 2, hy + hh)
         self.open_at(rows, at, proj)
-        return True
 
     def open_at(self, rows, at, proj=False):
         """`rows` as a menu hung at `at` (x, y) on the glass: a card's
@@ -1284,14 +1300,18 @@ class SystemMenuUI:
     def _menu_sleep(self):
         # The idle ladder's BLANK rung now: the light goes off and the next
         # input wakes the screen (and is swallowed, as the ladder's own is).
-        self.ws.settings_layer.commit_name()   # a Name still being typed is kept
+        sl = self.ws.built("settings_layer")
+        if sl is not None:
+            sl.commit_name()   # a Name still being typed is kept
         self.ws.idle_ladder.sleep()
 
     def _menu_reboot(self):
         # Device: the injected reboot hook (machine.reset). Host / no hook: a safe
         # fallback to the home launcher (a hard reset would kill the sim window).
         self.ws.mark_dirty()
-        self.ws.settings_layer.commit_name()   # a Name still being typed is kept
+        sl = self.ws.built("settings_layer")
+        if sl is not None:
+            sl.commit_name()   # a Name still being typed is kept
         hook = self.ws.reboot_hook
         if hook is not None:
             try:
@@ -1759,8 +1779,9 @@ class AboutCard:
 
     def open(self):
         import uitree_app
+        import about_ui
         self.host.reset()
-        self.page = uitree_app.hosted_page(_about_ui.card_page, self.host, self, env=self)
+        self.page = uitree_app.hosted_page(about_ui.card_page, self.host, self, env=self)
         self.page.bare = True         # the washed content is its ground
         self.page.open(hook="card_opened")
 
@@ -1768,12 +1789,11 @@ class AboutCard:
         """(version, board, updates) as the card says them."""
         ws = self.ws
         u = ws.updater
-        v = _about_ui.version_words(u, ws.toggles.ota_channel() if u is not None else None)
-        from settings_layer import board_name
-        b = board_name()
+        v = _set.version_words(u, ws.toggles.ota_channel() if u is not None else None)
+        b = _set.board_name()
         upd = ""
         if u is not None:
-            upd = _about_ui.update_words(u, getattr(ws.update_ui, "offered", None))
+            upd = _set.update_words(u, getattr(ws.update_ui, "offered", None))
         return ("Version " + v if v else "", b or "", upd)
 
     def updates(self):

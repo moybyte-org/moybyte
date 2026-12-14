@@ -96,20 +96,22 @@ def test_the_shell_registers_exactly_the_declared_apps(tmp_path):
 # -- structural: the hand-written lists cannot grow back --------------------
 
 def test_console_has_no_per_app_registration_line():
-    """`register_app` may appear exactly twice in the Workstation's spine half
-    (runtime/shell/console_spine.py, where the declaration loop lives): its own
-    definition and the ONE call inside that loop, over the declared apps and
-    the shell's own two (`_declared_apps`)."""
-    src = _read("runtime/shell/console_spine.py")
-    tree = ast.parse(src)
-    calls = [n for n in ast.walk(tree)
-             if isinstance(n, ast.Call)
-             and isinstance(n.func, ast.Attribute)
-             and n.func.attr == "register_app"]
-    assert len(calls) == 1, (
-        "console_spine.py makes %d register_app calls; the declaration loop should "
-        "make exactly one. Apps are declared in their manifest, not here." % len(calls))
-    defs = [n for n in ast.walk(tree)
+    """`register_app` is defined once, in the Workstation's spine half
+    (runtime/shell/console_spine.py), and called once in the console: by
+    `_shell_app` in runtime/shell/console.py, for the shell's own two (the
+    task manager and Settings) at their first build. Every other app is
+    declared in its manifest and joins in the spine's declaration loop."""
+    def calls(rel):
+        return [n for n in ast.walk(ast.parse(_read(rel)))
+                if isinstance(n, ast.Call)
+                and isinstance(n.func, ast.Attribute)
+                and n.func.attr == "register_app"]
+    spine, console = calls("runtime/shell/console_spine.py"), calls("runtime/shell/console.py")
+    assert not spine and len(console) == 1, (
+        "console_spine.py makes %d register_app calls and console.py %d; the shell's "
+        "own two register through console.py's _shell_app, every other app is declared "
+        "in its manifest, not here." % (len(spine), len(console)))
+    defs = [n for n in ast.walk(ast.parse(_read("runtime/shell/console_spine.py")))
             if isinstance(n, ast.FunctionDef) and n.name == "register_app"]
     assert len(defs) == 1
 
@@ -188,9 +190,9 @@ def test_a_boot_builds_no_app_and_an_open_builds_the_one(tmp_path):
         ws.home.go_home()
         device_frames(ws, 2)
     assert all(isinstance(a, AppSlot) for a in ws.app_layers)
-    ws.spine.open_app(ws.app_layers[[d["id"] for d in app_decls.APPS].index("calc")])
+    ws.spine.open_app(ws.app_layers[[d["id"] for d in app_decls.APPS].index("handbook")])
     built = [a.id for a in ws.app_layers if not isinstance(a, AppSlot)]
-    assert built == ["calc"]
+    assert built == ["handbook"]
 
 
 def test_the_declaration_says_what_the_built_app_says(tmp_path):
@@ -206,7 +208,7 @@ def test_the_declaration_says_what_the_built_app_says(tmp_path):
             lay = getattr(app, "layout", None)
             if getattr(lay, "MIN_W", None) is not None:
                 floor = (int(lay.MIN_W), int(lay.MIN_H))
-        if floor is not None:           # (else the declaration's is the only one: Calc's)
+        if floor is not None:           # (else the declaration's is the only one)
             assert d.get("min_size") == tuple(floor), d["id"]
 
 
@@ -239,3 +241,52 @@ def test_a_boot_imports_no_app_module(tmp_path):
     assert out.returncode == 0, out.stderr[-3000:]
     loaded = set(eval(out.stdout.strip().splitlines()[-1]))
     assert loaded.isdisjoint(mods), sorted(loaded & set(mods))
+
+
+def test_a_closed_app_goes_back_to_its_slot_and_its_modules_with_it(tmp_path):
+    """An app nothing shows is let go at the frame after its route moved
+    (`Spine.release_closed`): its slot stands where it stood, and the
+    modules its build imported leave `sys.modules`; its next open builds it
+    again. An app holding work (`holds_work`) stays built. In a process of
+    its own, so no other test's import is counted, with the modules dropped
+    as a board drops them (`console_spine.DROP_MODULES`)."""
+    import subprocess
+    code = (
+        "import sys, pathlib\n"
+        "sys.path[:0] = [%r, %r]\n"
+        "import conftest\n"
+        "from ws_helpers import build_ws, device_frames\n"
+        "from runtime.app_slot import AppSlot\n"
+        "ws = build_ws(pathlib.Path(%r), sys_size=(320, 240))\n"
+        "sys.modules[type(ws.spine).__module__].DROP_MODULES = True   # (a board's)\n"
+        "device_frames(ws, 3)\n"
+        "def names():\n"
+        "    return set(m.rpartition('.')[2] for m in sys.modules)\n"
+        "for kind, mod in (('getcarts', 'getcarts_app'), ('handbook', 'handbook_book')):\n"
+        "    app = ws.app(kind)\n"
+        "    assert ws.spine.open_app(app)\n"
+        "    device_frames(ws, 3)\n"
+        "    assert mod in names(), mod\n"
+        "    ws.home.go_home()\n"
+        "    device_frames(ws, 2)\n"
+        "    assert isinstance(ws.registered_app(kind), AppSlot), kind\n"
+        "    assert ws.layer_of(kind) is None, kind\n"
+        "    assert mod not in names(), mod\n"
+        "    again = ws.app(kind)\n"
+        "    assert again is not app and ws.spine.open_app(again)\n"
+        "    device_frames(ws, 3)\n"
+        "    ws.home.go_home()\n"
+        "    device_frames(ws, 2)\n"
+        "app = ws.app('handbook')\n"
+        "app.holds_work = lambda: True\n"
+        "ws.spine.open_app(app)\n"
+        "device_frames(ws, 3)\n"
+        "ws.home.go_home()\n"
+        "device_frames(ws, 2)\n"
+        "assert ws.registered_app('handbook') is app\n"
+        "print('OK')\n"
+        % (os.path.join(ROOT, "tests"), ROOT, str(tmp_path)))
+    out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True,
+                         text=True, timeout=300)
+    assert out.returncode == 0, out.stderr[-3000:]
+    assert out.stdout.strip().splitlines()[-1] == "OK"

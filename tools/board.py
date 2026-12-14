@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Map (grep -n a name to jump there):
 #   BoardError                        a step that cannot go on, said so a person can act
+#   NoDesk                            a desk wait that ran out, and whether the board was booting
 #   -- the boards and their declarations  boards, board_file, is_console
 #   -- which port: facts that need no open  learn, holders, port_table, claim, resolve
 #   -- opening a board                refuse_if_held, attach, stable
@@ -21,7 +22,9 @@
     tools/board.py tdeck desk                   back to the launcher/desk from anywhere
     tools/board.py tdeck perf "Brick Siege"     median drawn fps; --diag adds phase ms
     tools/board.py tdeck push ports/x.moy       copy a cart folder to the store, rescan;
-                                                a compiled cart gets its chip's module
+                                                a compiled cart gets its chip's module;
+                                                refused on a card board whose card did
+                                                not mount (--internal pushes anyway)
     tools/board.py tdeck addon                  install the browser console add-on
                                                 that fits the board's built image
     tools/board.py tdeck remove x.moy           take it off the store as the console
@@ -368,7 +371,7 @@ def cmd_touches(b, a):
     """Sample the touch controller's contacts for `seconds` while someone
     presses the glass (a stylus, a fingertip, a flat thumb, a palm), then
     print each contact's sizes in the chip's unit: the numbers a board's
-    palm bounds (MOY_INPUT_TOUCH_SMALL, _LARGE) are set from
+    palm bounds (board.toml [profile.touch] palm_small, palm_large) are set from
     (docs/multitouch_2026-12.md section 4)."""
     import time
     need_console(b, a.board)
@@ -655,6 +658,68 @@ def cmd_mem(b, a):
     return 0
 
 
+SRAM = ("(lambda g: (g['total'], g['free'], g['unnamed'], g['kalloc'], g['sites'], "
+        "g['parts'], g['largest'], g['low']))(__import__('dev_channel').sram_here())")
+
+
+def cmd_sram(b, a):
+    """Internal SRAM by part, and the kernel allocator's blocks by the
+    function that asked, named from the board's built image (the one this
+    tree built for it: the names are true only of the image it runs)."""
+    need_console(b, a.board)
+    got = b.pyval(SRAM, timeout=30)
+    if got is None:
+        print("ERR %s" % b.last_error)
+        return 1
+    total, free, unnamed, kalloc, sites, parts, largest, low = got
+    print("internal SRAM %dK, free %dK, largest %dK, low %dK, unnamed %dK"
+          % (total // 1024, free // 1024, largest // 1024, low // 1024, unnamed // 1024))
+    print("  " + ", ".join("%s %s" % (k, "-" if v is None else "%dK" % (v // 1024))
+                           for k, v in sorted(parts.items())))
+    if kalloc is None:
+        print("kernel allocator: keeps no table on this board")
+        return 0
+    print("kernel allocator %d B in internal SRAM" % kalloc)
+    _print_sites(a, sites)
+    return 0
+
+
+def _print_sites(a, sites):
+    """Rows (ra, bytes, blocks), largest first, each site named from the
+    board's built image (the one this tree built for it: the names are true
+    only of the image it runs)."""
+    names = {}
+    try:
+        import prof_sample
+        elf = prof_sample.board_elf(boards()[a.board])
+        a2l = prof_sample.addr2line_for(elf)
+        addrs = [r[0] for r in sites if r[0]]
+        pcs = addrs
+        if "xtensa" in os.path.basename(a2l):
+            # the windowed ABI keeps the call's size in a return address's top bits
+            pcs = [(ra & 0x3fffffff) | 0x40000000 for ra in addrs]
+        names = dict(zip(addrs, prof_sample.symbolize(elf, a2l, pcs)))
+    except (SystemExit, OSError) as exc:
+        print("  (no symbols: %s)" % exc)
+    for ra, n, blocks in sorted(sites, key=lambda r: -r[1]):
+        print("  %7d B %3d  %s" % (n, blocks, names.get(ra) or "%x" % ra))
+
+
+def cmd_psram(b, a):
+    """Every PSRAM block the ledger booked by the function that asked
+    (`moy_kernel.kalloc_sites(True)`, native/moy_kernel/moy_mem.h), named
+    from the board's built image."""
+    need_console(b, a.board)
+    sites = b.pyval("__import__('moy_kernel').kalloc_sites(True)", timeout=30)
+    if sites is None:
+        print("kernel allocator: keeps no table on this board" if not b.last_error
+              else "ERR %s" % b.last_error)
+        return 1 if b.last_error else 0
+    print("the ledger's booked PSRAM blocks: %d B" % sum(r[1] for r in sites))
+    _print_sites(a, sites)
+    return 0
+
+
 def cmd_tap(b, a):
     need_console(b, a.board)
     b.tap(a.x, a.y)
@@ -926,6 +991,19 @@ def _probe(table, dirs, known):
 # A board just reset is not written to until it has printed a line, or until
 # this long has passed in silence (a board whose boot is already over).
 HEAR_S = 10.0
+# What a chip's ROM prints when a reset left it in its serial loader.
+IN_LOADER = "waiting for download"
+
+
+class NoDesk(BoardError):
+    """A wait that ran out. `booting`: the board printed lines and the last
+    was not its ROM loader's, so it is running something: a first boot that
+    is slow, or an installer at work, which a reset would cut (a reset before
+    a new image confirms itself marks it ABORTED, native/moy_installer)."""
+
+    def __init__(self, msg, booting):
+        super().__init__(msg)
+        self.booting = booting
 
 
 def wait_for_desk(name, dirs, port=None, timeout=WAIT_S, quiet=False,
@@ -944,6 +1022,7 @@ def wait_for_desk(name, dirs, port=None, timeout=WAIT_S, quiet=False,
     end = time.time() + timeout
     last = None
     heard = not reset
+    said = []
     t0 = time.time()
     while time.time() < end:
         try:
@@ -951,6 +1030,7 @@ def wait_for_desk(name, dirs, port=None, timeout=WAIT_S, quiet=False,
             b = P4Board(p, board_dir=dirs[name])
             try:
                 got = b.drain(0.5 if heard else 2.0)
+                said += [ln for ln in got if ln.strip()]
                 heard = heard or bool(got) or time.time() - t0 > HEAR_S
                 st = state_or_none(b, timeout=4.0) if heard else None
                 at_repl = any(ln.startswith(">>>") or "isn't defined" in ln
@@ -967,7 +1047,8 @@ def wait_for_desk(name, dirs, port=None, timeout=WAIT_S, quiet=False,
         except Exception as exc:  # noqa: BLE001 -- booting: the port may not exist yet
             last = str(exc).splitlines()[0]
         time.sleep(3.0 if heard else 0.5)
-    raise BoardError("%s did not answer within %.0fs (%s)" % (name, timeout, last))
+    raise NoDesk("%s did not answer within %.0fs (%s)" % (name, timeout, last),
+                 booting=bool(said) and IN_LOADER not in said[-1])
 
 
 def esptool_reset(name, dirs, port):
@@ -1067,12 +1148,18 @@ def cmd_flash(name, dirs, a):
     t0 = time.monotonic()
     try:
         wait_for_desk(name, dirs, port, a.timeout / 2, reset=True)
-    except BoardError:
-        # A board can sit in the loader after write_flash's own reset; one
-        # reset through esptool starts the image just written.
-        print("no desk yet -- one reset through esptool, then waiting again")
-        esptool_reset(name, dirs, port)
-        wait_for_desk(name, dirs, port, a.timeout / 2, reset=True)
+    except NoDesk as exc:
+        if exc.booting:
+            # A board still printing its boot is left to finish it: a reset
+            # during a new image's first boot aborts that image.
+            print("no desk yet, but it is booting -- waiting, never resetting it")
+            wait_for_desk(name, dirs, port, a.timeout)
+        else:
+            # A board can sit in the loader after write_flash's own reset;
+            # one reset through esptool starts the image just written.
+            print("no desk yet -- one reset through esptool, then waiting again")
+            esptool_reset(name, dirs, port)
+            wait_for_desk(name, dirs, port, a.timeout / 2, reset=True)
     print("board flash: desk in %.1fs" % (time.monotonic() - t0), flush=True)
     return 0
 
@@ -1173,7 +1260,7 @@ def cmd_c6(name, dirs, a):
 
 ON_THE_CONSOLE = {"state": cmd_state, "py": cmd_py, "run": cmd_run,
                   "leave": cmd_leave, "desk": cmd_desk, "perf": cmd_perf,
-                  "pmem": cmd_pmem, "mem": cmd_mem, "tap": cmd_tap,
+                  "pmem": cmd_pmem, "mem": cmd_mem, "sram": cmd_sram, "psram": cmd_psram, "tap": cmd_tap,
                   "swipe": cmd_swipe, "open": cmd_open, "tail": cmd_tail,
                   "shot": cmd_shot, "sh": cmd_sh, "remove": cmd_remove,
                   "touches": cmd_touches}
@@ -1258,6 +1345,9 @@ def parser(dirs):
                         "(scenes/x.moyscene); repeatable")
     p.add_argument("--dest")
     p.add_argument("--no-rescan", action="store_true")
+    p.add_argument("--internal", action="store_true",
+                   help="push to the internal store on a board whose card did "
+                        "not mount (refused without it)")
     p = verb("remove", help="take folders of the carts folder off the store "
                             "the way the console removes a cart (pkg.removed: "
                             "the record, the folder, the files it wrote, its "
@@ -1286,6 +1376,8 @@ def parser(dirs):
                    help="decode the cells as a NUL-terminated string")
     p.add_argument("--start", type=int, default=0, help="first cell (--text)")
     verb("mem", help="python heap, internal SRAM, PSRAM")
+    verb("sram", help="internal SRAM by part, and the kernel's blocks by the code that asked")
+    verb("psram", help="the kernel's PSRAM blocks of 2 KB and up by the code that asked")
     p = verb("tap", help="a tap at X Y, through the pointer feed")
     p.add_argument("x", type=int)
     p.add_argument("y", type=int)
@@ -1369,6 +1461,8 @@ def run_verb(a, dirs):
             argv2 += ["--dest", a.dest]
         if a.no_rescan:
             argv2.append("--no-rescan")
+        if a.internal:
+            argv2.append("--internal")
         return push_cart.main(argv2)
     if a.verb == "addon":
         port = a.port or resolve(a.board, dirs)[0]

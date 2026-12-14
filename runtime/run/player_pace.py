@@ -17,7 +17,6 @@ Canonical home is runtime/; build.sh stages a copy into the firmware modules/
 tree, as it does player.py.
 """
 
-import os_log as _os_log
 import moybyte as _moybyte
 import scheduler as _scheduler
 import moy_play as _moy_play
@@ -75,12 +74,14 @@ class Pace:
         pl.tick_edges = getattr(inp, "tick_edges", None)
         pl.keep_edges = getattr(inp, "keep_edges", None)
 
-    def launch(self, cart):
+    def launch(self, cart, tier=None):
         """Launch a runtime cart's run in the kernel's Player (native/moy_play)
         BEFORE its runtime loads, so the load and _init are in the run's books
         (its upcalls by class since the launch): the run's handle, or 0 where
         the image has no Player or the cart no folder. A lockstep match's
-        frame is the Player's too (moy_play_lockstep)."""
+        frame is the Player's too (moy_play_lockstep). `tier` is the module
+        the console picked for the run (app_perms.run_tier), which the
+        kernel's rule reads for a cart that names native chips."""
         pl = self.pl
         launch = getattr(_moy_play, "launch", None)
         path = cart.get("path") if cart else None
@@ -97,6 +98,8 @@ class Pace:
             flags |= getattr(_moy_play, "HOME", 0)
         if _perms.run_admits_unsigned(ws, cart):
             flags |= getattr(_moy_play, "UNSIGNED", 0)
+        if cart.get("native"):
+            flags |= getattr(_moy_play, {"elf": "ELF", "wasm": "WASM"}.get(tier, ""), 0)
         try:
             return launch(path, paced, flags) if flags else launch(path, paced)
         except RuntimeError as exc:
@@ -126,8 +129,7 @@ class Pace:
             pass
         pl._run_handle = 0
         pl.declined = True
-        _os_log.end(pl.pid, "declined")
-        _moybyte.end(pl.pid)
+        _moybyte.end(pl.pid, "declined")
         pl.pid = None
         ws.notices.ask_stop_music(cart)
         return True
@@ -227,7 +229,7 @@ class Pace:
         pl = self.pl
         pl._front_want = False
         if (pl.play is None or pl._tool or pl.cart_error is not None
-                or not (pl.verdict and pl.verdict[1])):
+                or not (pl.verdict and (pl.verdict[1] or pl.verdict[2] == "native"))):
             return False
         ws = pl.ws
         bind = getattr(ws, "front_bind", None)
@@ -255,9 +257,12 @@ class Pace:
         return took
 
     def front_again(self):
-        """A console frame of a run that wants the front: ask for it again."""
+        """A console frame of a run that wants the front: ask for it again,
+        once Super is up. Super's press gave the frame back, and its tap (the
+        pause menu) or its hold (the task manager) are the console's frames'
+        to read: a front taken while it is held never shows either."""
         pl = self.pl
-        if pl.paused_at or pl.detached:
+        if pl.paused_at or pl.detached or pl.ws.input.held("start"):
             return
         pl.front = self.take_front()
 

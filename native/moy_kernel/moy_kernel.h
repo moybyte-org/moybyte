@@ -107,6 +107,10 @@ const moy_crash_rec_t *moy_kernel_take_crash(void);
 uint32_t moy_kernel_dump(void);
 bool moy_kernel_dump_clear(void);
 
+// This image: the first four bytes of its ELF's SHA-256, as a crash record
+// names it (`build`), so a record kept in the store can say which image made it.
+uint32_t moy_kernel_build(void);
+
 const char *moy_kernel_reset_name(int reason);
 
 // The task watchdog the console's frame feeds (#160): feed once per frame (the
@@ -169,7 +173,13 @@ void moy_kernel_heaps(const char *tag, const char *when, const char *extra);
 // now, or (`at_stop`) before every heaps line read at a stop's down point and
 // at its run's end; `all` lists every used block, not only the large.
 void moy_kernel_heapwalk(const char *tag);
+void moy_kernel_heapwalk_int(const char *tag);
 void moy_kernel_heapwalk_at_stop(bool on, bool all);
+// The last compiled run's window and a margin round it, every used block;
+// false: no run has taken a window.
+bool moy_kernel_heapwalk_run(const char *tag);
+// Start THE TRACE (moy_kernel.c): 1 started, 0 refused, -1 not in this image.
+int moy_kernel_heapwalk_trace(void);
 
 // THE START'S STAMPS (docs/history/kernel_cartpath_2026-10.md section 5.5): ms after
 // the app's start (esp_timer's clock; moy_kernel_app_ms is the boot before it)

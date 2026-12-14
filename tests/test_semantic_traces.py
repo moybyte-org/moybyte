@@ -903,7 +903,7 @@ seed Seed One=5.1/2 Seed Two=6.1/1
 seed warm Seed One=5.1/2 Seed Two=6.1/1
 seed bump Seed One=5.1/3 Seed Two=6.1/1
 load Seed One 3 [('speed', 9)] 1024 True [] [] None {}
-loaded ['achievements', 'api', 'audio_ring', 'author', 'blocks', 'canvas', 'cfg', 'description', 'edit', 'entries', 'extensions', 'flags', 'format', 'fps', 'genre', 'glass', 'graduated', 'handles', 'icon', 'id', 'images', 'input', 'main', 'map', 'memory', 'native', 'needs', 'palette', 'permissions', 'pictures', 'receives', 'required', 'runtime', 'scene_names', 'scenes', 'sounds', 'sprites', 'src', 'src_after', 'src_before', 'tags', 'title', 'type', 'version', 'wasi', 'writable']
+loaded ['achievements', 'api', 'audio_ring', 'author', 'blocks', 'canvas', 'cfg', 'description', 'edit', 'entries', 'extensions', 'flags', 'format', 'fps', 'genre', 'glass', 'graduated', 'handles', 'icon', 'id', 'images', 'input', 'main', 'map', 'memory', 'mpy', 'mpy_flags', 'mpy_layout', 'native', 'needs', 'palette', 'permissions', 'pictures', 'receives', 'required', 'runtime', 'scene_names', 'scenes', 'sounds', 'sprites', 'src', 'src_after', 'src_before', 'tags', 'title', 'type', 'version', 'wasi', 'writable']
 publish True
 recover True True
 journal 1 None False False
@@ -1122,7 +1122,7 @@ for i in range(st.DEPTH - st.depth()):
 say("deep", st.depth(), tried(st.goto, "more"), st.goto("desk"), st.depth())
 
 written = []
-s = sp.Settings(lambda text: written.append(text))
+s = sp.Settings(lambda text: written.append(str(text, "utf-8")))
 say("load", s.load('{"theme": "outline", "fs": 2, "favorites": ["/a.moy"]}'),
     sorted(s.keys()), s.dirty())
 s.set("fs", 3)
@@ -1141,7 +1141,7 @@ r.delete("a")
 r.set("a", None)
 say("dump", r.dump(), r.dirty(), r.flush())
 lands = []
-w = sp.Settings(lambda text: lands.append(text) or len(lands) > 1)
+w = sp.Settings(lambda text: lands.append(str(text, "utf-8")) or len(lands) > 1)
 w.set("a", 1)
 say("failed", w.dirty(), len(lands), w.flush(), w.dirty(), len(lands), w.flush())
 w.set("b", 2, False)
@@ -1393,7 +1393,7 @@ print("DRIVER_DONE")
 '''
 
 INPUT_TRACE = """\
-names left,right,up,down,a,b,run,home,x,y,stop,save,share,select,start,full
+names left,right,up,down,a,b,run,home,x,y,stop,save,share,select,start,full,l,r
 host left,right,up,down,a,b,run,home
 refuse VALUE ok VALUE
 sources 6.1.1 6.2.1 6.3.1
@@ -1489,14 +1489,19 @@ lay2 = small.new_layer(32, 16, owner="cart")
 console = cv.new_layer(32, 16)
 say("lent", rows("cart"), "console", h_(console._comp.buf_h))
 cv.reclaim_layers("cart")
-say("reclaim", rows("cart"), "pool", pool(), "live", int(lay._comp._b.live),
-    int(small._comp._b.live), int(lay2._comp._b.live))
+say("reclaim", rows("cart"), "pool", pool(), "live", int(lay.live),
+    int(small.live), int(lay2.live))
 again = cv.new_layer(64, 32, owner="cart")
 say("reuse", rows("cart"), int(again._comp._b.origin == mg.ORIGIN_POOL),
     "pool", pool())
 console.release()
 st = mg.stats()
-say("release", "rows", st[0], "heap", st[5], "kernel", st[7], "cart", st[8])
+try:
+    import moy_mem
+except ImportError:
+    from runtime import moy_mem
+say("release", "rows", st[0], "heap", st[5], "glass", moy_mem.held(moy_mem.GLASS),
+    "cart", moy_mem.held(moy_mem.PROCS))
 k0 = mg.kernel_epoch()
 mg.kernel_bump()
 say("kernel", int(mg.kernel_epoch() != k0))
@@ -1509,7 +1514,7 @@ layer 55129292ac68 owner 5.0.1 rows 2.0.1:r1:o2:4096 canvas 3.1.1
 lent 2.0.1:r1:o2:4096,2.1.1:r1:o2:1024,2.2.1:r1:o2:1024 console 2.3.1
 reclaim - pool [(1024, 2), (4096, 1)] live 0 0 0
 reuse 2.0.3:r1:o1:4096 1 pool [(1024, 2)]
-release rows 3 heap 0 kernel 0 cart 4096
+release rows 3 heap 0 glass 0 cart 4096
 kernel 1
 """
 
@@ -1829,7 +1834,7 @@ boot ota_0 None None
 confirm [True, False] valid 0 marker 0
 serving [307] valid 1
 canon b'moybyte-ota-v2\\ntdeck\\nunstable\\n1785665581\\n4292512\\nab01010101010101010101010101010101010101010101010101010101010101'
-canon6 b'moybyte-c6-v1\\ntdeck\\n2\\n9\\ncd'
+canon6 b'moybyte-c6-v2\\ntdeck\\n2\\n9\\ncd\\n'
 canon-bad None None
 judge unsigned update
 judge None
@@ -2225,7 +2230,7 @@ def roles_trace(ws):
     p = ctx.prefs
     say("prefs absent", p.get("k"), p.get("k", 5))
     p.set("k", [1, "two"])
-    say("prefs set", _n(p.get("k")), _n(ws.system.get("tracer_k")))
+    say("prefs set", _n(p.get("k")), _n(ws.app_prefs.rows("tracer").get("k")))
     p.clear("k")
     say("prefs cleared", p.get("k", "gone"))
 
@@ -2301,7 +2306,7 @@ def roles_trace(ws):
         return ws.wm.top_kind()
     nv = ctx.nav
     say("nav", nv.is_system_app(cart), cart in nv.projects())
-    say("open_app", nv.open_app("calc"), nv.open_app("nope"), top())
+    say("open_app", nv.open_app("handbook"), nv.open_app("nope"), top())
     ws.home.go_home()
     say("edit", nv.edit(cart, "code"), top())
     ws.home.go_home()
@@ -2583,7 +2588,7 @@ carts 1 True
 journal [1,None] [None,'NO CART']
 cart image {} None [None,None] [2,2,b4]
 nav False True
-open_app True False calc
+open_app True False handbook
 edit True menu
 edit_file True desktop
 open_image True artwork

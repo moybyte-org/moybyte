@@ -187,10 +187,15 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   request still getting its own size: 512 KB on the S3s, and on the P4s the
   value each board's soak chose (#96), because every area lengthens every
   collection.
-  `MOYBYTE_GC_SPLIT_RESERVE` (each board's `mpconfigboard.h`, applied by
-  `moybyte_patch_gc_split_reserve`) keeps 3 MB outside it; without it one
-  fragmented allocation takes every byte and every big cart fails to load until
-  a hard reset.
+  Every area is a block of the PSRAM ledger's HEAP row, taken as 64 KB pages
+  where it can be (`moybyte_patch_gc_ledger`; `native/moy_kernel/moy_mem.h`,
+  THE HEAP; the design is `native/moy_kernel/memory_budget.md`), and a growth
+  leaves the C side the board's reserve: `MOYBYTE_GC_SPLIT_KEEP` (3 MB on the
+  S3s) at the desk, `MOYBYTE_GC_SPLIT_LENT` (1 MB) plus what a compiled or
+  native cart's run has still to take of the need it reserved while it runs
+  (`moy_mem.h`, THE RUNS), none at the P4s' desk; without it
+  one fragmented allocation takes every byte and every big cart fails to load
+  until a hard reset.
 - **The WiFi radio is a LEASE (2026-09-07)**: off unless something holds it.
   The holds are the lease table's radio rows (`native/moy_kernel/moy_lease.h`,
   THE RADIO), and the station's power follows them in C
@@ -201,7 +206,9 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   and `wifi_release(tag, pid=None)` take and drop rows of that table; a
   compiled program's http handle and the media service take theirs in C. The
   holders are `web` (released when the webhost's socket closes), `update` (taken before
-  the hand-off releases `web`), `settings` (the WIFI panel), `cart` (a run with
+  the hand-off releases `web`; the update screen lets it go on every way
+  out, going home included, and on a failure or nothing to install,
+  `update_ui._RESTS`), `settings` (the WIFI panel), `cart` (a run with
   the "network" permission), `link` (a match; taken before `link.start()`),
   `carts` (the Get Carts app while it fetches an index or a cart), `http`
   (an app's `moybyte.http` request while it runs: `runtime/system/dev_http.py`
@@ -211,9 +218,11 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   `runtime/system/dev_media.py`), `ssh` (the SSH server while a password
   is set, `runtime/system/ssh_service.py`), `native` (a native command
   from its first socket to its end, `runtime/run/elf_run.py`) and `sh`
-  (the shell's network commands while one runs: `ping` and `nslookup` in
-  C, `native/moy_sh/moy_sh_cmds.c`, which works with no VM, and `wifi
-  scan` and `join`, `runtime/shell/sh_roles.py`). `cart`,
+  (the shell's network commands while one runs: `ping`, `nslookup` and
+  `ssh`, the last for its session's length, in C, `native/moy_sh/moy_sh_cmds.c`,
+  which works with no VM, and `wifi scan` and `join`,
+  `runtime/shell/sh_roles.py`; the one counted tag, each command letting go
+  its own hold). `cart`,
   `http`, `media` and `native` are a process's (`console_spine.PROC_TAGS`):
   held under its pid in a lease row it owns, so its end (`moy_lease_sweep`)
   lets exactly its holds go and another process's survive.
@@ -294,7 +303,9 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   into Python. A compiled cart's frame folds straight from the cart's memory
   (blit's palette or blit565's byte swap resolved per band), so no canvas holds
   it -- from the console's frame, or in C from the kernel's front, which
-  takes a fullscreen compiled play with the VM up (`moy_glass.front`). The
+  takes a fullscreen compiled play with the VM up (`moy_glass.front`). A
+  native game's frame takes the same road from its screen's slot, its
+  colours little-endian as a cart's blit565 (`moy_screen_slot.h`). The
   game WINDOW is the Guition S3's alone — it needs a panel whose GRAM
   keeps the bezels. `moy_fold.h` is the authority.
 - **The panel rules live in `native/moy_lcd`'s C**: DMA only from internal
@@ -315,8 +326,8 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   ignores `0x03` (or raw turned off), where the `0x04` revert drains — the
   README has the mechanism. **Mic is the console's key** (`start`,
   2026-10-18), seen only in the matrix (ASCII sends the idle byte for a bare
-  Mic), and a text field's Cancel while one has an edit in progress
-  (`InputPolicy.cancel`); which mode the keyboard is in is the input
+  Mic), inside a text field too, whose cancel is Mic+Backspace (owner,
+  2026-12-07); which mode the keyboard is in is the input
   policy's, derived from the focused surface (`runtime/shell/input_policy.py`). Backspace is a
   plain key.
 - **Serial reads are unreliable ACROSS a reset** on the SoC-USB boards: a reset
@@ -364,7 +375,13 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   high-speed hub is never reached. `p4_usb_hcd_buffer_flash.patch`
   (`moybyte_patch_p4_usb_hcd_buffer_flash`, the same two boards) moves the
   host controller's buffer fill and exec out of IRAM: their callers are flash
-  code, so the placement only held internal SRAM. Each is in `patches/`, and each
+  code, so the placement only held internal SRAM.
+  `p4_restart_idles_the_sdmmc_dma.patch` (`moybyte_patch_p4_restart_system`,
+  every P4) brings the SDMMC host's DMA to idle before a restart resets it:
+  a write burst cut there deadlocks the AXI interconnect's CPU port through
+  every CPU reset, and both of the host's slots, the TF card and the C6,
+  then fail. `native/moy_sd`'s boot check (THE AXI DEADLOCK) resets the chip
+  through the LP watchdog when it finds one. Each is in `patches/`, and each
   patcher is in `tools/esp32_build_lib.sh`. Status and numbers: #58, #202.
 - **A native module runs in U-mode on a P4, and the boot PMP layout and the
   vectors are the kernel's** (`native/moy_elf/moy_umode.h`): both P4 boards
@@ -415,6 +432,8 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   a game full screen on the desk once the glass around it is still) runs in
   the kernel's front with the VM up, and the same scale and snapshot are C
   (`moy_glass.front`'s frame op, `moy_play.h`): no console Python a frame.
+  A native game's blit565 frame is the same, from its screen's slot
+  (`moycore_glue.SlotFrame`; THE NATIVE GAME IN FRONT).
   A native wallpaper's frame skips the game canvas too, palette or not:
   the desk's cover scale (`blit_cover`'s `frame`) reads it from the
   program's screen slot, which holds the last frame taken between frame
@@ -446,7 +465,7 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   (`1a86:7522`; both lines LOW at rest, resettable, so its suite resets it as
   the Waveshare's does). It differs in its panel reset pin, a TF slot on a
   1-bit SDMMC bus (a `sdmmc0` row with no `d1`), two I2S amplifiers and a PDM
-  microphone with no codec (`MOY_AUDIO_I2S_NUM`, `MOY_MIC_PDM`), and a C6
+  microphone with no codec (`[profile.speaker]` `i2s = 1`, `MOY_MIC_PDM`), and a C6
   running Elecrow's factory slave, which no tool here flashes. Its README is
   the authority and lists what is still unconfirmed.
 
@@ -490,13 +509,21 @@ stages 1–6 all absent. Its README is the authority; what bites:
   and a port opened then wedged it until a replug; `machine.bootloader()`
   loops forever on this chip). Holding BOOT while plugging in is the recovery. It has no dev
   channel, so `tools/board.py` knows it by the USB serial in its board.toml.
-- **The XIAO runs apps' services** (#256, `device/zero_svc.py`): it takes
-  moycore and moy_lua whole (owner, 2026-11-26), and an installed app's Lua
-  service starts with the board, holds its devices and is the service the
-  page's window reaches over the live socket's channel 'm'. Their RAM is
-  board.toml's `[services] ram_kib` (moycore_svc.h's THE BUDGET); a service
-  past it runs in the page. The app slots grew for the Lua tier (the
-  partition CSV), so the store shrank: a table change is a cable flash.
+- **The Zeros run apps' services** (#256, `device/zero_svc.py`): the XIAO
+  takes moycore and moy_lua whole (owner, 2026-11-26), the C3 moycore's
+  services part beside moy_lua and moy_app (owner, 2026-12-07, #81:
+  `part = "services"` on its take, held by `tests/test_moycore_services.py`),
+  and an installed app's Lua service starts with the board, holds its
+  devices and is the service the page's window reaches over the live
+  socket's channel 'm'. Their RAM is board.toml's `[services] ram_kib`
+  (moycore_svc.h's THE BUDGET), and on the C3 a start (and the SSH server)
+  must leave the page its `floor_kib` (THE FLOOR); one refused says "not
+  enough memory" in the page's Settings, Services, where its person
+  chooses what to turn off, and runs in the page. The
+  services host is made only in a boot whose store holds an app that
+  declares a service (`zero_host.make_services`; owner, 2026-12-08). The app
+  slots grew for the Lua tier (each partition CSV), so the stores shrank: a
+  table change is a cable flash.
 - A pushed `.py` SHADOWS the frozen one (`/` is searched before `.frozen`), so
   its module push is opt-in and undoable, and the board announces it at boot.
 - **The C3 Zero (`firmware/esp32c3_zero/`, `c3_zero`) is the Zero on an
@@ -508,7 +535,7 @@ stages 1–6 all absent. Its README is the authority; what bites:
   hides costs this one internal SRAM, and a new resident task or buffer on a
   Zero is measured there before it ships: SSH fits only with its stacks,
   arena and receive window sized for it, SFTP refused, the webhost's upload buffer made per
-  request and the Python heap one block of 64 KB that never grows (the
+  request and the Python heap one block of 66 KB that never grows (the
   README's SSH and No PSRAM paragraphs). A block that lives for good is made
   at start, beside the others: one made mid-session splits the free heap for
   good, in the C side's heap and in Python's alike. A module a running host

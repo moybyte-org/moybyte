@@ -7,12 +7,19 @@
 # (~/Documents/Work/esphome/JC3248W535.yaml -- pins verified, tuning NOT
 # transferable, per docs/board_ports_2026-08.md).
 
-# 16MB flash, DIO @ 80MHz -- the ESPHome build's proven mode on this board
-# (board_build.flash_mode: dio, f_flash 80MHz). The generic S3 board assumes
-# 4MB QIO.
+# 16MB flash in QIO (owner question 2026-12-09, A/B'd on this glass against
+# the DIO the ESPHome build ran, the numbers in #81): the firmware, the frozen
+# bytecode, a saved copy's native code and a compiled cart run from flash
+# through the 32 KB instruction cache, and QIO refills every miss over four
+# data lines where DIO has two. The flash is a BOYA part (JEDEC 0x68 0x4018),
+# whose quad-enable bit ESP-IDF's default entry sets (flash_qio_mode.c). The
+# image header still says dio, which the ROM loader reads; the second-stage
+# bootloader switches the chip to QIO, so a board that takes this image by OTA
+# keeps its old bootloader and runs the cache in DIO until a cable flash. Its
+# clock is the 120MHz block below.
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
-CONFIG_ESPTOOLPY_FLASHMODE_QIO=
-CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=
 CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
 
 # The dual-OTA partition table (#53) -- the T-Deck's S3 layout, two 7 MiB app
@@ -90,10 +97,9 @@ CONFIG_ESP32S3_DATA_CACHE_LINE_32B=y
 # ABORTS THE BOOT -- a board that flashes cleanly and never says a word.
 # Do NOT read the generated sdkconfig's FLASHFREQ string to check this landed
 # ("80m" is correct and stays -- the image header cannot encode 120M; the MSPI
-# tuning code applies it at runtime). One divergence from the T-Deck: its
-# flash is octal, this board's is DIO -- whether IDF 5.5 carries a DIO@120M
-# timing config is part of what this A/B answers -- it does: the build takes
-# it and the board runs it. A/B'D ON THIS GLASS 2026-08-19, identical image,
+# tuning code applies it at runtime). IDF 5.5 carries a 120M timing config
+# for this board's quad flash in DIO and in QIO alike: the build takes it and
+# the board runs it. A/B'D ON THIS GLASS 2026-08-19, identical image,
 # only the MSPI profile differing, and 120M won EVERYWHERE: Star Catcher
 # 24->30fps, Sakura Lua 21->27fps (both UNCAPPED natural rates -- the #63
 # governor ships off; the same carts run 60/50 on the T-Deck, and that gap

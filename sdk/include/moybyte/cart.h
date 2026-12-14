@@ -26,7 +26,8 @@
 // audio verbs and its stream reach the run's session and the speaker, its
 // pmem, prefs and written files last as the wasm module's do, its blits show
 // through a palette and as RGB565, and moy_par's items run on two cores
-// where the console gives a game a second one (a P4), as a wasm run's do.
+// where the console gives a game a second one (the S3s and the P4s), as a
+// wasm run's do.
 // Where it differs: an import called from one of par's items traps in wasm
 // and runs in the native module, which shares the cart's state with the
 // other core, and a wasm module's traps (a blit outside _draw, a second blit
@@ -167,6 +168,13 @@ int32_t image_size(int32_t h) MOYBYTE_IMAGES(image_size);
 // It placed at x, y on the draw target (the screen, or the layer `target`
 // chose), under the target's camera, clip, pal and palt.
 void image_spr(int32_t h, int32_t x, int32_t y) MOYBYTE_IMAGES(image_spr);
+// Its sw x sh region at sx, sy stretched to dw x dh at dx, dy, as sspr
+// stretches the sheet (a whole-number dw/sw and dh/sh is the fast case):
+// colorkey transparent (-1 none), flip as spr's, a sample past the image
+// drawing nothing.
+void image_sspr(int32_t h, int32_t sx, int32_t sy, int32_t sw, int32_t sh,
+                int32_t dx, int32_t dy, int32_t dw, int32_t dh, int32_t colorkey,
+                int32_t flip) MOYBYTE_IMAGES(image_sspr);
 
 // moybyte.prefs
 // The game's prefs, each a JSON value under a key, kept across runs

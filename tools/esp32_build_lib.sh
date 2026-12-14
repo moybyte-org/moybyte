@@ -397,6 +397,25 @@ moybyte_patch_native_code_psram() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_native_code_psram.py" "${MPY_DIR}" || exit 1
 }
 
+# A board built with MOY_CODE_SAVE (#81) saves its compiles with the
+# save fields on RAM-compiled code alone, its frozen code's records as they
+# were. tools/patch_code_save.py is the patch and why; all-or-nothing,
+# idempotent, inert where MOY_CODE_SAVE is not defined. After
+# moybyte_patch_native_lines, whose text it edits.
+moybyte_patch_code_save() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_code_save.py" "${MPY_DIR}" || exit 1
+}
+
+# A native function's code in the code area runs where it lies (the board's
+# MP_PLAT_EXEC_ROM, moy_code_exec), and the saver starts each one's code
+# 4-byte aligned. tools/patch_native_in_place.py is the patch and why;
+# all-or-nothing, idempotent. The boards that save their compiles take it.
+moybyte_patch_native_in_place() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_native_in_place.py" "${MPY_DIR}" || exit 1
+}
+
 # A P4's I-caches let go of each new native function's range before it runs:
 # the code runs from the gc block the emitter assembled it in, which other
 # code may have run from. tools/patch_native_code_icache.py is the patch and
@@ -606,6 +625,15 @@ moybyte_patch_pwm_ledc_book() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_pwm_ledc_book.py" "${MPY_DIR}" || exit 1
 }
 
+# The cable image puts the OS in ota_0 where the table has one, not in the
+# first app partition, which on a board with an installer (native/moy_installer)
+# is its factory: tools/patch_makeimg_slot.py is the patch; all-or-nothing,
+# idempotent. moybyte_build_installer then writes the installer into factory.
+moybyte_patch_makeimg_slot() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_makeimg_slot.py" "${MPY_DIR}" || exit 1
+}
+
 # The mDNS responder's four function-static scratch buffers (about 1.8 KB of
 # internal .bss in every image that links espressif/mdns) become one PSRAM
 # block mdns_init allocates and mdns_free frees, so a console whose responder
@@ -669,6 +697,19 @@ moybyte_patch_gc_grow_step() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_grow_step.py" "${MPY_DIR}" || exit 1
 }
 
+# A grown area gives its free tail back. Stock MicroPython frees a grown
+# area only when a sweep finds it wholly empty, so one survivor keeps all of
+# it (#112). tools/patch_gc_shrink_tail.py cuts, at each sweep, an area grown
+# while the board's reserve was lent (a compiled cart's run) whose blocks past
+# its last used one add up to MOYBYTE_GC_SHRINK_MIN (mpconfigboard.h) or more,
+# its block kept in place by the PSRAM ledger (moy_mem_resize), so a board
+# takes it over moybyte_patch_gc_ledger; a board that defines nothing keeps
+# the stock sweep.
+moybyte_patch_gc_shrink_tail() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_shrink_tail.py" "${MPY_DIR}" || exit 1
+}
+
 # The mark's bounds check. A split heap finds the area of every word the mark
 # scans by walking the area list, and a word that points into none (a NULL, a
 # buffer's bytes) walks all of them, so each area a grown heap adds lengthens
@@ -690,7 +731,21 @@ moybyte_patch_gc_stack_psram() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_stack_psram.py" "${MPY_DIR}" || exit 1
 }
 
-# Split-heap growth reserve. MicroPython's esp32 port grows the Python heap
+# The gc heap's areas are the PSRAM ledger's (native/moy_kernel/memory_budget.md
+# section 4.2): each one a block of its HEAP row, taken as PSRAM pages where
+# the board has a window, a growth leaving the C side the board's reserve
+# (MOYBYTE_GC_SPLIT_KEEP at the desk, MOYBYTE_GC_SPLIT_LENT while a run is lent
+# it; neither defined: none) and refused whole rather than made too small.
+# tools/patch_gc_ledger.py is the patch; all-or-nothing, idempotent. Every
+# board with PSRAM takes it in place of moybyte_patch_gc_split_reserve, before
+# moybyte_patch_gc_grow_step and moybyte_patch_gc_shrink_tail.
+moybyte_patch_gc_ledger() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_ledger.py" "${MPY_DIR}" || exit 1
+}
+
+# Split-heap growth reserve, on a board without PSRAM (the PSRAM boards take
+# moybyte_patch_gc_ledger). MicroPython's esp32 port grows the Python heap
 # on demand by DOUBLING it, from the same ESP heap the Lua VM, the panel DMA
 # and the layer pool allocate from, and gives an area back only when a sweep
 # finds it wholly empty. On an 8MB
@@ -782,6 +837,29 @@ moybyte_patch_p4_coredump_dram() {
   if [ -f "${f}" ] && ! grep -q "Moybyte P4: dram0_data is mapped once" "${f}"; then
     echo "== applying P4 core-dump DRAM linker patch (one dram0_data mapping)"
     patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_coredump_dram_mapped_once.patch"
+  fi
+}
+
+# The ESP32-P4 restart patch (every P4 board, marker-guarded like the ones
+# above): ESP-IDF restarts a P4 with a CPU reset and resets a few peripherals
+# by hand, bringing each AXI DMA master to idle before its reset but the
+# SDMMC host's, which it resets in the middle of whatever transfer it is in.
+# ESP-Hosted's SDIO reads keep that DMA busy, and a write burst cut there
+# leaves the AXI interconnect's CPU port deadlocked (ICM_DLOCK_STATUS 0x840,
+# its AHB-to-AXI bridge busy) through every CPU reset after: both of the
+# host's slots, the TF card's and the C6's, then time out their data
+# transfers and the boot loops to the recovery floor (1 restart in 2 to 8 on
+# the Waveshare P4, 2026-12-12). The patch lets the transfer finish
+# (bounded), stops the DMA, resets its FIFO and lets the bridge drain first.
+# native/moy_sd's boot check is the floor under it: a boot that finds the
+# deadlock recorded resets the chip through the LP watchdog. A whole-system
+# reset as the restart (esp_rom_software_reset_system) hung the Waveshare P4
+# silent until EN (2026-12-12).
+moybyte_patch_p4_restart_system() {
+  local f="${IDF_DIR}/components/esp_system/port/soc/esp32p4/system_internal.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte P4: the SDMMC host's internal DMA is an AXI master" "${f}"; then
+    echo "== applying P4 restart patch (the SDMMC DMA idled before its reset)"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_restart_idles_the_sdmmc_dma.patch"
   fi
 }
 
@@ -1187,7 +1265,13 @@ moybyte_sdkconfig_guard() {
   local build_dir stamp want
   build_dir="$(dirname "${gen}")"
   stamp="${build_dir}/.moybyte-sdkconfig-stamp"
-  want="$( { cat "${fragment}" "${cmake}"; echo "MPY_TAG=${MPY_TAG}"; } \
+  # A debug image's extra fragment (MOYBYTE_SDKCONFIG_EXTRA, read by every
+  # mpconfigboard.cmake) is stamped too, so a build with or without it
+  # regenerates the config the other left.
+  local extra="${MOYBYTE_SDKCONFIG_EXTRA:-}"
+  [ -z "${extra}" ] || [ -f "${extra}" ] || { echo "!! MOYBYTE_SDKCONFIG_EXTRA: no ${extra}" >&2; exit 1; }
+  want="$( { cat "${fragment}" "${cmake}"; echo "MPY_TAG=${MPY_TAG}"
+             [ -z "${extra}" ] || { echo "EXTRA=${extra}"; cat "${extra}"; }; } \
            | md5sum | cut -d' ' -f1)"
 
   if [ -f "${gen}" ]; then
@@ -1425,6 +1509,11 @@ moybyte_build_and_collect() {
   local bout="build-${BOARD}"
   moybyte_native_config_guard "${bout}"
   moybyte_frozen_guard "${bout}"
+  # ...and makemanifest writes frozen_content.c again when the C build's
+  # qstrs move, which the guard cannot see before the build: its qstr pool
+  # would otherwise declare one the C build now provides too.
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_frozen_qstrs.py" "${MPY_DIR}" || exit 1
   local port_make=(make -j"${BUILD_JOBS}" BOARD_DIR="${BOARD_DIR}"
     USER_C_MODULES="${SCRIPT_DIR}/native/micropython.cmake"
     FROZEN_MANIFEST="${MANIFEST}")
@@ -1447,10 +1536,12 @@ moybyte_build_and_collect() {
   moybyte_phase collect
   cp "${bout}/firmware.bin" "${DIST_DIR}/${stem}.bin"
   cp "${bout}/micropython.bin" "${DIST_DIR}/${stem}_app.bin"
-  # The table this image needs, into its OTA stamp: a board running another
-  # one is told the image installs by cable (tools/ota_layout.py).
+  # The table this image needs and whether its store has a code area, into
+  # its OTA stamp: a board on another is told the image installs by cable
+  # (tools/ota_layout.py).
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/ota_layout.py" stamp \
-    "${bout}/partition_table/partition-table.bin" "${DIST_DIR}/ota_build.json"
+    "${bout}/partition_table/partition-table.bin" "${DIST_DIR}/ota_build.json" \
+    --board-dir "${SCRIPT_DIR}"
   local floor board_id
   floor="$("${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" \
            headroom-floor "${SCRIPT_DIR}")"
@@ -1472,6 +1563,52 @@ moybyte_build_and_collect() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/hot64.py" check "${bout}" || exit 1
   echo "OK ->${DIST_DIR}/${stem}.bin (${flash_note})"
   echo "OK -> ${DIST_DIR}/${stem}_app.bin (OTA payload, app partition)"
+}
+
+# The installer (native/moy_installer/README.md): the factory partition's app,
+# built after the OS image with the same ESP-IDF from the board's own files
+# (tools/installer_build.py config writes them into the build dir, read by the
+# project through MOY_INSTALLER_GEN), out to ${DIST_DIR}/<stem>_installer.bin
+# and into the cable image's factory partition (tools/installer_build.py place,
+# whose guard fails a build whose installer does not fit with its floor).
+# ESP-IDF's FatFS has no option for exFAT, which the OS reads cards with, so
+# the build takes a copy of the component with FF_FS_EXFAT on. A change to the
+# board's sdkconfig fragments starts the installer's config again (Kconfig
+# reads defaults only for keys a config does not hold yet).
+# Reads BUILD_PYTHON REPO_ROOT SCRIPT_DIR MPY_DIR BUILD_DIR DIST_DIR IDF_PATH.
+moybyte_build_installer() {
+  local stem="$1"
+  local top="${BUILD_DIR}/installer"
+  local gen="${top}/gen" out="${top}/build" comp="${top}/components"
+  local frags
+  frags="$("${BUILD_PYTHON}" "${REPO_ROOT}/tools/installer_build.py" config \
+           "${SCRIPT_DIR}" "${MPY_DIR}/ports/esp32" "${gen}")" || exit 1
+  if ! grep -qP '^#define FF_FS_EXFAT\t\t1' "${comp}/fatfs/src/ffconf.h" 2>/dev/null; then
+    rm -rf "${comp}/fatfs"
+    mkdir -p "${comp}"
+    cp -r "${IDF_PATH}/components/fatfs" "${comp}/fatfs"
+    sed -i 's/^#define FF_FS_EXFAT\t\t0/#define FF_FS_EXFAT\t\t1/' "${comp}/fatfs/src/ffconf.h"
+    grep -qP '^#define FF_FS_EXFAT\t\t1' "${comp}/fatfs/src/ffconf.h" || {
+      echo "!! the installer's exFAT switch did not apply (ESP-IDF's ffconf.h moved)" >&2
+      exit 1
+    }
+  fi
+  local key
+  key="$(cat ${frags//;/ } | sha256sum | cut -c1-16)"
+  if [ "$(cat "${top}/sdkconfig.key" 2>/dev/null)" != "${key}" ]; then
+    rm -f "${top}/sdkconfig"
+    echo "${key}" > "${top}/sdkconfig.key"
+  fi
+  moybyte_phase installer
+  # No component manager: the installer's components are ESP-IDF's and the
+  # ones in ${comp}, a P4's ESP-Hosted linked from the OS build's own.
+  MOY_INSTALLER_GEN="${gen}" IDF_COMPONENT_MANAGER=0 idf.py -C "${REPO_ROOT}/native/moy_installer/app" -B "${out}" \
+    -DSDKCONFIG="${top}/sdkconfig" -DEXTRA_COMPONENT_DIRS="${comp}" build || exit 1
+  cp "${out}/moy_installer.bin" "${DIST_DIR}/${stem}_installer.bin"
+  # Into the cable image's factory, under the guard: it fits with its floor.
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/installer_build.py" place "${SCRIPT_DIR}" \
+    "${DIST_DIR}/${stem}.bin" "${DIST_DIR}/${stem}_installer.bin" || exit 1
+  echo "OK -> ${DIST_DIR}/${stem}_installer.bin (the installer, factory partition)"
 }
 
 # ESP-Hosted 2.7.0 -> 2.12.12 (the espnow-on-p4 track,

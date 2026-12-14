@@ -109,6 +109,10 @@ uint32_t moy_settings_dirty(const moy_settings_t *s);
 // clean or not, wrapping: a reader keyed on what the rows hold compares
 // this, not the rows' text.
 uint32_t moy_settings_gen(const moy_settings_t *s);
+// The gen its key's row was last written at (a set, or the load that read it),
+// or 0 for no row: a reader keyed on one row compares this, and another row's
+// write leaves it. Takes the settings lock.
+uint32_t moy_settings_stamp(const moy_settings_t *s, const char *key, size_t key_len);
 void moy_settings_clean(moy_settings_t *s);
 
 uint32_t moy_settings_count(const moy_settings_t *s);
@@ -146,5 +150,60 @@ size_t moy_settings_file(const moy_settings_t *s, char *out, size_t cap);
 // as `"key": text` "}". Writes up to `cap` bytes (no NUL) and returns the
 // length the whole needs, as snprintf does; `out` may be NULL when `cap` is 0.
 size_t moy_settings_dump(const moy_settings_t *s, char *out, size_t cap);
+
+// THE APPS' PREFS (docs/os_2026-11/between_apps.md section 2): every app's
+// prefs rows, one store a namespace, none of them in system/settings. The
+// prefs role (native/moy_app) answers an app's `prefs.get(key)` from row
+// `key` of its namespace's store, and each store is kept in its app's
+// private folder as a file in THE SETTINGS FILE's format
+// (runtime/carts/moy_docs.py's PREFS_NAME). A table holds the stores: a
+// namespace's is made when it is first asked for with `make`, and lives as
+// long as the table, so a store's address never goes stale under a reader;
+// drop and clear empty stores, they free none. Each store's saver is the
+// table's, handed the namespace. Every call takes THE SETTINGS LOCK.
+#define MOY_PREFS_NS_MAX 63u    // a namespace's bytes (native/moy_app's MOY_APP_ID_MAX)
+
+typedef struct moy_prefs moy_prefs_t;
+
+moy_prefs_t *moy_prefs_new(const moy_htab_mem_t *mem);         // or NULL
+void moy_prefs_free(moy_prefs_t *p);                            // NULL is a no-op
+
+// Namespace `ns`'s store: made empty where `make` asks and none is held;
+// NULL where none is held and `make` is 0, for a namespace empty or longer
+// than MOY_PREFS_NS_MAX, or with no memory.
+moy_settings_t *moy_prefs_rows(moy_prefs_t *p, const char *ns, size_t n, int make);
+uint32_t moy_prefs_count(const moy_prefs_t *p);
+// Store `i` in the order made: 1 and its namespace and rows, or 0 past the end.
+int moy_prefs_at(const moy_prefs_t *p, uint32_t i, const char **ns, size_t *n,
+                 moy_settings_t **rows);
+// Every store emptied and clean (a start that loads the files next).
+void moy_prefs_clear(moy_prefs_t *p);
+
+// What writes a namespace's file: called with the namespace and its rows
+// (moy_settings_file is their text); nonzero when it landed.
+typedef int (*moy_prefs_save_fn)(void *ctx, const char *ns, size_t n, moy_settings_t *rows);
+void moy_prefs_saver(moy_prefs_t *p, moy_prefs_save_fn fn, void *ctx);
+void *moy_prefs_saver_ctx(const moy_prefs_t *p);
+// Every dirty store flushed: 1 when all are clean afterwards.
+int moy_prefs_flush(moy_prefs_t *p);
+// The changes to any store since the table was made, wrapping: a reader
+// keyed on what the stores hold compares this.
+uint32_t moy_prefs_gen(const moy_prefs_t *p);
+
+// THE MERGE. A namespace's file also crosses whole between a board and the
+// page it serves (runtime/carts/moy_sync.py's APPS_ROOT), and each end may
+// have changed other keys since the two last agreed, so a file that lands is
+// merged key by key against a BASE, the text the two ends last agreed on:
+// agree records it (the text the board served its page), merge takes a
+// landed text and makes it the base after. Merging, a key the landed text
+// holds at the base's text is this end's to keep; any other it holds is set;
+// a key the base held and the landed text does not is deleted; a key neither
+// the base nor the landed text holds is this end's, kept. With no base yet
+// (agree never ran for the namespace) every key the text holds is set and
+// none deleted. The store is dirty after a merge, as the file on disk then
+// holds the other end's text. 1, or 0 for a text that will not parse or no
+// memory (a merge then sets what it could, and the base is gone).
+int moy_prefs_agree(moy_prefs_t *p, const char *ns, size_t n, const char *text, size_t len);
+int moy_prefs_merge(moy_prefs_t *p, const char *ns, size_t n, const char *text, size_t len);
 
 #endif // MOY_SETTINGS_H

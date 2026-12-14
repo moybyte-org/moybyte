@@ -117,7 +117,7 @@ def console_text(ws):
             rows.append("%s: %s\n" % (key, str(v).replace("\n", " ")))
 
     row("name", lambda: _module("ssh_service").hostname(ws))
-    row("board", lambda: _module("settings_layer").board_name())
+    row("board", lambda: _module("settings_model").board_name())
     row("firmware", lambda: ws.updater.version_label() if ws.updater is not None else None)
     row("display", lambda: "%dx%d" % (ws.glass_canvas.w, ws.glass_canvas.h))
     row("theme", lambda: ws.look.theme_name)
@@ -471,8 +471,9 @@ class ShellDoor:
         return fn(*argv)
 
     def out(self, text):
+        """`text` on standard output: a str, or a buffer written as it is."""
         if self.io is not None and text:
-            self.io.write(1, text.encode())
+            self.io.write(1, text.encode() if isinstance(text, str) else text)
 
     def err(self, name, text):
         if self.io is not None:

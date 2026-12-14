@@ -53,8 +53,15 @@
 // The biggest corpus cart's VM peaks near 1.8MB live and the pool that serves
 // it holds up to half that again at its parse-time peak; a card with two
 // dozen carts grows the launcher's heap 1.5MB at boot. 3MB keeps the biggest
-// cart loadable behind that. See tools/esp32_build_lib.sh.
-#define MOYBYTE_GC_SPLIT_RESERVE            (3072 * 1024)
+// cart loadable behind that. See tools/patch_gc_ledger.py.
+#define MOYBYTE_GC_SPLIT_KEEP               (3072 * 1024)
+// While a compiled or native cart's run reserves its need, the reserve is
+// this plus what the run has still to take: the run takes its share as it
+// loads, and the console's own Python (the pause card, a notice) still grows
+// beside it. What a run makes after its load (the music's blocks) fits in
+// what stays. The PSRAM ledger holds the heap to the one or the other
+// (native/moy_kernel/moy_mem.h, THE HEAP and THE RUNS).
+#define MOYBYTE_GC_SPLIT_LENT               (1024 * 1024)
 
 // One growth of the Python heap adds at most this much (tools/patch_gc_grow_step.py):
 // the stock step is the whole heap, so a 20-32 KB request a collect could not
@@ -64,6 +71,10 @@
 // in: measured on the T-Deck 2026-11-04, Brick Siege collected once in 120 s
 // on the stock 1 MB step and on this one, three times on a 256 KB step.
 #define MOYBYTE_GC_GROW_MAX                 (512 * 1024)
+// An area grown while a run reserves (a compiled or native cart's) whose free
+// tail reaches an eighth of the growth step gives that tail back at a sweep
+// (tools/patch_gc_shrink_tail.py, THE LENT AREAS, #112).
+#define MOYBYTE_GC_SHRINK_MIN               (MOYBYTE_GC_GROW_MAX / 8)
 
 // Paint SAVES pictures, and since 2026-09-07 a `.moyimg` is a deflate stream --
 // ONE format, the compressed one (runtime/carts/moy_image.py). The esp32 port sits at
@@ -108,7 +119,7 @@
 
 // The kernel's recovery floor (native/moy_kernel): moy_axs's entry points, its
 // landscape 480x320 framebuffer in wire order (the module turns the bands onto
-// the portrait glass). Its input is the AXS15231's touch below (MOY_INPUT_TOUCH_*),
+// the portrait glass). Its input is the AXS15231's touch below (board.toml's [profile.touch]),
 // brought up by the floor on the kernel's bus.
 #define MOY_KERNEL_PANEL(fn)                moy_axs_k##fn
 #define MOY_KERNEL_PANEL_W                  (480)
@@ -129,26 +140,10 @@
 // for every run.
 #define MOY_VM_STOP                         (1)
 
-// The kernel's I2C bus (native/moy_kernel/moy_bus.h): I2C0 (its pins are
-// board.toml's `i2c0` row, MOY_HW_I2C0_SDA/_SCL), the AXS15231 touch.
-#define MOY_BUS_I2C_PORT                    (0)
-#define MOY_BUS_I2C_HZ                      (400000)
-
 // Input's BLE HID keyboard (native/moy_input/moy_ble_task.c): the kernel's
 // central over NimBLE, its bonds in NVS. There is no `bluetooth` module.
 #define MOY_INPUT_BLE                       (1)
 #define MICROPY_PY_BLUETOOTH                (0)
-
-// Input's touch (native/moy_input/moy_input_task.c): the AXS15231B bridge at
-// 0x3B, portrait-native, mapped onto the landscape console (moy_axs rot 0:
-// swap, then flip x), extrapolated through its lift window with a 90 ms hold.
-#define MOY_INPUT_TOUCH_KIND                (3)     // MOY_TOUCH_AXS
-#define MOY_INPUT_TOUCH_ADDR                (0x3B)
-#define MOY_INPUT_TOUCH_SWAP                (1)
-#define MOY_INPUT_TOUCH_FLIP_X              (1)
-#define MOY_INPUT_TOUCH_FLIP_Y              (0)
-#define MOY_INPUT_TOUCH_EXTRAPOLATE         (1)
-#define MOY_INPUT_TOUCH_HOLD_MS             (90)
 
 // The glass's layer pool (native/moy_glass/moy_buf.h): the most bytes of
 // released layer buffers it keeps for the next run, inside the kernel's 1 MiB
@@ -193,3 +188,19 @@
 // a CoreS3 (2026-12-05), and the UI tree's walk stops 2 KB over MicroPython's
 // stack limit (native/moy_uitree/modmoy_uitree.c, UIT_STACK_RESERVE).
 #define MICROPY_TASK_STACK_SIZE             (20 * 1024)
+
+// MicroPython's ROM filesystem, for the code area's in-place reads
+// (native/moy_store/code_area.md; the T-Deck's mpconfigboard.h says why).
+#define MICROPY_VFS_ROM                     (1)
+
+// The console saves a source cart's compiled code (#81, MOY_CODE_SAVE; the
+// T-Deck's mpconfigboard.h says what it takes).
+#ifndef MOY_CODE_SAVE
+#define MOY_CODE_SAVE                       (1)
+#endif
+#if MOY_CODE_SAVE
+#define MICROPY_PERSISTENT_CODE_SAVE        (1)
+// The copy's machine code runs where it lies in the code area (moy_code_exec;
+// the T-Deck's mpconfigboard.h).
+#define MP_PLAT_EXEC_ROM                    moy_code_exec
+#endif

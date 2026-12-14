@@ -37,7 +37,7 @@ from runtime import host_canvas
 from runtime import lua_binding as lb
 from runtime.cart_api import make_api
 from runtime.input import InputState
-from runtime.lua_ext import LAYER_VERBS, PRELUDE_HANDLES
+from runtime.lua_ext import PRELUDE_LAYERS, run_prelude
 
 import pixel_goldens
 import test_spec_conformance as spec
@@ -56,6 +56,9 @@ def test_the_layer_verbs_are_libmoys_own():
     table = re.search(r"LAYER_VERBS\[\]\s*=\s*\{(.*?)\{NULL", src, re.S)
     assert table, "libmoy's LAYER_VERBS table moved; find it again"
     upstream = re.findall(r'\{"(\w+)"', table.group(1))
+    ours = re.search(r"ipairs\(\{(.*?)\}\) do", PRELUDE_LAYERS, re.S)
+    assert ours, "the prelude's layer verb list moved; find it again"
+    LAYER_VERBS = re.findall(r'"(\w+)"', ours.group(1))
     assert sorted(LAYER_VERBS) == sorted(upstream), (
         "a Lua layer must answer exactly what libmoy's layer answers: "
         "lua_ext has %r, libmoy %r" % (sorted(LAYER_VERBS), sorted(upstream)))
@@ -137,7 +140,7 @@ class _Run:
         self.ns = make_api(self.canvas, InputState(), {})
         self.run = lb.HostLuaRun(self.canvas._buf, w, h,
                                  wire=self.canvas._wire)
-        assert self.run.exec(PRELUDE_HANDLES, "prelude") is None
+        assert run_prelude(self.run.exec) is None
 
     def lua(self, src):
         err = self.run.exec(src, "@probe")

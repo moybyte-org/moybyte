@@ -82,8 +82,19 @@ void luaX_init (lua_State *L) {
   for (i=0; i<NUM_RESERVED; i++) {
     TString *ts = luaS_new(L, luaX_tokens[i]);
     luaC_fix(L, obj2gco(ts));  /* reserved words are never collected */
-    ts->extra = cast_byte(i+1);  /* reserved word */
+    if (!isrom(ts))  /* Moybyte: an image's has it (luaX_reservedextra) */
+      ts->extra = cast_byte(i+1);  /* reserved word */
   }
+}
+
+
+/* Moybyte: the 'extra' luaX_init gives the short string 's' ('l' bytes) */
+int luaX_reservedextra (const char *s, size_t l) {
+  int i;
+  for (i=0; i<NUM_RESERVED; i++)
+    if (strlen(luaX_tokens[i]) == l && memcmp(luaX_tokens[i], s, l) == 0)
+      return i+1;
+  return 0;
 }
 
 

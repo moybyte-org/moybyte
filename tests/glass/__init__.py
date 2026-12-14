@@ -18,6 +18,11 @@ check of both says what the peer needs too (`peer_needs`).
 
 A check that fails on a board that never ran it before lands as a strict
 xfail naming its issue (`xfail_on`), never as a skip.
+
+The chaos stage runs the checks marked `chaos` alone, with the PSRAM
+ledger's chaos lever thrown (MOYBYTE_GLASS_CHAOS, `drop` or `refuse`: the
+dev channel's `chaos` word, native/moy_kernel/memory_budget.md §4.3), on a
+board whose set has `caches`: the board pass's stage after the suite.
 """
 
 import importlib
@@ -37,6 +42,7 @@ BOARD = os.environ.get("MOYBYTE_GLASS_BOARD") or None
 PORT = os.environ.get("MOYBYTE_GLASS_PORT") or None
 PEER = os.environ.get("MOYBYTE_GLASS_PEER") or None
 PEER_PORT = os.environ.get("MOYBYTE_GLASS_PEER_PORT") or None
+CHAOS = os.environ.get("MOYBYTE_GLASS_CHAOS") or None
 
 DIRS = board_caps.board_dirs()
 BOARD_DIR = Path(DIRS[BOARD]) if BOARD in DIRS else None
@@ -62,6 +68,12 @@ def check(name):
     return pytest.mark.check(name)
 
 
+# A check the chaos stage runs too: it drives the shell's caches (a modal, a
+# drag, an app's open and close, the covers, Paint) and asserts what the
+# person sees or the heap holds, never how often a cache was built.
+chaos = pytest.mark.chaos
+
+
 def xfail_on(*boards, reason):
     """A check that fails on `boards`, which never ran it before: a strict
     xfail there, `reason` naming its issue. It passes there the day the
@@ -76,9 +88,14 @@ def has(name):
 
 def arm(board):
     """What the session sets on a desk as it boots (conftest's `board`, and
-    again after a check boots it again): a P4 runs under PERF DIAG."""
+    again after a check boots it again): a P4 runs under PERF DIAG, and the
+    chaos stage's lever is thrown (a boot puts it off)."""
     if has("esp32p4"):
         board.cmd("diag 1")
+    if CHAOS:
+        line = board.cmd("chaos %s" % CHAOS, wait_for="CHAOS ")
+        assert line and line.startswith("CHAOS %s" % CHAOS), (
+            "the board did not throw the chaos lever: %r" % (line,))
 
 
 def fact(check_name, name, default=None):

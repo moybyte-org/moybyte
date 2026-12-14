@@ -33,6 +33,17 @@ def test_moves_are_end_less_start_and_psram_is_net_of_the_gc_heap():
     assert d["sram unnamed"] is None
 
 
+def test_the_ledgers_caches_count_as_free_room():
+    """A cache is made from headroom and given back to the take that needs
+    it: the pool and the desk's caches a session ends with are no drift."""
+    start = probe(heap_psram_free=4000.0, heap_gc_held=1000.0, ledger_caches=5000.0)
+    end = probe(heap_psram_free=2500.0, heap_gc_held=1000.0, ledger_caches=6400.0)
+    assert pd.moves(start, end)[pd.PSRAM] == -100.0
+    # an image with no meter for them reads PSRAM as before
+    assert pd.moves(probe(heap_psram_free=4000.0, heap_gc_held=1000.0),
+                    probe(heap_psram_free=3900.0, heap_gc_held=1000.0))[pd.PSRAM] == -100.0
+
+
 def test_a_record_s_drift_block_reads_as_the_metrics():
     d = pd.of_block({"heap psram free": -1148.5, "heap gc held": 512.0,
                      "heap sram free": -63.0})
@@ -155,3 +166,44 @@ def test_a_failed_drift_is_never_its_own_baseline():
     now["metrics"] = pd.metrics(probe(heap_sram_free=100.0), probe(heap_sram_free=20.0))
     v = pp.verdict(records, now, "drift heap sram free")
     assert v["baseline"] == -63.0 and v["flag"] == pp.WORSE
+
+
+# -- the cycle ----------------------------------------------------------------------
+
+
+def memory(**kib):
+    """A memory read: CYCLE's figures in KiB, `_` for spaces."""
+    return {name.replace("_", " "): pp.metric(v, "KiB", pp.HIGHER, n=1)
+            for name, v in kib.items()}
+
+
+QUIET = dict(heap_sram_free=100.0, heap_sram_largest=60.0, heap_psram_free=4000.0,
+             heap_psram_largest=3000.0, heap_gc_held=1024.0, heap_gc_live=300.0,
+             lua_heap_sram=0.0, lua_heap_psram=0.0, psram_buffers=50.0,
+             code_used=400.0, code_held=200.0, code_free=1000.0)
+
+
+def test_a_cycle_that_leaves_nothing_is_not_over_and_its_metrics_are_zero():
+    m = pd.cycle_metrics("lua", memory(**QUIET), memory(**QUIET))
+    assert set(m) == {"cycle lua " + n for n in pd.CYCLE}
+    assert all(v["value"] == 0.0 for v in m.values())
+    assert pd.cycle_over(memory(**QUIET), memory(**QUIET)) == []
+
+
+def test_a_code_sector_or_lua_bytes_left_behind_are_over():
+    after = dict(QUIET, code_used=404.0, code_free=996.0, lua_heap_sram=6.0,
+                 heap_sram_free=98.0)
+    over = {n: v for n, v, _f in pd.cycle_over(memory(**QUIET), memory(**after))}
+    assert over == {"code used": 4.0, "code free": -4.0, "lua heap sram": 6.0}
+
+
+def test_psram_moves_net_of_a_gc_area_and_a_gc_area_is_no_leak():
+    after = dict(QUIET, heap_psram_free=3488.0, heap_gc_held=1536.0)
+    assert pd.cycle_moves(memory(**QUIET), memory(**after))[pd.PSRAM] == 0.0
+    assert pd.cycle_over(memory(**QUIET), memory(**after)) == []
+
+
+def test_a_runtime_the_board_lacks_reads_none_never_zero():
+    m = pd.cycle_metrics("elf", {}, {})
+    assert m and all(v["value"] is None for v in m.values())
+    assert pd.cycle_over({}, {}) == []

@@ -611,7 +611,7 @@ def _open_mesh(tmp_path, tweak=None, name=None, node=None, paired=False):
     if name is not None:
         ws.system.set("name", name)
     if node is not None:
-        ws.system.set("moymesh_node", node)
+        ws.app_prefs.rows("moymesh").set("node", node)
     if paired:
         from runtime import app_keys
         app_keys.make(ws.carts_root, "moymesh", "node")
@@ -937,6 +937,25 @@ def test_a_direct_message_with_no_ack_is_sent_three_times_then_fails(tmp_path):
         _close_mesh(svc)
 
 
+def test_a_heard_message_is_the_console_s_notification_one_per_thread(mesh):
+    """A text from another node posts a notification from the service, a
+    channel's naming its channel; the next on the same thread replaces it,
+    and what this node sends posts none."""
+    from runtime import notifications
+    ws, pl, drv, svc = mesh
+    _sent(drv)
+    N0 = len(notifications.NOTES.list)
+    _hear(drv, _node_packet(b"hello T-Deck", 0xA1B2C3D4, 4242))
+    n = notifications.NOTES.list[0]
+    assert len(notifications.NOTES.list) == N0 + 1
+    assert n.summary.startswith("!a1b2c3d4 on ") and n.body == "hello T-Deck"
+    _hear(drv, _node_packet(b"again", 0xA1B2C3D4, 4243))
+    assert len(notifications.NOTES.list) == N0 + 1
+    assert notifications.NOTES.list[0].body == "again"
+    _hear(drv, _node_packet(b"echo", _me(pl), 99))
+    assert notifications.NOTES.list[0].body == "again"
+
+
 def test_a_direct_message_to_this_node_is_kept_and_acknowledged(mesh):
     ws, pl, drv, svc = mesh
     _sent(drv)
@@ -1020,6 +1039,21 @@ def test_the_log_keeps_its_budget_and_every_thread(mesh):
     log = _prefs(pl, "log")
     assert len(log) == 30 and log[0]["text"] == "a direct one"
     assert log[-1]["text"] == "chatter 39"
+
+
+def test_a_heard_text_is_kept_clipped_and_with_no_control_character(mesh):
+    """A text heard is kept as a sent one is, at most TEXT_MAX (200) bytes,
+    and its control characters but a line break are dropped (each is six
+    bytes of the prefs' JSON): what the log keeps is bounded by its count
+    and that length."""
+    ws, pl, drv, svc = mesh
+    _sent(drv)
+    me = _me(pl)
+    body = b"a\x01b\x1bc\nd\x7fef" + "ж".encode() * 105
+    _hear(drv, _packet(_data(1, body), THEM, 77, to=me))
+    rec, = _dm_log(pl)
+    assert rec["text"] == "abc\ndef" + "ж" * 96
+    assert len(rec["text"].encode()) == 199     # a 2-byte character is not cut
 
 
 def test_the_manifest_asks_for_the_radio_and_names_its_service():
@@ -1244,6 +1278,17 @@ class _Mesh(_Window):
             p.set(k, v)
         p.set("log", log or [])
         p.set("nodes", nodes or {})
+        # The service holds the log and the nodes it read at its start: it
+        # starts again over these, its start's NodeInfo taken off the air.
+        self.run("moybyte.service_stop()")
+        for _ in range(20):
+            self.frames(1)
+            if S.SCHED.find("moymesh") is None:
+                break
+        self.run("moybyte.service_start()")
+        self.frames(6)
+        assert S.SCHED.find("moymesh") is not None
+        _sent(self.drv)
 
     def go(self, *pages, lua=""):
         """Back to the home over the prefs as they are, then each page in
@@ -1284,7 +1329,7 @@ def window(tmp_path):
     _sent(drv)
     w = _Mesh(ws, pl, drv)
     yield w
-    _close_mesh(svc, ws)
+    _close_mesh(S.SCHED.find("moymesh") or svc, ws)     # state() starts it again
 
 
 def _now():
@@ -1348,6 +1393,73 @@ def test_a_heard_message_counts_unread_until_its_thread_opens(window):
     window.frames()
     window.run("__R = threads.ch0.unread")
     assert window.get("__R") >= 1, "heard while the home is on top: unread"
+
+
+def test_a_thread_read_keeps_read_marks_only_for_the_threads_there_are(window):
+    """The window's `seen` (when each thread was last read) loses the marks
+    of threads the log no longer holds when a thread is read, so it holds at
+    most one a thread: a mark per thread ever read would grow without bound."""
+    now = _now()
+    stale = {"!%08x" % (0x10000000 + i): now - 5000 for i in range(50)}
+    window.state(log=_chat(now), nodes=_nodes(now), seen=dict(stale, ch0=now - 2000))
+    window.go()
+    window.key("run")                           # ch0 read
+    window.run("__R = threads.ch0.unread")
+    assert window.get("__R") == 0
+    seen = window.pl.ns["prefs"].get("seen")
+    assert "ch0" in seen and not set(seen) & set(stale)
+
+
+def test_opening_a_message_s_notification_shows_its_thread(window):
+    """The service's notification of a heard message carries its thread's
+    key; opened, the console brings the window forward and its moy_action
+    shows that thread."""
+    from runtime import notifications
+    now = _now()
+    window.state(log=_chat(now), nodes=_nodes(now))
+    window.go()
+    assert window.where()[0] == "home"
+    _hear(window.drv, _node_packet(b"open me", int(ANA[1:], 16), 302))
+    window.frames()
+    n = notifications.NOTES.list[0]
+    assert n.body == "open me" and n.actions == (("ch0", "Open"),)
+    assert notifications.NOTES.act(n.id)
+    window.frames()
+    assert window.where()[:2] == ("thread", "ch0")
+    # with the window closed, the same opens it on the thread
+    ws, drv = window.ws, window.drv
+    ws.home.go_home()
+    _frames(drv)
+    _hear(drv, _node_packet(b"and me", int(ANA[1:], 16), 303))
+    n = notifications.NOTES.list[0]
+    assert notifications.NOTES.act(n.id) and ws.run.player is not None
+    again = _Mesh(ws, ws.run.player, drv)
+    again.frames()
+    assert again.where()[:2] == ("thread", "ch0")
+
+
+def test_opening_its_notification_over_a_game_minimises_the_game(window):
+    """On a handheld, opening the notification while a game plays in front
+    minimises the game, held where it is, as its pause card's Minimise
+    does, and opens the window on the thread beside it."""
+    from runtime import notifications
+    from ws_helpers import open_cart
+    ws, drv = window.ws, window.drv
+    ws.home.go_home()
+    _frames(drv)
+    open_cart(ws, "Star Catcher")
+    _frames(drv)
+    game = ws.run
+    assert ws.cart["title"] == "Star Catcher" and not ws.procs.list
+    _hear(drv, _node_packet(b"over the game", int(ANA[1:], 16), 304))
+    n = notifications.NOTES.list[0]
+    assert notifications.NOTES.act(n.id)
+    assert ws.cart["title"] == "Moy Mesh"
+    (p,) = ws.procs.list
+    assert p.run is game and p.title() == "Star Catcher" and p.state == "minimised"
+    again = _Mesh(ws, ws.run.player, drv)
+    again.frames()
+    assert again.where()[:2] == ("thread", "ch0")
 
 
 def test_a_draft_is_sent_by_enter_and_by_the_send_key(window):
@@ -1718,15 +1830,14 @@ def test_a_page_with_fields_opens_off_them_so_k_goes_back(window, page, at):
     assert window.where()[0] != kind, "K steps back off the page"
 
 
-def test_mic_gives_a_channel_name_back(window):
+def test_back_gives_a_channel_name_back(window):
     window.go(RADIO, CHANNEL(0))
     window.key("up")
     assert window.where()[2] == "ch_name" and not window.ws.input.text_mode, "a field is a stop"
     window.run("__R = setup().channels[1].name")
     name = window.get("__R")
     window.type("\rxy")
-    assert window.ws.input_policy.cancel(), "an edit in progress: Mic cancels it"
+    window.ws.input_policy.back()            # an edit in progress: back cancels it
     window.frames()
     window.run("__R = setup().channels[1].name")
     assert window.get("__R") == name, "nothing was saved"
-    assert not window.ws.input_policy.cancel(), "no edit now: Mic is the console's key"

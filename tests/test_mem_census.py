@@ -1,7 +1,7 @@
 """device/mem_census.py: the census's walkers, held to what they report.
 
 The board half of tools/mem_census.py runs only on glass, where its figures
-come from `gc`, `esp32` and `moy_alloc`. Its logic -- which buffer a path
+come from `gc`, `esp32` and `moy_mem`. Its logic -- which buffer a path
 reaches first, the order the destructive cut drops things in, what a mark
 records -- is pinned here over fakes of those three.
 """
@@ -20,21 +20,18 @@ class _View:
         self.addr = addr
 
 
-class _FakeAlloc:
+class _FakeMem:
     def __init__(self, live):
         self._live = live
 
-    def live(self):
+    def bufs(self):
         return list(self._live)
-
-    def stats(self):
-        return (len(self._live), sum(n for _a, n in self._live))
 
 
 @pytest.fixture
 def fake(monkeypatch):
     def install(live):
-        monkeypatch.setattr(mc, "_moy_alloc", _FakeAlloc(live))
+        monkeypatch.setattr(mc, "_moy_mem", _FakeMem(live))
         monkeypatch.setattr(mc, "_addr", lambda v: getattr(v, "addr", None))
         # A view is what the walker checks by address; on a board that is
         # a memoryview, here the stand-in.
@@ -63,7 +60,7 @@ def test_offheap_names_each_buffer_by_the_first_path_and_keeps_the_rest(
 
 
 def test_offheap_is_absent_without_the_registry_walk(monkeypatch):
-    monkeypatch.setattr(mc, "_moy_alloc", None)
+    monkeypatch.setattr(mc, "_moy_mem", None)
     assert mc.offheap(object()) is None
 
 

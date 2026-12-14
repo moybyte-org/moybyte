@@ -507,6 +507,17 @@ def test_service_policy_sets_and_shows_and_lives_in_the_settings(console):
     assert not S.SCHED.pending
 
 
+def test_settings_list_writes_the_file_from_the_rows_c_copy(console):
+    """`settings list` is the file's text, written from the rows' own copy
+    (`Settings.file_view`) and never built in the Python heap: a session may
+    list it while an app runs."""
+    ws, door = console
+    ws.system.set("name", "Ada")
+    io, d = door()
+    assert call(d, "role", "settings", "list") == 0
+    assert io.out == ws.system.file() and 'name = "Ada"' in io.out
+
+
 class _Req:
     def __init__(self, status, body):
         self.st, self.b, self.closed, self.polls = (status, len(body)), body, False, 0

@@ -262,7 +262,10 @@ def check(mode_name, text, cart=None):
         except Exception as exc:  # noqa: BLE001 -- MicroPython raises ValueError
             return False, _located(exc)
     if gate == "runtime":
-        return _store.runtime_compile_check(cart, text)
+        try:
+            return _store.runtime_compile_check(cart, text)
+        except MemoryError as exc:  # the heap's: a soft save waits, an exit writes
+            return False, str(exc)
     return True, ""
 
 

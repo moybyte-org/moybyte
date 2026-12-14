@@ -166,10 +166,10 @@ as a Home Assistant panel.
   right and ~13 at the bottom, and a linear map leaves the glass's outer
   pixels and its corners out of reach (the 2026-09-06 fit missed presses
   40 px from the top and bottom edges by 25–34 px). Each edge's bands
-  (`MOY_INPUT_TOUCH_EDGES`) stretch those counts back out, anchored on two
+  (board.toml `[profile.touch]`'s `edges`) stretch those counts back out, anchored on two
   measurements: the bezel slide lands on the glass's last pixel, and a
   press 40 px in lands where it was aimed (eighteen held targets give the
-  linear stage, `MOY_INPUT_TOUCH_RAW_*`). The bottom is the sensor's weak
+  linear stage, its `raw_*`). The bottom is the sensor's weak
   edge: its last 40 px are ~8 counts, so a count of jitter there is ~5 px,
   and a finger held in a bottom corner reads as a press 40 px in does: the
   corner holds land at (5, 3), (1276, 6), (1278, 775) and (3, 780).
@@ -194,14 +194,14 @@ as a Home Assistant panel.
   the harness settles identity by asking `_ota_build.BOARD`. Flashing needs
   no BOOT button: esptool's default reset drove `chip_id`, a full 16MB
   `read_flash` and every `write_flash` first try.
-- **16MB flash, not 32**: the Waveshare's OTA-shaped table head (otadata
-  at 0xd000) with 2×6.5 MiB app slots and the 128 KiB coredump partition
-  after them (a panic's ESP-IDF core dump, `tools/coredump.py`) and the pmem
-  log's partition (`native/moy_store/moy_plog.h`) leaves the tail from
-  0xD50000 (2.69 MiB) for the auto-built VFS, the store's fallback without a
-  card; a WiFi
-  update streams into the inactive slot, so no image stages there. The build
-  prints the app slot headroom; nothing else about it is current.
+- **16MB flash, not 32**: one 8.5 MiB app slot beside the installer in
+  `factory` (#111, `native/moy_installer`), the table at 0x10000 and otadata
+  at 0x1D000, then the 128 KiB coredump partition (a panic's ESP-IDF core
+  dump, `tools/coredump.py`) and the pmem log's partition
+  (`native/moy_store/moy_plog.h`), which leaves the tail from 0xA20000
+  (5.875 MiB) for the auto-built VFS, the store's fallback without a card.
+  The partition CSV says why. The build prints the app slot headroom and the
+  installer's; nothing else about them is current.
 
 ## Build / flash
 

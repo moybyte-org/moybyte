@@ -1,3 +1,12 @@
+# Map (grep -n a name to jump there):
+#   cart_runs_and_exits             a launch through the launcher, left by the tier's door
+#   a_front_run_makes_no_crossing   a run in the kernel's front, no Python a frame
+#   pause_menu_holds_the_heap       the pause card's PSRAM, caches and heap growth taken out
+#   paint_saves_a_stroke_on_leaving  Paint's save on leaving
+#   -- a Lua app on the UI tree     a_lua_tree_app_runs_on_the_engine
+#   a_lua_run_folds_to_the_glass_in_front  a Lua run folded to banded glass
+#   test_a_cart_runs_and_exits      the tests start here
+#   test_the_console_s_atan2_is_the_wasm_s  the numbers a match's two sides agree on
 """Python and Lua carts really running: launched through the launcher and
 left by the tier's door, the pause menu's heap, the VM-free frames, a run
 in front, the Lua tree app, a Lua run folded to banded glass, the numbers a
@@ -12,10 +21,10 @@ import time
 import pytest
 
 import glass
-from glass import needs
+from glass import needs, chaos
 from on_glass import (a_cart_error_names_its_line, a_held_stick_keeps_the_front, CART_ERRORS, cart_up, KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
                       _home_desk, _in_the_room, _internal_heap, _runs_clean, run_gone, launched, can_front,
-                      a_vm_free_frame_makes_no_crossing, push_fixture)
+                      a_vm_free_frame_makes_no_crossing, push_fixture, _push_folder, RESCAN)
 
 
 def paint_saves_a_stroke_on_leaving(board, budget_ms=3000):
@@ -43,7 +52,8 @@ def paint_saves_a_stroke_on_leaving(board, budget_ms=3000):
             "    return ok\n"
             "a._art.save = _paint_timed\n"
             "def _paint_leave():\n"
-            "    ws._paint_pix = bytes(ws.app('artwork').doc.pix)\n"
+            "    p = ws.app('artwork').doc.pix\n"
+            "    ws._paint_pix = (min(p) != max(p), __import__('hashlib').sha256(p).digest())\n"
             "    ws.home.go_home()\n"
             "    return 1\n"
             "def _paint_glass(px, py):\n"
@@ -60,8 +70,10 @@ def paint_saves_a_stroke_on_leaving(board, budget_ms=3000):
             "    return (cx + gx, cy + gy)\n"
             "ws.mark_dirty()", strict=True)
         board.drain(1.0)
-        assert board.pyval("bytes(ws.app('artwork').doc.pix) == bytes((ws.app('artwork').doc.pix[0],))"
-                           " * len(ws.app('artwork').doc.pix)", strict=True), "the page is not blank"
+        # The page read in place (one colour; its digest at the leave): a copy
+        # of it is 76 KB the heap a session has run in may not have in one piece.
+        assert board.pyval("(lambda p: min(p) == max(p))(ws.app('artwork').doc.pix)",
+                           strict=True), "the page is not blank"
         # Where the drawing stands on the glass: a window's layout is
         # installed only around its dispatch, so a probe between frames reads
         # the root's and must put the window's in for the question.
@@ -80,10 +92,10 @@ def paint_saves_a_stroke_on_leaving(board, budget_ms=3000):
         kind, name = board.pyval("(ws.app('artwork')._art.doc_kind(), "
                                  "ws.app('artwork')._art.doc_name())", strict=True)
         assert name, "the stroke was not saved under a name"
-        assert board.pyval("ws._paint_pix != bytes((ws._paint_pix[0],)) * len(ws._paint_pix)",
-                           strict=True), "the swipe drew nothing"
+        assert board.pyval("ws._paint_pix[0]", strict=True), "the swipe drew nothing"
         same = board.pyval(
-            "(lambda f: (lambda d: d is not None and bytes(d[2]) == ws._paint_pix)"
+            "(lambda f: (lambda d: d is not None"
+            " and __import__('hashlib').sha256(d[2]).digest() == ws._paint_pix[1])"
             "(f.decode_image(f.load(%r, %r)[0])))(ws.app('artwork')._art._files)" % (kind, name),
             strict=True)
         assert same, "the saved drawing does not read back as the page"
@@ -240,23 +252,47 @@ def _psram_heap(board):
 
 
 def _free_heaps(board):
-    """(internal SRAM free, PSRAM free) after a collection, so garbage a frame
-    grab left on the Python heap is not read as a cost of what is measured."""
-    board.pyval("(__import__('gc').collect(), 1)[1]", strict=True)
-    return _internal_heap(board)[0], _psram_heap(board)[0]
+    """(internal SRAM free, PSRAM free, the Python heap's bytes) after a
+    collection, so garbage a frame grab left on the Python heap is not read as
+    a cost of what is measured. The heap's bytes are what its areas hold
+    after the collection (`gc.areas()`, tools/patch_gc_meters.py): an area
+    it grows is PSRAM it takes for whatever it next allocates, and a tail
+    its sweep cuts (tools/patch_gc_shrink_tail.py) is PSRAM it gives back."""
+    held = board.pyval("(lambda g: (g.collect(), g.areas()[1])[1])(__import__('gc'))",
+                       strict=True)
+    return _internal_heap(board)[0], _psram_heap(board)[0], held
+
+
+def _cache_bytes(board):
+    """The bytes the PSRAM ledger's caches hold (moy_mem.stats' cache_bytes):
+    room the ledger gives back where a take needs it."""
+    return board.pyval("__import__('moy_mem').stats()[15]", strict=True)
 
 
 # The pause menu keeps the paused frame whole in PSRAM (a 320x240 RGB565
 # layer, 153,600 bytes) so the scrim can dim it under the card, and its
-# washed copy in another; both are minted on an idle frame and kept
-# (`PauseMenu.prealloc`). What it may take: a layer an idle frame had not
-# minted yet, and the card's own widgets.
+# washed copy in another: ledger caches (moy_mem.HELD_PAGE), made on an idle
+# frame and kept until the ledger drops them (`PauseMenu.prealloc`). What it
+# may take beyond the caches it holds: a layer an idle frame had not made
+# yet, and the card's own widgets. Under the chaos lever's `refuse` the bar's
+# strip over the card is a layer the bar keeps where its cache was refused
+# (`BarLayer._draw_bar`), the cache it stands in for counted out as a cache is
+# (`_pause_strips`).
 PAUSE_PSRAM_MAX = 160 * 1024
 # What a resume may leave behind in PSRAM, against the run before the menu,
 # and the shadow blend's tables (moy_shape.c `lut_get`: 4,096 B and the
 # heap's 4-byte header), minted at a boot's first shadow and kept since
 # 94beb3d51 -- the card's own shadow, when the suite starts at this test.
 PAUSE_PSRAM_LEAK_MAX = 4096 + 4100
+
+
+def _pause_strips(board):
+    """The bytes of the pause bar's strips. One the card's open makes under
+    the chaos lever's `refuse` is a layer: the lever refuses every cache, and
+    the bar keeps a layer where its strip's cache was refused."""
+    return board.pyval(
+        "sum(s[0].w * s[0].h * 2 for b in ws.bar_layer._bar_strips.get('pause', ()) "
+        "for s in b if s and s[0] is not None)", strict=True)
 
 
 def pause_menu_holds_the_heap(board, spec="star"):
@@ -283,14 +319,18 @@ def pause_menu_holds_the_heap(board, spec="star"):
         assert st.get("cart") and not st.get("cart_error"), st
         title = st["cart"]
         floor = board.pyval("__import__('moycore').sram_report()[2]", strict=True)
-        sram0, psram0 = _free_heaps(board)
+        sram0, psram0, gc0 = _free_heaps(board)
+        cache0 = _cache_bytes(board)
+        strips0 = _pause_strips(board) if glass.CHAOS == "refuse" else 0
 
         board.pyexec("ws.system_key()", strict=True)
         paused = True
         board.drain(1.0)
         assert board.pyval("ws.pause.open", strict=True) is True
         assert board.pyval("ws.run.player.pace.paused", strict=True) is True
-        sram1, psram1 = _free_heaps(board)
+        sram1, psram1, gc1 = _free_heaps(board)
+        cache1 = _cache_bytes(board)
+        stand = _pause_strips(board) - strips0 if glass.CHAOS == "refuse" else 0
 
         board.pyexec("ws.system_key()", strict=True)
         paused = False
@@ -302,18 +342,28 @@ def pause_menu_holds_the_heap(board, spec="star"):
         f0 = st["frames"]
         board.drain(1.0)
         assert board.state(keys=("frames",))["frames"] > f0, "the game is not ticking after resume"
-        sram2, psram2 = _free_heaps(board)
+        sram2, psram2, gc2 = _free_heaps(board)
+        cache2 = _cache_bytes(board)
     finally:
         if paused:
             board.pyexec("ws.pause.close()")
         board.leave_cart()
     print("\nPAUSE internal SRAM free %d -> %d (open) -> %d, floor %d; "
-          "PSRAM free %d -> %d (open) -> %d"
-          % (sram0, sram1, sram2, floor, psram0, psram1, psram2))
+          "PSRAM free %d -> %d (open) -> %d; caches %d -> %d (open) -> %d; "
+          "Python heap %d -> %d (open) -> %d"
+          % (sram0, sram1, sram2, floor, psram0, psram1, psram2, cache0, cache1, cache2,
+             gc0, gc1, gc2))
     assert min(sram0, sram1, sram2) >= floor, (sram0, sram1, sram2, floor)
     assert sram0 - sram1 <= WASM_RUN_SRAM_MAX, (sram0, sram1)
-    assert psram0 - psram1 <= PAUSE_PSRAM_MAX, (psram0, psram1)
-    assert psram0 - psram2 <= PAUSE_PSRAM_LEAK_MAX, (psram0, psram2)
+    # what the card took and left, less what the ledger's caches took and left,
+    # the Python heap's growth (an area grown for the card's widgets where the
+    # run's live blocks filled the heap, which the drift checks hold: one
+    # area grown or not is the heap's, test_perf_drift_gc_heap) and, under
+    # `refuse`, the strip layers standing in for its cache
+    assert (psram0 - psram1) - (cache1 - cache0) - (gc1 - gc0) - stand <= PAUSE_PSRAM_MAX, \
+        (psram0, psram1, cache0, cache1, gc0, gc1, stand)
+    assert (psram0 - psram2) - (cache2 - cache0) - (gc2 - gc0) <= PAUSE_PSRAM_LEAK_MAX, \
+        (psram0, psram2, cache0, cache2, gc0, gc2)
     return {"sram": (sram0, sram1, sram2), "psram": (psram0, psram1, psram2)}
 
 
@@ -426,6 +476,7 @@ def test_a_lua_cart_runs_and_exits(board):
 
 
 @needs("console")
+@chaos
 def test_the_pause_menu_holds_the_heap(board):
     pause_menu_holds_the_heap(board, "star")
 
@@ -469,11 +520,13 @@ def test_a_cart_error_names_its_line(board, cart_errors, title, words, line):
 
 
 @needs("console")
+@chaos
 def test_leaving_paint_saves_a_stroke(board):
     paint_saves_a_stroke_on_leaving(board)
 
 
 @needs("console")
+@chaos
 def test_files_opens_a_note_in_notes(board):
     """Files' Open on a note starts Notes on that document. Run inside Files'
     handler, the open went past the T-Deck's 16 KB VM stack and reset the
@@ -538,3 +591,39 @@ def test_the_console_s_atan2_is_the_wasm_s(board, tmp_path):
           % (len(ATAN2_ARGS) - len(apart), len(ATAN2_ARGS), glass.BOARD, apart))
     assert len(deck) == len(wasm) == len(ATAN2_ARGS)
     assert not apart, apart
+
+
+# An imported PICO-8 cart reads its sheet as memory: 0x0000-0x1fff is the
+# sprite sheet, its upper half doubling as map rows 32-63, as on PICO-8. The
+# machine packs those bytes from the sheet when it opens, and a board run's
+# own sheet is filled from its file after that (device/moycore_glue.py's
+# _sheet_file), so the run packs them again once it is
+# (moycore_lua_p8_sheet). Sheet row 64 begins with pixels 2, 1: the byte at
+# 0x1000 is 0x12, and map cell (0, 32) is that byte.
+P8_SHEET_TITLE = "P8 Sheet Probe"
+P8_SHEET_SRC = ("pico-8 cartridge // http://www.pico-8.com\nversion 42\n__lua__\n"
+                "-- " + P8_SHEET_TITLE + "\n"
+                "byte, cell, low = peek(0x1000), mget(0, 32), peek(0x0000)\n"
+                "function _update() end\n"
+                "function _draw() cls(0) end\n"
+                "__gfx__\n"
+                + "".join(("21" if y == 64 else "70" if y == 0 else "00") + "0" * 126 + "\n"
+                          for y in range(128)))
+
+
+@needs("console", "lua")
+def test_an_imported_p8_cart_reads_its_sheet_as_memory(board, tmp_path):
+    import import_p8
+    src = tmp_path / "sheet_probe.p8"
+    src.write_text(P8_SHEET_SRC, encoding="utf-8")
+    local = tmp_path / "p8_sheet_probe.moy"
+    import_p8.import_p8(str(src), str(local))
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
+    _push_folder(board, board.board_dir, str(local), root.rstrip("/") + "/p8_sheet_probe.moy")
+    board.pyval(RESCAN, timeout=60)
+
+    def read(b):
+        got = b.pyval("[ws.run.player.lua.get_global(k) for k in ('byte', 'cell', 'low')]",
+                      timeout=10, strict=True)
+        assert got == [0x12, 0x12, 0x07], got
+    _runs_clean(board, P8_SHEET_TITLE, read)

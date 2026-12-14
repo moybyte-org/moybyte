@@ -75,7 +75,7 @@
 #include <stdint.h>
 
 // A process's app run is moy_app's (native/moy_app/moy_app_run.h). An image
-// without native/moy_app (the C3 Zero) serves no app calls (MOY_OS_APP 0: each
+// without native/moy_app serves no app calls (MOY_OS_APP 0: each
 // answers ENOSYS) and keeps the run's shape alone, a run that is never live.
 #if defined(__has_include)
 #if __has_include("moy_app_run.h")
@@ -109,13 +109,16 @@ typedef int (*moy_elf_entry_fn)(const moy_os_table_t *os, int op, int argc, char
 // A module the P4s run in U-mode (moy_umode.h) also carries its block (0
 // elsewhere): [ulo, urx) RX from its gate on, [urx, uhi) RW, uvbase the address
 // of its vaddr 0, its gate's table and return stub, and its constructors,
-// which its first thread runs.
+// which its first thread runs. One that runs in place (moy_xip.h) has its
+// text at [utlo, uthi), RX, and its data's register us11; 0 for one the
+// loader relocated into its block.
 #define MOY_OS_INITS 16u
 typedef struct {
     moy_elf_entry_fn entry;
     void *loaded;
     void (*unload)(void *loaded);
     uint32_t ulo, urx, uhi, uvbase, utable, uret;
+    uint32_t utlo, uthi, us11;
     uint32_t uinit[MOY_OS_INITS];
     uint32_t uinits;
 } moy_os_module_t;
@@ -230,7 +233,8 @@ moy_os_proc_t *moy_os_service(const moy_os_module_t *m, const moy_os_caps_t *cap
 // NUL-joined) its manifest's "writable" entries: its files (A GAME'S
 // CHANNELS), opened here, on the console's task. A depth of
 // MOY_SCREEN_SLOT_MIXED is such a game's: each frame it presents is palette
-// indices or RGB565 (moy_screen_slot.h), and the frame call says which.
+// indices, a palette frame or little-endian RGB565 (moy_screen_slot.h), and
+// the frame call says which.
 moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, uint32_t pid,
                            const char *id, int w, int h, int depth, const moy_app_run_t *run,
                            const void *data, size_t n, const char *dir, const char *writable,
@@ -283,6 +287,7 @@ int moy_os_game_pmem(uint32_t pid, int32_t out[256]);
 #define MOY_OS_FRAME_SENT 1
 #define MOY_OS_FRAME_SHOWN 2
 #define MOY_OS_FRAME_DIRECT 4           // the frame shown is RGB565 (a MIXED screen's)
+#define MOY_OS_FRAME_PALETTE 8          // ...indices and their 256 colours
 #define MOY_OS_ENDED (-4)
 // An app's input words: the pointer's x and y on the screen, its state
 // (lua_ext.snap_shared's flags, 0 none), the key typed this frame (0 none),

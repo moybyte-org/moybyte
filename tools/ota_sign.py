@@ -60,8 +60,16 @@ SCHEME = "moybyte-ota-v2"        # v2 added `board` -- see canonical()
 # keep doing so -- widening it would make every deployed verifier refuse the
 # manifest), so without this an attacker who cannot touch the signed app entry
 # could still rewrite the c6 block and hand the radio co-processor their own
-# firmware. Mirrored by native/moy_net/moy_ota.c's canonical text.
-C6_SCHEME = "moybyte-c6-v1"
+# firmware. Mirrored by native/moy_net/moy_ota.c's canonical text. v2
+# (`c6_sig2`) covers the ESP-Hosted version too, which decides whether a P4's
+# installer keeps its network (device/moy_ota_c6.py); v1 (`c6_sig`) is still
+# written for the images that read only it.
+C6_SCHEME = "moybyte-c6-v2"
+C6_SCHEME_V1 = "moybyte-c6-v1"
+# The installer image a one-slot board keeps in its factory partition, which
+# the OS writes over the air (native/moy_installer/README.md): its block
+# under its own signature (`installer_sig`), for the same reason as the c6's.
+INSTALLER_SCHEME = "moybyte-installer-v1"
 EXPONENT = 65537
 KEY_BITS = 2048
 KEY_BYTES = KEY_BITS // 8
@@ -205,14 +213,12 @@ def sign_index(data, key_pem):
     return body[:-1] + INDEX_TAIL + sig.encode() + b'"}\n'
 
 
-def canonical_c6(manifest):
+def canonical_c6_v1(manifest):
     """The bytes c6_sig covers: the c6 block plus the board (an image for one
-    co-processor must not replay onto another board's manifest). Mirrored by
-    native/moy_net/moy_ota.c -- change one, change both
-    (tests/test_ota_signing.py pins the agreement)."""
+    co-processor must not replay onto another board's manifest)."""
     c6 = manifest.get("c6") or {}
     return ("%s\n%s\n%d\n%d\n%s" % (
-        C6_SCHEME,
+        C6_SCHEME_V1,
         manifest.get("board") or "",
         int(c6.get("version") or 0),
         int(c6.get("size") or 0),
@@ -220,9 +226,53 @@ def canonical_c6(manifest):
     )).encode()
 
 
+def canonical_c6(manifest):
+    """The bytes c6_sig2 covers: canonical_c6_v1's fields under C6_SCHEME and
+    then the block's `hosted`. Mirrored by native/moy_net/moy_ota.c -- change
+    one, change both (tests/test_ota_signing.py pins the agreement)."""
+    c6 = manifest.get("c6") or {}
+    return ("%s\n%s\n%d\n%d\n%s\n%s" % (
+        C6_SCHEME,
+        manifest.get("board") or "",
+        int(c6.get("version") or 0),
+        int(c6.get("size") or 0),
+        (c6.get("sha256") or "").lower(),
+        c6.get("hosted") or "",
+    )).encode()
+
+
+def canonical_installer(manifest):
+    """The bytes installer_sig covers: the installer block (its version
+    string, size and sha256) plus the board. Mirrored by
+    native/moy_net/moy_ota.c."""
+    inst = manifest.get("installer") or {}
+    return ("%s\n%s\n%s\n%d\n%s" % (
+        INSTALLER_SCHEME,
+        manifest.get("board") or "",
+        inst.get("speaks") or "",
+        int(inst.get("size") or 0),
+        (inst.get("sha256") or "").lower(),
+    )).encode()
+
+
 def sign_c6(manifest, key_pem):
     """Sign the manifest's c6 block; hex, like sign()."""
     return _sign_bytes(canonical_c6(manifest), key_pem)
+
+
+def sign_all(manifest, key_pem):
+    """`manifest` with every signature it takes, in place: `sig`, and for a
+    c6 block `c6_sig2` (and v1's `c6_sig`), for an installer block
+    `installer_sig`."""
+    for k in ("sig", "c6_sig", "c6_sig2", "installer_sig"):
+        manifest.pop(k, None)
+    manifest["sig"] = sign(manifest, key_pem)
+    if manifest.get("c6"):
+        manifest["c6_sig"] = _sign_bytes(canonical_c6_v1(manifest), key_pem)
+        manifest["c6_sig2"] = sign_c6(manifest, key_pem)
+    if manifest.get("installer"):
+        manifest["installer_sig"] = _sign_bytes(canonical_installer(manifest), key_pem)
+    return manifest
 
 
 def verify_c6(manifest, signature_hex, n, e=EXPONENT):
@@ -289,7 +339,8 @@ def main(argv=None):
     g = sub.add_parser("keygen", help="generate a signing key (run this once)")
     g.add_argument("--out", default=DEFAULT_KEY)
 
-    s = sub.add_parser("sign", help="add a `sig` to a manifest, in place")
+    s = sub.add_parser("sign", help="add a `sig` (and its blocks' signatures) to a "
+                                    "manifest, in place")
     s.add_argument("manifest")
     s.add_argument("--key", help="PEM or a path to one (default: $%s)" % ENV_KEY)
 
@@ -350,8 +401,7 @@ def main(argv=None):
         key_pem = read_key(args.key)
         if not key_pem:
             raise SystemExit("no signing key: set $%s or pass --key" % ENV_KEY)
-        manifest.pop("sig", None)
-        manifest["sig"] = sign(manifest, key_pem)
+        sign_all(manifest, key_pem)
         with open(args.manifest, "w", encoding="utf-8") as f:
             json.dump(manifest, f, indent=2, sort_keys=True)
             f.write("\n")

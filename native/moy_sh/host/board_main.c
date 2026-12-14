@@ -3,7 +3,7 @@
 // time as the dev channel's `sh` word feeds it; every line the face says is
 // printed, as the channel would carry it.
 //
-//   board_main [-vm | -zero] [-screen] SCRIPT      MOY_SH_ROOT names the files tree
+//   board_main [-vm | -zero | -park] [-screen] SCRIPT   MOY_SH_ROOT names the files tree
 //
 // With -screen the same lines go through the screen face (moy_sh_screen.c)
 // instead, a grid of SCREEN_COLS columns (the serial face's line, so the two
@@ -39,6 +39,20 @@
 
 static int vm = 0;
 static int zero = 0;
+// -park: the loop takes a parked run's job and never runs it (a floor's, with
+// no frame), and a `%novm` line says the VM is gone, as the floor's is.
+static int parks = 0;
+
+bool moy_loop_job(moy_loop_job_fn fn, void *arg) {
+    (void)fn;
+    (void)arg;
+    return parks;
+}
+
+void moy_loop_job_drop(moy_loop_job_fn fn, void *arg) {
+    (void)fn;
+    (void)arg;
+}
 
 int moy_vol_mounts(int (*fn)(void *arg, const char *name), void *arg) {
     return fn(arg, "sd");
@@ -271,6 +285,8 @@ int main(int argc, char **argv) {
             vm = 1;
         } else if (argc > 1 && !strcmp(argv[1], "-zero")) {
             vm = zero = 1;
+        } else if (argc > 1 && !strcmp(argv[1], "-park")) {
+            vm = parks = 1;
         } else if (argc > 1 && !strcmp(argv[1], "-screen")) {
             screen = 1;
         } else {
@@ -280,7 +296,7 @@ int main(int argc, char **argv) {
         argv++;
     }
     if (argc != 2) {
-        fprintf(stderr, "usage: board_main [-vm | -zero] [-screen] SCRIPT\n");
+        fprintf(stderr, "usage: board_main [-vm | -zero | -park] [-screen] SCRIPT\n");
         return 2;
     }
     moy_log_init(8192);
@@ -302,6 +318,11 @@ int main(int argc, char **argv) {
     uint32_t next = 0;
     while (fgets(line, sizeof line, f) != NULL) {
         line[strcspn(line, "\n")] = 0;
+        if (!strcmp(line, "%novm")) {
+            printf("> %s\n", line);
+            vm = 0;
+            continue;
+        }
         if (!strcmp(line, "%stop")) {
             printf("> %s\n", line);
             stop_line();

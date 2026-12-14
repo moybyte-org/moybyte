@@ -987,6 +987,38 @@ def test_a_load_that_still_runs_out_of_memory_gets_the_same_notice(tmp_path):
     assert ws.run.player.cart_error.endswith("refused: bad signature")
 
 
+def test_a_compiled_run_reserves_its_footprint_meets_it_and_gives_it_back(tmp_path,
+                                                                        monkeypatch):
+    """The load's footprint is the run's reservation (native/moy_kernel/moy_mem.h,
+    THE RUNS): asked before the load, met once the load is answered, and
+    gone at the run's end; a refused fit or a failed load leaves none."""
+    _binding_or_skip()
+    import moy_mem
+    ws = host_app.build_workstation(_store(tmp_path, _hello))
+    real = ws.runtimes["wasm"]
+    asked = []
+    need = moy_mem.need
+
+    def watched(total, block):
+        asked.append((total, block, moy_mem.heap_lent()))
+        return need(total, block)
+    monkeypatch.setattr(moy_mem, "need", watched)
+    open_cart(ws, "Hello Wasm")
+    assert ws.run.player.notice is None and ws.run.player.cart_error is None
+    total, block = real.footprint(ws.cart)
+    assert asked == [(total, block, False), (0, 0, True)], "reserved, then met"
+    assert moy_mem.stats()[17:19] == (0, 1), "nothing left to take, the row reserving"
+    ws.spine.exit_to_caller()
+    assert not moy_mem.heap_lent(), "the run's end gives it back"
+    for runtime in (_Runtime(real, memory=(1, 1)),
+                    _Runtime(real, start=RuntimeError("refused: bad signature"))):
+        ws.runtimes["wasm"] = runtime
+        open_cart(ws, "Hello Wasm")
+        assert ws.run.player.notice or ws.run.player.cart_error
+        assert not moy_mem.heap_lent()
+        ws.spine.exit_to_caller()
+
+
 def test_a_console_whose_largest_block_is_too_small_says_so(tmp_path):
     _binding_or_skip()
     ws = host_app.build_workstation(_store(tmp_path, _hello))
@@ -1003,7 +1035,7 @@ def _parked_desk(tmp_path):
     """A P4-shaped console in console mode over three parked windows."""
     ws = host_app.build_workstation(_store(tmp_path, _hello), sys_size=(1024, 600),
                                     font_scale=1, windowed=True)
-    for app in ("settings", "calc", "files"):
+    for app in ("settings", "handbook", "files"):
         if app == "settings":
             ws.open_settings()
         else:
@@ -1015,43 +1047,80 @@ def _parked_desk(tmp_path):
     return ws, wins
 
 
-def test_a_failed_fit_releases_parked_stamps_until_it_passes(tmp_path):
-    """A compiled cart that does not fit gets back the parked window stamps,
-    oldest first and one at a time, and stops releasing once it fits
-    (docs/theme_and_shell_2026-11.md §8.1); the released window re-renders once
-    when the desk comes back."""
+
+class _Ledger(_Runtime):
+    """The host runtime whose memory is the ledger's fake PSRAM (free,
+    largest), and whose footprint may be set."""
+
+    def __init__(self, real, need=None):
+        super().__init__(real)
+        self.need = need
+
+    def footprint(self, cart):
+        return self.need if self.need is not None else self.real.footprint(cart)
+
+    def memory(self, cart=None):
+        from runtime import moy_mem as mm
+        st = mm.stats()
+        return st[0], st[1]
+
+
+@pytest.fixture
+def fake_psram():
+    """The ledger over a fake PSRAM heap, so a fit's need meets the caches the
+    desk holds (native/moy_kernel/moy_mem.h, THE RUNS); the host's own again
+    afterwards."""
+    from runtime import moy_mem as mm
+    mm.fake(24 << 20, 1 << 16)
+    yield mm
+    mm.need_end()
+    mm.fake(0)
+
+
+STAMP = 1024 * 600 // 3 + 1                # under one parked window's stamp
+
+
+def test_a_fit_that_needs_room_gets_it_through_the_needs_drops(tmp_path, fake_psram):
+    """A compiled cart whose load finds PSRAM short reserves its footprint
+    once the ledger's drops make the room: the parked windows' stamps first,
+    oldest first, no further than the need (native/moy_kernel/memory_budget.md,
+    decision 6); a dropped stamp's window draws again when the desk comes
+    back."""
     _binding_or_skip()
+    mm = fake_psram
     ws, wins = _parked_desk(tmp_path)
-    rt = ws.runtimes["wasm"]
-
-    def freed():
-        return sum(1 for w in wins.values() if w.buf is None)
-
-    class Growing(_Runtime):
-        def memory(self, cart=None):
-            need = self.real.footprint(ws.cart)
-            n = freed()
-            return (need[0], need[1]) if n >= 2 else (n, n)
-
-    ws.runtimes["wasm"] = Growing(rt)
+    rt = ws.runtimes["wasm"] = _Ledger(ws.runtimes["wasm"])
+    cart = next(c for c in ws.carts.all if c["title"] == "Hello Wasm")
+    total = rt.footprint(cart)[0]
+    filler = mm.take(mm.kind_row(mm.KERNEL), mm.stats()[0] - total + STAMP + STAMP // 2)
+    assert filler
+    drops = mm.stats()[10]
     open_cart(ws, "Hello Wasm")
     assert ws.run.player.notice is None and ws.run.player.cart_error is None
-    assert [k for k, w in wins.items() if w.buf is None] == ["settings", "calc"]
-    assert wins["files"].buf is not None
-    assert ws.launcher_layer._lib_cache is not None
+    assert mm.stats()[10] == drops + 2
+    assert [k for k, w in wins.items() if not w.buf.live] == ["settings", "handbook"]
     ws.spine.exit_to_caller()
+    mm.give(filler)
     ws.home.open_desk()
-    assert all(w.buf is not None for w in wins.values())
+    ws.wm.sync_windows()
+    assert all(w.buf.live for w in ws.wm.windows.values())
 
 
-def test_a_fit_that_never_passes_releases_everything_then_says_so(tmp_path):
+def test_a_fit_that_never_passes_says_so_once_and_drops_nothing(tmp_path, fake_psram):
+    """A need the caches cannot make is refused at once: the fit notice, one
+    refusal counted, and no cache dropped for nothing."""
     _binding_or_skip()
+    mm = fake_psram
     ws, wins = _parked_desk(tmp_path)
-    ws.runtimes["wasm"] = _Runtime(ws.runtimes["wasm"], memory=(1, 1))
+    st = mm.stats()
+    ws.runtimes["wasm"] = _Ledger(ws.runtimes["wasm"], need=(st[0] + st[15] + (1 << 20), 0))
+    refused, drops = st[7], st[10]
     open_cart(ws, "Hello Wasm")
     assert ws.run.player.notice is not None
-    assert all(w.buf is None for w in wins.values())
-    assert ws.launcher_layer._lib_cache is None
+    assert ws.run.player.notice_title == "Too big for this console."
+    assert mm.stats()[7] == refused + 1 and mm.stats()[10] == drops
+    assert all(w.buf.live for w in wins.values())
+    assert not mm.heap_lent()
 
 
 def test_the_notice_never_reads_as_a_fit():
@@ -1137,7 +1206,7 @@ def test_a_cart_the_table_refuses_never_reaches_the_kernels_launch(tmp_path, mon
     launched = []
     pace = ws.run.player.pace
     real = pace.launch
-    monkeypatch.setattr(pace, "launch", lambda cart: launched.append(cart) or real(cart))
+    monkeypatch.setattr(pace, "launch", lambda cart, *tier: launched.append(cart) or real(cart, *tier))
     open_cart(ws, "Older Wasm")
     assert ws.run.player.notice_title == "Needs an update.", ws.run.player.cart_error
     assert launched == []
@@ -1354,3 +1423,64 @@ def test_the_board_reads_the_head_up_to_the_memory_section(tmp_path):
     sections = [sid for sid, _n, _b in __import__(
         "tools.wasm_module", fromlist=["sections"]).sections(blob)]
     assert 5 in sections
+
+
+_SHAPE_SHIM = r"""
+#include "moy_wasm_footprint.h"
+void sfp(uint64_t m, uint64_t n, int shape, uint64_t from, uint64_t *t, uint64_t *b)
+{ moy_wasm_shape_footprint(m, n, shape, from, t, b); }
+void fp(uint64_t m, uint64_t n, uint64_t from, uint64_t *t, uint64_t *b)
+{ moy_wasm_footprint(m, n, from, t, b); }
+void ifp(uint64_t m, uint64_t n, uint64_t from, uint64_t *t, uint64_t *b)
+{ moy_wasm_interp_footprint(m, n, from, t, b); }
+uint64_t paged(uint64_t m, uint64_t n, int shape, uint64_t from)
+{ return moy_wasm_paged(m, n, shape, from); }
+"""
+
+
+def test_an_xip_module_in_place_holds_neither_its_file_nor_its_text(tmp_path):
+    """An XIP module's text runs where it lies (native/moy_store/code_area.md,
+    section 5): in place, the load is the linear memory's own block, the pool,
+    the data sections the loader maps and the stack; from its file, the file
+    besides, kept for the run. The first two shapes are the AOT and the
+    interpreter's own footprints."""
+    import ctypes
+    from runtime.host import native_build
+    (tmp_path / "shape_shim.c").write_text(_SHAPE_SHIM)
+    part = native_build.Part("shape", ["shape_shim.c", "moy_wasm_footprint.h"],
+                             [str(tmp_path), os.path.join(ROOT, "native", "moy_wasm")])
+    path = native_build.build_parts("shape", [part], str(tmp_path / "build"))
+    if path is None:
+        pytest.skip(native_build.explain_no_cc())
+    U64, P64 = ctypes.c_uint64, ctypes.POINTER(ctypes.c_uint64)
+    lib = native_build.load_cdll(path, (
+        ("sfp", [U64, U64, ctypes.c_int, U64, P64, P64], None),
+        ("fp", [U64, U64, U64, P64, P64], None),
+        ("ifp", [U64, U64, U64, P64, P64], None),
+        ("paged", [U64, U64, ctypes.c_int, U64], U64)))
+
+    def call(fn, *args):
+        t, b = ctypes.c_uint64(), ctypes.c_uint64()
+        fn(*args, ctypes.byref(t), ctypes.byref(b))
+        return t.value, b.value
+
+    def heap(n):
+        return n + n // 32 + 1024
+
+    memory, module = 30 * 65536, 700033           # Doom's memory and its S3 XIP module
+    pool, stack = 256 * 1024 + module // 4, 16 * 1024
+    for pages_from in (0, 256 * 1024):
+        assert call(lib.sfp, memory, module, 0, pages_from) == call(lib.fp, memory, module, pages_from)
+        assert call(lib.sfp, memory, module, 1, pages_from) == call(lib.ifp, memory, module, pages_from)
+        in_place = call(lib.sfp, memory, module, 3, pages_from)
+        from_file = call(lib.sfp, memory, module, 2, pages_from)
+        assert in_place[0] == heap(memory) + pool + module // 16 + stack
+        assert from_file[0] == in_place[0] + module
+        # what running in place gives back against relocating into PSRAM
+        aot = call(lib.fp, memory, module, pages_from)[0]
+        assert aot - in_place[0] == module - module // 16
+    # with pages, in place needs no one piece the module's size
+    assert call(lib.sfp, memory, module, 3, 0)[1] == heap(max(heap(memory), pool))
+    assert call(lib.sfp, memory, module, 3, 256 * 1024)[1] == heap(module // 16)
+    assert lib.paged(memory, module, 3, 256 * 1024) == pool + memory
+    assert lib.paged(memory, module, 2, 256 * 1024) == pool + memory + module

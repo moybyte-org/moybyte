@@ -29,7 +29,7 @@ was built, shipped and reverted the same day (#202, 2026-08-19).
 **This module is a LEAF and has to stay one.** It imports nothing from the
 runtime tree, because the obvious home -- beside `chrome.Layout` -- is not
 importable by the classes that need it: `chrome.py` imports its geometry
-constants FROM `bar_layer`/`settings_layer`/`code_layer`, so a base living
+constants FROM `bar_layer`/`settings_layer`, so a base living
 there is a cycle for exactly the editor surfaces that subclass it
 (`docs/history/console_architecture_2026-08.md` §6).
 

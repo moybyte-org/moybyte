@@ -2,6 +2,7 @@
 #   color     a colour name or MOY64 index -> index
 #   _Layer    a scroll background: a wider off-screen canvas
 #   make_api  the cart's global namespace: every verb a cart calls
+#   make_run_api  the same for a run in C: its data names and gated objects alone
 """THE cart-API namespace builder (make_api) -- one body for every tier.
 
 Until 2026-08-17 this function existed twice: `runtime/run/host_api.py` (host sim +
@@ -37,37 +38,6 @@ import random
 from moy_image import Image
 from ticks import _since_ms
 from moy_input import pointer_state, P_NONE, P_HELD, P_CLICK
-
-
-# owner -> the Image subclass a cart of that owner constructs (below).
-_OWNED_IMAGE = {}
-
-
-def _owned_image_cls(owner):
-    """The `Image` a CART builds for itself, tagged with the run that owns it.
-
-    image() stamps `_owner` on what the ENGINE loads, and that is only half the
-    verb table: `Image` is exposed too, and a cart that constructs its own
-    320x240 picture -- `system_carts/moybyte.paint.moy`'s body is the one in the tree --
-    got an untagged one, so its 153,600-byte RGB565 bake stayed on the gc heap,
-    which is the heap that has no run that size once a console has been up a
-    while (#186, device_canvas._paint_bake_buf). Same verb table, same size,
-    same failure; only the constructor differed.
-
-    A SUBCLASS rather than a factory function, because `Image` is a name a cart
-    reaches through: `Image.from_ascii(...)` is documented and `isinstance(x,
-    Image)` is how spr() and background() dispatch, and both keep working
-    through a subclass. Cached per owner -- there are three in the tree
-    ("cart", "wallpaper", "wallpaper_pv") -- so make_layer's nested make_api
-    does not mint a class per layer.
-    """
-    cls = _OWNED_IMAGE.get(owner)
-    if cls is None:
-        class _OwnedImage(Image):
-            pass
-        _OwnedImage._owner = owner          # a CLASS attribute: no per-image cost
-        _OWNED_IMAGE[owner] = cls = _OwnedImage
-    return cls
 
 
 def _rotate_indices(*args):
@@ -281,15 +251,28 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
     # loop. A `for ...: spr(...)` run still leaves as ONE native blit_batch: the
     # canvas's auto-batch gate (#63, spr_tile -> the batch flush) coalesces it.
 
-    def sspr(sx, sy, sw, sh, dx, dy, dw=None, dh=None, colorkey=-1, flip=0):
+    def sspr(sx, sy, sw, sh, dx, dy, dw=None, dh=None, colorkey=None, flip=None,
+             *more):
         # sspr(sx, sy, sw, sh, dx, dy[, dw, dh, colorkey, flip]): stretch a sw x sh
         # PIXEL region of the sheet into a dw x dh destination rect (#167). Unlike
         # spr()'s integer `scale` this is an arbitrary stretch -- the textured
         # wall-slice verb for software 3D, and non-integer sprite scaling. Source
         # coords are sheet PIXELS, not tile ids.
+        # sspr(img, sx, sy, sw, sh, dx, dy[, dw, dh, colorkey, flip]): the same
+        # stretch sampled from an Image, its arguments POSITIONAL (one later
+        # than the sheet's names): a picture's region placed, keyed, flipped and
+        # scaled, a whole-number dw/sw and dh/sh resolving each source pixel
+        # once, drawn from its indices with nothing baked.
+        if isinstance(sx, Image):
+            ck = flip
+            fl = more[0] if more else 0
+            canvas.image(sx, sy, sw, sh, dx, dy, dw, dh, colorkey,
+                         -1 if ck is None else ck, 0 if fl is None else fl)
+            return
         if sheet is None:
             return
-        canvas.sspr(sheet, sx, sy, sw, sh, dx, dy, dw, dh, colorkey, flip)
+        canvas.sspr(sheet, sx, sy, sw, sh, dx, dy, dw, dh,
+                    -1 if colorkey is None else colorkey, 0 if flip is None else flip)
 
     def tline(x0, y0, x1, y1, u, v, du, dv, colorkey=-1):
         # tline(x0, y0, x1, y1, u, v, du, dv[, colorkey]): SPEC.md 6.1's textured
@@ -520,14 +503,6 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
                     return None
                 w, h, idx = dec
                 im = Image(w, h, idx, -1)      # opaque (no transparent index)
-                im._paint = True               # marks the paint-image bake/ship fast paths
-                im._name = a                   # spr() can ship ["imgref", x, y, name]
-                # #186/#67: this run owns the image, so the device canvas may take
-                # its full-screen RGB565 bake OFF the gc heap -- which is the
-                # only way that 150KB allocation is reliable -- and hand it back
-                # through the reclaim_layers(owner) the layer loans use. A
-                # gc-heap canvas ignores the tag.
-                im._owner = owner
                 _img_cache[a] = im
             return im
         return Image.from_ascii(a, mapping, transparent)
@@ -651,7 +626,7 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
         "rnd": lambda n=1.0: random.random() * n,
         "srand": lambda seed=0: random.seed(int(seed)),
         "flr": lambda x: int(x // 1),
-        "Image": _owned_image_cls(owner),
+        "Image": Image,
         "image": image,
     }
     # Capability-gated network API (#38): the shared Workstation passes a non-None
@@ -774,4 +749,26 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
                     canvas.print(_t, _a.x + 2, _by + 1, 0)  # black text
 
         ns["draw_scene"] = draw_scene
+    return ns
+
+
+def make_run_api(canvas, config, images=None, scenes=None, wifi=None, net=None,
+                 gpio=None):
+    """The namespace of a run in C (a Lua or a compiled cart): what its
+    runtime reads out of make_api's, and none of the verbs. Every verb such a
+    run calls is its runtime's own (libmoy's table, lua_ext.LIBMOY_VERBS,
+    NATIVE_NAMES and the prelude's), so the closures make_api builds for a
+    Python cart would be made at its launch and never called. The data names
+    (`_moy_cfg`, `_moy_images`, `_moy_scenes`) and the permission-gated
+    objects are make_api's, with make_api's gates."""
+    ns = {"W": canvas.w, "H": canvas.h, "_moy_cfg": config, "_moy_images": images}
+    if scenes is not None:
+        ns["_moy_scenes"] = scenes
+    if wifi is not None:
+        ns["wifi"] = wifi
+    if net is not None:
+        ns["net"] = net
+    if gpio is not None:
+        ns["pin_write"] = gpio.write
+        ns["pin_read"] = gpio.read
     return ns

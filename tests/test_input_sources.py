@@ -688,7 +688,7 @@ def test_one_table_two_vocabularies():
     assert issubclass(Host, moy_input.InputTable)
     assert issubclass(Board, moy_input.InputTable)
     assert moy_input.NAMES[:len(MOY_BUTTONS)] == MOY_BUTTONS
-    assert Host.BUTTONS == moy_input.NAMES[:8] and len(Board.BUTTONS) == 16
+    assert Host.BUTTONS == moy_input.NAMES[:8] and len(Board.BUTTONS) == 18
     host, board = Host(), Board()
     board.source("kbd").set_held("start", True)
     with pytest.raises(ValueError):

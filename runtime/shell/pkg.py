@@ -73,7 +73,10 @@ from moy_store_base import _sibling_path, cart_path as _cart_path
 import moy_store
 import app_keys as _keys
 import app_perms as _perms
-from player_fit import fit_notice as _fit_notice, board_share as _board_share
+import code_area as _code
+import lua_code as _lua
+from player_fit import fit_notice as _fit_notice, board_share as _board_share, \
+    given_back as _given_back
 
 InstallError = _ci.InstallError
 ASKED = object()                # an answer the terminal asks for: the run ends (Asked)
@@ -120,7 +123,7 @@ SHELL_NAMES = (
     "help", "hostname", "ifconfig", "jobs", "kill", "less", "local", "log", "ls", "md5sum",
     "mkdir", "more", "mv", "neofetch", "nslookup", "ping", "printf", "ps", "pwd", "read",
     "readonly", "reboot", "return", "rm", "rmdir", "set", "sh", "sha256sum", "shift", "sleep",
-    "sort", "tail", "tee", "test", "top", "touch", "tr", "trap", "true", "type", "umask",
+    "sort", "ssh", "tail", "tee", "test", "top", "touch", "tr", "trap", "true", "type", "umask",
     "unalias", "uname", "uniq", "unset", "uptime", "vi", "view", "vim", "wait", "wc", "xxd",
     # the role commands (runtime/shell/sh_roles.py)
     "at", "ble", "cron", "http", "lease", "lora", "media", "mic", "midi", "notify",
@@ -136,8 +139,11 @@ size_text = _ci.size_text
 def fit_why(inst, cart, plan):
     """Why this console could never play `cart` as `plan` installs it, or
     None: a compiled cart with neither a module for this chip nor a
-    main.wasm, one the engine reports it has no room to load, or one larger
-    than this board's share for the running set."""
+    main.wasm, one the engine would have no room to load with nothing else
+    running, or one larger than this board's share for the running set.
+    What the running set holds counts as free (`given_back`): a cart that
+    fits once an app is closed is the Player's notice at launch, not a
+    refusal here."""
     if cart["runtime"] != "wasm":
         return None
     if plan["load_bytes"] is None:
@@ -150,6 +156,8 @@ def fit_why(inst, cart, plan):
     if fit is None:
         return None
     need, have = fit
+    back = _given_back()
+    have = (have[0] + back, have[1] + back)
     if need[0] > have[0] or need[1] > have[1]:
         return _fit_notice(cart["name"], need, have)
     share = _board_share()
@@ -294,6 +302,19 @@ def through(steps):
                 pass
 
 
+def _forget_prefs(inst, aid):
+    """App `aid`'s prefs (the console's apps' prefs, `ws.app_prefs`) gone
+    with it: its store emptied and its file deleted, as its written files
+    and keys are."""
+    import moy_docs
+    import scheduler
+    prefs = getattr(scheduler.SCHED.ws, "app_prefs", None)
+    rows = None if prefs is None else prefs.rows(aid, False)
+    if rows is not None:
+        rows.load("{}")
+    inst.op(lambda: moy_docs.save_prefs_file(aid, "", inst.root()))
+
+
 def _stop_service(cart):
     """App `cart`'s own service, where one runs, told to stop (asked: no
     restart follows): left running, a removed app's service would hold its
@@ -308,8 +329,8 @@ def removed(inst, *folders):
     """`yield from` it, a step a frame: the cart in each of `folders` taken
     off the shelf, its own service stopped first, with what it wrote
     (cart_index.remove_steps, a store op a step), the consents they were installed with forgotten in one write of
-    the records, their keys deleted (app_keys.forget), and the shelf re-read
-    there; an optional built-in's removal recorded first, so the seed never
+    the records, their keys and prefs deleted (app_keys.forget,
+    `_forget_prefs`), and the shelf re-read there; an optional built-in's removal recorded first, so the seed never
     writes it again, and the browser console's, so the board never fetches it
     again (moy_seed.note_removed). Get Carts' Remove, `pkg remove` and the
     shelf's Delete all step it for one folder, through `through`; the
@@ -320,6 +341,7 @@ def removed(inst, *folders):
         cart = inst.find(folder)
         if cart is not None:
             _stop_service(cart)
+            _code.forget(cart)
         if _store.recorded(folder):
             inst.op(lambda: _store.note_removed(inst.root(), folder))
         yield from _ci.stepped(inst.op, _ci.remove_steps(inst.root(), folder, inst.keep()))
@@ -332,6 +354,7 @@ def removed(inst, *folders):
         if aid is not None:
             yield
             inst.op(lambda: _keys.forget(inst.root(), aid))
+            _forget_prefs(inst, aid)
         yield
         inst.rescan(folder)
 
@@ -351,8 +374,13 @@ def landed(inst, path, consented):
     frame: the consent the install prompt was answered with (`(app id,
     permissions)`, or None when it asked nothing) recorded, a built-in's
     removal record dropped (it is the seed's to keep current again) and so is
-    the browser console's, then the shelf re-read there. Get Carts and `pkg
-    install` both step it."""
+    the browser console's, then the shelf re-read there, and a compiled
+    Python cart's code written into the code area (`code_area.install`): a
+    compiled cart's, or a current compiled copy's, which the cart's full
+    load finds (the shelf entry carries none), so its first open already
+    runs in place; a compiled (wasm) cart's module for this console goes
+    there too (`code_area.install_module`), and so does a Lua cart's signed
+    chunks (`lua_code.install`). Get Carts and `pkg install` both step it."""
     yield from consent_steps(inst, consented)
     folder = path.rsplit("/", 1)[-1]
     if _store.recorded(folder):
@@ -360,6 +388,19 @@ def landed(inst, path, consented):
         inst.op(lambda: _store.unremove(inst.root(), [folder]))
     yield
     inst.rescan(path)
+    cart = inst.find(folder)
+    if cart is not None and not _code.wants(cart) and _code.beside(cart):
+        yield
+        cart = inst.op(lambda p=cart["path"]: _store.load(p))
+    if cart is not None and _code.wants(cart):
+        yield
+        inst.op(lambda: _code.install(cart))
+    if cart is not None and cart.get("runtime") == "wasm":
+        yield
+        inst.op(lambda: _code.install_module(cart))
+    if cart is not None and cart.get("path") and _lua.area() is not None:
+        yield
+        inst.op(lambda: _lua.install(cart["path"]))
 
 
 def consent_steps(inst, consented):

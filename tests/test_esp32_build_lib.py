@@ -569,6 +569,18 @@ void gc_collect_start(void) {
     gc_collect_start_common();
 }
 
+static void *gc_alloc_tail(size_t n_bytes) {
+        if (collected) {
+            #if MICROPY_GC_SPLIT_HEAP_AUTO
+            if (!added && gc_try_add_heap(n_bytes)) {
+                added = true;
+                continue;
+            }
+            #endif
+            return NULL;
+        }
+}
+
 void gc_collect_end(void) {
     MP_STATE_THREAD(gc_lock_depth) &= ~GC_COLLECT_FLAG;
     GC_EXIT();
@@ -631,6 +643,10 @@ def test_the_gc_meters_patch_times_every_collect_and_registers_both_reads(
     assert "MP_ROM_QSTR(MP_QSTR_pauses), MP_ROM_PTR(&gc_pauses_obj)" in m
     assert "MP_ROM_QSTR(MP_QSTR_areas), MP_ROM_PTR(&gc_areas_obj)" in m
     assert m.index("gc_areas_obj, gc_areas)") < m.index("mp_module_gc_globals_table[]")
+    # the growth stall: the heap's ask timed where gc_alloc makes it
+    assert "if (!added && MOYBYTE_GC_GROW(gc_try_add_heap(n_bytes))) {" in c
+    assert c.index("#define MOYBYTE_GC_GROW(e)") < c.index("void *gc_alloc_tail(")
+    assert "MP_ROM_QSTR(MP_QSTR_grows), MP_ROM_PTR(&gc_grows_obj)" in m
 
 
 def test_the_gc_meters_patch_is_idempotent_and_independent_of_the_run_hints(
@@ -2211,6 +2227,32 @@ def test_a_deleted_module_regenerates_the_frozen_content(tmp_path):
         == (True, False)
 
 
+def test_makemanifest_writes_the_frozen_content_again_when_the_c_qstrs_move(tmp_path):
+    """A C qstr a frozen module already used (`moy_mem.room`) left an
+    incremental build's frozen_content.c declaring it beside the C build's:
+    tools/patch_frozen_qstrs.py makes the generated qstr header an input of
+    makemanifest's newer-than check, in every board's build and the browser
+    console's."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import patch_frozen_qstrs
+    pinned = ROOT / ".build" / "unix_micropython" / "micropython" / "tools" / "makemanifest.py"
+    if not pinned.exists():
+        pytest.skip("no pinned MicroPython checkout (make unix-micropython)")
+    text = patch_frozen_qstrs.patch_text(pinned.read_text(encoding="utf-8"))
+    compile(text, str(pinned), "exec")
+    at = text.index(patch_frozen_qstrs.MARKER)
+    assert "qstrdefs.generated.h" in text[at:at + 300]
+    assert text.index("ts_newest = max(ts_newest, get_timestamp(") \
+        < text.index("if ts_newest < get_timestamp(args.output, 0):")
+    mpy = tmp_path / "mpy" / "tools"
+    mpy.mkdir(parents=True)
+    (mpy / "makemanifest.py").write_text(pinned.read_text(encoding="utf-8"))
+    assert patch_frozen_qstrs.apply(str(tmp_path / "mpy")) == "patched"
+    assert patch_frozen_qstrs.apply(str(tmp_path / "mpy")) == "already"
+    for build in ("tools/esp32_build_lib.sh", "firmware/web_runner/build.sh"):
+        assert "tools/patch_frozen_qstrs.py" in (ROOT / build).read_text(encoding="utf-8"), build
+
+
 def test_a_board_config_change_regenerates_the_frozen_content(tmp_path):
     """frozen_content.c names the qstrs the C build provides: a module the
     board turns off (MICROPY_PY_FRAMEBUF) takes `fill` with it."""
@@ -2338,6 +2380,198 @@ def test_a_gc_grow_step_line_that_changed_shape_FAILS_and_writes_nothing(tmp_pat
     gc_c, r = _grow(tmp_path, text)
     assert r.returncode != 0 and "did not apply" in r.stderr
     assert gc_c.read_text(encoding="utf-8") == text
+
+
+# The stock lines tools/patch_gc_ledger.py anchors on: gc_try_add_heap's
+# query, its allocation and its refusal, the port's query and the port's
+# initial heap size.
+_GC_LEDGER_STOCK = {
+    "py/gc.c": (
+        "static bool gc_try_add_heap(size_t failed_alloc) {\n"
+        "    size_t needed = failed_alloc + MAX(2048, failed_alloc * 13 / 512);\n"
+        "\n"
+        "    size_t avail = gc_get_max_new_split();\n"
+        "\n"
+        "    DEBUG_printf(\"gc_try_add_heap failed_alloc \" UINT_FMT \", \"\n"
+        "        \"needed \" UINT_FMT \", avail \" UINT_FMT \" bytes \\n\",\n"
+        "        failed_alloc,\n"
+        "        needed,\n"
+        "        avail);\n"
+        "\n"
+        "    if (avail < needed) {\n"
+        "        // Can't fit this allocation, or system heap has nearly run out anyway\n"
+        "        return false;\n"
+        "    }\n"
+        "    size_t to_alloc = MIN(avail, MAX(total_heap, needed));\n"
+        "\n"
+        "    mp_state_mem_area_t *new_heap = MP_PLAT_ALLOC_HEAP(to_alloc);\n"
+        "\n"
+        "    if (new_heap == NULL) {\n"
+        "        // This should only fail:\n"
+        "        // - In a threaded environment if another thread has\n"
+        "        //   allocated while this function ran.\n"
+        "        // - If there is a bug in gc_get_max_new_split().\n"
+        "        return false;\n"
+        "    }\n"
+        "\n"
+        "    gc_add(new_heap, (void *)new_heap + to_alloc);\n"
+        "}\n"),
+    "ports/esp32/gccollect.c": (
+        "#if MICROPY_GC_SPLIT_HEAP_AUTO\n"
+        "\n"
+        "// The largest new region that is available to become Python heap is the largest\n"
+        "// free block in the ESP-IDF system heap.\n"
+        "size_t gc_get_max_new_split(void) {\n"
+        "    return heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT);\n"
+        "}\n"),
+    "ports/esp32/mpconfigport.h": (
+        "#ifndef MICROPY_GC_INITIAL_HEAP_SIZE\n"
+        "#define MICROPY_GC_INITIAL_HEAP_SIZE        (64 * 1024)\n"
+        "#endif\n"
+        "#endif\n"),
+}
+
+
+def _ledger(tmp_path, texts=_GC_LEDGER_STOCK):
+    for rel, text in texts.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    return subprocess.run([sys.executable, str(ROOT / "tools" / "patch_gc_ledger.py"),
+                           str(tmp_path)], capture_output=True, text=True)
+
+
+def test_the_gc_ledger_patch_hands_the_growth_and_the_areas_to_the_ledger(tmp_path):
+    r = _ledger(tmp_path)
+    assert r.returncode == 0, r.stderr
+    gc_c = (tmp_path / "py" / "gc.c").read_text(encoding="utf-8")
+    assert "gc_get_max_new_split()" not in gc_c and "avail" not in gc_c, \
+        "the growth asks the ledger, not the query"
+    grow = gc_c.index("moy_mem_heap_grow(needed, MAX(total_heap, needed),")
+    assert grow < gc_c.index("if (new_heap == NULL) {") < gc_c.index("gc_add(new_heap")
+    assert "MP_PLAT_ALLOC_HEAP" not in gc_c
+    port = (tmp_path / "ports/esp32/gccollect.c").read_text(encoding="utf-8")
+    assert "    return moy_mem_heap_room();\n" in port
+    # The shrink patch's anchor survives this one.
+    assert "// The largest new region that is available to become Python heap is the largest\n" in port
+    cfg = (tmp_path / "ports/esp32/mpconfigport.h").read_text(encoding="utf-8")
+    assert "#define MP_PLAT_ALLOC_HEAP(size) moy_mem_heap_area(size)" in cfg
+    assert "#define MP_PLAT_FREE_HEAP(ptr) ((void)moy_mem_give(ptr))" in cfg
+    again = _ledger(tmp_path, {rel: (tmp_path / rel).read_text(encoding="utf-8")
+                               for rel in _GC_LEDGER_STOCK})
+    assert again.returncode == 0 and (tmp_path / "py" / "gc.c").read_text(
+        encoding="utf-8") == gc_c
+
+
+def test_a_gc_ledger_line_that_changed_shape_FAILS_and_writes_nothing(tmp_path):
+    texts = dict(_GC_LEDGER_STOCK)
+    texts["py/gc.c"] = texts["py/gc.c"].replace("MIN(avail, MAX(total_heap, needed))",
+                                                "MIN(MAX(total_heap, needed), avail)")
+    r = _ledger(tmp_path, texts)
+    assert r.returncode != 0 and "did not apply" in r.stderr
+    for rel, text in texts.items():
+        assert (tmp_path / rel).read_text(encoding="utf-8") == text
+
+
+# The stock lines tools/patch_gc_shrink_tail.py anchors on: the area add, the
+# sweep's head, its freeing of an empty grown area, and the esp32 port's
+# split-heap block.
+_GC_SHRINK_STOCK = {
+    "py/gc.c": (
+        "static bool gc_try_add_heap(size_t failed_alloc) {\n"
+        "    gc_add(new_heap, (void *)new_heap + to_alloc);\n"
+        "}\n"
+        "// Free unmarked heads and their tails\n"
+        "static void gc_sweep_free_blocks(void) {\n"
+        "        if (last_used_block == 0 && prev_area != NULL) {\n"
+        "            NEXT_AREA(prev_area) = NEXT_AREA(area);\n"
+        "            MP_PLAT_FREE_HEAP(area);\n"
+        "            area = prev_area;\n"
+        "        }\n"
+        "        prev_area = area;\n"
+        "}\n"),
+    "ports/esp32/gccollect.c": (
+        "#if MICROPY_GC_SPLIT_HEAP_AUTO\n"
+        "\n"
+        "// The largest new region that is available to become Python heap is the largest\n"
+        "// free block in the ESP-IDF system heap.\n"),
+}
+
+
+def _shrink(tmp_path, texts=_GC_SHRINK_STOCK):
+    for rel, text in texts.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    return subprocess.run([sys.executable, str(ROOT / "tools" / "patch_gc_shrink_tail.py"),
+                           str(tmp_path)], capture_output=True, text=True)
+
+
+def test_the_gc_tail_shrink_cuts_a_grown_area_that_the_sweep_keeps(tmp_path):
+    r = _shrink(tmp_path)
+    assert r.returncode == 0, r.stderr
+    gc_c = (tmp_path / "py" / "gc.c").read_text(encoding="utf-8")
+    # The cut is a grown area's that the sweep keeps: the empty-area free
+    # stays first, the first area (prev_area NULL) is never cut.
+    free_at = gc_c.index("MP_PLAT_FREE_HEAP(area);")
+    cut_at = gc_c.index("else if (prev_area != NULL) {")
+    assert free_at < cut_at < gc_c.index("moybyte_gc_shrink_tail(area);")
+    assert gc_c.index("static void moybyte_gc_shrink_tail") < gc_c.index(
+        "static void gc_sweep_free_blocks")
+    # Without the board's define every hunk compiles to the stock sweep: the
+    # helper, the lent table and its three calls.
+    assert gc_c.count("defined(MOYBYTE_GC_SHRINK_MIN)") == 4
+    assert "#ifdef MOYBYTE_GC_SHRINK_MIN\n        else if" in gc_c
+    # The cut is the PSRAM ledger's, in place (tools/patch_gc_ledger.py).
+    port = (tmp_path / "ports/esp32/gccollect.c").read_text(encoding="utf-8")
+    assert "return moy_mem_resize(area, bytes) == area;" in port
+    again = _shrink(tmp_path, {rel: (tmp_path / rel).read_text(encoding="utf-8")
+                               for rel in _GC_SHRINK_STOCK})
+    assert again.returncode == 0 and (tmp_path / "py" / "gc.c").read_text(
+        encoding="utf-8") == gc_c
+
+
+def test_the_gc_tail_shrink_cuts_only_an_area_grown_while_the_reserve_is_lent(tmp_path):
+    """THE LENT AREAS: an area is noted as it is added, lent or not, and
+    forgotten as the sweep frees it; the cut returns at once for one not
+    noted; the port answers whether the reserve is lent now. A tree that
+    carries the first layer alone gains the second."""
+    assert _shrink(tmp_path).returncode == 0
+    gc_c = (tmp_path / "py" / "gc.c").read_text(encoding="utf-8")
+    table = gc_c.index("static bool moybyte_gc_lent_had")
+    assert table < gc_c.index("static bool gc_try_add_heap")
+    add = gc_c.index("gc_add(new_heap")
+    assert add < gc_c.index("moybyte_gc_lent_note(new_heap, moybyte_gc_lent());")
+    gate = gc_c.index("static void moybyte_gc_shrink_tail")
+    assert gc_c.index("if (!moybyte_gc_lent_had(area)) {", gate) < gc_c.index(
+        "size_t atb", gate)
+    assert gc_c.index("moybyte_gc_lent_note(area, false);") < gc_c.index(
+        "MP_PLAT_FREE_HEAP(area);")
+    port = (tmp_path / "ports/esp32/gccollect.c").read_text(encoding="utf-8")
+    assert "return moy_mem_heap_lent();" in port
+    # the first layer alone (a tree patched before the second): the second lands
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import patch_gc_shrink_tail as P
+    finally:
+        sys.path.pop(0)
+    first = {}
+    for rel, text in _GC_SHRINK_STOCK.items():
+        for f, _, old, new in P.patch_key.keyed(P.MARKER, P.HUNKS)[1]:
+            if f == rel:
+                text = text.replace(old, new)
+        first[rel] = text
+    assert P.LENT_MARKER not in first["py/gc.c"]
+    assert _shrink(tmp_path / "old", first).returncode == 0
+    assert (tmp_path / "old" / "py" / "gc.c").read_text(encoding="utf-8") == gc_c
+
+
+def test_a_gc_tail_shrink_line_that_changed_shape_FAILS_and_writes_nothing(tmp_path):
+    texts = dict(_GC_SHRINK_STOCK)
+    texts["ports/esp32/gccollect.c"] = texts["ports/esp32/gccollect.c"].replace(
+        "largest\n", "biggest\n", 1)
+    r = _shrink(tmp_path, texts)
+    assert r.returncode != 0 and "did not apply" in r.stderr
+    for rel, text in texts.items():
+        assert (tmp_path / rel).read_text(encoding="utf-8") == text
 
 
 # The stock lines tools/patch_gc_ptr_bounds.py anchors on, in stock order: the
@@ -2624,3 +2858,123 @@ def test_every_board_that_takes_the_ui_engine_stages_its_pages_and_lua_layer():
             for kept in ("uitree_pages.py", "uitree_lua.py"):
                 assert kept in keep, "%s's board.toml does not keep %s" % (name, kept)
     assert len(taking) >= 5, taking
+
+
+# -- the P4 restart patch -------------------------------------------------------
+
+RESTART_C = "components/esp_system/port/soc/esp32p4/system_internal.c"
+
+
+def _stock_restart_file(idf):
+    """system_internal.c as far as the patch reads it: each hunk's stock lines
+    (its context and what it takes out) at about the line it names."""
+    text = (ROOT / "patches" / "p4_restart_idles_the_sdmmc_dma.patch").read_text(encoding="utf-8")
+    lines = []
+    for hunk in text.split("\n@@ ")[1:]:
+        head, *body = hunk.split("\n")
+        start = int(head.split()[0].lstrip("-").split(",")[0])
+        lines += ["// filler"] * (start - 1 - len(lines))
+        lines += [b[1:] for b in body if b[:1] in (" ", "-")]
+    f = idf / RESTART_C
+    f.parent.mkdir(parents=True)
+    f.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return f
+
+
+def test_the_p4_restart_patch_idles_the_sdmmc_before_any_reset_and_is_idempotent(tmp_path):
+    """ESP-IDF's P4 restart resets the SDMMC host mid-transfer; a write burst
+    cut there deadlocks the AXI interconnect through every CPU reset after
+    (moybyte_patch_p4_restart_system says why). The idle must come before the
+    first module reset, and a warm tree is left as it is."""
+    f = _stock_restart_file(tmp_path)
+    r = sh("moybyte_patch_p4_restart_system", IDF_DIR=str(tmp_path), REPO_ROOT=str(ROOT))
+    assert r.returncode == 0, r.stderr
+    src = f.read_text(encoding="utf-8")
+    assert '#include "hal/sdmmc_ll.h"' in src
+    idle = src.index("sdmmc_ll_stop_dma(&SDMMC)")
+    assert idle < src.index("// Set Peripheral clk rst")
+    assert src.index("HP_SYSTEM_CPU_ICM_H2X_BRIDGE_BUSY") < src.index("// Set Peripheral clk rst")
+    r = sh("moybyte_patch_p4_restart_system", IDF_DIR=str(tmp_path), REPO_ROOT=str(ROOT))
+    assert r.returncode == 0 and r.stdout.strip() == ""
+    assert f.read_text(encoding="utf-8") == src
+
+
+def test_the_p4_boot_check_resets_the_chip_once_for_an_axi_deadlock():
+    """The floor under the restart patch (native/moy_sd, THE AXI DEADLOCK): a
+    boot that finds the interconnect's deadlock bit resets the chip through
+    the LP watchdog's RTC stage, and a boot that reset began does not again."""
+    src = (ROOT / "native" / "moy_sd" / "moy_sd.c").read_text(encoding="utf-8")
+    body = src[src.index("static void sd_axi_deadlock_check"):]
+    body = body[:body.index("\n}\n")]
+    assert "MOY_ICM_INT_RAW" in body and "MOY_ICM_DLOCK_BIT" in body
+    assert body.index("RESET_REASON_SYS_RWDT") < body.index("LP_WDT_CONFIG0_REG")
+    assert "MOY_RWDT_STG_RESET_RTC << LP_WDT_WDT_STG0_S" in body
+    assert "__attribute__((constructor))" in src[src.index("THE AXI DEADLOCK"):src.index(
+        "static void sd_axi_deadlock_check")]
+
+
+# A patcher keyed on its marker alone skips a tree patched by its older text,
+# and the image compiles the old patch silently: the keyed patchers' marker
+# carries a digest of their hunks (tools/patch_key.py).
+def _gc_big_stock():
+    """The stock lines tools/patch_gc_big.py anchors on, from its hunks."""
+    P = _tool("patch_gc_big")
+    texts = {}
+    for f, _n, old, _new in P.HUNKS:
+        texts[f] = texts.get(f, "") + "/* stock */\n" + old
+    return texts
+
+
+_KEYED = (
+    ("patch_gc_ledger", lambda: _GC_LEDGER_STOCK, ("MARKER",)),
+    ("patch_gc_big", _gc_big_stock, ("MARKER",)),
+    ("patch_gc_shrink_tail", lambda: _GC_SHRINK_STOCK, ("MARKER", "LENT_MARKER")),
+)
+
+
+def _tool(name):
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import importlib
+        return importlib.import_module(name)
+    finally:
+        sys.path.pop(0)
+
+
+@pytest.mark.parametrize("name, stock, markers", _KEYED, ids=[k[0] for k in _KEYED])
+def test_a_patch_body_that_changes_under_the_same_marker_is_refused_on_a_patched_tree(
+        tmp_path, name, stock, markers):
+    """Each hunk's body changed with its marker kept: the tree its old text
+    patched is refused with the reset named, never taken for this version."""
+    P = _tool(name)
+    for rel, text in stock().items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    assert P.apply(str(tmp_path)) == "patched"
+    assert P.apply(str(tmp_path)) == "already"
+    patched = {rel: (tmp_path / rel).read_text(encoding="utf-8") for rel in stock()}
+    for attr in ("HUNKS", "LENT_HUNKS"):
+        hunks = getattr(P, attr, None)
+        if hunks is None:
+            continue
+        for i, (f, n, old, new) in enumerate(hunks):
+            changed = list(hunks)
+            changed[i] = (f, n, old, new + "/* changed */\n")
+            with pytest.MonkeyPatch.context() as mp:
+                mp.setattr(P, attr, changed)
+                with pytest.raises(SystemExit) as err:
+                    P.apply(str(tmp_path))
+            assert "another version of this patch" in str(err.value)
+            assert "checkout -- ." in str(err.value)
+            for rel, text in patched.items():
+                assert (tmp_path / rel).read_text(encoding="utf-8") == text
+
+
+def test_the_gc_ledger_patch_names_the_split_reserve_a_tree_carries(tmp_path):
+    texts = dict(_GC_LEDGER_STOCK)
+    texts["ports/esp32/gccollect.c"] = texts["ports/esp32/gccollect.c"].replace(
+        "    return heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT);\n",
+        "    if (pool <= MOYBYTE_GC_SPLIT_RESERVE) return 0;\n")
+    r = _ledger(tmp_path, texts)
+    assert r.returncode != 0 and "moybyte_patch_gc_split_reserve" in r.stderr
+    assert "checkout -- ." in r.stderr

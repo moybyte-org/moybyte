@@ -1217,6 +1217,15 @@ def input_kind(name=None):
     return INPUTS[_C.input()]
 
 
+def menu_twin(on=None):
+    """Whether a focused row or card draws the menu button, the twin of a
+    pad's menu chord (the CoreS3's Select+A: its board defines
+    MOY_UI_MENU_TWIN); `on` sets it first, as the host's CoreS3 does."""
+    if on is not None:
+        _C.menu_twin(bool(on))
+    return _C.menu_twin()
+
+
 def game_key(button, kind=None):
     """The key input `kind` (the input in use where None) presses a game's
     `button` with ("a", "b", "left", "right", "up" or "down"), as the hints
@@ -1429,6 +1438,7 @@ def dims(reset=False):
 # lands twice on the same pixel.
 
 UNDER_FULL, UNDER_SMALL, UNDER_NONE = 0, 1, 2
+UNDER_WASH = 4      # or'd into a mode: the window's body is washed (FRAME_WASH)
 CAST_WINDOW, CAST_CARD, CAST_KEY = 0, 1, 2
 _DEPTH = [(0,) * 15]
 
@@ -1456,7 +1466,9 @@ def frame_geom(w, h, title_h, active=True, mode=UNDER_FULL):
 
 def frame_under(cv, th, rect, title_h, active, mode=UNDER_FULL):
     """What window `rect` leaves to the pixels under it: its shadow at `mode`'s
-    size and its outline's partly covered pixels, blended over them."""
+    size and its outline's partly covered pixels, blended over them (with
+    UNDER_WASH or'd in, in its washed body's colour: a window `frame` draws
+    with FRAME_WASH)."""
     _C.frame_under(cv, _LOOK if th is _TH else _look(th), rect, title_h, active, mode)
 
 
@@ -2069,11 +2081,6 @@ def app_cancel(ctx, take=True):
     return _C.api_cancel(ctx, take)
 
 
-def run_cancel(take=True):
-    """`app_cancel` over the running cart's own context."""
-    return _C.api_run_cancel(take)
-
-
 def app_typing(ctx):
     """Whether the frame `ctx` drew last has a field whose edit is open: its surface
     takes typed bytes, the keyboard in text mode (runtime/shell/input_policy.py)."""
@@ -2343,6 +2350,6 @@ from ui_scroll import drag_steps, PaintRing, ScrollRegion, DragTap
 from ui_cover import initial_block, initial_cover, initial_parts
 from ui_host import (AppHost, wash_page, NO_WASH, HOLD_PUT, HOLD_LAST, HOLD_DRAW,
                      HOLD_LEFT, Hold, text_at, text_aim, text_reveal, text_cover,
-                     held_layer, release_held)
+                     held_layer)
 
 _load_metrics()

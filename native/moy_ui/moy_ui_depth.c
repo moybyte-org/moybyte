@@ -224,10 +224,11 @@ static void moy_ui_depth_use_w(const char *name, size_t n, int light) {
         name = moy_theme_seed_names[0];
         n = strlen(name);
     }
-    moy_theme_look_t *look = moy_kalloc(sizeof(moy_theme_look_t), MOY_KMEM_LIBC);
+    moy_theme_look_t *look = moy_kalloc(sizeof(moy_theme_look_t),
+                                        MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
     if (look != NULL) {
         depth_of(d, look, name, n, light);
-        free(look);
+        moy_kfree(look);
     }
 }
 
@@ -519,8 +520,17 @@ static void frame_body(const dd_t *d, moy_ui_box_t w, int th, int active, int ma
         line = 0;
     }
     if (line == 0 || mask != MOY_SHAPE_FRINGE) {
-        moy_shape_paint_t body = solid(is_set(dp->body) ? val(d, dp->body)
-                                                        : tok(d, MOY_UI_T_SURFACE));
+        uint16_t bc = is_set(dp->body) ? val(d, dp->body) : tok(d, MOY_UI_T_SURFACE);
+        if (wash) {
+            // the scrim over the body as over the content, in the body's own
+            // colour: the inner mask repeats to the same pixels, and the
+            // fringe stays the desk's (moy_shape.h, MASKS), where a tint over
+            // the foot's corners blended again at every repaint of the frame
+            uint16_t sc = is_set(s_scrim_c) ? val(d, s_scrim_c) : moy_shape_wire(0);
+            bc = moy_shape_wire(moy_shape_over(moy_shape_wire(sc), moy_shape_wire(bc),
+                                               s_scrim_a));
+        }
+        moy_shape_paint_t body = solid(bc);
         moy_shape_paint_t head;
         if (!header_paint(d, active, &head)) {
             head = body;
@@ -540,15 +550,6 @@ static void frame_body(const dd_t *d, moy_ui_box_t w, int th, int active, int ma
                                     w.h - 2 - th - foot, 0};
         rrect(d, w.x, w.y + th + 1, w.w, w.h - th - 1, r, cn & (MOY_SHAPE_BL | MOY_SHAPE_BR), st,
               mask, &body, 0, 0, -1, &content);
-        if (wash) {
-            // the scrim over the body as over the content: its rect run on
-            // above the body's rows by the radius, cut back to them, so only
-            // its foot's corners round, as the body's do
-            dd_t k = rows_of(d, w.y + th + 1, w.y + w.h);
-            int wr = (cn & (MOY_SHAPE_BL | MOY_SHAPE_BR)) ? r : 0;
-            uint16_t sc = is_set(s_scrim_c) ? val(d, s_scrim_c) : moy_shape_wire(0);
-            tint(&k, w.x, w.y + th + 1 - wr, w.w, w.h - th - 1 + wr, wr, sc, s_scrim_a, &content);
-        }
     }
     if (line > 0) {
         rrect(d, w.x, w.y, w.w, w.h, r, cn, st, mask, NULL, line, hi, dp->edges == 1 ? lo : -1,
@@ -573,6 +574,8 @@ void moy_ui_depth_frame(const moy_ui_sink_t *s, moy_ui_box_t w, int th, int acti
 // before the fringe whether or not a shadow drew.
 static void under(const dd_t *d, moy_ui_box_t w, int th, int active, int mode,
                   const uint16_t *src, const int *outer, const int *inner) {
+    int wash = (mode & MOY_UI_UNDER_WASH) != 0;
+    mode &= ~MOY_UI_UNDER_WASH;
     int g[MOY_UI_GEOM];
     moy_ui_frame_geom(w.w, w.h, th, active, mode, g);
     moy_shape_shadow_t sh;
@@ -584,7 +587,7 @@ static void under(const dd_t *d, moy_ui_box_t w, int th, int active, int mode,
         moy_shape_shadow_fill(src, outer, inner);
     }
     moy_shape_shadow_fill_end(&d->t);
-    frame_body(d, w, th, active, MOY_SHAPE_FRINGE, 0, 0);
+    frame_body(d, w, th, active, MOY_SHAPE_FRINGE, 0, wash);
 }
 
 int moy_ui_frame_under(const moy_ui_sink_t *s, moy_ui_box_t w, int th, int active, int mode) {
@@ -643,7 +646,7 @@ int moy_ui_frame_under_onto(const moy_ui_sink_t *s, moy_ui_box_t w, int th, int 
     int line = ring_of(oactive);
     // the clip narrowed to what the caster's shadow and fringe reach
     int p[MOY_UI_GEOM];
-    moy_ui_frame_geom(w.w, w.h, th, active, mode, p);
+    moy_ui_frame_geom(w.w, w.h, th, active, mode & ~MOY_UI_UNDER_WASH, p);
     int ex = w.x - p[2] - d.t.cam_x, ey = w.y - p[3] - d.t.cam_y;
     int ex1 = ex + w.w + p[2] + p[4], ey1 = ey + w.h + p[3] + p[5];
     d.t.cx0 = d.t.cx0 > ex ? d.t.cx0 : ex;

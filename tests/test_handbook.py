@@ -45,6 +45,87 @@ def test_every_verb_of_the_api_doc_has_a_page_and_the_parts_their_pages():
         "Draw a hero", "Build a room", "Make it move", "Add a sound", "Play, save and name it"]
     assert [BOOK.title(p) for p in BOOK.pages("tricks")] == [
         "Boxes that touch", "Damage and safe time", "Sparks", "Juice", "Music and sounds"]
+    assert [BOOK.title(p) for p in BOOK.pages("start")] == [
+        "Welcome", "Find your way", "The desk", "The home", "Play a game", "The apps",
+        "Paint and My Art", "Music", "Editor Junior", "The Editor", "Blocks", "Get Carts",
+        "Settings", "Wi-Fi", "Updates", "Keys on each console", "Shortcuts"]
+
+
+def test_every_page_is_on_a_tab_of_the_rail_and_it_opens_on_start_here():
+    """A page whose kind is no part of the rail could never be picked."""
+    import handbook_app as H
+    on_rail = [p for part in H.PARTS for p in BOOK.pages(part)]
+    assert sorted(on_rail) == sorted(BOOK.ids) and len(on_rail) == len(BOOK.ids)
+    assert H.PARTS[0] == "start" and H.s.part in H.PARTS
+    for part in H.PARTS:
+        assert BOOK.pages(part), part
+
+
+# The names a page marks as the console's (`*Name*`, handbook_source.names):
+# each is text the console shows -- a string in runtime/ (a block's label
+# with its slots filled in, a menu row without its key), a page of this
+# book, or a key of the console's key table.
+def _seed_titles(kind=None):
+    """The titles of the carts a console is seeded with (no fixture, no
+    `"seed": false`), of one `kind` or all."""
+    import json
+    out = []
+    for f in sorted((ROOT / "system_carts").glob("*.moy/manifest.json")):
+        m = json.loads(f.read_text())
+        mb = m.get("moybyte", {})
+        if not mb.get("fixture") and mb.get("seed", True) is not False and kind in (None, mb.get("type")):
+            out.append(m["title"])
+    return out
+
+
+def _console_words():
+    import ast
+    lits, pats = set(), []
+    for f in (ROOT / "runtime").rglob("*.py"):
+        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and len(node.value) < 80:
+                v = node.value.split("\t")[0].strip().lower()     # "Open...\tO": its key after a tab
+                lits.add(v)
+                parts = re.split(r"\{[^}]*\}", v)
+                if len(parts) > 1 and parts[0].strip() and len("".join(parts).strip()) > 3:
+                    lits.add(parts[0].strip())          # "play sound {n}" is "play sound"
+                    pats.append(re.compile(".+".join(re.escape(x) for x in parts)))
+    lits.update(BOOK.title(p).lower() for p in BOOK.ids)    # the book's own pages
+    lits.update(t.lower() for t in _seed_titles())          # the carts every console has
+    import shortcuts
+    for _verb, keys in shortcuts.ROWS:
+        for k in keys.values():
+            lits.update(w.strip().lower() for w in re.split(r"[,;:()]| and | with | in |\+", k))
+    return lits, pats
+
+
+@pytest.mark.parametrize("fname", ("start.md", "first_game.md", "tricks.md"))
+def test_every_name_a_page_gives_is_one_the_console_shows(fname):
+    text = (ROOT / "docs" / "handbook" / fname).read_text(encoding="utf-8")
+    lits, pats = _console_words()
+    shown = handbook_source.names(text)
+    if fname == "start.md":
+        assert len(shown) > 50
+    missing = [n for n in shown if n.lower() not in lits
+               and not any(p.fullmatch(n.lower()) for p in pats)]
+    assert missing == []
+    assert "*" not in "".join(st["p"] for p in BOOK.pages("start") for st in BOOK.body(p)["s"])
+
+
+def test_the_apps_page_names_every_app_the_console_carries():
+    """A new app with no line on The apps page fails here."""
+    import app_decls
+    words = " ".join(st["p"] for st in BOOK.body("apps")["s"])
+    titles = [a["title"] for a in app_decls.APPS] + _seed_titles("app")
+    assert [t for t in titles if t not in words] == []
+
+
+def test_the_desks_icons_and_the_homes_tabs_are_the_pages_words():
+    import home_grid
+    words = " ".join(st["p"] for p in ("home", "desk") for st in BOOK.body(p)["s"])
+    for _k, label in home_grid.HOME_TABS:
+        assert label in words
+    assert "Play" in words and "Projects" in words
 
 
 def test_a_verb_page_leads_with_its_example_and_says_what_the_doc_says():
@@ -208,7 +289,12 @@ def test_a_page_taken_and_stepped_draws_as_a_whole_repaint(tmp_path, bufs, gen):
     p = Pair(tmp_path, "handbook", bufs)
     for ws in (p.a, p.b):
         ws.app("handbook").engine._gen_on = gen
-    p.keys("down", 1)
+    p.both("type_char", 0x65)                          # E steps to the First game tab
+    p.frame()
+    for _ in range(3):
+        p.frame()
+    assert H.s.part == "first"
+    p.keys("down", 1)                                  # E left focus on its rows: the second
     p.keys("a", 1)
     for _ in range(3):
         p.frame()
@@ -236,6 +322,8 @@ def test_on_the_desk_it_docks_beside_the_panes_and_follows_the_caret(tmp_path):
     assert win.w == editor_desk.BOOK_W * u
     assert d._area()[2] == area[2] - editor_desk.BOOK_W * u - editor_desk.P.GUTTER * u
     assert ws.wm.input_kind() == "menu"                # the keys stay with the code
+    book = ws.app("handbook").engine
+    assert book.band is False and book.band_rect() is None, "docked, it shows no hints band"
     _caret_on(ws, "print")
     for _ in range(2):
         drv.frame(DT)
@@ -244,6 +332,7 @@ def test_on_the_desk_it_docks_beside_the_panes_and_follows_the_caret(tmp_path):
     for _ in range(2):
         drv.frame(DT)
     assert d.book is None and "handbook" not in ws.wm.windows and d._area() == area
+    assert book.band is True                           # its own window keeps one
 
 
 # -- copying from a step's code --------------------------------------------------------
@@ -276,6 +365,50 @@ def _code_xy(ws, app, line, col):
 
 def _clip(ws):
     return ws.app_context("probe", ("clipboard",)).clipboard.text()
+
+
+def _marked(ws):
+    """The lines of the Handbook's rail a row's fill covers, a colour other
+    than the rail's ground in one run across most of the rail: the row it
+    marks (a separator is one line, a focus bar a few pixels wide): the lines
+    of a dozen or more in a row."""
+    cv = ws.glass_canvas
+    cx, cy, _cw, ch = ws.wm.windows["handbook"].content_rect()
+    ground = cv._buf[2 * ((cy + ch - 4) * cv.w + cx + 100):][:2]
+    lines = []
+    for y in range(40, ch - 8):
+        row = bytes(cv._buf[2 * ((cy + y) * cv.w + cx):2 * ((cy + y) * cv.w + cx + 190)])
+        run, best, last = 0, 0, None
+        for i in range(0, len(row), 2):
+            px = row[i:i + 2]
+            run = run + 1 if px == last else 1
+            last = px
+            if px != ground:
+                best = max(best, run)
+        if best >= 120:
+            lines.append(y)
+    block, out = [], []
+    for y in lines + [None]:
+        if block and (y is None or y != block[-1] + 1):
+            if len(block) >= 12:
+                out += block
+            block = []
+        if y is not None:
+            block.append(y)
+    return out
+
+
+def test_the_rail_marks_the_page_on_show(tmp_path):
+    """The page the console shows (a deep link, the docked pane following
+    the caret) is the one its rail marks, wherever the keys' focus is."""
+    ws, drv, app = _book(tmp_path, "v.circ")
+    circ = _marked(ws)
+    app.show("v.cls", deep=False)
+    for _ in range(3):
+        drv.frame(DT)
+    cls = _marked(ws)
+    assert circ and cls, "the rail marks no row"
+    assert max(cls) < min(circ), "cls sits above circ in the rail: its mark did not move up"
 
 
 def test_copy_puts_a_steps_code_on_the_clipboard_whole(tmp_path):

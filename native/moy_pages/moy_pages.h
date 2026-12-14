@@ -60,6 +60,12 @@ typedef struct {
     // dropped after; and unmapped, its lines dropped before.
     void (*map)(uintptr_t va, const uint32_t *phys, uint32_t n);
     void (*unmap)(uintptr_t va, uint32_t n);
+    // A run cut to `bytes` (whole cache lines) and the tail where it stands,
+    // the rest the heap's again. NULL where the heap would move it: no block
+    // is cut.
+    void (*run_trim)(void *run, size_t bytes);
+    // The window's lines over `bytes` from `va` dropped, unwritten.
+    void (*forget)(uintptr_t va, size_t bytes);
     // A block's record: small, made and freed with the block.
     void *(*meta_alloc)(size_t bytes);
     void (*meta_free)(void *p);
@@ -98,6 +104,13 @@ void *moy_pages_alloc(size_t n);
 // whose bytes end inside a page (its last page is shared with the heap),
 // window pages after it that are taken, or a heap without the pages.
 bool moy_pages_grow(void *p, size_t n);
+// Cuts the block that starts at `p` to `n` bytes where it stands: its
+// pages past them unmapped, the window's lines past them dropped unwritten,
+// its runs past them given back and the run they end in trimmed. True where
+// the block now holds `n` bytes; false, and the block as it was, for any
+// other pointer, an `n` past its bytes, or a heap that trims no run.
+// A cut block whose bytes end inside a page grows no more.
+bool moy_pages_cut(void *p, size_t n);
 // Frees `p` and returns true if it is a block of pages; false (and nothing
 // done) for any other pointer.
 bool moy_pages_free(void *p);

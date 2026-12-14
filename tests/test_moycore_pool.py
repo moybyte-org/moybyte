@@ -102,7 +102,7 @@ aq = array("i", bytearray(4 * (1 + 4 * 32)))
 
 def begin():
     moycore.run_begin(fb, W, H, None, None, None, 0, 0, snap, aq,
-                      None, None, None, True, None)
+                      None, None, None, True, None, None)
 
 
 def run(tag, src, frames):
@@ -281,7 +281,7 @@ moycore.close()
 BIG_TABLE = r"""
 function _update(dt)
   local t = {}
-  for i = 1, 20000 do t[i] = i end
+  for i = 1, 1500 do t[i] = i end
   KEEP = #t
 end
 function _draw() end
@@ -298,6 +298,15 @@ print("SRAMWIDEARM", moycore.sram_sim(8 * 1024 * 1024))
 begin()
 run("FIT", BIG_TABLE, 2)
 print("SRAMFIT", moycore.sram_report())
+moycore.close()
+print("SRAMCAPNEXT", moycore.sram_cap_next(0))
+begin()
+run("APP", BIG_TABLE, 2)
+print("SRAMAPP", moycore.sram_report())
+moycore.close()
+begin()
+run("AGAIN", BIG_TABLE, 2)
+print("SRAMAGAIN", moycore.sram_report())
 moycore.close()
 print("SRAMDISARM", moycore.sram_sim(0))
 print("SRAMOFFAGAIN", moycore.sram_report())
@@ -626,6 +635,16 @@ def test_a_run_reports_the_internal_sram_headroom_it_actually_had():
     assert fit == (8 * 1024 * 1024, False, floor), \
         "a run with room to spare inherited the previous run's fallback, or " \
         "lost its low-water mark: %r" % (fit,)
+
+    # THE BOUND: the run the glue gives none (an app's) takes every block
+    # from PSRAM with the room to spare, and the run after it is held to the
+    # default again, which the table fits.
+    assert _stats(out, "SRAMCAPNEXT") == 0
+    assert _stats(out, "SRAMAPP") == (8 * 1024 * 1024, True, floor), \
+        "an app's run with no bound took internal SRAM: %r" % (
+            _stats(out, "SRAMAPP"),)
+    assert _stats(out, "SRAMAGAIN") == fit, \
+        "the next run inherited the app's bound: %r" % (_stats(out, "SRAMAGAIN"),)
 
     assert _stats(out, "SRAMOFFAGAIN") is None, \
         "the report stayed on with no region to choose between: %r" % (

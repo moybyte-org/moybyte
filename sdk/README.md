@@ -159,8 +159,13 @@ under `__wasm__` it declares the rows a WASI program imports (`moy_send`,
 `tools/wasm_cart.py`, which puts `include/` on its include path).
 
 The chips: `esp32s3` (Xtensa, `-mlongcalls`), `esp32p4` (RISC-V,
-`rv32imafc`, `ilp32f`), and `host`, the simulator's, which links the host's C
-library dynamically behind the SDK's own.
+`rv32imafc`, `ilp32f`), `esp32c3` (RISC-V, `rv32imc`, `ilp32`), and `host`,
+the simulator's, which links the host's C library dynamically behind the
+SDK's own. Both RISC-V chips build a module to run in place from flash:
+`-ffixed-s11`, its link's relocations kept for `tools/elf_xip.py`, which
+rewrites its references to data and adds its `.moy.xip`
+(`native/moy_elf/moy_xip.h`); a P4 module the rewrite refuses is left one
+the board relocates, a C3 one fails its build.
 
 ## A compiled cart
 

@@ -120,7 +120,7 @@ def console_page():
 # registered Python `print` would never reach the cart -- lua_ext.LIBMOY_VERBS
 # denies it by name, correctly. The console's two verbs therefore register
 # under reserved names and this prelude binds them over the top, in the same
-# window PRELUDE_HANDLES uses: after registration, before the cart loads. Both
+# window `lua_ext.prelude_handles()` uses: after registration, before the cart loads. Both
 # Lua glue (device/moycore_glue.py, the host's too) execs whatever
 # `_moy_prelude` the namespace carries.
 LUA_PRELUDE = """

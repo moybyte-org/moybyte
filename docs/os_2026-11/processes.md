@@ -44,7 +44,12 @@ Project, audio session, owner tag, game canvas and the binding over it, its
 view and its clock -- and none of it lives on the Workstation (owner,
 2026-11-08, #246 decision 6). The FRONT run is the one `ws.run` names, in
 the WM's `desktop` window, and every other running game is a Proc holding
-its own Run, in a window keyed `run:<n>`. Stepping a Proc points `ws.run`
+its own Run, in a window keyed `run:<n>`. An app cart (`"type": "app"`)
+joins the set as a game does (#81, 2026-12-08: the shipped apps are
+becoming carts, and a frozen app's Layer kept its window and its state
+beside every other), so Notes and Calc stand side by side on the desk; an
+app cart launched again while its run is the front comes forward as it was
+(`wm.bring_forward`), where a game's own cart runs again. Stepping a Proc points `ws.run`
 at its Run for that step, so the Player and the cart API act on that run
 alone (`tests/test_run_object.py` fails code that reaches a run's field on
 the Workstation). Focusing a Proc's window PROMOTES it: the two Runs trade
@@ -82,8 +87,13 @@ window is in one of three states:
 On a handheld (one app fullscreen, a back-stack) the running set keeps no
 windows, and every run but the front one is minimised, so the playing cart
 owns every draw. The pause card's Minimise (`Procs.minimise`) holds the
-front game in the running set and goes home (a launch while a run plays
-replaces it, as before); launching a running cart again, or the task
+front game in the running set and goes home, and the system menu's
+Minimise does the same for an app cart, whose console-key tap opens that
+menu (a launch while a run plays replaces it, as before). The home key,
+the system menu's Home and the bar's back end an app's run: only services
+and what the user minimised run on in the background (owner, 2026-12-09);
+leaving it from the task manager or the screens is a switch and keeps it.
+Launching a running cart again, or the task
 manager's Switch to, brings it back (`Procs.switch`), the run that played
 joining the set. Every run there
 draws on the one glass, so a handheld's runs share the system canvas
@@ -466,7 +476,9 @@ host and in the browser, within the frame's slack and the guaranteed slice
 measured less the collections inside it) is an overrun, and overruns go
 warning → strike → suspend (the first a warning, every later one a strike,
 `MOY_BG_STRIKES`, 3, suspend the process, whose wakes then stay unserved
-until it is resumed); the shell is never struck. The ladder is the one
+until it is resumed; each `MOY_SUPER_HEAL_US`, a minute, without an
+overrun takes one rung back, a strike before the warning, while the
+process is not suspended); the shell is never struck. The ladder is the one
 supervisor's (`native/moy_kernel/moy_super.h`, §1's service model), which a
 Lua service's callbacks are charged to alike. A callback that never
 returns gets a timer-driven `mp_sched_vm_abort` while the shell survives
@@ -660,7 +672,7 @@ service apart (below) (`runtime/system/scheduler.py`, AN APP'S OWN
 SERVICE; `docs/app_api_v1.md` §7 has the shape and the answers). A compiled
 program's `service_running` and `service_stop` are the kernel's first, on
 its own task: running answers the pid of a Lua, ELF or WASI service live
-under the app's id in its tier's table (`native/moy_app/moy_app.c`,
+under the app's id in its tier's table, 0 for one the rungs suspended (`native/moy_app/moy_app.c`,
 svc_row), and stop hangs that service up there (its TERM), VM or no VM, and
 names it to the scheduler, which ends it as a stop asked once a VM runs
 (`native/moy_kernel/moy_evq.h`, THE STOPS ASKED: its KILL past
@@ -713,8 +725,9 @@ Stop for a service, Details for a crashed or suspended row (its log,
 `Workstation.open_log`), and Home on a handheld. It opens from the system
 menu's Tasks and by holding the console's key (`start`, the T-Deck's Mic)
 for `START_HOLD_MS` (500 ms) on every board: the key acts when it comes
-up, so a tap is the system menu or the pause menu as before (a T-Deck text
-field's Cancel), and a hold never cancels the field. On a handheld it goes
+up, so a tap is the system menu or the pause menu as before, and a hold
+never touches the field; a key that comes during the hold makes it a chord,
+which opens nothing. A desk keyboard's Ctrl+Shift+Esc opens it too. On a handheld it goes
 on top, holding the front game while it shows, and its back returns to it;
 on the desk it is a window.
 
@@ -832,13 +845,17 @@ posts' too, comes from that queue's one counter.
   banner over a compiled cart costs its frame no Python and no allocation
   (`tests/test_frame_alloc.py`).
 - **Acting** is a tap or a click on the banner, or Open (and each action the
-  app named) on the task manager's Notifications tab. The posting process's
+  app named) on the task manager's Notifications tab; over a run the kernel
+  drives, a press on the banner gives the console the frame, whose next
+  frame opens it (`moy_chrome_note_at`, `Notices.note_pressed`). The posting process's
   run comes to the front as the task manager's Switch to brings it, a cart no
-  longer running opens again, and the process's `moy_action(id, key)` hook
+  longer running opens again (on a handheld the game in front minimised
+  first, as its pause card's Minimise does), and the process's `moy_action(id, key)` hook
   runs (a run's through `Player.window_event`, a service's through
-  `Scheduler.hook`, under the guard and the rungs). A service has no window,
-  so acting on its notification calls the hook alone until §2's `entries`
-  give a service cart an app. A request (`NOTES.request`) is acted on by
+  `Scheduler.hook`, under the guard and the rungs). A service cart has no
+  window, so acting on its notification calls the hook alone; an app's own
+  service's (§2's `entries`) opens the app too, and the app's window hears
+  the same `moy_action` once it is the front run. A request (`NOTES.request`) is acted on by
   running what was asked, as the user's own input, in place of the hook;
   a process's newer request replaces one nobody opened, and its summary
   is the request ("Wants to open todo.md in Notes").
@@ -924,11 +941,13 @@ start runs it again.
   nothing. A fresh find writes the row at once; a new value is written
   `SAVE_MS` (2 s) later with what else moved, and at the process's stop. A
   deleted game's badges stay in the row and stay listed under
-  its name. The row is a cart namespace's, so the system root carries it
-  between a board and its page with the portable Settings
-  (`moy_sync.SYSTEM_KEYS`). It crosses whole and the later writer wins:
-  badges found on a board and on its page between two syncs keep only the
-  later side's (a per-badge union was weighed on 2026-11-08 and left out).
+  its name. The row is in the process's own prefs file (an app's,
+  `native/moy_spine/moy_settings.h`'s THE APPS' PREFS), so the apps root
+  carries it between a board and its page (`moy_sync.APPS_ROOT`), where the
+  board merges the page's file key by key (`moy_settings.h`'s THE MERGE).
+  The badges are ONE key, so the later writer's row wins: badges found on a
+  board and on its page between two syncs keep only the later side's (a
+  per-badge union was weighed on 2026-11-08 and left out).
   There is no migration: a console's old
   `achievements.json` is never read again (CLAUDE.md: a format change goes through the one door, never a legacy reader).
 - **The `notify` role is the console's face of it.** In
@@ -962,8 +981,10 @@ size the board define `MOY_LOG_BYTES`) of records `(t_us, seq, process id,
 severity, text)`, the **syslog severities** (`emerg` … `debug`, RFC 5424;
 owner, 2026-11-03). A write takes a lock and allocates nothing; a full ring
 drops its oldest records, and a reader that falls behind restarts at the
-oldest. Process ids: 0 the kernel, 1 the shell, one per run until the
-process table (P1.6) takes over spawn and `current`. Writers: the kernel's
+oldest. Process ids: 0 the kernel, 1 the shell, one per run, spawned by
+the running set in C (`native/moy_play/moy_play.h`, THE RUNNING SET; #81,
+owner 2026-12-10), which also derives `current` at every transition: the
+served run's, else the front run's, else the shell's. Writers: the kernel's
 HITCH (warning), LOOP and PERF (debug) lines and the crash intake (crit);
 the shell's diag lines; each run's start, exit and crash (a Python
 traceback, or the Lua and wasm panel text, at crit); a console script's

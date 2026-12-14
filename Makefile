@@ -27,7 +27,7 @@ OTA_PORT ?= 8000
 # dir (the systemd host, tools/moybyte-ota.service) so the device pulls stable or beta.
 OTA_ROOT ?= $(HOME)/.moybyte-ota
 
-.PHONY: board-modules check-venv device-port firmware-build-guition-s3 firmware-build-guition-p4 firmware-flash-guition-p4 firmware-monitor-guition-p4 firmware-build-elecrow-p4 firmware-flash-elecrow-p4 firmware-monitor-elecrow-p4 firmware-build-zero firmware-build-c3-zero firmware-build-lilygo-micropython firmware-build-p4 firmware-build-tdeck-mainline firmware-flash-lilygo-micropython firmware-flash-lilygo-micropython-full firmware-flash-lilygo-micropython-full-erase firmware-flash-lilygo-micropython-no-reset firmware-flash-guition-s3 firmware-flash-p4 firmware-flash-tdeck-mainline firmware-flash-zero firmware-monitor-guition-s3 firmware-monitor-lilygo-micropython firmware-monitor-zero firmware-monitor-p4 firmware-monitor-tdeck-mainline firmware-run-lilygo-micropython ota-host ota-keygen ota-manifest ota-publish-stable ota-publish-unstable ota-serve ota-serve-install hooks preflight preflight-web publish-beta release setup readme-shots site site-firmware site-tiles sync-issues test vendor-jet vendor-jet-carts vendor-libmoy vendor-dash vendor-dropbear vendor-elf-loader vendor-mbedtls vendor-monocypher vendor-p8-import vendor-wamr vendor-advisories
+.PHONY: board-modules check-venv device-port firmware-build-guition-s3 firmware-build-guition-p4 firmware-flash-guition-p4 firmware-monitor-guition-p4 firmware-build-elecrow-p4 firmware-flash-elecrow-p4 firmware-monitor-elecrow-p4 firmware-build-zero firmware-build-c3-zero firmware-build-lilygo-micropython firmware-build-p4 firmware-build-tdeck-mainline firmware-flash-lilygo-micropython firmware-flash-lilygo-micropython-full firmware-flash-lilygo-micropython-full-erase firmware-flash-lilygo-micropython-no-reset firmware-flash-guition-s3 firmware-flash-p4 firmware-flash-tdeck-mainline firmware-flash-zero firmware-monitor-guition-s3 firmware-monitor-lilygo-micropython firmware-monitor-zero firmware-monitor-p4 firmware-monitor-tdeck-mainline firmware-run-lilygo-micropython ota-host ota-keygen lua-keygen ota-manifest ota-publish-stable ota-publish-unstable ota-serve ota-serve-install hooks preflight preflight-web publish-beta release setup readme-shots site site-firmware site-tiles sync-issues test vendor-jet vendor-jet-carts vendor-libmoy vendor-dash vendor-dropbear vendor-elf-loader vendor-mbedtls vendor-monocypher vendor-p8-import vendor-wamr vendor-advisories
 
 # A PLAIN venv on purpose. Two flags used to live here and both hid bugs on every
 # machine but the maintainer's:
@@ -80,7 +80,7 @@ check-venv:
 	@test -x $(PYTHON) || { echo "no venv at $(VENV)/ -- run: make setup"; exit 1; }
 
 VENV_TARGETS := test preflight preflight-web board-modules \
-                readme-shots site-tiles sync-issues release publish-beta ota-keygen \
+                readme-shots site-tiles sync-issues release publish-beta ota-keygen lua-keygen \
                 ota-manifest ota-serve ota-publish-unstable \
                 ota-publish-stable ota-host ota-serve-install firmware-flash-p4 \
                 firmware-monitor-p4 firmware-flash-guition-s3 firmware-monitor-guition-s3 \
@@ -248,7 +248,8 @@ UNIX_MP_R32 := $(UNIX_MP_SRC)/ports/unix/build-moybyte-board/micropython
 # grant is the boards' too: every call on the card's volume takes the store's
 # lock (native/moy_store/moy_vol.h, THE STORE'S LOCK), and it changes FATFS.
 UNIX_MP_CFLAGS := -DMICROPY_PY_DEFLATE_COMPRESS=1 -ffp-contract=off -DMICROPY_ENABLE_VM_ABORT=1 \
-	-DMICROPY_FATFS_REENTRANT=1 -DMICROPY_FATFS_SYNC_T=uintptr_t -DMICROPY_FATFS_ENABLE_LFN=2
+	-DMICROPY_FATFS_REENTRANT=1 -DMICROPY_FATFS_SYNC_T=uintptr_t -DMICROPY_FATFS_ENABLE_LFN=2 \
+	-DMOY_CODE_LUA_TEST_KEY=1 -DMP_PLAT_EXEC_ROM=moy_code_exec
 # Its floats are computed in SSE registers, at single precision as a board's
 # FPU and the browser's wasm compute them: 32-bit x86 otherwise computes them
 # on the x87 at extended precision, which rounds the same single arithmetic
@@ -279,21 +280,17 @@ UNIX_MP_NATIVE := native
 # (docs/history/kernel_cartpath_2026-10.md), moy_app sprint 5's app ABI
 # (docs/history/kernel_appabi_2026-10.md), moy_ui sprint 6's toolkit
 # (docs/history/kernel_toolkit_2026-10.md).
-UNIX_MP_MODULES ?= moy_gfx moy_lua moycore moy_audio moy_web moy_png moy_index moy_spine moy_store \
+UNIX_MP_MODULES ?= moy_gfx moy_lua moycore moy_audio moy_web moy_png moy_index moy_spine moy_store moy_elf \
     moy_glass moy_input moy_net moy_kernel moy_play moy_app moy_ui moy_uitree
 UNIX_MP_INDEX ?= c
 UNIX_MP_JOBS ?= $(shell nproc 2>/dev/null || echo 4)
 
-.PHONY: unix-micropython
-unix-micropython:
-	@mkdir -p $(UNIX_MP_DIR) $(UNIX_MP_USERMODS)
-# moy_web's generated file is build OUTPUT (gitignored): it names the digest of
-# the web runner's bundle, so on a tree that has never built one it has to
-# exist naming none or this build stops on a missing source file. REQUIRE=0 and quiet
-# on purpose: the generator is strict under CI, where this binary is built and
-# where no wasm bundle exists -- and "this image has no browser console" is not
-# news about a test binary that is not an image.
-	@MOYBYTE_REQUIRE_WEB_BUNDLE=0 $(PYTHON) tools/gen_web_blob.py --quiet >/dev/null
+# The host mpy-cross (tools/mpy_cart.py's MPY_CROSS, which compiles carts
+# for the code area and their tests): the tree at its tag, with the patches
+# that reach what the compiler writes. `tools/worktree.py new` builds it.
+.PHONY: host-mpy-cross
+host-mpy-cross:
+	@mkdir -p $(UNIX_MP_DIR)
 	@bash tools/mpy_tree.sh $(UNIX_MP_SRC) $(UNIX_MP_TAG)
 	@$(PYTHON) tools/patch_fatfs_lfn.py $(UNIX_MP_SRC)
 # A FAT file's close is final, as on every board (tools/patch_fatfs_close.py).
@@ -304,6 +301,25 @@ unix-micropython:
 # A native function raises where bytecode raises and names its line, as on
 # every board (tools/patch_native_lines.py).
 	@$(PYTHON) tools/patch_native_lines.py $(UNIX_MP_SRC)
+# The loader runs mapped native code where the port can (MP_PLAT_EXEC_ROM,
+# moy_code_exec: never on a host, which copies it), and the saver aligns it
+# (tools/patch_native_in_place.py).
+	@$(PYTHON) tools/patch_native_in_place.py $(UNIX_MP_SRC)
+# gc.big() counts the big byte buffers made on the gc heap, for
+# tests/test_big_alloc.py (tools/patch_gc_big.py).
+	@$(PYTHON) tools/patch_gc_big.py $(UNIX_MP_SRC)
+	@$(MAKE) --no-print-directory -C $(UNIX_MP_SRC)/mpy-cross -j$(UNIX_MP_JOBS)
+
+.PHONY: unix-micropython
+unix-micropython: host-mpy-cross
+	@mkdir -p $(UNIX_MP_DIR) $(UNIX_MP_USERMODS)
+# moy_web's generated file is build OUTPUT (gitignored): it names the digest of
+# the web runner's bundle, so on a tree that has never built one it has to
+# exist naming none or this build stops on a missing source file. REQUIRE=0 and quiet
+# on purpose: the generator is strict under CI, where this binary is built and
+# where no wasm bundle exists -- and "this image has no browser console" is not
+# news about a test binary that is not an image.
+	@MOYBYTE_REQUIRE_WEB_BUNDLE=0 $(PYTHON) tools/gen_web_blob.py --quiet >/dev/null
 # Separate from the clone on purpose (the web runner's build.sh learned the
 # same lesson): a checkout can exist WITHOUT its submodules if a previous run
 # died between the two, and a guarded init could never repair that. It is also
@@ -333,7 +349,6 @@ unix-micropython:
 	  f=$(UNIX_MP_SRC)/ports/unix/$$b/frozen_content.c; \
 	  if [ -f "$$f" ] && [ -n "$$(find -L $(UNIX_MP_USERMODS)/ -name '*.[ch]' \
 	      -newer "$$f" -print -quit 2>/dev/null)" ]; then rm -f "$$f"; fi; done
-	@$(MAKE) --no-print-directory -C $(UNIX_MP_SRC)/mpy-cross -j$(UNIX_MP_JOBS)
 	@$(MAKE) --no-print-directory -C $(UNIX_MP_SRC)/ports/unix \
 	    VARIANT=standard MICROPY_PY_SSL=0 MICROPY_PY_FFI=0 BUILD=build-moybyte \
 	    CFLAGS_EXTRA="$(UNIX_MP_CFLAGS)" \
@@ -555,6 +570,14 @@ ota-serve-install:
 ota-keygen:
 	$(PYTHON) -m pip install -q -e '.[release]'
 	$(PYTHON) tools/ota_sign.py keygen $(if $(OUT),--out $(OUT))
+
+# Generate the Lua signing key, ONCE (tools/lua_sign.py): the key a Lua cart's
+# signed chunks run from the code area under. It prints the public half to set
+# as tools/lua_sign.py's PUBLIC_KEY, which every image is built with. The private
+# key never belongs in the repo; keep it beside the OTA key.
+lua-keygen:
+	$(PYTHON) -m pip install -q -e '.[release]'
+	$(PYTHON) tools/lua_sign.py keygen $(if $(OUT),--out $(OUT))
 
 # Cut a release: merge gitlab's dev into gitlab's master, bump moy_ota.FIRMWARE_VERSION, tag,
 # build every board's image and publish them to `firmware-latest` (tools/release.py explains the

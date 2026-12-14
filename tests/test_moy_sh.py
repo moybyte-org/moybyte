@@ -59,9 +59,9 @@ def shell_sources():
 # The board's side, compiled without dash's shim: its host table and the
 # serial face, the screen face and its grid.
 BOARD_SOURCES = ("moy_sh_board.c", "moy_sh_screen.c", "moy_sh_store.c", "moy_term.c",
-                 "moy_sh_app.c", "moy_sh_edit.c", "moy_sh_top.c")
+                 "moy_sh_app.c", "moy_sh_edit.c", "moy_sh_top.c", "moy_sh_ssh.c")
 # What the text apps' harness (host/app_main.c) links of them: the apps alone.
-APP_SOURCES = ("moy_term.c", "moy_sh_app.c", "moy_sh_edit.c", "moy_sh_top.c")
+APP_SOURCES = ("moy_term.c", "moy_sh_app.c", "moy_sh_edit.c", "moy_sh_top.c", "moy_sh_ssh.c")
 # The Terminal's face and the recovery floor's screen over it draw through the
 # toolkit's engine, so they compile against native/moy_ui and the harnesses,
 # which have no toolkit, leave them out.
@@ -80,7 +80,10 @@ def _objects(cc, out):
     jobs.append((os.path.join(SH, "host", "sh_main.c"), CFLAGS + ["-I", SH, "-I", KERNEL]))
     # the network and the kernel's clock the shell's network commands reach
     jobs.append((os.path.join(SH, "host", "net_fake.c"), CFLAGS))
-    board = CFLAGS + ["-I", SH, "-I", KERNEL, "-I", STORE, "-I", SPINE]
+    # moy_ssh's header: the ssh app finds the client there, weak until a
+    # build links it (the SSH harness, tests/test_moy_ssh.py)
+    board = CFLAGS + ["-I", SH, "-I", KERNEL, "-I", STORE, "-I", SPINE,
+                      "-I", os.path.join(ROOT, "native", "moy_ssh")]
     for name in BOARD_SOURCES:
         jobs.append((os.path.join(SH, name), board))
     jobs.append((os.path.join(SH, "host", "board_main.c"), board))
@@ -540,8 +543,13 @@ SERIAL_NAMES = sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(S
 
 def _door(name):
     """board_main's door for a serial script: a `vm_` script's the stand-in
-    console, a `zero_` script's the Zero's, the others the VM stopped."""
-    return ["-vm"] if name.startswith("vm_") else ["-zero"] if name.startswith("zero_") else []
+    console, a `zero_` script's the Zero's, a `park_` script's a loop that
+    takes a parked run's job and never runs it (a floor's), the others the
+    VM stopped."""
+    for prefix, door in (("vm_", "-vm"), ("zero_", "-zero"), ("park_", "-park")):
+        if name.startswith(prefix):
+            return [door]
+    return []
 
 
 @pytest.mark.parametrize("name", SERIAL_NAMES)
@@ -601,10 +609,12 @@ def _face(harness, path, root, screen):
 # them in colour where the serial face (TERM=dumb) writes them plain;
 # an `app_` script's text app shows on the screen face's own screen, which
 # tests/test_terminal.py holds; a `%stop` line (a stopped run's) releases the
-# serial face's session, which a screen face's is not.
+# serial face's session, which a screen face's is not; a `park_` script's `^C`
+# is the serial word's, which a screen face takes as a key.
 def _replays(name):
     with open(os.path.join(SERIAL, name + ".sh"), encoding="utf-8") as f:
-        return not name.startswith("app_") and "%stop" not in f.read().split("\n")
+        return (not name.startswith(("app_", "park_"))
+                and "%stop" not in f.read().split("\n"))
 
 
 REPLAYS = ([os.path.join(SERIAL, n + ".sh") for n in SERIAL_NAMES if _replays(n)]

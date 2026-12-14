@@ -781,3 +781,30 @@ def test_the_first_ten_minutes_on_a_p4(tmp_path, capfd, hand):
         print("\nthe first ten minutes on a P4, by %s:\n%s" % (hand, j.table()))
     assert "Traceback" not in out.out + out.err, out.out + out.err
     assert {s[0]: (s[1], s[2]) for s in j.log} == TAPS[hand], j.table()
+
+
+@pytest.mark.parametrize("mode", ["drop", "refuse"])
+@pytest.mark.parametrize("hand", ["tdeck", "touch"])
+def test_the_first_ten_minutes_under_the_chaos_lever(tmp_path, capfd, hand, mode):
+    """The journeys with the ledger's chaos lever pulled
+    (native/moy_kernel/memory_budget.md 7): every unheld cache dropped at
+    each take, or every cache refused. The shell runs without its caches,
+    each tap as many as with them, and nothing raises."""
+    from runtime import moy_mem as mm
+    was = mm.stats()
+    mm.chaos(mm.CHAOS_DROP if mode == "drop" else mm.CHAOS_REFUSE)
+    try:
+        j = Journey(tmp_path, hand)
+        if hand == "tdeck":
+            _handheld(j)
+        else:
+            _first_ten_minutes(j)
+            j.end()
+    finally:
+        mm.chaos(mm.CHAOS_OFF)
+    out = capfd.readouterr()
+    assert "Traceback" not in out.out + out.err, out.out + out.err
+    assert {s[0]: (s[1], s[2]) for s in j.log} == TAPS[hand], j.table()
+    now = mm.stats()
+    pulled = now[10] - was[10] if mode == "drop" else now[9] - was[9]
+    assert pulled > 0, "the lever reached no cache"

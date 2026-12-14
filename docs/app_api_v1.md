@@ -233,14 +233,22 @@ compiled and WASI imports, the ELF table), a manifest field
 (`runtime/run/player_fit.py`'s `FORMAT_LEVEL`), or the UI tree's contract
 (`native/moy_uitree/contract.json`, §3: a kind, prop, word, verb, role,
 `takes=` value, retired name or error code, and whether each is built; its
-prose is left out). `tools/api_level.py` pins a
+prose is left out), or the game verbs Moybyte adds to moy-spec's (the cart
+verbs' names, a layer's methods, the verbs that also draw an Image and each
+`moybyte.*` extension a compiled cart imports, `tools/api_level.py`'s
+`game_table`). `tools/api_level.py` pins a
 fingerprint of those tables on the line below the level, and
 `tests/test_api_level.py` fails a table that changes while the level stands; the
 fix it names is to bump `API_LEVEL` and re-pin with `tools/api_level.py`.
 
-The level is 1, and until the API is frozen at the first public release
-(`API_FROZEN` beside it) the fingerprint is re-pinned freely without a bump;
-from then on every change bumps the level and the API is add-only.
+The API is frozen (`API_FROZEN` beside the level; owner, 2026-12-08): every
+change bumps the level, and the API is add-only. Level 1 is the API as it was
+before the image verbs; level 2 adds them: `spr` and `sspr` drawing an Image
+given as their first argument, on the screen and on a layer
+(`cart_verbs.IMAGE_DRAWS`), and `moybyte.images`' `image_sspr`; level 3 adds
+the OS row `moy_present_lut`, a native module's palette frame presented from
+its own memory. A console
+built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
 that has everything it uses; a cart that names none needs the lowest, 1. A
@@ -252,10 +260,12 @@ console at that level or above runs it and lists it. Below it:
 - Get Carts still lists it, as "Needs update", saying which level it needs
   and which this console has (`cart_index.newer_why`), and will not get it.
 
-An official cart (a seed cart its release publishes, `tools/web_pack.py`) needs
-the level of the build that published it, so a console a release ahead or
-behind lists its release's carts by level, whatever its build; only the browser
-console add-on is matched to the image's own page (#271).
+An official cart (a seed cart its release publishes, `tools/web_pack.py`) is
+published at the level it needs: the higher of the level its manifest names
+and the one its files show it uses (`tools/api_level.py`'s `cart_level`: a
+compiled cart's imports, a source cart's image draws), so a console of an
+earlier level still lists and gets every official cart that uses nothing newer.
+Only the browser console add-on is matched to the image's own page (#271).
 
 **The rule, from the first public release (owner, 2026-11-21):** the API is
 add-only. A level adds; it never removes or repurposes anything a lower level
@@ -321,7 +331,7 @@ handler)` is a handler no person sees, named by a node's `on=` or
 | `takes=` | what every site hands the handler: `"none"`, `"row"` (the model row the action came from), `"arg"` (a site's `arg=`), `"char"` (a typed character, with `chars=`), `"pointer"` (a canvas's event) |
 | `when=`, `off=` | a condition under which the action is available; `off="hide"` removes its nodes meanwhile, `off="grey"` dims them and takes them out of focus |
 | `row=` | the `row_of` whose row the handler gets wherever it is taken (a list's verbs in a band or a menu) |
-| `keys=` | key shortcuts: a letter, `"ctrl+d"`, or a role, `"role:search"` (§4) |
+| `keys=` | key shortcuts: a letter, `","` or `"."`, `"ctrl+d"`, or a role, `"role:search"` (§4) |
 | `hint=` | the hints band's words for it (`""` keeps it out of the band) |
 | `icon=` | the icon a button or tool shows for it |
 | `push=` | a page function the action opens, with no handler |
@@ -444,7 +454,7 @@ pane's right or bottom divider 8 desk units.
 | `page(title)` | a page: its title is the bar's | `status=` the hints band's lead words, `shown=` an action or hook run as it becomes the top page (the model, above) |
 | `group(caption)` | a captioned column of rows | `look="card"` on a card, `"rules"` a rule between rows; `gap=`; `close=` |
 | `row(key)` | children side by side | `wrap=`, `gap=`, `pad=`, `mid=`, `close=` what Back does while it shows |
-| `scroll(key)` | a region that scrolls its children | `follow=` opens at its foot and keeps a new row in view; `snap=` shows whole rows, a "More below" cue where it leaves some out below and, following, an "Older messages" one above |
+| `scroll(key)` | a region that scrolls its children | `follow=` opens at its foot and keeps a new row in view; `snap=` is retired (owner, 2026-12-07) and changes nothing, accepted so an app that passes it still runs |
 | `foot()` | the page's docked foot: buttons at its end, a label before them | `look="share"` its buttons share its width, `"band"` an edge-to-edge strip |
 | `split(dir, sizes)` | cells along `"row"` or `"col"`, sized in units or weights (`"1*"`): a tuple, `"{cond?a:b}"` of two, or `"{name}"` of a text state the app measured (`"24 98 1*"`); a size names each SHOWN cell in turn | `gap=`, `pad=` (ints at 1x, 8 each unless given), `align=`, `rule=` |
 | `grid(cols, rows)` | a fixed grid of cells | `gap=`, `pad=` (ints at 1x, 6 and 0 unless given), `w=`, `h=` |
@@ -954,7 +964,8 @@ Python and once in Lua.
 | I02 | an action's `icon=` is a template | a site's `icon="{...}"`, or a name |
 | K01 | an app names a shell role (`home`, `full`, `system`) | a role of the app's (§4) |
 | K02 | two actions on one key live together in one unit, or an app action beside a unit action | one key, one action |
-| K03 | a bad key: a chord other than `ctrl+LETTER`, an unknown role | `keys=["ctrl+f", "role:search"]` |
+| K03 | a bad key: not a letter, `,` or `.`, a chord other than `ctrl+LETTER`, an unknown role | `keys=["ctrl+f", "role:search"]` |
+| K04 | an app's letter on a key the console keeps: Q, E, M, N, and the T-Deck's W A S D, L, K | a role (`"role:menu"`, `"role:new"`) or another letter |
 | L03 | two shown lenders on one site | lend to two sites |
 | N01 | an unknown kind or prop, a bad prop value, a missing required prop (`progress` with no `max=`; a `derive` with neither or both of `cond=` and `text=`), a wrong count of arguments, a function given where its result belongs or the reverse | the near name the message offers |
 | N02 | two siblings with one key | a key of its own: `ui.row("find_strip")` |
@@ -1177,11 +1188,11 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 - **Every node but the page:** `shown` cond. **A child of a row or a grid:** `span`, `grow`.
 - **An action:** `hint` tpl, `when` cond, `off` `"hide"` `"grey"`, `takes` takes, `row` name, `chars` text, `keys` list, `icon` name, `push` name, `unit` name. **A hook:** `takes` takes, `unit` name.
 - **`takes=`:** `none`, `row`, `arg`, `char`, `pointer`. **`off=`:** `hide`, `grey`.
-- **Roles an app's keys name:** `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`, `complete`, `undo`, `redo`, `play`, `tools`, `menu`.
+- **Roles an app's keys name:** `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`, `complete`, `undo`, `redo`, `play`, `tools`, `menu`, `rename`, `new`, `duplicate`, `delete`.
 - **Verbs** (besides a kind's, its name): `app`, `state`, `enum`, `record`, `model`, `row_of`, `opt`, `labels`, `derive`, `action`, `hook`, `page`, `sys`, `push`, `pop`, `focus`, `after`, `cancel`, `post`, `doc`, `image`, `work`, `pictures`. **Queries:** `about`, `text_size`, `colors`, `fade`.
 - **App fields (`ui.app`):** `icon`, `size`, `min`, `back`, `glass`. **System values (`@NAME`):** `desk` bool, `handheld` bool, `wide` bool, `tall` bool, `touch` bool, `input` enum, `focus` text, `current` bool.
 - **The shell's own**, kept on the shell's pages: `tools lend=`, kind `lent`, `cards look="column"`, `card fill=`, kind `slot`, app field `slots`, refused in an app (N09); roles `home`, `full`, `system` (K01).
-- **Error codes:** A01, A02, A03, A07, A08, A09, A10, B01, B02, B03, C01, C02, C03, D01, D02, D04, E00, E01, E02, E03, G01, H01, H03, I02, K01, K02, K03, L03, N01, N02, N03, N04, N06, N07, N08, N09, O01, O02, O04, P01, P02, P03, P04, P05, Q01, R01, S01, S02, S03, S04, S05, S06, S07, S08, S09, S11, S12, S13, T01, T02, T03, T04, T05, T06, U02, U08, W01, W02, X01.
+- **Error codes:** A01, A02, A03, A07, A08, A09, A10, B01, B02, B03, C01, C02, C03, D01, D02, D04, E00, E01, E02, E03, G01, H01, H03, I02, K01, K02, K03, K04, L03, N01, N02, N03, N04, N06, N07, N08, N09, O01, O02, O04, P01, P02, P03, P04, P05, Q01, R01, S01, S02, S03, S04, S05, S06, S07, S08, S09, S11, S12, S13, T01, T02, T03, T04, T05, T06, U02, U08, W01, W02, X01.
 - **Reserved codes**, never raised: A04, A05, A06, D03, D05, D06, F01, F02, F03, F04, F05, F06, F07, F08, I01, L01, L02, M01, M02, M03, M04, O03, S10, U01, U03, U04, U05, U06, U07, U10, V01, V02, Y01, Y02, Y03, Y04, Y05, Y06.
 - **Retired names**, each refused with its replacement (N04): verbs `at`, `cell`, `fmt`, `has_symbols`, `head`, `key`, `peek`, `per`, `rebuild`, `ref`, `scope`; kinds `cell`, `text`; props `below@scroll`, `disabled`, `does@action`, `fixed@split`, `ink`, `key@action`, `keyname@item`, `lit`, `mkind@item`, `paint@cards`, `tools@app`; takes `change`; system values `fs`, `h`, `symbols`, `w`.
 
@@ -1238,7 +1249,7 @@ paste, Backspace or Delete takes the selection's place; an arrow alone ends
 it at its end that way. The T-Deck has no Delete, Shift-arrows or Ctrl: its
 Backspace and the trackball are its edit, and a tap its caret. Enter, or the trackball's press, ends the edit
 and commits it (`on=` runs, a `commit=True` draft is written); Esc, B or
-the T-Deck's Mic end it and give back the text it began from. Focus stays
+the T-Deck's Mic+Backspace end it and give back the text it began from. Focus stays
 on the field either way, and focus leaving it ends the edit too. A field
 with `edit="open"` is for a page that exists for typing (a search box a
 search key opens, the Terminal's line, a dialog that asks a name): focus
@@ -1248,26 +1259,37 @@ name the dialog refused); Esc gives back what was typed and ends the edit,
 and on one with nothing to give back it is its page's Back (the dialog,
 the popover, the strip closes).
 
-**Shortcuts are an action's `keys=`.** `ui.action("trash", "Move to Trash",
-trash, takes="row", row="cur", keys=("t",), ...)` fires on T wherever the
+**Shortcuts are an action's `keys=`.** `ui.action("star", "Star", star,
+takes="row", row="cur", keys=("f",), ...)` fires on F wherever the
 keys do not type into a field, on the row the cursor holds, and the hints
-band names it. A key is a letter, `"ctrl+LETTER"` or a role, `"role:NAME"`:
+band names it. A key is a letter, `","` or `"."`, `"ctrl+LETTER"` or a role, `"role:NAME"`:
 `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`,
-`complete`, `undo`, `redo`, `play`, `tools`, `menu`, each the input's own
-keys for it (`menu`: the menu of the row or card a right click or a long press lands on,
-which the host makes current first, or the focused one's on a gamepad's X; `more`: a
-gamepad's Y, where a keyboard presses the action's own letter, and a Lua or compiled app's
-also `m`). One engine rule runs X, Y and that `m` on every tier
-(`native/moy_uitree/moy_uitree.h`'s `uit_role_keys`): on the focused row where the action hangs
-from a list's node, else on the page, never into a field's open edit or under a dialog; the
-system menu offers both as rows, for a pad with no X or Y (`Layer.pad_roles`). Under a gamepad, which types no
-letter, the band names no letter key: it names the `menu` and `more` actions by X and Y
-(their `hint=`; `hint=""` leaves them out), and a label's key after a tab is not shown. `home`, `full` and `system` are the
-shell's (K01), and two actions on one key is K02. A canvas that takes keys of its own does so in its `keys=`
+`complete`, `undo`, `redo`, `play`, `tools`, `menu`, `rename`, `new`, `duplicate`,
+`delete`, each the input's own keys for it (`menu`: the menu of the row or card a right
+click or a long press lands on, which the host makes current first, or the focused one's on
+a gamepad's X and M on every keyboard; `more`: a gamepad's Y, and M where nothing focused
+has a menu; `rename` F2, `new` N and Ctrl+N, `duplicate` Ctrl+D, `delete` Del and `search`
+/ and Ctrl+F on a desk keyboard, the T-Deck reaching rename, duplicate and delete in the
+row's menu; Shift+F10 and the Menu key are M). A verb is a role, never a letter, so every
+app's F2 is Rename (docs/history/input_review_2026-12.md §5.2). One engine rule runs these keys on
+every tier (`native/moy_uitree/moy_uitree.h`'s `uit_role_keys`): on the focused row where
+the action hangs from a list's node, else on the page, never into a field's open edit or
+under a dialog; the system menu offers `menu` and `more` as rows, for a pad with no X or Y
+(`Layer.pad_roles`). Where a board's pad reaches `menu` only by a chord (the CoreS3's
+Select+A: its `MOY_UI_MENU_TWIN`), the row or card focus is on draws a menu button, the
+chord's twin, and a tap on it runs `menu` there as the chord does (the toolkit's
+`moy_ui_twin`, the engine's `twin_on`). The band names each by the input's key (M for `menu` on a keyboard,
+X and Y under a gamepad, which types no letter; `hint=""` leaves one out), and a label's
+key after a tab is not shown. `home`, `full` and `system` are the
+shell's (K01), two actions on one key is K02, and a letter the console keeps on every
+surface (Q and E the tabs, M the menu, N new, the T-Deck's W A S D its directions and L
+and K its A and B) is K04, the checkers' (`tools/uitree_check.py`,
+`tools/uitree_lua_check.py`): a run drops such a letter, the console's meaning
+standing, so an app made before the rule still runs. A canvas that takes keys of its own does so in its `keys=`
 (§3, Canvases).
 
 **Back is the host's, and steps out of your views first.** Esc, B, the
-T-Deck's K (its B), Backspace wherever no text is typed (the T-Deck's
+T-Deck's K (its B) and its Backspace wherever no text is typed (its
 Mic+Backspace inside text; a page whose action's `chars=` holds `"\b"` takes
 Backspace instead, as Calc's does), the bar's back chevron and a desk window's
 are the console's way back; a page never reads them. Back steps out of the app's own
@@ -1359,9 +1381,11 @@ Every tier hands a Lua run the same three words (the run's snapshot,
 ## 5. Storage, files and other apps
 
 **Prefs** (`prefs`): `prefs.get(key)`, `prefs.set(key, value)`,
-`prefs.clear(key)`, any value JSON carries, each a row of the console's
-settings namespaced under your app's `id`, saved as it is written; `None`
-(Lua `nil`) for a key never set. Your app and its service share them. Games
+`prefs.clear(key)`, any value JSON carries, each a row of your app's own
+prefs file in its private folder (`apps/<id>/`, never the console's
+settings: `docs/os_2026-11/between_apps.md` §2), saved as it is written; `None`
+(Lua `nil`) for a key never set. Your app and its service share them, and
+removing the app removes them. Games
 hold the same `prefs` (owner, 2026-11-18, #261) and ask for no permission:
 a game's run's grant carries the prefs role alone, under the game's `id`, so a game
 that becomes an app keeps its rows, and beside it a Lua game's granted device
@@ -1581,7 +1605,8 @@ its service's program beside its `main`, and the service is the cart's own:
 its id, its permissions and its one install prompt, its storage, its
 `receives`, its row under the cart's title in the task manager and under its
 id in `service` and `ps`; a notification it posts, tapped, opens the app as
-well as reaching its `moy_action`:
+well as reaching its `moy_action`, and the app's window hears that
+`moy_action(id, key)` too:
 
 ```json
 "moybyte": {"type": "app", "permissions": ["prefs", "autostart"],
@@ -1620,11 +1645,15 @@ for `autostart` (the console's rule; the switch crosses to the board,
 `moy_sync.HEADLESS_KEYS`, and starts or stops it at once), and only where it fits the RAM the board gives its services
 (board.toml's `[services] ram_kib`, every service's state summed): what
 the app needs is its manifest's `service_kib`, else a service's start
-(40 KB). One that does not fit is refused with the reason and runs in the
-page while a window has it open, as on a board that runs none; the page
-says so where it is the budget (`scheduler.board_reason`, at Get Carts'
-install and at the service's start). The app's prefs rows cross between the
-board's rows and the page's both ways (`native/moy_net/moy_svc_prefs.c`),
+(40 KB); a board without PSRAM also keeps a page's share of its internal
+heap free (`[services] floor_kib`, `native/moycore/moycore_svc.h`'s THE
+FLOOR). One that does not fit is refused, "Can't start <app>: not enough
+memory", and runs in the page while a window has it open, as on a board
+that runs none; the page tells the person once, opening Settings ▸
+Services, where each service and the board's SSH server show the RAM they
+take and the person chooses what to turn off (`scheduler.board_reason`,
+`tell_refused`; owner, 2026-12-09). The app's prefs rows cross between the
+board's store of them and the page's both ways (`native/moy_net/moy_svc_prefs.c`),
 each row ahead of the messages sent after it, so a window reads what its
 service wrote; at a session's start the board's rows win. A service that
 ends unasked restarts by the console's restart policy (`device/zero_svc.py`,
@@ -1635,9 +1664,9 @@ From any process of the app, on every tier (the call table, §10):
 
 | call | answers |
 |---|---|
-| `moybyte.service_start()` | the service's pid where it runs, else 0 with its start asked |
+| `moybyte.service_start()` | the service's pid where it runs (resumed where the rungs suspended it), else 0 with its start asked |
 | `moybyte.service_stop()` | 1 with its stop asked where it runs or its start was asked, else 0 |
-| `moybyte.service_running()` | its pid while it runs, else 0 |
+| `moybyte.service_running()` | its pid while it runs and is served, else 0 (0 while suspended) |
 
 A start or a stop is ASKED: the console runs it at its next tick, as the
 shell, never inside the caller's call, and the last one asked wins. A
@@ -1662,8 +1691,11 @@ writers is the app's own business.
 **Budgets and strikes.** Every tier's callbacks are charged to one
 supervisor (`native/moy_kernel/moy_super.h`): a callback over its slice
 (`MOY_BG_CALLBACK_US`, 20 ms) is an overrun, the first a warning and every
-later one a strike, and `MOY_BG_STRIKES` (3) strikes suspend the process
-until it is resumed. Python aborts a callback still running after
+later one a strike, and `MOY_BG_STRIKES` (3) strikes suspend the process. Each minute without an
+overrun (`MOY_SUPER_HEAL_US`) takes one rung back, a strike before the
+warning, so rare spikes never add up; a suspended process stays so
+until it is resumed: from the task manager, or by its app's `service_start()`,
+and meanwhile its app's `service_running()` answers 0. Python aborts a callback still running after
 `MOY_BG_ABORT_US` (300 ms) and counts a strike; Lua yields a runaway
 callback with a count hook; a watchdog strikes and kills a compiled wake
 that stops polling. `runtime/system/sched_python.py`'s header is the ladder.
@@ -1940,6 +1972,7 @@ rows are §3's, every app's with no permission):
 | `moybyte.status_remove` | none |  | `moybyte.status_remove` | `moybyte_status_remove`, `moybyte.os.status_remove` | `moy_status_remove` |
 | `moy_screen` | none |  |  | `moybyte.os.screen` | `moy_screen` |
 | `moy_present` | none |  |  | `moybyte.os.present` | `moy_present` |
+| `moy_present_lut` | none |  |  |  | `moy_present_lut` |
 | `moy_game_data` | none |  |  |  | `moy_game_data` |
 | `moy_game_sound` | none |  |  |  | `moy_game_sound` |
 | `moy_game_snd` | none |  |  |  | `moy_game_snd` |
@@ -2308,8 +2341,19 @@ API, has `_init()` once, then `_update(dt)` and `_draw()` (a game's three, in
 (§3). `quit()` leaves. Several apps run at once: an app the user minimises keeps
 its `_update` every frame with no `_draw` (a player, a download), hearing
 `_minimise()` going in and `_restore()` coming out; a minimised game is
-paused (`docs/os_2026-11/processes.md` §1). Closing the app ends its
+paused (`docs/os_2026-11/processes.md` §1). An app opened again while
+its window is open comes forward as it was. Closing the app ends its
 process, its sound and its wakes.
+
+**On a handheld, going home ends an app's run** (owner, 2026-12-09): Home,
+the bar's back and the home key end it, as closing does, and only services
+run on in the background. An app stays alive there only by the user's
+explicit Minimise (the system menu's, which the console key opens over an
+app; a game's is its pause card's), or by switching away from it in the task
+manager or the screens; it then runs minimised as above and comes back as it
+was. So an app's state (`ui.state`, its module's names) lasts while its run
+does: what it should remember across home, it saves itself, in `prefs` or
+its files (§5).
 
 **Three strikes (#160).** An exception opens the stop card, whose See why
 opens your code at the line. What the Player cannot catch (a hang, an
@@ -2342,12 +2386,16 @@ cart stays on Make, where editing it is how it gets fixed. It arms for
 ## 13. Shipped apps: the console's own
 
 Everything above is a USER app: a cart, editable on Make. A SHIPPED app
-(Settings, Files, Paint, Calc) is a Layer class
+(Settings, Files, Paint, the Handbook) is a Layer class
 in `runtime/`, frozen into the firmware and registered from a manifest; only
-the console's own apps take this path. **Calc** (`runtime/apps/calc_app.py`,
-`system_carts/moybyte.calc.moy`) is the reference: its screen is one
+the console's own apps take this path. **Files** (`runtime/apps/files_app.py`,
+`system_carts/moybyte.files.moy`) is the reference: its screen is a
 `uitree` page, and `uitree_app.app_layer(id, title, build)` makes
-the Layer class below from it, which its manifest's `entry` names.
+the Layer class below from it, which its manifest's `entry` names. Calc
+(`system_carts/moybyte.calc.moy`) is a built-in app cart instead, the
+same page as a cart's `build` with its window floor in `ui.app(min=)`: it
+runs from the store's code area like any installed app (#81), and keeps
+the `calc` marker so an older console still opens the Calc it froze.
 
 **The two files.** An identity cart, `system_carts/moybyte.<slug>.moy`,
 gives the app its tile, title and re-seed, and its manifest declares the
@@ -2377,7 +2425,11 @@ copy (`runtime/shell/app_decls.py`, whose header names every key). The
 declaration is what a boot reads: the console registers each app from it
 (`app_slot.AppSlot`) and imports the app's module, makes its context
 with the roles `needs` names (under `prefs_ns`, else its id) and constructs
-it when the app first runs, so a boot holds no app. It claims the identity
+it when the app first runs, so a boot holds no app. Once nothing shows it
+(off the back-stack, not parked, not the return an app jump noted) and it
+holds no work, the frame after the back-stack shortened puts it back to its
+slot and, on a board and in the browser, takes the modules its build imported
+out of `sys.modules` (`Spine.release_closed`): its next open builds it again. It claims the identity
 cart by its title, the `marker` permission and its folder; its window title
 is `name`, else the cart's title; `min_size` is its resize floor; a
 `service` (`"module:Class"`) is built at boot over the app's context and
@@ -2409,7 +2461,7 @@ no cart as their identity: they join the router, the app table and
 `ws.app(id)`, not the launcher's claims, and what the frame asks of them is the
 `Layer` protocol's (`moved`, `leave`, ...), never their id.
 `tests/test_app_registry.py` fails a hand-written app name anywhere else, and
-`tests/test_app_api.py` holds the Calc set.
+`tests/test_app_api.py` holds the registry's set, and Calc's as a cart.
 
 **The AppContext** (`runtime/shell/app_context.py`) carries only the roles
 a declaration's `needs` names (a shell surface's, its class's `NEEDS`):
@@ -2423,7 +2475,7 @@ a declaration's `needs` names (a shell surface's, its class's `NEEDS`):
 | `ctx.files` | the USER-FILES store (#108), C rows over the layer in `native/moy_store/moy_ufiles.h`: named documents (`docs` is plain Markdown — `files/Documents/<name>.md`, the file's body IS the document), the trash, history sidecars, the image, cover and text codecs, provenance stamps; a grant made for a shared folder (a user app's) reaches the kinds in that folder alone | `files` | `readable()`, `ready()`, `begin()`, `end()`, `list()`, `count()`, `load()`, `save()`, `delete()`, `duplicate()`, `rename()`, `new_name()`, `trash_list()`, `restore()`, `move()`, `empty_trash()`, `history()`, `history_ops()`, `history_commit()`, `encode_image()`, `decode_image()`, `decode_cover()`, `encode_cover()`, `sig()`, `stamp()`, `encode_text()`, `decode_text()`, `provenance()` |
 | `ctx.carts` | the CART store: the live cart list, a new cart, a project's undo journal and its images | the shell | `readable()`, `ready()`, `begin()`, `end()`, `all()`, `can_journal()`, `slug()`, `create()`, `journal()`, `rescan()`, `hydrate()`, `images()`, `save_image()`, `encode_image()` |
 | `ctx.nav` | where the console goes next: another app, the Editor, a document, a run | `launch` | `open_app()`, `is_system_app()`, `projects()`, `edit()`, `open_image()`, `open_text()`, `edit_file()`, `play()`, `run_script()`, `cover()`, `cover_gen()` |
-| `ctx.prefs` | per-app settings on `system/settings`' rows, namespaced per app (the grant's namespace), a write saved as it is made | `prefs` | `get()`, `set()`, `clear()` |
+| `ctx.prefs` | per-app settings, the rows of the grant's namespace's own prefs file (`apps/<id>/`), a write saved as it is made | `prefs` | `get()`, `set()`, `clear()` |
 | `ctx.notify` | the console's own badges and every game's, as Settings lists them: one of the console's awarded by its id, the badges by game (each found one's day, each goal's last value), and today's date on the bar's clock as the badges record it | the shell | `award()`, `groups()`, `today()` |
 | `ctx.wallpaper` | the desktop backdrop, the theme's (`docs/theme_and_shell_2026-11.md` D6): what is shown, the wallpaper carts, a wallpaper's title, a pick (a change to the theme, landing in `custom`; None is NONE, the theme's `desktop` fill), the live preview, My Art's thumbnail, and Paint's picture as Paint and Files copy a drawing into it (its two rows C, over the user-files layer), which a My Art pick copies into the theme | the shell | `current()`, `carts()`, `id_for()`, `title()`, `select()`, `preview()`, `thumbnail()`, `load_copy()`, `save_copy()` |
 | `ctx.artwork` | Paint's open picture, Paint's settings rows: which it is (`(kind, name)`, or None), and following it when its file is renamed under it | the shell | `current()`, `follow()` |
@@ -2457,7 +2509,7 @@ No role hands out the console: `tests/test_app_context.py` fails an app
 module that names the Workstation.
 
 **What it draws with.** Its UI tree page (§3; `uitree_app.app_layer`, as
-Calc's above), into the frame its host, `ctx.ui` (`ui_host.AppHost`),
+Files' above), into the frame its host, `ctx.ui` (`ui_host.AppHost`),
 begins, with `UI = True`; its handlers hand the host the input (`keys`,
 `point`). The engine under it, `runtime/toolkit/ui_draw.py`, is the
 chrome's.
@@ -2469,6 +2521,9 @@ it paints the strip after `draw()` and routes a tap in its band before
 
 - `close()`: leaving the screen, by any route. Change-gated and cheap: a
   write costs more than a frame (#154).
+- `holds_work()`: True while it has work that outlives its screen (Music's
+  stream, a host Terminal's session): a closed app holding none is let go.
+  `release()`: it is let go, so what outside it refers back to it drops it.
 - `commit()`: just before the bar's back or the window's X, for an app that
   persists on an idle debounce (#111).
 - `back()`: one page back, answering True, or False on the first page, when
@@ -2482,10 +2537,7 @@ it paints the strip after `draw()` and routes a tap in its band before
   `leave_asked` (its own way out, taken as the bar's back), `BACK_MINIMISES`
   (a back on the first page minimises on the desk), `typing()` (True
   where the app types outside a `ui.field`, as the Terminal does; by
-  default a field whose edit is open on its `ctx.ui` page), `cancel()` (the T-Deck's
-  Mic inside a field's open edit; by default its `ctx.ui` context's,
-  `ui_draw.app_cancel`, so a `ui.field` it draws gives its draft back and
-  a `ui.popover` it draws is dismissed),
+  default a field whose edit is open on its `ctx.ui` page),
   `DESK_TILE` (False: off the desk's column; an app no cart in the store
   carries is off it too, as on the home). `layers.AppLayer` defaults
   each; the console asks them through its input policy and nowhere else.

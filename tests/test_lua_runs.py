@@ -133,6 +133,58 @@ def test_two_lua_apps_each_reach_only_their_own_grant(tmp_path):
             r.close()
 
 
+def test_a_lua_prefs_string_is_kept_as_its_text(tmp_path):
+    """A string a Lua app keeps in its prefs is written as json.dumps writes
+    it and read back as it was: a backslash in it is a backslash (`\\n` two
+    characters, never a newline), and quotes, control characters, accents,
+    an emoji and a long plain run all keep."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    app = ws.app_abi
+    roles, kind = moy_app.policy(("prefs",))
+    g = app.grant("test.quote", roles, kind=kind, ns="test.quote", run=True)
+    text = 'C:\\new\\table "q" \\u0041 \t\x01 caf\u00e9 \U0001F600 ' + "x" * 3000
+    src = ('T = [==[' + text + ']==]\n'
+           'function _init() prefs.set("k", T) end\n'
+           'function _update() GOT = prefs.get("k", "none") end\n'
+           'function _draw() end\n')
+    r = lb.HostLuaRun(bytearray(16 * 16 * 2), 16, 16, app=app.run(g, roles))
+    try:
+        assert r.load([(src, "@cart")]) is None
+        r.tick(DT)
+        assert r.get_global("GOT") == text
+        assert moy_app.Prefs(app, g).get("k") == text
+    finally:
+        r.close()
+
+
+def test_a_lua_prefs_table_keeps_every_key_and_value(tmp_path):
+    """A table kept in a Lua app's prefs reads back whole: an object of more
+    keys than the writer sorts on its stack, objects nested in it, a
+    sequence, and an object whose keys are numbers."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    app = ws.app_abi
+    roles, kind = moy_app.policy(("prefs",))
+    g = app.grant("test.table", roles, kind=kind, ns="test.table", run=True)
+    src = ('T = {}\n'
+           'for i = 1, 40 do T["n" .. i] = { heard = i * 1000, snr = i / 4, name = "x" .. i } end\n'
+           'T.seq = { 3, 1, 2 }\n'
+           'T.nums = { [10] = "ten", [20] = "twenty" }\n'
+           'function _init() prefs.set("k", T) end\n'
+           'function _update() GOT = prefs.get("k", {}).n7.name end\n'
+           'function _draw() end\n')
+    r = lb.HostLuaRun(bytearray(16 * 16 * 2), 16, 16, app=app.run(g, roles))
+    try:
+        assert r.load([(src, "@cart")]) is None
+        r.tick(DT)
+        assert r.get_global("GOT") == "x7"
+        want = {"n%d" % i: {"heard": i * 1000, "snr": i / 4, "name": "x%d" % i}
+                for i in range(1, 41)}
+        want.update(seq=[3, 1, 2], nums={"10": "ten", "20": "twenty"})
+        assert moy_app.Prefs(app, g).get("k") == want
+    finally:
+        r.close()
+
+
 DRIVER = r'''
 import gc, moycore
 from array import array
@@ -142,7 +194,7 @@ def begin(colour):
     snap = array("i", bytearray(4 * moycore.SNAP_LEN))
     aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
     h = moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None,
-                          None, None, True, None)
+                          None, None, True, None, None)
     moycore.register("ask", lambda n, c=colour: n * 100 + c)
     print("LOAD", moycore.load([("N = 0 function _update() N = ask(N) end "
                                  "function _draw() cls(%d) end" % colour, "@cart")]))

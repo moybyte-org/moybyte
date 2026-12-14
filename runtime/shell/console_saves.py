@@ -40,7 +40,11 @@ class Saves:
         # error before run_code execs it into a hard failure. The gate is the
         # cart's RUNTIME's: a lua cart used to be handed to the PYTHON compiler
         # here, which refused every commit of its Code tab with a Python message.
-        ok, msg = ws.carts_store.runtime_compile_check(ws.run.project.cart, src)
+        cart, store = ws.run.project.cart, ws.carts_store
+        try:
+            ok, msg = store.runtime_compile_check(cart, src)
+        except MemoryError as exc:
+            ok, msg = False, str(exc)      # no room left: refused, or written by an exit
         if not ok:
             if not force:
                 ws.run.player.cart_error = "Syntax error -- " + msg

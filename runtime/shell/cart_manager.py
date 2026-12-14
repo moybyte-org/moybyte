@@ -1,3 +1,16 @@
+# Map (grep -n a name to jump there):
+#   CartManager                  the shelf's roster, `ws.carts`
+#   CartManager.rescan           the roster read again from the store's catalogue
+#   CartManager.slim             a cart down to its catalogue entry
+#   CartManager.rehydrate        a slim cart's payloads read back for a run
+#   CartManager.reload           a cart read whole for the Editor
+#   CartManager.new              a new cart from a template
+#   CartManager.dup              a cart copied under a new name
+#   CartManager.delete           a cart taken off the shelf and the store
+#   CartManager.toggle_favorite  a cart starred or unstarred
+#   CartManager.note_recent      a launch noted in the recent and plays rows
+#   CartManager.plays            the plays row's records
+#   today_ymd                    the date a play is noted under
 """The shelf's ROSTER (#209 landing C) -- `Workstation.carts`.
 
 The scanned cart list and everything that changes it: the store-writing verbs
@@ -55,6 +68,8 @@ named, which the verbs below already read as "nothing to load".
 # read for the cart's icon, dropped once slim() has baked it. RUN_ONLY are the
 # entry's fields only a run reads, off the rehydrated cart: a "palette" is 64
 # "RRGGBB" strings, ~2.3KB of live heap a shelved PICO-8 import would hold.
+import json
+
 import moy_catalogue
 import moy_carts
 from moy_carts import PAYLOADS
@@ -129,10 +144,17 @@ class CartManager:
         self._fav_text = None
         self._fav_gen = -1
         self._fav_paths = ()
-        # The play records as `plays` last decoded them, the same way.
-        self._plays_text = None
-        self._plays_gen = -1
+        # The play records as `plays` last decoded them, the row's stamp
+        # (`stamp`) when it did, and the row's text as `_note_play` writes it
+        # (`_plays_buf`): another row's write reads nothing, and a run edits
+        # its one record in place.
+        self._plays_stamp = -1
         self._plays = {}
+        self._plays_buf = None
+        # The recents (`desk_mru`), the same way.
+        self._mru_text = None
+        self._mru_gen = -1
+        self._mru = []
 
     # -- the roster ----------------------------------------------------------
 
@@ -277,14 +299,16 @@ class CartManager:
 
     def rehydrate(self, cart):
         """Load a slimmed cart's full payloads back from the store IN PLACE (the
-        launcher/picker hold the same dict, so every reference fattens at once).
+        launcher/picker hold the same dict, so every reference fattens at once),
+        lean: its sprites' text stays in its folder until the sheet is built
+        (moy_carts.load), which a run in C never asks for (moycore.sheet_file).
         No-op for fat/embedded carts; a failed load leaves the cart slim, which
         `_open_workspace` reads as NOT OPENABLE and refuses on the spot."""
         ws = self.ws
         if not cart.get("lazy") or ws.carts_store is None or not cart.get("path"):
             return cart
         try:
-            full = self.store.call(lambda: moy_catalogue.load(cart["h"]))
+            full = self.store.call(lambda: moy_catalogue.load(cart["h"], True))
         except Exception:  # noqa: BLE001 -- SD hiccup: stay slim, surface downstream
             full = None
         if full:
@@ -330,17 +354,18 @@ class CartManager:
     # Each action is one storage session for its write and one for the
     # rescan of the folder it wrote; the card is free between them.
 
-    def new(self, junior=False):
-        """Create a fresh GAME cart -- Editor Junior's empty one (`junior`),
-        else the store's NEW_TEMPLATE -- adopt the new roster and return the
-        created cart: None on a read-only store (a device without SD writes)
-        or a failed write, so the caller can stay put rather than crash."""
+    def new(self, kind="python"):
+        """Create a fresh GAME cart of `kind` (`moy_catalogue.NEW_KINDS`:
+        Editor Junior's empty one, the Python template or its Lua twin),
+        adopt the new roster and return the created cart: None on a
+        read-only store (a device without SD writes) or a failed write, so
+        the caller can stay put rather than crash."""
         if not self.store.writable():
             return None
         ws = self.ws
         try:
             new = self.store.call(
-                lambda: moy_catalogue.new(ws.carts_root, ns=self._ns(), junior=junior))
+                lambda: moy_catalogue.new(ws.carts_root, ns=self._ns(), kind=kind))
         except Exception as exc:  # noqa: BLE001
             print("Moybyte new cart failed:", exc)
             self._say_if_full(exc, "Can't make")
@@ -493,35 +518,75 @@ class CartManager:
     def note_recent(self, cart):
         """Record `cart` as most-recently-run: move its path to the front of
         system/settings' `desk_mru` list (issue #105's naming), capped at
-        _MRU_CAP. Called from every launcher-driven run/open (open/open_app) --
-        a pseudo tile (no path) is never recorded."""
+        _MRU_CAP, and count the run (`_note_play`). Called from every
+        launcher-driven run/open (open/open_app) -- a pseudo tile (no path) is
+        never recorded.
+
+        The rows change and are not written here: a settings write is the
+        slowest thing an open does (two of them were half the T-Deck's app
+        open), and what it records is a convenience. The next write of the
+        rows carries them -- the crash guard's arm, a setting -- and the end
+        of the run and `go_home` flush them (`flush_recent`); a power pull
+        before either forgets this one run."""
         path = cart.get("path") if cart else None
         if not path:
             return
-        ws = self.ws
-        mru = [p for p in ws.system.get("desk_mru", []) if p != path]
-        mru.insert(0, path)
-        ws.system.set("desk_mru", mru[:self._MRU_CAP])
+        rows = self.ws.system
+        mru = self._mru_rows()              # read before the plays write moves gen
         self._note_play(path)
+        if not mru or mru[0] != path:       # a run of the first changes nothing
+            if path in mru:
+                mru.remove(path)
+            mru.insert(0, path)
+            del mru[self._MRU_CAP:]
+            self._mru_text = json.dumps(mru)
+            rows.set_text("desk_mru", self._mru_text, persist=False)
+        # The recents' cache holds what its write left (the plays' its
+        # stamp), so the next launch reads neither row while nothing else
+        # writes them.
+        self._mru_gen = rows.gen()
 
-    def _plays_rows(self):
-        """{path: (count, day)} of the well-formed play records."""
+    def _mru_rows(self):
+        """The `desk_mru` paths, newest first: the list `note_recent` keeps
+        in place, read again only when the row's text changed under it."""
         rows = self.ws.system
         g = rows.gen()
-        if g == self._plays_gen:
+        if g == self._mru_gen:
+            return self._mru
+        self._mru_gen = g
+        text = rows.text("desk_mru")
+        if text != self._mru_text:
+            self._mru_text = text
+            got = rows.get("desk_mru", None)
+            self._mru = ([p for p in got if isinstance(p, str)]
+                         if isinstance(got, list) else [])
+        return self._mru
+
+    def flush_recent(self):
+        """Write the rows `note_recent` left unwritten, if any: nothing when
+        they are clean."""
+        try:
+            self.ws.system.flush()
+        except Exception as exc:  # noqa: BLE001 -- the next write carries them
+            print("Moybyte recent save failed:", exc)
+
+    def _plays_rows(self):
+        """{path: (count, day)} of the well-formed play records, decoded
+        again only when the row was written since (its `stamp`)."""
+        rows = self.ws.system
+        st = rows.stamp("plays")
+        if st == self._plays_stamp:
             return self._plays
-        self._plays_gen = g
-        text = rows.text("plays")
-        if text != self._plays_text:
-            self._plays_text = text
-            got = rows.get("plays", None)
-            out = {}
-            if isinstance(got, dict):
-                for path, rec in got.items():
-                    rec = _play_rec(rec)
-                    if rec is not None:
-                        out[path] = rec
-            self._plays = out
+        self._plays_stamp = st
+        got = rows.get("plays", None)
+        out = {}
+        if isinstance(got, dict):
+            for path, rec in got.items():
+                rec = _play_rec(rec)
+                if rec is not None:
+                    out[path] = rec
+        self._plays = out
+        self._plays_buf = None
         return self._plays
 
     def plays(self, cart):
@@ -542,12 +607,26 @@ class CartManager:
         day = today_ymd(self.ws)
         if not day and old is not None:
             day = old[1]
-        out = {p: [r[0], r[1]] for p, r in recs.items() if p != path}
-        while len(out) >= self._PLAYS_CAP:
-            drop = min(out, key=lambda p: out[p][1])
-            del out[drop]
-        out[path] = [(old[0] if old is not None else 0) + 1, day]
-        self.ws.system.set("plays", out)
+        # The records in place, and the row's text edited as they are: a
+        # record out, one in at the end, as json.dumps writes them in their
+        # order. The text is encoded whole once, after a decode; a launch
+        # after that allocates its one record's bytes, not the row's.
+        buf = self._plays_buf
+        if buf is None:
+            buf = self._plays_buf = bytearray(json.dumps(recs).encode())
+        k = json.dumps(path).encode()
+        if recs.pop(path, None) is not None:
+            _cut_member(buf, k)
+        while len(recs) >= self._PLAYS_CAP:
+            gone = min(recs, key=lambda p: recs[p][1])
+            del recs[gone]
+            _cut_member(buf, json.dumps(gone).encode())
+        rec = recs[path] = ((old[0] if old is not None else 0) + 1, day)
+        buf[len(buf) - 1:] = (b", %s: [%d, %d]}" if len(buf) > 2 else b"%s: [%d, %d]}") % (
+            k, rec[0], rec[1])
+        rows = self.ws.system
+        rows.set_text("plays", buf, persist=False)
+        self._plays_stamp = rows.stamp("plays")
 
     def recent(self):
         """The desk_mru path list resolved back to live cart dicts (newest first),
@@ -561,6 +640,26 @@ class CartManager:
             if c is not None:
                 out.append(c)
         return out
+
+
+def _cut_member(buf, k):
+    """Take the member keyed `k` (its key as json.dumps writes it, encoded)
+    out of `buf`, a JSON object's text as json.dumps writes it whose values
+    are arrays of numbers (`plays`), with the separator before it, or after
+    it where it is the first. A key starts after `{` or `, ` and ends at
+    `:`; a match inside another key starts at an escaped quote."""
+    n = len(k)
+    s = buf.find(k)
+    while s > 0 and (buf[s - 1] not in (0x7B, 0x20) or buf[s + n] != 0x3A):
+        s = buf.find(k, s + 1)
+    if s <= 0:
+        return
+    e = buf.find(b"]", s + n) + 1
+    if buf[s - 1] == 0x20:
+        s -= 2                          # ", " before it
+    elif buf[e] == 0x2C:
+        e += 2                          # the first: ", " after it
+    buf[s:e] = b""
 
 
 def _play_rec(rec):

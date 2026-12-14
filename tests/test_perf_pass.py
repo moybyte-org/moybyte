@@ -496,6 +496,9 @@ def test_the_probe_takes_a_desk_reading_again_before_its_cart(tmp_path, monkeypa
 
         def desk_idle(self): pass
         def sram(self): pass
+        def code(self): pass
+        def owners(self): pass
+        def ledger(self): pass
         def desk_loop(self): pass
         def cart(self, name): pass
 
@@ -508,6 +511,45 @@ def test_the_probe_takes_a_desk_reading_again_before_its_cart(tmp_path, monkeypa
         assert st.order.index("heap", st.order.index("heap") + 1 if len(readings) > 1 else 0) < cart
         assert len(perf.gate(st, taken)) == worse
         assert st.readings == [] and st.order.count("heap") == len(readings)
+
+
+def test_the_ledger_line_gates_its_counts_lower_and_informs_its_table():
+    """The LEDGER line (runtime/boot/dev_channel.py's ledger_line): the
+    ledger's refusals, cache refusals, drops, strays and stale entries and the gc's growth
+    stall each gate LOWER; the table's high-water mark is information; a
+    figure the build lacks is None, never 0."""
+    from runtime.dev_channel import ledger_line
+
+    class Mem:
+        KINDS = 2
+
+        def stats(self):
+            return (100, 50, 2560, 40, 90, 12, 14, 3, 1, 0, 7, 70000, 0, 2, 5, 3072)
+
+        def kind_name(self, k):
+            return ("procs", "media")[k]
+
+        def held(self, k):
+            return 1000 * (k + 1)
+
+    class Gc:
+        def grows(self):
+            return (9, 4, 12345, 3000)
+
+    line = ledger_line(Mem(), Gc())
+    assert line.startswith("LEDGER psram_free=100 psram_largest=50 table_cap=2560")
+    assert "procs=1000 media=2000 grows=9 added=4 grow_us=12345 grow_max_us=3000" in line
+    got = pp.ledger_metrics(line)
+    assert got["ledger refused"]["value"] == 3 and got["ledger drops"]["value"] == 7
+    assert got["ledger stale"]["value"] == 2
+    assert got["gc grow stall"]["value"] == 12345 and got["gc grow stall longest"]["value"] == 3000
+    assert got["ledger caches"]["value"] == 3.0 and not pp.gated(got["ledger caches"])
+    assert all(m["better"] == pp.LOWER for m in got.values())
+    assert not pp.gated(got["ledger table high"]) and pp.gated(got["ledger drops"])
+    bare = pp.ledger_metrics(ledger_line(Mem(), None))
+    assert bare["gc grow stall"]["value"] is None and bare["ledger drops"]["value"] == 7
+    assert all(m["value"] is None for m in pp.ledger_metrics(ledger_line(None)).values())
+    assert all(m["value"] is None for m in pp.ledger_metrics(None).values())
 
 
 # -- a regression fails until it is fixed or accepted ---------------------------
@@ -551,6 +593,26 @@ def test_a_metric_with_a_baseline_that_measured_nothing_is_lost():
     assert pp.verdict(recs, now, "Brick Siege fps")["flag"] == pp.LOST
     warm = pp.verdict(recs[:2], now, "Brick Siege fps")
     assert warm["flag"] == "warming", "nothing to lose without a baseline"
+
+
+def test_an_ungated_metric_reports_its_move_and_never_fails():
+    """An information-only metric (pp.INFO) is shown beside its baseline,
+    and neither a move past the band nor a reading of nothing fails it."""
+    def run(commit, date, ms):
+        return pp.record("c3_zero", {"zero page root": pp.metric(
+            ms, "ms", pp.LOWER, [ms] * 3, gated=False)}, commit, date=date,
+            protocol=pp.protocol(pp.PASS))
+    recs = [run("c%07d" % i, "2026-11-%02dT10:00:00" % (i + 1), 40.0) for i in range(6)]
+    v = pp.verdict(recs, run("ffffffff", "2026-11-30T10:00:00", 120.0), "zero page root")
+    assert v["flag"] == pp.INFO and v["baseline"] == 40.0 and v["change"] == 200.0
+    gone = run("ffffffff", "2026-11-30T10:00:00", None)
+    assert pp.verdict(recs, gone, "zero page root")["flag"] == pp.INFO
+    failed = pp.record("c3_zero", {}, "ffffffff", date="2026-11-30T10:00:00",
+                       errors={"zero page": "no answer"}, protocol=pp.protocol(pp.PASS))
+    assert pp.gate(failed, recs, []) == {}
+    assert [r[-1] for r in pp.compare(recs[-1], recs[-2])] == [pp.INFO]
+    assert pp.metric(1.0, "ms", pp.LOWER) == {k: v for k, v in pp.metric(
+        1.0, "ms", pp.LOWER, gated=False).items() if k != "gated"}
 
 
 def test_a_metric_its_last_ten_runs_read_nothing_for_gates_nothing():
@@ -737,12 +799,22 @@ def test_a_boot_that_played_none_where_the_board_played_one_is_lost():
 
 
 class _BootBoard:
-    def __init__(self, start, kept=True):
+    """A board's `start` field: `start`, or each of `starts` in turn (the
+    last kept), one a reading; `drained` the seconds the phase waited."""
+
+    def __init__(self, start, kept=True, starts=None):
         self.start, self.kept = start, kept
+        self.starts = list(starts or ())
+        self.drained = 0.0
 
     def state(self, keys=None):
         assert keys == ["start"]
+        if self.starts:
+            self.start = self.starts.pop(0)
         return {"start": self.start}
+
+    def drain(self, secs):
+        self.drained += secs
 
     def pyval(self, expr, timeout=None):
         assert "boot_anim" in expr
@@ -756,9 +828,11 @@ class _BootBoard:
      "has not handed back"),
     (None, "no kernel start"),
 ])
-def test_the_boot_animation_is_read_only_at_the_boot(start, error):
+def test_the_boot_animation_is_read_only_at_the_boot(start, error, monkeypatch):
     """A VM started again since the boot (a soft reset) is no boot to read:
-    the phase fails and records nothing."""
+    the phase fails and records nothing; so does an animation that has not
+    handed back within BOOT_ANIM_WAIT_S."""
+    monkeypatch.setattr(pp, "BOOT_ANIM_WAIT_S", 0.0)
     st = pp.Stage(_BootBoard(start), "guition_p4", "/nonexistent", log=lambda s: None)
     st._phase(pp.BOOT_ANIM, st.boot_anim)
     if error is None:
@@ -767,6 +841,20 @@ def test_the_boot_animation_is_read_only_at_the_boot(start, error):
         assert pp.BOOT_ANIM not in st.errors
     else:
         assert st.metrics == {} and error in st.errors[pp.BOOT_ANIM]
+
+
+def test_an_animation_still_playing_is_waited_for():
+    """The desk answers before the animation has played its length (the
+    T-Deck's, and every reading of a boot the gate took again): the phase
+    reads it again until it hands back, and records the finished one."""
+    board = _BootBoard(None, starts=[
+        {"kind": "boot", "anim": _anim(35.7, 11, 76, 40000, 20131, done=False)},
+        {"kind": "boot", "anim": _anim(35.7, 11, 76, 50000, 20131, done=False)},
+        {"kind": "boot", "anim": _anim(35.7, 11, 76, 59076, 20131)}])
+    st = pp.Stage(board, "tdeck", "/nonexistent", log=lambda s: None)
+    st._phase(pp.BOOT_ANIM, st.boot_anim)
+    assert pp.BOOT_ANIM not in st.errors and board.drained > 0
+    assert st.metrics["boot anim draw max"]["value"] == 59076
 
 
 @pytest.mark.parametrize("kept, why", [(False, "Settings' Boot animation is off"),
@@ -809,3 +897,159 @@ def test_the_boot_animation_taken_again_is_a_boot_of_its_own(tmp_path, monkeypat
         got = perf.gate(st, taken)
         assert [n for n, *_ in got] == worse and boots == []
         assert len(reboots) == n
+
+
+def test_the_code_line_is_its_metrics_in_kib_and_none_without_an_area():
+    import perf_pass as pp
+    got = pp.code_metrics("CODE area=1048576 used=40960 free=1003520 held=8192 "
+                          "held_n=2 n=3 python=8192 lua=32768 aot=0 elf=0")
+    assert got["code used"]["value"] == 40.0 and got["code lua"]["value"] == 32.0
+    assert got["code free"]["better"] == pp.HIGHER
+    assert got["code held"]["min_move"] == pp.CODE_MIN_MOVE
+    for line in ("CODE -", None):
+        assert all(m["value"] is None for m in pp.code_metrics(line).values())
+
+
+def test_the_owners_line_is_the_lua_heap_and_the_registry():
+    import perf_pass as pp
+    got = pp.owners_metrics("OWNERS lua_sram=2048 lua_psram=- lua_svc=4096 buffers=10240")
+    assert got["lua heap sram"]["value"] == 2.0
+    assert got["lua heap psram"]["value"] is None
+    assert got["psram buffers"]["value"] == 10.0
+    assert got["lua heap services"]["value"] == 4.0
+
+
+def test_the_heap_records_psram_largest_and_low():
+    import perf_pass as pp
+    got = pp.heap_metrics("HEAPCAPS psram=8388608/4194304/2097152/1048576 "
+                          "sram=300000/100000/60000/50000 dma=-  gc=1048576/524288/2")
+    assert got["heap psram largest"]["value"] == 2048.0
+    assert got["heap psram low"]["value"] == 1024.0
+
+
+class _MemoryBoard:
+    """The three replies a cycle's memory read takes, OWNERS naming covers."""
+
+    def __init__(self, covers):
+        self.replies = {
+            "heapcaps": "HEAPCAPS psram=8388608/4194304/2097152/1048576 "
+                        "sram=400000/200000/100000/90000 dma=-",
+            "owners": "OWNERS lua_sram=0 lua_psram=0 lua_svc=0 buffers=307200 covers=%s"
+                      % covers,
+            "code": "CODE -",
+        }
+
+    def cmd(self, line, wait_for=None, timeout=None):
+        return self.replies[line]
+
+
+def test_the_cycles_memory_read_takes_the_cover_cache_out_of_buffers_and_psram():
+    """The shelf's cover cache refills after a push's rescan whatever cart ran:
+    the cycle reads the registry and PSRAM's free without it."""
+    st = pp.Stage(_MemoryBoard(262144), "p4", "/nonexistent", log=lambda s: None)
+    got = st.memory()
+    assert got["psram buffers"]["value"] == 300.0 - 256.0
+    assert got["heap psram free"]["value"] == 4096.0 + 256.0
+    bare = pp.Stage(_MemoryBoard("-"), "p4", "/nonexistent", log=lambda s: None).memory()
+    assert bare["psram buffers"]["value"] == 300.0
+    assert bare["heap psram free"]["value"] == 4096.0
+
+
+class _Board:
+    """What `Stage._compiled` asks of a board: its expressions and commands,
+    in order."""
+
+    def __init__(self):
+        self.said = []
+
+    def pyval(self, expr, timeout=None, strict=False):
+        self.said.append(expr)
+        return False
+
+    def cmd(self, line, wait_for=None, timeout=None):
+        self.said.append(line)
+
+
+def _pushes(monkeypatch, b, fresh=True):
+    """push_cart's verbs on `b`, each said in order."""
+    import push_cart
+    monkeypatch.setattr(push_cart, "push_folder",
+                        lambda _b, _d, local, folder: b.said.append(("push", local)) or fresh)
+    monkeypatch.setattr(push_cart, "drop_folders",
+                        lambda _b, folders: b.said.append(("drop", list(folders))))
+    monkeypatch.setattr(push_cart, "consent_take",
+                        lambda _b: b.said.append("take") or ("row", {}))
+    monkeypatch.setattr(push_cart, "consent_give_back",
+                        lambda _b, before: b.said.append(("give back", before)))
+
+
+def test_jet_is_measured_on_the_wasm_cart_then_on_the_native_module_and_the_consent_put_back(
+        monkeypatch):
+    b = _Board()
+    _pushes(monkeypatch, b)
+    st = pp.Stage(b, "tdeck", "firmware/x", log=lambda *a: None)
+    took = []
+    monkeypatch.setattr(st, "cart", lambda title, label, n, tier=None:
+                        took.append((label, b.said[-1], tier)))
+    st._compiled("/tmp/jet", "/tmp/jet_dual")
+    opt = pp.COMPILED_OPT
+    # the wasm metric's cart carries no native module: a cart carrying both
+    # keeps the VM for its run, so its wasm run is not the history's; the
+    # native metric is the native module's run, or none
+    assert took == [("Jet Teapot uncapped", "uncap 1", None),
+                    ("Jet Teapot native uncapped", opt, "elf")]
+    assert b.said.index(("push", "/tmp/jet")) < b.said.index(("push", "/tmp/jet_dual"))
+    assert b.said[0] == "take"
+    assert b.said[-3:] == ["uncap 0", ("drop", [pp.COMPILED_FOLDER]),
+                           ("give back", ("row", {}))]
+
+
+def test_a_chip_with_no_native_build_measures_the_wasm_module_alone(monkeypatch):
+    b = _Board()
+    _pushes(monkeypatch, b, fresh=False)
+    st = pp.Stage(b, "c3_zero", "firmware/x", log=lambda *a: None)
+    took = []
+    monkeypatch.setattr(st, "cart", lambda title, label, n, tier=None: took.append(label))
+    st._compiled("/tmp/jet")
+    assert took == ["Jet Teapot uncapped"]
+    assert not any("consent" in str(s) or s == "take" for s in b.said)
+    assert not any(isinstance(s, tuple) and s[0] == "drop" for s in b.said)
+
+
+@pytest.mark.parametrize("ran", ["wasm", None])
+def test_a_run_on_another_tier_than_asked_is_not_measured(monkeypatch, ran):
+    import p4_perf
+
+    class B(_Board):
+        def pyval(self, expr, timeout=None, strict=False):
+            self.said.append(expr)
+            return ran if "verdict" in expr else False
+
+        def leave_cart(self):
+            self.said.append("leave")
+
+    b = B()
+    st = pp.Stage(b, "cores3", "firmware/x", log=lambda *a: None)
+    monkeypatch.setattr(p4_perf, "measure", lambda *a, **k: {
+        "title": "Jet Teapot", "fps": 16.0, "n": 4})
+    with pytest.raises(RuntimeError, match="not measured"):
+        st.cart("Jet Teapot", "Jet Teapot native uncapped", 2, tier="elf")
+    assert "Jet Teapot native uncapped fps" not in st.metrics
+    assert b.said[-1] == "leave"
+
+
+def test_the_modal_arm_times_the_menus_first_frame_and_gives_frame_back(tmp_path, monkeypatch):
+    """`modal open`'s arm, run on a host console as the dev channel runs it
+    on a board: the next frame opens the system menu and is timed into
+    `ws._modal_us`, and `ws.frame` is the console's own again after it."""
+    import time
+    from ws_helpers import build_desktop_ws
+    ws = build_desktop_ws(tmp_path)
+    ws.frame(1 / 30)
+    monkeypatch.setattr(time, "ticks_us", lambda: int(time.monotonic() * 1e6), raising=False)
+    monkeypatch.setattr(time, "ticks_diff", lambda a, b: a - b, raising=False)
+    exec(pp._MODAL_ARM, {"ws": ws})
+    assert ws.sysmenu.open and ws._modal_us is None
+    ws.frame(1 / 30)
+    assert ws._modal_us is not None and ws._modal_us >= 0
+    assert "frame" not in vars(ws)

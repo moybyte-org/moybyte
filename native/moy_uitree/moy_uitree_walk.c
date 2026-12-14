@@ -417,8 +417,20 @@ int uit_role_keys(uit_t *e, int pad, int key)
         n += role_key(e, UIT_A_ROLE_MENU, "pad menu on");
     if (pad & UIT_PAD_Y)
         n += role_key(e, UIT_A_ROLE_MORE, "pad more on");
-    if (key == 'm')
-        n += role_key(e, UIT_A_ROLE_MORE, "key more on");
+    // M on every keyboard: the menu of the focused row, else the page's More
+    // (docs/history/input_review_2026-12.md §5.1 rule 7), as a pad's X and Y
+    if (key == 'm' || key == 'M' || key == ((UIT_KEY_F1 + 9) | UIT_KEY_SHIFT) || key == UIT_KEY_MENU)
+        n += role_key(e, UIT_A_ROLE_MENU, "key menu on") || role_key(e, UIT_A_ROLE_MORE, "key more on");
+    else if (key == UIT_KEY_F1 + 1)
+        n += role_key(e, UIT_A_ROLE_RENAME, "key rename on");
+    else if (key == 0x0E || key == 'n' || key == 'N')
+        n += role_key(e, UIT_A_ROLE_NEW, "key new on");
+    else if (key == 0x04)
+        n += role_key(e, UIT_A_ROLE_DUPLICATE, "key duplicate on");
+    else if (key == 0x7F)
+        n += role_key(e, UIT_A_ROLE_DELETE, "key delete on");
+    else if (key == 0x06 || key == '/')
+        n += role_key(e, UIT_A_ROLE_SEARCH, "key search on");
     return n;
 }
 
@@ -1061,15 +1073,55 @@ static int on_row(uit_t *e)
     return e->has_focused && e->focused.gen == e->gen && e->focused.row >= 0;
 }
 
-// Whether action a goes in the band by its keys, and is available: an arrow role or a
-// letter; under a pad, which types no letter, an arrow role or the more role its Y
+// Whether row `row` of model `m`, node k's, draws the menu button where it is focused (the
+// toolkit's moy_ui_twin): on a board whose pad reaches the menu only by a chord (the CoreS3's
+// Select+A), under that pad, where the menu role's action runs on it as role_key runs it.
+static int twin_on(uit_t *e, int k, int m, int row)
+{
+    if (!moy_ui_menu_twin() || e->input != UIT_IN_PAD || m < 0 || row < 0)
+        return 0;
+    int act = -1;
+    for (int a = 0; a < e->nacts && act < 0; a++)
+        if (e->acts[a].flags & UIT_A_ROLE_MENU)
+            act = a;
+    if (act < 0)
+        return 0;
+    for (int g = 0; g < e->nnodes; g++)
+        if (hangs(e, g, act) && uit_model_of(e, g) >= 0)
+            return hangs(e, k, act) && uit_act_can(e, act, m, row);
+    return uit_act_can(e, act, -1, -1);
+}
+
+// The keys a keyboard does a verb's role with (uit_role_keys), as the band spells
+// them: the desk keyboard's and the T-Deck's, which has no F-keys, Del or Ctrl and
+// reaches rename, duplicate and delete in the row's menu (M). NULL: none there.
+static const char *verb_keys(const uit_t *e, int f)
+{
+    int tdeck = e->input == UIT_IN_TDECK;
+    if (f & UIT_A_ROLE_RENAME)
+        return tdeck ? NULL : "F2";
+    if (f & UIT_A_ROLE_NEW)
+        return "N";
+    if (f & UIT_A_ROLE_DUPLICATE)
+        return tdeck ? NULL : "Ctrl D";
+    if (f & UIT_A_ROLE_DELETE)
+        return tdeck ? NULL : "Del";
+    if (f & UIT_A_ROLE_SEARCH)
+        return "search";
+    return NULL;
+}
+
+// Whether action a goes in the band by its keys, and is available: an arrow role, a
+// letter, a verb's role a keyboard has a key for, and the menu role M opens where focus
+// is on a row; under a pad, which types no letter, an arrow role or the more role its Y
 // presses, and the menu role its X does where focus is on a row.
 static int band_key(uit_t *e, int a)
 {
     int f = e->acts[a].flags;
     int keyed = e->input == UIT_IN_PAD ? (f & (UIT_A_ARROWS_V | UIT_A_ARROWS_H | UIT_A_ROLE_MORE)) ||
                                              ((f & UIT_A_ROLE_MENU) && on_row(e))
-                                       : e->acts[a].letter || (f & (UIT_A_ARROWS_V | UIT_A_ARROWS_H));
+                                       : e->acts[a].letter || (f & (UIT_A_ARROWS_V | UIT_A_ARROWS_H)) ||
+                                             verb_keys(e, f) || ((f & UIT_A_ROLE_MENU) && on_row(e));
     return keyed && uit_act_can(e, a, -1, -1);
 }
 
@@ -1082,10 +1134,10 @@ static int hint_keys(uit_t *e, uit_buf_t *b, int a)
     int ax = e->acts[a].flags & (UIT_A_ARROWS_V | UIT_A_ARROWS_H);
     int pad = e->input == UIT_IN_PAD;
     uint32_t n, at = uit_tmpl_render(e, e->acts[a].hint, -1, -1, &n);
-    if (pad && !ax && n == 0)
-        return a;                   // a role's action the band does not name (hint="")
+    if (!ax && n == 0)
+        return a;                   // a key or a role's action the band does not name (hint="")
     int two = 0;
-    if (a + 1 < e->nacts && (ax || !pad) && band_key(e, a + 1) &&
+    if (a + 1 < e->nacts && (ax || (!pad && e->acts[a].letter && e->acts[a + 1].letter)) && band_key(e, a + 1) &&
         (e->acts[a + 1].flags & (UIT_A_ARROWS_V | UIT_A_ARROWS_H)) == ax) {
         uint32_t n2, at2 = uit_tmpl_render(e, e->acts[a + 1].hint, -1, -1, &n2);
         two = n2 == n && !memcmp(e->scratch.p + at, e->scratch.p + at2, n);
@@ -1098,6 +1150,10 @@ static int hint_keys(uit_t *e, uit_buf_t *b, int a)
     } else if (pad) {
         int menu = e->acts[a].flags & UIT_A_ROLE_MENU;
         hint_add(b, menu ? "options" : "more", menu ? 7 : 4);
+    } else if (!e->acts[a].letter) {
+        const char *k = verb_keys(e, e->acts[a].flags);
+        k = k ? k : "options";      // the menu role: M
+        hint_add(b, k, (uint32_t)strlen(k));
     } else {
         int l = e->acts[a].letter, l2 = two ? e->acts[a + 1].letter : 0;
         keys[0] = (char)(l >= 'a' && l <= 'z' ? l - 32 : l);
@@ -1590,8 +1646,7 @@ static int col_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int m
 
 static void walk(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row);
 // Node `k`'s scroll region opened (`ui.scroll`'s, a placed rows list's): its gen counts what it
-// reads, so its scroll takes shift frames; `lit`'s SC_FOLLOW keeps its foot in view, SC_SNAP
-// draws it in whole units.
+// reads, so its scroll takes shift frames; `lit`'s SC_FOLLOW keeps its foot in view.
 static void scroll_open(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int lit)
 {
     const char *key = uit_str(e, NODE(k)->key);
@@ -1600,8 +1655,6 @@ static void scroll_open(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k
     moy_ui_over_none(&o);
     if (lit & SC_FOLLOW)
         moy_ui_over_put(&o, MOY_UI_OV_FOLLOW, &one);
-    if (lit & SC_SNAP)
-        moy_ui_over_put(&o, MOY_UI_OV_SNAP, &one);
     if (gen >= 0)
         moy_ui_over_put(&o, MOY_UI_OV_GEN, &gen);
     moy_ui_api_scroll(c, s, span_of(key, strlen(key)), &o);
@@ -1702,6 +1755,12 @@ static void draw_card(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
     int32_t out[5];
     moy_ui_api_card(c, s, sspan(e, a1, n1), sspan(e, a2, n2), &o, out);
     pic_draw(e, c, k, pa, pn, out);
+    if ((out[4] & MOY_UI_ST_FOCUS) && out[2] > 0 && twin_on(e, k, model, row)) {
+        // the menu button over its picture, as clipped
+        int32_t q[4] = {e->rect[0], e->rect[1], e->rect[2], e->rect[3] > e->band_h ? e->rect[3] - e->band_h : 0};
+        moy_ui_api_card_clip(c, q);
+        moy_ui_api_tile_twin(c, s, out, q);
+    }
     if ((out[4] & 2) && N->act >= 0 && uit_act_can(e, N->act, model, row))
         fire(e, N->act, k, model, row, NULL);
 }
@@ -1919,6 +1978,8 @@ static UIT_OWN_FRAME void draw_carousel(uit_t *e, moy_ui_ctx_t *c, const moy_ui_
             }
             e->scratch.n = mark;
             moy_ui_api_tile_end(c, s, tile, Q);
+            if (rest && focused && twin_on(e, cd, m, r))
+                moy_ui_api_tile_twin(c, s, tile, Q);
         }
         if (n && cd >= 0) {
             uint32_t mark = e->scratch.n, n1, n2;
@@ -2104,6 +2165,8 @@ static UIT_OWN_FRAME void draw_cells(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
                     n1 = 0;
                 moy_ui_api_cells_card(c, s, g, t, V, on, sspan(e, a1, n1), ink >= 0 ? ink : MOY_UI_O_NONE);
                 e->scratch.n = mark;
+                if (on && twin_on(e, cd, m, r))
+                    moy_ui_api_tile_twin(c, s, pt, V);
             }
         }
     }
@@ -2462,7 +2525,7 @@ static void draw_pics(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
         int32_t room = e->rect[3] > e->band_h ? e->rect[3] - e->band_h : 0;
         for (int i = 0, p = (int)items; i < count; i++) {
             size_t n = strlen(e->scratch.p + p);
-            int32_t r[9] = {0, 0, 0, 0, e->rect[0], e->rect[1], e->rect[2], room, 0};
+            int32_t r[12] = {0, 0, 0, 0, e->rect[0], e->rect[1], e->rect[2], room, 0, 0, 0, 0};
             moy_ui_api_pics_tile(c, box, count, i, r);
             moy_ui_api_card_clip(c, r + 4);
             if (n && r[6] > 0 && r[7] > 0)
@@ -2648,8 +2711,10 @@ static UIT_OWN_FRAME void draw_popover(uit_t *e, moy_ui_ctx_t *c, const moy_ui_s
         if (n > 4 && !memcmp(want + n - 4, ".cur", 4))
             for (int l = 0; l < e->nnodes; l++) {
                 const uit_node_t *L = NODE(l);
+                if (!UIT_IS_LIST(L->kind) || L->cur < 0 || L->slot < 0)
+                    continue;
                 const char *mn = uit_str(e, e->slots[L->slot].name);
-                if (UIT_IS_LIST(L->kind) && L->cur >= 0 && strlen(mn) == n - 4 && !memcmp(mn, want, n - 4)) {
+                if (strlen(mn) == n - 4 && !memcmp(mn, want, n - 4)) {
                     const uit_slot_t *C = &e->slots[L->cur];
                     want = C->s ? C->s : "", wn = C->sn;
                     break;
@@ -4509,6 +4574,8 @@ static void link_two(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
     r2.count = sspan(e, a[4], n[4]);
     r2.tag = sspan(e, a[5], n[5]);
     r2.mark = sspan(e, a[6], n[6]);
+    if (twin_on(e, k, model, row))
+        moy_ui_api_twin(c);
     if (moy_ui_api_value2(c, s, sspan(e, a[0], n[0]), &r2, &o) && uit_act_can(e, N->act, model, row))
         fire(e, N->act, k, model, row, NULL);
 }
@@ -4710,6 +4777,8 @@ static UIT_OWN_FRAME void draw_leaf(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
         a2 = text(e, k, 1, model, row, &n2);
         over_for(e, k, model, row, c, &o, id);
         value_over(e, k, model, row, &o);
+        if (N->kind == UIT_LINK && twin_on(e, k, model, row))
+            moy_ui_api_twin(c);
         if (moy_ui_api_value(c, s, N->kind == UIT_INFO ? MOY_UI_V_INFO : MOY_UI_V_LINK, sspan(e, a1, n1),
                              sspan(e, a2, n2), &o) &&
             N->kind == UIT_LINK && uit_act_can(e, N->act, model, row))
@@ -7301,10 +7370,13 @@ static void placed_popover(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, in
     moy_ui_api_popover(c, s, span_of("", 0), 0, NULL);
 }
 
-// A placed page's band hints (`uitree_editor.Engine._hints`): a dialog's; none over a note; under
-// a popover or a closer row, the arrows' walk of its list, what Enter does on the focused stop
-// (and Shift+Enter in a field) and what Back closes; else none while nothing or a text editor
-// holds focus (a text surface keeps its keys), the focused stop's otherwise.
+// A placed page's band hints: a dialog's; none over a note; under a popover or a closer row, the
+// arrows' walk of its list, what Enter does on the focused stop (and Shift+Enter in a field) and
+// what Back closes; else none while nothing or a text editor holds focus (a text surface keeps
+// its keys), the focused stop's otherwise. A focus in passage (its stop gone from the last frame,
+// the page's begin passing it on to a stop of its own: a tab stepped to rows a frame later)
+// keeps the band the last frame drew, hints and all, so the page does not grow by the band for
+// that one frame.
 static void placed_hints(uit_t *e, uit_buf_t *b, int pages)
 {
     b->n = 0;
@@ -7319,6 +7391,8 @@ static void placed_hints(uit_t *e, uit_buf_t *b, int pages)
     if (closer < 0) {
         if (e->has_focused && e->focused.kind != UIT_TEXT_EDITOR)
             hints(e, b, pages);
+        else if (e->passing && e->band_last.n)
+            uit_buf_put(b, e->band_last.p, e->band_last.n - 1);
         return;
     }
     if (pop >= 0)
@@ -7545,6 +7619,8 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     e->fs = fs;
     e->input = input;
     e->taps = moy_ui_api_taps(c);
+    if (moy_ui_api_twin_taken(c) && e->nnodes && uit_dialog(e) < 0 && !e->editing)
+        role_key(e, UIT_A_ROLE_MENU, "twin menu on");      // the menu button tapped: Select+A's
     e->sink = s;
     uit_pics_frame(e);
     e->cx = (int16_t)x, e->cy = (int16_t)y, e->cw = (int16_t)w, e->ch = (int16_t)h;
@@ -7558,6 +7634,8 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     int pages = (flags >> 8) & 0xff;
     uit_id_t last = e->focused;             // the last frame's focus
     int had_last = e->has_focused;
+    if (c->elsewhere)
+        e->passing = 0;                     // the keys went to another surface, not a stop of this page
     // the page
     moy_ui_over_t o;
     moy_ui_over_none(&o);
@@ -7581,11 +7659,15 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
         e->gv += (uint32_t)(input + 1) * 40503u;
     if (e->placed && (flags & UIT_F_BAND)) {
         // a placed page's hints band takes the page's foot only while its focus has hints (a
-        // focus the last frame landed on): the page's layout moves with it, so its gen does
+        // focus the last frame landed on): the page's layout moves with it, and its pixels with
+        // what it names, so its gen does
         uit_buf_t band = {0};
         placed_hints(e, &band, pages ? pages : 1);
+        uint32_t h = 2166136261u;
+        for (uint32_t i = 0; i < band.n; i++)
+            h = (h ^ (uint8_t)band.p[i]) * 16777619u;
         if (band.n)
-            e->gv += 2654435761u;
+            e->gv += 2654435761u + h;
         uit_buf_free(&band);
     }
     e->page_gen = -1;
@@ -7790,7 +7872,7 @@ ids:;
     e->page_tabs = e->page_tabs_now;
     e->page_tabs_gen = e->gen;
     // after: what holds focus, and whether the band named another node's verbs
-    int had = e->has_focused, was_editing = e->editing;
+    int had = e->has_focused, was_editing = e->editing, was_passing = e->passing;
     uit_id_t was = e->focused;
     focus_after(e, c, moved, ahead, had_last ? &last : NULL);
     edit_sync(e, c);
@@ -7804,11 +7886,17 @@ ids:;
         snprintf(e->lost, sizeof e->lost, "%s", e->focus_key);
     } else
         e->lost[0] = 0;
+    e->passing = (uint8_t)(had && !e->has_focused && e->lost[0]);
+    if (e->placed) {
+        e->band_last.n = 0;
+        if (hb.n)
+            uit_buf_put(&e->band_last, hb.p, hb.n - 1);
+    }
     // the hints a moved focus names, which its band shows: a page with no band, drawn while
     // the keys are another surface's (no stop holds focus there and no strip shows its hints),
     // owes no frame for them
     if ((!c->elsewhere || (flags & UIT_F_BAND)) &&
-        (had != e->has_focused || was_editing != e->editing ||
+        (had != e->has_focused || was_editing != e->editing || was_passing != e->passing ||
          (had && (was.node != e->focused.node || was.gen != e->focused.gen)))) {
         uit_buf_t hb2 = {0};
         if (e->placed)

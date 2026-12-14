@@ -70,6 +70,9 @@ void moy_match_kernel_poll(uint32_t now);
 void moy_tty_tail(void);
 #endif
 #pragma weak moy_tty_tail
+// The console's lines (moy_conline.h): a board's alone.
+void moy_conline_tick(void);
+#pragma weak moy_conline_tick
 #if __has_include("moy_glass_loop.h")
 #include "moy_glass_loop.h"
 #else
@@ -247,6 +250,10 @@ static void b_repaint(void) {
 }
 
 static void b_tail(uint32_t now, bool drew) {
+    // ESP-IDF's lines an open console line held back (moy_conline.h).
+    if (moy_conline_tick != NULL) {
+        moy_conline_tick();
+    }
     if (moy_input_loop_tail != NULL) {
         moy_input_loop_tail();
     }
@@ -279,11 +286,19 @@ static void b_tail(uint32_t now, bool drew) {
 }
 
 #if MOY_ON_BOARD
+// The installer's request, forgotten once the OS runs (moy_ota.h, THE
+// INSTALLER): weak, for an image without the network.
+void moy_installer_forget(void);
+#pragma weak moy_installer_forget
+
 // The OTA confirm: the image proved itself (painted, and kept looping).
 static void b_healthy(void) {
     if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
         const esp_partition_t *p = esp_ota_get_running_partition();
         printf("Moybyte OTA: marked app valid (slot %s)\n", p ? p->label : "?");
+    }
+    if (moy_installer_forget != NULL) {
+        moy_installer_forget();
     }
 }
 
@@ -467,11 +482,29 @@ static bool w_vmstop(int argc, char **argv, const char *line) {
     return true;
 }
 
-// heapwalk [stop [all]|off]: DEV. PSRAM's large used and free blocks by
-// address, now; `stop` walks again at each stop's down point and its run's
-// end, `all` with every used block (moy_kernel_heapwalk).
+// heapwalk [int|run|trace|stop [all]|off]: DEV. PSRAM's large used and free
+// blocks by address, now; `int` internal SRAM's; `run` the last compiled
+// run's window, every used block; `trace` starts naming each new block's
+// maker (a debug image's); `stop` walks PSRAM again at each stop's down point
+// and its run's end, `all` with every used block (moy_kernel_heapwalk).
 static bool w_heapwalk(int argc, char **argv, const char *line) {
     (void)line;
+    if (argc > 1 && strcmp(argv[1], "run") == 0) {
+        moy_loop_say("REMOTE heapwalk run %s",
+                     moy_kernel_heapwalk_run("run") ? "ok" : "no window");
+        return true;
+    }
+    if (argc > 1 && strcmp(argv[1], "trace") == 0) {
+        int t = moy_kernel_heapwalk_trace();
+        moy_loop_say("REMOTE heapwalk trace %s",
+                     t > 0 ? "on" : t == 0 ? "refused" : "not in this image");
+        return true;
+    }
+    if (argc > 1 && strcmp(argv[1], "int") == 0) {
+        moy_kernel_heapwalk_int("int");
+        moy_loop_say("REMOTE heapwalk int");
+        return true;
+    }
     if (argc > 1) {
         bool on = strcmp(argv[1], "stop") == 0;
         bool all = on && argc > 2 && strcmp(argv[2], "all") == 0;
@@ -715,6 +748,10 @@ static moy_loop_ops_t s_down;
 
 void moy_loop_board_down(void) {
     s_serial = false;
+    // No VM: a shell's run is its caller's (moy_sh_board_run), never parked
+    // on a loop job. The loop starts out with one, and the floor, which no
+    // VM ever ran before, would otherwise park a run no frame resumes (#86).
+    moy_loop_set_vm(false);
     memset(&s_down, 0, sizeof(s_down));
     s_down.ticks_ms = b_ms;
     s_down.ticks_us = b_us;

@@ -118,6 +118,7 @@ _SIGS = (
     ("moy_web_stamp_text", [], _P),
     ("moy_net_free", [ctypes.c_void_p], None),
     ("moy_net_host_stamp", [_P], None),
+    ("moy_net_host_serve_prefs", [_P], None),
     ("moy_page_name", [ctypes.c_void_p, ctypes.c_void_p], None),
     ("moy_net_host_loader", [ctypes.c_char_p, _Z, _I], _I),
     ("moy_page_forget", [], None),
@@ -137,15 +138,25 @@ _SIGS = (
                               ctypes.POINTER(_Z)], _P),
     ("moy_ota_canonical", [_P, _Z, ctypes.c_void_p, _Z], _Z),
     ("moy_ota_canonical_c6", [_P, _Z, ctypes.c_void_p, _Z], _Z),
+    ("moy_ota_canonical_installer", [_P, _Z, ctypes.c_void_p, _Z], _Z),
     ("moy_ota_judge", [_P, _Z, _P, _I, ctypes.c_void_p, _I,
                        ctypes.c_void_p, _Z], _I),
     ("moy_ota_judge_c6", [_P, _Z, _I, ctypes.c_void_p, _I, ctypes.c_void_p, _Z],
      _I),
+    ("moy_ota_judge_installer", [_P, _Z, _I, ctypes.c_void_p, _I, ctypes.c_void_p, _Z],
+     _I),
     ("moy_ota_check", [_P, _P, _I, ctypes.POINTER(ctypes.c_void_p), _PZ], _I),
     ("moy_ota_trust", [ctypes.c_void_p, _I], None),
-    ("moy_ota_layout_of", [_P, _Z, ctypes.c_void_p], _I),
+    ("moy_ota_layout_of", [_P, _Z, _I, ctypes.c_void_p], _I),
     ("moy_ota_error", [], _P),
     ("moy_ota_dl_begin", [_P, ctypes.c_uint32, _P, _I], _I),
+    ("moy_ota_dl_file", [_P, ctypes.c_uint32, _P, _P], _I),
+    ("moy_ota_dl_installer", [_P, ctypes.c_uint32, _P, _P], _I),
+    ("moy_installer_current", [ctypes.c_uint32, _P], _I),
+    ("moy_installer_speaks", [], _I),
+    ("moy_installer_speaks_of", [_P], _I),
+    ("moy_installer_boot", [ctypes.c_char_p, _Z], _I),
+    ("moy_installer_forget", [], None),
     ("moy_ota_dl_step", [ctypes.c_uint32], _I),
     ("moy_ota_dl_finish", [], _I),
     ("moy_ota_cancel", [], None),
@@ -682,6 +693,10 @@ def ota_canonical_c6(manifest_text):
     return _canon(_lib().moy_ota_canonical_c6, manifest_text)
 
 
+def ota_canonical_installer(manifest_text):
+    return _canon(_lib().moy_ota_canonical_installer, manifest_text)
+
+
 def ota_judge(text, board, require_sig, keys=None):
     """None when the manifest passes, else the reason it is refused."""
     t = _bytes(text)
@@ -698,6 +713,16 @@ def ota_judge_c6(text, require_sig, keys=None):
     t = _bytes(text)
     why = ctypes.create_string_buffer(48)
     rc = _with_keys(keys, lambda arr, n: _lib().moy_ota_judge_c6(
+        t, len(t), 1 if require_sig else 0, arr, n, why, 48))
+    if rc is None:
+        return "no usable key"
+    return None if rc == 0 else why.value.decode("utf-8")
+
+
+def ota_judge_installer(text, require_sig, keys=None):
+    t = _bytes(text)
+    why = ctypes.create_string_buffer(48)
+    rc = _with_keys(keys, lambda arr, n: _lib().moy_ota_judge_installer(
         t, len(t), 1 if require_sig else 0, arr, n, why, 48))
     if rc is None:
         return "no usable key"
@@ -721,11 +746,12 @@ def ota_check(url, board, require_sig):
     return (rc, _ota_err() if rc < 0 else None)
 
 
-def _layout_of(table):
-    """moy_ota_layout_of: a partition table's layout id, or None."""
+def _layout_of(table, area=False):
+    """moy_ota_layout_of: a partition table's layout id, with a code area or
+    without, or None."""
     t = _bytes(table)
     out = ctypes.create_string_buffer(17)
-    if _lib().moy_ota_layout_of(t, len(t), out) != 0:
+    if _lib().moy_ota_layout_of(t, len(t), 1 if area else 0, out) != 0:
         return None
     return out.value.decode("ascii")
 
@@ -734,6 +760,62 @@ def ota_dl_begin(url, size, sha256, sink):
     if _lib().moy_ota_dl_begin(_bytes(url), int(size), _bytes(sha256 or ""),
                                int(sink)) != 0:
         raise ValueError(_ota_err())
+
+
+def ota_dl_file(url, size, sha256, path):
+    if _lib().moy_ota_dl_file(_bytes(url), int(size), _bytes(sha256 or ""),
+                              _bytes(path)) != 0:
+        raise ValueError(_ota_err())
+
+
+def ota_dl_installer(url, size, sha256, speaks):
+    if _lib().moy_ota_dl_installer(_bytes(url), int(size), _bytes(sha256 or ""),
+                                   _bytes(speaks)) != 0:
+        raise ValueError(_ota_err())
+
+
+def ota_installer_current(size, sha256):
+    return bool(_lib().moy_installer_current(int(size), _bytes(sha256 or "")))
+
+
+def ota_installer():
+    return _lib().moy_installer_speaks()
+
+
+def ota_installer_boot(manifest):
+    data = None if manifest is None else _bytes(manifest)
+    rc = _lib().moy_installer_boot(data, len(data) if data else 0)
+    if rc != 0:
+        raise OSError(-rc, "installer")
+
+
+def ota_installer_forget():
+    _lib().moy_installer_forget()
+
+
+def _installer(speaks):
+    """The host's installer: what it reads (MOY_INSTALLER_*), 0 for none; and
+    the request it holds, None for none."""
+    d = _lib()
+    ctypes.c_int.in_dll(d, "moy_installer_host").value = speaks
+    n = ctypes.c_int.in_dll(d, "moy_installer_host_n").value
+    if n < 0:
+        return None
+    return ctypes.string_at(ctypes.addressof(
+        (ctypes.c_char * 8192).in_dll(d, "moy_installer_host_want")), n).decode("utf-8")
+
+
+def _inst_part(cap=None):
+    """The host's installer partition: its bytes as the OS last wrote them
+    (b"" when it never did); `cap` sets its size (0: the board has none) and
+    empties it."""
+    d = _lib()
+    if cap is not None:
+        ctypes.c_uint32.in_dll(d, "moy_inst_host_cap").value = cap
+        ctypes.c_uint32.in_dll(d, "moy_inst_host_n").value = 0
+    n = ctypes.c_uint32.in_dll(d, "moy_inst_host_n").value
+    p = ctypes.c_void_p.in_dll(d, "moy_inst_host_data").value
+    return ctypes.string_at(p, n) if p and n else b""
 
 
 def ota_slot_begin(size):
@@ -816,12 +898,14 @@ def _slot_reset(cap=4 << 20, room=0xFFFFFFFF):
         d, "moy_slot_host_booted")), 0, 16)
 
 
-def _table(data=b""):
-    """The host's running partition table: `data`, b"" for none."""
+def _table(data=b"", area=False):
+    """The host's running partition table: `data`, b"" for none; and whether
+    its store has a code area."""
     d = _lib()
     buf = (ctypes.c_uint8 * 0xC00).in_dll(d, "moy_table_host")
     ctypes.memmove(buf, data, min(len(data), 0xC00))
     ctypes.c_uint32.in_dll(d, "moy_table_host_n").value = min(len(data), 0xC00)
+    ctypes.c_uint32.in_dll(d, "moy_store_host_area").value = 1 if area else 0
 
 
 def _link(ip=None):
@@ -873,6 +957,13 @@ def _c6_record():
             ctypes.c_int.in_dll(d, "moy_net_host_c6_ended").value,
             ctypes.c_int.in_dll(d, "moy_net_host_c6_active").value,
             ctypes.c_int.in_dll(d, "moy_net_host_c6_writes").value)
+
+def _serve_prefs(folder):
+    """Name app folder `folder` (None: none) as the one whose service keeps
+    its prefs, as a Zero's live socket serving its app does
+    (moy_sync_apply.c's moy_prefs_service_owns)."""
+    _lib().moy_net_host_serve_prefs(None if folder is None else folder.encode())
+
 
 def _bake(blobs, stamp="0 0 none", carts=None):
     """Name the page {served name: bytes} the way an image names one, and

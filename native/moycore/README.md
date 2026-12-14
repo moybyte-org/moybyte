@@ -22,6 +22,10 @@ plays the queue.
 **Several runs are open at once, each a row** (`moycore_lua.h`, THE RUNS ARE
 ROWS): its VM, console, layers, paint images and scenes, p8 machine and
 OWNER. `run_begin` answers the run's handle and makes its row current;
+its sheet is the caller's, or with `SHEET_OWN` a blank one of the run's own
+in PSRAM, which `sheet_file` fills from the cart's sprite file in C and
+`sheet_adopt` swaps for the caller's once the project's sheet is built (a
+run in C builds none in Python, `ProjectStore.defer_sheet`);
 `use(h)` makes it current again, and every other verb acts on the current
 row, so the glue (`device/moycore_glue.py`) calls `use` before each call into
 its run. A row is held only while its run is, internal SRAM first on a
@@ -119,7 +123,7 @@ traps -- so nothing here is touched from another core.
 mono, a queue of 2,048 frames unless the manifest's `"moybyte":
 {"audio_ring": n}` asks otherwise; moy-spec SPEC.md §16.9) is libmoy's
 `moy_stream`, and where the image carries `moy_audio` (its cmake defines
-`MOY_AUDIO_SND`) and the core-1 feeder runs, moycore points the binding's
+`MOY_AUDIO_SND`) and the feeder runs, moycore points the binding's
 `snd` at it (`native/moy_audio/moy_audio_snd.h`): the feeder adds the queue
 into every chunk after the synth, under the same master level, so the cart's
 §8 verbs, the console's sounds and Settings' volume all still apply and the
@@ -202,7 +206,7 @@ halves, one switch each:
 | request | where it comes from |
 |---|---|
 | 1–256 bytes | the **small-object pool**: eight size classes (16/32/48/64/96/128/192/256), each carved out of 8KB PSRAM chunks that serve one class apiece |
-| anything larger | `heap_caps_realloc`, **internal SRAM first** down to the `set_sram_floor` headroom, PSRAM when the floor says no |
+| anything larger | `heap_caps_realloc`, **internal SRAM first** down to the `set_sram_floor` headroom and up to the run's bound (`MOYCORE_SRAM_CAP` for a game, none for an app, a tool or a script: `sram_cap_next`), PSRAM when either says no |
 
 The pool exists because on the S3 the IDF allocator costs about **9 µs per
 malloc and 2 µs per free** with its control structures in PSRAM — a Lua `{}` is
@@ -465,7 +469,9 @@ and in the browser a layer's pixels and a paint image are the run's own C
 and the int-handle prelude in `runtime/run/lua_ext.py`. Scenes are C on both Lua
 hosts (`moycore_scene.h`): the cart's `.moyscene` texts go to the run before
 the load (`scene_put`), are parsed there into Lua row tables, and
-`draw_scene` draws the live rows, so no scene verb crosses.
+`draw_scene` draws the live rows, so no scene verb crosses. A paint image
+keeps its text for the run, and its indices are a cache the run may drop
+and decode again (moycore_lua.c's THE INDICES ARE A CACHE).
 
 A compiled cart reaches the same tables through
 three import modules named for the extensions its manifest declares

@@ -51,6 +51,8 @@ moybyte_patch_native_code_free
 # internal SRAM, which no cache stands in front of.
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
+# DECLINED moybyte_patch_code_save -- MOY_CODE_SAVE (a console saving its own compiles, #81) is the console boards'; this headless board runs no game cart and its header does not carry it
+# DECLINED moybyte_patch_native_in_place -- it runs the machine code of a copy this board saves (MOY_CODE_SAVE), which it does not
 # An equal-length slice store moves no tail: every board takes it.
 moybyte_patch_slice_store
 # DECLINED moybyte_patch_fatfs_lfn -- the Zero runs no program on a task of its
@@ -61,6 +63,7 @@ moybyte_patch_import_cache
 # machine.PWM takes its LEDC channels and timers from the kernel's book: every
 # board that links moy_kernel takes it.
 moybyte_patch_pwm_ledc_book
+# DECLINED moybyte_patch_makeimg_slot -- one factory slot and no installer: its app is the first app partition, as stock.
 # Improv's setup over the USB-Serial/JTAG console, and the console taking what
 # a host sent while the board booted (the XIAO's reasons).
 moybyte_patch_usj_rx_init
@@ -70,6 +73,8 @@ moybyte_patch_usj_improv
 # WiFi's, lwIP's and the native tier's, and stock growth takes it to the last
 # byte: a C3 Zero in setup mode measured 17 KB left for them.
 moybyte_patch_gc_split_reserve
+# DECLINED moybyte_patch_gc_ledger -- the gc heap's areas as the PSRAM
+#    ledger's: this board has no PSRAM and keeps no ledger table (moy_kmem.h).
 # A TCP connection's control block is a slot made with the image: made at
 # its SYN, it sat for the connection's life and 2 MSL after wherever a
 # session's work had left this one heap, splitting its free run.
@@ -98,6 +103,9 @@ moybyte_patch_gc_ptr_bounds
 # DECLINED moybyte_patch_tinyusb_msc_psram -- native/moy_usbdisk is denied, and
 #    the C3 has no USB OTG for TinyUSB at all.
 # DECLINED moybyte_patch_psram_retune -- the S3's MSPI timing for PSRAM; no PSRAM.
+# DECLINED moybyte_patch_gc_shrink_tail -- a grown area's free tail given
+#    back to the C side; headless, no app opens and closes here, and the
+#    heap grows in small steps that leave no large tail to cut.
 # DECLINED moybyte_patch_gc_grow_step -- a console's canvas and layers sharing
 #    PSRAM with the heap; headless and without PSRAM. Tried at 16 KB steps
 #    (2026-11-24) and not taken: a heap grown that slowly met
@@ -115,6 +123,9 @@ moybyte_patch_gc_ptr_bounds
 #    P4's CPU clock switch. Not this chip.
 # DECLINED moybyte_patch_hosted_rx_psram -- ESP-Hosted's SDIO transport, the
 # P4s' C6 link; this board's radio is on-die and no ESP-Hosted transport is built.
+
+# DECLINED moybyte_patch_p4_restart_system -- an ESP32-P4 restart patch: the
+# P4's SDMMC host's DMA, which this chip's boards do not use.
 
 # DECLINED moybyte_patch_sdspi_stack_bounce -- no card, and no PSRAM stack to bounce from.
 

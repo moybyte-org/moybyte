@@ -15,6 +15,12 @@ there (`artwork.follow`).
 from file_widgets import cover_indices
 
 
+# The drawings a board makes (owner, 2026-10-21): a desk board's, and a
+# handheld's and a game's; and a blank drawing's paper index.
+DESK_W, DESK_H = 1024, 600
+GAME_W, GAME_H = 320, 240
+PAPER = 7
+
 DRAWINGS = "drawings"
 WALL_TITLE = "Wallpaper"
 
@@ -74,7 +80,7 @@ class PictureCopies:
         return True
 
     def _targets(self):
-        # System-app identities (Paint itself, Files, Calc, ...) are not game
+        # System-app identities (Paint itself, Files, Handbook, ...) are not game
         # projects; offering them a bg copy would just be clutter.
         return [cart for cart in self._carts.all()
                 if cart.get("type") in ("game", "app") and cart.get("path")

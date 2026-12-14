@@ -58,11 +58,13 @@ import chrome_ops as _ch
 # from cart_api (its one author) and is handed to the session.
 from players import mask_of as _netplay_mask, world_text as _world_text
 from cart_api import CART_BUTTONS as _NET_BUTTONS
+from cart_api import make_run_api
 import os_log as _os_log
 import devices as _devices
 import moybyte as _moybyte
 from moy_play import Tick as TickScheduler     # the kernel's tick model
 import moy_play as _moy_play
+import moy_mem as _mem
 import moy_input as _mi
 from lua_ext import uitree_chunks as _uitree_chunks
 import player_tree as _tree
@@ -198,10 +200,6 @@ from system_api import DEVICE_PERMS, draws_in_look, make_run_grant, make_system_
 import moy_app as _moy_app              # the grant policy (native/moy_app)
 import app_perms as _perms
 
-# The cart-facing text editor (docs/history/text_editing_2026-09.md step 3),
-# imported here rather than reached through the shell: it is a leaf over the
-# Files role and the cart's canvas.
-from editor_handle import EditorHandle, TooLarge
 # What the Player decides about a cart (player_fit) and its diagnostics
 # (player_diag), imported by name so a call costs what it did in this file.
 from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, _unbound_hint, RUNTIME_NAMES, _compiled,
@@ -212,6 +210,10 @@ from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, _unbou
                         _format_newer, _api_newer, needs_notice, touches)
 from player_diag import PlayerDiag, _heap_stats, _moycore_sram
 from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
+import code_area as _code_area          # a compiled Python cart's code (#81)
+from crash_guard import cart_proof as _cart_proof
+from binascii import crc32 as _crc32
+import moy_carts as _carts
 
 
 # Compiled-code cache (#66 exec-arena fix, see Player.start): one entry per
@@ -266,6 +268,7 @@ class Player(PlayerDiag):
     us_draw = 0
     cpu = None
     mem = None
+    code = None                       # a compiled cart's code_area.Running, while it runs
 
     def __init__(self, ws, NAMES, run):
         self.ws = ws
@@ -283,11 +286,12 @@ class Player(PlayerDiag):
         self.deaf = False
         self._deaf_ns = None          # (ns, btn, btnp) the deafness took
         self.quit_asked = False
+        self._playtest = False        # this run is the Editor's Play (start)
         self.ns = None
         self.update = None
         self.draw = None
         self.cart_error = None        # last cart failure text -> on-canvas error panel
-        self.pid = None               # this run's process in the OS log (os_log.begin)
+        self.pid = None               # this run's process (moy_play.begin), its UI objects' key
         self.crash_seq = 0            # ...and its crash's record there, 0: none
         self._notice = None           # a notice's text: the panel is a notice
                                       # while cart_error still holds it (`notice`)
@@ -426,7 +430,11 @@ class Player(PlayerDiag):
         Handed to `make_system_api` as its `editor` factory, so a cart reaches
         it only through the `open_editor` its manifest earned. A document
         past what the heap can hold open is refused with a notice, and the
-        cart gets None, as for no document."""
+        cart gets None, as for no document.
+
+        The handle's module (editor_handle.py, a leaf over the Files role and
+        the cart's canvas) is imported by the first cart that opens one."""
+        from editor_handle import EditorHandle, TooLarge
         try:
             ed = EditorHandle(files, kind, name, mode, canvas, self._theme_colors,
                               clip=clip, host=self.ws, frame=self.face)
@@ -656,6 +664,12 @@ class Player(PlayerDiag):
         decorator lines inserted at-or-before it. Identity when the cart ran the
         pristine bytecode path."""
         ins = self._native_ins
+        if ins is None and line is not None and NATIVE_CARTS and self.run.project is not None:
+            # A copy this console saved from the rewrite (code_area.save_copy)
+            # names the rewrite's lines, which the current source gives again.
+            cart = self.run.project.cart
+            if _carts.compiled_copy(cart) and _code_area.copy_native(cart):
+                ins = self._native_ins = _nativize(_carts.source_text(cart))[1]
         if line is None or not ins:
             return line
         n = 0
@@ -711,6 +725,7 @@ class Player(PlayerDiag):
         self._wasm = False
         self._lua_split = None
         self.play = None
+        _mem.need_end()                # the run's reservation goes with it
         if lua is not None:
             try:
                 lua.close()
@@ -769,10 +784,12 @@ class Player(PlayerDiag):
         self._front_want = False
         self.paused_at = 0
         self.pace.audio_held = 0
-        _os_log.end(self.pid)
         _moybyte.end(self.pid)
         self.pid = None
         self._close_files()
+        # ...and its compiled code's hold on the code area (code_area.Running),
+        # once nothing of the run can call it.
+        code, self.code = self.code, None
         # The dead run's `view(w, h)` must not outlive it: every fullscreen
         # surface shares viewport(), and a lingering view would crop chrome.
         self.run.view = None
@@ -807,6 +824,8 @@ class Player(PlayerDiag):
             if self._app_drawn and self.cart_error is None:
                 self.ws.app_guard.heal()
             self.ws.app_guard.release()
+        # The launch's recent and play rows, left unwritten by the open.
+        self.ws.carts.flush_recent()
         self._end_grant()
         # Nor may its SOUND. The device mixer is a global the cart only ever
         # posts notes to -- libmoy keeps sequencing a looping sfx or music track
@@ -845,6 +864,8 @@ class Player(PlayerDiag):
         self.update = None
         self.draw = None
         self._restore_bg = None
+        if code is not None:
+            code.release()
         # #65: drop the net handler/inbox with the dead run so a stale on_net
         # callback (closing over the cleared ns) can't fire into the next run.
         if self._net is not None:
@@ -968,6 +989,7 @@ class Player(PlayerDiag):
         notice said over its first frames."""
         ws = self.ws
         self._run_seq += 1
+        self._playtest = playtest
         over, self.config_over = self.config_over, None
         t0 = _ticks_ms()
         # Heap stats only in measurement mode: each _heap_stats() is two full
@@ -1016,8 +1038,12 @@ class Player(PlayerDiag):
             # anything of the run is built here (docs/history/kernel_cartpath_2026-10.md
             # section 5.2): an audio session or a buffer made with the VM up
             # would sit inside the free run the stop is about to widen.
-            run = self.pace.launch(cart)
+            run = self.pace.launch(cart, _rt)
             self._run_handle = run
+            # The run's own verdict: the census's, with the module picked.
+            info = _moy_play.info(run) if run else None
+            if info is not None:
+                self.verdict = (info[0], info[1], info[2])
             if run and self.pace.music_keeps_the_vm(run, cart):
                 return False
             if run and self.pace.stop_for(run, cart):
@@ -1083,7 +1109,7 @@ class Player(PlayerDiag):
         t2 = _ticks_ms()
         ns = self._build_namespace(ws, project, cart, wifi, net, gpio, console, over)
         t_api = _ticks_diff(_ticks_ms(), t2)
-        src = project.cart["src"]
+        src = ns.get("_moy_main", project.cart["src"])
         # The driving task's stack high-water mark before the runtime opens,
         # beside the Player's own readings after the open and the frames
         # (moy_play.info): what the cart path costs the S3s' stacks.
@@ -1099,26 +1125,53 @@ class Player(PlayerDiag):
             elif run:
                 _moy_play.end(run, _moy_play.END_CRASH)
             return ok
-        code, t_compile_native, _ckey, _csig = self._compile_python(project, src, ns)
+        # A compiled cart (main.mpy) has no source to compile, and a source
+        # with its current compiled copy runs the copy (moy_carts.compiled_copy):
+        # its code runs from the code area in place, or is read in
+        # (code_area.run). A console that runs no .mpy reads the source.
+        mpy = _compiled(cart) or (_code_area.runs(cart) and _code_area.current(cart))
+        self._native_ins = None
+        if not mpy and src is None:
+            src = _carts.source_text(cart)
+        if not mpy and src is not None and self._saves_now(cart, src):
+            mpy = self._save_copy(project, src, ns)
+        if mpy:
+            code, t_compile_native, _ckey, _csig = None, 0, None, None
+        else:
+            code, t_compile_native, _ckey, _csig = self._compile_python(project, src, ns)
         if self.netplay is not None:
             # The desync check's world digest, when the link has it armed:
             # the cart's globals entering a checkpoint frame.
             self.netplay.world = lambda: _world_text(ns)
         try:
             t4 = _ticks_ms()
-            if code is None:
+            if code is None and not mpy:
                 # The kid's own syntax error surfaces HERE -> the friendly panel.
                 code = compile(src, "<cart>", "exec")
-            # Cache the outcome (native OR bytecode-fallback) for this source
-            # version -- a repeat PLAY re-execs the same code object (see above).
-            _CODE_CACHE[_ckey] = (_csig, code, self._native_ins, self._native_fail)
+            if not mpy:
+                # Cache the outcome (native OR bytecode-fallback) for this source
+                # version -- a repeat PLAY re-execs the same code object (see above).
+                _CODE_CACHE[_ckey] = (_csig, code, self._native_ins, self._native_fail)
             t_compile = t_compile_native + _ticks_diff(_ticks_ms(), t4)
             t5 = _ticks_ms()
             _was = _cart_text(self._boundary)
             a0 = _allocated()
             self._hook = None
             try:
-                exec(code, ns)
+                if mpy:
+                    try:
+                        self.code = _code_area.run(cart, ns)
+                    except ValueError as exc:
+                        # A copy the loader refuses as another VM's, before
+                        # any of it ran: main's source runs in its place.
+                        if _compiled(cart) or not _code_area.foreign(exc):
+                            raise
+                        print("Moybyte code: %s's copy is another console's: its source runs"
+                              % (cart.get("id") or cart.get("title")))
+                        _code_area.drop_copy(cart)
+                        exec(compile(_carts.source_text(cart), "<cart>", "exec"), ns)
+                else:
+                    exec(code, ns)
                 t_exec = _ticks_diff(_ticks_ms(), t5)
                 t6 = _ticks_ms()
                 # A RESPONSIVE app cart (#181) is told its geometry BEFORE _init, so
@@ -1149,7 +1202,8 @@ class Player(PlayerDiag):
             # exception whose __str__ itself raises would otherwise escape here and
             # become the exact silent device hang the panel exists to prevent.
             self.cart_error = _err_text(exc)
-            self.crash_line = self._python_crash_line(exc, src)
+            self.crash_line = self._python_crash_line(
+                exc, src if src is not None else _carts.source_text(cart))
             self._crashed(exc, self.cart_error)
             self.crash_file = None      # the python tier runs main and nothing else
             h1 = _hs()
@@ -1183,13 +1237,16 @@ class Player(PlayerDiag):
 
 
     def _log_begin(self, cart):
-        """This run is a process of the OS log (runtime/system/os_log.py): a
-        pid named by the cart's id, current until the run's world is
-        released; a re-run without a release ends the last one first."""
-        _os_log.end(self.pid, "restart")
-        _moybyte.end(self.pid)
+        """This run is a process of the running set (moy_play.begin): a pid
+        named by the cart's id, the front run's (current) until the run's
+        world is released. A re-run without a release ends the last one
+        first and keeps its place: a background run's stays in the back."""
+        was = self.pid
+        at = _moy_play.AT_BACK if was is not None and _moy_play.front_pid() != was \
+            else _moy_play.AT_FRONT
+        _moybyte.end(was, "restart")
         c = cart or {}
-        self.pid = _os_log.begin(c.get("id") or c.get("title") or "cart")
+        self.pid = _moy_play.begin(c.get("id") or c.get("title") or "cart", at)
         self.crash_seq = 0
 
     def _crashed(self, exc, text):
@@ -1377,7 +1434,7 @@ class Player(PlayerDiag):
             self._app_id = ws.spine.app_cart_id(cart)
             self._app_drawn = False
             self._boundary = 0 if draws_in_look(cart) else 1
-            if not ws.app_guard.arm(self._app_id):
+            if not ws.app_guard.arm(self._app_id, _cart_proof(cart)):
                 self._app_id = None
                 return ("app turned off after %d crashes - EDIT it"
                                    % ws.app_guard.STRIKES)
@@ -1414,6 +1471,8 @@ class Player(PlayerDiag):
         A runtime with no such answer, or one that fails, is fixed."""
         rt = _perms.run_tier(ws, cart)
         if rt == "python":
+            if cart.get("src") is None and _carts.compiled_copy(cart):
+                return _tree.wants(cart) or bool(cart.get("mpy_layout"))   # the copy's trailer
             return _tree.wants(cart) or wants_layout(cart.get("src"))
         probe = getattr((getattr(ws, "runtimes", None) or {}).get(rt), "wants_layout", None)
         if probe is None:
@@ -1516,15 +1575,21 @@ class Player(PlayerDiag):
         if over:
             config = dict(config)
             config.update(over)
-        ns = ws.make_api(self.run.canvas, ws.input, config, project.sheet,
-                         self.run.audio, project.play_map, project.pmem, wifi, project.images,
-                         project.play_scenes,   # #85: scene()/load_scene(), the run's own
-                         net=net,           # #65: capability-gated net.* backend
-                         gpio=gpio,         # #9: capability-gated physical pins
-                         flags=project.play_flags,   # SPEC.md 3.5: the run's own flags
-                         owner=self.owner,  # its layer loans end with it
-                         run=self.run,      # its view() and its clock
-                         files=self._open_files(cart))   # SPEC.md 9.1
+        if cart.get("runtime", "python") == "python":
+            ns = ws.make_api(self.run.canvas, ws.input, config, project.sheet,
+                             self.run.audio, project.play_map, project.pmem, wifi, project.images,
+                             project.play_scenes,   # #85: scene()/load_scene(), the run's own
+                             net=net,           # #65: capability-gated net.* backend
+                             gpio=gpio,         # #9: capability-gated physical pins
+                             flags=project.play_flags,   # SPEC.md 3.5: the run's own flags
+                             owner=self.owner,  # its layer loans end with it
+                             run=self.run,      # its view() and its clock
+                             files=self._open_files(cart))   # SPEC.md 9.1
+        else:
+            # A run in C answers every verb itself: make_api's closures would
+            # be built and never called, and its sheet read (cart_api.make_run_api).
+            ns = make_run_api(self.run.canvas, config, project.images, project.play_scenes,
+                              wifi=wifi, net=net, gpio=gpio)
         # Paint is a regular cartridge with one narrow shell capability. Keep it out
         # of the kid API and inject it only into the shipped app identity that asks
         # for the artwork permission; copied/renamed carts do not inherit it.
@@ -1579,12 +1644,17 @@ class Player(PlayerDiag):
         # text console's binding uses; both lists are empty for every cart that
         # declares no `sources`, and lua_ext.cart_chunks then builds the same
         # one-entry list the tiers always ran.
+        # A Lua cart's scripts with their signed chunks beside them run from
+        # the code area in place: each is its extent's offset, never its text
+        # (runtime/carts/lua_code.py), and main's is `_moy_main`.
         pre = project.cart.get("src_before")
+        post = project.cart.get("src_after")
         if project.cart.get("runtime") == "lua":
+            import lua_code             # a Lua cart's signed chunks, run in place (#81)
+            pre, ns["_moy_main"], post = lua_code.run_chunks(project.cart, True)
             pre = _uitree_chunks(project.cart, pre)
         if pre:
             ns["_moy_pre"] = pre
-        post = project.cart.get("src_after")
         if post:
             ns["_moy_post"] = post
         # #67 dual-runtime seam (Phase 2): a non-python cart never touches the
@@ -1667,6 +1737,56 @@ class Player(PlayerDiag):
                       % (project.cart.get("title") or _ckey, self._native_fail))
         t_compile_native = _ticks_diff(_ticks_ms(), t3)
         return code, t_compile_native, _ckey, _csig
+
+    _SEEN_CAP = 24          # the sources `_saves_now` remembers
+
+    def _saves_now(self, cart, src):
+        """Whether this run saves its compiled copy (`_save_copy`). Never a
+        playtest the Editor started, and a source only on its second launch
+        as it stands: the first records it (the `code_seen` row, unwritten
+        until the launch's rows are), so a cart in the dev loop, whose source
+        changes between runs, burns no extent; one that settled saves once."""
+        if self._playtest or not _code_area.saves() or not cart.get("path"):
+            return False
+        rows = self.ws.system
+        seen = rows.get("code_seen", None)
+        seen = seen if type(seen) is dict else {}
+        mark = "%x-%08x" % (len(src), _crc32(src.encode()) & 0xFFFFFFFF)
+        if seen.get(cart["path"]) == mark:
+            return True
+        seen[cart["path"]] = mark
+        while len(seen) > self._SEEN_CAP:
+            for k in seen:
+                if k != cart["path"]:
+                    del seen[k]
+                    break
+        rows.set("code_seen", seen, persist=False)
+        return False
+
+    def _save_copy(self, project, src, ns):
+        """A source run on a console that saves its compiles (#81,
+        code_area.save_copy): the source compiled here, the native rewrite
+        first and its bytecode where the emitter refuses it, as
+        `_compile_python` compiles, and saved as the cart's compiled copy,
+        which this run and every later one runs from the code area. False
+        when nothing was saved, and the run compiles its source as before."""
+        procs = getattr(self.ws, "procs", None)
+        alone = procs is None or not procs.list
+        self._native_ins = None
+        self._native_fail = None
+        ok = False
+        if NATIVE_CARTS:
+            if alone:
+                _CODE_CACHE.clear()
+                _free_native_code()
+            text, ins = _nativize(src)
+            ns["micropython"] = _micropython
+            ok = _code_area.save_copy(project.cart, src, text)
+            if alone:
+                _free_native_code()     # the compile's own machine code, never run
+            if ok:
+                self._native_ins = ins
+        return ok or _code_area.save_copy(project.cart, src)
 
     def _loop_dt(self, dt):
         """The dt an UNPACED tick gets: the loop's own for a tool/app, and for
@@ -1836,17 +1956,20 @@ class Player(PlayerDiag):
                                    "no main.%s.elf" % make.engine.CHIP
                                    if hasattr(make, "engine") else None)
                 fit = _cart_fit(make, cart)
-                # A failed fit gets back what the WM holds as caches -- parked
-                # window stamps oldest-first, then the home's retained frame
-                # and a dialog's held page -- one at a time, until the check
-                # passes or nothing is left
-                # (docs/theme_and_shell_2026-11.md §8.1).
-                while (fit is not None and not _fits(fit)
-                       and ws.wm.release_cache()):
-                    fit = _cart_fit(make, cart)
-                if fit is not None and not _fits(fit):
-                    raise _Refused(fit_notice(cart.get("title"), fit[0], fit[1]),
-                                   _ch.say_title(_ch.SAY_FIT))
+                # The load's footprint is the run's reservation: the ledger
+                # drops the unheld caches the load's takes would drop, in its
+                # order, until the need fits, then holds it, so neither the
+                # heap nor a cache grows into it before the load takes it
+                # (native/moy_kernel/moy_mem.h, THE RUNS). Met once the load
+                # is answered; given back at the run's end (_close_lua).
+                if fit is not None:
+                    reserved = _mem.need(fit[0][0], fit[0][1])
+                    if not reserved or not _fits(fit):
+                        fit = _cart_fit(make, cart)
+                    if not reserved or not _fits(fit):
+                        _mem.need_end()
+                        raise _Refused(fit_notice(cart.get("title"), fit[0], fit[1]),
+                                       _ch.say_title(_ch.SAY_FIT))
             # The app's run rides the namespace into the runtime's open: a
             # Lua app's state opens its role names over it, a compiled app's
             # imports serve it. A game has none, and the console's state is
@@ -1874,6 +1997,8 @@ class Player(PlayerDiag):
                 lua = make(ns, src)
             finally:
                 _cart_text(_was)
+            if runtime == "wasm" or runtime == "elf":
+                _mem.need(0, 0)            # the load is answered: its need is met
             if runtime == "wasm" and getattr(lua, "interp", False):
                 # Not an error and not a panel: the cart plays, on the
                 # interpreter rather than the module this console wanted.
@@ -1900,6 +2025,7 @@ class Player(PlayerDiag):
                     lua.close()
                 except Exception:  # noqa: BLE001
                     pass
+            _mem.need_end()
             self.cart_error = _lua_err_text(exc)
             # a load/syntax or _init error carries its `cart:N:` position, so
             # EDIT drops on the line exactly like a Python SyntaxError (#24) --
@@ -2255,7 +2381,7 @@ class Player(PlayerDiag):
                 self.cart_error, ws.cart)
         else:
             self.cart_error = _err_text(exc)
-            self.crash_line = self._python_crash_line(exc, ws.cart.get("src"))
+            self.crash_line = self._python_crash_line(exc, _carts.source_text(ws.cart))
             self.crash_file = None
         self._crashed(exc if self.lua is None else None, self.cart_error)
         self._app_drawn = False     # a run that stopped keeps its strike
@@ -2271,7 +2397,7 @@ class Player(PlayerDiag):
         # paint even if SD is gone.
         self._pmem_flush()
         ws.reset_canvas_state()
-        if ws.web.parked:
+        if ws.web_parked:
             return ws.crash_to_code()
         return False
 

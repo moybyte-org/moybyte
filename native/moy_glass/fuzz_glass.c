@@ -37,7 +37,8 @@ static void tab_release(void *p, size_t n) {
     free(p);
 }
 
-static void *px_alloc(size_t n) {
+static void *px_alloc(size_t n, uint8_t use) {
+    (void)use;
     if (fail_px && next() % 4u == 0u) {
         return NULL;
     }
@@ -58,8 +59,27 @@ static void px_release(void *p, size_t n) {
     free(p);
 }
 
+static void px_reuse(void *p, uint8_t use) {
+    (void)p;
+    (void)use;
+}
+
+static void *px_cache(size_t n, uint8_t order, void *ctx) {
+    (void)order;
+    (void)ctx;
+    return px_alloc(n, 0u);
+}
+
+static int px_keep(void *p, uint8_t order, void *ctx) {
+    (void)p;
+    (void)order;
+    (void)ctx;
+    return MOY_GLASS_OK;
+}
+
 static const moy_htab_mem_t mem = { tab_alloc, tab_release };
-static const moy_glass_px_t px = { px_alloc, px_release, NULL, NULL };
+static const moy_glass_px_t px = { px_alloc, px_release, px_reuse, px_cache, px_keep, NULL,
+                                   NULL };
 
 #define NB 64
 #define NO 8

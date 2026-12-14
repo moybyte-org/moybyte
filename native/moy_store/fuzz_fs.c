@@ -316,7 +316,7 @@ static int count_entry(void *ctx, const moy_cat_entry_t *e) {
 
 static int count_cart(void *ctx, const moy_cart_t *c) {
     (void)ctx;
-    CHECK(c->src != NULL && c->e.main != NULL);
+    CHECK((c->src != NULL || c->mpy != NULL) && c->e.main != NULL);
     for (size_t i = 0; i < c->scenes_n; i++) {
         CHECK(c->scenes[i].text != NULL);
     }
@@ -332,12 +332,12 @@ static void scan_all(const char *root) {
     moy_cat_scan(root, count_entry, NULL, NULL);
     moy_cat_entry(root, count_entry, NULL, NULL);
     moy_cat_entry("/carts/a.moy", count_entry, NULL, NULL);
-    moy_cat_load("/carts/a.moy", count_cart, NULL, NULL);
-    moy_cat_load("/carts/moybyte.hop.moy", count_cart, NULL, NULL);
+    moy_cat_load("/carts/a.moy", 0, count_cart, NULL, NULL);
+    moy_cat_load("/carts/moybyte.hop.moy", 1, count_cart, NULL, NULL);
     for (int i = 0; i < 6; i++) {
         char p[32];
         snprintf(p, sizeof p, "/carts/c%d.moy", i);
-        moy_cat_load(p, count_cart, NULL, NULL);
+        moy_cat_load(p, 0, count_cart, NULL, NULL);
     }
     if (medium == 0) {
         CHECK(fatfs.cdir == cdir);

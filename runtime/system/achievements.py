@@ -25,6 +25,13 @@ declares (None for an app that declares none), `clock_day()`, today as
 YYYYMMDD off the bar's clock (0 without one), and `row_stamp()`, which
 moves when the row's text does, so the process can hold the row in memory
 and read it again only after a write that is not its own (`seed`, a sync).
+
+The desk's Easter eggs (`Eggs`, `ws.ach_ui`): the Konami code on the home,
+seven taps on the bar's clock and five on Settings' title, each awarding the
+console's hidden badge through `notify.award`. A first find shows the unlock
+banner ("You found a secret!", with confetti, `BURST_MS`); a second shows
+nothing. Settings' Achievements page is achievements_ui.py, loaded when it
+is first opened.
 """
 
 import scheduler as _sched
@@ -186,6 +193,67 @@ def end():
                 break
 
 
+# The badge banner's entrance: its shine across, a secret's confetti out.
+BURST_MS = 420
+
+
+class Eggs:
+    """The three hidden Easter eggs: their trigger state and their steps.
+    Each awards its hidden badge (`notify.award`), whose first find is the
+    unlock banner; the Konami code's badge, and every secret's, bursts
+    confetti from it."""
+
+    _KONAMI = ("up", "up", "down", "down", "left", "right", "left", "right", "b", "a")
+    _CLOCK_TAP_GOAL = 7
+    _SECRET_TAP_GOAL = 5
+
+    NEEDS = ("notify",)
+
+    def __init__(self, ctx):
+        self._notify = ctx.notify
+        self._konami_pos = 0          # how far into the Konami sequence we are (home)
+        self._clock_taps = 0          # clock taps on the bar (Time Traveler)
+        self._secret_taps = 0         # Settings-title taps (Secret Finder's door)
+
+    def konami_watch(self, i):
+        """The Konami Easter egg (#21) watches every button press on the
+        home, the bar's over it included, for the secret sequence: a passive
+        observer, so the nav still runs."""
+        for b in self._KONAMI:
+            if i.pressed(b):
+                self._konami_step(b)
+                return
+
+    def _konami_step(self, name):
+        """Advance the home's Konami sequence on a button press; the full code in
+        order awards "Secret Coder". A wrong key restarts (but still counts if it's
+        the sequence's first key, so a fresh start works)."""
+        seq = self._KONAMI
+        if name == seq[self._konami_pos]:
+            self._konami_pos += 1
+        else:
+            self._konami_pos = 1 if name == seq[0] else 0
+        if self._konami_pos >= len(seq):
+            self._konami_pos = 0
+            self._notify.award("konami")
+
+    def _tap_clock(self):
+        """Count a clock tap; the _CLOCK_TAP_GOAL'th in a row awards "Time
+        Traveler". Any other bar tap resets the run."""
+        self._clock_taps += 1
+        if self._clock_taps >= self._CLOCK_TAP_GOAL:
+            self._clock_taps = 0
+            self._notify.award("clock_tinker")
+
+    def _tap_secret_door(self):
+        """Count a Settings-title tap (the hidden door); the _SECRET_TAP_GOAL'th
+        knocks it open -> "Secret Finder"."""
+        self._secret_taps += 1
+        if self._secret_taps >= self._SECRET_TAP_GOAL:
+            self._secret_taps = 0
+            self._notify.award("secret_door")
+
+
 class Link:
     """`ws.ach`: the achievements process as the console reaches it."""
 
@@ -193,7 +261,8 @@ class Link:
         end()
         self.ws = ws
         self.pid = None
-        self.key = PROC + "_" + PREFS_KEY   # the process's row of system/settings
+        self.ns = PROC              # the process's prefs namespace
+        self.key = PREFS_KEY        # its row there
         # The unlock banner's payload, (head, title, icon, secret), set when
         # the process's notification arrives; the banner's deadline is the
         # console's own flat field (`ws.toast_until`).
@@ -225,7 +294,7 @@ class Link:
         end()
         cart = self._cart()
         if cart is not None:
-            self.key = _perms.app_id(cart) + "_" + PREFS_KEY
+            self.ns = _perms.app_id(cart)
         self.pid = None if cart is None else _sched.start_cart(self.ws, cart)
         return self.pid
 
@@ -315,7 +384,10 @@ class Link:
         keys = keys + [key]
         got[kind] = keys
         try:
-            rows.set(MILESTONES, got)
+            # Unwritten here, as the launch's recent rows are (an open is
+            # where this is counted): their flush carries it, and a power
+            # pull before it counts the cart again on its next open.
+            rows.set(MILESTONES, got, persist=False)
         except Exception as exc:  # noqa: BLE001 -- the count is kept in RAM
             print("Moybyte milestones save failed:", "%s: %s" % (type(exc).__name__, exc))
         self.progress(ach_id, len(keys))
@@ -333,13 +405,18 @@ class Link:
 
     # -- the reads: the process's row -------------------------------------------
 
+    def rows(self):
+        """The process's prefs (the apps' prefs store of its namespace)."""
+        return self.ws.app_prefs.rows(self.ns)
+
     def doc(self):
         """The process's row, decoded (`read_badges`), {} where it holds none."""
-        rows = self.ws.system
-        g = rows.gen()
+        prefs = self.ws.app_prefs
+        g = prefs.gen()
         if g != self._rows_gen:
             self._rows_gen = g
-            t = rows.text(self.key)
+            rows = prefs.rows(self.ns, False)
+            t = None if rows is None else rows.text(PREFS_KEY)
             if t != self._text:
                 self._text = t
                 got = None
@@ -361,7 +438,7 @@ class Link:
         for a in SHELL:
             if a["id"] in found:
                 f[a["id"]] = [found[a["id"]], a["title"], a["icon"], a["hint"]]
-        self.ws.system.set(self.key, {SYSTEM: {"name": SHELL_NAME, "found": f}} if f else {})
+        self.rows().set(PREFS_KEY, {SYSTEM: {"name": SHELL_NAME, "found": f}} if f else {})
 
     def has(self, app, ach_id):
         rec = self.doc().get(app)

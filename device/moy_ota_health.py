@@ -53,6 +53,7 @@ HEALTHY_PAINTS = 1
 HEALTHY_LOOPS = 120
 HEALTHY_SERVES = 300
 PENDING_NAME = "pending.json"   # written into update_dir at finish(), read at boot
+INSTALLER = "installer"          # the marker's slot where the installer installs (one slot)
 
 
 class SlotHealth:
@@ -200,7 +201,14 @@ class SlotHealth:
             return None
         self._pending_seen = True
         was = rec.get("label") or ("v%s" % rec.get("version", "?"))
-        if rec.get("slot") == self.slot():
+        if rec.get("slot") == INSTALLER:
+            # One slot: the installer either wrote the new image or left the
+            # old one where it was, so the version tells.
+            if rec.get("version") == self.version() and rec.get("label") == self.version_label():
+                self.boot_verdict = ("rolled_back", "kept %s" % self.version_label())
+            else:
+                self.boot_verdict = ("ok", "%s -> %s" % (was, self.version_label()))
+        elif rec.get("slot") == self.slot():
             self.boot_verdict = ("ok", "%s -> %s" % (was, self.version_label()))
         else:
             self.boot_verdict = ("rolled_back", "put %s back" % self.version_label())

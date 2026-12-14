@@ -12,7 +12,7 @@ import json
 import pytest
 
 from runtime import ui_draw
-from ws_helpers import build_desktop_ws, build_ws_with_shelf, use_theme
+from ws_helpers import build_desktop_ws, build_ws_with_shelf, open_calc, use_theme
 
 from runtime import host_app, wm_chrome
 from ws_helpers import settle_badges  # noqa: E402
@@ -335,9 +335,10 @@ def test_a_window_shadow_falls_on_the_backdrop_it_covers(tmp_path):
 
     bare = bytes(drv.rgb888())
     rasters = ws.wallpaper.rasters
-    ws.spine.open_app(ws.app("calc"))
-    drv.frame(1 / 30)
-    win = ws.wm.windows["calc"]
+    open_calc(ws)
+    for _ in range(3):
+        drv.frame(1 / 30)
+    win = ws.wm.windows["desktop"]
     win.x, win.y = 60, 560 - win.h
     ws.wm.dirty = True
     for _ in range(3):
@@ -360,9 +361,10 @@ def _overlapping(tmp_path, variant):
     drv.frame(0.0)
     ws.spine.open_app(ws.app("files"))
     drv.frame(0.0)
-    ws.spine.open_app(ws.app("calc"))
-    drv.frame(0.0)
-    files, calc = ws.wm.windows["files"], ws.wm.windows["calc"]
+    open_calc(ws)
+    for _ in range(3):
+        drv.frame(0.0)
+    files, calc = ws.wm.windows["files"], ws.wm.windows["desktop"]
     # Files centred on the glass (the geometry these tests drag in), Calc
     # over its right half.
     ws.wm._move_window(files, (ws.sys_canvas.w - files.w) // 2, files.y)
@@ -503,12 +505,14 @@ def test_an_apps_page_in_a_window_lies_on_the_windows_body(tmp_path, variant):
     for app in ("settings", "files", "calc"):
         if app == "settings":
             ws.open_settings()
+        elif app == "calc":
+            open_calc(ws)
         else:
             ws.spine.open_app(ws.app(app))
         for _ in range(3):
             ws.mark_dirty()
             drv.frame(1 / 30)
-        cx, cy, cw, ch = ws.wm.windows[app].content_rect()
+        cx, cy, cw, ch = ws.wm.windows["desktop" if app == "calc" else app].content_rect()
         # the page's ground: under its last row (Calc's keys reach its foot,
         # so right of its tape)
         x, y = ((cx + cw - 2, cy + 1) if app == "calc"

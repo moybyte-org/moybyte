@@ -13,6 +13,12 @@ set(SDKCONFIG_DEFAULTS
     ${MICROPY_BOARD_DIR}/sdkconfig.board
 )
 
+# A debug image's extra fragment (native/moy_kernel/sdkconfig.heaptrace) when
+# the build names one; moybyte_sdkconfig_guard stamps it.
+if(NOT "$ENV{MOYBYTE_SDKCONFIG_EXTRA}" STREQUAL "")
+    list(APPEND SDKCONFIG_DEFAULTS $ENV{MOYBYTE_SDKCONFIG_EXTRA})
+endif()
+
 list(APPEND MICROPY_DEF_BOARD
     MICROPY_HW_BOARD_NAME="Moybyte Elecrow P4 (CrowPanel Advance 10.1, C6 WiFi)"
     # No `network.WLAN`: the station is the kernel's (MOY_NET_WIFI in

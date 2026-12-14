@@ -189,10 +189,44 @@ def test_a_pad_drives_it_as_a_grid(tmp_path):
     _frames(ws, drv, 2)
     assert osk.handle_keys(_Pad("b"))
     _frames(ws, drv, 2)
-    assert osk.handle_keys(_Pad("start"))
+    assert not osk.handle_keys(_Pad("start")), "Start is the console's key"
+    assert osk.start_enter()                    # its tap's release (InputRouter): Enter
     _frames(ws, drv, 3)
     assert ws.system.get("name") == "s"
-    assert not osk.shown
+    assert not osk.shown and not ws.sysmenu.open
+
+
+def test_start_held_over_the_keys_opens_the_task_manager(tmp_path, monkeypatch):
+    """The console key's hold reaches the task manager while a field types
+    under a pad, as everywhere (owner, 2026-12-07); a key on the grid
+    during the hold makes it a chord, which does nothing."""
+    from runtime import console_input
+    from runtime.moy_input import InputTable
+    now = [50000]
+    monkeypatch.setattr(console_input, "_ticks_ms", lambda: now[0])
+    ws, drv = _name_field(tmp_path, PAD)
+    osk = ws.osk
+    was = ws.input
+    i = ws.input = InputTable()
+    src = i.source("pad")
+
+    def frame(ms=0, **held):
+        now[0] += ms
+        for name, down in held.items():
+            src.set_button(name, down)
+        i.begin_frame()
+        ws.router.handle_input()
+    try:
+        frame(start=True)
+        frame(100, right=True)
+        frame(600, right=False)
+        frame(100, start=False)
+        assert ws.screen != "tasks" and not ws.sysmenu.open and osk.shown
+        frame(start=True)
+        frame(600)
+        assert ws.screen == "tasks"
+    finally:
+        ws.input = was
 
 
 def test_select_hides_and_a_brings_it_back(tmp_path):

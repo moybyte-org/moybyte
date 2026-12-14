@@ -13,7 +13,7 @@
 A panic writes an ESP-IDF ELF core dump to the board's `coredump` partition
 (each board's sdkconfig.board and partition CSV; docs/os_2026-11/processes.md
 section 10). `read` takes it off the board with esptool as tools/board_flash.py
-reaches the ROM loader: the board's table at 0x8000 says where the partition
+reaches the ROM loader: the board's table (`board_flash.read_table`) says where the partition
 is, the dump is cut to the length its header gives, and the board boots again
 the way its board.toml `[flash] after` says. A port another process holds is
 refused, as tools/board.py refuses it. The console reads the same dump through
@@ -247,18 +247,15 @@ def _flash_args(cfg):
 def read(name, out, port=None):
     """The board's dump into `out`, cut to its length: the length, or None
     when the partition holds none. The board boots again afterwards."""
-    from tools.board_flash import PT_OFFSET, PT_SIZE, _esptool
+    from tools.board_flash import _esptool, read_table
     _d, cfg = _board(name)
     chip, baud, stub, before, after = _flash_args(cfg)
     port = _port(name, port)
-    entry = ["--before", str(before)] if before else []
+    rc, table = read_table(chip, port, baud, before, stub)
+    if rc:
+        raise DumpError("esptool could not read %s's partition table" % name)
+    part = coredump_partition(table)
     with tempfile.TemporaryDirectory() as tmp:
-        table = os.path.join(tmp, "table.bin")
-        if _esptool(chip, port, baud, *entry, "--after", "no_reset", "read_flash",
-                    hex(PT_OFFSET), hex(PT_SIZE), table, stub=stub):
-            raise DumpError("esptool could not read %s's partition table" % name)
-        with open(table, "rb") as f:
-            part = coredump_partition(f.read())
         raw = os.path.join(tmp, "dump.bin")
         if part is None:
             _esptool(chip, port, baud, "--after", str(after), "read_mac", stub=stub)
@@ -279,18 +276,14 @@ def read(name, out, port=None):
 
 
 def erase(name, port=None):
-    from tools.board_flash import PT_OFFSET, PT_SIZE, _esptool
+    from tools.board_flash import _esptool, read_table
     _d, cfg = _board(name)
     chip, baud, stub, before, after = _flash_args(cfg)
     port = _port(name, port)
-    entry = ["--before", str(before)] if before else []
-    with tempfile.TemporaryDirectory() as tmp:
-        table = os.path.join(tmp, "table.bin")
-        if _esptool(chip, port, baud, *entry, "--after", "no_reset", "read_flash",
-                    hex(PT_OFFSET), hex(PT_SIZE), table, stub=stub):
-            raise DumpError("esptool could not read %s's partition table" % name)
-        with open(table, "rb") as f:
-            part = coredump_partition(f.read())
+    rc, table = read_table(chip, port, baud, before, stub)
+    if rc:
+        raise DumpError("esptool could not read %s's partition table" % name)
+    part = coredump_partition(table)
     if part is None:
         raise DumpError("%s's partition table has no coredump partition" % name)
     if _esptool(chip, port, baud, "--after", str(after), "erase_region",

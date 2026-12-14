@@ -4,6 +4,7 @@
 //   moy_kernel.boot_failed(text)   what the console's failed boot said
 //   moy_kernel.mode()              'start', 'safe' or 'repl'
 //   moy_kernel.test(kind)          DEV: 'vm_start' or 'heap' on the next boot; restarts
+//   moy_kernel.build()             this image: its ELF's SHA-256's first four bytes
 //   moy_kernel.feed()              a console's frame or a Zero's turn: feeds the task watchdog (#160)
 //   moy_kernel.rest()              the frame loop ended: nothing feeds it now
 //   moy_kernel.watchdog([reset])   (armed, timeout_ms, max_gap_ms, frames)
@@ -263,6 +264,11 @@ static mp_obj_t mod_test(mp_obj_t kind) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_test_obj, mod_test);
 
+static mp_obj_t mod_build(void) {
+    return mp_obj_new_int_from_uint(moy_kernel_build());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_build_obj, mod_build);
+
 static mp_obj_t mod_feed(void) {
     moy_kernel_feed();
     return mp_const_none;
@@ -467,7 +473,31 @@ static mp_obj_t mod_bands(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_bands_obj, mod_bands);
 
+// kalloc_sites(psram=False) -> [(ra, bytes, blocks)], the internal SRAM
+// moy_kalloc's blocks hold now (with `psram`, every PSRAM block the ledger
+// booked) by the code that asked (moy_kmem.h, moy_kmem_sites), or None on a
+// board that keeps no table.
+#include "moy_kmem.h"
+#define KALLOC_ROWS 48
+static mp_obj_t mod_kalloc_sites(size_t n_args, const mp_obj_t *args) {
+    moy_kmem_site_t rows[KALLOC_ROWS];
+    int n = moy_kmem_sites(rows, KALLOC_ROWS, n_args > 0 && mp_obj_is_true(args[0]));
+    if (n < 0) {
+        return mp_const_none;
+    }
+    mp_obj_t l = mp_obj_new_list(0, NULL);
+    for (int i = 0; i < n; i++) {
+        mp_obj_t t[3] = { mp_obj_new_int_from_uint(rows[i].ra),
+                          mp_obj_new_int_from_uint(rows[i].bytes),
+                          mp_obj_new_int_from_uint(rows[i].blocks) };
+        mp_obj_list_append(l, mp_obj_new_tuple(3, t));
+    }
+    return l;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_kalloc_sites_obj, 0, 1, mod_kalloc_sites);
+
 static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_kalloc_sites), MP_ROM_PTR(&mod_kalloc_sites_obj) },
     { MP_ROM_QSTR(MP_QSTR_bands), MP_ROM_PTR(&mod_bands_obj) },
     { MP_ROM_QSTR(MP_QSTR_tasks), MP_ROM_PTR(&mod_tasks_obj) },
     { MP_ROM_QSTR(MP_QSTR_sram_watch), MP_ROM_PTR(&mod_sram_watch_obj) },
@@ -495,6 +525,7 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_mode), MP_ROM_PTR(&mod_mode_obj) },
     { MP_ROM_QSTR(MP_QSTR_test), MP_ROM_PTR(&mod_test_obj) },
     { MP_ROM_QSTR(MP_QSTR_feed), MP_ROM_PTR(&mod_feed_obj) },
+    { MP_ROM_QSTR(MP_QSTR_build), MP_ROM_PTR(&mod_build_obj) },
     { MP_ROM_QSTR(MP_QSTR_rest), MP_ROM_PTR(&mod_rest_obj) },
     { MP_ROM_QSTR(MP_QSTR_watchdog), MP_ROM_PTR(&mod_watchdog_obj) },
 };

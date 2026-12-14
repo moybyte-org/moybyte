@@ -112,9 +112,9 @@ class ConsoleSystem:
     """The system root's board half: the pull a page seeds its console from,
     and the merge of what it sends back, over the live console. A changed
     Setting is re-applied through the verbs boot uses (`apply_system_keys`),
-    so a theme picked in the page is the board's when its glass comes back,
-    and a badge earned there (the achievements process's prefs row) is the
-    board's too."""
+    so a theme picked in the page is the board's when its glass comes back.
+    The apps' prefs, a badge earned there among them, cross as files of the
+    apps root (moy_sync.APPS_ROOT)."""
 
     def __init__(self, ws):
         self.ws = ws

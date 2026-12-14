@@ -95,8 +95,15 @@ moybyte_patch_map_load
 # `__thread` variable. Measured on the P4s (RISC-V), where the TLS slot's
 # lookup was ~5% of an Editor frame; on this Xtensa board it is unmeasured,
 # and a board takes it when a profile here shows the same path.
-moybyte_patch_gc_split_reserve
+# The gc heap's areas are the PSRAM ledger's (native/moy_kernel/memory_budget.md
+# section 4.2): pages where they can be, the reserve kept for the C side.
+moybyte_patch_gc_ledger
+# DECLINED moybyte_patch_gc_split_reserve -- the reserve for a board without
+#    PSRAM; the PSRAM ledger holds this one's heap (moybyte_patch_gc_ledger).
 moybyte_patch_gc_grow_step
+# A grown area gives its free tail back at a sweep, past
+# MOYBYTE_GC_SHRINK_MIN (mpconfigboard.h, #112).
+moybyte_patch_gc_shrink_tail
 
 # 2d) esp_lcd tx_color no-acquire (#66), applied to the IDF tree.
 #     A continuation colour write (lcd_cmd < 0) is queue-only, but esp_lcd still
@@ -127,6 +134,10 @@ moybyte_patch_native_code_psram
 # (moybyte_patch_native_code_psram above).
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
+# The save fields on RAM-compiled code alone (MOY_CODE_SAVE, #81).
+moybyte_patch_code_save
+# A saved copy's machine code runs in place from the code area (#81).
+moybyte_patch_native_in_place
 
 # The console is the SoC's USB-Serial/JTAG: it takes, when it starts, what a
 # host sent during the bootloader, instead of leaving it in the FIFO for a
@@ -140,6 +151,8 @@ moybyte_patch_usj_rx_init
 # as the compiled programs' PWM handles and the backlight do
 # (tools/patch_pwm_ledc_book.py).
 moybyte_patch_pwm_ledc_book
+# The cable image puts the OS in ota_0 beside the installer's factory (#111).
+moybyte_patch_makeimg_slot
 
 # 2f) PSRAM temperature retune (#169) -- REQUIRED by this board's 120MHz octal
 #     MSPI setting in sdkconfig.board, not optional alongside it.
@@ -169,6 +182,9 @@ moybyte_patch_lwip_pcb_pool
 
 # DECLINED moybyte_patch_p4_coredump_dram -- an ESP32-P4 linker patch: the
 # rev < v3 P4's high-SRAM data section. The S3's linker script has none.
+
+# DECLINED moybyte_patch_p4_restart_system -- an ESP32-P4 restart patch: the
+# P4's SDMMC host's DMA, which this chip's boards do not use.
 
 # DECLINED moybyte_patch_p4_heap_low_sram -- an ESP32-P4 heap patch: the
 # rev < v3 P4's low-SRAM heap priority. The S3 has no such region.
@@ -253,3 +269,5 @@ moybyte_sdkconfig_guard "${BOARD_DIR}" \
 # ---------------------------------------------------------------------------
 moybyte_build_and_collect "${BOARD_PARTITION_CSV}" \
   moybyte_tdeck "full image, cable flash at 0x0"
+# The installer in the factory partition (native/moy_installer).
+moybyte_build_installer moybyte_tdeck

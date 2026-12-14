@@ -1,12 +1,13 @@
 """The console's own documents between a board and the page it serves.
 
-A board-served page reads the board's portable Settings and badges through
+A board-served page reads the board's portable Settings through
 GET /console.json and sends its changes back as system batches; the board's C
 parks them for the VM (native/moy_net/moy_webhost.c), which merges them key by
 key (runtime/carts/moy_sync.py's SYSTEM_KEYS, merge_system, SystemReceiver). The
 board is of record, so most of what is pinned here is what a page can NOT do:
 change a key the board keeps for itself, turn on unsigned code, read or write
-anything without a paired session, or take a badge away. The real-browser round trip is
+anything without a paired session. The apps' prefs, the badges among them,
+are no settings: they cross as files of the apps root. The real-browser round trip is
 tests/test_web_board_system_e2e.py.
 """
 
@@ -61,7 +62,7 @@ BOARD_DOC = {
     "ota_channel": "stable", "consent": {"a.b": {"perms": [], "off": []}},
     "app_guard": {"local.calc": [3, 0]},
     "favorites": ["/sd/moybyte/carts/moybyte.star_catcher.moy"],
-    "paint_doc": "sunset.moyimg", "retired_thing": 7,
+    "retired_thing": 7,
 }
 
 
@@ -74,8 +75,7 @@ BOARD_DOC = {
     ("author", PORTABLE),
     ("steady", PORTABLE), ("show_fps", PORTABLE), ("favorites", PORTABLE),
     ("plays", PORTABLE), ("desk_mru", PORTABLE),
-    ("paint_doc", PORTABLE), ("paint_doc_kind", PORTABLE),
-    ("local.notes_draft", PORTABLE), ("moybyte.calc_mem", PORTABLE),
+    ("paint_doc", LOCAL), ("local.notes_draft", LOCAL),
     ("volume", LOCAL), ("brightness", LOCAL), ("idle_dim", LOCAL),
     ("idle_saver", LOCAL), ("idle_blank", LOCAL), ("font_scale", LOCAL),
     ("chrome_scale", LOCAL), ("crisp_pixels", LOCAL), ("two_player", LOCAL),
@@ -91,13 +91,16 @@ def test_every_key_has_its_class_and_an_unknown_one_is_local(key, cls):
 
 def test_a_board_with_no_screen_takes_its_services_switches_from_its_page():
     """A Zero's page is its only screen (owner, 2026-12-04): which of its
-    services run crosses as a PORTABLE key there, and nowhere else."""
-    assert moy_sync.HEADLESS_KEYS == {"service_run": dict}
+    services run, and whether SSH serves, cross as PORTABLE keys there, and
+    nowhere else."""
+    assert moy_sync.HEADLESS_KEYS == {"service_run": dict, "ssh": bool}
     for key in moy_sync.HEADLESS_KEYS:
         assert moy_sync.key_class(key) == BOARD
         assert moy_sync.key_class(key, headless=True) == PORTABLE
-    for key in ("ssh", "ota_channel", "ntp_server", "setup", "consent", "volume"):
-        assert moy_sync.key_class(key, headless=True) == moy_sync.key_class(key)
+    for key in ("ota_channel", "ntp_server", "setup"):
+        assert moy_sync.key_class(key, headless=True) == BOARD
+    for key in ("consent", "volume", "never_heard_of_it"):
+        assert moy_sync.key_class(key, headless=True) == PORTABLE, "a Zero keeps the rest"
     run = {"moymesh": False}
     rows = _Rows({"theme": "dusk", "service_run": run})
     assert _doc(moy_sync.system_pull(rows)[SETTINGS]) == {"theme": "dusk"}
@@ -120,30 +123,12 @@ def test_the_author_key_is_the_stores_own():
 def test_every_settings_toggle_is_classified():
     """A toggle added to SETTINGS_TOGGLES without a SYSTEM_KEYS entry would be
     LOCAL by default -- safe, but a decision nobody made."""
-    from runtime.settings_layer import SETTINGS_TOGGLES
+    from runtime.settings_model import SETTINGS_TOGGLES
     for key, *_ in SETTINGS_TOGGLES:
         assert key in moy_sync.SYSTEM_KEYS, key
 
 
-def test_every_system_app_that_keeps_prefs_has_its_namespace_listed():
-    """A system app's prefs rows are `<ns>_<key>`, its ns its declaration's
-    prefs_ns or its id: one that takes the prefs role must be named in
-    SYSTEM_PREFS_NS, or its rows stay on each console without anybody having
-    decided so."""
-    from runtime.app_decls import APPS
-    n = 0
-    for app in APPS:
-        if "prefs" in app["needs"]:
-            n += 1
-            ns = app.get("prefs_ns") or app["id"]
-            assert ns in moy_sync.SYSTEM_PREFS_NS, (app["id"], ns)
-    assert n
-
-
 # -- the pull ------------------------------------------------------------------
-
-BADGES_KEY = "moybyte.achievements_badges"     # the achievements process's prefs row
-
 
 def test_the_pull_carries_the_portable_rows_and_never_the_boards_own():
     rows = _Rows(dict(BOARD_DOC, milestones={"played": ["a"]}))
@@ -152,27 +137,12 @@ def test_the_pull_carries_the_portable_rows_and_never_the_boards_own():
     sent = _doc(pull[SETTINGS])
     assert sent == {
         "theme": "dusk", "theme_variant": "dark", "name": "Mia",
-        "author": "mia", "show_fps": True, "paint_doc": "sunset.moyimg",
+        "author": "mia", "show_fps": True,
         "favorites": ["moybyte.star_catcher.moy"]}
     for key in ("ota_channel", "consent", "volume",
                 "app_guard", "retired_thing"):
         assert key not in sent
     assert "milestones" not in sent           # the shell's own count stays each console's
-
-
-def test_the_badges_cross_as_the_achievements_processs_prefs_row():
-    """The badges are a row of the settings file (an app's prefs, its
-    namespace a cart id), so they cross with the portable rows: the board's
-    in its pull, the page's in its batch."""
-    row = {"system": {"name": "Moybyte", "found": {"first_open": [20261012, "First Steps",
-                                                                  "app", "Open a cart"]}}}
-    assert moy_sync.key_class(BADGES_KEY) == moy_sync.PORTABLE
-    pull = moy_sync.system_pull(_Rows(dict(BOARD_DOC, **{BADGES_KEY: row})))
-    assert _doc(pull[SETTINGS])[BADGES_KEY] == row
-    rows = _Rows(BOARD_DOC)
-    page = dict(_doc(moy_sync.system_pull(rows)[SETTINGS]), **{BADGES_KEY: row})
-    assert BADGES_KEY in moy_sync.merge_system(rows, _text(page), "/c")
-    assert rows.get(BADGES_KEY) == row
 
 
 def test_a_pulled_document_lands_under_the_pages_carts_root():
@@ -225,8 +195,8 @@ def test_a_page_cannot_change_a_key_the_board_keeps():
 NATIVE = {"a.b": {"perms": ["full_access"], "off": []}}
 
 
-def test_a_page_can_never_consent_to_unsigned_code_or_move_the_channel():
-    """A page that sends a consent record granting "full_access" (what admits
+def test_a_consoles_page_can_never_consent_to_unsigned_code_or_move_the_channel():
+    """A console's page that sends a consent record granting "full_access" (what admits
     unsigned code) and the unstable channel changes neither."""
     page = dict(BOARD_DOC, consent=NATIVE, ota_channel="unstable")
     rows, changed = _merge(page)
@@ -238,6 +208,22 @@ def test_a_page_can_never_consent_to_unsigned_code_or_move_the_channel():
     assert rows.get("consent") is None
 
 
+def test_a_zero_keeps_everything_its_page_sets_but_its_board_keys():
+    """A Zero's page is its only screen (owner, 2026-12-07: "we keep
+    everything on the board"): its consent records, a cart's prefs and its
+    LOCAL settings land; its update channel does not."""
+    page = dict(BOARD_DOC, consent=NATIVE, ota_channel="unstable", font_scale=3,
+                moymesh_key="k1")
+    rows = _Rows(BOARD_DOC)
+    changed = moy_sync.merge_system(rows, _text(page), "/carts", headless=True)
+    assert rows.get("consent") == NATIVE and rows.get("font_scale") == 3
+    assert rows.get("moymesh_key") == "k1"
+    assert rows.get("ota_channel") == "stable" and "ota_channel" not in changed
+    pulled = _doc(moy_sync.system_pull(rows, headless=True)[SETTINGS])
+    assert pulled["consent"] == NATIVE and pulled["moymesh_key"] == "k1"
+    assert "ota_channel" not in pulled
+
+
 def test_a_value_of_the_wrong_shape_is_passed_over():
     rows, changed = _merge(dict(BOARD_DOC, show_fps="yes", theme=3,
                                 favorites="all"))
@@ -247,9 +233,9 @@ def test_a_value_of_the_wrong_shape_is_passed_over():
 
 def test_a_portable_key_the_page_dropped_is_dropped_here():
     page = _doc(moy_sync.system_pull(_Rows(BOARD_DOC))[SETTINGS])
-    del page["paint_doc"]
+    del page["show_fps"]
     rows, changed = _merge(page)
-    assert changed == ["paint_doc"] and rows.get("paint_doc") is None
+    assert changed == ["show_fps"] and rows.get("show_fps") is None
     assert rows.get("volume") == 2, "a key the page never had stays"
 
 
@@ -344,6 +330,7 @@ class _Ws:
     def __init__(self, doc=None):
         self.system = _Rows(BOARD_DOC if doc is None else doc)
         self.carts_root = "/sd/moybyte/carts"
+        self.carts = type("Carts", (), {"all": []})()
         self.applied = []
         self.spine = self            # the console's spine, answered here
 
@@ -433,7 +420,7 @@ def test_a_host_without_the_system_root_refuses_its_batch(tmp_path):
 
 def test_a_zero_keeps_the_pages_settings_in_its_store(tmp_path, monkeypatch):
     """The Zero has no console to apply them to, and still keeps them
-    (`StoreSystem`, issue 269): a theme a page picks and its badges land in
+    (`StoreSystem`, issue 269): a theme a page picks lands in
     the store's system/settings, and the next page -- a fresh browser, as
     board mode keeps nothing in the tab -- pulls them back. Without it a
     reload came back on the default theme with the custom one on the shelf."""
@@ -454,7 +441,7 @@ def test_a_zero_keeps_the_pages_settings_in_its_store(tmp_path, monkeypatch):
         {"p": SETTINGS, "t": _text(sent)}])))
     assert st == 200 and doc == {"ok": 1, "err": []}
     kept = _doc((tmp_path / SETTINGS).read_text())
-    assert kept == {"theme": "custom", "theme_variant": "dark", "show_fps": True}
+    assert kept == sent, "a Zero keeps everything its page sets (owner, 2026-12-07)"
     # A reset: the next host reads the store, and a new page pulls them.
     h2 = wh.WebHost(str(carts), auth=str(tmp_path / "system"),
                     system=wh.StoreSystem(str(carts)), port=0)

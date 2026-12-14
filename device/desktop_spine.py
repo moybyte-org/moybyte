@@ -131,7 +131,7 @@ class Desktop:
             if st != rung[0]:
                 rung[0] = st
                 ws.saver_state(st == moy_loop.SAVER)
-            console_frame(ws, dt)
+            ws.frame(dt)
             n = fs.frames_drawn
             if not boot.done:
                 boot.first_frame(ws)
@@ -167,21 +167,6 @@ class Desktop:
         return self
 
 
-def console_frame(ws, dt):
-    """The console's frame, where the Python heap may be short: a frame it
-    could not hold gets back what the WM keeps as caches in PSRAM (the fit
-    check's release: the home's retained frame, a dialog's held page, parked
-    stamps), one a frame, so the heap can grow into the room they leave
-    above the C side's reserve (`MOYBYTE_GC_SPLIT_RESERVE`); the next frame
-    draws again. With nothing left to give back the error is the frame's."""
-    try:
-        ws.frame(dt)
-    except MemoryError:
-        if not ws.wm.release_cache():
-            raise
-        print("Moybyte frame: the heap was short, a cache given back")
-
-
 def _front_binder(ws, comp, game, sys_canvas, glass, loop):
     """`ws.front_bind`: give the kernel's Player this compositor as the ends
     of a run in the loop's foreground (moy_glass.front), answering whether it
@@ -196,8 +181,13 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
     rect is the WM's `play_viewport`: console mode's fullscreen game, or a
     game full screen on the desk once the glass around it is still, whose
     surround the bind keeps (no bezel cleared), as it keeps console mode's
-    bands while the touch pad stands in them. A window's run and a
-    cart-declared view leave the run to the console. A bind that took pushes
+    bands while the touch pad stands in them. On a folding panel the canvas
+    is the run's own (a small canvas on the 320x240 panels folds into console
+    mode's rect too), and a cart-declared view the console shows as a band of
+    its rows (a trim: `wm.view_rows`) is the bind's, with the declaration it
+    was made for: the kernel keeps the run in front while the cart declares
+    that one (moy_play.h's `view` op). A window's run and any other view leave
+    the run to the console. A bind that took pushes
     the console's half of the PERF line once for the run: the console's
     frame does not run while it is in front."""
     fold = getattr(comp, "snap_scale_fold", None) is not None
@@ -207,14 +197,16 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
         cf = ws.run.cart_frame
         if cf is None or frame_scratch is None:
             return None
-        return frame_scratch(cf, game.w, game.h)
+        gc = ws.run.canvas if fold else game
+        return frame_scratch(cf, gc.w, gc.h)
 
     def bind():
-        if game is sys_canvas:
+        gc = ws.run.canvas if fold else game
+        if gc is sys_canvas:
             took = glass.front(comp, None, frames())
         else:
             vp = getattr(ws.wm, "play_viewport", None)
-            g = vp() if vp is not None else None
+            g = vp(fold) if vp is not None else None
             if g is None:
                 return False
             r = getattr(ws, "render_scale", 1)
@@ -223,10 +215,16 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
             sys_canvas.bezel = _wm_bezel(ws)
             bz = sys_canvas.bezel_wire()
             if fold:
+                rows = ws.wm.view_rows()
+                if rows is None:
+                    return False
+                v = ws.run.view
+                dw, dh = (int(v[0]), int(v[1])) if v else (0, 0)
                 # the touch pad standing in the bands is the glass the fold keeps
-                scr = sys_canvas.front_scratch(game.w, game.h)
-                took = glass.front(comp, (game._buf, game.w, game.h, ox, oy, scale, scr,
-                                          bz, ws.tpad.shows()), frames())
+                scr = sys_canvas.front_scratch(gc.w, gc.h)
+                took = glass.front(comp, (gc._buf, gc.w, gc.h, ox, oy, scale, scr,
+                                          bz, ws.tpad.shows(), dw, dh, rows[0], rows[1]),
+                                   frames())
             else:
                 # the touch pad standing in the bands is the console's glass
                 keep = getattr(ws.wm, "mode", None) == "desktop" or ws.tpad.shows()
@@ -270,8 +268,8 @@ def make_service(ws, loop):
     """The services' Python half, one upcall a frame while any is live (the
     kernel's MOY_SVC_* bits): the webhost's routes while it joins, serves or
     says goodbye, the OTA confirm's pending marker, once, the browser
-    console add-on's step (web_addon.AddonStep) from the confirm until the
-    add-on fits this image and is the only one there (its `tidy`), the
+    console add-on's tidy (web_addon.AddonStep.tidy) from the confirm until
+    the add-ons that do not fit this image are off the shelf, the
     scheduler's
     `woken` while a service's task wants the VM (MOY_SVC_TASKS, the loop's
     own bit), and the background scheduler while any wake is registered or a
@@ -284,12 +282,6 @@ def make_service(ws, loop):
     woken = sched.woken
     sched.kernel_woken()
     addon = getattr(ws, "addon", None)
-    if addon is not None:
-        services = loop.services
-
-        def _wake():
-            services(services() | SVC_UPDATE)
-        addon.wake = _wake
 
     def service(bits):
         keep = 0
@@ -307,10 +299,9 @@ def make_service(ws, loop):
                     upd.confirmed_by_kernel()
                     if addon is not None:
                         addon.tidy()
-                        addon.start()
                 except Exception as exc:  # noqa: BLE001
                     print("Moybyte OTA: confirm failed: %s" % (exc,))
-        if addon is not None and addon.phase is not None:
+        if addon is not None and addon.phase == "clean":
             if not (bits & SVC_UPDATE) or addon.tick():
                 keep |= SVC_UPDATE
         if bits & SVC_TASKS:

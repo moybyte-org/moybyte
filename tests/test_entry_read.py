@@ -138,12 +138,33 @@ def test_what_is_not_an_index_is_refused():
         _read(MemNet({}), URL, "snake.moy")
 
 
-def test_an_entry_past_its_bound_is_left_unread(monkeypatch):
+@pytest.mark.parametrize("shape", [0, 1])
+def test_an_entry_past_its_bound_is_refused_and_the_others_read(monkeypatch, shape):
+    """The entry asked for past what this console reads of one is refused
+    with why (TOO_BIG), never answered as an index that does not list it;
+    any other entry past it is passed over."""
     repo = _repo()
-    monkeypatch.setattr(ci, "ENTRY_MAX", max(len(json.dumps(c)) for c in repo.carts) + 8)
-    repo.carts[1]["name"] = "x" * ci.ENTRY_MAX
-    assert _read(MemNet({URL: repo.index()}), URL, "dm.moy") == []
-    assert _read(MemNet({URL: repo.index()}), URL, "snake.moy")[0]["id"] == "snake"
+    bound = max(len(json.dumps(c)) for c in repo.carts) + 8
+    monkeypatch.setattr(ci, "entry_max", lambda: bound)
+    repo.carts[1]["name"] = "x" * bound
+    index = _shapes(repo)[shape]
+    with pytest.raises(ci.InstallError) as got:
+        _read(MemNet({URL: index}), URL, "dm.moy")
+    assert got.value.text == ci.TOO_BIG and "dm.moy" in got.value.detail
+    assert _read(MemNet({URL: index}), URL, "snake.moy")[0]["id"] == "snake"
+
+
+def test_an_entry_s_bound_is_a_c3_s_on_a_c3_s_heap(monkeypatch):
+    """A cart of a few hundred files has an entry past ENTRY_MAX (Moybyte
+    Island's is about 23 KB): a heap with room reads it, a C3's holds no
+    more than ENTRY_MAX of one."""
+    import sys
+    import types
+    for free, most in ((44 * 1024, ci.ENTRY_MAX), (ci.ENTRY_ROOM * ci.ENTRY_MOST, ci.ENTRY_MOST)):
+        monkeypatch.setitem(sys.modules, "gc", types.SimpleNamespace(mem_free=lambda free=free: free))
+        assert ci.entry_max() == most
+    monkeypatch.undo()
+    assert ci.entry_max() == ci.ENTRY_MOST          # the host's gc has no mem_free
 
 
 @pytest.mark.parametrize("k", [1, 5, 4096])

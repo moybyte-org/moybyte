@@ -87,6 +87,9 @@ _SIGS = (
     # symbols the usermod's MicroPython wrappers call, reached here with no
     # forwarder in between.
     ("mg_fill", [_P, _Z, _I, _I], None),
+    ("mg_sheet_hex", [_P, _Z, _I, _I, _P, _Z, _I], _I),
+    ("mg_map_head", [_P, _Z, _P, _P], _Z),
+    ("mg_map_hex", [_P, _Z, _I, _I, _P, _Z], _I),
     ("mg_fill_rect", [_P, _Z, _I, _I, _I, _I, _I, _I], None),
     ("mg_backdrop", [_P, _Z, _I, _I, _I, _I, _I, _P, _Z, ctypes.c_uint16, _I,
                      _I, _I, _I, _I], _I),
@@ -166,6 +169,8 @@ _SIGS = (
      None),
     ("mg_sspr", [_P, _Z, _I, _P, _Z, _I, _I, _I, _I, _I, _I, _I, _I, _I, _I,
                  _I, _I, _P, _P, _I, _I, _I, _I, _I, _I], None),
+    ("mg_image", [_P, _Z, _I, _P, _Z, _I, _I, _I, _I, _I, _I, _I, _I, _I, _I,
+                  _I, _I, _I, _P, _P, _I, _I, _I, _I, _I, _I], None),
     ("mg_tline", [_P, _Z, _I, _P, _Z, _I, _I, _P, _Z, _I, _I,
                   _I, _I, _I, _I, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32,
                   ctypes.c_int32, _I, _P, _P, _I, _I, _I, _I, _I, _I], None),
@@ -365,6 +370,27 @@ def face(dst, dw, x, y, w, h, face_, fw, fy0, src, sw, cw, ch, fill, quads, r, s
                           0 if quads is None else len(quads) // 5, int(r),
                           int(bool(stepped)), int(ring), int(cam_x), int(cam_y), int(cx0),
                           int(cy0), int(cx1), int(cy1))
+
+
+def sheet_hex(pix, w, h, text, clear):
+    arr = (ctypes.c_char * len(pix)).from_buffer(pix)
+    sb, sn = _bytes(text)
+    return _lib().mg_sheet_hex(ctypes.cast(arr, _P), len(pix), int(w), int(h),
+                               ctypes.cast(sb, _P), sn, int(clear))
+
+
+def map_hex(text, w, h):
+    sb, sn = _bytes(text)
+    cw, ch = ctypes.c_int(int(w)), ctypes.c_int(int(h))
+    at = _lib().mg_map_head(ctypes.cast(sb, _P), sn, ctypes.byref(cw), ctypes.byref(ch))
+    w, h = cw.value, ch.value
+    if w < 0 or h < 0:
+        raise ValueError("map_hex: a negative size")
+    cells = bytearray(w * h)
+    arr = (ctypes.c_char * max(1, len(cells))).from_buffer(cells) if cells else None
+    _lib().mg_map_hex(None if arr is None else ctypes.cast(arr, _P), len(cells), w, h,
+                      ctypes.cast(ctypes.byref(sb, at), _P), sn - at)
+    return w, h, cells
 
 
 def tint(dst, src, sw, sx, sy, w, h, col, alpha, dw=0, dx=0, dy=0):
@@ -844,6 +870,34 @@ def sspr(dst, dw, dh, sheet, sheetw, sheeth, sx, sy, sw, sh, dx, dy,
                    int(cx0), int(cy0),
                    int(dw) if cx1 is None else int(cx1),
                    int(dh) if cy1 is None else int(cy1))
+
+
+def image(dst, dw, dh, pix, pw, ph, sx, sy, sw, sh, dx, dy, ddw, ddh,
+          ck, ck2, flip, lut, palt, cam_x, cam_y, cx0, cy0, cx1, cy1):
+    # moy_gfx.image's twin: every number an int or a float truncated, the
+    # Image's own key (ck2) an int or none, False when `pix` is no buffer.
+    darr, dcap = _buf(dst)
+    try:
+        pmv = memoryview(pix).cast("B")
+    except TypeError:
+        return False
+    parr, _ = _rbuf(pmv)
+    lmv = memoryview(lut).cast("B")
+    if len(lmv) < 128:
+        return None
+    larr, _ = _rbuf(lmv)
+    tarr = None
+    if palt is not None and len(memoryview(palt).cast("B")) >= 64:
+        tarr, _ = _rbuf(memoryview(palt).cast("B"))
+    ck2 = ck2 if type(ck2) is int and 0 <= ck2 < 64 else -1
+    _lib().mg_image(ctypes.cast(darr, _P), dcap, int(dw),
+                    ctypes.cast(parr, _P), len(pmv), int(pw), int(ph),
+                    int(sx), int(sy), int(sw), int(sh), int(dx), int(dy),
+                    int(ddw), int(ddh), int(ck), ck2, int(flip),
+                    ctypes.cast(larr, _P),
+                    ctypes.cast(tarr, _P) if tarr is not None else None,
+                    int(cam_x), int(cam_y), int(cx0), int(cy0), int(cx1), int(cy1))
+    return None
 
 
 def tline(dst, dw, dh, cells, mw, mh, sheet, sheetw, sheeth,

@@ -2,12 +2,13 @@
 listed in the release's own signed index (tools/web_pack.py), installed like
 any cart, served by the webhost from its folder (native/moy_net/moy_page.h).
 
-What is pinned here: a console sees only the add-on that fits its image; the
-step that replaces the add-on after a firmware update installs the one that
-fits and takes the old one off the shelf, and where the one that fits is
-there already the confirm takes the others off, recording no removal; the
-pack never crosses the sync
-wire, never goes into a backup and is never read as a cart's text."""
+What is pinned here: a console sees only the add-on that fits its image; a
+firmware update installs the add-on its new image names before the reboot,
+beside the old one, which stays until an image confirms itself, so a
+rolled-back image still serves its own; the confirm takes the others off,
+recording no removal; a Zero's step brings the one that fits by itself; the
+pack never crosses the sync wire, never goes into a backup and is never
+read as a cart's text."""
 
 import os
 import sys
@@ -78,6 +79,9 @@ class Inst:
     def rescan(self, folder=None):
         self.rescans.append(folder)
 
+    def removed(self, folder):
+        return web_addon.removal(self, folder)
+
 
 @pytest.fixture
 def board(monkeypatch):
@@ -121,11 +125,11 @@ def test_the_console_s_own_index_is_read_last(tmp_path, monkeypatch):
     assert ci.load_indexes(root) == list(ci.DEFAULT_INDEXES)
 
 
-def test_an_update_installs_the_add_on_that_fits_and_takes_the_old_one_away(
+def test_a_zero_s_step_installs_the_add_on_that_fits_and_takes_the_old_one_away(
         tmp_path, monkeypatch, board):
-    """After a firmware update the add-on on the shelf fits the old image:
-    the step installs the one the new image fits through the ordinary
-    install, takes the old one off, and the webhost serves the new one."""
+    """A Zero's add-on fits the old image after its update: the step installs
+    the one the new image fits through the ordinary install, takes the old
+    one off, and the webhost serves the new one."""
     pages, routes = _release(tmp_path, b"old", b"new")
     root = str(tmp_path / "carts")
     os.makedirs(root)
@@ -151,21 +155,6 @@ def test_an_update_installs_the_add_on_that_fits_and_takes_the_old_one_away(
     assert not step.start(), "an add-on that fits wants nothing"
 
 
-class Console(Inst):
-    """A console's server: a network saved or not, a game playing or not."""
-
-    def __init__(self, root, net, configured=True):
-        Inst.__init__(self, root, net)
-        self.saved = configured
-        self.game = False
-
-    def configured(self):
-        return self.saved
-
-    def playing(self):
-        return self.game
-
-
 def _absent(tmp_path, monkeypatch, *tags):
     """A store with no add-on, its image naming the last of `tags`' pages."""
     pages, routes = _release(tmp_path, *tags)
@@ -184,17 +173,16 @@ def _run(step):
         assert n < 1000
 
 
-def test_every_board_with_no_add_on_installs_the_one_that_fits(tmp_path, monkeypatch, board):
-    """Every board's step has `absent` (a console's since 2026-11-17, a
-    Zero's whose page is its whole use): a store with none -- a wiped one, a
-    console that never had it -- gets the one its image fits from its
-    release."""
+def test_a_zero_with_no_add_on_installs_the_one_that_fits(tmp_path, monkeypatch, board):
+    """A Zero's step has `absent` (its page is its whole use): a store with
+    none -- a wiped one, a board that never had it -- gets the one its image
+    fits from its release."""
     pages, routes, root = _absent(tmp_path, monkeypatch, b"old", b"new")
-    inst = Console(root, MemNet(routes))
+    inst = Inst(root, MemNet(routes))
     step = web_addon.AddonStep(inst, BASE + "carts-tdeck.json", absent=True)
     assert step.start()
     _run(step)
-    assert step.error is None and step.due is None
+    assert step.error is None
     assert os.listdir(root) == [web_pack.cart_id(pages[1][1]) + ".moy"]
     assert nb.page_state() == 3 and inst.held == 0
     assert not step.start(), "an add-on that fits wants nothing"
@@ -215,7 +203,7 @@ def test_a_removed_console_is_never_fetched_and_its_install_brings_it_back(
     assert moy_carts.note_removed(root, web_pack.cart_id("ab" * 32) + ".moy")
     assert moy_carts.load_removed(root) == [moy_carts.ADDON_LINE]
     net = MemNet(routes)
-    step = web_addon.AddonStep(Console(root, net), BASE + "carts-tdeck.json", absent=True)
+    step = web_addon.AddonStep(Inst(root, net), BASE + "carts-tdeck.json", absent=True)
     assert step.removed() and not step.wanted()
     assert not step.start() and not step.start(retry=True)
     assert net.opened == [] and os.listdir(root) == []
@@ -225,74 +213,60 @@ def test_a_removed_console_is_never_fetched_and_its_install_brings_it_back(
     assert os.listdir(root) == [web_pack.cart_id(pages[0][1]) + ".moy"]
 
 
-def test_a_console_with_no_network_saved_does_nothing_at_all(tmp_path, monkeypatch, board):
-    _pages, routes, root = _absent(tmp_path, monkeypatch, b"new")
-    net = MemNet(routes)
-    inst = Console(root, net, configured=False)
-    step = web_addon.AddonStep(inst, BASE + "carts-tdeck.json", absent=True)
-    assert not step.start() and not step.nudge()
-    assert inst.held == 0 and step.error is None and step.due is None
-    assert net.opened == []
-    inst.saved = True                  # a network joined: Settings nudges it
-    assert step.nudge()
-    _run(step)
-    assert step.error is None and len(os.listdir(root)) == 1
-
-
-def test_a_game_puts_the_step_off_and_stops_a_running_one(tmp_path, monkeypatch, board):
-    """Never during play: a start while a game runs is put off (`due`, which
-    the console's frame polls), and a game that starts stops a running step,
-    the shelf as it was and the radio let go, to start again after it."""
-    _pages, routes, root = _absent(tmp_path, monkeypatch, b"new")
-    clock = [0]
-    monkeypatch.setattr(web_addon, "_now", lambda: clock[0])
-    inst = Console(root, MemNet(routes))
-    step = web_addon.AddonStep(inst, BASE + "carts-tdeck.json", absent=True)
-    inst.game = True
-    assert not step.start() and step.due is not None and inst.held == 0
-    clock[0] += web_addon.RETRY_MS - 1
-    assert not step.poll(), "not before its wait is over"
-    inst.game = False
-    clock[0] += 1
-    assert step.poll() and step.due is None and inst.held == 1
-    inst.game = True
-    assert not step.tick(1000)
-    assert step.phase is None and inst.held == 0 and os.listdir(root) == []
-    assert step.due is not None and step.error is None
-    inst.game = False
-    clock[0] += web_addon.RETRY_MS
-    assert step.poll()
-    _run(step)
-    assert step.error is None and len(os.listdir(root)) == 1
-
-
 def test_a_failure_backs_off_doubling_to_its_ceiling(tmp_path, monkeypatch, board):
     _pages, _routes, root = _absent(tmp_path, monkeypatch, b"new")
     clock = [0]
     monkeypatch.setattr(web_addon, "_now", lambda: clock[0])
-    step = web_addon.AddonStep(Console(root, MemNet({})), BASE + "carts-tdeck.json",
+    step = web_addon.AddonStep(Inst(root, MemNet({})), BASE + "carts-tdeck.json",
                                absent=True)
     waits = []
     for _ in range(9):
         assert step.start(retry=True)
         _run(step)
-        assert step.error and step.due is not None
-        waits.append(step._due_ms)
-        clock[0] += step._due_ms - 1
-        assert not step.poll(), "a failure waits its back-off out"
+        assert step.error
+        waits.append(step._wait)
+        clock[0] += step._wait - 1
+        assert not step.start(retry=True), "a failure waits its back-off out"
         clock[0] += 1
     assert waits[:3] == [web_addon.RETRY_MS, 2 * web_addon.RETRY_MS, 4 * web_addon.RETRY_MS]
     assert waits[-1] == web_addon.RETRY_MAX_MS
-    step.nudge()                       # a join forgets the back-off
-    assert step.phase is not None
+    assert step.start(), "the owner's choice does not wait"
     step.stop()
+
+
+class _Stuck:
+    """A document in flight whose step breaks without letting its request
+    go: what holds the http worker's radio ("http") until it is closed."""
+
+    def __init__(self):
+        self.closed = 0
+
+    def step(self):
+        raise RuntimeError("the worker's request broke")
+
+    def close(self):
+        self.closed += 1
+
+
+def test_a_step_that_fails_lets_its_request_go(tmp_path, monkeypatch, board):
+    """Every end of the step closes what it fetched with (#86: a failed
+    update left `wifi_held ["http", "update"]` until the next reset)."""
+    _pages, routes, root = _absent(tmp_path, monkeypatch, b"new")
+    inst = Inst(root, MemNet(routes))
+    step = web_addon.AddonStep(inst, BASE + "carts-tdeck.json", absent=True)
+    assert step.start() and inst.held == 1
+    stuck = step._fetch = _Stuck()
+    step.phase = "index"
+    assert step.tick(1000) is False
+    assert step.error and stuck.closed == 1 and step._fetch is None
+    assert inst.held == 0
 
 
 def test_a_release_with_no_add_on_for_the_image_is_not_asked_again_by_the_loop(
         tmp_path, monkeypatch, board):
     """An image its release publishes no add-on for (a build of this tree)
     is told so once; the serving loop's retries fetch the index no more, and
-    a boot's or a person's start still asks."""
+    a start that is no retry (the owner's choice) still asks."""
     pages, routes = _release(tmp_path, b"old")
     root = str(tmp_path / "carts")
     os.makedirs(root)
@@ -324,7 +298,7 @@ def test_a_failed_attempt_waits_before_a_browser_s_retry(tmp_path, monkeypatch, 
         pass
     assert step.error and inst.held == 0
     assert not step.start(retry=True), "a browser asking again waits RETRY_MS"
-    assert step.start(), "Update on the screen does not"
+    assert step.start(), "the owner's choice does not"
     step.stop()
 
 
@@ -405,7 +379,7 @@ def test_the_confirm_takes_the_add_ons_that_do_not_fit_off_and_records_no_remova
     net = MemNet(routes)
     inst = Inst(root, net)
     step = web_addon.AddonStep(inst, BASE + "carts-tdeck.json", absent=True)
-    assert not step.start() and not step.nudge(), "an add-on that fits wants nothing"
+    assert not step.start(), "an add-on that fits wants nothing"
     assert len(os.listdir(root)) == 3, "before the confirm every one stays"
     assert step.tidy()
     _run(step)
@@ -423,7 +397,7 @@ def test_a_console_s_tidy_reads_its_shelf_and_lists_nothing(tmp_path, monkeypatc
     pages, _routes, root = _shelved(tmp_path, monkeypatch, 1, b"a", b"b")
     shelf = moy_carts.catalogue(root)
 
-    class Shelf(Console):
+    class Shelf(Inst):
         def carts(self):
             return shelf
 
@@ -493,11 +467,11 @@ def test_a_zero_s_root_undoes_a_removal_when_its_link_is_followed(
         nb.page_say("", 0)
 
 
-class Sized(Console):
-    """A console whose store has `room` bytes free in blocks of 512."""
+class Sized(Inst):
+    """A store with `room` bytes free in blocks of 512."""
 
     def __init__(self, root, net, room):
-        Console.__init__(self, root, net)
+        Inst.__init__(self, root, net)
         self.room = room
 
     def free(self):
@@ -520,25 +494,25 @@ def test_a_store_with_no_room_for_the_add_on_is_not_asked_again(tmp_path, monkey
     assert step.short() is None, "nothing is known before an attempt"
     assert step.start()
     _run(step)
-    assert step.error is None and step.due is None and inst.held == 0
+    assert step.error is None and inst.held == 0
     assert os.listdir(root) == [] and step.short() is not None
     need, free = step.short()
     assert free == 1024 and need > free
     assert "needs" in step.short_text() and "card" in step.short_text()
-    assert not step.start(retry=True) and not step.nudge()
+    assert not step.start(retry=True)
     asked = list(net.opened)
     assert inst.held == 0
 
     boot = web_addon.AddonStep(Sized(root, net, room=1024), index, absent=True)
     assert boot.wanted() and boot.short() == (need, 1024)
-    assert not boot.start() and boot.phase is None and boot.due is None
+    assert not boot.start() and boot.phase is None
     assert boot.inst.held == 0 and net.opened == asked, "a boot fetches nothing"
 
     boot.inst.room = need - 1       # still short by a byte
     clock[0] += web_addon.ROOM_RECHECK_MS
     assert boot.short() == (need, need - 1)
     boot.inst.room = need           # the room is there
-    assert boot.start(), "a person's press looks at the room again"
+    assert boot.start(), "a start that is no retry looks at the room again"
     _run(boot)
     assert boot.error is None and boot.short() is None
     assert os.listdir(root) == [web_pack.cart_id(pages[0][1]) + ".moy"]
@@ -568,7 +542,7 @@ class _FullInstall:
 def test_an_install_that_fills_the_store_gives_the_add_on_up(tmp_path, monkeypatch, board):
     """The store's free count says the add-on fits and its install runs out
     of room part way (the CoreS3): the step lets the radio go at once, asks
-    for nothing again, not a minute later nor at a join, and the screen says
+    for nothing again, not a minute later, and the screen says
     why. A store too full for the record keeps it for the boot; the next
     boot's attempt records it, and the one after starts nothing; the free
     space growing past what was free lets it install."""
@@ -589,15 +563,15 @@ def test_an_install_that_fills_the_store_gives_the_add_on_up(tmp_path, monkeypat
     step = web_addon.AddonStep(inst, index, absent=True)
     assert step.start()
     _run(step)
-    assert step.phase is None and step.due is None and inst.held == 0
+    assert step.phase is None and inst.held == 0
     need, free = step.short()
     assert free == 50 << 20 and need > free
     assert "needs" in step.short_text()
     assert not os.path.exists(os.path.join(str(tmp_path), web_addon.ROOM_STAMP))
     asked = list(net.opened)
     clock[0] += web_addon.RETRY_MAX_MS
-    assert not step.poll() and not step.start(retry=True) and not step.nudge()
-    assert not step.start(), "a person's press looks at the room again: still short"
+    assert not step.start(retry=True)
+    assert not step.start(), "a start that is no retry looks at the room again: still short"
     assert net.opened == asked and inst.held == 0
 
     monkeypatch.setattr(web_addon, "save_room_stamp", stamp)    # room for the record now
@@ -607,7 +581,7 @@ def test_an_install_that_fills_the_store_gives_the_add_on_up(tmp_path, monkeypat
     assert boot.short() is not None and boot.inst.held == 0
     asked = list(net.opened)
     again = web_addon.AddonStep(Sized(root, net, room=50 << 20), index, absent=True)
-    assert not again.start() and again.due is None and net.opened == asked
+    assert not again.start() and net.opened == asked
 
     monkeypatch.setattr(ci, "Install", real)
     again.inst.room = again.short()[0]     # a card mounted, carts deleted
@@ -634,7 +608,7 @@ def test_an_online_console_s_own_copy_is_its_owner_s_choice(tmp_path, monkeypatc
     pages, routes, root = _shelved(tmp_path, monkeypatch, 0, b"a")
     monkeypatch.setattr(zo, "FILE", str(tmp_path / "console_offline"))
     monkeypatch.setattr(zh, "console_online", lambda: True)
-    inst = Console(root, MemNet(routes))
+    inst = Inst(root, MemNet(routes))
     step = web_addon.AddonStep(inst, BASE + "carts-tdeck.json", absent=True)
     step.keep = step.absent = zo.chosen()
     off = zo.Offline(step, root)
@@ -661,3 +635,126 @@ def test_an_online_console_s_own_copy_is_its_owner_s_choice(tmp_path, monkeypatc
     assert os.listdir(root) == [] and nb.page_state() == web_addon.STATE_ABSENT
     assert not off.state()["installed"]
     assert not step.start(), "off: nothing is fetched"
+
+
+# -- the update brings the add-on (owner, 2026-12-12) --------------------------
+
+class _Updater:
+    """The slice of moy_ota.OtaUpdater the update screen's download reads:
+    the image streams nothing here, and `began` is what the store held when
+    its download began."""
+
+    def __init__(self, root, staged=0):
+        self.root = root
+        self.staged = staged
+        self.began = None
+        self.error = None
+        self.dl_done = self.dl_total = 0
+
+    def store_bytes(self, _manifest):
+        return self.staged
+
+    def begin_download(self, _manifest):
+        self.began = sorted(os.listdir(self.root))
+
+    def download_step(self):
+        return False
+
+    def download_finish(self):
+        return "<slot>"
+
+    def cancel(self):
+        pass
+
+    def download_cancel(self):
+        pass
+
+
+def _offer(tmp_path, monkeypatch, make=Inst, staged=0, served=True):
+    """A console whose image names page `old` and whose store holds its
+    add-on, its update screen at the offer of an image naming page `new`
+    (the release publishes both; with `served` False its mirror serves
+    nothing): the workstation, the pages, the root."""
+    from runtime import host_app
+    tmp_path.mkdir(exist_ok=True)
+    pages, routes, root = _shelved(tmp_path, monkeypatch, 0, b"old")
+    ws = host_app.build_workstation(str(tmp_path / "ws"))
+    ws.updater = _Updater(root, staged)
+    inst = make(root, MemNet(routes if served else {}))
+    ws.addon = web_addon.AddonStep(inst, BASE + "carts-tdeck.json", absent=True)
+    ui = ws.update_ui
+    ui._online_manifest = {"version": 2, "url": BASE + "firmware.bin", "size": 9,
+                           "cart": web_pack.CART_NAME % pages[1][1]}
+    ui._upd_phase = "confirm_online"
+    return ws, pages, root
+
+
+def _download(ws):
+    ui = ws.update_ui
+    ui._start_download()
+    n = 0
+    while ui._upd_phase == "downloading":
+        ui._pump_update(0)
+        n += 1
+        assert n < 1000
+    return ui._upd_phase
+
+
+def test_an_update_installs_the_add_on_its_image_names_before_the_reboot(
+        tmp_path, monkeypatch, board):
+    """The update screen's download installs the add-on of the page the new
+    image names (the manifest's `cart`) from the release's index, beside the
+    one this image serves, before the image itself downloads: the board's
+    first boot on the new image serves its page."""
+    ws, pages, root = _offer(tmp_path, monkeypatch)
+    assert web_addon.page_named(ws.update_ui._online_manifest) == pages[1][1]
+    assert _download(ws) == "confirm"
+    both = sorted([_folder(pages[0]), _folder(pages[1])])
+    assert ws.updater.began == both, "the add-on landed before the image began"
+    assert sorted(os.listdir(root)) == both
+    assert nb.page_state() == web_addon.STATE_READY, "this image still serves its own"
+    _names(pages[1][1], monkeypatch)            # the reboot: the new image names its page
+    nb.page_at(root)
+    assert nb.page_state() == web_addon.STATE_READY and nb.page_why() is None
+
+
+def test_a_rolled_back_image_keeps_its_own_add_on(tmp_path, monkeypatch, board):
+    """Both add-ons stay until an image confirms itself; the confirm's tidy
+    then keeps the one that image serves: the old one where the bootloader
+    rolled the update back, the new one where the new image confirmed."""
+    import shutil
+    ws, pages, root = _offer(tmp_path, monkeypatch)
+    assert _download(ws) == "confirm"
+    confirmed = str(tmp_path / "confirmed")
+    shutil.copytree(root, confirmed)
+    for image, store in ((pages[0], root), (pages[1], confirmed)):
+        _names(image[1], monkeypatch)
+        nb.page_at(store)
+        step = web_addon.AddonStep(Inst(store, MemNet({})), BASE + "carts-tdeck.json",
+                                   absent=True)
+        assert step.tidy()
+        _run(step)
+        assert os.listdir(store) == [_folder(image)]
+        assert nb.page_state() == web_addon.STATE_READY
+        assert not moy_carts.addon_removed(store)
+
+
+def test_an_add_on_that_fails_fails_the_update(tmp_path, monkeypatch, board):
+    """The add-on's failure is the update's, with its reason, and no image
+    is begun; an image with no room in the store beside the add-on fails
+    the same way before anything is written; a removed console's update
+    brings none."""
+    ws, pages, root = _offer(tmp_path / "a", monkeypatch, served=False)
+    assert _download(ws) == "error"
+    assert ws.update_ui._upd_msg.startswith("browser console: ")
+    assert ws.updater.began is None and os.listdir(root) == [_folder(pages[0])]
+
+    def sized(r, net):
+        return Sized(r, net, room=1 << 20)
+    ws, pages, root = _offer(tmp_path / "b", monkeypatch, sized, staged=2 << 20)
+    assert _download(ws) == "error" and "Not enough room" in ws.update_ui._upd_msg
+    assert ws.updater.began is None and os.listdir(root) == [_folder(pages[0])]
+
+    ws, pages, root = _offer(tmp_path / "c", monkeypatch)
+    moy_carts.note_removed(root, _folder(pages[1]))
+    assert _download(ws) == "confirm" and ws.updater.began == [_folder(pages[0])]

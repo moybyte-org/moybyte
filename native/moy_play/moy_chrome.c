@@ -374,6 +374,8 @@ static struct {
     char note_head[48], note_name[48], note_icon[16];
     uint32_t note_until;
     bool note_up;
+    moy_ui_box_t note_box;          // the banner's card as last drawn, in canvas pixels
+    bool note_pressed;              // a press on it gave the console the frame
 } K;
 
 void moy_chrome_notice(const char *title, const char *sub, const char *icon, uint32_t until_ms) {
@@ -401,6 +403,24 @@ void moy_chrome_note(const char *head, const char *name, const char *icon, uint3
     snprintf(K.note_icon, sizeof(K.note_icon), "%s", icon ? icon : "");
     K.note_until = until_ms;
     K.note_up = until_ms != 0;
+    memset(&K.note_box, 0, sizeof(K.note_box));
+    K.note_pressed = false;
+}
+
+void moy_chrome_note_press(void) {
+    K.note_pressed = true;
+}
+
+bool moy_chrome_note_pressed(void) {
+    bool p = K.note_pressed;
+    K.note_pressed = false;
+    return p;
+}
+
+bool moy_chrome_note_at(int32_t x, int32_t y, uint32_t now) {
+    const moy_ui_box_t *b = &K.note_box;
+    return K.note_up && (int32_t)(K.note_until - now) > 0 && b->w > 0
+           && x >= b->x && x < b->x + b->w && y >= b->y && y < b->y + b->h;
 }
 
 static moy_ui_span_t span(const char *s) {
@@ -468,7 +488,7 @@ bool moy_chrome_overlay_draw(uint16_t *px, int w, int h, const uint16_t *pal, ui
         size_t n = strlen(K.note_icon);
         moy_ui_unlock(&s, w / 2, 6, span(K.note_head), span(K.note_name),
                       moy_ui_icon_slot((const uint8_t *)K.note_icon, n),
-                      moy_ui_icon_glyph((const uint8_t *)K.note_icon, n), 0, 1, 0, NULL);
+                      moy_ui_icon_glyph((const uint8_t *)K.note_icon, n), 0, 1, 0, &K.note_box);
     }
     if (rec) {
         moy_ui_rec(&s, w - 2, 2, 1, 0, NULL);

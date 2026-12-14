@@ -252,7 +252,7 @@ int moy_evq_open(uint32_t pid, const char *app, const char *recv, uint32_t flags
     }
     q_t *fresh = mem(sizeof(q_t));
     if (fresh == NULL) {
-        free(r);
+        moy_kfree(r);
         return MOY_EVQ_NOMEM;
     }
     char *old_r = NULL;
@@ -265,8 +265,8 @@ int moy_evq_open(uint32_t pid, const char *app, const char *recv, uint32_t flags
         q->flags = flags;
         copy_name(q->app, sizeof q->app, app);
         MOY_SYNC_UNLOCK(&s_lock);
-        free(old_r);
-        free(fresh);
+        moy_kfree(old_r);
+        moy_kfree(fresh);
         return MOY_EVQ_OK;
     }
     for (uint32_t k = 0; k < MOY_EVQ_PROCS; k++) {
@@ -277,8 +277,8 @@ int moy_evq_open(uint32_t pid, const char *app, const char *recv, uint32_t flags
     }
     if (i < 0) {
         MOY_SYNC_UNLOCK(&s_lock);
-        free(r);
-        free(fresh);
+        moy_kfree(r);
+        moy_kfree(fresh);
         return MOY_EVQ_FULL;
     }
     fresh->receives = r;
@@ -320,10 +320,10 @@ int moy_evq_close(uint32_t pid) {
     MOY_SYNC_UNLOCK(&s_lock);
     moy_sync_wake(&s_seq[i], who);
     for (uint32_t k = 0; k < q->count; k++) {
-        free(q->ev[k]);
+        moy_kfree(q->ev[k]);
     }
-    free(q->receives);
-    free(q);
+    moy_kfree(q->receives);
+    moy_kfree(q);
     if (moy_dev_sweep != NULL) {
         moy_dev_sweep(pid);         // the process ended: its device handles with it
     }
@@ -448,8 +448,8 @@ int moy_evq_post(uint32_t to, uint32_t from, const char *name, const char *args,
         }
     }
     MOY_SYNC_UNLOCK(&s_lock);
-    free(e);
-    free(old);
+    moy_kfree(e);
+    moy_kfree(old);
     if (rc == MOY_EVQ_OK) {
         wake((uint32_t)i);
         if (vm) {
@@ -489,8 +489,8 @@ static int fan(uint32_t from, const char *app, const char *to_app, const char *n
             }
         }
         MOY_SYNC_UNLOCK(&s_lock);
-        free(e);
-        free(old);
+        moy_kfree(e);
+        moy_kfree(old);
         if (sent) {
             wake(i);
             took++;
@@ -596,7 +596,7 @@ int moy_evq_take(uint32_t pid, moy_evq_ev_t *ev, char *args, size_t cap) {
     MOY_SYNC_UNLOCK(&s_lock);
     if (e != NULL) {
         memcpy(args, e->args, (size_t)e->h.n + 1u);
-        free(e);
+        moy_kfree(e);
     }
     return rc;
 }

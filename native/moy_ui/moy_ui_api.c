@@ -386,7 +386,6 @@ void moy_ui_api_reset_in(moy_ui_ctx_t *c, moy_ui_inst_t *I) {
     c->page_stop = NO_PAGE;
     c->icon_slot = c->icon_glyph = c->row_slot = c->row_glyph = -1;
     c->dlg.pick = -1;
-    c->snap.at = -1;
 }
 
 void moy_ui_api_reset(moy_ui_ctx_t *c) {
@@ -785,9 +784,6 @@ static void table_reveal(moy_ui_ctx_t *c, const moy_ui_stop_t *v, int n,
     moy_ui_scroll_glide_to(&k->sc, offset, to, 0, k->rows, p->b.h);
 }
 
-static int32_t snap_rest(const moy_ui_tops_t *t, int32_t a, int32_t most, int dir);
-static const moy_ui_tops_t *tops_of(const moy_ui_ctx_t *c, uint32_t id);
-
 // Glide page `p`'s scroll to `to`: 1 where that moves it.
 int mua_aim(moy_ui_keep_t *k, const moy_ui_stop_t *p, int32_t to) {
     int32_t content, extent;
@@ -809,8 +805,7 @@ static int reveal(moy_ui_ctx_t *c, const moy_ui_stop_t *p, int page, moy_ui_box_
     int sh = (int)(base - k->scroll);        // the page's window, moved to where it is going
     int top = p->b.y + sh, bottom = p->b.y + p->b.h + sh, d = 0;
     int32_t more = k->rows - (base + p->b.h);       // the rows below what shows
-    const moy_ui_tops_t *ut = tops_of(c, p->id);
-    int fade = more > 0 ? (ut != NULL ? ut->cue : FADE_H * c->fs) : 0;
+    int fade = more > 0 ? FADE_H * c->fs : 0;
     if (b.y < top) {
         d = b.y - top;
     } else if (b.y + b.h > bottom - fade) {
@@ -838,13 +833,6 @@ static int reveal(moy_ui_ctx_t *c, const moy_ui_stop_t *p, int page, moy_ui_box_
         // a scroll down past a caption may go past the rows' end by as
         // much: the page keeps that room while the scroll stays there
         k->over = (int16_t)(d > 0 ? t - top - d : 0);
-        if (ut != NULL) {
-            // a snapping page steps by whole units: its top lands on one
-            int32_t content, extent;
-            span_of(p, k, &content, &extent);
-            to = snap_rest(ut, to, content - extent, d > 0 ? 1 : -1);
-            k->over = 0;
-        }
     }
     if (to < 0) {
         to = 0;
@@ -1346,6 +1334,9 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     memcpy(c->prev, c->cur, c->n_cur * sizeof(moy_ui_stop_t));
     c->n_prev = c->n_cur;
     c->n_cur = 0;
+    c->twin_prev = c->twin_cur;
+    c->twin_cur.w = 0;
+    c->twin_next = c->twin_hit = 0;
     memcpy(c->grey_prev, c->grey_cur, c->n_grey_cur * sizeof(moy_ui_box_t));
     c->n_grey_prev = c->n_grey_cur;
     c->n_grey_cur = 0;
@@ -1490,6 +1481,8 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     }
     c->pop.back = 0;
     int qe = key == c->last_key ? 0 : (key | 0x20) == 'q' ? -1 : (key | 0x20) == 'e' ? 1 : 0;
+    // a pad's shoulders, which type nothing: the tab keys in a field's edit too
+    int lr = pressed & MOY_UI_B_L ? -1 : pressed & MOY_UI_B_R ? 1 : 0;
     c->page_y = (int8_t)(key == c->last_key ? 0 : key == MOY_UI_KEY_PGDN ? 1
                          : key == MOY_UI_KEY_PGUP ? -1 : 0);
     int ends = key == c->last_key ? 0 : key == MOY_UI_KEY_END ? 1 : key == MOY_UI_KEY_HOME ? -1 : 0;
@@ -1514,13 +1507,15 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     int field = f != NULL && mua_field_types(f, fk);
     // Q and E step the tabs wherever the keys do not type or belong to a
     // part of the app's, or to a dialog or a popover over the page
-    c->tab_step = (int8_t)(field || c->modal || c->elsewhere || (f != NULL && (f->flags & STOP_HOLD))
-                           ? 0 : qe);
+    c->tab_step = (int8_t)(c->modal || c->elsewhere || (f != NULL && (f->flags & STOP_HOLD)) ? 0
+                           : lr ? lr : field ? 0 : qe);
     c->typed_n = 0;
     // a typed Enter on a field whose edit is closed opens it, as `run` does
     int enter = f != NULL && (f->flags & STOP_FIELD) && !field && (key == 13 || key == 10)
                 && key != c->last_typed;
-    if (field && key != c->last_typed && key != 0 && key != MOY_UI_KEY_TAB && key < 0x100) {
+    if (!field && fk != NULL && key == 0x1A && key != c->last_typed) {
+        c->typed = key;             // Ctrl+Z on a field whose edit a cancel ended: the typing back
+    } else if (field && key != c->last_typed && key != 0 && key != MOY_UI_KEY_TAB && key < 0x100) {
         c->typed = key;             // a typed key, once per press
         c->typed_n = 1;
         c->keys = 1;
@@ -1758,6 +1753,12 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
         int h = stop_at(v, n, x, y);
         c->press = h >= 0 ? v[h].id : 0;
         c->press_bare = (uint8_t)(mark_at(v, n, x, y) < 0);
+        c->twin_at = c->twin_prev;
+        if (c->twin_at.w > 0 && mua_inside(c->twin_at, x, y)) {
+            c->press = 0;           // the menu button's: no stop under it takes the press
+        } else {
+            c->twin_at.w = 0;
+        }
         int pg = mua_page_at(v, n, x, y);
         moy_ui_keep_t *pk = pg >= 0 ? mua_keep_of(c, v[pg].id) : NULL;
         if (pk != NULL && (pk->sc.flags & MOY_UI_SCROLL_FLING)) {
@@ -1853,6 +1854,10 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
                 k->sc.flags &= ~MOY_UI_SCROLL_DRAG;
             }
         }
+        if (c->gesture != 2 && c->twin_at.w > 0 && live && mua_inside(c->twin_at, x, y)) {
+            c->twin_hit = 1;
+        }
+        c->twin_at.w = 0;
         if (c->gesture != 2 && c->press && live) {
             int h = stop_at(v, n, x, y);
             if (h >= 0 && v[h].id == c->press) {
@@ -2014,29 +2019,6 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
             moved = 1;
         }
     }
-    // A snapping page at rest off its units (a drag let go, a fling or the
-    // wheel spent) settles onto the nearest unit's top.
-    for (int i = 0; i < MOY_UI_API_SNAPS; i++) {
-        const moy_ui_tops_t *t = &c->snap.tops[i];
-        moy_ui_keep_t *k = t->id ? mua_keep_of(c, t->id) : NULL;
-        const moy_ui_stop_t *pp = k != NULL ? mua_page_of_keep(v, n, k) : NULL;
-        if (pp == NULL || moy_ui_scroll_moving(&k->sc) || (c->gesture == 2 && c->drag_page == k->id)) {
-            continue;
-        }
-        int32_t content, extent;
-        span_of(pp, k, &content, &extent);
-        int32_t most = content - extent;
-        int32_t to = most > 0 && k->scroll < most ? snap_rest(t, k->scroll, most, 0) : k->scroll;
-        if (to == k->scroll) {
-            continue;
-        }
-        if (dt <= 0) {
-            k->scroll = to;
-        } else {
-            moy_ui_scroll_glide_to(&k->sc, k->scroll, to, 0, content, extent);
-        }
-        moved = 1;
-    }
     if (c->focus != focus0) {
         moved = 1;
     }
@@ -2083,49 +2065,6 @@ static void peek_note(moy_ui_ctx_t *c, int t, int h) {
     }
 }
 
-// Whether a unit's piece at screen rows y..y+h of a snapping page, its unit
-// starting at `unit`, is left out: the page's top cuts it, or its foot (less
-// the cue's band where the rows run on) cuts it or a unit before it. A unit
-// the foot cuts starts the band the cue holds. A piece taller than the view
-// is never left out.
-int mua_snap_out(moy_ui_ctx_t *c, int y, int h, int unit) {
-    int top = c->page.y, foot = top + c->page.h - (c->snap.more ? c->snap.cue_h : 0);
-    if (!c->snap.on || h > foot - top) {
-        return 0;
-    }
-    if (y + h > foot && unit < c->snap.cut) {
-        c->snap.cut = (int16_t)(unit > top ? unit : top);
-    }
-    return y < top || y + h > foot || unit >= c->snap.cut || unit < c->snap.top;
-}
-
-// A unit of the snapping page open now starts at screen row `unit`: into
-// its tops (moy_ui_tops_t), from two views above its scroll on.
-static void snap_note(moy_ui_ctx_t *c, int unit) {
-    if (c->snap.at < 0) {
-        return;
-    }
-    moy_ui_tops_t *t = &c->snap.tops[c->snap.at];
-    int y = unit - c->page.y + c->scroll;
-    if (t->n < MOY_UI_API_TOPS && y >= c->scroll - 2 * c->page.h && y <= INT16_MAX
-        && (t->n == 0 || y > t->top[t->n - 1])) {
-        t->top[t->n++] = (int16_t)y;
-    }
-}
-
-// A stacked row placed at screen row y, h tall, on a snapping page.
-static void snap_place(moy_ui_ctx_t *c, int y, int h) {
-    if (c->snap.rows) {
-        c->snap.rows = 0;           // a list's rows are its units: it leaves them out itself
-        c->snap.out = 0;
-        return;
-    }
-    int unit = c->snap.cap != INT16_MIN ? c->snap.cap : y;
-    c->snap.cap = INT16_MIN;
-    snap_note(c, unit);
-    c->snap.out = (int8_t)mua_snap_out(c, y, h, unit);
-}
-
 // Where the next stacked row stands, none placed: its x, y and w (an open
 // group's card inset in), h 0.
 static moy_ui_box_t stack_row(const moy_ui_ctx_t *c) {
@@ -2158,19 +2097,14 @@ moy_ui_box_t mua_place_row(moy_ui_ctx_t *c, int h, int *stacked, int row) {
     c->row_glyph = c->icon_glyph;
     c->icon_slot = c->icon_glyph = -1;
     c->at_last = c->has_at;
-    c->snap.out = 0;
     if (c->has_at) {
         c->has_at = 0;
-        c->snap.rows = 0;
         *stacked = 0;
         return c->at;
     }
     *stacked = 1;
     moy_ui_box_t b = stack_row(c);
     b.h = (int16_t)h;
-    if (c->snap.on) {
-        snap_place(c, b.y, h);
-    }
     int gap = stack_gap(c);
     if (c->grp_open) {
         // a group's rows sit on its card, one under the next
@@ -2585,7 +2519,7 @@ int mua_clip_row(moy_ui_ctx_t *c, clip_t *k, const moy_ui_sink_t *s, moy_ui_box_
         in = mua_box_of(v);
         stacked = 1;
     }
-    if (stacked && (b.y + b.h <= in.y || b.y >= in.y + in.h || c->snap.out)) {
+    if (stacked && (b.y + b.h <= in.y || b.y >= in.y + in.h)) {
         return 0;
     }
     if (c->n_nest == 0 && c->hint_band.h > 0 && c->over_band.w == 0
@@ -2662,7 +2596,6 @@ static int ring_reach(const moy_ui_ctx_t *c);
 // The open group ends: its card's foot under its last row, and the gap the
 // next group's caption keeps.
 void mua_group_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
-    c->snap.out = 0;
     if (!c->grp_open) {
         return;
     }
@@ -2714,6 +2647,10 @@ void mua_group_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
 
 // Whether a dialog's or a popover's body (or a dialog's buttons) is being
 // laid out: its stops are modal.
+int mua_stop_room(const moy_ui_ctx_t *c) {
+    return c->n_cur < MOY_UI_API_STOPS - (mua_in_dialog(c) ? 0 : MOY_UI_API_MODAL);
+}
+
 int mua_in_dialog(const moy_ui_ctx_t *c) {
     for (int i = 0; i < c->n_nest; i++) {
         if (c->nest[i].kind >= 2) {
@@ -2914,7 +2851,7 @@ int mua_stop(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags, moy_ui_spa
             return -1;
         }
     }
-    if (c->n_cur >= MOY_UI_API_STOPS) {
+    if (!mua_stop_room(c)) {
         if (c->lost < 0xffff) {
             c->lost++;                  // drawn, but no stop: said once (moy_ui_api_lost)
         }
@@ -3379,7 +3316,7 @@ static void floor_open(moy_ui_ctx_t *c, const moy_ui_keep_t *k, moy_ui_box_t ct,
     }
     c->fl.p0 = k->s0;
     c->fl.pn = k->sn;
-    if (o == NULL || !o->has_gen || !(k->kd & MOY_UI_KD_GEN) || o->gen != k->gen
+    if (c->fl.unlike || o == NULL || !o->has_gen || !(k->kd & MOY_UI_KD_GEN) || o->gen != k->gen
         || ct.x != r.x || ct.y != r.y || ct.w != r.w || ct.h != r.h
         || scroll - k->drawn != -dy || c->fl.p0 + c->fl.pn > c->n_prev) {
         c->fl.unlike = 1;
@@ -3403,12 +3340,6 @@ static void open_page(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t ct, int flags,
     c->y = c->grp_end = 0;
     c->scroll = 0;
     c->page_keep = -1;
-    c->snap.on = c->snap.out = c->snap.rows = c->snap.more = 0;
-    c->snap.cut = INT16_MAX;
-    c->snap.cap = c->snap.top = INT16_MIN;
-    c->snap.at = -1;
-    c->snap.older = 0;
-    int32_t rows = k != NULL ? k->rows : 0;
     if (k != NULL) {
         // the rows' height less what shows of them: the page less the hint
         // band its foot gave up last frame
@@ -3436,7 +3367,6 @@ static void open_page(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t ct, int flags,
         }
         k->rest = (uint8_t)(follow && k->scroll >= most);
         c->scroll = (int16_t)k->scroll;
-        c->snap.more = (int8_t)(rows > c->scroll + ct.h);
         k->rows = 0;
         c->page_keep = (int8_t)(k - c->keep);
         if (mua_armed(c) && c->fl.stage == 0 && id == c->sh.id) {
@@ -3453,7 +3383,7 @@ static void open_page(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t ct, int flags,
                           | (held ? MOY_UI_KD_HELD : 0));
     }
     c->page_stop = NO_PAGE;
-    if (c->n_cur < MOY_UI_API_STOPS) {
+    if (mua_stop_room(c)) {
         moy_ui_stop_t *p = &c->cur[c->n_cur];
         memset(p, 0, sizeof(*p));
         p->id = id;
@@ -3543,8 +3473,6 @@ void mua_page_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
 void moy_ui_api_page(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t title,
                      const moy_ui_over_t *o, moy_ui_box_t *content) {
     o = mua_over(o);
-    moy_ui_over_t whole;
-    o = mua_snap_whole(o, &whole);
     mua_grid_end(c, s);
     mua_group_close(c, s);
     if (c->n_nest == 0) {
@@ -3602,7 +3530,6 @@ void moy_ui_api_page(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t titl
         memcpy(&row->st[MOY_ST_CX0], saved, sizeof(saved));
     }
     open_page(c, page_id, ct, o->nav == 0 ? STOP_NAV_OFF : 0, o, ct);
-    mua_snap_open(c, s, o);
     if (content != NULL) {
         *content = ct;
     }
@@ -4205,12 +4132,6 @@ void moy_ui_api_group(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t cap
     if (c->n_cap_cur < MOY_UI_API_CAPS && c->page_stop != NO_PAGE) {
         c->cap_cur[c->n_cap_cur++] = (moy_ui_cap_t){b.y, b.h, c->page_stop};
     }
-    if (c->snap.on) {
-        // the caption and its first row are one unit
-        snap_note(c, b.y);
-        c->snap.out = (int8_t)mua_snap_out(c, b.y, b.h, b.y);
-        c->snap.cap = b.y;
-    }
     clip_t cl;
     moy_ui_box_t cb = b;
     if (!c->cls) {
@@ -4222,11 +4143,31 @@ void moy_ui_api_group(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t cap
         moy_ui_caption(s, cb, caption, c->fs, c->cls);
         mua_clip_out(&cl);
     }
-    c->snap.out = 0;
     c->grp_open = 1;
     c->ring.due = 0;
     c->grp_n = 0;
     c->grp_top = c->y;
+}
+
+// The menu button on the link row whose box is b and whose stop's state is st, where the
+// row is focused and moy_ui_api_twin asked for it: its box this frame's. 1 where it is.
+static int twin_put(moy_ui_ctx_t *c, moy_ui_box_t b, int st) {
+    int on = c->twin_next && (st & MOY_UI_ST_FOCUS);
+    c->twin_next = 0;
+    if (on) {
+        moy_ui_twin_box(b, c->fs, 0, &c->twin_cur);
+    }
+    return on;
+}
+
+void moy_ui_api_twin(moy_ui_ctx_t *c) {
+    c->twin_next = 1;
+}
+
+int moy_ui_api_twin_taken(moy_ui_ctx_t *c) {
+    int t = c->twin_hit;
+    c->twin_hit = 0;
+    return t;
 }
 
 int moy_ui_api_value(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy_ui_span_t label,
@@ -4244,6 +4185,7 @@ int moy_ui_api_value(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy_ui_s
     int st = kind == MOY_UI_V_LINK ? mua_vrow_stop(c, mua_id_of(c, o, label), b, 0, o, label) : 0;
     moy_ui_vrow_t r;
     mua_vrow_init(c, &r, label);
+    r.twin = (int16_t)twin_put(c, b, st);
     r.value = value;
     r.signal = o->signal;
     r.tag = o->tag;
@@ -4470,6 +4412,14 @@ void moy_ui_api_hints(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const uint8_t *it
     if (c->n_nest == 0) {
         c->hint_band = b;
     }
+    if (mua_armed(c) && c->fl.stage == 0 && mua_rc_meets(mua_rc_of(b), mua_rc_of(c->sh.r))) {
+        // a band that takes rows of R before R opens (a placed page's, back
+        // with its focus's hints): the page under it is not the one planned,
+        // so R draws whole, and the band's part of it is the floor's from here
+        mua_floor_add(c, mua_rc_of(b), 1);
+        c->fl.early = 1;
+        c->fl.unlike = 1;
+    }
     moy_ui_span_t st = o != NULL ? o->hint : (moy_ui_span_t){NULL, 0};
     int lead = moy_ui_hints_status(s, b, st, c->fs, mua_ground_of(c), 0);
     moy_ui_box_t h = {(int16_t)(b.x + lead), b.y, (int16_t)(b.w - lead), b.h};
@@ -4644,23 +4594,11 @@ int32_t moy_ui_api_list(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t l
         rh = MOY_UI_TAP_ROW;        // a row a finger aims at meets the board's floor
     }
     int placed = c->has_at;
-    // a caption's top, else the list's own label's: its first row's unit
-    int lunit = c->snap.cap;
     if (label.n && !placed) {
-        int ly = c->page.y + c->y - c->scroll;
         moy_ui_api_label(c, s, label, NULL);
-        if (lunit == INT16_MIN) {
-            lunit = ly;
-        }
     }
     int stacked;
-    c->snap.cap = INT16_MIN;
-    c->snap.rows = c->snap.on;
     moy_ui_box_t b = mua_place(c, (count ? count : 1) * rh, &stacked);
-    for (int i = 0; stacked && c->snap.on && c->snap.at >= 0 && i < count
-                    && c->snap.tops[c->snap.at].n < MOY_UI_API_TOPS; i++) {
-        snap_note(c, i == 0 && lunit != INT16_MIN ? lunit : b.y + i * rh);
-    }
     uint32_t id = mua_id_of(c, o, label);
     int disabled = o->disabled == 1;
     moy_ui_keep_t *kp = disabled ? NULL : mua_keep(c, id, MOY_UI_KEEP_LIST);
@@ -4742,8 +4680,7 @@ int32_t moy_ui_api_list(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t l
                 e++;
             }
             int ry = b.y + i * rh - offset;
-            if (ry + rh > b.y && ry < b.y + b.h
-                && !(stacked && mua_snap_out(c, ry, rh, i == 0 && lunit != INT16_MIN ? lunit : ry))) {
+            if (ry + rh > b.y && ry < b.y + b.h) {
                 moy_ui_span_t t = {items + at, (uint16_t)(e - at)};
                 moy_ui_row_t r;
                 row_init(&r, t, c->fs, col);
@@ -4829,12 +4766,16 @@ int moy_ui_api_value2(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     moy_ui_row2_t r2 = *two;
     r2.title = label;
     r2.pad = (int16_t)(mua_kmetric(MOY_UI_K_ROW, MOY_UI_M_ROW_PAD) * c->fs);
+    int twin = twin_put(c, b, st);
     clip_t k;
     mua_band_mark(c, b, stacked, f);
     EACH_ROW(c, k, s, b, stacked, c->page) {
         mua_band(c, s, b, stacked);
         moy_ui_row(s, b, MOY_UI_K_ROW_LIST, f, ia, &r, MOY_UI_PHASE_ALL);
         moy_ui_row2(s, b, &r2, c->fs, pflags);
+        if (twin) {
+            moy_ui_twin(s, c->twin_cur, c->fs, mua_ground_of(c));
+        }
         mua_clip_out(&k);
     }
     return (st & MOY_UI_ST_ACTIVATED) != 0;
@@ -5063,7 +5004,7 @@ void moy_ui_api_space(moy_ui_ctx_t *c, int h) {
 
 int moy_ui_api_view(const moy_ui_ctx_t *c, int32_t out[5]) {
     if (c->page_stop == NO_PAGE || (c->n_nest && c->nest[c->n_nest - 1].kind != 1)
-        || c->grid_open || c->has_at || c->tp.open || c->snap.on) {
+        || c->grid_open || c->has_at || c->tp.open) {
         return 0;
     }
     out[0] = c->y;
@@ -5704,89 +5645,6 @@ int mua_pmetric(const moy_ui_ctx_t *c, int slot) {
 // Open a nested page (a scroll region, kind 1; a dialog's body, kind 2; a
 // popover's, kind 3) in
 // box b, the outer one kept until it closes.
-// A snapping view draws whole: `o` with no gen (in *copy where it had one).
-const moy_ui_over_t *mua_snap_whole(const moy_ui_over_t *o, moy_ui_over_t *copy) {
-    if (o->snap != 1 || !o->has_gen) {
-        return o;
-    }
-    *copy = *o;
-    copy->has_gen = 0;
-    return copy;
-}
-
-// The page just opened snaps where `o` says so (ui.page's, ui.scroll's `snap`).
-void mua_snap_open(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const moy_ui_over_t *o) {
-    c->snap.on = (int8_t)(o != NULL && o->snap == 1);
-    moy_ui_keep_t *k = mua_page_keep(c);
-    if (!c->snap.on || k == NULL) {
-        return;
-    }
-    int pf = mua_ground_of(c) | (c->tap ? MOY_UI_TAP : 0);
-    c->snap.cue_h = (int16_t)moy_ui_more_h(s, c->fs, pf);
-    // its tops' slot: its own, else a free one, else one whose page is gone
-    int at = -1;
-    for (int i = 0; i < MOY_UI_API_SNAPS && at < 0; i++) {
-        at = c->snap.tops[i].id == k->id ? i : -1;
-    }
-    for (int i = 0; i < MOY_UI_API_SNAPS && at < 0; i++) {
-        at = c->snap.tops[i].id == 0 || mua_keep_of(c, c->snap.tops[i].id) == NULL ? i : -1;
-    }
-    moy_ui_tops_t *t = &c->snap.tops[at < 0 ? 0 : at];
-    if (t->id == k->id && (o->flags2 & MOY_UI_O2_FOLLOW) && c->scroll > 0 && c->pop.prev.w == 0) {
-        // older units above: the "Older messages" cue in the gap the snap
-        // leaves at the top, the top unit giving way where the gap is
-        // shorter than the cue needs
-        int i = 0;
-        while (i < t->n && t->top[i] < c->scroll) {
-            i++;
-        }
-        int need = moy_ui_more_need(s, c->fs, pf);
-        if (i < t->n && t->top[i] - c->scroll < need) {
-            i++;
-        }
-        if (i < t->n && t->top[i] - c->scroll >= need) {
-            c->snap.top = (int16_t)(c->page.y + t->top[i] - c->scroll);
-            c->snap.older = 1;
-        }
-    }
-    t->id = k->id;
-    t->n = 0;
-    t->cue = c->snap.cue_h;
-    c->snap.at = (int8_t)(t - c->snap.tops);
-}
-
-// The snap rest nearest offset `a` (dir 0), or the first at or past it
-// downward (dir 1) or upward (dir -1), of a page whose rows scroll `most`
-// at most: one of its units' tops (`t`), its top or its foot.
-static int32_t snap_rest(const moy_ui_tops_t *t, int32_t a, int32_t most, int dir) {
-    int32_t best = dir > 0 ? most : 0;
-    if (dir == 0) {
-        best = a < most - a ? 0 : most;
-    }
-    for (int i = 0; i < t->n; i++) {
-        int32_t u = t->top[i];
-        if (u <= 0 || u >= most) {
-            continue;
-        }
-        if (dir > 0 ? u >= a && u < best
-            : dir < 0 ? u <= a && u > best
-                      : (u > a ? u - a : a - u) < (best > a ? best - a : a - best)) {
-            best = u;
-        }
-    }
-    return best;
-}
-
-// The tops kept of the snapping page `id`, or NULL.
-static const moy_ui_tops_t *tops_of(const moy_ui_ctx_t *c, uint32_t id) {
-    for (int i = 0; i < MOY_UI_API_SNAPS; i++) {
-        if (id != 0 && c->snap.tops[i].id == id) {
-            return &c->snap.tops[i];
-        }
-    }
-    return NULL;
-}
-
 void mua_nest_open(moy_ui_ctx_t *c, int kind, uint32_t id, moy_ui_box_t b, int used,
                    int flags, const moy_ui_over_t *o) {
     moy_ui_box_t outer = c->page;
@@ -5798,14 +5656,6 @@ void mua_nest_open(moy_ui_ctx_t *c, int kind, uint32_t id, moy_ui_box_t b, int u
     n->stop = c->page_stop;
     n->kind = (uint8_t)kind;
     n->used = (int16_t)used;
-    n->snap = c->snap.on;
-    n->snap_more = c->snap.more;
-    n->snap_cut = c->snap.cut;
-    n->snap_cap = c->snap.cap;
-    n->snap_cue_h = c->snap.cue_h;
-    n->snap_at = c->snap.at;
-    n->snap_older = c->snap.older;
-    n->snap_top = c->snap.top;
     open_page(c, id, b, flags | (kind >= 2 || mua_in_dialog(c) ? STOP_MODAL : 0)
                         | (kind >= 2 ? STOP_CARD : 0), o, outer);
 }
@@ -5909,26 +5759,6 @@ void mua_thumb(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t v, int rows
 
 void mua_foot_fade(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     moy_ui_keep_t *k = mua_page_keep(c);
-    if (c->snap.on) {
-        // whole units, no fades: the band the foot's left-out units leave
-        // holds the "More below" cue
-        int bottom = c->page.y + c->page.h, pf = mua_ground_of(c) | (c->tap ? MOY_UI_TAP : 0);
-        if (k != NULL && !c->no_foot && c->snap.cut < bottom) {
-            moy_ui_box_t b = {c->page.x, c->snap.cut, c->page.w, (int16_t)(bottom - c->snap.cut)};
-            clip_t kk;
-            EACH_PIECE(c, kk, s, b) {
-                moy_ui_more(s, b, c->fs, pf, 0);
-            }
-        }
-        if (k != NULL && c->snap.older) {
-            moy_ui_box_t b = {c->page.x, c->page.y, c->page.w, (int16_t)(c->snap.top - c->page.y)};
-            clip_t kk;
-            EACH_PIECE(c, kk, s, b) {
-                moy_ui_more(s, b, c->fs, pf, 1);
-            }
-        }
-        return;
-    }
     if (k != NULL && !c->no_foot) {
         mua_edge_fades(c, s, c->page, k->rows, c->scroll, MOY_UI_DEFAULT, 0, FADE_H * c->fs);
     }
@@ -5965,23 +5795,12 @@ int mua_nest_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind) {
     c->scroll = n->scroll;
     c->page_keep = n->keep;
     c->page_stop = n->stop;
-    c->snap.on = n->snap;
-    c->snap.more = n->snap_more;
-    c->snap.cut = n->snap_cut;
-    c->snap.cap = n->snap_cap;
-    c->snap.cue_h = n->snap_cue_h;
-    c->snap.at = n->snap_at;
-    c->snap.older = n->snap_older;
-    c->snap.top = n->snap_top;
-    c->snap.out = 0;
     return took;
 }
 
 int32_t moy_ui_api_scroll(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id,
                           const moy_ui_over_t *o) {
     o = mua_over(o);
-    moy_ui_over_t whole;
-    o = mua_snap_whole(o, &whole);
     if (id.n == 0) {
         mua_nest_close(c, s, 1);
         return 0;
@@ -6005,7 +5824,6 @@ int32_t moy_ui_api_scroll(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     }
     mua_nest_open(c, 1, mua_hash(id.p, id.n, SCROLL_SALT), b, used,
                   (o->nav == 0 ? STOP_NAV_OFF : 0) | (placed ? STOP_AT : 0), o);
-    mua_snap_open(c, s, o);
     return 0;
 }
 

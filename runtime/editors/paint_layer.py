@@ -71,14 +71,14 @@ _OP_KEYS = {
     "keys": {"copy": "Ctrl C", "fliph": "F", "flipv": "V", "rot": "R",
              "sleft": "left", "sright": "right", "sup": "up", "sdown": "down",
              "clear": "Del"},
-    "tdeck": {"fliph": "F", "flipv": "V", "rot": "R"},
+    "tdeck": {"fliph": "F", "flipv": "V", "rot": "R", "clear": "backspace"},
 }
 # The first rows' words (editor_sprite.OPS).
 _OP_WORDS = {"copy": "Copy", "sleft": "Shift left"}
 _KEYED = ("copy", "fliph", "flipv", "rot", "sleft", "sright", "sup", "sdown", "clear")
 # The typed bytes the tab answers to, on a keyboard: PICO-8's sprite keys.
 _KEY_OPS = {
-    0x03: "copy", 0x18: "cut", 0x16: "paste", 0x7F: "clear",
+    0x03: "copy", 0x18: "cut", 0x16: "paste", 0x7F: "clear", 0x08: "clear",
     ord("f"): "fliph", ord("F"): "fliph", ord("v"): "flipv", ord("V"): "flipv",
     ord("r"): "rot", ord("R"): "rot", ord("m"): "more", ord("M"): "more",
 }
@@ -214,6 +214,11 @@ class PaintLayer(Layer):
     id = "paint"
     domain = "system"
     OWN_QE = True                     # Q and W/E step the sprite, PICO-8's keys
+
+    def takes_char(self, ch):
+        """Backspace is the tab's clear, the one key the T-Deck has for it
+        (`InputRouter._backspace`)."""
+        return ch == 0x08
 
     def __init__(self, ws, names):
         self.ws = ws
@@ -462,7 +467,8 @@ class PaintLayer(Layer):
 
     def handle_key(self, i):
         """The typed keys, a press each (the input table's `typed`, so a held
-        key fires once): PICO-8's sprite keys (`_KEY_OPS`): F and V flip, R rotates, Del clears,
+        key fires once): PICO-8's sprite keys (`_KEY_OPS`): F and V flip, R rotates, Del and
+        Backspace clear (the T-Deck's has no Del: `takes_char`),
         Ctrl-C copies, Ctrl-X cuts, Ctrl-V stamps, M opens the more menu, and
         Q and W (PICO-8's) or E step to the sprite before and after -- Q and
         E on the T-Deck, where W moves the cursor (moy_kbd.c, THE MOVE KEYS).

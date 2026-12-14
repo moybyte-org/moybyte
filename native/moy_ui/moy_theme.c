@@ -3023,7 +3023,7 @@ uint32_t moy_theme_marks(const char *name, size_t n, int variant, const int32_t 
                    || (lk_set(sel) && lk_set(tog) && ratio100(sel, tog) < 110);
         *warn = same;
     }
-    free(lk);
+    moy_kfree(lk);
     return failed;
 }
 

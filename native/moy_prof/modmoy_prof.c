@@ -204,7 +204,7 @@ fail:
         gptimer_del_timer(s_timer);
         s_timer = NULL;
     }
-    heap_caps_free(s_ring);
+    moy_kfree(s_ring);
     s_ring = NULL;
     s_cap = 0;
     mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("could not arm the timer"));
@@ -225,7 +225,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(moy_prof_stop_obj, moy_prof_stop);
 
 static mp_obj_t moy_prof_free(void) {
     moy_prof_stop();
-    heap_caps_free(s_ring);
+    moy_kfree(s_ring);
     s_ring = NULL;
     s_cap = 0;
     s_head = 0;

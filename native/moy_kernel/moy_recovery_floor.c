@@ -8,7 +8,8 @@
 #define K_POLL_MS        20
 #define K_REPORT_MS      5000
 #define K_INJECT         160      // the bytes serial's `type` queues for the screen
-#define K_START_BIT      14       // `start` in MOY_INPUT_NAMES: the T-Deck's Mic, a text app's cancel
+#define K_START_BIT      14       // `start` in MOY_INPUT_NAMES: the T-Deck's Mic
+#define K_BACKSPACE      0x08     // held with Mic, a text app's cancel (moy_ui_parts.c's ACT_KEYS)
 
 // The floor's choices, as its screen numbers them (moy_sh_floor.h), and the
 // serial words that pick them.
@@ -76,6 +77,8 @@ typedef struct {
     moy_kbd_t *kbd;
     moy_ball_t *ball;
     bool click, down;
+    bool chord;                         // Mic+Backspace held, its cancel given
+    uint32_t said_held;                 // the held buttons the last KERNEL in line named
     int32_t ax, ay;
     char inject[K_INJECT];
     uint16_t in_head, in_n;
@@ -148,7 +151,8 @@ static void k_report(k_floor_t *k) {
         moy_k_printf("KERNEL input %s touch=%s kbd=%s ball=%s frame=%ums\r\n",
                  moy_ui_input() == MOY_UI_INPUT_TDECK ? "tdeck" : "touch",
                  k->touch == NULL ? "none" : k->touch->available ? "up" : "down",
-                 k->kbd == NULL ? "none" : k->kbd->available ? "up" : "down",
+                 k->kbd == NULL ? "none" : !k->kbd->available ? "down"
+                 : k->kbd->raw_mode ? "raw" : "ascii",
                  k->ball == NULL ? "none" : "up", (unsigned)k->frame_ms);
         int32_t b[4];
         for (int i = 0; moy_sh_floor_row(k->fl, i, b); i++) {
@@ -178,7 +182,8 @@ static void k_state(const k_floor_t *k) {
 // The floor's `update` word (docs/history/kernel_survival_2026-10.md section 6.3): the
 // kernel's updater with no VM. `update` checks this build's channel for this
 // board and says what it offers; `update install` installs it and restarts
-// into it. A URL after either names another manifest -- typed at the serial,
+// into it, or, on a board with one slot, hands it to the installer and
+// restarts into that (moy_ota.h, THE INSTALLER). A URL after either names another manifest -- typed at the serial,
 // the owner's choice as a card's ota.json is, so a signature is checked when
 // present and required only of the baked channel. The network is the one the
 // WiFi driver keeps (moy_wifi_connect_kept). An image that installs by cable
@@ -261,18 +266,36 @@ static void k_update(const char *args) {
     if (moy_json_get(o, oe, "size", &v, &ve)) {
         moy_json_int(v, ve, &size);
     }
-    moy_net_free(text);
     moy_k_printf("KERNEL update offers version=%ld channel=%s size=%ld running=%s\r\n",
              (long)ver, chan, (long)size, MOY_FW_LABEL);
     if (rc != MOY_OTA_OK) {
+        moy_net_free(text);
         moy_k_printf("KERNEL update installs by cable at %s; the store %s\r\n",
                      strcmp(chan, "unstable") == 0 ? K_INSTALL_BETA : K_INSTALL,
                      rc == MOY_OTA_FRESH ? "starts fresh" : "is kept");
         return;
     }
     if (!install) {
+        moy_net_free(text);
         return;
     }
+    // One slot (moy_ota.h, THE INSTALLER): the installer fetches the image
+    // this manifest names and writes it; with no network of its own, the
+    // update is the card's (the console's Updates) or the cable's.
+    int speaks = moy_installer_speaks();
+    if (speaks != 0) {
+        int e = (speaks & MOY_INSTALLER_NET) ? moy_installer_boot(text, n) : -19;
+        moy_net_free(text);
+        if (e != 0) {
+            moy_k_printf("KERNEL update installs from a card, or by cable at %s (installer %d)\r\n",
+                         strcmp(chan, "unstable") == 0 ? K_INSTALL_BETA : K_INSTALL, e);
+            return;
+        }
+        moy_k_out("KERNEL update handed to the installer; restarting\r\n");
+        vTaskDelay(pdMS_TO_TICKS(100));
+        esp_restart();
+    }
+    moy_net_free(text);
     if (moy_ota_dl_begin(murl, (uint32_t)size, sha, MOY_OTA_SINK_SLOT) != 0) {
         moy_k_printf("KERNEL update refused: %s\r\n", moy_ota_error());
         return;
@@ -339,9 +362,16 @@ static void k_act(int choice) {
 bool moy_sh_board_line(const char *text);
 #endif
 #pragma weak moy_sh_board_line
+#if defined(MOY_INPUT_KBD_TDECK)
+#if __has_include("moy_lcd.h")
+#include "moy_lcd.h"
+#else
+void moy_lcd_rail_settled(void);
+#endif
+#endif
 
 static void k_card(k_floor_t *k) {
-    #if defined(MOY_HW_SPI2_SD_CS)
+    #if defined(MOY_HAS_SPI2_SD_CS)
     bool bus = k->fb != NULL;
     #else
     bool bus = true;
@@ -390,7 +420,6 @@ static void k_floor_up(k_floor_t *k) {
     bool any = false;
     int input = MOY_UI_INPUT_TOUCH;
     #if defined(MOY_INPUT_KBD_TDECK)
-    vTaskDelay(pdMS_TO_TICKS(400));     // the keyboard's C3 boots on the panel's rail
     input = MOY_UI_INPUT_TDECK;
     #endif
     if (moy_input_board_kbd(&k->kbd)) {
@@ -463,7 +492,16 @@ static bool k_floor_input(k_floor_t *k, uint32_t now, moy_sh_floor_in_t *in) {
     in->repeat_key = in->repeats ? moy_input_typed(ev) : 0;
     uint32_t held, pressed;
     moy_input_masks(t, MOY_INPUT_UNION, &held, &pressed);
-    in->cancel = (int32_t)((pressed >> K_START_BIT) & 1u);
+    // Mic+Backspace is a text app's cancel, as the console's back inside
+    // text is (the T-Deck's `cancel` hint): once a chord, and the Backspace
+    // it holds types and repeats nothing.
+    if (((held >> K_START_BIT) & 1u) && in->key == K_BACKSPACE) {
+        in->cancel = !k->chord;
+        k->chord = true;
+        in->key = in->repeats = in->repeat_key = 0;
+    } else {
+        k->chord = false;
+    }
     int32_t *dir[4] = {&in->left, &in->right, &in->up, &in->down};
     for (int b = 0; b < 4; b++) {
         *dir[b] = (int32_t)(((pressed >> b) & 1u) + moy_input_repeats(t, (uint8_t)b));
@@ -500,6 +538,14 @@ static bool k_floor_input(k_floor_t *k, uint32_t now, moy_sh_floor_in_t *in) {
     k->down = sp.down;
     in->x = sp.x;
     in->y = sp.y;
+    // What a person's keys and touches gave the screen, on serial as they
+    // come: a key typed, the held buttons changing (`start` is bit 14), the
+    // cancel, a press.
+    if (in->key || in->cancel || held != k->said_held || (in->ptr & 4)) {
+        k->said_held = held;
+        moy_k_printf("KERNEL in key=%d held=0x%x cancel=%d ptr=%d at %d %d\r\n", (int)in->key,
+                     (unsigned)held, (int)in->cancel, (int)in->ptr, (int)in->x, (int)in->y);
+    }
     return in->key || in->repeats || in->left || in->right || in->up || in->down || in->ptr;
 }
 
@@ -557,6 +603,11 @@ void moy_kernel_recovery(int why) {
     } else {
         moy_k_printf("KERNEL recovery panel err=0x%x\r\n", e);
     }
+    #endif
+    #if defined(MOY_INPUT_KBD_TDECK)
+    // The keyboard's C3 boots on the rail the panel's bring-up raised; the
+    // card waits for that rail itself (native/moy_sd).
+    moy_lcd_rail_settled();
     #endif
     k_card(k);
     #if K_FLOOR

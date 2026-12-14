@@ -351,7 +351,7 @@ def test_role_objects_are_allocated_once_at_boot_and_never_per_frame(tmp_path,
                                                           sorted(set(built)))
 
 
-@pytest.mark.parametrize("kind", ("calc", "files", "storybook"))
+@pytest.mark.parametrize("kind", ("handbook", "files", "storybook"))
 def test_an_open_app_still_paints_only_on_damage(tmp_path, kind):
     """The redraw gate, per app. `ctx.damage.all()` replaced ~90 `ws.frame_state.dirty =
     True` assignments, and a role verb called where a bare assignment was not
@@ -462,35 +462,42 @@ def test_prefs_namespace_defaults_to_the_app_id(tmp_path):
     ws = _ws(tmp_path)
     ctx = ws.app_context("demo", ("prefs",))
     ctx.prefs.set("scroll", 7)
-    assert ws.system.get("demo_scroll") == 7
+    assert ws.app_prefs.rows("demo").get("scroll") == 7
     assert ctx.prefs.get("scroll") == 7
     ctx.prefs.clear("scroll")
-    assert ws.system.text("demo_scroll") is None
+    assert ws.app_prefs.rows("demo").text("scroll") is None
     assert ctx.prefs.get("scroll", "fallback") == "fallback"
 
 
 def test_paints_document_pointer_keeps_its_on_disk_key(tmp_path):
     """The namespace is a constructor argument and not a hard-wired app id for
-    exactly one reason: `paint_doc` has been the key in real cards' system/settings
-    since #108. Renaming it would lose every kid's open drawing on the next
-    boot, silently."""
+    exactly one reason: Paint's open drawing is row `doc` of the `paint`
+    prefs, the row real cards' system/settings kept as `paint_doc` since #108
+    became (moy_seed.step_app_prefs). Another name would lose every kid's
+    open drawing on the next boot, silently."""
     ws = _ws(tmp_path)
     ws.artwork._set_doc_name("hello")
-    assert ws.system.get("paint_doc") == "hello"
+    assert ws.app_prefs.rows("paint").get("doc") == "hello"
     assert ws.artwork.doc_name() == "hello"
 
 
-def test_prefs_writes_and_clears_reach_system_json(tmp_path):
-    """The default `persist=True` path -- the one a real app takes, and the one
-    no test drove. Both halves have to reach the FILE: a cleared key that only
-    left the in-RAM dict is back on the next boot."""
+def test_prefs_writes_and_clears_reach_the_apps_own_file(tmp_path):
+    """The default `persist=True` path -- the one a real app takes. Both
+    halves have to reach the FILE, the app's own (apps/<id>/%prefs): a
+    cleared key that only left the store in RAM is back on the next boot.
+    system/settings never holds them."""
     ws = _ws(tmp_path)
     prefs = ws.app_context("demo", ("prefs",)).prefs
+    settings = _store.system_store_path(ws.carts_root)
+    before = os.path.exists(settings) and _system_json(ws)
     prefs.set("doc", "sketch_1")
-    assert _system_json(ws)["demo_doc"] == "sketch_1"
+    prefs.set("more", 1)
+    assert _prefs_file(ws, "demo") == {"doc": "sketch_1", "more": 1}
     prefs.clear("doc")
-    assert ws.system.text("demo_doc") is None
-    assert "demo_doc" not in _system_json(ws)
+    assert _prefs_file(ws, "demo") == {"more": 1}
+    prefs.clear("more")
+    assert not os.path.exists(_store.prefs_path("demo", ws.carts_root)), "an empty store keeps no file"
+    assert (os.path.exists(settings) and _system_json(ws)) == before
 
 
 # -- the role verbs, EXECUTED against a real store (#208 rank 4) ---------------
@@ -506,6 +513,12 @@ def test_prefs_writes_and_clears_reach_system_json(tmp_path):
 # So each test below drives the verb and asserts what landed on the FILESYSTEM,
 # not what the call returned -- a listing built by the same module that did the
 # write agrees with itself whether or not the bytes moved.
+
+
+def _prefs_file(ws, ns):
+    """App `ns`'s prefs file as it is ON DISK."""
+    with open(_store.prefs_path(ns, ws.carts_root)) as fh:
+        return _store.parse_settings(fh.read())
 
 
 def _system_json(ws):
@@ -827,10 +840,10 @@ def test_nav_opens_a_registered_app_by_id_and_refuses_an_unknown_one(tmp_path):
     assert ws.screen == "launcher"
     assert nav.open_app("no_such_app") is False
     assert ws.screen == "launcher"
-    assert nav.open_app("calc") is True
+    assert nav.open_app("handbook") is True
     ws.input.begin_frame()
     ws.frame(1 / 30)                  # the open runs at the frame's start
-    assert ws.screen == "calc"
+    assert ws.screen == "handbook"
 
 
 # -- the CART-facing narrowing of ctx.files (system_api.ScopedFiles) -----------
@@ -956,10 +969,10 @@ def test_the_launch_grant_opens_apps_by_id_and_nothing_else(tmp_path):
     # A grant no run holds is no app on screen: the front's gate
     # (runtime/system/front.py) asks by a notification, whose act opens it.
     from runtime.notifications import NOTES
-    assert ns["open_app"]("calc") is True
+    assert ns["open_app"]("handbook") is True
     assert ws.screen == "launcher"
     assert NOTES.act(NOTES.list[0].id)
-    assert ws.screen == "calc"
+    assert ws.screen == "handbook"
 
 
 def test_an_untitled_cart_still_gets_a_stable_prefs_namespace():
@@ -1031,9 +1044,10 @@ def test_every_persisting_app_implements_the_leaving_hook(kind, tmp_path):
 # `runtime/*_app.py runtime/apps/artwork.py`, whose glob also catches editor_app.py
 # and host_app.py -- neither is a system app and neither is in Phase 6's scope,
 # so that condition is unsatisfiable as written.
-MIGRATED = ("calc_app", "appearance_app", "storybook_app", "files_app",
+MIGRATED = ("appearance_app", "storybook_app", "files_app",
             "artwork", "picture_copies", "app_shell", "getcarts_app",
-            "file_widgets", "web_console_ui", "achievements_ui", "about_ui")
+            "file_widgets", "web_console_ui", "achievements_ui", "about_ui",
+            "handbook_app")
 
 # Kernel chrome: screens the console draws as itself, never apps, so they keep
 # the console and get no AppContext. The update screen drives the updater, and
@@ -1050,12 +1064,20 @@ def test_no_migrated_module_reaches_the_workstation(mod):
     one that matters, because `getattr(self.ws, "clipboard", None)` is invisible
     to a `ws.` grep -- which is how the source plan concluded the clipboard had
     zero consumers while five shipped."""
+    import io
+    import tokenize
     src = runtime_file(mod + ".py").read_text(encoding="utf-8")
-    for line_no, line in enumerate(src.splitlines(), 1):
-        assert "self.ws" not in line, "%s:%d still holds a ws reference" % (mod, line_no)
-        code = line.split("#", 1)[0]
-        assert "ws." not in code.replace("news.", "").replace("rows.", ""), \
-            "%s:%d still reaches through ws" % (mod, line_no)
+    # Read as tokens, not text: "shows." in a docstring is no reach, and a
+    # name `ws` is one wherever a dot stands beside it, `ws.x` or `self.ws`.
+    toks = [t for t in tokenize.generate_tokens(io.StringIO(src).readline)
+            if t.type not in (tokenize.NL, tokenize.NEWLINE, tokenize.COMMENT)]
+    for i, t in enumerate(toks):
+        if t.type != tokenize.NAME or t.string != "ws":
+            continue
+        after = toks[i + 1].string if i + 1 < len(toks) else ""
+        before = toks[i - 1].string if i else ""
+        assert before != "." and after != ".", \
+            "%s:%d still reaches through ws" % (mod, t.start[0])
 
 
 def test_kernel_chrome_is_not_an_app():

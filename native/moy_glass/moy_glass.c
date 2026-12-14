@@ -20,8 +20,8 @@ typedef struct {
     uint32_t pool_bytes;
     uint32_t pool_rows;
     uint32_t peak;
-    uint32_t evictions;
     uint32_t kepoch;            // the kernel's own draws
+    void (*gone)(uint32_t h);   // the binding's: a dropped row's views
 } glass_t;
 
 static glass_t G;
@@ -58,6 +58,8 @@ int moy_glass_init(const moy_htab_mem_t *mem, const moy_glass_px_t *px,
     }
     return MOY_GLASS_OK;
 }
+
+static void unpoint(uint32_t h);
 
 static void free_px(moy_buf_row_t *r) {
     if (r->px != NULL) {
@@ -166,6 +168,37 @@ static void pool_drop(uint32_t slot) {
     moy_htab_release(G.bufs, moy_htab_handle(G.bufs, slot));
 }
 
+// THE DROP (moy_buf.h): a cache row's pixels went with the ledger's drop.
+// The row goes as a release's does, its pixels already the ledger's to free.
+void moy_glass_dropped(void *ctx) {
+    uint32_t h = (uint32_t)(uintptr_t)ctx;
+    moy_buf_row_t *r;
+    if (G.bufs == NULL || moy_buf_get(h, &r) != MOY_HTAB_OK) {
+        return;
+    }
+    if (r->role == MOY_ROLE_POOL) {
+        G.pool_bytes -= r->nbytes;
+        G.pool_rows--;
+    } else {
+        unpoint(h);
+        if (r->owner != 0u) {
+            moy_owner_row_t *o;
+            if (moy_owner_get(r->owner, &o) == MOY_HTAB_OK && o->loans) {
+                o->loans--;
+            }
+        }
+    }
+    r->px = NULL;
+    moy_htab_release(G.bufs, h);
+    if (G.gone != NULL) {
+        G.gone(h);
+    }
+}
+
+void moy_glass_on_gone(void (*gone)(uint32_t h)) {
+    G.gone = gone;
+}
+
 void moy_glass_evict(void) {
     for (uint32_t s = 0; G.pool_rows && s < moy_htab_slots(G.bufs); s++) {
         if (moy_htab_live(G.bufs, s)
@@ -185,8 +218,9 @@ void moy_glass_set_pool_bound(uint32_t bytes) {
     }
 }
 
-static int owner_class(uint32_t owner, uint8_t *cls) {
-    *cls = MOY_CLASS_KERNEL;
+// What a loan of `role` to `owner` is to the ledger (moy_buf.h, THE LEDGER).
+static int use_of(uint32_t owner, uint8_t role, uint8_t *use) {
+    *use = role == MOY_ROLE_CACHE ? MOY_USE_CACHE : MOY_USE_KERNEL;
     if (owner == 0u) {
         return MOY_GLASS_OK;
     }
@@ -194,13 +228,14 @@ static int owner_class(uint32_t owner, uint8_t *cls) {
     if (moy_owner_get(owner, &o) != MOY_HTAB_OK) {
         return MOY_GLASS_STALE;
     }
-    *cls = o->cls;
+    if (o->cls == MOY_CLASS_CART) {
+        *use = MOY_USE_CART;
+    }
     return MOY_GLASS_OK;
 }
 
-static void lend(moy_buf_row_t *r, uint32_t owner, uint8_t cls) {
+static void lend(moy_buf_row_t *r, uint32_t owner) {
     r->owner = owner;
-    r->cls = cls;
     if (owner != 0u) {
         moy_owner_row_t *o;
         if (moy_owner_get(owner, &o) == MOY_HTAB_OK) {
@@ -210,12 +245,12 @@ static void lend(moy_buf_row_t *r, uint32_t owner, uint8_t cls) {
 }
 
 int moy_buf_new(uint32_t *h, size_t nbytes, uint8_t role, uint32_t owner) {
-    uint8_t cls;
+    uint8_t use;
     if (nbytes == 0u || nbytes > 0x7fffffffu || role == 0u
         || role >= MOY_ROLE_POOL) {
         return MOY_GLASS_BAD;
     }
-    if (owner_class(owner, &cls) != MOY_GLASS_OK) {
+    if (use_of(owner, role, &use) != MOY_GLASS_OK) {
         return MOY_GLASS_STALE;
     }
     uint8_t *px = NULL;
@@ -231,17 +266,13 @@ int moy_buf_new(uint32_t *h, size_t nbytes, uint8_t role, uint32_t owner) {
         G.pool_rows--;
         moy_htab_release(G.bufs, moy_htab_handle(G.bufs, s));
         memset(px, 0, nbytes);
+        G.px->reuse(px, use);
         origin = MOY_ORIGIN_POOL;
     } else {
         if (moy_htab_full(G.bufs)) {
             return MOY_GLASS_FULL;
         }
-        px = G.px->alloc(nbytes);
-        if (px == NULL && G.pool_rows) {
-            G.evictions++;
-            moy_glass_evict();
-            px = G.px->alloc(nbytes);
-        }
+        px = G.px->alloc(nbytes, use);
         if (px == NULL) {
             return MOY_GLASS_NOMEM;
         }
@@ -256,16 +287,53 @@ int moy_buf_new(uint32_t *h, size_t nbytes, uint8_t role, uint32_t owner) {
     r->nbytes = (uint32_t)nbytes;
     r->role = role;
     r->origin = origin;
-    lend(r, owner, cls);
+    lend(r, owner);
+    return MOY_GLASS_OK;
+}
+
+int moy_buf_cache(uint32_t *h, size_t nbytes, uint8_t role, uint8_t order) {
+    if (nbytes == 0u || nbytes > 0x7fffffffu || role == 0u || role >= MOY_ROLE_POOL) {
+        return MOY_GLASS_BAD;
+    }
+    moy_buf_row_t *r;
+    int rc = add_row(h, &r);
+    if (rc != MOY_GLASS_OK) {
+        return rc;
+    }
+    uint8_t *px = G.px->cache(nbytes, order, (void *)(uintptr_t)*h);
+    if (px == NULL) {
+        moy_htab_release(G.bufs, *h);
+        return MOY_GLASS_NOMEM;
+    }
+    r->px = px;
+    r->nbytes = (uint32_t)nbytes;
+    r->role = role;
+    r->origin = MOY_ORIGIN_ALLOC;
+    return MOY_GLASS_OK;
+}
+
+int moy_buf_keep(uint32_t h, int order) {
+    moy_buf_row_t *r;
+    if (moy_buf_get(h, &r) != MOY_HTAB_OK || r->px == NULL || r->role == MOY_ROLE_POOL) {
+        return MOY_GLASS_STALE;
+    }
+    if (order >= 0) {
+        return G.px->keep(r->px, (uint8_t)order, (void *)(uintptr_t)h);
+    }
+    uint8_t use;
+    if (use_of(r->owner, r->role, &use) != MOY_GLASS_OK) {
+        return MOY_GLASS_STALE;
+    }
+    G.px->reuse(r->px, use);
     return MOY_GLASS_OK;
 }
 
 int moy_buf_heap(uint32_t *h, size_t nbytes, uint8_t role, uint32_t owner) {
-    uint8_t cls;
+    uint8_t use;
     if (nbytes > 0x7fffffffu || role == 0u || role >= MOY_ROLE_POOL) {
         return MOY_GLASS_BAD;
     }
-    if (owner_class(owner, &cls) != MOY_GLASS_OK) {
+    if (use_of(owner, role, &use) != MOY_GLASS_OK) {
         return MOY_GLASS_STALE;
     }
     moy_buf_row_t *r;
@@ -276,7 +344,7 @@ int moy_buf_heap(uint32_t *h, size_t nbytes, uint8_t role, uint32_t owner) {
     r->nbytes = (uint32_t)nbytes;
     r->role = role;
     r->origin = MOY_ORIGIN_HEAP;
-    lend(r, owner, cls);
+    lend(r, owner);
     return MOY_GLASS_OK;
 }
 
@@ -351,7 +419,11 @@ int moy_buf_release(uint32_t h) {
     p->nbytes = n;
     p->role = MOY_ROLE_POOL;
     p->origin = MOY_ORIGIN_POOL;
-    p->cls = MOY_CLASS_KERNEL;
+    if (G.px->keep(px, MOY_GLASS_POOL_ORDER, (void *)(uintptr_t)ph) != MOY_GLASS_OK) {
+        moy_htab_release(G.bufs, ph);
+        G.px->release(px, n);
+        return MOY_GLASS_OK;
+    }
     G.pool_bytes += n;
     G.pool_rows++;
     return MOY_GLASS_OK;
@@ -376,7 +448,6 @@ void moy_glass_stats(moy_glass_stats_t *out) {
     out->pool_bytes = G.pool_bytes;
     out->pool_bound = G.pool_bound;
     out->owners = moy_htab_count(G.owners);
-    out->evictions = G.evictions;
     for (uint32_t s = 0; s < moy_htab_slots(G.bufs); s++) {
         if (!moy_htab_live(G.bufs, s)) {
             continue;
@@ -388,11 +459,6 @@ void moy_glass_stats(moy_glass_stats_t *out) {
         if (r->origin == MOY_ORIGIN_HEAP) {
             out->heap_rows++;
             out->heap_bytes += r->nbytes;
-        }
-        if (r->cls == MOY_CLASS_KERNEL) {
-            out->kernel_bytes += r->nbytes;
-        } else {
-            out->cart_bytes += r->nbytes;
         }
     }
     if (G.px->free_total != NULL) {

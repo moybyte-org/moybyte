@@ -146,6 +146,13 @@ def _blk_plain_label(label):
     return out
 
 
+def _compiled(prog, store):
+    """Block program `prog` compiled, and the store's parse check of the
+    source: (src, (ok, message)); no store checks nothing."""
+    src = _blocks_mod.compile_blocks(prog)
+    return src, (store.compile_check(src) if store else (True, ""))
+
+
 def _slot_value(block, name):
     """Slot `name`'s value on `block`: a call's `argN` from its args list."""
     p = block.get("p", {}) or {}
@@ -1180,12 +1187,12 @@ class BlockEditorUI:
         # unchanged; a program with no objects is returned as-is (byte-identical).
         prog = _blocks_mod.prune_empty_objects(be.program)
         # Always compile-check first so the kid sees a problem before it persists.
+        store = ws.carts_store
         try:
-            src = _blocks_mod.compile_blocks(prog)
+            src, (ok, msg) = _compiled(prog, store)
         except Exception as exc:  # noqa: BLE001 -- BlockError on a corrupt tree
             self.blk_status = "BAD: " + self._err_text(exc)
             return False
-        ok, msg = ws.carts_store.compile_check(src) if ws.carts_store else (True, "")
         if not ok:
             self.blk_status = "SYNTAX " + msg
             return False

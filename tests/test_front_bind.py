@@ -1,14 +1,15 @@
 """The device spine's front binder (`device/desktop_spine._front_binder`),
 run on the host as each board shape runs it.
 
-Which branch of the binder a board takes is chosen by its shape alone: the
-320x240 tier's game canvas IS the glass (the T-Deck, the CoreS3), the
-Guition S3's banded panel is larger than its game canvas and folds the game
-into console mode's rect (its compositor has `snap_scale_fold`), and a DSI
-board scales the game into that rect (the P4s). Only the Guition S3 runs the
-fold's branch, so a shared change that broke it (the touch pad, 7f8351bed:
-the full-screen tier's `play_viewport` answered None beside the pad and no
-run took the front) went red on that board's glass alone, two days later.
+Which branch of the binder a board takes is chosen by its shape and the
+run's canvas: the 320x240 tier's game canvas IS the glass (the T-Deck, the
+CoreS3), unless the run has a small canvas of its own, which the banded
+panels fold into console mode's rect as the Guition S3's larger panel folds
+its game (their compositors have `snap_scale_fold`), and a DSI board scales
+the game into that rect (the P4s). A shared change that broke the fold's
+branch (the touch pad, 7f8351bed: the full-screen tier's `play_viewport`
+answered None beside the pad and no run took the front) went red on the
+Guition S3's glass alone, two days later.
 Here every shape runs the binder's real Python over the console's real
 Player and WM, with the host's front (`runtime.moy_play.front_ops`) standing
 in for the board's compositor, and the glass a bind keeps around the game
@@ -33,8 +34,8 @@ TOUCH = (("touch", "touch"), ("ble", "keys"))
 # The board shapes: build_workstation's arguments, and whether the board's
 # compositor folds (`snap_scale_fold`).
 SHAPES = {
-    # the T-Deck and the CoreS3: the game canvas is the glass
-    "320x240": ({}, False),
+    # the T-Deck and the CoreS3: the game canvas is the glass, folded
+    "320x240": ({}, True),
     # the Guition S3: 480x320 banded glass, the 320x240 game folded at 1x
     "guition_s3": ({"sys_size": (480, 320), "panel_diagonal_in": 3.5}, True),
     # the P4s: a 7" desk in console mode, the game scaled by the DSI path
@@ -89,7 +90,8 @@ class _Glass:
         if g is None:
             return self.mp.front_ops(self.buf, 320, 240)
         return self.mp.front_ops(self.buf, g[1], g[2],
-                                 glass=(sc._buf, sc._stride, sc._bh, g[3], g[4], g[5]))
+                                 glass=(sc._buf, sc._stride, sc._bh, g[3], g[4], g[5]),
+                                 view=tuple(g[9:13]) if len(g) == 13 else None)
 
 
 def _pad_px(sc, tp):
@@ -115,9 +117,19 @@ def _until_front(ws, drv, n=6):
     return pl
 
 
+# A PICO-8 import's shape: a 128x128 canvas of its own that trims itself to
+# 128x120 (view), so a 240-row glass shows it at 2x.
+TRIM_MANIFEST = ('{"format": "moy-1", "title": "Trim", "main": "main.lua", '
+                 '"canvas": "128x128", "fps": 30, "input": ["buttons"]}')
+TRIM_MAIN = ("function _init() view(128, 120) end\n"
+             "function _update() end\n"
+             "function _draw() cls(1) end\n")
+
+
 def _console(shape, tmp_path, mp):
-    """A console of `shape` played by touch, Bullet Storm (Lua, VM-free) on
-    its shelf, the board's binder over the host's front: (ws, drv, glass)."""
+    """A console of `shape` played by touch, Bullet Storm (Lua, VM-free) and
+    Trim (a p8 import's canvas and view) on its shelf, the board's binder
+    over the host's front: (ws, drv, glass)."""
     host_canvas.install()
     import desktop_spine
     kw, fold = SHAPES[shape]
@@ -125,6 +137,10 @@ def _console(shape, tmp_path, mp):
     carts.mkdir(parents=True, exist_ok=True)
     shutil.copytree(os.path.join(ROOT, "system_carts", "moybyte.bullet_storm.moy"),
                     str(carts / "moybyte.bullet_storm.moy"))
+    trim = carts / "trim.moy"
+    trim.mkdir()
+    (trim / "manifest.json").write_text(TRIM_MANIFEST)
+    (trim / "main.lua").write_text(TRIM_MAIN)
     ws = build_ws(tmp_path, font_scale=1, **kw)
     drv = make_drv(ws)
     ws.use_inputs(list(TOUCH))
@@ -194,8 +210,9 @@ def test_a_vm_free_game_takes_the_front_through_the_boards_binder(tmp_path, mp, 
     bz = sc._col(bezel(ws))
     if shape == "guition_s3":
         assert hasattr(comp, "snap_scale_fold")
-        assert len(g) == 9 and g[6] is not None and g[7:] == (bz, True), \
+        assert len(g) == 13 and g[6] is not None and g[7:9] == (bz, True), \
             "the fold keeps the glass the pad stands in, the bezel its fallback"
+        assert g[9:] == (0, 0, 0, gc.h), "no view: every row of the canvas"
     else:
         assert len(g) == 8 and g[6:] == (bz, True), \
             "the bands hold the pad: no bezel cleared"
@@ -225,3 +242,22 @@ def test_the_glass_a_bind_keeps_is_this_plays(tmp_path, mp, shape):
     assert pl.front and mp.front_live(), "the second play did not take the front"
     for _comp, _g, _f, bands in glass.binds[n:]:
         assert bands == want, "a bind kept the glass an earlier frame left"
+
+
+def test_a_trimmed_small_canvas_takes_the_front_on_the_320x240_tier(tmp_path, mp):
+    """A PICO-8 import on the T-Deck and the CoreS3: its 128x128 canvas,
+    trimmed to 128x120, which the console folds at 2x. The binder hands the
+    fold the run's own canvas and the rows the console shows, with the view
+    they were bound for, and a finger on the glass lands in those rows."""
+    ws, drv, glass = _console("320x240", tmp_path, mp)
+    open_cart(ws, "Trim")
+    pl = _until_front(ws, drv)
+    assert pl.front and mp.front_live(), "the trimmed run did not take the front"
+    _comp, g, _frames_, _ = glass.binds[-1]
+    gc = ws.run.canvas
+    assert gc is not ws.sys_canvas and (gc.w, gc.h) == (128, 128)
+    ox, oy, scale = ws.wm.viewport()
+    assert (ox, oy, scale) == (32, 0, 2)
+    assert g[:6] == (gc._buf, 128, 128, 32, 0, 2)
+    assert g[9:] == (128, 120, 4, 120), "the view and the rows the console shows"
+    assert mp.front_frame(0, 33333) >= 0, "the front kept the run it was bound for"

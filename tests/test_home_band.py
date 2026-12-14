@@ -345,13 +345,16 @@ def test_desk_band_frames_follow_what_the_cards_show(tmp_path, monkeypatch, arra
 
 
 def test_kept_faces_are_released(tmp_path, monkeypatch):
-    """The faces' layer is owned: the fit check's release and leaving the
-    arrangement give it back."""
+    """The faces' layer is a ledger cache of the home's retained frame: a
+    drop takes it and the next paint makes it again, and leaving the
+    arrangement gives it back."""
+    from runtime import moy_mem as mm
     ws, drv, frame, _ = _home(tmp_path, monkeypatch, "handheld", "icons", "blocks", 2, False)
     g = ws.launcher
     lay = g._face_lay
-    assert ws.launcher_layer.release_retained()
-    assert g._face_lay is None and len(lay._buf) == 2   # (the released view)
+    while lay.live:
+        assert mm.drop_next()
+    assert len(lay._buf) == 2           # (the released view)
     drv.press("down")
     ws.mark_dirty()
     assert frame() is not None

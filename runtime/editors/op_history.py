@@ -200,6 +200,22 @@ class SwapCodec(OpCodec):
     invert = apply
 
 
+class ConfigCodec(OpCodec):
+    """OpCodec for the CONFIG tab (#111 phase 4): an op is `{"k":key,"o":old,
+    "n":new}` -- one field's old/new value, a single-cell codec shape
+    (invert is O(1): write `o`/`n` straight back). The doc is the Project
+    itself (config lives directly in `doc.config`, a plain dict -- there is no
+    separate ConfigEditor instance the way paint/map/scene/music each have
+    one, so no editor-identity guard is needed; `Project.reset_config_history`
+    re-baselines whenever the live dict is replaced wholesale)."""
+
+    def apply(self, doc, op):
+        doc.config[op["k"]] = op["n"]
+
+    def invert(self, doc, op):
+        doc.config[op["k"]] = op["o"]
+
+
 class History(object):
     """One per open document. In-RAM undo/redo over the ops a surface records,
     plus the pending batch a persistence adapter drains at commit time.

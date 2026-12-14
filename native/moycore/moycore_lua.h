@@ -60,10 +60,12 @@ typedef struct moycore_run {
     moy_p8      p8;              // the PICO-8 machine's state
     uint8_t    *p8mem, *p8rom;   // its buffers, the caller's (moycore_lua_p8_memory)
     void       *imgs;            // the paint images' IMAGE table (moy_htab_t)
+    size_t      img_held;        // the bytes their decoded indices hold
     void       *lay;             // the layers made here, `nlay` of `caplay`
     int         nlay, caplay;
     void       *scenes;          // the .moyscene texts (moycore_scenes_t)
     struct moycore_files *files; // a Lua run's files (moycore_files.h), or NULL
+    struct moycore_files *pack;  // its cart's folder, read: its packed images, its scripts' text
     uint32_t    owner;           // its OWNER row (moycore_lua_owner), or 0
     uint32_t    proc;            // its process row's handle (the binding's), or 0
     moycore_mb_t mb;             // an app run's `moybyte` table (moycore_lua_own)
@@ -71,6 +73,8 @@ typedef struct moycore_run {
     uint16_t    gen;             // its run's number, which its handle carries
     uint8_t     gc_gen;          // the collector is generational
     uint8_t     slot;            // its index, 0 .. MOYCORE_RUNS - 1
+    size_t      sram_live;       // its VM's bytes in internal SRAM (THE BOUND)
+    size_t      sram_cap;        // ...and the most it may hold there
 } moycore_run;
 
 // The current row, NULL before the first ask; moycore_RUN reads it.
@@ -117,13 +121,17 @@ extern const moycore_lua_hooks_t moycore_lua_hooks;
 // The VM opened over moycore_RUN.c, whose console the caller has built: 0, or
 // -1 with the reason in `err`. `app` is the app's run (native/moy_app/
 // moy_app_run.h), which the state copies and holds its role names over, or
-// NULL for a run with none (a game).
+// NULL for a run with none (a game). `rom[0..nrom)` are the images
+// (native/moy_lua/lua/lrom.h) of the installed chunks the run will load, in
+// its load order: the state holds each that holds, so those chunks' functions
+// stay whole in flash (moycore_lua_exec_fixed).
 struct moy_app_run;
-int moycore_lua_open(const struct moy_app_run *app, char *err, size_t n);
-// The tier's one sandbox, which a Lua service's state opens with and a cart's
-// run before libmoy's cart layer (moy_lua_open, whose own agrees with it):
-// base, coroutine, table, string and math, and SPEC.md 4.1's banned names nil.
-void moycore_lua_sandbox(lua_State *L);
+#define MOYCORE_LUA_ROM 4                   // images a run holds: lrom.h's LUAI_MAXROM
+int moycore_lua_open(const struct moy_app_run *app, const void *const *rom, int nrom,
+                     char *err, size_t n);
+// The tier's one sandbox: moycore_sandbox.h, a file of its own so the
+// service path compiles without this header.
+#include "moycore_sandbox.h"
 // An app run's `moybyte` table (moycore_moybyte.h), its wakes and calls
 // process `pid`'s, its console calls through the global `__moybyte_call`
 // (verb, args) the binding registered, which it takes: 0, or -1 with `err`.
@@ -138,6 +146,19 @@ int moycore_lua_call(const char *fn, const char *json, size_t len, char *err, si
 int moycore_lua_exec(const char *src, size_t len, const char *name, char *err, size_t n);
 // The same over a chunk whose text `read` hands Lua's parser a piece at a time.
 int moycore_lua_exec_from(lua_Reader read, void *ud, const char *name, char *err, size_t n);
+// The same over the cart's script `file` in its folder `dir`, read out of the
+// folder a piece at a time as the parser asks (moycore_files_read over the
+// run's `pack`, the folder's own files, never a written copy): the script's
+// text is never held whole.
+int moycore_lua_exec_file(const char *dir, const char *file, const char *name, char *err,
+                          size_t n);
+// A BINARY chunk the release signed, from an installed Lua extent
+// (native/moy_store/moy_code.h, moy_code_chunk): its image `rom` loaded
+// where the state holds it (every function whole where the image lies), else
+// the chunk in mode "bf", so each function's code stays where the chunk lies.
+// Only that door reaches it.
+int moycore_lua_exec_fixed(const char *chunk, size_t len, const void *rom, const char *name,
+                           char *err, size_t n);
 // The load's two brackets: begin before the cart's first chunk, finish after
 // its last (it runs _layout with `layout`'s three words where `layout` is not
 // NULL and the cart defines one, then _init, then settles the collector). 0,
@@ -200,6 +221,17 @@ void moycore_stuck(const char *what);
 // at its first call, moycore_lua.c's __image_handle): 0, or -1 when the run
 // holds its 256 or there is no memory. The run's close frees them.
 int moycore_lua_image_put(const char *name, const char *text, size_t n);
+// A paint image packed in the images.moypak of the cart in folder `dir`: its
+// text is the `n` bytes at `at`, read from the file whenever the image is
+// decoded and never held. 0, or -1 as above or when the folder will not open.
+int moycore_lua_image_put_at(const char *name, const char *dir, uint32_t at, size_t n);
+
+// The bytes of decoded indices past which a run's next decode first drops
+// the images it drew least recently (moycore_lua.c's THE INDICES ARE A
+// CACHE, an eighth of the board's PSRAM): set to `bytes` unless 0, and
+// returned. moycore_lua_image_held is what the current run's hold.
+size_t moycore_lua_image_cache(size_t bytes);
+size_t moycore_lua_image_held(void);
 
 // Layer `i`'s pixels and size, as the cart made it (its handle): 0, or -1
 // for no such layer. What a harness reads a layer's drawing through.
@@ -226,7 +258,9 @@ int moycore_lua_scene_put(const char *name, const char *text, size_t n);
 //                        above 0, 0 for no such image or not a picture, -1
 //                        for no memory to decode it
 //   moycore_image_pix    a handle's indices (w*h, row by row, an index past
-//                        the palette transparent) and size, or NULL
+//                        the palette transparent) and size, or NULL: decoded
+//                        again when the cache dropped them, valid until the
+//                        run's next decode
 //   moycore_scene_rows   scene `name`'s actors (NULL: the active one) as
 //                        MOYCORE_ACTOR-byte records at `out`, as many whole
 //                        ones as `cap` holds; the scene's actor count, or -1
@@ -257,6 +291,13 @@ int32_t moycore_scene_flags(const char *name, size_t n, int32_t i, uint8_t *dst,
 // once are handed two pairs.
 void moycore_lua_p8_memory(uint8_t *mem, uint8_t *rom);
 
+// Run `r`'s machine's sheet bytes (0x0000-0x1fff, whose upper half doubles as
+// map rows 32-63) packed again from its sheet, in memory and in its ROM
+// snapshot. The machine seeds them when it opens (moy_p8_open), so a run
+// whose own sheet is filled after that (modmoycore.c's sheet_file) calls this
+// once it is, or it peeks, reloads and mgets a blank sheet.
+void moycore_lua_p8_sheet(moycore_run *r);
+
 // The collector: `mode` as lua_gc_mode() spells it (-1 read only, 0 stop,
 // 1 restart, 2 incremental, 3 generational), armed for the next load and
 // applied to the live VM.
@@ -280,6 +321,10 @@ void moycore_lua_meters_reset(void);
 // The internal-SRAM floor in bytes, clamped to [16, 256] KiB on a board with
 // two regions; the compiled default where there is one region.
 size_t moycore_lua_set_sram_floor(size_t bytes);
+// THE BOUND: the internal SRAM the next run's VM may hold (moycore_lua.c),
+// which its row takes; SIZE_MAX puts the default (MOYCORE_SRAM_CAP) back.
+// The bytes the next run will be held to.
+size_t moycore_lua_sram_cap_next(size_t bytes);
 // Whether this tier has two regions to choose from (a board, or the host's
 // simulated split armed by moycore_lua_sram_sim).
 int moycore_lua_two_regions(void);

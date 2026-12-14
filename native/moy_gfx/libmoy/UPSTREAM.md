@@ -30,7 +30,7 @@ the verbs whose GEOMETRY the spec defines route through libmoy:
 
 | | |
 |---|---|
-| **libmoy's** | `tri`, `sspr`, `tline`, `circ`, `circb`, `line`, `print`, `blit_map`, `blit_batch` |
+| **libmoy's** | `tri`, `sspr`, `tline`, `circ`, `circb`, `line`, `print`, `blit_map`, `blit_batch`, `image` (a cart's picture: `moy_bitmap_sspr`) |
 | **no counterpart** | `fill`, `fill_rect`, `blit565_scale`, `blit565_resize`, the layer restore (`layer_*`), `scroll_rect`, `blit_window`, `blit_indices`, `fill_spans`, `draw_ctx` |
 
 The third row is moybyte's compositor, not the spec's raster: async DMA, the

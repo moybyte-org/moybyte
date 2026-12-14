@@ -23,10 +23,9 @@ def test_the_pointer_is_the_gsl3680(board):
     # moy_gsl_init allows (MOY_GSL_TRIES).
     sig, tries, werr, _ms = ast.literal_eval(diag[3:])
     assert sig == 0x5A5A5A5A and werr == 0 and 1 <= tries <= 2, diag
-    # The mapping is the board's FITTED knobs (mpconfigboard.h's
-    # MOY_INPUT_TOUCH_RAW_* and its EDGES' bands over the sensor's 1664x896),
-    # and the kernel's driver must carry exactly them -- a re-fit changes the
-    # header, not this.
+    # The mapping is the board's FITTED knobs (board.toml [profile.touch]'s
+    # raw_* and its edges' bands over the sensor's 1664x896), and the kernel's
+    # driver must carry exactly them -- a re-fit changes the profile, not this.
     from test_touch_mapping import knobs
     k = knobs("guition_p4")
     line = board.cmd("py (touch.raw_x0, touch.raw_y0, touch.raw_w, touch.raw_h, "

@@ -70,7 +70,7 @@ typedef struct {
     int32_t left, right, up, down;
     int32_t x, y, ptr;
     int32_t dt;
-    int32_t cancel;                     // the board's cancel key went down (the T-Deck's Mic)
+    int32_t cancel;                     // the board's cancel went down (the T-Deck's Mic+Backspace)
 } moy_sh_floor_in_t;
 
 typedef struct moy_sh_floor moy_sh_floor_t;

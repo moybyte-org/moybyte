@@ -45,6 +45,7 @@ local function run(path, chunkname)
   if not ok then return tostring(e) end
 end
 
+__moy_uitree_checking = true     -- the layer refuses what a run lets go (K04)
 local err = run(LAYER, "uitree.lua")
 for _, name in ipairs(scripts) do
   if err then break end

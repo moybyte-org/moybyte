@@ -35,13 +35,39 @@ from widgets import rect_in as _in, _err_text
 import ui_draw as _ui_draw
 
 # Surface geometry constants the Layout classes derive their responsive rects from.
-# bar_layer/settings_layer/code_layer OWN these (see their modules); imported here the
+# bar_layer/settings_layer OWN these (see their modules); imported here the
 # same way console.py imports them, so Layout/CodeLayout reflow off the same numbers.
 from bar_layer import _STATUS_H, _BAR_ICON, _BAR_GAP, _BAR_Y, _bar_text_w
-from settings_layer import _SET_ROW_H
-from code_layer import (_CODE_LEAD, _CODE_STATUS_H, _SYM_H,
-                        _SYM_MIN, _SYM_MARGIN, _CODE_SYMBOLS, _CODE_INSET,
-                        _CODE_MARK)
+from settings_model import _SET_ROW_H
+
+# -- code-editor geometry (single source; code_layer.py and console.py import it)
+# The origin/line-height feed CodeLayout (responsive) + the crash panel; the
+# symbol palette is the fixed 320x240 baseline CodeLayout starts from.
+_CODE_X0 = 4
+_CODE_Y0 = 18
+_CODE_LEAD = 2          # rows between two code lines, under the font's line
+_CODE_LH = 8 + _CODE_LEAD   # petme128's line and the lead: the baseline grid
+# The T-Deck keyboard has no `=`/`[]`/`{}`/`<>`/`%` keys, so the code editor shows a
+# tappable palette of them along the bottom (a Lua cart's set is code_layer's).
+_CODE_SYMBOLS = "=()[]{}<>:;,.\"_%"
+_SYM_Y = 220
+_SYM_H = 20
+_SYM_CELL = 20
+# The responsive strip (CodeLayout): its keys share out the content width
+# less _SYM_MARGIN each side, never narrower than _SYM_MIN, and it sits
+# _SYM_MARGIN less a key's 1px inset above the content's bottom edge.
+_SYM_MIN = 18
+_SYM_MARGIN = 3
+# The Code tab's one content inset at the font scale: the code, the status
+# line, the symbol keys and the Editor's tab strip start this far in from the
+# content's left edge, and the current line's mark sits _CODE_MARK in, inside
+# that inset and clear of the frame (design review R3-10).
+_CODE_INSET = 8
+_CODE_MARK = 3
+# The status band's height (CodeLayout) at the font scale under a theme's
+# own `ui` face, the same in every theme and mode, and never under that
+# face's line and 1px above and below; petme128's band is 12.
+_CODE_STATUS_H = 20
 import shell_layout as _shell_layout
 from layout_base import LayoutBase, BASE_W as _BASE_W, BASE_H as _BASE_H
 from layout_base import CLASSES as _LB_CLASSES, class_of as _lb_class_of, bar_rows as _bar_rows

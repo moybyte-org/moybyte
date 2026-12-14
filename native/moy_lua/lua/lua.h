@@ -301,6 +301,9 @@ LUA_API int   (lua_load) (lua_State *L, lua_Reader reader, void *dt,
                           const char *chunkname, const char *mode);
 
 LUA_API int (lua_dump) (lua_State *L, lua_Writer writer, void *data, int strip);
+/* Moybyte: lua_dump's `strip` that also aligns each function's code for a
+   load in place (mode "bf"; MODIFICATIONS.md) */
+#define LUA_DUMP_FIXED	2
 
 
 /*

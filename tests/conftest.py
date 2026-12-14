@@ -251,6 +251,128 @@ def _theme_reset():
 
 
 @pytest.fixture(autouse=True)
+def _ledger_caches_back():
+    """The PSRAM ledger is one per process (native/moy_kernel/moy_mem.c), as
+    it is one per board: its chaos lever goes back off after each test, and
+    the memories of a refused cache (`device_canvas._SHORT`, the hold
+    layers' `ui_host._NO_ROOM`) with it, so a refusal one test made is no
+    later test's."""
+    yield
+    import sys
+    mm = sys.modules.get("moy_mem")
+    if mm is not None and hasattr(mm, "chaos"):
+        mm.chaos(mm.CHAOS_OFF)
+    short = getattr(sys.modules.get("device_canvas"), "_SHORT", None)   # a test's stand-in has none
+    if short is not None:
+        short[0] = 0
+    no_room = getattr(sys.modules.get("ui_host"), "_NO_ROOM", None)
+    if no_room is not None:
+        no_room[0] = None
+
+
+# The module globals that hold a console one per process, as a board holds
+# one: (module, what lets it go). Each keeps the last console a test built,
+# and with it every canvas row and ledger cache that console made, until a
+# later test's console replaces it; a worker that ran a dozen consoles' tests
+# held a dozen consoles' caches and filled the ledger's slots
+# (MOY_MEM_CACHES), after which every cache a test asked for was refused.
+def _strip_reset(m):
+    m.reset()                       # its own: the strip's layers, canvas and page
+
+
+def _code_ui_reset(m):
+    m._ws[0] = None
+
+
+def _editor_ui_reset(m):
+    m._host[0] = None
+
+
+def _storybook_reset(m):
+    m._LAYER[0] = None
+
+
+def _bar_engine_reset(m):
+    m._PAGE[0] = None
+
+
+def _carousel_reset(m):
+    m._PK[0] = m._PK[1] = None
+
+
+def _devices_reset(m):
+    m.console = m.grants = m.cart_of = None
+
+
+def _handbook_reset(m):
+    m.s._v["code"].ed.clip = None   # the console's clipboard, which `open` lends it
+
+
+def _music_reset(m):
+    m.STREAM.on_change = None       # the app's frame-owed callback, its layer bound
+
+
+def _editor_settings_reset(m):
+    m._put[0] = ()                  # the pickers' pictures, their renders the host's
+
+
+def _moycore_reset(m):
+    for h in list(m._RUNS):         # a Lua run the test left open, and its console
+        m._CUR[0] = h
+        m.close()
+
+
+_CONSOLE_GLOBALS = (("wm_strip", _strip_reset), ("code_ui", _code_ui_reset),
+                    ("editor_ui", _editor_ui_reset), ("storybook_app", _storybook_reset),
+                    ("bar_engine", _bar_engine_reset), ("home_carousel", _carousel_reset),
+                    ("devices", _devices_reset), ("handbook_app", _handbook_reset),
+                    ("music_app", _music_reset), ("editor_settings", _editor_settings_reset),
+                    ("moycore", _moycore_reset))
+
+# A host's ledger has no PSRAM to run short of: a cache it refuses for want
+# of a slot or a table entry is a console some test kept, never the headroom
+# rule, and the test that met it fails saying so.
+_LEAK_WHY = ("every cache slot is taken", "the block table is full")
+# A console is a web of cycles, so the caches of one a test let go stay
+# booked until the collector's oldest generation runs, which a file of
+# console tests outpaces: past this many live caches (a quarter of
+# MOY_MEM_CACHES) a test's teardown collects.
+_CACHES_COLLECT = 64
+
+
+@pytest.fixture(autouse=True)
+def _console_globals_back():
+    """After each test, the module globals that hold a console let it go
+    (`_CONSOLE_GLOBALS`), so its canvas rows and ledger caches go with the
+    test's references; and a test whose cache the ledger refused for a slot
+    or a table entry fails, naming the reason, instead of drawing without
+    it and failing downstream on what it did not draw."""
+    mm = sys.modules.get("moy_mem")
+    st = mm.stats() if mm is not None and hasattr(mm, "stats") else None
+    yield
+    for name, reset in _CONSOLE_GLOBALS:
+        m = sys.modules.get(name)
+        if m is not None:
+            try:
+                reset(m)
+            except AttributeError:      # a test's stand-in for the module
+                pass
+    mm = sys.modules.get("moy_mem")
+    if st is None and mm is not None and hasattr(mm, "stats"):
+        st = (0,) * 16
+    if st is not None:
+        now = mm.stats()
+        if now[14] > _CACHES_COLLECT:
+            import gc
+            gc.collect()
+        why = mm.why()
+        if now[9] > st[9] and any(w in why for w in _LEAK_WHY):
+            pytest.fail("the ledger refused %d cache(s) this test asked for: %s (%d caches "
+                        "live): a module global or fixture still holds an earlier "
+                        "test's console" % (now[9] - st[9], why, now[14]), pytrace=False)
+
+
+@pytest.fixture(autouse=True)
 def _theme_shape_back():
     """The toolkit's installed shape is one per process (native/moy_ui), as it
     is one per board, and a workstation installs its theme's at boot. A test
@@ -299,6 +421,11 @@ _GROWTH_MB = 320
 
 
 def _rss_kb():
+    if os.environ.get("MOYHOST_ASAN"):
+        # tools/asan_pytest.sh: the sanitizer keeps freed blocks in its
+        # quarantine (1 GB there), so a test's frees do not bring the process
+        # back down. Not measured.
+        return None
     try:
         with open("/proc/self/status") as f:
             for line in f:
@@ -306,6 +433,22 @@ def _rss_kb():
                     return int(line.split()[1])
     except OSError:                     # no procfs: not measured
         return None
+
+
+@pytest.fixture(autouse=True)
+def _lua_key_given_back():
+    """A tool's main arms web_pack's Lua key for its process
+    (`web_pack.sign_lua`), and a test that runs one would leave every later
+    pack in its worker signing: the key each copy held is put back."""
+    packs = [m for m in (sys.modules.get("web_pack"), sys.modules.get("tools.web_pack")) if m]
+    held = [(m, m.LUA_KEY) for m in packs]
+    yield
+    for m, key in held:
+        m.LUA_KEY = key
+    for name in ("web_pack", "tools.web_pack"):
+        m = sys.modules.get(name)
+        if m is not None and m not in packs:
+            m.LUA_KEY = None
 
 
 @pytest.fixture(autouse=True)
@@ -332,6 +475,8 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers", "first_run: the test's carts are asked before their first run "
         "(app_perms.asks_first), as a cart that arrived as files is")
+    config.addinivalue_line(   # here, not tests/glass/'s: a host test imports `glass`
+        "markers", "chaos: the board pass's chaos stage runs the check too (MOYBYTE_GLASS_CHAOS)")
 
 
 def pytest_runtest_setup(item):
@@ -345,8 +490,8 @@ def pytest_runtest_setup(item):
 
 # The canvas rows a test file may leave live, garbage collected, past those
 # live as it began: its last console's few stay reachable from the module
-# globals that name it (`devices.console`, `ui_draw.UI_TARGET`, an editor
-# module's `_host`); the glass has MOY_GLASS_ROWS (256). The rows an earlier
+# globals that name it and no teardown lets go (`ui_draw.UI_TARGET`; those
+# `_CONSOLE_GLOBALS` names are let go); the glass has MOY_GLASS_ROWS (256). The rows an earlier
 # file's console still holds, through a global this file never rebinds, are
 # that file's, so the count a file begins with is where it is measured from.
 CANVAS_ROWS_A_FILE_LEAVES = 64
@@ -382,6 +527,41 @@ def pytest_runtest_teardown(item, nextitem):
         "%s leaves %d canvas rows live past the %d it began with (at most %d): "
         "a module global, a fixture or a closed app still holds a console's canvases"
         % (item.path.name, n - was, was, CANVAS_ROWS_A_FILE_LEAVES))
+
+
+# The `device_canvas` the process's canvases are made from: one module a
+# process, as it is one a board. The host's canvas class is built from it once
+# (runtime/host/host_canvas.py, `_SYSTEM_CLS`) and its state is reached by its
+# name (`_ledger_caches_back`'s `_SHORT`), so another module left under the
+# name, or none, parts the two for every later test on the worker: a cache
+# size one test's refusal remembered is then refused in the tests after it.
+_CANVAS_MODULE = [None]
+
+
+def _canvas_module_kept(nodeid):
+    """Fail the test that left `sys.modules["device_canvas"]` another module
+    than the one the tests before it imported, and put that one back."""
+    was, now = _CANVAS_MODULE[0], sys.modules.get("device_canvas")
+    if was is None:
+        _CANVAS_MODULE[0] = now
+        return
+    if now is not was:
+        sys.modules["device_canvas"] = was
+    assert now is was, (
+        "%s left sys.modules['device_canvas'] %s: the canvases every later test "
+        "draws on are made from the module it replaced. Hold the module a fresh "
+        "import replaces and put it back (tests/test_moy_spec_cart.py), or "
+        "monkeypatch.setitem a stand-in"
+        % (nodeid, "empty" if now is None else "another module"))
+
+
+@pytest.hookimpl(specname="pytest_runtest_teardown", wrapper=True)
+def pytest_runtest_teardown_canvas_module(item, nextitem):
+    """After the test's fixtures are torn down (a monkeypatched stand-in is
+    back out by then)."""
+    res = yield
+    _canvas_module_kept(item.nodeid)
+    return res
 
 
 # Whether the running test is marked `first_run` (`_carts_are_made_here`).
@@ -460,6 +640,9 @@ def _webhost_switched_off():
 
 
 def _processes_reset():
+    P = sys.modules.get("runtime.moy_play")
+    if P is not None and P._SET[0] is not None:
+        P.spine_reset()             # the running set's rows (moy_play.h), the shell current
     L = sys.modules.get("runtime.moy_log")
     if L is not None:
         L.current(L.SHELL)
@@ -511,7 +694,8 @@ def _processes_reset():
 def _processes_fresh():
     """Whose code runs, who grants what and what the processes posted are
     one per process, as they are one per board: the kernel's current process
-    (`moy_log.current`), which a run makes itself until it ends; the lease
+    (`moy_log.current`), which a run's start makes its own until it ends,
+    with the running set's rows (`moy_play.spine_reset`); the lease
     and device gates (`leases.LEASES.grants`, `devices.grants`), which a
     Workstation binds to its running set as it boots; the notifications
     (`notifications.NOTES`), whose banner stays up BANNER_MS of wall time;

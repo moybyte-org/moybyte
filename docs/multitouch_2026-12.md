@@ -130,9 +130,10 @@ heel or the side of a writing hand is well past 25 mm, above most flat
 thumbs. So SMALL sits under a fingertip and LARGE over a thumb, and a
 contact is SMALL only once its first three sizes all read small, because a
 finger's contact starts small and grows as it flattens. The bounds are in
-each chip's own unit, a board's `MOY_INPUT_TOUCH_SMALL`, `_LARGE` and
-`_NEAR` (`native/moy_input/moy_input_task.c`); a board that defines none
-rejects nothing. The Waveshare P4 sets them from the owner's presses
+each chip's own unit, a board's `palm_small`, `palm_large` and
+`palm_near` (board.toml `[profile.touch]`, read by
+`native/moy_input/moy_input_task.c`); a board that names none rejects
+nothing. The Waveshare P4 sets them from the owner's presses
 (its mpconfigboard.h); the T-Deck and the Elecrow P4, whose GT911s report
 a size, have none measured yet, and the CoreS3 none by decision 5.
 

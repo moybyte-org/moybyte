@@ -667,6 +667,37 @@ static mp_obj_t moy_gfx_copy(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_copy_obj, 5, 5, moy_gfx_copy);
 
+// sheet_hex(pix, w, h, text, clear) -> rows: a .moygfx blob decoded into a
+// w x h palette-index sheet (mg_sheet_hex). `text` is a str or bytes.
+static mp_obj_t moy_gfx_sheet_hex(size_t n_args, const mp_obj_t *a) {
+    mp_buffer_info_t pix, src;
+    mp_get_buffer_raise(a[0], &pix, MP_BUFFER_WRITE);
+    mp_get_buffer_raise(a[3], &src, MP_BUFFER_READ);
+    return MP_OBJ_NEW_SMALL_INT(mg_sheet_hex(pix.buf, pix.len, mp_obj_get_int(a[1]),
+                                             mp_obj_get_int(a[2]), src.buf, src.len,
+                                             mp_obj_get_int(a[4])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_sheet_hex_obj, 5, 5, moy_gfx_sheet_hex);
+
+// map_hex(text, w, h) -> (w, h, cells): a map.moymap text decoded (mg_map_head,
+// mg_map_hex), its head's size, else `w` x `h`, and a new bytearray of cells.
+static mp_obj_t moy_gfx_map_hex(mp_obj_t text, mp_obj_t w_obj, mp_obj_t h_obj) {
+    mp_buffer_info_t src;
+    mp_get_buffer_raise(text, &src, MP_BUFFER_READ);
+    int w = mp_obj_get_int(w_obj), h = mp_obj_get_int(h_obj);
+    size_t at = mg_map_head(src.buf, src.len, &w, &h);
+    if (w < 0 || h < 0) {
+        mp_raise_ValueError(MP_ERROR_TEXT("map_hex: a negative size"));
+    }
+    size_t n = (size_t)w * (size_t)h;
+    uint8_t *cells = m_new0(uint8_t, n ? n : 1);
+    mg_map_hex(cells, n, w, h, (const char *)src.buf + at, src.len - at);
+    mp_obj_t t[3] = { MP_OBJ_NEW_SMALL_INT(w), MP_OBJ_NEW_SMALL_INT(h),
+                      mp_obj_new_bytearray_by_ref(n, cells) };
+    return mp_obj_new_tuple(3, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(moy_gfx_map_hex_obj, moy_gfx_map_hex);
+
 // --- native vector primitives (#43 follow-up) -------------------------------
 //
 // circ/circb/line move the per-scanline / per-pixel rasterizers out of the cart's
@@ -814,6 +845,60 @@ static mp_obj_t moy_gfx_sspr(size_t n_args, const mp_obj_t *a) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_sspr_obj, 24, 24, moy_gfx_sspr);
+
+// A picture's number: an int, or a float truncated toward zero as int()
+// does (a cart's coordinates are often floats), so the canvas passes a
+// cart's values through without an int() a value.
+static mp_int_t image_num(mp_obj_t o) {
+    if (mp_obj_is_small_int(o)) return MP_OBJ_SMALL_INT_VALUE(o);
+    if (mp_obj_is_float(o)) {
+        mp_float_t f = mp_obj_get_float(o);
+        if (!(f > (mp_float_t)-2147483648.0 && f < (mp_float_t)2147483647.0))
+            mp_raise_msg(&mp_type_OverflowError, MP_ERROR_TEXT("picture coordinate out of range"));
+        return (mp_int_t)f;
+    }
+    return mp_obj_get_int(o);
+}
+
+// image(dst, dw, dh, pix, pw, ph, sx, sy, sw, sh, dx, dy, ddw, ddh,
+//       colorkey, transparent, flip, lut, palt, cam_x, cam_y, cx0, cy0, cx1, cy1)
+// -- a cart's picture: the sw x sh region at (sx, sy) of a pw x ph index
+// bitmap stretched to ddw x ddh at (dx, dy), sspr's pixels (libmoy's
+// moy_bitmap_sspr). `lut` and `palt` as sspr's; `transparent` the Image's
+// own key, an int in 0..63 or anything else for none. Every number may be
+// a float (image_num). False, drawing nothing, when `pix` is not a buffer:
+// the canvas passes an Image built from a list as its converted indices
+// (device_canvas._indices), so a draw is one call.
+// moy_gfx_kernels.c's mg_image.
+static mp_obj_t moy_gfx_image(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    size_t cap;
+    uint16_t *dst = moy_gfx_buf_w(a[0], &cap);
+    mp_buffer_info_t ib, pb, lb;
+    if (!mp_get_buffer(a[3], &ib, MP_BUFFER_READ)) return mp_const_false;
+    mp_get_buffer_raise(a[17], &lb, MP_BUFFER_READ);
+    const uint8_t *palt = NULL;
+    if (a[18] != mp_const_none) {
+        mp_get_buffer_raise(a[18], &pb, MP_BUFFER_READ);
+        if (pb.len >= 64) palt = (const uint8_t *)pb.buf;
+    }
+    if (lb.len < 64 * 2) return mp_const_none;
+    mp_int_t ck2 = mp_obj_is_small_int(a[15]) ? MP_OBJ_SMALL_INT_VALUE(a[15]) : -1;
+    if (ck2 < 0 || ck2 >= 64) ck2 = -1;
+    mg_image(dst, cap, mp_obj_get_int(a[1]), (const uint8_t *)ib.buf, ib.len,
+             image_num(a[4]), image_num(a[5]),
+             image_num(a[6]), image_num(a[7]),
+             image_num(a[8]), image_num(a[9]),
+             image_num(a[10]), image_num(a[11]),
+             image_num(a[12]), image_num(a[13]),
+             image_num(a[14]), (int)ck2, image_num(a[16]),
+             (const uint16_t *)lb.buf, palt,
+             mp_obj_get_int(a[19]), mp_obj_get_int(a[20]),
+             mp_obj_get_int(a[21]), mp_obj_get_int(a[22]),
+             mp_obj_get_int(a[23]), mp_obj_get_int(a[24]));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_image_obj, 25, 25, moy_gfx_image);
 
 // tline(dst, dw, dh, cells, mw, mh, sheet, sheetw, sheeth, x0, y0, x1, y1,
 //       u, v, du, dv, colorkey, lut, palt, cam_x, cam_y, cx0, cy0, cx1, cy1)
@@ -2402,8 +2487,8 @@ static mp_obj_t moy_gfx_membench(void) {
         MB_BEST(r[8], mb_resolve(d8p, chunk, lut));
     }
     if (d16p && chunk) MB_BEST(r[9], mb_bounce(d16p, chunk));
-    free(d16s); free(d16p); free(d8s); free(d8p);
-    free(src16); free(src8); free(chunk);
+    moy_kfree(d16s); moy_kfree(d16p); moy_kfree(d8s); moy_kfree(d8p);
+    moy_kfree(src16); moy_kfree(src8); moy_kfree(chunk);
     mp_obj_t items[10];
     for (int i = 0; i < 10; i++) items[i] = mp_obj_new_int(r[i]);
     return mp_obj_new_tuple(10, items);
@@ -2426,9 +2511,12 @@ static const mp_rom_map_elem_t moy_gfx_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_make_draw_ctx), MP_ROM_PTR(&moy_gfx_make_draw_ctx_obj) },
     { MP_ROM_QSTR(MP_QSTR_make_draw_gate), MP_ROM_PTR(&moy_gfx_make_draw_gate_obj) },
     { MP_ROM_QSTR(MP_QSTR_copy),       MP_ROM_PTR(&moy_gfx_copy_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sheet_hex),  MP_ROM_PTR(&moy_gfx_sheet_hex_obj) },
+    { MP_ROM_QSTR(MP_QSTR_map_hex),    MP_ROM_PTR(&moy_gfx_map_hex_obj) },
     { MP_ROM_QSTR(MP_QSTR_fill_spans), MP_ROM_PTR(&moy_gfx_fill_spans_obj) },
     { MP_ROM_QSTR(MP_QSTR_tri),        MP_ROM_PTR(&moy_gfx_tri_obj) },
     { MP_ROM_QSTR(MP_QSTR_sspr),       MP_ROM_PTR(&moy_gfx_sspr_obj) },
+    { MP_ROM_QSTR(MP_QSTR_image),      MP_ROM_PTR(&moy_gfx_image_obj) },
     { MP_ROM_QSTR(MP_QSTR_tline),      MP_ROM_PTR(&moy_gfx_tline_obj) },
     { MP_ROM_QSTR(MP_QSTR_shape),      MP_ROM_PTR(&moy_gfx_shape_obj) },
     { MP_ROM_QSTR(MP_QSTR_rrect),      MP_ROM_PTR(&moy_gfx_rrect_obj) },

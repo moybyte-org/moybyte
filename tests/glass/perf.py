@@ -11,8 +11,16 @@ THE PROBE (`probe`) is the drift test's set, taken twice: first thing after
 the session's boot (test_perf.py's start probe, whose numbers are the
 record's) and last (the drift tests, which hold the end to the start). It is
 the idle desk (drawn fps, the collector's stops, loop ms), the heaps after a
-collect, internal SRAM by part (the SRAM line) and one capped cart, Star
-Catcher, the roster's quietest within a run on every board.
+collect, internal SRAM by part (the SRAM line), the code area (the CODE
+line), the Lua heap and the buffer registry (the OWNERS line), the PSRAM
+ledger's counts and the gc's growth stall (the LEDGER line) and one capped
+cart, Star Catcher, the roster's quietest within a run on every board. The
+end probe's LEDGER figures are the session's (`session ` metrics), held to
+the board's history by test_perf.py's ledger check.
+
+THE CYCLE (test_perf.py's memory check) opens and closes one cart per
+runtime the board has (perf_pass.CYCLE_CARTS) and holds what each left
+behind to tools/perf_drift.py's CYCLE.
 
 THE GATE. Each metric a check takes is set beside the median of the board's
 last runs under the protocol (`perf_pass.verdict`). One past its band, or
@@ -56,6 +64,7 @@ class Run:
         self.start = None
         self.drift = {}
         self.worse = []           # the metrics a check failed on (the gate's)
+        self.forced = {}          # the ledger's counts a check made on purpose (`forcing`)
 
 
 RUN = Run()
@@ -129,6 +138,9 @@ def probe(st, taken, past=None):
     taken.phase("desk idle", st.desk_idle)
     taken.phase("heap", st.heap)
     taken.phase("sram", st.sram)
+    taken.phase("code", st.code)
+    taken.phase("owners", st.owners)
+    taken.phase("ledger", st.ledger)
     taken.phase("desk idle loop", st.desk_loop)
     if past is not None:
         taken.retake(past(st.metrics))
@@ -231,12 +243,18 @@ def gate_drift(names):
     (tools/perf_drift.py) the gate fails against the board's history, which
     are the record's `worse`. The end probe took each of its readings past
     its band of the start twice already, so none is taken again."""
+    return gate_keys([perf_drift.DRIFT + name for name in names])
+
+
+def gate_keys(keys):
+    """[(name, value, baseline, band %)] of the record's metrics `keys` the
+    gate fails against the board's history, which join the record's `worse`;
+    none is taken again."""
     records = perf_pass.history(glass.BOARD)
     accepts = perf_pass.history(glass.BOARD, accepts=True)
     rec = record()
     worse = []
-    for name in names:
-        key = perf_drift.DRIFT + name
+    for key in keys:
         m = RUN.metrics.get(key)
         if m is None:
             continue
@@ -252,6 +270,32 @@ def worse_text(worse):
                      if v is not None else
                      ("%s measured nothing against a baseline of %s" % (n, b))
                      for n, v, b, bd in worse)
+
+
+# The ledger's counts a check can make on purpose, by their place in
+# moy_mem.stats() (runtime/boot/dev_channel.py's LEDGER_FIELDS).
+FORCED = {"refused": 7, "cache_refused": 9, "drops": 10}
+
+
+@contextlib.contextmanager
+def forcing(board):
+    """A block of a check whose ledger refusals and drops are its own doing:
+    a probe that makes PSRAM short to watch the ledger drop or refuse
+    (test_compiled.py's posted shortfall). What they add to the ledger's
+    counts is the run's `forced`, which the end probe takes out of the
+    session's (test_perf.py) and the record keeps in its conditions: the
+    session's counts are what the console's own work made (memory_budget.md
+    section 7). A block that reboots the board inside it is no block of
+    this: the counts start again at a boot."""
+    read = "(lambda s: (%s))(__import__('moy_mem').stats())" % ", ".join(
+        "s[%d]" % i for i in FORCED.values())
+    before = board.pyval(read, strict=True)
+    try:
+        yield
+    finally:
+        after = board.pyval(read, strict=True)
+        for key, a, b in zip(FORCED, before, after):
+            RUN.forced[key] = RUN.forced.get(key, 0) + b - a
 
 
 def took(name, value, unit, better, sram=False):

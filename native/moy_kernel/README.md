@@ -31,7 +31,11 @@ items handed to processes, which a compiled program's `item_read` and
 kernel's I2C bus (`moy_bus.h`). Each header states how
 its piece works; `moy_kernel.h` holds the rules every kernel module keeps
 (handles, PSRAM, stopping the VM), and `native/moy_play/moy_play.h` the
-memory shares. The design record is `docs/history/native_kernel_2026-09.md`
+memory shares and the running set: every run the console holds as a
+process from its start to its end, the front run, the OS log's current
+process derived from them, and a process's end sweep of what this kernel
+holds for it (its leases, its queue and device handles, its VM calls, its
+supervisor's wake), which the console's Python reads and never copies. The design record is `docs/history/native_kernel_2026-09.md`
 and its sprint docs beside it.
 
 ## The threading model
@@ -39,7 +43,8 @@ and its sprint docs beside it.
 Who runs where, and what each may touch. The platform layer every module
 builds on is three headers: `moy_platform.h` (what a build is for, the
 monotonic clock, the mutex), `moy_kmem.h` (every allocation, its placement in
-its flags) and `moy_tasks.h` (every task the native tier starts, one table);
+its flags, each PSRAM block booked in the PSRAM ledger, `moy_mem.h`) and
+`moy_tasks.h` (every task the native tier starts, one table);
 `tests/test_native_platform.py` holds our C to them. A fourth sets a level:
 `moy_cold.h`, the first include of a unit that waits on a card, a flash or a
 network (native/moy_store's and native/moy_net's), builds it at -Os on a
@@ -83,7 +88,8 @@ that hold VM state before it sweeps.
 - A hold across a wait, an allocation or a copy: a `moy_mutex_t`
   (`moy_platform.h`). The lease table (recursive: a driver reached under it
   may lease again), the store's volume lock (`moy_store_lock`, recursive and
-  per task), the settings, the watch on a run, and `moy_lock.h`, which the
+  per task), the PSRAM ledger's (`moy_mem.h`, a leaf: nothing is taken or
+  allocated under it), the settings, the watch on a run, and `moy_lock.h`, which the
   app ABI's seqlock writers and the tiers' service tables take.
 - The locks a module makes itself (a radio's timed lock, a runner's binary
   semaphores, the audio output's start-and-stop pair) are the guard's
@@ -167,12 +173,16 @@ domain and over Lua numerals that a double's rounding reads wrong, and every con
   reason and the choices (`native/moy_sh/moy_sh_floor.h`), fed by the board's
   C input drivers through the kernel's input table, the card mounted from C
   as it opens.
+- **PSRAM has one owner, a ledger in the kernel (owner, 2026-12-13,
+  `native/moy_kernel/memory_budget.md`).** It reverses 2026-09-27's "no interim
+  memory mechanism": the VM stop undoes such work only while a compiled game
+  runs in front, and the shell and the Editor run with the VM up.
 - **Not built, by decision (2026-09-27):** a retained widget tree, in any
-  language (`docs/surface_model_v1.md` L7); an interim memory mechanism (a
-  release protocol, a soft-reset backstop and heap arenas were drafted and
-  dropped: each is work the VM stop undoes); raising
-  `MOYBYTE_GC_SPLIT_RESERVE`, or executing module text from a flash partition
-  (both declined 2026-09-26, #158). The kernel sprints moved no shipped app,
+  language (`docs/surface_model_v1.md` L7); a soft-reset backstop; raising
+  `MOYBYTE_GC_SPLIT_RESERVE` (declined 2026-09-26, #158). A fixed region for
+  the Python heap stays unbuilt (`native/moy_kernel/memory_budget.md` §9). Module text runs
+  in place from the code area instead of a partition of its own (owner,
+  2026-12-04, `native/moy_store/code_area.md`). The kernel sprints moved no shipped app,
   editor or Layout class out of Python and changed no cart verb. One VM at a
   time was a non-goal of the sprints; the 2026-11-01 OS direction (#246)
   reopens it with a spike of one MicroPython instance per process.

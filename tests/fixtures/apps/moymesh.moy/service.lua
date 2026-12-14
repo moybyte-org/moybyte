@@ -45,6 +45,7 @@
 --       act("retire")         every channel message kept so far marked
 --                             `old` = its channel's name, before a link
 --                             replaces the channels (its thread read-only)
+--       act("drop_old", name) every message marked `old` = name dropped
 --     retune()         after it changed any of the prefs below: the radio
 --                      retuned, the channels and names read again, and,
 --                      where any changed, this node's NodeInfo announced.
@@ -53,7 +54,11 @@
 --                      message's state); also at its start
 --     nodes()          the nodes table changed
 --
---   The prefs it writes:
+--   The prefs it writes, the log only it: it holds the log and the nodes
+--   in memory, and writes the log when a callback that changed it is done
+--   and the nodes in a callback of their own just after it (a prefs write
+--   costs milliseconds, the nodes' about ten on a T-Deck, and a callback
+--   has 20 ms).
 --     node        this node's number, "!" and eight hex digits
 --     log         the messages, oldest first, at most KEEP of all threads
 --                 (the fullest thread gives up its oldest first): each
@@ -161,7 +166,8 @@ TEXT_MAX = 200                          -- bytes a message carries
 LONG_MAX = 24                           -- mesh.proto: the long name newer devices keep
 LONG_READ, SHORT_MAX = 39, 4            -- mesh.options: User names' max_size less 1
 KEY = "node"                            -- this node's key pair, by the console's name
-NODES_MAX = 40                          -- nodes the table keeps
+NODES_MAX = 40                          -- nodes the table keeps, the most recently heard
+                                        -- (as Meshtastic's NodeDB does)
 HW_MODEL = 255                          -- mesh.proto HardwareModel PRIVATE_HW
 ROLE = 1                                -- config.proto Role CLIENT_MUTE
 SYNC, PREAMBLE = 0x2B, 16
@@ -451,7 +457,7 @@ end
 local S = {
     node = 0, public = "", long = "", short = "", sig = "",
     setup = nil, chans = {}, hops = HOPS, h = nil,
-    seen = {}, nodes = {}, dirty = false, saved = 0,
+    seen = {}, nodes = {}, dirty = false, saved = 0, log = {}, log_now = false, nodes_now = false,
     out = {}, pending = {}, replied = {}, asked = {}, tick = 0, announced = 0,
 }
 local SEEN = 64
@@ -549,7 +555,7 @@ end
 
 local function log(rec)
     rec.t = wall()
-    local l = prefs.get("log") or {}
+    local l = S.log
     l[#l + 1] = rec
     while #l > KEEP do
         local count, most, at = {}, 0, 1
@@ -565,21 +571,19 @@ local function log(rec)
         end
         table.remove(l, at)
     end
-    prefs.set("log", l)
-    moybyte.send(ME, "heard")
+    S.log_now = true
 end
 
 -- This node's own message `pid` given the fields of `upd`.
 local function mark(pid, upd)
-    local l = prefs.get("log") or {}
+    local l = S.log
     for i = #l, 1, -1 do
         local r = l[i]
         if r.from == "" and r.id == pid then
             for k, v in pairs(upd) do
                 r[k] = v
             end
-            prefs.set("log", l)
-            moybyte.send(ME, "heard")
+            S.log_now = true
             return
         end
     end
@@ -587,10 +591,30 @@ end
 
 -- -- the nodes ----------------------------------------------------------------------
 
-local function save_nodes()
-    S.dirty, S.saved = false, S.tick
+local function write_nodes()
+    S.nodes_now, S.dirty, S.saved = false, false, S.tick
     prefs.set("nodes", S.nodes)
     moybyte.send(ME, "nodes")
+end
+
+-- The nodes written in a callback of their own, just after this one.
+local function save_nodes()
+    if not S.nodes_now then
+        S.nodes_now = true
+        moybyte.after(0, write_nodes)
+    end
+end
+
+-- A callback whose change to the log is written once it is done.
+local function saved(fn)
+    return function(...)
+        fn(...)
+        if S.log_now then
+            S.log_now = false
+            prefs.set("log", S.log)
+            moybyte.send(ME, "heard")
+        end
+    end
 end
 
 -- Node `frm`'s record, and whether it is new.
@@ -756,17 +780,40 @@ local function answered(frm, request, err)
     mark(request, { state = "failed", why = why })
 end
 
+-- The console's notification of a message heard on thread `key`, from node
+-- `id`: one per thread, each new message replacing its last, its action
+-- the thread's key, which the window's moy_action opens. None without the
+-- notifications permission (moybyte.notify is nil then).
+local noted = {}
+
+local function notify(key, id, payload, where)
+    if moybyte.notify == nil then
+        return
+    end
+    local n = S.nodes[id] or {}
+    local who = n.long or n.short or id
+    noted[key] = moybyte.notify(who .. where, payload, "bubble", { key, "Open" }, 1,
+                                noted[key] or 0)
+end
+
 -- A direct message from node `frm` (pid, flags) under the nodes' keys or a
--- legacy one under channel `ci`'s, or a channel's text.
+-- legacy one under channel `ci`'s, or a channel's text: kept as a message
+-- this node sends is, at most TEXT_MAX bytes, and with no control character
+-- but a line break, so what the log keeps is bounded by KEEP and TEXT_MAX
+-- (a control character is six bytes of the prefs' JSON).
 local function text(frm, payload, ci, rssi, snr, dm, pki)
     if not utf8_ok(payload) then
         return
     end
+    payload = clip(payload:gsub("[\0-\9\11-\31\127]", ""), TEXT_MAX)
+    local id = node_name(frm)
     if dm then
-        log({ from = node_name(frm), dm = node_name(frm), text = payload, pki = pki,
-              rssi = rssi, snr = snr })
+        log({ from = id, dm = id, text = payload, pki = pki, rssi = rssi, snr = snr })
+        notify(id, id, payload, "")
     else
-        log({ from = node_name(frm), ch = ci, text = payload, rssi = rssi, snr = snr })
+        log({ from = id, ch = ci, text = payload, rssi = rssi, snr = snr })
+        local c = S.chans[ci + 1]
+        notify("ch" .. ci, id, payload, " on " .. (c and c.name or "a channel"))
     end
 end
 
@@ -955,14 +1002,13 @@ end
 -- This node's own message at log index `i` whose text is `text`, taken out
 -- of the log; nil where there is none.
 local function unlog(i, text)
-    local l = prefs.get("log") or {}
+    local l = S.log
     local r = l[math.tointeger(i) or 0]
     if r == nil or r.from ~= "" or r.text ~= text then
         return nil
     end
     table.remove(l, i)
-    prefs.set("log", l)
-    moybyte.send(ME, "heard")
+    S.log_now = true
     return r
 end
 
@@ -996,15 +1042,20 @@ local function act(_, verb, a, b)
             end
         end
     elseif verb == "retire" then
-        local l = prefs.get("log") or {}
-        for _, r in ipairs(l) do
+        for _, r in ipairs(S.log) do
             if r.dm == nil and r.old == nil then
                 local c = S.chans[(r.ch or 0) + 1]
                 r.old = c and c.name or "?"
             end
         end
-        prefs.set("log", l)
-        moybyte.send(ME, "heard")
+        S.log_now = true
+    elseif verb == "drop_old" then
+        for i = #S.log, 1, -1 do
+            if S.log[i].old == a then
+                table.remove(S.log, i)
+            end
+        end
+        S.log_now = true
     end
 end
 
@@ -1044,8 +1095,8 @@ local function tick()
             transmit(p.packet, p.sent)
         end
     end
-    if S.dirty and S.tick - S.saved >= SAVE_TICKS then
-        save_nodes()
+    if S.dirty and not S.nodes_now and S.tick - S.saved >= SAVE_TICKS then
+        write_nodes()
     end
     if S.tick - S.announced >= ANNOUNCE_TICKS then
         announce(BROADCAST, false, 0)
@@ -1061,24 +1112,25 @@ function moy_start()
     local paired = moybyte.key_public ~= nil and moybyte.key_public(KEY) ~= nil
     S.public = public_key()
     S.node = draw_node(paired)
-    local nodes = prefs.get("nodes")
+    local nodes, l = prefs.get("nodes"), prefs.get("log")
     S.nodes = type(nodes) == "table" and nodes or {}
-    moybyte.on("lora", radio)
+    S.log = type(l) == "table" and l or {}
+    moybyte.on("lora", saved(radio))
     retune()
-    moybyte.on("send", send)
-    moybyte.on("act", act)
-    moybyte.on("retune", function()
+    moybyte.on("send", saved(send))
+    moybyte.on("act", saved(act))
+    moybyte.on("retune", saved(function()
         if retune() then
             announce(BROADCAST, true, 0)
         end
-    end)
-    moybyte.every(TICK_MS, tick)
+    end))
+    moybyte.every(TICK_MS, saved(tick))
     announce(BROADCAST, true, 0)
     moybyte.send(ME, "heard")
 end
 
 function moy_stop()
-    if S.dirty then
+    if S.dirty or S.nodes_now then
         prefs.set("nodes", S.nodes)
     end
     if S.h then

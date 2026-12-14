@@ -5,7 +5,7 @@
 #   WindowOverlays.pause_changed       the pause menu came or went: its debts
 #   WindowOverlays._pop_wash_changed   the riding scrim's debts
 #   WindowOverlays._pop_restore        put back what a closed popover covered
-#   WindowOverlays._pop_paint          the open popover over the retained frame
+#   WindowOverlays._pop_marks_paint    a ride frame's owed marks, drawn before the popover paints over them
 #   WindowOverlays._pop_wash_paint     the riding scrim over its snapshot
 #   WindowOverlays._pause_paint        the riding pause menu's scrim and card
 #   WindowOverlays._scrim_game         wash the game's fresh frame under the scrim
@@ -24,6 +24,7 @@ are the WM's, made in `WindowedWM.__init__`.
 """
 
 from wm_parts import _overlap, _inside, _bands, _grow
+import moy_mem as _mem
 import ui_draw as _ui_draw
 
 
@@ -104,15 +105,19 @@ class WindowOverlays:
             if s[2] > 0:
                 return True
         return (self._pop_wash[2] > 0 or self._pause_owed > 0 or self._mark_owed > 0
-                or self._icon_owed > 0)
+                or self._desk_mark_owed > 0 or self._icon_owed > 0)
 
     def _pop_marks(self, n):
         """The popover took the keys from the focused window or gave them
         back, and the window draws its focus mark accordingly (one a
         screen): owe its stamp, as it now draws, to every buffer. The
         system menu's wash keeps its own (`_wash_focus`); a window under
-        another repaints whole."""
+        another repaints whole. With no window focused the desk's column
+        holds the mark: its column, as it now shows, is owed the same way."""
         win = self.windows.get(self.focus_key) if self.focus_key is not None else None
+        if win is None and self._backdrop_layer.mark_moved():
+            self._desk_mark_owed = n
+            return
         if (win is None or win.minimized or win.kind == "desktop" or win.buf is None
                 or win._marked == self._marks_for(win)):
             return
@@ -144,7 +149,11 @@ class WindowOverlays:
         """A ride frame's owed stamp of the focused window (`_pop_marks`):
         its buffer drawn as it shows now first -- kept as it was and drawn
         without its mark, or put back -- then stamped, before the popover
-        paints over it."""
+        paints over it. The desk's column, owed the same way, is drawn as
+        it shows now."""
+        if self._desk_mark_owed > 0:
+            self._desk_mark_owed -= 1
+            self._backdrop_layer.mark_again()
         if self._mark_owed <= 0:
             return
         win = self.windows.get(self.focus_key) if self.focus_key is not None else None
@@ -244,13 +253,9 @@ class WindowOverlays:
 
     def _room(self, s, rect):
         """Slot `s`'s snapshot layer minted at `rect`'s size before a ride
-        counts on it: False where the glass has no room, and the change
-        repaints whole instead. Asked once a change, never a frame."""
-        try:
-            self._grown(s, 0, rect[2], rect[3])
-        except MemoryError:
-            return False
-        return True
+        counts on it: False where the ledger has no headroom for it, and the
+        change repaints whole instead. Asked once a change, never a frame."""
+        return self._grown(s, 0, rect[2], rect[3]) is not None
 
     def popover_takes_keys(self):
         """The open popover owns the keyboard and paints its own change, so
@@ -280,6 +285,7 @@ class WindowOverlays:
         w[4] = False
         self._pause_owed = 0
         self._mark_owed = 0
+        self._desk_mark_owed = 0
         self._mark_kept = False
         self._icon_owed = 0
         self._wash_focus_drop()
@@ -309,6 +315,8 @@ class WindowOverlays:
             # buffer's owed stamp, and its kept buffer, are spent.
             if self._mark_owed > 0:
                 self._mark_owed -= 1
+            if self._desk_mark_owed > 0:
+                self._desk_mark_owed -= 1     # the desk draws its column as it shows
             if self._icon_owed > 0:
                 self._icon_owed -= 1          # the bar drawn whole, as it stands
             if self._mark_kept:
@@ -373,15 +381,22 @@ class WindowOverlays:
                 s[3] = False
 
     def _grown(self, s, i, w, h):
-        """Layer `s[i]` of the root's, at least `w` by `h`: a new one at the
-        larger of both sizes where it is smaller, the old one released."""
+        """Snapshot layer `s[i]` of the root's, a ledger cache
+        (moy_mem.SNAPSHOT, held while its overlay rides: `hold_caches`), at
+        least `w` by `h`: a new one at the larger of both sizes where it is
+        smaller or was dropped, the old one released. None where the ledger
+        has no headroom for it."""
         lay = s[i]
-        if lay is not None and lay.w >= w and lay.h >= h:
+        if lay is not None and lay.live and lay.w >= w and lay.h >= h:
             return lay
-        ow, oh = (lay.w, lay.h) if lay is not None else (0, 0)
+        ow, oh = (lay.w, lay.h) if lay is not None and lay.live else (0, 0)
         s[i] = None
         self._release_layer(lay)
-        lay = s[i] = self.root_canvas.new_layer(max(w, ow), max(h, oh))
+        lay = self.root_canvas.new_cache(max(w, ow), max(h, oh), _mem.SNAPSHOT)
+        if not lay.live:
+            return None
+        s[i] = lay
+        self.hold_caches()
         return lay
 
     def _snap(self, s):
@@ -391,9 +406,8 @@ class WindowOverlays:
         room: nothing rides, and the frame after repaints whole
         (`_ride_refused`)."""
         x, y, w, h = s[1]
-        try:
-            lay = self._grown(s, 0, w, h)
-        except MemoryError:
+        lay = self._grown(s, 0, w, h)
+        if lay is None:
             self._ride_refused()
             return False
         lay.blit_strip(self.root_canvas, -x, -y)
@@ -493,14 +507,12 @@ class WindowOverlays:
             s[2] = self._pop_n() + 1
             self._pop_seq += 1
         elif self._pop_over_game and not self._pop_face_ok:
-            face = self._pop_face
-            if face is None or face.w < r[2] or face.h < r[3]:
-                ow, oh = (face.w, face.h) if face is not None else (0, 0)
-                self._release_layer(face)
-                face = self._pop_face = self.root_canvas.new_layer(
-                    max(r[2], ow), max(r[3], oh))
-            face.blit_strip(self.root_canvas, -r[0], -r[1])
-            self._pop_face_ok = True
+            box = [self._pop_face]
+            face = self._grown(box, 0, r[2], r[3])
+            self._pop_face = face
+            if face is not None:
+                face.blit_strip(self.root_canvas, -r[0], -r[1])
+                self._pop_face_ok = True
         if ride:
             self._pop_note(r)
         if s[2] > 0:
@@ -641,10 +653,9 @@ class WindowOverlays:
             ww[0] = None                  # it shows under the menu as it is
             return
         buf = win.buf
-        try:
-            lay = self._grown(ww, 1, buf.w, buf.h)
-        except MemoryError:
-            ww[0] = None                  # no room: it shows as it is
+        lay = self._grown(ww, 1, buf.w, buf.h)
+        if lay is None:
+            ww[0] = None                  # no headroom: it shows as it is
             return
         lay.blit_strip(buf, 0, 0)
         ww[0] = win
@@ -677,15 +688,15 @@ class WindowOverlays:
 
     def prealloc(self):
         """The riding scrim's snapshot layer at the layout's content rect,
-        minted on an idle frame (the device new_layer pre-collects), so a
-        menu's first open over the desk copies into it instead. Its size
-        allocates nothing once minted; release_cache gives it back. No
-        room is asked about once: a refused mint waits for the WM to give a
-        layer back (`_release_layer`), because each ask that the glass
-        cannot serve collects the whole heap first."""
+        minted on an idle frame, so a menu's first open over the desk copies
+        into it instead. Its size allocates nothing once minted, until the
+        ledger drops it. A refused mint is not asked again until the WM
+        gives a layer back (`_release_layer`): each refusal is counted."""
         if self._prealloc_refused or not self._pop_rides() or self._pop_live():
             return
         try:
-            self._grown(self._pop_wash, 0, self.ws.layout.cw, self.ws.layout.ch)
-        except Exception:  # noqa: BLE001 -- no room: the open mints it, or repaints
+            lay = self._grown(self._pop_wash, 0, self.ws.layout.cw, self.ws.layout.ch)
+        except Exception:  # noqa: BLE001 -- a root with no pixels to snapshot
+            lay = None
+        if lay is None:
             self._prealloc_refused = True

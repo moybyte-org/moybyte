@@ -96,14 +96,13 @@ def _on_card(tmp_path):
 
 def _count_writes(monkeypatch):
     writes = []
-    real = moy_carts.save_system
+    real = moy_carts.save_system_file
 
-    def counted(settings, root=moy_carts.CARTS_DIR):
-        writes.append(json.loads(settings if isinstance(settings, str)
-                                 else json.dumps(settings)))
-        return real(settings, root)
+    def counted(text, root=moy_carts.CARTS_DIR):
+        writes.append(moy_carts.parse_settings(str(text, "utf-8")))
+        return real(text, root)
 
-    monkeypatch.setattr(moy_carts, "save_system", counted)
+    monkeypatch.setattr(moy_carts, "save_system_file", counted)
     return writes
 
 
@@ -271,8 +270,7 @@ def test_a_healthy_wallpaper_boots_for_free_once_proven(tmp_path, monkeypatch):
     assert len(writes) == 2
 
     # So is a new firmware build.
-    wp_mod = sys.modules[type(ws.wallpaper).__module__]
-    monkeypatch.setattr(wp_mod, "_build_id", lambda: "another build")
+    monkeypatch.setattr(sys.modules["crash_guard"], "build_id", lambda: "another build")
     del writes[:]
     ws = build_ws(tmp_path)
     assert len(writes) == 1

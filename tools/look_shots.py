@@ -1546,13 +1546,18 @@ def _console_home(g, ws):
         ws.system.set("plays", {sel["path"]: [12, y * 10000 + m * 100 + d]})
 
 
+def _open_calc(g, ws):
+    """Calc, a cart, run as the home's Apps tab and the desk's icon run it."""
+    ws.open(next(c for c in ws.carts.all if c.get("title") == "Calc"))
+    _settle(g, ws, 3)
+
+
 def _key_calc(g, ws):
-    calc = _app(ws, "calc")
-    mod, eng = sys.modules[calc.BUILD[0].__module__], calc.engine
+    ns, eng = ws.run.player.ns, ws.run.player.tree.engine
     for expr in CALC_TAPE:
         for k in "C" + expr:
-            eng.run(mod.press, k, action="press")
-    mod.ui.commit(eng)
+            eng.run(ns["press"], k, action="press")
+    ns["ui"].commit(eng)
 
 
 def _desk(g, ws, calc_x=648):
@@ -1564,9 +1569,8 @@ def _desk(g, ws, calc_x=648):
     files = _app(ws, "files")
     files.open_place("projects", keep="Harpoon Pop")
     _settle(g, ws, 2)
-    ws.spine.open_app(ws.app("calc"))
-    _settle(g, ws, 2)
-    _place(ws, "calc", calc_x, 96, 344, 488)
+    _open_calc(g, ws)
+    _place(ws, "desktop", calc_x, 96, 344, 488)
     _key_calc(g, ws)
 
 
@@ -1810,8 +1814,7 @@ def _playtest_restored(g, ws):
 
 
 def _calc(g, ws):
-    ws.spine.open_app(ws.app("calc"))
-    _settle(g, ws, 2)
+    _open_calc(g, ws)
     _key_calc(g, ws)
 
 
@@ -3363,8 +3366,11 @@ def _rim_pairs(ws, probe, img):
 def _calc_pairs(ws, img):
     """The desk Calc's backspace key draws its sign as tall as a digit's
     cap less a pixel (design review R3-09)."""
-    win = getattr(ws.wm, "windows", {}).get("calc")
-    host = getattr(getattr(ws.app("calc"), "engine", None), "_ui", None)
+    tree = ws.run.player.tree
+    if tree is None or tree.decl.app.title() != "Calc":
+        return []
+    win = getattr(ws.wm, "windows", {}).get("desktop")
+    host = getattr(getattr(tree, "engine", None), "_ui", None)
     if win is None or getattr(win, "minimized", False) or host is None:
         return []
     cx, cy, _w, _h = win.content_rect()

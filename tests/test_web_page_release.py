@@ -110,13 +110,15 @@ def _addon(folder, board, index_url, digest):
 
 def test_the_board_chips_are_the_aot_keys_and_the_native_tools_boards():
     """web_pack's chips are moy_wasm_key.h's, and they are the chips of the
-    boards that take moy_elf (board.toml): a chip tools/elf_cart.py builds
-    for only to measure (the C3, whose board denies the loader) carries no
-    module in a pack."""
+    boards that take moy_elf whole (board.toml), the relocating loader a
+    cart's module runs under: the C3 takes only its in-place part
+    (`part = "xip"`, no wasm tier either), so tools/elf_cart.py builds for it
+    only to measure and a pack carries no module of its chip."""
     from tools import board_config, elf_cart, wasm_module
     assert web_pack.BOARD_CHIPS == tuple(wasm_module.targets())
     taking = {board_config.load(d)["board"]["chip"] for d in web_pack.boards().values()
-              if "moy_elf" in board_config.native_modules(d)}
+              if "moy_elf" in board_config.native_modules(d)
+              and "moy_elf" not in board_config.native_parts(d)}
     assert set(web_pack.BOARD_CHIPS) == taking
     assert taking <= set(elf_cart.CHIPS) - {"host"}
     assert "host" not in web_pack.BOARD_CHIPS
@@ -414,7 +416,11 @@ def test_an_earlier_signed_index_keeps_its_entries(tmp_path):
     official = [c for c in doc["carts"] if c not in addons]
     assert len({c["id"] for c in official}) == len(official) and official, \
         "the official entries are this build's alone"
-    assert {c["moybyte"]["api"] for c in official} == {web_pack.API_LEVEL}
+    from tools import api_level
+    for c in official:
+        src = str(ROOT / "system_carts" / c["folder"])
+        with open(os.path.join(src, "manifest.json"), encoding="utf-8") as f:
+            assert c["moybyte"]["api"] == api_level.cart_level(src, json.load(f)) <= web_pack.API_LEVEL
     assert not any("fits" in c["moybyte"] for c in official), \
         "an official entry names its API level, not a page"
 
@@ -583,8 +589,11 @@ def test_a_run_with_no_modules_publishes_the_wasm_cart_alone(tmp_path, _no_aot):
     assert not [n for n in files if n.endswith(".elf")]
 
 
-def test_a_board_build_makes_its_chip_s_modules_unsigned(tmp_path):
+def test_a_board_build_makes_its_chip_s_modules_unsigned(tmp_path, monkeypatch):
     from tools import elf_cart, wasm_module
+    # main() arms the module's Lua key (`sign_lua`): undone here, so a later
+    # pack in this process does not sign what it never asked to.
+    monkeypatch.setattr(web_pack, "LUA_KEY", web_pack.LUA_KEY)
     assert web_pack.main(["modules", str(ROOT / "firmware" / "esp32c3_zero"),
                           str(tmp_path / "c3")]) == 0
     assert not (tmp_path / "c3").exists()   # no native tier on the C3

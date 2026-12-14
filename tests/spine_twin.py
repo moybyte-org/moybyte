@@ -422,6 +422,7 @@ class Settings:
         self._save = save
         self._dirty = 0
         self._gen = 0
+        self._stamp = {}
 
     def load(self, text):
         """Replace every row with the object `text` holds; ValueError when it
@@ -446,6 +447,7 @@ class Settings:
         self._text = rows
         self._dirty = 0
         self._gen = (self._gen + 1) & 0x3fffffff
+        self._stamp = dict.fromkeys(keys, self._gen)
 
     def get(self, key, default=None):
         """The value of `key`'s row, decoded afresh, or `default` when the key
@@ -463,13 +465,17 @@ class Settings:
         self.set_text(key, json.dumps(value), persist)
 
     def set_text(self, key, text, persist=True):
-        """`set` for a value that is already JSON text, kept as written."""
+        """`set` for a value that is already JSON text, kept as written: a
+        str, or its UTF-8 bytes (a bytearray a caller edits in place)."""
+        if isinstance(text, (bytes, bytearray)):
+            text = bytes(text).decode()
         _value(text)
         if _key(key) not in self._text:
             self._keys.append(key)
         self._text[key] = text
         self._dirty += 1
         self._gen = (self._gen + 1) & 0x3fffffff
+        self._stamp[key] = self._gen
         if persist:
             self.flush()
 
@@ -479,6 +485,7 @@ class Settings:
         if _key(key) not in self._text:
             return False
         del self._text[key]
+        del self._stamp[key]
         self._keys.remove(key)
         self._dirty += 1
         self._gen = (self._gen + 1) & 0x3fffffff
@@ -495,13 +502,19 @@ class Settings:
         load one, written or not -- wrapping at 30 bits."""
         return self._gen
 
+    def stamp(self, key):
+        """The gen `key`'s row was last written at (a set, or the load that
+        read it), 0 for no row: a reader keyed on one row compares this, and
+        another row's write leaves it."""
+        return self._stamp.get(_key(key), 0)
+
     def flush(self):
         """Write the rows when the store is dirty: True when it is clean
-        afterwards. `save` is called with `dump()`; a False answer is a write
-        that failed."""
+        afterwards. `save` is called with `dump()` as a read-only memoryview;
+        a False answer is a write that failed."""
         if not self._dirty:
             return True
-        if self._save is None or self._save(self.dump()) is False:
+        if self._save is None or self._save(memoryview(self.dump().encode())) is False:
             return False
         self._dirty = 0
         return True
@@ -512,3 +525,61 @@ class Settings:
     def dump(self):
         return "{" + ", ".join(json.dumps(k) + ": " + self._text[k]
                                for k in self._keys) + "}"
+
+
+class Prefs:
+    """The apps' prefs (moy_settings.h's THE APPS' PREFS): a Settings a
+    namespace, made at its first ask, each one's write landing through
+    `save(ns)`."""
+
+    def __init__(self, save=None):
+        self._save = save
+        self._ns = {}
+        self._base = {}
+
+    def rows(self, ns, make=True):
+        if not isinstance(ns, str) or not 0 < len(ns.encode()) <= 63:
+            raise ValueError("a prefs namespace is 1 to 63 bytes")
+        s = self._ns.get(ns)
+        if s is None and make:
+            s = self._ns[ns] = Settings(
+                lambda _text: False if self._save is None else self._save(ns))
+        return s
+
+    def names(self):
+        return [ns for ns, s in self._ns.items() if s.keys()]
+
+    @staticmethod
+    def _file_rows(text):
+        rows = {}
+        for line in text.splitlines():
+            k, eq, v = line.partition("=")
+            k, v = k.strip(), v.strip()
+            if eq and k and not k.startswith("#"):
+                rows[k] = v
+        return rows
+
+    def agree(self, ns, text):
+        self.rows(ns)
+        self._base[ns] = self._file_rows(text)
+        return True
+
+    def merge(self, ns, text):
+        s = self.rows(ns)
+        got = self._file_rows(text)
+        base = self._base.get(ns)
+        for k, v in got.items():
+            if base is None or base.get(k) != v:
+                s.set_text(k, v, False)
+        for k in s.keys() if base is not None else ():
+            if k in base and k not in got:
+                s.delete(k, False)
+        self._base[ns] = got
+        s._dirty += 1
+        return True
+
+    def flush(self):
+        clean = True
+        for s in self._ns.values():
+            clean = s.flush() and clean
+        return clean

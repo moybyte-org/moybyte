@@ -720,9 +720,10 @@ def bench_shadows(b, out_path):
             _set_moy(b, variant)
         if windowed:
             home(b)
-            for app in ("files", "calc"):
-                pyval(b, "ws.spine.open_app(ws.app('%s'))" % app)
-                b.drain(2.5)
+            pyval(b, "ws.spine.open_app(ws.app('files'))")
+            b.drain(2.5)
+            pyval(b, "ws.open(next(c for c in ws.carts.all if c['title'] == 'Calc'))")
+            b.drain(2.5)
             bench.start(); b.cmd("drag 60 6"); b.wait_line("drag done", 30)
             b.drain(1.0)
             bench.stop("window drag (calc over files), %s" % tag)
@@ -981,7 +982,7 @@ def bench_all(b, out_path):
     bench.stop("window drag (settings)")
 
     # -- desk apps ----------------------------------------------------------
-    for app in ("files", "artwork", "calc", "storybook",
+    for app in ("files", "artwork", "storybook",
                 "appearance"):
         ok = pyval(b, "ws.spine.open_app(ws.app('%s'))" % app)
         if not ok:
@@ -1030,9 +1031,13 @@ def bench_all(b, out_path):
     bench.start(); pyexec(b, "ws.defer(ws.home.open_desk)"); b.drain(4.0)
     bench.stop("X, three windows back")
     pyexec(b, "ws.home.open_library()"); b.drain(3.0)
-    pyexec(b, "ws.wm.release_cache()")
+    # every unheld cache dropped by one take under the ledger's chaos lever
+    pyexec(b, "import moy_mem\n"
+              "moy_mem.chaos(moy_mem.CHAOS_DROP)\n"
+              "moy_mem.free(moy_mem.buf(64))\n"
+              "moy_mem.chaos(moy_mem.CHAOS_OFF)")
     bench.start(); pyexec(b, "ws.defer(ws.home.open_desk)"); b.drain(4.0)
-    bench.stop("X, one stamp released")
+    bench.stop("X, the stamps dropped")
     # A live wallpaper behind the parked desk: the home's own backdrop is the
     # only one that may animate.
     live = pyval(b, "[ws.look.wp_id_for(c) for c in ws.look.wallpaper_carts()]") or []

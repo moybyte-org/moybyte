@@ -31,31 +31,46 @@ class Pad:
         self.drv = host_app.ConsoleDriver(ws)
         self.pads = sim.Pads()
         self.frames(2)
-        sim.pad_apply(self.drv, self.pads.events(True, set(), set()))
+        sim.pad_apply(self.drv, self.pads.events(True, set()))
         self.frames(2)
 
     def frames(self, n=1):
+        """`n` frames. The unlock's banner is kept down: it runs on the wall
+        clock and paints every frame while up, so a frame a change failed
+        to owe would be drawn anyway, or not, as the machine's load lets the
+        banner outlive the steps."""
         for _ in range(n):
+            self.ws.toast_until = 0
             self.drv.frame(1 / 30)
 
     def tap(self, *buttons, n=4):
         """Buttons pressed together for a frame, then let go."""
-        self.sim.pad_apply(self.drv, self.pads.events(True, set(buttons), set()))
+        self.sim.pad_apply(self.drv, self.pads.events(True, set(buttons)))
         self.frames(1)
-        self.sim.pad_apply(self.drv, self.pads.events(True, set(), set()))
+        self.sim.pad_apply(self.drv, self.pads.events(True, set()))
         self.frames(n)
+
+    def hold(self, button, done, most=400):
+        """`button` held down over frames until `done()` holds, then let
+        go; whether it came to."""
+        self.sim.pad_apply(self.drv, self.pads.events(True, {button}))
+        try:
+            for _ in range(most):
+                self.frames(1)
+                if done():
+                    return True
+            return False
+        finally:
+            self.sim.pad_apply(self.drv, self.pads.events(True, set()))
+            self.frames(1)
 
     def taps(self, button, k):
         for _ in range(k):
             self.tap(button)
 
     def shoulder(self, side, n=4):
-        """L (`side` "l") or R, as the page's pad sends them: their tab key."""
-        key = {ord("q") if side == "l" else ord("e")}
-        self.sim.pad_apply(self.drv, self.pads.events(True, set(), key))
-        self.frames(1)
-        self.sim.pad_apply(self.drv, self.pads.events(True, set(), set()))
-        self.frames(n)
+        """L (`side` "l") or R, the pad's `l` and `r` buttons."""
+        self.tap(side, n=n)
 
     def until(self, button, done, most=20):
         """`button` tapped until `done()` holds; whether it came to."""
@@ -215,7 +230,7 @@ def test_notes_by_pad_names_no_letter_and_x_opens_a_notes_menu(handheld):
     assert not eng.s.menu
 
 
-def test_music_by_pad_y_is_the_player(handheld):
+def test_music_by_pad_its_player_button(handheld):
     from runtime import music_app
     p = handheld
     ws = p.ws
@@ -226,12 +241,12 @@ def test_music_by_pad_y_is_the_player(handheld):
     p.tap("a", n=6)                     # a station plays
     try:
         hints = _hints(eng)
-        assert ("more", "Player") in tuple(zip(hints[0::2], hints[1::2])), hints
         assert not _keyboard_letters(hints), hints
-        p.tap("y", n=6)
-        assert eng.s.view == "now", "Y opens the player"
-        p.tap("y", n=6)
-        assert eng.s.view != "now"
+        assert p.until("down", lambda: eng.focused_id() == "player", most=60), eng.focused_id()
+        p.tap("a", n=6)
+        assert eng.s.view == "now", "the strip's Player button opens the player"
+        p.tap("b", n=6)
+        assert eng.s.view != "now", "B is back to the list"
         assert p.until("b", lambda: ws.wm.input_kind() != "jukebox", most=4)
     finally:
         # the stream is the process's (`music_app.STREAM`), as it is the
@@ -257,11 +272,13 @@ def test_paint_by_pad_its_tools_more_and_drawing(handheld):
     p.tap("b")
     assert app.pop is None
     assert eng.focused_id() == "view"
-    held = 0
-    while eng.focused_id() == "view" and held < 400:
-        p.tap("left", n=1)             # the cursor to the drawing's left edge, then past it
-        held += 1
-    assert eng.focused_id().startswith("t_"), "past the drawing's edge the tools take focus"
+    x = app.cur[0]
+    p.taps("left", 12)
+    assert app.cur[0] == x - 12, "each tap a step: taps are not a held arrow's run"
+    assert p.hold("left", lambda: app.cur[0] == 0), "left held runs the cursor to the drawing's edge"
+    assert eng.focused_id() == "view", "a held arrow stops at the edge"
+    p.tap("left")
+    assert eng.focused_id().startswith("t_"), "a fresh press past the drawing's edge: the tools take focus"
     p.until("down", lambda: eng.focused_id() == "t_fill")
     p.tap("a")
     assert app.tool == 3, "A picks the tool"
@@ -385,12 +402,11 @@ def test_a_menu_under_a_pad_names_no_keyboard_key(handheld):
     assert all("\t" not in h for h in hints), hints
 
 
-def test_the_gamepad3s_tab_chord_in_a_field_presses_ctrl_pgup_and_pgdn():
+def test_the_gamepad3s_tab_chord_is_the_shoulders():
     from runtime import moy_input as mi
-    sel, left, right = 0xFF & ~0x40, 0xFF & ~0x40 & ~0x04, 0xFF & ~0x40 & ~0x08
-    ev = mi.CTRL << mi.MODS_AT
-    got = {mi.pad3_typed(sel, left, text=True), mi.pad3_typed(sel, right, text=True)}
-    assert got == {mi.KEY_PGUP | ev, mi.KEY_PGDN | ev}
+    left, right = 0xFF & ~0x40 & ~0x04, 0xFF & ~0x40 & ~0x08
+    assert set(mi.pad3_held(left)) == {"select", "l"}
+    assert set(mi.pad3_held(right)) == {"select", "r"}
 
 
 def test_y_opens_paints_more_in_a_desk_window(desk):
@@ -419,7 +435,7 @@ end)
 '''
 
 
-def _roles_app(tmp_path, runtime):
+def _roles_app(tmp_path, runtime, src=LUA_ROLES):
     """A pad at the handheld with the app holding the menu and more roles
     (Lua, or the compiled fixture) open: the pad and the trace's reader."""
     import test_uitree_lua as L
@@ -429,7 +445,7 @@ def _roles_app(tmp_path, runtime):
     from runtime import host_app
     host_app.moy_carts.ensure_dirs(carts)
     if runtime == "lua":
-        L._cart(carts, "Pad Roles", LUA_ROLES)
+        L._cart(carts, "Pad Roles", src)
     else:
         cart = os.path.join(os.path.dirname(__file__), "fixtures", "uitree_padroles_wasm.moy")
         wasm_cart.build(cart, os.path.join(carts, "uitree_padroles_wasm.moy"))
@@ -468,3 +484,89 @@ def test_a_lua_and_a_compiled_apps_x_and_y_run_their_roles(tmp_path, runtime):
     p.tap("x")
     assert said() == ["menu b"], trace()
     assert len(ran("menu")) == 2 and len(ran("more")) == 1, trace()
+
+
+def _drawn_box(a, b, w):
+    """The box (x0, y0, x1, y1) of the pixels two rgb888 frames `w` wide
+    differ in, or None."""
+    xs, ys = [], []
+    for i in range(0, min(len(a), len(b)), 3):
+        if a[i:i + 3] != b[i:i + 3]:
+            xs.append((i // 3) % w)
+            ys.append((i // 3) // w)
+    return (min(xs), min(ys), max(xs), max(ys)) if xs else None
+
+
+LUA_CARDS = LUA_ROLES.replace(
+    'ui.rows("items", { cur = "cur" }, function() ui.link("open", { label = "{.name}" }) end)',
+    'ui.cards("items", { cur = "cur" }, function() ui.card("open", { label = "{.name}" }) end)')
+
+
+@pytest.mark.parametrize("runtime", ["lua", "wasm", "lua_cards"])
+def test_the_focused_rows_menu_button_is_select_as_twin(tmp_path, runtime):
+    """Where a pad reaches the menu only by a chord (the CoreS3's Select+A,
+    moy_ui_menu_twin), the row or card focus is on draws the menu button,
+    its twin on screen, and a tap on it runs the menu role on that row as X
+    does (docs/history/input_review_2026-12.md §5.1, change 9); the press
+    opens no row."""
+    import ui_draw
+    cards = runtime == "lua_cards"
+    p, trace = _roles_app(tmp_path, "lua" if cards else runtime, LUA_CARDS if cards else LUA_ROLES)
+
+    def said():
+        return [l.split("-> ")[1].split(" (")[0].strip("'") for l in trace() if l.startswith("state said")][-1:]
+
+    def frame():
+        p.tap("right" if cards else "down")
+        p.tap("left" if cards else "up")
+        return p.drv.rgb888()
+    try:
+        bare = frame()
+        ui_draw.menu_twin(True)
+        twin = frame()
+        w = p.ws.glass_canvas.w
+        half = w * 3 * (p.ws.glass_canvas.h // 2)      # the rows, above the first run's badge toast
+        box = _drawn_box(bare[:half], twin[:half], w)
+        assert box is not None and box[2] - box[0] < 40 and box[3] - box[1] < 40, box
+        p.drv.touch((box[0] + box[2]) // 2, (box[1] + box[3]) // 2)
+        p.frames(2)
+        p.drv.touch_up()
+        p.frames(3)
+        assert said() == ["menu a"], trace()
+        assert not [l for l in trace() if l.startswith("action open ")], trace()
+    finally:
+        ui_draw.menu_twin(False)
+
+
+def test_a_tap_on_files_menu_button_opens_the_rows_menu(handheld):
+    """The Python front's rows draw the same menu button (Files, under the
+    CoreS3's pad), and a tap on it opens the focused row's menu, not the
+    row."""
+    import ui_draw
+    p = handheld
+    ws = p.ws
+    ws.spine.open_app(ws.app("files"))
+    p.frames(4)
+    eng = ws.app("files").engine
+    p.tap("a")                          # Projects
+    assert eng.s.view == "files"
+    w, half = ws.glass_canvas.w, ws.glass_canvas.w * 3 * (ws.glass_canvas.h // 2)
+
+    def frame():
+        p.tap("down")
+        p.tap("up")
+        return p.drv.rgb888()[:half]
+    try:
+        bare = frame()
+        ui_draw.menu_twin(True)
+        box = _drawn_box(bare, frame(), w)
+        assert box is not None, "the focused row draws its menu button"
+        picked = eng.s.cur
+        p.drv.touch(box[2] - 8, (box[1] + box[3]) // 2)
+        p.frames(2)
+        p.drv.touch_up()
+        p.frames(3)
+        assert eng.s.menu and eng.s.menu_title, "the tap opens the row's menu"
+        assert eng.s.cur == picked and ws.wm.input_kind() == "files"
+    finally:
+        ui_draw.menu_twin(False)

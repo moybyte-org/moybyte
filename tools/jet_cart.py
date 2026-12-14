@@ -7,6 +7,7 @@
     python3 tools/jet_cart.py /tmp/carts --cart esp88     # one of them
     python3 tools/jet_cart.py /tmp/carts --chip esp32s3 --chip esp32p4
     python3 tools/jet_cart.py --toolchain                 # fetch wasi-sdk if absent
+    python3 tools/jet_cart.py /tmp/carts --cart teapot --chip esp32s3 --native esp32s3
 
 A cart's source is its folder under ports/jet/ (CARTS): its manifest, config,
 data, licences and `src/` (C++), all copied into the built cart as they are.
@@ -29,6 +30,18 @@ overflow traps rather than running into the data), the static data (the frame
 and the render buffers are fixed arrays in main.cpp), then the heap to the
 end. The build refuses a memory that leaves the heap less than the cart's
 `heap_min`.
+
+THE NATIVE MODULE (`--native CHIP`, the teapot's): the same C++ and the same
+Jet builds, compiled with the chip's SDK toolchain (tools/elf_cart.py) at the
+wasm build's -O2 into `main.<chip>.elf` beside main.wasm, which the
+manifest's `"moybyte": {"native": [chips]}` names: a compiled cart carrying
+both modules (sdk/README.md, "A compiled cart"). moybyte/cart.h is included
+ahead of each unit, so the cart's verbs are the SDK adapter's, then
+ports/jet/native.h, so its clock is a live one as in wasm; native.cpp takes
+runtime.cpp's place: the hooks, the clock, and the C++ runtime a module
+links none of. std::map's tree is the one libstdc++ member
+it takes (LIBSTDCXX). It is how the compiled tier's sandbox is measured
+against the cart's own C on one board (#81).
 
 THE TOOLCHAIN is wasi-sdk 24 -- $WASI_SDK_PATH, else
 experiments/wasm_aot/toolchain/wasi-sdk (gitignored), fetched there by sha256
@@ -98,11 +111,14 @@ class Cart:
     leave (tests/test_jet_cart.py measures each cart's peak against it)."""
 
     def __init__(self, name, folder, jet_units, builds, build_units, units,
-                 includes, stack, heap_min):
+                 includes, stack, heap_min, native_units=None):
         self.name, self.folder = name, os.path.join(PORT, folder)
         self.jet_units, self.builds = jet_units, builds
         self.build_units, self.units = build_units, units
         self.includes, self.stack, self.heap_min = includes, stack, heap_min
+        # the cart's units its native module compiles beside NATIVE_RUNTIME
+        # (None: it has none)
+        self.native_units = native_units
 
     @property
     def src(self):
@@ -113,7 +129,8 @@ CARTS = {
     # The heap holds the OBJ text, the loader's vertex map, the mesh and Jet's
     # per-frame queues: they peak at about 270 KB.
     "teapot": Cart("teapot", "teapot.moy", JET_UNITS, BUILDS, ("scene.cpp",),
-                   ("main.cpp", "runtime.cpp"), (), STACK, 384 * 1024),
+                   ("main.cpp", "runtime.cpp"), (), STACK, 384 * 1024,
+                   native_units=("main.cpp",)),
     # The film builds each cut's city, cars and cockpit on the heap when the
     # cut begins and frees it at the next, beside Jet's per-frame queues,
     # which keep the capacity of the busiest frame drawn so far: the
@@ -153,6 +170,19 @@ CXXFLAGS = ["--target=wasm32-wasi", "-std=c++17", "-O2", "-fno-exceptions",
             # does not use, and a brace style.
             "-Wno-unused-function", "-Wno-unused-variable",
             "-Wno-unused-private-field", "-Wno-missing-braces"]
+
+# The native module's C++ (THE NATIVE MODULE above): the wasm build's language
+# and code options, with moybyte/cart.h ahead of each unit. gnu++17, not
+# c++17: newlib's string.h declares strdup, which Jet's OBJ loader calls,
+# only outside strict ISO mode.
+NATIVE_CXXFLAGS = ["-std=gnu++17", "-O2", "-fno-exceptions", "-fno-rtti",
+                   "-fno-threadsafe-statics", "-Wno-attributes",
+                   "-include", "moybyte/cart.h", "-include", os.path.join(PORT, "native.h")]
+NATIVE_RUNTIME = os.path.join(PORT, "native.cpp")
+# libstdc++'s members a native module takes as they are: each defines what
+# the headers' templates call and needs nothing.
+LIBSTDCXX = ("tree.o",)
+
 
 class BuildError(RuntimeError):
     pass
@@ -355,6 +385,73 @@ def _compile(spec, sdk, memory, cached, verbose):
     os.replace(tmp_cached, cached)
 
 
+def libstdcxx(chip):
+    """LIBSTDCXX's members of `chip`'s libstdc++ as one archive, built once
+    per toolchain into the SDK's cache."""
+    from tools import elf_cart
+    cc, ar, _strip = elf_cart.toolchain(chip)
+    flags = elf_cart.CHIPS[chip]["flags"]
+    src = os.path.normpath(elf_cart._run([cc] + flags + ["-print-file-name=libstdc++.a"]).strip())
+    h = hashlib.sha256(repr((src, os.path.getsize(src), LIBSTDCXX)).encode()).hexdigest()[:16]
+    out_dir = os.path.join(elf_cart.CACHE, chip, "libstdcxx-" + h)
+    lib = os.path.join(out_dir, "libstdcxx.a")
+    if os.path.exists(lib):
+        return lib
+    tmp = out_dir + ".%d.tmp" % os.getpid()
+    os.makedirs(tmp, exist_ok=True)
+    subprocess.run([ar, "x", src] + list(LIBSTDCXX), cwd=tmp, check=True)
+    members = [os.path.join(tmp, m) for m in LIBSTDCXX]
+    needs = [line.split()[-1] for line in elf_cart._run(
+        [elf_cart._tool(chip, "nm"), "-u"] + members).splitlines() if line.strip()]
+    if needs:
+        raise BuildError("libstdc++'s %s need %s" % (", ".join(LIBSTDCXX), ", ".join(needs)))
+    _run([ar, "rcs", os.path.join(tmp, "libstdcxx.a")] + members)
+    if os.path.isdir(out_dir):
+        shutil.rmtree(tmp, ignore_errors=True)
+    else:
+        os.replace(tmp, out_dir)
+    return lib
+
+
+def build_native(spec, chip, out, verbose=False, signed=True):
+    """The cart's native module for `chip` (THE NATIVE MODULE), compiled,
+    linked, stripped and, unless `signed` is False, signed into `out`.
+    Returns `out`."""
+    from tools import elf_cart
+    if spec.native_units is None:
+        raise BuildError("%s has no native module" % spec.name)
+    cc = elf_cart.toolchain(chip)[0]
+    cxx = cc[:-3] + "g++"
+    base = (elf_cart.module_flags(chip) + NATIVE_CXXFLAGS
+            + ["-ffile-prefix-map=%s/=" % ROOT] + elf_cart.includes(chip) + ["-I", spec.src])
+    for d in spec.includes:
+        base += ["-I", d]
+    base += ["-I", JET_SRC]
+    units = [(b, p) for b, p in _units(spec)
+             if b is not None or os.path.basename(p) in spec.native_units]
+    units.append((None, NATIVE_RUNTIME))
+    os.makedirs(CACHE, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+
+        def one(i_unit):
+            i, (build, src) = i_unit
+            obj = os.path.join(tmp, "%03d_%s_%s.o" % (i, build or "cart",
+                                                     os.path.basename(src)))
+            warnings = _run([cxx] + base + spec.builds.get(build, [])
+                            + ["-c", src, "-o", obj])
+            if warnings and verbose:
+                sys.stderr.write(warnings)
+            return obj
+
+        with ThreadPoolExecutor(max_workers=os.cpu_count() or 2) as pool:
+            objs = list(pool.map(one, enumerate(units)))
+        try:
+            return elf_cart.build_module(objs + [libstdcxx(chip)], chip, out, cart=True,
+                                         signed=signed)
+        except elf_cart.ToolError as exc:
+            raise BuildError(str(exc))
+
+
 def imports(wasm):
     """[(module, name)] a wasm binary imports."""
     out = []
@@ -426,9 +523,10 @@ def heap_base(wasm):
 
 
 def build(out_dir, chips=(), sdk=None, config=None, verbose=False, cart=DEFAULT_CART,
-          memory=None):
+          memory=None, native=()):
     """The built cart folder `out_dir`/<cart>.moy: the source folder, its
-    main.wasm, and a signed module per chip in `chips`. `config` overrides
+    main.wasm, a signed module per chip in `chips` and a native module per
+    chip in `native` (THE NATIVE MODULE). `config` overrides
     config.json's keys (how a test builds a mode), `memory` the manifest's
     (how a test measures). Returns its path."""
     spec = cart_spec(cart)
@@ -441,6 +539,9 @@ def build(out_dir, chips=(), sdk=None, config=None, verbose=False, cart=DEFAULT_
     shutil.copytree(folder, cart)
     if memory:
         man["memory"] = memory // PAGE
+    if native:
+        man.setdefault("moybyte", {})["native"] = list(native)
+    if memory or native:
         with open(os.path.join(cart, "manifest.json"), "w", encoding="utf-8") as f:
             json.dump(man, f, indent=2)
             f.write("\n")
@@ -457,6 +558,11 @@ def build(out_dir, chips=(), sdk=None, config=None, verbose=False, cart=DEFAULT_
             f.write("\n")
     for chip in chips:
         wasm_module.build(wasm, chip, os.path.join(cart, wasm_cart.aot_name(main, chip)))
+    if native:
+        from tools import elf_cart
+        for chip in native:
+            build_native(spec, chip, os.path.join(cart, elf_cart.module_name(chip)),
+                         verbose=verbose)
     return cart
 
 
@@ -472,6 +578,9 @@ def main(argv):
     ap.add_argument("--chip", action="append", default=[],
                     help="also compile and sign the module for this chip (esp32s3, "
                     "esp32p4); repeatable")
+    ap.add_argument("--native", action="append", default=[],
+                    help="also compile and sign the cart's native module for this chip "
+                    "(main.<chip>.elf); repeatable")
     ap.add_argument("-v", "--verbose", action="store_true",
                     help="show the compiler's warnings")
     args = ap.parse_args(argv)
@@ -486,7 +595,8 @@ def main(argv):
         ap.error("the output folder is required")
     for name in args.cart or sorted(CARTS):
         try:
-            cart = build(args.out, args.chip, verbose=args.verbose, cart=name)
+            cart = build(args.out, args.chip, verbose=args.verbose, cart=name,
+                         native=args.native)
         except (BuildError, wasm_module.ToolError) as exc:
             print("jet_cart: %s" % exc, file=sys.stderr)
             return 2

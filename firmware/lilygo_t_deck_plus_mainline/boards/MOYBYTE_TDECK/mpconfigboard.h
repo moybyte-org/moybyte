@@ -70,14 +70,11 @@
 #define MICROPY_FATFS_ENABLE_LFN            (2)
 #define MICROPY_FATFS_SYNC_T                uintptr_t
 
-// Audio is a MAX98357 mono I2S amp (BCK 7 / WS 5 / DOUT 6), driven by the
-// `moy_audio` usermod's core-1 feeder task. `machine.I2S` is on because
-// device_audio.py falls back to it when that task cannot be created -- the
-// usermod owns the peripheral otherwise, and two owners would clash.
-//
-// (An earlier revision of this line said ES8311. That is the P4's codec, not
-// this board's; the mistake was harmless because the pins live in
-// device_audio.py, but it is the kind of thing that gets copied.)
+// Audio is a MAX98357 mono I2S amp (BCK 7 / WS 5 / DOUT 6), fed by the
+// kernel's audio task (native/moy_audio/moy_aud_out.c) on core 0, off the
+// VM's: a cart's synth rendered on core 1 came out of every frame of the cart
+// that made it (A/B'd 2026-12-13 on the p8 bench).
+#define MOY_AUDIO_CORE                      (0)
 #define MICROPY_PY_MACHINE_I2S              (1)
 
 // The Python heap may grow on demand (split heap), but never into this much
@@ -85,8 +82,15 @@
 // The biggest corpus cart's VM peaks near 1.8MB live and the pool that serves
 // it holds up to half that again at its parse-time peak; a card with two
 // dozen carts grows the launcher's heap 1.5MB at boot. 3MB keeps the biggest
-// cart loadable behind that. See tools/esp32_build_lib.sh.
-#define MOYBYTE_GC_SPLIT_RESERVE            (3072 * 1024)
+// cart loadable behind that. See tools/patch_gc_ledger.py.
+#define MOYBYTE_GC_SPLIT_KEEP               (3072 * 1024)
+// While a compiled or native cart's run reserves its need, the reserve is
+// this plus what the run has still to take: the run takes its share as it
+// loads, and the console's own Python (the pause card, a notice) still grows
+// beside it. What a run makes after its load (the music's blocks) fits in
+// what stays. The PSRAM ledger holds the heap to the one or the other
+// (native/moy_kernel/moy_mem.h, THE HEAP and THE RUNS).
+#define MOYBYTE_GC_SPLIT_LENT               (1024 * 1024)
 
 // One growth of the Python heap adds at most this much (tools/patch_gc_grow_step.py):
 // the stock step is the whole heap, so a 20-32 KB request a collect could not
@@ -96,6 +100,10 @@
 // in: measured on the T-Deck 2026-11-04, Brick Siege collected once in 120 s
 // on the stock 1 MB step and on this one, three times on a 256 KB step.
 #define MOYBYTE_GC_GROW_MAX                 (512 * 1024)
+// An area grown while a run reserves (a compiled or native cart's) whose free
+// tail reaches an eighth of the growth step gives that tail back at a sweep
+// (tools/patch_gc_shrink_tail.py, THE LENT AREAS, #112).
+#define MOYBYTE_GC_SHRINK_MIN               (MOYBYTE_GC_GROW_MAX / 8)
 
 // Paint SAVES pictures, and since 2026-09-07 a `.moyimg` is a deflate stream --
 // ONE format, the compressed one (runtime/carts/moy_image.py). The esp32 port sits at
@@ -105,6 +113,31 @@
 // tests/test_moy_image.py pins all five boards, because a board that is missed
 // fails at the moment a kid presses save and nowhere earlier.
 #define MICROPY_PY_DEFLATE_COMPRESS         (1)
+
+// MicroPython's ROM filesystem (extmod/vfs_rom.c), for the code area
+// (native/moy_store/moy_code.h): a compiled cart's bytecode, strings and
+// names are read in place from the mapped flash, as frozen code's are, when
+// its .mpy lies there. It needs no "romfs" partition: each extent is its own.
+#define MICROPY_VFS_ROM                     (1)
+
+// The console saves a source cart's compiled code (#81, MOY_CODE_SAVE; on
+// every console board, owner 2026-12-09):
+// a cart run from its source is compiled by the board, saved as the compiled
+// copy beside its main (moy_code.compile, code_area.save_copy) and run from
+// the code area from then on. Saving needs the size and children of every
+// function the compiler makes (MICROPY_PERSISTENT_CODE_SAVE), kept on code
+// compiled in RAM alone (tools/patch_code_save.py), and it makes the native
+// emitter's code position-independent: qstrs through the module's table.
+#ifndef MOY_CODE_SAVE
+#define MOY_CODE_SAVE                       (1)
+#endif
+#if MOY_CODE_SAVE
+#define MICROPY_PERSISTENT_CODE_SAVE        (1)
+// The copy's machine code runs where it lies in the code area: the loader
+// offers each native function's mapped bytes to moy_code_exec (moy_code.h,
+// tools/patch_native_in_place.py), which answers the I-bus alias.
+#define MP_PLAT_EXEC_ROM                    moy_code_exec
+#endif
 
 // The map-lookup cache, 128 -> 512 slots (384 bytes of .bss). One shared
 // uint8_t table hints where a key was last found in ANY map, and this console
@@ -162,16 +195,6 @@
 // without it keeps the VM for every run.
 #define MOY_VM_STOP                         (1)
 
-// The kernel's I2C bus (native/moy_kernel/moy_bus.h): I2C0 (its pins are
-// board.toml's `i2c0` row, MOY_HW_I2C0_SDA/_SCL), the keyboard (0x55)
-// and the GT911 touch.
-#define MOY_BUS_I2C_PORT                    (0)
-#define MOY_BUS_I2C_HZ                      (400000)
-// The C3 keyboard clock-stretches for tens of milliseconds (#69): a stretch
-// past this many microseconds fails the read, which the keyboard's driver holds
-// over as one stale frame.
-#define MOY_BUS_I2C_STRETCH_US              (5000)
-
 // Input's BLE HID keyboard (native/moy_input/moy_ble_task.c): the kernel's
 // central over NimBLE, its bonds in NVS. There is no `bluetooth` module.
 #define MOY_INPUT_BLE                       (1)
@@ -179,23 +202,11 @@
 
 // Input's drivers (native/moy_input/moy_input_task.c): the C3 keyboard, the
 // trackball's four pulse pins and its click (board.toml's `trackball` row),
-// and the GT911 (y then x, its INT line, the `i2c0` row's touch_int, gating
-// the reads, #74), all passed on the input task (#69), whose
-// stack is the measured high water plus a margin.
+// and the GT911 (board.toml's [profile.touch]), all passed on the input task
+// (#69), whose stack is the measured high water plus a margin.
 #define MOY_INPUT_KBD_TDECK                 (1)
 #define MOY_INPUT_TASK                      (1)
 #define MOY_INPUT_TASK_STACK                (2560)
-#define MOY_INPUT_TOUCH_KIND                (1)     // MOY_TOUCH_GT911
-#define MOY_INPUT_TOUCH_YX                  (1)
-#define MOY_INPUT_TOUCH_SWAP                (0)
-#define MOY_INPUT_TOUCH_FLIP_X              (0)
-#define MOY_INPUT_TOUCH_FLIP_Y              (1)     // the GT911's Y runs opposite the screen
-#define MOY_INPUT_TOUCH_RAW_W               (320)
-#define MOY_INPUT_TOUCH_RAW_H               (240)
-
-// The speaker (native/moy_audio/moy_aud_out.c): the MAX98357 amp on its own
-// I2S pins (board.toml's `speaker` row), behind the board power gate (GPIO 10,
-// driven at boot).
 
 // The glass's layer pool (native/moy_glass/moy_buf.h): the most bytes of
 // released layer buffers it keeps for the next run, inside the kernel's 1 MiB

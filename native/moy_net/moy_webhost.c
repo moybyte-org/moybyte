@@ -1065,12 +1065,13 @@ static void binary_value(out_t *o, const char *path, const char *rel,
 int moy_pmem_settle(const char *path);
 #pragma weak moy_pmem_settle
 
-// runtime/carts/moy_sync.py's is_binary: a cart's cover and its saves by name, a
-// theme package's fonts and sheets and a cart's recorded sounds by suffix.
+// runtime/carts/moy_sync.py's is_binary: a cart's cover by name, a theme
+// package's fonts and sheets and a cart's recorded sounds, data and saves and
+// image pack by suffix.
 static int is_binary(const char *name) {
-    static const char *const suffixes[] = {".fnt", ".moygfx", ".pcm"};
+    static const char *const suffixes[] = {".fnt", ".moygfx", ".pcm", ".bin", ".moypak"};
     size_t n = strlen(name);
-    if (strcmp(name, "cover.png") == 0 || strcmp(name, "pmem.bin") == 0) {
+    if (strcmp(name, "cover.png") == 0) {
         return 1;
     }
     for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
@@ -1081,6 +1082,11 @@ static int is_binary(const char *name) {
     }
     return 0;
 }
+
+// An app's prefs file served to the page: the base the page's next one is
+// merged against (moy_net.h declares it; weak: a build with no console's
+// prefs links none).
+#pragma weak moy_prefs_served
 
 // The walk's one path and rel, grown and cut in place.
 typedef struct {
@@ -1119,6 +1125,10 @@ static void walk(out_t *o, walk_t *w, size_t pn, size_t rn, int depth,
                 moy_pmem_settle(w->path);   // the file holds the newest save
             }
             binary_value(o, w->path, w->rel, first);
+            if (w->bytes && depth == 0 && moy_prefs_served != NULL
+                && strcmp(name, "%prefs") == 0) {
+                moy_prefs_served(w->rel, rn, w->path);
+            }
         } else {
             text_value(o, w->path, w->rel, first);
         }

@@ -25,11 +25,15 @@ typedef struct {
     uint32_t pid;               // 0: free
     int w, h, depth;
     uint8_t *px;
-    volatile uint8_t direct;    // a MIXED slot's frame is RGB565
+    volatile uint8_t kind;      // a MIXED slot's frame: 0, DIRECT or PALETTE
+    uint8_t shown_once;         // a frame was presented
     volatile uint8_t state;
     volatile uint8_t closed;
     volatile uint8_t waiting;   // a present waits for the frame to be let go
     uint8_t owed;               // the console let its frame go for one not yet taken
+    uint8_t lend;               // THE LEND: a present lends its pixels
+    const uint8_t *volatile lent;   // the program's pixels a present lent, while it waits
+    const uint8_t *kept;        // the console's copy of the frame shown (THE LEND)
     volatile uint32_t room;     // moved where the frame is let go or the slot closed
     volatile uint32_t shown;    // moved where a present made it READY, or a hop was queued
     volatile uint32_t hops;     // the program's hops queued (moy_screen_slot_kick)
@@ -50,6 +54,50 @@ static slot_t *slot_of(uint32_t pid) {
         }
     }
     return NULL;
+}
+
+// The bytes of the frame the slot holds: lent, the console's copy, or its own.
+static const uint8_t *frame_of(const slot_t *s) {
+    return s->lent != NULL ? s->lent : s->kept != NULL ? s->kept : s->px;
+}
+
+// The pixel bytes of the slot's frame (a palette frame's indices; its colours
+// stay in the slot).
+static size_t pixel_bytes(const slot_t *s) {
+    size_t one = (size_t)s->w * (size_t)s->h;
+    return s->depth == 1 ? one : s->depth != MOY_SCREEN_SLOT_MIXED || s->kind == MOY_SCREEN_SLOT_DIRECT
+                                   ? 2u * one : one;
+}
+
+// The console's task: the frame lent or kept written into the slot's own
+// pixels, and a program lending it let go. The program lending a frame waits
+// on it, a kept frame TAKEN is the slot's own, and a kept one let go is the
+// slot's only while it is FREE, which the copy claims: so the pixels stand
+// while they are copied outside the lock.
+static void settle(slot_t *s) {
+    MOY_SYNC_LOCK(&s_lock);
+    const uint8_t *from = s->lent != NULL ? s->lent : s->kept;
+    bool claim = from != NULL && s->lent == NULL && s->state == FREE;
+    bool go = s->lent != NULL || claim || (from != NULL && s->state == TAKEN);
+    if (claim) {
+        s->state = WRITING;
+    }
+    size_t n = pixel_bytes(s);
+    MOY_SYNC_UNLOCK(&s_lock);
+    if (!go) {
+        return;
+    }
+    if (s->px != NULL) {
+        memcpy(s->px, from, n);
+    }
+    MOY_SYNC_LOCK(&s_lock);
+    s->lent = NULL;
+    s->kept = NULL;
+    if (claim) {
+        s->state = FREE;
+    }
+    MOY_SYNC_UNLOCK(&s_lock);
+    moy_sync_wake(&s->room, s->presenter);
 }
 
 int moy_screen_slot_open(uint32_t pid, int w, int h, int depth) {
@@ -74,7 +122,7 @@ int moy_screen_slot_open(uint32_t pid, int w, int h, int depth) {
     if (px == NULL) {
         return -ENOMEM;
     }
-    free(s->px);
+    moy_kfree(s->px);
     memset(s, 0, sizeof(*s));
     s->w = w;
     s->h = h;
@@ -101,7 +149,7 @@ void moy_screen_slot_close(uint32_t pid) {
         writing = s->state == WRITING;
         MOY_SYNC_UNLOCK(&s_lock);
     }
-    free(s->px);
+    moy_kfree(s->px);
     s->px = NULL;
     __atomic_store_n(&s->pid, 0u, __ATOMIC_RELEASE);
 }
@@ -117,17 +165,25 @@ int moy_screen_slot_size(uint32_t pid, int *w, int *h, int *depth) {
     return 0;
 }
 
-int moy_screen_slot_present(uint32_t pid, const void *px, size_t n) {
+// A present of `n` bytes at `px` (a MIXED slot's palette frame's colours at
+// `lut` when they lie apart, else after its indices).
+static int present(uint32_t pid, const uint8_t *px, size_t n, const uint16_t *lut) {
     slot_t *s = slot_of(pid);
     if (s == NULL) {
         return -ENODEV;
     }
     size_t one = (size_t)s->w * (size_t)s->h;
     bool mixed = s->depth == MOY_SCREEN_SLOT_MIXED;
-    if (px == NULL || (mixed ? n != one && n != 2u * one : n != one * (size_t)s->depth)) {
+    // A MIXED frame by its size; a 512-pixel screen has no palette frames.
+    uint8_t kind = lut != NULL ? (n == one ? MOY_SCREEN_SLOT_PALETTE : 0u)
+                   : n == 2u * one ? MOY_SCREEN_SLOT_DIRECT
+                   : n == one + MOY_SCREEN_SLOT_PAL_BYTES ? MOY_SCREEN_SLOT_PALETTE : 0u;
+    if (px == NULL || (lut != NULL ? !mixed || kind == 0u
+                       : mixed ? n != one && kind == 0u : n != one * (size_t)s->depth)) {
         return -EINVAL;
     }
     s->presenter = moy_sync_me();
+    bool lend = false;
     for (;;) {
         uint32_t seen = __atomic_load_n(&s->room, __ATOMIC_ACQUIRE);
         MOY_SYNC_LOCK(&s_lock);
@@ -135,6 +191,7 @@ int moy_screen_slot_present(uint32_t pid, const void *px, size_t n) {
         bool free_ = !closed && s->state == FREE;
         if (free_) {
             s->state = WRITING;
+            lend = s->lend != 0;
         }
         bool told = !free_ && !closed && !s->waiting;
         s->waiting = !free_ && !closed;
@@ -150,13 +207,73 @@ int moy_screen_slot_present(uint32_t pid, const void *px, size_t n) {
         }
         moy_sync_wait(&s->room, seen, SLICE_MS);
     }
-    memcpy(s->px, px, n);
+    const uint8_t *colours = lut != NULL ? (const uint8_t *)lut : px + one;
+    if (kind == MOY_SCREEN_SLOT_PALETTE) {
+        memcpy(s->px + one, colours, MOY_SCREEN_SLOT_PAL_BYTES);
+    }
+    size_t pixels = kind == MOY_SCREEN_SLOT_PALETTE ? one : n;
+    if (!lend) {
+        memcpy(s->px, px, pixels);
+    }
     MOY_SYNC_LOCK(&s_lock);
-    s->direct = mixed && n != one;
+    s->lent = lend ? px : NULL;
+    s->kept = NULL;
+    s->kind = mixed ? kind : 0u;
+    s->shown_once = 1;
     s->state = READY;
     MOY_SYNC_UNLOCK(&s_lock);
     moy_sync_wake(&s->shown, s->console);
+    // A lent frame: the console reads it until it lets it go or copies it in.
+    while (lend) {
+        uint32_t seen = __atomic_load_n(&s->room, __ATOMIC_ACQUIRE);
+        MOY_SYNC_LOCK(&s_lock);
+        lend = s->lent == px && s->closed == 0;
+        MOY_SYNC_UNLOCK(&s_lock);
+        if (lend) {
+            moy_sync_wait(&s->room, seen, SLICE_MS);
+        }
+    }
     return 0;
+}
+
+int moy_screen_slot_present(uint32_t pid, const void *px, size_t n) {
+    return present(pid, px, n, NULL);
+}
+
+int moy_screen_slot_present_lut(uint32_t pid, const void *px, size_t n, const uint16_t *lut) {
+    return lut != NULL ? present(pid, px, n, lut) : -EINVAL;
+}
+
+void moy_screen_slot_lend(uint32_t pid, int on) {
+    slot_t *s = slot_of(pid);
+    if (s == NULL) {
+        return;
+    }
+    if (!on) {
+        settle(s);
+    }
+    MOY_SYNC_LOCK(&s_lock);
+    s->lend = on ? 1u : 0u;
+    MOY_SYNC_UNLOCK(&s_lock);
+}
+
+void moy_screen_slot_shown(uint32_t pid, const uint8_t *kept) {
+    slot_t *s = slot_of(pid);
+    if (s == NULL) {
+        return;
+    }
+    if (s->lent == NULL) {
+        return;
+    }
+    if (kept == NULL) {
+        settle(s);
+        return;
+    }
+    MOY_SYNC_LOCK(&s_lock);
+    s->kept = kept;
+    s->lent = NULL;
+    MOY_SYNC_UNLOCK(&s_lock);
+    moy_sync_wake(&s->room, s->presenter);
 }
 
 int moy_screen_slot_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms,
@@ -179,6 +296,11 @@ int moy_screen_slot_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_
         moy_sync_wake(&s->room, s->presenter);
     }
     #endif
+    // A lent frame taken that the console said nothing of is the slot's own
+    // from here, its program let go (THE LEND).
+    if (s->state == TAKEN && s->lent != NULL) {
+        settle(s);
+    }
     int out = 0;
     if (moy_evq_queued(pid) == 0u) {
         char args[40 + 12 * MOY_SCREEN_SLOT_IN];
@@ -219,7 +341,7 @@ int moy_screen_slot_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_
             moy_sync_wake(&s->room, s->presenter);
         }
         if (ready) {
-            return out | MOY_SCREEN_SLOT_SHOWN | (s->direct ? MOY_SCREEN_SLOT_DIRECT : 0);
+            return out | MOY_SCREEN_SLOT_SHOWN | s->kind;
         }
         if (hops != s->served) {
             s->served = hops;
@@ -256,5 +378,67 @@ const uint8_t *moy_screen_slot_pixels(uint32_t pid, int *w, int *h, int *depth) 
     *w = s->w;
     *h = s->h;
     *depth = s->depth == 1 ? 1 : 2;
-    return s->px;
+    return frame_of(s);
+}
+
+static inline uint16_t wire_of(uint16_t le, int swapped) {
+    return swapped ? (uint16_t)((le >> 8) | ((le & 0xFFu) << 8)) : le;
+}
+
+static void lut_of(const slot_t *s, uint16_t *out, const uint16_t *wire64, int swapped) {
+    if (s->kind == MOY_SCREEN_SLOT_PALETTE) {
+        const uint8_t *c = s->px + (size_t)s->w * (size_t)s->h;
+        for (int i = 0; i < 256; i++) {
+            out[i] = wire_of((uint16_t)(c[2 * i] | c[2 * i + 1] << 8), swapped);
+        }
+    } else {
+        for (int i = 0; i < 256; i++) {
+            out[i] = wire64 != NULL ? wire64[i & 63] : 0u;
+        }
+    }
+}
+
+int moy_screen_slot_lut(uint32_t pid, uint16_t *out, const uint16_t *wire64, int swapped) {
+    slot_t *s = slot_of(pid);
+    if (s == NULL || s->px == NULL) {
+        return -ENODEV;
+    }
+    lut_of(s, out, wire64, swapped);
+    return s->kind;
+}
+
+int moy_screen_slot_wire(uint32_t pid, uint16_t *dst, int stride, const uint16_t *wire64,
+                         int swapped) {
+    slot_t *s = slot_of(pid);
+    if (s == NULL || s->px == NULL || !s->shown_once) {
+        return -ENODEV;
+    }
+    int w = s->w, h = s->h;
+    const uint8_t *px = frame_of(s);
+    if (s->depth != MOY_SCREEN_SLOT_MIXED && s->depth != 1) {
+        for (int y = 0; y < h; y++) {
+            memcpy(dst + (size_t)y * (size_t)stride, px + 2u * (size_t)y * (size_t)w,
+                   2u * (size_t)w);
+        }
+        return 0;
+    }
+    uint16_t lut[256];
+    if (s->kind != MOY_SCREEN_SLOT_DIRECT) {
+        lut_of(s, lut, wire64, swapped);
+    }
+    for (int y = 0; y < h; y++) {
+        uint16_t *d = dst + (size_t)y * (size_t)stride;
+        if (s->kind == MOY_SCREEN_SLOT_DIRECT) {
+            const uint8_t *r = px + 2u * (size_t)y * (size_t)w;
+            for (int x = 0; x < w; x++) {
+                d[x] = wire_of((uint16_t)(r[2 * x] | r[2 * x + 1] << 8), swapped);
+            }
+        } else {
+            const uint8_t *r = px + (size_t)y * (size_t)w;
+            for (int x = 0; x < w; x++) {
+                d[x] = lut[r[x]];
+            }
+        }
+    }
+    return 0;
 }

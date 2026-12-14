@@ -115,7 +115,7 @@ def _walk(p, bands, where):
     return seen
 
 
-APPS = ("artwork", "myart", "appearance", "storybook", "files", "calc", "getcarts", "jukebox", "terminal")
+APPS = ("artwork", "myart", "appearance", "storybook", "files", "handbook", "getcarts", "jukebox", "terminal")
 
 
 def test_every_app_offers_its_pad_only_verbs_in_the_system_menu(handheld, monkeypatch):
@@ -242,14 +242,13 @@ def test_music_player_and_tabs_with_the_four(handheld):
     p.tap("down")
     p.tap("a", n=6)                     # a station plays
     try:
-        p.choose("PLAYER")
-        p.frames(4)
-        assert eng.s.view == "now", "the system menu's row opens the player, as Y does"
-        p.choose("LIST")
-        p.frames(4)
+        assert p.until("down", lambda: eng.focused_id() == "player", most=60), eng.focused_id()
+        p.tap("a", n=6)
+        assert eng.s.view == "now", "the strip's Player button opens the player"
+        p.tap("b", n=6)
         assert eng.s.view != "now"
         tab = eng.s.tab
-        assert p.until("up", lambda: eng.focused_id() == "tab", most=6), eng.focused_id()
+        assert p.until("up", lambda: eng.focused_id() == "tab", most=30), eng.focused_id()
         p.tap("right")
         assert eng.s.tab != tab, "the d-pad steps Music's tabs on their row"
     finally:

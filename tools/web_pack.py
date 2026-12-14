@@ -71,11 +71,13 @@ A console installs the add-on entry whose moybyte.fits is the digest its
 running image names. An index lists an id once, so each add-on entry's id
 carries its digest's first 12 hex (cart_id).
 
-An official entry is the seed cart of the build that published it: an app is
-Python against the shell's own API, so its `moybyte.api` is that build's
-console API level (moy_store_base.API_LEVEL, docs/app_api_v1.md "The API
-level"). A console at that level or above lists it and can get it; one below
-lists it as needing a newer firmware (cart_index.newer_why). The add-on alone
+An official entry is the seed cart of the build that published it, and its
+`moybyte.api` is the console API level the cart needs (docs/app_api_v1.md
+"The API level"): the higher of the level its manifest names and the one its
+files show it uses (tools/api_level.py's cart_level), never above this
+build's (moy_store_base.API_LEVEL). A console at that level or above lists it
+and can get it; one below lists it as needing a newer firmware
+(cart_index.newer_why). The add-on alone
 is gated on its page's digest, which is identity: the webhost serves only the
 page its image names. The index keeps no earlier build's official carts. `moybyte.core` marks the ones a console never removes
 (moy_seed.CORE). A test fixture (`"moybyte": {"fixture": true}`,
@@ -102,8 +104,8 @@ import board_config  # noqa: E402
 import gen_device_carts  # noqa: E402
 import gen_web_blob as gwb  # noqa: E402
 from runtime.carts.cart_index import INDEX_LIMIT  # noqa: E402
-from runtime.moy_store_base import API_LEVEL, api_above, api_of  # noqa: E402
-from tools import wasm_module  # noqa: E402
+from runtime.moy_store_base import API_LEVEL, api_above  # noqa: E402
+from tools import api_level, wasm_module  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACK_FILE = "moybyte_web.pack"     # the build's pack beside its image, and in the cart
@@ -228,10 +230,28 @@ def publish_cart(page, folder):
     return name, {fn: _sized(data) for fn, data in files.items()}
 
 
-def seed_files(src):
+# The Lua signing key's PEM the seed carts' chunks are signed with
+# (seed_files), None for none: a tool's main sets it (`sign_lua`), so a
+# library call, a test's, signs nothing it did not ask for.
+LUA_KEY = None
+
+
+def sign_lua():
+    """Sign the seed carts' Lua chunks from here on with the release's or the
+    developer's key (tools/lua_sign.py's signing_key), where there is one."""
+    global LUA_KEY
+    from tools import lua_sign
+    LUA_KEY = lua_sign.signing_key()
+
+
+def seed_files(src, lua_key=None):
     """{path in the cart: bytes} of the seed cart folder `src`, what an
     official entry installs: every file but the regenerable ones
-    (SEED_SKIP)."""
+    (SEED_SKIP), and beside each Lua script `x.lua` its chunk signed with
+    the Lua signing key (`x.luac`, tools/lua_sign.py), which lets a console
+    run it from its code area in place. `lua_key` is the key's PEM; None
+    takes LUA_KEY (`sign_lua`), and with none the cart carries no chunk."""
+    from tools import lua_sign
     out = {}
     for base, dirs, names in os.walk(src):
         dirs[:] = sorted(d for d in dirs if d not in SEED_SKIP and not d.startswith("."))
@@ -242,6 +262,10 @@ def seed_files(src):
             rel = os.path.relpath(path, src).replace(os.sep, "/")
             with open(path, "rb") as f:
                 out[rel] = f.read()
+    if any(n.endswith(".lua") for n in out):
+        key = lua_key or LUA_KEY
+        if key is not None:
+            out.update(lua_sign.signed_chunks(src, key))
     return out
 
 
@@ -383,17 +407,19 @@ def seed_entry(src, folder, core=(), modules=None):
     """The official entry of the seed cart folder `src`, its zip and its
     cover written into `folder` (a name already there is the same bytes, by
     its digest). `core` is moy_seed.CORE; `modules` is collected_modules'
-    answer, or None (built_seed). Its `moybyte.api` is this build's
-    API_LEVEL; a seed cart naming a higher one is a PageError."""
+    answer, or None (built_seed). Its `moybyte.api` is the level the cart
+    needs (api_level.cart_level of the folder it is made from); a seed cart
+    needing one above this build's API_LEVEL is a PageError."""
     man = _seed_manifest(src)
     cid = man["id"]
-    if api_above(api_of(man)) is not None:
-        raise PageError("%s needs API level %d and this build is at %d"
-                        % (cid, api_of(man), API_LEVEL))
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
-        files = seed_files(built_seed(src, os.path.join(tmp, cid + ".moy"),
-                                      None if modules is None else modules.get(cid, {})))
+        built = built_seed(src, os.path.join(tmp, cid + ".moy"),
+                           None if modules is None else modules.get(cid, {}))
+        level = api_level.cart_level(built, man)
+        if api_above(level) is not None:
+            raise PageError("%s needs API level %d and this build is at %d" % (cid, level, API_LEVEL))
+        files = seed_files(built)
     data = io_zip(cid + ".moy", files)
     name = SEED_NAME % (cid, hashlib.sha256(data).hexdigest()[:ID_HEX])
     dest = os.path.join(folder, name)
@@ -411,7 +437,7 @@ def seed_entry(src, folder, core=(), modules=None):
         "licence": dict(LICENCE, url=LICENCE_NAME, **licence),
         "assets": [dict(name=name, url=name, files={fn: _sized(b) for fn, b in files.items()},
                         **_sized(data))],
-        "moybyte": {"api": API_LEVEL, "core": cid in core},
+        "moybyte": {"api": level, "core": cid in core},
     }
     for key in LISTING:
         if man.get(key):
@@ -703,6 +729,7 @@ def main(argv=None):
     ap.add_argument("verb", choices=["modules", "dev-index"])
     ap.add_argument("args", nargs="+", help="modules: BOARD_DIR OUT; dev-index: OUT")
     args = ap.parse_args(argv)
+    sign_lua()
     if args.verb == "dev-index":
         if len(args.args) != 1:
             ap.error("dev-index takes OUT")

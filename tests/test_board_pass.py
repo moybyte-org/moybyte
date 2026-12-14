@@ -168,6 +168,8 @@ class FakeSteps:
             name = env["MOYBYTE_GLASS_BOARD"]
             if env.get("MOYBYTE_GLASS_PEER"):
                 name += "+" + env["MOYBYTE_GLASS_PEER"]
+            if env.get("MOYBYTE_GLASS_CHAOS"):
+                name += ":chaos-" + env["MOYBYTE_GLASS_CHAOS"]
             t0 = time.monotonic()
             time.sleep(self.suite_s)
             self.suite_at[name] = (t0, time.monotonic())
@@ -250,7 +252,7 @@ def test_each_step_gets_the_resolved_port_and_the_suite_its_variable(bench):
         if c[1:2] == [board_pass.BOARD_PY]:
             assert c[-2:] == ["--port", "/dev/fake-tdeck"]
     suite = [(c, e) for c, e in steps.cmds if "pytest" in c]
-    assert len(suite) == 1
+    assert len(suite) == 3                  # the suite, then the chaos stage's two
     cmd, env = suite[0]
     assert board_pass.SUITE in cmd and cmd[-2:] == ["-k", "wasm"]
     assert env["MOYBYTE_GLASS_BOARD"] == "tdeck"
@@ -307,6 +309,40 @@ def test_every_suite_runs_at_once_the_zeros_with_the_consoles(bench):
     assert max(starts) < min(ends)
 
 
+def test_the_chaos_stage_runs_the_chaos_checks_under_each_mode_after_the_suite(
+        bench, capsys):
+    """A board whose set has `caches` (every console) runs the suite again
+    after it under each mode of the ledger's chaos lever, the same -k, a
+    row each, and is left at its desk after each; a headless board takes
+    no stage."""
+    steps = FakeSteps()
+    assert run_pass(bench, steps, "p4", "xiao_zero", "-k", "paint") == 0
+    runs = [(c, e) for c, e in steps.cmds if "pytest" in c]
+    p4 = [e.get("MOYBYTE_GLASS_CHAOS") for c, e in runs if e["MOYBYTE_GLASS_BOARD"] == "p4"]
+    assert p4 == [None] + list(board_pass.CHAOS_MODES)
+    assert all(c[-2:] == ["-k", "paint"] for c, _e in runs)
+    assert not [e for c, e in runs if e["MOYBYTE_GLASS_BOARD"] == "xiao_zero"
+                and e.get("MOYBYTE_GLASS_CHAOS")]
+    p4_cmds = [c for c, e in steps.cmds
+               if (e or {}).get("MOYBYTE_GLASS_BOARD") == "p4" or "/dev/fake-p4" in c]
+    at = [i for i, c in enumerate(p4_cmds) if "pytest" in c]
+    for i in at[1:]:
+        assert p4_cmds[i + 1][3] == "desk", p4_cmds[i + 1]
+    out = capsys.readouterr().out
+    assert "p4:chaos-drop" in out and "p4:chaos-refuse" in out
+    assert "xiao_zero:chaos" not in out
+
+
+def test_a_failure_under_the_chaos_lever_fails_the_pass_and_names_its_row(bench, capsys):
+    steps = FakeSteps(fail={"tdeck:chaos-refuse": ["test_the_pause_menu_holds_the_heap"]})
+    assert run_pass(bench, steps, "tdeck", "--no-perf") == 1
+    out = capsys.readouterr().out.splitlines()
+    row = next(ln for ln in out if ln.startswith("tdeck:chaos-refuse "))
+    assert row.split()[5] == "1" and row.endswith("test_the_pause_menu_holds_the_heap")
+    assert any(ln.startswith("tdeck:chaos-refuse: ") and ln.endswith("tdeck.chaos-refuse.log")
+               for ln in out)
+
+
 def test_the_pair_stage_runs_each_zero_against_the_tdeck_after_every_suite(bench, capsys):
     """Once every board's own suite has ended, tests/glass/test_pair.py runs
     on each Zero with the T-Deck its peer, one Zero at a time, a row each."""
@@ -334,7 +370,7 @@ def test_the_mirror_is_the_pass_s_from_before_every_suite_to_after_the_pair_stag
     assert run_pass(bench, steps, "tdeck", "xiao_zero", "c3_zero") == 0
     (t0, t1), = MIRROR
     spans = list(steps.suite_at.values())
-    assert len(spans) == 5 and t0 <= min(a for a, _b in spans)
+    assert len(spans) == 7 and t0 <= min(a for a, _b in spans)   # the T-Deck's chaos two
     assert max(b for _a, b in spans) <= t1
 
 
@@ -457,7 +493,7 @@ def test_the_table_has_one_row_a_board_with_the_failures_by_name(bench, capsys):
     head = out.index(next(ln for ln in out if ln.startswith("board  ")))
     assert out[head].split()[:6] == ["board", "image", "headroom", "passed",
                                      "skipped", "failed"]
-    rows = {ln.split()[0]: ln.split() for ln in out[head + 1:head + 3]}
+    rows = {ln.split()[0]: ln.split() for ln in out[head + 1:head + 7]}
     assert rows["tdeck"][1:6] == ["c2d35a0c", "1102", "KB", "3", "1"]
     assert rows["p4"][5:7] == ["1", "1"] and rows["p4"][-1] == "test_wasm_runs"
     assert any(ln.startswith("p4: ") and ln.endswith("p4.suite.log")

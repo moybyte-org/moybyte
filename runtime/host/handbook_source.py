@@ -10,6 +10,9 @@ The pages:
     `| call | does |` tables (and the lifecycle hooks'), its signatures and
     its paragraph as the doc writes them, with the example, the picture
     and the Python and Lua notes `docs/handbook/verbs.md` gives it;
+  * Start here (`docs/handbook/start.md`): the console as a new player
+    meets it, after it the Shortcuts page, generated from the console's key
+    table (`runtime/host/shortcuts.py`);
   * the first-game chapters (`docs/handbook/first_game.md`) and the tricks
     (`docs/handbook/tricks.md`);
   * the sample sprites and room the pictures draw with, the Handbook's
@@ -25,6 +28,9 @@ The sources' shape:
     ```                             (a verb's example always, but `text`),
                                     `cart` runs it in tests as a whole cart
     Python: ... / Lua: ...         a note for one language (verbs.md)
+    *Name*                         a name the console shows (an app, a tab,
+                                    a row, a key): the page shows it bare,
+                                    and `names` lists it for the tests
 """
 
 import json
@@ -37,7 +43,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 API = os.path.join("docs", "moy_cart_api.md")
 BOOK = os.path.join("docs", "handbook")
 CART = os.path.join("system_carts", "moybyte.handbook.moy")
-PARTS = (("first", "first_game.md"), ("tricks", "tricks.md"))
+PARTS = (("start", "start.md"), ("first", "first_game.md"), ("tricks", "tricks.md"))
+# The part the generated Shortcuts page closes.
+SHORTCUTS_PART = "start"
 
 # The window each page is deflated with: a page is a few hundred bytes, and
 # the inflater's window is RAM on a board.
@@ -54,6 +62,8 @@ GROUP = {"The shape of a cart": "Lifecycle", "Sprites, sheets & tilemaps": "Spri
 
 _CODE = re.compile(r"`([^`]+)`")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
+# A name the console shows, marked in a page's words: *Name*.
+_SHOWN = re.compile(r"(?<![\w*])\*([^*\s][^*]*?)\*(?![\w*])")
 
 
 def _read(*parts):
@@ -133,6 +143,23 @@ def verbs(text):
         if head != v["name"] and head not in by and head not in v["also"]:
             v["also"].append(head)
             by[head] = v
+    return out
+
+
+def names(text):
+    """The names a source's words mark as the console's (`*Name*`), in
+    their order, each once."""
+    out = []
+    code = False
+    for ln in text.split("\n"):
+        if ln.startswith("```"):
+            code = not code
+            continue
+        if code:
+            continue
+        for n in _SHOWN.findall(ln):
+            if n not in out:
+                out.append(n)
     return out
 
 
@@ -218,6 +245,8 @@ def pages(text, where):
                 continue
             step = {"h": ""}
             page["steps"].append(step)
+        if where != "verbs":
+            ln = _SHOWN.sub(r"\1", ln)
         if ln.startswith("```"):
             fl = _flags(ln[3:])
             step["pic"] = 1 if fl.get("picture") or (where == "verbs" and not fl.get("text")) else 0
@@ -268,9 +297,12 @@ def collect(root=ROOT):
     global ROOT
     ROOT = root
     out = []
+    import shortcuts
     for kind, fname in PARTS:
         for p in pages(_read(BOOK, fname), fname):
             out.append((kind, p))
+        if kind == SHORTCUTS_PART:
+            out.append((kind, shortcuts.page()))
     for p in verb_pages(_read(API), _read(BOOK, "verbs.md")):
         out.append(("verbs", p))
     return out

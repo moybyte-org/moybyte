@@ -308,7 +308,7 @@ def test_paints_full_screen_bake_is_borrowed_and_given_back(tmp_path):
     once and they live as long as the console. The document's own seams are the
     answer: it is LEFT (close) or REPLACED (a new drawing)."""
     from device import device_canvas
-    from runtime.artwork import PaintDocument
+    from runtime.paint_doc import PaintDocument
 
     carts = str(tmp_path / "carts")
     ws = host_app.build_workstation(carts)
@@ -349,27 +349,22 @@ def test_paints_full_screen_bake_is_borrowed_and_given_back(tmp_path):
 # --------------------------------------------------------------------------- #
 
 class _Loans:
-    """moybuf with the C registry's single-owner rule enforced (see
-    tests/test_moybuf.py): alloc hands out REAL memoryviews so the residency
-    checks fire, and free refuses a foreign or already-freed buffer."""
+    """moy_mem's buffers with the ledger's single-owner rule enforced: buf
+    hands out memoryviews, and free refuses a foreign or already-freed
+    buffer."""
+
+    Buf = memoryview
 
     def __init__(self):
         self.live = {}
         self.freed = 0
 
-    def alloc(self, n):
+    def buf(self, n):
         v = memoryview(bytearray(n))
         self.live[id(v)] = n
         return v
 
-    def take(self, payload):
-        b = self.alloc(len(payload))
-        b[:] = payload
-        return b
-
     def free(self, buf):
-        if not isinstance(buf, memoryview):
-            return
         if id(buf) not in self.live:
             raise AssertionError("freed a foreign or already-freed buffer")
         del self.live[id(buf)]
@@ -399,14 +394,14 @@ def _lending(monkeypatch, wall):
     aw = _sys.modules[type(wall).__module__]
     dc._owner_done("wallpaper_bg")     # an earlier test's backdrop: its own lifetime
     loans = _Loans()
-    monkeypatch.setattr(dc, "_moybuf", loans)
-    monkeypatch.setattr(aw, "_moybuf", loans)
+    monkeypatch.setattr(dc, "_mem", loans)
+    monkeypatch.setattr(aw, "_mem", loans)
     return _Ledger(loans, dc), dc
 
 
 class _Ledger:
     """Every off-heap buffer the picture holds: the wallpaper component's
-    indices through moybuf's tracked allocator, and the canvas's bake, which
+    indices through moy_mem's tracked buffers, and the canvas's bake, which
     is the glass's loan to the picture's owner."""
 
     def __init__(self, loans, dc):
@@ -475,7 +470,7 @@ def test_the_backdrop_is_one_screen_sized_bake_the_register_lends(tmp_path,
     reach), and screen-sized is the smallest bake that can fill the screen."""
     ws, wall = _published(tmp_path)
     loans, device_canvas = _lending(monkeypatch, wall)
-    from runtime.artwork import PaintDocument
+    from runtime.paint_doc import PaintDocument
 
     cv = _device_canvas(ws, 320, 240)
     placed = []
@@ -638,7 +633,7 @@ def _wide(ws, name="garden", c=12):
 
 
 def test_an_undo_step_holds_the_tiles_a_mark_reached_not_the_drawing():
-    from runtime.artwork import PaintDocument
+    from runtime.paint_doc import PaintDocument
     d = PaintDocument(1024, 600)
     before = bytes(d.pix)
     d.snapshot()
@@ -666,7 +661,7 @@ def test_the_tool_keys_pick_tools_and_a_repeat_on_shape_moves_its_shape_on(tmp_p
     assert app.tool == 4 and app.shape == 1
     _type(ws, "s")
     assert app.shape == 2, "Shape: rect -> oval on a repeat"
-    _type(ws, "e", "e")
+    _type(ws, "x", "x")
     assert app.tool == 2 and app.pop == "brush", "a repeat key opens the brush"
     assert app.back() and app.pop is None
 
@@ -1180,13 +1175,15 @@ def test_paints_frame_path_is_found_on_the_class_or_its_first_base():
 
 
 class _PixLedger:
-    """moybuf over a ledger: what is lent, and what came back."""
+    """moy_mem's buffers over a ledger: what is lent, and what came back."""
+
+    Buf = memoryview
 
     def __init__(self):
         self.live = {}
         self.freed = 0
 
-    def alloc(self, n):
+    def buf(self, n):
         b = memoryview(bytearray(n))
         self.live[id(b)] = b
         return b
@@ -1201,11 +1198,11 @@ def test_a_drawings_pixels_are_off_the_heap_and_go_back_when_it_is_replaced(
         tmp_path, monkeypatch):
     """A desk drawing is 600 KB: on the gc heap every collect scans it and
     it wants one run of the heap whole, which a long session's heap stops
-    having. Its pixels are moybuf's, the document their one owner, and a
+    having. Its pixels are a moy_mem buffer, the document their one owner, and a
     replaced document gives them back."""
     from runtime import paint_doc
     ledger = _PixLedger()
-    monkeypatch.setattr(paint_doc, "_moybuf", ledger)
+    monkeypatch.setattr(paint_doc, "_mem", ledger)
     carts = str(tmp_path / "carts")
     ws = host_app.build_workstation(carts)
     app = _open_paint(ws)
@@ -1263,3 +1260,11 @@ def test_a_drawing_opens_straight_into_the_documents_pixels(tmp_path, monkeypatc
     assert app.doc is doc                # the same size: the same pixels, read into
     assert bytes(doc.pix) == painted
     assert ws.artwork.editable()
+
+
+def test_paints_letters_stay_off_the_consoles_tab_keys():
+    """Q and E are the console's tab keys (docs/history/input_review_2026-12.md
+    §5.2): no tool sits on them; the Eraser is X."""
+    from runtime import paint_app
+    assert paint_app._TOOL_KEYS[ord("x")] == paint_app.ERASER
+    assert not {ord("q"), ord("e")} & (set(paint_app._TOOL_KEYS) | set(paint_app.KEYS))

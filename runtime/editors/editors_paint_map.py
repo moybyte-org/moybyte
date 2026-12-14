@@ -23,6 +23,7 @@ own pre-image, so the SAME batch a stroke records in RAM is the batch a project
 commit embeds in its journal line (`History.flush()`), and the #88 bar UNDO/REDO
 icons walk it before falling back to the coarse whole-commit journal (#111)."""
 
+import moy_mem
 from op_history import History, OpHistoryMixin
 
 try:                                              # binascii = MicroPython + CPython
@@ -33,7 +34,7 @@ except ImportError:  # pragma: no cover
 
 def _b2hex(blob):
     """Bytes -> lowercase hex string (JSON-able map snapshot blob, #111)."""
-    return _binascii.hexlify(bytes(blob)).decode()
+    return _binascii.hexlify(blob).decode()
 
 
 def _hex2b(text):
@@ -789,14 +790,19 @@ class MapEditor(OpHistoryMixin):
         if rec:
             tm = self.tilemap
             if len(rec) > (tm.w * tm.h) // self.SNAP_DIV:
-                after = bytes(tm.cells)            # the batch just finished: cells
-                before = bytearray(after)          # ARE the post-edit state
-                # Rebuild the pre-edit state by unwinding the recorded prevs newest
-                # -> oldest (correct even if a cell was written twice in-gesture).
-                for k in range(len(rec) - 1, -1, -1):
-                    e = rec[k]
-                    before[e[0]] = e[1]
-                rec = ("snap", tm.w, tm.h, _b2hex(before), _b2hex(after))
+                # The cells ARE the post-edit state; the pre-edit state is
+                # rebuilt in a buffer (`moy_mem.buf`) by unwinding the recorded
+                # prevs newest -> oldest (correct even if a cell was written
+                # twice in-gesture).
+                before = moy_mem.buf(len(tm.cells))
+                try:
+                    before[:] = tm.cells
+                    for k in range(len(rec) - 1, -1, -1):
+                        e = rec[k]
+                        before[e[0]] = e[1]
+                    rec = ("snap", tm.w, tm.h, _b2hex(before), _b2hex(tm.cells))
+                finally:
+                    moy_mem.free(before)
             self._hist.record(rec)
 
     def abort_edit(self):
@@ -1068,19 +1074,25 @@ class MapEditor(OpHistoryMixin):
         w = x1 - x0 + 1
         h = y1 - y0 + 1
         cells = tm.cells
-        src = bytearray(w * h)
-        for y in range(h):
-            b = (y0 + y) * mw + x0
-            src[y * w:(y + 1) * w] = cells[b:b + w]
-        dst = bytearray(w * h)
-        fn(bytes(src), dst, w, h)
-        self.begin_edit()
-        k = 0
-        for y in range(h):
-            for x in range(w):
-                self._set(x0 + x, y0 + y, dst[k] - 1)   # storage byte -> tile id
-                k += 1
-        self.end_edit()
+        # The selection's cells and their transform: buffers (`moy_mem.buf`),
+        # a whole map's being MOY_MEM_GC_BIG.
+        src = moy_mem.buf(w * h)
+        dst = moy_mem.buf(w * h)
+        try:
+            for y in range(h):
+                b = (y0 + y) * mw + x0
+                src[y * w:(y + 1) * w] = cells[b:b + w]
+            fn(src, dst, w, h)
+            self.begin_edit()
+            k = 0
+            for y in range(h):
+                for x in range(w):
+                    self._set(x0 + x, y0 + y, dst[k] - 1)   # storage byte -> tile id
+                    k += 1
+            self.end_edit()
+        finally:
+            moy_mem.free(src)
+            moy_mem.free(dst)
         return True
 
     def flip_h(self):

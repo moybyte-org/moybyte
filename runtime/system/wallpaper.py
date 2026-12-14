@@ -56,23 +56,14 @@ faults the board at every boot strikes out and the desk boots on the fill. A
 proven wallpaper (its source already healed on this firmware) arms for free --
 runtime/shell/crash_guard.py, "What it costs".
 """
-import sys
-try:
-    from binascii import crc32
-except ImportError:  # pragma: no cover - no proof: every compile arms
-    crc32 = None
+from crash_guard import cart_proof as _cart_proof
 from ui_draw import cart_text as _cart_text
 from widgets import Pmem, _Blit, _err_text
 from file_widgets import Bitmap, cover_indices
-# #186: the picture's resampled indices. Off-heap for the same reason its
-# RGB565 bake is (device_canvas._paint_bake_buf) -- a screenful of indices is
-# 153,600 bytes on the Guition's 480x320 desk, and that board's largest
-# contiguous gc run after use is 126 KB. alloc() degrades to a plain
-# bytearray on the host and wherever PSRAM is out, so this stays one code path.
-try:
-    import moybuf as _moybuf
-except ImportError:
-    _moybuf = None
+# The picture's resampled indices are a BUFS block (`moy_mem.buf`), off the gc
+# heap for the same reason its RGB565 bake is (device_canvas._paint_bake_buf):
+# a screenful of indices is a run the gc heap would have to find whole.
+import moy_mem as _mem
 from moyimg import file_sig, text_sig
 from moy_image import (load_picture_bake, load_wallpaper_preview,
                        save_picture_bake, save_wallpaper_preview)
@@ -136,19 +127,6 @@ def pick_picture(sizes, w, h):
     return best[2]
 
 
-def _build_id():
-    """The firmware build, as the wallpaper guard's proof names it: the
-    interpreter's version line (a MicroPython build carries its date there)
-    and `moy_ota.FIRMWARE_VERSION` (a beta stamps its build epoch into it) on
-    the tiers that stage moy_ota."""
-    try:
-        import moy_ota
-        v = moy_ota.FIRMWARE_VERSION
-    except Exception:  # noqa: BLE001 -- the host and the web stage no OTA
-        v = None
-    return "%s|%s" % (sys.version, v)
-
-
 class _Strip:
     """An RGB565 picture as `blit_strip_rect` reads a layer: its words and
     its size."""
@@ -209,10 +187,15 @@ class _Hosted:
         run = type(ws.run)(canvas)    # a run of the shell's kind (procs.Run)
         run.project = project
         run.cart_start_ms = _ticks_ms()
-        pre = cart.get("src_before")
+        if rt == "lua":
+            # its scripts as a window run's are: a signed chunk in place, a
+            # text the load left in the folder read as it parses
+            import lua_code
+            pre, src, post = lua_code.run_chunks(cart, True)
+        else:
+            pre, src, post = cart.get("src_before"), cart.get("src"), cart.get("src_after")
         if pre:
             ns["_moy_pre"] = pre
-        post = cart.get("src_after")
         if post:
             ns["_moy_post"] = post
         back = ws.run
@@ -222,7 +205,7 @@ class _Hosted:
         try:
             _was = _cart_text(True)
             try:
-                h = make(ns, cart.get("src"))
+                h = make(ns, src)
                 if getattr(h, "init", None) is not None:
                     h.init()
                 if getattr(h, "frame", None) is not None:
@@ -453,10 +436,7 @@ class Wallpaper:
         if ref is None:
             return None
         folder, file, blob = ref
-        if _moybuf is not None:
-            self._pic_pix = pix = _moybuf.alloc(cw * ch)
-        else:                  # pragma: no cover - every tier has moybuf
-            pix = bytearray(cw * ch)
+        self._pic_pix = pix = _mem.buf(cw * ch)
 
         def read():
             if blob is not None:
@@ -495,8 +475,8 @@ class Wallpaper:
         does not match). The canvas nulls the bake as it frees, so a draw that
         raced this would re-bake rather than read returned RAM."""
         self.release_picture_bake()
-        if self._pic_pix is not None and _moybuf is not None:
-            _moybuf.free(self._pic_pix)
+        if self._pic_pix is not None:
+            _mem.free(self._pic_pix)
         self._pic_pix = None
         self._pic_data = None
         self._pic_bitmap = None
@@ -663,7 +643,11 @@ class Wallpaper:
         if rt != "python":
             return ns, _Hosted.start(ws, rt, ns, cart, canvas,
                                      _Project(cart, sheet, tilemap, flags, pmem, cfg))
-        exec(compile(cart["src"], name, "exec"), ns)
+        src = cart["src"]
+        if src is None:                 # a compiled copy's cart: its main's text
+            import moy_carts
+            src = moy_carts.source_text(cart)
+        exec(compile(src, name, "exec"), ns)
         if quiet is not None:       # after the module's own default, before _init
             ns["QUIET"] = quiet
         if ns.get("_init"):
@@ -683,15 +667,8 @@ class Wallpaper:
                     print("Moybyte wallpaper close:", _err_text(exc))
 
     def _proof(self, cart):
-        """What is about to run, for the crash guard: the source's length and a
-        crc32 over the firmware build and the source. A software crc, because
-        the first hardware hash of a boot holds ~240 B of internal SRAM (its DMA
-        channel) for the rest of it. None (always arm) without crc32."""
-        if crc32 is None:
-            return None
-        src = (cart.get("src") or "").encode()
-        crc = crc32(src, crc32(_build_id().encode())) & 0xFFFFFFFF
-        return "%x-%08x" % (len(src), crc)
+        """What is about to run, for the crash guard (`crash_guard.cart_proof`)."""
+        return _cart_proof(cart)
 
     def _painted(self, live):
         """A backdrop frame painted without raising -- the crash guard's heal
@@ -774,7 +751,7 @@ class Wallpaper:
         if k is None:
             return self._kept("bg", bg)
         img = self._bd_img
-        if (k is not self._bd_key or img is None or getattr(img, "_rgb_i", None) is None
+        if (k is not self._bd_key or img is None or not self._baked(img)
                 or k[1] != bg or k[2] != cv.w or k[3] != cv.h or k[4] != self._bg_word(bg)):
             return None
         return self._kept("bd", k)
@@ -926,28 +903,33 @@ class Wallpaper:
 
     def _draw_backdrop(self, cv, rec, bg):
         """Rasterise the backdrop once per (records, fill, size, the fill's
-        RGB `_bg_word`) into the one wallpaper bake -- the picture's slot,
-        PIC_OWNER (D6) -- and blit it 1:1 after. Where the bake cannot be had it is drawn onto the
-        canvas inside its clip, each paint."""
+        RGB `_bg_word`) into the one wallpaper bake, a ledger cache
+        (moy_mem.BAKE), and blit it 1:1 after. Where the ledger refuses the
+        bake, or has dropped it, it is drawn onto the canvas inside its clip,
+        each paint, until a bake is had again."""
         img = self._bd_img
         key = (rec, bg, cv.w, cv.h, self._bg_word(bg))
         if img is None:
-            img = self._bd_img = Bitmap(cv.w, cv.h, None, self.PIC_OWNER)
-        if key != self._bd_key or getattr(img, "_rgb_i", None) is None:
+            img = self._bd_img = Bitmap(cv.w, cv.h, None)
+        if key != self._bd_key or not self._baked(img):
             img.w = cv.w
             img.h = cv.h
             self._bd_key = None
             self._pic_canvas = cv
             self.rasters += 1
-            try:
-                cv.backdrop(rec, bg, img)
-            except MemoryError:
-                img._rgb_i = None
-                cv.backdrop(rec, bg)
+            if cv.backdrop(rec, bg, img, order=_mem.BAKE) is None:
+                cv.backdrop(rec, bg)    # no headroom for the bake: drawn each paint
                 return False
             self._bd_key = key
         cv.blit565(img._rgb_i, img.w, img.h, 0, 0)
         return True
+
+    @staticmethod
+    def _baked(img):
+        """Whether the backdrop's bake, a ledger cache (moy_mem.BAKE), holds
+        its pixels still."""
+        b = getattr(img, "_bake", None)
+        return getattr(img, "_rgb_i", None) is not None and b is not None and b.live
 
     def _bg_word(self, bg):
         """What the fill `bg` paints: an index into the live theme's block
@@ -1311,7 +1293,8 @@ class Wallpaper:
             ws = self.ws
             try:
                 ws.carts.rehydrate(cart)
-                src = cart.get("src")
+                import moy_carts
+                src = moy_carts.source_text(cart)
             finally:
                 if cart is not ws.run.fat_cart:
                     ws.carts.reslim(cart)

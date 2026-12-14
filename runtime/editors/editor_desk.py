@@ -34,7 +34,7 @@ half-size surface) the focused pane stands alone over the panes area, as a
 grown one does, and the keys move it to the next. On a handheld the
 Editor is one tab at a time under its one bar (`EditorApp`)."""
 
-import moybuf
+import moy_mem
 import editor_heads as Heads
 import editor_panes as P
 import editor_parts as Parts
@@ -1471,6 +1471,7 @@ class EditorDesk(Layer):
         self.book = pid
         self._book_word = ""
         self._placed = None
+        app.engine.band = False         # docked, it shows no hints band: the bar's are its keys'
         app.show(pid, deep=False)
         self._dock_book()
         ws.mark_dirty()
@@ -1488,6 +1489,9 @@ class EditorDesk(Layer):
 
     def _book_gone(self):
         self._book_stood = False
+        app = self.ws.app("handbook")
+        if app is not None:
+            app.engine.band = True
         if self.book is not None:
             self.book = None
             self._placed = None
@@ -1931,10 +1935,10 @@ class EditorDesk(Layer):
             # The still dimmed at the game's own size, then scaled: the same
             # pixels as the panel's colour over the scaled frame, at a
             # scale's square fewer blends.
-            dim = moybuf.alloc(2 * gc.w * gc.h)
+            dim = moy_mem.buf(2 * gc.w * gc.h)
             cv.tint565(dim, gc._buf, gc.w, 0, 0, gc.w, gc.h, th["panel"], 140)
             cv.blit565_resize(dim, gc.w, gc.h, gx, gy, gw, gh)
-            moybuf.free(dim)
+            moy_mem.free(dim)
         if not live:
             d = 48 * u                  # Play over the still (a tap on the slot plays)
             _V.glyph(cv, "run", (gx + (gw - d) // 2, gy + (gh - d) // 2, d, d), th["ink"], u)
@@ -2268,6 +2272,13 @@ class EditorDesk(Layer):
         """The console's back over the desk Editor (`InputPolicy.step`):
         a grown pane goes back."""
         return self.escape()
+
+    def dismiss(self):
+        """Esc in the focused pane's text: that pane's dismiss (the Code
+        pane's selection, `CodeLayer.dismiss`)."""
+        tab = P.CONTENTS[self.tab_of(self._focused_pane())][2]
+        layer = self.ws.layer_of(tab) if tab is not None else None
+        return layer is not None and layer.dismiss()
 
     def _chord(self, code, mods):
         """The workspace keys (EDITOR_LAYOUT.md's input table): True where

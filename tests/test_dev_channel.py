@@ -1694,6 +1694,59 @@ def test_heapcaps_is_a_dev_channel_word(capsys):
     assert "HEAPCAPS psram=- sram=- dma=- gc=-/-/-" in out
 
 
+def test_the_code_line_is_the_areas_stats_or_a_dash():
+    from runtime.dev_channel import code_line, owners_line
+
+    class Code:
+        def stats(self):
+            return {"area": 4096 * 10, "used": 8192, "free": 28672, "held": 4096,
+                    "held_n": 1, "n": 2, "python": 4096, "lua": 4096, "aot": 0, "elf": 0}
+
+    class NoArea:
+        def stats(self):
+            return None
+    assert code_line(Code()) == ("CODE area=40960 used=8192 free=28672 held=4096 "
+                                 "held_n=1 n=2 python=4096 lua=4096 aot=0 elf=0")
+    assert code_line(NoArea()) == "CODE -"
+    assert code_line(None) == "CODE -"
+
+
+def test_the_owners_line_counts_the_lua_pool_and_the_buffers():
+    from runtime.dev_channel import owners_line
+
+    class Moycore:
+        def alloc_stats(self):
+            # sram_live, psram_live, peak, denied, pool_live, pool_cap, chunks
+            return (1000, 5000, 0, 0, 3000, 8000, 2)
+
+        def svc_budget(self):
+            return (65536, 4096)
+
+    class Mem:
+        BUFS = 7
+
+        def held(self, kind):
+            return 12345 if kind == self.BUFS else 99
+    class Covers:
+        def held(self):
+            return 2345
+    assert owners_line(Moycore(), Mem()) == \
+        "OWNERS lua_sram=1000 lua_psram=10000 lua_svc=4096 buffers=12345 covers=-"
+    assert owners_line(Moycore(), Mem(), Covers()) == \
+        "OWNERS lua_sram=1000 lua_psram=10000 lua_svc=4096 buffers=12345 covers=2345"
+    assert owners_line(None, None, Covers()) == \
+        "OWNERS lua_sram=- lua_psram=- lua_svc=- buffers=- covers=-"
+
+
+def test_code_and_owners_are_dev_channel_words(capsys):
+    ws, ch = make()
+    ch.run(ws, "code")
+    ch.run(ws, "owners")
+    out = capsys.readouterr().out.splitlines()
+    assert "CODE -" in out
+    assert any(ln.startswith("OWNERS lua_sram=") for ln in out)
+
+
 def test_each_subsystem_registers_its_words():
     """The words are registered per subsystem (docs/history/kernel_survival_2026-10.md
     section 2 item 3), so a pass edits its own table and never the reader's."""
@@ -1808,6 +1861,26 @@ def test_the_sram_line_names_the_part_each_task_and_block_holds():
     assert " tasks=wifi:radio:6500," in line and "IDLE0:system:1900" in line
 
 
+def test_the_sram_line_names_the_kernel_allocators_blocks_by_their_site():
+    """The internal SRAM moy_kalloc's blocks hold is `kalloc`, taken from
+    `unnamed`, and `sites` names each by the code address that asked, the
+    largest first; a kernel that keeps no table reads `kalloc=-`."""
+    esp = FakeEsp32({0x800: [(300000, 50000, 15000, 13000)]})
+    k = FakeKernel([("mp_task", 16384, 16700, True)])
+    k.kalloc_sites = lambda: [(0x42001234, 2048, 1), (0x4200abcd, 9000, 3)]
+    from runtime.boot.dev_channel import sram_line, sram_parts
+    got = sram_parts(esp, k, None)
+    assert got["kalloc"] == 11048
+    assert got["unnamed"] == 300000 - 50000 - 16700 - 11048
+    line = sram_line(esp, k, None)
+    assert " kalloc=11048 sites=4200abcd:9000:3,42001234:2048:1 " in line
+    from tools.perf_pass import parse_sram
+    fields, tasks = parse_sram(line)
+    assert fields["kalloc"] == 11048 and tasks == [("mp_task", "vm", 16700)]
+    k.kalloc_sites = lambda: None
+    assert " kalloc=- sites= " in sram_line(esp, k, None)
+
+
 def test_a_part_the_board_lacks_reads_a_dash_and_off_a_board_the_line_is_one(monkeypatch):
     """USB and audio are parts only where their module is built; the display
     only where a flush or a display task is; off a board there is no line."""
@@ -1850,3 +1923,25 @@ def test_boot_play_parts_name_the_kernels_figures():
                    "done": True, "fps": 30.1, "draw_us_avg": 9000,
                    "beats": (12, 9, 10, 8), "beats_own": (61, 104, 120, 187), "fails": 0,
                    "gap_at_ms": 1320}
+
+
+def test_chaos_throws_the_ledgers_lever_and_refuses_a_mode_it_lacks(capsys):
+    """`chaos drop|refuse|off` (the board pass's chaos stage throws it): a
+    cache asked for under `refuse` is refused, `off` puts the lever back, and
+    a word with no mode says which it takes and changes nothing."""
+    import moy_mem
+    ws, ch = make()
+    try:
+        ch.run(ws, "chaos refuse")
+        assert capsys.readouterr().out.strip() == "CHAOS refuse"
+        before = moy_mem.stats()[9]
+        assert not moy_mem.cache(4096, moy_mem.COVER).live
+        assert moy_mem.stats()[9] == before + 1
+        ch.run(ws, "chaos sideways")
+        assert capsys.readouterr().out.strip() == "REMOTE chaos: one of off|drop|refuse"
+        assert not moy_mem.cache(4096, moy_mem.COVER).live
+        ch.run(ws, "chaos off")
+        assert capsys.readouterr().out.strip() == "CHAOS off"
+        assert moy_mem.cache(4096, moy_mem.COVER).live
+    finally:
+        moy_mem.chaos(moy_mem.CHAOS_OFF)

@@ -15,7 +15,13 @@
 //   3..4   the thread's own U stack, RW
 //   5..14  five slots for the process's other memory (its mappings, its
 //          other threads' stacks), loaded when an access faults in one and
-//          taken round robin
+//          taken round robin; four, and 13..14 its text [tlo, thi) RX, for
+//          a module that runs in place
+//
+// IN PLACE (moy_xip.h): a module whose text and rodata stay where they lie,
+// in the code area's flash or its file's copy in PSRAM, has a block of the
+// gate RX and [GOT | data | bss] RW, its text a window of its own, and s11
+// set on every way in (moy_u_run): its code reaches its data through it.
 //
 // A core keeps a thread's windows until another thread enters U-mode there or
 // the process lets an extent go (its `gen`). Every window is 128-aligned and a
@@ -56,6 +62,8 @@ typedef struct {
 // A process's memory: the module's block and every extent it holds.
 typedef struct {
     uint32_t lo, rx, hi;        // the block: [lo, rx) RX, [rx, hi) RW
+    uint32_t tlo, thi;          // in place: its text RX (0: the block holds it)
+    uint32_t s11;               // in place: its data's register
     uint32_t vbase;             // the address of the module's vaddr 0
     volatile uint32_t gen;      // bumped when an extent goes
     uint32_t n;
@@ -101,8 +109,9 @@ int moy_u_ready(void);
 // A fresh id for a space.
 uint32_t moy_u_new_id(void);
 
-// The module's code at `entry` in U-mode on this task, with a0..a4 = a and sp
-// = `sp`, until it returns to `ret` (the gate's return): its a0.
+// The module's code at `entry` in U-mode on this task, with a0..a4 = a, sp
+// = `sp` and s11 its process's, until it returns to `ret` (the gate's
+// return): its a0.
 int moy_u_run(moy_u_space_t *s, uint32_t entry, uint32_t ret, uint32_t sp, const uint32_t a[5]);
 
 // The process's extents: an add answers 0, or -1 when it has MOY_U_EXTENTS.

@@ -11,7 +11,7 @@ import sys
 import pytest
 
 from runtime import console_input, input_policy, layers, screens
-from ws_helpers import build_desktop_ws, build_ws, make_drv, no_unlock_banner, quiesce
+from ws_helpers import build_desktop_ws, build_ws, make_drv, no_unlock_banner, open_calc, quiesce
 
 _DT = 1 / 30
 
@@ -67,7 +67,7 @@ def _handheld(tmp_path):
 
 def _handheld_calc(tmp_path):
     ws = build_ws(tmp_path)
-    ws.spine.open_app(ws.app("calc"))
+    open_calc(ws)
     return ws
 
 
@@ -80,7 +80,7 @@ def _desk(tmp_path):
 def _desk_calc(tmp_path):
     ws = build_desktop_ws(tmp_path)
     ws.home.open_desk()
-    ws.spine.open_app(ws.app("calc"))
+    open_calc(ws)
     return ws
 
 

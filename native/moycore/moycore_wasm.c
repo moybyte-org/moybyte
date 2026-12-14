@@ -142,11 +142,7 @@ static void *wmem_calloc(size_t n, size_t size)
 
 static void wmem_free(void *p)
 {
-#ifdef MOY_ON_BOARD
-    heap_caps_free(p);
-#else
-    free(p);
-#endif
+    moy_kfree(p);
 }
 
 static void files_close(void);
@@ -878,7 +874,7 @@ static mp_obj_t mod_files_keep(mp_obj_t on)
 #if MOYCORE_WASM
     g_keep.on = mp_obj_is_true(on);
     if (!g_keep.on) {
-        free(g_keep.log);
+        moy_kfree(g_keep.log);
         g_keep.log = NULL;
         g_keep.n = g_keep.cap = 0;
         g_keep.known = 0;

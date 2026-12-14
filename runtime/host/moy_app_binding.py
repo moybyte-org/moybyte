@@ -376,12 +376,12 @@ def binding(sanitize=False):
         return mask
 
     class App:
-        """A console's own state; prefs are written into `settings` (a
-        moy_spine.Settings over this same library, or None)."""
+        """A console's own state; prefs are written into `prefs` (a
+        moy_spine.Prefs over this same library, or None)."""
 
-        def __init__(self, settings):
-            self._rows = settings
-            p = None if settings is None else settings._p
+        def __init__(self, prefs):
+            self._rows = prefs
+            p = None if prefs is None else prefs._p
             self._p = lib.moy_app_new(mem, p)
             if not self._p:
                 raise MemoryError("moy_app")

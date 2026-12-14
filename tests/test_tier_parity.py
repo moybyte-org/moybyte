@@ -63,6 +63,9 @@ def test_the_store_treats_a_native_cart_as_compiled(tmp_path):
     assert cart["main"] == "main.host.elf"
     assert MOY.is_compiled(cart) and not MOY.is_python(cart)
     assert MOY.cart_sources(cart) == ["src/game.c"]
+    # its src/ is its Code tab's, never its run's: the load carries the
+    # names, and each text is read when the tab asks for it
+    assert cart["src_after"] == [("src/game.c", None)]
     assert MOY.source_text(cart) == "int frame;\n"
     # C is no Python, and the gate does not pretend it is
     assert MOY.runtime_compile_check(cart, "int frame = 2;\n") == (True, "")

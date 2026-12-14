@@ -163,7 +163,44 @@ enum {
 #ifdef MOYCORE_SVC_BUDGET_KIB
 #define MOYCORE_SVC_BUDGET ((uint32_t)MOYCORE_SVC_BUDGET_KIB * 1024u)
 #endif
+// THE COST. On a board whose services run in internal RAM (no PSRAM), what
+// a running service holds of it beside its state: its task's stack and
+// control block, its event queue, its row, its scripts' list and its
+// timers' and messages' rows (MOYCORE_SVC_COST); and what the first start
+// makes for good: the app ABI's state, its grant table's first rows, the
+// kernel's device table, the services host's settings rows and the live
+// socket's prefs table (MOYCORE_SVC_FIRST). Both were measured with Moy
+// Mesh on the C3 Zero (2026-12-09, the figures on #81) and are charged, with
+// THE BUDGET's room, against THE FLOOR. Where a board has PSRAM they are 0:
+// all of it lies there.
+#ifndef MOY_HAS_PSRAM
+#define MOYCORE_SVC_COST (MOYCORE_SVC_STACK + 4608u)
+#define MOYCORE_SVC_FIRST (12u * 1024u)
+#else
+#define MOYCORE_SVC_COST 0u
+#define MOYCORE_SVC_FIRST 0u
+#endif
+// THE FLOOR: the internal RAM a board keeps free of its services for the
+// page it serves and its store host, board.toml's [services] floor_kib. A
+// start is admitted only where the internal heap's free bytes, less the
+// service's COST (and FIRST at the first start), less THE BUDGET's room, stay
+// above it (device/zero_svc.py's `room`), so no service, however its state
+// grows, takes what a page needs; the board's SSH server is held to it too
+// (device/zero_shell.py). A board without it admits by THE BUDGET alone.
+#ifdef MOYCORE_SVC_FLOOR_KIB
+#define MOYCORE_SVC_FLOOR ((uint32_t)MOYCORE_SVC_FLOOR_KIB * 1024u)
+#endif
 #define MOYCORE_SVC_WHY 96u
+// THE PACE: a state's collector starts its next cycle once its heap has
+// grown this much past what the last one left (lua_gc's LUA_GCINC pause, a
+// percentage; Lua's own is 200). Where a service's state is internal RAM,
+// on a board with no PSRAM, it starts at once, so the state holds about
+// what it uses and one cycle's garbage rather than twice that, and the
+// budget is spent on what the service keeps. Moy Mesh's state on the
+// boards' model (tests/test_code_area.py) holds about half at 100.
+#ifndef MOY_HAS_PSRAM
+#define MOYCORE_SVC_GC_PAUSE 100
+#endif
 
 // A crash's exit status; a kill's is the process table's MOY_PROC_KILLED
 // (moy_proc_exit.h).
@@ -179,14 +216,29 @@ typedef struct {
     char why[MOYCORE_SVC_WHY];  // the error that ended it, "" for none
     uint8_t wakes;              // its timers and message wakes
     uint8_t mail;               // the messages queued on its event queue
+    uint32_t need;              // once EXITED for memory (its state's "not enough
+                                // memory"): the most bytes its state asked to hold
+                                // that its cap or THE BUDGET refused; else 0
 } moycore_svc_info_t;
 
 // One script of a service: `n` bytes of Lua source `src`, and the name its
 // chunk runs under (`@mesh.lua`); NULL names it after the service (`=id`).
+// `fixed`: `src` is instead an installed Lua extent's chunk where it lies in
+// the code area (moy_code_chunk, native/moy_store/code_area.md section 5),
+// which the release signed and the area's writer verified, held there until
+// the reset: it is not copied, and loads in mode "bf" with its code in place.
+// `rom`: a fixed chunk's image where its extent holds one (moy_code_image,
+// native/moy_lua/lua/lrom.h): its functions whole beside it, which the
+// service's state holds from its making (in the scripts' order, each built
+// after the ones before it and held only beside them) and runs with none of
+// them in its heap; NULL, or an image the state does not hold, loads the
+// chunk as above. Every other chunk is source text, loaded in mode "t".
 typedef struct {
     const char *src;
     size_t n;
     const char *name;
+    bool fixed;
+    const void *rom;
 } moycore_svc_chunk_t;
 
 // Start service `pid` (the OS log's) named `id`, running the `count` scripts
@@ -208,6 +260,9 @@ int moycore_svc_stop(uint32_t h);
 // The budget and the bytes the services hold now, summed: 0 where the board
 // sets none (THE BUDGET).
 uint32_t moycore_svc_budget(uint32_t *held);
+// THE FLOOR as the board has it now: 1 with the internal heap's free bytes,
+// the floor, COST and FIRST; 0 where the board sets no floor.
+int moycore_svc_room(uint32_t *free, uint32_t *floor, uint32_t *cost, uint32_t *first);
 int moycore_svc_info(uint32_t h, moycore_svc_info_t *out);
 // An exited service's row freed: OK, STALE, or BAD while it has not exited.
 int moycore_svc_reap(uint32_t h);

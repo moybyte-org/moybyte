@@ -250,6 +250,8 @@ def _lib():
             d.hw_set_exts.restype = None
             d.hw_image_put.argtypes = [_P, _C, _C, _I]
             d.hw_image_put.restype = _I
+            d.hw_image_put_at.argtypes = [_P, _C, _C, ctypes.c_long, ctypes.c_long]
+            d.hw_image_put_at.restype = _I
             d.hw_scene_put.argtypes = [_P, _C, _C, _I]
             d.hw_scene_put.restype = _I
             d.hw_env.argtypes = [_P]
@@ -346,14 +348,17 @@ def interp_footprint(memory, module_len, pages_from=0):
 
 
 def usable_free(memory, module_len, interp, pages_from, free, room):
-    """The free a load of `footprint`'s numbers can count on where the heap
+    """The free a load of `footprint`'s numbers can count on, `interp` the
+    load's shape (True or False, or moy_wasm_footprint.h's MOY_WASM_SHAPE_*
+    as an int), where the heap
     has `free` bytes free and its pieces hold `room` bytes of whole pages: a
     board's own answer (moy_wasm_footprint.h's moy_wasm_usable_free, which the
     kernel's VM-stop verdict and the boards' moy_wasm.usable read)."""
     d = _lib()
     if d is None:
         raise RuntimeError("no host wasm binding (%s)" % (why_unavailable() or "?"))
-    return d.hw_usable_free(int(memory), int(module_len), 1 if interp else 0,
+    shape = int(interp) if isinstance(interp, int) else (1 if interp else 0)
+    return d.hw_usable_free(int(memory), int(module_len), shape,
                             int(pages_from), int(free), int(room))
 
 
@@ -510,7 +515,7 @@ TRAPPED, REFUSED = -1, -3                # run_command's: moy_wasi.h's MOY_WASI_
 RUNNING = -100                           # moy_wasi.h's MOY_WASI_RUNNING
 
 
-SNAP_LEN = 34
+SNAP_LEN = 36
 SNAP_BTN, SNAP_BTNP, SNAP_BTN_P1, SNAP_BTNP_P1 = 0, 1, 2, 3
 SNAP_PLAYERS, SNAP_TIME_MS = 4, 5
 SNAP_TOUCH_X, SNAP_TOUCH_Y, SNAP_TOUCH_DOWN, SNAP_TOUCH_MS = 6, 7, 8, 9
@@ -608,7 +613,13 @@ class HostWasmRun:
         # {name: text} and a Scenes, as a Lua run is handed them.
         d.hw_set_exts(self._r, int(exts))
         for name, text in (images or {}).items():
-            self._put(d.hw_image_put, name, text)
+            if isinstance(text, tuple):
+                folder, at, n = text
+                if d.hw_image_put_at(self._r, str(name).encode("utf-8"), os.fsencode(folder), at, n):
+                    self.close()
+                    raise MemoryError("host wasm: no memory for %s" % name)
+            else:
+                self._put(d.hw_image_put, name, text)
         if scenes is not None:
             put_scenes({"_moy_scenes": scenes}, lambda n, t: self._put(d.hw_scene_put, n, t))
         err = ctypes.create_string_buffer(256)

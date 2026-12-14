@@ -29,7 +29,7 @@ import uitree_app
 
 from layout_base import bar_rows, content_of, ground_round
 from artwork import picture_size
-from paint_doc import GAME_W, GAME_H
+from picture_copies import GAME_W, GAME_H
 from picture_copies import PictureCopies
 from drawing_pages import GamePage, shown, dot, dots
 from ticks import _ticks_ms, _ticks_diff
@@ -184,10 +184,10 @@ def rename():
 ui.hook("opened", opened)
 ui.hook("moved", moved, takes="row")
 ui.action("open", "Open", open_card, takes="row")
-ui.action("new", "New drawing", _verb("new"), keys=("n",), hint="New",
+ui.action("new", "New drawing", _verb("new"), keys=("role:new",), hint="New",
           when="!none && !menu && !renaming", off="hide")
 ui.action("first", "New drawing", _verb("new"))
-ui.action("open_menu", "Menu", _verb("menu"), keys=("m", "role:menu"), when="picked && !menu && !renaming",
+ui.action("open_menu", "Menu", _verb("menu"), keys=("role:menu",), when="picked && !menu && !renaming",
           off="hide")
 ui.action("open_it", "Open", _verb("open"), icon="paint")
 ui.action("wallpaper", "Use as wallpaper", _verb("wallpaper"), icon="wallpaper")

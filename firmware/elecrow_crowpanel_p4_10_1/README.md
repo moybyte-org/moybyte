@@ -19,20 +19,19 @@ survives a reset, so the suite resets the board at open (its `[serial]` block
 declares no `attach_only`) and leaves it freshly booted on the desk.
 
 What this board's store changes. The internal store is the tail of the 16 MB
-flash after the two 6.5 MB app slots, a third of the size of the Waveshare's,
-and the seed carts take about half of it:
+flash after the installer, the one 8.5 MiB app slot, the coredump and pmem
+partitions (5.875 MiB from 0xA20000, the code area what LittleFS leaves free
+at its end):
 
 - the suite gives the store back before a test when little of it is free, and
   scopes its compiled-cart fixtures to the test (`on_glass.store_room`); it
   carries no doom-sized upload;
-- the browser console add-on (the pack in `dist/elecrow_p4/`) is larger than
-  the free store, so a board with no card in the TF slot ships without it:
-  the add-on step fetches the release index once while a network is saved,
-  finds the pack does not fit, records that (`system/addon_room`) and lets the
-  radio go. Later boots hold no radio and fetch nothing; the browser console's
-  screen says how much room it needs and offers no Update. A card in the slot
-  moves the store onto it, and the next boot installs the add-on there (the
-  screen's Update does it at once when room appears while the console is up).
+- when the browser console add-on (the pack in `dist/elecrow_p4/`) is larger
+  than the free store, a board with no card in the TF slot runs without it:
+  an update checks the room before it writes anything, records that the
+  add-on does not fit (`system/addon_room`) and installs its image alone, and
+  the browser console's screen says how much room the add-on needs. A card in
+  the slot moves the store onto it, and Get Carts installs the add-on there.
   `pkg` and clock-sync checks in the suite skip while the board's release
   names no cart shelf;
 - the idle-SRAM baseline in that guard is this board's own, measured on a
@@ -149,8 +148,10 @@ the row.
   first boot's log.
 - **The SD slot is 1-bit.** A 4-bit bring-up would drive GPIO40-42, the touch
   reset, the panel reset and the touch interrupt.
-- **Flash is 16 MB.** The partition table is the Guition P4's (two 6.5 MiB app
-  slots, the store in the tail).
+- **Flash is 16 MB.** The partition table is the Guition P4's (the installer
+  in factory, one 8.5 MiB app slot, the store in the tail; #111,
+  `native/moy_installer/README.md` section 6). The first cable install on it
+  formats the internal store.
 - **Rev < v3 silicon**: `CONFIG_ESP32P4_SELECTS_REV_LESS_V3` as on the 7B.
 - **The panel's scan clock is a guess.** The vendor's 51 MHz is no divisor of
   the 240 MHz PLL; the port runs 60 MHz (65.8 Hz refresh over the vendor's
@@ -175,10 +176,9 @@ C6; the SDIO link under a sustained download at 20 MHz.
 A FAT32 card in the slot mounts as the cart store: `card_store.STATUS` reads
 `mounted`, `ws.carts_root` is `/sd/moybyte/carts` and its siblings
 (`store.ver`, `system`) sit under `/sd/moybyte`, as on the Guition P4. With
-the card in, the first boot after a flash installed the browser console
-add-on there (the pack is 2.2 MB, the internal store had 1.2 MB free) and the
-webhost's page state read READY; the following boots start no add-on step and
-raise no WiFi (`ws.wifi.driver_up` false at the desk). A fresh boot's
+the card in, the browser console add-on installed there (the pack is 2.2 MB,
+the internal store had 1.2 MB free) and the webhost's page state read READY;
+a boot raises no WiFi (`ws.wifi.driver_up` false at the desk). A fresh boot's
 internal SRAM there is what the suite's perf start probe holds to the
 board's history.
 
@@ -217,7 +217,7 @@ in the schematic, is two NS4168 I2S amplifiers (U13 for J4, U3 for J6) on the
 same I2S lines, one per channel. This unit plays through plain I2S, so it has
 the second arrangement or a variant of it: one amplifier per speaker, each
 taking one slot. The speaker row names no master clock, and the board runs 44.1
-kHz stereo (`MOY_AUDIO_RATE`, `MOY_AUDIO_STEREO`, the other P4s' setting, the
+kHz stereo (`[profile.speaker]`'s `rate`, `MOY_AUDIO_STEREO`, the other P4s' setting, the
 mix upsampled 2x), where the first codec-less image ran the default 22,050 Hz
 mono; `moy_aud_out.c`'s codec-less slot format now follows `MOY_AUDIO_STEREO`.
 
@@ -228,9 +228,9 @@ ES7210 never answered on I2C. The vendor's recording lesson uses a PDM
 microphone on GPIO24 (clock) and GPIO26 (data), I2S0's PDM receiver at 16 kHz
 mono on the left slot, which is the schematic's alternative population (U176,
 an `LMA3526B381` part, with R132, R134 and R161/R162 fitted instead of the
-ES7210 path). The `mic` row names those two pins, and `MOY_MIC_PDM`,
-`MOY_MIC_RATE (16000)` and `MOY_AUDIO_I2S_NUM (I2S_NUM_1)` in mpconfigboard.h
-select `moy_mic.c`'s PDM path: the speaker moves to I2S1 because only I2S0 has
+ES7210 path). The `mic` row names those two pins, and `MOY_MIC_PDM` and
+`MOY_MIC_RATE (16000)` in mpconfigboard.h select `moy_mic.c`'s PDM path: the
+speaker moves to I2S1 (`[profile.speaker]`'s `i2s = 1`) because only I2S0 has
 the PDM receiver. The filter's start is a step of about 12,000 counts, which
 the reader drops with the first quarter second. A recording read 16,000
 samples a second with no drops; room noise peaked at about 100 to 180 counts

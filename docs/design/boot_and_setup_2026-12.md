@@ -130,8 +130,14 @@ boards is `native/moy_kernel/moy_boot.h`'s THE BOOT ANIMATION, the authority:
   once the animation has ended and the console has drawn a frame; a console
   not ready by then leaves the splash with its progress bar filling under the
   wordmark (`page_core.html`'s THE START, the loader's too). The port was the
-  smaller over the wire: the C compiled alone to a wasm was not. It plays
-  silent: a page has no gesture at its first paint to let it sound. Nothing
+  smaller over the wire: the C compiled alone to a wasm was not. Its chime
+  plays with it (owner, 2026-12-12: the console is started by a tap), from the
+  image's own bytes (`firmware/web_runner/chime.js`, its data written in by
+  `tools/gen_chime.py --page`), wherever the browser lets the page's audio
+  run: a page opened by a click on the same site carries that click, and a
+  page nobody's click opened hears none, never a late one (page_core.html's
+  THE CHIME). The loader plays the animation alone: its gzipped budget has
+  no room for the chime's bytes. Nothing
   paints before it, no words either (owner, 2026-12-05): until a page's
   script draws the first frame the page is the ground of the splash its
   scheme picks, and the project site holds its still under no loader until

@@ -320,7 +320,7 @@ GOLDEN_EXCLUDE = {}
 # test_every_registered_app_is_covered), so adding a tab or an app without
 # adding its golden is a red test rather than a silent coverage hole.
 TABS = ("cards", "blocks", "code", "paint", "map", "scene", "music")
-APPS = ("artwork", "myart", "appearance", "storybook", "files", "calc", "handbook", "getcarts", "jukebox",
+APPS = ("artwork", "myart", "appearance", "storybook", "files", "handbook", "getcarts", "jukebox",
         "terminal")
 
 # Apps that are CARTS, not registered layers (#181): rendered by RUNNING them,
@@ -332,7 +332,17 @@ APPS = ("artwork", "myart", "appearance", "storybook", "files", "calc", "handboo
 # The "a running cart is not covered here" note above still holds for GAMES: a
 # game is the spec's domain and free to use rnd(). An app cart draws a settled
 # surface out of stored content, which is what every other row here does.
-APP_CARTS = (("notes", "Notes"),)
+APP_CARTS = (("calc", "Calc"), ("notes", "Notes"))
+
+
+def _close_run_window(ws):
+    if "desktop" in getattr(ws.wm, "windows", {}):
+        ws.wm.close_window_kind("desktop")
+
+
+def _open_calc(ws):
+    """Calc, a cart: opened as the desk's icon and the home's Apps tab open it."""
+    ws.open(next(c for c in ws.carts.all if c["title"] == "Calc"))
 
 # Moy Mesh, an installable app (moybyte-org/carts' carts/moymesh/, its copy the
 # fixture): a Lua window over a Lua service, installed into the store last,
@@ -558,6 +568,12 @@ CONFIGS = {
     "cores3_320x240_fs1_osk": dict(
         sys_size=None, font_scale=1, windowed=False, variant="dark",
         diagonal_in=None, plan="osk"),
+    # The CoreS3's menu button (input review 2026-12, change 9): its pad
+    # reaches a thing's menu only by Select+A, so the focused card and row
+    # draw that chord's twin
+    "cores3_320x240_fs1_twin": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="twin", twin=True),
     "p4_1024x600_cs2_fs1_osk": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="osk"),
@@ -749,6 +765,8 @@ def _build(cfg, carts_dir):
     if cfg["sys_size"] is None:
         ws.use_inputs(TDECK_INPUTS)     # the T-Deck's canvas, its keyboard's keys
     pick_layout(ws, cfg)
+    from runtime import ui_draw
+    ui_draw.menu_twin(bool(cfg.get("twin")))      # a board's define, the CoreS3's (`_leave`)
     theme = cfg.get("theme", ws.look.theme_name)
     if cfg.get("render", 1) != 1:
         # A package of the config's theme asking for its render scale.
@@ -840,6 +858,8 @@ def _surface_plan(ws, cfg):
         return _osk_plan(ws, cfg)
     if cfg.get("plan") == "pad":
         return _pad_plan(ws, cfg)
+    if cfg.get("plan") == "twin":
+        return _twin_plan(ws)
     if cfg.get("plan") == "junior":
         return _junior_plan(ws)
     if cfg.get("plan") == "junior_window":
@@ -860,7 +880,7 @@ def _surface_plan(ws, cfg):
         # the desk's PROJECTS: the home in a window, on Make, alone on the desk.
         plan.append(("desk", lambda: ws.home.open_desk()))
         plan.append(("desk_window_calc",
-                     lambda: ws.spine.open_app(ws.app("calc"))))
+                     lambda: _open_calc(ws)))
 
         def projects():
             ws.home.open_desk()
@@ -883,7 +903,7 @@ def _surface_plan(ws, cfg):
     # out whole.
     def achievements():
         ws.ach.seed(dict(GOLDEN_BADGES))
-        ws.system.set(ws.ach.key, dict(ws.system.get(ws.ach.key), **{
+        ws.ach.rows().set(ws.ach.key, dict(ws.ach.rows().get(ws.ach.key), **{
             "moybyte.harpoon_pop": {"name": "Harpoon Pop", "value": {"high_tide": 3},
                                     "found": {"first_clear": [20261020, "Bubble Buster",
                                                               "star", "Clear level 1"]}}}))
@@ -966,7 +986,9 @@ def _surface_plan(ws, cfg):
                          _after_appearance(ws, _name_page(ws))))
             pages = True
     for surface, title in APP_CARTS:
-        enter = (lambda title=title: open_cart(ws, title))
+        # each app cart opens as itself: on a desk the run window the one
+        # before stood in goes first, or the next would open in its size
+        enter = (lambda title=title: (_close_run_window(ws), open_cart(ws, title)))
         if surface == "notes":
             enter = _notes_vault(ws, enter)
         plan.append(("app_" + surface, enter))
@@ -1731,6 +1753,38 @@ def _pad_plan(ws, cfg):
             ("pad_play_sheet", play_sheet)]
 
 
+# The menu button (moy_ui_twin): under the CoreS3's pad the home's centre card
+# and Files' focused row draw it, the twin of the pad's Select+A.
+TWIN_SURFACES = ("twin_home", "twin_files")
+
+
+def _twin_plan(ws):
+    from runtime import host_app
+    drv = host_app.ConsoleDriver(ws)
+    ws.use_inputs(list(OSK_PAD))
+
+    def frames(n=3):
+        for _ in range(n):
+            _quiesce(ws)
+            ws.mark_dirty()
+            drv.frame(_DT)
+
+    def press(name):
+        drv.press(name)
+        frames(2)
+
+    def home():
+        ws.home.go_home()
+        frames(2)
+
+    def files():
+        ws.spine.open_app(ws.app("files"))
+        frames(4)
+        press("a")              # Projects
+        press("down")
+    return [("twin_home", home), ("twin_files", files)]
+
+
 def _status_plan(ws, cfg):
     """The apps' status items (docs/theme_and_shell_2026-11.md §8.6): on the
     desk, Music's item in the bar's right zone and its menu open; on a
@@ -2145,7 +2199,7 @@ def _popover_plan(ws):
     popover stays open through the render (`_golden_popover`)."""
     def desk():
         ws.home.open_desk()
-        ws.spine.open_app(ws.app("calc"))
+        _open_calc(ws)
 
     def popover(widget):
         def enter():
@@ -2484,7 +2538,7 @@ def _sidebar_plan(ws, cfg):
             ws.home.open_library()
     if cfg["windowed"]:
         return [("desk", lambda: ws.home.open_desk()),
-                ("desk_window_calc", lambda: ws.spine.open_app(ws.app("calc"))),
+                ("desk_window_calc", lambda: _open_calc(ws)),
                 ("launcher", home)]
     return [("launcher", home), ("settings", lambda: ws.open_settings())]
 
@@ -2785,7 +2839,7 @@ def _desk_popover_plan(ws):
             ws.close_popover()
             if widget == "clock":
                 ws.home.open_desk()
-                ws.spine.open_app(ws.app("calc"))
+                _open_calc(ws)
             ws.bar_layer.today = lambda: day       # the card sizes as it opens
             ws._golden_popover = True
             ws.widget_tap(widget)
@@ -2822,7 +2876,11 @@ def _desk_popover_plan(ws):
                 ITEMS._free(it)
         _music(ws, _MUSIC_LIST, ("list", "Road trip mix", "/m/r.m3u"), tab=1,
                files=_MUSIC_FILES)
-        ws.spine.open_app(ws.app("calc"))
+        # Calc's window, open since the clock's, over Music's. Not opened
+        # again: a cart opened while it runs runs afresh, and this code runs
+        # as its process, so Music's item above is the run's.
+        assert "desktop" in ws.wm.windows
+        ws.wm.bring_to_front("desktop")
         _music_wake_off()
         ws.notices.open_status_menu(ITEMS.at(0))
         assert ws.sysmenu.open and ws.sysmenu.widget == "status"
@@ -2928,6 +2986,8 @@ def surface_names(config_name):
         return list(OSK_DESK if cfg["windowed"] else OSK_HANDHELD)
     if cfg.get("plan") == "pad":
         return list(PAD_DESK if cfg["windowed"] else PAD_HANDHELD)
+    if cfg.get("plan") == "twin":
+        return list(TWIN_SURFACES)
     if cfg.get("plan") == "junior":
         return list(JUNIOR_SURFACES)
     if cfg.get("plan") == "junior_window":
@@ -3017,6 +3077,7 @@ def _leave(ws, kind):
     _ui().theme_uninstall()        # ...as is the installed package
     ui_draw.input_kind(kind[0])    # ...and the input in use
     ui_draw.hint_kind(kind[1])     # ...and the keys its hints name
+    ui_draw.menu_twin(False)       # ...and the menu button the board draws
     from runtime import layout_base
     layout_base.dock_keys(0)       # ...and the on-screen keyboard's dock
     ui_draw.keys_docked(False)
@@ -3180,6 +3241,49 @@ def test_shell_surfaces_match_goldens(config_name, tmp_path, request,
         "  Same pixels, different work. A cheaper draw is re-pinned; a dearer "
         "one needs a reason first. Re-pin with:\n    %s"
         % (config_name, "\n".join(off), REBASELINE_CMD))
+
+
+def _no_cover(covers, n):
+    """`CoverCache._take` with no headroom for a cover: each COVER cache
+    refused, every other cache the ledger's."""
+    from runtime import moy_mem as mm
+    mm.chaos(mm.CHAOS_REFUSE)
+    try:
+        return mm.cache(n, mm.COVER)
+    finally:
+        mm.chaos(mm.CHAOS_OFF)
+
+
+@pytest.mark.parametrize("mode", ["drop", "refuse"])
+@pytest.mark.parametrize("config_name", sorted(CONFIGS))
+def test_the_goldens_hold_under_the_chaos_lever(config_name, mode, tmp_path, request,
+                                                monkeypatch):
+    """The ledger's chaos lever (native/moy_kernel/memory_budget.md 7): with
+    every unheld cache dropped at each take, each surface draws its golden
+    -- a cache saves a repaint, never changes one. With every cache refused
+    it draws what it draws where only the shelf's covers are refused: a
+    cover is the one cache that is content, and a cover refused shows the
+    cart's lettered face, as one still decoding does."""
+    if _updating(request):
+        pytest.skip("re-baselining: the goldens are being written")
+    from runtime import moy_mem as mm
+    from runtime import cover_cache
+    want = _load_goldens().get(config_name)
+    assert want is not None, "no goldens stored for config %r" % config_name
+    if mode == "refuse":
+        with monkeypatch.context() as m:
+            m.setattr(cover_cache.CoverCache, "_take", _no_cover)
+            want = capture(config_name, tmp_path / "ref" / "carts")
+    pngs = []
+    mm.chaos(mm.CHAOS_DROP if mode == "drop" else mm.CHAOS_REFUSE)
+    try:
+        # (a path as deep as the reference's: a dialog's hints fit its text)
+        got = capture(config_name, tmp_path / "run" / "carts", want, pngs)
+    finally:
+        mm.chaos(mm.CHAOS_OFF)
+    moved = sorted(s for s in set(got) | set(want) if got.get(s) != want.get(s))
+    assert not moved, ("SHELL PIXELS MOVED under the chaos lever (%s) -- config %r: %s"
+                       % (mode, config_name, moved)) + pixel_goldens.message(pngs)
 
 
 def test_goldens_do_not_read_the_wall_clock(tmp_path, request, monkeypatch):

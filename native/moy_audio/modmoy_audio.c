@@ -18,7 +18,8 @@
 #include "moy_audio.h"
 #include "moy_audio_snd.h"
 
-#if MOY_ON_BOARD && MOY_AUDIO_CODEC_ES8311
+#if MOY_ON_BOARD && defined(MOY_HAS_SPEAKER_BCK)
+#include "moy_board.h"
 #include "moy_codec_es8311.h"
 #endif
 
@@ -339,9 +340,12 @@ static mp_obj_t mod_trace(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_trace_obj, 0, 1, mod_trace);
 
-// codec() -> (chip_id, mismatches) on a board with a codec, else None.
+// codec() -> (chip_id, mismatches) on a board with the ES8311, else None.
 static mp_obj_t mod_codec(void) {
-#if MOY_ON_BOARD && MOY_AUDIO_CODEC_ES8311
+#if MOY_ON_BOARD && defined(MOY_HAS_SPEAKER_BCK)
+    if (moy_board()->speaker.codec != MOY_BOARD_CODEC_ES8311) {
+        return mp_const_none;
+    }
     uint16_t id = 0;
     int bad = -1;
     moy_es8311_check(&id, &bad);

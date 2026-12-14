@@ -13,6 +13,10 @@
 //   MOY_SUPER_STRIKES strikes  the process is SUSPENDED: its tier serves none
 //                              of its wakes until moy_super_resume
 //
+// Each MOY_SUPER_HEAL_US without an overrun takes one rung back, a strike
+// before the warning, so a long-lived service's rare spikes never add up to
+// its suspension; a suspended process stays so until it is resumed.
+//
 // The system (pid 0 and 1) is never struck. A program whose screen the
 // console shows (moy_screen_slot.h: a WASI or native app in the Player) is
 // struck only by its tier's aborts: each of its wakes draws a frame the
@@ -33,6 +37,9 @@
 #define MOY_SUPER_ABORT_US 300000u      // a tier's abort: past a collection's pause
 #define MOY_SUPER_STRIKES 3u            // strikes to suspension
 #define MOY_SUPER_ROWS 24u
+#ifndef MOY_SUPER_HEAL_US
+#define MOY_SUPER_HEAL_US 60000000      // a clean stretch this long takes one rung back
+#endif
 
 // What a charge did.
 enum { MOY_SUPER_FINE = 0, MOY_SUPER_WARNED = 1, MOY_SUPER_STRUCK = 2, MOY_SUPER_SUSPENDED = 3 };
@@ -44,7 +51,7 @@ int moy_super_charge(uint32_t pid, uint32_t cost_us, bool aborted);
 bool moy_super_held(uint32_t pid);
 // A suspended `pid` served again, its rungs from the start: whether it was.
 bool moy_super_resume(uint32_t pid);
-// `pid`'s overruns and strikes so far (0 and 0 for none).
+// `pid`'s overruns and strikes standing (0 and 0 for none).
 void moy_super_info(uint32_t pid, uint32_t *overruns, uint32_t *strikes);
 // `pid` ended: its row forgotten.
 void moy_super_forget(uint32_t pid);

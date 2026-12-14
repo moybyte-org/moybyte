@@ -1,6 +1,4 @@
 # Map (grep -n a name to jump there):
-#   -- settings-screen geometry      the Settings constants (console.py imports them back)
-#   -- the settings-toggle registry  the rows a toggle derives
 #   SettingsLayer                    the Settings app: its pages, rows and panels
 #   SettingsLayer.settings_adjust    step a row
 #   SettingsLayer.open_page          a page of its own over the rows (_PAGES)
@@ -35,11 +33,11 @@ Boundary: SettingsLayer owns NO config. Every value it steps or shows is
 CART/SYSTEM state on Workstation -- ws.system (the system/settings rows),
 ws.look.font_scale, ws.diag_live, the updater queries -- and every mutation
 goes through the ws setters (ws.look.cycle_font_scale / _cycle_channel /
-ws.system.set / the SETTINGS_TOGGLES verbs). The module-level
-SETTINGS_TOGGLES registry DECLARES the ON/OFF settings -- name, label,
-default, verb, capability gate, serial word -- and console.py and
-dev_channel.py import it back rather than each keeping a hand copy (#209
-section 7). Wallpaper + panel-theme picking is the Appearance app's; Settings
+ws.system.set / the SETTINGS_TOGGLES verbs). The SETTINGS_TOGGLES registry
+DECLARES the ON/OFF settings -- name, label, default, verb, capability
+gate, serial word -- in settings_model.py, with the level rows and About's
+words: what the desk reads without building this screen, which is built
+when Settings first opens (`ws.settings_layer`). Wallpaper + panel-theme picking is the Appearance app's; Settings
 deep-links to it. The actions Settings hosts delegate OUT to other layers
 (ws.spine.open_app / ws.update_ui.open_update);
 ws.open_settings / _exit_settings (the lifecycle) stay on ws. The frame the
@@ -51,134 +49,9 @@ pointer this layer is routed.
 from widgets import rect_in as _rect_in
 import layout_base as _lb
 from crash_guard import clear_core_dump, core_dump, crash_available, crash_lines, last_crash
-from achievements_ui import AchievementsPage
-from about_ui import LicencesPage, version_words, board_words
-from log_ui import LogPage
-from perms_ui import PermsPage
-from password_ui import PasswordPage
-from services_ui import ServicesPage
-from settings_ui import SettingsPages
-import wifi_ui as _wifi_ui
 import ssh_service as _ssh
 from layers import Layer
-from audio_session import console_volume
-
-# -- settings-screen geometry: the row height console's Layout scales ---------
-_SET_ROW_H = 26
-
-# (The panel colors are the selectable THEME tokens -- chrome.theme_colors,
-# picked in the Appearance app; the default is Moy's Day.)
-
-
-# -- the settings-toggle registry (#209, console_architecture_2026-08.md 7) ---
-#
-# ONE declaration per persisted ON/OFF setting. Adding a toggle used to walk
-# FIVE hand-kept sites -- the `ws.set_*` verb, the boot apply in load_system,
-# the row list below plus its capability splice, the tap dispatch, and the dev
-# channel's serial word -- and crisp_pixels walked every one of them in
-# 2026-08. Four of the five are this table now, read by console.py (the flat
-# defaults, the boot apply and the persistence tail) and dev_channel.py (the
-# serial words). What is deliberately NOT here is what each toggle uniquely
-# DOES: the phase reset, the canvas hook, the keyboard hand-over stay written
-# out in the `set_*` method the entry NAMES. The registry declares; it does not
-# absorb.
-#
-# Per entry:
-#   key      the ONE name -- the system/settings key, the flat `ws.<key>` mirror,
-#            and the Settings row's dispatch key. All six were already the same
-#            string in three places; the registry is what pins that.
-#   label    the row text. THIS ORDER IS THE ON-SCREEN ORDER (the block sits
-#            below NAME, above the injected web/OTA rows).
-#   default  the value before system/settings is read, and the fallback when the
-#            store says nothing about this key.
-#   setter   the `ws` verb every path goes through. Never a raw attribute
-#            write -- a toggle that only set its mirror would skip its apply.
-#   gate     None, or a predicate answering "can this BOARD serve it". The
-#            gates are per-board / per-service and are EXPRESSED, not
-#            flattened: a falsey gate hides the row (which is what keeps the
-#            other tiers' frozen Settings pixels) and declines the serial word.
-#            It never quietly turns the toggle into a no-op that still reports
-#            ON -- `set_two_player` is the honest end of the same rule, and
-#            reports OFF whatever it is told when no second keyboard exists.
-#   dev      the dev-channel word, or None. `diag_live` has none ON PURPOSE:
-#            `diag` is not a plain toggle over there (it drives perf_capture
-#            and the FPS chip along with the gate), so it stays written out.
-#
-# Every entry renders as the "diag" row kind: a generic ON/OFF that reads the
-# flat mirror by name. Which is the other half of the contract -- the mirrors
-# stay FLAT ATTRIBUTES and this table never becomes a read path. Both WMs read
-# `show_fps` on every painted game frame on all three boards, and a dict lookup
-# there would buy a boot-time convenience at a per-frame price.
-
-
-def _gate_crisp_scale(ws):
-    """CRISP PIXELS exists only where the hardware scaler is fixed bilinear
-    (the P4's PPA, the one such tier); every other composite is nearest
-    already, and the canvas hook is how a board says so."""
-    return getattr(ws.sys_canvas, "set_crisp_scale", None) is not None
-
-
-def _gate_usb_pad(ws):
-    """USB GAMEPAD where the USB host's port is the dev channel's
-    (`ws.usb_gamepad`, device/wire_input.py); a P4 reads its pads from the
-    start and has none."""
-    return getattr(ws, "usb_gamepad", None) is not None
-
-
-SETTINGS_TOGGLES = (
-    # STEADY (#217): the tick model's one knob. A GAME's logic always runs at
-    # its declared rate; its draw runs on an integer divisor the Player picks
-    # from what draw frames cost. ON, the divisor is re-decided once every
-    # couple of seconds with hysteresis, so a cadence holds through a hitch
-    # and a heavy menu does not condemn the game; OFF (FREE) it follows load
-    # on every draw frame and judders at transitions. Default ON.
-    ("steady", "STEADY", True, "set_steady", None, "steady"),
-    # CRISP PIXELS (#204): nearest-neighbour composite of the palette-based
-    # game -- every cart drawn through the canvas, and a compiled cart's
-    # palette frames -- instead of the PPA's fixed-bilinear scaler; a compiled
-    # cart's direct-colour (blit565) frame keeps the bilinear scale either
-    # way. Sits by STEADY -- both are play-time quality/perf trades. Default
-    # OFF: smooth is the shipped behaviour, and the trade is sharp pixel art
-    # against a real per-frame CPU cost the async PPA path does not pay.
-    ("crisp_pixels", "CRISP PIXELS", False, "set_crisp_pixels",
-     _gate_crisp_scale, "crisp"),
-    # SHOW FPS: the in-game FPS chip (default OFF: it costs
-    # about 1.6 ms a frame on the T-Deck, #249). It rides the GAME canvas and
-    # its composite scale, so on a small-canvas cart (celeste) it draws 2x big
-    # -- which is what prompted the off switch. Purely cosmetic: the perf
-    # fields keep updating and PERF DIAG is untouched.
-    ("show_fps", "SHOW FPS", False, "set_show_fps", None, None),
-    # PERF DIAG (#68 "kid mode" gate): OFF (the kid default) writes nothing
-    # periodic on any board -- no PERF line, no T-Deck diag tick, no audio
-    # rate lines, no deep capture meters, no periodic diag->SD write -- because
-    # a player FEELS each of them on device, the lines as garbage the collector
-    # stops the frame for (owner call 2026-09-30). The RAM ring still collects
-    # EVENTS (boot, errors, hitches) and flushes on crash / cart exit, so "play
-    # -> crash -> read diag.log" works either way. The board loop reads
-    # ws.diag_live each cycle, so a flip lands within a frame; a tool that
-    # reads PERF turns it on and puts it back. Host: nothing to gate.
-    ("diag_live", "PERF DIAG", False, "set_diag_live", None, None),
-    # DIAG SD LOG (#68 follow-up, owner call 2026-07-08): the periodic
-    # diag->SD write is its OWN gate -- PERF DIAG ON + this OFF = serial-only
-    # measurement with no 20s sdflush stutter. ON restores the offline
-    # play-then-read-diag.log workflow. Crash/cart-exit flushes stay
-    # unconditional either way (the safety net).
-    ("diag_sd", "DIAG SD LOG", False, "set_diag_sd", None, None),
-    # USB GAMEPAD (runtime/system/usb_gamepad.py): a pad on the USB port of a
-    # board whose port is its dev channel (the S3 handhelds), the serial
-    # console gone while it is on. Its setter keeps no copy, so every start
-    # comes up OFF (the PHY is the dev channel's at a start) and the boot
-    # apply and a page's sync turn nothing on. A row of General's, under
-    # USB drive.
-    ("usb_pad", "USB GAMEPAD", False, "set_usb_pad", _gate_usb_pad, None),
-    # BOOT ANIMATION: the start's animation and its chime (native/moy_kernel/
-    # moy_boot.h's THE BOOT ANIMATION; the browser page's too). Default ON;
-    # OFF, first light draws the still logo. A row of General's, after its
-    # others.
-    ("boot_anim", "BOOT ANIMATION", True, "set_boot_anim", None, None),
-)
-
-
+from settings_model import SETTINGS_TOGGLES, level as _level, set_level as _set_level, version_words, board_name
 
 # What a row's label says on the page (sentence case; the registry and the
 # row tuples keep their keys and words).
@@ -214,16 +87,6 @@ _PAGE_TITLES = {"achievements": "Achievements", "licences": "Licences", "log": "
 
 # The hints while the Name is typed (the field's own: Done and Cancel).
 _HINT_TYPE = ("confirm", "Done", "cancel", "Cancel")
-
-# The level rows, by system/settings key: (lowest, highest, the value with none
-# stored). Volume is the console's level (`audio_session.console_volume`,
-# the one the boot applies and the dev channel's `vol` sets); Brightness is
-# the panel light's, which the idle ladder applies at boot and on a change.
-LEVELS = {"volume": (0, 7, 7), "brightness": (0, 7, 4)}
-NAME_MAX = 16                 # the Name row's bytes
-# The caption under the read-only Name where nothing can type (D-24's
-# interim words, `Text.can_type`).
-NAME_NO_KEYBOARD = "Pair a keyboard to change"
 
 WIFI_LOOKING = "Looking for networks..."  # the panel's line while a scan runs
 WIFI_POLL_MS = 100            # a running scan or join, asked this often
@@ -264,6 +127,7 @@ class SettingsLayer(Layer):
     TITLE = "Settings"              # its window's and its chip's (the app table)
     BAR = "settings"                # its bar strip, whose zone it lends
     ON_WALLPAPER = True
+    TITLE_BAR = True
     zone_gen = 0
     back_title = "Settings"
     # Its pages are the public UI API's, whose frames say what they change:
@@ -372,22 +236,83 @@ class SettingsLayer(Layer):
         # Licences with a licence's text a page under it
         self._rect = (0, 0, 0, 0)     # the layout's content rect, as the page takes it
         self._dt = 0.0                # the frame's dt, for a hosted page's clock
-        self.achievements = AchievementsPage(
-            ws.app_context("achievements", AchievementsPage.NEEDS), self._sub)
-        _pctx = ws.app_context("permissions", PermsPage.NEEDS + ("damage",))
-        self.licences = LicencesPage(ws.app_context("licences", LicencesPage.NEEDS), self._sub)
-        self.syslog = LogPage(self._sub, _pctx.damage, ws)
-        self.permits = PermsPage(_pctx, self._sub, _pctx.damage)
-        self.password = PasswordPage(ws, self._sub, _pctx.damage, done=self._pw_done)
-        self.services = ServicesPage(self, self._sub, _pctx.damage)
-        self.pages = SettingsPages(self, self._sub, _pctx.damage, self._drop)
-        self.wifi = _wifi_ui.WifiPage(self, self._sub, _pctx.damage)
-        self._damage = _pctx.damage
+        # Its pages, each made (its module imported) at its first use (`_made`)
+        self._made = {}
+        # (the Permissions page's roles, `perms_ui.PermsPage.NEEDS`, and the
+        # damage every page draws under)
+        self._pctx = ws.app_context("permissions", ("carts", "install", "nav", "damage"))
+        self._damage = self._pctx.damage
         self.setup = None             # Set up's page, made at its first open (`open_setup`)
         self.setup_alone = False      # the setup was opened over no rows (`open_setup`)
         self._setup_back = False      # the page the setup opened did its job: back to it
         self._rows = None             # the rows' page, made at its first use (`rows`)
         self.back_title = "Settings"
+
+    # -- its pages, each made at its first use -------------------------------
+
+    def _page(self, key):
+        p = self._made.get(key)
+        if p is None:
+            p = self._made[key] = self._make(key)
+        return p
+
+    def _make(self, key):
+        ws, sub, dmg = self.ws, self._sub, self._damage
+        if key == "achievements":
+            from achievements_ui import AchievementsPage as P
+            return P(ws.app_context("achievements", P.NEEDS), sub)
+        if key == "licences":
+            from about_ui import LicencesPage as P
+            return P(ws.app_context("licences", P.NEEDS), sub)
+        if key == "syslog":
+            from log_ui import LogPage
+            return LogPage(sub, dmg, ws)
+        if key == "permits":
+            from perms_ui import PermsPage
+            return PermsPage(self._pctx, sub, dmg)
+        if key == "password":
+            from password_ui import PasswordPage
+            return PasswordPage(ws, sub, dmg, done=self._pw_done)
+        if key == "services":
+            from services_ui import ServicesPage
+            return ServicesPage(self, sub, dmg)
+        if key == "pages":
+            from settings_ui import SettingsPages
+            return SettingsPages(self, sub, dmg, self._drop)
+        import wifi_ui
+        return wifi_ui.WifiPage(self, sub, dmg)
+
+    @property
+    def achievements(self):
+        return self._page("achievements")
+
+    @property
+    def licences(self):
+        return self._page("licences")
+
+    @property
+    def syslog(self):
+        return self._page("syslog")
+
+    @property
+    def permits(self):
+        return self._page("permits")
+
+    @property
+    def password(self):
+        return self._page("password")
+
+    @property
+    def services(self):
+        return self._page("services")
+
+    @property
+    def pages(self):
+        return self._page("pages")
+
+    @property
+    def wifi(self):
+        return self._page("wifi")
 
     @property
     def rows(self):
@@ -883,9 +808,6 @@ class SettingsLayer(Layer):
             self._wifi_ask(ssid)
         if ok and self.showing("setup"):
             self._setup_back = True       # the setup's Wi-Fi step, from the next frame
-        addon = getattr(ws, "addon", None)
-        if ok and addon is not None:
-            addon.nudge()       # a console with no browser console fetches it now
         ws.mark_dirty()
         return ok
 
@@ -909,7 +831,8 @@ class SettingsLayer(Layer):
 
     def wifi_listed(self):
         """How many of the networks the last scan found the panel lists."""
-        return min(len(self.wifi_nets), _wifi_ui.NETS)
+        import wifi_ui
+        return min(len(self.wifi_nets), wifi_ui.NETS)
 
     def _wifi_open(self, _pid=None):
         self.wifi_enter()
@@ -1372,38 +1295,25 @@ class SettingsLayer(Layer):
 
     def _close_engine(self, page):
         """Page `page`'s visit is over: its engine keeps its built page and
-        lets the rest go (`Engine.close`)."""
-        if page in SettingsPages.PAGES:
-            self.pages.close(page)
-        else:
-            holder = _ENGINES.get(page)
-            held = getattr(self, holder) if holder is not None else None
-            if held is not None:          # Set up's, made at its first open
-                held.close()
+        lets the rest go (`Engine.close`); a page never made has nothing to
+        let go, and is not made for it."""
+        holder = _ENGINES.get(page)
+        if holder is None:                # one of settings_ui's pages
+            held = self._made.get("pages")
+            if held is not None and page in held.PAGES:
+                held.close(page)
+            return
+        held = self.setup if holder == "setup" else self._made.get(holder)
+        if held is not None:              # (Set up's, made at its first open)
+            held.close()
 
     def level(self, key):
-        """A level row's (value, lowest, highest): the stored value, else the
-        row's default, held in its range."""
-        lo, hi, dflt = LEVELS[key]
-        try:
-            v = int(self.ws.system.get(key, dflt))
-        except (TypeError, ValueError):
-            v = dflt
-        return max(lo, min(hi, v)), lo, hi
+        """A level row's (value, lowest, highest) (`settings_model.level`)."""
+        return _level(self.ws, key)
 
     def set_level(self, key, v):
-        """Store a level row's value, held in its range; VOLUME also sets the
-        console's level, which every audio session mixes at, and BRIGHTNESS
-        the panel's light where the board's dims (the idle ladder's)."""
-        lo, hi, _dflt = LEVELS[key]
-        v = max(lo, min(hi, int(v)))
-        self.ws.system.set(key, v)
-        if key == "volume":
-            console_volume(v)
-        elif key == "brightness":
-            lad = getattr(self.ws, "idle_ladder", None)
-            if lad is not None:
-                lad.brightness(v)
+        """Store a level row's value (`settings_model.set_level`)."""
+        _set_level(self.ws, key, v)
 
     # -- About ----------------------------------------------------------------------
 
@@ -1494,17 +1404,6 @@ class SettingsLayer(Layer):
             return Layer.typing(self)
         return (self.page is None and self._focused == "name" and self.ws.text.can_type()
                 and Layer.typing(self))
-
-    def cancel(self):
-        """Mic in a field: the password prompt closes; the Name's open edit
-        ends with the text it began from, focus staying on it (the toolkit's
-        cancel)."""
-        if self.page == "wifi":
-            if self.wifi_pick is None:
-                return False
-            self._wifi_cancel()
-            return True
-        return Layer.cancel(self)
 
     # -- the frame --------------------------------------------------------------------
 
@@ -1712,17 +1611,6 @@ del _L
 _ENGINES = {"wifi": "wifi", "achievements": "achievements", "licences": "licences", "log": "syslog",
             "permissions": "permits", "password": "password", "services": "services",
             "setup": "setup"}
-
-
-def board_name():
-    """This board's name as About says it, None off a board (the host)."""
-    try:
-        import moy_ota
-    except ImportError:
-        return None
-    board = getattr(moy_ota, "BOARD", None)
-    names = getattr(moy_ota, "BOARD_NAMES", None) or {}
-    return board_words(names.get(board, str(board))) if board else None
 
 
 def _idle_word(secs):

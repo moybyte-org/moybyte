@@ -366,12 +366,19 @@ static size_t env_len(const char *e) {
     return n;
 }
 
+// A U-mode process's memory -- its stacks and its maps -- is a block of the
+// PSRAM ledger's PROCS row (moy_mem.h), so the run's reservation sees it
+// taken (THE RUNS).
+static void *u_take(size_t len) {
+    return moy_mem_take(moy_mem_kind_row(MOY_MEM_PROCS), len, MOY_U_ALIGN, MOY_KMEM_PSRAM);
+}
+
 // Memory a process could read, zeroed and freed: what a dead process held
 // never reaches the next holder of the heap's block.
 void moy_os_u_scrub_free(void *mem) {
     if (mem != NULL) {
         memset(mem, 0, heap_caps_get_allocated_size(mem));
-        heap_caps_free(mem);
+        (void)moy_mem_give(mem);
     }
 }
 
@@ -384,11 +391,11 @@ static int u_thread(thr_t *t) {
     size_t extra = first ? u_strings(p->argv, &argc) + (argc + 1) * sizeof(char *)
                            + env_len(p->env) + 16 : 0;
     uint32_t len = MOY_U_UP(p->caps.stack + sizeof(u_area_t) + extra);
-    uint8_t *mem = heap_caps_aligned_alloc(MOY_U_ALIGN, len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    uint8_t *mem = u_take(len);
     moy_u_space_t *u = moy_os_alloc(sizeof *u);
     if (mem == NULL || u == NULL || moy_u_add(p->u, (uint32_t)mem, (uint32_t)mem + len,
                                               MOY_U_R | MOY_U_W) != 0) {
-        heap_caps_free(mem);
+        (void)moy_mem_give(mem);
         moy_os_free(u);
         return ENOMEM;
     }
@@ -1242,8 +1249,9 @@ int moy_os_moy_term_size(int *cols, int *rows) {
 // -- the rows: a game's screen -------------------------------------------------------
 //
 // A game's screen is its pid's slot (native/moy_kernel/moy_screen_slot.h),
-// opened with the game and closed at its stop: moy_present copies the
-// module's pixels in, waiting while the console holds the last frame.
+// opened with the game and closed at its stop: moy_present hands the
+// module's pixels over, waiting while the console holds the last frame
+// (moy_screen_slot.h: copied in, or lent while the front shows them).
 
 int moy_os_moy_screen(int *w, int *h) {
     thr_t *t = moy_os_enter();
@@ -1274,6 +1282,25 @@ int moy_os_moy_present(const void *px, size_t n) {
     int r = moy_screen_slot_present(t->p->pid, px, n);
     if (r != 0) {
         // a game's slot gone is its stop
+        moy_os_errno_set(r == -ENODEV ? EINTR : -r);
+        r = -1;
+    }
+    moy_os_leave(t);
+    return r;
+}
+
+// A palette frame whose 256 colours lie apart from its indices
+// (moy_screen_slot_present_lut): `lut_n` is their 512 bytes.
+int moy_os_moy_present_lut(const void *px, size_t n, const void *lut, size_t lut_n) {
+    thr_t *t = moy_os_enter();
+    if (t == NULL || !t->p->game) {
+        moy_os_errno_set(ENODEV);
+        moy_os_leave(t);
+        return -1;
+    }
+    int r = lut_n == MOY_SCREEN_SLOT_PAL_BYTES
+            ? moy_screen_slot_present_lut(t->p->pid, px, n, (const uint16_t *)lut) : -EINVAL;
+    if (r != 0) {
         moy_os_errno_set(r == -ENODEV ? EINTR : -r);
         r = -1;
     }
@@ -1535,11 +1562,11 @@ void *moy_os_u_map(moy_os_proc_t *p, size_t len) {
     }
     uint32_t n = MOY_U_UP(len);
     map_t *m = moy_os_alloc(sizeof *m);
-    void *mem = heap_caps_aligned_alloc(MOY_U_ALIGN, n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    void *mem = u_take(n);
     if (m == NULL || mem == NULL
         || moy_u_add(p->u, (uint32_t)mem, (uint32_t)mem + n, MOY_U_R | MOY_U_W) != 0) {
         moy_os_free(m);
-        heap_caps_free(mem);
+        (void)moy_mem_give(mem);
         return NULL;
     }
     memset(mem, 0, n);
@@ -1780,7 +1807,8 @@ void moy_os_u_fault(moy_u_space_t *s, uint32_t *f, uint32_t cause, uint32_t pc, 
     t->in_row++;
     moy_os_proc_t *p = t->p;
     const moy_u_proc_t *u = p->u;
-    uint32_t at = pc >= u->lo && pc < u->hi ? pc - u->vbase : pc;
+    bool mine = u->thi != 0 ? pc >= u->tlo && pc < u->thi : pc >= u->lo && pc < u->hi;
+    uint32_t at = mine ? pc - u->vbase : pc;
     int sig;
     const char *why = u_why(cause, &sig);
     const char *name = (!p->service || p->game) && p->argv != NULL && p->argv[0] != NULL

@@ -46,9 +46,11 @@
 // them all (moy_lease_vm_stop), each as its owner's sweep would, so the
 // next VM finds the drivers closed and free; machine.PWM's LEDC channels go
 // from the LEDC book with them (moy_ledc.h). What is not the VM's stays:
-// the radio's rows (THE RADIO), a C service's pins (the webhost's), and a
-// device a compiled program holds by handle in the kernel's handle table
-// (moy_dev.h, moy_dev_holds), which its process's end lets go.
+// the radio's rows (THE RADIO), a C service's pins (the webhost's), the
+// media service's MEDIA row (its run is its own process and plays on through
+// a stop, moy_media.h), and a device a compiled program holds by handle in
+// the kernel's handle table (moy_dev.h, moy_dev_holds), which its process's
+// end lets go.
 //
 // THE RADIO. The WiFi station is off unless something holds it (the
 // consoles' rule, .claude/rules/boards.md): MOY_LEASE_WIFI is a SHARED class
@@ -62,8 +64,12 @@
 // "http", a stream's "media", a native process's "native", a radio link's
 // port's "net") are one row it owns, so its end
 // (moy_lease_sweep) lets exactly its holds go and the listing names who
-// holds the radio. A hold is idempotent per tag and owner; a row goes with
-// its last tag; the station is held while any row is. The rows are the
+// holds the radio. A hold is idempotent per tag and owner, but for the
+// shell's "sh", which is counted: each network command holds it for its run,
+// several at once across the faces and the door (an `ssh` session's for its
+// whole length), and each release lets go one, the tag with the last; owner
+// 0's release lets every hold go. A row goes with its last tag; the station
+// is held while any row is. The rows are the
 // station's one book: after every change (a hold, a release, a drop, a
 // sweep, a reset) the table hands its mask to the WiFi driver
 // (moy_wifi_book, weak), which powers the station on at the first holder and

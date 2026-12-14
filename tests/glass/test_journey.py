@@ -40,7 +40,7 @@ import json
 import os
 
 import glass
-from glass import needs
+from glass import needs, chaos
 
 NAME = "Journey Moy"
 PASSWORD = "moonbeam42"
@@ -86,10 +86,12 @@ def _jsettings(r):
 def _jsub(key):
     return _jsettings(ws.settings_layer._sub.box(key))
 def _jnet(names):
+    nets = ws.settings_layer.wifi_nets
     for row in ws.settings_layer.wifi.engine.s._v['nets']:
-        for n in names:
-            if row.name == n[:len(row.name)]:
-                return n, _jsub('%s/join' % row.id)
+        k = int(row.id[3:])
+        n = str(nets[k][0]) if k < len(nets) else None
+        if n in names and row.name == n[:len(row.name)]:
+            return n, _jsub('%s/join' % row.id)
     return None
 def _josk():
     o = ws.osk
@@ -225,7 +227,10 @@ class Walk:
         self.taps += 1
 
     def sub(self, key, what):
-        self.tap(self.val("ws._g['_jsub'](%r)" % key), what)
+        # a step's buttons are laid out by the frame that draws it, which can
+        # come after the step itself changed: wait for the rect, then tap
+        self.tap(self.until("ws._g['_jsub'](%r)" % key, "%s on the glass" % what,
+                            timeout=10.0), what)
 
     def type(self, text, enter=True, clear=0):
         """`text` typed on the on-screen keyboard where one came up, a
@@ -308,7 +313,12 @@ def _wifi(w):
     if typed is not None:
         w.until("ws.input_policy.typing()", "the password field typing")
         w.type(typed)
-    w.until("ws.wifi.status()[0]", "joined", timeout=45)
+    try:
+        w.until("ws.wifi.status()[0]", "joined", timeout=45)
+    except AssertionError as e:
+        page = w.val("(ws.settings_layer.wifi_pick, ws.settings_layer.wifi_msg)")
+        raise AssertionError("%s: %r tapped, the page asks for %r and says %r"
+                             % (e, ssid, page[0], page[1])) from None
     w.until("ws.settings_layer.page == 'setup' and __import__('setup_ui').s.connected",
             "back on the setup, joined")
     return ssid
@@ -373,6 +383,7 @@ def _faster(w):
 
 
 @needs("console", "uitree")
+@chaos
 def test_the_first_ten_minutes_from_the_setup_to_a_first_make(board):
     import on_glass
     import push_cart as pc

@@ -34,6 +34,21 @@ int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contac
 #include "moycore_run.h"
 #include "moy_buf.h"
 #include "moy_proc.h"
+#include "moy_screen_slot.h"
+
+// A native game's frame call and its audio verbs (native/moy_elf/moy_os.h):
+// weak, for an image without the native tier.
+int moy_os_game_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms,
+                      uint32_t max_us, const int32_t *in, int n_in);
+int moy_os_game_sound(uint32_t pid, int32_t *out, int max);
+int moy_os_game_pmem(uint32_t pid, int32_t out[256]);
+#pragma weak moy_os_game_frame
+#pragma weak moy_os_game_sound
+#pragma weak moy_os_game_pmem
+// native/moy_store/moy_save.h's, where the image links the saver.
+int moy_save_pmem(const char *path, const int32_t *cells);
+#pragma weak moy_save_pmem
+#define SAVE_NOT_HERE 19                // MOY_ENODEV: a volume this task does not reach
 
 _Static_assert(MOY_PLAY_UPC == MOY_UPC_CLASSES, "a run's books carry every crossing class");
 
@@ -202,8 +217,9 @@ uint32_t moy_play_stack_free(void) {
 #include "moy_kernel.h"
 #pragma weak moy_kernel_arm
 #pragma weak moy_kernel_arm_pid
-// The OS log's current process (moy_log.h): the run's, set by the console
-// as it starts the run, before the launch. Weak: an image without the log.
+// The OS log's current process (moy_log.h): the run's, which its start in
+// the running set (moy_play_begin, below) made current before the launch.
+// Weak: an image without the log.
 #include "moy_log.h"
 #pragma weak moy_log_current
 
@@ -251,6 +267,10 @@ static const moy_rt_ops_t RT_WASM = { "wasm", wasm_open, moycore_frame, false };
 #endif
 
 static const moy_rt_ops_t RT_PYTHON = { "python", NULL, NULL, true };
+// A native module's run (MOY_PLAY_ELF): its game is the Python Player's
+// process (runtime/run/elf_run.py), so it has no ops; its frames are the
+// console's, or the front's (THE NATIVE GAME IN FRONT, moy_play.h).
+static const moy_rt_ops_t RT_ELF = { "elf", NULL, NULL, true };
 
 void moy_play_rows(bool lua, bool wasm, bool python) {
     moy_rt_remove("lua");
@@ -303,6 +323,18 @@ typedef struct {
     bool armed;                     // the crash record names this run
     bool reseed;                    // a lockstep frame starts: seed libmoy first
     char path[192];                 // the cart's folder
+    // A native game's run (moy_play_program): its process, the frame words
+    // its frame messages carry, the console's 64 colours, and the presses,
+    // milliseconds and key its next message carries.
+    uint32_t prog;
+    int32_t prog_in[MOY_PLAY_PROG_IN];
+    uint8_t prog_n;
+    bool prog_over;                 // its frame call said it ended: the console's to report
+    uint16_t prog_wire[64];
+    uint32_t prog_pressed, prog_ms;
+    int32_t prog_key;
+    char prog_pmem[160];            // where its pmem saves while it plays ("": none)
+    uint32_t prog_pmem_ms;          // its last save
 } run_t;
 
 // THE RUNS ARE ROWS: MOY_PLAY_RUNS of them, each a run's state, allocated
@@ -394,7 +426,14 @@ static int entry_seen(void *ctx, const moy_cat_entry_t *e) {
     }
     memcpy(c->info->runtime, line, n);
     c->info->runtime[n] = 0;
-    c->info->vm_free = moy_play_vm_free_at(c->path, e, &c->info->why, NULL, 0);
+    if (c->flags & (MOY_PLAY_WASM | MOY_PLAY_ELF)) {
+        c->info->vm_free = moy_play_vm_free_as(c->path, e, c->flags, &c->info->why);
+        if (c->flags & MOY_PLAY_ELF) {
+            snprintf(c->info->runtime, sizeof(c->info->runtime), "elf");
+        }
+    } else {
+        c->info->vm_free = moy_play_vm_free_at(c->path, e, &c->info->why, NULL, 0);
+    }
     c->info->game = moy_play_is_game(e);
     c->info->title[0] = 0;
     if (e->title.v != NULL && *e->title.v == '"') {
@@ -459,7 +498,7 @@ int moy_play_launch(const char *cart, const char *caller, uint32_t flags, uint32
     if (moy_cat_entry(cart, entry_seen, NULL, &c) != 0 || !c.seen) {
         return MOY_PLAY_NOCART;
     }
-    const moy_rt_ops_t *rt = moy_rt_get(R.info.runtime);
+    const moy_rt_ops_t *rt = (flags & MOY_PLAY_ELF) ? &RT_ELF : moy_rt_get(R.info.runtime);
     if (rt == NULL) {
         return MOY_PLAY_NORT;
     }
@@ -476,6 +515,8 @@ int moy_play_launch(const char *cart, const char *caller, uint32_t flags, uint32
     R.ptr[0] = R.ptr[1] = R.ptr[2] = 0;
     memset(R.slots, 0, sizeof(R.slots));
     R.view = 0;
+    R.prog = 0;
+    R.prog_n = 0;
     R.reseed = false;
     R.muted = false;
     R.pid = moy_log_current != NULL ? moy_log_current() : 0u;
@@ -611,6 +652,7 @@ static void refresh(run_t *r, int32_t *s) {
         s[SNAP_PLAYERS] = 2;
         s[SNAP_KEY] = 0;
         refresh_keys(s, 0, 0);
+        s[SNAP_WHEEL_X] = s[SNAP_WHEEL_Y] = 0;
         s[SNAP_TOUCH_X] = s[SNAP_TOUCH_Y] = s[SNAP_TOUCH_DOWN] = s[SNAP_TOUCH_MS] = 0;
         for (uint32_t k = 0; k < MOY_INPUT_SLOTS; k++) {
             s[SNAP_SLOT + k * 3u + 2u] = 0;     // nor contacts: only buttons cross
@@ -623,7 +665,7 @@ static void refresh(run_t *r, int32_t *s) {
     uint8_t slots[MOY_INPUT_SOURCES];
     uint8_t n = 1;
     s[SNAP_KEY] = 0;
-    int32_t ev = 0, mods = 0;
+    int32_t ev = 0, mods = 0, wx = 0, wy = 0;
     if (r->in != NULL && !r->muted) {
         moy_input_masks(r->in, MOY_INPUT_UNION, &held, &pressed);
         n = moy_input_players(r->in, slots);
@@ -636,8 +678,11 @@ static void refresh(run_t *r, int32_t *s) {
         s[SNAP_KEY] = moy_input_last_key(r->in);
         ev = moy_input_key_event(r->in);
         mods = moy_input_mods(r->in);
+        moy_input_wheel(r->in, &wx, &wy);
     }
     refresh_keys(s, ev, mods);
+    s[SNAP_WHEEL_X] = wx;
+    s[SNAP_WHEEL_Y] = wy;
     s[SNAP_BTN] = (int32_t)(held & MOY_PLAY_BUTTON_MASK);
     s[SNAP_BTNP] = (int32_t)(pressed & MOY_PLAY_BUTTON_MASK);
     s[SNAP_PLAYERS] = n < 1 ? 1 : n;
@@ -649,41 +694,52 @@ static void refresh(run_t *r, int32_t *s) {
     s[SNAP_TIME_MS] = (int32_t)(moycore_run_now_ms() - r->start_ms);
 }
 
+// One audio verb (moycore_run.h's AQ_* op and its two words) into the run's
+// session; a session that is gone is let go (STALE): false.
+static bool aud_op(run_t *r, int32_t op, int32_t a, int32_t b) {
+#ifndef MOY_PLAY_AUDIO
+    (void)r;
+    (void)op;
+    (void)a;
+    (void)b;
+    return true;
+#else
+    if (r->audio == 0u) {
+        return false;
+    }
+    int rc = 0;
+    switch (op) {
+        case AQ_SFX: rc = moy_aud_sfx(r->audio, a, b < 0 ? -1 : b); break;
+        case AQ_MUSIC: rc = moy_aud_music(r->audio, a, b != 0); break;
+        case AQ_BEEP:
+            if (a > 0 && b > 0) {
+                rc = moy_aud_beep(r->audio, (float)a, (float)b / 1000.0f);
+            }
+            break;
+        case AQ_MUSIC_STOP: rc = moy_aud_music_stop(r->audio); break;
+        case AQ_SOUND_STOP: rc = moy_aud_stop(r->audio, a < 0 ? -1 : a); break;
+        case AQ_VOLUME: rc = moy_aud_level(r->audio, a); break;
+        default: break;
+    }
+    if (rc == MOY_AUD_STALE) {
+        r->audio = 0;
+        return false;
+    }
+    return true;
+#endif
+}
+
 // The tick's audio, in its order, into the run's session. A session that is
 // gone answers STALE, and the rest of the queue is dropped with it.
 static void drain(run_t *r, int32_t *aq) {
     int n = aq[0];
     aq[0] = 0;
-#ifndef MOY_PLAY_AUDIO
-    (void)r;
-    (void)n;
-#else
-    if (r->audio == 0u) {
-        return;
-    }
     for (int i = 0; i < n; i++) {
         const int32_t *q = aq + 1 + i * AQ_SLOTS;
-        int a = q[1], b = q[2];
-        int rc = 0;
-        switch (q[0]) {
-            case AQ_SFX: rc = moy_aud_sfx(r->audio, a, b < 0 ? -1 : b); break;
-            case AQ_MUSIC: rc = moy_aud_music(r->audio, a, b != 0); break;
-            case AQ_BEEP:
-                if (a > 0 && b > 0) {
-                    rc = moy_aud_beep(r->audio, (float)a, (float)b / 1000.0f);
-                }
-                break;
-            case AQ_MUSIC_STOP: rc = moy_aud_music_stop(r->audio); break;
-            case AQ_SOUND_STOP: rc = moy_aud_stop(r->audio, a < 0 ? -1 : a); break;
-            case AQ_VOLUME: rc = moy_aud_level(r->audio, a); break;
-            default: break;
-        }
-        if (rc == MOY_AUD_STALE) {
-            r->audio = 0;
+        if (!aud_op(r, q[0], q[1], q[2])) {
             return;
         }
     }
-#endif
 }
 
 // A tick the runaway watch ended: the run raised, with the stuck words. A
@@ -1006,10 +1062,97 @@ bool moy_play_front_live(void) {
     return F.live && live(F.run) != NULL;
 }
 
+// -- the native game in front --------------------------------------------------------
+
+// moy_os.h's frame words and sound queue (MOY_OS_FRAME_IN_*, MOY_OS_SOUND_MAX).
+enum { IN_X = 0, IN_Y = 1, IN_PTR = 2, IN_KEY = 3, IN_SWAP = 5, IN_REP = 13, IN_KEYREP = 14 };
+#define PROG_SOUNDS 32
+#define PROG_WAIT_US 50000u             // elf_run.py's WAIT_US_MAX
+#define PROG_ENDED (-4)                 // moy_os.h's MOY_OS_ENDED
+
+int moy_play_program(uint32_t run, uint32_t pid, const int32_t *in, int n,
+                     const uint16_t *wire64, const char *pmem) {
+    run_t *r = live(run);
+    if (r == NULL) {
+        return MOY_PLAY_STALE;
+    }
+    if (pid == 0u || r->info.why != MOY_PLAY_WHY_NATIVE || moy_os_game_frame == NULL) {
+        return MOY_PLAY_NORT;
+    }
+    if (n > MOY_PLAY_PROG_IN) {
+        n = MOY_PLAY_PROG_IN;
+    }
+    memset(r->prog_in, 0, sizeof(r->prog_in));
+    if (in != NULL && n > 0) {
+        memcpy(r->prog_in, in, (size_t)n * sizeof(int32_t));
+    }
+    r->prog_n = (uint8_t)(n > 0 ? n : 0);
+    memset(r->prog_wire, 0, sizeof(r->prog_wire));
+    if (wire64 != NULL) {
+        memcpy(r->prog_wire, wire64, sizeof(r->prog_wire));
+    }
+    r->prog_pressed = r->prog_ms = 0;
+    r->prog_key = 0;
+    snprintf(r->prog_pmem, sizeof(r->prog_pmem), "%s",
+             pmem != NULL && strlen(pmem) < sizeof(r->prog_pmem) ? pmem : "");
+    r->prog_pmem_ms = 0;
+    r->prog_over = false;
+    r->prog = pid;
+    return MOY_PLAY_OK;
+}
+
+// The game's screen: w x h, its frame's kind the frame call's.
+static const uint8_t *prog_screen(const run_t *r, int *w, int *h) {
+    int depth = 0;
+    return moy_screen_slot_pixels(r->prog, w, h, &depth);
+}
+
+// The game's frame written into the front's canvas (the console's composite,
+// or a banner over it, reads it there).
+static void prog_settle(run_t *r) {
+    int w = 0, h = 0;
+    uint16_t *px = F.ops->canvas(F.ops->ctx, &w, &h);
+    if (px != NULL) {
+        moy_screen_slot_wire(r->prog, px, w, r->prog_wire, r->prog_in[IN_SWAP] != 0);
+    }
+}
+
+// The rows of the canvas the glass shows for the run's declared view, as
+// the board's front was bound for it: false when it was bound for another,
+// or composes none and the run declares one.
+static bool front_view(const run_t *r, int h, int *sy, int *vh) {
+    *sy = 0;
+    *vh = h;
+    if (F.ops->view == NULL) {
+        return !r->view;
+    }
+    return F.ops->view(F.ops->ctx, r->view ? r->view_w : 0, r->view ? r->view_h : 0,
+                       sy, vh);
+}
+
 int moy_play_front(uint32_t run) {
     run_t *r = live(run);
     if (r == NULL) {
         return MOY_PLAY_STALE;
+    }
+    if (r->prog != 0u) {
+        // A native game: its frames are its screen's (moy_screen_slot.h),
+        // which only a front the canvas of that size presents takes, and
+        // never a match's (only a Lua or compiled run steps lockstep).
+        moy_match_t *m = moy_match_kernel();
+        int w = 0, h = 0, sw = 0, sh = 0;
+        if (F.ops == NULL || r->in == NULL || !r->info.game || r->info.raised || r->prog_over
+                || (m != NULL && m->s.live) || prog_screen(r, &sw, &sh) == NULL
+                || F.ops->canvas(F.ops->ctx, &w, &h) == NULL || w != sw || h != sh) {
+            return MOY_PLAY_NORT;
+        }
+        F.run = run;
+        F.live = true;
+        // Its presents lend their pixels from here (moy_screen_slot.h's
+        // THE LEND): the board shows a frame from where it lies, as a
+        // compiled cart's from its memory, and fences it as that does.
+        moy_screen_slot_lend(r->prog, F.ops->frame != NULL);
+        return MOY_PLAY_OK;
     }
     moycore_run_use(r->mc);
     // A Lua run: its frame is the console's canvas. A compiled cart's is its
@@ -1017,7 +1160,9 @@ int moy_play_front(uint32_t run) {
     // front (moy_play.h); with the VM down no frame hand-off is taken, and
     // the kernel's present shows the canvas the cart's blits write.
     bool wasm = moycore_RUN.wasm;
-    if (F.ops == NULL || r->rt->vm || r->in == NULL || r->view || r->info.raised
+    int vsy, vh;
+    if (F.ops == NULL || r->rt->vm || r->in == NULL
+            || !front_view(r, moycore_RUN.c.canvas.h, &vsy, &vh) || r->info.raised
             || (!r->info.vm_down && (wasm ? F.ops->frame == NULL || moycore_wasm_owed == NULL
                                           : strcmp(r->rt->name, "lua") != 0))) {
         return MOY_PLAY_NORT;
@@ -1036,6 +1181,15 @@ int moy_play_front(uint32_t run) {
 // started still reads the cart's memory or its copy, and the canvas holds
 // the frame (the console's composite shows the canvas).
 static void front_settle(void) {
+    run_t *r = live(F.run);
+    if (r != NULL && r->prog != 0u) {
+        if (F.ops->frame_fence != NULL) {
+            F.ops->frame_fence(F.ops->ctx);
+        }
+        moy_screen_slot_lend(r->prog, 0);
+        prog_settle(r);
+        return;
+    }
     if (!moycore_RUN.wasm || F.ops->frame == NULL || moycore_wasm_settle == NULL) {
         return;
     }
@@ -1048,7 +1202,9 @@ static void front_settle(void) {
 static int front_ended(int why) {
     run_t *r = live(F.run);
     if (r != NULL) {
-        moycore_run_use(r->mc);
+        if (r->prog == 0u) {
+            moycore_run_use(r->mc);
+        }
         front_settle();
     }
     moy_play_end(F.run, why);
@@ -1070,13 +1226,18 @@ static int front_back(void) {
     return -1;
 }
 
+static int front_prog(run_t *r, uint32_t now, uint32_t dt_us, uint32_t held,
+                      uint32_t pressed);
+
 int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
     run_t *r = live(F.run);
     if (!F.live || r == NULL) {
         F.live = false;
         return -1;
     }
-    moycore_run_use(r->mc);             // the canvas below is its row's
+    if (r->prog == 0u) {
+        moycore_run_use(r->mc);         // the canvas below is its row's
+    }
     // A Ctrl-C ends the run; the console's next upcall raises it.
     if (moy_play_interrupt_pending != NULL && moy_play_interrupt_pending()) {
         return front_ended(MOY_PLAY_END_SERIAL);
@@ -1115,6 +1276,12 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
     if (smp.any && F.ops->map != NULL) {
         int32_t x = smp.x, y = smp.y;
         bool in = F.ops->map(F.ops->ctx, &x, &y) && pad <= 0;
+        // a press outside the game, or on the notification banner over it,
+        // which the console's next frame opens
+        if (smp.edge && pad <= 0 && in && moy_chrome_note_at(x, y, now)) {
+            moy_chrome_note_press();
+            return front_back();
+        }
         if (smp.edge && !in && pad <= 0) {
             return front_back();
         }
@@ -1137,6 +1304,9 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
         }
         c[i].x = x;
         c[i].y = y;
+    }
+    if (r->prog != 0u) {
+        return front_prog(r, now, dt_us, held, pressed);
     }
     if (r->mc != NULL) {
         moy_input_slots_frame(r->slots, c, nc, r->mc->c.canvas.w, r->mc->c.canvas.h);
@@ -1187,8 +1357,10 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
     if (out & MOY_PLAY_QUIT) {
         return front_ended(MOY_PLAY_END_QUIT);
     }
-    if (out & MOY_PLAY_VIEW) {
-        return front_back();            // a view the console composes
+    // a view the console composes; else the rows of it the glass shows
+    int vsy, vh;
+    if (!front_view(r, h, &vsy, &vh)) {
+        return front_back();
     }
     if (render && shows) {
         // The frame the cart blitted goes from its memory; a banner over it,
@@ -1212,10 +1384,139 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
         }
     }
     if (render) {
-        moy_chrome_overlay_draw(px, w, h, moycore_RUN.c.canvas.wire, now);
+        moy_chrome_overlay_draw(px + (size_t)vsy * (size_t)w, w, vh,
+                                moycore_RUN.c.canvas.wire, now);
     }
     F.ops->present(F.ops->ctx, render);
     return render ? 1 : 0;
+}
+
+// One loop frame of a native game in front: its frame message (the buttons,
+// the pointer, the key typed, the milliseconds since the last message), its
+// next frame waited for as the console's frame waits (elf_run.py's
+// ElfGame), its audio verbs into the session, and the frame it presented
+// shown from its screen through the board's `frame` op -- a palette frame's
+// colours put in the wire order first -- or written into the canvas.
+static int front_prog(run_t *r, uint32_t now, uint32_t dt_us, uint32_t held,
+                      uint32_t pressed) {
+    if (moy_match_kernel() != NULL && moy_match_kernel()->s.live) {
+        return front_back();
+    }
+    float dt = (float)dt_us / 1000000.0f;
+    uint8_t ticks = 1;
+    if ((r->flags & MOY_PLAY_PACED) && r->tick != NULL && r->tick->rate > 0) {
+        moy_tick_plan(r->tick, (moy_tick_real_t)dt, &ticks);
+        if (ticks == 0) {
+            moy_input_keep_edges(r->in);
+        }
+    }
+    int32_t *in = r->prog_in;
+    if (r->muted) {
+        held = pressed = 0;
+    }
+    r->prog_pressed |= pressed & MOY_PLAY_BUTTON_MASK;
+    if (in != NULL && r->prog_n > IN_KEY) {
+        in[IN_X] = r->muted ? 0 : r->ptr[0];
+        in[IN_Y] = r->muted ? 0 : r->ptr[1];
+        in[IN_PTR] = r->muted ? 0 : r->ptr[2];
+        int32_t key = r->muted ? 0 : moy_input_last_key(r->in);
+        if (key != 0 && r->prog_key == 0) {
+            r->prog_key = key;
+        }
+        in[IN_KEY] = r->prog_key;
+    }
+    int rc = 0;
+    if (ticks > 0) {
+        uint32_t ms = (uint32_t)((uint64_t)dt_us * ticks / 1000u);
+        uint32_t wait = dt_us * ticks;
+        r->prog_ms += ms;
+        // The board's last show reads the screen no more: the call may let
+        // it go to the game's next present.
+        if (F.ops->frame_fence != NULL) {
+            F.ops->frame_fence(F.ops->ctx);
+        }
+        rc = moy_os_game_frame(r->prog, held & MOY_PLAY_BUTTON_MASK, r->prog_pressed,
+                               r->prog_ms, wait > PROG_WAIT_US ? PROG_WAIT_US : wait, in,
+                               r->prog_n);
+        if (rc < 0) {
+            // It ended: the console's next frame says how, from its own
+            // frame call, and the front takes it no more.
+            r->prog_over = true;
+            return front_back();
+        }
+        if (rc & MOY_SCREEN_SLOT_SENT) {
+            r->prog_pressed = r->prog_ms = 0;
+            r->prog_key = 0;
+            r->ptr[2] &= ~4;
+            if (r->prog_n > IN_KEYREP) {
+                in[IN_REP] = in[IN_KEYREP] = 0;
+            }
+        }
+        r->info.ticks += ticks;
+    }
+    if (moy_os_game_sound != NULL && r->audio != 0u) {
+        int32_t q[3 * PROG_SOUNDS];
+        int n = moy_os_game_sound(r->prog, q, PROG_SOUNDS);
+        for (int i = 0; i < n && aud_op(r, q[3 * i], q[3 * i + 1], q[3 * i + 2]); i++) {
+        }
+    }
+    r->info.frames++;
+    // Its pmem, saved while it plays as a compiled run's is (moycore_run.h's
+    // MOYCORE_PMEM_SAVE_MS): the image the game handed over, where it moved.
+    if (r->prog_pmem_ms == 0u) {
+        r->prog_pmem_ms = now;
+    }
+    if (r->prog_pmem[0] && moy_os_game_pmem != NULL && moy_save_pmem != NULL
+            && now - r->prog_pmem_ms >= MOYCORE_PMEM_SAVE_MS) {
+        int32_t cells[256];
+        r->prog_pmem_ms = now;
+        if (moy_os_game_pmem(r->prog, cells) == 1
+                && moy_save_pmem(r->prog_pmem, cells) == SAVE_NOT_HERE) {
+            r->prog_pmem[0] = 0;        // the console saves it at the run's end
+        }
+    }
+    int w = 0, h = 0;
+    uint16_t *px = F.ops->canvas(F.ops->ctx, &w, &h);
+    if (px == NULL) {
+        return front_back();
+    }
+    bool over = moy_chrome_overlay_up(now);
+    if (!(rc & MOY_SCREEN_SLOT_SHOWN) && !over) {
+        F.ops->present(F.ops->ctx, false);  // the last frame is on the glass
+        return 0;
+    }
+    if ((rc & MOY_SCREEN_SLOT_SHOWN) && !over && F.ops->frame != NULL) {
+        int sw = 0, sh = 0;
+        const uint8_t *fr = prog_screen(r, &sw, &sh);
+        uint16_t lut[256];
+        const uint16_t *lp = NULL;
+        if (!(rc & MOY_SCREEN_SLOT_DIRECT)) {
+            moy_screen_slot_lut(r->prog, lut, r->prog_wire, r->prog_in[IN_SWAP] != 0);
+            lp = lut;
+        }
+        const uint8_t *copy = NULL;
+        if (fr != NULL && F.ops->frame(F.ops->ctx, fr, lp, &copy)) {
+            // A lent frame goes back to its game once the show has its copy
+            // (moy_screen_slot.h's THE LEND): the game draws its next frame
+            // while the panel takes this one.
+            if (copy != NULL && F.ops->frame_fence != NULL) {
+                F.ops->frame_fence(F.ops->ctx);
+            } else {
+                copy = NULL;
+            }
+            moy_screen_slot_shown(r->prog, copy);
+            return 1;
+        }
+    }
+    if (rc & MOY_SCREEN_SLOT_SHOWN) {
+        moy_screen_slot_shown(r->prog, NULL);   // the frame is the slot's own now
+    }
+    prog_settle(r);
+    if (over) {
+        moy_chrome_overlay_draw(px, w, h, r->prog_wire, now);
+    }
+    F.ops->present(F.ops->ctx, true);
+    return 1;
 }
 
 // -- the serial words' Player half -------------------------------------------------
@@ -1302,4 +1603,171 @@ size_t moy_play_state_json(char *o, size_t n) {
             moy_match_peer_count(m, 0));
     }
     return at;
+}
+
+// -- the running set (moy_play.h, THE RUNNING SET) -------------------------------
+
+#include "moy_lease.h"
+#include "moy_evq.h"
+#include "moy_vmq.h"
+#include "moy_super.h"
+#pragma weak moy_log_spawn
+#pragma weak moy_log_write
+#pragma weak moy_log_set_current
+#pragma weak moy_lease_sweep
+#pragma weak moy_evq_close
+#pragma weak moy_vmq_drop
+#pragma weak moy_super_forget
+
+// The rows oldest first, `n` of them; `serving` a row's pid or 0. Static and
+// small: the set costs what its rows are, in a board's .bss.
+static struct {
+    uint32_t pid[MOY_PLAY_SET];
+    uint8_t at[MOY_PLAY_SET];
+    uint8_t n;
+    uint32_t serving;
+} g_set;
+
+static int set_of(uint32_t pid) {
+    for (uint8_t i = 0; pid != 0u && i < g_set.n; i++) {
+        if (g_set.pid[i] == pid) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+uint32_t moy_play_front_pid(void) {
+    for (uint8_t i = 0; i < g_set.n; i++) {
+        if (g_set.at[i] == MOY_PLAY_AT_FRONT) {
+            return g_set.pid[i];
+        }
+    }
+    return 0u;
+}
+
+// The current process, derived: the served run's, the front's, the shell's.
+static void set_current(void) {
+    if (moy_log_set_current == NULL) {
+        return;
+    }
+    uint32_t pid = g_set.serving != 0u ? g_set.serving : moy_play_front_pid();
+    moy_log_set_current(pid != 0u ? pid : MOY_LOG_SHELL);
+}
+
+static void set_place(uint8_t at_front_goes) {
+    for (uint8_t i = 0; i < g_set.n; i++) {
+        if (g_set.at[i] == MOY_PLAY_AT_FRONT) {
+            g_set.at[i] = at_front_goes;
+        }
+    }
+}
+
+int moy_play_begin(const char *name, uint8_t at, uint32_t *pid) {
+    *pid = moy_log_spawn != NULL ? moy_log_spawn(name != NULL ? name : "cart") : 0u;
+    if (*pid == 0u) {
+        return MOY_PLAY_NOMEM;
+    }
+    if (moy_log_write != NULL && name != NULL) {
+        char line[64];
+        int k = snprintf(line, sizeof(line), "start %s", name);
+        moy_log_write(MOY_LOG_INFO, *pid, line,
+                      k < 0 ? 0u : (size_t)k < sizeof(line) ? (size_t)k : sizeof(line) - 1u);
+    }
+    if (g_set.n >= MOY_PLAY_SET) {
+        return MOY_PLAY_FULL;
+    }
+    if (at == MOY_PLAY_AT_FRONT) {
+        set_place(MOY_PLAY_AT_BACK);
+    }
+    g_set.pid[g_set.n] = *pid;
+    g_set.at[g_set.n] = at <= MOY_PLAY_AT_OWN ? at : MOY_PLAY_AT_BACK;
+    g_set.n++;
+    set_current();
+    return MOY_PLAY_OK;
+}
+
+int moy_play_detach(uint32_t pid) {
+    int i = set_of(pid);
+    if (i >= 0 && g_set.at[i] == MOY_PLAY_AT_FRONT) {
+        g_set.at[i] = MOY_PLAY_AT_BACK;
+    }
+    set_current();
+    return i >= 0 ? MOY_PLAY_OK : MOY_PLAY_STALE;
+}
+
+int moy_play_promote(uint32_t pid) {
+    int i = set_of(pid);
+    set_place(MOY_PLAY_AT_BACK);
+    if (i >= 0) {
+        g_set.at[i] = MOY_PLAY_AT_FRONT;
+    }
+    set_current();
+    return i >= 0 || pid == 0u ? MOY_PLAY_OK : MOY_PLAY_STALE;
+}
+
+// The C half of process `pid`'s end: what the kernel holds for it.
+static void sweep(uint32_t pid) {
+    if (moy_lease_sweep != NULL) {
+        moy_lease_sweep(pid);
+    }
+    if (moy_evq_close != NULL) {
+        moy_evq_close(pid);             // its device handles with its queue
+    }
+    if (moy_vmq_drop != NULL) {
+        moy_vmq_drop(pid);
+    }
+    if (moy_super_forget != NULL) {
+        moy_super_forget(pid);
+    }
+}
+
+int moy_play_close(uint32_t pid, const char *why) {
+    if (pid <= MOY_LOG_SHELL) {
+        return MOY_PLAY_STALE;          // the kernel and the shell never end
+    }
+    int i = set_of(pid);
+    if (i >= 0) {
+        if (moy_log_write != NULL) {
+            const char *w = why != NULL ? why : "exit";
+            moy_log_write(MOY_LOG_INFO, pid, w, strlen(w));
+        }
+        for (uint8_t k = (uint8_t)i; k + 1u < g_set.n; k++) {
+            g_set.pid[k] = g_set.pid[k + 1u];
+            g_set.at[k] = g_set.at[k + 1u];
+        }
+        g_set.n--;
+        if (g_set.serving == pid) {
+            g_set.serving = 0u;
+        }
+    }
+    sweep(pid);
+    if (i >= 0) {
+        set_current();
+    }
+    return i >= 0 ? MOY_PLAY_OK : MOY_PLAY_STALE;
+}
+
+uint32_t moy_play_serve(uint32_t pid) {
+    uint32_t was = g_set.serving;
+    g_set.serving = set_of(pid) >= 0 ? pid : 0u;
+    set_current();
+    return was;
+}
+
+bool moy_play_set_at(uint32_t i, uint32_t *pid, uint8_t *place) {
+    if (i >= g_set.n) {
+        return false;
+    }
+    *pid = g_set.pid[i];
+    *place = g_set.at[i];
+    return true;
+}
+
+void moy_play_set_reset(void) {
+    while (g_set.n > 0u) {
+        moy_play_close(g_set.pid[g_set.n - 1u], "stop");
+    }
+    g_set.serving = 0u;
+    set_current();
 }

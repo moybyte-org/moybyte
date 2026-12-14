@@ -275,6 +275,7 @@ class TasksLayer(Layer):
     domain = "system"
     TITLE = TITLE                   # its window's and its chip's (the app table)
     BAR = None                      # its bar has no keys
+    TITLE_BAR = True
     back_title = TITLE              # the bar's chevron and title (BarLayer)
     zone_gen = 0                    # ...whose cache key: the title never moves
 

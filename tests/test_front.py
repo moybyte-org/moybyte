@@ -313,3 +313,13 @@ def test_a_shell_apps_grant_is_the_shells_and_a_grant_no_run_holds_asks(tmp_path
     assert nav.open_app("artwork")
     _frames(drv)
     assert ws.wm.top_kind() == "artwork"
+
+
+def test_the_due_opens_run_in_the_order_asked_and_empty_the_queue():
+    f = F.Front()
+    f.due = []
+    ran = []
+    f.due.append(lambda: ran.append(1))
+    f.due.append(lambda: ran.append(2))
+    f.run_due()
+    assert ran == [1, 2] and f.due == []

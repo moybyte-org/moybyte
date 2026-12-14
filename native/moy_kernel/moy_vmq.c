@@ -138,7 +138,7 @@ int moy_vmq_post(uint32_t pid, const char *name, const char *args, size_t n, uin
     }
     MOY_SYNC_UNLOCK(&s_lock);
     if (i < 0) {
-        free(a);
+        moy_kfree(a);
         return MOY_VMQ_FULL;
     }
     moy_evq_want(MOY_EVQ_WANT_POLL);
@@ -163,7 +163,7 @@ int moy_vmq_result(uint32_t ticket, char **ans, size_t *n) {
         s->kind = FREE;
     }
     MOY_SYNC_UNLOCK(&s_lock);
-    free(args);
+    moy_kfree(args);
     return rc;
 }
 
@@ -179,8 +179,8 @@ void moy_vmq_drop(uint32_t pid) {
             s->kind = FREE;
         }
         MOY_SYNC_UNLOCK(&s_lock);
-        free(a);
-        free(b);
+        moy_kfree(a);
+        moy_kfree(b);
     }
 }
 
@@ -294,7 +294,7 @@ int moy_vmq_answer(uint32_t ticket, const char *ans, size_t n) {
         i = -1;
     }
     MOY_SYNC_UNLOCK(&s_lock);
-    free(a);
+    moy_kfree(a);
     if (i < 0) {
         return MOY_VMQ_STALE;
     }
@@ -305,8 +305,8 @@ int moy_vmq_answer(uint32_t ticket, const char *ans, size_t n) {
 void moy_vmq_reset(void) {
     for (uint32_t i = 0; i < MOY_VMQ_SLOTS; i++) {
         if (s_slot[i].kind != HOP) {
-            free(s_slot[i].args);
-            free(s_slot[i].ans);
+            moy_kfree(s_slot[i].args);
+            moy_kfree(s_slot[i].ans);
             memset(&s_slot[i], 0, sizeof s_slot[i]);
         }
     }

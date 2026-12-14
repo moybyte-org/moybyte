@@ -7,10 +7,17 @@
 // turned to the card; off, given back. It nests, so a volume op that holds
 // the store's gate already nests. native/moy_sd names it weak: a board
 // without this panel calls nothing.
+//
+// moy_lcd_rail_settled(): returns once the rail the panel's bring-up raised
+// (`power poweron`) has settled, waiting out what is left of its 400 ms;
+// at once where it has, or where the board names no such rail. Whatever
+// rides the rail is asked after it: the card (native/moy_sd), the T-Deck
+// keyboard's C3 (the recovery floor).
 
-#ifndef MOY_LCD_H
-#define MOY_LCD_H
+#ifndef MOY_LCD_GATE_H
+#define MOY_LCD_GATE_H
 
 void moy_lcd_card_gate(int on);
+void moy_lcd_rail_settled(void);
 
-#endif // MOY_LCD_H
+#endif // MOY_LCD_GATE_H

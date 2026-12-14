@@ -279,7 +279,7 @@ The loader tries these in order and runs only bytes whose digest matches:
 1. **The site's hand-off**, when the window was opened by My consoles (§5).
 2. **IndexedDB** on this origin.
 3. **The board's own copy**, on a board whose store or card has room for it
-   (`[web] console` unset: the add-on as today, `AddonStep` and all). It is
+   (`[web] console` unset: the add-on, which an update brings with its image). It is
    served whole as one asset, `/p/<12 hex>/moybyte_web.pack`, and checked
    like the rest. It is the only way
    a browser that never saw the site starts a console on a LAN without

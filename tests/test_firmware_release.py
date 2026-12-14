@@ -376,16 +376,18 @@ def test_every_board_ci_builds_publishes_by_its_partition_table():
     warning in a log nobody reads): the CoreS3 SE and the Elecrow P4 built
     green for weeks with no manifest, image or add-on on the release. So each
     matrix row is in OTA_IMAGES or NO_OTA, and which one is its partition
-    table's answer: otadata and two OTA slots take a payload, anything else
-    cannot. The payload is the app image build.sh writes beside the merged
-    one board.toml's `[flash] image` names."""
+    table's answer: otadata and two OTA slots take a payload, and so do
+    otadata and one OTA slot beside the installer in `factory` (#111,
+    native/moy_installer); anything else cannot. The payload is the app image
+    build.sh writes beside the merged one board.toml's `[flash] image`
+    names."""
     from tools import board_config
     rows = _matrix_rows()
     assert rows and set(rows) == set(publish.OTA_IMAGES) | set(publish.NO_OTA)
     assert not set(publish.OTA_IMAGES) & set(publish.NO_OTA)
     for board, board_dir in rows.items():
         slots, otadata = _app_slots(board_dir)
-        dual = otadata and {"ota_0", "ota_1"} <= slots
+        dual = otadata and ({"ota_0", "ota_1"} <= slots or slots == {"factory", "ota_0"})
         assert dual == (board in publish.OTA_IMAGES), (board, sorted(slots))
         image = str(board_config.load(os.path.join(ROOT, board_dir))["flash"]["image"])
         app = (publish.OTA_IMAGES if dual else publish.NO_OTA)[board]

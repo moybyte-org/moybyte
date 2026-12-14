@@ -111,7 +111,7 @@ def flags_to_hex(flags):
 # every `store.X` lookup reaches them. Same bare-or-package fallback as every
 # shared module.
 from moy_store_base import THUMBS_DIR
-from moyimg import _b64_encode, encode_moyimg, decode_moyimg, text_sig
+from moyimg import _b64_encode, encode_moyimg, decode_moyimg, text_sig, pack_directory
 from moy_fs import (_mkdir, _exists, _read, _write, _remove, _copy,
                     _write_atomic, _read_recover, _read_bak, _forget_bak,
                     set_publish_root, _read_bytes, _write_bytes, _pmem_read,
@@ -201,6 +201,14 @@ def save_image(cart, name, text):
 # active scene, the one bare scene() iterates); the folder scan is the safety net. The
 # cart consumes them once in _init via scene()/load_scene() (data-only, #85 Variant A)
 # -- Project builds a widgets.Scenes from the raw blobs. json+os only, like the rest.
+
+
+def load_sprites(path):
+    """The sheet's text (sprites.moygfx) of the cart at `path`, or None."""
+    try:
+        return _read(path + "/" + SPRITES_NAME)
+    except OSError:
+        return None
 
 
 def load_scene(path, name):
@@ -320,10 +328,11 @@ def decode_text(blob):
 # `load(path)` is the whole cart, which the shelf merges into the entry it holds
 # (CartManager.rehydrate) and drops again when the workspace moves on (reslim).
 
-# What `load` reads beyond an entry: the cart's scripts, its assets, its tile
-# flags and its config. Only a loaded cart reads the last two (the Project's
-# flag table, a wallpaper after `rehydrate`), and the shelf draws neither.
-PAYLOADS = ("src", "src_before", "src_after", "sprites", "sounds", "map",
+# What `load` reads beyond an entry: the cart's scripts (and main's compiled
+# copy, `compiled_copy`), its assets, its tile flags and its config. Only a
+# loaded cart reads the last two (the Project's flag table, a wallpaper after
+# `rehydrate`), and the shelf draws neither.
+PAYLOADS = ("src", "mpy", "mpy_layout", "mpy_flags", "src_before", "src_after", "sprites", "sounds", "map",
             "images", "blocks", "scenes", "flags", "cfg")
 
 
@@ -342,10 +351,15 @@ def entry(path):
     return _native.entry(path)
 
 
-def load(path):
+def load(path, lean=False):
     """Load one .moy folder WHOLE into a cart dict, or None on error -- its
     `entry` and every one of its PAYLOADS. What opening a cart reads, and what
-    the shelf's rehydrate merges into the entry it holds.
+    the shelf's rehydrate merges into the entry it holds, `lean`: without
+    `sprites`, the key left out, whose one reader (the sheet's builder,
+    ProjectStore._build_sheet) reads the folder's file instead, and with a
+    Lua cart's scripts' texts None (`src`, and each in `src_before` and
+    `src_after`), which its run reads out of the folder as it parses
+    (lua_code.run_chunks) and every other reader through `source_text`.
 
     A corrupt cart (bad manifest.json, missing main.py, or anything else
     unexpected) returns None instead of throwing, so one broken folder can never
@@ -357,8 +371,22 @@ def load(path):
     from them by `Project`. An absent `flags.moyflags` is `None` here and
     all-zero there, which is SPEC.md 3.5's own reading of a missing file.
     native/moy_store/moy_cat.c's moy_cat_load: one arena, freed once the dict
-    is built."""
-    return _native.load(path)
+    is built.
+
+    `images` holds each loose images/<name>.moyimg as its text, and each
+    image of the cart's images.moypak that no loose one names as a reference
+    (moyimg.pack_directory), which a reader of the image reads when it decodes
+    it: a pack's texts are never held."""
+    c = _native.load(path, lean)
+    if c is not None:
+        packed = pack_directory(path)
+        if packed:
+            imgs = c.get("images") or {}
+            for name in packed:
+                if name not in imgs:
+                    imgs[name] = packed[name]
+            c["images"] = imgs
+    return c
 
 
 def entries(root=CARTS_DIR):
@@ -485,7 +513,7 @@ def set_editor(cart_dir, editor):
 # title + author, the tracker's gap 2 ("Cart manifest / metadata editing --
 # title, author, permissions not editable here"). `permissions` stays
 # READ-ONLY -- it gates privileged system-app identity + the network
-# capability (app_shell.py/artwork.py/appearance_app.py/calc_app.py check it,
+# capability (app_shell.py/artwork.py/appearance_app.py check it,
 # a cart's "network" grant hands it the wifi service), so turning it into a free-form kid toggle
 # is a separate, security-sensitive design question the tracker doesn't settle;
 # title/author are the unambiguous, low-risk half of the gap.
@@ -581,10 +609,13 @@ SAVE_KEPT = "kept"        # source won't compile but was written ANYWAY (`force`
 def compile_check(src):
     """Return (ok, message). ok is True when `src` is valid Python; otherwise
     message is a short human-readable syntax-error string. Uses compile() (no
-    exec), which exists on both CPython and MicroPython."""
+    exec), which exists on both CPython and MicroPython. A MemoryError is the
+    heap's, not the source's, and is raised."""
     try:
         compile(src, "<cart>", "exec")
         return True, ""
+    except MemoryError:
+        raise
     except SyntaxError as exc:
         msg = getattr(exc, "msg", None) or str(exc)
         lineno = getattr(exc, "lineno", None)
@@ -596,13 +627,15 @@ def compile_check(src):
 
 
 def is_compiled(cart):
-    """True for a compiled cart: a `"runtime": "wasm"` module, or a native one
-    (its manifest's `"moybyte": {"native": [chips]}`, main `main.<chip>.elf`).
+    """True for a compiled cart: a `"runtime": "wasm"` module, a native one
+    (its manifest's `"moybyte": {"native": [chips]}`, main `main.<chip>.elf`),
+    or a compiled Python one (main `main.mpy`, runtime/carts/code_area.py).
     Its main is a module, never text, rebuilt from its `src/` on a
     computer: no code write reaches it or its `src/`, the Code tab shows its
     `src/` to read, and a crash has no line to open."""
     cart = cart or {}
-    return cart.get("runtime") == "wasm" or bool(cart.get("native"))
+    return (cart.get("runtime") == "wasm" or bool(cart.get("native"))
+            or str(cart.get("main") or "").endswith(".mpy"))
 
 
 def is_python(cart):
@@ -657,19 +690,40 @@ def cart_sources(cart):
             + [n for n, _ in cart.get("src_after") or ()])
 
 
+def compiled_copy(cart):
+    """The compiled copy that runs in place of `cart`'s main: a Python main's
+    while it names main as it stands (`main.mpy` beside `main.py`,
+    native/moy_store/code_area.md section 3), a Lua main's signed chunk
+    (`main.luac` beside `main.lua`, runtime/carts/lua_code.py): its name, or
+    None. The load then leaves `src` None (and a Lua script's text in
+    `src_before`/`src_after` None where its chunk lies beside it), and
+    `source_text` reads the script when asked."""
+    return (cart or {}).get("mpy")
+
+
 def source_text(cart, name=None):
     """The in-RAM text of ONE of `cart`'s scripts, or None when it has no such
-    file. `name` None -- or main's own name -- is `src`."""
+    file: THE reader of a script's text. `name` None -- or main's own name --
+    is `src`. A script whose text the load left in the folder (`src` or a
+    source's text None: a compiled copy beside it, `compiled_copy`, or a lean
+    load's Lua script, `load`) is read from the folder the first time it is
+    asked for. A compiled cart's `src/` files load as names alone, each read
+    here the first time it is asked for."""
     if not cart:
         return None
     if is_compiled(cart):
         srcs = cart.get("src_after") or ()
         name = name if name is not None else (srcs[0][0] if srcs else None)
     elif name is None or name == cart.get("main", "main.py"):
+        if cart.get("src") is None and cart.get("path"):
+            cart["src"] = _read(cart["path"] + "/" + cart.get("main", "main.py"))
         return cart.get("src")
     for key in ("src_before", "src_after"):
-        for n, text in cart.get(key) or ():
+        for i, (n, text) in enumerate(cart.get(key) or ()):
             if n == name:
+                if text is None and cart.get("path"):
+                    text = _read(cart["path"] + "/" + n)
+                    cart[key][i] = (n, text)
                 return text
     return None
 
@@ -706,18 +760,29 @@ def save_code(cart, src, force=False, name=None):
     the exit paths write regardless and get SAVE_KEPT plus the syntax message to
     badge with. The gate still refuses on every SOFT path -- the idle debounce
     and the PLAY gate -- so half-typed source is never published mid-typing and
-    a broken cart is never RUN; it surfaces at the next run as crash-to-code."""
+    a broken cart is never RUN; it surfaces at the next run as crash-to-code.
+    A gate the heap was too short for raises its MemoryError on a soft path
+    and writes, KEPT, on an exit."""
     if is_compiled(cart):
         # A compiled cart runs its module, which is rebuilt from `src/` on a
         # computer: a write here would be an edit Play never runs, and no
         # text write may ever replace the module.
         return SAVE_BAD_SYNTAX, "a compiled cart's code is rebuilt on a computer"
-    ok, msg = runtime_compile_check(cart, src)
+    try:
+        ok, msg = runtime_compile_check(cart, src)
+    except MemoryError as exc:
+        if not force:
+            raise                       # the caller's to make room for (compile_check)
+        ok, msg = False, str(exc)       # an exit writes what it cannot check
     if not ok and not force:
         return SAVE_BAD_SYNTAX, msg
     if name is None:
         name = cart.get("main", "main.py")
     _write_atomic(cart["path"] + "/" + name, src)
+    if name == cart.get("main", "main.py"):
+        drop_copy(cart)
+    elif name.endswith(".lua"):
+        drop_chunk(cart, name)
     set_source(cart, name, src)
     return (SAVE_OK, "") if ok else (SAVE_KEPT, msg)
 
@@ -828,12 +893,15 @@ def save_blocks(cart, program):
     SAVE_BAD_SYNTAX with a message if the compiled source won't parse or the
     program is malformed (a BlockError) -- in which case NEITHER file is touched,
     so a corrupt edit can never truncate the cart or strand a broken main.py.
-    Writes blocks.json first then main.py; both are atomic."""
+    Writes blocks.json first then main.py; both are atomic. A MemoryError is
+    raised, as compile_check raises it."""
     if not is_python(cart):
         return SAVE_BAD_SYNTAX, "blocks make Python, and this cart is not Python"
     blocks = _import_blocks()
     try:
         src = blocks.compile_blocks(program)
+    except MemoryError:
+        raise                           # the heap's, not the program's (compile_check)
     except Exception as exc:            # noqa: BLE001 -- BlockError / bad tree
         return SAVE_BAD_SYNTAX, str(exc)
     ok, msg = compile_check(src)        # belt-and-braces: the emitted code must parse
@@ -849,8 +917,35 @@ def save_blocks(cart, program):
     # serialized for the file, so the snapshot is exactly what was written.
     cart["blocks"] = json.loads(text)
     _write_atomic(cart["path"] + "/main.py", src)
+    drop_copy(cart)
     cart["src"] = src
     return SAVE_OK, ""
+
+
+def drop_copy(cart):
+    """`cart`'s compiled copy of its main (`compiled_copy`) removed: main was
+    written, and the copy names the text it replaced. A copy that outlives
+    this (a cut-short remove, a write from elsewhere) names a main that no
+    longer stands, and the load runs main's text instead."""
+    main = cart.get("main", "main.py")
+    if main.endswith(".py") and cart.get("path"):
+        try:
+            _remove(cart["path"] + "/" + main[:-3] + ".mpy")
+        except OSError:
+            pass
+    elif main.endswith(".lua"):
+        drop_chunk(cart, main)
+    cart["mpy"] = None
+
+
+def drop_chunk(cart, name):
+    """Lua script `name`'s signed chunk (`name` + "c", runtime/carts/lua_code.py)
+    removed: the script was written, and the chunk is the text it replaced."""
+    if cart.get("path"):
+        try:
+            _remove(cart["path"] + "/" + name + "c")
+        except OSError:
+            pass
 
 
 # --- persistent cart memory (pmem, TIC-80-style) ----------------------------
@@ -1125,7 +1220,7 @@ def duplicate(cart, root=CARTS_DIR, new_title=None, ns=USER_NS):
     if is_compiled(cart) and cart.get("path"):
         return _duplicate_compiled(cart, root, new_title, ns)
     dup = create(new_title or (cart["title"] + " copy"), root,
-                 src=cart["src"], cfg=dict(cart["cfg"]), edit=cart["edit"], type=cart["type"],
+                 src=source_text(cart), cfg=dict(cart["cfg"]), edit=cart["edit"], type=cart["type"],
                  runtime=cart.get("runtime", "python"), main=cart.get("main", "main.py"),
                  scenes=dict(cart.get("scenes") or {}),      # #85: copy scene assets +
                  scene_order=list(cart.get("scene_names") or []),  # their manifest order
@@ -1216,7 +1311,9 @@ def delete(cart):
 from moy_docs import (_load_store_json, WIFI_STORE_NAME, wifi_store_path,
                       _wifi_networks, load_wifi, save_wifi, remember_wifi, forget_wifi,
                       SYSTEM_DIR, SETTINGS_NAME, system_store_path, parse_settings,
-                      settings_text, load_system, save_system, save_system_steps, mark_setup)
+                      settings_text, load_system, save_system, save_system_file,
+                      save_system_steps, mark_setup, PREFS_NAME, prefs_path, load_prefs,
+                      save_prefs_file)
 from moy_pack import (save_package, rename_package, pack_skip, pack, unpack, adopt,
                       import_archive, import_base, import_target, install_staged)
 from moy_seed import (

@@ -42,6 +42,8 @@ typedef struct {
   lua_State *L;
   ZIO *Z;
   const char *name;
+  lu_byte aligned;  /* Moybyte: a MOY_LUAC_FIXED chunk */
+  lu_byte fixed;  /* Moybyte: its code may stay where the reader put it */
 } LoadState;
 
 
@@ -151,6 +153,21 @@ static TString *loadString (LoadState *S, Proto *p) {
 
 static void loadCode (LoadState *S, Proto *f) {
   int n = loadInt(S);
+  if (S->aligned) {  /* Moybyte: skip the pad; in place where the bytes stay */
+    int pad = loadByte(S);
+    size_t size = (size_t)n * sizeof(Instruction);
+    while (pad-- > 0)
+      (void)loadByte(S);
+    if (S->fixed && S->Z->n >= size
+        && (size_t)S->Z->p % sizeof(Instruction) == 0) {
+      f->code = (Instruction *)(void *)S->Z->p;
+      f->sizecode = n;
+      f->fixed = 1;
+      S->Z->p += size;
+      S->Z->n -= size;
+      return;
+    }
+  }
   f->code = luaM_newvectorchecked(S->L, n, Instruction);
   f->sizecode = n;
   loadVector(S, f->code, n);
@@ -302,8 +319,12 @@ static void checkHeader (LoadState *S) {
   checkliteral(S, &LUA_SIGNATURE[1], "not a binary chunk");
   if (loadByte(S) != LUAC_VERSION)
     error(S, "version mismatch");
-  if (loadByte(S) != LUAC_FORMAT)
-    error(S, "format mismatch");
+  S->aligned = 0;
+  switch (loadByte(S)) {
+    case LUAC_FORMAT: break;
+    case MOY_LUAC_FIXED: S->aligned = 1; break;  /* Moybyte */
+    default: error(S, "format mismatch");
+  }
   checkliteral(S, LUAC_DATA, "corrupted chunk");
   checksize(S, Instruction);
   checksize(S, lua_Integer);
@@ -318,7 +339,7 @@ static void checkHeader (LoadState *S) {
 /*
 ** Load precompiled chunk.
 */
-LClosure *luaU_undump(lua_State *L, ZIO *Z, const char *name) {
+LClosure *luaU_undump(lua_State *L, ZIO *Z, const char *name, int fixed) {
   LoadState S;
   LClosure *cl;
   if (*name == '@' || *name == '=')
@@ -329,6 +350,7 @@ LClosure *luaU_undump(lua_State *L, ZIO *Z, const char *name) {
     S.name = name;
   S.L = L;
   S.Z = Z;
+  S.fixed = (lu_byte)fixed;
   checkHeader(&S);
   cl = luaF_newLclosure(L, loadByte(&S));
   setclLvalue2s(L, L->top.p, cl);

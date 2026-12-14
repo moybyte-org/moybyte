@@ -727,7 +727,7 @@ SCREENS = {
     "files": _app("files"),
     "getcarts": _app("getcarts"),
     "storybook": _app("storybook"),
-    "calc": _app("calc"),
+    "calc": _RESET + "?_ws_cart('Calc') is not None\nws.open(_ws_cart('Calc'))",
     "paint": _app("artwork"),
     "myart": _app("myart"),
     "music": _app("jukebox"),

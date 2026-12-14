@@ -125,9 +125,17 @@ void moy_wasm_session_terminate(void);
 // From a session's thread: run fn(arg) on the MicroPython task, which is
 // blocked in a call of that session's (or steps a WASI command's,
 // modmoy_wasm.c), and wait for it. fn runs with the VM available
-// and must catch its own exceptions. Returns 0, or -1 when there is no task
-// waiting to serve it (the call is then not made).
+// and must catch its own exceptions. Returns 0; -1 when there is no task
+// waiting to serve it; -2 from any other task while the MicroPython task is
+// blocked in a call of a session's, which nothing else can reach until that
+// call returns (the call is then not made).
 int moy_wasm_on_vm(void (*fn)(void *arg), void *arg);
+// THE SHORTFALL's wait (native/moy_kernel/moy_mem.h), from a task that got
+// -2 above: true once the MicroPython task is out of every session's call,
+// waited for up to the runaway watch's longest budget and a poll either
+// side; false past that, or at once from a lane of that session (its frame
+// waits on the lane). The caller holds nothing while it waits.
+bool moy_wasm_vm_wait(void);
 
 #ifndef MOY_WASM_JS
 // From ops->runtime_up: register `rows` for imports from `module` as they
@@ -204,7 +212,8 @@ void moy_wasm_session_lane_wait(int lane);
 // suspends the lane's task (AOT code reads a termination only at an import
 // return, so a spinning lane would otherwise hold its core), mutes the ring
 // and strikes the lane for the session's life; a trap strikes it too. Each
-// lane's task stack is MOY_WASM_STACK_BYTES taken from THE SHARES' LANES row.
+// lane's task stack is MOY_WASM_STACK_BYTES charged to a LANES row of the
+// PSRAM ledger (native/moy_kernel/moy_mem.h), held to THE SHARES' LANES cap.
 #define MOY_WASM_TLANE_AUDIO 0
 #define MOY_WASM_TLANE_TIMER 1
 #define MOY_WASM_TLANES 2
@@ -228,7 +237,7 @@ typedef struct {
 int moy_wasm_tlanes_start(moy_wasm_env env, const moy_wasm_tlane_sink_t *sink,
                           char *err, size_t errlen);
 // From the session's thread, before the runtime goes: every lane stopped,
-// a struck one's task deleted, and the LANES row given back.
+// a struck one's task deleted, and the LANES row ended.
 void moy_wasm_tlanes_stop(void);
 
 // Whether the calling task is one of the running session's lanes: an import

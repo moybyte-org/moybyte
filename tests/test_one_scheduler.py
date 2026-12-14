@@ -121,7 +121,7 @@ def test_one_c_table_is_every_lua_program_s_moybyte():
         if f.name != "moycore_moybyte.c":
             assert 'lua_setglobal(L, "moybyte")' not in f.read_text(), f.name
     assert "moycore_mb_open" in (MOYCORE / "moycore_lua.c").read_text()
-    assert "__moybyte_fire" not in lua_ext.PRELUDE_HANDLES
+    assert "__moybyte_fire" not in "".join(lua_ext.prelude_handles())
     assert not hasattr(lua_ext, "lua_lit")
 
 
@@ -129,7 +129,7 @@ def test_libmoy_s_sandbox_bans_what_the_tier_s_does():
     def banned(text, name):
         m = re.search(r"%s\[\]\s*=\s*\{(.*?)\};" % name, text, re.S)
         return set(re.findall(r'"(\w+)"', m.group(1)))
-    ours = banned((MOYCORE / "moycore_lua.c").read_text(), "SANDBOX_BANNED")
+    ours = banned((MOYCORE / "moycore_sandbox.c").read_text(), "SANDBOX_BANNED")
     libmoy = banned((MOYCORE / "libmoy" / "moy_lua.c").read_text(), "BANNED")
     assert ours == libmoy and {"load", "dofile", "loadfile", "io", "require", "debug"} <= ours
 

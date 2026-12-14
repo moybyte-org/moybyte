@@ -1,7 +1,9 @@
 # moy_kernel: the kernel's entry and its crash record (moy_kernel.c), its
 # recovery floor (moy_recovery_floor.c) and task watchdog (moy_wd.c), its
-# first light (moy_boot.c) and the boot animation with its chime
-# (moy_boot_anim.c, moy_boot_play.c, moy_chime.c), the board's I2C bus (moy_bus.c), and the frame: the loop,
+# PSRAM ledger over the board's heap (moy_mem.c, moy_kmem.c, the module
+# `moy_mem`), its first light (moy_boot.c) and the boot animation with its chime
+# (moy_boot_anim.c, moy_boot_play.c, moy_chime.c), the board's profile (moy_board.c,
+# over the moy_board.gen.h the staging writes from board.toml), the board's I2C bus (moy_bus.c), and the frame: the loop,
 # the idle ladder, PERF and the dev channel (moy_loop.c, moy_idle.c,
 # moy_perf.c, moy_devch.c, the module `moy_loop`), and the OS log (moy_log.c,
 # the module `moy_log`), and the scheduler's callback guard (modmoy_guard.c,
@@ -22,15 +24,19 @@
 # The INTERFACE definitions reach every source of the main component
 # (esp32_common.cmake links `usermod` into it), so MICROPY_ESP_IDF_ENTRY renames
 # the port's app_main in ports/esp32/main.c; the link option reaches the
-# executable through the same chain, and wraps the IDF's panic handler.
+# executable through the same chain, and wraps the IDF's panic handler and
+# Python's stdout (the console's lines, moy_conline.c).
 
 add_library(usermod_moy_kernel INTERFACE)
 
 target_sources(usermod_moy_kernel INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_kernel.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_conline.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_recovery_floor.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_wd.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_kmem.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_mem.c
+    ${CMAKE_CURRENT_LIST_DIR}/modmoy_mem.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_platform.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_tasks.c
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_kernel.c
@@ -40,6 +46,7 @@ target_sources(usermod_moy_kernel INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_boot_anim.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_boot_play.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_chime.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_board.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_bus.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_loop.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_idle.c
@@ -76,7 +83,8 @@ target_compile_definitions(usermod_moy_kernel INTERFACE
     MICROPY_ESP_IDF_ENTRY=mp_port_app_main
 )
 
-target_link_options(usermod_moy_kernel INTERFACE "-Wl,--wrap=esp_panic_handler")
+target_link_options(usermod_moy_kernel INTERFACE "-Wl,--wrap=esp_panic_handler"
+    "-Wl,--wrap=mp_hal_stdout_tx_strn")
 
 # The float functions every tier computes alike (README.md, THE FLOAT
 # FUNCTIONS): MicroPython's lib/libm in place of newlib's, a target of its own

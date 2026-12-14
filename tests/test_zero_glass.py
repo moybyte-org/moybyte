@@ -243,6 +243,8 @@ def test_the_record_holds_every_metric_and_says_why_one_is_absent():
     assert [n for n, _u, _b in Z.METRICS] == list(rec["metrics"])
     assert rec["metrics"]["zero live rtt median"]["value"] == 6.2
     assert rec["metrics"]["zero improv join"]["value"] is None
+    assert [n for n, m in rec["metrics"].items() if not perf_pass.gated(m)] \
+        == list(Z.UNGATED) == ["zero page root"]
     assert "not taken" in rec["errors"]["zero improv join"]
     assert rec["commit"] == "c2d35a0c"
     assert perf_pass.protocol_key(rec["protocol"]) == (perf_pass.PASS, None)

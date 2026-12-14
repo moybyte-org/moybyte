@@ -199,8 +199,9 @@ void moy_sh_screen_free(moy_sh_screen_t *f) {
         return;
     }
     moy_sh_screen_end_app(f);
-    moy_sh_board_runner_end(f->runner);
+    moy_sh_board_runner_stop(f->runner);
     moy_sh_free(f->s);
+    moy_sh_board_runner_end(f->runner);
     moy_term_free(f->t);
     f->free(NULL, f);
 }

@@ -84,7 +84,7 @@ class _FakeGfx:
     # kernel, reached through the host binding -- one line each instead of the
     # ~400 that used to sit here.
     #
-    # `blit_map`/`blit_batch`/`tline`/`text`/`sspr`/`tri`/`circ`/`circb`/`line`
+    # `blit_map`/`blit_batch`/`tline`/`text`/`sspr`/`image`/`tri`/`circ`/`circb`/`line`
     # are CALLS into vendored libmoy in modmoy_gfx.c (see
     # native/moy_gfx/libmoy/UPSTREAM.md for which crossed and why), so a Python
     # copy of them here was a THIRD implementation of a raster that is supposed
@@ -116,6 +116,7 @@ class _FakeGfx:
     tline = staticmethod(gfx_binding.tline)
     text = staticmethod(gfx_binding.text)
     sspr = staticmethod(gfx_binding.sspr)
+    image = staticmethod(gfx_binding.image)
     blit_indices_scale = staticmethod(gfx_binding.blit_indices_scale)
     tri = staticmethod(gfx_binding.tri)
     circ = staticmethod(gfx_binding.circ)
@@ -1397,46 +1398,33 @@ def test_release_bakes_returns_the_loan_and_leaves_the_layers_alone():
     dev.release_bakes("artwork")
     assert _lent(m, "artwork") == 0
     assert img._rgb_i is None
-    assert lay._comp._b.live, "release_bakes is not reclaim_layers"
+    assert lay.live, "release_bakes is not reclaim_layers"
 
     dev.release_bakes("artwork")        # idempotent: nothing lent, nothing freed
     assert _lent(m, "artwork") == 0
     dev.reclaim_layers("artwork")
-    assert not lay._comp._b.live
+    assert not lay.live
 
 
-def test_a_cart_that_builds_its_own_image_gets_the_same_loan():
-    """The hole the loaded-image fix left open (#186): the cart API hands out
-    the `Image` CLASS as well as image(), and a 320x240 picture a cart
-    constructs bakes exactly the same 153,600 bytes as one the engine decoded.
-    Only the constructor differed, so only the constructor had to change."""
+def test_a_cart_image_is_drawn_and_never_baked():
+    """A cart's pictures, the loaded ones and the ones it builds (`Image`), are
+    drawn from their indices on every call (moy_bitmap_sspr), placed, keyed,
+    flipped or scaled: nothing is baked onto the image and nothing is lent."""
     from runtime import cart_api
     from runtime.moy_image import Image as PlainImage
 
     m, _host, dev = _both()
     ns = cart_api.make_api(dev, _CartInput(), {})
-    cart_image = ns["Image"]
-    assert issubclass(cart_image, PlainImage)
-    assert cart_image is cart_api.make_api(dev, _CartInput(), {})["Image"], \
-        "one class per owner, not one per run: make_layer nests make_api"
-    assert cart_api.make_api(dev, _CartInput(), {}, owner="wallpaper")["Image"] \
-        is not cart_image
-
-    img = _paint_image(lambda w, h, p, t: cart_image(w, h, p, t), 320, 240)
-    assert isinstance(img, PlainImage), "spr() and background() dispatch on this"
-    assert img._owner == "cart"
+    assert ns["Image"] is PlainImage
+    img = ns["Image"](320, 240, bytearray(range(64)) * 1200, -1)
     dev.spr(img, 0, 0)
-    assert isinstance(img._rgb_i, memoryview) and _lent(m, "cart") == 1
-
-    # The ASCII-art constructor still reaches through the subclass, and stays on
-    # the gc heap -- a kid's 8x8 sprite is nowhere near the full-surface bar.
-    tiny = cart_image.from_ascii(["..##..", ".####."], {"#": 8})
-    assert isinstance(tiny, PlainImage) and tiny._owner == "cart"
-    dev.spr(tiny, 0, 0)
-    assert _lent(m, "cart") == 1
-
-    dev.reclaim_layers("cart")          # the run dies: the built image's loan too
-    assert _lent(m, "cart") == 0 and img._rgb_i is None
+    dev.spr(img, 0, 0, 2, 1)
+    ns["sspr"](img, 10, 10, 64, 60, 0, 0, 128, 120, 3, 2)
+    tiny = ns["Image"].from_ascii(["..##..", ".####."], {"#": 8})
+    dev.spr(tiny, 0, 0, 3)
+    for im in (img, tiny):
+        assert getattr(im, "_rgb_i", None) is None and getattr(im, "_bake", None) is None
+    assert _lent(m, "cart") == 0
 
 
 def test_spr_paint_image_into_layer_matches_host():
@@ -1925,13 +1913,11 @@ def test_lua_spr_bad_args_error_not_fallback():
     assert cv._batch_arr[0] == 4         # queue untouched
 
 
-def test_pal_tint_sandwich_bakes_each_variant_once():
-    # #63 fast-by-default (the #72 Letter Blitz disease, fixed ENGINE-side): a sprite
-    # drawn through the pal()/spr()/pal() tint sandwich -- alternating tints across
-    # frames -- must bake each (tint, scale) variant ONCE, then swap cached bakes.
-    # _palgen is a content id (identity == 0, a re-seen remap gets its old id back),
-    # and the per-Image variant dict keeps the bakes alive across tint switches.
-    # Pixels must stay byte-identical to the always-rebake behaviour.
+def test_pal_tint_sandwich_draws_from_the_indices():
+    # The pal()/spr()/pal() tint sandwich (#72's Letter Blitz shape): each
+    # draw reads the picture's indices through the palette set at that moment,
+    # so repeated frames keep nothing on the image and draw the pixels a fresh
+    # canvas draws.
     m, _, _ = _both()
     cv = m.DeviceCanvas(_FakeComp(W, H))
     ref = m.DeviceCanvas(_FakeComp(W, H))
@@ -1939,7 +1925,6 @@ def test_pal_tint_sandwich_bakes_each_variant_once():
     ref_img = m.Image(4, 4, [7, 7, 0, 0, 7, 7, 0, 0, 0, 0, 8, 8, 0, 0, 8, 8], -1)
 
     def frame(c, im):
-        # two tinted draws + an untinted one -- the Letter Blitz shape
         c.cls(1)
         c.pal(7, 11)
         c.spr(im, 10, 10, 2)
@@ -1949,17 +1934,13 @@ def test_pal_tint_sandwich_bakes_each_variant_once():
         c.pal()
         c.spr(im, 70, 10, 2)
 
-    for _ in range(4):                    # 4 identical frames
+    for _ in range(4):
         frame(cv, img)
-    bakes = cv._rgb_bakes
-    assert bakes == 3, "expected ONE bake per tint variant, got %d" % bakes
-    for _ in range(4):                    # more frames -> zero new bakes
-        frame(cv, img)
-    assert cv._rgb_bakes == bakes, "a re-seen tint re-baked (variant cache miss)"
-    # Pixels identical to a fresh canvas that never reused anything.
     frame(ref, ref_img)
-    assert _dev_rgb565(cv) == _dev_rgb565(ref), "variant reuse changed pixels"
-
+    assert _dev_rgb565(cv) == _dev_rgb565(ref)
+    assert not [k for k in vars(img) if k.startswith("_rgb")], vars(img)
+    px = _dev_rgb565(cv)
+    assert _dev_rgb565(cv)[10 * W + 10] != _dev_rgb565(cv)[10 * W + 40] != px[10 * W + 70]
 
 def test_layer_pool_reclaims_cart_buffers_across_runs():
     # #63 leak fix: a dead cart's layer buffers go back to the glass's pool
@@ -2241,20 +2222,21 @@ def test_an_owned_image_is_lent_by_the_register_and_by_nothing_else():
     """#186: the two off-heap lanes must never both hold one buffer.
 
     `_bake_buf`'s lane rides the IMAGE's residency -- an off-heap `pix` (a
-    cover) gets off-heap bakes, freed by whoever owns the pixels and by
-    `_cache_rgb`'s variant eviction. `_paint_bake_buf`'s lane is the glass's
+    cover) gets off-heap bakes, freed by whoever owns the pixels. `_paint_bake_buf`'s lane is the glass's
     loan to the image's owner, returned by `release_bakes(owner)`. A buffer in
     both would be freed twice. So an owner settles it: the glass is the only
     lender for an image that names one."""
     m, _host, dev = _both()
 
     class _Residency:
-        """moybuf's two verbs, counted."""
+        """moy_mem's two buffer verbs, counted."""
+
+        Buf = memoryview
 
         def __init__(self):
             self.live = 0
 
-        def alloc(self, n):
+        def buf(self, n):
             self.live += 1
             return memoryview(bytearray(n))
 
@@ -2262,7 +2244,7 @@ def test_an_owned_image_is_lent_by_the_register_and_by_nothing_else():
             self.live -= 1
 
     res = _Residency()
-    m._moybuf = res
+    m._mem = res
     img = _owned_paint_image(m, 320, 240, owner="wallpaper_bg")
     img.pix = memoryview(bytearray(img.pix))     # off-heap pixels, as the backdrop has
     dev.spr(img, 0, 0)
@@ -2271,10 +2253,8 @@ def test_an_owned_image_is_lent_by_the_register_and_by_nothing_else():
         "the bake was lent twice, or not at all"
     assert img._bake.view is img._rgb_i
 
-    # The scaled lane bakes a pre-scaled copy the glass does not track, so
-    # for an OWNED image it takes the gc heap rather than an untracked loan.
+    # Any other placement draws from the indices and takes nothing.
     dev.spr(img, 0, 0, 2)
-    assert isinstance(img._rgb, bytearray), "an untracked off-heap variant"
     assert _lent(m, "wallpaper_bg") == 1 and res.live == 0
 
     dev.release_bakes("wallpaper_bg")

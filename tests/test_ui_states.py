@@ -186,9 +186,10 @@ def test_ui_stays_a_leaf():
                             "wm_windowed"), name
     # The imports are the C these modules are the face of, the array type
     # their token rows and hit buffers travel in, struct to read a scroll
-    # state's velocity, and each other.
+    # state's velocity, the PSRAM ledger a held page is a cache of
+    # (ui_host's Hold, moy_mem.HELD_PAGE), and each other.
     assert set(n.split(".")[-1] for n in names) == {
-        "moy_ui", "array", "struct", "ustruct"} | set(halves), names
+        "moy_ui", "moy_mem", "array", "struct", "ustruct"} | set(halves), names
 
 
 # =============================================================================

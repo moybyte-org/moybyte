@@ -65,11 +65,13 @@ one, `time.ticks_us()`.
   service_start()    start this app's own service (its manifest's
                      `"entries": {"service": file}`, docs/app_api_v1.md
                      section 7), from any process of the app: its pid where
-                     it runs, else 0 with its start asked, which the
-                     console runs at its next tick, never inside this call
+                     it runs (resumed where the rungs suspended it), else
+                     0 with its start asked, which the console runs at its
+                     next tick, never inside this call
   service_stop()     its stop asked, run at the next tick: 1 where it runs
                      or its start was asked, else 0
-  service_running()  its pid while it runs, else 0
+  service_running()  its pid while it runs and is served, else 0 (0
+                     while the rungs hold it suspended)
                      Each answers ABSENT (-8) where the app declares no
                      service; the last start or stop asked wins
   name()             the console's name, the one it answers to on the
@@ -288,6 +290,7 @@ except ImportError:  # pragma: no cover - an image without the kernel
     _L = None
 
 import moy_evq as _E
+import moy_play as _P
 import face_errors as _C
 
 try:
@@ -586,13 +589,23 @@ class Wakes:
             self.table.reader_free(w[_READER])
         return True
 
-    def end(self, pid):
-        """Process `pid` ended: what ENDS sweeps (its leases) first, then its
-        wakes and its reader go."""
+    def end(self, pid, why="exit"):
+        """Process `pid` ended: what ENDS sweeps of the VM's objects in
+        END_ORDER, its C half at stage "kernel" (moy_play.close: its run's row
+        and the front with it, its leases, its queue with its device handles,
+        its queued VM calls, its supervisor's wake; `why` its record), then
+        its wakes and its reader go."""
         if pid is None:
             return
-        for fn in ENDS:
+        k = _KERNEL
+        closed = False
+        for i, fn in enumerate(ENDS):
+            if not closed and _END_AT[i] > k:
+                _P.close(pid, why)
+                closed = True
             fn(pid)
+        if not closed:
+            _P.close(pid, why)
         for w in [w for w in self.list if w[_OWNER] == pid] + \
                 [w for w in self.mail if w[_OWNER] == pid]:
             self.cancel(w[_WID])
@@ -600,9 +613,6 @@ class Wakes:
         if r is not None and self.table is not None:
             self.table.reader_free(r)
         if pid > SHELL:
-            _E.close(pid)
-            _E.drop(pid)
-            _E.forget(pid)
             if self.queued and not _E.ready():
                 self.queued = 0         # what was queued was the ended process's
             if self.radio is not None:
@@ -692,9 +702,12 @@ def _wall():
 # The sweeps told when a process ends, before its wakes go, run in this
 # order: the handles it left open close (dev_handles), the device faces that
 # stop ahead of their leases (dev_midi), the shell's own (sound, status items,
-# achievements, intents, items), the leases, the other device faces, and its
-# asyncio tasks.
-END_ORDER = ("handles", "devices_first", "shell", "leases", "devices", "tasks")
+# achievements, intents, items), the Python objects over its leases, the
+# kernel's half (`Wakes.end`: moy_play.close, no hook of its own), the other
+# device faces and what reads the lease rows after (the radio's settle), and
+# its asyncio tasks.
+END_ORDER = ("handles", "devices_first", "shell", "leases", "kernel", "devices", "tasks")
+_KERNEL = END_ORDER.index("kernel")
 ENDS = []       # fn(pid), in END_ORDER
 _END_AT = []    # each one's place in END_ORDER
 
@@ -774,8 +787,8 @@ def cancel(wid):
     return WAKES.cancel(wid)
 
 
-def end(pid):
-    WAKES.end(pid)
+def end(pid, why="exit"):
+    WAKES.end(pid, why)
 
 
 def lease(name, **cfg):

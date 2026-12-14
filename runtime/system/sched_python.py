@@ -18,6 +18,8 @@ collections inside it. A callback over MOY_BG_CALLBACK_US is an OVERRUN:
   MOY_BG_STRIKES strikes     the process is SUSPENDED: its wakes stay
                              registered and are not served until `resume`
 
+Each MOY_SUPER_HEAL_US (a minute) without an overrun takes one rung back, a
+strike before the warning; a suspended process stays so until `resume`.
 The shell's own wakes (pid 1) are never struck. The rungs count over a run;
 a new start is a new process. An abort skips the callback's `finally` and
 `__exit__` (the guard's header says what it puts back).
@@ -172,7 +174,12 @@ class PythonProcs:
         Answers its pid, or None where it ended in its start."""
         import app_perms
         s = self.sched
-        if "asyncio" in (cart.get("src") or ""):
+        src = cart.get("src")
+        if src is None:
+            import moy_carts
+            src = moy_carts.source_text(cart)   # a compiled copy's cart: its main's text
+        src = src or ""
+        if "asyncio" in src:
             import aio
             aio.install(s)
         ns = {"__name__": "__main__", "moybyte": _moybyte}
@@ -182,7 +189,6 @@ class PythonProcs:
         for n in app_perms.absent_names(absent, rec):
             ns[n] = None
         p.ns = ns
-        src = cart.get("src") or ""
 
         def body():
             code = compile(src, "<%s>" % p.name, "exec")

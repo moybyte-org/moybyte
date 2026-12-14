@@ -29,8 +29,9 @@
 // Open an empty stream `depth` frames deep (0: MOY_AUDIO_SND_DEPTH), its
 // counters at zero. 1 when the feeder is running and will play it; 0 when
 // nothing would, or the depth is outside MIN..MAX; -1 when a ring deeper than
-// the default does not fit THE SHARES' RINGS row (native/moy_play/moy_play.h)
-// or PSRAM. A deeper ring is the open's, taken from the row and given back at
+// the default does not fit THE SHARES' RINGS cap (native/moy_play/moy_play.h)
+// or PSRAM. A deeper ring is the open's, taken from the ledger's RINGS row
+// (native/moy_kernel/moy_mem.h) and given back at
 // the close; the default's and a shallower one's is the reserved ring.
 int moy_audio_snd_open(uint32_t depth);
 

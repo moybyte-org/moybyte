@@ -365,7 +365,7 @@ class WindowChrome:
         """The theme the Editor's window holds in its theme mode, or None."""
         if win.kind != "menu":
             return None
-        app = getattr(self.ws, "editor_app", None)
+        app = self.ws.built("editor_app")
         return getattr(app, "theme", None)
 
     def _icon_slot(self, win):
@@ -433,12 +433,13 @@ class WindowChrome:
 
     def _win_edge(self, win):
         """The columns `win`'s content stands in from its frame each side:
-        the frame's edge, and in the player's window its foot too, so the
-        game sits as far from the frame at its sides as above the foot."""
+        the frame's edge, and in the player's window running a game its
+        foot too, so the game sits as far from the frame at its sides as
+        above the foot; an app's page lies on the body, as a shipped app's."""
         if win.saved is not None:
             return 0                      # full screen: no frame
         e = self._frame_edge()
-        if win.kind == "desktop":
+        if win.kind == "desktop" and not self.ws.run.player.is_app():
             return max(e, self._win_foot(win))
         return e
 
@@ -491,9 +492,10 @@ class WindowChrome:
                     win = self.windows.get(key)
                     if win is None or win.minimized or win.saved is not None:
                         continue
+                    mode = _ui_draw.UNDER_WASH if win.dimmed else _ui_draw.UNDER_FULL
                     if fill is None:
                         _ui_draw.frame_under(rc, th, self._shown_rect(win), win.title_h,
-                                             key == self.focus_key)
+                                             key == self.focus_key, mode)
                     else:
                         cache = fill[0]
                         ba = getattr(cache, "_batch_arr", None)
@@ -501,7 +503,7 @@ class WindowChrome:
                             cache.flush_batch()
                         _ui_draw.frame_under_fill(rc, th, self._shown_rect(win), win.title_h,
                                                   key == self.focus_key, cache._buf, fill[1],
-                                                  fill[2])
+                                                  fill[2], mode)
                         fill = None
             finally:
                 rc.clip()
@@ -568,11 +570,12 @@ class WindowChrome:
                 if not clipped:
                     rc.clip(x0, y0, x1 - x0, y1 - y0)
                     clipped = True
+                mode = _ui_draw.UNDER_WASH if up.dimmed else _ui_draw.UNDER_FULL
                 if chrome:
                     _ui_draw.frame_under_onto(rc, th, rect, up.title_h, k == focus,
-                                              onto, win.title_h, key == focus)
+                                              onto, win.title_h, key == focus, mode)
                 else:
-                    _ui_draw.frame_under(rc, th, rect, up.title_h, k == focus)
+                    _ui_draw.frame_under(rc, th, rect, up.title_h, k == focus, mode)
         finally:
             if clipped:
                 rc.clip()

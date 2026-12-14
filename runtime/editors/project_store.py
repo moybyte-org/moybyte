@@ -43,11 +43,6 @@ from audio_session import AudioSession
 # workstation), and a second parser here is exactly the drift the one-body rule
 # forbids.
 from moy_carts import TILE_FLAGS, parse_flags as _parse_flags
-# The block vocabulary/compiler (#29) -- graduation detection recompiles the cart's
-# frozen blocks.json + normalize-compares (Stage 8). Same bare-or-package fallback
-# console.py/block_editor_ui use: bare `blocks` on the device / once host_app aliased
-# it, `runtime.blocks` when a test imports this module directly.
-import blocks as _blocks_mod
 import moy_catalogue
 
 # How slow a code commit has to be before the perf_capture COMMIT line prints.
@@ -98,6 +93,16 @@ class _PmemSaver:
             print("Moybyte pmem save failed:", _err_text(exc))
 
 
+def _has_clips(sounds):
+    """Whether a cart's bank (sounds.json as the load parsed it) names a clip
+    (SPEC.md 8.4), whose PCM the bank model carries."""
+    sfx = sounds.get("sfx") if isinstance(sounds, dict) else None
+    for s in sfx or ():
+        if isinstance(s, dict) and "clip" in s:
+            return True
+    return False
+
+
 class ProjectStore:
     """The open cart's live data, its builders and its commit_* verbs (see the
     module docstring). `Project` subclasses it and adds the op histories."""
@@ -106,7 +111,9 @@ class ProjectStore:
         self.ws = ws
         self.cart = None
         self.config = None
-        self.sheet = None             # SpriteSheet for the open cart (built on open)
+        self._sheet = None            # SpriteSheet for the open cart: `sheet`
+        self._sheet_later = False     # built at its first read (`defer_sheet`)
+        self.on_sheet = None          # called with the sheet a deferred read built
         self.tilemap = None           # TileMap for the open cart (built on open, #32)
         self.flags = None             # 512 tile flag bytes (SPEC.md 3.5, built on open)
         self.flags_dirty = False      # a toggle not yet saved (with the sheet)
@@ -121,6 +128,33 @@ class ProjectStore:
         self.play_flags = None        # the run's own tile flags (`play_world`)
         self._flags_seen = None       # the Editor's flags as the run last took them
 
+    @property
+    def sheet(self):
+        """The open cart's SpriteSheet; a deferred one (`defer_sheet`) is built
+        here, at its first read, and handed to `on_sheet`."""
+        if self._sheet_later:
+            self._sheet_later = False
+            self._sheet = self._build_sheet()
+            if self.on_sheet is not None:
+                self.on_sheet(self._sheet)
+        return self._sheet
+
+    @sheet.setter
+    def sheet(self, value):
+        self._sheet = value
+        self._sheet_later = False
+
+    def defer_sheet(self):
+        """The open cart's sheet built at its first read, not now: a run in C
+        draws on a sheet of its own (moycore's SHEET_OWN), filled from the
+        cart's sprite file in C, and reads none, so its launch builds none."""
+        self._sheet = None
+        self._sheet_later = True
+
+    def sheet_deferred(self):
+        """Whether the sheet is deferred and still unread."""
+        return self._sheet_later
+
     # -- builders -------------------------------------------------------------
 
     def _build_sheet(self, cart=None):
@@ -128,6 +162,14 @@ class ProjectStore:
         # there's no/bad art. The wallpaper runner passes a cart explicitly.
         cart = cart if cart is not None else self.cart
         hexs = cart.get("sprites") if cart else None
+        ws = getattr(self, "ws", None)
+        if (cart and "sprites" not in cart and cart.get("path")
+                and getattr(ws, "carts_store", None) is not None):
+            # a lean load's cart (moy_carts.load): the text is the folder's
+            try:
+                hexs = ws.with_sd(lambda: ws.carts_store.load_sprites(cart["path"]))
+            except Exception:  # noqa: BLE001
+                hexs = None
         # A cart sheet is 512 tiles -- 16 cols x 32 rows, 128x256 px (moy
         # SPEC.md 3.2). Existing 128-line sheets (every pre-512 cart, every
         # PICO-8 import) parse into the TOP HALF with tile ids unchanged;
@@ -223,7 +265,7 @@ class ProjectStore:
                            sc, sc.gen if sc is not None else 0)
         pm, ps = self.play_map, self.play_scenes
         if fresh or pm is None or ps is None or tm is None or sc is None:
-            self.play_map = None if tm is None else TileMap(tm.w, tm.h, bytearray(tm.cells))
+            self.play_map = None if tm is None else TileMap(tm.w, tm.h, tm.cells)
             self.play_scenes = None if sc is None else sc.copy()
             return False
         if was == self._play_from:
@@ -262,19 +304,21 @@ class ProjectStore:
         run is heard, `InputPolicy.heard`) over the
         cart's sound bank (sounds.json), closing the run before it. A cart with
         no bank gets the friendly default so beep() and the Music editor still
-        work. On a console without `moy_audio` the session holds no handle and
+        work. The bank model is built when the Music editor asks the session
+        for it, but for a bank with clips, whose PCM it carries. On a console without `moy_audio` the session holds no handle and
         its verbs do nothing (runtime/run/audio_session.py)."""
         ws = self.ws
         data = self.cart.get("sounds") if self.cart else None
-        bank = AudioBank.from_dict(data) if data else AudioBank.default()
-        if data and self.cart.get("path"):
+        bank = None             # the session builds it when it is asked for
+        if data and self.cart.get("path") and _has_clips(data):
+            bank = AudioBank.from_dict(data)
             store = ws.carts_store
             bank.read_clips(lambda name: store.read_clip(self.cart, name))
         if ws.run.audio is not None:
             ws.run.audio.close()
         pol = getattr(ws, "input_policy", None)
         ws.run.audio = AudioSession(bank, ws.run.player.owner,
-                                    focus=pol is None or pol.heard())
+                                    focus=pol is None or pol.heard(), sounds=data)
 
     # -- the undo journal (Stage 7 of docs/history/shell_ux_technical_plan_v1.md) -------
     #
@@ -338,6 +382,9 @@ class ProjectStore:
             self._journal(name, src, ops=ops)
             return
         if prog is not None:
+            # The block compiler (#29), imported by the block cart's commit:
+            # graduation recompiles its frozen blocks.json and compares.
+            import blocks as _blocks_mod
             self._journal_code_toward(
                 mainf, src, cart,
                 lambda: _blocks_mod.source_roundtrips(prog, src),
@@ -405,9 +452,12 @@ class ProjectStore:
             # same clean-boundary contract commit_sprites documents (in-RAM undo
             # covers edits SINCE the last commit, the journal covers commit-to-
             # commit, so the two never double-count a field tweak).
-            ops = self.config_hist.flush()
+            # (No History yet: no field was edited since the workspace opened.)
+            h = self._config_hist
+            ops = None if h is None else h.flush()
             self._journal("config.json", json.dumps(self.cart["cfg"]), ops=ops)
-            self.config_hist.clear()
+            if h is not None:
+                h.clear()
 
     def commit_manifest(self, title=None, author=None):
         """Persist edited manifest metadata (title/author, #94's "CART INFO"

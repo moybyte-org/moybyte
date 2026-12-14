@@ -4,7 +4,7 @@
 #   -- the protocol         protocol, protocol_key, same_protocol, protocol_name, infer_protocol
 #   -- the comparison       band, compare, block
 #   -- the gate             accept_record, baseline, gate_band, verdict, gate, sram_moves
-#   -- the measurement      measure (the boot animation, desk idle, heap, SRAM by part, window drag, the roster, the compiled cart)
+#   -- the measurement      measure (the boot animation, desk idle, heap, SRAM by part, code area, owners, ledger, the cycle, window drag, modal open, the roster, the compiled cart)
 #   Stage                   one board's phases, their metrics and errors
 #   -- the command line     main (`tools/board.py perf-baseline`)
 """A board's perf measurement: its phases, the record, the band and the gate.
@@ -44,8 +44,29 @@ WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
                     kernel's LOOP line (`ms=`, the pacing sleep left out),
                     because an idle desk may draw no frame at all
     heap            the HEAPCAPS line at the idle desk: internal SRAM free, its
-                    largest block and its low-water, PSRAM free, the gc heap
-                    held and live
+                    largest block and its low-water, PSRAM free, its largest
+                    block and its low-water, the gc heap held and live
+    code area       the CODE line (dev_channel.code_line, moy_code.stats):
+                    the area's size, its live extents' sectors, the sectors
+                    no extent holds, those run since the reset, and the live
+                    ones by kind; each None where the store has no area
+    owners          the OWNERS line (dev_channel.owners_line): the Lua
+                    heap's internal and PSRAM bytes (moycore.alloc_stats),
+                    the app services' Lua states' (moycore.svc_budget) and
+                    the buffers the ledger's BUFS rows hold, each None
+                    where the build lacks the meter
+    ledger          the LEDGER line (dev_channel.ledger_line): the PSRAM
+                    ledger's refusals, cache refusals, drops and strays
+                    since the boot, the gc's growth stall and its longest
+                    (LEDGER_SPEC), each gated LOWER; None where the build
+                    lacks the meter
+    the cycle       one cart per runtime (CYCLE_CARTS) opened and closed
+                    CYCLES times after one that warms it, the heaps, the
+                    owners and the code area read at the idle desk before
+                    and after; each figure's move is a `cycle <runtime> `
+                    metric, held to tools/perf_drift.py's CYCLE (a move past
+                    its floor fails the check) and, as any metric, to the
+                    board's history; a runtime the board lacks reads None
     SRAM by part    the SRAM line (runtime/boot/dev_channel.py, sram_parts):
                     the internal SRAM the radio, USB, audio, the display, the
                     VM, the kernel and the system hold, and the heap's used
@@ -53,6 +74,9 @@ WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
     window drag     on a windowed tier, the dev channel's `drag` (the top
                     window's title strip oscillated, a window opened for it
                     when none is) under PERF DIAG: drawn fps and frame ms
+    modal open      the system menu opened over the idle desk MODAL_OPENS
+                    times: the median ms of the frame that first draws it
+                    (its caches made and its page painted whole)
     the roster      `tools/p4_perf.py`'s DEFAULT_ROSTER, the carts #66 tracks
                     on every console board: each run from the launcher, its
                     drawn fps as `p4_perf.measure` takes it (PERF DIAG off,
@@ -70,7 +94,18 @@ WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
     compiled cart   Jet Teapot (`tools/jet_cart.py`), built for the board's
                     chip, pushed, run uncapped as the suites' floor runs it,
                     measured as a roster cart and removed again; absent (with
-                    the reason) when the OTA signing key is not on this machine
+                    the reason) when the OTA signing key is not on this
+                    machine. Where the SDK builds its native module
+                    (NATIVE_CHIPS), the cart built with it too is pushed over
+                    it and measured on that module ("Jet Teapot native
+                    uncapped")
+    PICO-8 bench    where the board runs Lua carts, the carts of
+                    tools/p8_bench.py's BENCH this machine's corpus holds:
+                    each imported with its driver, pushed, run uncapped,
+                    measured as a roster cart once its scripted scenario has
+                    reached play (`p8 <lid> fps`, `p8 <lid> frame`) and
+                    removed; a cart the corpus lacks is ABSENT, its metrics
+                    None and information only (the condition `p8_absent`)
 
 and leaves the board as it found it: no cart, diag, uncap and the FPS chip as
 they were, the window it opened closed, the carts it pushed gone.
@@ -152,6 +187,32 @@ FORMAT = 1
 
 COMPILED = "Jet Teapot"
 COMPILED_FOLDER = "jet_teapot.moy"
+# The native run's consent: full_access for the app the pushed folder is
+# (app_perms.app_id: a pushed cart's id is its folder's), which a console
+# that does not confine native code (app_perms.CONFINING) runs natively only
+# by that choice.
+COMPILED_OPT = ("[ws.consent.opt(__import__('app_perms').app_id(c), 'full_access', True) "
+                "for c in ws.carts.all if (c.get('path') or '').rstrip('/')"
+                ".endswith('/' + %r)]" % COMPILED_FOLDER)
+# The chips Jet Teapot's native module is built for beside its wasm one
+# (`jet_cart.py --native`): the same C++ on the console's two tiers, read as
+# "Jet Teapot native uncapped" beside "Jet Teapot uncapped". The wasm one is
+# the cart as published, with no native module: a cart carrying both keeps
+# the VM for its run whichever module runs (native/moy_play/moy_play.h, THE
+# VM-FREE RULE), so its wasm run is not the one the metric's history holds.
+NATIVE_CHIPS = ("esp32s3", "esp32p4")
+# The native (ELF) tier's cart: the SDK's game fixture (tests/fixtures/elf).
+NATIVE = "Game Native"
+NATIVE_FOLDER = "elf_game.moy"
+
+# THE CYCLE: one cart per runtime opened and closed CYCLES times after one
+# open that warms it, each open played CYCLE_SECS (Stage.cycle). Python's is
+# the probe's quiet cart and Lua's a seed every console carries; the compiled
+# and native tiers' are built here (COMPILED, NATIVE).
+CYCLES = 5
+CYCLE_SECS = 3.0
+CYCLE_CARTS = (("python", "Star Catcher"), ("lua", "Sakura Lua"),
+               ("wasm", COMPILED), ("elf", NATIVE))
 
 # Seconds of drawn-frame counter a cart is read over (two 2 s windows), after
 # a SETTLE_SECS settle; PERF samples taken under PERF DIAG after the first,
@@ -164,15 +225,32 @@ PERF_SAMPLES = 2
 # Jet Teapot's frame cost follows the teapot's turn, 39 to 54 ms on an S3
 # over about 9 s: two samples read whichever half of the turn they landed on.
 COMPILED_SAMPLES = 5
+# PERF's phases a PICO-8 bench cart's record keeps (its condition `split`):
+# the loop's work, the cart's update and draw, the console's draw and flush.
+SPLIT = ("busy", "logic", "render", "draw", "flush")
 IDLE_SECS = 6.0
 DRAG_FRAMES = 300
+# Times the system menu is opened over the idle desk for its first frame.
+MODAL_OPENS = 5
+# The next frame `ws.frame` draws timed once (the board's `ticks_us`), into
+# `ws._modal_us`, and the system menu opened for it.
+_MODAL_ARM = ("import time\n"
+              "ws._modal_us = None\n"
+              "def _modal_once(dt, _f=ws.frame):\n"
+              "    t = time.ticks_us()\n"
+              "    r = _f(dt)\n"
+              "    ws._modal_us = time.ticks_diff(time.ticks_us(), t)\n"
+              "    del ws.frame\n"
+              "    return r\n"
+              "ws.frame = _modal_once\n"
+              "ws.toggle_sysmenu()")
 # Loop frames per drawn frame past which a loop spins rather than paces.
 SPIN_RATIO = 4.0
 
 # The default noise band a unit's change must pass to be flagged, in %, and the
 # least absolute move that can flag at all.
-DEFAULT_BAND = {"fps": 5.0, "ms": 10.0, "us": 25.0, "KiB": 5.0, "/min": 25.0}
-MIN_MOVE = {"fps": 1.0, "ms": 1.0, "us": 500.0, "KiB": 32.0, "/min": 2.0}
+DEFAULT_BAND = {"fps": 5.0, "ms": 10.0, "us": 25.0, "KiB": 5.0, "/min": 25.0, "count": 25.0}
+MIN_MOVE = {"fps": 1.0, "ms": 1.0, "us": 500.0, "KiB": 32.0, "/min": 2.0, "count": 2.0}
 # How many MADs of spread a change must clear when the samples are noisier
 # than the default band.
 MAD_K = 3.0
@@ -232,6 +310,10 @@ ACCEPT = "accept"
 WORSE = "WORSE"
 LOST = "LOST"
 FAILS = (WORSE, LOST)
+# An information-only metric (`metric(..., gated=False)`): recorded and shown
+# beside its baseline, never WORSE or LOST. A number the board does not
+# control, such as a transfer whose time is the air's, is one.
+INFO = "info"
 STARTS = (FRESH, AFTER_SUITE, PASS)
 # Seconds a board pass needs at the least between one perf stage and its next
 # on the same board: a flash, a boot and a suite.
@@ -251,15 +333,20 @@ BOOT_ANIM_SPEC = (
     ("draw max", "draw_us_max", "us", LOWER, 25.0, 500.0),
     ("draw avg", "draw_us_avg", "us", LOWER, 10.0, 500.0),
 )
+# Seconds the phase waits for an animation still playing to hand back: its
+# length (MOY_BOOT_ANIM_DURATION_MS, 3.8 s) and the frames the console owed
+# it, with room to spare.
+BOOT_ANIM_WAIT_S = 15.0
 
 
 # -- the record ----------------------------------------------------------------
 
 
-def metric(value, unit, better, samples=None, n=None, sram=False):
+def metric(value, unit, better, samples=None, n=None, sram=False, gated=True):
     """One measurement: `value` None when the board could not take it (a
     lever it lacks is absent, never 0). `sram`: internal SRAM's band and
-    floor (SRAM_BAND, SRAM_MIN_MOVE) in place of the unit's."""
+    floor (SRAM_BAND, SRAM_MIN_MOVE) in place of the unit's. `gated` False:
+    information only (INFO)."""
     samples = [round(float(s), 3) for s in (samples or ())
                if isinstance(s, (int, float))]
     m = {"value": None if value is None else round(float(value), 2),
@@ -268,7 +355,14 @@ def metric(value, unit, better, samples=None, n=None, sram=False):
     if sram:
         m["band"] = SRAM_BAND
         m["min_move"] = SRAM_MIN_MOVE
+    if not gated:
+        m["gated"] = False
     return m
+
+
+def gated(m):
+    """Whether a metric (or a record's reading of it) gates (INFO)."""
+    return (m or {}).get("gated", True) is not False
 
 
 def min_move(m):
@@ -469,7 +563,8 @@ def band(m, prev=None):
 def compare(rec, prev):
     """[(name, metric, previous value, change %, band %, flag)] in the
     record's order. `flag` is "WORSE", "better" or "" -- a move past the band
-    and the unit's absolute floor, read by the metric's direction."""
+    and the unit's absolute floor, read by the metric's direction -- or INFO
+    for a metric that does not gate."""
     if prev is not None and not same_protocol(rec, prev):
         raise ValueError("not compared: %s's record is %s, %s's %s" % (
             rec.get("commit", "?"), protocol_name(rec.get("protocol")),
@@ -489,6 +584,8 @@ def compare(rec, prev):
             if moved and (change is None or abs(change) > bd):
                 up = v > pv
                 flag = "better" if up == (m.get("better") == HIGHER) else "WORSE"
+        if not gated(m):
+            flag = INFO
         rows.append((name, m, pv, change, bd, flag or ""))
     return rows
 
@@ -563,12 +660,18 @@ def verdict(records, rec, name, m=None, accepts=()):
     else the record's) against the board's history. `flag` is WORSE or
     "better" past the band and the floor, LOST where the metric has a
     baseline and measured nothing (its value None), "warming" with too few
-    records, else ""."""
+    records, INFO for a metric that does not gate (its change still
+    reported), else ""."""
     m = m or rec["metrics"][name]
     base, vals = baseline(records, rec, name, accepts)
     out = {"baseline": base, "n": len(vals), "band": gate_band(m, vals),
            "change": None, "flag": ""}
     v = m.get("value")
+    if not gated(m):
+        if base and v is not None:
+            out["change"] = 100.0 * (v - base) / abs(base)
+        out["flag"] = INFO
+        return out
     if base is None:
         out["flag"] = "warming"
         return out
@@ -590,8 +693,8 @@ def lost(records, rec, labels, accepts=()):
     have = rec.get("metrics") or {}
     seen = []
     for r in records:
-        for name in (r.get("metrics") or {}):
-            if name not in have and name not in seen and any(
+        for name, m in (r.get("metrics") or {}).items():
+            if name not in have and name not in seen and gated(m) and any(
                     name.startswith(lb + " ") for lb in labels):
                 seen.append(name)
     return [n for n in seen if baseline(records, rec, n, accepts)[0] is not None]
@@ -698,7 +801,7 @@ def block(rec, prev, verdicts=None):
                      "-" if change is None else "%+.1f%%" % change,
                      "%.0f%%" % bd,
                      {WORSE: "<<< WORSE", LOST: "<<< LOST: measured nothing",
-                      "better": "better"}.get(flag, "")))
+                      "better": "better", INFO: "info, not gated"}.get(flag, "")))
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]) - 1)]
     lines = [head]
     for r in rows:
@@ -775,7 +878,9 @@ def heap_metrics(line):
     out = {"heap sram free": kib("sram", 1, True),
            "heap sram largest": kib("sram", 2, True),
            "heap sram low": kib("sram", 3, True),
-           "heap psram free": kib("psram", 1)}
+           "heap psram free": kib("psram", 1),
+           "heap psram largest": kib("psram", 2),
+           "heap psram low": kib("psram", 3)}
     largest = out["heap sram largest"]
     if largest["value"] is not None:
         largest["min_move"] = max(SRAM_MIN_MOVE, tlsf_step_kib(largest["value"]))
@@ -784,6 +889,96 @@ def heap_metrics(line):
         m["better"] = LOWER
         out[name] = m
     return out
+
+
+def _fields(line, head):
+    """{key: int or None} of a `HEAD k=v ...` line ("-" None), or None for a
+    line that is not one or says `HEAD -`."""
+    if not line or not line.startswith(head + " ") or line.strip() == head + " -":
+        return None
+    out = {}
+    for k, v in SRAM_FIELD.findall(line):
+        try:
+            out[k] = int(v)
+        except ValueError:
+            out[k] = None
+    return out
+
+
+# The CODE line's figures (runtime/boot/dev_channel.py, code_line) the record
+# keeps: metric, field, better. The area's numbers are its state, which the
+# carts a board has run move by whole extents, so the gate holds them loosely
+# (CODE_BAND, CODE_MIN_MOVE); what a cart's open and close may leave in it is
+# the cycle's (tools/perf_drift.py, CYCLE).
+CODE_SPEC = (("code area", "area", HIGHER), ("code used", "used", LOWER),
+             ("code free", "free", HIGHER), ("code held", "held", LOWER),
+             ("code python", "python", LOWER), ("code lua", "lua", LOWER),
+             ("code aot", "aot", LOWER), ("code elf", "elf", LOWER))
+CODE_BAND = 50.0
+CODE_MIN_MOVE = 512.0
+
+
+def code_metrics(line):
+    """{name: metric} of a CODE line, KiB; each None where the board has no
+    code area (`CODE -`, or no reply)."""
+    got = _fields(line, "CODE") or {}
+    out = {}
+    for name, key, better in CODE_SPEC:
+        v = got.get(key)
+        m = metric(None if v is None else v / 1024.0, "KiB", better, n=1)
+        m["band"], m["min_move"] = CODE_BAND, CODE_MIN_MOVE
+        out[name] = m
+    return out
+
+
+# The OWNERS line's figures (dev_channel.owners_line): metric, field.
+OWNERS_SPEC = (("lua heap sram", "lua_sram"), ("lua heap psram", "lua_psram"),
+               ("lua heap services", "lua_svc"), ("psram buffers", "buffers"))
+
+
+def owners_metrics(line):
+    """{name: metric} of an OWNERS line, KiB; each None where the build
+    lacks its meter (`-`, or no reply)."""
+    got = _fields(line, "OWNERS") or {}
+    out = {}
+    for name, key in OWNERS_SPEC:
+        v = got.get(key)
+        out[name] = metric(None if v is None else v / 1024.0, "KiB", LOWER, n=1,
+                           sram=name == "lua heap sram")
+    return out
+
+
+# The LEDGER line's figures (dev_channel.ledger_line) the record keeps:
+# metric, field, unit, gated. The PSRAM ledger's refusals, cache refusals,
+# drops, strays and stale entries (a booked block freed past moy_kfree, its
+# address made again) are counts since the session's boot, and the gc's growth stall the
+# time its growths took (tools/patch_gc_meters.py), the longest since the
+# last read; each gates LOWER against the board's history
+# (native/moy_kernel/memory_budget.md section 7). The block table's high-water
+# mark is information, for sizing the table from data, and so are the bytes
+# the ledger's caches hold now, which the drift counts as free room
+# (tools/perf_drift.py).
+LEDGER_SPEC = (("ledger refused", "refused", "count", True),
+               ("ledger cache refusals", "cache_refused", "count", True),
+               ("ledger drops", "drops", "count", True),
+               ("ledger strays", "strays", "count", True),
+               ("ledger stale", "stale", "count", True),
+               ("ledger table high", "table_high", "count", False),
+               ("ledger caches", "cache_bytes", "KiB", False),
+               ("gc grow stall", "grow_us", "us", True),
+               ("gc grow stall longest", "grow_max_us", "us", True))
+
+
+def ledger_metrics(line):
+    """{name: metric} of a LEDGER line; each None where the build lacks its
+    meter (`-`, `LEDGER -`, or no reply)."""
+    got = _fields(line, "LEDGER") or {}
+
+    def value(key, unit):
+        v = got.get(key)
+        return round(v / 1024.0, 2) if unit == "KiB" and v is not None else v
+    return {name: metric(value(key, unit), unit, LOWER, n=1, gated=gate)
+            for name, key, unit, gate in LEDGER_SPEC}
 
 
 def boot_anim_metrics(anim):
@@ -818,6 +1013,8 @@ def parse_sram(line):
                 bits = t.split(":")
                 if len(bits) == 3 and bits[2].isdigit():
                     tasks.append((bits[0], bits[1], int(bits[2])))
+        elif k == "sites":
+            continue                    # code addresses, `tools/board.py BOARD sram`'s
         else:
             fields[k] = None if v == "-" else int(v)
     return fields, tasks
@@ -966,16 +1163,24 @@ class Stage:
     def boot_anim(self):
         """The boot animation the board's boot played (boot_anim_metrics),
         read only while the VM is the boot's: a VM started again since (a
-        soft reset) is no boot to read, and fails the phase. Where none
-        played, why is the condition `boot_anim`."""
+        soft reset) is no boot to read, and fails the phase. The desk answers
+        before the animation has played its length (a T-Deck's desk is up in
+        less), so one still playing is waited for, up to BOOT_ANIM_WAIT_S
+        from the first reading: one that has not handed back by then fails
+        the phase. Where none played, why is the condition `boot_anim`."""
         b = self.b
-        start = b.state(keys=["start"]).get("start")
-        if start is None:
-            raise RuntimeError("no kernel start: a tier without the kernel")
-        if start.get("kind") != "boot":
-            raise RuntimeError("not at a boot: the VM started again since it "
-                               "(start %r)" % start.get("kind"))
-        anim = start.get("anim")
+        end = time.monotonic() + BOOT_ANIM_WAIT_S
+        while True:
+            start = b.state(keys=["start"]).get("start")
+            if start is None:
+                raise RuntimeError("no kernel start: a tier without the kernel")
+            if start.get("kind") != "boot":
+                raise RuntimeError("not at a boot: the VM started again since it "
+                                   "(start %r)" % start.get("kind"))
+            anim = start.get("anim")
+            if anim is None or anim.get("done") or time.monotonic() >= end:
+                break
+            b.drain(0.5)
         if anim is not None and not anim.get("done"):
             raise RuntimeError("the boot animation has not handed back: %r" % (anim,))
         self.metrics.update(boot_anim_metrics(anim))
@@ -1015,6 +1220,137 @@ class Stage:
             raise RuntimeError("no SRAM reply: an image without the word")
         self.metrics.update(got)
         self.conditions["sram_tasks"] = tasks
+
+    def code(self):
+        """The CODE line: the code area's figures, None where it has none."""
+        self.metrics.update(code_metrics(
+            self.b.cmd("code", wait_for="CODE", timeout=20.0)))
+
+    def owners(self):
+        """The OWNERS line: the Lua heap and the buffers."""
+        self.metrics.update(owners_metrics(
+            self.b.cmd("owners", wait_for="OWNERS", timeout=20.0)))
+
+    def ledger(self):
+        """The LEDGER line: the PSRAM ledger's counts and the growth stall."""
+        self.metrics.update(ledger_metrics(
+            self.b.cmd("ledger", wait_for="LEDGER", timeout=20.0)))
+
+    def memory(self):
+        """{name: metric} of the memory the cycle holds (perf_drift.CYCLE):
+        the heaps after a collect, the owners and the code area, read at
+        the idle desk. The shelf's cover cache (the OWNERS line's `covers`)
+        is taken out of both figures it sits in, the buffers and PSRAM's
+        free: a push's store rescan empties that cache and the desk refills
+        it, bounded, across the opens, which no cart left behind. A reply
+        missing is a failure: a cycle with nothing to compare measured
+        nothing."""
+        b = self.b
+        out = {}
+        lines = {}
+        for word, parse in (("heapcaps", heap_metrics), ("owners", owners_metrics),
+                            ("code", code_metrics)):
+            line = lines[word] = b.cmd(word, wait_for=word.upper(), timeout=20.0)
+            if line is None:
+                raise RuntimeError("no %s reply" % word.upper())
+            out.update(parse(line))
+        covers = (_fields(lines["owners"], "OWNERS") or {}).get("covers")
+        if covers is not None:
+            for name, sign, better in (("psram buffers", -1, LOWER),
+                                       ("heap psram free", 1, HIGHER)):
+                m = out.get(name)
+                if m and m.get("value") is not None:
+                    out[name] = metric(round(m["value"] + sign * covers / 1024.0, 2),
+                                       "KiB", better, n=1)
+        return out
+
+    def open_close(self, title, secs=CYCLE_SECS):
+        """`title` run from the launcher, played `secs`, and left: one open
+        and close as a person makes it."""
+        import p4_perf
+        b = self.b
+        line = b.cmd("run %s" % title, wait_for="REMOTE run", timeout=20.0)
+        if line is None:
+            raise RuntimeError("board never acknowledged `run %s`" % title)
+        if "no cart match" in line:
+            raise RuntimeError("%s is not on this board's shelf" % title)
+        running = line.split("REMOTE run ", 1)[-1].strip() or title
+        try:
+            for button in p4_perf.TITLE_START.get(running, ()):
+                p4_perf.press(b, button)
+            b.drain(secs)
+            p4_perf._check_ran(b, running)
+        finally:
+            b.leave_cart()
+
+    def cycle(self, runtime, title, n=CYCLES):
+        """`title` opened and closed once to warm what a first open makes for
+        good (its code installed, a cover decoded), then the memory read,
+        the cart opened and closed `n` times and the memory read again:
+        each figure's move is a `cycle <runtime> ` metric (perf_drift.CYCLE),
+        and each past what the cycle allows is the condition
+        `cycle_over[runtime]`, which the check fails on."""
+        import perf_drift
+        self.open_close(title)
+        before = self.memory()
+        for _ in range(n):
+            self.open_close(title)
+        after = self.memory()
+        self.metrics.update(perf_drift.cycle_metrics(runtime, before, after))
+        self.conditions.setdefault("cycles", {})[runtime] = {"title": title, "n": n}
+        over = perf_drift.cycle_over(before, after)
+        kept = self.conditions.setdefault("cycle_over", {})
+        kept.pop(runtime, None)
+        if over:
+            kept[runtime] = over
+
+    def cycle_absent(self, runtime, why):
+        """The runtime's cycle metrics, each None: a tier this board lacks
+        (or cannot run here) measured nothing, never 0."""
+        import perf_drift
+        self.metrics.update(perf_drift.cycle_metrics(runtime, {}, {}))
+        self.conditions.setdefault("cycle_absent", {})[runtime] = why
+
+    def cycle_compiled(self):
+        """The compiled cart's cycle: Jet Teapot built for this chip, pushed,
+        cycled and removed."""
+        from tools import board_config, jet_cart, wasm_module
+        if wasm_module.signing_key() is None:
+            return self.cycle_absent("wasm", "no OTA signing key on this machine")
+        chip = board_config.load(self.board_dir)["board"]["chip"]
+        work = tempfile.mkdtemp(prefix="moy_cycle_jet_")
+        try:
+            self._cycle_pushed("wasm", COMPILED, COMPILED_FOLDER,
+                               jet_cart.build(work, chips=(chip,)))
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    def cycle_native(self):
+        """The native (ELF) cart's cycle: the SDK's game fixture built for
+        this chip and signed, pushed, cycled and removed."""
+        from tools import board_config, elf_cart, wasm_module
+        chip = board_config.load(self.board_dir)["board"]["chip"]
+        if wasm_module.signing_key() is None:
+            return self.cycle_absent("elf", "no OTA signing key on this machine")
+        if not elf_cart.available(chip):
+            return self.cycle_absent("elf", "no %s toolchain for native modules" % chip)
+        work = tempfile.mkdtemp(prefix="moy_cycle_elf_")
+        try:
+            out = os.path.join(work, NATIVE_FOLDER)
+            elf_cart.build(os.path.join(ROOT, "tests", "fixtures", "elf", NATIVE_FOLDER),
+                           out, [chip], signed=True)
+            self._cycle_pushed("elf", NATIVE, NATIVE_FOLDER, out)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    def _cycle_pushed(self, runtime, title, folder, local):
+        import push_cart
+        fresh = push_cart.push_folder(self.b, self.board_dir, local, folder)
+        try:
+            self.cycle(runtime, title)
+        finally:
+            if fresh:
+                push_cart.drop_folders(self.b, [folder])
 
     def desk_loop(self):
         """The idle desk's loop frame: it may draw nothing, so its cost is
@@ -1060,19 +1396,47 @@ class Stage:
         finally:
             self.diag(False)
             if opened:
-                b.open("settings")
+                # the window this drag opened closes as its title strip's X
+                # would: a second `open settings` brings it forward instead
+                b.pyval("ws.wm.close_window_kind('settings')", timeout=10)
                 b.drain(1.0)
 
-    def cart(self, title, label=None, samples=PERF_SAMPLES):
-        self._cart(title, label, samples)
+    def modal_open(self):
+        """The system menu opened over the idle desk, MODAL_OPENS times, and
+        closed after each: `modal open frame`, the median wall time of the
+        frame that first draws it."""
+        b = self.b
+        ms = []
+        try:
+            for _ in range(MODAL_OPENS):
+                b.pyexec(_MODAL_ARM, timeout=10, strict=True)
+                us = None
+                for _ in range(20):
+                    b.drain(0.25)
+                    us = b.pyval("ws._modal_us", timeout=10)
+                    if us is not None:
+                        break
+                if us is None:
+                    raise RuntimeError("the system menu's frame never drew")
+                ms.append(us / 1000.0)
+                b.pyexec("ws.toggle_sysmenu()", timeout=10)
+                b.drain(1.0)
+        finally:
+            b.pyexec("try:\n    del ws.frame\nexcept AttributeError:\n    pass\n"
+                     "if ws.sysmenu.open:\n    ws.toggle_sysmenu()", timeout=10)
+        self.metrics["modal open frame"] = metric(statistics.median(ms), "ms", LOWER, ms)
 
-    def _cart(self, title, label, n):
+    def cart(self, title, label=None, samples=PERF_SAMPLES, tier=None,
+             ready=None, split=False):
+        self._cart(title, label, samples, tier, ready, split)
+
+    def _cart(self, title, label, n, tier=None, ready=None, split=False):
         import p4_perf
         b = self.b
         label = label or title
         try:
             r = p4_perf.measure(b, title, FPS_SECS, lambda *x: None,
-                                settle=SETTLE_SECS)
+                                settle=SETTLE_SECS, ready=ready)
             if r is None:
                 raise RuntimeError("not on this board's shelf")
             if r["title"] != title:
@@ -1082,6 +1446,13 @@ class Stage:
                 # match on the shared tick: the match's numbers, not the cart's.
                 raise RuntimeError("LINKED: a peer made it a match (net=%.0f), "
                                    "not measured" % r["linked"])
+            if tier is not None:
+                # the module the run picked, still running: a run that fell to
+                # another tier, or whose game ended, is not the metric's
+                ran = b.pyval("(ws.run.player.verdict or ('',))[0] if ws.run.player "
+                              "and ws.run.player.cart_error is None else None", timeout=10)
+                if ran != tier:
+                    raise RuntimeError("ran on %r, not %r: not measured" % (ran, tier))
             fps = self._windows(r)
             self.metrics["%s fps" % label] = metric(r["fps"], "fps", HIGHER,
                                                     fps, n=r["n"])
@@ -1093,6 +1464,11 @@ class Stage:
                 self.diag(False)
             self.metrics["%s frame" % label] = perf_metrics(samples, label)[
                 "%s frame" % label]
+            if split:
+                # where the frame went: PERF's phase ms, each a median
+                self.conditions.setdefault("split", {})[label] = {
+                    k: p4_perf._median(s.get(k) for s in samples)
+                    for k in SPLIT}
             if samples and all(spins(s) for s in samples):
                 self.errors["%s frame" % label] = (
                     "the loop spins between drawn frames (%d loop frames a "
@@ -1107,7 +1483,9 @@ class Stage:
         return r.get("windows") or [r["fps"]]
 
     def compiled(self):
-        """Jet Teapot: built for this chip, pushed, measured uncapped, removed."""
+        """Jet Teapot: built for this chip, pushed, measured uncapped, and
+        where the SDK builds its native module (NATIVE_CHIPS), built with it
+        too and measured on it; removed."""
         from tools import board_config, jet_cart, wasm_module
         if wasm_module.signing_key() is None:
             raise RuntimeError("no OTA signing key on this machine: a board "
@@ -1115,13 +1493,24 @@ class Stage:
         chip = board_config.load(self.board_dir)["board"]["chip"]
         work = tempfile.mkdtemp(prefix="moy_perf_jet_")
         try:
-            self._compiled(jet_cart.build(work, chips=(chip,)))
+            local = jet_cart.build(os.path.join(work, "wasm"), chips=(chip,))
+            dual = (jet_cart.build(os.path.join(work, "native"), chips=(chip,),
+                                   native=(chip,))
+                    if chip in NATIVE_CHIPS else None)
+            self._compiled(local, dual)
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
-    def _compiled(self, local):
+    def _compiled(self, local, dual=None):
+        """The cart `local` pushed and run uncapped on its wasm module ("Jet
+        Teapot uncapped"); then the cart `dual`, which carries the native
+        module too, pushed over it and run on that module, its consent's
+        full_access turned on ("Jet Teapot native uncapped"). The consent
+        records go back as they were (push_cart.consent_give_back), and the
+        folder goes where the push made it."""
         import push_cart
         b = self.b
+        consent = push_cart.consent_take(b) if dual else None
         t = time.monotonic()
         fresh = push_cart.push_folder(b, self.board_dir, local, COMPILED_FOLDER)
         self.phases["compiled push"] = round(time.monotonic() - t, 1)
@@ -1129,10 +1518,83 @@ class Stage:
         try:
             b.cmd("uncap 1", wait_for="REMOTE uncap")
             self.cart(COMPILED, "%s uncapped" % COMPILED, COMPILED_SAMPLES)
+            if dual:
+                push_cart.push_folder(b, self.board_dir, dual, COMPILED_FOLDER)
+                b.pyval(COMPILED_OPT, timeout=10)
+                self.cart(COMPILED, "%s native uncapped" % COMPILED, COMPILED_SAMPLES,
+                          tier="elf")
         finally:
             b.cmd("uncap %d" % uncap_was, wait_for="REMOTE uncap")
             if fresh:
                 push_cart.drop_folders(b, [COMPILED_FOLDER])
+            if dual:
+                push_cart.consent_give_back(b, consent)
+
+    # -- the PICO-8 bench --------------------------------------------------
+
+    def p8_bench(self, entry):
+        """One cart of the PICO-8 bench (tools/p8_bench.py): imported from
+        the corpus with its driver, pushed, run uncapped, measured as a
+        roster cart once its scenario has reached play, removed. A cart the
+        corpus lacks is ABSENT: its metrics None and information only, the
+        condition `p8_absent` naming it, and nothing fails."""
+        import p8_bench
+        lid = entry["lid"]
+        label = p8_bench.label(lid)
+        if p8_bench.source(lid) is None:
+            for suffix, unit, better in ((" fps", "fps", HIGHER),
+                                         (" frame", "ms", LOWER)):
+                self.metrics[label + suffix] = metric(None, unit, better,
+                                                      gated=False)
+            self.conditions.setdefault("p8_absent", []).append(lid)
+            return
+        work = tempfile.mkdtemp(prefix="moy_p8_bench_")
+        try:
+            local = p8_bench.build(entry, os.path.join(work, p8_bench.folder(lid)))
+            self._p8_bench(entry, local)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    def _p8_bench(self, entry, local):
+        import p8_bench
+        import push_cart
+        b = self.b
+        lid = entry["lid"]
+        folder = p8_bench.folder(lid)
+        t = time.monotonic()
+        fresh = push_cart.push_folder(b, self.board_dir, local, folder)
+        self.phases["%s push" % p8_bench.label(lid)] = round(time.monotonic() - t, 1)
+        uncap_was = bool(b.pyval("getattr(ws, 'uncap', False)", timeout=10))
+
+        def ready(board, running):
+            self.conditions.setdefault("p8_play", {})[lid] = self._p8_play(entry)
+        try:
+            b.cmd("uncap 1", wait_for="REMOTE uncap")
+            self.cart(p8_bench.title(lid), p8_bench.label(lid), ready=ready,
+                      split=True)
+        finally:
+            b.cmd("uncap %d" % uncap_was, wait_for="REMOTE uncap")
+            if fresh:
+                push_cart.drop_folders(b, [folder])
+
+    def _p8_play(self, entry):
+        """Waits for the scenario's `play` tick (`p8bench_tick`, the driver's
+        count of logic ticks); the tick it read. A run that failed, or has
+        not reached it in the time its ticks take at a quarter of the cart's
+        rate (a scenario that stalled), fails the cart's phase."""
+        import p8_bench
+        b = self.b
+        want = entry["play"]
+        limit = time.monotonic() + max(20.0, 4.0 * want / p8_bench.RATE)
+        tick = None
+        while time.monotonic() < limit:
+            tick, error = b.pyval(p8_bench.TICK_READ, timeout=10) or (None, None)
+            if error:
+                raise RuntimeError("the cart failed at tick %r: %s" % (tick, error))
+            if isinstance(tick, int) and tick >= want:
+                return tick
+            b.drain(0.5)
+        raise RuntimeError("the scenario stalled at tick %r of %d" % (tick, want))
 
     # -- the whole stage ---------------------------------------------------
 
@@ -1170,12 +1632,6 @@ class Stage:
         self.chip = bool(b.pyval("bool(ws.show_fps)", timeout=10, strict=True))
         self.conditions.update(wifi_held=st.get("wifi_held"),
                                windowed=self.windowed)
-        # the boot's network step (runtime/carts/web_addon.py) as the run
-        # found it: [phase, last outcome, still due]; its fetch holds
-        # internal SRAM while it reads, so a heap reading is read beside it
-        self.conditions["addon_step"] = b.pyval(
-            "None if getattr(ws, 'addon', None) is None else "
-            "[ws.addon.phase, ws.addon.error, ws.addon.due is not None]", timeout=10)
         if self.diag_was:
             self.diag(False)
 

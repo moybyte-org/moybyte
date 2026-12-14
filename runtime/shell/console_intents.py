@@ -10,8 +10,8 @@ from intents import INTENTS as _INTENTS
 import intents as _intents
 import iconsets as _iconsets
 import system_api as _system_api
-import text_modes as _text_modes
 import moybyte as _moybyte
+import moy_play as _P
 
 
 _FRONT_KEY = "desktop"            # the front run's window key (procs.FRONT)
@@ -66,10 +66,10 @@ class Intents:
         """The pid of the run the user is in: the front run while its
         window holds the input, else None (the shell's)."""
         ws = self.ws
-        pl = ws.run.player
-        if pl is None or pl.pid is None or ws.run.project.cart is None:
+        pid = _P.front_pid()
+        if not pid or ws.run.project.cart is None:
             return None
-        return pl.pid if ws.wm.input_holder() == _FRONT_KEY else None
+        return pid if ws.wm.input_holder() == _FRONT_KEY else None
 
     def _intent_handlers(self):
         ws = self.ws
@@ -203,8 +203,9 @@ class Intents:
             if door == "paint":
                 ok = ws.open_image(kn[1], kn[0])
             else:
-                ok = ws.open_text_cart(kn[1], kn[0], _text_modes.mode_for(
-                    _text_modes.file_name(kn[0], kn[1])))
+                import text_modes       # the editor MODE table, at a text file's open
+                ok = ws.open_text_cart(kn[1], kn[0], text_modes.mode_for(
+                    text_modes.file_name(kn[0], kn[1])))
             return _intents.SHELL if ok else None
         if app is not None:
             return None

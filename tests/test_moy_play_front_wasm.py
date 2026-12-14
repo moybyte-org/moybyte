@@ -204,6 +204,63 @@ def test_a_press_beside_the_game_gives_the_console_the_frame(front):
     assert not mp.front_live() and mp.info()[6] is False
 
 
+def test_a_press_on_the_notification_banner_gives_the_console_the_frame(front):
+    """A notification's banner over the game is the console's: a press on
+    it hands the frame back (the console's tap opens it), one beside it on
+    the game is still the cart's, and none once the banner is down."""
+    from runtime.moy_input import InputTable
+    ws, buf, presents, frames = front
+    ws.input = InputTable()
+    _start(ws, "Front Wasm")
+    inp = mp._BOUND[0]
+    src = inp.source("touch")
+    mp.chrome_note("Moy Mesh", "xiao_zero", "bubble", 9000)
+    assert mp.front_frame(7000, 33333) == 1          # the banner drawn over the frame
+    src.point(W // 2, H - 20, True, edge=True)
+    inp.begin_frame()
+    assert mp.front_frame(7033, 33333) == 1, "a press below the banner is the cart's"
+    assert mp.chrome_note_pressed() is False
+    src.point(W // 2, H - 20, False)
+    inp.begin_frame()
+    assert mp.front_frame(7066, 33333) == 1
+    src.point(W // 2, 14, True, edge=True)
+    inp.begin_frame()
+    assert mp.front_frame(7100, 33333) == -1, "a press on the banner gives the frame back"
+    assert not mp.front_live() and mp.info()[6] is False
+    assert mp.chrome_note_pressed() is True, "marked for the console's next frame"
+    assert mp.chrome_note_pressed() is False, "asked once"
+    mp.chrome_note("", "", "", 0)
+
+
+def test_the_console_opens_the_banner_a_press_in_front_took(front):
+    """The console's next frame opens the notification whose banner the
+    press landed on (Notices.note_pressed)."""
+    from runtime import notifications as N
+    from runtime.moy_input import InputTable
+    ws, buf, presents, frames = front
+    ws.input = InputTable()
+    _start(ws, "Front Wasm")
+    inp = mp._BOUND[0]
+    acted = []
+    was = N.NOTES.acted
+    N.NOTES.acted = lambda n, key: acted.append((n.id, key))
+    try:
+        nid = N.NOTES.post(1, "a message")
+        assert nid and N.NOTES.up() is not None
+        assert mp.front_frame(7000, 33333) == 1
+        src = inp.source("touch")
+        src.point(W // 2, 14, True, edge=True)
+        inp.begin_frame()
+        assert mp.front_frame(7033, 33333) == -1
+        assert ws.run.player.front is True       # the Player has not seen it yet
+        ws.frame(1 / 30)
+        assert acted == [(nid, "default")] and ws.run.player.front is False
+    finally:
+        N.NOTES.acted = was
+        N.NOTES.reset()
+        mp.chrome_note("", "", "", 0)           # the kernel's copy down with it
+
+
 def test_the_dev_channels_end_fences_and_ends_the_run(front):
     ws, buf, presents, frames = front
     _start(ws, "Front Wasm")

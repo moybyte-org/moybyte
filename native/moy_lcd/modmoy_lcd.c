@@ -1,23 +1,27 @@
 // moy_lcd: the SPI panel backend of the S3 handhelds that PUSH 320x240 frames
 // down SPI2 -- the T-Deck's ST7789 and the CoreS3's ILI9342C -- one body, its
-// board facts read from the board's spi2 row (board.toml, as MOY_HW_SPI2_*)
-// and its mpconfigboard.h:
+// board facts the board's profile (native/moy_kernel/moy_board.h), read at
+// the bring-up, and its mpconfigboard.h:
 //
-//   MOY_HW_SPI2_SCK/_MOSI/_MISO/_TFT_CS   the bus and the panel's select
-//   MOY_HW_SPI2_TFT_DC                    the panel's D/C; a board without it
+//   spi2 {sck, mosi, miso, tft_cs}        the bus and the panel's select
+//   spi2 tft_dc                           the panel's D/C; a board without it
 //                                         wires D/C to the MISO pad (the
-//                                         CoreS3, see D/C ON MISO below)
-//   MOY_HW_SPI2_SD_CS, _RADIO_CS          the bus's other selects, parked high
-//   MOY_HW_POWER_POWERON                  a rail raised before the bus
-//   MOY_HW_BACKLIGHT_BL                   a pulse-stepped light on a GPIO
+//                                         CoreS3, see D/C ON MISO below:
+//                                         MOY_HAS_SPI2_TFT_DC compiles it)
+//   spi2 {sd_cs, radio_cs}                the bus's other selects, parked high
+//   power poweron                         a rail raised before the bus
+//   backlight bl                          a pulse-stepped light on a GPIO
 //                                         (the T-Deck's, see the light below)
+//   [profile.panel] pclk_hz               the write clock
 //   MOY_LCD_PANEL_ILI9342                 the ILI9342C's vendor block and
 //                                         its landscape-native MADCTL, where
 //                                         the ST7789's are the default
-//   MOY_LCD_PCLK_HZ                       the write clock
 //   MOY_LCD_BOARD_HOOKS                   the board's own C brings the rails
 //                                         up and drives the light:
 //                                         moy_lcd_board_up / _light below
+//
+// The panel's size is the part's (both are 320x240): it sizes the band, whose
+// one-DMA-transaction bound is a compile-time assert below.
 //
 // The T-Deck's notes, which hold for both:
 //
@@ -36,8 +40,9 @@
 //   esp_lcd_new_panel_st7789() has no init_cmds/vendor_config hook to extend it.
 //   Porch, gate/VCOM/power control, the two 14-byte gamma curves, INVON and
 //   DISPON therefore go out here as our own esp_lcd_panel_io_tx_param() calls
-//   after esp_lcd_panel_init(). The register VALUES are the ones already proven
-//   on this exact glass -- transcribed from lvgl_micropython's
+//   after esp_lcd_panel_init(), from moy_lcd_panel.h (the panels' facts,
+//   which the installer's screen takes too). The register VALUES are the ones
+//   already proven on this exact glass -- transcribed from lvgl_micropython's
 //   api_drivers/.../st7789/_st7789_init.py (MIT, (c) 2024-2025 Kevin G.
 //   Schlosser); see THIRD_PARTY.md. Its `import lvgl` was only for orientation
 //   constants, which are resolved here into one MADCTL byte (see ROTATION).
@@ -170,7 +175,7 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_vendor.h"   // pulls in esp_lcd_panel_st7789.h
 #include "esp_rom_sys.h"
-#ifndef MOY_HW_SPI2_TFT_DC
+#ifndef MOY_HAS_SPI2_TFT_DC
 #include "esp_rom_gpio.h"
 #include "soc/gpio_sig_map.h"
 #include "soc/spi_periph.h"
@@ -186,29 +191,22 @@
 #include "moy_fold.h"     // the GAME FOLD: the latch, the fence, the gather
 #include "moy_light.h"
 #include "moy_lcd.h"
+#include "moy_lcd_panel.h" // the two panels' facts: the command bytes, the init blocks
 #include "moy_kmem.h"     // the frame buffers; moy_platform.h, the clock
+#include "moy_board.h"    // the board's pins and write clock, read at the bring-up
 
 // ---- board facts: the spi2 row (header)
-#define MOY_LCD_W            320
-#define MOY_LCD_H            240
 #define MOY_LCD_FB_BYTES     (MOY_LCD_W * MOY_LCD_H * 2)
 #define MOY_LCD_ROW_BYTES    (MOY_LCD_W * 2)
 
 #define MOY_LCD_SPI_HOST     SPI2_HOST   // == 1, the host moy_sd attaches to
-#define MOY_LCD_PIN_SCK      MOY_HW_SPI2_SCK
-#define MOY_LCD_PIN_MOSI     MOY_HW_SPI2_MOSI
-#define MOY_LCD_PIN_MISO     MOY_HW_SPI2_MISO
-#define MOY_LCD_PIN_CS       MOY_HW_SPI2_TFT_CS
-#ifdef MOY_HW_SPI2_TFT_DC
-#define MOY_LCD_PIN_DC       MOY_HW_SPI2_TFT_DC
-#else
+#ifndef MOY_HAS_SPI2_TFT_DC
 // D/C ON MISO (the CoreS3): the panel is write-only and its D/C line is the
 // bus's MISO pad. The pad is the panel's D/C (a GPIO output) while a frame or
 // a command is on the wire and the card's MISO (the SPI input) while a card
 // session is open, which the SD guard serializes against frames: the turn is
 // moy_lcd_dc_pad below, M5GFX's Panel_M5StackCoreS3::cs_control in the vendor's
 // tree.
-#define MOY_LCD_PIN_DC       MOY_HW_SPI2_MISO
 #define MOY_LCD_DC_IS_MISO   1
 #endif
 
@@ -220,19 +218,33 @@ esp_err_t moy_lcd_board_up(void);
 int moy_lcd_board_light(int level);
 #endif
 
+// THE RAIL (`power poweron`): when the bring-up raised it, 0 where the board
+// names none. What rides it -- the card on this bus, the T-Deck keyboard's
+// C3 -- answers only once it has settled: a card asked straight after the
+// panel's bring-up answered card_init with a timeout (#86).
+#define MOY_LCD_RAIL_SETTLE_US 400000
+static int64_t s_rail_us;
+
+void moy_lcd_rail_settled(void) {
+    if (s_rail_us == 0) {
+        return;
+    }
+    int64_t left = s_rail_us + MOY_LCD_RAIL_SETTLE_US - moy_now_us();
+    if (left > 0) {
+        vTaskDelay(pdMS_TO_TICKS((uint32_t)((left + 999) / 1000)));
+    }
+}
+
 // The light's driver state (moy_lcd_kbacklight).
 static int s_bl_step;               // 0 off, 1..16
 static int64_t s_bl_off_us;         // when the pin last went low for off
 static portMUX_TYPE s_bl_mux = portMUX_INITIALIZER_UNLOCKED;
 
-// The write clock, 80 MHz unless the board names its own. The S3's SPI master
-// delivers it through the GPIO matrix (no pin here is IOMUX-native FSPI; a
-// write-only bus has no read timing for the matrix's delay to break), and
-// nothing clamps it: a panel that cannot take it shows black. The CoreS3's
-// ILI9342C is such a panel and names 40 MHz (its README).
-#ifndef MOY_LCD_PCLK_HZ
-#define MOY_LCD_PCLK_HZ      (80 * 1000 * 1000)
-#endif
+// The write clock is the profile's ([profile.panel] pclk_hz). The S3's SPI
+// master delivers it through the GPIO matrix (no pin here is IOMUX-native
+// FSPI; a write-only bus has no read timing for the matrix's delay to break),
+// and nothing clamps it: a panel that cannot take it shows black. The
+// CoreS3's ILI9342C is such a panel and names 40 MHz (its README).
 
 // Bands of 32 rows = 20480 B; two slots = 40960 B of internal DMA SRAM.
 //
@@ -268,32 +280,14 @@ _Static_assert(MOY_LCD_BAND_BYTES <= 32768,
                "a band must fit one SPI DMA transaction (S3: 32768 B) or the "
                "pump silently becomes blocking -- see the note above");
 
-// ST7789 command bytes used directly (the ones esp_lcd's driver does not send).
-#define CMD_NORON     0x13
-#define CMD_NOP       0x00
-#define CMD_CASET     0x2A
-#define CMD_RASET     0x2B
-#define CMD_RAMWR     0x2C
-#define CMD_MADCTL    0x36
-#define CMD_B6        0xB6   // undocumented on ST7789; proven on this glass
-#define CMD_PORCTRL   0xB2
-#define CMD_GCTRL     0xB7
-#define CMD_VCOMS     0xBB
-#define CMD_LCMCTRL   0xC0
-#define CMD_VDVVRHEN  0xC2
-#define CMD_VRHS      0xC3
-#define CMD_VDVSET    0xC4
-#define CMD_FRCTR2    0xC6
-#define CMD_PWCTRL1   0xD0
-#define CMD_PGC       0xE0
-#define CMD_NGC       0xE1
-
 static esp_lcd_panel_io_handle_t s_io;
 static esp_lcd_panel_handle_t s_panel;
 static uint8_t *s_fbs[MOY_LCD_MAX_FBS];
 static int s_nfbs;
 static bool s_bus_up;
 static uint8_t s_madctl;
+static int s_dc = -1;               // the panel's D/C pad, from the profile at the bring-up
+static int s_bl = -1;               // the light's pin (the backlight row), the same
 
 // --- the in-flight flush (see OVERLAP in the header) -------------------------
 // The bookkeeping, the two internal-SRAM bounce slots, the CORE-0 FEEDER and
@@ -335,6 +329,11 @@ static uint8_t s_madctl;
 // never across a drain that lets the GIL go.
 static volatile int s_sd_guard;
 static void moy_lcd_sd_gate(int on);
+// THE GAME WINDOW (at moy_lcd_decide_window, below).
+static int s_win_x, s_win_y, s_win_w = MOY_LCD_W, s_win_h = MOY_LCD_H;
+static bool s_win_game;             // this flush ships the game's rect alone
+static uint32_t s_fold_win_frames;  // flushes that did, since boot
+static moy_fold_glass_t s_glass;    // what the glass holds outside the game
 static moy_mutex_t *s_turn;         // THE BUS'S TURN, below
 
 // THE BOARD'S HALF of the engine (moy_flush.h): the ST7789/esp_lcd transport,
@@ -381,60 +380,11 @@ static bool moy_lcd_trans_done(esp_lcd_panel_io_handle_t io,
     return false;
 }
 
-// One init-sequence entry: command + up to 15 params + a post-delay.
-typedef struct {
-    uint8_t cmd;
-    uint8_t len;
-    uint16_t delay_ms;
-    uint8_t data[15];
-} moy_lcd_cmd_t;
-
-// The vendor block IDF's esp_lcd_panel_st7789 does not send. Order and values
-// follow lvgl_micropython's _st7789_init.py (MIT, see the header note), minus
-// the pieces esp_lcd_panel_reset/init already did (SWRESET, SLPOUT, MADCTL,
-// COLMOD) and minus the I80-only RAMCTRL byte-swap branch, which does not apply
-// to an SPI panel.
-#ifdef MOY_LCD_PANEL_ILI9342
-// The ILI9342C's vendor block (the CoreS3): M5GFX's Panel_ILI9342 list0, MIT
-// (lovyan03/LovyanGFX), minus what esp_lcd_panel_init already sent (SLPOUT,
-// MADCTL, COLMOD) and the DISPON/INVON this file sends after it. The ILI9342E
-// a later CoreS3 batch carries takes a different block, and an E answers the
-// read-back M5GFX's identify_panel_variant uses; this build sends the C's.
-static const moy_lcd_cmd_t MOY_LCD_INIT[] = {
-    { 0xC8,  3,  0, {0xFF, 0x93, 0x42} },               // SETEXTC
-    { 0xC0,  2,  0, {0x12, 0x12} },                     // PWCTR1
-    { 0xC1,  1,  0, {0x03} },                           // PWCTR2
-    { 0xC5,  1,  0, {0xF2} },                           // VMCTR1
-    { 0xB0,  1,  0, {0xE0} },
-    { 0xF6,  3,  0, {0x01, 0x00, 0x00} },
-    { CMD_PGC, 15, 0, {0x00, 0x0C, 0x11, 0x04, 0x11, 0x08, 0x37, 0x89,
-                       0x4C, 0x06, 0x0C, 0x0A, 0x2E, 0x34, 0x0F} },
-    { CMD_NGC, 15, 0, {0x00, 0x0B, 0x11, 0x05, 0x13, 0x09, 0x33, 0x67,
-                       0x48, 0x07, 0x0E, 0x0B, 0x2E, 0x33, 0x0F} },
-    { 0xB6,  4,  0, {0x08, 0x82, 0x1D, 0x04} },         // DFUNCTR
-    { 0x38,  0,  0, {0} },                              // IDMOFF
-};
-#else
-static const moy_lcd_cmd_t MOY_LCD_INIT[] = {
-    { CMD_NORON,    0,   0, {0} },
-    { CMD_B6,       2,   0, {0x0A, 0x82} },
-    { CMD_PORCTRL,  5,   0, {0x0C, 0x0C, 0x00, 0x33, 0x33} },
-    { CMD_GCTRL,    1,   0, {0x35} },
-    { CMD_VCOMS,    1,   0, {0x28} },
-    { CMD_LCMCTRL,  1,   0, {0x0C} },
-    { CMD_VDVVRHEN, 1,   0, {0x01} },
-    { CMD_VRHS,     1,   0, {0x13} },
-    { CMD_VDVSET,   1,   0, {0x20} },
-    { CMD_FRCTR2,   1,   0, {0x0F} },
-    { CMD_PWCTRL1,  2,   0, {0xA4, 0xA1} },
-    { CMD_PGC,     14,   0, {0xD0, 0x00, 0x02, 0x07, 0x0A, 0x28, 0x32,
-                             0x44, 0x42, 0x06, 0x0E, 0x12, 0x14, 0x17} },
-    { CMD_NGC,     14,   0, {0xD0, 0x00, 0x02, 0x07, 0x0A, 0x28, 0x31,
-                             0x54, 0x47, 0x0E, 0x1C, 0x17, 0x1B, 0x1E} },
-};
-#endif
-
+// A pin the profile does not have (-1) is absent: nothing to park.
 static void moy_lcd_park_pin(int gpio, int level) {
+    if (gpio < 0) {
+        return;
+    }
     gpio_config_t cfg = {
         .pin_bit_mask = 1ULL << gpio,
         .mode = GPIO_MODE_OUTPUT,
@@ -469,28 +419,34 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     // which is what the fork's tdeck_board.init_board_pins does; what the hard
     // constraints forbid is re-creating a Pin on TFT_CS/SD_CS AFTERWARDS, while
     // a driver owns it.
-    #ifdef MOY_HW_POWER_POWERON
-    moy_lcd_park_pin(MOY_HW_POWER_POWERON, 1);
+    int sck = moy_board_pin("spi2", "sck");
+    int mosi = moy_board_pin("spi2", "mosi");
+    int miso = moy_board_pin("spi2", "miso");
+    int cs = moy_board_pin("spi2", "tft_cs");
+    #ifdef MOY_LCD_DC_IS_MISO
+    s_dc = miso;
+    #else
+    s_dc = moy_board_pin("spi2", "tft_dc");
     #endif
-    #ifdef MOY_HW_SPI2_SD_CS
-    moy_lcd_park_pin(MOY_HW_SPI2_SD_CS, 1);
-    #endif
-    #ifdef MOY_HW_SPI2_RADIO_CS
-    moy_lcd_park_pin(MOY_HW_SPI2_RADIO_CS, 1);  // the SX1262 off the bus until moy_lora adds its device
-    #endif
-    moy_lcd_park_pin(MOY_LCD_PIN_CS, 1);
+    s_bl = moy_board_pin("backlight", "bl");
+    int rail = moy_board_pin("power", "poweron");
+    moy_lcd_park_pin(rail, 1);
+    if (rail >= 0 && s_rail_us == 0) {
+        s_rail_us = moy_now_us();
+    }
+    moy_lcd_park_pin(moy_board_pin("spi2", "sd_cs"), 1);
+    moy_lcd_park_pin(moy_board_pin("spi2", "radio_cs"), 1);  // the SX1262 off the bus until moy_lora adds its device
+    moy_lcd_park_pin(cs, 1);
     // Backlight OFF until the first composed frame has been flushed (#45): the
     // panel's power-on GRAM is noise and the user must never see it lit.
-    #ifdef MOY_HW_BACKLIGHT_BL
-    moy_lcd_park_pin(MOY_HW_BACKLIGHT_BL, 0);
-    #endif
+    moy_lcd_park_pin(s_bl, 0);
     #ifdef MOY_LCD_BOARD_HOOKS
     MOY_LCD_TRY(moy_lcd_board_up(), "board rails");
     #endif
     s_bl_step = 0;
     s_bl_off_us = moy_now_us();
     #ifndef MOY_LCD_DC_IS_MISO
-    gpio_set_pull_mode(MOY_LCD_PIN_MISO, GPIO_PULLUP_ONLY);
+    gpio_set_pull_mode(miso, GPIO_PULLUP_ONLY);
     #endif
 
     // Framebuffers in PSRAM, bounce buffers in internal DMA-capable SRAM.
@@ -519,9 +475,9 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     }
 
     spi_bus_config_t bus_cfg = {
-        .sclk_io_num = MOY_LCD_PIN_SCK,
-        .mosi_io_num = MOY_LCD_PIN_MOSI,
-        .miso_io_num = MOY_LCD_PIN_MISO,
+        .sclk_io_num = sck,
+        .mosi_io_num = mosi,
+        .miso_io_num = miso,
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
         // Sized for a whole frame even though the flush bands: it costs only DMA
@@ -542,8 +498,8 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     s_bus_up = true;
 
     esp_lcd_panel_io_spi_config_t io_cfg = {
-        .cs_gpio_num = MOY_LCD_PIN_CS,
-        .dc_gpio_num = MOY_LCD_PIN_DC,
+        .cs_gpio_num = cs,
+        .dc_gpio_num = s_dc,
         .spi_mode = 0,
         .pclk_hz = pclk_hz,
         .trans_queue_depth = 10,
@@ -582,16 +538,13 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     vTaskDelay(pdMS_TO_TICKS(100));
     MOY_LCD_TRY(esp_lcd_panel_init(s_panel), "init");   // SLPOUT + MADCTL + COLMOD
 
-    #ifdef MOY_LCD_PANEL_ILI9342
-    // The ILI9342C is landscape-native: the BGR bit alone, 0x08 (M5GFX's
-    // rotation 0 on the CoreS3).
-    s_madctl = 0x08;
-    #else
-    // Landscape: MV|MX (+ the BGR bit the panel config already carries) == 0x68.
+    #ifndef MOY_LCD_PANEL_ILI9342
+    // Landscape on the portrait ST7789: MV|MX (+ the BGR bit the panel config
+    // already carries), MOY_LCD_MADCTL.
     MOY_LCD_TRY(esp_lcd_panel_swap_xy(s_panel, true), "swap_xy");
     MOY_LCD_TRY(esp_lcd_panel_mirror(s_panel, true, false), "mirror");
-    s_madctl = 0x68;
     #endif
+    s_madctl = MOY_LCD_MADCTL;
 
     for (size_t i = 0; i < MP_ARRAY_SIZE(MOY_LCD_INIT); i++) {
         const moy_lcd_cmd_t *c = &MOY_LCD_INIT[i];
@@ -614,7 +567,7 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
 
 int moy_lcd_kinit(void) {
     const char *what = "";
-    return s_panel != NULL ? ESP_OK : moy_lcd_bringup(MOY_LCD_KERNEL_FBS, MOY_LCD_PCLK_HZ, &what);
+    return s_panel != NULL ? ESP_OK : moy_lcd_bringup(MOY_LCD_KERNEL_FBS, moy_board()->panel.pclk_hz, &what);
 }
 
 uint16_t *moy_lcd_kfb(void) {
@@ -627,6 +580,7 @@ uint16_t *moy_lcd_kfb(void) {
 // floor, the boot animation (moy_boot.h's THE BOOT ANIMATION), which draws
 // into buffers of its own while the console draws into s_fbs.
 static esp_err_t moy_lcd_kband_land(void);
+static int moy_lcd_decide_window(bool folded);
 
 int moy_lcd_kblit(const uint16_t *src, bool wait) {
     if (s_panel == NULL) {
@@ -638,9 +592,9 @@ int moy_lcd_kblit(const uint16_t *src, bool wait) {
     }
     moy_flush_kdrain();
     esp_err_t e = moy_flush_take_err();
-    moy_fold_consume();
+    int rows = moy_lcd_decide_window(moy_fold_consume());
     moy_store_lock();               // no frame while a task holds the card (BUS)
-    moy_flush_kick((const uint8_t *)src, MOY_LCD_H);
+    moy_flush_kick((const uint8_t *)src, rows);
     moy_store_unlock();
     if (!wait) {
         return e;
@@ -693,11 +647,11 @@ void moy_lcd_kbacklight(int level) {
     if (want > MOY_LCD_BL_STEPS) {
         want = MOY_LCD_BL_STEPS;
     }
-    if (want == s_bl_step) {
+    if (want == s_bl_step || s_bl < 0) {
         return;
     }
     if (want == 0) {
-        gpio_set_level(MOY_HW_BACKLIGHT_BL, 0);
+        gpio_set_level(s_bl, 0);
         s_bl_off_us = moy_now_us();
         s_bl_step = 0;
         return;
@@ -707,16 +661,16 @@ void moy_lcd_kbacklight(int level) {
         if (low < MOY_LCD_BL_OFF_US) {
             esp_rom_delay_us((uint32_t)(MOY_LCD_BL_OFF_US - low));
         }
-        gpio_set_level(MOY_HW_BACKLIGHT_BL, 1);
+        gpio_set_level(s_bl, 1);
         esp_rom_delay_us(MOY_LCD_BL_ON_US);
         s_bl_step = MOY_LCD_BL_STEPS;
     }
     int pulses = (MOY_LCD_BL_STEPS + s_bl_step - want) % MOY_LCD_BL_STEPS;
     portENTER_CRITICAL(&s_bl_mux);
     for (int i = 0; i < pulses; i++) {
-        gpio_set_level(MOY_HW_BACKLIGHT_BL, 0);
+        gpio_set_level(s_bl, 0);
         esp_rom_delay_us(1);
-        gpio_set_level(MOY_HW_BACKLIGHT_BL, 1);
+        gpio_set_level(s_bl, 1);
         esp_rom_delay_us(1);
     }
     portEXIT_CRITICAL(&s_bl_mux);
@@ -729,11 +683,11 @@ int moy_lcd_klight(void) {
     return s_bl_step;
 }
 
-// init(nfbs=2, pclk_hz=80000000) -> None
+// init(nfbs=2, pclk_hz=0) -> None; pclk_hz 0 is the profile's write clock
 static mp_obj_t moy_lcd_init(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) {
     static const mp_arg_t allowed[] = {
         { MP_QSTR_nfbs,    MP_ARG_INT, { .u_int = 2 } },
-        { MP_QSTR_pclk_hz, MP_ARG_INT, { .u_int = MOY_LCD_PCLK_HZ } },
+        { MP_QSTR_pclk_hz, MP_ARG_INT, { .u_int = 0 } },
     };
     mp_arg_val_t args[MP_ARRAY_SIZE(allowed)];
     mp_arg_parse_all(n_args, pos, kw, MP_ARRAY_SIZE(allowed), allowed, args);
@@ -757,7 +711,8 @@ static mp_obj_t moy_lcd_init(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) {
     }
 
     const char *what = "";
-    esp_err_t err = moy_lcd_bringup(nfbs, args[1].u_int, &what);
+    int pclk_hz = args[1].u_int != 0 ? args[1].u_int : (int)moy_board()->panel.pclk_hz;
+    esp_err_t err = moy_lcd_bringup(nfbs, pclk_hz, &what);
     if (err == ESP_ERR_NO_MEM) {
         mp_raise_msg_varg(&mp_type_MemoryError, MP_ERROR_TEXT("moy_lcd: %s"), what);
     }
@@ -781,6 +736,7 @@ static mp_obj_t moy_lcd_deinit(void) {
     if (s_panel) { esp_lcd_panel_del(s_panel); s_panel = NULL; }
     if (s_io) { esp_lcd_panel_io_del(s_io); s_io = NULL; }
     if (s_bus_up) { spi_bus_free(MOY_LCD_SPI_HOST); s_bus_up = false; }
+    s_glass.valid = false;
     moy_lcd_free_all();
     return mp_const_none;
 }
@@ -823,12 +779,12 @@ static MP_DEFINE_CONST_FUN_OBJ_0(moy_lcd_nfbs_obj, moy_lcd_nfbs);
 // the feeder (a frame) and a drained VM (a command, a session) turn it.
 static void moy_lcd_dc_pad(bool card) {
     if (card) {
-        gpio_set_direction(MOY_LCD_PIN_DC, GPIO_MODE_INPUT);
-        esp_rom_gpio_connect_in_signal(MOY_LCD_PIN_DC,
+        gpio_set_direction(s_dc, GPIO_MODE_INPUT);
+        esp_rom_gpio_connect_in_signal(s_dc,
                                        spi_periph_signal[MOY_LCD_SPI_HOST].spiq_in, false);
     } else {
-        gpio_set_direction(MOY_LCD_PIN_DC, GPIO_MODE_OUTPUT);
-        esp_rom_gpio_connect_out_signal(MOY_LCD_PIN_DC, SIG_GPIO_OUT_IDX, false, false);
+        gpio_set_direction(s_dc, GPIO_MODE_OUTPUT);
+        esp_rom_gpio_connect_out_signal(s_dc, SIG_GPIO_OUT_IDX, false, false);
     }
 }
 #define MOY_LCD_DC_PAD(card) moy_lcd_dc_pad(card)
@@ -836,15 +792,43 @@ static void moy_lcd_dc_pad(bool card) {
 #define MOY_LCD_DC_PAD(card) ((void)0)
 #endif
 
+// THE GAME WINDOW (moy_fold.h): the panel keeps its pixels, so a folded
+// flush whose bezels the glass already holds arms CASET/RASET to the game's
+// rectangle alone and ships its bytes (moy_fold_band_game); the first folded
+// flush of a geometry, and every flush the fold does not take, ships the
+// whole panel. The window is decided with the feeder idle (every caller
+// drains first) and read by the feeder's frame_begin and bands.
+// After moy_fold_consume, with the feeder idle: this flush's window, and its
+// row count for moy_flush_kick.
+static int moy_lcd_decide_window(bool folded) {
+    const moy_fold_rot_t geom = { MOY_LCD_W, MOY_LCD_H, MOY_FOLD_STRAIGHT, 0, 0, 0 };
+    int r[4];
+    s_win_game = moy_fold_window(&s_glass, folded, &geom, 1, r);
+    if (s_win_game) {
+        s_fold_win_frames++;
+        s_win_x = r[0];
+        s_win_y = r[1];
+        s_win_w = r[2];
+        s_win_h = r[3];
+    } else {
+        s_win_x = 0;
+        s_win_y = 0;
+        s_win_w = MOY_LCD_W;
+        s_win_h = MOY_LCD_H;
+    }
+    return s_win_h;
+}
+
 static esp_err_t moy_lcd_frame_begin(void) {
     MOY_LCD_DC_PAD(false);
     uint8_t p[4];
-    p[0] = 0; p[1] = 0; p[2] = (MOY_LCD_W - 1) >> 8; p[3] = (MOY_LCD_W - 1) & 0xFF;
+    int x1 = s_win_x + s_win_w - 1, y1 = s_win_y + s_win_h - 1;
+    p[0] = s_win_x >> 8; p[1] = s_win_x & 0xFF; p[2] = x1 >> 8; p[3] = x1 & 0xFF;
     esp_err_t err = esp_lcd_panel_io_tx_param(s_io, CMD_CASET, p, 4);
     if (err != ESP_OK) {
         return err;
     }
-    p[0] = 0; p[1] = 0; p[2] = (MOY_LCD_H - 1) >> 8; p[3] = (MOY_LCD_H - 1) & 0xFF;
+    p[0] = s_win_y >> 8; p[1] = s_win_y & 0xFF; p[2] = y1 >> 8; p[3] = y1 & 0xFF;
     return esp_lcd_panel_io_tx_param(s_io, CMD_RASET, p, 4);
 }
 
@@ -865,8 +849,10 @@ static esp_err_t moy_lcd_frame_begin(void) {
 static esp_err_t moy_lcd_queue_band(uint8_t *slot, const uint8_t *src, int k,
                                     int y, int rows, bool last) {
     (void)last;
-    size_t nbytes = (size_t)rows * MOY_LCD_ROW_BYTES;
-    if (moy_fold.inflight) {
+    size_t nbytes = (size_t)rows * (size_t)s_win_w * 2u;
+    if (s_win_game) {
+        moy_fold_band_game(slot, s_win_y + y, rows);    // the game's rect alone
+    } else if (moy_fold.inflight) {
         // The GAME FOLD: `src` (the root) is not read at all this frame -- the
         // band is synthesized from the snapshot the canvas armed, which the
         // fence guarantees stays unwritten until this feed completes.
@@ -961,6 +947,7 @@ int moy_lcd_kband(const uint16_t *px, int x, int y, int w, int rows) {
         return landed;
     }
     turn_band();
+    s_glass.valid = false;          // the band lands outside the fold's game
     MOY_LCD_DC_PAD(false);
     uint8_t p[4];
     int x1 = x + w - 1;
@@ -986,8 +973,8 @@ int moy_lcd_kband(const uint16_t *px, int x, int y, int w, int rows) {
 }
 
 // The board's FULL-frame band count -- what pump_stats() reports. The engine
-// derives the in-flight count from kick()'s row argument instead, because the
-// Guition windows some frames and this one never does.
+// derives the in-flight count from kick()'s row argument instead, because a
+// folded frame may ship the game's window alone (THE GAME WINDOW).
 static int moy_lcd_bands(void) {
     return (MOY_LCD_H + MOY_LCD_BAND_ROWS - 1) / MOY_LCD_BAND_ROWS;
 }
@@ -1034,9 +1021,9 @@ int moy_lcd_kkick(int n) {
     }
     // The fold's one-shot latch, consumed with the feeder IDLE (the drain above
     // is what makes that true) so a band can never read a half-set arm.
-    moy_fold_consume();
+    int rows = moy_lcd_decide_window(moy_fold_consume());
     moy_store_lock();               // no frame while a task holds the card (BUS)
-    moy_flush_kick(s_fbs[n], MOY_LCD_H);
+    moy_flush_kick(s_fbs[n], rows);
     moy_store_unlock();
     if (s_sd_guard) {
         moy_flush_drain();          // SD session live: no overlap (see the guard)
@@ -1054,9 +1041,9 @@ int moy_lcd_kship(int n) {
     }
     moy_flush_drain();
     (void)moy_flush_take_err();     // show reports its OWN frame's errors
-    moy_fold_consume();
+    int rows = moy_lcd_decide_window(moy_fold_consume());
     moy_store_lock();               // no frame while a task holds the card (BUS)
-    moy_flush_kick(s_fbs[n], MOY_LCD_H);
+    moy_flush_kick(s_fbs[n], rows);
     moy_store_unlock();
     bool ok = moy_flush_drain();
     esp_err_t e = moy_flush_take_err();
@@ -1318,19 +1305,24 @@ static mp_obj_t moy_lcd_fold_snap_fence(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(moy_lcd_fold_snap_fence_obj, moy_lcd_fold_snap_fence);
 
-// snap_stats() -> (snaps, snaps_sync, timeouts, wait_us): DMA snapshots,
-// memcpy snapshots (the engine declined: alignment, size, a refusal), copies
-// that never landed (the engine is then retired for the session), and what
-// the last VM-side snap fence waited. The PUMP line prints them as
-// snap=a/b snapto= snapwait=; `snaps` climbing 1:1 with fold= is the proof.
+// snap_stats() -> (snaps, snaps_sync, timeouts, wait_us, fence_waits,
+// fence_wait_us): DMA snapshots, memcpy snapshots (the engine declined:
+// alignment, size, a refusal), copies that never landed (the engine is then
+// retired for the session), what the last VM-side snap fence waited, and the
+// fold fences since boot that found the last flush's feed still reading the
+// snapshot, with what they waited in all. The PUMP line prints them as
+// snap=a/b snapto= snapwait= fencewait=n/ms; `snaps` climbing 1:1 with fold=
+// is the proof.
 static mp_obj_t moy_lcd_snap_stats(void) {
-    mp_obj_t t[4] = {
+    mp_obj_t t[6] = {
         mp_obj_new_int_from_uint(moy_fold.snaps),
         mp_obj_new_int_from_uint(moy_fold.snaps_sync),
         mp_obj_new_int_from_uint(moy_fold.snap_timeouts),
         mp_obj_new_int_from_uint(moy_fold.snap_wait_us),
+        mp_obj_new_int_from_uint(moy_fold.fence_waits),
+        mp_obj_new_int_from_uint(moy_fold.fence_wait_us),
     };
-    return mp_obj_new_tuple(4, t);
+    return mp_obj_new_tuple(6, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(moy_lcd_snap_stats_obj, moy_lcd_snap_stats);
 
@@ -1350,20 +1342,18 @@ static mp_obj_t moy_lcd_disarm_fold(mp_obj_t back_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(moy_lcd_disarm_fold_obj, moy_lcd_disarm_fold);
 
-// fold_stats() -> (frames_folded, armed, inflight). THREE fields, where
-// moy_axs ships four: its fourth counts flushes that shipped the game rect
-// ALONE, which needs a panel whose GRAM keeps the bezels between frames and a
-// per-frame window arm. This one arms the full frame every time, so there is
-// no such number to report -- and a 0 in that slot would read as a windowing
-// that never fires, which is the ambiguity a board without a lever must avoid
-// (report nothing, never 0).
+// fold_stats() -> (frames_folded, armed, inflight, windowed) -- moy_axs's
+// four: `windowed` climbing 1:1 with `frames_folded` = play frames shipping
+// the game rect alone (THE GAME WINDOW; the first of a geometry stays full to
+// lay the bezels).
 static mp_obj_t moy_lcd_fold_stats(void) {
-    mp_obj_t t[3] = {
+    mp_obj_t t[4] = {
         mp_obj_new_int_from_uint(moy_fold.frames),
         moy_fold.armed ? mp_const_true : mp_const_false,
         moy_fold.inflight ? mp_const_true : mp_const_false,
+        mp_obj_new_int_from_uint(s_fold_win_frames),
     };
-    return mp_obj_new_tuple(3, t);
+    return mp_obj_new_tuple(4, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(moy_lcd_fold_stats_obj, moy_lcd_fold_stats);
 
@@ -1425,6 +1415,7 @@ static mp_obj_t moy_lcd_set_madctl(mp_obj_t v_in) {
     // 2026-08-21 -- the rule was written down two paragraphs from a verb that
     // broke it, and moy_axs's twin verb had it from the start.)
     moy_flush_drain();
+    s_glass.valid = false;          // the bezels as laid are another mapping's
     MOY_LCD_DC_PAD(false);
     moy_lcd_check(esp_lcd_panel_io_tx_param(s_io, CMD_MADCTL, &v, 1), "madctl");
     s_madctl = v;
@@ -1487,11 +1478,10 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_lcd_bars_obj, 0, 1, moy_lcd_bars)
 // engine's (moy_flush.h documents every field, and both boards export them
 // verbatim); the shared BandedCompositor.bounce_stats() hands all nine of
 // pump_stats straight to the PUMP diag line (#66 lever 4). `bands` is the FULL-frame
-// count, which on this board is every frame -- the Guition is the one that
-// windows.
+// count, which a play frame shipping the game's window alone does not reach.
 //
 // `last_flush_us` is the kick -> fully-out WALL span of the last completed
-// frame, i.e. the real cost of moving 153,600 B. It does NOT shrink when the
+// frame, i.e. the real cost of moving its bytes (153,600 B for the panel). It does NOT shrink when the
 // overlap lands -- the transfer still takes what it takes; what shrinks is how
 // much of it the CPU waits for, which is pump_stats()[5], and the console's
 // own `flush=` measures the same thing from the Python side.
@@ -1544,7 +1534,6 @@ static const mp_rom_map_elem_t moy_lcd_module_globals_table[] = {
     // same reason; nothing downstream should byte-swap again.
     { MP_ROM_QSTR(MP_QSTR_BYTE_SWAP),  MP_ROM_TRUE },
     { MP_ROM_QSTR(MP_QSTR_SPI_HOST),   MP_ROM_INT(MOY_LCD_SPI_HOST) },
-    { MP_ROM_QSTR(MP_QSTR_SD_CS),      MP_ROM_INT(MOY_HW_SPI2_SD_CS) },
 };
 static MP_DEFINE_CONST_DICT(moy_lcd_module_globals, moy_lcd_module_globals_table);
 

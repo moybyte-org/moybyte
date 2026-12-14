@@ -137,8 +137,8 @@ SERVICES = {
                        "browser console (firmware/web_runner/offline_link.py)",
     "cart_own": "the index this console's own release publishes beside its "
                 "firmware, the browser console add-on's, which Get Carts reads last",
-    "addon": "the step that installs the browser console add-on fitting this "
-             "image after an update (runtime/carts/web_addon.py)",
+    "addon": "the browser console add-on an update installs with its image, "
+             "and the confirm's tidy (runtime/carts/web_addon.py)",
     "media_net": "the page's bytes Music plays in the browser: a song from the "
                  "page's store or a board's sealed /media, a station through "
                  "the page's fetch (firmware/web_runner/media_link.py)",

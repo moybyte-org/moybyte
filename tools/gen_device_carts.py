@@ -268,12 +268,35 @@ def app_decls(system_carts_dir=None):
     return out
 
 
-def build_carts(system_carts_dir, fixtures=False):
+def lua_key():
+    """The Lua signing key a build signs its seed's chunks with
+    (tools/lua_sign.py's signing_key), or None: none, or no `cryptography`."""
+    try:
+        from tools import lua_sign
+        return lua_sign.signing_key()
+    except ImportError:
+        return None
+
+
+def _lua_chunks(base, key):
+    """[[name, base64]] of each Lua script's chunk in the cart folder `base`
+    signed with `key` (`x.luac`, tools/lua_sign.py), which the seed writes
+    beside its script so the console runs it from its code area; none where
+    `key` is None."""
+    if key is None or not any(n.endswith(".lua") for n in os.listdir(base)):
+        return []
+    from tools import lua_sign
+    return [[n, base64.b64encode(b).decode("ascii")]
+            for n, b in sorted(lua_sign.signed_chunks(base, key).items())]
+
+
+def build_carts(system_carts_dir, fixtures=False, lua_key=None):
     """Read each system cart and build its embedded entry (title/type/src/
     sprites?/sounds?/canvas?/permissions?/cfg/edit) -- the shape moy_runtime
     expects (and seed_builtins writes back to SD). The test fixtures only
     with `fixtures`: no image carries one. No unseeded cart: no store is
-    seeded with one."""
+    seeded with one. With `lua_key` (`lua_key()`), each Lua script's signed
+    chunk rides beside it (`chunks`)."""
     carts = []
     for folder, man in read_manifests(system_carts_dir):
         if is_unseeded(man) or (is_fixture(man) and not fixtures):
@@ -347,6 +370,9 @@ def build_carts(system_carts_dir, fixtures=False):
             # binary file a seed carries, written back as bytes by seed_builtins.
             with open(cover, "rb") as f:
                 cart["cover"] = base64.b64encode(f.read()).decode("ascii")
+        chunks = _lua_chunks(base, lua_key)                       # signed Lua chunks (tools/lua_sign.py)
+        if chunks:
+            cart["chunks"] = chunks
         images_dir = os.path.join(base, "images")          # paint-image assets, optional (#63)
         if os.path.isdir(images_dir):
             images = {}
@@ -468,7 +494,7 @@ def pack_cart(cart):
     return comp.compress(body) + comp.flush()
 
 
-def build_packed(system_carts_dir, only=()):
+def build_packed(system_carts_dir, only=(), lua_key=None):
     """The packed roster: [(title, version, blob)], in seed order; with
     `only` (cart ids), those alone -- a Zero's image carries the set its
     board.toml's `[roster] image` names (board_config.roster_only). No test
@@ -485,7 +511,7 @@ def build_packed(system_carts_dir, only=()):
         raise ValueError("--only names an unseeded cart: %s" % ", ".join(sorted(bare)))
     mans = [(f, m) for f, m in every if in_image(m)]
     return [(c["title"], int(c.get("version", 0)), pack_cart(c))
-            for (f, _m), c in zip(mans, build_carts(system_carts_dir))
+            for (f, _m), c in zip(mans, build_carts(system_carts_dir, lua_key=lua_key))
             if not only or f in only]
 
 
@@ -642,7 +668,7 @@ def main(argv):
     if len(argv) > 1:
         src = argv[1]
     if packed:
-        blobs = build_packed(src, only)
+        blobs = build_packed(src, only, lua_key())
         text = render_packed_module(blobs)
         sys.stderr.write(
             "seed roster packed: %d carts, %d B compressed (%d KB), %d B plain\n"

@@ -19,6 +19,7 @@ import pytest
 from ws_helpers import boot_on_fixture, use_theme
 from tools.board_config import runtime_file
 from ws_helpers import hint_rects, hint_tap
+from new_picker import pick_new
 
 @pytest.fixture(autouse=True)
 def _on_the_night_fixture(monkeypatch):
@@ -561,8 +562,10 @@ def test_the_make_tabs_new_card_starts_a_project(tmp_path):
     assert ws.launcher.selected().get("type") == "new"
     x, y, w, h = ws.launcher.tile_rect(0)
     drv.click(x + w // 2, y + h // 2)
-    for _ in range(3):                          # (the release, then the deferred start)
+    for _ in range(3):                          # (the release, then the deferred picker)
         drv.frame(1 / 30)
+    pick_new(ws)
+    drv.frame(1 / 30)
     assert ws.screen == "menu"                  # a new project, in the Editor
 
 
@@ -1411,10 +1414,10 @@ def test_console_mode_hangs_each_widgets_popover_from_it(tmp_path):
 
 
 def test_a_surface_switch_closes_the_popover_and_its_lease(tmp_path):
-    """go_home and open_app close an open bar popover, so the surface they
-    switch to is not drawn under it, and the Wi-Fi card's radio lease goes
-    with it -- in both modes."""
-    from ws_helpers import build_desktop_ws, build_ws
+    """go_home, open_app and a cart's open close an open bar popover, so
+    the surface they switch to is not drawn under it, and the Wi-Fi card's
+    radio lease goes with it -- in both modes."""
+    from ws_helpers import build_desktop_ws, build_ws, open_calc
     from runtime import host_app
     for mode, build in (("console", build_ws), ("desktop", build_desktop_ws)):
         ws = build(tmp_path / mode)
@@ -1423,7 +1426,8 @@ def test_a_surface_switch_closes_the_popover_and_its_lease(tmp_path):
         assert ws.wm.mode == mode
         m = ws.sysmenu
         for switch in (ws.home.go_home,
-                       lambda: ws.spine.open_app(ws.app("calc"))):
+                       lambda: ws.spine.open_app(ws.app("handbook")),
+                       lambda: open_calc(ws)):
             ws.widget_tap("wifi")
             drv.frame(1 / 30)
             assert m.open and m.widget == "wifi"

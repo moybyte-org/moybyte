@@ -408,7 +408,9 @@ either field, and the kernel's loop writes both from its own match
   1M frames arrived, so the page its relay serves could not be heard by a
   console. Its power garbles them too: at 15 dBm most of its 1M frames never
   reached the T-Deck, at 11 dBm they all did, so a join's step below full is
-  11 dBm (2026-12-03, `moy_net.h`'s station's transmit power).
+  11 dBm (2026-12-03, `moy_net.h`'s station's transmit power). The C3 Zero's
+  image caps its station at 8.5 dBm (2026-12-11, THE BOARD'S CAP there),
+  where nearly all its 1M frames reached the T-Deck too.
 - **At 54M a frame's delivery depends on its bytes, so a beam sends at 12M**
   (2026-11-19, on glass, #7). A Guition S3's 54M frames reach a T-Deck and a
   Waveshare P4 by content: a given full frame arrives nearly every time or

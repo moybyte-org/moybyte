@@ -30,11 +30,22 @@ def _share_row(name):
     return int(m.group(1))
 
 
-def test_the_c_that_restates_a_shares_row_names_the_same_row():
-    assert int(re.search(r"#define AUD_SHARE_RINGS (\d+)",
-                         _src("native/moy_audio/moy_aud.c")).group(1)) == _share_row("RINGS")
-    assert int(re.search(r"#define TL_SHARE_LANES (\d+)",
-                         _src("native/moy_wasm/moy_wasm_tlane.c")).group(1)) == _share_row("LANES")
+def _mem_kind(name):
+    m = re.search(r"MOY_MEM_%s = (\d+)" % name, _src("native/moy_kernel/moy_mem.h"))
+    return int(m.group(1))
+
+
+def test_the_c_that_restates_a_ledger_kind_names_the_same_kind():
+    """The ledger's kinds are THE SHARES' rows index for index, and the C
+    that names one weakly restates its number."""
+    for name in ("PROCS", "MEDIA", "RINGS", "ELF", "LANES"):
+        assert _mem_kind(name) == _share_row(name)
+    assert int(re.search(r"#define AUD_RINGS_KIND (\d+)",
+                         _src("native/moy_audio/moy_aud.c")).group(1)) == _mem_kind("RINGS")
+    assert int(re.search(r"#define RINGS_KIND (\d+)u",
+                         _src("native/moy_input/moy_input.c")).group(1)) == _mem_kind("RINGS")
+    assert int(re.search(r"#define TL_LANES_KIND (\d+)",
+                         _src("native/moy_wasm/moy_wasm_tlane.c")).group(1)) == _mem_kind("LANES")
 
 
 def test_the_python_face_restates_the_depths_the_c_takes():

@@ -18,7 +18,9 @@
 typedef struct {
     const char *name;           // NUL-terminated
     size_t name_n;
-    const char *text;           // NUL-terminated
+    const char *text;           // NUL-terminated; NULL: a Lua script whose signed
+                                // chunk lies beside it (moy_cart_t's `mpy`), or
+                                // any Lua script of a lean load, not read
     size_t n;
 } moy_load_file_t;
 
@@ -28,7 +30,8 @@ typedef struct {
 
 typedef struct {
     moy_cat_entry_t e;          // scenes/scene_n: the loaded scenes' order
-    const char *src;            // the main script ("" for a compiled cart)
+    const char *src;            // the main script ("" for a compiled cart; NULL: mpy,
+                                // or a lean load's Lua main)
     size_t src_n;
     const moy_load_file_t *before, *after;
     size_t before_n, after_n;
@@ -39,13 +42,34 @@ typedef struct {
     moy_load_json_t sounds, blocks;     // when the file reads as JSON
     const moy_load_file_t *images, *scenes;
     size_t images_n, scenes_n;
+    // A Python main's compiled copy beside it that names main as it stands
+    // (native/moy_store/code_area.md section 3): its name, and its trailer's
+    // flags (MOY_MPY_LAYOUT); or a Lua main's signed chunk beside it
+    // (`main.luac`, tools/lua_sign.py), flags 0. `src` is then NULL: main's
+    // text is not read.
+    const char *mpy;            // NULL: none, or not current
+    size_t mpy_n;
+    uint32_t mpy_flags;
 } moy_cart_t;
+
+// The compiled copy's trailer, its last MOY_MPY_TRAILER bytes: main's length
+// and crc32 (moy_fs_crc32) and its flags, little-endian, then MOY_MPY_MAGIC.
+#define MOY_MPY_TRAILER 16u
+#define MOY_MPY_MAGIC "MOYS"
+#define MOY_MPY_LAYOUT 1u          // main defines a top-level _layout
+#define MOY_MPY_SAVED 2u           // a console compiled and saved it: the 4 bytes
+                                   // before the trailer are its firmware's 32-bit tag
+                                   // (moy_code.build, code_area.current)
 
 typedef int (*moy_load_fn)(void *ctx, const moy_cart_t *c);
 
 // The cart at `path` whole: 0 after `fn`, MOY_FS_NONE when it is no cart (or
-// will not load), or the callback's return.
-int moy_cat_load(const char *path, moy_load_fn fn, moy_cat_note_fn note,
+// will not load), or the callback's return. `lean` leaves the sheet's text
+// and a Lua cart's scripts' texts unread (`sprites` and each such `text`
+// NULL, `src` NULL with `mpy` NULL), each file's presence still checked: its
+// run reads them out of the folder (moycore_lua_exec_file), and the readers
+// that want the text read it there (moy_carts.source_text).
+int moy_cat_load(const char *path, int lean, moy_load_fn fn, moy_cat_note_fn note,
                  void *ctx);
 
 #endif // MOY_LOAD_H

@@ -10,16 +10,26 @@
 extern const moy_sh_app_ops_t moy_sh_remote_app;
 static const moy_sh_app_ops_t *const APPS[] = {&moy_sh_remote_app};
 #else
+#include "moy_platform.h"
+
 extern const moy_sh_app_ops_t moy_sh_edit_app;
 extern const moy_sh_app_ops_t moy_sh_top_app;
 // vi and its names: moy_sh_edit.c, over edit's buffer
 extern const moy_sh_app_ops_t moy_sh_vi_app, moy_sh_vim_app, moy_sh_view_app, moy_sh_less_app,
     moy_sh_more_app;
+// ssh: moy_sh_ssh.c, the SSH client's session (#21), where a board can build
+// the client (PSRAM): a board without leaves it out, and its image with it
+#if !defined(MOY_ON_BOARD) || defined(MOY_HAS_PSRAM)
+#define SSH_APP &moy_sh_ssh_app,
+extern const moy_sh_app_ops_t moy_sh_ssh_app;
+#else
+#define SSH_APP
+#endif
 static const moy_sh_app_ops_t python_app;
 
 static const moy_sh_app_ops_t *const APPS[] = {
     &moy_sh_edit_app, &python_app, &moy_sh_top_app, &moy_sh_vi_app, &moy_sh_vim_app,
-    &moy_sh_view_app, &moy_sh_less_app, &moy_sh_more_app,
+    &moy_sh_view_app, &moy_sh_less_app, &moy_sh_more_app, SSH_APP
 };
 #endif
 #define NAPPS ((int)(sizeof APPS / sizeof APPS[0]))

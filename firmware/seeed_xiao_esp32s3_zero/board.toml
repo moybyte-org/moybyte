@@ -132,7 +132,7 @@ went with it -- the RPC it was kept for shipped as plain HTTP."""
 
 [[modules.shared.group]]
 files = ["web_addon.py", "cart_index.py", "cart_unpack.py", "cart_files.py",
-         "app_imports.py", "rsa_check.py"]
+         "app_imports.py", "rsa_check.py", "lua_code.py"]
 why = """
 The install the browser console's Get Carts asks this board for (web_addon.
 OfficialCarts), and the step that brings its release to the store: the
@@ -142,7 +142,9 @@ add-on that fits the image, from its release's own signed index, through
 the console's one install (cart_index, which every file of the cart is
 checked by before it lands, and the modules it imports).
 rsa_check is the signature arithmetic where there is no kernel, which the
-board never runs (moy_net verifies) but cart_index and moy_ota name."""
+board never runs (moy_net verifies) but cart_index and moy_ota name.
+lua_code puts an app's signed Lua chunks into the code area and finds them
+there (zero_svc's services run them in place)."""
 
 [[modules.shared.group]]
 files = ["app_keys.py"]
@@ -241,13 +243,13 @@ The apps' services this board runs (#256): an installed app's Lua service
 on moycore's service tier, under its grant (moy_app), its window in the
 browser this board serves and reaching it over the live socket's channel
 'm' (`moy_net.live_serve`). zero_host starts it and turns its loop; the C3
-takes no Lua tier and so no service host."""
+takes the same host over moycore's services part."""
 
 [services]
 # The RAM this board gives the apps' services that run on it, every
 # service's Lua state summed (native/moycore/moycore_svc.h, THE BUDGET;
 # tools/board_config.py SERVICES_PARAMS). Generous: the 8 MB PSRAM holds
-# the Python heap (MOYBYTE_GC_SPLIT_RESERVE aside) and little else on a
+# the Python heap and little else on a
 # board with no panel, and Moy Mesh's service holds about 140 KB idle
 # (#256). A service that would not fit is refused with the reason and runs
 # in the page instead (device/zero_svc.py).

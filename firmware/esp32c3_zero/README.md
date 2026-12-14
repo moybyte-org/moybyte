@@ -22,7 +22,7 @@ chip changes.
   kernel keeps no small-block pool (`native/moy_kernel/moy_kernel.h`) and a
   half-size log ring (`native/moy_kernel/moy_log.h`). WiFi, the VM's heap and
   the native tier share the chip's internal SRAM, so the Python heap is one
-  block of 64 KB, made at boot and never grown
+  block of 66 KB, made at boot and never grown
   (`boards/MOYBYTE_C3_ZERO/mpconfigboard.h`, `moybyte_patch_gc_split_reserve`):
   the Zero's Python drives the C that does the work, and what is outside
   that block is the room that C takes while it works. The store host holds
@@ -40,16 +40,24 @@ chip changes.
   `native/moy_kernel/moy_kernel.c`'s `app_main`; newlib's `struct tm` of
   the VM's task, `moy_kernel_reserve`),
   lwIP's TCP control blocks are slots of the image, in internal .bss here
-  (`tools/patch_lwip_pcb_pool.py`, which every board takes), the station sends no aggregates, whose
-  block-ack records the driver makes again after every rejoin
-  (`sdkconfig.board`), and an SSH
+  (`tools/patch_lwip_pcb_pool.py`, which every board takes), and an SSH
   sign-in beside a session runs on the pair of globals the server made at
   its start (`native/moy_ssh/moy_ssh.c`, THE TAKEOVER'S PAIR). A sync batch is the largest of the C's room: the
   webhost reads an upload longer than its kept head into a buffer of its
   own, up to `MOY_HTTP_REQ_MAX`, and gives it back when the request ends
   (`native/moy_net/moy_webhost.c`, `HEAD_CAP`), so the room is there between
-  requests rather than held. The WiFi/lwIP window set the XIAO takes is left
+  requests rather than held. Where no block holds a batch (a service
+  running beside it) the board answers it busy, and the page sends smaller
+  ones, down to one op each, before it gives the batch up and says so
+  (`firmware/web_runner/worker.js`, A BOARD TOO BUSY FOR A BATCH). The
+  station sends no aggregates, whose block-ack records the driver makes
+  mid-session, again after every rejoin (`sdkconfig.board`, NO TRANSMIT
+  AGGREGATION). The WiFi/lwIP window set the XIAO takes is left
   out for the same reason (`boards/MOYBYTE_C3_ZERO/sdkconfig.board`).
+- **A C module runs in place.** With no PSRAM to relocate it into, its
+  text stays in its code-area extent and only its data, bss and GOT take
+  internal RAM, at its start (`native/moy_elf/moy_xip.h`); the image takes
+  `moy_elf`'s in-place part alone (`native/moy_elf/README.md`, The C3).
 - **One app slot, no OTA** (owner, 2026-11-17). The table is a factory slot
   and the store (`boards/MOYBYTE_C3_ZERO/partitions-moybyte-c3-zero.csv`).
   The release publishes its manifest as every board's; the board reads it,
@@ -64,7 +72,37 @@ chip changes.
   (`tools/store_image.py`), and, as the C3's only update, the merged image
   as it is, which keeps the store while the table stays. The slot grew by
   64 KB for the fast console (below; owner, 2026-11-26, at the store's
-  expense), and the flash that brings that table formats the store once.
+  expense) and by 256 KB for the apps' services (below; owner, 2026-12-07),
+  and the flash that brings each table formats the store once.
+- **It runs apps' services, and no carts** (owner, 2026-12-07, #81). It
+  takes moycore as its services part (board.toml's `part = "services"`,
+  `native/moycore/micropython.cmake`'s THE SERVICES PART): the Lua tier's
+  services, with moy_lua and moy_app, and no cart runtime, PICO-8 machine,
+  raster or glass, which a board with no screen never runs.
+  `tests/test_moycore_services.py` holds the part to what this board
+  compiles. The service host is the XIAO's (`device/zero_svc.py`), made
+  at the start only where an installed app declares a service (an app
+  installed later starts its service at the next boot). Its Lua states
+  share board.toml's `[services] ram_kib`, and a start must also leave the
+  internal heap its `floor_kib`, what a page needs, once its task and rows
+  and the budget's room are taken (`native/moycore/moycore_svc.h`, THE
+  COST and THE FLOOR); the SSH server is held to the same floor
+  (`device/zero_shell.py`). Moy Mesh fits beside a page, not beside SSH
+  too: one that does not fit is refused "not enough memory", which the
+  page's Settings, Services, shows beside the RAM each takes and the
+  switches its person chooses with (owner, 2026-12-09; `device/zero_svc.py`,
+  THE REPORT). A service refused, or one whose scripts the Python heap
+  cannot read, runs in the page instead. A script with the release's signed chunk beside it (`x.luac`
+  for `x.lua`) runs from the store's code area (what the store leaves
+  free, board.toml's `[store] code_floor_kib`; `native/moy_store/code_area.md`
+  section 5): written there at
+  its service's first start without passing through the Python heap, with
+  its image beside it (its functions whole), and run where it lies, where
+  the text of Moy Mesh's scripts does not fit that heap. Every image is built with the release's Lua key
+  (`lua_sign.PUBLIC_KEY`, or `$MOYBYTE_CODE_LUA_PUB`:
+  `tools/board_config.py`'s `lua_pub_define`), and moybyte-org/carts'
+  builds sign each script's chunk with it; a script with no chunk is read
+  as its text.
 - **The browser console is not in its install** (owner, 2026-11-23): the
   add-on cart outgrew this store, so board.toml declares the console online
   (`[web] console = "online"`): the website's install lays down an empty
@@ -141,7 +179,11 @@ chip changes.
   back once its last file is in, before the install prompt's manifest and
   the record are parsed (a running-out logs its frames and the heap free,
   `cart_index.where`), and a cart its store has no room for is refused with the
-  sizes before anything is fetched. Those fetches are https, and its image
+  sizes before anything is fetched. Its heap reads at most `ENTRY_MAX` of one
+  entry (`cart_index.entry_max`), and each of a cart's files is about 113
+  bytes of it: a cart whose entry is larger (Moybyte Island's, its atlases)
+  is refused as having more files than the board has memory to install
+  (`cart_index.TOO_BIG`), never answered as a cart its index lacks. Those fetches are https, and its image
   carries a CA bundle of its own (`boards/MOYBYTE_C3_ZERO/ca_roots.pem`)
   where the XIAO takes ESP-IDF's common one: the roots the hosts it fetches
   from chain to (os.moybyte.com, behind Cloudflare: the release's index and
@@ -229,10 +271,15 @@ chip changes.
   with reason 2 (`AUTH_EXPIRE`) where a lower power joins. The kernel's WiFi
   driver steps the power down by itself after such a refusal and remembers,
   per network, the power that got an address, so a board pays the search once
-  (`native/moy_net/moy_net.h`, the station's transmit power). A board whose
-  antenna is fine joins at full power as any other does. A board that joined
-  lower sends its radio link's frames at 1 Mbps, the only rate a console
-  heard from one (`docs/netplay_v1.md` §4).
+  (`native/moy_net/moy_net.h`, the station's transmit power). Above 11 dBm
+  the bench SuperMini's link falls off a cliff even once it has an address:
+  its page's root slowed by 12 dBm and took several times as long by 13, and
+  a board left at the walk's 11 dBm sat a step from that edge. So this image
+  caps the station at 8.5 dBm, whatever step the walk is at
+  (`MOY_WIFI_TXP_CAP` in `mpconfigboard.cmake`, THE BOARD'S CAP), which a
+  C3 whose antenna is fine pays in range. A board below full power sends its
+  radio link's frames at 1 Mbps, the only rate a console heard from one
+  (`docs/netplay_v1.md` §4).
 
 ## Free pins
 

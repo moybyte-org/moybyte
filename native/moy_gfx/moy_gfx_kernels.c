@@ -38,6 +38,7 @@
 #endif
 
 #include "moy_gfx_kernels.h"
+#include "moy_codec.h"
 #include "moy_text.h"
 
 /* ---- the shape verbs under a fill pattern ------------------------------ */
@@ -111,6 +112,23 @@ void mg_tri(uint16_t *dst, size_t cap, int dw, int x1, int y1, int x2, int y2,
     moy_tri(&c, x1, y1, x2, y2, x3, y3, 0);
 }
 
+/* ---- a sheet out of its .moygfx text ------------------------------------ */
+
+int mg_sheet_hex(uint8_t *pix, size_t cap, int w, int h, const char *s, size_t n, int clear)
+{
+    return moy_sheet_hex(pix, cap, w, h, s, n, clear);
+}
+
+size_t mg_map_head(const char *s, size_t n, int *w, int *h)
+{
+    return moy_map_head(s, n, w, h);
+}
+
+int mg_map_hex(uint8_t *cells, size_t cap, int w, int h, const char *s, size_t n)
+{
+    return moy_map_hex(cells, cap, w, h, s, n);
+}
+
 /* The sheet verbs: a full table and the transparency mask. */
 
 void mg_sspr(uint16_t *dst, size_t cap, int dw,
@@ -127,6 +145,30 @@ void mg_sspr(uint16_t *dst, size_t cap, int dw,
     mg_canvas(&c, dst, dw, cap, lut, palt, cam_x, cam_y, cx0, cy0, cx1, cy1);
     moy_sheet_init(&s, (uint8_t *)sheet);
     moy_sspr(&c, &s, sx, sy, sw, sh, dx, dy, ddw, ddh, ck, flip);
+}
+
+/* A cart's picture: libmoy's moy_bitmap_sspr over an index bitmap of any
+ * size, so a placed, keyed, flipped or scaled picture is drawn from its
+ * indices on every call and never baked. `ck2` is a second transparent index
+ * (a Python Image's own key, -1 for none), folded into this call's palt. A
+ * bitmap shorter than pw * ph draws nothing. */
+void mg_image(uint16_t *dst, size_t cap, int dw,
+              const uint8_t *pix, size_t pix_len, int pw, int ph,
+              int sx, int sy, int sw, int sh, int dx, int dy, int ddw, int ddh,
+              int ck, int ck2, int flip, const uint16_t *lut, const uint8_t *palt,
+              int cam_x, int cam_y, int cx0, int cy0, int cx1, int cy1)
+{
+    moy_canvas c;
+    moy_bitmap b;
+    if (dw <= 0 || pw <= 0 || ph <= 0) return;
+    if (pix_len / (size_t)pw < (size_t)ph) return;
+    mg_clip(dw, cap, &cx0, &cy0, &cx1, &cy1);
+    mg_canvas(&c, dst, dw, cap, lut, palt, cam_x, cam_y, cx0, cy0, cx1, cy1);
+    if (ck2 >= 0 && ck2 < MOY_PALETTE) c.palt[ck2] = 1;
+    b.pix = pix;
+    b.w = pw;
+    b.h = ph;
+    moy_bitmap_sspr(&c, &b, sx, sy, sw, sh, dx, dy, ddw, ddh, ck, flip);
 }
 
 void mg_tline(uint16_t *dst, size_t cap, int dw,

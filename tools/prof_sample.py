@@ -29,7 +29,9 @@ WHAT THE NUMBERS MEAN, and the two ways to misread them:
     caller; a function that has itself called since it was entered shows the
     last return address it took instead. So read it for the leaves at the top
     of `--frame 0`. On the S3 it is a real backtrace frame.
-  * `??` rows are addresses with no symbol -- ROM routines and the
+  * `rom:` rows are the chip's mask ROM (libgcc's soft-float and division
+    helpers, memcpy), named from the ROM ELF ESP-IDF installs. `??` rows are
+    addresses with no symbol in either -- the
     @micropython.native exec arena, which is generated at runtime and is in no
     ELF. A large `??` share means the cart is running native-compiled code, not
     that the profile is broken.
@@ -95,12 +97,35 @@ def addr2line_for(elf):
     return hits[-1]
 
 
-def symbolize(elf, a2l, addrs):
+def rom_elf(board_dir):
+    """The chip's mask-ROM ELF, which ESP-IDF's tools install: the libgcc
+    float and integer helpers, memcpy and kin live there, and a PC in them
+    names no symbol of the image. The newest install; None without one."""
+    import board_config
+    chip = board_config.load(board_dir).get("board", {}).get("chip")
+    if not chip:
+        return None
+    hits = sorted(glob.glob(os.path.join(_TOOLS, "tools", "esp-rom-elfs", "*",
+                                         "%s_rev0_rom.elf" % chip)))
+    return hits[-1] if hits else None
+
+
+def symbolize(elf, a2l, addrs, rom=None):
+    """Each address's function: the image's, else the ROM's (`rom:` before
+    it), else `??`."""
     if not addrs:
         return []
     out = subprocess.run([a2l, "-f", "-e", elf] + [hex(a) for a in addrs],
                          capture_output=True, text=True).stdout.split("\n")
-    return out[0::2][:len(addrs)]
+    names = out[0::2][:len(addrs)]
+    miss = [i for i, n in enumerate(names) if n == "??"]
+    if rom and miss:
+        got = subprocess.run([a2l, "-f", "-e", rom] + [hex(addrs[i]) for i in miss],
+                             capture_output=True, text=True).stdout.split("\n")
+        for i, n in zip(miss, got[0::2]):
+            if n and n != "??":
+                names[i] = "rom:" + n
+    return names
 
 
 def capture(board, hz, samples, frame, secs, log):
@@ -212,7 +237,7 @@ def main():
         sys.exit("no samples -- is moy_prof in this image?")
 
     addrs = sorted(tally, key=lambda p: -tally[p])
-    names = symbolize(elf, a2l, addrs)
+    names = symbolize(elf, a2l, addrs, rom_elf(bdir))
     agg = {}
     for pc, nm in zip(addrs, names):
         agg[nm] = agg.get(nm, 0) + tally[pc]

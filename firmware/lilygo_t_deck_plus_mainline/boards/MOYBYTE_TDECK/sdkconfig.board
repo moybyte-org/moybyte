@@ -9,11 +9,18 @@
 # 16MB flash. The generic S3 board assumes 4MB.
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 
-# DIO, not the generic board's QIO: the images this repo actually flashes to a
-# T-Deck are the dio ones (Makefile MPY_FLASH_MODE ?= dio), and the mode in the
-# image header is what the ROM bootloader uses.
-CONFIG_ESPTOOLPY_FLASHMODE_QIO=
-CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+# QIO (owner question 2026-12-09, A/B'd on this glass, the numbers in #81):
+# the whole firmware, the frozen bytecode, a saved copy's native code and a
+# compiled cart run from flash through the 32 KB instruction cache, and QIO
+# refills every miss over four data lines where DIO has two. The flash is an
+# XMC part (JEDEC 0x46 0x4018), whose quad-enable bit ESP-IDF's default entry
+# sets (flash_qio_mode.c). The image header still says dio, which the ROM
+# loader reads; the second-stage bootloader switches the chip to QIO, so a
+# board that takes this image by OTA keeps its old bootloader and runs the
+# cache in DIO until a cable flash. The instruction cache's line stays 32 B:
+# ESP-IDF offers 16 B or 32 B on the S3, no 64 B.
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=
 CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
 
 # The dual-OTA partition table (#53): two 7 MiB app slots, the coredump
@@ -108,14 +115,14 @@ CONFIG_ESP32S3_DATA_CACHE_LINE_32B=y
 # exactly what a first attempt here did (the generated sdkconfig still read
 # SPEED=80 after a clean build). All five together, matching the fork's `fast`
 # profile, or none of them.
-# External MSPI speed: octal flash + octal PSRAM at 120MHz. This is the SAME
+# External MSPI speed: quad flash + octal PSRAM at 120MHz. This is the SAME
 # flag set the fork build applied (its MOYBYTE_EXTMEM_SPEED=fast) --
 # keep the two together rather than deriving this one from Kconfig again.
 #
 # Flash and PSRAM move TOGETHER: at 240MHz core, ESP-IDF 5.5.6 ships no MSPI
 # timing table for PSRAM-120 with flash-80, and says so as a compile error
-# naming the 240M/120M table. Do not set a FLASHMODE here -- the fork set none,
-# the octal variant decides it.
+# naming the 240M/120M table. The flash mode is the block at the top of this
+# file, not this one's.
 #
 # THIS REQUIRES esp_psram_temp_retune_any_vendor.patch (#169), applied by
 # build.sh. IDF only starts the temperature retune for verified flash vendor IDs

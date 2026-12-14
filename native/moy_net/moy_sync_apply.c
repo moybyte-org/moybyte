@@ -75,12 +75,39 @@ static int is_shelf(const char *name) {
 void moy_pmem_forget(const char *path);
 #pragma weak moy_pmem_forget
 
-// runtime/carts/moy_sync.py's is_binary: a cart's cover and its saves by name, a
-// theme package's fonts and sheets and a cart's recorded sounds by suffix.
+// An app's prefs file (runtime/carts/moy_docs.py's PREFS_NAME) landed in
+// folder `id` (its first segment): the console's store of that app's prefs
+// merges it, unless the app's service keeps them, whose store is of record
+// (a reboot before the service's next write would start it on the page's).
+// moy_net.h declares both; weak: a build with no console's prefs links none.
+#define PREFS_NAME "%prefs"
+#pragma weak moy_prefs_landed
+#pragma weak moy_prefs_service_owns
+
+// `gone`: the file was deleted, every row the page held taken away.
+static void prefs_landed(const op_t *o, int gone) {
+    if (moy_prefs_landed == NULL || o->root != MOY_SYNC_APPS || o->nseg != 2
+        || strcmp(last_seg(o), PREFS_NAME) != 0) {
+        return;
+    }
+    if (gone) {
+        moy_prefs_landed(o->rel + o->seg[0], o->seg_n[0], "", 0);
+        return;
+    }
+    moy_buf_t b = { 0 };
+    if (moy_fs_read_file(o->full, 256u * 1024u, &b) == 0) {
+        moy_prefs_landed(o->rel + o->seg[0], o->seg_n[0], (const char *)b.p, b.n);
+    }
+    moy_buf_free(&b);
+}
+
+// runtime/carts/moy_sync.py's is_binary: a cart's cover by name, a theme
+// package's fonts and sheets and a cart's recorded sounds, data and saves and
+// image pack by suffix.
 static int is_binary(const char *name) {
-    static const char *const suffixes[] = {".fnt", ".moygfx", ".pcm"};
+    static const char *const suffixes[] = {".fnt", ".moygfx", ".pcm", ".bin", ".moypak"};
     size_t n = strlen(name);
-    if (strcmp(name, "cover.png") == 0 || strcmp(name, "pmem.bin") == 0) {
+    if (strcmp(name, "cover.png") == 0) {
         return 1;
     }
     for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
@@ -521,6 +548,11 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
         why(out, "not bytes");          // an app's file crosses as bytes alone
         return 1;
     }
+    if (o->root == MOY_SYNC_APPS && moy_prefs_service_owns != NULL
+        && strcmp(last_seg(o), PREFS_NAME) == 0
+        && moy_prefs_service_owns(o->rel + o->seg[0], o->seg_n[0])) {
+        return 0;                       // taken: its rows crossed as 'P'
+    }
     int new_item = 0;
     if (o->root == MOY_SYNC_CARTS) {
         path_of(o, 1, "", o->a, PATH_CAP);
@@ -533,6 +565,7 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
     }
     if (truthy(op, op_end, "d")) {
         moy_fs_remove(full);
+        prefs_landed(o, 1);
         *shelf = o->root == MOY_SYNC_CARTS && is_shelf(last);
         return 0;
     }
@@ -552,6 +585,7 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
             if (bak_of(o->b, o->full)) {
                 moy_fs_remove(o->b);
             }
+            prefs_landed(o, 0);
         }
         journal(o, NULL, 0);
         *shelf = shelf_dirty(o, new_item);
@@ -602,6 +636,9 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
         if (rc != 0) {
             oserr(out, rc);
             return 1;
+        }
+        if (part < 0) {
+            prefs_landed(o, 0);
         }
         *shelf = part < 0 && shelf_dirty(o, new_item);
         o->fresh = new_item;

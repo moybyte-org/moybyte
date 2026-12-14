@@ -938,6 +938,39 @@ def _is_password(password):
     return is_password(password, record)
 
 
+def drop_gone_code(root, folders=None):
+    """THE CODE AREA'S REMOVALS (#81): the extents of the carts no longer in
+    `root` dropped, the way a console's removal drops a cart's
+    (code_area.forget): an extent is filed under its cart's folder (a C
+    module, moy_code_key_of) or its id (an app's Lua chunks, lua_code), and a
+    cart's folder is its id and the extension (moy_store_base), so an extent
+    whose key's first part is neither a folder there nor one's id goes.
+    `folders` are the ones a page's batch or Get Carts changed (None: any),
+    and while each is still there nothing is walked. A dropped extent is
+    found by nobody, and its sectors go back at the reset (moy_code.h).
+    Answers the number dropped."""
+    try:
+        import moy_code
+    except ImportError:
+        return 0
+    if moy_code.area() is None:
+        return 0
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return 0
+    if folders is not None and all(f.rstrip("/").rsplit("/", 1)[-1] in names for f in folders):
+        return 0
+    owners = set(names)
+    owners.update(n[:-4] for n in names if n.endswith(".moy"))
+    gone = 0
+    for x in moy_code.entries():
+        if x[3].split("/", 1)[0] not in owners:
+            moy_code.drop(x[0])
+            gone += 1
+    return gone
+
+
 def host_class():
     """The store host: the boards' own `WebHost`, whose kernel answers /gpio
     over this board's pin table. Imported here, not at the top: importing this
@@ -954,21 +987,103 @@ def make_system(services=None):
     and the carts still sync."""
     try:
         from moy_webhost import StoreSystem
-        if services is None:
-            return StoreSystem(CARTS_DIR)
-        return StoreSystem(CARTS_DIR, services.rows, services.keys_changed)
+        return StoreSystem(CARTS_DIR, services.rows if services is not None else None,
+                           keys_changed)
     except Exception as exc:             # noqa: BLE001 -- the store serves regardless
         print("ZERO settings: unavailable:", exc)
         return None
 
 
+def keys_changed(keys):
+    """The settings keys a page's batch changed: the services' switches to
+    the services host (zero_svc), SSH's to the server (zero_shell)."""
+    if SERVICES[0] is not None:
+        SERVICES[0].keys_changed(keys)
+    if "ssh" in keys:
+        try:
+            import zero_shell
+        except ImportError:
+            return
+        if zero_shell.switched() and SERVICES[0] is not None and SERVICES[0].refused:
+            # The server's memory comes back only at a boot (zero_shell's
+            # THE FLOOR), and a service refused for it waits: the board
+            # restarts once this batch is answered, and the page reconnects.
+            print("ZERO ssh: off: restarting, so %s can start"
+                  % ", ".join(sorted(SERVICES[0].refused)))
+            RESTART[0] = 1
+
+
+REPORT_MS = 2000                # how often the board's RAM is said again (THE REPORT)
+RESTART = [0]                   # turns until a restart the SSH switch asked for, 0 none
+RESTART_TURNS = 100             # ...about a second: the batch that asked is answered first
+
+
+def report(services, ssh):
+    """The board's RAM as the page's Settings shows it (zero_svc's THE
+    REPORT): the services host's where there is one, else the SSH server's
+    and the free heap alone; None where neither is."""
+    if services is not None:
+        return services.report(ssh)
+    if ssh is None:
+        return None
+    try:
+        import moycore
+        room = moycore.svc_room()
+    except (ImportError, AttributeError):
+        room = None
+    out = {"ram": {"ssh": (ssh[0] + 1023) >> 10}, "no": ["ssh"] if ssh[1] else []}
+    if room is not None:
+        out["free"] = room[0] >> 10
+    return json.dumps(out)
+
+
+def declares_service(m):
+    """Whether manifest `m` is a Lua app naming a service entry: the test
+    for making the services host at all. zero_svc.entry_of is the whole
+    rule, which a malformed entry fails there, leaving an idle host."""
+    if not isinstance(m, dict) or m.get("runtime") != "lua":
+        return False
+    got = (m.get("moybyte") or {}).get("entries")
+    return isinstance(got, dict) and isinstance(got.get("service"), str)
+
+
+def wants_services(carts_root):
+    """Whether an installed app declares a service, read from the store's
+    manifests (owner, 2026-12-08, #81: a board with none makes no services
+    host, so its Python heap keeps the room zero_svc's module takes)."""
+    from moy_store_base import cart_path
+    try:
+        names = os.listdir(carts_root)
+    except OSError:
+        return False
+    for name in names:
+        try:
+            with open(cart_path(carts_root, name) + "/manifest.json") as f:
+                m = json.load(f)
+        except (OSError, ValueError, MemoryError):
+            continue
+        if declares_service(m):
+            return True
+    return False
+
+
 def make_services():
-    """The apps' services this board runs (zero_svc.Services), made at the
-    start (THE HEAP'S SHAPE), or None where this image runs none (the C3)."""
+    """The apps' services this board runs (zero_svc.Services), or None where
+    this image runs none or no installed app declares one. Made at the start
+    (THE HEAP'S SHAPE) or not in this boot at all: an app with a service
+    installed mid-session starts it at the next boot, and runs it in the
+    page until then."""
+    if not wants_services(CARTS_DIR):
+        return None
     try:
         import zero_svc
     except ImportError:
         return None
+    for name in SERVICE_MODULES:
+        try:
+            __import__(name)
+        except ImportError:
+            pass
     return zero_svc.make(CARTS_DIR)
 
 
@@ -1122,7 +1237,11 @@ class _ZeroInstall:
         pass
 
     def rescan(self, folder=None):
-        pass
+        drop_gone_code(CARTS_DIR, None if folder is None else [folder])
+
+    def removed(self, folder):
+        import web_addon
+        return web_addon.removal(self, folder)
 
 
 def make_addon(ota):
@@ -1264,7 +1383,7 @@ def way_back(addon):
 
 
 # THE HEAP'S SHAPE. A Zero without PSRAM (the C3) has one Python heap of
-# 64 KB, made whole at boot and never grown; this host's own modules and
+# 66 KB, made whole at boot and never grown; this host's own modules and
 # objects hold about two thirds of it for good, and what a request works in
 # is the rest. Three rules keep that rest in one run, and
 # tests/test_zero_heap.py holds each of them on a host (#319):
@@ -1287,20 +1406,28 @@ LASTING = ("cart_index", "cart_unpack", "moy_seed", "moy_store_base",
            "web_addon", "moy_sync", "moy_webhost", "moy_ota", "ticks", "zero_wifi",
            "ssh_service", "zero_shell", "cart_net", "zero_improv", "zero_setup", "moy_docs",
            "zero_svc", "app_keys", "zero_offline", "zero_button")
+# The apps' services' modules: in LASTING, but imported by make_services, at
+# the start where an installed app declares a service and not at all in a
+# boot where none does (a request never imports them).
+SERVICE_MODULES = ("zero_svc", "app_keys")
 # The built-in modules those import inside a function. One costs no code,
 # but its first import takes a slot of sys.modules, and that table grows by
 # a block made wherever the heap then stands.
 BUILT_IN = ("binascii", "deflate", "esp32", "gc", "hashlib", "io", "json", "machine",
             "moy_improv", "moy_kernel", "moy_net", "moy_sh", "moy_spine", "moy_ufiles",
-            "moy_web", "os", "time", "zlib", "moycore", "moy_app", "moy_evq", "moy_log")
+            "moy_web", "os", "time", "zlib", "moycore", "moy_app", "moy_evq", "moy_log",
+            "moy_code")
 GC_STEP = 2048
 
 
 def lasting():
     """Rule 1's modules and the kernel's own late blocks, those this build
-    has: LASTING imported, and the release keys decoded (the kernel decodes
-    them at the first signature it checks, and keeps them)."""
+    has: LASTING imported (SERVICE_MODULES aside: make_services'), and the
+    release keys decoded (the kernel decodes them at the first signature it
+    checks, and keeps them)."""
     for name in LASTING + BUILT_IN:
+        if name in SERVICE_MODULES:
+            continue
         try:
             __import__(name)
         except ImportError:
@@ -1362,7 +1489,8 @@ def start():
         name = board_name(me)
     _mkdir(SYSTEM_DIR)
     gc.collect()
-    host = host_class()(CARTS_DIR, auth=SYSTEM_DIR, system=make_system(services))
+    host = host_class()(CARTS_DIR, auth=SYSTEM_DIR, system=make_system(services),
+                        on_sync=lambda folders: drop_gone_code(CARTS_DIR, folders))
     ota, task = make_updater(me)
     addon = make_addon(ota)
     official = make_official(ota, addon)
@@ -1376,6 +1504,21 @@ def start():
         # after an unattended update wants to see first.
         task.boot_check()
     host.start(ip)
+    # The terminal over SSH (zero_shell): the server where a password is set
+    # and its switch is on, its sessions' hops served by this loop's
+    # `tail()`. Before the services: a system feature the person switched on
+    # comes first, and a service it leaves no room for is refused for memory
+    # and told to the page, whose Settings, Services, is where its person
+    # chooses (owner, 2026-12-09).
+    try:
+        import zero_shell
+        zero_shell.start(CARTS_DIR, name, host, services.rows if services is not None else None)
+        tail = zero_shell.tail
+        if services is not None:
+            services.on_freed = zero_shell.retry
+    except Exception as exc:             # noqa: BLE001 -- the store serves regardless
+        print("ZERO ssh: unavailable:", exc)
+        zero_shell = tail = None
     # The apps' services that start with the board (zero_svc), before the
     # serving line a cable's reader waits for: their windows reach them over
     # the host's live socket.
@@ -1403,15 +1546,18 @@ def start():
         # guarantees: these modules are running from /, not from this build.
         print("ZERO NOTE: pushed copies are SHADOWING the image for:",
               ", ".join(shadowed))
-    # The terminal over SSH (zero_shell): the server where a password is set,
-    # its sessions' hops served by this loop's `tail()`.
-    try:
-        import zero_shell
-        zero_shell.start(CARTS_DIR, name, host)
-        tail = zero_shell.tail
-    except Exception as exc:             # noqa: BLE001 -- the store serves regardless
-        print("ZERO ssh: unavailable:", exc)
-        tail = None
+    import ticks
+    said = [None, ticks._ticks_ms()]
+
+    def tell():
+        # THE REPORT, said to the live socket's page when it changes.
+        if ticks._ticks_diff(ticks._ticks_ms(), said[1]) < REPORT_MS:
+            return
+        said[1] = ticks._ticks_ms()
+        text = report(services, zero_shell.ram() if zero_shell is not None else None)
+        if text is not None and text != said[0] and hasattr(moy_net, "live_report"):
+            said[0] = text
+            moy_net.live_report(text)
 
     def turn():
         # The console boards poll between frames; this board HAS no frames, so
@@ -1425,6 +1571,12 @@ def start():
             improv.poll()
         if tail is not None:
             tail()
+        tell()
+        if RESTART[0]:
+            RESTART[0] += 1
+            if RESTART[0] > RESTART_TURNS:
+                import machine
+                machine.reset()
         if task is not None:
             # THE ROLLBACK CONFIRM, on the only evidence this board has: the
             # host is up and the loop is still going round. `serving` is the

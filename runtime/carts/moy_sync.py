@@ -58,13 +58,16 @@ owner 2026-10-20, "they should use the store, achievements as well"), rides
 the same watcher into a site-mode browser's OPFS, and between a board and the
 page it serves as the board's VM decides key by key (`SYSTEM_KEYS`): the
 board is of record, its C parks a system batch for the VM, and the VM merges
-it (`SystemReceiver`) -- the portable Settings that changed set and re-applied,
-the badges among them (the achievements process's prefs row, a cart
-namespace's, crossing whole: the later writer's row wins, so badges found
-on both sides between two syncs keep only one side's). A board's pin, update channel and NTP server are never
+it (`SystemReceiver`) -- the portable Settings that changed set and re-applied.
+A board's pin, update channel and NTP server are never
 sent to a page and never taken from one, and its consent records stay its own. A fourth root, the apps'
-private folders (`apps/<id>/<key>`, what a compiled cart wrote: `APPS_ROOT`),
-crosses between a board and the page it serves, every file as bytes.
+private folders (`apps/<id>/<key>`: what a compiled cart wrote, and each
+app's prefs file, the badges among them as the achievements process's:
+`APPS_ROOT`), crosses between a board and the page it serves, every file as
+bytes; a prefs file that lands on the board is merged key by key into its
+console's store of the app's prefs (native/moy_spine/moy_settings.h's THE
+MERGE), so each side's change to another key is kept, while the badges, one
+key, keep the later side's.
 
 One body, three consumers, so the two sides cannot disagree about the wire:
 
@@ -114,13 +117,20 @@ What deliberately does NOT sync, recorded so it is not read as a gap:
     compiled `<main>.<chip>.aot` beside it): a "runtime": "wasm" cart's
     manifest, assets and `src/` cross like any cart's and its module does not,
     so a compiled cart does NOT sync between a browser and a board. It plays
-    where its module was put (native/moy_wasm/README.md). The binary
-    files that DO cross are a cart's cover, `cover.png` (SPEC.md 3.6), and
-    its saves, `pmem.bin` (native/moy_store/moy_pmem.h), by name
-    (BINARY_FILES), and by suffix (BINARY_SUFFIXES) a theme package's fonts
-    and sheets, `*.fnt` and `*.moygfx` (docs/history/theming_2026-09.md §9
-    phase 6 step 2), and a cart's recorded sounds, `*.pcm` (SPEC.md 8.4):
-    as base64, `"b"` where text rides as `"t"`. The apps root is the one
+    where its module was put (native/moy_wasm/README.md), and so does any
+    other file a cart's run cannot read on another tier (a WAD, an external
+    file of an installed cart). The binary files that DO cross are a cart's
+    cover, `cover.png` (SPEC.md 3.6), by name (BINARY_FILES), and by suffix
+    (BINARY_SUFFIXES) a theme package's fonts and sheets, `*.fnt` and
+    `*.moygfx` (docs/history/theming_2026-09.md §9 phase 6 step 2), a cart's
+    recorded sounds, `*.pcm` (SPEC.md 8.4), its data, `*.bin` (what its run
+    reads with `read`, SPEC.md 9.1, on every tier alike; its saves,
+    `pmem.bin`, native/moy_store/moy_pmem.h, among them) and its image pack,
+    `*.moypak` (runtime/carts/moyimg.py, docs/moy_cart_api.md "Images"):
+    as base64, `"b"` where text rides as `"t"`, a file past BINARY_PART in
+    pieces. Both are written once, when the cart is made or installed, so a
+    page's watcher reads them while their second is hot (HOT_MS) and then
+    passes them by stat like any unchanged file. The apps root is the one
     root whose every file crosses so (`Root.binary`).
 
 Wire shape (one POST per batch, bounded so it fits the transport's 64KB
@@ -215,18 +225,19 @@ APPS_ROOT_ID = "apps"
 PART_MAX = 16 * 1024
 BATCH_BUDGET = 32 * 1024
 
-# The binary files that DO cross: a cart's cover and its saves by name (SPEC.md
-# 3.6), and by suffix a theme package's font and sheet files (a font is at most
-# moy_text.h's MOY_FONT_BYTES, 8192) and a cart's recorded sounds (SPEC.md 8.4:
-# 16-bit mono at 11,025 Hz, at most 2 s, so 44,100 bytes), in base64 -- `"b"` in a batch op where text is `"t"`,
+# The binary files that DO cross: a cart's cover by name (SPEC.md 3.6), and by
+# suffix a theme package's font and sheet files (a font is at most
+# moy_text.h's MOY_FONT_BYTES, 8192), a cart's recorded sounds (SPEC.md 8.4:
+# 16-bit mono at 11,025 Hz, at most 2 s, so 44,100 bytes), its data and saves
+# (`*.bin`) and its image pack (`*.moypak`), in base64 -- `"b"` in a batch op where text is `"t"`,
 # `{"b": ...}` as a value in a pull bundle. A binary chunk is BINARY_PART bytes,
 # which is PART_MAX characters of base64 exactly, so every piece decodes on its
 # own. Every other binary file stays home (the module docstring says why). The
 # rule has two more copies, each pinned to this one by its test:
 # native/moy_net/moy_sync_apply.c and moy_webhost.c (tests/test_moy_sync.py,
 # tests/test_moy_webhost.py).
-BINARY_FILES = ("cover.png", "pmem.bin")
-BINARY_SUFFIXES = (".fnt", ".moygfx", ".pcm")
+BINARY_FILES = ("cover.png",)
+BINARY_SUFFIXES = (".fnt", ".moygfx", ".pcm", ".bin", ".moypak")
 BINARY_PART = PART_MAX * 3 // 4
 
 
@@ -370,8 +381,9 @@ FILES_ROOT = Root(
 
 # The console's own documents, the files a board keeps BESIDE its carts
 # folder (moy_carts' sibling stores): `system/settings` (the Settings rows and
-# everything else `ws.system` holds, the badges among the apps' prefs) and the
-# shared sprite sheet. A site-mode browser is its own
+# everything else `ws.system` holds), the shared sprite sheet and the store's
+# stamp (`store.ver`, which a site-mode browser keeps since format 2:
+# moy_seed.site_door). A site-mode browser is its own
 # console, so it keeps them in its own OPFS the way a board keeps them on its
 # card, and a reload comes back on the same theme, Settings and badges.
 # Left out on purpose: wifi.json (a browser has no radio, and it is a secret),
@@ -381,7 +393,7 @@ FILES_ROOT = Root(
 # (staging).
 SYSTEM_ROOT_ID = "system"
 SYSTEM_SETTINGS = "system/settings"
-SYSTEM_FILES = (SYSTEM_SETTINGS, "shared.moygfx")
+SYSTEM_FILES = (SYSTEM_SETTINGS, "shared.moygfx", "store.ver")
 # What crosses between a board and the page it serves: the pull, and the
 # documents a system batch may carry. The shared sheet stays on each console
 # in board mode.
@@ -413,7 +425,13 @@ def skip_staged(name):
 
 
 # The apps' private folders (docs/os_2026-11/between_apps.md section 2):
-# `apps/<id>/<key>`, the files a compiled cart wrote (runtime/carts/cart_files.py).
+# `apps/<id>/<key>`, the files a compiled cart wrote (runtime/carts/cart_files.py),
+# and each app's prefs file (moy_docs.PREFS_NAME), which a board merges into
+# its console's store of the app's prefs as it lands, key by key against the
+# file it served the page (moy_settings.h's THE MERGE; native/moy_net/
+# moy_sync_apply.c's prefs_landed, moy_webhost.c's pull); a served app's are
+# its service's, crossing as 'P' rows (native/moy_net/moy_svc_prefs.c), and
+# the page's file of them is taken and dropped (moy_prefs_service_owns).
 # Every file crosses as bytes, a write staged on its way to its key stays home,
 # and a whole-folder delete is one app. ONE WRITER PER MODE: on a board-served
 # page the board is of record -- the page pulls `/apps.json` and its watcher
@@ -532,6 +550,23 @@ def served_carts():
     return _SERVED[0]
 
 
+def site_door(carts_root):
+    """moy_seed.site_door over a site-mode browser's store: [[root id, rel]]
+    of each file it wrote, in order, for the page to write into that root's
+    store of record (firmware/web_runner/worker.js's siteDoor)."""
+    import moy_seed
+    out = []
+    for path in moy_seed.site_door(carts_root):
+        best = None
+        for root in SYNC_ROOTS:
+            base = root.path(carts_root).rstrip("/") + "/"
+            if path.startswith(base) and (best is None or len(base) > len(best[1])):
+                best = (root.id, base)
+        if best is not None:
+            out.append([best[0], path[len(best[1]):]])
+    return out
+
+
 def seed_store(root_id, src, carts_root):
     """What a store of record takes from the served bundle staged at `src`
     (the browser's, on a static host): the carts by `moy_seed.seed_folders`,
@@ -609,12 +644,16 @@ BOARD = "board"         # never sent to a browser, never taken from one
 # (a retired setting, one added without an entry) is LOCAL. A PORTABLE key
 # carries the shape its value must have to be taken (None: any JSON value).
 # BOARD keys guard the board: its pairing pin, its update channel, the NTP
-# server its certificate dates rest on, and which of its services run
-# (Settings' Services: SSH's switch and the apps' services); `setup`, a new
+# server its certificate dates rest on, which of its services run
+# (Settings' Services: SSH's switch and the apps' services) and what a Zero's
+# service that ended for memory asked for (device/zero_svc.py, THE NEED); `setup`, a new
 # board's first-run setup due, is its glass's alone (a browser page shows
-# none). A board with no screen (a Zero) takes HEADLESS_KEYS from its page as
-# PORTABLE ones. The consent records (`consent`, which admit unsigned code through
-# `full_access`) are LOCAL: a page's are ignored.
+# none). The consent records (`consent`, which admit unsigned code through
+# `full_access`) are LOCAL on a console: a page's are ignored. A board with no
+# screen (a Zero) keeps everything its page sets but its BOARD keys, its
+# LOCAL ones and the consent records among them, and HEADLESS_KEYS too: that
+# page is its only screen (owner, 2026-12-07: "we keep everything on the
+# board").
 SYSTEM_KEYS = {
     "theme": (PORTABLE, str),
     "theme_variant": (PORTABLE, str),
@@ -651,23 +690,18 @@ SYSTEM_KEYS = {
     "ntp_server": (BOARD, None),
     "ssh": (BOARD, None),
     "service_run": (BOARD, None),
+    "service_need": (BOARD, None),
     "setup": (BOARD, None),
 }
 
 # The BOARD keys a board with no screen (a Zero) takes from the page it serves
 # and sends it, as PORTABLE keys of the shape named: that page is its only
 # screen, so it is where its person sets them (owner, 2026-12-04, #85). Which
-# of its services run (Settings' Services) is the Zero's (device/zero_svc.py
-# reads them). A console keeps them its own: its glass sets them, and a page
-# it serves runs its own services in the tab, which a switch for the board's
-# would turn on and off.
-HEADLESS_KEYS = {"service_run": dict}
-
-# The app prefs namespaces (native/moy_app's `<ns>_<key>` rows) a page may
-# change: a system app's by its declaration's prefs_ns (tests/test_moy_sync.py holds every
-# app that takes the prefs role to this list), and any cart's, whose namespace
-# is its id and so carries a dot.
-SYSTEM_PREFS_NS = ("paint", "music")
+# of its services run and whether its SSH server does (Settings' Services)
+# are the Zero's (device/zero_svc.py and zero_shell.py read them). A console
+# keeps them its own: its glass sets them, and a page it serves runs its own
+# services in the tab, which a switch for the board's would turn on and off.
+HEADLESS_KEYS = {"service_run": dict, "ssh": bool}
 
 # The keys whose values name carts by PATH (`<carts root>/<folder>`). They cross
 # as folder names and land under the receiver's own carts root: a cart's folder
@@ -677,16 +711,14 @@ CART_PATH_KEYS = ("favorites", "desk_mru", "plays")
 
 def key_class(key, headless=False):
     """PORTABLE, LOCAL or BOARD for a settings key; `headless`, as a board
-    with no screen classes it (HEADLESS_KEYS)."""
-    if headless and key in HEADLESS_KEYS:
-        return PORTABLE
+    with no screen classes it (every LOCAL key, and HEADLESS_KEYS, PORTABLE).
+    The apps' prefs are no settings key: they cross in their own files
+    (`APPS_ROOT`)."""
     got = SYSTEM_KEYS.get(key)
-    if got is not None:
-        return got[0]
-    ns = key.split("_", 1)
-    if len(ns) == 2 and ns[1] and (ns[0] in SYSTEM_PREFS_NS or "." in ns[0]):
+    cls = got[0] if got is not None else LOCAL
+    if headless and (cls == LOCAL or key in HEADLESS_KEYS):
         return PORTABLE
-    return LOCAL
+    return cls
 
 
 def _shape_ok(key, value):
@@ -729,8 +761,7 @@ def rebase_value(key, value, carts_root):
 def system_pull(rows, headless=False):
     """The /console.json document: `{"system/settings": text}` -- the
     PORTABLE rows of `rows` (a Settings) as the settings file holds them,
-    cart paths as folder names; `headless`, a board with no screen's
-    (HEADLESS_KEYS among them)."""
+    cart paths as folder names; `headless`, a board with no screen's."""
     doc = {}
     for key in rows.keys():
         if key_class(key, headless) == PORTABLE:
@@ -753,8 +784,8 @@ def merge_system(rows, text, carts_root, headless=False):
     PORTABLE key whose value differs is set (cart paths re-rooted under
     `carts_root`), and a PORTABLE key the document no longer has is deleted --
     unless the document is empty, which says nothing. LOCAL and BOARD keys,
-    and a value of the wrong shape, are passed over; `headless`, a board with
-    no screen takes HEADLESS_KEYS as PORTABLE ones. One write for the lot.
+    and a value of the wrong shape, are passed over; `headless`, as
+    `key_class` takes it. One write for the lot.
     Returns the keys that changed; TypeError when `text` is not text.
     """
     if not isinstance(text, str):

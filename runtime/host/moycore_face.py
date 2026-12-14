@@ -13,6 +13,8 @@ class moycore_svc_chunk_t(_c.Structure):
         ("src", _c.c_char_p),
         ("n", _c.c_size_t),
         ("name", _c.c_char_p),
+        ("fixed", _c.c_bool),
+        ("rom", _c.c_void_p),
     ]
 
 
@@ -27,4 +29,5 @@ class moycore_svc_info_t(_c.Structure):
         ("why", _c.c_char * 96),
         ("wakes", _c.c_uint8),
         ("mail", _c.c_uint8),
+        ("need", _c.c_uint32),
     ]

@@ -20,6 +20,15 @@
 //      `moybyte.prefs` keeps it too (WHY_IMPORT, the extension named): the
 //      Python console hands its scenes and paint images to the run, and makes
 //      the grant its prefs are served from.
+// A compiled cart that carries a native module too ("moybyte": {"native":
+// [chips]}) runs one of the two, which the Python console picks
+// (runtime/shell/app_perms.py's tier_of): rule 1 reads the launch's choice
+// (MOY_PLAY_WASM, MOY_PLAY_ELF) and keeps the VM where none was made (the
+// census's verdict). Its wasm module's run is any compiled cart's. Its
+// native module's keeps the VM (WHY_NATIVE: the game's process is the
+// Python Player's, runtime/run/elf_run.py) and passes rules 2 and 3, which
+// let its frames run in the kernel's front (THE NATIVE GAME IN FRONT, below);
+// a native cart with no wasm module is the same run.
 // A cart that fails it runs with the VM up, and `why` names the first clause
 // it failed. Everything outside the native set keeps the VM, by name:
 // `network`, `console`, `pins`, `files` and every `files:<folder>`, `prefs`, and
@@ -79,8 +88,9 @@
 //
 // The binding builds the run's console over Python's buffers before `open`,
 // and closes it after `end`. A VM-free Lua run on a board whose compositor
-// gives the kernel a front is the loop's foreground (below); every other run
-// is driven by the console's frame upcall.
+// gives the kernel a front is the loop's foreground (below), and so is a
+// compiled run or a native game with the VM up where the board takes it;
+// every other run is driven by the console's frame upcall.
 
 #ifndef MOY_PLAY_H
 #define MOY_PLAY_H
@@ -107,12 +117,13 @@ enum {
     MOY_PLAY_FREE = 0,          // no reason: the run needs no VM
     MOY_PLAY_WHY_BROKEN = 1,    // the manifest would not read
     MOY_PLAY_WHY_RUNTIME = 2,   // the runtime is Python, or one no row runs VM-free, or
-                                // a native module beside the wasm one (the console picks)
+                                // a native module beside the wasm one, no module picked
     MOY_PLAY_WHY_NORT = 3,      // the runtime's row is not in this image
     MOY_PLAY_WHY_TYPE = 4,      // not a game
     MOY_PLAY_WHY_PERM = 5,      // a permission outside the native set
     MOY_PLAY_WHY_IMPORT = 6,    // a compiled app imports a row the Python console serves
-    MOY_PLAY_WHY_COUNT = 7,
+    MOY_PLAY_WHY_NATIVE = 7,    // its native module runs: a game the front may take
+    MOY_PLAY_WHY_COUNT = 8,
 };
 
 bool moy_play_vm_free(const moy_cat_entry_t *e, uint8_t *why);
@@ -125,6 +136,9 @@ bool moy_play_vm_free(const moy_cat_entry_t *e, uint8_t *why);
 // (WHY_IMPORT), the import named in `imp` ("moybyte.app.<name>").
 bool moy_play_vm_free_at(const char *path, const moy_cat_entry_t *e, uint8_t *why,
                          char *imp, size_t cap);
+// The verdict of a launch: with its flags' choice of module (rule 1).
+bool moy_play_vm_free_as(const char *path, const moy_cat_entry_t *e, uint32_t flags,
+                         uint8_t *why);
 // Rule 2 alone: the entry is a game, with the store's default.
 bool moy_play_is_game(const moy_cat_entry_t *e);
 
@@ -137,8 +151,13 @@ struct moy_input_contact;
 
 // Launch flags: on the tick model; the run's route is HOME (the launcher
 // started it, and its exit lands there); the cart's consent admits an
-// unsigned compiled module (moy_ota_admit_module's `consented`).
-enum { MOY_PLAY_PACED = 1u, MOY_PLAY_HOME = 2u, MOY_PLAY_UNSIGNED = 4u };
+// unsigned compiled module (moy_ota_admit_module's `consented`); the module
+// the console picked for a cart that names native chips, its wasm one or its
+// native one (rule 1).
+enum {
+    MOY_PLAY_PACED = 1u, MOY_PLAY_HOME = 2u, MOY_PLAY_UNSIGNED = 4u,
+    MOY_PLAY_WASM = 8u, MOY_PLAY_ELF = 16u,
+};
 
 // THE SHARES (2026-10-05; configuration, derived from #224's measurements,
 // where each board's standing against them is kept). On each S3 board, at the
@@ -182,7 +201,7 @@ enum { MOY_PLAY_PACED = 1u, MOY_PLAY_HOME = 2u, MOY_PLAY_UNSIGNED = 4u };
 //          PROCS need;
 //   LANES  the timed lanes' task stacks.
 // A row a board has no budget for is ABSENT (MOY_SHARE_ABSENT), never 0: the
-// fit check refuses every take from it, so nothing of that kind exists on
+// ledger refuses every take from it, so nothing of that kind exists on
 // that board. An S3's rows are cut from what its desk keeps free above the
 // cart's floor after a game, WiFi up (a heap trace of both S3s, #246,
 // 2026-11-04: about 1 MB on the T-Deck, about 500 KB on the Guition S3): ELF
@@ -195,7 +214,7 @@ enum { MOY_PLAY_PACED = 1u, MOY_PLAY_HOME = 2u, MOY_PLAY_UNSIGNED = 4u };
 // ELF rows are half the Waveshare's; the Elecrow P4's desk is the Waveshare's
 // (the same unrotated 1024x600 over 32 MiB), and so is its line. The image's own line is the one its mpconfigboard.h
 // names (MOY_SHARES_BOARD); a build that names none (the host, the browser,
-// the Zero) has no shares, and nothing it takes is counted.
+// the Zero) has no shares, and the ledger refuses nothing there.
 #define MOY_SHARE_ABSENT 0xFFFFFFFFu
 #define MOY_SHARE_NONE 0xFFFFFFFEu      // the build has no shares line
 enum {
@@ -218,19 +237,79 @@ int moy_share_use(const char *board);
 uint32_t moy_share_cap(uint8_t row);
 // `board`'s row (NULL: the line in use) in bytes, ABSENT or NONE.
 uint32_t moy_share_row(const char *board, uint8_t row);
+// What a run's takes hold of a refused row (MEDIA, RINGS, ELF, LANES) in the
+// PSRAM ledger (native/moy_kernel/moy_mem.h, whose MOY_MEM_* kinds are these
+// rows index for index): its rows' blocks and charges, which the ledger holds
+// to the row's cap on the line in use (THE CAPS there). Any other row is 0
+// here; moy_mem_held(kind) is everything a kind holds.
 uint32_t moy_share_held(uint8_t row);
-// THE FIT CHECK: `n` more bytes of a row. 0 when they fit (and are counted
-// held), MOY_PLAY_FIT when the row is absent or they would pass its cap.
-// With no line everything fits and nothing is counted. The ledger takes no
-// lock: a take and its give happen where the taker is made and freed, on the
-// VM's task or at boot before it.
-int moy_share_take(uint8_t row, uint32_t n);
-void moy_share_give(uint8_t row, uint32_t n);
 // THE KILL THRESHOLD: the PSRAM free below which the shares can no longer be
 // kept, so a background process is killed (its moy_stop first): every
 // present row's cap less what it holds, PROCS's held being `procs_held`, the
 // running set's need. MOY_SHARE_NONE with no line.
 uint32_t moy_share_kill_below(uint32_t procs_held);
+//
+// THE SRAM BUDGET (#81, 2026-12-11; configuration, KiB of the internal heap,
+// read against #112's internal SRAM census): beside THE SHARES, one line per
+// console board and one row per owner of internal SRAM, with the FLOOR the
+// board keeps free of every start for what must stay internal whatever runs
+// (the panel's and the radio's DMA buffers, lwIP's packets, IDF's own
+// allocations). The S3s' floor is the deepest those dipped under the heap's
+// steady free bytes on the T-Deck with WiFi up and Doom running (2026-12-12:
+// its DMA-capable free against its low-water, the figures on #112), rounded
+// up to whole KiB. A row is what its owner's start takes of the heap, the S3s'
+// measured on the T-Deck (2026-12-11, its internal DMA-capable free at the
+// idle desk against the same with the owner up; the figures are on #81):
+//   DISPLAY  the panel flush's bounce slots and its feeder's stack (boot);
+//   RADIO    the station's start: on a chip whose radio is its own, its
+//            driver's receive buffers, task and queues, which its stop gives
+//            back (native/moy_net/moy_wifi.c, driver_end); on a P4 the C6
+//            link's tasks, made at boot;
+//   AUDIO    the media service's start: the audio task's stack, the decode
+//            lying in PSRAM (native/moy_media/moy_media.h, THE MEMORY);
+//   LUA      a game's Lua heap in internal SRAM, MOYCORE_SRAM_CAP, which its
+//            allocator takes only above the Lua floor and else serves from
+//            PSRAM: it never crosses, so no start of it is refused;
+//   SVCS     an app's service start: its task's control block and its rows
+//            (its state and stack lie in PSRAM, moycore_svc.h, THE COST);
+//   KERNEL   the kernel's internal tasks and allocator (boot).
+// A start of RADIO, AUDIO or SVCS is admitted only where the internal heap's
+// free bytes, less its row, stay at or above FLOOR (moy_sram_fit); refused,
+// the person is told "not enough memory" and nothing is made (the C3's
+// services' refusal, moycore_svc.h's THE FLOOR, on a console): the radio's
+// in moy_wifi.c, the music's in moy_media.c, a service's in the scheduler
+// (runtime/system/scheduler.py, `sram_room`). A row a board lacks is ABSENT,
+// and a build with no line (the host, the browser, the Zeros, whose floor is
+// THE FLOOR's) admits every start.
+enum {
+    MOY_SRAM_DISPLAY = 0, MOY_SRAM_RADIO = 1, MOY_SRAM_AUDIO = 2, MOY_SRAM_LUA = 3,
+    MOY_SRAM_SVCS = 4, MOY_SRAM_KERNEL = 5, MOY_SRAM_ROWS = 6,
+};
+#define MOY_SRAM_LINES(X)                                                          \
+    /*  board          FLOOR DISPLAY           RADIO AUDIO             LUA SVCS KERNEL */ \
+    X("tdeck",         36,   48,               40,   8,                48, 4,   4)        \
+    X("guition_s3",    36,   48,               40,   MOY_SHARE_ABSENT, 48, 4,   4)        \
+    X("cores3",        36,   48,               40,   8,                48, 4,   4)        \
+    X("p4",            48,   MOY_SHARE_ABSENT, 48,   8,                48, 4,   4)        \
+    X("guition_p4",    48,   MOY_SHARE_ABSENT, 48,   8,                48, 4,   4)        \
+    X("elecrow_p4",    48,   MOY_SHARE_ABSENT, 48,   8,                48, 4,   4)
+// `board`'s floor (NULL: the line in use, the shares' choice of line) in
+// bytes, or MOY_SHARE_NONE with no line.
+uint32_t moy_sram_floor(const char *board);
+// `board`'s row in bytes, MOY_SHARE_ABSENT or MOY_SHARE_NONE.
+uint32_t moy_sram_row(const char *board, uint8_t row);
+// THE SRAM CHECK (pure): whether a start of `row`'s owner fits with `free_`
+// bytes of the internal heap free on the line in use: MOY_PLAY_OK, or
+// MOY_PLAY_FIT where free_ less the row would pass under the floor. An
+// absent row has no start to refuse (OK), and with no line everything fits.
+int moy_sram_fit(uint8_t row, uint32_t free_);
+// The internal heap's free bytes now (DMA-capable, the tightest of them on
+// every board): MOY_SHARE_NONE off a board.
+uint32_t moy_sram_free(void);
+// A test's lever on a board: `n` bytes of the internal heap held (0: given
+// back), so a start can be brought to the floor on glass: the bytes held,
+// in pieces of the largest free block; 0 off a board.
+uint32_t moy_sram_hold(uint32_t n);
 //
 // THE STOP VERDICT: whether the launch stops the VM for the run, and when it
 // does not, the first clause that kept it, which the run's `info` names. The
@@ -267,6 +346,9 @@ const char *moy_play_stop_name(uint8_t why);
 // bytes, KEEP_MEDIA with the music's too, else KEEP_BIG.
 uint8_t moy_play_stop_fit(uint64_t total, uint64_t block, uint64_t free_, uint64_t largest,
                           uint64_t held, uint64_t media, bool force);
+// What a stop gives a compiled cart back (the VM's heap, the shell's idle
+// session), the verdict's `held`; weak: an image without the stop has none.
+uint64_t moy_play_stop_gives(void);
 // The board's half of the verdict (native/moy_play/moy_play_stop.c, a board
 // with the stop): every clause but the rule's. Weak: an image without it
 // keeps the VM (KEEP_LEVER). `fit` gets the fit check's reading with the VM
@@ -436,9 +518,30 @@ bool moy_play_lock_seed(uint32_t *seed);
 // board that shows its frames: the console's own composite is what shows
 // them otherwise (CartFrame).
 //
+// THE NATIVE GAME IN FRONT. A native module's game (rule 1's WHY_NATIVE,
+// runtime/run/elf_run.py's ElfGame) keeps the VM, its process the Python
+// Player's, and the Player hands the run its game (`program`: the game's
+// pid, the frame words its messages carry, which the front fills with the
+// pointer and the key typed, the console's 64 wire colours and where its
+// pmem saves). In front,
+// each loop frame is the game's frame call (moy_os_game_frame: the buttons,
+// the pointer, the milliseconds since its last message, its next present
+// waited for), its audio verbs into the run's session, its pmem saved as a
+// compiled run's is (MOYCORE_PMEM_SAVE_MS, moy_save.h), and the frame it
+// presented shown from its screen (moy_screen_slot.h) through the board's
+// `frame` op, or written into the canvas in the wire order where the op
+// refuses it, a banner is up, or the board has none. Its presents lend their
+// pixels while it is in front (moy_screen_slot.h's THE LEND): the board's
+// `frame` op reads them where they lie, as a compiled cart's memory, and the
+// game has them back once the op's copy is fenced. The board's fence runs
+// before every frame call, which may hand the screen to the game's next
+// present. A game that ends hands the frame back, and the console's next
+// frame reports how, from its own frame call: the front takes it no more. A
+// match is never a native game's front.
+//
 // The front hands the frame back to the console -- the run still live --
 // when the run needs it: the cart declared a view the board's present does
-// not compose, it raised (the console's next frame reports it), or the link
+// not compose (its `view` op), it raised (the console's next frame reports it), or the link
 // asked for a cart. It ENDS the run, freezing its books, when the run is
 // over: quit() (END_QUIT), a Ctrl-C (END_SERIAL), the
 // dev channel's `end` (END_MENU). The console's next frame takes the route.
@@ -461,9 +564,23 @@ typedef struct {
     // Nothing still reads the cart's memory or writes the copy `frame`
     // kept: before the cart's next hook, and before the run leaves the front.
     void (*frame_fence)(void *ctx);
+    // The cart's declared view (`w` x `h`, 0 x 0 for none) is the one this
+    // front was bound for, composed as the console composes it: the rows
+    // [`*sy`, `*sy` + `*vh`) of the canvas reach the glass. False: the run
+    // goes back to the console. NULL: the front composes no view, and a run
+    // that declares one stays the console's.
+    bool (*view)(void *ctx, int w, int h, int *sy, int *vh);
 } moy_front_ops_t;
 #define MOY_PLAY_FREE_DT 0.1f           // a free-running cart's dt clamp
 void moy_play_front_ops(const moy_front_ops_t *ops);
+// A native game's run (THE NATIVE GAME IN FRONT): game `pid`, its `n` frame
+// words (MOY_OS_FRAME_IN_*, copied; the front writes the pointer and key
+// words), the console's 64 wire colours and the pmem.bin its pmem saves to
+// while it plays (NULL or "": none). NORT: the run is not a native game's,
+// or the image has no native tier.
+#define MOY_PLAY_PROG_IN 16
+int moy_play_program(uint32_t run, uint32_t pid, const int32_t *in, int n,
+                     const uint16_t *wire64, const char *pmem);
 // Take the loop's foreground for the live run: OK, NORT where the board has
 // no front or the run's canvas is not the one its present composes.
 int moy_play_front(uint32_t run);
@@ -498,5 +615,58 @@ int moy_play_census_line_at(const char *path, const moy_cat_entry_t *e, char *ou
 void moy_play_stopped_run(void);
 void moy_play_stop_force(bool on);
 bool moy_play_stop_forced(void);
+
+// THE RUNNING SET (#81; owner, 2026-12-10: the kernel is C). Every run the
+// console holds -- a game or an app in any tier, the front one and those in
+// the running set beside it -- is a process (moy_log.h's pid) with a row
+// here, from its start to its end, whatever the Player's run rows above do
+// (a Python run has none; a Lua run's may end before the run, at its bind).
+// A row's place is FRONT (the run the user focused last: at most one), BACK
+// (minimised or throttled beside it) or OWN (a process no window holds: a
+// wallpaper's compiled run). The console's Python keeps each run's UI objects
+// (its Player, canvas, window) keyed by the run's pid, and no copy of the
+// front or of the current process: it reads them here.
+//
+// THE CURRENT PROCESS (moy_log's `current`, whose leases, files and prints a
+// call is filed under) is derived at every transition: the run being served
+// (`serve`: a background run stepped or painted for one call), else the front
+// run, else the shell. A scope that acts as another process for one call
+// (moy_log_set_current, saved and put back) stays the caller's own.
+//
+// A RUN'S END (`close`): its row goes, the front with it, and the C half of a
+// process's end sweep runs -- its leases dropped (moy_lease_sweep), its event
+// queue closed with its device handles (moy_evq_close, moy_dev_sweep), its
+// queued VM calls dropped (moy_vmq_drop) and its supervisor's wake forgotten
+// (moy_super_forget). Any process's end runs the sweep through it, a service's
+// or a command's as well as a run's (a pid with no row sweeps and logs
+// nothing more); the kernel's and the shell's pids never end. The objects the
+// VM made for the process (a Python lease's machine object, its wakes, its
+// asyncio tasks) are the console's to end before it, and what reads its rows
+// after (runtime/system/moybyte.py, END_ORDER). Every call is the VM's task's,
+// or the kernel's while the VM is down.
+enum { MOY_PLAY_AT_FRONT = 0, MOY_PLAY_AT_BACK = 1, MOY_PLAY_AT_OWN = 2 };
+#define MOY_PLAY_SET 16u
+// A run starts: a pid spawned and named `name`, its "start" record written,
+// its row placed `at` (a FRONT start takes the front; a run still there goes
+// BACK). The pid with no row when the set is full (FULL); 0 with no OS log.
+int moy_play_begin(const char *name, uint8_t at, uint32_t *pid);
+// The front run joins the running set (minimised, or under a fresh front):
+// its row goes BACK and the front is none. STALE: no such row.
+int moy_play_detach(uint32_t pid);
+// Run `pid` is the front one; the run that was goes BACK. 0: none is.
+int moy_play_promote(uint32_t pid);
+// Process `pid` ended, `why` its record ("exit", "restart", "declined"): its
+// row out, the sweep above. STALE where it had no row (swept all the same).
+int moy_play_close(uint32_t pid, const char *why);
+// Serve run `pid` (0: none, the front's again) for one step or paint: the
+// current process is its. The one served before, for the caller to put back.
+uint32_t moy_play_serve(uint32_t pid);
+// The front run's pid, 0 with none.
+uint32_t moy_play_front_pid(void);
+// The rows oldest first: row `i`'s pid and place; false past the last.
+bool moy_play_set_at(uint32_t i, uint32_t *pid, uint8_t *place);
+// A VM's start: the rows of the VM before it closed with their sweeps, the
+// front none, the shell current.
+void moy_play_set_reset(void);
 
 #endif // MOY_PLAY_H

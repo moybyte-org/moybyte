@@ -7,6 +7,7 @@
 #   suite_cmd           the one suite's pytest command
 #   glass_env           the suite's environment: its board, its pair stage's peer
 #   suite_perf          a suite and the perf record it writes
+#   chaos_stage         the suite's chaos checks under each mode of the ledger's lever
 #   pair_stage          each Zero against the T-Deck, after every board's suite
 #   serve_mirror        this machine's browser console mirror, for the Zeros' suites
 #   table               the one table, a row a board
@@ -40,6 +41,15 @@ once both boards' own suites have ended, tests/glass/test_pair.py runs on
 the Zero with the T-Deck as its peer (MOYBYTE_GLASS_PEER,
 MOYBYTE_GLASS_PEER_PORT) -- the page's match against it and Moy Mesh over
 LoRa -- one Zero at a time, a row of its own (`xiao_zero+tdeck`).
+
+THE CHAOS STAGE follows each suite on a board whose set has `caches`
+(tools/board_caps.py: every console): the suite's checks marked `chaos`
+(tests/glass/__init__.py) run again, once with the PSRAM ledger's chaos
+lever at `drop` (every unheld cache dropped at each take) and once at
+`refuse` (every cache refused), thrown by the dev channel's `chaos` word
+(native/moy_kernel/memory_budget.md §4.3) and off again after. A row each
+(`p4:chaos-drop`), whose failures fail the pass like the suite's; `-k`
+selects within it too. No perf record: chaos frames measure nothing.
 
 THE MIRROR IS THE PASS'S: with a Zero in it, this tree's
 firmware/web_runner/serve.py serves the mirror on this machine that every
@@ -139,6 +149,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
+import board_caps                                                  # noqa: E402
 import board_session                                               # noqa: E402
 import board                                                       # noqa: E402
 import gen_web_blob                                                # noqa: E402
@@ -170,7 +181,9 @@ PAIR = "tests/glass/test_pair.py"
 MATCH_CONSOLE = "tdeck"
 # What a pass sets for the suite; a value the caller exported is not passed on.
 GLASS_ENV = ("MOYBYTE_GLASS_BOARD", "MOYBYTE_GLASS_PORT", "MOYBYTE_GLASS_PEER",
-             "MOYBYTE_GLASS_PEER_PORT")
+             "MOYBYTE_GLASS_PEER_PORT", "MOYBYTE_GLASS_CHAOS")
+# The chaos stage's modes, in its order (the dev channel's `chaos` word).
+CHAOS_MODES = ("drop", "refuse")
 
 
 class PassError(RuntimeError):
@@ -202,6 +215,8 @@ class Row:
         self.times = dict.fromkeys(STEPS)
         # The seconds pytest's whole run of the suite took, None for a -k one.
         self.ran = None
+        # The chaos stage's rows, a mode each, after this board's suite.
+        self.chaos = []
 
     def suite_log(self):
         """The log of the step that stopped the row or ran its suite."""
@@ -529,6 +544,8 @@ def _run_board(row, a, ctx):
         stop("suite did not run", path)
     else:
         row.passed, row.skipped, row.failed, row.failing = got
+    if console and got is not None and "caches" in board_caps.caps(d):
+        chaos_stage(row, a, ctx)
     if console and not board.holders(port):
         run(verb("desk"), path)
         run(verb("tail", "1", "--send", "vol 0", "--grep", "REMOTE"), path)
@@ -591,6 +608,37 @@ def perf_gate(rows):
         bad += [k for k, v in r.verdicts.items()
                 if v["flag"] in perf_pass.FAILS and k not in bad]
         r.perf_fails = bad
+
+
+def chaos_stage(row, a, ctx):
+    """The suite's `chaos` checks on `row`'s board under each mode of the
+    ledger's chaos lever (MOYBYTE_GLASS_CHAOS, which the suite throws on
+    the board and puts off at its end), a row each in `row.chaos`."""
+    name = row.name
+    port, run = ctx["ports"][name], ctx["run"]
+    for mode in CHAOS_MODES:
+        r = Row("%s:chaos-%s" % (name, mode))
+        row.chaos.append(r)
+        path = os.path.join(ctx["logdir"], "%s.chaos-%s.log" % (name, mode))
+        r.logs.append(path)
+        if board.holders(port):
+            r.note = "port held (%s)" % os.path.basename(path)
+            continue
+        xml = os.path.join(ctx["logdir"], "%s.chaos-%s.junit.xml" % (name, mode))
+        if os.path.exists(xml):
+            os.remove(xml)
+        env = glass_env(name, port)
+        env["MOYBYTE_GLASS_CHAOS"] = mode
+        t = time.monotonic()
+        run(suite_cmd(SUITE, xml, a.k), path, env=env)
+        run([sys.executable, BOARD_PY, name, "desk", "--port", port], path)
+        r.times["suite"] = r.times["total"] = time.monotonic() - t
+        keep_junit(r.name, xml, partial=bool(a.k))
+        got = junit_counts(xml)
+        if got is None:
+            r.note = "suite did not run (%s)" % os.path.basename(path)
+        else:
+            r.passed, r.skipped, r.failed, r.failing = got
 
 
 def pair_stage(a, ctx, rows, names):
@@ -842,7 +890,8 @@ def _run(a, names, dirs, run, sessions, t0):
             with ThreadPoolExecutor(max_workers=len(todo)) as pool:
                 for row in pool.map(lambda n: run_board(n, a, ctx), todo):
                     rows[row.name] = row
-        ordered = [rows[n] for n in names] + pair_stage(a, ctx, rows, names)
+        ordered = ([r for n in names for r in [rows[n]] + rows[n].chaos]
+                   + pair_stage(a, ctx, rows, names))
     perf_gate(ordered)
     ok = all(r.ok for r in ordered)
     wall = time.monotonic() - t0

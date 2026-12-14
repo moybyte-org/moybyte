@@ -1,35 +1,39 @@
-# Moybyte Guition JC3248W535 partition table -- 16MB flash, dual-OTA (#53).
+# Moybyte Guition JC3248W535 partition table -- 16MB flash, one app slot and
+# the installer (#111, native/moy_installer/README.md, section 4).
 #
-# The T-Deck's table, offset for offset (same chip, same 16MB flash): one set
-# of numbers to hold in the head (otadata 0x1D000 on BOTH S3 boards; only the
-# P4 differs at 0xD000) and the same slot arithmetic the #168 size guard
-# watches. The slots are 6 MiB (2026-11-17, the browser console left the
-# image for its add-on cart) for the reason the T-Deck's CSV gives, and the
-# vfs -- the store's fallback without a TF card -- is what is left of the chip. Moving the slots moves the vfs: a board on an older table takes a
-# cable flash (tools/board_flash.py), and its store re-seeds.
+# The OS runs from ota_0, 8 MiB; the installer (native/moy_installer) lives in
+# factory, 1.25 MiB, and copies a new OS into the slot from a card the OS
+# staged or from the network (its build's guard keeps
+# [installer] headroom_floor_kib of factory free). otadata stays at 0x1D000.
+# This table is the S3 consoles' one-slot table, shared by number with the
+# T-Deck's and the CoreS3's when they take an installer. Moving the slot moves
+# the vfs: a board on an older table takes a cable flash (tools/board_flash.py),
+# its store re-seeds, and the OTA offer on another table is a cable install
+# (tools/ota_layout.py).
 #
 # The coredump partition (owner, 2026-11-03, docs/os_2026-11/processes.md
-# section 10) sits right after ota_1: a panic writes an ESP-IDF ELF core dump
-# there (sdkconfig.board), tools/coredump.py reads it over the cable, and
-# Settings -> LAST CRASH clears it. 128 KiB holds every task's TCB and the used
-# part of its stack with room for a deep VM stack; it came off the vfs, as on the T-Deck.
+# section 10) follows the slot: a panic writes an ESP-IDF ELF core dump there
+# (sdkconfig.board), tools/coredump.py reads it over the cable, and Settings ->
+# LAST CRASH clears it. 128 KiB holds every task's TCB and the used part of its
+# stack with room for a deep VM stack.
 #
 # The pmem partition (owner, 2026-11-18) follows the coredump partition: the
 # pmem log, a raw area a cart's pmem save appends to where the store is this
 # internal flash (native/moy_store/moy_plog.h), erased ahead so a save is one
 # program of its record and never a littlefs write. 128 KiB is 32 sectors,
-# hours of a typical cart's saves between two quiet moments; it came off the
-# store. Its subtype 0x40 is ours: nothing of ESP-IDF's or MicroPython's
-# looks for it, and an image on an older table (an OTA keeps the table it was
-# cabled with) finds no "pmem" partition and keeps pmem in each cart's
-# pmem.bin.
+# hours of a typical cart's saves between two quiet moments. Its subtype 0x40
+# is ours: nothing of ESP-IDF's or MicroPython's looks for it.
+#
+# The vfs -- the store's fallback without a TF card, its code area at the end
+# (what LittleFS leaves free, [store] code_floor_kib) -- is what is left of
+# the chip.
 #
 # Name,   Type, SubType, Offset,   Size,     Flags
 nvs,      data, nvs,     0x9000,   0x14000,
 otadata,  data, ota,     0x1D000,  0x2000,
 phy_init, data, phy,     0x1F000,  0x1000,
-ota_0,    app,  ota_0,   0x20000,  0x600000,
-ota_1,    app,  ota_1,   0x620000, 0x600000,
-coredump, data, coredump, 0xC20000, 0x20000,
-pmem,     data, 0x40,    0xC40000, 0x20000,
-vfs,      data, fat,     0xC60000, 0x3A0000,
+factory,  app,  factory, 0x20000,  0x140000,
+ota_0,    app,  ota_0,   0x160000, 0x800000,
+coredump, data, coredump, 0x960000, 0x20000,
+pmem,     data, 0x40,    0x980000, 0x20000,
+vfs,      data, fat,     0x9A0000, 0x660000,

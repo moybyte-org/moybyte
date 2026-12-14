@@ -539,6 +539,45 @@ int moy_ui_icon_in(const moy_ui_sink_t *s, int slot, int glyph, moy_ui_box_t b, 
     return icon_d(&d, slot, glyph, b, ci);
 }
 
+// -- the menu button -------------------------------------------------------------------
+
+void moy_ui_twin_box(moy_ui_box_t b, int fs, int corner, moy_ui_box_t *out) {
+    int k = fs < 1 ? 1 : fs, side = 22 * k, pad = 4 * k;
+    if (!corner && side > b.h - 2 * k) {
+        side = b.h - 2 * k;
+    }
+    if (side > b.w / 2) {
+        side = b.w / 2;
+    }
+    side = side < 0 ? 0 : side;
+    out->x = (int16_t)(b.x + b.w - side - pad);
+    out->y = (int16_t)(corner ? b.y + b.h - side - pad : b.y + (b.h - side) / 2);
+    out->w = out->h = (int16_t)side;
+}
+
+static void twin_d(pd_t *d, moy_ui_box_t tb) {
+    int16_t c[3];
+    moy_ui_colors(d->look, MOY_UI_K_BUTTON_PRIMARY, MOY_UI_REST, c);
+    int fc = c[0] >= 0 ? c[0] : tok(d, MOY_UI_T_ACCENT, MOY_UI_T_FOCUS);
+    int ink = c[1] >= 0 ? c[1] : tok(d, MOY_UI_T_INK, MOY_UI_T_CHROME_INK);
+    rrect(d, tb.x, tb.y, tb.w, tb.h, tb.w / 2, 1, pal(d, fc), 0, 0);
+    int in = 2 * d->fs;
+    moy_ui_box_t ib = {(int16_t)(tb.x + in), (int16_t)(tb.y + in), (int16_t)(tb.w - 2 * in),
+                       (int16_t)(tb.h - 2 * in)};
+    icon_d(d, moy_ui_icon_slot((const uint8_t *)"more", 4), moy_ui_icon_glyph((const uint8_t *)"more", 4),
+           ib, ink);
+}
+
+int moy_ui_twin(const moy_ui_sink_t *s, moy_ui_box_t tb, int fs, int desk) {
+    if (tb.w <= 0) {
+        return MOY_UI_OK;
+    }
+    pd_t d;
+    open_pd(s, &d, fs, desk);
+    twin_d(&d, tb);
+    return MOY_UI_OK;
+}
+
 // -- value rows -------------------------------------------------------------------------
 
 static int signal_d(pd_t *d, int x, int foot, int n, uint16_t under);
@@ -1008,6 +1047,11 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
                                    tok(&d, MOY_UI_T_VALUE, MOY_UI_T_ACCENT), d.fs);
                 }
                 x -= gap;
+            } else if (kind == MOY_UI_V_LINK && r->twin) {
+                moy_ui_box_t tb;
+                moy_ui_twin_box(b, d.fs, 0, &tb);
+                twin_d(&d, tb);
+                x = tb.x - gap;
             } else if (kind != MOY_UI_V_INFO) {
                 x -= chev;
                 chevron(&d, x, cy, chev, 1, cdim);
@@ -2470,44 +2514,6 @@ int moy_ui_note(const moy_ui_sink_t *s, moy_ui_box_t b, int slot, int glyph, int
     return h;
 }
 
-// -- a snapping page's "More below" cue ---------------------------------------------------
-
-int moy_ui_more_h(const moy_ui_sink_t *s, int fs, int desk) {
-    pd_t d;
-    open_pd(s, &d, fs, desk);
-    pf_t fc = font_of(&d, d.tap ? MOY_UI_FONT_TAP_CAPTION : MOY_UI_FONT_CAPTION);
-    return fc.line * tscale(s) + 4 * d.fs;
-}
-
-int moy_ui_more_need(const moy_ui_sink_t *s, int fs, int desk) {
-    pd_t d;
-    open_pd(s, &d, fs, desk);
-    pf_t fc = font_of(&d, d.tap ? MOY_UI_FONT_TAP_CAPTION : MOY_UI_FONT_CAPTION);
-    return fc.ascent * tscale(s) + 2 * d.fs;
-}
-
-int moy_ui_more(const moy_ui_sink_t *s, moy_ui_box_t b, int fs, int desk, int up) {
-    pd_t d;
-    open_pd(s, &d, fs, desk);
-    int sc = tscale(s), k = d.fs;
-    pf_t fc = font_of(&d, d.tap ? MOY_UI_FONT_TAP_CAPTION : MOY_UI_FONT_CAPTION);
-    fill(&d, b.x, b.y, b.w, b.h, ground(&d));
-    const uint8_t *w = (const uint8_t *)moy_str(up ? MOY_S_UI_OLDER : MOY_S_UI_MORE_BELOW);
-    size_t n = strlen((const char *)w);
-    int lw = tw(&fc, w, n, sc), cs = fc.ascent * sc;
-    int tx = b.x + moy_ui_fdiv(b.w - lw - cs - 4 * k, 2);
-    int ch = fc.line * sc, ty = b.y + moy_ui_fdiv(b.h - ch, 2);
-    uint16_t ink = pal(&d, tok(&d, MOY_UI_T_INK_DIM, MOY_UI_T_INK));
-    int cx = tx + cs / 2, cy = ty + moy_ui_fdiv(ch, 2);
-    for (int i = 0; i < 4; i++) {
-        int ry = cy + (up ? i - 2 : 1 - i) * k;     // a chevron down, or up
-        fill(&d, cx - i * k, ry, k, k, ink);
-        fill(&d, cx + i * k, ry, k, k, ink);
-    }
-    text(&d, &fc, w, n, tx + cs + 4 * k, ty, ch, ink, sc);
-    return MOY_UI_OK;
-}
-
 // -- the perf HUD --------------------------------------------------------------------------
 
 // A number of tenths as digits ("33.0" with `point`, else whole), into out;
@@ -3150,22 +3156,27 @@ static const char *const ACT_NAMES[MOY_UI_ACTS] = {"confirm", "back", "change", 
 
 // The keys each input does each action with. The T-Deck's are its keyboard's
 // (native/moy_input/moy_kbd.c): Enter is `run`, Backspace is back (as the
-// bar's chevron is; owner call, 2026-12-06), Mic+Backspace inside text,
-// where Backspace types (`moy_ui_hint_text`), so the sprite tab's clear has
-// no key there (its more menu clears), W A S D are the directions, and so
+// bar's chevron is; owner calls, 2026-12-06 and 2026-12-07: the T-Deck's
+// alone, the one keyboard without Esc), Mic+Backspace inside text, where
+// Backspace types, and on a page that takes Backspace itself
+// (`moy_ui_hint_text`): the sprite tab, whose clear it is, and Calc. W A S
+// D are the directions, and so
 // is a roll of the trackball on every surface but a running cart, a canvas
 // and a caret, its click Enter
 // (`ball_lr`, its sign; owner calls 2026-10-23 and 2026-10-26,
 // Workstation.ball_steps), Q and E are the
 // home's tab keys and Mic is `start`. A gamepad's are its face buttons, its
 // d-pad (`dpad_lr`), its shoulders and Start. Touch has none. Cancel is a
-// field's: in one the T-Deck's K types a letter, so Mic, which never types,
-// cancels there (owner call, 2026-10-18). The sprite tab's operations are
+// field's: in one the T-Deck's K and Backspace type, so its cancel is
+// Mic+Backspace, its back inside text; a Mic tap is always the console key
+// (owner call, 2026-12-07, reversing 2026-10-18's Mic cancel). The sprite tab's operations are
 // letters on a keyboard (PICO-8's), its shift the arrows where the keyboard
 // has them -- the T-Deck's trackball moves the grid's cursor -- and a
 // gamepad reaches them through its more menu, on Y (2026-10-19). Search is
 // the slash a keyboard types: on the T-Deck the Sym+G chord (moy_kbd.c's
-// symbol layer). A game's buttons are the keys a running cart reads as them:
+// symbol layer). The menu of what has focus (`options`, a row's or a card's
+// verbs) is M on every keyboard, as More is where nothing focused has one
+// (owner, 2026-12-07), and a pad's X. A game's buttons are the keys a running cart reads as them:
 // A and B are Z and X on a keyboard and L and K on the T-Deck's, its
 // directions a keyboard's arrows and the T-Deck's W A S D, and a gamepad's
 // own A, B and d-pad.
@@ -3187,6 +3198,21 @@ static const char *const ACT_NAMES[MOY_UI_ACTS] = {"confirm", "back", "change", 
 #ifndef MOY_UI_PAD_OPTIONS
 #define MOY_UI_PAD_OPTIONS "X"
 #endif
+// Such a board draws the menu chord's twin on screen, the menu button on the
+// focused row or card (moy_ui_twin), where it defines MOY_UI_MENU_TWIN.
+#ifndef MOY_UI_MENU_TWIN
+#define MOY_UI_MENU_TWIN 0
+#endif
+static int s_menu_twin = MOY_UI_MENU_TWIN;
+
+int moy_ui_menu_twin(void) {
+    return s_menu_twin;
+}
+
+void moy_ui_set_menu_twin(int on) {
+    s_menu_twin = on != 0;
+}
+
 // A keyboard's console key is its GUI key; a browser page's is a lone Alt
 // tap, since the OS takes Super before a page sees it
 // (firmware/web_runner/page_core.html, THE CONSOLE KEY'S FALLBACK).
@@ -3197,9 +3223,9 @@ static const char *const ACT_NAMES[MOY_UI_ACTS] = {"confirm", "back", "change", 
 #endif
 static const char *const ACT_KEYS[MOY_UI_INPUTS][MOY_UI_ACTS] = {
     {"enter", "Esc", "left right", "Q E", KEYS_START, "Esc", "F V", "R", "left right up down",
-     "Del", "Ctrl C", "M", "/", "up down left right", "up down", "", "Z", "X", "left", "right", "up", "down"},
-    {"enter", "backspace", "A D ball_lr", "Q E", "Mic", "Mic", "F V", "R", "", "", "", "M", "Sym G",
-     "WASD", "W S", "", "L", "K", "A", "D", "W", "S"},
+     "Del", "Ctrl C", "M", "/", "up down left right", "up down", "M", "Z", "X", "left", "right", "up", "down"},
+    {"enter", "backspace", "A D ball_lr", "Q E", "Mic", "Mic backspace", "F V", "R", "", "backspace", "", "M", "Sym G",
+     "WASD", "W S", "M", "L", "K", "A", "D", "W", "S"},
     {"A", "B", "dpad_lr", MOY_UI_PAD_TABS, "Start", "B", "", "", "", "", "", MOY_UI_PAD_MORE, "",
      "up down left right", "up down", MOY_UI_PAD_OPTIONS, "A", "B", "left", "right", "up",
      "down"},

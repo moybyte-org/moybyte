@@ -173,6 +173,7 @@ typedef struct {
     const char **sib;           // the scan's: the store's cart folders, else NULL
     const size_t *sib_n;
     size_t sibs;
+    int lean;                   // load: a Lua cart's scripts and the sheet left unread
 } rd_t;
 
 // `name` in the folder: its path to open, and the volume it is on.
@@ -187,6 +188,56 @@ static int at(rd_t *r, const char *name, moy_vol_t *v, const char **rest) {
         return MOY_ENOMEM;
     }
     return moy_vol_at(full, v, rest);
+}
+
+// Whether `copy`, a compiled copy of the Python main `main`, names main as it
+// stands: its trailer (moy_load.h, MOY_MPY_TRAILER) holds main's length and
+// crc32, which main is read for a piece at a time, never whole. Its flags
+// into `flags`. Any doubt is no: main's text is then what runs.
+static uint32_t le32(const uint8_t *p) {
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static int has(rd_t *r, const char *name);
+
+static int copy_current(rd_t *r, const char *main, const char *copy, uint32_t *flags) {
+    moy_vol_t v;
+    const char *rest;
+    moy_vol_file_t *f;
+    uint8_t buf[256];
+    uint32_t n = 0;
+    size_t got = 0;
+    if (!has(r, copy) || at(r, copy, &v, &rest) != 0
+        || moy_vol_open(&v, rest, MOY_VOL_READ, &f) != 0) {
+        return 0;
+    }
+    int ok = moy_vol_size(f, &n) == 0 && n > MOY_MPY_TRAILER
+             && moy_vol_seek(f, n - MOY_MPY_TRAILER) == 0
+             && moy_vol_read(f, buf, MOY_MPY_TRAILER, &got) == 0 && got == MOY_MPY_TRAILER
+             && memcmp(buf + 12, MOY_MPY_MAGIC, 4u) == 0;
+    moy_vol_close(f);
+    if (!ok) {
+        return 0;
+    }
+    uint32_t want_n = le32(buf), want_crc = le32(buf + 4);
+    *flags = le32(buf + 8);
+    if (at(r, main, &v, &rest) != 0 || moy_vol_open(&v, rest, MOY_VOL_READ, &f) != 0) {
+        return 0;
+    }
+    uint32_t crc = 0, total = 0;
+    ok = moy_vol_size(f, &n) == 0 && n == want_n;
+    while (ok) {
+        if (moy_vol_read(f, buf, sizeof buf, &got) != 0) {
+            ok = 0;
+        } else if (got == 0) {
+            break;
+        } else {
+            crc = moy_fs_crc32(crc, buf, got);
+            total += (uint32_t)got;
+        }
+    }
+    moy_vol_close(f);
+    return ok && total == want_n && crc == want_crc;
 }
 
 // `_has`: the listing's answer, or a lookup when it cannot say.
@@ -323,6 +374,16 @@ static int id_may_name(rd_t *r, const char *id, size_t n, const char *folder, si
 
 static int is_str(moy_cat_json_t f, const char *s) {
     return f.v != NULL && *f.v == '"' && moy_json_str_is(f.v, f.e, s, strlen(s));
+}
+
+// Whether `e` runs on runtime `rt` as its cart dict names it (modmoy_store.c's
+// entry_dict): the manifest's "runtime", else "lua" for a spec cart and
+// "python" for any other.
+static int runtime_is(const moy_cat_entry_t *e, const char *rt) {
+    if (e->runtime.v != NULL) {
+        return is_str(e->runtime, rt);
+    }
+    return strcmp(rt, e->spec ? "lua" : "python") == 0;
 }
 
 // SPEC.md 13's `format`: "moy-" and a level, a decimal integer from 1 with no
@@ -958,9 +1019,49 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
             }
         }
     }
+    // A compiled Python cart's main is its bytecode (runtime/carts/code_area.py):
+    // a module, as a wasm cart's is, with its source to read under src/.
+    if (main_n > 4u && memcmp(main + main_n - 4u, ".mpy", 4u) == 0) {
+        e->compiled = 1;
+    }
+    // A Python main with its compiled copy beside it runs the copy while the
+    // copy names main as it stands, and main's text is not read (copy_current).
+    const char *copy = NULL;
+    uint32_t copy_flags = 0;
+    if (c != NULL && !e->compiled && main_n > 3u && memcmp(main + main_n - 3u, ".py", 3u) == 0
+        && runtime_is(e, "python")) {
+        char *m = aalloc(&r->a, main_n + 2u);
+        if (m == NULL) {
+            return 0;
+        }
+        memcpy(m, main, main_n - 3u);
+        memcpy(m + main_n - 3u, ".mpy", 5u);
+        if (copy_current(r, main, m, &copy_flags)) {
+            copy = m;
+        }
+    }
+    // A Lua main with its signed chunk beside it (`main.luac`, tools/lua_sign.py)
+    // runs the chunk from the code area, and main's text is not read; nor is
+    // the text of a source with its own chunk beside it (load_payloads).
+    int lean_lua = 0;
+    if (c != NULL && !e->compiled && main_n > 4u && memcmp(main + main_n - 4u, ".lua", 4u) == 0
+        && runtime_is(e, "lua")) {
+        lean_lua = r->lean;
+        char *m = aalloc(&r->a, main_n + 2u);
+        if (m == NULL) {
+            return 0;
+        }
+        memcpy(m, main, main_n);
+        memcpy(m + main_n, "c", 2u);
+        if (has(r, m)) {
+            copy = m;
+        }
+    }
     // A web cart's main is the browser console's pack (native/moy_net/moy_page.h):
     // bytes the webhost serves a piece at a time, never text a load reads.
-    if (c != NULL && !e->compiled && !is_str(e->runtime, "web")) {
+    // A lean load leaves a Lua main's text in the folder, where its run reads
+    // it as it parses (moycore_lua_exec_file).
+    if (c != NULL && !e->compiled && copy == NULL && !lean_lua && !is_str(e->runtime, "web")) {
         moy_buf_t b = { NULL, 0 };
         char *full = ajoin(&r->a, r->path, main);
         int src_rc = full == NULL ? MOY_ENOMEM
@@ -991,6 +1092,13 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
             note(ctx, "main missing", r->path, NULL);
         }
         return 0;
+    } else if (copy != NULL) {
+        c->src = NULL;
+        c->mpy = copy;
+        c->mpy_n = strlen(copy);
+        c->mpy_flags = copy_flags;
+    } else if (lean_lua) {
+        c->src = NULL;
     } else if (c != NULL) {
         c->src = "";                    // a module or a pack has no text
     }
@@ -1237,6 +1345,7 @@ typedef struct {
     const char *sub, *ext;
     int bad;                    // a file that is not UTF-8
     int skip_bad;               // ...is skipped rather than failing the cart
+    int lazy;                   // each file's name, its text left for its reader
 } files_t;
 
 static int files_add(files_t *l, const char *name, size_t nn, const char *t,
@@ -1315,8 +1424,8 @@ static int read_assets(files_t *l) {
             return 0;
         }
         moy_load_file_t f = l->f[i];
-        f.text = t;
-        f.n = tn;
+        f.text = l->lazy ? NULL : t;
+        f.n = l->lazy ? 0 : tn;
         size_t xn = strlen(l->ext);
         f.name_n -= xn;
         ((char *)f.name)[f.name_n] = 0;
@@ -1331,14 +1440,27 @@ static int by_name(const void *a, const void *b) {
     return bytes_cmp(x->name, x->name_n, y->name, y->name_n);
 }
 
+// Whether Lua script `nm` has its signed chunk (`nm` + "c") beside it.
+static int lua_chunk_beside(rd_t *r, const char *nm, size_t nn) {
+    char buf[128];
+    if (nn < 4u || nn + 2u > sizeof buf || memcmp(nm + nn - 4u, ".lua", 4u) != 0) {
+        return 0;
+    }
+    memcpy(buf, nm, nn);
+    memcpy(buf + nn, "c", 2u);
+    return has(r, buf);
+}
+
 static int load_payloads(rd_t *r, moy_cart_t *c, const char *man,
                          const char *mend, moy_cat_note_fn note, void *ctx) {
     moy_cat_entry_t *e = &c->e;
-    files_t before = { r, NULL, 0, 0, NULL, NULL, 0, 0 };
-    files_t after = { r, NULL, 0, 0, NULL, NULL, 0, 0 };
+    files_t before = { r, NULL, 0, 0, NULL, NULL, 0, 0, 0 };
+    files_t after = { r, NULL, 0, 0, NULL, NULL, 0, 0, 0 };
     const char *why = NULL;
     if (e->compiled) {
-        files_t src = { r, NULL, 0, 0, "src", "", 0, 1 };
+        // A compiled cart's src/ is its Code tab's, never its run's: the
+        // names, each text read when the tab asks (moy_carts.source_text).
+        files_t src = { r, NULL, 0, 0, "src", "", 0, 1, 1 };
         if (read_assets(&src) != 0) {
             return 0;
         }
@@ -1391,9 +1513,12 @@ static int load_payloads(rd_t *r, moy_cart_t *c, const char *man,
                         seen_main = 1;
                         continue;
                     }
-                    const char *t;
-                    size_t tn;
-                    int k = text(r, nm, &t, &tn);
+                    const char *t = NULL;
+                    size_t tn = 0;
+                    int k = c->mpy != NULL && lua_chunk_beside(r, nm, nn) ? 1
+                            : r->lean && runtime_is(e, "lua") && nn > 4u
+                              && memcmp(nm + nn - 4u, ".lua", 4u) == 0 ? has(r, nm)
+                            : text(r, nm, &t, &tn);
                     if (k < 0) {
                         why = "a source that is not UTF-8";
                         break;
@@ -1438,7 +1563,7 @@ static int load_payloads(rd_t *r, moy_cart_t *c, const char *man,
     if (why == NULL && (k = text(r, "flags.moyflags", &c->flags, &c->flags_n)) < 0) {
         why = "flags are not UTF-8";
     }
-    if (why == NULL && (k = text(r, SHEET, &c->sprites, &c->sprites_n)) < 0) {
+    if (why == NULL && !r->lean && (k = text(r, SHEET, &c->sprites, &c->sprites_n)) < 0) {
         why = "sprites are not UTF-8";
     }
     if (why == NULL && (k = text(r, "map.moymap", &c->map, &c->map_n)) < 0) {
@@ -1446,8 +1571,8 @@ static int load_payloads(rd_t *r, moy_cart_t *c, const char *man,
     }
     c->sounds = json_file(r, "sounds.json");
     c->blocks = json_file(r, "blocks.json");
-    files_t images = { r, NULL, 0, 0, "images", ".moyimg", 0, 0 };
-    files_t scenes = { r, NULL, 0, 0, SCENES, SCENE_EXT, 0, 0 };
+    files_t images = { r, NULL, 0, 0, "images", ".moyimg", 0, 0, 0 };
+    files_t scenes = { r, NULL, 0, 0, SCENES, SCENE_EXT, 0, 0, 0 };
     if (why == NULL && (read_assets(&images) != 0 || read_assets(&scenes) != 0)) {
         return 0;
     }
@@ -1506,10 +1631,12 @@ static int one(const char *path, const moy_vol_t *v, const char *vpath,
     }
     moy_cat_entry_t e;
     int ok = read_entry(&r, &e, NULL, note, ctx);
-    int rc = ok ? fn(ctx, &e) : MOY_FS_NONE;
+    // Left before `fn`, which may raise past this frame: a here on a stack
+    // the raise popped would stay on the list moy_vol_unwind walks.
     if (entered) {
         moy_vol_leave(&h);
     }
+    int rc = ok ? fn(ctx, &e) : MOY_FS_NONE;
     afree(&r.a);
     return rc;
 }
@@ -1586,11 +1713,12 @@ int moy_cat_entry(const char *path, moy_cat_fn fn, moy_cat_note_fn note,
     return one(path, &v, rest, NULL, fn, note, ctx);
 }
 
-int moy_cat_load(const char *path, moy_load_fn fn, moy_cat_note_fn note,
+int moy_cat_load(const char *path, int lean, moy_load_fn fn, moy_cat_note_fn note,
                  void *ctx) {
     rd_t r;
     memset(&r, 0, sizeof r);
     r.path = path;
+    r.lean = lean;
     moy_vol_t v;
     const char *rest;
     moy_vol_here_t h;
@@ -1601,10 +1729,10 @@ int moy_cat_load(const char *path, moy_load_fn fn, moy_cat_note_fn note,
     moy_cart_t c;
     memset(&c, 0, sizeof c);
     int ok = read_entry(&r, &c.e, &c, note, ctx);
-    int rc = ok ? fn(ctx, &c) : MOY_FS_NONE;
     if (entered) {
-        moy_vol_leave(&h);
+        moy_vol_leave(&h);          // before `fn`, as `one` leaves it
     }
+    int rc = ok ? fn(ctx, &c) : MOY_FS_NONE;
     afree(&r.a);
     return rc;
 }

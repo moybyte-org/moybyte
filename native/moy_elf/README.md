@@ -17,7 +17,8 @@ decisions the code rests on.
 | `moy_elf.h`, `moy_elf_check.c` | the verdict a module passes before it is relocated |
 | `moy_umode.h`, `moy_umode.c`, `moy_umode.S` | the P4s' isolation: the boot PMP layout, the trap side, the windows |
 | `moy_os_check.c` | generated from `os_table.json`'s `u`: each row's argument rule, checked before a U-mode call runs |
-| `modmoy_elf.c` | the boards' binding (`moy_elf`): store file to PSRAM, signature, verdict, relocation |
+| `modmoy_elf.c` | the boards' binding (`moy_elf`): store file to PSRAM, signature, verdict, relocation, or a P4's start in place |
+| `moy_xip.h`, `moy_xip.c`, `modmoy_xip.c` | a module run in place (`moy_xip`): its table, its block, its admission into the code area; the C3's part, the unix port's, and the P4s' table and admission |
 | `elf_loader/` | Espressif's loader, vendored and patched (`UPSTREAM.md`) |
 | `runtime/host/moyhost_elf.c` | the host's loader: a host module through the dynamic loader, under the same C |
 | `runtime/run/elf_run.py` | `ws.runtimes["elf"]` on every tier: commands, services, and a game in the Player |
@@ -50,7 +51,8 @@ decisions the code rests on.
 The table is the rows of `native/os_calls.json` that carry an ordinal: the
 POSIX rows and the kernel's own (`moy_log`, `moy_term_size`, the service
 model's `moy_send` and `moy_on`, which a WASI program imports too, and a
-game's screen, `moy_screen` and `moy_present`, 117 and 118) with
+game's screen, `moy_screen` and `moy_present`, 117 and 118, and
+`moy_present_lut`, 137) with
 their C prototypes as written there, and the app calls, whose prototypes
 the generator writes from the row's neutral types. The service timers and
 input readers (`moy_timer_every`, `moy_timer_cancel`, `moy_events`, 38 to
@@ -105,7 +107,10 @@ toolkit's `ui` rows are deferred for this tier (`"elf": "deferred"`).
 
 - The OS makes every thread: a task at the process's caps (`moy_os_caps_t`),
   its stack in PSRAM (internal RAM on a C3, below). The defaults (`moy_os_default_caps`) are core 1 at the
-  VM's priority on an S3 and core 0 on a P4, where core 1 is the frame's.
+  VM's priority on an S3 and core 0 on a P4, where core 1 is the frame's;
+  an S3 game's first thread runs on core 0 at that priority, beside the
+  flush feed, so its frames and the console's do not take turns on one CPU
+  (`moy_os_game`).
   A game's threads besides its first (its par lane) have no core on a P4
   or an S3: FreeRTOS SMP runs them on whichever core is free, at the VM
   task's priority, under the compositor and present tasks
@@ -136,7 +141,11 @@ toolkit's `ui` rows are deferred for this tier (`"elf": "deferred"`).
   sent nothing, and it presents a whole screen with `moy_present`: palette
   indices, or an app's RGB565 (the screen's depth, `moy_os_game`'s), which COPIES it into the process's frame
   (kernel memory, so a U-mode module is never handed a kernel pointer and
-  its own buffer stays its own). The frame has one writer at a time: a
+  its own buffer stays its own), or, while the kernel's front shows the
+  game, LENDS it: the front shows it from where it lies and the present
+  returns once nothing reads it (`moy_screen_slot.h`, THE LEND), so to the
+  module it is a copy either way. A compiled cart's palette frame, whose
+  colours lie apart from its indices, is `moy_present_lut`. The frame has one writer at a time: a
   present waits while the frame is READY or TAKEN, and the console's frame
   call (`moy_os_game_frame`) lets the taken one go only at its next call,
   once it has drawn it. That call serves the game's hops while it waits, as
@@ -165,19 +174,53 @@ toolkit's `ui` rows are deferred for this tier (`"elf": "deferred"`).
 
 ## The C3
 
-The loader builds for an ESP32-C3 (`modmoy_elf.c`'s CHIP `esp32c3`, and
-`tools/elf_cart.py --chip esp32c3` for its modules), and no image takes it:
-the C3 Zero's board.toml denies it, and what taking it would cost (its flash,
-and a module's internal RAM) is measured on #81. With no PSRAM a module is the
-P4's one segment in executable internal SRAM: the link wraps `esp_elf_malloc`
-to ask the heap for `MALLOC_CAP_EXEC`, which answers with the block's
-instruction-bus address, and the module's data is read and written through
-that address too. Its threads' stacks and its mappings are internal RAM. It
-runs unisolated, as on an S3, so a module's fault resets the board. A build
-that stages no `native/moy_app` (the C3 Zero's) serves no app calls: each
-answers ENOSYS (`moy_os.h`'s `MOY_OS_APP`). A module that uses floats does not
-link for the C3: the toolchain's soft-float `libgcc` for rv32imc is not
-position-independent.
+The C3 Zero takes the in-place part alone (board.toml's take `part = "xip"`,
+`micropython.cmake`'s THE XIP PART): `moy_xip.h`'s loader, the native tier's
+admission into the code area and the verdict, without Espressif's loader or
+the process model, which its slot has no room for (#81 has the cost). A C3
+module is built to run in place (`tools/elf_xip.py`, `-ffixed-s11`): its
+text and rodata stay in its code-area extent, run through the instruction
+bus's alias of the store's mapping, and its data, bss and GOT are one block
+of internal RAM taken at its start, which its code reaches through s11.
+`moy_xip.h`'s header is the authority on the register, the block, the table
+and what the path trusts. The extent is committed only when the module's
+signature verifies with no consent (`moy_code_admit_elf`); an unsigned module
+has no way onto a C3. A module started here is bound to `modmoy_xip.c`'s
+table (`write` to 1 and 2, `moy_log`, `__errno`; every other row ENOSYS) and
+runs on the task that calls it, unisolated, as on an S3, so a module's fault
+resets the board. A module that uses floats does not link for the C3: the
+toolchain's soft-float `libgcc` for rv32imc is not position-independent; one
+that calls the toolchain's `qsort` is refused in place (it calls the
+comparator with s11 its own).
+
+## In place on the P4s
+
+A P4 module is built to run in place too where the rewrite takes it
+(`tools/elf_cart.py`'s `CHIPS`: `-ffixed-s11`, `tools/elf_xip.py`), and one
+it refuses, a module that calls the toolchain's `qsort`, is an ordinary
+module the loader relocates as before (owner, 2026-12-09: in place on every
+board). `modmoy_elf.c`'s IN PLACE starts one with no relocation, in U-mode
+as any module:
+
+- **Its text and rodata stay where they lie**: in its extent of the code
+  area when its signature admits it there, written at its first run
+  (`moy_code_place`, filed under the cart's folder and file name, the
+  file's crc32 its identity; the writer admits it where it lands) and
+  admitted again where it lies at every later start, since an update may
+  change the image's keys; else in its file's copy in PSRAM (no area, no
+  room, a module with no signature that runs on the cart's consent,
+  `moy_elf.area(False)`), which the run keeps.
+- **Its block** is the gate, RX, then `[GOT | data | bss]`, RW, in PSRAM;
+  its text is a window of its own, RX and never W (`moy_umode.h`'s PMP
+  entries 13 and 14), which leaves four slots for its other extents. A row
+  may read its rodata where it lies (a string constant in flash).
+- **s11 is its process's**, set on every way into U-mode (`moy_u_run`:
+  BIND, the constructors, the entry, each thread's start). A trap saves and
+  restores it and kernel code keeps it (callee-saved), so the module's code
+  reads its data through it everywhere.
+- `moy_elf.load()` says which way the last load took and what its run
+  holds; `moy_elf.area()` counts the ways since the boot. The numbers are
+  issue 81's.
 
 ## Isolation (the P4s)
 
@@ -189,7 +232,8 @@ traps; what the rest rests on:
   (`-Wl,--wrap=esp_elf_malloc` in `modmoy_elf.c`): 128-aligned, the gate
   first, then the module's text RX and its data RW, split at the first
   128-byte line of its data segment. A module whose text and data share a line
-  is refused. The gate is the U-mode table the SDK's stubs call through (the
+  is refused. A module in place has the gate and its data in its block, its
+  text a window of its own (In place on the P4s). The gate is the U-mode table the SDK's stubs call through (the
   S3's layout, so one SDK serves both chips), each row a stub that makes the
   ecall with its ordinal in t0, and the stub a hook returns through.
 - **Everything else the process has is an extent**: each thread's U stack
@@ -278,11 +322,13 @@ UNSIGNED flag, which `runtime/run/elf_run.py` sets from the cart's consent to
 
 ## A crash's core dump
 
-A module is relocated into PSRAM, so a pc inside it means nothing to gdb
-without the module's file and its load address. `moy_elf_maps.h`'s table
+A module is relocated into PSRAM, or runs in place where it lies, so a pc
+inside it means nothing to gdb without the module's file and its load
+address. `moy_elf_maps.h`'s table
 holds both for every module loaded now: the sha256 of the bytes the board
 loaded (the signature trailer off) and the mapping of its code, the one
-segment on a P4, the text at the instruction bus's alias on an S3. The table
+segment on a P4 (a module in place: its file from its first byte, where it
+lies), the text at the instruction bus's alias on an S3. The table
 sits in internal RAM the ESP-IDF core dump always carries
 (`COREDUMP_DRAM_ATTR`), and each load also says it in the OS log.
 `tools/elf_cart.py` keeps each module's unstripped twin (built with `-g`)
@@ -319,8 +365,11 @@ frames carry the pointer and the key typed. What its wasm twin's binding hands
 the console it hands over the rows `moy_game_sound` to `moy_game_list`, 128 to
 134 (`moy_os.h`, A GAME'S CHANNELS): the audio verbs and the stream, the pmem
 image, the cart's files (a hop to the VM's task, over
-`native/moycore/moycore_files.h`), and a frame that is palette indices or
-RGB565 on its MIXED screen (`moy_screen_slot.h`); its par items take a second
+`native/moycore/moycore_files.h`), and a frame on its MIXED screen
+(`moy_screen_slot.h`): indices, a palette frame or little-endian RGB565, which
+the console shows from the screen as a compiled cart's frame goes from the
+cart's memory (`moycore_glue.SlotFrame`), and, played full screen, in the
+kernel's front (`moy_play.h`, THE NATIVE GAME IN FRONT); its par items take a second
 thread, on whichever core is free (`moy_os_caps_t`'s lane). Which module runs is
 `runtime/shell/app_perms.py`'s `tier_of`; a module runs with `full_access`
 consented, asked for only where it runs.

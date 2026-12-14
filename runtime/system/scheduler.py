@@ -506,6 +506,11 @@ class Scheduler:
             _log(ERR, pid, refusal)
             p.state, p.code = EXITED, EXIT_CRASHED
             return None
+        if not sram_room(SRAM_SVCS):
+            _log(ERR, pid, "its start: not enough internal memory")
+            p.state, p.code = EXITED, EXIT_CRASHED
+            tell_no_room(ws, cart.get("title") or name)
+            return None
         _log(INFO, pid, "start", name)
         tier = app_perms.tier_of(cart)
         if tier == "elf" or (tier in COMPILED and not cart.get("src")):
@@ -814,8 +819,10 @@ class Scheduler:
         SERVICE): its app's service, from any process of the app. "start"
         answers its pid where it runs, else 0 with its start asked; "stop"
         1 with its stop asked where it runs or its start was asked, else 0;
-        "running" its pid while it lives, else 0. ABSENT where the caller's
-        app declares no service or no console is attached."""
+        "running" its pid while it lives and is served, else 0. A service
+        the rungs suspended serves nothing, so "running" answers 0 for it,
+        and its app's "start" resumes it (THE RUNGS). ABSENT where the
+        caller's app declares no service or no console is attached."""
         app = self._own_cart(pid)
         if app is None:
             return ABSENT
@@ -824,12 +831,16 @@ class Scheduler:
         if p is not None and p.state == STOPPING:
             p = None
         got = self.asked.get(name)
+        held = p is not None and (p.state == SUSPENDED or _E.held(p.pid))
         if verb == "running":
-            return p.pid if p is not None else 0
+            return p.pid if p is not None and not held else 0
         if verb == "start":
             if p is None and self.choice(name) is False:
                 _log(INFO, None, "%s: turned off in Settings, not started" % name)
                 return 0
+            if held:
+                p.state = SUSPENDED
+                self.resume(p.pid)
             if p is None or got is not None:
                 self._ask(name, "start", app)
             return p.pid if p is not None else 0
@@ -1243,12 +1254,25 @@ def as_service(cart):
     if tier in COMPILED:
         run["src"] = ""
         return run
+    path = "%s/%s" % (cart.get("path"), f)
     try:
-        with open("%s/%s" % (cart.get("path"), f)) as fh:
-            run["src"] = fh.read()
+        if tier == "lua" and _exists(path + "c") and _exists(path):
+            run["src"] = None           # its signed chunk runs in place (sched_lua.lua_chunks)
+        else:
+            with open(path) as fh:
+                run["src"] = fh.read()
     except (OSError, TypeError):
         return None
     return run
+
+
+def _exists(path):
+    import os
+    try:
+        os.stat(path)
+        return True
+    except OSError:
+        return False
 
 
 SCHED = Scheduler()
@@ -1263,18 +1287,57 @@ ON_BOARD = ()
 # The RAM that board gives its apps' services, (KiB, KiB free), as its 'H'
 # said: None where it names none (a console, or a board that runs none).
 BOARD_BUDGET = None
+# That board's report of its RAM (device/zero_svc.py's THE REPORT), as its
+# 'H' said: {"free": KiB, "ram": {name: KiB}, "no": [names refused for
+# memory]}, a name an app id or "ssh"; None where it said none.
+BOARD_RAM = None
+BOARD_GEN = 0                   # moves with every change of BOARD_RAM (Settings' Services reads again)
 SAID = set()                    # apps told their service runs here (`board_reason`)
+TOLD = set()                    # names whose refusal the person was told (`tell_refused`)
+NO_MEMORY = "Can't start %s: not enough memory"
 
 
-def on_board(apps, sched=None, budget=None):
-    """The board now runs the services of `apps` (app ids), and gives its
-    services `budget` ((KiB, KiB free) or None): each of them running here
-    is stopped, and none of them starts here while it runs there
+# THE SRAM BUDGET's rows a console start asks (native/moy_play/moy_play.h).
+SRAM_RADIO, SRAM_AUDIO, SRAM_SVCS = 1, 2, 4
+
+
+def sram_room(row):
+    """Whether a start of `row`'s owner keeps the board's internal SRAM
+    floor (THE SRAM BUDGET); True where the image has no line."""
+    try:
+        import moy_play
+    except ImportError:
+        return True
+    fit = getattr(moy_play, "sram_fit", None)
+    return fit is None or fit(row)
+
+
+def tell_no_room(ws, title):
+    """A start refused for memory, told: NO_MEMORY, whose act opens
+    Settings, Services, where the person chooses what to turn off."""
+    _log(INFO, None, NO_MEMORY % title)
+    try:
+        from notifications import NOTES
+        NOTES.request(SHELL, NO_MEMORY % title,
+                      (lambda: _to_services(ws)) if ws is not None else (lambda: None))
+    except Exception as exc:     # noqa: BLE001 -- the log has said it
+        _log(ERR, None, "the notice: %s" % exc)
+
+
+def on_board(apps, sched=None, budget=None, report=None):
+    """The board now runs the services of `apps` (app ids), gives its
+    services `budget` ((KiB, KiB free) or None) and says `report` of its
+    RAM (BOARD_RAM's shape, or None): each of them running here is
+    stopped, and none of them starts here while it runs there
     (`Scheduler.start`)."""
-    global ON_BOARD, BOARD_BUDGET
+    global ON_BOARD, BOARD_BUDGET, BOARD_RAM, BOARD_GEN
     sched = sched or SCHED
     ON_BOARD = tuple(apps)
     BOARD_BUDGET = tuple(budget) if budget else None
+    report = report if isinstance(report, dict) else None
+    if report != BOARD_RAM:
+        BOARD_RAM = report
+        BOARD_GEN += 1
     if not ON_BOARD:
         return
     import app_perms
@@ -1300,15 +1363,67 @@ def service_need(m):
     return LUA_SVC_NEED >> 10
 
 
+def board_refused(name):
+    """Whether the board serving this page refused `name` (an app id, or
+    "ssh") for memory, as its report said."""
+    return BOARD_RAM is not None and name in (BOARD_RAM.get("no") or ())
+
+
+def board_ram(name):
+    """The KiB of RAM `name` (an app id, or "ssh") holds on the board
+    serving this page, as its report said, or None."""
+    got = (BOARD_RAM.get("ram") or {}).get(name) if BOARD_RAM is not None else None
+    return got if isinstance(got, int) else None
+
+
+def tell_refused(ws):
+    """Each name the board refused for memory since the page last looked,
+    told once: "Can't start <it>: not enough memory", whose act opens
+    Settings, Services, where the person chooses what to turn off (owner,
+    2026-12-09). A name started again may be told again."""
+    no = set(BOARD_RAM.get("no") or ()) if BOARD_RAM is not None else set()
+    TOLD.intersection_update(no)
+    for name in sorted(no - TOLD):
+        TOLD.add(name)
+        title = "SSH" if name == "ssh" else _title_of(ws, name)
+        _log(INFO, None, NO_MEMORY % title)
+        try:
+            from notifications import NOTES
+            NOTES.request(SHELL, NO_MEMORY % title, lambda: _to_services(ws))
+        except Exception as exc:     # noqa: BLE001 -- the log has said it
+            _log(ERR, None, "the notice: %s" % exc)
+
+
+def _title_of(ws, app):
+    import app_perms
+    carts = getattr(ws, "carts", None)
+    for cart in (carts.all if carts is not None else ()):
+        if app_perms.app_id(cart) == app:
+            return cart.get("title") or app
+    return app
+
+
+def _to_services(ws):
+    ws.open_settings()
+    ws.settings_layer.open_page("services")
+
+
 def board_reason(m, budget=None):
     """Why the service of manifest `m` runs in the page and not on the
     board that serves it, whose budget is `budget` (BOARD_BUDGET's shape;
-    default BOARD_BUDGET), or None where it fits or there is no such board."""
+    default BOARD_BUDGET), or None where it fits or there is no such board:
+    the board's refusal where it refused it for memory."""
+    import app_perms
+    if isinstance(m, dict) and board_refused(app_perms.app_id(m)):
+        return NO_MEMORY % (m.get("title") or app_perms.app_id(m)) + "."
     budget = BOARD_BUDGET if budget is None else budget
     need = service_need(m)
     if budget is None or need is None:
         return None
     kib, free = budget
+    ven = m.get("moybyte") if isinstance(m, dict) else None
+    if not (isinstance(ven, dict) and ven.get("service_kib")):
+        need = min(need, kib)       # a service's start, held to a smaller budget (zero_svc.need)
     if need <= free:
         return None
     why = ("Its service runs in the page on this board: it needs %d KB and this board "
@@ -1398,8 +1513,10 @@ def prepared(ws, cart, service=False):
         if run is None:
             return None
     import app_perms
-    if run.get("src") is None and app_perms.tier_of(run) not in COMPILED:
-        return None
+    tier = app_perms.tier_of(run)
+    if run.get("src") is None and tier not in COMPILED and (tier != "lua" or "src" not in run):
+        return None                     # a loaded Lua main's is in its folder: its signed
+                                        # chunk (lua_code) or its text a lean load left there
     consent = getattr(ws, "consent", None)
     if consent is not None:
         rec = consent.for_run(run)

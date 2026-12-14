@@ -1,12 +1,17 @@
 """The indexed sprite/tile asset models: _SheetSprite (the blittable view),
 SpriteSheet (8x8 tile sheet + PICO-8 __gfx__-style hex, #4 storage), IconSheet (16x16 tiles -- the
 editable top-bar icon theme), TileMap (grid of tile ids + map.moymap hex,
-#32 storage). Pure logic over two imports: binascii (every target ships it,
-and it is what keeps the hex codecs off the interpreter) and
-moy_store_base's `icon_rows` (the rows of a sheet an icon is cut from, which
-the shelf's scan reads straight off the card)."""
+#32 storage). Pure logic over three imports: binascii (every target ships it,
+and it keeps the encoders off the interpreter), moy_gfx (the sheet's
+decoder, `sheet_hex`) and moy_store_base's `icon_rows` (the rows of a sheet
+an icon is cut from, which the shelf's scan reads straight off the card).
+
+Resident at the idle desk (#112): the desk's icons are IconSheets (chrome,
+iconsets) and the cover cache's pictures SpriteSheets."""
 
 from binascii import hexlify as _hexlify
+
+import moy_mem as _mem
 
 from moy_store_base import icon_rows
 
@@ -37,67 +42,19 @@ SHEET_ROWS = 32
 SHEET_W = SHEET_COLS * 8          # 128 px
 SHEET_H = SHEET_ROWS * 8          # 256 px
 
-# A .moygfx blob is one hex NIBBLE per pixel, and the only hex primitive either
-# VM implements in C (`bytes.fromhex`) hands back a BYTE per pair -- so this
-# table is what lets a sheet be decoded by C instead of by the interpreter:
-# _NIBBLES splits a packed byte back into its two pixels.
-_NIBBLES = [bytes((_b >> 4, _b & 15)) for _b in range(256)]
-# `_hexlify` (imported at the top) is the ENCODE half of the same bargain, and
-# `to_hex` below packs pixel pairs back into bytes so it can run: the blob's two
-# nibbles per byte are exactly what hex text is, on both sides.
+try:
+    import moy_gfx as _gfx
+except ImportError:  # pragma: no cover - host: the kernel through its binding
+    from runtime import gfx_binding as _gfx
 
 
 def _fill_hex_grid(pix, w, h, text, clear=0):
     """Decode a flat .moygfx hex grid into `pix` (a w*h bytearray of palette
-    indices), for both from_hex classmethods -- a module-level function, not a
-    shared classmethod, because MicroPython has no __func__ rebinding. A `.`
-    is the sheet's clear pixel, `clear`.
-
-    A short blob lands in the TOP rows with tile ids unchanged and the rest
-    stays blank, which is what every pre-512 cart and every PICO-8 import
-    relies on."""
-    y = 0
-    for line in text.split("\n"):
-        line = line.strip()
-        if not line:
-            continue
-        if y >= h:
-            break
-        if "." in line and len(line.split()) == 1:
-            n = min(w, len(line))
-            base = y * w
-            row = bytearray(n)
-            _fill_hex_grid(row, n, 1, line[:n].replace(".", "0"))
-            pix[base:base + n] = row
-            i = line.find(".")
-            while 0 <= i < n:
-                pix[base + i] = clear
-                i = line.find(".", i + 1)
-            y += 1
-            continue
-        n = min(w, len(line))
-        # Fast path: a whole line in one C call, declining anything the
-        # per-pixel path below would read differently -- a line wider than the
-        # grid, an odd length (fromhex takes pairs), and above all a line with
-        # EMBEDDED WHITESPACE, which `bytes.fromhex` SKIPS where the slow path
-        # reads it as a ValueError -> pixel 0, shifting every pixel after it.
-        # Bad hex raises and falls through, so a corrupt blob parses unchanged.
-        if n == len(line) and not (n & 1) and len(line.split()) == 1:
-            try:
-                packed = bytes.fromhex(line)
-            except ValueError:
-                packed = None
-            if packed is not None:
-                base = y * w
-                pix[base:base + n] = b"".join([_NIBBLES[c] for c in packed])
-                y += 1
-                continue
-        for x in range(n):
-            try:
-                pix[y * w + x] = int(line[x], 16)
-            except ValueError:
-                pass
-        y += 1
+    indices), in C (moy_gfx's `sheet_hex`, whose header states the grammar):
+    a `.` is the sheet's clear pixel, `clear`, and a short blob lands in the
+    TOP rows with tile ids unchanged and the rest stays blank, which is what
+    every pre-512 cart and every PICO-8 import relies on."""
+    _gfx.sheet_hex(pix, w, h, text, clear)
 
 
 class _SheetSprite:
@@ -132,7 +89,10 @@ class SpriteSheet:
         self.rows = rows
         self.w = cols * self.TILE
         self.h = rows * self.TILE
-        self.pix = pix if pix is not None else bytearray(self.w * self.h)
+        # A sheet's pixels are a Buf (moy_mem.buf): off the gc heap, given back
+        # when the last reader (the run, an Editor part, a desk window's
+        # project) lets the sheet go.
+        self.pix = pix if pix is not None else _mem.buf(self.w * self.h)
         self.dirty = False
         self.gen = 0          # bumps on every pset, so a running cart's tile cache
                               # can detect a sprite edit and rebuild (host/device parity)
@@ -305,7 +265,7 @@ class SpriteSheet:
         """Serialize to h lines of w hex nibbles (PICO-8 __gfx__ style).
 
         Pixel PAIRS are packed into bytes and hexed by binascii, the exact
-        inverse of `_fill_hex_grid`'s `bytes.fromhex` + `_NIBBLES` decode. The
+        inverse of `_fill_hex_grid`'s decode. The
         old per-pixel "%x" allocated a string per pixel and charged 1,364ms for
         one 33KB sheet on the T-Deck, against 222ms this way (on glass
         2026-09-20, #154) -- two thirds of what a sprite commit cost the kid,
@@ -323,13 +283,14 @@ class SpriteSheet:
         every pre-512 cart and every PICO-8 import already is. Brick Siege
         paints 16 of its 256 rows, so the whole-sheet blob charged its every
         save 33,023 characters to persist 2,063 -- and a store write is a floor
-        plus the payload. `rstrip` finds the last painted pixel in C for 5ms
+        plus the payload. `Buf.extent` finds the last painted pixel in C for 5ms
         (measured on glass 2026-09-20, T-Deck). An entirely blank sheet
         serializes to "", which every reader of the blob already treats as no
         art at all."""
         w = self.w
         pix = self.pix
-        ink = len(pix.rstrip(b"\x00"))          # one past the last painted pixel
+        # one past the last painted pixel
+        ink = pix.extent(0) if type(pix) is _mem.Buf else len(bytes(pix).rstrip(b"\x00"))
         rows = []
         for y in range(min(self.h, -(-ink // w))):
             row = pix[y * w:y * w + w]
@@ -424,7 +385,7 @@ class IconSheet(SpriteSheet):
         # writes the clear pixel as `.`.
         self.clear = clear
         if clear and pix is None:
-            self.pix = bytearray(bytes((clear,)) * (self.w * self.h))
+            self.pix[:] = bytes((clear,)) * len(self.pix)
 
     def pset(self, x, y, c):
         if c == self.clear and 0 <= x < self.w and 0 <= y < self.h:
@@ -462,6 +423,14 @@ class IconSheet(SpriteSheet):
         return sheet
 
 
+def _cells(n, cells=None):
+    """A map's `n` cells as a Buf: zeroed, or a copy of `cells`."""
+    out = _mem.buf(n)
+    if cells is not None:
+        out[:] = cells
+    return out
+
+
 class TileMap:
     """A w x h grid of tile ids laid over a SpriteSheet -- the data a native
     map() blit walks (#32). Each cell holds a sprite id (0..count-1) or -1 for
@@ -483,7 +452,8 @@ class TileMap:
     def __init__(self, w=20, h=15, cells=None):
         self.w = w
         self.h = h
-        self.cells = cells if cells is not None else bytearray(w * h)
+        # The cells are a Buf (moy_mem.buf), as a sheet's pixels are.
+        self.cells = _cells(w * h, cells)
         self.dirty = False
         self.gen = 0          # bumps on every mset, so a running cart's map cache
                               # can detect an edit and rebuild (host/device parity)
@@ -534,7 +504,7 @@ class TileMap:
         ow = self.w
         cw = ow if ow < new_w else new_w
         ch = self.h if self.h < new_h else new_h
-        new = bytearray(new_w * new_h)
+        new = _mem.buf(new_w * new_h)
         for y in range(ch):
             src = y * ow
             dst = y * new_w
@@ -559,32 +529,11 @@ class TileMap:
 
     @classmethod
     def from_hex(cls, text, default_w=20, default_h=15):
-        """Parse a map.moymap blob (header `w h` + rows of hex byte pairs). Falls
-        back to the default dims for a missing/blank header so a truncated blob
-        still loads as an empty map rather than throwing."""
-        lines = [ln.strip() for ln in str(text).split("\n")]
-        lines = [ln for ln in lines if ln]
-        w, h = default_w, default_h
-        body = lines
-        if lines:
-            head = lines[0].split()
-            if len(head) == 2:
-                try:
-                    w = int(head[0])
-                    h = int(head[1])
-                    body = lines[1:]
-                except ValueError:
-                    pass
-        tm = cls(w, h)
-        cells = tm.cells
-        for y in range(min(h, len(body))):
-            row = body[y]
-            for x in range(w):
-                i = x * 2
-                if i + 2 <= len(row):
-                    try:
-                        cells[y * w + x] = int(row[i:i + 2], 16) & 0xFF
-                    except ValueError:
-                        pass
+        """Parse a map.moymap blob (header `w h` + rows of hex byte pairs) in C
+        (moy_gfx's `map_hex`, whose header states the grammar). Falls back to
+        the default dims for a missing/blank header so a truncated blob still
+        loads as an empty map rather than throwing."""
+        w, h, cells = _gfx.map_hex(text, default_w, default_h)
+        tm = cls(w, h, cells)
         tm.dirty = False
         return tm

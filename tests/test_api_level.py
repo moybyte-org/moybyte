@@ -31,6 +31,10 @@ def _frozen_text():
     return _level_text().replace("API_FROZEN = False\n", "API_FROZEN = True\n")
 
 
+def _unfrozen_text():
+    return _level_text().replace("API_FROZEN = True\n", "API_FROZEN = False\n")
+
+
 def _tables_with(name, value):
     return [[n, value if n == name else t] for n, t in api_level.tables()]
 
@@ -59,9 +63,9 @@ def test_a_table_that_changes_without_a_bump_is_red_once_frozen_and_names_the_fi
 
 
 def test_unfrozen_a_table_change_re_pins_without_a_bump_and_a_stale_pin_fails_the_check():
-    text = _level_text()
-    assert api_level.frozen(text) is moy_store_base.API_FROZEN is False
-    assert api_level.frozen(_frozen_text()) is True
+    text = _unfrozen_text()
+    assert api_level.frozen(_level_text()) is moy_store_base.API_FROZEN is True
+    assert api_level.frozen(text) is False
     calls = api_level.os_calls_table()
     calls["rows"] = calls["rows"] + [{"name": "moybyte.new_verb", "in": [], "ret": "int"}]
     fp = api_level.fingerprint(_tables_with("os_calls", calls))
@@ -97,6 +101,30 @@ def test_every_public_table_moves_the_fingerprint_and_prose_does_not():
     doc["rows"][0]["server"] = "shell"
     same = api_level.os_calls_table(json.dumps(doc))
     assert api_level.fingerprint(_tables_with("os_calls", same)) == base
+
+
+def test_the_api_is_frozen_at_level_3_with_the_image_verbs():
+    """Level 1 is the API before the image verbs; level 2 adds them, and
+    the game table holds them, so neither moves without a bump; level 3
+    adds the OS row moy_present_lut."""
+    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (3, True)
+    game = api_level.game_table()
+    assert game["image_draws"] == ["spr", "sspr"]
+    assert ["image_sspr", "(iiiiiiiiiii)"] in game["extensions"]["moybyte.images"]
+    before = dict(game, image_draws=[], extensions=dict(game["extensions"], **{
+        "moybyte.images": [r for r in game["extensions"]["moybyte.images"] if r[0] != "image_sspr"]}))
+    fp = api_level.fingerprint(_tables_with("game", before))
+    assert fp != api_level.fingerprint()
+    assert "bump the API level" in api_level.check(_level_text(), fp)
+
+
+def test_the_game_table_reads_every_compiled_extension_row():
+    header = """static const NativeSymbol MX_IMAGES[] = {
+    { "image", (void *)mx_image, "(*~)i", NULL },
+    { "image_sspr", (void *)mx_image_sspr, "(iiiiiiiiiii)", NULL },
+};"""
+    assert api_level.game_table(header)["extensions"] == {
+        "moybyte.images": [["image", "(*~)i"], ["image_sspr", "(iiiiiiiiiii)"]]}
 
 
 def _uitree_doc():
@@ -147,7 +175,7 @@ def test_the_ui_tree_contracts_prose_moves_nothing():
 
 def test_the_tables_are_the_ones_the_level_names():
     names = [n for n, _ in api_level.TABLES]
-    assert names == ["os_calls", "manifest", "format", "uitree"]
+    assert names == ["os_calls", "manifest", "format", "uitree", "game"]
     assert api_level.manifest_table() == sorted(moy_store_base.VENDOR_FIELDS)
     assert api_level.format_table() == player_fit.FORMAT_LEVEL
     assert "api" in moy_store_base.VENDOR_FIELDS
@@ -211,3 +239,80 @@ def test_the_launcher_refuses_a_cart_from_a_newer_console_before_it_runs(tmp_pat
     assert "API level %d" % (top + 1) in p.notice
     assert p.update is None and p.draw is None
     assert "ran" not in (p.cart_error or "")
+
+
+# -- the level a cart needs (api_level.cart_level, the official carts' stamp)
+
+def _wasm_importing(*imports):
+    """A wasm module's bytes importing each (module, name) as a function, and a memory."""
+    def leb(n):
+        out = bytearray()
+        while True:
+            b = n & 0x7F
+            n >>= 7
+            out.append(b | (0x80 if n else 0))
+            if not n:
+                return bytes(out)
+
+    def name(s):
+        return leb(len(s)) + s.encode()
+
+    def section(sid, body):
+        return bytes([sid]) + leb(len(body)) + body
+    rows = [name(m) + name(n) + b"\x00\x00" for m, n in imports]
+    rows.append(name("env") + name("memory") + b"\x02\x01\x01\x10")
+    return (b"\0asm\x01\0\0\0" + section(1, b"\x01\x60\x00\x00")
+            + section(2, leb(len(rows)) + b"".join(rows)))
+
+
+def _cart(tmp_path, files, api=None):
+    d = tmp_path / ("c%d.moy" % len(list(tmp_path.iterdir())))
+    d.mkdir()
+    man = {"format": "moy-1", "title": "C", "moybyte": {"type": "game"}}
+    if api is not None:
+        man["moybyte"]["api"] = api
+    for n, body in files.items():
+        p = d / n
+        p.parent.mkdir(parents=True, exist_ok=True)
+        (p.write_bytes if isinstance(body, bytes) else p.write_text)(body)
+    return str(d), man
+
+
+@pytest.mark.parametrize("files, level", [
+    ({"main.lua": "local im = image('a')\nfunction _draw() sspr(im, 0, 0, 8, 8, 0, 0) end\n"}, 2),
+    ({"main.lua": "local A = {}\nA[1] = image('a')\nlocal f = P.sspr\n"}, 2),
+    ({"main.lua": "local im = image('a')\nfunction _draw() spr(im, 0, 0) end\n"}, 2),
+    ({"main.lua": "function _draw() spr(image('a'), 0, 0) end\n"}, 2),
+    ({"main.lua": "local im = image('a')\nfunction _draw() lay:spr(im, 0, 0) spr(3, 0, 0) end\n"}, 1),
+    ({"main.lua": "function _draw() sspr(0, 0, 8, 8, 0, 0, 16, 16) end\n"}, 1),
+    ({"main.py": "im = image('a')\ndef draw():\n    sspr(im, 0, 0, 8, 8, 0, 0, 16, 16)\n"}, 2),
+    ({"main.py": "im = image('a')\ndef draw():\n    spr(im, 0, 0)\n"}, 1),
+    ({"src/main.c": "void draw(void) { image_sspr(h, 0, 0, 8, 8, 0, 0, 8, 8, -1, 0); }\n"}, 2),
+    ({"src/main.c": "void draw(void) { image_spr(h, 0, 0); }\n"}, 1),
+    ({"main.wasm": _wasm_importing(("moybyte.images", "image_sspr"))}, 2),
+    ({"main.wasm": _wasm_importing(("moybyte.images", "image_spr")),
+      "src/main.c": "image_sspr\n"}, 1),
+])
+def test_a_cart_is_stamped_with_the_level_its_files_use_and_a_level_2_verb_is_never_stamped_1(
+        tmp_path, files, level):
+    folder, man = _cart(tmp_path, files, api=1)
+    assert api_level.cart_level(folder, man) == level, api_level.source_level(folder)
+    folder, man = _cart(tmp_path, files, api=3)
+    assert api_level.cart_level(folder, man) == 3            # the manifest names a higher one: it stands
+
+
+def test_each_official_cart_is_published_at_the_level_it_needs(tmp_path):
+    """The film draws its atlases with sspr and needs level 2; a cart that uses
+    nothing level 2 added is published at 1, so a level-1 console lists it."""
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import web_pack
+    seeds = os.path.join(ROOT, "system_carts")
+    levels = {}
+    for d in sorted(os.listdir(seeds)):
+        with open(os.path.join(seeds, d, "manifest.json"), encoding="utf-8") as f:
+            levels[d] = api_level.cart_level(os.path.join(seeds, d), json.load(f))
+    assert levels.pop("moybyte.moybyte_island.moy") == 2
+    assert set(levels.values()) == {1}, levels
+    (tmp_path / web_pack.LICENCE_NAME).write_text("licence")
+    for d, level in (("moybyte.moybyte_island.moy", 2), ("moybyte.two_paddles.moy", 1)):
+        assert web_pack.seed_entry(os.path.join(seeds, d), str(tmp_path))["moybyte"]["api"] == level

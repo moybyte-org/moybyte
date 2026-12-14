@@ -130,7 +130,7 @@ def _dev_channel_commands():
                             if isinstance(e, ast.Constant))
 
     # A settings toggle's own serial word is the 6th field of its entry.
-    for node in ast.walk(_tree(runtime_file("settings_layer.py"))):
+    for node in ast.walk(_tree(runtime_file("settings_model.py"))):
         if not (isinstance(node, ast.Assign)
                 and any(getattr(t, "id", "") == "SETTINGS_TOGGLES"
                         for t in node.targets)):
@@ -152,11 +152,15 @@ def _dev_channel_commands():
                             if isinstance(k, ast.Constant))
 
     # The kernel's own words (native/moy_kernel/moy_devch.c's KERNEL_WORDS,
-    # and the `quit` its reader answers before any table).
+    # moy_loop_board.c's BOARD_WORDS, and the `quit` its reader answers
+    # before any table).
     devch = (ROOT / "native" / "moy_kernel" / "moy_devch.c").read_text(encoding="utf-8")
-    table = devch[devch.index("KERNEL_WORDS[] = {"):]
-    table = table[:table.index("};")]
-    cmds.update(re.findall(r'\{"([a-z][a-z0-9_-]*)", w_', table))
+    for src, name in ((devch, "KERNEL_WORDS"),
+                      ((ROOT / "native" / "moy_kernel" / "moy_loop_board.c")
+                       .read_text(encoding="utf-8"), "BOARD_WORDS")):
+        table = src[src.index(name + "[] = {"):]
+        table = table[:table.index("};")]
+        cmds.update(re.findall(r'\{"([a-z][a-z0-9_-]*)", w_', table))
     if 'strcmp(argv[0], "quit") == 0' in devch:
         cmds.add("quit")
 
@@ -247,7 +251,7 @@ def test_discovery_found_the_board_tools():
 def test_the_dev_channel_vocabulary_parsed():
     """Same guard on the other derivation: an empty command set passes all."""
     anchors = {"py", "state", "diag", "run", "tap", "swipe", "drag", "recv",
-               "open", "mem", "power", "steady"}
+               "open", "mem", "power", "steady", "chaos", "vmstop"}
     missing = sorted(anchors - DEV_COMMANDS)
     assert not missing, ("the dev channel no longer dispatches %s -- if that is "
                          "the change, the tools speaking it need the same edit"
@@ -327,6 +331,22 @@ def test_serial_verbs_are_words_the_dev_channel_knows(tool):
 
 # ---------------------------------------------------------------------------
 # the tree's direction: every tool is named, the runtime names no tool
+GLASS = sorted((ROOT / "tests" / "glass").rglob("*.py"))
+
+
+def test_the_on_glass_suite_speaks_only_words_the_dev_channel_knows():
+    """The same net over the one suite (tests/glass) and the words its
+    session sends (the chaos stage's `chaos`, a P4's `diag`)."""
+    sent = {p: _verbs_sent(p) for p in GLASS}
+    assert "chaos" in sent[ROOT / "tests" / "glass" / "__init__.py"], (
+        "the derivation no longer sees the session's words")
+    unknown = ["%s: %r (line %d)" % (p.relative_to(ROOT), v, n)
+               for p, verbs in sent.items() for v, n in sorted(verbs.items())
+               if v not in DEV_COMMANDS]
+    assert not unknown, ("the suite sends words runtime/boot/dev_channel.py does "
+                         "not dispatch: %s" % ", ".join(unknown))
+
+
 # ---------------------------------------------------------------------------
 
 # What may name a tool: anything tracked that a person or a build reads, but

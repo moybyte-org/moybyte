@@ -25,6 +25,10 @@ In order, stopping at the first failure:
        P4's C6 stamp, and its modules (`collect`)
     5. the publish, signed by $MOYBYTE_OTA_SIGNING_KEY (tools/ota_sign.py)
 
+The official Lua carts' chunks are signed by the Lua signing key
+(tools/lua_sign.py: $MOYBYTE_LUA_SIGNING_KEY, else the file `make lua-keygen`
+wrote) in each image's seed and in the index; a run without it is refused.
+
 A build needs a worktree (the board pass refuses the main checkout). The
 channel's stamp is a build fact: a beta's version is its build's epoch.
 """
@@ -114,6 +118,11 @@ def main(argv=None):
             raise SystemExit("release_publish: %s -- nothing built or published" % why)
         args.commit = subprocess.run(["git", "-C", ROOT, "rev-parse", args.commit],
                                      capture_output=True, text=True).stdout.strip()
+    import lua_sign
+    if lua_sign.signing_key() is None and not args.dry_run:
+        raise SystemExit("release_publish: no Lua signing key ($%s or %s): the official "
+                         "Lua carts would ship unsigned -- nothing built or published"
+                         % (lua_sign.ENV_KEY, lua_sign.DEFAULT_KEY))
     py = sys.executable
     boards = board_caps.board_dirs()
     env = dict(os.environ, MOYBYTE_OTA_CHANNEL=args.channel, MOYBYTE_REQUIRE_WEB_BUNDLE="1")

@@ -25,7 +25,7 @@
 
 const char *const MOY_INPUT_NAMES[MOY_INPUT_BUTTONS] = {
     "left", "right", "up", "down", "a", "b", "run", "home",
-    "x", "y", "stop", "save", "share", "select", "start", "full",
+    "x", "y", "stop", "save", "share", "select", "start", "full", "l", "r",
 };
 
 // A source's latch: what its producer wrote since the last merge. Internal RAM
@@ -224,18 +224,21 @@ static uint32_t depth_of(uint32_t depth) {
     return d;
 }
 
-// A ring a task writes is a take from THE SHARES' RINGS row
-// (native/moy_play/moy_play.h, MOY_SHARE_RINGS): over the row, the source has
-// no ring. Weak: an image without the Player counts nothing.
-#define RINGS_ROW 2u
-#if __has_include("moy_play.h")
-#include "moy_play.h"
+// A ring a task writes is a take from the PSRAM ledger's RINGS row
+// (native/moy_kernel/moy_mem.h), held to THE SHARES' RINGS cap: over it, the
+// source has no ring. An ISR's ring is internal and takes nothing. Weak: an
+// image without the ledger allocates the table's way and counts nothing.
+#if __has_include("moy_mem.h")
+#include "moy_mem.h"
 #else
-int moy_share_take(uint8_t row, uint32_t n);
-void moy_share_give(uint8_t row, uint32_t n);
+uint32_t moy_mem_kind_row(uint8_t kind);
+void *moy_mem_take(uint32_t row, size_t n, size_t align, unsigned kmem_flags);
+int moy_mem_give(void *p);
 #endif
-#pragma weak moy_share_take
-#pragma weak moy_share_give
+#pragma weak moy_mem_kind_row
+#pragma weak moy_mem_take
+#pragma weak moy_mem_give
+#define RINGS_KIND 2u
 
 static uint32_t ring_bytes(uint32_t depth) {
     return (uint32_t)(sizeof(moy_input_ring_t) + depth * sizeof(moy_event_t));
@@ -248,26 +251,28 @@ static moy_input_ring_t *ring_new(uint8_t prov, uint32_t depth, uint16_t src) {
         depth = MOY_EV_ISR_DEPTH_MAX;
     }
     uint32_t n = ring_bytes(depth);
-    if (!internal && moy_share_take && moy_share_take(RINGS_ROW, n) != 0) {
-        return NULL;
+    moy_input_ring_t *g;
+    if (!internal && moy_mem_take) {
+        g = moy_mem_take(moy_mem_kind_row(RINGS_KIND), n, 0u, MOY_KMEM_SMALL | MOY_KMEM_PSRAM
+                         | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    } else {
+        g = ring_alloc(n, internal);
     }
-    moy_input_ring_t *g = ring_alloc(n, internal);
     if (g != NULL) {
         g->mask = depth - 1u;
         g->prov = prov;
         g->internal = internal;
         g->src = src;
-    } else if (!internal && moy_share_give) {
-        moy_share_give(RINGS_ROW, n);
     }
     return g;
 }
 
 static void ring_drop(moy_input_ring_t *g) {
-    if (!g->internal && moy_share_give) {
-        moy_share_give(RINGS_ROW, ring_bytes(g->mask + 1u));
+    if (!g->internal && moy_mem_give) {
+        (void)moy_mem_give(g);
+    } else {
+        ring_free(g, g->internal);
     }
-    ring_free(g, g->internal);
 }
 
 #define SRC16(s) ((uint16_t)((1u << 8) | (s)))

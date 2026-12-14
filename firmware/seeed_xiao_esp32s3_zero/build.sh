@@ -67,6 +67,8 @@ moybyte_patch_native_code_psram
 # (moybyte_patch_native_code_psram above).
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
+# DECLINED moybyte_patch_code_save -- MOY_CODE_SAVE (a console saving its own compiles, #81) is the console boards'; this headless board runs no game cart and its header does not carry it
+# DECLINED moybyte_patch_native_in_place -- it runs the machine code of a copy this board saves (MOY_CODE_SAVE), which it does not
 #
 # An equal-length slice store moves no tail: every board takes it, and
 # tools/patch_slice_store.py carries the measurement.
@@ -84,6 +86,7 @@ moybyte_patch_import_cache
 # as the compiled programs' PWM handles and the backlight do
 # (tools/patch_pwm_ledc_book.py).
 moybyte_patch_pwm_ledc_book
+# DECLINED moybyte_patch_makeimg_slot -- two slots and no installer: its app is ota_0, the first app partition, as stock.
 
 # The console is the SoC's USB-Serial/JTAG, and Improv's setup (below) writes
 # to it while the board boots, right after a flash: it takes what arrived
@@ -164,9 +167,16 @@ moybyte_patch_lwip_pcb_pool
 #    2026-08-25 on stock MicroPython, which carries no such patch at all.
 #    These two move together: take the 120MHz profile and take this with it.
 #
+# DECLINED moybyte_patch_gc_shrink_tail -- a grown area's free tail given
+#    back to the C side; headless, no app opens and closes here, and the
+#    heap grows in small steps that leave no large tail to cut.
 # DECLINED moybyte_patch_gc_grow_step -- the split heap's growth step cap, for
 #    a console whose canvas and layers share PSRAM with the heap; headless, this
 #    board has neither.
+# DECLINED moybyte_patch_gc_ledger -- the gc heap's areas as the PSRAM ledger's
+#    HEAP rows, as pages, held to a reserve: for a console whose canvas and
+#    layers share PSRAM with the heap; headless, this board has neither, and
+#    its heap grows in small steps that pages do not serve.
 # DECLINED moybyte_patch_gc_split_reserve -- caps split-heap growth so PSRAM
 #    stays available to the C side (#66). What needs that PSRAM on a console is
 #    the canvas and the layer pool; this board is headless and has neither.
@@ -187,6 +197,9 @@ moybyte_patch_lwip_pcb_pool
 #    PPA's transaction elements. This board has no PPA.
 # DECLINED moybyte_patch_p4_clk_switch -- an ESP32-P4 startup patch: the
 #    P4's CPU clock switch. This board is an ESP32-S3.
+
+# DECLINED moybyte_patch_p4_restart_system -- an ESP32-P4 restart patch: the
+# P4's SDMMC host's DMA, which this chip's boards do not use.
 
 # DECLINED moybyte_patch_sdspi_stack_bounce -- the board has no card.
 

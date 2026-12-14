@@ -26,7 +26,7 @@ import on_glass
 from glass import perf
 
 ORDER = ("boot", "compiled", "carts", "conformance", "panel", "input",
-         "services", "store", "web", "radio", "sram", "ota", "journey", "boards", "memory",
+         "services", "store", "web", "radio", "sram", "ota", "journey", "boards", "switching", "memory",
          "perf", "pair")
 FIRST = ("test_perf_boot_animation", "test_perf_start_probe")
 LAST = "test_perf_drift_"
@@ -99,6 +99,11 @@ def pytest_collection_modifyitems(config, items):
         for item in items:
             item.add_marker(skip)
         return
+    if glass.CHAOS:
+        out = [it for it in items if not list(it.iter_markers("chaos"))]
+        if out:
+            config.hook.pytest_deselected(items=out)
+            items[:] = [it for it in items if it not in out]
     for item in items:
         unmet = _unmet(item, "needs", glass.CAPS)
         unmet += ["check:" + m.args[0] for m in item.iter_markers("check")
@@ -149,6 +154,8 @@ def board():
     with on_glass.session(glass.PORT, board_dir=glass.BOARD_DIR) as b:
         glass.arm(b)
         yield b
+        if glass.CHAOS:
+            b.cmd("chaos off", wait_for="CHAOS ")
         if p4 and glass.has("resettable"):
             b.ser.write(b"\r\x03")
             b.drain(0.5)

@@ -321,6 +321,17 @@ uint32_t moy_ui_icon_font(int size24);
 // `slot`, the largest that `b` holds, centred, else glyph `glyph` at the
 // font scale `fs`. 1 when drawn.
 int moy_ui_icon_in(const moy_ui_sink_t *s, int slot, int glyph, moy_ui_box_t b, int ci, int fs);
+// The menu button a focused row or card draws on a board whose pad reaches the menu of a
+// thing only by a chord (the CoreS3's Select+A; docs/history/input_review_2026-12.md §5.1):
+// whether this board's do (moy_ui_menu_twin: the board's MOY_UI_MENU_TWIN, which the host
+// sets), the button's box in a row's or a card's box `b` at font scale `fs` (`corner`: a
+// card's, in its bottom right corner, the top ones the favourite's and the broken mark's;
+// else a row's, at its right end) and the button drawn in
+// box `tb`: a disc in the primary button's colours with the `more` icon on it.
+int moy_ui_menu_twin(void);
+void moy_ui_set_menu_twin(int on);
+void moy_ui_twin_box(moy_ui_box_t b, int fs, int corner, moy_ui_box_t *out);
+int moy_ui_twin(const moy_ui_sink_t *s, moy_ui_box_t tb, int fs, int desk);
 // The columns icon slot `slot` inks in a square box `box` wide, as
 // moy_ui_icon_in draws it there: 1 and *x0 up to *x1 (exclusive) from the
 // box's left, or 0 (*x0, *x1 untouched) where the live set draws it as no
@@ -414,8 +425,11 @@ const moy_ui_depth_t *moy_ui_depth(void);
 // desk laid out at its glass metrics on a half-size surface (2), else 1.
 int moy_ui_render_scale(void);
 // A shadow's size: the theme's, a smaller one (a quarter of the blur, half the
-// offset: a window being dragged), or none.
-enum { MOY_UI_UNDER_FULL = 0, MOY_UI_UNDER_SMALL = 1, MOY_UI_UNDER_NONE = 2 };
+// offset: a window being dragged), or none; MOY_UI_UNDER_WASH or'd into it to
+// the frame_under calls: the window's body is washed (MOY_UI_FRAME_WASH), and
+// its outline's partly covered pixels take the washed body's colour.
+enum { MOY_UI_UNDER_FULL = 0, MOY_UI_UNDER_SMALL = 1, MOY_UI_UNDER_NONE = 2,
+       MOY_UI_UNDER_WASH = 4 };
 enum { MOY_UI_CAST_WINDOW = 0, MOY_UI_CAST_CARD = 1, MOY_UI_CAST_KEY = 2 };
 // A w x h window's frame geometry under the depth: [0] its corners' radius,
 // [1] its foot (the rows under the content its bottom corners need), [2..5]
@@ -742,8 +756,10 @@ int moy_ui_part(const char *name, size_t n);
 // WindowChrome._win_edge), so the body paints those columns too, as it
 // paints the foot. MOY_UI_FRAME_WASH is no button either: the content's
 // surface is dimmed under a modal (moy_ui_api_dims), so the depth's body
-// round it, its foot and matte, is washed in the look's scrim with it; the
-// ring and the strip stay.
+// round it, its foot and matte, is washed in the look's scrim with it, in
+// the body's own colour, so a frame drawn again lands on the same pixels;
+// its outline's partly covered pixels are the frame_under call's, with
+// MOY_UI_UNDER_WASH. The ring and the strip stay.
 #define MOY_UI_FRAME_MIN 1
 #define MOY_UI_FRAME_BACK 2
 #define MOY_UI_FRAME_MATTE 8
@@ -942,6 +958,7 @@ typedef struct {
                                     // (moy_ui_pics_two), the row a line taller
     moy_ui_span_t icons;            // seg: each option's icon before its word, by name,
                                     // NUL-separated as value's (n 0: none; an empty name none)
+    int16_t twin;                   // link: the menu button (moy_ui_twin) in its chevron's place
 } moy_ui_vrow_t;
 enum { MOY_UI_VROW_PLAIN = 0, MOY_UI_VROW_DANGER = 1 };
 int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
@@ -1150,15 +1167,6 @@ int moy_ui_row2_h(int fs, int desk);
 // radius 8, inset to the page's gutters. Its height, drawn where `draw`.
 int moy_ui_note(const moy_ui_sink_t *s, moy_ui_box_t b, int slot, int glyph, int warn,
                 const uint8_t *lines, size_t n, int fs, int desk, int draw);
-// The "More below" cue in the band a snapping page's foot leaves (its
-// left-out units' room): the band on the page's ground, a down chevron and
-// the words in the caption face's dim ink, centred; `up`, a `follow` page's
-// "Older messages" cue in the gap its top leaves, an up chevron. The band
-// the foot's needs, and the gap the top's needs (the caption face's ascent
-// and 2 px at the scale).
-int moy_ui_more(const moy_ui_sink_t *s, moy_ui_box_t b, int fs, int desk, int up);
-int moy_ui_more_h(const moy_ui_sink_t *s, int fs, int desk);
-int moy_ui_more_need(const moy_ui_sink_t *s, int fs, int desk);
 // The signal glyph (ui.bubble's head, ui.info's `signal`): four bars,
 // bottom-aligned, from x with their feet at `foot`, `n` lit in `ink_dim`,
 // the rest `ink_dim` mixed into `under` (wire order). Its width.

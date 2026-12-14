@@ -45,6 +45,9 @@ HAND_WRITTEN = {
                 "answer dicts and tuples",
     "moy_elf": "loads and steps compiled apps whose service rows call back into "
                "Python; host face registered by its file (`registered: false`)",
+    "moy_xip": "runs an in-place C module's entry and main with its s11 and the "
+               "OS table, and answers tuples over its RAM block; every name is "
+               "a `hand` row of its face",
     "moy_wasm": "a run's start, step and service rows call back into Python; "
                 "native/moy_wasm_web registers the web build's moy_wasm over "
                 "the same face",
@@ -55,6 +58,8 @@ HAND_WRITTEN = {
     "moy_store": "the store's kv volume, journal and shelf: rows answer dicts and "
                  "call back into Python under nlr; every name is a `hand` row of "
                  "its face",
+    "moy_code": "runs a compiled cart's module body in the namespace Python hands "
+                "it, and answers memoryviews over the flash its code lies in",
     # -- memory and buffers the generator has no kind for ---------------------
     "moy_alloc": "answers memoryviews over heap_caps memory and frees by view; "
                  "board only; every name is a `hand` row of its face",

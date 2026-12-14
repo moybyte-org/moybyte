@@ -16,23 +16,42 @@
 // vendored runtime is not edited: a request with no access that the platform
 // cannot serve is pages where it is MOY_PAGES_MIN or more; everything else,
 // the loader's text and data included, is the platform's own.
+//
+// A linear memory past what the run reserved -- a memory.grow past its
+// declared memory, or the memory of a run that declares none -- is growth
+// nobody declared: where neither the heap nor the pages can give it, its
+// shortfall is posted to the VM's task (native/moy_kernel/moy_mem.h, THE
+// SHORTFALL), which drops caches for it, and it is asked once more.
 
 #include <string.h>
 
 #include "platform_api_vmcore.h"
 
+#include "moy_mem.h"
 #include "moy_pages.h"
 
 void *__real_os_mmap(void *hint, size_t size, int prot, int flags, os_file_handle file);
 void __real_os_munmap(void *addr, size_t size);
 
-void *__wrap_os_mmap(void *hint, size_t size, int prot, int flags, os_file_handle file)
+static void *memory_map(void *hint, size_t size, int prot, int flags, os_file_handle file)
 {
     void *p = __real_os_mmap(hint, size, prot, flags, file);
     if (p == NULL && prot == MMAP_PROT_NONE) {
         p = moy_pages_alloc(size);
         if (p != NULL) {
             memset(p, 0, size);
+        }
+    }
+    return p;
+}
+
+void *__wrap_os_mmap(void *hint, size_t size, int prot, int flags, os_file_handle file)
+{
+    void *p = memory_map(hint, size, prot, flags, file);
+    if (p == NULL && prot == MMAP_PROT_NONE) {
+        size_t from = moy_pages_from();
+        if (from != 0u && size >= from ? moy_mem_post_pages(size) : moy_mem_post(size, size)) {
+            p = memory_map(hint, size, prot, flags, file);
         }
     }
     return p;

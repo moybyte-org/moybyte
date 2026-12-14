@@ -8,7 +8,7 @@ match exactly.
 Everything ELSE that needs to know what a cart verb is called was copying that
 list by hand, and by 2026-08-15 there were four copies drifting apart:
 
-  * `code_layer._HL_BUILTINS` -- the code editor's pink syntax-highlight class.
+  * `text_modes._HL_BUILTINS` -- the code highlighter's pink syntax-highlight class.
     37 names against make_api's 62, one of them (`pset`) renamed to `pix` long
     ago. Cosmetic, so nothing ever noticed.
   * `blocks._RESERVED_NAMES` -- names a #48 custom block may NOT take, because
@@ -67,3 +67,9 @@ CART_VERBS = (
     "scene", "load_scene", "draw_scene",
     "actors", "touching", "move_actor", "move_actor_to", "remove_actor",
 )
+
+# The verbs that also draw an Image, given as their first argument
+# (`spr(img, x, y)`, `sspr(img, sx, sy, sw, sh, dx, dy, dw, dh, colorkey,
+# flip)`), on the screen and on a layer: console API level 2
+# (tools/api_level.py's game table).
+IMAGE_DRAWS = ("spr", "sspr")

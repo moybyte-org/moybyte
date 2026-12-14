@@ -192,7 +192,7 @@ static void read_module(const char *path, uint8_t **out, uint32_t *out_len)
     mp_uint_t got = mp_stream_rw(f, buf, (mp_uint_t)size, &e, MP_STREAM_RW_READ);
     mp_stream_close(f);
     if (e != 0 || got != (mp_uint_t)size) {
-        free(buf);
+        moy_kfree(buf);
         mp_raise_OSError(e ? e : MP_EIO);
     }
     *out = buf;
@@ -267,7 +267,7 @@ int moy_wasm_session_open(const char *path, const char *want_sha, uint32_t memor
         rc = 1;
     }
     // The page has compiled the module; nothing it keeps points into the file.
-    free(file);
+    moy_kfree(file);
     if (!rc && ops->bound && ops->bound(ops->user, &g_sess.env, why, sizeof(why))) {
         snprintf(err, errlen, "bind: %s", why);
         rc = 1;
@@ -438,7 +438,7 @@ static void cmd_free(cmd_t *c)
     moy_wasi_web_close(&c->module);
     moy_wasi_unregister();
     moy_wasi_free(c->w);
-    free(c);
+    moy_kfree(c);
 }
 
 static mp_obj_t cmd_end(void)
@@ -495,9 +495,9 @@ static mp_obj_t mod_command_start(size_t n_args, const mp_obj_t *args)
     cmd_t *c = moy_kalloc(sizeof *c, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
     const char **argv = moy_kalloc((argc ? argc : 1) * sizeof *argv, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
     if (c == NULL || argv == NULL) {
-        free(c);
-        free(argv);
-        free(file);
+        moy_kfree(c);
+        moy_kfree(argv);
+        moy_kfree(file);
         mp_raise_type(&mp_type_MemoryError);
     }
     for (size_t i = 0; i < argc; i++) {
@@ -505,7 +505,7 @@ static mp_obj_t mod_command_start(size_t n_args, const mp_obj_t *args)
     }
     c->status = -3;
     c->w = moy_wasi_new(s, (int)argc, argv, roots, bg_pid, budget, NULL);
-    free(argv);
+    moy_kfree(argv);
     char why[CMD_ERR];
     why[0] = 0;
     int rc = c->w == NULL ? (snprintf(why, sizeof why, "out of memory"), 1) : 0;
@@ -517,7 +517,7 @@ static mp_obj_t mod_command_start(size_t n_args, const mp_obj_t *args)
         moy_wasi_set_run(c->w, run);
         rc = moy_wasi_web_load(file, len, &c->module, why, sizeof why);
     }
-    free(file);
+    moy_kfree(file);
     if (!rc) {
         char e[CMD_ERR - 16];
         if (moy_wasi_check(&c->module, e, sizeof e) != 0) {
@@ -533,7 +533,7 @@ static mp_obj_t mod_command_start(size_t n_args, const mp_obj_t *args)
         if (c->w != NULL) {
             cmd_free(c);
         } else {
-            free(c);
+            moy_kfree(c);
         }
         return cmd_answer(-3, why);
     }

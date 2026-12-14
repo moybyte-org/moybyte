@@ -12,25 +12,21 @@ try:
 except ImportError:  # pragma: no cover - host: the kernel through its binding
     from runtime import gfx_binding as _gfx
 
-import moybuf as _moybuf
+import moy_mem as _mem
 from file_widgets import Bitmap
-
-# The drawings a board makes (owner, 2026-10-21): a desk board's, and a
-# handheld's and a game's.
-DESK_W, DESK_H = 1024, 600
-GAME_W, GAME_H = 320, 240
+# The drawings' sizes and paper (picture_copies.py, which the desk's artwork
+# service reads without loading this model).
+from picture_copies import DESK_W, DESK_H, GAME_W, GAME_H, PAPER as _PAPER
 
 
 def _invalidate_bitmap(img):
     """Drop every bake a canvas keeps on `img`: its pixels all changed."""
     if img is None:
         return
-    for name, value in (("_rgb_i", None), ("_rgb", None),
-                        ("_rgb_variants", {})):
-        try:
-            setattr(img, name, value)
-        except Exception:  # noqa: BLE001 -- host bitmap has no device cache
-            pass
+    try:
+        img._rgb_i = None
+    except Exception:  # noqa: BLE001 -- host bitmap has no device cache
+        pass
 
 
 class PaintDocument:
@@ -41,12 +37,12 @@ class PaintDocument:
     step. `dirty` is the rect the marks changed since the canvas last mended
     its bake (`take_dirty`).
 
-    Its pixels are off the gc heap (`moybuf`, #186): a desk drawing is 600 KB
+    Its pixels are a BUFS block off the gc heap (`moy_mem.buf`): a desk drawing is 600 KB
     every collect would scan, in one run the heap must find whole. The
     document is their one owner, and `release` gives them back when its app
     replaces it."""
 
-    PAPER = 7
+    PAPER = _PAPER
     # The off-heap loan key for this document's bake (#186). The app id, so a
     # reader of moy_alloc's ledger can name what is holding the memory.
     # Released by PaintAppLayer._return_bakes.
@@ -60,7 +56,7 @@ class PaintDocument:
     def __init__(self, width=GAME_W, height=GAME_H, seed=False):
         self.W = int(width)
         self.H = int(height)
-        self.pix = _moybuf.alloc(self.W * self.H)
+        self.pix = _mem.buf(self.W * self.H)
         _gfx.ifill(self.pix, self.W, self.H, 0, 0, self.W, self.H, self.PAPER)
         self.image = Bitmap(self.W, self.H, self.pix, self.OWNER)
         self.tiles_x = (self.W + self.TILE - 1) // self.TILE
@@ -97,7 +93,7 @@ class PaintDocument:
         self.pix = None
         self.image = None
         if pix is not None:
-            _moybuf.free(pix)
+            _mem.free(pix)
 
     def invalidate(self):
         """Every pixel changed: the whole bake goes."""

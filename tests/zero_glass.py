@@ -46,9 +46,9 @@ import zero_improv  # noqa: E402 -- the board's side of the protocol
 # The Python heap a Zero's store host leaves free once it is up, at the
 # least: what tests/test_zero_heap.py's twin plays a page's session in (an
 # install among it), and what the on-glass Get Carts test holds a board
-# whose heap cannot grow to. A C3 has one heap of 64 KB, and what its host
+# whose heap cannot grow to. A C3 has one heap of 66 KB, and what its host
 # makes resident comes out of this; below it the twin's session no longer
-# covers the board. The XIAO's heap starts at the same 64 KB and grows into
+# covers the board. The XIAO's heap starts at 64 KB and grows into
 # PSRAM, so a session never runs short in it.
 IDLE_PY_FREE = 22 * 1024
 
@@ -529,19 +529,70 @@ def drift(samples, band):
 
 
 # Each metric's unit and direction, the ledger's Zeros rows in this order.
+# The memory the board pass measures on every board (#81), as the Zero reads
+# it through the raw REPL: the code area (moy_code.stats, the consoles' CODE
+# line) and the app services' Lua heap (moycore.svc_budget's held bytes, the
+# OWNERS line's lua_svc), each None where the image lacks it.
+OWNED = ("try:\n import moy_code\n print('CODE', repr(moy_code.stats()))\n"
+         "except (ImportError, AttributeError):\n print('CODE None')\n"
+         "try:\n import moycore\n print('LUA', repr(moycore.svc_budget()[1]))\n"
+         "except (ImportError, AttributeError):\n print('LUA None')\n")
+
+
+def owned(said):
+    """{"code": moy_code.stats() or None, "lua": the services' Lua bytes or
+    None} of what OWNED printed."""
+    import ast
+    import re
+    code = re.search(r"^CODE (.*)$", said, re.M)
+    lua = re.search(r"^LUA (.*)$", said, re.M)
+    return {"code": ast.literal_eval(code.group(1)) if code else None,
+            "lua": ast.literal_eval(lua.group(1)) if lua else None}
+
+
+def take_owned(zero, got, when):
+    """The code area's used, free and held and the Lua heap, KiB, as the
+    record's `zero ... <when>` metrics (`zero.take`), each one the board
+    lacks None with its reason in `zero.errors`."""
+    code, lua = got["code"], got["lua"]
+    for key in ("used", "free", "held"):
+        name = "zero code %s %s" % (key, when)
+        if code is None:
+            zero.errors[name] = "no code area on this board's store"
+        else:
+            zero.take(name, code[key] / 1024.0)
+    name = "zero lua heap %s" % when
+    if lua is None:
+        zero.errors[name] = "no Lua heap meter in this image"
+    else:
+        zero.take(name, lua / 1024.0)
+
+
 METRICS = (
     ("zero internal free idle", "KiB", "higher"),
     ("zero internal largest idle", "KiB", "higher"),
+    ("zero code used idle", "KiB", "lower"),
+    ("zero code free idle", "KiB", "higher"),
+    ("zero code held idle", "KiB", "lower"),
+    ("zero lua heap idle", "KiB", "lower"),
     ("zero internal free live", "KiB", "higher"),
     ("zero internal largest live", "KiB", "higher"),
     ("zero live rtt median", "ms", "lower"),
     ("zero live rtt p90", "ms", "lower"),
     ("zero improv join", "ms", "lower"),
+    ("zero page first byte", "ms", "lower"),
     ("zero page root", "ms", "lower"),
     ("zero page sync", "ms", "lower"),
     ("zero page reload boot", "ms", "lower"),
     ("zero claim to live", "ms", "lower"),
 )
+
+
+# The metrics recorded and shown but never gated (perf_pass.INFO): the root's
+# whole transfer is the 2.4 GHz air's time, 2.5-7 ms a segment as busy as the
+# air is (c3_zero, 2026-12-12), so its baseline gates on `zero page first
+# byte`, the wait the board's loop controls.
+UNGATED = ("zero page root",)
 
 
 def zero_record(board, taken, errors, image, secs=None):
@@ -551,7 +602,8 @@ def zero_record(board, taken, errors, image, secs=None):
     metrics = {}
     for name, unit, better in METRICS:
         value, samples = taken.get(name, (None, ()))
-        metrics[name] = perf_pass.metric(value, unit, better, samples)
+        metrics[name] = perf_pass.metric(value, unit, better, samples,
+                                         gated=name not in UNGATED)
     errors = dict(errors)
     for name, _unit, _better in METRICS:
         if metrics[name]["value"] is None and name not in errors:

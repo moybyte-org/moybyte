@@ -4,7 +4,7 @@ beneath exactly as a fresh render of its content draws it.
 The window beneath is not re-rendered while another moves over it -- its
 retained buffer is stamped (wm_windowed._draw_app_window) -- so whatever that
 buffer missed when it was drawn stays missing for as long as the window sits
-in the background. Calc's backspace key is `ui.icon("backspace")`, a mask of
+in the background. A Files row's icon is a `ui.icon`, a mask of
 the look's icon set, which the C engine draws only once the set is installed
 (`iconsets.use_parts`); the look installs it as it publishes
 (`Appearance.publish`), before anything draws under the new generation.
@@ -24,7 +24,7 @@ import pytest
 from runtime import iconsets
 from ws_helpers import build_desktop_ws, make_drv, quiesce, use_theme
 
-_APPS = ("calc", "files", "storybook", "artwork", "appearance", "getcarts")
+_APPS = ("handbook", "files", "storybook", "artwork", "appearance", "getcarts")
 _DRAGGED = "settings"
 SETTLE = 4              # frames each window is focused before the next opens
 

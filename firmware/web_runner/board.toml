@@ -144,7 +144,7 @@ device driver, so `moybyte.camera` answers None there."""
 file = "web_addon.py"
 kind = "no-consumer"
 why  = """
-The browser console add-on's step and the Zeros' /official backend: a board's
+The browser console add-on's install and the Zeros' /official backend: a board's
 code that installs the page this build is, imported only by a board's
 wire_links and zero_host. The pack carries the wasm, so a module nothing in it
 imports is the add-on's bytes for nothing."""

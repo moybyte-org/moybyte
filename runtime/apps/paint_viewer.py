@@ -10,10 +10,7 @@ It takes paint_app's FIT at its FOOT: paint_app imports this module after
 binding its constants, so either may load first. MicroPython-safe.
 """
 
-try:
-    import moybuf as _moybuf
-except ImportError:
-    _moybuf = None
+import moy_mem as _mem
 from artwork import read_cover
 from file_widgets import Bitmap
 
@@ -54,16 +51,11 @@ class Viewer:
         return self.fit_q if self.zoom == FIT else self.zoom
 
     def _alloc(self, n):
-        if _moybuf is not None:
-            return _moybuf.alloc(n)
-        return bytearray(n)
+        return _mem.buf(n)
 
     def _free(self, pix):
-        if pix is not None and _moybuf is not None and isinstance(pix, memoryview):
-            try:
-                _moybuf.free(pix)
-            except Exception:  # noqa: BLE001 -- already returned
-                pass
+        if pix is not None:
+            _mem.free(pix)
 
     def fit_bitmap(self):
         if self._fit_bmp is None:

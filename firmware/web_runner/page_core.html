@@ -276,7 +276,13 @@ var AW_SRC="class MoyPCM extends AudioWorkletProcessor{"+
 "registerProcessor('moy-pcm',MoyPCM);";
 function audioInit(){var AC=window.AudioContext||window.webkitAudioContext;
 if(AUDIO_OFF||!AC||actx)return;try{actx=new AC();}catch(e){actx=null;return;}
-AUDIO_RATE=actx.sampleRate;audioOut=actx.createGain();audioOut.connect(actx.destination);}
+audioKind("playback");
+AUDIO_RATE=actx.sampleRate;audioOut=actx.createGain();audioOut.connect(actx.destination);
+actx.onstatechange=audioHeard;}
+// iOS plays a page's Web Audio as "ambient" sound, which its silent switch
+// mutes: the console plays as a media app does ("playback"), and records as
+// "play-and-record" while the microphone is on (Safari's audioSession).
+function audioKind(k){var a=navigator.audioSession;if(a)try{a.type=k;}catch(e){}}
 audioInit();
 // The worker's sink, said once: a worklet's port, or this page.
 function audioSink(w){if(!actx)return;
@@ -300,12 +306,14 @@ if(actx&&actx.state!=="running"&&actx.state!=="closed")actx.resume().catch(funct
 // still scheduled.
 function audioPlayed(){if(actx&&schedNext>actx.currentTime)
 return SS.got-Math.round((schedNext-actx.currentTime)*AUDIO_RATE);return SS.got;}
-// A frame that carried samples while the browser's autoplay policy holds the
-// context: the status chip says so, and heals once a gesture resumes it.
-function audioWanted(){if(!actx)return;
-if(actx.state!=="running"&&!audioBlocked){audioBlocked=true;
-sEl.textContent="tap screen to enable sound";sEl.style.color="#ffa300";}
-else if(actx.state==="running"&&audioBlocked){audioBlocked=false;ok=false;}}
+// A sound that starts (the worker's `sounds`) while the browser's autoplay
+// policy holds the context: the console says to tap, which resumes it
+// (ensureAudio), and takes the notice down once the context runs.
+var AUDIO_ASK="Tap to turn on the sound";
+function audioWanted(){if(!actx||actx.state==="running"||actx.state==="closed")return;
+audioBlocked=true;send({type:"page",say:[AUDIO_ASK,"The browser starts it at a tap or a key","ok"]});}
+function audioHeard(){chimeTry();if(actx.state==="running"&&audioBlocked){audioBlocked=false;
+send({type:"page",say:[AUDIO_ASK,"","ok",0]});}}
 function playPCM(c){var a=c.p,n=a.length;if(!actx||n<=0)return;
 if(schedEnd>0&&c.at!==schedEnd){if(c.at>schedEnd)SS.gap+=c.at-schedEnd;else SS.dup+=schedEnd-c.at;}
 schedEnd=c.at+n;
@@ -528,8 +536,25 @@ PERF.sb+=t1-t0;PERF.su+=t2-t1;PERF.sn++;shown();}
 // when the console says them (page_link.py's keep, as a board keeps them in
 // NVS for its next first light); before any console has, the page's scheme
 // picks Moy Day's splash or Moy Night's (MoyBoot.kept).
+// Each frame is drawn for when it will be seen, as a board's is: the next
+// vsync, an animation frame's interval after its own (START.iv, measured).
+// THE CHIME (chime.js, MoyChime) plays with the animation, as a board's beside
+// its own: its "da" heard at MoyChime.AT of the start's clock, at the console's
+// volume as kept for this start (MoyBoot.kept's vol: 0 is silence, none kept
+// the console's own 7). The context is made as the page loads (THE SINK), and
+// it runs there where the browser lets it: a page opened by a click on the
+// same site (a link, a new tab, a frame the click made) carries that click.
+// It joins where the animation is once the context runs and its output's
+// clock is known (chimeTry, at the start, on every frame of the animation
+// and when the context's state moves), so it is heard with the frames
+// it was made for or not at all, never after the animation; a page whose
+// context first runs at a tap seconds in hears the rest of it, in step. No
+// animation, no chime; ?chime=0 is a framing page that plays the chime itself.
+// What it did is `__moyChime` (state, at: the animation's ms it was started
+// at, level; why: none, silent, over or off).
 var WASM_BYTES=+"@MOY_WASM_BYTES@"||0,
-START={holds:true,stop:false,anim:true,t0:0,pm:0,drawn:-2,pal:null,fb:null,last:null,raf:0},
+START={holds:true,stop:false,anim:true,t0:0,pm:0,drawn:-2,pal:null,fb:null,last:null,raf:0,
+vol:7,chime:false,ts:0,iv:1000/60},CHIME=window.__moyChime={state:"",at:-1,level:0,why:"none"},
 START_SLACK=10000,START_EARLY=250;
 // The glass the console boots on (web_boot.page_boot reads the same query).
 function startGlass(){var q=new URLSearchParams(glassSearch()),z=(q.get("size")||"").split("x"),
@@ -557,11 +582,21 @@ k=MoyBoot.kept(document.documentElement.dataset.scheme!=="light"),g=startGlass()
 W=g[0];H=g[1];alloc();START.pal=k.pal;
 START.anim=k.anim&&!q.get("dev")&&!(q.get("cart")&&!q.get("desktop"));
 START.t0=h&&isFinite(h.t0)?h.t0:PT();if(h&&h.pm)startAt(h.pm);
-startTick();}
+START.vol=k.vol;START.chime=START.anim&&q.get("chime")!=="0"&&!!window.MoyChime;
+if(!START.chime)CHIME.why="off";
+startTick();chimeTry();}
+function chimeTry(tick){if(!START||!START.chime||!actx)return;var t=PT()-START.t0;
+if(t>=MoyBoot.DURATION){START.chime=false;CHIME.why="over";return;}
+if(actx.state!=="running"){if(!tick&&actx.state==="suspended")actx.resume().catch(function(){});return;}
+var s=MoyChime.play(actx,audioOut,START.t0+MoyChime.AT,START.vol);if(s===false)return;
+START.chime=false;CHIME.state=actx.state;CHIME.level=START.vol;
+if(!s){CHIME.why=START.vol>0?"over":"silent";return;}
+CHIME.at=Math.round(t);CHIME.why="";}
 function startShow(){MoyBoot.rgba(START.fb,rgba32);cx.putImageData(img,0,0);
 var sh=window.__moyShown;sh.boot++;sh.last="boot";shown();}
-function startTick(){if(START.stop)return;START.raf=requestAnimationFrame(startTick);
-var B=window.MoyBoot,t=PT()-START.t0;
+function startTick(ts){if(START.stop)return;START.raf=requestAnimationFrame(startTick);
+var B=window.MoyBoot,n=PT(),iv=ts-START.ts;if(ts){if(iv>4&&iv<50)START.iv=iv;START.ts=ts;}
+var t=(ts&&n-ts<START.iv?ts:n)+START.iv-START.t0;chimeTry(1);
 if(!START.fb||START.fb.length!==W*H){START.fb=new Uint16Array(W*H);START.drawn=-2;}
 if(START.anim&&t<B.STILL){B.frame(START.fb,W,H,Math.floor(t),START.pal);startShow();return;}
 if(START.anim&&t<B.DURATION){if(START.drawn!==-1){B.frame(START.fb,W,H,B.STILL,START.pal);
@@ -769,7 +804,7 @@ var any=ds.some(function(d){return d.kind==="audioinput";});
 if(!any||!navigator.permissions||!navigator.permissions.query){micSay(any);return;}
 navigator.permissions.query({name:"microphone"}).then(function(p){micSay(p.state!=="denied");
 p.onchange=micProbe;},function(){micSay(true);});},function(){micSay(false);});}
-function micOn(){if(MIC)return;var me=MIC={n:0,acc:0,cnt:0,ph:0};
+function micOn(){if(MIC)return;var me=MIC={n:0,acc:0,cnt:0,ph:0};audioKind("play-and-record");
 navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:false,
 noiseSuppression:false,autoGainControl:false}}).then(function(st){me.st=st;
 if(MIC!==me){micStop(me);return;}
@@ -785,9 +820,9 @@ if(k){me.n+=k;var b=new Uint8Array(out.buffer,0,2*k),t="";
 for(i=0;i<b.length;i++)t+=String.fromCharCode(b[i]);send({type:"page",pcm:btoa(t)});}
 if(me.n>=MIC_MAX)micOff();};
 if(c.state!=="running")c.resume().catch(function(){});
-},function(){if(MIC===me)MIC=null;micSay(false);});}
+},function(){if(MIC===me){MIC=null;audioKind("playback");}micSay(false);});}
 function micStop(me){if(me.st)me.st.getTracks().forEach(function(t){t.stop();});
-if(me.ctx)me.ctx.close().catch(function(){});}
+if(me.ctx)me.ctx.close().catch(function(){});if(!MIC)audioKind("playback");}
 function micOff(){var me=MIC;MIC=null;if(me)micStop(me);}
 if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener)
 navigator.mediaDevices.addEventListener("devicechange",micProbe);
@@ -828,7 +863,7 @@ window.addEventListener("touchend",askFire,true);
 cv.addEventListener("pointerdown",function(){altTap=false;});
 var MAC=/Mac|iP(hone|ad|od)/.test(navigator.platform||""),MODK={Control:1,Shift:2,Alt:4,Meta:8,OS:8};
 var KC={Enter:13,Backspace:8,Tab:9,Delete:127,ArrowLeft:272,ArrowRight:273,ArrowUp:274,ArrowDown:275,
-PageUp:276,PageDown:277,Home:278,End:279};
+PageUp:276,PageDown:277,Home:278,End:279,ContextMenu:280};
 // AltGr (a layout's third level: @ on a German Q) is Ctrl+Alt to a browser,
 // and what it types is the key, not a chord.
 function kmods(e){if(e.getModifierState&&e.getModifierState("AltGraph"))return e.shiftKey?2:0;
@@ -1029,7 +1064,6 @@ glassFrame(f);
 var fi=f.input||null;
 if(JSON.stringify(fi)!==JSON.stringify(INPUT)){INPUT=fi;applyInputHint();}
 if(fb){if(START.holds)startHold(fb);else{blit(fb);var sh=window.__moyShown;sh.console++;sh.last="console";}}
-if(f.pcm)audioWanted();
 var t=(window.performance&&performance.now)?performance.now():Date.now();if(HUD.last){var inst=1000/Math.max(1,t-HUD.last);
 HUD.fps=HUD.fps?HUD.fps+(inst-HUD.fps)*0.2:inst;}HUD.last=t;if(HUD.on&&t-HUD.drawn>=500){HUD.drawn=t;drawHud();}
 if(!ok){ok=true;sEl.textContent="live";sEl.style.color="#00e436";}}

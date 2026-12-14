@@ -86,6 +86,27 @@ def test_forced_save_code_keeps_unparseable_source_and_still_reports_it(tmp_path
     assert moy_carts.save_code(c, good, force=True) == (moy_carts.SAVE_OK, "")
 
 
+def test_a_gate_short_of_heap_refuses_a_soft_save_and_an_exit_writes(tmp_path, monkeypatch):
+    """A parse gate the heap was too short for says nothing of the source: a
+    soft save raises it, and an exit writes the line anyway, KEPT, as it
+    writes one that does not parse."""
+    import builtins
+    from runtime import moy_carts
+    root = str(tmp_path / "carts")
+    moy_carts.ensure_dirs(root)
+    c = moy_carts.create("Short Heap", root, src="def _draw():\n    cls(3)\n", type="app")
+    line = "def _draw():\n    cls(9)\n"
+
+    def short(*a, **k):
+        raise MemoryError("memory allocation failed")
+    monkeypatch.setattr(builtins, "compile", short)
+    with pytest.raises(MemoryError):
+        moy_carts.save_code(c, line)
+    assert moy_carts.save_code(c, line, force=True)[0] == moy_carts.SAVE_KEPT
+    monkeypatch.undo()
+    assert moy_carts.load(c["path"])["src"] == line
+
+
 def test_save_sprites_is_atomic(tmp_path):
     from runtime import moy_carts
     root = str(tmp_path / "carts")

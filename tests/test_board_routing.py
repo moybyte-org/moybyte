@@ -120,7 +120,7 @@ def test_micropython_native_sd_shares_display_spi_host():
     # re-initializing the bus; the module is its Python face.
     assert "MP_REGISTER_MODULE(MP_QSTR_moy_sd" in face
     assert "sdspi_host_init_device" in mod
-    attach = mod[mod.index("#elif defined(MOY_HW_SPI2_SD_CS)"):mod.index("#elif defined(MOY_HW_SPI3_CS)")]
+    attach = mod[mod.index("#elif defined(MOY_HAS_SPI2_SD_CS)"):mod.index("#elif defined(MOY_HAS_SPI3_CS)")]
     assert "SD_SPI_ATTACH" in attach
     spi_up = mod[mod.index("static int spi_up("):mod.index("err = sdspi_host_init();")]
     assert spi_up.index("#if !defined(SD_SPI_ATTACH)") < spi_up.index("spi_bus_initialize")
@@ -699,6 +699,26 @@ def test_the_gc_split_reserve_call_and_the_board_define_agree():
             "MOYBYTE_GC_SPLIT_RESERVE = %r" % (build, called, defined))
 
 
+def test_the_gc_ledger_and_the_split_reserve_are_one_or_the_other_and_the_cut_rides_the_ledger():
+    """A board's gc heap is held to a reserve by the PSRAM ledger
+    (tools/patch_gc_ledger.py) or by the split-reserve patch, never both:
+    their hunks are one function's. The lent areas' tail cut goes through the
+    ledger (moy_mem_resize), so it is taken only over it. A reserve figure
+    (MOYBYTE_GC_SPLIT_KEEP and its lent MOYBYTE_GC_SPLIT_LENT, which the
+    kernel hands the ledger at boot) is the ledger's, defined in pairs."""
+    for build in _esp32_builds():
+        ledger = _opts_in(build, "moybyte_patch_gc_ledger")
+        split = _opts_in(build, "moybyte_patch_gc_split_reserve")
+        assert not (ledger and split), "%s: takes both gc reserve patches" % build
+        if _opts_in(build, "moybyte_patch_gc_shrink_tail"):
+            assert ledger, "%s: cuts an area's tail without the ledger" % build
+        hdr = (board_config.sdkconfig_path(build.parent).parent
+               / "mpconfigboard.h").read_text(encoding="utf-8")
+        keep, lent = "MOYBYTE_GC_SPLIT_KEEP" in hdr, "MOYBYTE_GC_SPLIT_LENT" in hdr
+        assert keep == lent, "%s: defines one reserve figure of the two" % build
+        assert not keep or ledger, "%s: a reserve figure no ledger reads" % build
+
+
 def test_the_improv_call_and_the_board_define_agree():
     """Improv's frames leave the console only where the patch routes them AND
     the board defines MOY_IMPROV (native/moy_kernel/moy_improv.h): a call
@@ -725,6 +745,19 @@ def test_the_gc_grow_step_call_and_the_board_define_agree():
         assert called == defined, (
             "%s: calls the grow-step patch = %r but defines "
             "MOYBYTE_GC_GROW_MAX = %r" % (build, called, defined))
+
+
+def test_the_gc_tail_shrink_call_and_the_board_define_agree():
+    """The tail-shrink patch cuts nothing without MOYBYTE_GC_SHRINK_MIN, and
+    a define without the call names a cut that never happens: the call and
+    the define travel together, both ways."""
+    for build in _esp32_builds():
+        called = _opts_in(build, "moybyte_patch_gc_shrink_tail")
+        hdr = board_config.sdkconfig_path(build.parent).parent / "mpconfigboard.h"
+        defined = "MOYBYTE_GC_SHRINK_MIN" in hdr.read_text(encoding="utf-8")
+        assert called == defined, (
+            "%s: calls the tail-shrink patch = %r but defines "
+            "MOYBYTE_GC_SHRINK_MIN = %r" % (build, called, defined))
 
 
 # The gc mark stack (#96). A board with PSRAM takes
@@ -950,7 +983,8 @@ def test_web_runner_audio_pulls_the_kernels_mix():
 
 def test_the_feeder_task_is_pinned_lazy_and_chunked():
     """The I2S feed is a native C task PINNED TO THE BOARD'S MOY_AUDIO_CORE
-    (core 1 unless named; the P4s name 0, off the VM's core) that owns the IDF
+    (core 1 unless named; the P4s, the T-Deck and the CoreS3 name 0, off the
+    VM's core) that owns the IDF
     i2s_std channel and feeds it continuously, decoupled from the frame: the VM
     cannot run Python there, only a pure-C task can. It is created at the
     first focus of a session (moy_aud_focus -> moy_aud_out_start), never at
@@ -970,7 +1004,9 @@ def test_the_feeder_task_is_pinned_lazy_and_chunked():
     assert "#define MOY_AUDIO_PRIO (ESP_TASK_TIMER_PRIO - 1)" in tasks
     for board in ("esp32_p4_wifi6_touch_lcd_7b/boards/MOYBYTE_P4",
                   "guition_jc8012p4a1c/boards/MOYBYTE_GUITION_P4",
-                  "elecrow_crowpanel_p4_10_1/boards/MOYBYTE_ELECROW_P4"):
+                  "elecrow_crowpanel_p4_10_1/boards/MOYBYTE_ELECROW_P4",
+                  "lilygo_t_deck_plus_mainline/boards/MOYBYTE_TDECK",
+                  "m5stack_cores3_se/boards/MOYBYTE_CORES3"):
         h = (Path("firmware") / board / "mpconfigboard.h").read_text(encoding="utf-8")
         assert re.search(r"#define MOY_AUDIO_CORE\s+\(0\)", h), board
     for fn in ("i2s_new_channel(", "i2s_channel_init_std_mode(",
@@ -1082,9 +1118,12 @@ def test_moycore_hardware_learned_constraints_pinned():
         "the boot-time floor drop must reach moycore by name"
     # 2) every vendored Lua source carries the in-source -O2 pragma (usermods
     #    compile at -Os, which halved the VM -- the #77 moy_gfx lesson; cmake
-    #    source-file properties never reach the linked objects).
+    #    source-file properties never reach the linked objects). lrom.c is
+    #    Moybyte's own and runs at an install and a state's making, with no
+    #    dispatch loop: it keeps the port's -Os (MODIFICATIONS.md, item 7).
     missing = [q.name for q in sorted(lua_dir.glob("*.c"))
-               if "#pragma GCC optimize" not in q.read_text(encoding="utf-8")]
+               if q.name != "lrom.c"
+               and "#pragma GCC optimize" not in q.read_text(encoding="utf-8")]
     assert missing == [], "vendored lua sources missing the -O2 pragma: %s" % missing
     # 3) MP exceptions never longjmp through Lua frames: the trampoline's call
     #    into Python is nlr-protected.

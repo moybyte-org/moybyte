@@ -3,8 +3,8 @@
 Every console board maps a controller's raw point onto its glass through the
 same four steps -- swap the axes, scale the controller's space onto the
 panel's, flip, clamp both ends -- in one body, the kernel's
-(native/moy_input/moy_touch.c). Each board's knobs are its mpconfigboard.h's
-MOY_INPUT_TOUCH_*, read here from the header the image is built from, and the
+(native/moy_input/moy_touch.c). Each board's knobs are its board profile's
+(board.toml [profile.touch]), read here from the table the image is built from, and the
 point goes through the board's real controller protocol (moy_touchdev.c) on a
 fake bus: a report on the wire, one pass, the frame's poll. Corners, the
 centre, and a press past each axis, per board.
@@ -14,7 +14,6 @@ flips on an off-glass raw coordinate left it as a point off the opposite edge;
 the shared body clamps both ends, and the P4's section pins that.
 """
 
-import re
 from pathlib import Path
 
 import pytest
@@ -32,18 +31,13 @@ BOARDS = {
 
 
 def knobs(board):
-    """A board's MOY_INPUT_TOUCH_* defines, as ints."""
-    d, b, _w, _h = BOARDS[board]
-    src = (ROOT / "firmware" / d / "boards" / b / "mpconfigboard.h").read_text()
-    out = {}
-    for name, val in re.findall(r"#define MOY_INPUT_TOUCH_(\w+)\s+\(?(0x[0-9A-Fa-f]+|-?\d+)\)?",
-                                src):
-        out[name] = int(val, 0)
-    m = re.search(r"#define MOY_INPUT_TOUCH_EDGES\s+((?:.*\\\n)*.*)", src)
-    if m:
-        out["EDGES"] = tuple(
-            tuple(zip((int(v) for v in at.split(",")), (int(v) for v in gain.split(","))))
-            for at, gain in re.findall(r"\{\{([\d,\s]*)\},\s*\{([\d,\s]*)\}\}", m.group(1)))
+    """A board's touch knobs: its board.toml [profile.touch] as the image's C
+    reads it (board_config.profile), under the old define names."""
+    from tools import board_config
+    t = board_config.profile(str(ROOT / "firmware" / BOARDS[board][0]))["touch"]
+    out = {k.upper().replace("PALM_", ""): v for k, v in t.items() if k != "edges"}
+    if "edges" in t:
+        out["EDGES"] = tuple(tuple(zip(at, gain)) for at, gain in t["edges"])
     return out
 
 

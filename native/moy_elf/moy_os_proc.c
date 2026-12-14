@@ -3,9 +3,10 @@
 
 // -- processes --------------------------------------------------------------------------
 
-// The S3s: core 1 only (tiers.md), at the VM's own priority there, so a
-// module that never calls a row still shares the core with the task that
-// stops it. The P4s: core 0 above the idle work, as a Lua service runs.
+// The S3s: core 1 (tiers.md), at the VM's own priority there, so a module
+// that never calls a row still shares the core with the task that stops it;
+// a game's thread runs on core 0 (moy_os_game). The P4s: core 0 above the
+// idle work, as a Lua service runs.
 void moy_os_default_caps(moy_os_caps_t *caps) {
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
     caps->core = 1;
@@ -51,7 +52,8 @@ static volatile uint8_t g_never;
 // with a stack of its own: 0 when it faults.
 static uint32_t u_bind(moy_os_proc_t *p) {
     uint32_t len = 1024;
-    uint8_t *stack = heap_caps_aligned_alloc(MOY_U_ALIGN, len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    uint8_t *stack = moy_mem_take(moy_mem_kind_row(MOY_MEM_PROCS), len, MOY_U_ALIGN,
+                                  MOY_KMEM_PSRAM);
     if (stack == NULL) {
         return 0;
     }
@@ -114,6 +116,9 @@ static moy_os_proc_t *proc_new(const moy_os_module_t *m, const moy_os_caps_t *ca
         p->u->lo = m->ulo;
         p->u->rx = m->urx;
         p->u->hi = m->uhi;
+        p->u->tlo = m->utlo;
+        p->u->thi = m->uthi;
+        p->u->s11 = m->us11;
         p->u->vbase = m->uvbase;
         p->hooks = u_bind(p);
     } else
@@ -235,7 +240,7 @@ static bool proc_end(moy_os_proc_t *p) {
 #ifdef MOY_OS_UMODE
         moy_os_u_scrub_free(m->mem);
 #elif defined(MOY_ON_BOARD)
-        heap_caps_free(m->mem);
+        (void)moy_mem_give(m->mem);
 #endif
         moy_os_free(m);
     }
@@ -542,6 +547,14 @@ moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, 
         int vm = (int)uxTaskPriorityGet(NULL);
         c.lane_core = -1;
         c.lane_prio = vm;
+    }
+#endif
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+    // An S3 game's thread on core 0, beside the flush feed: on the VM's core
+    // its frames and the console's share one CPU, where the wasm tier's run
+    // on the VM's task in turn. The VM stops it from core 1 as from its own.
+    if (caps == NULL) {
+        c.core = 0;
     }
 #endif
     uint8_t *copy = NULL;

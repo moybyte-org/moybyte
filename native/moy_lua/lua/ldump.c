@@ -34,6 +34,7 @@ typedef struct {
   void *data;
   int strip;
   int status;
+  size_t offset;  /* Moybyte: bytes written, for the alignment */
 } DumpState;
 
 
@@ -51,6 +52,7 @@ static void dumpBlock (DumpState *D, const void *b, size_t size) {
     lua_unlock(D->L);
     D->status = (*D->writer)(D->L, b, size, D->data);
     lua_lock(D->L);
+    D->offset += size;
   }
 }
 
@@ -111,6 +113,13 @@ static void dumpString (DumpState *D, const TString *s) {
 
 static void dumpCode (DumpState *D, const Proto *f) {
   dumpInt(D, f->sizecode);
+  if (D->strip & LUA_DUMP_FIXED) {  /* Moybyte: pad the vector to its alignment */
+    int pad = (int)((sizeof(Instruction) - (D->offset + 1) % sizeof(Instruction))
+                    % sizeof(Instruction));
+    dumpByte(D, pad);
+    while (pad-- > 0)
+      dumpByte(D, 0);
+  }
   dumpVector(D, f->code, f->sizecode);
 }
 
@@ -209,7 +218,7 @@ static void dumpFunction (DumpState *D, const Proto *f, TString *psource) {
 static void dumpHeader (DumpState *D) {
   dumpLiteral(D, LUA_SIGNATURE);
   dumpByte(D, LUAC_VERSION);
-  dumpByte(D, LUAC_FORMAT);
+  dumpByte(D, (D->strip & LUA_DUMP_FIXED) ? MOY_LUAC_FIXED : LUAC_FORMAT);
   dumpLiteral(D, LUAC_DATA);
   dumpByte(D, sizeof(Instruction));
   dumpByte(D, sizeof(lua_Integer));
@@ -230,6 +239,7 @@ int luaU_dump(lua_State *L, const Proto *f, lua_Writer w, void *data,
   D.data = data;
   D.strip = strip;
   D.status = 0;
+  D.offset = 0;
   dumpHeader(&D);
   dumpByte(&D, f->sizeupvalues);
   dumpFunction(&D, f, NULL);

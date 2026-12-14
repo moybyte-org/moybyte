@@ -20,6 +20,7 @@ from array import array as _array
 
 from cart_api import CART_BUTTONS as _NET_BUTTONS
 from moy_input import pointer_state as _pointer_state
+from system_api import look_app as _look_app
 import layout_base as _layout_base
 import ui_draw as _ui_draw
 from ui_draw import (ui_owes as _ui_owes, ui_moving as _ui_moving, UI_IN_LEN as _UI_IN_LEN, _P_MIDDLE, _PB_MIDDLE,
@@ -88,10 +89,13 @@ class AppFace:
 
     def bind(self, ns, cart):
         """Give a Python app or script its frame (`Player.ui`), which its UI
-        tree page draws in, and draw it on change unless it animates."""
+        tree page draws in, and draw it on change unless it animates. A Lua
+        or compiled app's frame is its run's own (the snapshot the run's
+        begin reads, `ui_room`/`ui_face`), so it gets no Python one."""
         pl = self.pl
-        self._uh = _ui_draw.AppHost()
-        pl.ui = [self._uh.ctx, _array("i", [0] * _UI_IN_LEN), pl.run.canvas]
+        if cart.get("runtime", "python") == "python":
+            self._uh = _ui_draw.AppHost(_look_app(cart))
+            pl.ui = [self._uh.ctx, _array("i", [0] * _UI_IN_LEN), pl.run.canvas]
         # Bound once: a getattr that finds a method allocates its
         # bound method every frame.
         self._masks = getattr(pl.ws.input, "button_masks", None)
@@ -518,28 +522,6 @@ class AppFace:
         pl.ws.request_frame()
         return True
 
-    def cancel(self):
-        """The host's cancel -- the T-Deck's Mic -- into the running app:
-        True where the field its page focuses has an edit in progress, which
-        the next frame gives back (its `ui.field` answers the text the edit
-        began from) as focus steps up off it; False where none is, and Mic
-        keeps its own meaning. Esc, B and the bar's chevron reach the same
-        cancel through `back`."""
-        pl = self.pl
-        if not pl._tool or pl.cart_error is not None:
-            return False
-        lua = pl.lua
-        if lua is not None:
-            took = not getattr(lua, "own_screen", False) and _ui_draw.run_cancel(True)
-        else:
-            ui = pl.ui
-            took = ui is not None and _ui_draw.app_cancel(ui[0], True)
-        if not took:
-            return False
-        self._owe = max(self._owe, 1)
-        pl.ws.request_frame()
-        return True
-
     def _app_back(self, take):
         pl = self.pl
         if not pl._tool or pl.cart_error is not None:
@@ -587,8 +569,8 @@ class AppFace:
         return bool(getattr(inp, "pointer_buttons", 0) & _PB_MIDDLE)
 
     def _keys_active(self, inp):
-        if getattr(inp, "last_key", 0):
-            return True
+        if getattr(inp, "last_key", 0) or inp.any_pressed():
+            return True             # a press of any button: a pad's X, Y and shoulders are the verbs' too
         bm = self._masks
         if bm is not None:
             m = bm(_NET_BUTTONS, None, _UI_MASKS)

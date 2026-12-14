@@ -1108,21 +1108,29 @@ void moy_aud_reserve(void) {
     }
 }
 
-// THE SHARES' RINGS row (native/moy_play/moy_play.h's MOY_SHARE_RINGS;
-// tests/test_audio_ring.py holds the two equal). The ledger is weak: a build
-// without native/moy_play (the host's library, the browser) counts nothing.
-#define AUD_SHARE_RINGS 2
-#if __has_include("moy_play.h")
-#include "moy_play.h"
+// A ring deeper than the reserved one is a take from the PSRAM ledger's
+// RINGS row (native/moy_kernel/moy_mem.h, held to THE SHARES' RINGS cap,
+// native/moy_play/moy_play.h; tests/test_audio_ring.py holds the two kinds
+// equal). Weak: a build without the ledger (the audio's own host library)
+// allocates the plain way and counts nothing.
+#define AUD_RINGS_KIND 2
+#if __has_include("moy_mem.h")
+#include "moy_mem.h"
 #else
-int moy_share_take(uint8_t row, uint32_t n);
-void moy_share_give(uint8_t row, uint32_t n);
+uint32_t moy_mem_kind_row(uint8_t kind);
+void *moy_mem_take(uint32_t row, size_t n, size_t align, unsigned kmem_flags);
+int moy_mem_give(void *p);
 #endif
-#pragma weak moy_share_take
-#pragma weak moy_share_give
+#pragma weak moy_mem_kind_row
+#pragma weak moy_mem_take
+#pragma weak moy_mem_give
 
-// A ring deeper than the reserved one: PSRAM alone on a board.
+// PSRAM alone on a board.
 static int16_t *deep_alloc(size_t bytes) {
+    if (moy_mem_take != NULL) {
+        return moy_mem_take(moy_mem_kind_row(AUD_RINGS_KIND), bytes, 0u,
+                            MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    }
     return moy_kalloc(bytes, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
 }
 
@@ -1132,13 +1140,10 @@ static void deep_free(void) {
     if (A.pcm.ring == NULL || A.pcm.ring == A.pcm_ring) {
         return;
     }
-#if MOY_ON_BOARD
-    heap_caps_free(A.pcm.ring);
-#else
-    free(A.pcm.ring);
-#endif
-    if (moy_share_give != NULL) {
-        moy_share_give(AUD_SHARE_RINGS, A.pcm.cap * (uint32_t)sizeof(int16_t));
+    if (moy_mem_give != NULL) {
+        (void)moy_mem_give(A.pcm.ring);
+    } else {
+        moy_kfree(A.pcm.ring);
     }
     A.pcm.ring = A.pcm_ring;
 }
@@ -1159,15 +1164,8 @@ int moy_audio_snd_open(uint32_t depth) {
     moy_audio_snd_close();
     int16_t *ring = A.pcm_ring;
     if (depth > MOY_AUDIO_SND_DEPTH) {
-        uint32_t bytes = depth * (uint32_t)sizeof(int16_t);
-        if (moy_share_take != NULL && moy_share_take(AUD_SHARE_RINGS, bytes) != 0) {
-            return -1;
-        }
-        ring = deep_alloc(bytes);
+        ring = deep_alloc(depth * (uint32_t)sizeof(int16_t));
         if (ring == NULL) {
-            if (moy_share_give != NULL) {
-                moy_share_give(AUD_SHARE_RINGS, bytes);
-            }
             return -1;
         }
     }

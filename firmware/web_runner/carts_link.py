@@ -284,6 +284,11 @@ class WebCartKeep:
     def erased(self, cart, key):
         self.link.queue({"op": "wdel", "cart": cart, "key": key})
 
+    def kept(self, cart, key):
+        """A file the console wrote in an app's folder (its prefs,
+        moy_docs.PREFS_NAME), made durable as a cart's written files are."""
+        self.link.queue({"op": "wput", "cart": cart, "key": key})
+
 
 class _Pick:
     """A question to the player: their own copy of one file. `poll()` is
@@ -351,6 +356,12 @@ class BoardCarts:
         self.root = root
         self.locked = False             # the board has a password: its last check said
         self.room = None                # (bytes, block) free in its store: its last check said
+        self._net = WebCartNet(link)
+
+    def net(self):
+        """This page's own fetch: what it reads the indexes the board names
+        and the covers of carts the board does not hold through."""
+        return self._net
 
     def free(self):
         """The board's store's free space as its last check said, (bytes,
@@ -444,7 +455,7 @@ class BoardCheck:
         self._fetch = None
         self._found = []
         self._unreached = 0
-        self._net = WebCartNet(board.link)
+        self._net = board.net()
         self._ask = BoardAsk(board, "check", None)
 
     def rate(self):

@@ -9,6 +9,7 @@
 #   CoverCache.invalidate      drop what a store rescan could change
 #   CoverCache.diet_release    drop the cover pipeline before a cart runs
 #   CoverCache.prefetch_tick   warm one cart's cover file
+#   CoverCache.held            the registry bytes the cache holds
 """The shelf's COVER + ICON pipeline (#209 landing C) -- `Workstation.covers`.
 
 A cart's cover is its `cover.png` (SPEC.md 3.6), read by runtime/carts/cover_png.py
@@ -50,7 +51,7 @@ re-scan (`invalidate`).
 
 ## The #186 free order is ONE body
 
-Cover payloads live OUTSIDE the MP gc heap on device (`moybuf`), so every drop
+Cover payloads live OUTSIDE the gc heap (`moy_mem.buf`), so every drop
 path has to FREE them -- and an in-flight `_CoverJob` aliases both a source file
 and the shared decode scratch. The order is the whole invariant: **jobs are
 dropped FIRST, then the payloads are freed**. Reversed, `_free_src`'s
@@ -75,10 +76,9 @@ from editors_sheet import SpriteSheet
 from ticks import _ticks_ms, _ticks_diff
 import cover_png
 
-# #186 moy_buf: cover payloads (source files, decoded pictures, the decode
-# scratch) live OUTSIDE the MP gc heap on device, so a warm shelf stops taxing
-# every GC collect. On the host this is a transparent no-op layer.
-import moybuf as _moybuf
+# Cover payloads (source files, decoded pictures, the decode scratch) are
+# BUFS blocks off the gc heap, so a warm shelf taxes no collect.
+import moy_mem as _mem
 
 # The three decodes of a cover, named by the reduction each one is (the
 # `div` cover_png takes): see the module docstring for who asks for which.
@@ -87,11 +87,12 @@ HALF = 2
 ICON = 8
 SIDE = cover_png.SIDE
 
-# Decoded pictures, LRU-bounded by count and by bytes. A BASE is 32KB, so the
-# byte cap holds 48 of them -- every cover on a full shelf, with the picker's
-# beside them.
+# Decoded pictures, LRU-bounded by count and by bytes, the tinted neighbours
+# counted as the decodes are. A BASE is 32KB, so the byte cap holds 32 of
+# them: a T-Deck's Games tab of 21 carts, each cover and its dimmed
+# neighbour's, holds 832 KB, and sweeping it decodes nothing twice.
 _COVER_CACHE_MAX_ENTRIES = 64
-_COVER_CACHE_MAX_BYTES = 48 * SIDE * SIDE * 2
+_COVER_CACHE_MAX_BYTES = 32 * SIDE * SIDE * 2
 # Cover FILES, kept so a second decode of the same cover (another size, or a
 # rebuild after the diet) reads no storage. A cover is at most 64KB and most are
 # a few KB, so this holds every cover a shelf has.
@@ -124,6 +125,7 @@ class _CoverImage:
         self.w = w
         self.h = h
         self.pix = pix
+        self.nbytes = len(pix)
         self.transparent = -1
         _SERIAL[0] = self.serial = (_SERIAL[0] + 1) & 0x3fffffff
 
@@ -138,7 +140,7 @@ class _CoverJob:
     `src` is the cover file and `pix` the decode scratch it runs in; both are
     ALIASED here until the job is done, which is what the #186 order guards."""
 
-    def __init__(self, src, div, swapped, work):
+    def __init__(self, src, div, swapped, work, take):
         self.done = False
         self.img = None
         self.src = src
@@ -151,10 +153,29 @@ class _CoverJob:
             fmt = cover_png.RGB565_SW if swapped else cover_png.RGB565
             pal = None
         self.side = SIDE // div
-        self.job = cover_png.Job(src, div, fmt, pal, work)
-        self.out = bytearray(cover_png.out_size(div, fmt)) if self.job.ok else None
-        if not self.job.ok:
+        # The picture is a ledger cache (moy_mem.COVER), held while it
+        # decodes, asked before the decode starts: where the ledger has no
+        # headroom for it there is no cover this time, and the size is not
+        # asked for again until a layer is released (`take`,
+        # DeviceCanvas.cache_bytes).
+        out = take(cover_png.out_size(div, fmt))
+        self.refused = not out.live
+        self.out = None
+        if out.live:
+            self.job = cover_png.Job(src, div, fmt, pal, work)
+            if self.job.ok:
+                self.out = out.hold()
+            else:
+                _mem.free(out)
+        if self.out is None:
             self.done = True
+
+    def drop(self):
+        """The picture a job dropped before it finished was decoding into
+        goes back."""
+        if self.out is not None:
+            _mem.free(self.out)
+            self.out = None
 
     def step(self, t0):
         """Advance until ~_COVER_SLICE_MS after t0. Sets self.done (and
@@ -166,16 +187,15 @@ class _CoverJob:
                 if r < 0:
                     self.done = True
                 elif r > 0:
-                    # #186: the picture moves off the gc heap (take() copies
-                    # into moy_buf storage on device; on the host it adopts
-                    # `out` unchanged, zero copies).
-                    self.img = _CoverImage(self.side, self.side,
-                                           _moybuf.take(self.out))
+                    # The picture was decoded in place, in its own buffer.
+                    self.out.unhold()
+                    self.img = _CoverImage(self.side, self.side, self.out)
                     self.out = None
                     self.done = True
                 elif _ticks_diff(_ticks_ms(), t0) >= _COVER_SLICE_MS:
                     return
         except Exception:  # noqa: BLE001 -- corrupt cover -> no cover
+            self.drop()
             self.img = None
             self.done = True
 
@@ -250,6 +270,7 @@ class CoverCache:
                                  # surface opens, not after (p4_clicks measured the
                                  # cold pipeline as two ~1s clicks). Latched False once
                                  # every cart is known; re-armed by a store re-scan.
+        self._epoch = _mem.epoch()   # the ledger's drops as the LRU last saw them
         self._pf_i = 0           # phase-1 cursor: carts warmed this arm (#200)
         self._pb_i = 0           # phase-2 cursor: prebuild specs settled this arm
 
@@ -258,9 +279,16 @@ class CoverCache:
     def begin_frame(self):
         """Reset the per-frame cover-build budget -- which is a TIME slice, not
         a count (see cover_for). Called at the TOP of every `frame()`, painted
-        or not, and it is one of exactly two calls the loop makes here."""
+        or not, and it is one of exactly two calls the loop makes here. A
+        moved drop epoch (moy_mem.epoch) sends the covers the ledger dropped
+        out of the LRU, so no card keeps one (`gen`)."""
         self._built = False
         self._ms = 0
+        e = _mem.epoch()
+        if e != self._epoch:
+            self._epoch = e
+            for key in list(self._cache):
+                self._held_live(key)
 
     def take_deferred(self):
         """True (once) when a build was pushed past this frame's budget.
@@ -312,7 +340,7 @@ class CoverCache:
             return None
         key = (path, div)
         cache = self._cache
-        if key in cache:
+        if key in cache and self._held_live(key):
             order = self._order
             try:
                 order.remove(key)
@@ -339,7 +367,7 @@ class CoverCache:
             print("Moybyte cover build failed:", path, exc)
             self._none[path] = True
             self._spend(t0)
-            self._jobs.pop(key, None)
+            self._drop_job(key)
             return self._finish(key, None)
 
     def ready_for(self, cart, div=BASE):
@@ -370,7 +398,7 @@ class CoverCache:
             return None
         key = (path, c, alpha)
         cache = self._cache
-        if key in cache:
+        if key in cache and self._held_live(key):
             order = self._order
             try:
                 order.remove(key)
@@ -383,10 +411,13 @@ class CoverCache:
         if base is None or cv is None:
             return None
         w, h = base.w, base.h
-        out = bytearray(2 * w * h)
+        out = self._take(2 * w * h)
+        if not out.live:
+            return None                  # no headroom: the card draws the BASE
         if not cv.tint565(out, base.pix, w, 0, 0, w, h, c, alpha):
+            _mem.free(out)
             return self._finish(key, None)
-        return self._finish(key, _CoverImage(w, h, _moybuf.take(out)))
+        return self._finish(key, _CoverImage(w, h, out))
 
     def _build(self, path, key, div, t0):
         """One step of a cover build, from `cover_for`'s budget gate. Split out
@@ -428,9 +459,11 @@ class CoverCache:
                     return self._finish(key, None)
             native = cover_png.native() is not None
             if native and self._buf is None:
-                self._buf = _moybuf.alloc(cover_png.WORK)
-            self.ws.perf.note_cost("cover.build")     # one decode of one size
-            job = _CoverJob(src, div, self._swapped(), self._buf if native else None)
+                self._buf = _mem.buf(cover_png.WORK)
+            job = _CoverJob(src, div, self._swapped(), self._buf if native else None,
+                            self._take)
+            if not job.refused:
+                self.ws.perf.note_cost("cover.build")     # one decode of one size
             if not job.done:
                 jobs[key] = job
         if not job.done:
@@ -440,10 +473,18 @@ class CoverCache:
             self._deferred = True    # keep frames coming until it lands
             return None
         jobs.pop(key, None)
+        if job.refused:
+            return None                  # no headroom: the card draws without it
         if job.img is None:
             # A file that read but does not decode is no cover, at ANY size.
             self._none[path] = True
         return self._finish(key, job.img)
+
+    def _take(self, n):
+        """A COVER cache of `n` bytes, asked through the system canvas, which
+        asks no more for a size the ledger refused until a layer is released
+        (DeviceCanvas.cache_bytes)."""
+        return self.ws.sys_canvas.cache_bytes(n, _mem.COVER)
 
     def _swapped(self):
         """The system canvas's 565 byte order, which BASE and HALF are
@@ -572,13 +613,13 @@ class CoverCache:
         if paths is not None:
             jobs = self._jobs
             for k in [k for k in jobs if k[0] in paths]:
-                del jobs[k]                   # <- FIRST. See above.
+                self._drop_job(k)             # <- FIRST. See above.
             cache = self._cache
             for k in [k for k in self._order if k[0] in paths]:
                 self._order.remove(k)
                 img = cache.pop(k, None)
                 if img is not None:
-                    self._bytes -= len(img.pix)
+                    self._bytes -= img.nbytes
                     self._free_img(img)
             src = self._src
             for p in [p for p in self._src_order if p in paths]:
@@ -588,6 +629,8 @@ class CoverCache:
                     self._src_bytes -= len(gone)
                     self._free_src(gone)
             return
+        for job in self._jobs.values():
+            job.drop()
         self._jobs = {}                       # <- FIRST. See above.
         order = self._order
         cache = self._cache
@@ -595,7 +638,7 @@ class CoverCache:
             k = order.pop(0)
             img = cache.pop(k, None)
             if img is not None:
-                self._bytes -= len(img.pix)
+                self._bytes -= img.nbytes
                 self._free_img(img)           # #186: pix + bakes off-heap
         if not order:
             self._bytes = 0
@@ -610,7 +653,7 @@ class CoverCache:
         if not sorder:
             self._src_bytes = 0
         if scratch and self._buf is not None:
-            _moybuf.free(self._buf)           # the decode scratch
+            _mem.free(self._buf)              # the decode scratch
             self._buf = None                  # realloc'd on demand
 
     def diet_release(self):
@@ -797,9 +840,11 @@ class CoverCache:
         if not data:
             self._none[path] = True
             return None
-        # #186: the file moves off the gc heap; every reader (the native decode,
+        # The file moves off the gc heap; every reader (the native decode,
         # len, slicing) reads a memoryview identically; eviction frees it.
-        data = _moybuf.take(data)
+        kept = _mem.buf(len(data))
+        kept[:] = data
+        data = kept
         self._src_put(path, data)
         return data
 
@@ -843,6 +888,11 @@ class CoverCache:
 
     # -- build bookkeeping ---------------------------------------------------
 
+    def _drop_job(self, key):
+        job = self._jobs.pop(key, None)
+        if job is not None:
+            job.drop()
+
     def _spend(self, t0):
         """Charge this frame's cover budget (see cover_for)."""
         self._ms += _ticks_diff(_ticks_ms(), t0)
@@ -856,41 +906,78 @@ class CoverCache:
         order.append(key)
         self.gen += 1
         if img is not None:
-            self._bytes += len(img.pix)
+            self._bytes += img.nbytes
         while (len(order) > _COVER_CACHE_MAX_ENTRIES
                or self._bytes > _COVER_CACHE_MAX_BYTES):
             old_key = order.pop(0)
             old_img = cache.pop(old_key, None)
             if old_img is not None:
-                self._bytes -= len(old_img.pix)
+                self._bytes -= old_img.nbytes
                 self._free_img(old_img)   # #186: pix + bakes off-heap
         return img
+
+    def _held_live(self, key):
+        """Whether the LRU's entry `key` still holds its picture: a cover the
+        ledger dropped (moy_mem.COVER) leaves the LRU here, and its cart's
+        next ask decodes it again."""
+        img = self._cache[key]
+        if img is None or img.pix.live:
+            return True
+        self._cache.pop(key)
+        try:
+            self._order.remove(key)
+        except ValueError:
+            pass
+        self._bytes -= img.nbytes
+        self._free_img(img)
+        self.gen += 1
+        return False
 
     # -- #186 frees ----------------------------------------------------------
 
     def _free_src(self, data):
         """#186: return an evicted cover file to off-heap storage -- unless an
         in-flight _CoverJob still decodes from it (the LRU knows nothing about
-        jobs; leaking one file beats a use-after-free). No-op for gc-heap
-        payloads (host / fallback)."""
+        jobs; leaking one file beats a use-after-free)."""
         for job in self._jobs.values():
             if job.src is data:
                 return
-        _moybuf.free(data)
+        _mem.free(data)
+
+    def held(self):
+        """The bytes this cache holds in BUFS blocks (`moy_mem.buf`): its
+        pictures' pixels and the bakes kept on them, its cover files and the
+        decode scratch. A regenerable cache, bounded by its LRUs: the memory
+        cycle (tools/perf_pass.py) reads the registry less it."""
+        seen = []
+        n = self._src_bytes
+        if self._buf is not None:
+            n += len(self._buf)
+        for img in self._cache.values():
+            for name in ("pix", "_rgb_i"):
+                b = getattr(img, name, None)
+                if b is None:
+                    continue
+                for s in seen:
+                    if b is s:
+                        break
+                else:
+                    seen.append(b)
+                    n += len(b)
+        return n
 
     def _free_img(self, img):
         """#186: release an evicted picture's off-heap payloads -- its pixels
-        plus any RGB565 bake the device canvas stamped on an ICON drawn as a
-        sprite (_rgb / the variant dict). Alias-safe: the hot _rgb slot SHARES
-        a variant entry's buffer, so each distinct buffer frees once. Fields
-        are nulled afterwards, so if anything ever drew an evicted cover it
-        would raise loudly instead of blitting freed memory."""
+        plus the RGB565 bake a canvas's `picture` keeps on it (_rgb_i). The
+        bake can be the pixels' own buffer, so each distinct buffer frees
+        once. Fields are nulled afterwards, so if anything ever drew an
+        evicted cover it would raise loudly instead of blitting freed memory."""
         if img is None:
             return
         freed = []
-        for name in ("pix", "_rgb_i", "_rgb"):
+        for name in ("pix", "_rgb_i"):
             b = getattr(img, name, None)
-            if isinstance(b, memoryview):
+            if isinstance(b, _mem.Buf):
                 dup = False
                 for s in freed:
                     if b is s:
@@ -898,19 +985,5 @@ class CoverCache:
                         break
                 if not dup:
                     freed.append(b)
-                    _moybuf.free(b)
+                    _mem.free(b)
             setattr(img, name, None)
-        var = getattr(img, "_rgb_variants", None)
-        if var:
-            for v in var.values():
-                b = v[0]
-                if isinstance(b, memoryview):
-                    dup = False
-                    for s in freed:
-                        if b is s:
-                            dup = True
-                            break
-                    if not dup:
-                        freed.append(b)
-                        _moybuf.free(b)
-            var.clear()

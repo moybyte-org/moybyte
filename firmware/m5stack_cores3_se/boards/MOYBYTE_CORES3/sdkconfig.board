@@ -8,10 +8,13 @@
 # 16MB flash. The generic S3 board assumes 4MB.
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 
-# DIO, the T-Deck's mode: the mode in the image header is what the ROM
-# bootloader uses, and DIO reads every flash QIO does.
-CONFIG_ESPTOOLPY_FLASHMODE_QIO=
-CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+# QIO, the T-Deck's mode and its reason (that fragment's flash block, #81):
+# every instruction-cache miss refills over four data lines. The image header
+# still says dio, which the ROM loader reads; the second-stage bootloader
+# switches the chip to QIO, so a board that takes this image by OTA keeps its
+# old bootloader and runs the cache in DIO until a cable flash.
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=
 
 # The dual-OTA partition table (#53): two 7 MiB app slots, the coredump
 # partition and the vfs; the CSV carries the arithmetic and what a change to

@@ -1,6 +1,6 @@
 """Deleting a cart asks first, on every route (owner, 2026-10-20): a delete
-is permanent -- the Trash holds a kid's files, never a cart -- so Make's X
-and DEL, the desk PROJECTS window's Delete, a card menu's Delete and the
+is permanent -- the Trash holds a kid's files, never a cart -- so Make's Del
+key and DEL verb, the desk PROJECTS window's Delete, a card menu's Delete and the
 system menu's "Delete cart" all open one dialog (`DeleteConfirm`, the
 public UI API's `ui.dialog`): "Delete <title>?", "This can't be undone.",
 Cancel and Delete, Cancel where focus opens. Cancel keeps the cart; Delete
@@ -92,11 +92,11 @@ def _verb_tap(ws, verb):
     return hint_tap(layer, x + w // 2, y + h // 2)
 
 
-def test_make_x_asks_and_cancel_keeps_the_cart(tmp_path):
+def test_make_del_key_asks_and_cancel_keeps_the_cart(tmp_path):
     ws = build_ws(tmp_path)
     drv = _drv(ws)
     _own(ws)
-    drv.type_char(ord("x"))
+    drv.type_char(0x7F)                           # Del
     c = _asked(ws, drv)
     assert ws.menu_ui.scrims(), "the dialog dims what is behind it (D-01)"
     assert ws.modal_layer() == ("confirm",)
@@ -154,9 +154,10 @@ def test_touch_answers_on_the_buttons_and_outside_the_card_cancels(tmp_path):
     assert not ws.confirm.open and not _there(ws)
 
 
-def test_the_tdeck_x_asks_enter_keeps_and_mic_cancels(tmp_path):
-    """The T-Deck's keyboard in raw mode, the home's: X asks, Enter on the
-    default focus is Cancel, and Mic, the console's key, cancels."""
+def test_the_tdeck_menu_delete_asks_enter_keeps_and_mic_cancels(tmp_path):
+    """The T-Deck's keyboard in raw mode, the home's: it has no Del, so M
+    opens the card's menu, whose Delete asks; Enter on the default focus is
+    Cancel, and Mic, the console's key, cancels."""
     from test_system_key import MIC, _mic, _tdeck_frame
     from test_tdeck_keymap import _chord, _input_module
     mod = _input_module()
@@ -164,14 +165,23 @@ def test_the_tdeck_x_asks_enter_keeps_and_mic_cancels(tmp_path):
     drv = _drv(ws)
     ui_draw.input_kind("tdeck")
     _own(ws)
-    _tdeck_frame(ws, _chord(mod, ord("x")))
-    c = _asked(ws, drv)
+
+    def menu_delete():
+        _tdeck_frame(ws, _chord(mod, ord("m")))
+        _frames(drv, 1)
+        m = ws.sysmenu
+        assert m.open, "M: the card's menu"
+        m.sel = next(j for j, it in enumerate(m.items)
+                     if it[0] == "item" and getattr(it[2], "verb", None) == "delete")
+        _tdeck_frame(ws, _chord(mod, 13))         # Enter on Delete
+        return _asked(ws, drv)
+
+    c = menu_delete()
     _tdeck_frame(ws, _chord(mod, 13))             # Enter, on Cancel
     ws.frame(1 / 30)                              # the frame it lands in draws the answer
     _frames(drv, 2)
     assert not c.open and _there(ws)
-    _tdeck_frame(ws, _chord(mod, ord("x")))
-    _asked(ws, drv)
+    menu_delete()
     _mic(ws, MIC)
     assert not c.open and not ws.sysmenu.open and _there(ws)
 

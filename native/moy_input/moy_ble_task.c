@@ -30,6 +30,7 @@
 // peripheral's bond.
 
 #include "moy_kmem.h"
+#include "moy_tasks.h"
 
 #include "py/mpconfig.h"
 
@@ -60,6 +61,7 @@
 #include "services/gap/ble_svc_gap.h"
 #if defined(MOY_INPUT_BLE_HOSTED)
 #include "esp_hosted.h"
+#include "freertos/idf_additions.h"
 // hosted's transport state (drivers/transport/transport_drv.h, not exported)
 uint8_t is_transport_tx_ready(void);
 #endif
@@ -289,9 +291,18 @@ static int op_disconnect(void *ctx, uint16_t conn) {
     return ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM) == 0 ? 0 : -1;
 }
 
+// A bonded peripheral that sends a Security Request as it connects (the
+// Orochi V2) has the host restore the bond before the connection's CONNECT is
+// delivered: a second Start Encryption on the encrypted link is an encryption
+// pause that link never completes, its data held until the LL timeout.
 static int op_pair(void *ctx, uint16_t conn) {
     (void)ctx;
-    return ble_gap_security_initiate(conn) == 0 ? 0 : -1;
+    struct ble_gap_conn_desc d;
+    if (ble_gap_conn_find(conn, &d) == 0 && d.sec_state.encrypted) {
+        return 0;
+    }
+    int rc = ble_gap_security_initiate(conn);
+    return rc == 0 || rc == BLE_HS_EALREADY ? 0 : -1;
 }
 
 static int svc_cb(uint16_t conn, const struct ble_gatt_error *err, const struct ble_gatt_svc *svc,
@@ -674,11 +685,44 @@ static void on_reset(int reason) {
     moy_input_radio(s_h->table, MOY_EV_BLE, false, (uint32_t)reason, NULL);
 }
 
+#if defined(MOY_INPUT_BLE_HOSTED)
+// THE HOST TASK on a P4 is the image's: its stack and TCB are .bss, made once
+// at the first start and never deleted. A heap stack landed under internal
+// SRAM's largest free block and split it (the start probe's heap sram
+// largest); this chip has the room to keep 6 KB fixed. Between a stop and the
+// next start it waits for its notification, so a quick stop and start never
+// makes a task over a TCB the old one still holds (a self-deleted task's TCB
+// stays on FreeRTOS's termination list until the idle task takes it off).
+static StackType_t s_host_stack[MOY_NIMBLE_HOST_STACK / sizeof(StackType_t)];
+static StaticTask_t s_host_tcb;
+static TaskHandle_t s_host_task;
+
+static void host_task(void *param) {
+    (void)param;
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        nimble_port_run();
+    }
+}
+
+static void host_spawn(void) {
+    if (s_host_task == NULL) {
+        s_host_task = moy_task_spawn_static(MOY_TASK_NIMBLE, host_task, NULL, s_host_stack,
+                                            &s_host_tcb);
+    }
+    xTaskNotifyGive(s_host_task);
+}
+#else
 static void host_task(void *param) {
     (void)param;
     nimble_port_run();
     nimble_port_freertos_deinit();
 }
+
+static void host_spawn(void) {
+    nimble_port_freertos_init(host_task);
+}
+#endif
 
 static bool s_inited;
 
@@ -766,7 +810,7 @@ bool moy_ble_start(void) {
     ble_npl_event_init(&B->app_ev, app_run, NULL);
     B->app_req = 0;
     moy_scan_init(&B->scan, &s_scan_ops, NULL);
-    nimble_port_freertos_init(host_task);
+    host_spawn();
     s_up = true;
     return true;
 }

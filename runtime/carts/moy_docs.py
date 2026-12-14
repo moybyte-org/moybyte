@@ -1,7 +1,8 @@
 # Map (grep -n a name to jump there):
 #   _load_store_json        a system JSON store's value, healed from its backup
 #   -- known WiFi networks  load_wifi, save_wifi, remember_wifi, forget_wifi
-#   -- system settings      parse_settings, settings_text, load_system, save_system(_steps)
+#   -- system settings      parse_settings, settings_text, load_system, save_system(_steps),
+#                           save_system_file
 """The console's own documents beside the carts folder: the known WiFi
 networks, a JSON file read back through `_load_store_json`, and the settings, the plain-text `system/settings`; each
 written atomically and read back through a reader that heals a truncated
@@ -15,8 +16,8 @@ MicroPython-safe (json + os only).
 import json
 
 from moy_store_base import CARTS_DIR, _sibling_path, ensure_dirs
-from moy_fs import (_mkdir, _read, _read_bak, _read_recover, _write, _write_atomic,
-                    _write_atomic_steps)
+from moy_fs import (_exists, _mkdir, _read, _read_bak, _read_recover, _remove, _write,
+                    _write_atomic, _write_atomic_steps)
 
 
 def _load_store_json(path, pick):
@@ -217,9 +218,74 @@ def load_system(root=CARTS_DIR):
 
 def save_system(settings, root=CARTS_DIR):
     """Persist the settings, atomically. Ensures `system/` exists."""
+    save_system_file(settings_text(settings), root)
+
+
+def save_system_file(text, root=CARTS_DIR):
+    """Persist the settings file's own text, atomically: a str, or a buffer
+    as a save hook gets it from its rows (`Settings.file_view`, which never
+    copies the file into the Python heap). Ensures `system/` exists."""
     ensure_dirs(root)
     _mkdir(_sibling_path(root, SYSTEM_DIR))
-    _write_atomic(system_store_path(root), settings_text(settings))
+    _write_atomic(system_store_path(root), text)
+
+
+# THE APPS' PREFS (docs/os_2026-11/between_apps.md section 2): each app's
+# prefs rows (the prefs role's, native/moy_spine/moy_settings.h's THE APPS'
+# PREFS) live in the app's private folder, `apps/<id>/PREFS_NAME`, <id> its
+# namespace as a written file names it (cart_files.key), in the settings
+# file's format above and through the same reader and writer; never in
+# system/settings. The name is none a key makes ('%' and no two hex digits),
+# so a cart's own files never list it nor write over it, and it crosses
+# between a board and its page with the rest of the apps root
+# (runtime/carts/moy_sync.py's APPS_ROOT).
+
+PREFS_NAME = "%prefs"
+
+
+def prefs_path(ns, root=CARTS_DIR):
+    """Where namespace `ns`'s prefs file is kept."""
+    import cart_files
+    return "%s/%s/%s" % (cart_files.written_root(root), cart_files.key(ns.encode()), PREFS_NAME)
+
+
+def load_prefs(root=CARTS_DIR):
+    """[(namespace, file text)] of every app folder that keeps a prefs file;
+    one that will not read is passed over (a corrupt file must never crash
+    boot)."""
+    import cart_files
+    from moy_store_base import _listing
+    base = cart_files.written_root(root)
+    out = []
+    for name, is_dir in sorted((_listing(base) or {}).items()):
+        ns = cart_files.path_of(name) if is_dir else None
+        if ns is None:
+            continue
+        try:
+            text = _read_recover(base + "/" + name + "/" + PREFS_NAME)
+        except OSError:
+            continue
+        try:
+            out.append((ns.decode(), text))
+        except UnicodeError:
+            pass
+    return out
+
+
+def save_prefs_file(ns, text, root=CARTS_DIR):
+    """Persist namespace `ns`'s prefs file's own text, atomically (a str, or
+    a buffer as `Settings.file_view` gives it), its folder made; an empty
+    text removes the file."""
+    import cart_files
+    path = prefs_path(ns, root)
+    if not len(text):
+        if _exists(path):
+            _remove(path)
+        return
+    ensure_dirs(root)
+    _mkdir(cart_files.written_root(root))
+    _mkdir(path.rsplit("/", 1)[0])
+    _write_atomic(path, text)
 
 
 def mark_setup(root=CARTS_DIR):
@@ -237,9 +303,12 @@ def mark_setup(root=CARTS_DIR):
         pass
 
 
-def save_system_steps(settings, root=CARTS_DIR):
-    """`save_system` as two store ops, a resume each (moy_fs.
-    _write_atomic_steps)."""
+def save_system_steps(text, root=CARTS_DIR):
+    """`save_system_file` as two store ops, a resume each (moy_fs.
+    _write_atomic_steps). `text()` gives the file's text for each: a
+    Settings' `file_view`, taken again for the second, because a write of the
+    rows between the two empties the first's view (the caller writes the
+    second only where the rows have not changed, so the text is the same)."""
     ensure_dirs(root)
     _mkdir(_sibling_path(root, SYSTEM_DIR))
-    yield from _write_atomic_steps(system_store_path(root), settings_text(settings))
+    yield from _write_atomic_steps(system_store_path(root), text)

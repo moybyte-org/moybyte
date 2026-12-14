@@ -476,6 +476,57 @@ def test_a_failed_send_requeues_everything_it_carried(tmp_path):
     assert w.take() is None
 
 
+def test_a_board_too_busy_for_a_batch_gets_smaller_ones_down_to_one_op(tmp_path):
+    """A board with no block of its heap for a batch answers it busy: the
+    batch requeues and the ones after it carry less, down to one op each,
+    and everything still arrives whole."""
+    root = _store(tmp_path)
+    w = StoreWatcher(str(root))
+    for i in range(6):
+        (root / "hop.moy" / ("f%d.lua" % i)).write_text(chr(97 + i) * (PART_MAX - 100))
+    big = "x" * (PART_MAX * 3 + 5)
+    (root / "hop.moy" / "big.lua").write_text(big)
+    w.sweep()
+    first = w.take()
+    assert sum(len(o.get("t", "")) for o in first) > PART_MAX
+    sizes = []
+    w.ack(False)
+    while w.smaller():
+        sizes.append(w.budget)
+    assert sizes == [BATCH_BUDGET // 2, BATCH_BUDGET // 4, 1], sizes
+    got, parts = {}, []
+    while True:
+        ops = w.take()
+        if not ops:
+            break
+        assert len([o for o in ops if "t" in o]) <= 1, ops
+        for o in ops:
+            if o.get("part") is not None:
+                parts.append(o["t"])
+            elif "t" in o:
+                got[o["p"]] = o["t"]
+        w.ack(True)
+    assert "".join(parts) == big
+    assert got["hop.moy/f5.lua"] == "f" * (PART_MAX - 100)
+
+
+def test_a_batch_given_up_ships_again_only_once_it_changes(tmp_path):
+    """A batch a board stayed too busy for is dropped, a file it was mid-way
+    through with it: nothing of it replays until it changes again."""
+    root = _store(tmp_path)
+    w = StoreWatcher(str(root))
+    big = root / "hop.moy" / "big.lua"
+    big.write_text("x" * (BATCH_BUDGET + PART_MAX * 2))
+    w.sweep()
+    assert w.take()
+    assert w.drop() == 1                 # mid-way through the big one
+    assert w.take() is None and w.drop() == 0
+    big.write_text("y" * 10)
+    _bump_mtime(big)
+    w.sweep()
+    assert w.take() == [{"p": "hop.moy/big.lua", "t": "y" * 10}]
+
+
 def test_a_big_file_spans_batches_and_survives_a_mid_file_drop(tmp_path):
     root = _store(tmp_path)
     w = StoreWatcher(str(root))
@@ -835,8 +886,9 @@ def test_the_system_root_is_the_carts_folders_parent():
 def test_the_system_files_are_the_stores_own_names():
     """The list names moy_carts' sibling stores, so a renamed store cannot
     leave the browser keeping a file nothing writes."""
-    from runtime import moy_carts
-    assert moy_sync.SYSTEM_FILES == (moy_carts.SETTINGS_NAME, moy_carts.SHARED_SHEET_NAME)
+    from runtime import moy_carts, moy_seed
+    assert moy_sync.SYSTEM_FILES == (moy_carts.SETTINGS_NAME, moy_carts.SHARED_SHEET_NAME,
+                                     moy_seed.STORE_VER_NAME)
     assert moy_carts.WIFI_STORE_NAME not in moy_sync.SYSTEM_FILES
 
 
@@ -1049,6 +1101,30 @@ def test_a_theme_packages_fonts_and_sheets_cross_as_their_bytes(tmp_path):
     assert moy_sync_watch.is_binary("hop.moy/clip_00.pcm") and not moy_sync_watch.is_binary(".pcm")
     assert not moy_sync_watch.is_binary(".fnt") and not moy_sync_watch.is_binary("fnt")
     assert not moy_sync_watch.is_binary("dusk.moy/theme.json")
+
+
+def test_a_carts_data_and_image_pack_cross_as_their_bytes(tmp_path):
+    """A cart's data (`*.bin`, what its run reads, SPEC.md 9.1) and its image
+    pack (`*.moypak`, runtime/carts/moyimg.py) cross as bytes, in BINARY_PART
+    pieces past one, byte-equal; a module still stays home."""
+    from runtime.moyimg import encode_moyimg, pack_images
+    root = _store(tmp_path)
+    film = bytes((i * 151 + (i >> 9)) & 255 for i in range(70000))
+    pak = pack_images([("a%d" % k, encode_moyimg(3, 2, bytes([k + 1] * 6))) for k in range(40)])
+    (root / "hop.moy" / "film.bin").write_bytes(film)
+    (root / "hop.moy" / "images.moypak").write_bytes(pak)
+    (root / "hop.moy" / "main.wasm").write_bytes(b"\0asm\1\0\0\0\xff")
+    dst = tmp_path / "board"
+    dst.mkdir()
+    ops, _dirty = _push_all(root, dst)
+    parts = [o for o in ops if o["p"] == "hop.moy/film.bin"]
+    assert len(parts) > 2 and all("b" in o and len(o["b"]) <= PART_MAX for o in parts[:-1])
+    assert (dst / "hop.moy" / "film.bin").read_bytes() == film
+    assert (dst / "hop.moy" / "images.moypak").read_bytes() == pak
+    assert not (dst / "hop.moy" / "main.wasm").exists()
+    for name in ("film.bin", "pmem.bin", "a.moypak"):
+        assert moy_sync_watch.is_binary("hop.moy/" + name), name
+    assert not moy_sync_watch.is_binary(".bin") and not moy_sync_watch.is_binary("hop.moy/main.wasm")
 
 
 def test_a_big_cover_crosses_in_parts_each_its_own_base64(tmp_path):

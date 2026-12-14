@@ -4,8 +4,8 @@
 An app gets ONE object with a small number of ROLES on it, and it declares
 which roles it uses:
 
-    class CalcAppLayer:
-        NEEDS = ("surface", "theme", "damage")
+    class HandbookAppLayer:
+        NEEDS = ("surface", "theme", "damage", "clipboard")
 
 `AppContext` is a FILTER over the role set: it attaches only the declared
 roles, so touching an undeclared one is an `AttributeError` on the spot rather
@@ -24,7 +24,7 @@ on a cart's manifest permissions rather than on a class constant.
     ctx.files       the USER-FILES store (#108: drawings/docs/...)
     ctx.carts       the CART store (a cart is a project, not a document)
     ctx.nav         open another app, run a cart, keyboard text mode
-    ctx.prefs       persisted per-app settings (system/settings, namespaced)
+    ctx.prefs       persisted per-app settings (the app's own prefs file)
     ctx.notify      the badges: the console's own awarded, Settings' list (award, groups)
     ctx.wallpaper   the desktop backdrop (Appearance, Paint, Files' WALL)
     ctx.artwork     Paint's open picture: which it is, and following a rename

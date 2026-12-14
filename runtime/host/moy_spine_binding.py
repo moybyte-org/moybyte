@@ -76,7 +76,7 @@ _SIGS = (
     ("moy_apps_clear", [_P], None),
     ("moy_back_reset", [_P], None),
     ("moy_returns_reset", [_P], None),
-    ("moy_spine_kernel", [_P], c.POINTER(_P * 4)),
+    ("moy_spine_kernel", [_P], c.POINTER(_P * 5)),
     ("moy_settings_new", [_P], _P),
     ("moy_settings_free", [_P], None),
     ("moy_settings_validate", [_PCHAR, _SIZE], c.c_int),
@@ -86,6 +86,7 @@ _SIGS = (
     ("moy_settings_delete", [_P, _PCHAR, _SIZE], c.c_int),
     ("moy_settings_dirty", [_P], _U32),
     ("moy_settings_gen", [_P], _U32),
+    ("moy_settings_stamp", [_P, _PCHAR, _SIZE], _U32),
     ("moy_settings_clean", [_P], None),
     ("moy_settings_count", [_P], _U32),
     ("moy_settings_at", [_P, _U32, _PP, c.POINTER(_SIZE), _PP,
@@ -98,10 +99,24 @@ _SIGS = (
     ("moy_settings_saver", [_P, _P, _P], None),
     ("moy_settings_flush", [_P], c.c_int),
     ("moy_settings_saver_ctx", [_P], _P),
+    ("moy_prefs_new", [_P], _P),
+    ("moy_prefs_free", [_P], None),
+    ("moy_prefs_rows", [_P, _PCHAR, _SIZE, c.c_int], _P),
+    ("moy_prefs_count", [_P], _U32),
+    ("moy_prefs_at", [_P, _U32, _PP, c.POINTER(_SIZE), _PP], c.c_int),
+    ("moy_prefs_clear", [_P], None),
+    ("moy_prefs_saver", [_P, _P, _P], None),
+    ("moy_prefs_saver_ctx", [_P], _P),
+    ("moy_prefs_flush", [_P], c.c_int),
+    ("moy_prefs_gen", [_P], _U32),
+    ("moy_prefs_agree", [_P, _P, _SIZE, _P, _SIZE], c.c_int),
+    ("moy_prefs_merge", [_P, _P, _SIZE, _P, _SIZE], c.c_int),
 )
 
 # moy_settings_save_fn: (ctx, text, len) -> nonzero when it landed.
 SAVE_FN = c.CFUNCTYPE(c.c_int, _P, _P, _SIZE)
+# moy_prefs_save_fn: (ctx, ns, n, rows) -> nonzero when it landed.
+PREFS_SAVE_FN = c.CFUNCTYPE(c.c_int, _P, _P, _SIZE, _P)
 
 
 def binding(sanitize=False):
@@ -410,12 +425,14 @@ def binding(sanitize=False):
 
         def _saver(self):
             # The rows' saver (moy_settings_saver): the hook behind a thunk,
-            # which holds what the hook raises for flush() to raise.
+            # called with the dump as a read-only memoryview, as the native
+            # binding calls it, and holding what the hook raises for flush()
+            # to raise.
             def thunk(_ctx, text, n):
                 if self._save is None:
                     return 0
                 try:
-                    return int(self._save(c.string_at(text, n).decode()) is not False)
+                    return int(self._save(memoryview(c.string_at(text, n))) is not False)
                 except BaseException as exc:    # noqa: BLE001 -- raised by flush()
                     self._exc = exc
                     return 0
@@ -471,7 +488,9 @@ def binding(sanitize=False):
             self.set_text(key, json.dumps(value), persist)
 
         def set_text(self, key, text, persist=True):
-            jb = raw(text, "a settings value is JSON text")
+            # a str, or its UTF-8 bytes (a bytearray a caller edits in place)
+            jb = bytes(text) if isinstance(text, (bytes, bytearray)) else \
+                raw(text, "a settings value is JSON text")
             if lib.moy_settings_validate(jb, len(jb)) != OK:
                 settings_error(1)
             kb = settings_key(key)
@@ -494,6 +513,10 @@ def binding(sanitize=False):
 
         def gen(self):
             return lib.moy_settings_gen(self._p) & 0x3fffffff
+
+        def stamp(self, key):
+            kb = settings_key(key)
+            return lib.moy_settings_stamp(self._p, kb, len(kb)) & 0x3fffffff
 
         def flush(self):
             clean = lib.moy_settings_flush(self._p)
@@ -541,6 +564,9 @@ def binding(sanitize=False):
         def file(self):
             return self._sized(lib.moy_settings_file)
 
+        def file_view(self):
+            return memoryview(self.file().encode("utf-8"))
+
     def view(cls, p, **extra):
         # A view of a kernel table: its finaliser frees nothing.
         o = cls.__new__(cls)
@@ -556,7 +582,7 @@ def binding(sanitize=False):
         k = lib.moy_spine_kernel(mem)
         if not k:
             nomem("kernel tables")
-        apps_p, back_p, returns_p, _rows = k.contents
+        apps_p, back_p, returns_p, _rows, _prefs = k.contents
         lib.moy_apps_clear(apps_p)
         if fresh:
             lib.moy_back_reset(back_p)
@@ -579,10 +605,112 @@ def binding(sanitize=False):
         o._saver()
         return o
 
-    for cls in (Table, AppRegistry, BackStack, Returns, Settings):
+    class Prefs:
+        """modmoy_spine.c's Prefs: the apps' prefs, one Settings a namespace
+        (moy_settings.h, THE APPS' PREFS), each store's write landing
+        through `save(ns)`."""
+
+        def __init__(self, save=None):
+            self._p = lib.moy_prefs_new(mem)
+            if not self._p:
+                nomem("prefs")
+            self._save = save
+            self._saver()
+
+        def _saver(self):
+            def thunk(_ctx, ns, n, _rows):
+                if self._save is None:
+                    return 0
+                try:
+                    return int(self._save(c.string_at(ns, n).decode()) is not False)
+                except BaseException as exc:    # noqa: BLE001 -- raised by flush()
+                    self._exc = exc
+                    return 0
+            self._exc = None
+            self._thunk = PREFS_SAVE_FN(thunk)
+            lib.moy_prefs_saver(self._p, c.cast(self._thunk, _P), id(self))
+
+        def __del__(self):
+            if self._p:
+                if self.__dict__.get("_own", True):
+                    lib.moy_prefs_free(self._p)
+                elif lib.moy_prefs_saver_ctx(self._p) == id(self):
+                    lib.moy_prefs_saver(self._p, None, None)
+                self._p = None
+
+        def rows(self, ns, make=True):
+            b = raw(ns, "a prefs namespace is a str")
+            p = lib.moy_prefs_rows(self._p, b, len(b), 1 if make else 0)
+            if not p:
+                if not make:
+                    return None
+                if not 0 < len(b) <= 63:
+                    raise ValueError("a prefs namespace is 1 to 63 bytes")
+                nomem("prefs")
+            return view(_PrefsRows, p, _table=self)
+
+        def names(self):
+            out = []
+            lib.moy_settings_lock()
+            try:
+                for i in range(lib.moy_prefs_count(self._p)):
+                    ns, n, rows = c.c_void_p(), c.c_size_t(), c.c_void_p()
+                    lib.moy_prefs_at(self._p, i, c.byref(ns), c.byref(n), c.byref(rows))
+                    if lib.moy_settings_count(rows.value):
+                        out.append(c.string_at(ns.value, n.value).decode())
+            finally:
+                lib.moy_settings_unlock()
+            return out
+
+        def flush(self):
+            clean = lib.moy_prefs_flush(self._p)
+            exc, self._exc = self._exc, None
+            if exc is not None:
+                raise exc
+            return bool(clean)
+
+        def gen(self):
+            return lib.moy_prefs_gen(self._p) & 0x3fffffff
+
+        def clear(self):
+            lib.moy_prefs_clear(self._p)
+
+        def agree(self, ns, text):
+            b, t = raw(ns, "a prefs namespace is a str"), raw(text, "a prefs file is text")
+            return bool(lib.moy_prefs_agree(self._p, b, len(b), t, len(t)))
+
+        def merge(self, ns, text):
+            b, t = raw(ns, "a prefs namespace is a str"), raw(text, "a prefs file is text")
+            return bool(lib.moy_prefs_merge(self._p, b, len(b), t, len(t)))
+
+    class _PrefsRows(_View, Settings):
+        # A namespace's store: its saver is the table's, whose raise its
+        # flush raises.
+        @property
+        def _exc(self):
+            return self._table._exc
+
+        @_exc.setter
+        def _exc(self, v):
+            self._table._exc = v
+
+    def kernel_prefs(save, fresh):
+        k = lib.moy_spine_kernel(mem)
+        if not k:
+            nomem("kernel tables")
+        p = k.contents[4]
+        if fresh:
+            lib.moy_prefs_clear(p)
+        o = Prefs.__new__(Prefs)
+        o._p, o._own, o._save = p, False, save
+        o._saver()
+        return o
+
+    for cls in (Table, AppRegistry, BackStack, Returns, Settings, Prefs):
         m.__dict__[cls.__name__] = cls
     m.kernel = kernel
     m.kernel_settings = kernel_settings
+    m.kernel_prefs = kernel_prefs
     m.lib = lib
     m.mem = mem
     return m

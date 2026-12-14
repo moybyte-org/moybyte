@@ -13,6 +13,8 @@ colored blocks, cursor nav, press A to insert from a category menu, no dragging.
 """
 
 from pathlib import Path
+
+import pytest
 from ws_helpers import shelf, select_on_home  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -287,6 +289,33 @@ def test_save_persists_blocks_and_main_and_reloads(tmp_path):
     # a fresh editor over the reloaded cart restores the same tree
     again = BlockEditor(blocks, moy_carts.load_blocks(cart["path"]))
     assert again.program == be.program
+
+
+def test_a_save_short_of_heap_says_so(tmp_path, monkeypatch):
+    """A compile the heap was too short for, once the ledger's caches are
+    gone, is the save's error: shown, and nothing written."""
+    import sys
+    ws, cart, root = _ws_with_block_cart(tmp_path)
+    ws.text.open_blocks()
+
+    def compile_blocks(prog):
+        raise MemoryError("memory allocation failed")
+    monkeypatch.setattr(sys.modules[type(ws.block_ui).__module__]._blocks_mod,
+                        "compile_blocks", compile_blocks)
+    assert ws.block_ui.save_blocks() is False
+    assert ws.block_ui.blk_status.startswith("BAD: ")
+
+
+def test_compile_check_raises_a_short_heap(monkeypatch):
+    """compile_check's verdict is the source's: a MemoryError is raised, never
+    a syntax message."""
+    import builtins
+
+    def short(*a, **k):
+        raise MemoryError("memory allocation failed")
+    monkeypatch.setattr(builtins, "compile", short)
+    with pytest.raises(MemoryError):
+        moy_carts.compile_check("x = 1")
 
 
 def test_dropdown_slot_picker_sets_the_value(tmp_path):

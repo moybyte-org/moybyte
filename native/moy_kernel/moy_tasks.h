@@ -26,6 +26,19 @@
 // -- the sizes and priorities the modules share with the table ----------------------
 
 #define MOY_LOOP_TASK_STACK 4096
+// NimBLE's host task, as ESP-IDF's nimble_port_freertos.h sizes and pins it
+// (NIMBLE_HS_STACK_SIZE, NIMBLE_CORE). The P4s give it a static stack that
+// lives for good (native/moy_input/moy_ble_task.c); the S3s keep NimBLE's own.
+#ifdef CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE
+#define MOY_NIMBLE_HOST_STACK CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE
+#else
+#define MOY_NIMBLE_HOST_STACK 4096
+#endif
+#ifdef CONFIG_BT_NIMBLE_PINNED_TO_CORE
+#define MOY_NIMBLE_HOST_CORE CONFIG_BT_NIMBLE_PINNED_TO_CORE
+#else
+#define MOY_NIMBLE_HOST_CORE 0
+#endif
 #ifndef MOY_INPUT_TASK_STACK
 #define MOY_INPUT_TASK_STACK 3072          // a board names its own (mpconfigboard.h)
 #endif
@@ -34,14 +47,18 @@
 // (MOY_MEDIA_PCM_FRAMES): above the bulk work beside it on core 0 (the http
 // worker's TLS, a USB disk, the C6's transmit, the mic), below the flush.
 #define MOY_MEDIA_PRIO 7
-#define MOYCORE_SVC_STACK 12288u
 #define MOYCORE_SVC_PRIO 2
 #if defined(MOY_ON_BOARD) && !defined(MOY_HAS_PSRAM)
+// a Lua service's on a board without PSRAM (the C3 Zero), where its stack is
+// internal SRAM: Moy Mesh's deepest after its start (its node key made) is
+// under 3 KB of it
+#define MOYCORE_SVC_STACK 8192u
 // a shell runner's on a board without PSRAM (the C3 Zero), the SSH face's
 // size there (native/moy_tty/moy_tty_sys.c, FACE_STACK): a job's runner and
 // its arena are internal SRAM (what a face used of it: #41)
 #define MOY_SH_RUN_STACK (12u * 1024u)
 #else
+#define MOYCORE_SVC_STACK 12288u
 #define MOY_SH_RUN_STACK (24u * 1024u)      // a shell runner's (the SSH face's task's)
 #endif
 #ifndef MOY_PAKE_STACK
@@ -102,6 +119,10 @@
 // the same core's cache as the shows' and lands while a frame paints. Its
 // stack is PSRAM: it touches no flash, and it lives from the desk's first
 // pointer to the reboot, so an internal one is the idle desk's for good.
+// The `http` API's fetch (native/moy_net/moy_fetch.c) and the LoRa radio's
+// task (native/moy_net/moy_lora.c) have PSRAM stacks for the same reason:
+// neither touches flash, the radio's SPI moves its own buffers (never one
+// on the stack), and both live as long as the desk holds the API.
 #define MOY_TASKS(X) \
     X(LOOP, "moy_loop", MOY_LOOP_TASK_STACK, ESP_TASK_PRIO_MIN + 1, MOY_TASK_CALLER, 0) \
     X(INPUT, "moy_input", MOY_INPUT_TASK_STACK, ESP_TASK_PRIO_MIN + 2, 0, 0) \
@@ -110,8 +131,8 @@
     X(MIC, "moy_mic", 3072, 6, 0, 0) \
     X(MIDI, "midi", 2560, 12, 0, 0) \
     X(MEDIA, "moy_media", MOY_MEDIA_STACK, MOY_MEDIA_PRIO, 0, 0) \
-    X(FETCH, "moy_fetch", 6144, 5, 0, 0) \
-    X(LORA, "moy_lora", 4096, 10, 0, 0) \
+    X(FETCH, "moy_fetch", 6144, 5, 0, 1) \
+    X(LORA, "moy_lora", 4096, 10, 0, 1) \
     X(USBDISK, "usbdisk", 4096, 5, 0, 0) \
     X(USBLIB, "usb_lib", 3072, 6, 0, 1) \
     X(USBCLI, "usb_cli", 4096, 5, 0, 1) \
@@ -123,7 +144,8 @@
     X(TLS, "moy_tls", MOY_TLS_STACK, 1, 0, 1) \
     X(ELF, "moy_elf", MOY_TASK_GIVEN, MOY_TASK_GIVEN, MOY_TASK_GIVEN, 1) \
     X(SAVE, "moy_save", 6144, ESP_TASK_PRIO_MIN + 1, 0, 1) \
-    X(BOOT, "moy_boot", MOY_BOOT_PLAY_STACK, ESP_TASK_PRIO_MIN + 1, 0, MOY_BOOT_PLAY_PSRAM)
+    X(BOOT, "moy_boot", MOY_BOOT_PLAY_STACK, ESP_TASK_PRIO_MIN + 1, 0, MOY_BOOT_PLAY_PSRAM) \
+    X(NIMBLE, "nimble_host", MOY_NIMBLE_HOST_STACK, configMAX_PRIORITIES - 4, MOY_NIMBLE_HOST_CORE, 0)
 
 typedef enum {
     #define MOY_TASK_ID(id, name, stack, prio, core, psram) MOY_TASK_##id,

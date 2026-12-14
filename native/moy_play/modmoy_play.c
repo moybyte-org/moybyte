@@ -38,6 +38,16 @@
 //   kill_below(held)  the kill threshold with the running set holding `held`
 //                     of PROCS, None with no line
 //
+// THE SRAM BUDGET (moy_play.h), every image:
+//
+//   sram([board]) -> (floor, display, radio, audio, lua, svcs, kernel) in
+//                     bytes, None for an absent row; None for no line
+//   sram_fit(row[, free]) -> whether a start of `row`'s owner fits the
+//                     floor with `free` bytes free (default: the internal
+//                     heap's now); True with no line
+//   sram_hold(n)     a test's lever: n bytes of the internal heap held (0:
+//                     given back); the bytes held
+//
 // The radio link and its lockstep session (modmoy_match.c has the list):
 //
 //   Match(...)       the kernel's link; seed_of(seed, frame)
@@ -286,13 +296,15 @@ static mp_obj_t raise_rc(int rc) {
 
 // launch(path, paced[, flags]) -> the run's handle; RuntimeError when the
 // cart will not read or its runtime is not in this image. `flags`: HOME,
-// UNSIGNED (moy_play.h), which the stop verdict reads.
+// UNSIGNED (moy_play.h), which the stop verdict reads, and WASM or ELF, the
+// module the console picked for a cart that names native chips (rule 1).
 static mp_obj_t mod_launch(size_t n_args, const mp_obj_t *a) {
     rows_once();
     uint32_t run = 0;
     uint32_t flags = mp_obj_is_true(a[1]) ? MOY_PLAY_PACED : 0u;
     if (n_args > 2) {
-        flags |= (uint32_t)mp_obj_get_int(a[2]) & (MOY_PLAY_HOME | MOY_PLAY_UNSIGNED);
+        flags |= (uint32_t)mp_obj_get_int(a[2])
+                 & (MOY_PLAY_HOME | MOY_PLAY_UNSIGNED | MOY_PLAY_WASM | MOY_PLAY_ELF);
     }
     int rc = moy_play_launch(mp_obj_str_get_str(a[0]), NULL, flags, &run);
     if (rc != MOY_PLAY_OK) {
@@ -512,6 +524,29 @@ static mp_obj_t mod_lockstep(mp_obj_t run_obj) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_lockstep_obj, mod_lockstep);
 
+// program(run, pid, words, wire, pmem) -> True when the run is native game
+// `pid`'s (moy_play_program): `words` an array('i') of its frame words, `wire`
+// the console's 64 wire colours, `pmem` its pmem.bin or None.
+static mp_obj_t mod_program(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    mp_buffer_info_t w, p;
+    const int32_t *in = NULL;
+    int n = 0;
+    if (a[2] != mp_const_none) {
+        mp_get_buffer_raise(a[2], &w, MP_BUFFER_READ);
+        in = (const int32_t *)w.buf;
+        n = (int)(w.len / sizeof(int32_t));
+    }
+    mp_get_buffer_raise(a[3], &p, MP_BUFFER_READ);
+    if (p.len < 128u) {
+        mp_raise_ValueError(MP_ERROR_TEXT("program: 64 colours"));
+    }
+    const char *pm = a[4] == mp_const_none ? NULL : mp_obj_str_get_str(a[4]);
+    return mp_obj_new_bool(moy_play_program(run_arg(a[0]), (uint32_t)mp_obj_get_int(a[1]), in, n,
+                                            (const uint16_t *)p.buf, pm) == MOY_PLAY_OK);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_program_obj, 5, 5, mod_program);
+
 // front(run) -> True when the run took the loop's foreground (moy_play_front).
 static mp_obj_t mod_front(mp_obj_t run_obj) {
     return mp_obj_new_bool(moy_play_front(run_arg(run_obj)) == MOY_PLAY_OK);
@@ -584,6 +619,101 @@ static mp_obj_t mod_share_held(mp_obj_t row) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_share_held_obj, mod_share_held);
 
+// THE SRAM BUDGET (moy_play.h).
+static mp_obj_t mod_sram(size_t n_args, const mp_obj_t *args) {
+    const char *board = n_args > 0 && args[0] != mp_const_none ? mp_obj_str_get_str(args[0]) : NULL;
+    uint32_t floor = moy_sram_floor(board);
+    if (floor == MOY_SHARE_NONE) {
+        return mp_const_none;
+    }
+    mp_obj_t rows[1 + MOY_SRAM_ROWS];
+    rows[0] = mp_obj_new_int_from_uint(floor);
+    for (uint8_t r = 0; r < MOY_SRAM_ROWS; r++) {
+        rows[1 + r] = share_obj(moy_sram_row(board, r));
+    }
+    return mp_obj_new_tuple(1 + MOY_SRAM_ROWS, rows);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_sram_obj, 0, 1, mod_sram);
+
+static mp_obj_t mod_sram_fit(size_t n_args, const mp_obj_t *args) {
+    uint32_t free_ = n_args > 1 ? (uint32_t)mp_obj_get_int(args[1]) : moy_sram_free();
+    return mp_obj_new_bool(moy_sram_fit((uint8_t)mp_obj_get_int(args[0]), free_) == MOY_PLAY_OK);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_sram_fit_obj, 1, 2, mod_sram_fit);
+
+static mp_obj_t mod_sram_hold(mp_obj_t n) {
+    return mp_obj_new_int_from_uint(moy_sram_hold((uint32_t)mp_obj_get_int(n)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_sram_hold_obj, mod_sram_hold);
+
+#pragma weak moy_play_stop_gives
+// stop_gives() -> what a stop gives a compiled cart back, 0 on a board
+// without the stop (moy_play_stop.c).
+// THE RUNNING SET (moy_play.h): begin(name[, at]) -> pid, detach(pid),
+// promote(pid), close(pid[, why]), serve(pid) -> the one served before,
+// front_pid(), spine() -> ((pid, place), ...) oldest first, spine_reset().
+static mp_obj_t mod_begin(size_t n_args, const mp_obj_t *args) {
+    uint32_t pid = 0;
+    moy_play_begin(mp_obj_str_get_str(args[0]),
+                   n_args > 1 ? (uint8_t)mp_obj_get_int(args[1]) : MOY_PLAY_AT_FRONT, &pid);
+    return mp_obj_new_int_from_uint(pid);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_begin_obj, 1, 2, mod_begin);
+
+static mp_obj_t mod_detach(mp_obj_t pid) {
+    return mp_obj_new_bool(moy_play_detach((uint32_t)mp_obj_get_int(pid)) == MOY_PLAY_OK);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_detach_obj, mod_detach);
+
+static mp_obj_t mod_promote(mp_obj_t pid) {
+    return mp_obj_new_bool(moy_play_promote((uint32_t)mp_obj_get_int(pid)) == MOY_PLAY_OK);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_promote_obj, mod_promote);
+
+static mp_obj_t mod_close(size_t n_args, const mp_obj_t *args) {
+    const char *why = n_args > 1 ? mp_obj_str_get_str(args[1]) : "exit";
+    return mp_obj_new_bool(moy_play_close((uint32_t)mp_obj_get_int(args[0]), why)
+                           == MOY_PLAY_OK);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_close_obj, 1, 2, mod_close);
+
+static mp_obj_t mod_serve(mp_obj_t pid) {
+    return mp_obj_new_int_from_uint(moy_play_serve((uint32_t)mp_obj_get_int(pid)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_serve_obj, mod_serve);
+
+static mp_obj_t mod_front_pid(void) {
+    return mp_obj_new_int_from_uint(moy_play_front_pid());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_front_pid_obj, mod_front_pid);
+
+static mp_obj_t mod_spine(void) {
+    uint32_t pid;
+    uint8_t at;
+    uint32_t n = 0;
+    while (moy_play_set_at(n, &pid, &at)) {
+        n++;
+    }
+    mp_obj_tuple_t *t = MP_OBJ_TO_PTR(mp_obj_new_tuple(n, NULL));
+    for (uint32_t i = 0; i < n && moy_play_set_at(i, &pid, &at); i++) {
+        mp_obj_t row[2] = { mp_obj_new_int_from_uint(pid), MP_OBJ_NEW_SMALL_INT(at) };
+        t->items[i] = mp_obj_new_tuple(2, row);
+    }
+    return MP_OBJ_FROM_PTR(t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_spine_obj, mod_spine);
+
+static mp_obj_t mod_spine_reset(void) {
+    moy_play_set_reset();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_spine_reset_obj, mod_spine_reset);
+
+static mp_obj_t mod_stop_gives(void) {
+    return mp_obj_new_int_from_ull(moy_play_stop_gives != NULL ? moy_play_stop_gives() : 0u);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_stop_gives_obj, mod_stop_gives);
+
 static mp_obj_t mod_kill_below(mp_obj_t procs_held) {
     return share_obj(moy_share_kill_below((uint32_t)mp_obj_get_int(procs_held)));
 }
@@ -594,7 +724,7 @@ extern const mp_obj_type_t moy_play_match_type;
 extern const mp_obj_fun_builtin_fixed_t moy_play_seed_of_obj;
 // The chrome (modmoy_chrome.c).
 extern const mp_obj_fun_builtin_fixed_t moy_chrome_inks_obj,
-    moy_chrome_band_obj,
+    moy_chrome_band_obj, moy_chrome_note_pressed_obj,
     moy_chrome_say_title_obj, moy_chrome_crash_title_obj, moy_chrome_newer_text_obj;
 extern const mp_obj_fun_builtin_var_t moy_chrome_panel_obj,
     moy_chrome_cell_obj, moy_chrome_toast_arm_obj, moy_chrome_note_obj,
@@ -617,10 +747,29 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_proc_row), MP_ROM_PTR(&mod_proc_obj) },
     { MP_ROM_QSTR(MP_QSTR_lockstep), MP_ROM_PTR(&mod_lockstep_obj) },
     { MP_ROM_QSTR(MP_QSTR_front), MP_ROM_PTR(&mod_front_obj) },
+    { MP_ROM_QSTR(MP_QSTR_program), MP_ROM_PTR(&mod_program_obj) },
     { MP_ROM_QSTR(MP_QSTR_front_live), MP_ROM_PTR(&mod_front_live_obj) },
+    { MP_ROM_QSTR(MP_QSTR_begin), MP_ROM_PTR(&mod_begin_obj) },
+    { MP_ROM_QSTR(MP_QSTR_detach), MP_ROM_PTR(&mod_detach_obj) },
+    { MP_ROM_QSTR(MP_QSTR_promote), MP_ROM_PTR(&mod_promote_obj) },
+    { MP_ROM_QSTR(MP_QSTR_close), MP_ROM_PTR(&mod_close_obj) },
+    { MP_ROM_QSTR(MP_QSTR_serve), MP_ROM_PTR(&mod_serve_obj) },
+    { MP_ROM_QSTR(MP_QSTR_front_pid), MP_ROM_PTR(&mod_front_pid_obj) },
+    { MP_ROM_QSTR(MP_QSTR_spine), MP_ROM_PTR(&mod_spine_obj) },
+    { MP_ROM_QSTR(MP_QSTR_spine_reset), MP_ROM_PTR(&mod_spine_reset_obj) },
+    { MP_ROM_QSTR(MP_QSTR_AT_FRONT), MP_ROM_INT(MOY_PLAY_AT_FRONT) },
+    { MP_ROM_QSTR(MP_QSTR_AT_BACK), MP_ROM_INT(MOY_PLAY_AT_BACK) },
+    { MP_ROM_QSTR(MP_QSTR_AT_OWN), MP_ROM_INT(MOY_PLAY_AT_OWN) },
     { MP_ROM_QSTR(MP_QSTR_shares), MP_ROM_PTR(&mod_shares_obj) },
     { MP_ROM_QSTR(MP_QSTR_share_held), MP_ROM_PTR(&mod_share_held_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sram), MP_ROM_PTR(&mod_sram_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sram_fit), MP_ROM_PTR(&mod_sram_fit_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sram_hold), MP_ROM_PTR(&mod_sram_hold_obj) },
+    { MP_ROM_QSTR(MP_QSTR_SRAM_RADIO), MP_ROM_INT(MOY_SRAM_RADIO) },
+    { MP_ROM_QSTR(MP_QSTR_SRAM_AUDIO), MP_ROM_INT(MOY_SRAM_AUDIO) },
+    { MP_ROM_QSTR(MP_QSTR_SRAM_SVCS), MP_ROM_INT(MOY_SRAM_SVCS) },
     { MP_ROM_QSTR(MP_QSTR_kill_below), MP_ROM_PTR(&mod_kill_below_obj) },
+    { MP_ROM_QSTR(MP_QSTR_stop_gives), MP_ROM_PTR(&mod_stop_gives_obj) },
     { MP_ROM_QSTR(MP_QSTR_END_MENU), MP_ROM_INT(MOY_PLAY_END_MENU) },
     { MP_ROM_QSTR(MP_QSTR_END_LINK), MP_ROM_INT(MOY_PLAY_END_LINK) },
     { MP_ROM_QSTR(MP_QSTR_END_SERIAL), MP_ROM_INT(MOY_PLAY_END_SERIAL) },
@@ -629,6 +778,8 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_QUIT), MP_ROM_INT(MOY_PLAY_QUIT) },
     { MP_ROM_QSTR(MP_QSTR_HOME), MP_ROM_INT(MOY_PLAY_HOME) },
     { MP_ROM_QSTR(MP_QSTR_UNSIGNED), MP_ROM_INT(MOY_PLAY_UNSIGNED) },
+    { MP_ROM_QSTR(MP_QSTR_WASM), MP_ROM_INT(MOY_PLAY_WASM) },
+    { MP_ROM_QSTR(MP_QSTR_ELF), MP_ROM_INT(MOY_PLAY_ELF) },
     { MP_ROM_QSTR(MP_QSTR_VIEW), MP_ROM_INT(MOY_PLAY_VIEW) },
     { MP_ROM_QSTR(MP_QSTR_END_QUIT), MP_ROM_INT(MOY_PLAY_END_QUIT) },
     { MP_ROM_QSTR(MP_QSTR_END_CRASH), MP_ROM_INT(MOY_PLAY_END_CRASH) },
@@ -647,6 +798,7 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_chrome_notice), MP_ROM_PTR(&moy_chrome_notice_obj) },
     { MP_ROM_QSTR(MP_QSTR_chrome_toast_arm), MP_ROM_PTR(&moy_chrome_toast_arm_obj) },
     { MP_ROM_QSTR(MP_QSTR_chrome_note), MP_ROM_PTR(&moy_chrome_note_obj) },
+    { MP_ROM_QSTR(MP_QSTR_chrome_note_pressed), MP_ROM_PTR(&moy_chrome_note_pressed_obj) },
 };
 static MP_DEFINE_CONST_DICT(moy_play_globals, moy_play_globals_table);
 

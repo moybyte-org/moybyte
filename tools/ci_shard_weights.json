@@ -170,7 +170,6 @@
  "tests/test_moy_store.py": 4.34,
  "tests/test_moy_sync.py": 0.19,
  "tests/test_moy_webhost.py": 9.3,
- "tests/test_moybuf.py": 1.11,
  "tests/test_moycore_glue.py": 0.23,
  "tests/test_moycore_loop.py": 0.04,
  "tests/test_moycore_pool.py": 0.03,

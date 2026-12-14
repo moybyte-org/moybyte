@@ -24,7 +24,7 @@ from runtime import moy_play  # noqa: E402
 
 # The seed carts the Player runs with no VM.
 SEED_FREE = {"moybyte.bench_lua.moy", "moybyte.brick_siege_lua.moy",
-             "moybyte.bullet_storm.moy", "moybyte.sakura_lua.moy",
+             "moybyte.bullet_storm.moy", "moybyte.moybyte_island.moy", "moybyte.sakura_lua.moy",
              "moybyte.two_paddles.moy"}
 # The seed carts that carry their source alone, which the census leaves out
 # until a build: the compiled ones (the release builds them, tools/web_pack.py).
