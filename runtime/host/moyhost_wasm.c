@@ -119,12 +119,15 @@ static moycore_run *hw_row(host_wasm *r)
 }
 #define WRUN (*hw_row(r))
 
-/* The run's console goes; the run object stays its owner's to free. */
+/* The run's console goes, and the binding over it first: its layers are
+ * freed through the console's host, which the row holds. The run object stays
+ * its owner's to free. */
 static void hw_release(host_wasm *r)
 {
     moycore_run *row = moycore_run_of(r->rh);
     if (row) {
         moycore_run_use(row);
+        moy_wasm_close(&r->w);
         moycore_lua_close();             /* its scenes and paint images */
         moycore_run_close(&row->c);
         moycore_run_end(row);
@@ -781,7 +784,6 @@ void hw_free(host_wasm *r)
         }
     /* the store is the open run's; with another still open the next run's first row replaces it */
     if (G_RUNS == NULL && moy_uitree_wasm_end != NULL) moy_uitree_wasm_end();
-    moy_wasm_close(&r->w);
     if (r->env) wasm_runtime_destroy_exec_env(r->env);
     if (r->inst) wasm_runtime_deinstantiate(r->inst);
     if (r->module) wasm_runtime_unload(r->module);
