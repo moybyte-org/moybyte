@@ -78,6 +78,7 @@ typedef struct {
     moy_ball_t *ball;
     bool click, down;
     bool chord;                         // Mic+Backspace held, its cancel given
+    uint32_t said_held;                 // the held buttons the last KERNEL in line named
     int32_t ax, ay;
     char inject[K_INJECT];
     uint16_t in_head, in_n;
@@ -150,7 +151,8 @@ static void k_report(k_floor_t *k) {
         moy_k_printf("KERNEL input %s touch=%s kbd=%s ball=%s frame=%ums\r\n",
                  moy_ui_input() == MOY_UI_INPUT_TDECK ? "tdeck" : "touch",
                  k->touch == NULL ? "none" : k->touch->available ? "up" : "down",
-                 k->kbd == NULL ? "none" : k->kbd->available ? "up" : "down",
+                 k->kbd == NULL ? "none" : !k->kbd->available ? "down"
+                 : k->kbd->raw_mode ? "raw" : "ascii",
                  k->ball == NULL ? "none" : "up", (unsigned)k->frame_ms);
         int32_t b[4];
         for (int i = 0; moy_sh_floor_row(k->fl, i, b); i++) {
@@ -536,6 +538,14 @@ static bool k_floor_input(k_floor_t *k, uint32_t now, moy_sh_floor_in_t *in) {
     k->down = sp.down;
     in->x = sp.x;
     in->y = sp.y;
+    // What a person's keys and touches gave the screen, on serial as they
+    // come: a key typed, the held buttons changing (`start` is bit 14), the
+    // cancel, a press.
+    if (in->key || in->cancel || held != k->said_held || (in->ptr & 4)) {
+        k->said_held = held;
+        moy_k_printf("KERNEL in key=%d held=0x%x cancel=%d ptr=%d at %d %d\r\n", (int)in->key,
+                     (unsigned)held, (int)in->cancel, (int)in->ptr, (int)in->x, (int)in->y);
+    }
     return in->key || in->repeats || in->left || in->right || in->up || in->down || in->ptr;
 }
 
