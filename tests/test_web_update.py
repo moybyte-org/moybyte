@@ -348,6 +348,82 @@ def test_the_update_screen_lets_the_radio_go_on_exit(tmp_path):
     assert ws.leases.holders() == [] and ws.wifi.radio is False
 
 
+class _FailingOta(_FakeOta):
+    """A download that fails at its first slice, as one the network refused."""
+
+    def __init__(self):
+        _FakeOta.__init__(self)
+        self.error = None
+        self.cancelled = 0
+
+    def download_step(self):
+        self.error = "net error 101"
+        return False
+
+    def cancel(self):
+        self.cancelled += 1
+
+    def download_cancel(self):
+        self.cancelled += 1
+
+
+def test_a_failed_download_lets_the_radio_go_before_the_screen_is_left(tmp_path):
+    """The radio's holders on every way out (#86): a download that failed
+    leaves the screen saying why, and holds nothing however the screen is
+    left after it -- a person may never press its Back."""
+    ws = _ws(tmp_path)
+    ws.updater = _FailingOta()
+    ws.open_settings()
+    ui = ws.update_ui
+    ui.open_update_online()
+    assert "update" in ws.leases.holders()
+    ui._upd_phase = "downloading"
+    ui._pump_update(0)
+    assert ui._upd_phase == "error" and ui._upd_msg == "net error 101"
+    assert ws.wm.top_kind() == "update", "the reason stays on the glass"
+    assert ws.leases.holders() == [] and ws.wifi.radio is False
+    ui._exit_update()
+    assert ws.leases.holders() == [] and ws.updater.cancelled
+
+
+def test_a_check_that_finds_nothing_holds_no_radio(tmp_path):
+    ws = _ws(tmp_path)
+    ws.open_settings()
+    ui = ws.update_ui
+    ui.open_update_online()
+    ui._upd_phase = "uptodate"
+    ui._pump_update(0)
+    assert ws.leases.holders() == [] and ws.wifi.radio is False
+
+
+class _Addon:
+    def __init__(self):
+        self.stopped = 0
+
+    def stop(self):
+        self.stopped += 1
+
+
+def test_going_home_from_the_update_screen_lets_everything_go(tmp_path):
+    """Home (the bar's Moy, the dev channel's `desk`) closes the screen
+    without its Back: the download and the add-on's fetch it started are
+    dropped and the radio let go all the same."""
+    ws = _ws(tmp_path)
+    ws.updater = _FailingOta()
+    ws.open_settings()
+    ui = ws.update_ui
+    ui.open_update_online()
+    ui._upd_phase = "downloading"
+    addon = ui._addon = _Addon()
+    ws.home.go_home()
+    assert ws.wm.top_kind() != "update"
+    assert ws.leases.holders() == [] and ws.wifi.radio is False
+    assert addon.stopped == 1 and ws.updater.cancelled
+    ws.spine.wifi_hold("update")                  # another holder's, later
+    ws.home.go_home()
+    assert ws.leases.holders() == ["update"], "a closed screen releases nothing"
+
+
 def test_a_failed_hand_off_holds_no_radio(tmp_path):
     ws = _ws(tmp_path)
     h = _host(ws, tmp_path)

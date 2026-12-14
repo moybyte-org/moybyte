@@ -430,6 +430,12 @@ class _UpdateLayer(Layer):
         self.ws.update_ui._update_pointer(px, py, click)
         return True
 
+    def close(self):
+        """Left by a route of the shell's (going home): the install or
+        download it started dropped and the radio let go (update_ui's
+        `close`)."""
+        self.ws.update_ui.close()
+
     def back(self):
         """Esc (`InputPolicy.back`) is its page's back, as B, on every
         tier: back to Settings, the install dropped; past the point of no

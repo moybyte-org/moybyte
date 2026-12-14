@@ -1407,16 +1407,20 @@ int moy_sh_board_busy(const moy_sh_t *s) {
     return r != NULL && r->state == R_PARKED;
 }
 
-void moy_sh_board_runner_end(moy_sh_runner_t *r) {
-    if (r == NULL) {
-        return;
-    }
-    if (r->state == R_PARKED) {
+void moy_sh_board_runner_stop(moy_sh_runner_t *r) {
+    if (r != NULL && r->state == R_PARKED) {
         r->abort = 1;
         for (int i = 0; i < ABORT_TURNS && r->state == R_PARKED; i++) {
             turn(r);
         }
     }
+}
+
+void moy_sh_board_runner_end(moy_sh_runner_t *r) {
+    if (r == NULL) {
+        return;
+    }
+    moy_sh_board_runner_stop(r);
     if (moy_loop_job_drop != NULL) {
         moy_loop_job_drop(resume, r);
     }
@@ -1709,8 +1713,9 @@ static void serial_end(void *ctx, int r) {
     } else if (r == MOY_SH_EXIT) {
         moy_loop_say("SH exit %d", moy_sh_status(s));
         moy_sh_app_close(f->app);
-        moy_sh_board_runner_end(f->runner);
+        moy_sh_board_runner_stop(f->runner);
         moy_sh_free(s);
+        moy_sh_board_runner_end(f->runner);
         b_free(NULL, f);
     } else if (f->app != NULL) {
         serial_show(f);
@@ -1756,6 +1761,28 @@ static serial_t *serial_new(const char **err) {
     return f;
 }
 
+// A parked run nothing resumes (no VM: the loop runs no jobs) ended by its
+// Ctrl-C here, its end said as a resumed one's would be.
+static void serial_settle(serial_t *f) {
+    moy_sh_runner_t *r = f->runner;
+    if (moy_loop_vm() || r == NULL || r->state != R_PARKED) {
+        return;
+    }
+    r->abort = 1;
+    int k = MOY_SH_BUSY;
+    for (int i = 0; i < ABORT_TURNS && r->state == R_PARKED; i++) {
+        k = turn(r);
+    }
+    r->abort = 0;
+    f->stop = 0;                        // taken: the next run is not broken by it
+    if (moy_loop_job_drop != NULL) {
+        moy_loop_job_drop(resume, r);
+    }
+    if (k != MOY_SH_BUSY) {
+        serial_end(f, k);
+    }
+}
+
 bool moy_sh_board_line(const char *text) {
     moy_sh_t *s = moy_sh_running();
     if (s == NULL) {
@@ -1772,6 +1799,7 @@ bool moy_sh_board_line(const char *text) {
     if (moy_sh_board_busy(s)) {
         if (strcmp(text, "^C") == 0) {
             f->stop = 1;
+            serial_settle(f);
         } else {
             moy_loop_say_line("SH busy");
         }
@@ -1802,8 +1830,9 @@ void moy_sh_board_end(void) {
     if (s != NULL) {
         serial_t *f = moy_sh_ctx(s);
         moy_sh_app_close(f->app);
-        moy_sh_board_runner_end(f->runner);
+        moy_sh_board_runner_stop(f->runner);
         moy_sh_free(s);
+        moy_sh_board_runner_end(f->runner);
         b_free(NULL, f);
     }
 }

@@ -234,6 +234,34 @@ def test_a_failure_backs_off_doubling_to_its_ceiling(tmp_path, monkeypatch, boar
     step.stop()
 
 
+class _Stuck:
+    """A document in flight whose step breaks without letting its request
+    go: what holds the http worker's radio ("http") until it is closed."""
+
+    def __init__(self):
+        self.closed = 0
+
+    def step(self):
+        raise RuntimeError("the worker's request broke")
+
+    def close(self):
+        self.closed += 1
+
+
+def test_a_step_that_fails_lets_its_request_go(tmp_path, monkeypatch, board):
+    """Every end of the step closes what it fetched with (#86: a failed
+    update left `wifi_held ["http", "update"]` until the next reset)."""
+    _pages, routes, root = _absent(tmp_path, monkeypatch, b"new")
+    inst = Inst(root, MemNet(routes))
+    step = web_addon.AddonStep(inst, BASE + "carts-tdeck.json", absent=True)
+    assert step.start() and inst.held == 1
+    stuck = step._fetch = _Stuck()
+    step.phase = "index"
+    assert step.tick(1000) is False
+    assert step.error and stuck.closed == 1 and step._fetch is None
+    assert inst.held == 0
+
+
 def test_a_release_with_no_add_on_for_the_image_is_not_asked_again_by_the_loop(
         tmp_path, monkeypatch, board):
     """An image its release publishes no add-on for (a build of this tree)

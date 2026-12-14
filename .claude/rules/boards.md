@@ -206,7 +206,9 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   and `wifi_release(tag, pid=None)` take and drop rows of that table; a
   compiled program's http handle and the media service take theirs in C. The
   holders are `web` (released when the webhost's socket closes), `update` (taken before
-  the hand-off releases `web`), `settings` (the WIFI panel), `cart` (a run with
+  the hand-off releases `web`; the update screen lets it go on every way
+  out, going home included, and on a failure or nothing to install,
+  `update_ui._RESTS`), `settings` (the WIFI panel), `cart` (a run with
   the "network" permission), `link` (a match; taken before `link.start()`),
   `carts` (the Get Carts app while it fetches an index or a cart), `http`
   (an app's `moybyte.http` request while it runs: `runtime/system/dev_http.py`

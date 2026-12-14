@@ -154,7 +154,11 @@ int moy_sh_board_busy(const moy_sh_t *s);
 // Every run of the runner's on the caller's task, never parked.
 void moy_sh_board_runner_inline(moy_sh_runner_t *r);
 // Before the session is freed: a parked run is made to end (its waits end,
-// its poll answers Ctrl-C), then the task and the record go.
+// its poll answers Ctrl-C), so nothing runs in the session after.
+void moy_sh_board_runner_stop(moy_sh_runner_t *r);
+// After the session is freed (moy_sh_board_runner_stop before it): the task
+// and the record go. A session's free hops through its host's runner, so the
+// runner outlives it.
 void moy_sh_board_runner_end(moy_sh_runner_t *r);
 // A Ctrl-C byte on the dev channel while the serial session's run is parked:
 // true when one was (it is interrupted).

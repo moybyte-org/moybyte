@@ -78,6 +78,7 @@ typedef struct {
     moy_ball_t *ball;
     bool click, down;
     bool chord;                         // Mic+Backspace held, its cancel given
+    uint32_t said_held;                 // the held buttons the last KERNEL in line named
     int32_t ax, ay;
     char inject[K_INJECT];
     uint16_t in_head, in_n;
@@ -150,7 +151,8 @@ static void k_report(k_floor_t *k) {
         moy_k_printf("KERNEL input %s touch=%s kbd=%s ball=%s frame=%ums\r\n",
                  moy_ui_input() == MOY_UI_INPUT_TDECK ? "tdeck" : "touch",
                  k->touch == NULL ? "none" : k->touch->available ? "up" : "down",
-                 k->kbd == NULL ? "none" : k->kbd->available ? "up" : "down",
+                 k->kbd == NULL ? "none" : !k->kbd->available ? "down"
+                 : k->kbd->raw_mode ? "raw" : "ascii",
                  k->ball == NULL ? "none" : "up", (unsigned)k->frame_ms);
         int32_t b[4];
         for (int i = 0; moy_sh_floor_row(k->fl, i, b); i++) {
@@ -360,6 +362,13 @@ static void k_act(int choice) {
 bool moy_sh_board_line(const char *text);
 #endif
 #pragma weak moy_sh_board_line
+#if defined(MOY_INPUT_KBD_TDECK)
+#if __has_include("moy_lcd.h")
+#include "moy_lcd.h"
+#else
+void moy_lcd_rail_settled(void);
+#endif
+#endif
 
 static void k_card(k_floor_t *k) {
     #if defined(MOY_HAS_SPI2_SD_CS)
@@ -411,7 +420,6 @@ static void k_floor_up(k_floor_t *k) {
     bool any = false;
     int input = MOY_UI_INPUT_TOUCH;
     #if defined(MOY_INPUT_KBD_TDECK)
-    vTaskDelay(pdMS_TO_TICKS(400));     // the keyboard's C3 boots on the panel's rail
     input = MOY_UI_INPUT_TDECK;
     #endif
     if (moy_input_board_kbd(&k->kbd)) {
@@ -530,6 +538,14 @@ static bool k_floor_input(k_floor_t *k, uint32_t now, moy_sh_floor_in_t *in) {
     k->down = sp.down;
     in->x = sp.x;
     in->y = sp.y;
+    // What a person's keys and touches gave the screen, on serial as they
+    // come: a key typed, the held buttons changing (`start` is bit 14), the
+    // cancel, a press.
+    if (in->key || in->cancel || held != k->said_held || (in->ptr & 4)) {
+        k->said_held = held;
+        moy_k_printf("KERNEL in key=%d held=0x%x cancel=%d ptr=%d at %d %d\r\n", (int)in->key,
+                     (unsigned)held, (int)in->cancel, (int)in->ptr, (int)in->x, (int)in->y);
+    }
     return in->key || in->repeats || in->left || in->right || in->up || in->down || in->ptr;
 }
 
@@ -587,6 +603,11 @@ void moy_kernel_recovery(int why) {
     } else {
         moy_k_printf("KERNEL recovery panel err=0x%x\r\n", e);
     }
+    #endif
+    #if defined(MOY_INPUT_KBD_TDECK)
+    // The keyboard's C3 boots on the rail the panel's bring-up raised; the
+    // card waits for that rail itself (native/moy_sd).
+    moy_lcd_rail_settled();
     #endif
     k_card(k);
     #if K_FLOOR

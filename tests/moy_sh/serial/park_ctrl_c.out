@@ -1,0 +1,11 @@
+> sh sleep 2
+> sh echo after
+SH busy
+> %novm
+> sh ^C
+SH 
+SH end 130
+> sh echo free
+SH free
+SH end 0
+[exit 0]

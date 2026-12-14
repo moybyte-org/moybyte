@@ -2997,11 +2997,14 @@ class Workstation:
         """Every surface that can hold an edit is left (`leave_surface`): each
         registered app, Settings (a Name still typed, its radio lease), the
         task manager (its page's visit), the run (a cart app's editor handles) and the Editor where it holds the
-        run's project or the theme's icons. Going home and the hand-off to an
+        run's project or the theme's icons, and the update screen (what it
+        started dropped, the radio let go). Going home and the hand-off to an
         update take it; each `close()` is change-gated, so a surface with
         nothing pending costs nothing."""
         for app in self.app_layers:
             self.leave_surface(app.id)
+        if self._update_ui is not None:
+            self.leave_surface("update")
         if self._settings_layer is not None:
             self.leave_surface(self.SETTINGS)
         if self._tasks_layer is not None:

@@ -218,6 +218,23 @@ esp_err_t moy_lcd_board_up(void);
 int moy_lcd_board_light(int level);
 #endif
 
+// THE RAIL (`power poweron`): when the bring-up raised it, 0 where the board
+// names none. What rides it -- the card on this bus, the T-Deck keyboard's
+// C3 -- answers only once it has settled: a card asked straight after the
+// panel's bring-up answered card_init with a timeout (#86).
+#define MOY_LCD_RAIL_SETTLE_US 400000
+static int64_t s_rail_us;
+
+void moy_lcd_rail_settled(void) {
+    if (s_rail_us == 0) {
+        return;
+    }
+    int64_t left = s_rail_us + MOY_LCD_RAIL_SETTLE_US - moy_now_us();
+    if (left > 0) {
+        vTaskDelay(pdMS_TO_TICKS((uint32_t)((left + 999) / 1000)));
+    }
+}
+
 // The light's driver state (moy_lcd_kbacklight).
 static int s_bl_step;               // 0 off, 1..16
 static int64_t s_bl_off_us;         // when the pin last went low for off
@@ -412,7 +429,11 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     s_dc = moy_board_pin("spi2", "tft_dc");
     #endif
     s_bl = moy_board_pin("backlight", "bl");
-    moy_lcd_park_pin(moy_board_pin("power", "poweron"), 1);
+    int rail = moy_board_pin("power", "poweron");
+    moy_lcd_park_pin(rail, 1);
+    if (rail >= 0 && s_rail_us == 0) {
+        s_rail_us = moy_now_us();
+    }
     moy_lcd_park_pin(moy_board_pin("spi2", "sd_cs"), 1);
     moy_lcd_park_pin(moy_board_pin("spi2", "radio_cs"), 1);  // the SX1262 off the bus until moy_lora adds its device
     moy_lcd_park_pin(cs, 1);
