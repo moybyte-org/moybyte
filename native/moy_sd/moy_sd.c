@@ -127,12 +127,13 @@ __attribute__((constructor)) static void sd_axi_deadlock_check(void) {
 // A card on the SPI panel's host is reached only with the panel's gate held:
 // the bus's turn, and where the card's MISO is the panel's D/C pad (the
 // CoreS3's), the feeder drained and the pad turned to the card
-// (native/moy_lcd's moy_lcd_card_gate, which nests). Weak: a board without
-// that panel calls nothing.
+// (native/moy_lcd's moy_lcd_card_gate, which nests). Weak, as is
+// moy_lcd_rail_settled below: a board without that panel calls nothing.
 #if __has_include("moy_lcd.h")
 #include "moy_lcd.h"
 #else
 void moy_lcd_card_gate(int on);
+void moy_lcd_rail_settled(void);
 #endif
 #pragma weak moy_lcd_card_gate
 static void card_gate(int on) {
