@@ -654,6 +654,20 @@ def moy_mark(pal, scale=3, size=None, bg=None):
     return "data:image/png;base64," + base64.b64encode(png).decode("ascii")
 
 
+def favicon_ico(pal):
+    """favicon.ico, beside the page: Moy at 16, 32 and 48 pixels (an art pixel
+    1, 2 and 3 of them, transparent round him), each a PNG entry. A file, not
+    a data: URI, so that what fetches /favicon.ico finds him too."""
+    import base64, struct
+    pngs = [base64.b64decode(moy_mark(pal, k).split(",", 1)[1]) for k in (1, 2, 3)]
+    at = 6 + 16 * len(pngs)
+    entries = b""
+    for k, png in zip((1, 2, 3), pngs):
+        entries += struct.pack("<BBBBHHII", 16 * k, 16 * k, 0, 0, 1, 32, len(png), at)
+        at += len(png)
+    return struct.pack("<HHH", 0, 1, len(pngs)) + entries + b"".join(pngs)
+
+
 def place_image(blob, rel, out, shared=None):
     """Write the image `blob` and its gzip at `rel` under `out` and return the
     url the page names it by, relative to the page. With `shared` (the site
@@ -1395,7 +1409,7 @@ def page(pal, has_player, cards, channel=None, stills=False):
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAhUlEQVR42mNgGAW4wX8y8dB3ANig5rI5ZGFqOGTAHIBi8aHDx1HwyHPAgEfBcHAAydl0cDrg/8cXKJiQOCVRNLgdgC6PS3z4OYDaeOg5gJDDaB4FA+4AQgUM3dLAgDtg5OaCEeUAFIfUqQZTFZPSUBncDsCVHalh8aBxAKGuGbXUDw4HAAAJtsp8ecvLrQAAAABJRU5ErkJggg==">
+<link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
 <title>%(title_pre)smoybyte &mdash; a small operating system for ESP32 boards</title>
 %(robots)s
 <meta name="description" content="A small operating system for ESP32 boards. Its software is cartridges you can open, change and run on the board itself. Try it in the browser.">
@@ -1877,6 +1891,8 @@ def main():
 
     with open(os.path.join(out, "index.html"), "w", encoding="utf-8") as f:
         f.write(page(palette(), has_player, cards, args.channel, stills))
+    with open(os.path.join(out, "favicon.ico"), "wb") as f:
+        f.write(favicon_ico(palette()))
 
     total = sum(os.path.getsize(os.path.join(d, n))
                 for d, _, ns in os.walk(out) for n in ns)
