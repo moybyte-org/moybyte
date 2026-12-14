@@ -28,6 +28,24 @@ def test_each_flat_name_is_its_runtime_module():
     assert split == []
 
 
+def test_a_name_spelled_through_its_folder_is_its_runtime_module():
+    """`runtime.host.glass_binding` is `runtime.glass_binding`: a second
+    module object of a binding registers its own callbacks with the one C
+    library (the glass's word that a buffer went), and the first's state is
+    never told."""
+    here = runtime.__path__[0]
+    split = []
+    for folder in runtime.__path__[1:]:
+        pkg = "runtime." + os.path.relpath(folder, here).replace(os.sep, ".")
+        if not hasattr(importlib.import_module(pkg), "__path__"):
+            continue            # the folder's name is a module's (runtime.uitree): no way through
+        for f in sorted(os.listdir(folder)):
+            if f.endswith(".py") and f != "__init__.py":
+                if importlib.import_module(pkg + "." + f[:-3]) is not sys.modules["runtime." + f[:-3]]:
+                    split.append(pkg + "." + f[:-3])
+    assert split == []
+
+
 def _binds(stmts):
     """{bound name: (module, attribute)} for an arm of plain imports, with
     the package spelled away; None for an arm that does anything else."""

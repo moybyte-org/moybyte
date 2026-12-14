@@ -29,7 +29,10 @@ stages every module flat into `modules/` (`tools/board_config.py`), so `import
 console` names one module wherever its file sits, and `runtime/__init__.py`
 spans the package path over every subfolder, so `runtime.<name>` does too. On
 the host the bare name IS that module object (`runtime.FlatFinder`, first on
-`sys.meta_path`), so a module imports a sibling by its device name alone, and
+`sys.meta_path`), and so is the name spelled through its folder
+(`runtime.host.glass_binding`): a binding's state and the callbacks it gives
+its C library exist once a process. So a module imports a sibling by its
+device name alone, and
 `tests/test_one_namespace.py` fails a file that adds a `from runtime import`
 fallback behind it. A
 basename exists once in the tree, `device/` included; the stager refuses a

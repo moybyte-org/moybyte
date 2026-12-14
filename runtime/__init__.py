@@ -65,18 +65,30 @@ class FlatFinder:
     """`import console` is `runtime.console`, one module object, as a board's
     flat image has one: the boards and the browser freeze every runtime file
     by basename, and here a bare runtime name resolves to the package's
-    module. It sits first on `sys.meta_path`, so a build-staged copy on
-    `sys.path` never stands in for the source."""
+    module. So does a name spelled through its folder
+    (`runtime.host.glass_binding`): a second module object of a binding
+    would keep its own state beside the one C library both load, and the
+    glass tells one of them alone that a buffer went. It sits first on
+    `sys.meta_path`, so a build-staged copy on `sys.path` never stands in
+    for the source."""
 
     names = frozenset()
+    folders = frozenset()       # "runtime.host", ...: each folder as a package spells it
 
     def find_spec(self, fullname, path=None, target=None):
-        if path is not None or fullname not in self.names:
+        name = fullname
+        if path is not None:
+            head, _, name = fullname.rpartition(".")
+            if head not in self.folders:
+                return None
+        if name not in self.names:
             return None
-        return _ModuleSpec(fullname, _SameModule(fullname))
+        return _ModuleSpec(fullname, _SameModule(name))
 
 
 FlatFinder.names = _flat_names()
+FlatFinder.folders = frozenset(
+    "runtime." + _os.path.relpath(f, __path__[0]).replace(_os.sep, ".") for f in _folders())
 _sys.meta_path[:] = [f for f in _sys.meta_path
                      if type(f).__qualname__ != "FlatFinder"]
 _sys.meta_path.insert(0, FlatFinder())

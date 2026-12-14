@@ -106,3 +106,31 @@ def test_a_test_that_leaves_another_canvas_module_is_named(cv, monkeypatch):
         assert sys.modules["device_canvas"] is device_canvas
     conftest._canvas_module_kept("tests/test_x.py::test_y")
     assert type(cv).cache_bytes.__globals__["_SHORT"] is device_canvas._SHORT
+
+
+def test_a_drop_reaches_the_canvas_whatever_name_imported_the_glass(cv):
+    """The glass tells ONE callback that a buffer went
+    (`moy_glass_on_gone`), and the binding that loads the library registers
+    its own: a second module object of `glass_binding`, imported through
+    its folder, took the word from the one whose canvases the shell draws
+    on, and a dropped cache's canvas went on writing its freed pixels (a
+    worker dead under the chaos goldens). The folder's name is the same
+    module (`runtime.FlatFinder`)."""
+    import ctypes
+
+    from runtime import glass_binding
+    from runtime.host import glass_binding as by_folder
+    try:
+        by_folder._lib()
+        lay = cv.new_cache(64, 32, mm.BACKDROP)
+        view = lay._buf
+        mm.chaos(mm.CHAOS_DROP)
+        cv.new_layer(8, 8).release()        # a take: the cache drops
+        assert not lay.live
+        assert len(lay._buf) == 2, "the canvas still draws into the dropped cache's pixels"
+        with pytest.raises(ValueError):
+            view[0]                         # released with its row
+    finally:
+        glass_binding._lib().moy_glass_on_gone(
+            ctypes.cast(glass_binding._ON_GONE, ctypes.c_void_p))
+    assert by_folder is glass_binding
