@@ -227,7 +227,10 @@ class Walk:
         self.taps += 1
 
     def sub(self, key, what):
-        self.tap(self.val("ws._g['_jsub'](%r)" % key), what)
+        # a step's buttons are laid out by the frame that draws it, which can
+        # come after the step itself changed: wait for the rect, then tap
+        self.tap(self.until("ws._g['_jsub'](%r)" % key, "%s on the glass" % what,
+                            timeout=10.0), what)
 
     def type(self, text, enter=True, clear=0):
         """`text` typed on the on-screen keyboard where one came up, a
