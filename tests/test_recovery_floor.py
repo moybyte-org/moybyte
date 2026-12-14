@@ -146,6 +146,28 @@ def test_the_editor_edits_system_settings_on_the_floor(built, board, tmp_path):
     assert [r[0] for r in got["rows"]] == ["retry", "safe", "reboot"]
 
 
+def test_the_cancel_takes_the_t_decks_editor_to_its_key_row_and_a_step_moves_along_it(
+        built, tmp_path):
+    """The T-Deck's cancel (Mic+Backspace, the floor's `cancel`) puts a
+    full-screen app's keys in reach: its row, focus on its first key (the
+    editor's Save). A trackball step moves the focus, which the floor draws
+    in the frame of the step: Enter on Exit then asks for a changed text, and
+    n leaves it unsaved, the floor's prompt back."""
+    d = tmp_path / "sd" / "moybyte"
+    (d / "files").mkdir(parents=True)
+    path = d / "notes.txt"
+    path.write_text("hello\n")
+    changed = _type("edit /sd/moybyte/notes.txt\n") + _type("ab") + [{"cancel": 1}, {}]
+    asked = changed + [{"right": 1}, {}, {"key": 13}, {}]
+    got = render("tdeck", steps=asked, root=str(tmp_path))
+    lines = got["screen"].splitlines()
+    assert lines[0] == "\x1b[38;2;41;173;255medit notes.txt *\x1b[0m"
+    assert "Save the changes? y yes, n no" in lines[-1]
+    got = render("tdeck", steps=asked + _type("n"), root=str(tmp_path))
+    assert "edit notes.txt" not in got["screen"] and got["line"] == ""
+    assert path.read_text() == "hello\n"
+
+
 @pytest.mark.parametrize("board", sorted(CONSOLES))
 def test_a_tap_on_a_button_is_its_choice(built, board):
     first = render(board)
