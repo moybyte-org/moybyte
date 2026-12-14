@@ -113,6 +113,8 @@ class UpdateUI:
         self._upd_at = 0              # update screen: timestamp the install finished
         self._online_manifest = None  # the fetched update manifest dict
         self._addon = None            # the browser console add-on's fetch while it runs
+        self._open = False            # the screen is open: a way out of it lets go (`close`)
+        self._live = False            # the screen holds the radio for a check or a download
         # The version the last online check offered ("0.9"), which About's
         # Updates row says is ready; None after one found nothing newer.
         self.offered = None
@@ -133,6 +135,7 @@ class UpdateUI:
         self.ws.wm.goto("update")     # Stage 6e: push the update screen onto the back-stack
         self.ws.mark_dirty()
         self._page().open()
+        self._open = True
         self._upd_bin = None
         self._upd_msg = ""
         u = self.ws.updater
@@ -159,6 +162,7 @@ class UpdateUI:
         self.ws.wm.goto("update")     # Stage 6e: push the update screen onto the back-stack
         self.ws.mark_dirty()
         self._page().open()
+        self._open = True
         self._upd_bin = None
         self._upd_msg = ""
         self._online_manifest = None
@@ -168,7 +172,8 @@ class UpdateUI:
             return
         if self._boot_verdict_phase():
             return
-        self.ws.spine.wifi_hold("update")            # the radio lease: _exit_update lets go
+        self.ws.spine.wifi_hold("update")            # the radio lease: every way out lets go
+        self._live = True
         self._check_armed = False              # gate: draw CHECKING... before the blocking fetch
         self._upd_phase = "checking"
 
@@ -180,6 +185,7 @@ class UpdateUI:
         self.ws.wm.goto("update")
         self.ws.mark_dirty()
         self._page().open()
+        self._open = True
         self._upd_bin = None
         self._upd_msg = ""
         if getattr(self.ws, "c6_updater", None) is None:
@@ -187,6 +193,7 @@ class UpdateUI:
             self._upd_msg = "no c6 updater"
             return
         self.ws.spine.wifi_hold("update")            # the same lease: the manifest rides the link
+        self._live = True
         self._check_armed = False              # CHECKING... paints first
         self._upd_phase = "c6_checking"
 
@@ -246,7 +253,32 @@ class UpdateUI:
         """Leave the update screen back to Settings, dropping any in-progress install
         or download (the inactive slot may be half-written, but it was never set
         bootable; the socket and any partial file are closed)."""
-        u = self.ws.updater
+        self._let_go()
+        self._open = False
+        if self._pg is not None:
+            self._pg.close()
+        self.ws.wm.goto("settings")   # Stage 6e: pop the update screen, back to Settings
+        self.ws.mark_dirty()
+
+    def close(self):
+        """The screen left by a route of the shell's (going home: the bar's
+        Moy, `Workstation.leave_every_surface`): what it started is dropped
+        and the radio let go, as `_exit_update` does. Past the point of no
+        return ("done": the reboot's own call) nothing is touched."""
+        if not self._open or self._upd_phase == "done":
+            return
+        self._let_go()
+        self._open = False
+        if self._pg is not None:
+            self._pg.close()
+
+    def _let_go(self, cancel=True):
+        """Stop what the screen started -- the browser console add-on's fetch
+        and, with `cancel`, the updater's install or download and the C6's --
+        and let the radio ("update") go: every way out of the screen, and
+        (without `cancel`: what a remote updater says stays on its screen) a
+        phase that waits on the person with nothing in flight (`_RESTS`)."""
+        u = self.ws.updater if cancel else None
         if u is not None:
             try:
                 u.cancel()
@@ -256,7 +288,7 @@ class UpdateUI:
                 u.download_cancel()
             except Exception:
                 pass
-        cu = getattr(self.ws, "c6_updater", None)
+        cu = getattr(self.ws, "c6_updater", None) if cancel else None
         if cu is not None:
             try:
                 cu.cancel()
@@ -265,11 +297,8 @@ class UpdateUI:
         addon, self._addon = self._addon, None
         if addon is not None:
             addon.stop()                            # the shelf as it was
+        self._live = False
         self.ws.spine.wifi_release("update")        # the screen was the radio's reason
-        if self._pg is not None:
-            self._pg.close()
-        self.ws.wm.goto("settings")   # Stage 6e: pop the update screen, back to Settings
-        self.ws.mark_dirty()
 
     def _in_slot(self):
         """True when the image is already in the inactive slot (streamed there and
@@ -403,7 +432,19 @@ class UpdateUI:
 
     def _pump_update(self, dt):
         """Advance the install one chunk (called each painted frame on the update
-        screen). Drives begin->step*N->finish->reset through the updater backend."""
+        screen). Drives begin->step*N->finish->reset through the updater backend.
+        A phase that waits on the person with nothing in flight (`_RESTS`:
+        a failure, nothing to install) holds no radio, however the screen is
+        left after it."""
+        self._rest()
+        self._pump(dt)
+        self._rest()
+
+    def _rest(self):
+        if self._live and self._upd_phase in _RESTS:
+            self._let_go(cancel=False)
+
+    def _pump(self, dt):
         u = self.ws.updater
         ph = self._upd_phase
         if ph and ph.startswith("c6_"):
@@ -808,6 +849,9 @@ s = ui.state(cap="", head=ui.model(key="n", n="", text=""), bar=False, frac=0,
              c_label="", c_words="", c_page="", c_store="", m_title="", m_line="", m_cause="")
 
 
+# The phases that wait on the person with nothing in flight: reaching one lets
+# the radio go (`UpdateUI._rest`).
+_RESTS = ("error", "uptodate", "nopublish", "cable", "c6_uptodate")
 # B leaves these; A leaves the last eight too (but where it opens the install page)
 _LEAVE_ANY = ("error", "uptodate", "updated", "rolledback", "nopublish", "handed", "c6_uptodate",
               "cable")

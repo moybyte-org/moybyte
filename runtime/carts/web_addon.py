@@ -483,15 +483,7 @@ class AddonStep:
 
     def stop(self):
         """Drop the step, the shelf as it was, and let the radio go."""
-        job, self._job = self._job, None
-        if job is not None:
-            if not job.cancel():
-                job.finish()            # past the point of no return: it lands
-            while not job.finished and job.step():
-                pass
-        if self._fetch is not None:
-            self._fetch.close()
-            self._fetch = None
+        self._drop()
         self._gone = None
         if self._swept is not None:
             self._swept = None
@@ -501,6 +493,20 @@ class AddonStep:
         if self._held:
             self._held = False
             self.inst.release()
+
+    def _drop(self):
+        """The install under way and the document being fetched let go, so
+        no request of theirs is left holding the http worker's radio
+        ("http", runtime/system/dev_http.py): every end of the step's."""
+        job, self._job = self._job, None
+        if job is not None:
+            if not job.cancel():
+                job.finish()            # past the point of no return: it lands
+            while not job.finished and job.step():
+                pass
+        if self._fetch is not None:
+            self._fetch.close()
+            self._fetch = None
 
     def tick(self, budget_ms=STEP_MS):
         """One frame's share: True while the step wants the next frame."""
@@ -696,8 +702,7 @@ class AddonStep:
                 self._wait = min(self._wait * 2, RETRY_MAX_MS)
             self._ended = _now()
             _ci._log("release: %s" % error)
-        if self._job is not None:
-            self._job = None
+        self._drop()
         if self._held:
             self._held = False
             self.inst.release()
