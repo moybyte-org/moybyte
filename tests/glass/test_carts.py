@@ -243,10 +243,15 @@ def _psram_heap(board):
 
 
 def _free_heaps(board):
-    """(internal SRAM free, PSRAM free) after a collection, so garbage a frame
-    grab left on the Python heap is not read as a cost of what is measured."""
-    board.pyval("(__import__('gc').collect(), 1)[1]", strict=True)
-    return _internal_heap(board)[0], _psram_heap(board)[0]
+    """(internal SRAM free, PSRAM free, the Python heap's bytes) after a
+    collection, so garbage a frame grab left on the Python heap is not read as
+    a cost of what is measured. The heap's bytes are what its areas hold
+    after the collection (`gc.areas()`, tools/patch_gc_meters.py): an area
+    it grows is PSRAM it takes for whatever it next allocates, and a tail
+    its sweep cuts (tools/patch_gc_shrink_tail.py) is PSRAM it gives back."""
+    held = board.pyval("(lambda g: (g.collect(), g.areas()[1])[1])(__import__('gc'))",
+                       strict=True)
+    return _internal_heap(board)[0], _psram_heap(board)[0], held
 
 
 def _cache_bytes(board):
@@ -305,7 +310,7 @@ def pause_menu_holds_the_heap(board, spec="star"):
         assert st.get("cart") and not st.get("cart_error"), st
         title = st["cart"]
         floor = board.pyval("__import__('moycore').sram_report()[2]", strict=True)
-        sram0, psram0 = _free_heaps(board)
+        sram0, psram0, gc0 = _free_heaps(board)
         cache0 = _cache_bytes(board)
         strips0 = _pause_strips(board) if glass.CHAOS == "refuse" else 0
 
@@ -314,7 +319,7 @@ def pause_menu_holds_the_heap(board, spec="star"):
         board.drain(1.0)
         assert board.pyval("ws.pause.open", strict=True) is True
         assert board.pyval("ws.run.player.pace.paused", strict=True) is True
-        sram1, psram1 = _free_heaps(board)
+        sram1, psram1, gc1 = _free_heaps(board)
         cache1 = _cache_bytes(board)
         stand = _pause_strips(board) - strips0 if glass.CHAOS == "refuse" else 0
 
@@ -328,23 +333,28 @@ def pause_menu_holds_the_heap(board, spec="star"):
         f0 = st["frames"]
         board.drain(1.0)
         assert board.state(keys=("frames",))["frames"] > f0, "the game is not ticking after resume"
-        sram2, psram2 = _free_heaps(board)
+        sram2, psram2, gc2 = _free_heaps(board)
         cache2 = _cache_bytes(board)
     finally:
         if paused:
             board.pyexec("ws.pause.close()")
         board.leave_cart()
     print("\nPAUSE internal SRAM free %d -> %d (open) -> %d, floor %d; "
-          "PSRAM free %d -> %d (open) -> %d; caches %d -> %d (open) -> %d"
-          % (sram0, sram1, sram2, floor, psram0, psram1, psram2, cache0, cache1, cache2))
+          "PSRAM free %d -> %d (open) -> %d; caches %d -> %d (open) -> %d; "
+          "Python heap %d -> %d (open) -> %d"
+          % (sram0, sram1, sram2, floor, psram0, psram1, psram2, cache0, cache1, cache2,
+             gc0, gc1, gc2))
     assert min(sram0, sram1, sram2) >= floor, (sram0, sram1, sram2, floor)
     assert sram0 - sram1 <= WASM_RUN_SRAM_MAX, (sram0, sram1)
-    # what the card took and left, less what the ledger's caches took and left
-    # and, under `refuse`, the strip layers standing in for its cache
-    assert (psram0 - psram1) - (cache1 - cache0) - stand <= PAUSE_PSRAM_MAX, \
-        (psram0, psram1, cache0, cache1, stand)
-    assert (psram0 - psram2) - (cache2 - cache0) <= PAUSE_PSRAM_LEAK_MAX, \
-        (psram0, psram2, cache0, cache2)
+    # what the card took and left, less what the ledger's caches took and left,
+    # the Python heap's growth (an area grown for the card's widgets where the
+    # run's live blocks filled the heap, which the drift checks hold: one
+    # area grown or not is the heap's, test_perf_drift_gc_heap) and, under
+    # `refuse`, the strip layers standing in for its cache
+    assert (psram0 - psram1) - (cache1 - cache0) - (gc1 - gc0) - stand <= PAUSE_PSRAM_MAX, \
+        (psram0, psram1, cache0, cache1, gc0, gc1, stand)
+    assert (psram0 - psram2) - (cache2 - cache0) - (gc2 - gc0) <= PAUSE_PSRAM_LEAK_MAX, \
+        (psram0, psram2, cache0, cache2, gc0, gc2)
     return {"sram": (sram0, sram1, sram2), "psram": (psram0, psram1, psram2)}
 
 
