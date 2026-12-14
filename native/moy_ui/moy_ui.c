@@ -737,7 +737,7 @@ const uint8_t *moy_ui_moy(int *clear) {
 }
 
 // The slots, tools/make_icons.py's order (runtime/toolkit/iconsets.py SLOTS;
-// tests/test_ui_parts.py holds the two equal).
+// tests/test_icon_sets.py holds the three equal).
 static const char *const s_icon_slots[] = {
     "moy", "home", "wifi", "wifi_off", "battery", "search", "play", "projects",
     "paint", "storybook", "files", "calc", "getcarts", "settings", "music", "notes",
@@ -754,7 +754,7 @@ static const char *const s_icon_slots[] = {
     "trans_none", "trans_fade", "trans_swipe", "brush", "resize", "pointer", "grid",
     "volume", "loop", "trophy", "lock", "heart", "spark", "smile", "key", "secret",
     "pause", "prev", "next", "stop", "retry", "minus", "plus", "playlist",
-    "equalizer", "pulse", "moymesh", "sun", "mic",
+    "equalizer", "pulse", "moymesh", "sun", "mic", "handbook", "terminal",
 };
 #define ICON_SLOTS ((int)(sizeof(s_icon_slots) / sizeof(s_icon_slots[0])))
 _Static_assert(MOY_UI_ICON_FIRST + ICON_SLOTS <= MOY_FONT_INDEX,

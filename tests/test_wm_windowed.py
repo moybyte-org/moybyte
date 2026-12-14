@@ -2643,8 +2643,8 @@ def test_a_dead_window_releases_its_buffer_and_the_backdrop_survives_a_relayout(
 # installs each window's layout context: a row the console shared, or one read
 # from the last window installed, lays an app out at the other window's size.
 TWO_WINDOWS = (
-    "6ecdd575395f94a4214cca177be5029f97cfb2911ba1b41e9b78b40344ea0723",
-    "060fdb02ff014fb9537c030023b532c585dae29d6199d7c55fb25b3cc3045d48",
+    "ef6fd174030a00e4d076bfaa571cb8e92de7d63b26a34efeedaaae66cfc0708b",
+    "b2a8117e5180ca6a700c4b48ea1d18e41a36e2abead1b042ae57de1fa813ab31",
 )
 
 

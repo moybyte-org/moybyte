@@ -19,6 +19,7 @@
    "game": "#c9d3e6",
    "getcarts": "#46b843",
    "grid": "#9fd0ff",
+   "handbook": "#e2582e",
    "heart": "#e2582e",
    "home": "#f2a65a",
    "key": "#f5c542",
@@ -43,6 +44,7 @@
    "star_on": "#f5c542",
    "storybook": "#e2582e",
    "sun": "#f5c542",
+   "terminal": "#c9d3e6",
    "trash": "#c9d3e6",
    "trophy": "#f5c542",
    "volume": "#c9d3e6",
@@ -83,84 +85,84 @@
  "masks": {
   "coast-16": {
    "bpp": 2,
-   "bytes": 4432,
+   "bytes": 4529,
    "layer": "ink",
    "set": "coast",
    "size": 16
   },
   "coast-20": {
    "bpp": 4,
-   "bytes": 11574,
+   "bytes": 11814,
    "layer": "ink",
    "set": "coast",
    "size": 20
   },
   "coast-24": {
    "bpp": 4,
-   "bytes": 16324,
+   "bytes": 16700,
    "layer": "ink",
    "set": "coast",
    "size": 24
   },
   "default-16": {
    "bpp": 2,
-   "bytes": 5581,
+   "bytes": 5681,
    "layer": "ink",
    "set": "default",
    "size": 16
   },
   "default-20": {
    "bpp": 4,
-   "bytes": 14344,
+   "bytes": 14584,
    "layer": "ink",
    "set": "default",
    "size": 20
   },
   "default-24": {
    "bpp": 4,
-   "bytes": 19701,
+   "bytes": 20077,
    "layer": "ink",
    "set": "default",
    "size": 24
   },
   "luna-16": {
    "bpp": 2,
-   "bytes": 4555,
+   "bytes": 4655,
    "layer": "ink",
    "set": "luna",
    "size": 16
   },
   "luna-20": {
    "bpp": 4,
-   "bytes": 11825,
+   "bytes": 12065,
    "layer": "ink",
    "set": "luna",
    "size": 20
   },
   "luna-24": {
    "bpp": 4,
-   "bytes": 16352,
+   "bytes": 16728,
    "layer": "ink",
    "set": "luna",
    "size": 24
   },
   "luna.fill-16": {
    "bpp": 2,
-   "bytes": 2191,
+   "bytes": 2260,
    "layer": "fill",
    "set": "luna",
    "size": 16
   },
   "luna.fill-20": {
    "bpp": 4,
-   "bytes": 5178,
+   "bytes": 5376,
    "layer": "fill",
    "set": "luna",
    "size": 20
   },
   "luna.fill-24": {
    "bpp": 4,
-   "bytes": 7031,
+   "bytes": 7311,
    "layer": "fill",
    "set": "luna",
    "size": 24
@@ -433,7 +435,9 @@
   "pulse",
   "moymesh",
   "sun",
-  "mic"
+  "mic",
+  "handbook",
+  "terminal"
  ],
  "tiers": {
   "desktop": [

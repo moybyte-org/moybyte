@@ -178,7 +178,7 @@ through the toolkit's engine (`native/moy_ui/moy_ui_api.h`), with a one-row
 text view under it for the prompt line, the history, completion and the key
 rows, all of it in the face's record in PSRAM, taken at the first open. The
 Terminal system app (`runtime/apps/terminal_app.py` on its identity cart
-`system_carts/moybyte.terminal.moy`, the code icon, after the other built-in
+`system_carts/moybyte.terminal.moy`, its own `terminal` icon, after the other built-in
 apps) launches it in the console, handing it the host's frame and the
 frame's keys; the recovery console (§2) opens the same face from the kernel.
 There is no new drawing path, and the shell holds no pixels. A typed line is

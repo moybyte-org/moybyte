@@ -2,7 +2,7 @@
 
 The favicon is generated from `runtime/shell/chrome._ICON_ART["moy"]` -- the art the
 boot splash and the launcher header already use -- and embedded in the page as a
-data: URI. That is the point: a hand-drawn PNG checked in beside it would be a
+data: URI; the project site writes it as favicon.ico beside its page. That is the point: a hand-drawn PNG checked in beside it would be a
 second copy of the mascot, free to drift the moment anyone touches the art, and
 nothing would notice because a favicon is the one image nobody looks at closely.
 
@@ -57,8 +57,25 @@ def test_moy_is_transparent_where_the_art_says_he_is():
     assert 255 in alphas, "nothing is opaque -- the mascot is missing"
 
 
-def test_the_marketing_site_wears_the_same_face():
-    """moybyte.com and the console must not have different mascots -- it is the
-    same product, and the site already generates its whole palette from
-    libmoy's MOY64 (gfx_binding.moy64) for exactly this reason."""
-    assert _embedded(SITE) == _embedded(PAGE)
+def test_the_project_site_wears_the_same_face():
+    """os.moybyte.com and the console must not have different mascots -- it is
+    the same product. The site's page names favicon.ico beside it, which
+    site/build.py writes: Moy at 16, 32 and 48 pixels, its 32 the page's."""
+    import importlib.util
+    import io
+    from PIL import Image
+    assert 'rel="icon" href="favicon.ico"' in SITE.read_text(encoding="utf-8")
+    spec = importlib.util.spec_from_file_location("moy_site_build", SITE)
+    site = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(site)
+    ico = site.favicon_ico(site.palette())
+    reserved, kind, n = struct.unpack("<HHH", ico[:6])
+    assert (reserved, kind, n) == (0, 1, 3)
+    pngs = {}
+    for k in range(n):
+        w, _h, _c, _r, _p, bpp, size, at = struct.unpack("<BBBBHHII", ico[6 + 16 * k:22 + 16 * k])
+        assert bpp == 32 and ico[at:at + 8] == b"\x89PNG\r\n\x1a\n"
+        pngs[w] = Image.open(io.BytesIO(ico[at:at + size])).convert("RGBA")
+    assert sorted(pngs) == [16, 32, 48]
+    page = Image.open(io.BytesIO(_embedded())).convert("RGBA")
+    assert pngs[32].tobytes() == page.tobytes()
