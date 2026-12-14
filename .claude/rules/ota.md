@@ -229,7 +229,10 @@ paths:
     Settings polls its scan and join, the web console's switch binds from its
     poll, and an http request or a stream `dial()`s and lets its worker's
     task wait (`moy_net_dialing`). The headless Zero's `connect()` is the one
-    blocking wait: it has no frame.
+    blocking wait: it has no frame. The updater's own requests do not wait
+    on a worker, so a check or a download's start that the network's gate
+    refuses after the link polled up (`moy_ota.NET_REFUSED`: the link went in
+    between, #86) dials and polls the link again, once, before it fails.
   - **Bump `moy_ota.FIRMWARE_VERSION` only via `make release`** — a hand bump
     desynchronises the stamp CI reads back out of the artifact, and a manifest
     advertising a version the image does not carry offers the same install

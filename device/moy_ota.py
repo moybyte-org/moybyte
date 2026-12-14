@@ -46,6 +46,15 @@ UPDATE_DIR = "/sd/update"    # the T-Deck default; a board with no SD passes its
 # budget can outlast all of that.
 DIAL_MS = 20000
 
+# What the kernel's updater says when the network's gate refused a request
+# (moy_net.h's MOY_NET_ENET, THE NETWORK'S GATE): the station's link held no
+# address when the request opened. Python's "online" (`poll_online`) reads the
+# same link, so a refusal after it answered True is a link that went in
+# between -- seen right after a boot, where a retry seconds later worked
+# (#86). The check and the download each dial and poll the link again ONCE
+# on it (`OtaUpdater._relink`) instead of failing.
+NET_REFUSED = "net error 101"
+
 
 def keep_alive():
     """Feed the kernel's task watchdog when the frame loop has armed it: a
@@ -255,6 +264,8 @@ class OtaUpdater(SlotHealth):
         self._fetch = None        # the manifest text the installer is to fetch, or None
         self._then = None         # (manifest, sink) to download once the installer is written
         self._inst_failed = False  # the installer's write failed: the update stops there
+        self._relinked = False    # this check or download dialled again once already
+        self._again = None        # the download's start, run again once the link is back
 
     @property
     def pending(self):
@@ -476,6 +487,7 @@ class OtaUpdater(SlotHealth):
     def cancel(self):
         self._close_file()
         self._then = None
+        self._again = None
         self.joining = False
         self._dialled = None
         moy_net.ota_cancel()
@@ -587,6 +599,7 @@ class OtaUpdater(SlotHealth):
             self.absent = False
             self.cable = None
             self._manifest_text = None
+            self._relinked = False
             url, from_card = self._manifest_source(channel)
             self.from_card = from_card
             self._url = url
@@ -610,6 +623,9 @@ class OtaUpdater(SlotHealth):
             self.absent = True
             return None
         cable = CABLE_KEEP if rc == 2 else CABLE_FRESH if rc == 3 else None
+        if rc != 0 and cable is None and self._relink(text):
+            self.joining = True
+            return None
         if rc != 0 and cable is None:
             self.error = text or "no manifest"
             _log("manifest refused:", self.error)
@@ -627,6 +643,17 @@ class OtaUpdater(SlotHealth):
             m.get("version"), m.get("channel"), m.get("size"),
             " (installs by cable, store %s)" % self.cable if self.cable else ""))
         return m
+
+    def _relink(self, why):
+        """True when `why` is the network's gate refusing a request
+        (NET_REFUSED) and this check or download has not dialled again yet:
+        the link is dialled and polled again from the next call."""
+        if why != NET_REFUSED or self._relinked:
+            return False
+        self._relinked = True
+        self._dialled = None
+        _log("the link went before the request; dialling it again")
+        return True
 
     def installer(self):
         """What the board's installer reads (INSTALLER_CARD | INSTALLER_NET,
@@ -686,8 +713,13 @@ class OtaUpdater(SlotHealth):
         self._fetch = None
         self._then = None
         self._inst_failed = False
+        self._relinked = False
+        self._again = None
         if installer is None and sink == SINK_SLOT:
             installer = self.installer_offer(manifest)
+        self._start(manifest, sink, installer)
+
+    def _start(self, manifest, sink, installer):
         if installer:
             _log("the installer first:", installer.get("speaks"))
             try:
@@ -696,6 +728,8 @@ class OtaUpdater(SlotHealth):
                                          (installer.get("sha256") or "").lower(),
                                          installer.get("speaks") or "")
             except (ValueError, OSError, TypeError) as exc:
+                if self._wait_link(exc, lambda: self._start(manifest, sink, installer)):
+                    return
                 self.error = "installer: %s" % _short(exc)
                 raise ValueError(self.error)
             self._then = (manifest, sink)
@@ -726,13 +760,42 @@ class OtaUpdater(SlotHealth):
             else:
                 moy_net.ota_dl_begin(url, size, sha, sink)
         except (ValueError, OSError) as exc:
+            if self._wait_link(exc, lambda: self._begin_image(manifest, sink)):
+                return
             self.error = _short(exc)
             raise ValueError(self.error)
         self.path = (C6_STAGED if sink == SINK_C6 else INSTALLER_STAGED if speaks
                      else SLOT_STAGED)
 
+    def _wait_link(self, exc, again):
+        """The download's start refused by the network's gate: `again` runs
+        from download_step once the link polls up (`_relink`). True when it
+        will."""
+        if not self._relink(_short(exc)):
+            return False
+        self._again = again
+        return True
+
+    def _await_link(self):
+        up = self.poll_online()
+        if up is None:
+            return True
+        again, self._again = self._again, None
+        if not up:
+            self.error = "wifi offline"
+            return False
+        try:
+            again()
+        except ValueError:          # the start's own error, set
+            self._inst_failed = True
+            return False
+        return True
+
     def download_step(self, max_bytes=DL_CHUNK):
-        """One slice off the wire into the sink: True while more remains."""
+        """One slice off the wire into the sink: True while more remains (a
+        start the network's gate refused waits here for the link first)."""
+        if self._again is not None:
+            return self._await_link()
         if self._then is not None:
             return self._installer_step(max_bytes)
         if self._fetch is not None or self._inst_failed:
@@ -795,6 +858,7 @@ class OtaUpdater(SlotHealth):
 
     def download_cancel(self):
         self._then = None
+        self._again = None
         moy_net.ota_cancel()
 
 

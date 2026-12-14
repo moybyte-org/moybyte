@@ -760,6 +760,69 @@ def test_a_manifest_that_is_not_json_is_an_error_not_a_crash(board):
     assert board.u.error == "bad manifest"
 
 
+class _Flicker:
+    """A station whose link goes right after Python's first look at it and
+    comes back `back` looks later: Python's "online" (status) and the
+    kernel's gate (the host's station, `nb._link`) read the one link, as on
+    a board, so the request after that first look meets the gate shut --
+    the first update after a boot that failed with `net error 101` (#86)."""
+
+    def __init__(self, back=3):
+        self.back = back
+        self.looks = 0
+        nb._station(True)
+        nb._link("192.168.1.5")
+
+    def status(self):
+        self.looks += 1
+        if self.looks == 1:
+            nb._link(None)              # gone between the look and the request
+            return (True, "192.168.1.5")
+        if self.looks >= self.back:
+            nb._link("192.168.1.5")
+            return (True, "192.168.1.5")
+        return (False, None)
+
+
+@pytest.fixture
+def flicker(monkeypatch):
+    monkeypatch.setitem(sys.modules, "time", _fake_time(ticks=True))
+    yield
+    nb._station(False)
+    nb._link(None)
+
+
+def test_a_check_the_gate_refused_dials_again_and_answers(board, flicker):
+    """A check whose request the network's gate refused after the link
+    polled up is not a failure: the link is dialled and polled again and the
+    manifest asked for once it is up."""
+    dialled = []
+    board.u.set_wifi(_Flicker(), lambda: dialled.append(1))
+    with Server() as srv:
+        m = {"version": 99, "channel": "stable", "board": board.mod.BOARD}
+        _route_manifest(srv, "/l.json", m)
+        board.u._manifest_source = lambda channel=None: (srv.url("/l.json"), True)
+        assert board.u.check_online() is None
+        assert board.u.pending and board.u.error is None and srv.seen == []
+        got = None
+        for _ in range(5):
+            got = board.u.check_online()
+            if not board.u.pending:
+                break
+        assert got == m and board.u.error is None
+        assert dialled == [1] and len(srv.seen) == 1
+
+
+def test_a_check_the_gate_refuses_twice_is_an_error(board, flicker):
+    board.u.set_wifi(_Flicker(back=2), lambda: None)
+    board.u._manifest_source = lambda channel=None: ("http://x.invalid/m", True)
+    assert board.u.check_online() is None and board.u.pending
+    nb._link(None)
+    board.u._wifi.status = lambda: (True, "192.168.1.5")   # up, says Python; shut, says the gate
+    assert board.u.check_online() is None
+    assert not board.u.pending and board.u.error == board.mod.NET_REFUSED
+
+
 def test_an_oversized_manifest_stops_at_the_cap(board):
     """MOY_OTA_MANIFEST_MAX: a manifest is a few hundred bytes, and a body past
     8 KB is not one -- its cut-off JSON is refused, never buffered whole."""
@@ -1194,6 +1257,45 @@ def test_a_download_that_is_not_an_app_image_stops_at_its_first_byte(board):
     path, _ = _download(board, blob)
     assert path is None
     assert board.u.error == "not an app image"
+
+
+def test_a_download_the_gate_refused_waits_for_the_link_and_starts_again(board, flicker):
+    """The download's start refused by the network's gate (a link gone since
+    the check) waits for the link in download_step and starts again once,
+    then streams as any download does."""
+    board.u.set_wifi(_Flicker(back=4), lambda: None)
+    assert board.u.wifi_online() is True          # the check's look; the link goes
+    blob = app_image(20000)
+    with Server({"/fw.bin": (200, {}, blob)}) as srv:
+        board.u.begin_download(_manifest(board.mod, blob, srv.url("/fw.bin")))
+        assert board.u.error is None and srv.seen == []
+        steps = 0
+        while board.u.download_step():
+            steps += 1
+            assert steps < 10000
+        assert board.u.error is None and len(srv.seen) == 1
+        assert board.u.download_finish() == board.mod.SLOT_STAGED
+    assert nb._slot()[0] == blob
+
+
+def test_a_download_the_gate_refuses_twice_fails_with_the_reason(board, flicker):
+    board.u.set_wifi(_Flicker(back=2), lambda: None)
+    board.u.wifi_online()
+    board.u.begin_download({"url": "http://x.invalid/fw.bin", "size": 9})
+    nb._link(None)
+    board.u._wifi.status = lambda: (True, "192.168.1.5")
+    assert board.u.download_step() is False
+    assert board.u.error == board.mod.NET_REFUSED
+
+
+def test_a_download_whose_link_never_comes_back_reads_wifi_offline(board, flicker):
+    board.u.set_wifi(_Flicker(back=10 ** 9), lambda: None)
+    board.u.wifi_online()
+    board.u.begin_download({"url": "http://x.invalid/fw.bin", "size": 9})
+    assert board.u.download_step() is True
+    sys.modules["time"].now += board.mod.DIAL_MS
+    assert board.u.download_step() is False
+    assert board.u.error == "wifi offline"
 
 
 def test_a_download_step_before_a_download_reports_nothing(board):
