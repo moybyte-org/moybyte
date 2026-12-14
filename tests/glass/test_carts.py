@@ -1,3 +1,12 @@
+# Map (grep -n a name to jump there):
+#   cart_runs_and_exits             a launch through the launcher, left by the tier's door
+#   a_front_run_makes_no_crossing   a run in the kernel's front, no Python a frame
+#   pause_menu_holds_the_heap       the pause card's PSRAM, caches and heap growth taken out
+#   paint_saves_a_stroke_on_leaving  Paint's save on leaving
+#   -- a Lua app on the UI tree     a_lua_tree_app_runs_on_the_engine
+#   a_lua_run_folds_to_the_glass_in_front  a Lua run folded to banded glass
+#   test_a_cart_runs_and_exits      the tests start here
+#   test_the_console_s_atan2_is_the_wasm_s  the numbers a match's two sides agree on
 """Python and Lua carts really running: launched through the launcher and
 left by the tier's door, the pause menu's heap, the VM-free frames, a run
 in front, the Lua tree app, a Lua run folded to banded glass, the numbers a
