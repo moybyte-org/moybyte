@@ -411,7 +411,6 @@ static void k_floor_up(k_floor_t *k) {
     bool any = false;
     int input = MOY_UI_INPUT_TOUCH;
     #if defined(MOY_INPUT_KBD_TDECK)
-    vTaskDelay(pdMS_TO_TICKS(400));     // the keyboard's C3 boots on the panel's rail
     input = MOY_UI_INPUT_TDECK;
     #endif
     if (moy_input_board_kbd(&k->kbd)) {
@@ -587,6 +586,13 @@ void moy_kernel_recovery(int why) {
     } else {
         moy_k_printf("KERNEL recovery panel err=0x%x\r\n", e);
     }
+    #endif
+    #if defined(MOY_INPUT_KBD_TDECK)
+    // The rail the panel's bring-up raised settles before anything on it is
+    // asked: the keyboard's C3 boots on it, and the card answered card_init
+    // with a timeout when it was asked straight after the panel's init
+    // (#86). A console's VM asks the card seconds after the same rail.
+    vTaskDelay(pdMS_TO_TICKS(400));
     #endif
     k_card(k);
     #if K_FLOOR
