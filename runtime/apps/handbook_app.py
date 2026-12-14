@@ -416,6 +416,23 @@ class BookEngine(uitree_c.CEditorEngine):
     def editor_keys(self):
         return None
 
+    def _r_text_editor(self, n, row, rect):
+        """The snippet's view on the theme's surface, as the Code pane's text
+        is. Where the page's ground is that surface too (a window's body, a
+        theme whose panel is its surface: Contrast), a ring in the theme's
+        border sets the code off, as the Code pane's edge does, and the view
+        stands inside it."""
+        th = self.th
+        if _ud.UI_TARGET[3] & _ud._WINDOW or th["panel"] == th["surface"]:
+            x, y, w, h = rect
+            f, c, cv = self.fs, th["border"], self.cv
+            cv.rect(x, y, w, f, c)
+            cv.rect(x, y + h - f, w, f, c)
+            cv.rect(x, y + f, f, h - 2 * f, c)
+            cv.rect(x + w - f, y + f, f, h - 2 * f, c)
+            rect = (x + f, y + f, w - 2 * f, h - 2 * f)
+        uitree_c.CEditorEngine._r_text_editor(self, n, row, rect)
+
 
 class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, engine=BookEngine)):
     """The Handbook's Layer: the page's engine, and the two deep links the
