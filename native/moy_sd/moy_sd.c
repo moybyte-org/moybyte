@@ -141,6 +141,19 @@ static void card_gate(int on) {
     }
 }
 
+// The card rides the rail the panel's bring-up raised: it is asked once that
+// has settled (moy_lcd_rail_settled), however soon after the panel its asker
+// comes: the recovery floor straight after it, the VM's boot at the edge of
+// the rail's settling, so a boot that came quicker met the card unanswering
+// and fell back to the internal store. Before the gate, so the wait holds
+// no bus.
+#pragma weak moy_lcd_rail_settled
+static void rail_settled(void) {
+    if (moy_lcd_rail_settled != NULL) {
+        moy_lcd_rail_settled();
+    }
+}
+
 // Which card the board has, from which of its board.toml [hardware] rows it
 // has (tools/board_config.py's hw_defines): `sdmmc0` an SDMMC card on slot 0;
 // an `sd_cs` on `spi2` a card attached to the panel's bus, the `radio_cs`
@@ -373,6 +386,7 @@ int moy_sd_card_up(uint32_t *sectors, const char **what) {
     *what = "";
     if (s_card == NULL) {
 #if defined(SD_SPI_HOST)
+        rail_settled();
         card_gate(1);
         int err = spi_up(what);
         card_gate(0);

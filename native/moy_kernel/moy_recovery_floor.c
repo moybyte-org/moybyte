@@ -360,6 +360,13 @@ static void k_act(int choice) {
 bool moy_sh_board_line(const char *text);
 #endif
 #pragma weak moy_sh_board_line
+#if defined(MOY_INPUT_KBD_TDECK)
+#if __has_include("moy_lcd.h")
+#include "moy_lcd.h"
+#else
+void moy_lcd_rail_settled(void);
+#endif
+#endif
 
 static void k_card(k_floor_t *k) {
     #if defined(MOY_HAS_SPI2_SD_CS)
@@ -588,11 +595,9 @@ void moy_kernel_recovery(int why) {
     }
     #endif
     #if defined(MOY_INPUT_KBD_TDECK)
-    // The rail the panel's bring-up raised settles before anything on it is
-    // asked: the keyboard's C3 boots on it, and the card answered card_init
-    // with a timeout when it was asked straight after the panel's init
-    // (#86). A console's VM asks the card seconds after the same rail.
-    vTaskDelay(pdMS_TO_TICKS(400));
+    // The keyboard's C3 boots on the rail the panel's bring-up raised; the
+    // card waits for that rail itself (native/moy_sd).
+    moy_lcd_rail_settled();
     #endif
     k_card(k);
     #if K_FLOOR

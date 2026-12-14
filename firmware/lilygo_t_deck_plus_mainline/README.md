@@ -777,7 +777,10 @@ Every one of these was learned by hanging or bricking a board.
 *this* tree.
 
 - **SD shares SPI2 with the panel.** `moy_lcd.init()` runs `spi_bus_initialize()`
-  once and never tears it down. Nothing may touch SD before it; the SD card
+  once and never tears it down. Nothing may touch SD before it, nor before
+  the power rail it raises (GPIO 10) has settled: `moy_sd`'s bring-up waits
+  out the rest of the rail's 400 ms (`moy_lcd_rail_settled`), however soon
+  after the panel the VM's boot or the recovery floor asks for it. The SD card
   attaches to the already-initialised host through `moy_sd`
   (`sdspi_host_init_device`, no bus re-init), never `machine.SDCard`; no SD
   device may be torn down between ops; and no panel flush may overlap an SD
