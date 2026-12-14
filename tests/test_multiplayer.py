@@ -167,12 +167,21 @@ def test_make_api_host_and_device_players_net_surface_match():
 
     modules_dir = ROOT / "device"
     sys.path.insert(0, str(modules_dir))
+    # The three are imported afresh from device/ for this comparison, and the
+    # modules they replace go back after it: the process's canvases are made
+    # from the `device_canvas` already imported, and its state is reached by
+    # that name (conftest's `_ledger_caches_back`).
+    names = ("device_util", "device_canvas", "device_api")
+    held = {name: sys.modules.pop(name, None) for name in names}
     try:
-        for _stale in ("device_util", "device_canvas", "device_api"):
-            sys.modules.pop(_stale, None)
         dev = importlib.import_module("device_api")
     finally:
         sys.path.remove(str(modules_dir))
+        for name, mod in held.items():
+            if mod is not None:
+                sys.modules[name] = mod
+            else:
+                sys.modules.pop(name, None)
 
     net = players_mod.LoopbackNet()
     host_base = set(host_app.make_api(_Stub(), _StubInput(), {}).keys())

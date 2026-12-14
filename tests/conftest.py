@@ -524,6 +524,41 @@ def pytest_runtest_teardown(item, nextitem):
         % (item.path.name, n - was, was, CANVAS_ROWS_A_FILE_LEAVES))
 
 
+# The `device_canvas` the process's canvases are made from: one module a
+# process, as it is one a board. The host's canvas class is built from it once
+# (runtime/host/host_canvas.py, `_SYSTEM_CLS`) and its state is reached by its
+# name (`_ledger_caches_back`'s `_SHORT`), so another module left under the
+# name, or none, parts the two for every later test on the worker: a cache
+# size one test's refusal remembered is then refused in the tests after it.
+_CANVAS_MODULE = [None]
+
+
+def _canvas_module_kept(nodeid):
+    """Fail the test that left `sys.modules["device_canvas"]` another module
+    than the one the tests before it imported, and put that one back."""
+    was, now = _CANVAS_MODULE[0], sys.modules.get("device_canvas")
+    if was is None:
+        _CANVAS_MODULE[0] = now
+        return
+    if now is not was:
+        sys.modules["device_canvas"] = was
+    assert now is was, (
+        "%s left sys.modules['device_canvas'] %s: the canvases every later test "
+        "draws on are made from the module it replaced. Hold the module a fresh "
+        "import replaces and put it back (tests/test_moy_spec_cart.py), or "
+        "monkeypatch.setitem a stand-in"
+        % (nodeid, "empty" if now is None else "another module"))
+
+
+@pytest.hookimpl(specname="pytest_runtest_teardown", wrapper=True)
+def pytest_runtest_teardown_canvas_module(item, nextitem):
+    """After the test's fixtures are torn down (a monkeypatched stand-in is
+    back out by then)."""
+    res = yield
+    _canvas_module_kept(item.nodeid)
+    return res
+
+
 # Whether the running test is marked `first_run` (`_carts_are_made_here`).
 _FIRST_RUN = [False]
 

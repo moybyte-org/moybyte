@@ -80,3 +80,29 @@ def test_a_refused_size_is_not_asked_again_until_a_layer_is_released(cv):
     assert mm.stats()[9] == refused + 1
     cv.new_layer(8, 8).release()
     assert cv.new_cache(64, 64, mm.SNAPSHOT).live
+
+
+def test_a_test_that_leaves_another_canvas_module_is_named(cv, monkeypatch):
+    """The size a refused cache remembers (`device_canvas._SHORT`) is put back
+    between tests through the module's name (conftest's
+    `_ledger_caches_back`), and the host's canvas class is built once, from
+    the module imported then. A test that leaves the name on another module
+    fails at its teardown and the module goes back: a refusal otherwise
+    outlives its test on the worker, and a chaos golden that refused a cover
+    drew the next one's launcher with no covers."""
+    import sys
+    import types
+
+    import conftest
+    import device_canvas
+    monkeypatch.setattr(conftest, "_CANVAS_MODULE", [device_canvas])
+    for left in (types.ModuleType("device_canvas"), None):
+        if left is None:
+            del sys.modules["device_canvas"]
+        else:
+            sys.modules["device_canvas"] = left
+        with pytest.raises(AssertionError, match="left sys.modules"):
+            conftest._canvas_module_kept("tests/test_x.py::test_y")
+        assert sys.modules["device_canvas"] is device_canvas
+    conftest._canvas_module_kept("tests/test_x.py::test_y")
+    assert type(cv).cache_bytes.__globals__["_SHORT"] is device_canvas._SHORT
