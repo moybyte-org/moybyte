@@ -1300,14 +1300,18 @@ class SystemMenuUI:
     def _menu_sleep(self):
         # The idle ladder's BLANK rung now: the light goes off and the next
         # input wakes the screen (and is swallowed, as the ladder's own is).
-        self.ws.settings_layer.commit_name()   # a Name still being typed is kept
+        sl = self.ws.built("settings_layer")
+        if sl is not None:
+            sl.commit_name()   # a Name still being typed is kept
         self.ws.idle_ladder.sleep()
 
     def _menu_reboot(self):
         # Device: the injected reboot hook (machine.reset). Host / no hook: a safe
         # fallback to the home launcher (a hard reset would kill the sim window).
         self.ws.mark_dirty()
-        self.ws.settings_layer.commit_name()   # a Name still being typed is kept
+        sl = self.ws.built("settings_layer")
+        if sl is not None:
+            sl.commit_name()   # a Name still being typed is kept
         hook = self.ws.reboot_hook
         if hook is not None:
             try:
