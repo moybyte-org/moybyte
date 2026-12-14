@@ -69,13 +69,14 @@ def test_each_resident_module_says_why():
 
 def test_lua_ext_keeps_no_joined_prelude():
     """The handles prelude is run piece by piece at a run's start: lua_ext
-    keeps only its pieces, which a board freezes into flash, and no text
-    of them joined."""
+    keeps only its pieces as written, which a board freezes into flash, no
+    text of them joined, and a run makes none of them."""
     from runtime import lua_ext
     chunks = lua_ext.prelude_handles()
     joined = "".join(chunks)
     assert all(c.lstrip().startswith("do") and c.rstrip().endswith("end") for c in chunks)
-    assert all(v != joined and v != chunks[0] for v in vars(lua_ext).values())
+    assert all(v != joined for v in vars(lua_ext).values())
+    assert all(any(c is v for v in vars(lua_ext).values()) for c in chunks)
 
 
 def test_each_is_built_where_it_is_read(tmp_path):
