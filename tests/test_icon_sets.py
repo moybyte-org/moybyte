@@ -23,6 +23,7 @@ def _ws(tmp_path, **kw):
 
 import importlib  # noqa: E402
 import json  # noqa: E402
+import re  # noqa: E402
 import struct  # noqa: E402
 
 import pytest  # noqa: E402
@@ -71,6 +72,9 @@ def test_every_set_fills_the_slots_of_the_sources():
     meta = json.loads((ICONS / "set.json").read_text())
     assert meta["slots"] == names and meta["first"] == iconsets.FIRST
     assert not set(iconsets.ALIASES) & set(names), "an alias may not hide a slot"
+    c = (ICONS.parent / "moy_ui.c").read_text()
+    table = c[c.index("s_icon_slots[] = {"):]
+    assert re.findall(r'"(\w+)"', table[:table.index("};")]) == names, "moy_ui.c's s_icon_slots"
 
 
 def test_junior_draws_the_pictures_make_icons_builds():

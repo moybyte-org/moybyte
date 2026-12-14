@@ -62,7 +62,7 @@ s = ui.state(
     menu=False,                 # the code's Copy menu is open (`code_menu`)
     body="24 1*", code_row="1*",  # the step's split sizes, as `_fit` worked them out for its room
 )
-ui.app("Handbook", icon="doc")
+ui.app("Handbook", icon="handbook")
 # The part tabs' words: beside the rail (a desk window, as narrow as 434
 # pixels at the render scale 2), and over it alone.
 ui.labels("PARTS", {"start": "Start here", "first": "First game", "tricks": "Tricks",
@@ -388,7 +388,7 @@ def _code_menu():
 
 def book_page():
     with ui.page("Handbook"):
-        ui.empty("No handbook here", icon="doc", lines=["This console was built without its pages."],
+        ui.empty("No handbook here", icon="handbook", lines=["This console was built without its pages."],
                  shown="missing")
         with ui.split("col", sizes=(_TABS, "1*"), gap=_GAP, shown="two && !missing"):
             ui.tabs("part", "PARTS", on="part_changed")
