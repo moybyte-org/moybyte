@@ -5,18 +5,20 @@
 // moy_chime.c decodes it and played on the page's AudioContext, its first
 // frame (the "da") HEARD at AT of the animation's time, as a board's is at
 // MOY_BOOT_ANIM_CHIME_MS. When a context's sound is heard is its output's own
-// timestamp (getOutputTimestamp), taken once it holds still: it moves while
-// the output device starts, and the page makes its context as it loads, just
-// before the start's first frame. tests/test_web_chime.py
+// timestamp (getOutputTimestamp), taken once its readings hold (`heard`): it
+// moves while the output device starts, and the page makes its context as it
+// loads, just before the start's first frame. tests/test_web_chime.py
 // holds the decode to the C's reference (gen_chime.adpcm_decode).
 //
 //   MoyChime.pcm()                      the chime's samples, a Float32Array at RATE
 //   MoyChime.heard(ctx)                 when ctx's time 0 is heard, on
-//                                       performance.now()'s clock: NaN until its
-//                                       output's timestamp has held still for
-//                                       40 ms (a browser with none: until the
-//                                       context has run 300 ms, from currentTime
-//                                       and its two latencies)
+//                                       performance.now()'s clock, asked once a
+//                                       frame: the median of its output's
+//                                       timestamps once they hold for 100 ms, and
+//                                       500 ms after the first whether they hold
+//                                       or not; NaN until then (a browser with
+//                                       none: until the context has run 300 ms,
+//                                       from currentTime and its two latencies)
 //   MoyChime.play(ctx, out, at, level)  the chime on the running AudioContext ctx
 //                                       into node `out`, its "da" heard at `at`
 //                                       (performance.now()'s clock): whole where
@@ -63,7 +65,15 @@ function pcm() {
     return (PCM = out);
 }
 
-let CLK = null;      // the output's clock as last read: {ctx, h, pt}
+// The output's clock as read: {ctx, first: the first reading's moment, rs:
+// the readings of the last KEEP ms, [moment, context time 0 heard at]}.
+// Readings HOLD where they span SPAN ms within SPREAD ms of each other:
+// Chrome's hold to a fraction of a millisecond once its device runs,
+// Firefox's scatter by about 8 ms either way, and while a device starts
+// either climbs a millisecond each millisecond. Their median is the clock,
+// and after BOUND ms it is taken whether they hold or not.
+const KEEP = 150, SPAN = 100, SPREAD = 25, BOUND = 500;
+let CLK = null;
 
 function heard(ctx) {
     const now = G.performance.now(), o = ctx.getOutputTimestamp ? ctx.getOutputTimestamp() : null;
@@ -71,12 +81,13 @@ function heard(ctx) {
         return ctx.currentTime < 0.3 ? NaN
             : now + ((ctx.outputLatency || 0) + (ctx.baseLatency || 0) - ctx.currentTime) * 1000;
     }
-    const h = o.performanceTime - o.contextTime * 1000;
-    if (!CLK || CLK.ctx !== ctx || Math.abs(h - CLK.h) > 2) {
-        CLK = { ctx, h, pt: now };
-        return NaN;
-    }
-    return now - CLK.pt >= 40 ? h : NaN;
+    if (!CLK || CLK.ctx !== ctx) CLK = { ctx, first: now, rs: [] };
+    const rs = CLK.rs;
+    rs.push([now, o.performanceTime - o.contextTime * 1000]);
+    while (now - rs[0][0] > KEEP) rs.shift();
+    const hs = rs.map((r) => r[1]).sort((a, b) => a - b);
+    return (now - rs[0][0] >= SPAN && hs[hs.length - 1] - hs[0] <= SPREAD) || now - CLK.first >= BOUND
+        ? hs[hs.length >> 1] : NaN;
 }
 
 function play(ctx, out, at, level) {
