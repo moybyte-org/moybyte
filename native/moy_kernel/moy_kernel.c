@@ -33,7 +33,8 @@
 // `state`, with `KERNEL recovery ...` printed every few seconds.
 //
 // THE CRASH RECORD (moy_crash.h): __wrap_esp_panic_handler fills it in RTC
-// memory and calls the real handler; the intake copies it to NVS
+// memory on a boot's first panic entry (a fault inside the handling leaves
+// it as it is) and calls the real handler; the intake copies it to NVS
 // (namespace moy_kernel, key crash) before the VM starts and clears the RTC
 // copy. A clean boot touches no NVS.
 //
@@ -75,7 +76,16 @@ void __real_esp_panic_handler(panic_info_t *info);
 
 static const DRAM_ATTR char s_abort_at[] = "abort() was called at ";
 
+// The panic this boot recorded first. A fault inside the panic's own handling
+// (its print, its dump, the other core's entry) enters the wrapper again, and
+// the record keeps the crash that started it, not a fault on the way down.
+static DRAM_ATTR uint32_t s_recorded;
+
 IRAM_ATTR void __wrap_esp_panic_handler(panic_info_t *info) {
+    if (__atomic_exchange_n(&s_recorded, 1u, __ATOMIC_ACQ_REL) != 0u) {
+        __real_esp_panic_handler(info);
+        return;
+    }
     moy_crash_rec_t *r = &moy_k_krec;
     bool cache = spi_flash_cache_enabled();
     for (size_t i = 0; i < sizeof(*r); i++) {
