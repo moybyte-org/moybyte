@@ -11,8 +11,11 @@
 #if defined(MOY_ON_BOARD) && defined(MOY_HAS_I2C0_SDA)
 
 #include <stdbool.h>
+#include <stdio.h>
 
+#include "driver/gpio.h"
 #include "driver/i2c.h"
+#include "esp_rom_sys.h"
 #include "esp_clk_tree.h"
 #include "freertos/FreeRTOS.h"
 #include "hal/i2c_ll.h"
@@ -31,6 +34,55 @@ static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 
 static i2c_port_t s_port;
 
+// THE BUS AT START. A reset is the SoC's, never its devices': one that lands
+// in a transfer (a panic, a watchdog, a cable reset) leaves the device that
+// was sending holding SDA low, waiting for clocks that never come. The driver
+// reads that as a busy bus and resets its FSM and clears the bus inside its
+// first transfer, a path that can stall the core it runs on until the
+// interrupt watchdog resets the board, mid-transfer again, boot after boot.
+// So before the driver has the pins, the bus is let go by hand: clocks until
+// SDA reads high (nine at most, a byte and its ack), then a STOP, and a line
+// that says so. A bus that is idle gets no clock.
+#define BUS_HALF_US 5
+
+static void bus_free(int sda, int scl) {
+    if (sda < 0 || scl < 0) {
+        return;
+    }
+    gpio_config_t io = {
+        .pin_bit_mask = (1ULL << sda) | (1ULL << scl),
+        .mode = GPIO_MODE_INPUT_OUTPUT_OD,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+    };
+    gpio_set_level(sda, 1);
+    gpio_set_level(scl, 1);
+    if (gpio_config(&io) != ESP_OK) {
+        return;
+    }
+    esp_rom_delay_us(BUS_HALF_US);
+    if (gpio_get_level(sda) && gpio_get_level(scl)) {
+        return;
+    }
+    int clocks = 0;
+    while (!gpio_get_level(sda) && clocks < 9) {
+        gpio_set_level(scl, 0);
+        esp_rom_delay_us(BUS_HALF_US);
+        gpio_set_level(scl, 1);
+        esp_rom_delay_us(BUS_HALF_US);
+        clocks++;
+    }
+    gpio_set_level(scl, 0);
+    esp_rom_delay_us(BUS_HALF_US);
+    gpio_set_level(sda, 0);
+    esp_rom_delay_us(BUS_HALF_US);
+    gpio_set_level(scl, 1);
+    esp_rom_delay_us(BUS_HALF_US);
+    gpio_set_level(sda, 1);
+    esp_rom_delay_us(BUS_HALF_US);
+    printf("KERNEL i2c bus held at start: %d clocks, sda=%d scl=%d\n", clocks,
+           gpio_get_level(sda), gpio_get_level(scl));
+}
+
 // The profile's bus (moy_board.h), read once: its port, clock and stretch,
 // its pins the i2c0 row's.
 static int bus_up(void) {
@@ -42,6 +94,7 @@ static int bus_up(void) {
         return MOY_BUS_NONE;
     }
     s_port = (i2c_port_t)b->bus.port;
+    bus_free(moy_board_pin("i2c0", "sda"), moy_board_pin("i2c0", "scl"));
     i2c_config_t conf = {
         .mode = I2C_MODE_MASTER,
         .sda_io_num = moy_board_pin("i2c0", "sda"),
