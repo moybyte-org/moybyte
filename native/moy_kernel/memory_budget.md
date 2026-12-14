@@ -329,6 +329,15 @@ slide holds its two frames while it runs. The bar keeps a strip that is no
 cache where the ledger refuses one, since the bar draws every frame. The
 order is one table in `moy_mem.h`.
 
+**The covers go after the retained frame (decided 2026-12-14).** A dropped
+retained frame costs the home one repaint, from covers still decoded. A
+dropped cover is decoded again from its file over frames, its card drawn
+without it meanwhile, and its landing moves the covers' `gen`, which
+the retained frame's keys pin (`runtime/shell/cover_cache.py`), so the band
+repaints as well: a cover's drop costs the repaint the frame's does and more.
+A cover's picture is also a fraction of the frame's bytes, so a shortfall the
+frame's drop meets would take several covers (#112 has the readings).
+
 ### 4.5 What the fold deletes
 
 - `moy_kmem.c`'s sites: `s_spill`, the linear scan, the portMUX and the walk
@@ -478,7 +487,7 @@ the P4s' drag fps and a big Python cart on `p4` and `guition_p4`.
    post, the reserve rule (4.2); the loan and both retries without the hold
    go.
 
-## 9. Open: a fixed region for the Python heap
+## 9. The heap's areas: no fixed region, pages that stay mapped
 
 **For.** One contiguous region made at boot keeps C blocks out of the heap
 and the heap out of C's way: no reserve arithmetic, no area that one survivor
@@ -499,6 +508,18 @@ A gc area taken as pages (`native/moy_pages/moy_pages.h`) needs only free
 than 64 KB still refuses them, so pages are a better odds, not immunity. So
 phase 2 takes areas as pages, and big buffers move only after it passes.
 
-Left open: whether a page in the middle of an area that a sweep finds empty
-is unmapped; and whether the drop order should put the covers before the
-home's retained frame, which phase 4's metrics decide.
+**Decision: a page a sweep finds empty inside an area stays mapped
+(2026-12-14).** An area of pages is one run while PSRAM has one (as many runs
+as blocks in `moy_pages.stats()` on the S3s), one block of ESP-IDF's heap,
+which frees a block whole and trims one only at its end (`moy_pages_cut`, the
+lent areas' cut). A page inside an area therefore has no way back to the
+heap: unmapped, it could only be lent to another block of pages, which takes
+an allocator of pages beside the heap's and a gc that keeps holes in an area
+(an allocation that skips them, a mark that never reads through one, a growth
+that maps them again) on its three hottest paths. What it would win is small:
+a session grows the heap by one area, which a sweep frees once it is empty,
+and the blocks that outlive a session in
+that area lie across its pages, so few of them are empty (#112 has the
+readings). A compiled cart's room beside the heap is the reserve's to keep
+(4.2), and one that does not fit beside it on an S3 stops the VM, which
+gives every area back (`moy_play_stop_gives`).
