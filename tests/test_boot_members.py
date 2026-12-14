@@ -7,7 +7,8 @@ The boot's module set is pinned by directory (#112 box 3, an app's modules
 load when it opens): of the Editor stack (runtime/editors) only the open
 cart's workspace (`project`, `project_store`: the Player runs every cart
 through it), and of the system app screens (runtime/system/*_ui.py) none,
-with the named modules the screens and the Editor reach besides."""
+with the named modules the screens and the Editor reach besides. The three
+of them the desk keeps say why in their docstrings (`RESIDENT`)."""
 
 import json
 import os
@@ -21,6 +22,9 @@ LAZY = ("editor_app", "update_ui", "web", "cards_layer", "code_layer", "tasks_la
         "settings_layer", "history")
 MODULES = ("web_console", "about_ui", "licences", "settings_layer", "settings_rows",
            "achievements_ui", "history_router", "paint_doc", "lua_code", "text_modes")
+# The modules of the Editor's and the apps' stack a booted desk keeps, each
+# with its reason in its docstring ("Resident at the idle desk").
+RESIDENT = ("editors_sheet", "uitree_editor", "lua_ext")
 # The runtime/editors modules a booted desk holds.
 EDITORS_AT_BOOT = ["project", "project_store"]
 
@@ -40,10 +44,11 @@ for m in list(sys.modules.values()):
 print(json.dumps({
     "built": [a for a in %r if ws.built(a) is not None],
     "loaded": [m for m in %r if m in sys.modules or "runtime." + m in sys.modules],
+    "resident": [m for m in %r if m in sys.modules or "runtime." + m in sys.modules],
     "editors": sorted(dirs.get("editors", ())),
     "screens": sorted(m for m in dirs.get("system", ()) if m.endswith("_ui")),
     "tab": ws.menu_view, "parked": ws.web_parked}))
-""" % (LAZY, MODULES)
+""" % (LAZY, MODULES, RESIDENT)
 
 
 def test_a_booted_desk_has_built_none_of_them(tmp_path):
@@ -51,8 +56,26 @@ def test_a_booted_desk_has_built_none_of_them(tmp_path):
                          text=True, timeout=120)
     assert out.returncode == 0, out.stderr[-2000:]
     got = json.loads(out.stdout.strip().splitlines()[-1])
-    assert got == {"built": [], "loaded": [], "editors": EDITORS_AT_BOOT, "screens": [],
-                   "tab": "cards", "parked": False}
+    assert got == {"built": [], "loaded": [], "resident": list(RESIDENT),
+                   "editors": EDITORS_AT_BOOT, "screens": [], "tab": "cards", "parked": False}
+
+
+def test_each_resident_module_says_why():
+    import importlib
+    for m in RESIDENT:
+        doc = importlib.import_module("runtime." + m).__doc__
+        assert "Resident at the idle desk" in " ".join(doc.split()), m
+
+
+def test_lua_ext_keeps_no_joined_prelude():
+    """The handles prelude is run piece by piece at a run's start: lua_ext
+    keeps only its pieces, which a board freezes into flash, and no text
+    of them joined."""
+    from runtime import lua_ext
+    chunks = lua_ext.prelude_handles()
+    joined = "".join(chunks)
+    assert all(c.lstrip().startswith("do") and c.rstrip().endswith("end") for c in chunks)
+    assert all(v != joined and v != chunks[0] for v in vars(lua_ext).values())
 
 
 def test_each_is_built_where_it_is_read(tmp_path):
