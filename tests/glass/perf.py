@@ -64,6 +64,7 @@ class Run:
         self.start = None
         self.drift = {}
         self.worse = []           # the metrics a check failed on (the gate's)
+        self.forced = {}          # the ledger's counts a check made on purpose (`forcing`)
 
 
 RUN = Run()
@@ -269,6 +270,32 @@ def worse_text(worse):
                      if v is not None else
                      ("%s measured nothing against a baseline of %s" % (n, b))
                      for n, v, b, bd in worse)
+
+
+# The ledger's counts a check can make on purpose, by their place in
+# moy_mem.stats() (runtime/boot/dev_channel.py's LEDGER_FIELDS).
+FORCED = {"refused": 7, "cache_refused": 9, "drops": 10}
+
+
+@contextlib.contextmanager
+def forcing(board):
+    """A block of a check whose ledger refusals and drops are its own doing:
+    a probe that makes PSRAM short to watch the ledger drop or refuse
+    (test_compiled.py's posted shortfall). What they add to the ledger's
+    counts is the run's `forced`, which the end probe takes out of the
+    session's (test_perf.py) and the record keeps in its conditions: the
+    session's counts are what the console's own work made (memory_budget.md
+    section 7). A block that reboots the board inside it is no block of
+    this: the counts start again at a boot."""
+    read = "(lambda s: (%s))(__import__('moy_mem').stats())" % ", ".join(
+        "s[%d]" % i for i in FORCED.values())
+    before = board.pyval(read, strict=True)
+    try:
+        yield
+    finally:
+        after = board.pyval(read, strict=True)
+        for key, a, b in zip(FORCED, before, after):
+            RUN.forced[key] = RUN.forced.get(key, 0) + b - a
 
 
 def took(name, value, unit, better, sram=False):
