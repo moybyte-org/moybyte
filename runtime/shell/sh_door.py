@@ -117,7 +117,7 @@ def console_text(ws):
             rows.append("%s: %s\n" % (key, str(v).replace("\n", " ")))
 
     row("name", lambda: _module("ssh_service").hostname(ws))
-    row("board", lambda: _module("settings_layer").board_name())
+    row("board", lambda: _module("settings_model").board_name())
     row("firmware", lambda: ws.updater.version_label() if ws.updater is not None else None)
     row("display", lambda: "%dx%d" % (ws.glass_canvas.w, ws.glass_canvas.h))
     row("theme", lambda: ws.look.theme_name)

@@ -37,6 +37,11 @@ Canonical here in runtime/ like every other shared console module; the boards
 and the web runner stage it by name. Pure source and closures: it imports
 nothing at load (the UI tree layer's frozen chunks only when a cart declares
 it), so it costs a frozen module and no runtime dependency.
+
+Resident at the idle desk (#112): the Lua runtime the boot makes
+(moycore_glue), the compiled runner (elf_run) and the Player bind its frame
+seam at their import. The one large thing it makes, the joined prelude, is
+made at each run's start (`prelude_handles`).
 """
 
 # SPEC.md 4: the cart's scripts as the (src, chunkname) pairs both Lua tiers
@@ -464,7 +469,7 @@ LIBMOY_VERBS = frozenset((
 # make_layer/draw_layer/image/Image are object-valued, and objects do not cross
 # any of these bindings -- moy_lua passed scalars, moycore passes scalars and
 # tuples, the host's ctypes binding passes ints, strings and tuples of ints.
-# They ride install_handles + PRELUDE_HANDLES below instead, and an image's
+# They ride install_handles + prelude_handles() below instead, and an image's
 # table reaches spr/sspr (`spr(image("bg"), x, y)`) through moycore_lua.c's C
 # wrappers of libmoy's pair.
 #
@@ -552,10 +557,10 @@ LAYER_VERBS = (
 # rnd/flr are among them -- shadowing a lua_CFunction with a Lua one there
 # would be a pessimisation AND a semantic change (libmoy's rnd draws from the
 # console's rng, which is the thing the spec pins). So PRELUDE_FASTMATH is
-# moy_lua's alone; PRELUDE_HANDLES is shared, and shared as SOURCE rather than
-# as a second copy, so a fix to the layer wrappers cannot land on one runtime
-# and miss the other.
-PRELUDE_HANDLES = """
+# moy_lua's alone; the handles prelude (`prelude_handles`) is shared, and shared
+# as SOURCE rather than as a second copy, so a fix to the layer wrappers cannot
+# land on one runtime and miss the other.
+PRELUDE_LAYERS = """
 do
   local layer_new, layer_canvas = __layer_new, __layer_canvas
   local layer_verb, layer_blit, image_h = __layer_verb, __layer_blit, __image_handle
@@ -927,14 +932,26 @@ do
 end
 """
 
-# One name for everything the handle registry backs, because every runtime
-# feeds `PRELUDE_HANDLES` to its VM alongside one `install_handles` call and a
-# second name would be a second thing to remember to send.
-PRELUDE_HANDLES = (PRELUDE_HANDLES.replace(
-    "@LAYER_VERBS@", ", ".join('"%s"' % v for v in LAYER_VERBS))
-    + PRELUDE_EDITOR + PRELUDE_APP + PRELUDE_MOYBYTE + PRELUDE_NET)
+def prelude_handles():
+    """Everything the handle registry backs, as the Lua chunks every runtime
+    runs in order alongside one `install_handles` call (`run_prelude`). Each
+    piece is a `do ... end` block of its own, so none needs the others'
+    text: the pieces are frozen strings, and only the layers' (its verb
+    list filled in) is made, at each run's start. Joined once at import it
+    was 11 KB of heap the desk held for no run (#112)."""
+    return (PRELUDE_LAYERS.replace(
+        "@LAYER_VERBS@", ", ".join('"%s"' % v for v in LAYER_VERBS)),
+        PRELUDE_EDITOR, PRELUDE_APP, PRELUDE_MOYBYTE, PRELUDE_NET)
 
-_LUA_PRELUDE = PRELUDE_HANDLES + PRELUDE_FASTMATH
+
+def run_prelude(exec_chunk):
+    """Run `prelude_handles()` through a VM's `exec_chunk(src, name)`, in
+    order: the first error it answers, else None."""
+    for src in prelude_handles():
+        err = exec_chunk(src, "prelude")
+        if err:
+            return err
+    return None
 
 
 # Moybyte's extensions a compiled cart imports from (native/moycore/
@@ -984,7 +1001,7 @@ def put_scenes(ns, put):
 
 
 def install_handles(ns, reg, call=None):
-    """Register the int-handle half of PRELUDE_HANDLES that is Python's: the
+    """Register the int-handle half of `prelude_handles()` that is Python's: the
     editor handle (#112), for a cart that earned `open_editor`, the app names
     over the Python face's tables, the console calls of the run's `moybyte`
     table and its window events. Return the list that PINS the run's

@@ -27,6 +27,9 @@ load before it (`orders`, moy_code.put_file's `after`), so it refers to
 their copy of each string it has too. An extent whose image no longer holds
 (made by another VM, before images were made, or after other images) is
 written again. A full area drops its oldest extent no run holds.
+
+Loaded by the first Lua run or service's start (the Player,
+sched_lua.lua_chunks), the boot itself where a Lua service starts with it.
 """
 
 try:

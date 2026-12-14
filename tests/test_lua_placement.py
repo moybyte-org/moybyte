@@ -34,7 +34,7 @@ import pytest
 
 from runtime import host_canvas, lua_binding as lb
 from runtime.editors_sheet import SpriteSheet
-from runtime.lua_ext import PRELUDE_HANDLES
+from runtime.lua_ext import run_prelude
 from runtime.widgets import Scenes
 
 host_canvas.install()
@@ -99,7 +99,7 @@ class Run:
         for name in self.scenes.names:
             self.run.scene_put(name, self.scenes.raw(name))
         assert self.run.exec(RECORD, "record") is None
-        assert self.run.exec(PRELUDE_HANDLES, "prelude") is None
+        assert run_prelude(self.run.exec) is None
 
     def text(self, expr):
         """A Lua string expression's value."""

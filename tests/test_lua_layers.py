@@ -37,7 +37,7 @@ from runtime import host_canvas
 from runtime import lua_binding as lb
 from runtime.cart_api import make_api
 from runtime.input import InputState
-from runtime.lua_ext import LAYER_VERBS, PRELUDE_HANDLES
+from runtime.lua_ext import LAYER_VERBS, run_prelude
 
 import pixel_goldens
 import test_spec_conformance as spec
@@ -137,7 +137,7 @@ class _Run:
         self.ns = make_api(self.canvas, InputState(), {})
         self.run = lb.HostLuaRun(self.canvas._buf, w, h,
                                  wire=self.canvas._wire)
-        assert self.run.exec(PRELUDE_HANDLES, "prelude") is None
+        assert run_prelude(self.run.exec) is None
 
     def lua(self, src):
         err = self.run.exec(src, "@probe")

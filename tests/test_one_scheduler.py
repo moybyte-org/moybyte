@@ -121,7 +121,7 @@ def test_one_c_table_is_every_lua_program_s_moybyte():
         if f.name != "moycore_moybyte.c":
             assert 'lua_setglobal(L, "moybyte")' not in f.read_text(), f.name
     assert "moycore_mb_open" in (MOYCORE / "moycore_lua.c").read_text()
-    assert "__moybyte_fire" not in lua_ext.PRELUDE_HANDLES
+    assert "__moybyte_fire" not in "".join(lua_ext.prelude_handles())
     assert not hasattr(lua_ext, "lua_lit")
 
 

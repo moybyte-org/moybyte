@@ -50,7 +50,7 @@ all: a trampoline marshals scalars and tuples, so a Layer comes back as
 "unsupported value". They take the same route they take under moy_lua --
 int-handle functions on this side, Lua wrappers on that side -- and the route
 is literally the same code (`moy_lua_glue.install_handles` +
-`PRELUDE_HANDLES`, run through `moycore.exec` before the cart loads), because
+`run_prelude`, through `moycore.exec` before the cart loads), because
 two copies of a wrapper is how the two runtimes would start drifting.
 
 That is a correction, and worth stating plainly: the first version read "layers
@@ -63,7 +63,7 @@ split it justified.
 
 from array import array
 
-from lua_ext import (PRELUDE_HANDLES, MOY_BUTTONS, cart_chunks,
+from lua_ext import (run_prelude, MOY_BUTTONS, cart_chunks,
                      LIBMOY_VERBS, NOT_REGISTRABLE, NATIVE_NAMES, ROLE_NAMES,
                      install_handles, end_handles, put_scenes, put_wasm_media,
                      wasm_exts, layer_restore,
@@ -465,7 +465,7 @@ class MoycoreRun:
                     raise RuntimeError(err)
             if hasattr(_moycore, "layer_restore"):
                 layer_restore(_moycore.layer_restore, canvas, self)
-            err = _moycore.exec(PRELUDE_HANDLES, "prelude")
+            err = run_prelude(_moycore.exec)
             if err:
                 raise RuntimeError(err)
             # The namespace's OWN prelude, if it brought one (the text console's

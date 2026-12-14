@@ -29,7 +29,7 @@ import contextlib
 import pytest
 
 from runtime import lua_binding as lb
-from runtime.lua_ext import PRELUDE_HANDLES, install_handles
+from runtime.lua_ext import run_prelude, install_handles
 
 pytestmark = pytest.mark.skipif(
     not lb.HostLuaRun.available(),
@@ -95,7 +95,7 @@ class Run:
         self.buf = bytearray(96 * 64 * 2)
         self.run = lb.HostLuaRun(self.buf, 96, 64)
         install_handles(self.ns, self.run.register)
-        assert self.run.exec(PRELUDE_HANDLES, "prelude") is None
+        assert run_prelude(self.run.exec) is None
 
     def get(self, name):
         return self.run.get_global(name)

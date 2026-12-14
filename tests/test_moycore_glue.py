@@ -986,11 +986,13 @@ def test_the_deny_lists_are_the_shared_ones_and_not_a_local_copy(w):
 def test_the_prelude_runs_before_the_cart_and_after_the_registrations(w):
     """`moycore.register()` between `run_begin` and `load` IS the window a
     cart needs: it captures its globals into locals as it executes."""
+    from runtime.lua_ext import prelude_handles
+
     w.run()
     verbs = [v for v in w.core.verbs() if v != "sram_cap_next"]
     assert verbs[0] == "run_begin"
     assert verbs[-1] == "load"
-    assert verbs.count("exec") == 1
+    assert verbs.count("exec") == len(prelude_handles())
     # EVERY registration, not merely the first: the prelude copies
     # `__layer_new` and its siblings into locals and then nils the
     # globals, so a handle registered after the exec is captured as nil and
@@ -1003,11 +1005,11 @@ def test_the_prelude_is_the_shared_source_and_omits_the_fastmath_half(w):
     """`PRELUDE_FASTMATH` is moy_lua's alone: shadowing libmoy's C `rnd` with
     a Lua one is a pessimisation AND a semantic change -- libmoy's draws from
     the console rng the C seeds, which is the sequence SPEC.md 9 pins."""
-    from runtime.lua_ext import PRELUDE_HANDLES, PRELUDE_FASTMATH
+    from runtime.lua_ext import prelude_handles, PRELUDE_FASTMATH
 
     w.run()
-    src = [c[1] for c in w.core.calls if c[0] == "exec"][0]
-    assert src == PRELUDE_HANDLES
+    src = "".join(c[1] for c in w.core.calls if c[0] == "exec")
+    assert src == "".join(prelude_handles())
     assert PRELUDE_FASTMATH not in src
     assert "function rnd(" not in src
 
@@ -1024,7 +1026,7 @@ def test_every_handle_the_prelude_consumes_is_registered(w):
     that read the Python face's tables (`__themes`, `__files_badge`) are gated
     the same way, on the role their permission names, and `__net_send` on
     `multiplayer` (`net` in the namespace)."""
-    from runtime.lua_ext import PRELUDE_HANDLES
+    from runtime.lua_ext import prelude_handles
 
     w.run()
     # Fields, a metamethod and the prelude's own functions, not handles: a
@@ -1036,7 +1038,7 @@ def test_every_handle_the_prelude_consumes_is_registered(w):
     natives = {"__layer_canvas", "__layer_verb", "__layer_blit",
                "__layer_new", "__image_handle",
                "__scene_names", "__scene_rows", "__draw_scene"}
-    wanted = set(re.findall(r"__\w+", PRELUDE_HANDLES)) - fields - natives
+    wanted = set(re.findall(r"__\w+", "".join(prelude_handles()))) - fields - natives
     gated = {n for n in wanted
              if n.startswith("__ed_") or n in ("__themes", "__files_badge", "__net_send")}
     assert gated, "the editor handles vanished from the prelude"
@@ -1067,10 +1069,10 @@ def test_the_scene_texts_go_to_the_run_in_order_before_the_prelude(w):
 
 
 def test_the_editor_handles_are_registered_for_a_cart_that_earned_them(w):
-    from runtime.lua_ext import PRELUDE_HANDLES
+    from runtime.lua_ext import prelude_handles
 
     w.run(ns=make_ns(open_editor=lambda name=None, mode=None: None))
-    wanted = set(re.findall(r"__ed_\w+", PRELUDE_HANDLES))
+    wanted = set(re.findall(r"__ed_\w+", "".join(prelude_handles())))
     assert wanted <= {n for n in w.core.registered if n.startswith("__")}
 
 

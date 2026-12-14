@@ -20,7 +20,7 @@ from runtime import host_canvas
 from runtime import lua_binding as lb
 from runtime.cart_api import make_api
 from runtime.input import InputState
-from runtime.lua_ext import PRELUDE_HANDLES
+from runtime.lua_ext import run_prelude
 from runtime.moyimg import encode_moyimg
 
 W, H = 96, 72
@@ -137,7 +137,7 @@ class _LuaRun:
         make_api(self.canvas, InputState(), {})
         self.run = lb.HostLuaRun(self.canvas._buf, W, H, wire=self.canvas._wire)
         self.run.image_put("pic", TEXT)
-        assert self.run.exec(PRELUDE_HANDLES, "prelude") is None
+        assert run_prelude(self.run.exec) is None
 
     def lua(self, src):
         return self.run.exec(src, "@probe")

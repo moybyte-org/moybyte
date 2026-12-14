@@ -4,7 +4,10 @@ editable top-bar icon theme), TileMap (grid of tile ids + map.moymap hex,
 #32 storage). Pure logic over three imports: binascii (every target ships it,
 and it keeps the encoders off the interpreter), moy_gfx (the sheet's
 decoder, `sheet_hex`) and moy_store_base's `icon_rows` (the rows of a sheet
-an icon is cut from, which the shelf's scan reads straight off the card)."""
+an icon is cut from, which the shelf's scan reads straight off the card).
+
+Resident at the idle desk (#112): the desk's icons are IconSheets (chrome,
+iconsets) and the cover cache's pictures SpriteSheets."""
 
 from binascii import hexlify as _hexlify
 

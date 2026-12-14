@@ -248,12 +248,12 @@ moycore.close()
 # OBJECT-valued verbs ride the shared prelude over the run's own C: a layer's
 # pixels and a paint image are moycore_lua.c's, with no call into Python. This
 # is the real runtime/run/lua_ext.py, imported and executed.
-from lua_ext import PRELUDE_HANDLES, install_handles
+from lua_ext import run_prelude, install_handles
 
 moycore.run_begin(fb, W, H, None, sheet, None, 0, 0, snap, aq, None, None, None, True, None, None)
 moycore.image_put("bg", @BG@)            # 2x2, every pixel index 8
 install_handles({}, moycore.register)
-print("PRE", moycore.exec(PRELUDE_HANDLES, "prelude"))
+print("PRE", run_prelude(moycore.exec))
 print("OBJ", moycore.load(((
     "function _init()\n"
     "  L = make_layer(9, 5)\n"
@@ -306,7 +306,7 @@ print("PREC", moycore.exec(
     " .. r.y .. '|' .. r.flip .. '|' .. tostring(r.flags.hidden)\n"
     "  return draw(rows)\n"
     "end\n", "record"))
-print("PPRE", moycore.exec(PRELUDE_HANDLES, "prelude"))
+print("PPRE", run_prelude(moycore.exec))
 print("PLACE", moycore.load(((
     "function _init()\n"
     "  local s = scene()\n"
