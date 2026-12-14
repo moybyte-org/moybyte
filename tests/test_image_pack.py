@@ -21,7 +21,7 @@ from runtime import host_app, host_canvas
 from runtime import lua_binding as lb
 from runtime.cart_api import make_api
 from runtime.input import InputState
-from runtime.lua_ext import PRELUDE_HANDLES
+from runtime.lua_ext import run_prelude
 from runtime.moyimg import (PACK_FILE, decode_moyimg, encode_moyimg, image_text, pack_directory,
                             pack_images)
 
@@ -123,7 +123,7 @@ def test_a_lua_run_draws_a_packed_image_and_reads_it_again_past_its_budget(tmp_p
     try:
         for name in names:
             run.image_put(name, refs[name])
-        assert run.exec(PRELUDE_HANDLES, "prelude") is None
+        assert run_prelude(run.exec) is None
         run.image_cache(PW * PH + 1)          # this tick's and the last one's images alone
         assert run.exec("I = {}\nN = 'p0'\nfunction _draw()\n  cls(0)\n"
                         "  I[N] = I[N] or image(N)\n"
