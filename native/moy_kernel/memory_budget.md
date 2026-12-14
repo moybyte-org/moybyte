@@ -442,7 +442,10 @@ A mechanism promoted into one body needs a test, or it rots.
   drops, strays and stale entries (a booked block freed past `moy_kfree`,
   its address made again) per session from `moy_mem.stats()` (the dev channel's
   `ledger` word, `tools/perf_pass.py`'s `LEDGER_SPEC`, held by
-  `test_perf_drift_ledger`), and a growth-stall meter, `gc.grows()` (the
+  `test_perf_drift_ledger`), less what a check makes on purpose
+  (`perf.forcing` in `tests/glass/perf.py`: the posted-shortfall check's
+  probes drop the desk's caches and their own, as many as the session left
+  PSRAM short of them; the record keeps them as its `forced`), and a growth-stall meter, `gc.grows()` (the
   time `gc_try_add_heap` takes, which phase 2's drops and fences join) in
   `tools/patch_gc_meters.py`; the block table's high-water mark and the
   bytes the caches hold (`ledger caches`) beside them as information. A
@@ -459,7 +462,8 @@ allowances, which this work tightens and never raises),
 under a grown Lua heap (`tests/glass/test_sram.py`),
 `test_compiled_code_runs_in_place_from_the_code_area`, and
 `test_the_pause_menu_holds_the_heap` (`tests/glass/test_carts.py`), which
-reads the card's caches from `moy_mem.stats()`.
+reads the card's caches from `moy_mem.stats()` and the Python heap's areas
+from `gc.areas()`, and counts both out of the card's PSRAM.
 
 ## 8. Phases
 

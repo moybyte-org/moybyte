@@ -26,7 +26,7 @@ import pytest
 
 import glass
 import on_glass
-from glass import needs, chaos
+from glass import needs, chaos, perf
 from on_glass import (cart_up, APP_ROLES, APP_SHORT, APP_TREE, JET_TITLE, RESCAN, ROOT, STUCK,
                       STUCK_BUDGET_MS, WASM_APPS, WASM_CARTS, WASM_STEP_20000,
                       _RUN_CRC, _UI_FAIL, _UI_FRAMES, _door, _push_folder,
@@ -433,7 +433,13 @@ def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
     wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / "wasi_probe.moy"), out, chips=())
     _push_folder(board, board_dir, out, root + "/wasi_probe.moy")
     board.pyval(RESCAN, timeout=60)
+    with perf.forcing(board):
+        _shortfall_probes(board)
 
+
+def _shortfall_probes(board):
+    """a_posted_shortfall_is_served_on_the_vms_task's probes, the WASI probe
+    on the board's shelf: every drop and refusal they make is theirs."""
     # served: a cache the drops make it from
     try:
         _probe_cache(board, 256 * 1024, 128 * 1024)

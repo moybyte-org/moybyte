@@ -251,8 +251,14 @@ def end_probe(board):
         b = m.get("value")
         perf.RUN.drift[name] = None if a is None or b is None else round(b - a, 2)
     perf.RUN.metrics.update(perf_drift.metrics(perf.RUN.start, st.metrics))
-    perf.RUN.metrics.update({SESSION + name: st.metrics[name] for name in LEDGER + FELT
+    perf.RUN.metrics.update({SESSION + name: dict(st.metrics[name]) for name in LEDGER + FELT
                              if name in st.metrics})
+    # less what the suite's checks made the ledger count on purpose (perf.forcing)
+    for name, key, _u, _g in perf_pass.LEDGER_SPEC:
+        m = perf.RUN.metrics.get(SESSION + name)
+        if key in perf.RUN.forced and m is not None and m.get("value") is not None:
+            m["value"] -= perf.RUN.forced[key]
+    perf.RUN.conditions["forced"] = dict(perf.RUN.forced)
     return st.metrics
 
 
@@ -276,8 +282,9 @@ def drifted(end, names):
     return out
 
 
-# The LEDGER line's figures, counted since the boot: the end probe's are the
-# session's (native/moy_kernel/memory_budget.md section 7).
+# The LEDGER line's figures, counted since the boot: the end probe's, less
+# what the checks made on purpose (perf.forcing), are the session's
+# (native/moy_kernel/memory_budget.md section 7).
 SESSION = "session "
 LEDGER = tuple(name for name, _k, _u, _g in perf_pass.LEDGER_SPEC)
 # What the session cost what the person feels, read at its end: a modal's
