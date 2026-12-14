@@ -119,12 +119,15 @@ _EXT_ROW = re.compile(r'\{ "(\w+)", \(void \*\)\w+, "([^"]*)", NULL \}')
 
 def game_table(header=None):
     """The game verbs Moybyte adds to moy-spec's: every cart verb's name
-    (cart_verbs.CART_VERBS), a layer's methods (lua_ext.LAYER_VERBS), the
+    (cart_verbs.CART_VERBS), a layer's methods (the list lua_ext.PRELUDE_LAYERS iterates), the
     verbs that also draw an Image (cart_verbs.IMAGE_DRAWS), and each
     moybyte.* extension a compiled cart imports, its rows' names and
     signatures (native/moycore/moycore_wasm_ext.h)."""
     from runtime.cart_verbs import CART_VERBS, IMAGE_DRAWS
-    from runtime.lua_ext import LAYER_VERBS
+    from runtime.lua_ext import PRELUDE_LAYERS
+    listed = re.search(r"ipairs\(\{(.*?)\}\) do", PRELUDE_LAYERS, re.S)
+    assert listed, "lua_ext's layer verb list moved; find it again"
+    LAYER_VERBS = re.findall(r'"(\w+)"', listed.group(1))
     exts = {}
     for name, body in _EXT_TABLE.findall(_read(WASM_EXT) if header is None else header):
         exts["moybyte." + name.lower()] = sorted(list(r) for r in _EXT_ROW.findall(body))
