@@ -536,20 +536,6 @@ def layer_restore_end(canvas, run):
         canvas._lrs_run = None
 
 
-# What a Lua cart's layer answers: every drawing verb, and the draw STATE that
-# scopes it -- libmoy's own LAYER_VERBS (native/moycore/libmoy/moy_lua.c), the
-# set moy-spec's players give a layer, and tests/test_lua_layers.py holds the
-# two lists equal. Each method is the SCREEN's verb, libmoy's C, run against
-# the layer's canvas (native/moycore/moycore_layers.h), so a layer's camera,
-# clip and palettes are its own and nothing per call crosses into Python.
-# `spr` and `sspr` also draw a paint image (an image's table as the first
-# argument, moycore_lua.c's wrappers), on a layer as on the screen.
-LAYER_VERBS = (
-    "cls", "pix", "line", "rect", "rectb", "circ", "circb", "oval", "ovalb",
-    "print", "camera", "clip", "pal", "palt", "fillp", "spr", "map",
-    "tri", "trib", "sspr", "tline",
-)
-
 # The prelude in two chunks, because moycore takes only one of them.
 #
 # Under moy_lua every verb is a registered Python trampoline, so both
@@ -567,12 +553,20 @@ do
   __layer_new, __layer_canvas = nil, nil
   __layer_verb, __layer_blit, __image_handle = nil, nil, nil
   local setmt, type = setmetatable, type
-  -- The methods every layer shares (LAYER_VERBS in runtime/run/lua_ext.py): the
-  -- screen's own verbs, run against the layer's canvas `__c`. Each one sets
-  -- `__e`, which tells draw_layer the pixels moved since it last looked.
+  -- The methods every layer shares, what a Lua cart's layer answers: every
+  -- drawing verb, and the draw STATE that scopes it -- libmoy's own
+  -- LAYER_VERBS (native/moycore/libmoy/moy_lua.c), the set moy-spec's players
+  -- give a layer; tests/test_lua_layers.py holds the two lists equal. Each is
+  -- the screen's verb, libmoy's C, run against the layer's canvas `__c`
+  -- (native/moycore/moycore_layers.h), so a layer's camera, clip and palettes
+  -- are its own and nothing per call crosses into Python; `spr` and `sspr`
+  -- also draw a paint image (moycore_lua.c's wrappers). Each one sets `__e`,
+  -- which tells draw_layer the pixels moved since it last looked.
   local Layer = {}
   Layer.__index = Layer
-  for _, name in ipairs({@LAYER_VERBS@}) do
+  for _, name in ipairs({"cls", "pix", "line", "rect", "rectb", "circ", "circb",
+                         "oval", "ovalb", "print", "camera", "clip", "pal", "palt",
+                         "fillp", "spr", "map", "tri", "trib", "sspr", "tline"}) do
     Layer[name] = layer_verb(_ENV[name])
   end
   function make_layer(w, h)
@@ -932,16 +926,16 @@ do
 end
 """
 
+_PRELUDE = (PRELUDE_LAYERS, PRELUDE_EDITOR, PRELUDE_APP, PRELUDE_MOYBYTE, PRELUDE_NET)
+
+
 def prelude_handles():
     """Everything the handle registry backs, as the Lua chunks every runtime
     runs in order alongside one `install_handles` call (`run_prelude`). Each
     piece is a `do ... end` block of its own, so none needs the others'
-    text: the pieces are frozen strings, and only the layers' (its verb
-    list filled in) is made, at each run's start. Joined once at import it
-    was 11 KB of heap the desk held for no run (#112)."""
-    return (PRELUDE_LAYERS.replace(
-        "@LAYER_VERBS@", ", ".join('"%s"' % v for v in LAYER_VERBS)),
-        PRELUDE_EDITOR, PRELUDE_APP, PRELUDE_MOYBYTE, PRELUDE_NET)
+    text, and each is a frozen string as written: a run's start makes none
+    (joined, the text was 11 KB of heap the desk held for no run, #112)."""
+    return _PRELUDE
 
 
 def run_prelude(exec_chunk):
