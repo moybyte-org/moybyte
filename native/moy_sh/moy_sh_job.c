@@ -118,10 +118,11 @@ void moy_sh_job_free(moy_sh_job_t *j) {
     if (j == NULL) {
         return;
     }
-    moy_sh_board_runner_end(j->runner);
+    moy_sh_board_runner_stop(j->runner);
     put(j, 0);
     put(j, 1);
     moy_sh_free(j->s);
+    moy_sh_board_runner_end(j->runner);
     if (j->text != NULL) {
         j->free(NULL, j->text);
     }
