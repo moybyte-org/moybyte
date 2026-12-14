@@ -421,6 +421,11 @@ _GROWTH_MB = 320
 
 
 def _rss_kb():
+    if os.environ.get("MOYHOST_ASAN"):
+        # tools/asan_pytest.sh: the sanitizer keeps freed blocks in its
+        # quarantine (1 GB there), so a test's frees do not bring the process
+        # back down. Not measured.
+        return None
     try:
         with open("/proc/self/status") as f:
             for line in f:
