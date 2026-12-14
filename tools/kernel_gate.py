@@ -143,15 +143,31 @@ def _floor(name, dirs, timeout=60.0):
     raise GateError("%s: no recovery report within %.0fs" % (name, timeout))
 
 
-def _host_crc(name, lines, hint):
+def _card_store(name, dirs):
+    """Whether the console's store is on its card: the floor mounts the card
+    and no other volume (moy_recovery_floor.c's k_card), so only then does
+    its shell open at the store's home (the prompt `files$`); a console on
+    its internal store gets a floor whose shell is at `/` (`$`). Asked of
+    the console before it is sent to the floor."""
+    root, = _vals(name, dirs, "ws.carts_root")
+    return str(root).startswith("/sd/")
+
+
+def _host_crc(name, lines, hint, store=True):
     """The crc of the floor the host renders for these lines and hint, with the
-    same C (tests/test_recovery_floor.py). MOY_FLOOR_SHOT=<dir> keeps the
-    render as <dir>/floor_<board>.png: where the crcs agree it is the board's
-    screen, pixel for pixel (the floor has no `shot`)."""
+    same C (tests/test_recovery_floor.py), over a store with its home where the
+    board's floor reaches one (`store`, `_card_store`), else over none.
+    MOY_FLOOR_SHOT=<dir> keeps the render as <dir>/floor_<board>.png: where
+    the crcs agree it is the board's screen, pixel for pixel (the floor has
+    no `shot`)."""
+    import tempfile
     import test_recovery_floor as tf
     d = os.environ.get("MOY_FLOOR_SHOT")
-    return tf.render(name, lines, hint,
-                     png=os.path.join(d, "floor_%s.png" % name) if d else None)["crc"]
+    png = os.path.join(d, "floor_%s.png" % name) if d else None
+    if store:
+        return tf.render(name, lines, hint, png=png)["crc"]
+    with tempfile.TemporaryDirectory(prefix="moyfloor") as none:
+        return tf.render(name, lines, hint, png=png, root=none)["crc"]
 
 
 def step_crash(name, dirs):
@@ -190,11 +206,12 @@ def step_hang(name, dirs):
 
 
 def _to_floor(name, dirs):
+    store = _card_store(name, dirs)
     _send(name, dirs, "kfail vm_start")
     why, _sel, crc, lines, hint, _rows, _inp = _floor(name, dirs)
     if why != "vm_start":
         raise GateError("%s: the floor says reason=%s" % (name, why))
-    host = _host_crc(name, lines, hint)
+    host = _host_crc(name, lines, hint, store)
     if host != crc:
         raise GateError("%s: the floor's crc %08x is not the host's %08x"
                         % (name, crc, host))
@@ -302,6 +319,7 @@ def step_crashes(name, dirs):
     limit, count = _vals(name, dirs, "__import__('moy_crash').crash_limit()")[0]
     if count:
         raise GateError("%s: the count is %d before the step" % (name, count))
+    store = _card_store(name, dirs)
     for i in range(1, limit + 1):
         _send(name, dirs, _SHELL_CRASH)
         if i < limit:
@@ -312,7 +330,7 @@ def step_crashes(name, dirs):
     why, _sel, crc, lines, hint, rows, inp = _floor(name, dirs)
     if why != "crashes":
         raise GateError("%s: the floor says reason=%s" % (name, why))
-    host = _host_crc(name, lines, hint)
+    host = _host_crc(name, lines, hint, store)
     if host != crc:
         raise GateError("%s: the floor's crc %08x is not the host's %08x" % (name, crc, host))
     try:
