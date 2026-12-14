@@ -522,6 +522,19 @@ def test_a_required_take_drops_caches_in_order_oldest_first_no_further_than_need
         mm.give(q)
 
 
+def test_the_home_s_retained_frame_drops_before_a_shelf_cover(s3_line):
+    """memory_budget.md 4.4: a cover goes last, after the retained frame,
+    however old it is."""
+    cover = mm.cache_raw(mm.COVER, 600 * KIB)
+    frame = mm.cache_raw(mm.RETAINED, 600 * KIB)
+    filler = _down_to(400 * KIB)
+    p = mm.take(mm.kind_row(mm.BUFS), 900 * KIB)
+    assert p, mm.why()
+    assert not mm.cached(frame) and mm.cached(cover)
+    for q in (p, cover, filler):
+        mm.give(q)
+
+
 def test_a_held_cache_is_never_dropped(s3_line):
     a = mm.cache_raw(mm.POOL, 600 * KIB)
     b = mm.cache_raw(mm.BACKDROP, 600 * KIB)
