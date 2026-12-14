@@ -26,10 +26,12 @@ on an attach-only board, so the gate is a tool that opens the port per step:
          build's channel and reads what it offers (`KERNEL update offers`),
          installing nothing; `retry` brings the console back.
   card   the same floor, then `sh` lines: with no VM ever run in the boot,
-         the kernel brings the card up from C (`KERNEL card mounted`), the C
-         shell reads system/settings off it (`settings`, a `cat` of the file
-         beside it agreeing) and lists what pkg installed (`pkg list`);
-         `retry` brings the console back.
+         the kernel brings the card up from C (`KERNEL card mounted`); where
+         the console's store is on the card, the C shell reads
+         system/settings off it (`settings`, a `cat` of the file beside it
+         agreeing) and lists what pkg installed (`pkg list`), and where the
+         store is internal, which the floor does not mount, `ls /sd` lists
+         the card's top as the console does; `retry` brings the console back.
   crashes the console crashes with nothing open (`moy_crash.panic`, every
          role's OPEN id cleared first) as many boots in a row as the crash
          count's limit (`moy_crash.crash_limit`): the boots before the last come
@@ -143,20 +145,34 @@ def _floor(name, dirs, timeout=60.0):
     raise GateError("%s: no recovery report within %.0fs" % (name, timeout))
 
 
+# The console's card, read through the T-Deck's card bracket
+# (device/moybyte_sd.py, which mounts it on the panel's bus), else as mounted.
+_ON_CARD = ("(getattr(__import__('sys').modules.get('moybyte_sd'), 'with_sd_live', None)"
+            " or (lambda f: f()))(lambda: %s)")
+_CARD_TOP = _ON_CARD % "sorted(__import__('os').listdir('/sd'))"
+_CARD_HOME = _ON_CARD % ("'moybyte' in __import__('os').listdir('/sd') and "
+                         "{'carts', 'files'} <= set(__import__('os').listdir('/sd/moybyte'))")
+
+
 def _card_store(name, dirs):
-    """Whether the console's store is on its card: the floor mounts the card
-    and no other volume (moy_recovery_floor.c's k_card), so only then does
-    its shell open at the store's home (the prompt `files$`); a console on
-    its internal store gets a floor whose shell is at `/` (`$`). Asked of
-    the console before it is sent to the floor."""
+    """Whether the console's store is on its card (`ws.carts_root`)."""
     root, = _vals(name, dirs, "ws.carts_root")
     return str(root).startswith("/sd/")
+
+
+def _floor_home(name, dirs):
+    """Whether the floor's shell opens at a store's home (the prompt
+    `files$`), asked of the console before it is sent to the floor: the floor
+    mounts the card and no other volume (moy_recovery_floor.c's k_card), so
+    only a card holding a store's carts and files folders gives it one
+    (moy_sh_board.c's STORES); else its shell is at `/` (`$`)."""
+    return bool(_vals(name, dirs, _CARD_HOME)[0])
 
 
 def _host_crc(name, lines, hint, store=True):
     """The crc of the floor the host renders for these lines and hint, with the
     same C (tests/test_recovery_floor.py), over a store with its home where the
-    board's floor reaches one (`store`, `_card_store`), else over none.
+    board's floor reaches one (`store`, `_floor_home`), else over none.
     MOY_FLOOR_SHOT=<dir> keeps the render as <dir>/floor_<board>.png: where
     the crcs agree it is the board's screen, pixel for pixel (the floor has
     no `shot`)."""
@@ -206,7 +222,7 @@ def step_hang(name, dirs):
 
 
 def _to_floor(name, dirs):
-    store = _card_store(name, dirs)
+    store = _floor_home(name, dirs)
     _send(name, dirs, "kfail vm_start")
     why, _sel, crc, lines, hint, _rows, _inp = _floor(name, dirs)
     if why != "vm_start":
@@ -292,12 +308,21 @@ def _sh(name, dirs, line, secs=6.0):
 
 
 def step_card(name, dirs):
+    store = _card_store(name, dirs)
+    top = None if store else _vals(name, dirs, _CARD_TOP)[0]
     _to_floor(name, dirs)
     try:
-        code, rows, said = _sh(name, dirs, "settings", secs=10.0)
+        code, rows, said = _sh(name, dirs, "settings" if store else "ls -1 /sd", secs=10.0)
         if said != ["KERNEL card mounted"] or code != 0:
-            raise GateError("%s: the floor's card said %r, settings %r %r"
-                            % (name, said, code, rows))
+            raise GateError("%s: the floor's card said %r, %s %r %r"
+                            % (name, said, "settings" if store else "ls /sd", code, rows))
+        if not store:
+            listed = sorted(r.rstrip("/") for r in rows if r)
+            if listed != top:
+                raise GateError("%s: the floor lists the card as %r, the console as %r"
+                                % (name, listed, top))
+            return "no VM: card mounted from C, its top as the console lists it (%s); " \
+                   "the store is internal, which the floor does not mount" % ", ".join(top)
         code2, text, _ = _sh(name, dirs, "cat /sd/moybyte/system/settings")
         if code2 != 0 or [r for r in rows if r] != [t for t in text if t]:
             raise GateError("%s: settings %r but the file reads %r" % (name, rows, text))
@@ -319,7 +344,7 @@ def step_crashes(name, dirs):
     limit, count = _vals(name, dirs, "__import__('moy_crash').crash_limit()")[0]
     if count:
         raise GateError("%s: the count is %d before the step" % (name, count))
-    store = _card_store(name, dirs)
+    store = _floor_home(name, dirs)
     for i in range(1, limit + 1):
         _send(name, dirs, _SHELL_CRASH)
         if i < limit:
