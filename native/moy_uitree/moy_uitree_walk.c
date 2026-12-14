@@ -2525,7 +2525,7 @@ static void draw_pics(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
         int32_t room = e->rect[3] > e->band_h ? e->rect[3] - e->band_h : 0;
         for (int i = 0, p = (int)items; i < count; i++) {
             size_t n = strlen(e->scratch.p + p);
-            int32_t r[9] = {0, 0, 0, 0, e->rect[0], e->rect[1], e->rect[2], room, 0};
+            int32_t r[12] = {0, 0, 0, 0, e->rect[0], e->rect[1], e->rect[2], room, 0, 0, 0, 0};
             moy_ui_api_pics_tile(c, box, count, i, r);
             moy_ui_api_card_clip(c, r + 4);
             if (n && r[6] > 0 && r[7] > 0)
@@ -2711,8 +2711,10 @@ static UIT_OWN_FRAME void draw_popover(uit_t *e, moy_ui_ctx_t *c, const moy_ui_s
         if (n > 4 && !memcmp(want + n - 4, ".cur", 4))
             for (int l = 0; l < e->nnodes; l++) {
                 const uit_node_t *L = NODE(l);
+                if (!UIT_IS_LIST(L->kind) || L->cur < 0 || L->slot < 0)
+                    continue;
                 const char *mn = uit_str(e, e->slots[L->slot].name);
-                if (UIT_IS_LIST(L->kind) && L->cur >= 0 && strlen(mn) == n - 4 && !memcmp(mn, want, n - 4)) {
+                if (strlen(mn) == n - 4 && !memcmp(mn, want, n - 4)) {
                     const uit_slot_t *C = &e->slots[L->cur];
                     want = C->s ? C->s : "", wn = C->sn;
                     break;
