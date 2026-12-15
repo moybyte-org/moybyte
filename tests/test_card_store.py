@@ -532,13 +532,10 @@ def test_the_p4s_name_the_ldo_that_powers_their_slot():
         assert prof["card"]["ldo_reg"] == 0x501151D8, b
 
 
-@pytest.mark.parametrize("path,names", [
-    (GUITION_S3 / "modules" / "moy_runtime.py", ["SD_CARTS_ROOT"]),
-    (ROOT_DIR / "device" / "p4_desktop.py", ["SD_CARTS_ROOT"]),
-])
-def test_a_card_store_lives_where_the_t_deck_keeps_it(path, names):
-    """One layout on every board: the store is `moy_carts.CARTS_DIR`, and the
-    system documents beside it land in /sd/moybyte, not at the card's root."""
+def test_a_card_store_lives_where_the_t_deck_keeps_it():
+    """One layout on every board: the store the card boards' spine names is
+    `moy_carts.CARTS_DIR`, and the system documents beside it land in
+    /sd/moybyte, not at the card's root."""
     from runtime import moy_carts
-    root = _module_part(path, names)["SD_CARTS_ROOT"]
-    assert root == moy_carts.CARTS_DIR, path.name
+    path = ROOT_DIR / "device" / "desktop_spine.py"
+    assert _module_part(path, ["SD_CARTS_ROOT"])["SD_CARTS_ROOT"] == moy_carts.CARTS_DIR

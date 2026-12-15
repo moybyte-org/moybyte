@@ -27,6 +27,7 @@ arguments and hooks:
                        input source's name and its kind, the first in use at
                        boot (Workstation.use_inputs); None declares none
   seed_carts           the packed seed roster
+  power_save_ms        the idle blank, None for POWER_SAVE_MS (below)
   game_wh              the GAME canvas size, or None when the system canvas
                        IS the game canvas (the 320x240 tier)
   store_root / ota_dir the internal-flash arrangement. A board whose store can
@@ -62,6 +63,34 @@ import moybyte
 import scheduler
 from mem_census import mark as _census
 from wm import bezel as _wm_bezel
+
+
+# Where every console board keeps its store, and when its panel goes dark,
+# unless its hardware gives a reason not to. The internal-flash store root a
+# card-less boot uses. NOT "/moybyte/..." -- a root-level dir named like an
+# importable module SHADOWS the frozen module of that name ('' precedes
+# '.frozen' on sys.path), and a first boot's seeded /moybyte dir broke the
+# next boot's `from moybyte.input import ...` (hardware-learned 2026-07-08).
+CARTS_ROOT = "/moy/carts"
+# The OTA directory (#53) -- a copied image, the pending marker, the C6's
+# image -- on the internal VFS whether or not a card holds the carts: it is
+# the device's own, and a card can be pulled out. NOT under CARTS_ROOT: the
+# store scans that directory. A WiFi firmware update streams into the
+# inactive slot and stages nothing here.
+OTA_UPDATE_DIR = "/moy/update"
+# A card's store, `moy_carts.CARTS_DIR`: the system documents beside the
+# carts (system/settings, wifi.json, shared.moygfx) land in /sd/moybyte, not
+# at the card's root.
+SD_CARTS_ROOT = "/sd/moybyte/carts"
+# The idle ladder's blank rung (native/moy_kernel/moy_idle.c): milliseconds
+# of NO INPUT before the panel goes dark, so a board can sit plugged in for
+# days without a lit screen; 0 disables it. A dark screen, not a suspend:
+# the loop, a cart mid-run and the serial dev channel keep running, because
+# the on-glass harness (#156) has to reach a board idle for hours.
+# Overridable before boot (`import desktop_spine; desktop_spine.POWER_SAVE_MS
+# = ...`), at runtime over the dev channel (`power <secs>`, `power off`), and
+# by a board's `build_desktop(power_save_ms=...)`.
+POWER_SAVE_MS = 300000          # 5 minutes
 
 
 class Desktop:
@@ -408,7 +437,7 @@ def _desk_floor(log):
 
 
 def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
-                  keyboard, seed_carts, power_save_ms,
+                  keyboard, seed_carts, power_save_ms=None,
                   game_wh=None, font_scale=1, panel_diagonal_in=None,
                   store_root=None, ota_dir=None, load_carts=None, with_sd=None,
                   before_slim=None, after_services=None,
@@ -594,7 +623,7 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
     d.ws = ws
     d.carts_root = carts_root
     d.serial = serial_ch
-    d.power_save_ms = power_save_ms
+    d.power_save_ms = POWER_SAVE_MS if power_save_ms is None else power_save_ms
     d.fps_cap = fps_cap
     _census("spine done")
     _stamp(kernel, 4)               # MOY_STAMP_WIRED

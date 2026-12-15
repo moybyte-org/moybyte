@@ -273,7 +273,7 @@ dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
     320×240 off-screen game canvas and hands **`WindowedWM`** (#73's tier, on
     its intended hardware) to the shared boot spine `device/desktop_spine.py`.
     Carts live on the TF card when one mounts (the SD bullet below) and
-    otherwise on the internal-flash VFS at **`/moy/carts`** (`p4_desktop.CARTS_ROOT`) — NOT
+    otherwise on the internal-flash VFS at **`/moy/carts`** (`desktop_spine.CARTS_ROOT`) — NOT
     `/moybyte/...`, which shadowed the then-frozen `moybyte` package and killed a
     boot; see the constraint below. A card is optional here.
   - Staged at build (canonical sources elsewhere), and **declared in

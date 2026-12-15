@@ -130,7 +130,7 @@ def test_the_fullscreen_consoles_state_is_its_back_stack_and_a_live_idle_blank(
         tmp_path, capsys):
     """The handheld console itself, a frame drawn: `state`'s screen is the top
     of its process back-stack, and the idle blank is armed (the boards'
-    shared five minutes, their moy_runtime.py's POWER_SAVE_MS) and awake."""
+    shared five minutes, desktop_spine.POWER_SAVE_MS) and awake."""
     from runtime import host_app, idle_ladder
     from runtime import moy_loop as L
     ws = host_app.build_workstation(str(tmp_path / "carts"))

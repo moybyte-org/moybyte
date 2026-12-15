@@ -244,7 +244,9 @@ the calibration date. A new part's protocol joins `moy_touchdev.c`, shared.
 where the poller-thread question lives on a bus-contended board.
 
 **Stage 4 — storage.** SD or internal VFS; the store root must not shadow a
-frozen module name (`/moy/carts`, never `/moybyte/...`). The card's row
+frozen module name (`/moy/carts`, never `/moybyte/...`): a console board
+takes `device/desktop_spine.py`'s roots, the card's, the flash's and the OTA
+directory, with its idle blank. The card's row
 (`sdmmc0`, an `sd_cs` on `spi2`, or `spi3`) picks its driver in
 `native/moy_sd/moy_sd.c`, and an SDMMC slot powered by an LDO names the
 register in `[profile.card]`.

@@ -21,7 +21,8 @@ when not. Everything else -- the boot order, the service set, the frame loop
 
 from mem_census import mark as _census
 from card_store import carts_loader
-from desktop_spine import build_desktop, bt_command
+from desktop_spine import (build_desktop, bt_command, CARTS_ROOT, OTA_UPDATE_DIR,
+                           SD_CARTS_ROOT)
 from wire_input import TOUCH_BLE_INPUTS
 # The seed roster, generated from system_carts/ at build time and PACKED
 # (2026-08-30): one raw-deflate blob per cart, inflated ONE AT A TIME by
@@ -45,27 +46,17 @@ FONT_SCALE = 1                 # 2x was BUILT AND REVERTED on owner verdict
                                # is TAP TARGETS, and PANEL_DIAGONAL_IN is the
                                # lever that answers them. Do not re-flip this
                                # constant to solve tap size.
-# Internal-flash store root -- the P4's arrangement and the P4's hard-learned
-# name rule: NOT "/moybyte/..." (a root-level VFS dir named like a frozen
-# module SHADOWS it; '' precedes '.frozen' on sys.path).
-CARTS_ROOT = "/moy/carts"
-OTA_UPDATE_DIR = "/moy/update"
 
 # A TF card, when present, IS the cart store (the T-Deck model -- removable,
-# kid-swappable carts); no card, an unreadable one or a store that cannot be
-# seeded there all degrade to the internal-flash root above, exactly the store
-# this board shipped with. The mount is `device/card_store.py`'s, once at boot;
-# what is this board's is how the card is CONSTRUCTED. The slot is on its OWN
-# SPI3 pins (community map, verified on this glass), nothing shared with the
-# panel's QSPI on SPI2, so none of the T-Deck's bus-sharing machinery applies:
-# `tf_card` opens the bus once and mounts the store's card volume over it. The OTA directory (a
-# copied image, the pending marker) and the BLE bond store stay on the INTERNAL
-# VFS (device identity, not cart data). A WiFi update stages nothing: it streams
-# into the inactive slot, because this VFS cannot hold the image. The store on a
-# card is moy_carts.CARTS_DIR, so the system documents beside the carts
-# (system/settings, wifi.json, shared.moygfx) land in /sd/moybyte, not at the
-# card's root.
-SD_CARTS_ROOT = "/sd/moybyte/carts"
+# kid-swappable carts) at the spine's SD_CARTS_ROOT; no card, an unreadable one
+# or a store that cannot be seeded there all degrade to the internal-flash root
+# (the spine's CARTS_ROOT), exactly the store this board shipped with. The mount
+# is `device/card_store.py`'s, once at boot; what is this board's is how the
+# card is CONSTRUCTED. The slot is on its OWN SPI3 pins (community map, verified
+# on this glass), nothing shared with the panel's QSPI on SPI2, so none of the
+# T-Deck's bus-sharing machinery applies: `tf_card` opens the bus once and
+# mounts the store's card volume over it. The OTA directory and the BLE bond
+# store stay on the INTERNAL VFS (device identity, not cart data).
 
 
 def tf_card():
@@ -77,10 +68,6 @@ def tf_card():
     import moy_sd
     import moy_store
     return moy_store.card(moy_sd.up())
-
-
-# The idle ladder's blank rung (the kernel's) -- the shared 5 minutes.
-POWER_SAVE_MS = 300000         # 0 disables
 
 
 def run_desktop(fps_cap=60):
@@ -109,7 +96,7 @@ def run_desktop(fps_cap=60):
                       set_backlight, inp,
                       inputs=lambda: make_touch(sys_canvas.w, sys_canvas.h),
                       keyboard=keyboard, seed_carts=CARTS,
-                      power_save_ms=POWER_SAVE_MS, game_wh=(GAME_W, GAME_H),
+                      game_wh=(GAME_W, GAME_H),
                       input_kinds=TOUCH_BLE_INPUTS,
                       font_scale=FONT_SCALE,
                       panel_diagonal_in=PANEL_DIAGONAL_IN,

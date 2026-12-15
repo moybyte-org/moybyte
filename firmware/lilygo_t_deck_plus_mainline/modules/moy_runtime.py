@@ -24,7 +24,7 @@ underneath.
 """
 
 from mem_census import mark as _census
-from desktop_spine import build_desktop
+from desktop_spine import build_desktop, CARTS_ROOT, OTA_UPDATE_DIR
 # The seed roster, generated from system_carts/ at build time and PACKED
 # (2026-08-30): one raw-deflate blob per cart, inflated ONE AT A TIME by
 # `moy_carts.seed_any`, which reads the roster's form rather than being told.
@@ -57,11 +57,6 @@ _census("imports")
 # here -- and why the fork's never worked -- is in this board's README and
 # git history at 4faf07a/24ccb0b.)
 
-# The idle ladder's blank rung (the kernel's, native/moy_kernel/moy_idle.c).
-# Overridable before boot (`import moy_runtime; moy_runtime.POWER_SAVE_MS =
-# ...`) and at runtime over the dev channel (`power <secs>`, `power off`). The
-# same 5 minutes every console ships unless a board has a reason not to.
-POWER_SAVE_MS = 300000          # 5 minutes; 0 disables
 # The inputs as the hints know them (Workstation.use_inputs): the C3 keyboard
 # writes "kbd", in use from boot, and the trackball's presses where a surface
 # takes the keys "ball" (InputRouter.ball); a paired BLE keyboard is a desk
@@ -77,9 +72,7 @@ INPUT_KINDS = (("kbd", "tdeck"), ("ball", "tdeck"), ("ble", "keys"), ("touch", "
 # the P4 has always used for the same reason, and a card put in later is picked
 # up on the next boot -- ONE store per boot, decided before anything is written,
 # because two live stores is the arrangement where a kid's save goes to the one
-# they are not looking at.
-FLASH_CARTS_ROOT = "/moy/carts"
-FLASH_UPDATE_DIR = "/moy/update"
+# they are not looking at. The paths are the spine's (CARTS_ROOT, OTA_UPDATE_DIR).
 
 
 def run_desktop(fps_cap=60):
@@ -135,7 +128,7 @@ def run_desktop(fps_cap=60):
     tdin = TDeckInput(inp)
     keyboard = tdin.keyboard
 
-    store = BusStore(comp, CARTS, FLASH_CARTS_ROOT, FLASH_UPDATE_DIR)
+    store = BusStore(comp, CARTS, CARTS_ROOT, OTA_UPDATE_DIR)
 
     def _before_slim(_ws):
         # Set BEFORE slim_carts so the store can reload what the diet drops.
@@ -153,7 +146,6 @@ def run_desktop(fps_cap=60):
     d = build_desktop("Moybyte", BOARD, comp, canvas, set_backlight, inp,
                       inputs=lambda: tdin.build(canvas.w, canvas.h),
                       keyboard=keyboard, seed_carts=CARTS,
-                      power_save_ms=POWER_SAVE_MS,
                       load_carts=store.load, with_sd=store.session,
                       before_slim=_before_slim, after_services=_after_services,
                       ble_keyboard=tdin.ble_keyboard,

@@ -1433,7 +1433,8 @@ def main():
             return carts, root, None
 
         moy_runtime.BusStore.load = _load
-        moy_runtime.POWER_SAVE_MS = 0
+        import desktop_spine
+        desktop_spine.POWER_SAVE_MS = 0
         @ENTRY@(_Loop(moy_runtime.run_desktop()))
     except BaseException as exc:             # noqa -- say it, then end the run
         sys.print_exception(exc)
@@ -2251,7 +2252,8 @@ def main():
             return carts, root, None
 
         moy_runtime.BusStore.load = _load
-        moy_runtime.POWER_SAVE_MS = 0
+        import desktop_spine
+        desktop_spine.POWER_SAVE_MS = 0
         build = moy_runtime.build_desktop
 
         def _windowed(*a, **k):

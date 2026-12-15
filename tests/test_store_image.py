@@ -195,17 +195,17 @@ def test_the_c3_s_install_holds_its_roster_s_carts_and_no_pin_light():
 @pytest.mark.parametrize("name", sorted(BOARDS))
 def test_each_board_s_internal_carts_folder_is_the_one_the_image_fills(name):
     """The add-on lands in /moy/carts, the carts folder every board's
-    internal store keeps (a console's moy_runtime, a P4's p4_desktop, a
-    Zero's board.toml)."""
+    internal store keeps (a console's desktop_spine, under its moy_runtime
+    and a P4's p4_desktop; a Zero's board.toml)."""
     board = _board(name)
     flash = board_config.load(board)["flash"]
     if "addon" in flash:
         assert flash["addon"] == store_image.CARTS
         return
     text = (board / "modules" / "moy_runtime.py").read_text()
-    if "from p4_desktop import" in text:
-        text = (ROOT / "device" / "p4_desktop.py").read_text()
-    assert re.search(r'^(FLASH_)?CARTS_ROOT = "%s"$' % store_image.CARTS, text, re.M)
+    if re.search(r"\bfrom (desktop_spine|p4_desktop) import", text):
+        text = (ROOT / "device" / "desktop_spine.py").read_text()
+    assert re.search(r'^CARTS_ROOT = "%s"$' % store_image.CARTS, text, re.M)
 
 
 def test_the_add_on_s_folder_names_agree_everywhere():

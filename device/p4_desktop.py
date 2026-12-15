@@ -27,7 +27,8 @@ touch driver, its constants -- and takes the rest.
 """
 
 from card_store import carts_loader
-from desktop_spine import build_desktop, bt_command
+from desktop_spine import (build_desktop, bt_command, CARTS_ROOT, OTA_UPDATE_DIR,
+                           SD_CARTS_ROOT)
 from device_util import _ticks_ms, _ticks_diff
 from moy_input import kick
 from p4_canvas import P4SystemCanvas
@@ -37,37 +38,15 @@ import wire_links
 
 # The TF slot, wired the same on both boards: SDMMC slot 0 on GPIO39-44 (each
 # board.toml's `sdmmc0` row), powered by LDO4; slot 1 is the C6's transport.
-# A card's store is `moy_carts.CARTS_DIR`, the T-Deck's, so the system
-# documents beside the carts (system/settings, wifi.json, shared.moygfx) land
-# in /sd/moybyte and not at the card's root.
-SD_CARTS_ROOT = "/sd/moybyte/carts"
-# The internal-flash store root a card-less boot uses. NOT "/moybyte/..." --
-# a root-level dir named like an importable module SHADOWS the frozen module
-# of that name ('' precedes '.frozen' on sys.path), and the first boot's
-# seeded /moybyte dir broke the next boot's `from moybyte.input import ...`
-# (hardware-learned 2026-07-08).
-CARTS_ROOT = "/moy/carts"
-# The OTA directory (#53) -- a copied image, the pending marker, the C6's
-# image. It is on the internal VFS whether or not a card holds the carts: it
-# is the device's own, and a card can be pulled out. NOT under /moy/carts: the
-# store scans that directory. A WiFi firmware update streams into the inactive
-# slot and stages nothing here.
-OTA_UPDATE_DIR = "/moy/update"
+# Its store, the internal-flash root without a card, the OTA directory and
+# the idle blank are every console board's (desktop_spine's SD_CARTS_ROOT,
+# CARTS_ROOT, OTA_UPDATE_DIR and POWER_SAVE_MS).
+#
 # The system font scale: 1x on every P4 glass (owner call, 2026-07-12): a
 # 1024x600 or 800x1280 desk fits CONTENT, not magnification -- geometry is
 # resolution-driven; persisted system/settings still overrides (Settings FONT
 # SIZE).
 FONT_SCALE = 1
-# Idle screen blank (#58): milliseconds of NO INPUT before the panel goes dark,
-# so the board can sit plugged in for days without a lit screen. 0 disables it.
-# Overridable before boot (`import p4_desktop; p4_desktop.POWER_SAVE_MS = ...`)
-# and at runtime over the serial `power` command.
-#
-# This is a DARK SCREEN, not a suspend, and deliberately so: the loop keeps
-# running, a cart mid-run keeps ticking, and the serial dev channel stays live,
-# because the on-glass harness (#156) has to reach a board that has been idle
-# for hours.
-POWER_SAVE_MS = 300000          # 5 minutes
 
 
 def p4_card():
@@ -88,7 +67,7 @@ def run_desktop(name, link_id, compositor, set_backlight, touch_cls,
     WindowedWM, this board's glass, its touch as the pointer, a BLE HID
     keyboard over the companion C6, and carts on the TF card when one mounts
     (CARTS_ROOT, on the board's internal flash, when not), at FONT_SCALE,
-    its panel dark after POWER_SAVE_MS of no input. Ctrl-C over the
+    its panel dark after the spine's POWER_SAVE_MS of no input. Ctrl-C over the
     board's REPL interrupts the loop. `layer_shift_cost`: what this board's
     in-place shift of a layer costs (DeviceCanvas.LAYER_SHIFT_COST);
     `battery`: the board's gauge (device/battery.py), None where it has
@@ -124,7 +103,7 @@ def run_desktop(name, link_id, compositor, set_backlight, touch_cls,
     d = build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp,
                       inputs=lambda: touch_cls(sys_canvas.w, sys_canvas.h),
                       keyboard=keyboard, seed_carts=seed_carts,
-                      power_save_ms=POWER_SAVE_MS, game_wh=game_wh,
+                      game_wh=game_wh,
                       input_kinds=wire_input.TOUCH_BLE_INPUTS,
                       font_scale=FONT_SCALE,
                       panel_diagonal_in=panel_diagonal_in,
