@@ -39,6 +39,7 @@ look is never changed."""
 import json
 import os
 import secrets
+import time
 
 import glass
 from glass import needs, chaos
@@ -214,7 +215,6 @@ class Walk:
 
     def until(self, expr, what, timeout=20.0):
         """Polls `expr` on the board until it is truthy; its value."""
-        import time
         end = time.time() + timeout
         while True:
             got = self.val(expr)
@@ -271,9 +271,16 @@ class Walk:
             if got is None:                         # the other page's
                 # the bottom row's page key: 123's "ABC", the letters' "123"
                 # (123's third row holds a "#+=" page key too)
+                # the turned page is the frame's to lay out, which can come
+                # after the tap's settle: wait for it
                 self.tap(find(K_PAGE, "ABC") or find(K_PAGE, "123"), "the page key")
-                keys = self.val("ws._g['_josk']()")
-                got = find(K_CHAR, low)
+                end = time.time() + 5.0
+                while True:
+                    keys = self.val("ws._g['_josk']()")
+                    got = find(K_CHAR, low)
+                    if got is not None or time.time() > end:
+                        break
+                    self.b.drain(0.1)
             if c != low:
                 self.tap(find(K_SHIFT), "Shift")
             self.tap(got, "the key %r" % low)
