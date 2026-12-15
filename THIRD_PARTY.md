@@ -29,6 +29,11 @@ separate question from what is committed.
 | WAMR 2.4.5 AOT runtime (WebAssembly cart engine), Moybyte's fork | `native/moy_wasm/wamr/` | [moybyte-org/wasm-micro-runtime](https://github.com/moybyte-org/wasm-micro-runtime) (fork of [bytecodealliance/wasm-micro-runtime](https://github.com/bytecodealliance/wasm-micro-runtime)) | Apache-2.0 WITH LLVM-exception | **Yes** — the fork's commits |
 | mbedTLS 3.6.7, its crypto subset (the browser sign-in, host and wasm) | `native/moy_net/mbedtls/` | [Mbed-TLS/mbedtls](https://github.com/Mbed-TLS/mbedtls), as ESP-IDF v5.5.6 carries it | Apache-2.0 OR GPL-2.0-or-later (used under Apache-2.0) | No |
 | Monocypher 4.0.3, its core and Ed25519 (the apps' Ed25519 rows, every tier) | `native/moy_net/monocypher/` | [monocypher.org](https://monocypher.org/) ([LoupVaillant/Monocypher](https://github.com/LoupVaillant/Monocypher)) | CC0-1.0 OR BSD-2-Clause | No |
+| Dropbear, with its libtomcrypt and libtommath (the SSH server, every board) | `native/moy_ssh/dropbear/` | [Dropbear](https://matt.ucc.asn.au/dropbear/dropbear.html) ([mkj/dropbear](https://github.com/mkj/dropbear)) | MIT-style (Dropbear); public domain (libtomcrypt, libtommath) | **Yes** — `native/moy_ssh/patches/` |
+| dash, the Debian Almquist shell (the terminal's shell, every image) | `native/moy_sh/dash/` | [dash](https://git.kernel.org/pub/scm/utils/dash/dash.git) | BSD-3-Clause | **Yes** — `native/moy_sh/patches/`; generators run |
+| `elf_loader` (the native tier's loader) | `native/moy_elf/elf_loader/` | Espressif's [elf_loader](https://components.espressif.com/components/espressif/elf_loader) ([espressif/esp-iot-solution](https://github.com/espressif/esp-iot-solution)) | Apache-2.0 | **Yes** — `native/moy_elf/patches/` |
+| minimp3 (the media service's MP3 decoder) | `native/moy_media/minimp3.h` | [lieff/minimp3](https://github.com/lieff/minimp3) | CC0-1.0 | No |
+| The SDK's libm: fdlibm's float functions and musl's double ones (a P4 module's `<math.h>`) | `sdk/libc/m/libm/`, `sdk/libc/m/libm_dbl/` | [MicroPython](https://github.com/micropython/micropython)'s `lib/libm` (fdlibm via newlib-nano) and `lib/libm_dbl` (musl 1.1.16) | Sun's fdlibm notice; MIT | No (a subset of the files) |
 | Jet software 3D rasteriser (the compiled Jet carts) | `ports/jet/jet/` | [CubeCoders/Jet](https://github.com/CubeCoders/Jet) | MIT | No |
 | Utah teapot mesh + the scene it is lit in (the showcase cart) | `ports/jet/teapot.moy/teapot.obj`, `ports/jet/teapot.moy/src/scene.cpp` | [CubeCoders/JetExamples](https://github.com/CubeCoders/JetExamples), from freeglut's teapot data | MIT; freeglut's X11-style notice | Converted to OBJ; the scene ported |
 | ESP 88, the neon city film: its code and artwork (the ESP 88 cart) | `ports/jet/examples/`, `ports/jet/esp88.moy/assets.bin` | [CubeCoders/JetExamples](https://github.com/CubeCoders/JetExamples) (`esp32-neon-film`) | MIT | One line (the film's frame size); artwork repacked, glow and credits scaled |
@@ -355,6 +360,101 @@ host's library.
   [`native/moy_net/monocypher/LICENCE.md`](native/moy_net/monocypher/LICENCE.md).
 - **Modified: no.** `tests/test_monocypher_vendor.py` fails on any edit to the
   copy.
+
+### 2.10 Dropbear — the SSH server
+
+`native/moy_ssh/dropbear/`
+
+The SSH server every board runs (`native/moy_ssh/README.md`): the server's
+sources the build links (curve25519 key exchange, the ed25519 host key,
+chacha20-poly1305, SHA-2) and the libtomcrypt and libtommath files they call.
+
+- **Upstream:** Dropbear — <https://matt.ucc.asn.au/dropbear/dropbear.html>,
+  the release `native/moy_ssh/dropbear_vendor.json` records, fetched as
+  GitHub's mirror's tag archive (`mkj/dropbear`) and copied by
+  `tools/vendor_dropbear.py` (`make vendor-dropbear`).
+- **Licence:** Dropbear's own code is MIT-style, Copyright (c) 2002-2020 Matt
+  Johnston; the few OpenSSH and PuTTY headers it carries are under the notices
+  its licence file quotes. libtomcrypt and libtommath are public domain. Full
+  texts: [`native/moy_ssh/dropbear/LICENSE`](native/moy_ssh/dropbear/LICENSE),
+  [`.../libtomcrypt/LICENSE`](native/moy_ssh/dropbear/libtomcrypt/LICENSE),
+  [`.../libtommath/LICENSE`](native/moy_ssh/dropbear/libtommath/LICENSE).
+- **Modified: yes.** `native/moy_ssh/patches/moybyte.patch`, whose header
+  says what it changes and why (`native/moy_ssh/UPSTREAM.md`);
+  `tests/test_dropbear_vendor.py` fails on any other edit to the copy.
+
+### 2.11 dash — the terminal's shell
+
+`native/moy_sh/dash/`
+
+The terminal's POSIX shell (`native/moy_sh/README.md`), in every board image
+and the browser's.
+
+- **Upstream:** dash, the Debian Almquist shell —
+  <https://git.kernel.org/pub/scm/utils/dash/dash.git>, at the commit
+  `native/moy_sh/dash_vendor.json` records, copied by
+  `tools/vendor_dash.py` (`make vendor-dash`). `mksignames.c`, which is GPL,
+  is not copied.
+- **Licence:** BSD-3-Clause. Copyright (c) 1989-1994 The Regents of the
+  University of California, (c) 1997 Christos Zoulas, (c) 1997-2005 Herbert
+  Xu. Full text: [`native/moy_sh/dash/COPYING`](native/moy_sh/dash/COPYING).
+- **Modified: yes.** `native/moy_sh/patches/moybyte.patch`, and dash's
+  build-time generators (ported to Python in `tools/vendor_dash.py`) run over
+  the patched sources (`native/moy_sh/UPSTREAM.md`);
+  `tests/test_dash_vendor.py` fails on any other edit to the copy.
+
+### 2.12 `elf_loader` — the native tier's loader
+
+`native/moy_elf/elf_loader/`
+
+Loads and relocates a cart's native module (`native/moy_elf/README.md`) on
+every board that takes the whole native tier.
+
+- **Upstream:** Espressif's `elf_loader` component (a folder of
+  esp-iot-solution) — <https://components.espressif.com/components/espressif/elf_loader>,
+  the release and esp-iot-solution commit `native/moy_elf/elf_loader_vendor.json`
+  records, copied by `tools/vendor_elf_loader.py` (`make vendor-elf-loader`).
+- **Licence:** Apache-2.0. Copyright 2023-2026 Espressif Systems (Shanghai)
+  CO LTD. Full text:
+  [`native/moy_elf/elf_loader/license.txt`](native/moy_elf/elf_loader/license.txt).
+- **Modified: yes.** `native/moy_elf/patches/moybyte.patch`, each fix and why
+  in its header (`native/moy_elf/UPSTREAM.md`);
+  `tests/test_elf_loader_vendor.py` fails on any other edit to the copy.
+
+### 2.13 minimp3 — the MP3 decoder
+
+`native/moy_media/minimp3.h`
+
+The media service's MP3 decoder (`native/moy_media/moy_mp3.c` compiles its
+implementation).
+
+- **Upstream:** <https://github.com/lieff/minimp3>, the copy the
+  `minimp3-sys` 0.3.2 crate bundles, its SHA-256 in
+  `native/moy_media/UPSTREAM.md`.
+- **Licence:** CC0-1.0, dedicated to the public domain by its authors (the
+  notice is in the file's header).
+- **Modified: no.**
+
+### 2.14 The SDK's libm — fdlibm and musl
+
+`sdk/libc/m/libm/`, `sdk/libc/m/libm_dbl/`
+
+What a P4 module's `<math.h>` links (`sdk/libc/m/README.md`). It is compiled
+into a cart's module, not into a board image. `sdk/libc/m/trigf.c` and
+`sdk/libc/m/README.md` are Moybyte's own, MIT like the rest of `sdk/`.
+
+- **Upstream:** MicroPython v1.28.0's `lib/libm` (fdlibm's float functions by
+  way of newlib-nano, and `math.c`) and `lib/libm_dbl` (musl 1.1.16's double
+  functions) — <https://github.com/micropython/micropython>, file for file, a
+  subset of the files (`sdk/libc/m/README.md` says which are left out).
+- **Licence:** the fdlibm files carry Sun's notice ("Copyright (C) 1993 by Sun
+  Microsystems, Inc. ... Permission to use, copy, modify, and distribute this
+  software is freely granted, provided that this notice is preserved"), which
+  stays in each file; `libm/math.c` is MIT (MicroPython); `libm_dbl/` is MIT,
+  Copyright © 2005-2014 Rich Felker, et al.
+  ([`sdk/libc/m/libm_dbl/README`](sdk/libc/m/libm_dbl/README)).
+- **Modified: no.** `tests/test_sdk_libm.py` checks the copy against a
+  MicroPython tree when one is fetched.
 
 ---
 

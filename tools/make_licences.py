@@ -86,6 +86,24 @@ def _apache():
     return p, w[k:]
 
 
+def _dropbear(mit):
+    """Dropbear's copyright line, its licence's MIT text checked to be
+    LICENSES/MIT.md's."""
+    p = paragraphs(_read("native/moy_ssh/dropbear/LICENSE"))
+    i = next(k for k, s in enumerate(p) if s.startswith("Copyright (c) 2002"))
+    assert p[i + 1:i + 1 + len(mit)] == mit, "Dropbear's MIT text is not LICENSES/MIT.md's"
+    return p[i]
+
+
+def _dash():
+    """(dash's notice, its BSD-3-Clause body): COPYING's paragraphs up to the
+    disclaimer; the mksignames.c note after it is for a file not copied."""
+    p = paragraphs(_read("native/moy_sh/dash/COPYING"))
+    k = next(i for i, s in enumerate(p) if s.startswith("Redistribution and use"))
+    end = next(i for i, s in enumerate(p) if s.startswith("THIS SOFTWARE IS PROVIDED"))
+    return p[:k], p[k:end + 1]
+
+
 _FONTS = (("Inter", "native/moy_ui/fonts/inter.txt"),
           ("Day Sans", "native/moy_ui/fonts/daysans.txt"),
           ("Atkinson Hyperlegible", "native/moy_ui/fonts/atkinson.txt"),
@@ -113,7 +131,9 @@ def model():
     ofl, fonts = _ofl()
     fsl = paragraphs(_read("LICENSES/FSL-1.1-MIT.md"))
     bsd = paragraphs(_read("LICENSES/berkeley-db.txt"))[1:]
-    bodies = {"mit": mit, "apache": apache, "llvm": llvm, "ofl": ofl, "fsl": fsl, "bsd": bsd}
+    dash, bsd3 = _dash()
+    bodies = {"mit": mit, "apache": apache, "llvm": llvm, "ofl": ofl, "fsl": fsl, "bsd": bsd,
+              "bsd3": bsd3}
     moybyte = (
         ("The console", "FSL-1.1-MIT", "Functional Source License 1.1, MIT Future License",
          ("The system, firmware, tools and built-in carts.",), ("fsl",), None),
@@ -132,6 +152,20 @@ def model():
         ("Berkeley DB", "BSD", "BSD License (4.4BSD)",
          ("Berkeley DB 1.85, as MicroPython's btree module carries it.",), ("bsd",),
          ("tdeck", "guition_s3")),
+        ("Dropbear", "MIT", "MIT License",
+         ("The SSH server.", _dropbear(mit),
+          "Its libtomcrypt and libtommath, by Tom St Denis and others, are public domain."),
+         ("mit",), None),
+        ("dash", "BSD-3-Clause", "BSD 3-Clause License",
+         tuple(["The terminal's shell, the Debian Almquist shell."] + dash), ("bsd3",), None),
+        ("elf_loader", "Apache-2.0", "Apache License 2.0",
+         ("The native tier's loader.",
+          "Copyright 2023-2026 Espressif Systems (Shanghai) CO LTD"), ("apache",),
+         ("tdeck", "guition_s3", "cores3", "p4", "guition_p4", "elecrow_p4")),
+        ("minimp3", "CC0", "CC0 1.0 Universal",
+         ("The MP3 decoder, by lieff and its other authors, who dedicate it to the public "
+          "domain under CC0 1.0: no rights reserved.", CC0_URL), (),
+         ("tdeck", "cores3", "p4", "guition_p4", "elecrow_p4")),
     ]
     for name, _rel in _FONTS:
         made.append((name, "OFL-1.1", "SIL Open Font License 1.1", tuple(fonts[name]), ("ofl",),
