@@ -698,6 +698,21 @@ static mp_obj_t moy_gfx_map_hex(mp_obj_t text, mp_obj_t w_obj, mp_obj_t h_obj) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(moy_gfx_map_hex_obj, moy_gfx_map_hex);
 
+// flags_hex(text) -> bytearray: a flags.moyflags text decoded (mg_flags_hex)
+// into a new 512-byte tile flag table (SPEC.md 3.5); ValueError for a text
+// that is something else.
+static mp_obj_t moy_gfx_flags_hex(mp_obj_t text) {
+    mp_buffer_info_t src;
+    mp_get_buffer_raise(text, &src, MP_BUFFER_READ);
+    uint8_t *out = m_new(uint8_t, 512);
+    if (mg_flags_hex(out, 512, src.buf, src.len) < 0) {
+        m_del(uint8_t, out, 512);
+        mp_raise_ValueError(MP_ERROR_TEXT("flags_hex: not a tile flags text"));
+    }
+    return mp_obj_new_bytearray_by_ref(512, out);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(moy_gfx_flags_hex_obj, moy_gfx_flags_hex);
+
 // --- native vector primitives (#43 follow-up) -------------------------------
 //
 // circ/circb/line move the per-scanline / per-pixel rasterizers out of the cart's
@@ -2513,6 +2528,7 @@ static const mp_rom_map_elem_t moy_gfx_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_copy),       MP_ROM_PTR(&moy_gfx_copy_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_hex),  MP_ROM_PTR(&moy_gfx_sheet_hex_obj) },
     { MP_ROM_QSTR(MP_QSTR_map_hex),    MP_ROM_PTR(&moy_gfx_map_hex_obj) },
+    { MP_ROM_QSTR(MP_QSTR_flags_hex),    MP_ROM_PTR(&moy_gfx_flags_hex_obj) },
     { MP_ROM_QSTR(MP_QSTR_fill_spans), MP_ROM_PTR(&moy_gfx_fill_spans_obj) },
     { MP_ROM_QSTR(MP_QSTR_tri),        MP_ROM_PTR(&moy_gfx_tri_obj) },
     { MP_ROM_QSTR(MP_QSTR_sspr),       MP_ROM_PTR(&moy_gfx_sspr_obj) },

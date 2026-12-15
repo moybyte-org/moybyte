@@ -268,6 +268,12 @@ def _lib():
             d.hw_pmem_image.argtypes = [_P, _P, _I]
             d.hw_pmem_image.restype = _I
             d.hw_pmem_load.argtypes = [_P, _P, _I]
+            d.hw_pmem_to.argtypes = [_P, _C]
+            d.hw_pmem_to.restype = _I
+            d.hw_pmem_flush.argtypes = [_P]
+            d.hw_pmem_flush.restype = _I
+            d.hw_world.argtypes = [_P, _C, _I, _I]
+            d.hw_world.restype = _I
             d.hw_get_view.argtypes = [_P, ctypes.POINTER(_I), ctypes.POINTER(_I)]
             d.hw_get_view.restype = _I
             d.hw_free.argtypes = [_P]
@@ -548,7 +554,10 @@ class HostWasmRun:
     def __init__(self, buf, w, h, cart_dir, main, pages, sheet=None,
                  tilemap=None, wire=None, wire_swapped=False, flags=None,
                  cfg=None, files=None, writable=None, ring=None, app=None,
-                 exts=0, images=None, scenes=None):
+                 exts=0, images=None, scenes=None, world=False):
+        """The run reads its pmem from `cart_dir` and, with `world`, its map,
+        tile flags and scenes (native/moycore/moycore_files.h, THE RUN'S
+        WORLD), in place of `tilemap`, `flags` and `scenes`."""
         d = _lib()
         if d is None:
             raise RuntimeError("no host wasm binding (%s)" % (why_unavailable() or "?"))
@@ -620,7 +629,10 @@ class HostWasmRun:
                     raise MemoryError("host wasm: no memory for %s" % name)
             else:
                 self._put(d.hw_image_put, name, text)
-        if scenes is not None:
+        if d.hw_world(self._r, os.fsencode(cart_dir), int(bool(world)), int(exts) & 1):
+            self.close()
+            raise MemoryError("host wasm: no memory for the cart's world")
+        if scenes is not None and not world:
             put_scenes({"_moy_scenes": scenes}, lambda n, t: self._put(d.hw_scene_put, n, t))
         err = ctypes.create_string_buffer(256)
         if d.hw_load(self._r, os.fsencode(cart_dir), os.fsencode(main),
@@ -710,6 +722,16 @@ class HostWasmRun:
     def pmem_load(self, cells):
         img = (ctypes.c_int32 * 256)(*[int(c) for c in list(cells)[:256]])
         self._d.hw_pmem_load(self._r, ctypes.cast(img, _P), 256)
+
+    def pmem_to(self, path):
+        """Whether the run now saves its pmem at `path` while it plays
+        (moycore_run_pmem_to)."""
+        return bool(self._d.hw_pmem_to(self._r, os.fsencode(path) if path else None))
+
+    def pmem_flush(self):
+        """The run's pmem saved now where it moved, and the save waited out:
+        0, or the save's error."""
+        return self._d.hw_pmem_flush(self._r) if self._r else 0
 
     def view(self):
         """(w, h) as the cart last declared with view(), or None."""

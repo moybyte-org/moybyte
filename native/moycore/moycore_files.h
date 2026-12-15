@@ -23,6 +23,7 @@
 #include <stdint.h>
 
 #include "moy.h"
+#include "moycore_run.h"
 
 struct moycore_files;
 
@@ -59,6 +60,31 @@ int32_t moycore_files_list(struct moycore_files *s, const char *prefix, size_t n
 // bytes, inside the bus gate: the rows read, or -1 when the file does not
 // read (`pix` as it was).
 int moycore_files_sheet(const char *path, uint8_t *pix, size_t cap);
+
+// THE RUN'S WORLD. A Lua or compiled run reads its own from its cart's folder
+// `dir`, as it reads its sheet, where nothing of the console holds it (the
+// Editor's map, flags and scenes are built only where it opens them:
+// runtime/editors/project_store.py's `world_deferred`).
+//   moycore_files_world   run `c`'s pmem from pmem.bin (moy_pmem.h; all zero
+//                         with none) and, with `world`, its map from
+//                         map.moymap into cells of its own
+//                         (moycore_run_own_map; moy_codec.h's moy_map_head
+//                         and moy_map_hex, MOYCORE_MAP_W x MOYCORE_MAP_H
+//                         where the text has no head, and with no file) and
+//                         its tile flags from flags.moyflags (moy_flags_hex;
+//                         all zero with none or a file that is something
+//                         else): 0, or -1 with no memory for the map. Before
+//                         the run's VM opens: the p8 machine seeds from them.
+//   moycore_files_scenes  its scenes, each scenes/<name>.moyscene in the
+//                         cart's order (moy_cat.h's entry: the manifest's,
+//                         then the folder's), handed to the current run
+//                         (moycore_lua_scene_put): 0, or -1 when one would
+//                         not go. After the VM opens, before the load.
+// Each file is read inside the bus gate, and a volume that raised is no file.
+#define MOYCORE_MAP_W 20
+#define MOYCORE_MAP_H 15
+int moycore_files_world(moycore_run_t *c, const char *dir, int world);
+int moycore_files_scenes(const char *dir);
 // The browser's keeper (moycore_wasm.c): whether a write of `len` bytes is
 // refused for room, and a write ('p') or an erase ('d') of `path` logged for
 // the cart whose files are kept in `keep_dir`. Weak: none in a build without

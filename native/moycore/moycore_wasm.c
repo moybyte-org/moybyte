@@ -813,6 +813,14 @@ int moycore_wasm_cart(const moycore_open_c_t *o, int *cause, char *err, size_t n
         snprintf(err, n, "refused: %s would not read", base);
         return 1;
     }
+    // The scenes of a run that read its world from its folder, for its
+    // moybyte.scenes imports (moycore_files.h, THE RUN'S WORLD).
+    if (moycore_RUN.c.world && (o->exts & MOYCORE_EXT_SCENES) && o->dir != NULL
+        && moycore_files_scenes(o->dir) != 0) {
+        moy_kfree(head);
+        snprintf(err, n, "out of memory: no room for the scenes");
+        return 1;
+    }
     moycore_whead = head;
     moycore_whead_len = head_len;
     moycore_wpages = o->pages;

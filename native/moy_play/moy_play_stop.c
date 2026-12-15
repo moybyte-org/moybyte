@@ -31,8 +31,9 @@
 // reads, then the load -- the fit checked again against the largest block,
 // the module found by name (this console's AOT module, else main.wasm on the
 // interpreter, as device/moycore_glue.py's WasmRun finds it), main.wasm's head
-// and sha256, the config as cfg() reads it, pmem from pmem.bin -- through
-// moycore's C open over buffers held here, the canvas the panel's own back
+// and sha256, the config as cfg() reads it, its world (pmem, map, tile flags
+// and scenes, moycore_files.h's THE RUN'S WORLD) -- through moycore's C open
+// over buffers held here, the canvas the panel's own back
 // buffer -- or, for a cart that declares none (320x240) on a bigger panel, a
 // 320x240 canvas of its own, copied centred into the back buffer at each
 // present, the panel's touches moved into it. The run is then the loop's foreground (moy_play_front) and the
@@ -41,7 +42,7 @@
 // (moy_play_fail) and never holds the VM down: the next VM's console shows
 // them on the Player's panel, as it shows a load that failed with the VM up
 // (runtime/run/player_pace.py's `reopen_failed`). pmem is written back
-// (moy_pmem.h's record) and everything is closed before the next VM starts,
+// (moycore_run_pmem_flush) and everything is closed before the next VM starts,
 // the shell's session made again in its folder last.
 
 #include "moy_platform.h"
@@ -76,7 +77,6 @@
 #include "moy_pages.h"
 #include "moy_play.h"
 #include "moy_pmem.h"
-#include "moy_save.h"
 #include "moy_tick.h"
 #include "moy_vol.h"
 #include "moycore_lua.h"
@@ -290,8 +290,6 @@ uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32
 typedef struct {
     int32_t snap[SNAP_LEN];
     int32_t aq[1 + AQ_SLOTS * AUDIO_MAX];
-    int32_t pmem[256];
-    int32_t pmem_out[256];
     uint16_t wire[MOY_PALETTE];
     moy_tick_t tick;
     module_t m;
@@ -358,25 +356,13 @@ static int entry_read(void *ctx, const moy_cat_entry_t *e) {
     return 0;
 }
 
-// The cart's pmem.bin (moy_pmem.h): all zero with no record.
-static void pmem_load(const char *path) {
-    char p[224];
-    snprintf(p, sizeof(p), "%s/" MOY_PMEM_FILE, path);
-    int gated = moy_vol_gate_enter(p);
-    moy_pmem_read(p, S->pmem);
-    moy_vol_gate_leave(gated);
-}
-
-// The cells written back when the run moved them since it last saved.
-static void pmem_save(const char *path) {
-    if (!moycore_RUN.open || !moycore_run_pmem_image(&moycore_RUN.c, S->pmem_out, 256)) {
+// The run's pmem saved where it moved since its last save, and the save
+// waited out (moycore_run_pmem_flush).
+static void pmem_save(void) {
+    if (!moycore_RUN.open) {
         return;
     }
-    char p[224];
-    snprintf(p, sizeof(p), "%s/" MOY_PMEM_FILE, path);
-    moy_save_wait(p);                   // a save the run queued lands first
-    int e = moy_save_pmem(p, S->pmem_out);
-    moy_save_wait(p);
+    int e = moycore_run_pmem_flush(&moycore_RUN.c);
     if (e != 0) {
         printf("STOP pmem: errno %d\n", e);
     }
@@ -489,7 +475,6 @@ static int load(uint32_t run, const char *path, bool *notice) {
         return 1;
     }
     S->cfg_len = moy_play_cfg(path, S->cfg, sizeof(S->cfg));
-    pmem_load(path);
     S->snap[SNAP_PLAYERS] = 1;
     int w, h;
     uint16_t *fb = k_canvas(NULL, &w, &h);
@@ -497,7 +482,7 @@ static int load(uint32_t run, const char *path, bool *notice) {
     moycore_open_c_t o = {
         .fb = fb, .w = w, .h = h, .wire = S->wire,
         .snap = S->snap, .aq = S->aq, .aq_cap = (int)(sizeof(S->aq) / sizeof(S->aq[0])),
-        .pmem = S->pmem, .cfg = S->cfg_len ? S->cfg : NULL, .cfg_len = S->cfg_len,
+        .cfg = S->cfg_len ? S->cfg : NULL, .cfg_len = S->cfg_len,
         .m = &S->m.f, .pages = S->m.pages, .dir = path,
         .writable = S->writable_len ? S->writable : NULL, .writable_len = S->writable_len,
         .swapped = MOY_KERNEL_PANEL_SWAP, .allow_unsigned = (flags & MOY_PLAY_UNSIGNED) != 0,
@@ -622,7 +607,7 @@ void moy_play_stopped_run(void) {
     }
     // The exit's first moment, which the return start is measured from.
     moy_kernel_stamp(0);                // MOY_STAMP_EXIT
-    pmem_save(cart);
+    pmem_save();
     moycore_close_c();
     #ifdef STOP_AUDIO
     if (audio) {

@@ -87,7 +87,7 @@ def _build_assets(scene):
     ff = os.path.join(cart_dir, moy_carts.FLAGS_NAME)
     if os.path.exists(ff):
         with open(ff) as fh:
-            flags = moy_carts.parse_flags(fh.read())
+            flags = editors_sheet.tile_flags(fh.read())
     return sheet, tilemap, flags
 
 

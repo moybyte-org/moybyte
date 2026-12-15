@@ -182,13 +182,25 @@ def reserve_p8_memory():
     return bool(_p8_buffers())
 
 
-def _run_flags(project):
-    """The run's own tile flags (`ProjectStore.play_world`); a harness's bare
-    project carries only `flags`."""
+def _world(project):
+    """(map, flags) run_begin takes for `project`'s run: WORLD_OWN and None
+    where the run reads its world from its cart's folder
+    (`ProjectStore.own_world`), else the run's own map and tile flags
+    (`ProjectStore.play_world`; a harness's bare project carries only
+    `tilemap` and `flags`)."""
     if project is None:
-        return None
+        return None, None
+    own = getattr(project, "own_world", None)
+    if own is not None and own():
+        return _moycore.WORLD_OWN, None
+    tm = getattr(project, "play_map", None) or getattr(project, "tilemap", None)
     fl = getattr(project, "play_flags", None)
-    return fl if fl is not None else getattr(project, "flags", None)
+    return tm, fl if fl is not None else getattr(project, "flags", None)
+
+
+def _cells(tm):
+    """run_begin's cells for map `tm`: WORLD_OWN passes as it is."""
+    return tm if isinstance(tm, int) else getattr(tm, "cells", None)
 
 
 
@@ -296,21 +308,21 @@ def _sheet_drop(project):
         project.on_sheet = None
 
 
-def _pmem_to(pmem):
-    """Whether the run saves its own pmem while it plays, from the frame it
-    ends with (native/moycore/moycore_run.h): a cart whose pmem the console
-    persists (`Pmem.path`), on a module whose library links the saver."""
-    to = getattr(_moycore, "pmem_to", None)
-    path = getattr(pmem, "path", None) if pmem is not None else None
-    return bool(to is not None and path and to(path))
+def _pmem_to(project):
+    """The run saves its own pmem while it plays, from the frame it ends with
+    and at its end (native/moycore/moycore_run.h): its cart's pmem.bin where
+    the console keeps it (`ProjectStore.pmem_file`), else nowhere. The run
+    read its cells from its folder at its begin."""
+    to = getattr(project, "pmem_file", None)
+    _moycore.pmem_to(to() if to is not None else None)
 
-# The arrays a closed run handed run_begin (its snapshot, audio queue and
-# pmem image), kept for the next run: a launch while they lie here makes none.
+# The arrays a closed run handed run_begin (its snapshot and audio queue),
+# kept for the next run: a launch while they lie here makes none.
 _SPARE = []
 
 
 def _run_arrays():
-    """(snap, aq, pmem_img) for a run, zeroed: the spare ones, else new."""
+    """(snap, aq) for a run, zeroed: the spare ones, else new."""
     if _SPARE:
         arrs = _SPARE.pop()
         for a in arrs:
@@ -318,15 +330,14 @@ def _run_arrays():
                 a[i] = 0
         return arrs
     return (array("i", bytearray(4 * _moycore.SNAP_LEN)),
-            array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * MoycoreRun.AUDIO_MAX))),
-            array("i", bytearray(4 * 256)))
+            array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * MoycoreRun.AUDIO_MAX))))
 
 
 def _give_arrays(run):
     """The run's arrays back for the next run, once its console is closed:
     by its close, or by a start that failed after it took them."""
     if not _SPARE:
-        _SPARE.append((run.snap, run.aq, run.pmem_img))
+        _SPARE.append((run.snap, run.aq))
 
 
 class MoycoreRun:
@@ -339,7 +350,7 @@ class MoycoreRun:
 
     _h = 0             # the run's row (run_begin's handle), 0 once closed
     _floor = None      # the SRAM floor its close puts back (_radio_room)
-    pmem_saves = False # it saves its pmem while it plays (_pmem_to)
+    pmem_saves = True  # it saves its own pmem (_pmem_to, flush_pmem)
 
     def __init__(self, ws, ns, src):
         if _moycore is None:
@@ -350,16 +361,13 @@ class MoycoreRun:
         canvas = ws.run.canvas
         project = ws.run.project
         sheet_pix = _sheet_of(project)
-        # the run's own map (`ProjectStore.play_world`); a harness's bare
-        # project carries only `tilemap`
-        tilemap = (getattr(project, "play_map", None) or getattr(project, "tilemap", None)
-                   if project is not None else None)
-        # SPEC.md 3.5 tile flags. Unlike the sheet and the map this crosses as a
-        # COPY (run_begin memcpys 512 bytes into the console's own table), so a
-        # cart's fset writes are the C table's, not this bytearray's -- which is
-        # right: they are run state, and nothing persists them. An Editor flag
-        # edit reaches the table at the next frame (`flag_xor`).
-        flags = _run_flags(project)
+        # The run's map and SPEC.md 3.5 tile flags (`_world`): its own, read
+        # from its folder, or the Editor's run copies. The flags cross as a
+        # COPY (run_begin memcpys 512 bytes into the console's own table), so
+        # a cart's fset writes are the C table's -- which is right: they are
+        # run state, and nothing persists them. An Editor flag edit reaches
+        # the table at the next frame (`flag_xor`).
+        tilemap, flags = _world(project)
 
         # Slot numbers bound ONCE: every one of these was a module attribute
         # lookup per frame in _refresh.
@@ -378,14 +386,7 @@ class MoycoreRun:
         self._I_QUIT = _moycore.SNAP_QUIT
         self._I_TEXT = _moycore.SNAP_TEXTMODE
         self._I_KEY = _moycore.SNAP_KEY
-        self.snap, self.aq, self.pmem_img = _run_arrays()
-
-        pmem = getattr(ws.run.project, "pmem", None)
-        if pmem is not None:
-            cells = getattr(pmem, "cells", None)
-            if cells is not None:
-                for i in range(min(256, len(cells))):
-                    self.pmem_img[i] = int(cells[i])
+        self.snap, self.aq = _run_arrays()
 
         # The wire table: what an index looks like in THIS canvas's buffer.
         # Read from the canvas rather than assumed, for the same reason
@@ -434,16 +435,14 @@ class MoycoreRun:
             cap_next(None if cart.get("type", "game") == "game" else 0)
         try:
             self._h = _moycore.run_begin(
-                canvas._buf, canvas.w, canvas.h, wire,
-                sheet_pix,
-                getattr(tilemap, "cells", None),
+                canvas._buf, canvas.w, canvas.h, wire, sheet_pix, _cells(tilemap),
                 getattr(tilemap, "w", 0) or 0, getattr(tilemap, "h", 0) or 0,
-                self.snap, self.aq, self.pmem_img, cfg, flags, True,
+                self.snap, self.aq, None, cfg, flags, True,
                 ns.get("_moy_app") if hasattr(ns, "get") else None, folder)
         except BaseException:
             _give_arrays(self)
             raise
-        self.pmem_saves = _pmem_to(pmem)
+        _pmem_to(project)
         _sheet_file(project, self._h, sheet_pix)
         self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
         _lua_files(ws, project)
@@ -763,24 +762,20 @@ class MoycoreRun:
     # -- exit ---------------------------------------------------------------
 
     def flush_pmem(self):
-        """Write the C-side pmem image back into the console's Pmem, if it
-        moved. Called at the same boundaries the deferred save already uses."""
+        """The run's pmem saved now where it moved, and the save waited out
+        (moycore.pmem_flush): its end, a pause, a crash."""
         if _moycore is None or not _moycore.use(self._h) or not _moycore.active():
-            return False
-        if not _moycore.pmem_image(self.pmem_img):
-            return False
-        pmem = getattr(self.ws.run.project, "pmem", None)
-        if pmem is None:
-            return False
-        cell = getattr(pmem, "cell", None)
-        if cell is None:
-            return False
-        for i in range(256):
-            try:
-                cell(i, int(self.pmem_img[i]))
-            except Exception:  # noqa: BLE001
-                break
-        return True
+            return
+        _moycore.pmem_flush()
+
+    def pmem_cells(self):
+        """The run's 256 pmem cells as a list, or None once it has closed:
+        what a reader asks (the dev channel's `pmem`, a test)."""
+        if _moycore is None or not _moycore.use(self._h) or not _moycore.active():
+            return None
+        img = array("i", bytearray(4 * 256))
+        _moycore.pmem_image(img)
+        return list(img)
 
     # -- probes: what a harness asks the run's state (the parity suites) ------
 
@@ -1288,11 +1283,7 @@ class WasmRun(MoycoreRun):
         self._dt = 0.0
         canvas = ws.run.canvas
         sheet_pix = _sheet_of(project)
-        # the run's own map (`ProjectStore.play_world`); a harness's bare
-        # project carries only `tilemap`
-        tilemap = (getattr(project, "play_map", None) or getattr(project, "tilemap", None)
-                   if project is not None else None)
-        flags = _run_flags(project)
+        tilemap, flags = _world(project)
         self._I_BTN = _moycore.SNAP_BTN
         self._I_BTNP = _moycore.SNAP_BTNP
         self._I_SNAP = snap_slots(_moycore)
@@ -1306,12 +1297,7 @@ class WasmRun(MoycoreRun):
         self._I_QUIT = _moycore.SNAP_QUIT
         self._I_TEXT = _moycore.SNAP_TEXTMODE
         self._I_KEY = _moycore.SNAP_KEY
-        self.snap, self.aq, self.pmem_img = _run_arrays()
-        pmem = getattr(ws.run.project, "pmem", None)
-        cells = getattr(pmem, "cells", None) if pmem is not None else None
-        if cells is not None:
-            for i in range(min(256, len(cells))):
-                self.pmem_img[i] = int(cells[i])
+        self.snap, self.aq = _run_arrays()
         wire = getattr(canvas, "_wire", None)
         import device_canvas
         if wire is None:
@@ -1321,15 +1307,13 @@ class WasmRun(MoycoreRun):
         self._pins = None
         try:
             self._h = _moycore.run_begin(
-                canvas._buf, canvas.w, canvas.h, wire,
-                sheet_pix,
-                getattr(tilemap, "cells", None),
+                canvas._buf, canvas.w, canvas.h, wire, sheet_pix, _cells(tilemap),
                 getattr(tilemap, "w", 0) or 0, getattr(tilemap, "h", 0) or 0,
-                self.snap, self.aq, self.pmem_img, cfg, flags, False, None, None)
+                self.snap, self.aq, None, cfg, flags, False, None, path)
         except BaseException:
             _give_arrays(self)
             raise
-        self.pmem_saves = _pmem_to(pmem)
+        _pmem_to(project)
         _sheet_file(project, self._h, sheet_pix)
         self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
         self.snap[_moycore.SNAP_PLAYERS] = 1

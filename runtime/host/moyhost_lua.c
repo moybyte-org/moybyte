@@ -146,7 +146,9 @@ int moycore_frame(float dt, int draw, char *err, size_t n)
     if (!moycore_RUN.L)
         return hl_wasm_tick ? hl_wasm_tick(dt, draw, err, n) : 0;
     moycore_run_tick_dt(dt);
-    return moycore_lua_tick(dt, draw, err, n);
+    int rc = moycore_lua_tick(dt, draw, err, n);
+    moycore_run_pmem_tick(&moycore_RUN.c);   /* the frame's end: the run's save */
+    return rc;
 }
 
 /* -- the run ------------------------------------------------------------------- */
@@ -484,6 +486,23 @@ int hl_pmem_image(host_lua *r, int32_t *out, int n)
 
 void hl_pmem_load(host_lua *r, const int32_t *in, int n)
 { if (LIVE(r)) moycore_run_pmem_load(&RUN.c, in, n); }
+
+/* Where the run saves its pmem (moycore_run_pmem_to), and its save now
+ * (moycore_run_pmem_flush). */
+int hl_pmem_to(host_lua *r, const char *path)
+{ return LIVE(r) ? moycore_run_pmem_to(&RUN.c, path) : 0; }
+
+int hl_pmem_flush(host_lua *r)
+{ return LIVE(r) ? moycore_run_pmem_flush(&RUN.c) : 0; }
+
+/* The run's world from its cart's folder (moycore_files.h, THE RUN'S WORLD):
+ * its pmem, and with `world` its map and tile flags, before hl_open; its
+ * scenes after it. 0, or 1 with no memory. */
+int hl_world(host_lua *r, const char *dir, int world)
+{ return !LIVE(r) || moycore_files_world(&RUN.c, dir, world) != 0; }
+
+int hl_scenes(host_lua *r, const char *dir)
+{ return !LIVE(r) || moycore_files_scenes(dir) != 0; }
 
 /* The cart's files (moycore_files.h): its folder and its "writable" entries,
  * NUL-joined; 0, or -1 when the store would not open. */

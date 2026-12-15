@@ -21,6 +21,7 @@ for _n in dir(_lb):
     if _n.startswith(("SNAP_", "AQ_")):
         globals()[_n] = getattr(_lb, _n)
 TICK_DRAW = 1
+WORLD_OWN = 1       # run_begin's map: the run reads its world from its folder
 
 _RUNS = {}          # handle -> HostLuaRun, the runs open at once
 _CUR = [0]          # the current run's handle: what every verb below acts on
@@ -57,14 +58,20 @@ def run_begin(fb, w, h, wire, sheet_pix, map_cells, map_w, map_h, snap, aq,
     boards' run_begin, in a row of its own beside the runs open: its handle,
     which `use` makes current again. `cfg` is lua_ext.cfg_blob's bytes,
     `app` the app's run (moy_app's `run()`) or None; `cart`, the cart's
-    folder or None, is whose scripts `load` runs after its chunks."""
+    folder or None, is whose scripts `load` runs after its chunks, and where
+    the run reads its pmem and, with `map_cells` WORLD_OWN, its map, tile
+    flags and scenes (native/moycore/moycore_files.h, THE RUN'S WORLD)."""
     if not vm:
         raise RuntimeError("moycore: a compiled cart runs on wasm_host here")
+    world = isinstance(map_cells, int)
+    if world and not cart:
+        raise ValueError("run_begin: WORLD_OWN wants the cart's folder")
     r = _lb.HostLuaRun(fb, w, h, sheet_pix,
-                       _Map(map_cells, map_w, map_h) if map_cells is not None else None,
-                       wire=wire, flags=flags, snap=snap, aq=aq,
-                       cfg=cfg, app=app)
-    if pmem_img is not None:
+                       _Map(map_cells, map_w, map_h) if map_cells is not None and not world
+                       else None,
+                       wire=wire, flags=None if world else flags, snap=snap, aq=aq,
+                       cfg=cfg, app=app, folder=cart, world=world)
+    if pmem_img is not None and not cart:
         r.pmem_load(pmem_img)
     r.cart = cart
     _prune()
@@ -322,10 +329,17 @@ class CartFiles:
 
 
 def pmem_to(path):
-    """Where the run saves its pmem while it plays: False, the host's runs
-    have no saver in their library (native/moycore/moycore_run.h), so the
-    console's frame reads the image and saves it."""
-    return False
+    """Whether the run now saves its pmem at `path` while it plays, from the
+    frame it ends with (native/moycore/moycore_run.h); "" or None: never."""
+    r = _cur()
+    return r is not None and r.pmem_to(path)
+
+
+def pmem_flush():
+    """The run's pmem saved now where it moved, and the save waited out:
+    0, or the save's error."""
+    r = _cur()
+    return r.pmem_flush() if r is not None else 0
 
 
 def pmem_image(out):

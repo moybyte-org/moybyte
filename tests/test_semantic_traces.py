@@ -590,7 +590,7 @@ def run_side(kind):
             canvas.reset_state()            # the Player's frame-end flush
             hashes.append(hashlib.sha256(canvas._buf).digest().hex())
         stats = (moycore.active(), moycore.alloc_stats())
-        run.flush_pmem()
+        pmem.cells[:] = run.pmem_cells()    # the run's own cells, its C's
         run.close()
     else:
         exec(PY_CART, ns)

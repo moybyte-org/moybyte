@@ -501,7 +501,7 @@ def test_a_carts_written_files_outlive_a_restart(tmp_path):
     afresh over the same store, finds all of it and erases it, so the third is
     a first again. The files live beside the carts store, under the names
     moy-spec's libmoy/port/moy_files.c gives them, and the cart's folder is
-    never written."""
+    never written but for its pmem (pmem.bin, the run's own save)."""
     _binding_or_skip()
     root = _store(tmp_path, _files)
     folder = os.path.join(root, "wasm_files.moy")
@@ -517,7 +517,7 @@ def test_a_carts_written_files_outlive_a_restart(tmp_path):
                                       "saves%2fcase.sav", "saves%2fslot1.sav"]
         else:
             assert _written(root) == []
-        assert sorted(os.listdir(folder)) == shipped
+        assert sorted(set(os.listdir(folder)) - {"pmem.bin"}) == shipped
 
 
 def test_a_write_cut_short_leaves_the_last_whole_copy(tmp_path):

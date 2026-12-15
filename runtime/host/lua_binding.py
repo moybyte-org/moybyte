@@ -127,7 +127,7 @@ PART = native_build.Part("lua", list(_RASTER) + [
 # its written files, and a WASI command's table (native/moy_wasm/moy_wasi.c).
 WASM_PART = native_build.Part("wasm", (
     "moy_wasm.c", "moy_wasm.h", "moy_cartpath.h", "moy_wasm_footprint.h", "moy_audio.c", "moy_audio.h", "moycore_moybyte.h",
-    "moy_files.h", "moy_files.c", "moyhost_wasm.c", "moycore_run.h", "moycore_lua.h",
+    "moy_files.h", "moy_files.c", "moyhost_wasm.c", "moycore_run.h", "moycore_lua.h", "moycore_files.h",
     "moycore_wasm_ext.h",
     "moy_ui_run.h", "moy.h", "moy_pixel.h",
     "moy_app_run.h", "moy_proc.h",
@@ -187,6 +187,10 @@ _SIGS = (
     ("hl_tick", [_P, _F, _I, _P, _I], _I),
     ("hl_pmem_image", [_P, _P, _I], _I),
     ("hl_pmem_load", [_P, _P, _I], None),
+    ("hl_pmem_to", [_P, _C], _I),
+    ("hl_pmem_flush", [_P], _I),
+    ("hl_world", [_P, _C, _I], _I),
+    ("hl_scenes", [_P, _C], _I),
     ("hl_files", [_P, _C, _C, _I], _I),
     ("moycore_files_open", [_C, _C, ctypes.c_size_t], _P),
     ("moycore_files_close", [_P], None),
@@ -316,9 +320,13 @@ class HostLuaRun:
         return _lib() is not None
 
     def __init__(self, buf, w, h, sheet=None, tilemap=None, wire=None,
-                 indexed=None, flags=None, cfg=None, snap=None, aq=None, app=None):
+                 indexed=None, flags=None, cfg=None, snap=None, aq=None, app=None,
+                 folder=None, world=False):
         """`app` is the app's run, moy_app's `run()` bytes, whose role names
-        the state opens (native/moy_app/moy_app_lua.h), or None."""
+        the state opens (native/moy_app/moy_app_lua.h), or None. `folder`,
+        the cart's, is where the run reads its pmem and, with `world`, its
+        map, tile flags and scenes (native/moycore/moycore_files.h, THE
+        RUN'S WORLD), in place of `tilemap` and `flags`."""
         d = _lib()
         if d is None:
             raise RuntimeError("no host lua binding")
@@ -374,12 +382,19 @@ class HostLuaRun:
         blob = cfg if isinstance(cfg, (bytes, bytearray)) else cfg_blob(cfg)
         if blob:
             d.hl_set_cfg(self._r, ctypes.c_char_p(blob), len(blob))
+        raw = os.fsencode(folder) if folder else None
+        if raw is not None and d.hl_world(self._r, raw, int(bool(world))):
+            self.close()
+            raise MemoryError("host lua: no memory for the map")
         err = ctypes.create_string_buffer(128)
         app = None if app is None else ctypes.c_char_p(bytes(app))
         if d.hl_open(self._r, app, ctypes.cast(err, _P), 128):
             msg = err.value.decode("utf-8", "replace")
             self.close()
             raise RuntimeError("host lua: %s" % (msg or "no VM"))
+        if raw is not None and world and d.hl_scenes(self._r, raw):
+            self.close()
+            raise MemoryError("host lua: no room for the scenes")
 
     # The dispatch callback's C signature; kept alive on the instance because
     # ctypes collects a CFUNCTYPE object the C side still holds.
@@ -611,6 +626,16 @@ class HostLuaRun:
     def pmem_load(self, cells):
         img = (ctypes.c_int32 * 256)(*[int(c) for c in list(cells)[:256]])
         self._d.hl_pmem_load(self._r, ctypes.cast(img, _P), 256)
+
+    def pmem_to(self, path):
+        """Whether the run now saves its pmem at `path` while it plays
+        (moycore_run_pmem_to)."""
+        return bool(self._d.hl_pmem_to(self._r, os.fsencode(path) if path else None))
+
+    def pmem_flush(self):
+        """The run's pmem saved now where it moved, and the save waited out
+        (moycore_run_pmem_flush): 0, or the save's error."""
+        return self._d.hl_pmem_flush(self._r)
 
     def files(self, path, writable):
         """The cart's files (moy-spec SPEC.md 9.1) bound into the run: its

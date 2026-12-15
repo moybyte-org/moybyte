@@ -99,6 +99,10 @@ except Exception:  # noqa: BLE001 -- host CPython / emitter-less build: bytecode
 # shell does not route taps to is a cart nobody can leave.
 SCRIPT_TYPE = "script"
 BAR_TYPES = ("tool", "app", SCRIPT_TYPE)
+# The runtimes whose run reads its own world from its cart's folder in C
+# (native/moycore/moycore_files.h, THE RUN'S WORLD): device/moycore_glue.py's
+# MoycoreRun and WasmRun, runtime/host/wasm_host.py's WasmHostRun.
+_C_WORLD = ("lua", "wasm")
 
 # The optional features this build implements (moy SPEC.md 10). A cart whose
 # manifest "extensions" lists anything else is REFUSED at start -- the clean
@@ -1018,6 +1022,12 @@ class Player(PlayerDiag):
         # carries both modules runs the one this console and its consent pick.
         _rt = _perms.run_tier(ws, project.cart)
         self._wasm = _rt == "wasm"
+        # The run's own map and scenes, fresh from the Editor's (E-02): a fresh
+        # Scenes stands at its default scene with no world, so a load_scene()
+        # switch never leaks across a re-run (#85's "resets on next _init").
+        # A run in C over a cart in a folder reads its own there where nothing
+        # has read the Editor's (ProjectStore.own_world).
+        project.play_world(True, _rt in _C_WORLD and bool(cart.get("path")))
         run = 0
         self._run_handle = 0
         make = (getattr(ws, "runtimes", None) or {}).get(_rt)
@@ -1346,10 +1356,6 @@ class Player(PlayerDiag):
         self._release_editors()        # a RE-RUN is an exit too: flush, then drop
         self.run.view = None      # the `view(w, h)` verb is per-run (cart_quit
                                        # pattern): a cart re-declares it each start
-        # The run's own map and scenes, fresh from the Editor's (E-02): a fresh
-        # Scenes stands at its default scene with no world, so a load_scene()
-        # switch never leaks across a re-run (#85's "resets on next _init").
-        project.play_world(True)
         self._flag_put = self._xor_play_flag   # a Python run's flags; a Lua run's below
         self._close_lua()              # a re-run replaces the previous run's Lua state
         # #63 leak fix: the PREVIOUS cart is dead and moycore has let go of it
@@ -2066,7 +2072,7 @@ class Player(PlayerDiag):
             return False
         self.lua = lua
         # Its pmem image, read every Pmem.SAVE_MS by the frame's save -- unless
-        # the run saves it itself (moycore_glue's `pmem_saves`) or has none.
+        # the run saves it itself (a run in C, `pmem_saves`) or has none.
         self._pmem_read = (None if getattr(lua, "pmem_saves", False)
                            else getattr(lua, "flush_pmem", None))
         relayout = getattr(lua, "layout", None)
@@ -2403,25 +2409,25 @@ class Player(PlayerDiag):
 
     def _pmem_flush(self):
         """Save the run's pmem now and wait out any save in flight: exit,
-        pause and a crash. A live Lua or compiled run's image is read first.
+        pause and a crash. A live Lua or compiled run saves its own
+        (`flush_pmem`); a native one's image is read into the Pmem first.
         Never raises: the exit and the crash panel go on without the card."""
-        pm = getattr(self.ws.run.project, "pmem", None)
-        if pm is None:
-            return
         try:
             sync = getattr(self.lua, "flush_pmem", None)
             if sync is not None:
                 sync()
-            pm.flush()
+            pm = self.ws.run.project.pmem_held()
+            if pm is not None:
+                pm.flush()
         except Exception:  # noqa: BLE001
             pass
 
     def _pmem_tick(self, ws):
         """The frame boundary's pmem save (widgets.Pmem.tick): handed to the
         store's saver at most every Pmem.SAVE_MS while it moved. A Lua or
-        compiled run that saves itself (moycore_glue's `pmem_saves`) is left
-        to; one that does not has its image read every Pmem.SAVE_MS."""
-        pm = getattr(ws.run.project, "pmem", None)
+        compiled run saves its own in C and holds no Pmem; a native run's
+        image is read every Pmem.SAVE_MS."""
+        pm = ws.run.project.pmem_held()
         if pm is None:
             return
         now = _ticks_ms()

@@ -257,18 +257,25 @@ class WasmHostRun:
         if buf is None:
             raise RuntimeError("a compiled cart needs an RGB565 canvas")
         exts = wasm_exts(cart)
+        # Its map, tile flags and scenes: its own, read from its folder
+        # (`ProjectStore.own_world`), or the Editor's run copies.
+        own = getattr(project, "own_world", None)
+        own = own is not None and own()
         self._run = HostWasmRun(
             buf, canvas.w, canvas.h, cart["path"], cart.get("main", "main.wasm"),
             cart.get("memory"),
             sheet=getattr(project, "sheet", None),
-            tilemap=getattr(project, "play_map", None) or getattr(project, "tilemap", None),
+            tilemap=None if own else (getattr(project, "play_map", None)
+                                      or getattr(project, "tilemap", None)),
             wire=getattr(canvas, "_wire", None), wire_swapped=_wire_swapped(),
-            flags=getattr(project, "flags", None), cfg=ns.get("_moy_cfg"),
+            flags=None if own else (getattr(project, "play_flags", None)
+                                    or getattr(project, "flags", None)),
+            cfg=ns.get("_moy_cfg"),
             files=cart["path"], writable=cart.get("writable"),
             ring=cart.get("audio_ring"), app=ns.get("_moy_app"),
             exts=exts,
             images=(ns.get("_moy_images") or None) if exts & 2 else None,
-            scenes=ns.get("_moy_scenes") if exts & 1 else None)
+            scenes=ns.get("_moy_scenes") if exts & 1 else None, world=own)
         self._ns = ns
         self._ws = ws
         self._layers = self._images = None
@@ -277,10 +284,10 @@ class WasmHostRun:
         self.draw_next = True
         self._I_SNAP = snap_slots(wasm_binding)
         self._aq_ops = audio_ops(wasm_binding)
-        pmem = getattr(ws.run.project, "pmem", None)
-        cells = getattr(pmem, "cells", None) if pmem is not None else None
-        if cells is not None:
-            self._run.pmem_load(cells)
+        # Its pmem, read from its folder by the run, is saved by the run
+        # where the console keeps it (`ProjectStore.pmem_file`).
+        to = getattr(project, "pmem_file", None)
+        self._run.pmem_to(to() if to is not None else None)
         self._buf = buf
         # _layout, then _init, run here, as the Lua tier's load() runs them:
         # the Player's `init` hook has nothing left to do, and a trap in
@@ -419,18 +426,19 @@ class WasmHostRun:
     def _draw_noop(self):
         return None
 
+    pmem_saves = True       # it saves its own pmem (`flush_pmem`)
+
     def flush_pmem(self):
-        """The run's pmem image into the console's Pmem, if it moved."""
-        pmem = getattr(self._ws.run.project, "pmem", None)
-        cell = getattr(pmem, "cell", None) if pmem is not None else None
-        if cell is None or getattr(self._run, "_r", None) is None:
-            return False
-        dirty, img = self._run.pmem()
-        if not dirty:
-            return False
-        for i, v in enumerate(img):
-            cell(i, int(v))
-        return True
+        """The run's pmem saved now where it moved, and the save waited out:
+        its end, a pause, a crash."""
+        if getattr(self._run, "_r", None) is not None:
+            self._run.pmem_flush()
+
+    def pmem_cells(self):
+        """The run's 256 pmem cells as a list, or None once it has closed."""
+        if getattr(self._run, "_r", None) is None:
+            return None
+        return self._run.pmem()[1]
 
     def get_global(self, name):
         return None

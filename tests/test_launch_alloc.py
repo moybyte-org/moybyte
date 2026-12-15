@@ -120,13 +120,13 @@ def launches(loop):
     for name in ("rehydrate", "reslim"):
         _wrap(cart_manager.CartManager, name, name)
     import console
-    for name in ("build_tilemap", "build_flags", "_build_pmem", "build_scenes"):
+    for name in ("build_tilemap", "build_flags", "build_scenes"):
         _wrap(console.Workstation, name, name)
     import project
     _wrap(project.Project, "__init__", "Project")
     import moycore_glue
-    for name in ("_sheet_of", "_lua_files", "_sheet_adopt", "cart_chunks",
-                 "_run_flags", "put_scenes", "install_handles"):
+    for name in ("_sheet_of", "_lua_files", "_sheet_adopt", "cart_chunks", "_world",
+                 "put_scenes", "install_handles"):
         _wrap(moycore_glue, name, "glue." + name)
     _wrap(moycore_glue.MoycoreRun, "__init__", "MoycoreRun")
     for title in ("Brick Siege Lua", "Mesh Probe", "Frame Probe"):

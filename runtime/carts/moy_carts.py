@@ -1,5 +1,4 @@
 # Map (grep -n a name to jump there):
-#   parse_flags                a flags blob -> 512 bytes
 #   load_cover                 a cart's cover.png bytes
 #   decode_cover               cover.png bytes -> 128x128 indices
 #   encode_cover               128x128 indices -> cover.png bytes
@@ -78,25 +77,6 @@ ARTWORK_NAME = "artwork.moyimg"
 # it sits beside every <name>.moy folder). Tiles painted here are reusable
 # across carts; the import-tile primitive copies tiles between any two sheets.
 SHARED_SHEET_NAME = "shared.moygfx"
-
-
-def parse_flags(text):
-    """A flags.moyflags blob -> a 512-byte bytearray (SPEC.md 3.5).
-
-    Two hex digits per tile in tile order, whitespace ignored; a SHORT file
-    leaves the remaining tiles zero. The mirror of moy-spec's
-    `moycore.cart.parse_flags` -- an odd digit count or more than 512 pairs is
-    the file being something else, and raises rather than guessing at an
-    alignment.
-    """
-    hexd = "".join(text.split())
-    if len(hexd) % 2 or len(hexd) > TILE_FLAGS * 2:
-        raise ValueError("expected up to %d hex byte pairs, got %d digits"
-                         % (TILE_FLAGS, len(hexd)))
-    out = bytearray(TILE_FLAGS)
-    for i in range(0, len(hexd), 2):
-        out[i // 2] = int(hexd[i:i + 2], 16)
-    return out
 
 
 def flags_to_hex(flags):

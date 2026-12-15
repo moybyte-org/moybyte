@@ -430,7 +430,11 @@ static const void *chunk_image(uint32_t at)
 // `sheet_pix` is the caller's sheet, None for none, or SHEET_OWN: a blank
 // sheet of the run's own, out of the caller's heap, which sheet_file fills
 // from the cart's file and the caller's replaces once it has one
-// (sheet_adopt).
+// (sheet_adopt). `map_cells` is the caller's map, None for none, or
+// WORLD_OWN: the run reads its map, tile flags and scenes from the cart's
+// folder `cart` itself (moycore_files.h, THE RUN'S WORLD), and `flags` is
+// passed over. A run with a folder reads its pmem there too, and
+// `pmem_bytes` (a harness's cells, for a run with none) is passed over.
 // Builds the console and opens the VM with libmoy's verb table -- and STOPS.
 // `app` is the app's run, moy_app's `run()` (moycore_app_run), whose role
 // names the Lua state opens, or None for a run with none. `cart` is None or
@@ -439,7 +443,8 @@ static const void *chunk_image(uint32_t at)
 // is made, which holds the images of those installed in the code area
 // (lrom.h), so each of those chunks loads with its functions whole in flash.
 // `vm` False builds the console alone, for a compiled cart: wasm_open() then
-// hands it to the engine instead of a Lua state.
+// hands it to the engine instead of a Lua state (its `cart` names the folder
+// its world is read from, and no script).
 // The cart is loaded by load() afterwards, because between the two the host
 // registers its extension verbs, and a cart captures its globals into locals
 // as it executes. Doing both here left no window for that, which is how the
@@ -467,12 +472,15 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
     const void *rom[MOYCORE_LUA_ROM];
     int nrom = 0;
     scripts_drop();
-    if (a[15] != mp_const_none) {
+    const char *dir = a[15] != mp_const_none ? mp_obj_str_get_str(a[15]) : NULL;
+    if (dir != NULL && !CORE_PLAY)
+        mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("moycore: this image runs no cart"));
+    if (dir != NULL && mp_obj_is_true(a[13])) {
 #if CORE_PLAY
         s_scripts = moy_kalloc(sizeof *s_scripts, MOY_KMEM_PSRAM);
         if (s_scripts == NULL)
             mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("moycore: no room for the cart's scripts"));
-        if (moy_play_scripts(mp_obj_str_get_str(a[15]), s_scripts) < 0) {
+        if (moy_play_scripts(dir, s_scripts) < 0) {
             scripts_drop();
             mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("moycore: the cart has no script to run"));
         }
@@ -480,8 +488,6 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
             const void *img = s_scripts->at[i] != 0u ? chunk_image(s_scripts->at[i]) : NULL;
             if (img != NULL) rom[nrom++] = img;
         }
-#else
-        mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("moycore: this image runs no cart"));
 #endif
     }
     int vm = mp_obj_is_true(a[13]);
@@ -516,7 +522,10 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
         if (slen < (size_t)MOY_SHEET_W * MOY_SHEET_H)
             mp_raise_ValueError(MP_ERROR_TEXT("run_begin: sheet too small"));
     }
-    if (a[5] != mp_const_none) {
+    int world = mp_obj_is_int(a[5]);
+    if (world && dir == NULL)
+        mp_raise_ValueError(MP_ERROR_TEXT("run_begin: WORLD_OWN wants the cart's folder"));
+    if (a[5] != mp_const_none && !world) {
         size_t mlen = 0;
         RUN.c.map.cells = (uint8_t *)moycore_buf_r(a[5], &mlen);
         RUN.c.map.w = mp_obj_get_int(a[6]);
@@ -536,7 +545,7 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
         mp_raise_ValueError(MP_ERROR_TEXT("run_begin: audio queue too small"));
     moycore_run_open(&RUN.c, RUN.c.snap, aq, (int)(aqlen / sizeof(int32_t)));
 
-    if (a[10] != mp_const_none) {                 // pmem image in, 256 int32
+    if (a[10] != mp_const_none && dir == NULL) {  // a harness's pmem image, 256 int32
         size_t plen = 0;
         const int32_t *p = (const int32_t *)moycore_buf_r(a[10], &plen);
         size_t n = plen / sizeof(int32_t);
@@ -565,6 +574,8 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
         if (flen > sizeof(RUN.c.flags)) flen = sizeof(RUN.c.flags);
         memcpy(RUN.c.flags, fp, flen);
     }
+    if (dir != NULL && moycore_files_world(&RUN.c, dir, world) != 0)
+        mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("run_begin: no memory for the map"));
 
     RUN.c.con.sheet  = RUN.c.sheet.pix ? &RUN.c.sheet : NULL;
     if (mp_obj_is_int(a[4]) && moycore_run_blank_sheet(&RUN.c) != 0) {   // SHEET_OWN
@@ -605,6 +616,11 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
     moycore_prof_n = 0;
     moycore_lprof_forget();              // ...and the old one's hook died with it
     RUN.open = 1;
+    if (world && moycore_files_scenes(dir) != 0) {
+        scripts_drop();
+        moycore_close_c();
+        mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("moycore: no room for the scenes"));
+    }
     return hnd;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_run_begin_obj, 16, 16, mod_run_begin);
@@ -1017,8 +1033,8 @@ static mp_obj_t mod_tick_split(size_t n_args, const mp_obj_t *args)
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_tick_split_obj, 0, 1, mod_tick_split);
 
-// pmem_image(out) -> dirty flag. The host persists at boundaries (#66), so it
-// asks for the image rather than being told about every poke.
+// pmem_image(out) -> dirty flag: the run's cells, for a reader (a test, the
+// dev channel's `pmem`); the run saves them itself (pmem_to, pmem_flush).
 static mp_obj_t mod_pmem_image(mp_obj_t out)
 {
     size_t len = 0;
@@ -1029,14 +1045,22 @@ static mp_obj_t mod_pmem_image(mp_obj_t out)
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_pmem_image_obj, mod_pmem_image);
 
-// pmem_to(path) -> whether the run now saves its pmem while it plays
-// (moycore_run_pmem_to); "" or None: only at its end, by the console.
+// pmem_to(path) -> whether the run now saves its pmem at `path` while it
+// plays (moycore_run_pmem_to); "" or None: never.
 static mp_obj_t mod_pmem_to(mp_obj_t path)
 {
     return mp_obj_new_bool(moycore_run_pmem_to(
         &RUN.c, path == mp_const_none ? NULL : mp_obj_str_get_str(path)));
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_pmem_to_obj, mod_pmem_to);
+
+// pmem_flush() -> 0, or the save's error: the run's pmem saved now where it
+// moved, and the save waited out (moycore_run_pmem_flush): exit, pause, a crash.
+static mp_obj_t mod_pmem_flush(void)
+{
+    return MP_OBJ_NEW_SMALL_INT(RUN.open ? moycore_run_pmem_flush(&RUN.c) : 0);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_pmem_flush_obj, mod_pmem_flush);
 
 // lua_files(path, writable) -> whether the store opened: the current Lua
 // run's files (moycore_files.h), the cart's folder and its "writable"
@@ -1249,15 +1273,19 @@ int moycore_wasm_open_c(const moycore_open_c_t *o, char *err, size_t n)
 #endif
     RUN.c.snap = o->snap;
     moycore_run_open(&RUN.c, o->snap, o->aq, o->aq_cap);
-    if (o->pmem != NULL) moycore_run_pmem_load(&RUN.c, o->pmem, 256);
     if (o->cfg != NULL && moycore_run_set_cfg(&RUN.c, o->cfg, o->cfg_len) != 0) {
         snprintf(err, n, "out of memory: no room for the config");
         moycore_run_close(&RUN.c);
         return 1;
     }
-    memset(RUN.c.flags, 0, sizeof(RUN.c.flags));
     RUN.c.con.sheet = NULL;
     RUN.c.con.map = NULL;
+    // Its world from its folder: nothing of a console holds it (moycore_files.h).
+    if (moycore_files_world(&RUN.c, o->dir, 1) != 0) {
+        snprintf(err, n, "out of memory: no room for the map");
+        moycore_run_close(&RUN.c);
+        return 1;
+    }
     RUN.c.con.rng = (uint32_t)mp_hal_ticks_us();
     if (RUN.c.con.rng == 0) RUN.c.con.rng = 1;
     uint32_t lock_seed;
@@ -1582,6 +1610,7 @@ static const mp_rom_map_elem_t moycore_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_perf_read),   MP_ROM_PTR(&moycore_perf_read_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_image),  MP_ROM_PTR(&mod_pmem_image_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_to),     MP_ROM_PTR(&mod_pmem_to_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pmem_flush),  MP_ROM_PTR(&mod_pmem_flush_obj) },
     { MP_ROM_QSTR(MP_QSTR_lua_files),   MP_ROM_PTR(&mod_lua_files_obj) },
     { MP_ROM_QSTR(MP_QSTR_CartFiles),   MP_ROM_PTR(&cartfiles_type) },
     { MP_ROM_QSTR(MP_QSTR_retarget),    MP_ROM_PTR(&mod_retarget_obj) },
@@ -1598,6 +1627,7 @@ static const mp_rom_map_elem_t moycore_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_sheet_adopt), MP_ROM_PTR(&mod_sheet_adopt_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_file),  MP_ROM_PTR(&mod_sheet_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_SHEET_OWN),   MP_ROM_INT(1) },
+    { MP_ROM_QSTR(MP_QSTR_WORLD_OWN),   MP_ROM_INT(1) },
     { MP_ROM_QSTR(MP_QSTR_svc_start),   MP_ROM_PTR(&modmoycore_svc_start_obj) },
     { MP_ROM_QSTR(MP_QSTR_svc_stop),    MP_ROM_PTR(&modmoycore_svc_stop_obj) },
     { MP_ROM_QSTR(MP_QSTR_svc_info),    MP_ROM_PTR(&modmoycore_svc_info_obj) },

@@ -46,6 +46,7 @@
 #include "moy_wasm_footprint.h"
 #include "moycore_run.h"
 #include "moycore_lua.h"
+#include "moycore_files.h"
 #include "moy_files.h"
 #include "moy_ui_run.h"
 #include "moy_app_run.h"
@@ -720,6 +721,7 @@ int hw_tick(host_wasm *r, float dt, int draw, char *err, int errlen)
     if (moy_wasm_update(&r->w, dt, err, (size_t)errlen)) return trapped(r);
     if (draw && !r->w.quitting && moy_wasm_draw(&r->w, err, (size_t)errlen))
         return trapped(r);
+    moycore_run_pmem_tick(&WRUN.c);        /* the frame's end: the run's save */
     return 0;
 }
 
@@ -748,6 +750,25 @@ int hw_pmem_image(host_wasm *r, int32_t *out, int n)
 
 void hw_pmem_load(host_wasm *r, const int32_t *in, int n)
 { if (r->rh) moycore_run_pmem_load(&WRUN.c, in, n); }
+
+/* Where the run saves its pmem (moycore_run_pmem_to), and its save now
+ * (moycore_run_pmem_flush). */
+int hw_pmem_to(host_wasm *r, const char *path)
+{ return r->rh ? moycore_run_pmem_to(&WRUN.c, path) : 0; }
+
+int hw_pmem_flush(host_wasm *r)
+{ return r->rh ? moycore_run_pmem_flush(&WRUN.c) : 0; }
+
+/* The run's world from its cart's folder (moycore_files.h, THE RUN'S WORLD):
+ * its pmem, and with `world` its map, tile flags and, where `scenes`, its
+ * scenes. Before hw_load. 0, or 1 with no memory. */
+int hw_world(host_wasm *r, const char *dir, int world, int scenes)
+{
+    if (!r->rh) return 1;
+    hw_row(r);
+    if (moycore_files_world(&WRUN.c, dir, world) != 0) return 1;
+    return world && scenes && moycore_files_scenes(dir) != 0;
+}
 
 int hw_get_view(host_wasm *r, int *w, int *h)
 { return r->rh ? moycore_run_view(&WRUN.c, w, h) : 0; }

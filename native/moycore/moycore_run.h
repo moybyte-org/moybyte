@@ -68,6 +68,7 @@ typedef struct {
     int32_t pmem[256];
     int pmem_dirty;             // moved since the console last read the image
     int pmem_unsaved;           // moved since the run's last save
+    int pmem_held;              // its saves wait for the run's end (a path this task does not reach)
     uint32_t pmem_saved_ms;
     char pmem_path[224];        // where the run saves while it plays, or ""
     int32_t *aq;                // the caller's
@@ -75,6 +76,8 @@ typedef struct {
     uint8_t flags[MOY_FLAGS];   // SPEC.md 3.5
     char *cfg;                  // "key\0value\0" pairs, or NULL: every key absent
     uint8_t *sheet_own;         // the run's own blank sheet (moycore_run_blank_sheet), or NULL
+    uint8_t *map_own;           // the run's own map's cells (moycore_run_own_map), or NULL
+    int world;                  // it read its world from its folder (moycore_files_world)
     int cfg_len;
 } moycore_run_t;
 
@@ -112,6 +115,11 @@ int moycore_run_blank_sheet(moycore_run_t *c);
 // none of its own or `pix` is short.
 int moycore_run_adopt_sheet(moycore_run_t *c, uint8_t *pix, size_t nbytes);
 void moycore_run_set_map(moycore_run_t *c, uint8_t *cells, size_t nbytes, int w, int h);
+// A blank w x h map of the run's own, in PSRAM, freed at moycore_run_close:
+// 0 (no map for a size of 0 or past MOYCORE_MAP_MAX cells), or -1 with no
+// memory for it.
+#define MOYCORE_MAP_MAX (1024u * 1024u)
+int moycore_run_own_map(moycore_run_t *c, int w, int h);
 // The tile flags, copied; a short blob leaves the rest zero.
 void moycore_run_set_flags(moycore_run_t *c, const uint8_t *flags, size_t nbytes);
 // Flip `mask`'s bits of tile `n`'s flag byte in the run's table: an edit the
@@ -132,11 +140,14 @@ void moycore_run_pmem_load(moycore_run_t *c, const int32_t *in, int n);
 // MOYCORE_PMEM_SAVE_MS (widgets.Pmem.SAVE_MS) while it moved, from the frame
 // the run ends with -- a run in the kernel's front included, where no console
 // frame runs. A path this task does not reach (the VM's own internal mount,
-// from the front's task) is dropped at the first try, and the console saves
-// at the run's end.
+// from the front's task) holds every save after the first try for the run's
+// end. moycore_run_pmem_flush saves what moved since the last save now and
+// waits out any save of the path in flight: what the run's end, a pause and
+// a crash do. 0, or the save's error.
 #define MOYCORE_PMEM_SAVE_MS 10000u
 int moycore_run_pmem_to(moycore_run_t *c, const char *path);   // 1: it saves itself
 void moycore_run_pmem_tick(moycore_run_t *c);
+int moycore_run_pmem_flush(moycore_run_t *c);
 // What the cart last declared with view(): 1 and its size, or 0.
 int moycore_run_view(const moycore_run_t *c, int *w, int *h);
 // The config freed; `c` is no longer the current run.
@@ -154,12 +165,11 @@ typedef struct {
     int32_t *snap;               // SNAP_LEN slots
     int32_t *aq;                 // the audio queue, aq_cap int32s
     int aq_cap;
-    const int32_t *pmem;         // 256 cells in, or NULL
     const char *cfg;             // "key\0value\0" pairs, or NULL
     size_t cfg_len;
     const struct moy_play_module *m;    // the module this console loads (moy_play.h)
     uint32_t pages;              // the manifest's "memory"
-    const char *dir;             // the cart's folder
+    const char *dir;             // the cart's folder, its world's (moycore_files.h)
     const char *writable;        // the manifest's "writable", NUL-joined, or NULL
     size_t writable_len;
     int swapped, allow_unsigned;

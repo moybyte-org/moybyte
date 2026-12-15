@@ -243,9 +243,11 @@ to whoever called it.
 - **A pmem save never stalls play (owner, 2026-11-18):** `pmem(i, v)` is RAM
   + a dirty mark. The frame's tail (`Player._pmem_tick` → `Pmem.tick`) hands
   the cells to the store's saver (`native/moy_store/moy_save.h`) at most once
-  per `Pmem.SAVE_MS` (10 s) while they moved; a Lua or compiled run hands its
-  own image from the frame it ends with (`moycore_run_pmem_tick`,
-  `MOYCORE_PMEM_SAVE_MS`), the kernel's front included. On a card the saver's
+  per `Pmem.SAVE_MS` (10 s) while they moved; a Lua or compiled run holds no
+  Pmem: it reads its cells from its folder at its begin and hands its own
+  image from the frame it ends with (`moycore_run_pmem_tick`,
+  `MOYCORE_PMEM_SAVE_MS`), the kernel's front included
+  (`native/moycore/moycore_files.h`, THE RUN'S WORLD). On a card the saver's
   task writes it and the frame never waits; on internal flash, whose writes
   stop both cores whatever task makes them, it is written at that frame
   boundary, as one record appended to the pmem log
@@ -255,9 +257,9 @@ to whoever called it.
   erases it, one step a frame. The record at rest is `pmem.bin`
   (`native/moy_store/moy_pmem.h`): two slots written in turn, in place, so a
   save is a few sectors and a cut one reads back as the old cells or the new.
-  `Pmem.flush()` saves synchronously and waits out a save in flight: exit
-  (`release_world`, after the run's close hands its image over), pause, the
-  crash capture, the workspace swap. The old per-write SD save was Letter
+  `Pmem.flush()` saves synchronously and waits out a save in flight, and a
+  run in C's `flush_pmem` (`moycore_run_pmem_flush`) its own: exit
+  (`release_world`), pause, the crash capture, the workspace swap. The old per-write SD save was Letter
   Blitz's per-pop "word-event logic spike" (#66). The perf_capture-gated
   `PMEM save=<ms>` diag line times each hand-over on the frame.
 - `runtime/toolkit/font.py` — petme128 8×8 font, byte-identical to libmoy's compiled-in copy (#62): every canvas passes its blob to the native `moy_gfx.text` kernel (staged as `moy_font` at build), and UI text above scale 1 goes through the one UI text path, `native/moy_gfx/moy_text.h` (sprint 6).

@@ -225,6 +225,18 @@ class Sched:
 
 
 class Lua:
+    """A Lua or compiled run: its cells are its C's."""
+
+    def __init__(self, ws, cells):
+        self.ws, self.cells = ws, cells
+
+    def pmem_cells(self):
+        return list(self.cells)
+
+
+class Native:
+    """A native run: its image is read into the console's Pmem."""
+
     def __init__(self, ws, cells):
         self.ws, self.cells = ws, cells
         self.flushed = 0
@@ -233,6 +245,13 @@ class Lua:
         self.flushed += 1
         for i, v in enumerate(self.cells):
             self.ws.run.project.pmem.cells[i] = v
+
+
+class _Project:
+    pmem = None
+
+    def pmem_held(self):
+        return self.pmem
 
 
 class Player:
@@ -283,7 +302,7 @@ class WS:
             all=[{"title": t} for t in titles])
         self.run = types.SimpleNamespace(player=Player(), canvas=Canvas(8, 4),
                                          cart_frame=None, view=None,
-                                         project=types.SimpleNamespace(pmem=None))
+                                         project=_Project())
         self.homes = 0
         self.net_tps = None           # a lockstep rate, when a test sets one
         self.presses = []             # (source, button, held), as set
@@ -651,19 +670,26 @@ def test_the_counter_is_the_one_PERF_is_taken_from(tmp_path, monkeypatch,
         assert abs(c - rate) <= 1.0, (perf, counter)
 
 
-def test_pmem_flushes_the_cart_before_reading(clock):
+def test_pmem_reads_the_running_cart_s_cells(clock):
     ws, wire, b = console(clock)
-    ws.run.project.pmem = types.SimpleNamespace(cells=[0] * 256)
     text = b"zone 1 failed\0"
     cells = [int.from_bytes(text[i:i + 4].ljust(4, b"\0"), "little")
              for i in range(0, len(text), 4)]
     ws.run.player.lua = Lua(ws, [7, -1] + [0] * 254)
     code, out = run(board.cmd_pmem, b, args(text=False, start=0))
-    assert ws.run.player.lua.flushed == 1
     assert out.split()[:3] == ["0:", "7", "-1"]
     ws.run.player.lua = Lua(ws, cells + [0] * (256 - len(cells)))
     code, out = run(board.cmd_pmem, b, args(text=True, start=0))
     assert out.strip() == "zone 1 failed"
+
+
+def test_pmem_flushes_a_native_run_into_the_console_s_pmem(clock):
+    ws, wire, b = console(clock)
+    ws.run.project.pmem = types.SimpleNamespace(cells=[0] * 256)
+    ws.run.player.lua = Native(ws, [5, 6] + [0] * 254)
+    code, out = run(board.cmd_pmem, b, args(text=False, start=0))
+    assert ws.run.player.lua.flushed == 1
+    assert out.split()[:3] == ["0:", "5", "6"]
 
 
 def test_pmem_with_no_cart_says_so(clock):

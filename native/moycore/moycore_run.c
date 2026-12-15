@@ -12,7 +12,9 @@
 
 // native/moy_store/moy_save.h's, where the image links the saver.
 int moy_save_pmem(const char *path, const int32_t *cells);
+void moy_save_wait(const char *path);
 #pragma weak moy_save_pmem
+#pragma weak moy_save_wait
 #define SAVE_NOT_HERE 19            // MOY_ENODEV: a volume this task does not reach
 
 moycore_run_t *moycore_run_cur;
@@ -233,6 +235,10 @@ void moycore_run_open(moycore_run_t *c, int32_t *snap, int32_t *aq, int aq_cap) 
     moy_host *hs = &c->con.host;
     c->pmem_path[0] = 0;
     c->pmem_unsaved = 0;
+    c->pmem_held = 0;
+    c->pmem_dirty = 0;
+    c->world = 0;
+    memset(c->pmem, 0, sizeof c->pmem);
     g_serial++;
     c->snap = snap;
     c->aq = aq;
@@ -291,6 +297,21 @@ int moycore_run_adopt_sheet(moycore_run_t *c, uint8_t *pix, size_t nbytes) {
     moycore_run_set_sheet(c, pix, nbytes);
     moy_kfree(c->sheet_own);
     c->sheet_own = NULL;
+    return 0;
+}
+
+int moycore_run_own_map(moycore_run_t *c, int w, int h) {
+    moy_kfree(c->map_own);
+    c->map_own = NULL;
+    c->con.map = NULL;
+    if (w <= 0 || h <= 0 || (size_t)w * (size_t)h > MOYCORE_MAP_MAX) {
+        return 0;
+    }
+    c->map_own = moy_kalloc((size_t)w * (size_t)h, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    if (c->map_own == NULL) {
+        return -1;
+    }
+    moycore_run_set_map(c, c->map_own, (size_t)w * (size_t)h, w, h);
     return 0;
 }
 
@@ -354,11 +375,12 @@ int moycore_run_pmem_to(moycore_run_t *c, const char *path) {
     memcpy(c->pmem_path, path != NULL ? path : "", n);
     c->pmem_path[n] = 0;
     c->pmem_saved_ms = moycore_run_now_ms();
+    c->pmem_held = 0;
     return n > 0 && moy_save_pmem != NULL;
 }
 
 void moycore_run_pmem_tick(moycore_run_t *c) {
-    if (!c->pmem_unsaved || c->pmem_path[0] == 0 || moy_save_pmem == NULL) {
+    if (!c->pmem_unsaved || c->pmem_held || c->pmem_path[0] == 0 || moy_save_pmem == NULL) {
         return;
     }
     uint32_t now = moycore_run_now_ms();
@@ -368,8 +390,31 @@ void moycore_run_pmem_tick(moycore_run_t *c) {
     c->pmem_saved_ms = now;
     c->pmem_unsaved = 0;
     if (moy_save_pmem(c->pmem_path, c->pmem) == SAVE_NOT_HERE) {
-        c->pmem_path[0] = 0;        // the console saves it at the run's end
+        c->pmem_unsaved = 1;        // saved at the run's end (moycore_run_pmem_flush)
+        c->pmem_held = 1;
     }
+}
+
+int moycore_run_pmem_flush(moycore_run_t *c) {
+    if (c->pmem_path[0] == 0 || moy_save_pmem == NULL) {
+        return 0;
+    }
+    int e = 0;
+    if (c->pmem_unsaved) {
+        if (moy_save_wait != NULL) {
+            moy_save_wait(c->pmem_path);    // a save the run queued lands first
+        }
+        c->pmem_unsaved = 0;
+        c->pmem_saved_ms = moycore_run_now_ms();
+        e = moy_save_pmem(c->pmem_path, c->pmem);
+        if (e != 0) {
+            c->pmem_unsaved = 1;
+        }
+    }
+    if (moy_save_wait != NULL) {
+        moy_save_wait(c->pmem_path);
+    }
+    return e;
 }
 
 void moycore_run_pmem_load(moycore_run_t *c, const int32_t *in, int n) {
@@ -391,6 +436,8 @@ int moycore_run_view(const moycore_run_t *c, int *w, int *h) {
 void moycore_run_close(moycore_run_t *c) {
     moy_kfree(c->sheet_own);
     c->sheet_own = NULL;
+    moy_kfree(c->map_own);
+    c->map_own = NULL;
     moy_kfree(c->cfg);
     c->cfg = NULL;
     c->cfg_len = 0;

@@ -153,10 +153,11 @@ def test_the_player_saves_a_spamming_cart_once_a_period_and_its_last_value_at_ex
     assert moy_carts.load_pmem(folder)[0] == last
 
 
-def test_a_lua_cart_is_saved_while_it_plays_and_at_exit(tmp_path):
-    """A Lua run's image is read every Pmem.SAVE_MS where its run does not
-    save itself (the host's: moycore.pmem_to answers False), and its close
-    hands the last image over before the exit's save."""
+def test_a_lua_cart_s_run_reads_and_saves_its_own_pmem(tmp_path):
+    """A Lua run reads its cells from its folder at its begin and saves them
+    itself (native/moycore/moycore_files.h, THE RUN'S WORLD; the in-play save
+    is moycore_run_pmem_tick's, every MOYCORE_PMEM_SAVE_MS): its exit saves
+    what it wrote, and the console builds no Pmem for it."""
     from runtime import lua_binding, moy_carts
     if not lua_binding.HostLuaRun.available():
         import pytest
@@ -164,23 +165,21 @@ def test_a_lua_cart_is_saved_while_it_plays_and_at_exit(tmp_path):
     from ws_helpers import build_ws
     ws = build_ws(tmp_path)
     cart = moy_carts.create("Spam Lua", str(tmp_path / "carts"),
-                            src="n = 0\nfunction _update(dt) n = n + 1 pmem(0, n) end\n",
+                            src="function _update(dt) pmem(0, pmem(0) + 1) end\n",
                             runtime="lua", main="main.lua")
+    moy_carts.save_pmem(cart, [1000])
     ws.launcher.items.append(cart)
     ws.launcher.sel = len(ws.launcher.items) - 1
     ws.open()
     assert ws.run.player.cart_error is None
-    pm = ws.run.project.pmem
-    pm.SAVE_MS = 500                            # the period, shortened for the test
-    t0 = time.monotonic()
-    while time.monotonic() - t0 < 1.5:
+    for _ in range(10):
         ws.input.begin_frame()
         ws.frame(1 / 30)
-    mid = moy_carts.load_pmem(cart["path"])[0]
-    assert mid > 0, "nothing saved while it played"
+    assert ws.run.project.pmem_held() is None
+    cells = ws.run.player.lua.pmem_cells()
+    assert cells[0] > 1000
     ws.spine.exit_to_caller()
-    last = moy_carts.load_pmem(cart["path"])[0]
-    assert last >= mid and last == pm.cells[0]
+    assert moy_carts.load_pmem(cart["path"])[0] >= cells[0]
 
 
 _MP_SAVER = """

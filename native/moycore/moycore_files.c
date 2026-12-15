@@ -1,5 +1,6 @@
 // A cart's files (moycore_files.h has the contract).
 
+#include <stdio.h>
 #include <string.h>
 
 // libmoy's path rules: beside this file on a VM build, in the host's one
@@ -9,6 +10,7 @@
 #else
 #include "moy_cartpath.h"
 #endif
+#include "moy_cat.h"
 #include "moy_codec.h"
 #include "moy_files.h"
 #include "moy_kmem.h"
@@ -23,6 +25,10 @@ void moy_store_unwind(void);
 #else
 #define FILES_NLR 0
 #endif
+
+// native/moy_store/moy_pmem.h's, where the build links the store's record.
+int moy_pmem_read(const char *path, int32_t cells[256]);
+#pragma weak moy_pmem_read
 
 #pragma weak moycore_keep_refuses
 #pragma weak moycore_keep_log
@@ -279,6 +285,135 @@ int moycore_files_sheet(const char *path, uint8_t *pix, size_t cap) {
 #endif
     moy_vol_gate_leave(gated);
     return q.rows;
+}
+
+// -- the run's world ------------------------------------------------------------
+
+// The file `dir`/`name` read whole into the kernel's memory, or NULL (no
+// file, no memory, a volume that raised); *n its length. Inside the gate.
+typedef struct {
+    const char *path;
+    char *text;
+    uint32_t n;
+} slurp_op_t;
+
+static void slurp_body(slurp_op_t *q) {
+    moy_vol_t v;
+    const char *rest;
+    moy_vol_file_t *f;
+    if (moy_vol_at(q->path, &v, &rest) != 0 || moy_vol_open(&v, rest, MOY_VOL_READ, &f) != 0) {
+        return;
+    }
+    uint32_t n = 0;
+    char *text = moy_vol_size(f, &n) == 0 ? moy_kalloc(n ? n : 1u, MOY_KMEM_PSRAM) : NULL;
+    size_t got = 0;
+    if (text != NULL && moy_vol_read(f, text, n, &got) == 0) {
+        q->text = text;
+        q->n = (uint32_t)got;
+        text = NULL;
+    }
+    moy_kfree(text);
+    moy_vol_close(f);
+}
+
+static char *slurp(const char *dir, const char *name, uint32_t *n) {
+    char path[288];
+    int pn = snprintf(path, sizeof path, "%s/%s", dir, name);
+    if (pn <= 0 || (size_t)pn >= sizeof path) return NULL;
+    slurp_op_t q = { path, NULL, 0 };
+    int gated = moy_vol_gate_enter(path);
+#if FILES_NLR
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        slurp_body(&q);
+        nlr_pop();
+    } else {
+        moy_store_unwind();
+        moy_kfree(q.text);
+        q.text = NULL;
+    }
+#else
+    slurp_body(&q);
+#endif
+    moy_vol_gate_leave(gated);
+    *n = q.n;
+    return q.text;
+}
+
+static void pmem_body(const char *path, int32_t *cells) {
+#if FILES_NLR
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        moy_pmem_read(path, cells);
+        nlr_pop();
+    } else {
+        moy_store_unwind();
+        memset(cells, 0, 256 * sizeof(int32_t));
+    }
+#else
+    moy_pmem_read(path, cells);
+#endif
+}
+
+int moycore_files_world(moycore_run_t *c, const char *dir, int world) {
+    if (moy_pmem_read != NULL) {
+        char path[288];
+        int pn = snprintf(path, sizeof path, "%s/pmem.bin", dir);
+        if (pn > 0 && (size_t)pn < sizeof path) {
+            int gated = moy_vol_gate_enter(path);
+            pmem_body(path, c->pmem);
+            moy_vol_gate_leave(gated);
+        }
+    }
+    if (!world) return 0;
+    c->world = 1;
+    uint32_t n = 0;
+    char *text = slurp(dir, "flags.moyflags", &n);
+    memset(c->flags, 0, sizeof c->flags);
+    if (text != NULL) {
+        moy_flags_hex(c->flags, sizeof c->flags, text, n);
+        moy_kfree(text);
+    }
+    text = slurp(dir, "map.moymap", &n);
+    int w = MOYCORE_MAP_W, h = MOYCORE_MAP_H;
+    size_t at = text != NULL ? moy_map_head(text, n, &w, &h) : 0;
+    int rc = moycore_run_own_map(c, w, h);
+    if (rc == 0 && text != NULL && c->map_own != NULL) {
+        moy_map_hex(c->map_own, (size_t)w * (size_t)h, w, h, text + at, n - at);
+    }
+    moy_kfree(text);
+    return rc;
+}
+
+typedef struct {
+    const char *dir;
+    int rc;
+} scenes_ctx_t;
+
+static int scenes_entry(void *ctx, const moy_cat_entry_t *e) {
+    scenes_ctx_t *q = ctx;
+    for (size_t i = 0; i < e->scenes_n && q->rc == 0; i++) {
+        char name[160], file[192];
+        size_t nn = e->scene_n[i];
+        if (nn >= sizeof name) continue;
+        memcpy(name, e->scenes[i], nn);
+        name[nn] = 0;
+        int fn = snprintf(file, sizeof file, "scenes/%s.moyscene", name);
+        if (fn <= 0 || (size_t)fn >= sizeof file) continue;
+        uint32_t n = 0;
+        char *text = slurp(q->dir, file, &n);
+        if (text != NULL) {
+            q->rc = moycore_lua_scene_put(name, text, n);
+            moy_kfree(text);
+        }
+    }
+    return 0;
+}
+
+int moycore_files_scenes(const char *dir) {
+    scenes_ctx_t q = { dir, 0 };
+    if (moy_cat_entry(dir, scenes_entry, NULL, &q) != 0) return 0;
+    return q.rc;
 }
 
 int moycore_lua_files(const char *dir, const char *writable, size_t n) {

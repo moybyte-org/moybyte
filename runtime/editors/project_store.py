@@ -38,11 +38,11 @@ from editors_sheet import SpriteSheet, TileMap
 from audio import AudioBank
 from widgets import Pmem, Scenes, _err_text, _ticks_ms, _ticks_diff
 from audio_session import AudioSession
-# The cart FORMAT's own codecs (SPEC.md 3.5 tile flags). Read from the store
-# module rather than transcribed: `ws.carts_store` may be absent (a bare test
-# workstation), and a second parser here is exactly the drift the one-body rule
-# forbids.
-from moy_carts import TILE_FLAGS, parse_flags as _parse_flags
+# The cart FORMAT's own codecs (SPEC.md 3.5 tile flags): the table's size
+# from the store module, its text decoded in C (editors_sheet.tile_flags), the
+# one decoder a run's own world is read with too.
+from moy_carts import TILE_FLAGS
+from editors_sheet import tile_flags as _tile_flags
 import moy_catalogue
 
 # How slow a code commit has to be before the perf_capture COMMIT line prints.
@@ -114,19 +114,21 @@ class ProjectStore:
         self._sheet = None            # SpriteSheet for the open cart: `sheet`
         self._sheet_later = False     # built at its first read (`defer_sheet`)
         self.on_sheet = None          # called with the sheet a deferred read built
-        self.tilemap = None           # TileMap for the open cart (built on open, #32)
-        self.flags = None             # 512 tile flag bytes (SPEC.md 3.5, built on open)
+        self._tilemap = None          # TileMap for the open cart (#32): `tilemap`
+        self._flags = None            # 512 tile flag bytes (SPEC.md 3.5): `flags`
+        self._scenes = None           # Scenes (#85), the placed-actor scenes: `scenes`
+        self._world_later = False     # the three built at the first read of one
         self.flags_dirty = False      # a toggle not yet saved (with the sheet)
         self.images = None            # {name: .moyimg text} for the open cart (#63);
                                       # make_api decodes each lazily via image(name)
-        self.pmem = None              # Pmem (persistent cart store) for the open cart
-        self.scenes = None            # Scenes (#85): the open cart's placed-actor
-                                      # scenes; make_api binds scene()/load_scene()
+        self._pmem = None             # Pmem (persistent cart store): `pmem`
+        self._pmem_later = False      # built at its first read (`defer_world`)
         self.play_map = None          # the run's own TileMap and Scenes, copied
         self.play_scenes = None       # from the two above (`play_world`)
         self._play_from = None        # (map, its gen, scenes, their gen) copied
         self.play_flags = None        # the run's own tile flags (`play_world`)
         self._flags_seen = None       # the Editor's flags as the run last took them
+        self._run_own = False         # the run read its world from the folder
 
     @property
     def sheet(self):
@@ -154,6 +156,103 @@ class ProjectStore:
     def sheet_deferred(self):
         """Whether the sheet is deferred and still unread."""
         return self._sheet_later
+
+    # -- the world: the map, the tile flags, the scenes and the pmem ----------
+
+    def defer_world(self):
+        """The open cart's map, tile flags and scenes built at the first read
+        of any of them, and its Pmem at its first read, not now: a run in C
+        reads its own from the cart's folder (native/moycore/moycore_files.h,
+        THE RUN'S WORLD) and its pmem there always, so a launch builds none.
+        A Python cart builds them as its namespace is made, and the Editor
+        as its tabs read them."""
+        self._tilemap = self._flags = self._scenes = self._pmem = None
+        self._world_later = self._pmem_later = True
+
+    def world_deferred(self):
+        """Whether the map, flags and scenes are deferred and still unread."""
+        return self._world_later
+
+    def own_world(self):
+        """Whether the run reads its world from the cart's folder in C
+        (`play_world`'s `own`): its map, flags and scenes are its own, none
+        of them the Editor's."""
+        return self._run_own
+
+    def pmem_held(self):
+        """The Pmem where one is built, else None, building none: what a
+        save at a boundary reads (a run in C saves its own)."""
+        return None if self._pmem_later else self._pmem
+
+    def _build_world(self):
+        self._world_later = False
+        self._tilemap = self._build_tilemap()
+        self._flags = self._build_flags()
+        self._scenes = self._build_scenes()
+        if self._run_own:
+            # The run read the same files: what the Editor changes from here
+            # is what it has not taken (`play_world`, `flag_edits`).
+            tm, sc = self._tilemap, self._scenes
+            self._play_from = (tm, tm.gen, sc, sc.gen)
+            self._flags_seen = bytearray(self._flags)
+
+    @property
+    def tilemap(self):
+        if self._world_later:
+            self._build_world()
+        return self._tilemap
+
+    @tilemap.setter
+    def tilemap(self, value):
+        if self._world_later:
+            self._build_world()
+        self._tilemap = value
+
+    @property
+    def flags(self):
+        if self._world_later:
+            self._build_world()
+        return self._flags
+
+    @flags.setter
+    def flags(self, value):
+        if self._world_later:
+            self._build_world()
+        self._flags = value
+
+    @property
+    def scenes(self):
+        if self._world_later:
+            self._build_world()
+        return self._scenes
+
+    @scenes.setter
+    def scenes(self, value):
+        if self._world_later:
+            self._build_world()
+        self._scenes = value
+
+    @property
+    def pmem(self):
+        if self._pmem_later:
+            self._pmem_later = False
+            self._pmem = self._build_pmem()
+        return self._pmem
+
+    @pmem.setter
+    def pmem(self, value):
+        self._pmem_later = False
+        self._pmem = value
+
+    def pmem_file(self):
+        """The file the open cart's pmem is kept in, or None where it is kept
+        in RAM alone: no folder, no store, or a console that does not write
+        it (`ws.can_manage`)."""
+        ws = self.ws
+        path = self.cart.get("path") if self.cart else None
+        if path and ws.carts_store is not None and ws.can_manage:
+            return ws.carts_store.pmem_path(self.cart)
+        return None
 
     # -- builders -------------------------------------------------------------
 
@@ -196,9 +295,9 @@ class ProjectStore:
                 print("Moybyte pmem load failed:", exc)
                 cells = None
 
-        if path and ws.carts_store is not None and ws.can_manage:
-            saver = _PmemSaver(ws, self.cart)
-            return Pmem(cells, saver=saver, path=ws.carts_store.pmem_path(self.cart))
+        to = self.pmem_file()
+        if to is not None:
+            return Pmem(cells, saver=_PmemSaver(ws, self.cart), path=to)
         return Pmem(cells)
 
     def _build_tilemap(self, cart=None):
@@ -228,7 +327,7 @@ class ProjectStore:
         blob = cart.get("flags") if cart else None
         if blob:
             try:
-                return _parse_flags(blob)
+                return _tile_flags(blob)
             except Exception:  # noqa: BLE001
                 pass
         return bytearray(TILE_FLAGS)
@@ -244,7 +343,7 @@ class ProjectStore:
         names = cart.get("scene_names") if cart else None
         return Scenes(blobs, names)
 
-    def play_world(self, fresh=False):
+    def play_world(self, fresh=False, own=False):
         """The run's own map, scenes and tile flags (EDITOR_LAYOUT.md E-02): a
         running cart reads and writes these, never the Editor's, so a map or
         scene edit waits for the next Play while sprite and sound edits (the
@@ -254,7 +353,23 @@ class ProjectStore:
         Editor's only where they changed since the last copy, in place, so
         a resumed run keeps its own `mset`s over a map nobody edited. True
         where the map's size changed, which a running cart cannot take in
-        place (its map is bound by pointer): the caller restarts it."""
+        place (its map is bound by pointer): the caller restarts it.
+
+        `own` (a run in C, with a folder) takes none where nothing has read
+        the Editor's (`defer_world`): the run reads its own from the folder
+        (`own_world`), and a Play after the Editor changed its map or scenes
+        answers True, a restart, which then takes the Editor's."""
+        if fresh:
+            self._run_own = bool(own and self._world_later)
+            if self._run_own:
+                self.play_map = self.play_scenes = self.play_flags = None
+                self._play_from = self._flags_seen = None
+                return False
+        elif self._run_own:
+            if self._world_later:
+                return False
+            tm, sc = self._tilemap, self._scenes
+            return self._play_from != (tm, tm.gen, sc, sc.gen)
         if fresh or self.play_flags is None:
             fl = self.flags
             self.play_flags = None if fl is None else bytearray(fl)
@@ -287,7 +402,9 @@ class ProjectStore:
         so a toggle reaches the running cart at its next frame and what the
         cart's own `fset` wrote to the other bits stays. A frame with no
         edit compares 512 bytes and allocates nothing. True where any."""
-        fl, seen = self.flags, self._flags_seen
+        if self._world_later:
+            return False
+        fl, seen = self._flags, self._flags_seen
         if fl is None or seen is None or fl == seen:
             return False
         if len(fl) != len(seen):

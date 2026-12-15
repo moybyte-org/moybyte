@@ -90,6 +90,7 @@ _SIGS = (
     ("mg_sheet_hex", [_P, _Z, _I, _I, _P, _Z, _I], _I),
     ("mg_map_head", [_P, _Z, _P, _P], _Z),
     ("mg_map_hex", [_P, _Z, _I, _I, _P, _Z], _I),
+    ("mg_flags_hex", [_P, _Z, _P, _Z], _I),
     ("mg_fill_rect", [_P, _Z, _I, _I, _I, _I, _I, _I], None),
     ("mg_backdrop", [_P, _Z, _I, _I, _I, _I, _I, _P, _Z, ctypes.c_uint16, _I,
                      _I, _I, _I, _I], _I),
@@ -391,6 +392,15 @@ def map_hex(text, w, h):
     _lib().mg_map_hex(None if arr is None else ctypes.cast(arr, _P), len(cells), w, h,
                       ctypes.cast(ctypes.byref(sb, at), _P), sn - at)
     return w, h, cells
+
+
+def flags_hex(text):
+    sb, sn = _bytes(text)
+    out = bytearray(512)
+    arr = (ctypes.c_char * 512).from_buffer(out)
+    if _lib().mg_flags_hex(ctypes.cast(arr, _P), 512, ctypes.cast(sb, _P), sn) < 0:
+        raise ValueError("flags_hex: not a tile flags text")
+    return out
 
 
 def tint(dst, src, sw, sx, sy, w, h, col, alpha, dw=0, dx=0, dy=0):
