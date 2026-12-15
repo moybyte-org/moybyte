@@ -70,13 +70,13 @@ def sram_census(stage):
 def _diag_note(tag, msg):
     """Module-level convenience for call sites that don't hold a `diag` handle
     (the audio/wifi/keyboard backends): lazily import moybyte_diag and persist +
-    print the line (logp). Falls back to a plain print if diag is unavailable.
+    print the line (log). Falls back to a plain print if diag is unavailable.
     Fully guarded -- a diag failure here must never affect the caller."""
     _log_line(tag, msg)
     try:
         import moybyte_diag
 
-        moybyte_diag.logp(tag, msg)
+        moybyte_diag.log(tag, msg)
         return
     except Exception:
         pass
@@ -88,13 +88,13 @@ def _diag_note(tag, msg):
 
 def _diag_log(tag, msg, diag):
     """Persist a line to the diag ring AND print it live (boot serial is still
-    useful). logp() does both; falls back to a plain print if diag is absent.
+    useful). log() does both; falls back to a plain print if diag is absent.
     `diag` is the already-imported module (or None) -- this is the hot-path
     variant used inside run_desktop, avoiding a per-call import."""
     _log_line(tag, msg)
     if diag is not None:
         try:
-            diag.logp(tag, msg)
+            diag.log(tag, msg)
             return
         except Exception:
             pass

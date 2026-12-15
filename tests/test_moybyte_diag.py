@@ -128,18 +128,13 @@ def test_the_old_perf_formatter_is_gone(diag):
 
 def test_log_persists_and_echoes_live(diag, capsys):
     # log() both persists to the ring AND echoes the formatted line to stdout live
-    # (the empirical loop-serial test). logp is an alias of log.
+    # (the empirical loop-serial test).
     diag.log("audio", "I2S ready")
     out = capsys.readouterr().out
     assert "Moybyte" in out and "audio I2S ready" in out         # echoed live
     assert any("audio I2S ready" in l for l in diag.lines())     # and persisted
 
 
-def test_logp_is_alias_of_log(diag, capsys):
-    diag.logp("audio", "ready")
-    out = capsys.readouterr().out
-    assert "audio ready" in out
-    assert any("audio ready" in l for l in diag.lines())
 
 
 def test_echo_live_can_be_disabled(diag, capsys):
