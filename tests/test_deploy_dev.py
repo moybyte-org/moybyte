@@ -39,7 +39,7 @@ def _git(cwd, *args):
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
-    """A main checkout pushed to a remote `gitlab` at dev and master, a
+    """A main checkout pushed to a remote `origin` at dev and master, a
     worktree of it at dev's tip, and the stable checkout: a worktree on
     master holding the site's tools. {main, tree, tip, master, remote}."""
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -53,8 +53,8 @@ def repo(tmp_path, monkeypatch):
     _git(main, "add", "a.txt")
     _git(main, "commit", "-q", "-m", "a")
     _git(main, "branch", "master")
-    _git(main, "remote", "add", "gitlab", str(remote))
-    _git(main, "push", "-q", "gitlab", "dev", "master")
+    _git(main, "remote", "add", "origin", str(remote))
+    _git(main, "push", "-q", "origin", "dev", "master")
     tree = tmp_path / "tree"
     _git(main, "worktree", "add", "-q", "--detach", str(tree), "dev")
     master = tmp_path / "master"
@@ -64,7 +64,7 @@ def repo(tmp_path, monkeypatch):
         (master / "tools" / name).write_text("#!/bin/sh\n")
     _git(master, "add", "tools")
     _git(master, "commit", "-q", "-m", "site tools")
-    _git(master, "push", "-q", "gitlab", "master")
+    _git(master, "push", "-q", "origin", "master")
     return {"main": main, "tree": tree, "tip": _git(main, "rev-parse", "dev"),
             "master": master, "remote": remote}
 
@@ -154,7 +154,7 @@ def test_a_refused_deploy_runs_nothing(repo, tmp_path, monkeypatch, capsys, spoi
         (repo["main"] / "c.txt").write_text("c\n")
         _git(repo["main"], "add", "c.txt")
         _git(repo["main"], "commit", "-q", "-m", "c")
-        _git(repo["main"], "push", "-q", "gitlab", "dev")
+        _git(repo["main"], "push", "-q", "origin", "dev")
     elif spoil == "main":
         kw["tree"] = repo["main"]
     elif spoil == "master dirty":
@@ -178,23 +178,23 @@ def test_a_refused_deploy_runs_nothing(repo, tmp_path, monkeypatch, capsys, spoi
 def _master_moves(repo):
     """A commit on the remote's master the stable checkout does not have."""
     other = repo["main"].parent / "other"
-    _git(repo["main"], "worktree", "add", "-q", "--detach", str(other), "gitlab/master")
+    _git(repo["main"], "worktree", "add", "-q", "--detach", str(other), "origin/master")
     (other / "d.txt").write_text("d\n")
     _git(other, "add", "d.txt")
     _git(other, "commit", "-q", "-m", "master moved")
-    _git(other, "push", "-q", "gitlab", "HEAD:master")
+    _git(other, "push", "-q", "origin", "HEAD:master")
     return _git(other, "rev-parse", "HEAD")
 
 
 def test_the_stable_checkout_moves_only_by_fast_forward(repo):
     master = str(repo["master"])
     here = _git(master, "rev-parse", "HEAD")
-    assert deploy_dev.check_master(master, here, "gitlab") is False
+    assert deploy_dev.check_master(master, here, "origin") is False
     tip = _master_moves(repo)
-    assert deploy_dev.check_master(master, tip, "gitlab") is True
+    assert deploy_dev.check_master(master, tip, "origin") is True
     _git(master, "checkout", "-q", "--detach")
     with pytest.raises(deploy_dev.Refused, match="not on master"):
-        deploy_dev.check_master(master, tip, "gitlab")
+        deploy_dev.check_master(master, tip, "origin")
 
 
 def test_without_from_it_makes_its_own_worktree_at_the_tip(repo, monkeypatch):
@@ -202,11 +202,11 @@ def test_without_from_it_makes_its_own_worktree_at_the_tip(repo, monkeypatch):
     monkeypatch.setattr(deploy_dev, "ROOT", str(repo["main"]))
     monkeypatch.setattr(deploy_dev, "run", lambda cmd, cwd, env=None: ran.append(cmd))
     want = repo["main"] / ".claude" / "worktrees" / ("deploy-" + repo["tip"][:9])
-    assert deploy_dev.own_tree(repo["tip"], "gitlab") == str(want)
+    assert deploy_dev.own_tree(repo["tip"], "origin") == str(want)
     assert ran[0][-4:] == ["new", "deploy-" + repo["tip"][:9], "--from", repo["tip"]]
     assert ran[0][1].endswith("tools/worktree.py")
     want.mkdir(parents=True)
-    assert deploy_dev.own_tree(repo["tip"], "gitlab") == str(want)
+    assert deploy_dev.own_tree(repo["tip"], "origin") == str(want)
     assert len(ran) == 1, "an earlier run's tree is taken, not made again"
 
 
@@ -312,7 +312,7 @@ def test_the_publish_stages_nothing_when_one_image_is_refused(tmp_path, monkeypa
 
 
 def test_the_tip_is_the_remotes(repo):
-    assert deploy_dev.remote_tip(str(repo["tree"]), "gitlab") == repo["tip"]
+    assert deploy_dev.remote_tip(str(repo["tree"]), "origin") == repo["tip"]
     assert deploy_dev.remote_tip(str(repo["tree"]), str(repo["remote"])) == repo["tip"]
     with pytest.raises(deploy_dev.Refused, match="cannot read"):
         deploy_dev.remote_tip(str(repo["tree"]), str(repo["main"] / "nowhere"))

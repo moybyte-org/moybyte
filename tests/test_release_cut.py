@@ -6,7 +6,7 @@ device module by regex, and a bad edit ships a firmware whose version is a
 syntax error or -- worse, because nothing would notice -- unchanged.
 
 The git sequence around it runs against throwaway repositories (`rel`
-below): a `gitlab` and an `origin` remote, the main checkout on dev, and the
+below): an `origin` and a `gitlab` remote, the main checkout on dev, and the
 worktree a release is cut from.
 """
 
@@ -205,7 +205,7 @@ def write(tree, path, text, msg):
 
 @pytest.fixture
 def rel(tmp_path, monkeypatch):
-    """gitlab and origin hold master at release v0.9 (FIRMWARE_VERSION 6)
+    """origin and gitlab hold master at release v0.9 (FIRMWARE_VERSION 6)
     and dev one commit past the merge base; the main checkout has dev
     checked out, the repository's hooks installed, and a worktree `rel` the
     release is cut from. The gate stamps HEAD as preflight would; the
@@ -216,7 +216,7 @@ def rel(tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.delenv(preflight_stamp.OVERRIDE, raising=False)
     remotes = {}
-    for name in ("gitlab", "origin"):
+    for name in ("origin", "gitlab"):
         remotes[name] = tmp_path / (name + ".git")
         git(tmp_path, "init", "-q", "--bare", str(remotes[name]))
     main = tmp_path / "main"
@@ -250,15 +250,15 @@ def _on(tree, path):
     return open(os.path.join(str(tree), path)).read()
 
 
-def test_a_release_merges_gitlabs_dev_into_its_master_and_pushes_both(rel, capsys):
+def test_a_release_merges_origins_dev_into_its_master_and_pushes_both(rel, capsys):
     dev = git(rel["main"], "rev-parse", "dev")
-    master = git(rel["gitlab"], "rev-parse", "master")
+    master = git(rel["origin"], "rev-parse", "master")
     assert release.cut("0.10", "the notes", push=True, skip_tests=False) == 0
     head = git(rel["wt"], "rev-parse", "HEAD")
     assert git(rel["wt"], "rev-parse", "HEAD^^1", "HEAD^^2").split() == [master, dev]
     assert "FIRMWARE_VERSION = 7            # v7: the notes" in _on(rel["wt"], "device/moy_ota.py")
     assert 'FIRMWARE_NAME = "0.10"' in _on(rel["wt"], "device/moy_ota.py")
-    for remote in ("gitlab", "origin"):
+    for remote in ("origin", "gitlab"):
         assert git(rel[remote], "rev-parse", "master") == head
         assert git(rel[remote], "rev-parse", "v0.10^{commit}") == head
     assert rel["published"] == [True]
@@ -270,37 +270,37 @@ def test_a_release_merges_gitlabs_dev_into_its_master_and_pushes_both(rel, capsy
     assert git(rel["main"], "status", "--porcelain") == ""
 
 
-def test_an_unreachable_origin_warns_and_the_release_stands(rel, capsys):
-    git(rel["main"], "remote", "set-url", "origin", str(rel["wt"].parent / "gone.git"))
+def test_an_unreachable_gitlab_warns_and_the_release_stands(rel, capsys):
+    git(rel["main"], "remote", "set-url", "gitlab", str(rel["wt"].parent / "gone.git"))
     assert release.cut("0.10", None, push=True, skip_tests=False) == 0
     out = capsys.readouterr().out
-    assert "origin is unreachable" in out and "WARNING: origin did not take the push" in out
-    assert git(rel["gitlab"], "rev-parse", "master") == git(rel["wt"], "rev-parse", "HEAD")
+    assert "gitlab is unreachable" in out and "WARNING: gitlab did not take the push" in out
+    assert git(rel["origin"], "rev-parse", "master") == git(rel["wt"], "rev-parse", "HEAD")
 
 
 def test_without_push_nothing_leaves_and_the_commands_are_named(rel, capsys):
-    before = git(rel["gitlab"], "rev-parse", "master")
+    before = git(rel["origin"], "rev-parse", "master")
     assert release.cut("0.10", None, push=False, skip_tests=False) == 0
-    assert git(rel["gitlab"], "rev-parse", "master") == before
-    assert "git push gitlab HEAD:refs/heads/master refs/tags/v0.10" in capsys.readouterr().out
+    assert git(rel["origin"], "rev-parse", "master") == before
+    assert "git push origin HEAD:refs/heads/master refs/tags/v0.10" in capsys.readouterr().out
 
 
 def _on_master(rel, path, text, msg):
-    """A commit on gitlab's master that dev does not have."""
+    """A commit on origin's master that dev does not have."""
     tmp = rel["wt"].parent / "m"
-    git(rel["main"], "worktree", "add", "-q", "--detach", str(tmp), "gitlab/master")
+    git(rel["main"], "worktree", "add", "-q", "--detach", str(tmp), "origin/master")
     write(tmp, path, text, msg)
     env = dict(os.environ, **{preflight_stamp.OVERRIDE: "fixture"})
-    subprocess.run(["git", "push", "-q", "gitlab", "HEAD:master"], cwd=tmp, env=env,
-                   check=True, capture_output=True)
     subprocess.run(["git", "push", "-q", "origin", "HEAD:master"], cwd=tmp, env=env,
+                   check=True, capture_output=True)
+    subprocess.run(["git", "push", "-q", "gitlab", "HEAD:master"], cwd=tmp, env=env,
                    check=True, capture_output=True)
 
 
 def _on_dev(rel, path, text, msg):
     write(rel["main"], path, text, msg)
     env = dict(os.environ, **{preflight_stamp.OVERRIDE: "fixture"})
-    subprocess.run(["git", "push", "-q", "gitlab", "dev"], cwd=rel["main"], env=env,
+    subprocess.run(["git", "push", "-q", "origin", "dev"], cwd=rel["main"], env=env,
                    check=True, capture_output=True)
     git(rel["wt"], "checkout", "-q", "--detach", "dev")
 
@@ -317,7 +317,7 @@ def test_a_master_commit_dev_lacks_stops_the_release_named(rel):
     _on_master(rel, "pages.txt", "only on master\n", "a Pages change on master")
     with pytest.raises(release.Stop, match=r"(?s)master carries work.*pages\.txt"):
         release.cut("0.10", None, push=False, skip_tests=False)
-    assert git(rel["gitlab"], "tag", "--list") == ""
+    assert git(rel["origin"], "tag", "--list") == ""
 
 
 def test_devs_side_of_the_version_line_never_lowers_the_version(rel):
@@ -333,7 +333,7 @@ def test_devs_side_of_the_version_line_never_lowers_the_version(rel):
     ("main", "main checkout"),
     ("dirty", "working tree has changes"),
     ("local master ahead", "master has 1 commit"),
-    ("origin ahead", "origin/master has 1 commit"),
+    ("gitlab ahead", "gitlab/master has 1 commit"),
     ("nothing", "nothing to release"),
     ("tagged", "tag v0.10 already exists"),
 ])
@@ -345,17 +345,17 @@ def test_a_refused_release_moves_nothing(rel, monkeypatch, spoil, why):
         (rel["wt"] / "a.txt").write_text("changed\n")
     elif spoil == "local master ahead":
         git(rel["main"], "branch", "-f", "master", "dev")
-    elif spoil == "origin ahead":
-        subprocess.run(["git", "push", "-q", "-f", "origin", "dev:master"],
+    elif spoil == "gitlab ahead":
+        subprocess.run(["git", "push", "-q", "-f", "gitlab", "dev:master"],
                        cwd=rel["main"], env=env, check=True, capture_output=True)
     elif spoil == "nothing":
-        for remote in ("gitlab", "origin"):
+        for remote in ("origin", "gitlab"):
             subprocess.run(["git", "push", "-q", "-f", remote, "dev:master"],
                            cwd=rel["main"], env=env, check=True, capture_output=True)
         git(rel["main"], "branch", "-f", "master", "dev")
     else:
         git(rel["main"], "tag", "v0.10", "dev")
-        subprocess.run(["git", "push", "-q", "gitlab", "v0.10"], cwd=rel["main"],
+        subprocess.run(["git", "push", "-q", "origin", "v0.10"], cwd=rel["main"],
                        check=True, capture_output=True)
         git(rel["main"], "tag", "-d", "v0.10")
     head = git(rel["wt"], "rev-parse", "HEAD")
@@ -366,10 +366,10 @@ def test_a_refused_release_moves_nothing(rel, monkeypatch, spoil, why):
 
 
 def test_an_ungated_release_is_cut_but_the_push_guard_refuses_it(rel, capfd):
-    with pytest.raises(release.Stop, match="gitlab refused the push"):
+    with pytest.raises(release.Stop, match="origin refused the push"):
         release.cut("0.10", None, push=True, skip_tests=True)
     assert "no green preflight stamp" in capfd.readouterr().err
-    assert git(rel["gitlab"], "tag", "--list") == ""
+    assert git(rel["origin"], "tag", "--list") == ""
 
 
 # -- the venv -----------------------------------------------------------------

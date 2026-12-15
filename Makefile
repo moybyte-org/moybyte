@@ -579,14 +579,14 @@ lua-keygen:
 	$(PYTHON) -m pip install -q -e '.[release]'
 	$(PYTHON) tools/lua_sign.py keygen $(if $(OUT),--out $(OUT))
 
-# Cut a release: merge gitlab's dev into gitlab's master, bump moy_ota.FIRMWARE_VERSION, tag,
+# Cut a release: merge origin's dev into origin's master, bump moy_ota.FIRMWARE_VERSION, tag,
 # build every board's image and publish them to `firmware-latest` (tools/release.py explains the
 # whole sequence). Run it in a tools/worktree.py worktree. Work lands on `dev`, published as the
 # beta with each /dev/ deploy; `master` is what users get, so the merge is the release and the
 # bump rides it. Pushing waits for PUSH=1.
 #   make release NAME=0.7
 #   make release NAME=0.7 NOTES="what changed for a device owner"
-#   make release NAME=0.7 PUSH=1        # ...and push master + the tag (gitlab, then origin)
+#   make release NAME=0.7 PUSH=1        # ...and push master + the tag (origin, then gitlab)
 #   make release NAME=0.7 NO_PUBLISH=1  # cut and tag only
 release:
 	$(PYTHON) tools/release.py $(if $(NAME),--name "$(NAME)") $(if $(NOTES),--notes "$(NOTES)") $(if $(PUSH),--push) $(if $(NO_PUBLISH),--no-publish)

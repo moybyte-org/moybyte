@@ -43,9 +43,8 @@ PIN_HEADER = os.path.join(MODULE, "wamr_pin.h")
 DEFAULT_CLONE = os.path.join(ROOT, "experiments", "wasm_aot", "wamr")
 FORK_REPO = "moybyte-org/wasm-micro-runtime"
 FORK_BRANCH = "moybyte-2.4.5"
-# Where a clone comes from: the fork's mirror on GitLab while GitHub has the
-# organisation flagged (2026-11-28). FORK_REPO stays the fork's name in the stamp.
-FORK_URL = "https://gitlab.com/moybyte-group/wasm-micro-runtime.git"
+# Where a clone comes from: the fork on GitHub.
+FORK_URL = "https://github.com/%s.git" % FORK_REPO
 
 # What crosses, by path in the fork. Explicit, like vendor_libmoy's table: a
 # glob would start vendoring whatever the fork adds next, and what the boards
