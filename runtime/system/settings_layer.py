@@ -186,9 +186,13 @@ class SettingsLayer(Layer):
         # The radio's slow halves, polled, never waited on (a scan or a join
         # through the P4's C6 takes seconds): the scan running, the join
         # running as (ssid, password, locked), and the wake that polls them
-        # while either runs.
+        # while either runs. A join that read as failed is still the
+        # station's to finish (the kernel's driver retries it while the
+        # radio is held), so its network stays watched as `wifi_late` and
+        # its link coming up reads as joined.
         self.wifi_scanning = False
         self.wifi_joining = None
+        self.wifi_late = None
         self._wifi_wake = None
         # Bluetooth panel, capability-gated through _bt_service(): a board
         # with no BLE service never shows the row.
@@ -612,6 +616,7 @@ class SettingsLayer(Layer):
                 pop.open and pop.widget == "wifi"):
             self.wifi_scanning = False
             self.wifi_joining = None
+            self.wifi_late = None
             self._wifi_unwatch()
             self._wifi.release()
 
@@ -662,8 +667,9 @@ class SettingsLayer(Layer):
         ws.mark_dirty()
 
     def _wifi_watch(self):
-        """Poll the running scan or join every WIFI_POLL_MS, as the shell's
-        wake, until neither runs."""
+        """Poll the running scan or join, and a failed join's network
+        (`wifi_late`), every WIFI_POLL_MS, as the shell's wake, until none
+        is left."""
         if self._wifi_wake is not None:
             return
         import moybyte as _mb
@@ -700,8 +706,33 @@ class SettingsLayer(Layer):
                 ok = False
             if ok is not None:
                 self._wifi_settle(ok)
-        if not self.wifi_scanning and self.wifi_joining is None:
+        elif self.wifi_late is not None:
+            self._wifi_late_poll()
+        if not self.wifi_scanning and self.wifi_joining is None and self.wifi_late is None:
             self._wifi_unwatch()
+
+    def _wifi_late_poll(self):
+        """The failed join's network once more: its link up settles it as
+        joined, as if the join had said so."""
+        w = self._wifi.station()
+        try:
+            up, on, _ip = w.status() if w is not None else (False, None, None)
+        except Exception:  # noqa: BLE001 -- a station that cannot say has not joined
+            return
+        ssid = self.wifi_late
+        if not up or (on and on != ssid):
+            return
+        self.wifi_late = None
+        if self.wifi_pick == ssid:
+            self.wifi_pick = None         # its password asked again: answered
+        self.wifi_msg = ("Connected to " + str(ssid))[:34]
+        try:
+            self.wifi_known = list(w.known())
+        except Exception:  # noqa: BLE001
+            pass
+        if self.showing("setup"):
+            self._setup_back = True
+        self.ws.mark_dirty()
 
     def wifi_busy(self):
         """A scan or a join runs: the panel shows it and polls it."""
@@ -765,6 +796,7 @@ class SettingsLayer(Layer):
 
     def _wifi_join(self, ssid, pw, locked):
         ws = self.ws
+        self.wifi_late = None
         w = self._wifi.station()
         try:
             join = getattr(w, "join", None) if w is not None else None
@@ -806,6 +838,9 @@ class SettingsLayer(Layer):
             ws.confirm.tell(card[0], card[1])
         elif not ok and locked and not pw:
             self._wifi_ask(ssid)
+        if not ok and w is not None:
+            self.wifi_late = ssid
+            self._wifi_watch()
         if ok and self.showing("setup"):
             self._setup_back = True       # the setup's Wi-Fi step, from the next frame
         ws.mark_dirty()

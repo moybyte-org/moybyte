@@ -1095,6 +1095,71 @@ def test_a_saved_locked_network_that_fails_asks_for_its_password_again(tmp_path)
     assert sl.wifi_pick == "Cafe"
 
 
+class _LateWifi(_SlowWifi):
+    """The Guition P4's join through its C6: the verdict reads failed (a
+    retry's reason, or JOIN_MS passed) while the kernel's driver retries,
+    and the link comes up after."""
+
+    def __init__(self):
+        super().__init__()
+        self.polls = 10
+        self.up = False
+
+    def status(self):
+        return (self.up, "Cafe" if self.up else None, "10.0.0.9" if self.up else None)
+
+    def known(self):
+        return ["Cafe"]
+
+
+def test_a_join_that_read_as_failed_returns_to_the_setup_when_its_link_comes(tmp_path):
+    """The setup's Wi-Fi step on a saved network: the join reads failed and
+    the page asks for the password again, then the station's retry brings
+    the link up. The page says connected, the question goes and the setup
+    is back, its Next on, as for a join that said so (the Guition P4's
+    journey stopped there, the link up, about one full pass in four)."""
+    from ws_helpers import build_ws
+
+    ws = build_ws(tmp_path)
+    ws.wifi = w = _LateWifi()
+    ws.open_settings()
+    sl = ws.settings_layer
+    sl.open_setup(True)
+    sl.open_page("wifi")
+    assert sl.showing("setup") and sl.page == "wifi"
+    sl.wifi_known = ["Cafe"]
+    sl.wifi_sel = 0
+    sl._wifi_activate()
+    w.verdict = False
+    sl._wifi_tick()
+    assert sl.wifi_pick == "Cafe" and sl.wifi_late == "Cafe"
+    assert sl._wifi_wake is not None
+    sl._wifi_tick()
+    assert sl.wifi_pick == "Cafe" and sl.page == "wifi"
+    w.up = True
+    sl._wifi_tick()
+    assert sl.wifi_pick is None and sl.wifi_msg == "Connected to Cafe"
+    assert sl.wifi_late is None and sl._wifi_wake is None
+    sl.draw(0.016)
+    assert sl.page == "setup"
+
+
+def test_a_failed_join_is_watched_only_while_the_page_holds_the_radio(tmp_path):
+    from ws_helpers import build_ws
+
+    ws = build_ws(tmp_path)
+    ws.wifi = w = _LateWifi()
+    ws.open_settings()
+    sl = ws.settings_layer
+    sl.open_page("wifi")
+    sl._wifi_connect("Cafe", "wrong", True)
+    w.verdict = False
+    sl._wifi_tick()
+    assert sl.wifi_msg == "That password didn't work." and sl.wifi_late == "Cafe"
+    sl.close_page()
+    assert sl.wifi_late is None and sl._wifi_wake is None
+
+
 def test_the_board_transport_polls_the_link_it_dialled(monkeypatch):
     wire_links = _wire_links()
     import moy_ota
