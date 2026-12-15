@@ -308,13 +308,21 @@ def _sheet_drop(project):
         project.on_sheet = None
 
 
-def _pmem_to(project):
+def _pmem_to(project, run):
     """The run saves its own pmem while it plays, from the frame it ends with
     and at its end (native/moycore/moycore_run.h): its cart's pmem.bin where
     the console keeps it (`ProjectStore.pmem_file`), else nowhere. The run
-    read its cells from its folder at its begin."""
+    read its cells from its folder at its begin, and the project's `pmem`
+    reads the run's until its close (`ProjectStore.run_pmem`)."""
     to = getattr(project, "pmem_file", None)
     _moycore.pmem_to(to() if to is not None else None)
+    _pmem_hold(project, run, True)
+
+
+def _pmem_hold(project, run, holds):
+    hold = getattr(project, "run_pmem", None)
+    if hold is not None:
+        hold(run, holds)
 
 # The arrays a closed run handed run_begin (its snapshot and audio queue),
 # kept for the next run: a launch while they lie here makes none.
@@ -350,6 +358,7 @@ class MoycoreRun:
 
     _h = 0             # the run's row (run_begin's handle), 0 once closed
     _floor = None      # the SRAM floor its close puts back (_radio_room)
+    _pmem_of = None    # the project whose pmem it holds (_pmem_to)
     pmem_saves = True  # it saves its own pmem (_pmem_to, flush_pmem)
 
     def __init__(self, ws, ns, src):
@@ -442,7 +451,8 @@ class MoycoreRun:
         except BaseException:
             _give_arrays(self)
             raise
-        _pmem_to(project)
+        _pmem_to(project, self)
+        self._pmem_of = project
         _sheet_file(project, self._h, sheet_pix)
         self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
         _lua_files(ws, project)
@@ -826,6 +836,8 @@ class MoycoreRun:
                 _moycore.close()
                 _give_arrays(self)
             self._h = 0
+            _pmem_hold(self._pmem_of, self, False)
+            self._pmem_of = None
             _p8_give(self)
             _sheet_drop(getattr(self, "_sheet_hook", None))
             self._sheet_hook = None
@@ -1321,7 +1333,8 @@ class WasmRun(MoycoreRun):
         except BaseException:
             _give_arrays(self)
             raise
-        _pmem_to(project)
+        _pmem_to(project, self)
+        self._pmem_of = project
         _sheet_file(project, self._h, sheet_pix)
         self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
         self.snap[_moycore.SNAP_PLAYERS] = 1

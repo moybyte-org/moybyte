@@ -47,8 +47,7 @@ def _play(ws):
         ws.input.begin_frame()
         ws.frame(1 / 30)
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
-    lua = ws.run.player.lua
-    cells = lua.pmem_cells() if lua is not None else ws.run.project.pmem.cells
+    cells = ws.run.project.pmem.cells       # a Lua run's own, while it plays
     ws.spine.exit_to_caller()
     return list(cells[:2])
 
