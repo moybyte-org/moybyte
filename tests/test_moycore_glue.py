@@ -548,6 +548,7 @@ class FakePlayer:
 
     def __init__(self):
         self.face = FakeFace()
+        self.granted = ()               # its launch check's permissions
 
 
 class FakeRun:
@@ -2142,14 +2143,16 @@ def test_the_cart_s_audio_ring_reaches_the_binding(tmp_path):
 
 def test_the_load_asks_the_engine_what_the_cart_s_consent_says_now(tmp_path):
     """The cart's consent rides every load as it stands at that load
-    (app_perms.run_admits_unsigned): the engine lets a module with no
-    signature through only for a cart granted "full_access"."""
+    (app_perms.admits_unsigned over the Player's launch check): the engine
+    lets a module with no signature through only for a cart granted
+    "full_access"."""
     cart, _main = _compiled(tmp_path)
     for native in (True, False, True):
         world = _wasm_world()
         try:
             perms = ["full_access"] if native else []
             ws = FakeWs(project=_CartProject(dict(cart, permissions=perms)))
+            ws.run.player.granted = tuple(perms)
             world.mod.WasmRun(ws, make_ns(), None)
             assert world.core.calls[1][0] == "wasm_open"
             assert world.core.calls[1][7] is native

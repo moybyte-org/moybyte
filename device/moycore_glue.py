@@ -96,7 +96,7 @@ except ImportError:                      # host tests: the ctypes binding
     from runtime import glass_binding as _glass
 
 from ticks import _since_ms
-from app_perms import run_admits_unsigned
+from app_perms import admits_unsigned
 
 # What NOT to register on top of libmoy's table -- LIBMOY_VERBS (the names
 # libmoy's own binding installs) and NOT_REGISTRABLE (ours, each excluded for
@@ -1321,11 +1321,12 @@ class WasmRun(MoycoreRun):
         # moycore's C over the kernel's volume, inside the board's bus gate
         # (native/moy_store/moy_files.h). The cart's consent, as it stands at
         # this load, decides whether an AOT module with no signature may load
-        # (app_perms.run_admits_unsigned, the engine's moy_ota_admit_module);
+        # (app_perms.admits_unsigned over the Player's launch check, the
+        # engine's moy_ota_admit_module);
         # the engine checks everything else either way. The engine raises
         # MemoryError when it cannot hold the module file, and a run left
         # open here would refuse every later cart's run_begin.
-        unsigned_ok = run_admits_unsigned(ws, cart)
+        unsigned_ok = admits_unsigned(ws.run.player.granted)
         writable = cart.get("writable") or ()
         joined = "\0".join(writable) if writable else None
         ring = cart.get("audio_ring") or 0
@@ -1612,7 +1613,7 @@ class WasmRuntime:
         why) with -3 for a refusal."""
         path = cart["path"]
         main = cart.get("main", "main.wasm")
-        unsigned_ok = run_admits_unsigned(self.ws, cart)
+        unsigned_ok = admits_unsigned(self.ws.run.player.granted)
         found = _module(None, path, main)
         if found is not None and not found[1]:
             code, err = start(found[0], _moy_play.sha(path + "/" + main), False, unsigned_ok)

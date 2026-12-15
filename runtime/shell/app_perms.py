@@ -427,13 +427,16 @@ def admits_unsigned(granted):
     trust, so it takes the consent that says so: `full_access`, the install
     prompt's "Full access to the console". There is no console-wide switch
     (docs/os_2026-11.md section 1); a signature that is present must verify
-    whatever this says."""
+    whatever this says. A Player's run reads its launch check's
+    (`Player.granted`)."""
     return "full_access" in (granted or ())
 
 
 def run_admits_unsigned(ws, cart):
     """`admits_unsigned` for `cart` on console `ws`, under the record its
-    launch reads (`Consent.for_run`; none: its manifest as written)."""
+    launch reads (`Consent.for_run`; none: its manifest as written): what a
+    native module's runs read, which a shell command and a service start
+    as well as the Player."""
     consent = getattr(ws, "consent", None)
     granted = consent.check(cart)[0] if consent is not None else check(cart, None, ())[0]
     return admits_unsigned(granted)

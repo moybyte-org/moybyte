@@ -91,12 +91,13 @@ class Pace:
         ws = pl.ws
         # What the kernel's stop verdict reads beside the catalogue entry:
         # the run's route is HOME (the home shelf started it), and whether the
-        # cart's consent admits an unsigned module (app_perms.run_admits_unsigned),
+        # cart's consent admits an unsigned module (app_perms.admits_unsigned
+        # over its launch check's `granted`),
         # which the load after a stop applies.
         flags = 0
         if getattr(ws, "home_launch", False) and not pl._tool:
             flags |= getattr(_moy_play, "HOME", 0)
-        if _perms.run_admits_unsigned(ws, cart):
+        if _perms.admits_unsigned(pl.granted):
             flags |= getattr(_moy_play, "UNSIGNED", 0)
         if cart.get("native"):
             flags |= getattr(_moy_play, {"elf": "ELF", "wasm": "WASM"}.get(tier, ""), 0)

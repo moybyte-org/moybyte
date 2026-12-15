@@ -8,7 +8,7 @@ Lua state, a compiled module); what Python owes a launch is the handle on it.
 HOW IT MEASURES. The T-Deck's console boots on the boards' model (the
 unix MicroPython of `make unix-micropython`, its modules frozen, its hardware
 faked: `test_frame_alloc._run`), its settings rows warm as a used console's
-are (the recents list full, a play record for each of `_PLAYS_CAP` carts).
+are (a play record for each of `_PLAYS_CAP` carts).
 Each cart is selected on the home, launched, run a few frames and closed
 home twice to warm it, then launched once more with the collector off:
 `gc.mem_alloc()` across `ws.open` is the launch's gross allocation. A
@@ -62,13 +62,12 @@ def _wrap(owner, name, key, static=False):
 
 
 def _warm_rows(ws):
-    """The settings rows of a console in use: the recents full and a play
-    record for each of the most carts the record keeps."""
+    """The settings rows of a console in use: a play record for each of the
+    most carts the record keeps."""
     cm = ws.carts
     paths = ["/sd/carts/used.game%02d.moy" % i for i in range(cm._PLAYS_CAP)]
     ws.system.set("plays", {p: [3, 20261201 + i % 20] for i, p in enumerate(paths)},
                   persist=False)
-    ws.system.set("desk_mru", paths[:cm._MRU_CAP], persist=False)
 
 
 def _launch(loop, item, frames=10):
@@ -159,15 +158,17 @@ def launched(tmp_path_factory, once):
 
 # What each launch may allocate, in bytes: what it allocates today (#81),
 # rounded up. A Lua cart's scripts stay in its folder and its run's C reads
-# them there (native/moy_play/moy_play.h, THE SCRIPTS): Python hands it the
-# folder, so a Lua launch is its run's begin, its namespace (only the names
-# Lua does not hold in C) and the recents (`note_recent`: the `desk_mru`
-# row's text and the one play record it edits into the `plays` row's); a Lua
-# app's adds the responsive probe, a buffer of a few hundred bytes whatever
-# its script's size; a compiled cart's is its run's begin, whose module,
+# them there (native/moy_play/moy_play.h, THE SCRIPTS), as it reads its map,
+# tile flags, scenes and pmem (native/moycore/moycore_files.h, THE RUN'S
+# WORLD): Python hands it the folder, so a Lua launch is its run's begin,
+# its namespace (only the names Lua does not hold in C), the cart's fields
+# the shelf rehydrates and the one play record `note_recent` edits into
+# the `plays` row's text; a Lua app's
+# adds the responsive probe, a buffer of a few hundred bytes whatever its
+# script's size; a compiled cart's is its run's begin, whose module,
 # main.wasm's head and sha256 its C reads from the folder
 # (native/moy_play/moy_play_cart.c).
-CEILING = {"Brick Siege Lua": 18 << 10, "Mesh Probe": 19 << 10, "Frame Probe": 17 << 10}
+CEILING = {"Brick Siege Lua": 13 << 10, "Mesh Probe": 12 << 10, "Frame Probe": 12 << 10}
 
 
 @pytest.mark.parametrize("title", sorted(CEILING))
