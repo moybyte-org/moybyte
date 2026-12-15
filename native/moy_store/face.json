@@ -109,6 +109,7 @@
       {"py": "bak_stamp(path)", "hand": true},
       {"py": "bak_path(path)", "hand": true},
       {"py": "stamp(data)", "hand": true},
+      {"py": "crc_file(path, crc)", "hand": true},
       {"py": "claim(path, dest, stamp)", "hand": true},
       {"py": "forget_bak(path)", "hand": true},
       {"py": "unmark(path)", "hand": true},

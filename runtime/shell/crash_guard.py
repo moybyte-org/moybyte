@@ -132,6 +132,17 @@ def build_id():
     return "%s|%s" % (sys.version, v)
 
 
+# The firmware build's crc32 (`build_id`), taken once a boot: every proof
+# starts from it.
+_build_crc = []
+
+
+def _seed():
+    if not _build_crc:
+        _build_crc.append(_crc32(build_id().encode()))
+    return _build_crc[0]
+
+
 def proof(data):
     """What is about to run, as `arm` takes it: `data` (bytes naming the
     code) with the firmware build, as its length and a crc32 over both. A
@@ -140,31 +151,20 @@ def proof(data):
     without crc32 or without data."""
     if _crc32 is None or data is None:
         return None
-    crc = _crc32(data, _crc32(build_id().encode())) & 0xFFFFFFFF
+    crc = _crc32(data, _seed()) & 0xFFFFFFFF
     return "%x-%08x" % (len(data), crc)
 
 
 def proof_file(path):
-    """`proof` of the bytes of the file at `path`, read a piece at a time
-    into one buffer (a script a lean load left in its folder,
-    moy_carts.load): the same proof its text makes. None where the file
-    does not read."""
+    """`proof` of the bytes of the file at `path` (a script a lean load left
+    in its folder, moy_carts.load), its crc taken in C a piece at a time
+    (moy_fs.h's moy_fs_crc32_file): the same proof its text makes. None
+    where the file does not read."""
     if _crc32 is None:
         return None
-    crc = _crc32(build_id().encode())
-    n = 0
-    buf = bytearray(2048)
-    try:
-        with open(path, "rb") as f:
-            while True:
-                k = f.readinto(buf)
-                if not k:
-                    break
-                crc = _crc32(buf if k == len(buf) else memoryview(buf)[:k], crc)
-                n += k
-    except OSError:
-        return None
-    return "%x-%08x" % (n, crc & 0xFFFFFFFF)
+    import moy_store
+    got = moy_store.crc_file(path, _seed())
+    return None if got is None else "%x-%08x" % got
 
 
 def cart_proof(cart):

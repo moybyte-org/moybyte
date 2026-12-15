@@ -271,6 +271,7 @@ def test_a_healthy_wallpaper_boots_for_free_once_proven(tmp_path, monkeypatch):
 
     # So is a new firmware build.
     monkeypatch.setattr(sys.modules["crash_guard"], "build_id", lambda: "another build")
+    monkeypatch.setattr(sys.modules["crash_guard"], "_build_crc", [])    # its boot
     del writes[:]
     ws = build_ws(tmp_path)
     assert len(writes) == 1

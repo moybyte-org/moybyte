@@ -61,6 +61,7 @@ _SIGS = (
     ("moy_fs_read_file", [_P, _S, _PB], c.c_int),
     ("moy_fs_read_stamped", [_P, _PB], c.c_int),
     ("moy_fs_bak_stamp", [_P, _PU32, _PU32], c.c_int),
+    ("moy_fs_crc32_file", [_P, _PU32, _PU32], c.c_int),
     ("moy_fs_bak_into", [_P, c.c_char_p, _S], _S),
     ("moy_fs_stamp", [_P, _S, _PU32, _PU32], None),
     ("moy_fs_claim", [_P, _P, _U32, _U32], c.c_int),
@@ -433,6 +434,12 @@ def binding():
         if not _lib().moy_fs_bak_stamp(_path(path), c.byref(chars), c.byref(crc)):
             return None
         return (chars.value, crc.value)
+
+    def crc_file(path, seed):
+        crc, n = c.c_uint32(seed & 0xFFFFFFFF), c.c_uint32()
+        if _lib().moy_fs_crc32_file(_path(path), c.byref(crc), c.byref(n)) != 0:
+            return None
+        return (n.value, crc.value)
 
     def bak_path(path):
         p = os.fspath(path).encode("utf-8", "surrogateescape")     # a name stays a name
