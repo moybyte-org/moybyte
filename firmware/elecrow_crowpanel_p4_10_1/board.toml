@@ -29,6 +29,14 @@ tier, on a bigger glass."""
 # over the tap floor (`chrome.MIN_TAP_MM`, 4.5).
 diagonal_in = 10.1
 
+[canvas]
+# What the glass canvas is given (device/device_canvas.py's DeviceCanvas),
+# the Waveshare's: the same 1024x600 desk on the same PPA. A layer's
+# in-place shift (LAYER_SHIFT_COST, measured in #58) is the 2D-DMA's.
+layer_shift_cost = 500
+# The slide between two screens (SLIDE_MS, runtime/shell/screens.py), ms.
+slide_ms = 180
+
 # ---------------------------------------------------------------------------
 
 [modules]

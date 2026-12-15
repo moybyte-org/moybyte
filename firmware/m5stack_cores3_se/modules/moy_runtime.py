@@ -16,6 +16,7 @@ from desktop_spine import build_desktop
 from bus_store import BusStore
 from carts_data import CARTS_Z as CARTS
 from device_canvas import SystemCanvas
+from board_values import BOARD          # this board's id, its board.toml's
 
 _census("imports")
 
@@ -75,7 +76,7 @@ def run_desktop(fps_cap=60):
         ws.with_sd = store.session
         store.ws = ws
 
-    d = build_desktop("Moybyte CoreS3", "cores3", comp, canvas, comp.set_backlight, inp,
+    d = build_desktop("Moybyte CoreS3", BOARD, comp, canvas, comp.set_backlight, inp,
                       inputs=lambda: pads.build(canvas.w, canvas.h),
                       keyboard=None, ble_keyboard=pads.ble_keyboard, seed_carts=CARTS,
                       power_save_ms=POWER_SAVE_MS,

@@ -36,9 +36,22 @@ wrong on the S3 boards."""
 # draw the handheld's 16px icons at 32, 5.4mm at ~150 PPI, over
 # `chrome.MIN_TAP_MM`, so the floor is 1 and every glyph stays at font
 # scale 1.
-# `modules/moy_runtime.py`'s PANEL_DIAGONAL_IN carries this number to the
-# console; tests/test_board_toml.py pins the two together.
 diagonal_in = 10.1
+# Which way is up: 270 counter-clockwise (the PPA's convention) turns the
+# 1280x800 landscape desk onto the portrait-native glass; 90 turns it the
+# other way, live as `py comp.set_angle(90)`.
+rotation = 270
+
+[canvas]
+# What the glass canvas is given (device/device_canvas.py's DeviceCanvas).
+# A layer's in-place shift (LAYER_SHIFT_COST, measured in #58): the CPU's
+# copy through PSRAM, about what its rows cost to draw. The 2D-DMA
+# (moy_ppa.shift_in) mostly refuses it here: the previous frame's rotate
+# holds the engine when a frame's shift comes.
+layer_shift_cost = 900
+# No slide_ms (SLIDE_MS): a screen switch cuts here, where the slide's
+# frames, rotated onto the portrait glass, came too few to read as one
+# (2026-12-06).
 
 # ---------------------------------------------------------------------------
 

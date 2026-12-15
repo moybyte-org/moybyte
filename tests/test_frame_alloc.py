@@ -1499,6 +1499,7 @@ def _stage(dest, exe, apps=False, desk=False):
     for name in ("moy_runtime.py", "tdeck_input.py"):
         shutil.copyfile(TDECK / "modules" / name, stage / name)
     (stage / "carts_data.py").write_text("CARTS_Z = []\n")
+    (stage / board_config.BOARD_VALUES).write_text(board_config.board_values_module(TDECK))
     # FROZEN, as on a board: compiled ahead by the tree's own mpy-cross. A
     # desktop MicroPython compiling a hundred modules at import nests past its
     # C-stack limit, and no board ever compiles them at all.

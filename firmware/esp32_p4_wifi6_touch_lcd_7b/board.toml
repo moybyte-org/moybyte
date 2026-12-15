@@ -40,6 +40,16 @@ module lists differ by exactly those files, and by nothing else."""
 # why.
 diagonal_in = 7.0
 
+[canvas]
+# What the glass canvas is given (device/device_canvas.py's DeviceCanvas).
+# A layer's in-place shift (LAYER_SHIFT_COST, measured in #58): the 2D-DMA
+# moves it (moy_ppa.shift_in), up in one transfer and down through a scratch,
+# for well under what its rows cost to draw; the CPU takes the few the engine
+# refuses.
+layer_shift_cost = 500
+# The slide between two screens (SLIDE_MS, runtime/shell/screens.py), ms.
+slide_ms = 180
+
 # ---------------------------------------------------------------------------
 
 [modules]
@@ -431,6 +441,8 @@ class = "class"
 api = ["http", "ble"]
 pins = {clk = 18, cmd = 19, d0 = 14, d1 = 15, d2 = 16, d3 = 17, reset = 54}
 
+# The gauge (device/battery.py): J4's BAT on GPIO20 behind R92 200K / R93
+# 100K, and the ETA6098's 4.2 V hold, which says the board is on USB.
 [[hardware.resource]]
 name = "battery"
 check = "battery"

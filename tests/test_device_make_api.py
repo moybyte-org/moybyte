@@ -83,6 +83,8 @@ def _load_moy_runtime():
     sys.path.insert(0, "tools")
     import gen_device_carts
     _swap_in(saved, "carts_data", gen_device_carts.as_module("system_carts"))
+    import board_config
+    _swap_in(saved, "board_values", board_config.board_values_as_module(ROOT))
 
     # The board's own input module, which moy_runtime imports bare.
     ts = importlib.util.spec_from_file_location("tdeck_input",

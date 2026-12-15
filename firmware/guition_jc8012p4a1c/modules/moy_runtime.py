@@ -19,7 +19,7 @@ so what this file owns is exactly what this glass decides --
     firmware uploaded at boot from `boards/MOYBYTE_GUITION_P4/gsl_fw_jc8012.c`)
     instead of a GT911.
   * the backlight is GPIO23 active-high (the `MOY_DSI_BL_*` defines
-    `moy_glass.backlight` drives), and up is ROTATION below.
+    `moy_glass.backlight` drives), and up is board.toml's [panel] rotation.
 
 Everything else -- the 320x240 GAME canvas, the windowed WM, the BLE keyboard
 over the C6, OTA on the internal VFS, the dev channel, the frame loop -- is the
@@ -34,19 +34,16 @@ when not. The slot is wired like the Waveshare's (SDMMC slot 0 on LDO4);
 # The seed roster, generated from system_carts/ at build time and PACKED: one
 # raw-deflate blob per cart, inflated ONE AT A TIME by `moy_carts.seed_any`.
 from carts_data import CARTS_Z as CARTS
+# This board's board.toml constants: its id, its glass (the #203 chrome
+# tap-target floor's diagonal, and which way is up on it) and its canvas's
+# measured costs (no slide: a screen switch cuts here).
+from board_values import BOARD, PANEL_DIAGONAL_IN, ROTATION, LAYER_SHIFT_COST, SLIDE_MS
 
 GAME_W, GAME_H = 320, 240
 FONT_SCALE = 1                     # 1x, the Waveshare's call carried over: this
                                    # 10.1" 800x1280 is ~150 PPI against the 7"
                                    # 1024x600's ~170 -- the same legibility
                                    # class; Settings FONT SIZE persists overrides
-PANEL_DIAGONAL_IN = 10.1       # the glass, in inches -- board.toml [panel] is the
-                               # authority and tests/test_board_toml.py pins the
-                               # two together. It buys the #203 chrome tap-target
-                               # floor: at ~150 PPI a 16px bar icon is 2.7mm, so
-                               # interactive geometry lays out at scale 2 while
-                               # every glyph stays at FONT_SCALE (owner, from the
-                               # desk, 2026-09-06: "too tiny", not "too small to read").
 # Internal-flash store root, the one a card-less boot uses. NOT "/moybyte/..." --
 # a root-level dir named like an importable module SHADOWS the frozen module of
 # that name (the Waveshare's hardware-learned rule, 2026-07-08; same MicroPython,
@@ -57,11 +54,6 @@ CARTS_ROOT = "/moy/carts"
 # /moy/carts (the store scans that directory). A WiFi firmware update streams
 # into the inactive slot and stages nothing here.
 OTA_UPDATE_DIR = "/moy/update"
-
-
-# Which way is up: 270 counter-clockwise (the PPA's convention); 90 turns the
-# desk the other way, live as `py comp.set_angle(90)`.
-ROTATION = 270
 
 
 def P4Compositor():
@@ -119,14 +111,6 @@ def run_ppa_smoke(scale=2, iters=60):
 # because the on-glass harness (#156) has to reach a board that has been idle
 # for hours.
 POWER_SAVE_MS = 300000          # 5 minutes
-# A layer's in-place shift (DeviceCanvas.LAYER_SHIFT_COST, measured in #58):
-# the CPU's copy through PSRAM, about what its rows cost to draw. The 2D-DMA
-# (moy_ppa.shift_in) mostly refuses it here: the previous frame's rotate
-# holds the engine when a frame's shift comes.
-LAYER_SHIFT_COST = 900
-# No SLIDE_MS (DeviceCanvas.SLIDE_MS): a screen switch cuts here, where the
-# slide's frames, rotated onto the portrait glass, came too few to read as
-# one (2026-12-06).
 
 
 def run_desktop(fps_cap=60):
@@ -146,9 +130,9 @@ def run_desktop(fps_cap=60):
     from p4_desktop import run_desktop as _run_desktop
 
     return _run_desktop(
-        name="Moybyte Guition P4", link_id="guition_p4",
+        name="Moybyte Guition P4", link_id=BOARD,
         compositor=P4Compositor, set_backlight=set_backlight, touch_cls=Touch,
         font_scale=FONT_SCALE, panel_diagonal_in=PANEL_DIAGONAL_IN, seed_carts=CARTS,
         store_root=CARTS_ROOT, ota_dir=OTA_UPDATE_DIR,
         power_save_ms=POWER_SAVE_MS, game_wh=(GAME_W, GAME_H), fps_cap=fps_cap,
-        layer_shift_cost=LAYER_SHIFT_COST)
+        layer_shift_cost=LAYER_SHIFT_COST, slide_ms=SLIDE_MS)
