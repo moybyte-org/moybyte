@@ -69,31 +69,69 @@ static int ratio_x1000(const char *a, const char *b)
     return la + lb ? 2000 * matched(a, 0, la, b, 0, lb) / (la + lb) : 1000;
 }
 
-// difflib.get_close_matches(word, the kind's props, 2, 0.6): the best two, a tie to the
-// later name, as "'a' or 'b'"; "" where none is near.
+// difflib.get_close_matches(word, names, 2, 0.6): the best two, a tie to the later name
+typedef struct {
+    char pick[2][40];
+    int score[2];
+} near_t;
+
+static void near_add(near_t *N, const char *name, size_t len, const char *word)
+{
+    char c[40];
+    if (len >= sizeof c)
+        return;
+    memcpy(c, name, len);
+    c[len] = 0;
+    int s = ratio_x1000(c, word);
+    if (s < 600)
+        return;
+    for (int k = 0; k < 2; k++)
+        if (s > N->score[k] || (s == N->score[k] && strcmp(c, N->pick[k]) > 0)) {
+            if (k == 0) {
+                memcpy(N->pick[1], N->pick[0], sizeof N->pick[0]);
+                N->score[1] = N->score[0];
+            }
+            memcpy(N->pick[k], c, len + 1);
+            N->score[k] = s;
+            break;
+        }
+}
+
+// the near ones as "'a' or 'b'"; "" where none is near
+static void near_say(const near_t *N, char *out, size_t n)
+{
+    if (N->score[0] < 0)
+        snprintf(out, n, "%s", "");
+    else if (N->score[1] < 0)
+        snprintf(out, n, "'%s'", N->pick[0]);
+    else
+        snprintf(out, n, "'%s' or '%s'", N->pick[0], N->pick[1]);
+}
+
+// the kind's props near `word`
 static void near(const uit_skind_t *K, const char *word, char *out, size_t n)
 {
-    const char *pick[2] = {NULL, NULL};
-    int score[2] = {-1, -1};
+    near_t N = {.score = {-1, -1}};
     for (int i = 0; i < K->n; i++) {
-        const uit_sprop_t *P = &UIT_SPROPS[K->first + i];
-        int s = ratio_x1000(PNAME(P), word);
-        if (s < 600)
-            continue;
-        for (int k = 0; k < 2; k++)
-            if (s > score[k] || (s == score[k] && strcmp(PNAME(P), pick[k]) > 0)) {
-                if (k == 0)
-                    pick[1] = pick[0], score[1] = score[0];
-                pick[k] = PNAME(P), score[k] = s;
-                break;
-            }
+        const char *p = PNAME(&UIT_SPROPS[K->first + i]);
+        near_add(&N, p, strlen(p), word);
     }
-    if (!pick[0])
-        snprintf(out, n, "%s", "");
-    else if (!pick[1])
-        snprintf(out, n, "'%s'", pick[0]);
-    else
-        snprintf(out, n, "'%s' or '%s'", pick[0], pick[1]);
+    near_say(&N, out, n);
+}
+
+// the words of a comma list near `word`
+static void near_words(const char *words, const char *word, char *out, size_t n)
+{
+    near_t N = {.score = {-1, -1}};
+    for (const char *s = words; *s;) {
+        const char *e = strchr(s, ',');
+        size_t sn = e ? (size_t)(e - s) : strlen(s);
+        near_add(&N, s, sn, word);
+        if (!e)
+            break;
+        s = e + 1;
+    }
+    near_say(&N, out, n);
 }
 
 // The props a kind takes, in the table's order: "shown, text, tone, ..."
@@ -235,8 +273,13 @@ const char *uit_check_prop(const char *kind, const char *prop, int vc, const cha
                 expected[i++] = ' ';
         }
         expected[i] = 0;
+        char nm[88];
+        near_words(words, word, nm, sizeof nm);
         const char *e = strchr(words, ',');
-        snprintf(fix, sizeof fix, "%s='%.*s'", prop, e ? (int)(e - words) : (int)strlen(words), words);
+        if (nm[0])
+            snprintf(fix, sizeof fix, "did you mean %s?", nm);
+        else
+            snprintf(fix, sizeof fix, "%s='%.*s'", prop, e ? (int)(e - words) : (int)strlen(words), words);
         return say(out, n, "N01", what, expected, fix);
     }
     return NULL;
@@ -643,11 +686,18 @@ static const char *options(const dargs_t *A, int o, const char *kind, const char
             return say4(out, n, "N04", what, why, "", why);
         }
         W_("ui.%s takes no option '%s'", kind, k);
-        if (K)
+        char nm[88];
+        if (K) {
             takes(K, M->exp, sizeof M->exp);
-        else
+            near(K, k, nm, sizeof nm);
+        } else {
             listed(opts, M->exp, sizeof M->exp);
-        F_("one of %s", M->exp);
+            near_words(opts, k, nm, sizeof nm);
+        }
+        if (nm[0])
+            F_("did you mean %s?", nm);
+        else
+            F_("one of %s", M->exp);
         return say4(out, n, "N01", what, M->exp, "", fix);
     }
     return NULL;
@@ -1007,12 +1057,55 @@ static const char *r_twice(const dargs_t *A, char *out, size_t n, dmsg_t *M)
     return say4(out, n, "U02", what, "one name in one key space", "", fix);
 }
 
+// a switch's or rows' case `c`'s body `b`: a function, or on a switch a unit's case, a pair of
+// its function and its unit's name (Python's (body, "NAME"), Lua's { body, unit = "NAME" })
+static const char *case_body(const dargs_t *A, int sw, const char *c, int b, char *out, size_t n, dmsg_t *M)
+{
+    char *what = M->what;
+    char d[64];
+    if (IS(A, b, 'f'))
+        return NULL;
+    int fn = -1, unit = -1;
+    if (sw && IS(A, b, 'l') && A->v[b].cnt == 2) {
+        fn = b + 1;
+        unit = A->v[fn].end;
+    } else if (sw && IS(A, b, 'd')) {
+        for (int i = b + 1, m = 0; m < A->v[b].cnt; m++, i = A->v[A->v[i].end].end) {
+            const char *p = A->v[i].s;
+            if (!strcmp(p, "1"))
+                fn = A->v[i].end;
+            else if (!strcmp(p, "unit"))
+                unit = A->v[i].end;
+            else {
+                W_("the case '%s' has '%s'", c, p);
+                return say4(out, n, "N01", what, "{ body, unit = \"NAME\" }", p, "the body and its unit alone");
+            }
+        }
+    } else {
+        const char *f = desc(A, b, d, sizeof d);
+        W_("the case '%s' is %s", c, f);
+        return say4(out, n, "N01", what, sw ? "a function, or { body, unit = \"NAME\" }" : "a function",
+                    f, sw ? "a function that builds the case" : "a function that builds the row");
+    }
+    if (unit < 0 || !IS(A, unit, 't') || !is_name(A->v[unit].s)) {
+        const char *f = desc(A, unit, d, sizeof d);
+        W_("the case '%s''s unit is %s", c, f);
+        return say4(out, n, "N01", what, "a word", f, "unit = \"NAME\", a word");
+    }
+    if (!IS(A, fn, 'f')) {
+        const char *f = desc(A, fn, d, sizeof d);
+        W_("the case '%s''s body is %s", c, f);
+        return say4(out, n, "N01", what, "a function", f, "a function that builds the case");
+    }
+    return NULL;
+}
+
 // "cases": SITE ("ui.switch", "ui.rows"), NAME, VALUES (a list: what it can be), CASES (a
-// list: the cases given, "_" every other)
+// list: the cases given, "_" every other), BODIES (a list, CASES' order: each case's body)
 static const char *r_cases(const dargs_t *A, char *out, size_t n, dmsg_t *M)
 {
     char *what = M->what, *fix = M->fix;
-    int s = arg(A, 0), k = arg(A, 1), vl = arg(A, 2), cl = arg(A, 3);
+    int s = arg(A, 0), k = arg(A, 1), vl = arg(A, 2), cl = arg(A, 3), bl = arg(A, 4);
     int any = 0;
     for (int c = cl + 1, m = 0; IS(A, cl, 'l') && m < A->v[cl].cnt; m++, c = A->v[c].end) {
         if (!strcmp(A->v[c].s, "_")) {
@@ -1026,6 +1119,12 @@ static const char *r_cases(const dargs_t *A, char *out, size_t n, dmsg_t *M)
             W_("%s('%s') has a case '%s' it cannot be", TXT(A, s), TXT(A, k), A->v[c].s);
             return say4(out, n, "T02", what, "one of its values, or _", "", "drop the case, or name a value");
         }
+    }
+    for (int c = cl + 1, b = bl + 1, m = 0; IS(A, cl, 'l') && IS(A, bl, 'l') && m < A->v[cl].cnt && m < A->v[bl].cnt;
+         m++, c = A->v[c].end, b = A->v[b].end) {
+        const char *bad = case_body(A, !strcmp(TXT(A, s), "ui.switch"), A->v[c].s, b, out, n, M);
+        if (bad)
+            return bad;
     }
     if (any)
         return NULL;

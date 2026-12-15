@@ -2012,11 +2012,7 @@ def rows(model_name, cases=None, **p):
     if not isinstance(cases, dict) or not cases:
         raise UIError("N01", "ui.rows(%r, by=%r) has no cases" % (model_name, by), where=where,
                       found=repr(cases), fix='{"VALUE": lambda: ui.label("{.text}"), ...}')
-    _rule("cases", "ui.rows", model_name, ft.values, list(cases), where=where)
-    for v, body in cases.items():
-        if not callable(body):
-            raise UIError("N01", "the case %r of ui.rows(%r) is %r" % (v, model_name, body), where=where,
-                          fix="a function that builds the row: lambda: ui.label(...)")
+    _rule("cases", "ui.rows", model_name, ft.values, list(cases), list(cases.values()), where=where)
     n = _list("rows", model_name, p, where)
     b = _NOW.app
     b.stack.append(n)
@@ -2231,7 +2227,8 @@ def switch(name, cases, **p):
     where = _caller()
     _state_name(name, (Enum, BOOL), "ui.switch", where)
     t = _st()._t[name]
-    _rule("cases", "ui.switch", name, t.values if isinstance(t, Enum) else (True, False), list(cases), where=where)
+    _rule("cases", "ui.switch", name, t.values if isinstance(t, Enum) else (True, False), list(cases),
+          list(cases.values()), where=where)
     n = _node("switch", "switch:" + name, p, where)     # beside the tabs that drive it
     n.l["name"] = name
     b = _NOW.app

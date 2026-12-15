@@ -1297,15 +1297,9 @@ function T.rows(name, o, body)
       fail("N01", at, "ui.rows(" .. q(name) .. ", { by = " .. q(by) .. " }) has no cases", "a table of functions, one per value",
            describe(body))
     end
-    local given = {}
-    for k in pairs(body) do given[#given + 1] = tostring(k) end
-    rule("cases", at, "ui.rows", name, fty.values, given)
-    for k, f in pairs(body) do
-      if type(f) ~= "function" then
-        fail("N01", at, "the case " .. q(k) .. " of ui.rows(" .. q(name) .. ") is " .. describe(f), "a function", describe(f),
-             type(f) == "table" and "function() ui." .. tostring(f[1]) .. "(...) end" or nil)
-      end
-    end
+    local given, bodies = {}, {}
+    for k, f in pairs(body) do given[#given + 1] = tostring(k); bodies[#bodies + 1] = f end
+    rule("cases", at, "ui.rows", name, fty.values, given, bodies)
     n.cases = {}
     local made = {}
     for _, v in ipairs(fty.values) do
@@ -1357,26 +1351,9 @@ function T.switch(name, cases, extra)
   end
   if ty.opt then fail("T03", at, "ui.switch(" .. q(name) .. ") switches on an optional", "an enum or a bool that is never absent", tname(ty)) end
   if type(cases) ~= "table" then fail("N01", at, "ui.switch's cases are " .. describe(cases), "{ value = function() ... end }", describe(cases)) end
-  local given = {}
-  for k in pairs(cases) do given[#given + 1] = tostring(k) end
-  rule("cases", at, "ui.switch", name, values, given)
-  for k, f in pairs(cases) do
-    k = tostring(k)
-    -- a case that is a unit: { body, unit = "NAME" }, its actions, hooks and works live while it shows
-    if type(f) == "table" and getmetatable(f) == nil then
-      for p, v in pairs(f) do
-        if p ~= 1 and p ~= "unit" then
-          fail("N01", at, "the case " .. q(k) .. " has " .. describe(p), "{ body, unit = \"NAME\" }", describe(p))
-        end
-        if p == "unit" and (type(v) ~= "string" or not v:match("^[%a_][%w_]*$")) then
-          fail("N01", at, "the case " .. q(k) .. "'s unit is " .. describe(v), "a word", describe(v))
-        end
-      end
-      if type(f[1]) ~= "function" then fail("N01", at, "the case " .. q(k) .. "'s body is " .. describe(f[1]), "a function", describe(f[1])) end
-    elseif type(f) ~= "function" then
-      fail("N01", at, "the case " .. q(k) .. " is " .. describe(f), "a function, or { body, unit = \"NAME\" }", describe(f))
-    end
-  end
+  local given, bodies = {}, {}
+  for k, f in pairs(cases) do given[#given + 1] = tostring(k); bodies[#bodies + 1] = f end
+  rule("cases", at, "ui.switch", name, values, given, bodies)
   n.a[1], n.o = name, { key = "switch:" .. name }
   n.built = {}
   for _, v in ipairs(values) do
