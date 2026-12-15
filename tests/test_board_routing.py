@@ -457,8 +457,8 @@ def test_the_mainline_tdeck_arms_the_async_layer_copy_before_its_canvas():
     """#54 St.2 on the mainline port, where the flag has to come from elsewhere.
 
     `device_canvas.py` is STAGED from the shared `device/` tree and is not this
-    board's to edit, so the flag is declared in the board's runtime beside
-    ASYNC_FLUSH and `run_desktop` assigns it across.
+    board's to edit, so the flag is declared in the board's runtime and
+    `run_desktop` assigns it across.
 
     The thing worth pinning is the ORDER. `DeviceCanvas.__init__` (the base of
     the board's SystemCanvas) latches
@@ -469,9 +469,8 @@ def test_the_mainline_tdeck_arms_the_async_layer_copy_before_its_canvas():
     mainline = _REPO / "firmware" / "lilygo_t_deck_plus_mainline" / "modules"
     runtime = (mainline / "moy_runtime.py").read_text(encoding="utf-8")
 
-    # Plain module constants, so each revert is one flag.
+    # A plain module constant, so the revert is one flag.
     assert "\nLAYER_COPY_ASYNC = True\n" in runtime
-    assert "\nASYNC_FLUSH = True\n" in runtime
 
     # ... applied onto the staged module, never edited into it.
     assign = "device_canvas.LAYER_COPY_ASYNC = LAYER_COPY_ASYNC"

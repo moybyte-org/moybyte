@@ -40,21 +40,17 @@ from device_diag import (_diag_flush, _diag_drawbrk, _diag_draw2, _diag_i2cstat,
 
 _census("imports")
 
-# --- the panel's two revert flags -----------------------------------------------
+# --- the panel's revert flag ----------------------------------------------------
 #
-# THE FLUSH OVERLAP: True ships each frame from the core-0 feeder while the
-# next one renders (kick, then the drain at the next present). False is the
-# serialized fallback -- every present ships and waits -- the one-flag test
-# for a torn, glitched or hung panel, in one reflash.
-ASYNC_FLUSH = True
-
 # THE ASYNC LAYER COPY (#54 Stage 2 / #63), applied to device_canvas by
 # run_desktop. The copy is a GDMA PSRAM->PSRAM blit, which starved the SPI
 # FIFO into garbage bands while the panel DMA read PSRAM (2026-07-03); since
 # the SRAM-bounce flush (#66) moy_lcd's DMA reads only the internal bounce
 # slots, so the copy is safe here. It arms only for a screen-wide layer
-# restored at (0, 0) -- letter_blitz and sakura_lua on the shipped roster. TO REVERT: False, one reflash; independent of ASYNC_FLUSH, so a
-# torn or stale frame can be pinned on one by flipping it alone.
+# restored at (0, 0) -- letter_blitz and sakura_lua on the shipped roster. TO
+# REVERT: False, one reflash; independent of the flush overlap (run_desktop's
+# `async_flush`), so a torn or stale frame can be pinned on one by flipping it
+# alone.
 LAYER_COPY_ASYNC = True
 
 # --- the serial dev channel ---------------------------------------------------
@@ -71,10 +67,6 @@ LAYER_COPY_ASYNC = True
 # the mechanism to suspect. (The full history of why RX was thought impossible
 # here -- and why the fork's never worked -- is in this board's README and
 # git history at 4faf07a/24ccb0b.)
-#
-# Set False to remove the channel entirely (the loop is then byte-identical to
-# one without it).
-SERIAL_CMDS = True
 
 # The idle ladder's blank rung (the kernel's, native/moy_kernel/moy_idle.c).
 # Overridable before boot (`import moy_runtime; moy_runtime.POWER_SAVE_MS =
@@ -92,15 +84,6 @@ INPUT_KINDS = (("kbd", "tdeck"), ("ball", "tdeck"), ("ble", "keys"), ("touch", "
 # divider. No hold: the T-Deck's node never reads its charger apart.
 BATTERY_ADC = 4
 BATTERY_RATIO = 2
-
-# #183: print a phase bracket around every SD session. This board has no REPL to
-# interrogate once the desktop owns the loop, so the trace IS the diagnostic.
-# It fires per store session -- a commit, a cover load, and every `read` a
-# running compiled cart makes, which for a cart streaming its data file is
-# several a second -- so it is PERF DIAG's like every other line that repeats
-# (owner call 2026-09-30): kid mode prints none of it. Chasing a wedge, turn
-# the diag on (`diag 1`) before the op.
-SD_TRACE = True
 
 # WHERE THE STORE LIVES WHEN THERE IS NO CARD. This board's carts normally live
 # on the TF card (moy_carts.CARTS_DIR, /sd/moybyte/carts) -- but a T-Deck with
@@ -137,8 +120,13 @@ def run_desktop(fps_cap=60):
     import device_canvas
     device_canvas.LAYER_COPY_ASYNC = LAYER_COPY_ASYNC
 
-    # The kernel's banded compositor over moy_lcd's transport.
-    comp = moy_glass.BandedCompositor(moy_lcd, nfbs=2, async_flush=ASYNC_FLUSH)
+    # The kernel's banded compositor over moy_lcd's transport. THE FLUSH
+    # OVERLAP is its default: each frame ships from the core-0 feeder while the
+    # next one renders (kick, then the drain at the next present).
+    # `async_flush=False` is the serialized fallback -- every present ships and
+    # waits -- the one-flag test for a torn, glitched or hung panel, in one
+    # reflash.
+    comp = moy_glass.BandedCompositor(moy_lcd, nfbs=2)
     set_backlight = comp.set_backlight
     # One surface is the game raster AND the glass here, and the shell draws
     # on it: it is a SystemCanvas, the class every other tier's shell surface
@@ -163,7 +151,7 @@ def run_desktop(fps_cap=60):
     tdin = TDeckInput(inp)
     keyboard = tdin.keyboard
 
-    store = BusStore(comp, CARTS, FLASH_CARTS_ROOT, FLASH_UPDATE_DIR, SD_TRACE)
+    store = BusStore(comp, CARTS, FLASH_CARTS_ROOT, FLASH_UPDATE_DIR)
 
     def _before_slim(_ws):
         # Set BEFORE slim_carts so the store can reload what the diet drops.
@@ -200,7 +188,6 @@ def run_desktop(fps_cap=60):
                       before_slim=_before_slim, after_services=_after_services,
                       ble_keyboard=tdin.ble_keyboard,
                       input_kinds=INPUT_KINDS,
-                      serial=SERIAL_CMDS,
                       log=lambda tag, msg: _diag_log(tag, msg, diag),
                       fps_cap=fps_cap)
     ws = d.ws

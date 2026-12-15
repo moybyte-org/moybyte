@@ -39,12 +39,11 @@ class BusStore:
     second.
     """
 
-    def __init__(self, comp, carts, flash_root, flash_update, trace=True):
+    def __init__(self, comp, carts, flash_root, flash_update):
         self._comp = comp
         self._carts = carts
         self._flash_root = flash_root
         self._flash_update = flash_update
-        self._trace = trace
         self.on_sd = False      # did the card take the store this boot
         self.traced = False     # a traced session awaits its "panel ok"
         self.ws = None          # the console, whose diag_live gates the trace
@@ -93,5 +92,4 @@ class BusStore:
         routing it through the bracket would fail every write."""
         if not self.on_sd:
             return fn()
-        return self._bracketed(fn, self._trace and bool(
-            getattr(self.ws, "diag_live", False)))
+        return self._bracketed(fn, bool(getattr(self.ws, "diag_live", False)))

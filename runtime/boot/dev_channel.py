@@ -1336,7 +1336,7 @@ def boot_play_parts(t):
 class DevChannel:
     """Line commands over USB-CDC stdin, read one byte at a time.
 
-    See SERIAL_CMDS above for why this exists at all and why the byte-at-a-time
+    See the module docstring for why this exists at all and why the byte-at-a-time
     reader is not fussiness. In one sentence: `poll()` is trustworthy (the esp32
     port sets MP_STREAM_POLL_RD only when the stdin ring buffer is non-empty),
     `readline()` is not (it blocks per character until a newline that noise will
