@@ -1554,9 +1554,14 @@ def _runs_on_interpreter(board, title, check=None, cause="missing"):
         assert notice == [INTERP_NOTICE_TITLE, INTERP_NOTICE_SUB[cause]], notice
         if check is not None:
             check(board)
-        return notice
     finally:
         board.leave_cart()
+    if glass.has("speaker"):
+        # the run's speaker streams went with it, the one its refused
+        # module's open took before the interpreter's included
+        ring = board.pyval("__import__('moy_audio').snd_counts()", strict=True)
+        assert ring is None or ring[4] == 0, ring
+    return notice
 
 
 def wasm_par_matches_items_in_order(board, lanes=1, seconds=5.0):

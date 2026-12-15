@@ -166,6 +166,11 @@ static void wrun_free(wrun_t *r)
     uint32_t ph = moy_proc_of_engine(&r->w);
     if (ph) moy_proc_bind(ph, NULL, NULL);
     if (r == WR) files_close();
+#if MOY_AUDIO_SND
+    // its stream out of the mix: a run state freed by the next begin (the
+    // retry on the interpreter after the module was refused) included
+    if (r->snd) moy_audio_snd_close(r->snd);
+#endif
     if (moy_uitree_wasm_end != NULL) moy_uitree_wasm_end();
 #if MOY_WASM
     wmem_free(r->natives);
@@ -812,9 +817,6 @@ void moycore_wasm_end(void)
         moy_wasm_session_close();
     }
     RUN.wasm = 0;
-#if MOY_AUDIO_SND
-    if (WR && WR->snd) moy_audio_snd_close(WR->snd);
-#endif
     if (WR) {
         wrun_free(WR);
         WR = NULL;
