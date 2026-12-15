@@ -14,7 +14,7 @@ as `moybyte.app` imports, one store a run, and the app's header is
 | file | holds |
 |---|---|
 | `moy_uitree.c` | the store, state, models, actions, the build calls, events, the trace |
-| `moy_uitree_lang.c` | templates and conditions, compiled at the call that names them |
+| `moy_uitree_lang.c` | the one compiler and evaluator of templates and conditions, every front's: a prop's, compiled at the call that names it, and a derive's (`uit_derive`, a slot the engine computes), a work's due= and an app's title (`uit_expr`), compiled where the front declares them; each mistake the contract's code |
 | `moy_uitree_walk.c` | the frame: the walk, focus, hints, dialogs, the placed layout |
 | `moy_uitree_aot.c` | a page compiled ahead of time: `uit_save`, `uit_load` |
 | `moy_uitree_pics.c` | the picture body (moy_uitree.h's THE PICTURE BODY): an app's pictures, which every front's cards show (`uit_pics_on`), found through the front's source, decoded (`native/moy_png`, native/moy_store's moy_img), kept under a budget and drawn into the frame's canvas |
@@ -71,9 +71,9 @@ states in slot order, `T` their type codes, `A` the actions in their order,
 `X` the rest of what the front end keeps beside the store once a page is
 lowered, as one literal (`uitree_c.CEngine.front`): each canvas's pointer
 action, each popover's list and whether a field of its own takes keys, the
-document fields the page reads, each text editor, and each panes and pane
-node's stand-in (its props, a function by its name in the page's module),
-and `O` what each state's slot keeps by index, in the store's
+document fields the page reads, each text editor, each panes and pane
+node's stand-in (its props, a function by its name in the page's module)
+and each work's due= by its index in the store, and `O` what each state's slot keeps by index, in the store's
 order (`uitree_aot.orders`): a model's fields (`Model.order`, sorted), a
 document's row's (`doc`, then `DOC_ORDER`, sorted), an enum's values, None
 for the rest. A document is its state's slot (a row_of) and its hidden

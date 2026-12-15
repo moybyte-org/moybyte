@@ -56,6 +56,7 @@ typedef struct {
     uint16_t name;              // pool
     uint8_t type;
     uint8_t nf, key;            // a model: its fields, its key field
+    uint8_t absent;             // an optional state (ui.opt) with no value
     int16_t model;              // a row_of: its model's slot
     uint16_t ver;
     uint16_t vals, nvals;       // an enum: its values, NUL-separated in the pool
@@ -73,13 +74,19 @@ typedef struct {
     char *sync;
     uint8_t sync_set;
     uint8_t in_gen;             // the page's gen counts it (all but a cur= nothing else reads)
-    uint8_t absent;             // an optional state (ui.opt) with no value
+    // a derive (uit_derive): its expression, whose value the engine computes into the slot
+    // (`uit_derive_settle`), a condition of a bool's and a template of a text's; -1 for a state
+    // (the fields are ordered into the 32-bit layout's padding: a slot is as long as before derives)
+    int16_t dexpr;
 } uit_slot_t;
+
+#define UIT_DERIVE(S) ((S)->dexpr >= 0)
 
 // Template ops.
 enum { OP_LIT = 1, OP_VAL, OP_COUNT, OP_PLURAL, OP_BYTES, OP_FMT, OP_CHOICE, OP_MAP };
 // What a value op reads.
-enum { RK_SLOT = 1, RK_FIELD, RK_ROWOF, RK_SYS, RK_FOCUS, RK_INPUT, RK_CURRENT };
+// RK_COND: a term that is a bracketed condition of a derive's (its `ref` the condition).
+enum { RK_SLOT = 1, RK_FIELD, RK_ROWOF, RK_SYS, RK_FOCUS, RK_INPUT, RK_CURRENT, RK_COND };
 // System bools (@desk ...).
 enum { SYS_DESK = 1, SYS_HANDHELD, SYS_WIDE, SYS_TALL, SYS_TOUCH };
 
@@ -352,6 +359,7 @@ struct uit {
     int taps;                   // how the frame's activation came (moy_ui_api_taps)
     int16_t cx, cy, cw, ch;
     int16_t pw;                 // the page's width, as its page call placed it
+    int16_t nderives;           // the derives (`uit_derive`), in what was padding
     uit_buf_t scratch;
     uit_id_t *ids, *prev;
     int nids, nprev, cids, cprev;
@@ -361,6 +369,8 @@ struct uit {
     char focus_key[UIT_ID_MAX + 1];
     char lost[UIT_ID_MAX + 1];      // the focus key a frame drew no stop for and owed the next for
     uint8_t passing;            // the last frame's stop lost focus to one it drew none of (`lost`)
+    uint8_t dmoved;             // a value a derive may read moved since the derives were settled
+    uint8_t settling;           // ...in padding, as nderives
     uit_buf_t band_last;        // the hints a placed page's band named the last frame
     // events and trace
     uit_ev_t *evs;
@@ -500,6 +510,10 @@ int uit_cond_compile(uit_t *e, const char *src, int model);   // a condition's i
 // Rendered at the scratch's end: its offset; the text's length into *n.
 uint32_t uit_tmpl_render(uit_t *e, int t, int model, int row, uint32_t *n);
 int uit_cond_eval(uit_t *e, int c, int model, int row);
+// A derive's condition: an inline condition's terms, `!`, and brackets, each
+// bracket level joined by one of && and || (the brackets are conditions of
+// their own, read by an RK_COND term).
+int uit_cond_full(uit_t *e, const char *src, int model);
 int uit_slot_find(const uit_t *e, const char *name, size_t n);
 const char *uit_cell(const uit_t *e, int model, int row, int f);
 int uit_cell_put(uit_t *e, int slot, int row, int f, const char *v);   // a row's cell written, its text grown or shrunk

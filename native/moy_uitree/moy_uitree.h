@@ -136,6 +136,32 @@ int uit_action_row(uit_t *e, int a, int slot);
 // as it types (`uit_letter`).
 int uit_action_chars(uit_t *e, int a, const char *chars);
 
+// A derive (ui.derive): slot `slot`, declared UIT_BOOL for a condition
+// (`text` 0) or UIT_TEXT for a template (`text` 1), holds what `src`
+// computes over the store's slots; nothing writes it. A derive's condition
+// takes brackets and `!`, and both && and || at separate bracket levels. A
+// derive may read another declared after it; one that reaches itself through
+// the derives it reads is UIT_E_CHECK (G01). Declared after the states and
+// labels it reads, before the actions whose when= reads it.
+int uit_derive(uit_t *e, int slot, const char *src, int text);
+// The derives computed again over the values that moved since they last
+// were (the engine settles them before a frame and before it reads one): how
+// many changed, each one's slot written (its version moved).
+int uit_derive_settle(uit_t *e);
+// The slots derive `slot` reads itself (the trace's "from"): their count, at
+// most `max` into `out`.
+int uit_derive_reads(uit_t *e, int slot, int16_t *out, int max);
+// A front's own expression, compiled where it declares, over the slots and no
+// row: a template (`cond` 0: an app's title) or an inline condition (`cond`
+// 1: a work's due=). Its index, refused as a prop's source is.
+int uit_expr(uit_t *e, const char *src, int cond);
+// Expression `x` now, its derives settled: a condition's 1 or 0; a template's
+// text (its length into *n), good until the next call.
+int uit_expr_holds(uit_t *e, int x);
+// Action `a`'s when= holds now (1 where it has none).
+int uit_action_holds(uit_t *e, int a);
+const char *uit_expr_text(uit_t *e, int x, size_t *n);
+
 // -- state, written by the front end (a handler's commit) ------------------
 int uit_set_int(uit_t *e, int slot, int32_t v);
 int uit_set_num(uit_t *e, int slot, double v);

@@ -5382,6 +5382,7 @@ static void focus_after(uit_t *e, moy_ui_ctx_t *c, int moved, const char *ahead,
     if (I)
         e->focused = *I;
     snprintf(e->focus_key, sizeof e->focus_key, "%s", fl > 0 ? f : "");
+    e->dmoved = 1;
     if (last && last->kind == UIT_FIELD && last->gen == e->gen &&
         (!I || I->node != last->node || I->gen != last->gen))
         commit_field(e, last->node);    // focus left a commit field: its draft is written
@@ -7091,6 +7092,7 @@ int uit_place(uit_t *e, int x, int y, int w, int h, int flags, int fs)
         return UIT_E_NOMEM;
     e->flags = flags & ~(UIT_F_UP | UIT_F_DOWN);
     e->fs = fs;
+    e->dmoved = 1;
     e->placing = 1;
     int32_t r[4] = {x, y, w, h};
     if (!pn_pass(e)) {
@@ -7625,6 +7627,7 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     uit_pics_frame(e);
     e->cx = (int16_t)x, e->cy = (int16_t)y, e->cw = (int16_t)w, e->ch = (int16_t)h;
     e->scratch.n = 0;
+    e->dmoved = 1;              // the size classes, @input and the focus a derive may read
     e->nanc = 0;
     if (e->fits_on) {
         e->fits.n = 0;

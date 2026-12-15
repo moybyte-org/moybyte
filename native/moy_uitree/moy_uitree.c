@@ -466,6 +466,7 @@ const char *uit_get_cell(const uit_t *e, int slot, int row, int f)
 int uit_cell_put(uit_t *e, int slot, int row, int f, const char *v)
 {
     uit_slot_t *S = &e->slots[slot];
+    e->dmoved = 1;
     int i = row * S->nf + f;
     uint32_t at = S->at[i], was = (uint32_t)strlen(S->cells + at), now = (uint32_t)strlen(v);
     if (now != was) {
@@ -506,6 +507,7 @@ int uit_state(uit_t *e, const char *name, int type, const char *values, size_t v
     S->name = (uint16_t)nm;
     S->type = (uint8_t)type;
     S->model = -1;
+    S->dexpr = -1;
     S->vals = UIT_NONE;
     if (type == UIT_ENUM && values) {
         int v = pool_put(e, values, vlen);
@@ -686,6 +688,7 @@ int uit_set_int(uit_t *e, int slot, int32_t v)
     S->f = v;
     S->absent = 0;
     S->ver++;
+    e->dmoved = 1;
     return 0;
 }
 
@@ -697,6 +700,7 @@ int uit_set_num(uit_t *e, int slot, double v)
     e->slots[slot].i = (int32_t)v;
     e->slots[slot].absent = 0;
     e->slots[slot].ver++;
+    e->dmoved = 1;
     return 0;
 }
 
@@ -723,7 +727,7 @@ int uit_set_text(uit_t *e, int slot, const char *s, size_t n)
         return UIT_E_ARG;
     int r = uit_set_text_q(e, slot, s, n);
     if (r == 0)
-        e->slots[slot].ver++, e->slots[slot].absent = 0;
+        e->slots[slot].ver++, e->slots[slot].absent = 0, e->dmoved = 1;
     return r;
 }
 
@@ -742,6 +746,7 @@ int uit_set_absent(uit_t *e, int slot)
     S->f = 0;
     S->sn = 0;
     S->ver++;
+    e->dmoved = 1;
     return 0;
 }
 
@@ -750,6 +755,7 @@ int uit_set_model(uit_t *e, int slot, int n, const char *cells, size_t len)
     if (slot < 0 || slot >= e->nslots || e->slots[slot].type != UIT_MODEL || n < 0)
         return UIT_E_ARG;
     uit_slot_t *S = &e->slots[slot];
+    e->dmoved = 1;
     char *c = UIT_MALLOC(len + 1);
     uint32_t *at = UIT_MALLOC(sizeof(uint32_t) * (size_t)(n * S->nf + 1));
     if (!c || !at) {
@@ -2270,8 +2276,8 @@ static void dump_node(uit_t *e, uit_buf_t *b, int k, int depth, int model, int r
     if (N->act >= 0) {
         const uit_act_t *A = &e->acts[N->act];
         uit_buf_printf(b, "  action=%s", uit_str(e, A->name));
-        if (!uit_act_can(e, N->act, -1, -1))
-            uit_buf_printf(b, "(off: %s)", uit_str(e, e->conds[A->when].src));
+        if (!uit_act_can(e, N->act, -1, -1))     // off by its when=, or with no row to act on
+            uit_buf_printf(b, "(off: %s)", A->when >= 0 ? uit_str(e, e->conds[A->when].src) : "None");
     }
     if ((N->kind == UIT_TOGGLE || N->kind == UIT_SLIDER || N->kind == UIT_FIELD) && N->slot >= 0) {
         const uit_slot_t *S = &e->slots[N->slot];

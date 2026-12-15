@@ -57,6 +57,13 @@ _SIGS = (
     ("uit_letter", [_P, _I], _I),
     ("uit_role_keys", [_P, _I, _I], _I),
     ("uit_labels", [_P, _S, _S, _Z, _S, _Z], _I),
+    ("uit_derive", [_P, _I, _S, _I], _I),
+    ("uit_derive_settle", [_P], _I),
+    ("uit_derive_reads", [_P, _I, c.POINTER(c.c_int16), _I], _I),
+    ("uit_expr", [_P, _S, _I], _I),
+    ("uit_expr_holds", [_P, _I], _I),
+    ("uit_action_holds", [_P, _I], _I),
+    ("uit_expr_text", [_P, _I, c.POINTER(_Z)], c.POINTER(c.c_char)),
     ("uit_focused", [_P, c.c_char_p, _Z], _I),
     ("uit_draft", [_P, _S, c.POINTER(_Z)], c.POINTER(c.c_char)),
     ("uit_stop", [_P, _I, c.c_char_p, _Z], _I),
@@ -292,6 +299,31 @@ class Engine:
 
     def labels(self, name, keys, words):
         return self._L.uit_labels(self._e, b(name), keys, len(keys), words, len(words))
+
+    def derive(self, slot, src, text):
+        return self._L.uit_derive(self._e, slot, b(src), text)
+
+    def derive_settle(self):
+        return self._L.uit_derive_settle(self._e)
+
+    def derive_reads(self, slot):
+        out = (c.c_int16 * 32)()
+        n = self._L.uit_derive_reads(self._e, slot, out, 32)
+        return tuple(out[:min(n, 32)]) if n > 0 else ()
+
+    def expr(self, src, cond):
+        return self._L.uit_expr(self._e, b(src), cond)
+
+    def expr_holds(self, x):
+        return self._L.uit_expr_holds(self._e, x)
+
+    def action_holds(self, a):
+        return self._L.uit_action_holds(self._e, a)
+
+    def expr_text(self, x):
+        n = c.c_size_t()
+        p = self._L.uit_expr_text(self._e, x, c.byref(n))
+        return c.string_at(p, n.value).decode("utf-8")
 
     def focused(self):
         n = self._L.uit_focused(self._e, self._buf, 512)

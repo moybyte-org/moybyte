@@ -161,6 +161,58 @@ static mp_obj_t eng_labels(size_t n, const mp_obj_t *a)
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_labels_obj, 4, 4, eng_labels);
 
+static mp_obj_t eng_derive(size_t n, const mp_obj_t *a)
+{
+    (void)n;
+    return MP_OBJ_NEW_SMALL_INT(uit_derive(eng(a[0]), mp_obj_get_int(a[1]), CSTR(a[2]), mp_obj_get_int(a[3])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_derive_obj, 4, 4, eng_derive);
+
+static mp_obj_t eng_derive_settle(mp_obj_t self)
+{
+    return MP_OBJ_NEW_SMALL_INT(uit_derive_settle(eng(self)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(eng_derive_settle_obj, eng_derive_settle);
+
+// derive_reads(slot) -> the slots the derive reads, a tuple
+static mp_obj_t eng_derive_reads(mp_obj_t self, mp_obj_t slot)
+{
+    int16_t r[32];
+    int n = uit_derive_reads(eng(self), mp_obj_get_int(slot), r, 32);
+    n = n < 0 ? 0 : n > 32 ? 32 : n;
+    mp_obj_t items[32];
+    for (int i = 0; i < n; i++)
+        items[i] = MP_OBJ_NEW_SMALL_INT(r[i]);
+    return mp_obj_new_tuple((size_t)n, items);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(eng_derive_reads_obj, eng_derive_reads);
+
+static mp_obj_t eng_expr(mp_obj_t self, mp_obj_t src, mp_obj_t cond)
+{
+    return MP_OBJ_NEW_SMALL_INT(uit_expr(eng(self), CSTR(src), mp_obj_get_int(cond)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(eng_expr_obj, eng_expr);
+
+static mp_obj_t eng_expr_holds(mp_obj_t self, mp_obj_t x)
+{
+    return MP_OBJ_NEW_SMALL_INT(uit_expr_holds(eng(self), mp_obj_get_int(x)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(eng_expr_holds_obj, eng_expr_holds);
+
+static mp_obj_t eng_action_holds(mp_obj_t self, mp_obj_t a)
+{
+    return MP_OBJ_NEW_SMALL_INT(uit_action_holds(eng(self), mp_obj_get_int(a)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(eng_action_holds_obj, eng_action_holds);
+
+static mp_obj_t eng_expr_text(mp_obj_t self, mp_obj_t x)
+{
+    size_t n = 0;
+    const char *s = uit_expr_text(eng(self), mp_obj_get_int(x), &n);
+    return mp_obj_new_str(s, n);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(eng_expr_text_obj, eng_expr_text);
+
 static mp_obj_t eng_action(size_t n, const mp_obj_t *a)
 {
     (void)n;
@@ -1217,6 +1269,13 @@ static const mp_rom_map_elem_t eng_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_action_chars), MP_ROM_PTR(&eng_action_chars_obj) },
     { MP_ROM_QSTR(MP_QSTR_action), MP_ROM_PTR(&eng_action_obj) },
     { MP_ROM_QSTR(MP_QSTR_labels), MP_ROM_PTR(&eng_labels_obj) },
+    { MP_ROM_QSTR(MP_QSTR_derive), MP_ROM_PTR(&eng_derive_obj) },
+    { MP_ROM_QSTR(MP_QSTR_derive_settle), MP_ROM_PTR(&eng_derive_settle_obj) },
+    { MP_ROM_QSTR(MP_QSTR_derive_reads), MP_ROM_PTR(&eng_derive_reads_obj) },
+    { MP_ROM_QSTR(MP_QSTR_expr), MP_ROM_PTR(&eng_expr_obj) },
+    { MP_ROM_QSTR(MP_QSTR_expr_holds), MP_ROM_PTR(&eng_expr_holds_obj) },
+    { MP_ROM_QSTR(MP_QSTR_action_holds), MP_ROM_PTR(&eng_action_holds_obj) },
+    { MP_ROM_QSTR(MP_QSTR_expr_text), MP_ROM_PTR(&eng_expr_text_obj) },
     { MP_ROM_QSTR(MP_QSTR_focused), MP_ROM_PTR(&eng_focused_obj) },
     { MP_ROM_QSTR(MP_QSTR_draft), MP_ROM_PTR(&eng_draft_obj) },
     { MP_ROM_QSTR(MP_QSTR_hints), MP_ROM_PTR(&eng_hints_obj) },

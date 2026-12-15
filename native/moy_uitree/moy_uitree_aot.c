@@ -26,7 +26,7 @@ typedef struct {
 // mf is its own record (`f_fields`), after a byte saying whether it is there.
 static const uit_fld_t f_slot[] = {
     FLD(uit_slot_t, name), FLD(uit_slot_t, type), FLD(uit_slot_t, nf), FLD(uit_slot_t, key),
-    FLD(uit_slot_t, model), FLD(uit_slot_t, vals), FLD(uit_slot_t, nvals),
+    FLD(uit_slot_t, model), FLD(uit_slot_t, vals), FLD(uit_slot_t, nvals), FLD(uit_slot_t, dexpr),
 };
 static const uit_fld_t f_fields[] = {FLD(uit_fields_t, ftype), FLD(uit_fields_t, fname), FLD(uit_fields_t, fvals),
                                      FLD(uit_fields_t, fnvals)};
@@ -107,7 +107,7 @@ uint32_t uit_layout_hash(void)
     for (int k = 1; k < UIT_KINDS; k++)
         x = fnv(x, uit_kind_names[k], strlen(uit_kind_names[k]) + 1);
     static const int32_t lasts[] = {
-        UIT_MODEL, OP_MAP, RK_CURRENT, SYS_TOUCH, PK_STATE, UIT_FIELDS, UIT_NONE, NL_FIELD,
+        UIT_MODEL, OP_MAP, RK_COND, SYS_TOUCH, PK_STATE, UIT_FIELDS, UIT_NONE, NL_FIELD,
         TV_PROSE, TL_LEND, BT_ALONE, LT_FIT, LT_TEXT, LT_ALIGN_SHIFT, UIT_A_ROW, UIT_ID_MAX,
     };
     for (size_t i = 0; i < sizeof lasts / sizeof lasts[0]; i++)
@@ -340,7 +340,9 @@ static int load(uit_t *e, rd_t *r)
             return -1;
         if (has && (!(S->mf = UIT_MALLOC(sizeof *S->mf)) || take_rec(r, S->mf, f_fields, NFLD(f_fields))))
             return -1;
+        e->nderives += UIT_DERIVE(S);
     }
+    e->dmoved = 1;
     if (TAKE_RECS(r, e, acts, nacts, cacts, f_act) || TAKE_RECS(r, e, labels, nlabels, clabels, f_labels) ||
         TAKE_RECS(r, e, tmpls, ntmpls, ctmpls, f_tmpl) || TAKE_RECS(r, e, ops, nops, cops, f_op) ||
         TAKE_RECS(r, e, conds, nconds, cconds, f_cond) || TAKE_RECS(r, e, terms, nterms, cterms, f_term) ||
@@ -401,7 +403,7 @@ int uit_load(uit_t *e, const char *blob, size_t n, const char *page_id, const ch
             UIT_FREE(e->slots[i].mf);
             e->slots[i].mf = NULL;
         }
-        e->nslots = e->nacts = e->nlabels = e->ntmpls = e->nops = e->nconds = e->nterms = 0;
+        e->nslots = e->nderives = e->nacts = e->nlabels = e->ntmpls = e->nops = e->nconds = e->nterms = 0;
         e->nnodes = e->nprops = e->nbtns = e->decl_done = 0;
         e->pool.n = 0;
         uit_buf_put(&e->pool, "", 0);
