@@ -137,7 +137,10 @@ def _sd_saves(caps):
             moy_store.save_wait()
     finally:
         _sd_release(held)
-    back = moy_store.pmem_read(path) == list(range(2, 258))
+    import array
+    cells = array.array('i', bytes(1024))
+    moy_store.pmem_read(path, cells)
+    back = list(cells) == list(range(2, 258))
     try:
         os.remove(path)
     except OSError:
