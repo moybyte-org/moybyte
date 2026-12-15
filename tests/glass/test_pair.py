@@ -53,7 +53,7 @@ MESH_ROWS = ("(lambda s: dict((k, s.prefs.rows('moymesh').get(k, None)) for k in
              "if s else None)(__import__('zero_host').SERVICES[0])")
 
 
-TDECK_MESH = "ws.run.player.ns['prefs'].get(%r)"
+TDECK_MESH = "ws.run.player.app_ctx.prefs.get(%r)"
 
 
 def _tdeck_mesh(key):
