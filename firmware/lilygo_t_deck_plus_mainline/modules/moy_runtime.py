@@ -145,7 +145,7 @@ def run_desktop(fps_cap=60):
 
     d = build_desktop("Moybyte", BOARD, comp, canvas, set_backlight, inp,
                       inputs=lambda: tdin.build(canvas.w, canvas.h),
-                      keyboard=keyboard, seed_carts=CARTS,
+                      keyboard=keyboard,
                       load_carts=store.load, with_sd=store.session,
                       before_slim=_before_slim, after_services=_after_services,
                       ble_keyboard=tdin.ble_keyboard,

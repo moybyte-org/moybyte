@@ -102,7 +102,7 @@ def run_desktop(name, link_id, compositor, set_backlight, touch_cls,
 
     d = build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp,
                       inputs=lambda: touch_cls(sys_canvas.w, sys_canvas.h),
-                      keyboard=keyboard, seed_carts=seed_carts,
+                      keyboard=keyboard,
                       game_wh=game_wh,
                       input_kinds=wire_input.TOUCH_BLE_INPUTS,
                       font_scale=FONT_SCALE,

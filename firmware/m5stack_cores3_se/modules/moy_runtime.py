@@ -73,7 +73,7 @@ def run_desktop(fps_cap=60):
 
     d = build_desktop("Moybyte CoreS3", BOARD, comp, canvas, comp.set_backlight, inp,
                       inputs=lambda: pads.build(canvas.w, canvas.h),
-                      keyboard=None, ble_keyboard=pads.ble_keyboard, seed_carts=CARTS,
+                      keyboard=None, ble_keyboard=pads.ble_keyboard,
                       load_carts=store.load, with_sd=store.session,
                       before_slim=_before_slim,
                       input_kinds=INPUT_KINDS, fps_cap=fps_cap)

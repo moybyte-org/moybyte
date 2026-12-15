@@ -737,8 +737,23 @@ def test_the_boot_steps_run_in_ONE_order():
     """...and the order itself, pinned where it lives. When this fails, read
     the diff before changing the test -- either a board grew a real reason to
     reorder, or a step went missing, which is the failure this whole phase
-    exists to make loud."""
-    seq = [m for m, _ in _calls_on(_fn(SPINE, "build_desktop"), "boot")]
+    exists to make loud. The carts are loaded by the board's `load_carts`,
+    handed the boot (device/card_store.py's carts_loader, the BusStore's
+    load), so its call is the step."""
+    seq = []
+
+    def walk(node):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.Call):
+                f = child.func
+                if (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name)
+                        and f.value.id == "boot"):
+                    seq.append(f.attr)
+                elif (isinstance(f, ast.Name) and f.id == "load_carts" and child.args
+                      and isinstance(child.args[0], ast.Name) and child.args[0].id == "boot"):
+                    seq.append("load_carts")
+            walk(child)
+    walk(_fn(SPINE, "build_desktop"))
     assert seq == ["note", "note", "load_carts", "note",
                    "runtimes", "start_frames"], seq
 

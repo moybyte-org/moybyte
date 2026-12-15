@@ -95,7 +95,7 @@ def run_desktop(fps_cap=60):
     d = build_desktop("Moybyte Guition", BOARD, comp, sys_canvas,
                       set_backlight, inp,
                       inputs=lambda: make_touch(sys_canvas.w, sys_canvas.h),
-                      keyboard=keyboard, seed_carts=CARTS,
+                      keyboard=keyboard,
                       game_wh=(GAME_W, GAME_H),
                       input_kinds=TOUCH_BLE_INPUTS,
                       font_scale=FONT_SCALE,

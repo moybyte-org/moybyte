@@ -26,13 +26,12 @@ arguments and hooks:
   input_kinds          the board's inputs as the hints know them: pairs of an
                        input source's name and its kind, the first in use at
                        boot (Workstation.use_inputs); None declares none
-  seed_carts           the packed seed roster
   power_save_ms        the idle blank, None for POWER_SAVE_MS (below)
   game_wh              the GAME canvas size, or None when the system canvas
                        IS the game canvas (the 320x240 tier)
-  store_root / ota_dir the internal-flash arrangement. A board whose store can
-                       live on a card supplies `load_carts(boot, store) ->
-                       (carts, carts_root, update_dir)` instead
+  load_carts           `load_carts(boot, store) -> (carts, carts_root,
+                       update_dir)`: the board's store, on its card or its
+                       internal flash (device/card_store.py's carts_loader)
   with_sd              the store gate the web console's writes go through,
                        where the store shares a bus with the panel
   before_slim          board glue between the store hookup and the cart diet
@@ -437,9 +436,9 @@ def _desk_floor(log):
 
 
 def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
-                  keyboard, seed_carts, power_save_ms=None,
+                  keyboard, load_carts, power_save_ms=None,
                   game_wh=None, font_scale=1, panel_diagonal_in=None,
-                  store_root=None, ota_dir=None, load_carts=None, with_sd=None,
+                  with_sd=None,
                   before_slim=None, after_services=None,
                   ble_keyboard=None, wm=None, c6_updater=None, extras=None,
                   serial=True, log=None, fps_cap=60, input_kinds=None):
@@ -486,12 +485,7 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
     _census("inputs")
 
     boot.note("loading cartridges")
-    if load_carts is None:
-        carts, carts_root = boot.load_carts(moy_catalogue, seed_carts,
-                                            root=store_root, media="flash")
-        update_dir = ota_dir
-    else:
-        carts, carts_root, update_dir = load_carts(boot, moy_catalogue)
+    carts, carts_root, update_dir = load_carts(boot, moy_catalogue)
 
     _census("store")
     boot.note("building the desktop")
