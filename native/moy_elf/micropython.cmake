@@ -20,7 +20,7 @@
 # THE XIP PART (board.toml's take `part = "xip"`, tools/board_config.py): a
 # C module run in place from the code area (moy_xip.h) and the native tier's
 # admission into it, without the relocating loader or the process model --
-# the C3, whose slot has no room for those (#81).
+# the C3, whose slot has no room for those (#320).
 if(MOY_ELF_PART STREQUAL "xip")
     add_library(usermod_moy_elf INTERFACE)
     target_sources(usermod_moy_elf INTERFACE

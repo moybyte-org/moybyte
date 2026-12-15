@@ -134,7 +134,7 @@ def test_the_dev_channel_s_index_lists_its_tree_s_official_carts_signed(
     """The dev site's deploy publishes dev's official carts as every board's
     index (web_pack.dev_index), which a dev build and the dev player read as
     their own and trust once its signature verifies: an unseeded cart added
-    after the last release is listed there (#85)."""
+    after the last release is listed there (#353)."""
     from device import moy_ota
     monkeypatch.setattr(ota_sign, "sign_index", lambda doc, key: _sign(doc))
     out = tmp_path / "official"

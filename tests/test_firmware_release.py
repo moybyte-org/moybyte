@@ -377,7 +377,7 @@ def test_every_board_ci_builds_publishes_by_its_partition_table():
     green for weeks with no manifest, image or add-on on the release. So each
     matrix row is in OTA_IMAGES or NO_OTA, and which one is its partition
     table's answer: otadata and two OTA slots take a payload, and so do
-    otadata and one OTA slot beside the installer in `factory` (#111,
+    otadata and one OTA slot beside the installer in `factory` (#385,
     native/moy_installer); anything else cannot. The payload is the app image
     build.sh writes beside the merged one board.toml's `[flash] image`
     names."""

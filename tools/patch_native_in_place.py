@@ -21,7 +21,7 @@ Two edits, both in py/persistentcode.c:
   mapped bytes (a data load reads them on every chip); on xtensawin the
   loader still copies it to the heap, as stock does because the I-bus faults
   a byte load: the call path reads it on every call, and read from flash it
-  cost the T-Deck's games frames the copy does not (#81). A NULL answer, or
+  cost the T-Deck's games frames the copy does not (#320). A NULL answer, or
   bytes that are not mapped, take the stock path. Only `MP_CODE_NATIVE_PY` is
   offered: its code never takes a relocation (`MP_SCOPE_FLAG_VIPERRELOC`
   rides only a viper function's flags, which mpy_ld writes), while viper and

@@ -3,7 +3,7 @@ across what were its units, its functions are called directly and a small
 one is inlined, as the wasm AOT compiler does across a whole module. Under
 -fPIC alone GCC's Xtensa backend calls every function of another unit
 through a literal (l32r, callx8), which cost a C game's fixed-point helpers
-a windowed indirect call each (#81)."""
+a windowed indirect call each (#320)."""
 
 import os
 import re

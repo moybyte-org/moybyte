@@ -9,7 +9,7 @@
 # 16MB flash. The generic S3 board assumes 4MB.
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 
-# QIO (owner question 2026-12-09, A/B'd on this glass, the numbers in #81):
+# QIO (owner question 2026-12-09, A/B'd on this glass, the numbers in #320):
 # the whole firmware, the frozen bytecode, a saved copy's native code and a
 # compiled cart run from flash through the 32 KB instruction cache, and QIO
 # refills every miss over four data lines where DIO has two. The flash is an

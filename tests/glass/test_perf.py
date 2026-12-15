@@ -320,7 +320,7 @@ def drift_holds(end_probe, names):
 @needs("console")
 def test_perf_drift_gc_heap(end_probe):
     """The gc heap held and PSRAM free outside it at the end are the start's,
-    less what the board's allowance gives (#62: the gc heap grows by areas
+    less what the board's allowance gives (#248: the gc heap grows by areas
     and gives none back)."""
     drift_holds(end_probe, (perf_drift.PSRAM, "heap gc held"))
 
@@ -329,7 +329,7 @@ def test_perf_drift_gc_heap(end_probe):
 def test_perf_drift_internal_sram(end_probe):
     """Internal SRAM at the end is free as at the start, in as large a
     block, and no part holds more, less what the board's allowance gives
-    (#91)."""
+    (#360)."""
     drift_holds(end_probe, ["heap sram free", "heap sram largest"] + [
         "sram %s" % p for p in perf_pass.SRAM_PARTS])
 

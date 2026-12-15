@@ -269,7 +269,7 @@ void moy_kfree(void *p) {
     heap_caps_free(p);
 }
 
-// THE HIGH END (#112). TLSF cuts a block from the low end of the free block
+// THE HIGH END (#386). TLSF cuts a block from the low end of the free block
 // it picks, and serves a small request from the smallest free block that
 // fits. A run's big blocks made the plain way sit at the low end of PSRAM's
 // largest free block, and a small block another task makes while the run

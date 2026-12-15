@@ -196,7 +196,7 @@ that leaves the channel hears nothing more of the peer there (2026-12-03): a
 free T-Deck hosting heard 3 to 7 of ~33 frames in each 12 s of a page a Zero
 relayed, went home in the gaps and lost the page's channel, and the page
 never joined. A console one of whose open ports heard a frame in the last
-`MOY_MATCH_PORT_HOLD_MS` probes nothing (2026-12-02, #85): a Party Pack
+`MOY_MATCH_PORT_HOLD_MS` probes nothing (2026-12-02, #353): a Party Pack
 host was deaf to the Zero buttons on its channel for a probe's tick, and
 every press sent then was lost. Only a sender that beacons no console holds
 it so (a Zero button); consoles move with their group.

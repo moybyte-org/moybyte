@@ -1,4 +1,4 @@
-// moy_pages: big PSRAM blocks made of scattered 64 KB pages (#96).
+// moy_pages: big PSRAM blocks made of scattered 64 KB pages (#363).
 //
 // THE WINDOW. A board with PSRAM and an MMU registers, at boot, a run of
 // addresses after the PSRAM heap's (MOY_PAGES_WINDOW_KIB in its

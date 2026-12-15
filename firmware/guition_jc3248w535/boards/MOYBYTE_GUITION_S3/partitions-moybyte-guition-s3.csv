@@ -1,5 +1,5 @@
 # Moybyte Guition JC3248W535 partition table -- 16MB flash, one app slot and
-# the installer (#111, native/moy_installer/README.md, section 4).
+# the installer (#385, native/moy_installer/README.md, section 4).
 #
 # The OS runs from ota_0, 8 MiB; the installer (native/moy_installer) lives in
 # factory, 1.25 MiB, and copies a new OS into the slot from a card the OS

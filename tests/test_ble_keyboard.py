@@ -660,7 +660,7 @@ OROCHI_MAP = bytes.fromhex(
 
 
 def _orochi(m, attrs_out=None):
-    """The Orochi V2's HID service (#5): Protocol Mode 25, six Reports at
+    """The Orochi V2's HID service (#26): Protocol Mode 25, six Reports at
     27..47 (CCCD +1, Report Reference +2), the Report Map 51, the Boot Mouse
     Input 53 (CCCD 54), HID Information 56, HID Control Point 58. Find
     Information names every attribute in it, declarations and values too."""
@@ -692,7 +692,7 @@ def _cccd_writes(stack):
 
 
 def test_a_mouse_alone_with_a_map_is_read_in_report_protocol_through_it():
-    """#5: the Orochi V2 notifies its Reports alone, never its Boot Mouse
+    """#26: the Orochi V2 notifies its Reports alone, never its Boot Mouse
     Input, Protocol Mode written or not (a capture on the Waveshare P4,
     2026-12-10). A mouse alone with a map stays in Report protocol, its
     Reports subscribed, and its motion, buttons and wheel come through the
@@ -766,7 +766,7 @@ def _mouse_frame(m, table, p, *reports):
 
 
 def test_a_ble_mouses_right_and_middle_buttons_and_wheel_are_the_pointers():
-    """GitLab #60 over #5: the boot report's buttons 2 and 3 are the pointer's
+    """#242 over #26: the boot report's buttons 2 and 3 are the pointer's
     SECONDARY and MIDDLE (the right click InputPolicy.context routes) and its
     fourth byte the wheel, a notch away from the user one up, on the same
     pointer frame the simulator and the browser page drive."""
@@ -887,7 +887,7 @@ def test_a_keyboard_with_no_mouse_has_no_mouse_to_take():
     assert not m.apply_mouse(mi.Pointer(320, 240))
 
 
-# -- several peripherals at once (#5) -------------------------------------------------
+# -- several peripherals at once (#26) -------------------------------------------------
 
 PAD = (1, b"\x21\x22\x23\x24\x25\x26")
 MOUSE = (0, b"\x31\x32\x33\x34\x35\x36")

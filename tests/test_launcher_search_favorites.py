@@ -54,7 +54,7 @@ def test_search_no_matches_empties_the_tab_but_keeps_the_new_card(tmp_path):
 
 
 def test_a_search_that_matches_nothing_says_so_and_how_back(tmp_path):
-    """The band a search emptied is a dead end that answers (#41): what
+    """The band a search emptied is a dead end that answers (#143): what
     happened, with the query, and the way back, under the search's own
     picture -- never a blank band."""
     ws = _ws(tmp_path)

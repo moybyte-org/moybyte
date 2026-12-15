@@ -745,7 +745,7 @@ def test_the_gc_tail_shrink_call_and_the_board_define_agree():
             "MOYBYTE_GC_SHRINK_MIN = %r" % (build, called, defined))
 
 
-# The gc mark stack (#96). A board with PSRAM takes
+# The gc mark stack (#363). A board with PSRAM takes
 # tools/patch_gc_stack_psram.py, which keeps the stack in one PSRAM block 4096
 # entries deep, and sets no depth of its own; a board without PSRAM declines
 # it and sets its depth in mpconfigboard.h, internal SRAM at 8 bytes an entry.

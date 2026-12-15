@@ -123,7 +123,7 @@ boards is `native/moy_kernel/moy_boot.h`'s THE BOOT ANIMATION, the authority:
   console, the host's drawn as a board's, which keeps it in its settings
   alone.
 - **The browser page plays it too, from its first paint** (owner,
-  2026-12-03, #86): while the console downloads and boots unseen, the page
+  2026-12-03, #354): while the console downloads and boots unseen, the page
   plays the animation through a port of this C
   (`firmware/web_runner/boot_anim.js`, held to the C's frames pixel for pixel
   by `tests/test_web_boot_anim_js.py`), and hands the canvas to the console

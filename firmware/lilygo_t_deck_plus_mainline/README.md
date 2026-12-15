@@ -40,7 +40,7 @@ not in it, and the panel is one C file. Both builds stamped OTA board id
 installed into the other's inactive slot — which made the migration an OTA
 rather than a cable flash. The build prints the image's headroom; nothing else
 is current. The table is one 8 MiB app slot beside the installer since
-2026-12-09 (#111), with the 128 KiB coredump partition after it (2026-11-09:
+2026-12-09 (#385), with the 128 KiB coredump partition after it (2026-11-09:
 a panic's ESP-IDF core dump, `tools/coredump.py`) and the pmem log's after
 that (2026-11-18, `native/moy_store/moy_plog.h`); the table's CSV,
 `boards/MOYBYTE_TDECK/partitions-moybyte-tdeck.csv`, carries why.
@@ -77,7 +77,7 @@ Outputs land in `dist/tdeck_mainline/`:
 | `moybyte_tdeck_installer.bin` | the installer alone (`native/moy_installer`) | `factory`, at 0x20000; what an update's installer block writes |
 | `moybyte_tdeck_install.bin` | the merged image, then at the internal store's 0x9A0000 a store holding the browser console add-on (`tools/store_image.py firmware/lilygo_t_deck_plus_mainline`) | the website's install at **0x0**: it erases the internal store, an SD card is not touched, and the first boot on a card moves the add-on there |
 
-The board has one app slot beside the installer (#111): the OS in `ota_0`, the
+The board has one app slot beside the installer (#385): the OS in `ota_0`, the
 installer in `factory`, which takes an update from the card the OS staged it
 on, or over Wi-Fi with no card (`native/moy_installer/README.md`). The merged
 image leaves `otadata` (0x1D000) erased, and the flash target erases it too, so

@@ -249,7 +249,7 @@ class _Stuck:
 
 
 def test_a_step_that_fails_lets_its_request_go(tmp_path, monkeypatch, board):
-    """Every end of the step closes what it fetched with (#86: a failed
+    """Every end of the step closes what it fetched with (#354: a failed
     update left `wifi_held ["http", "update"]` until the next reset)."""
     _pages, routes, root = _absent(tmp_path, monkeypatch, b"new")
     inst = Inst(root, MemNet(routes))

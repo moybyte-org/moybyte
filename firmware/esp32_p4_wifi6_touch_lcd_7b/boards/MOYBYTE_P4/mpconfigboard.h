@@ -151,7 +151,7 @@
 // The stock step is the whole heap, bounded only by PSRAM's largest block, so
 // at a 4 MB heap a small request added a 3 MB area. Each area lengthens every
 // collection (a candidate pointer is checked against the areas in turn): on
-// this board's soak (#96) a 1 MB or 512 KB cap ended at more areas and longer
+// this board's soak (#363) a 1 MB or 512 KB cap ended at more areas and longer
 // pauses for no fewer refusals, where this one grows the heap in the stock
 // areas up to 4 MB and caps only the doubling past it.
 #define MOYBYTE_GC_GROW_MAX                 (2048 * 1024)
@@ -181,7 +181,7 @@
 // (native/moy_store/code_area.md; the T-Deck's mpconfigboard.h says why).
 #define MICROPY_VFS_ROM                     (1)
 
-// The console saves a source cart's compiled code (#81, MOY_CODE_SAVE; the
+// The console saves a source cart's compiled code (#320, MOY_CODE_SAVE; the
 // T-Deck's mpconfigboard.h says what it takes).
 #ifndef MOY_CODE_SAVE
 #define MOY_CODE_SAVE                       (1)

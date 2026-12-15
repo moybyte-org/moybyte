@@ -148,7 +148,7 @@ the row.
 - **The SD slot is 1-bit.** A 4-bit bring-up would drive GPIO40-42, the touch
   reset, the panel reset and the touch interrupt.
 - **Flash is 16 MB.** The partition table is the Guition P4's (the installer
-  in factory, one 8.5 MiB app slot, the store in the tail; #111,
+  in factory, one 8.5 MiB app slot, the store in the tail; #385,
   `native/moy_installer/README.md` section 6). The first cable install on it
   formats the internal store.
 - **Rev < v3 silicon**: `CONFIG_ESP32P4_SELECTS_REV_LESS_V3` as on the 7B.

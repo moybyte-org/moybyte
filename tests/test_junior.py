@@ -389,7 +389,7 @@ def test_a_strips_plus_picks_an_action_saved_and_the_level_restarted(junior):
 
 def test_a_tap_whose_press_and_release_share_a_frame_is_a_tap(junior):
     """The router walks no layer on the frames after it while the game
-    plays, so the release is taken with the press (#85)."""
+    plays, so the release is taken with the press (#353)."""
     ws, drv = junior
     j = _j(ws)
     assert ws.wm.top_is_player()

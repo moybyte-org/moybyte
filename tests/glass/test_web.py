@@ -3265,7 +3265,7 @@ def _keys(*keys, wait=700):
     return out
 
 
-# What `_carts_heap` runs at the REPL (GitHub issue 319): a collect, the
+# What `_carts_heap` runs at the REPL (#319): a collect, the
 # Python heap's own account, whose largest free run (`max free sz`, in
 # blocks) the C counts from the allocation table, and the C side's heap by
 # region. A probe that finds the run by allocating it can pin it: its word
@@ -3733,7 +3733,7 @@ STUCK_TURN = ("import zero_host\n"
 @needs("headless")
 def test_zx_a_turn_that_never_ends_restarts_the_board(zero):
     """The serving loop feeds the kernel's task watchdog once a turn
-    (zero_host.pump, #105): the loop the suite ran this far was watched,
+    (zero_host.pump, #371): the loop the suite ran this far was watched,
     its longest gap under the timeout, and a turn that never ends panics the
     board into a crash record naming the watchdog and a restart that serves
     again."""

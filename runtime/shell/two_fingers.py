@@ -1,4 +1,4 @@
-"""Two fingers on the glass: the shell's one gesture recogniser (#60,
+"""Two fingers on the glass: the shell's one gesture recogniser (#242,
 docs/multitouch_2026-12.md §3). It reads the frame's contacts before any
 surface does (`InputRouter.handle_input`) and turns two fingers into what
 the surfaces already take, so no surface keeps gesture state of its own.

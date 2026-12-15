@@ -16,7 +16,7 @@ a page's regions place, the text editor's view over its document, and the
 row a page lends the shell's bar (`BarZone`, `lent_place`). The C engine
 draws them (`uitree_c.CEditorEngine`).
 
-Resident at the idle desk (#112), though its kinds are the Editor's: the
+Resident at the idle desk (#386), though its kinds are the Editor's: the
 desk's bar and its home zone are pages on them (bar_engine, home_zone's
 `BarZone`), and uitree_c's editor engine subclasses its `Engine`."""
 from array import array

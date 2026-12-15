@@ -263,7 +263,7 @@ The desk at rest (drawn fps, the loop's work a frame, the collector's stops), th
 - latest `e4c05ed8`: sram audio start: the speaker was running before the check: its start was not measured
 - no pass record at commit `5789c851` on this board; its records there are fresh, inferred, not compared
 
-## Memory (#81)
+## Memory (#320)
 
 The code area at the idle desk (its size, the live extents' sectors, the sectors no extent holds, those run since the reset, and the live ones by kind), the cart's Lua heap, internal and PSRAM, the app services' Lua states and the buffer registry; the heaps themselves are the desk's `heap` rows. Under it, what one cart per runtime left behind when opened and closed `perf_pass.CYCLES` times (`tools/perf_drift.py`, CYCLE): each figure's move, `-` where the board lacks the runtime.
 

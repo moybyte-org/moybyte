@@ -561,7 +561,7 @@ def test_music_editor_song_view_edits():
 
 
 def test_music_editor_add_slot_adds_the_picked_sound():
-    """GitLab #2: a song's + adds the sound picked (the sound view's, or the
+    """#380: a song's + adds the sound picked (the sound view's, or the
     last one a slot was set to), not a copy of the slot under the cursor."""
     me, b = _music_editor()
     while len(b.sfx) < 3:
@@ -726,7 +726,7 @@ def test_music_editor_duplicate_sfx_adds_bank_slot_and_selects_copy():
 
 
 def test_a_recording_added_is_one_undo_step():
-    """#8: a kept take is a clip appended to the bank, one step of the
+    """#70: a kept take is a clip appended to the bank, one step of the
     editor's op-history: undo takes it off, redo puts it back, PCM and all,
     and the ops stay JSON for the journal."""
     import json
@@ -745,7 +745,7 @@ def test_a_recording_added_is_one_undo_step():
 
 
 def test_recording_again_keeps_the_sounds_place_and_is_one_undo_step():
-    """#8: Record again over a clip keeps its index, so sfx(n) and a song row
+    """#70: Record again over a clip keeps its index, so sfx(n) and a song row
     still reach it; its take lands in a file no sound names (the old one
     keeps what a journal undo brings back); undo gives the old take back."""
     me, b = _music_editor()

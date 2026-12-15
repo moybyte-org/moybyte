@@ -4,7 +4,7 @@
 1. **Standalone games, not editor lessons:** Each lesson is its own `.moy` game cart on every board (T-Deck 320×240, CoreS3 320×240, phones, P4 desk 1024×600, browser), modeled on **well-known existing games** (Lightbot, Kodable, Simon, Loom, Rhythm Heaven, Drawn to Life, ChuChu Rocket!, Mario Maker 2, Cargo-Bot, 7 Billion Humans) — never "Editor Junior in a locked lesson mode."
 2. **One shared kit:** All learning games build from **one generated kit** (sprites, Junior tile pictures, sound bank, Moy bubble/stars) derived from Junior's own art (`native/moy_ui/icons/junior/junior_art.py`, `native/moy_ui/icons/blocks/block_picture_art.py`, `runtime/editors/junior_music.py`), never hand-copied into each cart.
 3. **Real game depth:** 30–40 levels in worlds for **Moy's Maze** (and 24–32 rounds/levels in worlds for every sibling game), each world introducing one twist and ending in a free/make-your-own level, plus optional 3-star replay challenges.
-4. **One wordless story tying the tree together:** **The Great Glitch on Moy Island** — Moy restores five scattered Golden Cartridge Shards across a living world map, culminating in the **Game Castle capstone: Moy's Jump in Editor Junior** (while keeping every node and Junior open anytime per #86).
+4. **One wordless story tying the tree together:** **The Great Glitch on Moy Island** — Moy restores five scattered Golden Cartridge Shards across a living world map, culminating in the **Game Castle capstone: Moy's Jump in Editor Junior** (while keeping every node and Junior open anytime per #354).
 
 This document also preserves the **Moy's Jump fixes** (§6), which a separate worker is implementing independently.
 
@@ -290,7 +290,7 @@ Legend: `#` wall, `.` floor, `S` Moy start (facing East `→`), `*` goal star, `
 
 ![Moy Island World Map (1024x600) showing restored vs. glitched regions, 5 Golden Shards, Trick Moy selected, and Game Castle Capstone](learn_tree_1024x600.png)
 
-### 5.4 Reconciling Shard unlocks with "nothing locked" (#86)
+### 5.4 Reconciling Shard unlocks with "nothing locked" (#354)
 
 - **Soft unlocks, zero hard padlocks:** Every region on Moy Island and the **Game Castle (Moy's Jump in Junior)** are playable from minute one (`ENTER GAME CASTLE — OPEN ANYTIME`).
 - **What a child who skips the tree sees:** Opening Moy's Jump directly from Games/Make (or skipping on the map) opens Editor Junior immediately with **all four tabs (Rules, Paint, Map, Music) active and usable**. Any tab whose Shard has not been restored yet wears a tiny corner `?` spark; if the child stalls there, Moy's bubble offers a one-tap *"Play Echo Chords →"* / *"Play Trick Moy! →"* shortcut. A child who *does* restore Shards first sees each restored region light up on Moy Island and receives a celebratory **"Shard Unlocked!"** shimmer in Junior.

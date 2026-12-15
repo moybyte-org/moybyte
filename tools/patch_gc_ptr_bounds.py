@@ -8,7 +8,7 @@ scans with `gc_get_ptr_area`: a block-aligned word walks the area list until
 an area holds it, and a word that points into none walks all of them. Zero
 (a NULL field, a cleared buffer) is block-aligned, and so is much of what a
 bytearray holds, so on a heap grown to a dozen areas the walk, not the live
-bytes, set much of a collection's pause (#96).
+bytes, set much of a collection's pause (#363).
 
 The patch takes the lowest pool start and the highest pool end of all the
 areas when a collection starts, and the mark (`gc_collect_root`,

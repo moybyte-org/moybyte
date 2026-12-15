@@ -7,7 +7,7 @@ reverses the 2026-09-27 decision not to build an interim memory mechanism
 stop undoes such work, which is true only while a compiled game runs in front.
 The shell, the Editor and every app run with the VM up, and the P4s have no
 stop at all (`MOY_PLAY_KEEP_LEVER`, `native/moy_play/moy_play.h`). This
-document is the design; #112 holds the readings and the phases' state.
+document is the design; #386 holds the readings and the phases' state.
 
 ## 1. The problem
 
@@ -23,7 +23,7 @@ answers a shortage its own way:
 | the `moybuf` registry (`native/moy_alloc/`, the Python `moybuf` over it until phase 3) | Python's off-heap payloads | a `bytearray` on the gc heap instead |
 | the WMs (`release_cache` in `runtime/wm/wm.py` and `runtime/wm/wm_windowed.py`) | their caches, in a fixed order | released by whichever caller caught the error |
 
-The week of 2026-12-08 showed the gaps (#112 has the readings). The S3
+The week of 2026-12-08 showed the gaps (#386 has the readings). The S3
 journey's save and deferred open failed on small requests with free room
 inside the gc heap: its free bytes lay in holes, PSRAM free sat under the
 reserve so the heap could not grow, and WM caches (two hold layers and the
@@ -336,7 +336,7 @@ without it meanwhile, and its landing moves the covers' `gen`, which
 the retained frame's keys pin (`runtime/shell/cover_cache.py`), so the band
 repaints as well: a cover's drop costs the repaint the frame's does and more.
 A cover's picture is also a fraction of the frame's bytes, so a shortfall the
-frame's drop meets would take several covers (#112 has the readings).
+frame's drop meets would take several covers (#386 has the readings).
 
 ### 4.5 What the fold deletes
 
@@ -523,7 +523,7 @@ an allocator of pages beside the heap's and a gc that keeps holes in an area
 that maps them again) on its three hottest paths. What it would win is small:
 a session grows the heap by one area, which a sweep frees once it is empty,
 and the blocks that outlive a session in
-that area lie across its pages, so few of them are empty (#112 has the
+that area lie across its pages, so few of them are empty (#386 has the
 readings). A compiled cart's room beside the heap is the reserve's to keep
 (4.2), and one that does not fit beside it on an S3 stops the VM, which
 gives every area back (`moy_play_stop_gives`).

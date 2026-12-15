@@ -1,4 +1,4 @@
-"""The first ten minutes on a P4 (#28, #86 step 3): a brand-new console,
+"""The first ten minutes on a P4 (#129, #354 step 3): a brand-new console,
 played from its first frame to a first thing made by the inputs a person has.
 
 A fresh store on the P4's desk as the shell goldens build it (1024x600 at
@@ -714,7 +714,7 @@ def _walk_row(ws):
 
 
 def _moy_faster(j):
-    """The first make on a handheld (#28's "make the cat faster"): Moy's
+    """The first make on a handheld (#129's "make the cat faster"): Moy's
     page, its walk's 2 tapped and 4 picked, then Play, which keeps the
     change in the kid's copy and plays it."""
     ws = j.ws

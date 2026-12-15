@@ -73,7 +73,7 @@ bucket is an HTTPS GET of its public address (`tools/release_store.py`).
 
 **Each rolling release carries, per board, the flashable image (on a
 one-slot board it carries the installer in `factory` too, which no OTA
-payload replaces: #111), the OTA payload and `latest-<board>.json`, and the
+payload replaces: #385), the OTA payload and `latest-<board>.json`, and the
 browser console add-on its image names**: the cart `moybyte_web-<digest>.moy.zip`, its licence and the index
 `carts-<board>.json`, which lists the add-ons published for the board, one
 entry per digest, newest first (`tools/web_pack.py`), or none where the

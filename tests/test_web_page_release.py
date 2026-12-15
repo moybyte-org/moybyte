@@ -175,7 +175,7 @@ def test_a_release_its_manifests_its_images_and_its_carts_agree(tmp_path, channe
 def test_a_board_with_no_ota_gets_its_manifest_and_add_on(tmp_path):
     """A one-slot board (the C3 Zero) gets a manifest like every board: it
     reads it, has no slot to write, and says the image installs by cable
-    (#86 step 6). Its console is online, and its index names the add-on all
+    (#354 step 6). Its console is online, and its index names the add-on all
     the same, for an owner who asks for the console's own copy
     (zero_offline.Offline); the release carries its cart, and its index."""
     artifacts = tmp_path / "artifacts"

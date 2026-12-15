@@ -179,7 +179,7 @@ def _assigned(ln):
 
 def _unbound_hint(text, src, line):
     """The error text a cart dies with when a function changes a module-level
-    name it did not declare `global` (#87): CPython's `UnboundLocalError`,
+    name it did not declare `global` (#356): CPython's `UnboundLocalError`,
     MicroPython's `NameError: local variable referenced before assignment`,
     which names no variable. It says what to do -- "`score` is changed inside
     `_update`: add `global score` at the top of `_update`" -- when `line`

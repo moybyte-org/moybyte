@@ -1,4 +1,4 @@
-"""The kids desk (#86 step 3, owner 2026-11-30): a preset, not a policy.
+"""The kids desk (#354 step 3, owner 2026-11-30): a preset, not a policy.
 
 Offered at the end of the setup (runtime/system/setup_ui.py's `kids` step)
 and turned off by Settings' plain Grown-up desk row: Paint, Music, My Art and the

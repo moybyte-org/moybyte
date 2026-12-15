@@ -11,7 +11,7 @@
 set(MOY_SSH ${CMAKE_CURRENT_LIST_DIR})
 file(GLOB MOY_SSH_DB_SRCS ${MOY_SSH}/dropbear/src/*.c ${MOY_SSH}/dropbear/libtommath/*.c)
 file(GLOB_RECURSE MOY_SSH_LTC_SRCS ${MOY_SSH}/dropbear/libtomcrypt/*.c)
-# The SSH client (#21, moy_ssh_cli.c over Dropbear's cli-*.c) where the board
+# The SSH client (#119, moy_ssh_cli.c over Dropbear's cli-*.c) where the board
 # has PSRAM: its session's buffers and stack are PSRAM there. A board without
 # builds the server alone, and the shell's ssh says it has no client.
 if(CONFIG_SPIRAM)

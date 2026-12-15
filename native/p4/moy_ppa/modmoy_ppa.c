@@ -1058,7 +1058,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_ppa_rotate_bounce_obj, 13, 14,
 //   frame's critical path beside the cart's own work, and the engine reads
 //   PSRAM at a third of the AXI GDMA's rate (rotate_bounce's note). On the
 //   engine, a cart whose tick filled most of its slot spent the rest waiting
-//   at that fence instead of asleep (#86 has the measurements).
+//   at that fence instead of asleep (#354 has the measurements).
 static mp_obj_t moy_ppa_copy_scale(size_t n_args, const mp_obj_t *args) {
     (void)n_args;
     if (s_srm == NULL) {

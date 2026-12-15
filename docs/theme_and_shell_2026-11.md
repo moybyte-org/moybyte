@@ -363,7 +363,7 @@ renders the owner chose from):
 
 ### 1.6 Keyboards and controllers (owner, 2026-11-24)
 
-The input decisions of #77 (the input tracker is #18):
+The input decisions of #275 (the input tracker is #98):
 
 1. **A field is edited only after Enter.** On the T-Deck W A S D move
    focus, so a field that took the keys as focus came onto it would trap
@@ -387,7 +387,7 @@ The input decisions of #77 (the input tracker is #18):
    a pad's shoulders are the `l` and `r` buttons (`native/moy_input/moy_hid.h`'s
    THE PAD), which the router makes the tab keys outside a game, in a text
    field too (`InputRouter._tab_key`).
-5. **The on-screen keyboard (#58) turns its pages with a key of its own**
+5. **The on-screen keyboard (#239) turns its pages with a key of its own**
    (123, #+=, ABC) and hides with its Hide key; a pad's X and Select are
    their shortcuts.
 6. **The desk's window geometry is pointer and touch.** Moving, resizing
@@ -1623,10 +1623,10 @@ which the frame gate reads as dirty: every capture taken before it is
 forgotten and every buffer is laid whole (`caches_moved`). A maximise or a
 resize that does not fit once the caches are gone puts the window back at
 the rect and size it had and says "Not enough memory", and a new window
-that does not fit is refused (#96). The Waveshare
+that does not fit is refused (#363). The Waveshare
 P4's off-heap census is `tools/mem_census.py p4 offheap`, its numbers in #58.
 
-**Window buffers are PSRAM pages** (owner, 2026-12-03, #96). A window
+**Window buffers are PSRAM pages** (owner, 2026-12-03, #363). A window
 buffer, a game canvas or a frame's scratch of 256 KB or more is 64 KB
 pages taken from the PSRAM heap and mapped side by side through the MMU
 (`native/moy_pages/moy_pages.h`), so a heap cut up by a day of windows
@@ -2553,7 +2553,7 @@ and rows follow the glass, so a larger UI size gives fewer.
 
 ### 8.13 The kids desk (owner, 2026-11-30)
 
-**"A preset, not a policy"** (#86 step 3). One setting, the `kids_desk` row
+**"A preset, not a policy"** (#354 step 3). One setting, the `kids_desk` row
 (`SettingsToggles.set_kids_desk`, its one writer), offered at the end of the
 setup (`setup_ui`'s Kids desk step) and turned off by a plain **Grown-up desk**
 row at the head of Settings' General group, with no lock and no PIN: "a kid
@@ -2577,7 +2577,7 @@ ends in a Kids desk row that turns it on. It is every board's.
   new, empty game and opens it in
   Junior (`Home.new_cart_and_edit`, `moy_catalogue.new`): the blocks' empty program
   and the manifest's `"editor": "junior"`, no pictures, levels or challenges.
-  Moy guiding the kid to the game they want to make is #90's.
+  Moy guiding the kid to the game they want to make is #359's.
 - **No larger text; larger touch targets** (owner, 2026-12-04): the preset
   scales nothing. A larger Text size switches the 1024x600 desks to the
   handheld layout (no windows, no Junior), and Chrome size 2 grows the desk's
@@ -2978,7 +2978,7 @@ labels and its `select_sticky` gesture, because it is the row a kid's hand has
 already learned. On the P4 and the Guitions long-form typing goes
 through a BLE keyboard or the phone's keyboard in the web view; on glass they
 read, tick checkboxes, make short edits and use the Config cards; with no
-keyboard in hand the on-screen keyboard docks under the note (#58,
+keyboard in hand the on-screen keyboard docks under the note (#239,
 `runtime/shell/console_osk.py`).
 
 ## 11. What other systems taught (research, 2026-09-27)

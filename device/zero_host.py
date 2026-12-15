@@ -939,7 +939,7 @@ def _is_password(password):
 
 
 def drop_gone_code(root, folders=None):
-    """THE CODE AREA'S REMOVALS (#81): the extents of the carts no longer in
+    """THE CODE AREA'S REMOVALS (#320): the extents of the carts no longer in
     `root` dropped, the way a console's removal drops a cart's
     (code_area.forget): an extent is filed under its cart's folder (a C
     module, moy_code_key_of) or its id (an app's Lua chunks, lua_code), and a
@@ -1049,7 +1049,7 @@ def declares_service(m):
 
 def wants_services(carts_root):
     """Whether an installed app declares a service, read from the store's
-    manifests (owner, 2026-12-08, #81: a board with none makes no services
+    manifests (owner, 2026-12-08, #320: a board with none makes no services
     host, so its Python heap keeps the room zero_svc's module takes)."""
     from moy_store_base import cart_path
     try:

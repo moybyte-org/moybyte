@@ -734,7 +734,7 @@ static inline int moy_wifi_remember(int ok, const char *password,
 // walk is at, where its board names less than full (MOY_WIFI_TXP_CAP in its
 // mpconfigboard.cmake). The ESP32-C3 SuperMini's falls off a cliff just above
 // 11 dBm: from 12 its page's root (17 KB) slowed, by 13 several times over,
-// and from 17 the board lost its network (2026-12-11, #81 has the numbers);
+// and from 17 the board lost its network (2026-12-11, #320 has the numbers);
 // so it asks 8.5 dBm, which serves the root as 11 does, a step clear of the
 // edge.
 #ifndef MOY_WIFI_TXP_CAP

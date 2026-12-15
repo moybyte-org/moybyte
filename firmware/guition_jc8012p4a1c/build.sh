@@ -99,9 +99,9 @@ moybyte_patch_native_code_free
 moybyte_patch_native_code_icache
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
-# The save fields on RAM-compiled code alone (MOY_CODE_SAVE, #81).
+# The save fields on RAM-compiled code alone (MOY_CODE_SAVE, #320).
 moybyte_patch_code_save
-# A saved copy's machine code runs in place from the code area (#81).
+# A saved copy's machine code runs in place from the code area (#320).
 moybyte_patch_native_in_place
 
 # The console is the SoC's USB-Serial/JTAG: it takes, when it starts, what a
@@ -131,10 +131,10 @@ moybyte_patch_gc_run_hints
 # the PERF line's gc= field and the dev channel's `heapcaps` word.
 moybyte_patch_gc_meters
 # The mark rejects a word outside the heap's areas before it walks them:
-# every board takes it (tools/patch_gc_ptr_bounds.py, #96).
+# every board takes it (tools/patch_gc_ptr_bounds.py, #363).
 moybyte_patch_gc_ptr_bounds
 # The mark stack in PSRAM, 4096 deep: every board with PSRAM takes it
-# (tools/patch_gc_stack_psram.py, #96).
+# (tools/patch_gc_stack_psram.py, #363).
 moybyte_patch_gc_stack_psram
 # An equal-length slice store moves no tail: every board takes it, and
 # tools/patch_slice_store.py carries the measurement.
@@ -159,10 +159,10 @@ moybyte_patch_thread_state_tls
 moybyte_patch_lwip_pcb_pool
 
 # The split heap's growth step cap: one growth adds at most the board's
-# MOYBYTE_GC_GROW_MAX (mpconfigboard.h says why its value, #96).
+# MOYBYTE_GC_GROW_MAX (mpconfigboard.h says why its value, #363).
 moybyte_patch_gc_grow_step
 # DECLINED moybyte_patch_gc_shrink_tail -- a grown area's free tail given
-#    back to the C side at a sweep (#112). A P4's heap grows to its 2 MB step
+#    back to the C side at a sweep (#386). A P4's heap grows to its 2 MB step
 #    at boot and keeps it; cut, the area's next request grows a fresh one of
 #    up to the step, which its survivors then pin: more held, in more areas,
 #    than the uncut heap (2026-12-12; the commit has the readings).

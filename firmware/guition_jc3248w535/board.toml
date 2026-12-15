@@ -316,7 +316,7 @@ otadata_offset = "0x1d000"
 otadata_size   = "0x2000"
 
 [installer]
-# The installer in the factory partition (#111, native/moy_installer): built
+# The installer in the factory partition (#385, native/moy_installer): built
 # with this board's image, over its own card bus and panel. `screen` is its
 # text screen's driver: the AXS15231B over QSPI, landscape on its portrait
 # glass, drawn with the kernel's splash at the geometry mpconfigboard.h gives
@@ -340,7 +340,7 @@ headroom_floor_kib = 256
 # the vfs (the store's fallback without a card) gives the room. They are
 # 6 MiB from 2026-11-17, when the browser console left the image for its
 # add-on cart (native/moy_net/moy_page.h). The one slot is 8 MiB since
-# 2026-12-08, beside the installer (#111).
+# 2026-12-08, beside the installer (#385).
 # Floor 0 (owner, 2026-11-07): with no users the slots are still ours to
 # resize, so a growing image costs nothing yet; at the first release the
 # choice is to reject a feature, shrink, or re-cut the slots by cable,
@@ -350,13 +350,13 @@ headroom_floor_kib = 0
 [lua]
 # The Lua heap's internal-SRAM floor once the desk is up (native/moycore/
 # moycore_lua.c; the T-Deck's board.toml says how it is set): the boot's
-# 48 KB, kept. Measured at both on 2026-12-05 (#105): no Lua cart's frame
+# 48 KB, kept. Measured at both on 2026-12-05 (#371): no Lua cart's frame
 # moved, and at 24 KB the internal DMA-capable pool's low-water fell under a
 # kilobyte, the drivers' pool.
 desk_floor_kib = 48
 
 [store]
-# The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
+# The code area (#320, native/moy_store/code_area.md): a new store's LittleFS
 # takes the "vfs" partition's first 256 KiB alone and installed code the rest,
 # written once and run in place from the back; LittleFS grows over the area's
 # free bottom whenever it runs out, but never into its last half megabyte

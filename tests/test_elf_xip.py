@@ -186,7 +186,7 @@ def test_a_c_module_s_run_holds_its_extent_until_its_stop(tmp_path):
     refused after the use takes too): while a handle runs, an install's
     eviction passes the extent over, and once the last one stops the extent
     is the cache eviction takes. An ELF extent was held until the reset, as
-    Python's are, until 2026-12-11 (#81)."""
+    Python's are, until 2026-12-11 (#320)."""
     key = wasm_module.signing_key()
     if key is None:
         pytest.skip("no OTA signing key: the unix port admits a module signed with it")

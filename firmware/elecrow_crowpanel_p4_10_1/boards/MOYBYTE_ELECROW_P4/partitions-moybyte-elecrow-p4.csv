@@ -1,5 +1,5 @@
 # Moybyte Elecrow P4 partition table -- 16MB flash, the 16 MB P4s' table: one
-# app slot and the installer (#111, native/moy_installer/README.md, sections 4
+# app slot and the installer (#385, native/moy_installer/README.md, sections 4
 # and 6), row for row the Guition P4's, whose CSV says why each row sits where
 # it does. The factory firmware's own table (nvs, phy_init and one 15 MB
 # factory app) is replaced by this at the first cable flash.

@@ -5395,7 +5395,7 @@ def test_the_wifi_popovers_back_tells_the_wm_and_a_window_tap_lands(tmp_path):
     door (`close_popover`), so the WM is told: a closed popover the WM still
     held open took every later frame's popover-only stack, and a tap on a
     window's row under the compositor's cursor plane (no drawn cursor holds
-    a frame off still) never reached its page (#84: the tap monkey's dead
+    a frame off still) never reached its page (#352: the tap monkey's dead
     Settings rows, 2026-12-02)."""
     ws, drv = _popover_desk(tmp_path)
     ws.cursor_drawn = lambda: False

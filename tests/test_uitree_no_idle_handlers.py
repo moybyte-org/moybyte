@@ -1,5 +1,5 @@
 """Invariant I1 of the UI tree: no handler runs on a frame that needs none
-(docs/history/ui_tree_2026-11.md §4, #84).
+(docs/history/ui_tree_2026-11.md §4, #352).
 
 The engine counts each handler run (`uitree_app.Engine.run`: an action, a
 hook, a timer, a post, a work step, a host's feed into the page's state) in
@@ -435,7 +435,7 @@ def test_a_zone_picked_shows_on_the_rows_it_returns_to(tmp_path, size):
 
 # -- the three feeds ---------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="#84: Settings' rows page reads every value it shows by "
+@pytest.mark.xfail(strict=True, reason="#352: Settings' rows page reads every value it shows by "
                    "a hook before each painted frame but its own press's (settings_rows.rows_poll)")
 @pytest.mark.parametrize("size", SIZES)
 def test_settings_rows_run_no_handler_on_a_still_frame(tmp_path, size):
@@ -444,7 +444,7 @@ def test_settings_rows_run_no_handler_on_a_still_frame(tmp_path, size):
     assert [g.frame(dirty=True) for _ in range(3)] == [[]] * 3
 
 
-@pytest.mark.xfail(strict=True, reason="#84: the Editor's head row writes the console's values "
+@pytest.mark.xfail(strict=True, reason="#352: the Editor's head row writes the console's values "
                    "into its state at each pass of its bar zone (EditorApp._head_write)")
 def test_a_bar_zone_pass_with_nothing_moved_runs_no_head_feed(tmp_path):
     """The desk's Config tab: the clock's next minute re-renders the bar,
@@ -457,7 +457,7 @@ def test_a_bar_zone_pass_with_nothing_moved_runs_no_head_feed(tmp_path):
     assert HEAD not in g.frame(dirty=True)
 
 
-@pytest.mark.xfail(strict=True, reason="#84: the Config tab's host feeds the value its card "
+@pytest.mark.xfail(strict=True, reason="#352: the Config tab's host feeds the value its card "
                    "wrote back into the page a frame later (cards_layer._sync -> sync)")
 @pytest.mark.parametrize("size", SIZES)
 def test_a_config_card_is_not_fed_back_what_it_wrote(tmp_path, size):

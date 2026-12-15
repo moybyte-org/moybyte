@@ -259,7 +259,7 @@ UPDATE FAILED          →  Update didn't finish. Nothing changed.
 (`Nothing changed.` is load-bearing: the rollback design means a failed update
 truly is harmless, and saying so is the machine being trustworthy.)
 
-**Every dead end says the same three things (#41, 2026-12-05).** A screen
+**Every dead end says the same three things (#143, 2026-12-05).** A screen
 that ends a kid's way forward answers, in this order: what happened, what
 they can do, and the cause exact. It is built from the toolkit's existing
 kinds, never a new widget:
@@ -330,7 +330,7 @@ invite renaming; a cute auto-name colonizes the kid's naming moment.
 
 The comparator pool all have a first-boot moment (Mac's handwritten "hello",
 Playdate's waking eye, Wii's channel bloom). Ours is **text-light and
-Moy-led**: a new console opens on Set up (`runtime/system/setup_ui.py`, #28;
+Moy-led**: a new console opens on Set up (`runtime/system/setup_ui.py`, #129;
 the owner chose the sequence on 2026-12-02): Moy and "Hello!", a look, Wi-Fi,
 the console's name, a password, the kids desk, then Moy's Jump to change. Each step is one line of why
 and one button, Skip until it holds something new, and Skip setup ends it on

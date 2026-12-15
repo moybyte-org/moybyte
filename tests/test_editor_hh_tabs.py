@@ -90,7 +90,7 @@ def _heard(ws):
 
 
 def test_a_clip_on_the_music_tab_shows_its_waveform_and_its_tools(hh):
-    """#8: a clip has no steps and no speed: the tab shows its waveform and
+    """#70: a clip has no steps and no speed: the tab shows its waveform and
     Record again (where there is a microphone) and Rename in place of the
     grid, its length beside them; Record again keeps its index."""
     from runtime.host import mic_sim
@@ -129,7 +129,7 @@ def test_a_clip_on_the_music_tab_shows_its_waveform_and_its_tools(hh):
 
 
 def test_a_tap_on_the_grid_puts_the_note_there_and_a_second_takes_it_off(hh):
-    """#86 2.5: a sound's step's note is set by a tap on its cell, heard as
+    """#354 2.5: a sound's step's note is set by a tap on its cell, heard as
     it lands, and picked; a tap on the note picked makes the step a rest
     where it lets go (the frame after)."""
     ws, drv, mu, page = _music(hh)

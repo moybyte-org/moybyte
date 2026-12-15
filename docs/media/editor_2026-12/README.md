@@ -4,8 +4,8 @@ Two designs for the Editor, both built: Junior is `runtime/editors/junior.py`
 and its pages ("How Junior is built" below), the full Music editor
 `runtime/editors/music_view.py` and `runtime/editors/note_grid.py`:
 - **The full Music editor**: the Editor's Music tab for authors, with the
-  engine's four channels, an effect column and loop editing (#47; tracker
-  #13).
+  engine's four channels, an effect column and loop editing (#171; tracker
+  #92).
 - **Editor Junior**: the Editor's mode for young children, on the P4s'
   1024×600 desk and in the browser console. A cart enters it through its
   manifest's `"moybyte": {"editor": "junior"}`. It has picture tabs (Rules,
@@ -269,7 +269,7 @@ notes are below, and every note is edited where it plays.
   leaves free. A song that fills all four lanes leaves the game none, which
   is what lane 4's mark and the game sound's warning say.
 - A recorded clip is a sound of the cart's bank like the others: `sfx(n)`
-  plays it (#8).
+  plays it (#70).
 
 ### What PICO-8's and TIC-80's authors complain about, graded (2026-12-01)
 
@@ -524,7 +524,7 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   jump, hit and goal are the ready sounds, step for step.
 - **A recording** is a sound of the cart's bank like the rest: `sfx(n)`
   plays it, and the full editor's Sounds list shows it as its waveform
-  (#8).
+  (#70).
 - **The microphone.** `moybyte.mic` (`runtime/system/dev_mic.py`) answers
   PCM16 mono at `rate()` from its first `read`. It needs the `mic`
   permission, allows one holder at a time (`EBUSY` otherwise), and the shell

@@ -195,7 +195,7 @@ as a Home Assistant panel.
   no BOOT button: esptool's default reset drove `chip_id`, a full 16MB
   `read_flash` and every `write_flash` first try.
 - **16MB flash, not 32**: one 8.5 MiB app slot beside the installer in
-  `factory` (#111, `native/moy_installer`), the table at 0x10000 and otadata
+  `factory` (#385, `native/moy_installer`), the table at 0x10000 and otadata
   at 0x1D000, then the 128 KiB coredump partition (a panic's ESP-IDF core
   dump, `tools/coredump.py`) and the pmem log's partition
   (`native/moy_store/moy_plog.h`), which leaves the tail from 0xA20000

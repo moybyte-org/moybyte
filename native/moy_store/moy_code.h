@@ -1,4 +1,4 @@
-// The code area (native/moy_store/code_area.md, #81): installed code, written
+// The code area (native/moy_store/code_area.md, #320): installed code, written
 // once at install time into the internal store's partition and run in place
 // from flash through the mapping the store already reads by.
 //
@@ -238,7 +238,7 @@ int32_t moy_code_place(uint8_t kind, const char *key, size_t key_n, uint32_t sig
 // found no room makes before it tries again. False when there is none.
 bool moy_code_evict(void);
 // A Lua script's signed chunk as a state loads it (code_area.md section 5,
-// #81): the offset of the live Lua extent filed under `key` ("<cart id>/<script>")
+// #320): the offset of the live Lua extent filed under `key` ("<cart id>/<script>")
 // holding the chunk at `path` (the script's `x.luac`, its name the signature's
 // last four bytes), its image built after those of the extents `after` names
 // (MOY_CODE_AFTER at most) -- written there first where it is not, an extent

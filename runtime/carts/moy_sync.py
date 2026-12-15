@@ -695,7 +695,7 @@ SYSTEM_KEYS = {
 
 # The BOARD keys a board with no screen (a Zero) takes from the page it serves
 # and sends it, as PORTABLE keys of the shape named: that page is its only
-# screen, so it is where its person sets them (owner, 2026-12-04, #85). Which
+# screen, so it is where its person sets them (owner, 2026-12-04, #353). Which
 # of its services run and whether its SSH server does (Settings' Services)
 # are the Zero's (device/zero_svc.py and zero_shell.py read them). A console
 # keeps them its own: its glass sets them, and a page it serves runs its own

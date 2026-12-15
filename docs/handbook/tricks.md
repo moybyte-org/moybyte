@@ -1,6 +1,6 @@
 # Tricks
 
-The Handbook's tricks library (#87): the things a game maker would look up
+The Handbook's tricks library (#356): the things a game maker would look up
 and cannot offline, each a short program that runs and a picture of what it
 does. The shape is `docs/handbook/first_game.md`'s; all of it is written for
 Moybyte.

@@ -1,11 +1,11 @@
 # native/moy_installer: the installer in the factory partition
 
-The one-slot consoles (#111) run the OS from `ota_0` and keep this app in
+The one-slot consoles (#385) run the OS from `ota_0` and keep this app in
 `factory`: it copies a new OS into the slot, from a card the OS staged or
 from the network, and boots it. This file is the design (the sources, the
 order of operations, the boot ladder, the tables, the OS's side, what the
 other consoles need; dated 2026-12) and the code's map. The owner's
-decisions are #111's, and so are the measurements (sizes, times, the failure
+decisions are #385's, and so are the measurements (sizes, times, the failure
 runs). The Guition S3 and the Guition P4 run it (2026-12-08), the T-Deck,
 the CoreS3 and the Waveshare P4 too (2026-12-09).
 
@@ -157,7 +157,7 @@ source was once written again every poll.
 With nothing to install, the installer looks at `ota_0`: an image that
 verifies and was not `ABORTED` or `INVALID` gets the boot back, an `ABORTED`
 one that verifies gets more boots (section 3), anything else has the card's
-previous image written back once (**owner, 2026-12-09**, closing #111's open
+previous image written back once (**owner, 2026-12-09**, closing #385's open
 point: `update/old.bin`, judged by `old.json` and hashed before the erase as
 any card install, after the network's request had its tries; the tag of the
 one written back is kept in NVS, `moy_inst`/`restored`, so an image that
@@ -215,7 +215,7 @@ the network does not answer is made twice.
 
 The first card-less design handed a verified image from the OS to the
 installer in PSRAM across a software restart. The spike built and measured it
-(`283697815`, `9f87aed5c`; the retention runs are #111's): every reset short
+(`283697815`, `9f87aed5c`; the retention runs are #385's): every reset short
 of the RTC domain keeps PSRAM but for the MSPI timing tuning's few bytes at
 its bottom, an RTC-domain reset or deep sleep loses it, the OS must write its
 data cache back itself, and a magic alone is not a record (the scan meets it
@@ -325,7 +325,7 @@ leaves free above the floor (`native/moy_store/code_area.md`, section 1).
   in `ota_0` (`tools/patch_makeimg_slot.py`) and the installer in `factory`
   (`tools/installer_build.py place`); `tools/ota_layout.py`'s id follows the
   table, so a console on another table is offered a cable install.
-- The installer's own update (#111 decision 3; `moy_ota.h`, THE
+- The installer's own update (#385 decision 3; `moy_ota.h`, THE
   INSTALLER'S UPDATE): a release's manifest carries the board's installer as
   an `installer` block under its own signature (`installer_sig`,
   `tools/ota_sign.py`'s `canonical_installer`; the publisher reads its

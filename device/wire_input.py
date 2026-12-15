@@ -77,7 +77,7 @@ def start_keyboards(ws, keyboard, ble_keyboard, _census):
 
 
 class PadWatch:
-    """The pads that come and go (#5, #10), read once a frame (the board's
+    """The pads that come and go (#26, #83), read once a frame (the board's
     handle_input): the USB host's two (moy_usb.pads(): the sources "usbpad"
     and "usbpad2") and the BLE central's (ble.pads(): "blepad" and
     "blepad2", and the "ble" source, a keyboard's otherwise, for a pad no
@@ -119,7 +119,7 @@ class PadWatch:
 
 
 def start_usb_input(ws, _census):
-    """The console's own USB keyboards, mice and pads (#10): the board's USB
+    """The console's own USB keyboards, mice and pads (#83): the board's USB
     host (native/moy_usb) started with no holder, its HID reports the kernel
     table's "usbhid" source, which the kernel's frame takes. `ws.usb_input`
     is the driver module, or None where the image has no USB host -- the

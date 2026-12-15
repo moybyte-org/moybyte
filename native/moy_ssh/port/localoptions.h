@@ -22,7 +22,7 @@
 #define DROPBEAR_CLI_LOCALTCPFWD 0
 #define DROPBEAR_CLI_REMOTETCPFWD 0
 #define DROPBEAR_CLI_AGENTFWD 0
-// The client's (#21, moy_ssh_cli.h): a session's shell, signed in by password
+// The client's (#119, moy_ssh_cli.h): a session's shell, signed in by password
 // or keyboard-interactive; no proxy command or netcat (no subprocess), no
 // password from the environment, no key sign-in yet.
 #define DROPBEAR_CLI_PROXYCMD 0

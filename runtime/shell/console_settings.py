@@ -131,7 +131,7 @@ class SettingsToggles:
         self._set_toggle("show_fps", on, persist)
 
     def set_kids_desk(self, on):
-        """The kids desk (#86, owner 2026-11-30: "a preset, not a policy"),
+        """The kids desk (#354, owner 2026-11-30: "a preset, not a policy"),
         offered at the end of the setup and turned off by Settings' plain
         Grown-up desk row, with no lock: fewer apps on the home and the desk
         (`Home.shown_apps`, Make where Editor Junior is: `Home.makes`), a new

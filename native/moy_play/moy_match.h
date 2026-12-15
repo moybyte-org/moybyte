@@ -233,7 +233,7 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 // A console one of whose open ports heard a frame in the last PORT_HOLD_MS
 // has company where it is and probes nothing: a probe's tick deafened a
 // Party Pack host to the Zero buttons pressed on its channel, and a press
-// sent then was lost (2026-12-02, #85).
+// sent then was lost (2026-12-02, #353).
 // THE GATHER. A group larger than two meets where its pinned member is
 // (2026-12-05: a T-Deck and a CoreS3 at home heard each other's ports, so
 // neither probed, and a P4 pinned to its AP's 6 was never found). A port's

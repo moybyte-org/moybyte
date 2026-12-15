@@ -108,7 +108,7 @@ by board, is #158's.
 | the teapot's model, derived from the example's generated mesh | `teapot.moy/teapot.obj` (derived by the same script, `--carts` writing it into the carts repository) |
 | the film's code and Jet configuration, from the same JetExamples commit | `examples/esp32-neon-film/main/` (the same script) |
 | the film's artwork, derived from its generated headers | `esp88.moy/assets.bin` (the same, `--carts`) |
-| the teapot's native module's hooks, live clock and C++ runtime, in `runtime.cpp`'s place (`tools/jet_cart.py --native`, #81) | `native.cpp`, `native.h` |
+| the teapot's native module's hooks, live clock and C++ runtime, in `runtime.cpp`'s place (`tools/jet_cart.py --native`, #320) | `native.cpp`, `native.h` |
 
 A built cart is its source folder plus `main.wasm`, a board's signed
 `main.<chip>.aot` and, built with `--native`, the teapot's signed

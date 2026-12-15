@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Every screen the installer shows, rendered on the host (#111;
+"""Every screen the installer shows, rendered on the host (#385;
 native/moy_installer/README.md).
 
     installer_screens.py OUT_DIR [BOARD ...]

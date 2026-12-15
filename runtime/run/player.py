@@ -215,7 +215,7 @@ from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, _unbou
                         _format_newer, _api_newer, needs_notice, touches)
 from player_diag import PlayerDiag, _heap_stats, _moycore_sram
 from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
-import code_area as _code_area          # a compiled Python cart's code (#81)
+import code_area as _code_area          # a compiled Python cart's code (#320)
 from crash_guard import cart_proof as _cart_proof
 from binascii import crc32 as _crc32
 import moy_carts as _carts
@@ -935,7 +935,7 @@ class Player(PlayerDiag):
 
     def _release_native_code(self):
         """The esp32 port's exec arena given back as the front run ends with
-        no running set (#91): its blobs are PSRAM on an ESP32-S3 that has it
+        no running set (#360): its blobs are PSRAM on an ESP32-S3 that has it
         (tools/patch_native_code_psram.py) and internal SRAM on a board
         without, the dead run's machine code is all they hold, and kept to the
         next compile miss they were held at the desk. The cache
@@ -1771,7 +1771,7 @@ class Player(PlayerDiag):
         return False
 
     def _save_copy(self, project, src, ns):
-        """A source run on a console that saves its compiles (#81,
+        """A source run on a console that saves its compiles (#320,
         code_area.save_copy): the source compiled here, the native rewrite
         first and its bytecode where the emitter refuses it, as
         `_compile_python` compiles, and saved as the cart's compiled copy,

@@ -128,7 +128,7 @@ updater's available() is False and /update names the install page
 [[modules.device.group]]
 files = ["zero_svc.py"]
 why = """
-The apps' services this board runs (#81, owner 2026-12-07): an installed
+The apps' services this board runs (#320, owner 2026-12-07): an installed
 app's Lua service on moycore's services part, under its grant (moy_app), its
 window in the browser this board serves, as on the XIAO. A script with its
 signed chunk beside it loads from the code area ([store]); a service whose
@@ -139,7 +139,7 @@ with the reason and runs in the page."""
 # There is no PSRAM: a service's Lua state, its task, its rows and the app
 # ABI's state all come out of the one internal heap the store host, a page's
 # live socket and the SSH server use (native/moycore/moycore_svc.h, THE
-# COST; the figures on #81).
+# COST; the figures on #320).
 #
 # floor_kib: what a page needs of that heap, its load and its live socket at
 # their peak, kept free of the services and of SSH (THE FLOOR). A start that
@@ -152,13 +152,13 @@ floor_kib = 40
 # need where its app names none (zero_svc.need): what is left of the idle
 # heap past the floor, a service's COST and the first start's FIRST, with a
 # few KB to spare for the idle heap's spread between boots. Moy Mesh's
-# state, its scripts' images held in flash (#81,
+# state, its scripts' images held in flash (#320,
 # native/moy_store/code_area.md section 5) and its collector paced at once
 # (THE PACE), stays well under it.
 ram_kib = 36
 
 [store]
-# The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
+# The code area (#320, native/moy_store/code_area.md): a new store's LittleFS
 # takes the "vfs" partition's first 256 KiB alone and installed code the
 # rest, written once and run in place from the back. Here it holds the apps'
 # services' Lua chunks alone (device/zero_svc.py, THE CODE AREA; no Python
@@ -318,7 +318,7 @@ why = "No carts and no game run here: the browser plays them, a match included, 
 
 [[native.shared.take]]
 module = "moy_app"
-why = "The grant an installed app's service runs under and the roles it reaches (native/moy_app), beside moycore's services part: the apps' services this board runs (device/zero_svc.py; owner, 2026-12-07, #81)."
+why = "The grant an installed app's service runs under and the roles it reaches (native/moy_app), beside moycore's services part: the apps' services this board runs (device/zero_svc.py; owner, 2026-12-07, #320)."
 
 [[native.shared.deny]]
 module = "moy_ui"
@@ -354,7 +354,7 @@ why = "Its mix is moy_audio's, denied here: a stream has nowhere to play (the XI
 
 [[native.shared.take]]
 module = "moy_lua"
-why = "The vendored Lua 5.4 VM the apps' services run on (moycore's services part; #81)."
+why = "The vendored Lua 5.4 VM the apps' services run on (moycore's services part; #320)."
 
 [[native.shared.take]]
 module = "moycore"
@@ -362,12 +362,12 @@ part = "services"
 why = """
 The Lua tier's services alone (native/moycore/micropython.cmake, THE
 SERVICES PART): an installed app's service runs here while its window runs in
-the browser this board serves (device/zero_svc.py). Owner, 2026-12-07 (#81):
+the browser this board serves (device/zero_svc.py). Owner, 2026-12-07 (#320):
 a headless board with no PSRAM runs no carts, so the cart runtime, the PICO-8
 machine, the raster and the glass the XIAO takes with moycore whole (its
 2026-11-26 decision, which stands on boards with PSRAM) would never run here.
 The services part costs 261 KiB of flash against the whole module's 568 KiB
-(#81's measurements), and the factory slot grew for it (the partition CSV)."""
+(#320's measurements), and the factory slot grew for it (the partition CSV)."""
 
 [[native.shared.deny]]
 module = "moy_prof"
@@ -380,9 +380,9 @@ why = "No compiled carts run here (the XIAO's reason)."
 [[native.shared.take]]
 module = "moy_elf"
 part = "xip"
-why = """A C module run in place from the code area (native/moy_elf/moy_xip.h, #81):
+why = """A C module run in place from the code area (native/moy_elf/moy_xip.h, #320):
 this board has no PSRAM to relocate one into, and its slot has no room for the
-relocating loader and the process model (#81 has their cost), so it takes the
+relocating loader and the process model (#320 has their cost), so it takes the
 in-place part alone."""
 
 [[native.shared.take]]

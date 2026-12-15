@@ -40,7 +40,7 @@ def _need_lua():
 @pytest.mark.parametrize("cart", ("moybyte.brick_siege.moy", "moybyte.brick_siege_lua.moy"))
 def test_one_steel_block_holds_the_centre(cart):
     """The field's centre cell is steel (tile 9, stored +1 as `0a`), on both
-    tiers: indestructible, and no part of a wave's clear (#86, owner
+    tiers: indestructible, and no part of a wave's clear (#354, owner
     2026-12-10)."""
     with open(os.path.join(ROOT, "system_carts", cart, "map.moymap")) as f:
         rows = f.read().split("\n")

@@ -490,7 +490,7 @@ pane's right or bottom divider 8 desk units.
 | `link(action)` | a row that fires its action | `label=`, `value=`, `icon=`, `tag=`, `signal=`, `swatch=`, `sub=`, `count=`, `mark=` |
 | `toggle(label, name)` | a bool | `on=`, `hint=`, `when=` with `off=` (below) |
 | `slider(label, name, lo, hi)` | an int from lo to hi | `look="steps"`/`"blocks"`, `icon=`, `on=`, `when=` with `off=` (below) |
-| `field(label, name, max)` | a line of text | `hint=` shown empty, `commit=True` a draft written on Enter, `edit="open"` its edit open as focus comes onto it (§4), `keys="number"` the on-screen keyboard opens on its numbers (#58; what the field takes is as without it), `keys="name"` a name's characters alone (a-z 0-9 _ -, a capital typed as its small letter, a space as -, _ and - never first; any other key refused as typed), `secret=True` a `*` for each character but the one the on-screen keyboard typed last, plain for a second of the loop's clock (`MOY_UI_PEEK_MS`; a keyboard's key or a paste never shows), `grow=`, `on=`, `changed=`, `when=` with `off=` (below) |
+| `field(label, name, max)` | a line of text | `hint=` shown empty, `commit=True` a draft written on Enter, `edit="open"` its edit open as focus comes onto it (§4), `keys="number"` the on-screen keyboard opens on its numbers (#239; what the field takes is as without it), `keys="name"` a name's characters alone (a-z 0-9 _ -, a capital typed as its small letter, a space as -, _ and - never first; any other key refused as typed), `secret=True` a `*` for each character but the one the on-screen keyboard typed last, plain for a second of the loop's clock (`MOY_UI_PEEK_MS`; a keyboard's key or a paste never shows), `grow=`, `on=`, `changed=`, `when=` with `off=` (below) |
 | `seg(label, name)` | one of an enum's values, or of a model's rows | `labels=`, `text=`, `icons=` (over a `row_of`, each row's icon before its word), `look=` (`seg`, `cycle`, `swatches`, `pictures`), `on=` |
 | `tabs(name, labels)` | a tab strip over an enum, or over a `row_of` a tab a row; a `switch` on the same name is its body | `icons=`, `offered=`, `hint=`, `text=` |
 | `stepper(value, prev, next)` | "‹ value ›", its chevrons two actions | `tone="dim"`, `grow=` |
@@ -1213,7 +1213,7 @@ derives it from what the surface holding the keys has focused, and a menu
 over it is game mode. So every action is a stop (a button, a link, a list
 row, a menu item), and a key shortcut only ever doubles one. A field's open edit on
 a console that takes touch or a pad and has no keyboard in hand docks the
-on-screen keyboard under the page (#58, `runtime/shell/console_osk.py`): the
+on-screen keyboard under the page (#239, `runtime/shell/console_osk.py`): the
 page lays out above it and its focused field scrolls into view there, a
 `secret` field gets a Show key, a `keys="number"` field opens it on its
 numbers (focus moving on to another field opens it as that one's keys
@@ -2394,7 +2394,7 @@ the console's own apps take this path. **Files** (`runtime/apps/files_app.py`,
 the Layer class below from it, which its manifest's `entry` names. Calc
 (`system_carts/moybyte.calc.moy`) is a built-in app cart instead, the
 same page as a cart's `build` with its window floor in `ui.app(min=)`: it
-runs from the store's code area like any installed app (#81), and keeps
+runs from the store's code area like any installed app (#320), and keeps
 the `calc` marker so an older console still opens the Calc it froze.
 
 **The two files.** An identity cart, `system_carts/moybyte.<slug>.moy`,

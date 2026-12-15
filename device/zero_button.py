@@ -16,7 +16,7 @@ A press leaves on its LEADING edge: the loop samples BOOT every POLL_MS and
 sends the first level that differs from the last one taken, then takes no
 other for DEBOUNCE_MS (the contact's bounce). Waiting for the level to hold
 DEBOUNCE_MS first put the whole debounce, and a 10 ms poll, in front of
-every press (#85).
+every press (#353).
 
 Holding BOOT for 5 s (or pressing RST) exits Button Mode and reboots cleanly
 back into the normal Zero store host.

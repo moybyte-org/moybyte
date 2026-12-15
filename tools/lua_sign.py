@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Signed Lua chunks: what lets a Lua cart's code run from the code area in
-place (native/moy_store/code_area.md section 5, #81).
+place (native/moy_store/code_area.md section 5, #320).
 
 A cart's script `x.lua` gets `x.luac` beside it: the script compiled by this
 tree's VM and dumped stripped and aligned (tools/lua_dump.c, LUA_DUMP_FIXED;

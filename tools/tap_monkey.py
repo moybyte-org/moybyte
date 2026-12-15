@@ -19,9 +19,9 @@ taps change nothing, which need a second tap, and which raise.
     python3 tools/tap_monkey.py --board p4 --out DIR [--only desk,settings] [--random 8]
     python3 tools/tap_monkey.py --report DIR/p4_taps.json [--top 25]
 
-The question is #84's (the window manager) as the owner put it on
+The question is #352's (the window manager) as the owner put it on
 2026-12-02: "some are slow some are fast some need to be tapped twice".
-The numbers go to #84, never into a doc.
+The numbers go to #352, never into a doc.
 
 **The screens** are set up on the live console the way `tools/wm_split.py`
 sets its screens up (its console half is loaded first, and its desk reset

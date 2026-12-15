@@ -577,7 +577,7 @@ CONFIGS = {
     "p4_1024x600_cs2_fs1_osk": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="osk"),
-    # A gamepad the input in use (#60): the surfaces a first-time user
+    # A gamepad the input in use (#242): the surfaces a first-time user
     # meets, their bands in the pad's keys, on the T-Deck's canvas and the
     # P4's desk
     "tdeck_320x240_fs1_pad": dict(
@@ -594,7 +594,7 @@ CONFIGS = {
     "p4_1024x600_cs2_fs1_setup": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="setup"),
-    # The kids desk (#86 step 3): its home's tabs, the desk's column and
+    # The kids desk (#354 step 3): its home's tabs, the desk's column and
     # Projects (the P4's), and its Settings
     "tdeck_320x240_fs1_kids": dict(
         sys_size=None, font_scale=1, windowed=False, variant="dark",
@@ -1587,7 +1587,7 @@ def _panel_item(ws):
     return it
 
 
-# The on-screen keyboard (#58, runtime/shell/console_osk.py): on a handheld
+# The on-screen keyboard (#239, runtime/shell/console_osk.py): on a handheld
 # with a pad and touch (the CoreS3's inputs), the letters under Settings'
 # Name with the pad's key ringed, the 123 page, the Wi-Fi password as dots
 # and shown, and Notes' New note; on the desk under touch, the Settings
@@ -1670,7 +1670,7 @@ def _osk_plan(ws, cfg):
             ("osk_wifi_shown", shown), ("osk_notes_new", notes)]
 
 
-# A gamepad joined beside touch (#60): each surface a first-time user meets
+# A gamepad joined beside touch (#242): each surface a first-time user meets
 # with the pad the input in use, so its band names the pad's keys (A, B, X
 # Menu, Y More, L R) and no keyboard's letter.
 PAD_HANDHELD = ("pad_home", "pad_sysmenu", "pad_settings", "pad_getcarts", "pad_files",

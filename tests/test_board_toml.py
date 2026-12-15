@@ -344,7 +344,7 @@ def test_board_values_carry_what_board_toml_says(tmp_path):
 
 
 def test_every_desk_states_its_lua_floor_and_the_spine_sets_it(tmp_path):
-    """The Lua heap's internal-SRAM floor once the desk is up (#105 item 3) is
+    """The Lua heap's internal-SRAM floor once the desk is up (#371 item 3) is
     board.toml's `[lua] desk_floor_kib` on every board that builds the desk
     (stages device/desktop_spine.py): a number measured per board, never one
     inherited by omission. It reaches moycore as MOYCORE_DESK_FLOOR_KIB
@@ -572,7 +572,7 @@ def test_every_board_takes_the_app_abi(board):
     """native/moy_app is the app ABI's kernel half
     (docs/history/kernel_appabi_2026-10.md): every console takes it, and both
     Zeros for the apps' services they run (device/zero_svc.py, #256; the C3
-    over moycore's services part, #81)."""
+    over moycore's services part, #320)."""
     takes = board_config.native_takes(BOARDS[board])
     denies = board_config.native_denials(BOARDS[board])
     assert "moy_app" in takes or "moy_app" in denies, (

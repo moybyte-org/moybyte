@@ -1,4 +1,4 @@
-"""The first ten minutes on glass (#28, #86 step 3): the first-run setup a
+"""The first ten minutes on glass (#129, #354 step 3): the first-run setup a
 new console opens on its first frame, walked on the board by the inputs a
 person has, to a first thing made -- the on-glass half of
 tests/test_first_ten_minutes.py, which walks every step's controls on the

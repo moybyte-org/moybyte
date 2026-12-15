@@ -185,7 +185,7 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   heap, so a 20 KB request a collect cannot place added a megabyte that stayed;
   `MOYBYTE_GC_GROW_MAX` (`moybyte_patch_gc_grow_step`) caps a growth, a bigger
   request still getting its own size: 512 KB on the S3s, and on the P4s the
-  value each board's soak chose (#96), because every area lengthens every
+  value each board's soak chose (#363), because every area lengthens every
   collection.
   Every area is a block of the PSRAM ledger's HEAP row, taken as 64 KB pages
   where it can be (`moybyte_patch_gc_ledger`; `native/moy_kernel/moy_mem.h`,
@@ -512,7 +512,7 @@ stages 1–6 all absent. Its README is the authority; what bites:
   learned map (`tools/board.py ports --remember <serial>=xiao_zero`).
 - **The Zeros run apps' services** (#256, `device/zero_svc.py`): the XIAO
   takes moycore and moy_lua whole (owner, 2026-11-26), the C3 moycore's
-  services part beside moy_lua and moy_app (owner, 2026-12-07, #81:
+  services part beside moy_lua and moy_app (owner, 2026-12-07, #320:
   `part = "services"` on its take, held by `tests/test_moycore_services.py`),
   and an installed app's Lua service starts with the board, holds its
   devices and is the service the page's window reaches over the live

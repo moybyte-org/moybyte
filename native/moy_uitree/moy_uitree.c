@@ -1679,7 +1679,7 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
     }
     if (kind == UIT_FIELD && (!strcmp(name, "edit") || !strcmp(name, "keys"))) {
         // edit="open": focus coming onto it begins its edit; keys="number": the on-screen
-        // keyboard opens on its numbers (#58), which draws nothing; keys="name": it takes
+        // keyboard opens on its numbers (#239), which draws nothing; keys="name": it takes
         // a name's characters alone (the contract checked the words)
         if (!strcmp(src, "open"))
             N->lit |= NL_OPEN;

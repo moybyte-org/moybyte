@@ -3,7 +3,7 @@ lacks, nor `Exception.__init__`. CPython has them, so every host test passes
 and the first call on a board or in the browser is an AttributeError: Files'
 `kind.capitalize()` crashed the browser console on open (2026-10-18), and
 the editor handle's refusal of a too-big file, `Exception.__init__(self,
-name)`, crashed the T-Deck when Notes opened a 600 KB download (#85)."""
+name)`, crashed the T-Deck when Notes opened a 600 KB download (#353)."""
 
 import glob
 import os

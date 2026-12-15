@@ -529,7 +529,7 @@ def drift(samples, band):
 
 
 # Each metric's unit and direction, the ledger's Zeros rows in this order.
-# The memory the board pass measures on every board (#81), as the Zero reads
+# The memory the board pass measures on every board (#320), as the Zero reads
 # it through the raw REPL: the code area (moy_code.stats, the consoles' CODE
 # line) and the app services' Lua heap (moycore.svc_budget's held bytes, the
 # OWNERS line's lua_svc), each None where the image lacks it.

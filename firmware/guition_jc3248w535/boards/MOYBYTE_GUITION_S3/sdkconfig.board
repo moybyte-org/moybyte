@@ -8,7 +8,7 @@
 # transferable, per docs/board_ports_2026-08.md).
 
 # 16MB flash in QIO (owner question 2026-12-09, A/B'd on this glass against
-# the DIO the ESPHome build ran, the numbers in #81): the firmware, the frozen
+# the DIO the ESPHome build ran, the numbers in #320): the firmware, the frozen
 # bytecode, a saved copy's native code and a compiled cart run from flash
 # through the 32 KB instruction cache, and QIO refills every miss over four
 # data lines where DIO has two. The flash is a BOYA part (JEDEC 0x68 0x4018),

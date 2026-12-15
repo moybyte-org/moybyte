@@ -89,7 +89,7 @@ product), with the owner's later calls dated where they land.
   a per-cart exception; the larger reserve was measured and declined
   (2026-09-26, #158).
 - **An installed module's text runs in place from flash (owner, 2026-12-04,
-  #81; it replaced 2026-09-26's "module text in a flash partition, declined").**
+  #320; it replaced 2026-09-26's "module text in a flash partition, declined").**
   The partition was declined because it was a second writer and a fixed
   split; the code area is neither: one writer for every tier, the store's own
   partition and mapping, and an extent held while a session runs from it
@@ -104,8 +104,8 @@ product), with the owner's later calls dated where they land.
   module's only where the operations the chip's code would reach through a
   library call or a constant in data (`tools/wasm_module.py`'s
   `XIP_RUNTIME_OPS`: f64, i64 division, a few more) call the runtime; the
-  cost and the PSRAM it gives back are #81's measurements.
-- **One build, `xip 1`, on every board (2026-12-15, #81).** A relocated
+  cost and the PSRAM it gives back are #320's measurements.
+- **One build, `xip 1`, on every board (2026-12-15, #320).** A relocated
   build kept beside it, for the consoles with PSRAM to spare, was measured
   and declined: once the XIP build ran the chip's own instructions
   (a543368b2) and fixed-size memories' constant bounds and direct calls
@@ -418,7 +418,7 @@ using under a third of its 16 KB. The number that pins this is `WASM_RUN_SRAM_MA
 has them and mapped side by side, so a heap cut into pieces still gives a cart
 its memory while the pieces add up, and a cart's end gives every page back.
 The heap's own block comes first, because a cart's frame measured slower with
-its memory in pages (Doom on the Waveshare P4, #96). The runtime asks its
+its memory in pages (Doom on the Waveshare P4, #363). The runtime asks its
 platform for a linear memory through `os_mmap` with no access
 (`MMAP_PROT_NONE`, the one such call this build makes), grows it through
 `os_mremap` and frees it through `os_munmap`; the link wraps the three

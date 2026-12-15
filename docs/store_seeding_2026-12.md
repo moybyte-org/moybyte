@@ -322,7 +322,7 @@ boards and the browser (`targets`), and its removal holds like any other.
 
 Paint, Storybook, Music, My Art and Terminal are system apps whose
 modules only they import on every console board (§11 row 5); Calc, the
-sixth, became a built-in app cart on 2026-12-08 (#81). They follow
+sixth, became a built-in app cart on 2026-12-08 (#320). They follow
 Junior the same way, one per landing, each with the host it needs (most need
 nothing beyond the app API's contexts, `docs/app_api_v1.md`). Two crossings
 come first: the shell's media status calls `music_app.follow`
@@ -481,7 +481,7 @@ from `sys.modules`.
 4. **Junior on the handhelds.** Junior opens on a desk only. As a cart it
    could reach a handheld later with a layout of its own; is that wanted, or
    does Junior stay a desk app?
-5. **ROMFS (§4.1).** Answered (owner, 2026-12-04, #81): every tier runs its
+5. **ROMFS (§4.1).** Answered (owner, 2026-12-04, #320): every tier runs its
    installed code in place; `native/moy_store/code_area.md` is the design.
 6. **The other apps (§4.5).** The five left, or only the big three
    (Storybook, Paint, Music), leaving Terminal frozen? (Calc is a cart.)

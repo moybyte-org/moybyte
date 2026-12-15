@@ -1,4 +1,4 @@
-"""The Blocks editor under a finger (#14, stage 1): every block's picture,
+"""The Blocks editor under a finger (#93, stage 1): every block's picture,
 the outline's rows and slots sized for touch on the desk, and the number
 picker a small range opens instead of the keypad."""
 

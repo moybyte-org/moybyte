@@ -3,7 +3,7 @@
 manager, Settings, the undo router): a booted desk has built none of them nor
 imported their modules, and each is there the moment something reads it.
 
-The boot's module set is pinned by directory (#112 box 3, an app's modules
+The boot's module set is pinned by directory (#386 box 3, an app's modules
 load when it opens): of the Editor stack (runtime/editors) only the open
 cart's workspace (`project`, `project_store`: the Player runs every cart
 through it), and of the system app screens (runtime/system/*_ui.py) none,

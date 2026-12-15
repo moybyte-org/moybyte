@@ -194,7 +194,7 @@ def test_an_unbound_global_marks_its_line(tmp_path):
            / "main.py").read_text()
     ws = _make_ws_with_cart(tmp_path, src)
     ws.frame(1 / 30)
-    # The error says what to do (#87).
+    # The error says what to do (#356).
     assert ws.cart_error == ("`ballx` is changed inside `step`: "
                              "add `global ballx` at the top of `step`")
     assert ws.run.player.crash_line == 7

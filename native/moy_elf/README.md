@@ -177,7 +177,7 @@ toolkit's `ui` rows are deferred for this tier (`"elf": "deferred"`).
 The C3 Zero takes the in-place part alone (board.toml's take `part = "xip"`,
 `micropython.cmake`'s THE XIP PART): `moy_xip.h`'s loader, the native tier's
 admission into the code area and the verdict, without Espressif's loader or
-the process model, which its slot has no room for (#81 has the cost). A C3
+the process model, which its slot has no room for (#320 has the cost). A C3
 module is built to run in place (`tools/elf_xip.py`, `-ffixed-s11`): its
 text and rodata stay in its code-area extent, run through the instruction
 bus's alias of the store's mapping, and its data, bss and GOT are one block
@@ -197,7 +197,7 @@ comparator with s11 its own).
 
 An S3 module is relocated into PSRAM and runs there through the instruction
 bus's alias; none runs in place (2026-12-12, measured again 2026-12-15 after
-the frame hand-off's copies went, b538bc7dd and e17761bb7, #81). A
+the frame hand-off's copies went, b538bc7dd and e17761bb7, #320). A
 prototype that relocated Jet Teapot's text against a flash slot and ran it
 from there (branch `s3native-xip-proto`, 3f1c6480e) ran at the speed of the
 same text in PSRAM on the T-Deck and the CoreS3: both go through one
