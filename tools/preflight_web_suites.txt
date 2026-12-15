@@ -1,0 +1,40 @@
+# The browser suites tools/preflight.sh's browser lane runs, in real Chrome,
+# one test file a line: every file gated on MOYBYTE_WEB_E2E is here
+# (tests/test_preflight_web_filter.py), since nothing else runs them.
+tests/test_web_sync_e2e.py
+tests/test_web_persist_e2e.py
+tests/test_web_board_system_e2e.py
+tests/test_web_term_e2e.py
+tests/test_web_live_e2e.py
+tests/test_web_takeover_e2e.py
+tests/test_web_glass_e2e.py
+tests/test_web_p8_e2e.py
+tests/test_web_update_e2e.py
+tests/test_web_store_e2e.py
+tests/test_web_wasm_e2e.py
+tests/test_web_music_e2e.py
+tests/test_web_first_run_e2e.py
+tests/test_web_boot_anim_e2e.py
+tests/test_web_chime_e2e.py
+tests/test_web_audio_stream_e2e.py
+tests/test_web_sound_e2e.py
+tests/test_web_desk_input_e2e.py
+tests/test_web_gamepad_e2e.py
+tests/test_web_loader.py
+tests/test_web_link_e2e.py
+tests/test_web_setup_e2e.py
+tests/test_web_page_rows_e2e.py
+tests/test_web_zero_wifi_e2e.py
+tests/test_web_live_dev_e2e.py
+tests/test_web_load_progress_e2e.py
+tests/test_web_site_embed_e2e.py
+tests/test_web_pointer_e2e.py
+tests/test_web_wake_lock_e2e.py
+tests/test_web_clip_e2e.py
+tests/test_web_mic_e2e.py
+tests/test_web_soft_keyboard_e2e.py
+tests/test_web_touch_e2e.py
+tests/test_web_fonts.py
+tests/test_web_look_parity.py
+tests/test_editor_ladder_icons.py
+tests/test_site_flash.py

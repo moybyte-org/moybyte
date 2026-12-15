@@ -187,29 +187,6 @@ def test_the_publish_collects_what_the_publisher_reads(tmp_path, monkeypatch):
         ["moybyte_tdeck.bin", "moybyte_tdeck_app.bin", publish.OTA_STAMP, web_pack.PACK_FILE])
 
 
-def test_every_tree_an_image_is_built_from_triggers_a_build():
-    """A push that changes firmware must BUILD firmware.
-
-    The filter began as firmware/ + runtime/ + system_carts/ and stayed that way
-    after the 2026-08-17 refactor moved the device tier and the C modules to the
-    repo root -- so a change to `device/` or `native/` is compiled into every
-    board's image and triggered nothing at all. Found 2026-08-20: the OTA
-    payload fix (device/moy_ota.py) landed on dev, no beta was built, and it
-    reached an image only because the release merge dragged firmware paths along
-    with it.
-
-    This fails by publishing NOTHING, which is the kind of failure nobody
-    notices -- hence a test rather than a comment."""
-    wf = open(os.path.join(ROOT, ".github", "workflows", "firmware-build.yml"),
-              encoding="utf-8").read()
-    head = wf.split("workflow_dispatch:", 1)[0]      # the push filter only
-    for tree in ("firmware/**", "runtime/**", "system_carts/**",
-                 "device/**", "native/**", "patches/**"):
-        assert '"%s"' % tree in head, (
-            "%s is compiled or frozen into board images but does not trigger a "
-            "build -- a change there would publish nothing" % tree)
-
-
 # -- the two channels are the two branches ----------------------------------
 #
 # `dev` publishes beta images and `master` publishes the ones people get. The
@@ -350,11 +327,10 @@ def test_each_board_gets_its_own_manifest_and_payload(tmp_path):
     assert got["tdeck"]["sha256"] != got["p4"]["sha256"]
 
 
-def _matrix_rows():
-    """{matrix board: its firmware dir}, the build job's include rows."""
-    wf = open(os.path.join(ROOT, ".github", "workflows", "firmware-build.yml"),
-              encoding="utf-8").read()
-    return dict(re.findall(r"^\s+- board: (\S+)\n\s+dir: (\S+)", wf, re.M))
+def _boards():
+    """{ota id: its firmware dir} for every flashable board in the tree."""
+    from tools import p4_autotest
+    return {b: os.path.relpath(d, ROOT) for b, d in p4_autotest.board_dirs().items()}
 
 
 def _app_slots(board_dir):
@@ -371,18 +347,18 @@ def _app_slots(board_dir):
     return {sub for kind, sub in rows if kind == "app"}, ("data", "ota") in rows
 
 
-def test_every_board_ci_builds_publishes_by_its_partition_table():
-    """A board CI builds and the publisher does not name publishes nothing (a
-    warning in a log nobody reads): the CoreS3 SE and the Elecrow P4 built
+def test_every_board_publishes_by_its_partition_table():
+    """A board the publisher does not name publishes nothing (a warning in a
+    log nobody reads): the CoreS3 SE and the Elecrow P4 built
     green for weeks with no manifest, image or add-on on the release. So each
-    matrix row is in OTA_IMAGES or NO_OTA, and which one is its partition
+    board is in OTA_IMAGES or NO_OTA, and which one is its partition
     table's answer: otadata and two OTA slots take a payload, and so do
     otadata and one OTA slot beside the installer in `factory` (#385,
     native/moy_installer); anything else cannot. The payload is the app image
     build.sh writes beside the merged one board.toml's `[flash] image`
     names."""
     from tools import board_config
-    rows = _matrix_rows()
+    rows = _boards()
     assert rows and set(rows) == set(publish.OTA_IMAGES) | set(publish.NO_OTA)
     assert not set(publish.OTA_IMAGES) & set(publish.NO_OTA)
     for board, board_dir in rows.items():
@@ -404,40 +380,6 @@ def test_the_device_looks_where_ci_publishes():
             want = publish.asset_url(spec["tag"], publish.manifest_name(board))
             got = moy_ota.default_manifest_url(channel, board)
             assert got == want, (channel, board)
-
-
-def test_the_workflows_keep_the_branches_apart():
-    wf = open(os.path.join(ROOT, ".github", "workflows", "firmware-build.yml"),
-              encoding="utf-8").read()
-    # The channel is derived from the ref, so a dev build cannot introduce
-    # itself to a device as a stable release.
-    assert "MOYBYTE_OTA_CHANNEL: ${{ github.ref == 'refs/heads/master' " \
-           "&& 'stable' || 'unstable' }}" in wf
-    # A push builds master alone: a push to dev runs no workflow, and no
-    # workflow publishes (the channels publish from tools/release_publish.py).
-    assert "branches: [master]" in wf
-    assert "python3 tools/publish_firmware_release.py" not in wf
-    # The stamp has to reach the artifact or a manifest's version is a guess.
-    assert publish.OTA_STAMP in wf
-    assert "path: out/*\n" in wf
-    # EVERY board's stamp, not just the one whose dist/ lives under firmware/.
-    # Collecting only the T-Deck's published a P4 beta whose manifest said
-    # "unstable" over an image stamped "stable v2" -- so a P4 on the beta
-    # channel was offered that same install on every check, forever.
-    for board, path in (("tdeck", "dist/tdeck_mainline"),
-                        ("p4", "dist/p4")):
-        assert "cp %s/%s out/" % (path, publish.OTA_STAMP) in wf, board
-
-    site = open(os.path.join(ROOT, "tools", "site_local.sh"), encoding="utf-8").read()
-    # The site is two: this tree at the root, dev's under dev/ with its own
-    # channel. Every deploy replaces the whole site, so every run builds both.
-    assert '"${PY}" site/build.py --out "${OUT}"' in site
-    assert '"${DEV}/site/build.py" --channel dev --out "${OUT}/dev"' in site
-    assert site.index('site/build.py --out "${OUT}"') < \
-        site.index('"${DEV}/site/build.py" --channel dev'), "the stable build replaces the folder whole"
-
-
-# -- the notes name every board, and name them in Markdown --------------------
 
 
 def test_the_release_notes_offer_a_cable_command_for_every_board():

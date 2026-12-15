@@ -90,16 +90,6 @@ def test_make_builds_the_unix_micropython_at_the_pinned_tag():
     assert r.stdout.split()[-1] == PINS["MOYBYTE_MPY_TAG"]
 
 
-def test_ci_keys_its_caches_on_the_pins_and_checks_the_patches():
-    fw = _read(".github/workflows/firmware-build.yml")
-    assert "tools/upstream_pins.env >> \"$GITHUB_OUTPUT\"" in fw
-    assert "idf-${{ matrix.board }}-${{ runner.os }}-${{ steps.pins.outputs.MOYBYTE_IDF_VER }}" in fw
-    assert "tools/patch_check.py" in fw
-    for wf in ("firmware-build.yml", "web-e2e.yml"):
-        for key in re.findall(r"key: (web-runner-.*)", _read(".github/workflows/" + wf)):
-            assert "upstream_pins.env" in key, (wf, key)
-
-
 # -- the patch check -------------------------------------------------------------
 
 def _git(tree, *args):

@@ -33,11 +33,12 @@ paths:
 - **The hosted console's browser suites have one net, and their skips have TEETH.**
   The `tests/test_web_*_e2e.py` suites (sync, persist, p8, update, store, wasm) are
   the only checks that drive the wasm head in real headless Chrome; all are
-  gated on `MOYBYTE_WEB_E2E`. No GitHub workflow runs anything (GitHub flagged
-  the organisation on 2026-11-28), so `tools/preflight.sh`'s browser lane is
-  their only run: `--web` forces it, and a change under the paths
-  `web_touched` lists runs it without asking. It reads the suites from
-  `.github/workflows/web-e2e.yml`'s drive step, which stays the list of record.
+  gated on `MOYBYTE_WEB_E2E`. GitHub Actions runs the host suite alone
+  (owner, 2026-12-15), so `tools/preflight.sh`'s browser lane is their only
+  run: `--web` forces it, and a change under the paths `web_touched` lists
+  runs it without asking. It runs the suites `tools/preflight_web_suites.txt`
+  lists, the list of record, which names every suite gated on
+  `MOYBYTE_WEB_E2E` (`tests/test_preflight_web_filter.py`).
   Prerequisites resolve through `tests/web_e2e.py`, which warns and skips on a
   bench but FAILS under `CI`/`MOYBYTE_REQUIRE_WEB_E2E` (which the lane sets) —
   same doctrine as `MOYBYTE_REQUIRE_UNIX_MP`. A skip is the right answer to a

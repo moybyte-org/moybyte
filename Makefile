@@ -494,7 +494,7 @@ vendor-jet-carts:
 
 # Each vendor pin above against OSV.dev, NVD and its upstream's GitHub security
 # advisories; fails on one tools/vendor_advisories_ack.json does not acknowledge.
-# Needs the network; .github/workflows/vendor-advisories.yml runs it weekly.
+# Needs the network; run by hand, since the answer moves with the databases.
 #   make vendor-advisories
 vendor-advisories:
 	$(PYTHON) tools/vendor_advisories.py
