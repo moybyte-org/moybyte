@@ -116,7 +116,7 @@ local RUN = __moy_uitree_run
 __moy_uitree_run = nil
 -- what runs (uit_run) and what it does: the store answers each by them (BACK.gate)
 local RUN_NONE, RUN_HANDLER, RUN_BUILD = 0, 1, 2
-local OP_WRITE, OP_READ, OP_COMMAND, OP_ASK, OP_POST = 0, 1, 2, 3, 4
+local OP_WRITE, OP_READ, OP_COMMAND, OP_ASK, OP_POST, OP_PICTURE = 0, 1, 2, 3, 4, 5
 
 -- op `op` on `k` (a state's name, or a command's) now, as the app's store answers it: its
 -- refusal raised at `at`
@@ -371,11 +371,7 @@ local PICS = {}
 local BACK_PICS = { moved = nil }       -- the back end's: a picture's source moved
 local function pic_moved(text) if BACK_PICS.moved then BACK_PICS.moved(text) end end
 local function in_a_handler(verb, key)
-  if not in_handler then
-    fail("S06", where(), "ui.pictures." .. verb .. "(" .. describe(key) .. ") outside a handler", "a handler",
-         sealed and "a call from a service or a callback" or "a call at the module's top level",
-         "call it in a handler, or in the opened hook")
-  end
+  gate(OP_PICTURE, "ui.pictures." .. verb .. "(" .. describe(key) .. ")", where())
 end
 T.pictures = {}
 function T.pictures.put(key, o)

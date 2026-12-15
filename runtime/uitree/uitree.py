@@ -234,7 +234,7 @@ def _rule(rule, *args, where=None, code=None):
 # what runs as an app reads, writes or commands, and what it does: the engine's run rules
 # (moy_uitree_check.h's uit_check_run), which the app's store answers (`Builder.gate`)
 RUN_NONE, RUN_HANDLER, RUN_BUILD, RUN_DRAW = 0, 1, 2, 3
-OP_WRITE, OP_READ, OP_COMMAND, OP_ASK, OP_POST = 0, 1, 2, 3, 4
+OP_WRITE, OP_READ, OP_COMMAND, OP_ASK, OP_POST, OP_PICTURE = 0, 1, 2, 3, 4, 5
 
 
 def _gate(op, k, st=None):
@@ -2771,10 +2771,10 @@ class Pictures:
 
     def _held(self, verb, key):
         """The running engine's pictures and their gens, for `verb` of `key`."""
+        bad = _gate(OP_PICTURE, "pictures.%s(%r)" % (verb, key))
+        if bad is not None:
+            raise bad
         app = _NOW.app
-        if app is None:
-            raise UIError("S06", "pictures.%s(%r) outside a handler" % (verb, key), where=_caller(),
-                          fix="from a handler, or from the app's own work through engine.run(fn, ...)")
         own = getattr(app, "own_pics", None)
         if own is None:
             own = app.own_pics = ({}, {})       # (key -> its source, key -> its gen)

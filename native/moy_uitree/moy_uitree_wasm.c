@@ -123,9 +123,11 @@ static void drawn(void *ud, int node, int model, int row, int x, int y, int w, i
         }
     }
     a->draw_row = model >= 0 ? row : -1;
+    int ran = uit_run(a->e, UIT_RUN_DRAW, node);     // its reads are a draw's: R01 off its reads=
     if (moycore_ui_draw_call != NULL && !a->trapped && moycore_ui_draw_call(node, x, y, w, h) < 0) {
         a->trapped = 1;
     }
+    uit_run(a->e, ran, -1);
     a->draw_row = -1;
 }
 
@@ -1120,10 +1122,17 @@ int32_t moy_uitree_wasm_set_model(void *x, int32_t slot, int32_t n, const uint8_
     return check(a, r, "set_model", name);
 }
 
+// A read the run rules refuse (uit_read: in a build, or in a canvas's draw off its reads=)
+#define READABLE(a, slot, row)                                                  \
+    if (uit_read(a->e, (int)(slot)) < 0) {                                      \
+        return refuse(a, UIT_E_CHECK, row, uit_str(a->e, a->e->slots[slot].name), NULL); \
+    }
+
 int32_t moy_uitree_wasm_get_int(void *x, int32_t slot) {
     (void)x;
     APP(a);
     SLOT(a, slot, "get_int");
+    READABLE(a, slot, "get_int");
     return uit_get_int(a->e, (int)slot);
 }
 
@@ -1136,6 +1145,7 @@ int32_t moy_uitree_wasm_get_text(void *x, int32_t slot, uint8_t *out, uint32_t o
     (void)x;
     APP(a);
     SLOT(a, slot, "get_text");
+    READABLE(a, slot, "get_text");
     size_t n = 0;
     if (a->e->slots[slot].type == UIT_NUM) {        // a number: its digits, as the trace spells it
         uit_buf_t b = {0};
@@ -1156,6 +1166,7 @@ int32_t moy_uitree_wasm_get_cell(void *x, int32_t slot, int32_t row, int32_t f, 
     (void)x;
     APP(a);
     SLOT(a, slot, "get_cell");
+    READABLE(a, slot, "get_cell");
     const char *p = uit_get_cell(a->e, (int)slot, (int)row, (int)f);
     if (p == NULL) {
         char where[64];
@@ -1244,13 +1255,14 @@ static int moved(app_t *a, const char *kind, const char *key, size_t n) {
     return 0;
 }
 
-// The handler a put or a drop runs in, else S06 refused.
+// A put or a drop as the run rules take it (uit_command: in a handler alone, else S06).
 static int in_handler(app_t *a, const char *row, const char *key) {
-    if (a->handler >= 0) {
+    char name[80];
+    snprintf(name, sizeof name, "pictures.%s('%s')", row + 9, key);
+    if (uit_command(a->e, UIT_OP_PICTURE, name) >= 0) {
         return 0;
     }
-    return refuse(a, uit_check_fail(a->e, "S06", "pictures.%s('%s') outside a handler", row + 9, key), row,
-                  key, NULL);
+    return refuse(a, UIT_E_CHECK, row, key, NULL);
 }
 
 int32_t moy_uitree_wasm_pictures_put(void *x, const uint8_t *key, uint32_t key_n, int32_t w, int32_t h,
