@@ -21,11 +21,12 @@ is not code:
     s11 being that segment's address in RAM;
   * T anywhere else outside the code (rodata, far data, a GOT entry):
     `lw rX, -4(k+1)(s11)`, slot k of the GOT below s11, which the start fills
-    with the address the auipc would have made had T lain where it lies now.
+    with a base B where it lies now: B is T rounded to the nearest 4 KB, and
+    each user of the auipc (its %pcrel_lo) gets T - B as its low part, so
+    every reference into one 4 KB window shares a slot (Doom's P4 module
+    needed 3278 slots, one an auipc's own value, and needs a few hundred).
 
-Both are one 32-bit instruction for one, and every user of the auipc
-(its %pcrel_lo) is left as it is: they add the same low part to the same
-value. A reference to code keeps its auipc, which runs at the instruction
+Each is one 32-bit instruction for one. A reference to code keeps its auipc, which runs at the instruction
 bus's address. Rodata goes through the GOT on a C3, at its data-bus address;
 a P4 reads its flash at the address it executes it, so there a reference to
 rodata keeps its auipc too (`ro_pcrel`, tools/elf_cart.py's CHIPS), which
@@ -116,6 +117,7 @@ KEEP = {"BRANCH", "JAL", "CALL", "CALL_PLT", "PCREL_LO12_I", "PCREL_LO12_S", "RE
         "RVC_BRANCH", "RVC_JUMP", "ADD8", "ADD16", "ADD32", "SUB6", "SUB8", "SUB16", "SUB32",
         "SET6", "SET8", "SET16", "SET32", "32_PCREL", "NONE"}
 HI = {"PCREL_HI20", "GOT_HI20"}
+LO = {"PCREL_LO12_I", "PCREL_LO12_S"}
 
 
 class XipError(Exception):
@@ -206,6 +208,21 @@ class Elf:
 
 def _sext(v, bits):
     return v - (1 << bits) if v & (1 << (bits - 1)) else v
+
+
+def lo_imm(w, typ):
+    """The 12-bit immediate of a %pcrel_lo user `w` (an I- or S-type)."""
+    if typ == "PCREL_LO12_S":
+        return ((w >> 25) << 5) | ((w >> 7) & 0x1F)
+    return w >> 20
+
+
+def with_lo_imm(w, typ, imm):
+    """`w`, a %pcrel_lo user, with its immediate `imm`."""
+    imm &= 0xFFF
+    if typ == "PCREL_LO12_S":
+        return (w & 0x01FFF07F) | ((imm >> 5) << 25) | ((imm & 0x1F) << 7)
+    return (w & 0x000FFFFF) | (imm << 20)
 
 
 def writes_s11(text, base):
@@ -338,6 +355,7 @@ def analyse(data, ro_pcrel=False):
 
     census, refused = {}, []
     rewrites, slots = [], {}
+    users = {}                      # an auipc's address: its %pcrel_lo users' (offset, type)
     for _sec, name, rels, syms in e.relas():
         in_text = name == ".text"
         for off, typ, si, add in rels:
@@ -363,6 +381,8 @@ def analyse(data, ro_pcrel=False):
                     rewrites.append((off, where))
                 continue
             census[(tname, "")] = census.get((tname, ""), 0) + 1
+            if tname in LO:
+                users.setdefault((syms[si][1] + add) & 0xFFFFFFFF, []).append((off, tname))
             if tname not in KEEP:
                 refused.append("%s at %#x (%s)" % (tname, off, syms[si][0] or "a section"))
 
@@ -396,7 +416,7 @@ def analyse(data, ro_pcrel=False):
         if not borrows[lo]:
             refused.append("%s writes s11 at %#x (built without -ffixed-s11)" % (name, at))
 
-    patched = []
+    patched, far = [], []
     for off, where in rewrites:
         w = e.word(off)
         if w & 0x7F != 0x17:
@@ -407,10 +427,25 @@ def analyse(data, ro_pcrel=False):
         d = _sext((value - rw_lo) & 0xFFFFFFFF, 32)
         if where == SEG_RW and -NEAR <= d < NEAR:
             new = ((d & 0xFFF) << 20) | (S11 << 15) | (0 << 12) | (rd << 7) | 0x13
-        else:
-            k = slots.setdefault((value, where), len(slots))
-            new = (((-4 * (k + 1)) & 0xFFF) << 20) | (S11 << 15) | (2 << 12) | (rd << 7) | 0x03
+            patched.append((off, new))
+            continue
+        # THE WINDOWS: the slot holds a base B, 4 KB-rounded near the target
+        # T, and each %pcrel_lo user's low part becomes T - B, so every
+        # reference into one 4 KB window of the module shares one slot
+        mine = users.get(off, [])
+        targets = {(value + _sext(lo_imm(e.word(u), t), 12)) & 0xFFFFFFFF for u, t in mine}
+        if len(targets) != 1:
+            refused.append("an auipc at %#x whose %%pcrel_lo users name %d targets"
+                           % (off, len(targets)))
+            continue
+        target = targets.pop()
+        base = (target + 0x800) & ~0xFFF & 0xFFFFFFFF
+        k = slots.setdefault((base, where), len(slots))
+        new = (((-4 * (k + 1)) & 0xFFF) << 20) | (S11 << 15) | (2 << 12) | (rd << 7) | 0x03
         patched.append((off, new))
+        for u, t in mine:
+            patched.append((u, with_lo_imm(e.word(u), t, target - base)))
+        far.append((off, [u for u, _t in mine], target, where))
     if len(slots) > MAX_SLOTS:
         refused.append("%d GOT slots, past %d" % (len(slots), MAX_SLOTS))
 
@@ -418,11 +453,10 @@ def analyse(data, ro_pcrel=False):
     if inits[1] and not (rw_lo <= inits[0] and inits[0] + 4 * inits[1] <= rw_hi):
         refused.append("its constructors' table lies outside its data")
     align = max([s[8] for s in e.sh if rw_lo <= s[3] < rw_hi and s[2] & 2] + [4])
-    return {"elf": e, "census": census, "refused": refused, "patched": patched,
+    return {"elf": e, "census": census, "refused": refused, "patched": patched, "far": far,
             "slots": sorted(slots, key=slots.get), "fixups": fixups, "text": (t_lo, t_hi),
             "rx": (rx[2], rx[5]), "rw": (rw_lo, rw[4], rw[5], rw[1]), "inits": inits,
-            "align": min(align, 16), "entry": e.entry, "near": sum(
-                1 for _o, w in patched if w & 0x7F == 0x13)}
+            "align": min(align, 16), "entry": e.entry, "near": len(rewrites) - len(far)}
 
 
 # Xtensa's dynamic relocations (binutils' elf32-xtensa.c).
@@ -585,7 +619,7 @@ def report(plan):
         lines.extend("REFUSED: " + r for r in plan["refused"])
         return "\n".join(lines)
     lines.append("rewritten: %d auipc (%d to addi s11, %d through %d GOT slots); %d data pointers"
-                 % (len(plan["patched"]), plan["near"], len(plan["patched"]) - plan["near"],
+                 % (plan["near"] + len(plan["far"]), plan["near"], len(plan["far"]),
                     len(plan["slots"]), len(plan["fixups"])))
     lo, n = plan["rx"]
     _rw, filesz, memsz, _off = plan["rw"]

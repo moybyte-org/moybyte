@@ -48,11 +48,15 @@ def test_a_c3_module_reaches_its_data_only_through_s11(tmp_path):
     census = plan["census"]
     assert census[("PCREL_HI20", "data")] > 0 and census[("PCREL_HI20", "rodata")] > 0
     assert ("HI20", "") not in census                   # nothing absolute
-    assert len(plan["patched"]) == sum(n for (t, w), n in census.items()
-                                       if t in elf_xip.HI and w in ("data", "rodata"))
-    for _off, w in plan["patched"]:
-        assert (w >> 15) & 31 == elf_xip.S11 and w & 0x7F in (0x13, 0x03)
-    assert 0 < plan["near"] < len(plan["patched"])      # both kinds, the ring being far
+    auipcs = sum(n for (t, w), n in census.items()
+                 if t in elf_xip.HI and w in ("data", "rodata"))
+    assert plan["near"] + len(plan["far"]) == auipcs
+    users = {u for _o, us, _t, _s in plan["far"] for u in us}
+    for off, w in plan["patched"]:
+        if off not in users:
+            assert (w >> 15) & 31 == elf_xip.S11 and w & 0x7F in (0x13, 0x03)
+    assert plan["near"] > 0 and plan["far"]              # both kinds, the ring being far
+    assert len(plan["slots"]) < len(plan["far"])         # windows share their slots
     assert plan["inits"][1] == 1                        # its constructor
 
 
@@ -158,17 +162,26 @@ moy_xip.stop(h)
 
     for off, new in plan["patched"]:
         assert struct.unpack_from("<I", text, off)[0] == new    # the extent holds the rewrite
+    users = set()
+    for off, us, target, seg in plan["far"]:
+        # the slot's base plus each user's new low part is where the target lies now
+        rd, kind, imm = _decode(struct.unpack_from("<I", text, off)[0])
+        assert kind == "lw" and rd == (before.word(off) >> 7) & 31
+        assert us
+        for u in us:
+            w = struct.unpack_from("<I", text, u)[0]
+            typ = "PCREL_LO12_S" if w & 0x7F == 0x23 else "PCREL_LO12_I"
+            lo = elf_xip._sext(elf_xip.lo_imm(w, typ), 12)
+            assert (word_at(s11 + imm) + lo) & m32 == now(target, seg), hex(u)
+            users.add(u)
+    for off, new in plan["patched"]:
+        if off in users or off in {f[0] for f in plan["far"]}:
+            continue
         old = before.word(off)
         value = (off + (old & 0xFFFFF000)) & m32
         rd, kind, imm = _decode(new)
-        assert rd == (old >> 7) & 31
-        if kind == "addi":
-            assert (s11 + imm) & m32 == now(value, elf_xip.SEG_RW)
-        else:
-            k = -imm // 4 - 1
-            v, seg = plan["slots"][k]
-            assert v == value
-            assert word_at(s11 + imm) == now(value, seg)
+        assert kind == "addi" and rd == (old >> 7) & 31
+        assert (s11 + imm) & m32 == now(value, elf_xip.SEG_RW)
     # the data as the file has it, its pointers moved, the bss zero
     rw = block[ngot:]
     moved = {o: now(v, s) for o, v, s in plan["fixups"]}
