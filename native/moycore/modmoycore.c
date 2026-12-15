@@ -65,8 +65,11 @@
 #include "moy_json.h"
 #if __has_include("moy_play.h")
 #include "moy_play.h"
+#define CORE_PLAY 1
 #else
 bool moy_play_lock_seed(uint32_t *seed);
+typedef struct moy_play_scripts moy_play_scripts_t;
+#define CORE_PLAY 0
 #endif
 #pragma weak moy_play_lock_seed
 
@@ -465,6 +468,7 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
     int nrom = 0;
     scripts_drop();
     if (a[15] != mp_const_none) {
+#if CORE_PLAY
         s_scripts = moy_kalloc(sizeof *s_scripts, MOY_KMEM_PSRAM);
         if (s_scripts == NULL)
             mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("moycore: no room for the cart's scripts"));
@@ -476,6 +480,9 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
             const void *img = s_scripts->at[i] != 0u ? chunk_image(s_scripts->at[i]) : NULL;
             if (img != NULL) rom[nrom++] = img;
         }
+#else
+        mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("moycore: this image runs no cart"));
+#endif
     }
     int vm = mp_obj_is_true(a[13]);
     if (moycore_run_new() == NULL)

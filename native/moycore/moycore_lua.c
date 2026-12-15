@@ -20,7 +20,14 @@
 #include "moycore_files.h"
 #include "moycore_layers.h"
 #include "moycore_lua.h"
+// The kernel's Player, where the image has it: a headless board's image runs
+// no cart, and has no scripts to load.
+#if __has_include("moy_play.h")
 #include "moy_play.h"
+#define LUA_PLAY 1
+#else
+#define LUA_PLAY 0
+#endif
 _Static_assert(MOYCORE_LUA_ROM == LUAI_MAXROM, "moycore_lua.h's MOYCORE_LUA_ROM is lrom.h's LUAI_MAXROM");
 #include "moycore_run.h"
 #include "moycore_superset.h"
@@ -1798,6 +1805,7 @@ int moycore_lua_exec_fixed(const char *chunk, size_t len, const void *rom, const
     return 0;
 }
 
+#if LUA_PLAY
 // The code area's Lua extents (native/moy_store/moy_code.h), where the image
 // has an area.
 bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
@@ -1829,6 +1837,14 @@ int moycore_lua_scripts(const moy_play_scripts_t *s, char *err, size_t n)
     }
     return 0;
 }
+#else
+int moycore_lua_scripts(const struct moy_play_scripts *s, char *err, size_t n)
+{
+    (void)s;
+    snprintf(err, n, "this image runs no cart");
+    return 1;
+}
+#endif
 
 void moycore_lua_load_begin(void)
 {
