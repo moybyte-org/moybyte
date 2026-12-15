@@ -38,8 +38,8 @@ _DT = 1.0 / 30.0
 
 
 def _binding_or_skip():
-    from runtime import wasm_binding, wasm_host
-    if wasm_host.available():
+    from runtime import moy_wasm, wasm_binding
+    if moy_wasm.available():
         return
     why = wasm_binding.why_unavailable() or "unknown"
     if os.environ.get("CI") or os.environ.get("MOYBYTE_REQUIRE_HOST_WASM"):

@@ -11,7 +11,7 @@ socket and every tier without the service is untouched. The service contract
 is `.serving` / `.start()` / `.stop()` / `.url()`.
 
 The webhost is read THROUGH `ws` on every call and never captured here: it is
-`None` at construction and injected later by `wire_workstation_core`, and the
+`None` at construction and injected later by `build_console`, and the
 settings load later still (the same ordering `make_webhost` respects by reading
 the sign-in's folder at `start()` rather than at construction).
 """

@@ -308,13 +308,21 @@ def _sheet_drop(project):
         project.on_sheet = None
 
 
-def _pmem_to(project):
+def _pmem_to(project, run):
     """The run saves its own pmem while it plays, from the frame it ends with
     and at its end (native/moycore/moycore_run.h): its cart's pmem.bin where
     the console keeps it (`ProjectStore.pmem_file`), else nowhere. The run
-    read its cells from its folder at its begin."""
+    read its cells from its folder at its begin, and the project's `pmem`
+    reads the run's until its close (`ProjectStore.run_pmem`)."""
     to = getattr(project, "pmem_file", None)
     _moycore.pmem_to(to() if to is not None else None)
+    _pmem_hold(project, run, True)
+
+
+def _pmem_hold(project, run, holds):
+    hold = getattr(project, "run_pmem", None)
+    if hold is not None:
+        hold(run, holds)
 
 # The arrays a closed run handed run_begin (its snapshot and audio queue),
 # kept for the next run: a launch while they lie here makes none.
@@ -350,6 +358,7 @@ class MoycoreRun:
 
     _h = 0             # the run's row (run_begin's handle), 0 once closed
     _floor = None      # the SRAM floor its close puts back (_radio_room)
+    _pmem_of = None    # the project whose pmem it holds (_pmem_to)
     pmem_saves = True  # it saves its own pmem (_pmem_to, flush_pmem)
 
     def __init__(self, ws, ns, src):
@@ -444,7 +453,8 @@ class MoycoreRun:
         except BaseException:
             _give_arrays(self)
             raise
-        _pmem_to(project)
+        _pmem_to(project, self)
+        self._pmem_of = project
         _sheet_file(project, self._h, sheet_pix)
         self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
         _lua_files(ws, project)
@@ -828,6 +838,8 @@ class MoycoreRun:
                 _moycore.close()
                 _give_arrays(self)
             self._h = 0
+            _pmem_hold(self._pmem_of, self, False)
+            self._pmem_of = None
             _p8_give(self)
             _sheet_drop(getattr(self, "_sheet_hook", None))
             self._sheet_hook = None
@@ -842,6 +854,14 @@ class MoycoreRun:
 
 
 # -- the compiled cart (docs/history/wasm_tier_plan_2026-09.md, phase 3) ------------
+
+def _granted(run):
+    """The permissions `run`'s Player granted at its launch check, or None
+    for a run with no Player (a wallpaper's, runtime/system/wallpaper.py),
+    which is granted nothing."""
+    player = getattr(run, "player", None)
+    return getattr(player, "granted", None)
+
 
 def _module(gate, path, main):
     """(file, interp, size) of the module this console loads for the cart in
@@ -1315,7 +1335,8 @@ class WasmRun(MoycoreRun):
         except BaseException:
             _give_arrays(self)
             raise
-        _pmem_to(project)
+        _pmem_to(project, self)
+        self._pmem_of = project
         _sheet_file(project, self._h, sheet_pix)
         self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
         self.snap[_moycore.SNAP_PLAYERS] = 1
@@ -1328,7 +1349,7 @@ class WasmRun(MoycoreRun):
         # the engine checks everything else either way. The engine raises
         # MemoryError when it cannot hold the module file, and a run left
         # open here would refuse every later cart's run_begin.
-        unsigned_ok = admits_unsigned(ws.run.player.granted)
+        unsigned_ok = admits_unsigned(_granted(ws.run))
         writable = cart.get("writable") or ()
         joined = "\0".join(writable) if writable else None
         ring = cart.get("audio_ring") or 0
@@ -1615,7 +1636,7 @@ class WasmRuntime:
         why) with -3 for a refusal."""
         path = cart["path"]
         main = cart.get("main", "main.wasm")
-        unsigned_ok = admits_unsigned(self.ws.run.player.granted)
+        unsigned_ok = admits_unsigned(_granted(self.ws.run))
         found = _module(None, path, main)
         if found is not None and not found[1]:
             code, err = start(found[0], _moy_play.sha(path + "/" + main), False, unsigned_ok)

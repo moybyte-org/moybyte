@@ -107,8 +107,8 @@ def front(tmp_path):
         mp._play()
     except RuntimeError as exc:
         pytest.skip(str(exc))
-    from runtime import wasm_host
-    if not wasm_host.available():
+    from runtime import moy_wasm
+    if not moy_wasm.available():
         pytest.skip("no host wasm binding")
     (tmp_path / "carts").mkdir()
     _cart(tmp_path, "Front Wasm")
@@ -324,8 +324,8 @@ def test_a_game_full_screen_on_the_desk_takes_the_front_once_the_glass_is_still(
         mp._play()
     except RuntimeError as exc:
         pytest.skip(str(exc))
-    from runtime import wasm_host
-    if not wasm_host.available():
+    from runtime import moy_wasm
+    if not moy_wasm.available():
         pytest.skip("no host wasm binding")
     from ws_helpers import build_desktop_ws, make_drv
     (tmp_path / "carts").mkdir()

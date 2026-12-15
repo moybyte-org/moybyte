@@ -30,7 +30,7 @@ through the same store.
 `StoreHandle` captures nothing. The store, the root, `can_manage` and the SD
 session wrapper are all read through `ws` at the moment they are used, because
 none of them is knowable when the collaborator is built: `carts_store` and
-`carts_root` are `None` until `wire_workstation_core` injects them, `can_manage`
+`carts_root` are `None` until `build_console` injects them, `can_manage`
 is set in that same call, and on the boards `_with_sd` is swapped for the
 native mount *after* construction. A handle that snapshotted any of them at
 `__init__` would be a wiring-order trap waiting for its first board; reading

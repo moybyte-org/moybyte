@@ -182,6 +182,36 @@ def test_a_lua_cart_s_run_reads_and_saves_its_own_pmem(tmp_path):
     assert moy_carts.load_pmem(cart["path"])[0] >= cells[0]
 
 
+def test_the_project_s_pmem_is_a_lua_run_s_cells_while_it_plays(tmp_path):
+    """While a run in C holds the cart's pmem, the project's `pmem` reads the
+    run's cells, not the file's (ProjectStore.run_pmem), and holds nothing a
+    save would write: the run saves its own."""
+    from runtime import lua_binding, moy_carts
+    if not lua_binding.HostLuaRun.available():
+        import pytest
+        pytest.skip("host lua binding not built (needs a C compiler)")
+    from ws_helpers import build_ws
+    ws = build_ws(tmp_path)
+    cart = moy_carts.create("Pmem View", str(tmp_path / "carts"),
+                            src="function _update(dt) pmem(0, pmem(0) + 1) end\n",
+                            runtime="lua", main="main.lua")
+    moy_carts.save_pmem(cart, [1000])
+    ws.launcher.items.append(cart)
+    ws.launcher.sel = len(ws.launcher.items) - 1
+    ws.open()
+    project = ws.run.project
+    for _ in range(3):
+        ws.input.begin_frame()
+        ws.frame(1 / 30)
+        cells = ws.run.player.lua.pmem_cells()
+        assert project.pmem.cell(0) == cells[0] > 1000
+    assert project.pmem_held() is None
+    last = ws.run.player.lua.pmem_cells()[0]
+    ws.spine.exit_to_caller()
+    assert project.pmem_held() is None
+    assert moy_carts.load_pmem(cart["path"])[0] == last
+
+
 _MP_SAVER = """
 import vfs, moy_store
 vfs.mount(moy_store.card_ram(16384), "/sd")

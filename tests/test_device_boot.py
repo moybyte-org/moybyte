@@ -380,7 +380,7 @@ def test_an_unreadable_store_degrades_to_the_embedded_carts(capsys):
 
     carts, root = boot.load_carts(store, seed)
 
-    assert root is None, ("a None root is what wire_workstation_core turns into "
+    assert root is None, ("a None root is what build_console turns into "
                           "can_manage=False -- the console must not offer edits "
                           "it cannot save")
     assert carts == seed and carts[0] is not seed[0], "the seed must be copied"
@@ -391,7 +391,7 @@ def test_an_unreadable_store_degrades_to_the_embedded_carts(capsys):
 
 def test_a_cardless_board_keeps_a_writable_store_on_internal_flash(capsys):
     """The T-Deck bug: no card in the slot meant a None root, which
-    `wire_workstation_core` turns into can_manage=False -- a console showing
+    `build_console` turns into can_manage=False -- a console showing
     every cart and able to save, edit or import none of them."""
     boot, _, _ = _boot()
     store = FakeStore(dead_root="/sd/moybyte/carts")

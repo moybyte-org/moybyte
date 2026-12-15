@@ -257,8 +257,8 @@ in its `[profile.speaker]` (`native/moy_audio/moy_aud_out.c` lists what it
 reads; the mix's layout, `MOY_AUDIO_STEREO`, stays in `mpconfigboard.h`).
 
 **Stage 6 — the console.** run_desktop = construct compositor/canvas/inputs,
-`DeviceBoot` → `wire_workstation_core` → services (`ws.updater`/`ws.webhost`)
-→ `DevChannel` (+ board extras via its `extra`/`env` hooks) → `Desktop.run`,
+`DeviceBoot` → `console.build_console` (its services hook wires
+`ws.updater`/`ws.webhost`, `device/wire_links.py`) → `DevChannel` (+ board extras via its `extra`/`env` hooks) → `Desktop.run`,
 which binds the board's input hardware into the kernel's input stage and
 hands the console to the kernel's loop (`native/moy_kernel/moy_loop.c`). Exit criteria, all three: the desktop on glass;
 `make test` green; **the board's on-glass suite exists and passes**. To

@@ -37,9 +37,9 @@ def _required():
 
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
-    from runtime import wasm_binding, wasm_host
+    from runtime import moy_wasm, wasm_binding
     from tools import jet_cart, wasm_cart
-    if not wasm_host.available():
+    if not moy_wasm.available():
         why = "no host wasm binding: %s" % (wasm_binding.why_unavailable() or "?")
         if _required():
             pytest.fail(why)

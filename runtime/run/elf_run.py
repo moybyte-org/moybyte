@@ -176,8 +176,8 @@ def game_data(ws, cart, ns):
     """What a compiled cart's native module reads at its start (moy_game_data,
     sdk/src/moycart.c): the run's sprites, flags, map, config and pmem, the
     scenes and paint images of the extensions its manifest declares, as the
-    console hands a wasm run of the same cart (runtime/host/wasm_host.py,
-    device/moycore_glue.py's WasmRun), and the canvas's words for the
+    console hands a wasm run of the same cart (device/moycore_glue.py's
+    WasmRun, on every tier), and the canvas's words for the
     palette, which a direct-colour frame's drawn pixels become."""
     import struct
     project = getattr(getattr(ws, "run", None), "project", None)
@@ -782,7 +782,7 @@ class ElfGame(RunInput):
 
     def flush_pmem(self, whole=False):
         """The game's pmem image into the console's Pmem, if it moved, as a
-        wasm run's (runtime/host/wasm_host.py's flush_pmem); `whole`, as it
+        wasm run's (moycore_glue.MoycoreRun.flush_pmem); `whole`, as it
         is, moved or not: the run's end, after the kernel's front may have
         saved what moved while it had the run (THE NATIVE GAME IN FRONT)."""
         img = self._pmem

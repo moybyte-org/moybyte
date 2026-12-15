@@ -37,8 +37,8 @@ DENIED, ABSENT = 4, 8
 
 
 def _binding_or_skip():
-    from runtime import wasm_binding, wasm_host
-    if wasm_host.available():
+    from runtime import moy_wasm, wasm_binding
+    if moy_wasm.available():
         return
     why = wasm_binding.why_unavailable() or "unknown"
     if os.environ.get("CI") or os.environ.get("MOYBYTE_REQUIRE_HOST_WASM"):
@@ -341,3 +341,52 @@ function _draw() cls(0) end
     assert pl.window_event("moy_open", g)
     assert pl.lua.get_global("MIN") == 1
     assert pl.lua.get_global("OPENED") == "text/plain todo.txt milk"
+
+
+def test_a_closed_lua_run_leaves_no_engine_in_its_process_row(tmp_path):
+    """A Lua run's process row names its state (moy_proc_bind) only while
+    the state lives: moycore_lua_close unbinds it, so the next run allocated
+    where it was is found as its own process's, never as the closed run's
+    with its grant (moy_proc_of_engine, moy_proc_app_of)."""
+    from runtime import lua_binding, moy_play
+    if not lua_binding.HostLuaRun.available():
+        pytest.skip("host lua binding not built (needs a C compiler)")
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    app = ws.app_abi
+    roles, kind = moy_app.policy(("prefs",))
+    g = app.grant("test.alpha", roles, kind=kind, ns="test.alpha", run=True)
+    lib = _proc_lib()
+    lib.moy_proc_of_engine.argtypes = [ctypes.c_void_p]
+    lib.moy_proc_of_engine.restype = ctypes.c_uint32
+    lib.moy_proc_app_of.argtypes = [ctypes.c_void_p]
+    lib.moy_proc_app_of.restype = ctypes.c_void_p
+
+    def engine(h):
+        row = ctypes.c_void_p()
+        assert lib.moy_proc_get(h.value, ctypes.byref(row)) == 0
+        return ctypes.cast(row, ctypes.POINTER(moy_play._ProcRow)).contents.engine
+
+    ha, hb = ctypes.c_uint32(), ctypes.c_uint32()
+    assert lib.moy_proc_add(78, 3, 1, b"test.alpha", 0, 0, ctypes.byref(ha)) == 0
+    assert lib.moy_proc_add(79, 3, 1, b"test.beta", 0, 0, ctypes.byref(hb)) == 0
+    try:
+        lib.moy_proc_next(ha.value)
+        a = lua_binding.HostLuaRun(bytearray(32 * 32 * 2), 32, 32, app=app.run(g, roles))
+        ea = engine(ha)
+        assert ea and lib.moy_proc_of_engine(ea) == ha.value
+        a.close()
+        assert not engine(ha), "the closed run's row still names its state"
+        assert lib.moy_proc_of_engine(ea) == 0
+        # The next state, made where the closed one was, answers for its own
+        # row and holds no grant.
+        lib.moy_proc_next(hb.value)
+        b = lua_binding.HostLuaRun(bytearray(32 * 32 * 2), 32, 32)
+        try:
+            eb = engine(hb)
+            assert eb and lib.moy_proc_of_engine(eb) == hb.value
+            assert not lib.moy_proc_app_of(eb)
+        finally:
+            b.close()
+    finally:
+        lib.moy_proc_end(ha.value, 0)
+        lib.moy_proc_end(hb.value, 0)

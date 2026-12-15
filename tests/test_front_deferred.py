@@ -42,9 +42,9 @@ def _manifest(title, runtime, main, extra=None):
 
 
 def _wasm_cart(tmp_path, root):
-    from runtime import wasm_binding, wasm_host
+    from runtime import moy_wasm, wasm_binding
     from tools import wasm_cart
-    if not wasm_host.available():
+    if not moy_wasm.available():
         why = wasm_binding.why_unavailable() or "unknown"
         if os.environ.get("CI") or os.environ.get("MOYBYTE_REQUIRE_HOST_WASM"):
             pytest.fail("the host wasm binding did not build: %s" % why)
@@ -123,6 +123,6 @@ def test_a_share_from_a_carts_load_opens_notes_at_the_frame_boundary(tmp_path, m
         assert not moy_evq.has(asker), "the asker's queue went with its run"
         assert asker not in I.INTENTS.held
         if tier == "wasm":
-            assert runs[0]._run._r is None, "the module's instance was freed"
+            assert not runs[0]._h, "the module's instance was freed"
     finally:
         ws.spine.exit()

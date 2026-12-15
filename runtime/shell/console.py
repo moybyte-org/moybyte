@@ -15,7 +15,7 @@
 #   -- per-run cart canvas           the run's own game canvas
 #   -- redraw-on-change              the redraw gate
 #   -- content-layer draw bodies     what frame() routes each layer to
-#   wire_workstation_core            the board-agnostic service wiring
+#   build_console                    the console every tier boots, in one order
 """The shared Moybyte v0.4 console UI -- launcher + desktop + cards/code/paint
 editors + the trackball/touch Pointer. Backend-agnostic: it draws through an
 injected `canvas` (host Canvas or device DeviceCanvas -- identical TIC-80 API +
@@ -394,8 +394,8 @@ from wm import FullscreenStackWM, bezel as _wm_bezel
 # The unified multiplayer input router (#65): PlayerRouter maps input SOURCES to
 # player SLOTS behind btn(name, player)/players(). Slot 0 is the local console
 # (untouched); extra slots stay empty until a transport (USB pad / phone / ESP-NOW
-# peer) registers one. Attached to the InputState in wire_workstation_core so host +
-# both boards share it. Same bare-or-package fallback as the extracted modules above.
+# peer) registers one. Attached to the InputState in build_console, so every tier
+# shares it. Same bare-or-package fallback as the extracted modules above.
 from players import PlayerRouter
 
 
@@ -911,8 +911,8 @@ class Workstation:
         # The cart-runtime seam (#67, native/moy_wasm/README.md): a
         # manifest's "runtime" name -> factory(ns, src) returning a running cart
         # handle (.init/.update/.draw callables + .close()). build_workstation
-        # maps "lua" to moycore_glue's run (over runtime/host/moycore.py) and "wasm"
-        # to runtime/wasm_host's; the device maps moycore_glue's. A runtime this build lacks is an
+        # maps "lua" and "wasm" to moycore_glue's runs (over runtime/host/moycore.py
+        # and runtime/host/moy_wasm.py), as a device does. A runtime this build lacks is an
         # ABSENT KEY, and a cart naming it opens the error panel.
         self.runtimes = {}
         # OTA firmware updater (#53): injected by the device (moy_ota.OtaUpdater); None
@@ -4497,28 +4497,52 @@ class Workstation:
                           self.theme_colors.get("chrome_ink_dim", 6), fs)
 
 
-def wire_workstation_core(ws, store, carts_root, make_api, wifi,
-                          audio_out=None, runtimes=None, can_manage=None,
-                          before_slim=None, pointer=None, inp=None,
-                          keyboard=None, first_variant=None):
-    """The board-agnostic Workstation service wiring, in the ONE canonical order
-    every backend used to hand-copy (host build_workstation + both boards'
-    run_desktop -- the P4 literally carried a "same order as host" comment).
-    The caller builds its board-specific backends (api/audio/wifi/lua/SD/OTA)
-    and hands them in; board glue that must land between the store hookup and
-    the #66 cart diet (the T-Deck's _with_sd + OTA updater) goes through
-    `before_slim(ws)`. can_manage defaults to "the store root is known"; the
-    host passes True. `first_variant` ("dark" or "light") is the theme variant
-    a console with no saved `theme_variant` row boots in -- a page's colour
-    scheme; None keeps `DEFAULT_VARIANT`, and a saved row always wins. Ends with the three boot loads (system/settings settings /
-    icon theme / achievements) -- install a WindowedWM AFTER this returns, so
+def build_console(comp, game, inp, carts, store, carts_root, make_api, wifi,
+                  sys_canvas=None, font_scale=1, panel_diagonal_in=None,
+                  input_kinds=None, game_canvas=None, built=None, runtimes=None,
+                  audio_out=None, can_manage=None, before_slim=None,
+                  pointer=None, keyboard=None, first_variant=None,
+                  services=None, windowed_wm=None):
+    """The console every tier boots (a board's `desktop_spine.build_desktop`,
+    the host's `host_app.build_workstation`, the browser's `web_boot.boot`),
+    in ONE order; each tier hands in only what differs -- its canvases, its
+    input table and the inputs it declares (`inputs`, `use_inputs`), its
+    backends (api/audio/wifi), the run canvas factory (`game_canvas`) and its
+    hooks:
+
+      built(ws)      the Workstation exists, nothing is wired: what must land
+                     before the stored settings apply (a page's zoom, the
+                     touch panel a cart's `needs` is held to);
+      runtimes(ws)   the cart runtimes by manifest name (an absent key is a
+                     runtime this tier lacks);
+      before_slim(ws) between the store hookup and the #66 cart diet (the
+                     T-Deck's `_with_sd` + OTA updater);
+      services(ws)   the tier's links, after the boot loads and before the
+                     tier is placed (a board's radio, updaters and web
+                     console; the host's loopback net; the browser's cart
+                     seams and pin backend).
+
+    `can_manage` defaults to "the store root is known". `first_variant`
+    ("dark" or "light") is the theme variant a console with no saved
+    `theme_variant` row boots in -- a page's colour scheme; None keeps
+    `DEFAULT_VARIANT`, and a saved row always wins. The three boot loads
+    (system settings, icon theme, achievements) come before the windowed tier
+    (`windowed_wm`, placed where the desk fits: `Workstation.place_tier`), so
     the persisted font scale is applied before the root layout context is
-    captured (#73/#58)."""
+    captured (#73/#58). The home's shelf is read last, over everything the
+    tier wired. Returns the Workstation."""
+    ws = Workstation(comp, game, inp, carts, sys_canvas=sys_canvas,
+                     font_scale=font_scale, panel_diagonal_in=panel_diagonal_in)
+    ws.use_inputs(input_kinds)
+    if game_canvas is not None:
+        ws.make_game_canvas = game_canvas
+    if built is not None:
+        built(ws)
     ws.make_api = make_api
     if audio_out is not None:
         ws.audio_out = audio_out
-    if runtimes:
-        ws.runtimes = dict(runtimes)
+    if runtimes is not None:
+        ws.runtimes = dict(runtimes(ws) or ())
     import app_perms
     app_perms.wire_tiers(getattr(ws, "runtimes", None))
     ws.carts_store = store
@@ -4531,13 +4555,12 @@ def wire_workstation_core(ws, store, carts_root, make_api, wifi,
     ws.carts.slim()   # #66 live-set diet: heavy payloads reload from the store
     if pointer is not None:
         ws.set_pointer(pointer)
-        if inp is not None:
-            inp.pointer = pointer   # touch-driven carts read it via the api touch()
+        inp.pointer = pointer       # touch-driven carts read it via the api touch()
     # Multiplayer (#65): attach the PlayerRouter to the InputState so btn(name,
     # player)/players() resolve extra controller slots. Slot 0 stays the console's
     # own InputState (zero regression); extra slots stay empty until a transport
-    # registers one. Idempotent -- never re-wrap on a re-wire.
-    if inp is not None and getattr(inp, "players", None) is None:
+    # registers one.
+    if getattr(inp, "players", None) is None:
         inp.players = PlayerRouter(inp)
     if keyboard is not None:
         ws.keyboard = keyboard      # the input policy switches it to text (ASCII) mode
@@ -4551,3 +4574,10 @@ def wire_workstation_core(ws, store, carts_root, make_api, wifi,
         pass
     ws.look.load_icon_sheet()       # Stage 1: the 16x16 bar IconSheet (theme or baked)
     ws.notices.load_achievements()          # #21: unlocked badges survive reboots
+    if services is not None:
+        services(ws)
+    if windowed_wm is not None:
+        ws.windowed_wm = windowed_wm
+        ws.place_tier()
+    ws.launcher.set_items(ws.home.launcher_view_items())
+    return ws

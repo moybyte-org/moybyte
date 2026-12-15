@@ -2065,7 +2065,14 @@ void moycore_lua_close(void)
         moycore_mb_end(RUN.L, &RUN.mb);
     }
     RUN.mb_open = 0;
-    if (RUN.L) lua_close(RUN.L);
+    if (RUN.L) {
+        // Its process row names its state no longer: a process that outlives
+        // its run (ended, not yet reaped) must not answer for the next engine
+        // allocated where this state was (moy_proc_of_engine).
+        uint32_t ph = moy_proc_of_engine(RUN.L);
+        if (ph) moy_proc_bind(ph, NULL, NULL);
+        lua_close(RUN.L);
+    }
     RUN.L = NULL;
     moycore_files_bind(&RUN.c.con, &RUN.files, NULL, NULL, 0);
     media_release();                 // after the VM: its canvases point at the layers

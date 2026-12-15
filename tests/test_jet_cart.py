@@ -82,9 +82,9 @@ def _skip_or_fail(why):
 @pytest.fixture(scope="module")
 def jet():
     """tools.jet_cart with its module built (and cached), or a skip."""
-    from runtime import wasm_binding, wasm_host
+    from runtime import moy_wasm, wasm_binding
     from tools import jet_cart
-    if not wasm_host.available():
+    if not moy_wasm.available():
         _skip_or_fail("no host wasm binding: %s" % (wasm_binding.why_unavailable() or "?"))
     try:
         sdk = jet_cart.wasi_sdk(fetch=True)
@@ -102,7 +102,7 @@ def _ws(tmp_path, jet, cart="teapot", title=TITLE, **config):
     ws.look.set_theme_variant("dark", persist=False)
     open_cart(ws, title)
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
-    assert type(ws.run.player.lua).__name__ == "WasmHostRun"
+    assert type(ws.run.player.lua).__name__ == "WasmRun"
     ws.run.player.pace.uncap_mode(True)           # every frame draws: one tick, one frame
     return ws
 
@@ -123,17 +123,17 @@ def _frames(ws, n, hold=(), dt=DT):
 
 def _rgb565(ws, x, y):
     """The canvas pixel as RGB565, whatever order the canvas stores words in."""
-    from runtime import wasm_host
+    import device_canvas
     cv = ws.sys_canvas
     i = 2 * (y * cv.w + x)
     word = cv._buf[i] | cv._buf[i + 1] << 8
-    if wasm_host._wire_swapped():
+    if device_canvas.PAL565_WIRE is not device_canvas.PAL565:
         word = ((word >> 8) | (word << 8)) & 0xFFFF
     return word
 
 
 def _pmem(ws):
-    return ws.run.player.lua._run.pmem()[1]
+    return ws.run.player.lua.pmem_cells()
 
 
 # -- the module ------------------------------------------------------------------

@@ -179,7 +179,7 @@ def test_the_crash_guard_persists_through_the_store(tmp_path):
 
 def test_the_handle_reads_the_store_through_ws_per_call(tmp_path):
     """The wiring-order trap, made structurally impossible: a handle built
-    before `wire_workstation_core` injected anything answers about the console
+    before `build_console` injected anything answers about the console
     as it is NOW, not as it was at construction."""
     ws = _ws(tmp_path)
     handle = system_store.StoreHandle(ws)   # as if built at __init__ time

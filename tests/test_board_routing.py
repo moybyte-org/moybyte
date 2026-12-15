@@ -133,8 +133,8 @@ def test_micropython_native_sd_shares_display_spi_host():
     assert "_ws.with_sd = store.session" in runtime
     assert "return moybyte_sd.with_sd_live(fn)" in runtime
     # can_manage defaults to "the store root is known" inside the shared
-    # console.wire_workstation_core (the runtime hands it carts_root).
-    assert "wire_workstation_core(ws, moy_carts, carts_root, make_api" in runtime
+    # console.build_console (the runtime hands it carts_root).
+    assert "build_console(comp, game, inp, carts, moy_carts, carts_root, make_api" in runtime
     assert "ws.can_manage = False" not in runtime
 
 
@@ -240,7 +240,7 @@ def test_device_wifi_wired():
     reached ONLY through the OTA path's go_online lambda. The service and the
     gating are executed in tests/test_wifi.py."""
     runtime = _device_backend_src()
-    assert "make_wifi(moy_carts, carts_root)" in runtime   # via wire_workstation_core
+    assert "make_wifi(moy_carts, carts_root)" in runtime   # via build_console
     assert "go_online=lambda: autoconnect_wifi(ws.wifi)" in runtime
     assert runtime.count("autoconnect_wifi(ws.wifi)") == 1
 
@@ -251,9 +251,9 @@ def test_code_editor_wired_into_device_shell():
     save chain is executed in tests/test_code_multifile.py,
     tests/test_safe_edit.py and tests/test_journal_wiring.py."""
     runtime = _device_backend_src()
-    assert "from console import Workstation" in runtime
+    assert "from console import build_console" in runtime
     assert "from console import Pointer" in runtime    # via wire_input
-    assert "keyboard=keyboard" in runtime      # via wire_workstation_core
+    assert "keyboard=keyboard" in runtime      # via build_console
 
 
 def test_both_boards_service_the_web_console_every_frame():

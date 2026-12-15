@@ -35,9 +35,9 @@ def _required():
 def built(tmp_path_factory):
     """{fixture: built cart folder} for the WASI fixtures this machine can
     build; the C ones skip (or fail under CI) without wasi-sdk."""
-    from runtime import wasm_binding, wasm_host
+    from runtime import moy_wasm, wasm_binding
     from tools import jet_cart, wasm_cart
-    if not wasm_host.available():
+    if not moy_wasm.available():
         why = "no host wasm binding: %s" % (wasm_binding.why_unavailable() or "?")
         if _required():
             pytest.fail(why)

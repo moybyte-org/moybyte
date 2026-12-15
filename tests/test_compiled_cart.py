@@ -40,8 +40,8 @@ _DT = 1.0 / 30.0
 
 
 def _built(src, dst):
-    from runtime import wasm_host
-    if not wasm_host.available():
+    from runtime import moy_wasm
+    if not moy_wasm.available():
         pytest.skip("no host wasm binding")
     try:
         wasm_cart.build(src, dst, [], signed=False)
@@ -85,7 +85,7 @@ def test_one_source_draws_the_same_frame_on_both_targets(tmp_path):
     ws = _ws(tmp_path)
     try:
         kind, wasm = _frame(ws, "Dual C")
-        assert kind == "WasmHostRun"
+        assert kind == "WasmRun"
         _opt(ws, "local.dual", "Dual C")
         kind, native = _frame(ws, "Dual C")
         assert kind == "ElfGame"
@@ -120,7 +120,7 @@ def _twins(tmp_path, **cfg):
 def _pair(ws, frames=4):
     """Dual W's frame and Dual N's, each from its own tier."""
     kind, wasm = _frame(ws, "Dual W", frames)
-    assert kind == "WasmHostRun"
+    assert kind == "WasmRun"
     kind, native = _frame(ws, "Dual N", frames)
     assert kind == "ElfGame"
     return wasm, native
@@ -175,7 +175,7 @@ def _audio_run(ws, title, frames=6):
     kind = type(p.lua).__name__
     # (queued, mixed out, output frames mixed with it empty, room): a wasm run's
     # own stream on the host, the speaker's render-ahead ring for the native one
-    counts = p.lua.snd_counts() if kind == "WasmHostRun" else a.snd_counts()
+    counts = __import__("moycore").snd_counts() if kind == "WasmRun" else a.snd_counts()
     verbs = [tuple(r[1:]) for r in a.trace()
              if r[1] in (4, 5, 6, 7, 8, 9)]         # moy_aud.h's T_SFX .. T_LEVEL
     a.trace(False)
@@ -189,7 +189,7 @@ def test_the_audio_verbs_and_the_stream_reach_the_session_on_both_targets(tmp_pa
     ws = _twins(tmp_path, mode=5)
     try:
         kind, wasm, w_snd = _audio_run(ws, "Dual W")
-        assert kind == "WasmHostRun"
+        assert kind == "WasmRun"
         kind, native, n_snd = _audio_run(ws, "Dual N")
         assert kind == "ElfGame"
         assert len(wasm) == 8, wasm
@@ -208,7 +208,7 @@ def test_a_new_compiled_game_draws_the_same_frame_on_both_targets(tmp_path):
     ws = _ws(tmp_path, src, "fresh.moy")
     try:
         kind, wasm = _frame(ws, "Fresh")
-        assert kind == "WasmHostRun"
+        assert kind == "WasmRun"
         _opt(ws, "local.fresh", "Fresh")
         kind, native = _frame(ws, "Fresh")
         assert kind == "ElfGame"
@@ -239,7 +239,7 @@ def test_the_sound_ops_are_the_audio_queue_s():
 def test_sakura_c_runs_on_both_targets(tmp_path):
     ws = _ws(tmp_path, SAKURA, "moybyte.sakura_c.moy")
     try:
-        assert _frame(ws, "Sakura C", 10)[0] == "WasmHostRun"
+        assert _frame(ws, "Sakura C", 10)[0] == "WasmRun"
         _opt(ws, "moybyte.sakura_c", "Sakura C")
         assert _frame(ws, "Sakura C", 10)[0] == "ElfGame"
     finally:
@@ -322,7 +322,7 @@ def test_the_choice_outlives_a_reinstall_and_turns_off():
 
 
 def test_moy_app_build_writes_both_and_check_reads_a_wasm_cart(tmp_path):
-    from runtime import wasm_host  # noqa: F401
+    from runtime import moy_wasm  # noqa: F401
     from sdk.moybyte_sdk import cli
     cart = str(tmp_path / "dual.moy")
     shutil.copytree(DUAL, cart)
@@ -391,7 +391,7 @@ def test_sakura_c_is_a_wallpaper_on_both_targets(tmp_path, monkeypatch):
     ws = _ws(tmp_path, SAKURA, "moybyte.sakura_c.moy")
     try:
         drv = make_drv(ws)
-        for opted, kind in ((False, "WasmHostRun"), (True, "ElfGame")):
+        for opted, kind in ((False, "WasmRun"), (True, "ElfGame")):
             _opt(ws, "moybyte.sakura_c", "Sakura C", opted)
             ws.look.select_wallpaper("moybyte.sakura_c", persist=False)
             seen = set()

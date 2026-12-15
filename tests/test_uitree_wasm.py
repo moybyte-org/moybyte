@@ -346,9 +346,9 @@ def test_build_refuses_an_app_the_engine_refused_in_init(tmp_path):
     """tools/wasm_cart.build runs a UI tree app's `_init` on the host's WAMR and
     fails with the engine's refusal, naming its code; a good app builds."""
     import pytest
-    from runtime import wasm_host
+    from runtime import moy_wasm
     from tools import wasm_cart
-    if not wasm_host.available():
+    if not moy_wasm.available():
         pytest.skip("no host wasm binding")
     fx = os.path.join(ROOT, "tests", "fixtures")
     wasm_cart.build(os.path.join(fx, "uitree_more_wasm.moy"), str(tmp_path / "good.moy"))
@@ -424,10 +424,10 @@ def _pics_console(tmp_path, permissions=()):
     import json
     import pytest
     import uitree_lua_shots as shots
-    from runtime import app_perms, host_app, wasm_host
+    from runtime import app_perms, host_app, moy_wasm
     from tools import wasm_cart
     from ws_helpers import open_cart, quiesce
-    if not wasm_host.available():
+    if not moy_wasm.available():
         pytest.skip("no host wasm binding")
     carts = str(tmp_path / "carts")
     host_app.moy_carts.ensure_dirs(carts)

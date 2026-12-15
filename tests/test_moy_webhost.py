@@ -1395,7 +1395,7 @@ def test_the_verbs_are_safe_with_no_service(tmp_path):
 
 
 def test_make_webhost_reads_the_wifi_service_lazily():
-    """`ws.wifi` is attached by wire_workstation_core, which has not run when a
+    """`ws.wifi` is attached by build_console, which has not run when a
     board builds this -- so binding the service at construction time would
     capture None forever. The dial reads it when the switch turns."""
     dialled = []

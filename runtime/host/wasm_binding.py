@@ -276,11 +276,17 @@ def _lib():
             d.hw_world.restype = _I
             d.hw_get_view.argtypes = [_P, ctypes.POINTER(_I), ctypes.POINTER(_I)]
             d.hw_get_view.restype = _I
+            d.hw_handle.argtypes = [_P]
+            d.hw_handle.restype = ctypes.c_uint32
+            d.hw_use.argtypes = [_P]
+            d.hw_use.restype = _I
             d.hw_free.argtypes = [_P]
             d.hw_snd_mix.argtypes = [_P, _P, _I, _I, _I]
             d.hw_snd_mix.restype = None
             d.hw_snd_counts.argtypes = [_P, _P]
             d.hw_snd_counts.restype = None
+            d.hw_snd_lose.argtypes = [_P]
+            d.hw_snd_lose.restype = None
             _U64P = ctypes.POINTER(ctypes.c_uint64)
             _U64 = ctypes.c_uint64
             d.hw_footprint.argtypes = [_U64, _U64, _U64, _U64P, _U64P]
@@ -341,7 +347,7 @@ def footprint(memory, module_len, pages_from=0):
 
 def interp_footprint(memory, module_len, pages_from=0):
     """`footprint`'s twin for a session with no AOT module -- the one the
-    host always runs by (`wasm_host.WasmHostRuntime`): the module file is
+    host always runs by (runtime/host/moy_wasm.py): the module file is
     never freed back to the linear memory, so the two are separate,
     simultaneous allocations over the interpreter's own (smaller) pool."""
     d = _lib()
@@ -543,7 +549,8 @@ class HostWasmRun:
     module's `PAL565_WIRE` answers it), which a palette blit's 256 colours must
     match. The shape
     is `lua_binding.HostLuaRun`'s -- `snap`, `tick`, `audio`, `view`, `pmem`,
-    `close` -- so `wasm_host.WasmHostRun` shares MoycoreHostRun's frame."""
+    `handle`, `close` -- so runtime/host/moycore.py serves a compiled run to
+    the boards' glue (`moycore_glue.WasmRun`) as it serves a Lua one."""
 
     AUDIO_MAX = 32
 
@@ -554,18 +561,22 @@ class HostWasmRun:
     def __init__(self, buf, w, h, cart_dir, main, pages, sheet=None,
                  tilemap=None, wire=None, wire_swapped=False, flags=None,
                  cfg=None, files=None, writable=None, ring=None, app=None,
-                 exts=0, images=None, scenes=None, world=False):
+                 exts=0, images=None, scenes=None, world=False, snap=None, aq=None):
         """The run reads its pmem from `cart_dir` and, with `world`, its map,
         tile flags and scenes (native/moycore/moycore_files.h, THE RUN'S
-        WORLD), in place of `tilemap`, `flags` and `scenes`."""
+        WORLD), in place of `tilemap`, `flags` and `scenes` (a Scenes, or
+        its (name, text) pairs in order). `snap` and `aq` are the caller's
+        int32 arrays (the glue's), else the run's own."""
         d = _lib()
         if d is None:
             raise RuntimeError("no host wasm binding (%s)" % (why_unavailable() or "?"))
         self._d = d
         self._r = None
         w, h = int(w), int(h)
-        self.snap = (ctypes.c_int32 * SNAP_LEN)()
-        self.aq = (ctypes.c_int32 * (1 + AQ_SLOTS * self.AUDIO_MAX))()
+        self.snap = ((ctypes.c_int32 * SNAP_LEN)() if snap is None
+                     else (ctypes.c_int32 * len(snap)).from_buffer(snap))
+        self.aq = ((ctypes.c_int32 * (1 + AQ_SLOTS * self.AUDIO_MAX))() if aq is None
+                   else (ctypes.c_int32 * len(aq)).from_buffer(aq))
         self._cbuf = (ctypes.c_char * len(buf)).from_buffer(buf)
         self._wire = None
         if wire is not None:
@@ -597,7 +608,9 @@ class HostWasmRun:
         if flags is not None:
             blob = bytes(flags)
             d.hw_set_flags(self._r, ctypes.c_char_p(blob), len(blob))
-        blob = cfg_blob(cfg)
+        # A config dict, or its table already made (lua_ext.cfg_blob, as the
+        # glue hands moycore it).
+        blob = bytes(cfg) if isinstance(cfg, (bytes, bytearray)) else cfg_blob(cfg)
         if blob:
             d.hw_set_cfg(self._r, ctypes.c_char_p(blob), len(blob))
         # The cart's written files (moy_files.c, by the cart's folder `files`)
@@ -633,7 +646,11 @@ class HostWasmRun:
             self.close()
             raise MemoryError("host wasm: no memory for the cart's world")
         if scenes is not None and not world:
-            put_scenes({"_moy_scenes": scenes}, lambda n, t: self._put(d.hw_scene_put, n, t))
+            if hasattr(scenes, "names"):
+                put_scenes({"_moy_scenes": scenes}, lambda n, t: self._put(d.hw_scene_put, n, t))
+            else:
+                for name, text in scenes:
+                    self._put(d.hw_scene_put, name, text)
         err = ctypes.create_string_buffer(256)
         if d.hw_load(self._r, os.fsencode(cart_dir), os.fsencode(main),
                      int(pages or 0), ctypes.cast(err, _P), 256):
@@ -706,6 +723,12 @@ class HostWasmRun:
         buf = (ctypes.c_char * len(out)).from_buffer(out)
         self._d.hw_snd_mix(self._r, ctypes.cast(buf, _P), nframes, int(rate), int(master))
 
+    def snd_lose(self):
+        """The speaker taken from this run by a newer one: its `snd` answers
+        the binding's clock from now on, silent, as a board's does."""
+        if self._r:
+            self._d.hw_snd_lose(self._r)
+
     def snd_counts(self):
         """(queued, played, starved, room): frames the cart's `snd` queued,
         frames the output mixed out, output frames that found the queue empty
@@ -739,6 +762,16 @@ class HostWasmRun:
         if self._d.hw_get_view(self._r, ctypes.byref(w), ctypes.byref(h)):
             return (w.value, h.value)
         return None
+
+    def handle(self):
+        """The run's handle, its console's row (moycore_run_handle), or 0
+        once it has gone."""
+        return self._d.hw_handle(self._r) if getattr(self, "_r", None) else 0
+
+    def use(self):
+        """The run's row made current, the row the kernel's Player ticks:
+        whether it is still there."""
+        return bool(getattr(self, "_r", None)) and bool(self._d.hw_use(self._r))
 
     def close(self):
         if getattr(self, "_r", None):

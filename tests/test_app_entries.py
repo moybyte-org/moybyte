@@ -538,10 +538,10 @@ def wasi_module(tmp_path_factory):
     from runtime import native_build
     if native_build.cc() is None:
         pytest.skip("no C compiler")
-    from runtime import wasm_binding, wasm_host
+    from runtime import moy_wasm, wasm_binding
     from tools import jet_cart, wasm_cart
     required = bool(os.environ.get("CI") or os.environ.get("MOYBYTE_REQUIRE_HOST_WASM"))
-    if not wasm_host.available():
+    if not moy_wasm.available():
         why = "no host wasm binding: %s" % (wasm_binding.why_unavailable() or "?")
         if required:
             pytest.fail(why)

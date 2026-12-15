@@ -141,6 +141,7 @@ class ProjectStore:
                                       # make_api decodes each lazily via image(name)
         self._pmem = None             # Pmem (persistent cart store): `pmem`
         self._pmem_later = False      # built at its first read (`defer_world`)
+        self._pmem_run = None         # the run in C holding the cells (`run_pmem`)
         self.play_map = None          # the run's own TileMap and Scenes, copied
         self.play_scenes = None       # from the two above (`play_world`)
         self._play_from = None        # (map, its gen, scenes, their gen) copied
@@ -252,8 +253,29 @@ class ProjectStore:
             self._build_world()
         self._scenes = value
 
+    def run_pmem(self, run, holds=True):
+        """`run`, a Lua or compiled run in C (device/moycore_glue.py), holds
+        the cart's pmem from its begin (`holds`) until its close (not
+        `holds`, which a run that is not the holder makes nothing of): it
+        read its cells from the cart's file and saves them there, so a Pmem
+        built before it is dropped, and the next read after it builds from
+        the file."""
+        if not holds and self._pmem_run is not run:
+            return
+        self._pmem_run = run if holds else None
+        self._pmem = None
+        self._pmem_later = True
+
     @property
     def pmem(self):
+        """The cart's Pmem. While a run in C holds the cells (`run_pmem`),
+        a copy of the run's cells as they are now, held by nothing and saved
+        by nothing: every reader sees the run's cells, never the file's."""
+        run = self._pmem_run
+        if run is not None:
+            cells = run.pmem_cells()
+            if cells is not None:
+                return Pmem(cells)
         if self._pmem_later:
             self._pmem_later = False
             self._pmem = self._build_pmem()

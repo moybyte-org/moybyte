@@ -131,9 +131,8 @@ def test_every_snapshot_filler_sources_the_order_from_lua_ext():
     plumbing, because a future copy would pass those tests on the day it was
     written and diverge later, which is precisely what happened.
     """
-    for rel in ("runtime/host/wasm_host.py",
-                "device/"
-                "moycore_glue.py"):
+    for rel in ("device/"
+                "moycore_glue.py",):
         src = (ROOT / rel).read_text(encoding="utf-8")
         assert "MOY_BUTTONS" in src, rel
         assert "button_masks" in src, rel

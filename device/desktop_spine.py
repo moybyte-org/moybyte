@@ -2,8 +2,8 @@
 
 Four boards boot the same console, and the ORDER they boot it in is the
 payload -- the boot splash before the store, the store before the Workstation,
-the service wiring in `wire_workstation_core`'s one order, the windowed WM
-after the boot loads, the OTA verdict before anything can overwrite it, the
+the console in `console.build_console`'s one order (the windowed WM
+after the boot loads), the OTA verdict before anything can overwrite it, the
 kernel's frame loop last. `build_desktop` is that order written once;
 `Desktop.run` hands the console to the kernel's loop
 (native/moy_kernel/moy_loop.c) and returns. What a board supplies is its HARDWARE, as
@@ -49,7 +49,7 @@ which input hardware its stage reads (the T-Deck's trackball, its input task
 kicked at the frame's tail) and a per-frame Python hook of its own.
 """
 
-from console import Workstation, wire_workstation_core
+from console import build_console
 from device_boot import DeviceBoot, report_update
 from chrome import _cursor_delta
 from idle_ladder import IdleLadder
@@ -489,19 +489,17 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
 
     _census("store")
     boot.note("building the desktop")
-    ws = Workstation(comp, game, inp, carts,
-                     sys_canvas=sys_canvas, font_scale=font_scale,
-                     panel_diagonal_in=panel_diagonal_in)
-    ws.use_inputs(input_kinds)
-    # The panel whose touches at once (its driver's `max`, read when asked:
-    # the probe that sets it may come later) a cart's `needs` is held to
-    # (player_fit.touches).
-    ws.touch_panel = touch
-    _census("workstation")
-    _stamp(kernel, 3)               # MOY_STAMP_WS
-    # The bar strips a rotated compositor presents as rects of their own,
-    # republished on every relayout.
-    ws.bar_layer.publish_strips(sys_canvas)
+
+    def _built(ws):
+        # The panel whose touches at once (its driver's `max`, read when asked:
+        # the probe that sets it may come later) a cart's `needs` is held to
+        # (player_fit.touches).
+        ws.touch_panel = touch
+        _census("workstation")
+        _stamp(kernel, 3)               # MOY_STAMP_WS
+        # The bar strips a rotated compositor presents as rects of their own,
+        # republished on every relayout.
+        ws.bar_layer.publish_strips(sys_canvas)
 
     def _mk_game_canvas(w, h, owner=None):
         # Per-run cart canvas (SPEC.md 1/3.1): a cart declaring a smaller
@@ -518,38 +516,38 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
                        sys_canvas.LAYER_SHIFT_COST)
         return cv
 
-    ws.make_game_canvas = _mk_game_canvas
-    # The runtime probe's lines go to the boot's own sink unless the board has
-    # a ring to route them through.
-    rt_log = None if board_log is None else (lambda m: log("carts", m))
-    runtimes = boot.runtimes(ws, log=rt_log)
-    _census("runtimes")
-    # The shared service wiring: api/audio/runtimes + store/root/can_manage + WiFi
-    # + the #66 slim_carts diet + pointer/keyboard + the boot loads, in the
-    # ONE canonical order the host uses too.
-    wire_workstation_core(ws, moy_carts, carts_root, make_api,
-                          wire_links.make_wifi(moy_carts, carts_root),
-                          runtimes=runtimes,
-                          before_slim=before_slim,
-                          pointer=pointer, inp=inp, keyboard=keyboard)
-    _census("wired")
+    def _runtimes(ws):
+        # The runtime probe's lines go to the boot's own sink unless the board
+        # has a ring to route them through.
+        rts = boot.runtimes(ws, log=None if board_log is None
+                            else (lambda m: log("carts", m)))
+        _census("runtimes")
+        return rts
 
-    # The links: the radio, the updaters, Get Carts' network, the reboot
-    # hook and the web console, in that order (device/wire_links.py).
-    wire_links.wire_links(ws, link_id, update_dir, carts_root, with_sd,
-                          c6_updater, log, _census)
-    wire_usb_drive(ws, carts_root, with_sd, log)
-    _desk_floor(log)
-    if after_services is not None:
-        after_services(ws)
-    _census("services")
-    if wm is not None:
-        # The windowed tier (#73): installed AFTER the boot loads (the same
-        # order as host build_workstation) so the persisted font scale is
-        # applied before the root layout context is captured.
-        ws.windowed_wm = wm
-        ws.place_tier()
-        _census("wm")
+    def _services(ws):
+        _census("wired")
+        # The links: the radio, the updaters, Get Carts' network, the reboot
+        # hook and the web console, in that order (device/wire_links.py).
+        wire_links.wire_links(ws, link_id, update_dir, carts_root, with_sd,
+                              c6_updater, log, _census)
+        wire_usb_drive(ws, carts_root, with_sd, log)
+        _desk_floor(log)
+        if after_services is not None:
+            after_services(ws)
+        _census("services")
+
+    # The console in its one order (console.build_console); the windowed tier
+    # (#73) is placed after the boot loads, so the persisted font scale is
+    # applied before the root layout context is captured.
+    ws = build_console(comp, game, inp, carts, moy_carts, carts_root, make_api,
+                       wire_links.make_wifi(moy_carts, carts_root),
+                       sys_canvas=sys_canvas, font_scale=font_scale,
+                       panel_diagonal_in=panel_diagonal_in, input_kinds=input_kinds,
+                       game_canvas=_mk_game_canvas, built=_built,
+                       runtimes=_runtimes, before_slim=before_slim,
+                       pointer=pointer, keyboard=keyboard,
+                       services=_services, windowed_wm=wm)
+    _census("wm")
     wire_input.start_keyboards(ws, keyboard, ble_keyboard, _census)
     # A soft reset under a serving web console leaves the kernel's webhost up
     # (native/moy_net/moy_webhost.c): this VM takes its radio lease and parks

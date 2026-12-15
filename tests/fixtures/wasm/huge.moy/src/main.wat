@@ -5,7 +5,7 @@
 ;; tools/wasm_cart.py and never committed. The cart is well formed and would
 ;; run anywhere the memory existed: every console refuses it before it loads
 ;; with the fit notice, and the host refuses it over its configured limit
-;; (runtime/wasm_host.py). It clears the screen, so a console that ever did
+;; (runtime/host/moy_wasm.py). It clears the screen, so a console that ever did
 ;; load it would show a plain frame.
 (module
   (import "moy" "cls" (func $cls (param i32)))

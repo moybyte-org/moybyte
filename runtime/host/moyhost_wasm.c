@@ -237,7 +237,7 @@ static const char *or_oom(const char *msg, const char *what)
  * host twin refuses a cart over its configured limit by the same arithmetic
  * a board refuses one over its free PSRAM. `pages_from` is the board's
  * moy_pages_from(): 0 for a board with no page window, every block in one
- * piece, as the host is (wasm_host.PAGES_FROM). */
+ * piece, as the host is (moy_wasm.PAGES_FROM, runtime/host/moy_wasm.py). */
 void hw_footprint(uint64_t memory, uint64_t module_len, uint64_t pages_from, uint64_t *total,
                   uint64_t *block)
 {
@@ -245,7 +245,7 @@ void hw_footprint(uint64_t memory, uint64_t module_len, uint64_t pages_from, uin
 }
 
 /* interp_footprint's twin: the host always interprets a cart's own main.wasm
- * (there is no AOT tier here), so this is the one WasmHostRuntime sizes by. */
+ * (there is no AOT tier here), so this is the one the host's moy_wasm sizes by. */
 void hw_interp_footprint(uint64_t memory, uint64_t module_len, uint64_t pages_from,
                          uint64_t *total, uint64_t *block)
 {
@@ -732,6 +732,14 @@ void hw_snd_mix(host_wasm *r, int16_t *out, int n, int rate, int master)
     moy_stream_mix(&r->pcm, out, n, rate, master);
 }
 
+/* The speaker taken from the run by a newer one (moycore_wasm.c's
+ * others_lose, the boards' rule): its `snd` answers the binding's clock
+ * from now on, as a board's does. */
+void hw_snd_lose(host_wasm *r)
+{
+    r->w.snd = NULL;
+}
+
 /* The stream's counters: frames queued, frames mixed out, output frames that
  * found it empty, and the room now. */
 void hw_snd_counts(host_wasm *r, uint32_t *out)
@@ -773,6 +781,22 @@ int hw_world(host_wasm *r, const char *dir, int world, int scenes)
 int hw_get_view(host_wasm *r, int *w, int *h)
 { return r->rh ? moycore_run_view(&WRUN.c, w, h) : 0; }
 
+/* The run's handle (moycore_run_handle), 0 once its row has gone: what
+ * runtime/host/moycore.py's `use` and `runs` hold a compiled run by. */
+uint32_t hw_handle(host_wasm *r)
+{ return r != NULL && r->rh && moycore_run_of(r->rh) != NULL ? r->rh : 0u; }
+
+/* The run's row made current, as a board's `moycore.use` makes it: the
+ * kernel's Player ticks the current row (moycore_frame). 1, or 0 once the
+ * row has gone. */
+int hw_use(host_wasm *r)
+{
+    moycore_run *row = r != NULL && r->rh ? moycore_run_of(r->rh) : NULL;
+    if (row == NULL) return 0;
+    moycore_run_use(row);
+    return 1;
+}
+
 /* The manifest's "audio_ring": `snd`'s queue `depth` frames deep, in the
  * boards' range (native/moy_audio/moy_audio_snd.h's 64..65536). 0, or -1
  * with the default queue kept. Before the load. */
@@ -798,6 +822,11 @@ void hw_free(host_wasm *r)
 {
     if (!r) return;
     if (r->rh) hw_release(r);
+    /* Its process row names its engine no longer: a process that outlives
+     * its run (ended, not yet reaped) must not answer for the next run
+     * allocated where this one was (moy_proc_of_engine). */
+    uint32_t ph = moy_proc_of_engine(&r->w);
+    if (ph) moy_proc_bind(ph, NULL, NULL);
     for (host_wasm **p = &G_RUNS; *p; p = (host_wasm **)&(*p)->next)
         if (*p == r) {
             *p = (host_wasm *)r->next;

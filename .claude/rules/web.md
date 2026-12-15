@@ -238,7 +238,7 @@ nor those docs will warn you about:
 - **What an embedding page can ask of the console, all read at boot and absent
   from a plain visit** (the project site's hero passes them):
   `?scheme=dark|light` (else the browser's `prefers-color-scheme`) is the
-  theme VARIANT of a first run, handed to `console.wire_workstation_core(
+  theme VARIANT of a first run, handed to `console.build_console(
   first_variant=)` -- the absent-row default of `load_system`, so a saved
   Settings choice always wins and booting on the scheme saves nothing; `?demo=1` keeps a storage-less page's "This tab keeps
   nothing" off the screen on arrival (`pzMode` in `page_tail.js`), leaving it to

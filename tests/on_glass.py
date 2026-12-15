@@ -1300,10 +1300,10 @@ def app_tree_host_page(look, tier):
     system canvas's w and h, whether the desk is the windowed WM's): the
     page the board's must equal."""
     import tempfile
-    from runtime import host_app, wasm_host
+    from runtime import host_app, moy_wasm
     from tools import wasm_cart
     from ws_helpers import make_drv, open_cart, quiesce
-    if not wasm_host.available():
+    if not moy_wasm.available():
         pytest.skip("no host wasm binding to hold the board's page to")
     root = os.path.join(tempfile.mkdtemp(prefix="moy_app_tree_"), "carts")
     host_app.moy_carts.ensure_dirs(root)
@@ -1322,7 +1322,7 @@ def app_tree_host_page(look, tier):
         quiesce(ws)
         ws.mark_dirty()
         drv.frame(1.0 / 30.0)
-    pm = list(ws.run.player.lua._run.pmem()[1])
+    pm = list(ws.run.player.lua.pmem_cells())
     crc = eval(_RUN_CRC, {"ws": ws})
     ws.spine.exit()
     ui_draw.input_kind("keys")      # the host's own again
