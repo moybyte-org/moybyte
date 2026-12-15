@@ -378,7 +378,9 @@ def load(path, lean=False, into=None):
     `into`, the cart's entry as the shelf holds it, is filled with what
     loading adds to an entry (PAYLOADS and the palette) and answered: the
     shelf's rehydrate makes no second dict to merge, and the entry's own
-    fields, already read, are not read again."""
+    fields, already read, are not read again, but for `graduated`, which
+    the journal's grad commits (a graduation, an undo across one) write in
+    place behind the entry the shelf holds."""
     return _native.load(path, lean, into)
 
 

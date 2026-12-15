@@ -291,6 +291,7 @@ def _whole(at, ct, lean=False, into=None):
     else:
         d = into
         d["palette"] = _json(ct.e.palette, None)
+        d["graduated"] = bool(ct.e.graduated)
     cfg = {}
     _update(cfg, _span(ct.cfg_manifest))
     _update(cfg, _span(ct.cfg_file))

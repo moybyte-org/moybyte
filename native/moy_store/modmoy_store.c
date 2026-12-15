@@ -1043,7 +1043,11 @@ static int load_one(void *ctx, const moy_cart_t *c) {
     } else {
         // An entry the shelf holds: its fields are the catalogue's, and of
         // what the shelf drops (CartManager.slim) only the palette is one.
+        // `graduated` is read again: the journal's grad commits (a
+        // graduation, an undo across one) write it in place, behind the
+        // entry the shelf holds (moy_journal.c).
         put(d, MP_QSTR_palette, json_or(c->e.palette, mp_const_none));
+        put(d, MP_QSTR_graduated, mp_obj_new_bool(c->e.graduated));
     }
     mp_obj_t cfg = mp_obj_new_dict(0);
     update_from(cfg, c->cfg_manifest.p, c->cfg_manifest.e);
@@ -1091,8 +1095,8 @@ static int load_one(void *ctx, const moy_cart_t *c) {
 // "images" holds each loose image's text and each image of its pack as a
 // reference, (path, offset, length) (moy_load.h's `packed`). `into`, the
 // cart's entry as the shelf holds it, is filled with what loading adds to
-// an entry (moy_carts.PAYLOADS and the palette) and answered, its entry's
-// own fields untouched.
+// an entry (moy_carts.PAYLOADS and the palette) and its `graduated` read
+// again, and answered, its entry's other fields untouched.
 static mp_obj_t mod_load(size_t n_args, const mp_obj_t *args) {
     mp_obj_t path = args[0];
     cat_ctx_t c;
