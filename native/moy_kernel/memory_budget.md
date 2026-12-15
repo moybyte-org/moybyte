@@ -253,6 +253,20 @@ with the VM (`moy_kernel.c`). A Lua cart reserves nothing: its chunks are
 undeclared growth, and a Python cart's is the heap's growth rule. A service
 on the Zeros keeps its `service_kib`.
 
+**The S3s' desk figure is 1 MB, their lent figure too (decided 2026-12-15,
+`ffacf74fa`; #81 has the readings).** Each size from 3 MB down to none was
+measured on the T-Deck and the CoreS3 over Doom, Jet Teapot, the Editor with
+Paint and Notes, Moy Mesh beside music, the switching check and the memory
+checks. At the desk the heap never reached the reserve at any size, so 3 MB
+guarded nothing those reach; while a compiled cart plays in the kernel's
+front no run's reservation stands, so the desk figure is the reserve then,
+and at 3 MB the console's heap could not grow beside Doom. None was not taken:
+the reserve is the one floor for what the C side grows past its declared
+needs (a Lua cart's VM, a service's state, the media's blocks), which no
+reservation covers. A gc heap that gives pages back stays declined (section
+9): the heap the session grew held one area over the desk's, which a VM stop
+gives back.
+
 ### 4.3 The Python face
 
 The kernel's face (`native/moy_kernel/face.json`) gains `moy_mem`:
