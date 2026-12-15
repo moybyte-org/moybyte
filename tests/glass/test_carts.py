@@ -372,11 +372,13 @@ def pause_menu_holds_the_heap(board, spec="star"):
 # Tree Form (tests/fixtures/uitree_lua/form.moy): the layer the image freezes
 # (uitree_lua.py, tools/uitree_lua_freeze.py) lowers its page of rows, a field
 # and an action into the C engine; A on the focused Add one fires the action
-# in the engine, and its Lua handler counts the presses in pmem cell 0.
+# in the engine, and its Lua handler counts the presses in pmem cell 0, which
+# the run holds in its C (moycore_run.h) and `pmem_cells` reads, as board.py's
+# `pmem` does: the console's Pmem is built from pmem.bin at its first read,
+# once, so it is no view of the run's cells.
 
 TREE_FORM = "Tree Form"
-_TREE_FORM_PMEM = ("(lambda p: (p.lua.flush_pmem(), ws.run.project.pmem.cells[0])[1])"
-                   "(ws.run.player)")
+_TREE_FORM_PMEM = "ws.run.player.lua.pmem_cells()[0]"
 
 
 def a_lua_tree_app_runs_on_the_engine(board, presses=3):
