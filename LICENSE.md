@@ -5,7 +5,7 @@ firmware on your own board, modify it, share your fork, teach with it, and make
 and sell your own carts. No license key, no registration, no fee.
 
 **Selling hardware or a commercial product built on Moybyte needs a commercial
-license.** Contact the maintainers.
+license.** Ask for one in a confidential issue on [the GitLab project](https://gitlab.com/moybyte-group/moybyte/-/issues/new?issue[confidential]=true), the route [SECURITY.md](SECURITY.md) gives.
 
 **Every release becomes MIT two years after it is published.**
 
