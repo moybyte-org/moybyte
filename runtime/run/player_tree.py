@@ -149,10 +149,9 @@ class CartTree:
         if ek is None:
             return False                # a field of the page's has the keys: its cancel is back's
         doc = eng.s._v[ek]
-        if doc.sel:
-            doc.ed.clear_select()
-            doc.ed.select_sticky = False
-            doc.gen += 1
+        if doc.has_selection():
+            doc.clear_select()
+            doc.select_sticky = False
         else:
             eng.rest = True
         eng._damage.all()
@@ -179,7 +178,7 @@ class CartTree:
             self._held = None
             return
         doc = eng.s._v[key]
-        if doc.ed.select_sticky:
+        if doc.select_sticky:
             got = _ui_draw.text_at(self._host, key, px, py)
             if got is not None:
                 self._place(key, got, True)
@@ -187,7 +186,7 @@ class CartTree:
     def text_context(self, px, py):
         """A long press or a right click at (px, py), in the page's
         coordinates: on a text editor's line, the word there taken
-        (`DocBuf.take_word`) and Cut, Copy and Paste offered, each the
+        (the document's `take_word`) and Cut, Copy and Paste offered, each the
         page's action of that name (`InputPolicy.text_menu`). Whether it
         was on one."""
         eng = self.engine
@@ -200,7 +199,7 @@ class CartTree:
             if got is None:
                 continue
             doc = eng.s._v[key]
-            if got[0] >= len(doc.ed.lines):
+            if got[0] >= len(doc.lines):
                 return False
             doc.take_word(got[0] + 1, got[1] + 1)
             eng.s._ver[key] += 1
@@ -214,14 +213,13 @@ class CartTree:
     def _place(self, key, cell, select):
         eng = self.engine
         doc = eng.s._v[key]
-        ed = doc.ed
-        if cell[0] >= len(ed.lines):
+        if cell[0] >= len(doc.lines):
             return
-        if not select and ed.select_sticky:
-            doc.place(cell[0] + 1, cell[1] + 1)
-            ed.begin_select()       # select mode: a fresh press anchors a fresh range
+        if not select and doc.select_sticky:
+            doc.place_at(cell[0] + 1, cell[1] + 1)
+            doc.begin_select()      # select mode: a fresh press anchors a fresh range
         else:
-            doc.place(cell[0] + 1, cell[1] + 1, select)
+            doc.place_at(cell[0] + 1, cell[1] + 1, select)
         eng.s._ver[key] += 1
         self.pl.face.owe()
 
@@ -283,8 +281,7 @@ class CartTree:
             v = eng.views.get(key)
             if v is None or not eng.te_drawn(key):
                 continue
-            doc = eng.s._v[key]
-            ed = doc.ed
+            doc = ed = eng.s._v[key]
             if ed is not self._ed[i]:
                 # a document adopted: its view from its top line
                 self._ed[i] = ed

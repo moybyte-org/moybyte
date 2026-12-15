@@ -15,6 +15,8 @@
 moy_ui_ctx_t *moy_ui_mp_ctx(mp_obj_t ctx);
 void moy_ui_mp_sink(moy_ui_sink_t *s, mp_obj_t cv, mp_obj_t look);
 
+extern const mp_obj_type_t moy_uitree_doc_type;     // modmoy_uitree_doc.c
+
 enum { PIC_NAMES = 96, PIC_R = 12 };
 
 typedef struct {
@@ -1534,6 +1536,7 @@ static MP_DEFINE_CONST_FUN_OBJ_2(uit_mod_prop_words_obj, uit_mod_prop_words);
 static const mp_rom_map_elem_t uit_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_uitree) },
     { MP_ROM_QSTR(MP_QSTR_Engine), MP_ROM_PTR(&eng_type) },
+    { MP_ROM_QSTR(MP_QSTR_Doc), MP_ROM_PTR(&moy_uitree_doc_type) },
     { MP_ROM_QSTR(MP_QSTR_mem), MP_ROM_PTR(&uit_mod_mem_obj) },
     { MP_ROM_QSTR(MP_QSTR_peak_reset), MP_ROM_PTR(&uit_mod_peak_reset_obj) },
     { MP_ROM_QSTR(MP_QSTR_layout), MP_ROM_PTR(&uit_mod_layout_obj) },

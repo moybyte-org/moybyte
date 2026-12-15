@@ -136,6 +136,7 @@ class EngineGap(S.UIError):
 
 # the engine's numbers (native/moy_uitree/moy_uitree.h)
 BOOL, INT, NUM, TEXT, ENUM, ROWOF, MODEL = 1, 2, 3, 4, 5, 6, 7
+OPTIONAL = 0x80             # UIT_OPTIONAL: or'ed into a state's type, an optional one (ui.opt)
 EV_NONE, EV_ACTION, EV_WRITE, EV_CELL = 0, 1, 2, 3
 F_DESK, F_ON_BAR, F_BAND, F_BARE, F_TRACE, F_UP, F_DOWN, F_GEN = 1, 2, 4, 8, 16, 32, 64, 128
 F_PAGES_SHIFT = 8
@@ -403,15 +404,17 @@ class CEngine(Engine):
             elif type(t) is S.Enum:
                 ty, vals = ENUM, "\0".join(t.values).encode("utf-8")
             elif type(t) is S.Doc:
-                # a document stays Python's: what templates read of it (DOC_FIELDS) is one row
-                # of a model of its own, the state a row_of of it (`{code.line}`), pushed
-                # where the document moved (`_doc_moved`)
+                # what templates read of a document (DOC_FIELDS) is one row of a model of its
+                # own, the state a row_of of it (`{code.line}`), pushed where the document
+                # moved (`_doc_moved`)
                 self._ck(x.state(name + _DOC, MODEL, None), "state " + name)
                 self._names.append(name + _DOC)
                 self._types.append(_DOC)
                 ty = ROWOF
             else:
                 raise EngineGap("state %s of %r" % (name, t))
+            if type(decl) is S.Opt:
+                ty |= OPTIONAL
             self._slot[name] = self._ck(x.state(name, ty, vals), "state " + name)
             self._names.append(name)
             self._types.append(decl)
@@ -433,7 +436,7 @@ class CEngine(Engine):
                 m = self._slot[name] - 1
                 self._ck(x.model(m, "\0".join(fields).encode("utf-8"), types, 0), "doc " + name)
                 x.row_of(self._slot[name], m)
-                self._docs[name] = [-1] * 8
+                self._docs[name] = [None, -1]       # the document pushed, at its gen
         for name, tab in self.decl.labels.items():
             keys = "\0".join([str(k) for k in tab]).encode("utf-8")
             words = "\0".join([str(tab[k]) for k in tab]).encode("utf-8")
@@ -555,9 +558,8 @@ class CEngine(Engine):
         """What templates read of document `name` (DOC_FIELDS), its one row."""
         x = self._x
         sig = self._docs[name]
-        ed = d.ed
-        sig[0], sig[1], sig[2], sig[3] = ed.edits, ed.row, ed.col, len(ed.lines)
-        sig[4], sig[5], sig[6], sig[7] = d.find_q, d.find_ci, ed.sel, ed.left
+        sig[0] = d
+        sig[1] = d.gen
         reads = self._doc_reads.get(name, ())
         cells = ["1"]
         for f in S.DOC_ORDER:
@@ -565,32 +567,24 @@ class CEngine(Engine):
             if f not in reads:              # a field no template of the page reads: never asked
                 cells.append("0" if ft is not S.TEXT else "")
                 continue
-            c = getattr(d, f)
+            c = d.field(f)
             cells.append(("1" if c else "0") if ft is S.BOOL else str(c))
         m = self._slot[name] - 1
         self._ck(x.set_model(m, 1, ("\0".join(cells) + "\0").encode("utf-8")), "doc " + name)
         x.set_text(self._slot[name], "1")
 
     def _doc_moved(self):
-        """Each document whose caret, text, find or selection moved since it
-        was pushed, pushed (a handler's verb moves its version; the keys move
-        the caret alone)."""
+        """Each document whose text, caret, find or selection moved since it
+        was pushed (its gen), pushed."""
         st = self.s
         for name in self._docs:
             sig, d = self._docs[name], st._v[name]
-            ed = d.ed
-            if (sig[0] != ed.edits or sig[1] != ed.row or sig[2] != ed.col or sig[3] != len(ed.lines)
-                    or sig[4] != d.find_q or sig[5] != d.find_ci or sig[6] is not ed.sel):
+            if sig[0] is not d or sig[1] != d.gen:
                 if self._doc_reads.get(name):
                     self._push_doc(name, d)
                 else:                       # no template reads it: nothing to push (a typed key makes no row)
-                    sig[0] = ed.edits
-                    sig[1] = ed.row
-                    sig[2] = ed.col
-                    sig[3] = len(ed.lines)
-                    sig[4] = d.find_q
-                    sig[5] = d.find_ci
-                    sig[6] = ed.sel
+                    sig[0] = d
+                    sig[1] = d.gen
 
     def committed(self):
         """The end of a commit: each slot whose version moved, pushed."""
@@ -1968,7 +1962,7 @@ class CEditorEngine(CEngine, _ed.Engine):
                 doc.move_word(-1 if code == _ed._LEFT else 1, shift)
                 took = True
             elif word and code in (0x08, 0x7F):
-                took = doc.delete_word(-1 if code == 0x08 else 1)
+                took = doc.word_delete(-1 if code == 0x08 else 1)
             else:
                 took = not self.host_arrows and doc.jump(code, bool(mods & _CTRL), shift)
             if took:

@@ -22,7 +22,8 @@ typedef struct {
 #define NFLD(t) ((int)(sizeof(t) / sizeof((t)[0])))
 
 // A slot's declaration. The rest of a slot (ver, i, f, s, sn, scap, nrows,
-// cells, at, cells_n, sync, sync_set, in_gen, absent) is the visit's or build_end's;
+// cells, at, cells_n, sync, sync_set, in_gen, absent, opt) is the visit's or build_end's,
+// opt the lowering's checks' alone (a compiled page was checked as it lowered);
 // mf is its own record (`f_fields`), after a byte saying whether it is there.
 static const uit_fld_t f_slot[] = {
     FLD(uit_slot_t, name), FLD(uit_slot_t, type), FLD(uit_slot_t, nf), FLD(uit_slot_t, key),

@@ -33,7 +33,7 @@ import test_frame_alloc as FA  # noqa: E402
 # What a visit imports, imported before the readings (the driver checks the
 # visit imports nothing else, so a new import names itself here).
 MODULES = ("block_editor_ui", "block_pictures", "cards_layer", "clip_record", "code_layer",
-           "code_ui", "dev_ble", "dev_camera", "editor_settings", "uitree_doc",
+           "code_ui", "dev_ble", "dev_camera", "editor_settings",
            "dev_leds", "dev_lora", "dev_mic", "dev_midi", "dev_usb", "editor_app", "editor_blocks",
            "editor_music", "editor_scene", "editor_sound", "editor_ui", "editors_base",
            "editors_block", "editors_music", "editors_scene", "map_editor_ui",
@@ -117,7 +117,7 @@ def test_going_home_lets_the_editor_s_parts_and_workspace_go(result):
 def test_the_first_visit_gives_back_all_but_the_console_s_caches(result):
     v = result["visits"][0]
     py, c = (v["left"][i] - v["before"][i] for i in (0, 1))
-    assert v["opened"][0] - v["before"][0] > FIRST_KEPT + 64 * 1024, v
+    assert v["opened"][0] - v["before"][0] > FIRST_KEPT + 48 * 1024, v     # the pin has power
     assert py <= FIRST_KEPT, "the first visit kept %d B of Python heap" % py
     assert c <= FIRST_KEPT_C, "the first visit kept %d B of the C engine's" % c
 

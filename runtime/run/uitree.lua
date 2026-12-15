@@ -116,7 +116,7 @@ local RUN = __moy_uitree_run
 __moy_uitree_run = nil
 -- what runs (uit_run) and what it does: the store answers each by them (BACK.gate)
 local RUN_NONE, RUN_HANDLER, RUN_BUILD = 0, 1, 2
-local OP_WRITE, OP_READ, OP_COMMAND, OP_ASK, OP_POST = 0, 1, 2, 3, 4
+local OP_WRITE, OP_READ, OP_COMMAND, OP_ASK, OP_POST, OP_PICTURE = 0, 1, 2, 3, 4, 5
 
 -- op `op` on `k` (a state's name, or a command's) now, as the app's store answers it: its
 -- refusal raised at `at`
@@ -371,11 +371,7 @@ local PICS = {}
 local BACK_PICS = { moved = nil }       -- the back end's: a picture's source moved
 local function pic_moved(text) if BACK_PICS.moved then BACK_PICS.moved(text) end end
 local function in_a_handler(verb, key)
-  if not in_handler then
-    fail("S06", where(), "ui.pictures." .. verb .. "(" .. describe(key) .. ") outside a handler", "a handler",
-         sealed and "a call from a service or a callback" or "a call at the module's top level",
-         "call it in a handler, or in the opened hook")
-  end
+  gate(OP_PICTURE, "ui.pictures." .. verb .. "(" .. describe(key) .. ")", where())
 end
 T.pictures = {}
 function T.pictures.put(key, o)
@@ -1210,20 +1206,6 @@ function T.field(name, o) return two_way("field", name, { "text" }, o, where()) 
 -- a palette's colours as square cells, bound to the int of the current one
 function T.cells(name, o) return two_way("cells", name, { "int" }, o, where()) end
 
--- a list's filter (a text state the rows' text key is matched against) and its
--- group (a caption over the rows: a template of the row, drawn where it changes)
-local function list_opts(kind, n, m, ctx, at)
-  if n.o.filter ~= nil then
-    local ty = DECL[n.o.filter]
-    if not ty then undeclared(n.o.filter, at) end
-    if ty.t ~= "text" then fail("T03", at, "ui." .. kind .. "'s filter " .. q(n.o.filter) .. " is " .. tname(ty), "a text state", tname(ty)) end
-    if m.fields[m.key].t ~= "text" then
-      fail("T03", at, "ui." .. kind .. "'s filter: the rows' key " .. q(m.key) .. " is " .. tname(m.fields[m.key]), "a text key",
-           tname(m.fields[m.key]), "filter matches the model's key field, a text")
-    end
-  end
-end
-
 local function model_arg(kind, name, at)
   local ty = type(name) == "string" and DECL[name]
   if not ty then undeclared(tostring(name), at) end
@@ -1239,25 +1221,10 @@ function T.rows(name, o, body)
   local m = model_arg("rows", name, at)
   n.a[1] = name
   n.o = check_opts("rows", o, at)
-  if n.o.cur ~= nil then
-    local ty = DECL[n.o.cur]
-    if not ty or ty.t ~= "rowof" or ty.model ~= name then
-      fail("T03", at, "ui.rows' cur " .. describe(n.o.cur), "a ui.row_of(\"" .. name .. "\") state", ty and tname(ty) or "undeclared")
-    end
-  end
-  if n.o.current ~= nil then
-    local ty = DECL[n.o.current]
-    local kt = m.fields[m.key]
-    if not ty then undeclared(n.o.current, at) end
-    if not (ty.t == kt.t or (ty.t == "enum" and kt.t == "text")) then
-      fail("T03", at, "ui.rows' current " .. q(n.o.current) .. " is " .. tname(ty), "a state of the key's type (" .. tname(kt) .. ")", tname(ty))
-    end
-  end
   if n.o.check and n.o.current == nil then fail("N01", at, "ui.rows has check and no current", "check with current", "check alone") end
   if n.o.changed ~= nil then use_action(n.o.changed, "row", at, "ui.rows' changed", false) end
   local ctx = { fields = m.fields, order = m.order, name = name }
   n.ctx = ctx
-  list_opts("rows", n, m, ctx, at)
   local sr = ROWCTX
   if n.o.by == nil then
     if type(body) ~= "function" then
@@ -1549,25 +1516,10 @@ function T.cards(name, o, body)
   local m = model_arg("cards", name, at)
   n.a[1] = name
   n.o = check_opts("cards", o, at)
-  if n.o.cur ~= nil then
-    local ty = DECL[n.o.cur]
-    if not ty or ty.t ~= "rowof" or ty.model ~= name then
-      fail("T03", at, "ui.cards' cur " .. describe(n.o.cur), "a ui.row_of(\"" .. name .. "\") state", ty and tname(ty) or "undeclared")
-    end
-  end
-  if n.o.current ~= nil then
-    local ty = DECL[n.o.current]
-    local kt = m.fields[m.key]
-    if not ty then undeclared(n.o.current, at) end
-    if not (ty.t == kt.t or (ty.t == "enum" and kt.t == "text")) then
-      fail("T03", at, "ui.cards' current " .. q(n.o.current) .. " is " .. tname(ty), "a state of the key's type (" .. tname(kt) .. ")", tname(ty))
-    end
-  end
   if n.o.new ~= nil then use_action(n.o.new, "none", at, "ui.cards' new", true) end
   if n.o.changed ~= nil then use_action(n.o.changed, "row", at, "ui.cards' changed", false) end
   local ctx = { fields = m.fields, order = m.order, name = name }
   n.ctx = ctx
-  list_opts("cards", n, m, ctx, at)
   local c = setmetatable({ kind = "case", a = {}, o = {}, kids = {}, at = at }, NodeMT)
   local sr = ROWCTX
   ROWCTX = ctx
@@ -1648,11 +1600,7 @@ end
 -- a child of ui.panes holds its size in state or grows: start= is desk units, or names an int
 -- state its host writes (a start that depends on the area or the cart: a build reads no state)
 local function sized(kind, key, o, at)
-  if type(o.start) == "string" then
-    pane_state(kind, "start", o.start, "int", false, at, o.start .. " = 340 in the state, which the host writes from the area")
-  end
   if o.size ~= nil then
-    pane_state(kind, "size", o.size, "int", true, at, o.size .. " = ui.opt(0) in the state: absent until a divider moves it")
     if o.start == nil then
       fail("N01", at, "ui." .. kind .. "(" .. q(key) .. ") size=" .. q(o.size) .. " has no start", "start = 340",
            "none", "start = 340: where it is until the user drags it")
@@ -1693,11 +1641,6 @@ function T.panes(dir, ...)
     fail("E00", at, "the C engine does not draw ui.panes' min yet", "min on a ui.pane", "min", "drop it")
   end
   sized("panes", n.o_key or "panes", n.o, at)
-  for _, p in ipairs({ "focused", "grown" }) do
-    if n.o[p] ~= nil then
-      pane_state("panes", p, n.o[p], "text", true, at, n.o[p] .. " = ui.opt(\"\") in the state: the engine writes a pane's key")
-    end
-  end
   if n.o_key then n.o.key = n.o_key end
   run_body(n, body)
   return n

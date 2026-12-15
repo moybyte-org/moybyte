@@ -327,8 +327,7 @@ class Engine(uitree_app.Engine):
         Its parts' anchors (`caret`, `word`) are read where a popover hangs
         from one (`_part_anchor`)."""
         key = n.key
-        doc = self.s._v[key]
-        ed = doc.ed
+        doc = ed = self.s._v[key]
         fs = self.fs
         m = self._mono_metrics()
         cell, lh = m[2], m[3]
@@ -388,7 +387,7 @@ class Engine(uitree_app.Engine):
         o[TXO_CARET] = ed.row
         o[TXO_CARET + 1] = ed.col
         k = TXO_SEL
-        b = ed.selection_bounds() if ed.sel is not None else None
+        b = ed.selection_bounds()
         if b is None:
             o[k] = o[k + 2] = -1
             o[k + 1] = o[k + 3] = 0
@@ -431,7 +430,7 @@ class Engine(uitree_app.Engine):
         v = self.views.get(key)
         if v is None or part not in ("caret", "word") or key not in self.s._v:
             return None
-        ed = self.s._v[key].ed
+        ed = self.s._v[key]
         r, top, cell, lh, x0 = v[0], v[1], v[2], v[3], v[4]
         cy = r[1] + (ed.row - top) * lh + (lh // 2 if self.desk else 0)
         cx = x0 + (ed.col - ed.left) * cell
@@ -448,9 +447,9 @@ class Engine(uitree_app.Engine):
         doc = self.s._v[ek]
         before = doc.summary() if S.TRACING else None   # (a board keeps no trace: no line made)
         if ch == 9 and shift:
-            got = doc.outdent()
+            got = doc.step("outdent")
         else:
-            got = doc.key(ch)
+            got = doc.type(ch)
         if got:
             self.s._ver[ek] += 1
         if got and S.TRACING:

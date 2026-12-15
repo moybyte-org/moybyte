@@ -78,14 +78,16 @@ const char *uit_check_decl(const char *rule, const char *args, size_t n, char *o
 // uit_command); a front with no store yet (a module's top level) asks it with UIT_RUN_NONE.
 enum { UIT_RUN_NONE = 0, UIT_RUN_HANDLER, UIT_RUN_BUILD, UIT_RUN_DRAW };
 // a write of state, a read of it, a command (push, pop, focus, after, cancel, damage), a
-// question to the engine (an ask: a measure, the focus), a post
-enum { UIT_OP_WRITE = 0, UIT_OP_READ, UIT_OP_COMMAND, UIT_OP_ASK, UIT_OP_POST };
+// question to the engine (an ask: a measure, the focus), a post, a put or a drop of the app's own
+// pictures (its name "pictures.put('KEY')")
+enum { UIT_OP_WRITE = 0, UIT_OP_READ, UIT_OP_COMMAND, UIT_OP_ASK, UIT_OP_POST, UIT_OP_PICTURE };
 // a write to a derive; a read a canvas's reads= does not list
 #define UIT_RF_DERIVE 1
 #define UIT_RF_UNLISTED 2
 // NULL where op `op` on `name` (a state's, or a command's) may happen while `running` runs, else
 // the contract's code (B01, B02, S06, S09, R01, A10), `out` as uit_check_decl's. A question is
-// refused in a build alone, a post too; a command in a draw and outside a handler as well.
+// refused in a build alone, a post too; a command in a draw and outside a handler as well; a
+// picture's put or drop anywhere but in a handler (S06).
 const char *uit_check_run(int running, int op, int flags, const char *name, char *out, size_t n);
 
 #endif

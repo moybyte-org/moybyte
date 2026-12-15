@@ -420,7 +420,7 @@ class InputPolicy:
         """Cut, Copy and Paste hung at the pointer in the console's menu, as
         a phone's text offers them under a held finger: what a long press or
         a right click on a text editor opens once its document took the word
-        there (`DocBuf.take_word`). Each row the surface's `act(name)`, the
+        there (the document's `take_word`). Each row the surface's `act(name)`, the
         page's action of that name, where `has(name)` says the page declares
         one. True where a row was offered."""
         rows = []

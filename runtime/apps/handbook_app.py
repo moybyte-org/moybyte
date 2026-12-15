@@ -445,7 +445,7 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
     def open(self):
         """The snippet's document read only, its copies the console's
         clipboard's (`CodeEditor.clip`)."""
-        ed = self.engine.s._v["code"].ed
+        ed = self.engine.s._v["code"]
         ed.read_only = True
         ed.clip = self.ctx.clipboard
         uitree_app.App.open(self)
@@ -500,7 +500,7 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
         if "code" not in e.views or not e.te_drawn("code"):
             return None
         got = _ud.text_at(e._ui, "code", px, py)
-        if got is None or got[0] >= len(e.s._v["code"].ed.lines):
+        if got is None or got[0] >= len(e.s._v["code"].lines):
             return None
         return got
 
@@ -513,7 +513,7 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
         if (self._held or (click and mouse)) and not self.engine.popover_shown():
             got = self._cell(px, py)
             if got is not None or self._held:
-                ed = self.engine.s._v["code"].ed
+                ed = self.engine.s._v["code"]
                 m = self._mouse
                 if m is None:
                     m = self._mouse = TextMouse()
@@ -533,7 +533,7 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
 
     def context(self, x, y):
         """A secondary press: on the code, the word there taken
-        (`DocBuf.take_word`, the selection kept where the press is in it)
+        (the document's `take_word`, the selection kept where the press is in it)
         and its menu opened at it (`context_menu`); elsewhere the page's."""
         got = self._cell(x, y)
         self._on_code = got is not None

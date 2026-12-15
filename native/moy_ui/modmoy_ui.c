@@ -22,6 +22,7 @@
 #include "moy_str.h"
 #include "moy_ui_text.h"
 #include "moy_ui_run.h"
+#include "moy_ui_mp_lines.h"
 
 #define NAMES_CAP (MOY_THEME_PARTS > MOY_THEME_ROLES ? MOY_THEME_PARTS : MOY_THEME_ROLES)
 
@@ -2722,6 +2723,21 @@ static const uint8_t *tv_line(void *src, int32_t i, size_t *n) {
     return (const uint8_t *)mp_obj_str_get_data(it[i], n);
 }
 
+// A text view's lines: a list's or a tuple's str items, or an object that hands its own in place
+// (moy_ui_mp_lines.h: a document's lines, no list made).
+static void lines_of(mp_obj_t v, moy_ui_lines_t *L) {
+    const mp_obj_type_t *t = mp_obj_get_type(v);
+    const moy_ui_lines_p_t *p = MP_OBJ_TYPE_HAS_SLOT(t, protocol) ? MP_OBJ_TYPE_GET_SLOT(t, protocol) : NULL;
+    if (p != NULL && p->name == MP_QSTR_moy_ui_lines) {
+        p->lines(v, L);
+        return;
+    }
+    size_t nl;
+    mp_obj_t *it;
+    mp_obj_get_array(v, &nl, &it);
+    L->src = (void *)v, L->n = (int32_t)nl, L->get = tv_line;
+}
+
 // api_text_view(ctx, cv, look, id, lines, opt, o[, err, find, into]) -> (first
 // line shown, rows shown); `opt` the MOY_UI_TXO_* words (an array('i')), `err`
 // an error's words and `find` the find query (None: none); `into`, an
@@ -2735,10 +2751,8 @@ static mp_obj_t ui_api_text_view(size_t n_args, const mp_obj_t *a) {
     if (ob.len < MOY_UI_TXO_LEN * sizeof(int32_t)) {
         mp_raise_ValueError(MP_ERROR_TEXT("moy_ui: text_view's options"));
     }
-    size_t nl;
-    mp_obj_t *it;
-    mp_obj_get_array(a[4], &nl, &it);
-    moy_ui_lines_t L = {(void *)a[4], (int32_t)nl, tv_line};
+    moy_ui_lines_t L;
+    lines_of(a[4], &L);
     moy_ui_over_t o;
     int32_t out[2];
     moy_ui_span_t marks[2] = {span_of(n_args > 7 ? a[7] : mp_const_none),
@@ -2765,10 +2779,8 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_text_view_obj, 7, 10, ui_api_t
 // (col -1: line first), so the move is the frame's shift
 static mp_obj_t ui_api_text_reveal(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
-    size_t nl;
-    mp_obj_t *it;
-    mp_obj_get_array(a[2], &nl, &it);
-    moy_ui_lines_t L = {(void *)a[2], (int32_t)nl, tv_line};
+    moy_ui_lines_t L;
+    lines_of(a[2], &L);
     return mp_obj_new_bool(moy_ui_api_text_reveal(ctx_of(a[0]), span_of(a[1]), &L,
                                                   mp_obj_get_int(a[3]), mp_obj_get_int(a[4])));
 }

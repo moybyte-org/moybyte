@@ -1381,6 +1381,14 @@ const char *uit_check_run(int running, int op, int flags, const char *name, char
         }
         return NULL;
     }
+    if (op == UIT_OP_PICTURE) {
+        if (running == UIT_RUN_HANDLER)
+            return NULL;
+        snprintf(what, sizeof what, "%s outside a handler", name);
+        return say4(out, n, "S06", what, "a handler",
+                    running == UIT_RUN_BUILD ? "a build" : running == UIT_RUN_DRAW ? "a draw" : "no handler",
+                    "call it in a handler, or in the opened hook; a service posts and its hook puts");
+    }
     // a command (push, pop, focus, after, cancel, damage), a question to the engine, a post
     if (running == UIT_RUN_BUILD) {
         snprintf(what, sizeof what, "ui.%s inside a build", name);

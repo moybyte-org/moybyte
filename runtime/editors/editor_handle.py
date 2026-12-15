@@ -52,7 +52,7 @@ the record of the rows it drew, so a frame draws the rows that changed.
 
 from editors_code import CodeEditor, TextMouse
 from moy_input import PB_MIDDLE as _PB_MIDDLE, SHIFT as _SHIFT
-from op_history import History, TextEditCodec, text_diff_op
+from op_history import History, TextEditCodec
 import text_modes as _modes
 import ui_draw as _ui_draw
 import uitree_editor as _te
@@ -144,21 +144,16 @@ def _link_at(text, col):
 
 
 class _Journal:
-    """The handle as a `ui.doc`'s journal (uitree_doc.Journal), where a UI
-    tree cart's text editor adopts it (`s.NAME.adopt(ed)`): a burst opens on
-    the text as it was and closes as one undo step, undo and redo are the
-    handle's, and an edit marks it unsaved, its idle save due."""
+    """The handle as a document's journal, where a UI tree cart's text
+    editor adopts it (`s.NAME.adopt(ed)`): each run the document closes is
+    one undo step of the handle's history, undo and redo are the handle's,
+    and an edit marks it unsaved, its idle save due."""
 
     def __init__(self, h):
         self.h = h
 
-    def open(self):
-        h = self.h
-        if h._burst is None:
-            h._burst = h.ed.text()
-
-    def close(self):
-        self.h._close_burst()
+    def record(self, op):
+        self.h.history.record(op)
 
     def undo(self):
         return self.h.undo()
@@ -219,8 +214,6 @@ class EditorHandle:
         self.ed = CodeEditor(body, 32, 12, clip=clip)
         self.history = History(self.ed, TextEditCodec())
         self.history.seed(files.history_ops(kind, self._name)[0] or [])
-        self._burst = None           # text() at the live typing burst's start
-        self._moved = [None, -1, False]   # can_undo's: the burst, the edit it read, its answer
         self._badge = ""             # the gate's refusal, "" when clean
         self._unsaved = False
         self._edit_ms = None         # when the idle autosave window opened
@@ -247,7 +240,7 @@ class EditorHandle:
         elif self._m.lang:
             syn = _modes.lang_for(self._name) or self._m.lang
         self.syntax = syn            # the view's syntax, which a ui.doc that adopts the handle takes
-        self.journal = _Journal(self)   # ...and its journal (uitree_doc.Journal)
+        self.journal = _Journal(self)   # ...and its journal
         self._opt = _te.text_options(syn, self._m.wrap)
         self._into = _array("i", [0, 0])
         self._fm = [None, 0, 8, 10]  # look_gen, the view's font (0: mono's), its cell, line
@@ -276,7 +269,7 @@ class EditorHandle:
 
     def dirty(self):
         """True while there are edits this document has not been saved with."""
-        return bool(self._unsaved or self.ed.dirty or self._burst is not None)
+        return bool(self._unsaved or self.ed.dirty or self.ed.pending())
 
     def badge(self):
         """The gate's refusal for the text last saved; "" when there is
@@ -371,12 +364,10 @@ class EditorHandle:
                 n += len(line)
             if n >= self._max:
                 return False
-        opened = self._burst is None
-        if opened:
-            self._burst = ed.text()
+        opened = ed.burst_open()
         if not ed.key(code):
             if opened:
-                self._burst = None          # a key the text did not take opens no burst
+                ed.take_burst()             # a key the text did not take opens no burst
             return False
         self._mark()
         if code in (0x0D, 0x0A) or (0x20 <= code <= 0x7E
@@ -413,21 +404,9 @@ class EditorHandle:
 
     def can_undo(self):
         # A still-open burst is undoable too: undo() closes it first, so the
-        # skin's dimmed/lit UNDO has to agree with what a press actually does.
-        # The burst's text against the document's is read once an edit
-        # (`ed.edits`), not every painted frame that asks.
-        if self.history.can_undo():
-            return True
-        b = self._burst
-        if b is None:
-            return False
-        m = self._moved
-        e = self.ed.edits
-        if m[0] is not b or m[1] != e:
-            m[0] = b
-            m[1] = e
-            m[2] = self.ed.text() != b
-        return m[2]
+        # skin's dimmed/lit UNDO agrees with what a press actually does. The
+        # document compares the burst's text with its own in place.
+        return self.history.can_undo() or self.ed.pending()
 
     def can_redo(self):
         return self.history.can_redo()
@@ -491,10 +470,10 @@ class EditorHandle:
 
     def cut(self):
         self._gen += 1
-        if self._burst is None:
-            self._burst = self.ed.text()
+        opened = self.ed.burst_open()
         if not self.ed.cut():
-            self._burst = None
+            if opened:
+                self.ed.take_burst()
             return False
         self._mark()
         self._close_burst()               # a cut is its own burst edge
@@ -504,10 +483,10 @@ class EditorHandle:
         self._gen += 1
         if len(self.ed.text()) + len(self.ed.paste_text()) > self._max:
             return False
-        if self._burst is None:
-            self._burst = self.ed.text()
+        opened = self.ed.burst_open()
         if not self.ed.paste():
-            self._burst = None
+            if opened:
+                self.ed.take_burst()
             return False
         self._mark()
         self._close_burst()
@@ -1008,16 +987,9 @@ class EditorHandle:
 
     def _close_burst(self):
         """Finalize the in-progress typing/delete burst into ONE undo op (#111):
-        the net diff since it started. The edges are Enter, punctuation, a
-        cut/paste, an undo press and the idle save."""
-        before = self._burst
-        self._burst = None
-        if before is None:
-            return
-        after = self.ed.text()
-        if before == after:
-            return
-        op = text_diff_op(before, after)
+        the net diff since it started, the document's. The edges are Enter,
+        punctuation, a cut/paste, an undo press and the idle save."""
+        op = self.ed.take_burst()
         if op is not None:
             self.history.record(op)
 
@@ -1037,7 +1009,8 @@ class EditorHandle:
     def _toggle_check(self, row, col):
         """Tick or clear the box of line `row` whose mark is at `col`."""
         line = self.ed.lines[row]
-        self._burst = self.ed.text()
+        self._close_burst()               # what was typed before it is its own step
+        self.ed.burst_open()
         self.ed.lines[row] = line[:col] + (" " if line[col:col + 1] in ("x", "X") else "x") \
             + line[col + 1:]
         self.ed.dirty = True

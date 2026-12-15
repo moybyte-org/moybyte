@@ -426,7 +426,7 @@ def test_a_mouse_drag_selects_in_the_code_and_ctrl_c_copies_it(tmp_path):
     import handbook_app as H
     import moy_input as mi
     ws, drv, app = _book(tmp_path, "v.circ")
-    assert app.engine.s._v["code"].ed.lines[1].startswith("circ(")
+    assert app.engine.s._v["code"].lines[1].startswith("circ(")
     x, y = _code_xy(ws, app, 1, 0)
     x2, y2 = _code_xy(ws, app, 1, 4)
     drv.hover(x, y)
@@ -437,7 +437,7 @@ def test_a_mouse_drag_selects_in_the_code_and_ctrl_c_copies_it(tmp_path):
     drv.frame(DT)
     drv.touch_up()
     drv.frame(DT)
-    assert app.engine.s._v["code"].ed.selected_text() == "circ"
+    assert app.engine.s._v["code"].selected_text() == "circ"
     drv.key_down(ord("c"), mi.CTRL)
     drv.frame(DT)
     drv.key_up(ord("c"), mi.CTRL)
@@ -453,7 +453,7 @@ def test_a_right_click_on_the_code_takes_the_word_and_offers_copy(tmp_path):
     drv.frame(DT)
     drv.secondary(x, y, False)
     drv.frame(DT)
-    assert H.s.menu and app.engine.s._v["code"].ed.selected_text() == "circ"
+    assert H.s.menu and app.engine.s._v["code"].selected_text() == "circ"
     app.engine.run_action(app.engine.actions["copy"], (), "host")
     drv.frame(DT)
     assert _clip(ws) == "circ" and not H.s.menu
@@ -468,4 +468,4 @@ def test_a_finger_drag_on_the_code_scrolls_it_and_selects_nothing(tmp_path):
     drv.frame(DT)
     drv.touch_up()
     drv.frame(DT)
-    assert not app.engine.s._v["code"].ed.has_selection()
+    assert not app.engine.s._v["code"].has_selection()
