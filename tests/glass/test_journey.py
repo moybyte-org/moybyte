@@ -38,12 +38,15 @@ look is never changed."""
 
 import json
 import os
+import secrets
 
 import glass
 from glass import needs, chaos
 
 NAME = "Journey Moy"
-PASSWORD = "moonbeam42"
+# The password the walk chooses where none is set: MOYBYTE_JOURNEY_PASSWORD,
+# or one made for this run (the `finally` clears it again).
+PASSWORD = os.environ.get("MOYBYTE_JOURNEY_PASSWORD") or "moy" + secrets.token_hex(4)
 COPY = "Moy's Jump copy"
 
 # On the board, in the pyexec namespace (`ws._g`): what the walk may change,
