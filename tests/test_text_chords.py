@@ -34,7 +34,7 @@ def test_the_tdecks_mic_with_a_letter_in_text_is_its_ctrl_chord(tmp_path, monkey
     ui_draw.input_kind("tdeck")
     try:
         _mic(drv, "a")                          # Mic+A: everything selected
-        assert doc.sel == len(doc.text()) > 0
+        assert doc.field("sel") == len(doc.text()) > 0
         _mic(drv, "x")                          # Mic+X: cut
         assert doc.text() == ""
         _mic(drv, "v")                          # Mic+V: pasted back
