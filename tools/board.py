@@ -1346,8 +1346,8 @@ def parser(dirs):
     p.add_argument("--dest")
     p.add_argument("--no-rescan", action="store_true")
     p.add_argument("--internal", action="store_true",
-                   help="push to the internal store on a board whose card did "
-                        "not mount (refused without it)")
+                   help="push to the internal store on a card board whose "
+                        "console booted there (refused without it)")
     p = verb("remove", help="take folders of the carts folder off the store "
                             "the way the console removes a cart (pkg.removed: "
                             "the record, the folder, the files it wrote, its "

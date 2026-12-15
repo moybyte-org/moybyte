@@ -804,6 +804,24 @@ def test_a_push_to_a_card_board_on_its_internal_store_is_refused(
     assert dev.fs.files == {"/moy/carts/demo.moy/main.py": b"x = 1\n"}
 
 
+def test_a_card_that_mounted_with_its_store_on_flash_is_named_so(
+        monkeypatch, tmp_path):
+    """A card that mounts but whose store fails leaves the console on its
+    internal store too (card_store.carts_loader's fallback), with
+    card_store.STATUS "mounted": the refusal says the card's store failed,
+    never that the card did not mount."""
+    dev = _FakeConsole(board="guition_s3", carts_root="/moy/carts",
+                       card_status="mounted")
+    monkeypatch.setattr(push_cart, "P4Board", _factory(dev))
+    cart = _cart(tmp_path, {"main.py": b"x = 1\n"})
+    with pytest.raises(SystemExit) as exc:
+        push_cart.main([cart, "--board", "guition_s3"])
+    said = str(exc.value)
+    assert "NOT PUSHED" in said and "internal store (/moy/carts)" in said
+    assert "store on the card failed" in said and "did not mount" not in said
+    assert dev.fs.files == {}
+
+
 def test_only_a_board_with_a_card_and_a_store_off_it_is_refused():
     """The card's mount point is every board's one (card_store, usb_drive),
     and a board with no slot has only its internal store."""

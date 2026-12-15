@@ -179,16 +179,24 @@ def has_card(board):
     return "card" in board_caps.facts(os.path.join(ROOT, BOARDS[board]))
 
 
-def off_card(board, carts_root):
+def off_card(board, carts_root, status=None):
     """Why a push to `carts_root` misses the card, or None. On a board with a
-    card, a store outside it is the internal one the console booted on because
-    the card did not mount, and a cart pushed there is not on the card at the
-    next boot that mounts it."""
+    card, a store outside it is the internal one the console booted on, and a
+    cart pushed there is not on the card at the next boot that uses it.
+    `status` is the board's card_store.STATUS where it has one: "mounted"
+    means the card mounted and its store failed (the console falls back,
+    card_store.carts_loader), anything else that the card did not mount."""
     root = carts_root.rstrip("/") + "/"
     if not has_card(board) or root.startswith(CARD_MOUNT + "/"):
         return None
+    if status == "mounted":
+        return ("%s's card mounted, but its console is on the internal store "
+                "(%s): the store on the card failed at this boot (the desk's "
+                "card notice says why)" % (board, carts_root))
     return ("%s has a card, and its console is on the internal store (%s): "
-            "the card did not mount at this boot" % (board, carts_root))
+            "the card did not mount at this boot%s"
+            % (board, carts_root,
+               " (card_store.STATUS: %s)" % status if status else ""))
 
 
 def serial_cfg(board):
@@ -919,8 +927,8 @@ def main(argv=None):
                     help="leave the launcher's shelf as it is (it lists what "
                          "the store held when it last scanned)")
     ap.add_argument("--internal", action="store_true",
-                    help="push to the internal store on a board with a card "
-                         "that did not mount (refused without it)")
+                    help="push to the internal store on a card board whose "
+                         "console booted there (refused without it)")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
 
@@ -1066,13 +1074,12 @@ def _push(a, cart, names, local, work):
         dest = a.dest or root.rstrip("/") + "/" + os.path.basename(cart)
         why = root and off_card(a.board, root)
         if why:
-            said = b.pyval("__import__('card_store').STATUS", timeout=20)
-            if said:
-                why += " (card_store.STATUS: %s)" % said
+            why = off_card(a.board, root, b.pyval(
+                "__import__('card_store').STATUS", timeout=20))
             if not a.internal:
-                sys.exit("NOT PUSHED: %s. Reset the board so the card mounts, "
-                         "or pass --internal to push to the internal store."
-                         % why)
+                sys.exit("NOT PUSHED: %s. Reset the board so its console boots "
+                         "on the card, or pass --internal to push to the "
+                         "internal store." % why)
             print("INTERNAL STORE: %s; pushing there (--internal)." % why)
         # ONE probe per session, before the first file: `recv` is a property of
         # the IMAGE, not of the cart, and asking per file would spend a round
