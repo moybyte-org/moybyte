@@ -189,7 +189,7 @@ static void k_state(const k_floor_t *k) {
 // WiFi driver keeps (moy_wifi_connect_kept). An image that installs by cable
 // (moy_ota.h's MOY_OTA_CABLE, MOY_OTA_FRESH) is named with the page that
 // installs it (runtime/system/update_ui.py's install_address) and never written.
-#define K_UPDATE_WAIT_MS 20000
+#define K_UPDATE_WAIT_MS MOY_NET_DIAL_MS
 #define K_RELEASES "https://os.moybyte.com/releases/"
 #define K_INSTALL "os.moybyte.com"
 #define K_INSTALL_BETA "os.moybyte.com/dev"

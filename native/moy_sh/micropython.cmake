@@ -61,6 +61,7 @@ target_include_directories(moy_sh_core PRIVATE
     ${MOY_SH}/../moy_store
     ${MOY_SH}/../moy_spine
     ${MOY_SH}/../moy_kernel
+    ${MOY_SH}/../moy_net
     ${MOY_SH}/../moy_ui
     ${MOY_SH}/../moy_gfx
     ${MOY_SH}/../moy_glass

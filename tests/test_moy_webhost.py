@@ -2274,13 +2274,19 @@ def test_a_start_with_no_link_returns_at_once_and_the_poll_brings_it_on(tmp_path
         nb._link(None)
 
 
+WC_JOIN_MS = 30000          # moy_net.h's MOY_WC_JOIN_MS (MOY_NET_DIAL_MS)
+
+
 def test_a_join_that_never_gets_a_link_fails_and_says_so(tmp_path):
     failed = []
     nb._link(None)
     h = wh.WebHost(str(_store(tmp_path)), port=free_port(),
                    on_failed=lambda: failed.append(h.error))
     h.start()
-    nb._skew_clock(20001)
+    nb._skew_clock(WC_JOIN_MS - 1)
+    h.poll()
+    assert failed == [] and h.joining
+    nb._skew_clock(2)
     h.poll()
     assert failed == ["no wifi"]
     assert not h.joining and not h.serving

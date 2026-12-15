@@ -1182,8 +1182,8 @@ def test_the_board_transport_polls_the_link_it_dialled(monkeypatch):
     assert net.ready() is True
     state["up"] = False
     assert net.ready() is None and state["dials"] == 2
-    clock.ms = 16000
-    assert net.ready() is None              # a P4's slow association: 11-16 s, sometimes 20
+    clock.ms = 21300
+    assert net.ready() is None              # a P4's slow association through its C6
     clock.ms = moy_ota.DIAL_MS
     assert net.ready() is False
     net.dial()

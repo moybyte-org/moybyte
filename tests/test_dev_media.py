@@ -32,7 +32,7 @@ MP3 = TONE.read_bytes()
 METAINT = 4096
 TITLES = ("First Song", "Caf\xe9 Song")       # the second sent as Latin-1
 AUDIO = audio_binding.get()
-N_DIAL_MS = 16000                       # moy_net.h MOY_NET_DIAL_MS
+N_DIAL_MS = 30000                       # moy_net.h MOY_NET_DIAL_MS
 
 pytestmark = pytest.mark.skipif(AUDIO is None, reason="no C compiler for the host's audio")
 
