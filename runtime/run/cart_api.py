@@ -40,13 +40,6 @@ from ticks import _since_ms
 from moy_input import pointer_state, P_NONE, P_HELD, P_CLICK
 
 
-def _rotate_indices(*args):
-    """widgets.rotate_indices (#85/#93 all-around sprite rotation), bound
-    lazily for the same leaf-module reason as color() above -- only the scene
-    rotation path needs it, and widgets is not leaf-weight."""
-    from widgets import rotate_indices
-    return rotate_indices(*args)
-
 # The logical buttons a CART may read (moy SPEC.md 7.3): four directions, a/b,
 # and the optional `run`. The InputState button sets are deliberately wider --
 # the host carries "home" and the device adds x/y/select/start/save/... -- but
@@ -171,9 +164,43 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
     the bake that fails does not care which constructor made the picture. A
     gc-heap canvas ignores it. `run` is the Run it plays in (procs.Run): its
     view() and its clock are that run's.
+
+    THE VERBS ARE THE RUN'S, BOUND ONCE (#81). A Run keeps the verbs its
+    first launch made for its life (`Run.api`, this call's `bind`): a later
+    launch points them at what it hands them and gets its own copy of the
+    run's namespace, so it makes no closure and builds no dict of seventy
+    names; `release_api` lets go of what they were pointed at at the run's end.
+    The verbs read what they are pointed at through their closure cells, as
+    each launch's own closures did, so a verb's call costs what it did. A
+    namespace with no run (a wallpaper, a probe, a layer's) binds verbs of
+    its own.
     """
     if run is None:
-        run = _NoRun()
+        return _verbs()(canvas, input, config, sheet, audio, tilemap, pmem,
+                        wifi, images, scenes, net, gpio, flags, owner,
+                        _NoRun(), files)
+    bind = getattr(run, "api", None)
+    if bind is None:
+        bind = run.api = _verbs()
+    return bind(canvas, input, config, sheet, audio, tilemap, pmem, wifi,
+                images, scenes, net, gpio, flags, owner, run, files)
+
+
+def _verbs():
+    """One set of cart verbs and the function that binds them (`bind`):
+    `bind(canvas, input, config, ...)` takes make_api's arguments, points
+    every verb at them and answers a fresh namespace; `bind(None)` lets them
+    go (`release_api`). Every name a verb reads is a cell of this call, which
+    `bind` re-points: make_api's own frame stays small, because a launch
+    calls it."""
+    canvas = input = config = sheet = audio = tilemap = pmem = None
+    images = files = net = run = None
+    owner = "cart"
+    tile_flags = None
+    _world = None
+    _spr_entry = None
+    _prouter = _held = _pressed = None
+    proto = None           # the namespace every launch copies (`bind`)
     _img_cache = {}        # name -> decoded paint Image (see image() below), so a
                            # repeated image(name) returns the SAME Image (#63) and its
                            # RGB565 bake cache survives across frames.
@@ -182,12 +209,14 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
                            # Invalidated when the sheet's gen counter changes (a paint
                            # edit), so a live sprite edit shows fresh art.
     _cache_gen = [None]
-    # SPEC.md 3.5's tile flags, always a table so fget/fset/map(..., layers) are
-    # callable for every cart. `flags` is the run's own 512-byte one
-    # (`ProjectStore.play_flags`, which an Editor flag edit reaches each frame); a run
-    # without a project (a bare namespace, a test) gets a private zero table,
-    # which reads exactly as the spec's "an absent file is all zero".
-    tile_flags = flags if flags is not None else bytearray(512)
+    _rot_cache = {}        # (tile, degrees) -> a rotated sprite (draw_scene)
+    # The names a launch re-points in the namespace: the canvas's verbs (its
+    # bound methods, made again only when the canvas changed) and the audio
+    # session's.
+    canvas_verbs = ("cls", "pix", "line", "rect", "rectb", "circ", "circb",
+                    "tri", "trib", "oval", "ovalb", "fillp", "print", "clip",
+                    "camera", "pal", "palt")
+    audio_verbs = ("sfx", "beep", "music", "music_stop", "sound_stop", "volume")
 
     def spr(n, x, y, colorkey=-1, scale=1, flip=0, w=1, h=1):
         # TIC-80 spr(id, x, y[, colorkey, scale, flip, w, h]) from the cart's sheet.
@@ -459,8 +488,8 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
         # Replaces a per-frame full-background re-render (map() over a scrolling level,
         # ~12-14ms) with a flat memory copy (~7ms) -- the lever for ~60fps scrollers.
         lc = canvas.new_layer(w, h, owner=owner)   # #63: lent to this program (leak fix)
-        lns = make_api(lc, input, config, sheet, audio, tilemap, pmem, wifi, images,
-                       flags=tile_flags, owner=owner, run=run)
+        lns = _verbs()(lc, input, config, sheet, audio, tilemap, pmem, None,
+                       images, None, None, None, tile_flags, owner, _NoRun(), None)
         return _Layer(lc, lns)
 
     def draw_layer(layer, cam_x=0, cam_y=0):
@@ -493,20 +522,6 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
                 _img_cache[a] = im
             return im
         return Image.from_ascii(a, mapping, transparent)
-
-    # #63: hand the kid the NATIVE spr fast path when the canvas has one. The C
-    # gate parses (n, x, y[, colorkey[, scale[, flip]]]) and appends to the
-    # canvas batch array with no Python call frame -- the fix for the warm-heap
-    # frame-spill pathology that made a 120-sprite kid loop cost ~150ms/frame.
-    # The Python closure above stays as its fallback (Image sprites, w/h spans,
-    # kwargs) and as the whole path on a canvas without the gate, so pixels and
-    # semantics are identical either way. Kid code never changes: it's spr().
-    _spr_entry = spr
-    _mkgate = getattr(canvas, "make_spr_gate", None)
-    if _mkgate is not None:
-        _gate = _mkgate(sheet, spr)
-        if _gate is not None and callable(_gate):
-            _spr_entry = _gate
 
     # Declared background (#63 fast-by-default -- the "software PPU layer 0"):
     # the cart names its backdrop ONCE (a color or a painted Image); the engine
@@ -542,9 +557,8 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
     # with no extra controller registered they are always "not held" and players()
     # is 1. `input` may be a bare stub (make_api probes / unit tests) with no
     # router, so fall back to the local path.
-    _prouter = getattr(input, "players", None)
-    _held = input.held        # bound once: btn is the hottest verb a cart calls,
-    _pressed = input.pressed  # and LOAD_ATTR per call is pure dispatch tax (#66)
+    # `bind` binds input.held and input.pressed once: btn is the hottest verb
+    # a cart calls, and LOAD_ATTR per call is pure dispatch tax (#66).
 
     # NO player argument means ANY controller (the union of every source) --
     # a one-player cart must respond to whatever is plugged in, which is the
@@ -574,29 +588,161 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
         # The connected player count (>=1) so a cart can offer a 2P/co-op mode.
         return _prouter.count() if _prouter is not None else 1
 
-    ns = {
-        "W": canvas.w, "H": canvas.h,
-        "cls": canvas.cls, "pix": canvas.pix,
-        "line": canvas.line, "rect": canvas.rect, "rectb": canvas.rectb,
-        "circ": canvas.circ, "circb": canvas.circb, "spr": _spr_entry,
-        "tri": canvas.tri, "trib": canvas.trib,
-        "oval": canvas.oval, "ovalb": canvas.ovalb, "fillp": canvas.fillp,
-        "sspr": sspr, "tline": tline,
-        "background": background, "_moy_restore_bg": _restore_bg,
-        "make_layer": make_layer, "draw_layer": draw_layer,
-        "map": map_,
-        "mget": tilemap.mget if tilemap is not None else _no_map,
-        "mset": tilemap.mset if tilemap is not None else _nothing,
-        "sget": sget, "sset": sset,
-        "fget": fget, "fset": fset,
-        "print": canvas.print, "touch": touch,
-        "clip": canvas.clip, "camera": canvas.camera,
-        "pal": canvas.pal, "palt": canvas.palt,
-        "btn": btn, "btnp": btnp, "players": players,
-        "key": key, "keyp": keyp, "time": time, "pmem": pmem_fn,
-        "read": read, "write": write, "erase": erase, "list_files": list_,
-        "textmode": textmode, "quit": _quit, "view": view,
-        "cfg": config.get, "col": color,
+    def on_net(fn):
+        net.on_message(fn)
+        return fn
+
+    def _rot_sprite(_tile, _deg):
+        # A cached rotated copy of a sheet sprite (1-degree buckets, #85/#93
+        # all-around rotation). rotate_indices fills the exposed corners with
+        # -1, which spr always skips, so rotation keeps clean transparent edges.
+        if sheet is None:
+            return None
+        _key = (_tile, int(_deg) % 360)
+        _im = _rot_cache.get(_key)
+        if _im is None:
+            _base = sheet.tile_image(_tile, -1)
+            if _base is None:
+                return None
+            # widgets is not leaf-weight, and only a rotation needs it.
+            from widgets import rotate_indices
+            _rp, _rw, _rh = rotate_indices(
+                _base.pix, _base.w, _base.h, _deg, _base.transparent)
+            _t = _base.transparent if _base.transparent is not None else -1
+            _im = Image(_rw, _rh, _rp, _t)
+            _rot_cache[_key] = _im
+        return _im
+
+    def draw_scene():
+        # #85/#93 Looks + rotation (Scratch rotation styles): hide / size /
+        # direction (all-around=rotate, left-right=flip, none) / say. An actor
+        # with no `dir` draws as placed (the common case, unchanged).
+        for _a in _world.actors():
+            _f = _a.flags
+            if _f.get("hidden"):
+                continue
+            _sc = _f.get("size", 100) // 100
+            if _sc < 1:
+                _sc = 1
+            _dir = _f.get("dir")
+            if _dir is None:
+                _spr_entry(_a.tile, _a.x, _a.y, -1, _sc, _a.flip)
+            else:
+                _style = _f.get("rot", "all")
+                if _style == "none":
+                    _spr_entry(_a.tile, _a.x, _a.y, -1, _sc, _a.flip)
+                elif _style == "leftright":
+                    _spr_entry(_a.tile, _a.x, _a.y, -1, _sc,
+                               1 if (_dir % 360) > 180 else 0)
+                else:                             # "all" around: rotate to heading
+                    _im = _rot_sprite(_a.tile, _dir - 90)
+                    if _im is None:
+                        _spr_entry(_a.tile, _a.x, _a.y, -1, _sc, _a.flip)
+                    else:
+                        _cx = _a.x + 4 * _sc      # centre the (larger) rotated
+                        _cy = _a.y + 4 * _sc      # sprite on the 8x8 actor's centre
+                        canvas.spr(_im, _cx - (_im.w * _sc) // 2,
+                                   _cy - (_im.h * _sc) // 2, _sc)
+            _sy = _f.get("say")
+            if _sy:
+                _t = str(_sy)[:10]
+                _bw = len(_t) * 8 + 4
+                _by = _a.y - 11 if _a.y >= 11 else _a.y + 9
+                canvas.rect(_a.x, _by, _bw, 10, 7)      # white bubble
+                canvas.rectb(_a.x, _by, _bw, 10, 0)     # black outline
+                canvas.print(_t, _a.x + 2, _by + 1, 0)  # black text
+
+    def bind(canvas_, input_=None, config_=None, sheet_=None, audio_=None,
+             tilemap_=None, pmem_=None, wifi=None, images_=None, scenes=None,
+             net_=None, gpio=None, flags=None, owner_="cart", run_=None,
+             files_=None):
+        nonlocal canvas, input, config, sheet, audio, tilemap, pmem, images
+        nonlocal files, net, run, owner, tile_flags, _world, _spr_entry
+        nonlocal _prouter, _held, _pressed, proto
+        _img_cache.clear()
+        tile_cache.clear()
+        _rot_cache.clear()
+        _cache_gen[0] = None
+        _bg[0] = None
+        for i in range(5):
+            _touch_last[i] = None
+        config, sheet, audio, tilemap, pmem = config_, sheet_, audio_, tilemap_, pmem_
+        images, files, net, owner = images_, files_, net_, owner_
+        _world = None
+        if canvas_ is None:
+            # The run's end (`release_api`): nothing of its world stays reachable
+            # from here, and its canvas only where the run keeps it.
+            tile_flags = None
+            _spr_entry = spr
+            if proto is not None:
+                proto["spr"] = spr
+                proto["mget"] = _no_map
+                proto["mset"] = proto["cfg"] = _nothing
+                proto["_moy_cfg"] = proto["_moy_images"] = None
+                for k in audio_verbs:
+                    proto[k] = _nothing
+                if canvas is not run.canvas:
+                    canvas = None
+                    for k in canvas_verbs:
+                        proto[k] = _nothing
+            return None
+        run = run_
+        # SPEC.md 3.5's tile flags, always a table so fget/fset/map(..., layers)
+        # are callable for every cart. `flags` is the run's own 512-byte one
+        # (`ProjectStore.play_flags`, which an Editor flag edit reaches each
+        # frame); a run without a project (a bare namespace, a test) gets a
+        # private zero table, which reads exactly as the spec's "an absent
+        # file is all zero".
+        tile_flags = flags if flags is not None else bytearray(512)
+        first = proto is None
+        if first or input_ is not input:
+            # Multiplayer input (#65): see btn above.
+            input = input_
+            _prouter = getattr(input, "players", None)
+            _held = input.held
+            _pressed = input.pressed
+        # #63: hand the kid the NATIVE spr fast path when the canvas has one.
+        # The C gate parses (n, x, y[, colorkey[, scale[, flip]]]) and appends
+        # to the canvas batch array with no Python call frame -- the fix for
+        # the warm-heap frame-spill pathology that made a 120-sprite kid loop
+        # cost ~150ms/frame. The Python closure stays as its fallback (Image
+        # sprites, w/h spans, kwargs) and as the whole path on a canvas without
+        # the gate, so pixels and semantics are identical either way. Kid code
+        # never changes: it's spr().
+        _spr_entry = spr
+        mk = getattr(canvas_, "make_spr_gate", None)
+        if mk is not None:
+            g = mk(sheet, spr)
+            if g is not None and callable(g):
+                _spr_entry = g
+        if first:
+            proto = {
+                "sspr": sspr, "tline": tline,
+                "background": background, "_moy_restore_bg": _restore_bg,
+                "make_layer": make_layer, "draw_layer": draw_layer,
+                "map": map_,
+                "sget": sget, "sset": sset,
+                "fget": fget, "fset": fset,
+                "touch": touch,
+                "btn": btn, "btnp": btnp, "players": players,
+                "key": key, "keyp": keyp, "time": time, "pmem": pmem_fn,
+                "read": read, "write": write, "erase": erase, "list_files": list_,
+                "textmode": textmode, "quit": _quit, "view": view,
+                "col": color,
+                "rnd": _rnd, "srand": _srand, "flr": _flr,
+                "Image": Image,
+                "image": image,
+            }
+        if first or canvas_ is not canvas:
+            canvas = canvas_
+            proto["W"] = canvas.w
+            proto["H"] = canvas.h
+            for k in canvas_verbs:
+                proto[k] = getattr(canvas, k)
+        proto["spr"] = _spr_entry
+        proto["mget"] = tilemap.mget if tilemap is not None else _no_map
+        proto["mset"] = tilemap.mset if tilemap is not None else _nothing
+        proto["cfg"] = config.get
         # The C tier needs the DICT, not this closure. moycore's `run_begin`
         # takes the cart's config and `h_cfg` reads it for libmoy's `cfg` verb,
         # and `device/moycore_glue.py` picks it out of the namespace by this
@@ -606,144 +752,84 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
         # glue's own test supplied `_moy_cfg` by hand and passed while the
         # feature was dead. Not registered as a verb -- the glue registers only
         # callables, and a dict is not one.
-        "_moy_cfg": config,
+        proto["_moy_cfg"] = config
         # The cart's paint images as their .moyimg texts, for a C tier that
         # decodes them itself (moycore's image_put; not a verb, like _moy_cfg).
-        "_moy_images": images,
+        proto["_moy_images"] = images
         # Audio (#16): the run's audio session's own verbs (runtime/run/
         # audio_session.py); with none (a wallpaper) each does nothing, so a
         # cart's sfx()/beep()/music() never crash when no session is wired.
-        "sfx": audio.sfx if audio is not None else _nothing,
-        "beep": audio.beep if audio is not None else _nothing,
-        "music": audio.music if audio is not None else _nothing,
-        "music_stop": audio.music_stop if audio is not None else _nothing,
-        "sound_stop": audio.sound_stop if audio is not None else _nothing,
-        "volume": audio.volume if audio is not None else _nothing,
-        "rnd": _rnd, "srand": _srand, "flr": _flr,
-        "Image": Image,
-        "image": image,
-    }
-    # Capability-gated network API (#38): the shared Workstation passes a non-None
-    # wifi backend ONLY for a cart with the "network" permission, so a normal kid
-    # cart's namespace never carries `wifi` (the base key-set is identical on
-    # every tier).
-    if wifi is not None:
-        ns["wifi"] = wifi
-    # Capability-gated multiplayer message API (#65): net.send(data)/on_net(fn),
-    # injected ONLY for a cart whose manifest permissions include "multiplayer"
-    # (the Player passes a non-None backend then, mirroring the wifi gate).
-    # on_net registers the handler the Player pumps each frame (net.on_message)
-    # -- the old radio contract. A normal kid cart's namespace never carries
-    # `net`/`on_net`.
-    if net is not None:
-        ns["net"] = net
+        for k in audio_verbs:
+            proto[k] = getattr(audio, k) if audio is not None else _nothing
+        ns = proto.copy()
+        # Capability-gated network API (#38): the shared Workstation passes a non-None
+        # wifi backend ONLY for a cart with the "network" permission, so a normal kid
+        # cart's namespace never carries `wifi` (the base key-set is identical on
+        # every tier).
+        if wifi is not None:
+            ns["wifi"] = wifi
+        # Capability-gated multiplayer message API (#65): net.send(data)/on_net(fn),
+        # injected ONLY for a cart whose manifest permissions include "multiplayer"
+        # (the Player passes a non-None backend then, mirroring the wifi gate).
+        # on_net registers the handler the Player pumps each frame (net.on_message)
+        # -- the old radio contract. A normal kid cart's namespace never carries
+        # `net`/`on_net`.
+        if net is not None:
+            ns["net"] = net
+            ns["on_net"] = on_net
+        # Capability-gated PHYSICAL I/O (#9): pin_write/pin_read, injected only when
+        # the thing serving this page has pins and answered the probe -- today the
+        # Zero, over POST /gpio. Gated the same way and for the same reason as wifi
+        # and net: a verb that cannot work must not have a NAME. A stubbed
+        # `pin_write` that quietly does nothing is the worst of the three answers a
+        # kid can get, because the cart looks right and the LED never lights, and
+        # there is nothing to search for.
+        #
+        # The queue behind these is gpio_link.GpioLink; a write returns as soon as
+        # it is queued and `pin_read` answers from the last batch, so neither verb
+        # can stall a frame on the network. That latency is documented in
+        # docs/moy_cart_api.md, because it is the one thing about them a cart
+        # author has to hold in their head.
+        if gpio is not None:
+            ns["pin_write"] = gpio.write
+            ns["pin_read"] = gpio.read
+        # Scene accessors (#85): scene()/scene(name)/load_scene(name) over the cart's
+        # placed-actor scenes. Pure DATA (no drawing) -- the logic lives once in the
+        # shared widgets.Scenes and make_api just binds its methods. The Player
+        # always passes a Scenes object (empty for a scene-less cart); a
+        # make_layer/probe caller omits it, so a layer's ns carries no scene names.
+        if scenes is not None:
+            ns["scene"] = scenes.scene
+            ns["load_scene"] = scenes.load_scene
+            # Actor-aware helpers (#109 / #85 Section 8): the live mutable actor world +
+            # its verbs, the cart-API mirror of the actor blocks. The world + logic are
+            # shared (widgets.SceneWorld); only draw_scene is here because it draws --
+            # through the native spr entry when the canvas has one. The world resets
+            # per run via scenes.reset() (Player.start).
+            _world = scenes.world()
+            # The scene texts themselves, for a Lua run that parses and draws
+            # them in C (lua_ext.put_scenes; not a verb, like _moy_cfg).
+            ns["_moy_scenes"] = scenes
+            ns["actors"] = _world.actors
+            ns["touching"] = _world.touching
+            ns["move_actor"] = _world.move
+            ns["move_actor_to"] = _world.move_to
+            ns["remove_actor"] = _world.remove
+            ns["draw_scene"] = draw_scene
+        return ns
 
-        def on_net(fn):
-            net.on_message(fn)
-            return fn
+    return bind
 
-        ns["on_net"] = on_net
-    # Capability-gated PHYSICAL I/O (#9): pin_write/pin_read, injected only when
-    # the thing serving this page has pins and answered the probe -- today the
-    # Zero, over POST /gpio. Gated the same way and for the same reason as wifi
-    # and net: a verb that cannot work must not have a NAME. A stubbed
-    # `pin_write` that quietly does nothing is the worst of the three answers a
-    # kid can get, because the cart looks right and the LED never lights, and
-    # there is nothing to search for.
-    #
-    # The queue behind these is gpio_link.GpioLink; a write returns as soon as
-    # it is queued and `pin_read` answers from the last batch, so neither verb
-    # can stall a frame on the network. That latency is documented in
-    # docs/moy_cart_api.md, because it is the one thing about them a cart
-    # author has to hold in their head.
-    if gpio is not None:
-        ns["pin_write"] = gpio.write
-        ns["pin_read"] = gpio.read
-    # Scene accessors (#85): scene()/scene(name)/load_scene(name) over the cart's
-    # placed-actor scenes. Pure DATA (no drawing) -- the logic lives once in the
-    # shared widgets.Scenes and make_api just binds its methods. The Player
-    # always passes a Scenes object (empty for a scene-less cart); a
-    # make_layer/probe caller omits it, so a layer's ns carries no scene names.
-    if scenes is not None:
-        ns["scene"] = scenes.scene
-        ns["load_scene"] = scenes.load_scene
-        # Actor-aware helpers (#109 / #85 Section 8): the live mutable actor world +
-        # its verbs, the cart-API mirror of the actor blocks. The world + logic are
-        # shared (widgets.SceneWorld); only draw_scene is here because it draws --
-        # through the native spr entry when the canvas has one. The world resets
-        # per run via scenes.reset() (Player.start).
-        _world = scenes.world()
-        # The scene texts themselves, for a Lua run that parses and draws
-        # them in C (lua_ext.put_scenes; not a verb, like _moy_cfg).
-        ns["_moy_scenes"] = scenes
-        ns["actors"] = _world.actors
-        ns["touching"] = _world.touching
-        ns["move_actor"] = _world.move
-        ns["move_actor_to"] = _world.move_to
-        ns["remove_actor"] = _world.remove
 
-        _rot_cache = {}
-
-        def _rot_sprite(_tile, _deg):
-            # A cached rotated copy of a sheet sprite (1-degree buckets, #85/#93
-            # all-around rotation). rotate_indices fills the exposed corners with
-            # -1, which spr always skips, so rotation keeps clean transparent edges.
-            if sheet is None:
-                return None
-            _key = (_tile, int(_deg) % 360)
-            _im = _rot_cache.get(_key)
-            if _im is None:
-                _base = sheet.tile_image(_tile, -1)
-                if _base is None:
-                    return None
-                _rp, _rw, _rh = _rotate_indices(
-                    _base.pix, _base.w, _base.h, _deg, _base.transparent)
-                _t = _base.transparent if _base.transparent is not None else -1
-                _im = Image(_rw, _rh, _rp, _t)
-                _rot_cache[_key] = _im
-            return _im
-
-        def draw_scene():
-            # #85/#93 Looks + rotation (Scratch rotation styles): hide / size /
-            # direction (all-around=rotate, left-right=flip, none) / say. An actor
-            # with no `dir` draws as placed (the common case, unchanged).
-            for _a in _world.actors():
-                _f = _a.flags
-                if _f.get("hidden"):
-                    continue
-                _sc = _f.get("size", 100) // 100
-                if _sc < 1:
-                    _sc = 1
-                _dir = _f.get("dir")
-                if _dir is None:
-                    _spr_entry(_a.tile, _a.x, _a.y, -1, _sc, _a.flip)
-                else:
-                    _style = _f.get("rot", "all")
-                    if _style == "none":
-                        _spr_entry(_a.tile, _a.x, _a.y, -1, _sc, _a.flip)
-                    elif _style == "leftright":
-                        _spr_entry(_a.tile, _a.x, _a.y, -1, _sc,
-                                   1 if (_dir % 360) > 180 else 0)
-                    else:                             # "all" around: rotate to heading
-                        _im = _rot_sprite(_a.tile, _dir - 90)
-                        if _im is None:
-                            _spr_entry(_a.tile, _a.x, _a.y, -1, _sc, _a.flip)
-                        else:
-                            _cx = _a.x + 4 * _sc      # centre the (larger) rotated
-                            _cy = _a.y + 4 * _sc      # sprite on the 8x8 actor's centre
-                            canvas.spr(_im, _cx - (_im.w * _sc) // 2,
-                                       _cy - (_im.h * _sc) // 2, _sc)
-                _sy = _f.get("say")
-                if _sy:
-                    _t = str(_sy)[:10]
-                    _bw = len(_t) * 8 + 4
-                    _by = _a.y - 11 if _a.y >= 11 else _a.y + 9
-                    canvas.rect(_a.x, _by, _bw, 10, 7)      # white bubble
-                    canvas.rectb(_a.x, _by, _bw, 10, 0)     # black outline
-                    canvas.print(_t, _a.x + 2, _by + 1, 0)  # black text
-
-        ns["draw_scene"] = draw_scene
-    return ns
+def release_api(run):
+    """`run`'s verbs let go of what its launch pointed them at -- the sheet,
+    the map, the flags, the pmem, the files, the scenes, the audio session,
+    the images and their caches, and a canvas the run no longer holds -- so
+    a dead run's world is not kept alive by the verbs its next launch reuses
+    (`Player.release_world`, #66)."""
+    bind = getattr(run, "api", None)
+    if bind is not None:
+        bind(None)
 
 
 def make_run_api(config, images=None, scenes=None, wifi=None, net=None,

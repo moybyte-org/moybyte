@@ -94,6 +94,46 @@ def _base_namespace():
     return cart_api.make_api(_Canvas(), _In(), {})
 
 
+def test_a_run_binds_its_verbs_once_and_lets_its_world_go_at_its_end():
+    """#81: a Run's launches share one set of verbs (`Run.api`), each launch
+    pointing them at its own world in a namespace of its own, and
+    `release_api` leaves nothing of the world reachable from them (the #66
+    rule: a dead run's world is not held to the next start)."""
+    from runtime.procs import Run
+    from runtime.editors_sheet import TileMap
+
+    class _Sheet:
+        def __init__(self, ink):
+            self.ink = ink
+
+        def pget(self, x, y):
+            return self.ink
+
+    class _Canvas:
+        w, h = 320, 240
+
+        def __getattr__(self, name):
+            return lambda *a, **k: None
+
+    cv = _Canvas()
+    run = Run(cv)
+    one = cart_api.make_api(cv, StubInput(), {"a": 1}, _Sheet(3), tilemap=TileMap(),
+                            run=run)
+    bind = run.api
+    two = cart_api.make_api(cv, StubInput(), {"a": 2}, _Sheet(5), tilemap=TileMap(),
+                            run=run)
+    assert run.api is bind
+    assert one is not two and two["btn"] is one["btn"]
+    assert two["sget"](0, 0) == 5 and two["cfg"]("a") == 2
+    two["mset"](1, 1, 7)
+    assert two["mget"](1, 1) == 7
+    two["score"] = 1                     # a cart's own global is its launch's
+    assert "score" not in cart_api.make_api(cv, StubInput(), {}, run=run)
+    cart_api.release_api(run)
+    assert two["sget"](0, 0) == 0, "a released run's verbs still read its sheet"
+    assert run.api is bind
+
+
 def test_the_base_namespace_is_the_spec_table_and_moybytes_own():
     """The base key-set is the cart vocabulary contract (docs/moy_cart_api.md):
     moy-spec's verb table as vendored (tests/spec_table.py), its canvas size,

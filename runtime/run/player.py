@@ -58,7 +58,7 @@ import chrome_ops as _ch
 # from cart_api (its one author) and is handed to the session.
 from players import mask_of as _netplay_mask, world_text as _world_text
 from cart_api import CART_BUTTONS as _NET_BUTTONS
-from cart_api import make_run_api
+from cart_api import release_api, make_run_api
 import os_log as _os_log
 import devices as _devices
 import moybyte as _moybyte
@@ -869,6 +869,9 @@ class Player(PlayerDiag):
         self.update = None
         self.draw = None
         self._restore_bg = None
+        # ...and the run's verbs, which its next launch points anew, let go
+        # of this one's world (cart_api.release_api).
+        release_api(self.run)
         if code is not None:
             code.release()
         # #65: drop the net handler/inbox with the dead run so a stale on_net
