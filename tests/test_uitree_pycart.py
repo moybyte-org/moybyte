@@ -154,8 +154,8 @@ def test_a_text_editor_that_adopts_an_editor_handle_edits_its_document(tmp_path)
     assert ed.text().startswith("- [ ] milk"), ed.text()
     # a press on the second line puts the caret there
     eng = pl.tree.engine
-    r = eng.views["note"][0]
-    lh = eng.views["note"][3]
+    r = eng.view("note")[:4]
+    lh = eng.view("note")[6]
     drv.touch(r[0] + r[2] // 2, r[1] + lh + lh // 2)
     frame()
     drv.touch_up()

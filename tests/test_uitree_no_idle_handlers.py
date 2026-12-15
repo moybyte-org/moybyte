@@ -174,7 +174,7 @@ def _fling(g, kind):
     after the release: (the runs of each frame of the touch, those of each
     frame the glide painted)."""
     if kind == "desktop":                       # the note's own view
-        x, y, w, h = g.ws.run.player.tree.engine.views["note"][0]
+        x, y, w, h = g.ws.run.player.tree.engine.view("note")[:4]
         x, y, w, h = g.at(kind, (x, y, w, h))
     else:
         x, y, w, h = g.rect(kind)

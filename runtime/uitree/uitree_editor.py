@@ -1,7 +1,6 @@
 # Map (grep -n a name to jump there):
 #   Engine                 the Editor's kinds over uitree_app.Engine: their Python half
 #   Engine.nudge           a divider moved by keys
-#   Engine._r_text_editor  the text editor's options and its document's view
 #   text_view              a text view drawn on its packed options (text_options)
 #   lent_place             a lent row's cells placed
 #   Page                   a page on the Editor's kinds a console surface hosts in its own frame
@@ -12,9 +11,9 @@
 #   BarZone.activate       a lent cell's action run
 """The Editor's kinds (uitree.py EXT-4), their Python half: the panes'
 sizes and their rules (`fit`, `nudge`, `reset_sizes`), the hosted surfaces
-a page's regions place, the text editor's view over its document, and the
-row a page lends the shell's bar (`BarZone`, `lent_place`). The C engine
-draws them (`uitree_c.CEditorEngine`).
+a page's regions place and the row a page lends the shell's bar (`BarZone`,
+`lent_place`). The C engine draws them, the text editor's rows too
+(`uitree_c.CEditorEngine`).
 
 Resident at the idle desk (#112), though its kinds are the Editor's: the
 desk's bar and its home zone are pages on them (bar_engine, home_zone's
@@ -27,7 +26,6 @@ import uitree as S
 from uitree import _NOW
 import uitree_app
 
-_SYN = {"python": "python", "lua": "lua", "json": "json", "markdown": "markdown", "plain": "plain"}
 _REGIONS = ("case", "switch", "panel")          # a row's cells that stack their own children
 HEADER = 32
 KEY_STEP = 8
@@ -122,9 +120,6 @@ def text_view(key, x, y, w, h, lines, o, err=None, find=None, into=None):
     return _C.api_text_view(t[0], t[1], t[2], key, lines, o, None, err, find, into)
 
 
-_TEXT_PAD = 8          # moy_ui_api_int.h's TEXT_PAD: the view's text inset at the scale
-
-
 def mono_metrics():
     """The mono face's (cell, line pitch) at scale 1, as a text editor's
     rows stand: a version 2 face's glyph box, petme128's line and its lead."""
@@ -142,18 +137,11 @@ class Engine(uitree_app.Engine):
 
     def __init__(self, *a, **k):
         uitree_app.Engine.__init__(self, *a, **k)
-        self.anchors = {}      # "key.part" -> (x, y, w, h), as this frame placed it
         self.rects = {}        # node key -> (x, y, w, h): where a pass of the layout placed it (`rect_of`)
         self.rects_at = {}     # node key -> the pass that placed it (a dict kept, never cleared: no
         self._rect_pass = 0    # allocation a frame where the same nodes are placed again)
-        self.views = {}        # text editor key -> [rect, top drawn, cell, line h, x0, rows,
-                               # the columns cut off at the left as drawn]
-        self._tv = {}          # text editor key -> (its packed options, its answer, its id pair)
-        self._mono = [None, 0, 0, 0]    # look epoch, scale: the mono cell and line pitch
         self.split_out = array("i", [0] * (4 * 16 + 4))
         self.dividers = {}     # panes node id -> the divider rects this frame drew
-        self.edits_traced = None
-        self.host_arrows = False   # the arrows reach the document through the host (the console's nav)
         self.ground = None         # a box the page's ground covers past its content: the
                                    # canvas round the host's rect (a handheld's bar band)
         # the panes: their splits as drawn, pane focus, the divider's flash
@@ -306,172 +294,6 @@ class Engine(uitree_app.Engine):
                     return True
             p = par
         return True
-
-    # -- the text editor --------------------------------------------------------
-
-    def _mono_metrics(self):
-        """The mono face's (cell, line pitch) at the scale: a version 2
-        face's glyph box, petme128's line and its lead. Read again when the
-        look moved (`ui_draw.look_moved`, which a font change publishes)."""
-        m = self._mono
-        if m[0] != _ud._GEN or m[1] != self.fs:
-            cell, pitch = mono_metrics()
-            m[0], m[1] = _ud._GEN, self.fs
-            m[2] = cell * self.fs
-            m[3] = pitch * self.fs
-        return m
-
-    def _r_text_editor(self, n, row, rect):
-        """A text editor's rows: one `text_view` on its packed options,
-        which a frame fills in place (the view allocates nothing a frame).
-        Its parts' anchors (`caret`, `word`) are read where a popover hangs
-        from one (`_part_anchor`)."""
-        key = n.key
-        doc = ed = self.s._v[key]
-        fs = self.fs
-        m = self._mono_metrics()
-        cell, lh = m[2], m[3]
-        x, y, w, h = rect
-        lines = max(1, h // lh)
-        if lines * lh < h:
-            self.cv.rect(x, y + lines * lh, w, h - lines * lh, self.th["surface"])
-            h = lines * lh
-        tv = self._tv.get(key)
-        if tv is None or tv[3] is not doc.lang or tv[4] != doc.wrap:
-            # made again where the document was adopted in another syntax or wrap
-            o = text_options(_SYN[doc.lang], doc.wrap, True)
-            o[TXO_PAN] = 1                  # the wheel across pans its columns (`ed.left`)
-            tv = self._tv[key] = (o, array("i", [0, 0]), (n, None), doc.lang, doc.wrap)
-            v = self.views.get(key)
-            if v is None:
-                v = self.views[key] = [[x, y, w, h], -1, cell, lh, 0, 1, 0]
-        else:
-            v = self.views[key]
-        o = tv[0]
-        into = tv[1]
-        pair = tv[2]
-        r = v[0]                        # one assignment a word: an unpacking of four builds a tuple
-        r[0] = x
-        r[1] = y
-        r[2] = w
-        r[3] = h
-        gutter = bool(n.p["gutter"](row)) if "gutter" in n.p else False
-        gcols = 0
-        if gutter:
-            k = len(ed.lines)
-            gcols = 2
-            while k >= 10:
-                k //= 10
-                gcols += 1
-        x0 = x + _TEXT_PAD * fs + gcols * cell
-        if doc.wrap:
-            ed.left = 0                 # wrapped lines never pan sideways
-            ed.set_view_size(max(1, (w - 2 * (x0 - x)) // cell), lines)
-        else:
-            ed.set_view_size(max(1, (w - (x0 - x)) // cell), lines)
-        q = ""
-        if "find" in n.l and ("find_on" not in n.p or n.p["find_on"](row)):
-            q = self.s._v[n.l["find"]]
-        doc.find_q = q
-        err = None
-        o[TXO_ERR] = -1
-        if "marks" in n.l:
-            marks = self.s._v[n.l["marks"]]
-            for i in range(len(marks)):
-                mk = marks[i]
-                if mk.kind == "error":
-                    o[TXO_ERR] = mk.line - 1
-                    err = mk.words
-                    break
-        o[TXO_GUTTER] = 1 if gutter else 0
-        o[TXO_CARET] = ed.row
-        o[TXO_CARET + 1] = ed.col
-        k = TXO_SEL
-        b = ed.selection_bounds()
-        if b is None:
-            o[k] = o[k + 2] = -1
-            o[k + 1] = o[k + 3] = 0
-        else:
-            o[k] = b[0]
-            o[k + 1] = b[1]
-            o[k + 2] = b[2]
-            o[k + 3] = b[3]
-        o[TXO_FIND_CI] = 1 if q and doc.find_ci else 0
-        o[TXO_LEFT] = ed.left
-        o[TXO_GEN] = ed.edits + 1    # names the lines' content: a wrapped view counts its rows once a gen
-        # the editor's top line, where it moved it; a wrapped view's rows are
-        # its own (the editor counts lines), which its host reveals the caret in
-        o[TXO_TOP] = ed.top if v[1] != ed.top and not doc.wrap else -1
-        text_view(key, x, y, w, h, ed.lines, o, err, q or None, into)
-        ed.top = into[0]
-        if not doc.wrap:
-            left = _C.api_text_left(_ud.UI_TARGET[0], key)
-            if left >= 0:
-                ed.left = left          # the wheel across panned it in the pass
-        v[6] = ed.left
-        if into[1] > 0:
-            lh = h // into[1]
-        v[1] = ed.top
-        v[2] = cell
-        v[3] = lh
-        v[4] = x0
-        v[5] = max(1, into[1])
-        self._id(key, pair)
-        self.anchors[key] = r
-
-    def _part_anchor(self, name):
-        """The rect a popover hangs from: a node's, or a part's a frame
-        placed (a tab's, a pane's head), or a text editor's `caret` or
-        `word`, read from its view as last drawn."""
-        a = self.anchors.get(name)
-        if a is not None or "." not in name:
-            return a
-        key, part = name.split(".", 1)
-        v = self.views.get(key)
-        if v is None or part not in ("caret", "word") or key not in self.s._v:
-            return None
-        ed = self.s._v[key]
-        r, top, cell, lh, x0 = v[0], v[1], v[2], v[3], v[4]
-        cy = r[1] + (ed.row - top) * lh + (lh // 2 if self.desk else 0)
-        cx = x0 + (ed.col - ed.left) * cell
-        if part == "caret":
-            return (cx, cy, cell, lh)
-        p = len(ed.word_prefix())
-        return (cx - p * cell, cy, max(cell, p * cell), lh)
-
-    # -- popovers hang from a node's part -------------------------------------
-
-    # -- keys ------------------------------------------------------------------
-
-    def _into_doc(self, ek, ch, shift):
-        doc = self.s._v[ek]
-        before = doc.summary() if S.TRACING else None   # (a board keeps no trace: no line made)
-        if ch == 9 and shift:
-            got = doc.step("outdent")
-        else:
-            got = doc.type(ch)
-        if got:
-            self.s._ver[ek] += 1
-        if got and S.TRACING:
-            tag = "(typed in text_editor %r)" % ek
-            if self.trace and self.trace[-1].endswith(tag):
-                first = self.trace.pop().split(" -> ")[0].split("state   %s " % ek)[-1].strip()
-                before = first
-            S._trace("state", ek, "%s -> %s   %s" % (before, doc.summary(), tag))
-        self._damage.all()
-        return True
-
-    def type_byte(self, ch, shift=False):
-        """One typed byte into the shown text editor, outside a frame's input
-        (a held key's repeat, a symbol key): what `keys` does with it."""
-        was, _NOW.app = _NOW.app, self
-        try:
-            ek = self.editor_keys()
-            if ek is None:
-                return False
-            return self._into_doc(ek, ch, shift)
-        finally:
-            _NOW.app = was
 
 
 # A lent row's cells (`Engine.lent`): their kinds as the rule numbers them,

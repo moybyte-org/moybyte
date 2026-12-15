@@ -2296,6 +2296,10 @@
     "focus": {
      "type": "cond",
      "level": 2
+    },
+    "look": {
+     "type": "word:ring",
+     "level": 2
     }
    }
   },

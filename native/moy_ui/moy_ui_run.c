@@ -167,6 +167,9 @@ static int (*s_hint_fn)(void *, char *, size_t);  // moy_ui_run_hinter's
 static void *s_hint_e;
 static uint32_t s_hint_serial;
 static char s_hints[256];                  // moy_ui_run_hints' answer
+static int (*s_key_fn)(void *, const int32_t *, int32_t);  // moy_ui_run_keyer's
+static void *s_key_e;
+static uint32_t s_key_serial;
 
 // The role key a pressed key event is (uit_role_keys' `key`): the byte it
 // types, a Ctrl+letter's control byte, or for a key that types none its event
@@ -223,6 +226,10 @@ static moy_ui_ctx_t *run_ctx(const void *target) {
         in[MOY_UI_IN_REP] = s_rep;
         in[MOY_UI_IN_KEYREP] = s_keyrep;
         s_rep = s_keyrep = 0;
+        if (!s_taken && s_key_fn != NULL && s_key_e != NULL && s_key_serial == s_serial
+            && s_key_fn(s_key_e, in, snap != NULL ? snap[MOYCORE_UI_SNAP_KEY_PRESS] : 0)) {
+            s_taken = 1;                    // a text editor's document took them
+        }
         if (s_taken) {                      // the app's canvas took them
             in[MOY_UI_IN_BTNP] = in[MOY_UI_IN_KEY] = in[MOY_UI_IN_REP] = in[MOY_UI_IN_KEYREP] = 0;
             role = 0;
@@ -320,6 +327,23 @@ void moy_ui_run_hinter(int (*fn)(void *e, char *buf, size_t cap), void *e) {
     s_hint_fn = fn;
     s_hint_e = e;
     s_hint_serial = s_serial;
+}
+
+void moy_ui_run_keyer(int (*fn)(void *e, const int32_t *in, int32_t press), void *e) {
+    s_key_fn = fn;
+    s_key_e = e;
+    s_key_serial = s_serial;
+}
+
+void moy_ui_run_forget(void *e) {
+    if (s_key_e == e) {
+        s_key_fn = NULL;
+        s_key_e = NULL;
+    }
+    if (s_hint_e == e) {
+        s_hint_fn = NULL;
+        s_hint_e = NULL;
+    }
 }
 
 const char *moy_ui_run_hints(void) {

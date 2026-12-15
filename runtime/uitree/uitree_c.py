@@ -174,33 +174,11 @@ _KIND_NAMES[len(_KINDS) + 1] = "cycle"          # UIT_KINDS: a seg of the cycle 
 _BOUND = ("toggle", "seg", "slider", "field", "text_view", "tabs", "cells", "hints")       # a two-way control: bound to the state of its key
 _LIT_ONLY = {"seg": ("values", "words", "model", "labels"), "text_view": ("name",),
              "switch": ("name",), "case": ("v",), "tabs": ("labels", "values", "model")}    # a switch's and a case's: in their keys   # what the Builder keeps beside a node's props
-_TYPED = "typed in field "
+_TYPED = "typed in "
 _DOC = "#doc"               # a document's model: its state's name and this
 LOWERED = "lowered"         # an engine's root once its page is in the store: the Python tree is gone
 E_CHECK = -6                # UIT_E_CHECK: a mistake the contract names, its code `error_code()`
 E_GAP = -3                  # UIT_E_KIND: what this engine does not draw yet
-
-
-class _TextEditor:
-    """A text editor as the front end draws it on the C engine
-    (`uitree_editor.Engine._r_text_editor`): its key, its literal props and
-    its conditions, which the store evaluates (`cond_of`)."""
-
-    def __init__(self, eng, node, key, l, conds):
-        self.key = key
-        self.kind = "text_editor"
-        self.parts = (key + ".caret", key + ".word")
-        self.l = dict((k, l[k]) for k in ("find", "marks") if k in l)
-        self.conds = conds      # of "gutter", "find_on": the ones its page names
-        self.p = {}
-        for k in conds:
-            self.p[k] = self._cond(eng, node, k)
-
-    @staticmethod
-    def _cond(eng, node, k):
-        def holds(row):
-            return eng._x.cond_of(node, k) == 1
-        return holds
 
 
 class _PaneNode(S.Node):
@@ -253,16 +231,13 @@ class CEngine(Engine):
         self._canvas_keys = {}          # a canvas's key -> (its keys= function, the model of the list it stands in or None)
         self._grounds = {}      # a canvas's ground= role, by its node
         self._row_clip = array("i", [0, 0, 0, 0])     # a list row's canvas's clip (`_draw`)
-        self._docs = {}         # a document's state -> what it was pushed at (`_push_doc`)
-        self._doc_reads = {}    # ...and the fields of it the lowered page reads
-        self._editors = {}      # a text editor's node -> its stand-in (`_TextEditor`)
+        self._docs = {}         # a document's state -> the document the store holds (`_push`)
         self._pn = {}           # a panes or pane node -> its stand-in (`_pane_node`)
         self._pn_roots = None   # ...the outermost panes' nodes, found at the first frame
         self._pointers = []     # (key, its pointer= action, the model of the list it stands in or None,
                                 # whether it stands in a popover or a dialog) of each canvas a pointer is routed to
         self._held = None       # (key, action, rect, row): the canvas a press holds until its release
         self._pop_lists = {}    # a popover's key -> (model, cur) of the list the arrows walk in it
-        self._pop_fields = {}   # a popover's key -> whether a field of its own takes typed keys
         self._loaded = False    # the store came from a compiled page whose build is not yet counted
         self._units = b""       # the nodes bound to a unit, int16 each (`uit_live`)...
         self._unit_names = ()   # ...and each one's unit
@@ -405,8 +380,8 @@ class CEngine(Engine):
                 ty, vals = ENUM, "\0".join(t.values).encode("utf-8")
             elif type(t) is S.Doc:
                 # what templates read of a document (DOC_FIELDS) is one row of a model of its
-                # own, the state a row_of of it (`{code.line}`), pushed where the document
-                # moved (`_doc_moved`)
+                # own, the state a row_of of it (`{code.line}`), which the engine writes from the
+                # document the state holds (`uit_set_doc`)
                 self._ck(x.state(name + _DOC, MODEL, None), "state " + name)
                 self._names.append(name + _DOC)
                 self._types.append(_DOC)
@@ -436,7 +411,7 @@ class CEngine(Engine):
                 m = self._slot[name] - 1
                 self._ck(x.model(m, "\0".join(fields).encode("utf-8"), types, 0), "doc " + name)
                 x.row_of(self._slot[name], m)
-                self._docs[name] = [None, -1]       # the document pushed, at its gen
+                self._docs[name] = None             # the document the store holds (`_push`)
         for name, tab in self.decl.labels.items():
             keys = "\0".join([str(k) for k in tab]).encode("utf-8")
             words = "\0".join([str(tab[k]) for k in tab]).encode("utf-8")
@@ -521,7 +496,7 @@ class CEngine(Engine):
         t, v = self._types[slot], st._v[name]
         if t is S.Doc or type(t) is S.Doc:
             self._pushed[name] = st._ver.get(name, 0)
-            self._push_doc(name, v)
+            self._hold_doc(name, v)
             return
         self._pushed[name] = st._ver.get(name, 0)
         if type(t) is S.Opt:
@@ -554,37 +529,19 @@ class CEngine(Engine):
         else:
             x.set_text(slot, "" if v is None else str(v))
 
-    def _push_doc(self, name, d):
-        """What templates read of document `name` (DOC_FIELDS), its one row."""
-        x = self._x
-        sig = self._docs[name]
-        sig[0] = d
-        sig[1] = d.gen
-        reads = self._doc_reads.get(name, ())
-        cells = ["1"]
-        for f in S.DOC_ORDER:
-            ft = S.DOC_FIELDS[f]
-            if f not in reads:              # a field no template of the page reads: never asked
-                cells.append("0" if ft is not S.TEXT else "")
-                continue
-            c = d.field(f)
-            cells.append(("1" if c else "0") if ft is S.BOOL else str(c))
-        m = self._slot[name] - 1
-        self._ck(x.set_model(m, 1, ("\0".join(cells) + "\0").encode("utf-8")), "doc " + name)
-        x.set_text(self._slot[name], "1")
+    def _hold_doc(self, name, d):
+        """Document state `name`'s store holds document `d` (its value): the engine draws it,
+        takes its keys and writes the fields its templates read."""
+        self._docs[name] = d
+        self._ck(self._x.set_doc(self._slot[name], d), "doc " + name)
 
-    def _doc_moved(self):
-        """Each document whose text, caret, find or selection moved since it
-        was pushed (its gen), pushed."""
+    def _docs_held(self):
+        """Each document state whose value is another document since its store took one (a
+        handle's, adopted) held again."""
         st = self.s
         for name in self._docs:
-            sig, d = self._docs[name], st._v[name]
-            if sig[0] is not d or sig[1] != d.gen:
-                if self._doc_reads.get(name):
-                    self._push_doc(name, d)
-                else:                       # no template reads it: nothing to push (a typed key makes no row)
-                    sig[0] = d
-                    sig[1] = d.gen
+            if self._docs[name] is not st._v[name]:
+                self._hold_doc(name, st._v[name])
 
     def committed(self):
         """The end of a commit: each slot whose version moved, pushed."""
@@ -705,8 +662,7 @@ class CEngine(Engine):
             self.lower(self.root)
             self.root = LOWERED
             self._lowered = self.pages[-1]
-            for name in self._docs:
-                self._push_doc(name, self.s._v[name])     # the fields the lowered page reads
+            self._docs_held()
             self.page_arg(arg)          # the row its push handed, before its shown= reads it
             if shown is not None:       # a page pushed or shown again by Back: before the frame draws it
                 self.run_action(shown, (), "the page shown")
@@ -725,13 +681,10 @@ class CEngine(Engine):
         kinds, bound, heads, lits_only, action = _KINDS, _BOUND, _HEAD, _LIT_ONLY, S.Action
         placed, placed_kinds = self.PLACED, _PLACED_KINDS
         grounds = self._grounds = {}
-        editors = self._editors = {}
         pointers = self._pointers = []
         pop_lists = self._pop_lists = {}
-        pop_fields = self._pop_fields = {}
         stand = self._pn = {}           # node -> a panes or pane's stand-in (`_pane_node`)
         self._pn_roots = None
-        srcs = []
         units, lend_at = [], {}
         self._lend_at = lend_at
 
@@ -769,7 +722,6 @@ class CEngine(Engine):
                 stand[me] = m
                 m.aux = me
             if nk == "popover":
-                pop_fields[n.key] = any(k.kind == "field" for k in n.kids)
                 for k in n.kids:
                     if k.kind == "rows" and k.src.get("cur"):
                         pop_lists[n.key] = (k.l["model"], k.src["cur"])
@@ -778,8 +730,6 @@ class CEngine(Engine):
                 pointers.append((n.key, l["pointer"], _list_model(n), _in_modal(n)))
             if nk == "canvas" and l and l.get("ground"):
                 grounds[me] = l["ground"]
-            elif nk == "text_editor":
-                editors[me] = _TextEditor(self, me, n.key, n.l, tuple(k for k in ("gutter", "find_on") if k in n.src))
             if nk == "seg" and "labels" in l:
                 r = cprop(me, "labels", l["labels"], None)
                 if r < 0:
@@ -827,16 +777,13 @@ class CEngine(Engine):
                         src = v.name
                     if type(v) is action or not callable(v):     # a compiled template keeps no literal
                         rep = repr(v)
-                if type(src) is str:
-                    if "." in src:
-                        srcs.append(src)
-                elif k == "offered" and (nk == "tabs" or nk == "pane"):
+                if type(src) is not str and k == "offered" and (nk == "tabs" or nk == "pane"):
                     for v, when in src.items():     # one prop a value: its condition, the value its repr
                         r = cprop(me, k, when, v) if type(when) is str else E_GAP
                         if r < 0:
                             fail(r, "ui.tabs offered=%r" % (src,), n.where)
                     continue
-                elif k == "cols" and nk == "table":
+                elif type(src) is not str and k == "cols" and nk == "table":
                     for h in src:           # one prop a column's header
                         r = cprop(me, k, str(h), None)
                         if r < 0:
@@ -882,19 +829,12 @@ class CEngine(Engine):
         self._unit_names = tuple(u for _k, u in units)
         if self._live is not None:
             self._live = -1         # the bits name other nodes now
-        # what the page's templates and conditions read of each document: the fields pushed
-        reads = self._doc_reads = {}
-        for name in self._docs:
-            got = [f for f in S.DOC_ORDER if any((name + "." + f) in t for t in srcs)]
-            reads[name] = tuple(got)
 
     def front(self):
         """What the front end keeps beside the store once a page is lowered,
         as literals a compiled page carries (`uitree_aot.front`): each
         canvas's pointer action and keys= function (with the list it stands
-        in), each popover's list and whether a field of
-        its own takes keys, the document fields the page reads, each text
-        editor, each pane and panes stand-in. A prop's value is kept
+        in), each popover's list, each pane and panes stand-in. A prop's value is kept
         as itself (0), a dict as its items (1), a function as its name in
         the page's module (2); a dict of conditions is the store's alone."""
         mod = sys.modules[_aot._module(self.pages[0])]
@@ -924,9 +864,6 @@ class CEngine(Engine):
             keys.append((k, _fn_ref(mod, fn, "canvas %s keys=" % k), m))
         return (tuple((k, a.name, m, o) for k, a, m, o in self._pointers),
                 tuple((k, m, c) for k, (m, c) in self._pop_lists.items()),
-                tuple(self._pop_fields.items()),
-                tuple(self._doc_reads.items()),
-                tuple((node, te.key, tuple(te.l.items()), te.conds) for node, te in self._editors.items()),
                 tuple((node, m.kind, m.key, m.parent.aux if m.parent is not None else -1, tuple(m.where),
                        lits(m.src), lits(m.l)) for node, m in stand),
                 tuple(keys), tuple(self._dues.items()) if self._dues else ())
@@ -938,15 +875,12 @@ class CEngine(Engine):
         def made(v, d):
             return v if d == 0 else dict(v) if d == 1 else getattr(mod, v)
         self._pointers = [(k, acts[a], m, o) for k, a, m, o in f[0]]
-        self._canvas_keys = dict((k, (_fn_at(mod, n), m)) for k, n, m in f[6])
-        self._dues = dict(f[7]) if f[7] else None
+        self._canvas_keys = dict((k, (_fn_at(mod, n), m)) for k, n, m in f[3])
+        self._dues = dict(f[4]) if f[4] else None
         self._pop_lists = dict((k, (m, c)) for k, m, c in f[1])
-        self._pop_fields = dict(f[2])
-        self._doc_reads = dict(f[3])
-        self._editors = dict((node, _TextEditor(self, node, key, dict(l), conds)) for node, key, l, conds in f[4])
         pn = self._pn = {}
         self._pn_roots = None
-        for node, kind, key, parent, where, src, l in f[5]:
+        for node, kind, key, parent, where, src, l in f[2]:
             m = _PaneNode(kind, key, where)
             m.src = dict((k, made(v, d)) for k, v, d in src)
             m.l = dict((k, made(v, d)) for k, v, d in l)
@@ -1614,6 +1548,12 @@ _MODS_AT = 16
 _CTRL, _KSHIFT, _ALT = 1, 2, 4
 _F6 = 0x101 + 5
 _ENTERS = (10, 13)
+# the text editor's keys (moy_uitree.h's uit_doc_keys): the arrows pressed, its flags, its answer
+_DK_LEFT, _DK_RIGHT, _DK_UP, _DK_DOWN = 1, 2, 4, 8
+_DK_HOST_ARROWS, _DK_REST = 1, 2
+_DK_EV, _DK_EDITED, _DK_SLOT_SHIFT = 2, 4, 4
+# a text editor's view (`CEditorEngine.view`, moy_uitree.h's UIT_TE_*)
+VIEW_X, VIEW_Y, VIEW_W, VIEW_H, VIEW_TOP, VIEW_CELL, VIEW_LH, VIEW_X0, VIEW_ROWS, VIEW_LEFT, VIEW_N = range(11)
 
 
 class CEditorEngine(CEngine, _ed.Engine):
@@ -1626,21 +1566,8 @@ class CEditorEngine(CEngine, _ed.Engine):
     def __init__(self, *a, **k):
         _ed.Engine.__init__(self, *a, **k)
         self._c_init()
-        self._te_rect = [0, 0, 0, 0]
-        self._te_drawn = {}         # each text editor's key -> the frame that drew it last
+        self._views = {}            # a text editor's key -> its view's words (`view`)
         self._framed = False        # the last frame drew the page's panes itself (no host placed them)
-
-    def open(self, arg=None, hook="opened"):
-        """A visit (`CEngine.open`) begins on a fresh context, whose text
-        views scroll from their first line: each view's top as last drawn is
-        forgotten, so its first frame lands on its document's (the editor's
-        `top`). A Code tab built again over a reloaded buffer (an undo's
-        journal walk) keeps the line it showed."""
-        CEngine.open(self, arg, hook)
-        for k in self.views:
-            v = self.views[k]
-            if v is not None:
-                v[1] = -1
 
     def paint(self, dt, cv, th, content, desk):
         g, x = self.ground, self._made()
@@ -1649,7 +1576,7 @@ class CEditorEngine(CEngine, _ed.Engine):
         else:
             x.ground(g[0], g[1], g[2], g[3])        # no star call: a frame allocates nothing
         if self._docs:
-            self._doc_moved()
+            self._docs_held()
         framed = False
         if self._pn:
             roots = self._pn_roots
@@ -1874,31 +1801,34 @@ class CEditorEngine(CEngine, _ed.Engine):
     def popover_shown(self):
         return self._visiting() and self._x.back_popover() != -2
 
-    def _focused_kind(self):
-        """The kind of the stop focus is on, "" none."""
-        key = self._focus_key()
-        if not key:
-            return ""
-        if key in self.views:
-            return "text_editor"
-        i, x = 0, self._x
-        while True:
-            got = x.stop(i)
-            if got is None:
-                return ""
-            if got[1] == key:
-                return _KIND_NAMES[got[0]]
-            i += 1
-
     rest = False    # Esc dropped the shown text editor's focus (`PlayerTree.dismiss`)
+    host_arrows = False     # the arrows reach the document through the host (the console's nav)
+    VIEW_TOP = VIEW_TOP     # (for a host that imports no uitree_c of its own)
+
+    def _te_flags(self):
+        return (_DK_HOST_ARROWS if self.host_arrows else 0) | (_DK_REST if self.rest else 0)
 
     def editor_keys(self):
-        if self.rest or not self._visiting() or self.popover_shown() or self._focused_kind() in ("field", "link"):
+        """The key of the text editor whose document the keys reach, None none."""
+        if self._x is None or not self._visiting():
             return None
-        for k in self.views:
-            if self.views[k] is not None:
-                return k
-        return None
+        return self._x.te_keys(self._te_flags())
+
+    def view(self, key):
+        """Text editor `key`'s view as the frame drawn last drew it: an
+        array('i') of its rect, first line shown, cell, line pitch, the
+        text's x, the rows shown and the columns cut off at its left
+        (`VIEW_*`, the engine's UIT_TE_*), written in place; None where it
+        never drew."""
+        v = self._views.get(key)
+        if v is None:
+            v = self._views[key] = array("i", [0] * VIEW_N)
+        return v if self._x is not None and self._x.te_view(key, v) else None
+
+    def te_drawn(self, key):
+        """Whether text editor `key` drew in the frame drawn last (a
+        frame's question: it builds nothing)."""
+        return self._x is not None and self._x.te_drawn(key)
 
     def keys(self, i, damage=True):
         if self._x is None:
@@ -1907,7 +1837,8 @@ class CEditorEngine(CEngine, _ed.Engine):
             self._resume()
         self._bind()
         ch = getattr(i, "typed", 0) & 0xFF
-        if self.rest and self.views and (32 <= ch < 127 or (ch == 13 and self.focus_key is None)):
+        if self.rest and (32 <= ch < 127 or (ch == 13 and self.focus_key is None)) and \
+                self._x.te_keys(0) is not None:
             self.rest = False           # the text's focus back: Enter, or a character it types
             if ch == 13:
                 self._damage.all()
@@ -1925,52 +1856,47 @@ class CEditorEngine(CEngine, _ed.Engine):
         return CEngine.keys(self, i, damage)
 
     def _doc_keys(self, i, ch):
-        """The arrows and the typed bytes into the shown text editor's
-        document (`uitree_editor.Engine._keys`), where it takes them."""
-        text = ch and (ch in (8, 9, 13, 127) or 32 <= ch < 127)
-        if text and ch != 13 and self.views and self._visiting():
-            # a popover with no field of its own (completion, the scripts) is left by a typed
-            # key, which then edits as though it was never open
-            got = self._x.back_popover()
-            if type(got) is tuple and not self._pop_fields.get(got[1]):
-                act = self._acts[got[0]]
-                self.run_action(act, self.args_for(act), "typed %r on popover %r" % (chr(ch), got[1]))
-                if not self.popover_shown():
-                    return self._into_doc(next(iter(self.views)), ch, bool(getattr(i, "mods", 0) & _SHIFT))
-        ek = self.editor_keys()
-        if ek is None:
+        """The frame's typed byte, arrows and key press into the shown text
+        editor's document, where the engine takes them (`uit_doc_keys`)."""
+        if not self._visiting():
             return False
-        doc = self.s._v[ek]
-        moved = False
-        if not self.host_arrows:
-            for name, dy, dx in (("up", -1, 0), ("down", 1, 0), ("left", 0, -1), ("right", 0, 1)):
-                if i.pressed(name):
-                    doc.move(dy, dx, True if getattr(i, "mods", 0) & _SHIFT else None)
-                    moved = True
-        if text:
-            self._into_doc(ek, ch, bool(getattr(i, "mods", 0) & _SHIFT))
-            moved = True
+        self._docs_held()                   # a document replaced since the frame (an undo walk's)
+        arrows = 0
+        if i.pressed("left"):
+            arrows |= _DK_LEFT
+        if i.pressed("right"):
+            arrows |= _DK_RIGHT
+        if i.pressed("up"):
+            arrows |= _DK_UP
+        if i.pressed("down"):
+            arrows |= _DK_DOWN
         ev = getattr(i, "key_event", 0) or 0
-        if ev and ev != self._ui.jump_ev:
-            # a press: Ctrl+Left/Right a word along and Ctrl+Backspace/Delete
-            # a word deleted, whoever moves the caret; Home, End, PgUp and
-            # PgDn, where the arrows are the document's (else the host's nav)
-            mods, code = ev >> _MODS_AT, ev & 0xFFFF
-            shift = True if mods & _SHIFT else None
-            word = mods & (_CTRL | _ALT) == _CTRL
-            if word and code in (_ed._LEFT, _ed._RIGHT):
-                doc.move_word(-1 if code == _ed._LEFT else 1, shift)
-                took = True
-            elif word and code in (0x08, 0x7F):
-                took = doc.word_delete(-1 if code == 0x08 else 1)
-            else:
-                took = not self.host_arrows and doc.jump(code, bool(mods & _CTRL), shift)
-            if took:
-                self._ui.jump_ev = ev   # the press is the document's: the page's keys see none
-                moved = True
-        if moved:
-            self._damage.all()
-        return moved
+        if ev == self._ui.jump_ev:
+            ev = 0                      # a press the engine saw already
+        return self._took(self._x.doc_keys(ch, getattr(i, "mods", 0) or 0, arrows, ev, self._te_flags()), ev)
+
+    def type_byte(self, ch, shift=False):
+        """One typed byte into the shown text editor, outside a frame's input
+        (a held key's repeat, a symbol key): what `keys` does with it."""
+        if self._x is None or not self._visiting():
+            return False
+        self._docs_held()
+        return self._took(self._x.doc_keys(ch, _SHIFT if shift else 0, 0, 0, self._te_flags()), 0)
+
+    def _took(self, r, ev):
+        """What the engine's keys answered (`uit_doc_keys`): a key event it took is
+        the document's, the page's keys seeing none; a moved text is a write of its state."""
+        if r < 0:
+            return False
+        if r & _DK_EV:
+            self._ui.jump_ev = ev
+        if r & _DK_EDITED:
+            name = self._names[r >> _DK_SLOT_SHIFT]
+            self.s._ver[name] += 1
+            self.s._v[name].drain()     # its runs' ops, to the host's journal
+        self._drain()                   # a popover's back a typed key took, the typing's trace
+        self._damage.all()
+        return True
 
     # -- the panes: laid out by the engine's rule, read back for the host
 
@@ -2099,37 +2025,8 @@ class CEditorEngine(CEngine, _ed.Engine):
                 self.flash = (pane, "%s stops at its minimum, %d %s" % (
                     self._pane_name(pane), out[6], "wide" if axis == 0 else "tall"))
 
-    def te_drawn(self, key):
-        """Whether text editor `key` drew in the last frame painted (a
-        frame's question: it builds nothing)."""
-        return self._te_drawn.get(key, -1) == self.frame_no
-
     def _draw(self, node, model, row, x, y, w, h):
-        """A canvas's draw in its rect, clipped to it, over its ground; a
-        text editor's rows, its document's (`_r_text_editor`)."""
-        te = self._editors.get(node)
-        if te is not None:
-            now = S._NOW
-            app, frame = now.app, now.frame
-            now.app, now.frame = self, True
-            ran = self._x.run(S.RUN_DRAW, node)
-            try:
-                r = self._te_rect       # a word an assignment: an unpacking of four builds a tuple
-                r[0] = x
-                r[1] = y
-                r[2] = w
-                r[3] = h
-                self._r_text_editor(te, None, r)
-                self._te_drawn[te.key] = self.frame_no
-                if self._x.back_popover() != -2:
-                    for part in te.parts:      # where a popover may hang from: its caret, its word
-                        a = self._part_anchor(part)
-                        if a is not None:
-                            self._x.anchor(part, a[0], a[1], a[2], a[3])
-            finally:
-                self._x.run(ran, -1)
-                now.app, now.frame = app, frame
-            return
+        """A canvas's draw in its rect, clipped to it, over its ground."""
         cv = self.cv
         outer = self.clip_to
         k = self._row_clip
@@ -2158,6 +2055,5 @@ class CEditorPage(CEditorEngine, _ed.Page):
     def __init__(self, build, host, damage, files=None, close=None, gen=False, env=None):
         _ed.Page.__init__(self, build, host, damage, files, close, gen, env)
         self._c_init()
-        self._te_rect = [0, 0, 0, 0]
-        self._te_drawn = {}
+        self._views = {}
         self._framed = False

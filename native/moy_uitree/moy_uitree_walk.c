@@ -9,6 +9,7 @@
 #include "moy_text.h"
 #include "moy_ui_tables.h"
 #include "moy_uitree_int.h"
+#include "moy_uitree_doc.h"
 
 #define NODE(k) (&e->nodes[k])
 // A function whose frame is its own, never folded into its caller's: each level of the
@@ -77,6 +78,7 @@ int uit_can(uit_t *e, int a, int row)
 {
     if (a < 0 || a >= e->nacts)
         return 0;
+    uit_docs_sync(e);
     return uit_act_can(e, a, -1, row);
 }
 
@@ -3166,7 +3168,7 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
             moy_ui_api_at(c, e->rect[0], e->rect[1], e->rect[2], e->rect[3]);
             continue;
         }
-        if (NODE(g)->kind == UIT_TEXT_EDITOR) {    // a text editor: the front end's rows in its cell
+        if (NODE(g)->kind == UIT_TEXT_EDITOR) {    // a text editor: its document's rows in its cell
             place_at(e, c, s, g, model, row, cell);
             moy_ui_api_at(c, e->rect[0], e->rect[1], e->rect[2], e->rect[3]);
             continue;
@@ -6340,6 +6342,291 @@ static void draw_canvas_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, in
         canvas_draw(e, k, model, row, got[0], got[1], got[2], got[3]);
 }
 
+// -- the text editor: its document's rows, its keys, its view ---------------------------------
+//
+// `ui.text_editor(name)` shows the document state `name` holds (uit_set_doc): its lines in a
+// text view under its key, the view's options the document's (its syntax, wrap, caret,
+// selection and the columns cut off) and the node's (gutter=, find= while find_on= holds, the
+// first error of marks=), and takes the keys into it (uit_doc_keys).
+
+enum { TE_PAD = 8 };            // moy_ui_api_int.h's TEXT_PAD: the view's text inset at the scale
+
+static const uint8_t *te_line(void *src, int32_t i, size_t *n)
+{
+    return (const uint8_t *)uit_doc_line((const uit_doc_t *)src, i, n);
+}
+
+// The document text editor `k` shows, NULL where its state holds none.
+static uit_doc_t *te_doc(uit_t *e, int k)
+{
+    int s = NODE(k)->slot;
+    return s >= 0 ? e->slots[s].doc : NULL;
+}
+
+// Text editor `k`'s prop `name` of kind `pk`: its index (a state's slot, a condition), -1 none.
+static int te_prop(uit_t *e, int k, const char *name, int pk)
+{
+    for (int p = NODE(k)->props; p != (int)UIT_NONE; p = e->props[p].next)
+        if (e->props[p].kind == pk && !strcmp(uit_str(e, e->props[p].name), name))
+            return e->props[p].idx;
+    return -1;
+}
+
+// The first error a text editor's marks= model holds: its line (from 0) and its words; -1 none.
+static int32_t te_error(uit_t *e, int k, const char **words)
+{
+    int m = te_prop(e, k, "marks", PK_LIT);
+    *words = NULL;
+    if (m < 0)
+        return -1;
+    int fk = uit_field_find(e, m, "kind", 4), fl = uit_field_find(e, m, "line", 4),
+        fw = uit_field_find(e, m, "words", 5);
+    for (int r = 0; r < e->slots[m].nrows; r++) {
+        const char *kd = uit_get_cell(e, m, r, fk);
+        if (kd && !strcmp(kd, "error")) {
+            const char *ln = uit_get_cell(e, m, r, fl);
+            *words = uit_get_cell(e, m, r, fw);
+            return (ln ? (int32_t)strtol(ln, NULL, 10) : 1) - 1;
+        }
+    }
+    return -1;
+}
+
+// Text editor `k`'s rows in `r`: whole lines, the floor under them the surface's, inside a ring
+// where look="ring" sets them off from a ground that is that surface (a window's body, a theme
+// whose panel is it). The view's words go back to the document (uit_te_view), and where a
+// popover shows, its caret and its word are anchors ("KEY.caret", "KEY.word").
+static UIT_OWN_FRAME void draw_text_editor(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k,
+                                           const int32_t r[4])
+{
+    uit_doc_t *d = te_doc(e, k);
+    if (d == NULL)
+        return;
+    const uit_node_t *N = NODE(k);
+    const char *key = uit_str(e, N->key);
+    moy_ui_span_t id = span_of(key, strlen(key));
+    int fs = e->fs;
+    int32_t x = r[0], y = r[1], w = r[2], h = r[3];
+    if ((N->lit & TE_RING) &&
+        (c->win == 1 || moy_ui_token(s->look, MOY_UI_T_PANEL) == moy_ui_token(s->look, MOY_UI_T_SURFACE))) {
+        fill_token(s, x, y, w, fs, MOY_UI_T_BORDER);
+        fill_token(s, x, y + h - fs, w, fs, MOY_UI_T_BORDER);
+        fill_token(s, x, y + fs, fs, h - 2 * fs, MOY_UI_T_BORDER);
+        fill_token(s, x + w - fs, y + fs, fs, h - 2 * fs, MOY_UI_T_BORDER);
+        x += fs, y += fs, w -= 2 * fs, h -= 2 * fs;
+    }
+    int32_t m[3];
+    moy_ui_api_text_face(s, 0, fs, m);
+    int32_t cell = m[0], lh = m[2] > 0 ? m[2] : 1;
+    int32_t lines = h / lh > 1 ? h / lh : 1;
+    if (lines * lh < h) {
+        fill_token(s, x, y + lines * lh, w, h - lines * lh, MOY_UI_T_SURFACE);
+        h = lines * lh;
+    }
+    int g = te_prop(e, k, "gutter", PK_COND);
+    int gutter = g >= 0 && uit_cond_eval(e, g, -1, -1) == 1;
+    int32_t gcols = 0;
+    if (gutter)
+        for (int32_t n = d->nl, i = (gcols = 2, 0); n >= 10 && i < 10; n /= 10, i++)
+            gcols++;
+    int32_t x0 = x + TE_PAD * fs + gcols * cell, in = x0 - x;
+    if (d->wrap)
+        d->left = 0;                    // wrapped lines never pan sideways
+    int32_t cols = (w - (d->wrap ? 2 : 1) * in) / (cell > 0 ? cell : 1);
+    uit_doc_view(d, cols > 1 ? cols : 1, lines);
+    const char *q = "";
+    size_t qn = 0;
+    int fq = te_prop(e, k, "find", PK_LIT), fo = te_prop(e, k, "find_on", PK_COND);
+    if (fq >= 0 && (fo < 0 || uit_cond_eval(e, fo, -1, -1) == 1) && e->slots[fq].s)
+        q = e->slots[fq].s, qn = e->slots[fq].sn;
+    uit_doc_set_find(d, q, qn);
+    const char *err;
+    int32_t opt[MOY_UI_TXO_LEN] = MOY_UI_TXO_DEFAULTS, b[4], out[2] = {0, 0};
+    opt[MOY_UI_TXO_WRAP] = d->wrap;
+    opt[MOY_UI_TXO_SYNTAX] = d->lang;
+    opt[MOY_UI_TXO_MARK] = 1;           // the caret's line marked
+    opt[MOY_UI_TXO_PAN] = 1;            // the wheel across pans its columns
+    opt[MOY_UI_TXO_ERR_LINE] = te_error(e, k, &err);
+    opt[MOY_UI_TXO_GUTTER] = gutter;
+    opt[MOY_UI_TXO_CARET_LINE] = d->row;
+    opt[MOY_UI_TXO_CARET_COL] = d->col;
+    if (uit_doc_sel_bounds(d, b)) {
+        opt[MOY_UI_TXO_SEL_R0] = b[0], opt[MOY_UI_TXO_SEL_C0] = b[1];
+        opt[MOY_UI_TXO_SEL_R1] = b[2], opt[MOY_UI_TXO_SEL_C1] = b[3];
+    }
+    opt[MOY_UI_TXO_FIND_CI] = qn && d->find_ci;
+    opt[MOY_UI_TXO_LEFT] = d->left;
+    opt[MOY_UI_TXO_GEN] = (int32_t)d->edits + 1;    // the lines' content: a wrapped view counts its rows a gen
+    // the document's top line, where it moved it; a wrapped view's rows are its own (the
+    // document counts lines), which its host reveals the caret in
+    opt[MOY_UI_TXO_TOP] = d->vtop != d->top && !d->wrap ? d->top : -1;
+    moy_ui_span_t marks[2] = {span_of(err, err ? strlen(err) : 0), span_of(q, qn)};
+    moy_ui_lines_t L = {d, d->nl, te_line};
+    moy_ui_api_at(c, x, y, w, h);
+    moy_ui_api_text_view(c, s, id, &L, opt, marks, NULL, out);
+    d->top = out[0];
+    if (!d->wrap) {
+        int32_t left = moy_ui_api_text_left(c, id);
+        if (left >= 0)
+            d->left = left;             // the wheel across panned it in the pass
+    }
+    if (out[1] > 0)
+        lh = h / out[1];
+    d->vx = (int16_t)x, d->vy = (int16_t)y, d->vw = (int16_t)w, d->vh = (int16_t)h, d->vtop = d->top;
+    d->vcell = (int16_t)cell, d->vlh = (int16_t)lh, d->vx0 = (int16_t)x0;
+    d->vrows = (int16_t)(out[1] > 1 ? out[1] : 1);
+    e->te_now = (int16_t)k;
+    if (popover_of(e) >= 0) {
+        // where a popover may hang from: its caret, the word before it
+        char nm[UIT_ID_MAX + 1];
+        int32_t cy = y + (d->row - d->top) * lh + ((e->flags & UIT_F_DESK) ? lh / 2 : 0);
+        int32_t cx = x0 + (d->col - d->left) * cell, p = 0;
+        size_t wn;
+        const char *wp = uit_doc_word_prefix(d, &wn);
+        for (size_t i = 0; i < wn; i++)
+            p += ((uint8_t)wp[i] & 0xC0) != 0x80;
+        snprintf(nm, sizeof nm, "%s.caret", key);
+        uit_anchor(e, nm, cx, cy, cell, lh);
+        snprintf(nm, sizeof nm, "%s.word", key);
+        uit_anchor(e, nm, cx - p * cell, cy, p * cell > cell ? p * cell : cell, lh);
+    }
+}
+
+// Whether popover `p` holds a field of its own, which takes typed keys.
+static int pop_has_field(uit_t *e, int p)
+{
+    KIDS(p, g)
+    if (NODE(g)->kind == UIT_FIELD)
+        return 1;
+    return 0;
+}
+
+// The text editor the frame drawn last drew, while it is this build's and holds a document; -1.
+static int te_shown(uit_t *e)
+{
+    int k = e->te_node;
+    return k >= 0 && k < e->nnodes && NODE(k)->kind == UIT_TEXT_EDITOR && te_doc(e, k) ? k : -1;
+}
+
+static int te_keys(uit_t *e, int flags)
+{
+    int k = te_shown(e);
+    if (k < 0 || (flags & UIT_DK_REST) || popover_of(e) >= 0 || uit_dialog(e) >= 0 || te_doc(e, k)->read_only)
+        return -1;
+    if (e->has_focused && (e->focused.kind == UIT_FIELD || e->focused.kind == UIT_LINK))
+        return -1;
+    return k;
+}
+
+int uit_te_keys(uit_t *e, int flags, char *buf, size_t cap)
+{
+    int k = te_keys(e, flags);
+    if (k >= 0 && buf && cap)
+        snprintf(buf, cap, "%s", uit_str(e, NODE(k)->key));
+    return k;
+}
+
+// A typed byte into text editor `k`'s document: Shift+Tab outdents. The run of typing is one
+// line of the trace, its first value to its last (the front joins them).
+static void te_type(uit_t *e, int k, int ch, int shift)
+{
+    uit_doc_t *d = te_doc(e, k);
+    char was[64];
+    int trace = (e->flags & UIT_F_TRACE) != 0;
+    if (trace)
+        uit_doc_summary(d, was, sizeof was);
+    int got = uit_doc_type(d, ch == 9 && shift ? 0x109 : ch);
+    if (got > 0 && trace) {
+        char now[64];
+        const char *key = uit_str(e, NODE(k)->key);
+        uit_doc_summary(d, now, sizeof now);
+        uit_trace(e, "state", key, "%s -> %s   (typed in text_editor '%s')", was, now, key);
+    }
+}
+
+int uit_doc_keys(uit_t *e, int typed, int mods, int arrows, int ev, int flags)
+{
+    int ch = typed & 0xFF;
+    int text = ch && (ch == 8 || ch == 9 || ch == 13 || ch == 127 || (ch >= 32 && ch < 127));
+    int shift = (mods & UIT_MOD_SHIFT) != 0;
+    int k = te_shown(e), took = 0;
+    if (k < 0)
+        return -1;
+    uit_doc_t *d = te_doc(e, k);
+    uint32_t edits = d->edits;
+    int p = text && ch != 13 ? popover_of(e) : -1;
+    if (p >= 0 && !pop_has_field(e, p) && NODE(p)->on >= 0 && uit_act_can(e, NODE(p)->on, -1, -1)) {
+        // a popover with no field of its own (a completion, the scripts) is left by a typed key,
+        // which then edits as though it was never open
+        fire(e, NODE(p)->on, p, -1, -1, "typed on popover");
+        te_type(e, k, ch, shift);
+        took = UIT_DK_TOOK;
+    } else {
+        if ((k = te_keys(e, flags)) < 0)
+            return -1;
+        if (!(flags & UIT_DK_HOST_ARROWS)) {
+            static const uint8_t BIT[4] = {UIT_DK_UP, UIT_DK_DOWN, UIT_DK_LEFT, UIT_DK_RIGHT};
+            static const int8_t DY[4] = {-1, 1, 0, 0}, DX[4] = {0, 0, -1, 1};
+            for (int i = 0; i < 4; i++)
+                if (arrows & BIT[i]) {
+                    uit_doc_move(d, DY[i], DX[i], shift ? 1 : -1);
+                    took = UIT_DK_TOOK;
+                }
+        }
+        if (text) {
+            te_type(e, k, ch, shift);
+            took = UIT_DK_TOOK;
+        }
+        if (ev) {
+            // a press: Ctrl+Left/Right a word along and Ctrl+Backspace/Delete a word deleted,
+            // whoever moves the caret; Home, End, PgUp and PgDn where the arrows are the
+            // document's (else the host's nav)
+            int em = (ev >> 16) & 0xFF, code = ev & 0xFFFF, sel = (em & UIT_MOD_SHIFT) ? 1 : -1, got;
+            int word = (em & (UIT_MOD_CTRL | UIT_MOD_ALT)) == UIT_MOD_CTRL;
+            if (word && (code == UIT_KEY_LEFT || code == UIT_KEY_RIGHT)) {
+                uit_doc_move_word(d, code == UIT_KEY_LEFT ? -1 : 1, sel);
+                got = 1;
+            } else if (word && (code == 0x08 || code == 0x7F))
+                got = uit_doc_word_delete(d, code == 0x08 ? -1 : 1) > 0;
+            else
+                got = !(flags & UIT_DK_HOST_ARROWS) && uit_doc_jump(d, code, (em & UIT_MOD_CTRL) != 0, sel) > 0;
+            if (got)
+                took = UIT_DK_TOOK | UIT_DK_EV;     // the press is the document's: the page's keys see none
+        }
+        if (!took)
+            return -1;
+    }
+    int slot = NODE(k)->slot;
+    if (d->edits != edits) {
+        took |= UIT_DK_EDITED;
+        if (flags & UIT_DK_EVENT)
+            uit_event(e, UIT_EV_DOC, slot, -1, -1, NULL, 0);
+    }
+    return took | slot << UIT_DK_SLOT_SHIFT;
+}
+
+int uit_te_view(uit_t *e, const char *key, int32_t out[UIT_TE_N])
+{
+    for (int k = 0; k < e->nnodes; k++) {
+        if (NODE(k)->kind != UIT_TEXT_EDITOR || strcmp(uit_str(e, NODE(k)->key), key))
+            continue;
+        const uit_doc_t *d = te_doc(e, k);
+        if (d == NULL || d->vtop < 0)
+            return 0;
+        out[UIT_TE_X] = d->vx, out[UIT_TE_Y] = d->vy, out[UIT_TE_W] = d->vw, out[UIT_TE_H] = d->vh;
+        out[UIT_TE_TOP] = d->vtop, out[UIT_TE_CELL] = d->vcell, out[UIT_TE_LH] = d->vlh;
+        out[UIT_TE_X0] = d->vx0, out[UIT_TE_ROWS] = d->vrows, out[UIT_TE_LEFT] = d->left;
+        return 1;
+    }
+    return 0;
+}
+
+int uit_te_drawn(const uit_t *e, const char *key)
+{
+    int k = e->te_node;
+    return k >= 0 && k < e->nnodes && e->nodes[k].kind == UIT_TEXT_EDITOR && !strcmp(uit_str(e, e->nodes[k].key), key);
+}
+
 // Node `k` in its rect: the rect recorded, the node drawn there (in a placement, only the
 // regions a host places are walked).
 static void place_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
@@ -6425,15 +6712,11 @@ static void place_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
         draw(e, c, s, k, model, row);
         moy_ui_api_scroll(c, s, span_of("", 0), NULL);
         return;
-    case UIT_TEXT_EDITOR: {
-        // its document is the front end's: it draws the editor's rows in the rect, under the
-        // node's id (a stop)
-        const char *key = uit_str(e, N->key);
-        id_put(e, k, model, row, key);
-        if (e->draw_fn)
-            canvas_draw(e, k, model, row, r[0], r[1], r[2], r[3]);
+    case UIT_TEXT_EDITOR:
+        // its document's rows in the rect, under the node's id (a stop)
+        id_put(e, k, model, row, uit_str(e, N->key));
+        draw_text_editor(e, c, s, k, r);
         return;
-    }
     }
     moy_ui_api_at(c, r[0], r[1], r[2], r[3]);
     draw(e, c, s, k, model, row);
@@ -7570,6 +7853,7 @@ static uint32_t still_sum(const uit_t *e)
 
 int uit_still(uit_t *e, const moy_ui_ctx_t *c, int x, int y, int w, int h, int flags, int fs, int input)
 {
+    uit_docs_sync(e);
     if (!e->still_ok || !e->nnodes || e->fresh || e->want || e->evat < e->nevs || e->trace_at < e->trace.n)
         return 0;
     if ((flags & (UIT_F_UP | UIT_F_DOWN)) || flags != e->flags || fs != e->fs || input != e->input
@@ -7638,6 +7922,7 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     e->deep = 0;
     if (!e->nnodes)
         return 0;
+    uit_docs_sync(e);
     e->flags = flags & ~(UIT_F_UP | UIT_F_DOWN);
     e->fs = fs;
     e->input = input;
@@ -7697,6 +7982,7 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     e->page_gen = -1;
     e->canvas_last = e->canvas_now;
     e->canvas_now = 0;
+    e->te_now = -1;
     if ((flags & UIT_F_GEN) && gen_ok(e)) {
         uint32_t g = (uint32_t)e->gen + e->edits + e->gv;
         for (int i = 0; i < e->nslots; i++)
@@ -7893,6 +8179,7 @@ ids:;
     e->band[2] = c->hint_band.w, e->band[3] = c->hint_band.h;
     e->pop_hints_n = 0;         // (its buffer goes with this frame)
     e->tv_stop = e->tv_stop_now;
+    e->te_node = e->te_now;
     e->page_tabs = e->page_tabs_now;
     e->page_tabs_gen = e->gen;
     // after: what holds focus, and whether the band named another node's verbs

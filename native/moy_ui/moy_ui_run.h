@@ -104,6 +104,12 @@ const char *moy_ui_run_page_title(void);
 // hints (uit_hints' shape): the UI tree's run frame names it each frame
 // (moy_uitree_run.c), and moy_ui_run_hints asks it only when called.
 void moy_ui_run_hinter(int (*fn)(void *e, char *buf, size_t cap), void *e);
+// Who takes a tick's keys ahead of the page (a text editor's document): the UI tree's run frame
+// names it each frame (moy_uitree_run.c), and the next tick's begin hands it the input and the
+// key pressed (moy_input.h's event: its code, its modifiers << 16); answering nonzero, the page
+// sees none of them. `fn` NULL, or a call naming `e`, lets it go.
+void moy_ui_run_keyer(int (*fn)(void *e, const int32_t *in, int32_t press), void *e);
+void moy_ui_run_forget(void *e);
 // The band's hints of the run's frame drawn last, each verb then its words,
 // every one ended by a newline ("more\nPlayer\n"): what the console's
 // system menu offers for the pad's X and Y. NULL with no run open, "" with

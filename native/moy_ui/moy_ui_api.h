@@ -1008,6 +1008,10 @@ enum { MOY_UI_TXF_MONO = 0, MOY_UI_TXF_UI = 1 };
 // The options' defaults, in MOY_UI_TXO_* order: what a face that takes
 // fewer of them fills the rest with.
 #define MOY_UI_TXO_DEFAULTS {0, 0, MOY_UI_SYN_SGR, 0, 0, -1, -1, -1, 0, -1, 0, -1, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0}
+// The mono face a text view draws in at scale `fs`: `font` where it names a loaded face and the
+// sink is no cart's, else the sink's mono role. Its id; its cell's width, its text's height and
+// its line pitch into out.
+uint32_t moy_ui_api_text_face(const moy_ui_sink_t *s, uint32_t font, int fs, int32_t out[3]);
 // Answers 0, or MOY_UI_API_DEEP.
 int32_t moy_ui_api_text_view(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id,
                              const moy_ui_lines_t *L, const int32_t *opt,

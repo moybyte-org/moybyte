@@ -358,7 +358,8 @@ def _book(tmp_path, pid):
 def _code_xy(ws, app, line, col):
     """The glass point over column `col` of the code's line `line`, as its
     view drew last."""
-    rect, top, cell, lh, x0 = app.engine.views["code"][:5]
+    v = app.engine.view("code")
+    rect, top, cell, lh, x0 = tuple(v[:4]), v[4], v[5], v[6], v[7]
     cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
     return cx + x0 + col * cell + cell // 2, cy + rect[1] + (line - top) * lh + lh // 2
 

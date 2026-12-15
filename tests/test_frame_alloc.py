@@ -692,7 +692,7 @@ def notes_swiped(loop, info):
     fed.save()
     for _ in range(60):
         loop.step()
-    x, y, w, h = ws.run.player.tree.engine.views["note"][0]
+    x, y, w, h = ws.run.player.tree.engine.view("note")[:4]
     out = []
     for rep in range(4):
         y0, y1 = (y + h * 3 // 4, y + h // 4) if rep % 2 == 0 else (y + h // 4, y + h * 3 // 4)
@@ -711,12 +711,11 @@ def notes_swiped(loop, info):
 
 
 def code(loop, info, tag="code_c"):
-    """The Editor's Code tab, a `ui.text_view`: typed into (a key every
+    """The Editor's Code tab, a `ui.text_editor`: typed into (a key every
     fourth frame, the edit the editor's, outside the frame measured), then
-    its view sent down the file and back by the wheel, which glides it. What each frame allocates, and what the tab's draw does: its
-    page's text editor (`_r_text_editor`, the text view's pass) and the
-    rest of the page's paint but the status line, which a moved caret
-    makes again."""
+    its view sent down the file and back by the wheel, which glides it.
+    What each frame allocates, and what the tab's page's paint allocates
+    (its text editor's rows and its status line are the engine's)."""
     from gc import mem_alloc
     ws = loop.ws
     ws.spine.exit()
@@ -751,37 +750,17 @@ def code(loop, info, tag="code_c"):
     cl = ws.code_layer
     page = cl.page
     info[tag + "_engine"] = type(page).__name__
-    acc = [0, 0, 0, 0, 0]               # rows bytes, rows calls, draw bytes, status bytes, draws
-    rows = page._r_text_editor
+    acc = [0, 0]                        # draw bytes, draws
     draw = page.paint
-    # the status line: drawn in C from the document's fields, which a moved caret pushes again
-    status_name = "_push_doc"
-    status = getattr(page, status_name)
-
-    def _rows(n, row, rect):
-        m = mem_alloc()
-        rows(n, row, rect)
-        acc[0] += mem_alloc() - m
-        acc[1] += 1
 
     def _draw(*a, **k):
         m = mem_alloc()
         got = draw(*a, **k)
-        acc[2] += mem_alloc() - m
-        acc[4] += 1
+        acc[0] += mem_alloc() - m
+        acc[1] += 1
         return got
 
-    def _status(a, b, c=acc):           # fixed arity: a star's tuple would be counted as a draw's
-        m = mem_alloc()
-        if c is acc:
-            status(a, b)
-        else:
-            status(a, b, c)
-        acc[3] += mem_alloc() - m
-
-    page._r_text_editor = _rows
     page.paint = _draw
-    setattr(page, status_name, _status)
     us = []
     keys = b"score = score + 1  "
 
@@ -860,9 +839,7 @@ def code(loop, info, tag="code_c"):
     gc.enable()
     us.sort()
     info[tag + "_glide_us"] = us[len(us) // 2] if us else None
-    del page._r_text_editor
     del page.paint
-    delattr(page, status_name)
     cl.page = old                       # the console's own page again, for the passes after
     cl._opened = False
     ws.spine.exit()
@@ -1792,27 +1769,21 @@ def _code_tab_bill(info, tag, engine):
     assert info[tag + "_top"] == "menu", info[tag + "_top"]
     assert info[tag + "_engine"] == engine, (tag, info[tag + "_engine"])
     for what in ("typing", "glide"):
-        rows, calls, drew, status, draws = info["%s_%s_acc" % (tag, what)]
-        print("%s %s: rows %d B over %d passes, draws %d B over %d (status %d B), frame %s us"
-              % (engine, what, rows, calls, drew, draws, status, info["%s_%s_us" % (tag, what)]))
-        if calls <= 20 or draws <= 20:
-            bad.append("%s, Code %s: %d text view passes" % (engine, what, calls))
-        if rows:
-            bad.append("%s, Code %s: its text view's passes allocated %d bytes over %d" % (
-                engine, what, rows, calls))
-        if drew - status:
-            bad.append("%s, Code %s: its draws allocated %d bytes over %d, the status line aside"
-                       % (engine, what, drew - status, draws))
+        drew, draws = info["%s_%s_acc" % (tag, what)]
+        print("%s %s: draws %d B over %d, frame %s us, window %d B"
+              % (engine, what, drew, draws, info["%s_%s_us" % (tag, what)], sum(info["%s_%s" % (tag, what)])))
+        if draws <= 20:
+            bad.append("%s, Code %s: %d draws" % (engine, what, draws))
+        if drew:
+            bad.append("%s, Code %s: its draws allocated %d bytes over %d" % (engine, what, drew, draws))
     return bad
 
 
 def test_the_code_tabs_text_view_allocates_nothing_typed_or_gliding_on_the_c_engine(result):
-    """The Code tab draws through `ui.text_view` on every painted frame: its
-    page's text editor allocates nothing, typed into or gliding, and the
-    rest of its page nothing but the status line a moved caret makes again
-    (on the C engine the status line is C's, and what it costs Python is
-    the document's fields pushed again). (A frame of the Editor also pays its
-    bar's strip, which every tab draws.)"""
+    """The Code tab's page draws its text editor on every painted frame:
+    its paint allocates nothing, typed into or gliding (the engine draws
+    the rows and writes the status line's fields from the document). (A
+    frame of the Editor also pays its bar's strip, which every tab draws.)"""
     info, text = result
     bad = _code_tab_bill(info, "code_c", "CEditorPage")
     assert not bad, bad

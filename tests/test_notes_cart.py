@@ -444,8 +444,8 @@ def test_a_tap_in_the_note_places_its_caret(tmp_path):
     moy_carts.save_file("docs", "lines", "one\ntwo\nthree", ws.carts_root)
     ns, drv = _open(ws)
     _act(ws, drv, "open_name", "lines")
-    v = ws.run.player.tree.engine.views["note"]
-    r, lh = v[0], v[3]
+    v = ws.run.player.tree.engine.view("note")
+    r, lh = v[:4], v[6]
     _tap(drv, (r[0], r[1] + 2 * lh, r[2], lh))
     assert ns["ed"].caret()[0] == 2
 

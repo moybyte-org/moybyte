@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "moy_uitree_int.h"
+#include "moy_uitree_doc.h"
 #include "moy_kmem.h"
 
 // -- the engine's memory ---------------------------------------------------------
@@ -419,6 +420,7 @@ void uit_free(uit_t *e)
 {
     if (!e)
         return;
+    uit_run_forget(e);
     uit_pics_free(e);
     intern_drop(e);
     for (int i = 0; i < e->nslots; i++) {
@@ -901,6 +903,65 @@ int uit_set_model(uit_t *e, int slot, int n, const char *cells, size_t len)
     return 0;
 }
 
+// -- a document's state: the document it holds, and the fields its templates read ---------------
+
+// Document state `slot`'s row written from its document where a field moved: each field its model
+// names (the row's key "doc", then DOC_FIELDS), a journal's undo the host's answers as its
+// document keeps them.
+static void doc_fill(uit_t *e, int slot)
+{
+    uit_slot_t *S = &e->slots[slot];
+    const uit_slot_t *M = &e->slots[S->model];
+    uit_doc_t *d = S->doc;
+    char cells[320], v[96];
+    size_t n = 0;
+    for (int f = 0; M->mf && f < M->nf; f++) {
+        const char *name = uit_str(e, M->mf->fname[f]);
+        int k = !strcmp(name, "doc") ? snprintf(v, sizeof v, "1") : uit_doc_field(d, name, v, sizeof v);
+        if (k == -2)
+            k = snprintf(v, sizeof v, "%d", name[4] == 'u' ? d->j_undo || uit_doc_pending(d) : d->j_redo);
+        if (k < 0)
+            k = 0;
+        if (k > (int)sizeof v - 1)
+            k = (int)sizeof v - 1;
+        if (n + (size_t)k + 1 > sizeof cells)
+            k = 0;
+        memcpy(cells + n, v, (size_t)k);
+        cells[n + (size_t)k] = 0;
+        n += (size_t)k + 1;
+    }
+    S->i = (int32_t)d->gen;
+    if (M->nrows == 1 && M->cells_n == n && M->cells && !memcmp(M->cells, cells, n))
+        return;                 // a move no field shows (the view's top, its columns)
+    uit_set_model(e, S->model, 1, cells, n);
+}
+
+void uit_docs_sync(uit_t *e)
+{
+    for (int i = 0; i < e->nslots; i++) {
+        const uit_slot_t *S = &e->slots[i];
+        if (S->type == UIT_ROWOF && S->doc && (uint32_t)S->i != S->doc->gen)
+            doc_fill(e, i);
+    }
+}
+
+int uit_set_doc(uit_t *e, int slot, struct uit_doc *d)
+{
+    if (slot < 0 || slot >= e->nslots || e->slots[slot].type != UIT_ROWOF || e->slots[slot].model < 0)
+        return UIT_E_ARG;
+    uit_slot_t *S = &e->slots[slot];
+    if (S->doc == d)
+        return 0;
+    S->doc = d;
+    if (!d)
+        return 0;
+    d->vtop = -1;               // its view lands on its own top line
+    if (S->sn != 1 || S->s[0] != '1')
+        uit_set_text(e, slot, "1", 1);
+    doc_fill(e, slot);
+    return 0;
+}
+
 int32_t uit_get_int(const uit_t *e, int slot)
 {
     if (slot < 0 || slot >= e->nslots)
@@ -1067,6 +1128,16 @@ int uit_node(uit_t *e, int kind, const char *key, int parent)
                                   uit_type_name(e->slots[s].type));
         N.slot = (int16_t)s;
     }
+    if (kind == UIT_TEXT_EDITOR) {
+        // keyed by the document's state, whose row_of over its "#doc" model it shows
+        int s = uit_slot_find(e, key, strlen(key));
+        if (s < 0)
+            return uit_check_fail(e, "S01", UIT_MSG("ui.text_editor(%s): no state of that name", "%s"), key);
+        if (!uit_doc_slot(e, s))
+            return uit_check_fail(e, "T03", UIT_MSG("ui.text_editor(%s) shows a %s, not a document (ui.doc)", "%s %s"),
+                                  key, uit_type_name(e->slots[s].type));
+        N.slot = (int16_t)s;
+    }
     int me = e->nnodes++;
     e->nodes[me] = N;
     if (parent >= 0) {
@@ -1143,6 +1214,7 @@ int uit_cond_of(uit_t *e, int node, const char *name)
 {
     if (node < 0 || node >= e->nnodes)
         return UIT_E_ARG;
+    uit_docs_sync(e);
     for (int p = e->nodes[node].props; p != (int)UIT_NONE; p = e->props[p].next) {
         const uit_prop_t *P = &e->props[p];
         if (P->kind == PK_COND && !strcmp(uit_str(e, P->name), name))
@@ -1772,6 +1844,12 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
             return uit_check_fail(e, "T03", UIT_MSG("ui.text_editor marks=%s: its rows need line (an int), kind "
                                                     "(an enum) and words (a text)", "marks=%s"), src);
         return add_prop(e, node, name, src, repr, PK_LIT, s);
+    }
+    if (kind == UIT_TEXT_EDITOR && !strcmp(name, "look")) {
+        // "ring": a ring in the theme's border round its rows where the page's ground is the
+        // surface they lie on (TE_RING)
+        N->lit = (uint8_t)((N->lit & ~TE_RING) | (!strcmp(src, "ring") ? TE_RING : 0));
+        return add_prop(e, node, name, src, repr, PK_LIT, (N->lit & TE_RING) != 0);
     }
     if (kind == UIT_TEXT_EDITOR && (!strcmp(name, "find_on") || !strcmp(name, "gutter"))) {
         int c = uit_cond_compile(e, src, model);
@@ -2404,6 +2482,9 @@ void uit_pics_moved(uit_t *e)
 void uit_open(uit_t *e)
 {
     e->still_ok = 0;
+    for (int i = 0; i < e->nslots; i++)     // a visit's views land on their documents' top lines
+        if (e->slots[i].type == UIT_ROWOF && e->slots[i].doc)
+            e->slots[i].doc->vtop = -1;
     e->nids = e->nprev = 0;
     e->has_focused = 0;
     e->passing = 0;

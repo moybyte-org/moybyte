@@ -21,7 +21,7 @@ typedef struct {
 #define FLD(T, m) {(uint16_t)offsetof(T, m), (uint8_t)sizeof(((T *)0)->m)}
 #define NFLD(t) ((int)(sizeof(t) / sizeof((t)[0])))
 
-// A slot's declaration. The rest of a slot (ver, i, f, s, sn, scap, nrows,
+// A slot's declaration. The rest of a slot (ver, i, f, doc, s, sn, scap, nrows,
 // cells, at, cells_n, sync, sync_set, in_gen, absent, opt) is the visit's or build_end's,
 // opt the lowering's checks' alone (a compiled page was checked as it lowered);
 // mf is its own record (`f_fields`), after a byte saying whether it is there.

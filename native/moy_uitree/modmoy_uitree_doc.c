@@ -111,12 +111,14 @@ static mp_obj_t op_tuple(const uit_doc_op_t *op)
     return mp_obj_new_tuple(4, t);
 }
 
-// What the runs owe the host's journal, handed on: each closed run's op, and the edit.
+// What the runs owe the host's journal, handed on: each closed run's op, and the edit; the
+// journal's undo and redo then as it answers them, which the engine's row of the document shows.
 static void drain(doc_obj_t *o)
 {
     uit_doc_op_t op;
-    int ev;
+    int ev, told = 0;
     while ((ev = uit_doc_take(o->d, &op)) != 0) {
+        told |= o->journal != mp_const_none;
         if (o->journal == mp_const_none) {
             if (ev == UIT_DOC_EV_OP)
                 uit_doc_op_free(&op);
@@ -133,6 +135,9 @@ static void drain(doc_obj_t *o)
             call0(o->journal, MP_QSTR_edited);
         }
     }
+    if (told)
+        uit_doc_journal(o->d, mp_obj_is_true(call0(o->journal, MP_QSTR_can_undo)),
+                        mp_obj_is_true(call0(o->journal, MP_QSTR_can_redo)));
 }
 
 // -- making -----------------------------------------------------------------------------------
@@ -574,14 +579,7 @@ static mp_obj_t doc_can(doc_obj_t *o, qstr q, int own)
 
 static mp_obj_t doc_place_at(size_t n_args, const mp_obj_t *a)
 {
-    uit_doc_t *d = D(a[0]);
-    if (!(n_args > 3 && mp_obj_is_true(a[3])))
-        d->sel_r = -1;
-    d->row = mp_obj_get_int(a[1]) - 1;
-    d->row = d->row < 0 ? 0 : d->row > d->nl - 1 ? d->nl - 1 : d->row;
-    int32_t c = mp_obj_get_int(a[2]) - 1, n = uit_doc_line_chars(d, d->row);
-    d->col = c < 0 ? 0 : c > n ? n : c;
-    uit_doc_reveal(d);
+    uit_doc_place_at(D(a[0]), mp_obj_get_int(a[1]), mp_obj_get_int(a[2]), n_args > 3 && mp_obj_is_true(a[3]));
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(doc_place_at_obj, 3, 4, doc_place_at);
@@ -603,10 +601,8 @@ static MP_DEFINE_CONST_FUN_OBJ_3(doc_take_word_obj, doc_take_word);
 static mp_obj_t doc_select(size_t n_args, const mp_obj_t *a)
 {
     (void)n_args;
-    uit_doc_t *d = D(a[0]);
-    uit_doc_goto(d, mp_obj_get_int(a[3]) - 1, mp_obj_get_int(a[4]) - 1);
-    d->sel_r = mp_obj_get_int(a[1]) - 1, d->sel_c = mp_obj_get_int(a[2]) - 1;
-    d->gen++;
+    uit_doc_select_span(D(a[0]), mp_obj_get_int(a[1]), mp_obj_get_int(a[2]), mp_obj_get_int(a[3]),
+                        mp_obj_get_int(a[4]));
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(doc_select_obj, 5, 5, doc_select);
@@ -617,16 +613,10 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(doc_select_obj, 5, 5, doc_select);
 static mp_obj_t doc_seek(size_t n_args, const mp_obj_t *a)
 {
     doc_obj_t *o = MP_OBJ_TO_PTR(a[0]);
-    uit_doc_t *d = D(a[0]);
-    if (n_args > 4 && a[4] != mp_const_none)
-        d->find_ci = !mp_obj_is_true(a[4]);
-    if (o->journal == mp_const_none)
-        ok(uit_doc_close(d));
     size_t n;
     const char *q = mp_obj_str_get_data(a[1], &n);
-    ok(uit_doc_set_find(d, q, n));
-    int r = uit_doc_find(d, q, n, n_args > 2 ? mp_obj_is_true(a[2]) : 1, d->find_ci, n_args > 3 && mp_obj_is_true(a[3]));
-    d->gen++;
+    int cs = n_args > 4 && a[4] != mp_const_none ? mp_obj_is_true(a[4]) : -1;
+    int r = ok(uit_doc_seek(D(a[0]), q, n, n_args > 2 ? mp_obj_is_true(a[2]) : 1, n_args > 3 && mp_obj_is_true(a[3]), cs));
     drain(o);
     return mp_obj_new_bool(r);
 }
@@ -670,12 +660,8 @@ static MP_DEFINE_CONST_FUN_OBJ_2(doc_field_obj, doc_field);
 // A write as the trace shows it: the caret, the selection, the lines.
 static mp_obj_t doc_summary(mp_obj_t self)
 {
-    uit_doc_t *d = D(self);
     char buf[64];
-    int n = uit_doc_has_sel(d)
-                ? snprintf(buf, sizeof buf, "L%ld:%ld sel%ld %ldl", (long)d->row + 1, (long)d->col + 1,
-                           (long)uit_doc_sel_chars(d), (long)d->nl)
-                : snprintf(buf, sizeof buf, "L%ld:%ld %ldl", (long)d->row + 1, (long)d->col + 1, (long)d->nl);
+    int n = uit_doc_summary(D(self), buf, sizeof buf);
     return str_of(buf, (size_t)n);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(doc_summary_obj, doc_summary);

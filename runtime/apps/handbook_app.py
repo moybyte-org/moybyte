@@ -5,7 +5,6 @@
 #   draw_pic            a step's picture: its code run on the stage, scaled into the canvas
 #   book_page           the root page: the rail beside the page, or the rail
 #   step_page           a page alone, pushed over the rail where one view shows
-#   BookEngine          the Editor's kinds, the snippet's keys the page's
 #   HandbookAppLayer    the app's Layer, and the deep links the Editor opens it with
 #   HandbookAppLayer.handle_pointer  a mouse selects in the code; .context takes a word, offers Copy
 """The Handbook (#27, #87; docs/history/handbook_concepts_2026-12/, concept 01 "Companion
@@ -38,7 +37,6 @@ back to the Editor."""
 
 import uitree as ui
 import uitree_app
-import uitree_c
 import uitree_editor
 import layout_base as _lb
 import ui_draw as _ud
@@ -370,7 +368,7 @@ def _step_body(pad=0):
             ui.label("{step_h}", face="title")
             ui.button("copy_code", label="{copied?Copied:Copy}", icon="{copied?check:copy}", shown="has_code")
         with ui.split("row", sizes="{code_row}", gap=_GAP, pad=0, shown="has_code"):
-            ui.text_editor("code")
+            ui.text_editor("code", look="ring")
             ui.canvas("pic", draw_pic, reads=["pic_gen", "pid", "step_i"], mark=False, shown="has_pic && !stack")
         ui.canvas("pic_under", draw_pic, reads=["pic_gen", "pid", "step_i"], mark=False, shown="has_pic && stack")
         ui.text_view("words", face="ui", wrap="word")
@@ -408,33 +406,7 @@ def step_page():
         _code_menu()
 
 
-class BookEngine(uitree_c.CEditorEngine):
-    """The book's engine: the Editor's kinds, for its snippet's text editor,
-    whose document is read only: the keys are the page's (the rail, the
-    stepper, the Copy), never the snippet's."""
-
-    def editor_keys(self):
-        return None
-
-    def _r_text_editor(self, n, row, rect):
-        """The snippet's view on the theme's surface, as the Code pane's text
-        is. Where the page's ground is that surface too (a window's body, a
-        theme whose panel is its surface: Contrast), a ring in the theme's
-        border sets the code off, as the Code pane's edge does, and the view
-        stands inside it."""
-        th = self.th
-        if _ud.UI_TARGET[3] & _ud._WINDOW or th["panel"] == th["surface"]:
-            x, y, w, h = rect
-            f, c, cv = self.fs, th["border"], self.cv
-            cv.rect(x, y, w, f, c)
-            cv.rect(x, y + h - f, w, f, c)
-            cv.rect(x, y + f, f, h - 2 * f, c)
-            cv.rect(x + w - f, y + f, f, h - 2 * f, c)
-            rect = (x + f, y + f, w - 2 * f, h - 2 * f)
-        uitree_c.CEditorEngine._r_text_editor(self, n, row, rect)
-
-
-class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, engine=BookEngine)):
+class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, engine=uitree_editor.Engine)):
     """The Handbook's Layer: the page's engine, and the two deep links the
     Editor opens it with."""
 
@@ -497,7 +469,7 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
     def _cell(self, px, py):
         """The code's (line, column) under (px, py), or None off its rows."""
         e = self.engine
-        if "code" not in e.views or not e.te_drawn("code"):
+        if not e.te_drawn("code"):
             return None
         got = _ud.text_at(e._ui, "code", px, py)
         if got is None or got[0] >= len(e.s._v["code"].lines):

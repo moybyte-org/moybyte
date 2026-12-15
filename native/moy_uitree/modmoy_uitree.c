@@ -32,6 +32,7 @@ typedef struct {
     // a frame of pictures allocates nothing
     mp_obj_t pic_r;
     mp_obj_t pic_s[PIC_NAMES];
+    mp_obj_t docs;              // the documents the states hold (set_doc): slot -> Doc, kept alive
 } eng_obj_t;
 
 static uit_t *eng(mp_obj_t self)
@@ -72,7 +73,7 @@ static mp_obj_t eng_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_
     (void)args;
     eng_obj_t *o = mp_obj_malloc_with_finaliser(eng_obj_t, type);
     o->e = uit_new();
-    o->draw = o->pic = o->raised = o->pic_r = o->src = o->src_got = MP_OBJ_NULL;
+    o->draw = o->pic = o->raised = o->pic_r = o->src = o->src_got = o->docs = MP_OBJ_NULL;
     for (int i = 0; i < PIC_NAMES; i++)
         o->pic_s[i] = MP_OBJ_NULL;
     if (o->e == NULL)
@@ -85,7 +86,7 @@ static mp_obj_t eng_del(mp_obj_t self)
     eng_obj_t *o = MP_OBJ_TO_PTR(self);
     uit_free(o->e);
     o->e = NULL;
-    o->draw = o->pic = o->raised = o->pic_r = o->src = o->src_got = MP_OBJ_NULL;
+    o->draw = o->pic = o->raised = o->pic_r = o->src = o->src_got = o->docs = MP_OBJ_NULL;
     for (int i = 0; i < PIC_NAMES; i++)
         o->pic_s[i] = MP_OBJ_NULL;
     return mp_const_none;
@@ -451,6 +452,65 @@ static mp_obj_t eng_anchor(size_t n, const mp_obj_t *a)
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_anchor_obj, 6, 6, eng_anchor);
+
+// set_doc(slot, doc): document state `slot` holds `doc` (a moy_uitree.Doc), None none
+struct uit_doc *moy_uitree_doc_of(mp_obj_t v);
+static mp_obj_t eng_set_doc(mp_obj_t self, mp_obj_t slot, mp_obj_t doc)
+{
+    eng_obj_t *o = MP_OBJ_TO_PTR(self);
+    struct uit_doc *d = doc == mp_const_none ? NULL : moy_uitree_doc_of(doc);
+    if (doc != mp_const_none && d == NULL)
+        mp_raise_TypeError(MP_ERROR_TEXT("moy_uitree: set_doc takes a Doc"));
+    int r = uit_set_doc(eng(self), mp_obj_get_int(slot), d);
+    if (r == 0) {
+        if (o->docs == MP_OBJ_NULL)
+            o->docs = mp_obj_new_dict(1);
+        if (doc == mp_const_none)
+            mp_obj_dict_delete(o->docs, slot);
+        else
+            mp_obj_dict_store(o->docs, slot, doc);
+    }
+    return MP_OBJ_NEW_SMALL_INT(r);
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(eng_set_doc_obj, eng_set_doc);
+
+// doc_keys(typed, mods, arrows, ev, flags) -> uit_doc_keys' answer
+static mp_obj_t eng_doc_keys(size_t n, const mp_obj_t *a)
+{
+    (void)n;
+    return MP_OBJ_NEW_SMALL_INT(uit_doc_keys(eng(a[0]), mp_obj_get_int(a[1]), mp_obj_get_int(a[2]),
+                                             mp_obj_get_int(a[3]), mp_obj_get_int(a[4]), mp_obj_get_int(a[5])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_doc_keys_obj, 6, 6, eng_doc_keys);
+
+// te_keys(flags) -> the key of the text editor the keys reach, None none
+static mp_obj_t eng_te_keys(mp_obj_t self, mp_obj_t flags)
+{
+    char buf[96];
+    if (uit_te_keys(eng(self), mp_obj_get_int(flags), buf, sizeof buf) < 0)
+        return mp_const_none;
+    size_t n = strlen(buf);
+    qstr q = qstr_find_strn(buf, n);      // a key the app's code spells: its qstr, nothing made
+    return q != MP_QSTRnull ? MP_OBJ_NEW_QSTR(q) : mp_obj_new_str(buf, n);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(eng_te_keys_obj, eng_te_keys);
+
+// te_view(key, out) -> whether text editor `key` drew: its UIT_TE_* words into array('i') out
+static mp_obj_t eng_te_view(mp_obj_t self, mp_obj_t key, mp_obj_t out)
+{
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(out, &b, MP_BUFFER_WRITE);
+    if (b.len < UIT_TE_N * sizeof(int32_t))
+        mp_raise_ValueError(MP_ERROR_TEXT("moy_uitree: te_view's words"));
+    return mp_obj_new_bool(uit_te_view(eng(self), CSTR(key), (int32_t *)b.buf));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(eng_te_view_obj, eng_te_view);
+
+static mp_obj_t eng_te_drawn(mp_obj_t self, mp_obj_t key)
+{
+    return mp_obj_new_bool(uit_te_drawn(eng(self), CSTR(key)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(eng_te_drawn_obj, eng_te_drawn);
 
 static mp_obj_t eng_take_focused(mp_obj_t self)
 {
@@ -1408,6 +1468,11 @@ static const mp_rom_map_elem_t eng_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_live), MP_ROM_PTR(&eng_live_obj) },
     { MP_ROM_QSTR(MP_QSTR_cond_of), MP_ROM_PTR(&eng_cond_of_obj) },
     { MP_ROM_QSTR(MP_QSTR_anchor), MP_ROM_PTR(&eng_anchor_obj) },
+    { MP_ROM_QSTR(MP_QSTR_set_doc), MP_ROM_PTR(&eng_set_doc_obj) },
+    { MP_ROM_QSTR(MP_QSTR_doc_keys), MP_ROM_PTR(&eng_doc_keys_obj) },
+    { MP_ROM_QSTR(MP_QSTR_te_keys), MP_ROM_PTR(&eng_te_keys_obj) },
+    { MP_ROM_QSTR(MP_QSTR_te_view), MP_ROM_PTR(&eng_te_view_obj) },
+    { MP_ROM_QSTR(MP_QSTR_te_drawn), MP_ROM_PTR(&eng_te_drawn_obj) },
     { MP_ROM_QSTR(MP_QSTR_take_focused), MP_ROM_PTR(&eng_take_focused_obj) },
     { MP_ROM_QSTR(MP_QSTR_back_closer), MP_ROM_PTR(&eng_back_closer_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_absent), MP_ROM_PTR(&eng_set_absent_obj) },

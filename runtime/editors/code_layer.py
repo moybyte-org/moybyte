@@ -36,6 +36,7 @@ from editors_code import CodeEditor
 from array import array as _array
 
 import ui_draw as _ui_draw
+from uitree_c import VIEW_X, VIEW_Y, VIEW_W, VIEW_H, VIEW_TOP, VIEW_CELL, VIEW_LH, VIEW_X0, VIEW_LEFT
 from layers import Layer
 import layout_base as _lb
 from widgets import rect_in as _in   # one hit-test
@@ -388,8 +389,10 @@ class CodeLayer(Layer):
     def view(self):
         """The code's rows as the page drew them last: (their rect, the first
         line shown, the cell's width, the line pitch, the text's x)."""
-        v = self.page.views.get("code")
-        return tuple(v[:5]) if v is not None else None
+        v = self.page.view("code")
+        if v is None:
+            return None
+        return (v[VIEW_X], v[VIEW_Y], v[VIEW_W], v[VIEW_H]), v[VIEW_TOP], v[VIEW_CELL], v[VIEW_LH], v[VIEW_X0]
 
     def overlay_step(self, d):
         """Up or down (the arrows, the T-Deck's trackball) in an open
@@ -558,13 +561,13 @@ class CodeLayer(Layer):
         if ws.code_layout.symbols != self.wants_symbols():
             ws.relayout_code()           # the last input moved between touch and keys
         ed = ws.editor
-        v = self.page.views.get("code")
+        v = self.page.view("code")
         if self._mouse.armed and ed is not None and v is not None:
-            self._mouse.autoscroll(ed, self._px, self._py, dt, v[3])
+            self._mouse.autoscroll(ed, self._px, self._py, dt, v[VIEW_LH])
         self._sync_page()
         host = self._host
         if ed is not None and v is not None:
-            if ed.top != v[1]:
+            if ed.top != v[VIEW_TOP]:
                 # the editor moved its top (a key, a typed line, Go to): the
                 # view lands there as this frame's shift
                 _ui_draw.text_aim(host, "code", ed.top, len(ed.lines))
@@ -587,8 +590,9 @@ class CodeLayer(Layer):
         finally:
             self._damage.painting = False
         host.end()
+        v = self.page.view("code")
         if v is not None:
-            self._left = v[6]            # the columns the view drew (the wheel pans them there)
+            self._left = v[VIEW_LEFT]    # the columns the view drew (the wheel pans them there)
         b = self._pop
         if host.popped(b) and b[2] > 0 and b[3] > 0:
             pad = _POP_PAD * max(1, getattr(cv, "font_scale", 1))
@@ -687,10 +691,9 @@ class CodeLayer(Layer):
             return
         if getattr(i, "mods", 0) & _SHIFT:
             wx, wy = wx + wy, 0
-        v = self.page.views.get("code")
+        v = self.page.view("code")
         if v is not None:
-            r = v[0]
-            self._host.point(r[0] + r[2] // 2, r[1] + r[3] // 2, False)
+            self._host.point(v[VIEW_X] + v[VIEW_W] // 2, v[VIEW_Y] + v[VIEW_H] // 2, False)
             self._host.wheel(wx, wy)
         self.ws.mark_dirty()
 
@@ -702,8 +705,8 @@ class CodeLayer(Layer):
         return self._mouse.armed
 
     def _code_rect(self):
-        v = self.page.views.get("code")
-        return v[0] if v is not None else (0, 0, 0, 0)
+        v = self.page.view("code")
+        return (v[VIEW_X], v[VIEW_Y], v[VIEW_W], v[VIEW_H]) if v is not None else (0, 0, 0, 0)
 
     def _cell(self, px, py, ed):
         """The document cell (row, col) under (px, py): the text view's,
@@ -711,9 +714,9 @@ class CodeLayer(Layer):
         got = _ui_draw.text_at(self._host, "code", px, py)
         if got is not None:
             return got
-        rect, _top, cell, lh, x0 = self.page.views["code"][:5]
-        col = (px - x0) // max(1, cell)
-        return ed.top + (py - rect[1]) // max(1, lh), ed.left + max(0, col)
+        v = self.page.view("code")
+        col = (px - v[VIEW_X0]) // max(1, v[VIEW_CELL])
+        return ed.top + (py - v[VIEW_Y]) // max(1, v[VIEW_LH]), ed.left + max(0, col)
 
     def _place(self, px, py, ed, select=False):
         """The caret to the cell under (px, py) (`CodeEditor.place`)."""

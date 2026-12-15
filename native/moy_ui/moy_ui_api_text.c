@@ -365,6 +365,22 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     return 0;
 }
 
+uint32_t moy_ui_api_text_face(const moy_ui_sink_t *s, uint32_t font, int fs, int32_t out[3]) {
+    moy_font_info_t fi;
+    // the caller's font where it names a loaded one, outside a cart's code
+    if (font == 0 || s->cart || !moy_font_info(font, &fi)) {
+        font = moy_ui_font(s->cart, MOY_UI_FONT_MONO, &fi);
+    }
+    out[0] = (fi.w > 0 ? fi.w : 8) * fs;
+    if (font != 0 && fi.first == 0) {
+        out[1] = out[2] = fi.h * fs;
+    } else {
+        out[1] = 8 * fs;
+        out[2] = ((fi.line > 0 ? fi.line : 8) + 2) * fs;
+    }
+    return font;
+}
+
 int32_t moy_ui_api_text_view(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id,
                              const moy_ui_lines_t *L, const int32_t *opt,
                              const moy_ui_span_t *marks, const moy_ui_over_t *o,
@@ -384,20 +400,9 @@ int32_t moy_ui_api_text_view(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_spa
         return text_prose(c, s, id, L, opt, o, out);
     }
     int fs = c->fs;
-    moy_font_info_t fi;
-    // the caller's font where it names a loaded one, outside a cart's code
-    uint32_t font = (uint32_t)opt[MOY_UI_TXO_FONT];
-    if (font == 0 || s->cart || !moy_font_info(font, &fi)) {
-        font = moy_ui_font(s->cart, MOY_UI_FONT_MONO, &fi);
-    }
-    int cell = (fi.w > 0 ? fi.w : 8) * fs, th, lh;
-    if (font != 0 && fi.first == 0) {
-        th = fi.h * fs;
-        lh = th;
-    } else {
-        th = 8 * fs;
-        lh = ((fi.line > 0 ? fi.line : 8) + 2) * fs;
-    }
+    int32_t m[3];
+    uint32_t font = moy_ui_api_text_face(s, (uint32_t)opt[MOY_UI_TXO_FONT], fs, m);
+    int cell = m[0], th = m[1], lh = m[2];
     int used, placed;
     moy_ui_box_t b = view_box(c, opt, lh, &used, &placed);
     if (mua_armed(c) && c->sh.in_id == mua_hash(id.p, id.n, TEXT_SALT) && c->fl.stage != 1) {
