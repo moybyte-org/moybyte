@@ -150,7 +150,7 @@ enum { TS_FLAT = 1, TS_BADGE = 2, TS_SECRET = 4 };
 // A label's text options (`nbtn`): wrap= in bits 0-1 (LT_WORD, LT_CHAR), its face's
 // role + 1 in bits 2-4, the toolkit's `centre` for align= in bits 5-7, lines= given.
 // A split's pad= and gap= (`btn`, `nbtn`): an index of GAP_NAMES; its align= (`lit`) of ALIGNS.
-// A text view's options (`lit`); its syntax's index in `btn` (ui.py's _SYNTAXES).
+// A text view's options (`lit`); its syntax's index in `btn` (uitree_editor.py's _SYNTAXES).
 enum { TV_FOLLOW = 1, TV_WRAP = 2, TV_PROSE = 4, TV_WELL = 8, TV_GUTTER = 16 };
 // a scroll node's lit: follow=
 enum { SC_FOLLOW = 1 };

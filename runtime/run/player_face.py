@@ -224,9 +224,9 @@ class AppFace:
         return ui[0] if ui is not None else None
 
     def begin(self, ws, render=True):
-        """Begin a Python app's frame of `ui` verbs (runtime/toolkit/ui.py) over the
-        input its btn() and touch() read, in the run snapshot's shape, before
-        its update, so `ui.keys_taken()` answers there.
+        """Begin a Python app's frame (its UI tree, docs/app_api_v1.md §3) over
+        the input its btn() and touch() read, in the run snapshot's shape,
+        before its update, so its context's `api_keys_taken` answers there.
 
         The frame begins through the run's app host (`AppHost.run`), the
         path every shell app's frames take: where the run has an editor

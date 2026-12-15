@@ -12,20 +12,18 @@
 #   -- button kinds                   use_buttons, button_unreadable, begin_frame, primary_warnings
 #   -- list rows and grid cells       row, cell
 #   -- the classic game-canvas button family  game_btn, mini_btn, toolbar
-#   ui_frame                          a host begins an app's frame of runtime/toolkit/ui.py's verbs
+#   ui_frame                          a host begins a frame of drawing into an app's context
 #   text_words                        a text view's syntax words (C); text_tones, its code tones
 #   -- the halves re-exported         ui_scroll's ScrollRegion, ui_host's AppHost and Hold, ui_cover's covers, ui_font's print font
-"""The toolkit's engine layer: the rect-taking widgets under the public UI API.
+"""The toolkit's engine layer: the rect-taking widgets the shell draws with.
 
-`runtime/toolkit/ui.py` is the public UI API (docs/history/ui_api_2026-10.md), the verbs every
-app and cart draws with; this module is what lies under them and what the
-chrome keeps (§7 there): the rect-taking widgets -- buttons, rows, cells, tab
-rows, status rows, panels -- the marks (`focus`, `current`), the theme's shape, depth and
-fonts, and `ui_frame`, which a host calls to begin an app's frame of verbs.
-The one scroll model is `ui_scroll`'s, an app's host side `ui_host`'s and a
-coverless cart's cover `ui_cover`'s; this module re-exports their names.
-The shell's apps not yet moved onto the verbs draw here too, and
-tests/test_ui_public.py pins which. The rect algebra is `runtime/toolkit/ui.py`'s.
+An app draws with the UI tree (native/moy_uitree, docs/app_api_v1.md §3); this
+module is what the shell's surfaces and the chrome draw with: the rect-taking
+widgets -- buttons, rows, cells, tab rows, status rows, panels -- the marks
+(`focus`, `current`), the theme's shape, depth and fonts, and `ui_frame`, which
+a host calls to begin a frame of drawing into an app's context. The one scroll
+model is `ui_scroll`'s, an app's host side `ui_host`'s and a coverless cart's
+cover `ui_cover`'s; this module re-exports their names.
 Design rules (deliberate, argued in the redesign thread):
 
   * IMMEDIATE MODE, and the bodies are C: each widget is one call into
@@ -34,8 +32,7 @@ Design rules (deliberate, argued in the redesign thread):
     renders identically on the host, every board and the browser. No retained tree, no per-frame
     allocation beyond small tuples. tests/ui_twin.py keeps the Python bodies
     as the oracle.
-  * Widgets take RECTS; the per-surface Layout classes keep owning reflow,
-    with `runtime/toolkit/ui.py`'s rect algebra.
+  * Widgets take RECTS; the per-surface Layout classes own reflow.
   * Colors come from the semantic theme tokens (chrome.theme_colors -- surface/ink/
     focus/value/danger/...), so restyling an app means routing it
     through this module, not hunting literals. A button names its KIND
@@ -1728,13 +1725,13 @@ def mark_reach(item="cell"):
     return _C.mark_reach(_MARK_KIND[item])
 
 
-# -- the public UI API's host side (docs/history/ui_api_2026-10.md) ----------------------
+# -- an app's frame, its host side -------------------------------------------------
 #
-# runtime/toolkit/ui.py's verbs draw into UI_TARGET: the running app's context (its
-# focus, the stops its last frame drew, each id's kept state: bytes it keeps
-# between frames), the canvas and the look. A host begins each frame of an
-# app's verbs with ui_frame, before the app's update, so `ui.keys_taken()`
-# answers there.
+# What draws into an app's context draws into UI_TARGET: the running app's
+# context (its focus, the stops its last frame drew, each id's kept state:
+# bytes it keeps between frames), the canvas and the look. A host begins each
+# frame with ui_frame, before the app's update, so what the context answers
+# about the keys (`api_keys_taken`) is this frame's there.
 
 UI_TARGET = [None, None, 0, 0]  # the frame's context, canvas, look and desk flags
 _DESK = 1                               # moy_ui.h's MOY_UI_DESK

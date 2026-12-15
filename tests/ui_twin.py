@@ -1,10 +1,10 @@
 """The oracle for native/moy_ui (docs/history/kernel_toolkit_2026-10.md §7): the
-toolkit's Python bodies as they were before the crossing -- runtime/toolkit/ui.py's
-style resolution, widgets, ScrollRegion and DragTap -- kept here as
-tests/spine_twin.py keeps the spine's. The fuzz in
-tests/test_ui_twin.py draws every case through this and through the shipped
-toolkit and compares them pixel by pixel; tests/test_ui_style_data.py holds
-native/moy_ui/style.json to these tables.
+toolkit's Python bodies as they were before the crossing -- the style
+resolution, widgets, ScrollRegion and DragTap -- kept here as
+tests/spine_twin.py keeps the spine's. tests/test_ui_style_data.py holds
+native/moy_ui/style.json to these tables, and the tests that need the
+toolkit's arithmetic as an oracle (the text path's, the glyphs', the scroll
+physics') read it here.
 
 Generated from the two modules with their docstrings dropped; it is frozen
 here, and edited only where the shipped toolkit's contract deliberately

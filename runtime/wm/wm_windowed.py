@@ -1403,8 +1403,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self.ws.mark_dirty()
 
     def _min_size(self, win, max_w, max_h):
-        """The smallest outer size `win` takes. Min-size convention (ui.py +
-        the app API): a registered app declares its resize minimum
+        """The smallest outer size `win` takes. Min-size convention (the app
+        API): a registered app declares its resize minimum
         (fs-scaled) at register_app time -- the minimums live with the app,
         not in a WM if-ladder. The cap at (max_w, max_h) keeps the same apps
         usable on a 320x240 windowed host."""

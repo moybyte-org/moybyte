@@ -1,4 +1,4 @@
-// The module `moy_ui` (moy_ui.h): what runtime/toolkit/ui.py's face calls. Names in,
+// The module `moy_ui` (moy_ui.h): what runtime/toolkit/ui_draw.py calls. Names in,
 // ids out once; after that the face passes ints, and caches what it gets
 // back, so a widget draw reaches here only on a cache miss.
 
@@ -2335,7 +2335,7 @@ static mp_obj_t ui_dragtap(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_dragtap_obj, 13, 13, ui_dragtap);
 
-// -- the public UI API (moy_ui_api.h; runtime/toolkit/ui.py is its Python face) ---------------
+// -- the UI API (moy_ui_api.h; runtime/toolkit/ui_draw.py and the UI tree's Python call it) ---
 //
 // Each verb takes the app's context (a bytearray of api_size() bytes), the
 // canvas and look it draws in, its arguments, and `o`: the override block
@@ -2414,8 +2414,8 @@ static void over_vals(mp_map_t *m, mp_obj_t *v) {
     }
 }
 
-// The override table (§3) straight from the app's dict, as runtime/toolkit/ui.py's
-// block reads: no block is built, so a verb given a table allocates nothing.
+// The override table (§3) straight from the caller's dict, as the override
+// block (moy_ui_api.h) reads: no block is built, so a verb given a table allocates nothing.
 #define OPTS_BUF 512
 #define JOINED_BUF (2 * OPTS_BUF)
 static void opts_cap(mp_obj_t o, uint8_t *buf, size_t cap, mp_buffer_info_t *out);
@@ -2502,9 +2502,9 @@ static const moy_ui_over_t *over_of(mp_obj_t o, moy_ui_over_t *out) {
 // A verb's options as the engine reads them, NUL-separated: bytes as they
 // are, or a list or tuple of the items, each as str() makes it (a small int
 // written here), joined into `buf` (`cap` bytes, the caller's) or, where
-// they run longer, into the heap. runtime/toolkit/ui.py's `_opts` hands a
-// sequence straight over where the module takes one (`opts_seq`), so a verb
-// given its options, texts or small ints, builds nothing.
+// they run longer, into the heap. A caller hands a sequence straight over
+// where the module takes one (`opts_seq`), so a verb given its options, texts
+// or small ints, builds nothing.
 static size_t int_text(mp_int_t v, uint8_t *out) {
     uint8_t tmp[24];
     size_t n = 0, k = 0;
@@ -2613,8 +2613,7 @@ static int word_of(mp_obj_t v, const char *const *w, int n) {
     return -1;
 }
 
-// A label's text options from its override dict, read as runtime/toolkit/ui.py's
-// `label` reads them where the module takes no dict: any of `wrap` (with
+// A label's text options from its override dict: any of `wrap` (with
 // `lines`), `align`, `inset`, `tone` and `face` present sets the next label's
 // text.
 static void label_text(moy_ui_ctx_t *c, mp_obj_t o) {

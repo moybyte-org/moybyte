@@ -8,8 +8,8 @@ native/moy_ui's moy_ui_scroll_t), the press/drag/release gesture over it
 (`DragTap`) and the painted-frame ring a scroll shifts out of (`PaintRing`,
 docs/history/scroll_and_text_2026-10.md §3.1).
 
-ui_draw re-exports every name here, so `ui_draw.ScrollRegion` and
-`ui.py`'s use of it name these. The scrollbar draws in the look ui_draw
+ui_draw re-exports every name here, so `ui_draw.ScrollRegion` names
+these. The scrollbar draws in the look ui_draw
 binds (`_look`), imported at the foot of this file: ui_draw imports this
 module at its own foot, so either may load first.
 

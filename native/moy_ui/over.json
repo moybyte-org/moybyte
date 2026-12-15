@@ -1,10 +1,9 @@
 {
   "about": [
     "The override table's keys (docs/history/ui_api_2026-10.md section 3), in their order in the",
-    "block a wasm app hands over (native/moy_ui/moy_ui_api.h). tools/gen_os_table.py writes from it",
-    "moy_ui_over_keys.h (the keys, the flags words' bits, the table every tier's reader walks),",
-    "modmoy_ui_over.h (the board module's dict keys), runtime/toolkit/ui.py's _OVER_KEYS (the",
-    "host's block) and the doc's table.",
+    "override block (native/moy_ui/moy_ui_api.h). tools/gen_os_table.py writes from it",
+    "moy_ui_over_keys.h (the keys, the flags words' bits, the table every tier's reader walks)",
+    "and modmoy_ui_over.h (the board module's dict keys).",
     "kind: colour (a role's name or 0xRRGGBB), tri (true, false or absent), flag (true sets it),",
     "wash (true, false, \"view\"), axis (\"x\"), int, index (Lua from 1), pair, quad, text, texts",
     "(a list, NUL-joined). where: head (the nine words; id its text's length), hint (the word",
