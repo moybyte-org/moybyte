@@ -3,6 +3,7 @@ band and the comparison a pass prints (tools/perf_pass.py)."""
 
 import json
 import os
+import re
 import sys
 
 import pytest
@@ -917,6 +918,21 @@ def test_the_owners_line_is_the_lua_heap_and_the_registry():
     assert got["lua heap psram"]["value"] is None
     assert got["psram buffers"]["value"] == 10.0
     assert got["lua heap services"]["value"] == 4.0
+    assert all(got["psram " + k]["value"] is None for k in pp.PSRAM_KINDS)
+    kinds = pp.owners_metrics("OWNERS lua_sram=0 lua_psram=0 lua_svc=0 buffers=0 covers=- "
+                              "psram_procs=2048 psram_glass=1048576 psram_cache=0")
+    assert kinds["psram procs"]["value"] == 2.0 and kinds["psram glass"]["value"] == 1024.0
+    assert kinds["psram media"]["value"] is None
+    assert not pp.gated(kinds["psram glass"])
+
+
+def test_the_psram_kinds_are_the_ledgers_but_its_buffers():
+    """PSRAM_KINDS is moy_mem.c's KIND_NAMES in its order, but `bufs`, which
+    the OWNERS line carries as `buffers`."""
+    src = open(os.path.join(ROOT, "native", "moy_kernel", "moy_mem.c")).read()
+    names = re.search(r"KIND_NAMES\[MOY_MEM_KINDS\] = \{([^}]*)\}", src).group(1)
+    kinds = tuple(n for n in re.findall(r'"(\w+)"', names) if n != "bufs")
+    assert kinds == pp.PSRAM_KINDS
 
 
 def test_the_heap_records_psram_largest_and_low():
@@ -937,6 +953,9 @@ class _MemoryBoard:
             "owners": "OWNERS lua_sram=0 lua_psram=0 lua_svc=0 buffers=307200 covers=%s"
                       % covers,
             "code": "CODE -",
+            "sram": "SRAM total=400000 free=200000 largest=100000 low=90000 unnamed=4096 "
+                    "radio=2048 usb=- audio=- display=1024 vm=0 kernel=512 system=0 "
+                    "kalloc=0 sites= tasks=",
         }
 
     def cmd(self, line, wait_for=None, timeout=None):
@@ -953,6 +972,7 @@ def test_the_cycles_memory_read_takes_the_cover_cache_out_of_buffers_and_psram()
     bare = pp.Stage(_MemoryBoard("-"), "p4", "/nonexistent", log=lambda s: None).memory()
     assert bare["psram buffers"]["value"] == 300.0
     assert bare["heap psram free"]["value"] == 4096.0
+    assert got["sram radio"]["value"] == 2.0 and got["sram usb"]["value"] is None
 
 
 class _Board:

@@ -265,7 +265,7 @@ The desk at rest (drawn fps, the loop's work a frame, the collector's stops), th
 
 ## Memory (#81)
 
-The code area at the idle desk (its size, the live extents' sectors, the sectors no extent holds, those run since the reset, and the live ones by kind), the cart's Lua heap, internal and PSRAM, the app services' Lua states and the buffer registry; the heaps themselves are the desk's `heap` rows. Under it, what one cart per runtime left behind when opened and closed `perf_pass.CYCLES` times (`tools/perf_drift.py`, CYCLE): each figure's move, `-` where the board lacks the runtime.
+The code area at the idle desk (its size, the live extents' sectors, the sectors no extent holds, those run since the reset, and the live ones by kind), the cart's Lua heap, internal and PSRAM, the app services' Lua states and the buffer registry; the heaps themselves are the desk's `heap` rows, and the PSRAM each kind of the ledger's rows holds. Under it, what one cart per runtime left behind when opened and closed `perf_pass.CYCLES` times (`tools/perf_drift.py`, CYCLE): each figure's last read less its best, `-` where the board lacks the runtime, a figure the board lacks no row.
 
 ### cores3
 
@@ -284,21 +284,6 @@ The code area at the idle desk (its size, the live extents' sectors, the sectors
 | lua heap services | KiB | 0 |
 | psram buffers | KiB | 334 |
 
-| KiB moved | python | lua | wasm | elf |
-| --- | ---: | ---: | ---: | ---: |
-| heap sram free | 0 | 0 | 0 | 0 |
-| heap sram largest | 0 | 0 | 0 | 0 |
-| heap psram outside gc | 0 | 0 | -1 | 0 |
-| heap psram largest | 0 | 0 | 0 | 0 |
-| heap gc held | 0 | 0 | 0 | 0 |
-| heap gc live | 0 | 0 | 1 | 0 |
-| lua heap sram | 0 | 0 | 0 | 0 |
-| lua heap psram | 0 | 0 | 0 | 0 |
-| psram buffers | 0 | 0 | 0 | 0 |
-| code used | 0 | 0 | 0 | 0 |
-| code held | 0 | 0 | 0 | 0 |
-| code free | 0 | 0 | 0 | 0 |
-
 ### guition_p4
 
 | metric | unit | value<br>`e4c05ed8`<br>image ?<br>2026-12-12 19:47 |
@@ -315,21 +300,6 @@ The code area at the idle desk (its size, the live extents' sectors, the sectors
 | lua heap psram | KiB | 0 |
 | lua heap services | KiB | 0 |
 | psram buffers | KiB | 353 |
-
-| KiB moved | python | lua | wasm | elf |
-| --- | ---: | ---: | ---: | ---: |
-| heap sram free | 0 | 0 | 0 | 0 |
-| heap sram largest | 0 | 0 | 0 | 0 |
-| heap psram outside gc | 0 | 0 | -1 | -1 |
-| heap psram largest | 0 | 0 | 0 | 0 |
-| heap gc held | 0 | 0 | 0 | 0 |
-| heap gc live | 0 | 0 | 1 | 1 |
-| lua heap sram | 0 | 0 | 0 | 0 |
-| lua heap psram | 0 | 0 | 0 | 0 |
-| psram buffers | 0 | 0 | 0 | 0 |
-| code used | 0 | 0 | 0 | 0 |
-| code held | 0 | 0 | 0 | 0 |
-| code free | 0 | 0 | 0 | 0 |
 
 ### guition_s3
 
@@ -348,21 +318,6 @@ The code area at the idle desk (its size, the live extents' sectors, the sectors
 | lua heap services | KiB | 0 |
 | psram buffers | KiB | 280 |
 
-| KiB moved | python | lua | wasm | elf |
-| --- | ---: | ---: | ---: | ---: |
-| heap sram free | 0 | 0 | 0 | 0 |
-| heap sram largest | 0 | 0 | 0 | 0 |
-| heap psram outside gc | 0 | 0 | 0 | 0 |
-| heap psram largest | 0 | 0 | 0 | 0 |
-| heap gc held | 0 | 0 | 0 | 0 |
-| heap gc live | 0 | 0 | 1 | 0 |
-| lua heap sram | 0 | 0 | 0 | 0 |
-| lua heap psram | 0 | 0 | 0 | 0 |
-| psram buffers | 0 | 0 | 0 | 0 |
-| code used | 0 | 0 | 0 | 0 |
-| code held | 0 | 0 | 0 | 0 |
-| code free | 0 | 0 | 0 | 0 |
-
 ### p4
 
 | metric | unit | value<br>`e4c05ed8`<br>image ?<br>2026-12-12 19:48 |
@@ -380,21 +335,6 @@ The code area at the idle desk (its size, the live extents' sectors, the sectors
 | lua heap services | KiB | 0 |
 | psram buffers | KiB | 294 |
 
-| KiB moved | python | lua | wasm | elf |
-| --- | ---: | ---: | ---: | ---: |
-| heap sram free | 0 | 0 | 0 | 0 |
-| heap sram largest | 0 | 0 | 0 | 0 |
-| heap psram outside gc | 0 | 0 | -2 | -1 |
-| heap psram largest | 0 | 0 | 0 | 0 |
-| heap gc held | 0 | 0 | 0 | 0 |
-| heap gc live | 0 | 2 | 1 | 1 |
-| lua heap sram | 0 | 0 | 0 | 0 |
-| lua heap psram | 0 | 0 | 0 | 0 |
-| psram buffers | 0 | 0 | 0 | 0 |
-| code used | 0 | 0 | 0 | 0 |
-| code held | 0 | 0 | 0 | 0 |
-| code free | 0 | 0 | 0 | 0 |
-
 ### tdeck
 
 | metric | unit | value<br>`e4c05ed8`<br>image ?<br>2026-12-12 19:45 |
@@ -411,21 +351,6 @@ The code area at the idle desk (its size, the live extents' sectors, the sectors
 | lua heap psram | KiB | 0 |
 | lua heap services | KiB | 134 |
 | psram buffers | KiB | 427 |
-
-| KiB moved | python | lua | wasm | elf |
-| --- | ---: | ---: | ---: | ---: |
-| heap sram free | 0 | 0 | 0 | 0 |
-| heap sram largest | 0 | 0 | 0 | 0 |
-| heap psram outside gc | -3 | -3 | -13 | 43 |
-| heap psram largest | 0 | 0 | 0 | 0 |
-| heap gc held | 0 | 0 | 0 | 0 |
-| heap gc live | 0 | 0 | 1 | 0 |
-| lua heap sram | 0 | 0 | 0 | 0 |
-| lua heap psram | 0 | 0 | 0 | 0 |
-| psram buffers | 0 | 0 | 0 | 0 |
-| code used | 0 | 0 | 0 | 0 |
-| code held | 0 | 0 | 0 | 0 |
-| code free | 0 | 0 | 0 | 0 |
 
 ## The boot animation
 
@@ -483,7 +408,7 @@ The boot animation the boot before the suite played, from the figures the kernel
 
 ## The Zeros (#256)
 
-Each headless Zero's numbers, taken by its on-glass suite (tests/glass/test_web.py): internal RAM, the code area and the Lua heap idle, internal RAM with the page's live socket open, the socket's echo round trip, the Improv join over the cable, the loader's (or page's) and /sync's serving time, and the page's boot on a reload.
+Each headless Zero's numbers, taken by its on-glass suite (tests/glass/test_web.py): internal RAM, the code area and the Lua heap idle, internal RAM with the page's live socket open, the socket's echo round trip, the Improv join over the cable, the loader's (or page's) and /sync's serving time, and the page's boot on a reload. Under it, what each runtime the board runs left behind when started and stopped `perf_pass.CYCLES` times (an app's Lua service, a C module in place), as the consoles' cycle.
 
 ### c3_zero
 

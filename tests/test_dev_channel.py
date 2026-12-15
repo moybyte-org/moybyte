@@ -1737,6 +1737,17 @@ def test_the_owners_line_counts_the_lua_pool_and_the_buffers():
     assert owners_line(None, None, Covers()) == \
         "OWNERS lua_sram=- lua_psram=- lua_svc=- buffers=- covers=-"
 
+    class Ledger(Mem):
+        KINDS = 3
+
+        def kind_name(self, k):
+            return ("procs", "glass", "bufs")[k]
+
+        BUFS = 2
+    assert owners_line(Moycore(), Ledger()) == \
+        "OWNERS lua_sram=1000 lua_psram=10000 lua_svc=4096 buffers=12345 covers=- " \
+        "psram_procs=99 psram_glass=99"
+
 
 def test_code_and_owners_are_dev_channel_words(capsys):
     ws, ch = make()

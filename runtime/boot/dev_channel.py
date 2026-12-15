@@ -683,15 +683,16 @@ def code_line(code=None):
 def owners_line(moycore=None, moy_mem=None, covers=None):
     """The `OWNERS` line: what the heaps hold by tagged owner, in bytes.
 
-        OWNERS lua_sram=S lua_psram=P lua_svc=V buffers=B covers=C
+        OWNERS lua_sram=S lua_psram=P lua_svc=V buffers=B covers=C psram_procs=R ...
 
     The cart's Lua heap, its internal and PSRAM bytes (`moycore.alloc_stats`:
     its PSRAM is the live bytes outside the pool plus the pool's chunks,
     which is what the VM holds), the bytes every app service's Lua state
     holds (`moycore.svc_budget`), and the buffers the PSRAM ledger's BUFS
     rows hold (`moy_mem.buf`), and of those the bytes the shelf's cover cache holds (`covers`,
-    `CoverCache.held`: a regenerable cache). A figure this build cannot read
-    is `-`."""
+    `CoverCache.held`: a regenerable cache); then the bytes each other kind
+    of the ledger's rows holds (`psram_<kind>`, moy_mem.kind_name), none
+    where there is no ledger. A figure this build cannot read is `-`."""
     lua_s = lua_p = svc = buffers = cov = None
     stats = getattr(moycore, "alloc_stats", None)
     if stats is not None:
@@ -706,8 +707,10 @@ def owners_line(moycore=None, moy_mem=None, covers=None):
         held = getattr(covers, "held", None)
         if held is not None:
             cov = held()
-    return "OWNERS lua_sram=%s lua_psram=%s lua_svc=%s buffers=%s covers=%s" % (
-        _num(lua_s), _num(lua_p), _num(svc), _num(buffers), _num(cov))
+    kinds = "".join(" psram_%s=%d" % (moy_mem.kind_name(k), moy_mem.held(k))
+                    for k in range(getattr(moy_mem, "KINDS", 0)) if k != moy_mem.BUFS)
+    return "OWNERS lua_sram=%s lua_psram=%s lua_svc=%s buffers=%s covers=%s%s" % (
+        _num(lua_s), _num(lua_p), _num(svc), _num(buffers), _num(cov), kinds)
 
 
 # The PSRAM ledger's stats() fields the LEDGER line carries (moy_mem.h's

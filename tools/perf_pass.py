@@ -52,21 +52,26 @@ WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
                     ones by kind; each None where the store has no area
     owners          the OWNERS line (dev_channel.owners_line): the Lua
                     heap's internal and PSRAM bytes (moycore.alloc_stats),
-                    the app services' Lua states' (moycore.svc_budget) and
-                    the buffers the ledger's BUFS rows hold, each None
-                    where the build lacks the meter
+                    the app services' Lua states' (moycore.svc_budget), the
+                    buffers the ledger's BUFS rows hold and the PSRAM each
+                    other kind of the ledger's rows holds (PSRAM_KINDS,
+                    information at the idle desk), each None where the
+                    build lacks the meter
     ledger          the LEDGER line (dev_channel.ledger_line): the PSRAM
                     ledger's refusals, cache refusals, drops and strays
                     since the boot, the gc's growth stall and its longest
                     (LEDGER_SPEC), each gated LOWER; None where the build
                     lacks the meter
     the cycle       one cart per runtime (CYCLE_CARTS) opened and closed
-                    CYCLES times after one that warms it, the heaps, the
-                    owners and the code area read at the idle desk before
-                    and after; each figure's move is a `cycle <runtime> `
-                    metric, held to tools/perf_drift.py's CYCLE (a move past
-                    its floor fails the check) and, as any metric, to the
-                    board's history; a runtime the board lacks reads None
+                    CYCLES times after one that warms it, every memory (the
+                    heaps with their low-waters, internal SRAM by part, the
+                    owners and PSRAM by kind, the code area by kind) read at
+                    the idle desk after the warm open and after each; each
+                    figure's leak (its last read less the best) is a
+                    `leak <runtime> ` metric, held to tools/perf_drift.py's
+                    CYCLE (a leak past its floor fails the check) and, as any
+                    metric, to the board's history; a runtime the board
+                    lacks reads None
     SRAM by part    the SRAM line (runtime/boot/dev_channel.py, sram_parts):
                     the internal SRAM the radio, USB, audio, the display, the
                     VM, the kernel and the system hold, and the heap's used
@@ -206,7 +211,8 @@ NATIVE = "Game Native"
 NATIVE_FOLDER = "elf_game.moy"
 
 # THE CYCLE: one cart per runtime opened and closed CYCLES times after one
-# open that warms it, each open played CYCLE_SECS (Stage.cycle). Python's is
+# open that warms it, each open played CYCLE_SECS, the memory read after each
+# (Stage.cycle). Python's is
 # the probe's quiet cart and Lua's a seed every console carries; the compiled
 # and native tiers' are built here (COMPILED, NATIVE).
 CYCLES = 5
@@ -934,6 +940,10 @@ def code_metrics(line):
 # The OWNERS line's figures (dev_channel.owners_line): metric, field.
 OWNERS_SPEC = (("lua heap sram", "lua_sram"), ("lua heap psram", "lua_psram"),
                ("lua heap services", "lua_svc"), ("psram buffers", "buffers"))
+# The PSRAM ledger's kinds of row (native/moy_kernel/moy_mem.c, KIND_NAMES) the
+# OWNERS line carries as `psram_<kind>`, but `bufs`, which is its `buffers`.
+PSRAM_KINDS = ("procs", "media", "rings", "elf", "lanes", "heap", "glass", "kernel",
+               "cache")
 
 
 def owners_metrics(line):
@@ -945,6 +955,10 @@ def owners_metrics(line):
         v = got.get(key)
         out[name] = metric(None if v is None else v / 1024.0, "KiB", LOWER, n=1,
                            sram=name == "lua heap sram")
+    for kind in PSRAM_KINDS:
+        v = got.get("psram_" + kind)
+        out["psram " + kind] = metric(None if v is None else v / 1024.0, "KiB", LOWER,
+                                      n=1, gated=False)
     return out
 
 
@@ -1238,8 +1252,8 @@ class Stage:
 
     def memory(self):
         """{name: metric} of the memory the cycle holds (perf_drift.CYCLE):
-        the heaps after a collect, the owners and the code area, read at
-        the idle desk. The shelf's cover cache (the OWNERS line's `covers`)
+        the heaps after a collect, internal SRAM by part, the owners and
+        PSRAM by kind, and the code area, read at the idle desk. The shelf's cover cache (the OWNERS line's `covers`)
         is taken out of both figures it sits in, the buffers and PSRAM's
         free: a push's store rescan empties that cache and the desk refills
         it, bounded, across the opens, which no cart left behind. A reply
@@ -1254,6 +1268,7 @@ class Stage:
             if line is None:
                 raise RuntimeError("no %s reply" % word.upper())
             out.update(parse(line))
+        out.update(sram_metrics(b.cmd("sram", wait_for="SRAM", timeout=20.0))[0])
         covers = (_fields(lines["owners"], "OWNERS") or {}).get("covers")
         if covers is not None:
             for name, sign, better in (("psram buffers", -1, LOWER),
@@ -1286,29 +1301,36 @@ class Stage:
     def cycle(self, runtime, title, n=CYCLES):
         """`title` opened and closed once to warm what a first open makes for
         good (its code installed, a cover decoded), then the memory read,
-        the cart opened and closed `n` times and the memory read again:
-        each figure's move is a `cycle <runtime> ` metric (perf_drift.CYCLE),
-        and each past what the cycle allows is the condition
-        `cycle_over[runtime]`, which the check fails on."""
+        and the cart opened and closed `n` times, the memory read after
+        each: each figure's leak is a `leak <runtime> ` metric
+        (perf_drift.CYCLE), and each past what the cycle allows is the
+        condition `cycle_over[runtime]`, which the check fails on, with its
+        reads in `cycle_trace[runtime]`."""
         import perf_drift
         self.open_close(title)
-        before = self.memory()
+        reads = [self.memory()]
         for _ in range(n):
             self.open_close(title)
-        after = self.memory()
-        self.metrics.update(perf_drift.cycle_metrics(runtime, before, after))
+            reads.append(self.memory())
+        self.metrics.update(perf_drift.cycle_metrics(runtime, reads))
+        self.log("%s cycle (%s, %d): %s" % (runtime, title, n, ", ".join(
+            "%s %+.1f" % (k, v) for k, v in perf_drift.cycle_moves(reads).items()
+            if v is not None)))
         self.conditions.setdefault("cycles", {})[runtime] = {"title": title, "n": n}
-        over = perf_drift.cycle_over(before, after)
+        over = perf_drift.cycle_over(reads)
         kept = self.conditions.setdefault("cycle_over", {})
+        trace = self.conditions.setdefault("cycle_trace", {})
         kept.pop(runtime, None)
+        trace.pop(runtime, None)
         if over:
             kept[runtime] = over
+            trace[runtime] = perf_drift.cycle_trace(reads, [o[0] for o in over])
 
     def cycle_absent(self, runtime, why):
         """The runtime's cycle metrics, each None: a tier this board lacks
         (or cannot run here) measured nothing, never 0."""
         import perf_drift
-        self.metrics.update(perf_drift.cycle_metrics(runtime, {}, {}))
+        self.metrics.update(perf_drift.cycle_metrics(runtime, []))
         self.conditions.setdefault("cycle_absent", {})[runtime] = why
 
     def cycle_compiled(self):
