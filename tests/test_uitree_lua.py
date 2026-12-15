@@ -1102,8 +1102,7 @@ CASES = {
     "N01 text derive": (APP + 'local s = ui.state { n = 0 }\nui.derive("left", { text = "{n} left" })\n'
                         'ui.derive("big", { cond = "n>3", text = "x" })' + PAGE, 4, None),
     "N02": (APP + GO + 'ui.page("p", function()\n  ui.button("go")\n  ui.button("go")\nend)\n', 5, None),
-    "N03": (APP + 'local s = ui.state { m = ui.model { key = "id", id = "" } }\nui.page("p", function()\n'
-            '  ui.rows("m", function()\n    ui.rows("m", function() ui.label("x") end)\n  end)\nend)\n', 5, None),
+    "N03": (APP + GO + 'ui.page("p", function()\n  ui.group("g", function()\n    ui.item("go")\n  end)\nend)\n', 5, None),
     "N04": (APP + 'ui.at(0, 0, 10, 10)' + PAGE, 2, None),
     "N07": (APP + 'ui.page("p", function()\n  ui.panes("row", function()\n'
             '    ui.pane("a", { grow = true }, function() ui.label("a") end)\n'
@@ -1196,8 +1195,14 @@ def test_every_code_the_layer_raises_has_a_case():
 # what the engine's template and condition compiler raises (native/moy_uitree/moy_uitree_lang.c)
 # as a page lowers, at the line of the call that holds the source; its message is the engine's,
 # which says what it found and the fix, and names no expected
-with open(os.path.join(ROOT, "native", "moy_uitree", "moy_uitree_lang.c")) as _fh:
-    ENGINE_CODES = set(__import__("re").findall(r'uit_check_fail\(e, "([A-Z][0-9]{2})"', _fh.read()))
+ENGINE_CODES = set()
+for _f in ("moy_uitree_lang.c", "moy_uitree.c"):
+    with open(os.path.join(ROOT, "native", "moy_uitree", _f)) as _fh:
+        ENGINE_CODES |= set(__import__("re").findall(r'uit_check_fail\(e, "([A-Z][0-9]{2})"', _fh.read()))
+# and the run rules a store answers (uit_check_run), whose refusal is its words and its fix
+with open(os.path.join(ROOT, "native", "moy_uitree", "moy_uitree_check.c")) as _fh:
+    _run = _fh.read()
+    ENGINE_CODES |= set(__import__("re").findall(r'say4\(out, n, "([A-Z][0-9]{2})"', _run[_run.index("uit_check_run("):]))
 # and the declaration and build rules and the prop check the layer marshals into
 # (native/moy_uitree/moy_uitree_check.c), raised at the call that declares
 with open(os.path.join(ROOT, "native", "moy_uitree", "moy_uitree_check.c")) as _fh:

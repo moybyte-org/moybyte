@@ -249,7 +249,6 @@ class CEngine(Engine):
         self._lowered = None    # the page function whose tree the store holds
         self._slot, self._names, self._types, self._pushed = {}, [], [], {}
         self._draws, self._drawing = {}, False
-        self._reads = {}                # a canvas's node -> the states its draw may read (reads=)
         self._canvas_keys = {}          # a canvas's key -> (its keys= function, the model of the list it stands in or None)
         self._grounds = {}      # a canvas's ground= role, by its node
         self._row_clip = array("i", [0, 0, 0, 0])     # a list row's canvas's clip (`_draw`)
@@ -281,6 +280,7 @@ class CEngine(Engine):
         x = self._x
         if x is None:
             self._x = x = _New()
+            x.run(S.RUN_HANDLER, -1)    # an engine that acts runs the app's code: a handler's, a hook's
             x.set_app(S._is_cart(self.decl.module))
             if self.PLACED:
                 x.set_placed(1)
@@ -343,6 +343,29 @@ class CEngine(Engine):
         self._shut = False
         self._bind()
         self.committed()
+
+    def runs(self, what, node=-1):
+        """Enter `what` (S.RUN_*): the store keeps what runs, and answers
+        the run rules by it (`gate`)."""
+        x = self._x
+        return x.run(what, node) if x is not None else S.Builder.runs(self, what, node)
+
+    def gate(self, op, k):
+        """Op `op` on `k` now, as the store answers it (uit_write, uit_read,
+        uit_command): None, or its refusal (code, what, expected, found, fix)."""
+        x = self._x
+        if x is None:
+            return S.Builder.gate(self, op, k)
+        if op == S.OP_WRITE or op == S.OP_READ:
+            slot = self._slot.get(k)
+            if slot is None:
+                return None
+            r = x.write(slot) if op == S.OP_WRITE else x.read(slot)
+        else:
+            r = x.command(op, k)
+        if r >= 0:
+            return None
+        return x.error_code(), x.error(), "", "", x.error_fix()
 
     def _ck(self, r, what, where=None):
         if r < 0:
@@ -702,7 +725,6 @@ class CEngine(Engine):
         x.build_begin(self._page_id())
         draws = self._draws = {}
         self._canvas_keys = {}
-        self._reads = {}
         if not self._drawing:
             self.bind_draws(x)
         cnode, cprop, cact, aidx, fail = x.node, x.prop, x.node_action, self._aidx, self._fail
@@ -734,8 +756,8 @@ class CEngine(Engine):
                 fail(me, "node %s" % n.key, n.where)
             if n.unit is not None:
                 units.append((me, n.unit))
-            if nk == "tools" and l and l.get("lend"):
-                lend_at[me] = n.where
+            if nk == "tools" and l and l.get("lend") or nk == "panes" or nk == "dialog":
+                lend_at[me] = n.where       # a lent row (L03), a panes or a dialog (the build's end)
             if field:
                 r = cprop(me, "field", field, None)
                 if r >= 0 and "on" in l:
@@ -797,7 +819,6 @@ class CEngine(Engine):
                         r = cprop(me, "reads", name, None)
                         if r < 0:
                             fail(r, "canvas %s reads=%r" % (n.key, name), n.where)
-                    self._reads[me] = tuple(src)
                     continue
                 if k == "draw" and nk == "canvas":         # the front end's function: called inside the frame
                     draws[me] = src
@@ -858,7 +879,9 @@ class CEngine(Engine):
             for k in n.kids:
                 node(k, me)
         node(root, -1)
-        self._ck(x.build_end(), "the build")
+        r = x.build_end()
+        if r < 0:
+            self._fail(r, "the build", lend_at.get(x.error_node()))
         if len(units) > 31:
             raise EngineGap("%d nodes bound to units" % len(units))
         self._units = struct.pack("<%dh" % len(units), *[k for k, _u in units])
@@ -912,7 +935,7 @@ class CEngine(Engine):
                 tuple((node, te.key, tuple(te.l.items()), te.conds) for node, te in self._editors.items()),
                 tuple((node, m.kind, m.key, m.parent.aux if m.parent is not None else -1, tuple(m.where),
                        lits(m.src), lits(m.l)) for node, m in stand),
-                tuple(keys), tuple(self._reads.items()), tuple(self._dues.items()) if self._dues else ())
+                tuple(keys), tuple(self._dues.items()) if self._dues else ())
 
     def unfront(self, f):
         """`front`'s literals made again into what lowering leaves the front end."""
@@ -922,8 +945,7 @@ class CEngine(Engine):
             return v if d == 0 else dict(v) if d == 1 else getattr(mod, v)
         self._pointers = [(k, acts[a], m, o) for k, a, m, o in f[0]]
         self._canvas_keys = dict((k, (_fn_at(mod, n), m)) for k, n, m in f[6])
-        self._reads = dict(f[7])
-        self._dues = dict(f[8]) if f[8] else None
+        self._dues = dict(f[7]) if f[7] else None
         self._pop_lists = dict((k, (m, c)) for k, m, c in f[1])
         self._pop_fields = dict(f[2])
         self._doc_reads = dict(f[3])
@@ -946,7 +968,7 @@ class CEngine(Engine):
         now = S._NOW
         app, frame = now.app, now.frame       # two names, not a tuple: a frame allocates nothing
         now.app, now.frame = self, True
-        now.reads = self._reads.get(node)
+        ran = self._x.run(S.RUN_DRAW, node)
         cv = self.cv
         try:
             g = self._grounds.get(node)
@@ -971,8 +993,8 @@ class CEngine(Engine):
                 else:
                     self._draws[node](cv, x, y, w, h)
         finally:
+            self._x.run(ran, -1)
             now.app, now.frame = app, frame
-            now.reads = None
 
     def query(self, name, *a):
         """What a handler or a canvas's draw asks: the theme's colours, the
@@ -2091,6 +2113,7 @@ class CEditorEngine(CEngine, _ed.Engine):
             now = S._NOW
             app, frame = now.app, now.frame
             now.app, now.frame = self, True
+            ran = self._x.run(S.RUN_DRAW, node)
             try:
                 r = self._te_rect       # a word an assignment: an unpacking of four builds a tuple
                 r[0] = x
@@ -2105,6 +2128,7 @@ class CEditorEngine(CEngine, _ed.Engine):
                         if a is not None:
                             self._x.anchor(part, a[0], a[1], a[2], a[3])
             finally:
+                self._x.run(ran, -1)
                 now.app, now.frame = app, frame
             return
         cv = self.cv

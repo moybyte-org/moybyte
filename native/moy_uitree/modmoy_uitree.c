@@ -111,6 +111,12 @@ static mp_obj_t eng_error_fix(mp_obj_t self)
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(eng_error_fix_obj, eng_error_fix);
 
+static mp_obj_t eng_error_node(mp_obj_t self)
+{
+    return MP_OBJ_NEW_SMALL_INT(uit_error_node(eng(self)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(eng_error_node_obj, eng_error_node);
+
 static mp_obj_t eng_state(size_t n, const mp_obj_t *a)
 {
     (void)n;
@@ -227,6 +233,36 @@ static mp_obj_t eng_action(size_t n, const mp_obj_t *a)
                                            mp_obj_get_int(a[5]), mp_obj_get_int(a[6]), CSTR(a[7]), CSTR(a[8])));
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_action_obj, 9, 9, eng_action);
+
+static mp_obj_t eng_run(mp_obj_t self, mp_obj_t what, mp_obj_t node)
+{
+    return MP_OBJ_NEW_SMALL_INT(uit_run(eng(self), mp_obj_get_int(what), mp_obj_get_int(node)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(eng_run_obj, eng_run);
+
+static mp_obj_t eng_running(mp_obj_t self)
+{
+    return MP_OBJ_NEW_SMALL_INT(uit_running(eng(self)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(eng_running_obj, eng_running);
+
+static mp_obj_t eng_write(mp_obj_t self, mp_obj_t slot)
+{
+    return MP_OBJ_NEW_SMALL_INT(uit_write(eng(self), mp_obj_get_int(slot)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(eng_write_obj, eng_write);
+
+static mp_obj_t eng_read(mp_obj_t self, mp_obj_t slot)
+{
+    return MP_OBJ_NEW_SMALL_INT(uit_read(eng(self), mp_obj_get_int(slot)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(eng_read_obj, eng_read);
+
+static mp_obj_t eng_command(mp_obj_t self, mp_obj_t op, mp_obj_t name)
+{
+    return MP_OBJ_NEW_SMALL_INT(uit_command(eng(self), mp_obj_get_int(op), CSTR(name)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(eng_command_obj, eng_command);
 
 static mp_obj_t eng_set_int(mp_obj_t self, mp_obj_t slot, mp_obj_t v)
 {
@@ -1269,6 +1305,7 @@ static const mp_rom_map_elem_t eng_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_error), MP_ROM_PTR(&eng_error_obj) },
     { MP_ROM_QSTR(MP_QSTR_error_code), MP_ROM_PTR(&eng_error_code_obj) },
     { MP_ROM_QSTR(MP_QSTR_error_fix), MP_ROM_PTR(&eng_error_fix_obj) },
+    { MP_ROM_QSTR(MP_QSTR_error_node), MP_ROM_PTR(&eng_error_node_obj) },
     { MP_ROM_QSTR(MP_QSTR_state), MP_ROM_PTR(&eng_state_obj) },
     { MP_ROM_QSTR(MP_QSTR_model), MP_ROM_PTR(&eng_model_obj) },
     { MP_ROM_QSTR(MP_QSTR_field_enum), MP_ROM_PTR(&eng_field_enum_obj) },
@@ -1299,6 +1336,11 @@ static const mp_rom_map_elem_t eng_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_role_keys), MP_ROM_PTR(&eng_role_keys_obj) },
     { MP_ROM_QSTR(MP_QSTR_back_dialog), MP_ROM_PTR(&eng_back_dialog_obj) },
     { MP_ROM_QSTR(MP_QSTR_back_popover), MP_ROM_PTR(&eng_back_popover_obj) },
+    { MP_ROM_QSTR(MP_QSTR_run), MP_ROM_PTR(&eng_run_obj) },
+    { MP_ROM_QSTR(MP_QSTR_running), MP_ROM_PTR(&eng_running_obj) },
+    { MP_ROM_QSTR(MP_QSTR_write), MP_ROM_PTR(&eng_write_obj) },
+    { MP_ROM_QSTR(MP_QSTR_read), MP_ROM_PTR(&eng_read_obj) },
+    { MP_ROM_QSTR(MP_QSTR_command), MP_ROM_PTR(&eng_command_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_int), MP_ROM_PTR(&eng_set_int_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_num), MP_ROM_PTR(&eng_set_num_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_text), MP_ROM_PTR(&eng_set_text_obj) },
@@ -1451,6 +1493,29 @@ static mp_obj_t uit_mod_check_decl(mp_obj_t rule, mp_obj_t args)
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(uit_mod_check_decl_obj, uit_mod_check_decl);
 
+// check_run(running, op, flags, name) -> None, or (code, what, expected, found, fix):
+// uit_check_run, the run rules a front with no store asks
+static mp_obj_t uit_mod_check_run(size_t n_args, const mp_obj_t *args)
+{
+    (void)n_args;
+    char out[1024];
+    const char *code = uit_check_run(mp_obj_get_int(args[0]), mp_obj_get_int(args[1]), mp_obj_get_int(args[2]),
+                                     CSTR(args[3]), out, sizeof out);
+    if (!code)
+        return mp_const_none;
+    mp_obj_t t[5];
+    t[0] = mp_obj_new_str(code, strlen(code));
+    const char *s = out;
+    for (int i = 1; i < 5; i++) {
+        const char *e = strchr(s, 0x1f);
+        size_t k = e ? (size_t)(e - s) : strlen(s);
+        t[i] = mp_obj_new_str(s, k);
+        s = e ? e + 1 : s + k;
+    }
+    return mp_obj_new_tuple(5, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(uit_mod_check_run_obj, 4, 4, uit_mod_check_run);
+
 // prop_words(kind, prop) -> its words, comma-separated, or None
 static mp_obj_t uit_mod_prop_words(mp_obj_t kind, mp_obj_t prop)
 {
@@ -1468,6 +1533,7 @@ static const mp_rom_map_elem_t uit_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_check_prop), MP_ROM_PTR(&uit_mod_check_prop_obj) },
     { MP_ROM_QSTR(MP_QSTR_prop_words), MP_ROM_PTR(&uit_mod_prop_words_obj) },
     { MP_ROM_QSTR(MP_QSTR_check_decl), MP_ROM_PTR(&uit_mod_check_decl_obj) },
+    { MP_ROM_QSTR(MP_QSTR_check_run), MP_ROM_PTR(&uit_mod_check_run_obj) },
     { MP_ROM_QSTR(MP_QSTR_FORMAT), MP_ROM_INT(UIT_FORMAT) },
 };
 static MP_DEFINE_CONST_DICT(uit_globals, uit_globals_table);

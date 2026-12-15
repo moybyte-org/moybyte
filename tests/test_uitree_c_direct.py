@@ -187,8 +187,10 @@ def test_a_mistake_raises_its_code_on_the_direct_build(case, tmp_path):
 def _build_stage():
     import test_uitree_contract as K
     import test_uitree_mistakes as M
-    # N09 is an app's (a cart's) alone: the direct build loads a module of the shell's
-    return sorted(code for code in M.PY if "build" in K.TABLE["codes"][code]["stage"] and code != "N09")
+    # N09 is an app's (a cart's) alone: the direct build loads a module of the shell's; N07 is a
+    # panes', which stand on a placed page alone, and the direct build flows; N03 is the engine's
+    # placement rule, which the reference engine never recorded
+    return sorted(code for code in M.PY if "build" in K.TABLE["codes"][code]["stage"] and code not in ("N03", "N07", "N09"))
 
 
 @pytest.mark.parametrize("code", _build_stage())

@@ -73,6 +73,8 @@ PY = {
     "H03": (H + NOTHING + "s = ui.state(n=0)\nui.hook(\"tick\", nothing, hint=\"Tick\")\n", 5),
     "K01": (H + NOTHING + "s = ui.state(n=0)\nui.action(\"go\", \"Go\", nothing, keys=[\"role:home\"])\n", 5),
     "O04": (H + "s = ui.state(a=False)\n" + PAGE + "        ui.label(\"x\", when=\"a\")\n", 5),
+    "N03": (H + NOTHING + "s = ui.state(n=0)\nui.action(\"go\", \"Go\", nothing)\n" + PAGE
+            + "        with ui.group(\"g\"):\n            ui.item(\"go\")\n", 9),
     "P02": (H + "s = ui.state(n=0)\n" + PAGE + "        ui.label(\"x\")\n"
             "ui.action(\"open\", \"Open\", None, push=build, takes=\"row\")\n", 6),
     "P03": (H + NOTHING + "s = ui.state(n=0)\n" + PAGE + "        ui.label(\"x\")\n"
@@ -108,8 +110,6 @@ NO_PAIR = {
     "D04": "Lua's checker raises it for a cart with no app declaration; Python's at hosting "
            "(uitree_app.app_layer with no title), which its checker never reaches: a Python module "
            "is not an app until something hosts it",
-    "N03": "the two layers raise it for different misplacements (Python: a node after the page's scroll; "
-           "Lua: rows in rows); no one mistake reaches both",
     "P01": "Python's checker raises it for a module with no page function, Lua's for a push naming no page: "
            "Python pages are functions, not names (L2)",
     "S02": "Lua raises it at run (ui._fire), Python's checker reads it from a literal write; one mistake, "

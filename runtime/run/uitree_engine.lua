@@ -20,7 +20,7 @@ local PAGES, PAGE_ORDER = I.PAGES, I.PAGE_ORDER
 local fail, q, trace, frozen, fire, fire_fn = I.fail, I.q, I.trace, I.frozen, I.fire, I.fire_fn
 local fire_placed, event = I.fire_placed, I.event
 local build_page, touched, T = I.build_page, I.touched, I.T
-local reading = I.reading
+local RUN = I.RUN
 local KEYS_ON, live = I.KEYS_ON, I.live
 local PICS, BACK_PICS = I.PICS, I.BACK_PICS
 
@@ -63,7 +63,7 @@ local CANVAS_KEYS = {}          -- a canvas's key -> { its keys=, the model of t
 local ROWS = false              -- the lowered page lists rows (whose keys are data)
 local POINTERS = {}             -- each canvas of the lowered page a pointer is routed to: { node, key, its pointer= action, in a popover or a dialog }
 local UNITS, UNIT_NAMES = {}, {}  -- the lowered page's switch cases that are units: their nodes, and their units' names
-local READS_OF = {}             -- a canvas's node -> the states its draw may read (reads=), a set
+local RUNNING = 0               -- what runs (uit_run's UIT_RUN_*), the store's once it is made
 local DRAWN = {}                -- a canvas's node -> { x, y, w, h, the frame that drew it there }
 local PANE_KEY = {}             -- a pane's node -> its key
 local PANE_ROOTS = {}           -- the outermost panes: { node, focused=, grown= }
@@ -72,6 +72,7 @@ local PANE_KIDS = {}            -- a pane's or panes' node -> the panes and pane
 local PANE_CUR = nil            -- the key of the pane the keys reach
 local FOCUS_SEEN = nil          -- the focus the workspace last followed
 local FRAMED = nil              -- the outermost panes the last frame showed
+local ENDS = {}                 -- a panes' or a dialog's node -> its place: a refusal at the build's end names it
 local FRAMES = 0                -- the frames run
 local HELD = nil                -- the canvas a press started on, held until its release
 
@@ -372,6 +373,7 @@ local function lower_node(n, parent, path, model, modal)
   local key = c_key(n)
   KEYS[key] = model or n.kind == "field" and "field" or true
   local me = check(X:node(kind, key, parent), "ui." .. n.kind .. " " .. q(key), n.at)
+  if n.kind == "panes" or n.kind == "dialog" then ENDS[me] = n.at end
   local function prop(k, v)
     if v == nil then return end
     if type(v) == "table" and JOINED[k] then
@@ -438,11 +440,6 @@ local function lower_node(n, parent, path, model, modal)
   if n.kind == "canvas" then
     DRAWS[me] = n.o.draw
     if n.o.keys then CANVAS_KEYS[key] = { n.o.keys, model, "keys on canvas " .. q(key) } end
-    if n.o.reads then
-      local r = {}
-      for _, name in ipairs(n.o.reads) do r[name] = true end
-      READS_OF[me] = r
-    end
     if n.o.pointer then POINTERS[#POINTERS + 1] = { me, key, n.o.pointer, modal, model } end
   end
   if n.action then check(X:node_action(me, AIDX[n.action]), "ui." .. n.kind .. " " .. q(key) .. "'s action", n.at) end
@@ -497,13 +494,14 @@ local function holds_placed(n)
 end
 
 local function lower(p)
-  KEYS, ROWS, DRAWS, POINTERS, HELD, DRAWN, READS_OF = {}, false, {}, {}, nil, {}, {}
+  KEYS, ROWS, DRAWS, POINTERS, HELD, DRAWN = {}, false, {}, {}, nil, {}
   CANVAS_KEYS, UNITS, UNIT_NAMES, PANE_KEY, PANE_ROOTS, FOCUS_SEEN = {}, {}, {}, {}, {}, nil
-  PANES, PANE_KIDS, FRAMED = {}, {}, nil
+  PANES, PANE_KIDS, FRAMED, ENDS = {}, {}, nil, {}
   X:set_placed(holds_placed(p.root))
   X:build_begin(string.format("%d %s", #stack, p.def.name):sub(1, 31))
   lower_node(p.root, -1, p.def.name)
-  check(X:build_end(), "the page " .. q(p.def.name), p.def.at)
+  local r = X:build_end()
+  if r < 0 then check(r, "the page " .. q(p.def.name), ENDS[X:error_node()] or p.def.at) end
   anchors(p.root)
 end
 
@@ -539,6 +537,7 @@ end
 local function made()
   if X then return X end
   X = NEW()
+  X:run(RUNNING, -1)
   X:pics((rawget(_G, "W") or 320) * (rawget(_G, "H") or 240) * 4, pic_source)
   BACK_PICS.moved = function(text) X:pics_changed(text) end
   X:on_draw(function(node, x, y, w, h, m, ri)
@@ -547,7 +546,7 @@ local function made()
       local r = DRAWN[node]
       if r then r[1], r[2], r[3], r[4], r[5] = x, y, w, h, FRAMES else DRAWN[node] = { x, y, w, h, FRAMES } end
       local ok, err
-      reading(READS_OF[node])
+      local ran = X:run(3, node)            -- a canvas's draw runs: the run rules' R01 and S06
       if m >= 0 and ri >= 0 then             -- a canvas in a rows' body: handed its row
         local model = V[NAMES[m]]
         local row = model.rows[ri + 1]
@@ -555,7 +554,7 @@ local function made()
       else
         ok, err = pcall(f, x, y, w, h)
       end
-      reading(nil)
+      X:run(ran, -1)
       if not ok then error(err, 0) end
     end
   end)
@@ -573,6 +572,32 @@ local function now()
 end
 
 I.BACK.declare = made
+
+-- what runs entered (uit_run): the store keeps it once made, and answers the run rules by it
+I.BACK.runs = function(what)
+  local was = RUNNING
+  RUNNING = what
+  if X then X:run(what, -1) end
+  return was
+end
+
+-- op on `k` (a state's name, or a command's) now: nil, or the run rule's refusal (the code and
+-- message); with no store yet, the rules alone over what runs
+I.BACK.gate = function(op, k)
+  local r
+  if not X then
+    if not RUN then return end
+    return RUN(RUNNING, op, op == 0 and DECL[k] and DECL[k].derived and 1 or 0, k)
+  elseif op <= 1 then
+    local s = SLOT[k]
+    if not s then return end
+    r = op == 0 and X:write(s) or X:read(s)
+  else
+    r = X:command(op, k)
+  end
+  if r >= 0 then return end
+  return X:error_code(), X:error(), "", "", X:error_fix()
+end
 
 -- page p lowered into the store, never drawn: the engine's dump of it
 I.BACK.check = function(p)
@@ -1003,9 +1028,6 @@ I.BACK.frame = function(p)
   local pf = R.pending_focus
   if pf then
     R.pending_focus = nil
-    if not KEYS[pf.key] and not (ROWS and pf.key:find("/", 1, true)) then
-      fail("N08", pf.at, "ui.focus(" .. q(pf.key) .. ") names no node on the page", "a node's key", q(pf.key))
-    end
     check(X:want_focus(pf.key), "ui.focus(" .. q(pf.key) .. ")", pf.at)
   end
   if X:backed() and not back_grown() then back() end

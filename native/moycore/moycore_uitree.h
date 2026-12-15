@@ -46,7 +46,7 @@
  *   e:pics(budget, fn)          the picture body as the store's pictures (uit_pics_on), fn(pic,
  *                               w, h, lend) its source (moycore_uit_src says what it answers)
  *   e:pics_step() e:pics_owed() e:pics_changed(pic) e:pics_held(pic, w, h) e:pics_stats()
- *   e:error() e:error_code() e:error_fix() e:free()
+ *   e:error() e:error_code() e:error_fix() e:error_node() e:free()
  *
  * Beside it the global `__moy_key()`, which the layer takes for ui.key and
  * ui.mods: the run's frame key event, the same where it is a press (else 0)
@@ -268,6 +268,30 @@ static int l_uit_action_chars(lua_State *L)
 {
     uit_t *e = moycore_uit(L);
     lua_pushinteger(L, uit_action_chars(e, moycore_uit_int(L, 2), moycore_uit_str(L, 3, NULL)));
+    return 1;
+}
+
+static int l_uit_run(lua_State *L)
+{
+    lua_pushinteger(L, uit_run(moycore_uit(L), (int)luaL_checkinteger(L, 2), (int)luaL_optinteger(L, 3, -1)));
+    return 1;
+}
+
+static int l_uit_write(lua_State *L)
+{
+    lua_pushinteger(L, uit_write(moycore_uit(L), moycore_uit_int(L, 2)));
+    return 1;
+}
+
+static int l_uit_read(lua_State *L)
+{
+    lua_pushinteger(L, uit_read(moycore_uit(L), moycore_uit_int(L, 2)));
+    return 1;
+}
+
+static int l_uit_command(lua_State *L)
+{
+    lua_pushinteger(L, uit_command(moycore_uit(L), moycore_uit_int(L, 2), luaL_checkstring(L, 3)));
     return 1;
 }
 
@@ -822,6 +846,12 @@ static int l_uit_error_fix(lua_State *L)
     return 1;
 }
 
+static int l_uit_error_node(lua_State *L)
+{
+    lua_pushinteger(L, uit_error_node(moycore_uit(L)));
+    return 1;
+}
+
 static void moycore_uitree_open(lua_State *L)
 {
     static const luaL_Reg methods[] = {
@@ -832,6 +862,7 @@ static void moycore_uitree_open(lua_State *L)
         {"expr", l_uit_expr}, {"expr_holds", l_uit_expr_holds}, {"expr_text", l_uit_expr_text},
         {"action_holds", l_uit_action_holds},
         {"action_chars", l_uit_action_chars},
+        {"run", l_uit_run}, {"write", l_uit_write}, {"read", l_uit_read}, {"command", l_uit_command},
         {"set_int", l_uit_set_int}, {"set_num", l_uit_set_num}, {"set_text", l_uit_set_text},
         {"set_absent", l_uit_set_absent}, {"set_model", l_uit_set_model},
         {"get_int", l_uit_get_int}, {"get_text", l_uit_get_text}, {"get_cell", l_uit_get_cell},
@@ -850,7 +881,7 @@ static void moycore_uitree_open(lua_State *L)
         {"unfocused", l_uit_unfocused}, {"editing", l_uit_editing}, {"back_dialog", l_uit_back_dialog},
         {"back_popover", l_uit_back_popover}, {"focused", l_uit_focused}, {"stop", l_uit_stop},
         {"popover", l_uit_popover}, {"rect", l_uit_rect}, {"hints", l_uit_hints}, {"leave", l_uit_leave},
-        {"dump", l_uit_dump}, {"error", l_uit_error}, {"error_code", l_uit_error_code}, {"error_fix", l_uit_error_fix},
+        {"dump", l_uit_dump}, {"error", l_uit_error}, {"error_code", l_uit_error_code}, {"error_fix", l_uit_error_fix}, {"error_node", l_uit_error_node},
         {"free", l_uit_free},
         {NULL, NULL},
     };

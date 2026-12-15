@@ -59,16 +59,33 @@ const char *uit_prop_type(const char *kind, const char *prop);
 //   page    NAME, BUILD, OPTIONS                  N01
 //   keys    KEY, NAME, UNIT, OTHER, OTHER'S UNIT  K02
 //   twice   NAME, WHAT, FIRST, WHERE              U02
-//   cases   SITE, NAME, VALUES, CASES             T02 T04
+//   cases   SITE, NAME, VALUES, CASES, BODIES     N01 T02 T04 (BODIES: each case's body, CASES' order)
 //   cover   SITE, NAME, TABLE, WORDS, VALUES      T02 T04
 //   off     SITE, NAME, WHEN, OFF                 O01 O02
 //   push    NAME, PUSH, PAGES                     P01
 //   options KIND, NAME, OPTIONS                   H03 N01 N04 (a declaration's options alone)
 //   site    WHAT, NAME, ACTION, HANDS, LIST, PERSON, LABEL OF, NAMES, CODE
 //                                                 A01 A02 A07 H01 W01 (a site naming an action)
+//   state   NAME, NAMES                           S01 (a name no state has, with the near one)
 // ARITY is a handler's parameter count (-1: a vararg or defaults), nothing where the front
 // cannot tell; CHECKING a bool, the checker's run (a console letter is K04 there, dropped by a
 // run). A rule a front names wrong is X01.
 const char *uit_check_decl(const char *rule, const char *args, size_t n, char *out, size_t cap);
+
+// The run rules, every front's and a compiled app's: what may happen while what runs runs. A
+// store keeps what runs (moy_uitree.h's uit_run: the front tells it as it enters a handler, a
+// build or a canvas's draw) and asks this at each write, read and command (uit_write, uit_read,
+// uit_command); a front with no store yet (a module's top level) asks it with UIT_RUN_NONE.
+enum { UIT_RUN_NONE = 0, UIT_RUN_HANDLER, UIT_RUN_BUILD, UIT_RUN_DRAW };
+// a write of state, a read of it, a command (push, pop, focus, after, cancel, damage), a
+// question to the engine (an ask: a measure, the focus), a post
+enum { UIT_OP_WRITE = 0, UIT_OP_READ, UIT_OP_COMMAND, UIT_OP_ASK, UIT_OP_POST };
+// a write to a derive; a read a canvas's reads= does not list
+#define UIT_RF_DERIVE 1
+#define UIT_RF_UNLISTED 2
+// NULL where op `op` on `name` (a state's, or a command's) may happen while `running` runs, else
+// the contract's code (B01, B02, S06, S09, R01, A10), `out` as uit_check_decl's. A question is
+// refused in a build alone, a post too; a command in a draw and outside a handler as well.
+const char *uit_check_run(int running, int op, int flags, const char *name, char *out, size_t n);
 
 #endif

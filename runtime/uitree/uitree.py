@@ -57,8 +57,9 @@ import sys
 # this table's routing (`_node`: E00 for one it does not route).
 try:
     from moy_uitree import check_prop as _check_prop, prop_words as _prop_words, check_decl as _check_decl
+    from moy_uitree import check_run as _check_run
 except ImportError:
-    _check_prop = _prop_words = _check_decl = None
+    _check_prop = _prop_words = _check_decl = _check_run = None
 
 # The host's introspection, and the one place a board goes without it. A
 # board's MicroPython has no frames, signatures or fuzzy matching: there an
@@ -230,6 +231,26 @@ def _rule(rule, *args, where=None, code=None):
         raise UIError(code, "ui.%s cannot take %r" % (rule, args), fix="check the app on the host", where=where)
 
 
+# what runs as an app reads, writes or commands, and what it does: the engine's run rules
+# (moy_uitree_check.h's uit_check_run), which the app's store answers (`Builder.gate`)
+RUN_NONE, RUN_HANDLER, RUN_BUILD, RUN_DRAW = 0, 1, 2, 3
+OP_WRITE, OP_READ, OP_COMMAND, OP_ASK, OP_POST = 0, 1, 2, 3, 4
+
+
+def _gate(op, k, st=None):
+    """Op `op` on `k` (a state's name, or a command's) now: None, or the run
+    rule's refusal as a UIError to raise. The app running answers from its
+    store; with no app running, nothing runs (a module's top level, a service)."""
+    app = _NOW.app
+    if app is not None:
+        bad = app.gate(op, k)
+    elif _check_run is None:
+        return None
+    else:
+        bad = _check_run(RUN_NONE, op, 1 if st is not None and k in st._derive else 0, k)
+    return None if bad is None else UIError(bad[0], bad[1], bad[2] or None, bad[3] or None, fix=bad[4])
+
+
 def _pyt(v):
     return {bool: "a bool", int: "an int", float: "a number", str: "a text",
             type(None): "None", list: "a list", tuple: "a tuple", dict: "a dict"}.get(
@@ -246,7 +267,6 @@ class _Now:
     importing = None        # the Decl a module imported by the running handler is making (a board)
     load_move = False       # a LoadView moving its load's state
     collect = None          # the checker's list: a refused call is recorded and the run goes on
-    reads = None            # the states a canvas's draw may read (its reads=), while it draws
 
 
 _NOW = _Now()
@@ -707,10 +727,9 @@ class DocView:
         b = self._s._v[self._n]
         if k in self.VERBS:
             def verb(*a):
-                if _NOW.building or _NOW.frame:
-                    raise UIError("B02" if _NOW.building else "S06", "s.%s.%s() inside a %s" % (
-                        self._n, k, "build" if _NOW.building else "draw"),
-                        fix="call it in a handler; name the handler as an action")
+                bad = _gate(OP_WRITE, self._n, self._s)
+                if bad is not None:
+                    raise bad
                 before = b.summary()
                 got = getattr(b, k)(*a)
                 after = b.summary()
@@ -733,10 +752,9 @@ class DocView:
         the text editor types into its buffer and draws it in the handle's
         syntax and wrap; the handle keeps its undo, its saving and the rest
         of its verbs (uitree_doc.DocBuf.adopt). A write in the trace."""
-        if _NOW.building or _NOW.frame:
-            raise UIError("B02" if _NOW.building else "S06", "s.%s.adopt() inside a %s" % (
-                self._n, "build" if _NOW.building else "draw"),
-                fix="call it in a handler; name the handler as an action")
+        bad = _gate(OP_WRITE, self._n, self._s)
+        if bad is not None:
+            raise bad
         b = self._s._v[self._n]
         b.adopt(handle.ed, handle.journal, handle.syntax, handle.wraps())
         self._s._ver[self._n] += 1
@@ -781,25 +799,13 @@ class State:
             raise AttributeError(k)
         if k not in self._t:
             raise _undeclared(k, self._t)
-        if _NOW.building and isinstance(self._t[k], Doc):
-            raise UIError("B01", "s.%s read inside a build" % k, found="s.%s" % k,
-                          fix='"{%s.line}" or another field (%s) in a text; '
-                              'ui.text_editor(%r) shows it' % (k, ", ".join(DOC_FIELDS), k))
-        if _NOW.building:
-            e = UIError("B01", "s.%s read inside a build" % k,
-                        expected="a build names state; it does not read it",
-                        found="s.%s" % k,
-                        fix='"{%s}" in a text, "%s" in a condition or for a two-way control; '
-                            'ui.switch(%r, cases) or rows by kind if the structure depends on it'
-                            % (k, k, k))
-            if _NOW.collect is None:
-                raise e
-            _NOW.collect.append(e)      # the checker's run goes on with the declared value
-            return self._v[k]
-        r = _NOW.reads
-        if r is not None and k not in r:
-            raise UIError("R01", "a canvas draw reads s.%s, which its reads= does not list" % k,
-                          expected="reads=%r" % (list(r) + [k],), fix="add %r to the canvas's reads=" % k)
+        if _NOW.app is not None:
+            e = _gate(OP_READ, k)
+            if e is not None:
+                if _NOW.collect is None or e.code != "B01":
+                    raise e
+                _NOW.collect.append(e)      # the checker's run goes on with the declared value
+                return self._v[k]
         if k in self._derive:
             return self._derive[k]()
         t = self._t[k]
@@ -819,25 +825,12 @@ class State:
         if isinstance(self._t[k], Load) and not _NOW.load_move:
             raise UIError("S03", "s.%s = ...: a load's state is the engine's" % k,
                           fix="s.%s.start() (it hands the ticket), s.%s.done(), s.%s.fail()" % (k, k, k))
-        if _NOW.action is None and not (_NOW.building or _NOW.frame) and _NOW.app is None:
-            raise UIError("S06", "s.%s written outside a handler" % k,
-                          expected="writes happen in handlers; a service posts",
-                          fix='ui.post("HOOK", value) from the service, and the hook writes s.%s' % k)
-        if k in self._derive:
-            raise UIError("S09", "s.%s = ...: %s is derived; the engine computes it, nobody writes it" % (k, k),
-                          fix="write the names its expression reads")
-        if _NOW.building:
-            e = UIError("B02", "s.%s written inside a build" % k,
-                        expected="a build names state; handlers write it",
-                        fix="name the handler as an action (on=\"name\"); do not call it")
-            if _NOW.collect is None:
+        e = _gate(OP_WRITE, k, self)
+        if e is not None:
+            if _NOW.collect is None or e.code != "B02":
                 raise e
-            _NOW.collect.append(e)
+            _NOW.collect.append(e)      # the checker's run goes on
             return
-        if _NOW.frame:
-            raise UIError("S06", "s.%s written inside a draw" % k,
-                          expected="writes happen in handlers",
-                          fix="write it in the handler of the event; a draw reads")
         old = self._v[k]
         if type(val) is type(old) and type(val) in _SAME_OK and val == old:
             return                      # the value it holds, checked when it was written: a poll's read, no string made
@@ -972,14 +965,11 @@ def _change(t, old, new):
 # -- declarations: each app module's state, actions, hooks, labels and work -----
 
 def _command(name):
-    """A command (push, pop, focus, after, post) is a handler's: never a
-    build's (B02), never outside a handler (A10). Returns the app."""
-    if _NOW.building:
-        raise UIError("B02", "ui.%s inside a build" % name, expected="a build names; handlers act",
-                      fix='name an action the node fires (on="NAME"), and call ui.%s in its handler' % name)
-    if _NOW.app is None:
-        raise UIError("A10", "ui.%s outside a handler" % name,
-                      fix="call ui.%s from a handler or the opened hook; a service posts" % name)
+    """A command (push, pop, focus, after, cancel) is a handler's: the run
+    rules refuse it in a build (B02) and outside a handler (A10). Returns the app."""
+    e = _gate(OP_COMMAND, name)
+    if e is not None:
+        raise e
     return _NOW.app
 
 
@@ -1542,15 +1532,11 @@ def _shell_refused(kind, props, where):
 
 
 def _checked(kind, k, v, where):
-    """The contract's check of prop `k` of a `kind` node, its value's class included: N01, N04
-    or T03 at the call's line; O04 for a `when=` or `off=` the kind does not take."""
+    """The contract's check of prop `k` of a `kind` node, its value's class included, at the
+    call's line."""
     bad = _check_prop and _check_prop(kind, k, _vclass(v), v if type(v) is str else None)
     if bad is not None:
         code, what, expected, fix = bad
-        if code == "N01" and k in ("when", "off"):
-            raise UIError("O04", "ui.%s has %s=, and it is neither an action's site nor a two-way control"
-                          % (kind, k), where=where, expected="when= and off= on the action",
-                          fix='ui.action(NAME, LABEL, fn, when=..., off="grey")')
         raise UIError(code, what, expected=expected or None, fix=fix, where=where)
 
 
@@ -1619,12 +1605,6 @@ def _node(kind, key, props, where, act=None):
                       fix='put it in a placed page\'s column, its cells down it; or dir="row" along the row')
     if n.key is None:
         n.key = "%s#%d" % (kind, len(parent.kids))
-    for k in parent.kids:
-        if k.key == n.key:
-            raise UIError("N02", "two nodes keyed %r under %r" % (n.key, parent.key), where=where,
-                          found="the first at line %s" % k.where[1],
-                          fix="a node's identity is its action or state name: one per parent; "
-                              "give a button arg= to tell two apart")
     n.parent = parent
     parent.kids.append(n)
     return n
@@ -2333,12 +2313,7 @@ def panes(dir, key=None, **p):
             if _st()._t[nm].base is not TEXT:
                 raise UIError("T03", "ui.panes %s=%r is %s" % (prop, nm, _st()._t[nm]), where=where,
                               fix='%s=ui.opt("") in the state: the engine writes a pane\'s key' % nm)
-    n = _node("panes", key, dict(p, dir=dir), where)
-    if n.parent is not None and n.parent.kind in ("pane", "panes") and (
-            p.get("focused") is not None or p.get("grown") is not None):
-        raise UIError("N03", "ui.panes(%r) focused=/grown= on panes inside panes" % key, where=where,
-                      fix="name them on the outermost ui.panes: pane focus and grow are the workspace's")
-    return n
+    return _node("panes", key, dict(p, dir=dir), where)
 
 
 def pane(key, **p):
@@ -2461,16 +2436,6 @@ def _anchors(root):
     walk(root)
 
     def check(n):
-        if n.kind == "panes":
-            # exactly one grows among the children shown together: one, or
-            # several each shown by a condition (the layout holds the rest)
-            grow = [k.key for k in n.kids if k.l.get("grow") or (
-                k.kind in ("pane", "panes") and "size" not in k.l)]
-            always = [k for k in n.kids if k.key in grow and "shown" not in k.src]
-            if not grow or len(always) > 1 or (always and len(grow) > 1):
-                raise UIError("N07", "ui.panes has %d children that grow" % len(grow), where=n.where,
-                              found=", ".join(map(str, grow)) or "none",
-                              fix='exactly one grows; the others hold size="name", start=N')
         anc = n.src.get("anchor") if n.kind == "popover" else None
         for a in (_branches(anc) if anc is not None else ()):
             key, _, part = a.partition(".")
@@ -2545,13 +2510,10 @@ def fade(rect, top):
 
 
 def _q(name, *a):
-    app = _NOW.app
-    if _NOW.building:
-        raise UIError("B01", "ui.%s inside a build: a build asks the engine nothing" % name,
-                      fix="a text or a condition the engine evaluates; a canvas asks in its draw")
-    if app is None:
-        raise UIError("A10", "ui.%s outside a handler or a draw" % name, fix='ask it in a handler or a canvas draw')
-    return app.query(name, *a)
+    e = _gate(OP_ASK, name) or (_gate(OP_COMMAND, name) if _NOW.app is None else None)
+    if e is not None:
+        raise e                 # with no app running there is none to answer: as a command, A10
+    return _NOW.app.query(name, *a)
 
 
 def _removed(name, fix):
@@ -2590,6 +2552,22 @@ class Builder:
     def query(self, name, *a):
         return self.QUERIES[name](*a)
 
+    _running = RUN_HANDLER     # what runs, as a build with no store (the checker's) keeps it
+
+    def runs(self, what, node=-1):
+        """Enter `what` (RUN_*; `node` the canvas a draw is of): what ran
+        before, to enter again on the way out. An engine tells its store."""
+        was, self._running = self._running, what
+        return was
+
+    def gate(self, op, k):
+        """Op `op` on `k` now: None, or the run rule's refusal (code, what,
+        expected, found, fix), the engine's rules (uit_check_run) asked with
+        what this build runs."""
+        if _check_run is None:
+            return None
+        return _check_run(self._running, op, 1 if op == OP_WRITE and k in self.s._derive else 0, k)
+
     # What the engine computes (native/moy_uitree), as a build with no
     # engine (the checker's) reads it: a derive at its type's zero, every
     # action's when= holding, no derive reading anything.
@@ -2624,11 +2602,13 @@ class Builder:
         _NOW.app = self
         self.stack, self.ctx, self.root = [], Ctx(), None
         _NOW.building = True
+        ran = self.runs(RUN_BUILD)
         try:
             r = self.pages[-1]()
             if r is not None:
                 raise UIError("N01", "a page function returned a value", fix="a page function describes; it returns nothing")
         finally:
+            self.runs(ran)
             _NOW.building = False
             _NOW.app = was
         if self.root is None:
@@ -2766,8 +2746,9 @@ def post(name, arg=None, ticket=None):
     """G12: a service hands the app a value from outside any handler: the
     hook `name` runs before the next frame. A post whose ticket a later
     start() made stale is dropped there, and traced."""
-    if _NOW.building:
-        raise UIError("B02", "ui.post inside a build", fix="post from a service's callback; a build names")
+    e = _gate(OP_POST, "post")
+    if e is not None:
+        raise e
     d = _d()
     a = d.actions.get(name)
     if a is None or not a.hook:

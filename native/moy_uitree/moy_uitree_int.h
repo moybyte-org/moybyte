@@ -26,7 +26,7 @@ void uit_mfree(void *p);
 #endif
 
 #define UIT_NONE 0xFFFFu
-#define UIT_ERR 160             // bytes of a failure's words
+#define UIT_ERR 256             // bytes of a failure's words
 #define UIT_ID_MAX 31           // bytes of a node id the toolkit keeps
 #define UIT_FIELDS 16
 
@@ -364,6 +364,7 @@ struct uit {
     uit_id_t *ids, *prev;
     int nids, nprev, cids, cprev;
     uit_id_t focused;
+    int16_t err_node;           // the node uit_build_end's refusal names, -1 none (`uit_error_node`)
     int has_focused;
     uint8_t editing;            // the focused stop is a field whose edit is open (moy_ui_api_typing)
     char focus_key[UIT_ID_MAX + 1];
@@ -452,6 +453,8 @@ struct uit {
     int crects;
     uit_mc_t *mcells;           // a pass's model row cells (`put_cell`): UIT_MCELLS, made at the first
     uint8_t nmcells;
+    uint8_t err_fix;            // the last refusal's fix follows its words in `err` (a run rule's)
+    uint8_t running;            // what the front runs now (UIT_RUN_*, `uit_run`): the run rules' ask
     uit_arr_t *arr;             // the panes' answers (a page with panes or a hosted body)
     uint8_t has_panes;
     int16_t du;                 // the desk unit the host hands (`uit_panes_set`), a run's frame its own
@@ -459,6 +462,7 @@ struct uit {
     int16_t sc;                 // the scale a 1x spacing is multiplied by (`uit_set_scale`; 0: 2 on a desk, else fs)
     int16_t pane_cur;           // the pane the keys reach, -1 none
     int16_t late[8];            // the popovers and dialogs a stack draws last, over it
+    int16_t run_node;           // the canvas whose draw runs, -1 none
     int nlate;
     // a part's rect a front end placed this frame, that a popover hangs from ("code.caret")
     uit_anc_t *anc;             // UIT_ANCS, made at the first

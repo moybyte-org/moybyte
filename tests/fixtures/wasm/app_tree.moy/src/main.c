@@ -28,11 +28,11 @@ static void page(void) {
             ut_toggle("muted", "Mute");
             ut_progress("{level}", "Level", 10);
             ut_info("Presses", "{count}");
+            ut_link("add", NULL);
         }
         ut_group("Name") {
             ut_field("name", "Name");
             ut_button("add", NULL);
-            ut_link("add", NULL);
         }
     }
 }

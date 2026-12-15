@@ -2,6 +2,7 @@
 #   lib                          the library, its functions bound (_SIGS)
 #   check_prop                   a node prop's value checked by the C's own table
 #   check_decl                   a declaration or a build's rule, the C's
+#   check_run                    a run rule asked with no store (what runs: none)
 #   layout                       the C's layout constants
 #   mem                          the engine's bytes, as the board module's mem()
 #   Engine                       one uit_t: the MicroPython face's Engine, name for name
@@ -49,6 +50,7 @@ _SIGS = (
     ("uit_error", [_P], _S),
     ("uit_error_code", [_P], _S),
     ("uit_error_fix", [_P], _S),
+    ("uit_error_node", [_P], _I),
     ("uit_state", [_P, _S, _I, _S, _Z], _I),
     ("uit_model", [_P, _I, _S, _Z, _S, _I, _I], _I),
     ("uit_field_enum", [_P, _I, _I, _S, _Z], _I),
@@ -70,6 +72,11 @@ _SIGS = (
     ("uit_draft", [_P, _S, c.POINTER(_Z)], c.POINTER(c.c_char)),
     ("uit_stop", [_P, _I, c.c_char_p, _Z], _I),
     ("uit_leave", [_P], _I),
+    ("uit_run", [_P, _I, _I], _I),
+    ("uit_running", [_P], _I),
+    ("uit_write", [_P, _I], _I),
+    ("uit_read", [_P, _I], _I),
+    ("uit_command", [_P, _I, _S], _I),
     ("uit_set_int", [_P, _I, c.c_int32], _I),
     ("uit_set_num", [_P, _I, c.c_double], _I),
     ("uit_set_absent", [_P, _I], _I),
@@ -156,6 +163,7 @@ _SIGS = (
     ("uit_check_prop", [_S, _S, _I, _S, c.c_char_p, _Z], _S),
     ("uit_prop_words", [_S, _S], _S),
     ("uit_check_decl", [_S, c.c_char_p, _Z, c.c_char_p, _Z], _S),
+    ("uit_check_run", [_I, _I, _I, _S, c.c_char_p, _Z], _S),
     ("uit_save", [_P, c.c_char_p, _Z, _S, c.c_uint32, c.c_char_p, _Z], _I),
     ("uit_load", [_P, c.c_char_p, _Z, _S, _S], _I),
     ("uit_mem", [c.POINTER(c.c_uint32)], None),
@@ -191,6 +199,16 @@ def check_prop(kind, prop, vc, word):
         return None
     parts = out.value.decode("utf-8").split("\x1f")
     return (code.decode("ascii"), parts[0], parts[1], parts[2])
+
+
+def check_run(running, op, flags, name):
+    """None, or (code, what, expected, found, fix): uit_check_run, the run
+    rules a front with no store asks, as the MicroPython module's `check_run`."""
+    out = c.create_string_buffer(1024)
+    code = lib().uit_check_run(running, op, flags, b(name), out, 1024)
+    if code is None:
+        return None
+    return (code.decode("ascii"),) + tuple(out.value.decode("utf-8").split("\x1f")[:4])
 
 
 def check_decl(rule, args):
@@ -286,6 +304,9 @@ class Engine:
     def error_fix(self):
         return self._L.uit_error_fix(self._e).decode("utf-8")
 
+    def error_node(self):
+        return self._L.uit_error_node(self._e)
+
     def state(self, name, ty, values):
         return self._L.uit_state(self._e, b(name), ty, values, len(values) if values else 0)
 
@@ -358,6 +379,21 @@ class Engine:
         """The last frame's stop `i`: (kind, id), None past the last."""
         k = self._L.uit_stop(self._e, i, self._buf, 512)
         return None if k < 0 else (k, self._buf.value.decode("utf-8"))
+
+    def run(self, what, node):
+        return self._L.uit_run(self._e, what, node)
+
+    def running(self):
+        return self._L.uit_running(self._e)
+
+    def write(self, slot):
+        return self._L.uit_write(self._e, slot)
+
+    def read(self, slot):
+        return self._L.uit_read(self._e, slot)
+
+    def command(self, op, name):
+        return self._L.uit_command(self._e, op, b(name))
 
     def set_int(self, slot, v):
         return self._L.uit_set_int(self._e, slot, v)

@@ -105,6 +105,8 @@ void uit_close(uit_t *e);
 const char *uit_error(const uit_t *e);
 // The contract's code of the last error when it was UIT_E_CHECK ("T02"), else "".
 const char *uit_error_code(const uit_t *e);
+// The node uit_build_end's refusal names (a front reports it at that node's line), -1 none.
+int uit_error_node(const uit_t *e);
 // The fix for that code where the engine's own checks raised it (its compiler,
 // uit_derive, uit_live, uit_want_focus): one line, the same on every front; "" else.
 const char *uit_error_fix(const uit_t *e);
@@ -164,6 +166,21 @@ int uit_expr_holds(uit_t *e, int x);
 // Action `a`'s when= holds now (1 where it has none).
 int uit_action_holds(uit_t *e, int a);
 const char *uit_expr_text(uit_t *e, int x, size_t *n);
+
+// -- what runs: the run rules (moy_uitree_check.h's uit_check_run) --------------
+// The front enters `what` (UIT_RUN_*: a handler, a build, canvas `node`'s draw; UIT_RUN_NONE
+// outside them): it answers what ran before, which the front enters again as it leaves.
+int uit_run(uit_t *e, int what, int node);
+int uit_running(const uit_t *e);
+// A write to slot `slot` now (the app's, before the front stores it): 0, or UIT_E_CHECK (S09 a
+// derive, B02 in a build, S06 in a draw or outside a handler), the refusal's fix uit_error_fix's.
+int uit_write(uit_t *e, int slot);
+// A read of slot `slot` now: 0, or UIT_E_CHECK (B01 in a build, R01 in the draw of a canvas
+// whose reads= does not list it).
+int uit_read(uit_t *e, int slot);
+// Command, question or post `name` (UIT_OP_COMMAND, UIT_OP_ASK, UIT_OP_POST) now: 0, or
+// UIT_E_CHECK (B01 a question in a build, B02 a command or a post in one, A10 outside a handler).
+int uit_command(uit_t *e, int op, const char *name);
 
 // -- state, written by the front end (a handler's commit) ------------------
 int uit_set_int(uit_t *e, int slot, int32_t v);

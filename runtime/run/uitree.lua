@@ -110,6 +110,27 @@ if RULE == nil then
   fail("E00", "load", "the UI tree's rules are not in this build", "a build with native/moy_uitree", "none")
 end
 
+-- the engine's run rules (moy_uitree_check.h's uit_check_run), asked with no store:
+-- __moy_uitree_run(running, op, flags, name) answers nil, or the code and message
+local RUN = __moy_uitree_run
+__moy_uitree_run = nil
+-- what runs (uit_run) and what it does: the store answers each by them (BACK.gate)
+local RUN_NONE, RUN_HANDLER, RUN_BUILD = 0, 1, 2
+local OP_WRITE, OP_READ, OP_COMMAND, OP_ASK, OP_POST = 0, 1, 2, 3, 4
+
+-- op `op` on `k` (a state's name, or a command's) now, as the app's store answers it: its
+-- refusal raised at `at`
+local function gate(op, k, at)
+  local code, what, expected, found, fix = BACK.gate(op, k)
+  if code then fail(code, at, what, expected ~= "" and expected or nil, found ~= "" and found or nil, fix) end
+end
+
+-- a handler entered (its label) or left (nil): the store runs it
+local function handling(label)
+  in_handler = label
+  BACK.runs(label and RUN_HANDLER or RUN_NONE)
+end
+
 -- a declared type's name as the rules name it
 local function tkind(v)
   if v.opt then return "opt" end
@@ -505,28 +526,13 @@ local function diff(order, a, b)
   return #out > 0 and table.concat(out, ", ") or nil
 end
 
-local function writable(k, at)
-  if not in_handler then
-    fail("S06", at, "a write to " .. q(k) .. " outside a handler", "a write in a handler",
-         sealed and "a write from a service or a callback" or "a write at the module's top level",
-         sealed and "ui.post(\"HOOK\", arg) from the service, and write it in that hook"
-         or "write it in the opened hook: ui.hook(\"opened\", function() ... end)")
-  end
-end
 
 local function touched(k) GEN = GEN + 1; VER[k] = (VER[k] or 0) + 1 end
 
 local function setv(k, v, why, at)
   local ty = DECL[k]
   if not ty then undeclared(k, at) end
-  if ty.derived then
-    fail("S09", at, q(k) .. " is a derive, and nobody writes it", "a write to a name it reads", "a write",
-         "write the names it reads: " .. ty.derived)
-  end
-  if building then
-    fail("B02", at, "the build of " .. q(building) .. " writes " .. q(k), "a build that only describes",
-         "a write", "name an action the node fires: { on = \"add\" }")
-  end
+  gate(OP_WRITE, k, at)
   local old = V[k]
   if ty.t == "model" then
     fail("S03", at, q(k) .. " is a model, written by its verbs", "s." .. k .. ":set(rows)", "an assignment",
@@ -580,7 +586,6 @@ local function setv(k, v, why, at)
     if old == v then return end
     what = show(old) .. " -> " .. show(v)
   end
-  writable(k, at)
   V[k] = v
   touched(k)
   trace("state", k, what .. "   (in " .. (why or in_handler) .. ")")
@@ -588,23 +593,10 @@ end
 
 local SYS_T = { desk = BOOL, handheld = BOOL, tall = BOOL, wide = BOOL, focus = TEXT }
 
-local function no_read_in_build(what, at)
-  if building then
-    fail("B01", at, "the build of " .. q(building) .. " reads " .. what,
-         "a template, a condition, a switch or rows naming it", what .. " read in Lua",
-         "write \"{NAME}\" in a template, or shown = \"NAME\"")
-  end
-end
-
-local READS = nil               -- while a canvas draws: the states its reads= names, by name
 local function getv(k, at)
   local ty = DECL[k]
   if not ty then undeclared(k, at) end
-  no_read_in_build(q(k), at)
-  if READS and not READS[k] then
-    fail("R01", at, "a canvas draw reads s." .. k .. ", which its reads does not list",
-         "reads = { ..., " .. q(k) .. " }", q(k), "add " .. q(k) .. " to the canvas's reads")
-  end
+  gate(OP_READ, k, at)
   if ty.derived then return BACK.derived(k) end
   local v = V[k]
   if ty.t == "record" then return v and frozen(v, k, ty) or nil end
@@ -638,10 +630,7 @@ local function copy_row(m, r, at, what)
   for f, v in pairs(raw(r)) do c[f] = v end
   return c
 end
-local function model_write(m, at)
-  writable(m.name, at)
-  if building then fail("B02", at, "the build of " .. q(building) .. " writes " .. q(m.name), "no write", "a model write") end
-end
+local function model_write(m, at) gate(OP_WRITE, m.name, at) end
 local function model_changed(m, detail)
   touched(m.name)
   trace("state", m.name, detail .. "   (in " .. (in_handler or "?") .. ")")
@@ -937,10 +926,6 @@ local function check_opts(kind, o, at)
     end
     local ty, code, what, expected, fix = CHECK(kind, k, vclass(v) | VC_APP, type(v) == "string" and v or nil)
     if code then
-      if not ty and (k == "when" or k == "off") then
-        fail("O04", at, "ui." .. kind .. " has " .. k .. ", and it is neither an action's site nor a two-way control",
-             "when and off on the action", q(k), "ui.action(NAME, LABEL, fn, { when = ..., off = \"grey\" })")
-      end
       fail(code, at, what, expected ~= "" and expected or fix, ty and describe(v) or q(k), fix ~= "" and fix or nil)
     end
     -- the table took the value; the engine compiles its templates and conditions as the page
@@ -1251,7 +1236,6 @@ function T.rows(name, o, body)
   local at = where()
   if body == nil and type(o) == "function" then o, body = nil, o end
   local n = node("rows", at)
-  if ROWCTX then fail("N03", at, "ui.rows inside a row", "rows at a page's level", "rows in rows") end
   local m = model_arg("rows", name, at)
   n.a[1] = name
   n.o = check_opts("rows", o, at)
@@ -1477,7 +1461,6 @@ end
 function T.item(name, o)
   local at = where()
   local n = node("item", at)
-  if n.up.kind ~= "menu" then fail("N03", at, "ui.item outside a ui.menu", "items in a menu's body", "ui." .. n.up.kind) end
   n.o = check_opts("item", o, at)
   use_action(name, row_hands(), at, "ui.item(" .. q(name) .. ")", true)
   n.action = name
@@ -1489,7 +1472,6 @@ function T.table(name, o, body)
   local at = where()
   if body == nil and type(o) == "function" then o, body = nil, o end
   local n = node("table", at)
-  if ROWCTX then fail("N03", at, "ui.table inside a row", "a table at a page's level", "a table in rows") end
   local m = model_arg("table", name, at)
   n.a[1] = name
   n.o = check_opts("table", o, at)
@@ -1508,12 +1490,6 @@ function T.table(name, o, body)
   local ok, err = pcall(run_body, c, body)
   ROWCTX = sr
   if not ok then error(err, 0) end
-  local parts = n.o.row ~= nil and #c.kids == 1 and c.kids[1].kind == "canvas"
-  for _, k in ipairs(c.kids) do       -- (with row=, one canvas that draws each row)
-    if k.kind ~= "col" and not parts then
-      fail("N03", k.at, "ui." .. k.kind .. " in a ui.table", "ui.col, one a column, or with row= one ui.canvas", "ui." .. k.kind)
-    end
-  end
   if n.o.cols and #n.o.cols ~= #c.kids then
     fail("N01", at, "ui.table(" .. q(name) .. ") has " .. #n.o.cols .. " headers and " .. #c.kids .. " columns", "one header a column", tostring(#c.kids))
   end
@@ -1570,7 +1546,6 @@ function T.cards(name, o, body)
   local at = where()
   if body == nil and type(o) == "function" then o, body = nil, o end
   local n = node("cards", at)
-  if ROWCTX then fail("N03", at, "ui.cards inside a row", "cards at a page's level", "cards in rows") end
   local m = model_arg("cards", name, at)
   n.a[1] = name
   n.o = check_opts("cards", o, at)
@@ -1599,9 +1574,6 @@ function T.cards(name, o, body)
   local ok, err = pcall(run_body, c, body)
   ROWCTX = sr
   if not ok then error(err, 0) end
-  if #c.kids ~= 1 or c.kids[1].kind ~= "card" then
-    fail("N03", at, "ui.cards(" .. q(name) .. ")'s body is not one ui.card", "one ui.card, drawn a row", #c.kids == 1 and "ui." .. c.kids[1].kind or #c.kids .. " nodes")
-  end
   n.body = c
   return n
 end
@@ -1611,7 +1583,6 @@ end
 function T.hints(name, o)
   local at = where()
   local n = node("hints", at)
-  if ROWCTX then fail("N03", at, "ui.hints inside a row", "hints at a page's level", "hints in rows") end
   local m = model_arg("hints", name, at)
   n.a[1] = name
   local sr = ROWCTX
@@ -1627,7 +1598,6 @@ end
 function T.card(name, o)
   local at = where()
   local n = node("card", at)
-  if n.up.kind ~= "case" or not ROWCTX then fail("N03", at, "ui.card outside a ui.cards", "a card in a ui.cards' body", "ui." .. n.up.kind) end
   n.o = check_opts("card", o, at)
   use_action(name, row_hands(), at, "ui.card(" .. q(name) .. ")", true)
   n.action = name
@@ -1726,10 +1696,6 @@ function T.panes(dir, ...)
   for _, p in ipairs({ "focused", "grown" }) do
     if n.o[p] ~= nil then
       pane_state("panes", p, n.o[p], "text", true, at, n.o[p] .. " = ui.opt(\"\") in the state: the engine writes a pane's key")
-      if n.up.kind == "pane" or n.up.kind == "panes" then
-        fail("N03", at, "ui.panes' " .. p .. " on panes inside panes", "focused and grown on the outermost ui.panes",
-             "panes in a ui." .. n.up.kind, "name them on the outermost ui.panes: pane focus and grow are the workspace's")
-      end
     end
   end
   if n.o_key then n.o.key = n.o_key end
@@ -1795,28 +1761,6 @@ function T.tools(key, ...)
   return n
 end
 
--- exactly one child of a ui.panes grows among the children shown together: one, or several each
--- shown by a condition (the layout holds the rest)
-local function panes_grow(n)
-  if n.kind == "panes" then
-    local grow, always = {}, 0
-    for i, k in ipairs(n.kids) do
-      if k.o.grow or ((k.kind == "pane" or k.kind == "panes") and k.o.size == nil) then
-        grow[#grow + 1] = k.o.key or k.kind .. "#" .. (i - 1)
-        if k.o.shown == nil then always = always + 1 end
-      end
-    end
-    if #grow == 0 or always > 1 or (always > 0 and #grow > 1) then
-      fail("N07", n.at, "ui.panes has " .. #grow .. " children that grow", "exactly one that grows",
-           #grow > 0 and table.concat(grow, ", ") or "none", "exactly one grows; the others hold size = \"name\", start = N")
-    end
-  end
-  for _, k in ipairs(n.kids) do panes_grow(k) end
-  for _, c in pairs(n.built or {}) do panes_grow(c) end
-  if n.body then panes_grow(n.body) end
-  for _, c in pairs(n.cases or {}) do panes_grow(c) end
-end
-
 -- a rect the app draws itself: draw(x, y, w, h) is called inside each
 -- frame, with the cart's own verbs, and writes no state; a canvas that
 -- stands in a model's row (a rows list's body, or a table's child, which
@@ -1863,7 +1807,7 @@ T.list = not_here("ui.list", "ui.rows(MODEL, { current = ..., check = true }, fu
 T.on = not_here("ui.on", "the handler is the third argument of ui.action or the second of ui.hook")
 
 -- identity: a node's key is its head where that is a name, else its kind and a
--- number; two siblings with one key are N02
+-- number (two siblings with one key the engine refuses, N02)
 local function ident(k)
   if k.o.key then return k.o.key end
   if k.kind == "item" then return k.action end
@@ -1876,17 +1820,8 @@ local function ident(k)
 end
 local function finish(n, path)
   n.path = path
-  local seen = {}
   for i, k in ipairs(n.kids) do
-    local key = ident(k)
-    if not key then
-      key = k.kind .. "#" .. (i - 1)        -- a node with no key: its kind and place
-    elseif seen[key] then
-      fail("N02", k.at, "two nodes keyed " .. q(key) .. " under " .. q(path), "one node per key",
-           "a second " .. k.kind .. " (the first at " .. seen[key] .. ")", "a key of its own: { key = \"...\" }")
-    end
-    seen[key] = k.at
-    k.rkey = key
+    k.rkey = ident(k) or k.kind .. "#" .. (i - 1)        -- a node with no key: its kind and place
     -- the engine's id: the keys from the page, an unkeyed node by its place
     -- alone (an id is at most 31 bytes, F-17)
     finish(k, path .. "/" .. (ident(k) or tostring(i - 1)))
@@ -1897,30 +1832,16 @@ local function finish(n, path)
   for _, c in pairs(n.cases or {}) do finish(c, path) end
 end
 
--- page regions: a head, one scroll, a foot; overlays anywhere at the root
-local function regions(root)
-  local scroll = nil
-  for _, k in ipairs(root.kids) do
-    if k.kind == "scroll" then
-      if scroll then fail("N03", k.at, "a second ui.scroll on the page", "one scroll", "two") end
-      scroll = k
-    elseif scroll and k.kind ~= "foot" and k.kind ~= "popover" and k.kind ~= "dialog" then
-      fail("N03", k.at, "ui." .. k.kind .. " follows the page's scroll outside the foot", "it inside the scroll, or in ui.foot",
-           "after the scroll")
-    end
-  end
-end
-
 -- -- pages, the commit and the commands --------------------------------------------------
 
 local function build_page(p)
   local root = setmetatable({ kind = "page", a = { p.def.title }, o = { status = p.def.status }, kids = {}, at = p.def.at }, NodeMT)
   building = p.def.name
+  local ran = BACK.runs(RUN_BUILD)
   local ok, err = pcall(run_body, root, p.def.fn)
+  BACK.runs(ran)
   building = nil
   if not ok then error(err, 0) end
-  regions(root)
-  panes_grow(root)
   finish(root, p.def.name)
   p.root = root
   trace("build", p.def.name, "page (builds " .. T.stats.builds .. ")")
@@ -1957,16 +1878,10 @@ local function fire_placed(name, from, ...)
 end
 local function fire_fn(fn, label, from) queue[#queue + 1] = { fn = fn, label = label, from = from } end
 
-local function no_command_in_build(what, at)
-  if building then
-    fail("B02", at, what .. " in the build of " .. q(building), "a command in a handler", "a build",
-         "name an action the node fires: { on = \"NAME\" }")
-  end
-end
 
 function T.push(name, row)
   local at = where()
-  no_command_in_build("ui.push", at)
+  gate(OP_COMMAND, "push", at)
   local p = page_def(name, at)
   if p.arg then
     if row == nil then
@@ -1995,7 +1910,7 @@ function T.push(name, row)
 end
 function T.pop()
   local at = where()
-  no_command_in_build("ui.pop", at)
+  gate(OP_COMMAND, "pop", at)
   if #stack > 1 then
     local under = stack[#stack - 1]
     trace("page", "back", "page " .. (#stack - 1) .. (under.refocus_name and ", focus back to " .. q(under.refocus_name) or ""))
@@ -2036,10 +1951,7 @@ end
 -- first; a timer with no key is keyed by its action
 function T.after(ms, name, key)
   local at = where()
-  no_command_in_build("ui.after", at)
-  if not in_handler then
-    fail("A10", at, "ui.after outside a handler", "a call from a handler or the opened hook", sealed and "a service or a callback" or "the top level")
-  end
+  gate(OP_COMMAND, "after", at)
   if math.type(ms) ~= "integer" or ms < 0 then
     fail("N01", at, "ui.after's delay is " .. describe(ms), "an int of milliseconds", describe(ms), "ui.after(1200, \"NAME\")")
   end
@@ -2058,11 +1970,7 @@ end
 -- action's name for one armed with none (F-41)
 function T.cancel(key)
   local at = where()
-  no_command_in_build("ui.cancel", at)
-  if not in_handler then
-    fail("A10", at, "ui.cancel outside a handler", "a call from a handler or the opened hook",
-         sealed and "a service or a callback" or "the top level")
-  end
+  gate(OP_COMMAND, "cancel", at)
   if key == nil then fail("N01", at, "ui.cancel names no timer", "a timer's key, or its action's name", "nil") end
   for i = #timers, 1, -1 do
     if timers[i].id == key then
@@ -2115,9 +2023,11 @@ local function run_works()
         local vers = {}
         for k, v in pairs(VER) do vers[k] = v end
         local t0 = clock_ms()
-        in_handler, TRACE_OFF = "work " .. w.name, true
+        handling("work " .. w.name)
+        TRACE_OFF = true
         local ok, e = pcall(w.fn)
-        in_handler, TRACE_OFF = nil, false
+        handling(nil)
+        TRACE_OFF = false
         if not ok then error(e, 0) end
         local ms = clock_ms() - t0
         run.steps, run.ms = run.steps + 1, run.ms + ms
@@ -2131,7 +2041,7 @@ end
 -- a service reaches the app by posting a hook, run before the next frame
 function T.post(name, arg)
   local at = where()
-  no_command_in_build("ui.post", at)
+  gate(OP_POST, "post", at)
   local a = ACTIONS[name]
   if not a or not a.hook then
     fail("A01", at, "ui.post names " .. describe(name) .. ", which is no hook", "a hook", a and "the action " .. q(name) or describe(name),
@@ -2149,13 +2059,13 @@ function T.focus(key)
     fail("N04", at, "ui.focus() reads focus back", "ui.focus(KEY), a command", "a read", "\"{@focus}\" in a template")
   end
   if type(key) ~= "string" then fail("N01", at, "ui.focus's key is " .. describe(key), "a node's key", describe(key)) end
-  no_command_in_build("ui.focus", at)
+  gate(OP_COMMAND, "focus", at)
   R.pending_focus = { key = key, at = at }
 end
 
 T.sys = setmetatable({}, {
   __index = function(_, k)
-    no_read_in_build("@" .. tostring(k), where())
+    gate(OP_ASK, "sys", where())
     if SYS_T[k] == nil then fail("T02", where(), "ui.sys has no " .. q(k), "one of " .. table.concat(sorted_keys(SYS_T), ", "), q(k)) end
     return SYS[k]
   end,
@@ -2176,14 +2086,14 @@ T.F1, T.LEFT, T.RIGHT, T.UP, T.DOWN, T.PGUP, T.PGDN, T.HOME, T.END =
   0x101, 0x110, 0x111, 0x112, 0x113, 0x114, 0x115, 0x116, 0x117
 
 function T.key()
-  no_read_in_build("ui.key()", where())
+  gate(OP_ASK, "key", where())
   if not KEYF then return 0, 0, false end
   local ev, press = KEYF()
   return ev & 0xFFFF, ev >> 16, press ~= 0
 end
 
 function T.mods()
-  no_read_in_build("ui.mods()", where())
+  gate(OP_ASK, "mods", where())
   if not KEYF then return 0 end
   local _, _, mods = KEYF()
   return mods
@@ -2221,19 +2131,19 @@ local function run_queue()
           trace("skip", a.name, "from " .. h.from .. " (its unit " .. a.unit .. " is not shown)")
         elseif a.push then
           trace("action", a.name, "from " .. h.from .. (h.placed and "" or where_on(h.from)))
-          in_handler = a.name
+          handling(a.name)
           T.push(a.push)
-          in_handler = nil
+          handling(nil)
         else
           trace("action", a.name, "from " .. h.from .. (h.placed and "" or where_on(h.from)))
-          in_handler = a.name
+          handling(a.name)
           a.fn(table.unpack(h.args, 1, h.args.n))
-          in_handler = nil
+          handling(nil)
         end
       else
-        in_handler = h.label
+        handling(h.label)
         h.fn()
-        in_handler = nil
+        handling(nil)
       end
     end
   end
@@ -2244,9 +2154,9 @@ end
 function T._fire(name, ...)
   local a = ACTIONS[name]
   if not a then fail("A01", where(), q(name) .. " is no action or hook", "a declared name", q(name)) end
-  in_handler = name
+  handling(name)
   local ok, e = pcall(a.fn, ...)
-  in_handler = nil
+  handling(nil)
   if not ok then error(e, 0) end
 end
 
@@ -2266,9 +2176,9 @@ local function open()
     local arg = rawget(_G, "UI_LAUNCH") or ""
     T.stats.handlers = T.stats.handlers + 1
     trace("action", "opened", "from the engine (open)")
-    in_handler = "opened"
+    handling("opened")
     if h.takes == "arg" then h.fn(arg) else h.fn() end
-    in_handler = nil
+    handling(nil)
   end
 end
 
@@ -2337,12 +2247,12 @@ T._in = {
   fail = fail, q = q, show = show, trace = trace,
   frozen = frozen, event = event, setv = setv, fire = fire, fire_placed = fire_placed, fire_fn = fire_fn, build_page = build_page, page_title = page_title,
   model_of = model_of, touched = touched, bump = function() GEN = GEN + 1 end,
-  reading = function(r) READS = r end,
+  RUN = RUN,
   -- fn(...) run as a handler named `label` (its writes allowed), its answer returned
   as_handler = function(label, fn, ...)
-    in_handler = label
+    handling(label)
     local ok, r = pcall(fn, ...)
-    in_handler = nil
+    handling(nil)
     if not ok then error(r, 0) end
     return r
   end,

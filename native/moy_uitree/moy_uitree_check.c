@@ -236,6 +236,11 @@ const char *uit_check_prop(const char *kind, const char *prop, int vc, const cha
         snprintf(what, sizeof what, why ? "ui.%s %s= is retired" : "ui.%s has no prop '%s'", kind, prop);
         if (why)
             return say(out, n, "N04", what, "", why);
+        if (!strcmp(prop, "when") || !strcmp(prop, "off")) {
+            snprintf(what, sizeof what, "ui.%s has %s=, and it is neither an action's site nor a two-way control",
+                     kind, prop);
+            return say(out, n, "O04", what, "when= and off= on the action", "when= and off= on the action the node fires");
+        }
         takes(K, expected, sizeof expected);
         char nm[80];
         near(K, prop, nm, sizeof nm);
@@ -1287,6 +1292,30 @@ static const char *r_push(const dargs_t *A, char *out, size_t n, dmsg_t *M)
                 IS(A, l, 'l') ? "ui.page(NAME, build) for it" : "push the page function: push=about, where about opens `with ui.page(\"About\"):`");
 }
 
+// "state": NAME, NAMES (a list: the states declared): S01 where NAME is none of them
+static const char *r_state(const dargs_t *A, char *out, size_t n, dmsg_t *M)
+{
+    int k = arg(A, 0), l = arg(A, 1);
+    near_t N = {.score = {-1, -1}};
+    size_t at = 0;
+    M->exp[0] = 0;
+    for (int i = l + 1, m = 0; IS(A, l, 'l') && m < A->v[l].cnt; m++, i = A->v[i].end) {
+        if (!strcmp(A->v[i].s, TXT(A, k)))
+            return NULL;
+        near_add(&N, A->v[i].s, strlen(A->v[i].s), TXT(A, k));
+        if (at + 2 < sizeof M->exp)
+            at += (size_t)snprintf(M->exp + at, sizeof M->exp - at, "%s%s", at ? ", " : "", A->v[i].s);
+    }
+    char nm[88];
+    near_say(&N, nm, sizeof nm);
+    W_("no state named '%s'", TXT(A, k));
+    if (nm[0])
+        F_("did you mean %s?", nm);
+    else
+        F_("declare it in the app's state with its initial value");
+    return say4(out, n, "S01", M->what, at ? M->exp : "a declared state", TXT(A, k), M->fix);
+}
+
 typedef const char *(*drule_fn)(const dargs_t *, char *, size_t, dmsg_t *);
 static const struct {
     const char *name;
@@ -1296,6 +1325,7 @@ static const struct {
     {"labels", r_labels}, {"derive", r_derive}, {"action", r_action}, {"hook", r_hook}, {"work", r_work},
     {"app", r_app}, {"page", r_page}, {"keys", r_keys}, {"twice", r_twice}, {"cases", r_cases},
     {"cover", r_cover}, {"off", r_off}, {"push", r_push}, {"options", r_options}, {"site", r_site},
+    {"state", r_state},
 };
 
 const char *uit_check_decl(const char *rule, const char *args, size_t n, char *out, size_t cap)
@@ -1309,4 +1339,64 @@ const char *uit_check_decl(const char *rule, const char *args, size_t n, char *o
             return RULES[i].fn(&A, out, cap, &M);
     snprintf(out, cap, "no rule '%s'\x1f\x1f\x1f\x1f", rule);
     return "X01";
+}
+
+const char *uit_check_run(int running, int op, int flags, const char *name, char *out, size_t n)
+{
+    char what[120];
+    if (op == UIT_OP_WRITE) {
+        if (flags & UIT_RF_DERIVE) {
+            snprintf(what, sizeof what, "s.%s is a derive: the engine computes it, nobody writes it", name);
+            return say4(out, n, "S09", what, "a write to a name it reads", "a write", "write the names it reads");
+        }
+        if (running == UIT_RUN_BUILD) {
+            snprintf(what, sizeof what, "s.%s written inside a build", name);
+            return say4(out, n, "B02", what, "a build names state; handlers write it", "a write",
+                        "name an action the node fires: on=\"add\"");
+        }
+        if (running == UIT_RUN_DRAW) {
+            snprintf(what, sizeof what, "s.%s written inside a draw", name);
+            return say4(out, n, "S06", what, "writes happen in handlers", "a write in a draw",
+                        "write it in the handler of the event; a draw reads");
+        }
+        if (running == UIT_RUN_NONE) {
+            snprintf(what, sizeof what, "s.%s written outside a handler", name);
+            return say4(out, n, "S06", what, "writes happen in handlers; a service posts", "a write outside one",
+                        "post(\"HOOK\", value) from a service or a callback, and the hook writes it; "
+                        "a first value is written in the opened hook");
+        }
+        return NULL;
+    }
+    if (op == UIT_OP_READ) {
+        if (running == UIT_RUN_BUILD) {
+            snprintf(what, sizeof what, "s.%s read inside a build", name);
+            return say4(out, n, "B01", what, "a build names state; it does not read it", "a read",
+                        "\"{NAME}\" in a text, \"NAME\" in a condition or for a two-way control; a switch "
+                        "or rows by kind where the structure depends on it");
+        }
+        if (running == UIT_RUN_DRAW && (flags & UIT_RF_UNLISTED)) {
+            snprintf(what, sizeof what, "a canvas draw reads s.%s, which its reads= does not list", name);
+            return say4(out, n, "R01", what, "reads= naming it", "a read",
+                        "add it to the canvas's reads=");
+        }
+        return NULL;
+    }
+    // a command (push, pop, focus, after, cancel, damage), a question to the engine, a post
+    if (running == UIT_RUN_BUILD) {
+        snprintf(what, sizeof what, "ui.%s inside a build", name);
+        if (op == UIT_OP_ASK)
+            return say4(out, n, "B01", what, "a build asks the engine nothing", "a question",
+                        "a template, a condition, a switch or rows by kind");
+        return say4(out, n, "B02", what, "a build names; handlers act", "a command",
+                    "name an action the node fires (on=\"NAME\"), and act in its handler");
+    }
+    if (op == UIT_OP_POST || op == UIT_OP_ASK)
+        return NULL;            // a service posts; a question is answered wherever an app runs
+    if (running == UIT_RUN_NONE || (running == UIT_RUN_DRAW && op == UIT_OP_COMMAND)) {
+        snprintf(what, sizeof what, "ui.%s outside a handler", name);
+        return say4(out, n, "A10", what, "a handler",
+                    running == UIT_RUN_DRAW ? "a draw" : "no handler",
+                    "call it from a handler or the opened hook; a service posts");
+    }
+    return NULL;
 }
