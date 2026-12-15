@@ -280,9 +280,9 @@ class PcmPump:
     """The kernel's mix pulled once a frame, where no feeder task runs: the
     host's SDL stream and headless runs, and the browser's page. `rate` is the
     rate the mix is made at; the fraction of a frame `dt` leaves over is
-    carried, so the blocks add up to the rate exactly. `stream` is a compiled
-    cart's `snd` queue on the host (`wasm_binding.HostWasmRun`), mixed in after
-    the synth under the console's level."""
+    carried, so the blocks add up to the rate exactly. `streams` are the open
+    compiled runs' `snd` queues on the host (`wasm_binding.HostWasmRun`), each
+    mixed in after the synth, saturating, at the console's level."""
 
     def __init__(self, rate=22050):
         self.rate = int(rate)
@@ -292,7 +292,7 @@ class PcmPump:
         self._carry = 0.0
         self.rendered = 0
         self.last_pcm = b""         # the last tick's mix
-        self.stream = None
+        self.streams = []
 
     def frames(self, dt):
         want = self.rate * max(0.0, dt) + self._carry
@@ -307,8 +307,8 @@ class PcmPump:
         buf = bytearray(2 * n)
         if self._na is not None:
             self._na.render(buf, n)
-        if self.stream is not None:
-            self.stream.snd_mix(buf, n, self.rate, console_volume())
+        for s in self.streams:
+            s.snd_mix(buf, n, self.rate, console_volume())
         self.rendered += n
         return bytes(buf)
 

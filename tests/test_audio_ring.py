@@ -64,9 +64,14 @@ def aud():
     a = audio_binding.get()
     if a is None:
         pytest.skip("no C compiler: the host has no audio")
-    a.snd_close()
+    _close_all(a)
     yield a
-    a.snd_close()
+    _close_all(a)
+
+
+def _close_all(a):
+    for s in range(1, a.SND_STREAMS + 1):
+        a.snd_close(s)
 
 
 def _drain(a, frames):
@@ -76,16 +81,19 @@ def _drain(a, frames):
 
 
 def test_the_ring_is_as_deep_as_the_app_asks(aud):
-    assert aud.snd_open(256) == 1
-    assert aud.snd() == 256
+    s = aud.snd_open(256)
+    assert s > 0 and aud.snd(s) == 256
     tone = array.array("h", [1000] * 300)
-    assert aud.snd(tone) == 256          # the rest is the caller's to offer again
-    assert aud.snd() == 0
-    c = aud.snd_counts()
-    assert c[0] == 256 and c[4] is True and c[5] == 256
-    assert aud.snd_open(8192) == 1       # deeper than the reserved ring: its own
-    assert aud.snd() == 8192 and aud.snd_counts()[5] == 8192
-    assert aud.snd_open(0) == 1 and aud.snd() == 2048
+    assert aud.snd(s, tone) == 256       # the rest is the caller's to offer again
+    assert aud.snd(s) == 0
+    c = aud.snd_counts(s)
+    assert c[0] == 256 and c[4] == 1 and c[5] == 256
+    aud.snd_close(s)
+    s = aud.snd_open(8192)               # deeper than the reserved ring: its own
+    assert s > 0 and aud.snd(s) == 8192 and aud.snd_counts(s)[5] == 8192
+    aud.snd_close(s)
+    s = aud.snd_open(0)
+    assert s > 0 and aud.snd(s) == 2048
     for bad in (1, 63, 65537):
         assert aud.snd_open(bad) == 0
 
@@ -97,18 +105,54 @@ def test_a_shallow_ring_starves_where_a_deep_one_rides_the_same_stall(aud):
     tone = array.array("h", [800] * 8192)
     starved = {}
     for depth in (256, 4096):
-        aud.snd_open(depth)
+        s = aud.snd_open(depth)
         for _ in range(20):
-            aud.snd(tone)
+            aud.snd(s, tone)
             _drain(aud, rate // 20)
-        starved[depth] = aud.snd_counts()[2]
+        starved[depth] = aud.snd_counts(s)[2]
+        aud.snd_close(s)
     assert starved[4096] == 0
     assert starved[256] > rate // 2
 
 
+def _level(pcm):
+    return max(abs(v) for v in memoryview(pcm).cast("h"))
+
+
+def test_every_open_stream_plays_summed_and_a_close_leaves_the_others(aud):
+    """Two streams open at once both reach the mix, added, saturating, at
+    the console's level; closing one leaves the other playing, and its id
+    and ring are the next open's."""
+    vol = aud.volume()
+    aud.volume(7)
+    try:
+        a, b = aud.snd_open(0), aud.snd_open(0)
+        assert a > 0 and b > 0 and a != b
+        assert aud.snd(a, array.array("h", [3000] * 2048)) == 2048
+        assert aud.snd(b, array.array("h", [5000] * 2048)) == 2048
+        assert _level(_drain(aud, 256)) == 8000
+        c = aud.snd_counts()
+        assert c[4] == 2 and c[5] == 4096
+        aud.snd_close(a)
+        assert aud.snd(a, array.array("h", [1] * 8)) == 0
+        assert _level(_drain(aud, 256)) == 5000      # the other still plays
+        assert aud.snd_counts()[4] == 1
+        assert aud.snd_open(0) == a      # the closed stream's id, free again
+        assert aud.snd(a, array.array("h", [30000] * 2048)) == 2048
+        assert _level(_drain(aud, 256)) == 32767     # summed, saturating
+    finally:
+        aud.volume(vol)
+
+
+def test_every_stream_is_open_at_once_and_one_more_is_refused(aud):
+    ids = [aud.snd_open(64) for _ in range(aud.SND_STREAMS)]
+    assert sorted(ids) == list(range(1, aud.SND_STREAMS + 1))
+    assert aud.snd_open(64) == 0
+
+
 def test_the_face_gives_the_ring_to_one_process_and_sweeps_it(aud):
     from runtime import moybyte
-    moybyte.SND[0] = 0
+    moybyte.SND[:] = [0, 0]
     assert moybyte.snd_open(512) is True
     pid = moybyte.SND[0]
     assert pid and moybyte.snd() == 512
@@ -117,16 +161,22 @@ def test_the_face_gives_the_ring_to_one_process_and_sweeps_it(aud):
         moybyte.snd_open(512)
     moybyte.SND[0] = pid
     moybyte.WAKES.end(pid)               # its end sweeps it
-    assert moybyte.SND[0] == 0 and moybyte.snd_counts()[4] is False
+    assert moybyte.SND == [0, 0] and moybyte.snd_counts()[4] == 0
     assert moybyte.snd(array.array("h", [1] * 8)) == 0
 
 
-def test_a_compiled_cart_holds_the_ring_against_a_process(aud):
+def test_a_process_plays_beside_a_compiled_cart(aud):
     from runtime import moybyte
-    moybyte.SND[0] = 0
-    aud.snd_open(0)                      # what moycore opens for a cart's `snd`
-    with pytest.raises(OSError):
-        moybyte.snd_open(512)
+    moybyte.SND[:] = [0, 0]
+    cart = aud.snd_open(0)               # what moycore opens for a cart's `snd`
+    assert cart > 0
+    try:
+        assert moybyte.snd_open(512) is True
+        assert moybyte.SND[1] not in (0, cart)
+        assert moybyte.snd_counts()[5] == 512
+        assert aud.snd_counts()[4] == 2
+    finally:
+        moybyte.snd_close()
 
 
 def test_the_manifest_field_is_moybyte_s_own(tmp_path):

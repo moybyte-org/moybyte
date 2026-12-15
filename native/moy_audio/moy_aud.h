@@ -8,17 +8,18 @@
 // own bank and its own libmoy state, both in PSRAM. FOCUS names the audible one;
 // the others are muted, not stopped: their verbs change their state and nothing
 // of it reaches the mix until they are focused. With no session focused the mix
-// is silence (plus the render-ahead stream).
+// is silence (plus the render-ahead streams).
 //
 // The LEVEL a session plays at is the lower of the console's (moy_aud_volume,
 // the Settings row) and the session's own (moy_aud_level, SPEC.md 8.2's
 // volume() verb), so a cart can turn itself down but never past the console.
 //
 // THE MIX (moy_aud_render) is the focused session's synth, then its sample
-// voices, then the render-ahead stream (moy_audio_snd.h), then the
-// background stream (the media service, native/moy_media), under the one lock;
-// where the board's output is stereo at twice the mix's rate
-// (moy_aud_render_st) the two streams are added after the upsampling. What
+// voices, then every open render-ahead stream at the console's level
+// (moy_audio_snd.h), then the background stream (the media service,
+// native/moy_media), under the one lock; where the board's output is stereo
+// at twice the mix's rate (moy_aud_render_st) the streams are added after the
+// upsampling. What
 // pulls it is the board's feeder task (moy_aud_out.c) or, where there is
 // none, the host's or the browser's per-frame pull.
 //
@@ -133,7 +134,7 @@ uint32_t moy_aud_rendered(void);
 // THE STEREO OUTPUT (a board's MOY_AUDIO_STEREO: the P4s'). The sessions mix
 // at the mix's rate, mono, as on every board; the feeder takes `n` frames (n
 // even) of 16-bit stereo, interleaved, at twice that rate: the sessions'
-// mix upsampled once, 2x (moy_aud_up2), the render-ahead stream added at the
+// mix upsampled once, 2x (moy_aud_up2), the render-ahead streams added at the
 // output's rate, both channels the same, then the background stream added in
 // stereo. Absent where the board's output is mono.
 void moy_aud_render_st(int16_t *out, int n);
@@ -154,7 +155,7 @@ void moy_aud_up2(moy_aud_up_t *u, const int16_t *in, int n, int16_t *out);
 // AudioContext names it): the sessions still mix at the mix's rate, so a cart
 // sounds as it does on every board, and moy_aud_render_out upsamples that mix
 // once -- 2x through moy_aud_up2, then linearly to `rate` (exactly the 2x at
-// twice the mix's rate) -- before the render-ahead stream and the background
+// twice the mix's rate) -- before the render-ahead streams and the background
 // stream are added at `rate`. moy_aud_out_rate() is then `rate`, which the
 // media service resamples to. 0, or the mix's own rate: render_out is
 // moy_aud_render. Set before a stream opens; setting it starts the
@@ -229,8 +230,8 @@ int moy_aud_out_lead_ms(void);
 // the DMA has just sent waits out whole. False while no output runs.
 bool moy_aud_out_clock(uint32_t *frame, int64_t *heard_us);
 // The AUDIORATE line (the speaker's rate against the mix's, the seam, the
-// ring's misses, the lock and the trigger latency, and the render-ahead stream
-// as queued/played/starved/room), written into `buf`, once
+// ring's misses, the lock and the trigger latency, and the open render-ahead
+// streams summed as queued/played/starved/room/depth), written into `buf`, once
 // per call with at least a second since the last; 0 when there is nothing new.
 size_t moy_aud_out_probe(char *buf, size_t cap);
 
@@ -249,8 +250,11 @@ void moy_aud_out_shallow(int on);
 int moy_aud_out_rx_enable(int on);
 int moy_aud_out_rx_read(void *buf, size_t bytes, size_t *got, uint32_t timeout_ms);
 void moy_aud_count_out(uint32_t written, uint32_t underruns);
-// The render-ahead stream (moy_audio_snd.h): queued, played, starved, room and
-// depth; 0 before any opened.
-int moy_aud_snd_counts(uint32_t c[5], int *open);
+// The render-ahead stream `s` (moy_audio_snd.h), or with `s` 0 every open
+// stream summed: frames queued, played and starved since its open (a closed
+// stream's until its id opens again), and an open stream's room and depth;
+// `open` the streams the feeder mixes. 0 before the stream (or any, with `s`
+// 0) was first opened.
+int moy_aud_snd_counts(int s, uint32_t c[5], int *open);
 
 #endif // MOY_AUD_H

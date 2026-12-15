@@ -27,8 +27,10 @@
 // holds, and the cart's files -- `read` and the written files, moy_files' C
 // over the kernel's volume -- which run on the VM's task through
 // moy_wasm_on_vm while it waits on the call.
-// `snd` goes to the speaker's mixer where the board has one (moy_audio's
-// stream, MOY_AUDIO_SND); where it has none the binding drains it by the clock.
+// `snd` goes to the speaker's mixer where the board has one: each run opens a
+// stream of its own (moy_audio_snd.h, MOY_AUDIO_SND), which the feeder mixes
+// beside every other open run's; where it has none the binding drains it by
+// the clock.
 //
 // Compiled only when an engine is in the build: the boards' (native/moy_wasm,
 // WAMR -- its cmake defines MOY_WASM) or the browser's (native/moy_wasm_web,
@@ -57,6 +59,7 @@ typedef struct moycore_wrun {
     void *sess;                  // its engine session (moy_wasm_session_current)
     int take;                    // take_frames' TAKE_* for this run
     int tl;                      // the board's timed lanes are this run's
+    int snd;                     // its own speaker stream (moy_audio_snd.h), 0: none
     int dead;                    // trapped: never called again
     char dir[192];               // the cart's folder: `read`'s only root
     char keep_dir[320];          // where its written files are kept
@@ -171,18 +174,18 @@ static void wrun_free(wrun_t *r)
     wmem_free(r);
 }
 
-// What the board holds one of -- the speaker's `snd` stream (1) and the
-// timed lanes (2) -- is the newest compiled run's: the run taking it takes
-// it from every other row's.
-static __attribute__((unused)) void others_lose(int what)
+#if MOY_WASM
+// The board has one set of timed lanes, the newest compiled run's: the run
+// starting them takes them from every other row's.
+static void lanes_take(void)
 {
     for (int i = 0; i < MOYCORE_RUNS; i++) {
         moycore_run *r = moycore_run_at(i);
         if (r == NULL || r == moycore_run_row || r->wr == NULL) continue;
-        if (what == 1) r->wr->w.snd = NULL;
-        else r->wr->tl = 0;
+        r->wr->tl = 0;
     }
 }
+#endif
 
 // -- the cart's files: its own folder and its written ones (SPEC.md 16.12) --
 //
@@ -511,18 +514,34 @@ static uint32_t no_ring(const uint8_t *pcm, uint32_t n)
     return 0;
 }
 
+#if MOY_AUDIO_SND
+// The lanes' run's stream: one set of lanes, so one stream they write.
+static int lanes_snd;
+
+static uint32_t lanes_write(const uint8_t *pcm, uint32_t n)
+{
+    return moy_audio_snd(lanes_snd, pcm, n);
+}
+
+static void lanes_mute(void)
+{
+    moy_audio_snd_mute(lanes_snd);
+}
+#endif
+
 // The cart's timed lanes, once _init has returned (moy_wasm_session.h): the
-// audio lane fills `snd`'s ring, which a struck lane mutes.
+// audio lane fills the run's own `snd` ring, which a struck lane mutes.
 static int lanes_start(char *err, size_t errlen)
 {
     moy_wasm_tlane_sink_t sink = {no_ring, NULL};
 #if MOY_AUDIO_SND
-    if (WR->w.snd) {
-        sink.write = moy_audio_snd;
-        sink.mute = moy_audio_snd_mute;
+    if (WR->snd) {
+        lanes_snd = WR->snd;
+        sink.write = lanes_write;
+        sink.mute = lanes_mute;
     }
 #endif
-    others_lose(2);
+    lanes_take();
     WR->tl = 1;
     return moy_wasm_tlanes_start(WR->w.env, &sink, err, errlen) < 0;
 }
@@ -603,11 +622,10 @@ static void wo_unbound(void *user)
 }
 
 #if MOY_AUDIO_SND
-// The cart's samples, from the engine's thread into the speaker's mixer.
+// The cart's samples, from the engine's thread into its run's stream.
 static uint32_t wo_snd(void *user, const uint8_t *pcm, uint32_t n)
 {
-    (void)user;
-    return moy_audio_snd(pcm, n);
+    return moy_audio_snd((int)(intptr_t)user, pcm, n);
 }
 #endif
 
@@ -702,13 +720,16 @@ int moycore_wasm_begin(const char *path, const char *sha, const char *dir,
     WR->w.lane_stack = MOY_WASM_EXEC_STACK;
 #endif
 #if MOY_AUDIO_SND
-    // The queue is as deep as the manifest's "audio_ring" asks (moy_audio_snd.h),
-    // a depth outside the range being the default; a deep one the RINGS row
-    // refuses leaves `snd` to the binding's clock, silent.
+    // The run's own stream, as deep as the manifest's "audio_ring" asks
+    // (moy_audio_snd.h), a depth outside the range being the default; one the
+    // RINGS row refuses (or a seventh) leaves `snd` to the binding's clock,
+    // silent.
     if (ring < MOY_AUDIO_SND_MIN || ring > MOY_AUDIO_SND_MAX) ring = 0;
-    if (moy_audio_snd_open(ring) > 0) {
-        others_lose(1);
+    int sid = moy_audio_snd_open(ring);
+    if (sid > 0) {
+        WR->snd = sid;
         WR->w.snd = wo_snd;
+        WR->w.snd_user = (void *)(intptr_t)sid;
     }
 #else
     (void)ring;
@@ -792,7 +813,7 @@ void moycore_wasm_end(void)
     }
     RUN.wasm = 0;
 #if MOY_AUDIO_SND
-    if (WR && WR->w.snd) moy_audio_snd_close();    // the stream is this run's
+    if (WR && WR->snd) moy_audio_snd_close(WR->snd);
 #endif
     if (WR) {
         wrun_free(WR);

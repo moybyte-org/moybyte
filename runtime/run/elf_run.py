@@ -751,33 +751,30 @@ class ElfGame(RunInput):
                         ((q[3 * i], q[3 * i + 1], q[3 * i + 2]) for i in range(n)))
 
     def _snd_open(self, cart):
-        """The speaker's render-ahead stream for the game's snd, as deep as
-        the manifest's "audio_ring" asks, where nothing else holds it
-        (runtime/system/moybyte.py's snd_open): the audio module when it is
-        the game's, else False."""
+        """The game's own render-ahead stream into the speaker for its snd,
+        as deep as the manifest's "audio_ring" asks, mixed beside every other
+        open run's: (the audio module, the stream's id), else False."""
         try:
             import moy_audio
         except ImportError:  # an image without audio, a host without a compiler
             return False
         try:
-            c = moy_audio.snd_counts()
-            if c is not None and c[4]:
-                return False            # a compiled cart or a process holds it
-            if moy_audio.snd_open(int(cart.get("audio_ring") or 0)) <= 0:
-                return False
+            s = moy_audio.snd_open(int(cart.get("audio_ring") or 0))
         except (AttributeError, OSError, TypeError, ValueError):
             return False
-        if self._e.game_snd(self.pid, True) != 0:
-            moy_audio.snd_close()
+        if s <= 0:
             return False
-        return moy_audio
+        if self._e.game_snd(self.pid, s) != 0:
+            moy_audio.snd_close(s)
+            return False
+        return moy_audio, s
 
     def _snd_close(self):
-        audio = self._snd
-        if audio:
+        snd = self._snd
+        if snd:
             self._snd = False
-            self._e.game_snd(self.pid, False)
-            audio.snd_close()
+            self._e.game_snd(self.pid, 0)
+            snd[0].snd_close(snd[1])
 
     def flush_pmem(self, whole=False):
         """The game's pmem image into the console's Pmem, if it moved, as a

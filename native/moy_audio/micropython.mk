@@ -17,8 +17,8 @@ SRC_USERMOD_C += $(MOY_AUDIO_MOD_DIR)/libmoy/moy_audio.c
 
 CFLAGS_USERMOD += -I$(MOY_AUDIO_MOD_DIR) -I$(MOY_AUDIO_MOD_DIR)/libmoy -I$(MOY_AUDIO_MOD_DIR)/../moy_spine
 
-# MOY_AUDIO_SND points moycore's compiled tier at this module's stream
-# (moy_audio_snd.h): in the web runner a compiled cart's `snd` is mixed into
+# MOY_AUDIO_SND points moycore's compiled tier at this module's streams
+# (moy_audio_snd.h): in the web runner each compiled cart's `snd` is mixed into
 # what render() hands the page. The unix build carries no wasm engine.
 CFLAGS_USERMOD += -DMOY_AUDIO_SND=1
 # A generated face (gen_os, *_face.h) holds names only its includer uses, and

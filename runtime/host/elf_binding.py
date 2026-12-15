@@ -95,7 +95,7 @@ def _lib():
         d.moy_os_game_stop.restype = _I
         d.moy_os_game_sound.argtypes = [_U32, _P, _I]
         d.moy_os_game_sound.restype = _I
-        d.moy_os_game_snd.argtypes = [_U32, _P]
+        d.moy_os_game_snd.argtypes = [_U32, _P, _I]
         d.moy_os_game_snd.restype = _I
         d.moy_os_game_pmem.argtypes = [_U32, _P]
         d.moy_os_game_pmem.restype = _I
@@ -264,7 +264,7 @@ def game_sound(pid, out):
 
 
 def _snd_sink():
-    """The host speaker's render-ahead stream, the audio library's
+    """The host speaker's render-ahead streams, the audio library's
     moy_audio_snd (runtime/host/audio_binding.py), or None."""
     try:
         from . import audio_binding
@@ -274,10 +274,12 @@ def _snd_sink():
     return ctypes.cast(d.moy_audio_snd, ctypes.c_void_p).value if d is not None else None
 
 
-def game_snd(pid, on):
-    """Game `pid`'s snd into the host speaker's stream (which the caller
-    opened) while `on`, else nowhere (moy_os_game_snd): 0, or -1."""
-    return _lib().moy_os_game_snd(int(pid), _snd_sink() if on else None)
+def game_snd(pid, s):
+    """Game `pid`'s snd into the host speaker's stream `s` (audio_binding's
+    snd_open id, which the caller opened), or with `s` 0 nowhere
+    (moy_os_game_snd): 0, or -1."""
+    sink = _snd_sink() if s else None
+    return _lib().moy_os_game_snd(int(pid), sink, int(s) if sink else 0)
 
 
 def game_pmem(pid, out):

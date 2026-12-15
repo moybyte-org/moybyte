@@ -126,19 +126,22 @@ traps -- so nothing here is touched from another core.
 mono, a queue of 2,048 frames unless the manifest's `"moybyte":
 {"audio_ring": n}` asks otherwise; moy-spec SPEC.md §16.9) is libmoy's
 `moy_stream`, and where the image carries `moy_audio` (its cmake defines
-`MOY_AUDIO_SND`) and the feeder runs, moycore points the binding's
-`snd` at it (`native/moy_audio/moy_audio_snd.h`): the feeder adds the queue
-into every chunk after the synth, under the same master level, so the cart's
-§8 verbs, the console's sounds and Settings' volume all still apply and the
-I2S channel never changes hands. While the stream plays the feeder runs a
-shallow pipeline, 128-frame blocks into a 4 x 128 ring (`moy_aud_out.c`'s
-header), so a cart's samples reach the speaker about 29 ms after it takes
-them. `close()` drops what is queued. A board
-without a speaker leaves `snd` to the binding, which drains the queue by the
-console's clock and drops the samples, so the cart meets the same
-backpressure. `moy_audio.snd_counts()` is the stream from both ends -- frames
-the cart queued, frames the feeder played, frames it found none -- and the
-AUDIORATE line's `snd=` field prints it. Each
+`MOY_AUDIO_SND`) and the feeder runs, each run opens a stream of its own
+and moycore points the binding's `snd` at it
+(`native/moy_audio/moy_audio_snd.h`): the feeder adds every open run's
+queue into every chunk after the synth, saturating, at the console's level,
+focused or not, so two compiled runs open at once are both heard, the
+cart's §8 verbs, the console's sounds and Settings' volume all still apply
+and the I2S channel never changes hands. While a stream plays the feeder
+runs a shallow pipeline, 128-frame blocks into a 4 x 128 ring
+(`moy_aud_out.c`'s header), so a cart's samples reach the speaker about
+29 ms after it takes them. `close()` drops what its own stream queued and
+leaves every other run's playing. A board without a speaker leaves `snd` to
+the binding, which drains the queue by the console's clock and drops the
+samples, so the cart meets the same backpressure.
+`moy_audio.snd_counts(s)` is stream `s` from both ends -- frames the cart
+queued, frames the feeder played, frames it found none -- and with no `s`
+every open stream summed, which the AUDIORATE line's `snd=` field prints. Each
 `read` runs inside `gate(fn)`, the store's own gate (`ws.with_sd`), as every
 other store access does: on the T-Deck that drains the panel's flush before
 the card, which shares its SPI bus, is touched. The run's own state (libmoy's
