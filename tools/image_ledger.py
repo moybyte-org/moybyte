@@ -475,6 +475,11 @@ def _b(n):
     return "{:,}".format(n)
 
 
+def _bn(n):
+    """_b, or "-" for a part a record does not have: absent, never 0."""
+    return "-" if n is None else _b(n)
+
+
 def _kib(n):
     return "{:,} KiB".format(n // 1024) if n % 1024 == 0 else "{:,.1f} KiB".format(n / 1024)
 
@@ -516,7 +521,7 @@ def summary(picked):
             "%s (%s)" % (_b(headroom(r)), _pct(headroom(r), r["slot"])),
             _kib(r["floor"]) if r["floor"] else "0",
             _b(addon) if addon else "-",
-            _b(p.get("frozen Python console", 0)),
+            _bn(p.get("frozen Python console")),
             _kib(store) if store else "none",
         ])
     return _table(["board", "flash", "slot (B)", "image (B)", "headroom (B)",
@@ -638,11 +643,10 @@ def check(path, directory):
 
 def _moves(a, b):
     """[(name, before, after)] of the keys whose bytes changed, largest change
-    first."""
+    first; a key one side lacks is None on that side."""
     keys = set(a) | set(b)
-    return sorted(((k, a.get(k, 0), b.get(k, 0)) for k in keys
-                   if a.get(k, 0) != b.get(k, 0)),
-                  key=lambda m: (-abs(m[2] - m[1]), m[0]))
+    return sorted(((k, a.get(k), b.get(k)) for k in keys if a.get(k) != b.get(k)),
+                  key=lambda m: (-abs((m[2] or 0) - (m[1] or 0)), m[0]))
 
 
 def diff_lines(a, b, movers=MOVERS):
@@ -657,10 +661,11 @@ def diff_lines(a, b, movers=MOVERS):
             continue
         moved = _moves(a.get(key, {}), b.get(key, {}))
         for name, x, y in moved[:movers]:
-            out.append("  %-7s %-36s %+9d  (%s -> %s)" % (title, name, y - x, _b(x), _b(y)))
+            out.append("  %-7s %-36s %+9d  (%s -> %s)" % (
+                title, name, (y or 0) - (x or 0), _bn(x), _bn(y)))
         if len(moved) > movers:
             out.append("  %-7s %d more, %+d B" % (title, len(moved) - movers, sum(
-                y - x for _n, x, y in moved[movers:])))
+                (y or 0) - (x or 0) for _n, x, y in moved[movers:])))
     return out
 
 
@@ -720,7 +725,7 @@ def record_main(argv):
     print("Image ledger: %s %s B -- frozen Python %s, our C %s; the browser "
           "console add-on %s; `python3 tools/image_ledger.py` writes docs/perf/image.md"
           % (rec["board"], _b(rec["image"]),
-             _b(p.get("frozen Python console", 0)), _b(p.get("our C", 0)),
+             _bn(p.get("frozen Python console")), _bn(p.get("our C")),
              _b(rec["addon"]) if rec["addon"] else "none"))
     if before is not None:
         print("Since the last build of another commit (`python3 tools/image_ledger.py "

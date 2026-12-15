@@ -179,6 +179,20 @@ def _record(date, image=7_000_000, board="tdeck"):
             "native": {"moy_ui": 300_000}, "loaded": image - 100}
 
 
+def test_a_part_a_record_lacks_is_absent_never_0():
+    """A record without a part shows `-` for it, in the summary and in a diff,
+    never 0: a 0 reads as a part that shrank to nothing."""
+    a = _record("2026-11-17T10:00:00")
+    b = _record("2026-11-17T11:00:00")
+    del b["parts"]["frozen Python console"]
+    b["native"] = {"moy_ui": 300_000, "moy_new": 2_000}
+    row = [l for l in il.summary([("tdeck", b)]).splitlines() if l.startswith("| `tdeck`")][0]
+    assert row.split(" | ")[7] == "-", row
+    text = "\n".join(il.diff_lines(a, b))
+    assert "(1,500,000 -> -)" in text and "(- -> 2,000)" in text, text
+    assert "+2000" in text and "-1500000" in text, text
+
+
 def test_the_ledger_is_what_its_records_give(tmp_path):
     d = tmp_path / "records"
     il.append(_record("2026-11-17T10:00:00"), str(d))
