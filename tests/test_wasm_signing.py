@@ -33,6 +33,7 @@ sys.path.insert(0, str(ROOT))
 from test_ota_signing import TEST_D, TEST_KEYS, TEST_N  # noqa: E402
 from tools import wasm_module as wm  # noqa: E402
 from tools.wasm_module import ota_sign  # noqa: E402
+rsa_check = ota_sign.rsa_check
 
 K = (TEST_N.bit_length() + 7) // 8
 KEY_TEXT = (wm.KEY_MAGIC + "wasm " + "ab" * 32 + "\n" + wm.key_tail("esp32s3")).encode()
@@ -44,7 +45,7 @@ MODULE = (b"\0aot\x05\0\0\0" + bytes(range(256)) * 3 + wm.KEY_SECTION.encode()
 
 def sign_with_test_key(text):
     """RSA signing is modexp once the private exponent is known."""
-    block = ota_sign.pkcs1_v15_block(hashlib.sha256(text).digest(), K)
+    block = rsa_check.block(hashlib.sha256(text).digest(), K)
     return pow(int.from_bytes(block, "big"), TEST_D, TEST_N).to_bytes(K, "big")
 
 

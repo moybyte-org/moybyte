@@ -260,10 +260,7 @@ def split(data):
 def signing_key(source=None):
     """The OTA signing key as PEM bytes: `source`, $MOYBYTE_OTA_SIGNING_KEY,
     or the file `make ota-keygen` writes; None when there is none."""
-    key = ota_sign.read_key(source)
-    if key is None and os.path.isfile(ota_sign.DEFAULT_KEY):
-        key = ota_sign.read_key(ota_sign.DEFAULT_KEY)
-    return key
+    return ota_sign.key_source.read(source, ota_sign.ENV_KEY, ota_sign.DEFAULT_KEY)
 
 
 def sign(module, chip, key, scheme=None):

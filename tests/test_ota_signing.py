@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
 import ota_sign  # noqa: E402
+from ota_sign import rsa_check  # noqa: E402
 
 # A THROWAWAY key, generated for this file and published in it on purpose --
 # never used to sign anything a device will see. The real public key lives in
@@ -71,7 +72,7 @@ def sign_with_test_key(manifest, n=TEST_N, d=TEST_D):
     """RSA signing IS modexp once you have the private exponent, so this needs
     no library -- which is what lets the round trip run in plain CI."""
     digest = hashlib.sha256(ota_sign.canonical(manifest)).digest()
-    block = ota_sign.pkcs1_v15_block(digest, (n.bit_length() + 7) // 8)
+    block = rsa_check.block(digest, (n.bit_length() + 7) // 8)
     return "%x" % pow(int.from_bytes(block, "big"), d, n)
 
 
@@ -142,7 +143,7 @@ def test_the_two_c6_canonical_forms_agree():
 
 def _test_sig(payload):
     digest = hashlib.sha256(payload).digest()
-    block = ota_sign.pkcs1_v15_block(digest, (TEST_N.bit_length() + 7) // 8)
+    block = rsa_check.block(digest, (TEST_N.bit_length() + 7) // 8)
     return "%x" % pow(int.from_bytes(block, "big"), TEST_D, TEST_N)
 
 
@@ -481,3 +482,29 @@ def test_the_default_url_carries_the_board(device):
         assert m.default_manifest_url(channel).endswith("/latest-tdeck.json")
         assert m.default_manifest_url(channel, "p4").endswith("/latest-p4.json")
     assert m.default_manifest_url("nonesuch") is None
+
+
+def test_one_key_reader_for_both_signing_tools(tmp_path, monkeypatch):
+    """tools/key_source.py reads the OTA key and the Lua key alike: the PEM
+    as text or bytes, a path to it, the default file last, and a path that
+    does not read exits naming the path, the same from either tool."""
+    import key_source
+    import lua_sign
+    pem = "-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----\n"
+    path = tmp_path / "k.pem"
+    path.write_text(pem)
+    monkeypatch.delenv(ota_sign.ENV_KEY, raising=False)
+    monkeypatch.delenv(lua_sign.ENV_KEY, raising=False)
+    assert ota_sign.read_key(pem) == pem.encode()
+    assert ota_sign.read_key(pem.encode()) == pem.encode()
+    assert ota_sign.read_key(str(path)) == pem.encode()
+    monkeypatch.setenv(ota_sign.ENV_KEY, str(path))
+    assert ota_sign.read_key() == pem.encode()
+    assert key_source.read(None, "MOYBYTE_NO_SUCH_KEY_VAR", str(path)) == pem.encode()
+    assert key_source.read(None, "MOYBYTE_NO_SUCH_KEY_VAR", str(tmp_path / "none")) is None
+    gone = str(tmp_path / "gone.pem")
+    for read in (ota_sign.read_key, lua_sign.signing_key):
+        with pytest.raises(SystemExit) as exc:
+            read(gone)
+        assert "gone.pem" in str(exc.value) and "BEGIN" not in str(exc.value)
+    assert ota_sign.key_source is lua_sign.key_source
