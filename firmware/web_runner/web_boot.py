@@ -1388,14 +1388,15 @@ def _edit_state(ws):
         out["top"] = ed.top
         out["caret"] = [ed.row, ed.col]
         page = getattr(ws.code_layer, "page", None) if out["tab"] == "code" else None
-        view = page.views.get("code") if page is not None else None
+        view = page.view("code") if page is not None else None
         if view is not None:
+            from uitree_c import VIEW_Y, VIEW_CELL, VIEW_LH, VIEW_X0
             out["autoscroll"] = ws.code_layer.autoscrolling()
             # where the text lies on the glass: x of column 0, y of the top
             # row, a cell, a line, as the page last drew its text view. On
             # the desk the page draws in its pane's body (EditorDesk.laid_out),
             # the pane in the Editor window's content.
-            rect, _top, cell, lh, x0 = view[:5]
+            y0, cell, lh, x0 = view[VIEW_Y], view[VIEW_CELL], view[VIEW_LH], view[VIEW_X0]
             ox = oy = 0
             desk = getattr(ws, "built_editor_desk", None)
             got = desk.laid_out("code") if desk is not None else None
@@ -1405,7 +1406,7 @@ def _edit_state(ws):
                 if win is not None:
                     cx, cy = win.content_rect()[:2]
                     ox, oy = ox + cx, oy + cy
-            out["grid"] = [ox + x0, oy + rect[1], cell, lh]
+            out["grid"] = [ox + x0, oy + y0, cell, lh]
     return out
 
 
