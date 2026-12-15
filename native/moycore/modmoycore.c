@@ -1457,6 +1457,18 @@ static mp_obj_t mod_sheet_read(mp_obj_t pix_obj, mp_obj_t path)
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_sheet_read_obj, mod_sheet_read);
 
+// flags_read(flags, dir) -> bool: the tile flags of the cart in folder `dir`
+// decoded into `flags`, a table of the caller's (moycore_files_flags), so a
+// Python cart's or the Editor's is built with neither the text nor its parse
+// on the Python heap; False for no file (`flags` all zero).
+static mp_obj_t mod_flags_read(mp_obj_t flags_obj, mp_obj_t dir)
+{
+    size_t n;
+    uint8_t *flags = (uint8_t *)moycore_buf_w(flags_obj, &n);
+    return mp_obj_new_bool(moycore_files_flags(mp_obj_str_get_str(dir), flags, n));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_flags_read_obj, mod_flags_read);
+
 // heap(h) -- run `h`'s Lua heap in bytes, Lua's own count; None for no run
 // or one with no VM.
 static mp_obj_t mod_heap(mp_obj_t h_obj)
@@ -1641,6 +1653,7 @@ static const mp_rom_map_elem_t moycore_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_sheet_adopt), MP_ROM_PTR(&mod_sheet_adopt_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_file),  MP_ROM_PTR(&mod_sheet_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_read),  MP_ROM_PTR(&mod_sheet_read_obj) },
+    { MP_ROM_QSTR(MP_QSTR_flags_read),  MP_ROM_PTR(&mod_flags_read_obj) },
     { MP_ROM_QSTR(MP_QSTR_SHEET_OWN),   MP_ROM_INT(1) },
     { MP_ROM_QSTR(MP_QSTR_WORLD_OWN),   MP_ROM_INT(1) },
     { MP_ROM_QSTR(MP_QSTR_svc_start),   MP_ROM_PTR(&modmoycore_svc_start_obj) },

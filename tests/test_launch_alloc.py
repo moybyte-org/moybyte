@@ -197,7 +197,7 @@ def launched(tmp_path_factory, once):
 # has no code area (code_area.run's fallback; test_code_area holds the
 # area's path, its signature's heap among it).
 CEILING = {"Brick Siege Lua": 11 << 10, "Mesh Probe": 10 << 10, "Frame Probe": 10 << 10,
-           "Star Catcher Mpy": 13 << 10}
+           "Star Catcher Mpy": 12 << 10}
 
 
 @pytest.mark.parametrize("title", sorted(CEILING))

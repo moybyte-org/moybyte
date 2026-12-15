@@ -44,6 +44,7 @@ from audio_session import AudioSession
 from moy_carts import TILE_FLAGS
 from moy_store_base import SPRITES_NAME
 from editors_sheet import tile_flags as _tile_flags
+import moy_mem as _mem
 import moy_catalogue
 
 # How slow a code commit has to be before the perf_capture COMMIT line prints.
@@ -358,9 +359,18 @@ class ProjectStore:
         which is what the spec says a missing file means, so fget()/fset() and
         map(..., layers) are callable for every cart. It is MUTABLE and lives
         for the run: fset writes here and the next map(..., layers) sees it,
-        exactly like a sheet edit reaching the next spr()."""
+        exactly like a sheet edit reaching the next spr(). One a lean load
+        left in the folder (moy_carts.load) is read and decoded there in C
+        (moycore.flags_read) into a Buf, its text never on this heap."""
         cart = cart if cart is not None else self.cart
-        blob = cart_text(getattr(self, "ws", None), cart, "flags", lambda st, p: st.load_flags(p))
+        if cart and "flags" not in cart and cart.get("path"):
+            # A lean load left the text in the folder: read and decoded there
+            # in C into a table off the gc heap, as the sheet is.
+            flags = _mem.buf(TILE_FLAGS)
+            import moycore
+            moycore.flags_read(flags, cart["path"])
+            return flags
+        blob = cart.get("flags") if cart else None
         if blob:
             try:
                 return _tile_flags(blob)

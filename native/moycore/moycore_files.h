@@ -84,6 +84,11 @@ int moycore_files_sheet(const char *path, uint8_t *pix, size_t cap);
 #define MOYCORE_MAP_W 20
 #define MOYCORE_MAP_H 15
 int moycore_files_world(moycore_run_t *c, const char *dir, int world);
+// The tile flags of the cart in folder `dir`, out of its flags.moyflags
+// (moy_flags_hex) into `flags`, `cap` bytes zeroed first: 1 for a file that
+// read, 0 for none (all zero). What the world reads, and a Python run's and
+// the Editor's flag table where a lean load left the text in the folder.
+int moycore_files_flags(const char *dir, uint8_t *flags, size_t cap);
 int moycore_files_scenes(const char *dir);
 // The browser's keeper (moycore_wasm.c): whether a write of `len` bytes is
 // refused for room, and a write ('p') or an erase ('d') of `path` logged for

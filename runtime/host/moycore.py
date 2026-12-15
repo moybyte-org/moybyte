@@ -451,6 +451,14 @@ def sheet_read(pix, path):
                                           len(pix))
 
 
+def flags_read(flags, dir):
+    """modmoycore.c's flags_read: the tile flags of the cart in folder `dir`
+    decoded into `flags` in C (moycore_files_flags); False for no file."""
+    arr = (_lb.ctypes.c_char * len(flags)).from_buffer(flags)
+    return bool(_lb._lib().moycore_files_flags(
+        dir.encode(), _lb.ctypes.cast(arr, _lb.ctypes.c_void_p), len(flags)))
+
+
 class CartFiles:
     """A Python cart's files (native/moycore/moycore_files.h), modmoycore.c's
     CartFiles by ctypes: the cart's folder and its "writable" entries

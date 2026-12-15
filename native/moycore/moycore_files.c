@@ -355,6 +355,16 @@ static void pmem_body(const char *path, int32_t *cells) {
 #endif
 }
 
+int moycore_files_flags(const char *dir, uint8_t *flags, size_t cap) {
+    uint32_t n = 0;
+    char *text = slurp(dir, "flags.moyflags", &n);
+    memset(flags, 0, cap);
+    if (text == NULL) return 0;
+    moy_flags_hex(flags, cap, text, n);
+    moy_kfree(text);
+    return 1;
+}
+
 int moycore_files_world(moycore_run_t *c, const char *dir, int world) {
     if (moy_pmem_read != NULL) {
         char path[288];
@@ -367,14 +377,9 @@ int moycore_files_world(moycore_run_t *c, const char *dir, int world) {
     }
     if (!world) return 0;
     c->world = 1;
+    moycore_files_flags(dir, c->flags, sizeof c->flags);
     uint32_t n = 0;
-    char *text = slurp(dir, "flags.moyflags", &n);
-    memset(c->flags, 0, sizeof c->flags);
-    if (text != NULL) {
-        moy_flags_hex(c->flags, sizeof c->flags, text, n);
-        moy_kfree(text);
-    }
-    text = slurp(dir, "map.moymap", &n);
+    char *text = slurp(dir, "map.moymap", &n);
     int w = MOYCORE_MAP_W, h = MOYCORE_MAP_H;
     size_t at = text != NULL ? moy_map_head(text, n, &w, &h) : 0;
     int rc = moycore_run_own_map(c, w, h);
