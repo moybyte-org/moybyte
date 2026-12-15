@@ -269,7 +269,9 @@ class Walk:
             low = c.lower()
             got = find(K_CHAR, low)
             if got is None:                         # the other page's
-                self.tap(find(K_PAGE), "the page key")
+                # the bottom row's page key: 123's "ABC", the letters' "123"
+                # (123's third row holds a "#+=" page key too)
+                self.tap(find(K_PAGE, "ABC") or find(K_PAGE, "123"), "the page key")
                 keys = self.val("ws._g['_josk']()")
                 got = find(K_CHAR, low)
             if c != low:
