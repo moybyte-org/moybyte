@@ -1064,10 +1064,8 @@ def _install_moybyte(ns, reg, call, pins):
         import json as _json
     except ImportError:  # pragma: no cover - every VM has it
         _json = None
-    calls = {v: getattr(mod, v) for v in LUA_RUN_CALLS}
-
     def _call(verb, text):
-        fn = calls.get(verb)
+        fn = getattr(mod, verb, None) if verb in LUA_RUN_CALLS else None
         if fn is None:
             return None
         try:

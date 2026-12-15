@@ -752,16 +752,17 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
     return ns
 
 
-def make_run_api(canvas, config, images=None, scenes=None, wifi=None, net=None,
+def make_run_api(config, images=None, scenes=None, wifi=None, net=None,
                  gpio=None):
     """The namespace of a run in C (a Lua or a compiled cart): what its
     runtime reads out of make_api's, and none of the verbs. Every verb such a
     run calls is its runtime's own (libmoy's table, lua_ext.LIBMOY_VERBS,
-    NATIVE_NAMES and the prelude's), so the closures make_api builds for a
-    Python cart would be made at its launch and never called. The data names
-    (`_moy_cfg`, `_moy_images`, `_moy_scenes`) and the permission-gated
-    objects are make_api's, with make_api's gates."""
-    ns = {"W": canvas.w, "H": canvas.h, "_moy_cfg": config, "_moy_images": images}
+    NATIVE_NAMES and the prelude's), and so are `W` and `H` (libmoy's
+    globals), so the closures make_api builds for a Python cart would be made
+    at its launch and never called. The data names (`_moy_cfg`,
+    `_moy_images`, `_moy_scenes`) and the permission-gated objects are
+    make_api's, with make_api's gates."""
+    ns = {"_moy_cfg": config, "_moy_images": images}
     if scenes is not None:
         ns["_moy_scenes"] = scenes
     if wifi is not None:

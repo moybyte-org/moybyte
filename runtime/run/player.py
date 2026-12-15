@@ -196,7 +196,8 @@ from player_pace import Pace
 # USER APPS (#181, ui_refactor_2026-08 Phase 7): the permission-keyed filter over
 # AppContext, plus the responsive opt-in probe. A leaf like the rest of what this
 # file imports -- it holds no Workstation, only the context FACTORY it is handed.
-from system_api import DEVICE_PERMS, draws_in_look, make_run_grant, make_system_api, wants_layout
+from system_api import (DEVICE_PERMS, draws_in_look, make_lua_system_api, make_run_grant,
+                        make_system_api, wants_layout)
 import moy_app as _moy_app              # the grant policy (native/moy_app)
 import app_perms as _perms
 
@@ -1575,7 +1576,8 @@ class Player(PlayerDiag):
         if over:
             config = dict(config)
             config.update(over)
-        if cart.get("runtime", "python") == "python":
+        rt = cart.get("runtime", "python")
+        if rt == "python":
             ns = ws.make_api(self.run.canvas, ws.input, config, project.sheet,
                              self.run.audio, project.play_map, project.pmem, wifi, project.images,
                              project.play_scenes,   # #85: scene()/load_scene(), the run's own
@@ -1588,7 +1590,7 @@ class Player(PlayerDiag):
         else:
             # A run in C answers every verb itself: make_api's closures would
             # be built and never called, and its sheet read (cart_api.make_run_api).
-            ns = make_run_api(self.run.canvas, config, project.images, project.play_scenes,
+            ns = make_run_api(config, project.images, project.play_scenes,
                               wifi=wifi, net=net, gpio=gpio)
         # Paint is a regular cartridge with one narrow shell capability. Keep it out
         # of the kid API and inject it only into the shipped app identity that asks
@@ -1609,27 +1611,40 @@ class Player(PlayerDiag):
         # come from the manifest `run_script` synthesized, so the refusing is
         # the machinery that already refuses, and `carts` is not grantable to
         # anything (no permission maps to it, native/moy_app's policy).
+        # A run in C is handed only what its runtime does not hold in C: a
+        # Lua app's role names are its state's own (native/moy_app/
+        # moy_app_lua.h), a compiled app's its imports' rows over the grant.
         if self._app_id is not None or self.script:
-            ns.update(make_system_api(ws.app_context, cart, self.run.canvas,
-                                      editor=self._open_cart_editor,
-                                      request=ws.take_text_request(),
-                                      keep=self._keep_grant, perms=self.granted,
-                                      owner=self.pid))
+            if rt == "python":
+                ns.update(make_system_api(ws.app_context, cart, self.run.canvas,
+                                          editor=self._open_cart_editor,
+                                          request=ws.take_text_request(),
+                                          keep=self._keep_grant, perms=self.granted,
+                                          owner=self.pid))
+            elif rt == "lua":
+                ns.update(make_lua_system_api(ws.app_context, cart, self.run.canvas,
+                                              editor=self._open_cart_editor,
+                                              request=ws.take_text_request(),
+                                              keep=self._keep_grant, perms=self.granted,
+                                              owner=self.pid))
+            else:
+                make_run_grant(ws.app_context, cart, keep=self._keep_grant,
+                               perms=self.granted, owner=self.pid)
             self.face.bind(ns, cart)
-            if _tree.wants(cart):
+            if rt == "python" and _tree.wants(cart):
                 _tree.namespace(ns, cart)
         elif _game(cart, ws.spine):
             perms = _game_perms(cart, self.granted)
             ctx = make_run_grant(ws.app_context, cart, keep=self._keep_grant,
                                  perms=perms, owner=self.pid)[0]
             self._grant_perms = perms
-            if cart.get("runtime", "python") == "python":
+            if rt == "python":
                 ns["prefs"] = ctx.prefs
         if console is not None:
             ns.update(console.api())
         # A permission the manifest lists that Settings turned off reads None
         # in a Python cart, never NameError (app_perms.absent_names).
-        if self.absent and cart.get("runtime", "python") == "python":
+        if self.absent and rt == "python":
             rec = ws.consent.get(_perms.app_id(cart))
             for name in _perms.absent_names(self.absent, rec):
                 ns[name] = None

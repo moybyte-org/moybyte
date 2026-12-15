@@ -747,8 +747,8 @@ app that lists `audio` is too, since its sound is pulled in the frame.
 
 **Five names with no permission**, because they are how an app draws: `ui`,
 `screen()` (the canvas), `theme()` (the live colour tokens),
-`content_rect()` and `bar_h()`. Lua holds `ui` and `content_rect()`, which
-answers four values.
+`content_rect()` and `bar_h()`. Lua holds `ui`, `content_rect()`, which
+answers four values, and `bar_h()`; its state holds `theme` in C.
 
 **The canvas: fixed by default, responsive by opt-in** (a game, and an app
 on the immediate API). The manifest's `canvas` is the raster, which the
