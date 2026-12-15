@@ -534,6 +534,8 @@ int uit_state(uit_t *e, const char *name, int type, const char *values, size_t v
 {
     if (e->decl_done)
         return uit_fail(e, UIT_E_ARG, UIT_MSG("state %s declared after the first build", "%s"), name);
+    int opt = (type & UIT_OPTIONAL) != 0;
+    type &= ~UIT_OPTIONAL;
     if (type < UIT_BOOL || type > UIT_MODEL)
         return uit_fail(e, UIT_E_ARG, UIT_MSG("state %s: no type %d", "state %s %d"), name, type);
     if (UIT_GROW(e, slots, nslots, cslots))
@@ -545,6 +547,7 @@ int uit_state(uit_t *e, const char *name, int type, const char *values, size_t v
         return UIT_E_NOMEM;
     S->name = (uint16_t)nm;
     S->type = (uint8_t)type;
+    S->opt = (uint8_t)opt;
     S->model = -1;
     S->dexpr = -1;
     S->vals = UIT_NONE;
@@ -1148,11 +1151,32 @@ int uit_cond_of(uit_t *e, int node, const char *name)
     return -1;
 }
 
-// A state of `type` named `src` (an opt of it too), else -1.
-static int state_of(uit_t *e, const char *src, int type)
+// The state prop `prop` of a `kind` names (`src`): its slot where it is one of the types `want`
+// (a bit a type, 1 << UIT_*), and optional where `opt`; S01 where nothing of that name is
+// declared, T03 where it is another type (`takes` names the one it takes).
+static int site_state(uit_t *e, int kind, const char *prop, const char *src, unsigned want, int opt,
+                      const char *takes)
 {
     int s = uit_slot_find(e, src, strlen(src));
-    return s >= 0 && e->slots[s].type == type ? s : -1;
+    if (s < 0)
+        return uit_check_fail(e, "S01", UIT_MSG("ui.%s %s=%s: no state of that name", "%s %s %s"),
+                              uit_kind_names[kind], prop, src);
+    const uit_slot_t *S = &e->slots[s];
+    if (!(want & (1u << S->type)) || (opt && !S->opt))
+        return uit_check_fail(e, "T03", UIT_MSG("ui.%s %s=%s is %s%s, not %s", "%s %s %s %s%s %s"),
+                              uit_kind_names[kind], prop, src, S->opt ? "an optional " : "",
+                              uit_type_name(S->type), takes);
+    return s;
+}
+
+// The type of model `m`'s field `name` (UIT_ENUM for a text field of an enum's values); 0 none.
+static int field_type(const uit_t *e, int m, const char *name)
+{
+    const uit_slot_t *M = &e->slots[m];
+    for (int f = 0; M->mf && f < M->nf; f++)
+        if (!strcmp(uit_str(e, M->mf->fname[f]), name))
+            return M->mf->fnvals[f] ? UIT_ENUM : M->mf->ftype[f];
+    return 0;
 }
 
 // A prop of a panes or a pane (moy_uitree_int.h's PN_* words): 0, a refusal, or 1 where `name`
@@ -1162,12 +1186,16 @@ static int pane_prop(uit_t *e, int node, const char *name, const char *src, cons
     uit_node_t *N = &e->nodes[node];
     int pane = N->kind == UIT_PANE, s = -2;
     if (!strcmp(name, "size")) {
-        N->current = (int16_t)(s = state_of(e, src, UIT_INT));
+        if ((s = site_state(e, N->kind, name, src, 1u << UIT_INT, 1, "an optional int")) < 0)
+            return s;
+        N->current = (int16_t)s;
     } else if (!strcmp(name, "start")) {
         if ((src[0] >= '0' && src[0] <= '9') || src[0] == '-')
             N->btn = (uint16_t)strtol(src, NULL, 10), N->lit |= PN_START;
+        else if ((s = site_state(e, N->kind, name, src, 1u << UIT_INT, 0, "an int")) < 0)
+            return s;
         else
-            N->changed = (int16_t)(s = state_of(e, src, UIT_INT));
+            N->changed = (int16_t)s;
     } else if (!strcmp(name, "grow") || !strcmp(name, "head")) {
         if (!strcmp(src, name[0] == 'g' ? "True" : "False"))
             N->lit |= name[0] == 'g' ? PN_GROW : PN_HEADLESS;
@@ -1184,13 +1212,16 @@ static int pane_prop(uit_t *e, int node, const char *name, const char *src, cons
             return uit_check_fail(e, "N03", UIT_MSG("ui.panes %s=%s on panes inside a ui.%s: focused= and grown= "
                                                     "stand on the outermost ui.panes", "%s %s %s"),
                                   name, src, uit_kind_names[up]);
-        s = state_of(e, src, UIT_TEXT);
+        if ((s = site_state(e, N->kind, name, src, 1u << UIT_TEXT, 1, "an optional text")) < 0)
+            return s;
         if (name[0] == 'f')
             N->slot = (int16_t)s;
         else
             N->cur = (int16_t)s;
     } else if (!strcmp(name, "tabs") && pane) {
-        N->slot = (int16_t)(s = state_of(e, src, UIT_ENUM));
+        if ((s = site_state(e, N->kind, name, src, 1u << UIT_ENUM, 0, "an enum")) < 0)
+            return s;
+        N->slot = (int16_t)s;
     } else if (!strcmp(name, "labels") && pane) {
         for (int i = 0; i < e->nlabels; i++)
             if (!strcmp(uit_str(e, e->labels[i].name), src))
@@ -1227,9 +1258,6 @@ static int pane_prop(uit_t *e, int node, const char *name, const char *src, cons
     } else {
         return 1;
     }
-    if (s == -1)
-        return uit_fail(e, UIT_E_NAME, UIT_MSG("%s %s=%s: no state of its type", "%s %s=%s"),
-                        uit_kind_names[N->kind], name, src);
     return add_prop(e, node, name, src, repr, PK_LIT, -1);
 }
 
@@ -1729,8 +1757,22 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
         N->mark = (int16_t)c;
         return add_prop(e, node, name, src, repr, PK_COND, c);
     }
-    if (kind == UIT_TEXT_EDITOR && (!strcmp(name, "find") || !strcmp(name, "marks")))
-        return add_prop(e, node, name, src, repr, PK_LIT, 0);       // the front end's: it draws the editor
+    if (kind == UIT_TEXT_EDITOR && !strcmp(name, "find")) {
+        // the query's text state, whose matches it marks
+        int s = site_state(e, kind, name, src, 1u << UIT_TEXT, 0, "a text");
+        return s < 0 ? s : add_prop(e, node, name, src, repr, PK_LIT, s);
+    }
+    if (kind == UIT_TEXT_EDITOR && !strcmp(name, "marks")) {
+        // a model of (line, kind, words) it marks in the gutter and on the line
+        int s = site_state(e, kind, name, src, 1u << UIT_MODEL, 0, "a model");
+        if (s < 0)
+            return s;
+        if (field_type(e, s, "line") != UIT_INT || field_type(e, s, "words") != UIT_TEXT ||
+            field_type(e, s, "kind") != UIT_ENUM)
+            return uit_check_fail(e, "T03", UIT_MSG("ui.text_editor marks=%s: its rows need line (an int), kind "
+                                                    "(an enum) and words (a text)", "marks=%s"), src);
+        return add_prop(e, node, name, src, repr, PK_LIT, s);
+    }
     if (kind == UIT_TEXT_EDITOR && (!strcmp(name, "find_on") || !strcmp(name, "gutter"))) {
         int c = uit_cond_compile(e, src, model);
         if (c < 0)
@@ -1924,10 +1966,18 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
         return add_prop(e, node, name, src, repr, PK_LIT, N->lit);
     }
     if (!strcmp(name, "current") && (kind == UIT_ROWS || kind == UIT_CARDS)) {
-        int s = uit_slot_find(e, src, strlen(src));
-        int t = s < 0 ? 0 : e->slots[s].type;
-        if (t != UIT_TEXT && t != UIT_ROWOF && t != UIT_INT)
-            return uit_fail(e, UIT_E_NAME, UIT_MSG("rows current=%s: no text, int or row_of of that name", "rows current=%s"), src);
+        // the row whose key it holds is current: a state of the key's type, or a row_of (whose
+        // row's key it is)
+        int s = site_state(e, kind, name, src, (1u << UIT_TEXT) | (1u << UIT_INT) | (1u << UIT_ROWOF), 0,
+                           "a text, an int or a row_of");
+        if (s < 0)
+            return s;
+        const uit_slot_t *S = &e->slots[s], *M = N->slot >= 0 ? &e->slots[N->slot] : NULL;
+        if (M && M->mf && S->type != UIT_ROWOF && (S->type == UIT_INT) != (M->mf->ftype[M->key] == UIT_INT))
+            return uit_check_fail(e, "T03", UIT_MSG("ui.%s current=%s is a %s; its rows' key %s is a %s",
+                                                    "%s current=%s %s %s %s"), uit_kind_names[kind], src,
+                                  uit_type_name(S->type), uit_str(e, M->mf->fname[M->key]),
+                                  uit_type_name(M->mf->ftype[M->key]));
         N->current = (int16_t)s;
         return add_prop(e, node, name, src, repr, PK_LIT, s);
     }
@@ -1953,11 +2003,26 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
             N->lit |= RS_CHECK;
         return add_prop(e, node, name, src, repr, PK_LIT, (N->lit & RS_CHECK) != 0);
     }
+    if (!strcmp(name, "filter") && UIT_IS_LIST(kind)) {
+        // a text state the rows' key is matched against: checked, and not drawn yet
+        int s = site_state(e, kind, name, src, 1u << UIT_TEXT, 0, "a text");
+        if (s < 0)
+            return s;
+        const uit_slot_t *M = N->slot >= 0 ? &e->slots[N->slot] : NULL;
+        if (M && M->mf && M->mf->ftype[M->key] != UIT_TEXT)
+            return uit_check_fail(e, "T03", UIT_MSG("ui.%s filter=%s: the rows' key %s is not a text", "%s filter=%s %s"),
+                                  uit_kind_names[kind], src, uit_str(e, M->mf->fname[M->key]));
+        return uit_fail(e, UIT_E_KIND, UIT_MSG("%s filter=%s: the engine does not filter a list yet", "%s filter=%s"),
+                        uit_kind_names[kind], src);
+    }
     if (!strcmp(name, "cur") && UIT_IS_LIST(kind)) {
-        int s = uit_slot_find(e, src, strlen(src));
-        if (s < 0 || e->slots[s].type != UIT_ROWOF)
-            return uit_fail(e, UIT_E_NAME, UIT_MSG("%s cur=%s: no row_of of that name", "%s cur=%s"),
-                            uit_kind_names[kind], src);
+        int s = site_state(e, kind, name, src, 1u << UIT_ROWOF, 0, "a row_of its model");
+        if (s < 0)
+            return s;
+        if (N->slot >= 0 && e->slots[s].model >= 0 && e->slots[s].model != N->slot)
+            return uit_check_fail(e, "T03", UIT_MSG("ui.%s cur=%s is a row of %s, not of %s", "%s cur=%s %s %s"),
+                                  uit_kind_names[kind], src, uit_str(e, e->slots[e->slots[s].model].name),
+                                  uit_str(e, e->slots[N->slot].name));
         N->cur = (int16_t)s;
         return add_prop(e, node, name, src, repr, PK_LIT, s);
     }

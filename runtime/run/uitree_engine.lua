@@ -26,6 +26,8 @@ local PICS, BACK_PICS = I.PICS, I.BACK_PICS
 
 -- the engine's numbers (native/moy_uitree/moy_uitree.h)
 local BOOL, INT, NUM, TEXT, ENUM, ROWOF, MODEL = 1, 2, 3, 4, 5, 6, 7
+-- or'ed into a state's type: an optional one (ui.opt), which a site that takes one asks for
+local OPTIONAL = 0x80
 local EV_ACTION, EV_WRITE, EV_CELL = 1, 2, 3
 local F_BAND, F_TRACE, F_PAGES, F_BACK = 4, 16, 256, 65536
 local A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK, A_ROLE_MORE, A_ROLE_MENU = 1, 2, 4, 32, 512
@@ -116,7 +118,7 @@ local function declare()
       fail("E00", "load", "the C engine does not hold the state " .. q(name) .. " (" .. ty.t .. ") yet", nil, nil, FIX)
     else
       local vals = ty.t == "enum" and table.concat(ty.values, "\0") or nil
-      local s = check(X:state(name, BASE[ty.t], vals), "the state " .. q(name), "load")
+      local s = check(X:state(name, BASE[ty.t] | (ty.opt and OPTIONAL or 0), vals), "the state " .. q(name), "load")
       SLOT[name], NAMES[s], TYPES[s] = s, name, ty
     end
   end

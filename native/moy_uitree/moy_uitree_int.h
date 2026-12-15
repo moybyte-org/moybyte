@@ -60,6 +60,7 @@ typedef struct {
     int16_t model;              // a row_of: its model's slot
     uint16_t ver;
     uint16_t vals, nvals;       // an enum: its values, NUL-separated in the pool
+    uint8_t opt;                // declared optional (ui.opt): a site that takes one asks (in padding)
     int32_t i;
     double f;
     char *s;                    // a text, an enum's value, a row_of's key

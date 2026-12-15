@@ -34,6 +34,8 @@ enum {
 
 // State types.
 enum { UIT_BOOL = 1, UIT_INT, UIT_NUM, UIT_TEXT, UIT_ENUM, UIT_ROWOF, UIT_MODEL };
+// Or'ed into uit_state's type: an optional state (ui.opt), which a site that takes one asks for.
+#define UIT_OPTIONAL 0x80
 
 // Node kinds (level 1).
 enum {
@@ -114,7 +116,8 @@ const char *uit_error_fix(const uit_t *e);
 // -- the API's prop check: moy_uitree_check.h ----------------------------------
 
 // -- declarations (once, at open) ------------------------------------------
-// A state slot: its index. `values` an enum's values, NUL-separated.
+// A state slot: its index. `values` an enum's values, NUL-separated; `type` a UIT_* type, with
+// UIT_OPTIONAL for an optional one.
 int uit_state(uit_t *e, const char *name, int type, const char *values, size_t vlen);
 // A model's fields (names and types NUL-separated / one byte a field) and its
 // key field's index, into slot `slot` (declared UIT_MODEL).

@@ -1935,18 +1935,6 @@ def _list(kind, model_name, p, where):
     b = _b()
     _state_name(model_name, (Model,), "ui.%s" % kind, where)
     mt = _st()._t[model_name]
-    if p.get("cur") is not None:
-        c = _state_name(p["cur"], (RowOf,), "ui.%s cur=" % kind, where)
-        if _st()._t[c].model != model_name:
-            raise UIError("T03", "cur=%r is a row of %s, not of %s" % (c, _st()._t[c].model, model_name),
-                          where=where, fix='cur= names a row_of(%r)' % model_name)
-    if p.get("current") is not None:
-        _state_name(p["current"], (TEXT, RowOf, INT), "ui.%s current=" % kind, where)
-    if p.get("filter") is not None:
-        _state_name(p["filter"], (TEXT,), "ui.%s filter=" % kind, where)
-        if mt.fields[mt.key] is not TEXT:
-            raise UIError("T03", "ui.%s filter=%r: the rows' key %s is not a text" % (kind, p["filter"], mt.key),
-                          where=where, fix="filter matches the model's key field, a text")
     group = p.pop("group", None)
     n = _node(kind, model_name, p, where)
     n.was = b.ctx
@@ -2275,20 +2263,11 @@ def _sized(kind, key, p, where):
     start= is desk units, or names an int state its host writes (a start
     that depends on the area or the cart: a build reads no state)."""
     st = p.get("start")
-    if isinstance(st, str):
-        nm = _state_name(st, (INT, Opt), "ui.%s start=" % kind, where)
-        t = _st()._t[nm]
-        if t is not INT and t.base is not INT:
-            raise UIError("T03", "ui.%s start=%r is %s" % (kind, nm, t), where=where,
-                          fix="%s=340 in the state, which the host writes from the area" % nm)
-    elif st is not None and type(st) is not int:
+    if st is not None and not isinstance(st, str) and type(st) is not int:
         raise UIError("N01", "ui.%s(%r) start=%r" % (kind, key, st), where=where,
                       fix="start=340 (desk units), or the name of an int state")
     if p.get("size") is not None:
-        nm = _state_name(p["size"], (Opt,), "ui.%s size=" % kind, where)
-        if _st()._t[nm].base is not INT:
-            raise UIError("T03", "ui.%s size=%r is %s" % (kind, nm, _st()._t[nm]), where=where,
-                          fix="%s=ui.opt(0) in the state: absent until a divider moves it" % nm)
+        nm = p["size"]
         if "start" not in p:
             raise UIError("N01", "ui.%s(%r) size=%r has no start=" % (kind, key, nm), where=where,
                           fix="start=340: where it is until the user drags it")
@@ -2307,12 +2286,6 @@ def panes(dir, key=None, **p):
     it back), absent while none is."""
     where = _caller()
     _sized("panes", key, p, where)
-    for prop in ("focused", "grown"):
-        if p.get(prop) is not None:
-            nm = _state_name(p[prop], (Opt,), "ui.panes %s=" % prop, where)
-            if _st()._t[nm].base is not TEXT:
-                raise UIError("T03", "ui.panes %s=%r is %s" % (prop, nm, _st()._t[nm]), where=where,
-                              fix='%s=ui.opt("") in the state: the engine writes a pane\'s key' % nm)
     return _node("panes", key, dict(p, dir=dir), where)
 
 
@@ -2357,17 +2330,6 @@ def text_editor(name, **p):
     model of (line, kind, words) it marks in the gutter and on the line."""
     where = _caller()
     _state_name(name, (Doc,), "ui.text_editor", where)
-    if p.get("find") is not None:
-        _state_name(p["find"], (TEXT,), "ui.text_editor find=", where)
-    if p.get("marks") is not None:
-        m = _state_name(p["marks"], (Model,), "ui.text_editor marks=", where)
-        mt = _st()._t[m]
-        need = {"line": INT, "words": TEXT}
-        bad = [f for f, t in need.items() if mt.fields.get(f) is not t] + (
-            [] if isinstance(mt.fields.get("kind"), Enum) else ["kind"])
-        if bad:
-            raise UIError("T03", "ui.text_editor marks=%r: its rows need %s" % (m, ", ".join(bad)),
-                          where=where, fix='ui.model(key="line", line=0, kind=ui.enum("error", ...), words="")')
     return _node("text_editor", name, p, where)
 
 

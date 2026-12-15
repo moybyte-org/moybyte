@@ -136,6 +136,7 @@ class EngineGap(S.UIError):
 
 # the engine's numbers (native/moy_uitree/moy_uitree.h)
 BOOL, INT, NUM, TEXT, ENUM, ROWOF, MODEL = 1, 2, 3, 4, 5, 6, 7
+OPTIONAL = 0x80             # UIT_OPTIONAL: or'ed into a state's type, an optional one (ui.opt)
 EV_NONE, EV_ACTION, EV_WRITE, EV_CELL = 0, 1, 2, 3
 F_DESK, F_ON_BAR, F_BAND, F_BARE, F_TRACE, F_UP, F_DOWN, F_GEN = 1, 2, 4, 8, 16, 32, 64, 128
 F_PAGES_SHIFT = 8
@@ -412,6 +413,8 @@ class CEngine(Engine):
                 ty = ROWOF
             else:
                 raise EngineGap("state %s of %r" % (name, t))
+            if type(decl) is S.Opt:
+                ty |= OPTIONAL
             self._slot[name] = self._ck(x.state(name, ty, vals), "state " + name)
             self._names.append(name)
             self._types.append(decl)

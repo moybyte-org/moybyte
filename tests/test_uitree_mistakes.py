@@ -200,3 +200,49 @@ def test_a_near_word_is_named_on_both_layers(what, tmp_path):
     assert any(fix in e.text() for e in uitree_check.check(str(path)).errors)
     d = L._cart(str(tmp_path), "near", L.APP + lua)
     assert any(fix in e for e in lua_checker.check(d)), lua_checker.check(d)
+
+
+# A state a site's prop names, of the wrong type (T03) or none (S01): the engine's rule at
+# lowering (moy_uitree.c's site_state), the same code at the same line on both layers.
+M = "s = ui.state(m=ui.model(key=\"id\", id=\"\"), o=ui.model(key=\"id\", id=\"\"), at=ui.row_of(\"o\"), n=0, q=\"\")\n"
+ML = 'local s = ui.state { m = ui.model { key = "id", id = "" }, n = 0, q = "" }\n'
+SITES = {
+    "rows cur=": ("T03", PAGE + "        with ui.rows(\"m\", cur=\"n\"):\n            ui.label(\"{.id}\")\n",
+                  'ui.page("p", function() ui.rows("m", { cur = "n" }, function() ui.label("{.id}") end) end)\n'),
+    "rows current=": ("T03", PAGE + "        with ui.rows(\"m\", current=\"n\"):\n            ui.label(\"{.id}\")\n",
+                      'ui.page("p", function() ui.rows("m", { current = "n" }, function() ui.label("{.id}") end) end)\n'),
+    "rows filter=": ("S01", PAGE + "        with ui.rows(\"m\", filter=\"nope\"):\n            ui.label(\"{.id}\")\n",
+                     'ui.page("p", function() ui.rows("m", { filter = "nope" }, function() ui.label("{.id}") end) end)\n'),
+}
+
+
+@pytest.mark.parametrize("site", sorted(SITES))
+def test_a_sites_state_of_another_type_is_the_engines_on_both_layers(site, tmp_path):
+    import uitree_check
+    code, py, lua = SITES[site]
+    path = tmp_path / "m_site.py"
+    path.write_text(H + M + py)
+    got = [(e.code, e.where[1]) for e in uitree_check.check(str(path)).errors]
+    assert (code, 5) in got, (site, got)
+    d = L._cart(str(tmp_path), "site", L.APP + ML + lua)
+    errors = lua_checker.check(d)
+    assert any(e.startswith("error[%s] main.lua:3:" % code) for e in errors), (site, errors)
+
+
+def test_a_placed_sites_state_of_another_type_is_the_engines(tmp_path):
+    """The panes' and the text editor's props: size= an optional int, start= an int,
+    focused= an optional text, find= a text, marks= a model of (line, kind, words)."""
+    import uitree_check
+    head = H + ("s = ui.state(d=ui.doc(\"\"), q=0, mk=ui.model(key=\"line\", line=0), w=0, "
+                "f=\"\", st=\"\")\n")
+    for body, code in (
+            ("        with ui.panes(\"row\", focused=\"f\"):\n", "T03"),
+            ("        with ui.panes(\"row\"):\n            with ui.pane(\"a\", size=\"w\", start=10):\n", "T03"),
+            ("        with ui.panes(\"row\"):\n            with ui.pane(\"a\", grow=True, start=\"st\"):\n", "T03"),
+            ("        ui.text_editor(\"d\", find=\"q\")\n", "T03"),
+            ("        ui.text_editor(\"d\", marks=\"mk\")\n", "T03")):
+        path = tmp_path / "m_placed.py"
+        path.write_text(head + PAGE + body + ("                ui.label(\"x\")\n" if "pane(" in body else
+                                              "            ui.label(\"x\")\n" if "panes" in body else ""))
+        got = [e.code for e in uitree_check.check(str(path)).errors]
+        assert code in got, (body, got)
