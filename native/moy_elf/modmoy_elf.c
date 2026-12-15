@@ -85,6 +85,7 @@
 #if CONFIG_IDF_TARGET_ESP32S3
 #include "esp_attr.h"
 #include "esp_mmu_map.h"
+#include "esp_psram.h"
 #include "esp_private/esp_cache_private.h"
 #include "hal/cache_hal.h"
 #include "hal/mmu_hal.h"
@@ -315,7 +316,11 @@ static IRAM_ATTR NOINLINE_ATTR void win_set(uint32_t pool, uint32_t text, uint32
 
 static bool win_make(void) {
     void *p;
-    if (g_win == 0 && esp_mmu_map(0, WIN_PAGES * PAGE, MMU_TARGET_PSRAM0,
+    // booked at physical addresses past the PSRAM's end: a range inside a
+    // block ESP-IDF's list holds (moy_pages' window registers the PSRAM's
+    // first pages) is answered with that block's address, never a new one
+    esp_paddr_t past = (esp_psram_get_size() + PAGE - 1) & ~(PAGE - 1);
+    if (g_win == 0 && esp_mmu_map(past, WIN_PAGES * PAGE, MMU_TARGET_PSRAM0,
                                   MMU_MEM_CAP_EXEC | MMU_MEM_CAP_32BIT,
                                   ESP_MMU_MMAP_FLAG_PADDR_SHARED, &p) == ESP_OK) {
         g_win = (uintptr_t)p;
