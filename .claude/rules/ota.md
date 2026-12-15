@@ -223,7 +223,7 @@ paths:
     `moy_ota.c`'s `KEYS_HEX`; `tests/test_ota_signing.py` holds the two equal.
   - **No path waits on the radio in the frame.** Autoconnect only asks the
     station for the last-joined network and returns, and a P4's association
-    can take 20 s, so a caller POLLS the link (`moy_ota.poll_online`, a
+    can take more than 20 s, so a caller POLLS the link (`moy_ota.poll_online`, a
     `DIAL_MS` budget): the update screen's CHECKING asks `check_online` again
     each frame while `joining`, Get Carts and pkg poll `CartNet.ready()`,
     Settings polls its scan and join, the web console's switch binds from its

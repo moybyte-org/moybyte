@@ -618,7 +618,8 @@ def test_a_network_that_comes_up_late_is_polled_not_waited_for(board, monkeypatc
 
 def test_the_dial_is_bounded_and_gives_up(board, monkeypatch):
     """A console cannot sit behind a CHECKING screen forever: DIAL_MS, which
-    outlasts a P4's 20 s slow association."""
+    outlasts a P4's slow association, which the Guition P4 measured past
+    20 s (four or five attempts through its C6)."""
     fake = _fake_time(ticks=True)
     monkeypatch.setitem(sys.modules, "time", fake)
     board.u.set_wifi(_Wifi(up_after=10 ** 9), lambda: None)
@@ -627,7 +628,7 @@ def test_the_dial_is_bounded_and_gives_up(board, monkeypatch):
     assert board.u.poll_online() is None
     fake.now += 1
     assert board.u.poll_online() is False
-    assert board.mod.DIAL_MS >= 20000
+    assert board.mod.DIAL_MS >= 30000
 
 
 def test_an_already_connected_board_neither_dials_nor_waits(board, monkeypatch):

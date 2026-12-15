@@ -40,11 +40,12 @@ UPDATE_DIR = "/sd/update"    # the T-Deck default; a board with no SD passes its
 # How long poll_online() lets a dial run. `connect()` returning False does not
 # mean the association failed: on the P4 (2026-08-02, saved network, cold
 # reset) connect() gave up at 4s and the link came up 1.5s later, because the
-# radio is a separate C6 over SDIO. About one association in seven there takes
-# a slow path of 11-16s, sometimes 20s, past the driver's fourth attempt
-# (native/moy_net/moy_wifi.c's backoff). A polled dial holds no frame, so the
-# budget can outlast all of that.
-DIAL_MS = 20000
+# radio is a separate C6 over SDIO. An association through a C6 can fail four
+# or five attempts before the driver's retry lands it (native/moy_net/
+# moy_wifi.c's backoff), which the Guition P4 measured past 20 s (#58). A
+# polled dial holds no frame, so the budget outlasts the backoff's fifth
+# retry.
+DIAL_MS = 30000
 
 # What the kernel's updater says when the network's gate refused a request
 # (moy_net.h's MOY_NET_ENET, THE NETWORK'S GATE): the station's link held no
