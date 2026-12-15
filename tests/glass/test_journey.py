@@ -318,14 +318,17 @@ def _wifi(w):
     if typed is not None:
         w.until("ws.input_policy.typing()", "the password field typing")
         w.type(typed)
-    try:
-        w.until("ws.wifi.status()[0]", "joined", timeout=45)
-    except AssertionError as e:
-        page = w.val("(ws.settings_layer.wifi_pick, ws.settings_layer.wifi_msg)")
-        raise AssertionError("%s: %r tapped, the page asks for %r and says %r"
-                             % (e, ssid, page[0], page[1])) from None
-    w.until("ws.settings_layer.page == 'setup' and __import__('setup_ui').s.connected",
-            "back on the setup, joined")
+    for expr, what, most in (
+            ("ws.wifi.status()[0]", "joined", 45),
+            ("ws.settings_layer.page == 'setup' and __import__('setup_ui').s.connected",
+             "back on the setup, joined", 20)):
+        try:
+            w.until(expr, what, timeout=most)
+        except AssertionError as e:
+            page = w.val("(ws.settings_layer.page, ws.settings_layer.wifi_pick,"
+                         " ws.settings_layer.wifi_msg, ws.settings_layer.wifi_joining is None)")
+            raise AssertionError("%s: %r tapped, the page %r asks for %r, says %r, "
+                                 "its join settled %r" % ((e, ssid) + tuple(page))) from None
     return ssid
 
 
