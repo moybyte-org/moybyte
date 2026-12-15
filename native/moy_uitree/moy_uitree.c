@@ -2362,16 +2362,31 @@ void uit_open(uit_t *e)
     }
 }
 
+int uit_has_key(uit_t *e, const char *key)
+{
+    for (int k = 0; k < e->nnodes; k++)
+        if (!strcmp(uit_str(e, e->nodes[k].key), key))
+            return 1;
+    return 0;
+}
+
+int uit_focus_missed(uit_t *e)
+{
+    if (!e->want_miss)
+        return 0;
+    e->want_miss = 0;
+    return uit_check_fail(e, "N08", UIT_MSG("ui.focus(%s) names no node on the page", "%s"), e->want ? e->want : "");
+}
+
 int uit_want_focus(uit_t *e, const char *key)
 {
     for (int i = 0; key && i < e->nids; i++)
         if (e->ids[i].dup && !strcmp(e->ids[i].id, key))
             return uit_check_fail(e, "N08", UIT_MSG("two shown nodes are keyed %s", "%s"), key);
-    int found = !key || strchr(key, '/') != NULL;       // a row's ROWKEY/KEY: the rows' keys are data
-    for (int k = 0; !found && k < e->nnodes; k++)
-        found = !strcmp(uit_str(e, e->nodes[k].key), key);
-    if (!found)
-        return uit_check_fail(e, "N08", UIT_MSG("ui.focus(%s) names no node on the page", "%s"), key);
+    // a key no node has yet (a menu's row by its words, a node the next build places) is the
+    // frame's to judge, after that build (`uit_focus_missed`); a row's ROWKEY/KEY is data
+    e->want_chk = key && !strchr(key, '/') && !uit_has_key(e, key);
+    e->want_miss = 0;
     UIT_FREE(e->want);
     e->want = NULL;
     if (key) {

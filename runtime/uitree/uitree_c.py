@@ -1101,10 +1101,13 @@ class CEngine(Engine):
         if self.pics is not None:
             self.pics.begin_frame(cv)
         x = self._x
+        asked = None
         if self.want_focus is not None:
             w, at, self.want_focus, self.focus_at = self.want_focus, self.focus_at, None, None
             if x.want_focus(w) < 0:
                 self._fail(E_CHECK, "ui.focus(%r)" % w, at)
+            if at is not None:
+                asked = (w, at)             # an app's: the frame judges whether anything had it
         self._live_units()
         self.input = self.input_now()
         cb = (4 if desk else 0) | (2 if content[2] * 3 > content[3] * 4 else 0) | (1 if self.input == "touch" else 0)
@@ -1115,6 +1118,8 @@ class CEngine(Engine):
         x.set_scale(self.scale or _lb.scale(fs))
         r = x.frame(t[0], cv, t[2], content[0], content[1], content[2], content[3], self._flags(desk), fs,
                     INPUTS.index(self.input))
+        if asked is not None and x.focus_missed() < 0:
+            self._fail(E_CHECK, "ui.focus(%r)" % asked[0], asked[1])
         self._buttons = 0
         if r & 0xffff or S.TRACING:
             self._drain()

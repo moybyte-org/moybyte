@@ -5371,8 +5371,25 @@ static int land_focus(uit_t *e, moy_ui_ctx_t *c, char ahead[UIT_ID_MAX + 1])
     return moved;
 }
 
+// A stop this frame drew answers to `key`: its id, or a menu row's words before its shortcut's
+// tab on either side ("Copy" and "Copy\tCtrl C").
+static int drew_named(uit_t *e, const char *key)
+{
+    size_t kn = strcspn(key, "\t");
+    for (int i = 0; i < e->nids; i++) {
+        const char *id = e->ids[i].id;
+        if (!strcmp(id, key) || (strcspn(id, "\t") == kn && !strncmp(id, key, kn)))
+            return 1;
+    }
+    return 0;
+}
+
 static void focus_after(uit_t *e, moy_ui_ctx_t *c, int moved, const char *ahead, const uit_id_t *last)
 {
+    if (e->want && e->want_chk) {       // the page built and drew since the app asked
+        e->want_chk = 0;
+        e->want_miss = !uit_has_key(e, e->want) && !drew_named(e, e->want);
+    }
     if (ahead[0] && !id_find(e->ids, e->nids, ahead))
         uit_want_focus(e, ahead);
     char f[UIT_ID_MAX + 1];

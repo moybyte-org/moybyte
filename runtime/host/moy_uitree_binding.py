@@ -117,6 +117,7 @@ _SIGS = (
     ("uit_open", [_P], None),
     ("uit_close", [_P], None),
     ("uit_want_focus", [_P, _S], _I),
+    ("uit_focus_missed", [_P], _I),
     ("uit_set_placed", [_P, _I], None),
     ("uit_set_ground", [_P, _I, _I, _I, _I], None),
     ("uit_set_band_extra", [_P, _S, _Z], None),
@@ -443,6 +444,9 @@ class Engine:
 
     def want_focus(self, key):
         return self._L.uit_want_focus(self._e, b(key) if key is not None else None)
+
+    def focus_missed(self):
+        return self._L.uit_focus_missed(self._e)
 
     def live(self, units):
         """The units shown (uit_live): `units` the int16 nodes bound to

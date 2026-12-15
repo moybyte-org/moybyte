@@ -219,8 +219,13 @@ int uit_build_end(uit_t *e);
 void uit_open(uit_t *e);
 // Focus goes to node `key` (or ROWKEY/KEY) in the next frame (a push's
 // return, ui.focus); NULL clears it. UIT_E_CHECK (N08), nothing kept, where
-// two nodes the last frame drew are keyed `key`.
+// two nodes the last frame drew are keyed `key`. A key no node has as it is
+// asked (a menu's row by its words, a node the next build places) is the
+// next frame's to judge: uit_focus_missed answers UIT_E_CHECK (N08) once,
+// after that frame, where nothing it drew or built had the key.
 int uit_want_focus(uit_t *e, const char *key);
+int uit_focus_missed(uit_t *e);
+int uit_has_key(uit_t *e, const char *key);         // a node of the page is keyed `key`
 
 // -- the placed layout ----------------------------------------------------------
 // The page is placed (1) or flows (0, the default). A placed page's children
