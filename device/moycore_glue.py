@@ -322,6 +322,12 @@ def _run_arrays():
             array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * MoycoreRun.AUDIO_MAX))),
             array("i", bytearray(4 * 256)))
 
+def _give_arrays(run):
+    """The run's arrays back for the next run, once its console is closed:
+    by its close, or by a start that failed after it took them."""
+    if not _SPARE:
+        _SPARE.append((run.snap, run.aq, run.pmem_img))
+
 
 class MoycoreRun:
     """One cart run under moycore. Same shape as LuaCartRun."""
@@ -426,13 +432,17 @@ class MoycoreRun:
         cap_next = getattr(_moycore, "sram_cap_next", None)
         if cap_next is not None:
             cap_next(None if cart.get("type", "game") == "game" else 0)
-        self._h = _moycore.run_begin(
-            canvas._buf, canvas.w, canvas.h, wire,
-            sheet_pix,
-            getattr(tilemap, "cells", None),
-            getattr(tilemap, "w", 0) or 0, getattr(tilemap, "h", 0) or 0,
-            self.snap, self.aq, self.pmem_img, cfg, flags, True,
-            ns.get("_moy_app") if hasattr(ns, "get") else None, folder)
+        try:
+            self._h = _moycore.run_begin(
+                canvas._buf, canvas.w, canvas.h, wire,
+                sheet_pix,
+                getattr(tilemap, "cells", None),
+                getattr(tilemap, "w", 0) or 0, getattr(tilemap, "h", 0) or 0,
+                self.snap, self.aq, self.pmem_img, cfg, flags, True,
+                ns.get("_moy_app") if hasattr(ns, "get") else None, folder)
+        except BaseException:
+            _give_arrays(self)
+            raise
         self.pmem_saves = _pmem_to(pmem)
         _sheet_file(project, self._h, sheet_pix)
         self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
@@ -482,6 +492,7 @@ class MoycoreRun:
                     raise RuntimeError(err)
         except Exception:  # noqa: BLE001 -- a bad verb must not strand the VM
             _moycore.close()
+            _give_arrays(self)
             layer_restore_end(canvas, self)
             raise
         # The cart's scripts in one call: main keeps the "@cart" name, so a runtime error in it renders `cart:12:`
@@ -494,6 +505,7 @@ class MoycoreRun:
             try:
                 end_handles(self._pins)
                 _moycore.close()
+                _give_arrays(self)
                 layer_restore_end(canvas, self)
             finally:
                 raise RuntimeError(err)
@@ -817,8 +829,7 @@ class MoycoreRun:
             self._pins = None
             if _moycore is not None and _moycore.use(self._h):
                 _moycore.close()
-                if not _SPARE:
-                    _SPARE.append((self.snap, self.aq, self.pmem_img))
+                _give_arrays(self)
             self._h = 0
             _p8_give(self)
             _sheet_drop(getattr(self, "_sheet_hook", None))
@@ -1415,12 +1426,16 @@ class WasmRun(MoycoreRun):
         swapped = device_canvas.PAL565_WIRE is not device_canvas.PAL565
         cfg = cfg_blob(ns.get("_moy_cfg") if hasattr(ns, "get") else None) or None
         self._pins = None
-        self._h = _moycore.run_begin(
-            canvas._buf, canvas.w, canvas.h, wire,
-            sheet_pix,
-            getattr(tilemap, "cells", None),
-            getattr(tilemap, "w", 0) or 0, getattr(tilemap, "h", 0) or 0,
-            self.snap, self.aq, self.pmem_img, cfg, flags, False, None, None)
+        try:
+            self._h = _moycore.run_begin(
+                canvas._buf, canvas.w, canvas.h, wire,
+                sheet_pix,
+                getattr(tilemap, "cells", None),
+                getattr(tilemap, "w", 0) or 0, getattr(tilemap, "h", 0) or 0,
+                self.snap, self.aq, self.pmem_img, cfg, flags, False, None, None)
+        except BaseException:
+            _give_arrays(self)
+            raise
         self.pmem_saves = _pmem_to(pmem)
         _sheet_file(project, self._h, sheet_pix)
         self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
@@ -1485,12 +1500,14 @@ class WasmRun(MoycoreRun):
                 err = _open(path + "/" + main, None, True)
         except BaseException:
             _moycore.close()
+            _give_arrays(self)
             if frame is not None:
                 frame.drop()
             raise
         if err:
             try:
                 _moycore.close()
+                _give_arrays(self)
                 if frame is not None:
                     frame.drop()
             finally:

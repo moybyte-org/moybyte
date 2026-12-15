@@ -1129,6 +1129,21 @@ def test_a_cart_that_fails_to_load_closes_the_vm_and_names_the_error(w):
         w.run()
     assert w.core.closes == 1
 
+def test_a_start_that_fails_gives_its_arrays_to_the_next_run(w):
+    """The snapshot, audio queue and pmem image a run takes (`_run_arrays`)
+    go back to the spare when its start fails after taking them, as at its
+    close, so the launch after a cart that crashed at load makes none."""
+    w.core.load_err = "cart:1: unexpected symbol"
+    with pytest.raises(RuntimeError):
+        w.run()
+    spare = list(w.mod._SPARE)
+    assert len(spare) == 1
+    w.core.load_err = None
+    run = w.run()
+    assert (run.snap, run.aq, run.pmem_img) == spare[0] and not w.mod._SPARE
+    run.close()
+    assert w.mod._SPARE == spare
+
 
 class RadioWs(FakeWs):
     """A console whose open cart holds `perms` and whose radio link is up
