@@ -405,9 +405,13 @@ def test_the_host_s_start_never_imports_the_services_modules_itself(monkeypatch)
 
 # -- the need: a start that ended for memory (THE NEED) --------------------------
 
+# Its table's array part doubles past the cap in a millisecond. A hog of
+# strings spent ~400 ms in its collector before it ran out, and on a loaded
+# machine its start passed its limit (MOYCORE_SVC_STOP_MS) first: an abort,
+# which records no need.
 HOG = """
 local t = {}
-for i = 1, 1000000 do t[i] = ("x"):rep(60) .. i end
+for i = 1, 1000000 do t[i] = i end
 moybyte.every(1000, function() end)
 """
 
