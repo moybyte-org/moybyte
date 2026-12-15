@@ -1169,9 +1169,10 @@ CASES = {
     "S04 source": (APP + REC + 'ui.action("go", "Go", function()\n  local v = s.r.nope\nend)' + PAGE, 4, None),
 }
 
-# The one code a Lua app cannot reach: X01 is the back end's own assertion that a
-# frame found its run.
-NOT_RAISABLE = {"X01"}
+# The codes a Lua app cannot reach: X01 is the back end's own assertion that a
+# frame found its run, and S12 a ui.doc's, which the layer has not (known.json's
+# "verb missing: L2 doc").
+NOT_RAISABLE = {"X01", "S12"}
 # what only a frame raises, cased on the console above
 RUN_CASES = {"N08", "N06", "R01"}       # and U08, which the back end raises (uitree_engine.lua)
 
@@ -1182,7 +1183,7 @@ def test_every_code_the_layer_raises_has_a_case():
         raised = set(re.findall(r'fail\("([A-Z][0-9]{2})"', fh.read()))
     with open(checker.__file__) as fh:
         raised |= set(re.findall(r'_err\("([A-Z][0-9]{2})"', fh.read()))
-    raised |= ENGINE_CODES
+    raised |= ENGINE_CODES | RULE_CODES
     cased = {c.split()[0] for c in CASES}
     assert raised - NOT_RAISABLE - RUN_CASES - cased == set()
     assert cased - raised == set()
@@ -1193,6 +1194,10 @@ def test_every_code_the_layer_raises_has_a_case():
 # which says what it found and the fix, and names no expected
 with open(os.path.join(ROOT, "native", "moy_uitree", "moy_uitree_lang.c")) as _fh:
     ENGINE_CODES = set(__import__("re").findall(r'uit_check_fail\(e, "([A-Z][0-9]{2})"', _fh.read()))
+# and the declaration and build rules and the prop check the layer marshals into
+# (native/moy_uitree/moy_uitree_check.c), raised at the call that declares
+with open(os.path.join(ROOT, "native", "moy_uitree", "moy_uitree_check.c")) as _fh:
+    RULE_CODES = set(__import__("re").findall(r'"([A-Z][0-9]{2})"', _fh.read())) - {"X01"}
 
 
 @pytest.mark.parametrize("case", sorted(CASES))

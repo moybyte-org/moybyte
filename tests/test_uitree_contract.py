@@ -38,11 +38,16 @@ PY_FILES = [str(runtime_file(f)) for f in
 LUA_FILES = [str(runtime_file("lua_ext.py").parent / f)
              for f in ("uitree.lua", "uitree_engine.lua", "uitree_check.lua")] + \
             [os.path.join(ROOT, "tools", "uitree_lua_check.py")]
-# the engine's own checks, which every front that lowers into it raises (its compiler, the
-# derives, the frame's focus and lending): moy_uitree.c names each code with its fix
+# the engine's own checks, which every front raises (its compiler, the derives, the frame's
+# focus and lending, and the declaration and build rules and the prop check every front marshals
+# into, moy_uitree_check.c)
 ENGINE_FILES = [os.path.join(ROOT, "native", "moy_uitree", f)
-                for f in ("moy_uitree.c", "moy_uitree_lang.c", "moy_uitree_walk.c")]
+                for f in ("moy_uitree.c", "moy_uitree_lang.c", "moy_uitree_walk.c", "moy_uitree_check.c")]
 CODE = re.compile(r'"([A-Z][0-9]{2})"')
+# what a handler is handed and the roles an app's keys name: the engine's rules (moy_uitree_check.c,
+# over the table's words, generated into moy_uitree_schema.h), which every front marshals into
+ENGINE_TAKES = set(TABLE["takes"])
+ENGINE_ROLES = {r for r, d in TABLE["roles"].items() if d["owner"] == "app"}
 
 # Python stores a kind's head under a prop of SCHEMA; the table's head is positional
 PY_HEAD = {"group": "caption", "label": "text", "dialog": "title", "info": "label", "empty": "title",
@@ -79,7 +84,7 @@ def python_facts():
     if hasattr(U, "sys"):
         verbs.add("sys")
     return {"codes": _codes(PY_FILES + ENGINE_FILES), "kinds": kinds, "common": {"shown"}, "action": action, "hook": hook,
-            "page": kinds["page"], "takes": set(U.TAKES), "roles": set(U.ROLES), "shell_roles": set(),
+            "page": kinds["page"], "takes": ENGINE_TAKES, "roles": ENGINE_ROLES, "shell_roles": set(),
             "verbs": verbs, "retired_live": retired_live, "app": set(U.APP_FIELDS)}
 
 
@@ -95,13 +100,14 @@ def lua_facts():
         tag, *rest = line.split()
         if tag == "OWN":
             own[rest[0]] = rest[1] == "true"
-        elif tag in ("ACTION", "HOOK", "PAGE", "APP", "TAKES", "VERB"):
-            f[{"ACTION": "action", "HOOK": "hook", "PAGE": "page", "APP": "app",
-               "TAKES": "takes", "VERB": "verbs"}[tag]].add(rest[0])
-        elif tag == "ROLE":
-            f["roles"].add(rest[0])
-        elif tag == "SHELLROLE":
-            f["shell_roles"].add(rest[0])
+        elif tag == "VERB":
+            f["verbs"].add(rest[0])
+    # a declaration's options, an app's fields, a page's, what a handler is handed and the roles
+    # are the engine's rules' (moy_uitree_check.c over the table's words), which the layer marshals into
+    f["action"], f["hook"] = set(TABLE["action_props"]), set(TABLE["hook_props"])
+    f["app"] = {p for p, d in TABLE["app_fields"].items() if d.get("owner") != "shell"}
+    f["page"] = set(TABLE["kinds"]["page"]["props"])
+    f["takes"], f["roles"] = ENGINE_TAKES, ENGINE_ROLES
     with open(checker.LAYER, encoding="utf-8") as fh:
         src = fh.read()
     stubs = set(re.findall(r"^T\.(\w+) = (?:retired|not_here)\(", src, re.M))

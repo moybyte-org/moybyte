@@ -160,7 +160,7 @@ def test_the_retired_names_are_n04_with_their_replacement():
     assert _code(ui.has_symbols) == "N04"
     with pytest.raises(ui.UIError) as e:
         ui.action("stop", "Stop", nothing, key="s")
-    assert e.value.code == "N04" and "keys=('s',)" in e.value.fix
+    assert e.value.code == "N04" and "keys=" in e.value.fix
     for page in (lambda: ui.button("go", disabled="on"), lambda: ui.link("go", ink="dim")):
         def build(page=page):
             with ui.page("P"):

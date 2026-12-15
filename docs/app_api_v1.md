@@ -410,12 +410,20 @@ takes `shown=`, which hides it while its condition is false.
 line, what was expected, what was found and the fix, in one line:
 `error[A01] main.py:12: ...; fix: ...`. There are no warnings. A mistake
 raises at the call that makes it, a declaration's as the app loads and a
-page's as it builds, and the run stops on the stop card (§11). Templates,
-conditions and derives have one compiler, the engine's
-(`native/moy_uitree/moy_uitree_lang.c`), on every front: its mistakes are
-raised as the page lowers into the engine, at the line of the call that
-holds the source, with the engine's text, which names what it found and the
-fix (`uit_error_fix`). The checkers find them with nothing drawn:
+page's as it builds, and the run stops on the stop card (§11). The rules
+are the engine's, one body on every front: a declaration's and a build's
+(an enum's values, a state's and a model's types, an action's options,
+keys and handler, an app's fields, a switch's cases, a label table's words:
+`uit_check_decl`) and a node's props (`uit_check_prop`), both in
+`native/moy_uitree/moy_uitree_check.c`, which a front hands what the app
+declared at the call that declares it, raising the engine's code and text
+at that call's line. A front refuses alone what it cannot hand over at all:
+its own calling convention (a Lua verb's head that is no text, a body that
+is no function). Templates, conditions and derives have one compiler, the
+engine's (`native/moy_uitree/moy_uitree_lang.c`): its mistakes are raised as
+the page lowers into the engine, at the line of the call that holds the
+source, with the engine's text, which names what it found and the fix
+(`uit_error_fix`). The checkers find them with nothing drawn:
 `tools/uitree_check.py` imports a Python app (a cart by its folder) and
 builds every page for every size class, and `tools/uitree_lua_check.py` runs
 a Lua app's scripts and builds its pages; each lowers every page into the

@@ -37,10 +37,11 @@ are the engine's (native/moy_uitree/moy_uitree_lang.c): this module keeps
 their sources, and the engine compiles them against the declared types as
 the page is lowered, once, at open, and evaluates them.
 
-It imports no engine: the checks here are the ones only Python can make
-(names, keys, a value's Python type) and the engine's prop check
-(`moy_uitree.check_prop`, the contract's one table of kinds and props,
-which every front checks a node's props against). The engines share
+It imports no engine and keeps no rule of its own: a declaration's and a
+build's rules are the engine's (`moy_uitree.check_decl`, every front's, and
+`moy_uitree.check_prop`, the contract's one table of kinds and props), and
+this module marshals what an app declared into them and raises what they
+refuse. The engines share
 `uitree_app.py` (the Editor's kinds: `uitree_editor.py`); the C engine is
 `uitree_c.py`.
 
@@ -55,9 +56,9 @@ import sys
 # apps are the boards', checked on the host), so there a prop is checked by nothing but
 # this table's routing (`_node`: E00 for one it does not route).
 try:
-    from moy_uitree import check_prop as _check_prop, prop_words as _prop_words
+    from moy_uitree import check_prop as _check_prop, prop_words as _prop_words, check_decl as _check_decl
 except ImportError:
-    _check_prop = _prop_words = None
+    _check_prop = _prop_words = _check_decl = None
 
 # The host's introspection, and the one place a board goes without it. A
 # board's MicroPython has no frames, signatures or fuzzy matching: there an
@@ -175,6 +176,60 @@ def _near(k, names):
     return " or ".join(repr(x) for x in m)
 
 
+def _tkind(t):
+    """A declared type's name as the engine's rules name it."""
+    return ("opt" if isinstance(t, Opt) else "enum" if isinstance(t, Enum) else "record" if isinstance(t, Record)
+            else "model" if isinstance(t, Model) else "row_of" if isinstance(t, RowOf) else "doc" if isinstance(t, Doc)
+            else t.name)
+
+
+def _pk(v, out):
+    """`v` packed for the engine's rules (moy_uitree_check.h's uit_check_decl)."""
+    t = type(v)
+    if t is bool:
+        out.append("b1" if v else "b0")
+    elif t is int:
+        out.append("i%d" % v)
+    elif t is float:
+        out.append("n%r" % v)
+    elif t is str:
+        out.append("t" + v)
+    elif v is None:
+        out.append("z")
+    elif isinstance(v, T):
+        out.append("T" + _tkind(v))
+    elif t is list or t is tuple:
+        out.append("l%d" % len(v))
+        for x in v:
+            _pk(x, out)
+    elif t is dict:
+        out.append("d%d" % len(v))
+        for k, x in v.items():
+            out.append("t" + str(k))
+            _pk(x, out)
+    elif callable(v):
+        out.append("f")
+    else:
+        out.append("x" + repr(v)[:40])
+
+
+def _rule(rule, *args, where=None, code=None):
+    """The engine's rule `rule` over `args`: its refusal raised at the app's
+    line. `code`: a value this module cannot marshal at all, refused as that
+    code where the rule holds or the image carries no engine (the browser's)."""
+    bad = None
+    if _check_decl is not None:
+        out = []
+        for a in args:
+            _pk(a, out)
+        out.append("")
+        bad = _check_decl(rule, "\x1e".join(out))
+    if bad is not None:
+        raise UIError(bad[0], bad[1], bad[2] or None, bad[3] or None, fix=bad[4], where=where)
+    if code is not None:
+        raise UIError(code, "ui.%s cannot take %r" % (rule, args), fix="check the app on the host", where=where)
+
+
 def _pyt(v):
     return {bool: "a bool", int: "an int", float: "a number", str: "a text",
             type(None): "None", list: "a list", tuple: "a tuple", dict: "a dict"}.get(
@@ -284,19 +339,17 @@ class Load(Enum):
 class Record(T):
     def __init__(self, fields):
         T.__init__(self, "record(%s)" % ", ".join(fields))
-        self.fields = {k: _decl(v, k)[0] for k, v in fields.items()}
-        self.init = {k: _decl(v, k)[1] for k, v in fields.items()}
+        self.fields = {k: _decl(v, k, "ui.record")[0] for k, v in fields.items()}
+        self.init = {k: _decl(v, k, "ui.record")[1] for k, v in fields.items()}
 
 
 class Model(T):
     def __init__(self, key, fields):
-        if "key" in fields:
-            raise UIError("S07", "a model's field is named 'key'", expected="key= names the key field",
-                          fix='name the field for what it holds: ui.model(key="id", id="", ...)')
         T.__init__(self, "model(key=%s; %s)" % (key, ", ".join(fields)))
         self.key = key
-        self.fields = {k: _decl(v, k)[0] for k, v in fields.items()}
-        self.zero = {k: _decl(v, k)[1] for k, v in fields.items()}
+        self.fields = {k: _decl(v, k, "ui.model")[0] for k, v in fields.items()}
+        _rule("model", key, {k: _tkind(t) for k, t in self.fields.items()})
+        self.zero = {k: _decl(v, k, "ui.model")[1] for k, v in fields.items()}
         self.init = ()
         self.cells = tuple((k,) + _accept(t) for k, t in self.fields.items())
         # The fields in one order on every Python: a board's dicts (and so its
@@ -330,10 +383,7 @@ class Opt(T):
 
 
 def opt(initial):
-    t, _v = _decl(initial, "opt")
-    if isinstance(t, (Opt, Model, Doc)):
-        raise UIError("S13", "ui.opt of %s: only a value may be absent" % t,
-                      fix="ui.opt(0), ui.opt(\"\"), ui.opt(ui.record(...)); an empty model is ()")
+    t, _v = _decl(initial, "value", "ui.opt")
     return Opt(t)
 
 
@@ -355,21 +405,12 @@ class Doc(T):
 
 
 def doc(text="", lang="plain"):
-    if lang not in ("plain", "python", "lua", "json", "markdown"):
-        raise UIError("S12", "ui.doc lang=%r" % lang, expected="plain, python, lua, json, markdown", fix='lang="plain" (or python, lua, json, markdown)')
+    _rule("doc", lang)
     return Doc(text, lang)
 
 
 def enum(*values, init=None):
-    if len(values) < 2 or len(set(values)) != len(values) or not all(
-            isinstance(v, str) and v for v in values):
-        raise UIError("E03", "an enum needs two or more distinct non-empty texts",
-                      found=repr(values), fix='ui.enum("ok", "waiting", init="ok"); one value is a bool')
-    if init is None:
-        raise UIError("E01", "an enum names its initial value", expected="init= one of " + ", ".join(values),
-                      fix='ui.enum(%s, init=%r)' % (", ".join(repr(v) for v in values), values[0]))
-    if init not in values:
-        raise UIError("E02", "enum init=%r is not one of its values" % init, expected=", ".join(values), fix='init=%r' % values[0])
+    _rule("enum", values, {} if init is None else {"init": init})
     return Enum(values, init)
 
 
@@ -380,38 +421,24 @@ def record(**fields):
 def model(key=None, **fields):
     """Rows of `fields`, each row named by its `key` field. No field is
     called `key` (S07): the word names the key field."""
-    if key not in fields:
-        raise UIError("S07", "a model names its key field, one of its fields",
-                      expected="key= one of %s" % ", ".join(fields), found=repr(key),
-                      fix='ui.model(key="ssid", ssid="", ...)')
-    m = Model(key, fields)
-    if m.fields[key] not in (TEXT, INT):
-        raise UIError("S07", "a model's key field is a text or an int",
-                      found="%s is %s" % (key, m.fields[key]), fix='key= names a text or an int field')
-    return m
+    return Model(key, fields)
 
 
 def row_of(model_name):
+    _rule("row_of", model_name)
     return RowOf(model_name)
 
 
-def _decl(v, name):
-    """A declaration's type and initial value."""
+def _decl(v, name, where="ui.state"):
+    """A declaration's type and initial value; `where` the call that declares it."""
     if isinstance(v, T):
+        if where != "ui.state":
+            _rule("type", where, name, v)
         return v, v.init
     t = {bool: BOOL, int: INT, float: NUM, str: TEXT}.get(type(v))
     if t is not None:
         return t, v
-    fix = {list: 'a list is a model: %s=ui.model(key="id", id="", ...)' % name,
-           tuple: 'a list is a model: %s=ui.model(key="id", id="", ...)' % name,
-           dict: "a dict is a record: %s=ui.record(field=initial, ...)" % name,
-           type(None): "None has no type: give a typed initial value (0, \"\", False) "
-                       "or an enum: ui.enum(\"none\", ...)"}.get(
-        type(v), "a typed initial value: 0, \"\", False, ui.enum(...), ui.record(...); "
-                 "a handler is declared with ui.action or ui.hook")
-    raise UIError("S13", "%r has no type the state can hold" % name,
-                  expected="a bool, int, number, text, ui.enum, ui.record, ui.model or ui.row_of",
-                  found=repr(v) + " (%s)" % _pyt(v), fix=fix)
+    _rule("type", where, name, v, code="S13")
 
 
 # the plain values a write equal to the one held needs no check for
@@ -833,9 +860,7 @@ def derive(name, *, cond=None, text=None):
     or `text=` a template (a text). Handlers read it; nobody writes it."""
     where = _caller()
     _declaring("derive")
-    if (cond is None) == (text is None):
-        raise UIError("N01", "ui.derive(%r) takes one of cond= or text=" % name, where=where,
-                      fix='ui.derive(%r, cond="count > 1") or ui.derive(%r, text="{n} left")' % (name, name))
+    _rule("derive", name, {k: v for k, v in (("cond", cond), ("text", text)) if v is not None}, where=where)
     _derive(_st(), name, cond if cond is not None else text, "cond" if cond is not None else "tmpl", where)
     return name
 
@@ -845,10 +870,7 @@ def _derive(st, name, src, kind, where):
     (a derive may read one declared after it; one that reaches itself is
     G01) and computes it, and a handler reads it from there."""
     if name in st._t:
-        raise UIError("U02", "derive %s: the name is taken" % name, where=where, fix='give the derive a name no state, action or derive has')
-    if not isinstance(src, str):
-        raise UIError("N01", "derive %s: its %s= is %r" % (name, kind, src), where=where,
-                      found="%r (%s)" % (src, _pyt(src)), fix='ui.derive(%r, cond="a && !b") or text="{n} left"' % name)
+        _rule("twice", name, "derive", "state", "", where=where, code="U02")
     t = BOOL if kind == "cond" else TEXT
     st._t[name] = t
     st._v[name] = False if t is BOOL else ""
@@ -1121,18 +1143,6 @@ class AppDecl:
 
 
 APP_FIELDS = ("icon", "size", "min", "back", "glass", "slots")
-GLASS = ("never", "may", "first")
-
-
-def _frac(v):
-    if type(v) is int:
-        return v > 0
-    if not isinstance(v, str) or v.count("/") != 1:
-        return False
-    a, b = v.split("/")
-    return a.isdigit() and b.isdigit() and 0 < int(a) <= int(b)
-
-
 def app(title, **fields):
     """The app's declaration, once, at the top level: its title (a
     template over the state: the bar's zone, the strip, the chip), `icon=`,
@@ -1142,32 +1152,7 @@ def app(title, **fields):
     where = _caller()
     _declaring("app")
     d = _d()
-    if d.app is not None:
-        raise UIError("D01", "a second ui.app declaration", where=where,
-                      found="the first at %s:%s" % d.app.where, fix="one ui.app(...) an app")
-    for k in fields:
-        if k == "slots" and _is_cart(d.module):
-            raise UIError("N09", "ui.app slots= is the shell's own, not an app's", where=where, fix="drop it")
-        if k not in APP_FIELDS:
-            raise UIError("D01", "ui.app has no field %r" % k, where=where, expected=", ".join(APP_FIELDS),
-                          fix="drop it: where a window stands is the console's" if k in (
-                              "x", "y", "place", "z", "focus", "show") else
-                          'a tools node in the tree' if k == "tools" else "drop it")
-    for k in ("size", "min"):
-        v = fields.get(k)
-        if v is not None and not (isinstance(v, tuple) and len(v) == 2 and all(
-                _frac(x) if k == "size" else type(x) is int and x > 0 for x in v)):
-            raise UIError("D02", "ui.app %s=%r" % (k, v), where=where,
-                          expected="(w, h), each a size in desk units%s" % (
-                              ' or a fraction of the glass ("7/8")' if k == "size" else ""),
-                          fix='%s=(480, 320)' % k if k == "min" else 'size=("7/8", "7/8")')
-    if fields.get("glass", "never") not in GLASS:
-        raise UIError("D01", "ui.app glass=%r" % (fields["glass"],), where=where, expected=", ".join(GLASS),
-                      fix='glass="may"')
-    b = fields.get("back", "pages")
-    if not isinstance(b, str) or not _fullmatch(r"[a-z_][a-z0-9_]*", b):
-        raise UIError("D01", "ui.app back=%r" % (b,), where=where,
-                      expected='"pages", or the name of an action', fix='back="pages"')
+    _rule("app", title, fields, d.app and "%s:%s" % d.app.where, _is_cart(d.module), where=where)
     _direct_src("app", "title", title, "text", where)
     d.app = AppDecl(title, fields, where)
     return d.app
@@ -1175,8 +1160,7 @@ def app(title, **fields):
 
 def labels(name, table):
     _declaring("labels")
-    if not isinstance(table, dict) or not table:
-        raise UIError("T04", "ui.labels(%r) takes a dict of value -> label" % name, fix='ui.labels(%r, {"value": "Label", ...})' % name)
+    _rule("labels", name, table)
     _d().labels[name] = dict(table)
 
 
@@ -1269,24 +1253,15 @@ def _params(fn):
     return len(ps)
 
 
-# EXT-3. The letters, chords and roles an action answers to (docs/app_api_v1.md §4): a
-# chord is "ctrl+<letter>" (a desk keyboard's), a role is one of ROLES,
-# which the engine maps to each board's key (the T-Deck's has no Ctrl).
-# `confirm` is a confirm that no focused node takes; `back` is the page's
-# back once no overlay or pushed page takes it (docs/app_api_v1.md §4, an app's back=).
-ROLES = ("search", "goto", "complete", "undo", "redo", "play", "more", "tools", "confirm", "back",
-         "left", "right", "up", "down", "menu", "rename", "new", "duplicate", "delete")
-ARROWS = ("left", "right", "up", "down")
-# the roles the shell keeps for itself: an app that names one is refused (K01)
-SHELL_ROLES = ("home", "full", "system")
-# the letters the console keeps on every surface (docs/history/input_review_2026-12.md
-# §5.2): Q and E the tabs, M the menu, N new, and the T-Deck's W A S D, L and K,
-# its directions, A and B; the checker refuses an app's letter on one (K04),
-# and a run drops it, the console's meaning standing, so a cart made before
-# the rule still runs
+# EXT-3. The letters, chords and roles an action answers to (docs/app_api_v1.md §4):
+# which a declaration may name is the engine's rule (moy_uitree_check.h's
+# uit_check_decl, "action"). The letters the console keeps on every surface
+# (docs/history/input_review_2026-12.md §5.2): Q and E the tabs, M the menu, N
+# new, and the T-Deck's W A S D, L and K, its directions, A and B; the checker
+# refuses an app's letter on one (K04), and a run drops it, the console's
+# meaning standing, so a cart made before the rule still runs
 CONSOLE_LETTERS = "qemnwasdlk"
-# an action's retired props, each with its replacement (the contract's retired.props)
-RETIRED_ACTION = {"key": "keys=(%(v)r,)", "does": "hint=%(v)r"}
+ARROWS = ("left", "right", "up", "down")
 
 
 def _letter(k):
@@ -1307,52 +1282,21 @@ def _chord_byte(k):
 SHIFT_ENTER = "shift+enter"
 
 
-# What a handler is handed (`takes=`), and its parameter count.
-TAKES = {"none": 0, "row": 1, "arg": 1, "char": 1, "pointer": 1}
-_HANDED = {"none": "nothing", "row": "the row", "arg": "the site's arg=", "char": "the typed character",
-           "pointer": "a pointer event (ui.Ev: kind, x, y, source)"}
-OFFS = ("hide", "grey")
-
-
-def _declare(name, label, fn, takes, where, what, pushes=False):
-    _declaring(what)
-    if not isinstance(name, str) or not _fullmatch(r"[a-z_][a-z0-9_]*", name):
-        raise UIError("A03", "%s name %r" % (what, name), where=where,
-                      expected="a lower-case name: letters, digits and _",
-                      fix='ui.%s("save", ...)' % what)
-    if not callable(fn) and not pushes:
-        raise UIError("A03", "ui.%s(%r): the handler is not a function" % (what, name), where=where,
-                      found="%r (%s)" % (fn, _pyt(fn)),
-                      fix="pass the function itself: %s, not its result" % getattr(fn, "__name__", "fn"))
-    if takes == "change":
-        raise UIError("N04", "ui.%s(%r) takes=\"change\" is retired" % (what, name), where=where,
-                      expected='takes="none": a two-way control\'s handler reads the state it changed',
-                      fix='drop takes=, and read s.NAME in the handler')
-    if takes not in TAKES:
-        raise UIError("A09", "ui.%s(%r) takes=%r" % (what, name, takes), where=where,
-                      expected="one of " + ", ".join(TAKES),
-                      fix='takes="none" (the default) or the one thing every site hands it')
+def _declare(name, what, where):
+    """The module's declarations, `name` claimed by a new `what`: a name is one thing (U02)."""
     d = _d()
-    if name in d.actions or name in d.works:
-        first = d.actions[name].where if name in d.actions else d.works[name].where
-        raise UIError("U02", "%r declared twice" % name, where=where,
-                      found="first at %s:%s" % first, fix="one name, one action or hook")
-    if name in d.state._t:
-        raise UIError("U02", "%s %r has the name of a state" % (what, name), where=where,
-                      expected="one name in one key space: a state, an action or a hook",
-                      fix="rename one: the state for what it holds (%s_word, %s_on), the %s for what it does"
-                          % (name, name, what))
-    got, want = (None if pushes else _params(fn)), TAKES[takes]
-    if got is not None and got != want:
-        f = getattr(fn, "__name__", "handler")
-        raise UIError("A03", "%s %r takes=%r: its handler is handed %s" % (what, name, takes, _HANDED[takes]),
-                      where=where,
-                      expected="def %s(%s)" % (f, takes if want else ""),
-                      found="def %s(%s)" % (f, "*args or defaults" if got == -1 else
-                                            ", ".join("p%d" % i for i in range(got))),
-                      fix="give %s exactly %d parameter%s, no defaults, or declare what it takes"
-                          % (f, want, "" if want == 1 else "s"))
+    first = (d.actions.get(name) or d.works.get(name)) if isinstance(name, str) else None
+    if first is not None:
+        _rule("twice", name, what, "work" if name in d.works else "hook" if first.hook else "action",
+              "%s:%s" % first.where, where=where, code="U02")
+    if isinstance(name, str) and name in d.state._t:
+        _rule("twice", name, what, "state", "", where=where, code="U02")
     return d
+
+
+def _opts(*pairs):
+    """An option table as the engine's rules take it: the options given."""
+    return {k: v for k, v in pairs if v is not None}
 
 
 def action(name, label, fn, *, takes="none", when=None, off=None, hint=None, row=None,
@@ -1361,77 +1305,26 @@ def action(name, label, fn, *, takes="none", when=None, off=None, hint=None, row
     hints band, by its first letter or its arrow role; two declared one after
     the other whose hints read the same share one item (two letters, or the
     up and down arrows as the scroll keys, left and right as the change
-    keys). `takes=` is what every site hands its handler; `when=` makes
-    it unavailable, and `off=` (required with `when=` or `row=`) says how its
-    nodes look then."""
+    keys). `takes=` is what every site hands its handler (row= hands the
+    row); `when=` makes it unavailable, and `off=` (required with `when=` or
+    `row=`) says how its nodes look then."""
     where = _caller()
-    if not isinstance(label, str) or not label:
-        raise UIError("A08", "action %r has no label" % (name,), where=where,
-                      expected="the words every node naming it shows",
-                      fix='a handler nobody sees is a hook: ui.hook(%r, handler)' % (name,))
-    if row is not None:
-        if takes != "row":
-            raise UIError("A02", "action %r row=%r hands its handler the row" % (name, row), where=where,
-                          found="takes=%r" % takes, fix='takes="row"')
-    if chars:
-        if takes != "char":
-            raise UIError("A02", "action %r chars=%r hands each typed character" % (name, chars),
-                          where=where, found="takes=%r" % takes, fix='takes="char"')
-    if (when is not None or row is not None) and off is None:
-        raise UIError("O01", "action %r can be unavailable (%s) and does not say how it looks then" % (
-            name, "when=%r" % when if when is not None else "row=%r" % row), where=where,
-            expected='off="hide" (its nodes go) or off="grey" (they stay, dimmed, not a stop)',
-            fix='ui.action(%r, %r, ..., %s, off="hide")' % (
-                name, label, "when=%r" % when if when is not None else "row=%r" % row))
-    if off is not None and when is None and row is None:
-        raise UIError("O02", "action %r off=%r: it is never unavailable" % (name, off), where=where,
-                      fix="drop off=, or give the condition: when=\"COND\"")
-    if off is not None and off not in OFFS:
-        raise UIError("A09", "action %r: off=%r" % (name, off), where=where,
-                      expected="hide (its nodes go) or grey (they stay, dimmed)", fix='off="hide"')
-    if isinstance(keys, str):
-        raise UIError("K03", "action %r: keys=%r is one text, not a list" % (name, keys), where=where,
-                      fix="keys=(%r,)" % keys)
-    for k in keys:
-        if isinstance(k, str) and k.startswith("role:") and k[5:] in SHELL_ROLES:
-            raise UIError("K01", "action %r takes the shell's role %r" % (name, k[5:]), where=where,
-                          expected="a role of the app's", found=repr(k), fix='a role such as "role:more"')
-        if isinstance(k, str) and _letter(k) and k.lower() in CONSOLE_LETTERS:
-            if _NOW.collect is None:
-                continue
-            raise UIError("K04", "action %r takes the console's key %r" % (name, k), where=where,
-                          expected="a letter the console keeps for none (not Q E M N W A S D L K)",
-                          found=repr(k), fix='a role ("role:menu", "role:new", ...) or another letter')
-        if not isinstance(k, str) or not (_chord_byte(k) or _letter(k) or k == SHIFT_ENTER
-                                          or k.startswith("role:") and k[5:] in ROLES):
-            raise UIError("K03", "action %r: keys=%r" % (name, k), where=where,
-                          expected='a letter, "," or ".", "ctrl+<letter>", "shift+enter" or "role:<name>", a role one of '
-                          + ", ".join(ROLES),
-                          fix='keys=("f", "ctrl+f", "role:search")')
-    if icon is not None and (not isinstance(icon, str) or "{" in icon):
-        raise UIError("I02", "action %r: icon=%r" % (name, icon), where=where,
-                      expected="an icon's name; a site's icon= may be a template", fix='icon="play"')
+    _declaring("action")
+    rt = _st()._t.get(row) if isinstance(row, str) else None
+    _rule("action", name, label, fn, None if push is not None else _params(fn),
+          _opts(("takes", None if takes == "none" else takes), ("when", when), ("off", off), ("hint", hint),
+                ("row", row), ("chars", chars or None), ("keys", None if keys == () else keys), ("icon", icon),
+                ("unit", unit), ("push", push)),
+          rt and _tkind(rt), _NOW.collect is not None, where=where)
     if push is not None:
-        if fn is not None:
-            raise UIError("P03", "action %r pushes %s and has a handler" % (name, getattr(push, "__name__", repr(push))),
-                          where=where, expected="no handler", found="a handler",
-                          fix="ui.action(%r, %r, None, push=%s)" % (name, label, getattr(push, "__name__", "page")))
-        if takes != "none":
-            raise UIError("P02", "action %r pushes a page and declares takes=%r" % (name, takes), where=where,
-                          fix="drop takes=")
-        if not callable(push):
-            raise UIError("P01", "action %r push=%r names no page" % (name, push), where=where,
-                          fix="push the page function: push=about, where about opens `with ui.page(\"About\"):`")
-    keys = tuple(k for k in keys if not (_letter(k) and k.lower() in CONSOLE_LETTERS))
-    d = _declare(name, label, fn, takes, where, "action", pushes=push is not None)
-    for other in d.actions.values():
-        both = set(keys) & set(getattr(other, "keys", ()))
-        if both and (other.unit == unit or other.unit is None or unit is None):
-            raise UIError("K02", "action %r and action %r both answer %s" % (name, other.name, both.pop()),
-                          where=where, fix="one key, one action" if other.unit == unit else
-                          "an app's key is live beside every unit: give the key to one of them")
+        _rule("push", name, push, None, where=where)
     if row is not None:
-        _state_name(row, (RowOf,), "ui.action(%r) row=" % name, where)
+        takes = "row"
+    keys = tuple(k for k in keys if not (_letter(k) and k.lower() in CONSOLE_LETTERS))
+    d = _declare(name, "action", where)
+    for other in d.actions.values():
+        for k in set(keys) & set(getattr(other, "keys", ())):
+            _rule("keys", k, name, unit, other.name, other.unit, where=where)
     a = Action(name, label, fn, when, hint, row, where)
     if "{" in a.hint:
         _direct_src("action", "hint", a.hint, "text", where)
@@ -1457,7 +1350,10 @@ def hook(name, fn, *, takes="none", unit=None):
     """A handler no person sees: named by on=, changed=, a timer, a post,
     and the engine's `opened`. It has no label, keys or condition."""
     where = _caller()
-    d = _declare(name, "", fn, takes, where, "hook")
+    _declaring("hook")
+    _rule("hook", name, fn, _params(fn), _opts(("takes", None if takes == "none" else takes), ("unit", unit)),
+          where=where)
+    d = _declare(name, "hook", where)
     a = Action(name, "", fn, None, "", None, where)
     _own(a, takes=takes, unit=unit)
     a.hook = True
@@ -1465,50 +1361,33 @@ def hook(name, fn, *, takes="none", unit=None):
     return name
 
 
+def _site(a, name, hands, site, where, seen, code, rowt=None):
+    """The engine's rule over a site that names action `name` (`a` the action, None where none
+    has the name): A01, H01, A07, and A02 or W01 where it hands what the action does not take."""
+    acts = _d().actions
+    st = _st()
+    act = None if a is None else _opts(("hook", a.hook), ("takes", a.takes),
+                                        ("row", a.row and st._t[a.row].model))
+    lab = None if a is not None else next((k for k, x in acts.items() if x.label == name and not x.hook), None)
+    model = None
+    if rowt is not None:
+        model = next((k for k, t in st._t.items() if t is rowt), None)
+    _rule("site", str(site), name, act, hands, model, seen, lab, None if a is not None else list(acts), code, where=where,
+          code="A01" if a is None else None)
+
+
 def _arity(a, hands, site, where, code="A02"):
     """A site hands `hands`; the action declared what it takes (A02; W01
     where the site is a two-way control's on= or changed=)."""
-    if a.takes != hands:
-        raise UIError(code, "%s %r is reached from %s, which hands %s" % (
-            "hook" if a.hook else "action", a.name, site, _HANDED[hands]), where=where,
-            expected="takes=%r (%s), as declared at %s:%s" % (a.takes, _HANDED[a.takes], a.where[0], a.where[1]),
-            fix='takes="%s", %s' % (hands, "reading the state" if hands == "none" else "handed the row")
-            if code == "W01" else 'declare it takes="%s", or a second %s for this site' % (
-                hands, "hook" if a.hook else "action"))
+    _site(a, a.name, hands, site, where, False, code)
 
 
 def _action(name, hands, site, where, seen=True, code="A02"):
     """The action a site names. `seen`: a node a person sees (a button, a
     link, an item, a card, a dialog's button), where a hook is H01."""
-    if callable(name) and not isinstance(name, str):
-        raise UIError("A03", "%s: a function where an action's name belongs" % site, where=where,
-                      found=getattr(name, "__name__", repr(name)),
-                      fix='ui.action("name", "Label", %s) once, then name it: "name"'
-                      % getattr(name, "__name__", "fn"))
-    if name is None:
-        raise UIError("A03", "%s: None where an action's name belongs" % site, where=where,
-                      fix="a handler called instead of named? name its action: \"add\", not add()")
-    acts = _d().actions
-    a = acts.get(name) if isinstance(name, str) else None
-    if a is None:
-        n = _near(str(name), acts)
-        raise UIError("A01", "%s names no action %r" % (site, name), where=where,
-                      expected="one of " + (", ".join(acts) or "(none declared)"),
-                      fix="did you mean %s?" % n if n else
-                      'declare it: ui.action(%r, "Label", handler)' % name)
-    if seen and a.hook:
-        raise UIError("H01", "%s names hook %r where an action belongs" % (site, name), where=where,
-                      expected="an action: a person sees its label", fix='ui.action(%r, "Label", %s)' % (
-                          name, getattr(a.fn, "__name__", "handler")))
-    if a.row is not None:
-        rowt = _NOW.app.ctx.rowt if _NOW.app is not None and _NOW.building else None
-        model = _st()._t[_st()._t[a.row].model]
-        if rowt is not None and rowt is not model:
-            raise UIError("A07", "action %r acts on a row of %s; %s is in a list of another model"
-                          % (a.name, _st()._t[a.row].model, site), where=where,
-                          fix="a second action with row= over this list's model")
-        hands = "row"
-    _arity(a, hands, site, where, code)
+    a = _d().actions.get(name) if isinstance(name, str) else None
+    rowt = _NOW.app.ctx.rowt if _NOW.app is not None and _NOW.building else None
+    _site(a, name, hands, site, where, seen, code, rowt)
     return a
 
 
@@ -1948,13 +1827,7 @@ def _row_field(kind, name, want, where):
 def _off_pair(kind, name, p, where):
     """A two-way control's when= and off= come together, as an action's do:
     O01 for a when= that says no off=, O02 for an off= with no when=."""
-    if p.get("when") is not None and p.get("off") is None:
-        raise UIError("O01", "ui.%s(%r) can be off (when=%r) and does not say how it looks then" % (
-            kind, name, p["when"]), where=where,
-            expected='off="hide" (it goes) or off="grey" (it stays, dimmed, not a stop)', fix='off="grey"')
-    if p.get("off") is not None and p.get("when") is None:
-        raise UIError("O02", "ui.%s(%r) off=%r: it is never off" % (kind, name, p["off"]), where=where,
-                      fix="drop off=, or give the condition: when=\"COND\"")
+    _rule("off", kind, name, p.get("when"), p.get("off"), where=where)
 
 
 def toggle(label, name, **p):
@@ -2060,14 +1933,7 @@ def seg(label, name, labels=None, text=None, look="seg", icons=None, **p):
             raise UIError("N01", "ui.seg(%r): text= words a row_of's rows; an enum's words are a label table"
                           % name, where=where, fix="labels=\"TABLE\", declared with ui.labels")
         tab = _d().labels.get(labels) if isinstance(labels, str) else None
-        if tab is None:
-            raise UIError("T02", "ui.seg(%r): no label table %r" % (name, labels), where=where,
-                          fix='labels="NAME" after ui.labels("NAME", {value: "Word", ...})')
-        miss = [v for v in t.values if v not in tab]
-        if miss:
-            raise UIError("T04", "ui.seg(%r): table %s has no word for %s" % (name, labels, ", ".join(miss)),
-                          where=where, expected="a word for each of " + ", ".join(t.values),
-                          fix="add them to ui.labels(%r, ...)" % labels)
+        _rule("cover", "ui.seg", name, labels, tab and list(tab), t.values, where=where)
         n = _node("seg", name, dict(p, label=label, look=look), where)
         n.l["values"], n.l["words"] = t.values, tuple(tab[v] for v in t.values)
         n.l["labels"] = labels          # the table's name: what an engine that reads tables names
@@ -2146,19 +2012,11 @@ def rows(model_name, cases=None, **p):
     if not isinstance(cases, dict) or not cases:
         raise UIError("N01", "ui.rows(%r, by=%r) has no cases" % (model_name, by), where=where,
                       found=repr(cases), fix='{"VALUE": lambda: ui.label("{.text}"), ...}')
+    _rule("cases", "ui.rows", model_name, ft.values, list(cases), where=where)
     for v, body in cases.items():
-        if v != "_" and v not in ft.values:
-            raise UIError("T02", "ui.rows(%r) has a case %r that %s cannot be" % (model_name, v, by),
-                          where=where, expected="one of " + ", ".join(ft.values), found=repr(v),
-                          fix='a case a value of %s, or "_" for the rest' % by)
         if not callable(body):
             raise UIError("N01", "the case %r of ui.rows(%r) is %r" % (v, model_name, body), where=where,
                           fix="a function that builds the row: lambda: ui.label(...)")
-    miss = [v for v in ft.values if v not in cases and "_" not in cases]
-    if miss:
-        raise UIError("T04", "ui.rows(%r) has no case for %s = %s" % (model_name, by, ", ".join(miss)),
-                      where=where, expected='a case for every value, or "_"', found="none",
-                      fix="add %r" % miss[0])
     n = _list("rows", model_name, p, where)
     b = _NOW.app
     b.stack.append(n)
@@ -2373,14 +2231,7 @@ def switch(name, cases, **p):
     where = _caller()
     _state_name(name, (Enum, BOOL), "ui.switch", where)
     t = _st()._t[name]
-    vals = t.values if isinstance(t, Enum) else (True, False)
-    miss = [v for v in vals if v not in cases]
-    extra = [v for v in cases if v not in vals and v != "_"]
-    if (miss and "_" not in cases) or extra:
-        raise UIError("T04", "ui.switch(%r) over %s" % (name, t), where=where,
-                      expected="a case for each of %s, or \"_\"" % ", ".join(map(str, vals)),
-                      found="missing %s" % ", ".join(map(str, miss)) if miss else
-                      "unknown %s" % ", ".join(map(str, extra)), fix='add the missing cases, or "_" for the rest')
+    _rule("cases", "ui.switch", name, t.values if isinstance(t, Enum) else (True, False), list(cases), where=where)
     n = _node("switch", "switch:" + name, p, where)     # beside the tabs that drive it
     n.l["name"] = name
     b = _NOW.app
@@ -2432,17 +2283,11 @@ def tabs(name, labels=None, text=None, **p):
         raise UIError("N01", "ui.tabs(%r): text= words a row_of's rows; an enum's words are a label table"
                       % name, where=where, fix='labels="TABLE", declared with ui.labels')
     tab = _d().labels.get(labels)
-    if tab is None:
-        raise UIError("T02", "ui.tabs(%r): no label table %r" % (name, labels), where=where,
-                      fix='ui.labels(%r, {value: "Label", ...})' % labels)
+    _rule("cover", "ui.tabs", name, labels, tab and list(tab), t.values, where=where)
     extra = [v for v in p.get("offered") or () if v not in t.values]
     if extra:
         raise UIError("N01", "ui.tabs(%r) offered= names %s, not a value" % (name, ", ".join(extra)),
                       where=where, expected=", ".join(t.values), fix="a condition for a value of %r" % name)
-    miss = [v for v in t.values if v not in tab]
-    if miss:
-        raise UIError("T04", "ui.tabs(%r): table %s has no label for %s" % (name, labels, ", ".join(miss)),
-                      where=where, expected="a label for each of " + ", ".join(t.values), fix='add the labels to ui.labels(%r, ...)' % labels)
     n = _node("tabs", name, dict(p, labels=labels), where)
     n.l["values"] = t.values
     return n
@@ -2957,14 +2802,8 @@ def work(name, fn, due, budget=4, unit=None):
     never on a frame whose input is late."""
     where = _caller()
     _declaring("work")
-    if name in _d().works or name in _d().actions:
-        raise UIError("U02", "work %r: the name is taken" % name, where=where, fix='give the work a name no action, hook or work has')
-    if _params(fn) not in (0, None):
-        raise UIError("A02", "work %s: a step takes nothing; it reads state" % name, where=where,
-                      fix="def %s():" % getattr(fn, "__name__", name))
-    if type(budget) is not int or not 1 <= budget <= 16:
-        raise UIError("W02", "work %s budget=%r" % (name, budget), where=where,
-                      expected="an int of milliseconds, 1 to 16", fix='budget=4 (milliseconds, 1 to 16)')
+    _rule("work", name, fn, _params(fn), _opts(("due", due), ("budget", budget), ("unit", unit)), where=where)
+    _declare(name, "work", where)
     _direct_src("work", "due", due, "cond", where)
     w = Work(name, fn, None, budget, where)
     w.unit = unit
@@ -3081,43 +2920,24 @@ class _Refused(Node):
             b.stack.pop()
 
 
-# the props a declaration takes, checked before the call; a node
-# kind's are its SCHEMA's
-DECL_PROPS = {"action": ("takes", "when", "off", "hint", "row", "chars", "keys", "icon", "unit", "push"),
-              "hook": ("takes", "unit")}
-# what a person sees of an action: on a hook, H03
-_SEEN_PROPS = ("label", "icon", "keys", "when", "hint", "off")
-
-
-def _strict(fn, a, k, props):
-    """A prop the call does not take: N04 with its replacement where the
-    contract retired it (an action's `key=`), H03 for what a person sees of
-    an action given a hook, else N01 naming the ones it takes."""
-    for x in k:
-        if x not in props:
-            if fn.__name__ == "hook" and x in _SEEN_PROPS:
-                raise UIError("H03", "hook %r has %s=" % (a[0] if a else k.get("name"), x), where=_caller(),
-                              expected="takes= alone", found="%s=%r" % (x, k[x]),
-                              fix="an action, if a person sees it: ui.action(NAME, LABEL, fn, %s=...)" % x)
-            if fn.__name__ == "action" and x in RETIRED_ACTION:
-                raise UIError("N04", "ui.action %s= is retired" % x, where=_caller(),
-                              fix=RETIRED_ACTION[x] % {"v": k[x]})
-            near = _near(x, props)
-            raise UIError("N01", "ui.%s has no prop %r" % (fn.__name__, x), where=_caller(),
-                          expected=", ".join(props), fix="did you mean %s?" % near if near else "drop it")
+def _strict(fn, a, k):
+    """The options a declaration's call names, checked by the engine before the call (N01,
+    N04 with its replacement, H03 for what a person sees of an action given a hook)."""
+    _rule("options", fn.__name__, a[0] if a else k.get("name"),
+          {x: v for x, v in k.items() if x not in ("name", "label", "fn")}, where=_caller())
 
 
 def _collecting(fn, returns_node):
-    props = DECL_PROPS.get(fn.__name__)
+    props = fn.__name__ in ("action", "hook")
 
     def call(*a, **k):
         if _NOW.collect is None:
-            if props is not None:
-                _strict(fn, a, k, props)
+            if props:
+                _strict(fn, a, k)
             return fn(*a, **k)
         try:
-            if props is not None:
-                _strict(fn, a, k, props)
+            if props:
+                _strict(fn, a, k)
             return fn(*a, **k)
         except UIError as e:
             _NOW.collect.append(e)
