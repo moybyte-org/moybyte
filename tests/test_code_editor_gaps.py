@@ -1137,13 +1137,13 @@ def test_selected_code_reads_in_every_seed_theme(tmp_path, theme, variant):
     the text sinks into (issue 269: Moy Night's light inks on its light
     accent, Moy Day's dark ones on its dark one): the selected lines' text
     stands off their ground at 3:1 or better."""
-    import code_ui
     ws = _ws(tmp_path)
     ws.look.set_theme(theme, variant=variant)
     drv = _enter_code(ws)
     for _ in range(3):
         drv.frame(DT)
-    code_ui.s.code.select_all()
+    page = ws.code_layer.page
+    page.run_action(page.actions["select_all"], (), "host")   # the Code tab's Select all, a handler
     for _ in range(3):
         ws.mark_dirty()
         drv.frame(DT)
