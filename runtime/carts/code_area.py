@@ -58,6 +58,7 @@ except ImportError:  # pragma: no cover -- every target ships binascii
 import os
 import sys
 
+import moy_store
 from moy_fs import _read_bytes
 
 MAIN = "main.mpy"
@@ -311,27 +312,21 @@ def _code_files(cart):
 
 def signature(cart):
     """One number for the cart's code as it reads: its version and each
-    code file's name and bytes, a crc32 over them read a piece at a time
-    into one buffer. An install over the same files keeps it; any other
-    bytes change it, an edit that keeps a file's size and time (FAT's two
-    seconds, a restore that keeps times) among them. None when a file is
-    missing."""
+    code file's name and bytes, one crc32 chained over them, each file's
+    taken in C a piece at a time (moy_fs.h's moy_fs_crc32_file), so it
+    allocates nothing per byte. An install over the same files keeps it;
+    any other bytes change it, an edit that keeps a file's size and time
+    (FAT's two seconds, a restore that keeps times) among them. None when
+    a file is missing."""
     base = cart.get("path")
     if not base or _crc32 is None:
         return None
     crc = _crc32(("%s;" % (cart.get("version"),)).encode())
-    buf = bytearray(2048)
     for name in _code_files(cart):
-        crc = _crc32(name.encode(), crc)
-        try:
-            with open(base + "/" + name, "rb") as f:
-                while True:
-                    k = f.readinto(buf)
-                    if not k:
-                        break
-                    crc = _crc32(buf if k == len(buf) else memoryview(buf)[:k], crc)
-        except OSError:
+        got = moy_store.crc_file(base + "/" + name, _crc32(name.encode(), crc))
+        if got is None:
             return None
+        crc = got[1]
     return crc & 0x7FFFFFFF
 
 

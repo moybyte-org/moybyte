@@ -329,6 +329,42 @@ print("NEW", r.where, ns["ans"])
     assert got == {"OLD": "area 142", "NEW": "area 132"}
 
 
+def test_a_signature_chains_each_files_crc_in_c_and_allocates_nothing_per_byte(tmp_path):
+    """`signature` is a crc32 over the version and each code file's name and
+    bytes, each file's taken by moy_store.crc_file: the number binascii's
+    chain over the same bytes gives, and the same heap, its names and the
+    files' list, for a 60 KB main as for a 1 KB one. A crc chained in
+    Python allocates a buffer and an int per piece it reads."""
+    import binascii
+    carts = {}
+    for size in (1 << 10, 60 << 10):
+        cart = tmp_path / ("c%05d.moy" % size)
+        (cart / "lib").mkdir(parents=True)
+        files = {"main.mpy": bytes(i * 7 & 0xFF for i in range(size)),
+                 "lib/a.mpy": b"M" * 300, "lib/b.mpy": b"N" * 500}
+        for name, data in files.items():
+            (cart / name).write_bytes(data)
+        crc = binascii.crc32(b"3;")
+        for name in ("main.mpy", "lib/a.mpy", "lib/b.mpy"):
+            crc = binascii.crc32(files[name], binascii.crc32(name.encode(), crc))
+        carts[size] = (str(cart), crc & 0x7FFFFFFF)
+    out = _run(tmp_path, """
+import gc
+import code_area
+for size, path in %r:
+    cart = {"id": "moybyte.c", "path": path, "version": 3, "main": "main.mpy"}
+    code_area.signature(cart)
+    gc.collect()
+    a = gc.mem_alloc()
+    sig = code_area.signature(cart)
+    print(size, sig, gc.mem_alloc() - a)
+""" % [(k, v[0]) for k, v in carts.items()])
+    got = {int(k): (int(s), int(n)) for k, s, n in (ln.split() for ln in out)}
+    assert {k: s for k, (s, _n) in got.items()} == {k: v[1] for k, v in carts.items()}
+    small, big = got[1 << 10][1], got[60 << 10][1]
+    assert big - small <= 256 and big <= 2560, got
+
+
 def test_an_install_writes_its_image_from_the_files_as_they_lie(tmp_path):
     """The extent is the ROMFS image of the cart's files (`romfs`), but its
     bytes come from the files by the C writer (`moy_code.put_file`'s pieces):
