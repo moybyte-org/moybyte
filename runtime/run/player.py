@@ -1025,10 +1025,12 @@ class Player(PlayerDiag):
         # The run's own map and scenes, fresh from the Editor's (E-02): a fresh
         # Scenes stands at its default scene with no world, so a load_scene()
         # switch never leaks across a re-run (#85's "resets on next _init").
-        # A run in C over a cart in a folder reads its own there where nothing
-        # has read the Editor's (ProjectStore.own_world); a script's path is
-        # its file, not a folder.
-        project.play_world(True, _rt in _C_WORLD and bool(cart.get("path")) and not self.script)
+        # A run over a cart in a folder takes its own where nothing has read
+        # the Editor's: a run in C reads it there (ProjectStore.own_world), a
+        # Python run's is built from there, never a copy of the Editor's. A
+        # script's path is its file, not a folder.
+        project.play_world(True, bool(cart.get("path")) and not self.script,
+                           build=_rt not in _C_WORLD)
         run = 0
         self._run_handle = 0
         make = (getattr(ws, "runtimes", None) or {}).get(_rt)

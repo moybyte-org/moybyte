@@ -146,7 +146,8 @@ class ProjectStore:
         self._play_from = None        # (map, its gen, scenes, their gen) copied
         self.play_flags = None        # the run's own tile flags (`play_world`)
         self._flags_seen = None       # the Editor's flags as the run last took them
-        self._run_own = False         # the run read its world from the folder
+        self._run_own = False         # the run's world is its own, not the Editor's copy
+        self._run_reads = False       # ...which it reads from the folder in C
 
     @property
     def sheet(self):
@@ -182,8 +183,9 @@ class ProjectStore:
         of any of them, and its Pmem at its first read, not now: a run in C
         reads its own from the cart's folder (native/moycore/moycore_files.h,
         THE RUN'S WORLD) and its pmem there always, so a launch builds none.
-        A Python cart builds them as its namespace is made, and the Editor
-        as its tabs read them."""
+        A Python run builds its own world from the folder (`play_world`'s
+        `build`) and its Pmem as its namespace is made, and the Editor builds
+        its own as its tabs read them."""
         self._tilemap = self._flags = self._scenes = self._pmem = None
         self._world_later = self._pmem_later = True
 
@@ -193,9 +195,9 @@ class ProjectStore:
 
     def own_world(self):
         """Whether the run reads its world from the cart's folder in C
-        (`play_world`'s `own`): its map, flags and scenes are its own, none
-        of them the Editor's."""
-        return self._run_own
+        (`play_world`'s `own` without `build`): its map, flags and scenes are
+        its own, none of them the Editor's."""
+        return self._run_own and self._run_reads
 
     def pmem_held(self):
         """The Pmem where one is built, else None, building none: what a
@@ -366,7 +368,7 @@ class ProjectStore:
             return out
         return Scenes(cart_text(getattr(self, "ws", None), cart, "scenes", read), names)
 
-    def play_world(self, fresh=False, own=False):
+    def play_world(self, fresh=False, own=False, build=False):
         """The run's own map, scenes and tile flags (EDITOR_LAYOUT.md E-02): a
         running cart reads and writes these, never the Editor's, so a map or
         scene edit waits for the next Play while sprite and sound edits (the
@@ -378,15 +380,23 @@ class ProjectStore:
         where the map's size changed, which a running cart cannot take in
         place (its map is bound by pointer): the caller restarts it.
 
-        `own` (a run in C, with a folder) takes none where nothing has read
-        the Editor's (`defer_world`): the run reads its own from the folder
-        (`own_world`), and a Play after the Editor changed its map or scenes
-        answers True, a restart, which then takes the Editor's."""
+        `own` (a run with a folder) takes none of the Editor's where nothing
+        has read it (`defer_world`): a run in C reads its own from the folder
+        (`own_world`), and with `build` (a Python run) its own is built here
+        from the folder, the Editor's left unbuilt. A Play after the Editor
+        changed its map or scenes answers True, a restart, which then takes
+        the Editor's."""
         if fresh:
             self._run_own = bool(own and self._world_later)
+            self._run_reads = not build
             if self._run_own:
-                self.play_map = self.play_scenes = self.play_flags = None
                 self._play_from = self._flags_seen = None
+                if build:
+                    self.play_map = self._build_tilemap()
+                    self.play_flags = self._build_flags()
+                    self.play_scenes = self._build_scenes()
+                else:
+                    self.play_map = self.play_scenes = self.play_flags = None
                 return False
         elif self._run_own:
             if self._world_later:
