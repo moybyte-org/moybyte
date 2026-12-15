@@ -62,7 +62,7 @@ class BootCarts:
         """Seed + scan the cart store, falling back to the embedded carts.
 
         Returns `(carts, carts_root)`; a None root means "management disabled",
-        which is what `wire_workstation_core` turns into `can_manage=False`.
+        which is what `build_console` turns into `can_manage=False`.
 
         `session` is the board's storage lifecycle wrapper -- on the T-Deck
         `moybyte_sd.with_sd_live` (SD shares the panel's SPI host, so the mount

@@ -201,7 +201,7 @@ def test_make_api_btn_reads_router_slots_and_is_regression_free():
     from runtime.input import InputState
 
     inp = InputState()
-    inp.players = players_mod.PlayerRouter(inp)   # what wire_workstation_core attaches
+    inp.players = players_mod.PlayerRouter(inp)   # what build_console attaches
     ns = host_app.make_api(_Stub(), inp, {})
 
     # Player 0 is byte-for-byte the local InputState (zero regression): drive some

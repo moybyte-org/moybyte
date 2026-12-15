@@ -282,7 +282,7 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     none), the count a cart's `needs` is held to: its touch and pen pointers
     are the contacts of the "touch" source (web_input.PageContacts). `scheme` is the page's colour scheme ("dark"
     or "light"): the theme variant of a first run, before the visitor has saved
-    one (`console.wire_workstation_core`'s `first_variant`).
+    one (`console.build_console`'s `first_variant`).
 
     Two presentation TIERS out of one wasm binary (the page picks per tab), and
     both are now the SAME arrangement their hardware twin uses:
@@ -337,7 +337,8 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
         # desktop's density for no legibility win on a real monitor. The page can
         # still pass an explicit scale.
         font_scale = 1
-    if windowed or (width, height) != (320, 240):
+    big = windowed or (width, height) != (320, 240)
+    if big:
         # The P4's arrangement exactly (windowed), or the Guition S3's (the
         # full-screen tier on a bigger glass): a system canvas of its own, a
         # real 320x240 game canvas beside it, and blit_game compositing one
@@ -348,32 +349,67 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
         # ~85ms/frame interpreted.
         sysc = web_canvas.make_canvas(width, height, font_scale=font_scale)
         game = web_canvas.WebSystemCanvas(web_canvas.compositor(320, 240))
-        ws = console.Workstation(host_api._NullComp(), game, inp, carts,
-                                 sys_canvas=sysc, font_scale=font_scale,
-                                 panel_diagonal_in=glass_in(width, height))
-        if zoom is not None:
-            ws.look.zoom_glass(int(zoom), tuple(zooms))
     else:
         sysc = game = web_canvas.make_canvas(320, 240, font_scale=font_scale)
-        ws = console.Workstation(host_api._NullComp(), game, inp, carts)
-    # Per-run cart canvas factory (SPEC.md 1/3.1): a cart declaring a smaller
-    # raster (celeste's view(128, 120)) plays on its own off-screen canvas and
-    # blit_game upscales it, same as both boards.
-    ws.make_game_canvas = lambda w, h, owner=None: web_canvas.WebSystemCanvas(
-        web_canvas.compositor(int(w), int(h)))
-    # Cart runtimes: moycore, the SAME native module and glue the boards run --
-    # third architecture, one engine. A build without the usermod still boots
-    # (a lua cart opens the Player's runtime-missing panel). A compiled cart
-    # runs on the browser's own WebAssembly engine (native/moy_wasm_web and the
-    # worker's cart engine) through the same WasmRun a board uses.
-    runtimes = {}
-    try:
-        from moycore_glue import make_runtimes
-        runtimes = make_runtimes(ws)
-    except ImportError:
-        pass
-    # The board-agnostic service wiring, in the one canonical order (host + both
-    # boards + this runner).
+
+    def _built(ws):
+        if big and zoom is not None:
+            ws.look.zoom_glass(int(zoom), tuple(zooms))
+        ws.touch_panel = web_input.PageContacts(ws.input.source("touch"), touches)
+
+    def _runtimes(ws):
+        # Cart runtimes: moycore, the SAME native module and glue the boards
+        # run -- third architecture, one engine. A build without the usermod
+        # still boots (a lua cart opens the Player's runtime-missing panel). A
+        # compiled cart runs on the browser's own WebAssembly engine
+        # (native/moy_wasm_web and the worker's cart engine) through the same
+        # WasmRun a board uses.
+        try:
+            from moycore_glue import make_runtimes
+        except ImportError:
+            return {}
+        return make_runtimes(ws)
+
+    def _services(ws):
+        # Get Carts (#124), by where this page's carts live (`_cart_seams`).
+        seams = _cart_seams(ws, _S.get("store_mode"), carts_root)
+        ws.cart_net = seams[0]
+        ws.cart_keep = seams[1]
+        ws.cart_pick = seams[2]
+        ws.cart_home = seams[3]
+        ws.cart_board = seams[4]
+        if seams[4] is not None and _S.get("offline"):
+            from offline_link import ConsoleOffline
+            ws.console_offline = ConsoleOffline(seams[4], ws)
+        ws.cart_own = _S.get("cart_own") if seams[0] is not None else None
+        ws.media_net = _media_net(ws, _S.get("store_mode"), carts_root)
+        # The pin backend, if the worker's probe found one. Stashed by
+        # gpio_enable (which runs BEFORE this, since the probe is answered
+        # while the console is still being built) and hung on the Workstation
+        # HERE, because `ws.gpio` is the seam the Player gates on -- beside
+        # ws.wifi and ws.net, in one place.
+        ws.gpio = _S.get("gpio")
+        # The Moybyte shell's achievements are gamification for the kid
+        # console, which the console page is, as on a board; they are no part
+        # of the one-cart player (`cart`: an export, the gallery, a kiosk
+        # bundle), whose frames are the cart's. The shell's own sends go quiet
+        # (`ws.ach.mute`: opening the cart would be "First Steps"), and no find
+        # raises the banner, which console.py's own _draw_toast renders.
+        if cart:
+            ws.ach.mute = True
+            ws.ach.toast = None
+            ws.notices.achievement_unlocked = lambda *a, **k: None
+        # The Pointer boots visible (a device shows the trackball cursor until
+        # its idle timeout) -- in the browser that composited an arrow over
+        # the first game frames (owner report: "a cursor flashes at open").
+        # Start hidden; a real trackball-style pan on a system surface
+        # re-shows it, a mouse/touch place() keeps it hidden as always.
+        ws.pointer.visible = False
+
+    # The console in its one order (console.build_console), the windowed tier
+    # placed last, so it anchors its root context -- and its per-window
+    # content buffers, via root.new_layer -- to the system canvas, where the
+    # desk fits (Workstation.place_tier). Two worlds (#105): boot onto the desk.
     #
     # THE WIFI SERVICE is the serving Zero's own, where the worker's probe of
     # its sealed /wifi answered (`wifi_enable`, wifi_link.BoardWifi): the
@@ -391,58 +427,32 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     # already knows it -- settings_layer says NO WIFI SERVICE and stops. A page
     # cannot reach a radio, and the day it can it will be through a bridge to the
     # board's own service (as gpio_link and update_link are), not a fake.
-    console.wire_workstation_core(
-        ws, moy_carts, carts_root, _make_api,
-        _S.get("wifi"),
-        audio_out=_RunnerPump(), runtimes=runtimes, can_manage=True,
-        pointer=console.Pointer(sysc.w, sysc.h), inp=inp, first_variant=scheme)
+    #
     # AUTHORING IS ON, BOTH TIERS (owner call): the browser build is the whole
     # console, not the player-only runner #151 originally scoped -- the Make tile
-    # and the editors are the point. This used to add "and nothing persists
-    # across a reload", which #193 made false: a static-host page keeps carts in
-    # OPFS and a board-served one writes them home. What stays in the tab is
+    # and the editors are the point. A static-host page keeps carts in OPFS and
+    # a board-served one writes them home (#193). What stays in the tab is
     # everything in a browser with no usable OPFS -- and the page says THAT out
     # loud -- and the Settings a board keeps for itself (moy_sync.SYSTEM_KEYS),
     # or all of them where the board serves no /console.json.
-    # can_manage is wired AFTER the launcher was built, so rebuild the shelf for it
-    # to appear.
-    ws.launcher.items = ws.home.launcher_items(ws.carts.all)
-    # Get Carts (#124), by where this page's carts live (`_cart_seams`).
-    seams = _cart_seams(ws, _S.get("store_mode"), carts_root)
-    ws.cart_net = seams[0]
-    ws.cart_keep = seams[1]
-    ws.cart_pick = seams[2]
-    ws.cart_home = seams[3]
-    ws.cart_board = seams[4]
-    if seams[4] is not None and _S.get("offline"):
-        from offline_link import ConsoleOffline
-        ws.console_offline = ConsoleOffline(seams[4], ws)
-    ws.cart_own = _S.get("cart_own") if seams[0] is not None else None
-    ws.media_net = _media_net(ws, _S.get("store_mode"), carts_root)
-    # The Moybyte shell's achievements are gamification for the kid console,
-    # which the console page is, as on a board; they are no part of the
-    # one-cart player (`cart`: an export, the gallery, a kiosk bundle), whose
-    # frames are the cart's. The shell's own sends go quiet (`ws.ach.mute`:
-    # opening the cart would be "First Steps"), and no find raises the
-    # banner, which console.py's own _draw_toast renders.
-    if cart:
-        ws.ach.mute = True
-        ws.ach.toast = None
-        ws.notices.achievement_unlocked = lambda *a, **k: None
-    # The Pointer boots visible (a device shows the trackball cursor until its
-    # idle timeout) -- in the browser that composited an arrow over the first
-    # game frames (owner report: "a cursor flashes at open"). Start hidden; a
-    # real trackball-style pan on a system surface re-shows it, a mouse/touch
-    # place() keeps it hidden as always.
-    ws.pointer.visible = False
     if windowed:
-        # Installed LAST so it anchors its root context -- and its per-window
-        # content buffers, via root.new_layer -- to the system canvas, where
-        # the desk fits (Workstation.place_tier). Two worlds (#105): boot onto
-        # the desk.
         from wm_windowed import WindowedWM
-        ws.windowed_wm = WindowedWM
-        ws.place_tier()
+    ws = console.build_console(
+        host_api._NullComp(), game, inp, carts, moy_carts, carts_root, _make_api,
+        _S.get("wifi"),
+        sys_canvas=sysc if big else None, font_scale=font_scale if big else 1,
+        panel_diagonal_in=glass_in(width, height) if big else None,
+        # The inputs a page declares: touch first on a coarse-pointer page,
+        # in use until a key is pressed (WEB_TOUCH_INPUTS).
+        input_kinds=WEB_TOUCH_INPUTS if coarse else WEB_INPUTS,
+        # Per-run cart canvas factory (SPEC.md 1/3.1): a cart declaring a
+        # smaller raster (celeste's view(128, 120)) plays on its own off-screen
+        # canvas and blit_game upscales it, same as both boards.
+        game_canvas=lambda w, h, owner=None: web_canvas.WebSystemCanvas(
+            web_canvas.compositor(int(w), int(h))),
+        built=_built, runtimes=_runtimes, audio_out=_RunnerPump(), can_manage=True,
+        pointer=console.Pointer(sysc.w, sysc.h), first_variant=scheme,
+        services=_services, windowed_wm=WindowedWM if windowed else None)
     # HUD (perf_hud.PerfHud): the bottom-right FPS chip draws onto the GAME
     # canvas, so on the handheld tier -- where the system canvas IS the game
     # canvas -- it lands inside the cart's own 320x240 raster and ships in the
@@ -458,13 +468,11 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     #
     # A caller that wants clean frames passes hud=False. Otherwise the chip is
     # the Settings SHOW FPS row's, as on a board: the boot's settings apply
-    # (wire_workstation_core) already set it from the stored settings.
+    # (console.build_console) already set it from the stored settings.
     if not hud:
         ws.show_fps = False
         ws.perf_hud = False
     driver = host_api.ConsoleDriver(ws, own_repeat=True)   # the browser repeats its keys
-    ws.use_inputs(WEB_TOUCH_INPUTS if coarse else WEB_INPUTS)
-    ws.touch_panel = web_input.PageContacts(ws.input.source("touch"), touches)
     ws.soft_keyboard = True     # the page opens the browser's keyboard for text mode
     ws.panel_light = False      # no light to set: Brightness is not offered
     # The page around the console: its asks and its word (page_link.py). A
@@ -478,11 +486,6 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     ws.page.boot_anim(getattr(ws, "boot_anim", True))
     ws.page.volume(console_volume())
     _S["ws"] = ws
-    # The pin backend, if the worker's probe found one. Stashed by gpio_enable
-    # (which runs BEFORE this, since the probe is answered while the console is
-    # still being built) and hung on the Workstation HERE, because `ws.gpio` is
-    # the seam the Player gates on -- beside ws.wifi and ws.net, in one place.
-    ws.gpio = _S.get("gpio")
     # The 3.4 sync push (moy_sync): watch this VFS store for committed changes
     # and hand them to the worker as wire batches; the worker POSTs them to
     # the relative /sync of whoever served the page. Constructed AFTER the

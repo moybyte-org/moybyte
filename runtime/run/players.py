@@ -33,7 +33,7 @@ arrives or HOW a shared-state message crosses to the other console.
     LoopbackNet-shaped backend swapped in on the device.
 
 Both are injected like the other services (ws.wifi / ws.updater): the router is
-attached to the InputState in console.wire_workstation_core (host + both boards);
+attached to the InputState in console.build_console (every tier);
 the net backend is set per board (a LoopbackNet on the host sim, None on the
 device until the ESP-NOW radio lands). MicroPython-safe: plain classes, sets,
 lists -- no host-only idioms, so this module stages to the device unchanged.

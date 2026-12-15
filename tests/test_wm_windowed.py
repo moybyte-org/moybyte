@@ -270,6 +270,14 @@ def _windowed_install_sites():
                         named = isinstance(node, ast.Call) and any(
                             isinstance(f, ast.Name) and f.id == "WindowedWM"
                             for f in [node.func] + [k.value for k in node.keywords])
+                        # ...or handed to the one console build by name,
+                        # however the keyword's value picks it
+                        # (`windowed_wm=WindowedWM if windowed else None`).
+                        named = named or (isinstance(node, ast.Call) and any(
+                            k.arg == "windowed_wm" and any(
+                                isinstance(n, ast.Name) and n.id == "WindowedWM"
+                                for n in ast.walk(k.value))
+                            for k in node.keywords))
                         named = named or (
                             isinstance(node, ast.Assign)
                             and isinstance(node.value, ast.Name)

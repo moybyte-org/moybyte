@@ -551,7 +551,7 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
     # Multiplayer input (#65): btn/btnp take an optional player slot. Player 0 is
     # the local console -- it calls input.held/pressed DIRECTLY, byte-for-byte as
     # before, so every existing single-player cart is unchanged. Higher slots read
-    # the PlayerRouter attached to the InputState (console.wire_workstation_core);
+    # the PlayerRouter attached to the InputState (console.build_console);
     # with no extra controller registered they are always "not held" and players()
     # is 1. `input` may be a bare stub (make_api probes / unit tests) with no
     # router, so fall back to the local path.

@@ -67,7 +67,7 @@ that order exists, and `tests/test_cover_cache.py` perturbs it.
 The cart store, the storage gate (`_with_sd`), the cost meter, the roster
 (`ws.carts.all`), the system canvas (whose 565 byte order a cover is decoded
 into) and the two grids. None of them is knowable when this object is built:
-the store is injected by `wire_workstation_core`, and on the boards `_with_sd`
+the store is injected by `build_console`, and on the boards `_with_sd`
 is swapped for the native SD attach after that. Same rule the sibling
 collaborators follow.
 """

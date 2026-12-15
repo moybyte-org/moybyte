@@ -261,7 +261,7 @@ def asked(perms, tier=None):
 
 
 # The compiled tiers this console runs, as its runtimes are wired
-# (`wire_tiers`, console.wire_workstation_core): the chip its native modules
+# (`wire_tiers`, console.build_console): the chip its native modules
 # are built for (None: no native tier) and whether it runs wasm.
 _HERE = {"chip": None, "wasm": False}
 
