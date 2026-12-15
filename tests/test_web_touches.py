@@ -13,6 +13,8 @@ import sys
 
 import pytest
 
+from web_host import import_web_boot
+
 import moy_input as mi
 from runtime import player_fit, ui_draw, web_input
 from test_cart_needs import PY_SRC, _cart, _frames, _glass, _slots_py
@@ -29,7 +31,7 @@ def web_boot():
         if d not in sys.path:
             sys.path.insert(0, d)
     try:
-        import web_boot
+        web_boot = import_web_boot()
     except Exception as exc:  # noqa: BLE001 -- a wasm-only dep would skip, not fail
         pytest.skip("web_boot not importable on the host: %s" % exc)
     yield web_boot

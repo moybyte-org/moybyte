@@ -323,6 +323,8 @@ def test_board_values_carry_what_board_toml_says(tmp_path):
             "BATTERY_ADC": bat.get("pins", {}).get("adc"),
             "BATTERY_RATIO": bat.get("ratio"),
             "BATTERY_HOLD_MV": bat.get("hold_mv"),
+            "DESK_GLASS": (board_config.glass(board_dir.parent / panel["desk_glass"])
+                           if "desk_glass" in panel else None),
         }, board_dir.name
         mod = board_dir / "modules" / "moy_runtime.py"
         if mod.exists():

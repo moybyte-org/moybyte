@@ -46,12 +46,18 @@ way every console board does, with the icon sets' files beside it
 board's metric class: the handheld 320x240 declares no glass, as the T-Deck
 declares none, so it lays out on the handheld's metrics
 (`layout_base.class_of(None)`); the 1024x600 desk declares the Waveshare P4's
-7-inch glass (`web_boot.DESK_DIAGONAL_IN`), so it lays out on the desk's. The
+7-inch glass ([panel] desk_glass), so it lays out on the desk's. The
 image therefore carries both tiers' faces and icon masks, the union of what
 the T-Deck and the P4 freeze, and `iconsets.carried` and every theme role
 resolve here as on that board's glass (tests/test_web_look_parity.py holds
 the sets and the number to the boards', tests/test_web_fonts.py runs the
 real wasm in both arrangements)."""
+
+[panel]
+# No glass of its own: the board whose glass the browser's desk declares, at
+# that board's pixel density at any page size (`web_boot.glass_in`), handed
+# to the runtime as `board_values.DESK_GLASS`.
+desk_glass = "esp32_p4_wifi6_touch_lcd_7b"
 
 # ---------------------------------------------------------------------------
 
