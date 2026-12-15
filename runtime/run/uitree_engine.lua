@@ -1025,10 +1025,16 @@ I.BACK.frame = function(p)
   committed()
   pointers()
   if not took then letters() end
+  local fa = R.focus_asked                   -- the last frame judged an app's ui.focus
+  if fa then
+    R.focus_asked = nil
+    check(X:focus_missed(), "ui.focus(" .. q(fa.key) .. ")", fa.at)
+  end
   local pf = R.pending_focus
   if pf then
     R.pending_focus = nil
     check(X:want_focus(pf.key), "ui.focus(" .. q(pf.key) .. ")", pf.at)
+    R.focus_asked = pf
   end
   if X:backed() and not back_grown() then back() end
   FRAMES = FRAMES + 1

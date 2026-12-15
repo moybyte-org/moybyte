@@ -471,6 +471,8 @@ struct uit {
     uint32_t still_ver;
     uit_id_t still_focus;
     uint8_t still_ok, still_had;
+    uint8_t want_chk;           // an app's ui.focus no node had as it asked: the next frame judges it
+    uint8_t want_miss;          // ...and found nothing shown to focus (N08, `uit_focus_missed`)
 };
 
 // The engine values a page's gens count: @focus, @input or @touch.

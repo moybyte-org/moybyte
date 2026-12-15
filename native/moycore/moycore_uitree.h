@@ -20,7 +20,7 @@
  *   e:get_int(slot) e:get_text(slot) e:get_cell(slot, row, f) e:absent(slot)
  *   e:build_begin(page_id) e:node(kind, key, parent) e:prop(node, name, src, repr)
  *   e:node_action(node, a) e:build_end()
- *   e:open() e:close() e:want_focus(key)
+ *   e:open() e:close() e:want_focus(key) e:focus_missed()
  *   e:frame(flags)              -> uit_run_frame over the run's canvas
  *   e:backed()                  -> whether the host took the way back the frame
  *                               drawn last offered (uit_run_backed), once
@@ -419,6 +419,12 @@ static int l_uit_want_focus(lua_State *L)
 {
     uit_t *e = moycore_uit(L);
     lua_pushinteger(L, uit_want_focus(e, moycore_uit_opt(L, 2)));
+    return 1;
+}
+
+static int l_uit_focus_missed(lua_State *L)
+{
+    lua_pushinteger(L, uit_focus_missed(moycore_uit(L)));
     return 1;
 }
 
@@ -869,7 +875,7 @@ static void moycore_uitree_open(lua_State *L)
         {"absent", l_uit_absent},
         {"build_begin", l_uit_build_begin}, {"node", l_uit_node}, {"prop", l_uit_prop},
         {"node_action", l_uit_node_action}, {"build_end", l_uit_build_end},
-        {"open", l_uit_open}, {"close", l_uit_close}, {"want_focus", l_uit_want_focus},
+        {"open", l_uit_open}, {"close", l_uit_close}, {"want_focus", l_uit_want_focus}, {"focus_missed", l_uit_focus_missed},
         {"pics", l_uit_pics}, {"pics_step", l_uit_pics_step}, {"pics_owed", l_uit_pics_owed},
         {"pics_changed", l_uit_pics_changed}, {"pics_held", l_uit_pics_held}, {"pics_stats", l_uit_pics_stats},
 #ifndef MOYCORE_UITREE_STORE
