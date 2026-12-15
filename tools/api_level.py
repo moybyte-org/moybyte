@@ -324,6 +324,9 @@ def cart_level(folder, man):
 
 
 def main(argv):
+    if "--help" in argv or "-h" in argv:
+        print(__doc__)
+        return 0
     text = _read(LEVEL_FILE)
     fp = fingerprint()
     if "--check" in argv:
