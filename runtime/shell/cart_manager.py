@@ -300,8 +300,9 @@ class CartManager:
     def rehydrate(self, cart):
         """Load a slimmed cart's full payloads back from the store IN PLACE (the
         launcher/picker hold the same dict, so every reference fattens at once),
-        lean: its sprites' text stays in its folder until the sheet is built
-        (moy_carts.load), which a run in C never asks for (moycore.sheet_file).
+        lean: its sprites', map's, tile flags' and scenes' texts stay in its
+        folder until the Project builds them (moy_carts.load), which a run in C
+        never asks for (moycore.sheet_file, moycore_files.h).
         No-op for fat/embedded carts; a failed load leaves the cart slim, which
         `_open_workspace` reads as NOT OPENABLE and refuses on the spot."""
         ws = self.ws

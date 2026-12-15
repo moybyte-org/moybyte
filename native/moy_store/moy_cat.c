@@ -173,7 +173,8 @@ typedef struct {
     const char **sib;           // the scan's: the store's cart folders, else NULL
     const size_t *sib_n;
     size_t sibs;
-    int lean;                   // load: a Lua cart's scripts and the sheet left unread
+    int lean;                   // load: a Lua cart's scripts, the sheet, the map, the
+                                // flags and the scenes' texts left unread
 } rd_t;
 
 // `name` in the folder: its path to open, and the volume it is on.
@@ -1560,19 +1561,19 @@ static int load_payloads(rd_t *r, moy_cart_t *c, const char *man,
     }
     c->cfg_file = file;
     int k;
-    if (why == NULL && (k = text(r, "flags.moyflags", &c->flags, &c->flags_n)) < 0) {
+    if (why == NULL && !r->lean && (k = text(r, "flags.moyflags", &c->flags, &c->flags_n)) < 0) {
         why = "flags are not UTF-8";
     }
     if (why == NULL && !r->lean && (k = text(r, SHEET, &c->sprites, &c->sprites_n)) < 0) {
         why = "sprites are not UTF-8";
     }
-    if (why == NULL && (k = text(r, "map.moymap", &c->map, &c->map_n)) < 0) {
+    if (why == NULL && !r->lean && (k = text(r, "map.moymap", &c->map, &c->map_n)) < 0) {
         why = "map is not UTF-8";
     }
     c->sounds = json_file(r, "sounds.json");
     c->blocks = json_file(r, "blocks.json");
     files_t images = { r, NULL, 0, 0, "images", ".moyimg", 0, 0, 0 };
-    files_t scenes = { r, NULL, 0, 0, SCENES, SCENE_EXT, 0, 0, 0 };
+    files_t scenes = { r, NULL, 0, 0, SCENES, SCENE_EXT, 0, 0, r->lean };
     if (why == NULL && (read_assets(&images) != 0 || read_assets(&scenes) != 0)) {
         return 0;
     }

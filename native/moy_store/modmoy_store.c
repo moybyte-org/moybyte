@@ -1027,7 +1027,9 @@ static int load_one(void *ctx, const moy_cart_t *c) {
     update_from(cfg, c->cfg_manifest.p, c->cfg_manifest.e);
     update_from(cfg, c->cfg_file.p, c->cfg_file.e);
     put(d, MP_QSTR_cfg, cfg);
-    put(d, MP_QSTR_flags, text_or_none(c->flags, c->flags_n));
+    if (!cc->lean) {
+        put(d, MP_QSTR_flags, text_or_none(c->flags, c->flags_n));
+    }
     put(d, MP_QSTR_src, c->src != NULL ? big_str(c->src, c->src_n) : mp_const_none);
     put(d, MP_QSTR_mpy, c->mpy != NULL ? mp_obj_new_str(c->mpy, c->mpy_n) : mp_const_none);
     put(d, MP_QSTR_mpy_layout, mp_obj_new_bool(c->mpy_flags & MOY_MPY_LAYOUT));
@@ -1039,17 +1041,22 @@ static int load_one(void *ctx, const moy_cart_t *c) {
     }
     put(d, MP_QSTR_sounds, c->sounds.p != NULL ? json_obj(c->sounds.p, c->sounds.e, 1u)
                                                 : mp_const_none);
-    put(d, MP_QSTR_map, text_or_none(c->map, c->map_n));
+    if (!cc->lean) {
+        put(d, MP_QSTR_map, text_or_none(c->map, c->map_n));
+    }
     put(d, MP_QSTR_blocks, c->blocks.p != NULL ? json_obj(c->blocks.p, c->blocks.e, 1u)
                                                 : mp_const_none);
     put(d, MP_QSTR_images, files_dict(c->images, c->images_n));
-    put(d, MP_QSTR_scenes, files_dict(c->scenes, c->scenes_n));
+    if (!cc->lean) {
+        put(d, MP_QSTR_scenes, files_dict(c->scenes, c->scenes_n));
+    }
     cc->out = d;
     return 0;
 }
 
 // load(path, lean=False): the cart whole, or None when it will not load;
-// lean, without its sprites' text (no "sprites" key), which the sheet reads
+// lean, without its sprites', map's, flags' and scenes' texts (no "sprites",
+// "map", "flags" or "scenes" key), which their builders read
 // from the folder where it is built, and a Lua cart's scripts' texts None,
 // which its run reads out of the folder as it parses (moy_load.h).
 static mp_obj_t mod_load(size_t n_args, const mp_obj_t *args) {

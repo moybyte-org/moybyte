@@ -615,7 +615,7 @@ def test_brick_siege_runs_with_tilemap_and_autoplay_progresses(tmp_path):
     _open_cart(ws, "Brick Siege")
     assert ws.cart["type"] == "game"
     assert ws.cart_error is None
-    assert ws.cart.get("map") and not ws.run.project.tilemap.is_blank()     # the field is a tilemap
+    assert not ws.run.project.tilemap.is_blank()     # the field is the folder's tilemap
     # brick + steel are both present in the field (the two wall kinds)
     field = [ws.run.project.tilemap.mget(x, y) for y in range(ws.run.project.tilemap.h) for x in range(ws.run.project.tilemap.w)]
     assert 8 in field and 9 in field                            # brick (8) + steel (9)

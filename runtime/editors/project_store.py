@@ -256,19 +256,28 @@ class ProjectStore:
 
     # -- builders -------------------------------------------------------------
 
+    def _text(self, cart, key, read):
+        """`cart`'s `key` text: the dict's, or where a lean load left it out
+        (moy_carts.load) the folder's, `read(path)` on the store inside its
+        session; None for none."""
+        if not cart:
+            return None
+        if key in cart or not cart.get("path"):
+            return cart.get(key)
+        ws = getattr(self, "ws", None)
+        store = getattr(ws, "carts_store", None)
+        if store is None:
+            return None
+        try:
+            return ws.with_sd(lambda: read(store, cart["path"]))
+        except Exception:  # noqa: BLE001
+            return None
+
     def _build_sheet(self, cart=None):
         # Build `cart`'s sprite sheet (default: the open cart), or a blank one when
         # there's no/bad art. The wallpaper runner passes a cart explicitly.
         cart = cart if cart is not None else self.cart
-        hexs = cart.get("sprites") if cart else None
-        ws = getattr(self, "ws", None)
-        if (cart and "sprites" not in cart and cart.get("path")
-                and getattr(ws, "carts_store", None) is not None):
-            # a lean load's cart (moy_carts.load): the text is the folder's
-            try:
-                hexs = ws.with_sd(lambda: ws.carts_store.load_sprites(cart["path"]))
-            except Exception:  # noqa: BLE001
-                hexs = None
+        hexs = self._text(cart, "sprites", lambda st, p: st.load_sprites(p))
         # A cart sheet is 512 tiles -- 16 cols x 32 rows, 128x256 px (moy
         # SPEC.md 3.2). Existing 128-line sheets (every pre-512 cart, every
         # PICO-8 import) parse into the TOP HALF with tile ids unchanged;
@@ -306,7 +315,7 @@ class ProjectStore:
         so map()/mget()/mset() are always callable (an empty map just blits
         nothing). The wallpaper runner passes a cart explicitly."""
         cart = cart if cart is not None else self.cart
-        blob = cart.get("map") if cart else None
+        blob = self._text(cart, "map", lambda st, p: st.load_map(p))
         if blob:
             try:
                 return TileMap.from_hex(blob)
@@ -324,7 +333,7 @@ class ProjectStore:
         for the run: fset writes here and the next map(..., layers) sees it,
         exactly like a sheet edit reaching the next spr()."""
         cart = cart if cart is not None else self.cart
-        blob = cart.get("flags") if cart else None
+        blob = self._text(cart, "flags", lambda st, p: st.load_flags(p))
         if blob:
             try:
                 return _tile_flags(blob)
@@ -339,9 +348,16 @@ class ProjectStore:
         just yields no actors). Names come from the cart's manifest-ordered
         scene_names (moy_carts.load), so element 0 is the default active scene."""
         cart = cart if cart is not None else self.cart
-        blobs = cart.get("scenes") if cart else None
         names = cart.get("scene_names") if cart else None
-        return Scenes(blobs, names)
+
+        def read(st, p):
+            out = {}
+            for n in names or ():
+                t = st.load_scene(p, n)
+                if t is not None:
+                    out[n] = t
+            return out
+        return Scenes(self._text(cart, "scenes", read), names)
 
     def play_world(self, fresh=False, own=False):
         """The run's own map, scenes and tile flags (EDITOR_LAYOUT.md E-02): a

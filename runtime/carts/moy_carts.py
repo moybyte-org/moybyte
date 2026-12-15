@@ -191,6 +191,22 @@ def load_sprites(path):
         return None
 
 
+def load_map(path):
+    """The map's text (map.moymap) of the cart at `path`, or None."""
+    try:
+        return _read(path + "/map.moymap")
+    except OSError:
+        return None
+
+
+def load_flags(path):
+    """The tile flags' text (flags.moyflags) of the cart at `path`, or None."""
+    try:
+        return _read(path + "/" + FLAGS_NAME)
+    except OSError:
+        return None
+
+
 def load_scene(path, name):
     """One scene blob (scenes/<name>.moyscene) for the cart at `path`, or None."""
     try:
@@ -235,15 +251,13 @@ def save_scene(cart, name, text):
     """Persist one scene to scenes/<name>.moyscene (#85) -- the mirror of save_map,
     atomically so an interrupted write can't truncate the real file. Registers the
     scene in manifest.json's assets.scenes (so load() finds it) and updates the live
-    cart dict (cart['scenes'] + cart['scene_names']). `text` is the compact .moyscene
+    cart dict (cart['scenes'] where it holds them, and cart['scene_names']). `text` is the compact .moyscene
     JSON blob (an ordered actor list)."""
     _mkdir(cart["path"] + "/" + SCENES_DIR)
     _write_atomic(cart["path"] + "/" + SCENES_DIR + "/" + name + SCENE_EXT, text)
     scenes = cart.get("scenes")
-    if not isinstance(scenes, dict):
-        scenes = {}
-        cart["scenes"] = scenes
-    scenes[name] = text
+    if isinstance(scenes, dict):        # a lean load's cart has none: its folder's
+        scenes[name] = text
     order = _manifest_add_scene(cart["path"], name)
     if order is not None:
         cart["scene_names"] = order
@@ -335,8 +349,9 @@ def load(path, lean=False):
     """Load one .moy folder WHOLE into a cart dict, or None on error -- its
     `entry` and every one of its PAYLOADS. What opening a cart reads, and what
     the shelf's rehydrate merges into the entry it holds, `lean`: without
-    `sprites`, the key left out, whose one reader (the sheet's builder,
-    ProjectStore._build_sheet) reads the folder's file instead, and with a
+    `sprites`, `map`, `flags` and `scenes`, the keys left out, whose readers
+    (their builders, ProjectStore._build_sheet and the world's) read the
+    folder's files instead, as a run in C does, and with a
     Lua cart's scripts' texts None (`src`, and each in `src_before` and
     `src_after`), which its run reads out of the folder as it parses
     (native/moy_play/moy_play.h, THE SCRIPTS) and every other reader through

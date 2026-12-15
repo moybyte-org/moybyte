@@ -285,7 +285,8 @@ def _whole(at, ct, lean=False):
     _update(cfg, _span(ct.cfg_manifest))
     _update(cfg, _span(ct.cfg_file))
     d["cfg"] = cfg
-    d["flags"] = _str(ct.flags, ct.flags_n) if ct.flags else None
+    if not lean:
+        d["flags"] = _str(ct.flags, ct.flags_n) if ct.flags else None
     d["src"] = _str(ct.src, ct.src_n) if ct.src else None
     d["mpy"] = _str(ct.mpy, ct.mpy_n) if ct.mpy else None
     d["mpy_layout"] = bool(ct.mpy_flags & 1)
@@ -295,10 +296,12 @@ def _whole(at, ct, lean=False):
     if not lean:
         d["sprites"] = _str(ct.sprites, ct.sprites_n) if ct.sprites else None
     d["sounds"] = _span(ct.sounds)
-    d["map"] = _str(ct.map, ct.map_n) if ct.map else None
+    if not lean:
+        d["map"] = _str(ct.map, ct.map_n) if ct.map else None
     d["blocks"] = _span(ct.blocks)
     d["images"] = dict(_files_of(ct.images, ct.images_n))
-    d["scenes"] = dict(_files_of(ct.scenes, ct.scenes_n))
+    if not lean:
+        d["scenes"] = dict(_files_of(ct.scenes, ct.scenes_n))
     return d
 
 
