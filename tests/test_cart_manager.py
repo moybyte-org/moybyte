@@ -678,17 +678,6 @@ def test_recents_move_to_the_front_without_duplicating_and_cap(tmp_path):
     assert len(set(mru)) == len(mru)
 
 
-def test_recent_resolves_paths_back_to_live_carts_and_drops_the_missing(tmp_path):
-    ws = build_ws(tmp_path)
-    a, b = [c for c in ws.carts.all if c.get("path")][:2]
-    ws.carts.note_recent(a)
-    ws.carts.note_recent(b)
-    assert [c["path"] for c in ws.carts.recent()] == [b["path"], a["path"]]
-
-    ws.system.set("desk_mru", ["gone/forever"] + ws.system.get("desk_mru"))
-    assert [c["path"] for c in ws.carts.recent()] == [b["path"], a["path"]]
-
-
 def test_a_launcher_run_records_the_cart_as_recent(tmp_path):
     """`open()` is the one caller, and it is the reason `note_recent` could not
     simply be dropped for lack of a rendering surface."""

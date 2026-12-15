@@ -628,19 +628,6 @@ class CartManager:
         rows.set_text("plays", buf, persist=False)
         self._plays_stamp = rows.stamp("plays")
 
-    def recent(self):
-        """The desk_mru path list resolved back to live cart dicts (newest first),
-        silently dropping any path that no longer scans (deleted/renamed since).
-        Read-only convenience for a future recents surface; #105 only settled the
-        system/settings key, not where it renders."""
-        by_path = {c.get("path"): c for c in self.all if c.get("path")}
-        out = []
-        for path in self.ws.system.get("desk_mru", []):
-            c = by_path.get(path)
-            if c is not None:
-                out.append(c)
-        return out
-
 
 def _cut_member(buf, k):
     """Take the member keyed `k` (its key as json.dumps writes it, encoded)

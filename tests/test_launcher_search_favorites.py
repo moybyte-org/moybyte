@@ -308,9 +308,6 @@ def test_recent_carts_ordering_after_runs(tmp_path):
     assert ws.system.get("desk_mru") == [battle["path"], star["path"]]
     ws.home.go_home()
 
-    recent = ws.carts.recent()
-    assert [c["title"] for c in recent] == ["Brick Siege", "Star Catcher"]
-
 
 def test_rerunning_a_cart_moves_it_to_the_front_without_duplicating(tmp_path):
     ws = _ws(tmp_path)
@@ -340,7 +337,6 @@ def test_recents_persist_across_reboot(tmp_path):
 
     ws2 = host_app.build_workstation(carts_dir)
     assert ws2.system.get("desk_mru") == [star["path"]]
-    assert [c["title"] for c in ws2.carts.recent()] == ["Star Catcher"]
 
 
 def test_recents_cap_at_mru_limit(tmp_path):
@@ -365,18 +361,6 @@ def test_recents_cap_at_mru_limit(tmp_path):
     assert len(ws.system.get("desk_mru")) == ws.carts._MRU_CAP
     # Newest-first: the last cart run is at the front.
     assert ws.system.get("desk_mru")[0] == pads[-1]["path"]
-
-
-def test_recent_carts_skips_a_deleted_cart(tmp_path):
-    ws = _ws(tmp_path)
-    star = _find(ws, "Star Catcher")
-    ws.launcher.sel = ws.launcher.items.index(star)
-    ws.home.launch_selected()
-    ws.home.go_home()
-    assert ws.carts.recent()                    # sanity: recorded
-
-    ws.system.set("desk_mru", ["nonexistent/path"] + ws.system.get("desk_mru"))
-    assert all(c["path"] != "nonexistent/path" for c in ws.carts.recent())
 
 
 # -- the star without a pointer (R2-12) ----------------------------------------
