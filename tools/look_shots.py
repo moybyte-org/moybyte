@@ -3242,10 +3242,6 @@ def _code_pairs(ws, img):
             e = _ink_left(px, ox + tx0 - cell // 2, ox + lay.cx + lay.cw, y, y + lh)
             edges.append((e, tx0))
             break
-    band = cl.page.anchors.get("status_row")
-    if band is not None and shows(ox + band[0], oy + band[1], 200, band[3]):
-        sx, sy, _sw, sh = band
-        edges.append((_ink_left(px, ox + sx + 1, ox + sx + 200, oy + sy + 1, oy + sy + sh), x0))
     keys = cl.page.canvases.get("symbols") if cl.s.touch else None
     if keys is not None:
         kx, ky0, _kw, kh = keys[1]

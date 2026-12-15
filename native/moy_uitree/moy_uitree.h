@@ -65,6 +65,7 @@ enum {
                             // the node's arg= where it has one: 0x03 and a text, or 0x04 and an int
     UIT_EV_WRITE = 2,       // a = the slot the engine wrote
     UIT_EV_CELL = 3,        // a = the model slot, b = the row, c = the field the engine wrote (`uit_get_cell`)
+    UIT_EV_DOC = 4,         // a = the document's slot whose text a run's keys moved (uit_run_frame's)
 };
 
 // Frame flags (`uit_frame`).
@@ -265,6 +266,41 @@ void uit_anchor(uit_t *e, const char *name, int x, int y, int w, int h);
 // Node `node`'s condition prop `name` now (a text editor's gutter=, which its
 // front end draws by): 1 or 0, -1 where it has none.
 int uit_cond_of(uit_t *e, int node, const char *name);
+
+// -- the text editor (`ui.text_editor` over a `ui.doc`) -----------------------------
+// A document's state (its row_of over its "#doc" model) holds document `d` (moy_uitree_doc.h),
+// the front's, which keeps it alive while it is held; NULL lets it go. The engine writes the
+// fields its templates read (DOC_FIELDS) into the row where the document moved, draws a text
+// editor's rows from it and takes its keys into it. UIT_E_ARG for a slot that holds none.
+struct uit_doc;
+int uit_set_doc(uit_t *e, int slot, struct uit_doc *d);
+// A frame's keys into the document of the page's text editor (its first; none where Esc
+// rested it, UIT_DK_REST, a popover or a dialog shows, a field or a link holds focus or the
+// document is read only): `typed` the byte typed (Shift+Tab outdents), `mods` the modifiers
+// held (UIT_MOD_*), `arrows` the arrows pressed (UIT_DK_LEFT...) and `ev`
+// a key pressed this frame (its code, its modifiers << 16; 0 none): Ctrl+Left and Ctrl+Right
+// a word along, Ctrl+Backspace and Ctrl+Delete a word deleted, and Home, End, PgUp and PgDn.
+// The arrows and those four are the host's where UIT_DK_HOST_ARROWS (the console's nav). A
+// popover with no field of its own, over the text, is left by a typed byte (its back= queued),
+// which types as though it was never open. Answers -1 where it took none of them, else
+// UIT_DK_TOOK, with UIT_DK_EV where it took `ev` and UIT_DK_EDITED where the text moved, the
+// document's slot shifted up by UIT_DK_SLOT_SHIFT.
+enum { UIT_DK_LEFT = 1, UIT_DK_RIGHT = 2, UIT_DK_UP = 4, UIT_DK_DOWN = 8 };
+enum { UIT_DK_HOST_ARROWS = 1, UIT_DK_REST = 2,
+       UIT_DK_EVENT = 4 };      // the edit queued as an event too (UIT_EV_DOC): a run's keys
+enum { UIT_DK_TOOK = 1, UIT_DK_EV = 2, UIT_DK_EDITED = 4 };
+#define UIT_DK_SLOT_SHIFT 4
+int uit_doc_keys(uit_t *e, int typed, int mods, int arrows, int ev, int flags);
+// The text editor the keys reach (uit_doc_keys' rule): its node, or -1, its key into buf.
+int uit_te_keys(uit_t *e, int flags, char *buf, size_t cap);
+// Text editor `key`'s view as a frame drew it last: its rect, the first line shown, its cell's
+// width and its line pitch, where its text starts across, the rows shown and the columns cut
+// off at its left (UIT_TE_* words). 0 where it never drew.
+enum { UIT_TE_X = 0, UIT_TE_Y, UIT_TE_W, UIT_TE_H, UIT_TE_TOP, UIT_TE_CELL, UIT_TE_LH, UIT_TE_X0, UIT_TE_ROWS,
+       UIT_TE_LEFT, UIT_TE_N };
+int uit_te_view(uit_t *e, const char *key, int32_t out[UIT_TE_N]);
+// Whether text editor `key` drew in the frame drawn last.
+int uit_te_drawn(const uit_t *e, const char *key);
 
 // -- a row lent to a site ---------------------------------------------------------
 // The shown `tools lend=SITE` row's cells before layout, its host's to draw
@@ -531,7 +567,10 @@ int uit_letter(uit_t *e, int ch);
 // page, and only while it is on. The band names them by the same flags
 // (UIT_A_ROLE_*). How many it owed.
 enum { UIT_PAD_X = 1, UIT_PAD_Y = 2 };
-enum { UIT_KEY_F1 = 0x101, UIT_KEY_MENU = 0x118, UIT_KEY_SHIFT = 2 << 16 };
+enum { UIT_KEY_F1 = 0x101, UIT_KEY_LEFT = 0x110, UIT_KEY_RIGHT = 0x111, UIT_KEY_MENU = 0x118,
+       UIT_KEY_SHIFT = 2 << 16 };
+// The modifiers' bits (moy_input.h's MOY_INPUT_MOD_*).
+enum { UIT_MOD_CTRL = 1, UIT_MOD_SHIFT = 2, UIT_MOD_ALT = 4 };
 int uit_role_keys(uit_t *e, int pad, int key);
 // The shown dialog's node, -1 none.
 int uit_dialog(uit_t *e);

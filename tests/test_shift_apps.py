@@ -435,7 +435,7 @@ def test_a_notes_fling_coasts_on_painted_frames_and_a_key_draws_rows(tmp_path, b
     brings the caret, left at the top, back into view: a jump past the
     view's height, which draws whole.)"""
     p = Pair(tmp_path, "notes", bufs, desk)
-    sx, sy, sw, sh = p.a.run.player.tree.engine.views["note"][0]
+    sx, sy, sw, sh = p.a.run.player.tree.engine.view("note")[:4]
     if desk:
         ox, oy, _w, _h = p.a.wm.windows["desktop"].content_rect()
         sx += ox

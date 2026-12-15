@@ -1519,7 +1519,7 @@ SCHEMA = {
                   focused="lit", grown="lit"),
     "pane": dict(_C, title="text", icon="text", size="lit", start="lit", min="lit", grow="lit",
                  tabs="lit", labels="lit", offered="conds", head="lit"),
-    "text_editor": dict(_C, find="lit", find_on="cond", marks="lit", gutter="cond", focus="cond"),
+    "text_editor": dict(_C, find="lit", find_on="cond", marks="lit", gutter="cond", focus="cond", look="lit"),
     "slot": dict(_C, min="lit"),
     "row": dict(_C, close="action0", gap="int", pad="int", mid="lit", grow="lit", wrap="lit"),
     "tools": dict(_C, lend="lit"),
@@ -2350,7 +2350,8 @@ def pane(key, **p):
 def text_editor(name, **p):
     """The text editor node over the document `name` (a ui.doc): typed keys go
     into it with no app code; find= names the query's text state, marks= a
-    model of (line, kind, words) it marks in the gutter and on the line."""
+    model of (line, kind, words) it marks in the gutter and on the line,
+    look="ring" a ring round its rows where the ground is their surface."""
     where = _caller()
     _state_name(name, (Doc,), "ui.text_editor", where)
     return _node("text_editor", name, p, where)

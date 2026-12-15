@@ -146,7 +146,7 @@ def test_a_desk_editor_lays_its_panes_and_keeps_the_held_size(config, tmp_path):
     seen = {}
     P.frames(config, _open(seen), ["f:1"], str(tmp_path / "carts"))
     eng = seen["app"].engine
-    assert "code_pane" in [p.key for p, _r in eng.pane_order] and "code" in eng.views
+    assert "code_pane" in [p.key for p, _r in eng.pane_order] and eng.view("code") is not None
     (sid, divs), = eng.dividers.items()
     assert sid == "split:code_pane/side" and len(divs) == 1
     assert E.s.side_w is None

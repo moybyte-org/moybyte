@@ -392,8 +392,8 @@ def test_an_idle_note_paints_nothing_on_any_tier(tmp_path, size, closed):
 def _view(p):
     """The note's text view as the last frame drew it: its rect on the
     run's canvas (x, y, w, h) and its line height."""
-    v = p.a.run.player.tree.engine.views["note"]
-    return tuple(v[0]), v[3]
+    v = p.a.run.player.tree.engine.view("note")
+    return tuple(v[:4]), v[6]
 
 
 def _at(p, desk, fx, fy):

@@ -60,6 +60,12 @@ typedef struct uit_doc {
     uit_doc_op_t *out;          // ops a closed run made for the host's journal, oldest first
     int32_t nout, cout;
     uint8_t edited;             // the text moved since the host's journal was told
+    uint8_t j_undo, j_redo;     // its host's journal's can_undo and can_redo as last handed an op
+    // The view as a text editor drew it last (moy_uitree.h's uit_te_view): its rect, the top line
+    // it showed (vtop -1: none since the engine's visit began), its cell and line pitch, where
+    // its text starts across and the rows it showed.
+    int32_t vtop;
+    int16_t vx, vy, vw, vh, vcell, vlh, vx0, vrows;
 } uit_doc_t;
 
 enum { UIT_DOC_PLAIN = 0, UIT_DOC_PYTHON, UIT_DOC_LUA, UIT_DOC_JSON, UIT_DOC_SGR, UIT_DOC_MARKDOWN };
@@ -161,10 +167,22 @@ int uit_doc_apply(uit_doc_t *d, const uit_doc_op_t *op, int invert);
 // The query the view marks, and its matches: the current one (from 1, the last at or before the
 // caret) and their count.
 int uit_doc_set_find(uit_doc_t *d, const char *q, size_t n);
+// A handler's verbs that count from 1: the caret to (line, col), clamped, the selection let go
+// unless `keep`; the selection from (r0, c0) to the caret at (r1, c1); the next match of `q` from
+// the caret (`here`: one at it taken), `cs` 1 matching case, 0 ignoring it, -1 the last find's,
+// the query the one the view marks (the open run closed first where no journal keeps it).
+void uit_doc_place_at(uit_doc_t *d, int32_t line, int32_t col, int keep);
+void uit_doc_select_span(uit_doc_t *d, int32_t r0, int32_t c0, int32_t r1, int32_t c1);
+int uit_doc_seek(uit_doc_t *d, const char *q, size_t n, int forward, int here, int cs);
 void uit_doc_count(uit_doc_t *d, int32_t *cur, int32_t *n);
 // A template's field of the document (DOC_FIELDS: line, col, lines, sel, match, matches,
 // can_undo, can_redo, edits, word) as its text into `out` (cap bytes); its length, -1 no such
 // field, -2 one the host's journal answers (can_undo, can_redo where `journal` is set).
 int uit_doc_field(uit_doc_t *d, const char *name, char *out, size_t cap);
+// A host's journal's undo and redo as it answers them after it was handed an op (`journal`),
+// which the engine's row of the document shows; gen moves where they did.
+void uit_doc_journal(uit_doc_t *d, int can_undo, int can_redo);
+// A write as a trace shows it: the caret, the selection, the lines ("L3:5 sel4 12l").
+int uit_doc_summary(const uit_doc_t *d, char *out, size_t cap);
 
 #endif

@@ -1728,3 +1728,51 @@ def test_a_run_drops_a_letter_the_console_keeps_and_the_cart_runs(tmp_path):
     lines = [r[4].split("[trace] ", 1)[1] for r in moy_log.read(seq, 4000) if "[trace] " in r[4]]
     acts = [" ".join(l.split()[1:]) for l in lines if l.split()[1:2] == ["action"]]
     assert acts == ["action new from key 'j'"], lines
+
+
+def test_a_document_types_draws_and_takes_its_verbs_on_the_c_engine(tmp_path):
+    """ui.doc and ui.text_editor from Lua: a handler's verbs change the
+    document and read it back, lines and columns from 1, each change a
+    write in the trace; typed keys go into it with no app code, a write
+    the trace shows too; its rows are drawn and its fields fill a
+    template; an assignment to it is S03."""
+    from runtime import host_app
+    from runtime.host import moy_log
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    _cart(carts, "Docs", 'ui.app("Docs", { icon = "calc" })\n'
+          'local s = ui.state { ed = ui.doc("one\\ntwo", "lua"), got = "" }\n'
+          'ui.hook("opened", function()\n'
+          '  s.ed:go(2, 4)\n'
+          '  s.ed:insert("!")\n'
+          '  local n = 0\n'
+          '  for _ in pairs(s.ed:defs()) do n = n + 1 end\n'
+          '  s.got = (s.ed.text:gsub("\\n", "/")) .. "|" .. s.ed.line .. ":" .. s.ed.col .. "|" .. tostring(s.ed.can_undo) .. "|" .. n\n'
+          '  s.ed:undo()\n'
+          '  s.got = s.got .. "|" .. (s.ed.text:gsub("\\n", "/"))\n'
+          '  if not pcall(function() s.ed = 1 end) then s.got = s.got .. "|S03" end\n'
+          'end)\n'
+          'ui.page("p", function()\n'
+          '  ui.text_editor("ed", { look = "ring" })\n'
+          '  ui.status("L{ed.line}:{ed.col} {ed.lines}l")\n'
+          'end)\n')
+    ws, drv, frame, open_cart = _console(carts)
+    seq = moy_log.next()
+    open_cart(ws, "Docs")
+    for _ in range(4):
+        frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    lines = [r[4].split("[trace] ", 1)[1] for r in moy_log.read(seq, 4000) if "[trace] " in r[4]]
+    got = [l.split("-> ", 1)[1].split("   (")[0] for l in lines if l.split()[1:3] == ["state", "got"]]
+    assert got[-1] == '"one/two!|2:5|true|0|one/two|S03"', lines
+    assert any(l.split()[1:3] == ["state", "ed"] and "insert('!')" in l for l in lines), lines
+    before = bytes(drv.rgb888())
+    seq = moy_log.next()
+    for ch in "ab":
+        drv.type_char(ord(ch))
+        frame()
+        frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    assert bytes(drv.rgb888()) != before
+    lines = [r[4].split("[trace] ", 1)[1] for r in moy_log.read(seq, 4000) if "[trace] " in r[4]]
+    assert len([l for l in lines if "(typed in text_editor 'ed')" in l]) == 2, lines

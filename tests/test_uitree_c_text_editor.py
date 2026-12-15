@@ -1,10 +1,10 @@
 """The Editor's text editor on the C engine: the store places it by the
-one rule (whole lines), its document stays Python's and the front end
-draws its rows in the rect (`uitree_editor.Engine._r_text_editor`), what
-its templates read of the document (`{code.line}`) is a row the store
-holds, and the arrows and typed bytes reach the document ahead of the
-store's keys. It draws the pixels and leaves the state the reference engine
-recorded (tests/uitree_reference/)."""
+one rule (whole lines) and draws its document's rows in the rect
+(`uit_frame`), what its templates read of the document (`{code.line}`) is
+a row the store fills from the document, and the arrows and typed bytes
+reach the document ahead of the store's keys (`uit_doc_keys`). It draws
+the pixels and leaves the state the reference engine recorded
+(tests/uitree_reference/)."""
 
 import sys
 from pathlib import Path

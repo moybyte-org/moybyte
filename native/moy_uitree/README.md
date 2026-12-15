@@ -71,8 +71,7 @@ states in slot order, `T` their type codes, `A` the actions in their order,
 `D` each canvas's draw function (`node:name`), `G` each canvas's ground role,
 `X` the rest of what the front end keeps beside the store once a page is
 lowered, as one literal (`uitree_c.CEngine.front`): each canvas's pointer
-action, each popover's list and whether a field of its own takes keys, the
-document fields the page reads, each text editor, each panes and pane
+action, each popover's list, each panes and pane
 node's stand-in (its props, a function by its name in the page's module)
 and each work's due= by its index in the store, and `O` what each state's slot keeps by index, in the store's
 order (`uitree_aot.orders`): a model's fields (`Model.order`, sorted), a

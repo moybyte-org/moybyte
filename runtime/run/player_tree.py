@@ -166,7 +166,7 @@ class CartTree:
             docs = self._docs
             for i in range(len(docs)):
                 key = docs[i]
-                got = _ui_draw.text_at(self._host, key, px, py) if key in eng.views else None
+                got = _ui_draw.text_at(self._host, key, px, py) if eng.view(key) is not None else None
                 if got is not None:
                     eng.rest = False            # a tap in the text takes its keys back
                     self._held = key
@@ -195,7 +195,7 @@ class CartTree:
         docs = self._docs
         for i in range(len(docs)):
             key = docs[i]
-            got = _ui_draw.text_at(self._host, key, px, py) if key in eng.views else None
+            got = _ui_draw.text_at(self._host, key, px, py) if eng.view(key) is not None else None
             if got is None:
                 continue
             doc = eng.s._v[key]
@@ -278,7 +278,7 @@ class CartTree:
         docs = self._docs
         for i in range(len(docs)):
             key = docs[i]
-            v = eng.views.get(key)
+            v = eng.view(key)
             if v is None or not eng.te_drawn(key):
                 continue
             doc = ed = eng.s._v[key]
@@ -290,7 +290,7 @@ class CartTree:
                 _ui_draw.text_aim(host, key, ed.top, len(ed.lines))
                 host.whole()
             elif not doc.wrap:
-                if ed.top != v[1]:
+                if ed.top != v[eng.VIEW_TOP]:
                     _ui_draw.text_aim(host, key, ed.top, len(ed.lines))
             elif ed.row != self._row[i] or ed.col != self._col[i]:
                 self._row[i] = ed.row
@@ -299,9 +299,9 @@ class CartTree:
             if not doc.wrap and ed.left != self._left[i]:     # wrapped lines never pan
                 self._left[i] = ed.left
                 host.whole()
-            r = v[0]
-            if (over[2] and over[0] < r[0] + r[2] and r[0] < over[0] + over[2]
-                    and over[1] < r[1] + r[3] and r[1] < over[1] + over[3]):
+            # the view's rect is v[0:4] (VIEW_X...), read in place: a frame makes nothing
+            if (over[2] and over[0] < v[0] + v[2] and v[0] < over[0] + over[2]
+                    and over[1] < v[1] + v[3] and v[1] < over[1] + over[3]):
                 host.whole()
 
     def act(self, name, *args):

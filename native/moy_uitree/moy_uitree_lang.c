@@ -36,6 +36,15 @@ int uit_slot_find(const uit_t *e, const char *name, size_t n)
     return -1;
 }
 
+int uit_doc_slot(const uit_t *e, int s)
+{
+    if (s < 0 || s >= e->nslots || e->slots[s].type != UIT_ROWOF || e->slots[s].model < 0)
+        return 0;
+    const char *m = uit_str(e, e->slots[e->slots[s].model].name);
+    size_t n = strlen(m);
+    return n > 4 && !memcmp(m + n - 4, "#doc", 4);
+}
+
 int uit_field_find(const uit_t *e, int model, const char *name, size_t n)
 {
     if (model < 0)
@@ -1215,6 +1224,7 @@ int uit_derive(uit_t *e, int slot, const char *src, int text)
 
 int uit_derive_settle(uit_t *e)
 {
+    uit_docs_sync(e);
     if (!e->nderives || e->settling)
         return 0;
     e->settling = 1;
@@ -1272,6 +1282,7 @@ int uit_expr_holds(uit_t *e, int x)
 {
     if (x < 0 || x >= e->nconds)
         return UIT_E_ARG;
+    uit_docs_sync(e);
     if (e->dmoved)
         uit_derive_settle(e);
     return uit_cond_eval(e, x, -1, -1);
@@ -1281,6 +1292,7 @@ int uit_action_holds(uit_t *e, int a)
 {
     if (a < 0 || a >= e->nacts)
         return UIT_E_ARG;
+    uit_docs_sync(e);
     return e->acts[a].when < 0 || uit_cond_eval(e, e->acts[a].when, -1, -1);
 }
 

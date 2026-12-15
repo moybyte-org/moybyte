@@ -127,6 +127,11 @@ _SIGS = (
     ("uit_rect", [_P, _S, _I32], _I),
     ("uit_cond_of", [_P, _I, _S], _I),
     ("uit_anchor", [_P, _S, _I, _I, _I, _I], None),
+    ("uit_set_doc", [_P, _I, _P], _I),
+    ("uit_doc_keys", [_P, _I, _I, _I, _I, _I], _I),
+    ("uit_te_keys", [_P, _I, c.c_char_p, _Z], _I),
+    ("uit_te_view", [_P, _S, _I32], _I),
+    ("uit_te_drawn", [_P, _S], _I),
     ("uit_take_focused", [_P], _I),
     ("uit_back_closer", [_P, c.c_char_p, _Z], _I),
     ("uit_lent", [_P, _S, _I32, _I, c.c_char_p, _Z], _I),
@@ -287,6 +292,7 @@ class Engine:
         self._pn = None
         self._draw = self._cb = self._raised = None
         self._pic = self._pcb = None
+        self._docs = {}             # the documents the states hold (set_doc), kept alive
 
     def __del__(self):
         e, self._e = getattr(self, "_e", None), None
@@ -785,6 +791,29 @@ class Engine:
     def anchor(self, name, x, y, w, h):
         self._L.uit_anchor(self._e, b(name), x, y, w, h)
 
+    def set_doc(self, slot, doc):
+        """Document state `slot` holds `doc` (a Doc), None none: kept alive while held."""
+        r = self._L.uit_set_doc(self._e, slot, doc._p if doc is not None else None)
+        if r == 0:
+            self._docs[slot] = doc
+        return r
+
+    def doc_keys(self, typed, mods, arrows, ev, flags):
+        return self._L.uit_doc_keys(self._e, typed, mods, arrows, ev, flags)
+
+    def te_keys(self, flags):
+        """The key of the text editor the keys reach, None none."""
+        if self._L.uit_te_keys(self._e, flags, self._buf, 512) < 0:
+            return None
+        return self._buf.value.decode("utf-8")
+
+    def te_view(self, key, out):
+        """Whether text editor `key` drew: its UIT_TE_* words into array('i') `out`."""
+        return bool(self._L.uit_te_view(self._e, b(key), c.cast(_addr(out, 10), _I32)))
+
+    def te_drawn(self, key):
+        return bool(self._L.uit_te_drawn(self._e, b(key)))
+
     def cond_of(self, node, name):
         """Node `node`'s condition `name` now: 1, 0, or -1 where it has none."""
         return self._L.uit_cond_of(self._e, node, b(name))
@@ -949,6 +978,11 @@ _DOC_SIGS = (
     ("uit_doc_set_find", [_P, _S, _Z], _I),
     ("uit_doc_count", [_P, _I32, _I32], None),
     ("uit_doc_field", [_P, _S, c.c_char_p, _Z], _I),
+    ("uit_doc_summary", [_P, c.c_char_p, _Z], _I),
+    ("uit_doc_place_at", [_P, _I, _I, _I], None),
+    ("uit_doc_select_span", [_P, _I, _I, _I, _I], None),
+    ("uit_doc_seek", [_P, _S, _Z, _I, _I, _I], _I),
+    ("uit_doc_journal", [_P, _I, _I], None),
     ("uit_doc_clip", [_P, c.POINTER(_Z)], c.POINTER(c.c_char)),
     ("uit_doc_set_clip", [_P, _S, _Z], _I),
     ("uit_doc_find_q", [_P, c.POINTER(_Z)], c.POINTER(c.c_char)),
@@ -1148,12 +1182,16 @@ class Doc:
         return self.clipboard
 
     def drain(self):
+        """What the runs owe the host's journal, handed on; the journal's undo and redo then as
+        it answers them, which the engine's row of the document shows."""
         L = _dlib()
         op = _Op()
+        told = False
         while True:
             ev = L.uit_doc_take(self._p, c.byref(op))
             if not ev:
-                return
+                break
+            told = told or self.journal is not None
             if ev == _EV_OP:
                 t = ("edit", op.pos, _s(op.cut, op.cut_n), _s(op.put, op.put_n))
                 L.uit_doc_op_free(c.byref(op))
@@ -1161,6 +1199,8 @@ class Doc:
                     self.journal.record(t)
             elif self.journal is not None:
                 self.journal.edited()
+        if told:
+            L.uit_doc_journal(self._p, int(bool(self.journal.can_undo())), int(bool(self.journal.can_redo())))
 
     # -- the buffer's verbs -----------------------------------------------------------
 
@@ -1411,13 +1451,7 @@ class Doc:
         return bool(self._ok(L.uit_doc_redo(self._p)))
 
     def place_at(self, line, col, select=False):
-        if not select:
-            self.sel = None
-        n = len(self.lines)
-        r = max(0, min(n - 1, line - 1))
-        self.row = r
-        self.col = max(0, min(len(self.lines[r]), col - 1))
-        self.reveal()
+        _dlib().uit_doc_place_at(self._p, line, col, int(bool(select)))
 
     def take_word(self, line, col):
         b_ = self.selection_bounds()
@@ -1428,17 +1462,11 @@ class Doc:
         self.reveal()
 
     def select(self, line, col, line2, col2):
-        self.goto_row(line2 - 1, col2 - 1)
-        self.sel = (line - 1, col - 1)
+        _dlib().uit_doc_select_span(self._p, line, col, line2, col2)
 
     def seek(self, query, forward=True, here=False, case=None):
-        if case is not None:
-            self.find_ci = not case
-        if self.journal is None:
-            self._ok(_dlib().uit_doc_close(self._p))
-        self.find_q = query
-        got = _dlib().uit_doc_find(self._p, *_enc(query), int(bool(forward)), int(self.find_ci), int(bool(here)))
-        self.gen += 1
+        got = self._ok(_dlib().uit_doc_seek(self._p, *_enc(query), int(bool(forward)), int(bool(here)),
+                                            -1 if case is None else int(bool(case))))
         self.drain()
         return bool(got)
 
@@ -1465,8 +1493,9 @@ class Doc:
         return int(v)
 
     def summary(self):
-        s = " sel%d" % _dlib().uit_doc_sel_chars(self._p) if self.has_selection() else ""
-        return "L%d:%d%s %dl" % (self.row + 1, self.col + 1, s, len(self.lines))
+        buf = c.create_string_buffer(64)
+        n = _dlib().uit_doc_summary(self._p, buf, 64)
+        return buf.raw[:n].decode("utf-8")
 
     def adopt(self, journal, lang=None, wrap=None):
         """Its bursts' ops, undo and edits the host's `journal`, its rows

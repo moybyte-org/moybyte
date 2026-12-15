@@ -183,7 +183,7 @@ uit_doc_t *uit_doc_new(const char *text, size_t n)
     if (!d)
         return NULL;
     memset(d, 0, sizeof *d);
-    d->cols = 80, d->rows = 40, d->sel_r = -1, d->find_ci = 1;
+    d->cols = 80, d->rows = 40, d->sel_r = -1, d->find_ci = 1, d->vtop = -1;
     if (uit_doc_set_text(d, text ? text : "", text ? n : 0) < 0) {
         uit_doc_free(d);
         return NULL;
@@ -1466,6 +1466,53 @@ int uit_doc_field(uit_doc_t *d, const char *name, char *out, size_t cap)
     } else
         return -1;
     return snprintf(out, cap, "%ld", (long)v);
+}
+
+void uit_doc_place_at(uit_doc_t *d, int32_t line, int32_t col, int keep)
+{
+    if (!keep)
+        d->sel_r = -1;
+    d->row = line - 1;
+    d->row = d->row < 0 ? 0 : d->row > d->nl - 1 ? d->nl - 1 : d->row;
+    int32_t c = col - 1, n = uit_doc_line_chars(d, d->row);
+    d->col = c < 0 ? 0 : c > n ? n : c;
+    uit_doc_reveal(d);
+}
+
+void uit_doc_select_span(uit_doc_t *d, int32_t r0, int32_t c0, int32_t r1, int32_t c1)
+{
+    uit_doc_goto(d, r1 - 1, c1 - 1);
+    d->sel_r = r0 - 1, d->sel_c = c0 - 1;
+    d->gen++;
+}
+
+int uit_doc_seek(uit_doc_t *d, const char *q, size_t n, int forward, int here, int cs)
+{
+    if (cs >= 0)
+        d->find_ci = !cs;
+    if (!d->journal && uit_doc_close(d) < 0)
+        return -1;
+    if (uit_doc_set_find(d, q, n) < 0)
+        return -1;
+    int r = uit_doc_find(d, q, n, forward, d->find_ci, here);
+    d->gen++;
+    return r;
+}
+
+void uit_doc_journal(uit_doc_t *d, int can_undo, int can_redo)
+{
+    if (d->j_undo != (can_undo != 0) || d->j_redo != (can_redo != 0)) {
+        d->j_undo = can_undo != 0, d->j_redo = can_redo != 0;
+        d->gen++;
+    }
+}
+
+int uit_doc_summary(const uit_doc_t *d, char *out, size_t cap)
+{
+    if (uit_doc_has_sel(d))
+        return snprintf(out, cap, "L%ld:%ld sel%ld %ldl", (long)d->row + 1, (long)d->col + 1,
+                        (long)uit_doc_sel_chars(d), (long)d->nl);
+    return snprintf(out, cap, "L%ld:%ld %ldl", (long)d->row + 1, (long)d->col + 1, (long)d->nl);
 }
 
 // -- its words by number ----------------------------------------------------------------------

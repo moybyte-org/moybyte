@@ -51,6 +51,8 @@ typedef struct {
     uint8_t fnvals[UIT_FIELDS];
 } uit_fields_t;
 
+struct uit_doc;                 // moy_uitree_doc.h
+
 // A state slot.
 typedef struct {
     uint16_t name;              // pool
@@ -61,8 +63,11 @@ typedef struct {
     uint16_t ver;
     uint16_t vals, nvals;       // an enum: its values, NUL-separated in the pool
     uint8_t opt;                // declared optional (ui.opt): a site that takes one asks (in padding)
-    int32_t i;
-    double f;
+    int32_t i;                  // an int's, a bool's; a document's row_of: the doc gen its row was filled at
+    union {
+        double f;               // a number's
+        struct uit_doc *doc;    // a document's row_of: the document it holds (uit_set_doc), the front's
+    };
     char *s;                    // a text, an enum's value, a row_of's key
     uint32_t sn, scap;
     // a model: its fields' names and types (made by uit_model, a model's alone)
@@ -158,7 +163,7 @@ enum { TS_FLAT = 1, TS_BADGE = 2, TS_SECRET = 4 };
 // A label's text options (`nbtn`): wrap= in bits 0-1 (LT_WORD, LT_CHAR), its face's
 // role + 1 in bits 2-4, the toolkit's `centre` for align= in bits 5-7, lines= given.
 // A split's pad= and gap= (`btn`, `nbtn`): an index of GAP_NAMES; its align= (`lit`) of ALIGNS.
-// A text view's options (`lit`); its syntax's index in `btn` (uitree_editor.py's _SYNTAXES).
+// A text view's options (`lit`); its syntax's index in `btn` (UIT_DOC_PLAIN...).
 enum { TV_FOLLOW = 1, TV_WRAP = 2, TV_PROSE = 4, TV_WELL = 8, TV_GUTTER = 16 };
 // a scroll node's lit: follow=
 enum { SC_FOLLOW = 1 };
@@ -172,7 +177,8 @@ enum { RW_MID = 1, RW_GROW = 2, RW_WRAP = 4 };   // a row's lit: centred on the 
 enum { CV_GROW = 1, CV_KEYS = 2, CV_NOMARK = 4, CV_READS = 8 };  // a canvas's lit: a fill along a row, its w= a
                                                   // basis; a stop whose keys are its keys='s; such a stop with no
                                                   // ring (mark=False); one that names the states it draws (reads=)
-enum { SP_ALIGN = 3, SP_RULE = 16 };   // a split's lit: its align= index; rule=True
+enum { SP_ALIGN = 3, SP_RULE = 16 };
+enum { TE_RING = 1 };       // a text editor's lit: look="ring"   // a split's lit: its align= index; rule=True
 enum { LT_WORD = 1, LT_CHAR = 2, LT_WRAP = 3, LT_FACE_SHIFT = 2, LT_ALIGN_SHIFT = 5, LT_LINES = 256,
        LT_FIT = 512,       // size="fit": its face only where its text fits the page's width
        LT_TEXT = 1024 };   // size="text": in a placed row, as wide as its text
@@ -420,9 +426,11 @@ struct uit {
     // drawn since the page was built).
     int32_t *car;               // UIT_CAROUSEL_WORDS, made at the first carousel drawn
     int16_t car_node;
+    int16_t te_node;            // the text editor the frame drawn last drew (its last), else not one
     int32_t *cel;               // the page's shelf or icons as the last frame drew them: UIT_CELLS_WORDS,
                                 // made at the first drawn
     int16_t cel_node;
+    int16_t te_now;             // ...and the frame drawing now, -1 none yet (both in padding)
     int32_t rect[4];            // the page's room for its placed rows (`self.rect`)
     int32_t band_h;             // a flowing page's hints band, docked at its foot: its pictures end over it
     uint8_t menu_keys;          // the last menu drawn showed its items' letters (`draw_menu`)
@@ -536,6 +544,13 @@ void uit_pics_frame(uit_t *e);
 int uit_event(uit_t *e, int kind, int a, int b, int c, const char *text, size_t n);
 void uit_slot_repr(uit_t *e, uit_buf_t *b, int slot);
 int uit_set_text_q(uit_t *e, int slot, const char *s, size_t n);   // no version moved
+// Each document a state holds whose gen moved since its row was written: the row written again
+// (the fields templates read). Every read of the store's values a frame or a front makes runs it.
+void uit_docs_sync(uit_t *e);
+// The engine is going: the run's hooks that name it let go (moy_ui_run_forget).
+void uit_run_forget(uit_t *e);
+// Whether slot `s` is a document's state: a row_of over its "#doc" model.
+int uit_doc_slot(const uit_t *e, int s);
 void uit_after_removal(uit_t *e, int node);
 const char *uit_label_word(const uit_t *e, int table, const char *key, size_t n);
 

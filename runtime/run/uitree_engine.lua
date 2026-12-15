@@ -28,7 +28,7 @@ local PICS, BACK_PICS = I.PICS, I.BACK_PICS
 local BOOL, INT, NUM, TEXT, ENUM, ROWOF, MODEL = 1, 2, 3, 4, 5, 6, 7
 -- or'ed into a state's type: an optional one (ui.opt), which a site that takes one asks for
 local OPTIONAL = 0x80
-local EV_ACTION, EV_WRITE, EV_CELL = 1, 2, 3
+local EV_ACTION, EV_WRITE, EV_CELL, EV_DOC = 1, 2, 3, 4
 local F_BAND, F_TRACE, F_PAGES, F_BACK = 4, 16, 256, 65536
 local A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK, A_ROLE_MORE, A_ROLE_MENU = 1, 2, 4, 32, 512
 -- the verbs' roles, whose keys the engine binds per input (uit_role_keys)
@@ -40,14 +40,18 @@ local KINDS = { page = 1, group = 2, label = 3, info = 4, link = 5, button = 6, 
                 item = 18, split = 19, switch = 22, case = 23, table = 24, col = 25, foot = 26, popover = 30,
                 canvas = 20, tabs = 21, cards = 27, card = 28, picture = 29, row = 32, panel = 38, rule = 40, note = 41, grid = 42,
                 bubble = 43, month = 44, toast = 45, cells = 46, stepper = 47, hints = 48,
-                status = 33, tools = 31, panes = 35, pane = 36 }
+                status = 33, tools = 31, text_editor = 34, panes = 35, pane = 36 }
 -- an image is its text ("own:KEY"), which a card's image= hands the picture body
 local BASE = { bool = BOOL, int = INT, number = NUM, text = TEXT, enum = ENUM, rowof = ROWOF, model = MODEL, image = TEXT }
 local FIELD = { bool = BOOL, int = INT, number = NUM, text = TEXT, enum = TEXT, image = TEXT }
 -- a prop whose value is a literal the dump prints as one (its Python repr)
 local LIT = { kind = 1, wrap = 1, face = 1, size = 1, align = 1, alone = 1, span = 1, arg = 1, grow = 1, max = 1,
               secret = 1, commit = 1, look = 1, cur = 1, current = 1, check = 1, follow = 1, snap = 1, gutter = 1, filter = 1, dir = 1,
-              icons = 1, rule = 1, flow = 1, edit = 1 }
+              icons = 1, rule = 1, flow = 1, edit = 1, find = 1, marks = 1 }
+-- a document's fields, as its model holds them (uitree.py's DOC_ORDER: their names' order), after
+-- the row's key "doc"
+local DOC_ORDER = { "can_redo", "can_undo", "col", "edits", "line", "lines", "match", "matches", "sel", "word" }
+local DOC_TYPES = { can_redo = BOOL, can_undo = BOOL, word = TEXT }
 local FIX = "leave it out of the page: the C engine refuses it by name"
 
 local X = nil                   -- the store, made at the first frame
@@ -55,6 +59,7 @@ local SLOT, NAMES, TYPES = {}, {}, {}   -- a state's slot by name; the name and 
 local AIDX, ACTS = {}, {}       -- an action's index by name; the action by index
 local LETTERS = {}              -- the letter keys the actions declare, as key codes
 local PUSHED = {}               -- each state's write count as last pushed
+local DOC_HELD = {}             -- each document state's document as the store holds it
 local DUES = {}                 -- a work's name -> its due= in the store (uit_expr)
 local EXPRS = {}                -- a page's templated title -> its uit_expr, which the layer's trace names the page by
 local LOWERED = nil             -- the page whose tree the store holds
@@ -114,6 +119,10 @@ local function declare()
                          "the state " .. q(fname), "load")
         SLOT[fname], NAMES[fs], TYPES[fs] = fs, fname, ft
       end
+    elseif ty.t == "doc" then   -- its fields one row of a model of its own, the state a row_of of it
+      check(X:state(name .. "#doc", MODEL, nil), "the state " .. q(name), "load")
+      local s = check(X:state(name, ROWOF, nil), "the state " .. q(name), "load")
+      SLOT[name], NAMES[s], TYPES[s] = s, name, ty
     elseif not BASE[ty.t] then
       fail("E00", "load", "the C engine does not hold the state " .. q(name) .. " (" .. ty.t .. ") yet", nil, nil, FIX)
     else
@@ -143,6 +152,11 @@ local function declare()
       end
     elseif ty.t == "rowof" then
       check(X:row_of(SLOT[name], SLOT[ty.model]), "the row_of " .. q(name), "load")
+    elseif ty.t == "doc" then
+      local types = { string.char(TEXT) }
+      for i, f in ipairs(DOC_ORDER) do types[i + 1] = string.char(DOC_TYPES[f] or INT) end
+      check(X:model(SLOT[name] - 1, "doc\0" .. table.concat(DOC_ORDER, "\0"), table.concat(types), 0), "the document " .. q(name), "load")
+      check(X:row_of(SLOT[name], SLOT[name] - 1), "the document " .. q(name), "load")
     end
   end
   for _, name in ipairs(sorted(LABELS)) do
@@ -217,7 +231,12 @@ local function push(name)
   local v = V[name]
   PUSHED[name] = VER[name] or 0
   local t = ty.t
-  if t == "model" then
+  if t == "doc" then              -- the store holds the document, which it reads itself
+    if DOC_HELD[name] ~= v then
+      check(X:set_doc(s, v), "the document " .. q(name), "frame")
+      DOC_HELD[name] = v
+    end
+  elseif t == "model" then
     local out = {}
     for _, r in ipairs(v.rows) do
       for _, f in ipairs(ty.order) do out[#out + 1] = cell(ty.fields[f].t, r[f]) end
@@ -280,6 +299,10 @@ local function drain()
     local k, a, m, r, text = X:next()
     if k == nil then break end
     if k == EV_WRITE then pull(a)
+    elseif k == EV_DOC then       -- typed into its document: a write, which the store made
+      local name = NAMES[a]
+      touched(name)
+      PUSHED[name] = VER[name]
     elseif k == EV_CELL then pull_cell(a, m, r)
     elseif k == EV_ACTION then
       local act = ACTS[a]
@@ -312,7 +335,8 @@ local function c_key(n)
   if k == "page" then return "page" end
   if k == "button" or k == "link" then return n.o.arg ~= nil and n.action .. "/" .. tostring(n.o.arg) or n.action end
   if k == "item" or k == "card" then return n.action end
-  if k == "toggle" or k == "slider" or k == "field" or k == "seg" or k == "text_view" or k == "tabs" or k == "cells" then return n.a[2] end
+  if k == "toggle" or k == "slider" or k == "field" or k == "seg" or k == "text_view" or k == "tabs" or k == "cells"
+     or k == "text_editor" then return n.a[2] end
   if k == "rows" or k == "table" or k == "cards" or k == "hints" then return n.a[1] end
   if k == "switch" then return "switch:" .. n.a[1] end
   if k == "foot" then return "foot" end
@@ -365,7 +389,7 @@ local SHAPE = {
   pane = { takes = { "min", "offered" } },
 }
 -- the kinds that stand only on a placed page: a page that holds one is placed (uit_set_placed)
-local PLACED = { panes = true, pane = true, tools = true }
+local PLACED = { panes = true, pane = true, tools = true, text_editor = true }
 -- a prop given as a list that is one prop: its values joined, as the Python layer joins a tuple
 local JOINED = { sizes = 1 }
 

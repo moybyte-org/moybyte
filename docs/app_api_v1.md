@@ -450,15 +450,12 @@ takes a function last in Lua. The tables spell each kind as Python calls
 it; Lua passes the props in a table after the head
 (`ui.toggle("loud", { label = "Loud" })`, §1). Every node takes `shown=`; a
 row's child takes `grow=`, a grid's `span=`. A kind marked "no Lua" is
-Python's alone, for one of two reasons. `slot`, `lent` and a `tools` row's
-`lend=` are the shell's, and every Lua page is an app's (N09), so a Lua app
-never meets L03 either. `text_editor` needs what the Python front end holds
-beyond the C engine: the text editor's drawing (`runtime/uitree/uitree_editor.py`).
-Its document (`ui.doc`) is C (`native/moy_uitree/moy_uitree_doc.h`), but Lua has
-no `ui.doc` over it yet, and a Lua app's frame runs in moycore on the C engine,
-which does not draw a text editor's rows;
-`tests/uitree_contract/known.json` lists each gap. Pictures are the C
-engine's on every front, a compiled app's too (Pictures, below).
+Python's alone: `slot`, `lent` and a `tools` row's `lend=` are the shell's,
+and every Lua page is an app's (N09), so a Lua app never meets L03 either;
+`tests/uitree_contract/known.json` lists each gap a layer has. The text
+editor and its document are the C engine's on every front
+(`native/moy_uitree/moy_uitree_doc.h`), as pictures are, a compiled app's
+too (Pictures, below).
 
 Panes take their head, then their props and body:
 `ui.panes("row", "ws", { focused = "cur" }, function() ... end)` (the key
@@ -543,7 +540,7 @@ pane's right or bottom divider 8 desk units.
 | kind | is | key props |
 |---|---|---|
 | `canvas(key, draw)` | a rect the app draws itself (Canvases, below) | `h=`, `w=`, `reads=`, `pointer=`, `keys=`, `hint=`, `focus=`, `mark=`, `ground=` |
-| `text_editor(name)` | the console's text editor over a `ui.doc` (no Lua) | `find=`, `marks=`, `gutter=`, `focus=` |
+| `text_editor(name)` | the console's text editor over a `ui.doc` | `find=`, `marks=`, `gutter=`, `focus=`, `look="ring"` |
 
 ### Layout
 
@@ -632,8 +629,8 @@ stack instead, as `dir="row"` stands them along a placed row: a button its
 `w=` down the stack, else a square of the stack's width, and a labelled bar
 item its own width, centred across. A Python app whose
 state holds a `ui.doc` runs on the Editor's kinds (`text_editor`, `panes`),
-and its pages are placed; a Lua app's page that holds `panes`, a `pane` or
-`tools` is placed; `split` and `grid` place their cells on any page.
+and its pages are placed; a Lua app's page that holds `panes`, a `pane`,
+`tools` or a `text_editor` is placed; `split` and `grid` place their cells on any page.
 
 **How the kinds look.** What the tables above leave out:
 
@@ -905,8 +902,9 @@ below), `indent`, `outdent`, `complete`) and reads `text`, `lines`, `line`, `col
 its fields. A long press on its text, or a right click, takes the word there
 (a selection it lands in stays) and offers Cut, Copy and Paste at the
 pointer, each the page's action of that name where it declares one; a held
-finger that moves pans the text. A document is Python's: Lua has no `ui.doc`
-(see "The kinds").
+finger that moves pans the text. Lua calls the verbs as methods
+(`s.note:go(2, 1)`) and reads the fields as Python does (`s.note.line`);
+`defs()`, `completions(names)` and `count()` are calls on both.
 
 **The editor handle (#112).** `open_editor` hands the cart the console's own
 text editor over one document, and the page shows it: `s.note.adopt(ed)`
@@ -1207,7 +1205,7 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 | `grid` | 1 | none | `cols` int, `rows` int, `gap` int, `pad` int, `w` int, `h` int |
 | `panes` | 2 | key | `dir` `"row"` `"col"`, `size` name, `start` int or name, `min` list, `grow` bool, `gap` int, `focused` name, `grown` name |
 | `pane` | 2 | key | `title` tpl, `icon` tpl, `tabs` name, `labels` table, `size` name, `start` int or name, `grow` bool, `min` list or conds, `head` bool, `offered` conds |
-| `text_editor` | 2 | state | `find` name, `find_on` cond, `marks` name, `gutter` cond, `focus` cond |
+| `text_editor` | 2 | state | `find` name, `find_on` cond, `marks` name, `gutter` cond, `focus` cond, `look` `"ring"` |
 | `canvas` | 1 | key | `draw` fn, `reads` list, `pointer` action or hook, `keys` fn, `mark` lit, `hint` tpl, `focus` cond, `h` int, `ground` name, `w` int |
 | `hints` | 2 | model | `keys` tpl, `label` tpl, `tail` cond, `drop` cond, `on` action or hook |
 
