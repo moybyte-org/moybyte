@@ -20,6 +20,7 @@ local T = {}
 local HAS_DEBUG = type(debug) == "table" and type(debug.getinfo) == "function"
 
 local DECL, V, NAMES, LABELS, ACTIONS, PAGES, PAGE_ORDER = {}, {}, {}, {}, {}, {}, {}
+local DOCS = {}          -- a document state's view, by its name (doc_view)
 local ACTION_ORDER = {}     -- the actions' and hooks' names in the order they are declared
 local DERIVES, KEYMAP = {}, {}   -- DERIVES: the derives in the order they are declared
 -- the back end (uitree_engine.lua), over the C engine: frame(p) builds page p where it holds no
@@ -114,6 +115,10 @@ end
 -- __moy_uitree_run(running, op, flags, name) answers nil, or the code and message
 local RUN = __moy_uitree_run
 __moy_uitree_run = nil
+-- __moy_uitree_doc(text, lang) makes a document (native/moycore/moycore_uitree.h), nil in a
+-- build without the engine
+local DOC_NEW = __moy_uitree_doc
+__moy_uitree_doc = nil
 -- what runs (uit_run) and what it does: the store answers each by them (BACK.gate)
 local RUN_NONE, RUN_HANDLER, RUN_BUILD = 0, 1, 2
 local OP_WRITE, OP_READ, OP_COMMAND, OP_ASK, OP_POST, OP_PICTURE = 0, 1, 2, 3, 4, 5
@@ -276,7 +281,7 @@ local function tname(ty)
   elseif ty.t == "rowof" then s = "a row of " .. q(ty.model)
   else
     s = ({ bool = "a bool", int = "an int", number = "a number", text = "a text", record = "a record",
-           model = "a model", image = "an image" })[ty.t]
+           model = "a model", image = "an image", doc = "a document" })[ty.t]
   end
   return s .. (ty.opt and " (optional)" or "")
 end
@@ -422,6 +427,16 @@ function T.pictures.changed(path)
   pic_moved("store:" .. path)
 end
 
+-- a text document the engine owns: its buffer, caret, selection, undo and view (Documents,
+-- docs/app_api_v1.md); a handler changes it by its verbs, ui.text_editor shows it
+function T.doc(text, lang)
+  local at = where()
+  lang = lang or "plain"
+  rule("doc", at, lang)
+  if text ~= nil and type(text) ~= "string" then fail("N01", at, "ui.doc's text is " .. describe(text), "a text", describe(text)) end
+  return setmetatable({ t = "doc", text = text or "", lang = lang }, TypeMT)
+end
+
 function T.row_of(model)
   rule("row_of", where(), model)
   return setmetatable({ t = "rowof", model = model }, RowOfMT)
@@ -530,6 +545,10 @@ local function setv(k, v, why, at)
   if not ty then undeclared(k, at) end
   gate(OP_WRITE, k, at)
   local old = V[k]
+  if ty.t == "doc" then
+    fail("S03", at, "a write into the document " .. q(k), "its verbs", "s." .. k .. " = ...",
+         "s." .. k .. ":go(line, col) moves the caret; :set_text(text) replaces the text")
+  end
   if ty.t == "model" then
     fail("S03", at, q(k) .. " is a model, written by its verbs", "s." .. k .. ":set(rows)", "an assignment",
          "s." .. k .. ":set(rows), :put(row), :update(key, fields) or :remove(key)")
@@ -587,6 +606,75 @@ local function setv(k, v, why, at)
   trace("state", k, what .. "   (in " .. (why or in_handler) .. ")")
 end
 
+-- -- documents -------------------------------------------------------------------------
+--
+-- A document state's value is its view: each verb that changes the document a write in the
+-- trace (gated as one), its reads free. Lines and columns count from 1.
+
+-- a verb -> the document's method, and the arguments it is given
+local DOC_STEPS = { set_text = 1, insert = 1, complete = 1, indent = 1, outdent = 1, cut = 1, paste = 1, duplicate = 1 }
+local DOC_CALLS = {
+  go = function(d, line, col) return d:go(line - 1, (col or 1) - 1) end,
+  place = function(d, line, col, keep) return d:place_at(line, col, keep) end,
+  select = function(d, ...) return d:select(...) end,
+  find = function(d, query, forward, here, case) return d:seek(query, forward, here, case) end,
+  undo = function(d) return d:undo() end, redo = function(d) return d:redo() end,
+  copy = function(d) return d:copy() end, select_all = function(d) return d:select_all() end,
+}
+local DOC_FIELDS = { lines = 1, word = 1, line = 1, col = 1, sel = 1, matches = 1, match = 1, can_undo = 1, can_redo = 1, edits = 1 }
+local DOC_VERBS = "set_text, insert, go, place, select, select_all, find, undo, redo, copy, cut, paste, duplicate, indent, outdent, complete"
+
+local function doc_arg(x)
+  local r = type(x) == "string" and "'" .. x .. "'" or show(x)
+  return #r > 20 and r:sub(1, 20) or r
+end
+
+local function doc_view(k)
+  local verbs = {}
+  local view = setmetatable({}, {
+    __index = function(self, key)
+      local d = V[k]
+      if DOC_FIELDS[key] then return d:field(key) end
+      if key == "text" then return d:text() end
+      if key == "defs" then return function() return d:defs() end end
+      if key == "completions" then return function(_, names, limit) return d:completions(names, limit) end end
+      if key == "count" then return function() return d:count() end end
+      local call = DOC_CALLS[key] or DOC_STEPS[key] and function(dd, ...) return dd:step(key, ...) end
+      if not call then
+        fail("S04", where(), "a document has no " .. q(key), "verbs " .. DOC_VERBS .. "; reads text, lines, word, defs, completions, line, col, sel, edits",
+             q(key), "call one of its verbs, or read one of its fields")
+      end
+      local f = verbs[key]
+      if f == nil then
+        f = function(me, ...)
+          local at = where()
+          if me ~= self then fail("N01", at, "s." .. k .. "." .. key .. "(...)", "s." .. k .. ":" .. key .. "(...)", "a call with '.'") end
+          gate(OP_WRITE, k, at)
+          local before = d:summary()
+          local got = call(d, ...)
+          local after = d:summary()
+          if after ~= before then
+            local args = table.pack(...)
+            local shown = {}
+            for i = 1, args.n do shown[i] = doc_arg(args[i]) end
+            touched(k)
+            trace("state", k, key .. "(" .. table.concat(shown, ", ") .. "): " .. before .. " -> " .. after ..
+                  (in_handler and "   (in " .. in_handler .. ")" or ""))
+          end
+          return got
+        end
+        verbs[key] = f
+      end
+      return f
+    end,
+    __newindex = function(_, key)
+      fail("S03", where(), "a write into a document (s." .. k .. "." .. tostring(key) .. " = ...)", "its verbs", "an assignment",
+           "s." .. k .. ":go(line, col) moves the caret; :set_text(text) replaces the text")
+    end,
+  })
+  return view
+end
+
 local SYS_T = { desk = BOOL, handheld = BOOL, tall = BOOL, wide = BOOL, focus = TEXT }
 
 local function getv(k, at)
@@ -594,6 +682,7 @@ local function getv(k, at)
   if not ty then undeclared(k, at) end
   gate(OP_READ, k, at)
   if ty.derived then return BACK.derived(k) end
+  if ty.t == "doc" then return DOCS[k] end
   local v = V[k]
   if ty.t == "record" then return v and frozen(v, k, ty) or nil end
   if ty.t == "rowof" then
@@ -731,6 +820,10 @@ function T.state(init)
       end
       V[k] = z
     elseif ty.t == "rowof" then V[k] = nil
+    elseif ty.t == "doc" then
+      if DOC_NEW == nil then fail("E00", at, "ui.doc needs the UI tree engine, which this build has not", "a build with native/moy_uitree", q(k)) end
+      V[k] = DOC_NEW(ty.text, ty.lang)
+      DOCS[k] = doc_view(k)
     elseif ty.t == "model" then
       V[k] = setmetatable({ name = k, ty = ty, key = ty.key, rows = {}, index = {} }, ModelMT)
     else V[k] = v end
@@ -1411,6 +1504,17 @@ function T.text_view(name, o)
     end
     if not n.field then fail("T03", at, "ui.text_view(" .. q(name) .. "): its model has no text field", "a text field beside the key", "none") end
   end
+  return n
+end
+
+-- the console's text editor over a document state (ui.doc): typed keys go into it with no app
+-- code; find= names the query's text state, marks= a model of (line, kind, words) it marks
+function T.text_editor(name, o)
+  local at = where()
+  local n = node("text_editor", at)
+  head_state("text_editor", name, { "doc" }, at)
+  n.a[2] = name
+  n.o = check_opts("text_editor", o, at)
   return n
 end
 

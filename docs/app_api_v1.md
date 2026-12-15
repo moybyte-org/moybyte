@@ -450,13 +450,12 @@ takes a function last in Lua. The tables spell each kind as Python calls
 it; Lua passes the props in a table after the head
 (`ui.toggle("loud", { label = "Loud" })`, §1). Every node takes `shown=`; a
 row's child takes `grow=`, a grid's `span=`. A kind marked "no Lua" is
-Python's alone, for one of two reasons. `slot`, `lent` and a `tools` row's
-`lend=` are the shell's, and every Lua page is an app's (N09), so a Lua app
-never meets L03 either. `text_editor` and its document (`ui.doc`) are the
-C engine's (`native/moy_uitree/moy_uitree_doc.h`), which draws its rows and
-takes its keys, but Lua has no `ui.doc` over it yet;
-`tests/uitree_contract/known.json` lists each gap. Pictures are the C
-engine's on every front, a compiled app's too (Pictures, below).
+Python's alone: `slot`, `lent` and a `tools` row's `lend=` are the shell's,
+and every Lua page is an app's (N09), so a Lua app never meets L03 either;
+`tests/uitree_contract/known.json` lists each gap a layer has. The text
+editor and its document are the C engine's on every front
+(`native/moy_uitree/moy_uitree_doc.h`), as pictures are, a compiled app's
+too (Pictures, below).
 
 Panes take their head, then their props and body:
 `ui.panes("row", "ws", { focused = "cur" }, function() ... end)` (the key
@@ -541,7 +540,7 @@ pane's right or bottom divider 8 desk units.
 | kind | is | key props |
 |---|---|---|
 | `canvas(key, draw)` | a rect the app draws itself (Canvases, below) | `h=`, `w=`, `reads=`, `pointer=`, `keys=`, `hint=`, `focus=`, `mark=`, `ground=` |
-| `text_editor(name)` | the console's text editor over a `ui.doc` (no Lua) | `find=`, `marks=`, `gutter=`, `focus=`, `look="ring"` |
+| `text_editor(name)` | the console's text editor over a `ui.doc` | `find=`, `marks=`, `gutter=`, `focus=`, `look="ring"` |
 
 ### Layout
 
@@ -630,8 +629,8 @@ stack instead, as `dir="row"` stands them along a placed row: a button its
 `w=` down the stack, else a square of the stack's width, and a labelled bar
 item its own width, centred across. A Python app whose
 state holds a `ui.doc` runs on the Editor's kinds (`text_editor`, `panes`),
-and its pages are placed; a Lua app's page that holds `panes`, a `pane` or
-`tools` is placed; `split` and `grid` place their cells on any page.
+and its pages are placed; a Lua app's page that holds `panes`, a `pane`,
+`tools` or a `text_editor` is placed; `split` and `grid` place their cells on any page.
 
 **How the kinds look.** What the tables above leave out:
 
@@ -903,8 +902,9 @@ below), `indent`, `outdent`, `complete`) and reads `text`, `lines`, `line`, `col
 its fields. A long press on its text, or a right click, takes the word there
 (a selection it lands in stays) and offers Cut, Copy and Paste at the
 pointer, each the page's action of that name where it declares one; a held
-finger that moves pans the text. A document is Python's: Lua has no `ui.doc`
-(see "The kinds").
+finger that moves pans the text. Lua calls the verbs as methods
+(`s.note:go(2, 1)`) and reads the fields as Python does (`s.note.line`);
+`defs()`, `completions(names)` and `count()` are calls on both.
 
 **The editor handle (#112).** `open_editor` hands the cart the console's own
 text editor over one document, and the page shows it: `s.note.adopt(ed)`
