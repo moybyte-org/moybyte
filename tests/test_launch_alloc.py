@@ -164,8 +164,10 @@ def launched(tmp_path_factory, once):
 # Lua does not hold in C) and the recents (`note_recent`: the `desk_mru`
 # row's text and the one play record it edits into the `plays` row's); a Lua
 # app's adds the responsive probe, a buffer of a few hundred bytes whatever
-# its script's size; a compiled cart's is its run's begin.
-CEILING = {"Brick Siege Lua": 18 << 10, "Mesh Probe": 19 << 10, "Frame Probe": 24 << 10}
+# its script's size; a compiled cart's is its run's begin, whose module,
+# main.wasm's head and sha256 its C reads from the folder
+# (native/moy_play/moy_play_cart.c).
+CEILING = {"Brick Siege Lua": 18 << 10, "Mesh Probe": 19 << 10, "Frame Probe": 17 << 10}
 
 
 @pytest.mark.parametrize("title", sorted(CEILING))
