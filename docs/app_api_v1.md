@@ -402,21 +402,40 @@ name (true where a bool is true, a number non-zero, a text non-empty, a
 model holds rows; an enum is compared, `mode=a`), `!name`,
 `name=value` or `name!=value`, joined by `&&` or by `||` but never both.
 `ui.derive("ok", cond="a && (b || c)")` names a longer one, and
-`ui.derive("line", text="...")` a template. A Python derive reads the state
-and the derives declared above it, so its one cycle is a derive that reads
-itself; a Lua derive may read one declared below it, and two that read each
-other are a cycle too (G01). Every node takes `shown=`, which
-hides it while its condition is false.
+`ui.derive("line", text="...")` a template. A derive may read one declared
+below it, and derives that read each other are a cycle (G01). Every node
+takes `shown=`, which hides it while its condition is false.
 
 **Strict errors.** Every mistake is an error with a code, the app's file and
 line, what was expected, what was found and the fix, in one line:
 `error[A01] main.py:12: ...; fix: ...`. There are no warnings. A mistake
 raises at the call that makes it, a declaration's as the app loads and a
-page's as it builds, and the run stops on the stop card (§11). The checkers
-find them with nothing drawn: `tools/uitree_check.py` imports a Python app
-(a cart by its folder) and builds every page for every size class, and
-`tools/uitree_lua_check.py` runs a Lua app's scripts and builds its pages.
-The codes are in the table below.
+page's as it builds, and the run stops on the stop card (§11). The rules
+are the engine's, one body on every front: a declaration's and a build's
+(an enum's values, a state's and a model's types, an action's options,
+keys and handler, an app's fields, a switch's cases, a label table's words:
+`uit_check_decl`) and a node's props (`uit_check_prop`), both in
+`native/moy_uitree/moy_uitree_check.c`, which a front hands what the app
+declared at the call that declares it, raising the engine's code and text
+at that call's line. Where a node may stand (two siblings with one key,
+N02; an item outside a menu or a list's row, a card outside a cards, N03;
+the one growing child of `ui.panes`, N07) and the state a site binds (S01,
+T03) the engine checks as the page lowers, at the node's line. The run
+rules are the engine's too (`uit_check_run`): the app's store keeps what
+runs (a handler, a build, a canvas's draw) and answers each write, read and
+command as it happens (S06, S09, B01, B02, R01, A10); a front's state proxy
+hands the write over before it keeps it and raises the refusal. A front
+refuses alone what it cannot hand over at all: its own calling convention
+(a Lua verb's head that is no text, a body that is no function) and the
+shape of its own values (a record's fields, a row read by index). Templates, conditions and derives have one compiler, the
+engine's (`native/moy_uitree/moy_uitree_lang.c`): its mistakes are raised as
+the page lowers into the engine, at the line of the call that holds the
+source, with the engine's text, which names what it found and the fix
+(`uit_error_fix`). The checkers find them with nothing drawn:
+`tools/uitree_check.py` imports a Python app (a cart by its folder) and
+builds every page for every size class, and `tools/uitree_lua_check.py` runs
+a Lua app's scripts and builds its pages; each lowers every page into the
+engine's store. The codes are in the table below.
 
 ### The kinds
 

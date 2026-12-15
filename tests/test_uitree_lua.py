@@ -1076,7 +1076,7 @@ CASES = {
     "E01": (APP + 'local s = ui.state { e = ui.enum("a", "b") }' + PAGE, 2, None),
     "E02": (APP + 'local s = ui.state { e = ui.enum("a", "b", { init = "c" }) }' + PAGE, 2, None),
     "E03": (APP + 'local s = ui.state { e = ui.enum("a", 3, { init = "a" }) }' + PAGE, 2, None),
-    "G01": (APP + 'local s = ui.state { n = 0 }\nui.derive("x", { cond = "y" })\nui.derive("y", { cond = "x" })' + PAGE, 3, None),
+    "G01": (APP + 'local s = ui.state { n = 0 }\nui.derive("x", { cond = "y" })\nui.derive("y", { cond = "x" })' + PAGE, 4, None),
     "H01": (APP + 'ui.hook("tick", function() end)\nui.page("p", function() ui.button("tick") end)\n', 3, None),
     "H03": (APP + 'ui.hook("tick", function() end, { hint = "Tick" })' + PAGE, 2, None),
     "I02": (APP + 'ui.action("go", "Go", function() end, { icon = "{n}" })' + PAGE, 2, None),
@@ -1102,8 +1102,7 @@ CASES = {
     "N01 text derive": (APP + 'local s = ui.state { n = 0 }\nui.derive("left", { text = "{n} left" })\n'
                         'ui.derive("big", { cond = "n>3", text = "x" })' + PAGE, 4, None),
     "N02": (APP + GO + 'ui.page("p", function()\n  ui.button("go")\n  ui.button("go")\nend)\n', 5, None),
-    "N03": (APP + 'local s = ui.state { m = ui.model { key = "id", id = "" } }\nui.page("p", function()\n'
-            '  ui.rows("m", function()\n    ui.rows("m", function() ui.label("x") end)\n  end)\nend)\n', 5, None),
+    "N03": (APP + GO + 'ui.page("p", function()\n  ui.group("g", function()\n    ui.item("go")\n  end)\nend)\n', 5, None),
     "N04": (APP + 'ui.at(0, 0, 10, 10)' + PAGE, 2, None),
     "N07": (APP + 'ui.page("p", function()\n  ui.panes("row", function()\n'
             '    ui.pane("a", { grow = true }, function() ui.label("a") end)\n'
@@ -1134,7 +1133,7 @@ CASES = {
     "S06": (APP + 'local s = ui.state { n = 0 }\ns.n = 1' + PAGE, 3, None),
     "P05": (APP + 'ui.action("go", "Go", function()\n  ui.pop()\nend)' + PAGE, 3, 'ui._fire("go")\n'),
     "S07": (APP + 'local s = ui.state { m = ui.model { name = "" } }' + PAGE, 2, None),
-    "S09": (APP + 'local s = ui.state { n = 0 }\nui.derive("big", { cond = "n>3" })\n'
+    "S09": (APP + 'local s = ui.state { n = 0 }\nui.derive("big", { cond = "n!=0" })\n'
             'ui.action("go", "Go", function()\n  s.big = true\nend)' + PAGE, 5, 'ui._fire("go")\n'),
     "S11": (APP + 'local s = ui.state { r = ui.row_of(3) }' + PAGE, 2, None),
     "S13": (APP + 'local s = ui.state { x = print }' + PAGE, 2, None),
@@ -1147,6 +1146,10 @@ CASES = {
     "N01 signal": (APP + 'ui.page("p", function() ui.info("Signal", { signal = "3 bars" }) end)\n', 2, None),
     "N01 edit word": (APP + 'local s = ui.state { t = "" }\nui.page("p", function() ui.field("t", { edit = "always" }) end)\n', 3, None),
     "N01 keys word": (APP + 'local s = ui.state { t = "" }\nui.page("p", function() ui.field("t", { keys = "qwerty" }) end)\n', 3, None),
+    "N01 case body": (APP + 'local s = ui.state { e = ui.enum("a", "b", { init = "a" }) }\nui.page("p", function()\n'
+                      '  ui.switch("e", { a = 3, _ = function() end })\nend)\n', 4, None),
+    "N01 unit case": (APP + 'local s = ui.state { e = ui.enum("a", "b", { init = "a" }) }\nui.page("p", function()\n'
+                      '  ui.switch("e", { a = { function() end, unit = 3 }, _ = function() end })\nend)\n', 4, None),
     "N01 gap word": (APP + 'ui.page("p", function() ui.split({ dir = "row", sizes = { 1, 1 }, gap = "s" }, function() end) end)\n', 2, None),
     "T04": (APP + 'local s = ui.state { e = ui.enum("a", "b", { init = "a" }) }\nui.labels("L", { a = "A" })\n'
             'ui.page("p", function() ui.label("{e|map L}") end)\n', 4, None),
@@ -1163,15 +1166,16 @@ CASES = {
     "A01 source": (APP + 'ui.action("go", "Go", function()\n  ui.post("nope")\nend)' + PAGE, 3, None),
     "A02 source": (APP + 'ui.hook("h", function() end)\nui.action("go", "Go", function()\n  ui.post("h", 3)\nend)'
                    + PAGE, 4, None),
-    "S09 source": (APP + 'local s = ui.state { n = 0 }\nui.derive("big", { cond = "n>3" })\n'
+    "S09 source": (APP + 'local s = ui.state { n = 0 }\nui.derive("big", { cond = "n!=0" })\n'
                    'ui.action("go", "Go", function()\n  s.big = true\nend)' + PAGE, 5, None),
     "S03 source": (APP + REC + 'ui.action("go", "Go", function()\n  s.r.x = 1\nend)' + PAGE, 4, None),
     "S04 source": (APP + REC + 'ui.action("go", "Go", function()\n  local v = s.r.nope\nend)' + PAGE, 4, None),
 }
 
-# The one code a Lua app cannot reach: X01 is the layer's own assertion that a
-# condition was checked at build.
-NOT_RAISABLE = {"X01"}
+# The codes a Lua app cannot reach: X01 is the back end's own assertion that a
+# frame found its run, and S12 a ui.doc's, which the layer has not (known.json's
+# "verb missing: L2 doc").
+NOT_RAISABLE = {"X01", "S12"}
 # what only a frame raises, cased on the console above
 RUN_CASES = {"N08", "N06", "R01"}       # and U08, which the back end raises (uitree_engine.lua)
 
@@ -1182,9 +1186,27 @@ def test_every_code_the_layer_raises_has_a_case():
         raised = set(re.findall(r'fail\("([A-Z][0-9]{2})"', fh.read()))
     with open(checker.__file__) as fh:
         raised |= set(re.findall(r'_err\("([A-Z][0-9]{2})"', fh.read()))
+    raised |= ENGINE_CODES | RULE_CODES
     cased = {c.split()[0] for c in CASES}
     assert raised - NOT_RAISABLE - RUN_CASES - cased == set()
     assert cased - raised == set()
+
+
+# what the engine's template and condition compiler raises (native/moy_uitree/moy_uitree_lang.c)
+# as a page lowers, at the line of the call that holds the source; its message is the engine's,
+# which says what it found and the fix, and names no expected
+ENGINE_CODES = set()
+for _f in ("moy_uitree_lang.c", "moy_uitree.c"):
+    with open(os.path.join(ROOT, "native", "moy_uitree", _f)) as _fh:
+        ENGINE_CODES |= set(__import__("re").findall(r'uit_check_fail\(e, "([A-Z][0-9]{2})"', _fh.read()))
+# and the run rules a store answers (uit_check_run), whose refusal is its words and its fix
+with open(os.path.join(ROOT, "native", "moy_uitree", "moy_uitree_check.c")) as _fh:
+    _run = _fh.read()
+    ENGINE_CODES |= set(__import__("re").findall(r'say4\(out, n, "([A-Z][0-9]{2})"', _run[_run.index("uit_check_run("):]))
+# and the declaration and build rules and the prop check the layer marshals into
+# (native/moy_uitree/moy_uitree_check.c), raised at the call that declares
+with open(os.path.join(ROOT, "native", "moy_uitree", "moy_uitree_check.c")) as _fh:
+    RULE_CODES = set(__import__("re").findall(r'"([A-Z][0-9]{2})"', _fh.read())) - {"X01"}
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
@@ -1198,7 +1220,7 @@ def test_the_checker_reports_each_code_at_its_line(case, tmp_path):
     want = "error[%s] %s:" % (code, where)
     assert any(e.startswith(want) for e in errors), "%s not in %r" % (want, errors)
     for e in errors:
-        assert "; fix: " in e and "(expected " in e, e
+        assert "; fix: " in e and ("(expected " in e or e[6:9] in ENGINE_CODES), e
 
 
 @pytest.mark.parametrize("cart", ["counter", "mesh_thread", "mesh_radio"])

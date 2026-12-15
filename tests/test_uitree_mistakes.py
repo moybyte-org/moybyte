@@ -73,6 +73,8 @@ PY = {
     "H03": (H + NOTHING + "s = ui.state(n=0)\nui.hook(\"tick\", nothing, hint=\"Tick\")\n", 5),
     "K01": (H + NOTHING + "s = ui.state(n=0)\nui.action(\"go\", \"Go\", nothing, keys=[\"role:home\"])\n", 5),
     "O04": (H + "s = ui.state(a=False)\n" + PAGE + "        ui.label(\"x\", when=\"a\")\n", 5),
+    "N03": (H + NOTHING + "s = ui.state(n=0)\nui.action(\"go\", \"Go\", nothing)\n" + PAGE
+            + "        with ui.group(\"g\"):\n            ui.item(\"go\")\n", 9),
     "P02": (H + "s = ui.state(n=0)\n" + PAGE + "        ui.label(\"x\")\n"
             "ui.action(\"open\", \"Open\", None, push=build, takes=\"row\")\n", 6),
     "P03": (H + NOTHING + "s = ui.state(n=0)\n" + PAGE + "        ui.label(\"x\")\n"
@@ -108,8 +110,6 @@ NO_PAIR = {
     "D04": "Lua's checker raises it for a cart with no app declaration; Python's at hosting "
            "(uitree_app.app_layer with no title), which its checker never reaches: a Python module "
            "is not an app until something hosts it",
-    "N03": "the two layers raise it for different misplacements (Python: a node after the page's scroll; "
-           "Lua: rows in rows); no one mistake reaches both",
     "P01": "Python's checker raises it for a module with no page function, Lua's for a push naming no page: "
            "Python pages are functions, not names (L2)",
     "S02": "Lua raises it at run (ui._fire), Python's checker reads it from a literal write; one mistake, "
@@ -180,3 +180,23 @@ def test_python_reports_its_own_mistake_at_its_line(code, tmp_path):
     path.write_text(src)
     got = [(e.code, e.where[1]) for e in uitree_check.check(str(path)).errors]
     assert (code, line) in got, "%s:%d not in %r" % (code, line, got)
+
+
+# a word or an option near one the contract names: the engine's fix names it, on both layers
+NEAR = {
+    "option": (H + NOTHING + "s = ui.state(n=0)\nui.action(\"go\", \"Go\", nothing, hnit=\"x\")\n",
+               'ui.action("go", "Go", function() end, { hnit = "x" })' + L.PAGE, "did you mean 'unit' or 'hint'?"),
+    "word": (H + "s = ui.state(n=0)\n" + PAGE + "        ui.label(\"x\", align=\"centre\")\n",
+             'ui.page("p", function() ui.label("x", { align = "centre" }) end)\n', "did you mean 'center'?"),
+}
+
+
+@pytest.mark.parametrize("what", sorted(NEAR))
+def test_a_near_word_is_named_on_both_layers(what, tmp_path):
+    import uitree_check
+    py, lua, fix = NEAR[what]
+    path = tmp_path / "m_near.py"
+    path.write_text(py)
+    assert any(fix in e.text() for e in uitree_check.check(str(path)).errors)
+    d = L._cart(str(tmp_path), "near", L.APP + lua)
+    assert any(fix in e for e in lua_checker.check(d)), lua_checker.check(d)

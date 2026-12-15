@@ -1,8 +1,11 @@
-// Templates and conditions (docs/app_api_v1.md §3, The model): compiled from their source at the
-// call that names them, against the declared slots and the list's model;
-// evaluated by the walk. The reference's compiler (runtime/uitree/uitree.py's
-// `tmpl`, `cond`) is the specification; a form it takes and this one does not
-// yet is refused by name, never drawn wrong.
+// Templates and conditions (docs/app_api_v1.md §3, The model): the one
+// compiler and evaluator of every front's. Compiled from their source at the
+// call that names them, against the declared slots and the list's model, and
+// evaluated by the walk; a derive's and a front's own expressions (an app's
+// title, a work's due=) are compiled where the front declares them. Every
+// mistake is the contract's code (UIT_E_CHECK), which each front raises as its
+// own error; a form the language has and this engine does not draw is refused
+// by name (UIT_E_LANG), never drawn wrong.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -244,6 +247,8 @@ static void ref_get(uit_t *e, uint8_t rk, int16_t ref, int16_t f, int model, int
     v->s = "";
     switch (rk) {
     case RK_SLOT: {
+        if (e->dmoved && !e->settling && UIT_DERIVE(&e->slots[ref]))
+            uit_derive_settle(e);
         const uit_slot_t *S = &e->slots[ref];
         if (S->absent) {
             v->type = UIT_TEXT;         // absent: drawn as nothing, false in a condition
@@ -446,6 +451,8 @@ int uit_cond_compile(uit_t *e, const char *src, int model)
 
 static int term_eval(uit_t *e, const uit_term_t *t, int model, int row)
 {
+    if (t->rk == RK_COND)
+        return uit_cond_eval(e, t->ref, model, row);
     val_t v;
     ref_get(e, t->rk, t->ref, t->f, model, row, &v);
     int on;
@@ -916,10 +923,9 @@ static void bytes_text(uit_buf_t *b, int32_t n)
         uit_buf_printf(b, "%.1f MB", n / 1048576.0);
 }
 
-static void render(uit_t *e, int t, int model, int row)
+static void render(uit_t *e, uit_buf_t *b, int t, int model, int row)
 {
     const uit_tmpl_t *T = &e->tmpls[t];
-    uit_buf_t *b = &e->scratch;
     for (int i = 0; i < T->ncode; i++) {
         const uit_op_t *o = &e->ops[T->code + i];
         val_t v;
@@ -960,7 +966,7 @@ static void render(uit_t *e, int t, int model, int row)
             break;
         }
         case OP_CHOICE:
-            render(e, uit_cond_eval(e, o->ref, model, row) ? o->c : o->d, model, row);
+            render(e, b, uit_cond_eval(e, o->ref, model, row) ? o->c : o->d, model, row);
             break;
         case OP_MAP: {
             ref_get(e, o->rk, o->ref, o->f, model, row, &v);
@@ -981,8 +987,313 @@ uint32_t uit_tmpl_render(uit_t *e, int t, int model, int row, uint32_t *n)
     if (!b->p)
         uit_buf_put(b, "", 0);
     uint32_t at = b->n;
-    render(e, t, model, row);
+    render(e, b, t, model, row);
     *n = b->n - at;
     uit_buf_put(b, "", 0);      // its NUL, and the next starts after it
     return at;
+}
+
+// -- a derive's condition ---------------------------------------------------------
+
+typedef struct {
+    uit_t *e;
+    const char *src, *p;
+    int model;
+} full_t;
+
+static void full_skip(full_t *F)
+{
+    while (*F->p == ' ' || *F->p == '\t')
+        F->p++;
+}
+
+static int full_join(const char *p)
+{
+    return p[0] == '&' && p[1] == '&' ? 1 : p[0] == '|' && p[1] == '|' ? 2 : 0;
+}
+
+static int full_level(full_t *F);
+
+// One group into *t: `!` and a group, a bracketed level (an RK_COND term), or
+// a term, the text up to the next && || ( or ).
+static int full_group(full_t *F, uit_term_t *t)
+{
+    full_skip(F);
+    const char *p = F->p;
+    if (!*p || *p == ')' || full_join(p))
+        return uit_check_fail(F->e, "C01", UIT_MSG("derive condition %s ends early", "%s"), F->src);
+    if (*p == '!') {
+        const char *q = p + 1;
+        while (*q == ' ' || *q == '\t')
+            q++;
+        if (*q == '(') {
+            F->p = q;
+            int r = full_group(F, t);
+            t->neg = (uint8_t)!t->neg;
+            return r;
+        }
+    }
+    if (*p == '(') {
+        F->p++;
+        int c = full_level(F);
+        if (c < 0)
+            return c;
+        full_skip(F);
+        if (*F->p != ')')
+            return uit_check_fail(F->e, "C01", UIT_MSG("derive condition %s: a ( with no )", "%s"), F->src);
+        F->p++;
+        memset(t, 0, sizeof *t);
+        t->rk = RK_COND;
+        t->ref = (int16_t)c;
+        t->f = -1;
+        t->ls = UIT_NONE;
+        return 0;
+    }
+    const char *z = p;
+    while (*z && *z != '(' && *z != ')' && !full_join(z))
+        z++;
+    F->p = z;
+    return term_parse(F->e, p, (size_t)(z - p), F->model, t);
+}
+
+// One bracket level: its groups joined by one of && and ||, its terms
+// contiguous after its brackets' own.
+static int full_level(full_t *F)
+{
+    uit_t *e = F->e;
+    uit_term_t ts[16];
+    int n = 0, op = 0;
+    for (;;) {
+        if (n == (int)(sizeof ts / sizeof *ts))
+            return uit_fail(e, UIT_E_LANG, UIT_MSG("derive condition %s: more than 16 terms at one level", "%s"), F->src);
+        int r = full_group(F, &ts[n]);
+        if (r < 0)
+            return r;
+        n++;
+        full_skip(F);
+        int o = full_join(F->p);
+        if (!o)
+            break;
+        if (op && o != op)
+            return uit_check_fail(e, "C02", UIT_MSG("derive condition %s mixes && and || at one level", "%s"), F->src);
+        op = o;
+        F->p += 2;
+    }
+    if (uit_grow((void **)&e->terms, &e->cterms, e->nterms + n, sizeof *e->terms) ||
+        uit_grow((void **)&e->conds, &e->cconds, e->nconds + 1, sizeof *e->conds))
+        return UIT_E_NOMEM;
+    int sat = uit_pool_put(e, F->src, strlen(F->src));
+    if (sat < 0 || sat >= (int)UIT_NONE)
+        return UIT_E_NOMEM;
+    uit_cond_t C = {(uint16_t)sat, (uint16_t)e->nterms, (uint8_t)n, (uint8_t)(op == 2)};
+    memcpy(&e->terms[e->nterms], ts, (size_t)n * sizeof *ts);
+    e->nterms += n;
+    e->conds[e->nconds] = C;
+    return e->nconds++;
+}
+
+int uit_cond_full(uit_t *e, const char *src, int model)
+{
+    const char *t0 = src;
+    size_t tn = strlen(src);
+    trim(&t0, &tn);
+    if (!tn)
+        return uit_check_fail(e, "C01", UIT_MSG("a condition is a text, not empty", ""));
+    if (strpbrk(src, "{?"))
+        return uit_check_fail(e, "C01", UIT_MSG("condition %s is bare, not a template", "%s"), src);
+    for (const char *p = src; *p; p++) {
+        if (*p != '&' && *p != '|')
+            continue;
+        if (p[1] != *p)
+            return uit_check_fail(e, "C01", UIT_MSG("condition %s joins with a single %c: and is &&, or is ||", "%s %c"),
+                                  src, *p);
+        p++;
+    }
+    full_t F = {e, src, src, model};
+    int c = full_level(&F);
+    if (c < 0)
+        return c;
+    full_skip(&F);
+    if (*F.p)
+        return uit_check_fail(e, "C01", UIT_MSG("derive condition %s: %s after the end", "%s %s"), src, F.p);
+    return c;
+}
+
+// -- derives ------------------------------------------------------------------------
+
+// The slots expression `x` (a condition, or a template where `tmpl`) reads, each once, into
+// out[n..max): the count after.
+static int reads_add(int16_t *out, int n, int max, int s)
+{
+    for (int i = 0; i < n && i < max; i++)
+        if (out[i] == s)
+            return n;
+    if (n < max)
+        out[n] = (int16_t)s;
+    return n + 1;
+}
+
+static int reads_of(const uit_t *e, int tmpl, int x, int16_t *out, int n, int max);
+
+static int reads_ref(const uit_t *e, int rk, int ref, int16_t *out, int n, int max)
+{
+    if (rk == RK_SLOT)
+        return reads_add(out, n, max, ref);
+    if (rk == RK_ROWOF)     // a field of the current row: it moves with the model too
+        return reads_add(out, reads_add(out, n, max, ref), max, e->slots[ref].model);
+    if (rk == RK_COND)
+        return reads_of(e, 0, ref, out, n, max);
+    return n;
+}
+
+static int reads_of(const uit_t *e, int tmpl, int x, int16_t *out, int n, int max)
+{
+    if (!tmpl) {
+        const uit_cond_t *C = &e->conds[x];
+        for (int i = 0; i < C->n; i++) {
+            const uit_term_t *t = &e->terms[C->first + i];
+            n = reads_ref(e, t->rk, t->ref, out, n, max);
+        }
+        return n;
+    }
+    const uit_tmpl_t *T = &e->tmpls[x];
+    for (int i = 0; i < T->ncode; i++) {
+        const uit_op_t *o = &e->ops[T->code + i];
+        if (o->op == OP_LIT)
+            continue;
+        if (o->op == OP_CHOICE) {
+            n = reads_of(e, 0, o->ref, out, n, max);
+            n = reads_of(e, 1, o->c, out, n, max);
+            n = reads_of(e, 1, o->d, out, n, max);
+            continue;
+        }
+        n = reads_ref(e, o->rk, o->ref, out, n, max);
+    }
+    return n;
+}
+
+int uit_derive_reads(uit_t *e, int slot, int16_t *out, int max)
+{
+    if (slot < 0 || slot >= e->nslots || !UIT_DERIVE(&e->slots[slot]))
+        return UIT_E_ARG;
+    const uit_slot_t *S = &e->slots[slot];
+    return reads_of(e, S->type == UIT_TEXT, S->dexpr, out, 0, max);
+}
+
+// Whether derive `from` reaches slot `to` through what it and the derives it reads read.
+static int reaches(const uit_t *e, int from, int to, int depth)
+{
+    int16_t r[32];
+    const uit_slot_t *S = &e->slots[from];
+    int n = reads_of(e, S->type == UIT_TEXT, S->dexpr, r, 0, 32);
+    for (int i = 0; i < n && i < 32; i++)
+        if (r[i] == to || (UIT_DERIVE(&e->slots[r[i]]) && depth < e->nslots && reaches(e, r[i], to, depth + 1)))
+            return 1;
+    return 0;
+}
+
+int uit_derive(uit_t *e, int slot, const char *src, int text)
+{
+    if (e->decl_done)
+        return uit_fail(e, UIT_E_ARG, UIT_MSG("derive %s declared after the first build", "%s"), src);
+    if (slot < 0 || slot >= e->nslots || UIT_DERIVE(&e->slots[slot]) ||
+        e->slots[slot].type != (text ? UIT_TEXT : UIT_BOOL))
+        return uit_fail(e, UIT_E_ARG, UIT_MSG("derive %d: no %s slot", "%d %s"), slot, text ? "text" : "bool");
+    int x = text ? uit_tmpl_compile(e, src, -1) : uit_cond_full(e, src, -1);
+    if (x < 0)
+        return x;
+    uit_slot_t *S = &e->slots[slot];
+    S->dexpr = (int16_t)x;
+    if (reaches(e, slot, slot, 0)) {
+        S->dexpr = -1;
+        return uit_check_fail(e, "G01", UIT_MSG("the derive %s reads itself, a cycle", "%s"), uit_str(e, S->name));
+    }
+    e->nderives++;
+    e->dmoved = 1;
+    return 0;
+}
+
+int uit_derive_settle(uit_t *e)
+{
+    if (!e->nderives || e->settling)
+        return 0;
+    e->settling = 1;
+    e->dmoved = 0;
+    int moved = 0;
+    // in declaration order, again while one moved: a derive may read one declared after it
+    for (int pass = 0; pass <= e->nderives; pass++) {
+        int any = 0;
+        for (int i = 0; i < e->nslots; i++) {
+            uit_slot_t *S = &e->slots[i];
+            if (!UIT_DERIVE(S)) {
+                continue;
+            } else if (S->type == UIT_BOOL) {
+                int v = uit_cond_eval(e, S->dexpr, -1, -1);
+                if (v == S->i)
+                    continue;
+                S->i = v;
+                S->f = v;
+            } else {
+                // rendered at the scratch's end and taken back: a settle a render's read
+                // set off leaves that render's text as it was
+                uit_buf_t *b = &e->scratch;
+                uint32_t at = b->n;
+                render(e, b, S->dexpr, -1, -1);
+                uint32_t n = b->n - at;
+                int same = n == S->sn && (!n || !memcmp(b->p + at, S->s, n));
+                int bad = !same && uit_set_text_q(e, i, n ? b->p + at : "", n);
+                b->n = at;
+                if (bad)
+                    break;
+                if (same)
+                    continue;
+            }
+            S->ver++;
+            any = 1;
+            moved++;
+        }
+        if (!any)
+            break;
+    }
+    e->settling = 0;
+    return moved;
+}
+
+// -- a front's own expressions --------------------------------------------------------
+
+int uit_expr(uit_t *e, const char *src, int cond)
+{
+    if (e->decl_done)
+        return uit_fail(e, UIT_E_ARG, UIT_MSG("expression %s declared after the first build", "%s"), src);
+    return cond ? uit_cond_compile(e, src, -1) : uit_tmpl_compile(e, src, -1);
+}
+
+int uit_expr_holds(uit_t *e, int x)
+{
+    if (x < 0 || x >= e->nconds)
+        return UIT_E_ARG;
+    if (e->dmoved)
+        uit_derive_settle(e);
+    return uit_cond_eval(e, x, -1, -1);
+}
+
+int uit_action_holds(uit_t *e, int a)
+{
+    if (a < 0 || a >= e->nacts)
+        return UIT_E_ARG;
+    return e->acts[a].when < 0 || uit_cond_eval(e, e->acts[a].when, -1, -1);
+}
+
+const char *uit_expr_text(uit_t *e, int x, size_t *n)
+{
+    *n = 0;
+    if (x < 0 || x >= e->ntmpls)
+        return "";
+    if (e->dmoved)
+        uit_derive_settle(e);
+    uint32_t m;
+    uint32_t at = uit_tmpl_render(e, x, -1, -1, &m);
+    *n = m;
+    e->scratch.n = at;          // its bytes stay where they are until the next render
+    return e->scratch.p + at;
 }

@@ -801,7 +801,7 @@ class BarZone:
         elif act is not None:
             was, _NOW.app = _NOW.app, e
             try:
-                on = act.can(None)
+                on = e.can_act(act)
             finally:
                 _NOW.app = was
             if on:

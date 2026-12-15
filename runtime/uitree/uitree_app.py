@@ -188,11 +188,7 @@ class Engine(S.Builder):
             w = works[name]
             if w.unit is not None and S.LIVE is not None and w.unit not in S.LIVE:
                 continue
-            S._NOW.app = self
-            try:
-                due = w.due(None)
-            finally:
-                S._NOW.app = None
+            due = self.due(w)
             run = self.work_run.get(w.name)
             if not due:
                 if run is not None:
@@ -330,7 +326,7 @@ class Engine(S.Builder):
         self._bind()
         was, _NOW.app = _NOW.app, self      # its `when` reads the app's state
         try:
-            if not a.can():
+            if not self.can_act(a):
                 return False
         finally:
             _NOW.app = was
@@ -371,7 +367,7 @@ class Engine(S.Builder):
                 continue
             down = inp[0] & (1 << bit)
             reps = (inp[_IN_REP] >> (8 * bit)) & 0xFF
-            if (down or reps) and a.can():
+            if (down or reps) and self.can_act(a):
                 self.q.append((a, self.args_for(a), "role %s" % role))
                 fired = True
                 inp[0] &= ~(1 << bit)
@@ -594,6 +590,9 @@ def app_layer(id, title, build, engine=None):
             raise S.UIError("A01", "ui.app back=%r names no action" % ad.back, where=ad.where,
                             fix='declare ui.action(%r, ...), or back="pages"' % ad.back)
         title = ad.title()
+        if title is None:
+            import uitree_c
+            title = uitree_c.text_now(S.decl_of(S.module_of(build)), ad.title_src)
     return type(title.replace(" ", "") + "App", (App,), {
         "id": id, "TITLE": title, "BUILD": (build,),
         "ENGINE": (engine,) if engine is not None else None,

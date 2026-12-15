@@ -1208,7 +1208,7 @@ local push, pop = ui.push, ui.pop
 ui.push = function(n, r) push(n, r); PAGES[#PAGES + 1] = n end
 ui.pop = function() pop(); PAGES[#PAGES] = nil end
 function go_home()
-  while #PAGES > 1 do ui.pop() end
+  while #PAGES > 1 do ui._fire("back") end
 end
 local draw = _draw
 _draw = function()

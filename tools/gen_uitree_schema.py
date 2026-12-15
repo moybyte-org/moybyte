@@ -121,7 +121,24 @@ def render(contract):
         out.append("    %s," % _c(what))
     out += ["};", "", "// each type's name in the contract (UIT_T_* - 1)", "static const char *const UIT_SKEYS[] = {"]
     out += ["    %s," % _c(t) for t in TYPES]
-    out += ["};", "", "#endif", ""]
+
+    def words(d, shell=False):
+        return ",".join(k for k, v in d.items() if (v.get("owner") == "shell") == shell)
+    takes = contract["takes"]
+    out += ["};", "",
+            "// the declarations' words, comma-separated (moy_uitree_check.c's uit_check_decl): what a",
+            "// handler is handed and its parameter count, an app's roles and the shell's, the offs, an",
+            "// action's and a hook's options, an app's fields and the shell's",
+            "#define UIT_STAKES %s" % _c(",".join(takes)),
+            "#define UIT_STAKES_PARAMS %s" % _c("".join(str(v["params"]) for v in takes.values())),
+            "#define UIT_SROLES %s" % _c(words(contract["roles"])),
+            "#define UIT_SSHELL_ROLES %s" % _c(words(contract["roles"], True)),
+            "#define UIT_SOFFS %s" % _c(",".join(contract["offs"])),
+            "#define UIT_SACTION_PROPS %s" % _c(",".join(contract["action_props"])),
+            "#define UIT_SHOOK_PROPS %s" % _c(",".join(contract["hook_props"])),
+            "#define UIT_SAPP_FIELDS %s" % _c(words(contract["app_fields"])),
+            "#define UIT_SSHELL_APP_FIELDS %s" % _c(words(contract["app_fields"], True)),
+            "", "#endif", ""]
     return "\n".join(out)
 
 

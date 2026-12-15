@@ -63,8 +63,10 @@ def test_a_word_prop_takes_its_words_alone(m):
             for w in words:
                 assert m.check_prop(k, p, TEXT, w) is None, (k, p, w)
             assert m.check_prop(k, p, TEXT, "{wide?%s:%s}" % (words[0], words[-1])) is None
+            near = difflib.get_close_matches("nope", words, 2, 0.6)
             assert m.check_prop(k, p, TEXT, "nope") == (
-                "N01", "ui.%s %s='nope'" % (k, p), ", ".join(words), "%s='%s'" % (p, words[0]))
+                "N01", "ui.%s %s='nope'" % (k, p), ", ".join(words),
+                "did you mean %s?" % " or ".join("'%s'" % w for w in near) if near else "%s='%s'" % (p, words[0]))
 
 
 def test_a_value_of_a_class_its_type_does_not_take(m):

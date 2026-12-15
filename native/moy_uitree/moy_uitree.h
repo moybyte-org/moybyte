@@ -105,6 +105,11 @@ void uit_close(uit_t *e);
 const char *uit_error(const uit_t *e);
 // The contract's code of the last error when it was UIT_E_CHECK ("T02"), else "".
 const char *uit_error_code(const uit_t *e);
+// The node uit_build_end's refusal names (a front reports it at that node's line), -1 none.
+int uit_error_node(const uit_t *e);
+// The fix for that code where the engine's own checks raised it (its compiler,
+// uit_derive, uit_live, uit_want_focus): one line, the same on every front; "" else.
+const char *uit_error_fix(const uit_t *e);
 
 // -- the API's prop check: moy_uitree_check.h ----------------------------------
 
@@ -135,6 +140,47 @@ int uit_action_row(uit_t *e, int a, int slot);
 // Action `a` is handed each typed character of `chars` (chars=, takes="char"),
 // as it types (`uit_letter`).
 int uit_action_chars(uit_t *e, int a, const char *chars);
+
+// A derive (ui.derive): slot `slot`, declared UIT_BOOL for a condition
+// (`text` 0) or UIT_TEXT for a template (`text` 1), holds what `src`
+// computes over the store's slots; nothing writes it. A derive's condition
+// takes brackets and `!`, and both && and || at separate bracket levels. A
+// derive may read another declared after it; one that reaches itself through
+// the derives it reads is UIT_E_CHECK (G01). Declared after the states and
+// labels it reads, before the actions whose when= reads it.
+int uit_derive(uit_t *e, int slot, const char *src, int text);
+// The derives computed again over the values that moved since they last
+// were (the engine settles them before a frame and before it reads one): how
+// many changed, each one's slot written (its version moved).
+int uit_derive_settle(uit_t *e);
+// The slots derive `slot` reads itself (the trace's "from"): their count, at
+// most `max` into `out`.
+int uit_derive_reads(uit_t *e, int slot, int16_t *out, int max);
+// A front's own expression, compiled where it declares, over the slots and no
+// row: a template (`cond` 0: an app's title) or an inline condition (`cond`
+// 1: a work's due=). Its index, refused as a prop's source is.
+int uit_expr(uit_t *e, const char *src, int cond);
+// Expression `x` now, its derives settled: a condition's 1 or 0; a template's
+// text (its length into *n), good until the next call.
+int uit_expr_holds(uit_t *e, int x);
+// Action `a`'s when= holds now (1 where it has none).
+int uit_action_holds(uit_t *e, int a);
+const char *uit_expr_text(uit_t *e, int x, size_t *n);
+
+// -- what runs: the run rules (moy_uitree_check.h's uit_check_run) --------------
+// The front enters `what` (UIT_RUN_*: a handler, a build, canvas `node`'s draw; UIT_RUN_NONE
+// outside them): it answers what ran before, which the front enters again as it leaves.
+int uit_run(uit_t *e, int what, int node);
+int uit_running(const uit_t *e);
+// A write to slot `slot` now (the app's, before the front stores it): 0, or UIT_E_CHECK (S09 a
+// derive, B02 in a build, S06 in a draw or outside a handler), the refusal's fix uit_error_fix's.
+int uit_write(uit_t *e, int slot);
+// A read of slot `slot` now: 0, or UIT_E_CHECK (B01 in a build, R01 in the draw of a canvas
+// whose reads= does not list it).
+int uit_read(uit_t *e, int slot);
+// Command, question or post `name` (UIT_OP_COMMAND, UIT_OP_ASK, UIT_OP_POST) now: 0, or
+// UIT_E_CHECK (B01 a question in a build, B02 a command or a post in one, A10 outside a handler).
+int uit_command(uit_t *e, int op, const char *name);
 
 // -- state, written by the front end (a handler's commit) ------------------
 int uit_set_int(uit_t *e, int slot, int32_t v);

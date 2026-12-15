@@ -7,12 +7,14 @@ Two halves:
 
 1. The run. The app's scripts run once, in a host Lua built from the
    console's own (native/moy_lua/lua, LUA_32BITS) with the debug library the
-   console leaves out and the C prop check the console opens beside the layer
-   (native/moycore/moycore_uitree_check.h), over a stub engine: every
-   declaration is checked at
-   its call, a handler's parameters against its takes (A03), and every
-   registered page and every switch and row case is built
-   (runtime/run/uitree_check.lua, ui._check).
+   console leaves out, and the UI tree engine's store the console opens beside
+   the layer (native/moycore/moycore_uitree.h, with no run:
+   MOYCORE_UITREE_STORE), linked from the host's one library
+   (runtime/host/host_native.py): every declaration is checked at its call, a
+   handler's parameters against its takes (A03), and every registered page and
+   every switch and row case is built and lowered into the store, which
+   compiles each template and condition (runtime/run/uitree_check.lua,
+   ui._check).
 2. The read. What no run sees is read from the app's source: names nothing
    declares (Q01), a nil in a ui.state table (S13), literal ui.push,
    ui.after and ui.post names and whether a key is handed (P01, A01, A02),
@@ -34,12 +36,15 @@ ROOT = os.path.dirname(HERE)
 LUA_SRC = os.path.join(ROOT, "native", "moy_lua", "lua")
 # the VM's number reader, which luaconf.h's lua_str2number names on every tier
 STRTOF = os.path.join(ROOT, "native", "moy_lua", "moy_strtof.c")
-# the prop check the console's moycore opens beside the layer (__moy_uitree_check)
-CHECK_SRC = [os.path.join(ROOT, "native", "moy_uitree", n) for n in
-             ("moy_uitree_check.c", "moy_uitree_schema.h", "moy_uitree_check.h")] + \
-            [os.path.join(ROOT, "native", "moycore", "moycore_uitree_check.h")]
+# the engine's store and prop check the console's moycore opens beside the layer
+# (__moy_uitree, __moy_uitree_check); the engine itself is the host library's
+FACE = [os.path.join(ROOT, "native", "moycore", n) for n in ("moycore_uitree.h", "moycore_uitree_check.h")]
+# the headers moy_uitree.h reads: the engine's, and the toolkit's and the text's below it
+INCLUDES = [os.path.join(ROOT, "native", d) for d in ("moy_uitree", "moy_ui", "moy_gfx", "moy_gfx/libmoy", "moycore")]
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 from board_config import runtime_file  # noqa: E402
 
 # the Lua layer and its checker's driver stage beside lua_ext.py, which reads the layer
@@ -53,11 +58,12 @@ MAIN_C = r"""
 #include "lauxlib.h"
 #include "lualib.h"
 #include <stdio.h>
-#include "moycore_uitree_check.h"
+#define MOYCORE_UITREE_STORE 1
+#include "moycore_uitree.h"
 int main(int argc, char **argv) {
   lua_State *L = luaL_newstate();
   luaL_openlibs(L);
-  moycore_uitree_check_open(L);
+  moycore_uitree_open(L);
   lua_newtable(L);
   for (int i = 2; i < argc; i++) { lua_pushstring(L, argv[i]); lua_rawseti(L, -2, i - 1); }
   lua_setglobal(L, "arg");
@@ -76,11 +82,16 @@ then true until while""".split())
 
 
 def hostlua():
-    """The host Lua's path, built when its sources changed."""
+    """The host Lua's path, built when its sources or the host library changed."""
+    import runtime  # noqa: F401  -- the flat module namespace: `import host_native` resolves
+    import host_native
+    lib = host_native.build()
+    if lib is None:
+        raise SystemExit("uitree_lua_check: no C compiler for the host library")
     srcs = [os.path.join(LUA_SRC, n) for n in sorted(os.listdir(LUA_SRC))
             if n.endswith(".c") and n not in ("lua.c", "luac.c")] + [STRTOF]
-    h = hashlib.sha1(MAIN_C.encode())
-    for p in srcs + [os.path.join(LUA_SRC, n) for n in sorted(os.listdir(LUA_SRC)) if n.endswith(".h")] + CHECK_SRC:
+    h = hashlib.sha1((MAIN_C + lib).encode())
+    for p in srcs + [os.path.join(LUA_SRC, n) for n in sorted(os.listdir(LUA_SRC)) if n.endswith(".h")] + FACE:
         with open(p, "rb") as f:
             h.update(f.read())
     out = os.path.join(BUILD, "lua-" + h.hexdigest()[:12])
@@ -94,8 +105,8 @@ def hostlua():
     with open(main, "w") as f:
         f.write(MAIN_C)
     try:
-        subprocess.check_call(["cc", "-O1", "-w", "-I" + LUA_SRC] + ["-I" + os.path.dirname(p) for p in CHECK_SRC[2:]] +
-                              ["-o", out + tag, main, CHECK_SRC[0]] + srcs + ["-lm"])
+        subprocess.check_call(["cc", "-O1", "-w", "-I" + LUA_SRC, "-DMOY_PIXEL_RGB565=1"] + ["-I" + d for d in INCLUDES] + [
+                               "-o", out + tag, main] + srcs + [lib, "-Wl,-rpath," + os.path.dirname(lib), "-lm"])
         os.replace(out + tag, out)
     finally:
         for f in (main, out + tag):

@@ -1355,7 +1355,7 @@ MESH_NODES = {
 MESH_PAGES = (
     ("app_moymesh_thread", 'ui._fire("open", {k = "ch0"})'),
     ("app_moymesh_details", 'ui._fire("details", {n = 3, i = "m3"})'),
-    ("app_moymesh_radio", 'ui._fire("close_details"); ui.pop(); ui._fire("radio")'),
+    ("app_moymesh_radio", 'ui._fire("close_details"); ui._fire("back"); ui._fire("radio")'),
 )
 
 

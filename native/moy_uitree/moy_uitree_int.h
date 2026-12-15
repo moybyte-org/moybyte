@@ -26,7 +26,7 @@ void uit_mfree(void *p);
 #endif
 
 #define UIT_NONE 0xFFFFu
-#define UIT_ERR 160             // bytes of a failure's words
+#define UIT_ERR 256             // bytes of a failure's words
 #define UIT_ID_MAX 31           // bytes of a node id the toolkit keeps
 #define UIT_FIELDS 16
 
@@ -56,6 +56,7 @@ typedef struct {
     uint16_t name;              // pool
     uint8_t type;
     uint8_t nf, key;            // a model: its fields, its key field
+    uint8_t absent;             // an optional state (ui.opt) with no value
     int16_t model;              // a row_of: its model's slot
     uint16_t ver;
     uint16_t vals, nvals;       // an enum: its values, NUL-separated in the pool
@@ -73,13 +74,19 @@ typedef struct {
     char *sync;
     uint8_t sync_set;
     uint8_t in_gen;             // the page's gen counts it (all but a cur= nothing else reads)
-    uint8_t absent;             // an optional state (ui.opt) with no value
+    // a derive (uit_derive): its expression, whose value the engine computes into the slot
+    // (`uit_derive_settle`), a condition of a bool's and a template of a text's; -1 for a state
+    // (the fields are ordered into the 32-bit layout's padding: a slot is as long as before derives)
+    int16_t dexpr;
 } uit_slot_t;
+
+#define UIT_DERIVE(S) ((S)->dexpr >= 0)
 
 // Template ops.
 enum { OP_LIT = 1, OP_VAL, OP_COUNT, OP_PLURAL, OP_BYTES, OP_FMT, OP_CHOICE, OP_MAP };
 // What a value op reads.
-enum { RK_SLOT = 1, RK_FIELD, RK_ROWOF, RK_SYS, RK_FOCUS, RK_INPUT, RK_CURRENT };
+// RK_COND: a term that is a bracketed condition of a derive's (its `ref` the condition).
+enum { RK_SLOT = 1, RK_FIELD, RK_ROWOF, RK_SYS, RK_FOCUS, RK_INPUT, RK_CURRENT, RK_COND };
 // System bools (@desk ...).
 enum { SYS_DESK = 1, SYS_HANDHELD, SYS_WIDE, SYS_TALL, SYS_TOUCH };
 
@@ -352,15 +359,19 @@ struct uit {
     int taps;                   // how the frame's activation came (moy_ui_api_taps)
     int16_t cx, cy, cw, ch;
     int16_t pw;                 // the page's width, as its page call placed it
+    int16_t nderives;           // the derives (`uit_derive`), in what was padding
     uit_buf_t scratch;
     uit_id_t *ids, *prev;
     int nids, nprev, cids, cprev;
     uit_id_t focused;
+    int16_t err_node;           // the node uit_build_end's refusal names, -1 none (`uit_error_node`)
     int has_focused;
     uint8_t editing;            // the focused stop is a field whose edit is open (moy_ui_api_typing)
     char focus_key[UIT_ID_MAX + 1];
     char lost[UIT_ID_MAX + 1];      // the focus key a frame drew no stop for and owed the next for
     uint8_t passing;            // the last frame's stop lost focus to one it drew none of (`lost`)
+    uint8_t dmoved;             // a value a derive may read moved since the derives were settled
+    uint8_t settling;           // ...in padding, as nderives
     uit_buf_t band_last;        // the hints a placed page's band named the last frame
     // events and trace
     uit_ev_t *evs;
@@ -442,6 +453,8 @@ struct uit {
     int crects;
     uit_mc_t *mcells;           // a pass's model row cells (`put_cell`): UIT_MCELLS, made at the first
     uint8_t nmcells;
+    uint8_t err_fix;            // the last refusal's fix follows its words in `err` (a run rule's)
+    uint8_t running;            // what the front runs now (UIT_RUN_*, `uit_run`): the run rules' ask
     uit_arr_t *arr;             // the panes' answers (a page with panes or a hosted body)
     uint8_t has_panes;
     int16_t du;                 // the desk unit the host hands (`uit_panes_set`), a run's frame its own
@@ -449,6 +462,7 @@ struct uit {
     int16_t sc;                 // the scale a 1x spacing is multiplied by (`uit_set_scale`; 0: 2 on a desk, else fs)
     int16_t pane_cur;           // the pane the keys reach, -1 none
     int16_t late[8];            // the popovers and dialogs a stack draws last, over it
+    int16_t run_node;           // the canvas whose draw runs, -1 none
     int nlate;
     // a part's rect a front end placed this frame, that a popover hangs from ("code.caret")
     uit_anc_t *anc;             // UIT_ANCS, made at the first
@@ -500,6 +514,10 @@ int uit_cond_compile(uit_t *e, const char *src, int model);   // a condition's i
 // Rendered at the scratch's end: its offset; the text's length into *n.
 uint32_t uit_tmpl_render(uit_t *e, int t, int model, int row, uint32_t *n);
 int uit_cond_eval(uit_t *e, int c, int model, int row);
+// A derive's condition: an inline condition's terms, `!`, and brackets, each
+// bracket level joined by one of && and || (the brackets are conditions of
+// their own, read by an RK_COND term).
+int uit_cond_full(uit_t *e, const char *src, int model);
 int uit_slot_find(const uit_t *e, const char *name, size_t n);
 const char *uit_cell(const uit_t *e, int model, int row, int f);
 int uit_cell_put(uit_t *e, int slot, int row, int f, const char *v);   // a row's cell written, its text grown or shrunk

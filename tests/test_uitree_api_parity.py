@@ -367,7 +367,8 @@ def test_compiled_rows_refuse_the_shell_s_own(kind, name, src):
     try:
         r.build("1 page")
         page = r.node(PAGE, "page", -1)
-        n = r.node(uitree_c._KINDS[kind], "n", page)
+        up = r.node(uitree_c._KINDS["cards"], "c", page) if kind == "card" else page    # a card stands in cards
+        n = r.node(uitree_c._KINDS[kind], "n", up)
         if name is None:
             assert n == E_CHECK
         else:
