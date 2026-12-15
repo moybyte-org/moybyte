@@ -1695,23 +1695,34 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mod_view_obj, mod_view);
 // namespace, as exec runs a code object. Bytes inside the area's mapping are
 // referenced where they lie -- the bytecode, its strings, the names it
 // interns -- as frozen code's are; any other buffer is copied in, as an
-// import from a file copies.
+// import from a file copies. `mpy` a str is the module's file, read a
+// buffer at a time as an import reads it (its path interned, as an import's
+// is), so the file is never whole on the heap.
 static mp_obj_t mod_run(mp_obj_t mpy, mp_obj_t globals) {
-    mp_buffer_info_t bi;
-    mp_get_buffer_raise(mpy, &bi, MP_BUFFER_READ);
     if (!mp_obj_is_type(globals, &mp_type_dict)) {
         mp_raise_TypeError(MP_ERROR_TEXT("globals must be a dict"));
     }
-    moy_store_lock();
-    bool rom = moy_code_mapped(bi.buf, bi.len);
-    moy_store_unlock();
+    mp_reader_t reader;
+    bool rom = false;
+    if (mp_obj_is_str(mpy)) {
+#if MICROPY_HAS_FILE_READER
+        mp_reader_new_file(&reader, qstr_from_str(mp_obj_str_get_str(mpy)));
+#else
+        mp_raise_OSError(MP_ENOENT);
+#endif
+    } else {
+        mp_buffer_info_t bi;
+        mp_get_buffer_raise(mpy, &bi, MP_BUFFER_READ);
+        moy_store_lock();
+        rom = moy_code_mapped(bi.buf, bi.len);
+        moy_store_unlock();
+        mp_reader_new_mem(&reader, bi.buf, bi.len, rom ? MP_READER_IS_ROM : 0);
+    }
     mp_module_context_t *ctx = m_new_obj(mp_module_context_t);
     ctx->module.base.type = &mp_type_module;
     ctx->module.globals = MP_OBJ_TO_PTR(globals);
     mp_compiled_module_t cm;
     cm.context = ctx;
-    mp_reader_t reader;
-    mp_reader_new_mem(&reader, bi.buf, bi.len, rom ? MP_READER_IS_ROM : 0);
     mp_raw_code_load(&reader, &cm);
     mp_obj_t fun = mp_make_function_from_proto_fun(cm.rc, ctx, NULL);
     nlr_jump_callback_node_globals_locals_t saved;

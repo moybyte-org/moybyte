@@ -59,7 +59,6 @@ import os
 import sys
 
 import moy_store
-from moy_fs import _read_bytes
 
 MAIN = "main.mpy"
 LAYOUT = 1                          # the trailer's flags: main defines a top-level _layout
@@ -67,7 +66,6 @@ SAVED = 2                           # ...a console compiled and saved it: the 4 
 TAG_BYTES = 4                       # before the trailer are its firmware's tag (moy_code.build)
 TRAILER = 16                        # the trailer's bytes, the file's last
 LIB = "lib"                         # a cart's modules: lib/*.mpy
-MPY_MAX = 512 * 1024                # the most a cart's main may read into RAM
 
 
 def _uint(v, width=1):
@@ -466,16 +464,14 @@ def run(cart, ns):
     got = run_at(at, ns, _source_lib(cart)) if at is not None else None
     if got is not None:
         return got
-    main = _code_files(cart)[0]
-    data = _read_bytes(cart["path"] + "/" + main, MPY_MAX)
-    if data is None:
-        raise OSError(27, "%s is too big" % main)
+    # No room in the area: main.mpy loaded from its file, a buffer at a time.
+    files = _code_files(cart)
     run = Running(None, "ram")
-    if len(_code_files(cart)) > 1 or _source_lib(cart):
+    if len(files) > 1 or _source_lib(cart):
         run.lib = cart["path"] + "/" + LIB
         sys.path.insert(0, run.lib)
     try:
-        _code.run(data, ns)
+        _code.run(cart["path"] + "/" + files[0], ns)
     except BaseException:
         run.release()
         raise
