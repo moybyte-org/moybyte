@@ -13,6 +13,7 @@
 #   -- across a reboot                a cart, a setting, the page reconnecting
 #   -- Get Carts                      installs and reinstalls, the devices
 #   -- works offline                  the add-on the page installs
+#   -- the memory cycle               each runtime started and stopped, every memory read
 #   -- the suite's heap trace         the heaps after every test
 #   -- the consoles' web console      the add-on, the served page, sync
 """The browser console, the live socket and SSH: the Zeros' suite (the XIAO,
@@ -56,6 +57,16 @@ pages, which headless Chrome boots (firmware/web_runner/browsershot.mjs).
 
   A MATCH against a console and MOY MESH OVER LORA with a T-Deck are the
   pair stage's (test_pair.py).
+
+THE MEMORY CYCLE. The consoles' cycle (tests/glass/test_perf.py,
+tools/perf_drift.py's CYCLE) on what a Zero runs: an app's Lua service (the
+Echo fixture) started and stopped, and on a board with the in-place loader
+(`moy_xip`, the C3) a signed C module started, run and stopped, each
+perf_pass.CYCLES times after one that warms it, every memory read after each
+(internal RAM, PSRAM where there is any, the Python heap, the services' Lua
+heap, the code area by kind). A leak past its floor fails; the leaks are the
+record's `leak ` metrics, and Python and the compiled tier, which a Zero
+runs no cart of, read None.
 
 THE CLAIM. The password removed, the board serves no SSH; the cable's
 fresh claim opens the console on its URL, the page sets the password and
@@ -192,6 +203,7 @@ class Zero:
         self.out = None
         self._browser, self._browsers = None, 0
         self.resets, self.trace = 0, []
+        self.leaks, self.conditions = {}, {}
         self.given_back = False
         self.deaf = []
 
@@ -497,7 +509,8 @@ def _record(z):
         return
     stamp = os.environ.get("MOYBYTE_PERF_IMAGE") or "?"
     image = {"stamp": stamp, "flashed": bool(os.environ.get("MOYBYTE_PERF_IMAGE"))}
-    rec = Z.zero_record(z.name, z.taken, z.errors, image, secs=time.monotonic() - z.t0)
+    rec = Z.zero_record(z.name, z.taken, z.errors, image, secs=time.monotonic() - z.t0,
+                        leaks=z.leaks, conditions=z.conditions)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w") as f:
         json.dump(rec, f, indent=1)
@@ -3695,6 +3708,222 @@ def test_works_offline_installs_the_console_and_remove_takes_it_back(zero, mirro
                   tmp_path / "remove")
     assert re.search(r'ROW \\"offline', out), out[-1500:]
     assert _local_is(zero, 0, 60000), "the add-on stayed on the board"
+
+
+# -- the memory cycle -------------------------------------------------------------------------
+
+
+ECHO_CART = ROOT / "tests" / "fixtures" / "apps" / "echo_lua.moy"
+ECHO = "echo_lua.moy"
+XIP_CART = ROOT / "tests" / "fixtures" / "elf" / "elf_xip.moy"
+XIP_FILE = STORE + "/leak_cycle.elf"
+XIP_KEY = "leak.cycle/main.elf"
+# Seconds a service runs between its start and its stop.
+SERVICE_SECS = 3.0
+# One memory read: the store host's loop stopped (Zero.quiet), its heap
+# collected; internal RAM and PSRAM as (free, largest, low-water), each heap
+# region's own summed, None where there is none.
+LEAK_READ = (
+    "def _leak_read():\n"
+    " import gc, esp32\n"
+    " gc.collect()\n"
+    " def k(caps):\n"
+    "  r = [x for x in esp32.idf_heap_info(caps) if x]\n"
+    "  return (sum(x[1] for x in r), max(x[2] for x in r), sum(x[3] for x in r)) if r else None\n"
+    " try:\n"
+    "  import moy_code\n"
+    "  c = moy_code.stats()\n"
+    " except (ImportError, AttributeError):\n"
+    "  c = None\n"
+    " try:\n"
+    "  import moycore\n"
+    "  v = moycore.svc_budget()[1]\n"
+    " except (ImportError, AttributeError):\n"
+    "  v = None\n"
+    " return (gc.mem_free(), gc.mem_alloc(), k(%d), k(0x400), c, v)\n"
+    "print('LEAKREAD', repr(_leak_read()))\n"
+    "del _leak_read\n" % Z.INTERNAL_HEAP)
+
+
+def _leak_look(zero):
+    """{name: metric} of perf_drift.CYCLE's figures a Zero has, KiB."""
+    import perf_pass
+    with zero.quiet() as r:
+        said = r.run(LEAK_READ)
+    py_free, py_live, internal, psram, code, lua = ast.literal_eval(
+        re.search(r"^LEAKREAD (.*)$", said, re.M).group(1))
+
+    def kib(v, better=perf_pass.HIGHER):
+        return perf_pass.metric(None if v is None else v / 1024.0, "KiB", better, n=1)
+    out = {"heap gc held": kib(py_free + py_live, perf_pass.LOWER),
+           "heap gc live": kib(py_live, perf_pass.LOWER),
+           "lua heap services": kib(lua, perf_pass.LOWER)}
+    for heap, got in (("sram", internal), ("psram", psram)):
+        for i, what in enumerate(("free", "largest", "low")):
+            out["heap %s %s" % (heap, what)] = kib(None if got is None else got[i])
+    for key in ("used", "held", "free", "python", "lua", "aot", "elf"):
+        out["code " + key] = kib(None if code is None else code[key],
+                                 perf_pass.HIGHER if key == "free" else perf_pass.LOWER)
+    return out
+
+
+def _zero_cycle(zero, runtime, open_close):
+    """`open_close` once to warm it, then perf_pass.CYCLES times, the
+    memory read after the first and after each: the runtime's `leak `
+    metrics into the record, and what it left past a floor."""
+    import perf_drift
+    import perf_pass
+    open_close()
+    reads = [_leak_look(zero)]
+    for _ in range(perf_pass.CYCLES):
+        open_close()
+        reads.append(_leak_look(zero))
+    zero.leaks.update(perf_drift.cycle_metrics(runtime, reads))
+    zero.conditions.setdefault("cycles", {})[runtime] = {"n": perf_pass.CYCLES}
+    over = perf_drift.cycle_over(reads)
+    if over:
+        zero.conditions.setdefault("cycle_over", {})[runtime] = over
+        zero.conditions.setdefault("cycle_trace", {})[runtime] = perf_drift.cycle_trace(
+            reads, [o[0] for o in over])
+    print("%s %s cycle: %s" % (zero.name, runtime, ", ".join(
+        "%s %+.1f" % (n, v) for n, v in perf_drift.cycle_moves(reads).items()
+        if v is not None)))
+    return over
+
+
+def _absent(zero, runtime, why):
+    import perf_drift
+    zero.leaks.update(perf_drift.cycle_metrics(runtime, []))
+    zero.conditions.setdefault("cycle_absent", {})[runtime] = why
+
+
+SERVICES = "__import__('zero_host').SERVICES[0]"
+# The SSH switch written to the store's settings with the store host stopped
+# (Zero.repl), for the boot that follows.
+SSH_ROW = ("import moy_docs, zero_host\n_s = moy_docs.load_system(zero_host.CARTS_DIR)\n"
+           "_s['ssh'] = %r\nmoy_docs.save_system(_s, zero_host.CARTS_DIR)\ndel _s\n")
+
+
+def _tagged_eval(zero, expr):
+    """`expr` evaluated with the host's loop stopped, read back from its own
+    tagged line: a start or a stop logs on the same serial."""
+    with zero.quiet() as r:
+        said = r.run("print('VAL', repr(%s))" % expr)
+    return ast.literal_eval(re.search(r"^VAL (.*)$", said, re.M).group(1))
+
+
+def _echo_room(zero, app_id):
+    """Why the services host would refuse the Echo service at the idle board
+    (zero_svc.Services.room: its budget, and on the C3 the page's floor
+    beside it), or None."""
+    return _tagged_eval(
+        zero, "(lambda s: [s.room(__import__('zero_svc').need(m, s.svc.svc_budget()[0])) "
+              "for a, _f, m in s.installed() if a == %r][0])(%s)" % (app_id, SERVICES))
+
+
+def _echo_open_close(zero, app_id):
+    """The Echo service started by hand, run SERVICE_SECS and stopped, its
+    end reaped by the store host's turns."""
+    pid = _tagged_eval(zero, "%s.start_by_hand(%r)" % (SERVICES, app_id))
+    assert pid, "the Echo service did not start: %r" % (
+        _tagged_eval(zero, "%s.refused" % SERVICES),)
+    time.sleep(SERVICE_SECS)
+    _tagged_eval(zero, "%s.stop(%r)" % (SERVICES, app_id))
+    end = time.monotonic() + 20
+    while _tagged_eval(zero, "[i[0] for i in %s.info()]" % SERVICES):
+        assert time.monotonic() < end, "the Echo service did not end after its stop"
+        time.sleep(1)
+
+
+def _xip_open_close(zero, at):
+    """The module started where it lies, its main run once, stopped."""
+    status, out = _tagged_eval(zero, "(lambda x: (lambda h: (x.main(h, ['xip']), x.stop(h))[0])"
+                            "(x.start(%d)))(__import__('moy_xip'))" % at)
+    assert status is not None and b"made 42" in out, (status, out)
+
+
+@needs("headless")
+def test_a_zero_s_runtimes_started_and_stopped_leave_no_memory_behind(zero, tmp_path):
+    """The consoles' memory cycle (test_perf_memory_cycle) on a Zero: the
+    runtimes the board runs (an app's Lua service; a C module in place
+    where the image has `moy_xip`), each started and stopped
+    perf_pass.CYCLES times after one that warms it, every memory read after
+    each, and each figure's leak (its last read less the best) within its
+    floor (tools/perf_drift.py's CYCLE); the leaks join the record, gated by
+    the board's history. Python and compiled carts play in the page, never
+    on a Zero: both read None."""
+    _absent(zero, "python", "a Zero runs no Python cart: its page plays them")
+    _absent(zero, "wasm", "a Zero runs no compiled cart: its page plays them")
+    over = {}
+    if not glass.has("lua"):
+        _absent(zero, "lua", "the image runs no Lua services")
+    else:
+        dst = CARTS + "/" + ECHO
+        # SSH switched off for the cycle where it is on, and back after: SSH
+        # or a service is a C3's choice, and a server switched off keeps its
+        # memory until the next boot (device/zero_shell.py, switched), so the
+        # switch is set before the reset that makes the services host
+        with zero.repl(clean=False) as r:
+            ssh_was = r.eval("__import__('moy_docs').load_system(__import__('zero_host')"
+                             ".CARTS_DIR).get('ssh', True) is not False")
+            if ssh_was:
+                r.run(SSH_ROW % False)
+            r.mkdirs(dst)
+            for f in sorted(os.listdir(ECHO_CART)):
+                data = (ECHO_CART / f).read_bytes()
+                if f == "manifest.json":
+                    # the service entry a Zero's services host starts
+                    # (zero_svc.entry_of): its main
+                    m = json.loads(data)
+                    m["moybyte"]["entries"] = {"service": m["main"]}
+                    data = json.dumps(m).encode()
+                r.write(dst + "/" + f, data)
+        try:
+            # the board reset (the REPL's end): its services host made at the
+            # start for the app that declares one
+            ids = _tagged_eval(zero, "[a for a, f, _m in %s.installed() if f.endswith(%r)]"
+                               % (SERVICES, ECHO))
+            assert ids, "the services host does not list the Echo app"
+            refused = _echo_room(zero, ids[0])
+            if refused:
+                _absent(zero, "lua", "the board refuses a service at its idle: %s" % refused)
+                print("%s: %s" % (zero.name, refused))
+            else:
+                got = _zero_cycle(zero, "lua", lambda: _echo_open_close(zero, ids[0]))
+                if got:
+                    over["lua"] = got
+        finally:
+            with zero.repl(clean=False) as r:
+                if ssh_was:
+                    r.run(SSH_ROW % True)
+                r.remove(dst)
+    with zero.quiet() as r:
+        has_xip = "XIP 1" in r.run("try:\n import moy_xip\n print('XIP 1')\n"
+                                   "except ImportError:\n print('XIP 0')\n")
+    from tools import elf_cart, wasm_module
+    chip = board_config.load(str(zero.dir))["board"]["chip"]
+    if not has_xip:
+        _absent(zero, "elf", "no in-place loader (moy_xip) in this image")
+    elif wasm_module.signing_key() is None:
+        _absent(zero, "elf", "no OTA signing key on this machine")
+    elif not elf_cart.available(chip):
+        _absent(zero, "elf", "no %s toolchain for native modules" % chip)
+    else:
+        built = elf_cart.build(str(XIP_CART), str(tmp_path / "elf_xip.moy"), [chip])[chip]
+        with zero.quiet() as r:
+            r.write(XIP_FILE, open(built, "rb").read())
+            at = r.eval("__import__('moy_code').put_file(__import__('moy_code').ELF, %r, 1, %r)"
+                        % (XIP_KEY, XIP_FILE))
+        try:
+            got = _zero_cycle(zero, "elf", lambda: _xip_open_close(zero, at))
+            if got:
+                over["elf"] = got
+        finally:
+            with zero.quiet() as r:
+                r.eval("__import__('moy_code').drop(%d)" % at)
+                r.remove(XIP_FILE)
+    import perf_drift
+    assert not over, "left behind by a runtime's start and stop: " + perf_drift.cycle_text(over)
 
 
 # -- the suite's heap trace -------------------------------------------------------------------

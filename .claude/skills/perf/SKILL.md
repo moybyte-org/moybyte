@@ -44,7 +44,11 @@ late in the suite (a window drag where there are windows, the carts' drawn
 fps and frame ms, Jet Teapot uncapped, and the PICO-8 bench where the board
 runs Lua: `tools/p8_bench.py`'s BBS carts from this machine's corpus, each
 scripted into play and measured uncapped, ABSENT where the corpus lacks
-one), the starts under a grown Lua heap
+one), the memory cycle (`test_perf_memory_cycle`: one cart per runtime
+opened and closed, every memory read after each, and what a run leaves
+behind past `tools/perf_drift.py`'s CYCLE floors fails the pass; a Zero's
+suite cycles its Lua service and, on the C3, a module in place), the starts
+under a grown Lua heap
 (`tests/glass/test_sram.py`) and, last, the drift checks that hold the
 suite's end to its start. A roster cart a removal record took off the board
 (an optional built-in, `moy_seed.note_removed`) is put back first, and the
