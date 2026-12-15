@@ -8,12 +8,15 @@
 #   CEditorEngine      the Editor's kinds (uitree_editor.Engine), placed by the engine's layout
 #   CEditorPage        a hosted page on them (uitree_editor.Page)
 """The UI tree on the C engine (native/moy_uitree): the app's build function
-runs through `uitree.Builder` (every check the API makes in Python), the
-checked tree is lowered into the engine's store, and each frame is one call
-into C that walks it through the toolkit's verbs. Python runs for handlers
-only: the commit's writes are pushed to C's slots at its end, and the
-engine's own writes (a toggle, a list's cursor) are pulled back before any
-handler runs."""
+runs through `uitree.Builder` (the checks only Python can make: names,
+keys, a source's Python type), the built tree is lowered into the engine's
+store, whose compiler takes every template and condition and refuses a
+mistake with the contract's code, and each frame is one call into C that
+walks it through the toolkit's verbs. The engine computes the derives, a
+work's due= and an action's when=. Python runs for handlers only: the
+commit's writes are pushed to C's slots at its end, and the engine's own
+writes (a toggle, a list's cursor) are pulled back before any handler
+runs."""
 
 import struct
 from array import array
@@ -102,6 +105,27 @@ def _role_key(ev):
     return code
 
 
+class _NoDamage:
+    def all(self):
+        pass
+
+
+def _no_page():
+    pass
+
+
+def text_now(decl, src):
+    """Template `src` over `decl`'s state at its declared values, rendered by
+    the engine (an app's title, which the console registers before any page
+    opens)."""
+    eng = CEngine(decl, _no_page, None, None, _NoDamage())
+    try:
+        x = eng._made()
+        return x.expr_text(eng._ck(x.expr(src, 0), "the template %r" % src, decl.app.where if decl.app else None))
+    finally:
+        eng.forget()
+
+
 class EngineGap(S.UIError):
     """What the C engine does not draw yet, by name: never drawn wrong."""
 
@@ -154,13 +178,7 @@ _DOC = "#doc"               # a document's model: its state's name and this
 LOWERED = "lowered"         # an engine's root once its page is in the store: the Python tree is gone
 E_CHECK = -6                # UIT_E_CHECK: a mistake the contract names, its code `error_code()`
 E_GAP = -3                  # UIT_E_KIND: what this engine does not draw yet
-# The build mode of the engines made after it is set. "direct": the build's
-# calls keep each template's and condition's source and C compiles it at
-# lowering, raising the contract's codes (T01-T05, C01-C02) from its compiler.
-# "checked": `uitree.Builder` compiles and checks them first, as the
-# host's checker does.
-BUILD = "direct"
-# each code C raises (its compiler, `uit_live`, `uit_want_focus`), with its fix
+# each code C raises (its compiler, `uit_derive`, `uit_live`, `uit_want_focus`), with its fix
 FIXES = {"T01": "the template's syntax: {name}, {name|fmt %d}, {cond?a:b}; '{{' for a brace, '\\:' for a colon "
                 "in a branch",
          "T02": "name a declared state, a field of the rows, a system value or a label table",
@@ -170,6 +188,7 @@ FIXES = {"T01": "the template's syntax: {name}, {name|fmt %d}, {cond?a:b}; '{{' 
          "C01": 'a bare condition: shown="on", "!busy", "mode=edit", "a && !b"; and is &&, or is ||',
          "C02": "a condition needing && and || is a derive, named here",
          "C03": "a condition with brackets is a derive, named here",
+         "G01": "compute one of the derives in a handler",
          "N04": "a size class: @wide, @desk, @tall, @handheld",
          "N08": "a key one shown node has: key the two apart, or show one at a time",
          "L03": "lend to two sites, or show one of the two rows at a time"}
@@ -220,6 +239,7 @@ class CEngine(Engine):
     handlers stay Python's (`uitree.Builder`, `uitree_app.Engine`)."""
 
     PLACED = False          # the page is stacked by the engine's layout (uit_set_placed)
+    _dues = None            # a work's name -> its due= in the store (`uit_expr`), where the app has works
     _band_extra = ""        # the items its host adds to the band before Back, NUL-separated
     _role_ev = 0            # the key event the last frame's keys held (a role key fires on a press)
     th = None               # the theme's colours the last frame drew in
@@ -242,7 +262,6 @@ class CEngine(Engine):
                                 # own focus moved past (OWE), or actions run after it drew
         self._lowered = None    # the page function whose tree the store holds
         self._slot, self._names, self._types, self._pushed = {}, [], [], {}
-        self.direct = BUILD == "direct"
         self._draws, self._drawing = {}, False
         self._reads = {}                # a canvas's node -> the states its draw may read (reads=)
         self._canvas_keys = {}          # a canvas's key -> (its keys= function, the model of the list it stands in or None)
@@ -409,6 +428,8 @@ class CEngine(Engine):
             keys = "\0".join([str(k) for k in tab]).encode("utf-8")
             words = "\0".join([str(tab[k]) for k in tab]).encode("utf-8")
             self._ck(x.labels(name, keys, words), "labels " + name)
+        for name, (src, kind, where) in st._dsrc.items():
+            self._ck(x.derive(self._slot[name], src, kind == "tmpl"), "derive " + name, where)
         self._acts = list(self.actions.values())
         self._aidx = {}
         for a in self._acts:
@@ -423,11 +444,18 @@ class CEngine(Engine):
             off = {"hide": 1, "grey": 2}.get(getattr(a, "off", None), 0)
             self._aidx[a.name] = self._ck(x.action(
                 a.name, a.label or "", a.hint if isinstance(a.hint, str) else "", a.when_src, off, flags,
-                a.letters, a.icon or ""), "action " + a.name)
+                a.letters, a.icon or ""), "action " + a.name, a.where)
             if a.row is not None:
                 self._ck(x.action_row(self._aidx[a.name], self._slot[a.row]), "action %s row=" % a.name)
             if a.chars:
                 self._ck(x.action_chars(self._aidx[a.name], a.chars), "action %s chars=" % a.name)
+        works = self.decl.works
+        self._dues = {} if works else None
+        for name, w in works.items():
+            self._dues[name] = self._ck(x.expr(w.due_src, 1), "work %s due=" % name, w.where)
+        ad = self.decl.app
+        if ad is not None and ad.title() is None:      # a template: compiled, its mistakes the engine's
+            self._ck(x.expr(ad.title_src, 0), "ui.app title", ad.where)
         for name in self._names:
             self._push(name)
 
@@ -442,17 +470,31 @@ class CEngine(Engine):
 
     # -- state across the line --------------------------------------------------
 
-    def _value(self, name):
-        """A state's value, a derive's computed as this app's (its size
-        class, @desk, is the app's): pushed from a commit, an open or a frame."""
-        st = self.s
-        if name not in st._derive:
-            return st._v[name]
-        was, S._NOW.app = S._NOW.app, self
-        try:
-            return st._derive[name]()
-        finally:
-            S._NOW.app = was
+    def derived(self, name):
+        """Derive `name` now: the engine's value, over the state the
+        handler's writes so far moved (pushed first)."""
+        self.committed()
+        x = self._made()
+        x.derive_settle()
+        slot = self._slot[name]
+        if self.s._t[name] is S.BOOL:
+            return x.get_int(slot) != 0
+        return x.get_text(slot)
+
+    def derive_reads(self, name):
+        """The states derive `name` reads itself (the trace's "from")."""
+        names = self._names
+        return tuple(names[i] for i in self._made().derive_reads(self._slot[name]))
+
+    def can_act(self, a, row=None):
+        """Action `a` is on: live, its when= holding in the engine, a row to act on."""
+        if not a.ready(row):
+            return False
+        return a.when_src is None or self._made().action_holds(self._aidx[a.name]) == 1
+
+    def due(self, w):
+        """Work `w`'s due= holds now, in the engine."""
+        return self._made().expr_holds(self._dues[w.name]) == 1
 
     def _push(self, name):
         x, st = self._x, self.s
@@ -460,7 +502,10 @@ class CEngine(Engine):
         if slot is None:            # a document's model: pushed with its state
             self._pushed[name] = 0
             return
-        t, v = self._types[slot], self._value(name)
+        if name in st._derive:      # the engine's own: computed, never pushed
+            self._pushed[name] = st._ver.get(name, 0)
+            return
+        t, v = self._types[slot], st._v[name]
         if t is S.Doc or type(t) is S.Doc:
             self._pushed[name] = st._ver.get(name, 0)
             self._push_doc(name, v)
@@ -880,7 +925,7 @@ class CEngine(Engine):
                 tuple((node, te.key, tuple(te.l.items()), te.conds) for node, te in self._editors.items()),
                 tuple((node, m.kind, m.key, m.parent.aux if m.parent is not None else -1, tuple(m.where),
                        lits(m.src), lits(m.l)) for node, m in stand),
-                tuple(keys), tuple(self._reads.items()))
+                tuple(keys), tuple(self._reads.items()), tuple(self._dues.items()) if self._dues else ())
 
     def unfront(self, f):
         """`front`'s literals made again into what lowering leaves the front end."""
@@ -891,6 +936,7 @@ class CEngine(Engine):
         self._pointers = [(k, acts[a], m, o) for k, a, m, o in f[0]]
         self._canvas_keys = dict((k, (_fn_at(mod, n), m)) for k, n, m in f[6])
         self._reads = dict(f[7])
+        self._dues = dict(f[8]) if f[8] else None
         self._pop_lists = dict((k, (m, c)) for k, m, c in f[1])
         self._pop_fields = dict(f[2])
         self._doc_reads = dict(f[3])
@@ -1055,8 +1101,6 @@ class CEngine(Engine):
         cb = (4 if desk else 0) | (2 if content[2] * 3 > content[3] * 4 else 0) | (1 if self.input == "touch" else 0)
         if cb != self._classes_b:
             self._classes_b, self.classes = cb, _CLASSES[cb]
-            for name in self.s._derive:     # a derive over a system value (@desk) reads them
-                self._push(name)
         t = _D.UI_TARGET
         x.set_unit(self.unit)
         x.set_scale(self.scale or _lb.scale(fs))
@@ -1399,7 +1443,7 @@ class CEngine(Engine):
         self._buttons = self._ui.inp[0] if hasattr(self._ui, "inp") else 0
         if self._x.unfocused() and not self.dialog_shown() and (i.pressed("a") or i.pressed("run")):
             a = self.role_action("confirm")
-            if a is not None and a.can():
+            if a is not None and self.can_act(a):
                 self.q.append((a, self.args_for(a), "role confirm"))
         if damage and (took or self.q) or self.q:
             self._damage.all()
@@ -1423,7 +1467,7 @@ class CEngine(Engine):
                     break
         if hit is None:
             return False
-        if hit.can():
+        if self.can_act(hit):
             self.q.append((hit, self.args_for(hit), "key %r (unit %s)" % (key, hit.unit)))
         else:
             S._trace("off", hit.name, "key %r: %s" % (key, hit.when_src))
@@ -1449,10 +1493,9 @@ class CEngine(Engine):
         return out
 
     def dump(self):
-        """The tree as the engine holds it (the dump's grammar, uitree.py's)."""
+        """The tree as the engine holds it: each node's kind and key, each
+        prop's source and its value now (`tools/uitree_check.py --snap`)."""
         return self._made().dump()
-
-    snapshot = dump
 
     def _has_page(self):
         return len(self.pages) > 1 or self.dialog_shown() or (

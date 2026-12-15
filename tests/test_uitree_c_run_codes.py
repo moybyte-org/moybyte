@@ -150,10 +150,10 @@ def test_a_units_action_is_live_while_its_case_shows(tmp_path):
     page.fs = 1
     save = page.actions["save"]
     page.place((0, 0, 300, 200), desk=False)
-    assert S.LIVE == frozenset() and not save.live() and not save.can()
+    assert S.LIVE == frozenset() and not save.live() and not page.can_act(save)
     page.run(setattr, mod.s, "mode", "code")
     page.place((0, 0, 300, 200), desk=False)
-    assert S.LIVE == {"code"} and save.live() and save.can()
+    assert S.LIVE == {"code"} and save.live() and page.can_act(save)
     page.run(setattr, mod.s, "mode", "list")
     page.place((0, 0, 300, 200), desk=False)
     assert not save.live()

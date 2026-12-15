@@ -1,8 +1,8 @@
-"""The C engine's board build mode (`uitree_c.BUILD = "direct"`): the build's
-calls keep each template's and condition's source and C compiles it at
-lowering. Every build-stage mistake the reference raises is raised there too,
-with the same code: the template and condition codes from C's compiler, the
-rest from the Python checks the build still makes.
+"""The C engine's compiler is every template's and condition's: the build's
+calls keep each source and C compiles it at lowering. Every build-stage
+mistake the reference raised is raised there too, with the same code: the
+template and condition codes from C's compiler, the rest from the Python
+checks the build still makes.
 
 - the planted mistakes of tests/test_uitree_mistakes.py's PY table that the
   reference raises at build, each built on both;
@@ -163,7 +163,6 @@ def _answer(mod):
     import uitree_c
     eng = uitree_c.CEngine(S.decl_of(mod), mod.build, ui_draw.AppHost(), None, _Damage())
     try:
-        assert eng.direct
         eng._ready()
     except uitree_c.EngineGap:
         return "gap", 0
@@ -208,8 +207,8 @@ def test_the_planted_mistakes_raise_their_codes_on_the_direct_build(code, tmp_pa
     assert (c, c_line) == (ref, ref_line)
 
 
-def test_the_direct_build_skips_the_python_compile(tmp_path):
-    """A direct build's nodes keep their sources and compile nothing in Python."""
+def test_the_build_keeps_its_sources_for_the_engine(tmp_path):
+    """A build's nodes keep their sources and compile nothing in Python."""
     import ui_draw
     import uitree as S
     import uitree_c

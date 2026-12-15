@@ -35,6 +35,20 @@ def _build(page):
     return _App(ui.decl_of(__name__), page)._build()
 
 
+class _Damage:
+    def all(self):
+        pass
+
+
+def _lowered(page):
+    """Page function `page` built and lowered into the engine: its compiler's
+    refusals raised."""
+    import uitree_c
+    eng = uitree_c.CEditorEngine(ui.decl_of(__name__), page, None, None, _Damage())
+    eng._ready()
+    return eng
+
+
 def nothing():
     pass
 
@@ -113,28 +127,27 @@ def test_a_command_outside_a_handler_is_a10():
 
 
 def test_input_is_a_system_value_of_four_words():
-    """@input: the input in use, an enum of the toolkit's
-    words, read by templates and conditions; an engine's replay sets it."""
-    ui.state(on=False)
-    t, get = ui._ref("@input", ui.Ctx(), ("t", 1))
-    assert isinstance(t, ui.Enum) and t.values == ("keys", "tdeck", "pad", "touch")
-    assert get(None) == "keys"
+    """@input: the input in use, an enum of the toolkit's four words, read
+    by templates and conditions (a word it lacks is T03), "keys" until an
+    engine's input moves it."""
+    assert ui.INPUTS == ("keys", "tdeck", "pad", "touch")
     s = ui.state(on=False)
 
     def page():
         with ui.page("P"):
             ui.label("{@input}")
             ui.label("Tap", shown="@input=touch")
-    app = _App(ui.decl_of(__name__), page)
-    app._build()
-    assert app.root.kids[1].p["shown"](None) is False
-    app.input = "touch"
-    ui._NOW.app = app                   # as the replay evaluates: with its engine in force
-    try:
-        assert app.root.kids[0].p["text"](None) == "touch"
-        assert app.root.kids[1].p["shown"](None) is True
-    finally:
-        ui._NOW.app = None
+            ui.label("Pen", shown="@input=pen")
+    with pytest.raises(ui.UIError) as e:
+        _lowered(page)
+    assert e.value.code == "T03", e.value.text()
+
+    def page():
+        with ui.page("P"):
+            ui.label("{@input}")
+            ui.label("Tap", shown="@input=touch")
+    dump = _lowered(page).dump()
+    assert "text='{@input}' = 'keys'" in dump and "shown='@input=touch' = False" in dump, dump
     del s
 
 
@@ -148,12 +161,16 @@ def test_the_retired_names_are_n04_with_their_replacement():
     with pytest.raises(ui.UIError) as e:
         ui.action("stop", "Stop", nothing, key="s")
     assert e.value.code == "N04" and "keys=('s',)" in e.value.fix
-    for page in (lambda: ui.button("go", disabled="on"), lambda: ui.link("go", ink="dim"),
-                 lambda: ui.label("{@symbols?×:x}")):
+    for page in (lambda: ui.button("go", disabled="on"), lambda: ui.link("go", ink="dim")):
         def build(page=page):
             with ui.page("P"):
                 page()
         assert _code(lambda: _build(build)) == "N04"
+
+    def build():
+        with ui.page("P"):
+            ui.label("{@symbols?×:x}")
+    assert _code(lambda: _lowered(build)) == "N04"      # the engine's compiler names a retired value
 
 
 def test_keys_take_letters_chords_and_roles_and_one_name_is_one_thing():
@@ -215,7 +232,7 @@ def test_the_app_declaration_names_its_title_and_fields_once():
     assert _code(lambda: ui.app("T", glass="always")) == "D01"
     d = ui.app("Count {n}", size=("7/8", 320), back="leave")
     assert _code(lambda: ui.app("Again")) == "D01"
-    assert d.title() == "Count 3" and d.size == ("7/8", 320)
+    assert d.title() is None and d.size == ("7/8", 320)        # a template: the engine renders it
 
     def page():
         with ui.page("P"):

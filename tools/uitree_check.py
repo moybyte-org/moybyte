@@ -14,10 +14,12 @@ its fix, and the run goes on past it:
    handed written into.
 3. Run each page function once (a module-level function whose body opens
    `with ui.page(...)`). A page function reads no state, so one run visits
-   every node: props, templates, conditions, actions, `takes=` at every
-   site, switches and label tables, checked against the types.
-4. Evaluate every bound prop for each size class (rows the models hold at
-   their declared start; no handler runs, `opened` included).
+   every node: props, actions, `takes=` at every site, switches and label
+   tables.
+4. Lower each page into the engine (native/moy_uitree), whose compiler takes
+   every template and condition, the derives, each work's due= and the
+   app's title, checked against the declared types (no handler runs,
+   `opened` included).
 
 Exit status 0 when there is no error. A module is named as Python imports
 it (`perms_ui`) or by its path; a cart by its `.moy` folder or its main
@@ -35,8 +37,6 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 import runtime  # noqa: E402,F401  -- the flat module namespace: `import uitree` resolves
 import uitree as S  # noqa: E402
-
-CLASSES = (("desk", "wide"), ("desk", "tall"), ("handheld", "wide"), ("handheld", "tall"))
 
 
 class Recorder(S.Builder):
@@ -58,10 +58,9 @@ class Result:
 
     def text(self):
         out = [e.text() for e in self.errors]
-        out.append("check: %s: %d error%s; %d page%s, %d nodes, %d bound props evaluated over %d size classes"
+        out.append("check: %s: %d error%s; %d page%s, %d nodes, %d props compiled by the engine"
                    % (self.name, len(self.errors), "" if len(self.errors) == 1 else "s",
-                      len(self.pages), "" if len(self.pages) == 1 else "s", self.nodes, self.props,
-                      len(CLASSES)))
+                      len(self.pages), "" if len(self.pages) == 1 else "s", self.nodes, self.props))
         return "\n".join(out)
 
 
@@ -214,29 +213,39 @@ def row_writes(path, tree, decl):
     return out
 
 
-def dry(app):
-    """Every bound prop, evaluated for each size class and each row."""
-    n_ok = 0
-    for cls in CLASSES:
-        app.classes = cls
-        S._NOW.app = app
+class _Damage:
+    def all(self):
+        pass
 
-        def walk(n, rows):
-            nonlocal n_ok
-            # (a hints row's props are templates of its own model's rows)
-            for row in (list(app.s._v[n.l["model"]]) if n.kind == "hints" else rows):
-                for g in n.p.values():
-                    g(row)
-                    n_ok += 1
-            if n.kind in ("rows", "cards", "table"):
-                rows = list(app.s._v[n.l["model"]]) or []
-            for k in n.kids:
-                walk(k, rows)
-        try:
-            walk(app.root, [None])
-        finally:
-            S._NOW.app = None
-    return n_ok
+
+def _no_page():
+    pass
+
+
+def declare(decl):
+    """The module's declarations made in the engine's store with no page:
+    its derives, works' due= and title compiled (a mistake raises its UIError)."""
+    import ui_draw
+    import uitree_c
+    eng = uitree_c.CEngine(decl, _no_page, ui_draw.AppHost(), None, _Damage())
+    try:
+        eng._made()
+    finally:
+        eng.forget()
+
+
+def lower(decl, build, snap=False):
+    """Page function `build` lowered into the engine's store: every template
+    and condition compiled (a mistake raises its UIError). The engine's dump
+    of the tree with `snap`: each prop's source and its value now."""
+    import ui_draw
+    import uitree_c
+    eng = uitree_c.CEditorEngine(decl, build, ui_draw.AppHost(), None, _Damage())     # every kind's engine
+    try:
+        eng._ready()
+        return eng.dump() if snap else None
+    finally:
+        eng.forget()
 
 
 def _nodes(n):
@@ -297,6 +306,10 @@ def check(target, snap=False):
         if not res.pages:
             res.errors.append(_err("P01", "no page function", path, 1,
                                    fix="def build():\n    with ui.page(\"Title\"):\n        ..."))
+            try:
+                declare(decl)
+            except S.UIError as e:
+                res.errors.append(e)
         for name in res.pages:
             app = Recorder(decl, getattr(mod, name))
             try:
@@ -307,12 +320,14 @@ def check(target, snap=False):
             if app.root is None:
                 continue
             res.nodes += sum(1 for _ in _nodes(app.root))
+            res.props += sum(len(n.src) for n in _nodes(app.root))
             try:
-                res.props += dry(app)
+                dump = lower(decl, getattr(mod, name), snap)
             except S.UIError as e:
                 res.errors.append(e)
+                continue
             if snap:
-                res.snapshots.append(S.snapshot(app))
+                res.snapshots.append(dump)
     finally:
         S._NOW.collect = None
     seen, uniq = set(), []

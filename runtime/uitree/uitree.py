@@ -18,8 +18,7 @@
 #   State                 the app's declared, typed state; a read inside a build is an error
 #   Decl                  what one app module declares: state, actions, hooks, labels, work
 #   AppDecl               an app's ui.app(...): its title and what it declares
-#   Ctx                   what a template may name where it is compiled
-#   Tmpl                  a compiled template: its type, its getter, its source
+#   Ctx                   where a node is built: the row's model inside a list
 #   Action                a named action: its label, handler, condition and hint
 #   Node                  one node of a built tree
 #   Ev                    the event a canvas's pointer hook is handed
@@ -32,15 +31,18 @@
 """The UI tree API, `import uitree as ui`: an app module declares typed
 state (`ui.state`), named actions and hooks with what they take
 (`ui.action`, `ui.hook`), label tables and derives; a page is a function
-that describes nodes (`with ui.page(...)`) and reads no state. Templates
-and conditions are checked against the declared types when the page is
-built, once, at open.
+that describes nodes (`with ui.page(...)`) and reads no state. Its
+templates and conditions, the derives, a work's due= and an action's when=
+are the engine's (native/moy_uitree/moy_uitree_lang.c): this module keeps
+their sources, and the engine compiles them against the declared types as
+the page is lowered, once, at open, and evaluates them.
 
-It imports no engine: `tools/uitree_check.py` runs an app's page functions
-with this module and the engine's prop check alone (`moy_uitree.check_prop`,
-the contract's one table of kinds and props, which every front checks a
-node's props against). The engines share `uitree_app.py` (the Editor's
-kinds: `uitree_editor.py`); the C engine is `uitree_c.py`.
+It imports no engine: the checks here are the ones only Python can make
+(names, keys, a value's Python type) and the engine's prop check
+(`moy_uitree.check_prop`, the contract's one table of kinds and props,
+which every front checks a node's props against). The engines share
+`uitree_app.py` (the Editor's kinds: `uitree_editor.py`); the C engine is
+`uitree_c.py`.
 
 Every mistake is a `UIError`: a code, the app's file and line, what was
 expected, what was found and the fix. There are no warnings.
@@ -335,7 +337,7 @@ def opt(initial):
     return Opt(t)
 
 
-# EXT-2. DOC_FIELDS (beside SYS) are the fields a document shows to
+# EXT-2. DOC_FIELDS are the fields a document shows to
 # templates, all read-only: the caret (from 1), the selection's length in
 # characters, the text's lines, the find's current match and count, undo and
 # redo, the edit count and the word before the caret.
@@ -742,8 +744,8 @@ class State:
         object.__setattr__(self, "_v", v)
         object.__setattr__(self, "_init", dict(v))    # what each engine over this state starts from
         object.__setattr__(self, "_ver", dict.fromkeys(t, 0))
-        object.__setattr__(self, "_derive", {})       # name -> its getter, in evaluation order
-        object.__setattr__(self, "_dsrc", {})         # name -> (its expression, the names it reads)
+        object.__setattr__(self, "_derive", {})       # name -> its getter, the engine's value
+        object.__setattr__(self, "_dsrc", {})         # name -> (its source, "cond" or "tmpl", its line)
         object.__setattr__(self, "_owner", None)      # the owning engine's [values, versions] (uitree_app)
         object.__setattr__(self, "_tickets", {})      # a load's name -> its current ticket
 
@@ -839,26 +841,20 @@ def derive(name, *, cond=None, text=None):
 
 
 def _derive(st, name, src, kind, where):
-    """Compile one derive over declared state (and derives declared before
-    it): typed now, read by templates, conditions and handlers."""
-    global DEPS, DERIVING
+    """Declare one derive over the declared state: the engine compiles it
+    (a derive may read one declared after it; one that reaches itself is
+    G01) and computes it, and a handler reads it from there."""
     if name in st._t:
         raise UIError("U02", "derive %s: the name is taken" % name, where=where, fix='give the derive a name no state, action or derive has')
-    DEPS, DERIVING = set(), name
-    try:
-        if kind == "cond":
-            g = cond_full(src, Ctx(), where)
-            t = BOOL
-        else:
-            tm = tmpl(src, Ctx(), where)
-            g, t = ((tm.g if tm.t is TEXT else (lambda row, g0=tm.g: _text(g0(row)))), TEXT)
-    finally:
-        deps, DEPS, DERIVING = DEPS, None, None
+    if not isinstance(src, str):
+        raise UIError("N01", "derive %s: its %s= is %r" % (name, kind, src), where=where,
+                      found="%r (%s)" % (src, _pyt(src)), fix='ui.derive(%r, cond="a && !b") or text="{n} left"' % name)
+    t = BOOL if kind == "cond" else TEXT
     st._t[name] = t
-    st._v[name] = None
+    st._v[name] = False if t is BOOL else ""
     st._ver[name] = 0
-    st._derive[name] = (lambda g=g: (bool(g(None)) if t is BOOL else g(None)))
-    st._dsrc[name] = (src, sorted(deps))
+    st._derive[name] = (lambda name=name: _NOW.app.derived(name))
+    st._dsrc[name] = (src, kind, where)
 
 
 def commit(app):
@@ -903,7 +899,7 @@ def _derive_seen(app, st):
     app._dseen = {"ver": dict(st._ver), "val": {k: f() for k, f in st._derive.items()},
                   "sum": -1,            # a derive over a document or an engine value: no version says
                   "docs": any(isinstance(st._t[d], Doc) for k in st._dsrc
-                              for d in st._dsrc[k][1] if d in st._t)
+                              for d in app.derive_reads(k) if d in st._t)
                   or any("@" in st._dsrc[k][0] for k in st._dsrc)}
 
 
@@ -912,7 +908,7 @@ def _derive_moved(app, st, seen):
     for k, f in st._derive.items():
         v = f()
         if v != seen["val"][k]:
-            why = [d for d in st._dsrc[k][1] if d in moved]
+            why = [d for d in app.derive_reads(k) if d in moved]
             _trace("derive", k, "%r -> %r   (from %s)" % (seen["val"][k], v, ", ".join(why) or "?"))
             seen["val"][k] = v
             st._ver[k] += 1
@@ -1064,16 +1060,12 @@ def named(name):
 
 
 def forget(d):
-    """Let declaration `d` go, and the templates compiled over its state:
-    a cart's, when its run ends or the cart declares again (a module's
-    lasts the process)."""
+    """Let declaration `d` go: a cart's, when its run ends or the cart
+    declares again (a module's lasts the process)."""
     for k in [k for k in _DECLS if _DECLS[k] is d]:
         del _DECLS[k]
     if _DECLARING[0] is d:
         _DECLARING[0] = None
-    st = d.state
-    for k in [k for k in _TMPLS if k[1] is st]:
-        del _TMPLS[k]
 
 
 def forget_module(mod):
@@ -1106,11 +1098,12 @@ def _st():
 
 
 class AppDecl:
-    """An app's `ui.app(...)`: its title (a template over the state),
-    and the fields the console reads to place and name it."""
+    """An app's `ui.app(...)`: its title (a template over the state, which
+    the engine compiles where it declares the app) and the fields the
+    console reads to place and name it."""
 
-    def __init__(self, title, g, fields, where):
-        self.title_src, self.title_g, self.where = title, g, where
+    def __init__(self, title, fields, where):
+        self.title_src, self.where = title, where
         self.icon = fields.get("icon", "")
         self.size = fields.get("size")
         self.min = fields.get("min")
@@ -1119,7 +1112,12 @@ class AppDecl:
         self.slots = tuple(fields.get("slots", ()))
 
     def title(self):
-        return _text(self.title_g(None))
+        """The title the console registers the app by, when it is plain text
+        (a brace pair `{{` `}}` one brace); None when it is a template, which
+        the engine renders (`uitree_c.text_now`)."""
+        if "{" in self.title_src.replace("{{", "").replace("}}", ""):
+            return None
+        return self.title_src.replace("{{", "{").replace("}}", "}")
 
 
 APP_FIELDS = ("icon", "size", "min", "back", "glass", "slots")
@@ -1170,7 +1168,8 @@ def app(title, **fields):
     if not isinstance(b, str) or not _fullmatch(r"[a-z_][a-z0-9_]*", b):
         raise UIError("D01", "ui.app back=%r" % (b,), where=where,
                       expected='"pages", or the name of an action', fix='back="pages"')
-    d.app = AppDecl(title, tmpl(title, Ctx(), where, "title").g, fields, where)
+    _direct_src("app", "title", title, "text", where)
+    d.app = AppDecl(title, fields, where)
     return d.app
 
 
@@ -1181,7 +1180,7 @@ def labels(name, table):
     _d().labels[name] = dict(table)
 
 
-# -- templates and conditions -------------------------------------------------
+# -- a document's fields and the build's context ------------------------------
 
 DOC_FIELDS = {"line": INT, "col": INT, "lines": INT, "sel": INT, "match": INT, "matches": INT,
               "can_undo": BOOL, "can_redo": BOOL, "edits": INT, "word": TEXT}
@@ -1192,530 +1191,14 @@ DOC_ORDER = tuple(sorted(DOC_FIELDS))
 # @input: the input in use now, as the toolkit names it: keys (a keyboard),
 # tdeck (the T-Deck's), pad, touch
 INPUTS = ("keys", "tdeck", "pad", "touch")
-SYS = {"desk": BOOL, "handheld": BOOL, "wide": BOOL, "tall": BOOL, "current": BOOL,
-       "focus": TEXT, "touch": BOOL, "input": Enum(INPUTS, "keys")}
-# retired system values, each with its replacement (N04; the contract's retired.system_values)
-SYS_RETIRED = {"symbols": "the engine's glyph fallback: write the symbol", "w": "a size class: @wide, @desk",
-               "h": "a size class: @tall, @handheld", "fs": "a size class: @desk, @handheld"}
 
 
 class Ctx:
-    """What a template may name where it is compiled: the row's model inside
-    a list, the list's `current` state."""
+    """Where a node is built: the row's model inside a list, the list's
+    `current` state (the checks of a row's field and a row action's site)."""
 
     def __init__(self, rowt=None, current=None):
         self.rowt, self.current = rowt, current
-
-
-def _ref(name, ctx, where):
-    """A name's type and its getter g(row)."""
-    st = _st()
-    if name.startswith("@"):
-        n = name[1:]
-        if n in SYS_RETIRED:
-            raise UIError("N04", "%s is retired" % name, where=where, fix=SYS_RETIRED[n])
-        if n not in SYS:
-            raise UIError("T02", "no system value %r" % name, expected=", ".join("@" + x for x in SYS),
-                          where=where, fix='one of ' + ', '.join('@' + x for x in SYS))
-        if n == "current":
-            if ctx.current is None:
-                raise UIError("T05", "@current outside a list with current=", where=where,
-                              fix='ui.rows(model, current="state name")')
-            key, cur = ctx.rowt.key, ctx.current
-            return BOOL, lambda row: row is not None and row._f[key] == st._v[cur]
-        if n == "focus":
-            return TEXT, lambda row: _NOW.app.focus_key if _NOW.app else ""
-        if n == "input":
-            return SYS["input"], lambda row: getattr(_NOW.app, "input", "keys") if _NOW.app else "keys"
-        return BOOL, lambda row: n in (_NOW.app.classes if _NOW.app else ())
-    if name.startswith("."):
-        f = name[1:]
-        if ctx.rowt is None:
-            raise UIError("T05", "{%s}: a row's field outside a list" % name, where=where,
-                          fix="use {.field} inside ui.rows/ui.cards; a state name is {name}")
-        if f not in ctx.rowt.fields:
-            raise UIError("T02", "rows have no field %r" % f, where=where,
-                          expected=", ".join(ctx.rowt.fields),
-                          fix=("did you mean %s?" % _near(f, ctx.rowt.fields)) or None)
-        return ctx.rowt.fields[f], lambda row: row._f[f]
-    base, dot, f = name.partition(".")
-    if DEPS is not None:
-        DEPS.add(base)
-    if base in getattr(st, "_derive", {}):
-        if dot:
-            raise UIError("T03", "{%s}: derive %s is a %s; it has no fields" % (name, base, st._t[base]),
-                          where=where, fix='{%s} names the derive whole' % base)
-        fn = st._derive[base]
-        return st._t[base], lambda row: fn()
-    if base == DERIVING:
-        raise UIError("G01", "the derive %s reads itself, a cycle" % base, where=where,
-                      expected="derives that reach no cycle", fix="compute one of them in a handler")
-    if base not in st._t:
-        e = _undeclared(base, st._t)
-        e2 = UIError("T02", "{%s}: " % name + e.what, e.expected, e.found, where=where,
-                     fix=e.fix if ctx.rowt is None or base not in ctx.rowt.fields else
-                     "a row's field is {.%s}" % base)
-        raise e2
-    t = st._t[base]
-    if not dot:
-        if isinstance(t, Doc):
-            raise UIError("T03", "{%s} is a whole document" % name, where=where,
-                          fix="a field: " + ", ".join("{%s.%s}" % (base, f) for f in DOC_FIELDS))
-        return t, lambda row: st._v[base]
-    if isinstance(t, Doc):
-        if f not in DOC_FIELDS:
-            n = _near(f, DOC_FIELDS)
-            raise UIError("T02", "a document has no field %r" % f, where=where,
-                          expected=", ".join(DOC_FIELDS),
-                          fix="did you mean %s?" % n if n else "the caret is {%s.line}, {%s.col}" % (base, base))
-        return DOC_FIELDS[f], lambda row: getattr(st._v[base], f)
-    if isinstance(t, Record):
-        if f not in t.fields:
-            raise UIError("T02", "record %s has no field %r" % (base, f), where=where,
-                          expected=", ".join(t.fields), fix='{%s.FIELD}, one of %s' % (base, ', '.join(t.fields)))
-        return t.fields[f], lambda row: st._v[base][f]
-    if isinstance(t, RowOf):
-        m = st._t[t.model]
-        if f not in m.fields:
-            raise UIError("T02", "rows of %s have no field %r" % (t.model, f), where=where,
-                          expected=", ".join(m.fields),
-                          fix=("did you mean %s?" % _near(f, m.fields)) or None)
-        mk, mn, z = m.key, t.model, m.zero[f]
-        if DEPS is not None:
-            DEPS.add(mn)                # a field of the current row moves with its model too
-
-        def g(row):
-            k = st._v[base]
-            for r in st._v[mn]:
-                if r._f[mk] == k:
-                    return r._f[f]
-            return z
-        return m.fields[f], g
-    raise UIError("T03", "{%s}: %s is %s; it has no fields" % (name, base, t), where=where,
-                  fix="a field is read from a ui.record or a ui.row_of")
-
-
-DEPS = None        # while a derive compiles: the names it reads
-DERIVING = None    # and its name: a derive that reads it reads itself (G01)
-
-
-def _truth(t, name, where):
-    if isinstance(t, Opt):
-        base = _truth(t.base, name, where) if not isinstance(t.base, (Record, Enum)) else (lambda v: True)
-        return lambda v: v is not None and base(v)
-    if t is BOOL:
-        return lambda v: v
-    if t is IMAGE:
-        return lambda v: v is not None
-    if t in (TEXT,) or isinstance(t, RowOf):
-        STATS["bare_nonbool"] += 1
-        return lambda v: v != ""
-    if t in (INT, NUM):
-        STATS["bare_nonbool"] += 1
-        return lambda v: v != 0
-    if isinstance(t, Model):
-        STATS["bare_nonbool"] += 1
-        return lambda v: len(v) > 0
-    raise UIError("T03", "%s is %s: it has no truth" % (name, t), where=where,
-                  fix="compare it: %s=%s" % (name, t.values[0] if isinstance(t, Enum) else "..."))
-
-
-STATS = {"bare_nonbool": 0}
-
-
-def _joins(src, where):
-    """The operators a condition joins its terms with: and is `&&`, or is
-    `||`; a single `&` or `|` is C01."""
-    i, ops = 0, set()
-    while i < len(src):
-        ch = src[i]
-        if ch in "&|":
-            if src[i + 1:i + 2] != ch:
-                raise UIError("C01", "condition %r joins with a single %s" % (src, ch), where=where,
-                              fix="and is &&, or is ||: %r" % _doubled(src))
-            ops.add(ch * 2)
-            i += 1
-        i += 1
-    return ops
-
-
-def _doubled(src):
-    out, i = "", 0
-    while i < len(src):
-        ch = src[i]
-        if ch in "&|":
-            out += ch * 2
-            i += 2 if src[i + 1:i + 2] == ch else 1
-            continue
-        out += ch
-        i += 1
-    return out
-
-
-def cond(src, ctx, where):
-    """A bare condition: name, !name, name=lit, name!=lit, joined by && or
-    by ||, never both and never bracketed (a derive does that)."""
-    if isinstance(src, bool):
-        return lambda row: src
-    if not isinstance(src, str) or not src.strip():
-        raise UIError("C01", "a condition is a text", found="%r (%s)" % (src, _pyt(src)),
-                      fix='shown="on", "!busy", "mode=edit", "a && !b"', where=where)
-    if "{" in src or "?" in src:
-        raise UIError("C01", "a condition is bare, not a template", found=repr(src),
-                      fix=repr(src.replace("{", "").replace("}", "")) if "{" in src
-                      else "terms joined by && or by ||; a derive computes anything more",
-                      where=where)
-    ops = _joins(src, where)
-    if "(" in src or ")" in src:
-        raise UIError("C03", "condition %r has brackets" % src, where=where,
-                      fix='a derive: ui.derive("NAME", cond=%r), and test NAME' % src)
-    if len(ops) > 1:
-        raise UIError("C02", "condition %r mixes && and ||" % src, where=where,
-                      fix='a derive: ui.derive("ok", cond="a && (b || c)"), and shown="ok"')
-    any_of = "||" in ops
-    terms = []
-    for term in src.split("||" if any_of else "&&"):
-        term = term.strip()
-        neg = term.startswith("!") and not term.startswith("!=")
-        body = term[1:] if neg else term
-        if "!=" in body:
-            name, lit, eq = body.partition("!=")[0], body.partition("!=")[2], False
-        elif "=" in body:
-            name, lit, eq = body.partition("=")[0], body.partition("=")[2], True
-        else:
-            name, lit, eq = body, None, None
-        name = name.strip()
-        t, g = _ref(name, ctx, where)
-        if lit is None:
-            tr = _truth(t, name, where)
-            terms.append((neg, g, tr))
-            continue
-        lit = lit.strip()
-        want = _lit(t, lit, name, where)
-        terms.append((neg, g, (lambda w, e: lambda v: (v == w) == e)(want, eq)))
-
-    if any_of:
-        def ev_any(row):
-            for neg, g, tr in terms:
-                if bool(tr(g(row))) != neg:
-                    return True
-            return False
-        return ev_any
-
-    def ev(row):
-        for neg, g, tr in terms:
-            if bool(tr(g(row))) == neg:
-                return False
-        return True
-    return ev
-
-
-def cond_full(src, ctx, where):
-    """A derive's condition: terms as in `cond`, `!`, and brackets; `&&` and
-    `||` may both appear, but one bracket level joins with one of them."""
-    _joins(src, where)
-    toks, run, i = [], "", 0
-    while i < len(src):
-        ch = src[i]
-        if ch in "()&|":
-            if run.strip():
-                toks.append(run.strip())
-            toks.append(ch if ch in "()" else ch * 2)
-            run = ""
-            i += 1 if ch in "()" else 2
-            continue
-        run += ch
-        i += 1
-    if run.strip():
-        toks.append(run.strip())
-    pos = [0]
-
-    def peek():
-        return toks[pos[0]] if pos[0] < len(toks) else None
-
-    def take():
-        pos[0] += 1
-        return toks[pos[0] - 1]
-
-    def group():
-        t = peek()
-        if t is None:
-            raise UIError("C01", "derive condition %r ends early" % src, where=where, fix='finish the condition: a name, or a comparison NAME OP VALUE')
-        if t == "!" or (t.startswith("!") and t.strip() == "!"):
-            take()
-            g = group()
-            return lambda row: not g(row)
-        if t == "(":
-            take()
-            g = level()
-            if take_ok(")") is None:
-                raise UIError("C01", "derive condition %r: a ( with no )" % src, where=where, fix='close the ( with a )')
-            return g
-        take()
-        if t.endswith("!") and peek() == "(":       # "!(" split as "!" then "("
-            g = group()
-            return lambda row: not g(row)
-        return cond(t, ctx, where)
-
-    def take_ok(want):
-        if peek() == want:
-            return take()
-        return None
-
-    def level():
-        parts, ops = [group()], set()
-        while peek() in ("&&", "||"):
-            ops.add(take())
-            parts.append(group())
-        if len(ops) > 1:
-            raise UIError("C02", "derive condition %r mixes && and || at one level" % src, where=where,
-                          fix="bracket one side: a && (b || c)")
-        if not ops:
-            return parts[0]
-        # plain loops: a generator expression is an object a call, and a
-        # derive is read every frame (a `shown=` naming it)
-        if ops == {"&&"}:
-            def ev_all(row):
-                for p in parts:
-                    if not p(row):
-                        return False
-                return True
-            return ev_all
-
-        def ev_any(row):
-            for p in parts:
-                if p(row):
-                    return True
-            return False
-        return ev_any
-    g = level()
-    if peek() is not None:
-        raise UIError("C01", "derive condition %r: %r after the end" % (src, peek()), where=where, fix='join two conditions with && or ||')
-    return g
-
-
-def _lit(t, lit, name, where):
-    if isinstance(t, Opt):
-        t = t.base
-    if isinstance(t, Enum):
-        if lit not in t.values:
-            n = _near(lit, t.values)
-            raise UIError("T03", "%s=%s: %s has no value %r" % (name, lit, name, lit), where=where,
-                          expected=", ".join(t.values), found=repr(lit),
-                          fix="did you mean %s?" % n if n else ('one of ' + ', '.join(t.values)))
-        return lit
-    if t is BOOL:
-        raise UIError("T03", "%s=%s compares a bool" % (name, lit), where=where,
-                      fix="%s or !%s" % (name, name))
-    if t in (INT, NUM):
-        try:
-            return int(lit) if t is INT else float(lit)
-        except ValueError:
-            raise UIError("T03", "%s=%s: %s is %s" % (name, lit, name, t), where=where,
-                          found=repr(lit), fix="compare with a number") from None
-    if t is TEXT or isinstance(t, RowOf):
-        return lit
-    raise UIError("T03", "%s is %s: it is not compared" % (name, t), where=where, fix='name it bare as a condition, or compare an enum or a number')
-
-
-class Tmpl:
-    """A compiled template: its type, getter g(row) and its source."""
-
-    def __init__(self, src, t, g):
-        self.src, self.t, self.g = src, t, g
-
-
-def _split_unescaped(s, ch):
-    i = 0
-    while True:
-        i = s.find(ch, i)
-        if i < 0:
-            return None
-        if i == 0 or s[i - 1] != "\\":
-            return i
-        i += 1
-
-
-def tmpl(src, ctx, where, prop=None):
-    if not isinstance(src, str):
-        raise UIError("T01", "%sa template is a text" % ("%s=: " % prop if prop else ""),
-                      found="%r (%s)" % (src, _pyt(src)),
-                      fix='"{name}" to show a state name' if not callable(src) else
-                      "name an action, never a function", where=where)
-    key = (src, _st(), ctx.rowt, ctx.current, prop)
-    if DEPS is None:                    # a derive's compile records what it reads: never cached
-        hit = _TMPLS.get(key)
-        if hit is not None:
-            return hit
-    parts, lit, i, n = [], "", 0, len(src)
-    while i < n:
-        a, z = src.find("{", i), src.find("}", i)
-        j = n if a < 0 and z < 0 else (a if z < 0 else (z if a < 0 else min(a, z)))
-        if j > i:                       # a literal run, taken in one slice
-            lit += src[i:j]
-            i = j
-            continue
-        c = src[i]
-        if src[i + 1:i + 2] == c:
-            lit += c
-            i += 2
-            continue
-        if c == "}":
-            raise UIError("T01", "template %r: a lone '}'" % src, fix="'}}' for one", where=where)
-        if c != "{":
-            lit += c
-            i += 1
-            continue
-        k, depth = i + 1, 0             # H8: a branch may hold plain references, one level deep
-        while k < len(src) and (src[k] != "}" or depth):
-            depth += {"{": 1, "}": -1}.get(src[k], 0)
-            k += 1
-        if k >= len(src):
-            k = -1
-        if k < 0:
-            raise UIError("T01", "template %r: '{' with no '}'" % src, fix="'{{' for one", where=where)
-        if lit:
-            parts.append(lit)
-        lit = ""
-        parts.append(_piece(src[i + 1:k], src, ctx, where))
-        i = k + 1
-    if lit:
-        parts.append(lit)
-    if len(parts) == 1 and isinstance(parts[0], tuple):
-        t, g = parts[0]
-        return _keep(key, Tmpl(src, t, g))
-    for p in parts:
-        if isinstance(p, tuple) and (p[0] is BOOL or isinstance(p[0], (Model, Record))):
-            raise UIError("T03", "template %r: %s in a text" % (src, p[0]), where=where,
-                          fix="{name?yes:no} for a bool" if p[0] is BOOL else
-                          "a field: {name.field}")
-    gs = [p if isinstance(p, str) else p[1] for p in parts]
-
-    def g(row):
-        return "".join([x if isinstance(x, str) else _text(x(row)) for x in gs])   # a list: no generator a frame
-    return _keep(key, Tmpl(src, TEXT, g))
-
-
-# Templates compiled once: a page's build runs at each open, and its
-# templates are the same text over the same declared types every time.
-_TMPLS = {}
-
-
-def _keep(key, t):
-    if DEPS is None:
-        _TMPLS[key] = t
-    return t
-
-
-def _text(v):
-    return v if isinstance(v, str) else "" if v is None else str(v)
-
-
-def _piece(body, src, ctx, where):
-    q = _split_unescaped(body, "?")
-    if q is not None:
-        c = cond(body[:q].strip(), ctx, where)
-        rest = body[q + 1:]
-        colon = _split_unescaped(rest, ":")
-        if colon is None:
-            raise UIError("T01", "template %r: {cond?a:b} needs both branches" % src, where=where,
-                          fix="{%s?%s:} for an empty second" % (body[:q], rest))
-        a, b = rest[:colon], rest[colon + 1:]
-        if _split_unescaped(b, ":") is not None:
-            raise UIError("T01", "template %r: a second ':' in {cond?a:b}" % src, where=where,
-                          fix="write a ':' in a branch as '\\:'")
-        a, b = a.replace("\\:", ":").replace("\\?", "?"), b.replace("\\:", ":").replace("\\?", "?")
-        if "{" in a or "{" in b:        # H8: text with plain references, never another choice
-            for br in (a, b):
-                for inner in br.split("{")[1:]:
-                    if "}" in inner and "?" in inner[:inner.index("}")]:
-                        raise UIError("T01", "template %r: a branch holds another choice" % src, where=where,
-                                      fix="a derive for the inner choice, read here by name")
-            ga, gb = tmpl(a, ctx, where).g, tmpl(b, ctx, where).g
-            return TEXT, lambda row: _text(ga(row)) if c(row) else _text(gb(row))
-        if _isint(a) and _isint(b):
-            a, b = int(a), int(b)
-            return INT, lambda row: a if c(row) else b
-        return TEXT, lambda row: a if c(row) else b
-    head, *pipes = body.split("|")
-    t, g = _ref(head.strip(), ctx, where)
-    if t is IMAGE:
-        raise UIError("T03", "template %r: %s is an image, not a text" % (src, head.strip()), where=where,
-                      fix="show it with image= on a card or a picture node; a text says its name")
-    if pipes and pipes[0].strip() == "count":
-        if not isinstance(t, Model):
-            raise UIError("T03", "template %r: count counts a model's rows; %s is %s" % (src, head.strip(), t),
-                          where=where, fix='{MODEL|count} over a model')
-        g0 = g
-        t, g, pipes = INT, (lambda row: len(g0(row))), pipes[1:]
-    if pipes and pipes[0].strip() == "bytes":
-        if t is not INT or len(pipes) > 1:
-            raise UIError("T03", "template %r: bytes formats an int, last" % src, where=where, fix='{N|bytes} over an int, as the last transform')
-        g1 = g
-        return TEXT, lambda row: _bytes(g1(row))
-    if not pipes:
-        if isinstance(t, Enum):
-            return TEXT, g
-        return t, g
-    if len(pipes) > 1:
-        raise UIError("T01", "template %r: one transform per name" % src, where=where,
-                      fix="compute the value in a handler, into a state name or a row field")
-    op, _, arg = pipes[0].strip().partition(" ")
-    arg = arg.strip()
-    if op == "fmt":
-        need = {"d": (INT,), "i": (INT,), "x": (INT,), "f": (INT, NUM), "e": (INT, NUM),
-                "g": (INT, NUM), "s": (TEXT, INT, NUM)}.get(arg[-1:])
-        if not arg.startswith("%") or need is None:
-            raise UIError("T01", "template %r: fmt takes one printf spec" % src, where=where,
-                          found=repr(arg), fix="{x|fmt %.1f}")
-        if t not in need and not (isinstance(t, (Enum, RowOf)) and TEXT in need):
-            raise UIError("T03", "template %r: %s does not format %s" % (src, arg, t), where=where,
-                          fix="%%d for an int, %%.1f for a number, %%s for a text")
-        try:
-            arg % ((1 if t is not TEXT else "x"),)
-        except (TypeError, ValueError):
-            raise UIError("T01", "template %r: bad spec %r" % (src, arg), where=where, fix='{x|fmt %%d}: one printf spec of one value') from None
-        return TEXT, lambda row: arg % (g(row),)
-    if op == "map":
-        tab = _d().labels.get(arg)
-        if tab is None:
-            raise UIError("T02", "template %r: no label table %r" % (src, arg), where=where,
-                          expected=", ".join(_d().labels) or "none declared",
-                          fix='ui.labels(%r, {value: "label", ...})' % arg)
-        if isinstance(t, Enum):
-            miss = [v for v in t.values if v not in tab]
-            extra = [v for v in tab if v not in t.values]
-            if miss or extra:
-                raise UIError("T04", "template %r: table %s against %s" % (src, arg, t), where=where,
-                              expected="a label for each of " + ", ".join(t.values),
-                              found=("missing " + ", ".join(miss) if miss else "") +
-                              (" unknown " + ", ".join(map(str, extra)) if extra else ""), fix='ui.labels(%r, {...}) with a label for each value' % arg)
-        elif t is BOOL:
-            if set(tab) != {True, False}:
-                raise UIError("T04", "template %r: a bool's table has True and False" % src, where=where, fix='ui.labels(NAME, {True: "...", False: "..."})')
-        elif "_" not in tab:
-            raise UIError("T04", "template %r: a table on %s needs a default" % (src, t), where=where,
-                          fix='add "_": "label" for every other value')
-        return TEXT, lambda row: tab.get(g(row), tab.get("_", ""))
-    if op == "plural":
-        one, comma, many = arg.partition(",")
-        if t is not INT:
-            raise UIError("T03", "template %r: plural of %s" % (src, t), where=where,
-                          fix="plural counts an int")
-        if not comma or not one or not many:
-            raise UIError("T01", "template %r: plural needs both forms" % src, where=where,
-                          found=repr(arg), fix="{n|plural message,messages}")
-        return TEXT, lambda row: "%d %s" % (g(row), one if g(row) == 1 else many)
-    raise UIError("T01", "template %r: no transform %r" % (src, op), where=where,
-                  expected="fmt, map, plural", fix="compute it in a handler, into a state name")
-
-
-def _bytes(n):
-    if n < 1024:
-        return "%d B" % n
-    if n < 1024 * 1024:
-        return "%d KB" % ((n + 512) // 1024)
-    return "%.1f MB" % (n / 1048576.0)
 
 
 def _isint(x):
@@ -1735,7 +1218,6 @@ class Action:
     unit = None             # the unit it belongs to: live only while a node bound to it is shown
     takes = "none"
     hook = False
-    hint_g = None           # a hint that is a template over the state
     push = None
     chars = letters = icon = ""
     keys = ()
@@ -1749,7 +1231,8 @@ class Action:
         self.hint = label if hint is None else hint
         self.where = where
         if when is not None:
-            self.when_src, self.when = when, cond(when, Ctx(), where)
+            _direct_src("action", "when", when, "cond", where)
+            self.when_src = when if type(when) is str else str(when)
         if row is not None:
             self.row = row
 
@@ -1759,11 +1242,10 @@ class Action:
         k = st._v[self.row]
         return next((r for r in st._v[st._t[self.row].model] if r._f[m.key] == k), None)
 
-    def can(self, row=None):
-        """On now: its `when` holds and it has a row to act on (a node in a
-        list acts on its own row)."""
-        return self.live() and (self.when is None or self.when(row)) and (
-            self.row is None or row is not None or self.cur_row() is not None)
+    def ready(self, row=None):
+        """Live, and a row to act on (a node in a list acts on its own row);
+        whether its `when` holds is the engine's (`Engine.can_act`)."""
+        return self.live() and (self.row is None or row is not None or self.cur_row() is not None)
 
     def live(self):
         return self.unit is None or LIVE is None or self.unit in LIVE
@@ -1952,7 +1434,7 @@ def action(name, label, fn, *, takes="none", when=None, off=None, hint=None, row
         _state_name(row, (RowOf,), "ui.action(%r) row=" % name, where)
     a = Action(name, label, fn, when, hint, row, where)
     if "{" in a.hint:
-        a.hint_g = tmpl(a.hint, Ctx(), where, "hint").g
+        _direct_src("action", "hint", a.hint, "text", where)
     _own(a, takes=takes, unit=unit, push=push, chars=chars or "", icon=icon or "", off=off or "hide")
     if keys:
         a.keys = tuple(keys)
@@ -2213,7 +1695,6 @@ def _node(kind, key, props, where, act=None):
     n = Node(kind, key, where)
     n.act = act
     n.ctx = b.ctx
-    direct = b.direct
     for k, v in props.items():
         pt = schema.get(k)
         if v is None and (pt is None or not pt.startswith("action")):
@@ -2231,27 +1712,22 @@ def _node(kind, key, props, where, act=None):
                 raise UIError("N01", "ui.%s %s= takes a draw function (the escape hatch)" % (kind, k),
                               where=where, found=repr(v), fix=_FN_FIX.get((kind, k), _FN_FIX[None]) % k)
             n.l[k] = v
-        elif direct and pt in _DIRECT:
+        elif pt in _DIRECT:
             _direct_src(kind, k, v, pt, where)    # the engine compiles the source at lowering
-        elif pt == "cond":
-            n.p[k] = cond(v, b.ctx, where)
         elif pt == "conds":
             # a condition a value (a tabs' offered=): the value shows where it holds
             if not isinstance(v, dict):
                 raise UIError("N01", "ui.%s %s= is a dict of a condition a value" % (kind, k),
                               where=where, found=repr(v), fix='%s={"blocks": "has_blocks"}' % k)
-            n.l[k] = {x: cond(c, b.ctx, where) for x, c in v.items()}
+            for c in v.values():
+                _direct_src(kind, k, c, "cond", where)
         elif pt in ("action0", "action1", "actionp"):
             want = "row" if pt == "action1" else "pointer" if pt == "actionp" else "none"
             n.l[k] = _action(v, want, "ui.%s %s=" % (kind, k), where, seen=False,
                              code="W01" if kind in TWO_WAY and k in ("on", "changed") else "A02")
-        elif pt == "texts":
-            if isinstance(v, str) or not isinstance(v, (list, tuple)):
-                raise UIError("N01", "ui.%s %s= is a list of texts" % (kind, k), where=where,
-                              found=repr(v), fix="%s=[%r]" % (k, v))
-            n.p[k] = _texts([_prop("text", k, x, b.ctx, where, kind) for x in v])
         else:
-            n.p[k] = _prop(pt, k, v, b.ctx, where, kind)
+            raise UIError("E00", "ui.%s %s= is a %s, which no engine takes" % (kind, k, pt), where=where,
+                          fix="drop it")
     if kind == "page":
         b.root = n
         return n
@@ -2278,13 +1754,13 @@ def _node(kind, key, props, where, act=None):
 # the two-way controls: the state they edit is what their on= and changed= read (W01)
 TWO_WAY = ("toggle", "slider", "field", "cells")
 
-# what a direct build (`Builder.direct`) leaves to the engine's compiler
+# the props whose source the engine compiles at lowering (native/moy_uitree/moy_uitree_lang.c)
 _DIRECT = ("cond", "text", "int", "choice", "ints", "image", "texts")
 
 
 def _direct_src(kind, k, v, pt, where):
-    """A direct build's check of a source it does not compile: its Python
-    type (C01, T01), what only Python can see."""
+    """A source's Python type (C01, T01), what only Python can see: the
+    engine compiles the source itself."""
     if pt == "cond":
         if not isinstance(v, (str, bool)) or isinstance(v, str) and not v.strip():
             raise UIError("C01", "a condition is a text", found="%r (%s)" % (v, _pyt(v)),
@@ -2301,65 +1777,6 @@ def _direct_src(kind, k, v, pt, where):
         raise UIError("T01", "%s=: a template is a text" % k, found="%r (%s)" % (v, _pyt(v)),
                       fix='"{name}" to show a state name' if not callable(v) else
                       "name an action, never a function", where=where)
-
-
-def _texts(gs):
-    def texts(row):             # one list a call, no generator
-        out = []
-        for g in gs:
-            x = g(row)
-            if x:
-                out.append(x)
-        return out
-    return texts
-
-
-def _prop(pt, k, v, ctx, where, kind):
-    if pt == "image":
-        if not isinstance(v, str) or not _fullmatch(r"[.@]?[A-Za-z_][\w.]*", v):
-            raise UIError("T03", "ui.%s %s=%r: an image names an image state or a row's image field" % (
-                kind, k, v), where=where, fix="%s=.cover (a row's field) or %s=NAME (an image state)" % (k, k))
-        t, g = _ref(v, ctx, where)
-        if t is not IMAGE:
-            raise UIError("T03", "ui.%s %s=%s is %s, not an image" % (kind, k, v, t), where=where,
-                          fix="declare the field as `image NAME` and write ui.image.store(...) or "
-                              "ui.image.own(...) to it")
-        return g
-    if pt == "int":
-        if type(v) is int:
-            return lambda row: v
-        t = tmpl(v, ctx, where)
-        if t.t is not INT:
-            raise UIError("T03", "ui.%s %s=%r is %s" % (kind, k, v, t.t), where=where,
-                          expected="an int, \"{name}\" of an int, or \"{cond?a:b}\" of two ints", fix='%s=24, or a template of an int' % k)
-        return t.g
-    if pt == "ints":
-        if isinstance(v, tuple) and all(type(x) is int or _isweight(x) for x in v):
-            return lambda row: v        # ints; with a weight ("2*"), the ints are desk units
-        t = tmpl(v, ctx, where)
-        if t.t is TEXT and "?" not in v:
-            # "{name}" of a text state: its ints and weights, as the app measured them
-            return lambda row: tuple(int(x) if _isint(x) else x for x in str(t.g(row)).split())
-        for s in _branches(v):
-            if not all(_isint(x) or _isweight(x) for x in s.split()):
-                raise UIError("T03", "ui.%s %s=%r: %r is not ints" % (kind, k, v, s), where=where,
-                              fix='a tuple (1, 3), "{@wide?112 184:1 3}", or "{name}" of a text of them')
-        return lambda row: tuple(int(x) if _isint(x) else x for x in str(t.g(row)).split())
-    if pt == "choice":
-        tmpl(v, ctx, where)
-        words = _prop_words(kind, k).split(",") if _prop_words else None
-        for s in _branches(v):
-            if words and s not in words:
-                raise UIError("T03", "ui.%s %s=%r: %r" % (kind, k, v, s), where=where,
-                              expected=", ".join(words), fix='%s=%r, or {cond?a:b} of two of them' % (k, words[0]))
-        t = tmpl(v, ctx, where)
-        return t.g
-    t = tmpl(v, ctx, where, k)
-    if t.t is BOOL or isinstance(t.t, (Model, Record)):
-        raise UIError("T03", "ui.%s %s=%r is %s, not a text" % (kind, k, v, t.t), where=where,
-                      fix="{%s?yes:no}" % v.strip("{}") if t.t is BOOL else ('a text: {%s|map NAME}' % v.strip('{}')))
-    g = t.g
-    return lambda row: _text(g(row))
 
 
 def _branches(v):
@@ -2633,10 +2050,7 @@ def seg(label, name, labels=None, text=None, look="seg", icons=None, **p):
         n.l["field"] = f
         if on is not None:          # it hands its row (G10)
             n.l["on"] = _action(on, "row", "ui.seg %s on=" % name, where, seen=False)
-        if _NOW.app.direct:
-            _direct_src("seg", "text", text, "text", where)
-        else:
-            n.l["text"] = tmpl(text, _b().ctx, where, "text").g
+        _direct_src("seg", "text", text, "text", where)
         n.src["text"] = text
         return n
     _state_name(name, (Enum, RowOf), "ui.seg", where)
@@ -2663,16 +2077,10 @@ def seg(label, name, labels=None, text=None, look="seg", icons=None, **p):
                       fix='text="{.FIELD}", a template over a row of %s' % t.model)
     n = _node("seg", name, dict(p, label=label, look=look), where)
     n.l["model"] = t.model
-    if _NOW.app.direct:
-        _direct_src("seg", "text", text, "text", where)
-    else:
-        n.l["text"] = tmpl(text, Ctx(_st()._t[t.model]), where, "text").g
+    _direct_src("seg", "text", text, "text", where)
     n.src["text"] = text
     if icons is not None:
-        if _NOW.app.direct:
-            _direct_src("seg", "icons", icons, "text", where)
-        else:
-            n.l["icons"] = tmpl(icons, Ctx(_st()._t[t.model]), where, "icons").g
+        _direct_src("seg", "icons", icons, "text", where)
         n.src["icons"] = icons
     return n
 
@@ -2699,10 +2107,7 @@ def _list(kind, model_name, p, where):
     n.ctx = Ctx(mt, p.get("current"))
     n.l["model"] = model_name
     if group is not None:           # a caption drawn where its value changes from the row before
-        if b.direct:
-            _direct_src(kind, "group", group, "text", where)
-        else:
-            n.l["group"] = tmpl(group, n.ctx, where, "group").g
+        _direct_src(kind, "group", group, "text", where)
         n.src["group"] = group
     b.ctx = n.ctx
     return n
@@ -3020,10 +2425,7 @@ def tabs(name, labels=None, text=None, **p):
                           % t.model)
         n = _node("tabs", name, p, where)
         n.l["model"] = t.model
-        if _NOW.app.direct:
-            _direct_src("tabs", "text", text, "text", where)
-        else:
-            n.l["text"] = tmpl(text, Ctx(_st()._t[t.model]), where, "text").g
+        _direct_src("tabs", "text", text, "text", where)
         n.src["text"] = text
         return n
     if text is not None:
@@ -3340,14 +2742,23 @@ class _AnyColour(dict):
 class Builder:
     """Runs a page's build: typed, keyed, every name resolved."""
 
-    # a direct build keeps each template's and condition's source for the
-    # engine that compiles it (the C engine's board build mode)
-    direct = False
     QUERIES = {"text_size": lambda t, sc=1: (6 * sc * len(t), 8 * sc),
                "colors": lambda: _AnyColour(), "fade": lambda r, top: None}
 
     def query(self, name, *a):
         return self.QUERIES[name](*a)
+
+    # What the engine computes (native/moy_uitree), as a build with no
+    # engine (the checker's) reads it: a derive at its type's zero, every
+    # action's when= holding, no derive reading anything.
+    def derived(self, name):
+        return self.s._v[name]
+
+    def can_act(self, a, row=None):
+        return a.ready(row)
+
+    def derive_reads(self, name):
+        return ()
 
     def init_builder(self, s, build):
         self.s = s
@@ -3463,53 +2874,6 @@ def _trace(kind, name, text):
         ms // 3600000, ms // 60000 % 60, ms // 1000 % 60, ms % 1000, kind, name, text))
 
 
-def snapshot(app):
-    """The tree as text: kind, key, each prop's source and its value now."""
-    out = []
-
-    def val(n, k, row):
-        if k in n.p:
-            return n.p[k](row)
-        return n.l.get(k)
-
-    def line(n, depth, row):
-        bits = ["%s%s %r" % ("  " * depth, n.kind, n.key)]
-        if n.act is not None:
-            bits.append("action=%s%s" % (n.act.name, "" if n.act.can() else "(off: %s)" % n.act.when_src))
-        if n.kind in ("toggle", "slider", "field"):
-            v = app.s._v[n.key]
-            bits.append("bind=%s:%r = %r" % (n.key, app.s._t[n.key],
-                                             "*" * len(v) if n.l.get("secret") else v))
-        for k, src in n.src.items():
-            if k in ("draw", "paint", "buttons", "kind") and k in n.l:
-                continue
-            v = val(n, k, row)
-            if isinstance(v, Action):
-                bits.append("%s=%s" % (k, v.name))
-            elif k in n.p and isinstance(src, str) and ("{" in src or SCHEMA[n.kind][k] == "cond"):
-                bits.append("%s=%r = %r" % (k, src, v))
-            elif callable(v):           # a row template (a seg's or tabs' text= over a row_of)
-                bits.append("%s=%r" % (k, src))
-            else:
-                bits.append("%s=%r" % (k, v))
-        if n.kind == "dialog":
-            bits.append("buttons=%s" % ",".join(a.name for a in n.l["buttons"]))
-        out.append("  ".join(bits))
-        if n.kind in ("rows", "cards", "table"):
-            m = app.s._v[n.l["model"]]
-            out.append("%s  [%d rows of %s]" % ("  " * depth, len(m), n.l["model"]))
-            for r in m:
-                out.append("%s  row %r" % ("  " * depth, r._f[r._m.key]))
-                for k in n.kids:
-                    line(k, depth + 2, r)
-            return
-        for k in n.kids:
-            line(k, depth + 1, row)
-    if app.root is not None:
-        line(app.root, 0, None)
-    return "\n".join(out)
-
-
 # -- load states, posts, work and pictures (G9, G12, M2) ------------------------
 
 class Ticket:
@@ -3601,9 +2965,10 @@ def work(name, fn, due, budget=4, unit=None):
     if type(budget) is not int or not 1 <= budget <= 16:
         raise UIError("W02", "work %s budget=%r" % (name, budget), where=where,
                       expected="an int of milliseconds, 1 to 16", fix='budget=4 (milliseconds, 1 to 16)')
-    w = Work(name, fn, cond(due, Ctx(), where), budget, where)
+    _direct_src("work", "due", due, "cond", where)
+    w = Work(name, fn, None, budget, where)
     w.unit = unit
-    w.due_src = due
+    w.due_src = due if type(due) is str else str(due)
     _d().works[name] = w
     return name
 

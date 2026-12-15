@@ -402,11 +402,9 @@ name (true where a bool is true, a number non-zero, a text non-empty, a
 model holds rows; an enum is compared, `mode=a`), `!name`,
 `name=value` or `name!=value`, joined by `&&` or by `||` but never both.
 `ui.derive("ok", cond="a && (b || c)")` names a longer one, and
-`ui.derive("line", text="...")` a template. A Python derive reads the state
-and the derives declared above it, so its one cycle is a derive that reads
-itself; a Lua derive may read one declared below it, and two that read each
-other are a cycle too (G01). Every node takes `shown=`, which
-hides it while its condition is false.
+`ui.derive("line", text="...")` a template. A derive may read one declared
+below it, and derives that read each other are a cycle (G01). Every node
+takes `shown=`, which hides it while its condition is false.
 
 **Strict errors.** Every mistake is an error with a code, the app's file and
 line, what was expected, what was found and the fix, in one line:
