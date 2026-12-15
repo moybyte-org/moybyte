@@ -728,4 +728,17 @@ static const char *const UIT_SKEYS[] = {
     "int|name",
 };
 
+// the declarations' words, comma-separated (moy_uitree_check.c's uit_check_decl): what a
+// handler is handed and its parameter count, an app's roles and the shell's, the offs, an
+// action's and a hook's options, an app's fields and the shell's
+#define UIT_STAKES "none,row,arg,char,pointer"
+#define UIT_STAKES_PARAMS "01111"
+#define UIT_SROLES "confirm,back,more,left,right,up,down,search,goto,complete,undo,redo,play,tools,menu,rename,new,duplicate,delete"
+#define UIT_SSHELL_ROLES "home,full,system"
+#define UIT_SOFFS "hide,grey"
+#define UIT_SACTION_PROPS "hint,when,off,takes,row,chars,keys,icon,push,unit"
+#define UIT_SHOOK_PROPS "takes,unit"
+#define UIT_SAPP_FIELDS "icon,size,min,back,glass"
+#define UIT_SSHELL_APP_FIELDS "slots"
+
 #endif

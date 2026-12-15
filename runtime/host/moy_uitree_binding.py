@@ -1,6 +1,7 @@
 # Map (grep -n a name to jump there):
 #   lib                          the library, its functions bound (_SIGS)
 #   check_prop                   a node prop's value checked by the C's own table
+#   check_decl                   a declaration or a build's rule, the C's
 #   layout                       the C's layout constants
 #   mem                          the engine's bytes, as the board module's mem()
 #   Engine                       one uit_t: the MicroPython face's Engine, name for name
@@ -154,6 +155,7 @@ _SIGS = (
     ("uit_layout_hash", [], c.c_uint32),
     ("uit_check_prop", [_S, _S, _I, _S, c.c_char_p, _Z], _S),
     ("uit_prop_words", [_S, _S], _S),
+    ("uit_check_decl", [_S, c.c_char_p, _Z, c.c_char_p, _Z], _S),
     ("uit_save", [_P, c.c_char_p, _Z, _S, c.c_uint32, c.c_char_p, _Z], _I),
     ("uit_load", [_P, c.c_char_p, _Z, _S, _S], _I),
     ("uit_mem", [c.POINTER(c.c_uint32)], None),
@@ -189,6 +191,17 @@ def check_prop(kind, prop, vc, word):
         return None
     parts = out.value.decode("utf-8").split("\x1f")
     return (code.decode("ascii"), parts[0], parts[1], parts[2])
+
+
+def check_decl(rule, args):
+    """None, or (code, what, expected, found, fix): uit_check_decl over the
+    front's packed values, as the MicroPython module's `check_decl`."""
+    a = b(args)
+    out = c.create_string_buffer(1024)
+    code = lib().uit_check_decl(b(rule), a, len(a), out, 1024)
+    if code is None:
+        return None
+    return (code.decode("ascii"),) + tuple(out.value.decode("utf-8").split("\x1f")[:4])
 
 
 def prop_words(kind, prop):

@@ -9,6 +9,12 @@
  *                                       has no such prop; EXPECTED and FIX
  *                                       "" where the message has none
  *
+ *   __moy_uitree_rule(rule, args)
+ *     -> nil                            the rule holds
+ *     -> CODE, WHAT, EXPECTED, FOUND, FIX
+ *                                       a refusal (uit_check_decl: `args` the
+ *                                       layer's packed values)
+ *
  * TYPE is the contract's name of the prop's type ("tpl", "cond", "int",
  * "word", "list:tpl", ...), vc a UIT_VC_* class,
  * word the value where it is a text (nil otherwise).
@@ -47,8 +53,29 @@ static int l_uit_check(lua_State *L)
     return 5;
 }
 
+static int l_uit_rule(lua_State *L)
+{
+    const char *rule = luaL_checkstring(L, 1);
+    size_t n;
+    const char *args = luaL_checklstring(L, 2, &n);
+    char out[1024];
+    const char *code = uit_check_decl(rule, args, n, out, sizeof out);
+    if (!code) return 0;
+    lua_pushstring(L, code);
+    const char *s = out;
+    for (int i = 0; i < 4; i++) {
+        const char *e = strchr(s, '\x1f');
+        size_t k = e ? (size_t)(e - s) : strlen(s);
+        lua_pushlstring(L, s, k);
+        s = e ? e + 1 : s + k;
+    }
+    return 5;
+}
+
 static void moycore_uitree_check_open(lua_State *L)
 {
+    lua_pushcfunction(L, l_uit_rule);
+    lua_setglobal(L, "__moy_uitree_rule");
     lua_pushcfunction(L, l_uit_check);
     lua_setglobal(L, "__moy_uitree_check");
 }

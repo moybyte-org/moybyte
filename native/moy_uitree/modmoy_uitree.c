@@ -1428,6 +1428,29 @@ static mp_obj_t uit_mod_check_prop(size_t n, const mp_obj_t *a)
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(uit_mod_check_prop_obj, 4, 4, uit_mod_check_prop);
 
+// check_decl(rule, args) -> None, or (code, what, expected, found, fix): uit_check_decl over
+// the front's packed values (bytes or str)
+static mp_obj_t uit_mod_check_decl(mp_obj_t rule, mp_obj_t args)
+{
+    char out[1024];
+    mp_buffer_info_t bi;
+    mp_get_buffer_raise(args, &bi, MP_BUFFER_READ);
+    const char *code = uit_check_decl(CSTR(rule), bi.buf, bi.len, out, sizeof out);
+    if (!code)
+        return mp_const_none;
+    mp_obj_t t[5];
+    t[0] = mp_obj_new_str(code, strlen(code));
+    const char *s = out;
+    for (int i = 1; i < 5; i++) {
+        const char *e = strchr(s, 0x1f);
+        size_t k = e ? (size_t)(e - s) : strlen(s);
+        t[i] = mp_obj_new_str(s, k);
+        s = e ? e + 1 : s + k;
+    }
+    return mp_obj_new_tuple(5, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(uit_mod_check_decl_obj, uit_mod_check_decl);
+
 // prop_words(kind, prop) -> its words, comma-separated, or None
 static mp_obj_t uit_mod_prop_words(mp_obj_t kind, mp_obj_t prop)
 {
@@ -1444,6 +1467,7 @@ static const mp_rom_map_elem_t uit_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_layout), MP_ROM_PTR(&uit_mod_layout_obj) },
     { MP_ROM_QSTR(MP_QSTR_check_prop), MP_ROM_PTR(&uit_mod_check_prop_obj) },
     { MP_ROM_QSTR(MP_QSTR_prop_words), MP_ROM_PTR(&uit_mod_prop_words_obj) },
+    { MP_ROM_QSTR(MP_QSTR_check_decl), MP_ROM_PTR(&uit_mod_check_decl_obj) },
     { MP_ROM_QSTR(MP_QSTR_FORMAT), MP_ROM_INT(UIT_FORMAT) },
 };
 static MP_DEFINE_CONST_DICT(uit_globals, uit_globals_table);
