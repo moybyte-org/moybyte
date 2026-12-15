@@ -452,3 +452,30 @@ def test_a_p4_module_reaches_its_rodata_where_it_runs(tmp_path):
     nslots = struct.unpack_from("<I", body, 20)[0]
     segs = {struct.unpack_from("<I", body, 32 + 8 * k + 4)[0] for k in range(nslots)}
     assert elf_xip.SEG_RO not in segs
+
+
+PLT_SRC = r"""
+__attribute__((visibility("default"), noinline)) int moy_t_twice(int v) { return 2 * v; }
+int main(int argc, char **argv) { (void)argv; return moy_t_twice(argc); }
+"""
+
+
+@pytest.mark.skipif(not elf_cart.available("esp32p4"), reason="no riscv32 toolchain")
+def test_a_p4_module_s_plt_reads_its_data_through_s11(tmp_path):
+    """A call to a symbol the module defines with default visibility goes
+    through a PLT stub (Jet's operator new did), whose `auipc t3; lw t3`
+    reads its .got.plt word PC-relatively with no relocation: in place each
+    stub's auipc becomes one instruction off s11, as a .text one does (Jet
+    Teapot's module faulted in its first `new` before)."""
+    src = tmp_path / "plt.c"
+    src.write_text(PLT_SRC)
+    mod = str(tmp_path / "plt.elf")
+    elf_cart.build_module([str(src)], "esp32p4", mod, signed=False)
+    with open(mod, "rb") as f:
+        e = elf_xip.Elf(f.read())
+    assert e.section(".moy.xip") is not None
+    plt = e.section(".plt")
+    assert plt is not None and plt[5] > elf_xip.PLT_HEAD
+    for a in range(plt[3] + elf_xip.PLT_HEAD, plt[3] + plt[5], elf_xip.PLT_ENTRY):
+        w = e.word(a)
+        assert (w >> 15) & 31 == elf_xip.S11 and w & 0x7F in (0x13, 0x03), hex(a)

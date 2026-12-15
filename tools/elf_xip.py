@@ -117,6 +117,7 @@ KEEP = {"BRANCH", "JAL", "CALL", "CALL_PLT", "PCREL_LO12_I", "PCREL_LO12_S", "RE
         "RVC_BRANCH", "RVC_JUMP", "ADD8", "ADD16", "ADD32", "SUB6", "SUB8", "SUB16", "SUB32",
         "SET6", "SET8", "SET16", "SET32", "32_PCREL", "NONE"}
 HI = {"PCREL_HI20", "GOT_HI20"}
+PLT_HEAD, PLT_ENTRY = 32, 16       # RISC-V's PLT: the resolver's header, then a stub a symbol
 LO = {"PCREL_LO12_I", "PCREL_LO12_S"}
 
 
@@ -385,6 +386,27 @@ def analyse(data, ro_pcrel=False):
                 users.setdefault((syms[si][1] + add) & 0xFFFFFFFF, []).append((off, tname))
             if tname not in KEEP:
                 refused.append("%s at %#x (%s)" % (tname, off, syms[si][0] or "a section"))
+
+    # THE PLT: a call to a symbol the module defines but may not bind (C++'s
+    # operator new) goes through a 16-byte stub the link writes with no
+    # relocation, `auipc t3; lw t3, lo(t3)` reading its .got.plt word in the
+    # data: each auipc is one more reference into the data, its lw its user.
+    # The stubs' header, the lazy resolver's, never runs: every .got.plt word
+    # is a data pointer the start fills (JUMP_SLOT, below).
+    plt = e.section(".plt")
+    if plt is not None:
+        for a in range(plt[3] + PLT_HEAD, plt[3] + plt[5], PLT_ENTRY):
+            w0, w1 = e.word(a), e.word(a + 4)
+            if (w0 & 0xFFF) != 0xE17 or (w1 & 0xFFFFF) != 0xE2E03:
+                refused.append("a PLT entry at %#x that is not auipc t3; lw t3" % a)
+                continue
+            target = (a + (w0 & 0xFFFFF000) + _sext(w1 >> 20, 12)) & 0xFFFFFFFF
+            if seg(target) != SEG_RW:
+                refused.append("a PLT entry at %#x reading outside the data" % a)
+                continue
+            census[("PLT", "data")] = census.get(("PLT", "data"), 0) + 1
+            rewrites.append((a, SEG_RW))
+            users[a] = [(a + 4, "PCREL_LO12_I")]
 
     dyn = e.dynamic()
     fixups = []
