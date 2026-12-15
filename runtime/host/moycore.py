@@ -4,9 +4,13 @@ host's Lua run (runtime/host/lua_binding.py), so the host runs a Lua cart throug
 the same glue, the same C and the kernel's Player as a board. A VM's
 `import moycore` is the native module, which always wins over this file.
 
-The Lua half only: a compiled cart's run on the host is runtime/host/wasm_host.py's.
-Raises ImportError where the host cannot build the binding, as a build without
-the native module has none.
+Both halves: a Lua run over the host's Lua binding, and a compiled cart's
+(`run_begin` with no VM, then `wasm_open`) over its wasm binding
+(runtime/host/wasm_binding.py), where WAMR builds for the host -- `WASM`
+answers that, as a board's build answers it. The host's engine is the
+interpreter for every module (runtime/host/moy_wasm.py, CHIP None), so
+`wasm_interp` names no cause. Raises ImportError where the host cannot build
+the Lua binding, as a build without the native module has none.
 """
 
 from __future__ import annotations
@@ -52,6 +56,145 @@ class _Map:
         self.cells, self.w, self.h = cells, w, h
 
 
+def __getattr__(name):
+    if name == "WASM":
+        # 1 when the host's compiled-cart run builds and loads (WAMR for the
+        # host): a board's build flag, asked when a console maps its runtimes.
+        import wasm_binding
+        return int(wasm_binding.HostWasmRun.available())
+    raise AttributeError(name)
+
+
+_SPEAKER = [None]   # the console's mix a compiled run's `snd` stream adds into
+
+
+def speaker(out):
+    """The console's mix (audio_session.PcmPump) a compiled run's `snd`
+    stream is added into while the run is open: the host's speaker mixer,
+    where a board's stream goes to moy_audio's."""
+    _SPEAKER[0] = out
+
+
+_NEXT = [0]         # a compiled run's handle: negative, apart from the C rows'
+
+
+class _Compiled:
+    """A compiled run in its row of the runs open: the console's buffers
+    `run_begin` was handed, the images, scenes and pmem file put before
+    `wasm_open`, then the run itself (wasm_binding.HostWasmRun), whose C
+    opens the console with the module."""
+
+    def __init__(self, console):
+        _NEXT[0] -= 1
+        self.h = _NEXT[0]
+        self.console = console
+        self.images = {}
+        self.scenes = []
+        self.pmem_path = None
+        self.run = None
+        self.closed = False
+
+    def handle(self):
+        if self.closed:
+            return 0
+        return self.h if self.run is None or self.run.handle() else 0
+
+    def use(self):
+        return self.run is None or self.run.use()
+
+    def image_put(self, name, text):
+        self.images[name] = text
+
+    def scene_put(self, name, text):
+        self.scenes.append((name, text))
+
+    def open(self, path, main, pages, swapped, writable, ring, app, lay, exts):
+        c = self.console
+        from wasm_binding import HostWasmRun
+        self.run = r = HostWasmRun(
+            c["fb"], c["w"], c["h"], path, main, pages, sheet=c["sheet"],
+            tilemap=c["map"], wire=c["wire"], wire_swapped=swapped, flags=c["flags"],
+            cfg=c["cfg"], files=path, writable=writable, ring=ring, app=app,
+            exts=exts, images=self.images or None, scenes=self.scenes,
+            world=c["world"], snap=c["snap"], aq=c["aq"])
+        self.images = self.scenes = None
+        r.pmem_to(self.pmem_path)
+        # _layout, then _init, as a Lua run's load() runs them: the glue's
+        # `init` hook has nothing left to do, and a trap in either is a
+        # start error.
+        err = r.layout(*lay) if lay is not None else None
+        if not isinstance(err, str):
+            err = r.init()
+        if err:
+            return err
+        sp = _SPEAKER[0]
+        if sp is not None:
+            sp.stream = r
+        return None
+
+    def _live(self):
+        if self.run is None:
+            raise RuntimeError("moycore: the compiled run is not open")
+        return self.run
+
+    def tick(self, dt, draw=True):
+        return self._live().tick(dt, draw)
+
+    def layout(self, w, h, fs):
+        return self._live().layout(w, h, fs)
+
+    def retarget(self, buf):
+        self._live().retarget(buf)
+
+    def view(self):
+        return self.run.view() if self.run is not None else None
+
+    def pmem_to(self, path):
+        if self.run is None:
+            self.pmem_path = path
+            return bool(path)
+        return self.run.pmem_to(path)
+
+    def pmem_flush(self):
+        return self.run.pmem_flush() if self.run is not None else 0
+
+    def pmem(self):
+        if self.run is None:
+            return False, [0] * 256
+        return self.run.pmem()
+
+    def get_global(self, name):
+        return None
+
+    def get_global_len(self, name):
+        return None
+
+    def exec(self, src, name):
+        return "a compiled cart has no chunks to run"
+
+    def call(self, fn, args):
+        return "a compiled cart has no chunks to run"
+
+    def flag_xor(self, n, mask):
+        pass
+
+    def heap(self):
+        return None
+
+    def snd_counts(self):
+        return self._live().snd_counts()
+
+    def close(self):
+        self.closed = True
+        r, self.run = self.run, None
+        if r is None:
+            return
+        sp = _SPEAKER[0]
+        if sp is not None and getattr(sp, "stream", None) is r:
+            sp.stream = None
+        r.close()
+
+
 def run_begin(fb, w, h, wire, sheet_pix, map_cells, map_w, map_h, snap, aq,
               pmem_img, cfg, flags, vm, app=None, cart=None):
     """The console over the caller's buffers and the VM opened on it, as the
@@ -60,12 +203,22 @@ def run_begin(fb, w, h, wire, sheet_pix, map_cells, map_w, map_h, snap, aq,
     `app` the app's run (moy_app's `run()`) or None; `cart`, the cart's
     folder or None, is whose scripts `load` runs after its chunks, and where
     the run reads its pmem and, with `map_cells` WORLD_OWN, its map, tile
-    flags and scenes (native/moycore/moycore_files.h, THE RUN'S WORLD)."""
-    if not vm:
-        raise RuntimeError("moycore: a compiled cart runs on wasm_host here")
+    flags and scenes (native/moycore/moycore_files.h, THE RUN'S WORLD).
+    `vm` False is a compiled cart's console, which `wasm_open` opens with
+    its module."""
     world = isinstance(map_cells, int)
     if world and not cart:
         raise ValueError("run_begin: WORLD_OWN wants the cart's folder")
+    if not vm:
+        r = _Compiled({"fb": fb, "w": w, "h": h, "wire": wire, "sheet": sheet_pix,
+                       "map": (_Map(map_cells, map_w, map_h)
+                               if map_cells is not None and not world else None),
+                       "flags": None if world else flags, "cfg": cfg, "world": world,
+                       "snap": snap, "aq": aq})
+        _prune()
+        _RUNS[r.h] = r
+        _CUR[0] = r.h
+        return r.h
     r = _lb.HostLuaRun(fb, w, h, sheet_pix,
                        _Map(map_cells, map_w, map_h) if map_cells is not None and not world
                        else None,
@@ -88,6 +241,8 @@ def use(h):
         _prune()
         return False
     _CUR[0] = h
+    if isinstance(r, _Compiled):
+        r.use()
     return True
 
 
@@ -351,6 +506,48 @@ def pmem_image(out):
     for i in range(min(len(out), 256)):
         out[i] = img[i]
     return dirty
+
+
+# -- the compiled cart (native/moycore/moycore_wasm.c's verbs) ----------------
+
+def wasm_open(path, main, pages, chip, fmt, swapped, unsigned_ok, writable, ring,
+              app, lay, exts):
+    """The current run's module opened on its console (`run_begin` with no
+    VM): main.wasm in folder `path` with `pages` of memory, `writable` its
+    "writable" entries NUL-joined (None for none), `ring` its audio_ring,
+    `app` its app's run, `lay` the surface its `_layout` is first called
+    with (None: none), `exts` its extensions (lua_ext.wasm_exts); then
+    `_layout` and `_init`. None, or the error text. The host's engine
+    interprets main.wasm itself, so `chip`, `fmt` and `unsigned_ok`, which
+    choose and admit a board's compiled module, choose nothing here."""
+    del chip, fmt, unsigned_ok
+    r = _run()
+    if not isinstance(r, _Compiled) or r.run is not None:
+        raise RuntimeError("moycore: wasm_open wants a run begun with no VM")
+    return r.open(path, main, int(pages), bool(swapped),
+                  writable.split("\0") if writable else None, ring, app, lay, exts)
+
+
+def wasm_interp():
+    """Why the open run plays on the interpreter, or None: the host's engine
+    interprets every module, which is its full speed, not a fallback."""
+    return None
+
+
+def wasm_table():
+    """The import table a compiled run links against, each name's WAMR
+    signature by name (wasm_binding.table)."""
+    import wasm_binding
+    return wasm_binding.table()
+
+
+def snd_counts():
+    """The open compiled run's `snd` stream as wasm_binding.HostWasmRun
+    counts it: (queued, played, starved, room)."""
+    r = _run()
+    if not isinstance(r, _Compiled):
+        raise RuntimeError("moycore: no compiled run")
+    return r.snd_counts()
 
 
 def close():

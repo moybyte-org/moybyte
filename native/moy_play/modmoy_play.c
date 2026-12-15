@@ -17,7 +17,7 @@
 //                     (MOY_WASM).
 //
 // The Player (moy_play.h), the VM's alone -- on CPython the host's runs are
-// runtime/lua_host.py's and runtime/host/wasm_host.py's:
+// device/moycore_glue.py's over runtime/host/moycore.py:
 //
 //   launch(path, paced[, flags]) -> run   the cart's verdict and its runtime's
 //                                row; flags HOME, UNSIGNED feed the stop verdict

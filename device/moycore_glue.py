@@ -841,6 +841,14 @@ class MoycoreRun:
 
 # -- the compiled cart (docs/history/wasm_tier_plan_2026-09.md, phase 3) ------------
 
+def _granted(run):
+    """The permissions `run`'s Player granted at its launch check, or None
+    for a run with no Player (a wallpaper's, runtime/system/wallpaper.py),
+    which is granted nothing."""
+    player = getattr(run, "player", None)
+    return getattr(player, "granted", None)
+
+
 def _module(gate, path, main):
     """(file, interp, size) of the module this console loads for the cart in
     folder `path` (moy_play.module: native/moy_play/moy_play_cart.c), inside
@@ -1326,7 +1334,7 @@ class WasmRun(MoycoreRun):
         # the engine checks everything else either way. The engine raises
         # MemoryError when it cannot hold the module file, and a run left
         # open here would refuse every later cart's run_begin.
-        unsigned_ok = admits_unsigned(ws.run.player.granted)
+        unsigned_ok = admits_unsigned(_granted(ws.run))
         writable = cart.get("writable") or ()
         joined = "\0".join(writable) if writable else None
         ring = cart.get("audio_ring") or 0
@@ -1613,7 +1621,7 @@ class WasmRuntime:
         why) with -3 for a refusal."""
         path = cart["path"]
         main = cart.get("main", "main.wasm")
-        unsigned_ok = admits_unsigned(self.ws.run.player.granted)
+        unsigned_ok = admits_unsigned(_granted(self.ws.run))
         found = _module(None, path, main)
         if found is not None and not found[1]:
             code, err = start(found[0], _moy_play.sha(path + "/" + main), False, unsigned_ok)

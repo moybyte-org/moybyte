@@ -375,7 +375,7 @@ def _wasm_game(carts, title):
 
 
 def _ticks(pl):
-    return pl.lua._run.pmem()[1][1]
+    return pl.lua.pmem_cells()[1]
 
 
 def test_two_compiled_games_run_side_by_side_each_in_its_session(tmp_path):

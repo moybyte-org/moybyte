@@ -504,9 +504,9 @@ A load that runs out of memory anyway -- the heap in more pieces than the
 free total suggests -- gets the same notice: every allocation failure on the
 start path, the engine's and moycore's and WAMR's "allocate ... failed", reads
 `out of memory: ...`, and a MemoryError reads the same. The host twin refuses
-by the same header against `wasm_host.MEMORY_LIMIT`, the biggest board's
+by the same header against `moy_wasm.MEMORY_LIMIT` (runtime/host/moy_wasm.py), the biggest board's
 PSRAM, so a cart the host refuses is one no board could run; it has no page
-window, and `wasm_host.PAGES_FROM` and `PAGES_ROOM` give it a board's.
+window, and `moy_wasm.PAGES_FROM` and `PAGES_ROOM` give it a board's.
 
 ## A cart built for a newer console
 
@@ -822,7 +822,7 @@ load and `device/moycore_glue.WasmRuntime.footprint`'s pre-check (via
 footprint also counts the module file as RESIDENT rather than reused -- the
 "module file is gone before its memory is allocated" guarantee above is
 AOT's alone, so an interpreted cart's file and its linear memory are two live
-allocations, not one reused as the other. The host (`runtime/host/wasm_host.py`)
+allocations, not one reused as the other. The host (`runtime/host/moy_wasm.py`)
 always sizes by this rule too, because it always interprets. Measured peaks,
 the margin and the classic-vs-fast decision are #158's.
 

@@ -23,8 +23,8 @@ if native_build.cc() is None:
 
 @pytest.fixture(scope="module")
 def lib():
-    from runtime import wasm_binding, wasm_host
-    if not wasm_host.available():
+    from runtime import moy_wasm, wasm_binding
+    if not moy_wasm.available():
         pytest.skip("no host wasm tier: %s" % wasm_binding.why_unavailable())
     d = wasm_binding._lib()
     d.wasm_runtime_register_natives_sorted.argtypes = [

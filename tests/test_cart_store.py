@@ -1500,10 +1500,10 @@ def test_a_cart_too_big_to_run_is_refused_before_its_download(tmp_path):
     """The Player's own check -- the engine's footprint for the index's
     `memory` and this console's module, against what the engine reports free
     -- asked on the CART screen, so a console never downloads a cart it would
-    refuse to load. On the host the limit is wasm_host.MEMORY_LIMIT."""
-    from runtime import wasm_host
+    refuse to load. On the host the limit is moy_wasm.MEMORY_LIMIT."""
+    from runtime import moy_wasm
     gpl, mit, net = _shelves(tmp_path)
-    big = wasm_host.MEMORY_LIMIT // 65536 + 1
+    big = moy_wasm.MEMORY_LIMIT // 65536 + 1
     mit.add("huge", name="Huge Game")
     mit.carts[-1]["memory"] = big
     mit.files["index.json"] = mit.index()

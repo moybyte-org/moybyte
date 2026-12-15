@@ -354,8 +354,8 @@ def test_a_compiled_cart_is_a_wallpaper_through_the_wasm_runtime(tmp_path):
     """The hello compiled cart as the backdrop: started by
     `ws.runtimes["wasm"]` and drawn on the wallpaper's canvas, with the
     console's audio stream left where it was."""
-    from runtime import wasm_host
-    if not wasm_host.available():
+    from runtime import moy_wasm
+    if not moy_wasm.available():
         pytest.skip("no host wasm binding")
     carts = str(tmp_path / "carts")
     host_app.moy_carts.ensure_dirs(carts)
@@ -369,7 +369,7 @@ def test_a_compiled_cart_is_a_wallpaper_through_the_wasm_runtime(tmp_path):
     before = bytes(gc._buf)
     _hosted(ws, "Hello Wasm")
     w = ws.wallpaper
-    assert type(w._wp_run.h).__name__ == "WasmHostRun"
+    assert type(w._wp_run.h).__name__ == "WasmRun"
     assert getattr(out, "stream", None) is stream
     drv = host_app.ConsoleDriver(ws)
     for _ in range(3):

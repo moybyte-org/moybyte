@@ -911,8 +911,8 @@ class Workstation:
         # The cart-runtime seam (#67, native/moy_wasm/README.md): a
         # manifest's "runtime" name -> factory(ns, src) returning a running cart
         # handle (.init/.update/.draw callables + .close()). build_workstation
-        # maps "lua" to moycore_glue's run (over runtime/host/moycore.py) and "wasm"
-        # to runtime/wasm_host's; the device maps moycore_glue's. A runtime this build lacks is an
+        # maps "lua" and "wasm" to moycore_glue's runs (over runtime/host/moycore.py
+        # and runtime/host/moy_wasm.py), as a device does. A runtime this build lacks is an
         # ABSENT KEY, and a cart naming it opens the error panel.
         self.runtimes = {}
         # OTA firmware updater (#53): injected by the device (moy_ota.OtaUpdater); None

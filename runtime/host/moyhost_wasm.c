@@ -237,7 +237,7 @@ static const char *or_oom(const char *msg, const char *what)
  * host twin refuses a cart over its configured limit by the same arithmetic
  * a board refuses one over its free PSRAM. `pages_from` is the board's
  * moy_pages_from(): 0 for a board with no page window, every block in one
- * piece, as the host is (wasm_host.PAGES_FROM). */
+ * piece, as the host is (moy_wasm.PAGES_FROM, runtime/host/moy_wasm.py). */
 void hw_footprint(uint64_t memory, uint64_t module_len, uint64_t pages_from, uint64_t *total,
                   uint64_t *block)
 {
@@ -245,7 +245,7 @@ void hw_footprint(uint64_t memory, uint64_t module_len, uint64_t pages_from, uin
 }
 
 /* interp_footprint's twin: the host always interprets a cart's own main.wasm
- * (there is no AOT tier here), so this is the one WasmHostRuntime sizes by. */
+ * (there is no AOT tier here), so this is the one the host's moy_wasm sizes by. */
 void hw_interp_footprint(uint64_t memory, uint64_t module_len, uint64_t pages_from,
                          uint64_t *total, uint64_t *block)
 {
@@ -772,6 +772,22 @@ int hw_world(host_wasm *r, const char *dir, int world, int scenes)
 
 int hw_get_view(host_wasm *r, int *w, int *h)
 { return r->rh ? moycore_run_view(&WRUN.c, w, h) : 0; }
+
+/* The run's handle (moycore_run_handle), 0 once its row has gone: what
+ * runtime/host/moycore.py's `use` and `runs` hold a compiled run by. */
+uint32_t hw_handle(host_wasm *r)
+{ return r != NULL && r->rh && moycore_run_of(r->rh) != NULL ? r->rh : 0u; }
+
+/* The run's row made current, as a board's `moycore.use` makes it: the
+ * kernel's Player ticks the current row (moycore_frame). 1, or 0 once the
+ * row has gone. */
+int hw_use(host_wasm *r)
+{
+    moycore_run *row = r != NULL && r->rh ? moycore_run_of(r->rh) : NULL;
+    if (row == NULL) return 0;
+    moycore_run_use(row);
+    return 1;
+}
 
 /* The manifest's "audio_ring": `snd`'s queue `depth` frames deep, in the
  * boards' range (native/moy_audio/moy_audio_snd.h's 64..65536). 0, or -1

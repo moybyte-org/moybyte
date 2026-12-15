@@ -225,8 +225,8 @@ WASM = tuple(n for n in NAMES if C.wasm_fixture(n))
 
 
 def _wasm_or_skip():
-    from runtime import wasm_binding, wasm_host
-    if not wasm_host.available():
+    from runtime import moy_wasm, wasm_binding
+    if not moy_wasm.available():
         why = wasm_binding.why_unavailable() or "unknown"
         if os.environ.get("CI") or os.environ.get("MOYBYTE_REQUIRE_HOST_WASM"):
             pytest.fail("the host wasm binding did not build: %s" % why)

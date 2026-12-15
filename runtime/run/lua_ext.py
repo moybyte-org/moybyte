@@ -187,13 +187,12 @@ MOY_BUTTONS = ("left", "right", "up", "down", "a", "b", "run")
 
 # -- the frame seam, once for both Lua tiers ---------------------------------
 #
-# The glue (device/moycore_glue.py, every tier's Lua cart and a board's
-# compiled one) and the host's compiled-cart runtime (runtime/host/wasm_host.py) do
-# the same three things around every tick the kernel's Player does not run:
-# fill the snapshot slots libmoy reads, apply the cart's view() declaration,
-# and drain the audio queue through the api closures. They differ only in
-# WHERE the ABI constants come from -- the `moycore` module, `wasm_binding` on
-# the host -- so each resolves its own indices once and the bodies are these.
+# The glue (device/moycore_glue.py, every tier's Lua and compiled cart) and
+# the runs beside it (a native game's, runtime/run/elf_run.py) do the same
+# three things around every tick the kernel's Player does not run: fill the
+# snapshot slots libmoy reads, apply the cart's view() declaration, and drain
+# the audio queue through the api closures. Each resolves its ABI constants
+# from its own module once, and the bodies are these.
 #
 # That is the same argument MOY_BUTTONS above records, applied one level up: a
 # seam written twice diverges in the half nobody runs, and the d-pad incident

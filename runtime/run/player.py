@@ -101,7 +101,7 @@ SCRIPT_TYPE = "script"
 BAR_TYPES = ("tool", "app", SCRIPT_TYPE)
 # The runtimes whose run reads its own world from its cart's folder in C
 # (native/moycore/moycore_files.h, THE RUN'S WORLD): device/moycore_glue.py's
-# MoycoreRun and WasmRun, runtime/host/wasm_host.py's WasmHostRun.
+# MoycoreRun and WasmRun, on every tier.
 _C_WORLD = ("lua", "wasm")
 
 # The optional features this build implements (moy SPEC.md 10). A cart whose
@@ -1917,9 +1917,8 @@ class Player(PlayerDiag):
     def _start_runtime(self, runtime, ns, src, t0, h0, t_pre):
         """Start a cart on a runtime other than the console's Python: `"lua"`
         (#67) or `"wasm"` (native/moy_wasm/README.md), through the factory
-        `ws.runtimes` maps it to -- moycore_glue's runs on every tier,
-        runtime/wasm_host.WasmHostRun for a compiled cart on the host, and
-        runtime/run/elf_run.ElfGame for a native cart on every tier. The cart gets the SAME make_api namespace a Python cart got
+        `ws.runtimes` maps it to -- moycore_glue's runs on every tier, a
+        compiled cart's included, and runtime/run/elf_run.ElfGame for a native cart on every tier. The cart gets the SAME make_api namespace a Python cart got
         (a Lua factory registers those callables as the cart's globals; a wasm
         one reads its config and pmem from it), so permission gating, pmem,
         audio and quit() semantics are identical by construction. No

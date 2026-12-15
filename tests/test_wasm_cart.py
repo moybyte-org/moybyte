@@ -39,7 +39,7 @@ import types
 
 import pytest
 
-from runtime import audio_session, host_app
+from runtime import audio_session, host_app, moycore
 from tools import wasm_cart, wat
 import pixel_goldens
 from ws_helpers import editor_row, open_cart, settle_badges
@@ -55,8 +55,8 @@ _DT = 1.0 / 30.0
 
 
 def _binding_or_skip():
-    from runtime import wasm_binding, wasm_host
-    if wasm_host.available():
+    from runtime import moy_wasm, wasm_binding
+    if moy_wasm.available():
         return
     why = wasm_binding.why_unavailable() or "unknown"
     if os.environ.get("CI") or os.environ.get("MOYBYTE_REQUIRE_HOST_WASM"):
@@ -127,7 +127,7 @@ def test_the_hello_cart_runs_from_the_launcher(tmp_path):
     assert "wasm" in ws.runtimes
     open_cart(ws, "Hello Wasm")
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
-    assert type(ws.run.player.lua).__name__ == "WasmHostRun"
+    assert type(ws.run.player.lua).__name__ == "WasmRun"
     _frames(ws, 30)
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
     assert ws.run.player.update is not None
@@ -207,7 +207,7 @@ def test_the_tier_cart_streams_and_traps_on_the_host(tmp_path):
     ws = host_app.build_workstation(_store(tmp_path, _tier))
     open_cart(ws, "Tier Wasm")
     _frames(ws, 10)
-    queued, played, _starved, room = ws.run.player.lua.snd_counts()[:4]
+    queued, played, _starved, room = moycore.snd_counts()[:4]
     assert queued > 0 and played > 0 and queued - played + room == 2048
     ws.input.set_held("a", True)
     for _ in range(3):
@@ -239,7 +239,7 @@ COUNTER = """
 
 
 def _pmem(ws):
-    return ws.run.player.lua._run.pmem()[1]
+    return ws.run.player.lua.pmem_cells()
 
 
 def test_the_hooks_run_under_the_tick_model(tmp_path):
@@ -438,10 +438,9 @@ def test_a_carts_samples_reach_the_audio_output_at_the_rate(tmp_path):
         tmp_path, _wat_cart("Tone", TONE, 1)))
     open_cart(ws, "Tone")
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
-    run = ws.run.player.lua
-    assert ws.audio_out.stream is run._run
+    assert ws.audio_out.stream is not None, "the run's stream is not in the mix"
     _frames(ws, 300)
-    queued, played, starved, room = run.snd_counts()
+    queued, played, starved, room = moycore.snd_counts()
     assert _pmem(ws)[0] == queued
     assert queued - played == 2048 - room
     assert starved == 0
@@ -705,7 +704,7 @@ def test_the_sync_walk_leaves_the_module_home(tmp_path):
 # native/moy_wasm/README.md: a cart above the floor is allowed, and a
 # console that cannot fit it refuses at launch with a plain notice -- never an
 # error panel, never a crash. The host refuses by its configured limit
-# (wasm_host.MEMORY_LIMIT) with the boards' own footprint arithmetic.
+# (moy_wasm.MEMORY_LIMIT) with the boards' own footprint arithmetic.
 
 HUGE = os.path.join(FIXTURES, "huge.moy")
 
@@ -892,9 +891,9 @@ def test_the_hosts_configured_limit_is_what_it_refuses_by(tmp_path, monkeypatch)
     """The host twin behaves as a board does: a cart whose footprint is over
     MEMORY_LIMIT gets the notice, and the same cart under it runs."""
     _binding_or_skip()
-    from runtime import wasm_host
+    from runtime import moy_wasm
     ws = host_app.build_workstation(_store(tmp_path, _hello))
-    monkeypatch.setattr(wasm_host, "MEMORY_LIMIT", 300 * 1024)
+    monkeypatch.setattr(moy_wasm, "MEMORY_LIMIT", 300 * 1024)
     open_cart(ws, "Hello Wasm")
     assert ws.run.player.notice == ("Hello Wasm needs 0.5 MB of memory to run. This "
                                 "console has 0.2 MB free. Restarting the console "
@@ -914,11 +913,11 @@ def test_a_heap_cut_too_fine_for_pages_opens_the_notice_before_the_load(tmp_path
     total would have passed it and the load then failed for want of pieces.
     With the pages there, the same cart goes on to its load."""
     _binding_or_skip()
-    from runtime import wasm_host
+    from runtime import moy_wasm
     mb = 1024 * 1024
     ws = host_app.build_workstation(_store(tmp_path, _huge))
-    monkeypatch.setattr(wasm_host, "MEMORY_LIMIT", 128 * mb)
-    monkeypatch.setattr(wasm_host, "PAGES_FROM", 256 * 1024)
+    monkeypatch.setattr(moy_wasm, "MEMORY_LIMIT", 128 * mb)
+    monkeypatch.setattr(moy_wasm, "PAGES_FROM", 256 * 1024)
     loads = []
 
     class Loads(_Runtime):
@@ -927,7 +926,7 @@ def test_a_heap_cut_too_fine_for_pages_opens_the_notice_before_the_load(tmp_path
             raise RuntimeError("refused: the load was reached")
 
     rt = ws.runtimes["wasm"] = Loads(ws.runtimes["wasm"])
-    monkeypatch.setattr(wasm_host, "PAGES_ROOM", 8 * mb)      # 128 MB free, 8 MB of it pages
+    monkeypatch.setattr(moy_wasm, "PAGES_ROOM", 8 * mb)      # 128 MB free, 8 MB of it pages
     cart = next(c for c in ws.carts.all if c["title"] == "Huge Wasm")
     assert rt.footprint(cart)[0] < rt.memory()[0], "the plain free total would pass it"
     open_cart(ws, "Huge Wasm")
@@ -937,7 +936,7 @@ def test_a_heap_cut_too_fine_for_pages_opens_the_notice_before_the_load(tmp_path
                         "enough."), p.notice
     assert p.notice_title == "Too big for this console." and loads == []
     ws.spine.exit_to_caller()
-    monkeypatch.setattr(wasm_host, "PAGES_ROOM", 128 * mb)    # the same free, all pages
+    monkeypatch.setattr(moy_wasm, "PAGES_ROOM", 128 * mb)    # the same free, all pages
     open_cart(ws, "Huge Wasm")
     assert ws.run.player.notice is None and len(loads) == 1
     assert ws.run.player.cart_error.endswith("refused: the load was reached")
@@ -1269,12 +1268,12 @@ def test_a_load_refused_for_an_import_type_opens_the_update_notice(tmp_path, mon
     comparison did not read, an extension's -- opens the same notice, never
     the error panel, and keeps the engine's words as the detail."""
     _binding_or_skip()
-    from runtime import wasm_host
+    import moycore_glue
     err = "imports moybyte.ui_row, which is not in its extension's table at that type"
 
     def refused(self, ws, ns, src):
         raise RuntimeError(err)
-    monkeypatch.setattr(wasm_host.WasmHostRun, "__init__", refused)
+    monkeypatch.setattr(moycore_glue.WasmRun, "__init__", refused)
     ws = host_app.build_workstation(_store(tmp_path, _hello))
     open_cart(ws, "Hello Wasm")
     p = ws.run.player

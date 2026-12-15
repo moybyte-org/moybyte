@@ -293,20 +293,26 @@ def build_workstation(carts_dir=None, sys_size=None, font_scale=1,
     # over runtime/host/moycore.py, the C a board runs (moycore_lua.c) and the
     # kernel's Player (moy_play.c) by ctypes. A "lua" cart with no binding opens
     # the Player's runtime-missing panel, exactly as a device build without the
-    # module does. A "wasm" cart runs on runtime/wasm_binding: libmoy's import
-    # table over WAMR built for Linux at the boards' pin; no compiler (or no
-    # WAMR) is an absent key.
+    # module does. A "wasm" cart runs through the same glue's WasmRun, over
+    # runtime/host/moy_wasm.py: libmoy's import table over WAMR built for
+    # Linux at the boards' pin; no compiler (or no WAMR) is an absent key.
     host_canvas.install()
     import moycore_glue                 # device/, on the path host_canvas puts it
-    import wasm_host
 
     def _runtimes(ws):
         runtimes = {}
         lua = moycore_glue.make_moycore_runtime(ws)
         if lua is not None:
             runtimes["lua"] = lua
-        if wasm_host.available():
-            runtimes["wasm"] = wasm_host.WasmHostRuntime(ws)
+        # A compiled cart: the boards' WasmRun on moycore's console, over the
+        # host's engine (runtime/host/moy_wasm.py) where WAMR builds; its
+        # `snd` stream adds into this console's mix, as a board's goes to
+        # its speaker's.
+        wasm = moycore_glue.make_wasm_runtime(ws)
+        if wasm is not None:
+            import moycore
+            moycore.speaker(ws.audio_out)
+            runtimes["wasm"] = wasm
         from runtime import elf_binding
         if elf_binding.available():
             from runtime.elf_run import ElfRuntime
