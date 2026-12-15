@@ -2336,7 +2336,10 @@ def _pmem(ssh, folder, tmp):
     d.mkdir(parents=True)
     (d / "pmem.bin").write_bytes(data)
     from runtime.carts import moy_carts
-    return moy_carts.load_pmem(str(d))
+    from runtime.toolkit import widgets
+    pm = widgets.Pmem()
+    moy_carts.load_pmem(str(d), pm.cells)
+    return [pm.cell(i) for i in range(pm.CELLS)]
 
 
 @needs("headless")
@@ -3798,10 +3801,6 @@ def _absent(zero, runtime, why):
 
 
 SERVICES = "__import__('zero_host').SERVICES[0]"
-# The SSH switch written to the store's settings with the store host stopped
-# (Zero.repl), for the boot that follows.
-SSH_ROW = ("import moy_docs, zero_host\n_s = moy_docs.load_system(zero_host.CARTS_DIR)\n"
-           "_s['ssh'] = %r\nmoy_docs.save_system(_s, zero_host.CARTS_DIR)\ndel _s\n")
 
 
 def _tagged_eval(zero, expr):
@@ -3864,10 +3863,9 @@ def test_a_zero_s_runtimes_started_and_stopped_leave_no_memory_behind(zero, tmp_
         # memory until the next boot (device/zero_shell.py, switched), so the
         # switch is set before the reset that makes the services host
         with zero.repl(clean=False) as r:
-            ssh_was = r.eval("__import__('moy_docs').load_system(__import__('zero_host')"
-                             ".CARTS_DIR).get('ssh', True) is not False")
-            if ssh_was:
-                r.run(SSH_ROW % False)
+            ssh_was = r.eval("__import__('moy_docs').load_system(%r).get('ssh')" % CARTS)
+            if ssh_was is not False:
+                r.run(SSH_ROW % (CARTS, False, CARTS))
             r.mkdirs(dst)
             for f in sorted(os.listdir(ECHO_CART)):
                 data = (ECHO_CART / f).read_bytes()
@@ -3894,8 +3892,8 @@ def test_a_zero_s_runtimes_started_and_stopped_leave_no_memory_behind(zero, tmp_
                     over["lua"] = got
         finally:
             with zero.repl(clean=False) as r:
-                if ssh_was:
-                    r.run(SSH_ROW % True)
+                if ssh_was is not False:
+                    r.run(SSH_ROW % (CARTS, ssh_was, CARTS))
                 r.remove(dst)
     with zero.quiet() as r:
         has_xip = "XIP 1" in r.run("try:\n import moy_xip\n print('XIP 1')\n"
