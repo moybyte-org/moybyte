@@ -19,7 +19,7 @@ Carts draw in 64 indexed colours on a 320×240 screen on every target. The shell
 around them adapts to the screen, from a 320×240 handheld to a 10″ desktop.
 
 This repo is the reference implementation of
-[moy core 0.4](https://gitlab.com/moybyte-group/moy-spec), the public spec for the
+[moy core 0.4](https://github.com/moybyte-org/moy-spec), the public spec for the
 cart format and its verbs.
 
 <p align="center">
@@ -75,7 +75,7 @@ Tap a tile to read about it.
 <td width="33%" valign="top"><details><summary><img src="docs/media/features/browser.gif" width="192" height="144" alt="A console's screen lifting off into a browser window"><br><b>In the browser</b></summary>The same console runs in a tab and keeps your carts there. A board can also serve it over WiFi, so a phone or laptop edits that board’s carts.</details></td>
 </tr>
 <tr>
-<td width="33%" valign="top"><details><summary><img src="docs/media/features/compiled.gif" width="192" height="144" alt="A spinning wireframe cube"><br><b>Compiled carts</b></summary>C, C++ or Rust compiled to WebAssembly instead of Python or Lua. A board runs it natively for its own chip; the browser console runs it on the browser's own engine. Doom and Jet Teapot are compiled carts (moy-spec's <a href="https://gitlab.com/moybyte-group/moy-spec">COMPILED.md</a>).</details></td>
+<td width="33%" valign="top"><details><summary><img src="docs/media/features/compiled.gif" width="192" height="144" alt="A spinning wireframe cube"><br><b>Compiled carts</b></summary>C, C++ or Rust compiled to WebAssembly instead of Python or Lua. A board runs it natively for its own chip; the browser console runs it on the browser's own engine. Doom and Jet Teapot are compiled carts (moy-spec's <a href="https://github.com/moybyte-org/moy-spec">COMPILED.md</a>).</details></td>
 <td width="33%" valign="top"><details><summary><img src="docs/media/features/getcarts.gif" width="192" height="144" alt="A cartridge dropping from a cloud onto a shelf as a progress bar fills"><br><b>Get Carts</b></summary>The console's store installs carts other people publish, over WiFi on a board or in the browser, showing each cart's licence before it fetches. The catalogue is <a href="https://github.com/moybyte-org/carts">moybyte-org/carts</a>.</details></td>
 <td width="33%" valign="top"><details><summary><img src="docs/media/features/yours.gif" width="192" height="144" alt="A window's wallpaper cycling through patterns while an icon is repainted"><br><b>Make it yours</b></summary>Wallpapers — a cart can be one, running live — and window themes are editable on the console, from the Appearance app and its Edit theme….</details></td>
 </tr>
@@ -169,7 +169,7 @@ Doom and Jet Teapot.
 ## The spec
 
 The cart format and verbs are a public spec,
-[moybyte-group/moy-spec](https://gitlab.com/moybyte-group/moy-spec) (MIT), so carts
+[moybyte-org/moy-spec](https://github.com/moybyte-org/moy-spec) (MIT), so carts
 don't depend on this implementation. It has `SPEC.md`, its own browser player, a
 `moy` command-line tool (`new`, `play`, `build`, `push`, `install`, `port`, …)
 and a PICO-8 converter. The spec covers what a game uses; the shell, editors,

@@ -1,7 +1,7 @@
 # libmoy (audio) — vendored, verbatim
 
 `moy_audio.c` / `moy_audio.h` are **copied unmodified** from
-[moy-spec](https://gitlab.com/moybyte-group/moy-spec)'s `libmoy/` — the moy console
+[moy-spec](https://github.com/moybyte-org/moy-spec)'s `libmoy/` — the moy console
 as a C library. MIT, same as this directory's `LICENSE`.
 
 **Which commit, and whether this copy still matches it, is recorded in

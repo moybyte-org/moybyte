@@ -49,10 +49,10 @@ before every command, so a relative path or a bare `make`/`git`/build lands
 there: `cd <your worktree> && …` in the same command, or use absolute paths,
 every time, for edits, builds, tests and git alike. Before your first commit,
 check `git -C <main checkout> status` shows nothing of yours. Commit by
-pathspec, one commit per landed outcome. Start from `gitlab/next`
-(`tools/worktree.py new NAME --from gitlab/next`). When the phase is done, push
-your branch to `gitlab` and open a merge request to `next` (`glab mr create -R
-moybyte-group/moybyte --target-branch next`) whose description is your report
+pathspec, one commit per landed outcome. Start from `origin/next`
+(`tools/worktree.py new NAME --from origin/next`). When the phase is done, push
+your branch to `origin` and open a pull request to `next` (`gh pr create -R
+moybyte-org/moybyte --base next`) whose description is your report
 and names the issues it touches (`Refs #N`: `next` is not the default branch, so
 a `Closes` there closes nothing). Never merge it, and never push `next`, `dev` or
 `master`: the main session merges each branch into `next` on your focused tests,
@@ -70,6 +70,6 @@ print or copy the OTA signing key.
 Spawn no sub-agents.
 
 When the phase is done, or when you are blocked, stop and report (and open the
-merge request when done): the commits, what
+pull request when done): the commits, what
 you decided and why, which tests you ran and their results, and what is left for the next
 phase, written so a fresh agent could pick it up from your report alone.

@@ -9,8 +9,7 @@
 # PPA; Node.js 24 and CMake 4.4 from their release archives. Plus what ci.yml
 # installs itself: gcc-multilib, and Python 3.11 -- the very build
 # actions/setup-python unpacks on that runner (actions/python-versions), into
-# the toolcache path its RUNPATH names. 3.11 is the half of CI's matrix the
-# local 3.10 venv does not cover.
+# the toolcache path its RUNPATH names.
 #
 # ubuntu:26.04 as published 2026-10-29.
 FROM ubuntu:26.04@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c

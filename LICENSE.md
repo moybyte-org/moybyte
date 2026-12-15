@@ -5,14 +5,14 @@ firmware on your own board, modify it, share your fork, teach with it, and make
 and sell your own carts. No license key, no registration, no fee.
 
 **Selling hardware or a commercial product built on Moybyte needs a commercial
-license.** Ask for one in a confidential issue on [the GitLab project](https://gitlab.com/moybyte-group/moybyte/-/issues/new?issue[confidential]=true), the route [SECURITY.md](SECURITY.md) gives.
+license.** Contact the maintainers.
 
 **Every release becomes MIT two years after it is published.**
 
 | Part | License |
 |---|---|
 | This repository: the system, firmware, tools and built-in carts | [FSL-1.1-MIT](LICENSES/FSL-1.1-MIT.md) |
-| The `.moy` cart format and cart API | an open specification anyone may implement; [moy-spec](https://gitlab.com/moybyte-group/moy-spec), including its player, is MIT |
+| The `.moy` cart format and cart API | an open specification anyone may implement; [moy-spec](https://github.com/moybyte-org/moy-spec), including its player, is MIT |
 | Carts you make | yours — nothing here claims them |
 | The tools that build, key and sign a compiled cart's modules: `tools/wasm_module.py`, `tools/wasm_cart.py`, `tools/ota_sign.py` with the `tools/key_source.py` and `runtime/carts/rsa_check.py` it imports, and `native/moy_wasm/moy_wasm_key.h` (`tools/wat.py` is moy-spec's, already MIT) | MIT, so a GPL cart can publish its complete build scripts |
 | The SDK a compiled cart builds against and links into its modules (`sdk/`) and the tools that build its native modules (`tools/elf_cart.py`, `tools/elf_xip.py`) | MIT (owner, 2026-12-12), so a cart under any license, GPL included, can ship its native module: what you make to run on Moybyte is yours to do with as you will. The exception is `sdk/libc/m/`'s libm, fdlibm's and musl's files, which keep their own notices (Sun's fdlibm notice and MIT; [THIRD_PARTY.md](THIRD_PARTY.md) §2.14) |

@@ -1,7 +1,7 @@
 # moy-spec touch vectors — vendored
 
 `touch.json` is copied unmodified from
-[moy-spec](https://gitlab.com/moybyte-group/moy-spec)'s `conformance/touch.json`.
+[moy-spec](https://github.com/moybyte-org/moy-spec)'s `conformance/touch.json`.
 
 | | |
 |---|---|

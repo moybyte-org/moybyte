@@ -1,7 +1,7 @@
 # moy-spec cover vectors — vendored
 
 The PNG files and `expected.json` here are copied unmodified from
-[moy-spec](https://gitlab.com/moybyte-group/moy-spec)'s `conformance/covers/`
+[moy-spec](https://github.com/moybyte-org/moy-spec)'s `conformance/covers/`
 (its `build.py`, which writes them, stays there).
 
 | | |

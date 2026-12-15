@@ -1,7 +1,7 @@
 # moy-spec listing vectors — vendored
 
 `listing.json` is copied unmodified from
-[moy-spec](https://gitlab.com/moybyte-group/moy-spec)'s `conformance/listing.json`.
+[moy-spec](https://github.com/moybyte-org/moy-spec)'s `conformance/listing.json`.
 
 | | |
 |---|---|

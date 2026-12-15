@@ -1,7 +1,7 @@
 # moy-spec conformance suite — vendored
 
 `traces/`, `carts/` and `hashes.json` are copied unmodified from
-[moy-spec](https://gitlab.com/moybyte-group/moy-spec)'s `conformance/`.
+[moy-spec](https://github.com/moybyte-org/moy-spec)'s `conformance/`.
 
 | | |
 |---|---|

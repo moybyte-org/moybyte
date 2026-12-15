@@ -11,19 +11,19 @@ Thanks for your interest! First, the promise that governs everything here:
 
 ## Which branch
 
-**Branch off `dev`, and target `dev` with your merge request.** `dev` is where work lands;
+**Branch off `dev`, and target `dev` with your pull request.** `dev` is where work lands;
 `master` is the tested tree that people's boards actually run — the project
 site flashes it and the stable over-the-air channel offers it, so a change gets
 there only after a maintainer has tested it on the hardware it touches (the
 merge into `master` is the release, and it bumps the firmware version).
 
 Builds off `dev` are published as **beta** firmware, which is how a change can
-be tried on a real board before it is anyone's default. GitLab offers
-`master` as the target branch, so switch a merge request's target to `dev`.
+be tried on a real board before it is anyone's default. GitHub offers
+`master` as the base, so switch a pull request's base to `dev`.
 
 ## Before you start
 
-- **Bugs / small fixes:** open an issue or a merge request directly.
+- **Bugs / small fixes:** open an issue or a pull request directly.
 - **Features:** open an issue first. The console is deliberately small and
   opinionated ("learn to make", not "learn to use": `docs/os_2026-11.md` §2);
   a quick design conversation saves you from building something we can't
@@ -50,7 +50,7 @@ git commit -s
 This appends `Signed-off-by: Your Name <you@example.com>`, certifying you
 wrote the change (or have the right to submit it) and that the project may
 distribute it under its licenses, including the FSL's future-MIT grant and
-commercial licensing. Merge requests without sign-off can't be merged.
+commercial licensing. Pull requests without sign-off can't be merged.
 
 ## Development
 
@@ -86,19 +86,19 @@ bite there. Three of them catch newcomers:
   `.venv/bin/python -m pip install -e '.[device]'` (esptool, pyserial); a
   board image needs ESP-IDF, which each board's build fetches at its pinned
   version. Untested on a board is fine for a change that reaches firmware;
-  say so in the merge request and the maintainers flash and verify.
+  say so in the pull request and the maintainers flash and verify.
 
 Match the surrounding code's style; tests go in `tests/`.
 
-## Opening the merge request
+## Opening the pull request
 
-The project's home is GitLab,
-[moybyte-group/moybyte](https://gitlab.com/moybyte-group/moybyte). Branch off
-`dev`, merge the current `dev` in before you open the merge request
+The project's home is GitHub,
+[moybyte-org/moybyte](https://github.com/moybyte-org/moybyte). Branch off
+`dev`, merge the current `dev` in before you open the pull request
 (`git fetch origin && git merge origin/dev`; in a fork, the remote that points
 here), and fill in the checklist of the
-[merge request template](.gitlab/merge_request_templates/Default.md). No CI
-runs on a merge request: `make preflight` is the gate, so run it on the branch
+[pull request template](.github/pull_request_template.md). No CI
+runs on a pull request: `make preflight` is the gate, so run it on the branch
 with `dev` merged in, because a branch without `dev`'s tip tests a tree that is
 not the one being merged, and say in the template what it reached.
 
