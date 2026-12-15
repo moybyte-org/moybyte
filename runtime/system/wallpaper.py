@@ -193,7 +193,7 @@ class _Hosted:
         src = cart.get("src")
         back = ws.run
         out = getattr(ws, "audio_out", None)
-        stream = getattr(out, "stream", None)
+        streams = list(getattr(out, "streams", ()))
         ws.run = run
         try:
             _was = _cart_text(True)
@@ -209,8 +209,8 @@ class _Hosted:
                 _cart_text(_was)
         finally:
             ws.run = back
-            if out is not None and getattr(out, "stream", None) is not stream:
-                out.stream = stream       # a wallpaper is silent
+            if out is not None and getattr(out, "streams", None) is not None:
+                out.streams[:] = streams  # a wallpaper is silent
         return _Hosted(ws, run, h)
 
     def update(self, dt):

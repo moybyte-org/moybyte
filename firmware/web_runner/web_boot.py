@@ -1473,10 +1473,10 @@ def _input_state(ws):
 
 def state_json():
     """The console's `state`: the dev channel's one-line snapshot -- the keys
-    every on-glass suite reads -- plus this page's sample stream
-    (`moy_audio.snd_counts()`: frames a compiled cart queued, frames the page's
-    audio pull mixed, frames it found none, the room, whether it is open, its
-    depth), the page's pull (`pcm`: its rate, the samples it sent the
+    every on-glass suite reads -- plus this page's sample streams
+    (`moy_audio.snd_counts()`, the open ones summed: frames compiled carts
+    queued, frames the page's audio pull mixed, frames it found none, the
+    room, how many are open, their depth), the page's pull (`pcm`: its rate, the samples it sent the
     page's sink and the sink's count of those it played), and
     the running cart's first 32 pmem slots, the earned badges' ids, the
     Settings rows as the console holds them, whether the FPS chip shows and

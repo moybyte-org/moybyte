@@ -662,7 +662,7 @@ size_t moy_aud_out_probe(char *buf, size_t cap) {
     uint32_t sc[5];
     int open = 0;
     char snd[64] = "";
-    if (moy_aud_snd_counts(sc, &open)) {
+    if (moy_aud_snd_counts(0, sc, &open)) {
         snprintf(snd, sizeof snd, " snd=%u/%u/%u/%u/%u", (unsigned)sc[0],
                  (unsigned)sc[1], (unsigned)sc[2], (unsigned)sc[3], (unsigned)sc[4]);
     }

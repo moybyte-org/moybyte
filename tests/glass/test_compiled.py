@@ -1450,10 +1450,10 @@ def timed_lanes_run(board, tier, runaway):
         assert timer[2] > 1000 and not timer[5], timer
         if runaway:
             assert audio[5] and audio[6].startswith("deadline"), audio
-            assert audio[2] == 200 and ring[4] is False, (audio, ring)
+            assert audio[2] == 200 and ring[4] == 0, (audio, ring)
         else:
             assert audio[3] > 22050 and not audio[5], audio
-            assert ring[4] is True and ring[5] == 512, ring
+            assert ring[4] == 1 and ring[5] == 512, ring
         return lanes
     finally:
         board.leave_cart()

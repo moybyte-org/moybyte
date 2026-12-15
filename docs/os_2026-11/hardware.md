@@ -418,20 +418,26 @@ order of preference:
    from `@micropython.viper` and `@micropython.native` over arrays.
    Low-latency lanes stay with wasm and ELF.
 
-   **As built (P2.5).** The ring is the mix's one render-ahead stream,
-   libmoy's `moy_stream` under the mix's lock (one writer at a time, the
-   feeder its reader), 22,050 Hz mono (moy-spec's) added to the mix at the
-   output's rate, `MOY_AUDIO_SND_MIN`..`_MAX` frames
-   deep (`native/moy_audio/moy_audio_snd.h`): a depth up to moy-spec's 2,048
-   uses the ring reserved at boot, a deeper one is PSRAM taken from THE
-   SHARES' RINGS row at the open and given back at the close. A compiled
-   cart's `snd` writes it, as deep as its manifest's `"moybyte":
+   **As built (P2.5).** Each writer has a render-ahead stream of its own,
+   libmoy's `moy_stream` under the mix's lock (its writer and the feeder
+   its reader), 22,050 Hz mono (moy-spec's), `MOY_AUDIO_SND_MIN`..`_MAX`
+   frames deep, up to `MOY_AUDIO_SND_STREAMS` open at once
+   (`native/moy_audio/moy_audio_snd.h`). The mix adds every open stream at
+   the output's rate, saturating, at the console's level, whether its run
+   has the focus or not (owner, 2026-12-15). One ring of moy-spec's 2,048
+   frames is reserved at boot, and the first stream that depth or
+   shallower takes it; every other ring (a deeper one, or a second
+   stream's) is PSRAM taken from THE SHARES' RINGS row at the open and
+   given back at the close. Each open compiled cart, wasm or native ELF,
+   writes its own with `snd`, as deep as its manifest's `"moybyte":
    {"audio_ring": n}` asks (the default and an out-of-range value being
-   2,048); a Python process opens it with `moybyte.snd_open(frames)` and
+   2,048), and its close takes only its own out of the mix; a Python
+   process opens the processes' one with `moybyte.snd_open(frames)` and
    writes it with `moybyte.snd(buf)`, from its loop or a `_thread`, until
-   `snd_close` or its end (`runtime/system/moybyte.py`). One holder at a
+   `snd_close` or its end (`runtime/system/moybyte.py`), one process at a
    time. Lua has no writer: its verb would be a row of moy-spec's table.
-   AUDIORATE's `snd=` field is the ring's queued/played/starved/room/depth.
+   AUDIORATE's `snd=` field is the open streams' queued/played/starved/
+   room/depth, summed.
    The timed lanes are built on the P4s for wasm, AOT or interpreted
    (`MOY_WASM_TIMED_LANES`; `native/moy_wasm/moy_wasm_session.h` is the
    contract and `moy_wasm_tlane.c` the code): the OS finds a lane by its
@@ -578,7 +584,7 @@ board's sessions (the synth and the sample voices) mix at 22,050 Hz mono, so
 a cart sounds the same everywhere; on a P4 the feeder upsamples that mix
 once, 2× (`moy_aud_render_st` and `moy_aud_up2`, `native/moy_audio/moy_aud.h`:
 a half-band FIR flat to 10 kHz whose images at or above 12.05 kHz are 74 dB
-down, `tests/test_audio_upsample.py`), then adds the render-ahead ring and
+down, `tests/test_audio_upsample.py`), then adds the open render-ahead rings and
 the media's stereo stream at 44.1 kHz (`MOY_AUDIO_STEREO` in the board's
 `mpconfigboard.h`). The ES8311 on both P4s is a mono DAC that reads one I²S
 slot, so the feeder hands it the two channels' mean (`MOY_AUDIO_DAC_MONO`):

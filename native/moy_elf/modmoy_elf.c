@@ -844,15 +844,18 @@ static mp_obj_t mod_game_sound(mp_obj_t pid, mp_obj_t out) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_game_sound_obj, mod_game_sound);
 
-// The speaker's render-ahead stream, where the image has one (moy_audio_snd.h).
-uint32_t moy_audio_snd(const uint8_t *pcm, uint32_t n);
+// The speaker's render-ahead streams, where the image has them (moy_audio_snd.h).
+uint32_t moy_audio_snd(int s, const uint8_t *pcm, uint32_t n);
 #pragma weak moy_audio_snd
 
-// game_snd(pid, on) -> 0, or -1: game `pid`'s snd into the speaker's stream
-// (which the caller opened) while `on`, else nowhere (moy_os_game_snd).
-static mp_obj_t mod_game_snd(mp_obj_t pid, mp_obj_t on) {
-    moy_os_snd_fn sink = mp_obj_is_true(on) && moy_audio_snd != NULL ? moy_audio_snd : NULL;
-    return MP_OBJ_NEW_SMALL_INT(moy_os_game_snd((uint32_t)mp_obj_get_int(pid), sink));
+// game_snd(pid, s) -> 0, or -1: game `pid`'s snd into the speaker's stream `s`
+// (moy_audio.snd_open's id, which the caller opened), or with `s` 0 nowhere
+// (moy_os_game_snd).
+static mp_obj_t mod_game_snd(mp_obj_t pid, mp_obj_t s) {
+    int sid = (int)mp_obj_get_int(s);
+    moy_os_snd_fn sink = sid > 0 && moy_audio_snd != NULL ? moy_audio_snd : NULL;
+    return MP_OBJ_NEW_SMALL_INT(moy_os_game_snd((uint32_t)mp_obj_get_int(pid), sink,
+                                                sink != NULL ? sid : 0));
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_game_snd_obj, mod_game_snd);
 

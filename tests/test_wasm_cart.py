@@ -438,7 +438,7 @@ def test_a_carts_samples_reach_the_audio_output_at_the_rate(tmp_path):
         tmp_path, _wat_cart("Tone", TONE, 1)))
     open_cart(ws, "Tone")
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
-    assert ws.audio_out.stream is not None, "the run's stream is not in the mix"
+    assert ws.audio_out.streams, "the run's stream is not in the mix"
     _frames(ws, 300)
     queued, played, starved, room = moycore.snd_counts()
     assert _pmem(ws)[0] == queued
@@ -453,16 +453,19 @@ def test_a_carts_samples_reach_the_audio_output_at_the_rate(tmp_path):
     assert peak == 8000 * audio_session.console_volume() // 7, peak
 
 
-def test_the_speaker_plays_the_newest_compiled_run_and_its_close_lets_it_go(tmp_path):
-    """Two compiled runs open: the speaker's one `snd` stream is the newest
-    run's, taken from the other, whose `snd` answers the binding's clock and
-    queues nothing (moycore_wasm.c's others_lose, the boards' rule); the
-    other's close leaves the holder's stream in the mix, and the holder's
-    lets the speaker go."""
+def _peak(pcm):
+    return max(abs(v) for v in memoryview(pcm).cast("h"))
+
+
+def test_every_open_compiled_run_plays_in_the_mix_and_a_close_leaves_the_others(tmp_path):
+    """Two compiled runs open: each `snd` queues into its own stream, the
+    console's mix adds both (the tone at twice its level), and closing one
+    leaves the other's stream playing alone; the last close empties the
+    speaker."""
     _binding_or_skip()
     root = _store(tmp_path, _wat_cart("Tone", TONE, 1))
     path = os.path.join(root, "tone.moy")
-    sp, was = types.SimpleNamespace(stream=None), moycore._SPEAKER[0]
+    sp, was = audio_session.PcmPump(), moycore._SPEAKER[0]
     moycore.speaker(sp)
     hs = []
     try:
@@ -472,17 +475,23 @@ def test_the_speaker_plays_the_newest_compiled_run_and_its_close_lets_it_go(tmp_
             assert moycore.wasm_open(path, "main.wasm", 1, None, None, False, False,
                                      None, 0, None, None, 0) is None
         a, b = (moycore._RUNS[h].run for h in hs)
-        assert sp.stream is b
+        assert sp.streams == [a, b]
+        for h, r in zip(hs, (a, b)):
+            assert moycore.use(h)
+            assert r.tick(_DT) is None
+            assert r.snd_counts()[0] == 2048, "a run's snd did not reach its own ring"
+        single = 8000 * audio_session.console_volume() // 7
+        assert abs(_peak(sp.block(512)) - 2 * single) <= 2, "both runs are not in the mix"
+        assert a.snd_counts()[1] > 0 and b.snd_counts()[1] > 0
         assert moycore.use(hs[0])
-        for _ in range(3):
-            assert a.tick(_DT) is None
-        assert a.snd_counts()[0] == 0, "the run the speaker was taken from still queues"
-        assert a.pmem()[1][0] > 0, "its snd did not answer the binding's clock"
         moycore.close()
-        assert sp.stream is b
+        assert sp.streams == [b]
+        played = b.snd_counts()[1]
+        assert abs(_peak(sp.block(512)) - single) <= 1
+        assert b.snd_counts()[1] > played, "the open run stopped playing"
         assert moycore.use(hs[1])
         moycore.close()
-        assert sp.stream is None
+        assert sp.streams == []
     finally:
         for h in hs:
             if moycore.use(h):

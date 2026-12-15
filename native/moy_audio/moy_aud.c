@@ -1,11 +1,11 @@
 // moy_aud: sessions, the mix and the sample voice. moy_aud.h has the contract.
 //
 // Who touches what: the VM's thread makes every session call; the feeder task
-// (moy_aud_out.c) calls moy_aud_render; a compiled cart's thread writes the
+// (moy_aud_out.c) calls moy_aud_render; a compiled cart's thread writes its
 // stream (moy_audio_snd.h). The table's rows are reserved at init, so a row
 // never moves; only the VM adds or releases one, so the VM reads rows without
 // the lock. What the feeder reads -- the focused row's synth and sample voices,
-// the console level, the stream -- changes only under the lock.
+// the console level, the streams -- changes only under the lock.
 
 #include "moy_kmem.h"
 
@@ -75,6 +75,14 @@ typedef struct {
     uint32_t frames;
 } aud_clip_t;
 
+// A render-ahead stream (moy_audio_snd.h): its id is its index plus one.
+typedef struct {
+    moy_stream st;
+    uint8_t open;               // the id is taken, until the close
+    uint8_t on;                 // the feeder mixes it
+    uint8_t made;               // opened once: its counters are readable
+} aud_snd_t;
+
 typedef struct {
     moy_htab_t *sess;
     moy_htab_t *clips;
@@ -84,10 +92,9 @@ typedef struct {
     int console;                // 0..7
     // the background stream (the media service)
     moy_aud_bg_fn bg;
-    // the render-ahead stream (moy_audio_snd.h)
-    moy_stream pcm;
-    int16_t *pcm_ring;
-    int pcm_on;
+    // the render-ahead streams (moy_audio_snd.h)
+    aud_snd_t snd[MOY_AUDIO_SND_STREAMS];
+    int16_t *pcm_ring;          // the reserved ring
     // counters
     moy_aud_stats_t st;
     uint64_t trig_at;           // a verb waiting for its first mixed chunk, us
@@ -648,8 +655,10 @@ int moy_aud_active(uint32_t s, uint32_t *mask) {
             }
         }
     }
-    if (A.pcm_on && A.pcm.count > 0) {
-        m |= 1u << 6;
+    for (int i = 0; i < MOY_AUDIO_SND_STREAMS; i++) {
+        if (A.snd[i].on && A.snd[i].st.count > 0) {
+            m |= 1u << 6;
+        }
     }
     moy_aud_unlock();
     *mask = m;
@@ -690,8 +699,10 @@ void moy_aud_hush(void) {
             }
         }
     }
-    if (A.pcm_on) {
-        moy_stream_clear(&A.pcm);
+    for (int i = 0; i < MOY_AUDIO_SND_STREAMS; i++) {
+        if (A.snd[i].on) {
+            moy_stream_clear(&A.snd[i].st);
+        }
     }
     A.trig_at = 0u;
     A.st.hush_at = A.st.rendered;
@@ -901,6 +912,16 @@ static void render_done(const int16_t *out, int samples, int n) {
     moy_aud_unlock();
 }
 
+// Every open stream added in, each saturating, at the console's level: a
+// stream is its run's whether that run has the focus or not.
+static void mix_streams(int16_t *out, int n, int rate) {
+    for (int i = 0; i < MOY_AUDIO_SND_STREAMS; i++) {
+        if (A.snd[i].on) {
+            moy_stream_mix(&A.snd[i].st, out, n, rate, A.console);
+        }
+    }
+}
+
 void moy_aud_render(int16_t *out, int n) {
     if (n <= 0) {
         return;
@@ -908,9 +929,7 @@ void moy_aud_render(int16_t *out, int n) {
     render_lock();
     aud_sess_t *r = A.focus;
     render_sessions(r, out, n);
-    if (A.pcm_on) {
-        moy_stream_mix(&A.pcm, out, n, A.rate, r != NULL ? effective(r) : A.console);
-    }
+    mix_streams(out, n, A.rate);
     if (A.bg != NULL) {
         A.bg(out, n, A.console, r != NULL && sounding(r));
     }
@@ -964,9 +983,7 @@ void moy_aud_render_st(int16_t *out, int n) {
         aud_sess_t *r = A.focus;
         render_sessions(r, mono, k / 2);
         moy_aud_up2(&A.up, mono, k / 2, up);
-        if (A.pcm_on) {
-            moy_stream_mix(&A.pcm, up, k, 2 * A.rate, r != NULL ? effective(r) : A.console);
-        }
+        mix_streams(up, k, 2 * A.rate);
         for (int i = 0; i < k; i++) {
             o[2 * i] = o[2 * i + 1] = up[i];
         }
@@ -1029,9 +1046,7 @@ void moy_aud_render_out(int16_t *out, int n) {
         out[i] = (int16_t)(o->prev + (int32_t)(((int64_t)(o->cur - o->prev) * o->pos) >> 16));
         o->pos += step;
     }
-    if (A.pcm_on) {
-        moy_stream_mix(&A.pcm, out, n, o->rate, r != NULL ? effective(r) : A.console);
-    }
+    mix_streams(out, n, o->rate);
     if (A.bg != NULL) {
         A.bg(out, n, A.console, r != NULL && sounding(r));
     }
@@ -1097,9 +1112,9 @@ size_t moy_aud_trace_read(int32_t *rows, size_t max) {
     return n;
 }
 
-// -- the render-ahead stream (moy_audio_snd.h) -------------------------------------
+// -- the render-ahead streams (moy_audio_snd.h) ------------------------------------
 
-// The stream's ring, made ahead of the first compiled cart (the kernel calls
+// The reserved ring, made ahead of the first compiled cart (the kernel calls
 // it before the VM's first area, so a stopped run's ring is not left inside
 // the free run the stop gave it).
 void moy_aud_reserve(void) {
@@ -1108,8 +1123,8 @@ void moy_aud_reserve(void) {
     }
 }
 
-// A ring deeper than the reserved one is a take from the PSRAM ledger's
-// RINGS row (native/moy_kernel/moy_mem.h, held to THE SHARES' RINGS cap,
+// Any ring but the reserved one is a take from the PSRAM ledger's RINGS row
+// (native/moy_kernel/moy_mem.h, held to THE SHARES' RINGS cap,
 // native/moy_play/moy_play.h; tests/test_audio_ring.py holds the two kinds
 // equal). Weak: a build without the ledger (the audio's own host library)
 // allocates the plain way and counts nothing.
@@ -1126,7 +1141,7 @@ int moy_mem_give(void *p);
 #pragma weak moy_mem_give
 
 // PSRAM alone on a board.
-static int16_t *deep_alloc(size_t bytes) {
+static int16_t *ring_take(size_t bytes) {
     if (moy_mem_take != NULL) {
         return moy_mem_take(moy_mem_kind_row(AUD_RINGS_KIND), bytes, 0u,
                             MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
@@ -1134,18 +1149,30 @@ static int16_t *deep_alloc(size_t bytes) {
     return moy_kalloc(bytes, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
 }
 
-// The open's own ring, if it took one, freed and its row given back. With the
-// stream off: the feeder no longer reads it.
-static void deep_free(void) {
-    if (A.pcm.ring == NULL || A.pcm.ring == A.pcm_ring) {
+static void ring_give(int16_t *ring) {
+    if (ring == NULL || ring == A.pcm_ring) {
         return;
     }
     if (moy_mem_give != NULL) {
-        (void)moy_mem_give(A.pcm.ring);
+        (void)moy_mem_give(ring);
     } else {
-        moy_kfree(A.pcm.ring);
+        moy_kfree(ring);
     }
-    A.pcm.ring = A.pcm_ring;
+}
+
+static aud_snd_t *snd_of(int s) {
+    return s >= 1 && s <= MOY_AUDIO_SND_STREAMS && A.snd[s - 1].open ? &A.snd[s - 1] : NULL;
+}
+
+// Whether a stream holds the reserved ring; the VM's thread, which alone opens
+// and closes streams.
+static int reserved_held(void) {
+    for (int i = 0; i < MOY_AUDIO_SND_STREAMS; i++) {
+        if (A.snd[i].open && A.snd[i].st.ring == A.pcm_ring) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 int moy_audio_snd_open(uint32_t depth) {
@@ -1155,32 +1182,38 @@ int moy_audio_snd_open(uint32_t depth) {
     if (depth < MOY_AUDIO_SND_MIN || depth > MOY_AUDIO_SND_MAX || !moy_aud_out_plays()) {
         return 0;
     }
-    if (A.pcm_ring == NULL) {
-        A.pcm_ring = aud_alloc(MOY_AUDIO_SND_DEPTH * sizeof(int16_t));
-        if (A.pcm_ring == NULL) {
-            return 0;
+    moy_aud_reserve();
+    int at = -1;
+    for (int i = 0; i < MOY_AUDIO_SND_STREAMS && at < 0; i++) {
+        if (!A.snd[i].open) {
+            at = i;
         }
     }
-    moy_audio_snd_close();
-    int16_t *ring = A.pcm_ring;
-    if (depth > MOY_AUDIO_SND_DEPTH) {
-        ring = deep_alloc(depth * (uint32_t)sizeof(int16_t));
+    if (at < 0) {
+        return 0;
+    }
+    int16_t *ring = depth <= MOY_AUDIO_SND_DEPTH && A.pcm_ring != NULL && !reserved_held()
+                        ? A.pcm_ring : NULL;
+    if (ring == NULL) {
+        ring = ring_take(depth * (uint32_t)sizeof(int16_t));
         if (ring == NULL) {
             return -1;
         }
     }
+    aud_snd_t *d = &A.snd[at];
     moy_aud_lock();
-    moy_stream_init(&A.pcm, ring, depth, MOY_AUDIO_SND_RATE);
-    A.pcm_on = 1;
+    moy_stream_init(&d->st, ring, depth, MOY_AUDIO_SND_RATE);
+    d->open = d->on = d->made = 1;
     moy_aud_unlock();
-    return 1;
+    return at + 1;
 }
 
-uint32_t moy_audio_snd(const uint8_t *pcm, uint32_t n) {
+uint32_t moy_audio_snd(int s, const uint8_t *pcm, uint32_t n) {
     uint32_t r = 0;
     moy_aud_lock();
-    if (A.pcm_on) {
-        r = n ? moy_stream_write(&A.pcm, pcm, n) : moy_stream_room(&A.pcm);
+    aud_snd_t *d = snd_of(s);
+    if (d != NULL && d->on) {
+        r = n ? moy_stream_write(&d->st, pcm, n) : moy_stream_room(&d->st);
     }
     moy_aud_unlock();
     if (r && n) {
@@ -1189,37 +1222,60 @@ uint32_t moy_audio_snd(const uint8_t *pcm, uint32_t n) {
     return r;
 }
 
-void moy_audio_snd_mute(void) {
+void moy_audio_snd_mute(int s) {
     moy_aud_lock();
-    if (A.pcm_on) {
-        moy_stream_clear(&A.pcm);
+    aud_snd_t *d = snd_of(s);
+    if (d != NULL) {
+        moy_stream_clear(&d->st);
+        d->on = 0;
     }
-    A.pcm_on = 0;
     moy_aud_unlock();
 }
 
-void moy_audio_snd_close(void) {
+void moy_audio_snd_close(int s) {
+    int16_t *ring = NULL;
+    int left = 0;
     moy_aud_lock();
-    if (A.pcm_on) {
-        moy_stream_clear(&A.pcm);
+    aud_snd_t *d = snd_of(s);
+    if (d != NULL) {
+        moy_stream_clear(&d->st);
+        d->on = d->open = 0;
+        ring = d->st.ring;
+        d->st.ring = NULL;          // the counters stay; the feeder reads no ring
     }
-    A.pcm_on = 0;
+    for (int i = 0; i < MOY_AUDIO_SND_STREAMS; i++) {
+        left += A.snd[i].on;
+    }
     moy_aud_unlock();
-    deep_free();
-    moy_aud_out_shallow(0);
+    ring_give(ring);
+    if (!left) {
+        moy_aud_out_shallow(0);
+    }
 }
 
-int moy_aud_snd_counts(uint32_t c[5], int *open) {
-    if (A.pcm_ring == NULL) {
-        return 0;
-    }
+int moy_aud_snd_counts(int s, uint32_t c[5], int *open) {
+    int any = 0;
+    memset(c, 0, 5 * sizeof(uint32_t));
+    *open = 0;
     moy_aud_lock();
-    c[0] = A.pcm.in;
-    c[1] = A.pcm.out;
-    c[2] = A.pcm.starved;
-    c[3] = moy_stream_room(&A.pcm);
-    c[4] = A.pcm.cap;
-    *open = A.pcm_on;
+    for (int i = 0; i < MOY_AUDIO_SND_STREAMS; i++) {
+        aud_snd_t *d = &A.snd[i];
+        if (!d->made || (s != 0 && s != i + 1)) {
+            continue;
+        }
+        any = 1;
+        if (s == 0 && !d->open) {
+            continue;
+        }
+        c[0] += d->st.in;
+        c[1] += d->st.out;
+        c[2] += d->st.starved;
+        if (d->open) {
+            c[3] += moy_stream_room(&d->st);
+            c[4] += d->st.cap;
+            *open += d->on;
+        }
+    }
     moy_aud_unlock();
-    return 1;
+    return any;
 }
