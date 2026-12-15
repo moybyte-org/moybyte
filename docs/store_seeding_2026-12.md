@@ -191,7 +191,7 @@ way, which would leave this step only a board that has none.
 A child edits official carts in place: Moy's Jump is Junior's starter and is
 meant to be changed (`docs/junior_learning_2026-12.md`). Today a newer
 version replaces the code and art of whatever the store holds, keeping only
-`pmem.bin` and `config.json` (`moy_seed._RESEED_PRESERVE`), so a release
+`pmem.bin` and `config.json` (`moy_seed_room` in `native/moy_store/moy_seed.c`), so a release
 that bumps Moy's Jump would take a child's rules away. This plan fixes that
 before anything moves (§9, phase 1).
 

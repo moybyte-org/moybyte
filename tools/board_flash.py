@@ -641,7 +641,7 @@ def install_addon(board_dir, port, reset=True):
 
 SEED_DIR = ROOT / "system_carts"
 CART_SKIP = ("thumbs", "__pycache__")
-KEPT = ("pmem.bin", "config.json")        # moy_seed._RESEED_PRESERVE
+KEPT = ("pmem.bin", "config.json")        # what moy_seed.c's moy_seed_room keeps
 
 
 def offered_carts(seeds=SEED_DIR):

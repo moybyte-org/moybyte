@@ -106,6 +106,8 @@ _PACK_SIGS = (
     ("moy_adopt", [_P, _P], c.c_int),
     ("moy_seed_inflate", [_P, _S, _PB], c.c_int),
     ("moy_seed_write", [_P, _P, _P, _S], c.c_int),
+    ("moy_seed_version", [_P, c.POINTER(c.c_int64)], c.c_int),
+    ("moy_seed_room", [_P, c.c_int64], c.c_int),
 )
 
 _LIB = [None]
@@ -602,6 +604,13 @@ def binding():
             elif rc:
                 _raise(rc)
         return wrote
+
+    def seed_version(path):
+        v = c.c_int64()
+        return v.value if _pack_lib().moy_seed_version(_path(path), c.byref(v)) else None
+
+    def seed_room(path, version):
+        return bool(_pack_lib().moy_seed_room(_path(path), int(version)))
 
     def _scanned(text):
         b = text.encode("utf-8")

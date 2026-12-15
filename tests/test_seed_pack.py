@@ -357,7 +357,13 @@ def test_a_warm_boot_reads_no_seed_cart_s_manifest(tmp_path, monkeypatch, capsys
     def boom(_path):
         raise AssertionError("a warm boot read a seed cart's version")
 
-    monkeypatch.setattr(moy_seed, "_cart_version", boom)
+    store = moy_seed._store
+
+    class _NoVersion:
+        def __getattr__(self, name):
+            return boom if name == "seed_version" else getattr(store, name)
+
+    monkeypatch.setattr(moy_seed, "_store", _NoVersion())
     monkeypatch.setattr(moy_seed, "unpack_seed", boom)
     assert zero_host.seed_carts(root) == 0
     assert "ZERO seed" not in capsys.readouterr().out
