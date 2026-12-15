@@ -55,9 +55,9 @@ your branch to `gitlab` and open a merge request to `next` (`glab mr create -R
 moybyte-group/moybyte --target-branch next`) whose description is your report
 and names the issues it touches (`Refs #N`: `next` is not the default branch, so
 a `Closes` there closes nothing). Never merge it, and never push `next`, `dev` or
-`master`: the main session merges each branch into `next` behind the full host
-suite, and moves `dev` nightly behind one preflight and board pass (owner,
-2026-11-24 and 2026-12-11). Release nothing, create no repository, change no settings. No model
+`master`: the main session merges each branch into `next` on your focused tests,
+and moves `dev` behind one preflight and board pass once enough has queued on
+`next` (owner, 2026-11-24, 2026-12-11 and 2026-12-15). Release nothing, create no repository, change no settings. No model
 identifiers in commits or files. Comments and docs state what IS; the story goes
 in the commit message.
 
