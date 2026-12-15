@@ -19,9 +19,10 @@
 //
 // THE TABLE. What was agreed is a hash of each row's key and of its text,
 // and the key itself in an arena: allocated at the first app served (on the
-// board, the service host's start: moy_svc_prefs_make, as live_serve names
-// the app, so a page's first session does not make it in the middle of the
-// free heap), never on an end that serves none. Full,
+// board, moy_svc_prefs_make before the first service's state is made, by
+// live_prefs (device/zero_svc.py), and as live_serve names the app, so
+// neither a service's stop nor a page's first session leaves it in the
+// middle of the free heap), never on an end that serves none. Full,
 // it is forgotten whole: the board then sends every row again, the page
 // takes its rows as agreed again.
 

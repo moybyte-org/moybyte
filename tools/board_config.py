@@ -316,6 +316,17 @@ def headroom_floor(board_dir):
     return ota, kib * 1024
 
 
+def static_dram_max(board_dir):
+    """`[image] static_dram_max`: the bytes of static DRAM the board's image
+    may keep (tools/image_ledger.py, THE STATIC DRAM), or None where the
+    board pins none."""
+    got = load(board_dir).get("image", {}).get("static_dram_max")
+    if got is not None and (not isinstance(got, int) or isinstance(got, bool) or got <= 0):
+        raise ValueError("%s/board.toml: [image] static_dram_max must be a positive "
+                         "integer, got %r" % (board_dir, got))
+    return got
+
+
 WEB_CONSOLES = ("addon", "online")
 
 

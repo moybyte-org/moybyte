@@ -2,6 +2,7 @@
 
 #include "moy_mem.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -41,14 +42,26 @@ typedef struct {
     uint32_t nr;                // bytes, and the row's index above ROW_BITS
 } ent_t;
 
+// A board without PSRAM keeps no table (moy_mem_platform), so its rows are
+// the standing ones, each tagged with its kind's name, and the ledger's
+// statics are its one internal heap's: a row holds the longest kind name,
+// and a reason (moy_mem_why) its first WHY_LEN bytes.
+#if defined(MOY_ON_BOARD) && !defined(MOY_HAS_PSRAM)
+#define TAG_LEN 8u
+#define WHY_LEN 128u
+#else
+#define TAG_LEN (MOY_MEM_TAG + 1u)
+#define WHY_LEN 256u
+#endif
+
 typedef struct {
     uint8_t kind;
-    uint8_t live;
+    uint8_t live : 1;
+    uint8_t run : 1;            // it reserves (moy_mem_need) until moy_mem_need_end
     uint16_t gen;
-    char tag[MOY_MEM_TAG + 1u];
+    char tag[TAG_LEN];
     uint32_t bytes, charge, pending, blocks;
     uint32_t need, at;          // a run's reservation, and its bytes when it was made
-    uint8_t run;                // it reserves (moy_mem_need) until moy_mem_need_end
 } row_t;
 
 // The task that asks: a board's FreeRTOS task, and off a board one for every
@@ -106,10 +119,19 @@ static struct {
     int chaos;
     who_t vm;                   // the task that drops, or none yet
     bool elsewhere;             // the host's tests: the caller is not the VM's task
-    char why[256];
+    char why[WHY_LEN];
 } M;
 
 static row_t s_standing[STANDING];
+
+// The reason a refusal leaves (moy_mem_why), cut at WHY_LEN.
+__attribute__((format(printf, 1, 2)))
+static void say(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(M.why, sizeof M.why, fmt, ap);
+    va_end(ap);
+}
 
 static moy_mutex_t s_lock = MOY_MUTEX_INIT;
 static int s_state;             // 0 unmade, 1 being made, 2 made
@@ -257,22 +279,22 @@ static int fits(const row_t *r, uint32_t n) {
     }
     M.st.refused++;
     if (cap == CAP_ABSENT) {
-        snprintf(M.why, sizeof M.why, "moy_mem: '%s' refused %u bytes: this board's line has "
-                 "no %s row (native/moy_play/moy_play.h, THE SHARES' ROWS)", r->tag,
-                 (unsigned)n, kname(r->kind));
+        say("moy_mem: '%s' refused %u bytes: this board's line has "
+            "no %s row (native/moy_play/moy_play.h, THE SHARES' ROWS)", r->tag,
+            (unsigned)n, kname(r->kind));
     } else {
-        snprintf(M.why, sizeof M.why, "moy_mem: '%s' refused %u bytes: the %s cap is %u and "
-                 "its rows hold %u; give one of them back or raise the board's line "
-                 "(native/moy_play/moy_play.h, THE SHARES' ROWS)", r->tag, (unsigned)n,
-                 kname(r->kind), (unsigned)cap, (unsigned)held);
+        say("moy_mem: '%s' refused %u bytes: the %s cap is %u and "
+            "its rows hold %u; give one of them back or raise the board's line "
+            "(native/moy_play/moy_play.h, THE SHARES' ROWS)", r->tag, (unsigned)n,
+            kname(r->kind), (unsigned)cap, (unsigned)held);
     }
     return MOY_MEM_FIT;
 }
 
 uint32_t moy_mem_row(uint8_t kind, const char *tag) {
     if (kind >= MOY_MEM_KINDS || tag == NULL) {
-        snprintf(M.why, sizeof M.why, "moy_mem: no kind %u: a row's kind is one of "
-                 "moy_mem.h's MOY_MEM_*", (unsigned)kind);
+        say("moy_mem: no kind %u: a row's kind is one of "
+            "moy_mem.h's MOY_MEM_*", (unsigned)kind);
         return 0u;
     }
     ensure();
@@ -283,8 +305,8 @@ uint32_t moy_mem_row(uint8_t kind, const char *tag) {
     }
     if (i == M.nrows) {
         M.st.refused++;
-        snprintf(M.why, sizeof M.why, "moy_mem: no row for '%s': all %u rows are live; end "
-                 "a row its owner left (moy_mem_end)", tag, (unsigned)M.nrows);
+        say("moy_mem: no row for '%s': all %u rows are live; end "
+            "a row its owner left (moy_mem_end)", tag, (unsigned)M.nrows);
         unlock();
         return 0u;
     }
@@ -319,9 +341,9 @@ int moy_mem_end(uint32_t row) {
     if (r == NULL || i <= MOY_MEM_KINDS) {
         rc = MOY_MEM_STALE;
     } else if (r->bytes || r->charge || r->pending) {
-        snprintf(M.why, sizeof M.why, "moy_mem: '%s' ended holding %u bytes in %u blocks and "
-                 "%u charged: give its blocks and uncharge it first", r->tag,
-                 (unsigned)r->bytes, (unsigned)r->blocks, (unsigned)r->charge);
+        say("moy_mem: '%s' ended holding %u bytes in %u blocks and "
+            "%u charged: give its blocks and uncharge it first", r->tag,
+            (unsigned)r->bytes, (unsigned)r->blocks, (unsigned)r->charge);
         rc = MOY_MEM_HELD;
     } else {
         if (r->run) {
@@ -416,9 +438,9 @@ static int put(uintptr_t p, uint32_t n, uint32_t i, uint32_t ra) {
         remove_at(s);
     }
     if (M.used + 1u >= M.cap) {
-        snprintf(M.why, sizeof M.why, "moy_mem: the block table is full (%u entries): it is "
-                 "sized at boot for PSRAM over MOY_MEM_ROW_MIN plus MOY_MEM_TABLE_EXTRA",
-                 (unsigned)M.cap);
+        say("moy_mem: the block table is full (%u entries): it is "
+            "sized at boot for PSRAM over MOY_MEM_ROW_MIN plus MOY_MEM_TABLE_EXTRA",
+            (unsigned)M.cap);
         return MOY_MEM_FULL;
     }
     s = slot_of(p);
@@ -450,8 +472,8 @@ static void *take(uint32_t row, size_t n, size_t align, unsigned kmem_flags, uin
                   bool quiet) {
     ensure();
     if (n == 0u || n > MOY_MEM_BLOCK_MAX) {
-        snprintf(M.why, sizeof M.why, "moy_mem: a take of %u bytes: a block holds 1 to %u",
-                 (unsigned)n, (unsigned)MOY_MEM_BLOCK_MAX);
+        say("moy_mem: a take of %u bytes: a block holds 1 to %u",
+            (unsigned)n, (unsigned)MOY_MEM_BLOCK_MAX);
         return NULL;
     }
     lock();
@@ -459,8 +481,8 @@ static void *take(uint32_t row, size_t n, size_t align, unsigned kmem_flags, uin
     row_t *r = row_at(row, &i);
     if (r == NULL) {
         M.st.refused++;
-        snprintf(M.why, sizeof M.why, "moy_mem: a take of %u bytes from row %u, which is no "
-                 "live row: make it with moy_mem_row", (unsigned)n, (unsigned)row);
+        say("moy_mem: a take of %u bytes from row %u, which is no "
+            "live row: make it with moy_mem_row", (unsigned)n, (unsigned)row);
         unlock();
         return NULL;
     }
@@ -482,10 +504,10 @@ static void *take(uint32_t row, size_t n, size_t align, unsigned kmem_flags, uin
     r->pending -= (uint32_t)n;
     if (p == NULL && !quiet) {
         M.st.refused++;
-        snprintf(M.why, sizeof M.why, "moy_mem: '%s' asked %u bytes and the heap gave none "
-                 "(free %u, largest %u): give back what the row's owner holds", r->tag,
-                 (unsigned)n, (unsigned)(M.ops->free_total ? M.ops->free_total() : 0u),
-                 (unsigned)(M.ops->largest ? M.ops->largest() : 0u));
+        say("moy_mem: '%s' asked %u bytes and the heap gave none "
+            "(free %u, largest %u): give back what the row's owner holds", r->tag,
+            (unsigned)n, (unsigned)(M.ops->free_total ? M.ops->free_total() : 0u),
+            (unsigned)(M.ops->largest ? M.ops->largest() : 0u));
     } else if (p != NULL && M.cap != 0u && put((uintptr_t)p, (uint32_t)n, i, ra) != MOY_MEM_OK) {
         M.st.refused++;
         unlock();
@@ -508,13 +530,13 @@ void *moy_mem_try(uint32_t row, size_t n, size_t align, unsigned kmem_flags) {
 
 void *moy_mem_resize(void *p, size_t n) {
     if (p == NULL || n == 0u || n > MOY_MEM_BLOCK_MAX) {
-        snprintf(M.why, sizeof M.why, "moy_mem: a resize of %p to %u bytes: a block holds 1 "
-                 "to %u", p, (unsigned)n, (unsigned)MOY_MEM_BLOCK_MAX);
+        say("moy_mem: a resize of %p to %u bytes: a block holds 1 "
+            "to %u", p, (unsigned)n, (unsigned)MOY_MEM_BLOCK_MAX);
         return NULL;
     }
     if (!made() || M.ops->resize == NULL) {
-        snprintf(M.why, sizeof M.why, "moy_mem: this heap resizes no block where it stands: "
-                 "take a new block and give the old one");
+        say("moy_mem: this heap resizes no block where it stands: "
+            "take a new block and give the old one");
         return NULL;
     }
     if (M.cap == 0u) {
@@ -524,8 +546,8 @@ void *moy_mem_resize(void *p, size_t n) {
     uint32_t s = find((uintptr_t)p);
     if (s == UINT32_MAX) {
         M.st.strays++;
-        snprintf(M.why, sizeof M.why, "moy_mem: a resize of %p, which the ledger never "
-                 "booked: resize a block the ledger took", p);
+        say("moy_mem: a resize of %p, which the ledger never "
+            "booked: resize a block the ledger took", p);
         unlock();
         return NULL;
     }
@@ -539,9 +561,9 @@ void *moy_mem_resize(void *p, size_t n) {
     lock();
     s = find((uintptr_t)p);
     if (q == NULL) {
-        snprintf(M.why, sizeof M.why, "moy_mem: a block of %u bytes at %p cannot hold %u "
-                 "where it stands: take a new block and give the old one", (unsigned)was, p,
-                 (unsigned)n);
+        say("moy_mem: a block of %u bytes at %p cannot hold %u "
+            "where it stands: take a new block and give the old one", (unsigned)was, p,
+            (unsigned)n);
     } else if (s != UINT32_MAX) {
         ent_t *e = &M.tab[s];
         e->nr = (uint32_t)n | (ROW_OF(e->nr) << ROW_BITS);
@@ -569,8 +591,8 @@ int moy_mem_give(void *p) {
     uint32_t s = find((uintptr_t)p);
     if (s == UINT32_MAX) {
         M.st.strays++;
-        snprintf(M.why, sizeof M.why, "moy_mem: a give of %p, which the ledger never booked: "
-                 "give a block where it was taken (moy_kfree for moy_kalloc's)", p);
+        say("moy_mem: a give of %p, which the ledger never booked: "
+            "give a block where it was taken (moy_kfree for moy_kalloc's)", p);
         unlock();
         return MOY_MEM_STALE;
     }
@@ -830,9 +852,9 @@ void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,
     uint32_t ra = (uint32_t)(uintptr_t)__builtin_return_address(0);
     ensure();
     if (order >= MOY_MEM_ORDERS || n == 0u || n > MOY_MEM_BLOCK_MAX) {
-        snprintf(M.why, sizeof M.why, "moy_mem: a cache of %u bytes of order %u: its order is "
-                 "one of moy_mem.h's and a block holds 1 to %u", (unsigned)n, (unsigned)order,
-                 (unsigned)MOY_MEM_BLOCK_MAX);
+        say("moy_mem: a cache of %u bytes of order %u: its order is "
+            "one of moy_mem.h's and a block holds 1 to %u", (unsigned)n, (unsigned)order,
+            (unsigned)MOY_MEM_BLOCK_MAX);
         return NULL;
     }
     size_t free = psram_free(), line = reserve() + M.step, big = SIZE_MAX;
@@ -855,11 +877,11 @@ void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,
     }
     if (no != NULL) {
         M.st.cache_refused++;
-        snprintf(M.why, sizeof M.why, "moy_mem: a %s cache of %u bytes refused (%s): free %u, "
-                 "the reserve %u and a growth step %u stay the heap's; its holder draws "
-                 "without it", oname(order), (unsigned)n, no,
-                 (unsigned)(free == SIZE_MAX ? 0u : free), (unsigned)reserve(),
-                 (unsigned)M.step);
+        say("moy_mem: a %s cache of %u bytes refused (%s): free %u, "
+            "the reserve %u and a growth step %u stay the heap's; its holder draws "
+            "without it", oname(order), (unsigned)n, no,
+            (unsigned)(free == SIZE_MAX ? 0u : free), (unsigned)reserve(),
+            (unsigned)M.step);
     }
     unlock();
     if (no != NULL && p != NULL) {
@@ -889,9 +911,9 @@ int moy_mem_cache_of(void *p, uint8_t order, void (*drop)(void *ctx), void *ctx)
                                      M.caches[c].paged, drop, ctx };
         }
         if (c == UINT32_MAX) {
-            snprintf(M.why, sizeof M.why, "moy_mem: no cache slot for a %s of %u bytes: all %u "
-                     "are live", oname(order), (unsigned)BYTES_OF(e->nr),
-                     (unsigned)MOY_MEM_CACHES);
+            say("moy_mem: no cache slot for a %s of %u bytes: all %u "
+                "are live", oname(order), (unsigned)BYTES_OF(e->nr),
+                (unsigned)MOY_MEM_CACHES);
             rc = MOY_MEM_FULL;
         } else {
             uint32_t n = BYTES_OF(e->nr);
@@ -1017,14 +1039,14 @@ static bool room_for(size_t total, size_t block, uint32_t but, bool pages, const
     }
     size_t free = psram_free(), big = psram_largest(), whole = pages ? page_room() : 0u;
     lock();
-    snprintf(M.why, sizeof M.why, "moy_mem: %s needs %u bytes %s %u: PSRAM has "
-             "%u free, %u of it reserved for runs, its largest block %u, and %s; close what "
-             "holds PSRAM", who, (unsigned)total, pages ? "as pages, which whole pages hold"
-             : "and a block of", (unsigned)(pages ? whole : block),
-             (unsigned)(free == SIZE_MAX ? 0u : free), (unsigned)reserved(but),
-             (unsigned)(big == SIZE_MAX ? 0u : big),
-             on_vm() || posted ? "the caches left cannot make the rest"
-             : "no VM's task took the shortfall");
+    say("moy_mem: %s needs %u bytes %s %u: PSRAM has "
+        "%u free, %u of it reserved for runs, its largest block %u, and %s; close what "
+        "holds PSRAM", who, (unsigned)total, pages ? "as pages, which whole pages hold"
+        : "and a block of", (unsigned)(pages ? whole : block),
+        (unsigned)(free == SIZE_MAX ? 0u : free), (unsigned)reserved(but),
+        (unsigned)(big == SIZE_MAX ? 0u : big),
+        on_vm() || posted ? "the caches left cannot make the rest"
+        : "no VM's task took the shortfall");
     unlock();
     return false;
 }
@@ -1059,11 +1081,11 @@ int moy_mem_need(uint32_t row, size_t total, size_t block) {
     int rc = r == NULL ? MOY_MEM_STALE
         : r->kind == MOY_MEM_CACHE || ((uint64_t)total >> 32) != 0u ? MOY_MEM_BAD : MOY_MEM_OK;
     if (rc == MOY_MEM_STALE) {
-        snprintf(M.why, sizeof M.why, "moy_mem: a need of %u bytes for row %u, which is no live "
-                 "row: make it with moy_mem_row", (unsigned)total, (unsigned)row);
+        say("moy_mem: a need of %u bytes for row %u, which is no live "
+            "row: make it with moy_mem_row", (unsigned)total, (unsigned)row);
     } else if (rc == MOY_MEM_BAD) {
-        snprintf(M.why, sizeof M.why, "moy_mem: a need for '%s': a run's row (no cache) "
-                 "needs at most %u bytes", r->tag, (unsigned)UINT32_MAX);
+        say("moy_mem: a need for '%s': a run's row (no cache) "
+            "needs at most %u bytes", r->tag, (unsigned)UINT32_MAX);
     } else if (total == 0u) {
         r->need = 0u;               // met: what is left goes back, the row still a run's
     }
@@ -1229,14 +1251,14 @@ void *moy_mem_heap_grow(size_t needed, size_t want, size_t *got) {
     lock();
     M.st.refused++;
     if (free < keep || free - keep < needed) {
-        snprintf(M.why, sizeof M.why, "moy_mem: the gc heap's growth of %u bytes is past the "
-                 "reserve: PSRAM has %u free and %u stay the C side's%s; free what the "
-                 "console holds", (unsigned)needed, (unsigned)free, (unsigned)keep,
-                 moy_mem_heap_lent() ? ", a run's reservation among them" : "");
+        say("moy_mem: the gc heap's growth of %u bytes is past the "
+            "reserve: PSRAM has %u free and %u stay the C side's%s; free what the "
+            "console holds", (unsigned)needed, (unsigned)free, (unsigned)keep,
+            moy_mem_heap_lent() ? ", a run's reservation among them" : "");
     } else {
-        snprintf(M.why, sizeof M.why, "moy_mem: the gc heap's growth of %u bytes found neither "
-                 "the pages nor a block for it (free %u, largest %u); free what the console "
-                 "holds", (unsigned)needed, (unsigned)free, (unsigned)psram_largest());
+        say("moy_mem: the gc heap's growth of %u bytes found neither "
+            "the pages nor a block for it (free %u, largest %u); free what the console "
+            "holds", (unsigned)needed, (unsigned)free, (unsigned)psram_largest());
     }
     unlock();
     return NULL;

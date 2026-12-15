@@ -150,9 +150,11 @@ with the reason and runs in the page."""
 floor_kib = 40
 # ram_kib: every service's Lua state summed (THE BUDGET), and a start's
 # need where its app names none (zero_svc.need): what is left of the idle
-# heap past the floor, a service's COST and the first start's FIRST, with a
-# few KB to spare for the idle heap's spread between boots. Moy Mesh's
-# state, its scripts' images held in flash (#81,
+# heap past the floor, a service's COST and the first start's FIRST, less
+# the idle heap's spread between boots, which leaves little over (the
+# figures on #81): a block the idle board newly keeps refuses every
+# service's start at the idle desk, and the Zero's memory cycle then reads
+# its Lua runtime absent. Moy Mesh's state, its scripts' images held in flash (#81,
 # native/moy_store/code_area.md section 5) and its collector paced at once
 # (THE PACE), stays well under it.
 ram_kib = 36
@@ -220,6 +222,13 @@ addon  = "/moy/carts"
 # One factory slot (boards/MOYBYTE_C3_ZERO/partitions-moybyte-c3-zero.csv has
 # the arithmetic). Only the slot-fit guard (#168) holds it, as on every board.
 headroom_floor_kib = 0
+# static_dram_max: the image's static DRAM (.dram0.data + .dram0.bss, read
+# from its ELF by tools/image_ledger.py, THE STATIC DRAM), pinned. With no
+# PSRAM every byte of it is one less in the heap a service's start is
+# admitted against beside the floor ([services]), so the build fails above
+# the pin and, as a ratchet, more than 256 bytes under it until the pin is
+# lowered to the figure.
+static_dram_max = 45952
 
 [serial]
 # The chip's own USB-Serial/JTAG, opened like the XIAO's: both lines HIGH,

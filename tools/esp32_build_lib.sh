@@ -1555,6 +1555,10 @@ moybyte_build_and_collect() {
     || echo "!! image ledger: no record for this build" >&2
   moybyte_app_size_guard "${csv}" "${DIST_DIR}/${stem}_app.bin" \
     "${floor}" "${board_id}"
+  # The static DRAM against the board's pin, where it pins one
+  # (tools/image_ledger.py, THE STATIC DRAM).
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/image_ledger.py" dram "${SCRIPT_DIR}" "${bout}" \
+    || exit 1
   # A core dump must carry the loaded modules' table (tools/coredump.py).
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/coredump.py" check-elf "${bout}/micropython.elf" \
     || exit 1

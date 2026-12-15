@@ -24,7 +24,10 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   OTA identity stamp from `device/moy_ota.py`, the frozen manifest and its
   fingerprint, the stale-sdkconfig guard, the #168 size guard, the hot C's
   64-bit helper guard (`tools/hot64.py`: a new `__divdi3` and kin in the
-  raster, presenters, audio or frame loop fails the build) and, outside
+  raster, presenters, audio or frame loop fails the build), the static
+  DRAM pin of a board that sets one (`[image] static_dram_max`, the C3's:
+  `tools/image_ledger.py dram` fails an image over it, or under it by more
+  than its slack until the pin is lowered) and, outside
   CI, the one ccache every checkout and worktree shares (`moybyte_ccache`). What stays per
   board is its patch ladder and its sdkconfig facts. Builds clone mainline
   MicroPython and ESP-IDF at the releases `tools/upstream_pins.env` names
