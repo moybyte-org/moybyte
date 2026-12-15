@@ -806,7 +806,7 @@ Listed so a reviewer does not have to wonder. Each of these reproduces a
 published format, protocol or behaviour; none contains third-party code.
 
 - **PICO-8 `.p8` / `.p8.png` cart format** (`tools/p8_import.py`, vendored from
-  the project's own [moy-spec](https://github.com/moybyte-org/moy-spec) — same
+  the project's own [moy-spec](https://gitlab.com/moybyte-group/moy-spec) — same
   authors, not third-party, so it is not listed in §2) — the section layout
   (`__gfx__`, `__gff__`,
   `__map__`, `__sfx__`, `__music__`), the pre-0.2.0 `:c:` compression lookup

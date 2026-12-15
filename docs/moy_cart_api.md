@@ -326,7 +326,7 @@ top. `layers` of `0` (or absent) is no filter at all, and a cart with no
 ### The 3D verbs
 
 `tri`, `trib`, `sspr` and `tline` are **moy core's**, not moybyte's — their pixels are
-defined by [SPEC.md §6.1 and §7.1](https://github.com/moybyte-org/moy-spec), and moybyte
+defined by [SPEC.md §6.1 and §7.1](https://gitlab.com/moybyte-group/moy-spec), and moybyte
 compiles the spec's own `libmoy` for them, so a cart draws the same triangle on every
 conforming console. That is also why the signatures above are terse: **the spec is the
 authority on what they draw**, and a fuller restatement here would be a second source of
@@ -389,7 +389,7 @@ them at all** — the bridge marshals numbers, not lists — so the same game wr
 two languages needed two different draw loops. A verb that only half the carts can use is
 a split vocabulary, and moy core had already declined all three for the same reason:
 *batching is the host's duty, and a cart is never asked to pre-pack its geometry*
-([SPEC.md §6.1](https://github.com/moybyte-org/moy-spec)).
+([SPEC.md §6.1](https://gitlab.com/moybyte-group/moy-spec)).
 
 ## Scroll layers (`#54`)
 
@@ -988,7 +988,7 @@ PICO-8.
 **Instruments are not equally loud, on purpose.** The triangle family is about
 twice the square family, which is PICO-8's own mix; music is balanced against
 it, and evening them out would make every square lead shout down its own
-accompaniment. The synthesis is [SPEC.md §8.3](https://github.com/moybyte-org/moy-spec)
+accompaniment. The synthesis is [SPEC.md §8.3](https://gitlab.com/moybyte-group/moy-spec)
 exactly — moybyte compiles moy-spec's `libmoy` for it — so a cart sounds the
 same here as on any other console that implements the spec.
 

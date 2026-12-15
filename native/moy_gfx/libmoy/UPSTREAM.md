@@ -1,7 +1,7 @@
 # libmoy (raster) — vendored, verbatim
 
 `moy.h` / `moy_pixel.h` / `moy_canvas.c` / `moy_sprite.c` / `moy_data.c` are
-**copied unmodified** from [moy-spec](https://github.com/moybyte-org/moy-spec)'s
+**copied unmodified** from [moy-spec](https://gitlab.com/moybyte-group/moy-spec)'s
 `libmoy/` — the moy console as a C library. MIT, same as this directory's
 `LICENSE`.
 

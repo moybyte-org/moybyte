@@ -1,7 +1,7 @@
 # moy-spec format vectors — vendored
 
 `format.json` is copied unmodified from
-[moy-spec](https://github.com/moybyte-org/moy-spec)'s `conformance/format.json`.
+[moy-spec](https://gitlab.com/moybyte-group/moy-spec)'s `conformance/format.json`.
 
 | | |
 |---|---|
