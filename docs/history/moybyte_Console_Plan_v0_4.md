@@ -1362,7 +1362,7 @@ Demo to show a parent/investor/friend:
 6. Frog appears on desktop and stars animate.
 7. Open Code view; change frog x position or speed.
 8. Press Run again.
-9. Save as “Nikola Space.”
+9. Save as “Sam Space.”
 10. Press Share to send wallpaper/sticker to another device or simulator.
 ```
 

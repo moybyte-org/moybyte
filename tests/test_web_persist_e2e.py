@@ -374,7 +374,7 @@ def test_name_on_the_desk_survives_a_phone_keyboards_enter(tmp_path):
         out, js = _run("appearance_name", base, tmp_path / "chrome", tmp_path / "s1")
         assert "Traceback" not in out, out[-3000:]
         assert js[-2] == "live", "the console stopped: %r\n%s" % (js[-2], out[-3000:])
-        assert json.loads(_tagged(js, "THEME"))["name"] == "nikola", out[-3000:]
+        assert json.loads(_tagged(js, "THEME"))["name"] == "sam", out[-3000:]
     finally:
         server.terminate()
         server.wait(timeout=10)
@@ -394,15 +394,15 @@ def test_the_theme_and_badges_survive_a_reload(tmp_path):
     server, base = _serve(port)
     try:
         out, js = _run("appearance_name", base, profile, tmp_path / "s1")
-        assert json.loads(_tagged(js, "THEME"))["name"] == "nikola", out[-3000:]
+        assert json.loads(_tagged(js, "THEME"))["name"] == "sam", out[-3000:]
         out, js = _run("persist_open", base, profile, tmp_path / "s2")
         opened = json.loads(_tagged(js, "OPENED"))
-        assert opened["theme"] == "nikola", "the named theme did not come back: %r\n%s" % (
+        assert opened["theme"] == "sam", "the named theme did not come back: %r\n%s" % (
             opened, out[-3000:])
         assert "first_open" in opened["ach"], opened
         out, js = _run("persist_settings_reload", base, profile, tmp_path / "s3")
         back = json.loads(_tagged(js, "RELOADED"))
-        assert back["theme"] == "nikola", back
+        assert back["theme"] == "sam", back
         assert "first_open" in back["ach"], \
             "the badge earned on the last load is gone: %r\n%s" % (back, out[-3000:])
         assert back["plays"] >= 1, "the run the last load recorded is gone: %r" % back

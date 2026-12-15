@@ -74,7 +74,7 @@ def test_passwd_sets_and_removes_the_password(system):
 
 
 @pytest.mark.parametrize("name, label", [
-    ("", "moybyte-beef"), ("Nikola's T-Deck", "nikola-s-t-deck"), ("  --  ", "moybyte-beef"),
+    ("", "moybyte-beef"), ("Sam's T-Deck", "sam-s-t-deck"), ("  --  ", "moybyte-beef"),
     ("ЖЖ box 2", "box-2"), ("x" * 80, "x" * 63)])
 def test_the_mdns_name_is_settings_name_as_a_label(name, label):
     assert ssh_service.hostname(WS(name)) == label
