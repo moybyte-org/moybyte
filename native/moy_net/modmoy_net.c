@@ -532,6 +532,15 @@ static mp_obj_t mod_live_serve(mp_obj_t app, mp_obj_t on) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_live_serve_obj, mod_live_serve);
 
+// live_prefs() -> bool: the served apps' prefs table made where it is not
+// yet (moy_svc_prefs_make), False where it could not be. The services host
+// makes it before a service's state, so the table, which lives for good,
+// lies below what the service's stop gives back (moy_svc_prefs.c, THE TABLE).
+static mp_obj_t mod_live_prefs(void) {
+    return mp_obj_new_bool(moy_svc_prefs_make());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_live_prefs_obj, mod_live_prefs);
+
 // live_report(text=None) -> str: the board's word on its RAM, said to the
 // page in 'H' when it changes (moy_live_svc_report; device/zero_svc.py's THE
 // REPORT), and the report as it stands.
@@ -1515,6 +1524,7 @@ static const mp_rom_map_elem_t moy_net_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_live_mine), MP_ROM_PTR(&mod_live_mine_obj)},
     #ifdef LIVE_SERVE
     {MP_ROM_QSTR(MP_QSTR_live_serve), MP_ROM_PTR(&mod_live_serve_obj)},
+    {MP_ROM_QSTR(MP_QSTR_live_prefs), MP_ROM_PTR(&mod_live_prefs_obj)},
     {MP_ROM_QSTR(MP_QSTR_live_report), MP_ROM_PTR(&mod_live_report_obj)},
     #endif
     #endif

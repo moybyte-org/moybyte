@@ -471,6 +471,7 @@ class Services:
             return None
         self.refused.pop(app_id, None)
         roles, kind = moy_app.policy(perms)
+        self._prefs_table()
         try:
             s.grant = self.app.grant(app_id, roles, kind=kind, ns=app_id, run=True,
                                      owner=pid)
@@ -633,6 +634,16 @@ class Services:
             if app_id not in self.running and _ticks_diff(_ticks(), due) >= 0:
                 del self.pending[app_id]
                 self.start(app_id, folder, m)
+
+    def _prefs_table(self):
+        # What the first start makes for good (the served apps' prefs
+        # table, the app ABI's state, its grant table) is made before the
+        # service's state, so it lies below what the stop gives back and
+        # the C3's free heap stays one run (THE HEAP'S SHAPE in zero_host).
+        import moy_net
+        fn = getattr(moy_net, "live_prefs", None)
+        if fn is not None:
+            fn()
 
     def _serve(self, app_id, on):
         import moy_net
