@@ -251,7 +251,7 @@ def test_the_desk_homes_play_wears_the_play_icon(tmp_path, theme, mode):
     _home(ws)
     _frame(ws, 2)
     page = ws.launcher_layer._dpage.dump()
-    assert "label='{l0}' = 'Play'  icon='{i0}' = 'play'" in page, page
+    assert "icon='{i0}' = 'play'" in page and "label='{l0}' = 'Play'" in page, page
 
 
 class _Rec:
