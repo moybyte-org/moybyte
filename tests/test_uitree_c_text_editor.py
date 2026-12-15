@@ -41,7 +41,7 @@ def _run(engine, config):
         e = seen["app"].engine
         d = e.s._v["code"]
         return "%s L%d:%d %s gutter=%s finding=%s picking=%s %r" % (
-            e.focus_key, d.line, d.col, d.text().count("zq") + 10 * d.text().count("repr"),
+            e.focus_key, d.field("line"), d.field("col"), d.text().count("zq") + 10 * d.text().count("repr"),
             e.s._v["gutter_on"], e.s._v["finding"], e.s._v["picking"],
             [(k, e.rect_of(k)) for k in ("find_strip", "code", "status_row")])
     return seen, P.frames(config, P.Surface(opened, probe=probe), SCRIPT)

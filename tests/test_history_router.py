@@ -72,7 +72,7 @@ def test_the_router_owns_its_state_with_no_console_mirror(tmp_path):
     console would be a second author of a value the router disarms."""
     ws = build_ws(tmp_path)
     h = ws.history
-    for name in ("_code_hist", "_code_burst_before", "edit_ms", "edit_debounce_ms"):
+    for name in ("_code_hist", "edit_ms", "edit_debounce_ms"):
         assert hasattr(h, name), name
     for gone in ("_code_hist", "_code_burst_before", "_edit_ms", "_edit_debounce_ms",
                  "undo", "redo", "can_undo", "can_redo", "_bar_undo_bits",
@@ -250,7 +250,7 @@ def test_reading_the_bits_does_not_seal_the_burst(tmp_path):
     ws.history.bar_undo_bits()
     ws.history.can_undo()
     assert ws.history.code_op_history().can_undo() is False
-    assert ws.history._code_burst_before is not None
+    assert ed.pending()                   # the burst still open, its change held
 
 
 # -- the typing burst lifecycle ----------------------------------------------
@@ -293,11 +293,11 @@ def test_a_rebuilt_editor_drops_the_stale_pre_image(tmp_path):
     ed = _open_code(ws)
     ws.history.code_burst_open()
     ed.set_text(SRC + "# stale\n")
-    assert ws.history._code_burst_before is not None
+    assert ed.pending()
     ws.editor = None
     _open_code(ws)                        # a fresh CodeEditor over the same cart
     assert ws.history.code_op_history() is not None
-    assert ws.history._code_burst_before is None
+    assert not ws.editor.pending()
     assert ws.history.bar_undo_bits() == 0
 
 

@@ -419,15 +419,21 @@ keys and handler, an app's fields, a switch's cases, a label table's words:
 declared at the call that declares it, raising the engine's code and text
 at that call's line. Where a node may stand (two siblings with one key,
 N02; an item outside a menu or a list's row, a card outside a cards, N03;
-the one growing child of `ui.panes`, N07) and the state a site binds (S01,
-T03) the engine checks as the page lowers, at the node's line. The run
-rules are the engine's too (`uit_check_run`): the app's store keeps what
-runs (a handler, a build, a canvas's draw) and answers each write, read and
-command as it happens (S06, S09, B01, B02, R01, A10); a front's state proxy
-hands the write over before it keeps it and raises the refusal. A front
-refuses alone what it cannot hand over at all: its own calling convention
-(a Lua verb's head that is no text, a body that is no function) and the
-shape of its own values (a record's fields, a row read by index). Templates, conditions and derives have one compiler, the
+the one growing child of `ui.panes`, N07) and the state a site names (S01,
+T03: a `bind=`, a `switch`, a list's `cur=`, `current=` and `filter=`, a
+pane's `size=` and `start=`, the panes' `focused=` and `grown=`, a text
+editor's `find=` and `marks=`) the engine checks as the page lowers, at the
+node's line. The run rules are the engine's too (`uit_check_run`): the app's
+store keeps what runs (a handler, a build, a canvas's draw, a compiled
+app's too) and answers each write, read and command as it happens (S06,
+S09, B01, B02, R01, A10; a picture's `put` and `drop` outside a handler is
+S06); a front's state proxy hands the write over before it keeps it and
+raises the refusal. A front refuses alone what it cannot hand over at all:
+its own calling convention (a Lua verb's head that is no text, a body that
+is no function) and its own values, which the engine never sees: the shape
+of a record or a row written (S02–S05: a field's type, an unknown field, a
+write into a row, a row of the wrong shape), and a push's argument and the
+first page's pop (P04, P05), whose page stack is the front's. Templates, conditions and derives have one compiler, the
 engine's (`native/moy_uitree/moy_uitree_lang.c`): its mistakes are raised as
 the page lowers into the engine, at the line of the call that holds the
 source, with the engine's text, which names what it found and the fix
@@ -447,9 +453,10 @@ row's child takes `grow=`, a grid's `span=`. A kind marked "no Lua" is
 Python's alone, for one of two reasons. `slot`, `lent` and a `tools` row's
 `lend=` are the shell's, and every Lua page is an app's (N09), so a Lua app
 never meets L03 either. `text_editor` needs what the Python front end holds
-beyond the C engine: the text editor's drawing and its document (`ui.doc`,
-`runtime/uitree/uitree_editor.py`, `uitree_doc.py`). A Lua app's frame runs
-in moycore on the C engine alone, which holds neither;
+beyond the C engine: the text editor's drawing (`runtime/uitree/uitree_editor.py`).
+Its document (`ui.doc`) is C (`native/moy_uitree/moy_uitree_doc.h`), but Lua has
+no `ui.doc` over it yet, and a Lua app's frame runs in moycore on the C engine,
+which does not draw a text editor's rows;
 `tests/uitree_contract/known.json` lists each gap. Pictures are the C
 engine's on every front, a compiled app's too (Pictures, below).
 

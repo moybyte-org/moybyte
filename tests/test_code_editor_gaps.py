@@ -459,8 +459,7 @@ def test_find_counts_once_an_edit_query_and_caret(tmp_path):
     assert ed.edits and cl.find_count() == (1, 3)
     ed.set_text("alpha")
     assert cl.find_count() == (1, 1)
-    ed.lines.append("alpha")                       # not an edit the editor saw...
-    ed.dirty = True                                # ...until it is marked
+    ed.lines[0] = "alpha alpha"                    # a line written in place is an edit too
     assert cl.find_count() == (1, 2)
 
 
@@ -1191,4 +1190,4 @@ def test_going_home_leaves_the_code_page_its_own_document(tmp_path):
     ws.release_editor()
     doc = code_ui.s._v["code"]
     assert doc is not held and doc is code_ui.s._init["code"]
-    assert doc.match == 0
+    assert doc.field("match") == 0

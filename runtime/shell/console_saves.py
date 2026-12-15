@@ -88,10 +88,7 @@ class Saves:
         ws.code_err = short
         ws.code_err_row = row
         if move and row is not None and ws.editor is not None:
-            ed = ws.editor
-            ed.row = max(0, min(len(ed.lines) - 1, row))
-            ed._clamp_col()
-            ed._scroll()
+            ws.editor.goto_row(row, ws.editor.col)     # clamped, and shown
 
     def run_code(self):
         # Refuse to run un-parseable source: keep the kid in the editor with the

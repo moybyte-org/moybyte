@@ -132,7 +132,7 @@ def dotted(s, lead=False):
     return "".join(out)
 
 # the layer's own files: an error's file:line is the first frame outside them
-_SKIP = ("uitree.py", "uitree_app.py", "uitree_editor.py", "uitree_doc.py", "uitree_pics.py")
+_SKIP = ("uitree.py", "uitree_app.py", "uitree_editor.py", "uitree_pics.py")
 
 
 def _base(path):
@@ -712,12 +712,21 @@ class RecView:
 
 
 class DocView:
-    """EXT-2. A document read and changed in a handler. Every verb that
-    changes it is one write in the trace; reads are free. The caret and the
-    selection are the document's, so a verb that moves them is a write too."""
+    """EXT-2. A document read and changed in a handler: the engine's own
+    (`moy_uitree.Doc`, native/moy_uitree/moy_uitree_doc.h), its lines and
+    columns from 1 here. Every verb that changes it is one write in the
+    trace; reads are free. The caret and the selection are the document's,
+    so a verb that moves them is a write too."""
 
-    VERBS = ("set_text", "insert", "go", "place", "select", "find", "undo", "redo", "complete",
-             "indent", "outdent", "copy", "cut", "paste", "duplicate", "select_all")
+    # a handler's verb -> (the document's verb, its arguments from the handler's)
+    VERBS = {"set_text": ("step", "set_text"), "insert": ("step", "insert"), "go": ("goto_row", None),
+             "place": ("place_at", None), "select": ("select", None), "find": ("seek", None),
+             "undo": ("undo", None), "redo": ("redo", None), "complete": ("step", "complete"),
+             "indent": ("step", "indent"), "outdent": ("step", "outdent"), "copy": ("copy", None),
+             "cut": ("step", "cut"), "paste": ("step", "paste"), "duplicate": ("step", "duplicate"),
+             "select_all": ("select_all", None)}
+    READS = ("text", "lines", "word", "defs", "completions", "line", "col", "sel", "matches", "match",
+             "can_undo", "can_redo", "edits", "count")
 
     def __init__(self, st, name):
         object.__setattr__(self, "_s", st)
@@ -726,12 +735,19 @@ class DocView:
     def __getattr__(self, k):
         b = self._s._v[self._n]
         if k in self.VERBS:
-            def verb(*a):
+            verb, step = self.VERBS[k]
+
+            def call(*a):
                 bad = _gate(OP_WRITE, self._n, self._s)
                 if bad is not None:
                     raise bad
                 before = b.summary()
-                got = getattr(b, k)(*a)
+                if step is not None:
+                    got = b.step(step, *a)
+                elif verb == "goto_row":
+                    got = b.goto_row(a[0] - 1, (a[1] if len(a) > 1 else 1) - 1)
+                else:
+                    got = getattr(b, verb)(*a)
                 after = b.summary()
                 if after != before:
                     self._s._ver[self._n] += 1
@@ -739,26 +755,33 @@ class DocView:
                         k, ", ".join(repr(x)[:20] for x in a), before, after,
                         "   (in %s)" % _NOW.action if _NOW.action else ""))
                 return got
-            return verb
-        if k in ("text", "lines", "word", "defs", "completions", "line", "col", "sel",
-                 "matches", "match", "can_undo", "can_redo", "edits", "count"):
+            return call
+        if k == "text":
+            return b.text
+        if k == "defs":
+            return lambda: [(n, r + 1) for n, r in b.def_symbols()]
+        if k in ("completions", "count"):
             return getattr(b, k)
+        if k in self.READS:
+            return b.field(k)
         raise UIError("S04", "a document has no %r" % k,
                       expected="verbs adopt, " + ", ".join(self.VERBS) +
                       "; reads text, lines, word, defs, completions, line, col, sel, edits", fix='call one of its verbs, or read one of its fields')
 
     def adopt(self, handle):
         """Show and edit an editor handle's document (a cart's `open_editor`):
-        the text editor types into its buffer and draws it in the handle's
-        syntax and wrap; the handle keeps its undo, its saving and the rest
-        of its verbs (uitree_doc.DocBuf.adopt). A write in the trace."""
+        the state holds the handle's own document, which the text editor
+        types into and draws in the handle's syntax and wrap; the handle
+        keeps its undo, its saving and the rest of its verbs (its journal).
+        A write in the trace."""
         bad = _gate(OP_WRITE, self._n, self._s)
         if bad is not None:
             raise bad
-        b = self._s._v[self._n]
-        b.adopt(handle.ed, handle.journal, handle.syntax, handle.wraps())
+        d = handle.ed
+        d.adopt(handle.journal, handle.syntax, handle.wraps())
+        self._s._v[self._n] = d
         self._s._ver[self._n] += 1
-        _trace("state", self._n, "adopt(%r) -> %s%s" % (handle.name(), b.summary(),
+        _trace("state", self._n, "adopt(%r) -> %s%s" % (handle.name(), d.summary(),
                                                       "   (in %s)" % _NOW.action if _NOW.action else ""))
 
     def __setattr__(self, k, v):
@@ -783,8 +806,8 @@ class State:
             if isinstance(t[k], Model):
                 v[k] = ()
             elif isinstance(t[k], Doc):
-                from uitree_doc import DocBuf
-                v[k] = DocBuf(t[k].text, t[k].lang)
+                from moy_uitree import Doc as _Doc
+                v[k] = _Doc(t[k].text, 80, 40, lang=t[k].lang)
         object.__setattr__(self, "_t", t)
         object.__setattr__(self, "_v", v)
         object.__setattr__(self, "_init", dict(v))    # what each engine over this state starts from

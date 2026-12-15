@@ -52,14 +52,15 @@ journal). This object resolves the ACTIVE EDITOR surface only; the bar pair it
 serves is unreachable outside the Editor. Nothing here should grow an app case
 -- an app that wants undo implements it where its document lives.
 
-## The typing burst lives here, not on `CodeEditor`
+## The typing burst is the document's; its ops are kept here
 
-A code burst opens on the first edit and closes -- recording ONE net-diff op --
-on the autosave debounce, an undo press, and the edges the document draws
-(`uitree_doc.DocBuf._open`: a word's end, Enter, a caret moved between edits,
-and each paste, cut or line verb whole). It is state about KEYBOARD INPUT rather than about the document, which is
-why it never went onto the editor core; it sat on the kernel beside the input
-handler until this landing, and now it sits with the router that consumes it.
+A code burst opens on the first edit and closes -- ONE net-diff op -- at the
+edges the document draws (native/moy_uitree/moy_uitree_doc.h's runs: a word's
+end, Enter, a caret moved between edits, and each paste, cut or line verb
+whole), which hand the op here (`record_code_op`), and on the autosave
+debounce and an undo press, which take it (`close_code_burst`). The pre-image
+and the diff are the document's C; the History the op goes into is this
+router's.
 
 ## The two warm paths, and why neither is a forward
 
@@ -83,7 +84,7 @@ an editor or a layer stack -- so `project`, `editor`, `menu_view`, `cart`,
 reached through `ws` at the moment of use and never captured here.
 """
 
-from op_history import History, TextEditCodec, text_diff_op
+from op_history import History, TextEditCodec
 import moy_catalogue
 from chrome import _err_text
 from ticks import _ticks_ms, _ticks_diff
@@ -108,14 +109,11 @@ class HistoryRouter:
         self.ws = ws
         self.store = handle
         # #111 phase 4: the code editor's in-RAM op-history (a typing-burst
-        # codec over the live CodeEditor) + the open burst's pre-image text.
-        # Created/rebound lazily by code_op_history() over whatever editor is
-        # live, so a rebuilt editor (fresh cart / reopen) starts a fresh, empty
-        # History. The pre-image is the buffer's LINES (a shallow copy: the
-        # lines are immutable strings the buffer replaces, never edits), so the
-        # bar's per-frame dim read compares lists instead of joining the text.
+        # codec over the live CodeEditor). Created/rebound lazily by
+        # code_op_history() over whatever editor is live, so a rebuilt editor
+        # (fresh cart / reopen) starts a fresh, empty History.
         self._code_hist = None
-        self._code_burst_before = None
+        self._burst_ed = None               # the editor the open code burst began on
         self._jb = [None, None, -1, None]   # _journal_both's: cart, files, journal_gen, answer
         # The idle-typing debounce (Stage 7 of
         # docs/history/shell_ux_technical_plan_v1.md). `edit_ms` is the ticks of
@@ -157,7 +155,7 @@ class HistoryRouter:
     def drop_code_history(self):
         """The code buffer was read afresh: its History starts empty."""
         self._code_hist = None
-        self._code_burst_before = None
+        self._burst_ed = None
 
     def active_history(self):
         """The FINE-GRAINED op-history (#111) of the active Editor tab --
@@ -179,55 +177,67 @@ class HistoryRouter:
     def code_op_history(self):
         """The code editor's History, created lazily over the live CodeEditor and
         rebound when a fresh editor is built (a new cart / reopen). None with no
-        editor open. Rebinding resets the open burst so a stale pre-image can't
-        leak across editors."""
+        editor open."""
         ed = self.ws.editor
         if ed is None:
             return None
         h = self._code_hist
         if h is None or h.doc is not ed:
             self._code_hist = History(ed, TextEditCodec())
-            self._code_burst_before = None
         return self._code_hist
 
     def code_burst_open(self):
-        """Mark a code typing/delete burst's start: snapshot the buffer's lines ONCE
-        (idempotent while a burst is open), so the net change since it began
-        becomes one undo op when it closes. No-op with no code editor."""
+        """Mark a code typing/delete burst's start: the document keeps the text
+        as it stands (idempotent while a burst is open), so the net change since
+        it began becomes one undo op when it closes. No-op with no code editor."""
         ed = self.ws.editor
-        if ed is None:
-            return
-        self.code_op_history()          # ensure the History is bound to this editor
-        if self._code_burst_before is None:
-            self._code_burst_before = list(ed.lines)
+        if ed is not None:
+            self.code_op_history()      # ensure the History is bound to this editor
+            ed.burst_open()
+            self._burst_ed = ed
+
+    def record_code_op(self, op):
+        """A burst the document closed, its op (the document's journal)."""
+        hist = self.code_op_history()
+        if hist is not None:
+            hist.record(op)
 
     def close_code_burst(self):
         """Close the live code burst into ONE op = the net text diff since it
         began. A no-op when nothing is pending or the burst net-cancelled back to
         its start (typed then fully backspaced). Called on the burst edges: the
-        autosave debounce (commit_code), the document's (`DocBuf._open`), and
-        an undo press (below)."""
-        before = self._code_burst_before
-        self._code_burst_before = None
-        hist = self.code_op_history()
+        autosave debounce (commit_code) and an undo press (below)."""
         ed = self.ws.editor
-        if before is None or hist is None or ed is None:
+        hist = self.code_op_history()
+        if ed is None or hist is None:
             return
-        if before == ed.lines:
-            return
-        op = text_diff_op("\n".join(before), ed.text())
+        b = self._burst()
+        self._burst_ed = None
+        op = b.take_burst() if b is not None else None
         if op is not None:
             hist.record(op)
+
+    def _burst(self):
+        """The document whose open burst is the Code tab's: the editor's own,
+        or the one it began on where the editor was rebuilt over the same
+        text since (a crash's way back to the Code tab reads the saved file
+        again); a rebuild over another text lets the burst die."""
+        ed = self.ws.editor
+        old = self._burst_ed
+        if old is None or old is ed or ed is None:
+            return ed
+        if old.pending() and old.text() == ed.text():
+            return old
+        self._burst_ed = None
+        return ed
 
     def _code_burst_pending(self):
         """True iff a live code burst holds an un-recorded net change -- so
         can_undo() reports it WITHOUT the side effect of closing the burst (the
-        dim-state read). The bar asks on every painted frame, so it compares
-        the lines, never the joined text: a join is the whole source in garbage
-        a frame."""
-        ed = self.ws.editor
-        return (self._code_burst_before is not None and ed is not None
-                and ed.lines != self._code_burst_before)
+        dim-state read). The bar asks on every painted frame: the document
+        compares in place, nothing joined."""
+        b = self._burst()
+        return b is not None and b.pending()
 
     def _seal_active_local(self):
         """Close any in-progress edit on the active tab BEFORE an undo/redo, so a

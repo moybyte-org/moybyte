@@ -33,7 +33,7 @@ with open(os.path.join(ROOT, "native", "moy_uitree", "contract.json"), encoding=
 
 PY_FILES = [str(runtime_file(f)) for f in
             ("uitree.py", "uitree_app.py", "uitree_c.py", "uitree_editor.py",
-             "uitree_doc.py", "uitree_pics.py")] + \
+             "uitree_pics.py")] + \
            [os.path.join(ROOT, "tools", "uitree_check.py")]
 LUA_FILES = [str(runtime_file("lua_ext.py").parent / f)
              for f in ("uitree.lua", "uitree_engine.lua", "uitree_check.lua")] + \
