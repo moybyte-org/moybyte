@@ -786,12 +786,17 @@ def test_a_rows_frame_lags_the_buffer_only_inside_its_region():
     turn, lags the frame before only in the rows that frame's floor drew,
     and only inside its region R. Outside R it drew whole (a page changed
     under it: a push, a switch), so a region reaching past it lags whole."""
-    from array import array
+    import ctypes as c
     bands, slots, f = 3, 4, 10
-    hist = array("i", [0] * (slots * (6 + 2 * bands)))
+    hist = (c.c_int32 * (slots * (6 + 2 * bands)))()
     at = (f - 1) % slots * (6 + 2 * bands)
-    hist[at:at + 8] = array("i", [f - 1, 1, 8, 64, 312, 204, 100, 120])   # frame, rows, R, a band
-    out = array("i", [0] * (2 * bands * slots))
-    assert _C.api_lag(hist, bands, f, 2, (8, 64, 304, 140), out) == 1
+    hist[at:at + 8] = [f - 1, 1, 8, 64, 312, 204, 100, 120]   # frame, rows, R, a band
+    out = (c.c_int32 * (2 * bands * slots))()
+
+    def lag(r):
+        return _C.lib.moy_ui_api_lag(hist, slots, bands, f, 2, (c.c_int32 * 4)(*r), out,
+                                     len(out) // 2)
+
+    assert lag((8, 64, 304, 140)) == 1
     assert tuple(out[:2]) == (100, 120)
-    assert _C.api_lag(hist, bands, f, 2, (0, 28, 320, 168), out) == -1
+    assert lag((0, 28, 320, 168)) == -1

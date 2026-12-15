@@ -1322,11 +1322,6 @@ void moy_ui_api_grid(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id, 
 // draws into it before its next ui call -- and the state bits (§5).
 void moy_ui_api_card(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t title,
                      moy_ui_span_t sub, const moy_ui_over_t *o, int32_t out[5]);
-// The table drawn last this frame (ui.table): out row 0's top (scrolled),
-// the rows' height, the view's x, y, w and h, the picture column's x and
-// side, where an app draws a row's own picture over its cell; 0 where that
-// table has no picture column or none was drawn.
-int moy_ui_api_table_rows(const moy_ui_ctx_t *c, int32_t out[8]);
 // The table drawn last, its pictures drawn: the fades at the edges its rows
 // run on past, again over its picture column, so a cut row's picture fades
 // with its row (Files' covers).
@@ -2139,11 +2134,6 @@ void moy_ui_api_shift_break(moy_ui_ctx_t *c);
 // of the floor its row lies in (the floor is whole rows there), else to
 // nothing.
 int moy_ui_api_card_clip(const moy_ui_ctx_t *c, int32_t r[4]);
-// ui.band(): the rows of the page being laid out that this frame draws, as
-// x, y, w, h in the page's coordinates (y from its rows' top): the floor's
-// bounding rect on a shift frame, else what shows of the page. 0 where no
-// page is open.
-int moy_ui_api_band(const moy_ui_ctx_t *c, int32_t out[4]);
 // ui.view(): where the next stacked row of the open page, or of the scroll
 // region open innermost, lies and what shows of it, for a list that lays
 // out only the rows in view: out the row cursor (content coordinates), the

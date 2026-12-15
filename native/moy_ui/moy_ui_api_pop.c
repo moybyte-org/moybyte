@@ -1019,18 +1019,6 @@ void moy_ui_api_card(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t titl
     out[3] = content.h;
 }
 
-int moy_ui_api_table_rows(const moy_ui_ctx_t *c, int32_t out[8]) {
-    out[0] = c->tbl.y0;
-    out[1] = c->tbl.rh;
-    out[2] = c->tbl.view.x;
-    out[3] = c->tbl.view.y;
-    out[4] = c->tbl.view.w;
-    out[5] = c->tbl.view.h;
-    out[6] = c->tbl.px;
-    out[7] = c->tbl.pw;
-    return c->tbl.pw > 0;
-}
-
 void moy_ui_api_table_pics(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     if (c->tbl.pw <= 0) {
         return;

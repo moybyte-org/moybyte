@@ -68,16 +68,6 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
         ib = None if inp is None else _buf(inp)
         return bool(lib.moy_ui_api_begin(p, ib, box_of(rect), int(flags), int(fs)))
 
-    def api_table(ctx, cv, look, label, cols, cells, cur, o):
-        p, _k = _ctx(ctx)
-        s = sink(cv, look)
-        t, keep = span(label)
-        ov, ok = _over(o)
-        cb, eb = bytes(cols), bytes(cells)
-        out = (c.c_int32 * 2)()
-        lib.moy_ui_api_table(p, c.byref(s), t, cb, len(cb), eb, len(eb), int(cur), ov, out)
-        return int(out[0]), bool(out[1])
-
     def _span0(text):
         t, keep = span(text)
         if not t.n:
@@ -88,36 +78,6 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
     def api_busy(ctx):
         p, _k = _ctx(ctx)
         return bool(lib.moy_ui_api_owes(p) or lib.moy_ui_api_moving(p))
-
-    def api_shift_drawn(ctx):
-        p, _k = _ctx(ctx)
-        clean = _I(0)
-        k = int(lib.moy_ui_api_shift_drawn(p, c.byref(clean)))
-        return k | (4 if clean.value else 0)
-
-    def api_band(ctx, r=None):
-        p, _k = _ctx(ctx)
-        v = (c.c_int32 * 4)() if r is None else (c.c_int32 * 4).from_buffer(r)
-        if not lib.moy_ui_api_band(p, v):
-            return None
-        return tuple(v) if r is None else r
-
-    def api_view(ctx):
-        p, _k = _ctx(ctx)
-        v = (c.c_int32 * 5)()
-        return tuple(v) if lib.moy_ui_api_view(p, v) else None
-
-    def api_lag_note(ctx, hist, bands, f, kind):
-        p, _k = _ctx(ctx)
-        slots = len(hist) // (6 + 2 * bands)        # MOY_UI_LAG_SLOT
-        lib.moy_ui_api_lag_note(p, (c.c_int32 * len(hist)).from_buffer(hist), slots,
-                                int(bands), int(f), int(kind))
-
-    def api_lag(hist, bands, f, n, r, out):
-        slots = len(hist) // (6 + 2 * bands)
-        return int(lib.moy_ui_api_lag((c.c_int32 * len(hist)).from_buffer(hist), slots,
-                                      int(bands), int(f), int(n), (c.c_int32 * 4)(*r),
-                                      (c.c_int32 * len(out)).from_buffer(out), len(out) // 2))
 
     def api_host_begin(ctx, inp, rect, flags, fs, pf, hp):
         p, _k = _ctx(ctx)
@@ -131,25 +91,6 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
         v = (c.c_int32 * 4).from_buffer(r)
         lib.moy_ui_api_card_clip(p, c.addressof(v))
         return r
-
-    def api_table_rows(ctx):
-        p, _k = _ctx(ctx)
-        v = (c.c_int32 * 8)()
-        if not lib.moy_ui_api_table_rows(p, v):
-            return None
-        return (v[0], v[1], (v[2], v[3], v[4], v[5]), v[6], v[7])
-
-    def api_split(ctx, cv, look, id_, sizes, n, mins, opt, out):
-        p, _k = _ctx(ctx)
-        t, keep = span(id_)
-        sv = (c.c_int32 * len(sizes)).from_buffer(sizes)
-        mv = None if mins is None else (c.c_int32 * len(mins)).from_buffer(mins)
-        ov = (c.c_int32 * len(opt)).from_buffer(opt)
-        wv = (c.c_int32 * len(out)).from_buffer(out)
-        return int(lib.moy_ui_api_split(p, c.byref(sink(cv, look)), t, c.addressof(sv), int(n),
-                                        None if mv is None else c.addressof(mv),
-                                        c.addressof(ov), c.addressof(wv)))
-
 
     def api_split_frame(ctx, words, out):
         p, _k = _ctx(ctx)
@@ -259,8 +200,7 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
     for f in (api_text_view, api_text_reveal, text_tones, text_words, text_runs, api_native):
         setattr(m, f.__name__, f)
 
-    for f in (api_begin, api_table, api_busy, api_shift_drawn, api_band, api_view, api_lag_note, api_lag,
-              api_host_begin, api_card_clip, api_table_rows, api_split, api_split_frame, api_focus):
+    for f in (api_begin, api_busy, api_host_begin, api_card_clip, api_split_frame, api_focus):
         setattr(m, f.__name__, f)
     moy_ui_face.install(m, lib, _ctx, sink, _span0, _over, box_of)
     m.calls = lambda: lib.moy_ui_calls()

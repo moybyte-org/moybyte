@@ -2675,21 +2675,6 @@ static mp_obj_t ui_api_label(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_label_obj, 5, 5, ui_api_label);
 
-// api_table_rows(ctx) -> (row0_y, row_h, view, pic_x, pic_side) of the table
-// drawn last, or None where it had no picture column
-static mp_obj_t ui_api_table_rows(mp_obj_t ctx) {
-    int32_t v[8];
-    if (!moy_ui_api_table_rows(ctx_of(ctx), v)) {
-        return mp_const_none;
-    }
-    mp_obj_t view[4] = {mp_obj_new_int(v[2]), mp_obj_new_int(v[3]), mp_obj_new_int(v[4]),
-                        mp_obj_new_int(v[5])};
-    mp_obj_t t[5] = {mp_obj_new_int(v[0]), mp_obj_new_int(v[1]), ret_tuple(4, view),
-                     mp_obj_new_int(v[6]), mp_obj_new_int(v[7])};
-    return ret_tuple(5, t);
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_table_rows_obj, ui_api_table_rows);
-
 // fade(cv, rect, ci, up[, look]): a fade toward colour `ci` over `rect`
 static mp_obj_t ui_fade(size_t n_args, const mp_obj_t *a) {
     moy_ui_sink_t s;
@@ -2698,35 +2683,6 @@ static mp_obj_t ui_fade(size_t n_args, const mp_obj_t *a) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_fade_obj, 4, 5, ui_fade);
-
-// api_split(ctx, cv, look, id, sizes, n, mins, opt, out) -> the focused pane;
-// sizes, mins (None: none), opt and out are array('i')s
-static mp_obj_t ui_api_split(size_t n_args, const mp_obj_t *a) {
-    (void)n_args;
-    moy_ui_ctx_t *c = ctx_of(a[0]);
-    moy_ui_sink_t s;
-    sink_of(&s, a[1], a[2]);
-    int n = num(a[5]);
-    mp_buffer_info_t sb, mb, ob, wb;
-    mp_get_buffer_raise(a[4], &sb, MP_BUFFER_RW);
-    mp_get_buffer_raise(a[7], &ob, MP_BUFFER_READ);
-    mp_get_buffer_raise(a[8], &wb, MP_BUFFER_RW);
-    const int32_t *mins = NULL;
-    if (a[6] != mp_const_none) {
-        mp_get_buffer_raise(a[6], &mb, MP_BUFFER_READ);
-        if (mb.len < (size_t)n * 4) {
-            mp_raise_ValueError(MP_ERROR_TEXT("mins"));
-        }
-        mins = (const int32_t *)mb.buf;
-    }
-    if (n < 1 || n > MOY_UI_SPLIT_MAX || sb.len < (size_t)n * 4 || ob.len < MOY_UI_SPO_N * 4
-        || wb.len < (size_t)(4 * n + MOY_UI_SPLIT_OUT) * 4) {
-        mp_raise_ValueError(MP_ERROR_TEXT("split"));
-    }
-    return MP_OBJ_NEW_SMALL_INT(moy_ui_api_split(c, &s, span_of(a[3]), (int32_t *)sb.buf, n, mins,
-                                                 (const int32_t *)ob.buf, (int32_t *)wb.buf));
-}
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_split_obj, 9, 9, ui_api_split);
 
 // api_split_frame(ctx, words, out) -> the split frame's answer
 // (moy_ui_api_split_frame): `words` eight int32 -- gen, known, still, top
@@ -2744,25 +2700,6 @@ static mp_obj_t ui_api_split_frame(mp_obj_t ctx, mp_obj_t words, mp_obj_t out) {
         moy_ui_api_split_frame(ctx_of(ctx), v[0], v[1], v[2], v[3], v + 4, (int32_t *)o.buf));
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(ui_api_split_frame_obj, ui_api_split_frame);
-
-// api_table(ctx, cv, look, label, cols, cells, cur, o) -> (cur, opened); `cols`
-// and `cells` NUL-separated (bytes), the cells row by row
-static mp_obj_t ui_api_table(size_t n_args, const mp_obj_t *a) {
-    (void)n_args;
-    moy_ui_ctx_t *c = ctx_of(a[0]);
-    moy_ui_sink_t s;
-    sink_of(&s, a[1], a[2]);
-    moy_ui_over_t o;
-    mp_buffer_info_t cb, eb;
-    mp_get_buffer_raise(a[4], &cb, MP_BUFFER_READ);
-    mp_get_buffer_raise(a[5], &eb, MP_BUFFER_READ);
-    int32_t v[2];
-    moy_ui_api_table(c, &s, span_of(a[3]), (const uint8_t *)cb.buf, cb.len,
-                     (const uint8_t *)eb.buf, eb.len, num(a[6]), over_of(a[7], &o), v);
-    mp_obj_t t[2] = {mp_obj_new_int(v[0]), mp_obj_new_bool(v[1])};
-    return ret_tuple(2, t);
-}
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_table_obj, 8, 8, ui_api_table);
 
 // A verb that opens a nest: its answer, or RuntimeError where MOY_UI_API_NEST
 // were open already.
@@ -2876,15 +2813,6 @@ static mp_obj_t ui_api_focus(mp_obj_t ctx, mp_obj_t id) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(ui_api_focus_obj, ui_api_focus);
 
-// api_shift_drawn(ctx) -> what the pass begun last drew (MOY_UI_SHIFT_*),
-// plus 4 where it left R the page's alone
-static mp_obj_t ui_api_shift_drawn(mp_obj_t ctx) {
-    int clean = 0;
-    int k = moy_ui_api_shift_drawn(ctx_of(ctx), &clean);
-    return MP_OBJ_NEW_SMALL_INT(k | (clean ? 4 : 0));
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_shift_drawn_obj, ui_api_shift_drawn);
-
 // api_card_clip(ctx, r): `r`, four writable int32 words x, y, w, h, cut in
 // place to the floor's rect the last card's picture draws through
 // (moy_ui_api_card_clip); nothing made
@@ -2898,78 +2826,6 @@ static mp_obj_t ui_api_card_clip(mp_obj_t ctx, mp_obj_t r) {
     return r;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(ui_api_card_clip_obj, ui_api_card_clip);
-
-// api_band(ctx[, r]) -> (x, y, w, h) of the open page this frame draws, in
-// the page's coordinates, or None with no page open; given `r`, four
-// writable int32 words, written there and `r` answered (nothing made)
-static mp_obj_t ui_api_band(size_t n_args, const mp_obj_t *a) {
-    int32_t v[4];
-    if (n_args > 1) {
-        mp_buffer_info_t b;
-        mp_get_buffer_raise(a[1], &b, MP_BUFFER_WRITE);
-        if (b.len < 4 * sizeof(int32_t)) {
-            mp_raise_ValueError(MP_ERROR_TEXT("four words"));
-        }
-        return moy_ui_api_band(ctx_of(a[0]), (int32_t *)b.buf) ? a[1] : mp_const_none;
-    }
-    if (!moy_ui_api_band(ctx_of(a[0]), v)) {
-        return mp_const_none;
-    }
-    mp_obj_t t[4];
-    for (int i = 0; i < 4; i++) {
-        t[i] = mp_obj_new_int(v[i]);
-    }
-    return ret_tuple(4, t);
-}
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_band_obj, 1, 2, ui_api_band);
-
-// api_view(ctx) -> (y, scroll, h, w, fs) of the open page's stack, or None
-// (moy_ui_api_view)
-static mp_obj_t ui_api_view(mp_obj_t ctx) {
-    int32_t v[5];
-    if (!moy_ui_api_view(ctx_of(ctx), v)) {
-        return mp_const_none;
-    }
-    mp_obj_t t[5];
-    for (int i = 0; i < 5; i++) {
-        t[i] = mp_obj_new_int(v[i]);
-    }
-    return ret_tuple(5, t);
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_view_obj, ui_api_view);
-
-static int32_t *words_of(mp_obj_t o, size_t n, int w, mp_rom_error_text_t what);
-
-// api_lag_note(ctx, hist, bands, f, kind): frame f's slot of the lag history
-// `hist`, writable int32 words in slots of MOY_UI_LAG_SLOT(bands), from the
-// pass begun last (moy_ui_api_lag_note)
-static mp_obj_t ui_api_lag_note(size_t n_args, const mp_obj_t *args) {
-    mp_buffer_info_t b;
-    mp_get_buffer_raise(args[1], &b, MP_BUFFER_WRITE);
-    int bands = mp_obj_get_int(args[2]);
-    int slots = (int)(b.len / (sizeof(int32_t) * (size_t)MOY_UI_LAG_SLOT(bands)));
-    moy_ui_api_lag_note(ctx_of(args[0]), (int32_t *)b.buf, slots, bands,
-                        mp_obj_get_int(args[3]), mp_obj_get_int(args[4]));
-    return mp_const_none;
-}
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_lag_note_obj, 5, 5, ui_api_lag_note);
-
-// api_lag(hist, bands, f, n, r, out) -> the bands the buffer frame f paints
-// lags by inside R `r` (int32 x, y, w, h) into `out` (writable int32 pairs),
-// their count, -1 where it lags otherwise (moy_ui_api_lag)
-static mp_obj_t ui_api_lag(size_t n_args, const mp_obj_t *args) {
-    mp_buffer_info_t h, o;
-    mp_get_buffer_raise(args[0], &h, MP_BUFFER_READ);
-    mp_get_buffer_raise(args[5], &o, MP_BUFFER_WRITE);
-    int bands = mp_obj_get_int(args[1]);
-    int slots = (int)(h.len / (sizeof(int32_t) * (size_t)MOY_UI_LAG_SLOT(bands)));
-    const int32_t *r = words_of(args[4], 4, 0, MP_ERROR_TEXT("r: 4 words"));
-    return MP_OBJ_NEW_SMALL_INT(moy_ui_api_lag((const int32_t *)h.buf, slots, bands,
-                                               mp_obj_get_int(args[2]), mp_obj_get_int(args[3]),
-                                               r, (int32_t *)o.buf,
-                                               (int)(o.len / (2 * sizeof(int32_t)))));
-}
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_lag_obj, 6, 6, ui_api_lag);
 
 // int32 words of `o`, at least `n` of them, writable where `w`
 static int32_t *words_of(mp_obj_t o, size_t n, int w, mp_rom_error_text_t what) {
@@ -3117,17 +2973,9 @@ static const mp_rom_map_elem_t moy_ui_globals_table[] = {
     MOY_FACE_MOY_UI_ROWS
     { MP_ROM_QSTR(MP_QSTR_api_begin), MP_ROM_PTR(&ui_api_begin_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_label), MP_ROM_PTR(&ui_api_label_obj) },
-    { MP_ROM_QSTR(MP_QSTR_api_split), MP_ROM_PTR(&ui_api_split_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_split_frame), MP_ROM_PTR(&ui_api_split_frame_obj) },
-    { MP_ROM_QSTR(MP_QSTR_api_table), MP_ROM_PTR(&ui_api_table_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_busy), MP_ROM_PTR(&ui_api_busy_obj) },
-    { MP_ROM_QSTR(MP_QSTR_api_table_rows), MP_ROM_PTR(&ui_api_table_rows_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_focus), MP_ROM_PTR(&ui_api_focus_obj) },
-    { MP_ROM_QSTR(MP_QSTR_api_shift_drawn), MP_ROM_PTR(&ui_api_shift_drawn_obj) },
-    { MP_ROM_QSTR(MP_QSTR_api_band), MP_ROM_PTR(&ui_api_band_obj) },
-    { MP_ROM_QSTR(MP_QSTR_api_view), MP_ROM_PTR(&ui_api_view_obj) },
-    { MP_ROM_QSTR(MP_QSTR_api_lag_note), MP_ROM_PTR(&ui_api_lag_note_obj) },
-    { MP_ROM_QSTR(MP_QSTR_api_lag), MP_ROM_PTR(&ui_api_lag_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_host_begin), MP_ROM_PTR(&ui_api_host_begin_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_text_view), MP_ROM_PTR(&ui_api_text_view_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_text_reveal), MP_ROM_PTR(&ui_api_text_reveal_obj) },

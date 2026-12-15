@@ -640,38 +640,6 @@ int moy_ui_api_card_clip(const moy_ui_ctx_t *c, int32_t r[4]) {
     return 1;
 }
 
-int moy_ui_api_band(const moy_ui_ctx_t *c, int32_t out[4]) {
-    moy_ui_box_t pg = c->page;
-    if (c->page_stop == NO_PAGE) {
-        return 0;
-    }
-    rc_t b = mua_rc_of(pg);
-    const moy_ui_keep_t *k = c->page_keep >= 0 ? &c->keep[c->page_keep] : NULL;
-    if (mua_armed(c) && c->fl.stage == 1 && k != NULL && k->id == c->sh.id && !c->fl.unlike) {
-        rc_t u = {0, 0, 0, 0};
-        for (int i = 0; i < c->fl.n; i++) {
-            rc_t f = mua_rc_of(c->fl.box[i]);
-            if (u.x1 <= u.x0) {
-                u = f;
-            } else {
-                u.x0 = f.x0 < u.x0 ? f.x0 : u.x0;
-                u.y0 = f.y0 < u.y0 ? f.y0 : u.y0;
-                u.x1 = f.x1 > u.x1 ? f.x1 : u.x1;
-                u.y1 = f.y1 > u.y1 ? f.y1 : u.y1;
-            }
-        }
-        b = u;
-        if (b.x1 <= b.x0) {
-            b = (rc_t){pg.x, pg.y, pg.x, pg.y};
-        }
-    }
-    out[0] = b.x0 - pg.x;
-    out[1] = b.y0 - pg.y + c->scroll;
-    out[2] = b.x1 - b.x0;
-    out[3] = b.y1 - b.y0;
-    return 1;
-}
-
 int moy_ui_api_keep(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id, int h) {
     uint32_t sid = mua_hash(id.p, id.n, 0);
     int i = mua_find(c->prev, c->n_prev, sid);
