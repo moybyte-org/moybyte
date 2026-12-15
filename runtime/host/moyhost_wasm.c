@@ -732,6 +732,14 @@ void hw_snd_mix(host_wasm *r, int16_t *out, int n, int rate, int master)
     moy_stream_mix(&r->pcm, out, n, rate, master);
 }
 
+/* The speaker taken from the run by a newer one (moycore_wasm.c's
+ * others_lose, the boards' rule): its `snd` answers the binding's clock
+ * from now on, as a board's does. */
+void hw_snd_lose(host_wasm *r)
+{
+    r->w.snd = NULL;
+}
+
 /* The stream's counters: frames queued, frames mixed out, output frames that
  * found it empty, and the room now. */
 void hw_snd_counts(host_wasm *r, uint32_t *out)

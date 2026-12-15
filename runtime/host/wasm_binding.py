@@ -285,6 +285,8 @@ def _lib():
             d.hw_snd_mix.restype = None
             d.hw_snd_counts.argtypes = [_P, _P]
             d.hw_snd_counts.restype = None
+            d.hw_snd_lose.argtypes = [_P]
+            d.hw_snd_lose.restype = None
             _U64P = ctypes.POINTER(ctypes.c_uint64)
             _U64 = ctypes.c_uint64
             d.hw_footprint.argtypes = [_U64, _U64, _U64, _U64P, _U64P]
@@ -720,6 +722,12 @@ class HostWasmRun:
             return
         buf = (ctypes.c_char * len(out)).from_buffer(out)
         self._d.hw_snd_mix(self._r, ctypes.cast(buf, _P), nframes, int(rate), int(master))
+
+    def snd_lose(self):
+        """The speaker taken from this run by a newer one: its `snd` answers
+        the binding's clock from now on, silent, as a board's does."""
+        if self._r:
+            self._d.hw_snd_lose(self._r)
 
     def snd_counts(self):
         """(queued, played, starved, room): frames the cart's `snd` queued,

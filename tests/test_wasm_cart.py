@@ -453,6 +453,43 @@ def test_a_carts_samples_reach_the_audio_output_at_the_rate(tmp_path):
     assert peak == 8000 * audio_session.console_volume() // 7, peak
 
 
+def test_the_speaker_plays_the_newest_compiled_run_and_its_close_lets_it_go(tmp_path):
+    """Two compiled runs open: the speaker's one `snd` stream is the newest
+    run's, taken from the other, whose `snd` answers the binding's clock and
+    queues nothing (moycore_wasm.c's others_lose, the boards' rule); the
+    other's close leaves the holder's stream in the mix, and the holder's
+    lets the speaker go."""
+    _binding_or_skip()
+    root = _store(tmp_path, _wat_cart("Tone", TONE, 1))
+    path = os.path.join(root, "tone.moy")
+    sp, was = types.SimpleNamespace(stream=None), moycore._SPEAKER[0]
+    moycore.speaker(sp)
+    hs = []
+    try:
+        for _ in range(2):
+            hs.append(moycore.run_begin(bytearray(320 * 240 * 2), 320, 240, None, None,
+                                        None, 0, 0, None, None, None, None, None, False))
+            assert moycore.wasm_open(path, "main.wasm", 1, None, None, False, False,
+                                     None, 0, None, None, 0) is None
+        a, b = (moycore._RUNS[h].run for h in hs)
+        assert sp.stream is b
+        assert moycore.use(hs[0])
+        for _ in range(3):
+            assert a.tick(_DT) is None
+        assert a.snd_counts()[0] == 0, "the run the speaker was taken from still queues"
+        assert a.pmem()[1][0] > 0, "its snd did not answer the binding's clock"
+        moycore.close()
+        assert sp.stream is b
+        assert moycore.use(hs[1])
+        moycore.close()
+        assert sp.stream is None
+    finally:
+        for h in hs:
+            if moycore.use(h):
+                moycore.close()
+        moycore.speaker(was)
+
+
 QUITTER = """
 (module
   (import "moy" "quit" (func $quit))

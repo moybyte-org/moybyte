@@ -73,7 +73,9 @@ _SPEAKER = [None]   # the console's mix a compiled run's `snd` stream adds into
 def speaker(out):
     """The console's mix (audio_session.PcmPump) a compiled run's `snd`
     stream is added into while the run is open: the host's speaker mixer,
-    where a board's stream goes to moy_audio's."""
+    where a board's stream goes to moy_audio's. It plays one stream, the
+    newest compiled run's; a run it was taken from stays silent, and only
+    the holder's close lets it go (`_Compiled.open`, `close`)."""
     _SPEAKER[0] = out
 
 
@@ -131,6 +133,12 @@ class _Compiled:
             return err
         sp = _SPEAKER[0]
         if sp is not None:
+            # One holder, the newest compiled run, as a board's speaker
+            # (moycore_wasm.c's others_lose): it takes the stream from every
+            # other run, and its close lets the speaker go.
+            for o in _RUNS.values():
+                if o is not self and isinstance(o, _Compiled) and o.run is not None:
+                    o.run.snd_lose()
             sp.stream = r
         return None
 
