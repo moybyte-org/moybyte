@@ -8,8 +8,8 @@
 // constructors run once (esp_elf_request), and the process is moy_os's. On a
 // P4 the module runs in U-mode (moy_umode.h): the loader's one segment is the
 // block, 128-aligned after the gate this file writes, and its constructors run
-// on its first thread. A P4 module built to run in place (moy_xip.h) is not
-// relocated: IN PLACE below.
+// on its first thread. A module built to run in place (moy_xip.h: a P4's,
+// and an S3's big one) is not relocated: IN PLACE below.
 //
 //   moy_elf.CHIP, ROWS, VERSION
 //   moy_elf.command(path, argv, roots, pid, id, bg_pid, budget_ms[, flags]) -> (status, err)
@@ -34,7 +34,7 @@
 //       in place from the code area) and the RAM its run holds
 //   moy_elf.area([on]) -> (on, in place, from a file, relocated): whether an
 //       in-place module runs from the code area, and each way's loads since
-//       the boot; None on an S3
+//       the boot
 //   moy_elf.faults() -> [(pid, name, cause, pc, addr)], the newest first: the
 //       U-mode modules killed where they stood (moy_os_faults); [] on an S3
 //   moy_elf.umode() -> (pmpcfg0..3) on this core, or None where modules do not
@@ -71,13 +71,24 @@
 #include "moy_log.h"
 #include "moy_loop.h"
 #include "moy_sh.h"
-#ifdef MOY_OS_UMODE
+#if defined(MOY_OS_UMODE) || CONFIG_IDF_TARGET_ESP32S3
+#define ELF_XIP 1                           // modules run in place: IN PLACE below
 #include "esp_cache.h"
 #include "esp_rom_crc.h"
-#include "riscv/csr.h"
 #include "moy_code.h"
-#include "moy_umode.h"
 #include "moy_xip.h"
+#endif
+#ifdef MOY_OS_UMODE
+#include "riscv/csr.h"
+#include "moy_umode.h"
+#endif
+#if CONFIG_IDF_TARGET_ESP32S3
+#include "esp_attr.h"
+#include "esp_mmu_map.h"
+#include "esp_private/esp_cache_private.h"
+#include "hal/cache_hal.h"
+#include "hal/mmu_hal.h"
+#include "soc/ext_mem_defs.h"
 #endif
 
 #define PSRAM_CAPS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
@@ -228,21 +239,29 @@ static int u_module(esp_elf_t *elf, uint32_t text_end, uint32_t data_at, moy_os_
 }
 #endif
 
-#ifdef MOY_OS_UMODE
-// IN PLACE (moy_xip.h; README.md, "In place on the P4s"). A module that
-// carries an in-place table runs with its text and rodata where they lie,
-// nothing relocated: in its extent of the code area when its signature
-// admits it there (moy_code_admit_elf), written at its first run and found
-// by the runs after, else in its file's copy in PSRAM (no area, no room, no
-// signature, area(False)). Its block is the gate RX, then [GOT | data | bss]
-// RW, which its code reaches through s11 (moy_u_run sets it on every way in).
+#ifdef ELF_XIP
+// IN PLACE (moy_xip.h; README.md, "In place on the P4s" and "In place on the
+// S3s"). A module that carries an in-place table runs with its text and
+// rodata where they lie, nothing relocated: in its extent of the code area
+// when its signature admits it there (moy_code_admit_elf), written at its
+// first run and found by the runs after, else in its file's copy in PSRAM
+// (no area, no room, no signature, area(False); on an S3 also an extent off
+// a page, a module past THE WINDOW, or the window in use). On a P4 its block
+// is the gate RX, then [GOT | data | bss] RW, which its code reaches through
+// s11 (moy_u_run sets it on every way in). On an S3 its block is
+// [data | bss], and its literal pool, which its code reaches by l32r, is a
+// page of PSRAM THE WINDOW maps below its text, or the pool's own place in
+// the file's copy.
 static bool g_area_off;
 static uint32_t g_in_place, g_from_file, g_relocated;
 
 typedef struct {
-    uint8_t *block;                 // the gate, then the RW part
+    uint8_t *block;                 // P4: the gate, then the RW part; S3: the RW part
     uint8_t *file;                  // the file's copy the text runs from; NULL in place
     const uint8_t *extent;          // the extent moy_code_elf answered, whose use the run holds
+#if CONFIG_IDF_TARGET_ESP32S3
+    uint8_t *page;                  // the pool's page in THE WINDOW; NULL from the file
+#endif
 } xip_run_t;
 
 bool moy_code_admit_elf(const uint8_t *p, size_t n) {
@@ -258,6 +277,184 @@ static void scrub_free(void *p) {
     }
 }
 
+#if CONFIG_IDF_TARGET_ESP32S3
+// The file's copy is moy_kalloc's on an S3 (load()), heap_caps' on a P4.
+#define FILE_FREE moy_kfree
+#define PAGE MOY_XIP_LIT_PAGE
+#define I2D(a) ((a) - SOC_IRAM0_CACHE_ADDRESS_LOW + SOC_DRAM0_CACHE_ADDRESS_LOW)
+#define D2I(a) ((a) - SOC_DRAM0_CACHE_ADDRESS_LOW + SOC_IRAM0_CACHE_ADDRESS_LOW)
+
+// THE WINDOW. An S3 module in place executes at an address of its own: its
+// text's flash pages mapped after one page of PSRAM, its pool's, so the pool
+// lies below its text at the distance its link put it. One window, made at
+// the first such start and kept for the boot (WIN_PAGES pages the MMU's
+// allocator books as a PSRAM mapping, which nothing reads; its pages are
+// unmapped between runs), serves one module at a time: a second runs from
+// its file's copy.
+#define WIN_PAGES 16u                       // the pool's page, then 960 KB of code and rodata
+static uintptr_t g_win;                     // its instruction-bus address; 0 before it is made
+static bool g_win_held;
+
+// The window's pages: the PSRAM page at `pool` and `len` bytes of flash from
+// `text` after it, or none (len 0), both buses' lines over it dropped, with
+// the caches frozen meanwhile, as ESP-IDF's own mapping (esp_mmu_map) does.
+static IRAM_ATTR NOINLINE_ATTR void win_set(uint32_t pool, uint32_t text, uint32_t len) {
+    uint32_t size = WIN_PAGES * PAGE, got;
+    esp_cache_freeze_caches_disable_interrupts();
+    mmu_hal_unmap_region(0, g_win, size);
+    if (len != 0) {
+        mmu_hal_map_region(0, MMU_TARGET_PSRAM0, g_win, pool, PAGE, &got);
+        mmu_hal_map_region(0, MMU_TARGET_FLASH0, g_win + PAGE, text, len, &got);
+    }
+    esp_cache_sync_ops_enter_critical_section();
+    cache_hal_invalidate_addr(g_win, size);
+    cache_hal_invalidate_addr(I2D(g_win), size);
+    esp_cache_sync_ops_exit_critical_section();
+    esp_cache_unfreeze_caches_enable_interrupts();
+}
+
+static bool win_make(void) {
+    void *p;
+    if (g_win == 0 && esp_mmu_map(0, WIN_PAGES * PAGE, MMU_TARGET_PSRAM0,
+                                  MMU_MEM_CAP_EXEC | MMU_MEM_CAP_32BIT,
+                                  ESP_MMU_MMAP_FLAG_PADDR_SHARED, &p) == ESP_OK) {
+        g_win = (uintptr_t)p;
+        win_set(0, 0, 0);
+    }
+    return g_win != 0;
+}
+
+// The run let go, the one way out of every start that took its run: its
+// window's pages unmapped and its pool's page freed, its block scrubbed and
+// freed, the file's copy freed, and its use of the extent given back
+// (moy_code_done), so an install's eviction may take it.
+static void xip_unload(void *loaded) {
+    xip_run_t *r = loaded;
+    moy_elf_maps_drop(r);
+    if (r->page != NULL) {
+        win_set(0, 0, 0);
+        g_win_held = false;
+        scrub_free(r->page);
+    }
+    scrub_free(r->block);
+    FILE_FREE(r->file);
+    if (r->extent != NULL) {
+        moy_code_done(r->extent);
+    }
+    heap_caps_free(r);
+}
+
+// A module's text and pool written into PSRAM by the CPU: written back, and
+// the instruction cache's lines over its instruction-bus alias dropped.
+static int text_sync(const uint8_t *p, size_t n) {
+    const uintptr_t line = CONFIG_ESP32S3_INSTRUCTION_CACHE_LINE_SIZE;
+    uintptr_t x = D2I((uintptr_t)p), lo = x & ~(line - 1), hi = (x + n + line - 1) & ~(line - 1);
+    if (esp_cache_msync((void *)p, n, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED)
+        != ESP_OK
+        || esp_cache_msync((void *)lo, hi - lo, ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_TYPE_INST)
+        != ESP_OK) {
+        return -1;
+    }
+    return 0;
+}
+
+// The run's module `x` started, executing at `exec` and reading at `data`:
+// its block taken and filled, its pool written at `pool` and made what the
+// instruction bus reads (the window mapped over its page, the pool's PSRAM
+// page at `pool_pa` and `len` bytes of text from `text_pa`; or the file's
+// copy synced), its constructors run on this task as the loader runs a
+// relocated module's, and its place recorded for a core dump. 0, or -1
+// with the reason (the run then let go).
+static int s3_start(xip_run_t *r, const moy_xip_t *x, uintptr_t exec, uintptr_t data,
+                    uint8_t *pool, uint32_t pool_pa, uint32_t text_pa, uint32_t len, uint32_t pid,
+                    const uint8_t sha[32], moy_os_module_t *m, char *err, size_t errlen) {
+    size_t got;
+    size_t rw = moy_xip_block(x, &got);
+    uint8_t *b = heap_caps_aligned_alloc(x->align, rw > 0 ? rw : x->align, PSRAM_CAPS);
+    if (b == NULL) {
+        xip_unload(r);
+        snprintf(err, errlen, "out of memory: no PSRAM for the module's data");
+        return -1;
+    }
+    r->block = b;
+    uintptr_t base = moy_xip_fill(x, b, exec, data);
+    moy_xip_pool(x, pool, exec, data, base);
+    if (r->page != NULL) {
+        if (esp_cache_msync(r->page, PAGE, ESP_CACHE_MSYNC_FLAG_DIR_C2M) != ESP_OK) {
+            xip_unload(r);
+            snprintf(err, errlen, "load: its literal pool would not write back");
+            return -1;
+        }
+        win_set(pool_pa, text_pa, len);
+    } else if (text_sync(r->file, x->rx_size) != 0) {
+        xip_unload(r);
+        snprintf(err, errlen, "load: its copy would not write back");
+        return -1;
+    }
+    uint32_t ni;
+    const uint32_t *init = moy_xip_inits(x, base, &ni);
+    for (uint32_t i = 0; i < ni; i++) {
+        if (init[i] != 0 && init[i] != UINT32_MAX) {
+            ((void (*)(void))(uintptr_t)init[i])();
+        }
+    }
+    m->entry = (moy_elf_entry_fn)(exec + x->entry);
+    m->loaded = r;
+    m->unload = xip_unload;
+    moy_elf_maps_add(r, pid, 0, (uint32_t)exec, x->rx_size, sha);
+    return 0;
+}
+
+// The module `x`, read where it lies in its extent at `q`, started in THE
+// WINDOW: 0, or -1 with the reason (the run let go); 1 where it cannot be
+// (the window in use or not made, its text off a flash page or past the
+// window, no PSRAM page), and the caller runs it from its file.
+static int xip_place(xip_run_t *r, const moy_xip_t *x, const uint8_t *q, uintptr_t exec,
+                     uint32_t pid, const uint8_t sha[32], moy_os_module_t *m, char *err,
+                     size_t errlen) {
+    (void)exec;
+    esp_paddr_t pa, ppa;
+    mmu_target_t t, pt;
+    uint32_t len = (x->rx_size - x->text_lo + PAGE - 1) & ~(PAGE - 1);
+    if (x->lit_n == 0 || g_win_held || len > (WIN_PAGES - 1) * PAGE || !win_make()
+        || esp_mmu_vaddr_to_paddr((void *)(q + x->text_lo), &pa, &t) != ESP_OK
+        || t != MMU_TARGET_FLASH0 || pa % PAGE != 0) {
+        return 1;
+    }
+    uint8_t *page = heap_caps_aligned_alloc(PAGE, PAGE, PSRAM_CAPS);
+    if (page == NULL || esp_mmu_vaddr_to_paddr(page, &ppa, &pt) != ESP_OK
+        || pt != MMU_TARGET_PSRAM0) {
+        heap_caps_free(page);
+        return 1;
+    }
+    memset(page, 0, PAGE);
+    r->page = page;
+    g_win_held = true;
+    uintptr_t at = g_win + PAGE - x->text_lo;
+    return s3_start(r, x, at, I2D(at), page + PAGE - (x->text_lo - x->lit_lo), (uint32_t)ppa,
+                    (uint32_t)pa, len, pid, sha, m, err, errlen);
+}
+
+// The module `x` started from its file's copy `buf` (PSRAM, which the run
+// keeps), its pool written over its own place there.
+static int xip_copy(xip_run_t *r, const moy_xip_t *x, uint8_t *buf, uint32_t pid,
+                    const uint8_t sha[32], moy_os_module_t *m, char *err, size_t errlen) {
+    r->file = buf;
+    if (x->lit_n == 0) {
+        xip_unload(r);
+        snprintf(err, errlen, "refused: an in-place table of another chip's");
+        return -1;
+    }
+    uintptr_t at = D2I((uintptr_t)buf);
+    return s3_start(r, x, at, (uintptr_t)buf, buf + x->lit_lo, 0, 0, 0, pid, sha, m, err, errlen);
+}
+
+// An S3 module's text starts a flash page in its extent.
+#define PAGE_AT(x) ((x)->lit_n != 0 ? (x)->text_lo : MOY_CODE_NO_PAGE)
+#else
+#define FILE_FREE heap_caps_free
+#define PAGE_AT(x) MOY_CODE_NO_PAGE
+
 // The run let go, the one way out of every start that took its run: its
 // block scrubbed and freed, the file's copy freed, and its use of the extent
 // given back (moy_code_done), so an install's eviction may take it.
@@ -265,7 +462,7 @@ static void xip_unload(void *loaded) {
     xip_run_t *r = loaded;
     moy_elf_maps_drop(r);
     scrub_free(r->block);
-    heap_caps_free(r->file);
+    FILE_FREE(r->file);
     if (r->extent != NULL) {
         moy_code_done(r->extent);
     }
@@ -347,6 +544,29 @@ static int xip_start(xip_run_t *r, const moy_xip_t *x, uintptr_t exec, uint32_t 
     return 0;
 }
 
+// The run's module started into *m from the place `x` was read from,
+// executing at `exec`: P4's xip_start, which never answers 1.
+static int xip_place(xip_run_t *r, const moy_xip_t *x, const uint8_t *q, uintptr_t exec,
+                     uint32_t pid, const uint8_t sha[32], moy_os_module_t *m, char *err,
+                     size_t errlen) {
+    (void)q;
+    return xip_start(r, x, exec, pid, sha, m, err, errlen);
+}
+
+// The module `x` started from its file's copy `buf` (aligned, PSRAM, which
+// the run keeps).
+static int xip_copy(xip_run_t *r, const moy_xip_t *x, uint8_t *buf, uint32_t pid,
+                    const uint8_t sha[32], moy_os_module_t *m, char *err, size_t errlen) {
+    r->file = buf;
+    if (text_sync(buf, MOY_U_UP(x->rx_size)) != 0) {
+        xip_unload(r);
+        snprintf(err, errlen, "refused: its in-place table");
+        return -1;
+    }
+    return xip_start(r, x, (uintptr_t)buf, pid, sha, m, err, errlen);
+}
+#endif
+
 // The area's identity for the module file at `path` (`buf`, `size` bytes):
 // its folder and name, and the crc32 of its bytes. False where no module runs
 // from the area (area(False), a path with no folder).
@@ -362,8 +582,8 @@ static bool xip_key(mp_obj_t path, const uint8_t *buf, size_t size, char *key, s
 // THE WARM WAY: the module file at `path` (`buf`, `size` bytes) found in the
 // area, admitted where it lies (the image's keys may have changed since it
 // was written) and started there, buf freed: 0, or -1 with the reason. 1
-// when the area holds no such extent, or none that admits: the cold way
-// (xip_load) then takes the file.
+// when the area holds no such extent, none that admits, or (an S3) one it
+// cannot start in place: the cold way (xip_load) then takes the file.
 static int xip_found(mp_obj_t path, uint8_t *buf, size_t size, uint32_t pid, moy_os_module_t *m,
                      char *err, size_t errlen) {
     char key[MOY_CODE_KEY_MAX];
@@ -378,10 +598,11 @@ static int xip_found(mp_obj_t path, uint8_t *buf, size_t size, uint32_t pid, moy
         || !xip_key(path, buf, size, key, &key_n, &sig)) {
         return 1;
     }
-    int32_t at = moy_code_place(MOY_CODE_KIND_ELF, key, key_n, sig, (uint32_t)size, NULL);
+    int32_t at = moy_code_place(MOY_CODE_KIND_ELF, key, key_n, sig, (uint32_t)size, NULL,
+                                MOY_CODE_NO_PAGE);
     xip_run_t *r = moy_kalloc(sizeof *r, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (r == NULL) {
-        heap_caps_free(buf);
+        FILE_FREE(buf);
         snprintf(err, errlen, "out of memory");
         return -1;
     }
@@ -394,66 +615,75 @@ static int xip_found(mp_obj_t path, uint8_t *buf, size_t size, uint32_t pid, moy
         return 1;
     }
     int64_t t1 = moy_now_us();
-    heap_caps_free(buf);
     uint8_t sha[32];
     moy_net_sha256(q, x.n, sha);
-    g_in_place++;
-    g_load.where = LOAD_IN_PLACE;
-    g_load.check_us = t1 - t0;
-    return xip_start(r, &x, exec, pid, sha, m, err, errlen);
+    int started = xip_place(r, &x, q, exec, pid, sha, m, err, errlen);
+    if (started == 1) {
+        xip_unload(r);
+        return 1;
+    }
+    FILE_FREE(buf);
+    if (started == 0) {
+        g_in_place++;
+        g_load.where = LOAD_IN_PLACE;
+        g_load.check_us = t1 - t0;
+    }
+    return started;
 }
 
-// THE COLD WAY: the module file at `path` (`buf`: its `size` bytes,
-// 128-aligned in PSRAM, `len` of them without its signature's trailer),
-// admitted and checked, with its in-place table `x`, started in place into
-// *m: from its extent of the area, written there now (the writer admits it
-// where it lands), where its signature admits it there (buf then freed),
-// else from buf, which the run keeps. 0, or -1 with the reason; buf is the
-// run's or freed either way.
+// THE COLD WAY: the module file at `path` (`buf`: its `size` bytes in PSRAM,
+// `len` of them without its signature's trailer), admitted and checked, with
+// its in-place table `x`, started in place into *m: from its extent of the
+// area, written there now (the writer admits it where it lands), where its
+// signature admits it there (buf then freed), else from buf, which the run
+// keeps. 0, or -1 with the reason; buf is the run's or freed either way.
 static int xip_load(mp_obj_t path, uint8_t *buf, size_t size, size_t len, moy_xip_t *x,
                     uint32_t pid, const uint8_t sha[32], moy_os_module_t *m, char *err,
                     size_t errlen) {
     xip_run_t *r = moy_kalloc(sizeof *r, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (r == NULL) {
-        heap_caps_free(buf);
+        FILE_FREE(buf);
         snprintf(err, errlen, "out of memory");
         return -1;
     }
     uintptr_t exec = 0;
+    const uint8_t *q = NULL;
     char key[MOY_CODE_KEY_MAX], why[ERR_MAX];
     size_t key_n;
     uint32_t sig;
     if (len < size && xip_key(path, buf, size, key, &key_n, &sig)) {
         moy_code_part_t part = { buf, size, NULL };
-        int32_t at = moy_code_place(MOY_CODE_KIND_ELF, key, key_n, sig, (uint32_t)size, &part);
-        const uint8_t *q;
+        int32_t at = moy_code_place(MOY_CODE_KIND_ELF, key, key_n, sig, (uint32_t)size, &part,
+                                    PAGE_AT(x));
         size_t qn;
         if (at > 0 && moy_code_elf((uint32_t)at, &q, &qn, &exec)) {
             r->extent = q;              // held while the run lasts, run from or not
         }
         if (r->extent == NULL || moy_xip_parse(q, len, x, why, sizeof why) != 0) {
-            exec = 0;
+            q = NULL;
         }
     }
-    if (exec != 0) {
-        heap_caps_free(buf);
-        g_in_place++;
-        g_load.where = LOAD_IN_PLACE;
-    } else {
-        // from the file's copy: its table read where the copy lies
-        if (moy_xip_parse(buf, len, x, why, sizeof why) != 0
-            || text_sync(buf, MOY_U_UP(x->rx_size)) != 0) {
-            heap_caps_free(buf);
-            xip_unload(r);
-            snprintf(err, errlen, "refused: its in-place table");
-            return -1;
+    if (q != NULL) {
+        int started = xip_place(r, x, q, exec, pid, sha, m, err, errlen);
+        if (started != 1) {
+            FILE_FREE(buf);
+            if (started == 0) {
+                g_in_place++;
+                g_load.where = LOAD_IN_PLACE;
+            }
+            return started;
         }
-        r->file = buf;
-        exec = (uintptr_t)buf;
-        g_from_file++;
-        g_load.where = LOAD_FROM_FILE;
     }
-    return xip_start(r, x, exec, pid, sha, m, err, errlen);
+    // from the file's copy: its table read where the copy lies
+    if (moy_xip_parse(buf, len, x, why, sizeof why) != 0) {
+        FILE_FREE(buf);
+        xip_unload(r);
+        snprintf(err, errlen, "refused: its in-place table");
+        return -1;
+    }
+    g_from_file++;
+    g_load.where = LOAD_FROM_FILE;
+    return xip_copy(r, x, buf, pid, sha, m, err, errlen);
 }
 #endif
 
@@ -543,7 +773,7 @@ static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m,
     }
     size_t len = (size_t)size;
     int64_t t1 = moy_now_us();
-#ifdef MOY_OS_UMODE
+#ifdef ELF_XIP
     int warm = xip_found(path, buf, (size_t)size, pid, m, err, errlen);
     if (warm <= 0) {
         if (warm == 0) {
@@ -572,7 +802,7 @@ static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m,
     uint8_t sha[32];
     moy_net_sha256(buf, len, sha);
     int64_t t2 = moy_now_us();
-#ifdef MOY_OS_UMODE
+#ifdef ELF_XIP
     moy_xip_t x;
     int xr = moy_xip_parse(buf, len, &x, why, sizeof why);
     if (xr == 0) {
@@ -634,7 +864,7 @@ static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m,
     g_load.int_loaded = heap_caps_get_free_size(INTERNAL_CAPS);
     g_load.where = LOAD_RELOCATED;
     g_load.held = free_before - heap_caps_get_free_size(MALLOC_CAP_8BIT);
-#ifdef MOY_OS_UMODE
+#ifdef ELF_XIP
     g_relocated++;
 #endif
     m->entry = (moy_elf_entry_fn)(uintptr_t)elf->entry;
@@ -1027,7 +1257,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(mod_load_obj, mod_load);
 // a measurement's other half), and how many loads took each way since the
 // boot; None where no module runs in place (an S3).
 static mp_obj_t mod_area(size_t n_args, const mp_obj_t *args) {
-#ifdef MOY_OS_UMODE
+#ifdef ELF_XIP
     if (n_args > 0) {
         g_area_off = !mp_obj_is_true(args[0]);
     }

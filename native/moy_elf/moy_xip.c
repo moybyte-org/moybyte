@@ -26,11 +26,12 @@ static int fail(char *err, size_t errlen, const char *why) {
 }
 
 // Whether `v` (a target's link-time address, its segment `seg`) lies in that
-// segment: a pointer one past a segment's end counts as in it.
+// segment: a pointer one past a segment's end counts as in it. A pool's
+// module maps no byte of its code segment below its text but the pool.
 static int in_seg(const moy_xip_t *x, uint32_t v, uint32_t seg) {
     switch (seg) {
     case MOY_XIP_TEXT: return v >= x->text_lo && v <= x->text_hi;
-    case MOY_XIP_RO: return v <= x->rx_size;
+    case MOY_XIP_RO: return v <= x->rx_size && (x->lit_n == 0 || v >= x->text_hi);
     case MOY_XIP_RW: return v >= x->rw_vaddr && v - x->rw_vaddr <= x->rw_memsz;
     }
     return 0;
@@ -94,23 +95,46 @@ int moy_xip_parse(const uint8_t *f, size_t n, moy_xip_t *x, char *err, size_t er
         fail(err, errlen, "not built to run in place (no .moy.xip)");
         return MOY_XIP_NONE;
     }
-    if (sec_n < 32 || memcmp(sec, MOY_XIP_MAGIC, 4) != 0 || rd32(sec + 4) != MOY_XIP_VERSION) {
+    uint32_t version = sec_n >= 32 && memcmp(sec, MOY_XIP_MAGIC, 4) == 0 ? rd32(sec + 4) : 0;
+    uint32_t head = version == MOY_XIP_VERSION_LIT ? 40u : 32u;
+    if ((version != MOY_XIP_VERSION && version != MOY_XIP_VERSION_LIT) || sec_n < head) {
         return fail(err, errlen, "an in-place table of another version");
     }
     x->text_lo = rd32(sec + 8);
     x->text_hi = rd32(sec + 12);
     x->align = rd32(sec + 16);
-    x->nslots = rd32(sec + 20);
     x->nfix = rd32(sec + 24);
     x->ninit = rd32(sec + 28);
-    uint64_t want = 32u + 8ull * x->nslots + 12ull * x->nfix + (x->ninit ? 4u : 0u);
+    uint64_t want = head + 12ull * x->nfix + (x->ninit ? 4u : 0u);
+    if (version == MOY_XIP_VERSION_LIT) {
+        x->nlit = rd32(sec + 20);
+        x->lit_lo = rd32(sec + 32);
+        x->lit_n = rd32(sec + 36);
+        want += 12ull * x->nlit;
+        if (x->lit_n == 0 || (x->lit_lo & 3) != 0 || (x->lit_n & 3) != 0
+            || x->lit_n > x->text_lo || x->lit_lo > x->text_lo - x->lit_n
+            || x->text_lo - x->lit_lo > MOY_XIP_LIT_PAGE) {
+            return fail(err, errlen, "its literal pool is not in the page below its text");
+        }
+    } else {
+        x->nslots = rd32(sec + 20);
+        want += 8ull * x->nslots;
+    }
     if (want != sec_n || x->nslots > 512 || x->text_lo > x->text_hi || x->text_hi > x->rx_size
         || (x->align & (x->align - 1)) != 0 || x->align < 4 || x->align > 16
         || (x->text_lo & 1) != 0) {
         return fail(err, errlen, "a malformed in-place table");
     }
-    x->slots = sec + 32;
-    x->fix = x->slots + 8u * x->nslots;
+    x->slots = sec + head;
+    x->lit = x->slots;
+    x->fix = x->slots + 8u * x->nslots + 12u * x->nlit;
+    for (uint32_t i = 0; i < x->nlit; i++) {
+        const uint8_t *e = x->lit + 12u * i;
+        uint32_t off = rd32(e), v = rd32(e + 4), seg = rd32(e + 8);
+        if ((off & 3) != 0 || off > x->lit_n - 4 || !in_seg(x, v, seg)) {
+            return fail(err, errlen, "a literal outside its pool, or naming no part of it");
+        }
+    }
     for (uint32_t i = 0; i < x->nslots; i++) {
         uint32_t seg = rd32(x->slots + 8u * i + 4);
         if (seg > MOY_XIP_RW) {
@@ -187,6 +211,16 @@ uintptr_t moy_xip_fill(const moy_xip_t *x, uint8_t *block, uintptr_t exec, uintp
         memcpy(rw + rd32(e), &v, 4);
     }
     return s11;
+}
+
+void moy_xip_pool(const moy_xip_t *x, uint8_t *pool, uintptr_t exec, uintptr_t data,
+                  uintptr_t rw) {
+    memcpy(pool, x->file + x->lit_lo, x->lit_n);
+    for (uint32_t i = 0; i < x->nlit; i++) {
+        const uint8_t *e = x->lit + 12u * i;
+        uint32_t v = moved(x, rd32(e + 4), rd32(e + 8), exec, data, rw);
+        memcpy(pool + rd32(e), &v, 4);
+    }
 }
 
 const uint32_t *moy_xip_inits(const moy_xip_t *x, uintptr_t s11, uint32_t *n) {

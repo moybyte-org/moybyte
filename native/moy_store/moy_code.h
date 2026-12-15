@@ -71,6 +71,8 @@
 #define MOY_CODE_COMMIT_AT 128u            // the commit word's offset
 #define MOY_CODE_DEAD_AT  132u             // the dead word's
 #define MOY_CODE_PAYLOAD  256u             // where the payload starts
+#define MOY_CODE_PAGE     0x10000u         // an MMU page: what a place's page_at aligns to
+#define MOY_CODE_NO_PAGE  0xffffffffu      // a place that aligns nothing
 #define MOY_CODE_COMMITTED 0x0d0e0d0eu
 #define MOY_CODE_PINS     16               // extents running carts hold at once
 #define MOY_CODE_HELD     64               // extents run since the reset
@@ -231,8 +233,13 @@ bool moy_code_key_of(const char *path, char *key, size_t *key_n);
 // extents of that kind, its older versions, then dropped. Its offset; 0 for
 // none with `part` NULL (a question that writes nothing), or a negative
 // errno (a put's: MP_ENOSPC, MP_EACCES for a payload its tier refuses).
+// A new extent is placed so that its payload's byte `page_at` starts a
+// flash MMU page (MOY_CODE_PAGE), which costs up to a page less a sector of
+// free space below it, where page_at lies a whole number of sectors short of
+// a page boundary from the partition's start (an S3 module's text,
+// native/moy_elf/moy_xip.h, THE POOL); MOY_CODE_NO_PAGE places it anywhere.
 int32_t moy_code_place(uint8_t kind, const char *key, size_t key_n, uint32_t sig, uint32_t size,
-                       moy_code_part_t *part);
+                       moy_code_part_t *part, uint32_t page_at);
 
 // The oldest live extent the boot does not hold, dropped: what a put that
 // found no room makes before it tries again. False when there is none.

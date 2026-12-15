@@ -146,4 +146,9 @@ if(CONFIG_IDF_TARGET_ESP32P4)
     target_link_options(usermod_moy_elf INTERFACE
         "-Wl,--wrap=esp_elf_malloc" "-Wl,--wrap=esp_elf_free")
 endif()
+# An S3 runs a big module in place (moy_xip.h, THE POOL), its literal pool
+# in a page of PSRAM the binding maps below its text.
+if(CONFIG_IDF_TARGET_ESP32S3)
+    target_sources(usermod_moy_elf INTERFACE ${CMAKE_CURRENT_LIST_DIR}/moy_xip.c)
+endif()
 target_link_libraries(usermod INTERFACE usermod_moy_elf)

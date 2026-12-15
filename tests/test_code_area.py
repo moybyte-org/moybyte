@@ -90,6 +90,31 @@ except OSError as e:
     assert got["FULL"] == "28"
 
 
+def test_an_extent_can_put_a_payload_byte_on_a_flash_page(tmp_path):
+    """An S3 module in place has its text start an MMU page
+    (native/moy_elf/moy_xip.h, THE POOL): the writer places that extent so
+    the payload byte `page_at` lands on a 64 KB boundary of the medium,
+    taking it from the highest run that holds the extent at any sector
+    offset, and the slack above it stays free space, where a page_at that
+    no sector offset can align places an extent as any other."""
+    out = _run(tmp_path, '''
+import moy_store, moy_code
+moy_store.kvol_load(None, 4000)            # 96 blocks of area at the end
+top = moy_code.put(moy_code.PYTHON, "top", 1, b"t" * 10)
+x = moy_code.put(moy_code.ELF + 99, "x", 1, b"x" * 9000, 0x1f00)
+y = moy_code.put(moy_code.ELF + 99, "y", 1, b"y" * 9000, 0x1f00)
+odd = moy_code.put(moy_code.ELF + 99, "odd", 1, b"o" * 10, 0x1f01)
+print("AT", top, x, y, odd)
+''')
+    got = dict(ln.split(" ", 1) for ln in out)
+    top, x, y, odd = map(int, got["AT"].split())
+    for at in (x, y):
+        assert (at + 256 + 0x1f00) % 0x10000 == 0
+    assert top - 0x10000 < x + 3 * 4096 <= top      # the highest run that aligns
+    assert y + 3 * 4096 <= x - 0x10000 + 3 * 4096    # the next page down
+    assert x + 3 * 4096 <= odd < top                # the slack above x is free space
+
+
 def test_littlefs_grows_over_the_area_and_keeps_every_byte(tmp_path):
     out = _run(tmp_path, '''
 import moy_store, moy_code, os, vfs

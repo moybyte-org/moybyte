@@ -161,7 +161,7 @@
     "rows": [
       {"py": "area()", "hand": true},
       {"py": "entries()", "hand": true},
-      {"py": "put(kind, key, sig, data)", "hand": true},
+      {"py": "put(kind, key, sig, data, page_at=None)", "hand": true},
       {"py": "drop(at)", "hand": true},
       {"py": "pin(at, on)", "hand": true},
       {"py": "use(at, on)", "hand": true},

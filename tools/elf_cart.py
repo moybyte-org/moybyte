@@ -53,6 +53,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
@@ -97,23 +98,30 @@ ELF_H = os.path.join(ROOT, "native", "moy_elf", "moy_elf.h")
 # libgcc() below).
 # "opt" is the chip's optimisation level, and "lto" whether a module's own
 # code is compiled and linked as one program (MODULE_LTO, module_flags()).
+# A BIG S3 module runs in place from flash (native/moy_elf/README.md, In
+# place on the S3s; tools/elf_xip.py, AN S3 MODULE): one whose code and
+# rodata, what the loader would copy into PSRAM to relocate it, pass
+# "xip_min", the 64 KB PSRAM page in place costs instead (its literal pool),
+# is linked again with XIP_LD and carries .moy.xip; a smaller one, and one
+# the pass refuses, is linked as any module and relocated.
 CHIPS = {
     "esp32s3": {"tools": "xtensa-esp-elf", "prefix": "xtensa-esp32s3-elf-",
                 "opt": "-O2", "lto": True,
                 "flags": ["-mlongcalls"], "link": ["-Wl,--no-keep-memory"],
                 "strip": [".xt.lit", ".xt.prop", ".xtensa.info"], "libm": False,
-                "bare_libgcc": True},
+                "bare_libgcc": True, "xip": "or relocated", "xip_min": 0x10000},
     # A P4 module runs in place too (tools/elf_xip.py, native/moy_elf/README.md,
     # In place on the P4s) where the rewrite takes it, and is relocated where
     # it does not ("xip": "or relocated": an object that calls back into the
     # module with s11 its own, the toolchain's qsort). Built for size: at -O2
     # a module reaches more distinct data addresses, each a slot of the
-    # in-place GOT, and the SDK's libm fixture no longer fits its slots.
+    # in-place GOT, and the SDK's libm fixture no longer fits its slots. Its
+    # rodata stays PC-relative ("ro_pcrel"): a P4 reads flash where it runs it.
     "esp32p4": {"tools": "riscv32-esp-elf", "prefix": "riscv32-esp-elf-",
                 "opt": "-Os", "lto": True,
                 "flags": ["-march=rv32imafc_zicsr_zifencei", "-mabi=ilp32f", "-ffixed-s11"],
                 "link": ["-Wl,-q"], "strip": [".riscv.attributes"], "libm": True,
-                "bare_libgcc": False, "xip": "or relocated"},
+                "bare_libgcc": False, "xip": "or relocated", "ro_pcrel": True},
     # No FPU: a float is libgcc's soft-float, linked into the module. A C3
     # module runs in place from flash (tools/elf_xip.py): s11 is its data's,
     # kept from the compiler, and the link keeps its relocations for the pass
@@ -148,6 +156,23 @@ MODULE_LTO = ["-flto", "-flto-partition=one", "-fno-function-sections"]
 LIBM_FLAGS = ["-ffp-contract=off"]
 LINK = ["-shared", "-nostartfiles", "-e", "_moy_entry", "-Wl,--gc-sections",
         "-Wl,--exclude-libs,ALL"]
+# An S3 module laid out to run in place (tools/elf_xip.py, AN S3 MODULE): ld's
+# default script for a shared object, with every literal, the PLT's words
+# among them, taken out of .text into one run below it, and the text starting
+# elf_xip.PAYLOAD bytes short of a 4 KB boundary.
+XIP_LD = """SECTIONS
+{
+  .lit :
+  {
+    *(.got.plt*)
+    KEEP (*(.init.literal))
+    *(.literal .literal.* .gnu.linkonce.literal.* .gnu.linkonce.t.*.literal)
+    KEEP (*(.fini.literal))
+  } =0
+  . = ALIGN(. + 0x100, 0x1000) - 0x100;
+}
+INSERT BEFORE .text;
+"""
 
 # The toolchain's C library objects a board's module may take as they are:
 # each touches no state of its own (no reentrancy record, locale, errno or
@@ -431,15 +456,46 @@ def build_module(sources, chip, out, cflags=(), signed=True, sign_with=None, car
            + libs(chip))
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     _run(cmd + ["-o", out])
-    if CHIPS[chip].get("xip"):
+    if "xip_min" in CHIPS[chip]:
+        xtensa_xip(cmd, chip, out)
+    elif CHIPS[chip].get("xip"):
         from tools import elf_xip
         try:
-            elf_xip.make(out, _tool(chip, "objcopy"))
+            elf_xip.make(out, _tool(chip, "objcopy"), ro_pcrel=CHIPS[chip].get("ro_pcrel", False))
         except elf_xip.XipError as e:
             if CHIPS[chip]["xip"] is True:
                 raise ToolError("%s: %s" % (os.path.basename(out), e))
             elf_xip.plain(out, _tool(chip, "objcopy"))
     return finish(out, chip, signed=signed, sign_with=sign_with)
+
+
+def xtensa_xip(cmd, chip, out):
+    """The S3 module `out`, linked by `cmd` as any module, linked again to run
+    in place (XIP_LD, tools/elf_xip.py) where its code and rodata pass the
+    chip's "xip_min": True when it was, False when it stays the module the
+    loader relocates (smaller, or one the pass or the link refuses)."""
+    from tools import elf_xip
+    with open(out, "rb") as f:
+        e = elf_xip.Elf(f.read())
+    copied = sum(e.section(n)[5] for n in (".text", ".rodata", ".got.loc")
+                 if e.section(n) is not None)
+    if copied <= CHIPS[chip]["xip_min"]:
+        return False
+    fd, script = tempfile.mkstemp(suffix=".ld", dir=os.path.dirname(os.path.abspath(out)))
+    with os.fdopen(fd, "w") as f:
+        f.write(XIP_LD)
+    laid = out + ".xip"
+    try:
+        _run(cmd + ["-Wl,-T," + script, "-o", laid])
+        elf_xip.make(laid, _tool(chip, "objcopy"))
+    except (ToolError, elf_xip.XipError):
+        if os.path.exists(laid):
+            os.unlink(laid)
+        return False
+    finally:
+        os.unlink(script)
+    os.replace(laid, out)
+    return True
 
 
 def finish(out, chip, signed=True, sign_with=None):
