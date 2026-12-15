@@ -155,6 +155,10 @@ miss; a method cache keyed by (type, name) is what would remove it.
   even in pure runs. A batch pays only when the append is C (`make_spr_gate`)
   or the pack is built once and handed whole to one call (`map()`); the C draw
   gates on the root canvas (`7c5c8cfe0`) took the dispatch slice instead.
+- **A native module's text in flash on the S3s** (prototyped 2026-12-12,
+  measured again 2026-12-15, #81): no faster than its text in PSRAM, which
+  the same instruction cache fetches; `native/moy_elf/README.md`'s
+  "Relocated on the S3s" has what it would take for its PSRAM.
 - **`-O3` for the Lua VM** (2026-08-11): null on both boards; the VM stays at
   `-O2`.
 - **The GIL round-robin divisor and the frame-spill threshold** (declined
