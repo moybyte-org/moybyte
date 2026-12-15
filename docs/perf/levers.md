@@ -102,6 +102,7 @@ and `PERF` lines split it by stage, `HITCH` names the stage of a frame over
 | A stream's decoder in internal SRAM | REVERTED (owner, 2026-12-10, #81): the media task's stack and decoder state are PSRAM on every board, since a station's start with them internal took a T-Deck's internal SRAM to 8 KB free; a board whose decode does not keep up is measured and decided on its own (the lever was the owner's over QIO flash and an IRAM decoder copy, 2026-11-10) | `28c6bea20` 2026-11-10 (#66) | `native/moy_media/moy_media.h` |
 | A cart's machine code in PSRAM | the auto-native compile's code goes to a PSRAM block and runs through the page's I-bus alias, so a Python cart takes no internal SRAM for it; the code runs through the I-cache like flash code, a frame cost within a few percent (the A/B is on #91) | `1ad07d5a1` 2026-12-05 (#91) | `tools/patch_native_code_psram.py`, taken by each S3 board with PSRAM |
 | QIO flash | the S3 boards read their flash over four data lines where DIO had two, so every instruction-cache miss (the firmware, frozen bytecode, a saved copy's native code, a compiled cart in place) refills at twice the rate; the second-stage bootloader switches the chip, so a board that took the image by OTA reads in DIO until a cable flash (the A/B is on #81) | 2026-12-09 (#81) | each S3 board's `sdkconfig.board` |
+| A lean XIP module | a compiled cart's module runs in place on the chip's own f32, i32 and i64 instructions, its fixed-size memory checked against a constant and its own functions called directly, so in place costs a few percent against a relocated module (the A/B is on #81) | `a543368b2` 2026-12-11, `8d0fcfa92` 2026-12-11 (#81) | `tools/wasm_module.py`'s `XIP_RUNTIME_OPS`, the fork's wamrc (`native/moy_wasm/README.md`) |
 
 What is left in `mp_map_lookup` after the map-lookup levers is the kid
 idiom's miss-before-hit, a VM question: do not re-price it as a cache size
@@ -154,6 +155,10 @@ miss; a method cache keyed by (type, name) is what would remove it.
   even in pure runs. A batch pays only when the append is C (`make_spr_gate`)
   or the pack is built once and handed whole to one call (`map()`); the C draw
   gates on the root canvas (`7c5c8cfe0`) took the dispatch slice instead.
+- **A native module's text in flash on the S3s** (prototyped 2026-12-12,
+  measured again 2026-12-15, #81): no faster than its text in PSRAM, which
+  the same instruction cache fetches; `native/moy_elf/README.md`'s
+  "Relocated on the S3s" has what it would take for its PSRAM.
 - **`-O3` for the Lua VM** (2026-08-11): null on both boards; the VM stays at
   `-O2`.
 - **The GIL round-robin divisor and the frame-spill threshold** (declined

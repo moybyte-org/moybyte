@@ -193,6 +193,21 @@ toolchain's soft-float `libgcc` for rv32imc is not position-independent; one
 that calls the toolchain's `qsort` is refused in place (it calls the
 comparator with s11 its own).
 
+## Relocated on the S3s
+
+An S3 module is relocated into PSRAM and runs there through the instruction
+bus's alias; none runs in place (2026-12-12, measured again 2026-12-15 after
+the frame hand-off's copies went, b538bc7dd and e17761bb7, #81). A
+prototype that relocated Jet Teapot's text against a flash slot and ran it
+from there (branch `s3native-xip-proto`, 3f1c6480e) ran at the speed of the
+same text in PSRAM on the T-Deck and the CoreS3: both go through one
+instruction cache, so in place would be a PSRAM lever only, the module's
+text. Xtensa's literal pools are text relocations, so in place needs either
+a 64 KB PSRAM page mapped below each running module's text or its literals
+relocated at install against a fixed data window per install, which an
+update invalidates. It is worth building when a native cart's code is large
+enough to matter beside the PSRAM a big game needs.
+
 ## In place on the P4s
 
 A P4 module is built to run in place too where the rewrite takes it

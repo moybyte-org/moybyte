@@ -101,10 +101,19 @@ product), with the owner's later calls dated where they land.
   own functions directly, as a relocated module does (the fork's wamrc puts
   every call through the function table only for a module whose text is
   beyond Xtensa's CALL8 reach, 512 KB), and is slower than a relocated
-  module's where the operations the chip's code would reach through a
+  module's only where the operations the chip's code would reach through a
   library call or a constant in data (`tools/wasm_module.py`'s
   `XIP_RUNTIME_OPS`: f64, i64 division, a few more) call the runtime; the
   cost and the PSRAM it gives back are #81's measurements.
+- **One build, `xip 1`, on every board (2026-12-15, #81).** A relocated
+  build kept beside it, for the consoles with PSRAM to spare, was measured
+  and declined: once the XIP build ran the chip's own instructions
+  (a543368b2) and fixed-size memories' constant bounds and direct calls
+  (8d0fcfa92), Jet Teapot and Doom ran within a few percent of their
+  relocated modules on the S3s and the P4, and the module's text runs from
+  the same instruction cache whether it lies in flash or in PSRAM, while in
+  place gives a run its module's size of PSRAM back. The key still admits
+  `xip 0` (a module built before XIP, or a measurement's).
 - **Cart storage is the board's**: the store's card, or its internal volume
   without one. Assets are read through the cart's own folder and nothing else.
 - **A compiled cart keeps files (owner, 2026-10-03):** SPEC.md §16.12's
