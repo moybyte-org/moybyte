@@ -112,6 +112,30 @@ class _Layer:
             setattr(self, k, ns[k])
 
 
+# The verbs whose answer reads nothing of the run: module functions, shared by
+# every namespace, so a launch makes none of them.
+def _rnd(n=1.0):
+    return random.random() * n
+
+
+def _srand(seed=0):
+    random.seed(int(seed))
+
+
+def _flr(x):
+    return int(x // 1)
+
+
+def _nothing(*_a, **_k):
+    """A verb with nothing behind it in this run (no audio session, no map)."""
+    return None
+
+
+def _no_map(_x, _y):
+    """mget with no map: every cell empty."""
+    return -1
+
+
 class _NoRun:
     """The run a namespace with none is handed (a live wallpaper, a bare
     namespace): its own view and a clock from 0."""
@@ -164,36 +188,6 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
     # without a project (a bare namespace, a test) gets a private zero table,
     # which reads exactly as the spec's "an absent file is all zero".
     tile_flags = flags if flags is not None else bytearray(512)
-
-    def cfg(key, default=None):
-        return config.get(key, default)
-
-    # Audio (#16): bound to the run's audio session (runtime/run/audio_session.py);
-    # no-op if absent (a wallpaper), so a cart's sfx()/beep()/music() never
-    # crash when no session is wired.
-    def _sfx(n, chan=None):
-        if audio is not None:
-            audio.sfx(n, chan)
-
-    def _beep(freq, dur=0.15):
-        if audio is not None:
-            audio.beep(freq, dur)
-
-    def _music(track, loop=True):
-        if audio is not None:
-            audio.music(track, loop)
-
-    def _music_stop():
-        if audio is not None:
-            audio.music_stop()
-
-    def _sound_stop(chan=None):
-        if audio is not None:
-            audio.sound_stop(chan)
-
-    def _volume(level):
-        if audio is not None:
-            audio.volume(level)
 
     def spr(n, x, y, colorkey=-1, scale=1, flip=0, w=1, h=1):
         # TIC-80 spr(id, x, y[, colorkey, scale, flip, w, h]) from the cart's sheet.
@@ -305,13 +299,6 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
             return
         canvas.flush_batch()
         sheet.pset(int(x), int(y), int(c))
-
-    def mget(x, y):
-        return tilemap.mget(x, y) if tilemap is not None else -1
-
-    def mset(x, y, tile):
-        if tilemap is not None:
-            tilemap.mset(x, y, tile)
 
     # SPEC.md 3.5/7.1: one flag byte per tile, 512 of them. The table is the
     # RUN's (a copy of flags.moyflags as the Editor holds it) and it is shared with
@@ -597,7 +584,9 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
         "sspr": sspr, "tline": tline,
         "background": background, "_moy_restore_bg": _restore_bg,
         "make_layer": make_layer, "draw_layer": draw_layer,
-        "map": map_, "mget": mget, "mset": mset,
+        "map": map_,
+        "mget": tilemap.mget if tilemap is not None else _no_map,
+        "mset": tilemap.mset if tilemap is not None else _nothing,
         "sget": sget, "sset": sset,
         "fget": fget, "fset": fset,
         "print": canvas.print, "touch": touch,
@@ -607,7 +596,7 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
         "key": key, "keyp": keyp, "time": time, "pmem": pmem_fn,
         "read": read, "write": write, "erase": erase, "list_files": list_,
         "textmode": textmode, "quit": _quit, "view": view,
-        "cfg": cfg, "col": color,
+        "cfg": config.get, "col": color,
         # The C tier needs the DICT, not this closure. moycore's `run_begin`
         # takes the cart's config and `h_cfg` reads it for libmoy's `cfg` verb,
         # and `device/moycore_glue.py` picks it out of the namespace by this
@@ -621,11 +610,16 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
         # The cart's paint images as their .moyimg texts, for a C tier that
         # decodes them itself (moycore's image_put; not a verb, like _moy_cfg).
         "_moy_images": images,
-        "sfx": _sfx, "beep": _beep, "music": _music,
-        "music_stop": _music_stop, "sound_stop": _sound_stop, "volume": _volume,
-        "rnd": lambda n=1.0: random.random() * n,
-        "srand": lambda seed=0: random.seed(int(seed)),
-        "flr": lambda x: int(x // 1),
+        # Audio (#16): the run's audio session's own verbs (runtime/run/
+        # audio_session.py); with none (a wallpaper) each does nothing, so a
+        # cart's sfx()/beep()/music() never crash when no session is wired.
+        "sfx": audio.sfx if audio is not None else _nothing,
+        "beep": audio.beep if audio is not None else _nothing,
+        "music": audio.music if audio is not None else _nothing,
+        "music_stop": audio.music_stop if audio is not None else _nothing,
+        "sound_stop": audio.sound_stop if audio is not None else _nothing,
+        "volume": audio.volume if audio is not None else _nothing,
+        "rnd": _rnd, "srand": _srand, "flr": _flr,
         "Image": Image,
         "image": image,
     }
