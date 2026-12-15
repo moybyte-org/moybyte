@@ -146,6 +146,7 @@ void moycore_run_close(moycore_run_t *c);
 // boards' binding: docs/history/kernel_cartpath_2026-10.md section 5.2). Every
 // pointer is the caller's and outlives the run.
 struct moy_app_run;
+struct moy_play_module;
 typedef struct {
     uint16_t *fb;                // the canvas, w x h words
     int w, h;
@@ -156,15 +157,12 @@ typedef struct {
     const int32_t *pmem;         // 256 cells in, or NULL
     const char *cfg;             // "key\0value\0" pairs, or NULL
     size_t cfg_len;
-    const char *module;          // the module file to load
-    const uint8_t *head;         // main.wasm's head (to its memory section)
-    size_t head_len;
+    const struct moy_play_module *m;    // the module this console loads (moy_play.h)
     uint32_t pages;              // the manifest's "memory"
-    const char *sha;             // main.wasm's sha256 an AOT key must name, or NULL
     const char *dir;             // the cart's folder
     const char *writable;        // the manifest's "writable", NUL-joined, or NULL
     size_t writable_len;
-    int swapped, allow_unsigned, interp;
+    int swapped, allow_unsigned;
     uint32_t ring;               // the manifest's "audio_ring": `snd`'s depth, 0 the default
     const struct moy_app_run *app;   // the app's run (native/moy_app/moy_app_run.h), or NULL
     const int32_t *layout;       // a responsive app's (w, h, fs) for `_layout`, or NULL
@@ -172,6 +170,17 @@ typedef struct {
 } moycore_open_c_t;
 
 int moycore_wasm_open_c(const moycore_open_c_t *o, char *err, size_t n);
+
+// The cart's module opened on the run begun (moycore_wasm.c): main.wasm's
+// head, and its sha256 where `o->m` is a compiled module, read from the
+// cart's files (moy_play.h, THE COMPILED CART'S FILES); that module loaded,
+// and main.wasm on the interpreter instead when this console refuses it
+// for anything moy_play_retry retries, before it ran ("A cart survives its
+// firmware", native/moy_wasm/README.md). 0, or
+// non-zero with the refusal or the trap in `err`. `*cause` says why the run
+// is on the interpreter on a console with a compiled tier (moy_play.h's
+// MOY_PLAY_INTERP_*), NONE when it is not.
+int moycore_wasm_cart(const moycore_open_c_t *o, int *cause, char *err, size_t n);
 
 // Moybyte's extensions a compiled cart may import from, bit i the i-th
 // (moycore_wasm_ext.h has their tables, runtime/run/lua_ext.py's WASM_EXTS the

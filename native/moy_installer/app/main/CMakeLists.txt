@@ -2,7 +2,7 @@ include($ENV{MOY_INSTALLER_GEN}/installer.cmake)
 set(N ${CMAKE_CURRENT_LIST_DIR}/../../..)
 set(srcs installer_main.c installer_card.c installer_screen.c installer_power.c
     ${N}/moy_installer/moy_install.c
-    ${N}/moy_net/moy_ota.c ${N}/moy_spine/moy_json.c
+    ${N}/moy_net/moy_ota.c ${N}/moy_spine/moy_json.c ${N}/moy_spine/moy_sha256.c
     ${N}/moy_sd/moy_sd.c ${N}/moy_kernel/moy_board.c ${N}/moy_kernel/moy_kmem.c
     ${N}/moy_kernel/moy_mem.c ${N}/moy_kernel/moy_platform.c)
 set(incs shim ${N}/moy_installer ${N}/moy_net ${N}/moy_spine ${N}/moy_kernel ${N}/moy_sd

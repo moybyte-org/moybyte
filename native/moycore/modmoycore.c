@@ -1231,10 +1231,10 @@ uint32_t moycore_exts_of(const char *v, const char *v_end)
 
 // A compiled cart's run opened from C, with no VM (docs/history/kernel_cartpath_2026-10.md
 // section 5.2, the load after the stop): run_begin's console over the
-// caller's buffers, then wasm_open's session -- the same two steps the binding
-// takes, every buffer the caller's for the run's life. 0, or non-zero with the
-// refusal or the trap in `err` (the run is then open: moycore_close_c closes
-// it). A run already open, or no engine in the build, refuses.
+// caller's buffers, then the cart's module on the engine (moycore_wasm_cart)
+// -- the same two steps the binding takes, every buffer the caller's for the
+// run's life. 0, or non-zero with the refusal or the trap in `err` (the run
+// is then open: moycore_close_c closes it). A run already open, or no engine in the build, refuses.
 int moycore_wasm_open_c(const moycore_open_c_t *o, char *err, size_t n)
 {
 #if MOYCORE_WASM
@@ -1265,15 +1265,8 @@ int moycore_wasm_open_c(const moycore_open_c_t *o, char *err, size_t n)
         RUN.c.con.rng = lock_seed;
     }
     RUN.open = 1;
-    moycore_whead = o->head;
-    moycore_whead_len = o->head_len;
-    moycore_wpages = o->pages;
-    int rc = moycore_wasm_begin(o->module, o->sha, o->dir, o->writable, o->writable_len,
-                                o->swapped, o->allow_unsigned, o->interp, o->ring, o->app,
-                                o->layout, o->exts, err, n);
-    moycore_whead = NULL;
-    moycore_whead_len = 0;
-    return rc;
+    int cause;
+    return moycore_wasm_cart(o, &cause, err, n);
 #else
     (void)o;
     snprintf(err, n, "moycore: this build has no wasm engine");
@@ -1568,7 +1561,7 @@ static const mp_rom_map_elem_t moycore_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_files_room),  MP_ROM_PTR(&moycore_files_room_obj) },
     { MP_ROM_QSTR(MP_QSTR_files_kept),  MP_ROM_PTR(&moycore_files_kept_obj) },
     { MP_ROM_QSTR(MP_QSTR_wasm_quit),   MP_ROM_PTR(&moycore_wasm_quit_obj) },
-    { MP_ROM_QSTR(MP_QSTR_wasm_ran),    MP_ROM_PTR(&moycore_wasm_ran_obj) },
+    { MP_ROM_QSTR(MP_QSTR_wasm_interp), MP_ROM_PTR(&moycore_wasm_interp_obj) },
     { MP_ROM_QSTR(MP_QSTR_wasm_table),  MP_ROM_PTR(&moycore_wasm_table_obj) },
     { MP_ROM_QSTR(MP_QSTR_take_frames), MP_ROM_PTR(&moycore_take_frames_obj) },
     { MP_ROM_QSTR(MP_QSTR_frame),       MP_ROM_PTR(&moycore_frame_obj) },

@@ -201,19 +201,25 @@ def test_the_consent_is_native_granted():
 
 
 def test_only_tamper_evidence_stays_a_hard_refusal():
-    """device.moycore_glue._AOT_TAMPER_EVIDENCE is the engine's own refusal
-    text for a SIGNATURE that does not verify -- the one case a WasmRun does
-    not retry on the interpreter (native/moy_wasm/README.md, "A cart
-    survives its firmware", 2026-09-30). "unsigned module" (no signature at
-    all, without the consent) is deliberately NOT in that tuple: it is
-    retried, never a panel."""
-    from device import moycore_glue as glue
+    """moy_play_retry (native/moy_play/moy_play_cart.c) reads the engine's
+    own refusal texts: a SIGNATURE that does not verify is the case no run
+    retries on the interpreter (native/moy_wasm/README.md, "A cart survives
+    its firmware", 2026-09-30), and neither is an import at another type,
+    which main.wasm makes too. "unsigned module" (no signature at all,
+    without the consent) is retried, never a panel, and says so."""
+    import moy_play
     src = (ROOT / "native" / "moy_wasm" / "modmoy_wasm.c").read_text()
     ota = (ROOT / "native" / "moy_net" / "moy_ota.c").read_text()
     assert 'snprintf(err, errlen, "refused: %s", why);' in src
-    for text in glue._AOT_TAMPER_EVIDENCE:
-        assert ('"%s"' % text[len("refused: "):]) in ota, text
-    assert not any("unsigned" in text for text in glue._AOT_TAMPER_EVIDENCE)
+    for why in ("bad signature", "malformed signature"):
+        assert '"%s"' % why in ota, why
+        assert moy_play.retry("refused: " + why) is None
+    assert moy_play.retry("imports moy.touch, which is not in the import table "
+                          "at that type") is None
+    assert moy_play.retry("refused: unsigned module") == "unsigned"
+    assert moy_play.retry("load: AOT module load failed: resolve symbol __fixsfdi "
+                          "failed") == "firmware"
+    assert moy_play.retry("refused: key mismatch 'opt 2'") == "missing"
 
 
 def test_the_verify_command_answers_with_and_without_consent(tmp_path, capsys):

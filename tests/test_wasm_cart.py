@@ -1399,26 +1399,35 @@ def test_missing_imports_holds_each_name_to_the_tables_type():
 # -- the compiled module's name on a board ---------------------------------------
 
 
-def test_the_tool_and_the_board_name_the_compiled_module_alike():
-    from device import moycore_glue
+def test_the_tool_and_the_board_name_the_compiled_module_alike(tmp_path):
+    """The module a console looks for (moy_play.module, the C every tier
+    runs) is the file tools/wasm_cart.py names for its chip and format; one
+    of another format is not this console's, and main.wasm plays on the
+    interpreter; with no chip (the browser's engine) no module is looked for."""
+    import moy_play
     from tools import wasm_module
     fmt = wasm_module.format_version()
     for main in ("main.wasm", "doom.wasm", "game"):
         for chip in ("esp32s3", "esp32p4"):
-            assert (moycore_glue.aot_path("/c", main, chip, fmt)
-                    == "/c/" + wasm_cart.aot_name(main, chip))
+            d = tmp_path / ("%s-%s" % (main, chip))
+            d.mkdir()
+            (d / main).write_bytes(b"\0asm\1\0\0\0")
             for other in ("0", "2", "99"):
-                if other == fmt:
-                    continue
-                assert (moycore_glue.aot_path("/c", main, chip, other)
-                        == "/c/" + wasm_cart.aot_name(main, chip, other))
+                if other != fmt:
+                    (d / wasm_cart.aot_name(main, chip, other)).write_bytes(b"old")
+            assert moy_play.module(str(d), main, chip, fmt) == (str(d / main), True, 8)
+            (d / wasm_cart.aot_name(main, chip)).write_bytes(b"aot")
+            assert moy_play.module(str(d), main, chip, fmt) == (
+                str(d / wasm_cart.aot_name(main, chip)), False, 3)
+            assert moy_play.module(str(d), main, None, None) == (str(d / main), True, 8)
+    assert moy_play.module(str(tmp_path), "main.wasm", "esp32s3", fmt) is None
 
 
 def test_the_board_reads_the_head_up_to_the_memory_section(tmp_path):
-    from device import moycore_glue
+    import moy_play
     out = wasm_cart.build(HELLO, str(tmp_path / "hello.moy"))
     blob = open(out["main"], "rb").read()
-    head = moycore_glue.wasm_head(out["main"])
+    head = moy_play.wasm_head(out["main"])
     assert blob.startswith(head) and 8 < len(head) < len(blob)
     sections = [sid for sid, _n, _b in __import__(
         "tools.wasm_module", fromlist=["sections"]).sections(blob)]

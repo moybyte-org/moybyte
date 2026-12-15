@@ -410,3 +410,13 @@ class moy_chrome_list_t(_c.Structure):
         ("op", moy_chrome_op_t * 128),
         ("text", _c.c_char * 1536),
     ]
+
+
+class moy_play_module_t(_c.Structure):
+    _fields_ = [
+        ("main", _c.c_char * 192),
+        ("module", _c.c_char * 224),
+        ("interp", _c.c_bool),
+        ("chip", _c.c_bool),
+        ("size", _c.c_uint32),
+    ]

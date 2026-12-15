@@ -95,16 +95,17 @@ class WasmHostRuntime:
         lacks, and those it has at another type, by the device glue's one
         comparison (`moycore_glue.missing_imports`). Both empty when there
         is no module to read; the load answers for itself."""
+        import moy_play
         from runtime import wasm_binding
         try:
-            from device.moycore_glue import wasm_head, missing_imports
+            from device.moycore_glue import missing_imports
         except ImportError:                          # pragma: no cover
-            from moycore_glue import wasm_head, missing_imports
+            from moycore_glue import missing_imports
         path = cart.get("path")
         if not path:
             return [], []
         try:
-            head = wasm_head(path + "/" + cart.get("main", "main.wasm"))
+            head = moy_play.wasm_head(path + "/" + cart.get("main", "main.wasm"))
         except OSError:
             return [], []
         return missing_imports(head, wasm_binding.table())

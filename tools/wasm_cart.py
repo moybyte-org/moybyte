@@ -31,8 +31,8 @@ a console and nothing is ever evicted to make room for a fresh one -- each
 module just counts toward the cart's size. How a board finds ITS module is
 host policy, and it is one rule, `aot_name`: the manifest's `main` with
 `.wasm` replaced by `.<chip>.f<format>.aot`, in the cart's folder --
-`device/moycore_glue.py`'s `aot_path` states the same rule (reading the
-running engine's own chip and format, `_moy_wasm.CHIP`/`_moy_wasm.FORMAT`) and
+`native/moy_play/moy_play_cart.c`'s `moy_play_cart_module` states the same rule (given
+the running engine's own chip and format, `moy_wasm.CHIP`/`moy_wasm.FORMAT`) and
 `tests/test_wasm_cart.py` holds the two equal. A module built for a format
 this console's engine has moved past is simply the wrong file name -- it is
 never opened, never refused, and the cart runs on the interpreter instead

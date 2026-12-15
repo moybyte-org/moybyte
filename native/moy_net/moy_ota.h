@@ -29,6 +29,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "moy_sha256.h"
+
 // -- the pure half -------------------------------------------------------------------
 
 #define MOY_URL_HOST_MAX 128
@@ -38,16 +40,6 @@
 int moy_url_parse(const char *url, int *tls, char *host, size_t host_cap,
                   uint16_t *port, const char **path);
 
-typedef struct {
-    uint32_t h[8];
-    uint64_t len;
-    uint8_t buf[64];
-    uint32_t fill;
-} moy_sha256_t;
-
-void moy_sha256_init(moy_sha256_t *s);
-void moy_sha256_update(moy_sha256_t *s, const void *p, size_t n);
-void moy_sha256_final(moy_sha256_t *s, uint8_t out[32]);
 
 #define MOY_OTA_KEY_BYTES 256       // RSA-2048
 #define MOY_OTA_EXPONENT 65537u

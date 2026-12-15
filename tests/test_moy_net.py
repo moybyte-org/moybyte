@@ -86,7 +86,7 @@ def test_the_fuzz_walk_holds_under_the_sanitizers(tmp_path):
          os.path.join(NET, "moy_sync.c"),
          os.path.join(NET, "moy_link.c"), os.path.join(NET, "moy_ota.c"),
          os.path.join(NET, "moy_gpio.c"), os.path.join(NET, "moy_dns.c"),
-         os.path.join(SPINE, "moy_json.c"), "-o", exe],
+         os.path.join(SPINE, "moy_json.c"), os.path.join(SPINE, "moy_sha256.c"), "-o", exe],
         capture_output=True, text=True)
     assert build.returncode == 0, build.stderr
     out = subprocess.run([exe, "7", "60000"], capture_output=True, text=True,

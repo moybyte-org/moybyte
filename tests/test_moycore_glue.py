@@ -170,14 +170,19 @@ class FakeMoycore(types.ModuleType):
         self.pmem_image_fill = None
         self.closes = 0
         self.floor = 24 * 1024            # the T-Deck's, after its boot
+        # wasm_open stands in for moycore_wasm_cart over the host's
+        # moy_play (the module, main.wasm's head and sha256, the retry's
+        # verdict: native/moy_play/moy_play_cart.c) and logs each of the
+        # engine's begins as one "wasm_open" call. A retry (native/moy_wasm/
+        # README.md, "A cart survives its firmware") is a second begin; set
+        # wasm_open_errs to a list to answer each begin in turn instead of
+        # the same wasm_open_err always. An answer given as (text, True) is
+        # a trap after the module loaded and its _init ran: the session
+        # stays open and, as the C does, a further wasm_open before close()
+        # raises.
         self.wasm_open_err = None
-        # A retry (native/moy_wasm/README.md, "A cart survives its
-        # firmware") calls wasm_open a second time; set this to a list to
-        # answer each call in turn instead of the same wasm_open_err always.
-        # An answer given as (text, True) is a trap after the module loaded
-        # and its _init ran: the session stays open (wasm_ran) and, as the C
-        # does, a further wasm_open before close() raises.
         self.wasm_open_errs = None
+        self.cause = None
         self.layout_ans = True
         self.ran = False
         self.owed_frame = None
@@ -187,7 +192,7 @@ class FakeMoycore(types.ModuleType):
                      "tick_split", "pmem_image", "retarget", "close",
                      "active", "view", "set_sram_floor", "sram_report", "alloc_stats",
                      "sram_cap_next",
-                     "get_global", "wasm_open", "wasm_ran", "take_frames", "frame",
+                     "get_global", "wasm_open", "wasm_interp", "take_frames", "frame",
                      "frame_settle", "frame_presented", "frame_kept",
                      "layer_bind", "scene_put", "image_put", "use", "heap"):
             assert verb in C_NAMES, verb
@@ -299,10 +304,34 @@ class FakeMoycore(types.ModuleType):
     def _get_global(self, name):
         return None
 
-    def _wasm_open(self, *a):
-        self._log("wasm_open", *a)
+    def _wasm_open(self, path, main, pages, chip, format, swapped, unsigned_ok=False,
+                   writable=None, ring=0, app=None, layout=None, exts=0):
+        import moy_play
         if self.ran:
             raise RuntimeError("moycore: wasm_open wants a run begun with vm=False")
+        self.cause = None
+        found = moy_play.module(path, main, chip, format)
+        if found is None:
+            return "refused: this cart's %s is not on this console" % (main or "main.wasm")
+        module, interp, _size = found
+        main = path + "/" + (main or "main.wasm")
+        head = moy_play.wasm_head(main)
+        self.cause = "missing" if chip is not None and interp else None
+        sha = None if interp else moy_play.sha(main)
+        rest = (path, swapped, unsigned_ok)
+        tail = (writable, ring, app, layout, exts)
+        err = self._begin(module, head, pages, sha, *rest, interp, *tail)
+        why = moy_play.retry(err) if err and not interp and not self.ran else None
+        if why is not None:
+            self.cause = why
+            err = self._begin(main, head, pages, None, *rest, True, *tail)
+        return err
+
+    def _wasm_interp(self):
+        return self.cause
+
+    def _begin(self, *a):
+        self._log("wasm_open", *a)
         if self.wasm_open_errs is not None:
             err = self.wasm_open_errs.pop(0) if self.wasm_open_errs else None
         else:
@@ -312,9 +341,6 @@ class FakeMoycore(types.ModuleType):
         else:
             self.ran = err is None
         return err
-
-    def _wasm_ran(self):
-        return self.ran
 
     def _take_frames(self, on, palette=True):
         self._log("take_frames", on, palette)
@@ -1128,6 +1154,7 @@ def test_a_cart_that_fails_to_load_closes_the_vm_and_names_the_error(w):
     with pytest.raises(RuntimeError, match="cart:12"):
         w.run()
     assert w.core.closes == 1
+
 
 def test_a_start_that_fails_gives_its_arrays_to_the_next_run(w):
     """The snapshot, audio queue and pmem image a run takes (`_run_arrays`)
@@ -2033,12 +2060,10 @@ def _compiled(tmp_path, chips=("esp32s3",), memory=3):
 
 
 def _glue_aot(cart, chip, format=None):
-    world = World()
-    try:
-        return world.mod.aot_path(cart["path"], cart["main"], chip,
-                                  format or format_version())
-    finally:
-        world.close()
+    """The module file a console of `chip` looks for, by tools/wasm_cart.py's
+    name (moy_play.module finds it by the same)."""
+    from tools.wasm_cart import aot_name
+    return os.path.join(cart["path"], aot_name(cart["main"], chip, format or format_version()))
 
 
 def _wasm_world(chip="esp32s3"):
@@ -2295,8 +2320,8 @@ def test_an_engine_with_no_compiled_tier_sizes_main_wasm_by_its_one_rule(tmp_pat
 @pytest.mark.parametrize("make", [_wasm_world, _browser_world])
 def test_a_cart_without_its_main_wasm_is_refused_by_name(tmp_path, make):
     """main.wasm is the cart. One that has gone between the shelf's scan
-    (which lists no cart without its main) and the run is a plain refusal
-    before the console is begun, not an error from inside the engine."""
+    (which lists no cart without its main) and the run is a plain refusal by
+    name, before the engine is asked for anything, and the console closes."""
     cart, main = _compiled(tmp_path, chips=())
     os.remove(main)
     world = make()
@@ -2304,7 +2329,7 @@ def test_a_cart_without_its_main_wasm_is_refused_by_name(tmp_path, make):
         with pytest.raises(RuntimeError) as e:
             world.mod.WasmRun(FakeWs(project=_CartProject(cart)), make_ns(), None)
         assert str(e.value) == "refused: this cart's main.wasm is not on this console"
-        assert "run_begin" not in world.core.verbs()
+        assert "wasm_open" not in world.core.verbs() and world.core.closes == 1
     finally:
         world.close()
 

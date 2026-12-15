@@ -1,8 +1,7 @@
 # Map (grep -n a name to jump there):
 #   reserve_p8_memory     take the PICO-8 buffers while the heap is whole
 #   MoycoreRun            one Lua cart run under moycore
-#   -- the compiled cart  aot_path, wasm_head, missing_imports, CartFrame, SlotFrame, WasmRun
-#   aot_path              where a cart's compiled module for a chip lives
+#   -- the compiled cart  missing_imports, CartFrame, SlotFrame, WasmRun
 #   missing_imports       what a module imports that this console's table cannot link
 #   wasm_exports          the names a module exports
 #   CartFrame             a compiled cart's frame on its way to the glass
@@ -321,6 +320,7 @@ def _run_arrays():
     return (array("i", bytearray(4 * _moycore.SNAP_LEN)),
             array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * MoycoreRun.AUDIO_MAX))),
             array("i", bytearray(4 * 256)))
+
 
 def _give_arrays(run):
     """The run's arrays back for the next run, once its console is closed:
@@ -846,81 +846,13 @@ class MoycoreRun:
 
 # -- the compiled cart (docs/history/wasm_tier_plan_2026-09.md, phase 3) ------------
 
-# The only two AOT refusals that are TAMPER EVIDENCE -- a module whose
-# signature bytes are present but do not verify -- and so stay a hard
-# refusal to the ordinary error panel. Every other reason an AOT open can
-# fail (no file by this console's name, unsigned without the cart's consent
-# to `full_access`, a corrupted key) means only that THIS console's copy of the module is
-# unusable, not that the cart is; WasmRun retries those on the interpreter
-# instead ("A cart survives its firmware", 2026-09-30).
-_AOT_TAMPER_EVIDENCE = ("refused: bad signature", "refused: malformed signature")
-
-# The one non-tamper refusal that names a SIGNED-vs-not cause rather than a
-# stale/foreign module: `self.interp_cause` reads this to pick the notice's
-# sub-line (`slow.unsigned` against `slow.missing`, runtime/run/player_fit.py).
-_AOT_UNSIGNED = "refused: unsigned module"
-
-# A load that stops on a helper the module calls and this firmware's runtime
-# does not register ("load: AOT module load failed: resolve symbol <name>
-# failed", #229) is the CONSOLE's gap, not the cart's: the module is the one
-# this console's chip and format name, and a firmware that registers the
-# helper loads it. `self.interp_cause` reads it as "firmware".
-_AOT_UNRESOLVED = "resolve symbol "
-
-# A module refused for an import its table does not hold at the module's type
-# ("imports <module>.<name>, which is not in the import table at that type",
-# libmoy's moy_wasm_check). The interpreter links main.wasm against the same
-# table, so it is never retried there: on a T-Deck that retry ran out of
-# memory with nothing to gain. The Player shows the cart's update notice.
-_AOT_IMPORT_TYPE = "at that type"
-
-
-def aot_path(cart_dir, main, chip, format):
-    """Where a cart's compiled module for `chip` and a compiled-code format
-    version sits: its `main` with `.wasm` replaced by `.<chip>.f<format>.aot`,
-    in the cart's folder. `format` is normally `_moy_wasm.FORMAT`, this
-    console's own. A cart may carry any number of these (one per chip and
-    format it has been built for, native/moy_wasm/README.md, "A cart
-    survives its firmware") -- this names only the one THIS console would
-    take; a name that does not exist is not this console's, and the cart
-    plays on the interpreter instead of refusing. How a board finds the
-    module is host policy (the plan); tools/wasm_cart.py's `aot_name` states
-    the same rule and tests/test_wasm_cart.py holds the two equal."""
-    stem = main[:-5] if main.endswith(".wasm") else main
-    return "%s/%s.%s.f%s.aot" % (cart_dir, stem, chip, format)
-
-
-def wasm_head(path):
-    """The canonical module's bytes up to the end of its memory section --
-    what moy_wasm_check reads the declared memory from. Sections run in id
-    order and memory (5) precedes code and data, so this is the module's
-    small head, never its body. Everything read, when the file ends first."""
-    with open(path, "rb") as f:
-        data = f.read(8)
-        if data[:4] != b"\0asm":
-            return data
-        while True:
-            sid = f.read(1)
-            if not sid:
-                return data
-            data += sid
-            n = shift = 0
-            while True:
-                b = f.read(1)
-                if not b:
-                    return data
-                data += b
-                n |= (b[0] & 0x7F) << shift
-                shift += 7
-                if not b[0] & 0x80:
-                    break
-            if sid[0] > 5:
-                return data
-            body = f.read(n)
-            data += body
-            if sid[0] == 5 or len(body) < n:
-                return data
-
+def _module(gate, path, main):
+    """(file, interp, size) of the module this console loads for the cart in
+    folder `path` (moy_play.module: native/moy_play/moy_play_cart.c), inside
+    the board's bus `gate`; None when main.wasm is not there."""
+    def find():
+        return _moy_play.module(path, main, _moy_wasm.CHIP, _moy_wasm.FORMAT)
+    return gate(find) if gate is not None else find()
 
 
 def _uleb(b, i):
@@ -970,7 +902,7 @@ def missing_imports(head, table):
     for a newer console's table (moy-spec SPEC.md 16.3), a retyped one a cart
     built against an older type of a verb (SPEC.md 16.3: `touch` at level
     1), which needs its update. `head` is the module through its import
-    section at least (`wasm_head`). An import from another module or of
+    section at least (`moy_play.wasm_head`). An import from another module or of
     another kind is the cart's own error, which the engine's load check
     names; bytes that do not parse answer what was read before them."""
     absent, retyped = [], []
@@ -1087,23 +1019,6 @@ def wasm_wants_layout(cart, gate=None):
     except OSError:
         return False
     return "_layout" in names
-
-
-def _sha256_file(path):
-    """The hex SHA-256 of the file at `path`, read through one buffer: a
-    module's main.wasm (Doom's is 450 KB) never passes through the heap."""
-    import hashlib
-    h = hashlib.sha256()
-    buf = bytearray(4096)
-    mv = memoryview(buf)
-    with open(path, "rb") as f:
-        while True:
-            n = f.readinto(buf)
-            if not n:
-                break
-            h.update(buf if n == len(buf) else mv[:n])
-    import binascii
-    return binascii.hexlify(h.digest()).decode()
 
 
 class CartFrame:
@@ -1355,41 +1270,19 @@ class WasmRun(MoycoreRun):
         pages = cart.get("memory")
         if not pages:
             raise RuntimeError('refused: the manifest declares no "memory"')
-        # A module for THIS console (chip + compiled-code format version) is
-        # found by name, never opened to find out whether it matches
-        # (native/moy_wasm/README.md, "A cart survives its firmware",
-        # 2026-09-30): a stale or foreign one is simply the wrong file name,
-        # so it is absent to this console, same as no module at all, and the
-        # cart plays on the interpreter -- main.wasm itself, which needs
-        # neither key nor signature. `self.interp` is what the Player reads
-        # to show the short notice (never the blocking panel a missing or
-        # unsigned module used to get); `self.interp_cause` ("missing",
-        # "unsigned" or "firmware") is which sub-line it shows.
-        #
-        # An engine with no compiled-module tier -- the browser's
-        # (native/moy_wasm_web), whose CHIP is None -- runs main.wasm itself
-        # at its full speed: no module is looked for, none is missing, and
-        # the cart is never "slow" for it.
-        native = _moy_wasm.CHIP is not None
-        has_module = False
-        module = None
-        if native:
-            module = aot_path(path, main, _moy_wasm.CHIP, _moy_wasm.FORMAT)
-            try:
-                open(module, "rb").close()
-                has_module = True
-            except OSError:
-                pass
-        # main.wasm is the cart: an AOT module is a compiled form of it. A
-        # cart without one is off the shelf already (moy_carts.load), so this
-        # is the file gone between the scan and the run, refused by name.
-        try:
-            head = wasm_head(path + "/" + main)
-        except OSError:
-            raise RuntimeError("refused: this cart's %s is not on this console" % main)
-        sha = _sha256_file(path + "/" + main) if has_module else None
-        self.interp = native and not has_module
-        self.interp_cause = "missing" if self.interp else None
+        # The module this console loads, main.wasm's head and its sha256 are
+        # read by the C that opens the run (moycore's wasm_open, over
+        # native/moy_play/moy_play_cart.c): a module for THIS console (chip +
+        # compiled-code format version) is found by name, and a cart with
+        # none, or one this console refuses for anything but tamper evidence,
+        # plays main.wasm on the interpreter ("A cart survives its firmware",
+        # native/moy_wasm/README.md). `self.interp` is what the Player reads
+        # to show the short notice and `self.interp_cause` ("missing",
+        # "unsigned" or "firmware") which sub-line it shows. An engine with
+        # no compiled-module tier -- the browser's (native/moy_wasm_web),
+        # whose CHIP is None -- runs main.wasm itself at its full speed.
+        self.interp = False
+        self.interp_cause = None
         self.ws = ws
         self.ns = ns
         self._dt = 0.0
@@ -1461,11 +1354,6 @@ class WasmRun(MoycoreRun):
         # moycore_wasm_ext.h), and the scenes and paint images theirs read.
         exts = wasm_exts(cart)
 
-        def _open(target, target_sha, interp):
-            return _moycore.wasm_open(target, head, int(pages), target_sha, path,
-                                      swapped, unsigned_ok, interp, joined, ring,
-                                      app, lay, exts)
-
         # The frame's scratch is made before the run's load, inside the room
         # the Player reserved for the run (native/moy_kernel/moy_mem.h, THE
         # RUNS).
@@ -1476,28 +1364,10 @@ class WasmRun(MoycoreRun):
             sc.frame_scratch(frame, canvas.w, canvas.h)
         try:
             put_wasm_media(ns, exts, _moycore.image_put, _moycore.scene_put)
-            if has_module:
-                err = _open(module, sha, False)
-                if (err and not err.startswith(_AOT_TAMPER_EVIDENCE)
-                        and _AOT_IMPORT_TYPE not in err
-                        and not _moycore.wasm_ran()):
-                    # Not tamper evidence -- a mismatched or unsigned module,
-                    # despite carrying this console's own file name (rare: a
-                    # push tool built it unsigned, or the file is corrupt),
-                    # or one calling a helper this firmware lacks. The cart
-                    # itself is fine; only this console cannot use its
-                    # module, so it plays on the interpreter, exactly as it
-                    # would have with no module at all. A module that loaded
-                    # and ran its _init (`wasm_ran`) is past that: its error
-                    # is a trap in the cart's own code, the cart's to show.
-                    self.interp = True
-                    self.interp_cause = (
-                        "unsigned" if err.startswith(_AOT_UNSIGNED)
-                        else "firmware" if _AOT_UNRESOLVED in err
-                        else "missing")
-                    err = _open(path + "/" + main, None, True)
-            else:
-                err = _open(path + "/" + main, None, True)
+            err = _moycore.wasm_open(path, main, int(pages), _moy_wasm.CHIP, _moy_wasm.FORMAT,
+                                     swapped, unsigned_ok, joined, ring, app, lay, exts)
+            self.interp_cause = _moycore.wasm_interp()
+            self.interp = self.interp_cause is not None
         except BaseException:
             _moycore.close()
             _give_arrays(self)
@@ -1631,34 +1501,16 @@ class WasmRuntime:
         path = cart.get("path")
         if not pages or not path:
             return None
-        main = cart.get("main", "main.wasm")
-        import os
         gate = getattr(self.ws, "with_sd", None)
-
-        def _size(p):
-            return gate(lambda: os.stat(p)[6]) if gate is not None else os.stat(p)[6]
-
-        size = None
-        interp = True
-        if _moy_wasm.CHIP is not None:
-            try:
-                module = aot_path(path, main, _moy_wasm.CHIP, _moy_wasm.FORMAT)
-                size = _size(module)
-                interp = False
-                # an XIP module's load holds no text, and none of its file
-                # where the code area holds it (moy_wasm_footprint.h's shapes)
-                shape = getattr(_moy_wasm, "shape", None)
-                if shape is not None:
-                    interp = gate(lambda: shape(module)) if gate is not None else shape(module)
-            except OSError:
-                pass
-        if size is None:
-            try:
-                size = _size(path + "/" + main)
-            except OSError:
-                return None
-        if not size:
+        found = _module(gate, path, cart.get("main", "main.wasm"))
+        if found is None:
             return None
+        module, interp, size = found
+        # an XIP module's load holds no text, and none of its file where the
+        # code area holds it (moy_wasm_footprint.h's shapes)
+        shape = getattr(_moy_wasm, "shape", None)
+        if not interp and shape is not None:
+            interp = gate(lambda: shape(module)) if gate is not None else shape(module)
         return pages, size, interp
 
     def missing(self, cart):
@@ -1674,7 +1526,8 @@ class WasmRuntime:
         p = path + "/" + cart.get("main", "main.wasm")
         gate = getattr(self.ws, "with_sd", None)
         try:
-            head = gate(lambda: wasm_head(p)) if gate is not None else wasm_head(p)
+            head = (gate(lambda: _moy_play.wasm_head(p)) if gate is not None
+                    else _moy_play.wasm_head(p))
         except OSError:
             return [], []
         return missing_imports(head, table())
@@ -1771,22 +1624,16 @@ class WasmRuntime:
         """`start(path, want_sha, interp, allow_unsigned)` on the cart's
         module for this console where it carries one, as a cart's is, and
         on main.wasm on the interpreter where it carries none or that one is
-        refused for anything but tamper evidence. start's answer, (code,
+        refused for what moy_play.retry retries. start's answer, (code,
         why) with -3 for a refusal."""
         path = cart["path"]
         main = cart.get("main", "main.wasm")
         unsigned_ok = run_admits_unsigned(self.ws, cart)
-        if _moy_wasm.CHIP is not None:
-            module = aot_path(path, main, _moy_wasm.CHIP, _moy_wasm.FORMAT)
-            try:
-                open(module, "rb").close()
-            except OSError:
-                module = None
-            if module is not None:
-                sha = _sha256_file(path + "/" + main)
-                code, err = start(module, sha, False, unsigned_ok)
-                if code != -3 or err.startswith(_AOT_TAMPER_EVIDENCE):
-                    return code, err
+        found = _module(None, path, main)
+        if found is not None and not found[1]:
+            code, err = start(found[0], _moy_play.sha(path + "/" + main), False, unsigned_ok)
+            if code != -3 or _moy_play.retry(err) is None:
+                return code, err
         return start(path + "/" + main, None, True, unsigned_ok)
 
     def service(self, cart, pid, run=None):

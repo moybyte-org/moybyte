@@ -79,9 +79,11 @@ A `"runtime": "wasm"` cart (native/moy_wasm/README.md) runs on the SAME
 console -- canvas, snapshot, audio queue, pmem, flags, `tick`, `view`,
 `pmem_image`, `retarget`, `close` -- with libmoy's wasm import table
 (`libmoy/moy_wasm.c`, vendored) in place of a Lua state. `run_begin`'s last
-argument says which: False builds the console alone, and `wasm_open(module,
-wasm_head, pages, wasm_sha, cart_dir, wire_swapped, gate, allow_unsigned)`
-hands it to the ENGINE, `native/moy_wasm`, which owns the runtime, the
+argument says which: False builds the console alone, and `wasm_open(cart_dir,
+main, pages, chip, format, wire_swapped, allow_unsigned, ...)` reads the cart's
+module, main.wasm's head and its sha256 from its folder
+(`moycore_wasm_cart`, over `native/moy_play/moy_play_cart.c`) and hands it to
+the ENGINE, `native/moy_wasm`, which owns the runtime, the
 admission (`allow_unsigned` is the cart's consent to `full_access`,
 `app_perms.run_admits_unsigned`), the
 load, the provenance key and the thread everything WAMR does runs on. This half binds

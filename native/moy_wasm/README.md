@@ -285,16 +285,18 @@ runs long. `moy_wasm_session.h` is the contract, `moy_wasm_tlane.c` the code,
 Where a board finds a cart's compiled module is host policy: `<main>.<chip>.f<format>.aot`
 beside `main.wasm` in the cart's folder, `CHIP`/`FORMAT` naming this engine's
 chip and compiled-code format version (`tools/wasm_cart.py`'s `aot_name`
-builds the name; `moycore_glue.aot_path` finds it). A cart may carry any
+builds the name; `moy_play_cart_module` in `native/moy_play/moy_play_cart.c` finds it,
+in C on every tier). A cart may carry any
 number of these -- one per chip and format it has been built for -- so it
 stays portable off a console (SPEC.md 16: "a host may keep a compiled form of
 the module beside it ... a cart is complete without it"); nothing is ever
 evicted, a module simply counts toward the cart's size. **A cart with no
 module by this console's own name is not refused** (2026-09-30, "A cart
-survives its firmware", ESP 88): `device/moycore_glue.WasmRun` opens
+survives its firmware", ESP 88): the run's open (`moycore_wasm_cart`) opens
 `main.wasm` itself on the interpreter instead, with no key and no signature,
 and the Player's notice says it has no fast copy for this console yet (below).
-A module that loaded and ran its `_init` (`moycore.wasm_ran`) is past every
+Which refusals of a module it retries there is one C policy,
+`moy_play_retry`. A module that loaded and ran its `_init` is past every
 reason to retry: an error from it is a trap in the cart's own code, shown on
 the stop card as the cart's error, on the VM-stopped path
 (`native/moy_play/moy_play_stop.c`) as on the VM's. The Deep Init fixture
@@ -502,7 +504,7 @@ window, and `wasm_host.PAGES_FROM` and `PAGES_ROOM` give it a board's.
 A module that imports a name this console's import table lacks was built
 against a newer one, and the Player refuses it before anything loads, as it
 refuses a cart too big: `moycore_glue.WasmRuntime.missing` reads the module's
-imports from its head (`wasm_head`) and holds them to `moycore.wasm_table()`,
+imports from its head (`moy_play.wasm_head`) and holds them to `moycore.wasm_table()`,
 the table the engine registers, and a name it lacks opens the NOTICE under
 "Needs a newer console." naming the cart and every import missing
 (`runtime/run/player_fit.py`'s `newer_notice`). The comparison is
