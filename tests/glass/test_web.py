@@ -1917,7 +1917,7 @@ def _editor(t, line, keys, timeout=20.0):
     up = t.expect(rb"\x1b\[\?1049h|\$ $", at, timeout)
     if up is None or up.group(0) != b"\x1b[?1049h":
         return re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", t.since(at)).decode(errors="replace")
-    time.sleep(0.5)
+    t.expect(rb"\x1b\[\?25h", at, timeout)    # its first screen drawn: the cursor shown
     for k in keys:
         t.send(k, 0.3)
     back = t.expect(rb"\x1b\[\?1049l[^\r\n]*\$ $", at, timeout)
@@ -3746,9 +3746,19 @@ def test_zx_a_turn_that_never_ends_restarts_the_board(zero):
     r.enter(clean=False)
     r.ser.write(STUCK_TURN.encode() + b"\x04")
     r.ser.flush()
-    time.sleep(timeout_ms / 1000 + 10)
-    # the panic restarted the board under the open port: a reset through
-    # esptool attaches again and waits for the serving line
+    # the watchdog's panic, its record and the restart: the ROM's reset line
+    # after the panic's "Rebooting", or the port gone with the reset
+    said, end = bytearray(), time.monotonic() + timeout_ms / 1000 + 10
+    r.ser.timeout = 0.2
+    while time.monotonic() < end:
+        at = said.find(b"Rebooting")
+        if at >= 0 and b"rst:" in said[at:]:
+            break
+        try:
+            said += r.ser.read(4096)
+        except OSError:                 # pyserial's SerialException is one
+            break
+    # a reset through esptool attaches again and waits for the serving line
     zero.restart()
     rec = zero.peek("__import__('moy_crash').last()")
     print("%s: the crash record %r" % (zero.name, rec))

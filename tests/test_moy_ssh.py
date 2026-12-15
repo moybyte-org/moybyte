@@ -416,19 +416,60 @@ def test_password_auth_no_refuses_the_password_and_keeps_the_key(harness):
     assert ssh(harness, PASSWORD, "moy@127.0.0.1", "echo in").returncode == 0
 
 
-def terminal(h, chunks):
-    """A `-tt` session fed `chunks`, each (bytes, seconds to wait after)."""
+PROMPT = b"$ "          # the shell's PS1 ends so (moy_sh.c, `${PWD##*/}$ `)
+
+
+def _read(fd, out, span):
+    """What the session's `fd` writes in the next `span` seconds, onto `out`;
+    False once it has closed."""
+    end = time.monotonic() + span
+    while True:
+        left = end - time.monotonic()
+        if left <= 0:
+            return True
+        if select.select([fd], [], [], min(left, 0.05))[0]:
+            got = os.read(fd, 65536)
+            if not got:
+                return False
+            out += got
+
+
+def _until(fd, out, want, at=0, wait=15.0):
+    """Read `fd` onto `out` until `want` (bytes, or a function answering
+    True) holds of what came after offset `at`."""
+    end = time.monotonic() + wait
+    held = (lambda: want()) if callable(want) else (lambda: want in out[at:])
+    while not held():
+        if time.monotonic() >= end or not (_read(fd, out, 0.05) or held()):
+            raise AssertionError("no %r in %r" % (want, bytes(out[at:])))
+
+
+def terminal(h, steps):
+    """A `-tt` session, its first prompt waited for, fed `steps`, each
+    (bytes, until): what to wait for once they are written -- bytes the
+    session writes after them, a function of the store answering True, a
+    span in seconds where the span itself is what a test measures, or None
+    where nothing shows (the next bytes follow in order on the stream)."""
     r = subprocess.Popen(["ssh"] + options(h) + [
         "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password",
         "-tt", "moy@127.0.0.1"], env=env_of(h, PASSWORD), stdin=subprocess.PIPE,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    time.sleep(1.0)
-    for chunk, wait in chunks:
-        r.stdin.write(chunk)
-        r.stdin.flush()
-        time.sleep(wait)
-    out, _err = r.communicate(timeout=20)
-    return out
+    fd, out = r.stdout.fileno(), bytearray()
+    try:
+        _until(fd, out, PROMPT)
+        for chunk, until in steps:
+            at = len(out)
+            r.stdin.write(chunk)
+            r.stdin.flush()
+            if isinstance(until, float):
+                _read(fd, out, until)
+            elif until is not None:
+                _until(fd, out, until, at)
+        rest, _err = r.communicate(timeout=20)
+    finally:
+        if r.poll() is None:
+            r.kill()
+    return bytes(out) + rest
 
 
 def sized_terminal(h, cols, rows, chunks):
@@ -499,8 +540,9 @@ def test_without_a_toolkit_neofetch_draws_moy_in_colour_beside_the_rows(built, t
 
 
 def test_a_terminal_session_is_the_face_s_line_discipline(harness):
-    out = terminal(harness, ((b"echo hi\r", 0.4), (b"ech\x7fho abd\r", 0.4),
-                             (b"sleep 5\r", 0.4), (b"\x03", 0.4), (b"exit\r", 0.3)))
+    out = terminal(harness, ((b"echo hi\r", PROMPT), (b"ech\x7fho abd\r", PROMPT),
+                             (b"sleep 5\r", b"sleep 5\r\n"), (b"\x03", PROMPT),
+                             (b"exit\r", None)))
     assert b"echo hi\r\nhi\r\n" in out, out
     assert b"ech\b \bho abd\r\nabd\r\n" in out, out
     assert b"^C\r\n" in out, out
@@ -512,9 +554,9 @@ def test_a_secret_question_is_answered_unseen_and_kept_from_the_history(harness)
     erase moves nothing, Up while it is asked brings nothing back, and the
     line that asked runs again with the answer -- which Up after it does not
     bring back either."""
-    out = terminal(harness, ((b"pkg ask\r", 0.6), (b"hunter22", 0.2), (b"\x1b[A", 0.2),
-                             (b"\x7f", 0.1), (b"2\r", 0.8), (b"\x1b[A", 0.4),
-                             (b"\x03", 0.3), (b"exit\r", 0.3)))
+    out = terminal(harness, ((b"pkg ask\r", b"Password: "), (b"hunter22", None),
+                             (b"\x1b[A", None), (b"\x7f", None), (b"2\r", PROMPT),
+                             (b"\x1b[A", b"pkg ask"), (b"\x03", PROMPT), (b"exit\r", None)))
     assert b"hunter2" not in out, out
     assert b"Password: \r\n" in out and b"\b \b" not in out, out
     assert out.count(b"pkg ask") == 2, "the line typed, and Up's line after the answer: %r" % out
@@ -532,11 +574,17 @@ def test_an_exec_with_a_terminal_answers_its_command_s_question_there(harness):
         "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password",
         "-tt", "moy@127.0.0.1", "pkg ask"], env=env_of(harness, PASSWORD),
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    time.sleep(1.2)
-    r.stdin.write(b"sesame42\r")
-    r.stdin.flush()
-    time.sleep(1.0)                     # the session ends by itself, its stdin still open
-    out, _err = r.communicate(timeout=20)
+    fd, head = r.stdout.fileno(), bytearray()
+    try:
+        _until(fd, head, b"Password: ")
+        r.stdin.write(b"sesame42\r")
+        r.stdin.flush()
+        r.wait(timeout=20)              # the session ends by itself, its stdin still open
+        rest, _err = r.communicate(timeout=20)
+    finally:
+        if r.poll() is None:
+            r.kill()
+    out = bytes(head) + rest
     assert r.returncode == 0, out
     assert b"Password: " in out and b"sesame" not in out, out
     harness["log"].seek(0)
@@ -553,8 +601,9 @@ def test_tab_completes_a_command_and_a_path_and_lists_what_it_cannot_choose(harn
     (tree / "tabs" / "one.txt").write_text("1\n")
     (tree / "tabs" / "two.txt").write_text("2\n")
     try:
-        out = terminal(harness, ((b"neofe\t\r", 0.6), (b"cat tabb\t\r", 0.4),
-                                 (b"ls tabs/\t", 0.4), (b"\x03", 0.3), (b"exit\r", 0.3)))
+        out = terminal(harness, ((b"neofe\t\r", PROMPT), (b"cat tabb\t\r", PROMPT),
+                                 (b"ls tabs/\t", b"two.txt\r\n"), (b"\x03", PROMPT),
+                                 (b"exit\r", None)))
         assert b"neofetch \r\n" in out, out
         assert b"cat tabby.txt \r\npurr\r\n" in out, out
         assert b"one.txt  two.txt\r\n" in out, out
@@ -574,7 +623,7 @@ def test_a_command_s_output_leaves_the_face_in_few_segments_run_after_run(harnes
     n = int(stats(harness)["ended"])
     sends = int(stats(harness).get("face_sends", 0))
     lines = (b"neofetch\r", b"neofetch\r", b"exit\r")
-    out = terminal(harness, [(line, 1.0) for line in lines])
+    out = terminal(harness, [(line, PROMPT) for line in lines[:-1]] + [(lines[-1], None)])
     s = ended(harness, n + 1)
     assert out.count(b"lab (192.168.1.2)") == 2, out
     assert out.count(b"moy_sh (dash)") == 2, out
@@ -593,20 +642,23 @@ def _sends_for(h, chunks):
 
 def test_a_still_full_screen_app_sends_nothing_while_it_waits(harness):
     """The face shows a full-screen app each 250 ms tick: its changed rows,
-    then its cursor only where the cursor moved."""
+    then its cursor only where the cursor moved. The two idle seconds are
+    what is measured."""
     (harness["system"] / "still").write_text("hello\n")
-    short, n_short = _sends_for(harness, ((b"edit /etc/still\r", 1.0), (b"\x18", 0.5),
-                                          (b"exit\r", 0.3)))
-    long_, n_long = _sends_for(harness, ((b"edit /etc/still\r", 3.0), (b"\x18", 0.5),
-                                         (b"exit\r", 0.3)))
+    short, n_short = _sends_for(harness, ((b"edit /etc/still\r", b"hello"),
+                                          (b"\x18", PROMPT), (b"exit\r", None)))
+    long_, n_long = _sends_for(harness, ((b"edit /etc/still\r", b"hello"), (b"", 2.0),
+                                         (b"\x18", PROMPT), (b"exit\r", None)))
     assert b"hello" in short and b"hello" in long_
     assert n_long - n_short <= 1, "%d sends over two idle seconds" % (n_long - n_short)
 
 
 def test_top_and_edit_run_on_the_alternate_screen(harness):
-    (harness["system"] / "memo").write_text("hello\n")
-    out = terminal(harness, ((b"top\r", 1.5), (b"q", 0.8), (b"edit /etc/memo\r", 1.0),
-                             (b"X", 0.3), (b"\x13", 0.8), (b"\x18", 0.5), (b"exit\r", 0.5)))
+    memo = harness["system"] / "memo"
+    memo.write_text("hello\n")
+    out = terminal(harness, ((b"top\r", b"PID"), (b"q", PROMPT), (b"edit /etc/memo\r", b"hello"),
+                             (b"X", None), (b"\x13", lambda: memo.read_text() == "Xhello\n"),
+                             (b"\x18", PROMPT), (b"exit\r", None)))
     assert out.count(b"\x1b[?1049h") >= 2, out
     assert out.count(b"\x1b[?1049l") >= 2, out
     assert b"PID" in out or b"pid" in out, out
@@ -623,10 +675,13 @@ def test_a_straight_face_shows_its_apps_as_they_write_and_they_save(straight):
     and what is typed saves."""
     memo = straight["system"] / "memo"
     memo.write_text("hello\n")
-    out = terminal(straight, ((b"edit /etc/memo\r", 1.0), (b"X", 0.3), (b"\x13", 0.8),
-                              (b"\x18", 0.5), (b"vi /etc/memo\r", 1.0), (b"A!", 0.3),
-                              (b"\x1b", 0.5), (b":wq\r", 0.8), (b"top\r", 1.5), (b"q", 0.8),
-                              (b"exit\r", 0.5)))
+    # vi takes an Esc alone only once its wait for the rest of a sequence has
+    # passed, so the half second after it is the key's own
+    out = terminal(straight, ((b"edit /etc/memo\r", b"hello"), (b"X", None),
+                              (b"\x13", lambda: memo.read_text() == "Xhello\n"),
+                              (b"\x18", PROMPT), (b"vi /etc/memo\r", b"Xhello"), (b"A!", None),
+                              (b"\x1b", 0.5), (b":wq\r", PROMPT), (b"top\r", b"PID"),
+                              (b"q", PROMPT), (b"exit\r", None)))
     assert out.count(b"\x1b[?1049h") == 3 and out.count(b"\x1b[?1049l") == 3, out
     begun, ended_ = out.count(b"\x1b[?2026h"), out.count(b"\x1b[?2026l")
     assert begun == ended_ and begun >= 6, out
@@ -680,13 +735,18 @@ def test_every_session_gives_back_what_it_took(harness):
 
 
 def opened(h):
-    """A `-tt` session left open: its process, stdin still the test's."""
+    """A `-tt` session left open at its first prompt: its process, stdin
+    still the test's, its output from after the prompt on."""
     p = subprocess.Popen(["ssh"] + options(h) + [
         "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password",
         "-tt", "moy@127.0.0.1"], env=env_of(h, PASSWORD), stdin=subprocess.PIPE,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    time.sleep(1.5)
-    assert p.poll() is None, p.communicate()[0]
+    head = bytearray()
+    try:
+        _until(p.stdout.fileno(), head, PROMPT)
+    except AssertionError:
+        p.kill()
+        raise AssertionError(bytes(head) + p.communicate()[0])
     return p
 
 
@@ -717,14 +777,15 @@ def test_a_wrong_password_or_a_silent_connection_ends_nobody(harness):
         assert r.returncode == 255 and b"Permission denied" in r.stderr
         with socket.create_connection(("127.0.0.1", harness["port"]), timeout=5) as c:
             c.recv(64)                  # its banner: the server took it beside the first
-            time.sleep(1.0)
+            # the first session answers while the silent one is held
+            first.stdin.write(b"echo still here\r")
+            first.stdin.flush()
+            seen = bytearray()
+            _until(first.stdout.fileno(), seen, b"still here\r\n")
         assert first.poll() is None
-        first.stdin.write(b"echo still here\r")
-        first.stdin.flush()
-        time.sleep(0.5)
         first.stdin.write(b"exit\r")
         first.stdin.flush()
-        out, _ = first.communicate(timeout=10)
+        out = bytes(seen) + first.communicate(timeout=10)[0]
     finally:
         if first.poll() is None:
             first.kill()
@@ -930,20 +991,25 @@ def test_the_arrows_move_the_editor_s_caret_in_both_spellings_and_split(harness)
     title on row 1, the text from row 2)."""
     (harness["system"] / "memo").write_text("hello\nworld\n")
     csi, ss3 = ARROWS["right"]
-    out = terminal(harness, ((b"edit /etc/memo\r", 1.0), (csi, 0.3), (b"X", 0.3), (ss3, 0.3),
-                       (b"Y", 0.3), (b"\x1b", 0.1), (b"[", 0.1), (b"C", 0.3), (b"Z", 0.3),
-                       (b"\x13", 0.8), (b"\x18", 0.5), (b"exit\r", 0.5)))
-    assert (harness["system"] / "memo").read_text() == "hXeYlZlo\nworld\n"
+    memo = harness["system"] / "memo"
+    # the split arrow's pieces cross as three writes a tenth of a second apart
+    out = terminal(harness, ((b"edit /etc/memo\r", b"\x1b[2;1H\x1b[?25h"), (csi, None),
+                       (b"X", b"\x1b[2;3H\x1b[?25h"),
+                       (ss3, None), (b"Y", None), (b"\x1b", 0.1), (b"[", 0.1), (b"C", None),
+                       (b"Z", None), (b"\x13", lambda: memo.read_text() == "hXeYlZlo\nworld\n"),
+                       (b"\x18", PROMPT), (b"exit\r", None)))
+    assert memo.read_text() == "hXeYlZlo\nworld\n"
     opened = out.index(b"\x1b[?1049h")
     assert out.index(b"\x1b[2;1H\x1b[?25h", opened) < out.index(b"\x1b[2;3H\x1b[?25h", opened), out
 
 
 def test_up_at_the_prompt_walks_the_lines_run_before(harness):
     csi, ss3 = ARROWS["up"]
-    out = terminal(harness, ((b"echo one\r", 0.4), (b"echo two\r", 0.4), (csi, 0.3),
-                             (b"\r", 0.4), (ss3 + ss3, 0.3), (b"\r", 0.4), (b"\x1b", 0.1),
-                             (b"[A", 0.3), (b"\x1b[D\x1b[D", 0.3), (b"_\r", 0.4),
-                             (b"exit\r", 0.3)))
+    # the split Up's pieces cross as two writes a tenth of a second apart
+    out = terminal(harness, ((b"echo one\r", PROMPT), (b"echo two\r", PROMPT),
+                             (csi, b"echo two"), (b"\r", PROMPT), (ss3 + ss3, b"echo one"),
+                             (b"\r", PROMPT), (b"\x1b", 0.1), (b"[A", b"echo one"),
+                             (b"\x1b[D\x1b[D", None), (b"_\r", PROMPT), (b"exit\r", None)))
     lines = [ln for ln in out.replace(b"\r", b"").split(b"\n") if ln in (b"one", b"two", b"o_ne")]
     assert lines == [b"one", b"two", b"two", b"one", b"o_ne"], out
 
