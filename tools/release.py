@@ -15,16 +15,16 @@ that happened to be last on dev.
 It runs in a `tools/worktree.py` worktree (`tools/worktree.py new rel`),
 under that tree's `.venv` python (tools/venv_guard.py: another python runs
 it again under the venv's, a tree with no venv is refused), and it releases
-the REMOTE branches: GitLab's (`gitlab`, the source's home while GitHub is
-flagged), never a local `dev` or `master` -- the main checkout's dev lags,
+the REMOTE branches: GitHub's (`origin`, the source's home), never a local
+`dev` or `master` -- the main checkout's dev lags,
 and master is checked out in the site's checkout. What it does, in order,
 stopping at the first thing that looks wrong:
 
-    1. clean tree, not the main checkout; gitlab fetched (it must answer),
-       origin fetched when it answers (else compared at its last fetch);
-       neither branch on origin, nor a local master, has commits gitlab's
+    1. clean tree, not the main checkout; origin fetched (it must answer),
+       gitlab fetched when it answers (else compared at its last fetch);
+       neither branch on gitlab, nor a local master, has commits origin's
        lacks; dev has something master does not
-    2. HEAD detached at gitlab's master, `merge --no-ff -X theirs` gitlab's
+    2. HEAD detached at origin's master, `merge --no-ff -X theirs` origin's
        dev: where master carries a commit dev already has in a newer form,
        dev's side wins, and the merged tree must then equal dev's but for
        `device/moy_ota.py` (the last release's version and name) -- any
@@ -41,8 +41,8 @@ stopping at the first thing that looks wrong:
        release (tools/release_publish.py --channel stable), which is the
        moment a device somewhere is offered this build
     6. push, only when asked (PUSH=1): `HEAD:refs/heads/master` and the tag
-       to gitlab, then to origin, where a failure is a warning (GitHub holds
-       a mirror while it is flagged)
+       to origin, then to gitlab, where a failure is a warning (GitLab holds
+       a private backup)
 
 Two numbers, and only one of them is for people. FIRMWARE_VERSION is a
 monotonic int the device compares with `>` -- it is signed as an int, and betas
@@ -72,10 +72,10 @@ MOY_OTA_REL = "device/moy_ota.py"
 MOY_OTA = os.path.join(ROOT, MOY_OTA_REL)
 DEV = "dev"
 MAIN = "master"
-# The source's home (GitHub flagged the organisation on 2026-11-28), and the
-# mirrors a release is pushed to after it, whose failure is a warning.
-SOURCE = "gitlab"
-MIRRORS = ("origin",)
+# The source's home (GitHub, owner 2026-12-15), and the backups a release is
+# pushed to after it, whose failure is a warning.
+SOURCE = "origin"
+MIRRORS = ("gitlab",)
 # The one file a merged tree may differ from dev's in: the last release's
 # FIRMWARE_VERSION and FIRMWARE_NAME, which only master carries.
 MERGE_MAY_DIFFER = (MOY_OTA_REL,)

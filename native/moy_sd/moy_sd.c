@@ -83,7 +83,7 @@
 // 0x8ca, its card and Wi-Fi working), so a boot after any reset may find
 // them. What a healthy board never shows is the CPU port's AHB-to-AXI bridge
 // busy with nothing running (HP_SYSTEM_ICM_CPU_H2X_CFG's BRIDGE_BUSY: 0 in
-// 2000 reads of a running Guition, set on the bad boots #81 read): the bit and a
+// 2000 reads of a running Guition, set on the bad boots #320 read): the bit and a
 // bridge still busy across MOY_H2X_HELD_US are the deadlock.
 #define MOY_ICM_DLOCK_STATUS (DR_REG_AXI_ICM_BASE + 0x8)
 #define MOY_ICM_INT_RAW (DR_REG_AXI_ICM_BASE + 0xc)

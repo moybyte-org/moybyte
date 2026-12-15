@@ -1,4 +1,4 @@
-"""The console's own USB keyboards and mice (#10), EXECUTED: real report
+"""The console's own USB keyboards and mice (#83), EXECUTED: real report
 descriptors through the one report-map parser (native/moy_input/moy_hidrep.c)
 -- a boot keyboard, a mouse with a wheel and AC Pan, a composite receiver's
 three interfaces, a bitmap (NKRO) keyboard -- and their reports through the

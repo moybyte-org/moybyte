@@ -945,11 +945,11 @@ def native_takes(board_dir):
 NATIVE_PARTS = {
     # The Lua tier's services without the cart runtime, PICO-8 machine,
     # raster or glass (native/moycore/micropython.cmake, THE SERVICES PART):
-    # a board that runs apps' services and no cart (owner, 2026-12-07, #81).
+    # a board that runs apps' services and no cart (owner, 2026-12-07, #320).
     "moycore": ("services",),
     # A C module run in place from the code area, without the relocating
     # loader or the process model (native/moy_elf/micropython.cmake, THE XIP
-    # PART): a board whose slot has no room for them (#81).
+    # PART): a board whose slot has no room for them (#320).
     "moy_elf": ("xip",),
 }
 

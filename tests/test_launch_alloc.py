@@ -1,4 +1,4 @@
-"""A launch allocates almost nothing on the Python heap (#81).
+"""A launch allocates almost nothing on the Python heap (#320).
 
 A tap on a card starts a run, and everything the start allocates in Python is
 garbage the next collection pays for in a stopped frame: on a warm T-Deck a
@@ -174,7 +174,7 @@ def launched(tmp_path_factory, once):
             "in a later frame."))
 
 
-# What each launch may allocate, in bytes: what it allocates today (#81),
+# What each launch may allocate, in bytes: what it allocates today (#320),
 # rounded up. A Lua cart's scripts stay in its folder and its run's C reads
 # them there (native/moy_play/moy_play.h, THE SCRIPTS), as it reads its map,
 # tile flags, scenes and pmem (native/moycore/moycore_files.h, THE RUN'S

@@ -561,7 +561,7 @@ def test_a_release_s_own_index_is_beside_its_manifest(board):
 def test_a_dev_build_reads_the_dev_channel_s_index(board):
     """A build no release published (no channel chosen at build) reads the
     index the dev site publishes from dev's tree: its release's would list
-    the official carts of an older tree (#85: Get Carts on a dev CoreS3 never
+    the official carts of an older tree (#353: Get Carts on a dev CoreS3 never
     listed a cart added after the last release). The card still wins, so a
     LAN mirror serves a dev build as it serves any."""
     board.mod.FIRMWARE_DEV = True
@@ -767,7 +767,7 @@ class _Flicker:
     comes back `back` looks later: Python's "online" (status) and the
     kernel's gate (the host's station, `nb._link`) read the one link, as on
     a board, so the request after that first look meets the gate shut --
-    the first update after a boot that failed with `net error 101` (#86)."""
+    the first update after a boot that failed with `net error 101` (#354)."""
 
     def __init__(self, back=3):
         self.back = back
@@ -1376,7 +1376,7 @@ def test_an_online_update_from_the_manifest_to_the_next_boot(board, monkeypatch)
     assert nxt.boot_check() is None
 
 
-# == one slot: the installer installs (#111) ======================================
+# == one slot: the installer installs (#385) ======================================
 
 @pytest.fixture
 def one_slot(board, tmp_path, monkeypatch):
@@ -1744,7 +1744,7 @@ def test_a_radio_that_refuses_a_write_stops_the_stream_with_it_named(board):
     assert cu.download_finish() is None
 
 
-# == the installer's own update (#111 decision 3) ====================================
+# == the installer's own update (#385 decision 3) ====================================
 
 def installer_image(speaks, payload=9000, project="moy_installer"):
     """An image the host's installer partition takes: an ESP image's first
@@ -2018,7 +2018,7 @@ def test_a_vm_stop_leaves_the_worker_s_and_the_media_service_s_clients():
             nb.http_close(media)
 
 
-# == the layout: an image that installs by cable (#86 step 6) ===================
+# == the layout: an image that installs by cable (#354 step 6) ===================
 
 def _table(*rows):
     """A partition table's bytes as gen_esp32part writes them: the entries,

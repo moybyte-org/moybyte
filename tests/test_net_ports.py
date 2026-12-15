@@ -366,7 +366,7 @@ def test_a_console_whose_port_hears_company_probes_no_channel(two):
     """A free console visits a probe channel one beacon tick in PROBE_EVERY,
     deaf to its home channel meanwhile; one whose open port queued a frame in
     the last PORT_HOLD_MS stays home, where the Zero buttons talking to it
-    are (#85), and probes again once they have been quiet that long."""
+    are (#353), and probes again once they have been quiet that long."""
     _air, clock, a, b = two
     beacon, hold = _header("BEACON_MS"), _header("PORT_HOLD_MS")
     _open(41, "port=42")

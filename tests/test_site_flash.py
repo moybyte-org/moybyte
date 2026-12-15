@@ -396,36 +396,30 @@ def test_the_zero_is_reset_into_the_loader_and_out_of_it():
     assert "sd card" not in build.KINDS["install"][1].lower()
 
 
-def test_the_fetcher_and_the_workflow_agree_on_artifact_names():
-    """The site can only publish what a build collected under the name it looks for."""
+def test_the_site_offers_every_board_and_only_the_boards():
+    """The fetcher, the site's cards and the tree's boards name the same set."""
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     try:
         import fetch_ci_firmware as fetch
+        import p4_autotest
     finally:
         sys.path.pop(0)
-    wf = open(os.path.join(ROOT, ".github", "workflows", "firmware-build.yml"),
-              encoding="utf-8").read()
-    assert "name: moybyte-firmware-${{ matrix.board }}" in wf
     assert set(fetch.BOARDS) == {b["id"] for b in build.BOARDS}
-    # Every board of the matrix has a card on the site, and vice versa -- except
-    # for the ones named below. The matrix is include-rows since #202 Phase A
-    # (one row per board), so read the `- board:` row keys.
-    rows = re.findall(r"^\s+- board: (\S+)", wf, re.M)
+    rows = set(p4_autotest.board_dirs())
     # A CARD ON THE SITE IS NOT AUTOMATIC, and a gap is named rather than
     # tolerated. The two directions are not symmetrical: a site card with no
-    # matrix row is a page offering an image nothing builds, which is always a
-    # bug; a matrix row with no card is a board CI builds and the website cannot
-    # flash, which is a missing feature. This set is the second kind, and it is
-    # compared EXACTLY -- so an entry has to be deleted the day its card lands
-    # (this test says so), and a board that silently loses its card is caught.
+    # board is a page offering an image nothing builds, which is always a
+    # bug; a board with no card is one the website cannot flash, which is a
+    # missing feature. This set is the second kind, and it is compared
+    # EXACTLY -- so an entry has to be deleted the day its card lands (this
+    # test says so), and a board that silently loses its card is caught.
     no_site_card = {}
-    assert set(fetch.BOARDS) - set(rows) == set(), (
-        "the site offers a board CI does not build: %s"
-        % sorted(set(fetch.BOARDS) - set(rows)))
-    assert set(rows) - set(fetch.BOARDS) == set(no_site_card), (
-        "matrix rows with no site card must be named above, with why -- "
-        "unexplained: %s"
-        % sorted((set(rows) - set(fetch.BOARDS)) - set(no_site_card)))
+    assert set(fetch.BOARDS) - rows == set(), (
+        "the site offers a board the tree does not have: %s"
+        % sorted(set(fetch.BOARDS) - rows))
+    assert rows - set(fetch.BOARDS) == set(no_site_card), (
+        "boards with no site card must be named above, with why -- "
+        "unexplained: %s" % sorted((rows - set(fetch.BOARDS)) - set(no_site_card)))
 
 
 def test_a_beta_board_says_so_and_why(site):

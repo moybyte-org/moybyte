@@ -221,7 +221,7 @@ int moy_lcd_board_light(int level);
 // THE RAIL (`power poweron`): when the bring-up raised it, 0 where the board
 // names none. What rides it -- the card on this bus, the T-Deck keyboard's
 // C3 -- answers only once it has settled: a card asked straight after the
-// panel's bring-up answered card_init with a timeout (#86).
+// panel's bring-up answered card_init with a timeout (#354).
 #define MOY_LCD_RAIL_SETTLE_US 400000
 static int64_t s_rail_us;
 

@@ -262,7 +262,7 @@ for (const sync of [true, false]) {
 // and finds nothing else beside them.
 {
     const OLD = '{"theme": "dusk", "show_fps": false}';
-    const NEW = '{"theme": "night", "show_fps": true, "name": "nikola", "volume": 5}';
+    const NEW = '{"theme": "night", "show_fps": true, "name": "sam", "volume": 5}';
     const fresh = async () => {
         const s = await store.openStore(fakeNav(true), "system");
         await store.applyOps(s, [{ p: SET, t: OLD }]);

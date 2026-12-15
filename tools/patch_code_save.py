@@ -4,7 +4,7 @@
     python3 tools/patch_code_save.py <micropython checkout>
 
 A board built with MOY_CODE_SAVE compiles a source cart and saves the result
-(`moy_code.compile`, native/moy_store/moy_code.c; #81). Saving needs each
+(`moy_code.compile`, native/moy_store/moy_code.c; #320). Saving needs each
 compiled function's size and children, which MicroPython keeps only with
 MICROPY_PERSISTENT_CODE_SAVE, as fields of `mp_raw_code_t` that frozen code's
 records carry too: mpy-tool then also gives every leaf bytecode function a

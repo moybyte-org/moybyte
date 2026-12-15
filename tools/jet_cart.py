@@ -42,7 +42,7 @@ ports/jet/native.h, so its clock is a live one as in wasm; native.cpp takes
 runtime.cpp's place: the hooks, the clock, and the C++ runtime a module
 links none of. std::map's tree is the one libstdc++ member
 it takes (LIBSTDCXX). It is how the compiled tier's sandbox is measured
-against the cart's own C on one board (#81).
+against the cart's own C on one board (#320).
 
 THE TOOLCHAIN is wasi-sdk 24 -- $WASI_SDK_PATH, else
 experiments/wasm_aot/toolchain/wasi-sdk (gitignored), fetched there by sha256

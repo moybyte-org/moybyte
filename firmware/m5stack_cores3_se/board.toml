@@ -316,11 +316,11 @@ headroom_floor_kib = 0
 # The Lua heap's internal-SRAM floor once the desk is up (native/moycore/
 # moycore_lua.c; the T-Deck's board.toml says how it is set): the boot's
 # 48 KB, kept. Its quad PSRAM makes internal SRAM worth more, and a lower
-# floor wants the low-water read the Guition S3 had first (#105).
+# floor wants the low-water read the Guition S3 had first (#371).
 desk_floor_kib = 48
 
 [store]
-# The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
+# The code area (#320, native/moy_store/code_area.md): a new store's LittleFS
 # takes the "vfs" partition's first 256 KiB alone and installed code the rest,
 # written once and run in place from the back; LittleFS grows over the area's
 # free bottom whenever it runs out, but never into its last half megabyte
@@ -329,7 +329,7 @@ desk_floor_kib = 48
 code_floor_kib = 512
 
 [installer]
-# The installer in the factory partition (#111, native/moy_installer): built
+# The installer in the factory partition (#385, native/moy_installer): built
 # with this board's image, over its own card bus and panel. `screen` is its
 # text screen's driver: the ILI9342C on the spi2 row, the card's MISO its D/C
 # pad, turned to the card around each card transfer
@@ -358,8 +358,6 @@ dtr         = true
 rts         = true
 attach_only = true
 usb         = "303a:1001"
-# This unit's USB serial (its MAC), the owner's board of 2026-11-26.
-serial_number = "DC:B4:D9:76:AB:C0"
 chunk       = 768
 window      = 16384
 

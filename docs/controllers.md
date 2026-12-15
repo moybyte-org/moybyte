@@ -3,7 +3,7 @@
 Which gamepads a Moybyte console reads, by cable and over Bluetooth, and what
 each of their buttons does. How a pad's report becomes the console's buttons is
 `native/moy_input/moy_hid.h`'s THE PAD; the report-map parser is
-`native/moy_input/moy_hidrep.h` (#5, #10).
+`native/moy_input/moy_hidrep.h` (#26, #83).
 
 ## What the buttons do
 

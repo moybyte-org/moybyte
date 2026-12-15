@@ -83,7 +83,7 @@ NET_OPEN = ("any(type(x).__name__ == '_Net' for d in "
 
 
 @needs("console", "lua", "net")
-@glass.xfail_on("guition_p4", reason="#70: its C6 runs Guition's ESP-Hosted "
+@glass.xfail_on("guition_p4", reason="#257: its C6 runs Guition's ESP-Hosted "
                 "2.3.2 slave, which has no ESP-NOW shim, so a radio port's open "
                 "fails EIO with any heap (2026-12-01)")
 def test_the_radio_starts_under_a_grown_lua_heap(board, sram_grow):

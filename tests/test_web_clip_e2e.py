@@ -1,4 +1,4 @@
-"""A recorded sound plays in a real browser (SPEC.md 8.4, #8): a cart whose
+"""A recorded sound plays in a real browser (SPEC.md 8.4, #70): a cart whose
 sounds.json names a clip file beside it, served on the site's shelf, plays
 the clip from sfx(n) through the console's audio to the page's.
 

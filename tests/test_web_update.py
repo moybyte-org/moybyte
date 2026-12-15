@@ -368,7 +368,7 @@ class _FailingOta(_FakeOta):
 
 
 def test_a_failed_download_lets_the_radio_go_before_the_screen_is_left(tmp_path):
-    """The radio's holders on every way out (#86): a download that failed
+    """The radio's holders on every way out (#354): a download that failed
     leaves the screen saying why, and holds nothing however the screen is
     left after it -- a person may never press its Back."""
     ws = _ws(tmp_path)

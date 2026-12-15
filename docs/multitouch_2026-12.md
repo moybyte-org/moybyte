@@ -90,7 +90,7 @@ C (§7), not the browser's `isPrimary`.
 
 Three readers see the other contacts:
 
-- **The shell's gesture** (`runtime/shell/two_fingers.py`, #60): two
+- **The shell's gesture** (`runtime/shell/two_fingers.py`, #242): two
   fingers off a game take the first finger's press from the surfaces and
   turn into the wheel (every list, page and text view scrolls by it) and,
   for the views that zoom (Paint, the Sprite tab, the Map, the Scene), a

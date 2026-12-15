@@ -29,7 +29,7 @@ yet:
   and middle button select and autoscroll (`TextMouse`), select mode's drag
   extends, a drag scrolls the view.
 
-There is no SAVE: every exit path commits (#111). The syntax highlighter's
+There is no SAVE: every exit path commits (#385). The syntax highlighter's
 words live here; the code tab's geometry is chrome.py's, so the console
 reflows it with no import of this module."""
 from editors_code import CodeEditor

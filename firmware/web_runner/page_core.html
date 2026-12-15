@@ -501,7 +501,7 @@ for(var i=0;i<n;i++)rgba32[i]=L[src[i]];
 var t1=PT();cx.putImageData(img,0,0);var t2=PT();
 if(t1-t0>PERF.mb)PERF.mb=t1-t0;if(t2-t1>PERF.mu)PERF.mu=t2-t1;
 PERF.sb+=t1-t0;PERF.su+=t2-t1;PERF.sn++;shown();}
-// THE START (owner, 2026-12-03, #86): a board's turn-on, the page's from its
+// THE START (owner, 2026-12-03, #354): a board's turn-on, the page's from its
 // first paint. The page plays the kernel's boot animation (boot_anim.js,
 // MoyBoot) while the console downloads and boots unseen; the console's frames
 // take the canvas once the animation has played to its end and the console

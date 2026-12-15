@@ -297,7 +297,7 @@ def main(argv=None):
                          "an earlier run made for the same commit)")
     ap.add_argument("--commit", metavar="SHA",
                     help="refuse unless dev's tip is SHA (default: whatever the tip is)")
-    ap.add_argument("--remote", default="gitlab",
+    ap.add_argument("--remote", default="origin",
                     help="the remote (a name or a URL) whose dev was pushed "
                          "(default: %(default)s)")
     ap.add_argument("--master", default=default_master(), metavar="DIR",

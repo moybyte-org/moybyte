@@ -1,8 +1,6 @@
-"""`make sync-issues` mirrors GitLab's issues (2026-11-29; the GitHub ones are
-frozen in docs/history/github_issues_2026-11-28.md). GitLab's shapes differ
-from GitHub's where a mirror goes quietly wrong: the number is `iid`, an open
-issue is "opened", the labels are names, and the notes carry GitLab's own
-system notes beside the comments."""
+"""`make sync-issues` mirrors GitHub's issues over GraphQL, 50 a page with
+their comments; an issue with more comments than a page holds is topped up
+on its own, and every page past the first asks from the last one's cursor."""
 
 import importlib.util
 import json
@@ -16,47 +14,60 @@ sync = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sync)
 
 
-def _issue(iid, state="opened", notes=0, labels=()):
-    return {"id": 900000 + iid, "iid": iid, "title": "Issue %d" % iid, "state": state,
-            "web_url": "https://gitlab.com/g/p/-/work_items/%d" % iid,
-            "description": "body %d" % iid, "created_at": "2026-11-29T02:13:38.709Z",
-            "updated_at": "2026-11-29T02:13:38.709Z",
-            "closed_at": None if state == "opened" else "2026-11-30T01:00:00.000Z",
-            "author": {"username": "someone"}, "labels": list(labels),
-            "user_notes_count": notes}
+def _node(number, state="OPEN", comments=(), total=None, labels=()):
+    return {"number": number, "title": "Issue %d" % number, "state": state,
+            "url": "https://github.com/o/r/issues/%d" % number,
+            "body": "body %d" % number, "createdAt": "2026-12-15T02:13:38Z",
+            "updatedAt": "2026-12-15T02:13:38Z",
+            "closedAt": None if state == "OPEN" else "2026-12-15T03:00:00Z",
+            "author": {"login": "someone"},
+            "labels": {"nodes": [{"name": n} for n in labels]},
+            "comments": {"totalCount": len(comments) if total is None else total,
+                         "nodes": [{"author": {"login": "someone"}, "body": c,
+                                    "createdAt": "2026-12-15T04:00:00Z"} for c in comments]}}
 
 
-def _note(body, system=False):
-    return {"author": {"username": "someone"}, "created_at": "2026-11-29T03:00:00.000Z",
-            "body": body, "system": system}
+def _page(nodes, cursor=None):
+    return {"data": {"repository": {"issues": {
+        "pageInfo": {"hasNextPage": cursor is not None, "endCursor": cursor},
+        "nodes": nodes}}}}
 
 
-def test_paginated_pages_decode_as_one_list(monkeypatch):
-    """`glab api --paginate` prints each page's array after the last."""
-    pages = json.dumps([_issue(2)]) + json.dumps([_issue(1)]) + "\n"
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, pages, ""))
-    assert [i["iid"] for i in sync.glab_pages("projects/x/issues")] == [2, 1]
-
-
-def test_an_issue_is_mirrored_under_its_project_number(monkeypatch):
+def test_every_page_is_fetched_and_a_long_thread_topped_up(monkeypatch):
     calls = []
 
     def run(cmd, **_k):
-        calls.append(cmd[-1])
-        if "/notes" in cmd[-1]:
-            out = [_note("mentioned in commit abc", system=True), _note("a real comment")]
+        calls.append(cmd)
+        if cmd[1:3] == ["issue", "view"]:
+            out = {"comments": [{"author": {"login": "x"}, "body": "c%d" % i,
+                                 "createdAt": "2026-12-15T04:00:00Z"} for i in range(101)]}
+        elif not any(a.startswith("cursor=") for a in cmd):
+            out = _page([_node(1, comments=["a real comment"],
+                               labels=["area:editor", "maturity:host"])], cursor="C1")
         else:
-            out = [_issue(1, notes=1, labels=["area:editor", "maturity:host"]),
-                   _issue(2, state="closed")]
+            out = _page([_node(2, state="CLOSED", comments=["c"] * 100, total=101)])
         return subprocess.CompletedProcess(cmd, 0, json.dumps(out), "")
 
     monkeypatch.setattr(subprocess, "run", run)
-    one, two = sync.fetch("group/name", want_comments=True)
-    assert calls[0].startswith("projects/group%2Fname/issues?state=all")
-    # Only the issue with comments costs a notes request.
-    assert [c for c in calls if "/notes" in c] == ["projects/group%2Fname/issues/1/notes?sort=asc&order_by=created_at&per_page=100"]
+    one, two = sync.fetch("owner/name", want_comments=True)
+    assert "owner=owner" in calls[0] and "name=name" in calls[0]
+    assert "cursor=C1" in calls[1]
+    assert calls[2][1:4] == ["issue", "view", "2"]
     assert (one["number"], one["state"], two["state"]) == (1, "OPEN", "CLOSED")
     assert [c["body"] for c in one["_comments"]] == ["a real comment"]
+    assert len(two["_comments"]) == 101
     assert sync._split_labels(one)[:2] == (["editor"], "host")
     md = sync.issue_markdown(one, one["_comments"])
     assert md.startswith("# #1 — Issue 1\n") and "- **Author:** someone" in md
+
+
+def test_no_comments_asks_for_none(monkeypatch):
+    calls = []
+
+    def run(cmd, **_k):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(_page([_node(1)])), "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    (one,) = sync.fetch("owner/name", want_comments=False)
+    assert "ncom=0" in calls[0] and len(calls) == 1 and one["_comments"] == []

@@ -3,7 +3,7 @@
 
 An OTA writes an app slot and nothing else, so an image built for another
 partition table (a slot resized, the store moved) cannot go on over the air:
-it installs by cable, and the store starts fresh (owner, 2026-12-04, #86).
+it installs by cable, and the store starts fresh (owner, 2026-12-04, #354).
 Nor can an image whose board declares a code area (board.toml's `[store]
 code_floor_kib`, or a `code` row in its table) go onto a store made without
 one, which only a new store has (native/moy_store/code_area.md; owner,

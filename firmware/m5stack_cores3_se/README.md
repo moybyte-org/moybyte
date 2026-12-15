@@ -12,7 +12,7 @@ the AW9523, the BM8563 and the LED bar).
 Build: `make firmware-build-cores3` (`dist/cores3/`). Flash:
 `tools/board.py cores3 flash` or `make firmware-flash-cores3 PORT=...`.
 
-Updates land through the installer in `factory` (#111;
+Updates land through the installer in `factory` (#385;
 `native/moy_installer/README.md` has how), which powers this board's panel
 and card through `native/moy_cores3/moy_cores3_power.c`, the plain-C half
 of the OS's own power code.

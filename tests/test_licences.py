@@ -46,6 +46,25 @@ def test_a_board_holds_only_its_own_parts():
     assert set(tdeck) < set(every)
 
 
+def test_a_vendored_modules_parts_name_the_boards_that_compile_it():
+    """An entry for code one shared native module vendors is shown on the
+    boards whose image compiles that module whole (`part` takes leave the
+    vendored code out), and on none other."""
+    from tools import board_config as B
+    entry = {e[0]: e for _c, es in L.GROUPS for e in es}
+    vendored = {"Dropbear": "moy_ssh", "dash": "moy_sh", "elf_loader": "moy_elf",
+                "minimp3": "moy_media"}
+    for toml in sorted((ROOT / "firmware").glob("*/board.toml")):
+        mods = B.native_modules(toml.parent)
+        if not mods:
+            continue
+        board = B.load(toml.parent)["board"]["ota"]
+        parts = B.native_parts(toml.parent)
+        for name, module in vendored.items():
+            whole = module in mods and module not in parts
+            assert L.shown(entry[name], board) == whole, (name, board)
+
+
 class _I:
     """A key press as Settings hands it on."""
     last_key = 0

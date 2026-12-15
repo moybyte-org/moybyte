@@ -4,7 +4,7 @@
 // runtime's. A services-only build (board.toml's `part = "services"` on its
 // moycore take) compiles this file without modmoycore.c, and
 // modmoycore_services.c's table of these rows alone is then `moycore`: a board
-// that runs apps' services and no cart (the C3 Zero, owner 2026-12-07, #81)
+// that runs apps' services and no cart (the C3 Zero, owner 2026-12-07, #320)
 // carries no raster, PICO-8 machine or cart runtime for code that never runs.
 
 #include <string.h>

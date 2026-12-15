@@ -189,7 +189,7 @@ isr_ring_max = 1024
 isr_iram = 1
 
 [installer]
-# The installer in the factory partition (#111, native/moy_installer): built
+# The installer in the factory partition (#385, native/moy_installer): built
 # with this board's image, over its own card bus (the 1-bit `sdmmc0` row) and
 # panel (the EK79007, its reset MOY_DSI_LCD_RST_GPIO in mpconfigboard.cmake).
 # `screen` is its text screen's driver: the kernel's splash over MIPI-DSI at
@@ -207,7 +207,7 @@ headroom_floor_kib = 256
 [image]
 # The OTA-slot headroom this board's app image keeps. The build FAILS under it
 # (moybyte_app_size_guard, tools/esp32_build_lib.sh, MOYBYTE_ALLOW_UNDER_FLOOR=1
-# for an experiment). The one slot is 8.5 MiB beside the installer (#111), the
+# for an experiment). The one slot is 8.5 MiB beside the installer (#385), the
 # 16 MB P4s' table; the two 6.5 MiB slots before it could no longer hold the
 # image (2026-12-11). Floor 0 (owner, 2026-11-07): with no users the slots are
 # still ours to resize.
@@ -220,7 +220,7 @@ headroom_floor_kib = 0
 desk_floor_kib = 48
 
 [store]
-# The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
+# The code area (#320, native/moy_store/code_area.md): a new store's LittleFS
 # takes the auto-built vfs tail's first 256 KiB alone and installed code the rest,
 # written once and run in place from the back; LittleFS grows over the area's
 # free bottom whenever it runs out, but never into its last half megabyte

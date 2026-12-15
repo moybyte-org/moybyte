@@ -1,4 +1,4 @@
-"""A Lua cart's code from flash (#81, runtime/carts/lua_code.py): the
+"""A Lua cart's code from flash (#320, runtime/carts/lua_code.py): the
 release's signed chunks (tools/lua_sign.py), the load that leaves their
 scripts' text unread, the install that writes them into the code area and a
 run that loads them there in place."""

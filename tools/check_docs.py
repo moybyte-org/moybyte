@@ -112,7 +112,7 @@ NOT_OURS = (
     "docs/issues/",          # the gitignored issue mirror (make sync-issues)
     "/sd/", "/moy/", "/moybyte/",   # paths ON A DEVICE's filesystem
     "firmware/lilygo_t_deck_plus_reference/",   # untracked vendor reference
-    "firmware/reference_tulipcc/",              # ditto (THIRD_PARTY.md scope)
+    "firmware/reference_",                      # ditto (THIRD_PARTY.md scope)
     "ports/webassembly/",    # upstream MicroPython's tree, not ours
     "ports/esp32/main.c",    # upstream MicroPython's esp32 port
     "boards/T-Deck.json",    # upstream LilyGO's repo
@@ -300,10 +300,6 @@ DUP_BUDGET = {
     # they share the vendoring rules deliberately.
     ("native/moy_audio/libmoy/UPSTREAM.md",
      "native/moy_gfx/libmoy/UPSTREAM.md"): 21,
-    # The code lives on GitHub and GitLab, and each forge shows a contributor
-    # only its own template, so each carries the whole checklist.
-    (".github/pull_request_template.md",
-     ".gitlab/merge_request_templates/Default.md"): 71,
 }
 DUP_FLOOR = 4
 DUP_EXEMPT_DIRS = ("LICENSES/",)

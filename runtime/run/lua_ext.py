@@ -38,7 +38,7 @@ and the web runner stage it by name. Pure source and closures: it imports
 nothing at load (the UI tree layer's frozen chunks only when a cart declares
 it), so it costs a frozen module and no runtime dependency.
 
-Resident at the idle desk (#112): the Lua runtime the boot makes
+Resident at the idle desk (#386): the Lua runtime the boot makes
 (moycore_glue), the compiled runner (elf_run) and the Player bind its frame
 seam at their import. The one large thing it makes, the joined prelude, is
 made at each run's start (`prelude_handles`).
@@ -926,7 +926,7 @@ def prelude_handles():
     runs in order alongside one `install_handles` call (`run_prelude`). Each
     piece is a `do ... end` block of its own, so none needs the others'
     text, and each is a frozen string as written: a run's start makes none
-    (joined, the text was 11 KB of heap the desk held for no run, #112)."""
+    (joined, the text was 11 KB of heap the desk held for no run, #386)."""
     return _PRELUDE
 
 

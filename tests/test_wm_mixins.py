@@ -3,7 +3,7 @@ WindowOverlays, WindowRoute, FullscreenStackWM)`) resolves a name to the
 FIRST class that defines it: a method the class and one of its mixins both
 define, or two mixins both define, leaves one of them dead without a word.
 A repack helper named `_refill` on WindowedWM once shadowed
-`WindowPaint._refill` and broke the shown ring (#96). The last base is the
+`WindowPaint._refill` and broke the shown ring (#363). The last base is the
 one the class specialises, and overriding it is the point; every other pair
 must not share a name."""
 

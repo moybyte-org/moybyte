@@ -175,7 +175,7 @@ def test_a_release_its_manifests_its_images_and_its_carts_agree(tmp_path, channe
 def test_a_board_with_no_ota_gets_its_manifest_and_add_on(tmp_path):
     """A one-slot board (the C3 Zero) gets a manifest like every board: it
     reads it, has no slot to write, and says the image installs by cable
-    (#86 step 6). Its console is online, and its index names the add-on all
+    (#354 step 6). Its console is online, and its index names the add-on all
     the same, for an owner who asks for the console's own copy
     (zero_offline.Offline); the release carries its cart, and its index."""
     artifacts = tmp_path / "artifacts"
@@ -482,12 +482,6 @@ def test_a_refused_page_fails_the_publish(tmp_path, monkeypatch):
     assert publish.main() == 1
 
 
-def test_the_build_job_carries_the_pack_to_the_publisher():
-    wf = (ROOT / ".github" / "workflows" / "firmware-build.yml").read_text()
-    collect = wf.split("- name: Collect images", 1)[1].split("- name:", 1)[0]
-    assert "dist/*/%s out/" % web_pack.PACK_FILE in collect
-
-
 # -- the official compiled carts' native modules ------------------------------
 
 SAKURA = "moybyte.sakura_c"
@@ -606,15 +600,6 @@ def test_a_board_build_makes_its_chip_s_modules_unsigned(tmp_path, monkeypatch):
     assert data[:4] == b"\x7fELF" and wasm_module.split(data)[1] is None
     assert web_pack.collected_modules([str(tmp_path / "out")]) == {
         SAKURA: {"main.%s.elf" % chip: str(tmp_path / "out" / got[0])}}
-
-
-def test_the_build_job_builds_the_modules_and_carries_them():
-    wf = (ROOT / ".github" / "workflows" / "firmware-build.yml").read_text()
-    step = wf.split("- name: The official compiled carts' native modules", 1)[1]
-    upload = step.split("- name: Upload firmware artifacts", 1)
-    assert len(upload) == 2                 # before the upload, which carries out/*
-    assert "tools/web_pack.py modules ${{ matrix.dir }} out" in upload[0]
-    assert "continue-on-error: true" in upload[0]
 
 
 # -- the LAN mirror ------------------------------------------------------------

@@ -39,7 +39,7 @@ one that fails keeps its last fetch), and the one that contains all the
 others is it. No remote is trusted to be current (a worktree pushes dev
 without moving the main checkout's dev; a remote can stop being pushed);
 when they have diverged, the local branch is it. `new` starts at dev read
-that way, and `furthest` prints the ref so read (`gitlab/dev`, or `dev`) for
+that way, and `furthest` prints the ref so read (`origin/dev`, or `dev`) for
 the tools that take a base from it: tools/preflight.sh diffs against it,
 tools/site_local.sh builds the site's /dev/ from it.
 

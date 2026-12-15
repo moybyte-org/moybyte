@@ -1015,7 +1015,7 @@ def save_shared_sheet(hex_text, root=CARTS_DIR):
 # it in the Editor (spec shell_ux_v1.md) -- `type=="game"` so a kid's brand-new
 # creation is a real game project with "Make it mine" cards, not a wallpaper.
 # Its state is module-level names, and each function that changes them says
-# `global` with the reason beside it (#87, owner 2026-12-06).
+# `global` with the reason beside it (#356, owner 2026-12-06).
 NEW_TEMPLATE = {
     "type": "game",
     "src": (

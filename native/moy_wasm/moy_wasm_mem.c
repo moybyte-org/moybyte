@@ -5,7 +5,7 @@
 // copying it into one bigger block.
 //
 // The heap's own block comes first: a cart's frame measured slower with its
-// memory in pages than in one heap block (Doom on the Waveshare P4, #96), so
+// memory in pages than in one heap block (Doom on the Waveshare P4, #363), so
 // pages are what a cart gets when the heap cannot give it the block, never
 // instead of it.
 //

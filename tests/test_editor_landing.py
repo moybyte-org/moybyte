@@ -69,7 +69,7 @@ def test_a_cart_opens_on_its_gentlest_rung(tmp_path, desk, title, graduated, tab
 
 
 def test_moys_jump_opens_on_blocks_on_a_handheld(tmp_path):
-    """The first ten minutes' cart (#28): a handheld makes in the full
+    """The first ten minutes' cart (#129): a handheld makes in the full
     Editor, and Moy's Jump is blocks, not the 400 lines they make."""
     ws = _ws(tmp_path, False)
     ws.open_in_editor(shelf_cart(ws, "Moy's Jump"))

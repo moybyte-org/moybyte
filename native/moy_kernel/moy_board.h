@@ -1,4 +1,4 @@
-// moy_board: the board's hardware, read at boot (#80, "pins at boot").
+// moy_board: the board's hardware, read at boot (#278, "pins at boot").
 //
 // THE PROFILE. A board's hardware is its profile: board.toml's [hardware]
 // rows (every named pin of an `os` or `class` row) and its [profile] tables
@@ -18,7 +18,7 @@
 // part and the board's own hooks (MOY_LCD_PANEL_*, MOY_LCD_BOARD_HOOKS), the
 // input drivers (MOY_INPUT_KBD_TDECK, MOY_INPUT_PAD3, the GSL3680's firmware),
 // the mix's output layout (MOY_AUDIO_STEREO, _DAC_MONO) and the task table
-// (MOY_INPUT_TASK, MOY_AUDIO_CORE). Those go with one image per chip (#80 §1).
+// (MOY_INPUT_TASK, MOY_AUDIO_CORE). Those go with one image per chip (#278 §1).
 // tests/test_board_profile.py keeps every board's profile complete for what
 // its board.toml takes, and every moved value out of its mpconfigboard.h.
 

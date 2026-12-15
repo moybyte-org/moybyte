@@ -331,7 +331,7 @@ def test_a_switch_left_where_it_was_starts_nothing_again(carts, monkeypatch):
 
 
 def test_a_boot_makes_the_services_host_only_where_an_app_declares_a_service(carts, monkeypatch):
-    # Owner, 2026-12-08 (#81): zero_svc's module costs the C3's Python heap
+    # Owner, 2026-12-08 (#320): zero_svc's module costs the C3's Python heap
     # about 1.9 KB, so a store with no service app makes no host at all.
     import zero_host
     monkeypatch.setattr(zero_host, "CARTS_DIR", carts)
@@ -365,7 +365,7 @@ class _CodeArea:
 
 
 def test_a_removal_drops_the_extents_of_the_cart_it_took(carts, monkeypatch):
-    # #81: an app's Lua chunks are filed under its id, a C module under its
+    # #320: an app's Lua chunks are filed under its id, a C module under its
     # folder; what a removal left is found by nobody, so it goes with the cart.
     import zero_host
     _install(carts, autostart=False)

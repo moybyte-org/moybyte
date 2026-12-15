@@ -1,90 +1,109 @@
 name: CI
 
-# The host tests and the portable-subset gate on every push to master (a
-# release), every fork PR, every night on dev, and on demand. A board is proven
-# on glass by the board pass a change lands behind (`tools/board.py pass`),
-# never here.
-
-# A push to dev runs no workflow (owner, 2026-11-28): tools/preflight.sh, the
-# same suite in CI's image, is the gate before that push. Dev gets this suite
-# from the nightly instead (nightly.yml), which runs it under Python 3.10 as
-# well -- the floor pyproject.toml's requires-python names -- as a test
-# signal: nothing on GitHub publishes. By hand:
-# `gh workflow run ci.yml --ref dev [-f py310=true]`.
+# A second opinion on the host suite, run three ways (owner, 2026-12-15):
+# nightly on dev when dev moved, by hand on any ref, and on every release tag.
+# tools/preflight.sh is the gate before every push, and runs this suite in
+# the same OS first (tools/ci_image/). The browser suites, the board images
+# and the board passes run locally only. No push or pull request starts a run.
+#
+#   gh workflow run ci.yml -f ref=dev
+#
+# GitHub runs the schedule from the default branch's copy of this file, so the
+# nightly starts once this file is on master.
 on:
-  push:
-    branches: ["master", "main"]
-  pull_request:
-    branches: ["master", "main", "dev"]
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
-      py310:
-        description: "Also run the suite under Python 3.10"
-        type: boolean
-        default: false
+      ref:
+        description: "The branch, tag or commit to test"
+        type: string
+        default: dev
+  push:
+    tags: ["v*"]
 
-# A pull request's newer push cancels its older run; a branch push never is.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event_name == 'schedule' && 'dev' || inputs.ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
-  # The suite runs as two shards a Python version, each under xdist with its
-  # `serial` tests deselected, and the first shard runs those alone after it:
-  # tools/preflight.sh schedules the same way, so a pin on time passes or
-  # fails in both places alike (a serial CI beside an xdist preflight is how
-  # one passed in one and failed in the other, docs/testing_2026-12.md).
-  # tools/ci_shard.py deals the test files out by their recorded weights
-  # (tools/ci_shard_weights.json), and tests/test_ci_shard.py pins that every
-  # file lands in exactly one shard and that the matrix and the calls below
-  # agree.
-  #
-  # On a pull request it runs only from a fork (owner, 2026-11-25): a branch of
-  # this repository is a worker's, landed in a batch behind one preflight
-  # (tools/preflight.sh, the same suite in CI's image), and the nightly runs
-  # the suite again over dev.
-  test:
-    name: Python ${{ matrix.python-version }} (shard ${{ matrix.shard }}/2)
-    if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name != github.repository
+  # Which commit a run tests, and whether the nightly has passed it already:
+  # a green nightly saves the key `nightly-green-<sha>`, and a night whose dev
+  # tip has one runs nothing.
+  which:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # 3.11 is CI's image (tools/ci_image/); 3.10 is the floor, run nightly.
-        python-version: ${{ fromJSON(inputs.py310 && '["3.10", "3.11"]' || '["3.11"]') }}
-        shard: [1, 2]
+    timeout-minutes: 5
+    outputs:
+      ref: ${{ steps.ref.outputs.ref }}
+      sha: ${{ steps.sha.outputs.sha }}
+      run: ${{ steps.green.outputs.cache-hit != 'true' }}
+    steps:
+      - name: The ref this run tests
+        id: ref
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          case "$EVENT" in
+            schedule) echo "ref=dev" ;;
+            workflow_dispatch) echo "ref=${INPUT_REF:-dev}" ;;
+            *) echo "ref=${GITHUB_REF}" ;;
+          esac >> "$GITHUB_OUTPUT"
+
+      - name: Its commit
+        id: sha
+        env:
+          REF: ${{ steps.ref.outputs.ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: echo "sha=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${REF#refs/tags/}" -q .sha)" >> "$GITHUB_OUTPUT"
+
+      - name: Has a nightly passed it?
+        id: green
+        if: github.event_name == 'schedule'
+        uses: actions/cache/restore@v4
+        with:
+          path: .nightly-green
+          key: nightly-green-${{ steps.sha.outputs.sha }}
+          lookup-only: true
+
+  host:
+    name: Host suite
+    needs: which
+    if: needs.which.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
     env:
-      # Nothing in the suite needs a real display: pygame is imported lazily
-      # everywhere (moybyte_sim/pygame_backend.PygameBackend.__init__,
-      # runtime/host/host_app.py's PygameAudio) and every call site falls back to
-      # headless/silent if init fails. `make setup` DOES install pygame now
-      # (the sim extra, so a fresh clone can run the simulator), so pin the
-      # dummy SDL drivers: a headless runner should never hang waiting on a
-      # display/audio device if a test path pulls pygame in for real.
+      # pygame is imported lazily and every call site falls back to headless
+      # and silent; the dummy drivers keep a test that pulls it in from
+      # waiting on a display or an audio device.
       SDL_VIDEODRIVER: dummy
       SDL_AUDIODRIVER: dummy
-
     steps:
-      - name: Check out repository
+      - name: Check out ${{ needs.which.outputs.ref }}
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.which.outputs.sha }}
 
+      # 3.11 is CI's image (tools/ci_image/Dockerfile), the runner's OS with
+      # the Python actions/setup-python unpacks here.
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.11"
           cache: pip
           cache-dependency-path: pyproject.toml
 
       - name: Install package
         run: make setup
 
-      # The compiled showcase cart's host goldens (tests/test_jet_cart.py) build
-      # it with wasi-sdk 24, a 119 MB download. Cached under the sha256 the
-      # build pins (tools/jet_cart.py's WASI_SDK_SHA256), so a runner fetches it
-      # once per pin rather than once per run; the fetch is a step of its own
-      # so a cold cache is not paid inside a test.
+      - name: Docs agree with the tree
+        run: .venv/bin/python tools/check_docs.py
+
+      # The compiled showcase cart's goldens build with wasi-sdk 24, cached
+      # under the sha256 tools/jet_cart.py pins.
       - name: wasi-sdk pin
         id: wasi_sdk
         run: echo "sha256=$(sed -n 's/^WASI_SDK_SHA256 = "\(.*\)"$/\1/p' tools/jet_cart.py)" >> "$GITHUB_OUTPUT"
@@ -95,15 +114,11 @@ jobs:
           path: experiments/wasm_aot/toolchain/wasi-sdk
           key: wasi-sdk-${{ steps.wasi_sdk.outputs.sha256 }}
 
-      - name: wasi-sdk for the compiled showcase cart
+      - name: wasi-sdk for the compiled showcase cart and the WASI commands
         run: .venv/bin/python tools/jet_cart.py --toolchain
 
-      # The pinned AOT compilers (tools/wasm_module.py's COMPILERS, one 65 MB
-      # binary under each target's name), for the checks that compile a module
-      # with a console chip's own flags: tests/test_aot_symbols.py -- every
-      # symbol a module calls resolves in that chip's relocation table, which
-      # FAILS under CI rather than skipping without them -- and the key and
-      # push tests. Cached under the pins; the fetch checks each hash.
+      # The pinned AOT compilers (tools/wasm_module.py's COMPILERS), cached
+      # under their hashes; the fetch checks each one.
       - name: wamrc pins
         id: wamrc
         run: |
@@ -118,69 +133,51 @@ jobs:
       - name: The pinned wamrc for the AOT checks
         run: .venv/bin/python tools/wasm_module.py compilers
 
-      # The COMPILED-VS-COMPILED lane. tests/test_gfx_binding.py's
-      # test_matches_the_native_moy_gfx drives the same ops through the host's
-      # ctypes binding and through the REAL native moy_gfx under a desktop
-      # MicroPython, byte for byte -- the only check in this suite where two
-      # independently compiled rasters are compared. It needed a hand-built
-      # binary that nothing produced, so it passed on one developer's machine
-      # and silently SKIPPED on every runner; `make unix-micropython` is that
-      # build, and this step is what makes the check exist here.
-      #
-      # Deliberately NOT cached. It is ~20s from cold on a runner (clone,
-      # submodules, mpy-cross, compile), plus a second compile for the boards'
-      # object model, and a cache is another thing that can
-      # go stale or miss -- and a miss that silently skipped the check is the
-      # exact failure being fixed. If this step ever breaks, the tests below go
-      # RED rather than quiet: the parity test fails outright when `CI` is set.
-      # ...built twice: the second time in the boards' object model (32-bit,
-      # REPR_C), which is the only binary on which a frame's allocations read
-      # as a board's (tests/test_frame_alloc.py) and which needs a 32-bit C
+      # The boards' object-model build (32-bit, REPR_C) needs a 32-bit C
       # toolchain the runner does not ship.
       - name: A 32-bit C toolchain for the boards' object-model build
         run: sudo apt-get update -y && sudo apt-get install -y --no-install-recommends gcc-multilib
 
-      - name: Build the desktop MicroPython with the native usermods
+      # The clone at the pinned tag and its objects carry over between runs;
+      # make rebuilds what the checkout changed, so a restored tree is never
+      # what the suite tests unbuilt.
+      - name: Cache the desktop MicroPython's tree
+        uses: actions/cache@v4
+        with:
+          path: .build/unix_micropython
+          key: unix-mp-${{ hashFiles('tools/upstream_pins.env') }}-${{ needs.which.outputs.sha }}
+          restore-keys: unix-mp-${{ hashFiles('tools/upstream_pins.env') }}-
+
+      - name: Desktop MicroPython with the native usermods
         run: make unix-micropython
 
-      # --durations names the slowest tests in the log. The suite's runtime is
-      # the thing nobody measures until it is already the reason to skip it.
-      # Each shard's files, its serial tests left for the step below.
-      - name: Run test suite, shard ${{ matrix.shard }} of 2
-        run: |
-          .venv/bin/python -m pytest -p xdist -n auto --durations=25 -m "not serial" \
-            $(.venv/bin/python tools/ci_shard.py 2 ${{ matrix.shard }})
+      - name: Suite (serial excluded)
+        run: .venv/bin/python -m pytest -p xdist -n auto --durations=25 -m "not serial"
+
+      # The tests marked `serial` assert against the wall clock: alone.
+      - name: Serial suite, alone
+        run: .venv/bin/python -m pytest -m serial
+
+      - name: Headless tour (fresh save dir)
+        run: .venv/bin/python tools/simulate_desktop.py --demo --strict --gif /tmp/demo.gif --save-dir /tmp/tour-projects
 
       # A pixel golden that moved left its frames under .build/goldens
-      # (tests/pixel_goldens.py): render the same tests at the base, write
-      # before, after and a marked diff of each, and upload the lot.
-      - name: Before, after and a diff of the moved pixel goldens
-        if: failure() && hashFiles('.build/goldens/**/node.txt') != ''
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          [ -n "$BASE" ] || { echo "no base to diff against (a dispatched run)"; exit 0; }
-          git fetch -q --depth=1 origin "$BASE"
-          .venv/bin/python tools/golden_diff.py "$BASE" || true
-
+      # (tests/pixel_goldens.py).
       - name: Upload the moved pixel goldens
         if: failure() && hashFiles('.build/goldens/**/node.txt') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: moved-goldens-py${{ matrix.python-version }}-shard${{ matrix.shard }}
-          path: |
-            .build/goldens/
-            .build/golden_diff/
+          name: moved-goldens
+          path: .build/goldens/
           if-no-files-found: ignore
 
-      # The tests marked `serial` (tests/test_redraw_on_change.py's exact
-      # repaint counts against the wall clock among them), alone.
-      - name: Run the serial tests alone
-        if: matrix.shard == 1
-        run: .venv/bin/python -m pytest -m serial
+      - name: Remember a green nightly
+        if: github.event_name == 'schedule'
+        run: mkdir -p .nightly-green && echo "${{ needs.which.outputs.sha }}" > .nightly-green/sha
 
-      # The console itself, headless: boot the launcher, run a cart, exit. This
-      # is what the .moyproj SDK's example steps used to stand in for.
-      - name: Boot the console headless
-        if: matrix.shard == 1
-        run: .venv/bin/python tools/simulate_desktop.py --demo --gif /tmp/demo.gif --strict
+      - name: Save it
+        if: github.event_name == 'schedule'
+        uses: actions/cache/save@v4
+        with:
+          path: .nightly-green
+          key: nightly-green-${{ needs.which.outputs.sha }}

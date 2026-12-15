@@ -38,7 +38,7 @@ CONFIG_CACHE_L2_CACHE_256KB=y
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 
 # Custom partition table: one 8.5 MiB app slot, the installer in factory, the
-# coredump and pmem partitions + auto-vfs tail (#111), the Guition P4's rows;
+# coredump and pmem partitions + auto-vfs tail (#385), the Guition P4's rows;
 # the CSV lives in boards/MOYBYTE_ELECROW_P4/ and build.sh copies it into
 # ports/esp32/ (the filename resolves project-relative). The table sits at
 # 0x10000, past the bootloader's room (the Guition P4's CSV says why).

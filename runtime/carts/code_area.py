@@ -15,7 +15,7 @@
 #   forget          a cart's extents dropped (its removal)
 #   run             a compiled Python cart's main run, in place where it can
 #   run_at          an extent's main run in place, its modules on the path
-"""The code area's Python side (native/moy_store/code_area.md, #81): a compiled
+"""The code area's Python side (native/moy_store/code_area.md, #320): a compiled
 Python cart's code installed into the flash the store's partition keeps past
 its LittleFS (native/moy_store/moy_code.h) and run from there in place.
 
@@ -163,7 +163,7 @@ def beside(cart):
 def saves():
     """Whether this console compiles a source cart's code itself and saves
     it as the cart's compiled copy (`moy_code.compile`: a board built with
-    MOY_CODE_SAVE, #81)."""
+    MOY_CODE_SAVE, #320)."""
     return _code is not None and hasattr(_code, "compile") and hasattr(_code, "build")
 
 
@@ -187,7 +187,7 @@ def save_copy(cart, src, text=None):
     try:
         # The board's saver writes the module into the file as it makes it,
         # and the trailer follows: no step holds the copy's bytes whole in
-        # the heap, which a big cart's would make grow (#81).
+        # the heap, which a big cart's would make grow (#320).
         with open(path, "wb") as f:
             _code.compile(text if text is not None else src, f)
             f.write(struct.pack("<IIII", _tag(), len(raw), _crc32(raw) & 0xFFFFFFFF, flags)

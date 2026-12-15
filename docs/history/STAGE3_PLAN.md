@@ -59,7 +59,7 @@ canvas backend differs (`runtime/canvas.py` ↔ `moy_runtime.DeviceCanvas`).
 2. **80 MHz is stable** and used for the full-screen path; gains are sub-linear
    because ~13 ms of per-frame Python copy/`tx_param` overhead doesn't scale with
    clock. → **Move the per-pixel + pack work into C.**
-3. **No tearing-effect (TE) pin on the T-Deck.** TulipCC drives the same ST7789
+3. **No tearing-effect (TE) pin on the T-Deck.** Another ESP32 OS drives the same ST7789
    with only the `on_color_trans_done` async-DMA callback, no TE GPIO. → We
    **cannot** hardware-sync to vblank. Tearing is controlled by keeping each flush
    **smaller than one refresh (~16 ms)** — which dirty-rect already achieves
@@ -103,7 +103,7 @@ That is the "one native kernel, interchangeable VM" the v0.4 plan requires.
 - Move the whole flush loop into C (or a FreeRTOS display task) so userland never
   blocks on DMA; use the async `on_color_trans_done` callback for double-buffered
   overlap (draw frame N+1 while DMA-ing N).
-- Native font blitter in `moy_gfx` (8×12 / 6×8 / 12×16, per TulipCC) to replace
+- Native font blitter in `moy_gfx` (8×12 / 6×8 / 12×16) to replace
   `framebuf.text`'s 8×8 chrome.
 - RGB332 + 256-entry LUT framebuffer **only if** PSRAM footprint becomes the
   pressure point (halves framebuffer RAM, not the SPI transfer — deferred).

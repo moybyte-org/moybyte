@@ -13,7 +13,7 @@ code.
 
 It stands on Junior's signed-off design (`docs/media/editor_2026-12/README.md`,
 "Editor Junior": the tabs, the make-and-test loop, how Junior is built), on
-the first-run design of #28 (its first make and Moy's picture hints), and on
+the first-run design of #129 (its first make and Moy's picture hints), and on
 the cart API (`docs/moy_cart_api.md`). §1–§9 are the design, §10 walks it as
 four people and lists what that walk changed (folded into §1–§9), and §11 holds
 the questions for the owner, each with its decision.
@@ -61,7 +61,7 @@ the questions for the owner, each with its decision.
 - Q4, Q5, Q6 and Q8 as the design recommended them.
 
 **Inherited:** the first-run design's hint style (a picture bubble with no
-scrim, #28); the kids desk's "nothing is locked" (#86);
+scrim, #129); the kids desk's "nothing is locked" (#354);
 "one cart, every tier" (CLAUDE.md); and the rule that a Moybyte-side feature
 goes in a Moybyte-side field, not in moy-spec's verb table.
 
@@ -165,7 +165,7 @@ right edge of a level, and starts the level again when it falls out of the
 bottom. The body is the only rule kept out of sight, as the bare `fall()` is
 today.
 
-**The hero's moves go their rule's way** (owner, 2026-12-01, #90). Junior
+**The hero's moves go their rule's way** (owner, 2026-12-01, #359). Junior
 writes the strip's key into the call, so the Code tab reads
 `walk(2, "up")` under "↑ held":
 - **walk** is a steady move while its key is held: left and right set the
@@ -241,9 +241,9 @@ Moy's Jump's score is its one counter, drawn as it always was.
 - **Moy's Jump is the starter** (`system_carts/moybyte.moys_jump.moy`; one
   cart, owner 2026-12-01): the game a child plays first and the game they
   finish. It is seeded where it is today, on every board, because it is
-  #28's first play everywhere (owner, 2026-12-01, Q11). Its manifest opens
+  #129's first play everywhere (owner, 2026-12-01, Q11). Its manifest opens
   it in Junior; Games lists it to play, and Make lists it first among the
-  Junior starters. Picking it in Make makes the child's own copy (#28's R6),
+  Junior starters. Picking it in Make makes the child's own copy (#129's R6),
   and the built-in stays as it shipped.
 - **Its description,** which a grown-up reads on its card in Games and in
   Make: "An unfinished game. Level 1 plays; each level after it is missing
@@ -302,7 +302,7 @@ corner in `lx` and `ly`, the level's width in `lw` and the camera's x in
 ```
 
 - **Whole:** Moy's page has "← → held → walk ●●" and "always → fall
-  ●●●●●", and no jump. The keys drawn on the ground (#28's cart work) show
+  ●●●●●", and no jump. The keys drawn on the ground (#129's cart work) show
   ← and →. Nothing on the level wants a jump.
 - **The idea, shown:** a rule is something that happens and what it does:
   when a key is held, Moy walks. The walk is the first strip on Moy's page
@@ -514,7 +514,7 @@ only a jump reaches them, so the level needs Level 2's jump (§4.3).
 
 ### 3.12 The first play, and a child who only plays
 
-- **The first play** (#28's H1) is the built-in Moy's Jump, from Games, in
+- **The first play** (#129's H1) is the built-in Moy's Jump, from Games, in
   Play. Junior is not there, so there are no hints and no stars (rule L1):
   the game alone carries it. Level 1 is whole, so the first play works: the
   keys on the ground, a walk, and the open edge to Level 2. On a touch
@@ -526,7 +526,7 @@ only a jump reaches them, so the level needs Level 2's jump (§4.3).
   word, and stays as a picture once the jump is made. The child presses A
   and nothing happens; Moy walks into the gap and the level starts again.
   The game ends when the child quits from the pause card, whose key the key
-  chip names (#28) or the touch controls' back control opens (§3.13), and
+  chip names (#129) or the touch controls' back control opens (§3.13), and
   that first end is H2's moment: the hand on Make.
 - **The first make** copies Moy's Jump and opens the copy in Junior on
   Level 2, the gap in the frame and H3 on the missing jump (§4.6). H3's rule
@@ -558,7 +558,7 @@ only a jump reaches them, so the level needs Level 2's jump (§4.3).
   keyboard's key, the T-Deck's, the pad's, the touch controls' letter),
   through the shell's hint path (`MOY_UI_ACT_GAME_A` in
   `native/moy_ui/moy_ui.h`), never a written "A" or "up".
-- **The back control is #28's way out on touch.** It answers #28's Q1 (a
+- **The back control is #129's way out on touch.** It answers #129's Q1 (a
   way out of a game on a touch screen) for every game, in Play and in
   Junior.
 
@@ -711,7 +711,7 @@ child is stuck.
   child stalls again.
 - **The bubble's ×** hides that level's hints for the session. A tap on Moy
   brings them back.
-- **The hand never takes input,** as in #28: a press on it passes through to
+- **The hand never takes input,** as in #129: a press on it passes through to
   what is under it.
 
 ### 4.5 The first open, and the end
@@ -723,7 +723,7 @@ child is stuck.
   star for each challenge, until the first tap anywhere (that tap also
   does what it was for) or a hint takes the bubble. A copy opens with the card each time while it has no
   star, so a child who left at the gap meets it again. When the copy is
-  #28's first make, H3 takes the bubble instead (§4.6).
+  #129's first make, H3 takes the bubble instead (§4.6).
 - **"You made a game":** when the sixth star lands,
   - the game shows its YOU WIN where the last level was left (the game's
     own, so a sixth star earned on an earlier level, the ladder skipped
@@ -741,23 +741,23 @@ child is stuck.
 
 ### 4.6 The first-run hints
 
-#28's first play and first make are this cart's first two steps (§3.12):
+#129's first play and first make are this cart's first two steps (§3.12):
 - **H1 and the first play** are the built-in's Level 1 and the gap at
   Level 2. Junior is not in them.
 - **H2** points at Make the first time a game ends, which for most children
   is quitting at the gap.
-- **H3** is Level 2's hint 2 in #28's form: the hand on "+ rule" on Moy's
+- **H3** is Level 2's hint 2 in #129's form: the hand on "+ rule" on Moy's
   page, then on "A pressed", the strip's + and "jump", with Moy's arc over
-  the gap beside the strip. It is a rule added in three picks, not #28's one
+  the gap beside the strip. It is a rule added in three picks, not #129's one
   number ("jump 3 → 6"), because the built-in has no jump to change (Q10);
   the hand follows each pick (§4.4). H3 completes when Moy's page has a jump
-  on a pressed key, not at the first saved change as #28's one-number H3
+  on a pressed key, not at the first saved change as #129's one-number H3
   does, so a picked trigger alone does not end it. While H3 is up, Level
   2's own hints wait, so one hand points, not two; the star still needs Moy
-  over the gap. This H3 replaces #28's.
+  over the gap. This H3 replaces #129's.
 - **H4** (Play) takes Moy over the gap. Then the first-run record is done,
   and Junior's level hints carry the ladder from Level 3.
-- **On a handheld** #28's first make is the full Editor, where H3 adds the
+- **On a handheld** #129's first make is the full Editor, where H3 adds the
   jump's block (`if btnp("a"): jump(3, "a")`) in the Blocks tab, and the browser
   console's Junior carries the rest of the ladder (Q11, Q12).
 
@@ -1103,7 +1103,7 @@ Each phase lands on its own and leaves Junior whole.
      and the first open's card.
 
    The built-in loses its jump in the same change that brings its hints, its
-   stars and #28's hand-over with the new H3 (§4.6), so no build carries an
+   stars and #129's hand-over with the new H3 (§4.6), so no build carries an
    unfinished Moy's Jump that Junior cannot guide. Its goldens and the
    first-run journey test move with it.
 4. **The backdrop picture:** Paint's backdrop, and its draw in the starter.
@@ -1131,7 +1131,7 @@ The answered questions keep their question and record the decision. An open
 question has a recommendation, and the design above assumes it.
 
 - **Q1. Which cart the first make opens.** *Decided (owner, 2026-12-01):*
-  one cart. Moy's Jump is the unfinished starter, so #28's first make copies
+  one cart. Moy's Jump is the unfinished starter, so #129's first make copies
   Moy's Jump, and its H3 is Level 2's fix (§4.6).
 - **Q2. The starter's name.** *Decided (owner, 2026-12-01):* there is no
   second cart to name. The starter is Moy's Jump, and its description says
@@ -1169,7 +1169,7 @@ question has a recommendation, and the design above assumes it.
 - **Q9. Touch controls.** *Decided (owner, 2026-12-01):* yes, on the SIDES
   of the game, the arrows on one side and the action on the other, beside
   the game and not over it, wherever touch is the input. A small back
-  control in the set is the way out on touch, which answers #28's Q1
+  control in the set is the way out on touch, which answers #129's Q1
   (§3.13).
 - **Q10. Level 1.** The owner's ladder makes every level impossible until
   one idea is added, the first an event (the jump), but with one cart
@@ -1180,17 +1180,17 @@ question has a recommendation, and the design above assumes it.
   the jump at a gap (an event), a tall wall (a number), silent coins (an
   event and an action), harmless spikes (a condition), a flag that does
   nothing (what comes next), a still cloud (a repeat). Six stars; the
-  built-in stops at Level 2's gap with the wrench sign, and #28's H3 adds
+  built-in stops at Level 2's gap with the wrench sign, and #129's H3 adds
   the jump rule rather than changing a number (§3, §4.6).
 - **Q11. An unfinished game on every board.** *Decided (owner, 2026-12-01),
   as recommended:* the unfinished built-in is on every board, and the
   handheld is "supposed to be edited in the browser" (§3.1, §3.12).
-- **Q12. #28's H3 on a handheld.** The handheld's first make is the full
-  Editor (#28), which no longer has a jump's number to change.
+- **Q12. #129's H3 on a handheld.** The handheld's first make is the full
+  Editor (#129), which no longer has a jump's number to change.
   *Decided (the coordinator, 2026-12-01), as recommended:* "a handheld's
   first make adds the jump block in Blocks; kids on handhelds play and make
   in the browser". H3 there adds the jump's block in the Blocks tab, guided
-  by #28's hand as on the other boards, and the browser console's Junior
+  by #129's hand as on the other boards, and the browser console's Junior
   carries the rest of the ladder (§4.6). The other way sends the first make
   on a handheld to the browser, which a child alone with a handheld cannot
   reach.

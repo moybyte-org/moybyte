@@ -201,7 +201,7 @@ isr_ring_max = 1024
 isr_iram = 1
 
 [installer]
-# The installer in the factory partition (#111, native/moy_installer): built
+# The installer in the factory partition (#385, native/moy_installer): built
 # with this board's image, over its own card bus and panel. `screen` is its
 # text screen's driver: the JD9365 over MIPI-DSI, landscape on its portrait
 # glass, drawn with the kernel's splash at the geometry mpconfigboard.h gives
@@ -232,7 +232,7 @@ headroom_floor_kib = 256
 # They were 6.5 MiB from 2026-11-17, when the browser console left the image
 # for its add-on cart (native/moy_net/moy_page.h), and the internal vfs had
 # the 2.5 MiB back. The one slot is 8.5 MiB since 2026-12-08, beside the
-# installer (#111).
+# installer (#385).
 # Floor 0 (owner, 2026-11-07): with no users the slots are still ours to
 # resize, so a growing image costs nothing yet; at the first release the
 # choice is to reject a feature, shrink, or re-cut the slots by cable,
@@ -246,7 +246,7 @@ headroom_floor_kib = 0
 desk_floor_kib = 48
 
 [store]
-# The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
+# The code area (#320, native/moy_store/code_area.md): a new store's LittleFS
 # takes the auto-built vfs tail's first 256 KiB alone and installed code the rest,
 # written once and run in place from the back; LittleFS grows over the area's
 # free bottom whenever it runs out, but never into its last half megabyte
@@ -497,7 +497,7 @@ module = "moy_usbdisk"
 why = """
 USB mass storage runs on the high-speed OTG port, the USB3 connector
 (README's USB row), which this board drives as its USB host; the drive has
-not been taken beside it here (#10). The console's USB-C is the
+not been taken beside it here (#83). The console's USB-C is the
 USB-Serial/JTAG on full-speed PHY 0; moving the OTG controller there puts
 USB-Serial/JTAG on PHY 1, whose pad 27 is the panel's reset, so that route
 is not taken."""

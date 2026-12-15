@@ -952,7 +952,7 @@ def test_the_hosts_configured_limit_is_what_it_refuses_by(tmp_path, monkeypatch)
 
 def test_a_heap_cut_too_fine_for_pages_opens_the_notice_before_the_load(tmp_path,
                                                                        monkeypatch):
-    """On a board whose big blocks are PSRAM pages (#96), the Player's fit
+    """On a board whose big blocks are PSRAM pages (#363), the Player's fit
     check counts the free a load can use as the kernel's VM-stop verdict
     does (moy_wasm_usable_free): a heap whose pieces hold too few whole
     pages opens the notice before anything loads, where the plain free

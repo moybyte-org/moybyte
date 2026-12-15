@@ -1031,7 +1031,7 @@ def test_the_consoles_fingerprint_is_the_one_ssh_sees(harness, monkeypatch):
     assert mine and mine.startswith("SHA256:") and mine in seen, (mine, seen)
 
 
-# -- the client (moy_ssh.h, THE CLIENT; #21) --------------------------------------
+# -- the client (moy_ssh.h, THE CLIENT; #119) --------------------------------------
 #
 # A second harness is the client: its `cli` line starts a session to the
 # module's server, `clisend` types a line into it, and the log carries what

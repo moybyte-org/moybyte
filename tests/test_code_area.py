@@ -1,4 +1,4 @@
-"""The code area (#81, native/moy_store/code_area.md): installed code written once
+"""The code area (#320, native/moy_store/code_area.md): installed code written once
 into the store's partition past its LittleFS and run in place
 (native/moy_store/moy_code.h, runtime/carts/code_area.py).
 
@@ -394,7 +394,7 @@ def test_an_install_writes_its_image_from_the_files_as_they_lie(tmp_path):
     """The extent is the ROMFS image of the cart's files (`romfs`), but its
     bytes come from the files by the C writer (`moy_code.put_file`'s pieces):
     the heap holds the records' few bytes, never a copy of the code, so a big
-    cart's install cannot force the gc heap to grow (#81)."""
+    cart's install cannot force the gc heap to grow (#320)."""
     cart = _lib_cart(tmp_path)
     big = "\n".join("def f%d(a):\n    return a * %d + len('%s')" % (i, i, "x" * 40)
                      for i in range(2400))
@@ -1198,7 +1198,7 @@ class _Compiler:
 
 
 def test_a_source_cart_saved_by_the_console_runs_its_copy_until_an_edit(tmp_path, monkeypatch):
-    """The #81 spike's save (code_area.save_copy): the board's compile of the
+    """The #320 spike's save (code_area.save_copy): the board's compile of the
     rewritten text goes beside main with the trailer the release writes, so
     the store's load takes it as the current copy; an edit drops it."""
     from runtime import code_area, moy_carts
@@ -1493,7 +1493,7 @@ def test_an_ended_runs_extent_is_evicted_where_a_reset_held_one_is_not(tmp_path)
     it ends, the extent is the cache an install's eviction takes, where a
     Python extent that ran is held until the reset. Two uses of one extent
     hold it until both are given back. Jet's install met ENOSPC with the
-    extents of ended runs still held (2026-12-11, #81)."""
+    extents of ended runs still held (2026-12-11, #320)."""
     out = _run(tmp_path, '''
 import moy_store, moy_code
 moy_store.kvol_load(None, 4000)

@@ -211,7 +211,7 @@ def chunks(folder, m, entry):
     return out
 
 
-# THE CODE AREA (native/moy_store/code_area.md section 5, #81). A script
+# THE CODE AREA (native/moy_store/code_area.md section 5, #320). A script
 # `x.lua` whose app carries `x.luac` beside it, the release's signed chunk of
 # it, runs from the store's code area with its code in place, through
 # runtime/carts/lua_code.py (the consoles' body too): neither copy passes

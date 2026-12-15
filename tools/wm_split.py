@@ -17,9 +17,9 @@ event, timed on the live console.
     python3 tools/wm_split.py --board tdeck --out DIR
     python3 tools/wm_split.py --report DIR/p4_split.json
 
-The question is #84's ("The window manager"): which part of the console's
+The question is #352's ("The window manager"): which part of the console's
 Python a frame pays for, so that what moves to C is chosen on numbers. The
-numbers go to #84, never into a doc.
+numbers go to #352, never into a doc.
 
 **What is timed.** The tool wraps, on the live console, the entry points of
 each part, and sums their microseconds per loop frame: the input upcall

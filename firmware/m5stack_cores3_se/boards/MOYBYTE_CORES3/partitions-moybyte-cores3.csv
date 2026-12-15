@@ -1,5 +1,5 @@
 # Moybyte CoreS3 SE partition table -- 16MB flash, one app slot and the
-# installer (#111, native/moy_installer/README.md, section 4): the S3
+# installer (#385, native/moy_installer/README.md, section 4): the S3
 # consoles' one-slot table, the T-Deck's by number
 # (partitions-moybyte-tdeck.csv has the arithmetic and the history), so
 # otadata sits at 0x1D000 ([flash] otadata_offset in board.toml), the

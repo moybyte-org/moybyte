@@ -57,7 +57,7 @@ This matches SPIKE_FINAL.md ("a 320×240×2 = 150 KB framebuffer … the DMA tra
 alone would be ~30 ms"). Two consequences that shape this stage:
 
 1. **RGB332 does NOT lift this ceiling.** The ST7789 receives RGB565 on the wire
-   regardless; TulipCC's RGB332→RGB565 LUT runs *before* the DMA, so it halves
+   regardless; an RGB332→RGB565 LUT (as another ESP32 OS does it) runs *before* the DMA, so it halves
    framebuffer RAM and the PSRAM read, **not** the SPI transfer. So RGB332 is a
    *memory* optimization, deferred. We benchmark **RGB565 first** to isolate the
    real variable (transfer time) with zero per-pixel conversion cost.
@@ -171,7 +171,7 @@ boot. Independent of the compositor; can run in either order.
 
 Once the RGB565 numbers are in: if full-frame PSRAM footprint (150 KB) or the
 PSRAM→strip read is the pressure point, add the 8-bit RGB332 framebuffer + 256-LUT
-in C (TulipCC `tulip/shared/display.c:85-118`, `tulip/esp32s3/tdeck_display.c:159`).
+in C.
 This halves framebuffer RAM, **not** the SPI transfer (§"The unknown"). Defer
 until measured.
 
@@ -188,7 +188,7 @@ Implemented in v1 (compiles in the ESP-IDF toolchain; device validation pending)
 Still to do (Stage 3.1 + desktop): native font blitter, full C / FreeRTOS flush
 loop with async double-buffer, optional RGB332+LUT, Lua bindings, and the actual
 Living Desktop shell on top. Anti-tearing strategy is **double-buffer + dirty-rect
-< refresh** (the T-Deck has no TE pin — confirmed against TulipCC's driver).
+< refresh** (the T-Deck has no TE pin — confirmed against another ESP32 OS's driver).
 
 ## Deferred (not this plan)
 
@@ -200,7 +200,7 @@ Living Desktop shell on top. Anti-tearing strategy is **double-buffer + dirty-re
   Language-neutral core keeps it reversible. Resolve once Stage 3's API surface is
   concrete (see `moybyte-strategy-and-open-decisions` memory).
 - **Going bare-ESP-IDF (dropping lvgl_micropython entirely):** not needed to drop
-  the LVGL *GUI*. TulipCC keeps MicroPython as a component on a native core —
+  the LVGL *GUI*. Another ESP32 OS keeps MicroPython as a component on a native core —
   that's the model.
 
 ## Verification

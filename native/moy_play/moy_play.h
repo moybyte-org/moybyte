@@ -249,17 +249,17 @@ uint32_t moy_share_held(uint8_t row);
 // running set's need. MOY_SHARE_NONE with no line.
 uint32_t moy_share_kill_below(uint32_t procs_held);
 //
-// THE SRAM BUDGET (#81, 2026-12-11; configuration, KiB of the internal heap,
-// read against #112's internal SRAM census): beside THE SHARES, one line per
+// THE SRAM BUDGET (#320, 2026-12-11; configuration, KiB of the internal heap,
+// read against #386's internal SRAM census): beside THE SHARES, one line per
 // console board and one row per owner of internal SRAM, with the FLOOR the
 // board keeps free of every start for what must stay internal whatever runs
 // (the panel's and the radio's DMA buffers, lwIP's packets, IDF's own
 // allocations). The S3s' floor is the deepest those dipped under the heap's
 // steady free bytes on the T-Deck with WiFi up and Doom running (2026-12-12:
-// its DMA-capable free against its low-water, the figures on #112), rounded
+// its DMA-capable free against its low-water, the figures on #386), rounded
 // up to whole KiB. A row is what its owner's start takes of the heap, the S3s'
 // measured on the T-Deck (2026-12-11, its internal DMA-capable free at the
-// idle desk against the same with the owner up; the figures are on #81):
+// idle desk against the same with the owner up; the figures are on #320):
 //   DISPLAY  the panel flush's bounce slots and its feeder's stack (boot);
 //   RADIO    the station's start: on a chip whose radio is its own, its
 //            driver's receive buffers, task and queues, which its stop gives
@@ -355,7 +355,7 @@ uint64_t moy_play_stop_gives(void);
 // up when the verdict reached it (moy_play_info_t's `fit`).
 uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32_t flags,
                               uint32_t fit[5]);
-// THE SCRIPTS (moy_play_scripts.c, #81): a Lua cart's window run's scripts
+// THE SCRIPTS (moy_play_scripts.c, #320): a Lua cart's window run's scripts
 // as its state loads them, read from the cart's folder -- its manifest's
 // window order (native/moy_store/moy_cat.h's moy_cat_lua_order: its
 // "sources", or its main alone), each a script's name and, where the code
@@ -377,7 +377,7 @@ typedef struct moy_play_scripts {
 } moy_play_scripts_t;
 int moy_play_scripts(const char *folder, moy_play_scripts_t *s);
 
-// THE COMPILED CART'S FILES (moy_play_cart.c, #81): what a compiled cart's
+// THE COMPILED CART'S FILES (moy_play_cart.c, #320): what a compiled cart's
 // run opens, read from its folder in C on every tier -- the run the kernel
 // stopped the VM for (moy_play_stop.c), moycore's wasm_open, and the
 // module `moy_play`'s `module`, `wasm_head` and `sha` for the console's
@@ -684,7 +684,7 @@ void moy_play_stopped_run(void);
 void moy_play_stop_force(bool on);
 bool moy_play_stop_forced(void);
 
-// THE RUNNING SET (#81; owner, 2026-12-10: the kernel is C). Every run the
+// THE RUNNING SET (#320; owner, 2026-12-10: the kernel is C). Every run the
 // console holds -- a game or an app in any tier, the front one and those in
 // the running set beside it -- is a process (moy_log.h's pid) with a row
 // here, from its start to its end, whatever the Player's run rows above do

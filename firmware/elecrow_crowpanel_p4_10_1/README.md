@@ -42,8 +42,7 @@ at its end):
 
 Elecrow's own name is "CrowPanel Advanced 10.1inch ESP32-P4 HMI AI Display
 1024x600 IPS Touch Screen" (SKU DHE04310D). The one on the bench enumerates as
-a CH34x USB-UART, `1a86:7522`, answers as an ESP32-P4 (revision v1.3, MAC
-`e8:f6:0a:e9:e5:89`, 40 MHz crystal) and has a 16 MB flash (manufacturer `ba`,
+a CH34x USB-UART, `1a86:7522`, answers as an ESP32-P4 (revision v1.3, 40 MHz crystal) and has a 16 MB flash (manufacturer `ba`,
 device `4018`). Its factory flash was read back in full before anything was
 written (`~/moybyte-backups/elecrow_p4_factory_20261120.bin`, 16,777,216 bytes,
 verified against the flash): a table of `nvs`, `phy_init` and one 15 MB
@@ -149,7 +148,7 @@ the row.
 - **The SD slot is 1-bit.** A 4-bit bring-up would drive GPIO40-42, the touch
   reset, the panel reset and the touch interrupt.
 - **Flash is 16 MB.** The partition table is the Guition P4's (the installer
-  in factory, one 8.5 MiB app slot, the store in the tail; #111,
+  in factory, one 8.5 MiB app slot, the store in the tail; #385,
   `native/moy_installer/README.md` section 6). The first cable install on it
   formats the internal store.
 - **Rev < v3 silicon**: `CONFIG_ESP32P4_SELECTS_REV_LESS_V3` as on the 7B.

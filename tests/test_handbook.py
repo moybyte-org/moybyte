@@ -1,4 +1,4 @@
-"""The Handbook (runtime/apps/handbook_app.py, #27 and #87): its pages are
+"""The Handbook (runtime/apps/handbook_app.py, #128 and #356): its pages are
 built from their sources (runtime/host/handbook_source.py), every snippet
 and every chapter's game runs through the cart runtime, and the Editor opens it on the
 page for the tab in front -- over the Editor on a handheld, Back coming back

@@ -1,4 +1,4 @@
-"""Two fingers on the glass (runtime/shell/two_fingers.py, #60): moved
+"""Two fingers on the glass (runtime/shell/two_fingers.py, #242): moved
 together they scroll what the wheel scrolls and pan the views that zoom,
 spread or pinched they zoom those views, and the first finger's press they
 take never draws, selects or taps. A game keeps the raw contacts.

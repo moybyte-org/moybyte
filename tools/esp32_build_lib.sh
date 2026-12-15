@@ -397,7 +397,7 @@ moybyte_patch_native_code_psram() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_native_code_psram.py" "${MPY_DIR}" || exit 1
 }
 
-# A board built with MOY_CODE_SAVE (#81) saves its compiles with the
+# A board built with MOY_CODE_SAVE (#320) saves its compiles with the
 # save fields on RAM-compiled code alone, its frozen code's records as they
 # were. tools/patch_code_save.py is the patch and why; all-or-nothing,
 # idempotent, inert where MOY_CODE_SAVE is not defined. After
@@ -699,7 +699,7 @@ moybyte_patch_gc_grow_step() {
 
 # A grown area gives its free tail back. Stock MicroPython frees a grown
 # area only when a sweep finds it wholly empty, so one survivor keeps all of
-# it (#112). tools/patch_gc_shrink_tail.py cuts, at each sweep, an area grown
+# it (#386). tools/patch_gc_shrink_tail.py cuts, at each sweep, an area grown
 # while the board's reserve was lent (a compiled cart's run) whose blocks past
 # its last used one add up to MOYBYTE_GC_SHRINK_MIN (mpconfigboard.h) or more,
 # its block kept in place by the PSRAM ledger (moy_mem_resize), so a board
@@ -713,7 +713,7 @@ moybyte_patch_gc_shrink_tail() {
 # The mark's bounds check. A split heap finds the area of every word the mark
 # scans by walking the area list, and a word that points into none (a NULL, a
 # buffer's bytes) walks all of them, so each area a grown heap adds lengthens
-# every collection (#96). tools/patch_gc_ptr_bounds.py rejects a word outside
+# every collection (#363). tools/patch_gc_ptr_bounds.py rejects a word outside
 # the lowest-to-highest area range before the walk. Every board takes it: it
 # costs one compare per block-aligned word, in a collection only.
 moybyte_patch_gc_ptr_bounds() {
@@ -723,7 +723,7 @@ moybyte_patch_gc_ptr_bounds() {
 
 # The mark stack in PSRAM. MicroPython keeps the gc mark stack in the MP
 # state, internal SRAM at 8 bytes an entry, and a push past it costs a rescan
-# of the whole heap (#96). tools/patch_gc_stack_psram.py makes it one PSRAM
+# of the whole heap (#363). tools/patch_gc_stack_psram.py makes it one PSRAM
 # block on a build with PSRAM, 4096 entries deep; a board without PSRAM
 # declines it and keeps the stock arrays at its own depth.
 moybyte_patch_gc_stack_psram() {

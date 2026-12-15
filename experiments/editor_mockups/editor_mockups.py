@@ -10,7 +10,7 @@
 #   handheld_music      the full Music editor at 320x240
 #   Junior              the Editor's Junior mode: its frame and its tabs
 #   main                the scenes and the command
-"""The Editor's mockups (2026-12): the full Music editor (#47, #13) and the
+"""The Editor's mockups (2026-12): the full Music editor (#171, #92) and the
 Editor's Junior mode, each drawn on the goldens' workstation
 (`tests/test_shell_goldens.py`) with the toolkit's own parts (`ui_draw`'s
 buttons, chips, tabs, labels and hints, the theme's icon set, its fonts and

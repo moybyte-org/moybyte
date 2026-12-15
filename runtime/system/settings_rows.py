@@ -464,7 +464,7 @@ class RowsPage:
     the frames Settings draws, its draft Name written on every way out.
 
     `rows_poll` reads before a frame drawn for anything but the page's own
-    press, its hold or its release (#84): those move only what the press's
+    press, its hold or its release (#352): those move only what the press's
     answer moves, and the frame after an answer reads (the page's damage,
     `all`), as does the frame back on the rows from one of their pages
     (`due`) and one where the console's settings rows, look or text size

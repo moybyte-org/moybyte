@@ -45,7 +45,7 @@ view and its clock -- and none of it lives on the Workstation (owner,
 2026-11-08, #246 decision 6). The FRONT run is the one `ws.run` names, in
 the WM's `desktop` window, and every other running game is a Proc holding
 its own Run, in a window keyed `run:<n>`. An app cart (`"type": "app"`)
-joins the set as a game does (#81, 2026-12-08: the shipped apps are
+joins the set as a game does (#320, 2026-12-08: the shipped apps are
 becoming carts, and a frozen app's Layer kept its window and its state
 beside every other), so Notes and Calc stand side by side on the desk; an
 app cart launched again while its run is the front comes forward as it was
@@ -982,7 +982,7 @@ severity, text)`, the **syslog severities** (`emerg` … `debug`, RFC 5424;
 owner, 2026-11-03). A write takes a lock and allocates nothing; a full ring
 drops its oldest records, and a reader that falls behind restarts at the
 oldest. Process ids: 0 the kernel, 1 the shell, one per run, spawned by
-the running set in C (`native/moy_play/moy_play.h`, THE RUNNING SET; #81,
+the running set in C (`native/moy_play/moy_play.h`, THE RUNNING SET; #320,
 owner 2026-12-10), which also derives `current` at every transition: the
 served run's, else the front run's, else the shell's. Writers: the kernel's
 HITCH (warning), LOOP and PERF (debug) lines and the crash intake (crit);

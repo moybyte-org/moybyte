@@ -1,4 +1,4 @@
-// The SSH client's side of the port (#21): what Dropbear's client half calls
+// The SSH client's side of the port (#119): what Dropbear's client half calls
 // back into instead of a terminal, a process's exit, getpass() and
 // ~/.ssh/known_hosts (patches/moybyte.patch's cli-*.c hunks). Only a board
 // that builds the client compiles the cli-*.c files (micropython.cmake); a

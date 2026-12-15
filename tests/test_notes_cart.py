@@ -515,7 +515,7 @@ def test_the_request_is_taken_once_and_a_re_run_lands_on_the_list(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# a file past what the heap holds open is refused in words (#85)
+# a file past what the heap holds open is refused in words (#353)
 # ---------------------------------------------------------------------------
 
 def _small_heap(monkeypatch, most=40000):
@@ -731,9 +731,9 @@ def _ink_runs(drv, x0, x1, y0, y1):
 
 
 def test_on_the_desk_an_empty_vault_is_the_one_empty_and_new_note_its_first_row(tmp_path):
-    """Issue #1: on the desk an empty vault's "No notes yet" and the note
+    """Issue #379: on the desk an empty vault's "No notes yet" and the note
     pane's "Pick a note" did not line up; each empty now stands centred down
-    its own pane (#93), so two side by side line up only by luck. The desk
+    its own pane (#383), so two side by side line up only by luck. The desk
     shows one: the vault keeps its rows, New note the first and current, as
     it does with notes, and the note pane says "No notes yet", centred down
     the pane, where it says "Pick a note" when there are notes."""

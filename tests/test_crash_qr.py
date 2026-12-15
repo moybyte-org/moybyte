@@ -1,4 +1,4 @@
-"""The crash report as QR codes, the stop card's Tell its maker (#85): the
+"""The crash report as QR codes, the stop card's Tell its maker (#353): the
 report and its codes (runtime/system/crash_qr.py), and the card that shows
 them, on the smallest glass at the module size a phone reads there. The
 encoder is pinned in tests/test_moy_qr.py."""

@@ -60,13 +60,15 @@ line state its board.toml `[serial]` block declares.
 WHICH PORT, WITHOUT OPENING ONE. The ttyACM numbers shuffle across resets and
 four boards share usb id 303a:1001, so a port is resolved from facts that do
 not need the port opened: an explicit --port; the USB serial number (the
-chip's MAC on the SoC-USB boards, read from sysfs) matched against the Zero's
-board.toml or against this machine's learned identities; or a usb id only one
-board declares (the Waveshare P4's CH343). The learned identities are a file
-outside the repo (`~/.config/moybyte/boards.json`, or MOYBYTE_BOARDS_FILE),
-because which MAC is which board is a fact about this desk. A board that
+chip's MAC on the SoC-USB boards, read from sysfs) matched against this
+machine's learned identities; or a usb id only one board declares (the
+Waveshare P4's CH343). The learned identities are a file outside the repo
+(`~/.config/moybyte/boards.json`, or MOYBYTE_BOARDS_FILE), because which MAC
+is which board is a fact about this desk, never the tree's. A board that
 answers its identity on a port is recorded there, so one `--port` teaches it
-for good; `ports --probe` asks every unclaimed, unheld port once.
+for good; `ports --probe` asks every unclaimed, unheld port once. A board
+with no dev channel to answer (the headless Zeros) is recorded with
+`ports --remember SERIAL=BOARD`.
 
 A PORT ANOTHER PROCESS HOLDS IS REFUSED, naming the holder. Two readers on one
 tty split its bytes, and a second open steals replies from whatever suite or
@@ -216,10 +218,7 @@ def claim(table, dirs, known):
     declared = {name: pa.declared_serial(d) for name, d in dirs.items()}
     out = {}
     for port, usb, serial in table:
-        for name, ser in declared.items():
-            if serial and ser.get("serial_number") == serial:
-                out[port] = (name, "board.toml serial")
-        if port not in out and serial in known:
+        if serial and serial in known:
             out[port] = (known[serial], "learned serial")
     for name, ser in declared.items():
         usb = ser.get("usb")

@@ -1,9 +1,9 @@
-# The code area (2026-12, #81)
+# The code area (2026-12, #320)
 
 Installed code runs in place from flash on every board (owner, 2026-11-24 and
 2026-12-04): Python's bytecode, Lua's precompiled chunks, C modules and
 compiled carts' AOT code. One area and one install-time writer serve all
-four; PSRAM loading stays for the dev loop (#73). This document is the design;
+four; PSRAM loading stays for the dev loop (#267). This document is the design;
 issue 81 holds the measurements and what is open. The Python tier on the
 consoles is built (`native/moy_store/moy_code.h`, `runtime/carts/code_area.py`),
 and so are Lua's extents, the compiled tier's AOT modules and, on the C3, C
@@ -27,10 +27,10 @@ modules (section 5).
   from RAM until its store is made new. No shrink and no rebuild at boot is
   built. If one is ever needed, the route is the store's backup door: back
   up, make the store new, restore (`runtime/carts/moy_backup.py`).
-- The area is as large as the store leaves free (#81, 2026-12-11; it
+- The area is as large as the store leaves free (#320, 2026-12-11; it
   replaced 2026-12-08's fixed quarter of the store, `code_kib`): a new
   store's LittleFS takes one step of blocks and the area the rest, so on the
-  boards with the one-slot table of #111 the area starts at all of the
+  boards with the one-slot table of #385 the area starts at all of the
   store's 6.375 MiB (the S3s) or 5.875 MiB (the 16 MB P4s) but that step.
   The Waveshare P4's 21.875 MiB store maps whole, past the 16 MB line
   (section 1).
@@ -81,21 +81,21 @@ new kernel formatted.
 **What a store from an older image has.** Its LittleFS fills the partition,
 so it has no area, and every compiled cart runs from RAM (section 4). The area
 appears when the store is made new: a cable flash that erases it, or the
-website's install. On a one-slot board (#111) the cable flash makes such a
+website's install. On a one-slot board (#385) the cable flash makes such a
 store new itself: it reads the store's superblock and erases a LittleFS that
 spans its partition (`tools/board_flash.py`, `arealess`). So an image with an area is a different LAYOUT for such a
 board (`tools/ota_layout.py`): its id hashes, after the partition table, one
 record saying the store has an area, which the build adds when the board
 declares a floor and the kernel adds when its store has one
 (`moy_ota_layout`). A board whose store has none is offered the cable
-install (#86 step 6), never an update that leaves it without an area; a board
+install (#354 step 6), never an update that leaves it without an area; a board
 already on an area updates over the air. The record says only that an area
 exists, not its size: a store keeps the boundary it has, so a store made
 with 2026-12-08's fixed area keeps that LittleFS until it is made new. The floor keeps the area's last sector
 from LittleFS's growth at least, so a store full to the end still has one and
 reads as the layout it was made with.
 
-**The 32 MB Waveshare P4: the cache reads the whole chip (#81,
+**The 32 MB Waveshare P4: the cache reads the whole chip (#320,
 2026-12-12).** A cache reads with 24-bit addresses by default, which reach
 the flash's first 16 MB, and that board's store runs to 32 MB. Its
 bootloader is built with ESP-IDF's experimental 32-bit cache reads for quad

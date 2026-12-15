@@ -11,7 +11,7 @@
 #   SoundPane          the desk's Music pane under the Song pane: hosts its page and the desk's half
 #   SoundPane.keys     the desk's keys: the piano rows, the steps' insert, delete, copy and paste
 """The full Music editor's UI layer (docs/media/editor_2026-12/README.md,
-#47): the MusicEditor over the cart's AudioBank on one screen -- the
+#171): the MusicEditor over the cart's AudioBank on one screen -- the
 song's lanes of slots over one note grid across its rows, a sound alone
 in the same grid -- its keys, and the live preview (played on the same
 audio session the running cart uses). On the handheld the Music tab is

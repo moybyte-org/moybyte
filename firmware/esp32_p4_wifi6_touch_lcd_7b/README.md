@@ -206,7 +206,7 @@ dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
   sdkconfig fragments + `sdkconfig.board` (PSRAM @ 200MHz, 32MB flash, the
   custom partition table) + `partitions-moybyte-p4.csv`: the table at
   0x10000 and otadata at 0x1D000, one 8.5 MiB app slot (`ota_0`) beside the
-  installer in `factory` (#111, `native/moy_installer`), the 128 KiB coredump
+  installer in `factory` (#385, `native/moy_installer`), the 128 KiB coredump
   partition a panic writes its ESP-IDF core dump to (`tools/coredump.py`
   reads it), `pmem` (128 KiB, `native/moy_store/moy_plog.h`), with the tail
   from 0xA20000 to 32 MB left unlisted (its code area at the end, mapped

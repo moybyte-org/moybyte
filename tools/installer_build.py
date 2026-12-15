@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The installer's build inputs, from a board's own files (#111;
+"""The installer's build inputs, from a board's own files (#385;
 native/moy_installer/README.md).
 
     installer_build.py config BOARD_DIR MPY_PORT_DIR OUT_DIR

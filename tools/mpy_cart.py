@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A Python cart compiled for the consoles' code area (#81,
+"""A Python cart compiled for the consoles' code area (#320,
 native/moy_store/code_area.md section 3), in one of two layouts.
 
 BESIDE (the default; owner, 2026-12-08): the cart keeps its source as its

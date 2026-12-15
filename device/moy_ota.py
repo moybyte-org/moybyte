@@ -21,7 +21,7 @@ A board with two slots ping-pongs between ota_0 and ota_1 and the bootloader
 rolls a never-confirmed image back, so a failed or half-written update cannot
 brick a board; the two consents are the download (into an INACTIVE slot, which
 changes nothing a board runs) and `finish()`, which makes it the next boot's.
-A board with one slot and the installer (#111, native/moy_installer) keeps the
+A board with one slot and the installer (#385, native/moy_installer) keeps the
 same two consents: the download stages the image and its manifest on the card
 (or, with no card, stages nothing, the installer fetching it), and `finish()`
 makes the installer the next boot's ("Restart to install"); the installer
@@ -51,7 +51,7 @@ DIAL_MS = 20000
 # address when the request opened. Python's "online" (`poll_online`) reads the
 # same link, so a refusal after it answered True is a link that went in
 # between -- seen right after a boot, where a retry seconds later worked
-# (#86). The check and the download each dial and poll the link again ONCE
+# (#354). The check and the download each dial and poll the link again ONCE
 # on it (`OtaUpdater._relink`) instead of failing.
 NET_REFUSED = "net error 101"
 
@@ -221,7 +221,7 @@ SINK_C6 = 2
 SINK_FILE = 3
 SINK_INSTALLER = 4
 _VERIFIED = 2
-# THE INSTALLER (moy_ota.h, #111): a board with one app slot updates through
+# THE INSTALLER (moy_ota.h, #385): a board with one app slot updates through
 # the installer in its factory partition. What `download_finish` returns there:
 # the image waits for it, staged on the card (CARD_BIN, its manifest CARD_JSON
 # written last, so a manifest on the card always names a whole image), or for

@@ -77,7 +77,7 @@ static size_t g_sram_floor = MOYCORE_SRAM_FLOOR;
 // THE BOUND. The floor says how much internal SRAM the VM leaves; the bound
 // says how much one run's VM may take, so the speed lever above never
 // becomes the board's whole free heap. Measured on the T-Deck (2026-12-11,
-// #81), the Lua games' VMs held 6 to 23 KB internal, and Moy Mesh's window,
+// #320), the Lua games' VMs held 6 to 23 KB internal, and Moy Mesh's window,
 // an app whose frames are the UI tree's C, 46 KB of the 60 KB free. A game's
 // run is held to MOYCORE_SRAM_CAP; an app's, a tool's or a script's to what
 // the glue asks (moycore_lua_sram_cap_next: none, device/moycore_glue.py),

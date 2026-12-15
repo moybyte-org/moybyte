@@ -365,19 +365,20 @@ usb  = "303a:1001"
 # THE TIEBREAK, and the one cost of the promotion. Three boards now show
 # 303a:1001, and `find_port` tells same-id boards apart by ASKING them over the
 # dev channel -- which this one does not have. Its USB serial number is stable
-# and `udevadm` prints it, so tools/board.py matches on this instead of a
-# round trip.
+# and `udevadm` prints it, so tools/board.py matches on that instead of a
+# round trip: the serial is in this machine's learned map, never in this file
+# (which MAC is which board is a fact about one desk).
 #
-# It is the chip's MAC, and it moved WITH the peripheral: TinyUSB reported
-# `b8f862f8973c0000`, USB-Serial/JTAG reports `B8:F8:62:F8:97:3C`. The new form
-# is the better one for this job because it is the SAME string running and in
-# the ROM loader, so a board can be found in either state -- the old one was
-# not, and `make device-port` lost the board exactly when it was sitting in the
-# loader waiting to be flashed.
+# It is the chip's MAC, and it moved WITH the peripheral: TinyUSB reported it
+# as 16 hex digits, USB-Serial/JTAG reports it as `XX:XX:XX:XX:XX:XX`. The new
+# form is the better one for this job because it is the SAME string running
+# and in the ROM loader, so a board can be found in either state -- the old one
+# was not, and `make device-port` lost the board exactly when it was sitting in
+# the loader waiting to be flashed.
 #
-# Board-specific by nature: read it off YOUR board with
+# Read it off YOUR board and record it once:
 #   udevadm info -q property -n /dev/ttyACM0 | grep ID_SERIAL_SHORT
-serial_number = "B8:F8:62:F8:97:3C"
+#   tools/board.py ports --remember <serial>=xiao_zero
 chunk = 768
 attach_only = false
 

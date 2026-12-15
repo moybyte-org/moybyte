@@ -1,4 +1,4 @@
-"""A crash report as QR codes, the stop card's Tell its maker (#85): what a
+"""A crash report as QR codes, the stop card's Tell its maker (#353): what a
 cart's maker needs to find the bug, as plain text a phone's camera reads with
 no network on either side. Nothing leaves the console unless someone scans it.
 

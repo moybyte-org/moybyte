@@ -7,7 +7,7 @@ back under `docs/` when its work starts.
 
 | design | what | issue |
 |---|---|---|
-| `engine3d_2026-10.md` | a second, 3D engine under the one console, with a 3D editor on the device: model a thing, place it on a map, one renderer for the game and the editor (DRAFT rev 4: its performance case did not stand as written, §13) | #53 |
+| `engine3d_2026-10.md` | a second, 3D engine under the one console, with a 3D editor on the device: model a thing, place it on a map, one renderer for the game and the editor (DRAFT rev 4: its performance case did not stand as written, §13) | #228 |
 
 When the 3D engine starts, its phase 0b (a reference racer measured on glass)
 comes first and re-measures from the builds of that day: the draft's §4

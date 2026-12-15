@@ -3148,7 +3148,7 @@ static void ping_end(const ping_t *p, const char *host) {
 // that reply is in or its TIMEOUT is up. It exits 0 with a reply, 1 with none
 // and 2 for an error.
 // `ssh [-p PORT] USER@HOST[:PORT]`: a shell on another machine, in front of
-// the face as the `ssh` app (moy_sh_ssh.c, the SSH client's session, #21).
+// the face as the `ssh` app (moy_sh_ssh.c, the SSH client's session, #119).
 // The password is asked first, unseen (the line runs again with it); the
 // radio is held and the host's name resolved as ping's are, and the hold
 // goes with the request to the app when it opens, and the app lets it go at

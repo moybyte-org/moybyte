@@ -313,7 +313,7 @@ def wamrc_flags(chip, override=None):
 # of the chip's own instructions. wamrc's --xip alone names a list per
 # architecture that calls out every f32 operation, every i64 one on a 32-bit
 # core and, on RISC-V, loads every i32 constant from a table, which held Jet
-# Teapot uncapped to two thirds of a relocated module's rate on a P4 (#81).
+# Teapot uncapped to two thirds of a relocated module's rate on a P4 (#320).
 # This list keeps only what the chip's code would otherwise reach through a
 # library call or a constant in data, each a text relocation an XIP module
 # may not carry: f64 arithmetic and conversions (no double-precision unit on

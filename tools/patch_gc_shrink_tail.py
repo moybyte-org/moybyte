@@ -7,7 +7,7 @@ Stock MicroPython gives a grown area back only when a sweep finds it wholly
 empty (`gc_sweep_free_blocks`), so an area that holds one survivor keeps all
 of its bytes: on the T-Deck, Get Carts' first visit grew the heap a sixth
 512 KB area whose few live blocks kept it, and the C side's PSRAM with it
-(#112).
+(#386).
 
 With MOYBYTE_GC_SHRINK_MIN defined (a board's mpconfigboard.h), the sweep
 cuts every grown area (never the first) whose blocks past its last used one

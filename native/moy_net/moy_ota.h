@@ -364,7 +364,7 @@ void moy_slot_abort(void);
 int moy_slot_exists(void);
 int moy_table_read(uint32_t at, void *p, size_t n);
 
-// THE INSTALLER (native/moy_installer, #111). A board with one app slot keeps
+// THE INSTALLER (native/moy_installer, #385). A board with one app slot keeps
 // the installer in its factory partition, and an update goes through it:
 // the OS stages the image and its manifest on the card (MOY_OTA_SINK_FILE,
 // MOY_INSTALLER_CARD_BIN and _JSON), or, with no card, hands the installer
@@ -392,7 +392,7 @@ int moy_installer_speaks_of(const char *version);
 int moy_installer_boot(const char *manifest, size_t n);
 void moy_installer_forget(void);
 
-// THE INSTALLER'S UPDATE (#111 decision 3): the OS writes the factory
+// THE INSTALLER'S UPDATE (#385 decision 3): the OS writes the factory
 // partition while it runs from ota_0. A manifest's `installer` block
 // ({"speaks", "size", "sha256", "url"}, under `installer_sig`) names the
 // board's installer; the updater writes it before the update it rides with

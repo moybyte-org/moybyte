@@ -1,4 +1,4 @@
-"""Set up: a new console's first-run sequence (#28), a `uitree` page that
+"""Set up: a new console's first-run sequence (#129), a `uitree` page that
 Settings hosts over its rows (`SettingsLayer`, its `setup` page), one step
 at a time:
 

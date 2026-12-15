@@ -72,7 +72,7 @@ def _day(t):
 def tz_opened():
     if not len(s.zones):
         # the picker's rows are `wallclock.ZONES`, a constant: made at the first
-        # visit alone, each TZ string parsed for its offset (#84)
+        # visit alone, each TZ string parsed for its offset (#352)
         s.zones = [{"tz": tz, "place": place, "off": _wc.utc_label(_wc.parse(tz)[1])}
                    for place, tz in _wc.ZONES]
     s.zone = _wc.zone()

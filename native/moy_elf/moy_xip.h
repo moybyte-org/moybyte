@@ -1,5 +1,5 @@
 // A C module that runs in place from flash (native/moy_store/code_area.md
-// section 5, #81): its text and rodata stay where the code area's one writer
+// section 5, #320): its text and rodata stay where the code area's one writer
 // put the module file, its data and bss are RAM taken at its start, and its
 // code reaches that RAM through one register and a table in RAM (its GOT)
 // filled at the start: the C3, which has no PSRAM to relocate a module into,

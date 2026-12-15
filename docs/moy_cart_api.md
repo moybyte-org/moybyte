@@ -362,7 +362,7 @@ PICO-8 fade and secret colour already has. `pal()` with no arguments resets both
 
 It costs nothing per pixel on any tier. The flush-time pass PICO-8 does instead was
 measured at roughly half a frame on every board
-(GitHub issue 218, `docs/history/github_issues_2026-11-28.md`), which is why the spec
+(#218), which is why the spec
 composes (SPEC.md §12.1). The one thing that buys you that this cannot: a fade over a
 frame you do *not* redraw. A pixel already drawn keeps its colour, and `pix(x, y)` reads
 back the index it landed as.
@@ -959,7 +959,7 @@ Since #170 the model is PICO-8-parity:
   a clip's Record again, on the desk and the handheld Music tab, records over
   it in its place, so `sfx(n)` and the songs still reach it. A clip crosses
   the sync wire as its bytes (`runtime/carts/moy_sync.py`'s BINARY_SUFFIXES),
-  so it travels with its cart between a board and a browser. The choices, and whose they are (#8,
+  so it travels with its cart between a board and a browser. The choices, and whose they are (#70,
   2026-12-01): that a recording travels inside its cart, with no consent rule,
   is the owner's; the rest is the implementer's — a clip is a bank entry
   rather than a pack or a verb, one fixed format with no header, 11,025 Hz

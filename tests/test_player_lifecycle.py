@@ -178,7 +178,7 @@ def test_the_exit_probe_dies_in_the_exits_own_collect(tmp_path, capsys, monkeypa
 
 
 def test_a_front_run_ends_with_its_machine_code_given_back(tmp_path, monkeypatch):
-    """#91: the esp32 port's exec arena (the native emitter's blobs, internal
+    """#360: the esp32 port's exec arena (the native emitter's blobs, internal
     SRAM) goes back as the front run ends with no running set, its code cache
     with it; on the Guition S3 the last roster cart's blobs were held at the
     desk to the next compile and read as the session's internal SRAM drift.

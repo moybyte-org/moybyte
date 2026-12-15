@@ -12,6 +12,7 @@ the first thing every session reads, so a stale sentence in it does not mislead
 one reader; it misleads every future session until somebody happens to notice.
 """
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -70,6 +71,16 @@ def test_the_github_issue_archive_is_one_file():
     text = (ROOT / "docs/history/github_issues_2026-11-28.md").read_text(
         encoding="utf-8")
     assert text.count("\n## GitHub issue ") == 273
+
+
+def test_the_gitlab_issue_archive_maps_every_issue_it_holds():
+    """docs/history/gitlab_issues_2026-12.md: each GitLab issue once as a
+    section and once as a row of the map to its GitHub number."""
+    text = (ROOT / "docs/history/gitlab_issues_2026-12.md").read_text(encoding="utf-8")
+    sections = re.findall(r"^## GitLab issue (\d+) — ", text, re.M)
+    rows = re.findall(r"^\| (\d+) \| #(\d+) \| (?:new|continued) \|", text, re.M)
+    assert sections == [r[0] for r in rows] == [str(n) for n in range(1, 115)]
+    assert len({r[1] for r in rows}) == len(rows)
 
 
 def _problems_for(monkeypatch, text, doc="docs/fixture.md"):

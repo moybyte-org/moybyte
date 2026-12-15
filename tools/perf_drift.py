@@ -20,7 +20,7 @@ readings, each with its noise.
 The metrics, in KiB: internal SRAM free, its largest block and each part of
 the SRAM line (perf_pass.SRAM_PARTS), the gc heap held, and PSRAM free outside
 the gc heap -- PSRAM free's drift less the gc heap's growth, which `heap gc
-held` carries: the gc heap grows by whole areas (#62), 512 KiB at the first on
+held` carries: the gc heap grows by whole areas (#248), 512 KiB at the first on
 the S3 consoles, and a session grows it by one or by none, so PSRAM free
 alone reads two sessions of one image half a megabyte apart. The PSRAM
 ledger's caches count as free (the LEDGER line's `ledger caches`): each is
@@ -60,10 +60,10 @@ for _part in perf_pass.SRAM_PARTS:
 #   PSRAM outside gc: the KiB unit's 32 KiB per reading, twice;
 #   the gc heap: one area grown or not (above) is no move; a second is.
 NAMES = tuple(SPEC)
-ISSUES = {"heap sram free": "#91", "heap sram largest": "#91", PSRAM: "#62",
-          "heap gc held": "#62"}
+ISSUES = {"heap sram free": "#360", "heap sram largest": "#360", PSRAM: "#248",
+          "heap gc held": "#248"}
 for _part in perf_pass.SRAM_PARTS:
-    ISSUES["sram " + _part] = "#91"
+    ISSUES["sram " + _part] = "#360"
 
 # Each console's worst drift on 2026-12-03, before its step (its `before`), KiB.
 # A metric the board lacks (an SRAM part it has no driver for) is absent.
@@ -89,7 +89,7 @@ ALLOWANCE = {
     # password starts the SSH server, which keeps its globals parked
     # (native/moy_ssh/README.md, Memory) -- 45 KiB PSRAM, the largest block
     # 60 -> 31 KiB, once; the cover cache swings the end 49 KiB (f07a0551, 679795b2).
-    # The gc heap from #112's first-use modules on: the boot's live heap fits
+    # The gc heap from #386's first-use modules on: the boot's live heap fits
     # the first 1 MiB area, so the session's first app grows the one 512 KiB
     # area the boot grew before, as on the T-Deck and the CoreS3.
     "guition_s3": {"before": "a159c90d",

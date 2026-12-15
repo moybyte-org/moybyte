@@ -229,7 +229,7 @@ def _code_pane(tmp_path, path, text):
 
 @pytest.mark.parametrize("desk", [False, True], ids=["handheld", "desk"])
 def test_the_code_tabs_clipboard_chords_show_on_the_glass_at_their_first_press(tmp_path, path, desk):
-    """GitLab #1: Ctrl+A, Ctrl+X and Ctrl+V are the page's actions, which
+    """#379: Ctrl+A, Ctrl+X and Ctrl+V are the page's actions, which
     run after the frame their key reached drew; on a console with nothing
     moving (no badge's toast) nothing else asked for the frame after, so
     the glass showed each chord only at the next key. Each shows with no key
@@ -252,7 +252,7 @@ def test_the_code_tabs_clipboard_chords_show_on_the_glass_at_their_first_press(t
 
 
 def test_notes_selects_all_on_ctrl_a_and_undoes_on_ctrl_z(tmp_path, path):
-    """GitLab #1: Notes' Ctrl+C and Ctrl+X take a selection, which no key
+    """#379: Notes' Ctrl+C and Ctrl+X take a selection, which no key
     made but Shift and the arrows (a mouse's drag selects in Select mode
     alone): Ctrl+A selects the note, as in the Code tab, and Undo and Redo
     answer Ctrl+Z and Ctrl+Y, the keys every app gives them."""

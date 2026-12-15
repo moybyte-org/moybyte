@@ -103,13 +103,11 @@ the flash size/frequency byte is `4f`.
 - SD mounting checks for a real mounted filesystem instead of accepting a stale empty `/sd` directory. The probe speed is `800000` Hz to match the LilyGO T-Deck unit-test example.
 - The LVGL renderer now reuses text objects, gives rect/line objects stable per-frame names, and renders line commands as simple boxes instead of dropping them.
 
-## PocketDeck Notes
-
-Source: https://github.com/raspy135/pocketdeck
+## Notes on another MicroPython handheld
 
 Relevant points:
 
-- PocketDeck is also MicroPython-first, with C modules for performance-sensitive graphics and audio.
+- It is also MicroPython-first, with C modules for performance-sensitive graphics and audio.
 - Its app model is trusted/cooperative rather than process-isolated.
 - It uses virtual screens and app-level streams to keep multiple app contexts usable.
 - Its docs explicitly warn that multiple apps are threads without protection, so apps must be trusted.
@@ -128,24 +126,23 @@ Sources:
 
 - https://github.com/Xinyuan-LilyGO/T-Deck
 - https://github.com/lvgl-micropython/lvgl_micropython/tree/main/display_configs/LilyGo-TDeck
-- https://github.com/shorepine/tulipcc
-- https://github.com/shorepine/tulipcc/tree/main/tulip/tdeck
+- another ESP32 OS's T-Deck port
 
 Findings:
 
 - No LilyGO-maintained MicroPython T-Deck example was found in the official LilyGO T-Deck repo. LilyGO's repo remains the hardware pin/display reference, but its examples are Arduino/PlatformIO.
 - `lvgl_micropython` includes a `display_configs/LilyGo-TDeck` board config with ST7789, GT911, keyboard, trackball, SD, and LoRa wiring. This is closer to our stack than the generic `ESP32_GENERIC_S3` build, but it is not LilyGO official and should be audited before use.
-- TulipCC has a working ESP-IDF/MicroPython/LVGL T-Deck port. It is the best known MicroPython architecture reference so far, but it is a full firmware plus filesystem, not a drop-in SD launcher app.
-- Tulip starts native FreeRTOS tasks for display/input before starting MicroPython. The display task uses `esp_lcd_panel_draw_bitmap` over SPI with DMA-capable line buffers, then exposes fast graphics primitives to Python.
-- Tulip's T-Deck docs report stable 30 FPS when the whole 320x240 screen changes. Their code uses an 8-bit framebuffer, RGB332-to-RGB565 conversion, and strip blits rather than per-frame LVGL object churn.
-- Tulip also sets the T-Deck peripheral power pin GPIO10 high in native startup before display/input work. Our Python `boot.py` did this too late for the current black-screen failure path.
+- Another ESP32 OS has a working ESP-IDF/MicroPython/LVGL T-Deck port. It is the best known MicroPython architecture reference so far, but it is a full firmware plus filesystem, not a drop-in SD launcher app.
+- It starts native FreeRTOS tasks for display/input before starting MicroPython. The display task uses `esp_lcd_panel_draw_bitmap` over SPI with DMA-capable line buffers, then exposes fast graphics primitives to Python.
+- Its T-Deck docs report stable 30 FPS when the whole 320x240 screen changes. Their code uses an 8-bit framebuffer, RGB332-to-RGB565 conversion, and strip blits rather than per-frame LVGL object churn.
+- It also sets the T-Deck peripheral power pin GPIO10 high in native startup before display/input work. Our Python `boot.py` did this too late for the current black-screen failure path.
 
 Implications for Moybyte:
 
 - The current LVGL-object renderer is useful for proving MicroPython project loading, but it is probably not the right production graphics path.
 - The next realistic Moybyte performance step is a native T-Deck framebuffer/canvas module with Python-level `moybyte` drawing APIs, not more Python-created LVGL rectangles.
 - For the immediate boot regression, keep the tiny early native init patch available but disabled by default. The first hardware run of that patch black-screened from launcher and exposed no serial device, so it is not the recovery path.
-- For the next build base, prefer either a fixed local copy of `lvgl_micropython`'s `LilyGo-TDeck` custom board config or a minimal Tulip-inspired native display task. Do not treat Tulip as directly launcher-compatible without testing its partition/filesystem assumptions.
+- For the next build base, prefer either a fixed local copy of `lvgl_micropython`'s `LilyGo-TDeck` custom board config or a minimal native display task of the same kind. Do not treat that OS as directly launcher-compatible without testing its partition/filesystem assumptions.
 
 ## Spike Checklist
 

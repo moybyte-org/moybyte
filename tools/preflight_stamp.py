@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Green preflight stamps, and the push guard that reads them.
 
-`tools/preflight.sh` is the only gate for `dev` and `master`
+`tools/preflight.sh` is the gate before every push of `dev` and `master`
 (CLAUDE.md), so a push of one of them carries a commit preflight passed.
 A green preflight on a tree with no tracked change writes a stamp for the
 commit it checked, with the lanes it ran:
@@ -15,11 +15,19 @@ and names the command that writes one. `MOYBYTE_PUSH_UNCHECKED="why"` lets
 one push through, said on the terminal and appended to `overrides.log`
 beside the stamps.
 
+A stamp is also said on GitHub, as a `preflight` success status on the
+commit, when origin is a GitHub repository: best-effort, so no `gh`, no
+network or a refusal is a warning, never a failure. GitHub takes a status only
+for a commit it has, and preflight runs before the push, so the stamp tries
+once and the pre-push hook leaves a detached `status SHA --wait` behind, which
+posts it once the push has landed.
+
 `tools/release.py` stamps its release commit: preflight passed the merge,
 and the commit on top changes `device/moy_ota.py`'s version and name only.
 
     preflight_stamp.py write SHA [KEY=VALUE ...]   # preflight's green end
     preflight_stamp.py check SHA                   # 0 when stamped
+    preflight_stamp.py status SHA [--wait]         # the GitHub status
     preflight_stamp.py pre-push REMOTE URL < refs  # the hook
 """
 
@@ -27,12 +35,19 @@ import argparse
 import datetime
 import json
 import os
+import re
 import subprocess
 import sys
+import time
 
 GUARDED_BRANCHES = ("dev", "master")
-GUARDED_REMOTES = ("gitlab", "origin")
+GUARDED_REMOTES = ("origin", "gitlab")
 OVERRIDE = "MOYBYTE_PUSH_UNCHECKED"
+# The remote whose GitHub repository a stamp is said on, as a commit status.
+STATUS_REMOTE = "origin"
+STATUS_CONTEXT = "preflight"
+LATER = "later"
+GITHUB_URL = re.compile(r"github\.com[:/]+([\w.-]+/[\w.-]+?)(?:\.git)?/*$")
 ZERO = "0" * 40
 
 
@@ -71,9 +86,77 @@ def read(sha, cwd="."):
         return None
 
 
+def github_repo(url):
+    """`owner/name` of a GitHub remote URL, or None for any other."""
+    m = GITHUB_URL.search(url or "")
+    return m.group(1) if m else None
+
+
+def post_status(sha, cwd=".", run=subprocess.run, err=None):
+    """Say `sha`'s stamp on GitHub: a `preflight` success status on the
+    commit in origin's repository. True when GitHub took it; LATER when
+    GitHub has no such commit yet; None when origin is no GitHub repository;
+    False, with a warning, when `gh` or the network failed."""
+    err = err or sys.stderr
+    repo = github_repo(git(cwd, "remote", "get-url", STATUS_REMOTE))
+    if repo is None:
+        return None
+    cmd = ["gh", "api", "-X", "POST", "repos/%s/statuses/%s" % (repo, sha),
+           "-f", "state=success", "-f", "context=" + STATUS_CONTEXT,
+           "-f", "description=tools/preflight.sh passed"]
+    try:
+        p = run(cmd, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print("preflight: WARNING: no `%s` status on GitHub for %s (%s)"
+              % (STATUS_CONTEXT, sha[:9], exc), file=err)
+        return False
+    if p.returncode == 0:
+        print("preflight: GitHub shows %s `%s` green" % (sha[:9], STATUS_CONTEXT), file=err)
+        return True
+    why = (p.stderr or p.stdout or "").strip().splitlines()
+    if any("No commit found" in line for line in why):
+        return LATER
+    print("preflight: WARNING: no `%s` status on GitHub for %s (%s)"
+          % (STATUS_CONTEXT, sha[:9], why[-1] if why else "gh failed"), file=err)
+    return False
+
+
+def post_status_when_pushed(sha, cwd=".", tries=20, pause=6, run=subprocess.run,
+                            sleep=time.sleep, err=None):
+    """post_status, again every `pause` seconds while GitHub has no such
+    commit yet: what the pre-push hook leaves behind, since the push it
+    precedes is what gives GitHub the commit."""
+    for _ in range(tries):
+        got = post_status(sha, cwd, run, err)
+        if got != LATER:
+            return got
+        sleep(pause)
+    print("preflight: WARNING: GitHub never showed %s; no `%s` status posted"
+          % (sha[:9], STATUS_CONTEXT), file=err or sys.stderr)
+    return False
+
+
+def spawn_status(sha, cwd="."):
+    """Leave `status SHA --wait` running past the hook, detached."""
+    subprocess.Popen([sys.executable, os.path.abspath(__file__), "status", sha, "--wait"],
+                     cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def stamped_pushes(lines, cwd="."):
+    """The shas of the hook's branch updates that carry a stamp."""
+    out = []
+    for line in lines:
+        parts = line.split()
+        if (len(parts) == 4 and parts[1] != ZERO and parts[2].startswith("refs/heads/")
+                and read(parts[1], cwd) is not None and parts[1] not in out):
+            out.append(parts[1])
+    return out
+
+
 def guarded_remote(remote, url, cwd="."):
     """Whether a push to `remote` (a name, or a URL given as one) is
-    guarded: it is gitlab or origin, or names the same URL as one of them."""
+    guarded: it is origin or gitlab, or names the same URL as one of them."""
     if remote in GUARDED_REMOTES:
         return True
     urls = {git(cwd, "remote", "get-url", r) for r in GUARDED_REMOTES}
@@ -97,8 +180,19 @@ def guarded_updates(lines):
     return out
 
 
-def pre_push(remote, url, lines, environ, cwd=".", err=sys.stderr):
-    """The hook's verdict: 0 lets the push go, 1 refuses it."""
+def pre_push(remote, url, lines, environ, cwd=".", err=sys.stderr, spawn=spawn_status):
+    """The hook's verdict: 0 lets the push go, 1 refuses it. A push that goes
+    to origin's GitHub repository leaves a status poster behind for each
+    stamped commit it carries."""
+    verdict = _verdict(remote, url, lines, environ, cwd, err)
+    if verdict == 0 and github_repo(url) is not None and \
+            github_repo(url) == github_repo(git(cwd, "remote", "get-url", STATUS_REMOTE)):
+        for sha in stamped_pushes(lines, cwd):
+            spawn(sha, cwd)
+    return verdict
+
+
+def _verdict(remote, url, lines, environ, cwd, err):
     updates = guarded_updates(lines)
     if not updates or not guarded_remote(remote, url, cwd):
         return 0
@@ -139,6 +233,10 @@ def main(argv=None):
     w.add_argument("flags", nargs="*", metavar="KEY=VALUE")
     c = sub.add_parser("check", help="exit 0 when SHA has a stamp")
     c.add_argument("sha")
+    t = sub.add_parser("status", help="say SHA's stamp on GitHub (best-effort)")
+    t.add_argument("sha")
+    t.add_argument("--wait", action="store_true",
+                   help="retry while GitHub has no such commit yet (after a push)")
     p = sub.add_parser("pre-push", help="the hook: git's arguments, refs on stdin")
     p.add_argument("remote")
     p.add_argument("url")
@@ -146,6 +244,14 @@ def main(argv=None):
     if a.cmd == "write":
         flags = dict(kv.split("=", 1) for kv in a.flags)
         print("preflight: stamped %s green (%s)" % (a.sha[:9], write(a.sha, flags)))
+        if post_status(a.sha) == LATER:
+            print("preflight: the push to origin posts its GitHub status")
+        return 0
+    if a.cmd == "status":
+        if read(a.sha) is None:
+            print("no stamp for %s" % a.sha, file=sys.stderr)
+            return 1
+        (post_status_when_pushed if a.wait else post_status)(a.sha)
         return 0
     if a.cmd == "check":
         sha = git(".", "rev-parse", "--verify", "--quiet", a.sha + "^{commit}") or a.sha

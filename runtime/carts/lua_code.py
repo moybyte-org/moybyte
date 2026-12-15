@@ -4,7 +4,7 @@
 #   script          one script as a service's state takes it: its extent's offset, else its text
 #   install         every signed chunk of a cart written into the area: its install
 """A Lua cart's code in the code area (native/moy_store/code_area.md section 5,
-#81): code in flash, data in PSRAM.
+#320): code in flash, data in PSRAM.
 
 A script `x.lua` with `x.luac` beside it, its chunk compiled by the release's
 VM and signed (tools/lua_sign.py: dumped stripped and aligned, its Ed25519

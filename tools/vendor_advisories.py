@@ -23,7 +23,8 @@ the GHSA that names it are one finding). A finding is acknowledged when
 reason and a date: `{"pin": <the pin file>, "id": <CVE, GHSA or OSV id>,
 "date": "YYYY-MM-DD", "reason": <why it does not reach the console>}`. Exit status: 0 when every finding is acknowledged, 1 when
 one is not, 2 when a source could not be asked or the acknowledgements do not
-parse. `.github/workflows/vendor-advisories.yml` runs it weekly;
+parse. It runs by hand (`make vendor-advisories`), since the answer moves
+with the advisory databases rather than with this tree;
 `tests/test_vendor_advisories.py` holds the parsing and the verdict to
 recorded responses, with no network.
 

@@ -750,7 +750,7 @@ void moy_loop_board_down(void) {
     s_serial = false;
     // No VM: a shell's run is its caller's (moy_sh_board_run), never parked
     // on a loop job. The loop starts out with one, and the floor, which no
-    // VM ever ran before, would otherwise park a run no frame resumes (#86).
+    // VM ever ran before, would otherwise park a run no frame resumes (#354).
     moy_loop_set_vm(false);
     memset(&s_down, 0, sizeof(s_down));
     s_down.ticks_ms = b_ms;

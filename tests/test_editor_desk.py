@@ -1231,7 +1231,7 @@ def test_the_sounds_list_adds_a_sound(desk):
 
 
 def test_the_sounds_list_records_a_sound_the_cart_plays_and_keeps(desk):
-    """#8: Record in the Sounds list takes the microphone (the host's
+    """#70: Record in the Sounds list takes the microphone (the host's
     stand-in), a take becomes a clip of the bank (SPEC.md 8.4) that sfx(n)
     plays, the list draws it as a waveform, and the save writes its file."""
     import os
@@ -1275,7 +1275,7 @@ def test_the_sounds_list_records_a_sound_the_cart_plays_and_keeps(desk):
 
 
 def test_a_clip_shows_its_tools_and_records_again_in_its_place(desk):
-    """#8: with a clip picked the Music pane shows its waveform and its
+    """#70: with a clip picked the Music pane shows its waveform and its
     tools (Hear, Record again, Rename, Loop) where the step's row and the
     grid were; Record again keeps the sound's index, and adding it and
     recording over it are each one undo step."""

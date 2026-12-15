@@ -226,7 +226,7 @@ def _lua_files(ws, project):
 # port's open then fails with ESP_ERR_NO_MEM. A run whose radio is already up
 # (a match's) needs no room kept. A run that starts while a station plays
 # keeps the same room: the stream's connection and the WiFi driver's receive
-# buffers take internal SRAM through every frame (#81). It is the S3s' SRAM
+# buffers take internal SRAM through every frame (#320). It is the S3s' SRAM
 # floor and the radio's row together (native/moy_play/moy_play.h, THE SRAM
 # BUDGET), so the station's start is admitted.
 RADIO_FLOOR_KB = 76

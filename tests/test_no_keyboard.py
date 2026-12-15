@@ -2,7 +2,7 @@
 "Pair a keyboard to type" instead of a hint that promises a keystroke. A
 keyboard types (the desk's, the T-Deck's), so does a page with a soft
 keyboard of its own (the browser's), and so does a console that takes touch
-or a pad, through the on-screen keyboard (#58, tests/test_osk.py). What is
+or a pad, through the on-screen keyboard (#239, tests/test_osk.py). What is
 left with nothing to type is a console that declares no inputs, with touch
 or a pad the input in use, which offers no on-screen keyboard:
 `_nothing_types`."""

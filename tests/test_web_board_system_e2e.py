@@ -102,15 +102,15 @@ def test_the_theme_and_badges_a_page_picks_live_on_the_board(tmp_path):
     server, base, top, log = _twin(tmp_path, web_e2e.free_port())
     try:
         out, js = _play(tmp_path, "appearance_name", base)
-        assert _tagged(js, "THEME")["name"] == "nikola", out[-3000:]
+        assert _tagged(js, "THEME")["name"] == "sam", out[-3000:]
         out, js = _play(tmp_path, "persist_open", base)
         opened = _tagged(js, "OPENED")
-        assert opened["theme"] == "nikola" and "first_open" in opened["ach"], \
+        assert opened["theme"] == "sam" and "first_open" in opened["ach"], \
             "%r\n%s" % (opened, out[-3000:])
 
         # THE BOARD has them, beside its carts, as a board keeps them...
         rows = parse_settings((top / "system" / "settings").read_text())
-        assert rows["theme"] == "nikola", (rows, log.read_text()[-2000:])
+        assert rows["theme"] == "sam", (rows, log.read_text()[-2000:])
         assert "moybyte.achievements_badges" not in rows, "an app's prefs are no setting"
         prefs = top / "apps" / "moybyte.achievements" / "%prefs"
         badges = parse_settings(prefs.read_text()).get("badges") if prefs.exists() else None
@@ -126,7 +126,7 @@ def test_the_theme_and_badges_a_page_picks_live_on_the_board(tmp_path):
         # A fresh browser comes back on them: the board was the store.
         out, js = _play(tmp_path, "board_reload", base, RELOAD, "?dev=1")
         back = _tagged(js, "RELOADED")
-        assert back["theme"] == "nikola", "%r\n%s" % (back, out[-3000:])
+        assert back["theme"] == "sam", "%r\n%s" % (back, out[-3000:])
         assert "first_open" in back["ach"], back
         assert "/moy/carts/moybyte.star_catcher.moy" in back["plays"], back
         for key in BOARD_ROWS:

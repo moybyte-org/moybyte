@@ -1,5 +1,5 @@
 // moy_sh_ssh: the `ssh` app (moy_sh_app.h), the SSH client's session
-// (native/moy_ssh/moy_ssh.h, THE CLIENT) in front of the face, #21.
+// (native/moy_ssh/moy_ssh.h, THE CLIENT) in front of the face, #119.
 //
 // The `ssh` command (moy_sh_cmds.c) asks the password, holds the radio and
 // resolves the host as ping does, then opens the app with its request in the

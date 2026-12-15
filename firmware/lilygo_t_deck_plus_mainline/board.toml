@@ -338,7 +338,7 @@ which is what makes pixel parity a fact rather than a hope."""
 # flashes at the S3's bootloader offset 0x0; otadata (0x1d000 on THIS table --
 # the P4s' table puts it there too, at another table offset) is erased first,
 # so the bootloader boots the installer, which gives the boot to the OS the
-# flash just wrote in ota_0 (#111).
+# flash just wrote in ota_0 (#385).
 # `before = "usb_reset"`: measured 2026-08-17 -- default_reset write-times-out
 # against a wedged USB-Serial/JTAG node while usb_reset connects, in every
 # state tried.
@@ -360,7 +360,7 @@ before         = "usb_reset"
 # vfs (the store's fallback without a card) gives the room. They are 6 MiB
 # from 2026-11-17, when the browser console left the image for its add-on
 # cart (native/moy_net/moy_page.h). The one slot is 8 MiB since 2026-12-09,
-# beside the installer (#111).
+# beside the installer (#385).
 # Floor 0 (owner, 2026-11-07): with no users the slots are still ours to
 # resize, so a growing image costs nothing yet; at the first release the
 # choice is to reject a feature, shrink, or re-cut the slots by cable,
@@ -378,7 +378,7 @@ headroom_floor_kib = 0
 desk_floor_kib = 24
 
 [store]
-# The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
+# The code area (#320, native/moy_store/code_area.md): a new store's LittleFS
 # takes the "vfs" partition's first 256 KiB alone and installed code the rest,
 # written once and run in place from the back; LittleFS grows over the area's
 # free bottom whenever it runs out, but never into its last half megabyte
@@ -387,7 +387,7 @@ desk_floor_kib = 24
 code_floor_kib = 512
 
 [installer]
-# The installer in the factory partition (#111, native/moy_installer): built
+# The installer in the factory partition (#385, native/moy_installer): built
 # with this board's image, over its own card bus and panel. `screen` is its
 # text screen's driver: the ST7789 on the spi2 row, which the card and the
 # LoRa radio share; the installer has the bus to itself, brought up once and

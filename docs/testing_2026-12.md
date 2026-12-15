@@ -149,7 +149,7 @@ after both boards' suites end. Solo runs of multiplayer carts arm no radio
   `carts` (the Python and Lua runs, with their perf), `compiled`,
   `conformance`, `web` (the browser console, live socket and SSH: the
   Zeros' tests and the consoles' web console), `journey` (the first-run
-  setup walked to a first make, #28), `perf` (the probes and the drift
+  setup walked to a first make, #129), `perf` (the probes and the drift
   test) and `pair`.
 - The bodies in `tests/on_glass.py` move into those modules. A check is
   written once, where it runs. There is no body file beside a call file.
@@ -380,9 +380,9 @@ The known sources this test names:
 **How the drift checks hold.** They are three (`tests/glass/test_perf.py`):
 the rates (`test_perf_drift_rates`: the idle loop, Star Catcher's fps and
 frame) assert from the first day; the gc heap and PSRAM free outside it
-(`test_perf_drift_gc_heap`, GitLab #62, which carries GitHub issue 248) and
+(`test_perf_drift_gc_heap`, #248) and
 internal SRAM's free, largest block and parts (`test_perf_drift_internal_sram`,
-GitLab #91) hold two bounds (owner, 2026-12-05, replacing the strict xfails
+#360) hold two bounds (owner, 2026-12-05, replacing the strict xfails
 of 2026-11-27, which could not fail on a session that lost more):
 
 - **The allowance** (`tools/perf_drift.py`'s `ALLOWANCE`): each console may
@@ -524,20 +524,18 @@ Appendix B marks each move. Most have a host test already:
 ### CI serial against local xdist
 
 `tools/preflight.sh` and `make test` run the host suite under xdist with its
-`serial` tests deselected, then the `serial` tests alone; the GitHub workflow
-(`.github/workflows/ci.yml`, two shards a Python version by
-`tools/ci_shard.py`) scheduled the same way, and has run nothing since GitHub
-flagged the organisation (2026-11-28). A test
+`serial` tests deselected, then the `serial` tests alone, and GitHub Actions'
+host suite (`.github/workflows/ci.yml`: nightly on dev, by hand, and on a
+release tag; owner, 2026-12-15) schedules it the same way. A test
 that needs wall-clock quiet declares the mark (`tests/test_redraw_on_change.py`
 does). A serial CI beside an xdist preflight is how a timing pin passed in
 one and failed in the other.
 
 - A pin on time becomes a pin on a count wherever a counter exists, as the
   frame counters already allow.
-- The second Python version (3.10, the floor `pyproject.toml`'s
-  `requires-python` names, beside the CI image's 3.11) ran only in dev's
-  GitHub nightly (`.github/workflows/nightly.yml`, owner, 2026-11-28), which
-  has not run since that day: preflight runs 3.11 alone.
+- The host suite runs under Python 3.11 alone, the CI image's, in preflight
+  and on Actions; 3.10, the floor `pyproject.toml`'s `requires-python` names,
+  runs nowhere (owner, 2026-12-15: CI stays light).
 
 ## 7. Targets and the order of work
 
@@ -548,7 +546,7 @@ flash and boot.
 
 | board | target |
 |---|---|
-| every board, console or Zero | 15 min (owner, 2026-12-03: the budget a nightly pass of every board can afford; faster where a board can get there; #102) |
+| every board, console or Zero | 15 min (owner, 2026-12-03: the budget a nightly pass of every board can afford; faster where a board can get there; #368) |
 | **a pass of every board** | **35 min wall**: build, flash, boot, the longest suite, the pair stage |
 
 Appendix A1 has today's numbers beside these. How the consoles get there:
@@ -917,7 +915,7 @@ the board's toml declares the absence.
 | a_folder_in_the_cart_reads_as_a_missing_file | TSWGE | 4 | – | 8/13 | KEEP |
 | a_compiled_carts_written_files_outlive_its_session | TSWGE | 4 | – | 13/24 | KEEP |
 | a_lua_cart_after_a_wasm_run_keeps_its_sram | TSWGE | 5 | – | 11/23 | KEEP |
-| the_wasm_engine_costs_the_idle_desk_at_most_a_constant | TSWGE | 5 | – | 1/2 | FOLD → the perf start probe (its internal SRAM free and largest block, the same reading, against the board's history: #101) |
+| the_wasm_engine_costs_the_idle_desk_at_most_a_constant | TSWGE | 5 | – | 1/2 | FOLD → the perf start probe (its internal SRAM free and largest block, the same reading, against the board's history: #367) |
 | a_run_with_wifi_and_ble_up_costs_at_most_a_constant | TSWGE | 3, 5 | – | 4/4 | KEEP |
 | load_unload_loop_under_a_live_cart_and_wifi | TSWGE | 3, 5 | – | 10/9 | KEEP |
 | a_compiled_app_reaches_its_roles_through_imports | TWE | 1 | – | 19/- | KEEP, add S, G |

@@ -7,7 +7,7 @@ does, whether that was a DECISION (and where it is written) or INHERITED from
 MicroPython's, ESP-IDF's or a vendored component's defaults, and what it costs.
 The chips: the ESP32-S3 (`tdeck`, `guition_s3`, `cores3`, `xiao_zero`), the
 ESP32-P4 (`p4`, `guition_p4`, `elecrow_p4`) and the ESP32-C3 (`c3_zero`).
-The work on the inherited ones is tracked on GitLab #105.
+The work on the inherited ones is tracked on #371.
 
 Board parity (every feature on every board its hardware allows) is the
 standing rule this audit reads against: a row a chip's hardware explains is
@@ -25,14 +25,14 @@ not a gap; a row nobody chose is.
 | The Lua heap's internal-SRAM floor | internal first above a floor: 48 KB at boot; at desk-up the spine sets each board's `[lua] desk_floor_kib`: 24 KB on the T-Deck, 48 KB on the Guition S3 and the CoreS3 | the same allocator, internal caps include `MALLOC_CAP_DMA`; `desk_floor_kib` 48 KB | no carts' Lua; a service's state is the one internal heap's (moycore's services part, #81) | caps DECIDED (`native/moy_kernel/moy_kmem.h`); the floor DECIDED per board in its board.toml, which every board that builds the desk states (`tests/test_board_toml.py`); the T-Deck's 24 KB is `39e482a84`'s | a Lua cart on the Guition S3 or the CoreS3 runs with 24 KB less internal SRAM than the same cart on the T-Deck. `.claude/rules/boards.md` settles that 16 KB starves the drivers, so 24 KB is a measurement per board, not a copy |
 | A Lua service's task | core 1, 12 KiB stack in PSRAM | core 0, 12 KiB stack in internal SRAM | core 0 (its only core), 8 KiB stack in internal SRAM, its state collected at a pause of 100 (`moycore_svc.h`, THE PACE) | S3 DECIDED (`5ca20087d`, `native/moy_kernel/moy_tasks.h`); P4 INHERITED from the first services build (a WASI service's stack is PSRAM on both); C3 DECIDED (2026-12-09: Moy Mesh's deepest is under 3 KB, and its state at the default pause held twice what it used) | internal SRAM per live Lua service on a P4 |
 | `malloc`'s internal/PSRAM split | `ALWAYSINTERNAL` 8 KB, `RESERVE_INTERNAL` 32 KB | 16 KB and 50 KB | no PSRAM | INHERITED: MicroPython's `sdkconfig.spiram_sx` (S3), ESP-IDF's default and MicroPython's `sdkconfig.p4` (P4) | more small blocks land internal on a P4; low |
-| Hot code in internal RAM | the Lua VM's loop and lookups in `.iram1` (`MOY_HOT`); FreeRTOS's and the ring buffer's non-ISR code in flash on the consoles | `MOY_HOT` is empty (it keys on `__XTENSA__`); FreeRTOS in IRAM (IDF default) | FreeRTOS, heap and ring buffer in flash | `MOY_HOT` DECIDED for the S3 (`600810c35`, A/B'd on the T-Deck: flash and PSRAM share one bus there), unmeasured on the P4; the IRAM diet DECIDED per board (GitHub issue 276) | an unmeasured lever on the P4 (its flash and PSRAM have separate controllers but share the L2 cache) |
-| The speaker's I2S interrupt with the cache off | `CONFIG_I2S_ISR_IRAM_SAFE` and `on_ovf` in IRAM on the T-Deck and the CoreS3 | the same on all three | no speaker | DECIDED: the P4s in `bee9efd8f` (measured on the Waveshare), the S3s in each `sdkconfig.board` (#105) | none |
-| PSRAM and caches | octal 120 MHz (T-Deck, Guition S3, with the GitHub issue 169 retune), quad 120 MHz (CoreS3), octal 80 MHz (XIAO); I/D cache 32/64 KB on the consoles, 16/32 KB on the XIAO | hex 200 MHz (the DSI scan-out's floor); L2 cache 256 KB (GitHub issue 159) | none | DECIDED in each `sdkconfig.board`; the XIAO's cache sizes are ESP-IDF's defaults | none on a console; the XIAO runs no frame |
-| PSRAM memtest at boot | off | off (`sdkconfig.p4`) | none | DECIDED in each `sdkconfig.board` ("closes an inherited asymmetry"; the XIAO's #105) | the boot's bad-PSRAM detector |
+| Hot code in internal RAM | the Lua VM's loop and lookups in `.iram1` (`MOY_HOT`); FreeRTOS's and the ring buffer's non-ISR code in flash on the consoles | `MOY_HOT` is empty (it keys on `__XTENSA__`); FreeRTOS in IRAM (IDF default) | FreeRTOS, heap and ring buffer in flash | `MOY_HOT` DECIDED for the S3 (`600810c35`, A/B'd on the T-Deck: flash and PSRAM share one bus there), unmeasured on the P4; the IRAM diet DECIDED per board (#276) | an unmeasured lever on the P4 (its flash and PSRAM have separate controllers but share the L2 cache) |
+| The speaker's I2S interrupt with the cache off | `CONFIG_I2S_ISR_IRAM_SAFE` and `on_ovf` in IRAM on the T-Deck and the CoreS3 | the same on all three | no speaker | DECIDED: the P4s in `bee9efd8f` (measured on the Waveshare), the S3s in each `sdkconfig.board` (#371) | none |
+| PSRAM and caches | octal 120 MHz (T-Deck, Guition S3, with the #169 retune), quad 120 MHz (CoreS3), octal 80 MHz (XIAO); I/D cache 32/64 KB on the consoles, 16/32 KB on the XIAO | hex 200 MHz (the DSI scan-out's floor); L2 cache 256 KB (#159) | none | DECIDED in each `sdkconfig.board`; the XIAO's cache sizes are ESP-IDF's defaults | none on a console; the XIAO runs no frame |
+| PSRAM memtest at boot | off | off (`sdkconfig.p4`) | none | DECIDED in each `sdkconfig.board` ("closes an inherited asymmetry"; the XIAO's #371) | the boot's bad-PSRAM detector |
 | Optimisation level | `-O2`; the XIAO `-Os` | `-O2` | `-Os` | consoles and XIAO DECIDED (`sdkconfig.board`); C3 INHERITED from MicroPython's `sdkconfig.riscv`, which the P4 does not take; per-module `-Os` (shell, SSH, loaders) is chip-agnostic | none; the C3's matches the XIAO's reason |
 | Core pinning | the VM core 1; audio feeder core 0 on the T-Deck and the CoreS3 (A/B'd 2026-12-13), core 1 on the Guition S3; a native module and a service core 1; input, flush, radio core 0 | the VM core 1; audio feeder core 0 (A/B'd 2026-11-05); modules and services core 0 | one core | DECIDED: `native/moy_kernel/moy_tasks.h`, each P4 `mpconfigboard.h`, `native/moy_elf/moy_os_proc.c` | none |
-| The BLE host task (NimBLE) | core 0, at `configMAX_PRIORITIES - 4` | core 0 | no BLE | DECIDED (#105) in each S3 console's `sdkconfig.board`, over MicroPython's `sdkconfig.ble`, which pins it to core 1 for its `bluetooth` module (off on every board: `MICROPY_PY_BLUETOOTH 0`); the priority is NimBLE's own on both chips | none |
-| Task watchdog | 15 s, panics, armed by the console's frame feed (`native/moy_kernel/moy_wd.c`); the XIAO's by its serving loop's turn | the same | 15 s, panics, armed by the serving loop's turn | consoles DECIDED (GitHub issue 160); the Zeros DECIDED (#105): `device/zero_host.py`'s `pump` feeds it, each Zero's `sdkconfig.board` panics, `tests/glass/test_web.py` hangs a turn on glass | none |
+| The BLE host task (NimBLE) | core 0, at `configMAX_PRIORITIES - 4` | core 0 | no BLE | DECIDED (#371) in each S3 console's `sdkconfig.board`, over MicroPython's `sdkconfig.ble`, which pins it to core 1 for its `bluetooth` module (off on every board: `MICROPY_PY_BLUETOOTH 0`); the priority is NimBLE's own on both chips | none |
+| Task watchdog | 15 s, panics, armed by the console's frame feed (`native/moy_kernel/moy_wd.c`); the XIAO's by its serving loop's turn | the same | 15 s, panics, armed by the serving loop's turn | consoles DECIDED (#160); the Zeros DECIDED (#371): `device/zero_host.py`'s `pump` feeds it, each Zero's `sdkconfig.board` panics, `tests/glass/test_web.py` hangs a turn on glass | none |
 | Interrupt watchdog | 800 ms | 800 ms | 300 ms | INHERITED: ESP-IDF's default rises with PSRAM | none |
 | Stack overflow detection | canary at a context switch only | hardware stack guard (IDF default) | canary only | INHERITED: the C3's guard is off by MicroPython's `sdkconfig.c3usb` (ESP-IDF issue 14456) | an S3 overflow is caught later, or as corruption |
 | A crash record's backtrace | four frames | `ra` only | `ra` only | INHERITED from the RISC-V ABI (no frame walk without `eh_frame`); the P4s also keep a core dump in flash | a P4 or C3 crash record names less |
@@ -102,7 +102,7 @@ internal SRAM to PSRAM (the natpsram branch).
 1. **The S3s' BLE host shares the VM's core, above it.** DECIDED: the three
    S3 consoles pin it to core 0 (`CONFIG_BT_NIMBLE_PINNED_TO_CORE_0=y` in
    each `sdkconfig.board`, which says why `sdkconfig.ble`'s reason does not
-   hold here); the A/B is on #105.
+   hold here); the A/B is on #371.
 2. **Float determinism across chips is guarded for libm alone.** Either
    compile the cart-visible C (the Lua VM, libmoy's binding, MicroPython's
    float ops) with `-ffp-contract=off` on every board, or prove with a
@@ -112,14 +112,14 @@ internal SRAM to PSRAM (the natpsram branch).
    check belongs.
 3. **The Lua heap's desk floor is each board's `[lua] desk_floor_kib`**,
    which `device/desktop_spine.py` sets at desk-up. The Guition S3 was
-   measured at 24 and 48 KB (2026-12-05, #105): no Lua cart's frame moved,
+   measured at 24 and 48 KB (2026-12-05, #371): no Lua cart's frame moved,
    and at 24 KB its internal DMA-capable pool's low-water fell to under a
    kilobyte, the drivers' pool, so it states 48 KB. The CoreS3 (whose quad
    PSRAM makes internal SRAM worth more) and the T-Deck's own 24 KB want the
    same low-water read before either value moves.
 4. **The S3s' speaker drops samples across an internal-flash write.**
    DECIDED: the T-Deck and the CoreS3 take `CONFIG_I2S_ISR_IRAM_SAFE`, as the
-   P4s did; the A/B and its price are on #105.
+   P4s did; the A/B and its price are on #371.
 5. **A Zero's loop is never watched.** DECIDED: `device/zero_host.py`'s
    loop feeds the kernel's watchdog once a turn, and both Zeros take the
    consoles' panic and timeout, so a hung store host restarts and leaves a

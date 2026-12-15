@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Nikola Jovicic
 """RSA PKCS#1 v1.5 over SHA-256 in Python arithmetic: whether a signature
 signs a digest under a public key, the whole decrypted block rebuilt and
 compared, never a padding parser. The kernel's moy_ota_verify_digest

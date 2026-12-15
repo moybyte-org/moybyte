@@ -43,7 +43,7 @@
 // THE PYTHON HEAP IS ONE BLOCK OF 66 KB, made when the VM's task starts and
 // never grown (the port's own C3 size is 64 KB, which it makes to double
 // once; this one is 2 KB more for the apps' services' module, owner
-// 2026-12-08, #81, at the C side's expense): the
+// 2026-12-08, #320, at the C side's expense): the
 // first of the blocks this board keeps for good, at the same address in
 // every boot. A split heap takes its second area whenever an import first
 // runs out, from wherever the C side's heap has a run at that moment, and
@@ -68,7 +68,7 @@
 // handshake's record and an SSH session (the README's SSH paragraph).
 #define MOYBYTE_GC_SPLIT_RESERVE            (1024 * 1024)
 
-// The gc mark stack's depth (MicroPython's stock is 64 entries; #96). The
+// The gc mark stack's depth (MicroPython's stock is 64 entries; #363). The
 // mark pushes every unmarked child of an object at once, so the depth a
 // collection needs is the sum of the widths along one path from a root:
 // sys.modules, the shell's own state, a module's globals, a folder's rows.

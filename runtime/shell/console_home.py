@@ -63,7 +63,7 @@ def _with_cron(rec, json):
     return text
 
 
-# The kids desk (#86, owner 2026-11-30; `SettingsToggles.set_kids_desk`): the
+# The kids desk (#354, owner 2026-11-30; `SettingsToggles.set_kids_desk`): the
 # apps it shows, in this order -- Paint, Music, My Art, the console's
 # pictures (the spec's "Photos"), and the Handbook (owner, 2026-12-12), which
 # opens there on Start here (`ConsoleSpine.open_app`).
