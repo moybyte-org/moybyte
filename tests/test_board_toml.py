@@ -303,6 +303,40 @@ def test_a_battery_divider_is_declared_once_and_reaches_the_gauge():
     assert dividers == {"tdeck": (4, 2, None), "p4": (20, 3, 4150)}
 
 
+def test_every_desk_states_its_lua_floor_and_the_spine_sets_it(tmp_path):
+    """The Lua heap's internal-SRAM floor once the desk is up (#105 item 3) is
+    board.toml's `[lua] desk_floor_kib` on every board that builds the desk
+    (stages device/desktop_spine.py): a number measured per board, never one
+    inherited by omission. It reaches moycore as MOYCORE_DESK_FLOOR_KIB
+    (moycore's DESK_SRAM_FLOOR), the spine sets it, and no board runtime sets
+    a floor of its own."""
+    floors = {}
+    for decl in ALL_DECLS:
+        board_dir = decl.parent
+        desk = "desktop_spine.py" in board_config.staged_modules(board_dir)
+        got = dict(board_config.lua_defines(board_dir))
+        if not desk:
+            assert got == {}, board_dir.name
+            continue
+        assert "MOYCORE_DESK_FLOOR_KIB" in got, (
+            "%s builds the desk and states no [lua] desk_floor_kib" % board_dir.name)
+        floors[board_dir.name] = got["MOYCORE_DESK_FLOOR_KIB"]
+        rt = board_dir / "modules" / "moy_runtime.py"
+        if rt.exists():
+            assert "set_sram_floor" not in rt.read_text(encoding="utf-8"), board_dir.name
+    assert floors["lilygo_t_deck_plus_mainline"] == 24
+    assert all(16 < kb <= 256 for kb in floors.values()), floors
+    spine = (ROOT / "device" / "desktop_spine.py").read_text(encoding="utf-8")
+    assert 'getattr(moycore, "DESK_SRAM_FLOOR", None)' in spine
+    mod = (ROOT / "native" / "moycore" / "modmoycore.c").read_text(encoding="utf-8")
+    assert "MP_ROM_INT(MOYCORE_DESK_FLOOR_KIB)" in mod
+    d = tmp_path / "b"
+    d.mkdir()
+    (d / "board.toml").write_text('[board]\nota = "x"\n[lua]\nfloor = 24\n')
+    with pytest.raises(ValueError):
+        board_config.lua_defines(d)
+
+
 # -- the [board] header, and where a declared key has a reader ----------------
 #
 # Every board.toml in the tree, the web runner's included: these two are about

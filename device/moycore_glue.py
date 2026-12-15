@@ -211,7 +211,7 @@ def _lua_files(ws, project):
 # bring the radio up while it plays (the "multiplayer" permission: a `net`
 # port of `moybyte.dev_open`, runtime/system/dev_handles.py). The radio's
 # start takes its buffers from internal SRAM, which a Lua heap grown to a
-# board's lowered floor (the T-Deck's 24 KB, its moy_runtime) has taken: the
+# board's lowered floor (the T-Deck's 24 KB, its board.toml's [lua]) has taken: the
 # port's open then fails with ESP_ERR_NO_MEM. A run whose radio is already up
 # (a match's) needs no room kept. A run that starts while a station plays
 # keeps the same room: the stream's connection and the WiFi driver's receive

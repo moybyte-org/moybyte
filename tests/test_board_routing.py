@@ -1089,17 +1089,17 @@ def test_moycore_hardware_learned_constraints_pinned():
     lua_dir = NATIVE / "moy_lua" / "lua"
     # 1) lua_Alloc is internal-SRAM-first with a headroom floor and a PSRAM
     #    fallback (all-PSRAM measured ~2x slower on the S3's 120MHz-OCT bus),
-    #    and the floor is a RUNTIME knob -- run_desktop drops it 48 -> 24KB
-    #    once the boot-time internal claims are taken. moycore shipped without
-    #    the knob while run_desktop lowered the old runtime's, which left a
-    #    moycore cart at 48KB: ~97% PSRAM on this board, i.e. the 2x regime.
-    #    (The knob itself is executed in tests/test_moycore_loop.py.)
+    #    and the floor is a RUNTIME knob -- the desk's spine sets a board's
+    #    [lua] desk_floor_kib (the T-Deck's 24KB) once the boot-time internal
+    #    claims are taken; left at 48KB a cart is ~97% PSRAM on the T-Deck,
+    #    i.e. the 2x regime. (The knob itself is executed in
+    #    tests/test_moycore_loop.py, its declaration in test_board_toml.py.)
     assert "MOY_KMEM_SRAM_CAPS" in mod                 # internal SRAM, one spelling
     assert "MALLOC_CAP_INTERNAL" in (NATIVE / "moy_kernel" / "moy_kmem.h").read_text()
     assert "48 * 1024" in mod                          # the WiFi/DMA headroom floor
     assert mod.index("MOY_KMEM_SRAM_CAPS") < mod.index("MALLOC_CAP_SPIRAM")
-    runtime_src = runtime_text(ROOT / "modules" / "moy_runtime.py")
-    assert 'for _mod in ("moy_lua", "moycore")' in runtime_src, \
+    spine = (DEVICE / "desktop_spine.py").read_text(encoding="utf-8")
+    assert 'moycore.set_sram_floor(kb)' in spine, \
         "the boot-time floor drop must reach moycore by name"
     # 2) every vendored Lua source carries the in-source -O2 pragma (usermods
     #    compile at -Os, which halved the VM -- the #77 moy_gfx lesson; cmake

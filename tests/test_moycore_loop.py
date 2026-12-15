@@ -94,10 +94,9 @@ print("PMEM", moycore.pmem_image(pm), pm[0])
 moycore.close()
 print("CLOSED", moycore.active())
 # The SRAM floor knob and the census behind it. Off-board there is one region,
-# so the knob reports the compiled default -- but the NAMES have to be there,
-# because the caller (run_desktop) sets the floor unconditionally on both
-# runtimes and a missing name is what left moycore at 48KB on the S3 while
-# moy_lua went to 24. The census runs here too, and this is read after close:
+# so the knob reports the compiled default -- but the NAME has to be there,
+# because the desk's spine sets the floor through it (device/desktop_spine.py's
+# _desk_floor). The census runs here too, and this is read after close:
 # see tests/test_moycore_pool.py for what it is really guarding.
 print("FLOOR", moycore.set_sram_floor(24), moycore.set_sram_floor(1),
       moycore.set_sram_floor(9999))
@@ -672,11 +671,10 @@ def test_a_lua_cart_frame_runs_entirely_in_c():
     assert by["PMEM"][1] == "True" and by["PMEM"][2] == "45", out
     assert by["CLOSED"][1] == "False", out
 
-    # The SRAM-floor knob exists and clamps. moycore shipped without it while
-    # run_desktop lowered moy_lua's 48KB -> 24KB at boot, so a cart that moved
-    # to the new runtime kept the high floor -- on the S3's 269KB internal heap
-    # that is the ~97%-PSRAM case the SRAM-first allocator exists to avoid, and
-    # nothing reported it. Off-board this build has one region, so the values
+    # The SRAM-floor knob exists and clamps: the desk's spine lowers it to a
+    # board's [lua] desk_floor_kib (the T-Deck's 24KB) at boot, and without it
+    # a cart on the S3's 269KB internal heap sits at the 48KB floor -- the
+    # ~97%-PSRAM case the SRAM-first allocator exists to avoid. Off-board this build has one region, so the values
     # are the compiled default; what is under test is that the NAME is there.
     assert by["FLOOR"][1:] == ["48", "48", "48"], \
         "set_sram_floor missing or not clamping: %s" % out

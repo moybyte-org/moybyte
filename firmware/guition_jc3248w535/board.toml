@@ -347,6 +347,14 @@ headroom_floor_kib = 256
 # which wipes the store.
 headroom_floor_kib = 0
 
+[lua]
+# The Lua heap's internal-SRAM floor once the desk is up (native/moycore/
+# moycore_lua.c; the T-Deck's board.toml says how it is set): the boot's
+# 48 KB, kept. Measured at both on 2026-12-05 (#105): no Lua cart's frame
+# moved, and at 24 KB the internal DMA-capable pool's low-water fell under a
+# kilobyte, the drivers' pool.
+desk_floor_kib = 48
+
 [store]
 # The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
 # takes the "vfs" partition's first 256 KiB alone and installed code the rest,

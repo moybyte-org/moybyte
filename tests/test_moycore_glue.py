@@ -29,8 +29,8 @@ NOT reachable from a host, and named rather than faked into looking covered:
   fake module is by definition the wrong instrument. `tests/test_moycore_loop.py`
   owns those under the real VM; what is testable here is that the glue calls
   `run_begin` with the shape the C demands, and that is what is pinned.
-* the desk's SRAM floor, which a board's `run_desktop` sets
-  (`moycore.set_sram_floor`; the T-Deck's alone, docs/chip_divergences_2026-12.md),
+* the desk's SRAM floor, which the desk's spine sets from board.toml's
+  `[lua] desk_floor_kib` (`moycore.set_sram_floor`; docs/chip_divergences_2026-12.md),
   not this file's: a run here only raises it for the radio and puts it back.
 * the frame COST the docstrings quote (~1ms of per-frame `_refresh` on the S3).
   Timing is glass work; the structure that bought it -- one `button_masks`

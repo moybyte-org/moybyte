@@ -394,6 +394,19 @@ def wire_usb_drive(ws, carts_root, with_sd, log):
     log("boot", "usb drive %s" % ("ready" if on_card else "needs a card"))
 
 
+def _desk_floor(log):
+    """The Lua heap's desk floor (board.toml's [lua] desk_floor_kib, moycore's
+    DESK_SRAM_FLOOR): set once everything needing boot-time internal SRAM has
+    taken it, which is here. A board stating none keeps the boot floor."""
+    try:
+        import moycore
+    except ImportError:
+        return
+    kb = getattr(moycore, "DESK_SRAM_FLOOR", None)
+    if kb is not None:
+        log("boot", "moycore sram floor=%dKB" % moycore.set_sram_floor(kb))
+
+
 def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
                   keyboard, seed_carts, power_save_ms,
                   game_wh=None, font_scale=1, panel_diagonal_in=None,
@@ -503,6 +516,7 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
     wire_links.wire_links(ws, link_id, update_dir, carts_root, with_sd,
                           c6_updater, log, _census)
     wire_usb_drive(ws, carts_root, with_sd, log)
+    _desk_floor(log)
     if after_services is not None:
         after_services(ws)
     _census("services")

@@ -153,20 +153,6 @@ def run_desktop(fps_cap=60):
                      1 if tdin.touch is not None and tdin.touch.available else 0,
                      1 if moy_input.task_stack_free() else 0),
                   diag)
-        # #66/#67 SRAM diet: everything needing boot-time internal RAM has taken
-        # it by here, so the Lua allocator's headroom floor drops 48->24KB. BOTH
-        # runtimes -- moycore has its own allocator with its own floor, and a
-        # cart left on the 48KB floor sits at ~97% PSRAM, the measured-2x-slower
-        # regime, with nothing saying so. A Lua run that may start the radio
-        # keeps more for its start (moycore_glue.RADIO_FLOOR_KB).
-        for _mod in ("moy_lua", "moycore"):
-            try:
-                _m = __import__(_mod)
-                _fl = getattr(_m, "set_sram_floor", None)
-                if _fl is not None:
-                    _diag_log("boot", "%s sram floor=%dKB" % (_mod, _fl(24)), diag)
-            except Exception:  # noqa: BLE001
-                pass
 
     d = build_desktop("Moybyte", "tdeck", comp, canvas, set_backlight, inp,
                       inputs=lambda: tdin.build(canvas.w, canvas.h),

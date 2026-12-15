@@ -1139,6 +1139,21 @@ def services_defines(board_dir):
     return _param_defines(board_dir, "services", SERVICES_PARAMS)
 
 
+# board.toml [lua]: the Lua heap's internal-SRAM floor once the desk is up
+# (native/moycore/moycore_lua.c): the internal SRAM a run's VM leaves free,
+# which the spine sets as moycore's DESK_SRAM_FLOOR once every boot-time
+# internal claim has taken its own. Every board that builds the desk states
+# it (tests/test_board_toml.py); a board without it keeps the boot floor.
+LUA_PARAMS = {
+    "desk_floor_kib": "MOYCORE_DESK_FLOOR_KIB",
+}
+
+
+def lua_defines(board_dir):
+    """board.toml [lua] as (DEFINE, value) pairs, as input_defines."""
+    return _param_defines(board_dir, "lua", LUA_PARAMS)
+
+
 # board.toml [store]: the internal store's partition, as the kernel formats a
 # new one (native/moy_store/moy_code.h, THE BOUNDARY). `code_floor_kib`
 # declares the code area: a new store's LittleFS takes its first step of
@@ -1246,7 +1261,8 @@ def stage_native(board_dir, root=ROOT, quiet=False):
              # the unix and wasm ports put -DNDEBUG in their own CFLAGS.
              "target_compile_definitions(usermod INTERFACE NDEBUG)"]
     for define, v in (input_defines(board_dir) + net_defines(board_dir)
-                      + services_defines(board_dir) + store_defines(board_dir)):
+                      + services_defines(board_dir) + store_defines(board_dir)
+                      + lua_defines(board_dir)):
         lines.append("target_compile_definitions(usermod INTERFACE %s=%d)" % (define, v))
     for define, v in hw_defines(board_dir):
         lines.append("target_compile_definitions(usermod INTERFACE %s=%d)" % (define, v))

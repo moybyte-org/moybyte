@@ -367,6 +367,16 @@ before         = "usb_reset"
 # which wipes the store.
 headroom_floor_kib = 0
 
+[lua]
+# The Lua heap's internal-SRAM floor once the desk is up (native/moycore/
+# moycore_lua.c): a run's VM takes internal SRAM first, down to this much
+# left free. Boot keeps the compiled 48 KB until every boot-time internal
+# claim (the flush's bounce slots, the input task, the audio reserve) has
+# taken its own; then the spine sets this. 24 KB here (39e482a84); 16 KB
+# starves the drivers (.claude/rules/boards.md), and a run that may start the
+# radio keeps more (moycore_glue.RADIO_FLOOR_KB).
+desk_floor_kib = 24
+
 [store]
 # The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
 # takes the "vfs" partition's first 256 KiB alone and installed code the rest,

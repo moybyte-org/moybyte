@@ -54,18 +54,13 @@ _Static_assert(MOYCORE_LUA_ROM == LUAI_MAXROM, "moycore_lua.h's MOYCORE_LUA_ROM 
 #endif
 
 // Internal-SRAM headroom the VM must leave for the WiFi/DMA pools. 48KB at
-// boot, for the same reason moy_lua sizes it that way -- room for a WiFi stack
-// that might start at any moment -- and a RUNTIME KNOB for the same reason
-// moy_lua made it one: the #66 census showed that on the S3's 269KB internal
-// heap a 48KB floor leaves celeste's Lua about 9KB, i.e. 97% PSRAM, which is
+// boot -- room for a WiFi stack that might start at any moment -- and a
+// RUNTIME KNOB: the #66 census showed that on the S3's 269KB internal heap a
+// 48KB floor leaves celeste's Lua about 9KB, i.e. 97% PSRAM, which is
 // precisely the measured-2x regime the SRAM-first allocator exists to avoid.
-// run_desktop drops it to 24KB once everything with a boot-time internal claim
-// has taken it.
-//
-// This was missing when moycore shipped, and silently: run_desktop lowered
-// moy_lua's floor and moycore's stayed at 48KB, so moving a cart to the new
-// runtime handed most of the SRAM-first win back. Nothing would have said so
-// except the cart being slower.
+// The desk's spine sets a board's own floor (board.toml's [lua]
+// desk_floor_kib, moycore's DESK_SRAM_FLOOR) once everything with a boot-time
+// internal claim has taken it.
 #ifndef MOYCORE_SRAM_FLOOR
 #define MOYCORE_SRAM_FLOOR (48 * 1024)
 #endif

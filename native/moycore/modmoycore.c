@@ -1398,8 +1398,10 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mod_heap_obj, mod_heap);
 
 // set_sram_floor(kb) -> the effective kb. Clamped [16, 256]; returns the
 // compiled default unchanged on a build with no region to choose between, so
-// callers can set it unconditionally. run_desktop calls this once the boot-time
-// internal claims (flush bounce, poller, audio reserve) have been taken.
+// callers can set it unconditionally. The desk's spine sets DESK_SRAM_FLOOR
+// (board.toml's [lua] desk_floor_kib; absent where a board states none) once
+// the boot-time internal claims (flush bounce, poller, audio reserve) have
+// been taken.
 static mp_obj_t mod_set_sram_floor(mp_obj_t kb_obj)
 {
     mp_int_t kb = mp_obj_get_int(kb_obj);
@@ -1577,6 +1579,9 @@ static const mp_rom_map_elem_t moycore_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_svc_budget),  MP_ROM_PTR(&modmoycore_svc_budget_obj) },
     { MP_ROM_QSTR(MP_QSTR_svc_room),    MP_ROM_PTR(&modmoycore_svc_room_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_sram_floor), MP_ROM_PTR(&mod_set_sram_floor_obj) },
+#ifdef MOYCORE_DESK_FLOOR_KIB
+    { MP_ROM_QSTR(MP_QSTR_DESK_SRAM_FLOOR), MP_ROM_INT(MOYCORE_DESK_FLOOR_KIB) },
+#endif
     { MP_ROM_QSTR(MP_QSTR_sram_cap_next), MP_ROM_PTR(&mod_sram_cap_next_obj) },
     { MP_ROM_QSTR(MP_QSTR_alloc_stats), MP_ROM_PTR(&mod_alloc_stats_obj) },
     { MP_ROM_QSTR(MP_QSTR_sram_report), MP_ROM_PTR(&mod_sram_report_obj) },

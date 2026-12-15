@@ -312,6 +312,13 @@ before         = "usb_reset"
 # (owner, 2026-11-07, the T-Deck's board.toml).
 headroom_floor_kib = 0
 
+[lua]
+# The Lua heap's internal-SRAM floor once the desk is up (native/moycore/
+# moycore_lua.c; the T-Deck's board.toml says how it is set): the boot's
+# 48 KB, kept. Its quad PSRAM makes internal SRAM worth more, and a lower
+# floor wants the low-water read the Guition S3 had first (#105).
+desk_floor_kib = 48
+
 [store]
 # The code area (#81, native/moy_store/code_area.md): a new store's LittleFS
 # takes the "vfs" partition's first 256 KiB alone and installed code the rest,
