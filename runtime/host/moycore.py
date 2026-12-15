@@ -278,6 +278,14 @@ def lua_files(path, writable):
     return _run().files(path, writable)
 
 
+def sheet_read(pix, path):
+    """modmoycore.c's sheet_read: the .moygfx file at `path` decoded into
+    the sheet `pix` in C (moycore_files_sheet); its rows, or -1."""
+    arr = (_lb.ctypes.c_char * len(pix)).from_buffer(pix)
+    return _lb._lib().moycore_files_sheet(path.encode(), _lb.ctypes.cast(arr, _lb.ctypes.c_void_p),
+                                          len(pix))
+
+
 class CartFiles:
     """A Python cart's files (native/moycore/moycore_files.h), modmoycore.c's
     CartFiles by ctypes: the cart's folder and its "writable" entries

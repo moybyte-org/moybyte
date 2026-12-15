@@ -198,6 +198,7 @@ _SIGS = (
     ("moycore_files_write", [_P, _C, ctypes.c_size_t, _C, _U32], ctypes.c_int32),
     ("moycore_files_erase", [_P, _C, ctypes.c_size_t], ctypes.c_int32),
     ("moycore_files_list", [_P, _C, ctypes.c_size_t, _U32, _P, _U32], ctypes.c_int32),
+    ("moycore_files_sheet", [_C, _P, ctypes.c_size_t], _I),
     ("hl_get_global_num", [_P, _C, ctypes.POINTER(ctypes.c_double)], _I),
     ("hl_get_global_str", [_P, _C, _P, _I], _I),
     ("hl_get_global_len", [_P, _C], _I),

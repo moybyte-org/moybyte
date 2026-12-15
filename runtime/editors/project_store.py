@@ -42,6 +42,7 @@ from audio_session import AudioSession
 # from the store module, its text decoded in C (editors_sheet.tile_flags), the
 # one decoder a run's own world is read with too.
 from moy_carts import TILE_FLAGS
+from moy_store_base import SPRITES_NAME
 from editors_sheet import tile_flags as _tile_flags
 import moy_catalogue
 
@@ -274,15 +275,21 @@ class ProjectStore:
     # -- builders -------------------------------------------------------------
 
     def _build_sheet(self, cart=None):
-        # Build `cart`'s sprite sheet (default: the open cart), or a blank one when
-        # there's no/bad art. The wallpaper runner passes a cart explicitly.
+        """`cart`'s sprite sheet (default: the open cart), blank where it has
+        no art or bad art; the wallpaper runner passes a cart explicitly. A
+        cart's sheet is 512 tiles, 16 x 32 of them, 128 x 256 px (moy SPEC.md
+        3.2): a pre-512 cart's 128 lines and every PICO-8 import's fill the
+        TOP HALF with tile ids unchanged. A sheet in the cart's dict is
+        parsed from its text; one a lean load left in the folder
+        (moy_carts.load) is read and decoded there in C
+        (moycore.sheet_read), its text never on this heap."""
         cart = cart if cart is not None else self.cart
-        hexs = cart_text(getattr(self, "ws", None), cart, "sprites", lambda st, p: st.load_sprites(p))
-        # A cart sheet is 512 tiles -- 16 cols x 32 rows, 128x256 px (moy
-        # SPEC.md 3.2). Existing 128-line sheets (every pre-512 cart, every
-        # PICO-8 import) parse into the TOP HALF with tile ids unchanged;
-        # from_hex leaves the missing rows blank. The map's placeable ceiling
-        # stays 254 (one byte per cell); spr() reaches all 512.
+        hexs = cart.get("sprites") if cart else None
+        if cart and "sprites" not in cart and cart.get("path"):
+            sheet = SpriteSheet(16, 32)
+            import moycore
+            moycore.sheet_read(sheet.pix, cart["path"] + "/" + SPRITES_NAME)
+            return sheet
         if hexs:
             try:
                 return SpriteSheet.from_hex(hexs, cols=16, rows=32)

@@ -1445,6 +1445,18 @@ static mp_obj_t mod_sheet_file(mp_obj_t h_obj, mp_obj_t path)
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_sheet_file_obj, mod_sheet_file);
 
+// sheet_read(pix, path) -> rows: the cart's .moygfx file at `path` decoded
+// into `pix`, a sheet of the caller's (moycore_files_sheet), so a Python
+// cart's or the Editor's sheet is built with neither the text nor its parse
+// on the Python heap; -1 for a file that does not read (`pix` as it was).
+static mp_obj_t mod_sheet_read(mp_obj_t pix_obj, mp_obj_t path)
+{
+    size_t n;
+    uint8_t *pix = (uint8_t *)moycore_buf_w(pix_obj, &n);
+    return MP_OBJ_NEW_SMALL_INT(moycore_files_sheet(mp_obj_str_get_str(path), pix, n));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_sheet_read_obj, mod_sheet_read);
+
 // heap(h) -- run `h`'s Lua heap in bytes, Lua's own count; None for no run
 // or one with no VM.
 static mp_obj_t mod_heap(mp_obj_t h_obj)
@@ -1628,6 +1640,7 @@ static const mp_rom_map_elem_t moycore_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_heap),        MP_ROM_PTR(&mod_heap_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_adopt), MP_ROM_PTR(&mod_sheet_adopt_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_file),  MP_ROM_PTR(&mod_sheet_file_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sheet_read),  MP_ROM_PTR(&mod_sheet_read_obj) },
     { MP_ROM_QSTR(MP_QSTR_SHEET_OWN),   MP_ROM_INT(1) },
     { MP_ROM_QSTR(MP_QSTR_WORLD_OWN),   MP_ROM_INT(1) },
     { MP_ROM_QSTR(MP_QSTR_svc_start),   MP_ROM_PTR(&modmoycore_svc_start_obj) },
