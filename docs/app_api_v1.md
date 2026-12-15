@@ -410,11 +410,16 @@ takes `shown=`, which hides it while its condition is false.
 line, what was expected, what was found and the fix, in one line:
 `error[A01] main.py:12: ...; fix: ...`. There are no warnings. A mistake
 raises at the call that makes it, a declaration's as the app loads and a
-page's as it builds, and the run stops on the stop card (§11). The checkers
-find them with nothing drawn: `tools/uitree_check.py` imports a Python app
-(a cart by its folder) and builds every page for every size class, and
-`tools/uitree_lua_check.py` runs a Lua app's scripts and builds its pages.
-The codes are in the table below.
+page's as it builds, and the run stops on the stop card (§11). Templates,
+conditions and derives have one compiler, the engine's
+(`native/moy_uitree/moy_uitree_lang.c`), on every front: its mistakes are
+raised as the page lowers into the engine, at the line of the call that
+holds the source, with the engine's text, which names what it found and the
+fix (`uit_error_fix`). The checkers find them with nothing drawn:
+`tools/uitree_check.py` imports a Python app (a cart by its folder) and
+builds every page for every size class, and `tools/uitree_lua_check.py` runs
+a Lua app's scripts and builds its pages; each lowers every page into the
+engine's store. The codes are in the table below.
 
 ### The kinds
 

@@ -69,15 +69,9 @@ def trace_open(lines):
         if line is not None:
             out.append(line)
     return out
-LUA_DUMP = ("the dump's grammar is open (F-30); Lua keys nodes by kind (`info`), Python by kind and "
-            "number (`info#0`); Lua prints the head and the props' sources, the engine's dump each "
-            "prop's value now")
-KNOWN = {
-    ("dump", "counter", None): LUA_DUMP, ("dump", "list", None): LUA_DUMP,
-    ("dump", "pages", None): LUA_DUMP, ("dump", "gates", None): LUA_DUMP, ("dump", "kinds", None): LUA_DUMP,
-    ("dump", "lists", None): LUA_DUMP, ("dump", "pictures", None): LUA_DUMP, ("dump", "rowtabs", None): LUA_DUMP,
-    ("dump", "spacing", None): LUA_DUMP,
-}
+
+
+KNOWN = {}
 for _n in NAMES:
     KNOWN[("content", _n, DESK)] = LUA_SCALE
     KNOWN[("glass", _n, DESK)] = LUA_SCALE

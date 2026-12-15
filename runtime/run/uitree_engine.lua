@@ -15,7 +15,8 @@ ui._in = nil
 local NEW = __moy_uitree
 __moy_uitree = nil
 local V, VER, DECL, ACTIONS, ACTION_ORDER = I.V, I.VER, I.DECL, I.ACTIONS, I.ACTION_ORDER
-local LABELS, KEYMAP, DERIVED, stack, R = I.LABELS, I.KEYMAP, I.DERIVED, I.stack, I.R
+local LABELS, KEYMAP, DERIVES, WORKS, stack, R = I.LABELS, I.KEYMAP, I.DERIVES, I.WORKS, I.stack, I.R
+local PAGES, PAGE_ORDER = I.PAGES, I.PAGE_ORDER
 local fail, q, trace, frozen, fire, fire_fn = I.fail, I.q, I.trace, I.frozen, I.fire, I.fire_fn
 local fire_placed, event = I.fire_placed, I.event
 local build_page, touched, T = I.build_page, I.touched, I.T
@@ -51,7 +52,9 @@ local X = nil                   -- the store, made at the first frame
 local SLOT, NAMES, TYPES = {}, {}, {}   -- a state's slot by name; the name and declaration by slot
 local AIDX, ACTS = {}, {}       -- an action's index by name; the action by index
 local LETTERS = {}              -- the letter keys the actions declare, as key codes
-local PUSHED = {}               -- each state's write count (a derive's value) as last pushed
+local PUSHED = {}               -- each state's write count as last pushed
+local DUES = {}                 -- a work's name -> its due= in the store (uit_expr)
+local EXPRS = {}                -- a page's templated title -> its uit_expr, which the layer's trace names the page by
 local LOWERED = nil             -- the page whose tree the store holds
 local KEYS = {}                 -- the keys of the lowered page's nodes: a row's node its model's name, a
                                 -- field "field", any other true
@@ -79,7 +82,10 @@ end
 -- a refusal of the engine's at `at`: a mistake the contract names, or what it does not draw yet
 local function check(r, what, at)
   if r >= 0 then return r end
-  if r == E_CHECK then fail(X:error_code(), at, what .. ": " .. X:error()) end
+  if r == E_CHECK then
+    local fix = X:error_fix()
+    fail(X:error_code(), at, what .. ": " .. X:error(), nil, nil, fix ~= "" and fix or nil)
+  end
   fail("E00", at, "the C engine does not draw " .. what .. " yet (" .. X:error() .. ")", nil, nil, FIX)
 end
 
@@ -142,6 +148,9 @@ local function declare()
     for _, k in ipairs(sorted(t)) do keys[#keys + 1] = k; words[#words + 1] = t[k] end
     check(X:labels(name, table.concat(keys, "\0"), table.concat(words, "\0")), "the labels " .. q(name), "load")
   end
+  for _, d in ipairs(DERIVES) do
+    check(X:derive(SLOT[d.name], d.src, d.kind == "text"), "the derive " .. q(d.name), d.at)
+  end
   for _, name in ipairs(ACTION_ORDER) do
     local a = ACTIONS[name]
     local flags, letters = a.hook and A_HOOK or 0, {}
@@ -164,6 +173,13 @@ local function declare()
       check(X:action_chars(i, a.chars), "the action " .. q(name) .. "'s chars", a.at)
       for c in a.chars:gmatch(".") do LETTERS[#LETTERS + 1] = string.byte(c) end
     end
+  end
+  for _, w in ipairs(WORKS) do
+    DUES[w.name] = check(X:expr(w.due, true), "the work " .. q(w.name) .. "'s due", w.at)
+  end
+  for _, name in ipairs(PAGE_ORDER) do
+    local t = PAGES[name].title
+    if t:find("[{}]") and not EXPRS[t] then EXPRS[t] = check(X:expr(t, false), "the page " .. q(name) .. "'s title", PAGES[name].at) end
   end
   local seen, once = {}, {}
   for _, code in ipairs(LETTERS) do
@@ -196,13 +212,7 @@ end
 local function push(name)
   local s, ty = SLOT[name], DECL[name]
   local v = V[name]
-  if ty.derived then
-    v = DERIVED[name]()
-    if PUSHED[name] == v and PUSHED[name] ~= nil then return end
-    PUSHED[name] = v
-  else
-    PUSHED[name] = VER[name] or 0
-  end
+  PUSHED[name] = VER[name] or 0
   local t = ty.t
   if t == "model" then
     local out = {}
@@ -218,10 +228,10 @@ local function push(name)
   else put(s, t, v) end
 end
 
--- each state whose writes moved since it was pushed, pushed; each derive whose value moved
+-- each state whose writes moved since it was pushed, pushed; a derive is the engine's own
 local function committed()
   for name, ty in pairs(DECL) do
-    if ty.derived or PUSHED[name] ~= (VER[name] or 0) then push(name) end
+    if not ty.derived and PUSHED[name] ~= (VER[name] or 0) then push(name) end
   end
 end
 
@@ -550,9 +560,44 @@ local function made()
     end
   end)
   declare()
-  for name in pairs(DECL) do push(name) end
+  for name, ty in pairs(DECL) do if not ty.derived then push(name) end end
   X:open()
   return X
+end
+
+-- what the engine computes, over the state the handlers wrote so far (pushed first)
+local function now()
+  made()
+  committed()
+  return X
+end
+
+I.BACK.declare = made
+
+-- page p lowered into the store, never drawn: the engine's dump of it
+I.BACK.check = function(p)
+  made()
+  lower(p)
+  LOWERED = nil
+  return X:dump()
+end
+
+I.BACK.derived = function(name)
+  local x = now()
+  x:derive_settle()
+  if DECL[name].t == "bool" then return x:get_int(SLOT[name]) ~= 0 end
+  return x:get_text(SLOT[name])
+end
+
+I.BACK.holds = function(name) return now():action_holds(AIDX[name]) end
+
+I.BACK.due = function(name) return now():expr_holds(DUES[name]) end
+
+-- a page's title now (a template's text, rendered by the engine)
+I.BACK.text = function(src)
+  if not src:find("[{}]") then return src end
+  local x = now()
+  return x:expr_text(EXPRS[src])
 end
 
 -- The host's back (the bar's chevron, Esc, B), which the frame before offered

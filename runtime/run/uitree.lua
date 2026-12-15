@@ -19,7 +19,14 @@ local HAS_DEBUG = type(debug) == "table" and type(debug.getinfo) == "function"
 
 local DECL, V, NAMES, LABELS, ACTIONS, PAGES, PAGE_ORDER = {}, {}, {}, {}, {}, {}, {}
 local ACTION_ORDER = {}     -- the actions' and hooks' names in the order they are declared
-local DERIVES, DERIVED, KEYMAP = {}, {}, {}
+local DERIVES, KEYMAP = {}, {}   -- DERIVES: the derives in the order they are declared
+-- the back end (uitree_engine.lua), over the C engine: frame(p) builds page p where it holds no
+-- tree, draws it and queues what the user did; derived(name) a derive's value, holds(name)
+-- whether an action's when= holds, due(name) a work's due=, text(src) a template's text now,
+-- each computed by the engine over the state the handlers wrote so far; the checker's
+-- declare() makes the store (every declaration compiled) and check(p) lowers page p into it
+-- (every template and condition compiled), answering the engine's dump
+local BACK = {}
 local KEYS_ON = {}          -- a key -> { name, unit } of each action that answers it
 local WORKS = {}            -- the works in the order they are declared (ui.work)
 local SYS = { desk = false, handheld = true, tall = false, wide = false, focus = "" }
@@ -60,10 +67,9 @@ local FIXES = {
   A09 = "a word: ui.action(\"add\", \"Add one\", add)", A10 = "call ui.after from a handler or the opened hook",
   B01 = "bind it: a template \"{name}\" or a condition", B02 = "write state in a handler",
   B03 = "declare it at the top level of the app", C01 = "a condition text, such as \"done && !busy\"",
-  C02 = "a ui.derive for each part", C03 = "a ui.derive for the bracketed part",
   D01 = "one ui.app for the app", D02 = "size = { w, h } in desk units", D04 = "ui.app(\"TITLE\", { icon = \"...\" })",
   E01 = "ui.enum(..., { init = \"...\" })", E02 = "an init that is one of the values", E03 = "values that are texts",
-  G01 = "a derive reads state, or derives that read no cycle", H01 = "an action, which a person sees",
+  H01 = "an action, which a person sees",
   H03 = "takes alone on a hook", I02 = "an icon's name", K01 = "a role of the app's, such as role:more",
   K02 = "one key, one action", K03 = "a list of keys", K04 = "a letter the console keeps for none", N01 = "a prop the node has",
   N02 = "a key per node: key = \"...\"", N03 = "rows at the page's level, and the row's parts in its body",
@@ -75,9 +81,9 @@ local FIXES = {
   S02 = "a value of the field's type", S03 = "replace the whole value", S04 = "a declared field",
   S05 = "a table of the declared fields", S06 = "write state in a handler", S07 = "ui.model { key = \"id\", id = \"\", ... }",
   S09 = "write the names the derive reads", S11 = "ui.row_of(\"MODEL\")",
-  S13 = "ui.opt(...) for a value that may be absent", T01 = "a transform the template language has",
+  S13 = "ui.opt(...) for a value that may be absent",
   T02 = "a system value: @desk, @handheld, @tall, @wide or @focus", T03 = "read a field of a record or a row_of",
-  T04 = "a label for every value", T05 = "a row's field inside the rows' body", U02 = "rename one",
+  T04 = "a label for every value", U02 = "rename one",
   W01 = "an action that takes nothing, reading the state", X01 = "report it: the layer missed a check",
 }
 
@@ -567,7 +573,6 @@ local function setv(k, v, why, at)
 end
 
 local SYS_T = { desk = BOOL, handheld = BOOL, tall = BOOL, wide = BOOL, focus = TEXT }
-local RETIRED_SYS = { w = 1, h = 1, fs = 1, symbols = 1 }
 
 local function no_read_in_build(what, at)
   if building then
@@ -586,7 +591,7 @@ local function getv(k, at)
     fail("R01", at, "a canvas draw reads s." .. k .. ", which its reads does not list",
          "reads = { ..., " .. q(k) .. " }", q(k), "add " .. q(k) .. " to the canvas's reads")
   end
-  if ty.derived then return DERIVED[k]() end
+  if ty.derived then return BACK.derived(k) end
   local v = V[k]
   if ty.t == "record" then return v and frozen(v, k, ty) or nil end
   if ty.t == "rowof" then
@@ -756,485 +761,10 @@ function T.labels(name, t)
   LABELS[name] = c
 end
 
--- -- the small language: templates, conditions, derives --------------------------------
-
-local TPL, COND, CHECKED = {}, {}, {}
-local DEPS = nil           -- the names a derive's source reads, while it compiles
-
-local function resolve(name, ctx, at, src)
-  local c = name:sub(1, 1)
-  if c == "@" then
-    local w = name:sub(2)
-    if RETIRED_SYS[w] then
-      fail("N04", at, q(src) .. " reads the retired " .. q(name), "a size class", q(name),
-           "@desk, @handheld, @wide or @tall")
-    end
-    local ty = SYS_T[w]
-    if not ty then
-      fail("T02", at, q(src) .. " names the system value " .. q(name), "one of " .. table.concat(sorted_keys(SYS_T, "@"), ", "), q(name))
-    end
-    return ty
-  end
-  if c == "." then
-    if not ctx then
-      fail("T05", at, q(src) .. " reads the row's field " .. q(name) .. " outside a row", "a state name or record.field",
-           q(name), "{NAME.field}; {.field} only inside ui.rows")
-    end
-    local f = name:sub(2)
-    local ty = ctx.fields[f]
-    if not ty then
-      local n = near(f, ctx.order)
-      fail("T02", at, q(src) .. " names " .. q(name) .. ", and the rows have no field " .. q(f),
-           "one of ." .. table.concat(ctx.order, ", ."), q(name), n and "." .. n or nil)
-    end
-    return ty
-  end
-  local head, rest = name:match("^([^.]+)%.(.+)$")
-  local root = head or name
-  local ty = DECL[root]
-  if not ty then
-    local names = sorted_keys(DECL)
-    local n = near(root, names)
-    fail("T02", at, q(src) .. " names " .. q(root) .. ", which nothing declares", "a declared name", q(root),
-         n and "did you mean " .. q(n) .. "?" or "declare it in ui.state { ... }")
-  end
-  if DEPS then DEPS[root] = true end
-  if not head then return ty end
-  local decl = ty.t == "record" and ty or ty.t == "rowof" and DECL[ty.model] or nil
-  if not decl then
-    fail("T03", at, q(src) .. " reads " .. q(name) .. ", and " .. q(root) .. " is " .. tname(ty), "a record or a row_of", tname(ty))
-  end
-  local fty = decl.fields[rest]
-  if not fty then
-    local n = near(rest, decl.order)
-    fail("T02", at, q(src) .. " names " .. q(name) .. ", and " .. q(root) .. " has no field " .. q(rest),
-         "one of " .. table.concat(decl.order, ", "), q(rest), n and root .. "." .. n or nil)
-  end
-  return fty
-end
-
--- an operand's transforms, in a template piece or a condition's operand
-local FMT_INT = { d = 1, i = 1, x = 1, X = 1, c = 1 }
-local FMT_NUM = { f = 1, F = 1, e = 1, E = 1, g = 1, G = 1 }
-local function xform(w, arg, ty, name, src, at)
-  if w == "count" then
-    if arg ~= "" then fail("T01", at, q(src) .. ": |count takes nothing", "|count", q(arg)) end
-    if ty.t ~= "model" then fail("T03", at, q(src) .. ": |count of " .. q(name), "a model", tname(ty)) end
-    return INT
-  elseif w == "fmt" then
-    local conv = arg:match("^%%[-+ #0]*%d*%.?%d*([diouxXfFeEgGsc])$")
-    if not conv then fail("T01", at, q(src) .. ": |fmt takes one printf conversion", "e.g. |fmt %.1f", q(arg)) end
-    local ok = (FMT_INT[conv] and ty.t == "int") or (FMT_NUM[conv] and (ty.t == "number" or ty.t == "int"))
-    if not ok then
-      fail("T03", at, q(src) .. ": |fmt " .. arg .. " does not suit " .. q(name),
-           FMT_INT[conv] and "an int" or FMT_NUM[conv] and "a number" or "an int or a number", tname(ty))
-    end
-  elseif w == "map" then
-    local t = LABELS[arg]
-    if not t then
-      local ks = sorted_keys(LABELS)
-      fail("T02", at, q(src) .. ": no labels named " .. q(arg), "one of " .. table.concat(ks, ", "), q(arg),
-           "ui.labels(\"" .. arg .. "\", { ... }) at the top level")
-    end
-    if ty.t == "enum" then
-      local missing, extra = {}, {}
-      for _, v in ipairs(ty.values) do if t[v] == nil then missing[#missing + 1] = v end end
-      for k in pairs(t) do if not ty.set[k] then extra[#extra + 1] = k end end
-      table.sort(extra)
-      if #missing > 0 then
-        fail("T04", at, q(src) .. ": the labels " .. q(arg) .. " miss values of " .. q(name), "a label for every value",
-             "none for " .. table.concat(missing, ", "), "add " .. missing[1] .. " = \"...\" (\"\" for none)")
-      end
-      if #extra > 0 then
-        fail("T04", at, q(src) .. ": the labels " .. q(arg) .. " name what " .. q(name) .. " cannot be",
-             "only " .. table.concat(ty.values, ", "), table.concat(extra, ", "), "drop them")
-      end
-    elseif ty.t == "bool" then
-      if t["true"] == nil or t["false"] == nil then
-        fail("T04", at, q(src) .. ": the labels " .. q(arg) .. " over the bool " .. q(name), "true and false", "one of them")
-      end
-    elseif ty.t == "int" or ty.t == "text" then
-      if t["_"] == nil then fail("T04", at, q(src) .. ": the labels " .. q(arg) .. " over " .. tname(ty), "a label for _ (every other value)", "none", "_ = \"\"") end
-    else
-      fail("T03", at, q(src) .. ": |map of " .. q(name), "an enum, a bool, an int or a text", tname(ty))
-    end
-  elseif w == "plural" then
-    if ty.t ~= "int" then fail("T03", at, q(src) .. ": |plural of " .. q(name), "an int", tname(ty)) end
-    if not arg:match("^[^,]+,[^,]+$") then fail("T01", at, q(src) .. ": |plural needs both forms", "|plural one,many", q(arg)) end
-  elseif w == "bytes" then
-    if ty.t ~= "int" then fail("T03", at, q(src) .. ": |bytes of " .. q(name), "an int", tname(ty)) end
-  else
-    fail("T01", at, q(src) .. ": " .. q(w) .. " is not a transform", "fmt, map, plural, count or bytes", q(w),
-         "a value worked out further belongs in a state name or a row field a handler writes")
-  end
-  return TEXT
-end
-
-local function operand(body, src, ctx, at)
-  local name, rest = body:match("^%s*([%w_.@]+)(.*)$")
-  if not name then fail("T01", at, "cannot read " .. q(body) .. " in " .. q(src), "a name", q(body)) end
-  local ty = resolve(name, ctx, at, src)
-  local xfs = {}
-  local n = 0
-  for xf in rest:gmatch("|([^|]*)") do
-    n = n + 1
-    local w, arg = xf:match("^%s*(%a*)%s*(.-)%s*$")
-    if n == 2 and xfs[1][1] ~= "count" then
-      fail("T01", at, q(src) .. " has two transforms", "a second transform only after count", q(rest))
-    end
-    if n > 2 then fail("T01", at, q(src) .. " has " .. n .. " transforms", "at most count and one more", q(rest)) end
-    ty = xform(w, arg, ty, name, src, at)
-    xfs[n] = { w, arg }
-  end
-  if rest:gsub("|[^|]*", "") ~= "" then fail("T01", at, "cannot read " .. q(body) .. " in " .. q(src), "a name and transforms", q(rest)) end
-  return { name = name, xfs = xfs }, ty
-end
-
--- a condition: terms joined by && or by ||; a derive's may mix them under
--- brackets. A term is name, !name, or operand CMP literal.
-local CMPS = { "<=", ">=", "!=", "=", "<", ">" }
-local function cond_term(part, e, ctx, at)
-  local neg, body = part:match("^(!?)%s*(.-)$")
-  local op, lhs, lit
-  for _, c in ipairs(CMPS) do
-    local i = body:find(c, 1, true)
-    if i then op, lhs, lit = c, body:sub(1, i - 1), body:sub(i + #c); break end
-  end
-  lhs = (lhs or body):match("^%s*(.-)%s*$")
-  if lhs == "" then fail("T01", at, "the condition " .. q(e) .. " has an empty term", "name, !name or name=value", q(part)) end
-  if lhs:find("%s") or (lit and lit:find("%s")) then
-    fail("T01", at, "cannot read the condition " .. q(e), "terms joined by && or ||", q(part))
-  end
-  if neg == "!" and op then fail("T01", at, "the condition " .. q(part) .. " negates a comparison", "name!=value", q(part)) end
-  local p, ty = operand(lhs, e, ctx, at)
-  p.k, p.neg, p.op = "term", neg == "!", op
-  if op == nil then
-    if ty.t == "enum" and not ty.opt then
-      fail("T03", at, "the condition " .. q(e) .. " tests the enum " .. q(lhs) .. " bare", "a comparison", q(part),
-           lhs .. "=" .. ty.values[1])
-    end
-    if ty.t == "record" and not ty.opt then
-      fail("T03", at, "the condition " .. q(e) .. " tests the record " .. q(lhs) .. " bare", "a field of it", q(part))
-    end
-    return p
-  end
-  if ty.t == "bool" then
-    fail("T03", at, "the condition " .. q(e) .. " compares the bool " .. q(lhs), "name or !name", q(part),
-         ((op == "=") == (lit == "true") and "" or "!") .. lhs)
-  end
-  if op ~= "=" and op ~= "!=" and ty.t ~= "int" and ty.t ~= "number" then
-    fail("T03", at, "the condition " .. q(e) .. " orders " .. tname(ty) .. " with " .. op, "an int or a number", tname(ty))
-  end
-  if ty.t == "enum" then
-    if not ty.set[lit] then
-      local n = near(lit, ty.values)
-      fail("T03", at, "the condition " .. q(e) .. " compares " .. q(lhs) .. " with " .. q(lit),
-           "one of " .. table.concat(ty.values, ", "), q(lit), n and lhs .. op .. n or nil)
-    end
-    p.lit = lit
-  elseif ty.t == "int" or ty.t == "number" then
-    p.lit = tonumber(lit)
-    if not p.lit then fail("T03", at, "the condition " .. q(e) .. " compares the number " .. q(lhs) .. " with " .. q(lit), "a number", q(lit)) end
-  elseif ty.t == "text" then p.lit = lit
-  else
-    fail("T03", at, "the condition " .. q(e) .. " compares " .. tname(ty), "a bool test, an int, a number, a text or an enum", tname(ty))
-  end
-  return p
-end
-
-local DERIVE_MODE = false
-local function cond_expr(e, ctx, at)
-  -- and is &&, or is ||: a single & or | is C01
-  local lone = e:gsub("&&", ""):gsub("||", ""):match("[&|]")
-  if lone then
-    fail("C01", at, "the condition " .. q(e) .. " joins with a single " .. lone, "&& or ||", q(lone),
-         "and is &&, or is ||: " .. q((e:gsub("&+", "&&"):gsub("|+", "||"))))
-  end
-  local pos, ands, ors = 1, false, false
-  local function skip() pos = e:find("[^%s]", pos) or #e + 1 end
-  local expr
-  local function unary()
-    skip()
-    local neg = e:sub(pos, pos) == "!" and e:sub(pos + 1, pos + 1):match("[%s(]") and true
-    local bpos = pos
-    if neg then pos = pos + 1; skip() end
-    if e:sub(pos, pos) == "(" then
-      if not DERIVE_MODE then
-        fail("C03", at, "the condition " .. q(e) .. " has brackets", "an inline condition without brackets", "brackets",
-             "ui.derive(\"NAME\", { cond = \"" .. e .. "\" }) and test NAME")
-      end
-      pos = pos + 1
-      local n = expr()
-      skip()
-      if e:sub(pos, pos) ~= ")" then fail("T01", at, "the condition " .. q(e) .. " opens ( and never closes it", ")", q(e:sub(pos))) end
-      pos = pos + 1
-      return neg and { k = "not", n } or n
-    end
-    pos = bpos
-    local z = pos
-    while z <= #e do
-      local two = e:sub(z, z + 1)
-      local c = e:sub(z, z)
-      if two == "&&" or two == "||" or c == "(" or c == ")" then break end
-      z = z + 1
-    end
-    local part = e:sub(pos, z - 1):match("^%s*(.-)%s*$")
-    pos = z
-    return cond_term(part, e, ctx, at)
-  end
-  local function chain(op, k)
-    local n = { k = k }
-    while true do
-      n[#n + 1] = unary()
-      skip()
-      if e:sub(pos, pos + 1) ~= op then break end
-      pos = pos + 2
-    end
-    return n
-  end
-  function expr()
-    skip()
-    local first = unary()
-    skip()
-    local op = e:sub(pos, pos + 1)
-    if op ~= "&&" and op ~= "||" then return first end
-    local n = { k = op == "&&" and "and" or "or", first }
-    if op == "&&" then ands = true else ors = true end
-    while e:sub(pos, pos + 1) == op do
-      pos = pos + 2
-      n[#n + 1] = unary()
-      skip()
-    end
-    local other = e:sub(pos, pos + 1)
-    if (other == "&&" or other == "||") and other ~= op then
-      fail("C02", at, "the condition " .. q(e) .. " mixes && and ||" .. (DERIVE_MODE and " at one bracket level" or ""),
-           "&& or ||, not both", q(e), DERIVE_MODE and "brackets around one side"
-           or "ui.derive(\"NAME\", { cond = \"a && (b || c)\" }) and test NAME")
-    end
-    return n
-  end
-  local tree = expr()
-  skip()
-  if pos <= #e then fail("T01", at, "cannot read the condition " .. q(e), "a condition", q(e:sub(pos))) end
-  return tree
-end
-
-local function compile_cond(e, ctx, at)
-  if ctx == nil then ctx = ROWCTX elseif ctx == false then ctx = nil end
-  if type(e) == "boolean" then return { k = "const", v = e } end
-  if type(e) ~= "string" then
-    fail("C01", at, "a condition is " .. describe(e), "a condition text, or true or false", describe(e))
-  end
-  if e:find("{", 1, true) then
-    fail("C01", at, "the condition " .. q(e) .. " is a template", "a condition", q(e), (e:gsub("[{}]", "")))
-  end
-  local key = e .. "\1" .. (ctx and ctx.name or "")
-  if CHECKED[key] then return COND[key] end
-  local tree = cond_expr(e, ctx, at)
-  COND[key], CHECKED[key] = tree, true
-  COND[e] = COND[e] or tree
-  return tree
-end
-
--- a template: literal text, {{ and }}, and {piece}s; a piece is a reference
--- with transforms, or cond?a:b whose branches hold plain references
-local compile_tpl
-local function split_branches(body, src, at)
-  local branches, cur, i, depth = {}, {}, 1, 0
-  while i <= #body do
-    local c = body:sub(i, i)
-    if c == "\\" and body:sub(i + 1, i + 1) == ":" then cur[#cur + 1] = ":"; i = i + 2
-    else
-      if c == "{" then depth = depth + 1 elseif c == "}" then depth = depth - 1 end
-      if c == ":" and depth == 0 then branches[#branches + 1] = table.concat(cur); cur = {}
-      else cur[#cur + 1] = c end
-      i = i + 1
-    end
-  end
-  branches[#branches + 1] = table.concat(cur)
-  if #branches ~= 2 then
-    fail("T01", at, "the template " .. q(src) .. " has " .. (#branches < 2 and "a choice with one branch" or "a second ':'"),
-         "{cond?a:b}", q(body), #branches > 2 and "\\: for a colon in a branch" or nil)
-  end
-  return branches
-end
-
-local function tpl_parts(s, ctx, at, src, in_branch)
-  local parts, pos = {}, 1
-  local lit = {}
-  local function flush() if #lit > 0 then parts[#parts + 1] = table.concat(lit); lit = {} end end
-  while pos <= #s do
-    local c = s:sub(pos, pos)
-    if c == "{" and s:sub(pos + 1, pos + 1) == "{" then lit[#lit + 1] = "{"; pos = pos + 2
-    elseif c == "}" and s:sub(pos + 1, pos + 1) == "}" then lit[#lit + 1] = "}"; pos = pos + 2
-    elseif c == "}" then fail("T01", at, "the template " .. q(src) .. " has a lone }", "{{ and }} for braces", q(s:sub(pos)))
-    elseif c == "{" then
-      local depth, z = 0, nil
-      for i = pos, #s do
-        local d = s:sub(i, i)
-        if d == "{" then depth = depth + 1 elseif d == "}" then depth = depth - 1; if depth == 0 then z = i break end end
-      end
-      if not z then fail("T01", at, "the template " .. q(src) .. " opens { and never closes it", "{...}", q(s:sub(pos))) end
-      flush()
-      local body = s:sub(pos + 1, z - 1)
-      local qm = body:find("?", 1, true)
-      if qm then
-        if in_branch then fail("T01", at, "the template " .. q(src) .. " has a choice inside a branch", "plain references in a branch", q(body)) end
-        local c_src = body:sub(1, qm - 1)
-        local br = split_branches(body:sub(qm + 1), src, at)
-        parts[#parts + 1] = { cond = compile_cond(c_src, ctx, at), a = tpl_parts(br[1], ctx, at, src, true),
-                              b = tpl_parts(br[2], ctx, at, src, true) }
-      else
-        local p, ty = operand(body, src, ctx, at)
-        if ty.t == "bool" or ty.t == "record" or ty.t == "model" or ty.t == "rowof" then
-          fail("T03", at, q(src) .. " shows " .. q(p.name) .. " as text, and it is " .. tname(ty),
-               "a text, an int, a number or an enum", tname(ty),
-               ty.t == "bool" and "{" .. p.name .. "?yes:no}" or ty.t == "model" and "{" .. p.name .. "|count}" or "name a field")
-        end
-        parts[#parts + 1] = p
-      end
-      pos = z + 1
-    else lit[#lit + 1] = c; pos = pos + 1 end
-  end
-  flush()
-  return parts
-end
-
-function compile_tpl(s, ctx, at)
-  if ctx == nil then ctx = ROWCTX elseif ctx == false then ctx = nil end
-  if s == nil then return end
-  if type(s) ~= "string" then
-    fail("N01", at, "a template is " .. describe(s), "a text", describe(s),
-         type(s) == "number" and "\"{name}\" for a state's value, or tostring(x) for a constant" or nil)
-  end
-  local key = s .. "\1" .. (ctx and ctx.name or "")
-  if CHECKED[key] then return end
-  TPL[key] = tpl_parts(s, ctx, at, s, false)
-  TPL[s] = TPL[s] or TPL[key]
-  CHECKED[key] = true
-end
-
--- run time: lookups and rendering, over compiled forms only
-local function lookup(name, row)
-  local d = DERIVED[name]
-  if d then return d() end
-  local c = name:sub(1, 1)
-  if c == "." then return row and row[name:sub(2)] end
-  if c == "@" then return SYS[name:sub(2)] end
-  local head, rest = name:match("^([^.]+)%.(.+)$")
-  if head then
-    local ty, v = DECL[head], V[head]
-    if ty.t == "rowof" then
-      if v ~= nil then v = model_of(ty.model).rows[model_of(ty.model).index[v]] end
-      if v == nil then return zero(DECL[ty.model].fields[rest]) end
-    elseif v == nil then return zero(ty.fields[rest]) end
-    return v[rest]
-  end
-  return V[name]
-end
-
-local function truthy(v)
-  if getmetatable(v) == ModelMT then return #v.rows > 0 end
-  return v ~= nil and v ~= false and v ~= "" and v ~= 0
-end
-
-local function bytes(n)
-  if n < 1024 then return n .. " B" end
-  for _, u in ipairs({ "KB", "MB", "GB" }) do
-    n = n / 1024
-    if n < 1024 or u == "GB" then return string.format(n < 10 and "%.1f %s" or "%.0f %s", n, u) end
-  end
-end
-
-local function value_of(p, row)
-  local v = lookup(p.name, row)
-  for _, x in ipairs(p.xfs) do
-    local w, arg = x[1], x[2]
-    if w == "count" then v = v and #v.rows or 0
-    elseif v == nil then v = nil
-    elseif w == "fmt" then v = string.format(arg, v)
-    elseif w == "map" then
-      local t = LABELS[arg]
-      local s = t[tostring(v)]
-      if s == nil then s = t["_"] end
-      v = s or ""
-    elseif w == "plural" then
-      local one, many = arg:match("^([^,]+),([^,]+)$")
-      v = tostring(v) .. " " .. (v == 1 and one or many)
-    elseif w == "bytes" then v = bytes(v) end
-  end
-  return v
-end
-
-local function eval(n, row)
-  local k = n.k
-  if k == "and" then
-    for _, c in ipairs(n) do if not eval(c, row) then return false end end
-    return true
-  elseif k == "or" then
-    for _, c in ipairs(n) do if eval(c, row) then return true end end
-    return false
-  elseif k == "not" then return not eval(n[1], row)
-  elseif k == "const" then return n.v end
-  local v = value_of(n, row)
-  local op, r = n.op, nil
-  if op == "=" then r = v == n.lit or (v == nil and n.lit == "")
-  elseif op == "!=" then r = not (v == n.lit or (v == nil and n.lit == ""))
-  elseif op == nil then r = truthy(v)
-  elseif v == nil then r = false
-  elseif op == "<" then r = v < n.lit elseif op == ">" then r = v > n.lit
-  elseif op == "<=" then r = v <= n.lit else r = v >= n.lit end
-  if n.neg then r = not r end
-  return r
-end
-
--- memoised while nothing moved (GEN): a still frame re-renders nothing
-local CGEN, CMEMO, RMEMO = -1, {}, {}
-local function cond(e, row, ctxname)
-  if e == nil then return nil end
-  if type(e) == "boolean" then return e end
-  local tree = COND[e .. "\1" .. (ctxname or "")] or COND[e]
-  if not tree then fail("X01", nil, "the condition " .. q(e) .. " was never checked at build", "a build-time check", "none") end
-  if row then return eval(tree, row) end
-  if CGEN ~= GEN then CGEN, CMEMO, RMEMO = GEN, {}, {} end
-  local r = CMEMO[e]
-  if r == nil then r = eval(tree, nil); CMEMO[e] = r end
-  return r
-end
-
-local function render_parts(parts, row)
-  if #parts == 1 and type(parts[1]) == "string" then return parts[1] end
-  local out = {}
-  for i, p in ipairs(parts) do
-    if type(p) == "string" then out[i] = p
-    elseif p.cond then out[i] = render_parts(eval(p.cond, row) and p.a or p.b, row)
-    else
-      local v = value_of(p, row)
-      out[i] = v == nil and "" or tostring(v)
-    end
-  end
-  return table.concat(out)
-end
-
-local function render(s, row, ctxname)
-  if s == nil then return "" end
-  if type(s) ~= "string" then return tostring(s) end
-  if not s:find("[{}]") then return s end
-  if not row then
-    if CGEN ~= GEN then CGEN, CMEMO, RMEMO = GEN, {}, {} end
-    local r = RMEMO[s]
-    if r then return r end
-  end
-  local parts = TPL[s .. "\1" .. (ctxname or "")] or TPL[s]
-  if not parts then fail("X01", nil, "the template " .. q(s) .. " was never checked at build", "a build-time check", "none") end
-  local r = render_parts(parts, row)
-  if not row then RMEMO[s] = r end
-  return r
-end
-
--- derives: a bool condition or a text template over state, computed by the
--- layer and written by nobody. Compiled once every declaration is in (a
--- derive may read one declared below it); a cycle is G01.
+-- -- derives: a bool condition or a text template over state, written by nobody ---------
+--
+-- The C engine compiles and computes each one (uit_derive, through the back end); a derive
+-- may read one declared below it, and derives that read each other are its G01.
 function T.derive(name, o, extra)
   local at = where()
   no_build("ui.derive", at)
@@ -1256,43 +786,6 @@ function T.derive(name, o, extra)
   claim(name, "derive", at)
   DECL[name] = { t = kind, derived = src }
   DERIVES[#DERIVES + 1] = { name = name, kind = kind, src = src, at = at }
-end
-
-local function compile_derives()
-  local reads = {}
-  for _, d in ipairs(DERIVES) do
-    DEPS = {}
-    if d.kind == "bool" then
-      DERIVE_MODE = true
-      local ok, tree = pcall(compile_cond, d.src, false, d.at)
-      DERIVE_MODE = false
-      if not ok then DEPS = nil; error(tree, 0) end
-      DERIVED[d.name] = function() return eval(tree, nil) end
-    else
-      local ok, err = pcall(compile_tpl, d.src, false, d.at)
-      if not ok then DEPS = nil; error(err, 0) end
-      local src = d.src
-      DERIVED[d.name] = function() return render_parts(TPL[src .. "\1"] or TPL[src], nil) end
-    end
-    reads[d.name] = DEPS
-    DEPS = nil
-  end
-  local state = {}
-  local function visit(n, path)
-    if state[n] == 2 then return end
-    if state[n] == 1 then
-      local d
-      for _, x in ipairs(DERIVES) do if x.name == n then d = x end end
-      fail("G01", d.at, "the derives " .. table.concat(path, " -> ") .. " read each other in a cycle", "derives that reach no cycle",
-           "a cycle", "compute one of them in a handler")
-    end
-    state[n] = 1
-    for r in pairs(reads[n] or {}) do
-      if reads[r] then path[#path + 1] = r; visit(r, path); path[#path] = nil end
-    end
-    state[n] = 2
-  end
-  for _, d in ipairs(DERIVES) do visit(d.name, { d.name }) end
 end
 
 -- -- actions and hooks ---------------------------------------------------------------
@@ -1447,8 +940,6 @@ function T.action(name, label, fn, o)
   claim(name, "action", at)
   if o.keys ~= nil then check_keys(name, o.keys, at, o.unit) end
   check_arity(name, fn, takes, at)
-  compile_tpl(label, false, at)
-  if o.when ~= nil then compile_cond(o.when, false, at) end
   ACTION_ORDER[#ACTION_ORDER + 1] = name
   ACTIONS[name] = { name = name, label = label, fn = fn, takes = takes, when = o.when, off = o.off, row = o.row,
                     keys = o.keys, icon = o.icon, hint = o.hint, push = o.push, chars = o.chars, unit = o.unit, at = at }
@@ -1587,11 +1078,8 @@ end
 local function seal()
   if sealed then return end
   sealed = true
-  compile_derives()
   for _, name in ipairs(PAGE_ORDER) do
     local p = PAGES[name]
-    compile_tpl(p.title, false, p.at)
-    if p.status ~= nil then compile_tpl(p.status, false, p.at) end
     if p.arg ~= nil then
       local ty = DECL[p.arg]
       if type(p.arg) ~= "string" or not ty or ty.t ~= "rowof" then
@@ -1661,12 +1149,11 @@ local function check_opts(kind, o, at)
       end
       fail(code, at, what, expected ~= "" and expected or fix, ty and describe(v) or q(k), fix ~= "" and fix or nil)
     end
-    -- the table took the value: compile its templates and conditions here, at the call's line
-    if ty == "cond" then compile_cond(v, nil, at)
-    elseif ty == "conds" then
+    -- the table took the value; the engine compiles its templates and conditions as the page
+    -- lowers, each mistake at the call's line
+    if ty == "conds" then
       for _, c in pairs(v) do
         if type(c) ~= "string" then fail("N01", at, "ui." .. kind .. "'s " .. k .. " holds " .. describe(c), "a condition (a text)", describe(c)) end
-        compile_cond(c, nil, at)
       end
     elseif ty == "list" or ty == "list:tpl" then
       if ty == "list" and #v == 0 then fail("N01", at, "ui." .. kind .. "'s " .. k .. " is an empty table", "a list: { ... }", "{}") end
@@ -1676,18 +1163,9 @@ local function check_opts(kind, o, at)
           fail("N01", at, "ui." .. kind .. "'s " .. k .. " holds " .. describe(x),
                k == "sizes" and "ints or weights (\"2*\")" or k == "min" and "two ints, { w, h }" or "texts", describe(x))
         end
-        if not ints then compile_tpl(x, ty == "list:tpl" and nil or false, at) end
       end
-    elseif ty == "int" and type(v) == "string" then
-      local ref = k == "signal" and v:match("^{([%w_.@]+)}$")
-      if ref then
-        local _, rt = operand(ref, v, ROWCTX, at)
-        if rt.t ~= "int" then fail("T03", at, "ui." .. kind .. "'s signal reads " .. q(ref) .. ", which is " .. tname(rt), "an int", tname(rt)) end
-      end
-      compile_tpl(v, nil, at)
-    elseif ty == "int" and kind == "grid" and v < 1 then
+    elseif ty == "int" and kind == "grid" and type(v) == "number" and v < 1 then
       fail("N01", at, "ui.grid's " .. k .. " is " .. describe(v), "an int, at least 1", describe(v))
-    elseif ty == "tpl" and k ~= "group" then compile_tpl(v, nil, at)   -- a group's caption compiles over its rows
     end
   end
   return o
@@ -1724,7 +1202,6 @@ local function head_text(kind, v, at, what)
     fail("N01", at, "ui." .. kind .. "'s " .. what .. " is " .. describe(v), "a text (a template)", describe(v),
          type(v) == "table" and "ui." .. kind .. "(TEXT, { props }" .. ") : the head comes first" or nil)
   end
-  compile_tpl(v, nil, at)
   return v
 end
 
@@ -1908,7 +1385,6 @@ local function actioned(kind)
     local a = use_action(name, hands, at, "ui." .. kind .. "(" .. q(name) .. ")", true)
     n.action = name
     n.a[1] = n.o.label or a.label
-    if n.o.label == nil then compile_tpl(a.label, nil, at) end
     if n.o.arg ~= nil and type(n.o.arg) ~= "string" and math.type(n.o.arg) ~= "integer" then
       fail("N01", at, "ui." .. kind .. "'s arg is " .. describe(n.o.arg), "a literal text or int", describe(n.o.arg))
     end
@@ -1975,13 +1451,6 @@ local function list_opts(kind, n, m, ctx, at)
       fail("T03", at, "ui." .. kind .. "'s filter: the rows' key " .. q(m.key) .. " is " .. tname(m.fields[m.key]), "a text key",
            tname(m.fields[m.key]), "filter matches the model's key field, a text")
     end
-  end
-  if n.o.group ~= nil then
-    local sr = ROWCTX
-    ROWCTX = ctx
-    local ok, err = pcall(compile_tpl, n.o.group, nil, at)
-    ROWCTX = sr
-    if not ok then error(err, 0) end
   end
 end
 
@@ -2074,8 +1543,25 @@ function T.rows(name, o, body)
       end
     end
   end
-  if n.o.empty ~= nil then compile_tpl(n.o.empty, false, at) end
   return n
+end
+
+-- the type of a state, or of a record's or a row_of's field (NAME.FIELD), that a switch names
+local function state_type(name, at)
+  local head, rest = name:match("^([^.]+)%.(.+)$")
+  local ty = DECL[head or name]
+  if not ty then
+    local n = near(head or name, sorted_keys(DECL))
+    fail("T02", at, "ui.switch names " .. q(head or name) .. ", which nothing declares", "a declared name", q(head or name),
+         n and "did you mean " .. q(n) .. "?" or "declare it in ui.state { ... }")
+  end
+  if not head then return ty end
+  local decl = ty.t == "record" and ty or ty.t == "rowof" and DECL[ty.model] or nil
+  local fty = decl and decl.fields[rest]
+  if not fty then
+    fail("T03", at, "ui.switch reads " .. q(name) .. ", and " .. q(head) .. " has no field " .. q(rest), "a record's or a row_of's field", tname(ty))
+  end
+  return fty
 end
 
 function T.switch(name, cases, extra)
@@ -2083,7 +1569,7 @@ function T.switch(name, cases, extra)
   local n = node("switch", at)
   if type(name) ~= "string" then fail("N01", at, "ui.switch's head is " .. describe(name), "a state's name", describe(name)) end
   if extra ~= nil then fail("N01", at, "ui.switch has an extra argument", "ui.switch(NAME, { value = function() ... end })", describe(extra)) end
-  local ty = resolve(name, nil, at, name)
+  local ty = state_type(name, at)
   local values
   if ty.t == "enum" then values = ty.values
   elseif ty.t == "bool" then values = { "true", "false" }
@@ -2141,7 +1627,6 @@ function T.popover(key, o, body)
   n.o = check_opts("popover", o, at)
   n.o.key = key
   if n.o.close ~= nil then use_action(n.o.close, "none", at, "ui.popover's close", false) end
-  if n.o.anchor ~= nil then compile_tpl(n.o.anchor, nil, at) end
   run_body(n, body)
   return n
 end
@@ -2897,8 +2382,8 @@ function T.work(name, fn, due, o)
          describe(budget), "budget = 4 (milliseconds, 1 to 16)")
   end
   check_unit("the work", name, o.unit, at)
+  if type(due) ~= "string" then fail("C01", at, "the work " .. q(name) .. "'s due is " .. describe(due), "a condition text", describe(due)) end
   claim(name, "work", at)
-  compile_cond(due, false, at)
   WORKS[#WORKS + 1] = { name = name, fn = fn, due = due, budget = budget, unit = o.unit, at = at }
 end
 
@@ -2914,7 +2399,7 @@ local function run_works()
   for _, w in ipairs(WORKS) do
     if live(w) then
       local run = w.run
-      if not cond(w.due) then
+      if not BACK.due(w.name) then
         if run then
           local wrote = sorted_keys(run.wrote)
           trace("work", w.name, string.format("ended: %d steps over %d frames, %.1f ms, %d over budget; wrote %s",
@@ -3008,7 +2493,7 @@ end
 
 -- the page a site was on, by its title; an overlay's site names its overlay
 local function page_title(p)
-  local t = p and p.root and render(p.root.a[1] or "") or ""
+  local t = p and p.root and BACK.text(p.root.a[1] or "") or ""
   return t ~= "" and t or (p and p.def.name or "")
 end
 local function where_on(from)
@@ -3030,7 +2515,7 @@ local function run_queue()
           if key ~= nil then h.args = table.pack(frozen(m.rows[m.index[key]], "row " .. q(key) .. " of " .. q(m.name), m.ty)) end
         end
         if a.takes == "none" then h.args = { n = 0 } end
-        if a.when and not cond(a.when) then
+        if a.when and not BACK.holds(a.name) then
           trace("skip", a.name, "from " .. h.from .. " (when " .. a.when .. " is false)")
         elseif a.row and h.args.n == 0 then
           trace("skip", a.name, "from " .. h.from .. " (" .. a.row .. " holds no row)")
@@ -3069,10 +2554,6 @@ end
 
 function _layout(w, h, fs) SYS.fs = fs or 1 end
 SYS.fs = 1
-
--- the back end (uitree_engine.lua): { frame = function(p) },
--- which builds page p where it holds no tree, draws it and queues what the user did
-local BACK = { frame = nil }
 
 local opened = false
 local function open()
@@ -3113,7 +2594,7 @@ function _draw()
   if pmem then pmem(60, T.stats.builds); pmem(61, T.stats.frames); pmem(62, T.stats.handlers) end
 end
 
--- -- the checker's entry: every page and case built over the stub engine ---------------
+-- -- the checker's entry: every page and case built, then lowered into the engine's store ---
 
 function T._check()
   local report = { errors = {}, pages = {} }
@@ -3124,10 +2605,19 @@ function T._check()
     err("error[D04] load: the app has no ui.app declaration; fix: ui.app(\"TITLE\", { icon = \"...\" }) (expected an app declaration, found none)")
   end
   if not PAGE_ORDER[1] then err("error[P01] load: the app registers no page; fix: ui.page(NAME, BUILD) (expected a page, found none)") end
+  report.dumps = {}
+  local made, e1 = pcall(BACK.declare)
+  if not made then err(e1) end
   for _, name in ipairs(PAGE_ORDER) do
     local p = { def = PAGES[name] }
     local ok2, e2 = pcall(build_page, p)
-    if ok2 then report.pages[name] = p.root else err(e2) end
+    if ok2 then
+      report.pages[name] = p.root
+      if made then
+        local ok3, d = pcall(BACK.check, p)
+        if ok3 then report.dumps[name] = d else err(d) end
+      end
+    else err(e2) end
   end
   report.uses, report.actions, report.state_at, report.decl, report.page_order = USES, ACTIONS, STATE_AT, DECL, PAGE_ORDER
   report.labels = LABELS
@@ -3141,39 +2631,13 @@ function T._contract()
            page = PAGE_OPTS, app = APP_FIELDS, takes = TAKES_N, roles = APP_ROLES, shell_roles = SHELL_ROLES }
 end
 
--- a text snapshot of a built tree: kinds, keys and each prop's binding
-function T._snapshot(n, depth, out)
-  out = out or {}
-  depth = depth or 0
-  local props = {}
-  for k, v in pairs(n.o) do
-    if k ~= "key" then props[#props + 1] = k .. "=" .. (type(v) == "table" and "{...}" or "'" .. tostring(v) .. "'") end
-  end
-  table.sort(props)
-  out[#out + 1] = string.rep("  ", depth) .. n.kind .. " '" .. (n.rkey or n.path or "?") .. "'"
-                  .. (n.a[1] and "  '" .. tostring(n.a[1]) .. "'" or "") .. (#props > 0 and "  " .. table.concat(props, "  ") or "")
-  for _, k in ipairs(n.kids) do T._snapshot(k, depth + 1, out) end
-  for _, v in ipairs(sorted_keys(n.built or {})) do
-    out[#out + 1] = string.rep("  ", depth + 1) .. "case " .. v
-    for _, k in ipairs(n.built[v].kids) do T._snapshot(k, depth + 2, out) end
-  end
-  if n.body then for _, k in ipairs(n.body.kids) do T._snapshot(k, depth + 1, out) end end
-  if n.cases then
-    for _, v in ipairs(sorted_keys(n.cases)) do
-      out[#out + 1] = string.rep("  ", depth + 1) .. "case " .. v
-      for _, k in ipairs(n.cases[v].kids) do T._snapshot(k, depth + 2, out) end
-    end
-  end
-  return out
-end
-
 -- what a back end reads and writes of the layer; it takes the table and
 -- clears it before a cart's own scripts run
 T._in = {
   T = T, V = V, VER = VER, DECL = DECL, ACTIONS = ACTIONS, ACTION_ORDER = ACTION_ORDER, LABELS = LABELS,
-  KEYMAP = KEYMAP, KEYS_ON = KEYS_ON, live = live, SYS = SYS, STOPS = STOPS, DERIVED = DERIVED, stack = stack, R = R,
+  KEYMAP = KEYMAP, KEYS_ON = KEYS_ON, live = live, SYS = SYS, STOPS = STOPS, DERIVES = DERIVES, WORKS = WORKS, PAGES = PAGES, PAGE_ORDER = PAGE_ORDER, stack = stack, R = R,
   BACK = BACK, ModelMT = ModelMT, PICS = PICS, BACK_PICS = BACK_PICS,
-  fail = fail, q = q, show = show, trace = trace, lookup = lookup, render = render, cond = cond, truthy = truthy,
+  fail = fail, q = q, show = show, trace = trace,
   frozen = frozen, event = event, setv = setv, fire = fire, fire_placed = fire_placed, fire_fn = fire_fn, build_page = build_page, page_title = page_title,
   model_of = model_of, touched = touched, bump = function() GEN = GEN + 1 end,
   reading = function(r) READS = r end,
