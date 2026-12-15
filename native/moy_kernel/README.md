@@ -179,7 +179,7 @@ domain and over Lua numerals that a double's rounding reads wrong, and every con
   runs in front, and the shell and the Editor run with the VM up.
 - **Not built, by decision (2026-09-27):** a retained widget tree, in any
   language (`docs/surface_model_v1.md` L7); a soft-reset backstop; raising
-  `MOYBYTE_GC_SPLIT_RESERVE` (declined 2026-09-26, #158). A fixed region for
+  the gc heap's reserve (declined 2026-09-26, #158; `MOYBYTE_GC_SPLIT_KEEP`). A fixed region for
   the Python heap stays unbuilt (`native/moy_kernel/memory_budget.md` §9). Module text runs
   in place from the code area instead of a partition of its own (owner,
   2026-12-04, `native/moy_store/code_area.md`). The kernel sprints moved no shipped app,

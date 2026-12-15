@@ -78,12 +78,13 @@
 #define MICROPY_PY_MACHINE_I2S              (1)
 
 // The Python heap may grow on demand (split heap), but never into this much
-// of PSRAM: it is the Lua VM's, the panel DMA's and the layer pool's share.
-// The biggest corpus cart's VM peaks near 1.8MB live and the pool that serves
-// it holds up to half that again at its parse-time peak; a card with two
-// dozen carts grows the launcher's heap 1.5MB at boot. 3MB keeps the biggest
-// cart loadable behind that. See tools/patch_gc_ledger.py.
-#define MOYBYTE_GC_SPLIT_KEEP               (3072 * 1024)
+// of PSRAM: it is what the C side grows into past the needs it declares (a Lua
+// cart's VM, a service's state, the media's blocks). A compiled or native run
+// reserves its need through the ledger, and a cache gives way to the heap and
+// to a need, so the figure covers undeclared growth alone, the same 1MB a
+// compiled run keeps beside it (native/moy_kernel/memory_budget.md, 4.2). See
+// tools/patch_gc_ledger.py.
+#define MOYBYTE_GC_SPLIT_KEEP               (1024 * 1024)
 // While a compiled or native cart's run reserves its need, the reserve is
 // this plus what the run has still to take: the run takes its share as it
 // loads, and the console's own Python (the pause card, a notice) still grows

@@ -29,7 +29,7 @@
 #define MICROPY_PY_MACHINE_I2S              (1)
 // The Python heap's PSRAM reserve and growth step: the T-Deck's, over the same
 // 8 MB (quad here, octal there).
-#define MOYBYTE_GC_SPLIT_KEEP               (3072 * 1024)
+#define MOYBYTE_GC_SPLIT_KEEP               (1024 * 1024)
 // While a compiled or native cart's run reserves its need, the reserve is
 // this plus what the run has still to take: the run takes its share as it
 // loads, and the console's own Python (the pause card, a notice) still grows

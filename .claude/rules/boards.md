@@ -190,7 +190,7 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   Every area is a block of the PSRAM ledger's HEAP row, taken as 64 KB pages
   where it can be (`moybyte_patch_gc_ledger`; `native/moy_kernel/moy_mem.h`,
   THE HEAP; the design is `native/moy_kernel/memory_budget.md`), and a growth
-  leaves the C side the board's reserve: `MOYBYTE_GC_SPLIT_KEEP` (3 MB on the
+  leaves the C side the board's reserve: `MOYBYTE_GC_SPLIT_KEEP` (1 MB on the
   S3s) at the desk, `MOYBYTE_GC_SPLIT_LENT` (1 MB) plus what a compiled or
   native cart's run has still to take of the need it reserved while it runs
   (`moy_mem.h`, THE RUNS), none at the P4s' desk; without it
