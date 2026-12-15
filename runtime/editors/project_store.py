@@ -103,6 +103,23 @@ def _has_clips(sounds):
     return False
 
 
+def cart_text(ws, cart, key, read):
+    """`cart`'s `key` text: the dict's, or where a lean load left it out
+    (moy_carts.load) the folder's, `read(store, path)` on `ws`'s store inside
+    its session; None for none."""
+    if not cart:
+        return None
+    if key in cart or not cart.get("path"):
+        return cart.get(key)
+    store = getattr(ws, "carts_store", None)
+    if store is None:
+        return None
+    try:
+        return ws.with_sd(lambda: read(store, cart["path"]))
+    except Exception:  # noqa: BLE001
+        return None
+
+
 class ProjectStore:
     """The open cart's live data, its builders and its commit_* verbs (see the
     module docstring). `Project` subclasses it and adds the op histories."""
@@ -256,28 +273,11 @@ class ProjectStore:
 
     # -- builders -------------------------------------------------------------
 
-    def _text(self, cart, key, read):
-        """`cart`'s `key` text: the dict's, or where a lean load left it out
-        (moy_carts.load) the folder's, `read(path)` on the store inside its
-        session; None for none."""
-        if not cart:
-            return None
-        if key in cart or not cart.get("path"):
-            return cart.get(key)
-        ws = getattr(self, "ws", None)
-        store = getattr(ws, "carts_store", None)
-        if store is None:
-            return None
-        try:
-            return ws.with_sd(lambda: read(store, cart["path"]))
-        except Exception:  # noqa: BLE001
-            return None
-
     def _build_sheet(self, cart=None):
         # Build `cart`'s sprite sheet (default: the open cart), or a blank one when
         # there's no/bad art. The wallpaper runner passes a cart explicitly.
         cart = cart if cart is not None else self.cart
-        hexs = self._text(cart, "sprites", lambda st, p: st.load_sprites(p))
+        hexs = cart_text(getattr(self, "ws", None), cart, "sprites", lambda st, p: st.load_sprites(p))
         # A cart sheet is 512 tiles -- 16 cols x 32 rows, 128x256 px (moy
         # SPEC.md 3.2). Existing 128-line sheets (every pre-512 cart, every
         # PICO-8 import) parse into the TOP HALF with tile ids unchanged;
@@ -315,7 +315,7 @@ class ProjectStore:
         so map()/mget()/mset() are always callable (an empty map just blits
         nothing). The wallpaper runner passes a cart explicitly."""
         cart = cart if cart is not None else self.cart
-        blob = self._text(cart, "map", lambda st, p: st.load_map(p))
+        blob = cart_text(getattr(self, "ws", None), cart, "map", lambda st, p: st.load_map(p))
         if blob:
             try:
                 return TileMap.from_hex(blob)
@@ -333,7 +333,7 @@ class ProjectStore:
         for the run: fset writes here and the next map(..., layers) sees it,
         exactly like a sheet edit reaching the next spr()."""
         cart = cart if cart is not None else self.cart
-        blob = self._text(cart, "flags", lambda st, p: st.load_flags(p))
+        blob = cart_text(getattr(self, "ws", None), cart, "flags", lambda st, p: st.load_flags(p))
         if blob:
             try:
                 return _tile_flags(blob)
@@ -357,7 +357,7 @@ class ProjectStore:
                 if t is not None:
                     out[n] = t
             return out
-        return Scenes(self._text(cart, "scenes", read), names)
+        return Scenes(cart_text(getattr(self, "ws", None), cart, "scenes", read), names)
 
     def play_world(self, fresh=False, own=False):
         """The run's own map, scenes and tile flags (EDITOR_LAYOUT.md E-02): a
