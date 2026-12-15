@@ -1603,6 +1603,32 @@ static mp_obj_t mod_seed(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_seed_obj, 3, 5, mod_seed);
 
+// seed_version(path): the version of the cart in the folder `path`, or None
+// when its manifest does not read as one (moy_seed_version).
+static mp_obj_t mod_seed_version(mp_obj_t path) {
+    const char *p = path_arg(path);
+    int64_t v = 0;
+    int whole = 0;
+    GUARD_BEGIN
+    whole = moy_seed_version(p, &v);
+    GUARD_END
+    return whole ? mp_obj_new_int_from_ll(v) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_seed_version_obj, mod_seed_version);
+
+// seed_room(path, version): whether a seed at `version` is written into the
+// cart folder `path`, the folder made ready for it when it is (moy_seed_room).
+static mp_obj_t mod_seed_room(mp_obj_t path, mp_obj_t version) {
+    const char *p = path_arg(path);
+    int64_t v = (int64_t)mp_obj_get_ll(version);
+    int room = 0;
+    GUARD_BEGIN
+    room = moy_seed_room(p, v);
+    GUARD_END
+    return mp_obj_new_bool(room);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_seed_room_obj, mod_seed_room);
+
 // folder(title, ns): the folder a cart named `title` is stored in (moy_cat_folder).
 static mp_obj_t mod_folder(mp_obj_t title, mp_obj_t ns) {
     size_t tn;
@@ -2029,6 +2055,8 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_copy_files), MP_ROM_PTR(&mod_copy_files_obj) },
     { MP_ROM_QSTR(MP_QSTR_canon), MP_ROM_PTR(&mod_canon_obj) },
     { MP_ROM_QSTR(MP_QSTR_seed), MP_ROM_PTR(&mod_seed_obj) },
+    { MP_ROM_QSTR(MP_QSTR_seed_version), MP_ROM_PTR(&mod_seed_version_obj) },
+    { MP_ROM_QSTR(MP_QSTR_seed_room), MP_ROM_PTR(&mod_seed_room_obj) },
     { MP_ROM_QSTR(MP_QSTR_folder), MP_ROM_PTR(&mod_folder_obj) },
     { MP_ROM_QSTR(MP_QSTR_loads), MP_ROM_PTR(&mod_loads_obj) },
 };

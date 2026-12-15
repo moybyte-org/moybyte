@@ -31,6 +31,24 @@ from .input import InputState  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SYSTEM_CARTS = os.path.join(ROOT, "system_carts")
+# The board the windowed host simulates: the Waveshare's desk.
+WINDOWED_BOARD = os.path.join(ROOT, "firmware", "esp32_p4_wifi6_touch_lcd_7b")
+
+
+_BOARD_VALUES = {}
+
+
+def board_values(board_dir):
+    """What `board_dir`'s board.toml gives its runtime (tools/board_config.py's
+    board_values, the board's staged board_values.py), read once."""
+    if board_dir not in _BOARD_VALUES:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "board_config", os.path.join(ROOT, "tools", "board_config.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _BOARD_VALUES[board_dir] = mod.board_values(board_dir)
+    return _BOARD_VALUES[board_dir]
 WIDTH, HEIGHT = 320, 240        # the fixed GAME canvas (the console spec)
 HOST_INPUTS = (("local", "keys"),)   # the inputs it declares (Workstation.use_inputs)
 
@@ -339,6 +357,6 @@ def build_workstation(carts_dir=None, sys_size=None, font_scale=1,
     if windowed:
         from runtime.wm_windowed import WindowedWM
         ws.windowed_wm = WindowedWM
-        ws.sys_canvas.SLIDE_MS = 180      # the Waveshare's slide between screens (its moy_runtime.py)
+        ws.sys_canvas.SLIDE_MS = board_values(WINDOWED_BOARD)["SLIDE_MS"]
         ws.place_tier()
     return ws

@@ -31,6 +31,8 @@ from desktop_spine import build_desktop
 # Named CARTS because that is what it is to everything downstream -- the
 # compression is a storage detail of this one import.
 from carts_data import CARTS_Z as CARTS
+# This board's board.toml constants: its id and its gauge.
+from board_values import BOARD, BATTERY_ADC, BATTERY_RATIO
 from device_util import _ticks_ms, _ticks_diff, _diag_log
 from tdeck_input import TDeckInput
 from bus_store import BusStore
@@ -65,12 +67,6 @@ POWER_SAVE_MS = 300000          # 5 minutes; 0 disables
 # takes the keys "ball" (InputRouter.ball); a paired BLE keyboard is a desk
 # keyboard; the GT911 is touch, under which the hints keep the keys used last.
 INPUT_KINDS = (("kbd", "tdeck"), ("ball", "tdeck"), ("ble", "keys"), ("touch", "touch"))
-
-# The battery's gauge, board.toml's `battery` row (tests/test_board_toml.py
-# pins the two together): the cell on GPIO4 behind the board's 100k/100k
-# divider. No hold: the T-Deck's node never reads its charger apart.
-BATTERY_ADC = 4
-BATTERY_RATIO = 2
 
 # WHERE THE STORE LIVES WHEN THERE IS NO CARD. This board's carts normally live
 # on the TF card (moy_carts.CARTS_DIR, /sd/moybyte/carts) -- but a T-Deck with
@@ -154,7 +150,7 @@ def run_desktop(fps_cap=60):
                      1 if moy_input.task_stack_free() else 0),
                   diag)
 
-    d = build_desktop("Moybyte", "tdeck", comp, canvas, set_backlight, inp,
+    d = build_desktop("Moybyte", BOARD, comp, canvas, set_backlight, inp,
                       inputs=lambda: tdin.build(canvas.w, canvas.h),
                       keyboard=keyboard, seed_carts=CARTS,
                       power_save_ms=POWER_SAVE_MS,

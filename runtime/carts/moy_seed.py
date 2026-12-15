@@ -1,6 +1,5 @@
 # Map (grep -n a name to jump there):
 #   seed_builtins           a roster of cart dicts written to the store, by version
-#   _make_room              the version rule a seed is written by, everywhere
 #   seed_folders            cart folders seeded into a store (the browser's, the host's)
 #   adopt_bundle            a served bundle taken whole on a first visit
 #   seed_packed             the packed roster, one cart inflated at a time
@@ -23,72 +22,12 @@ the core, so `moy_carts` re-exports these names rather than the reverse.
 
 import json
 
-from moy_fs import (_bak_path, _exists, _forget_bak, _mkdir, _read, _read_bytes, _read_recover,
+from moy_fs import (_exists, _forget_bak, _mkdir, _read, _read_bytes, _read_recover,
                     _remove, _write, _write_atomic, _write_bytes)
 from moy_store_base import (CARTS_DIR, _has, _listing, _rmtree, _sibling_path, cart_path,
                             cart_folder, store_path, BUILTIN_NS, CART_EXT, VENDOR_KEY,
                             unseeded)
 from moy_fs import _native as _store
-
-
-def _cart_version(path):
-    """The integer "version" of an on-SD cart's manifest, or 0 when it has none
-    (or is unreadable). A pre-versioning cart therefore counts as the oldest, so
-    a versioned built-in always supersedes it on the next boot."""
-    try:
-        man = json.loads(_read_recover(path + "/manifest.json"))
-        if isinstance(man, dict):
-            return int(man.get("version", 0))
-    except Exception:  # noqa: BLE001 -- a bad manifest just reads as version 0
-        pass
-    return 0
-
-
-# The per-kid files kept across a destructive re-seed: pmem.bin is the cart's
-# save state / high scores (TIC-80 pmem), config.json is the kid's "Make it mine"
-# tuning. A version bump replaces CODE + ART but restores these over the fresh
-# copy, so updating a cart never wipes a kid's progress or settings.
-_RESEED_PRESERVE = ("pmem.bin", "config.json")
-
-
-def _has_manifest(path):
-    """Whether the cart folder at `path` has a manifest that reads as one: a
-    seeded folder is whole once it does (seed_builtins writes it last)."""
-    try:
-        return isinstance(json.loads(_read_recover(path + "/manifest.json")), dict)
-    except Exception:  # noqa: BLE001 -- unreadable is "not whole"
-        return False
-
-
-def _prune_for_reseed(path):
-    """Everything in a cart folder a re-seed replaces, removed: all but the
-    kid's saves and config (_RESEED_PRESERVE, their crash backups too) and
-    the manifest, which the new one replaces last."""
-    keep = _RESEED_PRESERVE + ("manifest.json",)
-    for name in _listing(path) or {}:
-        if name in keep or any(name == _bak_path(k) for k in keep):
-            continue
-        p = path + "/" + name
-        _rmtree(p)
-        _remove(p)
-
-
-def _make_room(d, version):
-    """Whether a seed at `version` is written into the cart folder `d`, the
-    folder made ready for it when it is: one that is absent takes it, one
-    whose manifest reads at `version` or newer does not, an older one is
-    pruned to the kid's saves and tuning, and one with no manifest that reads
-    (a seed a power cut stopped: nothing in it is the kid's) is removed."""
-    if not _exists(d):
-        return True
-    whole = _has_manifest(d)
-    if whole and version <= _cart_version(d):
-        return False
-    if whole:
-        _prune_for_reseed(d)
-    else:
-        _rmtree(d)
-    return True
 
 
 def seed_builtins(seed_list, root=CARTS_DIR, progress=None, ns=BUILTIN_NS):
@@ -108,6 +47,7 @@ def seed_builtins(seed_list, root=CARTS_DIR, progress=None, ns=BUILTIN_NS):
     replaced and the kid's data (pmem.bin saves, config.json tuning) stays.
     Pre-versioning carts read as version 0. A folder with no manifest that
     reads is a seed a power cut stopped, and is written again from nothing.
+    The rule is the store's `seed_room` (moy_seed.h), on every seed's path.
 
     `progress(done, total, title)` is called once per seed considered, so a
     boot screen can show a bar; a hook that raises is dropped, never fatal."""
@@ -141,7 +81,7 @@ def _pack(cart):
 # page hands the VM the served bundle as folders, and this decides what of it
 # the store takes: everything when the store has no cart yet (a first visit),
 # else only the SYSTEM carts (manifest `moybyte.system`) and a torn seed of
-# any, by the rules a board seeds its built-ins by (`_make_room`). The page writes what this reports into
+# any, by the rules a board seeds its built-ins by (the store's `seed_room`). The page writes what this reports into
 # its storage, removals first and in the order given.
 
 _PACK_SKIP = ("thumbs", "__pycache__")
@@ -167,9 +107,10 @@ def _folder_files(path, rel, out, depth=0):
     return out
 
 
-def _copy_cart(src, d, rel, keep):
-    """The cart folder `src` copied into `d`, each of `keep` already there left
-    as it is and the manifest last: the store-relative paths written."""
+def _copy_cart(src, d, rel):
+    """The cart folder `src` copied into `d`, each file `d` already holds left
+    as it is (what `seed_room` keeps of an older cart: the kid's) but the
+    manifest, which goes last: the store-relative paths written."""
     files = _folder_files(src, "", [])
     files = [f for f in files if f != "/manifest.json"] + (
         ["/manifest.json"] if "/manifest.json" in files else [])
@@ -177,7 +118,7 @@ def _copy_cart(src, d, rel, keep):
     wrote = []
     for f in files:
         name = f[1:]
-        if name in keep and _exists(d + "/" + name):
+        if name != "manifest.json" and _exists(d + "/" + name):
             continue
         segs = name.split("/")
         for k in range(1, len(segs)):
@@ -212,17 +153,14 @@ def seed_folders(src, root=CARTS_DIR, record=True):
         d = cart_path(root, name)
         there = _exists(d)
         # A non-system cart after the first visit: only a torn seed of one.
-        if not (first or not record or _is_system(man)
-                or (there and not _has_manifest(d))):
+        torn = there and _store.seed_version(d) is None
+        if not (first or not record or _is_system(man) or torn):
             continue
         before = _folder_files(d, name, []) if there else []
-        try:
-            version = int(man.get("version", 0))
-        except (TypeError, ValueError):
-            version = 0
-        if not _make_room(d, version):
+        room = _store.seed_room(d, _store.seed_version(src + "/" + name))
+        if not room:
             continue
-        wrote += _copy_cart(src + "/" + name, d, name, _RESEED_PRESERVE)
+        wrote += _copy_cart(src + "/" + name, d, name)
         removed += [r for r in before if not _exists(store_path(root, r))]
     return {"first": first, "wrote": wrote, "removed": removed,
             "served": served}
@@ -253,7 +191,7 @@ def adopt_bundle(src, dest, top=None, skip=None):
         _mkdir(dest)
         for n in sorted(names):
             if names[n] and not (skip and skip(n)):
-                wrote += _copy_cart(src + "/" + n, dest + "/" + n, n, ())
+                wrote += _copy_cart(src + "/" + n, dest + "/" + n, n)
     return {"first": first, "wrote": wrote, "removed": []}
 
 
@@ -359,7 +297,7 @@ def seed_packed(packed, root=CARTS_DIR, progress=None, only_new=False,
         name = cart_folder(title, ns)
         d = cart_path(root, name)
         there = _has(names, root, name)
-        if there and (only_new or int(version) <= _cart_version(d)):
+        if there and (only_new or _current(d, version)):
             continue
         if room is not None and not room():
             break
@@ -376,6 +314,13 @@ def seed_packed(packed, root=CARTS_DIR, progress=None, only_new=False,
             names[name] = True
         written += 1
     return written
+
+
+def _current(d, version):
+    """Whether the cart folder `d` is whole at `version` or newer: what the
+    store's `seed_room` leaves as it is, asked without readying the folder."""
+    had = _store.seed_version(d)
+    return had is not None and int(version) <= had
 
 
 # -- which roster is this? ----------------------------------------------------

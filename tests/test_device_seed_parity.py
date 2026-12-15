@@ -60,6 +60,8 @@ def _load_moy_runtime():
     sys.path.insert(0, str(ROOT / "tools"))
     import gen_device_carts
     sys.modules["carts_data"] = gen_device_carts.as_module(str(SYSTEM_CARTS))
+    from tools import board_config
+    sys.modules["board_values"] = board_config.board_values_as_module(FW)
     spec = importlib.util.spec_from_file_location(
         "moy_runtime", FW / "modules" / "moy_runtime.py")
     module = importlib.util.module_from_spec(spec)

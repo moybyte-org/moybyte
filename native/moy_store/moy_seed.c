@@ -249,33 +249,34 @@ static int put_folder(const char *d, const char *sub, const char *ext, span_t ob
     return rc;
 }
 
-// The version of the cart in `d`, 0 for none; `*whole` says whether it has a
-// manifest that reads as one, which is what a seeded folder is once whole.
-static int64_t cart_version(const char *d, int *whole) {
+int moy_seed_version(const char *d, int64_t *ver) {
     size_t pn;
     char *p = path3(d, "manifest.json", NULL, &pn);
-    int64_t v = 0;
+    int whole = 0;
     moy_buf_t b;
-    *whole = 0;
+    *ver = 0;
     if (p != NULL && moy_fs_read(p, NULL, &b) == 0) {
         const char *s = moy_json_ws(b.p, b.p + b.n);
         const char *e = moy_json_value(s, b.p + b.n, 1u);
         if (e != NULL && moy_json_ws(e, b.p + b.n) == b.p + b.n && *s == '{') {
-            *whole = 1;
+            whole = 1;
             span_t f = get(s, e, "version");
             int64_t x;
-            if (f.v == NULL) {
-                v = 0;
-            } else if (moy_json_int(f.v, f.e, &x) == 1) {
-                v = x;
-            } else if (moy_json_int(f.v, f.e, &x) == 2 && *f.v != '-') {
-                v = INT64_MAX;
+            int r = f.v != NULL ? moy_json_int(f.v, f.e, &x) : 0;
+            if (r == 1) {
+                *ver = x;
+            } else if (r == 2) {            // past int64: its bound, on its side
+                const char *q = f.v;
+                while (q < f.e && (*q == '"' || *q == ' ' || *q == '\t')) {
+                    q++;
+                }
+                *ver = q < f.e && *q == '-' ? INT64_MIN : INT64_MAX;
             }
         }
         moy_buf_free(&b);
     }
     moy_store_free(p, pn);
-    return v;
+    return whole;
 }
 
 // `v` in decimal: the store's own, since an image's printf may lack %lld.
@@ -648,6 +649,23 @@ static void prune(const char *d) {
     moy_store_free(l.n, l.cap * sizeof(size_t));
 }
 
+int moy_seed_room(const char *d, int64_t ver) {
+    if (!moy_fs_exists(d)) {
+        return 1;
+    }
+    int64_t had;
+    int whole = moy_seed_version(d, &had);
+    if (whole && ver <= had) {
+        return 0;
+    }
+    if (whole) {
+        prune(d);                       // an older cart: its saves and config stay
+    } else {
+        moy_cat_rmtree(d);              // a seed the power cut: nothing in it is the kid's
+    }
+    return 1;
+}
+
 int moy_seed_write(const char *root, const char *folder, const char *json,
                    size_t n) {
     const char *c = moy_json_ws(json, json + n);
@@ -678,19 +696,10 @@ int moy_seed_write(const char *root, const char *folder, const char *json,
         return -MOY_ENOMEM;
     }
     int rc = 0;
-    if (moy_fs_exists(d)) {
-        int whole;
-        int64_t had = cart_version(d, &whole);
-        if (whole && ver <= had) {
-            moy_store_free(d, dn);
-            moy_store_free(main, main_n + 1u);
-            return 0;
-        }
-        if (whole) {
-            prune(d);                   // an older cart: its saves and config stay
-        } else {
-            moy_cat_rmtree(d);          // a seed the power cut: nothing in it is the kid's
-        }
+    if (!moy_seed_room(d, ver)) {
+        moy_store_free(d, dn);
+        moy_store_free(main, main_n + 1u);
+        return 0;
     }
     moy_fs_mkdir(d);
     rc = put_str(d, main != NULL ? main : "main.py", src);

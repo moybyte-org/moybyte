@@ -34,18 +34,16 @@ owns the mount (LDO4, SDMMC slot 0), `device/card_store.py` the choice.
 # Named CARTS because that is what it is to everything downstream -- the
 # compression is a storage detail of this one import.
 from carts_data import CARTS_Z as CARTS
+# This board's board.toml constants: its id, its glass (the #203 chrome
+# tap-target floor's diagonal), its canvas's measured costs and its gauge.
+from board_values import (BOARD, PANEL_DIAGONAL_IN, LAYER_SHIFT_COST, SLIDE_MS,
+                          BATTERY_ADC, BATTERY_RATIO, BATTERY_HOLD_MV)
 
 GAME_W, GAME_H = 320, 240
 FONT_SCALE = 1                     # 1x everywhere (owner call, 2026-07-12): the 7"
                                    # 1024x600 fits CONTENT, not magnification --
                                    # geometry is resolution-driven; persisted
                                    # system/settings still overrides (Settings FONT SIZE)
-PANEL_DIAGONAL_IN = 7.0            # the glass, in inches -- board.toml [panel] is
-                                   # the authority and tests/test_board_toml.py
-                                   # pins the two together. It buys the #203 chrome
-                                   # tap-target floor: at ~170 PPI a 16px bar icon
-                                   # is 2.4mm, so interactive geometry lays out at
-                                   # scale 2 while every glyph stays at FONT_SCALE.
 # Internal-flash store root. NOT "/moybyte/..." -- a root-level dir named like an
 # importable module SHADOWS the frozen module of that name ('' precedes '.frozen'
 # on sys.path), and the first boot's seeded /moybyte dir broke the next boot's
@@ -126,19 +124,6 @@ def run_ppa_smoke(scale=2, iters=60):
 # out as unmeasured -- its 2.85W draw has never been split between the SoC and
 # the panel, and "one reading with the backlight blanked settles it".
 POWER_SAVE_MS = 300000          # 5 minutes
-# A layer's in-place shift (DeviceCanvas.LAYER_SHIFT_COST, measured in #58):
-# the 2D-DMA moves it (moy_ppa.shift_in), up in one transfer and down through
-# a scratch, for well under what its rows cost to draw; the CPU takes the few
-# the engine refuses.
-LAYER_SHIFT_COST = 500
-# The slide between two screens (DeviceCanvas.SLIDE_MS, runtime/shell/screens.py), ms.
-SLIDE_MS = 180
-# The battery's gauge, board.toml's `battery` row (tests/test_board_toml.py
-# pins the two together): J4's BAT on GPIO20 behind R92 200K / R93 100K, and
-# the ETA6098's 4.2 V hold, which says the board is on USB.
-BATTERY_ADC = 20
-BATTERY_RATIO = 3
-BATTERY_HOLD_MV = 4150
 
 
 def run_desktop(fps_cap=60):
@@ -158,7 +143,7 @@ def run_desktop(fps_cap=60):
     from p4_desktop import run_desktop as _run_desktop
 
     return _run_desktop(
-        name="Moybyte P4", link_id="p4",
+        name="Moybyte P4", link_id=BOARD,
         compositor=P4Compositor, set_backlight=set_backlight, touch_cls=Touch,
         font_scale=FONT_SCALE, panel_diagonal_in=PANEL_DIAGONAL_IN, seed_carts=CARTS,
         store_root=CARTS_ROOT, ota_dir=OTA_UPDATE_DIR,

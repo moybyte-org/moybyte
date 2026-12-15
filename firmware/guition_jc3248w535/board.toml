@@ -46,8 +46,8 @@ time. `wm_windowed.py` is still the wrong tier here; see its denial below."""
 # touch-ONLY. The other lever was tried first and rejected: FONT_SCALE 2 was
 # built, shipped and reverted the same day (#202, 2026-08-19) because 1x text
 # reads fine on this panel and 2x "looks bad" -- the problem was never
-# legibility. `modules/moy_runtime.py`'s PANEL_DIAGONAL_IN carries this number
-# to the console; tests/test_board_toml.py pins the two together.
+# legibility. The staging carries this number to the console as
+# `board_values.PANEL_DIAGONAL_IN`.
 diagonal_in = 3.5
 
 # ---------------------------------------------------------------------------

@@ -269,6 +269,11 @@ GENERATED = {
     "web": {"fonts_data", "uitree_pages", "uitree_lua", "release_keys"},
 }
 
+# ...and on every target the board's board.toml constants, which the staging
+# itself writes (tools/board_config.py, BOARD_VALUES).
+for _set in GENERATED.values():
+    _set.add("board_values")
+
 # Directory-shaped modules: a package staged wholesale rather than file by file.
 # The Zero's is EMPTY and is the only board's that is: `moybyte/` is the boards'
 # real InputState (plus the T-Deck keyboard matrix and the #69 poller), and the

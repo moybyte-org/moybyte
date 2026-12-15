@@ -30,6 +30,11 @@ from wire_input import TOUCH_BLE_INPUTS
 # compression is a storage detail of this one import.
 from carts_data import CARTS_Z as CARTS
 from device_canvas import SystemCanvas
+# This board's board.toml constants: its id and its glass, whose diagonal buys
+# the #203 chrome tap-target floor (at ~165 PPI a 16px bar icon is 2.5mm, so
+# interactive geometry lays out at scale 2 while every glyph stays at
+# FONT_SCALE).
+from board_values import BOARD, PANEL_DIAGONAL_IN
 
 _census("imports")
 
@@ -37,15 +42,9 @@ GAME_W, GAME_H = 320, 240
 FONT_SCALE = 1                 # 2x was BUILT AND REVERTED on owner verdict
                                # (2026-08-19, same day): text at 1x reads fine on
                                # this glass and 2x "looks bad" -- the real problem
-                               # is TAP TARGETS, and PANEL_DIAGONAL_IN below is
-                               # the lever that answers them. Do not re-flip this
+                               # is TAP TARGETS, and PANEL_DIAGONAL_IN is the
+                               # lever that answers them. Do not re-flip this
                                # constant to solve tap size.
-PANEL_DIAGONAL_IN = 3.5        # the glass, in inches -- board.toml [panel] is the
-                               # authority and tests/test_board_toml.py pins the
-                               # two together. It buys the #203 chrome tap-target
-                               # floor: at ~165 PPI a 16px bar icon is 2.5mm, so
-                               # interactive geometry lays out at scale 2 while
-                               # every glyph stays at FONT_SCALE.
 # Internal-flash store root -- the P4's arrangement and the P4's hard-learned
 # name rule: NOT "/moybyte/..." (a root-level VFS dir named like a frozen
 # module SHADOWS it; '' precedes '.frozen' on sys.path).
@@ -106,7 +105,7 @@ def run_desktop(fps_cap=60):
     _census("panel")
     inp, keyboard = make_input()
 
-    d = build_desktop("Moybyte Guition", "guition_s3", comp, sys_canvas,
+    d = build_desktop("Moybyte Guition", BOARD, comp, sys_canvas,
                       set_backlight, inp,
                       inputs=lambda: make_touch(sys_canvas.w, sys_canvas.h),
                       keyboard=keyboard, seed_carts=CARTS,

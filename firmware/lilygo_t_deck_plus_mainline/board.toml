@@ -562,6 +562,8 @@ class = "class"
 api = "brightness"
 pins = {bl = 42}
 
+# The gauge (device/battery.py): the cell on GPIO4 behind the board's
+# 100k/100k divider. No hold: the T-Deck's node never reads its charger apart.
 [[hardware.resource]]
 name = "battery"
 check = "battery"

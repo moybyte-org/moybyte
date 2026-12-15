@@ -575,8 +575,8 @@ class DeviceCanvas:
     SHIFT_COST = None
     LAYER_SHIFT_COST = None
     # How long the slide between two screens runs on this glass, ms
-    # (runtime/shell/screens.py): the board's `SLIDE_MS` (a P4 board's
-    # moy_runtime.py, through p4_desktop.run_desktop); None where the board
+    # (runtime/shell/screens.py): the board's `SLIDE_MS` (its board.toml
+    # `[canvas] slide_ms`, through p4_desktop.run_desktop); None where the board
     # names none, and the switch cuts.
     SLIDE_MS = None
     # The clears this canvas took (`cls`): an editor handle's rows read it

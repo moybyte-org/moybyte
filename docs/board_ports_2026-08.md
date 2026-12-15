@@ -177,7 +177,11 @@ kernel's bus clock, the SPI panel's write clock, a card's LDO, the speaker's
 controller, rate and codec, the touch controller) in a `[profile]` table,
 generated into the image and read at boot through one reader
 (`native/moy_kernel/moy_board.h`; `tests/test_board_profile.py` holds each
-board's profile complete for what it takes). `mpconfigboard.h` carries what
+board's profile complete for what it takes). The constants its runtime
+reads (its id, its glass's diagonal and rotation, its canvas's measured costs,
+its gauge) are board.toml's too, staged beside its modules as
+`board_values.py` (`tools/board_config.py`'s `board_values`), which
+`moy_runtime.py` imports and never restates. `mpconfigboard.h` carries what
 decides which C is compiled in. Add the Makefile build target and the CI
 matrix row. Run
 `make test`: the staging-closure/board-toml suites must pass before any

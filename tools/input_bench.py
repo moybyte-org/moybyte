@@ -1691,7 +1691,7 @@ def _ib_own(title):
         if e[0] != title:
             continue
         d = _ms.cart_path(ws.carts_root, _ms.cart_folder(title, _ms.BUILTIN_NS))
-        if _ms._cart_version(d) == int(e[1]):
+        if __import__('moy_store').seed_version(d) == int(e[1]):
             return int(e[1])
         _ms._remove(d + '/manifest.json')
         __import__('moy_store').forget_bak(d + '/manifest.json')

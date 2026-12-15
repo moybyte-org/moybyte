@@ -1145,14 +1145,16 @@ def test_moycore_hardware_learned_constraints_pinned():
 def test_each_p4_board_says_what_its_layers_in_place_shift_costs():
     """A layer's in-place shift costs what the board's engine for it costs
     (the Waveshare's 2D-DMA, the Guition's CPU behind its rotate), so each
-    P4 board's runtime names its own LAYER_SHIFT_COST and hands it to the
-    shared P4 body, which gives it to the system canvas its layers come
-    from; measured in #58."""
+    P4 board's board.toml states its `[canvas] layer_shift_cost` and its
+    runtime hands it to the shared P4 body, which gives it to the system
+    canvas its layers come from; measured in #58."""
     body = (_REPO / "device" / "p4_desktop.py").read_text()
     assert "sys_canvas.shift_costs(None, layer_shift_cost)" in body
-    for board in ("esp32_p4_wifi6_touch_lcd_7b", "guition_jc8012p4a1c"):
+    for board in ("esp32_p4_wifi6_touch_lcd_7b", "guition_jc8012p4a1c",
+                  "elecrow_crowpanel_p4_10_1"):
+        cost = board_config.board_values(_REPO / "firmware" / board)["LAYER_SHIFT_COST"]
+        assert cost and cost > 0, board
         src = (_REPO / "firmware" / board / "modules" / "moy_runtime.py").read_text()
-        assert re.search(r"^LAYER_SHIFT_COST = \d+$", src, re.M), board
         assert "layer_shift_cost=LAYER_SHIFT_COST" in src, board
 
 
