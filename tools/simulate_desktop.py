@@ -487,7 +487,8 @@ def build_workstation(args):
     sys_size = parse_size(args.size)
     diagonal = args.diagonal
     if diagonal is None and args.windowed:
-        diagonal = layout_base.desk_diagonal_in(*sys_size)
+        diagonal = layout_base.desk_diagonal_in(sys_size[0], sys_size[1],
+                                                host_app.desk_glass())
     return host_app.build_workstation(args.save_dir, sys_size=sys_size,
                                       font_scale=args.font_scale,
                                       windowed=args.windowed, kernel_input=True,

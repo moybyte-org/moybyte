@@ -61,6 +61,7 @@ import page_link
 import web_canvas
 import web_input
 import web_vfs
+from board_values import DESK_GLASS
 from idle_ladder import ROWS as _IDLE_ROWS
 from moy_input import InputTable
 from audio_session import PcmPump, console_volume
@@ -1316,12 +1317,13 @@ def glass(w, h, zoom, zooms):
 def glass_in(w, h):
     """The diagonal a `w` x `h` page glass declares: where it holds the
     desk's room (`layout_base.desk_room`), the P4's glass at the P4's pixel
-    density (`layout_base.desk_diagonal_in`), so it lays out on the desk's
+    density (`layout_base.desk_diagonal_in` over board.toml's DESK_GLASS),
+    so it lays out on the desk's
     metrics and tap floor as that board does at any page size; below it
     none, as the T-Deck declares none, so a phone and a small window lay
     out the handheld at its chrome scale."""
     if layout_base.desk_room(w, h, 1):
-        return layout_base.desk_diagonal_in(w, h)
+        return layout_base.desk_diagonal_in(w, h, DESK_GLASS)
     return None
 
 

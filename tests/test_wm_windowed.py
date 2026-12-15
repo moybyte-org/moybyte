@@ -5296,7 +5296,7 @@ def test_a_zoomed_glass_resizes_live_and_keeps_what_runs(tmp_path):
     desk; a glass with no desk room holds console mode with the windows
     parked; room again gives the desk back with them; the Text size row
     gives way to UI size there."""
-    from runtime.host_app import ConsoleDriver
+    from runtime.host_app import ConsoleDriver, desk_glass
     from runtime import layout_base as lb
     ws = _moy_desk(tmp_path)
     ws.look.zoom_glass(0, (0, 100, 200))
@@ -5306,31 +5306,31 @@ def test_a_zoomed_glass_resizes_live_and_keeps_what_runs(tmp_path):
         drv.frame(1 / 30)
     wm = ws.wm
     assert ws.look.font_scales() == (1,)
-    assert ws.resize_glass(1920, 1080, lb.desk_diagonal_in(1920, 1080))
+    assert ws.resize_glass(1920, 1080, lb.desk_diagonal_in(1920, 1080, desk_glass()))
     drv.frame(1 / 30)
     assert (ws.sys_canvas.w, ws.sys_canvas.h) == (1920, 1080)
     assert wm.mode == "desktop" and set(wm.z_order) >= {"files", "terminal"}
     assert wm.focus_key == "files"
     win = wm.windows["files"]
     win.x = 1900                                   # hangs off the right edge
-    ws.resize_glass(1100, 640, lb.desk_diagonal_in(1100, 640))
+    ws.resize_glass(1100, 640, lb.desk_diagonal_in(1100, 640, desk_glass()))
     drv.frame(1 / 30)
     dx, dy, dw, dh = wm.desk_rect()
     assert win.x + win.w <= dx + dw and win.buf is not None
-    ws.resize_glass(569, 240, lb.desk_diagonal_in(569, 240))
+    ws.resize_glass(569, 240, lb.desk_diagonal_in(569, 240, desk_glass()))
     drv.frame(1 / 30)
     assert ws.wm is wm and wm.mode == "console" and ws.metric_class == lb.HANDHELD
     assert {"files", "terminal"} <= set(wm.parked.wins)
     wm.leave_console()
     assert wm.mode == "console", "no desk without its room"
-    ws.resize_glass(1280, 720, lb.desk_diagonal_in(1280, 720))
+    ws.resize_glass(1280, 720, lb.desk_diagonal_in(1280, 720, desk_glass()))
     drv.frame(1 / 30)
     assert wm.mode == "desktop" and {"files", "terminal"} <= set(wm.z_order)
     assert ws.metric_class == lb.DESK
 
 
 def test_the_user_s_console_mode_stays_across_a_resize(tmp_path):
-    from runtime.host_app import ConsoleDriver
+    from runtime.host_app import ConsoleDriver, desk_glass
     from runtime import layout_base as lb
     ws = _moy_desk(tmp_path)
     ws.look.zoom_glass(0, (0, 100))
@@ -5354,7 +5354,7 @@ def test_the_user_s_console_mode_stays_across_a_resize(tmp_path):
     assert not ws.wm.play_in_window() and ws.wm.mode == "console"
     ws.home.go_home()
     drv.frame(1 / 30)
-    ws.resize_glass(1920, 1080, lb.desk_diagonal_in(1920, 1080))
+    ws.resize_glass(1920, 1080, lb.desk_diagonal_in(1920, 1080, desk_glass()))
     drv.frame(1 / 30)
     assert ws.wm.mode == "console"
     assert ws.bar_layer.draws_back("home")

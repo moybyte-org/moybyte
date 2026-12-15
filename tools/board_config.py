@@ -1235,6 +1235,22 @@ CANVAS_PARAMS = ("layer_shift_cost", "slide_ms")
 BOARD_VALUES = "board_values.py"
 
 
+def glass(board_dir):
+    """(diagonal_in, w, h): the glass `board_dir`'s board.toml declares, its
+    [panel] diagonal_in across its `panel` resource's check_canvas pixels;
+    None where it declares no diagonal."""
+    cfg = load(board_dir)
+    diag = cfg.get("panel", {}).get("diagonal_in")
+    if diag is None:
+        return None
+    wh = [r.get("check_canvas") for r in cfg.get("hardware", {}).get("resource", [])
+          if r.get("name") == "panel" and r.get("check_canvas")]
+    if not wh:
+        raise ValueError("%s/board.toml declares [panel] diagonal_in without its "
+                         "panel's check_canvas" % board_dir)
+    return (float(diag), int(wh[0][0]), int(wh[0][1]))
+
+
 def board_values(board_dir):
     """{NAME: value}: the constants board.toml gives a board's runtime, every
     name on every board, None where the board names none (a lever a board
@@ -1250,6 +1266,9 @@ def board_values(board_dir):
       BATTERY_RATIO      hold_mv (device/battery.py), where the row names a
       BATTERY_HOLD_MV    pin and the board reads it (api "battery"; a
                          power manager's row names none)
+      DESK_GLASS         [panel] desk_glass, on a tier without glass of its
+                         own (the browser's): the board whose glass a desk
+                         there declares, as that board's `glass`
     """
     cfg = load(board_dir)
     where = "%s/board.toml" % board_dir
@@ -1262,6 +1281,11 @@ def board_values(board_dir):
             raise ValueError("%s [canvas] %s must be a whole number > 0" % (where, key))
     panel = cfg.get("panel", {})
     diag, rot = panel.get("diagonal_in"), panel.get("rotation")
+    desk = panel.get("desk_glass")
+    if desk is not None:
+        desk = glass(Path(board_dir).parent / desk)
+        if desk is None:
+            raise ValueError("%s [panel] desk_glass names a board without glass" % where)
     if diag is not None and (isinstance(diag, bool) or not isinstance(diag, (int, float))
                              or diag <= 0):
         raise ValueError("%s [panel] diagonal_in must be inches > 0" % where)
@@ -1280,6 +1304,7 @@ def board_values(board_dir):
         "BATTERY_ADC": bat.get("pins", {}).get("adc"),
         "BATTERY_RATIO": bat.get("ratio"),
         "BATTERY_HOLD_MV": bat.get("hold_mv"),
+        "DESK_GLASS": desk,
     }
 
 

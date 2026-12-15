@@ -39,22 +39,6 @@ from carts_data import CARTS_Z as CARTS
 # measured costs (no slide: a screen switch cuts here).
 from board_values import BOARD, PANEL_DIAGONAL_IN, ROTATION, LAYER_SHIFT_COST, SLIDE_MS
 
-GAME_W, GAME_H = 320, 240
-FONT_SCALE = 1                     # 1x, the Waveshare's call carried over: this
-                                   # 10.1" 800x1280 is ~150 PPI against the 7"
-                                   # 1024x600's ~170 -- the same legibility
-                                   # class; Settings FONT SIZE persists overrides
-# Internal-flash store root, the one a card-less boot uses. NOT "/moybyte/..." --
-# a root-level dir named like an importable module SHADOWS the frozen module of
-# that name (the Waveshare's hardware-learned rule, 2026-07-08; same MicroPython,
-# same rule).
-CARTS_ROOT = "/moy/carts"
-# The OTA directory (#53) -- a copied image, the pending marker, the C6's
-# image: the internal VFS whether or not a card holds the carts, NOT under
-# /moy/carts (the store scans that directory). A WiFi firmware update streams
-# into the inactive slot and stages nothing here.
-OTA_UPDATE_DIR = "/moy/update"
-
 
 def P4Compositor():
     """The kernel's rotated DSI compositor over this glass: the landscape desk
@@ -97,20 +81,7 @@ def run_ppa_smoke(scale=2, iters=60):
     """
     from moy_glass import backlight as set_backlight
     from p4_canvas import run_ppa_smoke as _smoke
-    _smoke(P4Compositor(), set_backlight, scale=scale, iters=iters,
-           game_w=GAME_W, game_h=GAME_H)
-
-
-# Idle screen blank (#58): milliseconds of NO INPUT before the panel goes dark,
-# so the board can sit plugged in for days without a lit screen. 0 disables it.
-# Overridable before boot (`import moy_runtime; moy_runtime.POWER_SAVE_MS = ...`)
-# and at runtime over the serial `power` command.
-#
-# This is a DARK SCREEN, not a suspend, and deliberately so: the loop keeps
-# running, a cart mid-run keeps ticking, and the serial dev channel stays live,
-# because the on-glass harness (#156) has to reach a board that has been idle
-# for hours.
-POWER_SAVE_MS = 300000          # 5 minutes
+    _smoke(P4Compositor(), set_backlight, scale=scale, iters=iters)
 
 
 def run_desktop(fps_cap=60):
@@ -132,7 +103,5 @@ def run_desktop(fps_cap=60):
     return _run_desktop(
         name="Moybyte Guition P4", link_id=BOARD,
         compositor=P4Compositor, set_backlight=set_backlight, touch_cls=Touch,
-        font_scale=FONT_SCALE, panel_diagonal_in=PANEL_DIAGONAL_IN, seed_carts=CARTS,
-        store_root=CARTS_ROOT, ota_dir=OTA_UPDATE_DIR,
-        power_save_ms=POWER_SAVE_MS, game_wh=(GAME_W, GAME_H), fps_cap=fps_cap,
+        panel_diagonal_in=PANEL_DIAGONAL_IN, seed_carts=CARTS, fps_cap=fps_cap,
         layer_shift_cost=LAYER_SHIFT_COST, slide_ms=SLIDE_MS)

@@ -9,6 +9,8 @@ import sys
 
 import pytest
 
+from web_host import import_web_boot
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -20,7 +22,7 @@ def booted(monkeypatch):
             sys.path.insert(0, d)
     try:
         import moy_sync
-        import web_boot
+        web_boot = import_web_boot()
     except Exception as exc:  # noqa: BLE001 -- a wasm-only dep would skip, not fail
         pytest.skip("web_boot not importable on the host: %s" % exc)
     saved = dict(web_boot._S)

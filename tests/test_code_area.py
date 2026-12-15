@@ -287,6 +287,48 @@ print("NOAREA", moy_code.area(), r.where, ns["ans"])
     assert got["NOAREA"] == "None ram 43"
 
 
+def test_an_edit_that_keeps_the_size_and_the_time_runs_its_new_code(tmp_path):
+    """An extent is filed under its cart's code as it reads: a main.mpy
+    replaced by one of the same size whose time is kept (an edit inside
+    FAT's two seconds, a restore that keeps times) runs the new code, never
+    the extent of the old."""
+    cart = tmp_path / "c.moy"
+    cart.mkdir()
+    old, new = _mpy(tmp_path).read_bytes(), _mpy(tmp_path, CART.replace("41", "31")).read_bytes()
+    assert len(old) == len(new) and old != new
+    (cart / "main.mpy").write_bytes(old)
+    (tmp_path / "new.mpy").write_bytes(new)
+    out = _run(tmp_path, '''
+import moy_store, os
+import code_area
+moy_store.kvol_load(None, 4000)
+cart = {"id": "moybyte.c", "path": %r, "version": 1, "main": "main.mpy"}
+ns = {"add": 100}
+r = code_area.run(cart, ns)
+print("OLD", r.where, ns["ans"])
+r.release()
+main = cart["path"] + "/main.mpy"
+was = os.stat(main)
+open(main, "wb").write(open(%r, "rb").read())
+
+
+class KeptTime:                             # the edit kept main's size and time
+    def stat(self, p):
+        return was if p == main else os.stat(p)
+
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+
+code_area.os = KeptTime()
+ns = {"add": 100}
+r = code_area.run(cart, ns)
+print("NEW", r.where, ns["ans"])
+''' % (str(cart), str(tmp_path / "new.mpy")))
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert got == {"OLD": "area 142", "NEW": "area 132"}
+
+
 def test_an_install_writes_its_image_from_the_files_as_they_lie(tmp_path):
     """The extent is the ROMFS image of the cart's files (`romfs`), but its
     bytes come from the files by the C writer (`moy_code.put_file`'s pieces):

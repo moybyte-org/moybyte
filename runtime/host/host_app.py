@@ -35,20 +35,37 @@ SYSTEM_CARTS = os.path.join(ROOT, "system_carts")
 WINDOWED_BOARD = os.path.join(ROOT, "firmware", "esp32_p4_wifi6_touch_lcd_7b")
 
 
-_BOARD_VALUES = {}
+_BOARD_CONFIG = []
+_READ = {}
 
 
-def board_values(board_dir):
-    """What `board_dir`'s board.toml gives its runtime (tools/board_config.py's
-    board_values, the board's staged board_values.py), read once."""
-    if board_dir not in _BOARD_VALUES:
+def _board_config():
+    """tools/board_config.py, loaded once."""
+    if not _BOARD_CONFIG:
         import importlib.util
         spec = importlib.util.spec_from_file_location(
             "board_config", os.path.join(ROOT, "tools", "board_config.py"))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        _BOARD_VALUES[board_dir] = mod.board_values(board_dir)
-    return _BOARD_VALUES[board_dir]
+        _BOARD_CONFIG.append(mod)
+    return _BOARD_CONFIG[0]
+
+
+def board_values(board_dir):
+    """What `board_dir`'s board.toml gives its runtime (tools/board_config.py's
+    board_values, the board's staged board_values.py), read once."""
+    if ("values", board_dir) not in _READ:
+        _READ["values", board_dir] = _board_config().board_values(board_dir)
+    return _READ["values", board_dir]
+
+
+def desk_glass():
+    """(diagonal_in, w, h): the glass of the board the windowed host
+    simulates (tools/board_config.py's `glass`), which its desk declares at
+    that board's density (`layout_base.desk_diagonal_in`), read once."""
+    if "glass" not in _READ:
+        _READ["glass"] = _board_config().glass(WINDOWED_BOARD)
+    return _READ["glass"]
 WIDTH, HEIGHT = 320, 240        # the fixed GAME canvas (the console spec)
 HOST_INPUTS = (("local", "keys"),)   # the inputs it declares (Workstation.use_inputs)
 

@@ -25,6 +25,8 @@ from pathlib import Path
 
 import pytest
 
+from web_host import import_web_boot
+
 ROOT = Path(__file__).resolve().parent.parent
 
 from runtime import app_context as _ac        # noqa: E402
@@ -1041,7 +1043,7 @@ def test_a_pages_site_carts_are_its_own_and_a_dropped_cart_is_asked(tmp_path):
         if str(root / p) not in sys.path:
             sys.path.insert(0, str(root / p))
     try:
-        import web_boot
+        web_boot = import_web_boot()
     except Exception as exc:  # noqa: BLE001 -- a wasm-only dep would skip, not fail
         pytest.skip("web_boot not importable on the host: %s" % exc)
     from runtime import moy_sync
