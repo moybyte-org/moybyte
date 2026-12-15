@@ -105,6 +105,9 @@ void uit_close(uit_t *e);
 const char *uit_error(const uit_t *e);
 // The contract's code of the last error when it was UIT_E_CHECK ("T02"), else "".
 const char *uit_error_code(const uit_t *e);
+// The fix for that code where the engine's own checks raised it (its compiler,
+// uit_derive, uit_live, uit_want_focus): one line, the same on every front; "" else.
+const char *uit_error_fix(const uit_t *e);
 
 // -- the API's prop check: moy_uitree_check.h ----------------------------------
 

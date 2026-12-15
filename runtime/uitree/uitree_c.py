@@ -178,20 +178,6 @@ _DOC = "#doc"               # a document's model: its state's name and this
 LOWERED = "lowered"         # an engine's root once its page is in the store: the Python tree is gone
 E_CHECK = -6                # UIT_E_CHECK: a mistake the contract names, its code `error_code()`
 E_GAP = -3                  # UIT_E_KIND: what this engine does not draw yet
-# each code C raises (its compiler, `uit_derive`, `uit_live`, `uit_want_focus`), with its fix
-FIXES = {"T01": "the template's syntax: {name}, {name|fmt %d}, {cond?a:b}; '{{' for a brace, '\\:' for a colon "
-                "in a branch",
-         "T02": "name a declared state, a field of the rows, a system value or a label table",
-         "T03": "name a value of the type the site takes",
-         "T04": "a label for each value of the enum, True and False for a bool, else \"_\"",
-         "T05": "{sel.field} outside a list; {.field} and @current inside ui.rows",
-         "C01": 'a bare condition: shown="on", "!busy", "mode=edit", "a && !b"; and is &&, or is ||',
-         "C02": "a condition needing && and || is a derive, named here",
-         "C03": "a condition with brackets is a derive, named here",
-         "G01": "compute one of the derives in a handler",
-         "N04": "a size class: @wide, @desk, @tall, @handheld",
-         "N08": "a key one shown node has: key the two apart, or show one at a time",
-         "L03": "lend to two sites, or show one of the two rows at a time"}
 
 
 class _TextEditor:
@@ -368,7 +354,8 @@ class CEngine(Engine):
         what this engine does not draw yet (EngineGap)."""
         if r == E_CHECK:
             code = self._x.error_code()
-            raise S.UIError(code, "%s: %s" % (what, self._x.error()), where=where or ("?", 0), fix=FIXES[code])
+            raise S.UIError(code, "%s: %s" % (what, self._x.error()), where=where or ("?", 0),
+                            fix=self._x.error_fix() or None)
         raise EngineGap("%s (%s)" % (what, self._x.error()))
 
     # -- declarations ----------------------------------------------------------

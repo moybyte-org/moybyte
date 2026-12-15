@@ -47,6 +47,7 @@ _SIGS = (
     ("uit_free", [_P], None),
     ("uit_error", [_P], _S),
     ("uit_error_code", [_P], _S),
+    ("uit_error_fix", [_P], _S),
     ("uit_state", [_P, _S, _I, _S, _Z], _I),
     ("uit_model", [_P, _I, _S, _Z, _S, _I, _I], _I),
     ("uit_field_enum", [_P, _I, _I, _S, _Z], _I),
@@ -268,6 +269,9 @@ class Engine:
 
     def error_code(self):
         return self._L.uit_error_code(self._e).decode("ascii")
+
+    def error_fix(self):
+        return self._L.uit_error_fix(self._e).decode("utf-8")
 
     def state(self, name, ty, values):
         return self._L.uit_state(self._e, b(name), ty, values, len(values) if values else 0)

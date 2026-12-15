@@ -104,6 +104,13 @@ static mp_obj_t eng_error_code(mp_obj_t self)
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(eng_error_code_obj, eng_error_code);
 
+static mp_obj_t eng_error_fix(mp_obj_t self)
+{
+    const char *s = uit_error_fix(eng(self));
+    return mp_obj_new_str(s, strlen(s));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(eng_error_fix_obj, eng_error_fix);
+
 static mp_obj_t eng_state(size_t n, const mp_obj_t *a)
 {
     (void)n;
@@ -1261,6 +1268,7 @@ static const mp_rom_map_elem_t eng_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___del__), MP_ROM_PTR(&eng_del_obj) },
     { MP_ROM_QSTR(MP_QSTR_error), MP_ROM_PTR(&eng_error_obj) },
     { MP_ROM_QSTR(MP_QSTR_error_code), MP_ROM_PTR(&eng_error_code_obj) },
+    { MP_ROM_QSTR(MP_QSTR_error_fix), MP_ROM_PTR(&eng_error_fix_obj) },
     { MP_ROM_QSTR(MP_QSTR_state), MP_ROM_PTR(&eng_state_obj) },
     { MP_ROM_QSTR(MP_QSTR_model), MP_ROM_PTR(&eng_model_obj) },
     { MP_ROM_QSTR(MP_QSTR_field_enum), MP_ROM_PTR(&eng_field_enum_obj) },

@@ -38,6 +38,10 @@ PY_FILES = [str(runtime_file(f)) for f in
 LUA_FILES = [str(runtime_file("lua_ext.py").parent / f)
              for f in ("uitree.lua", "uitree_engine.lua", "uitree_check.lua")] + \
             [os.path.join(ROOT, "tools", "uitree_lua_check.py")]
+# the engine's own checks, which every front that lowers into it raises (its compiler, the
+# derives, the frame's focus and lending): moy_uitree.c names each code with its fix
+ENGINE_FILES = [os.path.join(ROOT, "native", "moy_uitree", f)
+                for f in ("moy_uitree.c", "moy_uitree_lang.c", "moy_uitree_walk.c")]
 CODE = re.compile(r'"([A-Z][0-9]{2})"')
 
 # Python stores a kind's head under a prop of SCHEMA; the table's head is positional
@@ -74,7 +78,7 @@ def python_facts():
     verbs |= {n for n in TABLE["verbs"] if hasattr(U, n)}         # a verb that is an object (ui.pictures)
     if hasattr(U, "sys"):
         verbs.add("sys")
-    return {"codes": _codes(PY_FILES), "kinds": kinds, "common": {"shown"}, "action": action, "hook": hook,
+    return {"codes": _codes(PY_FILES + ENGINE_FILES), "kinds": kinds, "common": {"shown"}, "action": action, "hook": hook,
             "page": kinds["page"], "takes": set(U.TAKES), "roles": set(U.ROLES), "shell_roles": set(),
             "verbs": verbs, "retired_live": retired_live, "app": set(U.APP_FIELDS)}
 
@@ -109,7 +113,7 @@ def lua_facts():
         if (k in f["verbs"] or "made_by" in d) and not _shell(d):
             f["kinds"][k] = {p for p, pd in d["props"].items() if own.get("%s.%s" % (k, p), True) and not _shell(pd)}
     f["kinds"]["page"] = f["page"]
-    f["codes"] = _codes(LUA_FILES)
+    f["codes"] = _codes(LUA_FILES + ENGINE_FILES)
     f["retired_live"] = {v for v in TABLE["retired"]["verbs"] if v in f["verbs"]}
     return f
 

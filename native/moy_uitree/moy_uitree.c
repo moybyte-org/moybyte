@@ -489,6 +489,31 @@ const char *uit_error_code(const uit_t *e)
     return e->code;
 }
 
+// each code the engine's own checks raise (its compiler, uit_derive, uit_live,
+// uit_want_focus), with its fix: every front's message for it
+static const char *const FIXES[][2] = {
+    {"T01", "the template's syntax: {name}, {name|fmt %d}, {cond?a:b}; '{{' for a brace, '\\:' for a colon in a branch"},
+    {"T02", "name a declared state, a field of the rows, a system value or a label table"},
+    {"T03", "name a value of the type the site takes"},
+    {"T04", "a label for each value of the enum, True and False for a bool, else \"_\""},
+    {"T05", "{sel.field} outside a list; {.field} and @current inside ui.rows"},
+    {"C01", "a bare condition: shown=\"on\", \"!busy\", \"mode=edit\", \"a && !b\"; and is &&, or is ||"},
+    {"C02", "a condition needing && and || is a derive, named here"},
+    {"C03", "a condition with brackets is a derive, named here"},
+    {"G01", "compute one of the derives in a handler"},
+    {"N04", "a size class: @wide, @desk, @tall, @handheld"},
+    {"N08", "a key one shown node has: key the two apart, or show one at a time"},
+    {"L03", "lend to two sites, or show one of the two rows at a time"},
+};
+
+const char *uit_error_fix(const uit_t *e)
+{
+    for (size_t i = 0; i < sizeof FIXES / sizeof FIXES[0]; i++)
+        if (!strcmp(e->code, FIXES[i][0]))
+            return FIXES[i][1];
+    return "";
+}
+
 // -- declarations ---------------------------------------------------------------
 
 int uit_state(uit_t *e, const char *name, int type, const char *values, size_t vlen)
