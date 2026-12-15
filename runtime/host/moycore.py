@@ -521,8 +521,9 @@ def pmem_image(out):
     if r is None:
         return False
     dirty, img = r.pmem()
-    for i in range(min(len(out), 256)):
-        out[i] = img[i]
+    cells = memoryview(out).cast("B").cast("i")
+    for i in range(min(len(cells), 256)):
+        cells[i] = img[i]
     return dirty
 
 

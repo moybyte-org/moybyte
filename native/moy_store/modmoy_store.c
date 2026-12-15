@@ -1688,37 +1688,60 @@ static mp_obj_t mod_lock_stats(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_lock_stats_obj, 0, 1, mod_lock_stats);
 
-// A cart's pmem (moy_pmem.h) through THE SAVER (moy_save.h).
-// pmem_read(path) -> the 256 cells of its newest valid record, all zero with
-// none. pmem_save(path, cells) hands a list of up to 256 ints (the rest zero)
-// to the saver, which queues it or writes it now. save_wait(path=None) waits,
-// the VM let go, until no save of `path` (of any) is queued or being written.
-// save_stats(reset=False) -> (saves, errors, replaced, last us, longest us,
-// saves written on the caller's task, busy slots).
-static mp_obj_t mod_pmem_read(mp_obj_t path) {
+// A cart's pmem (moy_pmem.h) through THE SAVER (moy_save.h). Its cells
+// are a buffer of 256 int32 (widgets.Pmem's, a moy_mem Buf of 1024 bytes).
+// pmem_read(path, cells) fills `cells` with its newest valid record, all zero
+// with none. pmem_save(path, cells) hands cells (that buffer, or a sequence
+// of up to 256 ints, the rest zero) to the saver, which queues it or writes
+// it now. pmem_cell(cells, i[, v]) is pmem(i[, v]) over the buffer: cell i,
+// or True when writing v (its low 32 bits, signed) changed it. save_wait(
+// path=None) waits, the VM let go, until no save of `path` (of any) is queued
+// or being written. save_stats(reset=False) -> (saves, errors, replaced, last
+// us, longest us, saves written on the caller's task, busy slots).
+static int32_t *pmem_cells(mp_obj_t cells, mp_uint_t flags) {
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(cells, &b, flags);
+    if (b.len < MOY_PMEM_CELLS * sizeof(int32_t)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("pmem: cells are 1024 bytes"));
+    }
+    return (int32_t *)b.buf;
+}
+
+static mp_obj_t mod_pmem_read(mp_obj_t path, mp_obj_t cells) {
     const char *p = path_arg(path);
-    int32_t cells[MOY_PMEM_CELLS];
+    int32_t *c = pmem_cells(cells, MP_BUFFER_WRITE);
     GUARD_BEGIN
     table_sync(0);
-    moy_pmem_read(p, cells);
+    moy_pmem_read(p, c);
     GUARD_END
-    mp_obj_t l = mp_obj_new_list(MOY_PMEM_CELLS, NULL);
-    mp_obj_t *items = ((mp_obj_list_t *)MP_OBJ_TO_PTR(l))->items;
-    for (int i = 0; i < MOY_PMEM_CELLS; i++) {
-        items[i] = mp_obj_new_int(cells[i]);
-    }
-    return l;
+    return cells;
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(mod_pmem_read_obj, mod_pmem_read);
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_pmem_read_obj, mod_pmem_read);
+
+static mp_obj_t mod_pmem_cell(size_t n_args, const mp_obj_t *args) {
+    if (n_args < 3) {
+        return mp_obj_new_int(moy_pmem_get(pmem_cells(args[0], MP_BUFFER_READ),
+                                           mp_obj_get_int(args[1])));
+    }
+    return mp_obj_new_bool(moy_pmem_set(pmem_cells(args[0], MP_BUFFER_WRITE),
+                                        mp_obj_get_int(args[1]),
+                                        mp_obj_get_int_truncated(args[2])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_pmem_cell_obj, 2, 3, mod_pmem_cell);
 
 static mp_obj_t mod_pmem_save(mp_obj_t path, mp_obj_t cells) {
     const char *p = path_arg(path);
-    size_t n;
-    mp_obj_t *items;
-    mp_obj_get_array(cells, &n, &items);
     int32_t c[MOY_PMEM_CELLS] = { 0 };
-    for (size_t i = 0; i < n && i < MOY_PMEM_CELLS; i++) {
-        c[i] = (int32_t)mp_obj_get_int_truncated(items[i]);
+    mp_buffer_info_t b;
+    if (mp_get_buffer(cells, &b, MP_BUFFER_READ)) {
+        memcpy(c, b.buf, b.len < sizeof c ? b.len : sizeof c);
+    } else {
+        size_t n;
+        mp_obj_t *items;
+        mp_obj_get_array(cells, &n, &items);
+        for (size_t i = 0; i < n && i < MOY_PMEM_CELLS; i++) {
+            c[i] = (int32_t)mp_obj_get_int_truncated(items[i]);
+        }
     }
     int rc = 0;
     GUARD_BEGIN
@@ -2022,6 +2045,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_lock_stats), MP_ROM_PTR(&mod_lock_stats_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_read), MP_ROM_PTR(&mod_pmem_read_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_save), MP_ROM_PTR(&mod_pmem_save_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pmem_cell), MP_ROM_PTR(&mod_pmem_cell_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_wait), MP_ROM_PTR(&mod_save_wait_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_tidy), MP_ROM_PTR(&mod_pmem_tidy_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_log), MP_ROM_PTR(&mod_pmem_log_obj) },

@@ -101,7 +101,7 @@ def _form_run(carts):
         frame()
     assert player.cart_error is None, player.cart_error
     player.lua.flush_pmem()
-    cells = ws.run.project.pmem.cells[0]
+    cells = ws.run.project.pmem.cell(0)
     after = bytes(drv.rgb888())
     ws.spine.exit_to_caller()
     return before, after, cells

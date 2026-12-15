@@ -165,7 +165,8 @@ def test_the_cart_draws_the_replay_s_every_frame_on_the_clock(built, tmp_path):
     pl = ws.run.player
     assert pl.cart_error is None, pl.cart_error
     fps, rate = rp.doc["fps"], island_cart.RATE
-    seen, wrong, cells = collections.Counter(), collections.Counter(), [0] * 256
+    from array import array
+    seen, wrong, cells = collections.Counter(), collections.Counter(), array("i", bytes(1024))
     early, late = [], []            # per draw: the frame's start and end, less the film time of what it shows
     t0 = [0.0]
     play = pl.play

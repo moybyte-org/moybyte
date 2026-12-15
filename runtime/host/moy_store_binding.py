@@ -52,6 +52,8 @@ _SIGS = (
     ("moy_fs_publish", [_P, _P, _S], c.c_int),
     ("moy_pmem_read", [_P, c.POINTER(c.c_int32)], c.c_int),
     ("moy_save_pmem", [_P, c.POINTER(c.c_int32)], c.c_int),
+    ("moy_pmem_get", [c.POINTER(c.c_int32), c.c_int64], c.c_int32),
+    ("moy_pmem_set", [c.POINTER(c.c_int32), c.c_int64, c.c_int64], c.c_int),
     ("moy_pmem_tidy", [], c.c_int),
     ("moy_fs_publish_bak", [_P, _P, _S], c.c_int),
     ("moy_fs_publish_mark", [_P, _P, _S], c.c_int),
@@ -397,17 +399,31 @@ def binding():
     write = _publish(lambda: _lib().moy_fs_write)
     write_bytes = _publish(lambda: _lib().moy_fs_write_bytes)
 
-    def pmem_read(path):
-        cells = (c.c_int32 * 256)()
-        _lib().moy_pmem_read(_path(path), cells)
-        return list(cells)
+    def _cells(cells):
+        """A pmem's cells (a buffer of 1024 bytes) as the C's int32 array."""
+        if len(memoryview(cells).cast("B")) < 1024:
+            raise ValueError("pmem: cells are 1024 bytes")
+        return (c.c_int32 * 256).from_buffer(cells)
+
+    def pmem_read(path, cells):
+        _lib().moy_pmem_read(_path(path), _cells(cells))
+        return cells
+
+    def pmem_cell(cells, i, v=None):
+        if v is None:
+            return _lib().moy_pmem_get(_cells(cells), int(i))
+        w = ((int(v) + 0x80000000) & 0xFFFFFFFF) - 0x80000000
+        return bool(_lib().moy_pmem_set(_cells(cells), int(i), w))
 
     def pmem_save(path, cells):
         """The saver's verb (native/moy_store/moy_save.h) with no saver task,
         as the threadless tiers have it: the record written at once."""
         buf = (c.c_int32 * 256)()
-        for i, v in enumerate(cells[:256]):
-            buf[i] = ((int(v) + 0x80000000) & 0xFFFFFFFF) - 0x80000000
+        if isinstance(cells, (bytes, bytearray, memoryview)):
+            c.memmove(buf, bytes(cells)[:1024], min(len(cells), 1024))
+        else:
+            for i, v in enumerate(cells[:256]):
+                buf[i] = ((int(v) + 0x80000000) & 0xFFFFFFFF) - 0x80000000
         _ok(_lib().moy_save_pmem(_path(path), buf))
 
     def save_wait(path=None):

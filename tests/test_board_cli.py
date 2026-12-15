@@ -244,7 +244,7 @@ class Native:
     def flush_pmem(self):
         self.flushed += 1
         for i, v in enumerate(self.cells):
-            self.ws.run.project.pmem.cells[i] = v
+            self.ws.run.project.pmem.cell(i, v)
 
 
 class _Project:
@@ -685,7 +685,8 @@ def test_pmem_reads_the_running_cart_s_cells(clock):
 
 def test_pmem_flushes_a_native_run_into_the_console_s_pmem(clock):
     ws, wire, b = console(clock)
-    ws.run.project.pmem = types.SimpleNamespace(cells=[0] * 256)
+    from runtime.widgets import Pmem
+    ws.run.project.pmem = Pmem()
     ws.run.player.lua = Native(ws, [5, 6] + [0] * 254)
     code, out = run(board.cmd_pmem, b, args(text=False, start=0))
     assert ws.run.player.lua.flushed == 1

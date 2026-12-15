@@ -101,8 +101,8 @@ def test_a_run_reads_its_world_from_its_folder_on_the_boards_module(tmp_path):
 
 
 def _pmem_cell(folder, i):
-    from runtime import moy_carts
-    return moy_carts.load_pmem(folder)[i]
+    from ws_helpers import saved_pmem
+    return saved_pmem(folder)[i]
 
 
 def test_a_run_reads_its_world_from_its_folder_on_the_cpython_host(tmp_path):

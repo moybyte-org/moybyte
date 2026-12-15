@@ -10,10 +10,11 @@ at every block write."""
 
 import os
 import re
+import struct
 import time
 
 from runtime.toolkit.widgets import Pmem
-from ws_helpers import build_ws_with_cart
+from ws_helpers import build_ws_with_cart, saved_pmem
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -27,10 +28,10 @@ class _Saver:
         self.waits = 0
 
     def later(self, cells):
-        self.later_calls.append(list(cells))
+        self.later_calls.append(Pmem(bytearray(cells)).values())
 
     def now(self, cells):
-        self.now_calls.append(list(cells))
+        self.now_calls.append(Pmem(bytearray(cells)).values())
 
     def wait(self):
         self.waits += 1
@@ -63,7 +64,7 @@ def test_the_period_is_ten_seconds_on_every_tier():
 
 def test_a_clean_pmem_hands_over_nothing():
     saver = _Saver()
-    pm = Pmem([5] * 256, saver=saver)
+    pm = Pmem(bytearray(struct.pack("<256i", *[5] * 256)), saver=saver)
     for t in range(0, 5000, 33):
         pm.cell(0, 5)                           # the same value: no change
         pm.tick(t)
@@ -88,18 +89,21 @@ def test_the_record_reads_back_its_newest_whole_slot(tmp_path):
     """Two slots written in turn: a slot whose checksum fails -- a write the
     power cut -- reads as the other, the cells before it."""
     import moy_store
+
+    def read(path):
+        return list(struct.unpack("<256i", moy_store.pmem_read(path, bytearray(1024))))
     path = str(tmp_path / "pmem.bin")
-    assert moy_store.pmem_read(path) == [0] * 256
+    assert read(path) == [0] * 256
     moy_store.pmem_save(path, [1, -1, 2 ** 31 - 1, -2 ** 31])
     moy_store.pmem_save(path, [2])
-    assert moy_store.pmem_read(path)[:5] == [2, 0, 0, 0, 0]
+    assert read(path)[:5] == [2, 0, 0, 0, 0]
     assert os.path.getsize(path) == 2 * 1536
     raw = bytearray(open(path, "rb").read())
     raw[1536 + 12] ^= 0xFF                      # the newer slot, torn
     open(path, "wb").write(bytes(raw))
-    assert moy_store.pmem_read(path)[:5] == [1, -1, 2 ** 31 - 1, -2 ** 31, 0]
+    assert read(path)[:5] == [1, -1, 2 ** 31 - 1, -2 ** 31, 0]
     moy_store.pmem_save(path, [3])              # takes the torn slot
-    assert moy_store.pmem_read(path)[0] == 3
+    assert read(path)[0] == 3
     raw = bytearray(open(path, "rb").read())
     assert raw[1536 + 12] == 3 and raw[12] == 1
 
@@ -150,7 +154,7 @@ def test_the_player_saves_a_spamming_cart_once_a_period_and_its_last_value_at_ex
     last = ws.ns["n"][0]
     folder = ws.run.project.cart["path"]
     ws.spine.exit_to_caller()
-    assert moy_carts.load_pmem(folder)[0] == last
+    assert saved_pmem(folder)[0] == last
 
 
 def test_a_lua_cart_s_run_reads_and_saves_its_own_pmem(tmp_path):
@@ -179,7 +183,7 @@ def test_a_lua_cart_s_run_reads_and_saves_its_own_pmem(tmp_path):
     cells = ws.run.player.lua.pmem_cells()
     assert cells[0] > 1000
     ws.spine.exit_to_caller()
-    assert moy_carts.load_pmem(cart["path"])[0] >= cells[0]
+    assert saved_pmem(cart["path"])[0] >= cells[0]
 
 
 def test_the_project_s_pmem_is_a_lua_run_s_cells_while_it_plays(tmp_path):
@@ -209,7 +213,7 @@ def test_the_project_s_pmem_is_a_lua_run_s_cells_while_it_plays(tmp_path):
     last = ws.run.player.lua.pmem_cells()[0]
     ws.spine.exit_to_caller()
     assert project.pmem_held() is None
-    assert moy_carts.load_pmem(cart["path"])[0] == last
+    assert saved_pmem(cart["path"])[0] == last
 
 
 _MP_SAVER = """
@@ -224,10 +228,17 @@ moy_store.save_stats(True)
 for i in range(50):
     moy_store.pmem_save("/sd/carts/a.moy/pmem.bin", [i, -i])
 moy_store.save_wait()
-print("card", moy_store.pmem_read("/sd/carts/a.moy/pmem.bin")[:3])
+
+
+def read(path, n):
+    cells = moy_store.pmem_read(path, bytearray(1024))
+    return [moy_store.pmem_cell(cells, i) for i in range(n)]
+
+
+print("card", read("/sd/carts/a.moy/pmem.bin", 3))
 moy_store.pmem_save("/v/carts/a.moy/pmem.bin", [7])
-print("flash", moy_store.pmem_read("/v/carts/a.moy/pmem.bin")[:2])
-print("none", moy_store.pmem_read("/v/carts/b.bin") == [0] * 256)
+print("flash", read("/v/carts/a.moy/pmem.bin", 2))
+print("none", read("/v/carts/b.bin", 256) == [0] * 256)
 saves, errors, replaced, last_us, max_us, now, busy = moy_store.save_stats()
 print("stats", saves, errors, now, busy)
 """

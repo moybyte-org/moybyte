@@ -209,7 +209,8 @@ def test_seed_preserves_scenes_are_replaced_but_pmem_kept(tmp_path):
     moy_carts.seed_builtins([v2], root)
     loaded = moy_carts.load(path)
     assert loaded["scenes"]["main"] == LEVEL2_SCENE                      # refreshed
-    assert moy_carts.load_pmem(path)[0] == 42                            # save kept
+    from ws_helpers import saved_pmem
+    assert saved_pmem(path)[0] == 42                                     # save kept
 
 
 # -- Project.commit_scene: durable undo journal (#85 via #7) ------------------

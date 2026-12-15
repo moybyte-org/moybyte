@@ -431,7 +431,8 @@ def test_seed_builtins_preserves_saves_and_config_across_version_bump(tmp_path):
     moy_carts.seed_builtins([_seed("Hop", 2, "v2")], root)  # content update
     assert (d / "main.py").read_text(encoding="utf-8") == "v2"     # code refreshed
     assert moy_carts.load(str(d))["cfg"]["speed"] == 9            # tuning kept
-    assert moy_carts.load_pmem(str(d))[0] == 4242                 # save kept
+    from ws_helpers import saved_pmem
+    assert saved_pmem(d)[0] == 4242                                # save kept
 
 
 def test_seed_builtins_skips_when_version_not_newer(tmp_path):

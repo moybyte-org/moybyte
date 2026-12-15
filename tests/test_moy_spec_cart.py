@@ -572,9 +572,10 @@ def test_pmem_is_signed_and_a_json_save_is_not_read(tmp_path):
     d = Path(tmp_path) / "c.moy"
     d.mkdir()
     (d / "pmem.json").write_text(json.dumps([41, 7]))
-    assert moy_carts.load_pmem(str(d)) == [0] * 256
+    from ws_helpers import saved_pmem
+    assert saved_pmem(d) == [0] * 256
     moy_carts.save_pmem({"path": str(d)}, [4294967295, 7, 2147483648])
-    cells = moy_carts.load_pmem(str(d))
+    cells = saved_pmem(d)
     assert cells[:3] == [-1, 7, -2147483648]
 
 

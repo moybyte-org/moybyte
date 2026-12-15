@@ -204,8 +204,7 @@ def game_data(ws, cart, ns):
         put(D_CFG, "", cfg)
     pm = getattr(getattr(project, "pmem", None), "cells", None)
     if pm is not None:
-        vals = [int(c) for c in list(pm)[:256]]
-        put(D_PMEM, "", struct.pack("<%di" % len(vals), *vals))
+        put(D_PMEM, "", bytes(pm))         # 256 int32, as the record keeps them
     exts = wasm_exts(cart)
     if exts & 1:
         put_scenes(ns, lambda name, text: put(D_SCENE, name, scene_rows(text)))

@@ -189,14 +189,15 @@ def launched(tmp_path_factory, once):
 # main.wasm's head and sha256 its C reads from the folder
 # (native/moy_play/moy_play_cart.c). A compiled Python game's is a Python
 # run's: its namespace (a copy of its Run's, whose verbs the Run's first
-# launch made: cart_api.make_api), its Pmem, its own map, flags and
+# launch made: cart_api.make_api), its Pmem (its cells a Buf the store's C
+# reads its pmem.bin into), its own map, flags and
 # scenes built from its folder, its sheet decoded from the folder's file in C
 # (moycore.sheet_read), its Project, and its main.mpy's code, which the
 # loader reads from the file a buffer at a time, because this model's store
 # has no code area (code_area.run's fallback; test_code_area holds the
 # area's path, its signature's heap among it).
 CEILING = {"Brick Siege Lua": 11 << 10, "Mesh Probe": 10 << 10, "Frame Probe": 10 << 10,
-           "Star Catcher Mpy": 14 << 10}
+           "Star Catcher Mpy": 13 << 10}
 
 
 @pytest.mark.parametrize("title", sorted(CEILING))

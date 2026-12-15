@@ -43,6 +43,8 @@ import json
 
 from layout_base import bar_rows as _bar_rows
 from ticks import _ticks_ms, _ticks_diff  # noqa: F401 -- re-exported
+import moy_mem as _mem
+from moy_store import pmem_cell as _pmem_cell
 
 
 def _err_text(exc):
@@ -132,10 +134,17 @@ class Pmem:
     """A cart's persistent memory: 256 x SIGNED 32-bit ints, TIC-80 pmem().
 
     Backend-agnostic (host + device share this). The Workstation builds one per
-    cart from moy_carts.load_pmem and injects its `cell` accessor into make_api as
-    `pmem(i[, v])`: read pmem(i) -> int, write pmem(i, v) -> RAM + a dirty mark,
-    never a write to the store -- a no-change write does not even dirty it, so
-    a cart writing the same value every frame stays clean.
+    cart, its cells read by moy_carts.load_pmem, and injects its `cell`
+    accessor into make_api as `pmem(i[, v])`: read pmem(i) -> int, write
+    pmem(i, v) -> RAM + a dirty mark, never a write to the store -- a
+    no-change write does not even dirty it, so a cart writing the same value
+    every frame stays clean.
+
+    The cells are a Buf (moy_mem.buf) of 256 int32, off the gc heap as a
+    sheet's pixels are, and a cell is read and written in C
+    (moy_store.pmem_cell over native/moy_store/moy_pmem.h's moy_pmem_get and
+    moy_pmem_set, the bodies a run in C's pmem verb takes too). `values()`
+    lists them for a reader (the dev channel, a test).
 
     A save never stalls play, however often the cart writes (owner,
     2026-11-18). The Player's frame tail calls `tick`, which hands the cells
@@ -160,20 +169,13 @@ class Pmem:
 
     CELLS = 256
     SAVE_MS = 10000
-    # A slot holds a SIGNED 32-bit integer -- exactly what SPEC.md 4.2 makes a Lua
-    # integer, which is where every value comes from and goes back to. Storing
-    # unsigned (as this did) meant pmem(i, -1) read back 4294967295: wrong for a
-    # python cart, and not even representable in a LUA_32BITS int, so a lua cart
-    # could not round-trip a negative score at all.
-    MASK = 0xFFFFFFFF
-    SIGN = 0x80000000
 
     def __init__(self, cells=None, on_write=None, saver=None, path=None):
-        # `cells` is the loaded list (already 256 long from moy_carts.load_pmem);
-        # default to all-zero so an embedded/non-SD cart still gets working RAM.
-        if cells is None:
-            cells = [0] * self.CELLS
-        self.cells = cells
+        # `cells`: a buffer of CELLS int32 a reader filled; none is all zero,
+        # so an embedded/non-SD cart still gets working RAM. A slot holds a
+        # SIGNED 32-bit integer -- exactly what SPEC.md 4.2 makes a Lua
+        # integer, which is where every value comes from and goes back to.
+        self.cells = cells if cells is not None else _mem.buf(4 * self.CELLS)
         self._on_write = on_write   # called(cells) to persist; None = volatile
         self._saver = saver
         self.path = path
@@ -182,17 +184,15 @@ class Pmem:
 
     def cell(self, index, value=None):
         i = int(index)
-        if i < 0 or i >= self.CELLS:
-            return 0
         if value is None:
-            return self.cells[i]
-        v = int(value) & self.MASK
-        if v >= self.SIGN:              # wrap into the signed range, like the VM
-            v -= self.MASK + 1
-        if self.cells[i] != v:
-            self.cells[i] = v
+            return _pmem_cell(self.cells, i)
+        if _pmem_cell(self.cells, i, int(value)):
             self._dirty = True
-        return v
+        return _pmem_cell(self.cells, i)
+
+    def values(self):
+        """The cells as a list of ints."""
+        return [_pmem_cell(self.cells, i) for i in range(self.CELLS)]
 
     def tick(self, now):
         """The frame's save, if one is due: True when the cells were handed over."""

@@ -144,7 +144,8 @@ def test_a_lua_carts_time_is_the_players_cart_clock(tmp_path):
     _open(ws, "Clock Lua")
     assert ws.run.player.cart_error is None
     assert ws.run.player.play is not None, "the run's frame is not the kernel's Player's"
-    img = [0] * 256
+    from array import array
+    img = array("i", bytes(1024))     # a board's run fills a buffer, never a list
 
     def clock():
         ws.frame(1 / 30)

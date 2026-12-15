@@ -948,17 +948,13 @@ def drop_chunk(cart, name):
 # file is native/moy_store/moy_pmem.h's record, two slots written in turn, so
 # a cut save reads back as the cells before it or the ones it wrote.
 
-PMEM_CELLS = 256
 PMEM_FILE = "pmem.bin"
 
 
-def load_pmem(path):
-    """A cart's pmem (path = the .moy folder): 256 ints, all zero where it has
-    no record yet."""
-    try:
-        return _pmem_read(path + "/" + PMEM_FILE)
-    except OSError:
-        return [0] * PMEM_CELLS
+def load_pmem(path, cells):
+    """A cart's pmem (path = the .moy folder) read into `cells`, a Pmem's
+    buffer (widgets.Pmem), and answered: all zero where it has no record yet."""
+    return _pmem_read(path + "/" + PMEM_FILE, cells)
 
 
 def pmem_path(cart):

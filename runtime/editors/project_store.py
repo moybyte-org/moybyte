@@ -273,9 +273,9 @@ class ProjectStore:
         by nothing: every reader sees the run's cells, never the file's."""
         run = self._pmem_run
         if run is not None:
-            cells = run.pmem_cells()
-            if cells is not None:
-                return Pmem(cells)
+            view = Pmem()
+            if run.pmem_image(view.cells):
+                return view
         if self._pmem_later:
             self._pmem_later = False
             self._pmem = self._build_pmem()
@@ -327,18 +327,14 @@ class ProjectStore:
         embedded/non-SD cart still gets working (volatile) RAM."""
         ws = self.ws
         path = self.cart.get("path") if self.cart else None
-        cells = None
+        to = self.pmem_file()
+        pm = Pmem() if to is None else Pmem(saver=_PmemSaver(ws, self.cart), path=to)
         if path and ws.carts_store is not None:
             try:
-                cells = ws.with_sd(lambda: ws.carts_store.load_pmem(path))
+                ws.with_sd(lambda: ws.carts_store.load_pmem(path, pm.cells))
             except Exception as exc:  # noqa: BLE001
                 print("Moybyte pmem load failed:", exc)
-                cells = None
-
-        to = self.pmem_file()
-        if to is not None:
-            return Pmem(cells, saver=_PmemSaver(ws, self.cart), path=to)
-        return Pmem(cells)
+        return pm
 
     def _build_tilemap(self, cart=None):
         """Build `cart`'s TileMap from its map.moymap blob (#32) (default: the open

@@ -47,9 +47,9 @@ def _play(ws):
         ws.input.begin_frame()
         ws.frame(1 / 30)
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
-    cells = ws.run.project.pmem.cells       # a Lua run's own, while it plays
+    cells = ws.run.project.pmem.values()    # a Lua run's own, while it plays
     ws.spine.exit_to_caller()
-    return list(cells[:2])
+    return cells[:2]
 
 
 @pytest.mark.parametrize("runtime", ["python", "lua"])

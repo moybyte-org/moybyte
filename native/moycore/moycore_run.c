@@ -12,6 +12,8 @@
 
 // native/moy_store/moy_save.h's, where the image links the saver.
 int moy_save_pmem(const char *path, const int32_t *cells);
+int32_t moy_pmem_get(const int32_t *cells, int64_t i);
+int moy_pmem_set(int32_t *cells, int64_t i, int64_t v);
 void moy_save_wait(const char *path);
 #pragma weak moy_save_pmem
 #pragma weak moy_save_wait
@@ -110,13 +112,12 @@ static uint32_t h_time(void *u) {
 
 static int32_t h_pget(void *u, int s) {
     (void)u;
-    return CUR && s >= 0 && s < 256 ? CUR->pmem[s] : 0;
+    return CUR ? moy_pmem_get(CUR->pmem, s) : 0;
 }
 
 static void h_pset(void *u, int s, int32_t v) {
     (void)u;
-    if (CUR && s >= 0 && s < 256 && CUR->pmem[s] != v) {
-        CUR->pmem[s] = v;
+    if (CUR && moy_pmem_set(CUR->pmem, s, v)) {
         CUR->pmem_dirty = 1;
         CUR->pmem_unsaved = 1;
     }

@@ -780,14 +780,20 @@ class MoycoreRun:
             return
         _moycore.pmem_flush()
 
+    def pmem_image(self, cells):
+        """The run's 256 pmem cells into `cells` (a Pmem's buffer, 1024
+        bytes), or False once it has closed: the view the Project's `pmem`
+        answers while the run holds them."""
+        if _moycore is None or not _moycore.use(self._h) or not _moycore.active():
+            return False
+        _moycore.pmem_image(cells)
+        return True
+
     def pmem_cells(self):
         """The run's 256 pmem cells as a list, or None once it has closed:
         what a reader asks (the dev channel's `pmem`, a test)."""
-        if _moycore is None or not _moycore.use(self._h) or not _moycore.active():
-            return None
         img = array("i", bytearray(4 * 256))
-        _moycore.pmem_image(img)
-        return list(img)
+        return list(img) if self.pmem_image(img) else None
 
     # -- probes: what a harness asks the run's state (the parity suites) ------
 

@@ -274,7 +274,7 @@ def test_lua_a_canvas_takes_the_keys_while_it_holds_focus(tmp_path):
         frame()
         assert player.cart_error is None, player.cart_error
     player.lua.flush_pmem()
-    assert ws.run.project.pmem.cells[0] == 112, ws.run.project.pmem.cells[0]
+    assert ws.run.project.pmem.cell(0) == 112, ws.run.project.pmem.cell(0)
     ws.spine.exit_to_caller()
 
 

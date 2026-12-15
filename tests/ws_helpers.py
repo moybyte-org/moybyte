@@ -568,3 +568,13 @@ def paint_grid_at(pl):
     last frame placed it, inside the layout's margins (None before it drew)."""
     r = pl.rect_of("grid")
     return None if r is None else (r[0] + pl.layout.gm, r[1] + pl.layout.gmv)
+
+
+def saved_pmem(folder):
+    """The cells a cart folder's pmem.bin holds, as a list of 256 ints
+    (moy_carts.load_pmem into a Pmem's buffer)."""
+    from runtime import moy_carts
+    from runtime.widgets import Pmem
+    pm = Pmem()
+    moy_carts.load_pmem(str(folder), pm.cells)
+    return pm.values()
