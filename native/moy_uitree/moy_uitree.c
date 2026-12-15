@@ -2317,8 +2317,19 @@ static void dump_node(uit_t *e, uit_buf_t *b, int k, int depth, int model, int r
             uit_slot_repr(e, b, N->slot);
         }
     }
-    for (int p = N->props; p != (int)UIT_NONE; p = e->props[p].next) {
-        const uit_prop_t *P = &e->props[p];
+    // the props in name order (a prop given twice in the order given): what a front lowers
+    // them in is its own, and a Lua table has none
+    int order[64], np = 0;
+    for (int p = N->props; p != (int)UIT_NONE && np < 64; p = e->props[p].next) {
+        int i = np++;
+        while (i > 0 && strcmp(uit_str(e, e->props[order[i - 1]].name), uit_str(e, e->props[p].name)) > 0) {
+            order[i] = order[i - 1];
+            i--;
+        }
+        order[i] = p;
+    }
+    for (int j = 0; j < np; j++) {
+        const uit_prop_t *P = &e->props[order[j]];
         const char *name = uit_str(e, P->name), *src = uit_str(e, P->src);
         if (P->kind == PK_LIT && (!strcmp(name, "buttons") || !strcmp(name, "labels")))
             continue;           // the dialog's are listed after; a seg's table is in its words
