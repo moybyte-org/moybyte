@@ -1,7 +1,8 @@
 # Map (grep -n a name to jump there):
 #   -- WASI commands in the shell     wasi_commands_run
 #   -- the shortfall posted off the VM's task  a_posted_shortfall_is_served_on_the_vms_task
-#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_runs_in_place
+#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_runs_in_place,
+#                                          elf_runs_in_place_s3
 #   -- an unsigned module's admission  wasm_unsigned_cart_follows_its_consent
 #   -- a cart too big for the board   wasm_too_big_cart_opens_the_notice
 #   -- the timed lanes                timed_lanes_run
@@ -699,6 +700,64 @@ def elf_runs_in_place(board, board_dir):
     fault = board.pyval(elf + ".faults()[0]", strict=True)
     assert fault[2] == 7 and "wild" in fault[1] and fault[3] < 0x10000, fault
     assert board.pyval(elf + ".load()[5]", strict=True) == 2
+    board.pyval(elf + ".area(False)", strict=True)
+    try:
+        copy = runs("elf.xip/xip", (0, ["counter 0 total 5 ring 0 made 42"]), 1)
+    finally:
+        board.pyval(elf + ".area(True)", strict=True)
+    print("\nELF %s in place holds %d B, from its file %d B; started in %d us, "
+          "admitted in %d us" % (chip, area[6], copy[6], area[2], area[1]))
+    reboot(board, board_dir)
+    n0 = board.pyval(elf + ".area()[1]", strict=True)
+    runs("elf.xip/xip bump 0", (1, ["counter 1 total 10 ring 1 made 42"]), 2)
+    assert board.pyval(elf + ".area()[1]", strict=True) == n0 + 1
+    stats = board.pyval(elf + ".stats()", strict=True)
+    assert stats[3] == 0, stats
+    _elf_healthy(board, "the in-place runs")
+
+
+def elf_runs_in_place_s3(board, board_dir):
+    """An S3 runs a big signed C module in place (native/moy_elf/README.md,
+    In place on the S3s): the fixture, built past the threshold
+    (elf_cart.CHIPS' xip_min at 0), is written into the code area at its
+    first run with its text on a flash page and found there by the runs
+    after, its literal pool in a PSRAM page the window maps below its text;
+    area(False) runs it from its file's copy; a reboot keeps the extent and
+    the next run starts from it, its data fresh. Prints what each way holds."""
+    import tempfile
+    from on_glass import reboot
+    from tools import elf_cart, elf_xip, wasm_module
+    chip = _wasm_chip(board_dir)
+    if not elf_cart.available(chip):
+        pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
+    if wasm_module.signing_key() is None:
+        pytest.skip("no OTA signing key: only a signed module runs from the code area")
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    tmp = tempfile.mkdtemp(prefix="moy_elf_")
+    out = os.path.join(tmp, "elf_xip.moy")
+    least = elf_cart.CHIPS[chip]["xip_min"]
+    elf_cart.CHIPS[chip]["xip_min"] = 0
+    try:
+        mod = elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / "elf_xip.moy"), out,
+                             [chip])[chip]
+    finally:
+        elf_cart.CHIPS[chip]["xip_min"] = least
+    with open(mod, "rb") as f:
+        assert elf_xip.Elf(f.read()).section(".moy.xip") is not None
+    _push_folder(board, board_dir, out, root + "/elf_xip.moy")
+    board.pyval(RESCAN, timeout=60)
+    elf = "__import__('moy_elf')"
+
+    def runs(line, want, where):
+        got = _sh(board, line, timeout=120)
+        assert got == want, "%s -> %r (%s)" % (line, got, _where(board))
+        load = board.pyval(elf + ".load()", strict=True)
+        assert load[5] == where, (line, load)
+        return load
+
+    board.pyval(elf + ".area(True)", strict=True)
+    runs("elf.xip/xip bump 3", (8, ["counter 8 total 6 ring 0 made 42"]), 2)
+    area = runs("elf.xip/xip", (0, ["counter 0 total 5 ring 0 made 42"]), 2)
     board.pyval(elf + ".area(False)", strict=True)
     try:
         copy = runs("elf.xip/xip", (0, ["counter 0 total 5 ring 0 made 42"]), 1)
@@ -2727,3 +2786,8 @@ def test_elf_modules_run_isolated_in_u_mode(board):
 @needs("console", "elf", "esp32p4")
 def test_a_signed_module_runs_in_place_from_the_code_area(board):
     elf_runs_in_place(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf", "esp32s3")
+def test_a_big_s3_module_runs_in_place_from_the_code_area(board):
+    elf_runs_in_place_s3(board, glass.BOARD_DIR)
