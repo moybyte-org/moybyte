@@ -508,7 +508,8 @@ stages 1–6 all absent. Its README is the authority; what bites:
   (never `watchdog_reset`: it re-enumerates the USB while the board boots,
   and a port opened then wedged it until a replug; `machine.bootloader()`
   loops forever on this chip). Holding BOOT while plugging in is the recovery. It has no dev
-  channel, so `tools/board.py` knows it by the USB serial in its board.toml.
+  channel, so `tools/board.py` knows it by its USB serial in this machine's
+  learned map (`tools/board.py ports --remember <serial>=xiao_zero`).
 - **The Zeros run apps' services** (#256, `device/zero_svc.py`): the XIAO
   takes moycore and moy_lua whole (owner, 2026-11-26), the C3 moycore's
   services part beside moy_lua and moy_app (owner, 2026-12-07, #81:

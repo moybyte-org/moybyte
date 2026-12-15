@@ -223,12 +223,13 @@ headroom_floor_kib = 0
 
 [serial]
 # The chip's own USB-Serial/JTAG, opened like the XIAO's: both lines HIGH,
-# because both LOW is a chip reset under the open handle. serial_number is the
-# test unit's MAC, the identity tools/board.py settles a port by.
+# because both LOW is a chip reset under the open handle. It has no dev
+# channel to say which board it is: tools/board.py settles its port by its USB
+# serial (the chip's MAC) in this machine's learned map, recorded once with
+# `tools/board.py ports --remember SERIAL=c3_zero`.
 dtr  = true
 rts  = true
 usb  = "303a:1001"
-serial_number = "0C:4E:A0:65:67:CC"
 chunk = 768
 attach_only = false
 

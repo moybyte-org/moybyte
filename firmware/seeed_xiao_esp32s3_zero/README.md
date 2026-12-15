@@ -914,10 +914,10 @@ new image's host did not come up.
   `dtr = true, rts = true` in `board.toml`, for the opposite reason.
 
 - **It now shares `303a:1001` with the two console S3 boards**, and unlike them
-  it has no dev channel to answer "which board are you". `board.toml` names its
-  USB `serial_number` and `tools/board.py` matches on that. Read yours
-  with `udevadm info -q property -n /dev/ttyACM0 | grep ID_SERIAL_SHORT` if you
-  are working with a different unit.
+  it has no dev channel to answer "which board are you". `tools/board.py`
+  matches its USB serial (the chip's MAC) in this machine's learned map: read
+  yours with `udevadm info -q property -n /dev/ttyACM0 | grep ID_SERIAL_SHORT`
+  and record it once with `tools/board.py ports --remember <serial>=xiao_zero`.
 
 - **(Historical) Software entry into the loader is NOT reliable, and the failure wedges USB**
   (2026-08-30, THREE times in one session). `mpremote exec "import machine;

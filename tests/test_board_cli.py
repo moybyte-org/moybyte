@@ -41,27 +41,39 @@ P4 = DIRS["p4"]
 
 S3_USB = "303a:1001"
 CH343 = "1a86:55d3"
-ZERO_SERIAL = p4_autotest.declared_serial(DIRS["xiao_zero"])["serial_number"]
+ZERO_SERIAL = "02:00:00:00:00:01"
 TABLE = [
     ("/dev/ttyACM0", S3_USB, ZERO_SERIAL),
-    ("/dev/ttyACM1", S3_USB, "E8:F6:0A:E6:F3:08"),
-    ("/dev/ttyACM2", S3_USB, "E0:72:A1:CC:E7:08"),
-    ("/dev/ttyACM3", S3_USB, "DC:B4:D9:04:44:EC"),
-    ("/dev/ttyACM4", CH343, "5B3E088359"),
+    ("/dev/ttyACM1", S3_USB, "02:00:00:00:00:02"),
+    ("/dev/ttyACM2", S3_USB, "02:00:00:00:00:03"),
+    ("/dev/ttyACM3", S3_USB, "02:00:00:00:00:04"),
+    ("/dev/ttyACM4", CH343, "0000000005"),
 ]
+ZERO_KNOWN = {ZERO_SERIAL: "xiao_zero"}
 
 
 def test_every_console_board_is_a_choice():
     assert {"p4", "tdeck", "guition_s3", "guition_p4", "xiao_zero"} <= set(DIRS)
 
 
-def test_the_only_ch343_and_the_zeros_serial_need_no_open():
+def test_the_only_ch343_and_a_learned_serial_need_no_open():
     """Two boards are settled by data alone: the Waveshare P4 is the only
-    board declaring its usb id, and the Zero's board.toml names its serial."""
-    claimed = board.claim(TABLE, DIRS, known={})
+    board declaring its usb id, and the Zero's serial is in the learned map."""
+    claimed = board.claim(TABLE, DIRS, known=ZERO_KNOWN)
     assert claimed["/dev/ttyACM4"][0] == "p4"
     assert claimed["/dev/ttyACM0"][0] == "xiao_zero"
     assert board.resolve("p4", DIRS, TABLE, known={})[0] == "/dev/ttyACM4"
+
+
+def test_no_board_file_names_a_unit():
+    """Which MAC is which board is a fact about one desk, kept in the learned
+    map outside the tree (`ports --remember`), never in a board file."""
+    import re
+    mac = re.compile(r"([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
+    for name, d in DIRS.items():
+        with open(os.path.join(d, "board.toml")) as f:
+            text = f.read()
+        assert "serial_number" not in text and not mac.search(text), name
 
 
 def test_a_shared_usb_id_is_never_guessed():
@@ -69,7 +81,7 @@ def test_a_shared_usb_id_is_never_guessed():
     open the wrong board with the right line state, so the answer is the
     candidates and how to settle them."""
     with pytest.raises(board.BoardError) as exc:
-        board.resolve("tdeck", DIRS, TABLE, known={})
+        board.resolve("tdeck", DIRS, TABLE, known=ZERO_KNOWN)
     msg = str(exc.value)
     for port in ("/dev/ttyACM1", "/dev/ttyACM2", "/dev/ttyACM3"):
         assert port in msg
@@ -78,7 +90,7 @@ def test_a_shared_usb_id_is_never_guessed():
 
 
 def test_a_learned_serial_settles_it_whatever_the_number():
-    known = {"E0:72:A1:CC:E7:08": "tdeck"}
+    known = {"02:00:00:00:00:03": "tdeck", **ZERO_KNOWN}
     assert board.resolve("tdeck", DIRS, TABLE, known=known) == (
         "/dev/ttyACM2", "learned serial")
     moved = [(p.replace("ACM2", "ACM7"), u, s) for p, u, s in TABLE]
@@ -95,11 +107,11 @@ def test_learning_round_trips(tmp_path, monkeypatch):
     path = tmp_path / "cfg" / "boards.json"
     monkeypatch.setenv("MOYBYTE_BOARDS_FILE", str(path))
     assert board.load_identities() == {}
-    board.learn("E0:72:A1:CC:E7:08", "tdeck")
-    board.learn("DC:B4:D9:04:44:EC", "guition_s3")
+    board.learn("02:00:00:00:00:03", "tdeck")
+    board.learn("02:00:00:00:00:04", "guition_s3")
     board.learn(None, "p4")
     assert json.loads(path.read_text()) == {
-        "E0:72:A1:CC:E7:08": "tdeck", "DC:B4:D9:04:44:EC": "guition_s3"}
+        "02:00:00:00:00:03": "tdeck", "02:00:00:00:00:04": "guition_s3"}
     assert os.listdir(path.parent) == ["boards.json"], "no temp file left"
 
 
@@ -116,7 +128,7 @@ def test_remember_writes_without_opening_anything(tmp_path, monkeypatch):
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         assert board.main(["ports", "--remember",
-                           "DC:B4:D9:04:44:EC=guition_s3"]) == 0
+                           "02:00:00:00:00:04=guition_s3"]) == 0
     line = [ln for ln in out.getvalue().splitlines() if "ttyACM3" in ln][0]
     assert "guition_s3" in line and "learned serial" in line
 
@@ -127,6 +139,7 @@ def test_probe_asks_each_unclaimed_port_once(tmp_path, monkeypatch):
     CH343 and the Zero are claimed by data and never opened, a held port is
     somebody's session, and every answer is learned."""
     monkeypatch.setenv("MOYBYTE_BOARDS_FILE", str(tmp_path / "b.json"))
+    board.learn(ZERO_SERIAL, "xiao_zero")
     answers = {"/dev/ttyACM1": "guition_p4", "/dev/ttyACM2": "tdeck"}
     asked = []
     monkeypatch.setattr(p4_autotest, "_probe_identity", lambda port, d, log: (
@@ -137,8 +150,8 @@ def test_probe_asks_each_unclaimed_port_once(tmp_path, monkeypatch):
     with contextlib.redirect_stdout(out):
         board._probe(TABLE, DIRS, board.load_identities())
     assert asked == ["/dev/ttyACM1", "/dev/ttyACM2"]
-    assert board.load_identities() == {"E8:F6:0A:E6:F3:08": "guition_p4",
-                                       "E0:72:A1:CC:E7:08": "tdeck"}
+    assert board.load_identities() == {"02:00:00:00:00:02": "guition_p4",
+                                       "02:00:00:00:00:03": "tdeck", **ZERO_KNOWN}
 
 
 def test_usb_id_and_serial_come_from_sysfs(tmp_path):
@@ -149,14 +162,14 @@ def test_usb_id_and_serial_come_from_sysfs(tmp_path):
     iface.mkdir(parents=True)
     (dev / "idVendor").write_text("303A\n")
     (dev / "idProduct").write_text("1001\n")
-    (dev / "serial").write_text("E0:72:A1:CC:E7:08\n")
+    (dev / "serial").write_text("02:00:00:00:00:03\n")
     tty = tmp_path / "class" / "tty" / "ttyACM2"
     tty.mkdir(parents=True)
     os.symlink(str(iface), str(tty / "device"))
     sys_tty = str(tmp_path / "class" / "tty")
     assert p4_autotest.usb_id_of("/dev/ttyACM2", sys_tty) == "303a:1001"
     assert p4_autotest.usb_serial_of("/dev/ttyACM2", sys_tty) == (
-        "E0:72:A1:CC:E7:08")
+        "02:00:00:00:00:03")
     assert p4_autotest.usb_id_of("/dev/ttyACM9", sys_tty) is None
     assert p4_autotest.usb_serial_of("/dev/ttyACM9", sys_tty) is None
 

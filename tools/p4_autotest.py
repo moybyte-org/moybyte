@@ -98,11 +98,8 @@ def declared_serial(board_dir=P4_BOARD_DIR):
 
     Missing keys fall back to the P4's, because a driver that refuses to start
     is worse than one on a default."""
-    # `serial_number` is the tiebreak for a board that shares a USB id with
-    # others and cannot be ASKED which it is -- the headless Zero, since it took
-    # the USB-Serial/JTAG promotion and joined the console boards on 303a:1001.
     out = {"dtr": False, "rts": False, "attach_only": False, "chunk": None,
-           "usb": None, "serial_number": None}
+           "usb": None}
     try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import board_config
@@ -214,17 +211,6 @@ def load_identities():
     return got if isinstance(got, dict) else {}
 
 
-def serial_owners(dirs=None, known=None):
-    """{USB serial number: board name}, from every board.toml's [serial]
-    serial_number and this machine's learned map; a declaration wins."""
-    out = dict(load_identities() if known is None else known)
-    for name, d in (board_dirs() if dirs is None else dirs).items():
-        sn = declared_serial(d).get("serial_number")
-        if sn:
-            out[sn] = name
-    return out
-
-
 def _probe_identity(port, board_dir, log):
     """Attach to `port` with `board_dir`'s line discipline and ask who it is.
     Only ever called for attach_only declarations, where an open is side-effect
@@ -252,7 +238,7 @@ def find_port(board_dir=P4_BOARD_DIR, log=None, ports=None, usb_of=None,
     Raises RuntimeError with the full candidate picture on anything short of
     one confident answer -- a guessed port is exactly the bug this exists to
     remove. A port whose USB serial number already names a board
-    (`serial_owners`) is settled without an open: it is returned when it is
+    (`load_identities`) is settled without an open: it is returned when it is
     this board and never probed when it is another -- the Zero has no dev
     channel, and a probe is a stray line on its bare REPL.
     `ports`/`usb_of`/`prober`/`serial_of`/`owners` are injectable for the host
@@ -274,7 +260,7 @@ def find_port(board_dir=P4_BOARD_DIR, log=None, ports=None, usb_of=None,
                ", ".join("%s=%s" % (p, usb_of(p)) for p in allp) or "none"))
     want_id = declared_board_id(board_dir)
     serial_of = serial_of or usb_serial_of
-    owners = serial_owners() if owners is None else owners
+    owners = load_identities() if owners is None else owners
     named = {p: owners.get(serial_of(p)) for p in cands}
     mine = [p for p in cands if want_id and named[p] == want_id]
     if len(mine) == 1:

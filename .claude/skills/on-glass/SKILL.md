@@ -21,11 +21,12 @@ tools/board.py tdeck port            # its /dev/serial/by-id path; exit 1 if hel
 
 Nothing is opened. A port is settled by its USB serial (the chip's MAC, read
 from sysfs) against this machine's learned identities
-(`~/.config/moybyte/boards.json`), the Zero's board.toml `serial_number`, or a
-usb id only one board declares. A board that answers its identity on a port is
+(`~/.config/moybyte/boards.json`) or a usb id only one board declares; no
+board file names a unit. A board that answers its identity on a port is
 learned, so the first time name the port once — `tools/board.py tdeck --port
 /dev/ttyACM2 state` — or record what you already know without opening anything:
-`tools/board.py ports --remember E0:72:A1:CC:E7:08=tdeck`. `ports --probe` asks
+`tools/board.py ports --remember <serial>=tdeck` (a headless Zero, which
+cannot answer, is always recorded so). `ports --probe` asks
 each unclaimed, unheld port once.
 
 **A port another process holds is somebody's session** — an on-glass suite,

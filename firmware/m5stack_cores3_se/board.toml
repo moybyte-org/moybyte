@@ -358,8 +358,6 @@ dtr         = true
 rts         = true
 attach_only = true
 usb         = "303a:1001"
-# This unit's USB serial (its MAC), the owner's board of 2026-11-26.
-serial_number = "DC:B4:D9:76:AB:C0"
 chunk       = 768
 window      = 16384
 
