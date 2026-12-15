@@ -28,6 +28,14 @@ typedef struct {
     const char *p, *e;          // a JSON value's span; p NULL for none
 } moy_load_json_t;
 
+// An image of the folder's images.moypak (runtime/carts/moyimg.py, the
+// pack's layout): its name and its .moyimg text's span in the pack.
+typedef struct {
+    const char *name;           // NUL-terminated
+    size_t name_n;
+    uint32_t at, n;
+} moy_load_ref_t;
+
 typedef struct {
     moy_cat_entry_t e;          // scenes/scene_n: the loaded scenes' order
     const char *src;            // the main script ("" for a compiled cart; NULL: mpy,
@@ -42,6 +50,11 @@ typedef struct {
     moy_load_json_t sounds, blocks;     // when the file reads as JSON
     const moy_load_file_t *images, *scenes;   // a lean load's scenes: names, text NULL
     size_t images_n, scenes_n;
+    // The images of images.moypak that no loose one names (a loose image
+    // wins), in the pack's order: none without a pack, the entries a torn
+    // directory read before it tore, and none whose span leaves the file.
+    const moy_load_ref_t *packed;
+    size_t packed_n;
     // A Python main's compiled copy beside it that names main as it stands
     // (native/moy_store/code_area.md section 3): its name, and its trailer's
     // flags (MOY_MPY_LAYOUT); or a Lua main's signed chunk beside it

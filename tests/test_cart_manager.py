@@ -561,6 +561,17 @@ def test_slim_strips_the_heavy_keys_and_rehydrate_refills_the_same_dict(tmp_path
     assert cart["lazy"] is False and cart.get("src")
 
 
+def test_a_rehydrated_entry_is_the_lean_load_of_its_folder(tmp_path):
+    """#81: the rehydrate fills the entry the shelf holds in C (moy_carts.load's
+    `into`) instead of building a second dict to merge: the entry and what it
+    adds are, key for key, a lean load of the folder."""
+    ws = build_ws(tmp_path)
+    for cart in [c for c in ws.carts.all if c.get("path") and c.get("lazy")]:
+        ws.carts.rehydrate(cart)
+        whole = moy_carts.load(cart["path"], True)
+        assert {k: cart.get(k) for k in whole} == whole, cart["path"]
+
+
 def test_a_run_only_field_leaves_the_shelf_and_comes_back_with_the_run(tmp_path):
     """A cart's palette is read by a run alone (Player.start), so the shelf's
     entry holds none: a PICO-8 import's is 64 strings, ~2.3KB of live heap a

@@ -44,7 +44,7 @@ HANDLERS = {
     "runtime/boot/dev_channel.py": 1,
     "runtime/carts/cart_index.py": 1,
     "runtime/carts/moy_carts.py": 3,
-    "runtime/carts/moyimg.py": 4,
+    "runtime/carts/moyimg.py": 3,
     "runtime/carts/web_addon.py": 1,
     "runtime/editors/code_layer.py": 1,
     "runtime/editors/text_modes.py": 1,

@@ -179,8 +179,10 @@ def launched(tmp_path_factory, once):
 # them there (native/moy_play/moy_play.h, THE SCRIPTS), as it reads its map,
 # tile flags, scenes and pmem (native/moycore/moycore_files.h, THE RUN'S
 # WORLD): Python hands it the folder, so a Lua launch is its run's begin,
-# its namespace (only the names Lua does not hold in C), the cart's fields
-# the shelf rehydrates and the one play record `note_recent` edits into
+# its namespace (only the names Lua does not hold in C), the payloads the
+# shelf's rehydrate loads into the entry it holds (moy_carts.load's `into`,
+# no second dict and no entry field read again) and the one play record
+# `note_recent` edits into
 # the `plays` row's text; a Lua app's
 # adds the responsive probe, a buffer of a few hundred bytes whatever its
 # script's size; a compiled cart's is its run's begin, whose module,
@@ -193,8 +195,8 @@ def launched(tmp_path_factory, once):
 # loader reads from the file a buffer at a time, because this model's store
 # has no code area (code_area.run's fallback; test_code_area holds the
 # area's path, its signature's heap among it).
-CEILING = {"Brick Siege Lua": 13 << 10, "Mesh Probe": 12 << 10, "Frame Probe": 12 << 10,
-           "Star Catcher Mpy": 17 << 10}
+CEILING = {"Brick Siege Lua": 11 << 10, "Mesh Probe": 10 << 10, "Frame Probe": 10 << 10,
+           "Star Catcher Mpy": 14 << 10}
 
 
 @pytest.mark.parametrize("title", sorted(CEILING))

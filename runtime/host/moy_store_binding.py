@@ -280,10 +280,15 @@ def _update(d, v):
             d[k] = x
 
 
-def _whole(at, ct, lean=False):
-    """The cart's dict, as modmoy_store.c's load_one builds it."""
-    d = _entry(at, ct.e)
-    del d["icon_rows"]
+def _whole(at, ct, lean=False, into=None):
+    """The cart's dict, as modmoy_store.c's load_one builds it, or `into`
+    filled as it fills it."""
+    if into is None:
+        d = _entry(at, ct.e)
+        del d["icon_rows"]
+    else:
+        d = into
+        d["palette"] = _json(ct.e.palette, None)
     cfg = {}
     _update(cfg, _span(ct.cfg_manifest))
     _update(cfg, _span(ct.cfg_file))
@@ -302,7 +307,11 @@ def _whole(at, ct, lean=False):
     if not lean:
         d["map"] = _str(ct.map, ct.map_n) if ct.map else None
     d["blocks"] = _span(ct.blocks)
-    d["images"] = dict(_files_of(ct.images, ct.images_n))
+    images = dict(_files_of(ct.images, ct.images_n))
+    for i in range(ct.packed_n):
+        r = ct.packed[i]
+        images[_str(r.name, r.name_n)] = (at, r.at, r.n)
+    d["images"] = images
     if not lean:
         d["scenes"] = dict(_files_of(ct.scenes, ct.scenes_n))
     return d
@@ -568,11 +577,13 @@ def binding():
             _raise(rc)
         return out[0] if out else None
 
-    def load(path, lean=False):
+    def load(path, lean=False, into=None):
         p = os.fspath(path)
+        if into is not None and not isinstance(into, dict):
+            raise TypeError("into: a dict")
         rc, out = _walk_cat(lambda at, fn, note, ctx: _lib().moy_cat_load(at, int(bool(lean)), fn,
                                                                           note, ctx),
-                            _path(p), lambda ct: _whole(p, ct, lean), _LOADFN)
+                            _path(p), lambda ct: _whole(p, ct, lean, into), _LOADFN)
         if rc and rc != _NONE:
             _raise(rc)
         return out[0] if out else None

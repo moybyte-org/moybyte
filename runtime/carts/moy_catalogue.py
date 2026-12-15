@@ -43,8 +43,9 @@ thing the store holds across them, so its rows are what take handles.
   reread(path) -> entry | None     the cart folder at `path` read again, with
                                    its "h": `catalogue`'s reconcile for that
                                    one folder (see below)
-  load(h, lean) -> cart | None     one cart whole: its entry and its payloads
-                                   (lean: but its sprites' text, moy_carts.load)
+  load(h, lean, into) -> cart|None one cart whole: its entry and its payloads
+                                   (lean: but its sprites' text; into: the
+                                   shelf's entry filled, moy_carts.load)
   path(h) -> str                   the cart's folder, composed from its root
                                    and its folder name (moy_store_base)
   handle(path) -> h                the row for a cart folder, made if absent,
@@ -186,8 +187,8 @@ def entry(h):
     return e
 
 
-def load(h, lean=False):
-    c = moy_carts.load(path(h), lean)
+def load(h, lean=False, into=None):
+    c = moy_carts.load(path(h), lean, into)
     if c:
         c["h"] = h
     return c

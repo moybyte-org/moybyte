@@ -310,7 +310,7 @@ static MP_DEFINE_CONST_FUN_OBJ_2(mod_register_obj, mod_register);
 // __image_handle never cross into Python. Before the load: a Lua run's, or
 // a compiled run's (run_begin with vm=False) before wasm_open, for its
 // moybyte.images imports (moycore_wasm_ext.h). `text` may instead be a
-// packed image's reference (moyimg.pack_directory: its folder, offset and
+// packed image's reference (moy_carts.load: its folder, offset and
 // length), which the run reads from the pack whenever it decodes it.
 static mp_obj_t mod_image_put(mp_obj_t name_obj, mp_obj_t text_obj)
 {

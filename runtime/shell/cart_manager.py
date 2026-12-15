@@ -303,11 +303,10 @@ class CartManager:
         if not cart.get("lazy") or ws.carts_store is None or not cart.get("path"):
             return cart
         try:
-            full = self.store.call(lambda: moy_catalogue.load(cart["h"], True))
+            full = self.store.call(lambda: moy_catalogue.load(cart["h"], True, cart))
         except Exception:  # noqa: BLE001 -- SD hiccup: stay slim, surface downstream
             full = None
         if full:
-            cart.update(full)
             cart["lazy"] = False
         return cart
 

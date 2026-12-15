@@ -801,6 +801,8 @@ typedef struct {
     size_t root_n;
     int whole_path;
     int lean;                   // load: the sprites' text left out
+    mp_obj_t path;              // load: the path, which each pack reference names
+    mp_obj_t into;              // load: the dict it fills, or MP_OBJ_NULL for a new one
 } cat_ctx_t;
 
 static void cat_note(void *ctx, const char *what, const char *path,
@@ -1034,8 +1036,15 @@ static void update_from(mp_obj_t d, const char *v, const char *ve) {
 
 static int load_one(void *ctx, const moy_cart_t *c) {
     cat_ctx_t *cc = ctx;
-    mp_obj_t d = entry_dict(cc, &c->e);
-    mp_obj_dict_delete(d, MP_OBJ_NEW_QSTR(MP_QSTR_icon_rows));
+    mp_obj_t d = cc->into;
+    if (d == MP_OBJ_NULL) {
+        d = entry_dict(cc, &c->e);
+        mp_obj_dict_delete(d, MP_OBJ_NEW_QSTR(MP_QSTR_icon_rows));
+    } else {
+        // An entry the shelf holds: its fields are the catalogue's, and of
+        // what the shelf drops (CartManager.slim) only the palette is one.
+        put(d, MP_QSTR_palette, json_or(c->e.palette, mp_const_none));
+    }
     mp_obj_t cfg = mp_obj_new_dict(0);
     update_from(cfg, c->cfg_manifest.p, c->cfg_manifest.e);
     update_from(cfg, c->cfg_file.p, c->cfg_file.e);
@@ -1059,7 +1068,14 @@ static int load_one(void *ctx, const moy_cart_t *c) {
     }
     put(d, MP_QSTR_blocks, c->blocks.p != NULL ? json_obj(c->blocks.p, c->blocks.e, 1u)
                                                 : mp_const_none);
-    put(d, MP_QSTR_images, files_dict(c->images, c->images_n));
+    mp_obj_t images = files_dict(c->images, c->images_n);
+    for (size_t i = 0; i < c->packed_n; i++) {
+        const moy_load_ref_t *p = &c->packed[i];
+        mp_obj_t t[3] = { cc->path, mp_obj_new_int_from_uint(p->at),
+                          mp_obj_new_int_from_uint(p->n) };
+        mp_obj_dict_store(images, mp_obj_new_str(p->name, p->name_n), mp_obj_new_tuple(3, t));
+    }
+    put(d, MP_QSTR_images, images);
     if (!cc->lean) {
         put(d, MP_QSTR_scenes, files_dict(c->scenes, c->scenes_n));
     }
@@ -1067,17 +1083,27 @@ static int load_one(void *ctx, const moy_cart_t *c) {
     return 0;
 }
 
-// load(path, lean=False): the cart whole, or None when it will not load;
-// lean, without its sprites', map's, flags' and scenes' texts (no "sprites",
-// "map", "flags" or "scenes" key), which their builders read
+// load(path, lean=False, into=None): the cart whole, or None when it will
+// not load; lean, without its sprites', map's, flags' and scenes' texts (no
+// "sprites", "map", "flags" or "scenes" key), which their builders read
 // from the folder where it is built, and a Lua cart's scripts' texts None,
-// which its run reads out of the folder as it parses (moy_load.h).
+// which its run reads out of the folder as it parses (moy_load.h). Its
+// "images" holds each loose image's text and each image of its pack as a
+// reference, (path, offset, length) (moy_load.h's `packed`). `into`, the
+// cart's entry as the shelf holds it, is filled with what loading adds to
+// an entry (moy_carts.PAYLOADS and the palette) and answered, its entry's
+// own fields untouched.
 static mp_obj_t mod_load(size_t n_args, const mp_obj_t *args) {
     mp_obj_t path = args[0];
     cat_ctx_t c;
     c.root = mp_obj_str_get_data(path, &c.root_n);
     c.whole_path = 1;
     c.lean = n_args > 1 && mp_obj_is_true(args[1]);
+    c.path = path;
+    c.into = n_args > 2 && args[2] != mp_const_none ? args[2] : MP_OBJ_NULL;
+    if (c.into != MP_OBJ_NULL && !mp_obj_is_type(c.into, &mp_type_dict)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("into: a dict"));
+    }
     c.out = mp_const_none;
     const char *p = path_arg(path);
     int rc = 0;
@@ -1089,7 +1115,7 @@ static mp_obj_t mod_load(size_t n_args, const mp_obj_t *args) {
     }
     return c.out;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_load_obj, 1, 2, mod_load);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_load_obj, 1, 3, mod_load);
 
 // -- the journal ---------------------------------------------------------------------------
 

@@ -91,7 +91,7 @@ def flags_to_hex(flags):
 # every `store.X` lookup reaches them. Same bare-or-package fallback as every
 # shared module.
 from moy_store_base import THUMBS_DIR
-from moyimg import _b64_encode, encode_moyimg, decode_moyimg, text_sig, pack_directory
+from moyimg import _b64_encode, encode_moyimg, decode_moyimg, text_sig
 from moy_fs import (_mkdir, _exists, _read, _write, _remove, _copy,
                     _write_atomic, _read_recover, _read_bak, _forget_bak,
                     set_publish_root, _read_bytes, _write_bytes, _pmem_read,
@@ -345,7 +345,7 @@ def entry(path):
     return _native.entry(path)
 
 
-def load(path, lean=False):
+def load(path, lean=False, into=None):
     """Load one .moy folder WHOLE into a cart dict, or None on error -- its
     `entry` and every one of its PAYLOADS. What opening a cart reads, and what
     the shelf's rehydrate merges into the entry it holds, `lean`: without
@@ -370,19 +370,16 @@ def load(path, lean=False):
     is built.
 
     `images` holds each loose images/<name>.moyimg as its text, and each
-    image of the cart's images.moypak that no loose one names as a reference
-    (moyimg.pack_directory), which a reader of the image reads when it decodes
-    it: a pack's texts are never held."""
-    c = _native.load(path, lean)
-    if c is not None:
-        packed = pack_directory(path)
-        if packed:
-            imgs = c.get("images") or {}
-            for name in packed:
-                if name not in imgs:
-                    imgs[name] = packed[name]
-            c["images"] = imgs
-    return c
+    image of the cart's images.moypak that no loose one names as a reference,
+    (path, offset, length), which a reader of the image reads when it decodes
+    it (moyimg.image_text): a pack's texts are never held, and its directory
+    is read in C (moy_cat.c's read_pack).
+
+    `into`, the cart's entry as the shelf holds it, is filled with what
+    loading adds to an entry (PAYLOADS and the palette) and answered: the
+    shelf's rehydrate makes no second dict to merge, and the entry's own
+    fields, already read, are not read again."""
+    return _native.load(path, lean, into)
 
 
 def entries(root=CARTS_DIR):

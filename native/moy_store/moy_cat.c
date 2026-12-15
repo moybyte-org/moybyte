@@ -1452,6 +1452,86 @@ static int lua_chunk_beside(rd_t *r, const char *nm, size_t nn) {
     return has(r, buf);
 }
 
+// The folder's images.moypak, its directory read into `packed` (moy_load.h):
+// a pack laid out as runtime/carts/moyimg.py's pack_images writes it. No
+// pack, a foreign one or a torn directory is fewer images, never a failed
+// load; only the arena running out fails it.
+#define PACK "images.moypak"
+#define PACK_MAGIC "moypak1\n"
+#define PACK_HEAD 16u
+
+static int read_pack(rd_t *r, const files_t *loose, moy_cart_t *c) {
+    moy_vol_t v;
+    const char *rest;
+    moy_vol_file_t *f;
+    if (!has(r, PACK) || at(r, PACK, &v, &rest) != 0
+        || moy_vol_open(&v, rest, MOY_VOL_READ, &f) != 0) {
+        return 0;
+    }
+    uint8_t head[PACK_HEAD];
+    uint8_t *d = NULL;
+    size_t got = 0, have = 0;
+    uint32_t size = 0, count = 0;
+    int ok = moy_vol_size(f, &size) == 0
+             && moy_vol_read(f, head, PACK_HEAD, &got) == 0 && got == PACK_HEAD
+             && memcmp(head, PACK_MAGIC, 8u) == 0;
+    if (ok) {
+        count = le32(head + 8);
+        uint32_t dir_n = le32(head + 12);
+        if (dir_n > size - PACK_HEAD) {
+            dir_n = size - PACK_HEAD;   // a torn directory: the entries it holds
+        }
+        d = aalloc(&r->a, dir_n + 1u);
+        if (d == NULL) {
+            moy_vol_close(f);
+            return MOY_ENOMEM;
+        }
+        ok = moy_vol_read(f, d, dir_n, &have) == 0;
+    }
+    moy_vol_close(f);
+    if (!ok) {
+        return 0;
+    }
+    size_t most = have / 9u < count ? have / 9u : count;
+    moy_load_ref_t *refs = aalloc(&r->a, sizeof(moy_load_ref_t) * (most + 1u));
+    if (refs == NULL) {
+        return MOY_ENOMEM;
+    }
+    size_t p = 0, n = 0;
+    for (uint32_t i = 0; i < count && n < most; i++) {
+        if (p >= have) {
+            break;
+        }
+        size_t ln = d[p];
+        if (p + 9u + ln > have || !moy_utf8_valid((const char *)d + p + 1, ln)) {
+            break;
+        }
+        const char *nm = (const char *)d + p + 1;
+        uint32_t at_ = le32(d + p + 1 + ln), len = le32(d + p + 5 + ln);
+        p += 9u + ln;
+        if ((uint64_t)at_ + len > size) {
+            continue;
+        }
+        int named = 0;
+        for (size_t k = 0; k < loose->len && !named; k++) {
+            named = loose->f[k].name_n == ln && memcmp(loose->f[k].name, nm, ln) == 0;
+        }
+        if (named) {
+            continue;
+        }
+        char *s = aalloc(&r->a, ln + 1u);
+        if (s == NULL) {
+            return MOY_ENOMEM;
+        }
+        memcpy(s, nm, ln);
+        s[ln] = 0;
+        refs[n++] = (moy_load_ref_t){ s, ln, at_, len };
+    }
+    c->packed = refs;
+    c->packed_n = n;
+    return 0;
+}
+
 static int load_payloads(rd_t *r, moy_cart_t *c, const char *man,
                          const char *mend, moy_cat_note_fn note, void *ctx) {
     moy_cat_entry_t *e = &c->e;
@@ -1579,6 +1659,9 @@ static int load_payloads(rd_t *r, moy_cart_t *c, const char *man,
     }
     if (why == NULL && (images.bad || scenes.bad)) {
         why = "an asset is not UTF-8";
+    }
+    if (why == NULL && read_pack(r, &images, c) != 0) {
+        return 0;
     }
     if (why != NULL) {
         if (note != NULL) {

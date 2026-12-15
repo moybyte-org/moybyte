@@ -113,6 +113,15 @@ class moy_load_json_t(_c.Structure):
     ]
 
 
+class moy_load_ref_t(_c.Structure):
+    _fields_ = [
+        ("name", _c.c_void_p),
+        ("name_n", _c.c_size_t),
+        ("at", _c.c_uint32),
+        ("n", _c.c_uint32),
+    ]
+
+
 class moy_cart_t(_c.Structure):
     _fields_ = [
         ("e", moy_cat_entry_t),
@@ -136,6 +145,8 @@ class moy_cart_t(_c.Structure):
         ("scenes", _c.POINTER(moy_load_file_t)),
         ("images_n", _c.c_size_t),
         ("scenes_n", _c.c_size_t),
+        ("packed", _c.POINTER(moy_load_ref_t)),
+        ("packed_n", _c.c_size_t),
         ("mpy", _c.c_void_p),
         ("mpy_n", _c.c_size_t),
         ("mpy_flags", _c.c_uint32),

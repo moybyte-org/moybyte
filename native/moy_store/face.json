@@ -76,6 +76,7 @@
       {"c": "moy_cat_entry_t", "addr": ["folder", "id", "man", "main", "desc"]},
       {"c": "moy_load_file_t", "addr": ["name", "text"]},
       {"c": "moy_load_json_t", "addr": ["p", "e"]},
+      {"c": "moy_load_ref_t", "addr": ["name"]},
       {"c": "moy_cart_t", "addr": ["src", "flags", "sprites", "map", "mpy"]}
     ],
     "rows": [
@@ -119,7 +120,7 @@
       {"py": "mem()", "hand": true, "absent": ["host"]},
       {"py": "catalogue(root)", "hand": true},
       {"py": "entry(path)", "hand": true},
-      {"py": "load(path, lean=False)", "hand": true},
+      {"py": "load(path, lean=False, into=None)", "hand": true},
       {"py": "skip(name, history)", "hand": true},
       {"py": "pack(a0, a1, a2, a3)", "hand": true},
       {"py": "pack_paths(base, rels, folder, dest, history)", "hand": true},

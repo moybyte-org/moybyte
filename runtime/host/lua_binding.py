@@ -418,7 +418,7 @@ class HostLuaRun:
     def image_put(self, name, text):
         """A paint image's .moyimg text for the run's image(name), decoded in
         the run at its first call (moycore_lua.c), or a packed image's
-        reference (moyimg.pack_directory), read from the pack at each decode.
+        reference (moy_carts.load), read from the pack at each decode.
         Before load()."""
         if isinstance(text, tuple):
             folder, at, n = text

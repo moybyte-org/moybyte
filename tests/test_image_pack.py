@@ -22,8 +22,7 @@ from runtime import lua_binding as lb
 from runtime.cart_api import make_api
 from runtime.input import InputState
 from runtime.lua_ext import run_prelude
-from runtime.moyimg import (PACK_FILE, decode_moyimg, encode_moyimg, image_text, pack_directory,
-                            pack_images)
+from runtime.moyimg import PACK_FILE, decode_moyimg, encode_moyimg, image_text, pack_images
 
 W, H = 64, 40
 PW, PH = 9, 7
@@ -49,17 +48,25 @@ def _cart(tmp_path, texts, loose=()):
     return str(d)
 
 
+def _refs(folder):
+    """The cart's packed images: the references its load answers (the pack's
+    directory read in C, native/moy_store/moy_cat.c)."""
+    imgs = host_app.moy_carts.load(folder)["images"]
+    return {k: v for k, v in imgs.items() if isinstance(v, tuple)}
+
+
 def test_the_pack_answers_a_reference_per_image_and_reads_only_its_bytes(tmp_path):
     texts = _texts()
     folder = _cart(tmp_path, texts)
-    refs = pack_directory(folder)
+    refs = _refs(folder)
     assert sorted(refs) == sorted(texts)
     data = (tmp_path / "carts" / "packed.moy" / PACK_FILE).read_bytes()
     for name, (f, at, n) in refs.items():
         assert f == folder and data[at:at + n] == texts[name].encode()
         assert image_text(refs[name]) == texts[name].encode()
         assert decode_moyimg(refs[name]) == decode_moyimg(texts[name])
-    assert pack_directory(str(tmp_path)) == {}, "no pack: no images"
+    os.remove(os.path.join(folder, PACK_FILE))
+    assert _refs(folder) == {}, "no pack: no images"
 
 
 @pytest.mark.parametrize("cut", [0, 5, 12, 40, -10])
@@ -71,7 +78,7 @@ def test_a_torn_or_foreign_pack_is_fewer_images(tmp_path, cut):
         data = f.read()
     with open(p, "wb") as f:
         f.write(data[:cut] if cut else b"not a pack at all")
-    refs = pack_directory(folder)
+    refs = _refs(folder)
     assert set(refs) < set(texts)
     for ref in refs.values():
         assert decode_moyimg(ref) is not None
@@ -100,7 +107,7 @@ def _python_drawn(images, names):
 
 def test_python_draws_a_packed_image_as_the_loose_one(tmp_path):
     texts = _texts()
-    refs = pack_directory(_cart(tmp_path, texts))
+    refs = _refs(_cart(tmp_path, texts))
     assert _python_drawn(refs, sorted(texts)) == _python_drawn(texts, sorted(texts))
 
 
@@ -111,7 +118,7 @@ needs_lua = pytest.mark.skipif(not lb.HostLuaRun.available(),
 @needs_lua
 def test_a_lua_run_draws_a_packed_image_and_reads_it_again_past_its_budget(tmp_path):
     texts = _texts(4)
-    refs = pack_directory(_cart(tmp_path, texts))
+    refs = _refs(_cart(tmp_path, texts))
     names = sorted(texts)
     want = {}
     for name in names:
