@@ -157,6 +157,11 @@ void moy_uitree_wasm_end(void);
 
 static void wrun_free(wrun_t *r)
 {
+    // Its process row names its engine no longer: a process that outlives
+    // its run (ended, not yet reaped) must not answer for the next run
+    // allocated where this one was (moy_proc_of_engine).
+    uint32_t ph = moy_proc_of_engine(&r->w);
+    if (ph) moy_proc_bind(ph, NULL, NULL);
     if (r == WR) files_close();
     if (moy_uitree_wasm_end != NULL) moy_uitree_wasm_end();
 #if MOY_WASM

@@ -33,7 +33,9 @@ _CUR = [0]          # the current run's handle: what every verb below acts on
 
 def _prune():
     for h in [h for h, r in _RUNS.items() if r.handle() != h]:
-        del _RUNS[h]               # the C took its row back (moyhost_lua.c)
+        r = _RUNS.pop(h)           # the C took its row back (moyhost_lua.c)
+        if isinstance(r, _Compiled):
+            r.close()              # ...and the run over it goes with it
         if _CUR[0] == h:
             _CUR[0] = 0
 

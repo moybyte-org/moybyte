@@ -814,6 +814,11 @@ void hw_free(host_wasm *r)
 {
     if (!r) return;
     if (r->rh) hw_release(r);
+    /* Its process row names its engine no longer: a process that outlives
+     * its run (ended, not yet reaped) must not answer for the next run
+     * allocated where this one was (moy_proc_of_engine). */
+    uint32_t ph = moy_proc_of_engine(&r->w);
+    if (ph) moy_proc_bind(ph, NULL, NULL);
     for (host_wasm **p = &G_RUNS; *p; p = (host_wasm **)&(*p)->next)
         if (*p == r) {
             *p = (host_wasm *)r->next;
