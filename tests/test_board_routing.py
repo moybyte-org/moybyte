@@ -442,46 +442,32 @@ def test_the_sd_guard_is_a_nesting_depth_not_a_flag():
     assert "s_sd_guard++" in c and "s_sd_guard--" in c
 
 
-def test_async_layer_copy_wired():
-    """The GDMA layer copy is TIED to the SRAM-bounce flush: against a panel
-    DMA that reads PSRAM, the PSRAM->PSRAM GDMA copy starves the SPI FIFO into
-    horizontal garbage bands -- it is only safe when the panel reads internal
-    SRAM. One flag must feed both, so turning bounce off turns the layer copy
-    off with it. The copy's refusal path is executed in tests/test_gfx_binding.py."""
+def test_the_async_layer_copy_is_the_canvas_s_and_only_the_tdeck_takes_it():
+    """#54 St.2: the GDMA layer copy is safe only where the panel DMA reads
+    internal SRAM alone -- against a panel DMA reading PSRAM, the
+    PSRAM->PSRAM GDMA copy starves the SPI FIFO into horizontal garbage
+    bands. So it is a canvas's construction argument, off by default, which
+    the T-Deck (moy_lcd's SRAM-bounce flush) passes to its system canvas and
+    the spine's game canvases take from the system canvas; no module global
+    stands in for it, so no construction order can lose it. The copy's
+    refusal path is executed in tests/test_gfx_binding.py."""
     device_canvas = (DEVICE / "device_canvas.py").read_text(encoding="utf-8")
-    assert "LAYER_COPY_ASYNC = _SRAM_BOUNCE_FLUSH" in device_canvas
-    assert "from moy_compositor import SRAM_BOUNCE_FLUSH" in device_canvas
+    assert "LAYER_COPY_ASYNC" not in device_canvas
+    assert "def __init__(self, compositor, layer_copy_async=False):" in device_canvas
+    assert "self._gfx.layer_init(self._lrs, layer_copy_async)" in device_canvas
 
+    spine = (DEVICE / "desktop_spine.py").read_text(encoding="utf-8")
+    assert spine.count("sys_canvas.layer_copy_async)") == 2
 
-def test_the_mainline_tdeck_arms_the_async_layer_copy_before_its_canvas():
-    """#54 St.2 on the mainline port, where the flag has to come from elsewhere.
+    taking = []
+    for board in sorted((_REPO / "firmware").glob("*/modules/moy_runtime.py")):
+        if "layer_copy_async=True" in board.read_text(encoding="utf-8"):
+            taking.append(board.parent.parent.name)
+    assert taking == ["lilygo_t_deck_plus_mainline"]
 
-    `device_canvas.py` is STAGED from the shared `device/` tree and is not this
-    board's to edit, so the flag is declared in the board's runtime and
-    `run_desktop` assigns it across.
-
-    The thing worth pinning is the ORDER. `DeviceCanvas.__init__` (the base of
-    the board's SystemCanvas) latches
-    `_async_ok` from the module global, so an assignment that drifts BELOW the
-    construction reaches nothing at all: the lever would be off, the flag would
-    read True, and no diag line would contradict either.
-    """
-    mainline = _REPO / "firmware" / "lilygo_t_deck_plus_mainline" / "modules"
-    runtime = (mainline / "moy_runtime.py").read_text(encoding="utf-8")
-
-    # A plain module constant, so the revert is one flag.
-    assert "\nLAYER_COPY_ASYNC = True\n" in runtime
-
-    # ... applied onto the staged module, never edited into it.
-    assign = "device_canvas.LAYER_COPY_ASYNC = LAYER_COPY_ASYNC"
-    assert assign in runtime
-    assert "import device_canvas" in runtime
-
-    # THE ORDER. Both live in run_desktop, and the assignment must precede the
-    # first canvas (a SystemCanvas, whose base __init__ does the latching).
-    build = "canvas = SystemCanvas(comp)"
-    assert build in runtime
-    assert runtime.index("def run_desktop") < runtime.index(assign) < runtime.index(build)
+    runtime = (_REPO / "firmware" / "lilygo_t_deck_plus_mainline" / "modules"
+               / "moy_runtime.py").read_text(encoding="utf-8")
+    assert "canvas = SystemCanvas(comp, layer_copy_async=True)" in runtime
 
     # DRAW2 is the only line that names `layer=` (the copy this lever removes)
     # and `fill=` (what a colour background() actually costs). Without it the

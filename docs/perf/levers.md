@@ -116,7 +116,7 @@ miss; a method cache keyed by (type, name) is what would remove it.
 - **The GDMA async layer copy against a flush that reads PSRAM** (disabled
   `1e06abb93`, re-enabled under the SRAM-bounce flush `2b07f0ea3`, both
   2026-07-03): it starves the panel's own PSRAM read. It is safe only while the
-  panel reads internal SRAM; `LAYER_COPY_ASYNC` in `device/device_canvas.py`.
+  panel reads internal SRAM; `layer_copy_async`, a `DeviceCanvas` argument (`device/device_canvas.py`) the T-Deck's `moy_runtime.py` passes.
 - **Fold-2, the automatic `map()` cache** (`2fdf2a32b`, turned off on the first
   flash `45d5ce65c`, 2026-07-07): caching `map()` into a keyed layer LOST on the
   device, because the keyed full-region composite reads every pixel where the

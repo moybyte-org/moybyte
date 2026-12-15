@@ -40,19 +40,6 @@ from device_diag import (_diag_flush, _diag_drawbrk, _diag_draw2, _diag_i2cstat,
 
 _census("imports")
 
-# --- the panel's revert flag ----------------------------------------------------
-#
-# THE ASYNC LAYER COPY (#54 Stage 2 / #63), applied to device_canvas by
-# run_desktop. The copy is a GDMA PSRAM->PSRAM blit, which starved the SPI
-# FIFO into garbage bands while the panel DMA read PSRAM (2026-07-03); since
-# the SRAM-bounce flush (#66) moy_lcd's DMA reads only the internal bounce
-# slots, so the copy is safe here. It arms only for a screen-wide layer
-# restored at (0, 0) -- letter_blitz and sakura_lua on the shipped roster. TO
-# REVERT: False, one reflash; independent of the flush overlap (run_desktop's
-# `async_flush`), so a torn or stale frame can be pinned on one by flipping it
-# alone.
-LAYER_COPY_ASYNC = True
-
 # --- the serial dev channel ---------------------------------------------------
 #
 # ONE implementation for every board: `dev_channel.DevChannel` (staged from
@@ -111,15 +98,6 @@ def run_desktop(fps_cap=60):
     import moy_lcd
     import moy_input
 
-    # #54 St.2: arm the async layer copy BEFORE the first canvas exists.
-    # The canvas latches `_async_ok` in __init__, so this has to precede the
-    # construction below or it reaches nothing. It is an assignment rather than
-    # an edit because `device_canvas.py` is staged from the shared `device/`
-    # tree and is not this board's to change; LAYER_COPY_ASYNC above says why
-    # this panel can take it.
-    import device_canvas
-    device_canvas.LAYER_COPY_ASYNC = LAYER_COPY_ASYNC
-
     # The kernel's banded compositor over moy_lcd's transport. THE FLUSH
     # OVERLAP is its default: each frame ships from the core-0 feeder while the
     # next one renders (kick, then the drain at the next present).
@@ -135,7 +113,17 @@ def run_desktop(fps_cap=60):
     # it adds is the system-surface verbs (`print_scaled`, `blit_cover`,
     # `set_font_scale`), and a shell change that calls one is green on the
     # host and on this glass alike.
-    canvas = SystemCanvas(comp)
+    #
+    # THE ASYNC LAYER COPY (#54 Stage 2 / #63): a layer restore rides the GDMA
+    # engine. The copy is a PSRAM->PSRAM blit, which starved the SPI FIFO into
+    # garbage bands while the panel DMA read PSRAM (2026-07-03); since the
+    # SRAM-bounce flush (#66) moy_lcd's DMA reads only the internal bounce
+    # slots, so the copy is safe here. It arms only for a screen-wide layer
+    # restored at (0, 0) -- letter_blitz and sakura_lua on the shipped roster.
+    # TO REVERT: `layer_copy_async=False`, one reflash; independent of the
+    # flush overlap, so a torn or stale frame can be pinned on one by flipping
+    # it alone. The spine's game canvases take this canvas's choice.
+    canvas = SystemCanvas(comp, layer_copy_async=True)
     # Its shift_last is a CPU row copy out of the buffer the feeder ships,
     # about half what drawing the rows it moves costs (#66, scroll-and-text
     # P1d's A/B on one image): a shift frame pays where its floor leaves at

@@ -140,7 +140,7 @@ The rule: a driver moves from a board tree to the shared `device/` (Python) or
     machine in C (`native/moy_glass/moy_present.h`). It owns the backend
     contract, the drain-swap-kick overlap, the ping-pong and the meters; each
     board passes its native module in and keeps only what is its own --
-    geometry, the `async_flush` revert flag, the T-Deck's `LAYER_COPY_ASYNC`,
+    geometry, the `async_flush` revert flag, the T-Deck's `layer_copy_async`,
     each panel's game window over its own geometry -- and the fold and SD-guard verbs are the panel
     module's, which the compositor forwards only where the module has them: a
     board without the lever carries no such attribute at all, which is how a

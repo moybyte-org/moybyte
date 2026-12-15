@@ -434,7 +434,8 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
     else:
         # The fixed GAME canvas (#39): off-screen RGB565 over the same native
         # kernel; the WM composites it onto the system canvas.
-        game = DeviceCanvas(_LayerComp(game_wh[0], game_wh[1], gfx))
+        game = DeviceCanvas(_LayerComp(game_wh[0], game_wh[1], gfx),
+                            sys_canvas.layer_copy_async)
         game.shift_costs(sys_canvas.LAYER_SHIFT_COST,        # it shifts in place, as a layer
                          sys_canvas.LAYER_SHIFT_COST)
     _census("splash")
@@ -475,7 +476,8 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
         if gfx is None:
             return None
         own = 0 if owner is None else _owner_h(owner)
-        cv = DeviceCanvas(_LayerComp(int(w), int(h), gfx, own))
+        cv = DeviceCanvas(_LayerComp(int(w), int(h), gfx, own),
+                          sys_canvas.layer_copy_async)
         cv.shift_costs(sys_canvas.LAYER_SHIFT_COST,          # it shifts in place, as a layer
                        sys_canvas.LAYER_SHIFT_COST)
         return cv

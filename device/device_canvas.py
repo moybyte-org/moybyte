@@ -20,19 +20,19 @@ framebuf is the text/line + no-moy_gfx fallback; the glass (moy_glass) gives
 _LayerComp its off-GC-heap DMA buffer as a BUF row and every canvas its CANVAS
 row. Also here: Image (indexed sprite, re-exported from
 moy_image), _LayerComp (the scroll-layer compositor), the MOY64 RGB565
-palette LUTs (PAL565 / PAL565_SW / PAL565_WIRE / _PAL565_WIRE_BUF), and the native-detection flags
-(LAYER_COPY_ASYNC / _FONT8).
+palette LUTs (PAL565 / PAL565_SW / PAL565_WIRE / _PAL565_WIRE_BUF), and the native-detection flag
+(_FONT8).
 
 Imports: `array` + the leaf device_util tick helpers; the native modules
 (moy_gfx/moy_alloc/framebuf) are imported lazily inside methods, and the
-staged `moy_font` + `moy_compositor.SRAM_BOUNCE_FLUSH` at module load (guarded).
+staged `moy_font` at module load (guarded).
 No moy_runtime cycle. Device-only module (modules/, auto-frozen).
 
 EVERY pixel the device draws flows through here, and the native moy_gfx/
 moy_alloc paths cannot be exercised by the host test shim -- host tests
 prove the import DAG + structure; only a board confirms the panel draws, so run
-an on-glass suite after touching the hot paths. The module-load reads (_PAL565_WIRE_BUF buffer, _SRAM_BOUNCE_FLUSH->
-LAYER_COPY_ASYNC) must stay intact -- they travelled with the block verbatim.
+an on-glass suite after touching the hot paths. The module-load read of the
+_PAL565_WIRE_BUF buffer must stay intact -- it travelled with the block verbatim.
 """
 from array import array
 
@@ -436,20 +436,6 @@ for _i in range(len(PAL565_WIRE) - 1, -1, -1):
     _PAL565_INDEX[PAL565_WIRE[_i]] = _i
 del _i
 
-# GDMA async layer copy (#54 St.2 / #63 / #66): tied to the SRAM-bounce flush.
-# The copy is correct and fast (layer 7ms -> 0.04ms, plus it keeps the dcache
-# warm: Sakura logic 13-21ms vs 29-41ms with the CPU sync copy), but it is a
-# full-throttle PSRAM->PSRAM GDMA blit -- run against a panel DMA that READS
-# PSRAM it starves the SPI FIFO into horizontal garbage bands (hardware,
-# 2026-07-03). Under the #66 SRAM-bounce flush the panel only ever reads
-# internal SRAM, so the contention target is gone and the copy is safe again.
-# One flag feeds both: bounce off -> this must go off with it.
-try:
-    from moy_compositor import SRAM_BOUNCE_FLUSH as _SRAM_BOUNCE_FLUSH
-except Exception:
-    _SRAM_BOUNCE_FLUSH = False
-LAYER_COPY_ASYNC = _SRAM_BOUNCE_FLUSH
-
 # #75: immutable templates the per-frame reset_state restores the pal tables from
 # IN PLACE (no per-frame bytearray allocation; 0 == identity map / all-opaque).
 # MicroPython's map sizes (py/map.c's hash_allocation_sizes), the part a
@@ -597,8 +583,9 @@ class DeviceCanvas:
     # beside the gate counters, since a clear is no gated verb.
     clears = 0
 
-    def __init__(self, compositor):
+    def __init__(self, compositor, layer_copy_async=False):
         self._comp = compositor
+        self.layer_copy_async = layer_copy_async
         self.w, self.h = compositor.size()
         self._buf = compositor.framebuffer()          # raw RGB565 bytearray (for moy_gfx)
         # This canvas's CANVAS row (native/moy_glass): where it draws, its draw
@@ -633,8 +620,8 @@ class DeviceCanvas:
         self._snap_fn = None          # the comp's snap_scale_fold, probed once
         self._snap_probed = False
         self._fold_bz = -1            # the bezel the fold was told last (bezel_wire)
-        # DMA double-buffer (#40, DEFAULT ON -- moy_compositor.DOUBLE_BUFFER, device-
-        # confirmed stable): the compositor's BACK buffer ping-pongs between two
+        # DMA double-buffer (#40; the BandedCompositor's nfbs=2): the
+        # compositor's BACK buffer ping-pongs between two
         # physical buffers each flush, so this canvas must re-point its draw target
         # at it every frame (sync_back) -- a stale pointer would draw into the
         # buffer that's being DMA'd (tear).
@@ -648,16 +635,16 @@ class DeviceCanvas:
         # contiguous run (cam_x 0, the layer exactly screen-wide -- sakura's
         # shape), kicked by sync_back, taken by the next blit_window_from.
         #
-        # LAYER_COPY_ASYNC is DEFAULT ON (tied 1:1 to moy_compositor.SRAM_BOUNCE_
-        # FLUSH, see the module-level comment above): it was hardware-verdict FALSE
-        # on 2026-07-03 because the copy is a second GDMA engine doing a full-
-        # throttle PSRAM->PSRAM blit that, run against a panel DMA reading PSRAM
-        # directly, starved the SPI FIFO into horizontal garbage bands (worst in the
-        # one cart using layers). The #66 SRAM-bounce flush removed the contention
-        # target -- the panel now only ever reads internal SRAM -- so the async copy
-        # (layer= 7ms -> 0.04ms on Sakura) is safe again and shipped as the default.
+        # `layer_copy_async` lets the copy ride the GDMA engine (#54 St.2 /
+        # #63 / #66; layer= 7ms -> 0.04ms on Sakura), which only a board whose
+        # panel DMA reads internal SRAM alone may take: the copy is a
+        # full-throttle PSRAM->PSRAM blit, and against a panel DMA reading
+        # PSRAM it starved the SPI FIFO into horizontal garbage bands
+        # (hardware, 2026-07-03). The board says so where it builds its system
+        # canvas (the T-Deck's moy_runtime); the spine's game canvases take
+        # the system canvas's, and a layer restores synchronously.
         self._lrs = bytearray(self._gfx.LR_SIZE)
-        self._gfx.layer_init(self._lrs, LAYER_COPY_ASYNC)
+        self._gfx.layer_init(self._lrs, layer_copy_async)
         self._lrs_layer = None     # the layer the prediction names: pinned while it does
         self._lrs_run = None       # a Lua run whose native draw_layer shares the state
         # Pending sprite batch (Fold 1 -> #63 spr_gate): 1x1 sheet-tile blits queue
@@ -3011,13 +2998,13 @@ class SystemCanvas(DeviceCanvas):
     root reads its actual DPI buffer rotation at construction. Layers are
     always 1, via new_layer's one body."""
 
-    def __init__(self, comp, font_scale=1):
+    def __init__(self, comp, font_scale=1, layer_copy_async=False):
         # BEFORE the base __init__: _install_draw_gates (#155) seeds the C
         # gate's state array from font_scale, and the native print gate renders
         # at that scale. Set afterwards, every system surface would gate at 1x
         # until the next set_font_scale.
         self.font_scale = max(1, int(font_scale))
-        DeviceCanvas.__init__(self, comp)
+        DeviceCanvas.__init__(self, comp, layer_copy_async)
         # copy_last(x, y, w, h): the rect of the buffer the last frame drew
         # into, into the one this frame draws into (surface model §14.5), for
         # a part the last frame painted as this one would. Absent where the

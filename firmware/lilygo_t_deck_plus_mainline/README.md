@@ -527,7 +527,7 @@ The board-authored modules, and what each is for:
 - `native/moy_lcd/` under the kernel's `moy_glass.BandedCompositor` — the
   panel: the compositor is the ping-pong in C (`native/moy_glass/moy_present.h`)
   with the `bounce_stats`/`pump_last_us` meters, the `async_flush`/
-  `LAYER_COPY_ASYNC` levers are `moy_runtime.py`'s, and `moy_lcd` owns the
+  `layer_copy_async` levers are `moy_runtime.py`'s, and `moy_lcd` owns the
   ST7789, the banded flush and the `kick`/`drain` protocol (below).
 
 ### `board.toml` — where the module list lives
@@ -765,7 +765,7 @@ with an A/B rather than inherited.
 | flash + PSRAM at 120MHz (#66/#169) | on, plus a vendor-gate patch | **on** (`bec713e`), with the temperature retune | it was the last cart-side gap — Brick Siege's whole `bg=` difference was a 153,600 B PSRAM fill at 2/3 the clock, measured to within 1.5% of the clock ratio (see "the render-side gap is the PSRAM clock" above). It is an EXPERIMENTAL IDF feature whose failure mode is random faults ~20 °C from boot temperature, so it ships WITH `CONFIG_SPIRAM_TIMING_TUNING_POINT_VIA_TEMPERATURE_SENSOR` and the vendor-gate patch that keeps that option from aborting this board's boot; the five flags move together or not at all (`sdkconfig.board` says which) |
 | `-O3` on moy_gfx (#77) | on (Brick Siege 33→51 fps) | inherited | it is a pragma inside the shared `moy_gfx` source, so it comes with the staged module |
 | async flush + pump (#40/#43/#66) | on | **on** (2026-08-16) | ported — see the flush section above. Was the biggest single lever here; `async_flush=False` on the `BandedCompositor` in `moy_runtime.py` reverts it |
-| GDMA async layer copy (#54 St.2 / #63) | on | **on** (2026-08-16) | `LAYER_COPY_ASYNC = True` in `moy_runtime.py`, assigned onto `device_canvas` by `run_desktop` before the first canvas, because `device_canvas.py` is staged, not ours. Safe here for the reason the fork is safe: the 2026-07-03 verdict was about a GDMA blit starving a panel DMA that read PSRAM *directly*, and `moy_lcd`'s only ever reads internal SRAM — on both flush paths, since `show()` is `kick`+`drain`. **It does NOT close the gap above and was never going to**: it is armed only for a screen-wide layer at `cam_x == 0`, so a world wider than the screen (the Bench carts' scroll phase, 512 px) keeps the sync `blit_window`, and Brick Siege has no layer at all. It pays on letter_blitz and sakura_lua, where the fork measured 7 ms → 0.04 ms |
+| GDMA async layer copy (#54 St.2 / #63) | on | **on** (2026-08-16) | `layer_copy_async=True` on the system canvas `run_desktop` builds (`moy_runtime.py`), which the spine's game canvases take; off on every other board. Safe here for the reason the fork is safe: the 2026-07-03 verdict was about a GDMA blit starving a panel DMA that read PSRAM *directly*, and `moy_lcd`'s only ever reads internal SRAM — on both flush paths, since `show()` is `kick`+`drain`. **It does NOT close the gap above and was never going to**: it is armed only for a screen-wide layer at `cam_x == 0`, so a world wider than the screen (the Bench carts' scroll phase, 512 px) keeps the sync `blit_window`, and Brick Siege has no layer at all. It pays on letter_blitz and sakura_lua, where the fork measured 7 ms → 0.04 ms |
 | PSRAM-direct DMA (`spi_master` patch, #43) | on | **off** | the SRAM-bounce path makes it unnecessary and it is the riskier of the two |
 
 ---
@@ -920,7 +920,7 @@ on glass, so a misbehaviour can be bisected by flashing the last good one.
 | 5 | **Audio** — I2S into the MAX98357 via `moy_audio` | `audio` | **on glass 2026-08-16** |
 | 6 | **The console** — `run_desktop` over `device_boot`, Lua carts, OTA, the baked web console, the serial dev channel | `desktop` | **on glass 2026-08-16** — worked, at about half the fork's frame rate |
 | 7 | **The flush overlap** — `moy_lcd` kick/pump/drain, the 2 ms pump timer, a real `sync()` | `desktop` | **on glass 2026-08-16** — the flush leaves the frame, `PUMP` line present |
-| 8 | **The async layer copy** + the `DRAW2` line | `desktop` | `LAYER_COPY_ASYNC = True` in `modules/moy_runtime.py` ships; `DRAW2` is its meter |
+| 8 | **The async layer copy** + the `DRAW2` line | `desktop` | `layer_copy_async=True` on the system canvas in `modules/moy_runtime.py` ships; `DRAW2` is its meter |
 
 ### Stage 7 — the flush overlap
 
@@ -976,13 +976,13 @@ it should stay 0.
 
 ### Stage 8 — the async layer copy
 
-`LAYER_COPY_ASYNC = True` in `modules/moy_runtime.py` ships (it sets
-`device_canvas.LAYER_COPY_ASYNC`): `DeviceCanvas` predicts a
+`layer_copy_async=True` on the system canvas in `modules/moy_runtime.py`
+ships: `DeviceCanvas` predicts a
 screen-wide layer restore from the previous frame and kicks it on the GDMA in
 `sync_back`, so `blit_window_from` only waits out the tail. That module carries
 the arming rule, why it is safe on this board and the one-flag revert; the
 `DRAW2` line is its meter, and the two flags are independent on purpose
-(`async_flush` moves the panel transfer, `LAYER_COPY_ASYNC` the layer restore),
+(`async_flush` moves the panel transfer, `layer_copy_async` the layer restore),
 so flipping one at a time attributes any glass symptom.
 
 ```
@@ -999,7 +999,7 @@ rising on a layer cart** is the other: the GDMA copy is a full-throttle
 PSRAM↔PSRAM blit in the same window as the pump's band memcpys, so if `idle`
 rises by more than `layer=` fell the lever is a wash; read the two together or
 the reading is meaningless. A stale or torn backdrop is the one failure here
-that is a correctness bug rather than a speed one: `LAYER_COPY_ASYNC = False`
+that is a correctness bug rather than a speed one: `layer_copy_async=False`
 and reflash.
 
 The image names the browser bundle it was built with, and the build writes
