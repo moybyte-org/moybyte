@@ -74,6 +74,7 @@
 #define MOYCORE_UITREE_H
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "lua.h"
