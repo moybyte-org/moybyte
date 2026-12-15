@@ -1,5 +1,5 @@
 # Map (grep -n a name to jump there):
-#   cart_chunks                       a cart's Lua scripts as chunks
+#   cart_chunks                       a folderless Lua run's chunks
 #   uitree_chunks                     the UI tree layer ahead of a cart that declares it
 #   wants_layout                      a Lua cart's responsive opt-in
 #   -- the frame seam, once for both Lua tiers  snap_shared, sync_view, drain_audio
@@ -44,26 +44,19 @@ seam at their import. The one large thing it makes, the joined prelude, is
 made at each run's start (`prelude_handles`).
 """
 
-# SPEC.md 4: the cart's scripts as the (src, chunkname) pairs both Lua tiers
-# hand to `load()`, in load order. ONE definition, because the ORDER is the
-# whole of it -- a tier that ran a port's shim AFTER its game would fail inside
-# the author's own code, which is the report that sends the reader furthest
-# wrong.
-#
-# The Player puts the scripts either side of main on the namespace as
-# `_moy_pre` / `_moy_post`, each a list of (filename, text); `src` is main's
-# and travels on its own because the Editor edits it and the crash panel maps
-# its lines. Hence main's chunk name stays "@cart" -- player_fit._lua_cart_line
-# parses exactly that to mark the bad line (#24) -- while the others are named
-# after their file, so a fault in a generated shim reads `p8.lua:412:` and
-# never lands on the kid's line.
+# The chunks a Lua run hands `load()`: `_moy_pre` (the UI tree's layer, as
+# (filename, text)), then, for a run with no folder (a script, a harness's
+# bare project), main's text `src`, named "@cart" -- player_fit._lua_cart_line
+# parses exactly that to mark the bad line (#24). A cart in a folder hands
+# its run the folder instead (`src` None here), and the run's C loads its
+# scripts there after these in the manifest's order (native/moy_play/
+# moy_play.h, THE SCRIPTS), main's chunk named "@cart" and every other after
+# its file, so a fault in a generated shim reads `p8.lua:412:` and never
+# lands on the kid's line.
 def cart_chunks(ns, src):
-    out = []
-    for name, text in ns.get("_moy_pre") or ():
-        out.append((text, "@" + name))
-    out.append((src, "@cart"))
-    for name, text in ns.get("_moy_post") or ():
-        out.append((text, "@" + name))
+    out = [(text, "@" + name) for name, text in ns.get("_moy_pre") or ()]
+    if src is not None:
+        out.append((src, "@cart"))
     return out
 
 

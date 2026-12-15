@@ -77,10 +77,11 @@ def _run(tmp_path, body):
 
 def test_moy_mesh_installs_its_chunks_and_runs_them_in_place_with_no_text_loaded(tmp_path):
     """The load leaves a signed Lua cart's scripts unread (`src` None, main's
-    chunk its `mpy`, a source's text None); the install writes each chunk
-    into the area in the orders its states load them; the window's run and
-    its service's take the extents' offsets, and the run loads them in place.
-    An unsigned copy of the same cart loads and runs its text, as before."""
+    chunk its `mpy`, a source's text None); a window run given the cart's
+    folder writes the chunks its window loads (native/moy_play/moy_play.h,
+    THE SCRIPTS), the install writes each in the orders its states load them,
+    and the service takes the extents' offsets. A second run finds them and
+    writes nothing; an unsigned copy of the same cart writes nothing."""
     cart = tmp_path / "moymesh.moy"
     shutil.copytree(MESH, cart)
     lua_sign.sign_cart(str(cart), _key())
@@ -95,36 +96,44 @@ for folder, files in (("/kv/moymesh.moy", %r), ("/kv/plain.moy", %r)):
     for n, b in files.items():
         with open(folder + "/" + n, "wb") as f:
             f.write(b)
-import lua_code, scheduler, sched_lua
+import lua_code, scheduler, sched_lua, moycore
+from array import array
+fb = bytearray(16 * 16 * 2)
+snap = array("i", bytearray(4 * moycore.SNAP_LEN))
+aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
+
+def begun(folder):
+    moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None, None, None, True, None, folder)
+    moycore.close()
+
 c = moy_store.load("/kv/moymesh.moy")
 print("LOAD", c["src"], c["mpy"], c["src_before"])
+begun("/kv/moymesh.moy")
+print("RUN", sorted(e[3] for e in moy_code.entries()))
 print("INSTALL", lua_code.install("/kv/moymesh.moy"))
 print("KEYS", sorted(e[3] for e in moy_code.entries()))
 print("IMAGES", sorted(moy_code.image(e[0]) for e in moy_code.entries()))
-pre, main, post = lua_code.run_chunks(c)
-print("RUN", [type(s).__name__ for _n, s in pre], type(main).__name__, post)
 svc = scheduler.as_service(c)
 print("SVC", svc["src"], [type(s).__name__ for s, _n in sched_lua.lua_chunks(svc)])
 n = len(moy_code.entries())
-lua_code.run_chunks(c)
+begun("/kv/moymesh.moy")
 print("AGAIN", len(moy_code.entries()) == n)
-p = moy_store.load("/kv/plain.moy")
-pre, main, post = lua_code.run_chunks(p)
-print("PLAIN", p["mpy"], type(main).__name__, [type(s).__name__ for _n, s in pre])
+begun("/kv/plain.moy")
+print("PLAIN", moy_store.load("/kv/plain.moy")["mpy"], len(moy_code.entries()) == n)
 ''' % (files, plain))
     assert got["LOAD"] == "None main.luac [('mesh.lua', None)]"
+    assert got["RUN"] == "['moymesh/main.lua', 'moymesh/mesh.lua']"
     assert got["INSTALL"] == "3"
     assert got["KEYS"] == "['moymesh/main.lua', 'moymesh/mesh.lua', 'moymesh/service.lua']"
     assert got["IMAGES"] == "[1, 1, 1]"            # each with its functions whole in flash
-    assert got["RUN"] == "['int'] int []"
     assert got["SVC"] == "None ['int', 'int']"
     assert got["AGAIN"] == "True"                  # found, not written again
-    assert got["PLAIN"] == "None str ['str']"
+    assert got["PLAIN"] == "None True"
 
 
 def test_a_lua_chunk_run_from_the_area_runs_as_its_text(tmp_path):
-    """moycore.load takes the run's chunks as run_chunks gives them: offsets
-    of the installed chunks, which run in place as their text does."""
+    """A run given the cart's folder writes its signed chunks into the area
+    and loads them in place, and they run as their text does."""
     cart = tmp_path / "t.moy"
     cart.mkdir()
     (cart / "manifest.json").write_text(json.dumps(
@@ -143,22 +152,21 @@ os.mkdir("/kv/t.moy")
 for n, b in %r.items():
     with open("/kv/t.moy/" + n, "wb") as f:
         f.write(b)
-import lua_code
-from lua_ext import cart_chunks
-c = moy_store.load("/kv/t.moy")
-pre, main, post = lua_code.run_chunks(c)
 fb = bytearray(16 * 16 * 2)
 snap = array("i", bytearray(4 * moycore.SNAP_LEN))
 aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
-moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None, None, None, True, None, None)
-print("LOAD", moycore.load(cart_chunks({"_moy_pre": pre, "_moy_post": post}, main)))
+moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None, None, None, True, None,
+                  "/kv/t.moy")
+print("LOAD", moycore.load(None))
 moycore.tick(1 / 30)
 moycore.tick(1 / 30)
 print("RAN", moycore.get_global("N"))
 moycore.close()
+print("AREA", sorted(e[3] for e in moy_code.entries()))
 ''' % (files,))
     assert got["LOAD"] == "None"
     assert got["RAN"] == "42"
+    assert got["AREA"] == "['t/a.lua', 't/main.lua']"
 
 
 def _two_script_cart(folder):
@@ -173,10 +181,9 @@ def _two_script_cart(folder):
 
 def test_a_lean_load_leaves_an_unsigned_carts_scripts_in_its_folder_and_its_run_reads_them(tmp_path):
     """The launch's lean load reads no Lua script's text (`src` None, each
-    source's text None) and the window's run takes each as (folder, name),
-    which moycore.load reads out of the folder as it parses, and runs as its
-    text does; the store's reader reads the text when asked
-    (moy_carts.source_text). A service's run still takes the text."""
+    source's text None) and the window's run, given the cart's folder, reads
+    each out of the folder as it parses, and runs as its text does; the
+    store's reader reads the text when asked (moy_carts.source_text)."""
     _two_script_cart(tmp_path / "t.moy")
     files = {p.name: p.read_bytes() for p in (tmp_path / "t.moy").iterdir()}
     got = _run(tmp_path, '''
@@ -188,19 +195,16 @@ os.mkdir("/kv/t.moy")
 for n, b in %r.items():
     with open("/kv/t.moy/" + n, "wb") as f:
         f.write(b)
-import lua_code, moy_carts
-from lua_ext import cart_chunks
+import moy_carts
 c = moy_store.load("/kv/t.moy", True)
 print("LEAN", c["src"], c["src_before"], "sprites" in c)
 print("FAT", type(moy_store.load("/kv/t.moy")["src"]).__name__)
-pre, main, post = lua_code.run_chunks(c, True)
-print("CHUNKS", pre, main)
-print("TEXT", type(lua_code.run_chunks(c)[1]).__name__)
 fb = bytearray(16 * 16 * 2)
 snap = array("i", bytearray(4 * moycore.SNAP_LEN))
 aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
-moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None, None, None, True, None, None)
-print("LOAD", moycore.load(cart_chunks({"_moy_pre": pre, "_moy_post": post}, main)))
+moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None, None, None, True, None,
+                  c["path"])
+print("LOAD", moycore.load(None))
 moycore.tick(1 / 30)
 moycore.tick(1 / 30)
 print("RAN", moycore.get_global("N"))
@@ -209,8 +213,6 @@ print("SRC", moy_carts.source_text(c)[:5], moy_carts.source_text(c, "a.lua"))
 ''' % (files,))
     assert got["LEAN"] == "None [('a.lua', None)] False"
     assert got["FAT"] == "str"
-    assert got["CHUNKS"] == "[('a.lua', ('/kv/t.moy', 'a.lua'))] ('/kv/t.moy', 'main.lua')"
-    assert got["TEXT"] == "str"
     assert got["LOAD"] == "None"
     assert got["RAN"] == "42"
     assert got["SRC"] == "N = K K = 40"
@@ -238,8 +240,9 @@ def test_a_spec_cart_with_no_runtime_loads_lean_as_the_lua_cart_it_is(tmp_path):
 
 
 def test_the_hosts_run_reads_a_script_out_of_its_folder_as_a_boards_does(tmp_path):
-    """The host's moycore (runtime/host/moycore.py over moyhost_lua.c) takes
-    a (folder, name) chunk as modmoycore.c does."""
+    """The host's moycore (runtime/host/moycore.py over moyhost_lua.c) runs a
+    cart's scripts from its folder as modmoycore.c does (moy_play.h's THE
+    SCRIPTS), and takes a (folder, name) chunk as it does."""
     try:
         import moycore
     except ImportError as exc:
@@ -252,21 +255,56 @@ def test_the_hosts_run_reads_a_script_out_of_its_folder_as_a_boards_does(tmp_pat
     fb = bytearray(16 * 16 * 2)
     snap = array("i", bytearray(4 * moycore.SNAP_LEN))
     aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
-    moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None,
-                      None, None, True, None, None)
+    folder = c["path"]
+    for cart, chunks in ((folder, None),
+                         (None, [((folder, "a.lua"), "@a.lua"), ((folder, "main.lua"), "@cart")])):
+        moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None,
+                          None, None, True, None, cart)
+        try:
+            assert moycore.load(chunks) is None
+            moycore.tick(1 / 30)
+            assert moycore.get_global("N") == 41
+        finally:
+            moycore.close()
+
+
+def test_a_runs_scripts_load_in_the_manifests_order_named_after_their_files(tmp_path):
+    """THE SCRIPTS (native/moy_play/moy_play.h): a cart's `sources` either
+    side of main load in their order after what the run is handed first,
+    main's chunk named "@cart" and every other after its file, so an error
+    in a script after main names that script."""
     try:
-        folder = c["path"]
-        assert moycore.load([((folder, "a.lua"), "@a.lua"),
-                             ((folder, "main.lua"), "@cart")]) is None
-        moycore.tick(1 / 30)
-        assert moycore.get_global("N") == 41
-    finally:
-        moycore.close()
+        import moycore
+    except ImportError as exc:
+        pytest.skip("no host moycore: %s" % exc)
+    from array import array
+    cart = tmp_path / "o.moy"
+    cart.mkdir()
+    (cart / "manifest.json").write_text(json.dumps(
+        {"title": "O", "id": "o", "runtime": "lua", "main": "main.lua",
+         "sources": ["a.lua", "main.lua", "b.lua", "notes.txt"]}))
+    (cart / "a.lua").write_text("T = T .. 'a'")
+    (cart / "main.lua").write_text("T = T .. 'm' function _draw() end")
+    (cart / "b.lua").write_text("T = T .. 'b'")
+    (cart / "notes.txt").write_text("not a script")
+    fb = bytearray(16 * 16 * 2)
+    snap = array("i", bytearray(4 * moycore.SNAP_LEN))
+    aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
+    for b, want in (("T = T .. 'b'", "pamb"), ("error('late')", "b.lua:1: late")):
+        (cart / "b.lua").write_text(b)
+        moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None,
+                          None, None, True, None, str(cart))
+        try:
+            err = moycore.load([("T = 'p'", "@pre.lua")])
+            got = moycore.get_global("T") if err is None else err
+        finally:
+            moycore.close()
+        assert want in got, got
 
 
 def test_a_runs_state_holds_its_chunks_images_so_their_functions_take_no_heap(tmp_path):
-    """run_begin given the offsets its load() will take makes the state
-    holding their images (lrom.h): the chunks load with every function, its
+    """run_begin given the cart's folder makes the state holding the images
+    of the chunks its load() takes (lrom.h): they load with every function, its
     constants and its strings where the image lies, so the run's Lua heap is
     smaller than the same run's without them by about their size, and it runs
     the same."""
@@ -290,16 +328,14 @@ os.mkdir("/kv/t.moy")
 for n, b in %r.items():
     with open("/kv/t.moy/" + n, "wb") as f:
         f.write(b)
-import lua_code
-from lua_ext import cart_chunks
+import moy_carts
 c = moy_store.load("/kv/t.moy")
-pre, main, post = lua_code.run_chunks(c)
-chunks = cart_chunks({"_moy_pre": pre, "_moy_post": post}, main)
+text = [(moy_carts.source_text(c, "a.lua"), "@a.lua"), (moy_carts.source_text(c), "@cart")]
 fb = bytearray(16 * 16 * 2)
 snap = array("i", bytearray(4 * moycore.SNAP_LEN))
 aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
-for tag, rom in (("TEXT", None), ("ROM", [s for s, _n in chunks])):
-    h = moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None, None, None, True, None, rom)
+for tag, folder, chunks in (("TEXT", None, text), ("ROM", "/kv/t.moy", None)):
+    h = moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None, None, None, True, None, folder)
     err = moycore.load(chunks)
     moycore.tick(1 / 30)
     moycore.tick(1 / 30)

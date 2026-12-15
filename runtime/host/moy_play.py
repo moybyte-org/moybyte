@@ -68,7 +68,7 @@ _APP = os.path.join(native_build.ROOT, "native", "moy_app")
 _INPUT = os.path.join(native_build.ROOT, "native", "moy_input")
 _SHIM = os.path.join(_PLAY, "moy_play_host.c")
 _CACHE = os.path.join(native_build.ROOT, ".build", "host_play")    # the parity builds'
-_SOURCES = ("moy_play.h", "moy_play_rule.c", "moy_shares.c", "moy_rt.h", "moy_rt.c",
+_SOURCES = ("moy_play.h", "moy_play_rule.c", "moy_play_scripts.c", "moy_shares.c", "moy_rt.h", "moy_rt.c",
             "moy_tick.h", "moy_tick.c",
             "moy_cat.h", "moy_cat.c", "moy_load.h", "moy_arena.h", "moy_json.h",
             "moy_json.c", "moy_vol.h", "moy_vol.c", "moy_fs.h", "moy_fs.c",

@@ -237,6 +237,21 @@ int32_t moy_code_place(uint8_t kind, const char *key, size_t key_n, uint32_t sig
 // The oldest live extent the boot does not hold, dropped: what a put that
 // found no room makes before it tries again. False when there is none.
 bool moy_code_evict(void);
+// A Lua script's signed chunk as a state loads it (code_area.md section 5,
+// #81): the offset of the live Lua extent filed under `key` ("<cart id>/<script>")
+// holding the chunk at `path` (the script's `x.luac`, its name the signature's
+// last four bytes), its image built after those of the extents `after` names
+// (MOY_CODE_AFTER at most) -- written there first where it is not, an extent
+// of `key` holding other bytes dropped once the new one is down, and a full
+// area dropping its oldest extent neither held nor in `after` until it fits.
+// 0 where it cannot be: no area, no chunk, no room, or a signature the
+// image's key refuses. Its caller's script is then read as its text.
+uint32_t moy_code_lua(const char *key, size_t key_n, const char *path, const uint32_t *after,
+                      int nafter);
+// Every signed chunk of the Lua cart in `folder` written into the area, in
+// each order its states load them (moy_cat_lua_order), at its install: the
+// number of scripts that run in place, 0 with no area.
+int moy_code_lua_install(const char *folder);
 
 // A running cart's hold on its extent. Pinning also holds it until the next
 // reset, unpinned and dropped alike: MicroPython keeps names and strings it

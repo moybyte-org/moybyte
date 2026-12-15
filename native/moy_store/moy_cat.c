@@ -1874,3 +1874,91 @@ int moy_cat_copy(const char *src, const char *dst, const char *main) {
     afree(&a);
     return rc == MOY_ENOSPC ? rc : 0;
 }
+
+// -- a Lua cart's scripts in load order (moy_cat.h) ----------------------------
+
+// A script name a state may load: a `.lua` file inside the folder.
+static int lua_script_ok(const char *n, size_t nn) {
+    if (nn < 5u || nn >= MOY_CAT_SCRIPT_MAX || memcmp(n + nn - 4u, ".lua", 4u) != 0
+        || n[0] == '/') {
+        return 0;
+    }
+    for (size_t i = 0; i + 1u < nn; i++) {
+        if (n[i] == '.' && n[i + 1u] == '.' && (i == 0 || n[i - 1u] == '/')
+            && (i + 2u == nn || n[i + 2u] == '/')) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// One name of a JSON list, decoded into `out` (MOY_CAT_SCRIPT_MAX): its
+// length, or 0 for a value that is no string or too long.
+static size_t lua_name(const char *x, const char *xe, char *out) {
+    if (*x != '"') {
+        return 0;
+    }
+    size_t n = moy_json_strlen(x, xe);
+    if (n == 0 || n >= MOY_CAT_SCRIPT_MAX) {
+        return 0;
+    }
+    moy_json_str(x, xe, out);
+    out[n] = 0;
+    return n;
+}
+
+int moy_cat_lua_order(const moy_cat_entry_t *e, int which, moy_cat_script_fn fn, void *ctx) {
+    const char *man = e->man, *mend = e->man + e->man_n;
+    const char *main = e->main != NULL && e->main_n ? e->main : "main.lua";
+    size_t main_n = e->main != NULL && e->main_n ? e->main_n : 8u;
+    char nm[MOY_CAT_SCRIPT_MAX], entry[MOY_CAT_SCRIPT_MAX];
+    size_t entry_n = 0;
+    if (which == MOY_CAT_LUA_SERVICE) {
+        moy_cat_json_t svc = { NULL, NULL };
+        if (e->entries.v != NULL && *e->entries.v == '{') {
+            svc = field(e->entries.v, e->entries.e, "service");
+        }
+        entry_n = svc.v != NULL ? lua_name(svc.v, svc.e, entry) : 0;
+        if (entry_n == 0 || !lua_script_ok(entry, entry_n)) {
+            return 0;
+        }
+    } else if (!runtime_is(e, "lua")) {
+        return 0;
+    }
+    int given = 0;
+    moy_cat_json_t src = field(man, mend, "sources");
+    int listed = src.v != NULL && *src.v == '[' && moy_json_truthy(src.v, src.e);
+    if (listed) {
+        moy_json_iter_t it;
+        const char *x, *xe;
+        moy_json_iter(&it, src.v, src.e);
+        while (moy_json_next(&it, NULL, NULL, &x, &xe)) {
+            size_t n = lua_name(x, xe, nm);
+            int is_main = n == main_n && memcmp(nm, main, n) == 0;
+            if (which == MOY_CAT_LUA_SERVICE) {
+                if (is_main) {
+                    break;
+                }
+                if (n == entry_n && memcmp(nm, entry, n) == 0) {
+                    continue;
+                }
+            }
+            if (n == 0 || !lua_script_ok(nm, n)) {
+                continue;
+            }
+            if (fn(ctx, nm, n, is_main) != 0) {
+                return -1;
+            }
+            given++;
+        }
+    }
+    if (which == MOY_CAT_LUA_SERVICE) {
+        return fn(ctx, entry, entry_n, 0) != 0 ? -1 : given + 1;
+    }
+    if (!listed && lua_script_ok(main, main_n)) {
+        memcpy(nm, main, main_n);
+        nm[main_n] = 0;
+        return fn(ctx, nm, main_n, 1) != 0 ? -1 : 1;
+    }
+    return given;
+}

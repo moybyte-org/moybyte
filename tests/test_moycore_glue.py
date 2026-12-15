@@ -1217,23 +1217,22 @@ def test_the_cart_chunk_is_named_for_the_crash_to_code_panel(w):
     assert load[1] == [(LUA_SRC, "@cart")]
 
 
-def test_the_whole_sources_list_goes_to_load_in_order(w):
-    """SPEC.md 4: every script, in the manifest's order, in ONE load() call.
+def test_what_loads_ahead_of_main_goes_to_load_in_the_same_call(w):
+    """`_moy_pre` (the UI tree's layer) and main in ONE load() call, the
+    layer first. A cart in a folder hands run_begin its folder instead, and
+    load runs its scripts after `_moy_pre` (tests/test_lua_code.py).
 
     Not exec()s followed by load(): load is where the verb profiler arms and,
     on the host tier, where the PICO-8 machine opens. A shim chunk run outside
     it captures the unwrapped verbs and resolves to the slow Lua fallbacks --
     both silent, and `verbs` is the only meter that sees this tier at all."""
     ns = make_ns()
-    ns["_moy_pre"] = [("p8.lua", "-- shim")]
-    ns["_moy_post"] = [("perf.lua", "-- wrapper")]
+    ns["_moy_pre"] = [("uitree.lua", "-- layer")]
     w.run(ns=ns)
     load = [c for c in w.core.calls if c[0] == "load"][0]
-    assert load[1] == [("-- shim", "@p8.lua"),
-                       (LUA_SRC, "@cart"),
-                       ("-- wrapper", "@perf.lua")]
+    assert load[1] == [("-- layer", "@uitree.lua"), (LUA_SRC, "@cart")]
     assert "exec" not in [c[0] for c in w.core.calls
-                          if len(c) > 1 and c[1] in ("-- shim", "-- wrapper")]
+                          if len(c) > 1 and c[1] == "-- layer"]
 
 
 # -- the shape the Player reads ------------------------------------------------

@@ -410,16 +410,21 @@ class MoycoreRun:
             else:
                 _moycore.p8_memory(None, None)      # no machine this run
 
-        # The cart's scripts (SPEC.md 4, runtime/run/lua_ext.py), known before
-        # its state is made: the state holds the images of those installed in
-        # the code area (runtime/carts/lua_code.py), their functions whole there.
-        chunks = cart_chunks(ns, src)
+        # The cart's scripts: a cart in a folder hands the run its folder,
+        # and the run's C reads them there in its manifest's order, each
+        # installed chunk in place (native/moy_play/moy_play.h, THE SCRIPTS)
+        # -- the run_begin below resolves them, before its state is made, so
+        # the state holds the images of those in the code area. A run with
+        # no folder (a script, a harness's bare project) hands its text.
+        # `_moy_pre` (the UI tree's layer) loads ahead of either.
+        cart = getattr(project, "cart", None) or {}
+        folder = cart.get("path") if hasattr(cart, "get") else None
+        chunks = cart_chunks(ns, None if folder else src)
         # Only a game's VM takes internal SRAM: the speed lever the
         # SRAM-first allocator is (moycore_lua.c, THE BOUND) is its frame's,
         # and an app's, a tool's, a script's or a wallpaper's VM is in PSRAM.
         cap_next = getattr(_moycore, "sram_cap_next", None)
         if cap_next is not None:
-            cart = getattr(project, "cart", None) or {}
             cap_next(None if cart.get("type", "game") == "game" else 0)
         self._h = _moycore.run_begin(
             canvas._buf, canvas.w, canvas.h, wire,
@@ -427,8 +432,7 @@ class MoycoreRun:
             getattr(tilemap, "cells", None),
             getattr(tilemap, "w", 0) or 0, getattr(tilemap, "h", 0) or 0,
             self.snap, self.aq, self.pmem_img, cfg, flags, True,
-            ns.get("_moy_app") if hasattr(ns, "get") else None,
-            [c for c, _n in chunks if isinstance(c, int)])
+            ns.get("_moy_app") if hasattr(ns, "get") else None, folder)
         self.pmem_saves = _pmem_to(pmem)
         _sheet_file(project, self._h, sheet_pix)
         self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)

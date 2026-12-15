@@ -422,7 +422,7 @@ static const void *chunk_image(uint32_t at)
 // -- the module surface ------------------------------------------------------
 
 // run_begin(fb, w, h, wire, sheet_pix, map_cells, map_w, map_h,
-//           snap, audio_q, pmem_bytes, cfg, flags, vm, app, rom)
+//           snap, audio_q, pmem_bytes, cfg, flags, vm, app, cart)
 //
 // `sheet_pix` is the caller's sheet, None for none, or SHEET_OWN: a blank
 // sheet of the run's own, out of the caller's heap, which sheet_file fills
@@ -430,10 +430,11 @@ static const void *chunk_image(uint32_t at)
 // (sheet_adopt).
 // Builds the console and opens the VM with libmoy's verb table -- and STOPS.
 // `app` is the app's run, moy_app's `run()` (moycore_app_run), whose role
-// names the Lua state opens, or None for a run with none. `rom` is None or the
-// offsets of the installed Lua extents the run's load() will take, in its
-// order: the state is made holding their images (lrom.h), so each of those
-// chunks loads with its functions whole in flash.
+// names the Lua state opens, or None for a run with none. `cart` is None or
+// the cart's folder, whose scripts the run's load() takes as moy_play's
+// scripts give them (moy_play.h, THE SCRIPTS): resolved here, before the state
+// is made, which holds the images of those installed in the code area
+// (lrom.h), so each of those chunks loads with its functions whole in flash.
 // `vm` False builds the console alone, for a compiled cart: wasm_open() then
 // hands it to the engine instead of a Lua state.
 // The cart is loaded by load() afterwards, because between the two the host
@@ -446,18 +447,33 @@ static const void *chunk_image(uint32_t at)
 // and queue the loop refreshes. Nothing is copied and nothing is allocated
 // here except the VM.
 
+// The scripts the begun run's load() takes (moy_play_scripts), in the
+// kernel's PSRAM from run_begin until load or close: NULL for a run whose
+// scripts its caller hands load() itself.
+static moy_play_scripts_t *s_scripts;
+
+static void scripts_drop(void)
+{
+    moy_kfree(s_scripts);
+    s_scripts = NULL;
+}
+
 static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
 {
     const struct moy_app_run *app = moycore_app_run(a[14]);
     const void *rom[MOYCORE_LUA_ROM];
     int nrom = 0;
+    scripts_drop();
     if (a[15] != mp_const_none) {
-        size_t nat = 0;
-        mp_obj_t *at = NULL;
-        mp_obj_get_array(a[15], &nat, &at);
-        for (size_t i = 0; i < nat && nrom < MOYCORE_LUA_ROM; i++) {
-            const void *img = mp_obj_is_int(at[i])
-                ? chunk_image((uint32_t)mp_obj_get_int(at[i])) : NULL;
+        s_scripts = moy_kalloc(sizeof *s_scripts, MOY_KMEM_PSRAM);
+        if (s_scripts == NULL)
+            mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("moycore: no room for the cart's scripts"));
+        if (moy_play_scripts(mp_obj_str_get_str(a[15]), s_scripts) < 0) {
+            scripts_drop();
+            mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("moycore: the cart has no script to run"));
+        }
+        for (int i = 0; i < s_scripts->n && nrom < MOYCORE_LUA_ROM; i++) {
+            const void *img = s_scripts->at[i] != 0u ? chunk_image(s_scripts->at[i]) : NULL;
             if (img != NULL) rom[nrom++] = img;
         }
     }
@@ -605,8 +621,9 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_run_begin_obj, 16, 16, mod_run_be
 // is held to the same "t" as any other. runtime/host/lua_binding.py's
 // _chunk_text is the host's twin.
 //
-// A (folder, file) src is the cart's script left in its folder (the launch's
-// lean load, runtime/carts/lua_code.py's run_chunks): read out of the folder
+// A (folder, file) src is a script left in its folder (the launch's lean
+// load; a cart's own are THE SCRIPTS, moy_play.h, which load takes from the
+// folder run_begin was given, moycore_lua_scripts): read out of the folder
 // a piece at a time as the parser asks (moycore_lua_exec_file), held to the
 // same "t". moyhost_lua.c's hl_load takes it as a file and its folder.
 #if MICROPY_PY_DEFLATE
@@ -750,11 +767,16 @@ static mp_obj_t mod_call(mp_obj_t fn, mp_obj_t args)
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_call_obj, mod_call);
 
-// load(chunks, layout=None) -> None, or the error text. `chunks` is a sequence of
-// (src, chunkname) pairs -- THE WHOLE CART, in the order SPEC.md 4's `sources`
-// gives, each src a text, a deflated chunk (bytes), an installed extent's
-// offset, or a (folder, file) pair whose script is read out of the folder as it
-// parses (run_chunk). Call AFTER any register()s and any exec()s. `layout`, a responsive
+// load(chunks, layout=None) -> None, or the error text. `chunks` is None or a
+// sequence of (src, chunkname) pairs run first, each src a text, a deflated
+// chunk (bytes), an installed extent's offset, or a (folder, file) pair whose
+// script is read out of the folder as it parses (run_chunk): the UI tree's
+// layer ahead of a cart that declares it, or the whole of a run with no
+// folder. Then the cart's own scripts where run_begin was given its folder
+// (moy_play.h, THE SCRIPTS), in the order SPEC.md 4's `sources` gives: each
+// installed chunk in place, every other script read out of the folder as
+// Lua parses it, main's named "@cart". Call AFTER any register()s and any
+// exec()s. `layout`, a responsive
 // app's (w, h, fs), is what its `_layout` hears before `_init`
 // (moycore_lua_load_finish).
 //
@@ -783,7 +805,7 @@ static mp_obj_t mod_load(size_t n_args, const mp_obj_t *args)
     }
     size_t nchunks = 0;
     mp_obj_t *chunks = NULL;
-    mp_obj_get_array(chunks_obj, &nchunks, &chunks);
+    if (chunks_obj != mp_const_none) mp_obj_get_array(chunks_obj, &nchunks, &chunks);
     moycore_lua_load_begin();
     for (size_t i = 0; i < nchunks; i++) {
         size_t npair = 0;
@@ -792,10 +814,18 @@ static mp_obj_t mod_load(size_t n_args, const mp_obj_t *args)
         if (npair != 2)
             mp_raise_ValueError(MP_ERROR_TEXT("moycore: load wants (src, name) pairs"));
         mp_obj_t err_obj = run_chunk(pair[0], pair[1]);
-        if (err_obj != mp_const_none) return err_obj;
+        if (err_obj != mp_const_none) {
+            scripts_drop();
+            return err_obj;
+        }
+    }
+    char err[192];
+    if (s_scripts != NULL) {
+        int rc = moycore_lua_scripts(s_scripts, err, sizeof(err));
+        scripts_drop();
+        if (rc != 0) return mp_obj_new_str(err, strlen(err));
     }
     // _init, then the collector settled (moycore_lua_load_finish).
-    char err[192];
     if (moycore_lua_load_finish(layout, err, sizeof(err)) != 0)
         return mp_obj_new_str(err, strlen(err));
     return mp_const_none;
@@ -1170,6 +1200,7 @@ void moycore_close_c(void)
 
 static mp_obj_t mod_close(void)
 {
+    scripts_drop();
     moycore_close_c();
     return mp_const_none;
 }

@@ -159,6 +159,13 @@ int moycore_lua_exec_file(const char *dir, const char *file, const char *name, c
 // Only that door reaches it.
 int moycore_lua_exec_fixed(const char *chunk, size_t len, const void *rom, const char *name,
                            char *err, size_t n);
+// A Lua cart's own scripts in its window's order (native/moy_play/moy_play.h,
+// THE SCRIPTS): each installed chunk in place (moycore_lua_exec_fixed, its
+// image where the state holds it), every other script out of `s`'s folder
+// as the parser asks (moycore_lua_exec_file); main's chunk named "@cart",
+// each other "@" and its file's name. 0, or -1 with `err`.
+struct moy_play_scripts;
+int moycore_lua_scripts(const struct moy_play_scripts *s, char *err, size_t n);
 // The load's two brackets: begin before the cart's first chunk, finish after
 // its last (it runs _layout with `layout`'s three words where `layout` is not
 // NULL and the cart defines one, then _init, then settles the collector). 0,

@@ -52,12 +52,12 @@ class _Map:
 
 
 def run_begin(fb, w, h, wire, sheet_pix, map_cells, map_w, map_h, snap, aq,
-              pmem_img, cfg, flags, vm, app=None, rom=None):
+              pmem_img, cfg, flags, vm, app=None, cart=None):
     """The console over the caller's buffers and the VM opened on it, as the
     boards' run_begin, in a row of its own beside the runs open: its handle,
     which `use` makes current again. `cfg` is lua_ext.cfg_blob's bytes,
-    `app` the app's run (moy_app's `run()`) or None; `rom`, the installed
-    chunks' offsets a board's state holds the images of, has none here."""
+    `app` the app's run (moy_app's `run()`) or None; `cart`, the cart's
+    folder or None, is whose scripts `load` runs after its chunks."""
     if not vm:
         raise RuntimeError("moycore: a compiled cart runs on wasm_host here")
     r = _lb.HostLuaRun(fb, w, h, sheet_pix,
@@ -66,6 +66,7 @@ def run_begin(fb, w, h, wire, sheet_pix, map_cells, map_w, map_h, snap, aq,
                        cfg=cfg, app=app)
     if pmem_img is not None:
         r.pmem_load(pmem_img)
+    r.cart = cart
     _prune()
     h = r.handle()
     _RUNS[h] = r
@@ -212,7 +213,8 @@ def call(fn, args):
 
 
 def load(chunks, layout=None):
-    return _run().load(list(chunks), layout)
+    r = _run()
+    return r.load(chunks, layout, r.cart)
 
 
 def layout(w, h, fs):

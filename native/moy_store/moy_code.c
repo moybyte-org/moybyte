@@ -7,6 +7,7 @@
 
 #include <string.h>
 
+#include "moy_cat.h"
 #include "moy_code.h"
 #include "moy_fs.h"
 #include "moy_vol.h"
@@ -917,6 +918,185 @@ int moy_code_drop(uint32_t at) {
     return rc;
 }
 
+// -- a Lua cart's signed chunks (moy_code.h, code_area.md section 5) -------------
+
+// The signed chunk at `path`'s name for its bytes: its signature's last four
+// bytes, little-endian, less the top bit; false when it does not read.
+static bool lua_tag(const char *path, uint32_t *sig) {
+    moy_vol_file_t *f;
+    uint32_t n;
+    uint8_t b[4];
+    size_t got = 0;
+    if (open_part(path, &f, &n) != 0) {
+        return false;
+    }
+    bool ok = n >= 4u && moy_vol_seek(f, n - 4u) == 0 && moy_vol_read(f, b, 4, &got) == 0
+              && got == 4u;
+    moy_vol_close(f);
+    *sig = ((uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24)
+           & 0x7FFFFFFFu;
+    return ok;
+}
+
+typedef struct {
+    const char *key;
+    size_t key_n;
+    uint32_t sig;
+    const uint32_t *after;
+    int nafter;
+    uint32_t at;                            // the live extent that holds, 0 none
+    uint32_t old;                           // the oldest one free to drop, 0 none
+    uint32_t old_seq;
+    uint32_t drop[8];                       // the key's other extents
+    int n_drop;
+} lua_find_t;
+
+static bool in_after(const lua_find_t *f, uint32_t at) {
+    for (int i = 0; i < f->nafter; i++) {
+        if (f->after[i] == at) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static int lua_find_step(void *ctx, const moy_code_ext_t *x) {
+    lua_find_t *f = ctx;
+    const void *img;
+    if (x->head->kind == MOY_CODE_KIND_LUA && x->head->key_n == f->key_n
+        && memcmp(x->head->key, f->key, f->key_n) == 0 && x->head->sig == f->sig
+        && f->at == 0u
+        && moy_code_image(x->at, f->after, f->nafter, &img) != MOY_CODE_IMAGE_STALE) {
+        f->at = x->at;
+    }
+    return 0;
+}
+
+static int lua_old_step(void *ctx, const moy_code_ext_t *x) {
+    lua_find_t *f = ctx;
+    if (!x->held && !in_after(f, x->at) && (f->old == 0u || x->head->seq < f->old_seq)) {
+        f->old = x->at;
+        f->old_seq = x->head->seq;
+    }
+    return 0;
+}
+
+static int lua_stale_step(void *ctx, const moy_code_ext_t *x) {
+    lua_find_t *f = ctx;
+    if (x->at != f->at && x->head->key_n == f->key_n
+        && memcmp(x->head->key, f->key, f->key_n) == 0
+        && f->n_drop < (int)(sizeof f->drop / sizeof f->drop[0])) {
+        f->drop[f->n_drop++] = x->at;
+    }
+    return 0;
+}
+
+uint32_t moy_code_lua(const char *key, size_t key_n, const char *path, const uint32_t *after,
+                      int nafter) {
+    static const uint32_t none[1] = { 0 };
+    lua_find_t f = { .key = key, .key_n = key_n, .after = after != NULL ? after : none,
+                     .nafter = after != NULL ? nafter : 0 };
+    moy_store_lock();
+    bool up = moy_code_exists();
+    moy_store_unlock();
+    if (!up || !lua_tag(path, &f.sig)) {
+        return 0;
+    }
+    moy_store_lock();
+    moy_code_each(lua_find_step, &f);
+    moy_store_unlock();
+    if (f.at != 0u) {
+        return f.at;
+    }
+    int32_t at;
+    for (;;) {
+        at = moy_code_put_file(MOY_CODE_KIND_LUA, key, key_n, f.sig, path, f.after, f.nafter);
+        if (at != -MOY_ENOSPC) {
+            break;
+        }
+        f.old = 0u;
+        moy_store_lock();
+        moy_code_each(lua_old_step, &f);
+        moy_store_unlock();
+        if (f.old == 0u || moy_code_drop(f.old) != 0) {
+            break;
+        }
+    }
+    if (at <= 0) {
+        return 0;
+    }
+    f.at = (uint32_t)at;
+    moy_store_lock();
+    moy_code_each(lua_stale_step, &f);
+    moy_store_unlock();
+    for (int i = 0; i < f.n_drop; i++) {
+        moy_code_drop(f.drop[i]);
+    }
+    return f.at;
+}
+
+typedef struct {
+    const char *folder;
+    const char *id;
+    size_t id_n;
+    uint32_t after[MOY_CODE_AFTER];
+    int nafter;
+    uint32_t done[16];                      // the scripts' extents put in place
+    int n_done;
+} lua_install_t;
+
+static int lua_install_step(void *ctx, const char *name, size_t n, int main) {
+    (void)main;
+    lua_install_t *in = ctx;
+    char key[MOY_CODE_KEY_MAX + 1u], path[192];
+    int kn = snprintf(key, sizeof key, "%.*s/%s", (int)in->id_n, in->id, name);
+    int pn = snprintf(path, sizeof path, "%s/%sc", in->folder, name);
+    if (kn <= 0 || (size_t)kn > MOY_CODE_KEY_MAX || pn <= 0 || (size_t)pn >= sizeof path) {
+        return 0;
+    }
+    uint32_t at = moy_code_lua(key, (size_t)kn, path, in->after, in->nafter);
+    if (at == 0u) {
+        return 0;
+    }
+    if (in->nafter < MOY_CODE_AFTER) {
+        in->after[in->nafter++] = at;
+    }
+    for (int i = 0; i < in->n_done; i++) {
+        if (in->done[i] == at) {
+            return 0;
+        }
+    }
+    if (in->n_done < (int)(sizeof in->done / sizeof in->done[0])) {
+        in->done[in->n_done++] = at;
+    }
+    return 0;
+}
+
+static int lua_install_entry(void *ctx, const moy_cat_entry_t *e) {
+    lua_install_t *in = ctx;
+    in->id = e->id;
+    in->id_n = e->id_n;
+    for (int which = MOY_CAT_LUA_WINDOW; which <= MOY_CAT_LUA_SERVICE; which++) {
+        in->nafter = 0;
+        moy_cat_lua_order(e, which, lua_install_step, in);
+    }
+    return 0;
+}
+
+int moy_code_lua_install(const char *folder) {
+    moy_store_lock();
+    bool up = moy_code_exists();
+    moy_store_unlock();
+    if (!up) {
+        return 0;
+    }
+    lua_install_t in = { .folder = folder };
+    if (moy_cat_entry(folder, lua_install_entry, NULL, &in) != 0) {
+        return 0;
+    }
+    return in.n_done;
+}
+
 int moy_code_pin(uint32_t at, bool on) {
     int rc = on ? -MOY_ENOMEM : 0;
     moy_store_lock();
@@ -1443,6 +1623,26 @@ static mp_obj_t mod_drop(mp_obj_t at) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_drop_obj, mod_drop);
 
+// lua(key, path, after=()) -> the offset of the live Lua extent holding the
+// signed chunk at `path` under `key`, put there first where it is not
+// (moy_code_lua), or None: its script is read as its text.
+static mp_obj_t mod_lua(size_t n_args, const mp_obj_t *args) {
+    size_t key_n;
+    const char *key = mp_obj_str_get_data(args[0], &key_n);
+    uint32_t after[MOY_CODE_AFTER];
+    int nafter = n_args > 2 ? offsets(args[2], after) : 0;
+    uint32_t at = moy_code_lua(key, key_n, mp_obj_str_get_str(args[1]), after, nafter);
+    return at != 0u ? mp_obj_new_int_from_uint(at) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_lua_obj, 2, 3, mod_lua);
+
+// lua_install(folder) -> the scripts of the Lua cart in `folder` that run in
+// place, each order its states load them written (moy_code_lua_install).
+static mp_obj_t mod_lua_install(mp_obj_t folder) {
+    return MP_OBJ_NEW_SMALL_INT(moy_code_lua_install(mp_obj_str_get_str(folder)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_lua_install_obj, mod_lua_install);
+
 // evict() -> True when the oldest extent the boot does not hold was dropped.
 static mp_obj_t mod_evict(void) {
     return mp_obj_new_bool(moy_code_evict());
@@ -1674,6 +1874,8 @@ static const mp_rom_map_elem_t moy_code_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_AOT), MP_ROM_INT(MOY_CODE_KIND_AOT)},
     {MP_ROM_QSTR(MP_QSTR_ELF), MP_ROM_INT(MOY_CODE_KIND_ELF)},
     {MP_ROM_QSTR(MP_QSTR_evict), MP_ROM_PTR(&mod_evict_obj)},
+    {MP_ROM_QSTR(MP_QSTR_lua), MP_ROM_PTR(&mod_lua_obj)},
+    {MP_ROM_QSTR(MP_QSTR_lua_install), MP_ROM_PTR(&mod_lua_install_obj)},
     {MP_ROM_QSTR(MP_QSTR_put_file), MP_ROM_PTR(&mod_put_file_obj)},
     {MP_ROM_QSTR(MP_QSTR_chunk), MP_ROM_PTR(&mod_chunk_obj)},
 };

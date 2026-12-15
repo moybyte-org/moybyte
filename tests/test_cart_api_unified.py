@@ -229,20 +229,20 @@ def test_a_cart_may_be_several_scripts_and_each_one_is_its_own_chunk(tmp_path):
     (bad / "p8.lua").write_text("-- half\n", encoding="utf-8")
     assert moy_carts.load(str(bad)) is None
 
-    # ONE body builds the chunk list, and BOTH tiers hand the whole list to
-    # load() rather than exec-ing pieces of it: load is where the verb profiler
-    # arms and where the host tier opens the PICO-8 machine, so a chunk run
-    # outside it lands on the wrong side of both.
+    # ONE body builds the chunk list (a cart's own scripts are its run's C,
+    # native/moy_play/moy_play.h's THE SCRIPTS), and the tier hands the whole
+    # list to load() rather than exec-ing pieces of it: load is where the verb
+    # profiler arms and where the host tier opens the PICO-8 machine, so a
+    # chunk run outside it lands on the wrong side of both.
     root_dir = pathlib.Path(__file__).resolve().parent.parent
     for rel in ("device/moycore_glue.py",):
         body = (root_dir / rel).read_text(encoding="utf-8")
-        assert "cart_chunks(ns, src)" in body, rel
+        assert "cart_chunks(ns, None if folder else src)" in body, rel
         assert 'load(src, "@cart")' not in body, \
             "%s still loads main.lua alone" % rel
     from runtime.lua_ext import cart_chunks
-    assert cart_chunks({"_moy_pre": [("p8.lua", "P")],
-                        "_moy_post": [("perf.lua", "Q")]}, "C") == [
-        ("P", "@p8.lua"), ("C", "@cart"), ("Q", "@perf.lua")]
+    assert cart_chunks({"_moy_pre": [("uitree.lua", "P")]}, "C") == [
+        ("P", "@uitree.lua"), ("C", "@cart")]
     assert cart_chunks({}, "C") == [("C", "@cart")], \
         "a one-script cart must reach load() as the list it always was"
 

@@ -20,6 +20,7 @@
 #include "moycore_files.h"
 #include "moycore_layers.h"
 #include "moycore_lua.h"
+#include "moy_play.h"
 _Static_assert(MOYCORE_LUA_ROM == LUAI_MAXROM, "moycore_lua.h's MOYCORE_LUA_ROM is lrom.h's LUAI_MAXROM");
 #include "moycore_run.h"
 #include "moycore_superset.h"
@@ -1793,6 +1794,38 @@ int moycore_lua_exec_fixed(const char *chunk, size_t len, const void *rom, const
         put_err(err, n, lua_tostring(RUN.L, -1));
         lua_pop(RUN.L, 1);
         return -1;
+    }
+    return 0;
+}
+
+// The code area's Lua extents (native/moy_store/moy_code.h), where the image
+// has an area.
+bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
+int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img);
+#pragma weak moy_code_chunk
+#pragma weak moy_code_image
+
+int moycore_lua_scripts(const moy_play_scripts_t *s, char *err, size_t n)
+{
+    char name[MOY_PLAY_SCRIPT_MAX + 1];
+    for (int i = 0; i < s->n; i++) {
+        if (i == s->main) snprintf(name, sizeof name, "@cart");
+        else snprintf(name, sizeof name, "@%s", s->name[i]);
+        int rc;
+        if (s->at[i] != 0u) {
+            const uint8_t *chunk;
+            size_t len;
+            const void *img = NULL;
+            if (moy_code_chunk == NULL || !moy_code_chunk(s->at[i], &chunk, &len)) {
+                put_err(err, n, "moycore: no installed chunk there");
+                return -1;
+            }
+            if (moy_code_image != NULL && moy_code_image(s->at[i], NULL, 0, &img) != 0) img = NULL;
+            rc = moycore_lua_exec_fixed((const char *)chunk, len, img, name, err, n);
+        } else {
+            rc = moycore_lua_exec_file(s->folder, s->name[i], name, err, n);
+        }
+        if (rc != 0) return -1;
     }
     return 0;
 }

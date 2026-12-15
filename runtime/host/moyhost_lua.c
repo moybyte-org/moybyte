@@ -35,6 +35,7 @@
  * closing it leaves its row, which a board refuses and the host takes back.
  */
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -431,25 +432,36 @@ int hl_call(host_lua *r, const char *fn, const char *json, int len, char *err, i
     return moycore_lua_call(fn, json, (size_t)len, err, errlen > 0 ? (size_t)errlen : 0) != 0;
 }
 
-/* The cart's chunks in order, then _layout with `layout`'s (w, h, fs) where it
- * is not NULL, then _init (modmoycore.c's load). Where `dirs[i]` is not NULL,
- * `srcs[i]` is a script's file in that folder, read as it parses
- * (moycore_lua_exec_file), modmoycore.c's (folder, file) src. */
+/* The chunks given in order, then the cart's own scripts where `cart` (its
+ * folder) is not NULL (moy_play.h, THE SCRIPTS), then _layout with
+ * `layout`'s (w, h, fs) where it is not NULL, then _init (modmoycore.c's
+ * load). Where `dirs[i]` is not NULL, `srcs[i]` is a script's file in that
+ * folder, read as it parses (moycore_lua_exec_file), modmoycore.c's
+ * (folder, file) src. */
 int hl_load(host_lua *r, const char **srcs, const int *lens, const char **names,
-            const char **dirs, int n, const int32_t *layout, char *err, int errlen)
+            const char **dirs, int n, const char *cart, const int32_t *layout,
+            char *err, int errlen)
 {
     if (!LIVE(r) || !RUN.L) return hl_exec(r, "", 0, "", err, errlen);
+    size_t en = errlen > 0 ? (size_t)errlen : 0;
     moycore_lua_load_begin();
     for (int i = 0; i < n; i++) {
         if (dirs[i] != NULL) {
-            if (moycore_lua_exec_file(dirs[i], srcs[i], names[i], err,
-                                      errlen > 0 ? (size_t)errlen : 0) != 0)
+            if (moycore_lua_exec_file(dirs[i], srcs[i], names[i], err, en) != 0)
                 return 1;
         } else if (hl_exec(r, srcs[i], lens[i], names[i], err, errlen)) {
             return 1;
         }
     }
-    return moycore_lua_load_finish(layout, err, errlen > 0 ? (size_t)errlen : 0) != 0;
+    if (cart != NULL) {
+        moy_play_scripts_t s;
+        if (moy_play_scripts(cart, &s) < 0) {
+            snprintf(err, en, "moycore: the cart has no script to run");
+            return 1;
+        }
+        if (moycore_lua_scripts(&s, err, en) != 0) return 1;
+    }
+    return moycore_lua_load_finish(layout, err, en) != 0;
 }
 
 /* The cart's _layout(w, h, fs) (modmoycore.c's layout): 1 called, 0 none,

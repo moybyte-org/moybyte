@@ -355,6 +355,28 @@ uint64_t moy_play_stop_gives(void);
 // up when the verdict reached it (moy_play_info_t's `fit`).
 uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32_t flags,
                               uint32_t fit[5]);
+// THE SCRIPTS (moy_play_scripts.c, #81): a Lua cart's window run's scripts
+// as its state loads them, read from the cart's folder -- its manifest's
+// window order (native/moy_store/moy_cat.h's moy_cat_lua_order: its
+// "sources", or its main alone), each a script's name and, where the code
+// area holds its signed chunk (or can be given it: moy_code_lua, each image
+// built after the scripts' before it), that extent's offset, else 0: a
+// script the run reads out of the folder as it parses. Main's chunk is named
+// "@cart" (the crash-to-code panel's), every other script's after its file.
+// The Lua run takes the cart's folder and nothing else from Python
+// (moycore's run_begin and load, runtime/host/moyhost_lua.c's hl_load).
+// The scripts, or -1 when the folder holds no cart or no script.
+#define MOY_PLAY_SCRIPTS 8
+#define MOY_PLAY_SCRIPT_MAX 64      // moy_cat.h's MOY_CAT_SCRIPT_MAX
+typedef struct moy_play_scripts {
+    char folder[192];
+    uint8_t n;
+    uint8_t main;                   // main's index, 0xFF none
+    uint32_t at[MOY_PLAY_SCRIPTS];
+    char name[MOY_PLAY_SCRIPTS][MOY_PLAY_SCRIPT_MAX];
+} moy_play_scripts_t;
+int moy_play_scripts(const char *folder, moy_play_scripts_t *s);
+
 // The live run's folder and launch flags (the stopped run's load reads them).
 const char *moy_play_path(void);
 uint32_t moy_play_flags(void);

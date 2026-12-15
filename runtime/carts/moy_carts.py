@@ -359,7 +359,8 @@ def load(path, lean=False):
     ProjectStore._build_sheet) reads the folder's file instead, and with a
     Lua cart's scripts' texts None (`src`, and each in `src_before` and
     `src_after`), which its run reads out of the folder as it parses
-    (lua_code.run_chunks) and every other reader through `source_text`.
+    (native/moy_play/moy_play.h, THE SCRIPTS) and every other reader through
+    `source_text`.
 
     A corrupt cart (bad manifest.json, missing main.py, or anything else
     unexpected) returns None instead of throwing, so one broken folder can never

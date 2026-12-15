@@ -60,13 +60,26 @@ def runtime():
 def lua_chunks(cart):
     """Lua service `cart`'s scripts as moycore's svc_start takes them, in
     load order: (text, chunkname) pairs, its main named after the service
-    (None) and the others after their files, as a window's are
-    (`lua_ext.cart_chunks`). A script with its signed chunk beside it is its
-    installed extent's offset, run in place (runtime/carts/lua_code.py)."""
+    (None) and the others after their files. A script with its signed chunk
+    beside it is its installed extent's offset, run in place
+    (runtime/carts/lua_code.py's `script`); one with none its text, the
+    loaded text where the load read it."""
     import lua_code     # here: the scheduler's import chain is already at the VM's depth
-    before, main, post = lua_code.run_chunks(cart)
-    return ([(s, "@" + n) for n, s in before] + [(main, None)]
-            + [(s, "@" + n) for n, s in post])
+    folder = cart.get("path") or ""
+    key = cart.get("id") or folder.rstrip("/").rsplit("/", 1)[-1]
+    after = []
+
+    def one(name, text):
+        if folder and (text is None or lua_code.area() is not None):
+            try:
+                return lua_code.script(folder, key, name, after)
+            except OSError:
+                pass
+        return text if text is not None else ""
+
+    return ([(one(n, s), "@" + n) for n, s in cart.get("src_before") or ()]
+            + [(one(cart.get("main") or "main.lua", cart.get("src")), None)]
+            + [(one(n, s), "@" + n) for n, s in cart.get("src_after") or ()])
 
 
 def env_text(env):

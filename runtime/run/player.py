@@ -1109,7 +1109,7 @@ class Player(PlayerDiag):
         t2 = _ticks_ms()
         ns = self._build_namespace(ws, project, cart, wifi, net, gpio, console, over)
         t_api = _ticks_diff(_ticks_ms(), t2)
-        src = ns.get("_moy_main", project.cart["src"])
+        src = project.cart["src"]
         # The driving task's stack high-water mark before the runtime opens,
         # beside the Player's own readings after the open and the frames
         # (moy_play.info): what the cart path costs the S3s' stacks.
@@ -1633,30 +1633,15 @@ class Player(PlayerDiag):
             rec = ws.consent.get(_perms.app_id(cart))
             for name in _perms.absent_names(self.absent, rec):
                 ns[name] = None
-        # The cart's OTHER SCRIPTS, either side of main (SPEC.md 4). A ported
-        # cart's generated half -- data tables + the compat shim -- lives in
-        # p8.lua and runs ahead of main.lua, so main.lua is the cart's own code
-        # and an error in the shim reads `p8.lua:N:`, never landing on the kid's
-        # line in the crash-to-code panel. Each is its own chunk, which is what
-        # lets them be separate files at all.
-        #
-        # They ride the namespace like `_moy_prelude`, the same mechanism the
-        # text console's binding uses; both lists are empty for every cart that
-        # declares no `sources`, and lua_ext.cart_chunks then builds the same
-        # one-entry list the tiers always ran.
-        # A Lua cart's scripts with their signed chunks beside them run from
-        # the code area in place: each is its extent's offset, never its text
-        # (runtime/carts/lua_code.py), and main's is `_moy_main`.
-        pre = project.cart.get("src_before")
-        post = project.cart.get("src_after")
-        if project.cart.get("runtime") == "lua":
-            import lua_code             # a Lua cart's signed chunks, run in place (#81)
-            pre, ns["_moy_main"], post = lua_code.run_chunks(project.cart, True)
-            pre = _uitree_chunks(project.cart, pre)
-        if pre:
-            ns["_moy_pre"] = pre
-        if post:
-            ns["_moy_post"] = post
+        # A Lua cart's scripts are its run's to read: the run takes the
+        # cart's folder and its C loads each script there in the manifest's
+        # order, a signed chunk in place (native/moy_play/moy_play.h, THE
+        # SCRIPTS). What the namespace carries is only what loads ahead of
+        # them, the UI tree's layer for a cart that declares it.
+        if cart.get("runtime") == "lua":
+            pre = _uitree_chunks(cart, None)
+            if pre:
+                ns["_moy_pre"] = pre
         # #67 dual-runtime seam (Phase 2): a non-python cart never touches the
         # Python compile / auto-native / code-cache path below -- it starts
         # through the injected Lua runtime instead (same ns, same error panel).
