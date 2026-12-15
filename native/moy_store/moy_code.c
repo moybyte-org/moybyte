@@ -18,6 +18,13 @@
 #include "py/objarray.h"
 #include "py/persistentcode.h"
 #include "py/reader.h"
+
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4) \
+    || defined(CONFIG_IDF_TARGET_ESP32C3)
+#include "esp_cache.h"
+#include "esp_mmu_map.h"
+#include "soc/ext_mem_defs.h"
+#endif
 #include "py/runtime.h"
 
 // THE FLOOR (moy_code.h): the bytes at the partition's end LittleFS never
@@ -509,8 +516,25 @@ static bool admitted_elf(const area_t *a, uint32_t at, size_t n) {
            && moy_code_admit_elf(at_map(a, at) + MOY_CODE_PAYLOAD, n);
 }
 
+// The flash address of the area's mapping modulo an MMU page: where a page
+// boundary falls among the partition's offsets. A host's medium is RAM: 0.
+static uint32_t page_phase(const area_t *a) {
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4) \
+    || defined(CONFIG_IDF_TARGET_ESP32C3)
+    esp_paddr_t pa;
+    mmu_target_t t;
+    if (esp_mmu_vaddr_to_paddr((void *)a->raw.map, &pa, &t) == ESP_OK) {
+        return (uint32_t)pa % MOY_CODE_PAGE;
+    }
+#else
+    (void)a;
+#endif
+    return 0;
+}
+
 static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
-                   size_t n, const src_t *src, const uint32_t *after, int nafter) {
+                   size_t n, const src_t *src, const uint32_t *after, int nafter,
+                   uint32_t page_at) {
     if (key_n == 0 || key_n > MOY_CODE_KEY_MAX) {
         return -MOY_EINVAL;
     }
@@ -529,10 +553,15 @@ static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
     size_t image = kind == MOY_CODE_KIND_LUA ? lua_image_size(src, n, early, nearly) : 0;
     uint32_t sectors;
     fit_t f;
+    // a payload byte to start an MMU page (moy_code_place's page_at): the run
+    // asked for holds the extent at every sector offset modulo a page
+    uint32_t phase = page_at == MOY_CODE_NO_PAGE ? 0 : page_phase(&a) + MOY_CODE_PAYLOAD + page_at;
+    uint32_t slack = page_at != MOY_CODE_NO_PAGE && phase % MOY_CODE_SECTOR == 0
+                     ? MOY_CODE_PAGE - MOY_CODE_SECTOR : 0;
     for (;;) {
         size_t whole = image > 0 ? image_at((uint32_t)n) + image : MOY_CODE_PAYLOAD + n;
         sectors = (uint32_t)((whole + MOY_CODE_SECTOR - 1) / MOY_CODE_SECTOR);
-        f = (fit_t){ .want = sectors * MOY_CODE_SECTOR };
+        f = (fit_t){ .want = sectors * MOY_CODE_SECTOR + slack };
         fit(&a, &f);
         if (f.best != 0 || image == 0) {
             break;
@@ -543,7 +572,11 @@ static int32_t put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
         rc = -MOY_ENOSPC;
         goto out;
     }
+    f.want -= slack;
     uint32_t at = f.best - f.want;
+    if (slack != 0) {
+        at -= (phase + at) % MOY_CODE_PAGE;
+    }
     moy_code_head_t h;
     memset(&h, 0xff, sizeof(h));
     h.magic = MOY_CODE_MAGIC;
@@ -623,7 +656,7 @@ int32_t moy_code_put(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
                      const uint8_t *data, size_t n) {
     buf_src_t b = { data, data };
     src_t src = { fill_buf, read_buf, rewind_buf, &b };
-    return put(kind, key, key_n, sig, n, &src, NULL, 0);
+    return put(kind, key, key_n, sig, n, &src, NULL, 0, MOY_CODE_NO_PAGE);
 }
 
 // A file's bytes programmed a piece at a time: the store's lock is held
@@ -745,9 +778,9 @@ static int fill_parts(void *ctx, uint32_t at, uint32_t n) {
     return 0;
 }
 
-int32_t moy_code_put_parts(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
-                           moy_code_part_t *parts, size_t n_parts,
-                           const uint32_t *after, int nafter) {
+static int32_t put_parts(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
+                         moy_code_part_t *parts, size_t n_parts,
+                         const uint32_t *after, int nafter, uint32_t page_at) {
     moy_store_lock();
     int32_t rc = 0;
     size_t n = 0;
@@ -763,11 +796,17 @@ int32_t moy_code_put_parts(uint8_t kind, const char *key, size_t key_n, uint32_t
     if (rc == 0) {
         parts_t p = { parts, n_parts, 0, 0, NULL };
         src_t src = { fill_parts, read_parts, rewind_parts, &p };
-        rc = put(kind, key, key_n, sig, n, &src, after, nafter);
+        rc = put(kind, key, key_n, sig, n, &src, after, nafter, page_at);
         parts_close(&p);
     }
     moy_store_unlock();
     return rc;
+}
+
+int32_t moy_code_put_parts(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
+                           moy_code_part_t *parts, size_t n_parts,
+                           const uint32_t *after, int nafter) {
+    return put_parts(kind, key, key_n, sig, parts, n_parts, after, nafter, MOY_CODE_NO_PAGE);
 }
 
 int32_t moy_code_put_file(uint8_t kind, const char *key, size_t key_n, uint32_t sig,
@@ -881,7 +920,7 @@ static int find_step(void *ctx, const moy_code_ext_t *x) {
 }
 
 int32_t moy_code_place(uint8_t kind, const char *key, size_t key_n, uint32_t sig, uint32_t size,
-                       moy_code_part_t *part) {
+                       moy_code_part_t *part, uint32_t page_at) {
     find_t f = { .kind = kind, .key = key, .key_n = key_n, .sig = sig, .size = size };
     moy_store_lock();
     moy_code_each(find_step, &f);
@@ -891,7 +930,7 @@ int32_t moy_code_place(uint8_t kind, const char *key, size_t key_n, uint32_t sig
     }
     int32_t at;
     for (;;) {
-        at = moy_code_put_parts(kind, key, key_n, sig, part, 1, NULL, 0);
+        at = put_parts(kind, key, key_n, sig, part, 1, NULL, 0, page_at);
         if (at != -MOY_ENOSPC || !moy_code_evict()) {
             break;
         }
@@ -1153,13 +1192,6 @@ static bool held_python(const uint8_t *p, size_t n) {
     }
     return false;
 }
-
-#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4) \
-    || defined(CONFIG_IDF_TARGET_ESP32C3)
-#include "esp_cache.h"
-#include "esp_mmu_map.h"
-#include "soc/ext_mem_defs.h"
-#endif
 
 // Whether both ends of `x..x+n` resolve to the same flash pages as `d..d+n`.
 #if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4) \
@@ -1514,22 +1546,25 @@ static mp_obj_t mod_stats(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_stats_obj, mod_stats);
 
-// put(kind, key, sig, data) -> the new extent's offset. OSError(ENOSPC) when
-// no free run fits it.
+// put(kind, key, sig, data[, page_at]) -> the new extent's offset, its
+// payload's byte page_at at the start of an MMU page where given
+// (moy_code_place). OSError(ENOSPC) when no free run fits it.
 static mp_obj_t mod_put(size_t n_args, const mp_obj_t *args) {
-    (void)n_args;
     size_t key_n;
     const char *key = mp_obj_str_get_data(args[1], &key_n);
     mp_buffer_info_t bi;
     mp_get_buffer_raise(args[3], &bi, MP_BUFFER_READ);
-    int32_t rc = moy_code_put((uint8_t)mp_obj_get_int(args[0]), key, key_n,
-                              (uint32_t)mp_obj_get_int_truncated(args[2]), bi.buf, bi.len);
+    buf_src_t b = { bi.buf, bi.buf };
+    src_t src = { fill_buf, read_buf, rewind_buf, &b };
+    int32_t rc = put((uint8_t)mp_obj_get_int(args[0]), key, key_n,
+                     (uint32_t)mp_obj_get_int_truncated(args[2]), bi.len, &src, NULL, 0,
+                     n_args > 4 ? (uint32_t)mp_obj_get_int(args[4]) : MOY_CODE_NO_PAGE);
     if (rc < 0) {
         raise_errno(rc);
     }
     return mp_obj_new_int_from_uint((uint32_t)rc);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_put_obj, 4, 4, mod_put);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_put_obj, 4, 5, mod_put);
 
 // A sequence of extents' offsets into `out` (MOY_CODE_AFTER at most): how many.
 static int offsets(mp_obj_t seq, uint32_t *out) {

@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""A RISC-V module made to run in place from flash (native/moy_elf/moy_xip.h):
-its text and rodata stay where the code area wrote them, its data and bss are
-RAM the console allocates at its start, and its code reaches that RAM through
-one register, s11, and a table of addresses in RAM (the GOT) filled at start.
+"""A module made to run in place from flash (native/moy_elf/moy_xip.h): its
+text and rodata stay where the code area wrote them, and its data and bss are
+RAM the console allocates at its start. A RISC-V module's code reaches that
+RAM through one register, s11, and a table of addresses in RAM (the GOT)
+filled at start; an Xtensa (S3) module's through its literal pool, which the
+start fills in a page of RAM mapped below its text (AN S3 MODULE below).
 
     python3 tools/elf_xip.py census linked.elf        # what its text refers to
     python3 tools/elf_xip.py make linked.elf          # rewrite it in place (elf_cart does)
@@ -19,15 +21,19 @@ is not code:
     s11 being that segment's address in RAM;
   * T anywhere else outside the code (rodata, far data, a GOT entry):
     `lw rX, -4(k+1)(s11)`, slot k of the GOT below s11, which the start fills
-    with the address the auipc would have made had T lain where it lies now.
+    with a base B where it lies now: B is T rounded to the nearest 4 KB, and
+    each user of the auipc (its %pcrel_lo) gets T - B as its low part, so
+    every reference into one 4 KB window shares a slot (Doom's P4 module
+    needed 3278 slots, one an auipc's own value, and needs a few hundred).
 
-Both are one 32-bit instruction for one, and every user of the auipc
-(its %pcrel_lo) is left as it is: they add the same low part to the same
-value. A reference to code keeps its auipc, which runs at the instruction
-bus's address. Rodata goes through the GOT too, at its data-bus address, so
-one rule serves every chip: the S3's instruction bus faults a byte load. (The
-C3's answers byte, halfword and word loads, read on glass 2026-12-09, so on a
-C3 alone rodata could stay PC-relative and spare its slots.)
+Each is one 32-bit instruction for one. A reference to code keeps its auipc, which runs at the instruction
+bus's address. Rodata goes through the GOT on a C3, at its data-bus address;
+a P4 reads its flash at the address it executes it, so there a reference to
+rodata keeps its auipc too (`ro_pcrel`, tools/elf_cart.py's CHIPS), which
+leaves the GOT's slots to far data: Jet Teapot's module needed 549 slots with
+its rodata in the GOT and 312 without. (The C3's I-bus answers byte, halfword
+and word loads, read on glass 2026-12-09, so a C3 could spare its slots the
+same way.)
 
 What the module carries for its start is `.moy.xip` (moy_xip.h has the
 layout): the code's range, the GOT's slots and the writable segment's
@@ -36,7 +42,10 @@ pointers, each with the segment its target lies in.
 REFUSED (the module then cannot run in place, and elf_cart says which): an
 absolute relocation in the code (an object built without -fPIC: the
 toolchain's own libm), a TLS one, a dynamic relocation into the code or of
-any type but RELATIVE, an instruction that writes s11 (an object built
+any type but RELATIVE, and a 32-bit one or a PLT slot whose symbol the
+module defines (or a 32-bit one of an undefined weak symbol, whose word the
+file already holds as its addend), an
+instruction that writes s11 (an object built
 without -ffixed-s11: the toolchain's qsort, which calls the module's
 comparator with s11 its own), more than MAX_SLOTS slots, and an `auipc` the
 relocation does not point at.
@@ -48,6 +57,26 @@ register: the calling convention makes it give s11 back before it returns,
 and nothing between reads it (a trap saves and restores it). The toolchain's
 soft double-precision helpers (libgcc's __muldf3 on the P4, which calls
 __clzsi2) are such functions.
+
+AN S3 MODULE (Xtensa). Xtensa code reaches every address it does not branch
+to through a literal pool: an `l32r` loads a word at most 256 KB below it.
+tools/elf_cart.py links an S3 module meant for this pass with every literal
+(the PLT's words among them) in one run below its text (its `.lit` output
+section, elf_cart.XIP_LD), and its text starting PAYLOAD bytes short of a
+4 KB boundary, so the code area can put that start on a 64 KB flash page
+(native/moy_store/moy_code.h's MOY_CODE_PAYLOAD). The start maps one 64 KB
+page of PSRAM just below the text's first page and fills it with the pool,
+each word that names an address moved to where its target lies now (code at
+the instruction bus's address, rodata at the data bus's, data in the block);
+the text and rodata are never written, so they run from flash as they lie.
+Nothing is rewritten: this pass checks that every dynamic relocation is a
+literal's or the data's, that the pool lies inside the page below the text,
+and that the module has one constructor at most (the toolchain runs `.ctors`
+last to first), and writes `.moy.xip` version 2: the pool's range and its
+words to move, where version 1 has the GOT's slots. REFUSED: a dynamic
+relocation anywhere else in the code segment, or of an undefined symbol; a
+pool past LIT_PAGE below the text; a reference into the module's headers,
+which the page covers; more constructors.
 """
 
 import argparse
@@ -55,7 +84,8 @@ import struct
 import sys
 
 MAGIC = b"MOYX"
-VERSION = 1
+VERSION = 1                 # a RISC-V module's table: the GOT's slots
+VERSION_LIT = 2             # an Xtensa module's: its literal pool's words
 SEG_TEXT, SEG_RO, SEG_RW = 0, 1, 2
 SEG_NAMES = ("text", "rodata", "data")
 MAX_SLOTS = 512             # a 12-bit negative offset from s11
@@ -63,6 +93,9 @@ NEAR = 2048                 # an addi's reach from s11
 S11 = 27
 
 EM_RISCV = 243
+EM_XTENSA = 94
+LIT_PAGE = 0x10000          # the PSRAM page below an S3 module's text: one MMU page
+PAYLOAD = 256               # a module file's offset in its code area extent (MOY_CODE_PAYLOAD)
 PT_LOAD, PT_DYNAMIC = 1, 2
 SHT_SYMTAB, SHT_RELA = 2, 4
 DT_NULL, DT_RELA, DT_RELASZ, DT_INIT_ARRAY, DT_INIT_ARRAYSZ = 0, 7, 8, 25, 27
@@ -84,6 +117,8 @@ KEEP = {"BRANCH", "JAL", "CALL", "CALL_PLT", "PCREL_LO12_I", "PCREL_LO12_S", "RE
         "RVC_BRANCH", "RVC_JUMP", "ADD8", "ADD16", "ADD32", "SUB6", "SUB8", "SUB16", "SUB32",
         "SET6", "SET8", "SET16", "SET32", "32_PCREL", "NONE"}
 HI = {"PCREL_HI20", "GOT_HI20"}
+PLT_HEAD, PLT_ENTRY = 32, 16       # RISC-V's PLT: the resolver's header, then a stub a symbol
+LO = {"PCREL_LO12_I", "PCREL_LO12_S"}
 
 
 class XipError(Exception):
@@ -176,6 +211,21 @@ def _sext(v, bits):
     return v - (1 << bits) if v & (1 << (bits - 1)) else v
 
 
+def lo_imm(w, typ):
+    """The 12-bit immediate of a %pcrel_lo user `w` (an I- or S-type)."""
+    if typ == "PCREL_LO12_S":
+        return ((w >> 25) << 5) | ((w >> 7) & 0x1F)
+    return w >> 20
+
+
+def with_lo_imm(w, typ, imm):
+    """`w`, a %pcrel_lo user, with its immediate `imm`."""
+    imm &= 0xFFF
+    if typ == "PCREL_LO12_S":
+        return (w & 0x01FFF07F) | ((imm >> 5) << 25) | ((imm & 0x1F) << 7)
+    return (w & 0x000FFFFF) | (imm << 20)
+
+
 def writes_s11(text, base):
     """The addresses in the code `text` (its first byte at `base`) of the
     instructions that write s11, which the module's own code never does."""
@@ -256,13 +306,33 @@ def pure(e, text, base, rewritten, at):
     return True
 
 
-def analyse(data):
-    """The census and the plan for the linked module `data` (bytes, linked
-    with -Wl,-q): a dict with the counts per relocation type and target, the
-    refusals, the rewrites, the slots and the writable segment's pointers."""
+def dynamic_relas(e):
+    """[(offset, type, (symbol name, value, section index), addend)] of the
+    module's dynamic relocations, .rela.dyn's and .rela.plt's."""
+    syms = []
+    for i, n in enumerate(e.names):
+        if n == ".dynsym":
+            syms = [(name, v, shndx) for name, v, shndx, _t in e.symbols(i)]
+    out = []
+    for name in (".rela.dyn", ".rela.plt"):
+        s = e.section(name)
+        for k in range((s[5] if s is not None else 0) // 12):
+            o, info, a = struct.unpack_from("<IIi", e.b, s[4] + k * 12)
+            si = info >> 8
+            out.append((o, info & 0xFF, syms[si] if si < len(syms) else ("", 0, 0), a))
+    return out
+
+
+def analyse(data, ro_pcrel=False):
+    """The census and the plan for the linked RISC-V module `data` (bytes,
+    linked with -Wl,-q): a dict with the counts per relocation type and
+    target, the refusals, the rewrites, the slots and the writable segment's
+    pointers. `ro_pcrel`: a reference to rodata keeps its auipc (a P4's)."""
     e = Elf(data)
+    if e.machine == EM_XTENSA:
+        return analyse_xtensa(data)
     if e.machine != EM_RISCV:
-        raise XipError("not a RISC-V module")
+        raise XipError("not a RISC-V or Xtensa module")
     loads = e.loads()
     if len(loads) != 2 or loads[0][6] & 2 or not loads[1][6] & 2:
         raise XipError("not one code segment and one writable one (%d loads)" % len(loads))
@@ -286,6 +356,7 @@ def analyse(data):
 
     census, refused = {}, []
     rewrites, slots = [], {}
+    users = {}                      # an auipc's address: its %pcrel_lo users' (offset, type)
     for _sec, name, rels, syms in e.relas():
         in_text = name == ".text"
         for off, typ, si, add in rels:
@@ -307,27 +378,55 @@ def analyse(data):
                 target = (sym[1] + add) if tname == "PCREL_HI20" else None
                 where = seg(target) if target is not None else SEG_RW
                 census[(tname, SEG_NAMES[where])] = census.get((tname, SEG_NAMES[where]), 0) + 1
-                if where != SEG_TEXT:
+                if where != SEG_TEXT and not (ro_pcrel and where == SEG_RO):
                     rewrites.append((off, where))
                 continue
             census[(tname, "")] = census.get((tname, ""), 0) + 1
+            if tname in LO:
+                users.setdefault((syms[si][1] + add) & 0xFFFFFFFF, []).append((off, tname))
             if tname not in KEEP:
                 refused.append("%s at %#x (%s)" % (tname, off, syms[si][0] or "a section"))
 
+    # THE PLT: a call to a symbol the module defines but may not bind (C++'s
+    # operator new) goes through a 16-byte stub the link writes with no
+    # relocation, `auipc t3; lw t3, lo(t3)` reading its .got.plt word in the
+    # data: each auipc is one more reference into the data, its lw its user.
+    # The stubs' header, the lazy resolver's, never runs: every .got.plt word
+    # is a data pointer the start fills (JUMP_SLOT, below).
+    plt = e.section(".plt")
+    if plt is not None:
+        for a in range(plt[3] + PLT_HEAD, plt[3] + plt[5], PLT_ENTRY):
+            w0, w1 = e.word(a), e.word(a + 4)
+            if (w0 & 0xFFF) != 0xE17 or (w1 & 0xFFFFF) != 0xE2E03:
+                refused.append("a PLT entry at %#x that is not auipc t3; lw t3" % a)
+                continue
+            target = (a + (w0 & 0xFFFFF000) + _sext(w1 >> 20, 12)) & 0xFFFFFFFF
+            if seg(target) != SEG_RW:
+                refused.append("a PLT entry at %#x reading outside the data" % a)
+                continue
+            census[("PLT", "data")] = census.get(("PLT", "data"), 0) + 1
+            rewrites.append((a, SEG_RW))
+            users[a] = [(a + 4, "PCREL_LO12_I")]
+
     dyn = e.dynamic()
     fixups = []
-    rela_dyn = e.section(".rela.dyn")
-    if rela_dyn is not None:
-        for k in range(rela_dyn[5] // 12):
-            o, info, a = struct.unpack_from("<IIi", e.b, rela_dyn[4] + k * 12)
-            tname = R.get(info & 0xFF, str(info & 0xFF))
-            census[("dynamic " + tname, "")] = census.get(("dynamic " + tname, ""), 0) + 1
-            if tname != "RELATIVE":
-                refused.append("a dynamic %s relocation at %#x" % (tname, o))
-            elif not (rw_lo <= o and o + 4 <= rw_lo + rw[4]):
-                refused.append("a relocation in its code at %#x (not position-independent)" % o)
-            else:
-                fixups.append((o - rw_lo, a & 0xFFFFFFFF, seg(a & 0xFFFFFFFF)))
+    for o, typ, sym, a in dynamic_relas(e):
+        tname = R.get(typ, str(typ))
+        census[("dynamic " + tname, "")] = census.get(("dynamic " + tname, ""), 0) + 1
+        if tname not in ("RELATIVE", "32", "JUMP_SLOT"):
+            refused.append("a dynamic %s relocation at %#x" % (tname, o))
+        elif not (rw_lo <= o and o + 4 <= rw_lo + rw[4]):
+            refused.append("a relocation in its code at %#x (not position-independent)" % o)
+        elif tname != "RELATIVE" and sym[2] == 0 and tname == "32":
+            # an undefined weak symbol (a vtable's __cxa_pure_virtual): the
+            # relocated module's word is its addend, which the file holds
+            if e.word(o) != a & 0xFFFFFFFF:
+                refused.append("a 32-bit relocation of the undefined %s at %#x" % (sym[0], o))
+        elif tname == "JUMP_SLOT" and sym[2] == 0:
+            refused.append("a call through the PLT to the undefined %s" % sym[0])
+        else:
+            v = (a + (sym[1] if tname != "RELATIVE" else 0)) & 0xFFFFFFFF
+            fixups.append((o - rw_lo, v, seg(v)))
 
     code = bytes(e.b[text[4]:text[4] + text[5]])
     rewritten = [off for off, _w in rewrites]
@@ -339,7 +438,7 @@ def analyse(data):
         if not borrows[lo]:
             refused.append("%s writes s11 at %#x (built without -ffixed-s11)" % (name, at))
 
-    patched = []
+    patched, far = [], []
     for off, where in rewrites:
         w = e.word(off)
         if w & 0x7F != 0x17:
@@ -350,10 +449,25 @@ def analyse(data):
         d = _sext((value - rw_lo) & 0xFFFFFFFF, 32)
         if where == SEG_RW and -NEAR <= d < NEAR:
             new = ((d & 0xFFF) << 20) | (S11 << 15) | (0 << 12) | (rd << 7) | 0x13
-        else:
-            k = slots.setdefault((value, where), len(slots))
-            new = (((-4 * (k + 1)) & 0xFFF) << 20) | (S11 << 15) | (2 << 12) | (rd << 7) | 0x03
+            patched.append((off, new))
+            continue
+        # THE WINDOWS: the slot holds a base B, 4 KB-rounded near the target
+        # T, and each %pcrel_lo user's low part becomes T - B, so every
+        # reference into one 4 KB window of the module shares one slot
+        mine = users.get(off, [])
+        targets = {(value + _sext(lo_imm(e.word(u), t), 12)) & 0xFFFFFFFF for u, t in mine}
+        if len(targets) != 1:
+            refused.append("an auipc at %#x whose %%pcrel_lo users name %d targets"
+                           % (off, len(targets)))
+            continue
+        target = targets.pop()
+        base = (target + 0x800) & ~0xFFF & 0xFFFFFFFF
+        k = slots.setdefault((base, where), len(slots))
+        new = (((-4 * (k + 1)) & 0xFFF) << 20) | (S11 << 15) | (2 << 12) | (rd << 7) | 0x03
         patched.append((off, new))
+        for u, t in mine:
+            patched.append((u, with_lo_imm(e.word(u), t, target - base)))
+        far.append((off, [u for u, _t in mine], target, where))
     if len(slots) > MAX_SLOTS:
         refused.append("%d GOT slots, past %d" % (len(slots), MAX_SLOTS))
 
@@ -361,16 +475,101 @@ def analyse(data):
     if inits[1] and not (rw_lo <= inits[0] and inits[0] + 4 * inits[1] <= rw_hi):
         refused.append("its constructors' table lies outside its data")
     align = max([s[8] for s in e.sh if rw_lo <= s[3] < rw_hi and s[2] & 2] + [4])
-    return {"elf": e, "census": census, "refused": refused, "patched": patched,
+    return {"elf": e, "census": census, "refused": refused, "patched": patched, "far": far,
             "slots": sorted(slots, key=slots.get), "fixups": fixups, "text": (t_lo, t_hi),
             "rx": (rx[2], rx[5]), "rw": (rw_lo, rw[4], rw[5], rw[1]), "inits": inits,
-            "align": min(align, 16), "entry": e.entry, "near": sum(
-                1 for _o, w in patched if w & 0x7F == 0x13)}
+            "align": min(align, 16), "entry": e.entry, "near": len(rewrites) - len(far)}
+
+
+# Xtensa's dynamic relocations (binutils' elf32-xtensa.c).
+XT_R = {0: "NONE", 1: "32", 2: "RTLD", 3: "GLOB_DAT", 4: "JMP_SLOT", 5: "RELATIVE", 6: "PLT"}
+
+
+def analyse_xtensa(data):
+    """The plan for the linked S3 module `data` (AN S3 MODULE): its literal
+    pool's range and the words of it to move, the writable segment's
+    pointers, its constructors and the refusals."""
+    e = Elf(data)
+    loads = e.loads()
+    if len(loads) != 2 or loads[0][6] & 2 or not loads[1][6] & 2:
+        raise XipError("not one code segment and one writable one (%d loads)" % len(loads))
+    rx, rw = loads
+    if rx[1] != 0 or rx[2] != 0 or rx[4] != rx[5]:
+        raise XipError("its code segment is not laid at its address in the file")
+    text, lit = e.section(".text"), e.section(".lit")
+    if text is None or lit is None:
+        raise XipError("not linked to run in place (no .lit below its .text)")
+    t_lo, t_hi = text[3], text[3] + text[5]
+    l_lo, l_hi = lit[3], lit[3] + lit[5]
+    rw_lo, rw_hi = rw[2], rw[2] + rw[5]
+    refused = []
+    if l_hi > t_lo or t_lo - l_lo > LIT_PAGE:
+        refused.append("its literal pool %#x..%#x is not inside the page below its text at %#x"
+                       % (l_lo, l_hi, t_lo))
+    if (t_lo + PAYLOAD) % 0x1000:
+        refused.append("its text at %#x does not start %d bytes short of a 4 KB boundary"
+                       % (t_lo, PAYLOAD))
+
+    def seg(v):
+        if t_lo <= v <= t_hi:
+            return SEG_TEXT
+        if rw_lo <= v <= rw_hi:
+            return SEG_RW
+        if t_hi < v <= rx[5]:
+            return SEG_RO
+        raise XipError("a reference to %#x, outside its text, rodata and data" % v)
+
+    census, lits, fixups = {}, [], []
+    for o, typ, sym, a in dynamic_relas(e):
+        tname = XT_R.get(typ, str(typ))
+        census[("dynamic " + tname, "")] = census.get(("dynamic " + tname, ""), 0) + 1
+        in_lit = l_lo <= o and o + 4 <= l_hi
+        in_rw = rw_lo <= o and o + 4 <= rw_lo + rw[4]
+        if tname in ("NONE", "RTLD") and (in_lit or in_rw or typ == 0):
+            continue                        # the dynamic linker's own words, never read
+        if not (in_lit or in_rw):
+            refused.append("a dynamic %s relocation at %#x, outside its literals and data"
+                           % (tname, o))
+            continue
+        if tname == "RELATIVE":
+            v = (e.word(o) + a) & 0xFFFFFFFF
+        elif tname in ("GLOB_DAT", "JMP_SLOT", "32") and sym[2] != 0:
+            v = (sym[1] + a) & 0xFFFFFFFF
+        else:
+            refused.append("a dynamic %s relocation of %s at %#x" % (tname, sym[0] or "nothing", o))
+            continue
+        (lits if in_lit else fixups).append((o - (l_lo if in_lit else rw_lo), v, seg(v)))
+    dyn = e.dynamic()
+    inits = (dyn.get(DT_INIT_ARRAY, 0), dyn.get(DT_INIT_ARRAYSZ, 0) // 4)
+    ctors = e.section(".ctors")
+    if not inits[1] and ctors is not None and ctors[5]:
+        inits = (ctors[3], ctors[5] // 4)
+        if inits[1] > 1:
+            refused.append("%d constructors in .ctors, which run last to first" % inits[1])
+    if inits[1] and not (rw_lo <= inits[0] and inits[0] + 4 * inits[1] <= rw_hi):
+        refused.append("its constructors' table lies outside its data")
+    if not t_lo <= e.entry < t_hi:
+        refused.append("its entry %#x lies outside its text" % e.entry)
+    align = max([s[8] for s in e.sh if rw_lo <= s[3] < rw_hi and s[2] & 2] + [4])
+    return {"elf": e, "version": VERSION_LIT, "census": census, "refused": refused,
+            "patched": [], "slots": [], "lit": (l_lo, l_hi - l_lo), "lits": sorted(lits),
+            "fixups": sorted(fixups), "text": (t_lo, t_hi), "rx": (rx[2], rx[5]),
+            "rw": (rw_lo, rw[4], rw[5], rw[1]), "inits": inits, "align": min(align, 16),
+            "entry": e.entry, "near": 0}
 
 
 def section(plan):
     """`.moy.xip`'s bytes for `plan` (moy_xip.h, THE SECTION)."""
     t_lo, t_hi = plan["text"]
+    if plan.get("version") == VERSION_LIT:
+        head = MAGIC + struct.pack("<IIIIIIIII", VERSION_LIT, t_lo, t_hi, plan["align"],
+                                   len(plan["lits"]), len(plan["fixups"]), plan["inits"][1],
+                                   plan["lit"][0], plan["lit"][1])
+        body = b"".join(struct.pack("<III", o, v, s) for o, v, s in plan["lits"])
+        body += b"".join(struct.pack("<III", o, v, s) for o, v, s in plan["fixups"])
+        if plan["inits"][1]:
+            body += struct.pack("<I", plan["inits"][0] - plan["rw"][0])
+        return head + body
     head = MAGIC + struct.pack("<IIIIIII", VERSION, t_lo, t_hi, plan["align"], len(plan["slots"]),
                                len(plan["fixups"]), plan["inits"][1])
     body = b"".join(struct.pack("<II", v, s) for v, s in plan["slots"])
@@ -380,14 +579,15 @@ def section(plan):
     return head + body
 
 
-def make(path, objcopy):
+def make(path, objcopy, ro_pcrel=False):
     """Rewrite the linked module at `path` to run in place, and add its
-    `.moy.xip`. Returns the plan; raises XipError naming every refusal."""
+    `.moy.xip`. Returns the plan; raises XipError naming every refusal.
+    `ro_pcrel` is analyse()'s."""
     import os
     import subprocess
     import tempfile
     with open(path, "rb") as f:
-        plan = analyse(f.read())
+        plan = analyse(f.read(), ro_pcrel=ro_pcrel)
     if plan["refused"]:
         raise XipError("cannot run in place: " + "; ".join(plan["refused"][:6]))
     e = plan["elf"]
@@ -431,8 +631,17 @@ def report(plan):
     lines = ["relocation census of the code (type -> target: count):"]
     for (t, where), n in sorted(plan["census"].items()):
         lines.append("  %-22s %-7s %d" % (t, where, n))
+    if plan.get("version") == VERSION_LIT:
+        lo, n = plan["rx"]
+        _rw, filesz, memsz, _off = plan["rw"]
+        lines.append("literal pool: %d B at %#x, %d words moved; %d data pointers"
+                     % (plan["lit"][1], plan["lit"][0], len(plan["lits"]), len(plan["fixups"])))
+        lines.append("in flash: %d B of code and rodata; in RAM: a %d B page + %d B data + %d B bss"
+                     % (n - plan["text"][0], LIT_PAGE, filesz, memsz - filesz))
+        lines.extend("REFUSED: " + r for r in plan["refused"])
+        return "\n".join(lines)
     lines.append("rewritten: %d auipc (%d to addi s11, %d through %d GOT slots); %d data pointers"
-                 % (len(plan["patched"]), plan["near"], len(plan["patched"]) - plan["near"],
+                 % (plan["near"] + len(plan["far"]), plan["near"], len(plan["far"]),
                     len(plan["slots"]), len(plan["fixups"])))
     lo, n = plan["rx"]
     _rw, filesz, memsz, _off = plan["rw"]

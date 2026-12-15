@@ -8,6 +8,7 @@
     python3 tools/jet_cart.py /tmp/carts --chip esp32s3 --chip esp32p4
     python3 tools/jet_cart.py --toolchain                 # fetch wasi-sdk if absent
     python3 tools/jet_cart.py /tmp/carts --cart teapot --chip esp32s3 --native esp32s3
+    python3 tools/jet_cart.py /tmp/carts --cart teapot --native esp32p4 --unsigned
 
 A cart's source is its folder under ports/jet/ (CARTS): its manifest, config,
 data, licences and `src/` (C++), all copied into the built cart as they are.
@@ -523,12 +524,12 @@ def heap_base(wasm):
 
 
 def build(out_dir, chips=(), sdk=None, config=None, verbose=False, cart=DEFAULT_CART,
-          memory=None, native=()):
+          memory=None, native=(), signed=True):
     """The built cart folder `out_dir`/<cart>.moy: the source folder, its
-    main.wasm, a signed module per chip in `chips` and a native module per
-    chip in `native` (THE NATIVE MODULE). `config` overrides
-    config.json's keys (how a test builds a mode), `memory` the manifest's
-    (how a test measures). Returns its path."""
+    main.wasm, a module per chip in `chips` and a native module per chip in
+    `native` (THE NATIVE MODULE), each signed unless `signed` is False.
+    `config` overrides config.json's keys (how a test builds a mode),
+    `memory` the manifest's (how a test measures). Returns its path."""
     spec = cart_spec(cart)
     wasm = compile_wasm(sdk, memory, verbose=verbose, cart=cart)
     man = manifest(cart)
@@ -557,12 +558,13 @@ def build(out_dir, chips=(), sdk=None, config=None, verbose=False, cart=DEFAULT_
             json.dump(cfg, f, indent=2)
             f.write("\n")
     for chip in chips:
-        wasm_module.build(wasm, chip, os.path.join(cart, wasm_cart.aot_name(main, chip)))
+        wasm_module.build(wasm, chip, os.path.join(cart, wasm_cart.aot_name(main, chip)),
+                          signed=signed)
     if native:
         from tools import elf_cart
         for chip in native:
             build_native(spec, chip, os.path.join(cart, elf_cart.module_name(chip)),
-                         verbose=verbose)
+                         verbose=verbose, signed=signed)
     return cart
 
 
@@ -581,6 +583,8 @@ def main(argv):
     ap.add_argument("--native", action="append", default=[],
                     help="also compile and sign the cart's native module for this chip "
                     "(main.<chip>.elf); repeatable")
+    ap.add_argument("--unsigned", action="store_true",
+                    help="leave the modules' signatures off (no key needed)")
     ap.add_argument("-v", "--verbose", action="store_true",
                     help="show the compiler's warnings")
     args = ap.parse_args(argv)
@@ -596,7 +600,7 @@ def main(argv):
     for name in args.cart or sorted(CARTS):
         try:
             cart = build(args.out, args.chip, verbose=args.verbose, cart=name,
-                         native=args.native)
+                         native=args.native, signed=not args.unsigned)
         except (BuildError, wasm_module.ToolError) as exc:
             print("jet_cart: %s" % exc, file=sys.stderr)
             return 2
