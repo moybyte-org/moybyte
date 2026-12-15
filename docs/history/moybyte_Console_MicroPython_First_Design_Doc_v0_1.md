@@ -115,9 +115,9 @@ That is easier for contributors, parents, and older children to understand.
 
 ### 2.3 Existing ecosystem proof
 
-Projects like MicroPythonOS show that an app-centric UI system, LVGL bindings, activities, app manifests, and installable MicroPython apps are plausible on ESP32-class hardware.
+Other ESP32 operating systems show that an app-centric UI system, LVGL bindings, activities, app manifests, and installable MicroPython apps are plausible on ESP32-class hardware.
 
-Moybyte does not need to copy MicroPythonOS or port it directly to the LilyGO T-Deck Plus, but it can learn from the pattern:
+Moybyte does not need to copy another ESP32 OS or port one directly to the LilyGO T-Deck Plus, but it can learn from the pattern:
 
 - Python apps
 - LVGL UI from Python
@@ -789,7 +789,7 @@ Better wording:
 
 ## 15. Open questions
 
-1. Is MicroPythonOS worth borrowing from, or should Moybyte use only its architectural ideas?
+1. Is another ESP32 OS worth borrowing from, or should Moybyte use only the architectural ideas?
 2. Can the T-Deck Plus run a MicroPython/LVGL firmware with usable display and keyboard support quickly?
 3. Should beginner projects use `exec` in a controlled namespace or import project modules?
 4. Can dangerous modules be hidden strongly enough for child mode?

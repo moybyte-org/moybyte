@@ -13,8 +13,8 @@ notice to travel with the code, that notice sits next to the code as well as
 being recorded here.
 
 **Scope.** This file covers files tracked by git. Build directories
-(`.build/`, `dist/`, `native/.staged/`) and the two vendor reference trees
-(`firmware/reference_tulipcc/`, `firmware/lilygo_t_deck_plus_reference/`) are
+(`.build/`, `dist/`, `native/.staged/`) and the vendor reference trees
+(`firmware/reference_*/`, `firmware/lilygo_t_deck_plus_reference/`) are
 untracked and are not published from this repository; they are working material
 only. Section 5 covers what the *distributed build outputs* bundle, which is a
 separate question from what is committed.

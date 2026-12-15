@@ -3,7 +3,7 @@
 **Project:** Kids Edu Slate / Laptop → Moybyte Console / Spryte OS / Moybyte Fantasy Workstation  
 **Document version:** 0.4  
 **Date:** 2026-06-21  
-**Status:** Post-v0.3 consolidation after Picotron, MicroPythonOS, Lua RTOS, PocketDeck, PicoPico/Pico Pal, and “creative computer, not game console” discussions.  
+**Status:** Post-v0.3 consolidation after Picotron, a survey of other ESP32 operating systems and handhelds, and “creative computer, not game console” discussions.  
 **Purpose:** Replace the v0.3 “ESP32 creative coding console” plan with a clearer v0.4 direction: a kid-safe fantasy workstation where the visible computer is made of editable cartridges.
 
 ---
@@ -158,7 +158,7 @@ Why keep MicroPython:
 - familiar to parents/schools
 - useful prototype path
 - good Advanced Mode / Python Lab
-- existing projects such as MicroPythonOS and PocketDeck validate this approach
+- other MicroPython-first ESP32 projects validate this approach
 
 ### 1.5 From “LVGL shell + runtime” to “native core + cartridge userland”
 
@@ -212,7 +212,7 @@ The physical LCD can still be 800×480 or 1024×600. The fantasy display is scal
 
 ### 1.7 PICO-8 compatibility becomes later, not central
 
-PICO-8 compatibility-ish is still attractive, but it should not define the product. The device is not a PICO-8 machine and not a PicoPico/Pico Pal competitor.
+PICO-8 compatibility-ish is still attractive, but it should not define the product. The device is not a PICO-8 machine and not a handheld retro console.
 
 v0.4 stance:
 
@@ -234,11 +234,11 @@ References and what to steal:
 | Reference | What it validates | What to avoid |
 |---|---|---|
 | Picotron | Fantasy workstation, Lua cartridges, userland tools, live desktop | Do not depend on proprietary runtime/ports |
-| MicroPythonOS | App lifecycle, MicroPython UI/app shell, MPK packages, “everything is an app” | Android-like app model is not the final product feeling |
-| Lua RTOS | Lua as ESP32-visible userland over FreeRTOS/hardware APIs | Old/IoT-oriented base; not graphical workstation-ready |
-| PocketDeck | MicroPython + fast C modules + emulator-first dev | Productivity/cyberdeck framing, not kid creative workstation |
-| PicoPico/Pico Pal | ESP32-class retro/fantasy console direction is plausible | Do not become a game console |
-| Esposito | SD-loaded apps, Lua REPL, emulator, dynamic loading | Native ELF apps are parent/dev mode only |
+| Another MicroPython ESP32 OS | App lifecycle, MicroPython UI/app shell, packages, “everything is an app” | Android-like app model is not the final product feeling |
+| A Lua ESP32 OS | Lua as ESP32-visible userland over FreeRTOS/hardware APIs | Old/IoT-oriented base; not graphical workstation-ready |
+| A MicroPython handheld | MicroPython + fast C modules + emulator-first dev | Productivity/cyberdeck framing, not kid creative workstation |
+| ESP32 retro handhelds | ESP32-class retro/fantasy console direction is plausible | Do not become a game console |
+| An ESP32 app loader | SD-loaded apps, Lua REPL, emulator, dynamic loading | Native ELF apps are parent/dev mode only |
 
 ---
 

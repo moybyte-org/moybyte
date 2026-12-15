@@ -112,7 +112,7 @@ NOT_OURS = (
     "docs/issues/",          # the gitignored issue mirror (make sync-issues)
     "/sd/", "/moy/", "/moybyte/",   # paths ON A DEVICE's filesystem
     "firmware/lilygo_t_deck_plus_reference/",   # untracked vendor reference
-    "firmware/reference_tulipcc/",              # ditto (THIRD_PARTY.md scope)
+    "firmware/reference_",                      # ditto (THIRD_PARTY.md scope)
     "ports/webassembly/",    # upstream MicroPython's tree, not ours
     "ports/esp32/main.c",    # upstream MicroPython's esp32 port
     "boards/T-Deck.json",    # upstream LilyGO's repo
