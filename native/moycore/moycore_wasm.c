@@ -7,6 +7,9 @@
 #include "modmoycore_int.h"
 #include "moy_proc.h"
 #include "moycore_files.h"
+#if MOYCORE_WASM
+#include "moy_play.h"
+#endif
 
 // -- the compiled cart (docs/history/wasm_tier_plan_2026-09.md, phase 3) -----------
 //
@@ -791,34 +794,86 @@ void moycore_wasm_end(void)
         WR = NULL;
     }
 }
+
+int moycore_wasm_cart(const moycore_open_c_t *o, int *cause, char *err, size_t n)
+{
+    const moy_play_module_t *m = o->m;
+    const char *base = strrchr(m->main, '/');
+    base = base != NULL ? base + 1 : m->main;
+    *cause = m->chip && m->interp ? MOY_PLAY_INTERP_MISSING : MOY_PLAY_INTERP_NONE;
+    uint8_t *head = NULL;
+    size_t head_len = 0;
+    if (moy_play_head(m->main, &head, &head_len) != 0) {
+        snprintf(err, n, "refused: this cart's %s is not on this console", base);
+        return 1;
+    }
+    char sha[65];
+    if (!m->interp && moy_play_sha(m->main, sha) != 0) {
+        moy_kfree(head);
+        snprintf(err, n, "refused: %s would not read", base);
+        return 1;
+    }
+    // The scenes of a run that read its world from its folder, for its
+    // moybyte.scenes imports (moycore_files.h, THE RUN'S WORLD).
+    if (moycore_RUN.c.world && (o->exts & MOYCORE_EXT_SCENES) && o->dir != NULL
+        && moycore_files_scenes(o->dir) != 0) {
+        moy_kfree(head);
+        snprintf(err, n, "out of memory: no room for the scenes");
+        return 1;
+    }
+    moycore_whead = head;
+    moycore_whead_len = head_len;
+    moycore_wpages = o->pages;
+    int rc = moycore_wasm_begin(m->module, m->interp ? NULL : sha, o->dir, o->writable,
+                                o->writable_len, o->swapped, o->allow_unsigned, m->interp,
+                                o->ring, o->app, o->layout, o->exts, err, n);
+    int why = rc != 0 && !m->interp && !moycore_wasm_ran() ? moy_play_retry(err) : 0;
+    if (why != MOY_PLAY_INTERP_NONE) {
+        // This console cannot use the module the cart carries for it: the
+        // cart plays on the interpreter, as with no module at all.
+        *cause = why;
+        rc = moycore_wasm_begin(m->main, NULL, o->dir, o->writable, o->writable_len, o->swapped,
+                                o->allow_unsigned, 1, o->ring, o->app, o->layout, o->exts,
+                                err, n);
+    }
+    moycore_whead = NULL;
+    moycore_whead_len = 0;
+    moy_kfree(head);
+    return rc;
+}
+
 #endif // MOYCORE_WASM
 
-// wasm_open(module_path, wasm_head, pages, wasm_sha, cart_dir, wire_swapped,
-//           allow_unsigned=False, interp=False, writable=None, ring=0, app=None,
-//           layout=None, exts=0)
+// wasm_open(cart_dir, main, pages, chip, format, wire_swapped,
+//           allow_unsigned=False, writable=None, ring=0, app=None, layout=None,
+//           exts=0)
 //           -> None, or the refusal or trap as text
 //
-// After run_begin(..., vm=False): load the compiled module at `module_path`
-// on the engine, check it against the canonical .wasm's head (`wasm_head`,
-// enough of main.wasm to reach its memory section) and the manifest's `pages`
-// before its memory exists, refuse it unless its key names `wasm_sha`, bind it
-// to this console and run _init. `cart_dir` is the only folder `read` sees;
+// After run_begin(..., vm=False): open the cart in `cart_dir` on the engine
+// (moycore_wasm_cart): the module this console loads, named for its `chip`
+// and compiled-code `format` (moy_play.h's moy_play_cart_module; None for an
+// engine with no compiled tier, which runs main.wasm at its full speed),
+// checked against `main`'s head and the manifest's `pages` before its memory
+// exists and refused unless its key names main.wasm's sha256; main.wasm on
+// the interpreter where there is no such module or this console refuses it
+// (wasm_interp() says why). `cart_dir` is the only folder `read` sees;
 // `wire_swapped` says the canvas stores its words byte-swapped, which a
 // palette blit must match. `allow_unsigned` is the cart's consent
-// (app_perms.run_admits_unsigned): true lets an AOT module with no signature load
-// (moy_wasm_session.h). `interp` is true when `module_path` IS the cart's own
-// main.wasm, run on the interpreter tier (native/moy_wasm/README.md, "A
-// cart survives its firmware", 2026-09-30): no key, no signature, no
-// admission, and `wasm_sha` is ignored. `writable` is the manifest's
-// "writable" entries joined by NUL characters (moy-spec SPEC.md 16.12; the
-// cart's files are moy_files', above). `ring` is the manifest's "audio_ring",
-// the depth of `snd`'s queue in frames (0: moy-spec's 2,048). `app` is the
-// app's run (moycore_app_run), which the run holds for its imports from the
-// app extension and its load's grant check, or None for none. `layout`, a
+// (app_perms.run_admits_unsigned): true lets an AOT module with no signature
+// load (moy_wasm_session.h). `writable` is the manifest's "writable" entries
+// joined by NUL characters (moy-spec SPEC.md 16.12; the cart's files are
+// moy_files', above). `ring` is the manifest's "audio_ring", the depth of
+// `snd`'s queue in frames (0: moy-spec's 2,048). `app` is the app's run
+// (moycore_app_run), which the run holds for its imports from the app
+// extension and its load's grant check, or None for none. `layout`, a
 // responsive app's (w, h, fs), is what its exported `_layout` hears before
 // _init. `exts` is the Moybyte extensions the manifest declares, by
 // moycore_wasm_ext.h's bits (lua_ext.wasm_exts): their modules' imports are
 // the cart's to make. A refusal or a trap closes nothing -- close() does.
+#if MOYCORE_WASM
+static int s_cause;
+#endif
+
 static mp_obj_t mod_wasm_open(size_t n_args, const mp_obj_t *a)
 {
     if (!RUN.open || RUN.L || RUN.wasm)
@@ -826,36 +881,44 @@ static mp_obj_t mod_wasm_open(size_t n_args, const mp_obj_t *a)
                      MP_ERROR_TEXT("moycore: wasm_open wants a run begun with vm=False"));
 #if MOYCORE_WASM
     char err[192];
-    size_t hlen = 0, wlen = 0;
-    const char *writable = NULL;
-    if (n_args > 8 && a[8] != mp_const_none) writable = mp_obj_str_get_data(a[8], &wlen);
-    mp_int_t ring = n_args > 9 && a[9] != mp_const_none ? mp_obj_get_int(a[9]) : 0;
-    moycore_whead = (const uint8_t *)moycore_buf_r(a[1], &hlen);
-    moycore_whead_len = hlen;
-    moycore_wpages = (uint32_t)mp_obj_get_int(a[2]);
-    const char *sha = a[3] == mp_const_none ? NULL : mp_obj_str_get_str(a[3]);
+    size_t wlen = 0, mn = 0;
+    const char *dir = mp_obj_str_get_str(a[0]);
+    const char *main = a[1] == mp_const_none ? NULL : mp_obj_str_get_data(a[1], &mn);
+    const char *chip = a[3] == mp_const_none ? NULL : mp_obj_str_get_str(a[3]);
+    const char *format = a[4] == mp_const_none ? NULL : mp_obj_str_get_str(a[4]);
+    moy_play_module_t m;
+    s_cause = MOY_PLAY_INTERP_NONE;
+    if (!moy_play_cart_module(dir, main, mn, chip, format, &m)) {
+        snprintf(err, sizeof(err), "refused: this cart's %.*s is not on this console",
+                 (int)(main != NULL ? mn : 9), main != NULL ? main : "main.wasm");
+        return mp_obj_new_str(err, strlen(err));
+    }
     int32_t lay[3];
     const int32_t *layout = NULL;
-    if (n_args > 11 && a[11] != mp_const_none) {
+    if (n_args > 10 && a[10] != mp_const_none) {
         size_t nl = 0;
         mp_obj_t *l = NULL;
-        mp_obj_get_array(a[11], &nl, &l);
+        mp_obj_get_array(a[10], &nl, &l);
         if (nl != 3)
             mp_raise_ValueError(MP_ERROR_TEXT("moycore: wasm_open's layout is (w, h, fs)"));
         for (int i = 0; i < 3; i++) lay[i] = (int32_t)mp_obj_get_int(l[i]);
         layout = lay;
     }
-    int rc = moycore_wasm_begin(mp_obj_str_get_str(a[0]), sha, mp_obj_str_get_str(a[4]),
-                                writable, wlen,
-                                mp_obj_is_true(a[5]), n_args > 6 && mp_obj_is_true(a[6]),
-                                n_args > 7 && mp_obj_is_true(a[7]),
-                                ring > 0 ? (uint32_t)ring : 0u,
-                                moycore_app_run(n_args > 10 ? a[10] : mp_const_none),
-                                layout,
-                                n_args > 12 ? (uint32_t)mp_obj_get_int(a[12]) : 0u,
-                                err, sizeof(err));
-    moycore_whead = NULL;
-    moycore_whead_len = 0;
+    mp_int_t ring = n_args > 8 && a[8] != mp_const_none ? mp_obj_get_int(a[8]) : 0;
+    moycore_open_c_t o = {
+        .m = &m,
+        .pages = (uint32_t)mp_obj_get_int(a[2]),
+        .dir = dir,
+        .writable = n_args > 7 && a[7] != mp_const_none ? mp_obj_str_get_data(a[7], &wlen) : NULL,
+        .swapped = mp_obj_is_true(a[5]),
+        .allow_unsigned = n_args > 6 && mp_obj_is_true(a[6]),
+        .ring = ring > 0 ? (uint32_t)ring : 0u,
+        .app = moycore_app_run(n_args > 9 ? a[9] : mp_const_none),
+        .layout = layout,
+        .exts = n_args > 11 ? (uint32_t)mp_obj_get_int(a[11]) : 0u,
+    };
+    o.writable_len = wlen;
+    int rc = moycore_wasm_cart(&o, &s_cause, err, sizeof(err));
     if (rc) return mp_obj_new_str(err, strlen(err));
     return mp_const_none;
 #else
@@ -865,7 +928,25 @@ static mp_obj_t mod_wasm_open(size_t n_args, const mp_obj_t *a)
                  MP_ERROR_TEXT("moycore: this build has no wasm engine"));
 #endif
 }
-MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moycore_wasm_open_obj, 6, 13, mod_wasm_open);
+MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moycore_wasm_open_obj, 6, 12, mod_wasm_open);
+
+// wasm_interp() -> why the last wasm_open's run is on the interpreter on a
+// console with a compiled tier: "missing" (no module for this console),
+// "unsigned" (one with no signature and no consent to run it), "firmware"
+// (one calling a helper this firmware lacks); None when it is not.
+#if MOYCORE_WASM
+mp_obj_t moy_play_interp_obj(int why);     // modmoy_play.c
+#endif
+
+static mp_obj_t mod_wasm_interp(void)
+{
+#if MOYCORE_WASM
+    return moy_play_interp_obj(s_cause);
+#else
+    return mp_const_none;
+#endif
+}
+MP_DEFINE_CONST_FUN_OBJ_0(moycore_wasm_interp_obj, mod_wasm_interp);
 
 // files_keep(on): the page's keeper is listening, or not (the browser's,
 // firmware/web_runner/carts_link.py); turning it off drops the log.
@@ -946,13 +1027,6 @@ int moycore_wasm_ran(void)
 {
     return RUN.wasm;
 }
-
-// wasm_ran() -> moycore_wasm_ran(), for the binding's open.
-static mp_obj_t mod_wasm_ran(void)
-{
-    return mp_obj_new_bool(moycore_wasm_ran());
-}
-MP_DEFINE_CONST_FUN_OBJ_0(moycore_wasm_ran_obj, mod_wasm_ran);
 
 // wasm_table() -> this console's import table (libmoy's moy_wasm_natives),
 // every function a compiled cart may import from "moy", as its WAMR

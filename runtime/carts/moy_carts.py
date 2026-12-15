@@ -1,5 +1,4 @@
 # Map (grep -n a name to jump there):
-#   parse_flags                a flags blob -> 512 bytes
 #   load_cover                 a cart's cover.png bytes
 #   decode_cover               cover.png bytes -> 128x128 indices
 #   encode_cover               128x128 indices -> cover.png bytes
@@ -78,25 +77,6 @@ ARTWORK_NAME = "artwork.moyimg"
 # it sits beside every <name>.moy folder). Tiles painted here are reusable
 # across carts; the import-tile primitive copies tiles between any two sheets.
 SHARED_SHEET_NAME = "shared.moygfx"
-
-
-def parse_flags(text):
-    """A flags.moyflags blob -> a 512-byte bytearray (SPEC.md 3.5).
-
-    Two hex digits per tile in tile order, whitespace ignored; a SHORT file
-    leaves the remaining tiles zero. The mirror of moy-spec's
-    `moycore.cart.parse_flags` -- an odd digit count or more than 512 pairs is
-    the file being something else, and raises rather than guessing at an
-    alignment.
-    """
-    hexd = "".join(text.split())
-    if len(hexd) % 2 or len(hexd) > TILE_FLAGS * 2:
-        raise ValueError("expected up to %d hex byte pairs, got %d digits"
-                         % (TILE_FLAGS, len(hexd)))
-    out = bytearray(TILE_FLAGS)
-    for i in range(0, len(hexd), 2):
-        out[i // 2] = int(hexd[i:i + 2], 16)
-    return out
 
 
 def flags_to_hex(flags):
@@ -211,6 +191,22 @@ def load_sprites(path):
         return None
 
 
+def load_map(path):
+    """The map's text (map.moymap) of the cart at `path`, or None."""
+    try:
+        return _read(path + "/map.moymap")
+    except OSError:
+        return None
+
+
+def load_flags(path):
+    """The tile flags' text (flags.moyflags) of the cart at `path`, or None."""
+    try:
+        return _read(path + "/" + FLAGS_NAME)
+    except OSError:
+        return None
+
+
 def load_scene(path, name):
     """One scene blob (scenes/<name>.moyscene) for the cart at `path`, or None."""
     try:
@@ -255,15 +251,13 @@ def save_scene(cart, name, text):
     """Persist one scene to scenes/<name>.moyscene (#85) -- the mirror of save_map,
     atomically so an interrupted write can't truncate the real file. Registers the
     scene in manifest.json's assets.scenes (so load() finds it) and updates the live
-    cart dict (cart['scenes'] + cart['scene_names']). `text` is the compact .moyscene
+    cart dict (cart['scenes'] where it holds them, and cart['scene_names']). `text` is the compact .moyscene
     JSON blob (an ordered actor list)."""
     _mkdir(cart["path"] + "/" + SCENES_DIR)
     _write_atomic(cart["path"] + "/" + SCENES_DIR + "/" + name + SCENE_EXT, text)
     scenes = cart.get("scenes")
-    if not isinstance(scenes, dict):
-        scenes = {}
-        cart["scenes"] = scenes
-    scenes[name] = text
+    if isinstance(scenes, dict):        # a lean load's cart has none: its folder's
+        scenes[name] = text
     order = _manifest_add_scene(cart["path"], name)
     if order is not None:
         cart["scene_names"] = order
@@ -355,11 +349,13 @@ def load(path, lean=False):
     """Load one .moy folder WHOLE into a cart dict, or None on error -- its
     `entry` and every one of its PAYLOADS. What opening a cart reads, and what
     the shelf's rehydrate merges into the entry it holds, `lean`: without
-    `sprites`, the key left out, whose one reader (the sheet's builder,
-    ProjectStore._build_sheet) reads the folder's file instead, and with a
+    `sprites`, `map`, `flags` and `scenes`, the keys left out, whose readers
+    (their builders, ProjectStore._build_sheet and the world's) read the
+    folder's files instead, as a run in C does, and with a
     Lua cart's scripts' texts None (`src`, and each in `src_before` and
     `src_after`), which its run reads out of the folder as it parses
-    (lua_code.run_chunks) and every other reader through `source_text`.
+    (native/moy_play/moy_play.h, THE SCRIPTS) and every other reader through
+    `source_text`.
 
     A corrupt cart (bad manifest.json, missing main.py, or anything else
     unexpected) returns None instead of throwing, so one broken folder can never

@@ -612,6 +612,19 @@ static mp_obj_t mod_bak_path(mp_obj_t path) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_bak_path_obj, mod_bak_path);
 
+// crc_file(path, crc): (length, crc32) of the file at `path`, its crc
+// continuing `crc` (binascii.crc32's chaining), or None when it does not read.
+static mp_obj_t mod_crc_file(mp_obj_t path, mp_obj_t seed) {
+    const char *p = path_arg(path);
+    uint32_t crc = (uint32_t)mp_obj_get_int_truncated(seed), n = 0;
+    int rc = -1;
+    GUARD_BEGIN
+    rc = moy_fs_crc32_file(p, &crc, &n);
+    GUARD_END
+    return rc == 0 ? stamp_tuple(n, crc) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_crc_file_obj, mod_crc_file);
+
 static mp_obj_t mod_stamp(mp_obj_t data) {
     mp_buffer_info_t bi;
     mp_get_buffer_raise(data, &bi, MP_BUFFER_READ);
@@ -1027,7 +1040,9 @@ static int load_one(void *ctx, const moy_cart_t *c) {
     update_from(cfg, c->cfg_manifest.p, c->cfg_manifest.e);
     update_from(cfg, c->cfg_file.p, c->cfg_file.e);
     put(d, MP_QSTR_cfg, cfg);
-    put(d, MP_QSTR_flags, text_or_none(c->flags, c->flags_n));
+    if (!cc->lean) {
+        put(d, MP_QSTR_flags, text_or_none(c->flags, c->flags_n));
+    }
     put(d, MP_QSTR_src, c->src != NULL ? big_str(c->src, c->src_n) : mp_const_none);
     put(d, MP_QSTR_mpy, c->mpy != NULL ? mp_obj_new_str(c->mpy, c->mpy_n) : mp_const_none);
     put(d, MP_QSTR_mpy_layout, mp_obj_new_bool(c->mpy_flags & MOY_MPY_LAYOUT));
@@ -1039,17 +1054,22 @@ static int load_one(void *ctx, const moy_cart_t *c) {
     }
     put(d, MP_QSTR_sounds, c->sounds.p != NULL ? json_obj(c->sounds.p, c->sounds.e, 1u)
                                                 : mp_const_none);
-    put(d, MP_QSTR_map, text_or_none(c->map, c->map_n));
+    if (!cc->lean) {
+        put(d, MP_QSTR_map, text_or_none(c->map, c->map_n));
+    }
     put(d, MP_QSTR_blocks, c->blocks.p != NULL ? json_obj(c->blocks.p, c->blocks.e, 1u)
                                                 : mp_const_none);
     put(d, MP_QSTR_images, files_dict(c->images, c->images_n));
-    put(d, MP_QSTR_scenes, files_dict(c->scenes, c->scenes_n));
+    if (!cc->lean) {
+        put(d, MP_QSTR_scenes, files_dict(c->scenes, c->scenes_n));
+    }
     cc->out = d;
     return 0;
 }
 
 // load(path, lean=False): the cart whole, or None when it will not load;
-// lean, without its sprites' text (no "sprites" key), which the sheet reads
+// lean, without its sprites', map's, flags' and scenes' texts (no "sprites",
+// "map", "flags" or "scenes" key), which their builders read
 // from the folder where it is built, and a Lua cart's scripts' texts None,
 // which its run reads out of the folder as it parses (moy_load.h).
 static mp_obj_t mod_load(size_t n_args, const mp_obj_t *args) {
@@ -1971,6 +1991,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_bak_stamp), MP_ROM_PTR(&mod_bak_stamp_obj) },
     { MP_ROM_QSTR(MP_QSTR_bak_path), MP_ROM_PTR(&mod_bak_path_obj) },
     { MP_ROM_QSTR(MP_QSTR_stamp), MP_ROM_PTR(&mod_stamp_obj) },
+    { MP_ROM_QSTR(MP_QSTR_crc_file), MP_ROM_PTR(&mod_crc_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_claim), MP_ROM_PTR(&mod_claim_obj) },
     { MP_ROM_QSTR(MP_QSTR_forget_bak), MP_ROM_PTR(&mod_forget_bak_obj) },
     { MP_ROM_QSTR(MP_QSTR_unmark), MP_ROM_PTR(&mod_unmark_obj) },

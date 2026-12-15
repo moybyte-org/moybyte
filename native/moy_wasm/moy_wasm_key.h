@@ -48,7 +48,8 @@
 // fails the build the moment one of them changes without this version
 // changing too. On a board, a module built against a version other than this
 // one is simply not found by name (`tools/wasm_cart.py`'s `aot_name`,
-// `device/moycore_glue.py`'s `aot_path`, both `main.<chip>.f<version>.aot`) --
+// `native/moy_play/moy_play_cart.c`'s `moy_play_cart_module`, both
+// `main.<chip>.f<version>.aot`) --
 // it is never opened, so this field is the defence against a wrongly renamed
 // or corrupted file, not the everyday staleness check.
 //

@@ -115,6 +115,10 @@ int mg_sheet_hex(uint8_t *pix, size_t cap, int w, int h, const char *s, size_t n
  * by a head) and moy_map_hex (the rows read). */
 size_t mg_map_head(const char *s, size_t n, int *w, int *h);
 int mg_map_hex(uint8_t *cells, size_t cap, int w, int h, const char *s, size_t n);
+/* A flags.moyflags text into the tile flag table `out` (`cap` bytes), by
+ * moy_codec.h's moy_flags_hex: the pairs read, or -1 (all zero) for a text
+ * that is something else. */
+int mg_flags_hex(uint8_t *out, size_t cap, const char *s, size_t n);
 
 /* -- the libmoy bridge -------------------------------------------------------
  *

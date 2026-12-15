@@ -360,37 +360,74 @@ def make_system_api(ctx_factory, cart, canvas=None,
 
     # -- GATED ----------------------------------------------------------------
     ns.update(granted_names(ctx, roles, kind))
-    if "files" in roles:
-        if editor is not None:
-            # The editor handle (docs/history/text_editing_2026-09.md step 3). The cart
-            # passes a NAME and never a kind: with one it edits an item of the
-            # kind it was granted; with none it picks up whatever document the
-            # console was already asked to open, which may be another kind
-            # because a PERSON chose that file in Files.
-            # The grant reaches its own kind alone (native/moy_app checks it on
-            # every row), so the document a person chose elsewhere is reached
-            # through a grant of its own, made for that one request and ended
-            # with the run's.
-            files = ctx.files
-            doc_files = files
-            if request and request[0] != kind:
-                doc = ctx_factory(_DOC_GRANT, ("files",), app_id, run=True)
-                ctx.adopt(doc)
-                doc_files = doc.files
-            clip = getattr(ctx, "clipboard", None)
-
-            def _open_editor(name=None, mode=None):
-                """An editor over one document, or None when there is none."""
-                if name is None:
-                    if not request:
-                        return None
-                    r_kind, r_name, r_mode = request
-                    return editor(doc_files, r_kind, r_name, mode or r_mode,
-                                  canvas, clip)
-                return editor(files, kind, str(name), mode, canvas, clip)
-
-            ns["open_editor"] = _open_editor
+    _editor_name(ns, ctx_factory, ctx, roles, kind, app_id, canvas, editor, request)
     return ns
+
+
+def make_lua_system_api(ctx_factory, cart, canvas=None,
+                        editor=None, request=None, keep=None, perms=None, owner=0):
+    """What a Lua app's namespace holds of `make_system_api`'s, over the same
+    grant: only what Lua does not hold in C. The role names a Lua run's state
+    opens over its grant (native/moy_app/moy_app_lua.h, lua_ext.ROLE_NAMES)
+    and `screen()`, an object no Lua value holds, are not built; what stays
+    is `content_rect()` and `bar_h()` (the ungated riders, answered from the
+    grant's surface) and what the run's handles read (lua_ext.install_handles:
+    `themes`, `files`' badge, `open_editor`), each where `make_system_api`
+    gives it."""
+    ctx, roles, kind = make_run_grant(ctx_factory, cart, keep, perms, owner)
+    ns = {"content_rect": ctx.surface.content_rect, "bar_h": ctx.surface.bar_h}
+    if "files" in roles:
+        ns["files"] = ScopedFiles(ctx.files, kind)
+    if "theme" in roles:
+        ns["themes"] = _themes
+    app_id = _moy_app.id_for(cart.get("id") if cart else None,
+                             cart.get("title") if cart else None)
+    _editor_name(ns, ctx_factory, ctx, roles, kind, app_id, canvas, editor, request)
+    return ns
+
+
+def _editor_name(ns, ctx_factory, ctx, roles, kind, app_id, canvas, editor, request):
+    """`open_editor` into `ns` where the grant holds files and the shell gave
+    its editor-handle factory (docs/history/text_editing_2026-09.md step 3).
+    The cart passes a NAME and never a kind: with one it edits an item of the
+    kind it was granted; with none it picks up whatever document the console
+    was already asked to open, which may be another kind because a PERSON
+    chose that file in Files. The grant reaches its own kind alone
+    (native/moy_app checks it on every row), so the document a person chose
+    elsewhere is reached through a grant of its own, made for that one
+    request and ended with the run's."""
+    if "files" not in roles or editor is None:
+        return
+    files = ctx.files
+    doc_files = files
+    if request and request[0] != kind:
+        doc = ctx_factory(_DOC_GRANT, ("files",), app_id, run=True)
+        ctx.adopt(doc)
+        doc_files = doc.files
+    clip = getattr(ctx, "clipboard", None)
+
+    def _open_editor(name=None, mode=None):
+        """An editor over one document, or None when there is none."""
+        if name is None:
+            if not request:
+                return None
+            r_kind, r_name, r_mode = request
+            return editor(doc_files, r_kind, r_name, mode or r_mode,
+                          canvas, clip)
+        return editor(files, kind, str(name), mode, canvas, clip)
+
+    ns["open_editor"] = _open_editor
+
+
+def _themes():
+    """The installed panel-theme names, so a picker has valid choices.
+    `chrome` is imported here and not at module scope: this module is
+    reached from the Player's hot start path on every cart, and only an
+    appearance-granted app ever needs the table."""
+    import chrome
+    # NAMES: `set_theme` beside this takes a name and falls back to
+    # DEFAULT_THEME on anything else.
+    return list(chrome.theme_names())
 
 
 def granted_names(ctx, roles, kind):
@@ -411,17 +448,6 @@ def granted_names(ctx, roles, kind):
         # functions, not the role: an app with "appearance" can restyle the
         # console, and cannot reach anything else through the same object.
         ns["set_theme"] = ctx.theme.set
-
-        def _themes():
-            """The installed panel-theme names, so a picker has valid choices.
-            `chrome` is imported here and not at module scope: this module is
-            reached from the Player's hot start path on every cart, and only an
-            appearance-granted app ever needs the table."""
-            import chrome
-            # NAMES: `set_theme` beside this takes a name and falls back to
-            # DEFAULT_THEME on anything else.
-            return list(chrome.theme_names())
-
         ns["themes"] = _themes
     if "nav" in roles:
         nav = ctx.nav

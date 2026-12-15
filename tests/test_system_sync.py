@@ -74,7 +74,7 @@ BOARD_DOC = {
     ("layout_theme", PORTABLE), ("home_style", PORTABLE), ("name", PORTABLE),
     ("author", PORTABLE),
     ("steady", PORTABLE), ("show_fps", PORTABLE), ("favorites", PORTABLE),
-    ("plays", PORTABLE), ("desk_mru", PORTABLE),
+    ("plays", PORTABLE),
     ("paint_doc", LOCAL), ("local.notes_draft", LOCAL),
     ("volume", LOCAL), ("brightness", LOCAL), ("idle_dim", LOCAL),
     ("idle_saver", LOCAL), ("idle_blank", LOCAL), ("font_scale", LOCAL),
@@ -148,11 +148,11 @@ def test_the_pull_carries_the_portable_rows_and_never_the_boards_own():
 def test_a_pulled_document_lands_under_the_pages_carts_root():
     text = _text({"favorites": ["a.moy", "/x/carts/b.moy", "", ".."],
                        "plays": {"a.moy": [3, 20261020]},
-                       "desk_mru": ["b.moy"], "theme": "dusk"})
+                       "theme": "dusk"})
     doc = _doc(moy_sync.rebase_system(text, "/moy/carts"))
     assert doc == {"favorites": ["/moy/carts/a.moy", "/moy/carts/b.moy"],
                    "plays": {"/moy/carts/a.moy": [3, 20261020]},
-                   "desk_mru": ["/moy/carts/b.moy"], "theme": "dusk"}
+                   "theme": "dusk"}
     assert moy_sync.rebase_system("not a row\n", "/moy/carts") == ""
 
 

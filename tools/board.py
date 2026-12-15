@@ -606,9 +606,13 @@ def cmd_perf(b, a):
     return status
 
 
-PMEM = ("(lambda p: (getattr(getattr(p, 'lua', None), 'flush_pmem', "
-        "lambda: 0)(), list(ws.run.project.pmem.cells) if getattr(ws.run.project, 'pmem', None) "
-        "is not None else None)[1])(getattr(ws.run, 'player', None))")
+# The running cart's cells: a Lua or compiled run's from its C
+# (`pmem_cells`), else the Pmem the console holds (a Python or native run's,
+# a native one's image read into it first), else None.
+PMEM = ("(lambda l, pr: l.pmem_cells() if hasattr(l, 'pmem_cells') else "
+        "(lambda f, pm: list(pm.cells) if pm is not None else None)("
+        "getattr(l, 'flush_pmem', lambda: 0)(), pr.pmem_held()))"
+        "(getattr(getattr(ws.run, 'player', None), 'lua', None), ws.run.project)")
 
 
 def pmem_text(cells):

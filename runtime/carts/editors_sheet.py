@@ -423,6 +423,14 @@ class IconSheet(SpriteSheet):
         return sheet
 
 
+def tile_flags(text):
+    """A flags.moyflags text (SPEC.md 3.5) as its 512-byte tile flag table, in
+    C (moy_gfx's `flags_hex`, moy_codec.h's moy_flags_hex states the grammar:
+    two hex digits a tile, blanks ignored, a short text leaving the rest
+    zero). ValueError for a text that is something else."""
+    return _gfx.flags_hex(text)
+
+
 def _cells(n, cells=None):
     """A map's `n` cells as a Buf: zeroed, or a copy of `cells`."""
     out = _mem.buf(n)

@@ -657,25 +657,7 @@ def test_a_pseudo_tile_is_never_starred_or_recorded(tmp_path):
     ws.carts.note_recent(make)
     ws.carts.note_recent(None)
     assert ws.system.get("favorites", []) == []
-    assert ws.system.get("desk_mru", []) == []
-
-
-def test_recents_move_to_the_front_without_duplicating_and_cap(tmp_path):
-    ws = build_ws(tmp_path)
-    root = str(ws.carts_root)
-    for i in range(ws.carts._MRU_CAP + 3):
-        _mk(root, "Filler %d" % i)
-    ws.carts.apply(shelf(root))
-    made = [c for c in ws.carts.all if c["title"].startswith("Filler ")]
-
-    first = made[0]
-    for c in made:
-        ws.carts.note_recent(c)
-    ws.carts.note_recent(first)
-    mru = ws.system.get("desk_mru")
-    assert mru[0] == first["path"]
-    assert len(mru) == ws.carts._MRU_CAP
-    assert len(set(mru)) == len(mru)
+    assert ws.system.get("plays", {}) == {}
 
 
 def test_a_launcher_run_records_the_cart_as_recent(tmp_path):
@@ -686,7 +668,7 @@ def test_a_launcher_run_records_the_cart_as_recent(tmp_path):
                            if it.get("path"))
     cart = ws.launcher.selected()
     ws.home.launch_selected()
-    assert ws.system.get("desk_mru")[0] == cart["path"]
+    assert ws.carts.plays(cart)[0] == 1
 
 
 # -- the frame loop -----------------------------------------------------------

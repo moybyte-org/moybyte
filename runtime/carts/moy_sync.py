@@ -665,7 +665,6 @@ SYSTEM_KEYS = {
     "pointer": (PORTABLE, str),
     "show_fps": (PORTABLE, bool),
     "favorites": (PORTABLE, list),
-    "desk_mru": (PORTABLE, list),
     "plays": (PORTABLE, dict),
     "volume": (LOCAL, None),
     "brightness": (LOCAL, None),
@@ -706,7 +705,7 @@ HEADLESS_KEYS = {"service_run": dict, "ssh": bool}
 # The keys whose values name carts by PATH (`<carts root>/<folder>`). They cross
 # as folder names and land under the receiver's own carts root: a cart's folder
 # is its id on every console, its root is not.
-CART_PATH_KEYS = ("favorites", "desk_mru", "plays")
+CART_PATH_KEYS = ("favorites", "plays")
 
 
 def key_class(key, headless=False):

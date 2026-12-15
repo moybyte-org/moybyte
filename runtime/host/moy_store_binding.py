@@ -61,6 +61,7 @@ _SIGS = (
     ("moy_fs_read_file", [_P, _S, _PB], c.c_int),
     ("moy_fs_read_stamped", [_P, _PB], c.c_int),
     ("moy_fs_bak_stamp", [_P, _PU32, _PU32], c.c_int),
+    ("moy_fs_crc32_file", [_P, _PU32, _PU32], c.c_int),
     ("moy_fs_bak_into", [_P, c.c_char_p, _S], _S),
     ("moy_fs_stamp", [_P, _S, _PU32, _PU32], None),
     ("moy_fs_claim", [_P, _P, _U32, _U32], c.c_int),
@@ -285,7 +286,8 @@ def _whole(at, ct, lean=False):
     _update(cfg, _span(ct.cfg_manifest))
     _update(cfg, _span(ct.cfg_file))
     d["cfg"] = cfg
-    d["flags"] = _str(ct.flags, ct.flags_n) if ct.flags else None
+    if not lean:
+        d["flags"] = _str(ct.flags, ct.flags_n) if ct.flags else None
     d["src"] = _str(ct.src, ct.src_n) if ct.src else None
     d["mpy"] = _str(ct.mpy, ct.mpy_n) if ct.mpy else None
     d["mpy_layout"] = bool(ct.mpy_flags & 1)
@@ -295,10 +297,12 @@ def _whole(at, ct, lean=False):
     if not lean:
         d["sprites"] = _str(ct.sprites, ct.sprites_n) if ct.sprites else None
     d["sounds"] = _span(ct.sounds)
-    d["map"] = _str(ct.map, ct.map_n) if ct.map else None
+    if not lean:
+        d["map"] = _str(ct.map, ct.map_n) if ct.map else None
     d["blocks"] = _span(ct.blocks)
     d["images"] = dict(_files_of(ct.images, ct.images_n))
-    d["scenes"] = dict(_files_of(ct.scenes, ct.scenes_n))
+    if not lean:
+        d["scenes"] = dict(_files_of(ct.scenes, ct.scenes_n))
     return d
 
 
@@ -430,6 +434,12 @@ def binding():
         if not _lib().moy_fs_bak_stamp(_path(path), c.byref(chars), c.byref(crc)):
             return None
         return (chars.value, crc.value)
+
+    def crc_file(path, seed):
+        crc, n = c.c_uint32(seed & 0xFFFFFFFF), c.c_uint32()
+        if _lib().moy_fs_crc32_file(_path(path), c.byref(crc), c.byref(n)) != 0:
+            return None
+        return (n.value, crc.value)
 
     def bak_path(path):
         p = os.fspath(path).encode("utf-8", "surrogateescape")     # a name stays a name

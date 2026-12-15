@@ -93,9 +93,9 @@ def _play(ws):
         ws.input.begin_frame()
         ws.frame(1 / 30)
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
-    pm = ws.run.project.pmem
+    cells = ws.run.player.lua.pmem_cells()
     ws.spine.exit_to_caller()
-    return list(pm.cells)
+    return cells
 
 
 def test_a_lua_cart_writes_reads_lists_and_erases_its_files_across_a_restart(tmp_path):

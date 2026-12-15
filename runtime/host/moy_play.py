@@ -28,6 +28,8 @@ so this is what it finds.
                    (native/moy_store/moy_files.c), with files_key,
                    files_path_of, files_folder and files_live: the suites'
                    view of it. Host only.
+  module(path, main, chip, format), wasm_head(file), sha(file), retry(err)
+                   THE COMPILED CART'S FILES (moy_play.h), as on a board
   begin(name, at), detach(pid), promote(pid), close(pid, why), serve(pid),
   front_pid(), spine(), spine_reset()
                    the running set (moy_play.h, THE RUNNING SET): every run
@@ -59,16 +61,18 @@ import native_build
 from moy_play_face import (
     moy_chrome_list_t as _ChList, moy_front_ops_t as _FrontOps, moy_match_io_t as _Io,
     moy_match_peer_t as _Peer, moy_match_t as _MatchS, moy_match_beam_info_t as _BeamInfo,
-    moy_proc_row_t as _ProcRow, moy_tick_t)
+    moy_play_module_t as _Module, moy_proc_row_t as _ProcRow, moy_tick_t)
 
 _PLAY = os.path.join(native_build.ROOT, "native", "moy_play")
 _SPINE = os.path.join(native_build.ROOT, "native", "moy_spine")
 _STORE = os.path.join(native_build.ROOT, "native", "moy_store")
 _APP = os.path.join(native_build.ROOT, "native", "moy_app")
 _INPUT = os.path.join(native_build.ROOT, "native", "moy_input")
+_KERNEL = os.path.join(native_build.ROOT, "native", "moy_kernel")
 _SHIM = os.path.join(_PLAY, "moy_play_host.c")
 _CACHE = os.path.join(native_build.ROOT, ".build", "host_play")    # the parity builds'
-_SOURCES = ("moy_play.h", "moy_play_rule.c", "moy_shares.c", "moy_rt.h", "moy_rt.c",
+_SOURCES = ("moy_play.h", "moy_play_rule.c", "moy_play_scripts.c", "moy_play_cart.c",
+            "moy_sha256.h", "moy_sha256.c", "moy_kmem.h", "moy_platform.h", "moy_shares.c", "moy_rt.h", "moy_rt.c",
             "moy_tick.h", "moy_tick.c",
             "moy_cat.h", "moy_cat.c", "moy_load.h", "moy_arena.h", "moy_json.h",
             "moy_json.c", "moy_vol.h", "moy_vol.c", "moy_fs.h", "moy_fs.c",
@@ -84,7 +88,8 @@ _LIB = [None]
 # This module's shares of the host's one library (runtime/host/host_native.py): the
 # Player's host half, a cart's written files, and -- where the desktop
 # MicroPython's tree has the inflater -- the C image decoder.
-PART = native_build.Part("play", _SOURCES, (_PLAY, _SPINE, _STORE, _APP, _INPUT), shim=_SHIM)
+PART = native_build.Part("play", _SOURCES, (_PLAY, _SPINE, _STORE, _APP, _INPUT, _KERNEL),
+                         shim=_SHIM)
 FILES_PART = native_build.Part("files", ("moy_files.h", "moy_files.c", "moy_vol.h", "moy_vol.c"),
                                (_STORE,), shim=os.path.join(_STORE, "moy_store_host.c"))
 _MPY_UZLIB = os.path.join(native_build.ROOT, ".build", "unix_micropython", "micropython",
@@ -166,7 +171,14 @@ def _lib(real="float"):
                 ("moy_sram_row", [ctypes.c_char_p, _U8], _U32),
                 ("moy_sram_fit", [_U8, _U32], ctypes.c_int),
                 ("moy_sram_free", [], _U32),
-                ("moy_play_stop_fit", [ctypes.c_uint64] * 6 + [_B], _U8)):
+                ("moy_play_stop_fit", [ctypes.c_uint64] * 6 + [_B], _U8),
+                ("moy_play_cart_module", [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t,
+                                     ctypes.c_char_p, ctypes.c_char_p,
+                                     ctypes.POINTER(_Module)], _B),
+                ("moy_play_head", [ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p),
+                                   ctypes.POINTER(ctypes.c_size_t)], ctypes.c_int),
+                ("moy_play_sha", [ctypes.c_char_p, ctypes.c_char_p], ctypes.c_int),
+                ("moy_play_retry", [ctypes.c_char_p], ctypes.c_int)):
             f = getattr(d, name)
             f.argtypes = args
             f.restype = res
@@ -301,6 +313,59 @@ def sram_fit(row, free=None):
     if free is None:
         free = d.moy_sram_free() if _SRAM_FREE[0] is None else _SRAM_FREE[0]
     return d.moy_sram_fit(row, free) == 0
+
+
+def _b(s):
+    return None if s is None else s.encode()
+
+
+def module(path, main, chip, format):  # noqa: A002 -- the C's word
+    """(file, interp, size) of the module this console loads for the cart
+    in folder `path`, or None when main.wasm is not there (moy_play.h, THE
+    COMPILED CART'S FILES)."""
+    m = _Module()
+    main = _b(main)
+    if not _lib().moy_play_cart_module(_b(path), main, len(main or b""), _b(chip), _b(format),
+                                  ctypes.byref(m)):
+        return None
+    return m.module.decode(), bool(m.interp), m.size
+
+
+_FREE = [None]
+
+
+def wasm_head(file):
+    """main.wasm's bytes to the end of its memory section; OSError without it."""
+    p, n = ctypes.c_void_p(), ctypes.c_size_t()
+    e = _lib().moy_play_head(_b(file), ctypes.byref(p), ctypes.byref(n))
+    if e:
+        raise OSError(e, file)
+    try:
+        return ctypes.string_at(p, n.value)
+    finally:
+        if _FREE[0] is None:
+            free = ctypes.CDLL(None).free
+            free.argtypes = [ctypes.c_void_p]
+            _FREE[0] = free
+        _FREE[0](p)
+
+
+def sha(file):
+    """A file's SHA-256 as 64 hex digits; OSError without it."""
+    out = ctypes.create_string_buffer(65)
+    e = _lib().moy_play_sha(_b(file), out)
+    if e:
+        raise OSError(e, file)
+    return out.value.decode()
+
+
+_INTERP = (None, "missing", "unsigned", "firmware")
+
+
+def retry(err):
+    """None where the engine's refusal `err` of a cart's module stands, else
+    why main.wasm runs on the interpreter instead (moy_play_retry)."""
+    return _INTERP[_lib().moy_play_retry(_b(err))]
 
 
 def stop_gives():

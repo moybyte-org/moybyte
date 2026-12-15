@@ -2821,9 +2821,10 @@ class Workstation:
         # the fresh Project replaces it -- a re-open otherwise reloads pmem.bin
         # over progress that only ever reached RAM.
         _old = self.run.project
-        if _old is not None and _old.pmem is not None:
+        _pm = _old.pmem_held() if _old is not None else None
+        if _pm is not None:
             try:
-                _old.pmem.flush()
+                _pm.flush()
             except Exception:  # noqa: BLE001
                 pass
         # (#111) autosave-only: a workspace swap is an exit path too -- hard-commit
@@ -2888,15 +2889,13 @@ class Workstation:
             if _ui is not None:
                 _ui.reset()
         self.cart_error = None
+        # The sheet, the map, the flags, the scenes and the pmem are built at
+        # their first read: a run in C reads its own from the cart's folder
+        # (ProjectStore.defer_world), and a Python run's namespace or the
+        # Editor's tabs build them through self.run.project.
         self.run.project.defer_sheet()
-        self.run.project.tilemap = self.build_tilemap()
-        # No ws.flags projection: the legacy property-forward set can only
-        # shrink (tests/test_console_facade.py), so the one reader -- the
-        # Player, building the cart namespace -- goes through self.run.project.
-        self.run.project.flags = self.build_flags()
+        self.run.project.defer_world()
         self.run.project.images = self.cart.get("images") or {}   # paint-image assets (#63)
-        self.run.project.pmem = self._build_pmem()
-        self.run.project.scenes = self.build_scenes()             # placed-actor scenes (#85)
         self.run.textmode = False     # a fresh cart is a game until textmode(True)
         self.input.cart_quit = False  # clear any prior cart's quit() flag so it can't
                                       # immediately pop the freshly opened cart (make_api)
@@ -3026,7 +3025,7 @@ class Workstation:
             return
         self.close_popover()           # the run is not drawn under a bar popover
         selected = cart if cart is not None else self.launcher.selected()
-        self.carts.note_recent(selected)   # #105 desk_mru: every launcher-tap run counts
+        self.carts.note_recent(selected)   # every launcher-tap run counts
         self.search_typing = False     # a RUN always ends any in-progress query typing
         # SYSTEM APPS (docs/app_api_v1.md): a cartridge identity backed by a
         # responsive system process. Deliberately NOT the Player: the Player is
@@ -3296,9 +3295,6 @@ class Workstation:
     # calls all four -- all through self.run.project now).
     def build_sheet(self, cart=None):
         return self.run.project._build_sheet(cart)
-
-    def _build_pmem(self):
-        return self.run.project._build_pmem()
 
     def build_tilemap(self, cart=None):
         return self.run.project._build_tilemap(cart)

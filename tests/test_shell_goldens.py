@@ -1373,9 +1373,9 @@ def _mesh_installed(ws, desktop):
         open_cart(ws, "Moy Mesh")
         pl = ws.run.player
         assert pl.ns is not None, pl.cart_error
-        pl.ns["prefs"].set("node", MESH_NODE)
-        pl.ns["prefs"].set("log", MESH_LOG)
-        pl.ns["prefs"].set("nodes", MESH_NODES)
+        pl.app_ctx.prefs.set("node", MESH_NODE)
+        pl.app_ctx.prefs.set("log", MESH_LOG)
+        pl.app_ctx.prefs.set("nodes", MESH_NODES)
         wall = "wall = function() return %d, 0, true end; ui._fire(\"tick\")" % MESH_NOW
         assert pl.lua.exec(wall, "golden") is None
     return run

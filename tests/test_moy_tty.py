@@ -58,6 +58,7 @@ NET_SOURCES = [os.path.join(NET, n) for n in (
     "moy_ota.c", "moy_webconsole.c", "moy_gpio.c", "moy_dns.c", "moy_net_host.c",
     "moy_webauth.c", "moy_page.c")]
 NET_SOURCES.append(os.path.join(STORE, "moy_journal.c"))
+NET_SOURCES.append(os.path.join(SPINE, "moy_sha256.c"))
 
 pytestmark = pytest.mark.skipif(shutil.which("cc") is None, reason="needs a C compiler")
 

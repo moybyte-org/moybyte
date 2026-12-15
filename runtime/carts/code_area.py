@@ -385,15 +385,17 @@ def install_module(cart):
     aot_place): its load's shape (moy_wasm.SHAPE_*), SHAPE_IN_PLACE once it
     is there; None where this console runs no module from the area."""
     try:
+        import moy_play
         import moy_wasm as _w
-        import moycore_glue as _g
     except ImportError:
         return None
     if getattr(_w, "shape", None) is None or not cart.get("path"):
         return None
-    module = _g.aot_path(cart["path"], cart.get("main") or "main.wasm", _w.CHIP, _w.FORMAT)
+    found = moy_play.module(cart["path"], cart.get("main") or "main.wasm", _w.CHIP, _w.FORMAT)
+    if found is None or found[1]:
+        return None
     try:
-        return _w.shape(module, True)
+        return _w.shape(found[0], True)
     except OSError:
         return None
 

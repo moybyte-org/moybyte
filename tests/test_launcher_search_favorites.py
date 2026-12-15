@@ -1,6 +1,6 @@
 """Tests for the #105 launcher-feature gaps that are host-side and decision-free:
 search/filter across the run-grid, favorites (a corner-star badge toggle on the
-selected card), and recents (the issue's own `desk_mru` system/settings naming note).
+selected card), and the play records a launcher run keeps.
 
 Driven through the SAME shared console the device runs (runtime.host_app +
 ConsoleDriver: mouse == touch, arrows == trackball, type_char == a typed ASCII
@@ -290,39 +290,9 @@ def test_favorite_rect_is_none_for_the_new_card(tmp_path):
     assert ws.launcher.favorite_rect(0) is None
 
 
-# -- recents (desk_mru) ---------------------------------------------------
+# -- the play records ------------------------------------------------------
 
-def test_recent_carts_ordering_after_runs(tmp_path):
-    from runtime import host_app
-    ws = _ws(tmp_path)
-    star = _find(ws, "Star Catcher")
-    battle = _find(ws, "Brick Siege")
-
-    ws.launcher.sel = ws.launcher.items.index(star)
-    ws.home.launch_selected()
-    assert ws.system.get("desk_mru") == [star["path"]]
-    ws.home.go_home()
-
-    ws.launcher.sel = ws.launcher.items.index(battle)
-    ws.home.launch_selected()
-    assert ws.system.get("desk_mru") == [battle["path"], star["path"]]
-    ws.home.go_home()
-
-
-def test_rerunning_a_cart_moves_it_to_the_front_without_duplicating(tmp_path):
-    ws = _ws(tmp_path)
-    star = _find(ws, "Star Catcher")
-    battle = _find(ws, "Brick Siege")
-
-    for cart in (star, battle, star):
-        ws.launcher.sel = ws.launcher.items.index(cart)
-        ws.home.launch_selected()
-        ws.home.go_home()
-
-    assert ws.system.get("desk_mru") == [star["path"], battle["path"]]
-
-
-def test_recents_persist_across_reboot(tmp_path):
+def test_a_run_s_play_record_persists_across_reboot(tmp_path):
     from runtime import host_app
     carts_dir = str(tmp_path / "carts")
     ws = host_app.build_workstation(carts_dir)
@@ -336,31 +306,7 @@ def test_recents_persist_across_reboot(tmp_path):
     assert not ws.system.dirty()
 
     ws2 = host_app.build_workstation(carts_dir)
-    assert ws2.system.get("desk_mru") == [star["path"]]
-
-
-def test_recents_cap_at_mru_limit(tmp_path):
-    from runtime import moy_carts, host_app
-    carts_dir = str(tmp_path / "carts")
-    moy_carts.ensure_dirs(carts_dir)
-    ws = host_app.build_workstation(carts_dir)
-    # Pad the library with enough synthetic games to exceed the recents cap.
-    n = ws.carts._MRU_CAP + 3
-    for k in range(n):
-        moy_carts.create("Pad%d" % k, carts_dir, src="def _draw():\n    cls(1)\n",
-                          type="game")
-    ws.carts.apply(shelf(carts_dir))
-    ws.home.set_home_tab("mine")                    # made here: the kid's own
-    pads = [it for it in ws.launcher.items if it.get("title", "").startswith("Pad")]
-    assert len(pads) == n
-    for it in pads:
-        ws.launcher.sel = ws.launcher.items.index(it)
-        ws.home.launch_selected()
-        ws.home.go_home()
-
-    assert len(ws.system.get("desk_mru")) == ws.carts._MRU_CAP
-    # Newest-first: the last cart run is at the front.
-    assert ws.system.get("desk_mru")[0] == pads[-1]["path"]
+    assert ws2.carts.plays(_find(ws2, "Star Catcher"))[0] == 1
 
 
 # -- the star without a pointer (R2-12) ----------------------------------------

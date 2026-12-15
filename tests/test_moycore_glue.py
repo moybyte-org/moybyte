@@ -168,26 +168,32 @@ class FakeMoycore(types.ModuleType):
         self.is_active = True
         self.pmem_image_result = True
         self.pmem_image_fill = None
+        self.WORLD_OWN = 1
         self.closes = 0
         self.floor = 24 * 1024            # the T-Deck's, after its boot
+        # wasm_open stands in for moycore_wasm_cart over the host's
+        # moy_play (the module, main.wasm's head and sha256, the retry's
+        # verdict: native/moy_play/moy_play_cart.c) and logs each of the
+        # engine's begins as one "wasm_open" call. A retry (native/moy_wasm/
+        # README.md, "A cart survives its firmware") is a second begin; set
+        # wasm_open_errs to a list to answer each begin in turn instead of
+        # the same wasm_open_err always. An answer given as (text, True) is
+        # a trap after the module loaded and its _init ran: the session
+        # stays open and, as the C does, a further wasm_open before close()
+        # raises.
         self.wasm_open_err = None
-        # A retry (native/moy_wasm/README.md, "A cart survives its
-        # firmware") calls wasm_open a second time; set this to a list to
-        # answer each call in turn instead of the same wasm_open_err always.
-        # An answer given as (text, True) is a trap after the module loaded
-        # and its _init ran: the session stays open (wasm_ran) and, as the C
-        # does, a further wasm_open before close() raises.
         self.wasm_open_errs = None
+        self.cause = None
         self.layout_ans = True
         self.ran = False
         self.owed_frame = None
         self.owed_lut = None
         self.kept = False
         for verb in ("run_begin", "register", "exec", "load", "layout", "tick",
-                     "tick_split", "pmem_image", "retarget", "close",
+                     "tick_split", "pmem_image", "pmem_to", "pmem_flush", "retarget", "close",
                      "active", "view", "set_sram_floor", "sram_report", "alloc_stats",
                      "sram_cap_next",
-                     "get_global", "wasm_open", "wasm_ran", "take_frames", "frame",
+                     "get_global", "wasm_open", "wasm_interp", "take_frames", "frame",
                      "frame_settle", "frame_presented", "frame_kept",
                      "layer_bind", "scene_put", "image_put", "use", "heap"):
             assert verb in C_NAMES, verb
@@ -267,6 +273,15 @@ class FakeMoycore(types.ModuleType):
             arr[i] = v
         return self.pmem_image_result
 
+    def _pmem_to(self, path):
+        # Not logged: every run names where its pmem goes, right after its begin.
+        self.pmem_path = path
+        return bool(path)
+
+    def _pmem_flush(self):
+        self._log("pmem_flush")
+        return 0
+
     def _retarget(self, buf):
         self.retargets.append(buf)
         self._log("retarget")
@@ -299,10 +314,34 @@ class FakeMoycore(types.ModuleType):
     def _get_global(self, name):
         return None
 
-    def _wasm_open(self, *a):
-        self._log("wasm_open", *a)
+    def _wasm_open(self, path, main, pages, chip, format, swapped, unsigned_ok=False,
+                   writable=None, ring=0, app=None, layout=None, exts=0):
+        import moy_play
         if self.ran:
             raise RuntimeError("moycore: wasm_open wants a run begun with vm=False")
+        self.cause = None
+        found = moy_play.module(path, main, chip, format)
+        if found is None:
+            return "refused: this cart's %s is not on this console" % (main or "main.wasm")
+        module, interp, _size = found
+        main = path + "/" + (main or "main.wasm")
+        head = moy_play.wasm_head(main)
+        self.cause = "missing" if chip is not None and interp else None
+        sha = None if interp else moy_play.sha(main)
+        rest = (path, swapped, unsigned_ok)
+        tail = (writable, ring, app, layout, exts)
+        err = self._begin(module, head, pages, sha, *rest, interp, *tail)
+        why = moy_play.retry(err) if err and not interp and not self.ran else None
+        if why is not None:
+            self.cause = why
+            err = self._begin(main, head, pages, None, *rest, True, *tail)
+        return err
+
+    def _wasm_interp(self):
+        return self.cause
+
+    def _begin(self, *a):
+        self._log("wasm_open", *a)
         if self.wasm_open_errs is not None:
             err = self.wasm_open_errs.pop(0) if self.wasm_open_errs else None
         else:
@@ -312,9 +351,6 @@ class FakeMoycore(types.ModuleType):
         else:
             self.ran = err is None
         return err
-
-    def _wasm_ran(self):
-        return self.ran
 
     def _take_frames(self, on, palette=True):
         self._log("take_frames", on, palette)
@@ -378,17 +414,6 @@ class FakeProject:
         self.flags = flags
 
 
-_UNSET = object()
-
-
-class FakePmem:
-    def __init__(self, cells=_UNSET):
-        self.cells = [0] * 256 if cells is _UNSET else cells
-        self.written = []
-
-    def cell(self, i, v):
-        self.written.append((i, v))
-        self.cells[i] = v
 
 
 class FakePlayers:
@@ -523,6 +548,7 @@ class FakePlayer:
 
     def __init__(self):
         self.face = FakeFace()
+        self.granted = ()               # its launch check's permissions
 
 
 class FakeRun:
@@ -547,14 +573,10 @@ class FakeRun:
 
 
 class FakeWs:
-    def __init__(self, canvas=None, inp=None, project=None, pmem=None, start=0):
+    def __init__(self, canvas=None, inp=None, project=None, start=0):
         self.run = FakeRun(canvas if canvas is not None else FakeCanvas(),
                            project, start)
         self.input = inp if inp is not None else FakeInput()
-        if pmem is not None:
-            if self.run.project is None:
-                self.run.project = types.SimpleNamespace()
-            self.run.project.pmem = pmem
 
 
 class NsSession:
@@ -860,35 +882,31 @@ def test_the_audio_queue_mirrors_the_c_cap_rather_than_merely_being_big(w):
     assert w.core.rb("audio_q") is run.aq
 
 
-def test_pmem_crosses_as_256_int32_seeded_from_the_consoles_own_cells(w):
-    cells = list(range(256))
-    run = w.run(ws=FakeWs(pmem=FakePmem(cells)))
-    assert run.pmem_img.typecode == "i"
-    assert len(run.pmem_img) == 256
-    assert list(run.pmem_img) == cells
-    assert w.core.rb("pmem_bytes") is run.pmem_img
+def test_the_run_reads_its_pmem_itself_and_saves_it_where_the_console_keeps_it(w):
+    """A run in C reads its cells from its folder at its begin and saves them
+    itself (native/moycore/moycore_files.h, THE RUN'S WORLD): no cells cross
+    from Python, and its save goes to the file the project names."""
+    project = FakeProject()
+    project.pmem_file = lambda: "/sd/carts/x.moy/pmem.bin"
+    w.run(ws=FakeWs(project=project))
+    assert w.core.rb("pmem_bytes") is None
+    assert w.core.pmem_path == "/sd/carts/x.moy/pmem.bin"
 
 
-def test_a_short_pmem_seeds_what_it_has_and_a_long_one_is_clamped(w):
-    run = w.run(ws=FakeWs(pmem=FakePmem([7, 8, 9])))
-    assert list(run.pmem_img[:4]) == [7, 8, 9, 0]
-    world = World()
-    try:
-        run = world.run(ws=FakeWs(pmem=FakePmem(list(range(400)))))
-        assert len(run.pmem_img) == 256
-        assert run.pmem_img[255] == 255
-    finally:
-        world.close()
+def test_a_run_whose_console_keeps_no_pmem_saves_none(w):
+    w.run(ws=FakeWs())
+    assert w.core.pmem_path is None
 
 
-def test_a_console_with_no_pmem_starts_from_zeroes(w):
-    run = w.run(ws=FakeWs())
-    assert set(run.pmem_img) == {0}
-
-
-def test_a_pmem_holder_that_has_not_loaded_its_cells_starts_from_zeroes(w):
-    run = w.run(ws=FakeWs(pmem=FakePmem(cells=None)))
-    assert set(run.pmem_img) == {0}
+def test_a_run_whose_world_is_its_own_takes_none_from_python(w):
+    """`ProjectStore.own_world`: the run reads its map, flags and scenes from
+    its folder, and run_begin is handed WORLD_OWN and no flags."""
+    project = FakeProject(tilemap=types.SimpleNamespace(cells=bytearray(4), w=2, h=2),
+                          flags=bytearray(512))
+    project.own_world = lambda: True
+    w.run(ws=FakeWs(project=project))
+    assert w.core.rb("map_cells") == w.core.WORLD_OWN
+    assert w.core.rb("flags") is None
 
 
 # -- the superset: a DENY list, not an allow list ------------------------------
@@ -1130,6 +1148,22 @@ def test_a_cart_that_fails_to_load_closes_the_vm_and_names_the_error(w):
     assert w.core.closes == 1
 
 
+def test_a_start_that_fails_gives_its_arrays_to_the_next_run(w):
+    """The snapshot and audio queue a run takes (`_run_arrays`)
+    go back to the spare when its start fails after taking them, as at its
+    close, so the launch after a cart that crashed at load makes none."""
+    w.core.load_err = "cart:1: unexpected symbol"
+    with pytest.raises(RuntimeError):
+        w.run()
+    spare = list(w.mod._SPARE)
+    assert len(spare) == 1
+    w.core.load_err = None
+    run = w.run()
+    assert (run.snap, run.aq) == spare[0] and not w.mod._SPARE
+    run.close()
+    assert w.mod._SPARE == spare
+
+
 class RadioWs(FakeWs):
     """A console whose open cart holds `perms` and whose radio link is up
     or not."""
@@ -1217,23 +1251,22 @@ def test_the_cart_chunk_is_named_for_the_crash_to_code_panel(w):
     assert load[1] == [(LUA_SRC, "@cart")]
 
 
-def test_the_whole_sources_list_goes_to_load_in_order(w):
-    """SPEC.md 4: every script, in the manifest's order, in ONE load() call.
+def test_what_loads_ahead_of_main_goes_to_load_in_the_same_call(w):
+    """`_moy_pre` (the UI tree's layer) and main in ONE load() call, the
+    layer first. A cart in a folder hands run_begin its folder instead, and
+    load runs its scripts after `_moy_pre` (tests/test_lua_code.py).
 
     Not exec()s followed by load(): load is where the verb profiler arms and,
     on the host tier, where the PICO-8 machine opens. A shim chunk run outside
     it captures the unwrapped verbs and resolves to the slow Lua fallbacks --
     both silent, and `verbs` is the only meter that sees this tier at all."""
     ns = make_ns()
-    ns["_moy_pre"] = [("p8.lua", "-- shim")]
-    ns["_moy_post"] = [("perf.lua", "-- wrapper")]
+    ns["_moy_pre"] = [("uitree.lua", "-- layer")]
     w.run(ns=ns)
     load = [c for c in w.core.calls if c[0] == "load"][0]
-    assert load[1] == [("-- shim", "@p8.lua"),
-                       (LUA_SRC, "@cart"),
-                       ("-- wrapper", "@perf.lua")]
+    assert load[1] == [("-- layer", "@uitree.lua"), (LUA_SRC, "@cart")]
     assert "exec" not in [c[0] for c in w.core.calls
-                          if len(c) > 1 and c[1] in ("-- shim", "-- wrapper")]
+                          if len(c) > 1 and c[1] == "-- layer"]
 
 
 # -- the shape the Player reads ------------------------------------------------
@@ -1750,71 +1783,35 @@ def test_a_build_whose_module_predates_tick_split_reports_none(w):
 # -- pmem ----------------------------------------------------------------------
 
 
-def test_pmem_is_written_back_through_the_consoles_own_cell_verb(w):
-    pmem = FakePmem()
-    run = w.run(ws=FakeWs(pmem=pmem))
-    w.core.pmem_image_fill = {0: 11, 255: 22}
-    assert run.flush_pmem() is True
-    assert len(pmem.written) == 256
-    assert pmem.cells[0] == 11 and pmem.cells[255] == 22
+def test_the_runs_pmem_is_saved_by_the_run_at_a_boundary(w):
+    run = w.run()
+    run.flush_pmem()
+    assert w.core.verbs()[-1] == "pmem_flush"
 
 
-def test_an_unmoved_pmem_writes_nothing(w):
-    """The C side owns 256 int32 slots with a dirty flag -- RAM during play,
-    written only at the #66 boundaries."""
-    pmem = FakePmem()
-    run = w.run(ws=FakeWs(pmem=pmem))
-    w.core.pmem_image_result = False
-    assert run.flush_pmem() is False
-    assert pmem.written == []
-
-
-def test_a_closed_vm_is_not_asked_for_its_pmem(w):
-    pmem = FakePmem()
-    run = w.run(ws=FakeWs(pmem=pmem))
+def test_a_closed_vm_is_not_asked_to_save(w):
+    run = w.run()
     w.core.is_active = False
-    assert run.flush_pmem() is False
-    assert "pmem_image" not in w.core.verbs()
+    run.flush_pmem()
+    assert "pmem_flush" not in w.core.verbs()
+    assert run.pmem_cells() is None
 
 
-def test_a_console_with_no_pmem_holder_declines_the_flush(w):
-    run = w.run(ws=FakeWs())
-    assert run.flush_pmem() is False
-
-    class NoCell:
-        cells = [0] * 256
-
-    world = World()
-    try:
-        run = world.run(ws=FakeWs(pmem=NoCell()))
-        assert run.flush_pmem() is False
-    finally:
-        world.close()
-
-
-def test_a_cell_that_raises_stops_the_walk_rather_than_the_exit(w):
-    class Fussy(FakePmem):
-        def cell(self, i, v):
-            if i == 3:
-                raise OSError("sd gone")
-            FakePmem.cell(self, i, v)
-
-    pmem = Fussy()
-    run = w.run(ws=FakeWs(pmem=pmem))
-    assert run.flush_pmem() is True
-    assert len(pmem.written) == 3
+def test_a_reader_gets_the_runs_own_cells(w):
+    run = w.run()
+    w.core.pmem_image_fill = {0: 11, 255: 22}
+    cells = run.pmem_cells()
+    assert len(cells) == 256 and cells[0] == 11 and cells[255] == 22
 
 
 # -- close ---------------------------------------------------------------------
 
 
-def test_closing_persists_pmem_and_then_closes_the_vm(w):
-    pmem = FakePmem()
-    run = w.run(ws=FakeWs(pmem=pmem))
+def test_closing_saves_the_runs_pmem_and_then_closes_the_vm(w):
+    run = w.run()
     w.core.calls.clear()
     run.close()
-    assert w.core.verbs() == ["pmem_image", "close"]
-    assert len(pmem.written) == 256
+    assert w.core.verbs() == ["pmem_flush", "close"]
 
 
 def test_closing_drops_the_registry_that_pins_the_editors(w):
@@ -1831,23 +1828,20 @@ def test_closing_a_run_whose_module_went_away_is_still_a_clean_exit(w):
     -- `_moycore` is bound at import and a run cannot exist without it -- so
     they are pinned here rather than left as the only untested lines in the
     file."""
-    run = w.run(ws=FakeWs(pmem=FakePmem()))
+    run = w.run()
     w.mod._moycore = None
-    assert run.flush_pmem() is False
+    assert run.flush_pmem() is None and run.pmem_cells() is None
     run.close()
     assert w.core.closes == 0
     assert run._pins is None
 
 
-def test_a_failing_pmem_write_still_closes_the_vm(w):
-    class Exploding:
-        cells = [0] * 256
+def test_a_failing_pmem_save_still_closes_the_vm(w):
+    def exploding():
+        raise KeyboardInterrupt
 
-        def cell(self, i, v):
-            raise KeyboardInterrupt
-
-    run = w.run(ws=FakeWs(pmem=FakePmem()))
-    run.ws.run.project.pmem = Exploding()
+    run = w.run()
+    w.core.pmem_flush = exploding
     with pytest.raises(KeyboardInterrupt):
         run.close()
     assert w.core.closes == 1
@@ -2019,12 +2013,10 @@ def _compiled(tmp_path, chips=("esp32s3",), memory=3):
 
 
 def _glue_aot(cart, chip, format=None):
-    world = World()
-    try:
-        return world.mod.aot_path(cart["path"], cart["main"], chip,
-                                  format or format_version())
-    finally:
-        world.close()
+    """The module file a console of `chip` looks for, by tools/wasm_cart.py's
+    name (moy_play.module finds it by the same)."""
+    from tools.wasm_cart import aot_name
+    return os.path.join(cart["path"], aot_name(cart["main"], chip, format or format_version()))
 
 
 def _wasm_world(chip="esp32s3"):
@@ -2038,7 +2030,7 @@ def test_a_compiled_cart_opens_on_a_console_with_no_vm(tmp_path):
     cart, main = _compiled(tmp_path)
     world = _wasm_world()
     try:
-        ws = FakeWs(project=_CartProject(cart), pmem=FakePmem())
+        ws = FakeWs(project=_CartProject(cart))
         ws.with_sd = lambda fn: fn()
         run = world.mod.WasmRun(ws, make_ns(), None)
         assert world.core.verbs()[:2] == ["run_begin", "wasm_open"]
@@ -2083,7 +2075,7 @@ def test_a_compiled_cart_declaring_scenes_and_images_is_handed_their_texts(tmp_p
         cart["extensions"] = exts
         world = _wasm_world()
         try:
-            ws = FakeWs(project=_CartProject(cart), pmem=FakePmem())
+            ws = FakeWs(project=_CartProject(cart))
             ns = make_ns(_moy_images={"bg": "text-of-bg"},
                          _moy_scenes=Scenes({"one": "[]"}, ["one"]))
             world.mod.WasmRun(ws, ns, None)
@@ -2108,7 +2100,7 @@ def test_the_cart_s_writable_paths_reach_the_binding_joined(tmp_path):
     cart["writable"] = ["saves/", "options.cfg"]
     world = _wasm_world()
     try:
-        ws = FakeWs(project=_CartProject(cart), pmem=FakePmem())
+        ws = FakeWs(project=_CartProject(cart))
         world.mod.WasmRun(ws, make_ns(), None)
         call = world.core.calls[1]
         assert call[0] == "wasm_open"
@@ -2126,7 +2118,7 @@ def test_the_compiled_apps_run_reaches_the_binding(tmp_path):
     run = bytes(range(24))
     world = _wasm_world()
     try:
-        ws = FakeWs(project=_CartProject(cart), pmem=FakePmem())
+        ws = FakeWs(project=_CartProject(cart))
         world.mod.WasmRun(ws, make_ns(_moy_app=run), None)
         call = world.core.calls[1]
         assert call[0] == "wasm_open" and call[11] is run
@@ -2141,7 +2133,7 @@ def test_the_cart_s_audio_ring_reaches_the_binding(tmp_path):
     cart["audio_ring"] = 256
     world = _wasm_world()
     try:
-        ws = FakeWs(project=_CartProject(cart), pmem=FakePmem())
+        ws = FakeWs(project=_CartProject(cart))
         world.mod.WasmRun(ws, make_ns(), None)
         call = world.core.calls[1]
         assert call[0] == "wasm_open" and call[10] == 256
@@ -2151,14 +2143,16 @@ def test_the_cart_s_audio_ring_reaches_the_binding(tmp_path):
 
 def test_the_load_asks_the_engine_what_the_cart_s_consent_says_now(tmp_path):
     """The cart's consent rides every load as it stands at that load
-    (app_perms.run_admits_unsigned): the engine lets a module with no
-    signature through only for a cart granted "full_access"."""
+    (app_perms.admits_unsigned over the Player's launch check): the engine
+    lets a module with no signature through only for a cart granted
+    "full_access"."""
     cart, _main = _compiled(tmp_path)
     for native in (True, False, True):
         world = _wasm_world()
         try:
             perms = ["full_access"] if native else []
             ws = FakeWs(project=_CartProject(dict(cart, permissions=perms)))
+            ws.run.player.granted = tuple(perms)
             world.mod.WasmRun(ws, make_ns(), None)
             assert world.core.calls[1][0] == "wasm_open"
             assert world.core.calls[1][7] is native
@@ -2178,7 +2172,7 @@ def test_an_unsigned_refusal_retries_on_the_interpreter(tmp_path):
     world = _wasm_world()
     world.core.wasm_open_errs = ["refused: unsigned module", None]
     try:
-        ws = FakeWs(project=_CartProject(cart), pmem=FakePmem())
+        ws = FakeWs(project=_CartProject(cart))
         run = world.mod.WasmRun(ws, make_ns(), None)
         assert run.interp
         assert run.interp_cause == "unsigned"
@@ -2201,7 +2195,7 @@ def test_a_cart_with_no_module_for_this_chip_runs_on_the_interpreter(tmp_path):
     cart, main = _compiled(tmp_path, chips=("esp32p4",))
     world = _wasm_world("esp32s3")
     try:
-        ws = FakeWs(project=_CartProject(cart), pmem=FakePmem())
+        ws = FakeWs(project=_CartProject(cart))
         run = world.mod.WasmRun(ws, make_ns(), None)
         assert run.interp
         assert run.interp_cause == "missing"
@@ -2225,7 +2219,7 @@ def test_a_module_of_a_stale_format_runs_on_the_interpreter(tmp_path):
         f.write(b"aot")
     world = _wasm_world("esp32s3")
     try:
-        ws = FakeWs(project=_CartProject(cart), pmem=FakePmem())
+        ws = FakeWs(project=_CartProject(cart))
         run = world.mod.WasmRun(ws, make_ns(), None)
         assert run.interp and run.interp_cause == "missing"
         opens = [c for c in world.core.calls if c[0] == "wasm_open"]
@@ -2252,7 +2246,7 @@ def test_an_engine_with_no_compiled_tier_runs_main_wasm_at_its_full_speed(tmp_pa
     cart, main = _compiled(tmp_path, chips=("esp32s3", "esp32p4"))
     world = _browser_world()
     try:
-        ws = FakeWs(project=_CartProject(cart), pmem=FakePmem())
+        ws = FakeWs(project=_CartProject(cart))
         run = world.mod.WasmRun(ws, make_ns(), None)
         assert not run.interp and run.interp_cause is None
         opens = [c for c in world.core.calls if c[0] == "wasm_open"]
@@ -2281,8 +2275,8 @@ def test_an_engine_with_no_compiled_tier_sizes_main_wasm_by_its_one_rule(tmp_pat
 @pytest.mark.parametrize("make", [_wasm_world, _browser_world])
 def test_a_cart_without_its_main_wasm_is_refused_by_name(tmp_path, make):
     """main.wasm is the cart. One that has gone between the shelf's scan
-    (which lists no cart without its main) and the run is a plain refusal
-    before the console is begun, not an error from inside the engine."""
+    (which lists no cart without its main) and the run is a plain refusal by
+    name, before the engine is asked for anything, and the console closes."""
     cart, main = _compiled(tmp_path, chips=())
     os.remove(main)
     world = make()
@@ -2290,7 +2284,7 @@ def test_a_cart_without_its_main_wasm_is_refused_by_name(tmp_path, make):
         with pytest.raises(RuntimeError) as e:
             world.mod.WasmRun(FakeWs(project=_CartProject(cart)), make_ns(), None)
         assert str(e.value) == "refused: this cart's main.wasm is not on this console"
-        assert "run_begin" not in world.core.verbs()
+        assert "wasm_open" not in world.core.verbs() and world.core.closes == 1
     finally:
         world.close()
 
@@ -2306,7 +2300,7 @@ def test_a_module_this_firmware_cannot_link_reads_as_the_firmware(tmp_path):
     world.core.wasm_open_errs = [
         "load: AOT module load failed: resolve symbol __fixsfdi failed", None]
     try:
-        ws = FakeWs(project=_CartProject(cart), pmem=FakePmem())
+        ws = FakeWs(project=_CartProject(cart))
         run = world.mod.WasmRun(ws, make_ns(), None)
         assert run.interp and run.interp_cause == "firmware"
         opens = [c for c in world.core.calls if c[0] == "wasm_open"]
@@ -2326,7 +2320,7 @@ def test_a_key_mismatch_that_retries_clean_reads_as_missing(tmp_path):
     world = _wasm_world()
     world.core.wasm_open_errs = ["refused: key mismatch 'opt 2'", None]
     try:
-        ws = FakeWs(project=_CartProject(cart), pmem=FakePmem())
+        ws = FakeWs(project=_CartProject(cart))
         run = world.mod.WasmRun(ws, make_ns(), None)
         assert run.interp and run.interp_cause == "missing"
         opens = [c for c in world.core.calls if c[0] == "wasm_open"]
@@ -2362,7 +2356,7 @@ def test_an_import_at_another_type_is_never_retried_on_the_interpreter(tmp_path)
     err = "imports moy.touch, which is not in the import table at that type"
     world.core.wasm_open_errs = [err, None]
     try:
-        ws = FakeWs(project=_CartProject(cart), pmem=FakePmem())
+        ws = FakeWs(project=_CartProject(cart))
         with pytest.raises(RuntimeError, match="at that type"):
             world.mod.WasmRun(ws, make_ns(), None)
         assert [c[8] for c in world.core.calls if c[0] == "wasm_open"] == [False]

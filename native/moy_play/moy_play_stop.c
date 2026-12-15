@@ -31,8 +31,9 @@
 // reads, then the load -- the fit checked again against the largest block,
 // the module found by name (this console's AOT module, else main.wasm on the
 // interpreter, as device/moycore_glue.py's WasmRun finds it), main.wasm's head
-// and sha256, the config as cfg() reads it, pmem from pmem.bin -- through
-// moycore's C open over buffers held here, the canvas the panel's own back
+// and sha256, the config as cfg() reads it, its world (pmem, map, tile flags
+// and scenes, moycore_files.h's THE RUN'S WORLD) -- through moycore's C open
+// over buffers held here, the canvas the panel's own back
 // buffer -- or, for a cart that declares none (320x240) on a bigger panel, a
 // 320x240 canvas of its own, copied centred into the back buffer at each
 // present, the panel's touches moved into it. The run is then the loop's foreground (moy_play_front) and the
@@ -41,7 +42,7 @@
 // (moy_play_fail) and never holds the VM down: the next VM's console shows
 // them on the Player's panel, as it shows a load that failed with the VM up
 // (runtime/run/player_pace.py's `reopen_failed`). pmem is written back
-// (moy_pmem.h's record) and everything is closed before the next VM starts,
+// (moycore_run_pmem_flush) and everything is closed before the next VM starts,
 // the shell's session made again in its folder last.
 
 #include "moy_platform.h"
@@ -64,7 +65,6 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "mbedtls/sha256.h"
 
 #include "moy_cat.h"
 #include "moy_chrome.h"
@@ -77,7 +77,6 @@
 #include "moy_pages.h"
 #include "moy_play.h"
 #include "moy_pmem.h"
-#include "moy_save.h"
 #include "moy_tick.h"
 #include "moy_vol.h"
 #include "moycore_lua.h"
@@ -99,7 +98,6 @@
 #define PSRAM_CAPS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
 #define MAX_PAGES 16384u            // device/moycore_glue.py's _MAX_PAGES
 #define AUDIO_MAX 32                // MoycoreRun.AUDIO_MAX
-#define HEAD_MAX (256u * 1024u)     // main.wasm's head: its sections to memory
 #define CFG_MAX (16u * 1024u)
 #define END_SERIAL 5                // MOY_PLAY_END_SERIAL
 #define MOY_SH_CWD_MAX 512          // native/moy_sh's MOY_SH_PATH_MAX
@@ -188,65 +186,25 @@ bool moy_play_stop_forced(void) {
 
 // -- the module a compiled cart loads -------------------------------------------
 
-// `<path>/<main stem>.<chip>.f<format>.aot`: device/moycore_glue.py's aot_path.
-static void aot_path(char *out, size_t n, const char *path, const char *main, size_t mn) {
-    if (mn > 5 && memcmp(main + mn - 5, ".wasm", 5) == 0) {
-        mn -= 5;
-    }
-    snprintf(out, n, "%s/%.*s.%s.f%s.aot", path, (int)mn, main, STOP_CHIP,
-             MOY_WASM_FORMAT_VERSION);
-}
-
-static int stat_size(const char *p, uint32_t *size) {
-    moy_vol_t v;
-    const char *rest;
-    moy_vol_stat_t st;
-    int gated = moy_vol_gate_enter(p);
-    int e = moy_vol_at(p, &v, &rest);
-    if (e == 0) {
-        e = moy_vol_stat(&v, rest, &st);
-    }
-    moy_vol_gate_leave(gated);
-    if (e == 0 && st.is_dir) {
-        e = MOY_EISDIR;
-    }
-    *size = e == 0 ? st.size : 0;
-    return e;
-}
-
 typedef struct {
-    char main[160];             // main.wasm's path
-    char module[192];           // the file to load
-    bool interp;                // main.wasm itself, on the interpreter
+    moy_play_module_t f;
     int shape;                  // the load's (moy_wasm_footprint.h's MOY_WASM_SHAPE_*)
     uint32_t pages;
-    uint32_t size;              // the module file's
 } module_t;
 
 static bool module_of(const moy_cat_entry_t *e, const char *path, module_t *m) {
-    const char *main = e->main != NULL && e->main_n ? e->main : "main.wasm";
-    size_t mn = e->main != NULL && e->main_n ? e->main_n : 9;
-    if (e->memory.kind != 1 || e->memory.value <= 0) {
+    if (e->memory.kind != 1 || e->memory.value <= 0
+        || !moy_play_cart_module(path, e->main, e->main_n, STOP_CHIP, MOY_WASM_FORMAT_VERSION, &m->f)) {
         return false;
     }
     m->pages = e->memory.value > MAX_PAGES ? MAX_PAGES : (uint32_t)e->memory.value;
-    snprintf(m->main, sizeof(m->main), "%s/%.*s", path, (int)mn, main);
-    aot_path(m->module, sizeof(m->module), path, main, mn);
-    m->interp = stat_size(m->module, &m->size) != 0 || m->size == 0;
-    m->shape = MOY_WASM_SHAPE_INTERP;
-    if (m->interp) {
-        snprintf(m->module, sizeof(m->module), "%s", m->main);
-        if (stat_size(m->module, &m->size) != 0 || m->size == 0) {
-            return false;
-        }
-    } else {
-        m->shape = moy_wasm_shape_of != NULL ? moy_wasm_shape_of(m->module) : MOY_WASM_SHAPE_AOT;
-    }
+    m->shape = m->f.interp ? MOY_WASM_SHAPE_INTERP
+               : moy_wasm_shape_of != NULL ? moy_wasm_shape_of(m->f.module) : MOY_WASM_SHAPE_AOT;
     return true;
 }
 
 static void footprint(const module_t *m, uint64_t *total, uint64_t *block) {
-    moy_wasm_shape_footprint((uint64_t)m->pages * 65536u, m->size, m->shape, moy_pages_from(),
+    moy_wasm_shape_footprint((uint64_t)m->pages * 65536u, m->f.size, m->shape, moy_pages_from(),
                              total, block);
 }
 
@@ -254,7 +212,7 @@ static void footprint(const module_t *m, uint64_t *total, uint64_t *block) {
 // moy_wasm.usable too): on a board whose big blocks are pages, what the
 // heap's pieces give as whole pages.
 static size_t usable_free(const module_t *m) {
-    return (size_t)moy_wasm_usable_free((uint64_t)m->pages * 65536u, m->size, m->shape,
+    return (size_t)moy_wasm_usable_free((uint64_t)m->pages * 65536u, m->f.size, m->shape,
                                         moy_pages_from(), heap_caps_get_free_size(PSRAM_CAPS),
                                         moy_pages_room());
 }
@@ -332,20 +290,15 @@ uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32
 typedef struct {
     int32_t snap[SNAP_LEN];
     int32_t aq[1 + AQ_SLOTS * AUDIO_MAX];
-    int32_t pmem[256];
-    int32_t pmem_out[256];
     uint16_t wire[MOY_PALETTE];
     moy_tick_t tick;
     module_t m;
-    char sha[65];
     char cfg[CFG_MAX];
     size_t cfg_len;
     char writable[512];
     size_t writable_len;
     uint32_t ring;
     uint32_t exts;              // the Moybyte extensions it declares (moycore_run.h)
-    uint8_t *head;
-    size_t head_len;
     char title[48];
     int fps;
     bool compiled;
@@ -403,234 +356,13 @@ static int entry_read(void *ctx, const moy_cat_entry_t *e) {
     return 0;
 }
 
-// A file's bytes read whole into PSRAM (the caller frees), up to `cap`.
-static int read_all(const char *p, size_t cap, moy_buf_t *out) {
-    int gated = moy_vol_gate_enter(p);
-    int e = moy_fs_read_file(p, cap, out);
-    moy_vol_gate_leave(gated);
-    return e;
-}
-
-// main.wasm up to the end of its memory section (device/moycore_glue.py's
-// wasm_head): what moy_wasm_check reads the declared memory from.
-static int read_head(const char *p) {
-    moy_vol_t v;
-    const char *rest;
-    moy_vol_file_t *f = NULL;
-    int gated = moy_vol_gate_enter(p);
-    int e = moy_vol_at(p, &v, &rest);
-    if (e == 0) {
-        e = moy_vol_open(&v, rest, MOY_VOL_READ, &f);
-    }
-    uint32_t size = 0;
-    if (e == 0) {
-        e = moy_vol_size(f, &size);
-    }
-    size_t want = size < HEAD_MAX ? size : HEAD_MAX;
-    S->head = e == 0 ? moy_kalloc(want ? want : 1, MOY_KMEM_PSRAM) : NULL;
-    size_t got = 0;
-    if (e == 0 && S->head == NULL) {
-        e = MOY_ENOMEM;
-    }
-    while (e == 0 && got < want) {
-        size_t n = 0;
-        e = moy_vol_read(f, S->head + got, want - got, &n);
-        if (e == 0 && n == 0) {
-            break;
-        }
-        got += n;
-    }
-    if (f != NULL) {
-        moy_vol_close(f);
-    }
-    moy_vol_gate_leave(gated);
-    if (e != 0) {
-        return e;
-    }
-    // Sections run in id order: stop after the memory section (5), or at the
-    // first section past it.
-    size_t at = 8, end = got;
-    if (got < 8 || memcmp(S->head, "\0asm", 4) != 0) {
-        S->head_len = got;
-        return 0;
-    }
-    while (at < end) {
-        uint8_t id = S->head[at++];
-        uint32_t len = 0;
-        int shift = 0;
-        while (at < end) {
-            uint8_t b = S->head[at++];
-            len |= (uint32_t)(b & 0x7F) << shift;
-            shift += 7;
-            if (!(b & 0x80)) {
-                break;
-            }
-        }
-        if (id > 5) {
-            break;
-        }
-        at = at + len < end ? at + len : end;
-        if (id == 5) {
-            break;
-        }
-    }
-    S->head_len = at;
-    return 0;
-}
-
-static int sha_of(const char *p) {
-    moy_vol_t v;
-    const char *rest;
-    moy_vol_file_t *f = NULL;
-    int gated = moy_vol_gate_enter(p);
-    int e = moy_vol_at(p, &v, &rest);
-    if (e == 0) {
-        e = moy_vol_open(&v, rest, MOY_VOL_READ, &f);
-    }
-    uint8_t *buf = e == 0 ? moy_kalloc(16384, MOY_KMEM_PSRAM) : NULL;
-    if (e == 0 && buf == NULL) {
-        e = MOY_ENOMEM;
-    }
-    mbedtls_sha256_context c;
-    mbedtls_sha256_init(&c);
-    mbedtls_sha256_starts(&c, 0);
-    while (e == 0) {
-        size_t n = 0;
-        e = moy_vol_read(f, buf, 16384, &n);
-        if (e != 0 || n == 0) {
-            break;
-        }
-        mbedtls_sha256_update(&c, buf, n);
-        moy_kernel_feed();
-    }
-    uint8_t d[32];
-    mbedtls_sha256_finish(&c, d);
-    mbedtls_sha256_free(&c);
-    moy_kfree(buf);
-    if (f != NULL) {
-        moy_vol_close(f);
-    }
-    moy_vol_gate_leave(gated);
-    static const char hex[] = "0123456789abcdef";
-    for (int i = 0; i < 32; i++) {
-        S->sha[2 * i] = hex[d[i] >> 4];
-        S->sha[2 * i + 1] = hex[d[i] & 15];
-    }
-    S->sha[64] = 0;
-    return e;
-}
-
-// config.json as cfg() reads it (runtime/run/lua_ext.py's cfg_blob): sorted by
-// key, a string without its quotes, a boolean as 1/0, an int as Python's %d,
-// another number as %.7g; anything else is no value.
-typedef struct {
-    const char *k, *ke, *v, *ve;
-} cfg_row_t;
-
-static int cfg_cmp(const void *a, const void *b) {
-    const cfg_row_t *x = a, *y = b;
-    char kx[64], ky[64];
-    size_t nx = moy_json_strlen(x->k, x->ke), ny = moy_json_strlen(y->k, y->ke);
-    if (nx >= sizeof(kx) || ny >= sizeof(ky)) {
-        return nx < ny ? -1 : nx > ny;
-    }
-    moy_json_str(x->k, x->ke, kx);
-    moy_json_str(y->k, y->ke, ky);
-    size_t n = nx < ny ? nx : ny;
-    int c = memcmp(kx, ky, n);
-    return c ? c : (nx < ny ? -1 : nx > ny);
-}
-
-static void cfg_load(const char *path) {
-    char p[224];
-    snprintf(p, sizeof(p), "%s/config.json", path);
-    moy_buf_t b = {0};
-    S->cfg_len = 0;
-    if (read_all(p, CFG_MAX, &b) != 0) {
+// The run's pmem saved where it moved since its last save, and the save
+// waited out (moycore_run_pmem_flush).
+static void pmem_save(void) {
+    if (!moycore_RUN.open) {
         return;
     }
-    cfg_row_t rows[64];
-    int n = 0;
-    moy_json_iter_t it;
-    const char *s = b.p, *end = b.p + b.n;
-    s = moy_json_ws(s, end);
-    if (s < end && *s == '{') {
-        moy_json_iter(&it, s, end);
-        cfg_row_t r;
-        while (n < 64 && moy_json_next(&it, &r.k, &r.ke, &r.v, &r.ve)) {
-            rows[n++] = r;
-        }
-    }
-    qsort(rows, (size_t)n, sizeof(rows[0]), cfg_cmp);
-    for (int i = 0; i < n; i++) {
-        char val[64];
-        size_t vn = 0;
-        int kind = moy_json_kind(rows[i].v, rows[i].ve);
-        int64_t iv;
-        if (kind == MOY_JSON_TRUE || kind == MOY_JSON_FALSE) {
-            vn = (size_t)snprintf(val, sizeof(val), "%d", kind == MOY_JSON_TRUE);
-        } else if (kind == MOY_JSON_INT && moy_json_int(rows[i].v, rows[i].ve, &iv) == 1) {
-            // %ld, not %lld: the boards' C library formats no long long.
-            if (iv >= INT32_MIN && iv <= INT32_MAX) {
-                vn = (size_t)snprintf(val, sizeof(val), "%ld", (long)iv);
-            } else {
-                vn = (size_t)(rows[i].ve - rows[i].v);    // as config.json spells it
-                if (vn >= sizeof(val)) {
-                    continue;
-                }
-                memcpy(val, rows[i].v, vn);
-            }
-        } else if (kind == MOY_JSON_FLOAT) {
-            char t[48];
-            size_t tn = (size_t)(rows[i].ve - rows[i].v);
-            if (tn >= sizeof(t)) {
-                continue;
-            }
-            memcpy(t, rows[i].v, tn);
-            t[tn] = 0;
-            vn = (size_t)snprintf(val, sizeof(val), "%.7g", strtod(t, NULL));
-        } else if (kind == MOY_JSON_STR) {
-            vn = moy_json_strlen(rows[i].v, rows[i].ve);
-        } else {
-            continue;
-        }
-        size_t kn = moy_json_strlen(rows[i].k, rows[i].ke);
-        if (S->cfg_len + kn + vn + 2 > sizeof(S->cfg)) {
-            break;
-        }
-        moy_json_str(rows[i].k, rows[i].ke, S->cfg + S->cfg_len);
-        S->cfg_len += kn;
-        S->cfg[S->cfg_len++] = 0;
-        if (kind == MOY_JSON_STR) {
-            moy_json_str(rows[i].v, rows[i].ve, S->cfg + S->cfg_len);
-        } else {
-            memcpy(S->cfg + S->cfg_len, val, vn);
-        }
-        S->cfg_len += vn;
-        S->cfg[S->cfg_len++] = 0;
-    }
-    moy_buf_free(&b);
-}
-
-// The cart's pmem.bin (moy_pmem.h): all zero with no record.
-static void pmem_load(const char *path) {
-    char p[224];
-    snprintf(p, sizeof(p), "%s/" MOY_PMEM_FILE, path);
-    int gated = moy_vol_gate_enter(p);
-    moy_pmem_read(p, S->pmem);
-    moy_vol_gate_leave(gated);
-}
-
-// The cells written back when the run moved them since it last saved.
-static void pmem_save(const char *path) {
-    if (!moycore_RUN.open || !moycore_run_pmem_image(&moycore_RUN.c, S->pmem_out, 256)) {
-        return;
-    }
-    char p[224];
-    snprintf(p, sizeof(p), "%s/" MOY_PMEM_FILE, path);
-    moy_save_wait(p);                   // a save the run queued lands first
-    int e = moy_save_pmem(p, S->pmem_out);
-    moy_save_wait(p);
+    int e = moycore_run_pmem_flush(&moycore_RUN.c);
     if (e != 0) {
         printf("STOP pmem: errno %d\n", e);
     }
@@ -734,25 +466,15 @@ static int load(uint32_t run, const char *path, bool *notice) {
         *notice = true;
         return 1;
     }
-    printf("STOP load: %s interp=%d size=%u pages=%u need=%u/%u\n", S->m.module,
-           (int)S->m.interp, (unsigned)S->m.size, (unsigned)S->m.pages, (unsigned)total,
+    printf("STOP load: %s interp=%d size=%u pages=%u need=%u/%u\n", S->m.f.module,
+           (int)S->m.f.interp, (unsigned)S->m.f.size, (unsigned)S->m.pages, (unsigned)total,
            (unsigned)block);
-    if (read_head(S->m.main) != 0) {
-        snprintf(S->err, sizeof(S->err), "refused: this cart's main.wasm is not on this "
-                 "console");
-        return 1;
-    }
-    if (!S->m.interp && sha_of(S->m.main) != 0) {
-        snprintf(S->err, sizeof(S->err), "refused: main.wasm would not read");
-        return 1;
-    }
     if (S->own && !own_open()) {
         snprintf(S->err, sizeof(S->err), "%s", moy_chrome_say_text(MOY_SAY_NOLOAD));
         S->say = MOY_SAY_NOLOAD;
         return 1;
     }
-    cfg_load(path);
-    pmem_load(path);
+    S->cfg_len = moy_play_cfg(path, S->cfg, sizeof(S->cfg));
     S->snap[SNAP_PLAYERS] = 1;
     int w, h;
     uint16_t *fb = k_canvas(NULL, &w, &h);
@@ -760,29 +482,15 @@ static int load(uint32_t run, const char *path, bool *notice) {
     moycore_open_c_t o = {
         .fb = fb, .w = w, .h = h, .wire = S->wire,
         .snap = S->snap, .aq = S->aq, .aq_cap = (int)(sizeof(S->aq) / sizeof(S->aq[0])),
-        .pmem = S->pmem, .cfg = S->cfg_len ? S->cfg : NULL, .cfg_len = S->cfg_len,
-        .module = S->m.module, .head = S->head, .head_len = S->head_len,
-        .pages = S->m.pages, .sha = S->m.interp ? NULL : S->sha, .dir = path,
+        .cfg = S->cfg_len ? S->cfg : NULL, .cfg_len = S->cfg_len,
+        .m = &S->m.f, .pages = S->m.pages, .dir = path,
         .writable = S->writable_len ? S->writable : NULL, .writable_len = S->writable_len,
         .swapped = MOY_KERNEL_PANEL_SWAP, .allow_unsigned = (flags & MOY_PLAY_UNSIGNED) != 0,
-        .interp = S->m.interp, .ring = S->ring,
+        .ring = S->ring,
         .app = moy_app_stopped != NULL ? moy_app_stopped() : NULL,
         .exts = S->exts,
     };
     int rc = moycore_wasm_open_c(&o, S->err, sizeof(S->err));
-    if (rc != 0 && !S->m.interp && !moycore_wasm_ran()
-        && strncmp(S->err, "refused: bad signature", 22) != 0
-        && strncmp(S->err, "refused: malformed signature", 28) != 0) {
-        // Not tamper evidence: this console cannot use its module, and the
-        // cart plays on the interpreter (WasmRun's retry). A module that
-        // ran its _init trapped in the cart's own code: that is its error.
-        printf("STOP module refused: %s -- the interpreter instead\n", S->err);
-        moycore_close_c();
-        o.module = S->m.main;
-        o.sha = NULL;
-        o.interp = 1;
-        rc = moycore_wasm_open_c(&o, S->err, sizeof(S->err));
-    }
     if (rc == 0) {
         char p[224];
         snprintf(p, sizeof(p), "%s/" MOY_PMEM_FILE, path);
@@ -899,7 +607,7 @@ void moy_play_stopped_run(void) {
     }
     // The exit's first moment, which the return start is measured from.
     moy_kernel_stamp(0);                // MOY_STAMP_EXIT
-    pmem_save(cart);
+    pmem_save();
     moycore_close_c();
     #ifdef STOP_AUDIO
     if (audio) {
@@ -913,7 +621,6 @@ void moy_play_stopped_run(void) {
     MOY_KERNEL_PANEL(wait)();
     moy_kfree(s_own);
     s_own = NULL;
-    moy_kfree(S->head);
     moy_kfree(S);
     S = NULL;
     moy_kernel_heaps("STOP", "ended", "");

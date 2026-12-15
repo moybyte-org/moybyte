@@ -39,7 +39,8 @@ HARNESS = ROOT / "tests" / "moy_installer_harness"
 CACHE = ROOT / ".build" / "moy_installer_c"
 SOURCES = [INSTALLER / "moy_install.c",
            ROOT / "native" / "moy_net" / "moy_ota.c",
-           ROOT / "native" / "moy_spine" / "moy_json.c", HARNESS / "net_stub.c"]
+           ROOT / "native" / "moy_spine" / "moy_json.c",
+           ROOT / "native" / "moy_spine" / "moy_sha256.c", HARNESS / "net_stub.c"]
 CFLAGS = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-fPIC", "-shared",
           "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections"]
 INCLUDES = [INSTALLER, ROOT / "native" / "moy_net", ROOT / "native" / "moy_spine",

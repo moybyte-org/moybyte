@@ -314,11 +314,12 @@ static int count_entry(void *ctx, const moy_cat_entry_t *e) {
     return 0;
 }
 
+// `ctx` non-NULL: a lean load, whose scenes are names with their texts left
+// in the folder.
 static int count_cart(void *ctx, const moy_cart_t *c) {
-    (void)ctx;
     CHECK((c->src != NULL || c->mpy != NULL) && c->e.main != NULL);
     for (size_t i = 0; i < c->scenes_n; i++) {
-        CHECK(c->scenes[i].text != NULL);
+        CHECK(c->scenes[i].name != NULL && (ctx != NULL || c->scenes[i].text != NULL));
     }
     scanned++;
     return 0;
@@ -333,7 +334,7 @@ static void scan_all(const char *root) {
     moy_cat_entry(root, count_entry, NULL, NULL);
     moy_cat_entry("/carts/a.moy", count_entry, NULL, NULL);
     moy_cat_load("/carts/a.moy", 0, count_cart, NULL, NULL);
-    moy_cat_load("/carts/moybyte.hop.moy", 1, count_cart, NULL, NULL);
+    moy_cat_load("/carts/moybyte.hop.moy", 1, count_cart, NULL, (void *)1);
     for (int i = 0; i < 6; i++) {
         char p[32];
         snprintf(p, sizeof p, "/carts/c%d.moy", i);

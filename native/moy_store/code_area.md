@@ -374,7 +374,7 @@ costs. A host has no area and runs no compiled Python cart.
   the writer then puts alone. A state holds images from its
   making (`lua_newstaterom`), so each door makes its state with the images
   of the chunks it will load: a service's from its scripts, a window's run
-  from the offsets `run_begin` is handed.
+  from the scripts `run_begin` resolves in its cart's folder.
 
   **A service's images share their strings.** A service's scripts load in
   one order (`device/zero_svc.py`'s `chunks`: its shared scripts, then its
@@ -417,17 +417,20 @@ costs. A host has no area and runs no compiled Python cart.
   order: `device/moycore_glue.py`), each unless an earlier one has its
   strings or one it was built after is not held before it. That is the one
   binary a run takes; every text
-  chunk stays mode `t`. `runtime/carts/lua_code.py` is the consoles' and the
-  Zeros' one body over it: the store's load leaves a script with its signed
-  chunk beside it unread (main's chunk is the cart's `mpy`, a source's text
-  None, `moy_cat.c`), the install writes every chunk of the cart into the
-  area in the orders its states load them (`lua_code.install`, which Get
-  Carts and `pkg install` step), and a window's run and an app's service
-  take each script as its extent's offset (`run_chunks`), writing one that
-  is missing first. A kid's own cart carries no chunk and compiles from its
-  text: the launch's lean load leaves it unread too, and the window's run
-  reads it out of the cart's folder as it parses (`moycore_lua_exec_file`),
-  where a service's takes the text. An Editor write of a script drops the chunk beside it
+  chunk stays mode `t`. The area's C finds, writes and replaces a script's
+  extent (`moy_code_lua`, `moy_code.h`), in the orders a cart's states load
+  its scripts (`moy_cat_lua_order`, `moy_cat.h`): the store's load leaves a
+  script with its signed chunk beside it unread (main's chunk is the cart's
+  `mpy`, a source's text None, `moy_cat.c`), the install writes every chunk
+  of the cart into the area in those orders (`moy_code_lua_install`, which
+  `lua_code.install`, Get Carts and `pkg install` step), a window's run
+  takes its cart's folder and resolves each script in C, writing one that is
+  missing first (`native/moy_play/moy_play.h`, THE SCRIPTS), and an app's
+  service takes each as its extent's offset through `runtime/carts/lua_code.py`'s
+  `script`, the consoles' and the Zeros' one body. A kid's own cart carries
+  no chunk and compiles from its text: the launch's lean load leaves it
+  unread too, and the window's run reads it out of the cart's folder as it
+  parses (`moycore_lua_exec_file`), where a service's takes the text. An Editor write of a script drops the chunk beside it
   (`moy_carts.drop_chunk`).
 
   **The door into a service** is the same: `moycore.svc_start` takes an

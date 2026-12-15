@@ -355,6 +355,74 @@ uint64_t moy_play_stop_gives(void);
 // up when the verdict reached it (moy_play_info_t's `fit`).
 uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32_t flags,
                               uint32_t fit[5]);
+// THE SCRIPTS (moy_play_scripts.c, #81): a Lua cart's window run's scripts
+// as its state loads them, read from the cart's folder -- its manifest's
+// window order (native/moy_store/moy_cat.h's moy_cat_lua_order: its
+// "sources", or its main alone), each a script's name and, where the code
+// area holds its signed chunk (or can be given it: moy_code_lua, each image
+// built after the scripts' before it), that extent's offset, else 0: a
+// script the run reads out of the folder as it parses. Main's chunk is named
+// "@cart" (the crash-to-code panel's), every other script's after its file.
+// The Lua run takes the cart's folder and nothing else from Python
+// (moycore's run_begin and load, runtime/host/moyhost_lua.c's hl_load).
+// The scripts, or -1 when the folder holds no cart or no script.
+#define MOY_PLAY_SCRIPTS 8
+#define MOY_PLAY_SCRIPT_MAX 64      // moy_cat.h's MOY_CAT_SCRIPT_MAX
+typedef struct moy_play_scripts {
+    char folder[192];
+    uint8_t n;
+    uint8_t main;                   // main's index, 0xFF none
+    uint32_t at[MOY_PLAY_SCRIPTS];
+    char name[MOY_PLAY_SCRIPTS][MOY_PLAY_SCRIPT_MAX];
+} moy_play_scripts_t;
+int moy_play_scripts(const char *folder, moy_play_scripts_t *s);
+
+// THE COMPILED CART'S FILES (moy_play_cart.c, #81): what a compiled cart's
+// run opens, read from its folder in C on every tier -- the run the kernel
+// stopped the VM for (moy_play_stop.c), moycore's wasm_open, and the
+// module `moy_play`'s `module`, `wasm_head` and `sha` for the console's
+// other questions.
+//
+// The module this console loads is found by NAME, never opened to find out
+// whether it matches (native/moy_wasm/README.md, "A cart survives its
+// firmware"): `<folder>/<main stem>.<chip>.f<format>.aot`, which
+// tools/wasm_cart.py's aot_name writes. With no file of that name, or no
+// chip (an engine with no compiled-module tier), the module is main.wasm
+// on the interpreter. False when main.wasm itself is not there either.
+typedef struct moy_play_module {
+    char main[192];                 // main.wasm's path
+    char module[224];               // the file to load
+    bool interp;                    // main.wasm itself, on the interpreter
+    bool chip;                      // the console has a compiled-module tier
+    uint32_t size;                  // the module file's
+} moy_play_module_t;
+bool moy_play_cart_module(const char *folder, const char *main, size_t main_n, const char *chip,
+                     const char *format, moy_play_module_t *m);
+// main.wasm up to the end of its memory section, which moy_wasm_check reads
+// the declared memory from: a block of PSRAM the caller moy_kfree()s. 0, or
+// the volume's errno.
+int moy_play_head(const char *path, uint8_t **head, size_t *len);
+// A file's SHA-256 as 64 hex digits, streamed in pieces. 0, or the errno.
+int moy_play_sha(const char *path, char hex[65]);
+// Whether the engine's refusal `err` of the module this console loads
+// leaves the cart main.wasm on the interpreter, and why (what the Player's
+// notice says): NONE for TAMPER EVIDENCE -- signature bytes present that do
+// not verify -- which stays the cart's hard refusal, and for an import the
+// table does not hold at the module's type, which the interpreter links
+// main.wasm against too (libmoy's moy_wasm_check). Every other refusal means
+// only that THIS console's copy of the module is unusable: UNSIGNED (no
+// signature, no consent to run it), FIRMWARE (it calls a helper this
+// firmware's runtime does not register, #229), MISSING (anything else, as
+// with no module at all).
+enum {
+    MOY_PLAY_INTERP_NONE = 0, MOY_PLAY_INTERP_MISSING, MOY_PLAY_INTERP_UNSIGNED,
+    MOY_PLAY_INTERP_FIRMWARE
+};
+int moy_play_retry(const char *err);
+// config.json as cfg() reads it (runtime/run/lua_ext.py's cfg_blob): its
+// rows sorted by key, each `key\0value\0`. The bytes written, 0 for none.
+size_t moy_play_cfg(const char *folder, char *out, size_t cap);
+
 // The live run's folder and launch flags (the stopped run's load reads them).
 const char *moy_play_path(void);
 uint32_t moy_play_flags(void);

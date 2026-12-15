@@ -99,6 +99,10 @@ except Exception:  # noqa: BLE001 -- host CPython / emitter-less build: bytecode
 # shell does not route taps to is a cart nobody can leave.
 SCRIPT_TYPE = "script"
 BAR_TYPES = ("tool", "app", SCRIPT_TYPE)
+# The runtimes whose run reads its own world from its cart's folder in C
+# (native/moycore/moycore_files.h, THE RUN'S WORLD): device/moycore_glue.py's
+# MoycoreRun and WasmRun, runtime/host/wasm_host.py's WasmHostRun.
+_C_WORLD = ("lua", "wasm")
 
 # The optional features this build implements (moy SPEC.md 10). A cart whose
 # manifest "extensions" lists anything else is REFUSED at start -- the clean
@@ -196,7 +200,8 @@ from player_pace import Pace
 # USER APPS (#181, ui_refactor_2026-08 Phase 7): the permission-keyed filter over
 # AppContext, plus the responsive opt-in probe. A leaf like the rest of what this
 # file imports -- it holds no Workstation, only the context FACTORY it is handed.
-from system_api import DEVICE_PERMS, draws_in_look, make_run_grant, make_system_api, wants_layout
+from system_api import (DEVICE_PERMS, draws_in_look, make_lua_system_api, make_run_grant,
+                        make_system_api, wants_layout)
 import moy_app as _moy_app              # the grant policy (native/moy_app)
 import app_perms as _perms
 
@@ -1017,6 +1022,12 @@ class Player(PlayerDiag):
         # carries both modules runs the one this console and its consent pick.
         _rt = _perms.run_tier(ws, project.cart)
         self._wasm = _rt == "wasm"
+        # The run's own map and scenes, fresh from the Editor's (E-02): a fresh
+        # Scenes stands at its default scene with no world, so a load_scene()
+        # switch never leaks across a re-run (#85's "resets on next _init").
+        # A run in C over a cart in a folder reads its own there where nothing
+        # has read the Editor's (ProjectStore.own_world).
+        project.play_world(True, _rt in _C_WORLD and bool(cart.get("path")))
         run = 0
         self._run_handle = 0
         make = (getattr(ws, "runtimes", None) or {}).get(_rt)
@@ -1109,7 +1120,7 @@ class Player(PlayerDiag):
         t2 = _ticks_ms()
         ns = self._build_namespace(ws, project, cart, wifi, net, gpio, console, over)
         t_api = _ticks_diff(_ticks_ms(), t2)
-        src = ns.get("_moy_main", project.cart["src"])
+        src = project.cart["src"]
         # The driving task's stack high-water mark before the runtime opens,
         # beside the Player's own readings after the open and the frames
         # (moy_play.info): what the cart path costs the S3s' stacks.
@@ -1345,10 +1356,6 @@ class Player(PlayerDiag):
         self._release_editors()        # a RE-RUN is an exit too: flush, then drop
         self.run.view = None      # the `view(w, h)` verb is per-run (cart_quit
                                        # pattern): a cart re-declares it each start
-        # The run's own map and scenes, fresh from the Editor's (E-02): a fresh
-        # Scenes stands at its default scene with no world, so a load_scene()
-        # switch never leaks across a re-run (#85's "resets on next _init").
-        project.play_world(True)
         self._flag_put = self._xor_play_flag   # a Python run's flags; a Lua run's below
         self._close_lua()              # a re-run replaces the previous run's Lua state
         # #63 leak fix: the PREVIOUS cart is dead and moycore has let go of it
@@ -1575,7 +1582,8 @@ class Player(PlayerDiag):
         if over:
             config = dict(config)
             config.update(over)
-        if cart.get("runtime", "python") == "python":
+        rt = cart.get("runtime", "python")
+        if rt == "python":
             ns = ws.make_api(self.run.canvas, ws.input, config, project.sheet,
                              self.run.audio, project.play_map, project.pmem, wifi, project.images,
                              project.play_scenes,   # #85: scene()/load_scene(), the run's own
@@ -1588,7 +1596,7 @@ class Player(PlayerDiag):
         else:
             # A run in C answers every verb itself: make_api's closures would
             # be built and never called, and its sheet read (cart_api.make_run_api).
-            ns = make_run_api(self.run.canvas, config, project.images, project.play_scenes,
+            ns = make_run_api(config, project.images, project.play_scenes,
                               wifi=wifi, net=net, gpio=gpio)
         # Paint is a regular cartridge with one narrow shell capability. Keep it out
         # of the kid API and inject it only into the shipped app identity that asks
@@ -1609,54 +1617,52 @@ class Player(PlayerDiag):
         # come from the manifest `run_script` synthesized, so the refusing is
         # the machinery that already refuses, and `carts` is not grantable to
         # anything (no permission maps to it, native/moy_app's policy).
+        # A run in C is handed only what its runtime does not hold in C: a
+        # Lua app's role names are its state's own (native/moy_app/
+        # moy_app_lua.h), a compiled app's its imports' rows over the grant.
         if self._app_id is not None or self.script:
-            ns.update(make_system_api(ws.app_context, cart, self.run.canvas,
-                                      editor=self._open_cart_editor,
-                                      request=ws.take_text_request(),
-                                      keep=self._keep_grant, perms=self.granted,
-                                      owner=self.pid))
+            if rt == "python":
+                ns.update(make_system_api(ws.app_context, cart, self.run.canvas,
+                                          editor=self._open_cart_editor,
+                                          request=ws.take_text_request(),
+                                          keep=self._keep_grant, perms=self.granted,
+                                          owner=self.pid))
+            elif rt == "lua":
+                ns.update(make_lua_system_api(ws.app_context, cart, self.run.canvas,
+                                              editor=self._open_cart_editor,
+                                              request=ws.take_text_request(),
+                                              keep=self._keep_grant, perms=self.granted,
+                                              owner=self.pid))
+            else:
+                make_run_grant(ws.app_context, cart, keep=self._keep_grant,
+                               perms=self.granted, owner=self.pid)
             self.face.bind(ns, cart)
-            if _tree.wants(cart):
+            if rt == "python" and _tree.wants(cart):
                 _tree.namespace(ns, cart)
         elif _game(cart, ws.spine):
             perms = _game_perms(cart, self.granted)
             ctx = make_run_grant(ws.app_context, cart, keep=self._keep_grant,
                                  perms=perms, owner=self.pid)[0]
             self._grant_perms = perms
-            if cart.get("runtime", "python") == "python":
+            if rt == "python":
                 ns["prefs"] = ctx.prefs
         if console is not None:
             ns.update(console.api())
         # A permission the manifest lists that Settings turned off reads None
         # in a Python cart, never NameError (app_perms.absent_names).
-        if self.absent and cart.get("runtime", "python") == "python":
+        if self.absent and rt == "python":
             rec = ws.consent.get(_perms.app_id(cart))
             for name in _perms.absent_names(self.absent, rec):
                 ns[name] = None
-        # The cart's OTHER SCRIPTS, either side of main (SPEC.md 4). A ported
-        # cart's generated half -- data tables + the compat shim -- lives in
-        # p8.lua and runs ahead of main.lua, so main.lua is the cart's own code
-        # and an error in the shim reads `p8.lua:N:`, never landing on the kid's
-        # line in the crash-to-code panel. Each is its own chunk, which is what
-        # lets them be separate files at all.
-        #
-        # They ride the namespace like `_moy_prelude`, the same mechanism the
-        # text console's binding uses; both lists are empty for every cart that
-        # declares no `sources`, and lua_ext.cart_chunks then builds the same
-        # one-entry list the tiers always ran.
-        # A Lua cart's scripts with their signed chunks beside them run from
-        # the code area in place: each is its extent's offset, never its text
-        # (runtime/carts/lua_code.py), and main's is `_moy_main`.
-        pre = project.cart.get("src_before")
-        post = project.cart.get("src_after")
-        if project.cart.get("runtime") == "lua":
-            import lua_code             # a Lua cart's signed chunks, run in place (#81)
-            pre, ns["_moy_main"], post = lua_code.run_chunks(project.cart, True)
-            pre = _uitree_chunks(project.cart, pre)
-        if pre:
-            ns["_moy_pre"] = pre
-        if post:
-            ns["_moy_post"] = post
+        # A Lua cart's scripts are its run's to read: the run takes the
+        # cart's folder and its C loads each script there in the manifest's
+        # order, a signed chunk in place (native/moy_play/moy_play.h, THE
+        # SCRIPTS). What the namespace carries is only what loads ahead of
+        # them, the UI tree's layer for a cart that declares it.
+        if cart.get("runtime") == "lua":
+            pre = _uitree_chunks(cart, None)
+            if pre:
+                ns["_moy_pre"] = pre
         # #67 dual-runtime seam (Phase 2): a non-python cart never touches the
         # Python compile / auto-native / code-cache path below -- it starts
         # through the injected Lua runtime instead (same ns, same error panel).
@@ -2066,7 +2072,7 @@ class Player(PlayerDiag):
             return False
         self.lua = lua
         # Its pmem image, read every Pmem.SAVE_MS by the frame's save -- unless
-        # the run saves it itself (moycore_glue's `pmem_saves`) or has none.
+        # the run saves it itself (a run in C, `pmem_saves`) or has none.
         self._pmem_read = (None if getattr(lua, "pmem_saves", False)
                            else getattr(lua, "flush_pmem", None))
         relayout = getattr(lua, "layout", None)
@@ -2403,25 +2409,25 @@ class Player(PlayerDiag):
 
     def _pmem_flush(self):
         """Save the run's pmem now and wait out any save in flight: exit,
-        pause and a crash. A live Lua or compiled run's image is read first.
+        pause and a crash. A live Lua or compiled run saves its own
+        (`flush_pmem`); a native one's image is read into the Pmem first.
         Never raises: the exit and the crash panel go on without the card."""
-        pm = getattr(self.ws.run.project, "pmem", None)
-        if pm is None:
-            return
         try:
             sync = getattr(self.lua, "flush_pmem", None)
             if sync is not None:
                 sync()
-            pm.flush()
+            pm = self.ws.run.project.pmem_held()
+            if pm is not None:
+                pm.flush()
         except Exception:  # noqa: BLE001
             pass
 
     def _pmem_tick(self, ws):
         """The frame boundary's pmem save (widgets.Pmem.tick): handed to the
         store's saver at most every Pmem.SAVE_MS while it moved. A Lua or
-        compiled run that saves itself (moycore_glue's `pmem_saves`) is left
-        to; one that does not has its image read every Pmem.SAVE_MS."""
-        pm = getattr(ws.run.project, "pmem", None)
+        compiled run saves its own in C and holds no Pmem; a native run's
+        image is read every Pmem.SAVE_MS."""
+        pm = ws.run.project.pmem_held()
         if pm is None:
             return
         now = _ticks_ms()

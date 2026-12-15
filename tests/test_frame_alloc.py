@@ -311,14 +311,18 @@ _real = [None]
 
 
 def run_begin(fb, w, h, wire, sheet, cells, mw, mh, snap, aq, pmem, cfg, flags,
-              vm, app, rom):
+              vm, app, cart):
+    # A compiled run is a Lua state with no script here: its folder is its
+    # world's alone (moycore_files.h), which the scripts' resolve would read
+    # as a Lua cart's.
+    if not vm and isinstance(cells, int):
+        cells = None
     return _real[0].run_begin(fb, w, h, wire, sheet, cells, mw, mh, snap, aq,
-                              pmem, cfg, flags, True, app, rom)
+                              pmem, cfg, flags, True, app, cart if vm else None)
 
 
-def wasm_open(module, head, pages, sha, path, swapped, allow_unsigned=False,
-              interp=False, writable=None, ring=0, app=None, layout=None,
-              exts=0):
+def wasm_open(path, main, pages, chip, format, swapped, allow_unsigned=False,
+              writable=None, ring=0, app=None, layout=None, exts=0):
     return None
 
 

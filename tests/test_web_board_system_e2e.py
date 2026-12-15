@@ -93,7 +93,7 @@ RELOAD = [
     {"note": "a fresh browser: everything comes from the board", "wait": 3000},
     {"js": "window.__moyState().then(s => 'RELOADED ' + JSON.stringify("
            "{theme: s.theme.name, ach: s.ach, keys: Object.keys(s.system),"
-           " mru: s.system.desk_mru || []}))"},
+           " plays: Object.keys(s.system.plays || {})}))"},
 ]
 
 
@@ -118,7 +118,7 @@ def test_the_theme_and_badges_a_page_picks_live_on_the_board(tmp_path):
             (badges, log.read_text()[-2000:])
         # ...the run under the board's own carts root, not the page's...
         star = str(top / "carts" / "moybyte.star_catcher.moy")
-        assert star in rows.get("desk_mru", []), rows
+        assert star in rows.get("plays", {}), rows
         # ...and what it keeps for itself unmoved.
         for key, value in BOARD_ROWS.items():
             assert rows[key] == value, (key, rows)
@@ -128,7 +128,7 @@ def test_the_theme_and_badges_a_page_picks_live_on_the_board(tmp_path):
         back = _tagged(js, "RELOADED")
         assert back["theme"] == "nikola", "%r\n%s" % (back, out[-3000:])
         assert "first_open" in back["ach"], back
-        assert "/moy/carts/moybyte.star_catcher.moy" in back["mru"], back
+        assert "/moy/carts/moybyte.star_catcher.moy" in back["plays"], back
         for key in BOARD_ROWS:
             kept = moy_sync.key_class(key, headless=True) == moy_sync.BOARD
             assert (key in back["keys"]) != kept, \

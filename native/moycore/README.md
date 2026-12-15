@@ -69,9 +69,10 @@ each other row on a P4 a hop on the VM's queue.
 | canvas | the DeviceCanvas framebuffer itself (libmoy takes a caller-owned `pix` and a caller-supplied wire table, so the panel's byte order stays out of the cart contract) |
 | input, time, pointer | a SNAPSHOT array filled before each tick -- by the Player from the input table and the pointer the console publishes, by the host's shim from its own input -- so `btn()` sixty times a frame costs zero crossings |
 | audio | a command QUEUE (int32) played after each tick in its order -- by the Player straight into the run's audio session |
-| pmem | a C array with a dirty flag for the console and an unsaved flag for the run's own in-play save (`moycore_run_pmem_tick`, `native/moy_store/moy_save.h`) |
+| pmem | a C array read from the cart's `pmem.bin` at the run's begin, with a dirty flag for a reader and an unsaved flag for the run's own save, in play (`moycore_run_pmem_tick`, `native/moy_store/moy_save.h`) and at its end (`moycore_run_pmem_flush`) |
 | config | a C table of `key\0value\0` pairs COPIED in at `run_begin` (`lua_ext.cfg_blob`), so a compiled cart's session reads it on its own thread with no VM asked |
 | tile flags | 512 bytes COPIED in at `run_begin` (SPEC.md 3.5) -- the one buffer here that is not the caller's, because C writes it (`fset`, a poke to `0x3000`, the p8 shim's `__moy_map_flags`) and the caller may hand over a plain `bytes` |
+| the world | `run_begin`'s `WORLD_OWN` in place of the map's cells: the run reads its map (cells of its own), its tile flags and its scenes from the cart's folder (`moycore_files.h`, THE RUN'S WORLD), where nothing of the console has read the Editor's (`ProjectStore.own_world`); a run the kernel opens with no VM always does |
 
 ## The compiled cart (`run_begin(..., vm=False)` + `wasm_open`)
 
@@ -79,9 +80,11 @@ A `"runtime": "wasm"` cart (native/moy_wasm/README.md) runs on the SAME
 console -- canvas, snapshot, audio queue, pmem, flags, `tick`, `view`,
 `pmem_image`, `retarget`, `close` -- with libmoy's wasm import table
 (`libmoy/moy_wasm.c`, vendored) in place of a Lua state. `run_begin`'s last
-argument says which: False builds the console alone, and `wasm_open(module,
-wasm_head, pages, wasm_sha, cart_dir, wire_swapped, gate, allow_unsigned)`
-hands it to the ENGINE, `native/moy_wasm`, which owns the runtime, the
+argument says which: False builds the console alone, and `wasm_open(cart_dir,
+main, pages, chip, format, wire_swapped, allow_unsigned, ...)` reads the cart's
+module, main.wasm's head and its sha256 from its folder
+(`moycore_wasm_cart`, over `native/moy_play/moy_play_cart.c`) and hands it to
+the ENGINE, `native/moy_wasm`, which owns the runtime, the
 admission (`allow_unsigned` is the cart's consent to `full_access`,
 `app_perms.run_admits_unsigned`), the
 load, the provenance key and the thread everything WAMR does runs on. This half binds
