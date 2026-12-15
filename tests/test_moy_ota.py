@@ -510,11 +510,13 @@ def test_the_running_channel_wins_over_stable_on_the_card(board):
     assert board.u._manifest_source()[0] == "http://h/u.json"
 
 
-def test_a_legacy_single_url_card_still_works(board):
-    """The Phase-3 shape, from before there were two channels. A board in a
-    drawer with that file on its card must not stop updating."""
+def test_a_card_without_channels_is_no_override(board):
+    """The card's ota.json names its manifests under `channels`; any other
+    shape (the single `manifest_url` of before the two channels) overrides
+    nothing, and the baked channel url stands."""
     _card_cfg(board, {"manifest_url": "http://h/latest.json"})
-    assert board.u._manifest_source() == ("http://h/latest.json", True)
+    assert board.u._manifest_source() == (board.mod.default_manifest_url(
+        board.mod.FIRMWARE_CHANNEL), False)
 
 
 def test_no_card_entry_means_the_baked_channel_url(board):

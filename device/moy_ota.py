@@ -511,8 +511,8 @@ class OtaUpdater(SlotHealth):
     def manifest_url(self, channel=None):
         """The manifest URL for `channel`: update_dir/ota.json if it names one,
         else the baked release for this board. Schema: {"channels": {"stable":
-        url, "unstable": url}}; a legacy {"manifest_url": url} is the one
-        channel. The card WINS so a LAN host stays a one-file override."""
+        url, "unstable": url}}. The card WINS so a LAN host stays a one-file
+        override."""
         return self._manifest_source(channel)[0]
 
     def own_index(self):
@@ -540,13 +540,13 @@ class OtaUpdater(SlotHealth):
                 with open(self.update_dir + "/" + OTA_CFG_NAME) as f:
                     cfg = json.load(f)
                 chans = cfg.get("channels")
-                if chans:
-                    if channel and chans.get(channel):
-                        return chans.get(channel)
-                    return (chans.get(FIRMWARE_CHANNEL)
-                            or chans.get("stable")
-                            or next(iter(chans.values()), None))
-                return cfg.get("manifest_url")
+                if not chans:
+                    return None
+                if channel and chans.get(channel):
+                    return chans.get(channel)
+                return (chans.get(FIRMWARE_CHANNEL)
+                        or chans.get("stable")
+                        or next(iter(chans.values()), None))
             except Exception:
                 return None
         try:

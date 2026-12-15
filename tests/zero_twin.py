@@ -64,7 +64,7 @@ def main():
     with open(zero_host.SYSTEM_DIR + "/sources", "w") as f:
         f.write(CONF["shelf"] + "\n")
     with open(zero_host.UPDATE_DIR + "/ota.json", "w") as f:
-        json.dump({"manifest_url": CONF["manifest"]}, f)
+        json.dump({"channels": {"stable": CONF["manifest"]}}, f)
 
     turn = zero_host.start()
     started = sorted(sys.modules)
