@@ -5372,9 +5372,13 @@ static int land_focus(uit_t *e, moy_ui_ctx_t *c, char ahead[UIT_ID_MAX + 1])
 }
 
 // A stop this frame drew answers to `key`: its id, or a menu row's words before its shortcut's
-// tab on either side ("Copy" and "Copy\tCtrl C").
+// tab on either side ("Copy" and "Copy\tCtrl C"); or `key` names an action, whose sites (a
+// stepper's sides, a dialog's buttons) are stops a later frame may draw.
 static int drew_named(uit_t *e, const char *key)
 {
+    for (int a = 0; a < e->nacts; a++)
+        if (!strcmp(uit_str(e, e->acts[a].name), key))
+            return 1;
     size_t kn = strcspn(key, "\t");
     for (int i = 0; i < e->nids; i++) {
         const char *id = e->ids[i].id;
