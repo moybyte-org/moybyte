@@ -226,7 +226,7 @@ def test_a_low_water_is_information_never_a_leak():
 
 
 def test_every_memory_is_a_figure_of_the_cycle():
-    """#81's last box: the code area by kind, PSRAM and internal SRAM by
+    """#320's last box: the code area by kind, PSRAM and internal SRAM by
     owner with their free, largest and low, the Python and Lua heaps."""
     for name in ("code used", "code free", "code held", "code python", "code lua",
                  "code aot", "code elf", "heap psram largest", "heap psram low",

@@ -562,7 +562,7 @@ def test_slim_strips_the_heavy_keys_and_rehydrate_refills_the_same_dict(tmp_path
 
 
 def test_a_rehydrated_entry_is_the_lean_load_of_its_folder(tmp_path):
-    """#81: the rehydrate fills the entry the shelf holds in C (moy_carts.load's
+    """#320: the rehydrate fills the entry the shelf holds in C (moy_carts.load's
     `into`) instead of building a second dict to merge: the entry and what it
     adds are, key for key, a lean load of the folder."""
     ws = build_ws(tmp_path)

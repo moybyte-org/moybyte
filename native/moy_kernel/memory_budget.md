@@ -254,7 +254,7 @@ undeclared growth, and a Python cart's is the heap's growth rule. A service
 on the Zeros keeps its `service_kib`.
 
 **The S3s' desk figure is 1 MB, their lent figure too (decided 2026-12-15,
-`ffacf74fa`; #81 has the readings).** Each size from 3 MB down to none was
+`ffacf74fa`; #320 has the readings).** Each size from 3 MB down to none was
 measured on the T-Deck and the CoreS3 over Doom, Jet Teapot, the Editor with
 Paint and Notes, Moy Mesh beside music, the switching check and the memory
 checks. At the desk the heap never reached the reserve at any size, so 3 MB

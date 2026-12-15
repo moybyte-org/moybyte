@@ -472,7 +472,7 @@ costs. A host has no area and runs no compiled Python cart.
   replaces, so its build puts the pool below its text, the writer places the
   extent so the text starts a flash page (`moy_code_place`'s `page_at`), and
   the start maps a page of PSRAM holding the pool below the text's pages.
-- **AOT** (WAMR XIP, #46; owner, 2026-12-04 and 2026-12-09): an extent of
+- **AOT** (WAMR XIP, #158; owner, 2026-12-04 and 2026-12-09): an extent of
   kind `MOY_CODE_KIND_AOT` holds one compiled cart's module file whole, its
   signature trailer included, filed under its folder and file name
   (`doom.moy/main.esp32s3.f2.aot`, which `code_area.forget` drops with the

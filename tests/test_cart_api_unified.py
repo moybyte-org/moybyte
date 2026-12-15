@@ -95,7 +95,7 @@ def _base_namespace():
 
 
 def test_a_run_binds_its_verbs_once_and_lets_its_world_go_at_its_end():
-    """#81: a Run's launches share one set of verbs (`Run.api`), each launch
+    """#320: a Run's launches share one set of verbs (`Run.api`), each launch
     pointing them at its own world in a namespace of its own, and
     `release_api` leaves nothing of the world reachable from them (the #66
     rule: a dead run's world is not held to the next start)."""

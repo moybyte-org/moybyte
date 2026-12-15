@@ -199,7 +199,7 @@ comparator with s11 its own).
 flash; big modules are the reason for it.** Its text in flash runs at the
 speed of its text in PSRAM (the prototype `s3native-xip-proto`, 3f1c6480e,
 measured on the T-Deck and the CoreS3 on 2026-12-12 and again after
-b538bc7dd and e17761bb7, #81): both go through one instruction cache, so in
+b538bc7dd and e17761bb7, #320): both go through one instruction cache, so in
 place is a PSRAM lever, and a big game needs its PSRAM. It replaced
 fba7f028b's every module relocated; built in 8b64791d5.
 

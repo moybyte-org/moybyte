@@ -156,7 +156,7 @@ miss; a method cache keyed by (type, name) is what would remove it.
   or the pack is built once and handed whole to one call (`map()`); the C draw
   gates on the root canvas (`7c5c8cfe0`) took the dispatch slice instead.
 - **A native module's text in flash on the S3s, for speed** (prototyped
-  2026-12-12, measured again 2026-12-15, #81): no faster than its text in
+  2026-12-12, measured again 2026-12-15, #320): no faster than its text in
   PSRAM, which the same instruction cache fetches. A big module runs in
   place for its PSRAM instead (`native/moy_elf/README.md`, In place on the
   S3s).

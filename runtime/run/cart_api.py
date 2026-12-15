@@ -165,7 +165,7 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
     gc-heap canvas ignores it. `run` is the Run it plays in (procs.Run): its
     view() and its clock are that run's.
 
-    THE VERBS ARE THE RUN'S, BOUND ONCE (#81). A Run keeps the verbs its
+    THE VERBS ARE THE RUN'S, BOUND ONCE (#320). A Run keeps the verbs its
     first launch made for its life (`Run.api`, this call's `bind`): a later
     launch points them at what it hands them and gets its own copy of the
     run's namespace, so it makes no closure and builds no dict of seventy

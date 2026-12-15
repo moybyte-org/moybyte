@@ -195,7 +195,7 @@ def loaded_sections(elf_path):
 # THE STATIC DRAM. The internal RAM an image's C keeps for good before its
 # heap is made: the initialised and the zeroed data (`.dram0.data` and
 # `.dram0.bss`). On a board without PSRAM (the C3) every byte of it is one
-# less in the one heap a service's start is admitted against (#81), so the
+# less in the one heap a service's start is admitted against (#320), so the
 # board pins it (`[image] static_dram_max` in its board.toml) and the build
 # fails above the pin, and also more than DRAM_SLACK below it until the pin
 # is lowered to the figure: a ratchet, so what a trim gave back is not
@@ -219,7 +219,7 @@ def dram_verdict(board, dram, pin):
     if dram > pin:
         return False, ("!! Moybyte BUILD FAILED: %s's static DRAM is %d bytes, %d over its "
                        "pin of %d ([image] static_dram_max in its board.toml). Each byte is "
-                       "one less in the heap a service's start is admitted against (#81): "
+                       "one less in the heap a service's start is admitted against (#320): "
                        "trim it (tools/image_ledger.py, THE STATIC DRAM), or raise the pin "
                        "with its reason." % (board, dram, dram - pin, pin))
     if dram < pin - DRAM_SLACK:

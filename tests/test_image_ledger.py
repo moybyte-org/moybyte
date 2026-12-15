@@ -119,7 +119,7 @@ def test_the_static_dram_pin_is_a_ratchet():
 
 def test_the_c3_pins_its_static_dram(tmp_path):
     """The C3's service starts are admitted against its one internal heap
-    (#81), so its image pins its static DRAM; a board with PSRAM need not."""
+    (#320), so its image pins its static DRAM; a board with PSRAM need not."""
     import board_config
     assert board_config.static_dram_max(os.path.join(ROOT, "firmware", "esp32c3_zero"))
     (tmp_path / "board.toml").write_text("[image]\nstatic_dram_max = 0\n")

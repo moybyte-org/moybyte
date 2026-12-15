@@ -152,9 +152,9 @@ floor_kib = 40
 # need where its app names none (zero_svc.need): what is left of the idle
 # heap past the floor, a service's COST and the first start's FIRST, less
 # the idle heap's spread between boots, which leaves little over (the
-# figures on #81): a block the idle board newly keeps refuses every
+# figures on #320): a block the idle board newly keeps refuses every
 # service's start at the idle desk, and the Zero's memory cycle then reads
-# its Lua runtime absent. Moy Mesh's state, its scripts' images held in flash (#81,
+# its Lua runtime absent. Moy Mesh's state, its scripts' images held in flash (#320,
 # native/moy_store/code_area.md section 5) and its collector paced at once
 # (THE PACE), stays well under it.
 ram_kib = 36

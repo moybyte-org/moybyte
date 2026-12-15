@@ -234,7 +234,7 @@ CYCLE_PREFIX = "leak "
 #     allocations fell (the drift's floors), and PSRAM's moves with a gc area;
 #   PSRAM outside gc: two readings' 32 KiB;
 #   the gc heap held, and the ledger's gc areas (`psram heap`): one area grown
-#     is no move (#62), a second is;
+#     is no move (#248), a second is;
 #   the gc heap live: what the console keeps of a run (its recent row, the
 #     log ring) is the same after each, so a few KiB is a leak's floor;
 #   the Lua heaps, the buffer registry and each PSRAM owner the ledger books
