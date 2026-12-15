@@ -23,7 +23,7 @@ import os
 
 import face_ctypes
 import native_build
-from moy_uitree_face import uit_pic_src_t as _PicSrc
+from moy_uitree_face import uit_doc_op_t as _Op, uit_pic_src_t as _PicSrc
 
 _DIR = os.path.join(native_build.ROOT, "native", "moy_uitree")
 
@@ -993,11 +993,6 @@ _EV_OP, _EV_EDITED = 1, 2
 _STEPS = ("insert", "complete", "indent", "outdent", "cut", "paste", "duplicate", "set_text")
 _LANGS = ("plain", "python", "lua", "json", "sgr", "markdown")
 _EACH = c.CFUNCTYPE(_I, c.c_void_p, c.POINTER(c.c_char), _Z, c.c_int32)
-
-
-class _Op(c.Structure):
-    _fields_ = [("pos", c.c_int32), ("cut", c.POINTER(c.c_char)), ("put", c.POINTER(c.c_char)),
-                ("cut_n", c.c_uint32), ("put_n", c.c_uint32)]
 
 
 def _dlib():
