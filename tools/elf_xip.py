@@ -1,4 +1,18 @@
 #!/usr/bin/env python3
+# Map (grep -n a name to jump there):
+#   XipError          why a module cannot run in place
+#   Elf               the sections, symbols and relocations of a linked module
+#   writes_s11        the instructions that write s11 (a function borrowing it)
+#   calls             the functions a function calls, for the pure-function check
+#   pure              whether a function that writes s11 may keep it
+#   dynamic_relas     the module's dynamic relocations
+#   analyse           a RISC-V module's plan: the auipcs rewritten, the GOT's slots
+#   analyse_xtensa    an S3 module's plan: its literal pool's words
+#   section           the plan as `.moy.xip`'s bytes
+#   make              rewrite a linked module in place (elf_cart's call)
+#   plain             a module make refuses, left for a P4 to relocate
+#   report            the census, printed
+#   main              the census and make commands
 """A module made to run in place from flash (native/moy_elf/moy_xip.h): its
 text and rodata stay where the code area wrote them, and its data and bss are
 RAM the console allocates at its start. A RISC-V module's code reaches that
