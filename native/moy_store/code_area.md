@@ -249,8 +249,9 @@ before any of it runs) runs main's source in its place
 
 **What is stored.** One extent a cart: a ROMFS image (MicroPython's
 `extmod/vfs_rom.c` format, `code_area.romfs`) of its `.mpy` files, filed under
-the cart's id and a signature of the files' names, sizes and times and the
-cart's version. Stock ROMFS is one immutable image in a partition named
+the cart's id and a signature of the files' names and bytes and the cart's
+version (a crc32, read a piece at a time: an edit that keeps a file's size
+and time is a new signature). Stock ROMFS is one immutable image in a partition named
 `romfs`, which cannot take a cart's install or removal on its own; each extent
 is its own image instead, which `vfs.VfsRom` mounts from any buffer.
 

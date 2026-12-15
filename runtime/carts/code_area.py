@@ -9,7 +9,7 @@
 #   current         whether a copy a console saved is this firmware's
 #   foreign         whether a load refused a copy as another VM's
 #   drop_copy       a copy this console cannot run, set aside
-#   signature       a compiled cart's code files' sizes and times, as one number
+#   signature       a compiled cart's code files' names and bytes, as one number
 #   installed       the live extent holding a cart's code at its signature, or None
 #   install         a compiled cart's code written into the area: the one writer
 #   forget          a cart's extents dropped (its removal)
@@ -310,20 +310,29 @@ def _code_files(cart):
 
 
 def signature(cart):
-    """One number for the cart's code files as they lie in its folder: their
-    names, sizes and times. An install over the same files keeps it; a new
-    version changes it. None when a file is missing."""
+    """One number for the cart's code as it reads: its version and each
+    code file's name and bytes, a crc32 over them read a piece at a time
+    into one buffer. An install over the same files keeps it; any other
+    bytes change it, an edit that keeps a file's size and time (FAT's two
+    seconds, a restore that keeps times) among them. None when a file is
+    missing."""
     base = cart.get("path")
-    if not base:
+    if not base or _crc32 is None:
         return None
-    text = "%s;" % (cart.get("version"),)
+    crc = _crc32(("%s;" % (cart.get("version"),)).encode())
+    buf = bytearray(2048)
     for name in _code_files(cart):
+        crc = _crc32(name.encode(), crc)
         try:
-            st = os.stat(base + "/" + name)
+            with open(base + "/" + name, "rb") as f:
+                while True:
+                    k = f.readinto(buf)
+                    if not k:
+                        break
+                    crc = _crc32(buf if k == len(buf) else memoryview(buf)[:k], crc)
         except OSError:
             return None
-        text += "%s:%d:%d;" % (name, st[6], st[8])
-    return _crc32(text.encode()) & 0x7FFFFFFF
+    return crc & 0x7FFFFFFF
 
 
 def installed(cart, sig=None):
