@@ -222,6 +222,13 @@ addon  = "/moy/carts"
 # One factory slot (boards/MOYBYTE_C3_ZERO/partitions-moybyte-c3-zero.csv has
 # the arithmetic). Only the slot-fit guard (#168) holds it, as on every board.
 headroom_floor_kib = 0
+# static_dram_max: the image's static DRAM (.dram0.data + .dram0.bss, read
+# from its ELF by tools/image_ledger.py, THE STATIC DRAM), pinned. With no
+# PSRAM every byte of it is one less in the heap a service's start is
+# admitted against beside the floor ([services]), so the build fails above
+# the pin and, as a ratchet, more than 256 bytes under it until the pin is
+# lowered to the figure.
+static_dram_max = 45952
 
 [serial]
 # The chip's own USB-Serial/JTAG, opened like the XIAO's: both lines HIGH,

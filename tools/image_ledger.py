@@ -2,6 +2,7 @@
 # Map (grep -n a name to jump there):
 #   part_of          which part of the image a linked input is
 #   loaded_sections  the ELF's sections that take flash
+#   static_dram      the internal RAM an image's C keeps for good, and its pin
 #   map_inputs       the linker map's inputs, by size
 #   frozen_module    which frozen module a section belongs to
 #   breakdown        an image split by part, C module and frozen module
@@ -27,6 +28,10 @@
                                                board's records (a commit or a
                                                date each), by part, by C
                                                module and by frozen module
+    python3 tools/image_ledger.py dram BOARD_DIR BUILD_DIR
+                                               fail a build whose static DRAM
+                                               is off its board's pin (THE
+                                               STATIC DRAM)
     python3 tools/image_ledger.py record BOARD_DIR BUILD_DIR APP_BIN
                                                what every board's build runs
                                                before its size guard; it
@@ -161,9 +166,8 @@ def part_of(path):
 
 # -- the ELF and the map --------------------------------------------------------
 
-def loaded_sections(elf_path):
-    """{name: size} of the ELF's allocated PROGBITS sections: what an app image
-    carries (ELF32, little-endian: both the S3's Xtensa and the P4's RISC-V)."""
+def elf_sections(elf_path):
+    """[(name, type, flags, size)] of an ELF32 little-endian file's sections."""
     with open(elf_path, "rb") as f:
         data = f.read()
     if data[:4] != b"\x7fELF" or data[4] != 1 or data[5] != 1:
@@ -178,11 +182,65 @@ def loaded_sections(elf_path):
         end = data.index(b"\0", strtab + off)
         return data[strtab + off:end].decode()
 
-    out = {}
-    for sh_name, sh_type, flags, _addr, _off, size, *_ in heads:
-        if sh_type == 1 and flags & 2 and size:
-            out[name(sh_name)] = size
-    return out
+    return [(name(h[0]), h[1], h[2], h[5]) for h in heads]
+
+
+def loaded_sections(elf_path):
+    """{name: size} of the ELF's allocated PROGBITS sections: what an app image
+    carries (ELF32, little-endian: both the S3's Xtensa and the P4's RISC-V)."""
+    return {name: size for name, sh_type, flags, size in elf_sections(elf_path)
+            if sh_type == 1 and flags & 2 and size}
+
+
+# THE STATIC DRAM. The internal RAM an image's C keeps for good before its
+# heap is made: the initialised and the zeroed data (`.dram0.data` and
+# `.dram0.bss`). On a board without PSRAM (the C3) every byte of it is one
+# less in the one heap a service's start is admitted against (#81), so the
+# board pins it (`[image] static_dram_max` in its board.toml) and the build
+# fails above the pin, and also more than DRAM_SLACK below it until the pin
+# is lowered to the figure: a ratchet, so what a trim gave back is not
+# spent again unseen.
+STATIC_DRAM = (".dram0.data", ".dram0.bss")
+DRAM_SLACK = 256
+
+
+def static_dram(elf_path):
+    """The image's static DRAM in bytes, None where its ELF has neither
+    section."""
+    got = [size for name, _t, _f, size in elf_sections(elf_path) if name in STATIC_DRAM]
+    return sum(got) if got else None
+
+
+def dram_verdict(board, dram, pin):
+    """(ok, message) for a build's static DRAM against its board's pin (THE
+    STATIC DRAM); a board with no pin passes."""
+    if pin is None or dram is None:
+        return True, None
+    if dram > pin:
+        return False, ("!! Moybyte BUILD FAILED: %s's static DRAM is %d bytes, %d over its "
+                       "pin of %d ([image] static_dram_max in its board.toml). Each byte is "
+                       "one less in the heap a service's start is admitted against (#81): "
+                       "trim it (tools/image_ledger.py, THE STATIC DRAM), or raise the pin "
+                       "with its reason." % (board, dram, dram - pin, pin))
+    if dram < pin - DRAM_SLACK:
+        return False, ("!! Moybyte BUILD FAILED: %s's static DRAM is %d bytes, %d under its "
+                       "pin of %d: lower [image] static_dram_max in its board.toml to %d, "
+                       "so what was given back stays given (THE STATIC DRAM's ratchet)."
+                       % (board, dram, pin - dram, pin, dram))
+    return True, "Static DRAM: %d bytes of %s's pin of %d" % (dram, board, pin)
+
+
+def dram_main(argv):
+    ap = argparse.ArgumentParser(prog="image_ledger.py dram")
+    ap.add_argument("board_dir")
+    ap.add_argument("build_dir", help="the port's build directory (its micropython.elf)")
+    a = ap.parse_args(argv)
+    ota, _floor = board_config.headroom_floor(a.board_dir)
+    ok, msg = dram_verdict(ota, static_dram(os.path.join(a.build_dir, "micropython.elf")),
+                           board_config.static_dram_max(a.board_dir))
+    if msg:
+        print(msg, file=sys.stdout if ok else sys.stderr)
+    return 0 if ok else 1
 
 
 _HEX = r"0x([0-9a-fA-F]+)"
@@ -410,6 +468,7 @@ def make_record(board_dir, build_dir, app_bin, date=None, commit=None):
         "floor": floor,
         "partitions": [list(r) for r in rows],
         "addon": _addon(app_bin),
+        "dram": static_dram(os.path.join(build_dir, "micropython.elf")),
         **got,
     }
 
@@ -740,6 +799,8 @@ def main(argv=None):
         return record_main(argv[1:])
     if argv[:1] == ["diff"]:
         return diff_main(argv[1:])
+    if argv[:1] == ["dram"]:
+        return dram_main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--boards", help="comma-separated board ids (default: every "
                     "board with records)")
