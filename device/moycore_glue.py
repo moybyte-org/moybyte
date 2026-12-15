@@ -422,10 +422,12 @@ class MoycoreRun:
         # installed chunk in place (native/moy_play/moy_play.h, THE SCRIPTS)
         # -- the run_begin below resolves them, before its state is made, so
         # the state holds the images of those in the code area. A run with
-        # no folder (a script, a harness's bare project) hands its text.
+        # no folder (a script, a harness's bare project) hands its text: a
+        # script's `path` is its file (player.SCRIPT_TYPE), never a folder.
         # `_moy_pre` (the UI tree's layer) loads ahead of either.
         cart = getattr(project, "cart", None) or {}
-        folder = cart.get("path") if hasattr(cart, "get") else None
+        folder = (cart.get("path") if hasattr(cart, "get") and cart.get("type") != "script"
+                  else None)
         chunks = cart_chunks(ns, None if folder else src)
         # Only a game's VM takes internal SRAM: the speed lever the
         # SRAM-first allocator is (moycore_lua.c, THE BOUND) is its frame's,
