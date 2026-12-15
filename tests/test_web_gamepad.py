@@ -3,7 +3,7 @@ Gamepad API once a frame (firmware/web_runner/page_tail.js, GP_BTN) and its
 presses reach the console as a board's do, from their own source.
 
 * the page's mapping names only the table's buttons, on the standard
-  mapping's places, and its shoulders type the tab keys Q and E;
+  mapping's places, and its shoulders are the `l` and `r` buttons;
 * a pad connecting joins the inputs as the `pad` kind and is the input in
   use, so its focus and its keys show before its first press; the last one
   leaving releases what it held and gives the board's first input back;

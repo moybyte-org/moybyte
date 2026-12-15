@@ -19,7 +19,8 @@ gallery. No device needed. Drive it live (pygame) or headlessly via a script.
   #            window's close quits the sim.
   #   A GAMEPAD (SDL's game controller mapping) is the boards' pad, as the
   #            browser page's: A B X Y, Back = select, Start = the console's
-  #            key, Guide = home, d-pad and left stick; L and R type Q and E.
+  #            key, Guide = home, d-pad and left stick; L and R are the l and r
+  #            buttons, which step tabs outside a game.
   #   The T-Deck's own keys differ ON PURPOSE (it has no arrows, and its Z/X sit
   #   under the WASD thumb): there it is WASD + L/K. Same buttons, two keyboards.
   #   The code editor is FULL-SCREEN: letters type, the bottom symbol palette

@@ -19,10 +19,10 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
   out) is one cascade: a menu, a fullscreen game's pause (over the game Editor
   Junior's Play put full screen, straight back to Junior instead), the
   toolkit's step, the surface's own page step, then leaving the surface.
-- TABS (`tab_step`): Q and E, a gamepad's L and R (they type Q and E) and
-  a desk keyboard's Ctrl+Tab and Ctrl+PgUp/PgDn step the holder's tabs,
-  else the Editor's, wherever no text is typed; Ctrl+PgUp/PgDn, which type
-  none, where text is typed too (a gamepad's L and R press them there).
+- TABS (`tab_step`): Q and E and a desk keyboard's Ctrl+Tab and
+  Ctrl+PgUp/PgDn step the holder's tabs, else the Editor's, wherever no
+  text is typed; a gamepad's L and R (the `l` and `r` buttons, which type
+  nothing) and Ctrl+PgUp/PgDn, which type none, where text is typed too.
 - CONTEXT (`context`): a secondary press (a mouse's right button) or a
   finger held still `LONG_PRESS_MS` (`InputRouter`) asks the surface under
   it for the menu of what is there (`Layer.context`); on a text editor
