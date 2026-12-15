@@ -49,11 +49,11 @@ def _deny_source(monkeypatch, cart, times):
     real = store.load
     left = [times]
 
-    def fake(path, lean=False):
+    def fake(path, *rest):
         if path == cart["path"] and left[0] > 0:
             left[0] -= 1
             return None
-        return real(path, lean)
+        return real(path, *rest)
 
     monkeypatch.setattr(store, "load", fake)
     return left
