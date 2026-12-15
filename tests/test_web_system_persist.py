@@ -82,7 +82,7 @@ def test_theme_settings_and_badges_survive_a_reload(tmp_path):
     # The first load's own writes reached the store, the stored rows with them.
     sysdoc = _doc(tree, SETTINGS)
     assert sysdoc["theme"] == "blocks" and sysdoc["show_fps"] is False, sysdoc
-    assert sysdoc.get("desk_mru"), \
+    assert sysdoc.get("plays"), \
         "the run this load recorded never reached the store: %r\n%r" % (
             sysdoc, first["BATCHES"])
     names = json.loads(tree.read_text())
@@ -101,7 +101,7 @@ def test_theme_settings_and_badges_survive_a_reload(tmp_path):
     assert st["theme"]["name"] == "blocks" and st["theme"]["variant"] == "dark", st["theme"]
     assert st["show_fps"] is False
     assert "first_open" in st["ach"], st["ach"]
-    assert st["system"].get("desk_mru") == sysdoc["desk_mru"]
+    assert st["system"].get("plays") == sysdoc["plays"]
 
 
 def test_a_stored_console_from_before_the_apps_prefs_steps_through_the_door(tmp_path):

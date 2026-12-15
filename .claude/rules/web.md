@@ -311,7 +311,7 @@ nor those docs will warn you about:
   parent and proves nothing, so the page watches it only when the pull
   answered (the worker's `seeded` list); firmware without it 404s the pull and
   400s the batch, and that page keeps them in the tab. Cart paths in
-  `favorites`/`plays`/`desk_mru` cross as folder names and land under each
+  `favorites`/`plays` cross as folder names and land under each
   side's own carts root.
 - **The apps' private folders are a FOURTH root** (`moy_sync.APPS_ROOT`), all
   bytes, with one writer per mode (`docs/os_2026-11/between_apps.md` §2): what

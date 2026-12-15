@@ -787,9 +787,9 @@ def test_a_proven_app_opens_with_no_settings_write(tmp_path, monkeypatch):
     ws = build_ws(tmp_path)
     writes = _count_writes(monkeypatch)
     _open(ws, "Notes")
-    assert len(writes) == 1                  # the arm, carrying the recent rows
+    assert len(writes) == 1                  # the arm, carrying the play record
     notes = ws.cart["path"]
-    assert writes[0]["desk_mru"][0] == notes
+    assert notes in writes[0]["plays"]
     _frames(ws, CrashGuard.HEAL_FRAMES + 1)
     assert writes[-1][crash_guard.KEY]["proven"]["moybyte.notes"]   # the heal
     ws.home.go_home()

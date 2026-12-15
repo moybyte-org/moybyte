@@ -405,7 +405,7 @@ def test_the_theme_and_badges_survive_a_reload(tmp_path):
         assert back["theme"] == "nikola", back
         assert "first_open" in back["ach"], \
             "the badge earned on the last load is gone: %r\n%s" % (back, out[-3000:])
-        assert back["mru"] >= 1, "the run the last load recorded is gone: %r" % back
+        assert back["plays"] >= 1, "the run the last load recorded is gone: %r" % back
         assert js[-1].startswith("loaded "), js[-1]
     finally:
         server.terminate()

@@ -111,14 +111,12 @@ class CartManager:
     # Both ride the SAME system/settings persistence Settings already uses for
     # theme/font/OTA channel (ws.system.set, which persists) -- no new
     # store surface. `favorites` is a plain path list (order = the order a kid
-    # starred them, oldest first); `desk_mru` (issue #105's own naming note) is a
-    # capped most-recently-run path list, newest first. Cart identity is the
-    # store PATH (stable across a rename/rescan, unlike an in-memory dict).
+    # starred them, oldest first). Cart identity is the store PATH (stable
+    # across a rename/rescan, unlike an in-memory dict).
     # `plays` (docs/history/look_2026-10.md step 18) maps a path to [count, day]: how
     # many times it was run and the day of the last run as YYYYMMDD, 0 where
     # the board had no wall clock. A value of any other shape reads as absent.
 
-    _MRU_CAP = 8          # how many recents system/settings remembers
     _PLAYS_CAP = 64       # how many carts' play records it keeps
 
     def __init__(self, ws, handle, carts=None):
@@ -151,10 +149,6 @@ class CartManager:
         self._plays_stamp = -1
         self._plays = {}
         self._plays_buf = None
-        # The recents (`desk_mru`), the same way.
-        self._mru_text = None
-        self._mru_gen = -1
-        self._mru = []
 
     # -- the roster ----------------------------------------------------------
 
@@ -517,51 +511,19 @@ class CartManager:
         ws.mark_dirty()
 
     def note_recent(self, cart):
-        """Record `cart` as most-recently-run: move its path to the front of
-        system/settings' `desk_mru` list (issue #105's naming), capped at
-        _MRU_CAP, and count the run (`_note_play`). Called from every
+        """Count a run of `cart` (`_note_play`). Called from every
         launcher-driven run/open (open/open_app) -- a pseudo tile (no path) is
         never recorded.
 
-        The rows change and are not written here: a settings write is the
+        The row changes and is not written here: a settings write is the
         slowest thing an open does (two of them were half the T-Deck's app
         open), and what it records is a convenience. The next write of the
-        rows carries them -- the crash guard's arm, a setting -- and the end
-        of the run and `go_home` flush them (`flush_recent`); a power pull
+        rows carries it -- the crash guard's arm, a setting -- and the end
+        of the run and `go_home` flush it (`flush_recent`); a power pull
         before either forgets this one run."""
         path = cart.get("path") if cart else None
-        if not path:
-            return
-        rows = self.ws.system
-        mru = self._mru_rows()              # read before the plays write moves gen
-        self._note_play(path)
-        if not mru or mru[0] != path:       # a run of the first changes nothing
-            if path in mru:
-                mru.remove(path)
-            mru.insert(0, path)
-            del mru[self._MRU_CAP:]
-            self._mru_text = json.dumps(mru)
-            rows.set_text("desk_mru", self._mru_text, persist=False)
-        # The recents' cache holds what its write left (the plays' its
-        # stamp), so the next launch reads neither row while nothing else
-        # writes them.
-        self._mru_gen = rows.gen()
-
-    def _mru_rows(self):
-        """The `desk_mru` paths, newest first: the list `note_recent` keeps
-        in place, read again only when the row's text changed under it."""
-        rows = self.ws.system
-        g = rows.gen()
-        if g == self._mru_gen:
-            return self._mru
-        self._mru_gen = g
-        text = rows.text("desk_mru")
-        if text != self._mru_text:
-            self._mru_text = text
-            got = rows.get("desk_mru", None)
-            self._mru = ([p for p in got if isinstance(p, str)]
-                         if isinstance(got, list) else [])
-        return self._mru
+        if path:
+            self._note_play(path)
 
     def flush_recent(self):
         """Write the rows `note_recent` left unwritten, if any: nothing when
@@ -628,19 +590,6 @@ class CartManager:
         rows = self.ws.system
         rows.set_text("plays", buf, persist=False)
         self._plays_stamp = rows.stamp("plays")
-
-    def recent(self):
-        """The desk_mru path list resolved back to live cart dicts (newest first),
-        silently dropping any path that no longer scans (deleted/renamed since).
-        Read-only convenience for a future recents surface; #105 only settled the
-        system/settings key, not where it renders."""
-        by_path = {c.get("path"): c for c in self.all if c.get("path")}
-        out = []
-        for path in self.ws.system.get("desk_mru", []):
-            c = by_path.get(path)
-            if c is not None:
-                out.append(c)
-        return out
 
 
 def _cut_member(buf, k):

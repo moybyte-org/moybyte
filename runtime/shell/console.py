@@ -3025,7 +3025,7 @@ class Workstation:
             return
         self.close_popover()           # the run is not drawn under a bar popover
         selected = cart if cart is not None else self.launcher.selected()
-        self.carts.note_recent(selected)   # #105 desk_mru: every launcher-tap run counts
+        self.carts.note_recent(selected)   # every launcher-tap run counts
         self.search_typing = False     # a RUN always ends any in-progress query typing
         # SYSTEM APPS (docs/app_api_v1.md): a cartridge identity backed by a
         # responsive system process. Deliberately NOT the Player: the Player is
