@@ -162,8 +162,10 @@ def forget_wifi(ssid, root=CARTS_DIR):
 # writes the file through the same two while no VM runs. A line that is not
 # `key = <JSON>` (a blank line and a `#` comment aside) is passed over and
 # logged, the rest still read. The legacy `system.json` beside the carts dir
-# reads as ABSENT (CLAUDE.md, no store migrations): a console with only that
-# file starts on the defaults and writes this one. Written atomically and read
+# reads as ABSENT: a store format changes only through `sweep_store`'s
+# FORMAT_STEPS, and no legacy reader stands beside it (CLAUDE.md, the one
+# door). A console with only that file starts on the defaults and writes this
+# one. Written atomically and read
 # through `_read_recover`, so an interrupted publish heals from its backup like
 # every store write.
 

@@ -328,8 +328,9 @@ current and the next slide's images only.
 ### The document
 
 A story is a document of its own, the JSON below and the images it uses,
-not a cart. By the repo's rule (no store migrations before users,
-CLAUDE.md "Settled") Storybook reads only this format, strictly: an old
+not a cart. A store format changes only through `sweep_store`'s
+`FORMAT_STEPS` (CLAUDE.md "Settled", the one door), and no legacy reader
+stands beside it, so Storybook reads only this format, strictly: an old
 story cart's `moydeck-v1` `deck.json` is not a story, and the cart stays a
 cart, which Make opens. No seed cart is a story, so no seed version moves.
 

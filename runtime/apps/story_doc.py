@@ -32,7 +32,8 @@ half baked beside it, `<image>_h`). The document, `moystory-2`:
 
 `read` takes this format alone: anything else -- an old story cart's
 `moydeck-v1`, a key too many, a value out of its range -- reads as absent
-(None), by the repo's rule (no store migrations before there are users).
+(None): a store format changes only through `sweep_store`'s FORMAT_STEPS,
+and no legacy reader stands beside it (CLAUDE.md, the one door).
 
 `Story` holds an open story and its edits. Undo keeps what an edit
 changed, as the document's own values: a slide's index and its objects
