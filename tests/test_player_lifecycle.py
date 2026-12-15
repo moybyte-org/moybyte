@@ -115,8 +115,6 @@ def test_the_exit_boundary_reports_the_sram_headroom_the_run_had(tmp_path, capsy
     for. None, never zeros: "fitted with nothing to spare" and "could not have
     tipped at all" are different answers.
     """
-    import sys
-    import types
     from runtime import host_app
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     _open_game(ws)                                  # a Python cart
@@ -125,9 +123,11 @@ def test_the_exit_boundary_reports_the_sram_headroom_the_run_had(tmp_path, capsy
     assert ws.run.player.sram_report() is None, \
         "a Python cart run reported an allocator it does not have"
 
-    fake = types.ModuleType("moycore")
-    fake.sram_report = lambda: (21504, True, 24576)
-    monkeypatch.setitem(sys.modules, "moycore", fake)
+    # The host's moycore with a Lua run's report: the next Python run still
+    # reads its sheet through it (moycore.sheet_read).
+    import moycore
+    monkeypatch.setattr(moycore, "sram_report", lambda: (21504, True, 24576),
+                        raising=False)
     ws.diag_live = True
     ws.run.player.lua = type("L", (), {"close": lambda _s: None})()
     ws.home.go_home()                                    # release_world, the boundary
