@@ -1782,6 +1782,47 @@ def test_a_lua_run_after_a_stopped_match_opens_once(tmp_path):
     assert starts == [1], "the run was started %d times" % len(starts)
 
 
+def test_a_guest_whose_last_match_run_ended_to_the_desk_opens_the_next_match_s_cart(tmp_path):
+    """Two matches in a row on the desk tier (the P4's shape). The first
+    match's run ends to its caller, which closes its window and keeps the
+    cart the open project; the next START opens the cart again, window and
+    all. Re-running it in place started a run with no place on screen: on
+    glass every second match's guest sat at the desk, live at frame 0, and
+    sent nothing while the host gave up."""
+    from ws_helpers import build_desktop_ws
+
+    air, clock = _Air(), _Clock()
+    host = _link(air, clock, b"\x01" * 6, "cores3", "Ada")
+    ws = build_desktop_ws(tmp_path)
+    ws.link = moy_espnow.EspNowLink(board="p4", name="Bo", ticks_ms=clock,
+                                    radio=_FakeRadio(air, b"\x02" * 6),
+                                    wlan=_FakeWlan(b"\x02" * 6),
+                                    launch=moy_espnow.launch_cart)
+    ws.link.start()
+    wsh = _Ws()
+    for match in (1, 2):
+        _join_lobby(host, ws.link, clock, wsh, ws, cart="Brick Siege Lua",
+                    cart_id="moybyte.brick_siege_lua")
+        assert host.lobby_start(wsh) is True
+        ws.link.poll(ws)
+        for _ in range(3):
+            ws.frame(0.016)
+        assert ws.cart["title"] == "Brick Siege Lua"
+        assert ws.procs.front_shown(), "match %d's cart has no window" % match
+        assert ws.netplay is not None and ws.link._m.live
+        # The run ends to its caller (quit(), the kernel's `end`): the desk
+        # comes back with the cart still the open project.
+        ws.spine.exit_to_caller()
+        for _ in range(3):
+            ws.frame(0.016)
+        assert not ws.procs.front_shown() and ws.cart["title"] == "Brick Siege Lua"
+        host.end_match(wsh)
+        ws.link.end_match(ws)
+        clock.advance(10)
+        host.poll(wsh)
+        ws.link.poll(ws)
+
+
 # -- two whole consoles, one cart -----------------------------------------------
 
 def _cart_world(ws):

@@ -1473,7 +1473,10 @@ def _cart_buttons():
 
 def launch_cart(ws, title):
     """The guest's half: open the cart the host named. The kid may already be
-    playing it -- a match start or host restart re-runs it from frame zero."""
+    playing it -- a match start or host restart re-runs it from frame zero,
+    where it shows. A cart that is only the open project (its run ended to
+    its caller, which on the desk closes its window) is opened again: a
+    re-run there has no place on screen, and nothing ticks its match."""
     want = (title or "").lower()
     if not want:
         return False
@@ -1481,7 +1484,9 @@ def launch_cart(ws, title):
     if ps is not None and ps.open:
         ps.close()
     open_now = getattr(ws, "cart", None)
-    if open_now and str(open_now.get("title") or "").lower() == want:
+    procs = getattr(ws, "procs", None)
+    if open_now and str(open_now.get("title") or "").lower() == want \
+            and (procs is None or procs.front_shown()):
         return bool(ws.start(plan="nearby"))
     items = getattr(ws.launcher, "items", [])
     for i in range(len(items)):
