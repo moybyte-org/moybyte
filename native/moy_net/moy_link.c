@@ -52,6 +52,17 @@ static void on_recv(const esp_now_recv_info_t *info, const uint8_t *data,
     portEXIT_CRITICAL(&s_latch);
 }
 
+// The ring off the latch, given back: a stop's, and a start's that failed.
+static void ring_free(void) {
+    portENTER_CRITICAL(&s_latch);
+    uint8_t *buf = s_ring.buf;
+    s_ring.buf = NULL;
+    s_ring.cap = 0;
+    s_ring.head = s_ring.used = 0;
+    portEXIT_CRITICAL(&s_latch);
+    moy_kfree(buf);
+}
+
 int moy_link_start(uint32_t rxbuf) {
     if (s_up) {
         return ESP_OK;
@@ -67,13 +78,17 @@ int moy_link_start(uint32_t rxbuf) {
         portEXIT_CRITICAL(&s_latch);
         moy_kfree(old);
     }
+    // A radio that will not start (a C6 slave with no ESP-NOW shim) keeps no
+    // ring: the start is retried whole, the ring with it.
     esp_err_t err = esp_now_init();
     if (err != ESP_OK) {
+        ring_free();
         return err;
     }
     err = esp_now_register_recv_cb(on_recv);
     if (err != ESP_OK) {
         esp_now_deinit();
+        ring_free();
         return err;
     }
     s_up = 1;
@@ -99,16 +114,12 @@ void moy_link_stop(void) {
     esp_now_deinit();
     s_up = 0;
     portENTER_CRITICAL(&s_latch);
-    s_ring.head = s_ring.used = 0;
     s_rssi_head = s_rssi_n = 0;
     s_last_has = false;
+    portEXIT_CRITICAL(&s_latch);
     // The ring goes with the match, made again at the next (moy_link_start),
     // so no block of it outlasts the page that started it.
-    uint8_t *buf = s_ring.buf;
-    s_ring.buf = NULL;
-    s_ring.cap = 0;
-    portEXIT_CRITICAL(&s_latch);
-    moy_kfree(buf);
+    ring_free();
 }
 
 bool moy_wifi_txp_lowered(void);   // the WiFi driver's (moy_net.h)
