@@ -1574,6 +1574,15 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
         ends = c->walk;                 // Home or End still on its way past the stops drawn
     }
     c->walk = 0;
+    // PgUp or PgDn still owed the steps the last frame had no stops for: the stops it asked
+    // past the view (mua_beyond's reach) are this frame's to take
+    int pwalk = 0;
+    if (c->pwalk && !ends && !pg && !in[MOY_UI_IN_BTNP]) {
+        pwalk = c->pwalk;
+        pg = pwalk < 0 ? -1 : 1;
+    }
+    c->pwalk = 0;
+    c->reach = 0;
     if (!off) {
         // the steps each direction makes: its press edge, its repeats and
         // the steps last frame's roll had no stop for yet, which a step the
@@ -1650,18 +1659,33 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
             // and PgDn a view of them less one
             int one = (ends ? ends : pg) < 0 ? MOY_UI_B_UP : MOY_UI_B_DOWN;
             int k = n;
-            if (!ends) {
+            if (pwalk) {
+                k = pwalk < 0 ? -pwalk : pwalk;
+            } else if (!ends) {
                 int h = f->page != NO_PAGE && f->page < n ? v[f->page].b.h : 2 * f->b.h;
                 k = h / (f->b.h > 0 ? f->b.h : 1) - 1;
                 k = k > 1 ? k : 1;
             }
-            for (const moy_ui_stop_t *at = f; k > 0; k--) {
+            int in_pg = f->page != NO_PAGE && f->page < n;
+            for (const moy_ui_stop_t *at = f; k > 0;) {
                 int t = nearest_of(v, n, at, one, f->page);
                 if (t < 0) {
                     break;
                 }
                 to = t;
                 at = &v[t];
+                k--;
+                if (!ends && !pwalk && in_pg && !mua_rc_meets(mua_rc_of(at->b), mua_rc_of(v[f->page].b))) {
+                    break;              // past the view the kept stops skip what lies between
+                }
+            }
+            if (!ends && !pwalk && k > 0 && to >= 0 && in_pg) {
+                // a page of stops runs past the ones the frame kept past its view: the next
+                // frame keeps the k stops on from there (mua_beyond), and the one after takes them
+                c->pwalk = (int16_t)(pg * k);
+                c->reach = (int16_t)(pg * k);
+                c->reach_pg = v[f->page].id;
+                c->owe = 1;
             }
             if (ends && f->page != NO_PAGE && (to >= 0 || moy_ui_api_moving(c))) {
                 // the page's stops past the ones drawn are the next frame's,
@@ -2907,10 +2931,13 @@ void mua_sig_int(moy_ui_ctx_t *c, int32_t v) {
 
 // A stop asked for at box b: whether it lies wholly past the view of the
 // page it is clipped to (as `clipped` judges it), and if so whether it takes
-// a stop. Of those only the lines an arrow, Tab or Shift+Tab steps onto next
-// do, which the reveal then scrolls in: the line nearest the view on each
-// side, the focused stop and the line on each side of it, and the activated
-// and the pressed stop (and the first drawn while focus is free). So the
+// a stop. Of those only the stops a key steps onto next do, which the reveal
+// then scrolls in: the line nearest the view on each side (an arrow's, Tab's),
+// the page's first stop and its last line (Home's, End's), the focused stop
+// and the line on each side of it, the activated and the pressed stop (and
+// the first drawn while focus is free), and for a PgUp or PgDn the last
+// frame's walk ran out on, a page of stops past the view its way (`reach`,
+// the steps owed, which the next frame's begin takes: `pwalk`). So the
 // stops one frame records are bounded by what its views show, never by how
 // long a page runs. BEY_RUN: it is of the run of stops the frame recorded
 // last past the view, which a later line replaces (the line before the
@@ -2949,7 +2976,7 @@ static int mua_beyond(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags) {
     if (c->bey_pg != pg) {
         c->bey_pg = (uint8_t)pg;
         c->bey_bn = NO_PAGE;
-        c->bey_a = c->bey_k = 0;
+        c->bey_a = c->bey_k = c->bey_r = 0;
     }
     if (id == c->focus) {
         c->bey_k = 1;                   // the line after it is the next it steps onto
@@ -2958,7 +2985,16 @@ static int mua_beyond(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags) {
     if (id == c->act || id == c->press) {
         return BEY_IN;
     }
+    int reach = c->reach != 0 && c->cur[pg].id == c->reach_pg ? c->reach : 0;
+    if (!(vert ? after_y : after_x) && c->n_cur == pg + 1) {
+        return BEY_IN;                  // the page's first stop: where Home goes
+    }
     if (vert ? after_y : after_x) {
+        if (reach > 0 && c->bey_a == 1 && !spans_meet(lo, hi, c->bey_alo, c->bey_ahi)
+            && c->bey_r < reach) {
+            c->bey_r++;
+            return BEY_IN;              // PgDn's: the stops a page on past the view
+        }
         if (!c->bey_a) {
             c->bey_a = 1;
             c->bey_alo = (int16_t)lo;
@@ -2985,7 +3021,23 @@ static int mua_beyond(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags) {
     if (run && spans_meet(lo, hi, c->bey_blo, c->bey_bhi)) {
         return BEY_RUN;
     }
-    if (run && (c->n_deck_cur == 0 || c->deck_cur[c->n_deck_cur - 1].stop < c->bey_b0)) {
+    int deck = c->n_deck_cur == 0 || c->deck_cur[c->n_deck_cur - 1].stop < c->bey_b0;
+    if (run && deck && reach < 0 && !(vert ? after_y : after_x)) {
+        // PgUp's: the run keeps the last stops before the view, a page of them
+        int len = c->n_cur - c->bey_b0, drop = len - (-reach - 1);
+        if (drop > 0) {
+            for (int i = 0; i < drop; i++) {
+                bey_note(c, c->cur[c->bey_b0 + i].id);
+            }
+            memmove(&c->cur[c->bey_b0], &c->cur[c->bey_b0 + drop],
+                    (size_t)(len - drop) * sizeof(moy_ui_stop_t));
+            c->n_cur = (uint8_t)(c->n_cur - drop);
+        }
+        c->bey_blo = (int16_t)lo;
+        c->bey_bhi = (int16_t)hi;
+        return BEY_RUN;
+    }
+    if (run && deck) {
         while (c->n_cur > c->bey_b0) {
             bey_note(c, c->cur[--c->n_cur].id);
         }

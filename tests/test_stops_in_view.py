@@ -149,3 +149,38 @@ def test_a_click_reaches_every_row_of_a_long_scroll_once_the_wheel_brings_it_in(
         assert "past the ones it records" not in capsys.readouterr().out
     finally:
         done()
+
+
+def test_home_end_and_the_page_keys_reach_rows_past_the_view(capsys):
+    """Home and End land on the scroll's first and last row, and PgDn and
+    PgUp step a view of rows less one each time, as far past the view as
+    that reaches: the page's first and last stops are always kept, and a
+    page step the kept stops run out on takes the rest from the stops the
+    next frame keeps for it."""
+    from runtime import moy_input as mi
+    ws, drv, app, settle, most, done = _rows("tdeck_320x240_fs1_dark")
+    try:
+        e = app.engine
+
+        def key(code):
+            drv.key_down(code)
+            drv.frame(DT)
+            drv.key_up(code)
+            settle(30)
+            f = e._focus_key()
+            assert _inside(e._ui.box(f), _view(e)), f
+            return int(f.split("/")[0][1:])
+        assert e._focus_key() == "r0/pick"
+        a = key(mi.KEY_PGDN)
+        b = key(mi.KEY_PGDN)
+        c = key(mi.KEY_PGDN)
+        assert 2 < a and b - a == a and c - b == a, (a, b, c)
+        assert key(mi.KEY_END) == N - 1
+        d = key(mi.KEY_PGUP)
+        assert key(mi.KEY_PGUP) == d - a == N - 1 - 2 * a, d
+        assert key(mi.KEY_HOME) == 0
+        assert key(mi.KEY_END) == N - 1
+        assert most[0] < 40, most[0]
+        assert "past the ones it records" not in capsys.readouterr().out
+    finally:
+        done()
