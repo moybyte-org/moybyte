@@ -52,13 +52,14 @@ def test_every_verb_of_the_api_doc_has_a_page_and_the_parts_their_pages():
 
 
 def test_every_page_is_on_a_tab_of_the_rail_and_it_opens_on_start_here():
-    """A page whose kind is no part of the rail could never be picked."""
+    """Every page belongs to one of Learn, Do, or Look up, and the book opens on Home."""
     import handbook_app as H
-    on_rail = [p for part in H.PARTS for p in BOOK.pages(part)]
+    assert H.PARTS == ("home", "learn", "do", "lookup")
+    on_rail = [p for shelf in ("learn", "do", "lookup") for p in BOOK.shelf(shelf)]
     assert sorted(on_rail) == sorted(BOOK.ids) and len(on_rail) == len(BOOK.ids)
-    assert H.PARTS[0] == "start" and H.s.part in H.PARTS
-    for part in H.PARTS:
-        assert BOOK.pages(part), part
+    assert H.PARTS[0] == "home" and H.s.part in H.PARTS
+    for shelf in ("learn", "do", "lookup"):
+        assert BOOK.shelf(shelf), shelf
 
 
 # The names a page marks as the console's (`*Name*`, handbook_source.names):
@@ -289,12 +290,16 @@ def test_a_page_taken_and_stepped_draws_as_a_whole_repaint(tmp_path, bufs, gen):
     p = Pair(tmp_path, "handbook", bufs)
     for ws in (p.a, p.b):
         ws.app("handbook").engine._gen_on = gen
-    p.both("type_char", 0x65)                          # E steps to the First game tab
+    p.both("type_char", 0x65)                          # E steps from Home to Learn
     p.frame()
     for _ in range(3):
         p.frame()
-    assert H.s.part == "first"
-    p.keys("down", 1)                                  # E left focus on its rows: the second
+    assert H.s.part == "learn"
+    # Pick "Build a room" from Learn's rail.
+    for _ in range(len(H.s.pages)):
+        if p.a.app("handbook").engine._focus_key() == "room/pick":
+            break
+        p.keys("down", 1)
     p.keys("a", 1)
     for _ in range(3):
         p.frame()
@@ -600,7 +605,10 @@ def test_on_a_handheld_the_keys_search_the_book_open_a_page_and_back_returns_to_
     from test_shift_apps import Pair, clock  # noqa: F401 -- the pair's clock
     p = Pair(tmp_path, "handbook", 2)
     ws = p.a
-    p.keys("up", 1)                                    # from the rail's first row
+    p.both("type_char", ord("/"))                      # / focuses the search field
+    p.frame()
+    for _ in range(2):
+        p.frame()
     assert ws.app("handbook").engine._focus_key() == "query", ws.app("handbook").engine._focus_key()
     p.keys("a", 1)                                     # the field's edit opens
     for ch in "solid":
@@ -612,6 +620,7 @@ def test_on_a_handheld_the_keys_search_the_book_open_a_page_and_back_returns_to_
     ids = [r.id for r in H.s.pages]
     assert "room" in ids and all(BOOK.has(i) for i in ids)
     assert {BOOK.kind(i) for i in ids} >= {"first", "verbs"}, ids    # across the parts
+    assert all(r.group in ("Learn", "Do", "Look up") and r.sub for r in H.s.pages)
     p.both("key_down", 13, 0)                          # Enter: the edit ends, the words stay
     p.frame()
     p.both("key_up", 13, 0)
@@ -628,10 +637,10 @@ def test_on_a_handheld_the_keys_search_the_book_open_a_page_and_back_returns_to_
     for _ in range(3):
         p.frame()
     assert H.s.query == "solid" and [r.id for r in H.s.pages] == ids
-    p.both("type_char", 0x65)                          # E steps to the next part's tab: the search goes
+    p.both("type_char", 0x65)                          # E steps to Learn tab: the search goes
     for _ in range(3):
         p.frame()
-    assert H.s.part == "first" and H.s.query == "" and H.s.pages[0].id == BOOK.pages("first")[0]
+    assert H.s.part == "learn" and H.s.query == "" and H.s.pages[0].id == BOOK.shelf("learn")[0]
 
 
 def test_on_the_desk_a_tap_on_the_field_and_a_click_on_a_row_find_and_open_a_page(tmp_path):
@@ -723,18 +732,21 @@ def test_on_a_handheld_the_keys_reach_a_link_follow_it_and_back_returns(tmp_path
     for _ in range(3):
         p.frame()
     assert len(app.engine.pages) == 2
-    p.keys("up", 1)                                    # from the stepper, up into the words
-    f = app.engine._focus_key()
+    for _ in range(4):
+        f = app.engine._focus_key()
+        if f.startswith("words."):
+            break
+        p.keys("down", 1)
     assert f.startswith("words."), f
     to = H.s.links[int(f.split(".")[1])].to
     p.keys("a", 1)
     for _ in range(3):
         p.frame()
-    assert H.s.pid == to != "apps" and len(app.engine.pages) == 2
+    assert H.s.pid == to != "apps" and len(app.engine.pages) == 2 and H.s.has_crumb
     p.keys("b", 1)
     for _ in range(3):
         p.frame()
-    assert H.s.pid == "apps" and len(app.engine.pages) == 2
+    assert H.s.pid == "apps" and len(app.engine.pages) == 2 and not H.s.has_crumb
     p.keys("b", 1)
     for _ in range(3):
         p.frame()
@@ -932,3 +944,58 @@ def test_scrolling_chapter_stacks_steps_and_sticky_header_tracks_pgdn_pgup(tmp_p
     for _ in range(3):
         drv.frame(DT)
     assert H.s.step_i == 0 and app.engine.scroll_y("chapter") == 0
+
+
+def test_book_home_continue_reading_and_return_breadcrumb_restore_exact_spot(tmp_path):
+    """Phase 2: Continue reading persists (pid, step_i, scroll_y) in prefs;
+    following a link shows the Back to ... (Step N) bar and restores the exact
+    spot."""
+    import handbook_app as H
+    ws, drv, app = _book(tmp_path, "move", code=True)
+    e = app.engine
+    e.run_action(e.actions["next"], (), "host")
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    sy_before = e.scroll_y("chapter")
+    assert H.s.step_i == 1 and sy_before > 0
+    # Persist on close, reopen on Home, then click Resume.
+    ws.wm.close_window_kind("handbook")
+    for _ in range(2):
+        drv.frame(DT)
+    app = ws.app("handbook")
+    ws.spine.open_app(app)
+    e = app.engine
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.part == "home" and "Make it move" in H.s.resume_label
+    e.run_action(e.actions["resume"], (), "host")
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.pid == "move" and H.s.step_i == 1 and e.scroll_y("chapter") == sy_before
+    # Follow an inline link from editor, verify breadcrumb bar, and activate it.
+    app.show("editor", deep=False)
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
+    x, y, w, h = e._ui.box("words.0")
+    drv.click(cx + x + w // 2, cy + y + h // 2)
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.pid == "hero" and H.s.has_crumb and "Back to The Editor" in H.s.crumb_label
+    e.run_action(e.actions["back_crumb"], (), "host")
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.pid == "editor" and not H.s.has_crumb
+
+
+def test_search_rich_returns_part_badges_and_match_snippets():
+    hits = BOOK.find_rich("solid", 20)
+    assert hits and any(pid == "room" for pid, _b, _s in hits)
+    for pid, badge, snip in hits:
+        assert badge in ("Learn", "Do", "Look up")
+        assert isinstance(snip, str) and len(snip) > 0

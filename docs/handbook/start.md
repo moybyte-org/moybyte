@@ -25,7 +25,7 @@ table (`runtime/host/shortcuts.py`).
 Moybyte is a console for playing games and for making your own. Every game, app and wallpaper on it is a cart. The games you make are carts too, and they play on every Moybyte.
 
 ### How to use this book
-Each page here is a few short steps. Step through them with the arrows at the foot of the page. To find a word, type it in *Search the book* over the list of pages. The other tabs teach you to make a game: *First game* is five short chapters, *Tricks* has ideas for your games, and *Verbs* lists every word a game's code can use.
+Each chapter scrolls from top to bottom as numbered steps. Jump between steps with PgUp and PgDn (Q and E on a T-Deck, L and R on a gamepad). To find a word, type it in *Search the book* over the list of pages. *Learn* teaches you the console and your first game, *Do* has game recipes, and *Look up* lists cheat sheets and every word a game's code can use.
 
 ## Find your way
 <!-- id=around -->
@@ -118,7 +118,7 @@ There is no Save: your drawing is kept as you draw. Undo takes back the last thi
 The *Music* app plays radio stations over Wi-Fi, and the MP3 songs in the Music folder of your files. The music goes on playing when you leave the app. Its mark in the bar at the top has the buttons to pause or stop it from anywhere.
 
 ### Make your own sounds
-Sounds and songs for your games are made in the Editor: its *Music* tab on a small screen, the *Sound* tab on a desk. [*Add a sound*](#sound) in *First game* shows how.
+Sounds and songs for your games are made in the Editor: its *Music* tab on a small screen, the *Sound* tab on a desk. [*Add a sound*](#sound) in *Learn* shows how.
 
 ## Editor Junior
 <!-- id=junior -->
@@ -139,7 +139,7 @@ Your game plays beside the pages, and every change starts it again. *Play* fills
 <!-- id=editor -->
 
 ### Start a game
-Open *Make*, or *Projects* on a desk, and pick *New*. Your new game opens in the Editor, and it already plays. [*Draw a hero*](#hero) in *First game* is the place to start.
+Open *Make*, or *Projects* on a desk, and pick *New*. Your new game opens in the Editor, and it already plays. [*Draw a hero*](#hero) in *Learn* is the place to start.
 
 ### Its tabs
 On a small screen the tabs across the bar are *Config*, *Blocks*, *Code*, *Sprites*, *Map*, *Scene* and *Music*. On a desk the same work is in five tabs: *Settings*, *Code*, *Art*, *World* and *Sound*. *Code* holds the blocks too.

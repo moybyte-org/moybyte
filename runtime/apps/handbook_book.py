@@ -89,6 +89,25 @@ class Book:
         """The ids of one part's pages, in the book's order."""
         return [p for p in self.ids if self._rows[p][0] == kind]
 
+    def shelf(self, name):
+        """The ids of one redesigned shelf (`learn`, `do`, `lookup`), in book order."""
+        if name == "learn":
+            return [p for p in self.ids if self._rows[p][0] in ("start", "first")]
+        if name == "do":
+            return [p for p in self.ids if self._rows[p][0] == "tricks"]
+        if name == "lookup":
+            return [p for p in self.ids if self._rows[p][0] in ("cheats", "verbs")]
+        return self.pages(name)
+
+    def shelf_of(self, pid):
+        """The shelf badge (`Learn`, `Do`, `Look up`) for page `pid`."""
+        k = self._rows[pid][0]
+        if k in ("start", "first"):
+            return "Learn"
+        if k == "tricks":
+            return "Do"
+        return "Look up"
+
     def for_tab(self, tab):
         """The page an Editor tab's "?" opens, or None."""
         for p in self.ids:
@@ -113,6 +132,49 @@ class Book:
         first = [p for p in self.ids if q in _fold(self._rows[p][2])]
         rest = [p for p in self.ids if p not in first and q in texts[p]]
         return (first + rest)[:most]
+
+    def find_rich(self, query, most):
+        """Search results as `(pid, shelf_badge, snippet)` tuples: each hit
+        names its shelf (`Learn`, `Do`, `Look up`) and a ~44-char snippet
+        around the first match."""
+        q = _fold(query.strip())
+        if not q:
+            return []
+        raw_q = query.strip().lower()
+        hits = self.find(query, most)
+        out = []
+        for pid in hits:
+            out.append((pid, self.shelf_of(pid), self._snippet(pid, raw_q, q)))
+        return out
+
+    def _snippet(self, pid, raw_q, fold_q):
+        b = self.body(pid)
+        for st in b["s"]:
+            for k in ("p", "h", "c", "try"):
+                txt = st.get(k, "")
+                if not txt:
+                    continue
+                clean = txt.replace("\x01", "").replace("\x02", "").replace("\n", " ").strip()
+                low = clean.lower()
+                idx = low.find(raw_q)
+                if idx < 0:
+                    idx = _fold(clean).find(fold_q)
+                if idx >= 0:
+                    start = max(0, idx - 14)
+                    end = min(len(clean), start + 44)
+                    snip = clean[start:end].strip()
+                    if start > 0:
+                        snip = "..." + snip
+                    if end < len(clean):
+                        snip = snip + "..."
+                    return snip
+        # Fall back to first prose line if match was in title only.
+        for st in b["s"]:
+            txt = st.get("p", "")
+            if txt:
+                clean = txt.replace("\x01", "").replace("\x02", "").replace("\n", " ").strip()
+                return clean[:44] + ("..." if len(clean) > 44 else "")
+        return ""
 
     def _text(self):
         if self._texts is None:

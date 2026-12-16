@@ -23,7 +23,8 @@
         "surface",
         "theme",
         "damage",
-        "clipboard"
+        "clipboard",
+        "prefs"
       ]
     },
     "permissions": [
