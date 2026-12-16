@@ -2144,6 +2144,12 @@ void moy_ui_api_host_stand(moy_ui_ctx_t *c);
 // The frame draws whole from here: a host saw an op that ignores the floor
 // (a cart's cls) land on its page. The pass after it draws every stop.
 void moy_ui_api_shift_break(moy_ui_ctx_t *c);
+// A front end draws its own pixels into x, y, w, h this pass, through no part (a canvas
+// in a split's cell): where a shift frame planned before the layout moved finds it inside
+// R, which R's opening would ground over it, the frame draws whole from here, R grounded
+// first (a part does the same for its box).
+void moy_ui_api_own_draw(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int32_t x, int32_t y, int32_t w,
+                         int32_t h);
 // ui.card_clip(rect): `r` (x, y, w, h, in and out) cut to the floor's rect
 // the picture the last card or part answered lies in, which is where the
 // app draws it on a shift frame; 0, `r` as it was, where the frame draws

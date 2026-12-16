@@ -97,7 +97,6 @@ _trail = []                     # (page, step) a link was followed from, the las
 _body = [None, ()]              # (page, its steps) inflated last
 _shot = [None, None]             # (key, layer) of the picture drawn last
 _img = [None]                    # the step's frame of the console, (w, h), or None
-_fresh = [False]                 # a picture new this frame: drawn again on the next (HandbookAppLayer.draw)
 _want = [None]                  # (page, deep) the console asked for since the book opened
 # [the rail beside the page (the layer's last relayout: desk, wider than
 # tall, as @desk && @wide), opened on a page by the Editor: Back past it
@@ -407,10 +406,6 @@ ui.action("copy_code", "Copy all", copy_code, when="has_code", off="hide", hint=
 ui.action("close_menu", "Close", close_menu, hint="")
 
 
-def _pic_again():
-    s.pic_gen += 1
-
-
 def draw_pic(cv, x, y, w, h):
     """The step's picture: its code run on the stage (`handbook_book.run`)
     once a step, or the frame of the console it names (`Book.picture`), and
@@ -434,7 +429,6 @@ def draw_pic(cv, x, y, w, h):
         elif st.get("img"):
             lay = book().picture(st["img"])
         _shot[0], _shot[1] = key, lay
-        _fresh[0] = True
     sw, sh = (lay.w, lay.h) if isinstance(lay, Image) else (_hb.STAGE_W, _hb.STAGE_H)
     k = min(w // sw, h // sh)
     if k >= 1:
@@ -655,23 +649,6 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
             e.run(_fit, action="console")
             ui.commit(e)
             self._damage.all()
-
-    @property
-    def view_owed(self):
-        return _fresh[0] or self.engine.view_owed
-
-    def idle_step(self):
-        """A step's picture new last frame draws once more, on the next
-        frame (`view_owed`): the frame it first drew in grounded its row
-        after it where the row had not been there the frame before."""
-        if _fresh[0]:
-            _fresh[0] = False
-            e = self.engine
-            e.run(_pic_again, action="console")
-            ui.commit(e)
-            self._damage.all()
-            return
-        uitree_app.App.idle_step(self)
 
     def back(self):
         """A step back inside the book: to the page a link was followed from

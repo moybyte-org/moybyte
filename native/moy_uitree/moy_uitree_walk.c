@@ -3183,8 +3183,10 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         if (NODE(g)->kind == UIT_CANVAS) {
             put_rect(e, g, cell);       // where a press on it lands (`uit_rect`)
             canvas_drew(e, g);
-            if (e->draw_fn)             // a cell of its own that only draws: drawn into the cell
+            if (e->draw_fn) {           // a cell of its own that only draws: drawn into the cell
+                moy_ui_api_own_draw(c, s, cell[0], cell[1], cell[2], cell[3]);
                 canvas_draw(e, g, model, row, cell[0], cell[1], cell[2], cell[3]);
+            }
             continue;
         }
         if (NODE(g)->kind == UIT_GRID || NODE(g)->kind == UIT_SPLIT) {     // a grid's or a split's room is its cell
