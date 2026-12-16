@@ -15,6 +15,7 @@ two-console match run here instead of only on glass.
 """
 
 import ctypes
+import json
 import types
 
 import pytest
@@ -1250,6 +1251,42 @@ def test_the_host_config_wins_so_two_tunings_cannot_desync_the_sims():
     assert wsb.netplay.config == {"enemies": 9}, "the guest takes the host's"
 
 
+def test_a_lobby_hosted_from_outside_the_cart_sends_the_hosted_carts_config(tmp_path):
+    """A lobby the launcher or the Players sheet hosts names a cart that is
+    not running: START carries that cart's own config.json, never the
+    running project's (another cart's, or none). On glass a CoreS3 whose
+    Brick Siege said 7 enemies hosted a P4 whose copy said 6, the START said
+    nothing, and the worlds parted at frame 32."""
+    folder = tmp_path / "moybyte.brick_siege.moy"
+    folder.mkdir()
+    (folder / "config.json").write_text('{"enemies": 7, "autoplay": 0}')
+    hosted = {"title": "Brick Siege", "id": "moybyte.brick_siege", "path": str(folder)}
+    air, clock, a, b = _pair(lambda ws, title: True)
+    wsa, wsb = _Ws(), _Ws()
+    wsa.run.project = types.SimpleNamespace(
+        config={"theme": "dark"}, cart={"id": "moybyte.desk", "path": "/desk.moy"})
+    wsb.run.project.config = {"enemies": 6, "autoplay": 0}
+    assert a.lobby_host(wsa, "Brick Siege", cart_id=hosted["id"], version=1, cart=hosted)
+    b.looking("Brick Siege")
+    clock.advance(10)
+    b.poll(wsb)
+    p = b.sessions_for(hosted["id"], "Brick Siege")[0]
+    assert b.lobby_join(p.mac, p.lobby_id, p.cart, p.cart_id, p.cart_version, p.ch)
+    clock.advance(10)
+    a.poll(wsa)
+    b.poll(wsb)
+    assert a.lobby_start(wsa)
+    b.poll(wsb)
+    assert wsa.netplay.config == {"enemies": 7, "autoplay": 0}
+    assert wsb.netplay.config == wsa.netplay.config, "the guest plays the host's tuning"
+    # The hosted cart running on the host: its live config is the one sent.
+    sent = []
+    a._m = types.SimpleNamespace(set_config=sent.append)
+    wsa.run.project = types.SimpleNamespace(config={"enemies": 9}, cart=dict(hosted))
+    a._apply_config(wsa)
+    assert sent == ['{"enemies": 9}']
+
+
 def test_an_oversized_config_is_dropped_rather_than_half_applied():
     air, clock, a, b = _pair(lambda ws, title: True)
     wsa, wsb = _Ws(), _Ws()
@@ -1812,7 +1849,7 @@ def _two_consoles(tmp_path, monkeypatch, title, loss, frames, tamper=None, step=
     fps = item.get("fps")
     cid = item.get("id") or ""
     ver = int(item.get("version") or 0)
-    wss[0].link.lobby_host(wss[0], title, cart_id=cid, version=ver, fps=fps)
+    wss[0].link.lobby_host(wss[0], title, cart_id=cid, version=ver, fps=fps, cart=item)
     wss[1].link.looking(title, fps=fps)
     # Drive lobby discovery, join, and host START over the (possibly lossy) air.
     joined = False
@@ -1886,6 +1923,31 @@ def test_two_consoles_on_a_lossy_air_play_the_same_brick_siege(tmp_path, monkeyp
         ws.input.last_key = ord("x")
         ws.run.player._tick_keys(ws)
         assert ws.ns["key"]() == 0, "a key does not cross the air, so a match has none"
+
+
+def test_two_consoles_whose_copies_are_tuned_apart_play_one_world_past_the_first_check(
+        tmp_path, monkeypatch):
+    """The host's copy of Brick Siege retuned (7 enemies) and the guest's as
+    shipped (6), the lobby hosted from the launcher as the Players sheet
+    hosts it: the START carries the hosted cart's own config, and both
+    worlds agree through the checkpoints. On glass the START carried the
+    launcher's (none), each console played its own copy's, and the worlds
+    parted at frame 32, the first checkpoint."""
+    def retune(wss):
+        item = next(c for c in wss[0].carts.all if c.get("title") == "Brick Siege")
+        with open(item["path"] + "/config.json", "w") as f:
+            json.dump({"enemies": 7, "autoplay": 0}, f)
+
+    worlds, wss = _two_consoles(tmp_path, monkeypatch, "Brick Siege", 0.0, 300, ready=retune)
+    both = sorted(set(worlds[0]) & set(worlds[1]))
+    assert len([f for f in both if f[1] > 3 * 32]) > 0, "the premise: past three checkpoints"
+    bad = [f for f in both if worlds[0][f] != worlds[1][f]]
+    assert bad == [], "first divergent frame %r" % (bad[:1],)
+    for ws in wss:
+        np = ws.run.player.netplay
+        assert np.config == {"enemies": 7, "autoplay": 0}
+        assert ws.ns["spawn_q"] + len(ws.ns["enemies"]) <= 7
+        assert np.checks >= 3 and np.desync < 0, "the checkpoints compared and agreed"
 
 
 def test_restarting_a_match_from_the_pause_menu_restarts_both_for_host_only(

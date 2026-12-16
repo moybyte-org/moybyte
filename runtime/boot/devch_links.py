@@ -52,7 +52,7 @@ def link(chan, ws, parts, line):
         lk.lobby_host(ws, title,
                       cart_id=(it.get("id") if it else "") or "",
                       version=int((it.get("version") if it else 0) or 0),
-                      fps=it.get("fps") if it else None)
+                      fps=it.get("fps") if it else None, cart=it)
     elif action == "join":
         ws.spine.wifi_hold("link")
         want = (" ".join(parts[2:]) if len(parts) > 2 else "").strip().lower()

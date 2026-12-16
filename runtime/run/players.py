@@ -402,6 +402,30 @@ def _ticks():
         return lambda: int(time.time() * 1000)  # noqa: E731
 
 
+def cart_config(cart):
+    """The tuning `cart` (a shelf entry) keeps in its folder's config.json,
+    None when it has none or it does not read."""
+    path = (cart or {}).get("path")
+    if not path:
+        return None
+    try:
+        with open(path + "/config.json") as f:
+            cfg = json.load(f)
+        return cfg if isinstance(cfg, dict) and cfg else None
+    except (OSError, ValueError):
+        return None
+
+
+def _same_cart(a, b):
+    """Whether two cart dicts are one cart: one folder, else one id."""
+    if not a or not b:
+        return False
+    pa, pb = a.get("path"), b.get("path")
+    if pa and pb:
+        return pa == pb
+    return bool(a.get("id")) and a.get("id") == b.get("id")
+
+
 def _decode_config(text):
     if not text:
         return None
@@ -776,6 +800,7 @@ class EspNowLink:
         self._on_lobby = on_lobby
         self._on_end = on_end
         self._ticks_ms = ticks_ms if ticks_ms is not None else _ticks()
+        self._host_cart = None          # the shelf's entry of the cart this console hosts
 
     # -- the C instance's state --
     @property
@@ -1243,10 +1268,19 @@ class EspNowLink:
                 self._m.set_rate(match_rate(fps), False)
 
     def _apply_config(self, ws):
+        """The host's tuning, which START carries and the guest plays with
+        (docs/netplay_v1.md §2): the running project's live config when it is
+        the cart this console hosts (or no hosted cart is known), else the
+        hosted cart's own config.json (a lobby the launcher or the Players
+        sheet opened, the running project another cart or none)."""
         if self._m is None:
             return
         proj = getattr(getattr(ws, "run", None), "project", None)
-        cfg = getattr(proj, "config", None)
+        cart = self._host_cart
+        if proj is not None and (cart is None or _same_cart(getattr(proj, "cart", None), cart)):
+            cfg = getattr(proj, "config", None)
+        else:
+            cfg = cart_config(cart)
         try:
             self._m.set_config(json.dumps(cfg) if cfg else None)
         except Exception:  # noqa: BLE001
@@ -1267,10 +1301,12 @@ class EspNowLink:
         self.announce(cart or "", 1, fps=fps)
         return True
 
-    def lobby_host(self, ws, title, cart_id="", version=0, size=0, fps=None):
-        """Open a host lobby for `title` (state 3)."""
+    def lobby_host(self, ws, title, cart_id="", version=0, size=0, fps=None, cart=None):
+        """Open a host lobby for `title` (state 3); `cart` is its shelf
+        entry, whose config the match takes when it is not the running one."""
         if not self.start():
             return False
+        self._host_cart = cart
         self._apply_rate(fps)
         self._apply_config(ws)
         return bool(self._m.lobby_host(

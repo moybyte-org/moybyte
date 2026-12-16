@@ -161,7 +161,9 @@ then measures 1.8–2.3% stalls at 29.5 ticks/s on delay 1.
 
 **Determinism is a precondition, enforced here rather than asked of carts:** a
 fixed `dt`, a re-seed each logic frame from (seed, frame) since drawing consumes
-the stream too, the HOST's cart config winning for the match, and a cart's
+the stream too, the HOST's cart config winning for the match (the hosted
+cart's own `config.json` when the lobby was hosted from outside it, the
+running copy's live config when from inside), and a cart's
 `_draw` running exactly once for each tick it simulates (2026-11-06): a kid's
 `_draw` keeps state as often as not, and a "free"-paced cart such as Brick
 Siege drew every loop frame of a match, a count no two boards share. The
