@@ -102,7 +102,7 @@ def test_a_cart_for_a_newer_api_level_is_listed_as_needing_an_update(tmp_path):
     assert app._shown(zap) == "newer" and gc.STATE_WORD["newer"] == "Needs update"
     why = ci.newer_why(zap["cart"])
     assert "API level %d" % level in why and "Update in Settings" in why
-    assert app._state_line(zap) == (why, "warn", "danger")
+    assert app._state_line(zap) == (why, "warn", "")
     assert app.blocker(zap) == why
     assert app._shown(jet) == "get" and ci.newer_why(jet["cart"]) is None
     zap["state"] = "update"
@@ -126,7 +126,7 @@ def test_a_cart_this_console_cannot_play_is_listed_with_the_reason_and_no_get(tm
     assert app._touches == 1
     assert app._shown(zap) == "noplay"
     why = ci.needs_why(zap["cart"], 1) + "."
-    assert app.blocker(zap) == why and app._state_line(zap) == (why, "warn", "danger")
+    assert app.blocker(zap) == why and app._state_line(zap) == (why, "warn", "")
     app._touches = 5
     assert app._shown(zap) == "get"
 
@@ -183,6 +183,38 @@ def test_a_shelf_out_of_reach_offers_try_again_alone(tmp_path, phase, title):
     assert (icon, got) == ("moy", title)
     assert app._current_verbs() == ("TRY AGAIN",)
     assert _focus(app) == gc.vid("TRY AGAIN")
+
+
+def test_a_shelf_that_did_not_answer_says_its_cause_exact(tmp_path):
+    """A dead end says what happened, what to do and the cause exact
+    (docs/os_voice_v1.md §5): the shelf's own failure is the page's
+    Details line, whole."""
+    from runtime import cart_index as ci
+    ws, app = _ws(tmp_path, MemNet({}), ["https://mit.example/carts/index.json"])
+    _open(ws, app)
+    assert app.phase == "unreached", app.phase
+    icon, title, lines = app._empty_words()
+    assert (icon, title) == ("moy", "Can't reach the shelf")
+    assert lines[:2] == ["The cart shelf didn't answer.", "Try again in a little while."]
+    assert app.away_why and lines[2] == "Details: " + app.away_why
+    assert "404" in app.away_why, app.away_why
+    assert app.away_why != ci.UNREACHABLE, "the cause, not the kid's sentence again"
+
+
+def test_no_refusal_on_a_carts_page_is_drawn_in_the_danger_tone(tmp_path):
+    """Every state line a cart page shows for a cart that cannot be got is
+    the plain ink: danger marks a button that loses something, never news."""
+    repo, net = _shelf()
+    ws, app = _ws(tmp_path, net, [repo.url("index.json")])
+    _open(ws, app)
+    rows = {r["cart"]["name"]: r for r in app.rows}
+    zap = rows["Zap"]
+    for st in ("taken", "revoked"):
+        zap["state"] = st
+        assert app._state_line(zap)[2] != "danger", st
+    zap["state"] = "get"
+    zap["runs"] = False
+    assert app._state_line(zap) is not None and app._state_line(zap)[2] != "danger"
 
 
 def test_remove_asks_in_a_dialog_whose_first_stop_is_cancel(tmp_path):
