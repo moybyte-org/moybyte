@@ -1501,9 +1501,9 @@ def state_json():
     floor and depth (`glass`), the desk keyboard's
     typing level (`typing`), and the radio link's stats (`link_stats`, EspNowLink.stats: the match's
     frame, checkpoints and desync; None with no link), the relayed devices'
-    channel (`devs`, `_live_devs`), for a harness
-    driving the page (`window.__moyState()`), and the Wi-Fi panel's
-    (`wifi_panel`, `_wifi_panel`)."""
+    channel (`devs`, `_live_devs`), the desk's tiles (`desk`, `_desk_tiles`),
+    for a harness driving the page (`window.__moyState()`), and the Wi-Fi
+    panel's (`wifi_panel`, `_wifi_panel`)."""
     import dev_channel
     st = dev_channel._remote_state(_S["ws"])
     st["ach"] = sorted(_S["ws"].ach.doc().get("system", {}).get("found", {}))
@@ -1583,7 +1583,20 @@ def state_json():
     g = _S.get("gpio")
     st["gpio"] = {"live": g.live, "rt": g.rt} if g is not None else None
     st["svc"] = _services()
+    st["desk"] = _desk_tiles(_S["ws"])
     return json.dumps(st)
+
+
+def _desk_tiles(ws):
+    """The desk's tiles as [title, x, y], each at its tile's centre in
+    canvas pixels (the windowed desk's column, wm_desk's `_icon_rects`):
+    which apps the column holds is the store's, so a harness opens an app
+    by its title. None with no desk."""
+    layer = getattr(getattr(ws, "wm", None), "_backdrop_layer", None)
+    if layer is None:
+        return None
+    return [[label, b[0] + b[2] // 2, b[1] + b[3] // 2]
+            for _key, b, _band, label, _cart in layer._icon_rects()]
 
 
 def _services():

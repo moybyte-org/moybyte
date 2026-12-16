@@ -439,7 +439,9 @@ def test_party_pack_on_the_page_and_on_a_console_meet(zero, mirror, party_cart, 
 # BEAMING A FILE (docs/netplay_v1.md §7) between the console and the page:
 # the page's desk at the browser's 1024x600, its system menu's Receive
 # nearby, and Files' rows and the verbs of a row's foot, FILES_VERB_STEP
-# apart and ending at FILES_VERB_X.
+# apart and ending at FILES_VERB_X. Files' tile is read from the page's
+# desk (`__moyState().desk`): which apps the column holds before it is the
+# Zero's store's.
 BEAM_NAME = "beam_glass.txt"
 BEAM_MAKE = (
     "import os\n_d = ws.carts_root[:ws.carts_root.rfind('/')] + '/files'\n"
@@ -453,7 +455,9 @@ BEAM_SUM = ("(lambda h: [h(open(ws._beam_glass + p, 'rb').read()) for p in ('/%s
 BEAM_GONE = ("import os\nfor _p in ('/%s', '/Downloads/%s'):\n    try:\n"
              "        os.remove(ws._beam_glass + _p)\n    except OSError:\n        pass"
              % (BEAM_NAME, BEAM_NAME))
-PAGE_MENU, PAGE_RECEIVE, PAGE_FILES = (22, 20), (100, 134), (54, 240)
+PAGE_MENU, PAGE_RECEIVE = (22, 20), (100, 134)
+DESK_TILES = ("window.__moyState().then(function (s) { return 'DESK ' + "
+              "JSON.stringify(s.desk); })")
 FILES_PROJECTS, FILES_DOWNLOADS, FILES_FIRST = (420, 125), (420, 245), (680, 125)
 FILES_VERB_X, FILES_VERB_Y, FILES_VERB_STEP = 843, 522, 44
 BEAM_NOTICE = ("window.__moyState().then(function (s) { var n = s.notice_up; "
@@ -498,18 +502,24 @@ class _PartnerReceives:
 
 
 def _page_sends(zero, steps, load=True):
-    """`steps` from the page's desk that end on the verb SEND, on a page
-    loaded for them or (`load` False) the one already up; the page's
-    notice once the beam ends."""
-    steps = steps + [{"wait": 1500}, {"js": BEAM_STATE},
-                     {"waitFor": BEAM_NOTICE % "(Sent|Send stopped|Can)", "timeout": 120000},
-                     {"js": BEAM_STATE}]
+    """`steps` in Files, opened by its tile on the page's desk, that end on
+    the verb SEND, on a page loaded for them or (`load` False) the one
+    already up; the page's notice once the beam ends."""
+    look = [{"js": DESK_TILES}]
     if load:
-        out = _browse(zero, zero.url, sign_in(zero) + [{"wait": 4000}] + steps, None,
+        out = _browse(zero, zero.url, sign_in(zero) + [{"wait": 4000}] + look, None,
                       query="?dev=1", check=False)
     else:
-        out = zero.browser().run(steps, check=False)
-    return _tagged(out, "BEAM"), out
+        out = zero.browser().run(look, check=False)
+    tiles = _tagged(out, "DESK") or []
+    files = [t[1:] for t in tiles if t[0] == "Files"]
+    assert files, "the page's desk has no Files tile: %s" % (tiles,)
+    steps = [{"tap": files[0]}, {"wait": 1500}] + steps + [
+        {"wait": 1500}, {"js": BEAM_STATE},
+        {"waitFor": BEAM_NOTICE % "(Sent|Send stopped|Can)", "timeout": 120000},
+        {"js": BEAM_STATE}]
+    got = zero.browser().run(steps, check=False)
+    return _tagged(got, "BEAM"), out + got
 
 
 @needs("headless")
@@ -543,7 +553,7 @@ def test_a_file_beams_from_the_console_to_the_page_and_back(zero, mirror, tmp_pa
         # On the page that took it (the browser's store is that page's): a
         # tap selects Downloads and a second opens it.
         sent, out = _page_sends(zero, [
-            {"tap": list(PAGE_FILES)}, {"wait": 1500}, {"tap": list(FILES_DOWNLOADS)},
+            {"tap": list(FILES_DOWNLOADS)},
             {"wait": 500}, {"tap": list(FILES_DOWNLOADS)}, {"wait": 800},
             {"tap": list(FILES_FIRST)}, {"wait": 800},
             {"tap": _verb_at(("WITH", "MOVE", "SEND", "DEL", "OPEN"), "SEND")}], load=False)
@@ -575,7 +585,7 @@ def test_a_cart_beams_from_the_page_to_the_console(zero, mirror, tmp_path):
     stop = _PartnerReceives()
     try:
         sent, out = _page_sends(zero, [
-            {"tap": list(PAGE_FILES)}, {"wait": 1500}, {"tap": list(FILES_PROJECTS)},
+            {"tap": list(FILES_PROJECTS)},
             {"wait": 800}, {"tap": list(FILES_FIRST)}, {"wait": 800},
             {"tap": _verb_at(("SEND", "PLAY", "OPEN"), "SEND")}])
         (tmp_path / "beam.log").write_text(out)
