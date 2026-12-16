@@ -1158,7 +1158,7 @@ def hello_read_its_greeting(board):
     black band spans the text (8 pixels a character) only when the read
     returned the file's bytes; with nothing read it is 8 pixels wide and row 9
     at x=24 is the blit's gradient. The system notice an interpreted run
-    shows ("RUNNING SLOWLY"), which the kernel's front draws centred over the
+    shows ("Running slowly"), which the kernel's front draws centred over the
     top of the run's canvas, spans the band, so it is said again for no time
     and the band read from a frame drawn after it is down. The band is read
     through the VM, so a run the kernel took with the VM stopped fails here
@@ -1522,7 +1522,7 @@ def timed_lanes_run(board, tier, runaway):
         board.leave_cart()
 
 
-INTERP_NOTICE_TITLE = "RUNNING SLOWLY"
+INTERP_NOTICE_TITLE = "Running slowly"
 # The sub-line by cause (runtime/run/player.py's INTERP_NOTICE_SUB, duplicated
 # here because this file drives a real board over serial rather than
 # importing the runtime): "missing" covers no module for this console at

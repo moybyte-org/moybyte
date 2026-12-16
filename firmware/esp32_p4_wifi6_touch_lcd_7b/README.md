@@ -335,10 +335,11 @@ dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
   (`py __import__("card_store").STATUS`), since a boot line printed before a
   serial host attaches can be dropped. With a card in the slot the desk says it
   too, once a boot, in a dialog with OK (`Notices.card_trouble`): a card that
-  mounted and whose store then failed ("Your card has errors": its carts stay on
+  mounted and whose store then failed ("Can't use this card": its carts stay on
   it, copy them on a computer, then reformat it or try another card), and a
   filesystem the build cannot read ("This card can't be read": reformat it as
-  FAT32 or exFAT). An empty slot says nothing. ONE store per boot, chosen before anything
+  FAT32 or exFAT), each with the cause exact as its last line. An empty slot
+  says nothing. ONE store per boot, chosen before anything
   is written: a card put in later is picked up at the next boot, and the internal
   store stays as it was. The OTA directory (`/moy/update`) and the BLE bond store
   stay on the internal VFS — they are the device's, not the card's.

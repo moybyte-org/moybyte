@@ -121,7 +121,7 @@ const char *const moy_str_en[MOY_STRINGS] = {
     "Update didn't finish",
     "Nothing lost: still on %s",
     "Moybyte restarted itself",
-    "No room left on this console",
+    "No room left: delete a cart first",
     "Theme %s won't load",
     "Out of sync",
     "The two consoles differ from here",

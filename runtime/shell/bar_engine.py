@@ -137,7 +137,7 @@ def _items(n):
         st = x.state if x is not None else _status.ON
         rows.append({"k": _KEYS[k], "icon": icon if icon in _iconsets.SLOT else "app",
                      "on": k == SEL[0],
-                     "tone": "danger" if st == _status.ERROR else PAUSED[0] if st == _status.PAUSED
+                     "tone": "" if st == _status.ERROR else PAUSED[0] if st == _status.PAUSED
                      else "accent"})
     c[0], c[1], c[2], c[3], c[4] = rows, g, SEL[0], PAUSED[0], n
     return rows

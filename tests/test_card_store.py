@@ -264,6 +264,8 @@ def _trouble(make_card, store, capsys):
     _carts, root, _ota = card_store.carts_loader(make_card, [{"title": "seed"}],
                                                  SD_ROOT, FLASH_ROOT, OTA)(boot, store)
     capsys.readouterr()
+    if boot.card_trouble == "format":
+        assert boot.card_why == card_store.STATUS, "the desk says the mount's failure exact"
     return boot.card_trouble, root
 
 
@@ -290,6 +292,7 @@ def test_an_empty_slot_tells_the_desk_nothing(vfs, capsys, make):
 
 def test_a_filesystem_this_build_cannot_read_is_the_format_verdict(vfs, capsys):
     assert _trouble(_enodev, _Store(), capsys) == ("format", FLASH_ROOT)
+    assert card_store.STATUS.startswith("no card interface: OSError(19"), card_store.STATUS
     vfs.error = OSError(19)
     assert _trouble(_Card, _Store(), capsys) == ("format", FLASH_ROOT)
 

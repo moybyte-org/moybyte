@@ -1379,7 +1379,7 @@ def test_a_failed_start_shows_its_reason_and_does_not_raise(tmp_path):
     ws.webhost = _FakeHost(fail="no wifi")
     ws.web.toggle()
     assert ws.web.serving() is False
-    assert "no wifi" in ws.web.label()
+    assert ws.web.why() == "Can't start: no wifi"
 
 
 def test_the_verbs_are_safe_with_no_service(tmp_path):
@@ -1594,7 +1594,30 @@ def test_a_failed_start_does_not_park(tmp_path):
     ws.open_settings()
     ws.web.toggle()
     assert ws.wm.top_kind() == "settings" and ws.web.parked is False
-    assert "no wifi" in ws.web.label()
+    assert ws.web.why() == "Can't start: no wifi"
+
+
+def test_a_failed_start_is_a_whole_line_under_the_settings_row(tmp_path):
+    """A dead end (docs/os_voice_v1.md §5): the row stays the way to try
+    again, and the line under it says the refusal and its cause whole, never
+    cut to the row's width; a start that works takes the line away."""
+    import settings_rows        # the console's own module object, as it imports it
+    cause = "the station did not join MoyNet-5G-Long-Name in 20 s (no beacon)"
+    ws = _ws(tmp_path)
+    ws.webhost = _ModeHost(fail=cause)
+    ws.open_settings()
+    ws.web.toggle()
+    for _ in range(3):
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+    assert settings_rows.s.web_word == "Off"
+    assert settings_rows.s.web_why == "Can't start: " + cause
+    ws.webhost._fail = None
+    ws.web.toggle()
+    for _ in range(3):
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+    assert ws.web.serving() and ws.web.why() == "", "a start that works takes the line away"
 
 
 def test_wasm_mode_holds_the_radio_and_lets_it_go_with_the_socket(tmp_path):
@@ -1621,7 +1644,7 @@ def test_a_failed_start_holds_no_radio(tmp_path):
     ws.webhost = _ModeHost(fail="no wifi")
     ws.open_settings()
     ws.web.toggle()
-    assert "no wifi" in ws.web.label()
+    assert ws.web.why() == "Can't start: no wifi"
     assert ws.leases.holders() == [] and ws.wifi.radio is False
 
 

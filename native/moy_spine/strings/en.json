@@ -19,7 +19,7 @@
     "notice.undone": "Update didn't finish",
     "notice.still_on": "Nothing lost: still on %s",
     "notice.crashed_last": "Moybyte restarted itself",
-    "notice.store_full": "No room left on this console",
+    "notice.store_full": "No room left: delete a cart first",
     "notice.theme_refused": "Theme %s won't load",
     "notice.out_of_sync": "Out of sync",
     "notice.out_of_sync_why": "The two consoles differ from here",

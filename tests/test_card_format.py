@@ -125,6 +125,8 @@ def test_a_format_that_fails_says_so_and_restarts_nothing(tmp_path, monkeypatch)
     ws.confirm.answer()
     _frames(drv)
     assert restarted == [] and ws.notices.notice_active()
+    assert ws.notice_up == ("Can't format the card", str(OSError(5, "EIO")), "warn"), \
+        "what happened, and the cause exact"
 
 
 # The card the store cannot read, in the boards' MicroPython: its mount is

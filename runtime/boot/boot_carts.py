@@ -19,6 +19,19 @@ except ImportError:  # pragma: no cover - host lane: no device tier staged
 
 from ticks import _ticks_ms, _ticks_diff
 
+ENOSPC = 28
+
+
+def _store_full(exc):
+    """True for a store with no room left (moy_fs.store_full's test, here
+    because this file imports nothing of the store's)."""
+    if not isinstance(exc, OSError):
+        return False
+    code = getattr(exc, "errno", None)
+    if code is None and exc.args:
+        code = exc.args[0]
+    return code == ENOSPC
+
 # The seed's progress bar repaints at most this often. A cart the seed WRITES
 # takes ~550ms, so every one still moves the bar; a seed that writes nothing
 # checks a cart in milliseconds, against ~16ms for a repaint of the splash.
@@ -29,10 +42,17 @@ class BootCarts:
     """The cart load, seed and scan of a boot. Needs `say` and `note` from the
     class that takes it (`DeviceBoot`)."""
 
-    # What the desk tells the user about the card (`Notices.card_trouble`):
-    # None, "errors" (it mounted and its store failed: `load_carts`) or
-    # "format" (a filesystem this build cannot read: card_store.carts_loader).
+    # What the desk tells the user about the store (`Notices.card_trouble`):
+    # None, "errors" (a card mounted and its store failed: `load_carts`),
+    # "format" (a filesystem this build cannot read: card_store.carts_loader)
+    # or "builtins" (no store could be opened and read: the read-only floor,
+    # `load_carts`), and the cause exact as the machine gave it
+    # (`card_why`). A store that opened and read but had no room for every
+    # built-in is no trouble of these: it is the store, and `seed_full` (the
+    # seed's failure exact) has the desk say it is full.
     card_trouble = None
+    card_why = None
+    seed_full = None
 
     def seed_progress(self, done, total, title):
         """`seed_builtins`' progress callback: a repaint per cart at most every
@@ -89,6 +109,8 @@ class BootCarts:
         A card store that fails once its scan has begun (a mount that failed
         never reaches it) is the boot's `card_trouble` "errors": the console
         on its internal store says so on the desk, where the card's carts went.
+        No store at all is "builtins": the read-only floor says so too, once,
+        with the last store's failure exact (`card_why`).
         """
         sram_census("rd-entry")
         try:
@@ -106,16 +128,45 @@ class BootCarts:
             bring = fallback_root if fallback_root != root else None
             carts = self._try_store(store, seed, root, session, media, bring)
             if carts:
-                return carts, root
+                return carts, self._kept(root)
             if fallback_root is not None and fallback_root != root:
                 carts = self._try_store(store, seed, fallback_root, None,
                                         fallback_media)
                 if carts:
-                    return carts, fallback_root
+                    return carts, self._kept(fallback_root)
+            self._kept(None)
             self.say("using built-in carts")
+            self.card_trouble = "builtins"
             return store.embedded_floor(seed), None
         finally:
             sram_census("carts")
+
+    def _kept(self, root):
+        """`root`, the store this boot keeps: a full seed another store had
+        is not this one's to say (`seed_full` dropped)."""
+        if getattr(self, "_full_at", None) != root:
+            self.seed_full = None
+        return root
+
+    def _short_of_room(self, store, seed, root, media, exc):
+        """The seed ran out of room in a store that opened and read: the
+        store stays, its shelf what it holds now (what the seed wrote before
+        it ran out included), the shell's core carts written first where any
+        is missing and fits, and the built-ins left unwritten are written by
+        a later boot that finds room. `seed_full` has the desk say so."""
+        self.say("%s full: built-in carts not all written: %s" % (media, exc))
+        self._full_at = root
+        self.seed_full = "%s carts: %s: %s" % (media, type(exc).__name__, exc)
+        shelf = store.catalogue(root)
+        core = getattr(store, "seed_core", None)
+        if core is not None:
+            try:
+                shelf = core(seed, root, shelf)
+            except Exception as again:  # noqa: BLE001 -- no room for it either
+                if not _store_full(again):
+                    raise
+                self.say("%s full: a core cart not written: %s" % (media, again))
+        return shelf
 
     def _try_store(self, store, seed, root, session, media, bring=None):
         """One store attempt: scan it, seed it, say what happened. [] on any
@@ -141,8 +192,15 @@ class BootCarts:
                 # cannot be removed): its first frame opens the setup.
                 new = not shelf
                 # The seed after the scan: the shelf's versions say what to
-                # write, and only what it wrote is read again.
-                shelf = store.seed(seed, root, shelf, progress=self.seed_progress)
+                # write, and only what it wrote is read again. The store has
+                # opened and read by now, so a seed out of room keeps it
+                # (`_short_of_room`); any other failure is the store's.
+                try:
+                    shelf = store.seed(seed, root, shelf, progress=self.seed_progress)
+                except Exception as exc:  # noqa: BLE001 -- sorted below
+                    if not _store_full(exc):
+                        raise
+                    shelf = self._short_of_room(store, seed, root, media, exc)
                 sram_census("seeded")
                 if new and shelf:
                     store.mark_setup(root)
@@ -152,8 +210,9 @@ class BootCarts:
             if carts:
                 self.say("loaded %d carts from %s" % (len(carts), media))
                 return carts
-        except Exception as exc:  # noqa: BLE001 -- any store failure degrades
+        except Exception as exc:  # noqa: BLE001 -- a store that will not open or read degrades
             self.say("%s carts unavailable: %s" % (media, exc))
+            self.card_why = "%s carts: %s: %s" % (media, type(exc).__name__, exc)
             if bring is not None and scanned:
                 self.card_trouble = "errors"
         return []

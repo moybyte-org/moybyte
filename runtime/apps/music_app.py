@@ -717,7 +717,7 @@ def state_line(cv, th, c, x, y, w, fs, size=8, meta=None):
         pulse(cv, x, y, gw, lh, th["value"], paused_ink(th), fs, STREAM.tick % 3)
         tx = x + gw + 2 * fs
     meta = _fit(meta, x + w - tx, c, fs)
-    _text(cv, tx, y, x + w - tx, lh, meta, th["danger"] if c["state"] == FAILED else th["chrome_ink_dim"])
+    _text(cv, tx, y, x + w - tx, lh, meta, th["chrome_ink_dim"])
 
 
 def head(cv, th, c, x, y, w, a, fs, role="ui", chev=True, desk=False):

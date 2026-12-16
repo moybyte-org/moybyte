@@ -448,7 +448,7 @@ def test_a_copy_the_store_has_no_room_for_says_so_and_leaves_nothing(
     assert sorted(os.listdir(root)) == before
     assert len(ws.carts.all) == n0
     assert not any(c["title"] == target["title"] + " copy" for c in ws.carts.all)
-    assert ws.notice_up == ("Can't copy", "No room left on this console", "warn")
+    assert ws.notice_up == ("Can't copy", "No room left: delete a cart first", "warn")
     assert ws.notices.notice_active()
 
 
@@ -460,7 +460,17 @@ def test_a_new_cart_the_store_has_no_room_for_says_so(tmp_path, monkeypatch):
     _full_after(monkeypatch, 0)
     assert ws.carts.new() is None
     assert sorted(os.listdir(root)) == before
-    assert ws.notice_up == ("Can't make", "No room left on this console", "warn")
+    assert ws.notice_up == ("Can't make", "No room left: delete a cart first", "warn")
+
+
+def test_the_full_store_line_says_what_to_do_and_fits_the_t_decks_notice():
+    """A dead end's notice (docs/os_voice_v1.md §5): what happened and what
+    to do, in one line the T-Deck's banner draws whole (test_link_beam's
+    limit), never cut."""
+    from runtime import ui_draw
+    line = ui_draw.s("notice.store_full")
+    assert "No room" in line and "delete a cart" in line
+    assert len(line) <= 33, line
 
 
 def test_a_copy_that_fails_for_another_reason_stays_quiet(tmp_path, monkeypatch):

@@ -524,6 +524,9 @@ def test_a_broken_manifest_keeps_the_project_openable_with_a_way_back(tmp_path):
     cl = ws.cards_layer
     _frame(ws)                                       # the page draws: why, and Files
     assert cl.s.broken == cart["broken"] and cl.s.fixable
+    from runtime import editor_settings
+    assert cl.s.broken_title == "The manifest didn't read"
+    assert cl.s.broken_do == editor_settings.BROKEN_FIX, "what to do, over the cause exact"
     assert ws.cart_error is None
     assert cl.page._ui.box("files") is not None
 

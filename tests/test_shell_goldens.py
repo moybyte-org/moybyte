@@ -1042,9 +1042,13 @@ def _surface_plan(ws, cfg):
     return plan
 
 
-# The card's two verdicts the desk is told at boot (`Notices.card_trouble`),
-# rendered last on the rows marked `card`: the T-Deck's and the P4's as shipped.
-CARD_TROUBLE = ("errors", "format")
+# The store's verdicts the desk is told at boot (`Notices.card_trouble`),
+# rendered last on the rows marked `card`: the T-Deck's and the P4's as shipped,
+# each with a cause exact of the kind its boot keeps (`BootCarts.card_why`).
+CARD_TROUBLE = ("errors", "format", "builtins")
+CARD_WHY = {"errors": "SD carts: OSError: [Errno 5] EIO",
+            "format": "no card interface: OSError(19,)",
+            "builtins": "flash carts: OSError: [Errno 5] EIO"}
 
 
 def _card_trouble(ws, kind, desktop):
@@ -1056,7 +1060,7 @@ def _card_trouble(ws, kind, desktop):
             ws.home.open_desk()
         else:
             ws.home.go_home()
-        assert ws.notices.card_trouble(kind) and ws.confirm.open
+        assert ws.notices.card_trouble(kind, CARD_WHY[kind]) and ws.confirm.open
     return enter
 
 

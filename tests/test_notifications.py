@@ -319,7 +319,7 @@ def test_the_kernel_draws_the_banner_over_a_run_it_drives(tmp_path):
 
 
 def test_a_notice_said_for_no_time_takes_the_kernels_copy_down(tmp_path):
-    """The RUNNING SLOWLY banner the kernel draws over an interpreted run
+    """The "Running slowly" banner the kernel draws over an interpreted run
     spans the top of a 320-wide canvas, over the hello cart's greeting band
     (row 9, x=24) in the blocks theme, the slow.missing line being as wide
     as it is; said again for no time, both copies are down. That is how
@@ -333,7 +333,9 @@ def test_a_notice_said_for_no_time_takes_the_kernels_copy_down(tmp_path):
     cv = ws.run.canvas
     w, h = 320, 240
     pal = [cv._wire[cv._pal_map[i]] for i in range(64)]
-    ws.notices.notice("RUNNING SLOWLY", sub, "warn")
+    from runtime.player_fit import INTERP_NOTICE_TITLE
+    assert INTERP_NOTICE_TITLE == "Running slowly", "a notice title is sentence case (os_voice §3.2)"
+    ws.notices.notice(INTERP_NOTICE_TITLE, sub, "warn")
     raw = (ctypes.c_uint16 * (w * h))(*([0x1234] * (w * h)))
     assert moy_play.chrome_overlay_draw(raw, w, h, pal, _ticks_ms())
     assert raw[9 * w + 24] != 0x1234

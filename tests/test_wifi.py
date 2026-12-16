@@ -1198,3 +1198,31 @@ def _wire_links():
         sys.path.insert(0, str(ROOT / "device"))
     import wire_links
     return wire_links
+
+
+class _BrokenScan(_SlowWifi):
+    """A station whose scan raises a long cause, and whose join is refused."""
+
+    CAUSE = "Wifi Internal Error: the radio's firmware did not answer the scan in time"
+
+    def scan_poll(self):
+        raise OSError(self.CAUSE)
+
+
+def test_a_settings_dead_end_keeps_its_cause_whole_and_says_the_retry(tmp_path):
+    """docs/os_voice_v1.md §5: what happened, what to do, the cause exact and
+    never cut short -- the panel's line wraps instead of truncating."""
+    from ws_helpers import build_ws
+
+    ws = build_ws(tmp_path)
+    ws.wifi = w = _BrokenScan()
+    ws.open_settings()
+    sl = ws.settings_layer
+    sl.open_page("wifi")
+    for _ in range(3):
+        sl._wifi_tick()
+    assert sl.wifi_msg == "Can't scan: " + _BrokenScan.CAUSE
+    sl._wifi_connect("Cafe", "", False)
+    w.verdict = False
+    sl._wifi_tick()
+    assert sl.wifi_msg == "Couldn't connect. Pick it to try again."

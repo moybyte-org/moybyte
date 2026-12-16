@@ -2276,7 +2276,8 @@ which the shell draws (in the item's menu on the desk, in its card of the
 control centre on a handheld). `status_show(icon, state, order)` answers
 the item's handle (FULL, `ERANGE`, while the bar holds its four), `icon`
 a name of the console's icon set and `state` `MOY_STATUS_ON` (0, the
-accent), `MOY_STATUS_PAUSED` (1) or `MOY_STATUS_ERROR` (2, the danger ink);
+accent), `MOY_STATUS_PAUSED` (1) or `MOY_STATUS_ERROR` (2, the bar's own ink: a
+failure is never the danger ink, `docs/os_voice_v1.md` §5);
 `status_state(h, state)` changes it, `status_remove(h)` takes it out, and
 the process's end takes out what it left. `status_panel(h, rows)`
 describes the panel, one row a line, eight at most:

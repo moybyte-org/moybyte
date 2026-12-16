@@ -85,7 +85,8 @@ no seed pack:
 |---|---|
 | the card (dead, absent, unreadable) | the internal store, seeded from the seed pack there: the whole seed pack, offline (`boot_carts.load_carts`' `fallback_root`, unchanged) |
 | the seed pack (a wiped internal store, a table change) | the core carts, seeded from the image; the seed pack is fetched from the board's release once a network is up (§3.5), and Get Carts lists the official carts meanwhile |
-| the internal store itself | `moy_seed.embedded_floor`: the core carts read-only, Settings, and the update screen; a cable flash or an update is the way back |
+| the internal store itself (it will not open or read) | `moy_seed.embedded_floor`: the core carts read-only, Settings, and the update screen, the desk saying so once ("Changes won't be kept", `Notices.card_trouble` "builtins", with the store's failure exact); a cable flash or an update is the way back |
+| room, while seeding (the store opened and read) | nothing: the store stays with the carts it holds, the core carts the shell needs written first where any is missing and fits (`moy_catalogue.seed_core`), the desk saying the store is full ("No room left: delete a cart first"); a built-in that did not fit leaves no folder and is written by a later boot that finds room (owner, 2026-12-16) |
 
 Settings and Get Carts are always there, so a board with a network can always
 put its seed pack back, and a board without one still has Wi-Fi setup and the
