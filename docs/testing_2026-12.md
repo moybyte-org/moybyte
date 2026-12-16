@@ -366,8 +366,8 @@ both a fresh and an after-suite record):
 
 The known sources this test names:
 
-- **#248.** The gc heap grows by doubling and never gives an area back.
-  That is the gc-held step.
+- **#248.** The gc heap grows by whole areas, and an area one survivor
+  holds stays for the session. That is the gc-held step.
 - **The internal largest block halving after a suite** on all four
   consoles compared. The CoreS3, which has no fresh record, shows the same
   block as its noisiest heap metric between runs (A4).
@@ -375,7 +375,7 @@ The known sources this test names:
 - **#276.** The C3's internal RAM under an SSH session.
 - **The Guition P4's popover close**, slower after a fresh boot than deep
   in a session (#248's first item). This is drift in the other direction,
-  and the probe catches it once the popover close is in the probe set.
+  and the probe's `modal close frame` reads it.
 
 **How the drift checks hold.** They are three (`tests/glass/test_perf.py`):
 the rates (`test_perf_drift_rates`: the idle loop, Star Catcher's fps and

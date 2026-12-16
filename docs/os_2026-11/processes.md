@@ -612,8 +612,9 @@ first, and what it persists there is its contract. The threshold is
 `moy_share_kill_below` (`native/moy_play/moy_play.h`): what every present row
 still owes, its cap less what it holds, PROCS's held being the running set's
 need. Nothing reads it yet: a Python service's memory is the VM heap's, which
-never gives an area back (#248), so killing one returns no PSRAM; the first
-reader is the first holder outside that heap (the media service, P2.4).
+gives an area back only when a sweep finds it empty (#248), so killing one
+returns little PSRAM; the first reader is the first holder outside that heap
+(the media service, P2.4).
 
 **Services are managed like an init system (owner, 2026-11-03).** The
 process table holds, per service, its **autostart** state (a permission,
