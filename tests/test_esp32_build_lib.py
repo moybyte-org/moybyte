@@ -1623,6 +1623,18 @@ def test_ci_keeps_its_own_cache_settings(tmp_path):
     assert _ccache_env(tmp_path, CI="true") == {}
 
 
+def test_the_board_image_compiles_everything_through_a_tree_relative_cache(tmp_path):
+    """In the image, CI or not, the base is the tree and the entries are a
+    namespace no compile of another shape hits."""
+    for ci in ({}, {"CI": "true"}):
+        got = _ccache_env(tmp_path, MOYBYTE_IN_IMAGE="1", **ci)
+        assert got == {"IDF_CCACHE_ENABLE": "1", "CCACHE_BASEDIR": str(ROOT),
+                       "CCACHE_NOHASHDIR": "1", "CCACHE_NAMESPACE": "moybyte-tree-relative",
+                       "IDF_PATH": "/x/esp-idf"}
+    got = _ccache_env(tmp_path, MOYBYTE_IN_IMAGE="1", MOYBYTE_CCACHE_DIR="/c")
+    assert got["CCACHE_DIR"] == "/c"
+
+
 # -- the frozen manifest --------------------------------------------------------
 
 

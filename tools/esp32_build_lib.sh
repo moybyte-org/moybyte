@@ -339,6 +339,10 @@ moybyte_setup_idf() {
   moybyte_phase patches
 }
 
+# The namespace the board image's compiler cache keeps its entries in
+# (moybyte_ccache); a change in how the image compiles names a new one.
+MOYBYTE_IMAGE_CCACHE_NAMESPACE=moybyte-tree-relative
+
 # What a board's build trees were configured with: the ESP-IDF tree, the
 # chip's compiler and the machine's own C compiler (mpy-cross's), by path, and
 # in the image the base ccache rewrites paths against,
@@ -351,9 +355,10 @@ moybyte_setup_idf() {
 moybyte_toolchain_guard() {
   local key stamp="${BUILD_DIR}/.toolchain" d
   key="$(readlink -f "${IDF_DIR}") $(command -v "$1") $(command -v cc || true)"
-  # In the image, also how ccache names a source (moybyte_ccache): objects
-  # compiled under another base keep that naming, which ninja cannot see.
-  [ -z "${MOYBYTE_IN_IMAGE:-}" ] || key="${key} ccache-base=tree"
+  # In the image, also how ccache names a source and the namespace its
+  # entries are kept in (moybyte_ccache): objects compiled under another base
+  # keep that naming, which ninja cannot see.
+  [ -z "${MOYBYTE_IN_IMAGE:-}" ] || key="${key} ccache-base=tree ccache-namespace=${MOYBYTE_IMAGE_CCACHE_NAMESPACE}"
   if [ -f "${stamp}" ] && [ "$(cat "${stamp}")" != "${key}" ]; then
     echo "== the toolchain moved (${key}): its configured build trees start again"
     while IFS= read -r d; do
@@ -381,11 +386,15 @@ moybyte_toolchain_guard() {
 # relative, so a build that went through it and one that did not would name
 # their sources differently, and the image (which carries its ELF's digest)
 # with them. Every tree has the same layout, so a worktree's first build
-# still reuses what another compiled. MOYBYTE_CCACHE_DIR names a cache of its
+# still reuses what another compiled. The directory is not hashed, so an
+# object compiled under another base would come back naming its sources as
+# that compile did: the image's entries are a namespace of their own, never
+# hit by a compile of another shape. MOYBYTE_CCACHE_DIR names a cache of its
 # own (tools/repro_check.py's, empty, so each build compiles everything).
 moybyte_ccache() {
   if [ -n "${MOYBYTE_IN_IMAGE:-}" ]; then
-    export IDF_CCACHE_ENABLE=1 CCACHE_BASEDIR="${REPO_ROOT}" CCACHE_NOHASHDIR=1
+    export IDF_CCACHE_ENABLE=1 CCACHE_BASEDIR="${REPO_ROOT}" CCACHE_NOHASHDIR=1 \
+      CCACHE_NAMESPACE="${MOYBYTE_IMAGE_CCACHE_NAMESPACE}"
     [ -z "${MOYBYTE_CCACHE_DIR:-}" ] || export CCACHE_DIR="${MOYBYTE_CCACHE_DIR}"
     export IDF_PATH="${IDF_DIR}"
     return 0
