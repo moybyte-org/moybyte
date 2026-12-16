@@ -901,6 +901,41 @@ def test_the_chip_of_a_hidden_playtest_brings_its_editor(desk):
     assert not ws.wm.windows["menu"].minimized
 
 
+def test_junior_s_game_is_heard_again_after_waiting_with_its_editor(desk):
+    """Junior's docked game is muted while the Editor holds the keys, so
+    HOME, which takes the keys first, held it with no session to give
+    back: once the run is given back and the game holds the keys again,
+    its music is in the mix again (on glass, 2026-12-17)."""
+    from runtime import audio_session
+    na = audio_session.native()
+    if na is None:
+        pytest.skip("no host audio (no C compiler)")
+    ws, drv = desk
+    ws.open_in_editor(next(c for c in ws.carts.all if c["title"] == "Moy's Jump"))
+    for _ in range(3):
+        drv.frame(DT)
+    assert ws.editor_app.junior
+    ws.text.leave_menu()                         # Play
+    for _ in range(4):
+        drv.frame(DT)
+    game = ws.wm.windows["desktop"]
+    ws.wm.move_focus("desktop")
+    drv.frame(DT)
+    assert game.docked and na.focused() == ws.run.audio.h
+    ws.home.home_key()
+    for _ in range(3):
+        drv.frame(DT)
+    assert game.minimized and ws.run.player.pace.paused and na.focused() == 0
+    ws.home.home_key()
+    for _ in range(3):
+        drv.frame(DT)
+    ws.wm.move_focus("desktop")
+    for _ in range(2):
+        drv.frame(DT)
+    assert game.docked and not ws.run.player.pace.paused
+    assert na.focused() == ws.run.audio.h
+
+
 def test_home_leaves_a_game_moved_to_a_window_playing(desk):
     """A game the pause card moved to a window of its own is no playtest:
     HOME shows the desk beside it, its run going on."""
