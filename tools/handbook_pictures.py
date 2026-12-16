@@ -93,19 +93,26 @@ def fit(rows, box, k):
     return out
 
 
+def _yuv(c):
+    y = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+    return y, c[2] - y, c[0] - y
+
+
 def indices(px):
-    """RGB rows as MOY64 indices, each the nearest colour."""
+    """RGB rows as MOY64 indices, each the nearest colour by its light and
+    its hue apart (a dark theme's navy is MOY64's navy, not its grey)."""
     from runtime import cover_png
     pal = cover_png.moy64()
-    cols = [(pal[3 * i], pal[3 * i + 1], pal[3 * i + 2]) for i in range(len(pal) // 3)]
+    cols = [_yuv((pal[3 * i], pal[3 * i + 1], pal[3 * i + 2])) for i in range(len(pal) // 3)]
     near = {}
     out = bytearray()
     for row in px:
         for c in row:
             i = near.get(c)
             if i is None:
-                i = near[c] = min(range(len(cols)), key=lambda j: (cols[j][0] - c[0]) ** 2 * 3
-                                  + (cols[j][1] - c[1]) ** 2 * 4 + (cols[j][2] - c[2]) ** 2 * 2)
+                q = _yuv(c)
+                i = near[c] = min(range(len(cols)), key=lambda j: 2 * (cols[j][0] - q[0]) ** 2
+                                  + (cols[j][1] - q[1]) ** 2 + (cols[j][2] - q[2]) ** 2)
             out.append(i)
     return out
 

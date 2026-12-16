@@ -256,14 +256,15 @@ static moy_ui_span_t prose_para(const moy_ui_lines_t *L, int32_t i, uint8_t *buf
 
 // Whether a prose view's lines mark a link.
 static int prose_links(const moy_ui_lines_t *L) {
-    for (int32_t i = 0; i < L->n; i++) {
+    int got = 0;
+    for (int32_t i = 0; i < L->n && got < MOY_UI_PROSE_LINKS; i++) {
         size_t n = 0;
         const uint8_t *p = L->get(L->src, i, &n);
-        if (p != NULL && memchr(p, MOY_UI_LINK_OPEN, n) != NULL) {
-            return 1;
+        for (size_t j = 0; p != NULL && j < n; j++) {
+            got += p[j] == MOY_UI_LINK_OPEN;
         }
     }
-    return 0;
+    return got < MOY_UI_PROSE_LINKS ? got : MOY_UI_PROSE_LINKS;
 }
 
 #define MOY_UI_LINK_NAME 48
@@ -369,9 +370,12 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
         mua_floor_add(c, mua_rc_of(b), 1);  // a frame that moves it draws it whole
     }
     // its links, each a stop where its first line lies (the reveal scrolls the view to one off
-    // it): lit while held, or focused where focus draws, activated the view's to answer
+    // it): lit while held, or focused where focus draws, activated the view's to answer. The
+    // last keeps Up and Down while the view runs on past it: Down scrolls on to the view's
+    // end, and Up back until the link shows again, before either leaves it
     uint32_t lit = 0;
     int marks = moy_ui_sink_marks(s);
+    int32_t lstep = 0, most = content - b.h > 0 ? content - b.h : 0;
     if (linked) {
         int32_t y = b.y + in - scroll;
         int nk = 0;
@@ -395,7 +399,16 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
                 }
                 nm[nn++] = (uint8_t)('0' + nk % 10);
                 moy_ui_span_t name = {nm, (uint16_t)nn};
-                int st = mua_stop(c, mua_hash(name.p, name.n, c->scope), lbox[j], 0, name);
+                int fl = 0;
+                if (nk == linked - 1 && content > b.h) {
+                    fl = STOP_KEEP_UD | (scroll >= most ? STOP_AT_END : 0)
+                         | (lbox[j].y >= b.y ? STOP_AT_TOP : 0);
+                }
+                int st = mua_stop(c, mua_hash(name.p, name.n, c->scope), lbox[j], fl, name);
+                if (fl && st > 0 && (st & MOY_UI_ST_FOCUS)
+                    && ((c->step_y > 0 && !(fl & STOP_AT_END)) || (c->step_y < 0 && !(fl & STOP_AT_TOP)))) {
+                    lstep = c->step_y * lh;
+                }
                 // lit while held, or focused where focus draws (never under touch)
                 if (st > 0 && ((st & MOY_UI_ST_PRESSED) || ((st & MOY_UI_ST_FOCUS) && marks))) {
                     lit |= 1u << nk;
@@ -406,6 +419,10 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
             }
         }
         P.box = NULL;
+    }
+    if (lstep && k != NULL) {
+        int32_t aim = scroll + lstep;
+        view_aim(c, k, k0, &scroll, aim < 0 ? 0 : aim > most ? most : aim, content, b.h);
     }
     // the paragraphs that show: the first, and where it starts, and the links before it
     int32_t first = 0, y = b.y + in - scroll;

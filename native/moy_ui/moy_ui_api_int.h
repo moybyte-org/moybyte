@@ -147,6 +147,7 @@ void mua_floor_late(moy_ui_ctx_t *c, uint32_t id, int flags, int st, moy_ui_box_
 void mua_dlg_widen(moy_ui_ctx_t *c, int y0, int y1);
 void mua_ground_fill(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t b);
 void mua_ground_due(moy_ui_ctx_t *c, const moy_ui_sink_t *s);
+void mua_plan_moved(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t b, int leaf);
 int mua_clip_in(clip_t *k, const moy_ui_sink_t *s, moy_ui_box_t b);
 void mua_clip_out(clip_t *k);
 int mua_clip_meets(const moy_ui_sink_t *s, int y, int h, int m);

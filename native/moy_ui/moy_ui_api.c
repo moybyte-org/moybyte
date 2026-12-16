@@ -2407,6 +2407,30 @@ void mua_ground_fill(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t
     memcpy(&st[MOY_ST_CX0], saved, sizeof(saved));
 }
 
+// A box the pass draws before R opens, half of it or more in R: the layout moved under the
+// plan (a split's sizes changed with no input), so R's opening would ground what this pass
+// drew there before it. The frame draws whole from here, R grounded first. A sliver in R
+// is a mark's reach or a card's spill, which the pieces clip. `leaf`: b is a part's or a
+// canvas's own; else a row's, which may hold R (the page's ground does).
+void mua_plan_moved(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t b, int leaf) {
+    if (!mua_armed(c) || c->fl.stage != 0 || c->sh.dlg) {
+        return;
+    }
+    rc_t q = mua_rc_of(b), r = mua_rc_of(c->sh.r), in = q;
+    if (!mua_rc_cut(&in, r)
+        || 2 * (int32_t)(in.x1 - in.x0) * (in.y1 - in.y0) < (int32_t)(q.x1 - q.x0) * (q.y1 - q.y0)
+        || (!leaf && q.x0 <= r.x0 && q.y0 <= r.y0 && q.x1 >= r.x1 && q.y1 >= r.y1)) {
+        return;
+    }
+    mua_ground_fill(c, s, c->sh.r);
+    c->fl.on = 0;
+}
+
+void moy_ui_api_own_draw(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int32_t x, int32_t y, int32_t w,
+                         int32_t h) {
+    mua_plan_moved(c, s, (moy_ui_box_t){(int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h}, 1);
+}
+
 // The floor's rects that want their ground get it.
 void mua_ground_due(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     uint32_t m = c->fl.pend;
@@ -2506,6 +2530,7 @@ int mua_clip_row(moy_ui_ctx_t *c, clip_t *k, const moy_ui_sink_t *s, moy_ui_box_
                  int stacked, moy_ui_box_t in) {
     k->on = 0;
     k->c = NULL;
+    mua_plan_moved(c, s, b, 0);
     int cast = c->fl.cast;
     c->fl.cast = 0;
     if (c->pop.hide) {
@@ -4850,6 +4875,7 @@ void moy_ui_api_part(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id, 
         st = 0;
     }
     clip_t k;
+    mua_plan_moved(c, s, b, 1);         // (a bare part draws no row through mua_clip_row)
     mua_band_mark(c, b, stacked, mua_mark_flags(st, o));
     if (!(o->flags2 & MOY_UI_O2_BARE)) {
         EACH_ROW(c, k, s, b, stacked, c->page) {
