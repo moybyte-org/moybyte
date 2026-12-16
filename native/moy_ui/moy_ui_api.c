@@ -602,6 +602,14 @@ int mua_gap(int a0, int a1, int b0, int b1) {
     return lo < hi ? 0 : lo - hi;
 }
 
+// The gap across an arrow between spans a and b: 0 only where they overlap,
+// so a stop that just touches f's edge (a row above or beside it, its edge on
+// f's) is off to the side, not in line.
+static int across_gap(int a0, int a1, int b0, int b1) {
+    int g = mua_gap(a0, a1, b0, b1);
+    return g == 0 && (a1 <= b0 || b1 <= a0) ? 1 : g;
+}
+
 // The nearest stop from `f` in direction `dir` (an arrow's bit), of page
 // `pg`'s stops (NO_PAGE: any): the least gap along the arrow, then across
 // it, then between the centres.
@@ -623,14 +631,14 @@ static int nearest_of(const moy_ui_stop_t *v, int n, const moy_ui_stop_t *f, int
                 continue;
             }
             along = dir == MOY_UI_B_DOWN ? b.y - (a.y + a.h) : a.y - (b.y + b.h);
-            across = mua_gap(a.x, a.x + a.w, b.x, b.x + b.w);
+            across = across_gap(a.x, a.x + a.w, b.x, b.x + b.w);
             off = cx > acx ? cx - acx : acx - cx;
         } else {
             if (dir == MOY_UI_B_RIGHT ? cx <= acx : cx >= acx) {
                 continue;
             }
             along = dir == MOY_UI_B_RIGHT ? b.x - (a.x + a.w) : a.x - (b.x + b.w);
-            across = mua_gap(a.y, a.y + a.h, b.y, b.y + b.h);
+            across = across_gap(a.y, a.y + a.h, b.y, b.y + b.h);
             off = cy > acy ? cy - acy : acy - cy;
         }
         if (along < 0) {
