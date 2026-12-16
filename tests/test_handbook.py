@@ -371,15 +371,16 @@ def _clip(ws):
 
 
 def _marked(ws):
-    """The lines of the Handbook's rail a row's fill covers, a colour other
+    """The lines of the Handbook's rail under its search field a row's fill covers, a colour other
     than the rail's ground in one run across most of the rail: the row it
     marks (a separator is one line, a focus bar a few pixels wide): the lines
     of a dozen or more in a row."""
     cv = ws.glass_canvas
     cx, cy, _cw, ch = ws.wm.windows["handbook"].content_rect()
     ground = cv._buf[2 * ((cy + ch - 4) * cv.w + cx + 100):][:2]
+    fx, fy, fw, fh = ws.app("handbook").engine._ui.box("query")     # under the search field
     lines = []
-    for y in range(40, ch - 8):
+    for y in range(fy + fh + 2, ch - 8):
         row = bytes(cv._buf[2 * ((cy + y) * cv.w + cx):2 * ((cy + y) * cv.w + cx + 190)])
         run, best, last = 0, 0, None
         for i in range(0, len(row), 2):
@@ -404,14 +405,14 @@ def _marked(ws):
 def test_the_rail_marks_the_page_on_show(tmp_path):
     """The page the console shows (a deep link, the docked pane following
     the caret) is the one its rail marks, wherever the keys' focus is."""
-    ws, drv, app = _book(tmp_path, "v.circ")
-    circ = _marked(ws)
+    ws, drv, app = _book(tmp_path, "v.line")
+    line = _marked(ws)
     app.show("v.cls", deep=False)
     for _ in range(3):
         drv.frame(DT)
     cls = _marked(ws)
-    assert circ and cls, "the rail marks no row"
-    assert max(cls) < min(circ), "cls sits above circ in the rail: its mark did not move up"
+    assert line and cls, "the rail marks no row"
+    assert max(cls) < min(line), "cls sits above line in the rail: its mark did not move up"
 
 
 def test_copy_puts_a_steps_code_on_the_clipboard_whole(tmp_path):
@@ -532,3 +533,85 @@ def test_the_codes_rows_lie_on_the_well_in_light_and_on_the_surface_in_dark(tmp_
     o = 2 * (y * cv.w + x)
     got = cv._buf[o] << 8 | cv._buf[o + 1]
     assert got == _565(colors[token]), "%04x, not %s's %s" % (got, variant, colors[token])
+
+
+# -- search -------------------------------------------------------------------------
+
+def test_the_books_search_finds_pages_by_their_words_titles_first():
+    """A search reads every page's title, headings, words and code, case
+    blind: the pages whose title holds the words come first."""
+    found = BOOK.find("Flags", 40)
+    assert found and "room" in found, found              # Build a room's words name the flags
+    circ = BOOK.find("CIRC", 40)
+    assert circ[:2] == ["v.circ", "v.circb"] or circ[0] == "v.circ", circ
+    assert BOOK.find("  ", 40) == [] and BOOK.find("zzqqxx", 40) == []
+
+
+def test_on_a_handheld_the_keys_search_the_book_open_a_page_and_back_returns_to_what_it_found(tmp_path):
+    """The T-Deck's keys: up from the rail's first row to the search field,
+    its edit opened, the words typed; the rail lists the pages that hold them
+    across the parts, a row taken opens its page, and Back comes back to the
+    list it found."""
+    import handbook_app as H
+    from test_shift_apps import Pair, clock  # noqa: F401 -- the pair's clock
+    p = Pair(tmp_path, "handbook", 2)
+    ws = p.a
+    p.keys("up", 1)                                    # from the rail's first row
+    assert ws.app("handbook").engine._focus_key() == "query", ws.app("handbook").engine._focus_key()
+    p.keys("a", 1)                                     # the field's edit opens
+    for ch in "solid":
+        p.both("type_char", ord(ch))
+        p.frame()
+    for _ in range(2):
+        p.frame()                                      # the field's last letter reaches its state
+    assert H.s.query == "solid"
+    ids = [r.id for r in H.s.pages]
+    assert "room" in ids and all(BOOK.has(i) for i in ids)
+    assert {BOOK.kind(i) for i in ids} >= {"first", "verbs"}, ids    # across the parts
+    p.both("key_down", 13, 0)                          # Enter: the edit ends, the words stay
+    p.frame()
+    p.both("key_up", 13, 0)
+    p.frame()
+    for _ in range(len(ids) + 1):
+        if ws.app("handbook").engine._focus_key() == "room/pick":
+            break
+        p.keys("down", 1)
+    p.keys("a", 1)
+    for _ in range(3):
+        p.frame()
+    assert H.s.title == "Build a room"
+    p.keys("b", 1)
+    for _ in range(3):
+        p.frame()
+    assert H.s.query == "solid" and [r.id for r in H.s.pages] == ids
+    p.both("type_char", 0x65)                          # E steps to the next part's tab: the search goes
+    for _ in range(3):
+        p.frame()
+    assert H.s.part == "first" and H.s.query == "" and H.s.pages[0].id == BOOK.pages("first")[0]
+
+
+def test_on_the_desk_a_tap_on_the_field_and_a_click_on_a_row_find_and_open_a_page(tmp_path):
+    """Touch and the mouse on the desk: the field tapped and typed into,
+    a found row clicked opens its page beside the rail, the rail keeping
+    what the search found."""
+    import handbook_app as H
+    ws, drv, app = _book(tmp_path, "hello", code=False)
+    e = app.engine
+    cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
+    x, y, w, h = e._ui.box("query")
+    drv.click(cx + x + w // 2, cy + y + h // 2)
+    drv.frame(DT)
+    drv.frame(DT)
+    for ch in "wifi":
+        drv.type_char(ord(ch))
+        drv.frame(DT)
+    drv.frame(DT)                                      # the field's last letter reaches its state
+    assert H.s.query == "wifi"
+    ids = [r.id for r in H.s.pages]
+    assert ids[0] == "wifi", ids
+    i = ids.index("updates") if "updates" in ids else 1
+    rx, ry, rw, rh = e._ui.box("%s/pick" % ids[i])
+    drv.click(cx + rx + rw // 2, cy + ry + rh // 2)
+    drv.frame(DT)
+    drv.frame(DT)
+    assert H.s.pid == ids[i] and [r.id for r in H.s.pages] == ids

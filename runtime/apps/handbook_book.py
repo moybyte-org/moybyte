@@ -57,6 +57,7 @@ class Book:
         self.sheet_hex = data["SHEET"] if data else ""
         self.map_text = data["MAP"] if data else ""
         self.ids = []
+        self._texts = None              # each page's words, lower case, once a search asks
         self._rows = {}
         self._names = {}
         for ln in (data["INDEX"].split("\n") if data else ()):
@@ -97,11 +98,44 @@ class Book:
         answers to), or None."""
         return self._names.get(word)
 
+    def find(self, query, most):
+        """The pages whose title, headings, words or code hold `query`, case
+        and hyphen blind (`_fold`): the titles' first, then the rest, each in the book's order;
+        at most `most`. Each page's text is read once, at the first search
+        (`_text`)."""
+        q = _fold(query.strip())
+        if not q:
+            return []
+        texts = self._text()
+        first = [p for p in self.ids if q in _fold(self._rows[p][2])]
+        rest = [p for p in self.ids if p not in first and q in texts[p]]
+        return (first + rest)[:most]
+
+    def _text(self):
+        if self._texts is None:
+            t = {}
+            for pid in self.ids:
+                b = self.body(pid)
+                parts = [b["t"]]
+                for st in b["s"]:
+                    for k in ("h", "p", "c", "py", "lua"):
+                        if st.get(k):
+                            parts.append(st[k])
+                t[pid] = _fold("\n".join(parts))
+            self._texts = t
+        return self._texts
+
     def body(self, pid):
         """A page's body: {"t": title, "s": [step, ...]}, each step
         {"h", "p", "c", "pic", "f", "py", "lua"} as the sources give it."""
         _k, _g, _t, _tab, off, n = self._rows[pid]
         return json.load(_inflate(self._blob[off:off + n], self._wbits))
+
+
+def _fold(text):
+    """Text as a search compares it: lower case, its hyphens gone ("Wi-Fi"
+    is found by "wifi")."""
+    return text.lower().replace("-", "")
 
 
 def _inflate(blob, wbits):

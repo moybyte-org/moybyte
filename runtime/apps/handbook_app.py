@@ -1,5 +1,6 @@
 # Map (grep -n a name to jump there):
 #   show_page           a page and its first step shown (the rail's pick, a deep link)
+#   searched            the search field's words: the rail lists the pages that hold them
 #   _fit                a step's sizes for its room: the code as tall as its lines, the picture's scale
 #   copy_code           a step's code, whole, to the clipboard
 #   draw_pic            a step's picture: its code run on the stage, scaled into the canvas
@@ -18,7 +19,11 @@ First game (five chapters, each a few minutes and each ending in a game
 that runs); Tricks (collisions, damage, sparks, juice, sound); and the Verb
 reference, a page per verb of docs/moy_cart_api.md. The pages are
 `handbook_book`'s, built from their sources at build time; a step shows its words, its code and its picture,
-the picture being that code run (`handbook_book.run`). The code box is as
+the picture being that code run (`handbook_book.run`). A search field
+over the rail finds pages across the parts by their words
+(`handbook_book.Book.find`): while it holds two letters or more the rail
+lists what it found, grouped by part, and a part's tab taken clears it.
+The code box is as
 tall as its snippet where the room allows (`_fit`), and its text is the
 Code tab's to take: a read-only text editor (`ui.text_editor` over a
 `ui.doc`) a mouse selects in, Ctrl+C copying the selection to the console's
@@ -59,6 +64,7 @@ s = ui.state(
     stack=False,                # the picture under the code (`_fit`: the room is taller than wide)
     menu=False,                 # the code's Copy menu is open (`code_menu`)
     body="24 1*", code_row="1*",  # the step's split sizes, as `_fit` worked them out for its room
+    query="",                   # the search field's words: the rail lists the pages that hold them
 )
 ui.app("Handbook", icon="handbook")
 # The part tabs' words: beside the rail (a desk window, as narrow as 434
@@ -66,6 +72,8 @@ ui.app("Handbook", icon="handbook")
 ui.labels("PARTS", {"start": "Start here", "first": "First game", "tricks": "Tricks",
                     "verbs": "Verb reference"})
 ui.labels("PARTS_SHORT", {"start": "Start", "first": "First game", "tricks": "Tricks", "verbs": "Verbs"})
+# A found page's group: its part's tab.
+_PART_WORD = {"start": "Start here", "first": "First game", "tricks": "Tricks", "verbs": "Verbs"}
 ui.derive("two", cond="@desk && @wide")          # the rail beside the page
 ui.derive("one", cond="!two")
 ui.derive("stepping", cond="two && step_word")
@@ -76,6 +84,9 @@ _TAB_PAGES = {"code": "move", "scene": "v.scene"}
 
 # The line under each row of a part.
 _SUBS = {"start": "", "first": "Chapter %d", "tricks": "", "verbs": ""}
+# The most pages a search lists, and the fewest letters it looks for.
+FOUND_MAX = 40
+QUERY_MIN = 2
 
 _book = [None]
 _body = [None, ()]              # (page, its steps) inflated last
@@ -106,6 +117,33 @@ def _fill(part):
         sub = _SUBS[part] % n if "%" in _SUBS[part] else ""
         rows.append({"id": pid, "title": b.title(pid), "group": b.group(pid), "sub": sub})
     s.pages = rows
+
+
+def search(query):
+    """The pages whose words hold `query`, across every part and case
+    blind: those whose title holds it first, then the rest, each in the
+    book's order; at most FOUND_MAX (`handbook_book.Book.find`)."""
+    return book().find(query, FOUND_MAX)
+
+
+def _found():
+    """The rail as the search found it: the matching pages, grouped by
+    their part's tab."""
+    rows = []
+    for pid in search(s.query):
+        rows.append({"id": pid, "title": book().title(pid), "group": _PART_WORD[book().kind(pid)],
+                     "sub": ""})
+    s.pages = rows
+
+
+def searched():
+    """The search field's words moved: the rail lists what they find, or
+    the part's pages again once they are fewer than QUERY_MIN letters."""
+    if len(s.query.strip()) >= QUERY_MIN:
+        _found()
+    else:
+        _fill(s.part)
+    ui.focus("query")       # the rail's cursor, its row gone, would take focus out of the typing
 
 
 def _steps(pid):
@@ -142,6 +180,8 @@ _HEAD = 24              # the step's heading, Copy beside it (a split's size: th
 _STEPPER = 24           # the stepper at its foot
 _RAIL = 170             # the rail beside the page
 _TABS = 28              # the part tabs over it
+_FIELD = 28             # the search field over the rail (a handheld's, _FIELD_HH, at its scale)
+_FIELD_HH = 22
 _GAP = 6                # between a step's rows and cells (a spacing: pixels at 1x)
 _PAD = 8                # a split's pad, round the page's cells
 
@@ -208,7 +248,7 @@ def show_page(pid, step=0):
     if not b.ok or not b.has(pid):
         return
     part = b.kind(pid)
-    if s.part != part:
+    if s.part != part and not _searching():
         s.part = part
         _fill(part)
     s.sel = pid
@@ -223,7 +263,10 @@ def opened():
     _mode[1] = False
     _want[0] = None
     if b.ok:
-        _fill(s.part)
+        if _searching():
+            _found()
+        else:
+            _fill(s.part)
         if not any(r.id == s.sel for r in s.pages) and s.pages:
             s.sel = s.pages[0].id
         show_page(s.sel)
@@ -245,7 +288,12 @@ def _alone():
         ui.push(step_page)
 
 
+def _searching():
+    return len(s.query.strip()) >= QUERY_MIN
+
+
 def part_changed():
+    s.query = ""
     _fill(s.part)
     if s.pages:
         show_page(s.pages[0].id)
@@ -308,6 +356,7 @@ def close_menu():
 
 ui.hook("opened", opened)
 ui.hook("part_changed", part_changed)
+ui.hook("searched", searched)
 ui.hook("moved", moved, takes="row")
 ui.action("pick", "Open", pick, takes="row")
 ui.action("prev", "Back a step", prev, when="has_prev", off="grey")
@@ -352,6 +401,10 @@ def draw_pic(cv, x, y, w, h):
     cv.blit565_resize(lay._buf, sw, sh, tx, ty, tw, th_)
 
 
+def _search():
+    ui.field("", "query", 32, changed="searched", hint="Search the book")
+
+
 def _rows():
     with ui.scroll("rail"):
         with ui.rows("pages", cur="sel", current="pid", group="{.group}", changed="moved"):
@@ -391,11 +444,15 @@ def book_page():
         with ui.split("col", sizes=(_TABS, "1*"), gap=_GAP, shown="two && !missing"):
             ui.tabs("part", "PARTS", on="part_changed")
             with ui.split("row", sizes=(_RAIL, "1*"), gap=_GAP, pad=0):
-                with ui.group(""):
-                    _rows()
+                with ui.split("col", sizes=(_FIELD, "1*"), gap=_GAP, pad=0):
+                    _search()
+                    with ui.group(""):
+                        _rows()
                 _step_body()
-        with ui.split("col", sizes=(_TABS, "1*"), gap=_GAP, shown="one && !missing"):
+        with ui.split("col", sizes="%d {@desk?%d:%d} 1*" % (_TABS, _FIELD, _FIELD_HH), gap=_GAP,
+                      shown="one && !missing"):
             ui.tabs("part", "PARTS_SHORT", on="part_changed")
+            _search()
             _rows()
         _code_menu()
 

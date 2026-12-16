@@ -20,7 +20,7 @@ table (`runtime/host/shortcuts.py`).
 Moybyte is a console for playing games and for making your own. Every game, app and wallpaper on it is a cart. The games you make are carts too, and they play on every Moybyte.
 
 ### How to use this book
-Each page here is a few short steps. Step through them with the arrows at the foot of the page. The other tabs teach you to make a game: *First game* is five short chapters, *Tricks* has ideas for your games, and *Verbs* lists every word a game's code can use.
+Each page here is a few short steps. Step through them with the arrows at the foot of the page. To find a word, type it in *Search the book* over the list of pages. The other tabs teach you to make a game: *First game* is five short chapters, *Tricks* has ideas for your games, and *Verbs* lists every word a game's code can use.
 
 ## Find your way
 <!-- id=around -->
