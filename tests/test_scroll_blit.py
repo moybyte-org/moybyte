@@ -340,7 +340,7 @@ def test_carousel_moving_frame_restores_the_band_in_one_copy(tmp_path, monkeypat
         rects.append(tuple(r))
         return orig(cv, r)
 
-    monkeypatch.setattr(home, "_backdrop_fill", spy)
+    monkeypatch.setattr(home, "_backdrop_fill_fn", spy)    # the band frame's bound fill
     bx, by, bw, bh = ws.launcher.band_rect()
     cx, cy = bx + bw - 10, by + bh // 2
     lastx = _drag_frames(drv, cx, cy, 6)
@@ -408,5 +408,5 @@ def test_set_layout_keeps_the_bands_record(tmp_path):
     ws.mark_dirty()
     drv.frame(1 / 30)
     assert grid.floor == [], "set_layout voided the band's record"
-    key = ws.launcher_layer._statics_key(ws.sys_canvas)
-    assert grid.band_rect() in key
+    ws.launcher_layer._statics_key(ws.sys_canvas)
+    assert grid.band_rect() in ws.launcher_layer._st_parts   # the parts its int key is kept by
