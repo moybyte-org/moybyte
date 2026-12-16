@@ -121,6 +121,7 @@ def site(tmp_path_factory):
         p.wait(timeout=10)
 
 
+@pytest.mark.serial            # the beat needs an audio thread nothing starves
 def test_the_sites_play_button_plays_the_whole_chime_with_the_animation(tmp_path, site):
     steps = [{"press": "#go"},
              {"waitFor": "(() => { const w = %s && %s.contentWindow;"
@@ -142,6 +143,7 @@ def test_the_sites_play_button_plays_the_whole_chime_with_the_animation(tmp_path
     assert lead - 100 <= st["heard"]["first"] <= lead + 300 and st["heard"]["peak"] > 3000, st
 
 
+@pytest.mark.serial            # the beat needs an audio thread nothing starves
 def test_a_page_of_the_same_site_that_frames_the_player_late_hears_the_rest(tmp_path, site):
     steps = [{"press": "#power"},
              {"waitFor": "!!(window.__spy && window.__spy.heard.n > 11025)", "timeout": 30000},
