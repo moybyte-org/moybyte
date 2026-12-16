@@ -3053,8 +3053,11 @@ class Workstation:
             self.open_in_editor(selected)
             return
         # A cart that arrived as files is asked for its permissions first
-        # (app_perms.asks_first): Open records them and opens it again.
-        if self.notices.asks(selected) and self._ask_open(selected, plan, chooser):
+        # (app_perms.asks_first): Open records them and opens it again. The
+        # question's callback and its arguments are made only when it asks,
+        # so a launch boxes none of open's locals.
+        if self.notices.asks(selected) and self.notices.ask_first(
+                selected, self.open, selected, plan, chooser):
             return
         # Several games at once (runtime/shell/procs.py): the front one joins
         # the running set, a game already running comes forward, or the
@@ -3073,13 +3076,6 @@ class Workstation:
             self.run.player.declined = False      # the shell asked first (ask_stop_music)
             return
         self.spine.play(self.launcher_layer)   # activate desktop, record caller
-
-    def _ask_open(self, cart, plan, chooser):
-        """`open`'s first-run question (`Notices.ask_first`), its Open
-        opening `cart` again. Its own method: a closure in `open` would box
-        `open`'s locals at every launch."""
-        return self.notices.ask_first(
-            cart, lambda: self.open(cart, plan=plan, chooser=chooser))
 
     def run_script(self, kind, name):
         """RUN a SCRIPT: a bare `.py`/`.lua` file in the vault, which is a cart

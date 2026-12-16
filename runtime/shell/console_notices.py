@@ -481,11 +481,11 @@ class Notices:
             return False
         return _perms.asks_first(cart, consent.get(_perms.app_id(cart)))
 
-    def ask_first(self, cart, then):
+    def ask_first(self, cart, then, *args):
         """A cart that is asked before its first run (`app_perms.asks_first`:
         it arrived as files, with no consent record): the install prompt's
         lines in the running set's dialog, "Open <title>?", No focused;
-        Open records the consent, as an install does, then `then()`. No
+        Open records the consent, as an install does, then `then(*args)`. No
         records nothing and the cart stays unrun. True when it asked."""
         if not self.asks(cart):
             return False
@@ -497,7 +497,7 @@ class Notices:
 
         def allow():
             consent.record(aid, perms)
-            then()
+            then(*args)
         ws.confirm.ask_lines("Open %s?" % title, _perms.prompt(cart), allow)
         return True
 
