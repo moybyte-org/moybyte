@@ -18,12 +18,15 @@ x = 40
 y = 80
 
 
+def solid(px, py):
+    # px // 8 turns dots into tiles; flag 0 means solid
+    return fget(mget(px // 8, py // 8), 0)
+
+
 def hits_wall(nx, ny):
-    # check all four corners of the hero's 8 by 8 box
-    for cx, cy in ((nx, ny), (nx + 7, ny), (nx, ny + 7), (nx + 7, ny + 7)):
-        if fget(mget(cx // 8, cy // 8), 0):
-            return True
-    return False
+    # check all four corners of the hero
+    return (solid(nx, ny) or solid(nx + 7, ny) or
+            solid(nx, ny + 7) or solid(nx + 7, ny + 7))
 
 
 def _update(dt):
@@ -206,10 +209,10 @@ def _init():
 def _update(dt):
     global sparks
     for s in sparks:
-        s[0] += s[2]
-        s[1] += s[3]
+        s[0] += s[2]            # x moves by dx
+        s[1] += s[3]            # y moves by dy
         s[3] += 0.2             # sparks fall, too
-        s[4] -= 1
+        s[4] -= 1               # a little less life
     sparks = [s for s in sparks if s[4] > 0]
 
 
@@ -447,7 +450,7 @@ def game_over():
 
 
 def _init():
-    game_over()
+    game_over()                 # pretend the game just ended
 
 
 def _draw():

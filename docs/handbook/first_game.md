@@ -60,7 +60,7 @@ def _draw():
     spr(1, W // 2 - 8, H // 2 - 8, 0, 2)
 ```
 
-cls(12) paints the whole screen colour 12, sky blue. spr(1, ...) draws sprite 1. W is the screen's width, so W // 2 is the middle. The 0 makes colour 0 see-through, and the 2 makes your hero twice as big.
+_draw is where your game paints its picture. cls(12) paints the whole screen colour 12, sky blue. spr(1, ...) draws sprite 1. W is how wide the screen is, so W // 2 is halfway across, and taking away 8 puts your hero's middle right in the middle. The 0 makes colour 0 see-through, and the 2 makes your hero twice as big.
 
 Try: Change the 2 to 4. Huge hero! Then change the 12 to 14.
 
@@ -150,7 +150,7 @@ _init runs once, when the game starts. _update runs every frame: btn('right') is
 Try: Change every 2 to 4. Zoom!
 
 ### Stay inside the walls
-Walk to the edge. Oops: your hero walks right out of the room! Add the four lines marked new, at the end of _update.
+Walk to the edge. Oops: your hero walks right out of the room! Add the lines marked new to the end of _update.
 
 ```python picture frames=12 cart
 x = 64

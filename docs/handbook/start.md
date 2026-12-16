@@ -52,6 +52,8 @@ See Moy at the left of the bar at the top? That's the *Moy* button. {key:menu} o
 ### Four tabs
 The home is where every cart lives, on four tabs. *Games* are the games on the console. *Mine* are the ones you made or copied. *Apps* are the apps. *Make* is where you make games.
 
+Try: Open *Mine*. Empty? Not for long.
+
 ### Play or make
 Pick a card in *Games*, *Mine* or *Apps* and it plays or opens. Pick a card in *Make* and it opens in [the Editor](#editor), ready to change. *New* in *Make* starts a brand-new game.
 
@@ -95,6 +97,8 @@ The controls stand beside the game: a stick to move, *A* and *B* buttons, and a 
 ### Your best scores
 Games remember things for next time, like your best score. Some games give you badges, which *Achievements* in [*Settings*](#settings) keeps.
 
+Try: Play *Star Catcher*. How many stars can you catch before you drop three?
+
 ## The apps
 <!-- id=apps -->
 
@@ -124,6 +128,8 @@ Your drawing keeps itself as you draw. Oops? *Undo* takes back the last thing yo
 
 ### My Art
 *My Art* shows every drawing you've made. Open one in *Paint*, or make it your wallpaper.
+
+Try: Draw Moy: a lavender blob with a notch in its top. Then make it your wallpaper.
 
 ## Music
 <!-- id=jukebox -->
