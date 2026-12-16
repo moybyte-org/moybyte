@@ -1501,9 +1501,10 @@ def state_json():
     floor and depth (`glass`), the desk keyboard's
     typing level (`typing`), and the radio link's stats (`link_stats`, EspNowLink.stats: the match's
     frame, checkpoints and desync; None with no link), the relayed devices'
-    channel (`devs`, `_live_devs`), the desk's tiles (`desk`, `_desk_tiles`),
-    for a harness driving the page (`window.__moyState()`), and the Wi-Fi
-    panel's (`wifi_panel`, `_wifi_panel`)."""
+    channel (`devs`, `_live_devs`), the desk's tiles (`tiles`, `_desk_tiles`;
+    the shared state's `desk` says whether the desk is open), for a harness
+    driving the page (`window.__moyState()`), and the Wi-Fi panel's
+    (`wifi_panel`, `_wifi_panel`)."""
     import dev_channel
     st = dev_channel._remote_state(_S["ws"])
     st["ach"] = sorted(_S["ws"].ach.doc().get("system", {}).get("found", {}))
@@ -1583,7 +1584,7 @@ def state_json():
     g = _S.get("gpio")
     st["gpio"] = {"live": g.live, "rt": g.rt} if g is not None else None
     st["svc"] = _services()
-    st["desk"] = _desk_tiles(_S["ws"])
+    st["tiles"] = _desk_tiles(_S["ws"])
     return json.dumps(st)
 
 

@@ -440,7 +440,7 @@ def test_party_pack_on_the_page_and_on_a_console_meet(zero, mirror, party_cart, 
 # the page's desk at the browser's 1024x600, its system menu's Receive
 # nearby, and Files' rows and the verbs of a row's foot, FILES_VERB_STEP
 # apart and ending at FILES_VERB_X. Files' tile is read from the page's
-# desk (`__moyState().desk`): which apps the column holds before it is the
+# desk (`__moyState().tiles`): which apps the column holds before it is the
 # Zero's store's.
 BEAM_NAME = "beam_glass.txt"
 BEAM_MAKE = (
@@ -457,7 +457,7 @@ BEAM_GONE = ("import os\nfor _p in ('/%s', '/Downloads/%s'):\n    try:\n"
              % (BEAM_NAME, BEAM_NAME))
 PAGE_MENU, PAGE_RECEIVE = (22, 20), (100, 134)
 DESK_TILES = ("window.__moyState().then(function (s) { return 'DESK ' + "
-              "JSON.stringify(s.desk); })")
+              "JSON.stringify(s.tiles); })")
 FILES_PROJECTS, FILES_DOWNLOADS, FILES_FIRST = (420, 125), (420, 245), (680, 125)
 FILES_VERB_X, FILES_VERB_Y, FILES_VERB_STEP = 843, 522, 44
 BEAM_NOTICE = ("window.__moyState().then(function (s) { var n = s.notice_up; "
