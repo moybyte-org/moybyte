@@ -415,6 +415,47 @@ def test_the_rail_marks_the_page_on_show(tmp_path):
     assert max(cls) < min(line), "cls sits above line in the rail: its mark did not move up"
 
 
+def test_on_the_desk_every_verb_of_the_rail_opens_its_page_once_the_wheel_brings_it_in(tmp_path):
+    """The Verbs rail holds 76 rows, more than the stops a frame records:
+    each takes a stop once it shows, so a click opens every one -- `scene`
+    and every verb after it too."""
+    import handbook_app as H
+    from runtime import ui_draw
+    ws, drv, app = _book(tmp_path, "v._init")
+    e = app.engine
+    cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
+    ids = [r.id for r in H.s.pages]
+    assert len(ids) > 70 and "v.scene" in ids[:-10], ids
+
+    def rail():
+        stops = []
+        while True:
+            got = ui_draw._C.api_stop_box(e._ui.ctx, len(stops))
+            if got is None:
+                break
+            stops.append(tuple(got))
+        x0 = e._ui.box("query")[0]
+        return min((b for b in stops if b[4] & 1 and b[0] <= x0 < b[0] + b[2]),
+                   key=lambda b: b[2] * b[3])
+
+    def shows(b, v):
+        return b is not None and v[1] <= b[1] and b[1] + b[3] <= v[1] + v[3]
+    for pid in ids:
+        for _ in range(80):
+            v, b = rail(), e._ui.box("%s/pick" % pid)
+            if shows(b, v):
+                break
+            drv.hover(cx + v[0] + v[2] // 2, cy + v[1] + v[3] // 2)
+            drv.wheel(0, 1)
+            for _ in range(12):
+                drv.frame(DT)
+        assert shows(b, v), (pid, b, v)
+        drv.click(cx + b[0] + b[2] // 2, cy + b[1] + b[3] // 2)
+        for _ in range(3):
+            drv.frame(DT)
+        assert H.s.pid == pid, (pid, H.s.pid)
+
+
 def test_copy_puts_a_steps_code_on_the_clipboard_whole(tmp_path):
     import handbook_app as H
     ws, drv, app = _book(tmp_path, "aabb")

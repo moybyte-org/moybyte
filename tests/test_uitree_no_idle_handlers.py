@@ -375,7 +375,7 @@ def test_a_press_on_the_rows_reads_nothing_until_its_answer(tmp_path, size):
     g = Glass(tmp_path, size)
     kind = _open(g, "settings")
     sl = g.ws.settings_layer
-    key = [k for k, t in sl.rows.kinds().items() if t == "toggle" and sl._host.box(k)[3] > 0][0]
+    key = [k for k, t in sl.rows.kinds().items() if t == "toggle" and (sl._host.box(k) or (0, 0, 0, 0))[3] > 0][0]
     x, y, w, h = g.at(kind, sl._host.box(key))
     was = _value(sl.rows.engine, key)
     g.drv.touch(x + w // 3, y + h // 2)
@@ -396,7 +396,7 @@ def test_a_level_moved_under_a_press_is_read_on_its_frame(tmp_path, size):
     kind = _open(g, "settings")
     sl = g.ws.settings_layer
     e = sl.rows.engine
-    key = [k for k, t in sl.rows.kinds().items() if t == "toggle" and sl._host.box(k)[3] > 0][0]
+    key = [k for k, t in sl.rows.kinds().items() if t == "toggle" and (sl._host.box(k) or (0, 0, 0, 0))[3] > 0][0]
     x, y, w, h = g.at(kind, sl._host.box(key))
     g.drv.touch(x + w // 3, y + h // 2)
     assert POLL not in g.frame()

@@ -28,11 +28,13 @@
 #include "moy_ui.h"
 #include "moy_ui_text.h"
 
-#define MOY_UI_API_STOPS 48         // the stops one frame records
+#define MOY_UI_API_STOPS 48         // the stops one frame records: what its views show and the
+                                    // nearest past them (mua_beyond), however long a page runs
 #define MOY_UI_API_MODAL 8          // of them, a dialog's or a popover's alone: the page under it
                                     // (a long shelf of cards) never takes their room
 #define MOY_UI_API_KEEP 16          // the ids whose state is kept
-#define MOY_UI_API_CAPS 16          // the group captions one frame records
+#define MOY_UI_API_BEYOND 8         // the words of the bits that note the stops drawn past a view
+#define MOY_UI_API_CAPS 16          // the group captions one frame records, its views' (cap_note)
 #define MOY_UI_API_NAME 32          // the focused id's text, NUL-terminated
 #define MOY_UI_API_TIP 48           // a tooltip's text, NUL-terminated
 #define MOY_UI_API_FLOOR 24         // the rects a shift frame's floor holds
@@ -698,6 +700,18 @@ typedef struct {
     uint32_t reveal_id;             // the stop that row is in where it is not the focus, or 0
     uint32_t dup, dup_told;         // a duplicate id this frame (its hash), the last told
     uint16_t lost, lost_told;       // the stops past MOY_UI_API_STOPS this frame, the last told
+    // The stops past the open page's view this frame (mua_beyond): its page;
+    // the run of them recorded last (cur[bey_b0 .. bey_bn), its line's span
+    // along the scroll), which a later line replaces; whether the line first
+    // past the view has begun (and its span); whether the focused stop lay
+    // past it, the line after it due (1) or begun (2, and its span).
+    uint8_t bey_pg, bey_b0, bey_bn, bey_a, bey_k;
+    int16_t bey_blo, bey_bhi, bey_alo, bey_ahi, bey_klo, bey_khi;
+    uint8_t reveal_wait;            // the focus's reveal waits a frame for its stop's record
+    uint8_t focus_new;              // an app moved focus onto a stop the last frame drew past its view
+    // The ids of the stops drawn past their views whose stops were given up (mua_beyond),
+    // this frame's and the last's, as bits of a hash.
+    uint32_t bey_ids[MOY_UI_API_BEYOND], bey_was[MOY_UI_API_BEYOND];
     char dup_name[MOY_UI_API_NAME];
     // The open group (ui.group): its card's top in content coordinates, the
     // rows stacked on it, its last row's box and that row's marks, and the
