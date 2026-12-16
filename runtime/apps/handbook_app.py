@@ -731,6 +731,9 @@ ui.action("follow", "Open", follow, takes="row")
 ui.action("back_crumb", "Back", unlink, when="has_crumb", off="hide", hint="")
 ui.action("resume", "Continue", resume_reading, hint="")
 ui.action("open_shelf", "Open", open_shelf, takes="arg", hint="")
+ui.action("open_learn", "Learn", lambda: open_shelf("learn"), hint="")
+ui.action("open_do", "Do", lambda: open_shelf("do"), hint="")
+ui.action("open_lookup", "Look up", lambda: open_shelf("lookup"), hint="")
 ui.action("open_quick", "Open", open_quick, takes="arg", hint="")
 ui.action("see_chip", "Open", see_chip, takes="arg", hint="")
 ui.action("open_example", "Open in Editor", open_example, when="has_example", off="hide", hint="")
@@ -1033,7 +1036,7 @@ def _home_desk():
                     ui.label("{resume_sub}", tone="dim", wrap="word")
                     with ui.row("home_cta", gap=8, wrap=True):
                         ui.button("resume", label="{resume_label}", kind="primary")
-                        ui.button("open_quick", arg="hello", label="Start here")
+                        ui.button("open_shelf", arg="learn", label="Browse Learn")
         with ui.split("row", sizes="1* 1*", gap=8, pad=0):
             with ui.group("", look="card"):
                 ui.label("Learn · Make your first game", face="caption", tone="value")
@@ -1059,13 +1062,12 @@ def _home_handheld():
         with ui.group("", look="card"):
             with ui.split("row", sizes="{@desk?160 1*:112 1*}", gap=6, pad=0):
                 ui.canvas("home_hero_h", draw_home_hero, h=52, reads=["pic_gen"], mark=False)
-                with ui.group(""):
-                    ui.label("Moybyte Handbook", face="caption", tone="value")
-                    ui.button("resume", label="{resume_label}", kind="primary", grow=True)
+                ui.label("Play games, then make your own", face="title", wrap="word")
+            ui.link("resume", "{resume_sub}", label="{resume_label}")
         with ui.group("", look="card"):
-            ui.button("open_shelf", arg="learn", label="Learn · Start & First game", grow=True)
-            ui.button("open_shelf", arg="do", label="Do · Game recipes", grow=True)
-            ui.button("open_shelf", arg="lookup", label="Look up · 76 Verbs & cheats", grow=True)
+            ui.link("open_learn", "Start & First game", label="Learn")
+            ui.link("open_do", "10 game recipes", label="Do")
+            ui.link("open_lookup", "76 verbs & 4 cheat sheets", label="Look up")
 
 
 def _step_card(i):

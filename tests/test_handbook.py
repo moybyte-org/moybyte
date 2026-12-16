@@ -42,7 +42,7 @@ def test_every_verb_of_the_api_doc_has_a_page_and_the_parts_their_pages():
     for name in ("cls", "spr", "btn", "sfx", "pmem", "_update"):
         assert name in names
     assert [BOOK.title(p) for p in BOOK.pages("first")] == [
-        "Draw a hero", "Build a room", "Make it move", "Add a sound", "Play, save and name it"]
+        "Draw a hero", "Build a room", "Make it move", "Add a sound", "Play and save"]
     assert [BOOK.title(p) for p in BOOK.pages("tricks")] == [
         "Walls that stop you", "Jumping and gravity", "Scrolling camera",
         "Boxes that touch", "Damage and safe time", "Sparks", "Juice",

@@ -166,7 +166,7 @@ def _draw():
 
 Try: Change 8 to 12 in the pickup check to make coins easier to grab. See [sfx](#v.sfx).
 
-## Play, save and name it
+## Play and save
 <!-- id=play tab=cards card=card_cog -->
 
 ### Play it
