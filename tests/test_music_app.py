@@ -584,3 +584,17 @@ def test_now_playing_takes_its_own_keys_and_the_strip_opens_it(tmp_path, face):
     app.do(M.player)
     _frames(drv)
     assert app.state().view == "radio"
+
+
+def test_a_station_that_did_not_answer_is_not_drawn_in_the_danger_tone(monkeypatch):
+    """A dead end is never red (docs/os_voice_v1.md §5): the failed card says
+    what happened in the card's dim ink, its Try again the way on."""
+    from runtime import music_app as ma
+    c = ma.card_of(None, ("radio", "Night FM", "http://x"), ma.FAILED)
+    assert ma.lines(c) == ("Night FM", "Not answering")
+    assert ma.MAIN[ma.FAILED] == ("retry", "Try again")
+    drawn = []
+    monkeypatch.setattr(ma, "_text", lambda cv, x, y, w, lh, text, ink: drawn.append((text, ink)))
+    th = {"danger": 0xF800, "chrome_ink_dim": 0x8410, "value": 0x07E0}
+    ma.state_line(None, th, c, 0, 0, 200, 1)
+    assert drawn == [("Not answering", 0x8410)], drawn

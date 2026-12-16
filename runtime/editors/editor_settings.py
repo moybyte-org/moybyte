@@ -21,7 +21,7 @@ import uitree_app
 s = ui.state(
     cards=ui.model(key="id", id="", shape=ui.enum("int", "two", "cycle", "pics", init="int"), label="",
                    v=0, lo=0, hi=100, on=False, k=0, names="", pics=""),
-    missing="", broken="", broken_title="", fixable=False, title="", nfiles="",
+    missing="", broken="", broken_title="", broken_do="", fixable=False, title="", nfiles="",
     file_rows=ui.model(key="name", name="", label="", word="", icon=""),
     files_msg="",
     asking=ui.enum("none", "meta", "newf", init="none"),
@@ -48,11 +48,20 @@ def card_label(f):
 _put = [()]         # the pickers' pictures last put
 
 
+# A page that shows no cards says what to do under its title (a dead end,
+# docs/os_voice_v1.md §5): a manifest that did not read is fixed in Files;
+# a card that did not draw costs this page alone.
+BROKEN_FIX = "Fix its manifest in Files."
+BROKEN_ELSEWHERE = "Its other tabs still work."
+
+
 def sync(vals):
     """The host's values: (the cards' rows, the missing tabs' note, why
     the page shows no cards and its title, whether Files fixes that, the
     cart's title, its files' count, the pickers' pictures to put)."""
     rows, s.missing, s.broken, s.broken_title, s.fixable, s.title, s.nfiles, pics = vals
+    s.broken_do = "" if not s.broken else (
+        BROKEN_FIX if s.fixable else BROKEN_ELSEWHERE)
     if pics is not _put[0]:
         _put[0] = pics
         for key, render in pics:
@@ -168,7 +177,7 @@ def _newf():
 
 def cards_page():
     with ui.page(""):
-        ui.empty("{broken_title}", icon="warn", lines=["{broken}"], shown="broken")
+        ui.empty("{broken_title}", icon="moy", lines=["{broken_do}", "{broken}"], shown="broken")
         ui.button("files", kind="primary", shown="fixable")
         ui.note(["{missing}"], icon="info", shown="missing && !broken")
         with ui.group("", look="card", shown="cards && !broken"):
