@@ -118,6 +118,15 @@ COUNTER = ("(pump.last, pump.drawn, "
 _TICKS_PERIOD = 1 << 30
 
 
+def set_diag(board, on):
+    """PERF DIAG on or off for a measurement, and the FPS chip off either
+    way: the `diag` word switches the chip with it, and every measurement
+    runs without the chip, SHOW FPS's default (#250). The caller puts back
+    the chip it found (`ws.show_fps`) when it is done."""
+    board.cmd("diag %d" % (1 if on else 0), wait_for="REMOTE diag")
+    board.pyexec("ws.show_fps = False", strict=True)
+
+
 def measure(board, title, secs, log, diag=False, settle=4.0, ready=None):
     """Run `title` from the launcher and measure its drawn fps for `secs`:
     from the drawn-frame counter with PERF DIAG off, from its PERF samples
@@ -264,7 +273,8 @@ def main(argv=None):
         if board.pyval("1", timeout=8.0) != 1 and not board.attach_only:
             board.reset()
         diag_was = bool(board.state().get("diag"))
-        board.cmd("diag %d" % (1 if a.diag else 0), wait_for="REMOTE diag")
+        chip_was = bool(board.pyval("bool(ws.show_fps)", timeout=10, strict=True))
+        set_diag(board, a.diag)
         try:
             board.drain(0.5)
             print("%-18s %6s %6s %5s   %s"
@@ -292,6 +302,7 @@ def main(argv=None):
         finally:
             if bool(a.diag) != diag_was:
                 board.cmd("diag %d" % diag_was, wait_for="REMOTE diag")
+            board.pyexec("ws.show_fps = %r" % chip_was)
         if linked:
             print("\nLINKED: the board reported a lockstep tick "
                   "rate (net=), so another\nconsole on this desk is in the same "

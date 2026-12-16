@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "moy_canvas.h"
+#include "moy_gfx_base.h"
 #include "moy_shape.h"
 #include "moy_str.h"
 #include "moy_theme.h"
@@ -2639,27 +2640,572 @@ static void perf_fill(pd_t *d, int i, int x, int y, int w, int h, uint16_t c, in
     }
 }
 
+// The chip as it paints, all but its measure: everything its pixels are
+// made from but the box, so two chips of equal keys paint alike.
+typedef struct {
+    uint32_t fm, fu;                // the code face's and the ui face's font ids
+    uint16_t surf, ink, dim, edge;
+    int16_t right, bottom;
+    uint8_t look, cart, k, desk, sc, solid, stepped, nn, un;
+    char num[8];
+    uint8_t unit[16];
+} chip_key_t;
+
+typedef struct {
+    pf_t fm, fu;
+    uint16_t line;
+    moy_ui_span_t unit;
+    chip_key_t key;
+} chip_t;
+
+static void chip_of(pd_t *d, int right, int bottom, int fps, moy_ui_span_t words, chip_t *c) {
+    memset(c, 0, sizeof(*c));
+    chip_key_t *y = &c->key;
+    int solid = solid_marks();
+    c->fm = font_of(d, MOY_UI_FONT_MONO);
+    c->fu = font_of(d, MOY_UI_FONT_UI);
+    c->line = pal(d, tok(d, MOY_UI_T_BORDER, MOY_UI_T_EDGE));
+    c->unit = word_at(words, 5);
+    y->fm = c->fm.id;
+    y->fu = c->fu.id;
+    y->surf = pal(d, tok(d, MOY_UI_T_SURFACE, MOY_UI_T_PANEL));
+    y->ink = pal(d, tok(d, MOY_UI_T_INK, MOY_UI_T_CHROME_INK));
+    y->dim = pal(d, tok(d, MOY_UI_T_INK_DIM, MOY_UI_T_CHROME_INK_DIM));
+    y->edge = solid ? y->ink : mix(c->line, y->dim, 77);
+    y->right = (int16_t)right;
+    y->bottom = (int16_t)bottom;
+    y->look = (uint8_t)d->s->look;
+    y->cart = d->s->cart;
+    y->k = (uint8_t)d->fs;
+    y->desk = (uint8_t)d->desk;
+    y->sc = (uint8_t)tscale(d->s);
+    y->solid = (uint8_t)solid;
+    y->stepped = moy_ui_depth()->stepped;
+    y->nn = (uint8_t)tenths_of(y->num, fps * 10, 0);
+    y->un = (uint8_t)(c->unit.n < sizeof(y->unit) ? c->unit.n : sizeof(y->unit));
+    memcpy(y->unit, c->unit.p, y->un);
+}
+
+// The chip's box, its bottom right at the key's; the number's width in *nw.
+static moy_ui_box_t chip_box(const chip_t *c, int *nw) {
+    const chip_key_t *y = &c->key;
+    int k = y->k, ch = (y->desk ? 26 : 16) * k, cpad = (y->desk ? 10 : 6) * k, gap = 3 * k;
+    *nw = tw(&c->fm, (const uint8_t *)y->num, y->nn, y->sc);
+    int cw = cpad + *nw + gap + tw(&c->fu, c->unit.p, c->unit.n, y->sc) + cpad;
+    return (moy_ui_box_t){(int16_t)(y->right - cw), (int16_t)(y->bottom - ch), (int16_t)cw,
+                          (int16_t)ch};
+}
+
+enum { CHIP_PILL = 1, CHIP_TEXT = 2 };
+
+// The chip's parts: a flat pill, the number in the code face's digits, "fps" dim.
+static void chip_paint(pd_t *d, const chip_t *c, moy_ui_box_t chip, int nw, int parts) {
+    const chip_key_t *y = &c->key;
+    int k = y->k, ch = chip.h, cpad = (y->desk ? 10 : 6) * k, gap = 3 * k;
+    if (parts & CHIP_PILL) {
+        rrect(d, chip.x, chip.y, chip.w, chip.h, ch / 2, 1, y->surf, k, y->edge);
+    }
+    if (parts & CHIP_TEXT) {
+        text(d, &c->fm, (const uint8_t *)y->num, y->nn, chip.x + cpad, chip.y, ch, y->ink, y->sc);
+        text(d, &c->fu, c->unit.p, c->unit.n, chip.x + cpad + nw + gap, chip.y, ch, y->dim, y->sc);
+    }
+}
+
+// -- the chip kept (moy_ui_perf_kept) --------------------------------------------------
+//
+// The caller's buffer keeps the chip's last paint in parts, with the key it
+// was painted from. The pixels that read nothing under them -- the pill's
+// solid middle, its whole ring pixels and the text on them -- are kept as
+// runs of pixels. Each pixel of the pill's antialiased rim is kept as the
+// mix moy_shape gave it, a function of the pixel under it: per channel,
+// (under * wu + k) / 15. A frame whose chip has the key mixes the rim over
+// what lies there and lays the runs: the pixels the whole paint gives,
+// whatever is under the chip, with no shape, no text and no measure.
+//
+// The number moves most frames (the fps is a moving average): its digits'
+// band, the runs' pixels in its columns, is kept for the last few numbers
+// apart from the rest, so a number of as many digits swaps its band in.
+// The rest of the key moving keeps anew. Keeping paints the chip over rows
+// of the buffer's own, never the canvas.
+//
+// What is kept is proved, never assumed. A pixel reads nothing under it when
+// it comes out the same over black and over white, since every paint here
+// mixes each channel on its own and monotonically in what lies under. The
+// text lies on none of the rim, which its paints alone over black and white
+// show, and a number's band holds all its ink. A rim pixel's mix is read off
+// the pill painted over the flat greys 0 to 15 (a channel's value over u +
+// 15 is its value over u plus wu) and checked over two more grounds. A chip
+// any of that fails for, or too big for the buffer, is kept with no parts
+// and paints whole.
+//
+// While the look's generation (the caller's `gen`, the console's look epoch),
+// the place, the scale and the colours in the canvas's palette slots stay,
+// the key is not worked out again: then the chip costs a frame its sink,
+// that check and the pixels.
+
+#define KEPT_MAGIC 0x6b706372u
+#define KEPT_RUNS 160
+#define KEPT_RIM 160
+#define KEPT_PX 1024                // the chip's pixels at most
+#define KEPT_NUMS 6                 // the numbers whose bands are kept
+#define KEPT_BAND 448               // a band's pixels at most
+#define KEPT_NONE 0xffffu
+
+typedef struct {
+    uint16_t pw;                    // the pixel (row * chip.w + column), wu above RIM_WU
+    uint16_t k[3];                  // red, green, blue: (under * wu + k) / 15
+} rim_t;
+
+#define RIM_WU 12
+#define RIM_P(e) ((e)->pw & ((1u << RIM_WU) - 1u))
+#define RIM_W(e) ((e)->pw >> RIM_WU)
+
+typedef struct {
+    uint32_t magic;
+    chip_key_t key;                 // its number blank: the chip's but for the digits
+    int32_t gen;                    // the look epoch
+    int16_t fps;                    // the number px holds
+    uint8_t slot[4];                // the palette slots of surf, ink, dim and the border
+    uint16_t line;                  // the border's colour the edge was mixed from
+    moy_ui_box_t chip;
+    int16_t nw, bx, bw;             // the number's width; its band, columns bx to bx + bw
+    uint16_t runs, rims, tick;      // runs KEPT_NONE: not kept, the chip paints whole
+    int16_t num[KEPT_NUMS];         // the number each band holds, -1 none
+    uint16_t used[KEPT_NUMS];       // ...and the tick it was last laid
+    uint16_t run[2 * KEPT_RUNS];    // each run's first pixel, its length
+    rim_t rim[KEPT_RIM];
+} kept_t;
+
+typedef struct {
+    kept_t *k;
+    uint16_t *px;                   // the runs' pixels, the number's band the number's
+    uint16_t *scratch;              // the rows a paint is kept from
+    uint16_t *band;                 // KEPT_NUMS bands
+} keep_t;
+
+static int keep_at(void *buf, size_t len, keep_t *o) {
+    uintptr_t a = ((uintptr_t)buf + 7u) & ~(uintptr_t)7u;
+    size_t skip = a - (uintptr_t)buf;
+    size_t need = sizeof(kept_t) + (2 * KEPT_PX + KEPT_NUMS * KEPT_BAND) * sizeof(uint16_t);
+    if (buf == NULL || len < skip + need) {
+        return 0;
+    }
+    o->k = (kept_t *)a;
+    o->px = (uint16_t *)(o->k + 1);
+    o->scratch = o->px + KEPT_PX;
+    o->band = o->scratch + KEPT_PX;
+    return 1;
+}
+
+static void scratch_fill(uint16_t *px, int n, uint16_t wire) {
+    for (int i = 0; i < n; i++) {
+        px[i] = wire;
+    }
+}
+
+static uint16_t ground_of(int r, int g, int b) {      // canonical
+    return (uint16_t)((r << 11) | (g << 5) | b);
+}
+
+static int ch_of(uint16_t canon, int c) {
+    return c == 0 ? canon >> 11 : c == 1 ? (canon >> 5) & 63 : canon & 31;
+}
+
+static uint16_t rim_mix(const rim_t *e, uint16_t canon) {
+    int wu = RIM_W(e);
+    int r = ((canon >> 11) * wu + e->k[0]) / 15;
+    int g = (((canon >> 5) & 63) * wu + e->k[1]) / 15;
+    int b = ((canon & 31) * wu + e->k[2]) / 15;
+    return (uint16_t)((r << 11) | (g << 5) | b);
+}
+
+// Whether pixel p is a run's (the runs in order, `r` the cursor).
+static int in_run(const kept_t *k, int p, int *r) {
+    while (*r < k->runs && p >= k->run[2 * *r] + k->run[2 * *r + 1]) {
+        (*r)++;
+    }
+    return *r < k->runs && p >= k->run[2 * *r];
+}
+
+// The row of the scratch a chip of box `chip` is kept from: `row` the
+// canvas's row with its pixels in `scratch`, `e` its parts' draw.
+static void scratch_pd(const pd_t *d, int desk, moy_ui_box_t chip, uint16_t *scratch,
+                       moy_canvas_row_t *row, moy_ui_sink_t *s, pd_t *e) {
+    int w = chip.w, h = chip.h;
+    *row = *d->row;
+    row->px = scratch;
+    row->cap = (uint32_t)(w * h);
+    row->buf = 0;
+    row->w = (uint16_t)w;
+    row->h = (uint16_t)h;
+    row->st[MOY_ST_W] = w;
+    row->st[MOY_ST_H] = h;
+    row->st[MOY_ST_CAM_X] = chip.x;
+    row->st[MOY_ST_CAM_Y] = chip.y;
+    row->st[MOY_ST_CX0] = 0;
+    row->st[MOY_ST_CY0] = 0;
+    row->st[MOY_ST_CX1] = w;
+    row->st[MOY_ST_CY1] = h;
+    row->st[MOY_ST_DMA_MIN] = 0;
+    *s = *d->s;
+    s->dst = row;
+    fill_pd(s, e, d->fs, desk);
+}
+
+// The rim's mixes, read off the pill over the flat greys into `k`, with
+// `mask` three words a rim pixel to work in; 0 where one is no such mix.
+static int rim_read(pd_t *e, const chip_t *c, kept_t *k, uint16_t *scratch, int n,
+                    uint16_t *mask) {
+    static const uint8_t order[16] = {0, 15, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
+    for (int s = 0; s < 16; s++) {
+        int u = order[s];
+        scratch_fill(scratch, n, moy_shape_wire(ground_of(u, u, u)));
+        chip_paint(e, c, k->chip, k->nw, CHIP_PILL);
+        for (int i = 0; i < k->rims; i++) {
+            rim_t *m = &k->rim[i];
+            uint16_t *ms = &mask[3 * i];
+            uint16_t v = moy_shape_wire(scratch[RIM_P(m)]);
+            for (int ch = 0; ch < 3; ch++) {
+                int f = ch_of(v, ch);
+                if (u == 0) {
+                    m->k[ch] = (uint16_t)(15 * f);
+                    ms[ch] = 0x7fff;
+                } else if (u == 15) {
+                    int wu = f - m->k[ch] / 15;
+                    if (wu < 0 || wu > 15 || (ch > 0 && wu != (int)RIM_W(m))) {
+                        return 0;
+                    }
+                    m->pw = (uint16_t)(RIM_P(m) | ((unsigned)wu << RIM_WU));
+                } else {
+                    // the offsets o for which (u * wu + k + o) / 15 is f
+                    int lo = 15 * f - u * (int)RIM_W(m) - m->k[ch], hi = lo + 14;
+                    lo = lo < 0 ? 0 : lo;
+                    hi = hi > 14 ? 14 : hi;
+                    ms[ch] &= lo > hi ? 0u
+                                      : (uint16_t)(((1u << (hi + 1)) - 1u) & ~((1u << lo) - 1u));
+                }
+            }
+        }
+    }
+    int kept = 0;
+    for (int i = 0; i < k->rims; i++) {
+        rim_t *m = &k->rim[i];
+        const uint16_t *ms = &mask[3 * i];
+        int same = RIM_W(m) == 15;
+        for (int ch = 0; ch < 3; ch++) {
+            if (ms[ch] == 0) {
+                return 0;
+            }
+            int o = 0;
+            while (!(ms[ch] & (1u << o))) {
+                o++;
+            }
+            m->k[ch] = (uint16_t)(m->k[ch] + o);
+            same = same && m->k[ch] == 0;
+        }
+        if (!same) {                // a pixel the pill leaves as it is needs no mix
+            k->rim[kept++] = *m;
+        }
+    }
+    k->rims = (uint16_t)kept;
+    for (int g = 0; g < 2; g++) {   // the mixes over two grounds they were not read from
+        uint16_t under = g ? ground_of(31, 63, 31) : ground_of(19, 44, 7);
+        scratch_fill(scratch, n, moy_shape_wire(under));
+        chip_paint(e, c, k->chip, k->nw, CHIP_PILL);
+        for (int i = 0; i < k->rims; i++) {
+            if (moy_shape_wire(scratch[RIM_P(&k->rim[i])]) != rim_mix(&k->rim[i], under)) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+// The band of number `fps` (the chip `c` paints) into band slot `b`, from
+// the chip painted whole over black and white: 0 unless the runs outside
+// the band are the kept ones, the band's runs read nothing under them and
+// the rim is the pill's alone.
+static int band_keep(const pd_t *d, int desk, const chip_t *c, const keep_t *o, int b, int fps) {
+    kept_t *k = o->k;
+    int w = k->chip.w, n = w * k->chip.h, nw;
+    moy_ui_box_t box = chip_box(c, &nw);
+    if (nw != k->nw || memcmp(&box, &k->chip, sizeof(box)) != 0) {
+        return 0;
+    }
+    moy_canvas_row_t row;
+    moy_ui_sink_t s;
+    pd_t e;
+    scratch_pd(d, desk, k->chip, o->scratch, &row, &s, &e);
+    uint16_t *band = o->band + b * KEPT_BAND;
+    for (int pass = 0; pass < 2; pass++) {
+        uint16_t under = pass ? 0xffff : 0x0000;
+        scratch_fill(o->scratch, n, under);
+        chip_paint(&e, c, k->chip, k->nw, CHIP_PILL | CHIP_TEXT);
+        int r = 0, ri = 0;
+        for (int p = 0; p < n; p++) {
+            int j = p % w, in = j >= k->bx && j < k->bx + k->bw;
+            uint16_t v = o->scratch[p];
+            if (in_run(k, p, &r)) {
+                uint16_t *keep = in ? &band[(p / w) * k->bw + j - k->bx] : &o->px[p];
+                if (in && !pass) {
+                    *keep = v;
+                } else if (v != *keep) {
+                    return 0;
+                }
+                continue;
+            }
+            while (ri < k->rims && (int)RIM_P(&k->rim[ri]) < p) {
+                ri++;
+            }
+            uint16_t pill = ri < k->rims && (int)RIM_P(&k->rim[ri]) == p
+                ? moy_shape_wire(rim_mix(&k->rim[ri], moy_shape_wire(under))) : under;
+            if (v != pill) {
+                return 0;
+            }
+        }
+    }
+    k->num[b] = (int16_t)fps;
+    return 1;
+}
+
+// The band of number `fps` laid into the runs' pixels, kept first if no
+// slot holds it; 0 if it cannot be kept.
+static int band_lay(const pd_t *d, int desk, const chip_t *c, const keep_t *o, int fps) {
+    kept_t *k = o->k;
+    int b = -1, old = 0;
+    for (int i = 0; i < KEPT_NUMS; i++) {
+        if (k->num[i] == fps) {
+            b = i;
+            break;
+        }
+        if (k->num[i] < 0) {
+            old = k->num[old] < 0 ? old : i;
+        } else if (k->num[old] >= 0
+                   && (uint16_t)(k->tick - k->used[i]) > (uint16_t)(k->tick - k->used[old])) {
+            old = i;
+        }
+    }
+    if (b < 0) {
+        if (c == NULL) {
+            return -1;
+        }
+        b = old;
+        k->num[b] = -1;
+        if (!band_keep(d, desk, c, o, b, fps)) {
+            return 0;
+        }
+    }
+    const uint16_t *band = o->band + b * KEPT_BAND;
+    int w = k->chip.w;
+    for (int i = 0; i < k->chip.h; i++) {
+        memcpy(o->px + i * w + k->bx, band + i * k->bw, (size_t)k->bw * sizeof(uint16_t));
+    }
+    k->used[b] = ++k->tick;
+    k->fps = (int16_t)fps;
+    return 1;
+}
+
+// Keep the chip of `c` in `o`, from its paints over a row of the scratch.
+static void kept_build(const pd_t *d, int desk, const chip_t *c, const keep_t *o, int fps) {
+    kept_t *k = o->k;
+    int nw;
+    moy_ui_box_t chip = chip_box(c, &nw);
+    k->magic = KEPT_MAGIC;
+    k->key = c->key;
+    memset(k->key.num, 0, sizeof(k->key.num));
+    k->chip = chip;
+    k->nw = (int16_t)nw;
+    k->runs = KEPT_NONE;
+    k->rims = 0;
+    for (int i = 0; i < KEPT_NUMS; i++) {
+        k->num[i] = -1;
+    }
+    int w = chip.w, h = chip.h, n = w * h;
+    int gap = 3 * c->key.k, bx = (c->key.desk ? 10 : 6) * c->key.k - gap;
+    k->bx = (int16_t)(bx < 0 ? 0 : bx);
+    k->bw = (int16_t)(nw + 2 * gap);
+    if (w <= 0 || h <= 0 || n > KEPT_PX || k->bx + k->bw > w || k->bw * h > KEPT_BAND) {
+        return;
+    }
+    moy_canvas_row_t row;
+    moy_ui_sink_t s;
+    pd_t e;
+    scratch_pd(d, desk, chip, o->scratch, &row, &s, &e);
+    uint16_t *px = o->px, *scratch = o->scratch;
+    // the pixels the same over black and white: the runs
+    scratch_fill(scratch, n, 0x0000);
+    chip_paint(&e, c, chip, nw, CHIP_PILL | CHIP_TEXT);
+    memcpy(px, scratch, (size_t)n * sizeof(uint16_t));
+    scratch_fill(scratch, n, 0xffff);
+    chip_paint(&e, c, chip, nw, CHIP_PILL | CHIP_TEXT);
+    int runs = 0, rims = 0;
+    for (int i = 0; i < h; i++) {
+        for (int j = 0; j < w;) {
+            int p = i * w + j;
+            if (scratch[p] != px[p]) {
+                if (rims == KEPT_RIM) {
+                    return;
+                }
+                k->rim[rims++].pw = (uint16_t)p;
+                j++;
+                continue;
+            }
+            int q = p;
+            while (j < w && scratch[q] == px[q]) {
+                j++;
+                q++;
+            }
+            if (runs == KEPT_RUNS) {
+                return;
+            }
+            k->run[2 * runs] = (uint16_t)p;
+            k->run[2 * runs + 1] = (uint16_t)(q - p);
+            runs++;
+        }
+    }
+    k->runs = (uint16_t)runs;
+    // the text alone, over black and over white: on none of the rim
+    for (int pass = 0; pass < 2; pass++) {
+        uint16_t under = pass ? 0xffff : 0x0000;
+        scratch_fill(scratch, n, under);
+        chip_paint(&e, c, chip, nw, CHIP_TEXT);
+        int r = 0;
+        for (int p = 0; p < n; p++) {
+            if (!in_run(k, p, &r) && scratch[p] != under) {
+                k->runs = KEPT_NONE;
+                return;
+            }
+        }
+    }
+    k->rims = (uint16_t)rims;
+    if (!rim_read(&e, c, k, scratch, n, o->band) || band_lay(d, desk, c, o, fps) != 1) {
+        k->runs = KEPT_NONE;
+        k->rims = 0;
+    }
+}
+
+// The kept chip on `d`: the rim mixed over what lies there, the runs laid,
+// clipped as every fill here is.
+static void kept_paint(pd_t *d, const kept_t *k, const uint16_t *px) {
+    const moy_text_target_t *t = &d->t;
+    if (t->px == NULL || t->dw <= 0) {
+        return;
+    }
+    int w = k->chip.w, ox = k->chip.x - t->cam_x, oy = k->chip.y - t->cam_y;
+    int x0 = t->cx0 > 0 ? t->cx0 : 0, x1 = t->cx1 < t->dw ? t->cx1 : t->dw;
+    int rows = (int)(t->cap / (size_t)t->dw);
+    int y0 = t->cy0 > 0 ? t->cy0 : 0, y1 = t->cy1 < rows ? t->cy1 : rows;
+    for (int i = 0; i < k->rims; i++) {
+        const rim_t *e = &k->rim[i];
+        int p = (int)RIM_P(e), Y = oy + p / w, X = ox + p % w;
+        if (Y >= y0 && Y < y1 && X >= x0 && X < x1) {
+            uint16_t *q = t->px + (size_t)Y * (size_t)t->dw + X;
+            *q = moy_gfx_order(rim_mix(e, moy_gfx_order(*q)));
+        }
+    }
+    for (int r = 0; r < k->runs; r++) {
+        int p = k->run[2 * r], n = k->run[2 * r + 1];
+        int Y = oy + p / w, X = ox + p % w;
+        if (Y < y0 || Y >= y1) {
+            continue;
+        }
+        int a = X > x0 ? X : x0, b = X + n < x1 ? X + n : x1;
+        if (a < b) {
+            memcpy(t->px + (size_t)Y * (size_t)t->dw + a, px + p + (a - X),
+                   (size_t)(b - a) * sizeof(uint16_t));
+        }
+    }
+    d->row->st[MOY_ST_N_FILL]++;
+}
+
+// The palette slot a token's colour is (pal()'s index).
+static uint8_t slot_of(const pd_t *d, int token, int alt) {
+    return (uint8_t)moy_ui_pidx(d->s->cart, tok(d, token, alt));
+}
+
+// Whether the kept chip's key is this frame's, all but the number, without
+// the key worked out: the look's generation, the place, the scale and the
+// colours its palette slots hold all as they were.
+static int kept_holds(const pd_t *d, const kept_t *k, int right, int bottom,
+                      moy_ui_span_t words, int gen) {
+    const chip_key_t *y = &k->key;
+    if (k->magic != KEPT_MAGIC || k->gen != gen || y->right != right || y->bottom != bottom
+        || y->look != d->s->look || y->cart != d->s->cart || y->k != d->fs
+        || y->desk != d->desk || y->sc != tscale(d->s)) {
+        return 0;
+    }
+    const uint16_t *p = d->row->pal;
+    if (p[k->slot[0]] != y->surf || p[k->slot[1]] != y->ink || p[k->slot[2]] != y->dim
+        || p[k->slot[3]] != k->line) {
+        return 0;
+    }
+    moy_ui_span_t unit = word_at(words, 5);
+    return unit.n == y->un && memcmp(unit.p, y->unit, y->un) == 0;
+}
+
+int moy_ui_perf_kept(const moy_ui_sink_t *s, int right, int bottom, int fps,
+                     moy_ui_span_t words, int fs, int desk, int draw, int gen, void *buf,
+                     size_t len, moy_ui_box_t *out) {
+    keep_t o;
+    if (!keep_at(buf, len, &o)) {
+        return MOY_UI_BAD;
+    }
+    kept_t *k = o.k;
+    pd_t d;
+    open_pd(s, &d, fs, desk);
+    chip_t c;
+    char num[8];
+    int held = kept_holds(&d, k, right, bottom, words, gen)
+               && tenths_of(num, fps * 10, 0) == k->key.nn && k->runs != KEPT_NONE;
+    if (held && fps != k->fps) {
+        held = band_lay(&d, desk, NULL, &o, fps) == 1;
+    }
+    if (!held) {
+        chip_of(&d, right, bottom, fps, words, &c);
+        chip_key_t y = c.key;
+        memset(y.num, 0, sizeof(y.num));
+        int nw;
+        moy_ui_box_t box = chip_box(&c, &nw);
+        if (k->magic != KEPT_MAGIC || memcmp(&k->key, &y, sizeof(y)) != 0 || nw != k->nw
+            || memcmp(&box, &k->chip, sizeof(box)) != 0) {
+            kept_build(&d, desk, &c, &o, fps);
+        } else if (k->runs != KEPT_NONE && fps != k->fps && band_lay(&d, desk, &c, &o, fps) != 1) {
+            k->runs = KEPT_NONE;
+        }
+        k->gen = gen;
+        k->slot[0] = slot_of(&d, MOY_UI_T_SURFACE, MOY_UI_T_PANEL);
+        k->slot[1] = slot_of(&d, MOY_UI_T_INK, MOY_UI_T_CHROME_INK);
+        k->slot[2] = slot_of(&d, MOY_UI_T_INK_DIM, MOY_UI_T_CHROME_INK_DIM);
+        k->slot[3] = slot_of(&d, MOY_UI_T_BORDER, MOY_UI_T_EDGE);
+        k->line = c.line;
+    }
+    if (out != NULL) {
+        *out = k->chip;
+    }
+    if (!draw) {
+        return MOY_UI_OK;
+    }
+    if (k->runs == KEPT_NONE) {                 // never held: `c` is this frame's
+        chip_paint(&d, &c, k->chip, k->nw, CHIP_PILL | CHIP_TEXT);
+    } else {
+        kept_paint(&d, k, o.px);
+    }
+    return MOY_UI_OK;
+}
+
 int moy_ui_perf(const moy_ui_sink_t *s, int right, int bottom, int fps, const int16_t *parts,
                 int frame, int detail, moy_ui_span_t words, int fs, int desk, int draw,
                 moy_ui_box_t *out) {
     pd_t d;
     open_pd(s, &d, fs, desk);
-    int sc = tscale(s), k = d.fs;
-    int solid = solid_marks(), dk = dark(&d);
-    pf_t fm = font_of(&d, MOY_UI_FONT_MONO), fu = font_of(&d, MOY_UI_FONT_UI);
-    uint16_t surf = pal(&d, tok(&d, MOY_UI_T_SURFACE, MOY_UI_T_PANEL));
-    uint16_t ink = pal(&d, tok(&d, MOY_UI_T_INK, MOY_UI_T_CHROME_INK));
-    uint16_t dim = pal(&d, tok(&d, MOY_UI_T_INK_DIM, MOY_UI_T_CHROME_INK_DIM));
-    uint16_t line = pal(&d, tok(&d, MOY_UI_T_BORDER, MOY_UI_T_EDGE));
-    uint16_t edge = solid ? ink : mix(line, dim, 77);
-    // the chip: a flat pill, the number in the code face's digits, "fps" dim
-    char num[8];
-    int nn = tenths_of(num, fps * 10, 0);
-    moy_ui_span_t unit = word_at(words, 5);
-    int ch = (d.desk ? 26 : 16) * k, cpad = (d.desk ? 10 : 6) * k, gap = 3 * k;
-    int nw = tw(&fm, (const uint8_t *)num, (size_t)nn, sc);
-    int cw = cpad + nw + gap + tw(&fu, unit.p, unit.n, sc) + cpad;
-    moy_ui_box_t chip = {(int16_t)(right - cw), (int16_t)(bottom - ch), (int16_t)cw, (int16_t)ch};
+    int k = d.fs, dk = dark(&d);
+    chip_t c;
+    chip_of(&d, right, bottom, fps, words, &c);
+    int sc = c.key.sc, solid = c.key.solid;
+    pf_t fm = c.fm, fu = c.fu;
+    uint16_t surf = c.key.surf, ink = c.key.ink, dim = c.key.dim, line = c.line;
+    int nw;
+    moy_ui_box_t chip = chip_box(&c, &nw);
     moy_ui_box_t all = chip;
     // the card over it: the frame against its budget, then each part's row
     int w = (d.desk ? 176 : 150) * k, rh = (d.desk ? 20 : 13) * k, pad = (d.desk ? 10 : 7) * k;
@@ -2679,9 +3225,7 @@ int moy_ui_perf(const moy_ui_sink_t *s, int right, int bottom, int fps, const in
     if (!draw) {
         return MOY_UI_OK;
     }
-    rrect(&d, chip.x, chip.y, chip.w, chip.h, ch / 2, 1, surf, k, edge);
-    text(&d, &fm, (const uint8_t *)num, (size_t)nn, chip.x + cpad, chip.y, ch, ink, sc);
-    text(&d, &fu, unit.p, unit.n, chip.x + cpad + nw + gap, chip.y, ch, dim, sc);
+    chip_paint(&d, &c, chip, nw, CHIP_PILL | CHIP_TEXT);
     if (!detail) {
         return MOY_UI_OK;
     }

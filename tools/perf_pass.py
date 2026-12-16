@@ -21,7 +21,10 @@ boot the pass gave it (tests/glass/test_perf.py), and writes their record under
 the `pass` protocol. `perf-baseline` is the same phases by hand, on a board
 as it is; its `fresh` records enter no ledger and no gate.
 
-WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
+WHAT IT MEASURES, with the meters the `perf` skill names and nothing new,
+every phase with the FPS chip off, SHOW FPS's default, under PERF DIAG as
+without it (`p4_perf.set_diag`: the `diag` word switches the chip with it,
+and a P4's suite runs under the diag):
 
     boot animation  the figures the kernel kept of the boot animation the
                     board's boot played (moy_kernel.boot_play, the dev
@@ -1146,11 +1149,8 @@ class Stage:
         self.phases[label] = round(time.monotonic() - t, 1)
 
     def diag(self, on):
-        self.b.cmd("diag %d" % (1 if on else 0), wait_for="REMOTE diag")
-        if not on:
-            # `diag` switches the FPS chip with it; a chip left on would be
-            # drawn into every diag-off number after this one.
-            self.b.pyexec("ws.show_fps = %r" % self.chip, strict=True)
+        import p4_perf
+        p4_perf.set_diag(self.b, on)
 
     def perf_samples(self, cart, n=PERF_SAMPLES, since=None, until=None,
                      timeout=None):
@@ -1665,6 +1665,8 @@ class Stage:
                                windowed=self.windowed)
         if self.diag_was:
             self.diag(False)
+        else:
+            b.pyexec("ws.show_fps = False", strict=True)
 
     def end(self, pushed=()):
         """The board as `begin` found it: no cart, the carts it pushed gone,

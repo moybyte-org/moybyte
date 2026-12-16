@@ -1934,33 +1934,63 @@ static mp_obj_t ui_modal(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_modal_obj, 5, 5, ui_modal);
 
-// perf(cv, look, args, words, out): the perf HUD; `args` sixteen int16 --
-// right, bottom, fps, frame (tenths of a ms), detail, fs, desk, draw, then
-// the parts (draw, flush, logic, idle, tenths of a ms) -- and its box into
-// `out` (four int32), so a frame that paints it allocates nothing (a call of
-// few arguments keeps its caller's frame on the C stack)
+// perf(cv, look, args, words, out[, kept, pf]): the perf HUD; `args` sixteen
+// int16 -- right, bottom, fps, frame (tenths of a ms), detail, fs, desk,
+// draw, then the parts (draw, flush, logic, idle, tenths of a ms) -- and its
+// box into `out` (four int32), so a frame that paints it allocates nothing (a
+// call of few arguments keeps its caller's frame on the C stack). With
+// `kept`, a buffer the caller holds for it, and `pf`, the console's painted
+// frame (MOY_UI_PF_*), the call is the chip over a game's frame: in the
+// shell's faces whatever the app-cart boundary, the chip alone from what it
+// keeps under the frame's look epoch (moy_ui_perf_kept), and what it drew
+// recorded as drawn over the frame (ui_draw.overdrew).
 static mp_obj_t ui_perf(size_t n_args, const mp_obj_t *a) {
-    (void)n_args;
     moy_ui_sink_t s;
     sink_of(&s, a[0], a[1]);
-    mp_buffer_info_t ab, ob;
+    mp_buffer_info_t ab, ob, kb, pb;
     mp_get_buffer_raise(a[2], &ab, MP_BUFFER_READ);
     mp_get_buffer_raise(a[4], &ob, MP_BUFFER_WRITE);
-    if (ab.len < 24 || ob.len < 16) {
+    if (ab.len < 24 || ob.len < 16 || n_args == 6) {
         mp_raise_ValueError(NULL);
     }
     const int16_t *v = (const int16_t *)ab.buf;
     moy_ui_box_t b;
-    check(moy_ui_perf(&s, v[0], v[1], v[2], v + 8, v[3], v[4], span_of(a[3]), v[5], v[6], v[7],
-                      &b));
+    int rc;
+    int32_t *pf = NULL;
+    if (n_args > 6) {
+        mp_get_buffer_raise(a[5], &kb, MP_BUFFER_WRITE);
+        mp_get_buffer_raise(a[6], &pb, MP_BUFFER_WRITE);
+        if (pb.len < MOY_UI_PF_LEN * sizeof(int32_t)) {
+            mp_raise_ValueError(NULL);
+        }
+        pf = (int32_t *)pb.buf;
+        int was = moy_ui_cart_text(MOY_UI_CART_OFF);
+        s.cart = (uint8_t)moy_ui_cart_ui();
+        rc = v[4] ? moy_ui_perf(&s, v[0], v[1], v[2], v + 8, v[3], v[4], span_of(a[3]), v[5],
+                                v[6], v[7], &b)
+                  : moy_ui_perf_kept(&s, v[0], v[1], v[2], span_of(a[3]), v[5], v[6], v[7],
+                                     pf[MOY_UI_PF_KEY], kb.buf, kb.len, &b);
+        moy_ui_cart_text(was);
+    } else {
+        rc = moy_ui_perf(&s, v[0], v[1], v[2], v + 8, v[3], v[4], span_of(a[3]), v[5], v[6],
+                         v[7], &b);
+    }
+    check(rc);
     int32_t *o = (int32_t *)ob.buf;
     o[0] = b.x;
     o[1] = b.y;
     o[2] = b.w;
     o[3] = b.h;
+    if (pf != NULL && v[7]) {
+        pf[MOY_UI_PF_OVER_X] = b.x;
+        pf[MOY_UI_PF_OVER_Y] = b.y;
+        pf[MOY_UI_PF_OVER_W] = b.w;
+        pf[MOY_UI_PF_OVER_H] = b.h;
+        pf[MOY_UI_PF_OVER_F] = pf[MOY_UI_PF_FRAME];
+    }
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_perf_obj, 5, 5, ui_perf);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_perf_obj, 5, 7, ui_perf);
 
 // frame_band(cv, look, rect, light, side): the bar's band
 static mp_obj_t ui_frame_band(size_t n_args, const mp_obj_t *a) {

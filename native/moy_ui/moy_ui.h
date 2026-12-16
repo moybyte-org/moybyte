@@ -1212,6 +1212,17 @@ int moy_ui_toast(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t text, int
 int moy_ui_perf(const moy_ui_sink_t *s, int right, int bottom, int fps, const int16_t *parts,
                 int frame, int detail, moy_ui_span_t words, int fs, int desk, int draw,
                 moy_ui_box_t *out);
+// The perf HUD's chip alone, as moy_ui_perf paints it, kept in the caller's
+// buffer `kept` of `len` bytes (MOY_UI_PERF_KEPT fits the chip of a game
+// canvas), which starts zeroed and is the call's alone: a chip painted from
+// what it keeps is pixel for pixel moy_ui_perf's over whatever lies under
+// it (moy_ui_parts.c, the chip kept). `gen` is the caller's look epoch,
+// moved by every change of the look (the painted frame's MOY_UI_PF_KEY). MOY_UI_BAD for a buffer too small to
+// hold its header.
+#define MOY_UI_PERF_KEPT 12288
+int moy_ui_perf_kept(const moy_ui_sink_t *s, int right, int bottom, int fps,
+                     moy_ui_span_t words, int fs, int desk, int draw, int gen, void *kept,
+                     size_t len, moy_ui_box_t *out);
 // A month (ui.month) from box b's top: `title` in the title role, the
 // weekdays' initials `days` (seven letters) in the caption role's dim ink,
 // then the `n` days in seven columns from column `first` (0 Monday), the
