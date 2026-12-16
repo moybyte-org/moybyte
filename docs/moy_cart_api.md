@@ -462,6 +462,13 @@ an empty world), and starts fresh from the scene on every run and at every
 | `add_actor(tag, tile, x, y)` | a new live actor of `tag` drawing sheet tile `tile` at world `(x, y)`, answered so you can keep it (`.flip` 0, no `.flags`). It joins the end of the list, so it draws after every other actor. A run holds at most 256 live actors; one more is an error |
 | `draw_scene()` | draw every remaining actor at its position with `spr` (list order = z-order, `.flip` respected) |
 
+An actor also keeps any field you give it, like its own `.x`: `hero.vy = 0`,
+`hero.hearts = 3`, then `hero.vy += 0.4` every frame. That is where a thing's own
+numbers live — its speed, its hearts, its safe time — with no `global`. Reading a
+field never set is an error (Python's `AttributeError`; in Lua, "actor has no
+field"), so set it where you make the actor. `.flags` stays what a scene placed.
+`draw_scene` draws from `.tile`/`.x`/`.y`/`.flip`/`.flags` and ignores the rest.
+
 A full coin collector, in code — the actors made in `_init`, so it plays with no
 scene at all, and the win read from what's left:
 

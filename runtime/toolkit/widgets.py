@@ -248,8 +248,13 @@ class Actor:
     {tag, tile, x, y, flip, flags} JSON it came from. `tag` is the kind string code/
     blocks dispatch on; `tile` the sheet index (placement preview + default draw);
     `x`/`y` world-space ints; `flip` 0/1; `flags` an optional dict of kid-tunable
-    extras. Read-only by convention (writing a scene back at runtime is out of scope --
-    that's pmem's job); MicroPython-safe (plain attributes, no dependencies)."""
+    extras. A scene's rows are read-only by convention (writing a scene back at
+    runtime is out of scope -- that's pmem's job); a live actor of the world
+    takes any other field a cart gives it (hero.vy = 0), kept in the instance
+    dict every instance already has (no __slots__, on purpose), and reading one
+    never set is Python's AttributeError, which the Lua rows match
+    (runtime/run/lua_ext.py). MicroPython-safe (plain attributes, no
+    dependencies)."""
 
     def __init__(self, tag="", tile=0, x=0, y=0, flip=0, flags=None):
         self.tag = str(tag)
