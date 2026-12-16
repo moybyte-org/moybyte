@@ -104,7 +104,8 @@ paths:
   `tests/glass/test_web.py`: Improv over the cable, the browser console, the
   live socket, Get Carts' installs and the heap after each, the numbers as a
   perf record), then the pair stage (`tests/glass/test_pair.py`: a Zero's
-  page plays a match against a T-Deck, and Moy Mesh over LoRa with it).
+  page plays a match against a console of the pass, the T-Deck where it is
+  there, beams with it each way, and Moy Mesh over LoRa with a T-Deck).
   - **A check new to a board that fails there lands as a strict xfail**
     (`@glass.xfail_on("cores3", reason="#N: ...")`), naming its issue: never a
     skip, which would hide the day it starts to pass.

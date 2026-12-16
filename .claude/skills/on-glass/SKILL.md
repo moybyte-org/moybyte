@@ -175,11 +175,13 @@ boards; the two Zeros are passed by name (`pass xiao_zero c3_zero`: build,
 flash, a reset to the boot line, and the suite), whose numbers (internal RAM
 idle and with the live socket open, the echo's round trip, the Improv join,
 the page load) are the board's perf record, appended (under `--record`) and
-printed as a console's stage's. Every board's suite runs at once. With `tdeck` in the
-same pass the PAIR STAGE follows every suite: `tests/glass/test_pair.py` on
-each Zero with the T-Deck its peer, one Zero at a time, a row each
-(`xiao_zero+tdeck`): a match against it from the page, and Moy Mesh's
-direct messages over LoRa (the XIAO); export `MOYBYTE_BENCH_WIFI` (a wifi.json of the bench network) for
+printed as a console's stage's. Every board's suite runs at once. With a
+console in the same pass the PAIR STAGE follows every suite:
+`tests/glass/test_pair.py` on each Zero with that console its peer (the
+first of `board_pass.PAIR_CONSOLES` in the pass, the T-Deck where it is
+there), one Zero at a time, a row each (`xiao_zero+tdeck`): a match against
+it from the page, a file beamed each way and a cart from the page, and Moy
+Mesh's direct messages over LoRa (the XIAO, with a T-Deck); export `MOYBYTE_BENCH_WIFI` (a wifi.json of the bench network) for
 the Improv join, which the suite otherwise skips. The
 `board-pass` agent (`.claude/agents/board-pass.md`) runs it and reports the
 table and the perf blocks.
@@ -255,7 +257,7 @@ does not declare.
 ```bash
 MOYBYTE_GLASS_BOARD=tdeck MOYBYTE_GLASS_PORT=$(tools/board.py tdeck port) .venv/bin/python -m pytest tests/glass
 MOYBYTE_GLASS_BOARD=c3_zero MOYBYTE_GLASS_PORT=$(tools/board.py c3_zero port) .venv/bin/python -m pytest tests/glass
-# the pair stage: a Zero against a T-Deck
+# the pair stage: a Zero against a console (the T-Deck here)
 MOYBYTE_GLASS_BOARD=xiao_zero MOYBYTE_GLASS_PORT=... MOYBYTE_GLASS_PEER=tdeck \
   MOYBYTE_GLASS_PEER_PORT=$(tools/board.py tdeck port) .venv/bin/python -m pytest tests/glass/test_pair.py
 ```

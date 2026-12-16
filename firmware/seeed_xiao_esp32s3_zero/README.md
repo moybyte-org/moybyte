@@ -89,9 +89,9 @@ tools/board.py pass xiao_zero c3_zero                # build, flash, reset, both
 The Zeros run the one on-glass suite (`tests/glass`), their checks in
 `tests/glass/test_web.py`: Improv over the cable to a bench network
 (`MOYBYTE_BENCH_WIFI`), the browser console this board serves, the live
-socket's echo and the RAM it costs; with a T-Deck in the same pass, the
-pair stage (`tests/glass/test_pair.py`) plays a page's match against it
-and Moy Mesh over LoRa. It reaches the
+socket's echo and the RAM it costs; with a console in the same pass, the
+pair stage (`tests/glass/test_pair.py`) plays a page's match against it,
+beams with it each way, and runs Moy Mesh over LoRa with a T-Deck. It reaches the
 board over Improv and the raw REPL (Ctrl-C stops the store host, a soft
 reset starts it again) and gives the store back as it found it.
 
