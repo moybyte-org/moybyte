@@ -270,3 +270,76 @@ def test_the_chip_and_its_card_keep_their_pixels(tmp_path):
         ui_draw.perf(cv, ws.theme_colors, a, perf_hud._WORDS, array("i", [0] * 4))
         got[(theme, variant, fps, detail)] = hashlib.sha1(bytes(buf)).hexdigest()[:16]
     assert got == _PAINTED
+
+
+_MP_PERF = r'''import sys
+sys.path.insert(0, @RUNTIME@)
+sys.path.insert(0, @DEVICE@)
+from array import array
+import moy_ui
+import device_canvas as dc
+import ui_draw
+
+
+class Comp:
+    def __init__(self, w, h):
+        self._w, self._h = w, h
+        self._buf = bytearray(w * h * 2)
+
+    def size(self):
+        return (self._w, self._h)
+
+    def framebuffer(self):
+        return self._buf
+
+    def gfx(self):
+        import moy_gfx
+        return moy_gfx
+
+
+cv = dc.SystemCanvas(Comp(320, 240), font_scale=1)
+a = array("h", [316, 236, 55, 196, 0, 1, 0, 1] + [0] * 8)
+words = "Frame\0Draw\0Flush\0Logic\0Idle\0fps\0ms"
+kept, pf = bytearray(ui_draw.PERF_KEPT), array("i", [0] * 11)
+
+
+def run(name, *tail):
+    out = array("i", [0] * 4)
+    try:
+        moy_ui.perf(cv, None, a, words, out, *tail)
+    except Exception as e:
+        print(name, type(e).__name__)
+        return
+    print(name, "drew", out[2] > 0 and out[3] > 0)
+
+
+run("whole")
+run("kept", kept, pf)
+run("kept_no_pf", kept)
+run("short_kept", bytearray(64), pf)
+run("short_pf", kept, array("i", [0] * 4))
+'''
+
+
+def test_the_boards_perf_reads_only_the_arguments_it_was_given(tmp_path):
+    """The board's `moy_ui.perf` takes five arguments (the chip painted
+    whole) or seven (painted from `kept`, its frame words in `pf`). Six is
+    refused before any read of a seventh: an image whose perf read `pf`
+    past a six-argument call loaded through a null object and took the
+    Guition S3 down with LoadProhibited at address 0 (mp_get_buffer under
+    ui_perf). A `kept` or `pf` too short for what the chip writes is
+    refused too."""
+    import subprocess
+    import sys
+    sys.path.insert(0, str(ROOT / "tests"))
+    from unix_mp import require_unix_mp, runtime_tree
+    exe = require_unix_mp("moy_ui", "moy_gfx", "moy_glass",
+                          why="Only the board's binding reads its arguments by count.")
+    script = tmp_path / "perf.py"
+    script.write_text(_MP_PERF.replace("@RUNTIME@", repr(runtime_tree()))
+                      .replace("@DEVICE@", repr(str(ROOT / "device"))))
+    out = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr[-2000:] or out.stdout[-2000:]
+    assert out.stdout.split("\n")[:5] == [
+        "whole drew True", "kept drew True", "kept_no_pf ValueError",
+        "short_kept ValueError", "short_pf ValueError"]
