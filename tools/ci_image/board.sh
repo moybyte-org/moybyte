@@ -128,12 +128,13 @@ case "${common}" in
      mounts=(-v "${main}:${main}:ro" -v "${common}:${common}" "${mounts[@]}") ;;
 esac
 mkdir -p "${ROOT}/.build"
-mounts+=(-v "${VOL_CACHE}:/home/ci/.cache" -v "${VOL_BUILD}:${ROOT}/.build")
+CI_HOME=/home/ci                       # the image's HOME (tools/ci_image/Dockerfile)
+mounts+=(-v "${VOL_CACHE}:${CI_HOME}/.cache" -v "${VOL_BUILD}:${ROOT}/.build")
 
 # The machine's own moybyte cache: the timing log and the browser console
 # packs a build stores (tools/gen_web_blob.py) are the host's.
 mkdir -p "${HOME}/.cache/moybyte"
-mounts+=(-v "${HOME}/.cache/moybyte:/home/ci/.cache/moybyte")
+mounts+=(-v "${HOME}/.cache/moybyte:${CI_HOME}/.cache/moybyte")
 envs=()
 if [ -n "${MOYBYTE_TIMINGS:-}" ]; then
   timings="$(readlink -f "$(dirname "${MOYBYTE_TIMINGS}")")"
@@ -157,7 +158,7 @@ for name in $(compgen -e); do
   esac
 done
 if [ -z "${MOYBYTE_LUA_SIGNING_KEY:-}" ] && [ -f "${HOME}/.moybyte-lua-signing-key.pem" ]; then
-  mounts+=(-v "${HOME}/.moybyte-lua-signing-key.pem:/home/ci/.moybyte-lua-signing-key.pem:ro")
+  mounts+=(-v "${HOME}/.moybyte-lua-signing-key.pem:${CI_HOME}/.moybyte-lua-signing-key.pem:ro")
 fi
 
 tty=()
