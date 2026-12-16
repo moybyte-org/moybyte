@@ -94,6 +94,27 @@ def test_this_checkout_knows_whether_it_is_a_worktree():
     assert board_pass.in_main_checkout(ROOT) in (True, False)
 
 
+def test_only_a_main_checkout_with_worktrees_is_refused_a_build(tmp_path):
+    """A contributor's plain clone builds where it is (preflight's image lane
+    runs there); the checkout worktrees hang off is every session's, so a
+    build there is refused, and a worktree of it builds."""
+    import subprocess
+
+    def git(*a, cwd):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                       cwd=cwd, check=True, capture_output=True)
+
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    git("init", "-q", cwd=clone)
+    git("commit", "-q", "--allow-empty", "-m", "x", cwd=clone)
+    assert board_pass.in_main_checkout(str(clone)) is False
+    git("worktree", "add", "-q", str(tmp_path / "wt"), cwd=clone)
+    assert board_pass.in_main_checkout(str(clone)) is True
+    assert board_pass.in_main_checkout(str(tmp_path / "wt")) is False
+    assert board_pass.in_main_checkout(str(tmp_path / "none")) is False
+
+
 def test_board_py_hands_pass_to_the_pass(monkeypatch):
     got = []
     monkeypatch.setattr(board_pass, "main", lambda argv: got.append(argv) or 7)

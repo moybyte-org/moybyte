@@ -87,13 +87,13 @@ before you change it, with the nearest board
 ([Step 1](#1-choose-the-nearest-board)):
 
 ```bash
-tools/board.py pass cores3 --build-only --main
+tools/board.py pass cores3 --build-only
 ```
 
-`--main` is needed in a plain clone: the pass refuses to build in a
-repository's main checkout, because on a shared machine that checkout's
-`dist/` is what everyone flashes. In a clone of your own it is the right
-place. The first run is slow: it builds the board image, the browser
+The pass builds in your clone as it is. (It refuses one kind of checkout:
+a main checkout that worktrees hang off, which on a machine several people
+or agents share is the one everyone flashes from; `--main` overrides it.)
+The first run is slow: it builds the board image, the browser
 console (whose wasm toolchain it fetches into `firmware/web_runner/.build/`)
 and every object; later builds share one compiler cache and take a couple
 of minutes.
@@ -282,9 +282,9 @@ window      = 16384
 ```
 
 A board whose USB is the chip's own USB-Serial/JTAG (the S3s, the C3, the
-Guition P4) opens with both lines HIGH: both low is a chip reset under the
-open handle, after which every read returns nothing, which looks exactly
-like a dead board. A board behind an external USB-UART bridge (the Waveshare
+Guition P4) opens with both lines HIGH. Opened with both low, the chip
+resets while the port is held, and the port then stays silent: a live board
+that reads exactly like a dead one. A board behind an external USB-UART bridge (the Waveshare
 and Elecrow P4s' CH34x) rests both lines LOW, and its auto-reset circuit
 turns the wrong open order into a reset (`dtr = false`, `rts = false`, the
 Elecrow's). `attach_only = true` means no tool pulses the lines to reset it;
@@ -367,8 +367,8 @@ where a power chip drives it).
 
 ```bash
 make board-modules BOARD=firmware/<dir>        # the Python and the C that cross
-python tools/board_config.py headroom-floor firmware/<dir>
-python tools/board_caps.py example                    # the capability set (Step 13)
+tools/board_config.py headroom-floor firmware/<dir>
+tools/board_caps.py example                    # the capability set (Step 13)
 python -m pytest -q tests/test_board_toml.py tests/test_board_profile.py \
     tests/test_board_caps.py tests/test_staging_closure.py
 ```
@@ -421,14 +421,14 @@ Take your twin's fragment and change only what your hardware changes: the
 flash size and mode, the PSRAM's kind and speed, the console's port (the
 chip's USB-Serial/JTAG, or UART0 behind a bridge), and the partition file.
 The build reads its list of required options from this file
-(`python tools/board_config.py sdkconfig-required firmware/<dir>`) and reports each
+(`tools/board_config.py sdkconfig-required firmware/<dir>`) and reports each
 one the generated config does not carry, as `!! sdkconfig: ... asks for
 CONFIG_X=..., and the build does not have it` with the reason written beside
 it: ESP-IDF's Kconfig refused the value (out of range, a dependency off, a
 renamed option). It warns on your machine and fails under
 `MOYBYTE_REQUIRE_SDKCONFIG=1`; treat it as a failure, because the comment
 beside the line says the board is tuned when it is not.
-`python tools/board_config.py sdkconfig-why firmware/<dir> CONFIG_X` prints the
+`tools/board_config.py sdkconfig-why firmware/<dir> CONFIG_X` prints the
 reason for one option.
 
 **`mpconfigboard.h`** decides which C is compiled in. The CoreS3's lines
@@ -632,7 +632,7 @@ T-Deck's).
 ## 9. The first Docker build
 
 ```bash
-tools/board.py pass example --build-only --main
+tools/board.py pass example --build-only
 ```
 
 or the board's own script, which is what the pass runs:
@@ -660,12 +660,12 @@ names the digest of this tree's console and carries it into the store.
 | `docker: ... permission denied` or "no Docker" | your user cannot reach Docker; `tools/ci_image/board.sh --check` says which |
 | `!! sdkconfig: ... and the build does not have it` | Kconfig refused a value in `sdkconfig.board` (Step 4); fix the value or delete the line |
 | `BUILD FAILED` with a slot size | the image does not fit its slot: a smaller module set, or a bigger slot in the CSV |
-| `!! hot64: ... calls __divdi3 in ...` | a 64-bit divide or multiply crept into hot C (the raster, the presenters, the audio, the frame loop); `python tools/hot64.py list` names every one |
+| `!! hot64: ... calls __divdi3 in ...` | a 64-bit divide or multiply crept into hot C (the raster, the presenters, the audio, the frame loop); `tools/hot64.py list` names every one |
 | the board boots to `>>>` after an `ImportError` naming `moy_runtime` | the module was untracked and the stage pruned it (Step 2) |
 | `Unable to create index.lock` | two builds configured at once; the pass runs a build that lost the race again |
 
 A build is reproducible: two builds of one commit write byte-identical
-files, on any machine (`python tools/repro_check.py example` builds it twice from
+files, on any machine (`tools/repro_check.py example` builds it twice from
 clean and compares).
 
 ## 10. The first flash, the serial, and bring-up
@@ -799,7 +799,7 @@ board whose capability set holds it; the set is derived from `board.toml`,
 so a new board has one the day its file lands:
 
 ```bash
-python tools/board_caps.py cores3
+tools/board_caps.py cores3
 cores3: alloc app attach_only audio backlight bar battery ble brightness caches check:backlight check:battery check:card check:lease check:leds check:mic check:own check:panel check:radio code_area console elf esp32s3 flush fullscreen gfx glass gpio handheld http i2c0 index input kernel lcd lease:gpio leds lua media mic moycore net pages play png prof radio sd serial sh speaker spi2 spine ssh store tty ui uitree usb usbdisk vm_stop wasm web web_addon
 ```
 
@@ -855,7 +855,7 @@ python -m pytest -q tests/test_board_caps.py tests/test_glass_map.py
 ## 14. The first board pass
 
 ```bash
-tools/board.py pass example --main          # build, flash, boot, the whole suite, its perf checks
+tools/board.py pass example                 # build, flash, boot, the whole suite, its perf checks
 tools/board.py pass example --skip-build    # flash what dist/ has
 tools/board.py pass example --no-flash      # the suite only, on the image the board runs
 tools/board.py pass example --no-flash -k touch   # -k goes to pytest, for one area
@@ -929,7 +929,7 @@ board on their bench.
 ## 16. Reproducibility
 
 ```bash
-python tools/repro_check.py example
+tools/repro_check.py example
 ```
 
 builds the board twice from clean in two fresh worktrees and compares every
@@ -944,8 +944,8 @@ module, to `~/.cache/moybyte-image/<id>.jsonl`, and prints the move against
 the board's last build of another commit:
 
 ```bash
-python tools/image_ledger.py diff example          # what moved between its last two builds
-python tools/image_ledger.py diff example --all    # every mover, not the top few
+tools/image_ledger.py diff example          # what moved between its last two builds
+tools/image_ledger.py diff example --all    # every mover, not the top few
 ```
 
 `docs/perf/image.md` is generated from the maintainers' records
@@ -957,7 +957,7 @@ lines in your pull request.
 served from the one internal heap, and a block a PSRAM board hides costs
 this one internal RAM. So its image's static internal RAM is pinned:
 `[image] static_dram_max` in `board.toml`, which the build checks
-(`python tools/image_ledger.py dram firmware/<dir> <build dir>`) and fails over the
+(`tools/image_ledger.py dram firmware/<dir> <build dir>`) and fails over the
 pin, and also more than its slack under it until the pin is lowered. On
 such a board every resident task or buffer is measured there before it
 ships; `firmware/esp32c3_zero/README.md` has what that cost and how.
@@ -980,7 +980,7 @@ board-reading host tests, fails exactly these until the board joins them:
 | `tests/test_board_caps.py` (an own check with no module) | `tests/glass/boards/test_<id>.py`, where a row says `check = "own"` (Step 13) |
 | `tests/test_board_routing.py` (the gc mark stack) | the board's directory in `GC_STACK`: `"psram"` on a board with PSRAM, the depth its `mpconfigboard.h` sets on one without |
 | `tests/test_board_pass.py` (every board builds at once) | the count of console boards per chip in that test |
-| `tests/test_licences.py` | the board's id in `tools/make_licences.py` for each vendored part its image compiles in, then `python tools/make_licences.py build` to write `runtime/system/licences.py` |
+| `tests/test_licences.py` | the board's id in `tools/make_licences.py` for each vendored part its image compiles in, then `tools/make_licences.py build` to write `runtime/system/licences.py` |
 | `tests/test_firmware_release.py` (every board publishes by its partition table) | the app image's name in `tools/publish_firmware_release.py`'s `OTA_IMAGES`, or `NO_OTA` for a table with one app slot and no OTA |
 | `tests/test_site_flash.py` (every board and only the boards) | the board in `no_site_card`, with why, until a maintainer gives it a card on the site's flasher |
 | `tests/test_installer_layout.py` (the one-slot boards) | the board's directory, where its table is `factory` beside one OTA slot |
@@ -1005,15 +1005,11 @@ its flash commands, and `CLAUDE.md`'s list of `firmware/` directories. Then:
 
 ```bash
 tools/check_docs.py          # every backticked path resolves, no prose copied
-make preflight               # the host suite in CI's image, and the board images
+tools/preflight.sh           # the host suite in CI's image, and every board's image
 ```
 
-Preflight's board lane builds every board's image, and like the pass it
-refuses a repository's main checkout. Run it from a worktree of your clone
-(`tools/worktree.py new NAME` makes one that builds as it is,
-`tools/worktree.py rm NAME` removes it), or run `tools/preflight.sh
---no-firmware` in the clone and attach the table of `tools/board.py pass
---all --build-only --main`.
+Preflight is the gate a pull request is merged on; say in the pull request
+what it reached.
 
 Open a pull request against `dev` (GitHub offers `master`; switch the base),
 every commit signed off (`git commit -s`), with:

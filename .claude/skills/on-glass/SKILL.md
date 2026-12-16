@@ -167,7 +167,7 @@ pass that builds builds the browser console first, because every image names
 the tree's own (a board built without one fails its suite's add-on check), and
 a pass that flashes installs the add-on that fits (`tools/board.py BOARD
 addon`). Run it
-from a worktree (`tools/worktree.py new NAME`): in the main checkout a build is
+from a worktree (`tools/worktree.py new NAME`): in a main checkout worktrees hang off a build is
 refused without `--main`, because its `dist/` is what every other session
 flashes. It skips a board whose port is held, naming the holder, and leaves
 each board at its launcher, every console at volume 0 (set before its flash, so no reset in the pass plays the boot chime). `--all` is the console
