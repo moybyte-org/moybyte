@@ -216,11 +216,12 @@ class Module:
     def bank_file(self, h, folder):
         """`bank`'s text out of the sounds.json of the cart in `folder`: -2
         when it does not read, -1 when the bank refused it, else how many
-        clip files the bank names (modmoy_audio.c's bank_file)."""
-        import os
+        clip files the bank names (modmoy_audio.c's bank_file). The file is
+        read in C, as the board's is inside its bus gate: the store's own read
+        (`moy_store.read`), never Python's `open`."""
+        import moy_store
         try:
-            with open(os.path.join(folder, "sounds.json"), "rb") as fh:
-                text = fh.read()
+            text = moy_store.read(folder + "/sounds.json")
         except OSError:
             return -2
         if not self.bank(h, text):
