@@ -37,10 +37,11 @@ for first:
    panel module (`fold_supported`), `MOY_SHARE_ABSENT` in a C table, and an
    absent key in `board.toml`. A zero is a measurement, and a reader acts on
    it.
-3. **No driver registry, no ABI, no generator.** A board is a `board.toml`,
-   a few board defines and a short `moy_runtime.py`; the registry, the
-   scaffold generator and sdkconfig codegen were each declined with reasons
-   (`docs/board_ports_2026-08.md`, "Declined").
+3. **No driver registry, no ABI, no sdkconfig codegen.** A board is a
+   `board.toml`, a few board defines and a short `moy_runtime.py`; the
+   registry and sdkconfig codegen were each declined with reasons
+   (`docs/board_ports_2026-08.md`, "Declined"), and `tools/new_board.py`
+   copies a board rather than generating one.
 4. **One canvas class.** Every tier draws through `DeviceCanvas`
    (`device/device_canvas.py`), so one cart looks the same on every board. A
    board supplies a buffer and a compositor; it never draws.
@@ -84,7 +85,7 @@ Passing: `make setup` ends without an error and `board.sh --check` exits 0
 with nothing to say; without Docker, or with a daemon your user cannot
 reach, it says which and how to fix it. Check the tree builds as it is
 before you change it, with the nearest board
-([Step 1](#1-choose-the-nearest-board)):
+([Step 1](#choosing-the-nearest-board-by-hand)):
 
 ```bash
 tools/board.py pass cores3 --build-only
@@ -98,7 +99,50 @@ console (whose wasm toolchain it fetches into `firmware/web_runner/.build/`)
 and every object; later builds share one compiler cache and take a couple
 of minutes.
 
-## 1. Choose the nearest board
+## 1. Run `tools/new_board.py`
+
+`tools/new_board.py` does steps 1 to 5 and step 18 from your answers about
+the hardware:
+
+```bash
+tools/new_board.py                          # one question at a time
+tools/new_board.py --answers example.toml   # the answers from a file
+```
+
+It asks for the board's id, directory and name; the chip, the flash size and
+the PSRAM; the panel's controller, size, write clock and pins; the touch
+controller; the keys on the I2C bus (a keyboard or a gamepad module, Step
+12); and the card, the audio and the power chip. Each list of choices is
+read from the shared drivers in the tree, and a part with none stops the
+tool with the step that adds its driver. The answer file's format, with
+every field commented, is `tests/fixtures/new_board/cores3_twin.toml`, a
+CoreS3's answers under the id `example`.
+
+Then it:
+
+1. picks the twin, the shipped board with your chip and tier that shares the
+   most answers ([by hand](#choosing-the-nearest-board-by-hand));
+2. copies the twin's tracked files to `firmware/<dir>/` under the new names
+   (Step 2);
+3. edits only what an answer decides. That covers the identity, the PSRAM
+   fragments, the panel and input defines, and the power hooks. On a board
+   whose panel is `native/moy_lcd`'s (the S3 handhelds), it also writes the
+   `[profile.*]` tables and the `[hardware]` rows, with every pin no answer
+   names in `unused` (Steps 3 and 4). The `sdkconfig.board` stays the twin's,
+   with its prose, and a flash size other than the twin's stops the tool,
+   because the partition table is yours to write (Step 5);
+4. checks `board.toml` the way the build reads it, writes a README of your
+   answers, and adds the board to the host tables (Step 18);
+5. runs `git add` on all of it (the rule in Step 2), and offers the first
+   build (Step 9).
+
+What it leaves to you, and prints: a board whose panel is not `moy_lcd`'s
+keeps the twin's `[hardware]` and `[profile]`, to edit (Step 3); the
+modules in `modules/` are the twin's, to rewrite (Step 7); and a copied
+board-own C module moves to the shared tree before the merge (Step 8). Read
+steps 1 to 5 below anyway: they are what the tool did, and why.
+
+### Choosing the nearest board by hand
 
 Start from the shipped board that is most like yours, and read its README
 and its `board.toml` whole before writing anything. The roster is the root
@@ -965,8 +1009,9 @@ ships; `firmware/esp32c3_zero/README.md` has what that cost and how.
 ## 18. The host tables a board joins
 
 Some host tests carry a row per board on purpose: a board missing from one
-is a decision nobody made. Run the host suite and add the row each failure
-names:
+is a decision nobody made. `tools/new_board.py` adds the board to each
+table beside its twin, as the twin is; check each row it wrote, and on a
+board made by hand, run the host suite and add the row each failure names:
 
 ```bash
 make test

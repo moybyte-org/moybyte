@@ -155,8 +155,8 @@ The rule: a driver moves from a board tree to the shared `device/` (Python) or
     board says it lacks one. The fold went shared with no frame-rate cost on
     either board (#66 holds the measurement).
 
-**Phase D — the port guide.** A walk, not a generator: three data points
-came before any codegen, and the declines below still hold. Drafted from the
+**Phase D — the port guide, then its tool.** A walk came first: three data
+points before any generator. Drafted from the
 T-Deck mainline port (the most recent board to walk every stage,
 2026-08-16), validated by the first Guition port and corrected by the
 Guition P4 (2026-09-06), it is now `docs/board_port_guide.md`, a numbered
@@ -169,6 +169,14 @@ Waveshare's silicon modules, Phase C above, and then wrote about 250 lines
 of its own); and a headless board is a tier whose module set is an
 allowlist, with the browser as its glass (the Zero, whose checks are
 `tests/glass/test_web.py`).
+
+The scaffold generator was declined until three ports had walked the
+checklist, since before then it would be a guess about what varies. Eight
+boards have walked it, and the owner reversed that decline on 2026-12-16:
+`tools/new_board.py` asks about the hardware, copies the nearest shipped
+board, and edits only what the answers decide (the guide's steps 1 to 5).
+It writes no sdkconfig. The fragment is the twin's, prose and all, so the
+codegen decline below stands.
 
 ## What the Guition S3 specifically stresses (and the P4 doesn't)
 
@@ -217,8 +225,6 @@ allowlist, with the browser as its glass (the Zero, whose checks are
   instead of taking it as a second argument, and reports any decided setting
   Kconfig REFUSED. One store, no copies, nothing to assert in a test — which
   is why this is a build mechanism and not a ratchet suite.
-* **A board scaffold generator** — before three ports have walked the
-  checklist, a generator is a guess about what varies.
 * Everything here assumes ESP-IDF. `esp32_build_lib.sh` is IDF-specific by
   name and on purpose; a non-Espressif board would be a second lib, and none
   is planned.
