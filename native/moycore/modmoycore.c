@@ -412,9 +412,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mod_layer_restore_obj, mod_layer_restore);
 #include "moy_code.h"
 #else
 bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n, moy_code_uses_t *u);
-int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img,
-                   moy_code_uses_t *u);
-void moy_code_uses_end(moy_code_uses_t *u);
+int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img, moy_code_uses_t *u);
 #endif
 #pragma weak moy_code_chunk
 #pragma weak moy_code_image

@@ -1,6 +1,7 @@
 // moy_code_uses: the extents of the code area one Lua state keeps while it
-// lives (moy_code.h, THE STATES' USES), in a header of its own for the
-// state's owners (native/moycore) to embed with no more of the area's.
+// lives (native/moy_store/moy_code.h, THE STATES' USES), in a header of the
+// kernel's, which every build has, for the state's owners (native/moycore)
+// to embed with no more of the area's.
 #ifndef MOY_CODE_USES_H
 #define MOY_CODE_USES_H
 

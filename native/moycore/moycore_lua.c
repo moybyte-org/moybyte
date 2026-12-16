@@ -997,7 +997,6 @@ static void *row_alloc(void)
 }
 
 // The code area's (moy_code_uses.h), where the image has one.
-void moy_code_uses_end(moy_code_uses_t *u);
 #pragma weak moy_code_uses_end
 
 static moycore_run *row_make(int slot)

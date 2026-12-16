@@ -32,14 +32,7 @@
 #include "lua.h"
 
 #include "moy.h"
-#if __has_include("moy_code_uses.h")
 #include "moy_code_uses.h"
-#else
-typedef struct moy_code_uses {
-    uint32_t at[16];
-    uint8_t n;
-} moy_code_uses_t;
-#endif
 #include "moycore_layers.h"
 #include "moycore_moybyte.h"
 #include "moycore_run.h"

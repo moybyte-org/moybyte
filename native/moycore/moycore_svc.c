@@ -22,15 +22,7 @@
 #include "moy_proc_exit.h"
 #include "moy_super.h"
 #include "moy_vmq.h"
-#if defined(__has_include) && __has_include("moy_code_uses.h")
 #include "moy_code_uses.h"
-#else
-typedef struct moy_code_uses {
-    uint32_t at[16];
-    uint8_t n;
-} moy_code_uses_t;
-void moy_code_uses_end(moy_code_uses_t *u);
-#endif
 #pragma weak moy_code_uses_end
 
 // The console calls a service's `moybyte` table holds, generated from
@@ -996,26 +988,10 @@ static uint32_t handle_of(uint32_t slot) {
     return s_row[slot] != NULL ? ((uint32_t)s_row[slot]->gen << 8) | (slot + 1u) : 0u;
 }
 
-static moy_code_uses_t s_code_next;
-
-void moycore_svc_code_next(const struct moy_code_uses *u) {
-    if (u != NULL) {
-        s_code_next = *u;
-    } else {
-        s_code_next.n = 0;
-    }
-}
-
-void moycore_svc_code_drop(void) {
-    if (s_code_next.n != 0u && moy_code_uses_end != NULL) {
-        moy_code_uses_end(&s_code_next);
-    }
-    s_code_next.n = 0;
-}
-
 int moycore_svc_start(uint32_t pid, const char *id, const moycore_svc_chunk_t *chunks,
                       size_t count, const char *env, size_t envn,
-                      const struct moy_app_run *app, uint32_t start_ms, uint32_t *h) {
+                      const struct moy_app_run *app, uint32_t start_ms,
+                      struct moy_code_uses *code, uint32_t *h) {
     if (count == 0) {
         return MOYCORE_SVC_BAD;
     }
@@ -1059,17 +1035,18 @@ int moycore_svc_start(uint32_t pid, const char *id, const moycore_svc_chunk_t *c
     }
     s->gen = s_gen;
     s->state = MOYCORE_SVC_STARTING;
-    s->code = s_code_next;
-    s_code_next.n = 0;
     if (!moy_evq_has(pid)) {
         if (moy_evq_open(pid, id != NULL ? id : "service", NULL, 0u) != MOY_EVQ_OK) {
-            s_code_next = s->code;          // the caller's, as if never handed
             moy_kfree(copy);
             moy_kfree(envc);
             moy_kfree(s);
             return MOYCORE_SVC_NOMEM;
         }
         s->own_q = 1;
+    }
+    if (code != NULL) {
+        s->code = *code;                    // the service's from here: its end gives them back
+        code->n = 0;
     }
     row_put(slot, s);
     #ifdef SVC_TASKS
@@ -1078,7 +1055,9 @@ int moycore_svc_start(uint32_t pid, const char *id, const moycore_svc_chunk_t *c
         if (s->own_q) {
             moy_evq_close(pid);
         }
-        s_code_next = s->code;              // the caller's, as if never handed
+        if (code != NULL) {
+            *code = s->code;                // the caller's, as if never handed
+        }
         moy_kfree(copy);
         moy_kfree(envc);
         moy_kfree(s);

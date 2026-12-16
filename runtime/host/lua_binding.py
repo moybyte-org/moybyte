@@ -116,7 +116,7 @@ PART = native_build.Part("lua", list(_RASTER) + [
     "moy_cat.h", "moy_cat.c", "moy_load.h", "moy_arena.h", "moy_vol.h", "moy_vol.c",
     "moy_fs.h", "moy_fs.c", "moy_store_host.c", "moy_img.h",
     "moy_loop.h", "moy_idle.h", "moy_perf.h", "moy_input.h", "moy_tpad.h", "moy_aud.h", "moy_buf.h",
-    "moy_proc.h", "moy_proc_exit.h", "moy_proc.c", "moy_app_run.h", "moycore_svc.h", "moycore_svc.c", "moycore_moybyte.h", "moycore_moybyte.c", "moy_app_lua_rows.h",
+    "moy_proc.h", "moy_proc_exit.h", "moy_proc.c", "moy_app_run.h", "moycore_svc.h", "moycore_svc.c", "moy_code_uses.h", "moycore_moybyte.h", "moycore_moybyte.c", "moy_app_lua_rows.h",
 ] + ["moy_strtof.c"] + _lua_names(), (_LIBMOY, _BINDING_DIR, _LUA, _LUA_OWN, _HERE, _MOYCORE, _MOY_GFX, _SPINE,
                    _PLAY, _STORE, _KERNEL, _INPUT, _AUDIO, _GLASS, _UI,
                    os.path.join(_NATIVE, "moy_app")), shim=_SHIM)
@@ -127,7 +127,7 @@ PART = native_build.Part("lua", list(_RASTER) + [
 # its written files, and a WASI command's table (native/moy_wasm/moy_wasi.c).
 WASM_PART = native_build.Part("wasm", (
     "moy_wasm.c", "moy_wasm.h", "moy_cartpath.h", "moy_wasm_footprint.h", "moy_audio.c", "moy_audio.h", "moycore_moybyte.h",
-    "moy_files.h", "moy_files.c", "moyhost_wasm.c", "moycore_run.h", "moycore_lua.h", "moycore_files.h",
+    "moy_files.h", "moy_files.c", "moyhost_wasm.c", "moycore_run.h", "moycore_lua.h", "moy_code_uses.h", "moycore_files.h",
     "moycore_wasm_ext.h", "moycore_imports.h",
     "moy_ui_run.h", "moy.h", "moy_pixel.h",
     "moy_app_run.h", "moy_proc.h",
@@ -149,7 +149,7 @@ _U32 = ctypes.c_uint32
 
 _SIGS = (
     ("moycore_svc_start", [_U32, _C, ctypes.POINTER(SvcChunk), ctypes.c_size_t, _C,
-                           ctypes.c_size_t, _C, _U32, ctypes.POINTER(_U32)], _I),
+                           ctypes.c_size_t, _C, _U32, _P, ctypes.POINTER(_U32)], _I),
     ("moycore_svc_stop", [_U32], _I),
     ("moycore_svc_info", [_U32, ctypes.POINTER(SvcInfo)], _I),
     ("moycore_svc_reap", [_U32], _I),
