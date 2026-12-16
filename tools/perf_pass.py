@@ -81,7 +81,8 @@ WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
                     when none is) under PERF DIAG: drawn fps and frame ms
     modal open      the system menu opened over the idle desk MODAL_OPENS
                     times: the median ms of the frame that first draws it
-                    (its caches made and its page painted whole)
+                    (its caches made and its page painted whole), and of
+                    the frame that first draws the desk back once it closes
     the roster      `tools/p4_perf.py`'s DEFAULT_ROSTER, the carts #66 tracks
                     on every console board: each run from the launcher, its
                     drawn fps as `p4_perf.measure` takes it (PERF DIAG off,
@@ -236,10 +237,11 @@ COMPILED_SAMPLES = 5
 SPLIT = ("busy", "logic", "render", "draw", "flush")
 IDLE_SECS = 6.0
 DRAG_FRAMES = 300
-# Times the system menu is opened over the idle desk for its first frame.
+# Times the system menu is opened over the idle desk, and closed, for each
+# one's first frame.
 MODAL_OPENS = 5
 # The next frame `ws.frame` draws timed once (the board's `ticks_us`), into
-# `ws._modal_us`, and the system menu opened for it.
+# `ws._modal_us`, and the system menu opened or closed for it.
 _MODAL_ARM = ("import time\n"
               "ws._modal_us = None\n"
               "def _modal_once(dt, _f=ws.frame):\n"
@@ -1425,28 +1427,35 @@ class Stage:
 
     def modal_open(self):
         """The system menu opened over the idle desk, MODAL_OPENS times, and
-        closed after each: `modal open frame`, the median wall time of the
-        frame that first draws it."""
+        closed after each once it has settled: `modal open frame` and
+        `modal close frame`, the median wall time of the frame that first
+        draws it and of the frame that first draws the desk back."""
         b = self.b
-        ms = []
+        opens, closes = [], []
         try:
             for _ in range(MODAL_OPENS):
-                b.pyexec(_MODAL_ARM, timeout=10, strict=True)
-                us = None
-                for _ in range(20):
-                    b.drain(0.25)
-                    us = b.pyval("ws._modal_us", timeout=10)
-                    if us is not None:
-                        break
-                if us is None:
-                    raise RuntimeError("the system menu's frame never drew")
-                ms.append(us / 1000.0)
-                b.pyexec("ws.toggle_sysmenu()", timeout=10)
+                opens.append(self._modal_frame())
+                b.drain(1.0)
+                closes.append(self._modal_frame())
                 b.drain(1.0)
         finally:
             b.pyexec("try:\n    del ws.frame\nexcept AttributeError:\n    pass\n"
                      "if ws.sysmenu.open:\n    ws.toggle_sysmenu()", timeout=10)
-        self.metrics["modal open frame"] = metric(statistics.median(ms), "ms", LOWER, ms)
+        self.metrics["modal open frame"] = metric(statistics.median(opens), "ms", LOWER,
+                                                  opens)
+        self.metrics["modal close frame"] = metric(statistics.median(closes), "ms", LOWER,
+                                                   closes)
+
+    def _modal_frame(self):
+        """The system menu toggled (`_MODAL_ARM`): the ms of the next frame."""
+        b = self.b
+        b.pyexec(_MODAL_ARM, timeout=10, strict=True)
+        for _ in range(20):
+            b.drain(0.25)
+            us = b.pyval("ws._modal_us", timeout=10)
+            if us is not None:
+                return us / 1000.0
+        raise RuntimeError("the system menu's frame never drew")
 
     def cart(self, title, label=None, samples=PERF_SAMPLES, tier=None,
              ready=None, split=False):

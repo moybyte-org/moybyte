@@ -294,8 +294,8 @@ def drifted(end, names):
 SESSION = "session "
 LEDGER = tuple(name for name, _k, _u, _g in perf_pass.LEDGER_SPEC)
 # What the session cost what the person feels, read at its end: a modal's
-# first frame and a window's drag (where windows are).
-FELT = ("modal open frame", "window drag fps", "window drag frame")
+# first frame, opened and closed, and a window's drag (where windows are).
+FELT = ("modal open frame", "modal close frame", "window drag fps", "window drag frame")
 
 RATES = ("desk idle fps", "desk idle loop", "%s fps" % perf.PROBE_CART,
          "%s frame" % perf.PROBE_CART)
@@ -327,7 +327,7 @@ def drift_holds(end_probe, names):
 def test_perf_drift_gc_heap(end_probe):
     """The gc heap held and PSRAM free outside it at the end are the start's,
     less what the board's allowance gives (#248: the gc heap grows by areas
-    and gives none back)."""
+    and keeps one a survivor holds)."""
     drift_holds(end_probe, (perf_drift.PSRAM, "heap gc held"))
 
 
@@ -353,9 +353,9 @@ def test_perf_drift_ledger(end_probe):
 
 @needs("console")
 def test_perf_drift_felt(end_probe):
-    """A modal's first frame and a window's drag at the session's end, each
-    within its band of the board's history: the caches a long session drops
-    or is refused are what those frames make or blit."""
+    """A modal's first frame, opened and closed, and a window's drag at the
+    session's end, each within its band of the board's history: the caches
+    a long session drops or is refused are what those frames make or blit."""
     names = [SESSION + n for n in FELT if n in end_probe]
     assert SESSION + "modal open frame" in names, "the modal's frame was not read"
     worse = perf.gate_keys(names)
