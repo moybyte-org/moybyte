@@ -115,10 +115,28 @@ static void wake(void) {
     }
 }
 
-// Until the lanes have handed the radio all they hold (a frame before a
-// channel or rate move, or a stop's BYE), at most FLUSH_US: the task runs on
-// the other core above the VM, so this is a few microseconds of yields.
-#define FLUSH_US 3000
+#if !CONFIG_SOC_WIFI_SUPPORTED
+// A SoC without a radio hands its frames to ESP-Hosted's slave from a queue
+// of its own (native/p4/moy_c6): esp_now_send returns before the frame has
+// left, an RPC (~10 ms) later.
+bool moy_c6_tx_idle(void);
+#pragma weak moy_c6_tx_idle
+#endif
+
+static bool radio_idle(void) {
+#if !CONFIG_SOC_WIFI_SUPPORTED
+    return moy_c6_tx_idle == NULL || moy_c6_tx_idle();
+#else
+    return true;
+#endif
+}
+
+// Until the lanes have handed the radio all they hold, and a hosted radio
+// its slave (a frame before a channel or rate move, or a stop's BYE), at
+// most FLUSH_US: on a SoC's own radio the task runs on the other core above
+// the VM and this is a few microseconds of yields; a hosted radio's queue
+// drains an RPC a batch.
+#define FLUSH_US 40000
 static void flush(void) {
     int64_t end = moy_now_us() + FLUSH_US;
     wake();
@@ -126,10 +144,14 @@ static void flush(void) {
         portENTER_CRITICAL(&s_latch);
         bool idle = s_lb == NULL || (moy_radio_idle(&s_lb->lanes) && !s_busy);
         portEXIT_CRITICAL(&s_latch);
-        if (idle || !s_up || moy_now_us() > end) {
+        if ((idle && radio_idle()) || !s_up || moy_now_us() > end) {
             return;
         }
-        taskYIELD();
+        if (idle) {
+            vTaskDelay(1);              // the slave's RPC: a tick, not a spin
+        } else {
+            taskYIELD();
+        }
     }
 }
 
