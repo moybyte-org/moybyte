@@ -33,8 +33,10 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   the board image** (the `board` stage of `tools/ci_image/Dockerfile`, entered
   by each `build.sh` itself through `tools/ci_image/board.sh`): ubuntu 26.04,
   Python 3.11, and ESP-IDF at the release and commit `tools/upstream_pins.env`
-  names with every board's ESP-IDF patch applied (`moybyte_patch_idf`; a
-  patcher of the ESP-IDF tree missing from it fails `tests/test_ci_image.py`)
+  names with every board's ESP-IDF patch applied (`moybyte_idf_patches` in
+  `tools/esp32_idf_patches.sh`, the file the image is named for, so a lib
+  edit leaves the image alone; a patcher of the ESP-IDF tree anywhere else
+  fails `tests/test_ci_image.py`)
   and only the Xtensa and RISC-V compilers, CMake and Ninja. No Docker fails
   the build; `MOYBYTE_BUILD_NATIVE=1` (preflight's `--native`) builds on the
   machine's own toolchain, and a board's `.build/` starts its configured trees
@@ -400,7 +402,7 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   every CPU reset, and both of the host's slots, the TF card and the C6,
   then fail. `native/moy_sd`'s boot check (THE AXI DEADLOCK) resets the chip
   through the LP watchdog when it finds one. Each is in `patches/`, and each
-  patcher is in `tools/esp32_build_lib.sh`. Status and numbers: #58, #202.
+  patcher is in `tools/esp32_idf_patches.sh`. Status and numbers: #58, #202.
 - **A native module runs in U-mode on a P4, and the boot PMP layout and the
   vectors are the kernel's** (`native/moy_elf/moy_umode.h`): both P4 boards
   build with `CONFIG_BOOTLOADER_REGION_PROTECTION_ENABLE=n` and

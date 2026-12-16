@@ -43,7 +43,7 @@ not a gap; a row nobody chose is.
 | Process isolation | none | a native module runs in U-mode under the kernel's PMP layout | none | DECIDED (`native/moy_elf/moy_umode.h`, `docs/os_2026-11/tiers.md` §1) | the hardware's |
 | PSRAM page mapping (`moy_pages`) | `mmu_ll_write_entry` | the PSRAM MMU's registers with its entry flags | none | DECIDED (`native/moy_pages/moy_pages_esp.c`); both invalidate the window after a map | none |
 | A PSRAM buffer handed to DMA | 64-byte aligned | 64-byte aligned and `MALLOC_CAP_CACHE_ALIGNED` (64-byte L1 lines) | none | DECIDED (`native/moy_alloc/modmoy_alloc.c`) | none |
-| The patch ladder | every patch in `tools/esp32_build_lib.sh` is called or `# DECLINED` with its reason in every `build.sh` | the same | the same | DECIDED, board by board | none |
+| The patch ladder | every patch in `tools/esp32_build_lib.sh` and `tools/esp32_idf_patches.sh` is called or `# DECLINED` with its reason in every `build.sh` | the same | the same | DECIDED, board by board | none |
 
 ## Every chip branch in `native/`
 

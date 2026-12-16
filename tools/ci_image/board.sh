@@ -73,9 +73,9 @@ uid="$(id -u)"
 gid="$(id -g)"
 
 # The image is named for everything it is made of: the Dockerfile, the pins and
-# what its ESP-IDF patch layer reads. A change to any of them builds it again,
+# what its ESP-IDF patch layer reads (tools/esp32_idf_patches.sh and patches/). A change to any of them builds it again,
 # from Docker's cache down to the first layer that changed.
-inputs=("${HERE}/Dockerfile" "${ROOT}/tools/upstream_pins.env" "${ROOT}/tools/esp32_build_lib.sh")
+inputs=("${HERE}/Dockerfile" "${ROOT}/tools/upstream_pins.env" "${ROOT}/tools/esp32_idf_patches.sh")
 mapfile -t patches < <(cd "${ROOT}" && ls patches/*.patch)
 image_key="$(cd "${ROOT}" && cat "${inputs[@]}" "${patches[@]}" | sha256sum | cut -c1-12)"
 # shellcheck source=isa.sh
@@ -97,7 +97,7 @@ if ! docker image inspect "${IMAGE}" >/dev/null 2>&1; then
   ctx="$(mktemp -d)"
   trap 'rm -rf "${ctx}"' EXIT
   mkdir -p "${ctx}/tools" "${ctx}/patches"
-  cp "${ROOT}/tools/upstream_pins.env" "${ROOT}/tools/esp32_build_lib.sh" "${ctx}/tools/"
+  cp "${ROOT}/tools/esp32_idf_patches.sh" "${ctx}/tools/"
   (cd "${ROOT}" && cp "${patches[@]}" "${ctx}/patches/")
   docker build -q --target board -t "${IMAGE}" \
     --build-arg HOST_UID="${uid}" --build-arg HOST_GID="${gid}" \
@@ -165,5 +165,7 @@ tty=()
 wd="${PWD}"
 case "${wd}" in "${ROOT}"|"${ROOT}"/*) ;; *) wd="${ROOT}" ;; esac
 
-exec docker run --rm --init "${tty[@]}" --user "${uid}:${gid}" -w "${wd}" \
+# The host's network: a build names this machine's LAN address in the image
+# (tools/gen_web_blob.py's loader mirrors), as a native build does.
+exec docker run --rm --init "${tty[@]}" --network host --user "${uid}:${gid}" -w "${wd}" \
   "${mounts[@]}" "${envs[@]}" "${IMAGE}" "$@"

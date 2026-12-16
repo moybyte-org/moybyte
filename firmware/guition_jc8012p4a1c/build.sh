@@ -179,6 +179,9 @@ moybyte_patch_gc_ledger
 # DECLINED moybyte_patch_tinyusb_msc_psram -- this board denies
 # native/moy_usbdisk, so TinyUSB's MSC class is not built.
 
+# DECLINED moybyte_patch_esp_lcd_tx_color -- the SPI colour write without the
+# bus acquire, which the T-Deck's and CoreS3's banded feeders queue on:
+# its panel is MIPI-DSI (native/p4/moy_dsi), which esp_lcd's SPI io never drives.
 # DECLINED moybyte_patch_psram_retune -- not applicable: an ESP32-S3 MSPI
 # timing-tuner patch (#169); this is an ESP32-P4 and the file does not exist
 # in its build.

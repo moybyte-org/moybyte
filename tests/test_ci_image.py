@@ -64,11 +64,12 @@ def test_preflights_host_suite_steps_run_in_the_container():
 # -- the board image ---------------------------------------------------------------
 
 LIB = (ROOT / "tools" / "esp32_build_lib.sh").read_text()
+IDF_PATCHES = (ROOT / "tools" / "esp32_idf_patches.sh").read_text()
 BOARD_SH = (ROOT / "tools" / "ci_image" / "board.sh").read_text()
 
 
-def _body(name):
-    return re.search(r"^%s\(\) \{\n(.*?)^\}" % name, LIB, re.M | re.S).group(1)
+def _body(name, text=IDF_PATCHES):
+    return re.search(r"^%s\(\) \{\n(.*?)^\}" % name, text, re.M | re.S).group(1)
 
 
 def test_the_board_image_takes_esp_idf_from_the_pin_file():
@@ -85,13 +86,18 @@ def test_the_board_image_takes_esp_idf_from_the_pin_file():
 
 
 def test_the_board_images_esp_idf_carries_every_patch_a_board_takes():
-    """moybyte_patch_idf, which the image's patch layer runs, calls every patcher
+    """moybyte_idf_patches, which the image's patch layer runs, calls every patcher
     that patches the ESP-IDF tree."""
-    union = set(re.findall(r"^  (moybyte_patch_\w+)$", _body("moybyte_patch_idf"), re.M))
-    patchers = {n for n in re.findall(r"^(moybyte_patch_\w+)\(\) \{", LIB, re.M)
+    union = set(re.findall(r"^  (moybyte_patch_\w+)$", _body("moybyte_idf_patches"), re.M))
+    patchers = {n for n in re.findall(r"^(moybyte_patch_\w+)\(\) \{", IDF_PATCHES, re.M)
                 if 'patch -d "${IDF_DIR}"' in _body(n)}
     assert patchers and patchers == union
-    assert "moybyte_patch_idf" in DOCKERFILE
+    # ...and they live in the file the image is named for, not in the lib.
+    assert not [n for n in re.findall(r"^(moybyte_patch_\w+)\(\) \{", LIB, re.M)
+                if 'patch -d "${IDF_DIR}"' in _body(n, LIB)]
+    assert "source /tmp/moybyte/tools/esp32_idf_patches.sh; moybyte_idf_patches" in DOCKERFILE
+    assert '"${ROOT}/tools/esp32_idf_patches.sh"' in BOARD_SH
+    assert "esp32_build_lib.sh" not in BOARD_SH.split("image_key=")[0].split("inputs=")[1]
 
 
 def test_the_host_images_name_leaves_out_the_board_stage():

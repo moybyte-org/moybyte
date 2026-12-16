@@ -7,9 +7,9 @@
     tools/repro_check.py p4 --c6               # and the P4's C6 slave after it
 
 Two worktrees (`tools/worktree.py new`) at one commit, each built from clean
-in the board image (each build.sh enters it) with the compiler cache off, so
-the second build compiles what the first compiled instead of fetching its
-objects. Every file the board's build writes to its dist/ folder is compared:
+in the board image (each build.sh enters it), each board with an empty
+compiler cache of its own (MOYBYTE_CCACHE_DIR), so the second build compiles
+what the first compiled instead of fetching its objects. Every file the board's build writes to its dist/ folder is compared:
 the cable image, the OTA payload (the app partition image), the installer and
 the stamps. Each board's build trees go once compared, and both worktrees at
 the end, unless --keep.
@@ -46,8 +46,8 @@ def diff(a, b):
     return "%d of %d bytes differ, the first at 0x%x" % (n, max(len(x), len(y)), first)
 
 
-def build(tree, script, log):
-    env = dict(os.environ, CCACHE_DISABLE="1")
+def build(tree, script, cache, log):
+    env = dict(os.environ, MOYBYTE_CCACHE_DIR=cache)
     env.pop("MOYBYTE_OTA_CHANNEL", None)
     with open(log, "a") as f:
         return subprocess.call(["bash", os.path.join(tree, script)],
@@ -88,8 +88,9 @@ def main(argv=None):
             for tree, side in zip(trees, "AB"):
                 log = os.path.join(tree, ".build", "repro_%s.log" % ota)
                 os.makedirs(os.path.dirname(log), exist_ok=True)
+                cache = os.path.join(tree, board_dir, ".build", "repro_ccache")
                 for script in scripts:
-                    if build(tree, script, log) != 0:
+                    if build(tree, script, cache, log) != 0:
                         raise SystemExit("repro_check: %s's build %s failed, see %s"
                                          % (script, side, log))
             files = sorted(set(os.listdir(os.path.join(trees[0], dist)))

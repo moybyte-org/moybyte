@@ -157,12 +157,12 @@ RUN python3.11 -m pip install --no-cache-dir --disable-pip-version-check --only-
 USER ci
 
 # Our ESP-IDF patches, every one any board's build.sh takes: the tree is one
-# for every board, as a machine's shared checkout is. tools/esp32_build_lib.sh
-# applies them (moybyte_patch_idf), and a board's own call then finds each one
+# for every board, as a machine's shared checkout is. tools/esp32_idf_patches.sh
+# applies them (moybyte_idf_patches), and a board's own call then finds each one
 # in place.
 COPY --from=moybyte --chown=${HOST_UID}:${HOST_GID} / /tmp/moybyte/
 RUN bash -c 'set -euo pipefail; REPO_ROOT=/tmp/moybyte IDF_DIR=/opt/esp-idf; \
-      source /tmp/moybyte/tools/esp32_build_lib.sh; moybyte_patch_idf' \
+      source /tmp/moybyte/tools/esp32_idf_patches.sh; moybyte_idf_patches' \
  && rm -rf /tmp/moybyte
 
 # The build's Python by its path: export.sh puts ESP-IDF's own environment,
