@@ -62,7 +62,11 @@ belongs here is only what a coder must not undo:
   reliable lane, and a packet saying `MOY_MATCH_IN_WANT` (its sender lacks
   the peer's input) is answered by the peer's service at once. Do not send
   around the lanes, and do not set WANT on a packet whose sender holds what
-  it waits for: each WANT asks the peer for a reply.
+  it waits for: each WANT asks the peer for a reply. A beam's bytes ride the
+  reliable lane's stream (`moy_radio.h`, A STREAM): its window, acks,
+  resend and pace are the stream's, and the beam keeps only its session.
+  A new reliable sender (an app's port) takes the stream; it does not grow
+  a transport of its own.
 - **The link's receive ring is the kernel's** (`native/moy_net/moy_link.c`,
   `moy_net.Link`); the port's espnow module is out of the console images.
   `docs/netplay_v1.md` has why and what `_recover()` still does.

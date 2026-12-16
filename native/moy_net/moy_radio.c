@@ -1,4 +1,5 @@
-// The radio service's two lanes (moy_radio.h).
+// The radio service's two lanes (moy_radio.h); the reliable lane's stream is
+// moy_radio_stream.c.
 
 #include "moy_radio.h"
 

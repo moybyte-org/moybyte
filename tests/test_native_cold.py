@@ -5,8 +5,9 @@ nothing else in native/.
 The images build -O2; these units wait on a card, a flash or a network, so
 their level is image bytes in both OTA slots. A new file of either module
 joins the set by including the header; a unit on a frame's path stays out,
-and so do the radio link's owner (moy_link.c) and its lanes (moy_radio.c),
-which carry a match's inputs every frame. A grep, and the right one: what it holds is ROUTING,
+and so do the radio link's owner (moy_link.c), its lanes (moy_radio.c),
+which carry a match's inputs every frame, and the reliable lane's stream
+(moy_radio_stream.c), which a beam pumps every frame. A grep, and the right one: what it holds is ROUTING,
 which file takes which level."""
 
 import os
@@ -15,7 +16,7 @@ import re
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NATIVE = os.path.join(ROOT, "native")
 COLD = ("moy_store", "moy_net")
-HOT = {"moy_net/moy_link.c", "moy_net/moy_radio.c"}
+HOT = {"moy_net/moy_link.c", "moy_net/moy_radio.c", "moy_net/moy_radio_stream.c"}
 INCLUDE = re.compile(r'^#\s*include\s+["<]([^">]+)[">]', re.M)
 
 

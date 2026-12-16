@@ -562,8 +562,12 @@ but the offer names its destination in the payload, as the handshake does
 receiver's free space, checked before it asks: an offer it has no room for
 is refused with a NO that carries why, and its sender says so.
 
-**The bytes go through a window, one store op a frame.** Each side's link
-holds one ring of `MOY_MATCH_BEAM_WINDOW` chunks whatever the size; the
+**The bytes go through a window, one store op a frame.** They ride the
+radio service's reliable lane as its stream (`native/moy_net/moy_radio.h`,
+A STREAM; #350): the beam keeps its session (the offer, the answer, the
+hash, the verdict) and the stream holds the window, the acks, the resend
+and the pace, one body any reliable sender of the lane takes. Each side's
+link holds one ring of `MOY_MATCH_BEAM_RING` bytes whatever the size; the
 sender's console reads into it, and the receiver's writes what it holds in
 order into the arrival's temporary (a file's, or the cart's staged folder),
 `link_beam.BLOCK` at a time at block-aligned offsets of each file, in one
@@ -583,13 +587,13 @@ at 1M.
 
 **The receiver drives completion, because the ack lies** (§4). The sender
 offers on the air until a console answers; the receiver's yes binds the two
-by address and beam id, and from then on it reports, every
-`MOY_MATCH_BEAM_NEED_MS` and as soon as its console has taken a quarter of
-the window's room, the lowest chunk it lacks, the top of what it
+by address and beam id, and from then on its stream acks (the beam's NEED),
+every `MOY_RADIO_ACK_MS` and as soon as its console has taken a quarter of
+the window's room, with the lowest chunk it lacks, the top of what it
 holds, the end of its room and which of the window's chunks it lacks. The
-sender sends what its console filled up to that room, then again what a
-report names lost. **The pace is found**: it starts at
-`MOY_MATCH_BEAM_RATE` and each report moves it, down where a send was
+sender sends what its console filled up to that room, then again what an
+ack names lost. **The pace is found**: it starts at
+`MOY_RADIO_PACE` and each ack moves it, down where a send was
 refused (the Waveshare P4's queue, §5) or the receiver's holes grew, up
 where the rate held the sender back. **The hash is streamed**: FNV-1a over
 the bytes as the sender's console fills them and as the receiver's takes
@@ -661,7 +665,8 @@ side, a stale temporary, a refusing send queue and the pace, the lost DONEs
 over forty seeds, a console not receiving, a decline, a sender gone
 mid-transfer, a beam nobody tends, the receive state's give-up, the game's
 precedence, an inert link, and the shell's half (the system menu's row, the
-dialog's keys, the shelf, the first-run ask, Files' Send).
+dialog's keys, the shelf, the first-run ask, Files' Send). The stream under
+it, over two consoles' lanes, is `tests/test_radio_lanes.py`'s.
 
 ## 8. Where the numbers live
 

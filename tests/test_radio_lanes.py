@@ -3,11 +3,16 @@ real-time lane's frame leaves first and the newest replaces an unsent one,
 the reliable lane leaves in order only while the real-time lane is idle, a
 peer's poll is answered at once unless it crossed the lane's last frame on
 the air (REPLY_MS), and a frame that wants is resent on the lane's clock until a frame heard gives it.
+The reliable lane's stream crosses an air that loses and reorders frames
+whole and in order, in a ring of a fixed size, resending what the
+receiver's acks name lost and finding its pace; the beam over it is
+tests/test_link_beam.py's.
 The match's half, its input packet's WANT and the peek that reads it, is
 tests/test_espnow_link.py's."""
 
 import ctypes
 import os
+import random
 
 import pytest
 
@@ -27,8 +32,8 @@ P = ctypes.c_void_p
 
 @pytest.fixture(scope="module")
 def lib():
-    part = native_build.Part("radio_lanes", ("moy_radio.h", "moy_radio.c", "moy_link.h",
-                                             "lanes_shim.c"), (NET, SHIM))
+    part = native_build.Part("radio_lanes", ("moy_radio.h", "moy_radio.c", "moy_radio_stream.c",
+                                             "moy_link.h", "lanes_shim.c"), (NET, SHIM))
     path = native_build.build_parts("radio_lanes", [part], CACHE,
                                     cflags=native_build.BASE_CFLAGS + ["-DMOY_NET_LINK=1"])
     if path is None:
@@ -45,6 +50,19 @@ def lib():
         ("lanes_sent", [P, ctypes.c_int, ctypes.c_int, U32], None),
         ("lanes_wait_ms", [P, U32], U32),
         ("lanes_counts", [P, ctypes.POINTER(U32)], None),
+        ("lanes_next_frame", [P, U32, ctypes.c_char_p, U32, ctypes.POINTER(U32)],
+         ctypes.c_int),
+        ("stream_new", [ctypes.c_int, U32, U32, U32], P),
+        ("stream_free", [P], None),
+        ("stream_room", [P], U32),
+        ("stream_fill", [P, ctypes.c_char_p, U32], U32),
+        ("stream_pump", [P, P, U32], None),
+        ("stream_ack_due", [P, U32], ctypes.c_int),
+        ("stream_ack", [P, P, U32], ctypes.c_int),
+        ("stream_heard", [P, ctypes.c_char_p, U32], ctypes.c_int),
+        ("stream_held", [P], U32),
+        ("stream_take", [P, ctypes.c_char_p, U32], U32),
+        ("stream_info", [P, ctypes.POINTER(U32)], None),
     ])
 
 
@@ -234,3 +252,213 @@ def test_poll_and_reply_heals_a_lost_input_in_a_round_trip(lanes):
     assert host.step(21) == [(RT, 0x05)], "...which hands its frame to the radio at once"
     guest.heard(5, 4, False, 22, session=3)
     assert guest.wait_ms(22) == 0xFFFFFFFF, "the guest holds 5: it resends nothing more"
+
+
+# -- the reliable lane's stream -------------------------------------------------
+
+SEND, TAKE = 1, 2
+PACE, PACE_MAX = 60, 4000
+CHUNK = 233                     # a v1 frame's beam chunk
+INFO = ("base", "next", "top", "limit", "rate", "sent", "resent", "refused", "bytes",
+        "chunks", "w", "cap", "across")
+
+
+class End:
+    """One end of a stream over its console's lanes."""
+
+    def __init__(self, lib, lanes, role, cap, size, chunk=CHUNK):
+        self.lib, self.lanes = lib, lanes
+        self.e = lib.stream_new(role, cap, size, chunk)
+        self.inbox = []
+
+    def close(self):
+        self.lib.stream_free(self.e)
+
+    def info(self):
+        out = (U32 * len(INFO))()
+        self.lib.stream_info(self.e, out)
+        return dict(zip(INFO, out))
+
+
+class Air:
+    """Each console's radio hands the air `per_ms` frames a millisecond (the
+    lanes' choice, as the service's task does). The air loses `drop` of
+    them and holds `hold` of them back up to HOLD_MS past later ones, and a
+    console's receive ring keeps `inbox` frames between two of its user's
+    frames, losing the rest. The ack lies, so a sender never hears of a
+    loss but from its receiver."""
+    HOLD_MS = 12
+
+    def __init__(self, drop=0.0, hold=0.0, per_ms=2, inbox=None, seed=1):
+        self.drop, self.hold, self.per_ms, self.inbox = drop, hold, per_ms, inbox
+        self.rnd = random.Random(seed)
+        self.flying = []                # (lands, seq, to, frame)
+        self.seq = 0
+
+    def radio(self, lanes, to, now, rt_seen=None):
+        buf = ctypes.create_string_buffer(1500)
+        n = U32()
+        for _ in range(self.per_ms):
+            lane = lanes.lib.lanes_next_frame(lanes.r, now, buf, 1500, ctypes.byref(n))
+            if lane == NONE:
+                return
+            lanes.lib.lanes_sent(lanes.r, lane, 1, now)
+            if rt_seen is not None:
+                rt_seen.append(lane)
+            if lane == RT or self.rnd.random() < self.drop:
+                continue                # a match's input is not this stream's
+            late = self.rnd.randint(1, self.HOLD_MS) if self.rnd.random() < self.hold else 0
+            self.seq += 1
+            self.flying.append((now + late, self.seq, to, buf.raw[:n.value]))
+
+    def land(self, now):
+        due = sorted(f for f in self.flying if f[0] <= now)
+        self.flying = [f for f in self.flying if f[0] > now]
+        for _at, _seq, to, frame in due:
+            if self.inbox is None or len(to.inbox) < self.inbox:
+                to.inbox.append(frame)
+
+    @staticmethod
+    def drain(end):
+        for frame in end.inbox:
+            end.lib.stream_heard(end.e, frame, len(frame))
+        end.inbox.clear()
+
+
+def _cross(lib, size=200000, cap=CHUNK * 64, air=None, qcap=4096, frame_ms=16,
+           limit_ms=120000, each=None, rt_every=None, seed=5):
+    """A stream of `size` random bytes from A's console to B's: each user
+    fills, pumps, takes and acks on its frame (every `frame_ms`), the
+    radios run every millisecond, and each user reads what its console heard
+    on its frame, as the match's poll does. The bytes B's user took, both
+    ends and A's lanes' counts."""
+    data = random.Random(seed).randbytes(size)
+    air = air or Air()
+    la, lb = Lanes(lib, qcap=qcap), Lanes(lib, qcap=qcap)
+    a, b = End(lib, la.r, SEND, cap, size), End(lib, lb.r, TAKE, cap, size)
+    fed, got = 0, bytearray()
+    out = ctypes.create_string_buffer(cap)
+    rt_seen = []
+    try:
+        for now in range(limit_ms):
+            if now % frame_ms == 0:
+                air.drain(a)
+                air.drain(b)
+                room = lib.stream_room(a.e)
+                if room and fed < size:
+                    fed += lib.stream_fill(a.e, data[fed:fed + room], min(room, size - fed))
+                lib.stream_pump(a.e, la.r, now)
+                k = lib.stream_take(b.e, out, cap)
+                got += out.raw[:k]
+                if lib.stream_ack_due(b.e, now):
+                    lib.stream_ack(b.e, lb.r, now)
+                if rt_every and now % rt_every == 0:
+                    la.put_rt(now // rt_every & 0xFFFF, 0)
+                    rt_seen.clear()
+            air.radio(la, b, now, rt_seen if rt_every else None)
+            if rt_every and now % rt_every == 0:
+                assert rt_seen[:1] == [RT], "the real-time frame left first"
+            air.radio(lb, a, now)
+            air.land(now)
+            if each is not None:
+                each(a, b, now)
+            if len(got) == size and a.info()["base"] == a.info()["chunks"]:
+                return bytes(got), data, a.info(), b.info(), la.counts()
+        raise AssertionError("the stream never crossed: %r %r" % (a.info(), b.info()))
+    finally:
+        a.close()
+        b.close()
+        la.close()
+        lb.close()
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3, 4])
+def test_a_stream_crosses_a_lossy_reordering_air_whole_and_in_order(lib, seed):
+    got, data, a, _b, _c = _cross(lib, air=Air(drop=0.2, hold=0.15, seed=seed), seed=seed)
+    assert got == data
+    assert a["resent"] > 0, "what the acks named lost was sent again"
+
+
+def test_the_holes_an_ack_names_are_resent_and_nothing_else(lib):
+    """Over an air that loses nothing a stream resends nothing; over one that
+    loses a fifth, it resends about what was lost, not the window."""
+    _g, _d, clean, _b, _c = _cross(lib, air=Air())
+    assert clean["resent"] == 0
+    _g, _d, lossy, _b, _c = _cross(lib, air=Air(drop=0.2, seed=9))
+    new = lossy["sent"] - lossy["resent"]
+    assert new == lossy["chunks"]
+    assert 0.1 * new < lossy["resent"] < 0.6 * new
+
+
+def test_the_window_bounds_a_streams_ram(lib):
+    """A megabyte through a 16-chunk ring: neither end ever holds more than
+    its ring, and the sender never runs more than the window past the
+    receiver's lowest lack."""
+    cap = CHUNK * 16
+
+    def check(a, b, now):
+        ia, ib = a.info(), b.info()
+        assert ia["w"] == 16 and ia["next"] - ia["base"] <= ia["w"]
+        assert ia["bytes"] - min(ia["base"] * CHUNK, ia["bytes"]) <= cap
+        assert ib["top"] - ib["bytes"] // CHUNK <= ib["w"]
+        assert b.lib.stream_held(b.e) <= cap
+    got, data, a, _b, _c = _cross(lib, size=1 << 20, cap=cap,
+                                  air=Air(drop=0.1, hold=0.1, seed=4), each=check)
+    assert got == data
+
+
+def test_the_pace_rises_on_a_clean_air(lib):
+    """A radio that clears four frames a millisecond under the console's
+    16 KB lane: the pace climbs from its start. What is resent is the little
+    an idle sender sends again of what is still on its way (an ack names
+    every lack once nothing else is left)."""
+    rates = []
+    _g, _d, a, _b, _c = _cross(lib, size=600000, qcap=16 * 1024, air=Air(per_ms=4),
+                               each=lambda a, b, now: rates.append(a.info()["rate"]))
+    assert rates[0] == PACE
+    assert max(rates) > 4 * PACE
+    assert a["resent"] < a["chunks"] // 10
+
+
+def test_the_pace_backs_off_when_the_lane_refuses(lib):
+    """A radio that takes one frame every 5 ms under a lane whose ring holds
+    eight: the lane refuses, and the pace settles near what the radio
+    clears (200 a second), never the clean air's."""
+    rates = []
+
+    class Slow(Air):
+        def radio(self, lanes, to, now, rt_seen=None):
+            if now % 5 == 0:
+                Air.radio(self, lanes, to, now, rt_seen)
+    _g, _d, a, _b, counts = _cross(lib, size=300000, qcap=8 * (CHUNK + 1 + 4 + 8),
+                                   air=Slow(per_ms=1),
+                                   each=lambda a, b, now: rates.append(a.info()["rate"]))
+    assert a["refused"] > 0 and counts["rel_full"] > 0
+    tail = rates[len(rates) // 2:]
+    assert max(tail) < 400 and sum(tail) / len(tail) < 300
+
+
+def test_the_pace_backs_off_when_the_holes_grow(lib):
+    """A receiver whose ring keeps 12 frames between its user's frames (750
+    a second) under a radio that clears four a millisecond, which never
+    refuses: past that rate the holes its acks name grow faster than a
+    quarter of what was sent, and the pace falls back from its peak."""
+    rates = []
+    got, data, a, _b, _c = _cross(lib, size=1 << 20, cap=CHUNK * 512, qcap=16 * 1024,
+                                  air=Air(per_ms=4, inbox=12),
+                                  each=lambda a, b, now: rates.append(a.info()["rate"]))
+    assert got == data
+    peak = max(rates)
+    assert 4 * PACE < peak < PACE_MAX
+    assert min(rates[rates.index(peak):]) <= peak * 3 // 4
+    tail = rates[len(rates) // 2:]
+    assert sum(tail) / len(tail) < 1500
+
+
+def test_the_real_time_frame_leaves_first_while_a_stream_runs(lib):
+    """A match's input put every tick while a stream fills the reliable lane
+    leaves at the radio's next frame, ahead of every chunk queued."""
+    got, data, _a, _b, counts = _cross(lib, size=300000, rt_every=33,
+                                       air=Air(drop=0.1, seed=2))
+    assert got == data
+    assert counts["rt_sent"] == counts["rt_puts"] > 0
