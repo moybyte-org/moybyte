@@ -1712,6 +1712,7 @@ static const mp_rom_map_elem_t moycore_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_wasm_quit),   MP_ROM_PTR(&moycore_wasm_quit_obj) },
     { MP_ROM_QSTR(MP_QSTR_wasm_interp), MP_ROM_PTR(&moycore_wasm_interp_obj) },
     { MP_ROM_QSTR(MP_QSTR_wasm_table),  MP_ROM_PTR(&moycore_wasm_table_obj) },
+    { MP_ROM_QSTR(MP_QSTR_wasm_missing), MP_ROM_PTR(&moycore_wasm_missing_obj) },
     { MP_ROM_QSTR(MP_QSTR_take_frames), MP_ROM_PTR(&moycore_take_frames_obj) },
     { MP_ROM_QSTR(MP_QSTR_frame),       MP_ROM_PTR(&moycore_frame_obj) },
     { MP_ROM_QSTR(MP_QSTR_frame_settle), MP_ROM_PTR(&moycore_frame_settle_obj) },

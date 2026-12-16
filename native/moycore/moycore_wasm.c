@@ -9,6 +9,7 @@
 #include "moycore_files.h"
 #if MOYCORE_WASM
 #include "moy_play.h"
+#include "moycore_imports.h"
 #endif
 
 // -- the compiled cart (docs/history/wasm_tier_plan_2026-09.md, phase 3) -----------
@@ -1059,8 +1060,9 @@ int moycore_wasm_ran(void)
 // wasm_table() -> this console's import table (libmoy's moy_wasm_natives),
 // every function a compiled cart may import from "moy", as its WAMR
 // signature by its name (None for a row with none): what the Player holds a
-// module's imports to, by name and type, before it loads one
-// (moycore_glue.missing_imports). {} in a build with no wasm engine.
+// module's imports to, by name and type, before it loads one, which
+// wasm_missing reads in C (moycore_imports.h). {} in a build with no wasm
+// engine.
 static mp_obj_t mod_wasm_table(void)
 {
 #if MOYCORE_WASM
@@ -1078,6 +1080,49 @@ static mp_obj_t mod_wasm_table(void)
 #endif
 }
 MP_DEFINE_CONST_FUN_OBJ_0(moycore_wasm_table_obj, mod_wasm_table);
+
+// wasm_missing(folder, main) -> None, or (absent, retyped): what the module
+// `main` of the cart in `folder` imports from "moy" that this console's table
+// lacks, and what it holds at another type, each a list of names in the
+// order the module declares them (moycore_imports.h), read from the
+// module's head (moy_play_head) in C. None when nothing is missing, there is
+// no module to read, or the build has no wasm engine: the load then answers
+// for itself. What the Player refuses a compiled cart for before its launch.
+static mp_obj_t mod_wasm_missing(mp_obj_t folder, mp_obj_t main)
+{
+#if MOYCORE_WASM
+    char path[288];
+    int pn = snprintf(path, sizeof path, "%s/%s", mp_obj_str_get_str(folder),
+                      mp_obj_str_get_str(main));
+    uint8_t *head = NULL;
+    size_t n = 0;
+    if (pn <= 0 || (size_t)pn >= sizeof path || moy_play_head(path, &head, &n) != 0) {
+        return mp_const_none;
+    }
+    uint32_t rows_n = 0;
+    const NativeSymbol *rows = moy_wasm_natives(&rows_n);
+    char out[512];
+    int found = moycore_wasm_missing(head, n, rows, rows_n, out, sizeof out);
+    moy_kfree(head);
+    if (found == 0) {
+        return mp_const_none;
+    }
+    mp_obj_t absent = mp_obj_new_list(0, NULL), retyped = mp_obj_new_list(0, NULL);
+    for (size_t at = 0; found-- > 0;) {
+        size_t l = strlen(out + at + 1);
+        mp_obj_list_append(out[at] == 'A' ? absent : retyped,
+                           mp_obj_new_str(out + at + 1, l));
+        at += l + 2;
+    }
+    mp_obj_t t[2] = { absent, retyped };
+    return mp_obj_new_tuple(2, t);
+#else
+    (void)folder;
+    (void)main;
+    return mp_const_none;
+#endif
+}
+MP_DEFINE_CONST_FUN_OBJ_2(moycore_wasm_missing_obj, mod_wasm_missing);
 
 // take_frames(on, palette=True) -- whether the current compiled run's blits
 // leave their frames in its memory for the board to show

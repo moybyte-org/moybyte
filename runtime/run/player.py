@@ -1066,13 +1066,13 @@ class Player(PlayerDiag):
         if _rt == "wasm":
             # A compiled cart's imports against this console's table, before
             # the kernel's launch: a cart the table refuses never stops the VM.
-            absent, retyped = _cart_missing(make, cart)
-            if absent:
-                return self._refuse_notice(newer_notice(absent),
+            gap = _cart_missing(make, cart)
+            if gap and gap[0]:
+                return self._refuse_notice(newer_notice(gap[0]),
                                            _ch.say_title(_ch.SAY_NEWER))
-            if retyped:
+            if gap and gap[1]:
                 return self._refuse_notice(_ui_draw.s("update.text"), _ui_draw.s("say.update"),
-                                           "imports %s at an older type" % ", ".join(retyped))
+                                           "imports %s at an older type" % ", ".join(gap[1]))
         if _rt != "python":
             # The kernel decides the stop from the catalogue entry before
             # anything of the run is built here (docs/history/kernel_cartpath_2026-10.md
@@ -1329,7 +1329,7 @@ class Player(PlayerDiag):
             cart = self.ws.cart or {}
             fit = _cart_fit(make, cart)
             self._notice = self.cart_error = fit_notice(
-                cart.get("title"), fit[0] if fit else None, fit[1] if fit else None)
+                cart.get("title"), fit[:2] if fit else None, fit[2:] if fit else None)
             self.notice_title = _ch.say_title(_ch.SAY_FIT)
 
     def _stopped_failed(self, make, runtime, say, text):
@@ -1997,12 +1997,12 @@ class Player(PlayerDiag):
                 # (native/moy_kernel/moy_mem.h, THE RUNS). Met once the load
                 # is answered; given back at the run's end (_close_lua).
                 if fit is not None:
-                    reserved = _mem.need(fit[0][0], fit[0][1])
+                    reserved = _mem.need(fit[0], fit[1])
                     if not reserved or not _fits(fit):
                         fit = _cart_fit(make, cart)
                     if not reserved or not _fits(fit):
                         _mem.need_end()
-                        raise _Refused(fit_notice(cart.get("title"), fit[0], fit[1]),
+                        raise _Refused(fit_notice(cart.get("title"), fit[:2], fit[2:]),
                                        _ch.say_title(_ch.SAY_FIT))
             # The app's run rides the namespace into the runtime's open: a
             # Lua app's state opens its role names over it, a compiled app's

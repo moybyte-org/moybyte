@@ -297,6 +297,10 @@ def footprint(mem, size):
 
 def mem():
     return (0, 0, 0, 64 << 20, 32 << 20)
+
+
+def fit(folder, main, pages):
+    return (pages * 65536 + 3, pages * 65536, 64 << 20, 32 << 20)
 ''',
     # The real moycore for everything a desktop build has, and for the compiled
     # run what a board's C does: open the console (a Lua VM holding no cart

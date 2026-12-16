@@ -1,8 +1,7 @@
 # Map (grep -n a name to jump there):
 #   reserve_p8_memory     take the PICO-8 buffers while the heap is whole
 #   MoycoreRun            one Lua cart run under moycore
-#   -- the compiled cart  missing_imports, CartFrame, SlotFrame, WasmRun
-#   missing_imports       what a module imports that this console's table cannot link
+#   -- the compiled cart  wasm_exports, CartFrame, SlotFrame, WasmRun
 #   wasm_exports          the names a module exports
 #   CartFrame             a compiled cart's frame on its way to the glass
 #   SlotFrame             a native game's frame on its way to the glass, as a CartFrame
@@ -911,103 +910,6 @@ def _uleb(b, i):
             return v, i
 
 
-def _limits(b, i):
-    """Past a table's or a memory's limits at `b[i]`."""
-    flags = b[i]
-    _, i = _uleb(b, i + 1)
-    if flags & 1:
-        _, i = _uleb(b, i)
-    return i
-
-
-# A value type's letter in a WAMR signature: an import's type as the module
-# declares it, beside the table's row (whose `*`, `~` and `$` are one i32).
-_VALTYPE = {0x7F: "i", 0x7E: "I", 0x7D: "f", 0x7C: "F"}
-
-
-def _wamr_type(sig):
-    """A WAMR signature as a module types it: `*`, `~` and `$` are i32."""
-    return sig.replace("*", "i").replace("~", "i").replace("$", "i")
-
-
-def _letters(valtypes):
-    return "".join(_VALTYPE.get(v, "?") for v in valtypes)
-
-
-def missing_imports(head, table):
-    """What a compiled cart's module imports from "moy" that `table` -- this
-    console's import table, each name's WAMR signature by its name
-    (`moycore.wasm_table()` on a board and in the browser,
-    `wasm_binding.table()` on the host) -- cannot link: `(absent, retyped)`,
-    the names the table lacks and the names it has at another type, each in
-    the order the module declares them, each once. Every tier's runtime
-    answers the Player's `missing(cart)` through this, and the Player refuses
-    a cart that names any before it loads: an absent name is a cart built
-    for a newer console's table (moy-spec SPEC.md 16.3), a retyped one a cart
-    built against an older type of a verb (SPEC.md 16.3: `touch` at level
-    1), which needs its update. `head` is the module through its import
-    section at least (`moy_play.wasm_head`). An import from another module or of
-    another kind is the cart's own error, which the engine's load check
-    names; bytes that do not parse answer what was read before them."""
-    absent, retyped = [], []
-    if len(head) < 8 or head[:4] != b"\0asm":
-        return absent, retyped
-    types = []
-    i = 8
-    try:
-        while i < len(head):
-            sid = head[i]
-            size, i = _uleb(head, i + 1)
-            if sid == 1:
-                count, j = _uleb(head, i)
-                for _ in range(count):
-                    n, j = _uleb(head, j + 1)          # past the 0x60 form
-                    params = head[j:j + n]
-                    n, j = _uleb(head, j + n)
-                    results = head[j:j + n]
-                    j += n
-                    types.append("(%s)%s" % (_letters(params), _letters(results)))
-            if sid != 2:
-                if sid > 2:
-                    break
-                i += size
-                continue
-            count, i = _uleb(head, i)
-            for _ in range(count):
-                n, i = _uleb(head, i)
-                module = head[i:i + n]
-                n, i = _uleb(head, i + n)
-                name = head[i:i + n]
-                i += n
-                kind = head[i]
-                i += 1
-                index = None
-                if kind == 0:
-                    index, i = _uleb(head, i)
-                elif kind == 1:
-                    i = _limits(head, i + 1)
-                elif kind == 2:
-                    i = _limits(head, i)
-                elif kind == 3:
-                    i += 2
-                else:
-                    break
-                if kind != 0 or module != b"moy":
-                    continue
-                name = name.decode("utf-8")
-                if name in absent or name in retyped:
-                    continue
-                if name not in table:
-                    absent.append(name)
-                elif (table[name] is not None and index < len(types)
-                      and types[index] != _wamr_type(table[name])):
-                    retyped.append(name)
-            break
-    except (IndexError, ValueError):
-        pass
-    return absent, retyped
-
-
 # The sections that follow the export section (7) in a module's order:
 # start, element, data count, code and data.
 _PAST_EXPORTS = (8, 9, 10, 11, 12)
@@ -1500,8 +1402,8 @@ _MAX_PAGES = 16384
 class WasmRuntime:
     """`ws.runtimes["wasm"]`: called with `(ns, src)` it starts a WasmRun,
     and before it does, the Player asks it what the cart imports that this
-    console lacks (`missing`), what the cart's load needs (`footprint`) and
-    what this board can give (`memory`)."""
+    console lacks (`missing`) and what the cart's load needs against what
+    this board can give it (`fit`)."""
 
     def __init__(self, ws):
         self.ws = ws
@@ -1513,65 +1415,44 @@ class WasmRuntime:
             return WasiApp(self, self.ws, cart, ns.get("_moy_app"), ns.get("_moy_layout"))
         return WasmRun(self.ws, ns, src)
 
-    def footprint(self, cart):
-        """(total, block) the cart's load takes from PSRAM, by the engine's
-        own sizing (moy_wasm.footprint / interp_footprint): its declared
-        memory, the file it loads and the pool that file gets. None when
-        there is nothing to measure -- no "memory", no cart path -- and the
-        load's own refusal says why.
+    def fit(self, cart):
+        """(need, need_block, free, largest) of the cart's load against what
+        this console can give it, read whole in C (moy_wasm.fit), or None when
+        there is nothing to measure -- no "memory", no cart path, no module --
+        and the load's own refusal says why.
 
-        The file is this console's own AOT module when the cart carries one;
-        when it does not, the cart plays on the interpreter instead
-        (native/moy_wasm/README.md, "A cart survives its firmware"), and
-        the fit check sizes against main.wasm itself with the INTERPRETED
-        rule -- its pool is a different (measured) shape, and its module file
-        is never freed back to the linear memory the way an AOT load's is
-        (native/moy_wasm/README.md, "The interpreter tier") -- rather than
-        skipping a cart with no matching module, or sizing it as AOT would.
-        An engine with no compiled-module tier (CHIP None, the browser's)
-        sizes main.wasm by its one rule."""
-        shape = self._shape(cart)
-        return None if shape is None else self.footprint_of(*shape)
-
-    def _shape(self, cart):
-        """(pages, module bytes, shape) of the cart's load, as `footprint`
-        reads them, or None with nothing to measure: the shape is True for
-        the interpreter, False for an AOT module relocated into PSRAM, or the
-        engine's own (moy_wasm.shape: SHAPE_XIP, SHAPE_IN_PLACE)."""
+        The need is the engine's own sizing (moy_wasm_footprint.h): its
+        declared memory, the file it loads and the pool that file gets. The
+        file is this console's own AOT module when the cart carries one, in
+        the shape its session takes (an XIP module's load holds no text, and
+        none of its file where the code area holds it); when it does not, the
+        cart plays on the interpreter instead (native/moy_wasm/README.md, "A
+        cart survives its firmware"), sized against main.wasm itself with the
+        INTERPRETED rule -- its pool is a different (measured) shape, and its
+        module file is never freed back to the linear memory the way an AOT
+        load's is (native/moy_wasm/README.md, "The interpreter tier"). An
+        engine with no compiled-module tier (CHIP None, the browser's) sizes
+        main.wasm by its one rule. What it can give is the free its load can
+        count on as the kernel counts it (moy_wasm_usable_free) and the
+        largest block."""
         pages = cart.get("memory")
         path = cart.get("path")
         if not pages or not path:
             return None
-        gate = getattr(self.ws, "with_sd", None)
-        found = _module(gate, path, cart.get("main", "main.wasm"))
-        if found is None:
-            return None
-        module, interp, size = found
-        # an XIP module's load holds no text, and none of its file where the
-        # code area holds it (moy_wasm_footprint.h's shapes)
-        shape = getattr(_moy_wasm, "shape", None)
-        if not interp and shape is not None:
-            interp = gate(lambda: shape(module)) if gate is not None else shape(module)
-        return pages, size, interp
+        return _moy_wasm.fit(path, cart.get("main", "main.wasm"), pages)
 
     def missing(self, cart):
-        """`(absent, retyped)`: the names the cart's main.wasm imports that
-        this console's table lacks, and those it has at another type
-        (`missing_imports`), which the Player refuses it for before it loads.
-        Both empty when there is nothing to read -- no module, or an engine
-        that does not report its table -- and the load answers for itself."""
-        table = getattr(_moycore, "wasm_table", None)
+        """None, or `(absent, retyped)`: the names the cart's main.wasm
+        imports that this console's table lacks, and those it has at another
+        type, which the Player refuses it for before it loads, read in C
+        (moycore.wasm_missing, native/moycore/moycore_imports.h). None too
+        when there is nothing to read -- no module, or an engine with no
+        table -- and the load answers for itself."""
+        fn = getattr(_moycore, "wasm_missing", None)
         path = cart.get("path")
-        if table is None or not path:
-            return [], []
-        p = path + "/" + cart.get("main", "main.wasm")
-        gate = getattr(self.ws, "with_sd", None)
-        try:
-            head = (gate(lambda: _moy_play.wasm_head(p)) if gate is not None
-                    else _moy_play.wasm_head(p))
-        except OSError:
-            return [], []
-        return missing_imports(head, table())
+        if fn is None or not path:
+            return None
+        return fn(path, cart.get("main", "main.wasm"))
 
     def wants_layout(self, cart):
         """Whether the cart's module exports `_layout` (`wasm_wants_layout`)."""
@@ -1588,14 +1469,10 @@ class WasmRuntime:
             return _moy_wasm.footprint(memory, int(module_len), int(interp))
         return _moy_wasm.footprint(memory, int(module_len))
 
-    def memory(self, cart=None):
+    def memory(self):
         """(free, largest block) of the memory a cart loads into, the
         engine's own report: PSRAM on a board, the largest memory the
-        browser gives one module there. With `cart`, the free its load can
-        count on (`memory_of`)."""
-        shape = None if cart is None else self._shape(cart)
-        if shape is not None:
-            return self.memory_of(*shape)
+        browser gives one module there."""
         m = _moy_wasm.mem()
         return m[3], m[4]
 

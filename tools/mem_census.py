@@ -153,20 +153,20 @@ def trace(b):
             "root": val(b, "str(ws.carts_root)")}
 
 
-# The Player's fit check reads the compiled runtime's memory(); this wrapper
+# The Player's fit check reads the compiled runtime's fit(cart); this wrapper
 # records what it returned, the moment it was asked, and the heaps then.
 FIT_HOOK = """
 import gc as _gc
 _rt = ws.runtimes.get('wasm')
 _mc = __import__('mem_census')
-if _rt is not None and not hasattr(_rt, '_census_mem'):
-    _rt._census_mem = _rt.memory
+if _rt is not None and not hasattr(_rt, '_census_fit'):
+    _rt._census_fit = _rt.fit
     _rt._census_seen = []
-    def _mem(_rt=_rt, _mc=_mc):
-        got = _rt._census_mem()
+    def _fit(cart, _rt=_rt, _mc=_mc):
+        got = _rt._census_fit(cart)
         _rt._census_seen.append((got, _mc.caps(0x400), _gc.areas() if hasattr(_gc, 'areas') else None))
         return got
-    _rt.memory = _mem
+    _rt.fit = _fit
 if _rt is not None:
     _rt._census_seen = []
 """
@@ -179,7 +179,7 @@ def fit(b, title=DOOM, secs=8):
     if not any(t == title for t, _r in titles(b)):
         return {"title": title, "on_store": False}
     run(b, FIT_HOOK)
-    need = val(b, "(lambda c, r: r.footprint(c))([c for c in ws.carts.all "
+    need = val(b, "(lambda c, r: r.fit(c))([c for c in ws.carts.all "
                   "if c['title'] == %r][0], ws.runtimes['wasm'])" % title)
     st0 = b.state() or {}
     got = settle_cart(b, title, secs)

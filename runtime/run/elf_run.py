@@ -499,11 +499,19 @@ class ElfRuntime:
         stack = STACK * (2 if app else 1)       # moy_os_game's for an app
         return size + 2 * px + stack, max(size, px, stack)
 
-    def memory(self, cart=None):
+    def fit(self, cart):
+        """(need, need_block, free, largest): `footprint` against `memory`,
+        or None with no module -- the Player's fit check (player_fit's
+        `_cart_fit`)."""
+        need = self.footprint(cart)
+        if need is None:
+            return None
+        have = self.memory()
+        return need[0], need[1], have[0], have[1]
+
+    def memory(self):
         """(free, largest block) of the memory a module and its frame take:
-        a board's PSRAM (moy_elf.mem), the host's limit, the same for every
-        `cart`."""
-        del cart
+        a board's PSRAM (moy_elf.mem), the host's limit."""
         mem = getattr(self.engine, "mem", None)
         if mem is None:
             return 32 * 1024 * 1024, 32 * 1024 * 1024

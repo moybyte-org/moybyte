@@ -83,6 +83,23 @@ def usable(memory, module_len, interp):
     return free, MEMORY_LIMIT
 
 
+def fit(folder, main, pages):
+    """A board's fit() in shape: (need, need_block, free, largest) of the
+    cart in `folder` whose main is `main` declaring `pages` of linear memory,
+    its main.wasm interpreted (moy_play.module), or None with no module or
+    no pages."""
+    import moy_play
+    if not pages or pages <= 0:
+        return None
+    found = moy_play.module(folder, main, CHIP, FORMAT)
+    if found is None:
+        return None
+    memory = min(int(pages), 16384) * 65536
+    need = interp_footprint(memory, found[2])
+    have = usable(memory, found[2], True)
+    return need[0], need[1], have[0], have[1]
+
+
 # -- a WASI command (native/moy_wasm/moy_wasi.h) ---------------------------------
 
 def command_start(path, want_sha, interp, allow_unsigned, argv, roots, bg_pid, budget_ms,

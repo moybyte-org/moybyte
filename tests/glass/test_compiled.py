@@ -1404,8 +1404,8 @@ def wasm_unsigned_cart_follows_its_consent(board, board_dir):
 #
 # A compiled cart above what a board can fit is allowed, and the board refuses
 # it at launch with a plain notice -- never an error panel, never a crash. The
-# Player compares the cart's load footprint, by the engine's own sizing
-# (`moy_wasm.footprint`), with the engine's PSRAM report before anything loads.
+# Player compares the cart's load footprint, by the engine's own sizing, with
+# what the board can give it before anything loads (`moy_wasm.fit`, in C).
 
 HUGE_TITLE = "Huge Wasm"
 
@@ -1414,10 +1414,11 @@ def wasm_fit(board, title):
     """((total, block), (free, largest)) the Player's fit check reads for
     the cart `title`: its footprint and the free PSRAM its load can count
     on."""
-    return board.pyval(
-        "(lambda c, r: (r.footprint(c), r.memory(c)))"
+    fit = board.pyval(
+        "(lambda c, r: r.fit(c))"
         "([c for c in ws.carts.all if c['title'] == %r][0], ws.runtimes['wasm'])"
         % title, timeout=30, strict=True)
+    return tuple(fit[:2]), tuple(fit[2:])
 
 
 def _notice_on_launch(board, title, text=None):
