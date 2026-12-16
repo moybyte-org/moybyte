@@ -35,7 +35,7 @@ def _draw():
 <!-- id=room tab=map -->
 
 ### Draw a wall tile
-In *Sprites*, step to sprite 3 and draw a brick. On a desk, under the sprite are its 8 flags: turn on flag 0. That flag will mean solid.
+In *Sprites*, step to sprite 3 and draw a brick. Its 8 flags are the circles beside its number (on a desk, under the sprite): turn on flag 0. That flag will mean solid.
 
 ### Open Map
 Pick the *Map* tab (on a desk, the *Map* beside *Sprite* in *Art*) and choose your brick from the sheet. Paint a wall all round the edge of the screen. A screen is 40 tiles across and 30 down.
