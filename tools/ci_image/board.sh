@@ -10,8 +10,12 @@
 # The image is built here, once per change to what it is made of, and fetches
 # ESP-IDF and its toolchains (~1.5 GB) as it builds. A machine with a slow
 # link takes it from one that has it instead, under the same tag, which names
-# the inputs and the UID and GID it is built for (the same on both machines):
-#   docker save "$(tools/ci_image/board.sh --image)" | ssh HOST docker load
+# the inputs, the UID and GID it is built for and, on an x86-64-v1 CPU, its
+# Python's build (tools/ci_image/isa.sh): the same on both machines, so the
+# image for an older CPU is built here with MOYBYTE_IMAGE_ISA=v1 (drop it for
+# a machine like this one):
+#   docker save "$(MOYBYTE_IMAGE_ISA=v1 tools/ci_image/board.sh --image)" \
+#     | zstd -T0 -3 | ssh HOST 'zstd -d | docker load'
 #
 # Every firmware/*/build.sh enters it on its own (moybyte_enter_image in
 # tools/esp32_build_lib.sh): the build runs this script with itself, and the
@@ -74,11 +78,21 @@ gid="$(id -g)"
 inputs=("${HERE}/Dockerfile" "${ROOT}/tools/upstream_pins.env" "${ROOT}/tools/esp32_build_lib.sh")
 mapfile -t patches < <(cd "${ROOT}" && ls patches/*.patch)
 image_key="$(cd "${ROOT}" && cat "${inputs[@]}" "${patches[@]}" | sha256sum | cut -c1-12)"
-IMAGE="moybyte-board:${image_key}-${uid}-${gid}"
+# shellcheck source=isa.sh
+source "${HERE}/isa.sh"
+isa="$(ci_python_isa)"
+IMAGE="moybyte-board:${image_key}-${uid}-${gid}$(ci_isa_suffix "${isa}")"
 VOL_CACHE="moybyte-board-cache"
 VOL_BUILD="moybyte-board-build"
 
 if ! docker image inspect "${IMAGE}" >/dev/null 2>&1; then
+  if ! docker buildx version >/dev/null 2>&1; then
+    echo "board image: ${IMAGE} is not here, and building it needs BuildKit (docker" >&2
+    echo "             buildx), which this Docker lacks. Install the buildx plugin (as a" >&2
+    echo "             user: ~/.docker/cli-plugins/docker-buildx), or take the image" >&2
+    echo "             from a machine that has it (this script's header says how)." >&2
+    exit 2
+  fi
   echo "board image: building ${IMAGE} (once per change to what it is made of)" >&2
   ctx="$(mktemp -d)"
   trap 'rm -rf "${ctx}"' EXIT
@@ -88,11 +102,12 @@ if ! docker image inspect "${IMAGE}" >/dev/null 2>&1; then
   docker build -q --target board -t "${IMAGE}" \
     --build-arg HOST_UID="${uid}" --build-arg HOST_GID="${gid}" \
     --build-arg IDF_VER="${MOYBYTE_IDF_VER}" --build-arg IDF_COMMIT="${MOYBYTE_IDF_COMMIT}" \
+    --build-arg PYTHON_ISA="${isa}" \
     --build-context moybyte="${ctx}" "${HERE}" >/dev/null
   rm -rf "${ctx}"
   trap - EXIT
   docker image ls --format '{{.Repository}}:{{.Tag}}' moybyte-board \
-    | grep -v "^${IMAGE}\$" | xargs -r docker image rm >/dev/null 2>&1 || true
+    | grep -v "^${IMAGE}\$" | ci_same_isa "${isa}" | xargs -r docker image rm >/dev/null 2>&1 || true
 fi
 if [ "${1:-}" = "--image" ]; then echo "${IMAGE}"; exit 0; fi
 [ "$#" -gt 0 ] || { sed -n '2,9p' "${BASH_SOURCE[0]}"; exit 2; }

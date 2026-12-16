@@ -40,14 +40,29 @@ RUN apt-get update -y \
       git file ca-certificates curl xz-utils zstd \
  && rm -rf /var/lib/apt/lists/*
 
+# That build needs an x86-64-v2 CPU ("CPU ISA level is lower than required"
+# on anything older). PYTHON_ISA=v1, which run.sh and board.sh pass on such a
+# machine (tools/ci_image/isa.sh) and name in the image's tag, takes the same
+# release from python-build-standalone's baseline x86-64 build instead,
+# unpacked at the same path.
+ARG PYTHON_ISA=v2
 ARG PYTHON=3.11.18
 ARG PYTHON_URL=https://github.com/actions/python-versions/releases/download/3.11.18-40260280589/python-3.11.18-linux-26.04-x64.tar.gz
 ARG PYTHON_SHA256=0a446ea4a20256d83f10c38f05707e6028a8ecd462abcf2e89ee48fc0c3e32e7
+ARG PYTHON_V1_URL=https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.11.18%2B20261201-x86_64-unknown-linux-gnu-install_only.tar.gz
+ARG PYTHON_V1_SHA256=5d3be3d499b5b68b95f06e310a1d79fddaad5012b0b657f292e649bda355b749
 RUN mkdir /tmp/py && cd /tmp/py \
- && curl -fsSLo py.tgz "${PYTHON_URL}" \
- && echo "${PYTHON_SHA256}  py.tgz" | sha256sum -c - \
- && tar -xzf py.tgz && rm py.tgz \
- && AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache bash ./setup.sh >/dev/null \
+ && if [ "${PYTHON_ISA}" = v1 ]; then \
+      curl -fsSLo py.tgz "${PYTHON_V1_URL}" \
+      && echo "${PYTHON_V1_SHA256}  py.tgz" | sha256sum -c - \
+      && tar -xzf py.tgz && mkdir -p /opt/hostedtoolcache/Python/${PYTHON} \
+      && mv python /opt/hostedtoolcache/Python/${PYTHON}/x64; \
+    else \
+      curl -fsSLo py.tgz "${PYTHON_URL}" \
+      && echo "${PYTHON_SHA256}  py.tgz" | sha256sum -c - \
+      && tar -xzf py.tgz && rm py.tgz \
+      && AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache bash ./setup.sh >/dev/null; \
+    fi \
  && ln -s /opt/hostedtoolcache/Python/${PYTHON}/x64/bin/python3.11 /usr/local/bin/python3.11 \
  && cd /tmp && rm -rf /tmp/py
 

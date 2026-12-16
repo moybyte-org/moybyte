@@ -148,3 +148,24 @@ def test_one_commit_stamps_one_epoch_and_a_changed_tree_stamps_now(tmp_path):
     assert later > 1700000000
     env["SOURCE_DATE_EPOCH"] = "5"
     assert subprocess.run(epoch, env=env, capture_output=True, text=True).stdout.split() == ["5"]
+
+
+def test_an_older_cpu_gets_a_python_it_runs_in_an_image_tagged_for_it():
+    """The actions build of Python needs x86-64-v2; on a CPU without it both
+    scripts build the base stage with PYTHON_ISA=v1 (python-build-standalone's
+    baseline build of the same release) and say so in the tag."""
+    (pinned,) = re.findall(r"^ARG PYTHON=(\S+)$", DOCKERFILE, re.M)
+    v1 = re.search(r"^ARG PYTHON_V1_URL=(\S+)$", DOCKERFILE, re.M).group(1)
+    assert "python-build-standalone" in v1 and "cpython-%s%%2B" % pinned in v1
+    assert "x86_64-unknown-linux-gnu-install_only" in v1          # the baseline, not _v2/_v3
+    assert re.search(r"^ARG PYTHON_V1_SHA256=[0-9a-f]{64}$", DOCKERFILE, re.M)
+    assert re.search(r"^ARG PYTHON_ISA=v2$", DOCKERFILE, re.M)
+    for script in ("run.sh", "board.sh"):
+        text = (ROOT / "tools" / "ci_image" / script).read_text()
+        assert '--build-arg PYTHON_ISA="${isa}"' in text, script
+        assert '$(ci_isa_suffix "${isa}")"' in text, script
+    isa = ROOT / "tools" / "ci_image" / "isa.sh"
+    out = subprocess.run(["bash", "-c", 'source "%s"; ci_python_isa; ci_isa_suffix v2; echo; '
+                          'ci_isa_suffix v1; echo; MOYBYTE_IMAGE_ISA=v1 ci_python_isa' % isa],
+                         capture_output=True, text=True).stdout.split("\n")
+    assert out[0] in ("v1", "v2") and out[1:4] == ["", "-v1", "v1"]
