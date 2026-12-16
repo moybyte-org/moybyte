@@ -442,3 +442,50 @@ def test_the_add_actor_block_makes_an_actor_the_other_blocks_reach():
     _run(src, api)
     assert api["n"] == 1 and [a.tag for a in api.world.actors()] == ["player"]
     assert api.spr_calls == [(1, 44, 44, 0)]
+
+
+MP_FIELDS = """
+import sys
+sys.path.insert(0, @TREE@)
+import widgets
+w = widgets.Scenes({}, []).world()
+h = w.add('hero', 1, 0, 0)
+h.vy = -5
+h.hearts = 3
+h.vy += 0.5
+print(h.vy, h.hearts, w.actors('hero')[0].hearts)
+try:
+    h.safe
+    print('NO ERROR')
+except AttributeError:
+    print('AttributeError')
+"""
+
+
+def test_an_actor_keeps_any_field_on_the_vm_a_board_runs(tmp_path):
+    """The board's MicroPython (single-precision, REPR_C) gives an Actor
+    free fields as CPython does, and reading one never set raises."""
+    import subprocess
+    from unix_mp import require_unix_mp, runtime_tree
+    exe = require_unix_mp(why="an actor's own fields on the VM a board runs",
+                          board_model=True)
+    script = tmp_path / "fields.py"
+    script.write_text(MP_FIELDS.replace("@TREE@", repr(runtime_tree())))
+    done = subprocess.run([str(exe), str(script)], capture_output=True, text=True,
+                          timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stdout.split("\n")[:2] == ["-4.5 3 3", "AttributeError"], done.stdout
+
+
+def test_an_actor_keeps_any_field_and_reading_one_never_set_raises():
+    w = widgets.Scenes({}, []).world()
+    h = w.add("hero", 1, 0, 0)
+    h.vy, h.hearts = -5, 3
+    h.vy += 0.5
+    assert (w.actors("hero")[0].vy, w.actors("hero")[0].hearts) == (-4.5, 3)
+    try:
+        h.safe
+    except AttributeError:
+        pass
+    else:
+        raise AssertionError("a field never set read as a value")

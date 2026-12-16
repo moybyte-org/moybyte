@@ -563,6 +563,41 @@ def test_add_actor_stops_at_256_live_actors_as_python_does():
                           "probe") is None
 
 
+
+def test_an_actor_keeps_any_field_and_a_field_never_set_is_an_error_in_both():
+    """hero.vy = 0 works like .x on both halves, survives in the world from
+    call to call, never reaches the draw, and reading a field nobody set is
+    an error in each language, as Python's AttributeError is."""
+    with run_cart("""
+      local h = add_actor("hero", 1, 4, 4)
+      h.vy, h.hearts = -5, 3
+      h.vy = h.vy + 0.5
+      local c = actors("coin")[1]
+      c.got = true
+      VY, HEARTS = actors("hero")[1].vy, actors("hero")[1].hearts
+      GOT = actors("coin")[1].got and 1 or 0
+      draw_scene()
+    """) as r:
+        py = Scenes({"main": MAIN}, ["main"]).world()
+        h = py.add("hero", 1, 4, 4)
+        h.vy, h.hearts = -5, 3
+        h.vy = h.vy + 0.5
+        py.actors("coin")[0].got = True
+        assert (r.get("VY"), r.get("HEARTS")) == (py.actors("hero")[0].vy, 3) == (-4.5, 3)
+        assert r.get("GOT") == 1 and py.actors("coin")[0].got is True
+        # the draw reads its own fields only: the extras change nothing
+        assert r.drawn[0][-1] == ("hero", 1, 4, 4, 0, {})
+        err = r.run.exec("local x = actors('hero')[1].safe", "probe")
+        assert err and "actor has no field 'safe'" in err, err
+        err = r.run.exec("local x = scene()[1].vy", "probe")
+        assert err and "actor has no field 'vy'" in err, err
+        assert r.run.exec("local x = actors('player')[1].x", "probe") is None
+        with pytest.raises(AttributeError):
+            py.actors("hero")[0].safe
+        with pytest.raises(AttributeError):
+            Scenes({"main": MAIN}, ["main"]).scene()[0].vy
+
+
 # The template's game in each language (moy_carts.NEW_TEMPLATE and
 # moy_catalogue.NEW_LUA_SRC): the same stars, the same world every frame.
 def test_the_new_game_templates_leave_the_same_world_in_each_language(monkeypatch):
