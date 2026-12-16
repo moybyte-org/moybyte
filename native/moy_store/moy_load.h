@@ -47,7 +47,7 @@ typedef struct {
     moy_load_json_t cfg_file;       // config.json, when it reads as JSON
     const char *flags, *sprites, *map;  // NULL: no such file, or a lean load
     size_t flags_n, sprites_n, map_n;
-    moy_load_json_t sounds, blocks;     // when the file reads as JSON
+    moy_load_json_t sounds, blocks;     // when the file reads as JSON (sounds: not a lean load's)
     const moy_load_file_t *images, *scenes;   // a lean load's scenes: names, text NULL
     size_t images_n, scenes_n;
     // The images of images.moypak that no loose one names (a loose image
@@ -78,12 +78,13 @@ typedef int (*moy_load_fn)(void *ctx, const moy_cart_t *c);
 
 // The cart at `path` whole: 0 after `fn`, MOY_FS_NONE when it is no cart (or
 // will not load), or the callback's return. `lean` leaves the sheet's,
-// the map's, the tile flags' and the scenes' texts and a Lua cart's scripts'
-// texts unread (`sprites`, `map`, `flags` and each such `text` NULL, `src`
-// NULL with `mpy` NULL), each file's presence still checked: a run in C
-// reads them out of the folder (moycore_lua_exec_file, moycore_files.h), and
-// the readers that want the text read it there (moy_carts.source_text, the
-// Project's builders).
+// the map's, the tile flags' and the scenes' texts, the sounds and a Lua
+// cart's scripts' texts unread (`sprites`, `map`, `flags`, `sounds` and each
+// such `text` NULL, `src` NULL with `mpy` NULL), each file's presence still
+// checked: a run in C reads them out of the folder (moycore_lua_exec_file,
+// moycore_files.h, the audio session's moy_audio.bank_file), and the readers
+// that want the text read it there (moy_carts.source_text, the Project's
+// builders).
 int moy_cat_load(const char *path, int lean, moy_load_fn fn, moy_cat_note_fn note,
                  void *ctx);
 

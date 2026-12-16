@@ -178,14 +178,15 @@ def launched(tmp_path_factory, once):
 # rounded up. A Lua cart's scripts stay in its folder and its run's C reads
 # them there (native/moy_play/moy_play.h, THE SCRIPTS), as it reads its map,
 # tile flags, scenes and pmem (native/moycore/moycore_files.h, THE RUN'S
-# WORLD), and its config is a dict the run's C encodes (modmoycore.c's
+# WORLD), as its audio session's kernel reads its sounds (moy_audio.bank_file),
+# and its config is a dict the run's C encodes (modmoycore.c's
 # cfg_put). What a Lua launch allocates is its handle -- its run's begin and
 # process queue, its grant (AppContext and its roles), its audio session,
 # its MoycoreRun and the registrations its state calls back through, its
 # namespace (only the names Lua does not hold in C), the launch check's
 # granted and absent permissions -- and two pieces that are not: the
 # payloads the shelf's rehydrate loads into the entry it holds (moy_carts.load's
-# `into`: its config, its sounds parsed, its images' names), which the shelf
+# `into`: its config, its scripts' list, its images' names), which the shelf
 # drops again at home (#66), and the one play record `note_recent` edits into
 # the `plays` row's text. The workspace (Project) is the one going home
 # left, reused. A Lua app's adds the responsive probe, a buffer of a few
@@ -203,7 +204,7 @@ def launched(tmp_path_factory, once):
 # the file a buffer at a time, because this model's store has no code area
 # (code_area.run's fallback; test_code_area holds the area's path, its
 # signature's heap among it).
-CEILING = {"Brick Siege Lua": 7 << 10, "Mesh Probe": 7 << 10, "Frame Probe": 6 << 10,
+CEILING = {"Brick Siege Lua": 6 << 10, "Mesh Probe": 7 << 10, "Frame Probe": 6 << 10,
            "Star Catcher Mpy": 10 << 10}
 
 

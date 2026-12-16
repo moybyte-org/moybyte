@@ -1065,8 +1065,10 @@ static int load_one(void *ctx, const moy_cart_t *c) {
     if (!cc->lean) {
         put(d, MP_QSTR_sprites, text_or_none(c->sprites, c->sprites_n));
     }
-    put(d, MP_QSTR_sounds, c->sounds.p != NULL ? json_obj(c->sounds.p, c->sounds.e, 1u)
-                                                : mp_const_none);
+    if (!cc->lean) {
+        put(d, MP_QSTR_sounds, c->sounds.p != NULL ? json_obj(c->sounds.p, c->sounds.e, 1u)
+                                                    : mp_const_none);
+    }
     if (!cc->lean) {
         put(d, MP_QSTR_map, text_or_none(c->map, c->map_n));
     }
@@ -1088,9 +1090,10 @@ static int load_one(void *ctx, const moy_cart_t *c) {
 }
 
 // load(path, lean=False, into=None): the cart whole, or None when it will
-// not load; lean, without its sprites', map's, flags' and scenes' texts (no
-// "sprites", "map", "flags" or "scenes" key), which their builders read
-// from the folder where it is built, and a Lua cart's scripts' texts None,
+// not load; lean, without its sprites', map's, flags' and scenes' texts and
+// its sounds (no "sprites", "map", "flags", "scenes" or "sounds" key), which
+// their builders read from the folder where it is built (the sounds' the
+// kernel's audio, moy_audio.bank_file), and a Lua cart's scripts' texts None,
 // which its run reads out of the folder as it parses (moy_load.h). Its
 // "images" holds each loose image's text and each image of its pack as a
 // reference, (path, offset, length) (moy_load.h's `packed`). `into`, the

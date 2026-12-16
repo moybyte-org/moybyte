@@ -199,6 +199,14 @@ def load_map(path):
         return None
 
 
+def load_sounds(path):
+    """The sound bank (sounds.json) of the cart at `path` parsed, or None."""
+    try:
+        return json.loads(_read(path + "/sounds.json"))
+    except (OSError, ValueError):
+        return None
+
+
 def load_flags(path):
     """The tile flags' text (flags.moyflags) of the cart at `path`, or None."""
     try:
@@ -349,9 +357,10 @@ def load(path, lean=False, into=None):
     """Load one .moy folder WHOLE into a cart dict, or None on error -- its
     `entry` and every one of its PAYLOADS. What opening a cart reads, and what
     the shelf's rehydrate merges into the entry it holds, `lean`: without
-    `sprites`, `map`, `flags` and `scenes`, the keys left out, whose readers
-    (their builders, ProjectStore._build_sheet and the world's) read the
-    folder's files instead, as a run in C does, and with a
+    `sprites`, `map`, `flags`, `scenes` and `sounds`, the keys left out, whose
+    readers (their builders, ProjectStore._build_sheet and the world's, and
+    the audio session's, whose kernel reads the bank: moy_audio.bank_file)
+    read the folder's files instead, as a run in C does, and with a
     Lua cart's scripts' texts None (`src`, and each in `src_before` and
     `src_after`), which its run reads out of the folder as it parses
     (native/moy_play/moy_play.h, THE SCRIPTS) and every other reader through
