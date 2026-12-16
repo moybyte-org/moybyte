@@ -117,6 +117,10 @@ void moy_link_prime(void);
 // The PHY rate the link's frames leave at; a station whose join lowered its
 // power keeps 1 Mbps (moy_link.c).
 int moy_link_rate(int rate);
+// The station's transmit ceiling, in esp_wifi_set_max_tx_power's quarter
+// dBm: `set` > 0 asks for it first. The ceiling the radio holds, or -1
+// where the radio cannot say.
+int moy_link_txpower(int set);
 // The radio's channel (moy_match.h's io `channel`): `set` > 0 moves a station
 // that is not associated there. The channel it is on, negated while the
 // station is associated (an AP's channel, which ESP-NOW cannot leave); 0 when
@@ -125,7 +129,31 @@ int moy_link_channel(int set);
 int moy_link_add_peer(const uint8_t mac[6]);
 // The station's MAC, the address the link's frames leave from.
 void moy_link_mac(uint8_t mac[6]);
+// One frame for the air: on a board's radio it goes on one of the service's
+// two lanes (moy_radio.h) and leaves from the service's task (moy_link.c,
+// THE SERVICE), so ESP_OK says the lane took it; a full lane answers
+// ESP_ERR_ESPNOW_NO_MEM and a frame past moy_link_frame_max
+// ESP_ERR_ESPNOW_ARG.
 int moy_link_send(const uint8_t mac[6], const uint8_t *data, size_t len);
+// What makes a frame real-time (moy_radio.h, THE REAL-TIME LANE): the
+// kernel's match names its input packet's peek; with none every frame takes
+// the reliable lane.
+struct moy_radio_rt;
+void moy_link_peek(int (*peek)(const uint8_t *p, size_t n, struct moy_radio_rt *out));
+// The real-time lane on (the default) or off, a bench's A/B lever
+// (tools/match_bench.py): off, every frame takes the reliable lane and no
+// poll is answered.
+void moy_link_realtime(bool on);
+// The lanes' counts since the link's start (zero while it is down):
+// real-time frames put, sent, replaced unsent, sent as a
+// poll's reply, resent while they want, refused by the radio; reliable
+// frames sent, refused for want of room, refused by the radio. Zero where
+// the link has no lanes (the host's air, the page's socket).
+typedef struct {
+    uint32_t rt_puts, rt_sent, rt_replaced, rt_replies, rt_resent, rt_failed;
+    uint32_t rel_sent, rel_full, rel_failed;
+} moy_link_lanes_t;
+void moy_link_lanes(moy_link_lanes_t *out);
 // The longest frame this board's radio sends and takes: ESP-NOW v2's where
 // the radio is the chip's own, 250 (v1) through the Waveshare and Guition
 // P4s' C6, whose shim carries v1 frames; the one place a P4 says more once

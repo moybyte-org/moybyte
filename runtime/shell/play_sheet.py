@@ -388,7 +388,8 @@ class PlaySheet:
         title, cid, ver, fps = self._cart_meta()
         if link is not None and not already_hosting:
             ws.spine.wifi_hold("link")
-            link.lobby_host(ws, title, cart_id=cid, version=ver, size=0, fps=fps)
+            link.lobby_host(ws, title, cart_id=cid, version=ver, size=0, fps=fps,
+                            cart=self.cart if isinstance(self.cart, dict) else None)
         t, sub, nt, rows, head = self._build_host(note)
         self._show("host", t, sub, rows, sel="start" if rows[0]["live"] else "cancel",
                    note=nt, rows_head=head)

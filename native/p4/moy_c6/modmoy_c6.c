@@ -81,6 +81,9 @@ static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t s_rx_packets, s_rx_dropped, s_tx_packets;
 static uint32_t s_acks, s_ack_errors;
 static uint32_t s_tx_qfull, s_tx_rpc_err;
+// Frames esp_now_send queued that the TX task has not yet handed the slave
+// (moy_c6_tx_idle).
+static uint32_t s_tx_owed;
 static uint32_t s_tx_batches;
 static int32_t s_last_err;
 
@@ -151,6 +154,7 @@ static void moyc6_tx_failed(uint32_t n) {
 
 static void moyc6_tx_done(esp_err_t err, uint32_t frames) {
     portENTER_CRITICAL(&s_lock);
+    s_tx_owed = s_tx_owed > frames ? s_tx_owed - frames : 0;
     if (err == ESP_OK) {
         s_tx_packets += frames;
     } else {
@@ -477,8 +481,12 @@ esp_err_t esp_now_send(const uint8_t *peer_addr, const uint8_t *data, size_t len
     if (len > 0) {
         memcpy(item.payload, data, len);
     }
+    portENTER_CRITICAL(&s_lock);
+    s_tx_owed++;                    // before the queue: the task may take it at once
+    portEXIT_CRITICAL(&s_lock);
     if (xQueueSend(s_tx_queue, &item, 0) != pdTRUE) {
         portENTER_CRITICAL(&s_lock);
+        s_tx_owed--;
         s_tx_qfull++;
         portEXIT_CRITICAL(&s_lock);
         return ESP_ERR_ESPNOW_NO_MEM;
@@ -687,6 +695,16 @@ static int moyc6_shim(void) {
 // shim 4 on, 250 below it or before the slave has answered.
 uint32_t moy_c6_frame_max(void) {
     return moyc6_shim() >= MOYC6_SHIM_BATCH ? MOYC6_FRAME_V2 : MOYC6_FRAME_V1;
+}
+
+// Whether every frame esp_now_send took has been handed to the slave: a
+// channel move the link makes after it (an RPC on the same seam) reaches the
+// slave behind them, so they go out on the channel they were sent for.
+bool moy_c6_tx_idle(void) {
+    portENTER_CRITICAL(&s_lock);
+    bool idle = s_tx_owed == 0;
+    portEXIT_CRITICAL(&s_lock);
+    return idle;
 }
 
 static mp_obj_t moy_c6_shim_version(void) {

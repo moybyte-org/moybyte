@@ -46,14 +46,22 @@ def test_a_driver_source_names_nothing_of_the_vm(name):
     assert hit is None, "%s calls into the VM: %r" % (name, hit.group(0))
 
 
-def test_the_receive_callback_only_latches_a_record_into_the_ring():
+def test_the_receive_callback_only_latches_a_record_and_asks_the_lanes():
+    """The WiFi task's callback: the record into the ring and the peek's
+    answer to the lanes under the latch, and a task notification when the
+    lanes reply (moy_link.c, THE SERVICE); nothing that waits or reaches the
+    VM."""
     with open(os.path.join(NET, "moy_link.c")) as f:
         code = _code(f.read())
     body = code[code.index("static void on_recv("):]
     body = body[:body.index("\n}\n")]
     calls = set(re.findall(r"\b([a-zA-Z_]\w*)\s*\(", body)) - {"on_recv", "if"}
-    assert calls == {"portENTER_CRITICAL", "portEXIT_CRITICAL",
-                     "moy_link_ring_put"}, calls
+    assert calls == {"portENTER_CRITICAL", "portEXIT_CRITICAL", "moy_link_ring_put",
+                     "s_peek", "moy_radio_heard", "now_ms", "wake"}, calls
+    wake = code[code.index("static void wake("):]
+    wake = wake[:wake.index("\n}\n")]
+    assert set(re.findall(r"\b([a-zA-Z_]\w*)\s*\(", wake)) - {"wake", "if"} == {
+        "xTaskNotifyGive"}
 
 
 @pytest.mark.parametrize("board", sorted(CONSOLES))

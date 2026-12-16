@@ -15,6 +15,7 @@
 
 #if defined(MOY_NET_LINK) && MOY_NET_LINK
 #include "../moy_net/moy_link.h"
+#include "../moy_net/moy_radio.h"
 
 static int k_send(void *ctx, const uint8_t mac[6], const uint8_t *data, size_t n) {
     (void)ctx;
@@ -42,6 +43,11 @@ static bool k_last_rssi(void *ctx, int8_t *out) {
     return moy_link_last_rssi(out);
 }
 
+// What makes a frame real-time on the radio's lanes: a match's input packet.
+static int k_peek(const uint8_t *p, size_t n, struct moy_radio_rt *out) {
+    return moy_match_rt_peek(p, n, &out->session, &out->want, &out->newest, &out->wait);
+}
+
 static const moy_match_io_t K_IO = {k_send, k_recv, k_add_peer, NULL, k_channel, NULL, NULL,
                                     k_last_rssi};
 #define K_HAS_LINK 1
@@ -67,6 +73,7 @@ moy_match_t *moy_match_kernel_make(const char *name, const char *board, uint32_t
         }
         moy_match_init(m, &K_IO, name, board, entropy);
         moy_match_set_frame(m, moy_link_frame_max());
+        moy_link_peek(k_peek);
         g_kernel = m;
     }
     return g_kernel;

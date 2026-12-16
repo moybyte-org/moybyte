@@ -445,7 +445,8 @@ static void emit(moy_match_t *m, int32_t newest) {
     p[18] = s->last_win;                    // ...and how often I stalled on you
     p[19] = s->step_hz;                     // ...and the rate we step down to
     put16(p + 20, (uint32_t)s->step_from);
-    p[22] = s->local_paused ? MOY_MATCH_IN_PAUSED : 0u;
+    p[22] = (uint8_t)((s->local_paused ? MOY_MATCH_IN_PAUSED : 0u)
+                      | (tape_get(s->theirs_f, s->theirs_m, s->frame) < 0 ? MOY_MATCH_IN_WANT : 0u));
     for (int32_t i = 0; i < n; i++) {
         int v = tape_get(s->mine_f, s->mine_m, newest - i);
         p[MOY_MATCH_IN_HDR + i] = v < 0 ? 0 : (uint8_t)v;
@@ -622,6 +623,18 @@ int32_t moy_lockstep_expand(const moy_match_t *m, uint32_t f16) {
         f += 65536;
     }
     return f;
+}
+
+int moy_match_rt_peek(const uint8_t *p, size_t n, uint8_t *session, bool *want,
+                      uint16_t *newest, uint16_t *wait) {
+    if (n < MOY_MATCH_IN_HDR || p[0] != MOY_MATCH_PROTO || p[1] != MOY_MATCH_T_INPUT) {
+        return 0;
+    }
+    *session = p[2];
+    *newest = (uint16_t)(p[3] | (p[4] << 8));
+    *wait = (uint16_t)(p[5] | (p[6] << 8));
+    *want = (p[22] & MOY_MATCH_IN_WANT) != 0u;
+    return 1;
 }
 
 int moy_lockstep_packet(moy_match_t *m, const uint8_t *data, size_t n, uint32_t now,

@@ -3,7 +3,7 @@
 #   _hold                    a minimised game held; _unhold gives it back
 #   Proc                     a running game or app beside the front one
 #   Procs                    the running set (`ws.procs`)
-#   -- the running set       handheld, playing, _front_live, _detachable, running, find
+#   -- the running set       handheld, playing, _front_live, front_shown, _detachable, running, find
 #   -- launching             launch, refuse, title_of
 #   -- runs                  _fresh, detach, minimise, switch, promote, close
 #   -- the frame             frame, _step, _front_state, _pace
@@ -287,10 +287,16 @@ class Procs:
     def _front_live(self):
         """The front run is a live game in a desk window, or on a
         handheld's back-stack."""
-        ws = self.ws
-        pl = ws.run.player
+        pl = self.ws.run.player
         if pl.cart_error is not None or (pl.update is None and pl.draw is None):
             return False
+        return self.front_shown()
+
+    def front_shown(self):
+        """The front run has its place on screen: a desk window, or the
+        handheld's back-stack. A run that ended to its caller has none,
+        though its cart stays the open project."""
+        ws = self.ws
         if self.handheld():
             return ws.wm.stack.has(FRONT)
         wins = getattr(ws.wm, "windows", None)

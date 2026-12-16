@@ -402,6 +402,30 @@ def _ticks():
         return lambda: int(time.time() * 1000)  # noqa: E731
 
 
+def cart_config(cart):
+    """The tuning `cart` (a shelf entry) keeps in its folder's config.json,
+    None when it has none or it does not read."""
+    path = (cart or {}).get("path")
+    if not path:
+        return None
+    try:
+        with open(path + "/config.json") as f:
+            cfg = json.load(f)
+        return cfg if isinstance(cfg, dict) and cfg else None
+    except (OSError, ValueError):
+        return None
+
+
+def _same_cart(a, b):
+    """Whether two cart dicts are one cart: one folder, else one id."""
+    if not a or not b:
+        return False
+    pa, pb = a.get("path"), b.get("path")
+    if pa and pb:
+        return pa == pb
+    return bool(a.get("id")) and a.get("id") == b.get("id")
+
+
 def _decode_config(text):
     if not text:
         return None
@@ -776,6 +800,7 @@ class EspNowLink:
         self._on_lobby = on_lobby
         self._on_end = on_end
         self._ticks_ms = ticks_ms if ticks_ms is not None else _ticks()
+        self._host_cart = None          # the shelf's entry of the cart this console hosts
 
     # -- the C instance's state --
     @property
@@ -1243,10 +1268,19 @@ class EspNowLink:
                 self._m.set_rate(match_rate(fps), False)
 
     def _apply_config(self, ws):
+        """The host's tuning, which START carries and the guest plays with
+        (docs/netplay_v1.md §2): the running project's live config when it is
+        the cart this console hosts (or no hosted cart is known), else the
+        hosted cart's own config.json (a lobby the launcher or the Players
+        sheet opened, the running project another cart or none)."""
         if self._m is None:
             return
         proj = getattr(getattr(ws, "run", None), "project", None)
-        cfg = getattr(proj, "config", None)
+        cart = self._host_cart
+        if proj is not None and (cart is None or _same_cart(getattr(proj, "cart", None), cart)):
+            cfg = getattr(proj, "config", None)
+        else:
+            cfg = cart_config(cart)
         try:
             self._m.set_config(json.dumps(cfg) if cfg else None)
         except Exception:  # noqa: BLE001
@@ -1267,10 +1301,12 @@ class EspNowLink:
         self.announce(cart or "", 1, fps=fps)
         return True
 
-    def lobby_host(self, ws, title, cart_id="", version=0, size=0, fps=None):
-        """Open a host lobby for `title` (state 3)."""
+    def lobby_host(self, ws, title, cart_id="", version=0, size=0, fps=None, cart=None):
+        """Open a host lobby for `title` (state 3); `cart` is its shelf
+        entry, whose config the match takes when it is not the running one."""
         if not self.start():
             return False
+        self._host_cart = cart
         self._apply_rate(fps)
         self._apply_config(ws)
         return bool(self._m.lobby_host(
@@ -1365,6 +1401,16 @@ class EspNowLink:
         return (self.active, len(self.peers), s is not None,
                 None if s is None else s.frame)
 
+    def _lanes(self):
+        """The radio service's lanes' counts (moy_link.h's moy_link_lanes),
+        None where the radio has no lanes."""
+        lanes = getattr(self.radio, "lanes", None)
+        if lanes is None:
+            return None
+        k = ("rt_puts", "rt_sent", "rt_replaced", "rt_replies", "rt_resent", "rt_failed",
+             "rel_sent", "rel_full", "rel_failed")
+        return dict(zip(k, lanes()))
+
     def stats(self):
         m = self._m
         s = self.session
@@ -1378,6 +1424,7 @@ class EspNowLink:
             "channel": None if m is None else (-m.ch if m.pinned else m.ch),
             "channel_note": None if m is None else m.channel_note(self._ticks_ms()),
             "error": self.error or (m.error if m is not None and m.error else None),
+            "lanes": self._lanes(),
             "lobby": None if lob is None else {
                 "role": ("none", "host", "guest")[lob.role] if lob.role < 3 else lob.role,
                 "id": lob.id,
@@ -1396,6 +1443,7 @@ class EspNowLink:
                 "step_from": s.step_from,
                 "m_ema": s._m_ema, "waiting": s.waiting, "in": s.packets_in,
                 "out": s.packets_out, "peer_frame": s.last_peer_frame,
+                "stall_ms": s.stall_ms, "late_ms": s.late_ms,
                 "checks": s.checks, "desync": None if s.desync < 0 else s.desync,
                 "desync_kind": ("inputs", "worlds")[s.desync_kind - 1]
                 if s.desync >= 0 else None,
@@ -1425,7 +1473,10 @@ def _cart_buttons():
 
 def launch_cart(ws, title):
     """The guest's half: open the cart the host named. The kid may already be
-    playing it -- a match start or host restart re-runs it from frame zero."""
+    playing it -- a match start or host restart re-runs it from frame zero,
+    where it shows. A cart that is only the open project (its run ended to
+    its caller, which on the desk closes its window) is opened again: a
+    re-run there has no place on screen, and nothing ticks its match."""
     want = (title or "").lower()
     if not want:
         return False
@@ -1433,7 +1484,9 @@ def launch_cart(ws, title):
     if ps is not None and ps.open:
         ps.close()
     open_now = getattr(ws, "cart", None)
-    if open_now and str(open_now.get("title") or "").lower() == want:
+    procs = getattr(ws, "procs", None)
+    if open_now and str(open_now.get("title") or "").lower() == want \
+            and (procs is None or procs.front_shown()):
         return bool(ws.start(plan="nearby"))
     items = getattr(ws.launcher, "items", [])
     for i in range(len(items)):

@@ -22,6 +22,7 @@ target_sources(usermod_moy_net INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_sync.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_wifi.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_link.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_radio.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_sync_apply.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_webhost.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_webauth.c
