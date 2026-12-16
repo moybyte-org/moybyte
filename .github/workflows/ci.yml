@@ -63,7 +63,7 @@ jobs:
       - name: Has a nightly passed it?
         id: green
         if: github.event_name == 'schedule'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .nightly-green
           key: nightly-green-${{ steps.sha.outputs.sha }}
@@ -83,14 +83,14 @@ jobs:
       SDL_AUDIODRIVER: dummy
     steps:
       - name: Check out ${{ needs.which.outputs.ref }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.which.outputs.sha }}
 
       # 3.11 is CI's image (tools/ci_image/Dockerfile), the runner's OS with
       # the Python actions/setup-python unpacks here.
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
@@ -109,7 +109,7 @@ jobs:
         run: echo "sha256=$(sed -n 's/^WASI_SDK_SHA256 = "\(.*\)"$/\1/p' tools/jet_cart.py)" >> "$GITHUB_OUTPUT"
 
       - name: Cache wasi-sdk
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: experiments/wasm_aot/toolchain/wasi-sdk
           key: wasi-sdk-${{ steps.wasi_sdk.outputs.sha256 }}
@@ -125,7 +125,7 @@ jobs:
           echo "sha256=$(grep -o '"sha256": "[0-9a-f]*"' tools/wasm_module.py | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
 
       - name: Cache the pinned wamrc
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: experiments/wasm_aot/toolchain/dist
           key: wamrc-${{ steps.wamrc.outputs.sha256 }}
@@ -142,7 +142,7 @@ jobs:
       # make rebuilds what the checkout changed, so a restored tree is never
       # what the suite tests unbuilt.
       - name: Cache the desktop MicroPython's tree
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .build/unix_micropython
           key: unix-mp-${{ hashFiles('tools/upstream_pins.env') }}-${{ needs.which.outputs.sha }}
@@ -165,7 +165,7 @@ jobs:
       # (tests/pixel_goldens.py).
       - name: Upload the moved pixel goldens
         if: failure() && hashFiles('.build/goldens/**/node.txt') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: moved-goldens
           path: .build/goldens/
@@ -177,7 +177,7 @@ jobs:
 
       - name: Save it
         if: github.event_name == 'schedule'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .nightly-green
           key: nightly-green-${{ needs.which.outputs.sha }}
