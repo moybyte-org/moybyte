@@ -10,3 +10,7 @@ cat /proc/7/status
 ls /proc
 free | grep python
 df /
+stuck
+echo $?
+stuck
+echo $?

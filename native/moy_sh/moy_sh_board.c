@@ -307,10 +307,44 @@ static void job_of(const moy_sh_t *s, char *job, size_t n) {
     snprintf(job, n, "%lx", (unsigned long)(uintptr_t)s);
 }
 
+// A job the console steps (b_spawn's compiled command, b_role's role
+// command) waited for from its first answer `r`: the session waits between
+// the steps and the console's frame goes on; its exit code. Ctrl-C `stop`s
+// it. A step that fails -- any negative answer but RUNNING: the crossing
+// out of memory, no VM, an answer too long, a job the door no longer has --
+// never leaves the job running unwaited in the door: it is stopped there,
+// what failed said on the session's stderr, and the wait ends with
+// MOY_PROC_KILLED, the shell having ended it.
+static int job_wait(moy_sh_t *s, const char *name, char *job, int32_t r) {
+    char *one[1] = { job };
+    bool stepped = false;
+    while (r == DOOR_RUNNING) {
+        if (moy_sh_interrupted(s)) {
+            door_int("stop", 1, one);
+            return MOY_PROC_INTERRUPTED;
+        }
+        b_sleep(NULL, ROLE_POLL_MS);
+        r = door_int("step", 1, one);
+        stepped = true;
+    }
+    if (!stepped || r >= 0) {
+        return code_of(r);
+    }
+    door_int("stop", 1, one);
+    char line[160];
+    int n = snprintf(line, sizeof line, "%s: stopped: %s\n", name,
+                     r == -ENOMEM ? "the console had no memory to step it"
+                     : r == DOOR_NEEDS_VM ? "the console stopped under it"
+                     : r == DOOR_ABSENT ? "the console no longer has it"
+                     : r == DOOR_FULL ? "its step answered more than fits"
+                     : "its step failed");
+    moy_sh_fd_write(s, 2, line, n < (int)sizeof line ? (size_t)n : sizeof line - 1u);
+    return MOY_PROC_KILLED;
+}
+
 // A command started in the foreground may answer RUNNING (a compiled command,
 // runtime/shell/sh_door.py): it is a job the console steps, as a role
-// command is (b_role), so the session waits between the steps and the
-// console's frame goes on. Ctrl-C `stop`s it.
+// command is (b_role, job_wait).
 static int b_spawn(void *ctx, moy_sh_t *s, int argc, char **argv, int bg, int *pid) {
     (void)ctx;
     char job[2 * sizeof(uintptr_t) + 1];
@@ -329,16 +363,7 @@ static int b_spawn(void *ctx, moy_sh_t *s, int argc, char **argv, int bg, int *p
         *pid = (int)r;
         return 0;
     }
-    char *one[1] = { job };
-    while (r == DOOR_RUNNING) {
-        if (moy_sh_interrupted(s)) {
-            door_int("stop", 1, one);
-            return MOY_PROC_INTERRUPTED;
-        }
-        b_sleep(NULL, ROLE_POLL_MS);
-        r = door_int("step", 1, one);
-    }
-    return code_of(r);
+    return job_wait(s, argv[0], job, r);
 }
 
 // The commands the console serves: runtime/shell/sh_roles.py has an r_<name>
@@ -793,16 +818,7 @@ static int b_role(void *ctx, moy_sh_t *s, int argc, char **argv) {
         moy_sh_hop(s, store_role_here, &c);
         return c.r != MOY_SH_NOT_FOUND ? c.r : code_of(r);
     }
-    char *one[1] = { job };
-    while (r == DOOR_RUNNING) {
-        if (moy_sh_interrupted(s)) {
-            door_int("stop", 1, one);
-            return MOY_PROC_INTERRUPTED;
-        }
-        b_sleep(NULL, ROLE_POLL_MS);
-        r = door_int("step", 1, one);
-    }
-    return code_of(r);
+    return job_wait(s, argv[0], job, r);
 }
 
 // A session's question is over: the door's `unask JOB` lets go of what its

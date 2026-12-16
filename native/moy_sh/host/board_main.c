@@ -13,8 +13,10 @@
 // With no -vm the VM is stopped: the door answers NEEDS_VM and a run is in
 // front (pid 9, "moybyte.doom", which `kill` ends). With -vm the door is a
 // stand-in console: `ps` answers two rows, `role` echoes its argv through the
-// running session's stdout, `lookup`/`spawn` know `hello`, `kill` refuses
-// pid 1, `read /proc/7/status` and `list /proc` answer, the rest is ABSENT.
+// running session's stdout (`lease` then goes on for two steps),
+// `lookup`/`spawn` know `hello` and `stuck` (a job whose first step fails),
+// `kill` refuses pid 1, `read /proc/7/status` and `list /proc` answer, the
+// rest is ABSENT.
 // With -zero the door is the Zero's (device/zero_shell.py): the VM runs, a
 // role command and an installed one are ABSENT, `serves` names the role
 // commands it serves, the rest NEEDS_VM.
@@ -136,6 +138,7 @@ static int32_t text(uint8_t *ans, size_t cap, const char *t) {
 }
 
 static int steps;                       // a stepped role command's steps left
+static int stuck;                       // `stuck` is a job the door holds
 
 int32_t moy_loop_role(uint32_t grant, uint32_t row, const uint8_t *arg, size_t n,
                       uint8_t *ans, size_t cap) {
@@ -171,11 +174,21 @@ int32_t moy_loop_role(uint32_t grant, uint32_t row, const uint8_t *arg, size_t n
         return atoi(f[1]) == 7 ? text(ans, cap, "running") : -8;
     }
     if (!strcmp(f[0], "lookup")) {
-        return !strcmp(f[1], "hello");
+        return !strcmp(f[1], "hello") || !strcmp(f[1], "stuck");
     }
     if (!strcmp(f[0], "spawn") && !strcmp(f[2], "hello")) {
         moy_sh_fd_write(moy_sh_running(), 1, "hello from the console\n", 23);
         return 0;
+    }
+    // `stuck`: a job the console steps, which a run finds still held where
+    // the last one's was left in the door
+    if (!strcmp(f[0], "spawn") && !strcmp(f[2], "stuck")) {
+        if (stuck) {
+            moy_sh_fd_write(moy_sh_running(), 1, "console stuck: the last one is held\n", 36);
+            return 1;
+        }
+        stuck = 1;
+        return -100;
     }
     // `role JOB NAME ARGS...`: the command said back; `lease` goes on for
     // two steps (`step JOB`), each saying itself
@@ -191,6 +204,7 @@ int32_t moy_loop_role(uint32_t grant, uint32_t row, const uint8_t *arg, size_t n
             steps = 2;
             return -100;
         }
+
         return !strcmp(f[2], "perm") ? 0 : -8;
     }
     // A job's step answers its int alone, so its crossing asks for no
@@ -198,6 +212,16 @@ int32_t moy_loop_role(uint32_t grant, uint32_t row, const uint8_t *arg, size_t n
     // that asks for a big one is refused here, and the job ends with 1.
     if (!strcmp(f[0], "step") && cap > 64u) {
         return -12;
+    }
+    // `stuck`'s step fails (a negative answer but RUNNING), and its stop
+    // says the job is gone from the door
+    if (!strcmp(f[0], "step") && stuck) {
+        return -5;
+    }
+    if (!strcmp(f[0], "stop") && stuck) {
+        stuck = 0;
+        moy_sh_fd_write(moy_sh_running(), 1, "console stuck: stopped\n", 23);
+        return 130;
     }
     if (!strcmp(f[0], "step") && steps > 0) {
         char line[32];
