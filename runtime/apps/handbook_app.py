@@ -12,7 +12,7 @@
 here, with no manual and no PC.
 
 Top tabs are **Home**, **Learn** (Start here + Make your first game), **Do**
-(game recipes), and **Look up** (cheat sheets + all 76 verb reference pages).
+(game recipes), and **Look up** (cheat sheets + a reference page per verb).
 Home offers a Continue reading card (persisting the last page, step, and scroll
 offset), shelf entry cards, and quick cheat-sheet jumps.
 
@@ -79,6 +79,7 @@ def _build_state():
         verb_args=ui.model(key="k", k="", name="", desc=""),
         has_args=False,
         has_see=False,
+        verbs_lbl="Verbs", do_sub="Game recipes", lookup_sub="Verbs & cheat sheets",
     )
     for k in range(MAX_SEE):
         st["see%d_on" % k] = False
@@ -565,6 +566,10 @@ def show_page(pid, step=0, scroll_y=None):
 def opened():
     b = book()
     s.missing = not b.ok
+    nv, nc = len(b.pages("verbs")), len(b.pages("cheats"))
+    s.verbs_lbl = "%d Verbs" % nv
+    s.do_sub = "%d game recipes" % len(b.pages("tricks"))
+    s.lookup_sub = "%d verbs & %d cheat sheets" % (nv, nc)
     _mode[1] = False
     _want[0] = None
     del _trail_of()[:]
@@ -887,17 +892,15 @@ def draw_chapter_num(cv, x, y, w, h):
         _draw_chapter_digits(cv, _page_num[0], x + 2, y + max(0, (h - 7 * sc) // 2), sc)
 
 
-def _moy_draw(step_i):
-    def draw(cv, x, y, w, h):
-        cv.rect(x, y, w, h, ui.colors()["surface"])
-        pose = _moy_poses[step_i]
-        pref = "moy_close_" if _room[3] else "moy_wide_"
-        alt = "moy_wide_" if _room[3] else "moy_close_"
-        for name in (pref + pose, pref + "tip", alt + pose, alt + "tip"):
-            if _draw_named_pic(cv, name, x, y, w, h, silent=True):
-                return
-        _draw_named_pic(cv, pref + "tip", x, y, w, h)
-    return draw
+def _moy_draw(step_i, cv, x, y, w, h):
+    cv.rect(x, y, w, h, ui.colors()["surface"])
+    pose = _moy_poses[step_i]
+    pref = "moy_close_" if _room[3] else "moy_wide_"
+    alt = "moy_wide_" if _room[3] else "moy_close_"
+    for name in (pref + pose, pref + "tip", alt + pose, alt + "tip"):
+        if _draw_named_pic(cv, name, x, y, w, h, silent=True):
+            return
+    _draw_named_pic(cv, pref + "tip", x, y, w, h)
 
 
 def _draw_named_pic(cv, name, x, y, w, h, fallback_color=None, silent=False):
@@ -980,56 +983,162 @@ def _draw_grid_sheet(cv, x, y, w, h):
     cv.rectb(x, y, w, h, th["border"])
 
 
-def _pic_draw(step_i):
-    def draw(cv, x, y, w, h):
-        steps = _steps(s.pid)
-        st = steps[step_i] if step_i < len(steps) else {}
-        cv_kind = st.get("cv", "")
-        if cv_kind == "palette":
-            _draw_palette_sheet(cv, x, y, w, h)
-            return
-        if cv_kind == "grid":
-            _draw_grid_sheet(cv, x, y, w, h)
-            return
-        th = ui.colors()
-        lay = _get_shot(cv, s.pid, step_i)
-        sw, sh = (lay.w, lay.h) if isinstance(lay, Image) else (_hb.STAGE_W, _hb.STAGE_H)
-        k = min(w // sw, h // sh)
-        if k >= 1:
-            tw, th_ = sw * k, sh * k
-        elif w * sh <= h * sw:
-            tw = w
-            th_ = max(1, (tw * sh + sw // 2) // sw)
-        else:
-            th_ = h
-            tw = max(1, (th_ * sw + sh // 2) // sh)
-        tx, ty = x + (w - tw) // 2, y
-        if lay is None:
-            cv.rectb(tx, ty, tw, th_, th["ink_dim"])
-            cv.print("NO PICTURE", tx + 8, ty + 8, th["ink_dim"])
-            return
-        if isinstance(lay, Image):
-            cv.image(lay, 0, 0, sw, sh, tx, ty, tw, th_)
-        else:
-            cv.blit565_resize(lay._buf, sw, sh, tx, ty, tw, th_)
-    return draw
+def _pic_draw(step_i, cv, x, y, w, h):
+    steps = _steps(s.pid)
+    st = steps[step_i] if step_i < len(steps) else {}
+    cv_kind = st.get("cv", "")
+    if cv_kind == "palette":
+        _draw_palette_sheet(cv, x, y, w, h)
+        return
+    if cv_kind == "grid":
+        _draw_grid_sheet(cv, x, y, w, h)
+        return
+    th = ui.colors()
+    lay = _get_shot(cv, s.pid, step_i)
+    sw, sh = (lay.w, lay.h) if isinstance(lay, Image) else (_hb.STAGE_W, _hb.STAGE_H)
+    k = min(w // sw, h // sh)
+    if k >= 1:
+        tw, th_ = sw * k, sh * k
+    elif w * sh <= h * sw:
+        tw = w
+        th_ = max(1, (tw * sh + sw // 2) // sw)
+    else:
+        th_ = h
+        tw = max(1, (th_ * sw + sh // 2) // sh)
+    tx, ty = x + (w - tw) // 2, y
+    if lay is None:
+        cv.rectb(tx, ty, tw, th_, th["ink_dim"])
+        cv.print("NO PICTURE", tx + 8, ty + 8, th["ink_dim"])
+        return
+    if isinstance(lay, Image):
+        cv.image(lay, 0, 0, sw, sh, tx, ty, tw, th_)
+    else:
+        cv.blit565_resize(lay._buf, sw, sh, tx, ty, tw, th_)
 
 
-def _badge_draw(step_i):
-    def draw(cv, x, y, w, h):
-        if s.step_n <= 1:
-            return
-        th = ui.colors()
-        active = step_i == s.step_i
-        bg = th["accent"] if active else th["border"]
-        fg = th.get("on_accent", th["panel"]) if active else th["ink"]
-        side = min(w, h)
-        bx = x + (w - side) // 2
-        by = y + (h - side) // 2
-        cv.rect(bx, by, side, side, bg)
-        txt = str(step_i + 1)
-        cv.print(txt, bx + (side - len(txt) * 8) // 2, by + (side - 8) // 2, fg)
-    return draw
+def _badge_draw(step_i, cv, x, y, w, h):
+    if s.step_n <= 1:
+        return
+    th = ui.colors()
+    active = step_i == s.step_i
+    bg = th["accent"] if active else th["border"]
+    fg = th.get("on_accent", th["panel"]) if active else th["ink"]
+    side = min(w, h)
+    bx = x + (w - side) // 2
+    by = y + (h - side) // 2
+    cv.rect(bx, by, side, side, bg)
+    txt = str(step_i + 1)
+    cv.print(txt, bx + (side - len(txt) * 8) // 2, by + (side - 8) // 2, fg)
+
+
+
+
+# Each step's canvases draw through a function of the module (the pages compile
+# ahead of time, which names a canvas's draw), one per step slot.
+
+def _badge0(cv, x, y, w, h):
+    _badge_draw(0, cv, x, y, w, h)
+
+
+def _badge1(cv, x, y, w, h):
+    _badge_draw(1, cv, x, y, w, h)
+
+
+def _badge2(cv, x, y, w, h):
+    _badge_draw(2, cv, x, y, w, h)
+
+
+def _badge3(cv, x, y, w, h):
+    _badge_draw(3, cv, x, y, w, h)
+
+
+def _badge4(cv, x, y, w, h):
+    _badge_draw(4, cv, x, y, w, h)
+
+
+def _badge5(cv, x, y, w, h):
+    _badge_draw(5, cv, x, y, w, h)
+
+
+def _badge6(cv, x, y, w, h):
+    _badge_draw(6, cv, x, y, w, h)
+
+
+def _badge7(cv, x, y, w, h):
+    _badge_draw(7, cv, x, y, w, h)
+
+
+_BADGES = (_badge0, _badge1, _badge2, _badge3, _badge4, _badge5, _badge6, _badge7)
+
+
+def _pic0(cv, x, y, w, h):
+    _pic_draw(0, cv, x, y, w, h)
+
+
+def _pic1(cv, x, y, w, h):
+    _pic_draw(1, cv, x, y, w, h)
+
+
+def _pic2(cv, x, y, w, h):
+    _pic_draw(2, cv, x, y, w, h)
+
+
+def _pic3(cv, x, y, w, h):
+    _pic_draw(3, cv, x, y, w, h)
+
+
+def _pic4(cv, x, y, w, h):
+    _pic_draw(4, cv, x, y, w, h)
+
+
+def _pic5(cv, x, y, w, h):
+    _pic_draw(5, cv, x, y, w, h)
+
+
+def _pic6(cv, x, y, w, h):
+    _pic_draw(6, cv, x, y, w, h)
+
+
+def _pic7(cv, x, y, w, h):
+    _pic_draw(7, cv, x, y, w, h)
+
+
+_PICS = (_pic0, _pic1, _pic2, _pic3, _pic4, _pic5, _pic6, _pic7)
+
+
+def _moy0(cv, x, y, w, h):
+    _moy_draw(0, cv, x, y, w, h)
+
+
+def _moy1(cv, x, y, w, h):
+    _moy_draw(1, cv, x, y, w, h)
+
+
+def _moy2(cv, x, y, w, h):
+    _moy_draw(2, cv, x, y, w, h)
+
+
+def _moy3(cv, x, y, w, h):
+    _moy_draw(3, cv, x, y, w, h)
+
+
+def _moy4(cv, x, y, w, h):
+    _moy_draw(4, cv, x, y, w, h)
+
+
+def _moy5(cv, x, y, w, h):
+    _moy_draw(5, cv, x, y, w, h)
+
+
+def _moy6(cv, x, y, w, h):
+    _moy_draw(6, cv, x, y, w, h)
+
+
+def _moy7(cv, x, y, w, h):
+    _moy_draw(7, cv, x, y, w, h)
+
+
+_MOYS = (_moy0, _moy1, _moy2, _moy3, _moy4, _moy5, _moy6, _moy7)
 
 
 def draw_sticky_dots(cv, x, y, w, h):
@@ -1085,23 +1194,24 @@ def _home_desk():
                     with ui.row("home_cta", gap=8, wrap=True):
                         ui.button("resume", label="{resume_label}", kind="primary")
                         ui.button("open_shelf", arg="learn", label="Browse Learn")
-        with ui.split("row", sizes="1* 1*", gap=8, pad=0):
+        with ui.split("row", sizes="1* 1* 1*", gap=8, pad=0):
             with ui.group("", look="card"):
-                ui.label("Learn · Make your first game", face="caption", tone="value")
+                ui.label("Learn · Your first game", face="caption", tone="value")
                 ui.button("open_quick", arg="hero", label="01 · Draw a hero", grow=True)
                 ui.button("open_quick", arg="move", label="03 · Make it move", grow=True)
             with ui.group("", look="card"):
                 ui.label("Do · Game recipes", face="caption", tone="value")
                 ui.button("open_quick", arg="aabb", label="Boxes that touch", grow=True)
                 ui.button("open_shelf", arg="do", label="All game recipes", grow=True)
-        with ui.group("", look="card"):
-            ui.label("Look up · Cheat sheets & verbs", face="caption", tone="dim")
-            with ui.row("home_lookup", gap=6, wrap=True):
-                ui.button("open_quick", arg="cheat.colours", label="64 Colours")
-                ui.button("open_quick", arg="cheat.keys", label="Keys & Buttons")
-                ui.button("open_quick", arg="cheat.grid", label="Screen & Tiles")
-                ui.button("open_quick", arg="cheat.blocks", label="Blocks Map")
-                ui.button("open_shelf", arg="lookup", label="76 Verbs")
+            with ui.group("", look="card"):
+                ui.label("Look up · Verbs & keys", face="caption", tone="value")
+                ui.button("open_shelf", arg="lookup", label="{verbs_lbl}", grow=True)
+                ui.button("open_quick", arg="cheat.keys", label="Keys & Buttons", grow=True)
+        ui.label("Cheat sheets", face="caption", tone="value")
+        with ui.split("row", sizes="1* 1* 1*", gap=8, pad=0):
+            ui.button("open_quick", arg="cheat.colours", label="64 Colours", grow=True)
+            ui.button("open_quick", arg="cheat.grid", label="Screen & Tiles", grow=True)
+            ui.button("open_quick", arg="cheat.blocks", label="Blocks Map", grow=True)
 
 
 def _home_handheld():
@@ -1114,14 +1224,14 @@ def _home_handheld():
             ui.link("resume", "{resume_sub}", label="{resume_label}")
         with ui.group("", look="card"):
             ui.link("open_learn", "Start & First game", label="Learn")
-            ui.link("open_do", "10 game recipes", label="Do")
-            ui.link("open_lookup", "76 verbs & 4 cheat sheets", label="Look up")
+            ui.link("open_do", "{do_sub}", label="Do")
+            ui.link("open_lookup", "{lookup_sub}", label="Look up")
 
 
 def _step_card(i):
     with ui.group("", look="card", shown="s%d_on" % i):
         with ui.split("row", sizes="{s%d_hdr}" % i, gap=_GAP, pad=0, shown="s%d_has_h" % i):
-            ui.canvas("sh%d" % i, _badge_draw(i), h=22, reads=["pid", "step_i", "step_n"],
+            ui.canvas("sh%d" % i, _BADGES[i], h=22, reads=["pid", "step_i", "step_n"],
                       mark=False, shown="multi_step")
             ui.label("{s%d_h}" % i, face="title")
             ui.button("copy_step", arg=str(i),
@@ -1135,12 +1245,12 @@ def _step_card(i):
             ui.text_view("s%d_goal" % i, face="ui", wrap="word", links="s%d_gl" % i, on="follow")
         with ui.split("row", sizes="{s%d_row}" % i, gap=_GAP, pad=0, shown="s%d_has_c" % i):
             ui.text_editor(_cname(i), look="ring")
-            ui.canvas("pic%d" % i, _pic_draw(i), h="{s%d_pic_h}" % i,
+            ui.canvas("pic%d" % i, _PICS[i], h="{s%d_pic_h}" % i,
                       reads=["pic_gen", "pid"], mark=False, shown="s%d_side" % i)
-        ui.canvas("pic_u%d" % i, _pic_draw(i), h="{s%d_pic_h}" % i,
+        ui.canvas("pic_u%d" % i, _PICS[i], h="{s%d_pic_h}" % i,
                   reads=["pic_gen", "pid"], mark=False, shown="s%d_pic_u" % i)
         with ui.split("row", sizes="{@desk?36 1*:20 1*}", gap=_GAP, pad=0, shown="s%d_has_m" % i):
-            ui.canvas("moy%d" % i, _moy_draw(i), h="{@desk?32:16}", reads=["pid"], mark=False)
+            ui.canvas("moy%d" % i, _MOYS[i], h="{@desk?32:16}", reads=["pid"], mark=False)
             ui.label("Moy", face="caption", tone="value")
         ui.text_view("s%d_moy_p" % i, face="ui", wrap="word", links="s%d_ml" % i, on="follow",
                      shown="s%d_has_m" % i)
