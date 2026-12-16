@@ -151,8 +151,9 @@ checked out (`git -C <that tree> merge --ff-only X`).
 **`NAME` is the release** (`MAJOR.MINOR`; a third component only for a pure fix
 release): the tag, the manifest `label`, the string on the kid's update screen.
 `FIRMWARE_VERSION` is an opaque monotonic counter the device compares with `>`
-— signed as an int, and betas stamp a build epoch into it, labelled
-`beta <date>`. **Never bump it by hand**: a hand bump desynchronises the stamp
+— signed as an int, and betas stamp the build epoch into it (the commit's
+time, or the build's own when the tree has changed: `moybyte_build_epoch`),
+labelled `beta <date>` in UTC. **Never bump it by hand**: a hand bump desynchronises the stamp
 the publisher reads back out of the build (`ota_build.json`). Re-cutting a name already tagged is refused,
 which is the prompt to pick a fix release.
 

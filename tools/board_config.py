@@ -1372,7 +1372,15 @@ def stage_native(board_dir, root=ROOT, quiet=False):
              # __assert_func call path, in an image where py/vm.c and py/gc.c
              # are already built with NDEBUG. The .mk twins need no equivalent:
              # the unix and wasm ports put -DNDEBUG in their own CFLAGS.
-             "target_compile_definitions(usermod INTERFACE NDEBUG)"]
+             "target_compile_definitions(usermod INTERFACE NDEBUG)",
+             # A path under the tree compiles as a relative one, in the code
+             # (__FILE__) and in the ELF's debug lines alike, so the ELF, whose
+             # digest the image's app description carries, is the same from
+             # every checkout of one commit (tools/repro_check.py). The tree
+             # is four up from firmware/<board>/native/.staged.
+             'get_filename_component(MOY_TREE "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)',
+             'idf_build_set_property(COMPILE_OPTIONS "-ffile-prefix-map=${MOY_TREE}=." APPEND)',
+             'target_compile_options(usermod INTERFACE "-ffile-prefix-map=${MOY_TREE}=.")']
     for define, v in (input_defines(board_dir) + net_defines(board_dir)
                       + services_defines(board_dir) + store_defines(board_dir)
                       + lua_defines(board_dir)):

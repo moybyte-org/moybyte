@@ -111,8 +111,10 @@ BOARD_NAMES = {"tdeck": "T-Deck Plus", "p4": "Waveshare P4 7″", "guition_s3": 
 #   FIRMWARE_VERSION -- monotonic build number, bumped per stable release. `make release`
 #       (tools/release.py) owns it: the merge of dev into master IS the release, so the
 #       bump rides that merge rather than whichever commit happened to land last.
-#       Unstable (beta) builds ignore it and stamp a build epoch, so every beta
-#       reads as newer than the last for anyone on the beta channel.
+#       Unstable (beta) builds ignore it and stamp the build epoch: the commit's
+#       time (tools/esp32_build_lib.sh, moybyte_build_epoch), so a beta of a later
+#       commit reads as newer than the last for anyone on the beta channel and one
+#       commit built twice stamps the same.
 #   FIRMWARE_CHANNEL -- "stable" (master) or "unstable" (dev/beta). The build STAMPS this
 #       (and the version) via a generated `_ota_build` module from MOYBYTE_OTA_CHANNEL, so
 #       the committed default stays "stable" and the channel is a build choice -- clean

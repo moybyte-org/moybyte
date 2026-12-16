@@ -129,6 +129,7 @@ tools/preflight.sh         # what CI runs, in CI's order -- before pushing; buil
 python tools/simulate_desktop.py [--cart system_carts/moybyte.star_catcher.moy]
 tools/board.py ports       # which board is on which port, and who holds it
 tools/board.py pass tdeck p4  # from a worktree: build, flash, boot, suite, perf -- one table
+tools/repro_check.py tdeck    # a board built twice from clean, its images compared byte for byte
 tools/worktree.py new NAME    # .claude/worktrees/NAME, builds and tests as is; `rm NAME` removes it
 tools/worktree.py prune       # removes every worktree whose work is on dev and nobody works in
 ```

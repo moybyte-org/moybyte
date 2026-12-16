@@ -129,3 +129,22 @@ def test_a_native_build_is_chosen_and_runs_here(tmp_path):
                                 MOYBYTE_TIMINGS=str(tmp_path / "t.csv")), timeout=60)
     assert r.returncode == 0, r.stderr
     assert "built here x" in r.stdout
+
+
+def test_one_commit_stamps_one_epoch_and_a_changed_tree_stamps_now(tmp_path):
+    """SOURCE_DATE_EPOCH (gcc's __DATE__ and __TIME__, a beta's version) is the
+    commit's time while the tree is the commit, so two builds of it agree."""
+    env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
+               GIT_COMMITTER_EMAIL="t@t", GIT_COMMITTER_DATE="@1700000000 +0000")
+    env.pop("SOURCE_DATE_EPOCH", None)
+    (tmp_path / "f").write_text("x")
+    for args in (("init", "-q"), ("add", "f"), ("commit", "-q", "-m", "c")):
+        subprocess.run(["git", "-C", str(tmp_path)] + list(args), check=True, env=env)
+    epoch = ['bash', '-c', 'source "%s/tools/esp32_build_lib.sh"; REPO_ROOT="%s"; '
+             'moybyte_build_epoch; echo "$SOURCE_DATE_EPOCH"' % (ROOT, tmp_path)]
+    assert subprocess.run(epoch, env=env, capture_output=True, text=True).stdout.split() == ["1700000000"]
+    (tmp_path / "f").write_text("y")
+    later = int(subprocess.run(epoch, env=env, capture_output=True, text=True).stdout)
+    assert later > 1700000000
+    env["SOURCE_DATE_EPOCH"] = "5"
+    assert subprocess.run(epoch, env=env, capture_output=True, text=True).stdout.split() == ["5"]

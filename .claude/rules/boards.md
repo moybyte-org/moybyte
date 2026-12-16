@@ -38,7 +38,13 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   and only the Xtensa and RISC-V compilers, CMake and Ninja. No Docker fails
   the build; `MOYBYTE_BUILD_NATIVE=1` (preflight's `--native`) builds on the
   machine's own toolchain, and a board's `.build/` starts its configured trees
-  again when it moves between the two (`moybyte_toolchain_guard`). Builds
+  again when it moves between the two (`moybyte_toolchain_guard`). Two
+  image builds of one commit are byte-identical, every file in the board's
+  `dist/` (`tools/repro_check.py BOARD` builds it twice from clean and
+  compares): the build's epoch is the commit's time (`SOURCE_DATE_EPOCH`,
+  `moybyte_build_epoch`, which a beta's version is too) and a path under the
+  tree compiles as a relative one (`-ffile-prefix-map`, in the staged
+  `micropython.cmake` and the installer's project). Builds
   clone mainline MicroPython at the tag the pin file names into the board's
   `.build/` (and, natively, ESP-IDF into the Waveshare P4's), and an
   oversized image, or one under its board's headroom floor (`[image]

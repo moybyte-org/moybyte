@@ -11,5 +11,9 @@ endif()
 include($ENV{MOY_INSTALLER_GEN}/installer.cmake)
 set(SDKCONFIG_DEFAULTS ${MOY_INSTALLER_SDKCONFIG_DEFAULTS})
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# A path under the tree compiles as a relative one, as the OS image's do
+# (tools/board_config.py's staged micropython.cmake).
+get_filename_component(MOY_TREE "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+idf_build_set_property(COMPILE_OPTIONS "-ffile-prefix-map=${MOY_TREE}=." APPEND)
 set(COMPONENTS main)
 project(moy_installer)

@@ -1171,6 +1171,24 @@ moybyte_stage_handbook() {
   fi
 }
 
+# The build's epoch, exported as SOURCE_DATE_EPOCH for every tool that stamps
+# a time (gcc's __DATE__ and __TIME__ among them): the caller's
+# SOURCE_DATE_EPOCH, else the commit's time when the tree has no tracked change
+# from it, so two builds of one commit stamp the same; else now, because a
+# changed tree is not its commit and a beta built from it must still be newer
+# than the last. A beta's version is this epoch (moybyte_ota_identity), so it
+# grows with each commit dev moves to. Reads REPO_ROOT.
+moybyte_build_epoch() {
+  if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+    if [ -n "${REPO_ROOT:-}" ] && git -C "${REPO_ROOT}" diff --quiet HEAD -- 2>/dev/null; then
+      SOURCE_DATE_EPOCH="$(git -C "${REPO_ROOT}" log -1 --format=%ct HEAD)"
+    else
+      SOURCE_DATE_EPOCH="$(date +%s)"
+    fi
+  fi
+  export SOURCE_DATE_EPOCH
+}
+
 # The OTA build identity (#53): $1 is the board id inside the signed manifest
 # ("tdeck"/"p4"), $2 the path to the moy_ota.py this image freezes (the SHARED
 # device/moy_ota.py -- both boards freeze a staged copy of the same file, so
@@ -1184,18 +1202,19 @@ moybyte_stage_handbook() {
 # publisher refuses a dev stamp), and its own index is the dev channel's.
 moybyte_ota_identity() {
   local board_id="$1" ota_py="$2"
+  moybyte_build_epoch
   OTA_CHANNEL="${MOYBYTE_OTA_CHANNEL:-stable}"
   if [ -n "${MOYBYTE_OTA_CHANNEL:-}" ]; then OTA_DEV=False; else OTA_DEV=True; fi
   if [ -n "${MOYBYTE_OTA_VERSION:-}" ]; then
     OTA_VERSION="${MOYBYTE_OTA_VERSION}"
   elif [ "${OTA_CHANNEL}" = "unstable" ]; then
-    OTA_VERSION="$(date +%s)"                 # monotonic per-build beta version
+    OTA_VERSION="${SOURCE_DATE_EPOCH}"        # the build epoch: a beta's version
   else
     OTA_VERSION="$(grep -oE 'FIRMWARE_VERSION = [0-9]+' "${ota_py}" | head -1 | grep -oE '[0-9]+')"
     OTA_VERSION="${OTA_VERSION:-1}"
   fi
   if [ "${OTA_CHANNEL}" = "unstable" ]; then
-    OTA_LABEL="beta $(date '+%Y-%m-%d %H:%M')"
+    OTA_LABEL="beta $(date -u -d "@${OTA_VERSION}" '+%Y-%m-%d %H:%M')"
   else
     # The human release name (FIRMWARE_NAME, set by `make release NAME=`), NOT
     # the ordering counter -- "0.6" is what the update screen and the manifest
