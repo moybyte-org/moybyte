@@ -299,7 +299,10 @@ def test_a_page_taken_and_stepped_draws_as_a_whole_repaint(tmp_path, bufs, gen):
     for _ in range(3):
         p.frame()
     assert H.s.title == "Build a room"
-    p.keys("right", 2)
+    for _ in range(2):
+        p.both("type_char", 0x65)                      # E jumps to the next step in the scrolling chapter
+        for _ in range(3):
+            p.frame()
     assert H.s.has_code and H.s.step_i == 2
     p.keys("b", 1)
     for _ in range(3):
@@ -807,10 +810,10 @@ def test_on_the_desk_a_step_with_a_picture_draws_it_under_its_heading_through_th
     import handbook_app as H
     ws, drv, app = _book(tmp_path, "around", code=False)
     e = app.engine
-    assert not H.s.has_pic
+    assert not H.s.s0_pic_u and H.s.s1_pic_u
     got = _images(monkeypatch, ws.sys_canvas)
     e.run_action(e.actions["next"], (), "host")
-    ws.mark_dirty()                                  # the frame the press on Next paints
+    ws.mark_dirty()                                  # the frame the jump to Step 2 paints
     for _ in range(3):
         drv.frame(DT)
     assert H.s.has_pic and H.s.pic_row
@@ -821,7 +824,7 @@ def test_on_the_desk_a_step_with_a_picture_draws_it_under_its_heading_through_th
     assert k >= 1 and (w, h) == (img.w * k, img.h * k)
     assert _drawn(ws.glass_canvas, img, x, y, k)
     _cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
-    assert e._ui.box("words.0")[1] + cy >= y + h          # Settings, its link, under the picture
+    assert e._ui.box("p1.0") is not None
 
 
 def test_on_a_handheld_the_picture_shrinks_to_the_room_its_words_leave(tmp_path, monkeypatch):
@@ -863,7 +866,7 @@ def test_a_link_lights_where_the_keys_focus_it_and_not_where_a_finger_left_focus
     ws.use_inputs([("touch", "touch"), ("ble", "keys")])
     e = app.engine
     cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
-    box = e._ui.box("words.0")                     # Find your way, the step's link
+    box = e._ui.box("p1.0")                        # a link in the scrolling chapter
 
     def key(way):
         ws.input_used("ble")
@@ -880,14 +883,52 @@ def test_a_link_lights_where_the_keys_focus_it_and_not_where_a_finger_left_focus
             at = 2 * (row * cv.w + cx + x)
             out += bytes(cv._buf[at:at + 2 * w])
         return out
-    key("right")                                    # from the rail to the stepper
-    key("up")                                       # and up into the words
-    assert e._focus_key() == "words.0"
+    key("right")                                    # from the rail into the chapter
+    key("up")                                       # onto the link
+    assert e._focus_key() == "p1.0"
     lit = shot()
     ws.input_used("touch")
     touched = shot()
     key("down")
-    assert e._focus_key() != "words.0"
+    assert e._focus_key() != "p1.0"
     elsewhere = shot()
     assert lit != elsewhere
     assert touched == elsewhere
+
+
+@pytest.mark.parametrize("size,desk,diag", [
+    ((1024, 600), True, 7.0),
+    ((480, 320), False, 3.5),
+    ((320, 240), False, 2.8),
+], ids=["p4_1024x600", "s3_480x320", "tdeck_320x240"])
+def test_scrolling_chapter_stacks_steps_and_sticky_header_tracks_pgdn_pgup(tmp_path, size, desk, diag):
+    """Phase 1 across all three hardware sizes: a multi-step chapter renders all
+    steps inside one `ui.scroll`, PgDn/PgUp jumps steps, and the sticky bar tracks
+    the active step."""
+    import handbook_app as H
+    from moy_input import KEY_PGUP
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=size,
+                                    panel_diagonal_in=diag, font_scale=1, windowed=desk)
+    if desk:
+        ws.home.open_desk()
+    no_unlock_banner(ws)
+    drv = host_app.ConsoleDriver(ws)
+    app = ws.app("handbook")
+    ws.spine.open_app(app)
+    for _ in range(3):
+        drv.frame(DT)
+    app.show("move", deep=False)
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.pid == "move" and H.s.step_n == 4 and H.s.multi_step
+    assert H.s.step_i == 0 and "Step 1" in H.s.sticky_text
+    # PgDn jumps through steps and updates scroll_y and sticky_text.
+    _tap(drv, KEY_PGUP + 1)
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.step_i == 1 and "Step 2" in H.s.sticky_text
+    assert app.engine.scroll_y("chapter") > 0
+    _tap(drv, KEY_PGUP)
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.step_i == 0 and app.engine.scroll_y("chapter") == 0

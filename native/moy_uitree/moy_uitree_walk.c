@@ -3040,6 +3040,8 @@ static void put_cell(uit_t *e, int k, int model, int row, const int32_t r[4]);
 // split's or a grid's cell) lays that room out in cells.
 static int split_flows(uit_t *e, int k)
 {
+    if (e->in_scroll)
+        return 1;
     if (e->placed || e->in_pop)
         return 0;
     int p = NODE(k)->parent;

@@ -1,45 +1,30 @@
 # Map (grep -n a name to jump there):
-#   show_page           a page and its first step shown (the rail's pick, a deep link)
+#   show_page           a page shown in the scrolling chapter view (the rail's pick, a deep link)
 #   searched            the search field's words: the rail lists the pages that hold them
 #   follow              a link in a step's words taken; Back returns (`unlink`)
-#   _fit                a step's sizes for its room: the code as tall as its lines, the picture's scale
-#   copy_code           a step's code, whole, to the clipboard
-#   draw_pic            a step's picture: its code run on the stage, or its frame of the console, scaled into the canvas
+#   _fit                a chapter's step layouts for its room: side-by-side vs stacked, picture heights
+#   copy_step           a step's code, whole, to the clipboard
+#   _pic_draw           a step's picture: its code run on the stage, or its frame of the console, scaled into the canvas
 #   book_page           the root page: the rail beside the page, or the rail
 #   step_page           a page alone, pushed over the rail where one view shows
-#   HandbookAppLayer    the app's Layer, and the deep links the Editor opens it with
-#   HandbookAppLayer.handle_pointer  a mouse selects in the code; .context takes a word, offers Copy
-"""The Handbook (#128, #356; docs/history/handbook_concepts_2026-12/, concept 01 "Companion
-Book", the owner's pick 2026-12-06): how to use the console and make a game
+#   HandbookAppLayer    the app's Layer, scroll-driven sticky step bar, PgUp/PgDn/Q/E/L/R step jump, and Editor deep links
+"""The Handbook (#128, #356, #378): how to use the console and make a game
 here, with no manual and no PC.
 
-Its chapter rail has four parts: Start here (the desk, the home, playing,
-the apps, Editor Junior and the Editor, Get Carts, Settings, Wi-Fi,
-updates, each board's keys and the Shortcuts page), the part it opens on;
-First game (five chapters, each a few minutes and each ending in a game
-that runs); Tricks (collisions, damage, sparks, juice, sound); and the Verb
-reference, a page per verb of docs/moy_cart_api.md. The pages are
-`handbook_book`'s, built from their sources at build time; a step shows its words, its code and its picture,
-the picture being that code run (`handbook_book.run`). A search field
-over the rail finds pages across the parts by their words
-(`handbook_book.Book.find`): while it holds two letters or more the rail
-lists what it found, grouped by part, and a part's tab taken clears it.
-The code box is as
-tall as its snippet where the room allows (`_fit`), and its text is the
-Code tab's to take: a read-only text editor (`ui.text_editor` over a
-`ui.doc`) a mouse selects in, Ctrl+C copying the selection to the console's
-clipboard; a long press or a right click takes the word there and offers
-Copy and Copy all; Copy beside the step's heading takes the code whole.
+Each chapter is one vertical `ui.scroll` of numbered step cards (prose with
+inline links, a syntax-highlighted code block sized to its lines, a stage
+picture or console frame, and an optional Moy tip / Try it callout). A pinned
+`Step N of M` header tracks the active step as the reader scrolls, and
+PgUp/PgDn (T-Deck Q/E, gamepad L/R) jumps between steps.
 
-On a desk window wider than tall the rail stands beside the page on the
-root page; on a handheld, and in the narrow pane the desk Editor docks it in
-(`EditorDesk.book`), the root page is the rail and a page taken opens
-alone over it (`step_page`, pushed: Back pops it), paged one step per
-screen. The Editor's Help (the desk's "?", a
-handheld's system menu row HANDBOOK, F1) opens the page for the tab in
-front, and in Code the verb under the caret: `HandbookAppLayer.show` and
-`HandbookAppLayer.lookup`, which the Editor calls. Opened so, Back goes
-back to the Editor."""
+On a desk window wider than tall the rail stands beside the page on the root
+page; on a handheld, and in the narrow pane the desk Editor docks it in
+(`EditorDesk.book`), the root page is the rail and a page taken opens alone
+over it (`step_page`, pushed: Back pops it). The Editor's Help (the desk's "?",
+a handheld's system menu row HANDBOOK, F1) opens the page for the tab in front,
+and in Code the verb under the caret: `HandbookAppLayer.show` and
+`HandbookAppLayer.lookup`, which the Editor calls. Opened so, Back goes back to
+the Editor."""
 
 import uitree as ui
 import uitree_app
@@ -47,65 +32,92 @@ import uitree_editor
 import layout_base as _lb
 import ui_draw as _ud
 from editors_code import TextMouse
+from moy_input import KEY_PGUP as _KEY_PGUP
 from ticks import _ticks_ms
 import handbook_book as _hb
 from moy_image import Image
 
 PARTS = ("start", "first", "tricks", "verbs")
+MAX_STEPS = 8
+_SHOT_LRU = 4
 
-s = ui.state(
-    part=ui.enum(*PARTS, init="start"),
-    pages=ui.model(key="id", id="", title="", group="", sub=""),
-    sel=ui.row_of("pages"),
-    pid="", step_i=0,           # the page on show and its step
-    title="", step_h="", words="",
-    code=ui.doc("", "python"),  # the step's snippet, read only: selected and copied, never typed into
-    copied=False,               # Copy took the whole snippet since the step showed
-    has_code=False, has_pic=False, has_prev=False, has_next=False,
-    step_word="", pic_gen=0, missing=False,
-    stack=False,                # the picture under the code (`_fit`: the room is taller than wide)
-    pic_row=False,              # the picture in a row of its own: under the code, or a step with none
-    menu=False,                 # the code's Copy menu is open (`code_menu`)
-    body="24 1*", code_row="1*",  # the step's split sizes, as `_fit` worked them out for its room
-    query="",                   # the search field's words: the rail lists the pages that hold them
-    links=ui.model(key="k", k="", to=""),   # the step's links in its words' order: the page each opens
-)
+# Per-step state names: step 0 keeps "words"/"links"/"code" so single-step pages
+# (verbs, links tests, mouse selection) address them by their canonical names.
+def _wname(i):
+    return "words" if i == 0 else "p%d" % i
+
+
+def _lname(i):
+    return "links" if i == 0 else "l%d" % i
+
+
+def _cname(i):
+    return "code" if i == 0 else "c%d" % i
+
+
+def _build_state():
+    st = dict(
+        part=ui.enum(*PARTS, init="start"),
+        pages=ui.model(key="id", id="", title="", group="", sub=""),
+        sel=ui.row_of("pages"),
+        pid="", step_i=0, step_n=0,
+        title="", step_h="",
+        copied=False,
+        copied_i=-1,
+        has_code=False, has_pic=False, has_prev=False, has_next=False,
+        multi_step=False,
+        step_word="", sticky_text="", body_sizes="1*", pic_gen=0, missing=False,
+        pic_row=False,
+        menu=False,
+        query="",
+        has_next_ch=False, next_ch_label="",
+    )
+    for i in range(MAX_STEPS):
+        st[_wname(i)] = ""
+        st[_lname(i)] = ui.model(key="k", k="", to="")
+        st[_cname(i)] = ui.doc("", "python")
+        st["s%d_on" % i] = False
+        st["s%d_h" % i] = ""
+        st["s%d_hdr" % i] = "24 1*"
+        st["s%d_has_w" % i] = False
+        st["s%d_has_c" % i] = False
+        st["s%d_row" % i] = "1*"
+        st["s%d_side" % i] = False
+        st["s%d_pic_u" % i] = False
+        st["s%d_pic_h" % i] = 120
+        st["s%d_try" % i] = ""
+        st["s%d_tl" % i] = ui.model(key="k", k="", to="")
+        st["s%d_has_t" % i] = False
+    return ui.state(**st)
+
+
+s = _build_state()
 ui.app("Handbook", icon="handbook")
-# The part tabs' words: beside the rail (a desk window, as narrow as 434
-# pixels at the render scale 2), and over it alone.
 ui.labels("PARTS", {"start": "Start here", "first": "First game", "tricks": "Tricks",
                     "verbs": "Verb reference"})
 ui.labels("PARTS_SHORT", {"start": "Start", "first": "First game", "tricks": "Tricks", "verbs": "Verbs"})
-# A found page's group: its part's tab.
 _PART_WORD = {"start": "Start here", "first": "First game", "tricks": "Tricks", "verbs": "Verbs"}
-ui.derive("two", cond="@desk && @wide")          # the rail beside the page
+ui.derive("two", cond="@desk && @wide")
 ui.derive("one", cond="!two")
-ui.derive("stepping", cond="two && step_word")
 
-# The page a "?" opens for an Editor tab no chapter names (a chapter's
-# `tab=` names the rest).
 _TAB_PAGES = {"code": "move", "scene": "v.scene"}
-
-# The line under each row of a part.
 _SUBS = {"start": "", "first": "Chapter %d", "tricks": "", "verbs": ""}
-# The most pages a search lists, and the fewest letters it looks for.
 FOUND_MAX = 40
 QUERY_MIN = 2
 
 _book = [None]
-_trail = []                     # (page, step) a link was followed from, the last last: what Back returns to
+_trail = []                     # (page, step, scroll_y) a link was followed from
 _body = [None, ()]              # (page, its steps) inflated last
-_shot = [None, None]             # (key, layer) of the picture drawn last
-_img = [None]                    # the step's frame of the console, (w, h), or None
+_shots = {}                     # (pid, step_i) -> (order, layer/Image), LRU of _SHOT_LRU
+_shot_seq = [0]
 _want = [None]                  # (page, deep) the console asked for since the book opened
-# [the rail beside the page (the layer's last relayout: desk, wider than
-# tall, as @desk && @wide), opened on a page by the Editor: Back past it
-# goes back to the Editor]
-_mode = [False, False]
-# The room the app draws in (w, h in pixels), the font scale, whether it is
-# the desk's, and the hints band's height under it as the last frame drew
-# it (-1 before one): what `_fit` sizes a step by.
-_room = [0, 0, 1, False, -1]
+_mode = [False, False]          # [two-pane desk, opened deep by Editor]
+_room = [0, 0, 1, False]        # [w, h, fs, desk]
+_jump_step = [None]             # target step index to scroll to after next layout
+_jump_y = [None]                # target pixel scroll_y to restore after next layout
+_next_pid = [""]                # next chapter id for the chapter footer button
+_active_code = ["code"]         # which code editor key received the last mouse/context press
+_last_sy = [-1]                 # last observed scroll_y of "chapter"
 
 
 def book():
@@ -133,8 +145,6 @@ def search(query):
 
 
 def _found():
-    """The rail as the search found it: the matching pages, grouped by
-    their part's tab."""
     rows = []
     for pid in search(s.query):
         rows.append({"id": pid, "title": book().title(pid), "group": _PART_WORD[book().kind(pid)],
@@ -143,126 +153,181 @@ def _found():
 
 
 def searched():
-    """The search field's words moved: the rail lists what they find, or
-    the part's pages again once they are fewer than QUERY_MIN letters."""
     if len(s.query.strip()) >= QUERY_MIN:
         _found()
     else:
         _fill(s.part)
-    ui.focus("query")       # the rail's cursor, its row gone, would take focus out of the typing
+    ui.focus("query")
 
 
 def _steps(pid):
-    """Page `pid`'s steps, inflated once while it is the page on show."""
     if _body[0] != pid:
         _body[0], _body[1] = pid, book().body(pid)["s"] if pid else ()
     return _body[1]
 
 
-def _step(i):
+def _sync_step_meta(i):
     steps = _steps(s.pid)
-    i = max(0, min(i, len(steps) - 1)) if steps else 0
+    n = len(steps)
+    i = max(0, min(i, n - 1)) if n else 0
     s.step_i = i
-    st = steps[i] if steps else {}
+    st = steps[i] if n else {}
     s.step_h = st.get("h", "")
-    words = st.get("p", "")
-    for lang, k in (("Python", "py"), ("Lua", "lua")):
-        if st.get(k):
-            words += ("\n\n" if words else "") + lang + ": " + st[k]
-    s.words = words
-    s.links = [{"k": str(n), "to": to} for n, to in enumerate(st.get("l", ()))]
-    code = st.get("c", "").rstrip("\n")
-    s.code.set_text(code)
-    s.copied = False
-    s.has_code = bool(code)
-    _img[0] = None if code else book().picture_size(st.get("img", ""))
-    s.has_pic = bool(st.get("pic") and code) or _img[0] is not None
     s.has_prev = i > 0
-    s.has_next = i + 1 < len(steps)
-    s.step_word = "Step %d of %d" % (i + 1, len(steps)) if len(steps) > 1 else ""
+    s.has_next = i + 1 < n
+    s.step_word = "Step %d of %d" % (i + 1, n) if n > 1 else ""
+    if n > 1:
+        head = s.step_h
+        if _room[3]:
+            s.sticky_text = "%s  ·  Step %d of %d%s" % (s.title, i + 1, n, (" · " + head) if head else "")
+        elif _room[0] >= 400:
+            s.sticky_text = "Step %d of %d%s" % (i + 1, n, (" · " + head) if head else "")
+        else:
+            s.sticky_text = "Step %d/%d%s" % (i + 1, n, (" · " + head) if head else "")
+    else:
+        s.sticky_text = ""
+
+
+def _load_steps():
+    """Populate all step slots for `s.pid` so the whole chapter renders in one
+    vertical `ui.scroll`."""
+    steps = _steps(s.pid)
+    n = min(len(steps), MAX_STEPS)
+    s.step_n = n
+    s.multi_step = n > 1
+    s.copied = False
+    s.copied_i = -1
+    any_code = False
+    any_pic = False
+    for i in range(MAX_STEPS):
+        on = i < n
+        setattr(s, "s%d_on" % i, on)
+        if not on:
+            setattr(s, "s%d_h" % i, "")
+            setattr(s, _wname(i), "")
+            setattr(s, _lname(i), [])
+            getattr(s, _cname(i)).set_text("")
+            setattr(s, "s%d_has_w" % i, False)
+            setattr(s, "s%d_has_c" % i, False)
+            setattr(s, "s%d_side" % i, False)
+            setattr(s, "s%d_pic_u" % i, False)
+            setattr(s, "s%d_try" % i, "")
+            setattr(s, "s%d_tl" % i, [])
+            setattr(s, "s%d_has_t" % i, False)
+            continue
+        st = steps[i]
+        setattr(s, "s%d_h" % i, st.get("h", ""))
+        words = st.get("p", "")
+        for lang, k in (("Python", "py"), ("Lua", "lua")):
+            if st.get(k):
+                words += ("\n\n" if words else "") + lang + ": " + st[k]
+        setattr(s, _wname(i), words)
+        setattr(s, _lname(i), [{"k": str(idx), "to": to} for idx, to in enumerate(st.get("l", ()))])
+        setattr(s, "s%d_has_w" % i, bool(words))
+        code = st.get("c", "").rstrip("\n")
+        getattr(s, _cname(i)).set_text(code)
+        has_c = bool(code)
+        setattr(s, "s%d_has_c" % i, has_c)
+        any_code = any_code or has_c
+        img_sz = None if has_c else book().picture_size(st.get("img", ""))
+        has_p = bool(st.get("pic") and has_c) or img_sz is not None
+        any_pic = any_pic or has_p
+        tip = st.get("try", "")
+        setattr(s, "s%d_try" % i, tip)
+        setattr(s, "s%d_tl" % i, [{"k": str(idx), "to": to} for idx, to in enumerate(st.get("tl", ()))])
+        setattr(s, "s%d_has_t" % i, bool(tip))
+    s.has_code = any_code
+    s.has_pic = any_pic
     s.pic_gen += 1
+    # Next chapter footer (for Learn/First game and Do/Tricks).
+    b = book()
+    part = b.kind(s.pid) if b.has(s.pid) else ""
+    plist = b.pages(part) if part in ("start", "first", "tricks") else ()
+    if s.pid in plist:
+        idx = plist.index(s.pid)
+        if idx + 1 < len(plist):
+            nxt = plist[idx + 1]
+            _next_pid[0] = nxt
+            s.has_next_ch = True
+            s.next_ch_label = "Next: %s" % b.title(nxt)
+        else:
+            _next_pid[0] = ""
+            s.has_next_ch = False
+            s.next_ch_label = ""
+    else:
+        _next_pid[0] = ""
+        s.has_next_ch = False
+        s.next_ch_label = ""
     _fit()
 
 
-_HEAD = 24              # the step's heading, Copy beside it (a split's size: the desk's pixels, else at the scale)
-_STEPPER = 24           # the stepper at its foot
-_RAIL = 170             # the rail beside the page
-_TABS = 28              # the part tabs over it
-_FIELD = 28             # the search field over the rail (a handheld's, _FIELD_HH, at its scale)
+_RAIL = 170
+_TABS = 28
+_FIELD = 28
 _FIELD_HH = 22
-_GAP = 6                # between a step's rows and cells (a spacing: pixels at 1x)
-_PAD = 8                # a split's pad, round the page's cells
+_GAP = 6
+_PAD = 8
 
 
 def _fit():
-    """A step's sizes for the room (`_room`): its code as tall as its
-    lines, up to what leaves its words three lines; its picture at the
-    largest whole scale of the stage that fits beside the code (at most
-    two fifths of the width), or under it where the room is taller than wide
-    (the docked pane, a portrait screen); the words take the rest. A split
-    sizes the cells it shows, so the sizes name only those. Worked in
-    pixels: a split's sizes count in the desk's pixels and at a handheld's
-    scale (`su`), its spacings at the chrome scale (`sc`)."""
-    w, h, fs, desk, band = _room
+    """Size each step's header, code/picture row, and picture height for the
+    current room (`_room`)."""
+    w, h, fs, desk = _room
     if not w:
-        return
+        w, h, fs, desk = 320, 240, 1, False
     su = 1 if desk else fs
     sc = _lb.scale(fs)
-    if band < 0:
-        band = 48 if desk else 22 * sc          # the hints band, before a frame drew it
-    aw, ah = 2 * _PAD * sc, 2 * _PAD * sc + band
-    if _mode[0]:            # the rail beside, the part tabs over
-        aw, ah = aw + _RAIL * su + _GAP * sc, ah + _TABS * su + _GAP * sc
-    bw, bh = max(1, w - aw), max(1, h - ah)
-    stack = bh > bw
-    s.stack = stack
-    gap = _GAP * sc
-    lh = uitree_editor.mono_metrics()[1] * su
-    head, step = _HEAD * su, _STEPPER * su
-    foot = step + gap if s.step_word else 0
-    sizes = [head]
-    pw = 0
-    row = False
-    if _img[0] is not None:     # a frame of the console: under the heading, the words keep three lines
-        sw, sh = _img[0][0] * su, _img[0][1] * su
-        room = bh - head - foot - 2 * gap - 3 * lh * 3 // 2
-        k = min(bw // sw, room // sh)
-        ph = sh * k if k > 0 else max(0, min(bw * sh // sw, room))
-        if ph:
-            sizes.append(ph)
-            row = True
-    if s.has_code:
-        sw, sh = _hb.STAGE_W * su, _hb.STAGE_H * su
-        need = s.code.lines * lh
-        room = bh - head - foot - 2 * gap - 3 * lh * 3 // 2    # the code's and the picture's: the words keep three lines
-        least = min(need, 3 * lh)
-        ph = 0
-        if stack and s.has_pic:
-            k = min(bw // sw, (room - least - gap) // sh)
-            ph = sh * k if k > 0 else max(0, min(bw * sh // sw, room - least - gap))
-        elif s.has_pic:
-            k = min(bw * 2 // 5 // sw, room // sh)
-            pw = sw * k if k > 0 else max(0, min(bw * 2 // 5, room * sw // sh))
-            ph = pw * sh // sw
-        cap = room - ph - gap if stack and ph else room
-        ch = max(least, min(need if stack else max(need, ph), cap))
-        ch = (ch + lh - 1) // lh * lh       # whole lines, as the text editor draws them
-        if ch > cap and ch > least:
-            ch -= lh
-        sizes.append(ch)
-        if stack and ph:
-            sizes.append(ph)
-            row = True
-    sizes.append(-1)
-    if foot:
-        sizes.append(step)
-    s.pic_row = row
-    s.body = " ".join(["1*" if v < 0 else str(v // su) for v in sizes])
-    s.code_row = "1* %d" % (pw // su) if pw else "1*"
+    aw = 2 * _PAD * sc + (_RAIL * su + _GAP * sc if _mode[0] else 0)
+    bw = max(120, w - aw)
+    wide_row = bw >= 360 * su
+    badge_w = 26 if desk else 20
+    copy_w = 104 if desk else 76
+    steps = _steps(s.pid)
+    n = min(len(steps), MAX_STEPS)
+    any_pic_u = False
+    for i in range(n):
+        st = steps[i]
+        has_c = bool(st.get("c", "").rstrip("\n"))
+        if s.multi_step:
+            hdr = "%d 1* %d" % (badge_w, copy_w) if has_c else "%d 1*" % badge_w
+        else:
+            hdr = "1* %d" % copy_w if has_c else "1*"
+        setattr(s, "s%d_hdr" % i, hdr)
+        img_sz = None if has_c else book().picture_size(st.get("img", ""))
+        has_stage = bool(st.get("pic") and has_c)
+        side = has_stage and wide_row
+        pic_u = (has_stage and not side) or (img_sz is not None)
+        setattr(s, "s%d_side" % i, side)
+        setattr(s, "s%d_pic_u" % i, pic_u)
+        any_pic_u = any_pic_u or pic_u
+        if side:
+            pw = min(200 if desk else 160, max(120, bw * 2 // 5 // su))
+            ph = max(90, pw * _hb.STAGE_H // _hb.STAGE_W)
+            setattr(s, "s%d_row" % i, "1* %d" % pw)
+            setattr(s, "s%d_pic_h" % i, ph)
+        else:
+            setattr(s, "s%d_row" % i, "1*")
+            if img_sz is not None:
+                sw, sh = img_sz
+                avail_w = max(80, (bw - 24 * sc) // su)
+                k = avail_w // sw
+                if k >= 1:
+                    ph = sh * min(k, 2)
+                else:
+                    ph = max(48, avail_w * sh // sw)
+                setattr(s, "s%d_pic_h" % i, min(ph, max(60, (h - 70 * sc) // su)))
+            elif has_stage:
+                avail_w = max(80, (bw - 24 * sc) // su)
+                ph = min(_hb.STAGE_H, max(72, avail_w * _hb.STAGE_H // _hb.STAGE_W))
+                setattr(s, "s%d_pic_h" % i, ph)
+    s.pic_row = any_pic_u
+    s.body_sizes = ("%d 1*" % (28 if desk else 22)) if s.multi_step else "1*"
+    _sync_step_meta(s.step_i)
 
 
-def show_page(pid, step=0):
-    """Page `pid` shown at `step`, its part's rail on show with it."""
+def show_page(pid, step=0, scroll_y=None):
+    """Page `pid` shown at `step` (or exact `scroll_y`), its part's rail on
+    show with it."""
     b = book()
     if not b.ok or not b.has(pid):
         return
@@ -273,7 +338,17 @@ def show_page(pid, step=0):
     s.sel = pid
     s.pid = pid
     s.title = b.title(pid)
-    _step(step)
+    _load_steps()
+    _sync_step_meta(step)
+    if scroll_y is not None:
+        _jump_y[0] = max(0, int(scroll_y))
+        _jump_step[0] = None
+    elif step > 0:
+        _jump_step[0] = step
+        _jump_y[0] = None
+    else:
+        _jump_y[0] = 0
+        _jump_step[0] = None
 
 
 def opened():
@@ -293,8 +368,6 @@ def opened():
 
 
 def _go():
-    """The deep link asked for, if any: its page, alone where one view
-    shows, Back going back to whoever asked."""
     want = _want[0]
     if want is not None and book().has(want[0]):
         show_page(want[0])
@@ -303,7 +376,6 @@ def _go():
 
 
 def _alone():
-    """The page shown alone, where the rail does not stand beside it."""
     if not _mode[0] and len(ui._NOW.app.pages) < 2:
         ui.push(step_page)
 
@@ -326,7 +398,6 @@ def _start():
 
 
 def pick(row):
-    """A row taken: its page, in place of the rail where one view shows."""
     _want[0] = None
     del _trail[:]
     show_page(row.id)
@@ -335,57 +406,83 @@ def pick(row):
 
 
 def follow(row):
-    """A link in the step's words taken: its page, Back coming back to the
-    step it was taken from (`unlink`)."""
     if not book().has(row.to):
         return
-    _trail.append((s.pid, s.step_i))
+    sy = _last_sy[0] if _last_sy[0] >= 0 else 0
+    _trail.append((s.pid, s.step_i, sy))
     show_page(row.to)
     _alone()
 
 
 def unlink():
-    """Back after a link: the page and the step it was followed from."""
     if _trail:
-        pid, step = _trail.pop()
-        show_page(pid, step)
+        pid, step, sy = _trail.pop()
+        show_page(pid, step, scroll_y=sy)
 
 
 def moved(row):
-    """Focus moved to `row`: its page is the one beside the rail."""
     show_page(row.id)
 
 
 def prev():
-    _step(s.step_i - 1)
+    if s.step_i > 0:
+        s.copied = False
+        s.copied_i = -1
+        _jump_step[0] = s.step_i - 1
+        _jump_y[0] = None
+        _sync_step_meta(s.step_i - 1)
 
 
 def next_step():
-    _step(s.step_i + 1)
+    if s.step_i + 1 < s.step_n:
+        s.copied = False
+        s.copied_i = -1
+        _jump_step[0] = s.step_i + 1
+        _jump_y[0] = None
+        _sync_step_meta(s.step_i + 1)
+
+
+def next_chapter():
+    if _next_pid[0] and book().has(_next_pid[0]):
+        show_page(_next_pid[0])
 
 
 def copy():
-    """Ctrl+C, the menu's Copy: the selection in the code to the clipboard,
-    else the code whole (`copy_code`)."""
+    """Ctrl+C, the menu's Copy: the selection in the active code block to the
+    clipboard, else the active step's code whole (`copy_code`)."""
     s.menu = False
-    if s.code.sel:
-        s.code.copy()
+    doc = getattr(s, _active_code[0], s.code)
+    if doc.sel:
+        doc.copy()
     else:
         copy_code()
 
 
+def copy_step(arg):
+    """Step `arg`'s code, whole, to the clipboard."""
+    i = int(arg)
+    if 0 <= i < MAX_STEPS:
+        s.menu = False
+        doc = getattr(s, _cname(i))
+        doc.select_all()
+        doc.copy()
+        s.copied = True
+        s.copied_i = i
+
+
 def copy_code():
-    """The step's code, whole, to the clipboard (Copy beside its heading):
-    what a game maker takes to the Code tab."""
-    s.menu = False
-    s.code.select_all()
-    s.code.copy()
-    s.copied = True
+    """The current step's code (or first step with code), whole, to the
+    clipboard."""
+    i = s.step_i
+    if not (0 <= i < s.step_n and getattr(s, "s%d_has_c" % i)):
+        for k in range(s.step_n):
+            if getattr(s, "s%d_has_c" % k):
+                i = k
+                break
+    copy_step(str(i))
 
 
 def code_menu():
-    """A long press or a right click on the code (`HandbookAppLayer.context`
-    took the word there): Copy and Copy all at the word."""
     s.menu = True
 
 
@@ -399,52 +496,121 @@ ui.hook("searched", searched)
 ui.hook("moved", moved, takes="row")
 ui.action("pick", "Open", pick, takes="row")
 ui.action("follow", "Open", follow, takes="row")
-ui.action("prev", "Back a step", prev, when="has_prev", off="grey")
-ui.action("next", "Next step", next_step, when="has_next", off="grey")
+ui.action("prev", "Prev step", prev, when="has_prev", off="grey", hint="")
+ui.action("next", "Next step", next_step, when="has_next", off="grey", hint="")
+ui.action("next_chapter", "Next chapter", next_chapter, when="has_next_ch", off="hide", hint="")
 ui.action("copy", "Copy", copy, when="has_code", off="hide", keys=("ctrl+c",), hint="")
 ui.action("copy_code", "Copy all", copy_code, when="has_code", off="hide", hint="")
+ui.action("copy_step", "Copy", copy_step, takes="arg", hint="")
 ui.action("close_menu", "Close", close_menu, hint="")
 
 
-def draw_pic(cv, x, y, w, h):
-    """The step's picture: its code run on the stage (`handbook_book.run`)
-    once a step, or the frame of the console it names (`Book.picture`), and
-    drawn at the largest whole scale the canvas holds (smaller, shrunk),
-    centred across at its top, level with the code's first line; a picture
-    whose code did not draw says so."""
-    th = ui.colors()
-    key = (s.pid, s.step_i)
-    lay = _shot[1]
-    if _shot[0] != key:
+def _release_shots():
+    for _k, (_ord, lay) in list(_shots.items()):
         if lay is not None and not isinstance(lay, Image):
             lay.release()
-        lay = None
-        steps = _steps(s.pid)
-        st = steps[s.step_i] if s.step_i < len(steps) else {}
-        if st.get("c"):
-            try:
-                lay = _hb.run(cv, st["c"], st.get("f", 1), book())
-            except Exception:  # noqa: BLE001 -- a picture never takes the page down
-                lay = None
-        elif st.get("img"):
-            lay = book().picture(st["img"])
-        _shot[0], _shot[1] = key, lay
-    sw, sh = (lay.w, lay.h) if isinstance(lay, Image) else (_hb.STAGE_W, _hb.STAGE_H)
-    k = min(w // sw, h // sh)
-    if k >= 1:
-        tw, th_ = sw * k, sh * k
-    else:
-        tw = min(w, h * sw // sh)
-        th_ = tw * sh // sw
-    tx, ty = x + (w - tw) // 2, y
-    if lay is None:
-        cv.rectb(tx, ty, tw, th_, th["ink_dim"])
-        cv.print("NO PICTURE", tx + 8, ty + 8, th["ink_dim"])
+    _shots.clear()
+
+
+def _get_shot(cv, pid, step_i):
+    key = (pid, step_i)
+    hit = _shots.get(key)
+    if hit is not None:
+        _shot_seq[0] += 1
+        _shots[key] = (_shot_seq[0], hit[1])
+        return hit[1]
+    if len(_shots) >= _SHOT_LRU:
+        old_k = min(_shots, key=lambda k: _shots[k][0])
+        _ord, old_lay = _shots.pop(old_k)
+        if old_lay is not None and not isinstance(old_lay, Image):
+            old_lay.release()
+    steps = _steps(pid)
+    st = steps[step_i] if step_i < len(steps) else {}
+    lay = None
+    if st.get("c"):
+        try:
+            lay = _hb.run(cv, st["c"], st.get("f", 1), book())
+        except Exception:  # noqa: BLE001 -- a picture never takes the page down
+            lay = None
+    elif st.get("img"):
+        lay = book().picture(st["img"])
+    _shot_seq[0] += 1
+    _shots[key] = (_shot_seq[0], lay)
+    return lay
+
+
+def _pic_draw(step_i):
+    def draw(cv, x, y, w, h):
+        th = ui.colors()
+        lay = _get_shot(cv, s.pid, step_i)
+        sw, sh = (lay.w, lay.h) if isinstance(lay, Image) else (_hb.STAGE_W, _hb.STAGE_H)
+        k = min(w // sw, h // sh)
+        if k >= 1:
+            tw, th_ = sw * k, sh * k
+        elif w * sh <= h * sw:
+            tw = w
+            th_ = max(1, (tw * sh + sw // 2) // sw)
+        else:
+            th_ = h
+            tw = max(1, (th_ * sw + sh // 2) // sh)
+        tx, ty = x + (w - tw) // 2, y
+        if lay is None:
+            cv.rectb(tx, ty, tw, th_, th["ink_dim"])
+            cv.print("NO PICTURE", tx + 8, ty + 8, th["ink_dim"])
+            return
+        if isinstance(lay, Image):
+            cv.image(lay, 0, 0, sw, sh, tx, ty, tw, th_)
+        else:
+            cv.blit565_resize(lay._buf, sw, sh, tx, ty, tw, th_)
+    return draw
+
+
+def _badge_draw(step_i):
+    def draw(cv, x, y, w, h):
+        if s.step_n <= 1:
+            return
+        th = ui.colors()
+        active = step_i == s.step_i
+        bg = th["accent"] if active else th["border"]
+        fg = th.get("on_accent", th["panel"]) if active else th["ink"]
+        side = min(w, h)
+        bx = x + (w - side) // 2
+        by = y + (h - side) // 2
+        cv.rect(bx, by, side, side, bg)
+        txt = str(step_i + 1)
+        cv.print(txt, bx + (side - len(txt) * 8) // 2, by + (side - 8) // 2, fg)
+    return draw
+
+
+def draw_sticky_dots(cv, x, y, w, h):
+    n = s.step_n
+    if n <= 1:
         return
-    if isinstance(lay, Image):
-        cv.image(lay, 0, 0, sw, sh, tx, ty, tw, th_)
-    else:
-        cv.blit565_resize(lay._buf, sw, sh, tx, ty, tw, th_)
+    th = ui.colors()
+    r = 3 if _room[3] else 2
+    gap = 4 if _room[3] else 3
+    active_w = r * 4
+    total_w = (n - 1) * (r * 2 + gap) + active_w
+    dx = x + max(0, w - total_w - 2)
+    cy = y + (h - r * 2) // 2
+    for i in range(n):
+        if i == s.step_i:
+            cv.rect(dx, cy, active_w, r * 2, th["accent"])
+            dx += active_w + gap
+        else:
+            cv.rect(dx, cy, r * 2, r * 2, th["border"])
+            dx += r * 2 + gap
+
+
+def draw_sticky_bar(cv, x, y, w, h):
+    n = s.step_n
+    if n <= 1:
+        return
+    th = ui.colors()
+    cv.rect(x, y, w, h, th["border"])
+    fw = w * (s.step_i + 1) // n
+    if fw > 0:
+        cv.rect(x, y, fw, h, th["accent"])
 
 
 def _search():
@@ -457,26 +623,44 @@ def _rows():
             ui.link("pick", "{.sub}", label="{.title}")
 
 
-def _step_body(pad=0):
-    """A step, placed (`_fit` sizes it): its heading with Copy beside it,
-    its code beside its picture (under it where the room is taller than
-    wide), its words under them, the stepper at its foot; the code and the
-    words each scroll in their own room."""
-    with ui.split("col", sizes="{body}", gap=_GAP, pad=pad):
-        with ui.split("row", sizes="{@desk?1* 112:1* 64}", gap=_GAP, pad=0):
-            ui.label("{step_h}", face="title")
-            ui.button("copy_code", label="{copied?Copied:Copy}", icon="{copied?check:copy}", shown="has_code")
-        with ui.split("row", sizes="{code_row}", gap=_GAP, pad=0, shown="has_code"):
-            ui.text_editor("code", look="ring")
-            ui.canvas("pic", draw_pic, reads=["pic_gen", "pid", "step_i"], mark=False, shown="has_pic && !stack")
-        ui.canvas("pic_under", draw_pic, reads=["pic_gen", "pid", "step_i"], mark=False, shown="pic_row")
-        ui.text_view("words", face="ui", wrap="word", links="links", on="follow")
-        with ui.row("pager", shown="step_word"):
-            ui.stepper("{step_word}", "prev", "next", grow=True)
+def _step_card(i):
+    with ui.group("", look="card", shown="s%d_on" % i):
+        with ui.split("row", sizes="{s%d_hdr}" % i, gap=_GAP, pad=0):
+            ui.canvas("sh%d" % i, _badge_draw(i), h=22, reads=["pid", "step_i", "step_n"],
+                      mark=False, shown="multi_step")
+            ui.label("{s%d_h}" % i, face="title")
+            ui.button("copy_step", arg=str(i),
+                      label="{copied_i = %d?Copied:Copy}" % i,
+                      icon="{copied_i = %d?check:copy}" % i,
+                      shown="s%d_has_c" % i)
+        ui.text_view(_wname(i), face="ui", wrap="word", links=_lname(i), on="follow",
+                     shown="s%d_has_w" % i)
+        with ui.split("row", sizes="{s%d_row}" % i, gap=_GAP, pad=0, shown="s%d_has_c" % i):
+            ui.text_editor(_cname(i), look="ring")
+            ui.canvas("pic%d" % i, _pic_draw(i), h="{s%d_pic_h}" % i,
+                      reads=["pic_gen", "pid"], mark=False, shown="s%d_side" % i)
+        ui.canvas("pic_u%d" % i, _pic_draw(i), h="{s%d_pic_h}" % i,
+                  reads=["pic_gen", "pid"], mark=False, shown="s%d_pic_u" % i)
+        with ui.group("", look="card", shown="s%d_has_t" % i):
+            ui.text_view("s%d_try" % i, face="ui", wrap="word", links="s%d_tl" % i, on="follow")
+
+
+def _chapter_body(pad=0):
+    """A chapter: pinned sticky `Step N of M` header above one `ui.scroll`
+    containing all numbered step cards and the next-chapter button."""
+    with ui.split("col", sizes="{body_sizes}", gap=2, pad=pad):
+        with ui.split("col", sizes="{@desk?24 2:18 2}", gap=2, pad=0, shown="multi_step"):
+            with ui.split("row", sizes="1* 72", gap=4, pad=0):
+                ui.label("{sticky_text}", face="caption", tone="value")
+                ui.canvas("sticky_dots", draw_sticky_dots, h=16, reads=["step_i", "step_n"], mark=False)
+            ui.canvas("sticky_bar", draw_sticky_bar, h=2, reads=["step_i", "step_n"], mark=False)
+        with ui.scroll("chapter"):
+            for i in range(MAX_STEPS):
+                _step_card(i)
+            ui.button("next_chapter", label="{next_ch_label}", kind="primary", shown="has_next_ch")
 
 
 def _code_menu():
-    """The code's menu, at the word a long press or a right click took."""
     with ui.popover("code_menu", anchor="code.word", shown="menu", close="close_menu", w="{@desk?200:140}"):
         with ui.menu(""):
             ui.item("copy", icon="copy")
@@ -494,7 +678,7 @@ def book_page():
                     _search()
                     with ui.group(""):
                         _rows()
-                _step_body()
+                _chapter_body()
         with ui.split("col", sizes="%d {@desk?%d:%d} 1*" % (_TABS, _FIELD, _FIELD_HH), gap=_GAP,
                       shown="one && !missing"):
             ui.tabs("part", "PARTS_SHORT", on="part_changed")
@@ -505,30 +689,26 @@ def book_page():
 
 def step_page():
     with ui.page("{title}"):
-        _step_body(_PAD)
+        _chapter_body(_PAD)
         _code_menu()
 
 
 class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, engine=uitree_editor.Engine)):
-    """The Handbook's Layer: the page's engine, and the two deep links the
-    Editor opens it with."""
+    """The Handbook's Layer: the page's engine, scroll-driven sticky step bar,
+    step-jump keys, and the deep links the Editor opens it with."""
 
     NEEDS = ("surface", "theme", "damage", "clipboard")
-    _back_to = None             # how Back past the page goes back to who opened it
-    _two = False                # the rail beside the page, as its last relayout found
+    _back_to = None
+    _two = False
 
     def open(self):
-        """The snippet's document read only, its copies the console's
-        clipboard's (`CodeEditor.clip`)."""
-        ed = self.engine.s._v["code"]
-        ed.read_only = True
-        ed.clip = self.ctx.clipboard
+        for i in range(MAX_STEPS):
+            ed = self.engine.s._v[_cname(i)]
+            ed.read_only = True
+            ed.clip = self.ctx.clipboard
         uitree_app.App.open(self)
 
     def show(self, pid, deep=True, back=None):
-        """Open on page `pid` (an Editor tab's "?"): the page alone where one
-        view shows, Back past it running `back` (the Editor's way back to
-        itself, `leave`)."""
         self._back_to = back
         _want[0] = (pid, deep)
         del _trail[:]
@@ -542,8 +722,6 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
         self._damage.all()
 
     def start_here(self):
-        """Open on Start here's rail and its first page, wherever the book
-        was left (the kids desk's Handbook, `ConsoleSpine.open_app`)."""
         self._back_to = None
         _want[0] = None
         e = self.engine
@@ -555,8 +733,6 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
         self._damage.all()
 
     def relayout(self, w, h, fs, cs=None):
-        """Laid out again at `w` x `h`: a page the console asked for stands
-        alone once the rail no longer fits beside it (the window docked)."""
         self._two = _mode[0] = self.desk and w * 3 > h * 4
         uitree_app.App.relayout(self, w, h, fs, cs)
         if not _mode[0] and _want[0] is not None:
@@ -564,60 +740,89 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
             e.run(_alone, action="console")
             ui.commit(e)
 
+    # -- step-jumping keys (PgUp/PgDn, T-Deck Q/E on step_page, gamepad L/R)
+
+    _jump_ev = 0
+
+    def handle_input(self, inp):
+        e = self.engine
+        ev = getattr(inp, "key_event", 0) or 0
+        new_ev = ev != self._jump_ev
+        self._jump_ev = ev
+        code = (ev & 0xFFFF) if new_ev else 0
+        in_chapter = _mode[0] or len(e.pages) >= 2
+        if in_chapter and s.multi_step and not self.typing() and not e.popover_shown():
+            ch = getattr(inp, "typed", 0)
+            go = 0
+            if code == _KEY_PGUP or ch == _KEY_PGUP or inp.pressed("l"):
+                go = -1
+            elif code == _KEY_PGUP + 1 or ch == _KEY_PGUP + 1 or inp.pressed("r"):
+                go = 1
+            elif len(e.pages) >= 2 and ch in (ord("q"), ord("Q")):
+                go = -1
+            elif len(e.pages) >= 2 and ch in (ord("e"), ord("E")):
+                go = 1
+            if go:
+                e.run(prev if go < 0 else next_step, action="console")
+                ui.commit(e)
+                self._damage.all()
+                return True
+        return uitree_app.App.handle_input(self, inp)
+
     # -- the code: a mouse selects in it, a long press or a right click takes a word
 
-    _mouse = None               # a mouse's clicks and selection in the code (`TextMouse`)
-    _held = False               # a mouse's press on the code, held
-    _on_code = False            # the last secondary press was on the code
+    _mouse = None
+    _held = False
+    _on_code = False
 
     def _cell(self, px, py):
-        """The code's (line, column) under (px, py), or None off its rows."""
+        """(code_key, line, col) under (px, py), or None off every code block."""
         e = self.engine
-        if not e.te_drawn("code"):
-            return None
-        got = _ud.text_at(e._ui, "code", px, py)
-        if got is None or got[0] >= len(e.s._v["code"].lines):
-            return None
-        return got
+        for i in range(s.step_n):
+            ck = _cname(i)
+            if not e.te_drawn(ck):
+                continue
+            got = _ud.text_at(e._ui, ck, px, py)
+            if got is not None and got[0] < len(e.s._v[ck].lines):
+                return ck, got[0], got[1]
+        return None
 
     def handle_pointer(self, px, py, click):
-        """A mouse's press on the code places its caret (a second and a
-        third press take the word and the line) and its drag selects, as in
-        the Code tab (`TextMouse`); a finger's drag scrolls it, and every
-        other press is the page's."""
         mouse = getattr(_ud.POINTER[0], "hovers", False)
         if (self._held or (click and mouse)) and not self.engine.popover_shown():
             got = self._cell(px, py)
             if got is not None or self._held:
-                ed = self.engine.s._v["code"]
+                if got is not None:
+                    _active_code[0] = got[0]
+                ck = _active_code[0]
+                ed = self.engine.s._v[ck]
                 m = self._mouse
                 if m is None:
                     m = self._mouse = TextMouse()
                 if click:
                     self._held = True
-                    m.press(ed, got[0], got[1], False, _ticks_ms())
+                    m.press(ed, got[1], got[2], False, _ticks_ms())
                 elif getattr(self._surf.pointer(), "down", False):
                     if got is not None:
-                        m.drag(ed, got[0], got[1])
+                        m.drag(ed, got[1], got[2])
                 else:
                     self._held = False
                     m.release(ed)
-                self.engine.s._ver["code"] += 1
+                self.engine.s._ver[ck] += 1
                 self._damage.all()
                 return True
         return uitree_app.App.handle_pointer(self, px, py, click)
 
     def context(self, x, y):
-        """A secondary press: on the code, the word there taken
-        (the document's `take_word`, the selection kept where the press is in it)
-        and its menu opened at it (`context_menu`); elsewhere the page's."""
         got = self._cell(x, y)
         self._on_code = got is not None
         if got is None:
             return uitree_app.App.context(self, x, y)
+        ck, row, col = got
+        _active_code[0] = ck
         e = self.engine
-        e.s._v["code"].take_word(got[0] + 1, got[1] + 1)
-        e.s._ver["code"] += 1
+        e.s._v[ck].take_word(row + 1, col + 1)
+        e.s._ver[ck] += 1
         return True
 
     def context_menu(self):
@@ -630,9 +835,22 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
             return True
         return uitree_app.App.context_menu(self)
 
+    def _step_ys(self):
+        """Content-relative y offsets of each step card inside `chapter`."""
+        e = self.engine
+        if e._x is None or s.step_n <= 1:
+            return ()
+        r0 = e._x.rect("sh0")
+        if r0 is None:
+            return ()
+        y0 = r0[1]
+        ys = [0]
+        for i in range(1, s.step_n):
+            ri = e._x.rect("sh%d" % i)
+            ys.append(max(0, ri[1] - y0) if ri is not None else ys[-1])
+        return ys
+
     def draw(self, dt):
-        """The page; a step fitted again first (`_fit`) where the room it
-        draws in moved, and after where the hints band under it did."""
         cv = self._surf.canvas()
         r = self.content(cv)
         fs = max(1, getattr(cv, "font_scale", 1))
@@ -641,19 +859,36 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
             _room[0], _room[1], _room[2], _room[3] = r[2], r[3], fs, self.desk
             e.run(_fit, action="console")
             ui.commit(e)
+        if _jump_y[0] is not None:
+            e.scroll_to("chapter", _jump_y[0])
+            _jump_y[0] = None
         uitree_app.App.draw(self, dt)
-        b = e.band_rect()
-        bh = b[3] if b is not None else _room[4] if e.band else 0
-        if bh != _room[4]:
-            _room[4] = bh
-            e.run(_fit, action="console")
-            ui.commit(e)
-            self._damage.all()
+        in_chapter = _mode[0] or len(e.pages) >= 2
+        if not in_chapter:
+            return
+        sy = e.scroll_y("chapter")
+        _last_sy[0] = sy
+        if s.step_n > 1:
+            ys = self._step_ys()
+            if ys:
+                if _jump_step[0] is not None:
+                    ti = max(0, min(_jump_step[0], len(ys) - 1))
+                    _jump_step[0] = None
+                    e.scroll_to("chapter", ys[ti])
+                    self._damage.all()
+                else:
+                    cur = 0
+                    for i, ry in enumerate(ys):
+                        if ry <= sy + 24:
+                            cur = i
+                    if cur != s.step_i:
+                        def _upd():
+                            _sync_step_meta(cur)
+                        e.run(_upd, action="console")
+                        ui.commit(e)
+                        self._damage.all()
 
     def back(self):
-        """A step back inside the book: to the page a link was followed from
-        first, but none past a page the Editor opened it on: Back leaves for
-        the Editor from there (`leave`)."""
         if _trail:
             e = self.engine
             e.run(unlink, action="console")
@@ -665,8 +900,6 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
         return uitree_app.App.back(self)
 
     def leave(self):
-        """Back past the page a deep link opened: to whoever opened it, the
-        book put back on its rail for its next open."""
         back, self._back_to = self._back_to, None
         if back is None:
             return False
@@ -680,8 +913,6 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
         return True
 
     def lookup(self, word, deep=True):
-        """Open on the verb page `word` names; False, and nothing shown,
-        where no verb page answers to it."""
         pid = book().verb(word)
         if pid is None:
             return False
@@ -689,15 +920,12 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
         return True
 
     def word_at(self, line, col):
-        """The name under column `col` of `line` (`handbook_book.word_at`)."""
         return _hb.word_at(line, col)
 
     def book_verb(self, word):
-        """The verb page `word` names, or None."""
         return book().verb(word) if word else None
 
     def page_for_tab(self, tab):
-        """The page an Editor tab's "?" opens."""
         return book().for_tab(tab) or _TAB_PAGES.get(tab, "hero")
 
     def close(self):
@@ -705,6 +933,4 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
         _want[0] = None
         del _trail[:]
         _mode[1] = False
-        if _shot[1] is not None and not isinstance(_shot[1], Image):
-            _shot[1].release()
-        _shot[0] = _shot[1] = None
+        _release_shots()
