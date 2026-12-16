@@ -495,6 +495,7 @@ NOT_REGISTRABLE = frozenset((
     "Image",                               # a constructor, likewise
     "scene", "load_scene", "actors",       # rows of actors: prelude + C
     "touching", "move_actor", "move_actor_to", "remove_actor", "draw_scene",
+    "add_actor",
     "open_editor",                         # an editor handle: prelude + handles
     "on_net",                              # takes a function: prelude + handles
     "_minimise", "_restore", "moy_action", "moy_open",   # the state's own (LUA_EVENTS)
@@ -605,8 +606,9 @@ do
   -- table -- a.tag / a.tile / a.x / a.y / a.flip / a.flags, the same names the
   -- Python rows carry. The scene texts are the run's, parsed in C
   -- (native/moycore/moycore_scene.h's __scene_rows), and the live world is
-  -- these tables: actors()/touching()/move_actor()/remove_actor() are Lua over
-  -- it and draw_scene() is C over it, so no row crosses into Python.
+  -- these tables: actors()/touching()/move_actor()/remove_actor()/add_actor()
+  -- are Lua over it and draw_scene() is C over it, so no row crosses into
+  -- Python.
   --
   -- The rules are widgets.Scenes' and SceneWorld's: scene(name) answers a
   -- named scene's rows without switching the active one, each scene parsed
@@ -726,6 +728,17 @@ do
         return
       end
     end
+  end
+
+  function add_actor(tag, tile, x, y)
+    local w = world()
+    if #w >= 256 then
+      error("add_actor: a run holds at most 256 live actors", 2)
+    end
+    local a = { tag = tostring(tag), tile = itrunc(tile), x = itrunc(x),
+                y = itrunc(y), flip = 0, flags = {} }
+    w[#w + 1] = a
+    return a
   end
 
   function draw_scene()

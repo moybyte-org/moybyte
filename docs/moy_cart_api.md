@@ -423,38 +423,32 @@ A compiled cart reads them through `moybyte.scenes`
 
 ```python
 def _init():
-    global coins, px, py
-    coins = []
-    for a in scene():                 # spawn whatever was placed
+    for a in scene():                 # what was placed
         if a.tag == "coin":
-            coins.append([a.x, a.y])
-        elif a.tag == "player":
-            px, py = a.x, a.y
+            add_actor("shine", 7, a.x, a.y - 8)
 ```
 
 ```lua
 function _init()
-  coins = {}
-  for _, a in ipairs(scene()) do      -- spawn whatever was placed
+  for _, a in ipairs(scene()) do      -- what was placed
     if a.tag == "coin" then
-      coins[#coins + 1] = { a.x, a.y }
-    elseif a.tag == "player" then
-      px, py = a.x, a.y
+      add_actor("shine", 7, a.x, a.y - 8)
     end
   end
 end
 ```
 
-Treat the rows as read-only — a game's *changing* state belongs in your own
-variables (and `pmem` for what should survive), not written back into the scene.
+Treat the rows as read-only — a game's *changing* state belongs in the actor
+world below (and `pmem` for what should survive), not written back into the scene.
 
 ### The actor world (`#109`)
 
 `scene()` is the placement you authored (read-only, never changes). Its **live,
-playable projection** is the *actor world* — the same actors, but you can move and
-remove them and the changes stick from frame to frame. It's built for you from the
-active scene the first time you touch it, and starts fresh from the scene on every
-run and at every `load_scene`. These are the cart-API mirrors of the **Actors** blocks (a coin collector is
+playable projection** is the *actor world* — the same actors, but you can move,
+remove and add them and the changes stick from frame to frame. It's built for you
+from the active scene the first time you touch it (a cart with no scenes starts with
+an empty world), and starts fresh from the scene on every run and at every
+`load_scene`, which clears the actors code added too. These are the cart-API mirrors of the **Actors** blocks (a coin collector is
 ~8 blocks) — a kid who graduates to code calls exactly what they used to click.
 
 | call | does |
@@ -465,15 +459,19 @@ run and at every `load_scene`. These are the cart-API mirrors of the **Actors** 
 | `move_actor(a, dx, dy)` | nudge actor `a` by `(dx, dy)` world pixels |
 | `move_actor_to(a, x, y)` | place actor `a` at world `(x, y)` |
 | `remove_actor(a)` | take actor `a` out of the world (a collected coin, a dead enemy) |
+| `add_actor(tag, tile, x, y)` | a new live actor of `tag` drawing sheet tile `tile` at world `(x, y)`, answered so you can keep it (`.flip` 0, no `.flags`). It joins the end of the list, so it draws after every other actor. A run holds at most 256 live actors; one more is an error |
 | `draw_scene()` | draw every remaining actor at its position with `spr` (list order = z-order, `.flip` respected) |
 
-A full coin collector, in code (the **Actors** blocks compile to exactly this):
+A full coin collector, in code — the actors made in `_init`, so it plays with no
+scene at all, and the win read from what's left:
 
 ```python
-score = 0
+def _init():
+    for i in range(5):
+        add_actor("coin", 2, 16 + i * 40, 60)
+    add_actor("player", 1, 16, 100)
 
 def _update(dt):
-    global score
     for player in actors("player"):
         if btn("left"):  move_actor(player, -2, 0)
         if btn("right"): move_actor(player, 2, 0)
@@ -482,18 +480,23 @@ def _update(dt):
     for coin in actors("coin"):
         if touching(coin, "player"):
             remove_actor(coin)
-            score = score + 1
 
 def _draw():
     cls(col("dark_blue"))
     draw_scene()
-    print("SCORE " + str(score), 4, 4, col("white"))
+    if not actors("coin"):
+        print("ALL COINS!", 4, 4, col("white"))
 ```
 
 …and the same cart in Lua, call for call:
 
 ```lua
-score = 0
+function _init()
+  for i = 0, 4 do
+    add_actor("coin", 2, 16 + i * 40, 60)
+  end
+  add_actor("player", 1, 16, 100)
+end
 
 function _update(dt)
   for _, player in ipairs(actors("player")) do
@@ -505,7 +508,6 @@ function _update(dt)
   for _, coin in ipairs(actors("coin")) do
     if touching(coin, "player") then
       remove_actor(coin)
-      score = score + 1
     end
   end
 end
@@ -513,15 +515,22 @@ end
 function _draw()
   cls(col("dark_blue"))
   draw_scene()
-  print("SCORE " .. score, 4, 4, col("white"))
+  if #actors("coin") == 0 then
+    print("ALL COINS!", 4, 4, col("white"))
+  end
 end
 ```
 
+Play again is the same two steps: take every actor out
+(`for a in actors(): remove_actor(a)`) and call `_init()`; a cart whose actors
+come from a scene calls `load_scene` with its name instead.
+
 The **Actors** block category gives you the no-loop version of the same thing:
-*for each `player` actor → move actor with the buttons*, *for each `coin` actor → if
-actor touching `player`? → remove actor, change score by 1*, then *clear*, *draw
-scene*, *write score*. Inside a *for each … actor* block, "actor" always means the
-one it's currently looping over. (`system_carts/moybyte.coin_quest.moy` is the built-in demo.)
+*add `coin` actor sprite 2 at x … y …* under *when program starts*, *for each
+`player` actor → move actor with the buttons*, *for each `coin` actor → if actor
+touching `player`? → remove actor*, then *clear* and *draw scene*. Inside a *for
+each … actor* block, "actor" always means the one it's currently looping over.
+(`system_carts/moybyte.coin_quest.moy` is the built-in demo.)
 
 A platformer adds the map: *draw the map* under *camera to x y*, so each level is
 a region of the one tilemap the camera looks at, and *map at x y has flag 0?* to

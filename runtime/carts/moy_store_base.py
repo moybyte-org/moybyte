@@ -252,14 +252,14 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
 # tools/api_level.py writes the fingerprint line below, the tables at this level,
 # and tests/test_api_level.py fails a table that moves without it (once frozen,
 # without a bump).
-API_LEVEL = 5
+API_LEVEL = 6
 # Frozen (owner, 2026-12-08): a table that moves without the level going up
 # is red. Level 1 is the API before the image verbs; level 2 adds them
 # (cart_verbs.IMAGE_DRAWS, moybyte.images' image_sspr); level 3 adds the OS
 # row moy_present_lut; level 4 the text editor's look="ring"; level 5 a prose
-# text view's links (links=, on=).
+# text view's links (links=, on=); level 6 the cart verb add_actor.
 API_FROZEN = True
-# API fingerprint: level 5 sha256 6cf31f4e92d79c86d41d9f9f877774327e971b27c650f79b8adf9a43a1816828
+# API fingerprint: level 6 sha256 30e96a5c3ac8c9b93655c473797f2425f338fbba01a9f2596ae6c8f788ecb023
 API_LOWEST = 1
 
 

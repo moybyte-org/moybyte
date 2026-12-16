@@ -815,6 +815,7 @@ def _verbs():
             ns["move_actor"] = _world.move
             ns["move_actor_to"] = _world.move_to
             ns["remove_actor"] = _world.remove
+            ns["add_actor"] = _world.add
             ns["draw_scene"] = draw_scene
         return ns
 

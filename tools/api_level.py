@@ -220,6 +220,8 @@ LEVEL_2_IMPORTS = (("moybyte.images", "image_sspr"),)
 _MAKES_IMAGE = re.compile(r"\b(?:image|Image)\s*\(")
 _SSPR = re.compile(r"\bsspr\b")
 _LUA_SPR = re.compile(r"(?<![.:\w])spr\s*\(\s*(\w+)")
+# Level 6, add_actor: a cart that makes an actor in code.
+_ADDS_ACTOR = re.compile(r"(?<![.:\w])add_actor\s*\(")
 _SOURCE = (".py", ".lua")
 _NATIVE_SOURCE = (".c", ".h", ".cc", ".cpp", ".rs", ".zig", ".wat")
 
@@ -283,9 +285,9 @@ def _texts(folder, suffixes):
 
 
 def source_level(folder):
-    """(the level the cart folder's files show it uses, why): 2 for a
-    level-2 surface (LEVEL_2_IMPORTS, sspr beside an Image, a Lua screen spr
-    of an Image), else the lowest."""
+    """(the level the cart folder's files show it uses, why): 6 for a
+    source that calls add_actor, 2 for a level-2 surface (LEVEL_2_IMPORTS,
+    sspr beside an Image, a Lua screen spr of an Image), else the lowest."""
     wasm = os.path.join(folder, "main.wasm")
     if os.path.isfile(wasm):
         with open(wasm, "rb") as f:
@@ -299,6 +301,9 @@ def source_level(folder):
                 if re.search(r"\b%s\b" % name, text):
                     return 2, "%s calls %s.%s" % (n, mod, name)
     texts = list(_texts(folder, _SOURCE))
+    for n, text in texts:
+        if _ADDS_ACTOR.search(text):
+            return 6, "%s calls add_actor" % n
     if not any(_MAKES_IMAGE.search(t) for _n, t in texts):
         return 1, None
     for n, text in texts:
