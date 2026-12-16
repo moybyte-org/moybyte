@@ -2425,11 +2425,9 @@ def _pages_plan(ws, cfg):
 
     def crash():
         cg._native = _GoldenCrash()
-        del cg._dump[:]
 
     def usb():
         cg._native = _CRASH_NATIVE
-        del cg._dump[:]
         d = ws.usb_drive = usb_drive.UsbDrive(_GoldenLever(), lambda: None, lambda: None,
                                               lambda: True, dev_channel=True)
         d.on = d._had = True
@@ -3087,7 +3085,6 @@ def _leave(ws, kind):
     ui_draw.keys_docked(False)
     ws.app("terminal").close_session()   # ...and the shell's session
     crash_guard._native = _CRASH_NATIVE  # ...and the kernel's crash record
-    del crash_guard._dump[:]
 
 
 def _capture(cfg, config_name, carts_dir, golden, moved):

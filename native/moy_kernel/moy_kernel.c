@@ -313,20 +313,34 @@ uint32_t moy_kernel_build(void) {
 // The core dump a panic wrote to the coredump partition (sdkconfig.board's
 // CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH; tools/coredump.py reads it): its size
 // once its checksum holds, else 0. A board on a table without the partition,
-// or an image built without the dump, reads 0.
-uint32_t moy_kernel_dump(void) {
+// or an image built without the dump, reads 0. It is read once, at the start
+// before first light (dump_read): the IDF's check reads the whole dump 32
+// bytes at a time, each read a flash operation that halts the other core
+// through its IPC task, so the check costs a boot with a dump ~25 ms of both
+// cores, and the boot animation plays on core 0 from first light while the
+// console, on core 1, asks for the size (the dev channel's `state`).
+static uint32_t s_dump;
+
+static void dump_read(void) {
 #if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH
     size_t addr = 0, size = 0;
     if (esp_core_dump_image_check() == ESP_OK && esp_core_dump_image_get(&addr, &size) == ESP_OK) {
-        return (uint32_t)size;
+        s_dump = (uint32_t)size;
     }
 #endif
-    return 0;
+}
+
+uint32_t moy_kernel_dump(void) {
+    return s_dump;
 }
 
 bool moy_kernel_dump_clear(void) {
 #if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH
-    return esp_core_dump_image_erase() == ESP_OK;
+    if (esp_core_dump_image_erase() != ESP_OK) {
+        return false;
+    }
+    s_dump = 0;
+    return true;
 #else
     return false;
 #endif
@@ -1315,6 +1329,9 @@ static void moy_vm_task(void *pvParameter) {
     if (err != ESP_OK) {
         ESP_LOGE("esp_init", "can't create event loop: 0x%x\n", err);
     }
+
+    // MOY: the core dump's size, before the boot animation takes core 0.
+    dump_read();
 
     // MOY: the boot decision; the floor in place of a start.
     moy_boot_decision_t d = moy_kernel_decide();
