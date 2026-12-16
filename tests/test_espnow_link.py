@@ -14,6 +14,7 @@ inside a guarded method), which is what lets the whole handshake and a full
 two-console match run here instead of only on glass.
 """
 
+import ctypes
 import types
 
 import pytest
@@ -932,6 +933,84 @@ def _run(a, b, wsa, wsb, frames):
         ok.append((ra, rb))
         assert clock_ticks
     return ok
+
+
+IN_WANT = 2          # moy_match.h's MOY_MATCH_IN_WANT
+
+
+def _inputs_from(air, mac):
+    """Every input packet `mac` puts on the air from now on, kept in order
+    (the air carries each as it did)."""
+    seen = []
+    carry = air.carry
+
+    def tap(src, dst, payload):
+        p = bytes(payload)
+        if src == mac and len(p) >= 23 and p[1] == moy_espnow.T_INPUT:
+            seen.append(p)
+        carry(src, dst, payload)
+    air.carry = tap
+    return seen
+
+
+def test_an_input_packet_wants_exactly_while_its_console_lacks_the_peers_input():
+    """POLL AND REPLY (native/moy_net/moy_radio.h): an input packet says
+    MOY_MATCH_IN_WANT while its sender lacks the peer's input for the frame
+    it waits for, which makes it a poll the peer's radio service answers at
+    once; on a clean air a console that holds what it needs sends none.
+    Each packet's peek (moy_match_rt_peek, what the radio service reads)
+    gives its session, newest frame, wait and want."""
+    from runtime import moy_play as host_play
+    air, clock, a, b = _pair(lambda ws, title: True)
+    wsa, wsb = _Ws(), _Ws()
+    _start_lobby(a, b, clock, wsa, wsb, "Brick Siege")
+    _run(a, b, wsa, wsb, 6)
+    from_a = _inputs_from(air, a.mac)
+    _run(a, b, wsa, wsb, 20)
+    assert from_a and not any(p[22] & IN_WANT for p in from_a), \
+        "a console that holds the peer's inputs polls nobody"
+    # B's packets stop reaching A: A stalls on its frame, and every packet it
+    # sends while it does is a poll for that frame.
+    carry = air.carry
+
+    def deaf_to_b(src, dst, payload):
+        if src != b.mac:
+            carry(src, dst, payload)
+    air.carry = deaf_to_b
+    for _ in range(8):                  # what A holds of B's lead plays out
+        clock.advance(moy_espnow.LOCK_MS)
+        a.poll(wsa)
+        if wsa.netplay.advance(0, clock()) == 0:
+            break
+    stuck = wsa.netplay.frame
+    del from_a[:]
+    for _ in range(6):
+        clock.advance(moy_espnow.LOCK_MS)
+        a.poll(wsa)
+        assert wsa.netplay.advance(0, clock()) == 0
+    assert wsa.netplay.frame == stuck
+    assert from_a and all(p[22] & IN_WANT for p in from_a)
+    s, n = ctypes.c_uint8(), ctypes.c_bool()
+    newest, wait = ctypes.c_uint16(), ctypes.c_uint16()
+    peek = host_play._lib().moy_match_rt_peek
+    peek.argtypes = [ctypes.c_char_p, ctypes.c_size_t] + [ctypes.c_void_p] * 4
+    peek.restype = ctypes.c_int
+    p = from_a[-1]
+    assert peek(p, len(p), ctypes.byref(s), ctypes.byref(n), ctypes.byref(newest),
+                ctypes.byref(wait)) == 1
+    assert (s.value, n.value, wait.value) == (p[2], True, stuck)
+    assert newest.value == stuck + wsa.netplay.delay
+    beacon = bytes([moy_espnow.PROTO if hasattr(moy_espnow, "PROTO") else 4,
+                    moy_espnow.T_BEACON]) + bytes(30)
+    assert peek(beacon, len(beacon), ctypes.byref(s), ctypes.byref(n), ctypes.byref(newest),
+                ctypes.byref(wait)) == 0, "only an input packet is real-time"
+    # B is heard again: A plays on, and wants no more.
+    air.carry = carry
+    _run(a, b, wsa, wsb, 4)
+    del from_a[:]
+    _run(a, b, wsa, wsb, 10)
+    assert wsa.netplay.frame > stuck
+    assert from_a and not any(p[22] & IN_WANT for p in from_a)
 
 
 def test_two_consoles_play_one_game_over_the_radio():

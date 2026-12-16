@@ -1,5 +1,7 @@
 // The radio link's owner (moy_link.h).
 
+#include "moy_platform.h"
+
 #include "moy_kmem.h"
 
 #include "moy_link.h"
@@ -15,6 +17,9 @@
 #include "esp_now.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "moy_radio.h"
+#include "moy_tasks.h"
 
 // The ring and the latch over it: the WiFi task's callback writes, the frame
 // reads, and neither holds the latch for more than one record's copy. The
@@ -23,15 +28,136 @@
 static moy_link_ring_t s_ring;
 static portMUX_TYPE s_latch = portMUX_INITIALIZER_UNLOCKED;
 static int s_up;
-// Parallel per-record RSSI ring aligned with `s_ring` puts/gets (64 entries).
-// When the ring wraps or drops, `s_rssi_n` stays bounded; a frame with no
-// `rx_ctrl` (C6 shim without RSSI yet) records `has = 0` so callers see None.
+// Parallel per-record RSSI ring aligned with `s_ring` puts/gets (64 entries,
+// in the link's block below). When the ring wraps or drops, `s_rssi_n` stays
+// bounded; a frame with no `rx_ctrl` (C6 shim without RSSI yet) records
+// `has = 0` so callers see None.
 #define RSSI_CAP 64u
-static int8_t s_rssi_val[RSSI_CAP];
-static uint8_t s_rssi_has[RSSI_CAP];
 static uint8_t s_rssi_head, s_rssi_n;
 static int8_t s_last_rssi;
 static bool s_last_has;
+
+// THE SERVICE (docs/os_2026-11/between_apps.md §6, #350). Every frame the
+// link sends goes on one of moy_radio.h's two lanes under the latch, and the
+// service's task hands the radio the frame the lanes choose: woken by a
+// send, by a frame heard that a reply answers (the callback peeks every
+// frame), and by the real-time lane's resend clock. It runs on core 0 above
+// lwIP's task (and below the WiFi driver's), so a TCP burst never holds a
+// match's input, and it is the radio's one sender, which the P4s' C6 shim
+// asks of esp_now_send. It is made at the link's first start and lives for
+// good, idle while the link is down; its stack is PSRAM (moy_tasks.h's RADIO
+// row): it touches no flash and the radio copies every frame it is handed.
+// The lanes, their ring, the frame the task hands out and the RSSI ring are
+// one block made with the receive ring and given back with it at the stop
+// (the lanes' counts go with it), so the link's statics are a few words: a
+// C3 Zero pins its static DRAM.
+#ifdef MOY_HAS_PSRAM
+#define LINK_QUEUE (16u * 1024u)        // the reliable lane's ring: eleven v2 frames
+#else
+#define LINK_QUEUE (4u * 1024u)         // internal SRAM: two v2 frames, sixteen v1
+#endif
+typedef struct {
+    moy_radio_t lanes;
+    uint8_t queue[LINK_QUEUE];
+    uint8_t tx[MOY_LINK_MAX];           // the frame the task hands the radio
+    int8_t rssi_val[RSSI_CAP];
+    uint8_t rssi_has[RSSI_CAP];
+} lane_block_t;
+static lane_block_t *s_lb;
+static TaskHandle_t s_task;
+static int (*s_peek)(const uint8_t *, size_t, struct moy_radio_rt *);
+static volatile bool s_busy;            // the task holds a frame between next and sent
+static bool s_rt_off;                   // moy_link_realtime(false)
+
+static uint32_t now_ms(void) {
+    return (uint32_t)moy_now_ms();
+}
+
+static void radio_task(void *arg) {
+    (void)arg;
+    uint8_t mac[6];
+    for (;;) {
+        uint32_t now = now_ms();
+        uint32_t n = 0;
+        int lane = MOY_RADIO_NONE;
+        uint32_t wait = UINT32_MAX;
+        uint8_t *tx = NULL;
+        portENTER_CRITICAL(&s_latch);
+        if (s_up && s_lb != NULL) {
+            tx = s_lb->tx;
+            lane = moy_radio_next(&s_lb->lanes, now, mac, tx, MOY_LINK_MAX, &n);
+            wait = lane != MOY_RADIO_NONE ? 0u : moy_radio_wait_ms(&s_lb->lanes, now);
+        }
+        s_busy = lane != MOY_RADIO_NONE;
+        portEXIT_CRITICAL(&s_latch);
+        if (lane != MOY_RADIO_NONE) {
+            bool ok = esp_now_send(mac, tx, n) == ESP_OK;
+            portENTER_CRITICAL(&s_latch);
+            moy_radio_sent(&s_lb->lanes, lane, ok, now);
+            s_busy = false;
+            portEXIT_CRITICAL(&s_latch);
+            if (!ok) {
+                vTaskDelay(1);          // the radio's buffers are full: a tick
+            }
+            continue;
+        }
+        if (wait == 0u) {
+            vTaskDelay(1);
+            continue;
+        }
+        (void)ulTaskNotifyTake(pdTRUE, wait == UINT32_MAX ? portMAX_DELAY : moy_ticks_by(wait));
+    }
+}
+
+static void wake(void) {
+    if (s_task != NULL) {
+        xTaskNotifyGive(s_task);
+    }
+}
+
+// Until the lanes have handed the radio all they hold (a frame before a
+// channel or rate move, or a stop's BYE), at most FLUSH_US: the task runs on
+// the other core above the VM, so this is a few microseconds of yields.
+#define FLUSH_US 3000
+static void flush(void) {
+    int64_t end = moy_now_us() + FLUSH_US;
+    wake();
+    for (;;) {
+        portENTER_CRITICAL(&s_latch);
+        bool idle = s_lb == NULL || (moy_radio_idle(&s_lb->lanes) && !s_busy);
+        portEXIT_CRITICAL(&s_latch);
+        if (idle || !s_up || moy_now_us() > end) {
+            return;
+        }
+        taskYIELD();
+    }
+}
+
+void moy_link_peek(int (*peek)(const uint8_t *p, size_t n, struct moy_radio_rt *out)) {
+    s_peek = peek;
+}
+
+void moy_link_realtime(bool on) {
+    s_rt_off = !on;
+}
+
+void moy_link_lanes(moy_link_lanes_t *out) {
+    memset(out, 0, sizeof(*out));
+    portENTER_CRITICAL(&s_latch);
+    if (s_lb != NULL) {
+        const moy_radio_t *l = &s_lb->lanes;
+        out->rt_puts = l->rt_puts;
+        out->rt_sent = l->rt_sent;
+        out->rt_replaced = l->rt_replaced;
+        out->rt_replies = l->rt_replies;
+        out->rt_resent = l->rt_resent;
+        out->rt_failed = l->rt_failed;
+        out->rel_sent = l->rel_sent;
+        out->rel_full = l->rel_full;
+        out->rel_failed = l->rel_failed;
+    }
+    portEXIT_CRITICAL(&s_latch);
+}
 
 static void on_recv(const esp_now_recv_info_t *info, const uint8_t *data,
                     int len) {
@@ -40,21 +166,44 @@ static void on_recv(const esp_now_recv_info_t *info, const uint8_t *data,
     }
     bool has = info->rx_ctrl != NULL;
     int8_t rssi = has ? (int8_t)info->rx_ctrl->rssi : 0;
+    moy_radio_rt_t rt;
+    bool polls = s_peek != NULL && !s_rt_off && s_peek(data, (size_t)len, &rt);
+    int reply = 0;
     portENTER_CRITICAL(&s_latch);
     if (moy_link_ring_put(&s_ring, info->src_addr, data, (uint32_t)len)) {
-        if (s_rssi_n < RSSI_CAP) {
+        if (s_lb != NULL && s_rssi_n < RSSI_CAP) {
             unsigned at = (unsigned)(s_rssi_head + s_rssi_n) % RSSI_CAP;
-            s_rssi_val[at] = rssi;
-            s_rssi_has[at] = has ? 1u : 0u;
+            s_lb->rssi_val[at] = rssi;
+            s_lb->rssi_has[at] = has ? 1u : 0u;
             s_rssi_n++;
         }
     }
+    if (polls) {
+        reply = s_lb != NULL && moy_radio_heard(&s_lb->lanes, &rt, now_ms());
+    }
     portEXIT_CRITICAL(&s_latch);
+    if (reply) {
+        wake();
+    }
 }
 
 int moy_link_start(uint32_t rxbuf) {
     if (s_up) {
         return ESP_OK;
+    }
+    if (s_task == NULL && !moy_task_spawn(MOY_TASK_RADIO, radio_task, NULL, &s_task)) {
+        s_task = NULL;
+        return ESP_ERR_NO_MEM;
+    }
+    if (s_lb == NULL) {
+        lane_block_t *lb = moy_kalloc(sizeof(lane_block_t), MOY_KMEM_PSRAM);
+        if (lb == NULL) {
+            return ESP_ERR_NO_MEM;
+        }
+        moy_radio_init(&lb->lanes, lb->queue, LINK_QUEUE);
+        portENTER_CRITICAL(&s_latch);
+        s_lb = lb;
+        portEXIT_CRITICAL(&s_latch);
     }
     if (s_ring.buf == NULL || s_ring.cap != rxbuf) {
         uint8_t *buf = moy_kalloc(rxbuf, MOY_KMEM_PSRAM);
@@ -95,10 +244,18 @@ void moy_link_stop(void) {
     if (!s_up) {
         return;
     }
+    flush();
     esp_now_unregister_recv_cb();
-    esp_now_deinit();
-    s_up = 0;
     portENTER_CRITICAL(&s_latch);
+    s_up = 0;
+    portEXIT_CRITICAL(&s_latch);
+    while (s_busy) {
+        taskYIELD();                    // the task's one send in hand
+    }
+    esp_now_deinit();
+    portENTER_CRITICAL(&s_latch);
+    lane_block_t *lb = s_lb;
+    s_lb = NULL;
     s_ring.head = s_ring.used = 0;
     s_rssi_head = s_rssi_n = 0;
     s_last_has = false;
@@ -109,6 +266,7 @@ void moy_link_stop(void) {
     s_ring.cap = 0;
     portEXIT_CRITICAL(&s_latch);
     moy_kfree(buf);
+    moy_kfree(lb);
 }
 
 bool moy_wifi_txp_lowered(void);   // the WiFi driver's (moy_net.h)
@@ -118,16 +276,26 @@ bool moy_wifi_txp_lowered(void);   // the WiFi driver's (moy_net.h)
 // frames above 1 Mbps its peers do not hear: that one sends at 1 Mbps,
 // whatever a match or a beam asks (docs/netplay_v1.md §4).
 int moy_link_rate(int rate) {
+    flush();
     if (moy_wifi_txp_lowered()) {
         rate = WIFI_PHY_RATE_1M_L;
     }
     return esp_wifi_config_espnow_rate(WIFI_IF_STA, (wifi_phy_rate_t)rate);
 }
 
+int moy_link_txpower(int set) {
+    if (set > 0) {
+        (void)esp_wifi_set_max_tx_power((int8_t)(set > 127 ? 127 : set));
+    }
+    int8_t q = 0;
+    return esp_wifi_get_max_tx_power(&q) == ESP_OK ? (int)q : -1;
+}
+
 int moy_link_channel(int set) {
     wifi_ap_record_t ap;
     bool assoc = esp_wifi_sta_get_ap_info(&ap) == ESP_OK;
     if (set > 0 && !assoc) {
+        flush();
         (void)esp_wifi_set_channel((uint8_t)set, WIFI_SECOND_CHAN_NONE);
     }
     uint8_t ch = 0;
@@ -174,15 +342,29 @@ int moy_link_send(const uint8_t mac[6], const uint8_t *data, size_t len) {
     if (!s_up) {
         return ESP_ERR_ESPNOW_NOT_INIT;
     }
-    return esp_now_send(mac, data, len);
+    if (len == 0 || len > moy_link_frame_max()) {
+        return ESP_ERR_ESPNOW_ARG;
+    }
+    moy_radio_rt_t rt;
+    bool real = s_peek != NULL && !s_rt_off && s_peek(data, len, &rt);
+    portENTER_CRITICAL(&s_latch);
+    int took = !s_up || s_lb == NULL ? 0
+               : real ? moy_radio_put_rt(&s_lb->lanes, mac, data, len, &rt)
+                      : moy_radio_put(&s_lb->lanes, mac, data, len);
+    portEXIT_CRITICAL(&s_latch);
+    if (!took) {
+        return s_up ? ESP_ERR_ESPNOW_NO_MEM : ESP_ERR_ESPNOW_NOT_INIT;
+    }
+    wake();
+    return ESP_OK;
 }
 
 int moy_link_recv(uint8_t mac[6], uint8_t *data, uint32_t cap) {
     portENTER_CRITICAL(&s_latch);
     int n = moy_link_ring_get(&s_ring, mac, data, cap);
-    if (n >= 0 && s_rssi_n > 0) {
-        s_last_has = s_rssi_has[s_rssi_head] != 0u;
-        s_last_rssi = s_rssi_val[s_rssi_head];
+    if (n >= 0 && s_rssi_n > 0 && s_lb != NULL) {
+        s_last_has = s_lb->rssi_has[s_rssi_head] != 0u;
+        s_last_rssi = s_lb->rssi_val[s_rssi_head];
         s_rssi_head = (uint8_t)((s_rssi_head + 1u) % RSSI_CAP);
         s_rssi_n--;
     } else {

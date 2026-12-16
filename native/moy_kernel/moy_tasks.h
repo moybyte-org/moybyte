@@ -119,6 +119,9 @@
 // the same core's cache as the shows' and lands while a frame paints. Its
 // stack is PSRAM: it touches no flash, and it lives from the desk's first
 // pointer to the reboot, so an internal one is the idle desk's for good.
+// The ESP-NOW link's service (native/moy_net/moy_link.c, THE SERVICE) runs
+// on core 0 above lwIP's task and below the WiFi driver's, its stack in
+// PSRAM: it touches no flash, and the radio copies every frame it is handed.
 // The `http` API's fetch (native/moy_net/moy_fetch.c) and the LoRa radio's
 // task (native/moy_net/moy_lora.c) have PSRAM stacks for the same reason:
 // neither touches flash, the radio's SPI moves its own buffers (never one
@@ -133,6 +136,7 @@
     X(MEDIA, "moy_media", MOY_MEDIA_STACK, MOY_MEDIA_PRIO, 0, 0) \
     X(FETCH, "moy_fetch", 6144, 5, 0, 1) \
     X(LORA, "moy_lora", 4096, 10, 0, 1) \
+    X(RADIO, "moy_radio", 3072, ESP_TASK_TCPIP_PRIO + 1, 0, 1) \
     X(USBDISK, "usbdisk", 4096, 5, 0, 0) \
     X(USBLIB, "usb_lib", 3072, 6, 0, 1) \
     X(USBCLI, "usb_cli", 4096, 5, 0, 1) \

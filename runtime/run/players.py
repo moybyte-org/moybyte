@@ -1365,6 +1365,16 @@ class EspNowLink:
         return (self.active, len(self.peers), s is not None,
                 None if s is None else s.frame)
 
+    def _lanes(self):
+        """The radio service's lanes' counts (moy_link.h's moy_link_lanes),
+        None where the radio has no lanes."""
+        lanes = getattr(self.radio, "lanes", None)
+        if lanes is None:
+            return None
+        k = ("rt_puts", "rt_sent", "rt_replaced", "rt_replies", "rt_resent", "rt_failed",
+             "rel_sent", "rel_full", "rel_failed")
+        return dict(zip(k, lanes()))
+
     def stats(self):
         m = self._m
         s = self.session
@@ -1378,6 +1388,7 @@ class EspNowLink:
             "channel": None if m is None else (-m.ch if m.pinned else m.ch),
             "channel_note": None if m is None else m.channel_note(self._ticks_ms()),
             "error": self.error or (m.error if m is not None and m.error else None),
+            "lanes": self._lanes(),
             "lobby": None if lob is None else {
                 "role": ("none", "host", "guest")[lob.role] if lob.role < 3 else lob.role,
                 "id": lob.id,
@@ -1396,6 +1407,7 @@ class EspNowLink:
                 "step_from": s.step_from,
                 "m_ema": s._m_ema, "waiting": s.waiting, "in": s.packets_in,
                 "out": s.packets_out, "peer_frame": s.last_peer_frame,
+                "stall_ms": s.stall_ms, "late_ms": s.late_ms,
                 "checks": s.checks, "desync": None if s.desync < 0 else s.desync,
                 "desync_kind": ("inputs", "worlds")[s.desync_kind - 1]
                 if s.desync >= 0 else None,

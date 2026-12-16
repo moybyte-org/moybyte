@@ -201,6 +201,10 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 #define MOY_MATCH_CHECKS 4
 #define MOY_MATCH_IN_HDR 23             // an input packet's header (22 + flags byte)
 #define MOY_MATCH_IN_PAUSED 1u          // flags bit 0: sender is paused (§3.5)
+// flags bit 1: the sender lacks the peer's input for the frame it waits for,
+// so the packet is a poll the peer's radio answers at once (POLL AND REPLY,
+// native/moy_net/moy_radio.h). A console that predates it reads past it.
+#define MOY_MATCH_IN_WANT 2u
 // A 60 Hz match that cannot keep its rate steps down to 30 for the rest of
 // the match: the host decides after a settled window ticked under STEP_BAR
 // percent of the rate and names the frame the step takes, STEP_LEAD frames
@@ -856,6 +860,12 @@ uint32_t moy_lockstep_hash(uint32_t h, const uint8_t *p, size_t n);
 // Ticks per second since the last call (the PERF line's net=); one reader.
 uint32_t moy_lockstep_tps(moy_match_t *m, uint32_t now);
 int32_t moy_lockstep_expand(const moy_match_t *m, uint32_t f16);
+// The radio's real-time lane's peek (native/moy_net/moy_radio.h): 1 when `p`
+// is an input packet, with its session, the newest frame it carries, the
+// frame its sender waits for (both the wire's 16 bits) and whether its
+// sender lacks that one (MOY_MATCH_IN_WANT); else 0.
+int moy_match_rt_peek(const uint8_t *p, size_t n, uint8_t *session, bool *want,
+                      uint16_t *newest, uint16_t *wait);
 
 // The layout's size and the session's offset, for a binding that maps it.
 size_t moy_match_size(void);

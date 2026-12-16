@@ -332,8 +332,9 @@ stack (Reticulum, Meshtastic) can be an app on any tier. Decisions
 One radio service owns each board radio's traffic, ESP-NOW first and LoRa
 beside it, and every user of that radio goes through it: a match, a beamed
 cart, an app's messages. Its body is `native/moy_net/moy_link.c`, which
-holds ESP-NOW's one receive slot and dispatches by frame type, and
-`native/moy_play/moy_match.c`, the match's protocol over it
+holds ESP-NOW's one receive slot and runs the service's task over its two
+lanes (`native/moy_net/moy_radio.h`), and `native/moy_play/moy_match.c`, the
+match's protocol over it, which dispatches by frame type
 (`docs/netplay_v1.md` §1). The order of work and its measurements are #350.
 Decisions (owner, 2026-11-27):
 

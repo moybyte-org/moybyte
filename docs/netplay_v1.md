@@ -23,7 +23,9 @@ and the measurement that settled it. Trackers **#65**, **#7**, **#99**, **#350**
 tape, `advance()` — and the link's protocol, in C (#224, sprint 4): the kernel's
 one instance owns the radio's receive ring for the whole console (ESP-NOW has
 one firmware-wide receive slot, held by `native/moy_net/moy_link.c`), dispatches
-by frame type and is polled from the loop's tail with no crossing into Python.
+by frame type and is polled from the loop's tail with no crossing into Python;
+every frame it sends leaves through the radio service's two lanes (§2, a lost
+input is answered on the radio's clock).
 `runtime/run/players.py` is the console's view of it: the radio's bring-up, the
 session's player slots, the cart it asks the console to open.
 `runtime/run/player.py` adopts a session, feeds it and lets go; a Lua run's
@@ -64,6 +66,21 @@ Fixed span is a deadlock: a console stalled past it drops out, and then each
 side waits on a frame the other has scrolled past. Two boards ran to frame ~150
 and froze solid with packets flowing both ways (2026-08-22) before that field
 existed.
+
+**A lost input is answered on the radio's clock** (2026-12-16, #350). Every
+frame the link sends goes on one of the radio service's two lanes
+(`native/moy_net/moy_radio.h`), and the service's own task hands the radio
+the frame they choose (`native/moy_net/moy_link.c`, THE SERVICE): an input
+packet is the real-time lane's one frame, the newest replacing one not yet
+sent, ahead of every other frame, which waits on the reliable lane. A packet
+whose sender lacks the peer's input for the frame it waits for says so
+(`MOY_MATCH_IN_WANT`): it is a poll, and the peer's service answers it at
+once with its own newest input packet, from the frame heard, without waiting
+for the peer's frame; while its own packet wants, the service resends it a
+few times on its own clock. A lost input then costs a round trip rather than
+the next tick of a console whose frame is slow (a collection, a heavy Python
+frame). What crosses is still the inputs, and a console still stalls without
+the one it owes.
 
 **Input delay is ADAPTIVE: it opens at one tick (33 ms at 30 Hz; a match
 across a page higher, below), rises under
