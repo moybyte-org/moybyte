@@ -74,7 +74,7 @@ def test_held_more_is_worse_for_a_part_and_the_gc_heap():
 def test_a_board_that_gets_better_is_told_to_tighten():
     d = at_entry("p4")
     d["heap sram free"] = -60.0
-    d[pd.PSRAM] = -965.4 + 10.0                 # inside the margin: no word
+    d[pd.PSRAM] = pd.ALLOWANCE["p4"][pd.PSRAM] + 10.0     # inside the margin: no word
     over, tighten = pd.judge("p4", d)
     assert over == []
     assert tighten == [("heap sram free", -60.0, -70.28)]

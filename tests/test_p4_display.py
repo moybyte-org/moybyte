@@ -976,6 +976,31 @@ def converge(comp):
     game(comp)
 
 
+def test_the_copy_of_the_game_is_one_buffer_and_goes_back_on_demand():
+    """A quiet game frame copies the game into the scratch; a larger game's
+    copy takes the smaller one's place, and drop_scratch (a run's end, the
+    canvas's release_fold) gives it back, made again by the next."""
+    with rotated() as (mod, comp, dsi, ppa, lit):
+        rows0 = len(glass_binding.rows())
+        converge(comp)
+        game(comp)
+        step(comp)
+        first = comp._scratch_buf
+        assert first is not None and len(glass_binding.rows()) == rows0 + 1
+        for _ in range(3):
+            comp.mark_game(GAME, 400, 300, 100, 50, 2, lambda: None, lambda: True, True)
+            step(comp)
+        assert comp._scratch_buf is not first and not first.live, "the smaller copy went"
+        assert len(glass_binding.rows()) == rows0 + 1, "one copy, never two"
+        comp.drop_scratch()
+        assert comp._scratch_buf is None and comp._scratch is None
+        assert len(glass_binding.rows()) == rows0, "the copy outlived its game"
+        converge(comp)
+        game(comp)
+        step(comp)
+        assert comp._scratch_buf is not None, "the next game's frame makes it again"
+
+
 def test_a_quiet_game_is_copied_and_scaled_in_one_queued_job():
     """The game canvas's copy is what the cart's next tick waits for: where
     the pipeline has copy_scale, the copy is its job's first transaction and

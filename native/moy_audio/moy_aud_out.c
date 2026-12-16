@@ -371,12 +371,12 @@ int moy_aud_out_rx_enable(int on) {
 int moy_aud_out_rx_read(void *buf, size_t bytes, size_t *got, uint32_t timeout_ms) {
 #ifdef AUD_DUPLEX
     *got = 0;
-    if (s_rx_lock == NULL || xSemaphoreTake(s_rx_lock, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
+    if (s_rx_lock == NULL || xSemaphoreTake(s_rx_lock, moy_ticks(timeout_ms)) != pdTRUE) {
         return -1;
     }
     int rc = -1;
     if (s_rx != NULL && s_rx_on) {
-        rc = i2s_channel_read(s_rx, buf, bytes, got, pdMS_TO_TICKS(timeout_ms)) == ESP_OK ? 0 : -1;
+        rc = i2s_channel_read(s_rx, buf, bytes, got, moy_ticks(timeout_ms)) == ESP_OK ? 0 : -1;
     }
     xSemaphoreGive(s_rx_lock);
     return rc;

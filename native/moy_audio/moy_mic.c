@@ -51,14 +51,14 @@ static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 #define UNLOCK()
 #endif
 
-// What the driver keeps, taken at the first open (a board's PSRAM): a console
-// whose apps never record pays a pointer for it.
+// What the driver keeps while a holder records, taken at its open (a board's
+// PSRAM) and given back at its close: a console nobody records on pays a
+// pointer for it.
 typedef struct {
     uint32_t head, count;
     uint32_t drops;
     volatile uint32_t owner;
     #ifdef MIC_BOARD
-    uint8_t dev;                        // the ES7210 on the kernel's bus, 0xff before
     volatile int run;
     uint32_t skip;                      // PDM: samples to drop while its filter settles
     TaskHandle_t task;
@@ -72,12 +72,18 @@ typedef struct {
 } mic_t;
 static mic_t *M;
 static uint32_t s_sim_rate;
+#ifdef MIC_BOARD
+static uint8_t s_dev = 0xff;            // the ES7210 on the kernel's bus, added once
+#endif
 
+// The ring's readers and its producer look M up under the lock its close
+// takes to give it back (give_back).
 void moy_mic_push(const int16_t *s, uint32_t n) {
+    LOCK();
     if (M == NULL || M->owner == 0) {
+        UNLOCK();
         return;
     }
-    LOCK();
     for (uint32_t i = 0; i < n; i++) {
         uint32_t at = (M->head + M->count) % MOY_MIC_RING;
         M->ring[at] = s[i];
@@ -92,10 +98,11 @@ void moy_mic_push(const int16_t *s, uint32_t n) {
 }
 
 int moy_mic_read(uint32_t owner, int16_t *out, uint32_t n) {
+    LOCK();
     if (owner == 0 || M == NULL || owner != M->owner) {
+        UNLOCK();
         return -MOY_MIC_EBADF;
     }
-    LOCK();
     uint32_t k = M->count < n ? M->count : n;
     for (uint32_t i = 0; i < k; i++) {
         out[i] = M->ring[(M->head + i) % MOY_MIC_RING];
@@ -113,7 +120,7 @@ int moy_mic_read(uint32_t owner, int16_t *out, uint32_t n) {
 #ifndef MIC_PDM
 static int reg(uint8_t r, uint8_t v) {
     uint8_t b[2] = { r, v };
-    return moy_bus_write(M->dev, b, 2) == MOY_BUS_OK ? 0 : -1;
+    return moy_bus_write(s_dev, b, 2) == MOY_BUS_OK ? 0 : -1;
 }
 
 // The ES7210 as an I2S slave, 16-bit Philips with all four inputs in TDM at
@@ -123,8 +130,8 @@ static int reg(uint8_t r, uint8_t v) {
 // all four in TDM; which input holds its microphone was not told apart on
 // glass, so the reader keeps the two slots' mean.
 static int es7210_init(void) {
-    if (M->dev == 0xff && moy_bus_add(MOY_MIC_ES7210_ADDR, 50, &M->dev) != MOY_BUS_OK) {
-        M->dev = 0xff;
+    if (s_dev == 0xff && moy_bus_add(MOY_MIC_ES7210_ADDR, 50, &s_dev) != MOY_BUS_OK) {
+        s_dev = 0xff;
         return -1;
     }
     static const uint8_t seq[][2] = {
@@ -328,6 +335,21 @@ uint32_t moy_mic_rate(void) {
     #endif
 }
 
+// The state given back once nobody holds it and the reader is gone (a reader
+// stop() could not end keeps it: its task still writes the ring).
+static void give_back(void) {
+    #ifdef MIC_BOARD
+    if (M->task != NULL) {
+        return;
+    }
+    #endif
+    LOCK();
+    mic_t *m = M;
+    M = NULL;
+    UNLOCK();
+    moy_kfree(m);
+}
+
 static int open_(uint32_t owner) {
     if (owner == 0 || !moy_mic_present()) {
         return -MOY_MIC_ENODEV;
@@ -337,9 +359,6 @@ static int open_(uint32_t owner) {
         if (M == NULL) {
             return -MOY_MIC_ENOMEM;
         }
-        #ifdef MIC_BOARD
-        M->dev = 0xff;
-        #endif
     }
     // The holder is the lease table's (moy_lease.h, MOY_LEASE_MIC); M->owner
     // is its copy for the producer, which reads it per buffer.
@@ -358,6 +377,7 @@ static int open_(uint32_t owner) {
         M->owner = 0;
         stop();
         moy_lease_let(owner, MOY_LEASE_MIC);
+        give_back();
         return rc;
     }
     #endif
@@ -372,8 +392,8 @@ static int close_(uint32_t owner) {
     #ifdef MIC_BOARD
     stop();
     #endif
-    M->head = M->count = 0;
     moy_lease_let(owner, MOY_LEASE_MIC);
+    give_back();
     return 0;
 }
 
@@ -407,11 +427,17 @@ uint32_t moy_mic_owner(void) {
 }
 
 uint32_t moy_mic_drops(void) {
-    return M != NULL ? M->drops : 0;
+    LOCK();
+    uint32_t n = M != NULL ? M->drops : 0;
+    UNLOCK();
+    return n;
 }
 
 uint32_t moy_mic_pending(void) {
-    return M != NULL ? M->count : 0;
+    LOCK();
+    uint32_t n = M != NULL ? M->count : 0;
+    UNLOCK();
+    return n;
 }
 
 void moy_mic_sim(uint32_t rate) {
@@ -420,11 +446,7 @@ void moy_mic_sim(uint32_t rate) {
 
 void moy_mic_reset(void) {
     s_sim_rate = 0;
-    if (M == NULL) {
-        return;
+    if (M != NULL && M->owner != 0) {
+        moy_mic_close(M->owner);       // gives the state back
     }
-    if (M->owner != 0) {
-        moy_mic_close(M->owner);
-    }
-    M->drops = 0;
 }

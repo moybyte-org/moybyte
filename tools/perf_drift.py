@@ -99,20 +99,26 @@ ALLOWANCE = {
                    "sram kernel": 0.68, "sram system": 0.0, "sram unnamed": 12.18},
     # 9a0df269 to 0732ac1c. The largest block from 960824bf on: the NimBLE
     # pools in PSRAM raised the boot's largest block 160 -> 184 KiB, and the
-    # session's end stayed where it was (50-76 KiB, 64 at d6a3868f).
+    # session's end stayed where it was (50-76 KiB, 64 at d6a3868f). PSRAM
+    # from 1f851a08e on: the mic's state and a theme's slot, sheet and looks
+    # go back when they are done.
     "p4": {"before": None,
            "heap sram free": -70.28, "heap sram largest": -130.0,
-           PSRAM: -965.4, "heap gc held": 0.01,
+           PSRAM: -240.0, "heap gc held": 0.01,
            "sram radio": 8.67, "sram usb": 0.0, "sram audio": 6.2,
            "sram vm": -0.13, "sram kernel": 0.68, "sram system": 0.0,
            "sram unnamed": 60.2},
     # 9a0df269 to 1256099c; PSRAM from a4e45005 on (owner, 2026-12-06): the
     # SSH server's first start, 46 KiB kept parked, as guition_s3 (f07a0551, 679795b2).
     # The largest block from 960824bf on: the boot's rose 88 -> 104 KiB with
-    # the NimBLE pools in PSRAM, and the session's end held at 48 KiB.
+    # the NimBLE pools in PSRAM, and the session's end held at 48 KiB. PSRAM
+    # from 1f851a08e on: a radio start that fails keeps no ring (#257's C6
+    # has no ESP-NOW), a run's end gives back the rotated compositor's copy
+    # of its game, and the mic and a theme give back what they took; the
+    # cover cache swings the end as on guition_s3.
     "guition_p4": {"before": None,
                    "heap sram free": -65.99, "heap sram largest": -60.0,
-                   PSRAM: -1108.9, "heap gc held": 0.01,
+                   PSRAM: -258.0, "heap gc held": 0.01,
                    "sram radio": 3.34, "sram usb": 0.0, "sram audio": 6.21,
                    "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.68,
                    "sram system": 0.0, "sram unnamed": 55.78},

@@ -331,7 +331,7 @@ static void task_fn(void *arg) {
         TickType_t wait = portMAX_DELAY;
         if (due != 0) {
             int32_t ms = (int32_t)(due - (uint32_t)moy_now_ms());
-            wait = ms <= 0 ? 0 : pdMS_TO_TICKS((uint32_t)ms) ? pdMS_TO_TICKS((uint32_t)ms) : 1;
+            wait = ms <= 0 ? 0 : moy_ticks_by((uint32_t)ms);
         }
         ulTaskNotifyTake(pdTRUE, wait);
     }
@@ -435,8 +435,8 @@ static void radio_down(void) {
     R->run = 0;
     if (R->task != NULL) {
         xTaskNotifyGive(R->task);
-        for (int i = 0; R->task != NULL && i < 50; i++) {
-            vTaskDelay(pdMS_TO_TICKS(2));
+        for (TickType_t i = 0; R->task != NULL && i < moy_ticks(100); i++) {
+            vTaskDelay(1);              // its task's end, a tick at a time, for 100 ms
         }
     }
     if (R->spi != NULL) {

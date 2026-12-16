@@ -17,6 +17,8 @@
 // check, the signed manifest and the image's SHA-256 doing the work. A read
 // that fails reconnects and asks for the rest with a range request.
 
+#include "moy_platform.h"
+
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
@@ -353,7 +355,7 @@ int net_read(uint32_t off, uint8_t *buf, size_t n) {
             inst_log("download stopped at %lu", (unsigned long)(s_at + got));
             return -1;
         }
-        vTaskDelay(pdMS_TO_TICKS(1000 * resumes));
+        vTaskDelay(moy_ticks(1000u * (uint32_t)resumes));
         const char *why = "";
         if (net_up(&why) != 0 || open_at(s_at + (uint32_t)got, NULL, &why) != 0) {
             inst_log("resume at %lu: %s", (unsigned long)(s_at + got), why);

@@ -1857,8 +1857,7 @@ static bool h_sleeps(moy_wasi_t *w) {
 static void nap(moy_wasi_t *w, int ms) {
     if (w->s == NULL) {
 #ifdef MOY_ON_BOARD
-        TickType_t t = pdMS_TO_TICKS(ms);
-        vTaskDelay(t ? t : 1);
+        vTaskDelay(ms > 0 ? moy_ticks_by((uint32_t)ms) : 1);
 #else
         struct timespec t = { ms / 1000, (long)(ms % 1000) * 1000000L };
         nanosleep(&t, NULL);

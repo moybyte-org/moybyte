@@ -292,7 +292,9 @@ static void worker(void *arg) {
             moy_task_delete(MOY_TASK_FETCH, NULL);
         }
         while (run_once()) {
-            vTaskDelay(pdMS_TO_TICKS(2));
+            // An open stream whose window is full reads nothing until its
+            // reader takes some: a tick's wait, or a new request's notify.
+            ulTaskNotifyTake(pdTRUE, moy_ticks(2));
         }
     }
 }

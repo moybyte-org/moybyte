@@ -125,8 +125,7 @@ static void b_sleep(uint32_t ms) {
     // from inside the sleep, where the front's next frame takes it instead.
     if (moy_play_front_live != NULL && moy_play_front_live()) {
         if (ms > 0) {
-            TickType_t t = pdMS_TO_TICKS(ms);
-            vTaskDelay(t > 0 ? t : 1);
+            vTaskDelay(moy_ticks_by((uint32_t)ms));
         }
         return;
     }
@@ -735,8 +734,7 @@ bool moy_loop_board_serial(void) {
 
 static void d_sleep(uint32_t ms) {
     if (ms > 0) {
-        TickType_t t = pdMS_TO_TICKS(ms);
-        vTaskDelay(t > 0 ? t : 1);
+        vTaskDelay(moy_ticks_by(ms));
     }
 }
 
