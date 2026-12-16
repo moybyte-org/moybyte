@@ -140,18 +140,22 @@ MOY_MOODS = (
 )
 MOY_SIZES = (("close", 32), ("wide", 16))
 
-# Deterministic frame number to capture per recipe card from its example_cart.
+# Each recipe card's frame of its example_cart: the frame it is taken at, and
+# the buttons played before it ({frame: [name]}, `+name`/`-name` holding and
+# letting go), so the card shows the game doing the recipe's trick.
+_RIGHT = {5: ["+right"]}
+_START = {5: ["a"], 30: ["a"]}
 RECIPE_FRAMES = {
-    "do_walls": 25,
-    "do_jump": 40,
-    "do_aabb": 35,
-    "do_damage": 30,
-    "do_particles": 55,
-    "do_juice": 35,
-    "do_music": 30,
-    "do_title": 12,
-    "do_camera": 55,
-    "do_best": 45,
+    "do_walls": (30, _RIGHT),
+    "do_jump": (104, _RIGHT),
+    "do_aabb": (35, {}),
+    "do_damage": (200, _START),
+    "do_particles": (55, {}),
+    "do_juice": (100, {5: ["a"], 20: ["a"]}),
+    "do_music": (30, {}),
+    "do_title": (12, {}),
+    "do_camera": (70, _RIGHT),
+    "do_best": (600, _START),
 }
 
 
@@ -234,55 +238,55 @@ def render_chapter_cards():
 
 def render_recipe_cards():
     """Render each Do recipe's title card (`do_*`) from its `example_cart` on
-    the host console (320x240 downsampled to 80x60)."""
+    the host console (320x240 downsampled to 80x60), each in a console of
+    its own, played by its `RECIPE_FRAMES` plan."""
+    import json
+    import random
     import shutil
     from runtime import handbook_source, host_app, moyimg
     tests_dir = os.path.join(ROOT, "tests")
     if tests_dir not in sys.path:
         sys.path.insert(0, tests_dir)
-    from ws_helpers import no_unlock_banner, open_cart
+    from ws_helpers import no_unlock_banner, open_cart, stopped_clock
 
     pages = handbook_source.pages(handbook_source._read(handbook_source.BOOK, "tricks.md"), "tricks.md")
-    by_cart = {}
+    out = {}
+    dt = 1 / 30
     for p in pages:
         card = p.get("card", "")
         cid = p.get("example_cart", "")
-        if card and cid:
-            by_cart.setdefault(cid, []).append((card, RECIPE_FRAMES.get(card, 30)))
-
-    out = {}
-    dt = 1 / 30
-    with tempfile.TemporaryDirectory(prefix="handbook_recipes_") as td:
-        for cid, targets in sorted(by_cart.items()):
-            carts_dir = os.path.join(td, cid)
-            os.makedirs(carts_dir, exist_ok=True)
-            src = os.path.join(ROOT, "system_carts", cid + ".moy")
-            if not os.path.isdir(src):
-                raise SystemExit("recipe example_cart %r not found at %s" % (cid, src))
-            shutil.copytree(src, os.path.join(carts_dir, cid + ".moy"))
-            import json
-            title = json.loads(open(os.path.join(src, "manifest.json"), encoding="utf-8").read())["title"]
-            ws = host_app.build_workstation(carts_dir, sys_size=(320, 240),
+        if not (card and cid):
+            continue
+        src = os.path.join(ROOT, "system_carts", cid + ".moy")
+        if not os.path.isdir(src):
+            raise SystemExit("recipe example_cart %r not found at %s" % (cid, src))
+        title = json.loads(open(os.path.join(src, "manifest.json"), encoding="utf-8").read())["title"]
+        target_f, plan = RECIPE_FRAMES[card]
+        # The tick clock stands still, as under the shell goldens, and a
+        # Python cart's rnd starts from one seed: what a frame draws follows
+        # from the frames and the plan alone, so a card is the same every run.
+        with tempfile.TemporaryDirectory(prefix="handbook_recipes_") as td, stopped_clock(100000):
+            shutil.copytree(src, os.path.join(td, cid + ".moy"))
+            ws = host_app.build_workstation(td, sys_size=(320, 240),
                                             panel_diagonal_in=2.8, font_scale=1, windowed=False)
             no_unlock_banner(ws)
             drv = host_app.ConsoleDriver(ws)
             for _ in range(3):
                 drv.frame(dt)
+            random.seed(7)
             open_cart(ws, title)
-            if hasattr(ws, "pointer") and ws.pointer is not None:
-                ws.pointer.visible = False
-                ws.pointer.x = ws.pointer.y = -100
-            cur_f = 0
-            for card, target_f in sorted(targets, key=lambda t: t[1]):
-                while cur_f < target_f:
-                    drv.frame(dt)
-                    cur_f += 1
-                cv = getattr(ws.player, "canvas", None) if hasattr(ws, "player") else None
-                if cv is None:
-                    cv = ws.sys_canvas
-                w, h, rows = _canvas_rgb_rows(cv)
-                k = 4
-                out[card] = moyimg.encode_moyimg(w // k, h // k, indices(fit(rows, (0, 0, w, h), k)))
+            ws.pointer.visible = False
+            ws.pointer.x = ws.pointer.y = -100
+            for f in range(target_f):
+                for act in plan.get(f, ()):
+                    if act[0] in "+-":
+                        drv.hold(act[1:], act[0] == "+")
+                    else:
+                        drv.press(act)
+                drv.frame(dt)
+            w, h, rows = _canvas_rgb_rows(ws.sys_canvas)
+            k = 4
+            out[card] = moyimg.encode_moyimg(w // k, h // k, indices(fit(rows, (0, 0, w, h), k)))
     return out
 
 
