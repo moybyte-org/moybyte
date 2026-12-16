@@ -40,7 +40,7 @@ CAPS = ("wifi", "brightness", "bluetooth", "layout_theme", "crash", "usb_drive",
         "update_c6", "idle_dim", "idle_blank", "offline", "password")
 
 s = ui.state(
-    wifi_word="", bt_word="", theme_title="", tz_place="", crash_word="", web_word="",
+    wifi_word="", bt_word="", theme_title="", tz_place="", crash_word="", web_word="", web_why="",
     usb_pad_word="", usb_pad_said=False,
     offline_word="",
     paired_words="", ach_words="", pw_word="", svc_word="",
@@ -126,6 +126,7 @@ def _words(sl, kept):
         s.usb_pad_said = bool(s.usb_pad_word)
     if s.has_webhost:
         s.web_word = ws.web.label() if ws.web.serving() else "Off"
+        s.web_why = ws.web.why()
     if s.has_offline:
         s.offline_word = ws.console_offline.word()
     s.paired_words = sl._paired_words
@@ -431,6 +432,7 @@ def rows_page():
                        shown="has_idle_dim" if key == IDLE[0][0] and IDLE_ROWS[0][1] == DIM else None)
         with ui.group("Updates", shown="has_updates && !kids"):
             ui.link("webhost", "{web_word}", shown="has_webhost")
+            ui.label("{web_why}", wrap="word", lines=3, shown="has_webhost && web_why")
             ui.link("paired", "{paired_words}", shown="has_webhost")
             ui.link("update", shown="has_update")
             ui.seg("Channel", "ota_channel", labels="channels", on="channel_set", shown="has_ota_channel")
