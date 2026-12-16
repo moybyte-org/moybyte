@@ -838,6 +838,7 @@ def test_on_the_desk_a_step_with_a_picture_draws_it_under_its_heading_through_th
     ws, drv, app = _book(tmp_path, "around", code=False)
     e = app.engine
     assert not H.s.s0_pic_u and H.s.s1_pic_u
+    ws.pointer.visible = False                       # the parked pointer is not the picture
     got = _images(monkeypatch, ws.sys_canvas)
     e.run_action(e.actions["next"], (), "host")
     ws.mark_dirty()                                  # the frame the jump to Step 2 paints
