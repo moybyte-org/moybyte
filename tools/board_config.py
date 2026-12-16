@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 # Map (grep -n a name to jump there):
 #   load                a board's board.toml, parsed
 #   staged_modules      the shared Python modules a board freezes
