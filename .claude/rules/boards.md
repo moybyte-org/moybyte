@@ -42,12 +42,14 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   machine's own toolchain, and a board's `.build/` starts its configured trees
   again when it moves between the two (`moybyte_toolchain_guard`). Two
   image builds of one commit are byte-identical, every file in the board's
-  `dist/` (`tools/repro_check.py BOARD` builds it twice from clean and
+  `dist/`, on any machine and from a checkout at any path (`tools/repro_check.py BOARD` builds it twice from clean and
   compares; `--c6` adds the P4's C6 slave): the build's epoch is the commit's time (`SOURCE_DATE_EPOCH`,
   `moybyte_build_epoch`, which a beta's version is too) and a path under the
   tree compiles as a relative one (`-ffile-prefix-map`, in the staged
-  `micropython.cmake`, the installer's project and the C6 slave's), and the
-  frozen manifests name their modules in byte order, never in a directory
+  `micropython.cmake`, the installer's project and the C6 slave's), the
+  firmware's debug lines keep no columns (`-gno-column-info`: GCC stops
+  tracking them past a source size, and the frozen content's moves with the
+  tree's path), and the frozen manifests name their modules in byte order, never in a directory
   walk's, which differs between machines (`moybyte_frozen_files`). Builds
   clone mainline MicroPython at the tag the pin file names into the board's
   `.build/` (and, natively, ESP-IDF into the Waveshare P4's), and an

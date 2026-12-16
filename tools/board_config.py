@@ -1380,7 +1380,12 @@ def stage_native(board_dir, root=ROOT, quiet=False):
              # is four up from firmware/<board>/native/.staged.
              'get_filename_component(MOY_TREE "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)',
              'idf_build_set_property(COMPILE_OPTIONS "-ffile-prefix-map=${MOY_TREE}=." APPEND)',
-             'target_compile_options(usermod INTERFACE "-ffile-prefix-map=${MOY_TREE}=.")']
+             'target_compile_options(usermod INTERFACE "-ffile-prefix-map=${MOY_TREE}=.")',
+             # The debug lines carry no columns: the frozen content's C names
+             # each module by its absolute path in a comment, and GCC stops
+             # tracking columns at a source size that moves with the tree's
+             # path, so two checkouts' ELFs differed in which columns they kept.
+             'idf_build_set_property(COMPILE_OPTIONS "-gno-column-info" APPEND)']
     for define, v in (input_defines(board_dir) + net_defines(board_dir)
                       + services_defines(board_dir) + store_defines(board_dir)
                       + lua_defines(board_dir)):

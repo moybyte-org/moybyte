@@ -688,6 +688,9 @@ def test_stage_native_produces_the_declared_tree(tmp_path, board):
     cmake = (staged / "micropython.cmake").read_text(encoding="utf-8")
     for m in mods:
         assert "/%s/micropython.cmake" % m in cmake
+    # The ELF is the same from every checkout (tools/repro_check.py).
+    assert '"-ffile-prefix-map=${MOY_TREE}=." APPEND' in cmake
+    assert '"-gno-column-info" APPEND' in cmake
     # A stray from an older declaration must not survive the next stage.
     (staged / "moy_stray").mkdir()
     board_config.stage_native(work, ROOT, quiet=True)
