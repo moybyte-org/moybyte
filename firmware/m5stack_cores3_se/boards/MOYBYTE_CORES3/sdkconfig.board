@@ -16,9 +16,9 @@ CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_ESPTOOLPY_FLASHMODE_DIO=
 
-# The dual-OTA partition table (#53): two 7 MiB app slots, the coredump
-# partition and the vfs; the CSV carries the arithmetic and what a change to
-# it costs a deployed board.
+# The one-slot partition table (#385): the installer in factory, the OS in
+# one 8 MiB ota_0, the coredump and pmem partitions and the vfs; the CSV
+# carries the arithmetic and what a change to it costs a deployed board.
 # CONFIG_PARTITION_TABLE_CUSTOM_FILENAME resolves relative to ports/esp32, so
 # build.sh stages the CSV there.
 CONFIG_PARTITION_TABLE_CUSTOM=y

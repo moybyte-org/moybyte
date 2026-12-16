@@ -6,7 +6,7 @@ description: Drive an attached Moybyte board -- find its port, check who holds i
 # On glass
 
 One command per step: `tools/board.py BOARD VERB`. BOARD is the board.toml
-`[board] ota` id: `tdeck`, `guition_s3` (both ESP32-S3), `p4` (Waveshare, the
+`[board] ota` id: `tdeck`, `guition_s3`, `cores3` (the ESP32-S3 consoles), `p4` (Waveshare, the
 only CH343), `guition_p4`, `elecrow_p4` (a CH340K UART like the Waveshare's, resettable), and the headless `xiao_zero` and `c3_zero` — read from the tree,
 so a new board is drivable the day its board.toml lands. Do not write a pyserial
 script: each board opens with its own, opposite line state, and `P4Board`
