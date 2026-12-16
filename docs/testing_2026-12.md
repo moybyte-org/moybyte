@@ -528,8 +528,10 @@ Appendix B marks each move. Most have a host test already:
 host suite (`.github/workflows/ci.yml`: nightly on dev, by hand, and on a
 release tag; owner, 2026-12-15) schedules it the same way. A test
 that needs wall-clock quiet declares the mark (`tests/test_redraw_on_change.py`
-does). A serial CI beside an xdist preflight is how a timing pin passed in
-one and failed in the other.
+does). Preflight's browser lane schedules its suites the same way: the boot
+chime's beat (`tests/test_web_chime_e2e.py`) is heard late when other
+Chromes starve its audio thread. A serial CI beside an xdist preflight is how
+a timing pin passed in one and failed in the other.
 
 - A pin on time becomes a pin on a count wherever a counter exists, as the
   frame counters already allow.

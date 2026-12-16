@@ -208,17 +208,25 @@ web_suites() {
 
 # Those suites with teeth: a missing prerequisite fails rather than skips
 # (MOYBYTE_REQUIRE_WEB_E2E), and a run that skipped anything proves nothing,
-# so it fails.
+# so it fails. Like the host suite, the tests marked `serial` (a chime heard on
+# the beat needs an audio thread the other Chromes do not starve) run alone
+# after the rest.
 browser_suites() {
-  local xml="${TOUR_DIR}/web-e2e.xml" suites
+  local xml="${TOUR_DIR}/web-e2e.xml" xml1="${TOUR_DIR}/web-e2e-serial.xml" suites rc
   mapfile -t suites < <(web_suites)
   [ "${#suites[@]}" -gt 0 ] || { echo "no suites in tools/preflight_web_suites.txt"; return 1; }
   env MOYBYTE_WEB_E2E=1 MOYBYTE_REQUIRE_WEB_E2E=1 "${PY}" -m pytest -p xdist -n 4 -rs -q \
-    --junitxml="${xml}" "${suites[@]}" || return 1
-  "${PY}" - "${xml}" <<'PY'
+    -m "not serial" --junitxml="${xml}" "${suites[@]}" || return 1
+  rc=0
+  env MOYBYTE_WEB_E2E=1 MOYBYTE_REQUIRE_WEB_E2E=1 "${PY}" -m pytest -rs -q \
+    -m serial --junitxml="${xml1}" "${suites[@]}" || rc=$?
+  [ "${rc}" = 0 ] || [ "${rc}" = 5 ] || return 1     # 5: no serial test among them
+  "${PY}" - "${xml}" "${xml1}" <<'PY'
+import os
 import sys
 import xml.etree.ElementTree as ET
-suites = list(ET.parse(sys.argv[1]).getroot().iter("testsuite"))
+suites = [s for x in sys.argv[1:] if os.path.exists(x)
+          for s in ET.parse(x).getroot().iter("testsuite")]
 tests = sum(int(s.get("tests", 0)) for s in suites)
 skipped = sum(int(s.get("skipped", 0)) for s in suites)
 if skipped or not tests:

@@ -56,6 +56,34 @@ def hold_ticks(monkeypatch, now):
     monkeypatch.setattr(ticks, "time", _HeldTime(now))
 
 
+class _StoppedTime(_HeldTime):
+    """`_HeldTime` with `ticks_us` held too, at the same instant."""
+
+    def ticks_us(self):
+        return self._now[0] * 1000
+
+
+class stopped_clock:
+    """`with stopped_clock(ms):` the console's tick clock, milliseconds and
+    microseconds alike, stands still at `ms` -- the machine as fast as it
+    can be. Every time slice then runs to its end inside one frame (a cover
+    decode, the scheduler's background budget), a cart's tick costs nothing,
+    and nothing that expires on the clock expires: what a frame draws
+    follows from the frames and their `dt` alone, never from how busy the
+    machine running the test is."""
+
+    def __init__(self, ms):
+        self._time = _StoppedTime([ms])
+
+    def __enter__(self):
+        self._was = ticks.time
+        ticks.time = self._time
+        return self
+
+    def __exit__(self, *exc):
+        ticks.time = self._was
+
+
 def fresh_icon_caches(monkeypatch):
     """runtime/toolkit/iconsets.py's module caches, empty for this test alone: what a
     test loads under an image it substitutes (no icon sets, another board's
