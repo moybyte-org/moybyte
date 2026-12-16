@@ -9,6 +9,7 @@
 #include "moy_match.h"
 #include "moy_json.h"
 #include "moy_kmem.h"
+#include "moy_radio.h"
 
 const uint8_t MOY_MATCH_BROADCAST[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
 
@@ -2457,96 +2458,31 @@ size_t moy_match_offset_s(void) {
 
 // -- beaming a file (moy_match.h, BEAMING A FILE) ----------------------------------
 
-#define W MOY_MATCH_BEAM_WINDOW
 #define CHUNK MOY_MATCH_BEAM_CHUNK
 #define RING MOY_MATCH_BEAM_RING
 
+// The beam's session over the reliable lane's stream (moy_radio.h, A
+// STREAM), which holds the window, the acks, the resend and the pace.
 typedef struct moy_beam {
     uint8_t role, state, why, what;
-    bool bound, has_sent, has_ring, has_sum, summing, limited, looked;
+    bool bound, has_sent, has_ring, has_sum, summing, looked;
     uint8_t peer[6];                    // the offer's sender, else the bound receiver
-    uint32_t id, size, chunks, hash, sum;
-    uint32_t chunk, w;                  // a chunk's bytes, and the ring's chunks at that size
-    // send: the lowest chunk the receiver lacks, the next never sent and the
-    // end of the receiver's room; receive: the lowest chunk it lacks and one
-    // past the highest it holds.
-    uint32_t base, next, limit, top;
-    uint32_t said;                      // receive: the room's end its last NEED reported
-    uint32_t bytes;                     // send: filled by the console; receive: taken by it
-    uint32_t holes, since, refused_since;  // send: the pace's last report
-    uint32_t sent, resent, refused, rate;
+    uint32_t id, hash, sum;
     uint32_t began, heard, sent_at, tended;
     char title[MOY_MATCH_CART + 1];
     char name[24];                      // the peer's console name
-    moy_match_budget_t budget;
-    uint8_t bits[W / 8];                // a ring slot's chunk: pending (send), held (receive)
+    // The bytes: an offer's size and chunk until the ring (the stream's,
+    // RING bytes) is made and the stream begins on it.
+    moy_radio_stream_t s;
     uint8_t frame[MOY_MATCH_FRAME_MAX]; // send: the DATA frame being said
     uint8_t ring[];                     // MOY_MATCH_BEAM_RING bytes once it has one
 } moy_beam_t;
-
-static bool bit_of(const uint8_t *b, unsigned i) {
-    return (b[i >> 3] >> (i & 7u)) & 1u;
-}
-
-static void bit_put(uint8_t *b, unsigned i, bool on) {
-    if (on) {
-        b[i >> 3] = (uint8_t)(b[i >> 3] | (1u << (i & 7u)));
-    } else {
-        b[i >> 3] = (uint8_t)(b[i >> 3] & ~(1u << (i & 7u)));
-    }
-}
-
-static bool slot_of(const moy_beam_t *b, uint32_t i) {
-    return bit_of(b->bits, i % W);
-}
-
-static void slot_put(moy_beam_t *b, uint32_t i, bool on) {
-    bit_put(b->bits, i % W, on);
-}
-
-static uint32_t chunk_len(const moy_beam_t *b, uint32_t i) {
-    uint32_t left = b->size - i * b->chunk;
-    return left < b->chunk ? left : b->chunk;
-}
-
-// The byte where chunk `i` ends, past the file's end on none.
-static uint64_t chunk_end(const moy_beam_t *b, uint32_t i) {
-    return (uint64_t)(i + 1u) * b->chunk;
-}
-
-// The beam's chunk `chunk` bytes long: as many of them as the ring holds,
-// and the count the size is.
-static void beam_chunk(moy_beam_t *b, uint32_t chunk) {
-    b->chunk = chunk;
-    b->w = RING / chunk < W ? RING / chunk : W;
-    b->chunks = (uint32_t)(((uint64_t)b->size + chunk - 1) / chunk);
-}
 
 // The chunk a console's link carries whole: its largest frame's, at least a
 // frame's and at most BEAM_CHUNK_MAX.
 static uint32_t own_chunk(const moy_match_t *m) {
     uint32_t c = m->frame_max > MOY_MATCH_BEAM_HDR ? (uint32_t)(m->frame_max - MOY_MATCH_BEAM_HDR) : 0u;
     return c < CHUNK ? CHUNK : c > MOY_MATCH_BEAM_CHUNK_MAX ? MOY_MATCH_BEAM_CHUNK_MAX : c;
-}
-
-// `n` bytes between the ring at byte `at` of the file and `p`, either way:
-// byte `at` lives at `at` % RING whatever the chunk.
-static void ring_copy(moy_beam_t *b, uint32_t at, uint8_t *p, size_t n, bool in) {
-    while (n) {
-        uint32_t o = at % RING;
-        size_t k = RING - o;
-        if (k > n) {
-            k = n;
-        }
-        if (in) {
-            memcpy(b->ring + o, p, k);
-        } else {
-            memcpy(p, b->ring + o, k);
-        }
-        at += (uint32_t)k;
-        p += k;
-        n -= k;
-    }
 }
 
 static size_t beam_head(uint8_t *p, uint32_t id, uint8_t kind, const uint8_t to[6]) {
@@ -2664,37 +2600,13 @@ static uint32_t beam_ram(const moy_beam_t *b) {
 
 // -- the receiver ---------------------------------------------------------------
 
-// The first chunk the console has not taken whole: the window's foot.
-static uint32_t taken_chunks(const moy_beam_t *b) {
-    return b->bytes == b->size ? b->chunks : b->bytes / b->chunk;
-}
-
-static uint32_t room_end(const moy_beam_t *b) {
-    uint32_t end = taken_chunks(b) + b->w;
-    return end < b->chunks ? end : b->chunks;
-}
-
-// The receiver's report: the lowest chunk it lacks (the count: all in), the
-// top of what it holds, the end of its room, which of the WINDOW chunks from
+// The receiver's ack (the stream's NEED): the lowest chunk it lacks, the top
+// of what it holds, the end of its room, which of the window's chunks from
 // the lowest it lacks and the chunk it takes.
 static void beam_need(moy_match_t *m, moy_beam_t *b, uint32_t now) {
-    uint8_t t[14 + W / 8] = {0};
-    put32(t, b->base);
-    put32(t + 4, b->top);
-    put32(t + 8, room_end(b));
-    uint32_t room = room_end(b);
-    for (unsigned k = 0; k < W && b->base + k < b->chunks; k++) {
-        uint32_t i = b->base + k;
-        if (i >= room || !slot_of(b, i)) {
-            bit_put(t + 12, k, true);
-        }
-    }
-    t[12 + W / 8] = (uint8_t)b->chunk;
-    t[13 + W / 8] = (uint8_t)(b->chunk >> 8);
-    beam_say(m, b, MOY_MATCH_BEAM_NEED, b->peer, t, sizeof(t));
-    b->said = room;
-    b->sent_at = now;
-    b->has_sent = true;
+    uint8_t t[MOY_RADIO_ACK_LEN];
+    size_t n = moy_radio_stream_ack(&b->s, t, now);
+    beam_say(m, b, MOY_MATCH_BEAM_NEED, b->peer, t, n);
 }
 
 static void beam_done(moy_match_t *m, const moy_beam_t *b) {
@@ -2705,8 +2617,8 @@ static void beam_done(moy_match_t *m, const moy_beam_t *b) {
 // Every chunk in, every byte taken and the sender's hash heard: the verdict,
 // said BEAM_DONES times and kept for a SUM that comes after.
 static void beam_verdict(moy_match_t *m, moy_beam_t *b, uint32_t now) {
-    if (b->state != MOY_BEAM_MOVING || b->base < b->chunks || b->bytes < b->size
-            || !b->has_sum) {
+    if (b->state != MOY_BEAM_MOVING || !moy_radio_stream_whole(&b->s)
+            || b->s.bytes < b->s.size || !b->has_sum) {
         return;
     }
     if (b->hash == b->sum) {
@@ -2760,9 +2672,9 @@ static void beam_heard_offer(moy_beam_t *b, const uint8_t mac[6], const uint8_t 
     copy_str(b->title, sizeof(b->title), s, (size_t)(e - s));
     memcpy(b->peer, mac, 6);
     b->id = id;
-    b->size = size;
+    b->s.size = size;
+    b->s.chunk = chunk;                 // the sender's; the accept takes the smaller
     b->what = what;
-    beam_chunk(b, chunk);               // the sender's; the accept takes the smaller
     b->heard = now;
     b->state = MOY_BEAM_OFFERED;
 }
@@ -2778,25 +2690,12 @@ static void beam_heard_data(moy_match_t *m, moy_beam_t *b, const uint8_t *msg, s
     if (b->state != MOY_BEAM_MOVING || n < MOY_MATCH_BEAM_HDR) {
         return;
     }
-    uint32_t i = get32(msg + 13);
-    if (i >= b->chunks || n - MOY_MATCH_BEAM_HDR != chunk_len(b, i)) {
+    int got = moy_radio_stream_heard(&b->s, msg + 13, n - 13);
+    if (got < 0) {
         return;
     }
     b->heard = now;
-    if (i < taken_chunks(b) || i >= room_end(b) || slot_of(b, i)) {
-        return;
-    }
-    ring_copy(b, i * b->chunk, (uint8_t *)msg + MOY_MATCH_BEAM_HDR, n - MOY_MATCH_BEAM_HDR,
-              true);
-    slot_put(b, i, true);
-    if (i + 1u > b->top) {
-        b->top = i + 1u;
-    }
-    uint32_t room = room_end(b);
-    while (b->base < room && slot_of(b, b->base)) {
-        b->base++;
-    }
-    if (b->base == b->chunks) {
+    if (got > 0) {
         beam_need(m, b, now);           // all in: the sender's SUM is asked for at once
     }
 }
@@ -2806,11 +2705,7 @@ uint32_t moy_match_beam_held(const moy_match_t *m) {
     if (b == NULL || b->role != MOY_BEAM_RECEIVE || b->state != MOY_BEAM_MOVING) {
         return 0;
     }
-    uint64_t end = (uint64_t)b->base * b->chunk;
-    if (end > b->size) {
-        end = b->size;
-    }
-    return end > b->bytes ? (uint32_t)(end - b->bytes) : 0u;
+    return moy_radio_stream_held(&b->s);
 }
 
 size_t moy_match_beam_take(moy_match_t *m, uint8_t *out, size_t n, uint32_t now) {
@@ -2822,15 +2717,10 @@ size_t moy_match_beam_take(moy_match_t *m, uint8_t *out, size_t n, uint32_t now)
     if (n == 0) {
         return 0;
     }
-    uint32_t from = taken_chunks(b);
-    ring_copy(b, b->bytes, out, n, false);
+    n = moy_radio_stream_take(&b->s, out, (uint32_t)n);
     b->hash = moy_lockstep_hash(b->hash, out, n);
-    b->bytes += (uint32_t)n;
-    for (uint32_t i = from; i < taken_chunks(b); i++) {
-        slot_put(b, i, false);
-    }
     beam_verdict(m, b, now);
-    if (b->state == MOY_BEAM_MOVING && room_end(b) >= b->said + b->w / 4u) {
+    if (b->state == MOY_BEAM_MOVING && moy_radio_stream_ack_due(&b->s, now)) {
         beam_need(m, b, now);           // a quarter of the ring's room taken: offered at once
     }
     return n;
@@ -2840,22 +2730,13 @@ size_t moy_match_beam_take(moy_match_t *m, uint8_t *out, size_t n, uint32_t now)
 
 static void beam_send_chunks(moy_match_t *m, moy_beam_t *b, uint32_t now);
 
-// Chunk `i` is whole in the ring.
-static bool filled(const moy_beam_t *b, uint32_t i) {
-    return b->bytes == b->size || chunk_end(b, i) <= b->bytes;
-}
-
 uint32_t moy_match_beam_room(const moy_match_t *m) {
     const moy_beam_t *b = m->beam;
     if (b == NULL || b->role != MOY_BEAM_SEND
             || (b->state != MOY_BEAM_OFFERING && b->state != MOY_BEAM_MOVING)) {
         return 0;
     }
-    uint64_t end = (uint64_t)(b->base + b->w) * b->chunk;
-    if (end > b->size) {
-        end = b->size;
-    }
-    return end > b->bytes ? (uint32_t)(end - b->bytes) : 0u;
+    return moy_radio_stream_room(&b->s);
 }
 
 int moy_match_beam_fill(moy_match_t *m, const uint8_t *p, size_t n, uint32_t now) {
@@ -2864,13 +2745,8 @@ int moy_match_beam_fill(moy_match_t *m, const uint8_t *p, size_t n, uint32_t now
             || (b->state != MOY_BEAM_OFFERING && b->state != MOY_BEAM_MOVING)) {
         return MOY_BEAM_E_STATE;
     }
-    uint32_t room = moy_match_beam_room(m);
-    if (n > room) {
-        n = room;
-    }
-    ring_copy(b, b->bytes, (uint8_t *)p, n, true);
+    n = moy_radio_stream_fill(&b->s, p, (uint32_t)n);
     b->hash = moy_lockstep_hash(b->hash, p, n);
-    b->bytes += (uint32_t)n;
     if (b->state == MOY_BEAM_MOVING) {
         beam_send_chunks(m, b, now);    // what it filled leaves now, not at the next poll
     }
@@ -2879,10 +2755,10 @@ int moy_match_beam_fill(moy_match_t *m, const uint8_t *p, size_t n, uint32_t now
 
 static void beam_offer_frame(moy_match_t *m, moy_beam_t *b, uint32_t now) {
     uint8_t t[7 + sizeof(m->name) + sizeof(m->board) + MOY_MATCH_CART + 2];
-    put32(t, b->size);
+    put32(t, b->s.size);
     t[4] = b->what;
-    t[5] = (uint8_t)b->chunk;
-    t[6] = (uint8_t)(b->chunk >> 8);
+    t[5] = (uint8_t)b->s.chunk;
+    t[6] = (uint8_t)(b->s.chunk >> 8);
     int n = snprintf((char *)t + 7, sizeof(t) - 7, "%s|%s|%s", m->name, m->board, b->title);
     size_t len = 7 + (n < 0 ? 0u : (size_t)n >= sizeof(t) - 7 ? sizeof(t) - 8 : (size_t)n);
     if (len > MOY_MATCH_FRAME - 7) {
@@ -2900,45 +2776,25 @@ static void beam_sum(moy_match_t *m, moy_beam_t *b, uint32_t now) {
     b->sent_at = now;
 }
 
-// The pace, once a report: down a quarter where a send was refused or the
-// holes grew by more than a quarter of what went out since, up a quarter
-// where the rate held the sender back.
-static void beam_pace(moy_beam_t *b, uint32_t holes) {
-    uint32_t r = b->rate;
-    if (b->refused_since || holes > b->holes + b->since / 4u) {
-        r -= r / 4u;
-    } else if (b->limited) {
-        r += r / 4u + 1u;
-    }
-    b->rate = r < MOY_MATCH_BEAM_RATE_MIN ? MOY_MATCH_BEAM_RATE_MIN
-              : r > MOY_MATCH_BEAM_RATE_MAX ? MOY_MATCH_BEAM_RATE_MAX : r;
-    b->holes = holes;
-    b->since = b->refused_since = 0;
-    b->limited = false;
-}
-
-// A NEED at the sender: the first binds its receiver; each moves the window
-// and marks pending what it lost below its top (everything it lacks once
-// nothing else is left to send), and sets the pace.
+// A NEED at the sender: the first binds its receiver and takes its chunk;
+// each is the stream's ack, and one that says every chunk is in is answered
+// with the hash.
 static void beam_heard_need(moy_match_t *m, moy_beam_t *b, const uint8_t mac[6],
                             const uint8_t *msg, size_t n, uint32_t now) {
-    if (n < 27 + W / 8) {
+    uint32_t chunk = moy_radio_ack_chunk(msg + 13, n - 13);
+    if (chunk == 0) {
         return;
     }
-    uint32_t chunk = (uint32_t)msg[25 + W / 8] | ((uint32_t)msg[26 + W / 8] << 8);
     if (b->state == MOY_BEAM_OFFERING) {
-        if (chunk < CHUNK || chunk > b->chunk) {
+        if (chunk < CHUNK || chunk > b->s.chunk) {
             return;                     // a chunk this sender never offered
         }
-        beam_chunk(b, chunk);           // the receiver's: what its link carries
+        moy_radio_stream_chunk(&b->s, chunk);  // the receiver's: what its link carries
         memcpy(b->peer, mac, 6);
         b->bound = true;
         const moy_match_peer_t *p = peer_of(m, mac);
         copy_str(b->name, sizeof(b->name), p != NULL ? p->name : "",
                  p != NULL ? strlen(p->name) : 0);
-        b->rate = MOY_MATCH_BEAM_RATE;
-        b->budget.credit = MOY_MATCH_BEAM_BURST * 1000u;
-        b->budget.has_at = false;
         b->state = MOY_BEAM_MOVING;
     } else if (b->state != MOY_BEAM_MOVING) {
         return;
@@ -2948,60 +2804,19 @@ static void beam_heard_need(moy_match_t *m, moy_beam_t *b, const uint8_t mac[6],
         beam_say(m, b, MOY_MATCH_BEAM_NO, mac, &why, 1);
         return;
     }
-    if (chunk != b->chunk) {
+    int got = moy_radio_stream_acked(&b->s, msg + 13, n - 13);
+    if (got < 0) {
         return;
     }
     b->heard = now;
-    uint32_t base = get32(msg + 13), top = get32(msg + 17), limit = get32(msg + 21);
-    const uint8_t *miss = msg + 25;
-    if (base > b->chunks) {
-        base = b->chunks;
-    }
-    if (limit > b->chunks) {
-        limit = b->chunks;
-    }
-    if (limit > b->limit) {
-        b->limit = limit;
-    }
-    if (base > b->base) {
-        if (base - b->base >= W) {
-            memset(b->bits, 0, sizeof(b->bits));
-        } else {
-            for (uint32_t i = b->base; i < base; i++) {
-                slot_put(b, i, false);
-            }
-        }
-        b->base = base;
-        if (b->next < base) {
-            b->next = base;
-        }
-    }
-    if (b->base >= b->chunks) {
+    if (got > 0) {
         b->summing = true;
         beam_sum(m, b, now);
-        return;
     }
-    bool idle = true;
-    for (uint32_t i = b->base; i < b->next && idle; i++) {
-        idle = !slot_of(b, i);
-    }
-    if (idle && b->next < b->chunks && b->next < b->limit && filled(b, b->next)) {
-        idle = false;
-    }
-    uint32_t holes = 0;
-    for (unsigned k = 0; k < W && base + k < b->next; k++) {
-        uint32_t i = base + k;
-        if (i < b->base) {
-            continue;
-        }
-        if (!bit_of(miss, k)) {
-            slot_put(b, i, false);
-        } else if (i < top || idle) {
-            slot_put(b, i, true);
-            holes += i < top;
-        }
-    }
-    beam_pace(b, holes);
+}
+
+static bool beam_data_out(void *ctx, const uint8_t *frame, size_t n) {
+    return broadcast((moy_match_t *)ctx, frame, n);
 }
 
 static void beam_send_chunks(moy_match_t *m, moy_beam_t *b, uint32_t now) {
@@ -3011,45 +2826,8 @@ static void beam_send_chunks(moy_match_t *m, moy_beam_t *b, uint32_t now) {
         }
         return;
     }
-    uint32_t burst = b->rate * MOY_MATCH_BEAM_BURST_MS / 1000u;
-    if (burst < MOY_MATCH_BEAM_BURST) {
-        burst = MOY_MATCH_BEAM_BURST;
-    }
-    uint8_t *f = b->frame, *t = f + beam_head(f, b->id, MOY_MATCH_BEAM_DATA, b->peer);
-    for (;;) {
-        uint32_t i = b->base;
-        while (i < b->next && !slot_of(b, i)) {
-            i++;
-        }
-        bool again = i < b->next;
-        if (!again) {
-            i = b->next;
-            if (i >= b->chunks || i >= b->limit || !filled(b, i)) {
-                return;
-            }
-        }
-        if (!budget_has(&b->budget, now, b->rate, burst)) {
-            b->limited = true;
-            return;
-        }
-        uint32_t len = chunk_len(b, i);
-        put32(t, i);
-        ring_copy(b, i * b->chunk, t + 4, len, false);
-        if (!broadcast(m, f, (size_t)(t - f) + 4 + len)) {
-            b->refused++;
-            b->refused_since++;
-            return;
-        }
-        b->budget.credit -= 1000u;
-        b->sent++;
-        b->since++;
-        if (again) {
-            b->resent++;
-            slot_put(b, i, false);
-        } else {
-            b->next++;
-        }
-    }
+    size_t head = beam_head(b->frame, b->id, MOY_MATCH_BEAM_DATA, b->peer);
+    moy_radio_stream_pump(&b->s, now, b->frame, head, beam_data_out, m);
 }
 
 // -- the frames ----------------------------------------------------------------
@@ -3131,7 +2909,7 @@ static void on_beam(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, si
         } else if (kind == MOY_MATCH_BEAM_DONE && b->state == MOY_BEAM_MOVING && from_peer
                    && n >= 14) {
             if (msg[13]) {
-                b->base = b->chunks;
+                b->s.base = b->s.chunks;
                 b->state = MOY_BEAM_DONE;
             } else {
                 beam_fail(m, b, MOY_BEAM_WHY_DAMAGED, false);
@@ -3192,7 +2970,7 @@ static void beam_tick(moy_match_t *m, uint32_t now) {
                 beam_fail(m, b, MOY_BEAM_WHY_GONE, false);
             } else if (b->role == MOY_BEAM_SEND) {
                 beam_send_chunks(m, b, now);
-            } else if ((int32_t)(now - b->sent_at) >= MOY_MATCH_BEAM_NEED_MS) {
+            } else if (moy_radio_stream_ack_due(&b->s, now)) {
                 beam_need(m, b, now);
             }
             return;
@@ -3224,11 +3002,10 @@ int moy_match_beam_send(moy_match_t *m, const char *title, uint8_t what, uint32_
     if (b == NULL) {
         return MOY_BEAM_E_ROOM;
     }
-    b->size = size;
+    // The receiver's first NEED may take the chunk smaller.
+    moy_radio_stream_init(&b->s, MOY_RADIO_SEND, b->ring, RING, size, own_chunk(m));
     b->what = what;
-    beam_chunk(b, own_chunk(m));        // the receiver's first NEED may take it smaller
     b->hash = MOY_LOCKSTEP_HASH0;
-    b->rate = MOY_MATCH_BEAM_RATE;
     copy_str(b->title, sizeof(b->title), title, title != NULL ? strlen(title) : 0);
     b->id = draw_seed(m) | 1u;
     b->state = MOY_BEAM_OFFERING;
@@ -3266,9 +3043,8 @@ int moy_match_beam_accept(moy_match_t *m, uint32_t now) {
     m->beam = b = g;
     b->has_ring = true;
     uint32_t own = own_chunk(m);
-    beam_chunk(b, b->chunk < own ? b->chunk : own);
-    memset(b->bits, 0, sizeof(b->bits));
-    b->base = b->top = b->bytes = 0;
+    moy_radio_stream_init(&b->s, MOY_RADIO_TAKE, b->ring, RING, b->s.size,
+                          b->s.chunk < own ? b->s.chunk : own);
     b->hash = MOY_LOCKSTEP_HASH0;
     b->has_sum = false;
     b->bound = true;
@@ -3315,23 +3091,17 @@ bool moy_match_beam_info(moy_match_t *m, moy_match_beam_info_t *out) {
     out->state = b->state;
     out->why = b->why;
     out->what = b->what;
-    out->size = b->size;
-    if (b->role == MOY_BEAM_RECEIVE) {
-        out->done = b->bytes;
-    } else {
-        uint64_t d = (uint64_t)b->base * b->chunk;
-        out->done = d > b->size ? b->size : (uint32_t)d;
-    }
-    out->sent = b->sent;
-    out->resent = b->resent;
-    out->refused = b->refused;
-    out->rate = b->role == MOY_BEAM_SEND ? b->rate : 0u;
+    out->size = b->s.size;
+    out->done = b->bound ? moy_radio_stream_across(&b->s) : 0u;
+    out->sent = b->s.sent;
+    out->resent = b->s.resent;
+    out->refused = b->s.refused;
+    out->rate = b->role == MOY_BEAM_SEND ? b->s.rate : 0u;
     out->ram = beam_ram(b);
     copy_str(out->title, sizeof(out->title), b->title, strlen(b->title));
     copy_str(out->peer, sizeof(out->peer), b->name, strlen(b->name));
     return true;
 }
 
-#undef W
 #undef CHUNK
 #undef RING

@@ -49,6 +49,7 @@ _MOYCORE = os.path.join(_NATIVE, "moycore")          # the layer glue the boards
 _MOY_GFX = os.path.join(_NATIVE, "moy_gfx")          # the layer restore's kernels
 _SPINE = os.path.join(_NATIVE, "moy_spine")          # the JSON scanner, the handle tables
 _PLAY = os.path.join(_NATIVE, "moy_play")            # the kernel's Player
+_NET = os.path.join(_NATIVE, "moy_net")              # the radio's stream a beam rides
 _UI = os.path.join(_NATIVE, "moy_ui")                # moy_chrome's glyph raster
 _STORE = os.path.join(_NATIVE, "moy_store")          # the catalogue a launch reads
 _KERNEL = os.path.join(_NATIVE, "moy_kernel")        # the loop's upcall classes
@@ -103,6 +104,7 @@ PART = native_build.Part("lua", list(_RASTER) + [
     "moy_json.h", "moy_json.c", "moy_htab.h", "moy_htab.c",
     "moy_play.h", "moy_play.c", "moy_play_rule.c", "moy_play_scripts.c", "moy_rt.h", "moy_rt.c",
     "moy_tick.h", "moy_tick.c", "moy_match.h", "moy_match.c", "moy_match_kernel.c",
+    "moy_radio.h", "moy_radio_stream.c", "moy_link.h",
     "moy_crash.h", "moy_chrome.h", "moy_chrome.c",
     "moy_ui.h", "moy_ui_glyph.c", "moy_ui_tables.h", "moy_ui_tables.c",
     "moycore_uitree.h", "moycore_uitree_check.h", "moy_ui.c", "moy_ui_draw.c", "moy_ui_paint.c", "moy_ui_depth.c",
@@ -118,7 +120,7 @@ PART = native_build.Part("lua", list(_RASTER) + [
     "moy_loop.h", "moy_idle.h", "moy_perf.h", "moy_input.h", "moy_tpad.h", "moy_aud.h", "moy_buf.h",
     "moy_proc.h", "moy_proc_exit.h", "moy_proc.c", "moy_app_run.h", "moycore_svc.h", "moycore_svc.c", "moycore_moybyte.h", "moycore_moybyte.c", "moy_app_lua_rows.h",
 ] + ["moy_strtof.c"] + _lua_names(), (_LIBMOY, _BINDING_DIR, _LUA, _LUA_OWN, _HERE, _MOYCORE, _MOY_GFX, _SPINE,
-                   _PLAY, _STORE, _KERNEL, _INPUT, _AUDIO, _GLASS, _UI,
+                   _PLAY, _NET, _STORE, _KERNEL, _INPUT, _AUDIO, _GLASS, _UI,
                    os.path.join(_NATIVE, "moy_app")), shim=_SHIM)
 
 # ...and the compiled-cart run's, where WAMR builds for the host
