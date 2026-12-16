@@ -269,8 +269,8 @@ static int prose_links(const moy_ui_lines_t *L) {
 #define MOY_UI_LINK_NAME 48
 
 // MOY_UI_TXF_UI: the lines as paragraphs of prose in the ui face; a link a
-// paragraph marks is a stop of its own ("KEY.N"), drawn as a link, lit while focused
-// or held, its activation the view's (moy_ui_api_text_link).
+// paragraph marks is a stop of its own ("KEY.N"), drawn as a link, lit while held or
+// focused where focus draws, its activation the view's (moy_ui_api_text_link).
 static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id,
                           const moy_ui_lines_t *L, const int32_t *opt, const moy_ui_over_t *o,
                           int32_t out[2]) {
@@ -369,8 +369,9 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
         mua_floor_add(c, mua_rc_of(b), 1);  // a frame that moves it draws it whole
     }
     // its links, each a stop where its first line lies (the reveal scrolls the view to one off
-    // it): lit while focused or held, activated the view's to answer
+    // it): lit while held, or focused where focus draws, activated the view's to answer
     uint32_t lit = 0;
+    int marks = moy_ui_sink_marks(s);
     if (linked) {
         int32_t y = b.y + in - scroll;
         int nk = 0;
@@ -395,7 +396,8 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
                 nm[nn++] = (uint8_t)('0' + nk % 10);
                 moy_ui_span_t name = {nm, (uint16_t)nn};
                 int st = mua_stop(c, mua_hash(name.p, name.n, c->scope), lbox[j], 0, name);
-                if (st > 0 && (st & (MOY_UI_ST_FOCUS | MOY_UI_ST_PRESSED))) {
+                // lit while held, or focused where focus draws (never under touch)
+                if (st > 0 && ((st & MOY_UI_ST_PRESSED) || ((st & MOY_UI_ST_FOCUS) && marks))) {
                     lit |= 1u << nk;
                 }
                 if (st > 0 && (st & MOY_UI_ST_ACTIVATED) && w != NULL) {

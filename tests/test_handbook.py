@@ -812,3 +812,41 @@ def test_a_book_built_without_pictures_shows_the_steps_words_alone():
     st = b.body("desk")["s"][0]
     assert st["img"] == "desk"
 
+
+
+def test_a_link_lights_where_the_keys_focus_it_and_not_where_a_finger_left_focus(tmp_path):
+    """Focus on a link draws the selection's fill under it while keys are
+    the input in use; once a touch is, where no focus draws, the link reads
+    as it does with focus elsewhere."""
+    ws, drv, app = _book(tmp_path, "settings", code=False)
+    ws.use_inputs([("touch", "touch"), ("ble", "keys")])
+    e = app.engine
+    cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
+    box = e._ui.box("words.0")                     # Find your way, the step's link
+
+    def key(way):
+        ws.input_used("ble")
+        drv.press(way)
+        drv.frame(DT)
+
+    def shot():
+        ws.mark_dirty()
+        for _ in range(3):
+            drv.frame(DT)
+        x, y, w, h = box
+        cv, out = ws.glass_canvas, b""
+        for row in range(cy + y, cy + y + h):
+            at = 2 * (row * cv.w + cx + x)
+            out += bytes(cv._buf[at:at + 2 * w])
+        return out
+    key("right")                                    # from the rail to the stepper
+    key("up")                                       # and up into the words
+    assert e._focus_key() == "words.0"
+    lit = shot()
+    ws.input_used("touch")
+    touched = shot()
+    key("down")
+    assert e._focus_key() != "words.0"
+    elsewhere = shot()
+    assert lit != elsewhere
+    assert touched == elsewhere
