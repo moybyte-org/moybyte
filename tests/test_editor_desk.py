@@ -944,6 +944,29 @@ def test_a_playtest_paused_when_its_editor_leaves_comes_back_paused(desk):
     assert game.docked and not ws.run.player.pace.paused
 
 
+def test_a_workspace_chord_beside_the_focused_game_moves_its_slot(desk):
+    """Ctrl+digits while the docked game holds the keys switch the
+    Editor's workspace on the glass: the Editor, stamped while it is not
+    focused, draws again, so a workspace with no game on show hides the
+    playtest with its run held (the keys back to the Editor) and one
+    with a Run slot shows it there, going on."""
+    ws, drv = desk
+    game = _play_docked(ws, drv)
+    assert ws.wm.focus_key == "desktop"
+    code_slot = game.docked
+    _tap(drv, ord("5"), 1)                       # Sound: no game on show
+    for _ in range(3):
+        drv.frame(DT)
+    assert ws.editor_desk.key == "sound"
+    assert game.minimized and ws.run.player.pace.paused
+    assert ws.wm.focus_key == "menu"
+    _tap(drv, ord("1"), 1)                       # Settings: its game pane
+    for _ in range(3):
+        drv.frame(DT)
+    assert game.docked and game.docked != code_slot
+    assert not ws.run.player.pace.paused
+
+
 def _contents(d):
     return [c for pane, _r, _p in d.panes() for c in pane]
 
