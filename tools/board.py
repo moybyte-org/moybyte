@@ -567,12 +567,14 @@ def cmd_perf(b, a):
     # `state`'s uncap is the RUNNING cart's; the switch the next run takes is
     # `ws.uncap`, which is what `uncap` sets.
     uncap_was = bool(b.pyval("getattr(ws, 'uncap', False)", timeout=10))
+    chip_was = bool(b.pyval("bool(ws.show_fps)", timeout=10, strict=True))
     held = st.get("wifi_held") or []
     status = 0
     try:
         # Off for the shipping fps, which p4_perf reads off the drawn-frame
         # counter; on for --diag, whose phases only the PERF line carries.
-        b.cmd("diag %d" % (1 if a.diag else 0), wait_for="REMOTE diag")
+        # The FPS chip is off either way.
+        p4_perf.set_diag(b, a.diag)
         if a.uncap:
             b.cmd("uncap 1", wait_for="REMOTE uncap")
         for title in a.titles:
@@ -599,7 +601,8 @@ def cmd_perf(b, a):
             b.cmd("uncap 0", wait_for="REMOTE uncap")
         if bool(a.diag) != diag_was:
             b.cmd("diag %d" % diag_was, wait_for="REMOTE diag")
-    print("  (diag %s, uncap %s, wifi %s)"
+        b.pyexec("ws.show_fps = %r" % chip_was)
+    print("  (diag %s, uncap %s, FPS chip off, wifi %s)"
           % ("on" if a.diag else "off", "on" if a.uncap else "off",
              "held by %s" % ",".join(held) if held else "off"))
     return status

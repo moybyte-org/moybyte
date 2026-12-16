@@ -94,6 +94,11 @@ equal across an A/B:
   ms; the on-glass helpers (`tests/on_glass.py`'s `perf_diag`) arm it too,
   because the suites' floors were set with it on. Say which. DIAG SD LOG stays
   off for serial measurement (it stutters).
+- **The FPS chip off.** SHOW FPS is off by default, and the `diag` word
+  switches the chip with the diag, so `perf`, `p4_perf.py` and the pass's
+  perf phases (`p4_perf.set_diag`) measure with the chip off whether the
+  diag is on or not, a P4's suite (which runs under the diag) included, and
+  put back the chip they found. What the chip itself costs a frame is #250.
 - **WiFi off** — the radio is a lease; `wifi_held` in `state` names holders.
 - **LINKED** means a second console in the same two-player cart made it a real
   ESP-NOW match on the shared tick (#65): move the peer and re-measure.

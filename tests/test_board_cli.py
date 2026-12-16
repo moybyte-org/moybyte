@@ -301,6 +301,7 @@ class WS:
         self.cart = None
         self.cart_error = None
         self.diag_live = False
+        self.show_fps = False
         self._uncap = False
         self.leases = types.SimpleNamespace(holders=lambda: [])
         self.wifi = None
@@ -536,10 +537,13 @@ def test_perf_keeps_a_switch_that_was_already_on(clock):
     ws, wire, b = console(clock)
     ws.uncap = True
     ws.diag_live = True
+    ws.show_fps = True
     run(board.cmd_perf, b, args(titles=["Brick Siege"], secs=4.0, diag=True,
                                 uncap=True))
-    assert ws.uncap is True and ws.diag_live is True
+    assert ws.uncap is True and ws.diag_live is True and ws.show_fps is True
     assert "uncap 0" not in wire.sent
+    # measured with the FPS chip off, which `diag 1` turns on (#250)
+    assert any("ws.show_fps = False" in line for line in wire.sent)
 
 
 def test_perf_refuses_samples_that_name_another_cart(clock, monkeypatch):
