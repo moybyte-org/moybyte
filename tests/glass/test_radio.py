@@ -279,3 +279,48 @@ def test_load_unload_loop_under_a_live_cart_and_wifi(board, wasm):
 @needs("console", "wasm", "http", "ble")
 def test_a_run_with_wifi_and_ble_up_costs_at_most_a_constant(board, wasm):
     wasm_low_water_with_radios_up(board, wasm)
+
+
+# The internal heap a lobby cycle may leave behind past its first, in bytes:
+# what the first cycle makes for good (lwIP's tcpip task, the audio task, the
+# station's own records) is the first's, and every later cycle gives back
+# what it took.
+LOBBY_CYCLE_SRAM_DRIFT = 4096
+LOBBY_SRAM = ("(lambda g: (g['free'], g['largest']))"
+              "(__import__('dev_channel').sram_here())")
+
+
+def _lobby_cycle(board, title):
+    """A cart run, a lobby hosted for it and left, the cart closed and the
+    link put down: what a match round trip does to the console but the
+    peer's half."""
+    board.cmd("run %s" % title, wait_for="REMOTE run", timeout=25)
+    time.sleep(3)
+    board.cmd("link check on", wait_for="LINK ", timeout=30)
+    assert '"active": true' in (board.cmd("link host %s" % title, wait_for="LINK ",
+                                          timeout=30) or "")
+    time.sleep(3)
+    board.cmd("link leave", wait_for="LINK ", timeout=30)
+    board.cmd("link check off", wait_for="LINK ", timeout=30)
+    board.leave_cart()
+    board.cmd("link off", wait_for="LINK ", timeout=30)
+    time.sleep(2)
+    return board.pyval(LOBBY_SRAM, strict=True)
+
+
+@needs("console", "radio")
+def test_a_lobby_round_trip_leaves_internal_sram_where_the_first_left_it(board):
+    """A console that hosts round after round keeps its internal heap: after
+    the first cycle, each later one ends with the free bytes and the largest
+    block where the first left them, within LOBBY_CYCLE_SRAM_DRIFT. A Python
+    and a Lua cart alternate, as a kid's evening does."""
+    titles = [t for t in ("Brick Siege", "Brick Siege Lua")
+              if board.pyval("any(c['title'] == %r for c in ws.carts.all)" % t, strict=True)]
+    first = _lobby_cycle(board, titles[0])
+    seen = [first]
+    for i in range(4):
+        seen.append(_lobby_cycle(board, titles[i % len(titles)]))
+    print("lobby cycles (free, largest):", seen)
+    for free, largest in seen[1:]:
+        assert free >= first[0] - LOBBY_CYCLE_SRAM_DRIFT, seen
+        assert largest >= first[1] - LOBBY_CYCLE_SRAM_DRIFT, seen
