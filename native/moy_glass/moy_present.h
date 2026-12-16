@@ -306,6 +306,9 @@ void moy_rot_note_beside(moy_rot_t *r, int x, int y, int w, int h);
 void moy_rot_set_strips(moy_rot_t *r, const moy_rect_t *rects, int n);
 void moy_rot_strip_moved(moy_rot_t *r, int x, int y, int w, int h);
 int moy_rot_on_glass(const moy_rot_t *r);
+// The landscape pixels past which a frame's description is declined and the
+// frame is rotated whole (MOY_ROT_DAMAGE_TENTHS of the frame).
+long moy_rot_full_px(const moy_rot_t *r);
 void moy_rot_flush(moy_rot_t *r);
 void moy_rot_present_pending(moy_rot_t *r);
 void moy_rot_fence(moy_rot_t *r);

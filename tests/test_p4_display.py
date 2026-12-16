@@ -1328,6 +1328,7 @@ def test_a_description_dearer_than_the_full_rotate_is_declined():
         comp.flush()
         assert ppa.rotates[-1][5:] == (0, 1280, 800, 90)
         assert comp.damage_stats()[:3] == (1, 1, 1)
+        assert comp.full_px == 1280 * 800 * 6 // 10    # the line it crossed
 
 
 def test_a_damage_frame_leaves_the_other_buffer_a_stale_rect_it_copies_next():
@@ -1569,6 +1570,7 @@ def test_the_canvas_hands_the_rotated_compositor_its_stamp():
         rotated = True
         _async = True
         _stamp_pending = None
+        full_px = 1280 * 800 * 6 // 10
 
     class Layer:
         w, h = 512, 480
@@ -1593,6 +1595,14 @@ def test_the_canvas_hands_the_rotated_compositor_its_stamp():
     cv3 = types.SimpleNamespace(_ppa=object(), _comp=Comp(), w=1280, h=800,
                                 _buf=buf, flush_batch=lambda: None)
     assert verb(cv3, Layer(), 900, 200) is False, "a stamp off the edge stays on the CPU"
+
+    class Scrim(Layer):
+        w, h = 1280, 760
+
+    cv5 = types.SimpleNamespace(_ppa=object(), _comp=Comp(), w=1280, h=800,
+                                _buf=buf, flush_batch=lambda: None)
+    assert verb(cv5, Scrim(), 0, 40) is False, "a stamp the frame rotates whole: the CPU's"
+    assert cv5._comp._stamp_pending is None
     flat = Comp()
     flat.rotated = False
     cv4 = types.SimpleNamespace(_ppa=object(), _comp=flat, w=1280, h=800,

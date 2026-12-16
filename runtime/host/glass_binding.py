@@ -882,6 +882,8 @@ def _rot_lib():
         lib.moy_rot_on_glass.argtypes = [R]
         lib.moy_rot_on_glass.restype = ctypes.c_int
         lib.moy_rot_last.restype = ctypes.c_int
+        lib.moy_rot_full_px.argtypes = [R]
+        lib.moy_rot_full_px.restype = ctypes.c_long
         for name in ("moy_rot_rect", "moy_unrot_rect"):
             f = getattr(lib, name)
             f.argtypes = [ctypes.c_int] * 7
@@ -1119,6 +1121,12 @@ class RotatedCompositor:
     def note_damage(self, x, y, w, h):
         _rot_lib().moy_rot_note_damage(ctypes.byref(self._r), int(x), int(y), int(w),
                                        int(h))
+
+    @property
+    def full_px(self):
+        """The pixels past which a frame's description is declined and the
+        frame is rotated whole (moy_rot_full_px)."""
+        return _rot_lib().moy_rot_full_px(ctypes.byref(self._r))
 
     def copy_last(self, x, y, w, h):
         _shift_fence(self._ppa, self)

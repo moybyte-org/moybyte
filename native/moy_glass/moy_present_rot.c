@@ -313,10 +313,14 @@ static int damage_rects(const moy_rot_t *r, moy_rect_t *out) {
     for (int i = 0; i < n; i++) {
         area += iabs_area(&out[i]);
     }
-    if (area * 10L > (long)r->w * r->h * MOY_ROT_DAMAGE_TENTHS) {
+    if (area > moy_rot_full_px(r)) {
         return -1;
     }
     return n;
+}
+
+long moy_rot_full_px(const moy_rot_t *r) {
+    return (long)r->w * r->h * MOY_ROT_DAMAGE_TENTHS / 10L;
 }
 
 static void show(moy_rot_t *r, int n) {
