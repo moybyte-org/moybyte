@@ -8,7 +8,10 @@ words and no code. A word between single stars is a name the console shows
 (an app, a tab, a menu row, a button or a key): the page shows it without the
 stars, and tests/test_handbook.py fails a name the console has no text for.
 A page's words link to another page as `[words](#id)`, its id the other
-page's: the page shows the words as a link that opens it.
+page's: the page shows the words as a link that opens it. A step shows a
+frame of the console with `<!-- picture=NAME -->` under its heading:
+`docs/handbook/pictures/NAME.moyimg`, which tools/handbook_pictures.py
+renders from the shell goldens' frames.
 The console is one book on every board, so a page says where a board
 differs: "on a desk" is a big screen's windows (the P4 boards), "on a small
 screen" one thing at a time (the T-Deck, the CoreS3, the Guition S3).
@@ -31,6 +34,7 @@ Each page here is a few short steps. Step through them with the arrows at the fo
 Tap a card or a row to open it. The arrow at the left of the bar at the top goes one step back. With keys, Back is *Esc* (on a T-Deck *Backspace*, on a gamepad *B*).
 
 ### The Moy button
+<!-- picture=moy -->
 The *Moy* button at the left of the bar opens the system menu. In it: *Home*, *Tasks*, [*Settings*](#settings), *About*, *Sleep* and *Restart Moybyte*. The console's own key opens it too: *Super* on a keyboard, *Mic* on a T-Deck, *Start* on a gamepad.
 
 ### Tasks
@@ -43,6 +47,7 @@ Press and hold a card to see what else it can do, such as *Duplicate* or *Delete
 <!-- id=desk -->
 
 ### A desk
+<!-- picture=desk -->
 On a big screen, such as the P4 boards, Moybyte is a desk: apps open in windows and several can be open at once. The icons down the side open them.
 
 ### Play and Projects
@@ -70,6 +75,7 @@ On the home, the system menu has *Search*. Type part of a game's name and only t
 Tap a game in *Games*. It fills the screen and the bar goes away while it plays.
 
 ### Touch controls
+<!-- picture=touch -->
 On a screen you touch, the controls stand beside the game: a stick to move, *A* and *B*, and a pause button.
 
 ### Pause and leave

@@ -2583,7 +2583,8 @@ deep, back)` and `lookup(word)` are what the Editor's Help and F1 call
 the desk the Editor docks the app's window beside its panes
 (`EditorDesk.open_book`, over `WindowedWM.dock`), a window docked so drawing
 no frame and no strip. Its pages are generated at build time
-(`tools/handbook_build.py`) from `docs/moy_cart_api.md` and `docs/handbook/`.
+(`tools/handbook_build.py`) from `docs/moy_cart_api.md` and `docs/handbook/`,
+the console's pictures on Start here with them (`tools/handbook_pictures.py`).
 
 ## Non-goals
 

@@ -695,3 +695,120 @@ def test_on_a_handheld_the_keys_reach_a_link_follow_it_and_back_returns(tmp_path
     for _ in range(3):
         p.frame()
     assert len(app.engine.pages) == 1
+
+
+# -- the console's own pictures --------------------------------------------------------
+
+def _drawn(cv, img, x, y, k):
+    """Whether `img` at whole scale `k` with its corner at glass (x, y)
+    is what the glass holds: at a spread of its pixels, each the MOY64
+    colour of its index, in the one byte order the glass keeps."""
+    from device_canvas import PAL565
+    buf, w = cv._buf, cv.w
+    got = {"le": 0, "be": 0}
+    pts = [(px, py) for py in range(3, img.h, img.h // 7) for px in range(3, img.w, img.w // 9)]
+    for px, py in pts:
+        want = PAL565[img.pix[py * img.w + px]]
+        at = 2 * ((y + py * k) * w + x + px * k)
+        got["le"] += buf[at] | buf[at + 1] << 8 == want
+        got["be"] += buf[at] << 8 | buf[at + 1] == want
+    return max(got.values()) == len(pts)
+
+
+def test_start_heres_pictures_are_frames_of_the_console_every_step_names_one_the_book_has():
+    """The desk, the Moy button and the touch controls: each a picture of
+    MOY64 indices the build freezes with the pages (tools/handbook_pictures.py
+    renders them from the goldens' frames), named by the Start here step it
+    stands on; a step naming a picture the book has not fails the build."""
+    want = {("desk", "A desk"): "desk", ("around", "The Moy button"): "moy",
+            ("playing", "Touch controls"): "touch"}
+    for (pid, head), name in want.items():
+        st = [st for st in BOOK.body(pid)["s"] if st["h"] == head][0]
+        assert st.get("img") == name
+        img = BOOK.picture(name)
+        assert img is not None and len(img.pix) == img.w * img.h and max(img.pix) < 64
+        assert BOOK.picture_size(name) == (img.w, img.h)
+    data = handbook_source.build()
+    assert sum(len(v[2]) for v in data["PICS"].values()) < 8 * 1024    # every image that carries the book holds them
+    src = handbook_source.pages("## A\n<!-- id=a -->\n### S\n<!-- picture=nowhere -->\nWords.\n", "start.md")
+    assert src[0]["steps"][0]["img"] == "nowhere"
+    real = handbook_source._read
+
+    def fake(*parts):
+        text = real(*parts)
+        return text + "\n## Z\n<!-- id=zz -->\n### S\n<!-- picture=nowhere -->\nx\n" if parts[-1] == "start.md" else text
+    handbook_source._read = fake
+    try:
+        with pytest.raises(SystemExit, match="picture 'nowhere'"):
+            handbook_source.build()
+    finally:
+        handbook_source._read = real
+
+
+def _images(monkeypatch, cv):
+    """Every Image the canvas class of `cv` draws, as (img, glass x, glass
+    y, w, h): the canvas's image path, under its camera."""
+    got = []
+    real = type(cv).image
+
+    def image(self, img, sx, sy, sw, sh, dx, dy, dw=None, dh=None, *a, **k):
+        got.append((img, dx - self._cam_x, dy - self._cam_y, dw, dh))
+        return real(self, img, sx, sy, sw, sh, dx, dy, dw, dh, *a, **k)
+    monkeypatch.setattr(type(cv), "image", image)
+    return got
+
+
+def test_on_the_desk_a_step_with_a_picture_draws_it_under_its_heading_through_the_image_path(tmp_path,
+                                                                                            monkeypatch):
+    """Stepped to The Moy button, its frame of the console draws through
+    the canvas's image path at a whole scale, over the step's words, and is
+    on the glass when the frames settle; the step before it has none."""
+    import handbook_app as H
+    ws, drv, app = _book(tmp_path, "around", code=False)
+    e = app.engine
+    assert not H.s.has_pic
+    got = _images(monkeypatch, ws.sys_canvas)
+    e.run_action(e.actions["next"], (), "host")
+    ws.mark_dirty()                                  # the frame the press on Next paints
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.has_pic and H.s.pic_row
+    img = BOOK.picture("moy")
+    assert got and all(g[0].pix == img.pix for g in got)
+    _i, x, y, w, h = got[-1]
+    k = w // img.w
+    assert k >= 1 and (w, h) == (img.w * k, img.h * k)
+    assert _drawn(ws.glass_canvas, img, x, y, k)
+    _cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
+    assert e._ui.box("words.0")[1] + cy >= y + h          # Settings, its link, under the picture
+
+
+def test_on_a_handheld_the_picture_shrinks_to_the_room_its_words_leave(tmp_path, monkeypatch):
+    """The T-Deck's page alone: The desk's first step draws its frame of
+    the console shrunk to the room over its words, at the picture's
+    aspect."""
+    import handbook_app as H
+    from test_shift_apps import Pair, clock  # noqa: F401 -- the pair's clock
+    p = Pair(tmp_path, "handbook", 2)
+    got = _images(monkeypatch, p.a.sys_canvas)
+    for c in (p.a, p.b):
+        c.app("handbook").show("desk", deep=False)
+    for _ in range(3):
+        p.frame()
+    assert H.s.has_pic and H.s.pic_row
+    sw, sh = BOOK.picture_size("desk")
+    img, x, y, w, h = got[-1]
+    assert 0 < h < sh and abs(w * sh - h * sw) <= sh
+    assert (img.w, img.h) == (sw, sh)
+
+
+def test_a_book_built_without_pictures_shows_the_steps_words_alone():
+    """An image whose handbook_data predates the pictures: the step reads
+    as words, with no frame and no placeholder."""
+    data = dict(handbook_source.build())
+    data["PICS"] = {}
+    b = hb.Book(data)
+    assert b.picture("desk") is None and b.picture_size("desk") is None
+    st = b.body("desk")["s"][0]
+    assert st["img"] == "desk"
+

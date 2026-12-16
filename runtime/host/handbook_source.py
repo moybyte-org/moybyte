@@ -31,6 +31,9 @@ The sources' shape:
     *Name*                         a name the console shows (an app, a tab,
                                     a row, a key): the page shows it bare,
                                     and `names` lists it for the tests
+    <!-- picture=NAME -->          the step's picture: docs/handbook/pictures/
+                                    NAME.moyimg, a frame of the console
+                                    (tools/handbook_pictures.py)
     [words](#id)                   a link to page `id`: the page shows the
                                     words as a link (between LINK_OPEN and
                                     LINK_CLOSE, the step's "l" naming the
@@ -47,6 +50,7 @@ import zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 API = os.path.join("docs", "moy_cart_api.md")
 BOOK = os.path.join("docs", "handbook")
+PICTURES = os.path.join(BOOK, "pictures")
 CART = os.path.join("system_carts", "moybyte.handbook.moy")
 PARTS = (("start", "start.md"), ("first", "first_game.md"), ("tricks", "tricks.md"))
 # The part the generated Shortcuts page closes.
@@ -246,6 +250,12 @@ def pages(text, where):
         if page is None:
             continue
         meta = _meta(ln)
+        if meta is not None and "picture" in meta:
+            if step is None:
+                step = {"h": ""}
+                page["steps"].append(step)
+            step["img"] = meta["picture"]
+            continue
         if meta is not None:
             page.update(meta)
             continue
@@ -329,7 +339,7 @@ def _deflate(body):
 
 def build(root=ROOT):
     """The book as the frozen module holds it: {INDEX, BOOK, WBITS, SHEET,
-    MAP}. INDEX is a line a page, tab-separated: id, kind, group, title, the
+    MAP, PICS}. INDEX is a line a page, tab-separated: id, kind, group, title, the
     Editor tab, the other names it answers to (space-separated), the
     offset and the length of its body in BOOK."""
     lines = []
@@ -337,11 +347,14 @@ def build(root=ROOT):
     seen = set()
     pages_ = collect(root)
     ids = set(p["id"] for _k, p in pages_)
+    pics = pictures(root)
     for _k, p in pages_:
         for st in p["steps"]:
             for to in st.get("l", ()):
                 if to not in ids:
                     raise SystemExit("page %r links to %r, which no page is" % (p["id"], to))
+            if st.get("img") and st["img"] not in pics:
+                raise SystemExit("page %r shows picture %r, which %s has not" % (p["id"], st["img"], PICTURES))
     for kind, p in pages_:
         pid = p["id"]
         if pid in seen:
@@ -353,4 +366,18 @@ def build(root=ROOT):
                                 " ".join(p.get("also", ())), str(len(blob)), str(len(body)))))
         blob += body
     return {"INDEX": "\n".join(lines), "BOOK": bytes(blob), "WBITS": WBITS,
-            "SHEET": _read(CART, "sprites.moygfx"), "MAP": _read(CART, "map.moymap")}
+            "SHEET": _read(CART, "sprites.moygfx"), "MAP": _read(CART, "map.moymap"), "PICS": pics}
+
+
+def pictures(root=ROOT):
+    """The pictures a step may show, {name: (w, h, its MOY64 indices
+    raw-deflated at WBITS)}: each docs/handbook/pictures/NAME.moyimg."""
+    from runtime import moyimg
+    out = {}
+    d = os.path.join(root, PICTURES)
+    for fn in sorted(os.listdir(d)) if os.path.isdir(d) else ():
+        if fn.endswith(".moyimg"):
+            img = moyimg.decode_moyimg(_read(PICTURES, fn))
+            w, h, pix = img
+            out[fn[:-len(".moyimg")]] = (w, h, _deflate(bytes(pix)))
+    return out
