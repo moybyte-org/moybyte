@@ -8,6 +8,7 @@
 #   run_tier                          tier_of with the cart's consent record
 #   perms_of                          the permissions a cart needs where it runs
 #   tiers_of                          the tiers a cart's permissions are read on
+#   Services                          the console's services as a live container, for a launch's check
 #   check                             (granted, absent, refusal) for running or installing a cart
 #   lacking                           the first required permission the console has nothing for
 #   manifest_cart                     a manifest read as the table reads a cart
