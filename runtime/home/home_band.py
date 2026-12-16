@@ -127,11 +127,16 @@ def _band_alone(ws, dt, kind, calm=False):
 class _Keyed:
     """An int that names a value a frame keys what it draws on (a kept
     table's `o.keep`, a part `held` names): the same while the value
-    compares equal to the one before, another once it does not."""
+    compares equal to the one before, another once it does not. `of_row`
+    also keeps the value before that, and a row that comes back to it (a
+    menu opened over the home and closed) is named by its int again, so a
+    record kept under it (the retained frame's `_lib_key`) stands."""
 
     def __init__(self, n=0):
         self.v = [None] * n if n else None   # (`of_row`'s and `of3`'s list, made here)
         self.n = 0
+        self._pv = [None] * n if n else None  # `of_row`'s value before, and its int
+        self._pn = -1
 
     def of(self, v):
         if v != self.v:
@@ -154,23 +159,40 @@ class _Keyed:
 
     def of_row(self, row):
         """`of(tuple(row))` with no tuple: the list `row`'s values held in
-        a list of its own, written in place where one of them moved."""
-        v = self.v
+        a list of its own, written in place where one of them moved; a row
+        equal to the value before the current one swaps back to it and its
+        int. Its two lists are made once."""
         n = len(row)
+        v = self.v
+        held = self.n
         if v is None or len(v) != n:
             v = self.v = [None] * n
-            i = 0
-        else:
-            i = 0
-            while i < n and v[i] == row[i]:
-                i += 1
-            if i == n:
-                return self.n
+            held = -1                        # (a list just made names no value)
+        elif _same(v, row, n):
+            return self.n
+        p = self._pv
+        if p is None or len(p) != n:
+            p = self._pv = [None] * n
+            self._pn = -1
+        pn = self._pn
+        self._pv, self.v, self._pn = v, p, held
+        if pn >= 0 and _same(p, row, n):
+            self.n = pn
+            return pn
+        i = 0
         while i < n:
-            v[i] = row[i]
+            p[i] = row[i]
             i += 1
-        self.n = (self.n + 1) & 0x3fffffff
+        # a fresh int: past the ones the two lists hold
+        self.n = (max(self.n, pn) + 1) & 0x3fffffff
         return self.n
+
+
+def _same(v, row, n):
+    i = 0
+    while i < n and v[i] == row[i]:
+        i += 1
+    return i == n
 
 
 def _band_key(layer, cv, dt, grid, vouch, calm=False):
