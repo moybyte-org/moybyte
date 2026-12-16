@@ -59,19 +59,133 @@ class Book:
         self.sheet_hex = data["SHEET"] if data else ""
         self.map_text = data["MAP"] if data else ""
         self._pics = data.get("PICS", {}) if data else {}
+        self._keys = data.get("KEYS") if data else None
+        self._tabs = data.get("TABS") if data else None
         self.ids = []
         self._texts = None              # each page's words, lower case, once a search asks
         self._rows = {}
+        self._on = {}
         self._names = {}
-        for ln in (data["INDEX"].split("\n") if data else ()):
+        for ln in (data["INDEX"].split("\n") if data and data["INDEX"] else ()):
             f = ln.split("\t")
             pid = f[0]
             self.ids.append(pid)
             self._rows[pid] = (f[1], f[2], f[3], f[4], int(f[6]), int(f[7]))
+            if len(f) > 8 and f[8]:
+                self._on[pid] = f[8]
             if f[1] == "verbs":
                 for name in [f[3]] + f[5].split():
                     if name:
                         self._names[name] = pid
+
+    def visible(self, pid, tags=None):
+        """Whether page `pid` is shown on a board whose capability set is `tags`."""
+        if tags is None:
+            return True
+        expr = self._on.get(pid, "")
+        if not expr:
+            return True
+        for part in expr.split(","):
+            if part.strip() in tags:
+                return True
+        return False
+
+    def _resolve_text(self, text, links, tags, host, desk):
+        """Strip non-matching conditional blocks (`\x03TAG\x04...\x05`) and
+        expand `{key:...}` / `{tab:...}` on unprofiled host builds."""
+        if not text:
+            return text, links
+        if "\x03" in text and tags is not None:
+            out = []
+            kept_links = [] if links else None
+            link_i = 0
+            pos = 0
+            n = len(text)
+            while pos < n:
+                at = text.find("\x03", pos)
+                if at < 0:
+                    seg = text[pos:]
+                    out.append(seg)
+                    if kept_links is not None:
+                        c = seg.count("\x01")
+                        kept_links.extend(links[link_i:link_i + c])
+                        link_i += c
+                    break
+                if at > pos:
+                    seg = text[pos:at]
+                    out.append(seg)
+                    if kept_links is not None:
+                        c = seg.count("\x01")
+                        kept_links.extend(links[link_i:link_i + c])
+                        link_i += c
+                sep = text.find("\x04", at + 1)
+                end = text.find("\x05", sep + 1) if sep >= 0 else -1
+                if sep < 0 or end < 0:
+                    out.append(text[at:])
+                    break
+                expr = text[at + 1:sep]
+                inner = text[sep + 1:end]
+                c = inner.count("\x01")
+                ok = False
+                for part in expr.split(","):
+                    if part.strip() in tags:
+                        ok = True
+                        break
+                if ok:
+                    out.append(inner)
+                    if kept_links is not None:
+                        kept_links.extend(links[link_i:link_i + c])
+                link_i += c
+                pos = end + 1
+            text = "\n\n".join(p.strip() for p in "".join(out).split("\n\n") if p.strip())
+            if kept_links is not None:
+                links = kept_links
+        if "{key:" in text and self._keys:
+            km = self._keys.get(host) or self._keys.get("keys", {})
+            for act, phrase in km.items():
+                tok = "{key:" + act + "}"
+                if tok in text:
+                    text = text.replace(tok, phrase)
+        if "{tab:" in text and self._tabs:
+            tm = self._tabs["desk" if desk else "handheld"]
+            for tid, lbl in tm.items():
+                tok = "{tab:" + tid + "}"
+                if tok in text:
+                    text = text.replace(tok, lbl)
+        return text, links
+
+    def resolve_steps(self, steps, tags=None, host="keys", desk=False):
+        """Filter conditional steps and resolve tokens for the active host.
+        A fast no-op on board images pre-built with `--board`."""
+        if tags is None:
+            return steps
+        out = []
+        for st in steps:
+            cond = st.get("on", "")
+            if cond:
+                ok = False
+                for part in cond.split(","):
+                    if part.strip() in tags:
+                        ok = True
+                        break
+                if not ok:
+                    continue
+            if self._keys is None and "\x03" not in st.get("p", ""):
+                out.append(st)
+                continue
+            nst = dict(st)
+            for tk, lk in (("p", "l"), ("goal", "gl"), ("moy_p", "ml"), ("try", "tl"), ("py", None), ("lua", None)):
+                if nst.get(tk):
+                    t, ls = self._resolve_text(nst[tk], nst.get(lk, ()), tags, host, desk)
+                    nst[tk] = t
+                    if lk is not None:
+                        if ls:
+                            nst[lk] = ls
+                        elif lk in nst:
+                            del nst[lk]
+            if any(nst.get(k) for k in ("p", "c", "img", "cv", "goal", "moy_p", "try", "args")):
+                out.append(nst)
+        return out
 
     def kind(self, pid):
         return self._rows[pid][0]
@@ -85,19 +199,19 @@ class Book:
     def has(self, pid):
         return pid in self._rows
 
-    def pages(self, kind):
+    def pages(self, kind, tags=None):
         """The ids of one part's pages, in the book's order."""
-        return [p for p in self.ids if self._rows[p][0] == kind]
+        return [p for p in self.ids if self._rows[p][0] == kind and self.visible(p, tags)]
 
-    def shelf(self, name):
+    def shelf(self, name, tags=None):
         """The ids of one redesigned shelf (`learn`, `do`, `lookup`), in book order."""
         if name == "learn":
-            return [p for p in self.ids if self._rows[p][0] in ("start", "first")]
+            return [p for p in self.ids if self._rows[p][0] in ("start", "first") and self.visible(p, tags)]
         if name == "do":
-            return [p for p in self.ids if self._rows[p][0] == "tricks"]
+            return [p for p in self.ids if self._rows[p][0] == "tricks" and self.visible(p, tags)]
         if name == "lookup":
-            return [p for p in self.ids if self._rows[p][0] in ("cheats", "verbs")]
-        return self.pages(name)
+            return [p for p in self.ids if self._rows[p][0] in ("cheats", "verbs") and self.visible(p, tags)]
+        return self.pages(name, tags)
 
     def shelf_of(self, pid):
         """The shelf badge (`Learn`, `Do`, `Look up`) for page `pid`."""
@@ -120,7 +234,7 @@ class Book:
         answers to), or None."""
         return self._names.get(word)
 
-    def find(self, query, most):
+    def find(self, query, most, tags=None):
         """The pages whose title, headings, words or code hold `query`, case
         and hyphen blind (`_fold`): the titles' first, then the rest, each in the book's order;
         at most `most`. Each page's text is read once, at the first search
@@ -129,11 +243,11 @@ class Book:
         if not q:
             return []
         texts = self._text()
-        first = [p for p in self.ids if q in _fold(self._rows[p][2])]
-        rest = [p for p in self.ids if p not in first and q in texts[p]]
+        first = [p for p in self.ids if self.visible(p, tags) and q in _fold(self._rows[p][2])]
+        rest = [p for p in self.ids if p not in first and self.visible(p, tags) and q in texts[p]]
         return (first + rest)[:most]
 
-    def find_rich(self, query, most):
+    def find_rich(self, query, most, tags=None):
         """Search results as `(pid, shelf_badge, snippet)` tuples: each hit
         names its shelf (`Learn`, `Do`, `Look up`) and a ~44-char snippet
         around the first match."""
@@ -141,7 +255,7 @@ class Book:
         if not q:
             return []
         raw_q = query.strip().lower()
-        hits = self.find(query, most)
+        hits = self.find(query, most, tags=tags)
         out = []
         for pid in hits:
             out.append((pid, self.shelf_of(pid), self._snippet(pid, raw_q, q)))
@@ -183,7 +297,7 @@ class Book:
                 b = self.body(pid)
                 parts = [b["t"]]
                 for st in b["s"]:
-                    for k in ("h", "p", "c", "py", "lua"):
+                    for k in ("h", "p", "c", "py", "lua", "goal", "moy_p", "try"):
                         if st.get(k):
                             parts.append(st[k])
                 t[pid] = _fold("\n".join(parts))

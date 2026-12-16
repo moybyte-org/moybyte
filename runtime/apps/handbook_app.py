@@ -99,6 +99,13 @@ def _build_state():
         st["s%d_try" % i] = ""
         st["s%d_tl" % i] = ui.model(key="k", k="", to="")
         st["s%d_has_t" % i] = False
+        st["s%d_goal" % i] = ""
+        st["s%d_gl" % i] = ui.model(key="k", k="", to="")
+        st["s%d_has_g" % i] = False
+        st["s%d_moy_p" % i] = ""
+        st["s%d_ml" % i] = ui.model(key="k", k="", to="")
+        st["s%d_has_m" % i] = False
+        st["s%d_has_h" % i] = True
     return ui.state(**st)
 
 
@@ -135,10 +142,25 @@ _prefs_ref = [None]             # active HandbookAppLayer's ctx.prefs handle
 _carts_ref = [None]             # active HandbookAppLayer's ctx.carts handle
 _nav_ref = [None]               # active HandbookAppLayer's ctx.nav handle
 _see_ids = [""] * MAX_SEE       # destination pids for the current verb's See also chips
-_page_card = [""]               # guardian card image name for current chapter
+_page_card = [""]               # chapter/recipe title card image name
 _page_num = [0]                 # 1-based chapter number (0 if none)
 _example_id = [""]              # seeded cart id for current Do recipe's "Open in Editor"
-_moy_poses = ["moy_tip"] * MAX_STEPS
+_moy_poses = ["tip"] * MAX_STEPS
+
+
+def _board_host():
+    return _ud.input_kind()
+
+
+def _board_tags():
+    desk = _room[3]
+    host = _board_host()
+    tags = {"desk" if desk else "handheld", "touch", "sd", "host:" + host}
+    if host in ("keys", "tdeck"):
+        tags.add("keys")
+    if host == "pad":
+        tags.add("pad")
+    return tags
 
 
 def _trail_of(eng=None):
@@ -164,28 +186,29 @@ def _shelf_for_pid(pid):
 
 def _fill(part):
     b = book()
+    tags = _board_tags()
     rows = []
     if part == "home":
         # Quick-access rail beside Book Home on P4 desk: key Start here + all 5 First game chapters.
         for pid in ("hello", "around", "editor"):
-            if b.has(pid):
+            if b.has(pid) and b.visible(pid, tags):
                 rows.append({"id": pid, "title": b.title(pid), "group": "Start here", "sub": ""})
-        for n, pid in enumerate(b.pages("first"), 1):
+        for n, pid in enumerate(b.pages("first", tags), 1):
             rows.append({"id": pid, "title": "%02d · %s" % (n, b.title(pid)),
                          "group": "Make your first game", "sub": ""})
     elif part == "learn":
-        for pid in b.pages("start"):
+        for pid in b.pages("start", tags):
             rows.append({"id": pid, "title": b.title(pid), "group": "Start here", "sub": ""})
-        for n, pid in enumerate(b.pages("first"), 1):
+        for n, pid in enumerate(b.pages("first", tags), 1):
             rows.append({"id": pid, "title": "%02d · %s" % (n, b.title(pid)),
                          "group": "Make your first game", "sub": "Chapter %d" % n})
     elif part == "do":
-        for pid in b.pages("tricks"):
+        for pid in b.pages("tricks", tags):
             rows.append({"id": pid, "title": b.title(pid), "group": b.group(pid) or "Game recipes", "sub": ""})
     else:
-        for pid in b.pages("cheats"):
+        for pid in b.pages("cheats", tags):
             rows.append({"id": pid, "title": b.title(pid), "group": "Cheat sheets", "sub": ""})
-        for pid in b.pages("verbs"):
+        for pid in b.pages("verbs", tags):
             rows.append({"id": pid, "title": b.title(pid), "group": b.group(pid), "sub": ""})
     s.pages = rows
 
@@ -194,12 +217,12 @@ def search(query):
     """The pages whose words hold `query`, across every part and case
     blind: those whose title holds it first, then the rest, each in the
     book's order; at most FOUND_MAX (`handbook_book.Book.find`)."""
-    return book().find(query, FOUND_MAX)
+    return book().find(query, FOUND_MAX, tags=_board_tags())
 
 
 def _found():
     rows = []
-    for pid, badge, snippet in book().find_rich(s.query, FOUND_MAX):
+    for pid, badge, snippet in book().find_rich(s.query, FOUND_MAX, tags=_board_tags()):
         rows.append({"id": pid, "title": book().title(pid), "group": badge, "sub": snippet})
     s.pages = rows
 
@@ -271,14 +294,17 @@ def searched():
 
 
 def _steps(pid):
-    if _body[0] != pid:
-        _body[0], _body[1] = pid, book().body(pid) if pid else {"s": ()}
+    key = (pid, _room[3], _board_host())
+    if _body[0] != key:
+        raw = book().body(pid) if pid else {"s": ()}
+        resolved = dict(raw)
+        resolved["s"] = book().resolve_steps(raw["s"], _board_tags(), _board_host(), _room[3]) if pid else ()
+        _body[0], _body[1] = key, resolved
     return _body[1]["s"]
 
 
 def _page_body(pid):
-    if _body[0] != pid:
-        _body[0], _body[1] = pid, book().body(pid) if pid else {"s": ()}
+    _steps(pid)
     return _body[1]
 
 
@@ -363,6 +389,7 @@ def _load_steps():
         setattr(s, "s%d_on" % i, on)
         if not on:
             setattr(s, "s%d_h" % i, "")
+            setattr(s, "s%d_has_h" % i, False)
             setattr(s, _wname(i), "")
             setattr(s, _lname(i), [])
             getattr(s, _cname(i)).set_text("")
@@ -373,9 +400,20 @@ def _load_steps():
             setattr(s, "s%d_try" % i, "")
             setattr(s, "s%d_tl" % i, [])
             setattr(s, "s%d_has_t" % i, False)
+            setattr(s, "s%d_goal" % i, "")
+            setattr(s, "s%d_gl" % i, [])
+            setattr(s, "s%d_has_g" % i, False)
+            setattr(s, "s%d_moy_p" % i, "")
+            setattr(s, "s%d_ml" % i, [])
+            setattr(s, "s%d_has_m" % i, False)
             continue
         st = steps[i]
-        setattr(s, "s%d_h" % i, s.title if (is_v and i == 0) else st.get("h", ""))
+        head_txt = s.title if (is_v and i == 0) else st.get("h", "")
+        setattr(s, "s%d_h" % i, head_txt)
+        code = st.get("c", "").rstrip("\n")
+        has_c = bool(code)
+        # Hide the header row on a title-card intro step (no heading, no code).
+        setattr(s, "s%d_has_h" % i, bool(head_txt) or has_c)
         words = st.get("p", "")
         for lang, k in (("Python", "py"), ("Lua", "lua")):
             if st.get(k):
@@ -383,17 +421,23 @@ def _load_steps():
         setattr(s, _wname(i), words)
         setattr(s, _lname(i), [{"k": str(idx), "to": to} for idx, to in enumerate(st.get("l", ()))])
         setattr(s, "s%d_has_w" % i, bool(words))
-        code = st.get("c", "").rstrip("\n")
         getattr(s, _cname(i)).set_text(code)
-        has_c = bool(code)
         setattr(s, "s%d_has_c" % i, has_c)
         any_code = any_code or has_c
         img_sz = None if has_c else book().picture_size(st.get("img", ""))
         has_cv = bool(st.get("cv"))
         has_p = bool(st.get("pic") and has_c) or img_sz is not None or has_cv
         any_pic = any_pic or has_p
+        goal = st.get("goal", "")
+        setattr(s, "s%d_goal" % i, goal)
+        setattr(s, "s%d_gl" % i, [{"k": str(idx), "to": to} for idx, to in enumerate(st.get("gl", ()))])
+        setattr(s, "s%d_has_g" % i, bool(goal))
+        moy_p = st.get("moy_p", "")
+        _moy_poses[i] = st.get("moy", "tip")
+        setattr(s, "s%d_moy_p" % i, moy_p)
+        setattr(s, "s%d_ml" % i, [{"k": str(idx), "to": to} for idx, to in enumerate(st.get("ml", ()))])
+        setattr(s, "s%d_has_m" % i, bool(moy_p))
         tip = st.get("try", "")
-        _moy_poses[i] = "moy_" + st.get("moy", "tip")
         setattr(s, "s%d_try" % i, tip)
         setattr(s, "s%d_tl" % i, [{"k": str(idx), "to": to} for idx, to in enumerate(st.get("tl", ()))])
         setattr(s, "s%d_has_t" % i, bool(tip))
@@ -846,12 +890,16 @@ def draw_chapter_num(cv, x, y, w, h):
 def _moy_draw(step_i):
     def draw(cv, x, y, w, h):
         pose = _moy_poses[step_i]
-        if not _draw_named_pic(cv, pose, x, y, w, h):
-            _draw_named_pic(cv, "moy_tip", x, y, w, h)
+        pref = "moy_close_" if _room[3] else "moy_wide_"
+        alt = "moy_wide_" if _room[3] else "moy_close_"
+        for name in (pref + pose, pref + "tip", alt + pose, alt + "tip"):
+            if _draw_named_pic(cv, name, x, y, w, h, silent=True):
+                return
+        _draw_named_pic(cv, pref + "tip", x, y, w, h)
     return draw
 
 
-def _draw_named_pic(cv, name, x, y, w, h, fallback_color=None):
+def _draw_named_pic(cv, name, x, y, w, h, fallback_color=None, silent=False):
     """Draw a named `.moyimg` picture from `book().picture(name)` at exact
     integer scale (or centred aspect fit), with a crisp fallback card if absent."""
     img = book().picture(name)
@@ -870,6 +918,8 @@ def _draw_named_pic(cv, name, x, y, w, h, fallback_color=None):
         ty = y + (h - th_) // 2
         cv.image(img, 0, 0, sw, sh, tx, ty, tw, th_)
         return True
+    if silent:
+        return False
     th = ui.colors()
     cv.rect(x, y, w, h, fallback_color if fallback_color is not None else th["surface"])
     cv.rectb(x, y, w, h, th["border"])
@@ -877,13 +927,10 @@ def _draw_named_pic(cv, name, x, y, w, h, fallback_color=None):
 
 
 def draw_home_hero(cv, x, y, w, h):
-    if _draw_named_pic(cv, "island_hero", x, y, w, h):
+    if _draw_named_pic(cv, "ch5", x, y, w, h, silent=True):
         return
-    # Placeholder sunrise scene in MOY64 until Phase 4 adds island_hero.moyimg.
     th = ui.colors()
     cv.rect(x, y, w, h, 1)
-    cv.rect(x, y + h * 2 // 3, w, h - h * 2 // 3, 12)
-    cv.circ(x + w // 2, y + h * 2 // 3, min(w, h) // 4, 10)
     cv.rectb(x, y, w, h, th["border"])
 
 
@@ -1072,7 +1119,7 @@ def _home_handheld():
 
 def _step_card(i):
     with ui.group("", look="card", shown="s%d_on" % i):
-        with ui.split("row", sizes="{s%d_hdr}" % i, gap=_GAP, pad=0):
+        with ui.split("row", sizes="{s%d_hdr}" % i, gap=_GAP, pad=0, shown="s%d_has_h" % i):
             ui.canvas("sh%d" % i, _badge_draw(i), h=22, reads=["pid", "step_i", "step_n"],
                       mark=False, shown="multi_step")
             ui.label("{s%d_h}" % i, face="title")
@@ -1082,17 +1129,22 @@ def _step_card(i):
                       shown="s%d_has_c" % i)
         ui.text_view(_wname(i), face="ui", wrap="word", links=_lname(i), on="follow",
                      shown="s%d_has_w" % i)
+        with ui.group("", look="card", shown="s%d_has_g" % i):
+            ui.label("Goal", face="caption", tone="value")
+            ui.text_view("s%d_goal" % i, face="ui", wrap="word", links="s%d_gl" % i, on="follow")
         with ui.split("row", sizes="{s%d_row}" % i, gap=_GAP, pad=0, shown="s%d_has_c" % i):
             ui.text_editor(_cname(i), look="ring")
             ui.canvas("pic%d" % i, _pic_draw(i), h="{s%d_pic_h}" % i,
                       reads=["pic_gen", "pid"], mark=False, shown="s%d_side" % i)
         ui.canvas("pic_u%d" % i, _pic_draw(i), h="{s%d_pic_h}" % i,
                   reads=["pic_gen", "pid"], mark=False, shown="s%d_pic_u" % i)
-        with ui.split("row", sizes="{@desk?36 1*:20 1*}", gap=_GAP, pad=0, shown="s%d_has_t" % i):
+        with ui.split("row", sizes="{@desk?36 1*:20 1*}", gap=_GAP, pad=0, shown="s%d_has_m" % i):
             ui.canvas("moy%d" % i, _moy_draw(i), h="{@desk?32:16}", reads=["pid"], mark=False)
-            ui.label("Moy's tip", face="caption", tone="value")
-        ui.text_view("s%d_try" % i, face="ui", wrap="word", links="s%d_tl" % i, on="follow",
-                     shown="s%d_has_t" % i)
+            with ui.group("", look="card"):
+                ui.text_view("s%d_moy_p" % i, face="ui", wrap="word", links="s%d_ml" % i, on="follow")
+        with ui.group("", look="card", shown="s%d_has_t" % i):
+            ui.label("Try it", face="caption", tone="value")
+            ui.text_view("s%d_try" % i, face="ui", wrap="word", links="s%d_tl" % i, on="follow")
 
 
 def _verb_cards():
@@ -1188,6 +1240,7 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
     _drawn_step = (-1, "")
 
     def open(self):
+        _room[3] = self.desk
         _prefs_ref[0] = self.ctx.prefs
         _carts_ref[0] = self.ctx.carts
         _nav_ref[0] = self.ctx.nav
@@ -1226,6 +1279,7 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
         self._damage.all()
 
     def relayout(self, w, h, fs, cs=None):
+        _room[3] = self.desk
         self._two = _mode[0] = self.desk and w * 3 > h * 4
         uitree_app.App.relayout(self, w, h, fs, cs)
         if not _mode[0] and _want[0] is not None:

@@ -101,7 +101,6 @@ cls(1)
 circ(80, 60, 30, 10)
 ```
 A filled circle: its middle, how big, what colour.
-Try: Draw a snowman with three circles.
 
 Arg: cx, cy -- Centre of the circle, in pixels.
 
@@ -109,7 +108,7 @@ Arg: r -- Radius, in pixels.
 
 Arg: c -- Colour number from 0 to 63.
 
-Try: Change 10 to 14 for a pink circle, or check [64 Colours](#cheat.colours).
+Try: Draw a snowman with three circles.
 
 See: v.circb, v.oval, v.rect, cheat.colours
 
@@ -400,7 +399,7 @@ Plays one of the sounds you made in the {tab:music} tab.
 
 Arg: id -- Sound slot number from the Music/Sound tab (0 and up).
 
-Try: Pair sfx(0) with a coin pickup in [Add a sound](#sound).
+Try: Pair sfx(0) with a coin pickup in [Coins and a sound](#sound).
 
 See: v.music, v.beep, v.sound_stop, sound
 

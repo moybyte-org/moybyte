@@ -21,13 +21,36 @@ The pages:
 The sources' shape:
 
     ## Page title                  a page (verbs.md: `## name`, a verb)
-    <!-- id=hero tab=paint -->      its id and the Editor tab its "?" opens
+    <!-- id=hero tab=paint card=ch1 example_cart=... on=desk -->
+                                   its id, the Editor tab its "?" opens, its
+                                   title-card picture (`card`), its recipe
+                                   example cart (`example_cart`), and optional
+                                   board gate (`on=desk|handheld|touch|keys|pad|sd`)
+    words before the first ###     the chapter's title-card step (step 0)
     ### Step title                 a step; the words under it its paragraph
+    Goal: ...                      what the chapter makes (title-card goal)
+    Moy: ...                       Moy's speech bubble
+    <!-- moy=tip|cheer|think -->   Moy's pose for that step's speech bubble
+    Try: ...                       a separate "Try it" nudge box
+    {key:ACTION}                   this board's control for ACTION from
+                                   runtime/host/shortcuts.py (ok, back, menu,
+                                   tasks, more, pause, handbook, select_all,
+                                   move, step) as a sentence-starting phrase
+    {tab:ID}                       an Editor tab by its editor_ui.TABS id,
+                                   labelled the way this board labels it
+    <!-- on=TAG --> ... <!-- /on -->
+                                   words (or a whole step) shown only on boards
+                                   matching TAG (desk, handheld, touch, keys,
+                                   pad, sd)
+    {cheat:palette|buttons|blocks} generated cheat-sheet tables from chrome.NAMES,
+                                   blocks_catalog.BUTTONS, and editor_part.CATS
     ```python picture frames=30    its code: `picture` draws it on the
     ...                             160x120 stage after that many frames
     ```                             (a verb's example always, but `text`),
                                     `cart` runs it in tests as a whole cart
     Python: ... / Lua: ...         a note for one language (verbs.md)
+    Arg: name -- description       verb argument row (verbs.md)
+    See: id1, id2                  verb See also chips (verbs.md)
     *Name*                         a name the console shows (an app, a tab,
                                     a row, a key): the page shows it bare,
                                     and `names` lists it for the tests
@@ -74,9 +97,138 @@ _CODE = re.compile(r"`([^`]+)`")
 # its words between (moy_ui_api.h's MOY_UI_LINK_OPEN and MOY_UI_LINK_CLOSE).
 _LINK = re.compile(r"\[([^\]]+)\]\(#([\w.-]+)\)")
 LINK_OPEN, LINK_CLOSE = "\x01", "\x02"
+COND_OPEN, COND_SEP, COND_CLOSE = "\x03", "\x04", "\x05"
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
 # A name the console shows, marked in a page's words: *Name*.
 _SHOWN = re.compile(r"(?<![\w*])\*([^*\s][^*]*?)\*(?![\w*])")
+_KEY_TOK = re.compile(r"\{key:(\w+)\}")
+_TAB_TOK = re.compile(r"\{tab:(\w+)\}")
+_CHEAT_TOK = re.compile(r"\{cheat:(\w+)\}")
+
+# Valid board-condition tags for `<!-- on=... -->` and page-level `on=`.
+ON_TAGS = ("desk", "handheld", "touch", "keys", "pad", "sd")
+
+# Cheat-sheet Blocks category -> Python verbs/description (keys match editor_part.CATS).
+_BLOCKS_PY = {
+    "events": "[_init](#v._init), [_update](#v._update), [_draw](#v._draw)",
+    "control": "`if`, loops, timers",
+    "draw": "[cls](#v.cls), [rect](#v.rect), [circ](#v.circ), [print](#v.print), [map](#v.map)",
+    "input": "[btn](#v.btn), [btnp](#v.btnp)",
+    "variables": "names at the top of your file (with `global` inside functions)",
+    "lists": "Python lists (`[]`, `append`, `for`)",
+    "actors": "[spr](#v.spr), [sspr](#v.sspr)",
+    "looks": "[pal](#v.pal), [palt](#v.palt), [camera](#v.camera)",
+    "operators": "`+`, `-`, `*`, `//`, [rnd](#v.rnd)",
+    "sound": "[sfx](#v.sfx), [music](#v.music), [beep](#v.beep)",
+    "myblocks": "`def` functions you write yourself",
+}
+
+
+def tab_labels():
+    """Editor tab labels per mode (`handheld` and `desk`), read directly from
+    runtime/editors/editor_ui.py and runtime/editors/editor_panes.py."""
+    from runtime import editor_panes, editor_ui
+    hh = dict(editor_ui.ui.LABELS["TABS"]) if hasattr(editor_ui, "ui") and hasattr(editor_ui.ui, "LABELS") else None
+    if not hh:
+        hh = {"cards": "Config", "blocks": "Blocks", "code": "Code", "paint": "Sprites",
+              "map": "Map", "scene": "Scene", "music": "Music"}
+    ws_labels = {k: lbl for k, lbl, _i in editor_panes.WORKSPACES}
+    tab_to_ws = {tab: ws_labels[wsk] for wsk, tab in editor_panes.HOME_TAB.items() if wsk in ws_labels}
+    desk = {}
+    for tid in editor_ui.TABS:
+        desk[tid] = tab_to_ws.get(tid) or editor_panes.CONTENTS[tid][0]
+    return {"handheld": hh, "desk": desk}
+
+
+def _cheat_text(kind):
+    """Generated cheat-sheet text from the console's canonical tables."""
+    if kind == "palette":
+        from runtime import chrome
+        by_idx = {}
+        for name, idx in chrome.NAMES.items():
+            if idx < 16 and idx not in by_idx:
+                by_idx[idx] = name.replace("_", " ")
+        return ", ".join("%d %s" % (i, by_idx[i]) for i in sorted(by_idx)) + "."
+    if kind == "buttons":
+        from runtime import blocks_catalog
+        btns = ["'%s'" % b for b in blocks_catalog.BUTTONS]
+        return ", ".join(btns[:-1]) + ", and " + btns[-1]
+    if kind == "blocks":
+        from runtime import editor_part
+        lines = []
+        for cid, label in editor_part.CATS:
+            desc = _BLOCKS_PY.get(cid, "")
+            lines.append("- *%s* -> %s" % (label, desc) if desc else "- *%s*" % label)
+        return "\n".join(lines)
+    raise SystemExit("unknown {cheat:%s} token" % kind)
+
+
+def expand_cheats(text):
+    return _CHEAT_TOK.sub(lambda m: _cheat_text(m.group(1)), text)
+
+
+def profile_for_board(board):
+    """Build profile for a board id, board dir path, or `"web"`.
+    Returns {desk, handheld, touch, keys, pad, sd, host, moy_size}."""
+    if board == "web":
+        return {"desk": True, "handheld": False, "touch": True, "keys": True,
+                "pad": False, "sd": False, "host": "browser", "moy_size": "close"}
+    import sys
+    tools_dir = os.path.join(ROOT, "tools")
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import board_caps
+    from pathlib import Path
+    p = Path(board)
+    if not p.is_dir():
+        found = None
+        for bdir in sorted((Path(ROOT) / "firmware").iterdir()):
+            toml = bdir / "board.toml"
+            if toml.is_file():
+                txt = toml.read_text(encoding="utf-8")
+                if re.search(r'ota\s*=\s*"%s"' % re.escape(board), txt):
+                    found = bdir
+                    break
+        if found is None:
+            raise SystemExit("handbook_source: unknown board %r" % (board,))
+        p = found
+    caps = board_caps.caps(p)
+    desk = "desktop" in caps
+    handheld = not desk
+    touch = "touch" in caps or "check:touch" in caps
+    sd = "sd" in caps
+    tdeck = "trackball" in caps
+    pad = handheld and not tdeck and not touch
+    keys = desk or tdeck
+    host = "tdeck" if tdeck else ("pad" if pad else ("keys" if desk else "touch"))
+    return {"desk": desk, "handheld": handheld, "touch": touch, "keys": keys,
+            "pad": pad, "sd": sd, "host": host, "moy_size": "close" if desk else "wide"}
+
+
+def _profile_tags(profile):
+    tags = set()
+    for k in ON_TAGS:
+        if profile.get(k):
+            tags.add(k)
+    if profile.get("host"):
+        tags.add("host:" + profile["host"])
+    return tags
+
+
+def _on_matches(expr, tags):
+    if not expr:
+        return True
+    parts = [p.strip() for p in expr.split(",") if p.strip()]
+    return any(p in tags for p in parts)
+
+
+def _resolve_tokens(text, host, desk, tabs_map, shortcuts_mod):
+    if "{key:" in text:
+        text = _KEY_TOK.sub(lambda m: shortcuts_mod.action_phrase(m.group(1), host), text)
+    if "{tab:" in text:
+        lbls = tabs_map["desk" if desk else "handheld"]
+        text = _TAB_TOK.sub(lambda m: lbls[m.group(1)], text)
+    return text
 
 
 def _read(*parts):
@@ -207,15 +359,43 @@ def _paras(lines):
     return out
 
 
-def pages(text, where):
-    """The pages of one source: [{id, title, tab, steps: [{h, p, c, pic, f,
-    cart, py, lua}]}]."""
+def _extract_links(text):
+    links = _LINK.findall(text)
+    if links:
+        return _LINK.sub(LINK_OPEN + r"\1" + LINK_CLOSE, text), [pid for _w, pid in links]
+    return text, []
+
+
+def _validate_tokens(text, where, tabs_ids, key_actions):
+    for act in _KEY_TOK.findall(text):
+        if act not in key_actions:
+            raise SystemExit("%s: unknown {key:%s}" % (where, act))
+    for tid in _TAB_TOK.findall(text):
+        if tid not in tabs_ids:
+            raise SystemExit("%s: unknown {tab:%s}" % (where, tid))
+
+
+def pages(text, where, profile=None):
+    """The pages of one source: [{id, title, tab, on, card, example_cart,
+    steps: [{h, p, c, pic, f, cart, py, lua, goal, gl, moy, moy_p, ml, try,
+    tl, args, see, on}]}]. When `profile` is given, `on=` pages/blocks are
+    filtered and `{key:...}` / `{tab:...}` tokens are resolved for that board."""
+    import shortcuts as _sc
+    tabs_map = tab_labels()
+    tabs_ids = set(tabs_map["handheld"].keys())
+    key_actions = set(_sc.ACTIONS)
+    tags = _profile_tags(profile) if profile is not None else None
+
+    text = expand_cheats(text)
     out = []
     page = step = None
     prose = []
     code = None
+    cond_stack = []             # active <!-- on=TAG --> tags
+    step_conds = []             # tags seen on every content line of current step
 
     def close_step():
+        nonlocal step_conds
         if step is not None:
             notes = []
             args = []
@@ -224,13 +404,21 @@ def pages(text, where):
                     step["lua"] = p[5:]
                 elif p.startswith("Python: "):
                     step["py"] = p[8:]
+                elif p.startswith("Goal: "):
+                    g, gl = _extract_links(p[6:])
+                    step["goal"] = g
+                    if gl:
+                        step["gl"] = gl
+                elif p.startswith("Moy: "):
+                    m, ml = _extract_links(p[5:])
+                    step["moy_p"] = m
+                    if ml:
+                        step["ml"] = ml
                 elif p.startswith("Try: "):
-                    t = p[5:]
-                    tlinks = _LINK.findall(t)
-                    if tlinks:
-                        step["tl"] = [pid for _w, pid in tlinks]
-                        t = _LINK.sub(LINK_OPEN + r"\1" + LINK_CLOSE, t)
+                    t, tl = _extract_links(p[5:])
                     step["try"] = t
+                    if tl:
+                        step["tl"] = tl
                 elif p.startswith("Arg: "):
                     body = p[5:]
                     if " -- " in body:
@@ -246,13 +434,27 @@ def pages(text, where):
                     notes.append(p)
             if args:
                 step["args"] = args
-            words = "\n\n".join(notes)
-            links = _LINK.findall(words)
+            words, links = _extract_links("\n\n".join(notes))
             if links:
-                step["l"] = [pid for _w, pid in links]
-                words = _LINK.sub(LINK_OPEN + r"\1" + LINK_CLOSE, words)
+                step["l"] = links
             step["p"] = words
+            if profile is not None:
+                for k in ("p", "goal", "moy_p", "try", "py", "lua"):
+                    if step.get(k):
+                        step[k] = _resolve_tokens(step[k], profile["host"], profile["desk"], tabs_map, _sc)
+            else:
+                if step_conds and len(set(step_conds)) == 1 and step_conds[0]:
+                    # Whole step gated by one <!-- on=TAG --> block.
+                    step["on"] = step_conds[0]
+                    prefix = COND_OPEN + step_conds[0] + COND_SEP
+                    if step["p"].startswith(prefix) and step["p"].endswith(COND_CLOSE):
+                        step["p"] = step["p"][len(prefix):-1]
+            # Drop steps that became completely empty after board filtering.
+            if profile is not None and not any(step.get(k) for k in ("p", "c", "img", "cv", "goal", "moy_p", "try", "args")):
+                if page is not None and page["steps"] and page["steps"][-1] is step:
+                    page["steps"].pop()
         prose[:] = []
+        step_conds = []
 
     for ln in text.split("\n"):
         if code is not None:
@@ -264,17 +466,33 @@ def pages(text, where):
             continue
         if ln.startswith("## "):
             close_step()
+            cond_stack.clear()
             page = {"title": ln[3:].strip(), "steps": []}
             out.append(page)
             step = None
             continue
         if page is None:
             continue
+        stripped = ln.strip()
+        if stripped == "<!-- /on -->":
+            if cond_stack:
+                cond_stack.pop()
+            continue
         meta = _meta(ln)
+        if meta is not None and "on" in meta and len(meta) == 1 and "id" not in meta:
+            cond_stack.append(meta["on"])
+            continue
+        # If filtering for a profile and inside a non-matching <!-- on=... --> block, skip.
+        if tags is not None and any(not _on_matches(c, tags) for c in cond_stack):
+            continue
         if meta is not None and any(k in meta for k in ("picture", "canvas", "moy", "annotate")):
             if step is None:
                 step = {"h": ""}
                 page["steps"].append(step)
+            if cond_stack:
+                step_conds.append(cond_stack[-1])
+            else:
+                step_conds.append("")
             if "picture" in meta:
                 step["img"] = meta["picture"]
             if "canvas" in meta:
@@ -289,11 +507,12 @@ def pages(text, where):
             continue
         if ln.startswith("### "):
             close_step()
+            cond_stack.clear()
             step = {"h": ln[4:].strip()}
             page["steps"].append(step)
             continue
         if step is None:
-            if not ln.strip():
+            if not stripped:
                 continue
             step = {"h": ""}
             page["steps"].append(step)
@@ -307,21 +526,31 @@ def pages(text, where):
                 step["cart"] = 1
             code = []
             continue
+        _validate_tokens(ln, where, tabs_ids, key_actions)
+        if stripped:
+            if cond_stack:
+                step_conds.append(cond_stack[-1])
+                if tags is None:
+                    ln = COND_OPEN + cond_stack[-1] + COND_SEP + ln.strip() + COND_CLOSE
+            else:
+                step_conds.append("")
         prose.append(ln)
     close_step()
     for p in out:
         if "id" not in p and where != "verbs":
             raise SystemExit("%s: page %r has no <!-- id=... -->" % (where, p["title"]))
+    if tags is not None:
+        out = [p for p in out if _on_matches(p.get("on", ""), tags)]
     return out
 
 
-def verb_pages(api_text, ex_text):
+def verb_pages(api_text, ex_text, profile=None):
     """The verb reference: a page per verb of the API doc, the examples'
     file adding each its example, picture and notes. A verb the examples
     name that the doc has not is an error: the doc is the source."""
     vs = verbs(api_text)
     known = dict((v["name"], v) for v in vs)
-    ex = dict((p["title"], p) for p in pages(ex_text, "verbs"))
+    ex = dict((p["title"], p) for p in pages(ex_text, "verbs", profile=profile))
     for name in ex:
         if name not in known:
             raise SystemExit("%s names %r, which %s has no row for"
@@ -338,11 +567,13 @@ def verb_pages(api_text, ex_text):
         if e is not None:
             also.extend(a for a in e.get("also", "").split(",") if a and a not in also)
             for s in e["steps"]:
-                for k in ("c", "pic", "f", "py", "lua", "try", "tl", "args", "see", "moy", "ann"):
+                for k in ("c", "pic", "f", "py", "lua", "try", "tl", "args", "see", "moy", "moy_p", "ml", "goal", "gl", "ann"):
                     if k in s:
                         step[k] = s[k]
                 if s.get("p"):
                     step["p"] += "\n\n" + s["p"]
+                if s.get("l"):
+                    step["l"] = list(step.get("l", ())) + list(s["l"])
         pid = "v." + v["name"]
         if not step.get("see"):
             peers = [p for p in by_group.get(v["group"], ()) if p != pid]
@@ -353,18 +584,18 @@ def verb_pages(api_text, ex_text):
     return out
 
 
-def collect(root=ROOT):
+def collect(root=ROOT, profile=None):
     """Every page, in the book's order: (kind, page)."""
     global ROOT
     ROOT = root
     out = []
     import shortcuts
     for kind, fname in PARTS:
-        for p in pages(_read(BOOK, fname), fname):
+        for p in pages(_read(BOOK, fname), fname, profile=profile):
             out.append((kind, p))
         if kind == SHORTCUTS_PART:
-            out.append((kind, shortcuts.page()))
-    for p in verb_pages(_read(API), _read(BOOK, "verbs.md")):
+            out.append((kind, shortcuts.page(host=profile["host"] if profile else None)))
+    for p in verb_pages(_read(API), _read(BOOK, "verbs.md"), profile=profile):
         out.append(("verbs", p))
     return out
 
@@ -374,26 +605,43 @@ def _deflate(body):
     return comp.compress(body) + comp.flush()
 
 
-def build(root=ROOT):
+def build(root=ROOT, profile=None):
     """The book as the frozen module holds it: {INDEX, BOOK, WBITS, SHEET,
-    MAP, PICS}. INDEX is a line a page, tab-separated: id, kind, group, title, the
-    Editor tab, the other names it answers to (space-separated), the
-    offset and the length of its body in BOOK."""
+    MAP, PICS} (plus KEYS and TABS on unprofiled host builds for runtime
+    resolution). INDEX is a line a page, tab-separated: id, kind, group,
+    title, the Editor tab, the other names it answers to (space-separated),
+    the offset and the length of its body in BOOK, and optional `on` tag."""
+    import shortcuts
     lines = []
     blob = bytearray()
     seen = set()
-    pages_ = collect(root)
+    pages_ = collect(root, profile=profile)
     ids = set(p["id"] for _k, p in pages_)
     pics = pictures(root)
+    needed_pics = set()
     for _k, p in pages_:
         for st in p["steps"]:
-            for to in list(st.get("l", ())) + list(st.get("tl", ())) + list(st.get("see", ())):
+            for to in (list(st.get("l", ())) + list(st.get("tl", ()))
+                       + list(st.get("ml", ())) + list(st.get("gl", ()))
+                       + list(st.get("see", ()))):
                 if to not in ids:
                     raise SystemExit("page %r links to %r, which no page is" % (p["id"], to))
-            if st.get("img") and st["img"] not in pics:
-                raise SystemExit("page %r shows picture %r, which %s has not" % (p["id"], st["img"], PICTURES))
-            if p.get("card") and p["card"] not in pics:
-                raise SystemExit("page %r shows card %r, which %s has not" % (p["id"], p["card"], PICTURES))
+            if st.get("img"):
+                if st["img"] not in pics:
+                    raise SystemExit("page %r shows picture %r, which %s has not" % (p["id"], st["img"], PICTURES))
+                needed_pics.add(st["img"])
+            if p.get("card"):
+                if p["card"] not in pics:
+                    raise SystemExit("page %r shows card %r, which %s has not" % (p["id"], p["card"], PICTURES))
+                needed_pics.add(p["card"])
+    if profile is not None:
+        moy_prefix = "moy_" + profile["moy_size"] + "_"
+        if "ch5" in pics:
+            needed_pics.add("ch5")
+        for name in pics:
+            if name.startswith(moy_prefix):
+                needed_pics.add(name)
+        pics = {k: v for k, v in pics.items() if k in needed_pics}
     for kind, p in pages_:
         pid = p["id"]
         if pid in seen:
@@ -404,12 +652,19 @@ def build(root=ROOT):
             payload["card"] = p["card"]
         if p.get("example_cart"):
             payload["cart"] = p["example_cart"]
+        if p.get("on") and profile is None:
+            payload["on"] = p["on"]
         body = _deflate(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
         lines.append("\t".join((pid, kind, p.get("group", "").replace("_", " "), p["title"], p.get("tab", ""),
-                                " ".join(p.get("also", ())), str(len(blob)), str(len(body)))))
+                                " ".join(p.get("also", ())), str(len(blob)), str(len(body)),
+                                "" if profile is not None else p.get("on", ""))))
         blob += body
-    return {"INDEX": "\n".join(lines), "BOOK": bytes(blob), "WBITS": WBITS,
-            "SHEET": _read(CART, "sprites.moygfx"), "MAP": _read(CART, "map.moymap"), "PICS": pics}
+    out = {"INDEX": "\n".join(lines), "BOOK": bytes(blob), "WBITS": WBITS,
+           "SHEET": _read(CART, "sprites.moygfx"), "MAP": _read(CART, "map.moymap"), "PICS": pics}
+    if profile is None:
+        out["KEYS"] = shortcuts.action_table()
+        out["TABS"] = tab_labels()
+    return out
 
 
 def pictures(repo=ROOT):

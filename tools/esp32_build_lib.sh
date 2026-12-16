@@ -953,10 +953,10 @@ moybyte_stage_uitree_lua() {
 # (tools/handbook_build.py), each page deflated on its own. An image that
 # stages the Handbook's reader (handbook_book.py) carries them; any other
 # carries none. Called after `board_config.py stage`.
-# Reads BUILD_PYTHON REPO_ROOT MODULES_DIR.
+# Reads BUILD_PYTHON REPO_ROOT SCRIPT_DIR MODULES_DIR.
 moybyte_stage_handbook() {
   if [ -f "${MODULES_DIR}/handbook_book.py" ]; then
-    "${BUILD_PYTHON}" "${REPO_ROOT}/tools/handbook_build.py" module "${MODULES_DIR}/handbook_data.py"
+    "${BUILD_PYTHON}" "${REPO_ROOT}/tools/handbook_build.py" module "${MODULES_DIR}/handbook_data.py" --board "${SCRIPT_DIR}"
   else
     rm -f "${MODULES_DIR}/handbook_data.py"
   fi

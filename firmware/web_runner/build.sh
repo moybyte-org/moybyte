@@ -402,7 +402,7 @@ cp "${SCRIPT_DIR}/shims/zlib.py" "${STAGE_DIR}/modules/zlib.py"
 
 # handbook_data.py: the Handbook's pages (tools/handbook_build.py), generated
 # from docs/moy_cart_api.md and docs/handbook/ as every console board's are.
-"${PY}" "${REPO_ROOT}/tools/handbook_build.py" module "${STAGE_DIR}/modules/handbook_data.py"
+"${PY}" "${REPO_ROOT}/tools/handbook_build.py" module "${STAGE_DIR}/modules/handbook_data.py" --board web
 
 # uitree_pages.py: the console's pages compiled ahead of time for the C engine
 # (tools/uitree_compile.py --staged, the step every console board's build
