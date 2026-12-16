@@ -369,12 +369,13 @@ def build(root=ROOT):
             "SHEET": _read(CART, "sprites.moygfx"), "MAP": _read(CART, "map.moymap"), "PICS": pics}
 
 
-def pictures(root=ROOT):
+def pictures(repo=ROOT):
     """The pictures a step may show, {name: (w, h, its MOY64 indices
-    raw-deflated at WBITS)}: each docs/handbook/pictures/NAME.moyimg."""
+    raw-deflated at WBITS)}: each docs/handbook/pictures/NAME.moyimg of the
+    checkout `repo`."""
     from runtime import moyimg
     out = {}
-    d = os.path.join(root, PICTURES)
+    d = os.path.join(repo, PICTURES)
     for fn in sorted(os.listdir(d)) if os.path.isdir(d) else ():
         if fn.endswith(".moyimg"):
             img = moyimg.decode_moyimg(_read(PICTURES, fn))

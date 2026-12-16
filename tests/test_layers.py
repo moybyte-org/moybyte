@@ -71,6 +71,8 @@ CROSSINGS = {
                      ("host_app", "elf_run")),
     "blocks": ("a blocks cart's code is compiled from its blocks as the store reads it",
                ("moy_carts",)),
+    "moyimg": ("the Handbook's build reads its pictures with the picture format's one decoder",
+               ("handbook_source",)),
     "face_errors": ("the faces' error mapping is staged with the system, where a board's faces read it",
                     ("moy_app_binding", "moy_app_face")),
     "audio_session": ("Settings' volume row is the console volume",
