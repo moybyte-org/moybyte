@@ -279,7 +279,7 @@ _IMPORT_TYPE = "at that type"
 # interpreter before this layer ever sees an error, so the cart plays, only
 # slower, and INTERP_NOTICE is the short system NOTICE that says so
 # (`ws.notices.notice`, runtime/shell/console_notices.py's `_draw_notice` -- the same body
-# "MOYBYTE UPDATED" uses, never `_draw_toast`'s achievement banner, and it
+# "Moybyte updated" uses, never `_draw_toast`'s achievement banner, and it
 # expires on its own rather than needing a dismissal). A module whose
 # SIGNATURE is present and does not verify keeps the ordinary error panel --
 # that module was changed after it was signed, which is tamper evidence, not
@@ -296,7 +296,7 @@ _IMPORT_TYPE = "at that type"
 # can use, whatever the reason.
 # The sub-lines are the shell's strings (`slow.<cause>`), in a kid's words:
 # the cause's detail is the cart log's (moycore_glue's interp line).
-INTERP_NOTICE_TITLE = "RUNNING SLOWLY"
+INTERP_NOTICE_TITLE = "Running slowly"
 INTERP_NOTICE_SUB = {
     "missing": "slow.missing",
     "unsigned": "slow.unsigned",
