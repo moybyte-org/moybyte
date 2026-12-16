@@ -1167,8 +1167,8 @@ class Workstation:
         # stay the same object across a load. One ledger per role -- see
         # runtime/shell/crash_guard.py, "Two roles, two ledgers".
         self.app_guard = CrashGuard(self.system)
-        self.consent = _app_perms.Consent(self.system,
-                                          lambda: _app_perms.services(self),
+        have = _app_perms.Services(self)
+        self.consent = _app_perms.Consent(self.system, lambda: have,
                                           saving=self.prefs.save_steps,
                                           changed=lambda aid: _app_perms.regrant(self, aid))
         self.wallpaper_guard = CrashGuard(self.system, key=WALLPAPER_KEY)
@@ -2841,7 +2841,12 @@ class Workstation:
         if _editor_app is not None and _old is not None and _editor_app.project is _old:
             _editor_app.save_current()
             _editor_app.tab = None
-        self.run.project = Project(self)   # a fresh workspace for the cart being opened
+        # A fresh workspace for the cart being opened: the one going home left
+        # (`go_home`'s), where no cart has been opened in it since and the
+        # Editor does not hold it, else a new one.
+        if _old is None or _old.cart is not None or (
+                _editor_app is not None and _editor_app.project is _old):
+            self.run.project = Project(self)
         if cart is None:
             cart = self.launcher.selected()
         # INVARIANT: a workspace only ever opens a REAL cart. The "+ New" pseudo card
@@ -3048,7 +3053,7 @@ class Workstation:
             return
         # A cart that arrived as files is asked for its permissions first
         # (app_perms.asks_first): Open records them and opens it again.
-        if self.notices.ask_first(selected, lambda: self.open(selected, plan=plan, chooser=chooser)):
+        if self.notices.asks(selected) and self._ask_open(selected, plan, chooser):
             return
         # Several games at once (runtime/shell/procs.py): the front one joins
         # the running set, a game already running comes forward, or the
@@ -3067,6 +3072,13 @@ class Workstation:
             self.run.player.declined = False      # the shell asked first (ask_stop_music)
             return
         self.spine.play(self.launcher_layer)   # activate desktop, record caller
+
+    def _ask_open(self, cart, plan, chooser):
+        """`open`'s first-run question (`Notices.ask_first`), its Open
+        opening `cart` again. Its own method: a closure in `open` would box
+        `open`'s locals at every launch."""
+        return self.notices.ask_first(
+            cart, lambda: self.open(cart, plan=plan, chooser=chooser))
 
     def run_script(self, kind, name):
         """RUN a SCRIPT: a bare `.py`/`.lua` file in the vault, which is a cart

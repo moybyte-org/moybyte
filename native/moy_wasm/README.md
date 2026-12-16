@@ -471,12 +471,12 @@ every section these flags emit to it.
 
 A cart above the tier's floor is allowed, and a board that cannot fit it says
 so before anything loads (2026-09-26, "Decisions" above). The Player asks the
-runtime what the cart's load takes -- `moycore_glue.WasmRuntime.footprint`:
-the manifest's `memory`, this chip's module file as it sits in the store,
-through `footprint()` above -- and compares it with what that load can
-count on, `memory(cart)`: the engine's `usable()`, the free total the
-kernel's VM-stop verdict counts (`moy_wasm_usable_free`, below) and the
-largest free block. A cart that does not fit opens the fit NOTICE: the Player's
+runtime what the cart's load takes against what that load can count on --
+`moycore_glue.WasmRuntime.fit`, one call into the engine's C (`fit()`): the
+manifest's `memory` and this chip's module file as it sits in the store, in
+the shape its session takes, through `footprint()` above, beside `usable()`,
+the free total the kernel's VM-stop verdict counts (`moy_wasm_usable_free`,
+below), and the largest free block. A cart that does not fit opens the fit NOTICE: the Player's
 panel under the title "Too big for this console." naming the cart, what it
 needs and what the board has free, with the same way out as every panel and
 no EDIT (`runtime/run/player_fit.py`'s `fit_notice`). The footprint is the file's
@@ -511,13 +511,14 @@ window, and `moy_wasm.PAGES_FROM` and `PAGES_ROOM` give it a board's.
 
 A module that imports a name this console's import table lacks was built
 against a newer one, and the Player refuses it before anything loads, as it
-refuses a cart too big: `moycore_glue.WasmRuntime.missing` reads the module's
-imports from its head (`moy_play.wasm_head`) and holds them to `moycore.wasm_table()`,
-the table the engine registers, and a name it lacks opens the NOTICE under
-"Needs a newer console." naming the cart and every import missing
-(`runtime/run/player_fit.py`'s `newer_notice`). The comparison is
-`moycore_glue.missing_imports`, the one every tier's runtime uses: the host
-twin holds the module to the same table compiled into its binding. A cart is
+refuses a cart too big: `moycore_glue.WasmRuntime.missing` asks
+`moycore.wasm_missing`, which reads the module's imports from its head
+(`moy_play_head`) and holds them to the table the engine registers, in C, and
+a name it lacks opens the NOTICE under "Needs a newer console." naming the
+cart and every import missing (`runtime/run/player_fit.py`'s `newer_notice`).
+The comparison is `native/moycore/moycore_imports.h`, the one every tier
+uses: the host's moycore holds the module to the same table compiled into
+its library (`runtime/host/moyhost_wasm.c`'s `hw_wasm_missing`). A cart is
 never linked short of an import and left to trap when it first calls it;
 `moy_wasm_check` still refuses at load whatever else is wrong with a module's
 imports -- another module, another kind -- on the error panel.
@@ -816,8 +817,9 @@ approximation that cost two things -- a session's own PSRAM pool could be the
 wrong size for what classic actually needs, and the fit check's "needs N MB"
 could name a number with no relation to why a load actually failed. The
 engine picks the rule by `moy_wasm_session`'s own `interp` flag, so the real
-load and `device/moycore_glue.WasmRuntime.footprint`'s pre-check (via
-`moy_wasm.interp_footprint`, `footprint`'s twin) agree; the interpreted
+load and the Player's pre-check (`fit()`, which takes the interpreted rule
+for a module whose `interp` the same lookup sets, as `interp_footprint`,
+`footprint`'s twin, does) agree; the interpreted
 footprint also counts the module file as RESIDENT rather than reused -- the
 "module file is gone before its memory is allocated" guarantee above is
 AOT's alone, so an interpreted cart's file and its linear memory are two live

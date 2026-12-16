@@ -375,6 +375,7 @@ def id_in_folder(cid, path, folders=None):
 # by what its manifest says: nothing a user cart's manifest can copy (its id,
 # its title, a marker permission, `"system": true`) makes it one.
 _SEEDED = {}
+_NS_DOT = BUILTIN_NS + "."
 
 
 def _root_key(root):
@@ -429,6 +430,29 @@ def builtin_name(path):
         return None
     roster = _SEEDED.get(p[:cut].rstrip("/")) if cut >= 0 else None
     return name if roster is None or name in roster else None
+
+
+def is_builtin(path):
+    """`builtin_name(path) is not None`, answered for a path as the store
+    spells it (no backslash) allocating nothing: a launch asks it."""
+    if not isinstance(path, str) or "\\" in path:
+        return builtin_name(path) is not None
+    cut = path.rfind("/")
+    if not path.startswith(_NS_DOT, cut + 1):
+        return False
+    if cut < 0:
+        return True
+    end = cut
+    while end > 0 and path[end - 1] == "/":
+        end -= 1
+    for root in _SEEDED:
+        if len(root) == end and path.startswith(root):
+            n = len(path) - cut - 1
+            for name in _SEEDED[root]:
+                if len(name) == n and path.endswith(name):
+                    return True
+            return False
+    return True
 
 
 def cart_folder(name, ns=None):

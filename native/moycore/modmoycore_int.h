@@ -194,6 +194,7 @@ MP_DECLARE_CONST_FUN_OBJ_0(moycore_files_kept_obj);
 MP_DECLARE_CONST_FUN_OBJ_0(moycore_wasm_quit_obj);
 MP_DECLARE_CONST_FUN_OBJ_0(moycore_wasm_interp_obj);
 MP_DECLARE_CONST_FUN_OBJ_0(moycore_wasm_table_obj);
+MP_DECLARE_CONST_FUN_OBJ_2(moycore_wasm_missing_obj);
 MP_DECLARE_CONST_FUN_OBJ_VAR_BETWEEN(moycore_take_frames_obj);
 MP_DECLARE_CONST_FUN_OBJ_1(moycore_frame_obj);
 MP_DECLARE_CONST_FUN_OBJ_0(moycore_frame_kept_obj);

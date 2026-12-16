@@ -105,6 +105,10 @@ def _has_clips(sounds):
     return False
 
 
+def _load_sounds(store, path):
+    return store.load_sounds(path)
+
+
 def cart_text(ws, cart, key, read):
     """`cart`'s `key` text: the dict's, or where a lean load left it out
     (moy_carts.load) the folder's, `read(store, path)` on `ws`'s store inside
@@ -486,17 +490,36 @@ class ProjectStore:
         for it, but for a bank with clips, whose PCM it carries. On a console without `moy_audio` the session holds no handle and
         its verbs do nothing (runtime/run/audio_session.py)."""
         ws = self.ws
-        data = self.cart.get("sounds") if self.cart else None
+        cart = self.cart
+        data = cart.get("sounds") if cart else None
+        # a lean load's bank stays in its folder, where the kernel reads it
+        folder = cart.get("path") if cart and "sounds" not in cart else None
         bank = None             # the session builds it when it is asked for
-        if data and self.cart.get("path") and _has_clips(data):
-            bank = AudioBank.from_dict(data)
-            store = ws.carts_store
-            bank.read_clips(lambda name: store.read_clip(self.cart, name))
+        if data and cart.get("path") and _has_clips(data):
+            bank = self._clip_bank(data)
         if ws.run.audio is not None:
             ws.run.audio.close()
         pol = getattr(ws, "input_policy", None)
-        ws.run.audio = AudioSession(bank, ws.run.player.owner,
-                                    focus=pol is None or pol.heard(), sounds=data)
+        au = ws.run.audio = AudioSession(bank, ws.run.player.owner,
+                                         focus=pol is None or pol.heard(),
+                                         sounds=self.sounds_data if folder else data,
+                                         folder=folder)
+        if au.clips:            # the folder's bank names clips: the model carries them
+            au.follow(self._clip_bank(self.sounds_data()))
+
+    def _clip_bank(self, data):
+        """The bank model of `data` (a sounds.json parsed) with its clip
+        files' PCM read from the cart's folder (SPEC.md 8.4)."""
+        bank = AudioBank.from_dict(data)
+        store = self.ws.carts_store
+        cart = self.cart
+        bank.read_clips(lambda name: store.read_clip(cart, name))
+        return bank
+
+    def sounds_data(self):
+        """The cart's sounds.json parsed: the dict's, or where a lean load
+        left it in the folder (moy_carts.load), the folder's; None for none."""
+        return cart_text(self.ws, self.cart, "sounds", _load_sounds)
 
     # -- the undo journal (Stage 7 of docs/history/shell_ux_technical_plan_v1.md) -------
     #

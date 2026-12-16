@@ -473,19 +473,25 @@ class Notices:
                 STOP_POLL_MS, lambda: self._open_when_quiet(media, cart, waited))
         waited[0] += STOP_POLL_MS
 
+    def asks(self, cart):
+        """Whether `ask_first` would ask before `cart` runs: what an opener
+        checks before it makes the `then` it would hand it."""
+        consent = getattr(self.ws, "consent", None)
+        if consent is None or not cart:
+            return False
+        return _perms.asks_first(cart, consent.get(_perms.app_id(cart)))
+
     def ask_first(self, cart, then):
         """A cart that is asked before its first run (`app_perms.asks_first`:
         it arrived as files, with no consent record): the install prompt's
         lines in the running set's dialog, "Open <title>?", No focused;
         Open records the consent, as an install does, then `then()`. No
         records nothing and the cart stays unrun. True when it asked."""
+        if not self.asks(cart):
+            return False
         ws = self.ws
-        consent = getattr(ws, "consent", None)
-        if consent is None or not cart:
-            return False
+        consent = ws.consent
         aid = _perms.app_id(cart)
-        if not _perms.asks_first(cart, consent.get(aid)):
-            return False
         title = str(cart.get("title") or "this cart")[:18]
         perms = _perms.perms_of(cart)
 

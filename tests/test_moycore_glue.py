@@ -855,12 +855,12 @@ def test_a_workstation_with_no_project_at_all_still_starts(w):
 
 
 def test_the_cart_config_crosses_from_the_namespace(w):
-    """As the C table the cart's cfg() reads: copied in, so nothing of the
-    VM's is held by the run."""
-    from runtime.lua_ext import cfg_blob
+    """As the dict itself, which run_begin encodes into the C table the
+    cart's cfg() reads (modmoycore.c's cfg_put): copied in, so nothing of
+    the VM's is held by the run, and no table is built on the heap."""
     ns = make_ns()
     w.run(ns=ns)
-    assert w.core.rb("cfg") == (cfg_blob(ns["_moy_cfg"]) or None)
+    assert w.core.rb("cfg") is (ns["_moy_cfg"] or None)
 
 
 def test_the_snapshot_array_is_sized_from_the_c_layout(w):
@@ -2259,19 +2259,6 @@ def test_an_engine_with_no_compiled_tier_runs_main_wasm_at_its_full_speed(tmp_pa
         world.close()
 
 
-def test_an_engine_with_no_compiled_tier_sizes_main_wasm_by_its_one_rule(tmp_path):
-    cart, main = _compiled(tmp_path, chips=("esp32s3",))
-    world = _browser_world()
-    try:
-        engine = _Engine(world)
-        rt = world.mod.make_wasm_runtime(FakeWs())
-        assert rt.footprint(cart) == (3 * 65536 + os.path.getsize(main), 3 * 65536)
-        assert engine.interp_asked == [(3 * 65536, os.path.getsize(main))]
-        assert engine.asked == []
-    finally:
-        world.close()
-
-
 @pytest.mark.parametrize("make", [_wasm_world, _browser_world])
 def test_a_cart_without_its_main_wasm_is_refused_by_name(tmp_path, make):
     """main.wasm is the cart. One that has gone between the shelf's scan
@@ -2438,87 +2425,24 @@ def test_the_runtimes_map_names_what_the_build_carries():
 # -- the fit check's report (Player: a cart too big for the board) ---------------
 
 
-class _Engine:
-    """moy_wasm's reports: `footprint`/`interp_footprint` record what each
-    was asked -- the AOT and the interpreted rule are two different engine
-    calls (device/moycore_glue.WasmRuntime.footprint picks between them)."""
-
-    def __init__(self, world, free=(2_900_000, 1_900_000)):
-        self.asked = []
-        self.interp_asked = []
-        self.free = free
-        world.mod._moy_wasm.footprint = self._footprint
-        world.mod._moy_wasm.interp_footprint = self._interp_footprint
-        world.mod._moy_wasm.mem = lambda: (90_000, 50_000, 40_000) + self.free
-        world.mod._moy_wasm.usable = self._usable
-        self.usable_asked = []
-
-    def _footprint(self, memory, module):
-        self.asked.append((memory, module))
-        return memory + module, memory
-
-    def _interp_footprint(self, memory, module):
-        self.interp_asked.append((memory, module))
-        return memory + module, memory
-
-    def _usable(self, memory, module, interp):
-        self.usable_asked.append((memory, module, interp))
-        return self.free[0] // 2, self.free[1]
-
-
-def test_the_runtime_reports_the_carts_footprint_by_the_engines_rule(tmp_path):
-    """The Player's fit check reads the engine's own sizing -- the manifest's
-    memory in bytes and this chip's signed module as it sits in the store --
-    through the store's gate, and the engine's PSRAM report for what the board
-    can give. The arithmetic is the engine's (moy_wasm.footprint), never here."""
+def test_the_runtime_asks_its_engine_to_fit_the_cart_in_c(tmp_path):
+    """The Player's fit check is the engine's, read whole in C (moy_wasm.fit:
+    the module this console loads, its shape, the engine's sizing and what
+    the board can give it): the runtime hands over the cart's folder, main
+    and declared pages, and answers what the engine says."""
     cart, _main = _compiled(tmp_path, chips=("esp32s3", "esp32p4"))
     world = _wasm_world("esp32s3")
     try:
-        engine = _Engine(world)
-        gated = []
-        ws = FakeWs(project=_CartProject(cart))
-        ws.with_sd = lambda fn: gated.append(fn) or fn()
-        rt = world.mod.make_wasm_runtime(ws)
-        assert rt.footprint(cart) == (3 * 65536 + 3, 3 * 65536)
-        assert engine.asked == [(3 * 65536, len(b"aot"))]
-        assert len(gated) == 1
-        assert rt.memory() == engine.free
-        # for the cart, the engine's answer to what its load can count on
-        assert rt.memory(cart) == (engine.free[0] // 2, engine.free[1])
-        assert engine.usable_asked == [(3 * 65536, len(b"aot"), False)]
+        asked = []
+        world.mod._moy_wasm.fit = lambda *a: asked.append(a) or (1, 2, 3, 4)
+        world.mod._moy_wasm.mem = lambda: (90_000, 50_000, 40_000, 2_900_000, 1_900_000)
+        rt = world.mod.make_wasm_runtime(FakeWs(project=_CartProject(cart)))
+        assert rt.fit(cart) == (1, 2, 3, 4)
+        assert rt.fit(dict(cart, main="game.wasm")) == (1, 2, 3, 4)
+        assert asked == [(cart["path"], "main.wasm", 3), (cart["path"], "game.wasm", 3)]
+        assert rt.memory() == (2_900_000, 1_900_000)
         # and it is still the factory the Player calls to start the run
         assert isinstance(rt(make_ns(), None), world.mod.WasmRun)
-    finally:
-        world.close()
-
-
-def test_a_declaration_past_any_board_is_asked_about_capped_not_overflowed(tmp_path):
-    cart, _main = _compiled(tmp_path)
-    cart["memory"] = 65536                 # 4 GiB: wasm32's whole space
-    world = _wasm_world()
-    try:
-        engine = _Engine(world)
-        world.mod.make_wasm_runtime(FakeWs()).footprint(cart)
-        (memory, _module), = engine.asked
-        assert 32 * 1024 * 1024 < memory < 2 ** 31
-    finally:
-        world.close()
-
-
-def test_no_module_for_this_chip_sizes_against_main_wasm_instead(tmp_path):
-    """No module for this chip: the cart plays on the interpreter instead of
-    refusing (native/moy_wasm/README.md, "A cart survives its
-    firmware"), so the fit check sizes against main.wasm itself, through the
-    INTERPRETED rule (a real file, a real report, never the AOT one) rather
-    than giving up."""
-    cart, main = _compiled(tmp_path, chips=("esp32p4",))
-    world = _wasm_world("esp32s3")
-    try:
-        engine = _Engine(world)
-        rt = world.mod.make_wasm_runtime(FakeWs())
-        assert rt.footprint(cart) == (3 * 65536 + os.path.getsize(main), 3 * 65536)
-        assert engine.interp_asked == [(3 * 65536, os.path.getsize(main))]
-        assert engine.asked == []
     finally:
         world.close()
 
@@ -2529,11 +2453,12 @@ def test_nothing_to_measure_leaves_the_refusal_to_the_load(tmp_path):
     cart, _main = _compiled(tmp_path, chips=("esp32p4",))
     world = _wasm_world("esp32s3")
     try:
-        engine = _Engine(world)
+        asked = []
+        world.mod._moy_wasm.fit = lambda *a: asked.append(a)
         rt = world.mod.make_wasm_runtime(FakeWs())
-        assert rt.footprint(dict(cart, memory=None)) is None
-        assert rt.footprint({"memory": 3}) is None       # no "path"
-        assert engine.asked == []
+        assert rt.fit(dict(cart, memory=None)) is None
+        assert rt.fit({"memory": 3}) is None       # no "path"
+        assert asked == []
     finally:
         world.close()
 

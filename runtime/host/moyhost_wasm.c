@@ -44,6 +44,7 @@
 #include "moy_audio.h"
 #include "moy_wasm.h"
 #include "moy_wasm_footprint.h"
+#include "moycore_imports.h"
 #include "moycore_run.h"
 #include "moycore_lua.h"
 #include "moycore_files.h"
@@ -259,6 +260,18 @@ uint64_t hw_usable_free(uint64_t memory, uint64_t module_len, int shape, uint64_
                         uint64_t free_, uint64_t room)
 {
     return moy_wasm_usable_free(memory, module_len, shape, pages_from, free_, room);
+}
+
+/* What the module head `head` imports from "moy" that `rows` (NULL: this
+ * library's own table, moy_wasm_natives) cannot link, into `out`: the
+ * boards' one comparison (native/moycore/moycore_imports.h). */
+int hw_wasm_missing(const uint8_t *head, size_t n, const NativeSymbol *rows, uint32_t nrows,
+                    char *out, size_t cap)
+{
+    if (rows == NULL) {
+        rows = moy_wasm_natives(&nrows);
+    }
+    return moycore_wasm_missing(head, n, rows, nrows, out, cap);
 }
 
 /* The app ABI's import adapter (native/moy_app/moy_app_wasm.h), in this same

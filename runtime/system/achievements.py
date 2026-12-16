@@ -268,6 +268,8 @@ class Link:
         # console's own flat field (`ws.toast_until`).
         self.toast = None
         self.mute = False       # the shell's own sends dropped (a one-cart player)
+        self._ms_stamp = -1     # the milestones row's stamp `_ms` was read at
+        self._ms = None
         self._rows_gen = -1     # the rows' generation `_doc` was read at
         self._text = None       # the row's text it was decoded from
         self._doc = {}
@@ -375,8 +377,7 @@ class Link:
         if self.mute or key is None or self.has(SYSTEM, ach_id):
             return
         rows = self.ws.system
-        got = rows.get(MILESTONES, None)
-        got = got if type(got) is dict else {}
+        got = self._milestones(rows)
         keys = got.get(kind)
         keys = keys if type(keys) is list else []
         if key in keys or len(keys) >= goal:
@@ -391,6 +392,17 @@ class Link:
         except Exception as exc:  # noqa: BLE001 -- the count is kept in RAM
             print("Moybyte milestones save failed:", "%s: %s" % (type(exc).__name__, exc))
         self.progress(ach_id, len(keys))
+
+    def _milestones(self, rows):
+        """The milestones row, decoded again only when it was written since
+        (its stamp): a launch that counts nothing new reads it allocating
+        nothing. The answer is this object's own copy."""
+        st = rows.stamp(MILESTONES)
+        if st != self._ms_stamp:
+            got = rows.get(MILESTONES, None)
+            self._ms = got if type(got) is dict else {}
+            self._ms_stamp = st
+        return self._ms
 
     def played(self, key):
         """A cart opened (`key` its path or title): First Steps, and a

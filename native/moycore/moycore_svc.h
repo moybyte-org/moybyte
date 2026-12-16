@@ -225,8 +225,9 @@ typedef struct {
 // chunk runs under (`@mesh.lua`); NULL names it after the service (`=id`).
 // `fixed`: `src` is instead an installed Lua extent's chunk where it lies in
 // the code area (moy_code_chunk, native/moy_store/code_area.md section 5),
-// which the release signed and the area's writer verified, held there until
-// the reset: it is not copied, and loads in mode "bf" with its code in place.
+// which the release signed and the area's writer verified, kept there for
+// the service while its state lives (moycore_svc_code_next): it is not
+// copied, and loads in mode "bf" with its code in place.
 // `rom`: a fixed chunk's image where its extent holds one (moy_code_image,
 // native/moy_lua/lua/lrom.h): its functions whole beside it, which the
 // service's state holds from its making (in the scripts' order, each built
@@ -252,6 +253,13 @@ typedef struct {
 // this chip runs none or `count` is 0. The start itself runs on the
 // service's task, or at the next step.
 struct moy_app_run;
+struct moy_code_uses;
+// The code area's extents (native/moy_store/moy_code_uses.h) the caller kept
+// for the scripts it hands the next moycore_svc_start: that start's service
+// holds them and gives them back at its end, once its state has closed. A
+// start that fails leaves them here for moycore_svc_code_drop to give back.
+void moycore_svc_code_next(const struct moy_code_uses *u);
+void moycore_svc_code_drop(void);
 int moycore_svc_start(uint32_t pid, const char *id, const moycore_svc_chunk_t *chunks,
                       size_t count, const char *env, size_t envn,
                       const struct moy_app_run *app, uint32_t start_ms, uint32_t *h);

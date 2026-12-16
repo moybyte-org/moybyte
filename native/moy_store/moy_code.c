@@ -92,10 +92,11 @@ static uint32_t s_held[MOY_CODE_HELD];
 // THE RUNS' HOLDS. A compiled module and a C module run from their extent
 // for their run alone: WAMR's text, and a C module's text and the GOT its
 // start filled, point into it until the module unloads, and nothing does
-// after. So moy_code_aot and moy_code_elf count a use of the extent, where a
-// Python or Lua one is held until the reset, and moy_code_done lets the use
-// go: an extent with a use left is held, and one with none is the cache an
-// install's eviction may take.
+// after. So moy_code_aot and moy_code_elf count a use of the extent, and a
+// Lua state one of each extent it points into (moy_code.h, THE STATES'
+// USES), where a Python one is held until the reset; moy_code_done and
+// moy_code_uses_end let the uses go: an extent with a use left is held, and
+// one with none is the cache an install's eviction may take.
 static struct {
     uint32_t at, uses;
 } s_runs[MOY_CODE_PINS];
@@ -209,6 +210,28 @@ static void unuse(uint32_t at) {
             return;
         }
     }
+}
+
+// `at` kept for the state `u` records: a use recorded there, else held
+// until the reset (THE STATES' USES). False when neither can be had.
+static bool keep(uint32_t at, moy_code_uses_t *u) {
+    if (u != NULL && u->n < MOY_CODE_USES && use(at)) {
+        u->at[u->n++] = at;
+        return true;
+    }
+    return hold(at);
+}
+
+void moy_code_uses_end(moy_code_uses_t *u) {
+    if (u == NULL || u->n == 0u) {
+        return;
+    }
+    moy_store_lock();
+    for (int i = 0; i < u->n; i++) {
+        unuse(u->at[i]);
+    }
+    u->n = 0;
+    moy_store_unlock();
 }
 
 void moy_code_reset(void) {
@@ -815,7 +838,7 @@ int32_t moy_code_put_file(uint8_t kind, const char *key, size_t key_n, uint32_t 
     return moy_code_put_parts(kind, key, key_n, sig, &part, 1, after, nafter);
 }
 
-bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n) {
+bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n, moy_code_uses_t *u) {
     moy_store_lock();
     area_t a;
     const moy_code_head_t *h = NULL;
@@ -823,7 +846,7 @@ bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n) {
         h = head_at(&a, at);
     }
     bool ok = h != NULL && live(&a, at) && h->kind == MOY_CODE_KIND_LUA
-              && h->size > MOY_CODE_SIG_N && hold(at);
+              && h->size > MOY_CODE_SIG_N && keep(at, u);
     if (ok) {
         *p = at_map(&a, at) + MOY_CODE_PAYLOAD;
         *n = h->size - MOY_CODE_SIG_N;
@@ -832,7 +855,10 @@ bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n) {
     return ok;
 }
 
-int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img) {
+// moy_code_image, its extents kept for `u` only where `take` says: an
+// install's lookup of a chunk it may write again keeps none.
+static int image_take(uint32_t at, const uint32_t *after, int nafter, const void **img,
+                      moy_code_uses_t *u, bool take) {
     moy_store_lock();
     area_t a;
     int rc = MOY_CODE_IMAGE_NONE;
@@ -841,9 +867,9 @@ int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **
         int nuses = 0;
         const void *p;
         rc = image_of(&a, at, after, nafter, &p, uses, &nuses, 0);
-        bool kept = rc == MOY_CODE_IMAGE_OK && hold(at);
-        for (int i = 0; i < nuses && kept; i++) {
-            kept = hold(uses[i]);           // a state that holds it points into them
+        bool kept = rc == MOY_CODE_IMAGE_OK && (!take || keep(at, u));
+        for (int i = 0; i < nuses && kept && take; i++) {
+            kept = keep(uses[i], u);        // a state that holds it points into them
         }
         if (kept) {
             *img = p;
@@ -853,6 +879,11 @@ int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **
     }
     moy_store_unlock();
     return rc;
+}
+
+int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img,
+                   moy_code_uses_t *u) {
+    return image_take(at, after, nafter, img, u, true);
 }
 
 typedef struct {
@@ -1005,7 +1036,7 @@ static int lua_find_step(void *ctx, const moy_code_ext_t *x) {
     if (x->head->kind == MOY_CODE_KIND_LUA && x->head->key_n == f->key_n
         && memcmp(x->head->key, f->key, f->key_n) == 0 && x->head->sig == f->sig
         && f->at == 0u
-        && moy_code_image(x->at, f->after, f->nafter, &img) != MOY_CODE_IMAGE_STALE) {
+        && image_take(x->at, f->after, f->nafter, &img, NULL, false) != MOY_CODE_IMAGE_STALE) {
         f->at = x->at;
     }
     return 0;
@@ -1627,7 +1658,7 @@ static mp_obj_t mod_chunk(mp_obj_t at) {
     const uint8_t *p;
     size_t n;
     moy_store_lock();
-    bool ok = moy_code_chunk((uint32_t)mp_obj_get_int(at), &p, &n);
+    bool ok = moy_code_chunk((uint32_t)mp_obj_get_int(at), &p, &n, NULL);
     moy_store_unlock();
     return ok ? mp_obj_new_memoryview('B', n, (void *)p) : mp_const_none;
 }
@@ -1638,13 +1669,14 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mod_chunk_obj, mod_chunk);
 // holds (made by another VM, for another address, before images were made,
 // or after images that are gone or changed; given `after`, after any other
 // images than those of the extents it names), which a new put of the same
-// chunk makes again.
+// chunk makes again. A question: it keeps no extent.
 static mp_obj_t mod_image(size_t n_args, const mp_obj_t *args) {
     const void *img;
     uint32_t after[MOY_CODE_AFTER];
     bool given = n_args > 1 && args[1] != mp_const_none;
     int nafter = given ? offsets(args[1], after) : 0;
-    int rc = moy_code_image((uint32_t)mp_obj_get_int(args[0]), given ? after : NULL, nafter, &img);
+    int rc = image_take((uint32_t)mp_obj_get_int(args[0]), given ? after : NULL, nafter, &img,
+                        NULL, false);
     return MP_OBJ_NEW_SMALL_INT(rc == MOY_CODE_IMAGE_OK ? 1 : rc == MOY_CODE_IMAGE_NONE ? 0 : -1);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_image_obj, 1, 2, mod_image);

@@ -2002,6 +2002,9 @@ static mp_obj_t mod_id_for(mp_obj_t id, mp_obj_t title) {
     }
     char out[MOY_APP_ID_MAX + 1];
     size_t n = moy_app_id_for(i, idn, t, tn, out, sizeof(out));
+    if (i != NULL && n == idn && memcmp(out, i, n) == 0) {
+        return id;      // the cart's own id is its app id: no new string
+    }
     return mp_obj_new_str(out, n);
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_id_for_obj, mod_id_for);

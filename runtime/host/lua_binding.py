@@ -128,7 +128,7 @@ PART = native_build.Part("lua", list(_RASTER) + [
 WASM_PART = native_build.Part("wasm", (
     "moy_wasm.c", "moy_wasm.h", "moy_cartpath.h", "moy_wasm_footprint.h", "moy_audio.c", "moy_audio.h", "moycore_moybyte.h",
     "moy_files.h", "moy_files.c", "moyhost_wasm.c", "moycore_run.h", "moycore_lua.h", "moycore_files.h",
-    "moycore_wasm_ext.h",
+    "moycore_wasm_ext.h", "moycore_imports.h",
     "moy_ui_run.h", "moy.h", "moy_pixel.h",
     "moy_app_run.h", "moy_proc.h",
     "moy_wasi.c", "moy_wasi.h", "moy_wasi_os_rows.h", "moy_evq.h", "moy_screen_slot.h", "moy_vmq.h", "moy_super.h", "moy_sh.h", "moy_sh_board.h", "moy_sh_prog.h", "moy_log.h", "moy_proc_exit.h"),
@@ -379,8 +379,8 @@ class HostLuaRun:
         if flags is not None:
             blob = bytes(flags)              # COPIED on the C side
             d.hl_set_flags(self._r, ctypes.c_char_p(blob), len(blob))
-        # The config as lua_ext.cfg_blob's pairs: a dict is encoded here, a blob
-        # (the boards' glue hands one over) is taken as it is.
+        # The config as lua_ext.cfg_blob's pairs: the glue's dict is encoded
+        # here (the boards' moycore encodes it in C), a blob taken as it is.
         blob = cfg if isinstance(cfg, (bytes, bytearray)) else cfg_blob(cfg)
         if blob:
             d.hl_set_cfg(self._r, ctypes.c_char_p(blob), len(blob))

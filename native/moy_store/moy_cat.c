@@ -174,7 +174,7 @@ typedef struct {
     const size_t *sib_n;
     size_t sibs;
     int lean;                   // load: a Lua cart's scripts, the sheet, the map, the
-                                // flags and the scenes' texts left unread
+                                // flags, the scenes' texts and the sounds left unread
 } rd_t;
 
 // `name` in the folder: its path to open, and the volume it is on.
@@ -1650,7 +1650,9 @@ static int load_payloads(rd_t *r, moy_cart_t *c, const char *man,
     if (why == NULL && !r->lean && (k = text(r, "map.moymap", &c->map, &c->map_n)) < 0) {
         why = "map is not UTF-8";
     }
-    c->sounds = json_file(r, "sounds.json");
+    if (!r->lean) {
+        c->sounds = json_file(r, "sounds.json");
+    }
     c->blocks = json_file(r, "blocks.json");
     files_t images = { r, NULL, 0, 0, "images", ".moyimg", 0, 0, 0 };
     files_t scenes = { r, NULL, 0, 0, SCENES, SCENE_EXT, 0, 0, r->lean };

@@ -426,6 +426,15 @@ int moy_aud_bank(uint32_t s, const char *bank_json, size_t n) {
     return rc;
 }
 
+int moy_aud_clips(uint32_t s) {
+    aud_sess_t *r = sess_of(s);
+    if (r == NULL) {
+        return -1;
+    }
+    const char *names[MOY_A_CLIP_FILES];
+    return moy_bank_clips(r->bank, names, (int)MOY_A_CLIP_FILES);
+}
+
 int moy_aud_clip(uint32_t s, const char *name, const int16_t *pcm, size_t frames) {
     aud_sess_t *r = sess_of(s);
     if (r == NULL) {

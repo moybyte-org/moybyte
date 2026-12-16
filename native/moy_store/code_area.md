@@ -390,7 +390,21 @@ costs. A host has no area and runs no compiled Python cart.
   `zero_svc` passes), when it followed others; the services host writes
   such an extent again, after the scripts before it, and the state holds
   an image only beside the ones it was built after as they were, whatever
-  the area says. A held image also holds those extents until the reset.
+  the area says. A held image also holds those extents.
+
+  **Held while a state lives** (#320, 2026-12-16). A Lua state points into
+  its chunks' extents (their functions' code), its images' and the extents
+  of the images those were built after until it closes, and Lua copies out
+  nothing it keeps past its close: no interned name or string outlives the
+  state, as MicroPython's do (section 2). So each is a use the state takes
+  (`moy_code_chunk`'s and `moy_code_image`'s record, `moy_code_uses.h`)
+  and gives back once it has closed, as a compiled or C module's run gives
+  its one back: a cart's run at its close (`moycore_lua_close`), a service
+  at its end (`moycore_svc.c`'s `end`). An extent no state uses is the cache
+  an install's eviction may take. A record that is full, or the runs' table
+  (`MOY_CODE_PINS` extents in use at once), holds the extent until the
+  reset instead, and a caller with no record (`moy_code.chunk`, a test's)
+  holds it until the reset too.
 
   **The key and the chunks** (owner, 2026-12-10). The release's Lua signing
   key is Ed25519, made once by `make lua-keygen` (`tools/lua_sign.py`) and
@@ -411,7 +425,7 @@ costs. A host has no area and runs no compiled Python cart.
   **The door into a run.** `moycore.load` takes, in place of a chunk's text,
   an installed Lua extent's offset (`modmoycore.c`'s `run_chunk`): it is
   resolved by `moy_code_chunk`, which answers only for a live extent of the
-  Lua kind and holds it until the reset, and loaded with its functions where
+  Lua kind and keeps it for the run's state, and loaded with its functions where
   its image lies when the run's state holds that image, else in mode `bf`
   (`moycore_lua_exec_fixed`). The state holds the images of the offsets
   `moycore.run_begin` is handed (its `rom`, the same scripts in the same
@@ -498,8 +512,8 @@ costs. A host has no area and runs no compiled Python cart.
   through the I-bus alias) and holds it for the session: the module is
   unloaded before the session ends, and nothing points into the extent after,
   so the session's end lets it go (`moy_code_done`) and a later install's
-  eviction may take it (the hold until the reset below is Python's and
-  Lua's). The session hands
+  eviction may take it, as a Lua state's end lets its extents go (the hold
+  until the reset is Python's alone, section 2). The session hands
   the runtime the mapped file; the loader reads it through the data bus and
   runs the text through the instruction bus, on the S3 at the alias
   (`os_get_ibus_mirror`), on a P4 at the address. The admission runs again

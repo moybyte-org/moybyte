@@ -31,6 +31,13 @@ except ImportError:                     # host CPython: the host drives its fram
     _loop = None
 
 
+def _info(run):
+    """The kernel's verdict on run `run` (`moy_play.info`), None where this
+    build answers none."""
+    info_of = getattr(_moy_play, "info", None)
+    return info_of(run) if info_of is not None else None
+
+
 class Pace:
     """The pacing half of the Player `pl` (above)."""
 
@@ -107,7 +114,7 @@ class Pace:
             print("PLAY launch:", exc)
             return 0
 
-    def music_keeps_the_vm(self, run, cart):
+    def music_keeps_the_vm(self, run, cart, info=None):
         """True when the kernel would stop the VM for the run and it fits
         with the VM stopped only without the music (the verdict's `media`,
         moy_play.h's KEEP_MEDIA: the media service plays on through a stop,
@@ -117,10 +124,11 @@ class Pace:
         again once the service has given its memory back
         (`Notices.ask_stop_music`). The Player stays where it was:
         `declined` tells the opener not to run it, and the run's process
-        ends, so the shell is current again for the dialog's answer."""
+        ends, so the shell is current again for the dialog's answer.
+        `info` is the run's `moy_play.info`, where the caller read it."""
         pl = self.pl
-        info_of = getattr(_moy_play, "info", None)
-        info = info_of(run) if info_of is not None else None
+        if info is None:
+            info = _info(run)
         if info is None or len(info) < 13 or info[11] != "media":
             return False
         ws = pl.ws
@@ -135,16 +143,17 @@ class Pace:
         ws.notices.ask_stop_music(cart)
         return True
 
-    def stop_for(self, run, cart):
+    def stop_for(self, run, cart, info=None):
         """True when the kernel decided at the launch to stop the VM for the
         run (docs/history/kernel_cartpath_2026-10.md 5.2, the `need` policy: a VM-free
         cart that does not fit with the VM up): nothing of the cart loads here.
         The shelf's place goes to the resume record, and the loop ends at
         this frame; the kernel loads and runs the cart with no VM and starts
-        the next VM, which lands on the shelf where it was left."""
+        the next VM, which lands on the shelf where it was left. `info` as
+        `music_keeps_the_vm`'s."""
         pl = self.pl
-        info_of = getattr(_moy_play, "info", None)
-        info = info_of(run) if info_of is not None else None
+        if info is None:
+            info = _info(run)
         if info is None or len(info) < 13 or info[11] != "stops":
             return False
         try:

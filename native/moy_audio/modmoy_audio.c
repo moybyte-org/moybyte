@@ -9,6 +9,7 @@
 // drives it against libmoy sample for sample) and the browser, where nothing
 // feeds a speaker and the page pulls render() once a frame.
 
+#include <stdio.h>
 #include <string.h>
 
 #include "py/obj.h"
@@ -17,6 +18,9 @@
 #include "moy_aud.h"
 #include "moy_audio.h"
 #include "moy_audio_snd.h"
+#include "../moy_store/moy_fs.h"
+
+void moy_store_unwind(void);
 
 #if MOY_ON_BOARD && defined(MOY_HAS_SPEAKER_BCK)
 #include "moy_board.h"
@@ -69,6 +73,44 @@ static mp_obj_t mod_bank(mp_obj_t h, mp_obj_t text) {
     return mp_obj_new_bool(check(moy_aud_bank(h_of(h), s, n)) == MOY_AUD_OK);
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_bank_obj, mod_bank);
+
+// bank_file(h, folder) -> int: the session's bank out of the sounds.json of
+// the cart in `folder`, read in C inside the bus gate, so the text never
+// reaches the heap: -2 when the file does not read (the bank unchanged), -1
+// when the bank refused it (a silent bank, as bank()'s False), else how many
+// clip files the bank names (moy_aud_clips), whose PCM clip() hands over.
+static mp_obj_t mod_bank_file(mp_obj_t h, mp_obj_t folder) {
+    char path[288];
+    int pn = snprintf(path, sizeof path, "%s/sounds.json", mp_obj_str_get_str(folder));
+    if (pn <= 0 || (size_t)pn >= sizeof path) {
+        return MP_OBJ_NEW_SMALL_INT(-2);
+    }
+    moy_buf_t b = { NULL, 0 };
+    int rc;
+    int gated = moy_vol_gate_enter(path);
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        rc = moy_fs_read_file(path, (size_t)-1, &b);
+        nlr_pop();
+    } else {
+        moy_store_unwind();
+        b.p = NULL;
+        rc = -1;
+    }
+    moy_vol_gate_leave(gated);
+    if (rc != 0 || b.p == NULL) {
+        moy_buf_free(&b);
+        return MP_OBJ_NEW_SMALL_INT(-2);
+    }
+    int took = moy_aud_bank(h_of(h), b.p, b.n);
+    moy_buf_free(&b);
+    if (took != MOY_AUD_OK) {
+        check(took == MOY_AUD_BANK ? MOY_AUD_OK : took);
+        return MP_OBJ_NEW_SMALL_INT(-1);
+    }
+    return MP_OBJ_NEW_SMALL_INT(moy_aud_clips(h_of(h)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_bank_file_obj, mod_bank_file);
 
 // clip(h, name, pcm): a clip file of the session's cart (SPEC.md 8.4), signed
 // 16-bit little-endian mono at 11,025 Hz, kept under `name` (moy_aud_clip).
@@ -425,6 +467,7 @@ static const mp_rom_map_elem_t moy_audio_globals_table[] = {
     // sessions
     { MP_ROM_QSTR(MP_QSTR_open),         MP_ROM_PTR(&mod_open_obj) },
     { MP_ROM_QSTR(MP_QSTR_bank),         MP_ROM_PTR(&mod_bank_obj) },
+    { MP_ROM_QSTR(MP_QSTR_bank_file),    MP_ROM_PTR(&mod_bank_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_clip),         MP_ROM_PTR(&mod_clip_obj) },
     { MP_ROM_QSTR(MP_QSTR_focus),        MP_ROM_PTR(&mod_focus_obj) },
     { MP_ROM_QSTR(MP_QSTR_focused),      MP_ROM_PTR(&mod_focused_obj) },

@@ -63,6 +63,9 @@ int moy_aud_open(uint32_t *s, uint32_t owner, const char *bank_json, size_t n);
 // beat); a lane of the playing row whose sound changed plays the new one from
 // where the row is, and a sound or song the new bank lacks stops.
 int moy_aud_bank(uint32_t s, const char *bank_json, size_t n);
+// How many distinct clip files (SPEC.md 8.4) the session's bank names, whose
+// PCM its host hands over with moy_aud_clip; -1 for a stale handle.
+int moy_aud_clips(uint32_t s);
 // A clip file of the session's cart (SPEC.md 8.4): `frames` signed 16-bit
 // frames at MOY_A_CLIP_RATE, copied, kept under `name` and attached to this
 // bank and every one the session parses after, until the same name comes

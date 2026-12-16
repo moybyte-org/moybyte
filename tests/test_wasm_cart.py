@@ -20,7 +20,7 @@ What is pinned here:
     console -- is refused before it loads with a notice naming the import, and
     one importing a name at another type -- built against an older type of
     the verb -- with the update notice, by the one comparison every tier's
-    runtime uses (moycore_glue.missing_imports);
+    runtime uses (native/moycore/moycore_imports.h);
   * the store never reads a compiled cart's main as text, the Code tab exists
     only when the cart ships `src/`, no text write ever reaches its module, a
     copy carries the module's bytes, and the sync walk leaves it home.
@@ -974,7 +974,7 @@ def test_a_heap_cut_too_fine_for_pages_opens_the_notice_before_the_load(tmp_path
     rt = ws.runtimes["wasm"] = Loads(ws.runtimes["wasm"])
     monkeypatch.setattr(moy_wasm, "PAGES_ROOM", 8 * mb)      # 128 MB free, 8 MB of it pages
     cart = next(c for c in ws.carts.all if c["title"] == "Huge Wasm")
-    assert rt.footprint(cart)[0] < rt.memory()[0], "the plain free total would pass it"
+    assert rt.fit(cart)[0] < rt.memory()[0], "the plain free total would pass it"
     open_cart(ws, "Huge Wasm")
     p = ws.run.player
     assert p.notice == ("Huge Wasm needs 82.6 MB of memory to run. This console has "
@@ -996,11 +996,14 @@ class _Runtime:
         self.start = start
         self.mem = memory
 
-    def footprint(self, cart):
-        return self.real.footprint(cart)
+    def fit(self, cart):
+        f = self.real.fit(cart)
+        if f is None or self.mem is None:
+            return f
+        return f[0], f[1], self.mem[0], self.mem[1]
 
-    def memory(self, cart=None):
-        return self.mem if self.mem is not None else self.real.memory(cart)
+    def memory(self):
+        return self.mem if self.mem is not None else self.real.memory()
 
     def __call__(self, ns, src):
         if self.start is not None:
@@ -1050,7 +1053,7 @@ def test_a_compiled_run_reserves_its_footprint_meets_it_and_gives_it_back(tmp_pa
     monkeypatch.setattr(moy_mem, "need", watched)
     open_cart(ws, "Hello Wasm")
     assert ws.run.player.notice is None and ws.run.player.cart_error is None
-    total, block = real.footprint(ws.cart)
+    total, block = real.fit(ws.cart)[:2]
     assert asked == [(total, block, False), (0, 0, True)], "reserved, then met"
     assert moy_mem.stats()[17:19] == (0, 1), "nothing left to take, the row reserving"
     ws.spine.exit_to_caller()
@@ -1095,19 +1098,17 @@ def _parked_desk(tmp_path):
 
 class _Ledger(_Runtime):
     """The host runtime whose memory is the ledger's fake PSRAM (free,
-    largest), and whose footprint may be set."""
+    largest), and whose need may be set."""
 
     def __init__(self, real, need=None):
         super().__init__(real)
         self.need = need
 
-    def footprint(self, cart):
-        return self.need if self.need is not None else self.real.footprint(cart)
-
-    def memory(self, cart=None):
+    def fit(self, cart):
         from runtime import moy_mem as mm
+        need = self.need if self.need is not None else self.real.fit(cart)
         st = mm.stats()
-        return st[0], st[1]
+        return need[0], need[1], st[0], st[1]
 
 
 @pytest.fixture
@@ -1136,7 +1137,7 @@ def test_a_fit_that_needs_room_gets_it_through_the_needs_drops(tmp_path, fake_ps
     ws, wins = _parked_desk(tmp_path)
     rt = ws.runtimes["wasm"] = _Ledger(ws.runtimes["wasm"])
     cart = next(c for c in ws.carts.all if c["title"] == "Hello Wasm")
-    total = rt.footprint(cart)[0]
+    total = rt.fit(cart)[0]
     filler = mm.take(mm.kind_row(mm.KERNEL), mm.stats()[0] - total + STAMP + STAMP // 2)
     assert filler
     drops = mm.stats()[10]
@@ -1166,6 +1167,24 @@ def test_a_fit_that_never_passes_says_so_once_and_drops_nothing(tmp_path, fake_p
     assert mm.stats()[7] == refused + 1 and mm.stats()[10] == drops
     assert all(w.buf.live for w in wins.values())
     assert not mm.heap_lent()
+
+
+def test_the_hosts_fit_sizes_main_wasm_by_the_interpreted_rule(tmp_path):
+    """The host's moy_wasm.fit, a board's in shape: main.wasm (the host has no
+    compiled-module tier) sized by the interpreted rule against the host's
+    limit, its pages capped at 1 GiB, and None with nothing to size."""
+    _binding_or_skip()
+    from runtime import moy_wasm
+    wasm_cart.build(HELLO, str(tmp_path / "hello.moy"))
+    folder = str(tmp_path / "hello.moy")
+    size = os.path.getsize(os.path.join(folder, "main.wasm"))
+    need = moy_wasm.interp_footprint(3 * 65536, size)
+    have = moy_wasm.usable(3 * 65536, size, True)
+    assert moy_wasm.fit(folder, "main.wasm", 3) == need + have
+    capped = moy_wasm.fit(folder, "main.wasm", 65536)
+    assert capped[:2] == moy_wasm.interp_footprint(16384 * 65536, size)
+    assert moy_wasm.fit(folder, "gone.wasm", 3) is None
+    assert moy_wasm.fit(folder, "main.wasm", 0) is None
 
 
 def test_the_notice_never_reads_as_a_fit():
@@ -1337,7 +1356,8 @@ def test_a_console_without_write_erase_and_list_refuses_a_cart_that_keeps_files(
     table = wasm_binding.table()
     assert {"cls", "read", "write", "erase", "list"} <= set(table)
     older = {n: t for n, t in table.items() if n not in ("write", "erase", "list")}
-    monkeypatch.setattr(wasm_binding, "table", lambda: older)
+    real = wasm_binding.missing
+    monkeypatch.setattr(wasm_binding, "missing", lambda head, table=None: real(head, older))
     ws = host_app.build_workstation(_store(tmp_path, _files))
     open_cart(ws, "Files Wasm")
     assert ws.run.player.notice == ("It uses write, erase, list. Update in Settings, "
@@ -1349,41 +1369,41 @@ def test_a_console_without_write_erase_and_list_refuses_a_cart_that_keeps_files(
     assert ws.run.player.notice is None and ws.run.player.cart_error is None
 
 
-class _Gated:
-    """A workstation's storage gate, counting what passes through it."""
-
-    def __init__(self):
-        self.calls = 0
-
-    def with_sd(self, fn):
-        self.calls += 1
-        return fn()
-
-
 def test_the_board_and_browser_runtime_holds_imports_to_its_engines_table(
         tmp_path, monkeypatch):
     """device/moycore_glue.WasmRuntime -- the boards' and the browser
-    console's -- reads the module's head through the storage gate and holds
-    it to the table its engine reports (moycore.wasm_table); an engine that
-    reports none leaves the load to answer, and so does a module that is not
-    there."""
+    console's -- asks its engine's C (moycore.wasm_missing) with the cart's
+    folder and module, and answers what it says; an engine that reports
+    nothing leaves the load to answer, and so does a cart with no folder."""
     from device import moycore_glue
-    wasm_cart.build(NEWER, str(tmp_path / "newer.moy"))
-    cart = {"path": str(tmp_path / "newer.moy"), "main": "main.wasm"}
-    ws = _Gated()
-    rt = moycore_glue.WasmRuntime(ws)
+    asked = []
+
+    def wasm_missing(folder, main):
+        asked.append((folder, main))
+        return ["later"], []
     monkeypatch.setattr(moycore_glue, "_moycore",
-                        types.SimpleNamespace(wasm_table=lambda: {"cls": "(i)"}))
-    assert rt.missing(cart) == (["later"], []) and ws.calls == 1
-    monkeypatch.setattr(moycore_glue, "_moycore", types.SimpleNamespace(
-        wasm_table=lambda: {"cls": "(i)", "later": "(i)i"}))
-    assert rt.missing(cart) == ([], [])
-    monkeypatch.setattr(moycore_glue, "_moycore", types.SimpleNamespace(
-        wasm_table=lambda: {"cls": "(i)", "later": "(ii)i"}))
-    assert rt.missing(cart) == ([], ["later"])
-    assert rt.missing(dict(cart, main="gone.wasm")) == ([], [])
+                        types.SimpleNamespace(wasm_missing=wasm_missing))
+    rt = moycore_glue.WasmRuntime(None)
+    cart = {"path": str(tmp_path / "newer.moy")}
+    assert rt.missing(cart) == (["later"], [])
+    assert rt.missing(dict(cart, main="game.wasm")) == (["later"], [])
+    assert asked == [(cart["path"], "main.wasm"), (cart["path"], "game.wasm")]
+    assert rt.missing({"main": "main.wasm"}) is None
     monkeypatch.setattr(moycore_glue, "_moycore", types.SimpleNamespace())
-    assert rt.missing(cart) == ([], [])
+    assert rt.missing(cart) is None
+
+
+def test_the_engines_c_reads_the_module_in_its_folder_against_its_table(tmp_path):
+    """moycore.wasm_missing reads main.wasm's head from the cart's folder in
+    C and holds it to the table its engine registers: Newer Wasm imports
+    `later`, which no console's table has; a module that is not there, or
+    imports nothing missing, answers None."""
+    _binding_or_skip()
+    wasm_cart.build(NEWER, str(tmp_path / "newer.moy"))
+    wasm_cart.build(HELLO, str(tmp_path / "hello.moy"))
+    assert moycore.wasm_missing(str(tmp_path / "newer.moy"), "main.wasm") == (["later"], [])
+    assert moycore.wasm_missing(str(tmp_path / "newer.moy"), "gone.wasm") is None
+    assert moycore.wasm_missing(str(tmp_path / "hello.moy"), "main.wasm") is None
 
 
 def test_the_player_refuses_through_the_board_runtime_before_any_engine(
@@ -1393,19 +1413,21 @@ def test_the_player_refuses_through_the_board_runtime_before_any_engine(
     -- this host has no moycore, so a run would have raised instead."""
     from device import moycore_glue
     ws = host_app.build_workstation(_store(tmp_path, _newer))
-    monkeypatch.setattr(moycore_glue, "_moycore",
-                        types.SimpleNamespace(WASM=1, wasm_table=lambda: {"cls": "(i)"}))
+    monkeypatch.setattr(moycore_glue, "_moycore", types.SimpleNamespace(
+        WASM=1, wasm_missing=lambda folder, main: (["later"], [])))
     ws.runtimes["wasm"] = moycore_glue.WasmRuntime(ws)
     open_cart(ws, "Newer Wasm")
     assert ws.run.player.notice == NEWER_NOTICE, ws.run.player.cart_error
 
 
 def test_missing_imports_reads_only_the_functions_moy_is_asked_for():
-    """The one comparison: names from module "moy" imported as functions, in
+    """The one comparison (native/moycore/moycore_imports.h, through the
+    host's library): names from module "moy" imported as functions, in
     the module's order, each once; another module's import or a memory is the
     load check's to refuse, not a missing name; bytes that are not a module,
     or a head cut short, answer what was read before them."""
-    from device.moycore_glue import missing_imports
+    _binding_or_skip()
+    from runtime.wasm_binding import missing as missing_imports
     blob = wat.assemble("""(module
       (import "env" "sleep" (func (param i32)))
       (import "moy" "cls" (func (param i32)))
@@ -1427,7 +1449,8 @@ def test_missing_imports_holds_each_name_to_the_tables_type():
     """A name the table has at another type is retyped, not absent: a
     pointer, a length or a string in the row (`*`, `~`, `$`) is one i32 in
     the module, and a row with no signature takes any type."""
-    from device.moycore_glue import missing_imports
+    _binding_or_skip()
+    from runtime.wasm_binding import missing as missing_imports
     blob = wat.assemble("""(module
       (import "moy" "touch" (func (param i32) (result i32)))
       (import "moy" "print" (func (param i32 i32 i32 i32)))

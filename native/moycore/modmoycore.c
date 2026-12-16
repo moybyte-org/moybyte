@@ -58,6 +58,10 @@
 #include "moycore_svc.h"
 #include "modmoycore_svc.h"     // the service rows, and the app's run
 #include "py/mperrno.h"
+#include "py/objint.h"
+#if MICROPY_PY_BUILTINS_FLOAT
+#include "py/formatfloat.h"
+#endif
 
 // -- helpers -----------------------------------------------------------------
 
@@ -407,19 +411,99 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mod_layer_restore_obj, mod_layer_restore);
 #if __has_include("moy_code.h")
 #include "moy_code.h"
 #else
-bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
-int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img);
+bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n, moy_code_uses_t *u);
+int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img,
+                   moy_code_uses_t *u);
+void moy_code_uses_end(moy_code_uses_t *u);
 #endif
 #pragma weak moy_code_chunk
 #pragma weak moy_code_image
+#pragma weak moy_code_uses_end
 
 // An installed Lua extent's image of its chunk (lrom.h), NULL where it has
 // none that holds.
-static const void *chunk_image(uint32_t at)
+static const void *chunk_image(uint32_t at, moy_code_uses_t *u)
 {
     const void *img;
-    return moy_code_image != NULL && moy_code_image(at, NULL, 0, &img) == 0   // MOY_CODE_IMAGE_OK
+    return moy_code_image != NULL && moy_code_image(at, NULL, 0, &img, u) == 0   // MOY_CODE_IMAGE_OK
         ? img : NULL;
+}
+
+// A config value's text as lua_ext.cfg_blob spells it, into `buf` (`n`
+// bytes): a boolean as 1/0, an integer in decimal, a float as "%.7g", a
+// string as it is. Its length, with `*p` where it lies; -1 for no value (a
+// list, a dict, None).
+static int cfg_text(mp_obj_t v, char *buf, size_t n, const char **p)
+{
+    *p = buf;
+    if (v == mp_const_true || v == mp_const_false) {
+        buf[0] = v == mp_const_true ? '1' : '0';
+        return 1;
+    }
+    if (mp_obj_is_int(v)) {
+        char *b = buf;
+        size_t bn = n, len = 0;
+        *p = mp_obj_int_formatted(&b, &bn, &len, v, 10, NULL, '\0', '\0');
+        return (int)len;
+    }
+#if MICROPY_PY_BUILTINS_FLOAT
+    if (mp_obj_is_float(v)) {
+        return mp_format_float(mp_obj_get_float(v), buf, n, 'g', 7, '\0');
+    }
+#endif
+    if (mp_obj_is_str(v)) {
+        size_t len;
+        *p = mp_obj_str_get_data(v, &len);
+        return (int)len;
+    }
+    return -1;
+}
+
+// The run's config table made from config dict `cfg` in C, as cfg_blob
+// makes it from the same dict, so a launch allocates nothing on the Python
+// heap for it (#320): its pairs in the dict's order (the table is read by
+// key), a key that is no string skipped. 0, or -1 with no room.
+static int cfg_put(moycore_run_t *c, mp_obj_t cfg)
+{
+    mp_map_t *m = mp_obj_dict_get_map(cfg);
+    char num[40];
+    const char *t;
+    size_t total = 0;
+    for (size_t pass = 0; pass < 2; pass++) {
+        char *out = NULL;
+        if (pass == 1) {
+            if (total == 0)
+                return moycore_run_set_cfg(c, NULL, 0);
+            out = moy_kalloc(total, MOY_KMEM_LIBC);
+            if (out == NULL)
+                return -1;
+        }
+        size_t at = 0;
+        for (size_t i = 0; i < m->alloc; i++) {
+            if (!mp_map_slot_is_filled(m, i) || !mp_obj_is_str(m->table[i].key))
+                continue;
+            int vn = cfg_text(m->table[i].value, num, sizeof num, &t);
+            if (vn < 0)
+                continue;
+            size_t kn;
+            const char *k = mp_obj_str_get_data(m->table[i].key, &kn);
+            if (out != NULL) {
+                memcpy(out + at, k, kn);
+                out[at + kn] = 0;
+                memcpy(out + at + kn + 1, t, (size_t)vn);
+                out[at + kn + 1 + (size_t)vn] = 0;
+            }
+            at += kn + 1 + (size_t)vn + 1;
+        }
+        if (pass == 0) {
+            total = at;
+        } else {
+            int rc = moycore_run_set_cfg(c, out, at);
+            moy_kfree(out);
+            return rc;
+        }
+    }
+    return 0;
 }
 
 // -- the module surface ------------------------------------------------------
@@ -471,6 +555,7 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
     const struct moy_app_run *app = moycore_app_run(a[14]);
     const void *rom[MOYCORE_LUA_ROM];
     int nrom = 0;
+    moy_code_uses_t code = { .n = 0 };
     scripts_drop();
     const char *dir = a[15] != mp_const_none ? mp_obj_str_get_str(a[15]) : NULL;
     if (dir != NULL && !CORE_PLAY)
@@ -485,14 +570,17 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
             mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("moycore: the cart has no script to run"));
         }
         for (int i = 0; i < s_scripts->n && nrom < MOYCORE_LUA_ROM; i++) {
-            const void *img = s_scripts->at[i] != 0u ? chunk_image(s_scripts->at[i]) : NULL;
+            const void *img = s_scripts->at[i] != 0u ? chunk_image(s_scripts->at[i], &code) : NULL;
             if (img != NULL) rom[nrom++] = img;
         }
 #endif
     }
     int vm = mp_obj_is_true(a[13]);
-    if (moycore_run_new() == NULL)
+    if (moycore_run_new() == NULL) {
+        if (moy_code_uses_end != NULL) moy_code_uses_end(&code);
         mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("moycore: every run row is held"));
+    }
+    RUN.code = code;            // the images its state holds from its making
     for (int k = 0; k < KEEP_N; k++) keep_set(k, MP_OBJ_NULL);   // may name a reset heap
     keep_set(KEEP_P8MEM, MP_STATE_VM(moycore_p8mem));
     keep_set(KEEP_P8ROM, MP_STATE_VM(moycore_p8rom));
@@ -552,11 +640,18 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
         if (n > 256) n = 256;
         moycore_run_pmem_load(&RUN.c, p, (int)n);
     }
-    // The config table, copied: "key\0value\0" pairs (lua_ext.cfg_blob).
+    // The config table, copied: "key\0value\0" pairs (lua_ext.cfg_blob),
+    // or a config dict encoded into them here (cfg_put).
     if (a[11] != mp_const_none) {
-        size_t clen = 0;
-        const char *blob = (const char *)moycore_buf_r(a[11], &clen);
-        if (moycore_run_set_cfg(&RUN.c, blob, clen) != 0)
+        int rc;
+        if (mp_obj_is_type(a[11], &mp_type_dict)) {
+            rc = cfg_put(&RUN.c, a[11]);
+        } else {
+            size_t clen = 0;
+            const char *blob = (const char *)moycore_buf_r(a[11], &clen);
+            rc = moycore_run_set_cfg(&RUN.c, blob, clen);
+        }
+        if (rc != 0)
             mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("moycore: no room for the config"));
     }
 
@@ -685,11 +780,11 @@ static mp_obj_t run_chunk(mp_obj_t src_obj, mp_obj_t name_obj)
         size_t len;
         char err[192];
         if (moy_code_chunk == NULL
-            || !moy_code_chunk((uint32_t)mp_obj_get_int(src_obj), &chunk, &len)) {
+            || !moy_code_chunk((uint32_t)mp_obj_get_int(src_obj), &chunk, &len, &RUN.code)) {
             return mp_obj_new_str("moycore: no installed chunk there", 33);
         }
         if (moycore_lua_exec_fixed((const char *)chunk, len,
-                                   chunk_image((uint32_t)mp_obj_get_int(src_obj)),
+                                   chunk_image((uint32_t)mp_obj_get_int(src_obj), &RUN.code),
                                    mp_obj_str_get_str(name_obj), err, sizeof(err)) != 0) {
             return mp_obj_new_str(err, strlen(err));
         }
@@ -1617,6 +1712,7 @@ static const mp_rom_map_elem_t moycore_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_wasm_quit),   MP_ROM_PTR(&moycore_wasm_quit_obj) },
     { MP_ROM_QSTR(MP_QSTR_wasm_interp), MP_ROM_PTR(&moycore_wasm_interp_obj) },
     { MP_ROM_QSTR(MP_QSTR_wasm_table),  MP_ROM_PTR(&moycore_wasm_table_obj) },
+    { MP_ROM_QSTR(MP_QSTR_wasm_missing), MP_ROM_PTR(&moycore_wasm_missing_obj) },
     { MP_ROM_QSTR(MP_QSTR_take_frames), MP_ROM_PTR(&moycore_take_frames_obj) },
     { MP_ROM_QSTR(MP_QSTR_frame),       MP_ROM_PTR(&moycore_frame_obj) },
     { MP_ROM_QSTR(MP_QSTR_frame_settle), MP_ROM_PTR(&moycore_frame_settle_obj) },

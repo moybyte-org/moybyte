@@ -318,6 +318,9 @@ def _lib():
             d.hw_wasi_service_keep.restype = _I
             d.hw_wasi_service_done.argtypes = [ctypes.c_uint32]
             d.hw_wasi_service_done.restype = _I
+            d.hw_wasm_missing.argtypes = [_C, ctypes.c_size_t, ctypes.POINTER(_NativeSymbol),
+                                          ctypes.c_uint32, _P, ctypes.c_size_t]
+            d.hw_wasm_missing.restype = _I
             d.moy_wasm_natives.argtypes = [ctypes.POINTER(ctypes.c_uint32)]
             d.moy_wasm_natives.restype = ctypes.POINTER(_NativeSymbol)
             if not d.hw_runtime():
@@ -376,7 +379,7 @@ def table():
     """The import table this binding registers -- libmoy's moy_wasm.c, the
     boards' own (moy_wasm_natives) -- as each name's WAMR signature by its
     name, which the host holds a module's imports to before it loads one
-    (moycore_glue.missing_imports)."""
+    (`missing`)."""
     d = _lib()
     if d is None:
         raise RuntimeError("no host wasm binding (%s)" % (why_unavailable() or "?"))
@@ -385,6 +388,33 @@ def table():
     return {rows[i].symbol.decode("utf-8"):
             rows[i].signature.decode("utf-8") if rows[i].signature else None
             for i in range(n.value)}
+
+
+def missing(head, table=None):
+    """`(absent, retyped)`: what the module head `head` imports from "moy"
+    that `table` (each name's WAMR signature by name; None: this binding's
+    own, `table()`) lacks, and what it holds at another type, each in the
+    module's order: the boards' one comparison in C
+    (native/moycore/moycore_imports.h), which moycore.wasm_missing answers."""
+    d = _lib()
+    if d is None:
+        raise RuntimeError("no host wasm binding (%s)" % (why_unavailable() or "?"))
+    rows, n = None, 0
+    if table is not None:
+        n = len(table)
+        rows = (_NativeSymbol * max(n, 1))()
+        for i, (name, sig) in enumerate(table.items()):
+            rows[i].symbol = name.encode("utf-8")
+            rows[i].signature = sig.encode("utf-8") if sig is not None else None
+    head = bytes(head)
+    out = ctypes.create_string_buffer(512)
+    found = d.hw_wasm_missing(head, len(head), rows, n, out, 512)
+    absent, retyped, raw, at = [], [], out.raw, 0
+    for _ in range(found):
+        end = raw.index(b"\0", at + 1)
+        (absent if raw[at:at + 1] == b"A" else retyped).append(raw[at + 1:end].decode("utf-8"))
+        at = end + 1
+    return absent, retyped
 
 
 def run_command(path, argv, roots=(), bg_pid=0, budget_ms=0, run=None):
@@ -606,8 +636,8 @@ class HostWasmRun:
         if flags is not None:
             blob = bytes(flags)
             d.hw_set_flags(self._r, ctypes.c_char_p(blob), len(blob))
-        # A config dict, or its table already made (lua_ext.cfg_blob, as the
-        # glue hands moycore it).
+        # A config dict (the glue's, which the boards' moycore encodes in C),
+        # or its table already made (lua_ext.cfg_blob).
         blob = bytes(cfg) if isinstance(cfg, (bytes, bytearray)) else cfg_blob(cfg)
         if blob:
             d.hw_set_cfg(self._r, ctypes.c_char_p(blob), len(blob))

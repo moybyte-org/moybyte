@@ -420,3 +420,47 @@ def test_the_model_reads_writes_and_names_clips():
     assert bank.free_clip() == "clip_01.pcm"
     bank.read_clips(lambda n: b"\x01\x00")
     assert bank.clips() == {"clip_00.pcm": b"\x01\x00"}
+
+
+def test_a_bank_is_read_from_its_carts_folder_by_the_kernel(tmp_path):
+    """bank_file: the session's bank out of the folder's sounds.json, read by
+    the module (in C on a board), and how many clip files it names; -2 for a
+    folder with none, the bank as it was."""
+    bank = _clip_bank()
+    (tmp_path / "sounds.json").write_text(json.dumps(bank.to_dict()))
+    h = _open()
+    assert na.bank_file(h, str(tmp_path)) == 1
+    (tmp_path / "sounds.json").write_text(json.dumps(AudioBank.default().to_dict()))
+    assert na.bank_file(h, str(tmp_path)) == 0
+    assert na.bank_file(h, str(tmp_path / "none")) == -2
+
+
+def test_a_lean_carts_session_plays_its_folders_bank_and_reads_the_model_once_asked(
+        tmp_path):
+    """A session over a cart whose load left its sounds in the folder: the
+    kernel reads the bank there, and the model is built from what `sounds`
+    reads only when the Music editor asks; a folder with no bank plays the
+    default one."""
+    from audio_session import AudioSession
+    bank = AudioBank.from_dict({"sfx": [{"steps": [[40, 0, 7]]}],
+                                "music": [{"pattern": [0]}]})
+    (tmp_path / "sounds.json").write_text(json.dumps(bank.to_dict()))
+    reads = []
+
+    def read():
+        reads.append(1)
+        return json.loads((tmp_path / "sounds.json").read_text())
+    s = AudioSession(None, "cart4", sounds=read, folder=str(tmp_path))
+    try:
+        assert s.ok and s.clips == 0 and reads == []
+        s.sfx(0)
+        assert any(_render(400))
+        assert s.bank.to_dict() == bank.to_dict() and reads == [1]
+    finally:
+        s.close()
+    s = AudioSession(None, "cart4", sounds=lambda: None, folder=str(tmp_path / "none"))
+    try:
+        assert s.ok and s.clips == 0
+        assert s.bank.to_dict() == AudioBank.default().to_dict()
+    finally:
+        s.close()

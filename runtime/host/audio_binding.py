@@ -128,6 +128,7 @@ def _load(path):
     sigs = (
         ("moy_aud_open", [pu32, u32, C.c_char_p, C.c_size_t], i),
         ("moy_aud_bank", [u32, C.c_char_p, C.c_size_t], i),
+        ("moy_aud_clips", [u32], i),
         ("moy_aud_clip", [u32, C.c_char_p, p, C.c_size_t], i),
         ("moy_aud_focus", [u32], i),
         ("moy_aud_focused", [], u32),
@@ -211,6 +212,20 @@ class Module:
     def bank(self, h, text):
         b, n = self._text(text)
         return _check(self._d.moy_aud_bank(int(h), b, n)) == OK
+
+    def bank_file(self, h, folder):
+        """`bank`'s text out of the sounds.json of the cart in `folder`: -2
+        when it does not read, -1 when the bank refused it, else how many
+        clip files the bank names (modmoy_audio.c's bank_file)."""
+        import os
+        try:
+            with open(os.path.join(folder, "sounds.json"), "rb") as fh:
+                text = fh.read()
+        except OSError:
+            return -2
+        if not self.bank(h, text):
+            return -1
+        return self._d.moy_aud_clips(int(h))
 
     def clip(self, h, name, pcm):
         buf = (self._C.c_char * max(1, len(pcm))).from_buffer_copy(bytes(pcm) or b"\0")

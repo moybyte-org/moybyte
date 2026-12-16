@@ -306,7 +306,8 @@ def _whole(at, ct, lean=False, into=None):
     d["src_after"] = _files_of(ct.after, ct.after_n)
     if not lean:
         d["sprites"] = _str(ct.sprites, ct.sprites_n) if ct.sprites else None
-    d["sounds"] = _span(ct.sounds)
+    if not lean:
+        d["sounds"] = _span(ct.sounds)
     if not lean:
         d["map"] = _str(ct.map, ct.map_n) if ct.map else None
     d["blocks"] = _span(ct.blocks)

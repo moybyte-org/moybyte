@@ -1416,3 +1416,34 @@ def test_the_music_tab_repaints_on_input_and_never_at_rest(tmp_path):
         assert frame(_Keys()) is False, "an idle Music frame marked the console dirty"
     for name in ("up", "down", "left", "right", "a", "b", "home"):
         assert frame(_Keys((name,))) is True, name
+
+
+@requires_synth
+def test_a_launch_leaves_the_bank_in_the_folder_and_its_clips_reach_the_kernel(tmp_path):
+    """A launch's lean load leaves the cart's sounds in its folder (no
+    "sounds" key: moy_carts.load), where the run's session has the kernel read
+    the bank (moy_audio.bank_file). A bank that names a clip is built as the
+    model after all, its clip's PCM read from the folder and handed over
+    (SPEC.md 8.4), and the Music editor's model is the folder's bank."""
+    import json
+    from runtime import host_app
+    from ws_helpers import open_cart
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    folder = next(c for c in ws.carts.all if c["title"] == "Brick Siege Lua")["path"]
+    with open(folder + "/sounds.json") as fh:
+        bank = json.load(fh)
+    open_cart(ws, "Brick Siege Lua")
+    s = ws.run.audio
+    assert "sounds" not in ws.cart and s.ok and s.clips == 0 and s._bank is None
+    assert s.bank.to_dict() == audio.AudioBank.from_dict(bank).to_dict()
+    ws.spine.exit_to_caller()
+    bank["sfx"].append({"clip": "clip_00.pcm"})
+    with open(folder + "/sounds.json", "w") as fh:
+        json.dump(bank, fh)
+    pcm = b"\x10\x00" * 50
+    with open(folder + "/clip_00.pcm", "wb") as fh:
+        fh.write(pcm)
+    open_cart(ws, "Brick Siege Lua")
+    s = ws.run.audio
+    assert "sounds" not in ws.cart and s.ok and s.clips == 1
+    assert s._bank is not None and s._clips == {"clip_00.pcm": pcm}

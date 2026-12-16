@@ -253,8 +253,8 @@ def _compiled(cart):
 # lacks was built for a newer console (moy-spec SPEC.md 16.3), and is refused
 # the same way, before it loads, with a notice naming what is missing: never
 # a load error, never a trap when the cart first calls the import. Every
-# tier's runtime answers `missing(cart)` through one comparison,
-# device/moycore_glue.missing_imports.
+# tier's runtime answers `missing(cart)` through one comparison in C,
+# native/moycore/moycore_imports.h (moycore.wasm_missing).
 #
 # A module that imports a name the table has at another type was built
 # against an older type of that verb (`touch(out)` before level 2's
@@ -321,13 +321,17 @@ FORMAT_LEVEL = 2
 def _format_newer(cart):
     """The cart's `format` when it names a level above FORMAT_LEVEL ("moy-"
     and a decimal integer from 1, no sign, no leading zero), else None."""
-    fmt = (cart or {}).get("format")
-    if not isinstance(fmt, str) or not fmt.startswith("moy-"):
+    fmt = cart.get("format") if cart else None
+    if not isinstance(fmt, str) or not fmt.startswith("moy-") or len(fmt) < 5 \
+            or fmt[4] == "0":
         return None
-    digits = fmt[4:]
-    if not digits or digits[0] == "0" or any(d not in "0123456789" for d in digits):
-        return None
-    return fmt if int(digits) > FORMAT_LEVEL else None
+    n = 0
+    for i in range(4, len(fmt)):
+        d = ord(fmt[i]) - 48
+        if d < 0 or d > 9:
+            return None
+        n = n * 10 + d
+    return fmt if n > FORMAT_LEVEL else None
 
 
 def _api_newer(cart):
@@ -374,21 +378,17 @@ def fit_notice(title, need, have):
 
 
 def _cart_fit(make, cart):
-    """(need, have) from a runtime that can say what a cart's load takes
-    (`footprint`) and what it can give that load (`memory(cart)`: for a
+    """(need, need_block, free, largest) from a runtime that can say what a
+    cart's load takes against what it can give that load (`fit(cart)`: for a
     compiled cart, the free its load can count on as the kernel counts it,
-    moy_wasm_footprint.h's moy_wasm_usable_free), or None when it cannot:
-    a runtime with no such report, a cart with nothing to measure, or a
-    report that failed -- the load then answers for itself."""
-    fp = getattr(make, "footprint", None)
-    mem = getattr(make, "memory", None)
-    if fp is None or mem is None:
+    moy_wasm_footprint.h's moy_wasm_usable_free, read in C), or None when it
+    cannot: a runtime with no such report, a cart with nothing to measure,
+    or a report that failed -- the load then answers for itself."""
+    fn = getattr(make, "fit", None)
+    if fn is None:
         return None
     try:
-        need = fp(cart)
-        if need is None:
-            return None
-        return need, mem(cart)
+        return fn(cart)
     except Exception:  # noqa: BLE001 -- a report is advisory; the load decides
         return None
 
@@ -396,21 +396,21 @@ def _cart_fit(make, cart):
 def _fits(fit):
     """A `_cart_fit` answer's verdict: the total and the largest block each
     within what the console has free."""
-    return fit[0][0] <= fit[1][0] and fit[0][1] <= fit[1][1]
+    return fit[0] <= fit[2] and fit[1] <= fit[3]
 
 
 def _cart_missing(make, cart):
-    """`(absent, retyped)`: what the cart imports that the runtime's table
-    lacks, and what it has at another type, from a runtime that can say
-    (`missing`); both empty for a runtime with no such report or a report
+    """None, or `(absent, retyped)`: what the cart imports that the runtime's
+    table lacks, and what it has at another type, from a runtime that can
+    say (`missing`); None too for a runtime with no such report or a report
     that failed -- the load then answers for itself."""
     fn = getattr(make, "missing", None)
     if fn is None:
-        return [], []
+        return None
     try:
         return fn(cart)
     except Exception:  # noqa: BLE001 -- a report is advisory; the load decides
-        return [], []
+        return None
 
 
 def _import_retyped(exc):

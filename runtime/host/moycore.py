@@ -561,6 +561,21 @@ def wasm_table():
     return wasm_binding.table()
 
 
+def wasm_missing(folder, main):
+    """None, or `(absent, retyped)`: what the module `main` of the cart in
+    `folder` imports that the table lacks or holds at another type
+    (wasm_binding.missing over its head, moy_play.wasm_head), as a board's
+    moycore.wasm_missing answers; None with nothing missing or no module."""
+    import moy_play
+    import wasm_binding
+    try:
+        head = moy_play.wasm_head(folder + "/" + main)
+    except OSError:
+        return None
+    got = wasm_binding.missing(head)
+    return got if got[0] or got[1] else None
+
+
 def snd_counts():
     """The open compiled run's `snd` stream as wasm_binding.HostWasmRun
     counts it: (queued, played, starved, room)."""

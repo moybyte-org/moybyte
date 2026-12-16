@@ -347,6 +347,54 @@ for tag, folder, chunks in (("TEXT", None, text), ("ROM", "/kv/t.moy", None)):
     assert int(text[3]) - int(rom[3]) > 200 * 64       # 200 protos and their constants
 
 
+def test_a_runs_chunks_are_held_while_it_runs_and_its_close_lets_them_go(tmp_path):
+    """A Lua state points into the extents of the chunks it loaded in place
+    and the images it holds until it closes, and nothing does after
+    (moy_code.h, THE STATES' USES): the run's close gives them back, and an
+    install's eviction may then take them, where a hold until the reset kept
+    them from it until the next boot (#320). Its window run's (the cart's
+    folder) and a chunk `load` takes by its offset alike."""
+    cart = tmp_path / "t.moy"
+    cart.mkdir()
+    (cart / "manifest.json").write_text(json.dumps(
+        {"title": "T", "id": "t", "runtime": "lua", "main": "main.lua",
+         "sources": ["a.lua", "main.lua"]}))
+    (cart / "a.lua").write_text("K = 40\nfunction f(x) return x .. 'a constant' end\n")
+    (cart / "main.lua").write_text("N = K function _update() N = N + 1 end function _draw() end")
+    lua_sign.sign_cart(str(cart), _key())
+    files = {p.name: p.read_bytes() for p in cart.iterdir()}
+    got = _run(tmp_path, '''
+import moy_store, moy_code, moycore, vfs, os
+from array import array
+moy_store.kvol_load(None, 4000)
+vfs.mount(moy_store.KVfs(), "/kv")
+os.mkdir("/kv/t.moy")
+for n, b in %r.items():
+    with open("/kv/t.moy/" + n, "wb") as f:
+        f.write(b)
+fb = bytearray(16 * 16 * 2)
+snap = array("i", bytearray(4 * moycore.SNAP_LEN))
+aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
+h = moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None, None, None, True, None, "/kv/t.moy")
+err = moycore.load(None)
+moycore.tick(1 / 30)
+ats = [e[0] for e in moy_code.entries()]
+print("RUNNING", err, len(ats), moycore.get_global("N"), moy_code.evict())
+moycore.close()
+print("CLOSED", moy_code.evict(), moy_code.evict(), moy_code.evict())
+at = moy_code.lua("t/a.lua", "/kv/t.moy/a.luac")
+h = moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None, None, None, True, None, None)
+err = moycore.load([(at, "@a.lua"), ("N = K", "@cart")])
+print("LOADED", err, moycore.get_global("N"), moy_code.evict())
+moycore.close()
+print("AGAIN", moy_code.evict(), moy_code.evict())
+''' % (files,))
+    assert got["RUNNING"] == "None 2 41 False", got
+    assert got["CLOSED"] == "True True False", got
+    assert got["LOADED"] == "None 40 False", got
+    assert got["AGAIN"] == "True False", got
+
+
 def test_a_save_of_a_script_drops_its_chunk(tmp_path):
     """The Editor writing a script drops the chunk beside it, which names the
     text the write replaced: the next load reads the new text."""
