@@ -354,7 +354,12 @@ MOYBYTE_IMAGE_CCACHE_NAMESPACE=moybyte-tree-relative
 # Reads BUILD_DIR MPY_DIR IDF_DIR.
 moybyte_toolchain_guard() {
   local key stamp="${BUILD_DIR}/.toolchain" d
+  # The IDF's Python environment too: a configured tree names the one it was
+  # configured with, and idf.py refuses another ("run fullclean"), which is
+  # what a board image whose Python moved (3.10 to 3.11) gives a tree it did
+  # not configure.
   key="$(readlink -f "${IDF_DIR}") $(command -v "$1") $(command -v cc || true)"
+  key="${key} python=${IDF_PYTHON_ENV_PATH:-$(command -v python3 || true)}"
   # In the image, also how ccache names a source and the namespace its
   # entries are kept in (moybyte_ccache): objects compiled under another base
   # keep that naming, which ninja cannot see.

@@ -3002,3 +3002,29 @@ def test_the_gc_ledger_patch_names_the_split_reserve_a_tree_carries(tmp_path):
     r = _ledger(tmp_path, texts)
     assert r.returncode != 0 and "moybyte_patch_gc_split_reserve" in r.stderr
     assert "checkout -- ." in r.stderr
+
+
+def _guarded(tmp_path, python):
+    """The toolchain guard run over a build dir holding one configured tree,
+    with the IDF's Python environment `python`: whether the tree survived."""
+    build = tmp_path / "build"
+    tree = build / "micropython" / "ports" / "esp32" / "build-MOYBYTE_TEST"
+    if not tree.exists():
+        tree.mkdir(parents=True)
+        (tree / "CMakeCache.txt").write_text("PYTHON:FILEPATH=%s\n" % python)
+    idf = tmp_path / "idf"
+    idf.mkdir(exist_ok=True)
+    r = sh("BUILD_DIR='%s'; IDF_DIR='%s'; MPY_DIR='%s'\nmoybyte_toolchain_guard bash"
+           % (build, idf, build / "micropython"), IDF_PYTHON_ENV_PATH=python)
+    assert r.returncode == 0, r.stderr
+    return (tree / "CMakeCache.txt").exists()
+
+
+def test_a_moved_idf_python_starts_the_configured_trees_again(tmp_path):
+    """A board image whose IDF Python moved (3.10 to 3.11) is a toolchain
+    move: idf.py refuses a tree configured under the other one."""
+    assert _guarded(tmp_path, "/opt/py_env/idf5.5_py3.10_env")
+    assert _guarded(tmp_path, "/opt/py_env/idf5.5_py3.10_env")
+    assert not _guarded(tmp_path, "/opt/py_env/idf5.5_py3.11_env")
+    stamp = (tmp_path / "build" / ".toolchain").read_text()
+    assert "python=/opt/py_env/idf5.5_py3.11_env" in stamp
