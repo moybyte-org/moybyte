@@ -672,7 +672,9 @@ over forty seeds, a console not receiving, a decline, a sender gone
 mid-transfer, a beam nobody tends, the receive state's give-up, the game's
 precedence, an inert link, and the shell's half (the system menu's row, the
 dialog's keys, the shelf, the first-run ask, Files' Send). The stream under
-it, over two consoles' lanes, is `tests/test_radio_lanes.py`'s.
+it, over two consoles' lanes, is `tests/test_radio_lanes.py`'s. On glass,
+the pair stage (`tests/glass/test_pair.py`) beams a file from the console
+to its Zero's page and back, and a cart from the page to the console.
 
 ## 8. Where the numbers live
 

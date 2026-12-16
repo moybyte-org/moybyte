@@ -744,8 +744,8 @@ def sign_in(z):
 
 
 def card_up(pattern, timeout=60000):
-    """The steps that wait for the console's card whose lines match the JS
-    regex `pattern` to be on the glass: open in the console's state, then a
+    """The steps that wait for the console's card whose title or lines match
+    the JS regex `pattern` to be on the glass: open in the console's state, then a
     frame drawn after that (`frames`). A key the console takes before the
     card's first frame leaves the card with no focus, and the next Enter
     answers No: the page's open runs between frames, so a key sent the
@@ -753,7 +753,8 @@ def card_up(pattern, timeout=60000):
     return [
         {"js": "window.__cardAt = null, 1"},
         {"waitFor": "window.__moyState().then(function (s) { "
-                    "if (!(s.card && %s.test(s.card.lines.join(' ')))) return false; "
+                    "if (!(s.card && %s.test([s.card.title].concat(s.card.lines).join(' ')))) "
+                    "return false; "
                     "if (window.__cardAt == null) window.__cardAt = s.frames; "
                     "return s.frames > window.__cardAt; })" % pattern, "timeout": timeout},
     ]
