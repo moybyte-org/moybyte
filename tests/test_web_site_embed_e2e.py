@@ -66,9 +66,12 @@ def test_the_site_embeds_one_console_that_fits_itself(tmp_path, monkeypatch, dev
         steps = [{"wait": 500}, {"js": "document.getElementById('go').click(), 'go'"},
                  {"waitFor": "document.getElementById('stage').classList.contains('live')",
                   "timeout": 40000},
-                 {"waitFor": "document.querySelector('#stage iframe').contentWindow.__moyState",
+                 # The frame's console booted and drew: its state is null until
+                 # the worker's boot hands it one, however long that takes.
+                 {"waitFor": "document.querySelector('#stage iframe').contentWindow"
+                             ".__moyState().then(s => s && s.frames >= 2)",
                   "timeout": 20000},
-                 {"wait": 2500}, {"js": _MEASURE}, {"page": "embed"}]
+                 {"js": _MEASURE}, {"page": "embed"}]
         _out, js = web_e2e.run(tmp_path, "embed", "", steps, base, tmp_path / "chrome",
                                device=device, boot_ms=1000)
         e = _tagged(js, "EMBED")
