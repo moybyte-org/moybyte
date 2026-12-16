@@ -4,6 +4,7 @@
     tools/repro_check.py tdeck guition_p4      # HEAD, in two fresh worktrees
     tools/repro_check.py p4 --rev gitlab/dev   # another commit
     tools/repro_check.py tdeck --keep          # leave both trees for a look
+    tools/repro_check.py p4 --c6               # and the P4's C6 slave after it
 
 Two worktrees (`tools/worktree.py new`) at one commit, each built from clean
 in the board image (each build.sh enters it) with the compiler cache off, so
@@ -45,11 +46,11 @@ def diff(a, b):
     return "%d of %d bytes differ, the first at 0x%x" % (n, max(len(x), len(y)), first)
 
 
-def build(tree, board_dir, log):
+def build(tree, script, log):
     env = dict(os.environ, CCACHE_DISABLE="1")
     env.pop("MOYBYTE_OTA_CHANNEL", None)
-    with open(log, "w") as f:
-        return subprocess.call(["bash", os.path.join(tree, board_dir, "build.sh")],
+    with open(log, "a") as f:
+        return subprocess.call(["bash", os.path.join(tree, script)],
                                cwd=tree, env=env, stdout=f, stderr=subprocess.STDOUT)
 
 
@@ -58,6 +59,8 @@ def main(argv=None):
     ap.add_argument("boards", nargs="+", metavar="BOARD", help="a board's [board] ota id")
     ap.add_argument("--rev", default="HEAD", help="the commit to build (default HEAD)")
     ap.add_argument("--keep", action="store_true", help="leave both worktrees")
+    ap.add_argument("--c6", action="store_true",
+                    help="build the P4's C6 slave after the p4 board (its image lands in dist/p4)")
     args = ap.parse_args(argv)
 
     dirs = {ota: os.path.relpath(d, ROOT) for ota, d in board_caps.board_dirs().items()}
@@ -79,12 +82,16 @@ def main(argv=None):
             board_dir = dirs[ota]
             image = board_config.load(os.path.join(ROOT, board_dir))["flash"]["image"]
             dist = os.path.dirname(str(image))
+            scripts = [os.path.join(board_dir, "build.sh")]
+            if args.c6 and ota == "p4":
+                scripts.append(os.path.join(board_dir, "c6_slave", "build.sh"))
             for tree, side in zip(trees, "AB"):
                 log = os.path.join(tree, ".build", "repro_%s.log" % ota)
                 os.makedirs(os.path.dirname(log), exist_ok=True)
-                if build(tree, board_dir, log) != 0:
-                    raise SystemExit("repro_check: %s's build %s failed, see %s"
-                                     % (ota, side, log))
+                for script in scripts:
+                    if build(tree, script, log) != 0:
+                        raise SystemExit("repro_check: %s's build %s failed, see %s"
+                                         % (script, side, log))
             files = sorted(set(os.listdir(os.path.join(trees[0], dist)))
                            | set(os.listdir(os.path.join(trees[1], dist))))
             print("%s (%s at %s)" % (ota, dist, sha[:9]))

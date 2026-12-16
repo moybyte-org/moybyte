@@ -1742,6 +1742,7 @@ moybyte_enter_image() {
 # function does neither.
 if [ "$(basename "${BASH_SOURCE[1]:-}")" = "build.sh" ]; then
   moybyte_enter_image "${BASH_SOURCE[1]}" "$@"
+  moybyte_build_epoch
   MOYBYTE_T0="${EPOCHREALTIME//[.,]/}"
   MOYBYTE_BUILD_DIR="${SCRIPT_DIR:-$(cd "$(dirname "${BASH_SOURCE[1]}")" && pwd)}"
   MOYBYTE_CCACHE0="$(moybyte_ccache_counts)"
