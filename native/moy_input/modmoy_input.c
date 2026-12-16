@@ -2205,6 +2205,16 @@ static bool s_nav_click;
 static uint32_t s_devch_src;
 static bool s_devch;
 
+// The dev channel's own source, made with the loop's input as the recovery
+// floor makes its own: its ring is booked at the boot, never by the first
+// gesture, whose take would drop the ledger's caches mid-frame.
+static void devch_source(void) {
+    moy_input_t *t = moy_input_kernel();
+    if (t != NULL && !s_devch && moy_input_source(t, "devch", 0, &s_devch_src) == MOY_INPUT_OK) {
+        s_devch = true;
+    }
+}
+
 static mp_obj_t input_loop_bind(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) {
     enum { ARG_pointer, ARG_touch, ARG_ble, ARG_ball, ARG_kick_at_tail };
     static const mp_arg_t allowed[] = {
@@ -2231,6 +2241,7 @@ static mp_obj_t input_loop_bind(size_t n_args, const mp_obj_t *pos, mp_map_t *kw
     s_kick_tail = a[ARG_kick_at_tail].u_bool;
     s_nav[0] = s_nav[1] = 0;
     s_nav_click = false;
+    devch_source();
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(input_loop_bind_obj, 1, input_loop_bind);
@@ -2421,9 +2432,7 @@ void moy_input_loop_point(int32_t x, int32_t y, bool down, bool edge) {
     if (t == NULL) {
         return;
     }
-    if (!s_devch && moy_input_source(t, "devch", 0, &s_devch_src) == MOY_INPUT_OK) {
-        s_devch = true;
-    }
+    devch_source();
     if (s_devch) {
         moy_input_point(t, s_devch_src, x, y, down, edge, true);
     }
