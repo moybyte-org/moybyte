@@ -705,7 +705,12 @@ typedef struct {
     // along the scroll), which a later line replaces; whether the line first
     // past the view has begun (and its span); whether the focused stop lay
     // past it, the line after it due (1) or begun (2, and its span).
-    uint8_t bey_pg, bey_b0, bey_bn, bey_a, bey_k;
+    uint8_t bey_pg, bey_b0, bey_bn, bey_a, bey_k, bey_r;
+    // PgUp's or PgDn's steps a frame had no stops for (signed, the next
+    // frame's to take), and how many stops past the view this frame keeps for
+    // them on page reach_pg (signed: before it, after it).
+    int16_t pwalk, reach;
+    uint32_t reach_pg;
     int16_t bey_blo, bey_bhi, bey_alo, bey_ahi, bey_klo, bey_khi;
     uint8_t reveal_wait;            // the focus's reveal waits a frame for its stop's record
     uint8_t focus_new;              // an app moved focus onto a stop the last frame drew past its view
