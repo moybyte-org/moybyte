@@ -25,11 +25,31 @@
 #if __has_include("moy_code.h")
 #include "moy_code.h"
 #else
-bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
-int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img);
+typedef struct moy_code_uses {
+    uint32_t at[16];
+    uint8_t n;
+} moy_code_uses_t;
+bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n, moy_code_uses_t *u);
+int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img,
+                   moy_code_uses_t *u);
+void moy_code_uses_end(moy_code_uses_t *u);
 #endif
 #pragma weak moy_code_chunk
 #pragma weak moy_code_image
+#pragma weak moy_code_uses_end
+
+// The extents the scripts of the service being started lie in, kept for it
+// (moycore_svc_code_next): its end gives them back.
+static moy_code_uses_t s_code;
+
+// s_code given back: the start it was kept for failed.
+static void code_drop(void)
+{
+    if (s_code.n != 0u && moy_code_uses_end != NULL) {
+        moy_code_uses_end(&s_code);
+    }
+    s_code.n = 0;
+}
 
 // One script as svc_start takes it: its text, or an installed Lua extent's
 // offset, resolved to its chunk where it lies and its image where it has one
@@ -43,14 +63,16 @@ static void svc_chunk(moycore_svc_chunk_t *c, mp_obj_t src)
         return;
     }
     const uint8_t *p;
-    if (moy_code_chunk == NULL || !moy_code_chunk((uint32_t)mp_obj_get_int(src), &p, &c->n)) {
+    if (moy_code_chunk == NULL
+        || !moy_code_chunk((uint32_t)mp_obj_get_int(src), &p, &c->n, &s_code)) {
+        code_drop();
         mp_raise_ValueError(MP_ERROR_TEXT("moycore: no installed chunk there"));
     }
     c->src = (const char *)p;
     const void *img;
     if (moy_code_image != NULL
-        && moy_code_image((uint32_t)mp_obj_get_int(src), NULL, 0, &img) == 0) {  // MOY_CODE_IMAGE_OK
-        c->rom = img;
+        && moy_code_image((uint32_t)mp_obj_get_int(src), NULL, 0, &img, &s_code) == 0) {
+        c->rom = img;                       // MOY_CODE_IMAGE_OK
     }
 }
 
@@ -100,6 +122,7 @@ static mp_obj_t mod_svc_start(size_t n_args, const mp_obj_t *args)
     moycore_svc_chunk_t one;
     moycore_svc_chunk_t *chunks = &one;
     size_t count = 1;
+    code_drop();
     if (mp_obj_is_str(args[2])) {
         svc_chunk(&one, args[2]);
         one.name = NULL;
@@ -122,8 +145,11 @@ static mp_obj_t mod_svc_start(size_t n_args, const mp_obj_t *args)
     const struct moy_app_run *app = n_args > 4 ? moycore_app_run(args[4]) : NULL;
     uint32_t start_ms = n_args > 5 ? (uint32_t)mp_obj_get_int(args[5]) : 0u;
     uint32_t h;
+    moycore_svc_code_next(&s_code);
+    s_code.n = 0;
     int rc = moycore_svc_start((uint32_t)mp_obj_get_int(args[0]), mp_obj_str_get_str(args[1]),
                                chunks, count, env, envn, app, start_ms, &h);
+    moycore_svc_code_drop();            // a start that failed: they go back
     if (chunks != &one) {
         m_del(moycore_svc_chunk_t, chunks, count);
     }

@@ -914,7 +914,7 @@ moycore.close()
     got = [ln.split(" ", 1) for ln in out]
     assert ["LOAD", "None"] in got
     assert ["RAN", "2 fixed"] in got
-    assert ["HELD", "[True]"] in got                # the loader's pointers keep it
+    assert ["HELD", "[False]"] in got               # its state closed: it let it go
     assert [v for k, v in got if k == "BAD"] == ["moycore: no installed chunk there"] * 3
     assert ["TEXT", "True"] in got                  # the same bytes as text: refused
 
@@ -981,7 +981,7 @@ for bad in (got[0][0] + 4096, 12345):
     assert ["ENT", "['t.area/shared.lua', 't.area/svc.lua']"] in got
     assert ["IMAGE", "[1, 1]"] in got               # each with its image beside it
     assert ["RUN", "(4, 42, '')"] in got            # exited, its code 40 + 2
-    assert ["HELD", "[True, True]"] in got
+    assert ["HELD", "[False, False]"] in got        # its state closed at its exit
     assert ["PLAIN", "str 9"] in got                # plain.luac refused: its text ran
     assert [v for k, v in got if k == "BAD"] == ["moycore: no installed chunk there"] * 2
 
@@ -1026,21 +1026,28 @@ def run(src):
     return i[0], i[1], i[5]
 def ats():
     return [s for s, _n in zero_svc.chunks("/kv/app", m, "svc.lua")]
+def seqs():
+    return {e[3]: e[5] for e in moy_code.entries()}
 a, b = ats()
 print("IMAGE", moy_code.image(a), moy_code.image(b), moy_code.image(a, []), moy_code.image(b, [a]))
 print("OTHER", moy_code.image(b, []), moy_code.image(b, [b]))
 print("RUN", run(zero_svc.chunks("/kv/app", m, "svc.lua")))
 print("AGAIN", ats() == [a, b])
+s0 = seqs()
 moy_code.drop(a)
 print("GONE", moy_code.image(b))
 a2, b2 = ats()
-print("WRITTEN", a2 != a, b2 != b, moy_code.image(a2), moy_code.image(b2, [a2]))
+s1 = seqs()
+print("WRITTEN", s1["t.share/shared.lua"] != s0["t.share/shared.lua"],
+      s1["t.share/svc.lua"] != s0["t.share/svc.lua"], moy_code.image(a2), moy_code.image(b2, [a2]))
 with open(%r + "/shared2.luac", "rb") as f:
     data = f.read()
 with open("/kv/app/shared.luac", "wb") as f:
     f.write(data)
 a3, b3 = ats()
-print("REWRITTEN", a3 != a2, b3 != b2, moy_code.image(a3), moy_code.image(b3, [a3]))
+s2 = seqs()
+print("REWRITTEN", s2["t.share/shared.lua"] != s1["t.share/shared.lua"],
+      s2["t.share/svc.lua"] != s1["t.share/svc.lua"], moy_code.image(a3), moy_code.image(b3, [a3]))
 print("ENT", sorted(e[3] for e in moy_code.entries()))
 print("RUN2", run(zero_svc.chunks("/kv/app", m, "svc.lua")))
 ''' % (str(app), str(ROOT / "device"), str(app)))
@@ -1050,7 +1057,10 @@ print("RUN2", run(zero_svc.chunks("/kv/app", m, "svc.lua")))
     assert got["RUN"] == "(4, 42, '')"
     assert got["AGAIN"] == "True"                   # found, not written again
     assert got["GONE"] == "-1"                      # the one it was built after: dropped
-    assert got["WRITTEN"] == "True True 1 1"
+    # shared.lua written again where it lay (nothing holds the dropped
+    # extent's sectors: its run ended), the same image at the same address,
+    # so the image built after it holds again and is found, not rewritten
+    assert got["WRITTEN"] == "True False 1 1"
     assert got["REWRITTEN"] == "True True 1 1"      # shared.luac changed: both written again
     assert got["ENT"] == "['t.share/shared.lua', 't.share/svc.lua']"
     assert got["RUN2"] == "(4, 42, '')"

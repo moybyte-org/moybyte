@@ -996,6 +996,10 @@ static void *row_alloc(void)
     return media_alloc(sizeof(moycore_run));
 }
 
+// The code area's (moy_code_uses.h), where the image has one.
+void moy_code_uses_end(moy_code_uses_t *u);
+#pragma weak moy_code_uses_end
+
 static moycore_run *row_make(int slot)
 {
     moycore_run *r = g_rows[slot];
@@ -1003,6 +1007,8 @@ static moycore_run *row_make(int slot)
         r = (moycore_run *)row_alloc();
         if (r == NULL) return NULL;
         g_rows[slot] = r;
+    } else if (r->code.n != 0u && moy_code_uses_end != NULL) {
+        moy_code_uses_end(&r->code);    // a run that ended before its VM opened
     }
     memset(r, 0, sizeof(*r));
     r->slot = (uint8_t)slot;
@@ -1678,6 +1684,14 @@ int moycore_lua_call(const char *fn, const char *json, size_t len, char *err, si
     return moycore_mb_global(RUN.L, fn, json, len, err, n);
 }
 
+// The code area's extents the run's VM pointed into given back, once it has
+// closed (moy_code_uses.h): an install's eviction may take them now.
+static void code_let_go(void)
+{
+    if (moy_code_uses_end != NULL) moy_code_uses_end(&RUN.code);
+    RUN.code.n = 0;
+}
+
 int moycore_lua_open(const struct moy_app_run *app, const void *const *rom, int nrom,
                      char *err, size_t n)
 {
@@ -1690,6 +1704,7 @@ int moycore_lua_open(const struct moy_app_run *app, const void *const *rom, int 
     if (moy_lua_open(RUN.L, &RUN.c.con) != 0) {
         lua_close(RUN.L);
         RUN.L = NULL;
+        code_let_go();
 #if MOYCORE_POOL
         if (!any_vm()) pool_release();   // a run that never opened still owns chunks
 #endif
@@ -1803,8 +1818,9 @@ int moycore_lua_exec_fixed(const char *chunk, size_t len, const void *rom, const
 #if LUA_PLAY
 // The code area's Lua extents (native/moy_store/moy_code.h), where the image
 // has an area.
-bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
-int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img);
+bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n, moy_code_uses_t *u);
+int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img,
+                   moy_code_uses_t *u);
 #pragma weak moy_code_chunk
 #pragma weak moy_code_image
 
@@ -1819,11 +1835,12 @@ int moycore_lua_scripts(const moy_play_scripts_t *s, char *err, size_t n)
             const uint8_t *chunk;
             size_t len;
             const void *img = NULL;
-            if (moy_code_chunk == NULL || !moy_code_chunk(s->at[i], &chunk, &len)) {
+            if (moy_code_chunk == NULL || !moy_code_chunk(s->at[i], &chunk, &len, &RUN.code)) {
                 put_err(err, n, "moycore: no installed chunk there");
                 return -1;
             }
-            if (moy_code_image != NULL && moy_code_image(s->at[i], NULL, 0, &img) != 0) img = NULL;
+            if (moy_code_image != NULL && moy_code_image(s->at[i], NULL, 0, &img, &RUN.code) != 0)
+                img = NULL;
             rc = moycore_lua_exec_fixed((const char *)chunk, len, img, name, err, n);
         } else {
             rc = moycore_lua_exec_file(s->folder, s->name[i], name, err, n);
@@ -2074,6 +2091,7 @@ void moycore_lua_close(void)
         lua_close(RUN.L);
     }
     RUN.L = NULL;
+    code_let_go();
     moycore_files_bind(&RUN.c.con, &RUN.files, NULL, NULL, 0);
     media_release();                 // after the VM: its canvases point at the layers
 #if MOYCORE_POOL

@@ -411,18 +411,21 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mod_layer_restore_obj, mod_layer_restore);
 #if __has_include("moy_code.h")
 #include "moy_code.h"
 #else
-bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
-int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img);
+bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n, moy_code_uses_t *u);
+int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img,
+                   moy_code_uses_t *u);
+void moy_code_uses_end(moy_code_uses_t *u);
 #endif
 #pragma weak moy_code_chunk
 #pragma weak moy_code_image
+#pragma weak moy_code_uses_end
 
 // An installed Lua extent's image of its chunk (lrom.h), NULL where it has
 // none that holds.
-static const void *chunk_image(uint32_t at)
+static const void *chunk_image(uint32_t at, moy_code_uses_t *u)
 {
     const void *img;
-    return moy_code_image != NULL && moy_code_image(at, NULL, 0, &img) == 0   // MOY_CODE_IMAGE_OK
+    return moy_code_image != NULL && moy_code_image(at, NULL, 0, &img, u) == 0   // MOY_CODE_IMAGE_OK
         ? img : NULL;
 }
 
@@ -552,6 +555,7 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
     const struct moy_app_run *app = moycore_app_run(a[14]);
     const void *rom[MOYCORE_LUA_ROM];
     int nrom = 0;
+    moy_code_uses_t code = { .n = 0 };
     scripts_drop();
     const char *dir = a[15] != mp_const_none ? mp_obj_str_get_str(a[15]) : NULL;
     if (dir != NULL && !CORE_PLAY)
@@ -566,14 +570,17 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
             mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("moycore: the cart has no script to run"));
         }
         for (int i = 0; i < s_scripts->n && nrom < MOYCORE_LUA_ROM; i++) {
-            const void *img = s_scripts->at[i] != 0u ? chunk_image(s_scripts->at[i]) : NULL;
+            const void *img = s_scripts->at[i] != 0u ? chunk_image(s_scripts->at[i], &code) : NULL;
             if (img != NULL) rom[nrom++] = img;
         }
 #endif
     }
     int vm = mp_obj_is_true(a[13]);
-    if (moycore_run_new() == NULL)
+    if (moycore_run_new() == NULL) {
+        if (moy_code_uses_end != NULL) moy_code_uses_end(&code);
         mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("moycore: every run row is held"));
+    }
+    RUN.code = code;            // the images its state holds from its making
     for (int k = 0; k < KEEP_N; k++) keep_set(k, MP_OBJ_NULL);   // may name a reset heap
     keep_set(KEEP_P8MEM, MP_STATE_VM(moycore_p8mem));
     keep_set(KEEP_P8ROM, MP_STATE_VM(moycore_p8rom));
@@ -773,11 +780,11 @@ static mp_obj_t run_chunk(mp_obj_t src_obj, mp_obj_t name_obj)
         size_t len;
         char err[192];
         if (moy_code_chunk == NULL
-            || !moy_code_chunk((uint32_t)mp_obj_get_int(src_obj), &chunk, &len)) {
+            || !moy_code_chunk((uint32_t)mp_obj_get_int(src_obj), &chunk, &len, &RUN.code)) {
             return mp_obj_new_str("moycore: no installed chunk there", 33);
         }
         if (moycore_lua_exec_fixed((const char *)chunk, len,
-                                   chunk_image((uint32_t)mp_obj_get_int(src_obj)),
+                                   chunk_image((uint32_t)mp_obj_get_int(src_obj), &RUN.code),
                                    mp_obj_str_get_str(name_obj), err, sizeof(err)) != 0) {
             return mp_obj_new_str(err, strlen(err));
         }

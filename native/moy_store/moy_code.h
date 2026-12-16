@@ -45,6 +45,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "moy_code_uses.h"
+
 #include "lib/littlefs/lfs2.h"
 #ifdef MOY_STORE_MICROPYTHON
 #include "py/mpconfig.h"
@@ -161,15 +163,28 @@ int32_t moy_code_put_parts(uint8_t kind, const char *key, size_t key_n, uint32_t
                            moy_code_part_t *parts, size_t n_parts,
                            const uint32_t *after, int nafter);
 
+// THE STATES' USES. A Lua state that loads a chunk where it lies, or holds
+// its image, points into the extent (its functions' code, an image's
+// Protos and strings, and the strings of the images it was built after)
+// until the state closes, and nothing does after: Lua copies out nothing it
+// keeps past its close. So a state's extents are a use each, recorded in
+// the state's own `moy_code_uses_t` and given back together once it has
+// closed (moy_code_uses_end), as a compiled or C module's run gives its one
+// back (moy_code_done); an extent with no use left is the cache an
+// install's eviction may take. With no record (NULL), or with the record or
+// the runs' table full, the extent is held until the reset instead. The
+// record and moy_code_uses_end are moy_code_uses.h's.
+
 // A live Lua extent's chunk, where it lies: its bytes without the signature,
-// the extent held until the reset (a loader keeps pointers into it). False
-// for any other extent, or when the boot's holds are full.
-bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
+// the extent kept for the state `u` records (THE STATES' USES). False for any
+// other extent, or when it can be neither used nor held.
+bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n, moy_code_uses_t *u);
 
 // A live Lua extent's image of its chunk (native/moy_lua/lua/lrom.h: the
 // chunk's functions whole, built by the one writer beside the chunk for the
-// address it lies at, after the images of the extents its put named), held
-// with the extent and the extents of the images it was built after:
+// address it lies at, after the images of the extents its put named), kept
+// for the state `u` records with the extent and the extents of the images
+// it was built after (THE STATES' USES):
 // MOY_CODE_IMAGE_OK and `*img`, else NONE (the chunk can have none) or STALE
 // (one made by another VM, for another address, before images were made, or
 // after an image that is no longer live or no longer the same: a put of the
@@ -178,7 +193,8 @@ bool moy_code_chunk(uint32_t at, const uint8_t **p, size_t *n);
 // `after[0..nafter)` that have one that holds, in that order.
 enum { MOY_CODE_IMAGE_OK = 0, MOY_CODE_IMAGE_NONE = 1, MOY_CODE_IMAGE_STALE = -1 };
 #define MOY_CODE_AFTER 3                    // images one is built after: lrom.h's LUAI_MAXROM - 1
-int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img);
+int moy_code_image(uint32_t at, const uint32_t *after, int nafter, const void **img,
+                   moy_code_uses_t *u);
 
 // The compiled tier's admission of an AOT payload `p..p+n` (modmoy_wasm.c):
 // true when its signature verifies under the image's keys. Weak: an image

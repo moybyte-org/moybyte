@@ -32,6 +32,14 @@
 #include "lua.h"
 
 #include "moy.h"
+#if __has_include("moy_code_uses.h")
+#include "moy_code_uses.h"
+#else
+typedef struct moy_code_uses {
+    uint32_t at[16];
+    uint8_t n;
+} moy_code_uses_t;
+#endif
 #include "moycore_layers.h"
 #include "moycore_moybyte.h"
 #include "moycore_run.h"
@@ -75,6 +83,8 @@ typedef struct moycore_run {
     uint8_t     slot;            // its index, 0 .. MOYCORE_RUNS - 1
     size_t      sram_live;       // its VM's bytes in internal SRAM (THE BOUND)
     size_t      sram_cap;        // ...and the most it may hold there
+    moy_code_uses_t code;        // the code area's extents its VM points into,
+                                 // given back once it has closed (moy_code_uses.h)
 } moycore_run;
 
 // The current row, NULL before the first ask; moycore_RUN reads it.
@@ -161,7 +171,8 @@ int moycore_lua_exec_fixed(const char *chunk, size_t len, const void *rom, const
                            char *err, size_t n);
 // A Lua cart's own scripts in its window's order (native/moy_play/moy_play.h,
 // THE SCRIPTS): each installed chunk in place (moycore_lua_exec_fixed, its
-// image where the state holds it), every other script out of `s`'s folder
+// image where the state holds it), its extents kept for the run's state
+// until it closes (the row's `code`), every other script out of `s`'s folder
 // as the parser asks (moycore_lua_exec_file); main's chunk named "@cart",
 // each other "@" and its file's name. 0, or -1 with `err`.
 struct moy_play_scripts;

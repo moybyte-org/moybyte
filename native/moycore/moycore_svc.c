@@ -22,6 +22,16 @@
 #include "moy_proc_exit.h"
 #include "moy_super.h"
 #include "moy_vmq.h"
+#if defined(__has_include) && __has_include("moy_code_uses.h")
+#include "moy_code_uses.h"
+#else
+typedef struct moy_code_uses {
+    uint32_t at[16];
+    uint8_t n;
+} moy_code_uses_t;
+void moy_code_uses_end(moy_code_uses_t *u);
+#endif
+#pragma weak moy_code_uses_end
 
 // The console calls a service's `moybyte` table holds, generated from
 // native/os_calls.json (none in an image without the app ABI).
@@ -135,6 +145,7 @@ typedef struct {
     size_t ans_n;
     char id[32];
     char why[MOYCORE_SVC_WHY];
+    moy_code_uses_t code;       // the code area's extents its state points into
 #ifdef SVC_APP
     moy_app_run_t run;          // its app's run, g 0 for none
 #endif
@@ -527,6 +538,15 @@ static int l_open_env(lua_State *L) {
 
 // -- the life ------------------------------------------------------------------------
 
+// The extents its scripts lie in given back (moy_code_uses.h): its state,
+// which pointed into them, is closed or was never made.
+static void code_end(svc_t *s) {
+    if (s->code.n != 0u && moy_code_uses_end != NULL) {
+        moy_code_uses_end(&s->code);
+    }
+    s->code.n = 0;
+}
+
 static void end(svc_t *s, int32_t code) {
     if (s->L != NULL && s->mb_open) {
         lua_settop(s->L, 0);
@@ -542,6 +562,7 @@ static void end(svc_t *s, int32_t code) {
         lua_close(s->L);
         s->L = NULL;
     }
+    code_end(s);
     s->co = NULL;
     moy_kfree(s->src);
     s->src = NULL;
@@ -952,6 +973,7 @@ static svc_t *row_of(uint32_t h) {
 static void row_free(uint32_t slot) {
     svc_t *s = s_row[slot];
     row_put(slot, NULL);
+    code_end(s);
     #if MOY_TASK_SVC_PSRAM
     if (s->task != NULL) {
         moy_task_delete(MOY_TASK_SVC, s->task);
@@ -972,6 +994,23 @@ static void orphan_free(uint32_t slot) {
 
 static uint32_t handle_of(uint32_t slot) {
     return s_row[slot] != NULL ? ((uint32_t)s_row[slot]->gen << 8) | (slot + 1u) : 0u;
+}
+
+static moy_code_uses_t s_code_next;
+
+void moycore_svc_code_next(const struct moy_code_uses *u) {
+    if (u != NULL) {
+        s_code_next = *u;
+    } else {
+        s_code_next.n = 0;
+    }
+}
+
+void moycore_svc_code_drop(void) {
+    if (s_code_next.n != 0u && moy_code_uses_end != NULL) {
+        moy_code_uses_end(&s_code_next);
+    }
+    s_code_next.n = 0;
 }
 
 int moycore_svc_start(uint32_t pid, const char *id, const moycore_svc_chunk_t *chunks,
@@ -1020,8 +1059,11 @@ int moycore_svc_start(uint32_t pid, const char *id, const moycore_svc_chunk_t *c
     }
     s->gen = s_gen;
     s->state = MOYCORE_SVC_STARTING;
+    s->code = s_code_next;
+    s_code_next.n = 0;
     if (!moy_evq_has(pid)) {
         if (moy_evq_open(pid, id != NULL ? id : "service", NULL, 0u) != MOY_EVQ_OK) {
+            s_code_next = s->code;          // the caller's, as if never handed
             moy_kfree(copy);
             moy_kfree(envc);
             moy_kfree(s);
@@ -1036,6 +1078,7 @@ int moycore_svc_start(uint32_t pid, const char *id, const moycore_svc_chunk_t *c
         if (s->own_q) {
             moy_evq_close(pid);
         }
+        s_code_next = s->code;              // the caller's, as if never handed
         moy_kfree(copy);
         moy_kfree(envc);
         moy_kfree(s);
@@ -1166,6 +1209,7 @@ void moycore_svc_reset(void) {
                 end(s, MOY_PROC_KILLED);
             }
             row_put(i, NULL);
+            code_end(s);
             moy_kfree(s);
         }
     }
