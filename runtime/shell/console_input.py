@@ -338,7 +338,7 @@ class InputRouter:
                 y = r[1]
                 if not live or (pad and tp.holds(r[2])) or not wm.game_has(x, y):
                     r[3] = f | _C_OUT
-                r[0], r[1] = wm.game_xy(x, y)
+                wm.game_xy(x, y, r)
         inp.game_contacts = rows
         inp.game_contacts_n = n
 
@@ -456,9 +456,12 @@ class InputRouter:
                     return
                 kept = True
         if not kept:
-            gx, gy = ws.game_xy(px, py)
+            # (the publish is one list, written in place: a moving finger's
+            # frame makes no tuple)
+            gp = ws.game_xy(px, py, ws._gp_row)
             _live = wm.player_has_pointer() if windowed else True
-            gp = (gx, gy, click and _live, p.down and _live)
+            gp[2] = click and _live
+            gp[3] = p.down and _live
             ws.input.game_pointer = gp
             if click or p.down:
                 ws._gp_idle = None              # a tap/hold: next frame republishes

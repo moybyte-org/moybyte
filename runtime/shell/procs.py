@@ -254,6 +254,7 @@ class Procs:
     def __init__(self, ws):
         self.ws = ws
         self.list = []
+        self._screens = []          # what screen_list answers, written in place
         self.by_key = {}
         self.spare = None           # an emptied Run, kept for the next one
         self.n = THROTTLE_MIN       # the throttled games' draw divisor
@@ -657,8 +658,13 @@ class Procs:
 
     def screen_list(self):
         """A handheld's screens after the home: every run, each full
-        screen (Runs, the running set's and a live front's)."""
-        out = [p.run for p in self.list]
+        screen (Runs, the running set's and a live front's): one list,
+        written again on the next ask (a press makes none)."""
+        out = self._screens
+        while out:                  # (a list's slice is a heap object: popping
+            out.pop()               # allocates nothing)
+        for p in self.list:
+            out.append(p.run)
         if self._front_live():
             out.append(self.ws.run)
         return out

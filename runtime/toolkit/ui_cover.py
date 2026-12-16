@@ -46,8 +46,12 @@ def _initial_rects(cv, letter):
     widened by one): centred on the letter's own ink, not on its cell. Kept
     per letter; () where the font has no ink for it."""
     got = _initial_runs.get(letter)
-    if got is not None:
-        return got
+    return got if got is not None else _initial_made(cv, letter)
+
+
+def _initial_made(cv, letter):
+    """`_initial_rects` for a letter not made yet (its comprehension's
+    cell is made on every call of the function that holds it)."""
     cols = cv.glyph_cols(letter)
     lit = [c for c in range(8) if cols and cols[c]]
     out = []

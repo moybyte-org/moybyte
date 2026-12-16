@@ -296,10 +296,6 @@ def _bar_engine_reset(m):
     m._PAGE[0] = None
 
 
-def _carousel_reset(m):
-    m._PK[0] = m._PK[1] = None
-
-
 def _devices_reset(m):
     m.console = m.grants = m.cart_of = None
 
@@ -324,7 +320,7 @@ def _moycore_reset(m):
 
 _CONSOLE_GLOBALS = (("wm_strip", _strip_reset), ("code_ui", _code_ui_reset),
                     ("editor_ui", _editor_ui_reset), ("storybook_app", _storybook_reset),
-                    ("bar_engine", _bar_engine_reset), ("home_carousel", _carousel_reset),
+                    ("bar_engine", _bar_engine_reset),
                     ("devices", _devices_reset), ("handbook_app", _handbook_reset),
                     ("music_app", _music_reset), ("editor_settings", _editor_settings_reset),
                     ("moycore", _moycore_reset))

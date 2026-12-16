@@ -32,6 +32,7 @@ typedef struct {
     // a frame of pictures allocates nothing
     mp_obj_t pic_r;
     mp_obj_t pic_s[PIC_NAMES];
+    mp_obj_t ev;                // what next() answers, made once and written in place each call
     mp_obj_t docs;              // the documents the states hold (set_doc): slot -> Doc, kept alive
 } eng_obj_t;
 
@@ -73,11 +74,13 @@ static mp_obj_t eng_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_
     (void)args;
     eng_obj_t *o = mp_obj_malloc_with_finaliser(eng_obj_t, type);
     o->e = uit_new();
-    o->draw = o->pic = o->raised = o->pic_r = o->src = o->src_got = o->docs = MP_OBJ_NULL;
+    o->draw = o->pic = o->raised = o->pic_r = o->src = o->src_got = o->docs = o->ev = MP_OBJ_NULL;
     for (int i = 0; i < PIC_NAMES; i++)
         o->pic_s[i] = MP_OBJ_NULL;
     if (o->e == NULL)
         mp_raise_type(&mp_type_MemoryError);
+    mp_obj_t t[5] = {0};
+    o->ev = mp_obj_new_tuple(5, t);     // next()'s answer, made with the engine: a frame's event makes none
     return MP_OBJ_FROM_PTR(o);
 }
 
@@ -86,7 +89,7 @@ static mp_obj_t eng_del(mp_obj_t self)
     eng_obj_t *o = MP_OBJ_TO_PTR(self);
     uit_free(o->e);
     o->e = NULL;
-    o->draw = o->pic = o->raised = o->pic_r = o->src = o->src_got = o->docs = MP_OBJ_NULL;
+    o->draw = o->pic = o->raised = o->pic_r = o->src = o->src_got = o->docs = o->ev = MP_OBJ_NULL;
     for (int i = 0; i < PIC_NAMES; i++)
         o->pic_s[i] = MP_OBJ_NULL;
     return mp_const_none;
@@ -1129,9 +1132,16 @@ static mp_obj_t eng_next(mp_obj_t self)
     int k = uit_next(eng(self), ev, evbuf, sizeof evbuf);
     if (k == UIT_EV_NONE)
         return mp_const_none;
-    mp_obj_t t[5] = {MP_OBJ_NEW_SMALL_INT(k), MP_OBJ_NEW_SMALL_INT(ev[0]), MP_OBJ_NEW_SMALL_INT(ev[1]),
-                     MP_OBJ_NEW_SMALL_INT(ev[2]), mp_obj_new_str(evbuf, strlen(evbuf))};
-    return mp_obj_new_tuple(5, t);
+    // the engine's one tuple, its words written in place: a frame's events allocate
+    // nothing but a text that is no interned string
+    eng_obj_t *o = MP_OBJ_TO_PTR(self);
+    mp_obj_tuple_t *t = MP_OBJ_TO_PTR(o->ev);
+    t->items[0] = MP_OBJ_NEW_SMALL_INT(k);
+    t->items[1] = MP_OBJ_NEW_SMALL_INT(ev[0]);
+    t->items[2] = MP_OBJ_NEW_SMALL_INT(ev[1]);
+    t->items[3] = MP_OBJ_NEW_SMALL_INT(ev[2]);
+    t->items[4] = mp_obj_new_str(evbuf, strlen(evbuf));
+    return o->ev;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(eng_next_obj, eng_next);
 

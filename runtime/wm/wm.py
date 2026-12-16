@@ -663,12 +663,14 @@ class FullscreenStackWM:
         return tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
                         gc.w * scale, gc.h * scale)
 
-    def game_xy(self, px, py):
+    def game_xy(self, px, py, out=None):
         """Map a SYSTEM-canvas point (where the pointer lives) into GAME-canvas
         coords, so a running cart / the editors (drawn in the 320x240 viewport) hit-
         test correctly. Identity in the degradation case. A cart-declared VIEW
         (`view(w, h)`) shifts the mapping by its source origin, so touch coords
-        stay in full game-canvas space -- the cart's own frame of reference."""
+        stay in full game-canvas space -- the cart's own frame of reference.
+        `out`: a list whose first two words take the point, answered in
+        place of a tuple (a frame's mapping makes none)."""
         vp = self.viewport()
         ox, oy, scale = vp
         # When the answer is this class's own memo, the view it was validated
@@ -681,7 +683,11 @@ class FullscreenStackWM:
             sy = view[1]
         else:
             sx = sy = 0
-        return (sx + (px - ox) // scale, sy + (py - oy) // scale)
+        if out is None:
+            return (sx + (px - ox) // scale, sy + (py - oy) // scale)
+        out[0] = sx + (px - ox) // scale
+        out[1] = sy + (py - oy) // scale
+        return out
 
     def game_has(self, px, py):
         """Whether a SYSTEM-canvas point lies on the game as composited --

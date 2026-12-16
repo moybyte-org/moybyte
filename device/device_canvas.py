@@ -910,7 +910,9 @@ class DeviceCanvas:
     def camera(self, x=0, y=0):
         if self._batch_arr[0] > 4:
             self.flush_batch()             # queued sprites belong to the OLD camera (#63)
-        prev = (self._user_cam_x, self._user_cam_y)
+        ux = self._user_cam_x
+        uy = self._user_cam_y
+        prev = (0, 0) if ux == 0 and uy == 0 else (ux, uy)   # (the origin's a constant: no tuple)
         self._user_cam_x = int(x)
         self._user_cam_y = int(y)
         self._cam_x = self._user_cam_x - self._ox

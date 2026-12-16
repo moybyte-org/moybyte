@@ -24,7 +24,7 @@ with nothing made.
 import ui_draw as _ui_draw
 import ui_host as _ui_host
 import layout_base as _lb
-from home_grid import _VERB_HINT, VR_HINTS, VR_HINTS_DESK
+from home_grid import _VERB_HINT, PSEUDO_TILE_TYPES, VR_HINTS, VR_HINTS_DESK
 from widgets import rect_in as _in   # one hit-test
 
 # The strip's words and keys: the star's, the verbs' letters, the strips'
@@ -280,7 +280,7 @@ class HomeHints:
         return True
 
     # What the strip's hints were put from (`_hint_moved`).
-    _HINT_READS = 11
+    _HINT_READS = 13
     _hint_k = None
     _hint_v = None
     _hrows = ()          # [(verb or None, keys, words, tail, spare)] the strip shows (`_hint_rows`)
@@ -294,9 +294,12 @@ class HomeHints:
 
     def _hint_moved(self):
         """Whether what the strip's hints are made of moved since they were
-        put: the tab and the selection, the favourites (the settings' gen),
-        the input whose keys they name, the keys' place and a modal's, the
-        search, the store's say, the on-screen keyboard."""
+        put: the tab and of the selection what its hints show (its verbs,
+        whether it is a cart of its own, whether it takes the star and
+        wears it: another card with the same hints puts none), the items,
+        the favourites (the settings' gen), the input whose keys they name,
+        the keys' place and a modal's, the search, the store's say, the
+        on-screen keyboard."""
         ws = self.ws
         g = self.grid
         n = self._HINT_READS
@@ -306,7 +309,7 @@ class HomeHints:
             v = self._hint_v = [None] * n
             k = self._hint_k = [None] * n
         v[0] = g.tab
-        v[1] = g.sel
+        v[1] = self.zone_verbs()
         v[2] = g.items
         v[3] = ws.system.gen()
         v[4] = _ui_draw.hint_kind()
@@ -316,6 +319,10 @@ class HomeHints:
         v[8] = getattr(ws, "search_typing", False)
         v[9] = getattr(ws, "can_manage", True)
         v[10] = ws.osk.shown
+        it = g.selected()
+        v[11] = bool(it and it.get("path") and it.get("type") not in PSEUDO_TILE_TYPES)
+        it = self.favourable()
+        v[12] = 0 if it is None else (2 if ws.carts.is_favorite(it) else 1)
         i = 0
         while i < n and (v[i] is k[i] or v[i] == k[i]):
             i += 1

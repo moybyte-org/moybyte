@@ -255,7 +255,7 @@ def apply_events(events, input, pointer, on_press=None, on_pan=None,
                 pointer.down = True
             elif t == "hover":
                 # POINTER POSITION WITHOUT A BUTTON: the shell has real hover
-                # feedback (the desk icon highlight `_lhover`, the cards grid's
+                # feedback (the desk icon highlight `_lhx, _lhy`, the cards grid's
                 # msel), so a browser mouse reports its position between
                 # clicks too, as ConsoleDriver.hover does for the sim.
                 # Deliberately NOT "move": that one asserts `down`, which would
