@@ -290,7 +290,7 @@ def test_the_no_store_sentinel_survives_the_dual_import(tmp_path):
     two-namespace ladder this tree writes everywhere (`import app_context`, else
     `from runtime import ...`). If those two paths ever produced two module
     objects, the sentinel would compare unequal and every no-store failure would
-    render as CAN'T SAVE None instead of CAN'T SAVE HERE."""
+    render as Can't save: None instead of Can't save here."""
     from runtime import app_shell
     from runtime import artwork
     from runtime import shell_servers
@@ -302,7 +302,7 @@ def test_the_no_store_sentinel_survives_the_dual_import(tmp_path):
     ws.store.bind()
     _v, err = ws.app_context("demo", ("files",)).files.load("docs", "x")
     assert ws.app("files")._persist((None, err)) is False
-    assert ws.app("files").status == "CAN'T SAVE HERE"
+    assert ws.app("files").status == "Can't save here"
 
 
 # -- PERF: the roles are built at BOOT, never per frame ------------------------
@@ -392,8 +392,8 @@ def test_an_open_app_still_paints_only_on_damage(tmp_path, kind):
 def test_storage_verbs_report_no_store_instead_of_raising(tmp_path):
     """`ctx.files`/`ctx.carts` return `(value, err)` -- the contract
     `app_shell._persist` hand-rolled in three apps. With no store wired, `err`
-    is the NO_STORE singleton, which is what maps to CAN'T SAVE HERE rather than
-    CAN'T SAVE <why>."""
+    is the NO_STORE singleton, which is what maps to Can't save here rather than
+    Can't save: <why>."""
     ws = _ws(tmp_path)
     ctx = ws.app_context("demo", ("files", "carts"))
     ws.carts_store = None
@@ -427,18 +427,18 @@ def test_a_failing_store_surfaces_as_err_text_not_an_exception(tmp_path):
 
 
 def test_the_persist_status_contract_still_distinguishes_the_two(tmp_path):
-    """`_persist` maps NO_STORE to CAN'T SAVE HERE and anything else to
-    CAN'T SAVE <why>. Those strings are DRAWN, so this pins the seam that used
+    """`_persist` maps NO_STORE to Can't save here and anything else to
+    Can't save: <why>. Those strings are DRAWN, so this pins the seam that used
     to be three hand-rolled try/excepts."""
     ws = _ws(tmp_path)
     app = ws.app("files")
     ws.carts_store = None
     ws.store.bind()
     assert app._persist((None, _ac.NO_STORE)) is False
-    assert app.status == "CAN'T SAVE HERE"
+    assert app.status == "Can't save here"
     assert app._save_failed is True
     assert app._persist((None, "disk on fire")) is False
-    assert app.status.startswith("CAN'T SAVE disk")
+    assert app.status == "Can't save: disk on fire", "the cause whole"
     assert app._persist((1, None)) is True
     assert app._save_failed is False
 
@@ -600,7 +600,7 @@ def test_empty_trash_is_a_WRITE_and_a_read_only_store_keeps_the_trash(tmp_path):
     """`can_manage` is False wherever the carts are baked into the image.
     Routing a destroying verb through `_read` would let such a build wipe a bin
     it has no business touching, and the `(None, NO_STORE)` pair is what tells
-    the app to say CAN'T SAVE HERE instead of reporting an empty trash."""
+    the app to say Can't save here instead of reporting an empty trash."""
     ws, files = _files(tmp_path)
     files.save("docs", "note", _store.encode_text("hi"))
     files.delete("docs", "note")

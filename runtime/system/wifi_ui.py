@@ -170,7 +170,7 @@ def wifi_page():
         with ui.group("Wi-Fi", shown="radio"):
             ui.info("{connected?Connected:Not connected}", "{ssid}", icon="{connected?wifi:wifi_off}")
             ui.info("Address", "{ip}", shown="ip")
-            ui.label("{msg}", shown="msg")
+            ui.label("{msg}", wrap="word", lines=3, shown="msg")
         with ui.group("Networks", shown="radio"):
             ui.label("No networks found.", shown="!nets")
             with ui.rows("nets", cur="sel", changed="picked"):

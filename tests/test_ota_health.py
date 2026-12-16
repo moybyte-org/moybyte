@@ -27,6 +27,8 @@ into the boot after the rollback, so that second failure gets reported too.
 import json
 from pathlib import Path
 
+import pytest
+
 import moy_ota_health  # the health half: its thresholds and marker
 from board_source import runtime_text
 from tools.board_config import runtime_file
@@ -630,3 +632,37 @@ def test_both_boards_confirm_from_the_frame_loop_not_the_boot_path():
     for mod_path in (TDECK / "moy_runtime.py", P4 / "moy_runtime.py"):
         assert "mark_valid" not in runtime_text(mod_path), mod_path
 
+
+
+class _RefusingUpdater(_StubUpdater):
+    CAUSE = "OSError: [Errno 113] EHOSTUNREACH while opening os.moybyte.com/releases/stable"
+
+    def begin_download(self, manifest):
+        raise OSError(self.CAUSE)
+
+
+@pytest.mark.parametrize("verdict,title,line", [
+    (None, "Update didn't finish", "Nothing changed: your console is just as it was."),
+    (("rolled_back", "put v2 back"), "The new update didn't start",
+     "Your old one is back. Nothing lost.")])
+def test_an_update_that_did_not_take_says_what_happened_and_the_cause_whole(
+        tmp_path, verdict, title, line):
+    """A dead end (docs/os_voice_v1.md §5): Moy's page, what happened, what it
+    means, and the cause exact under it, never cut short."""
+    ws = _ws_with(tmp_path, verdict)
+    ws.updater = _RefusingUpdater(verdict)
+    u = ws.update_ui
+    u.open_update()
+    if verdict is None:
+        u._online_manifest = {}
+        u._begin_image()
+        cause = _err_text_of(ws, OSError(_RefusingUpdater.CAUSE))
+    else:
+        cause = "put v2 back"
+    _cap, lines, _go, _leave = u._screen()
+    assert lines[1:4] == (title, line, cause)
+    assert len(cause) > 30 or verdict is not None
+
+
+def _err_text_of(ws, exc):
+    return ws.update_ui._err_text(exc)

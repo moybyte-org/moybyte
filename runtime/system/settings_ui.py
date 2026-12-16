@@ -247,7 +247,7 @@ def bt_page():
         with ui.group("Bluetooth"):
             ui.toggle("Bluetooth input", "bt_on", on="bt_toggle")
             ui.info("{bt_name}", "{bt_state}")
-            ui.label("{bt_msg}", shown="bt_msg")
+            ui.label("{bt_msg}", wrap="word", lines=3, shown="bt_msg")
         with ui.group("Paired"):
             ui.label("None yet.", shown="!paired")
             with ui.rows("paired", cur="bt_psel", changed="bt_picked"):
