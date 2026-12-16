@@ -203,7 +203,7 @@ def core_dump():
     """The size in bytes of the ESP-IDF core dump the last panic wrote to the
     board's coredump partition (tools/coredump.py reads and decodes it), or
     None: no dump, no partition on this board's table, or no kernel. The
-    kernel checks the dump once, at its start (moy_kernel.c's dump_read)."""
+    kernel checks the dump once, at its start (moy_kernel.c's moy_kernel_dump_read)."""
     if _native is None:
         return None
     return _native.dump() or None
