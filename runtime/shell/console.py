@@ -1140,7 +1140,7 @@ class Workstation:
         # (The code editor's keyboard-edge tracker + drag-scroll origin
         # (_drag) + its text view (_tv) live on self.code_layer now.)
         # (The paint drag-stroke origin -- _paint_drag -- lives on self.paint_layer.)
-        # (The launcher's cursor-hover state (_lhover) lives on self.launcher_layer.)
+        # (The launcher's cursor-hover state (_lhx, _lhy) lives on self.launcher_layer.)
         self.pointer = None           # set by run_desktop
         self.touch_panel = None       # the board's touch driver, its `max` read (player_fit.touches); set at boot
         # The trackball's steps where a surface takes the keys (`ball`): its
@@ -1306,7 +1306,8 @@ class Workstation:
         # behaviour for them. `frame_state.frames_drawn` counts the frames that
         # actually painted (idle frames are skipped) -- a host-testable witness
         # of the win.
-        self.last_ptr = None         # (x, y, visible, down, click) last drawn, or None
+        self.last_ptr = None         # [x, y, visible, down, click] last drawn, or None
+        self._ptr_row = [0, 0, False, False, False]   # what last_ptr holds (`_ptr_snap`)
         self.ui_moving = False        # a verbs page the last painted frame drew moves on its own
         # what the last painted frame's change was, as its shift frames said:
         # "shift", "rows", None (whole, or nothing spoke); tools/input_bench.py
@@ -3422,8 +3423,8 @@ class Workstation:
             return None
         return ((gc.w - w) // 2, (gc.h - h) // 2, w, h)
 
-    def game_xy(self, px, py):
-        return self.wm.game_xy(px, py)
+    def game_xy(self, px, py, out=None):
+        return self.wm.game_xy(px, py, out)
 
     def _composite_game(self):
         # A compiled cart's frame still in its own memory is shown from there
@@ -3653,6 +3654,28 @@ class Workstation:
         if self.ptr_changed():
             return True
         return False
+
+    def _ptr_snap(self):
+        """`ptr_state()` written into the list `last_ptr` keeps, in place:
+        the frame's snapshot makes no tuple. None where there is no
+        pointer."""
+        p = self.pointer
+        if p is None:
+            return None
+        s = self._ptr_row
+        if self._plane is not None:
+            down = bool(p.down)
+            s[0] = p.x if down else 0
+            s[1] = p.y if down else 0
+            s[2] = False
+            s[3] = down
+        else:
+            s[0] = p.x
+            s[1] = p.y
+            s[2] = bool(p.visible)
+            s[3] = bool(p.down)
+        s[4] = bool(p.click)
+        return s
 
     def ptr_changed(self):
         """`_ptr_state() != _last_ptr`, field by field -- the same answer with
@@ -4196,8 +4219,8 @@ class Workstation:
             # #113) -- same pattern as the covers re-arm above.
             self.frame_requested = False
             self.frame_state.dirty = True
-        if self.ptr_changed():          # rebuilt only when it moved: no tuple
-            self.last_ptr = self.ptr_state()   # on a static-pointer frame
+        if self.ptr_changed():          # written only when it moved, in place
+            self.last_ptr = self._ptr_snap()
         fs.frames_drawn += 1
         if self.deferred:
             # #184: the flush above PRESENTED this frame's LOADING

@@ -260,6 +260,7 @@ class CoverCache:
         self._built = False      # per-frame cover-build budget (see cover_for)
         self._ms = 0             # ms of it spent this frame
         self._none = {}          # paths known to carry no cover
+        self._keys = {}          # path -> {div: (path, div)}: one key a cover (`_key`)
         self._buf = None         # the decode scratch, cover_png.WORK bytes
         self._src = {}           # path -> cover file bytes, LRU-bounded
         self._src_order = []     # LRU keys (oldest first)
@@ -338,7 +339,7 @@ class CoverCache:
                               # cart worth re-reading (#200).
         if path in self._none:       # known cover-less: never re-probe
             return None
-        key = (path, div)
+        key = self._key(path, div)
         cache = self._cache
         if key in cache and self._held_live(key):
             order = self._order
@@ -377,7 +378,18 @@ class CoverCache:
         path = cart.get("path")
         if path is None or path in self._none:
             return None
-        return self._cache.get((path, div), False)
+        return self._cache.get(self._key(path, div), False)
+
+    def _key(self, path, div):
+        """The cache's key of `path`'s cover at `div`: the same tuple each
+        ask, so a frame's lookup makes none."""
+        d = self._keys.get(path)
+        if d is None:
+            d = self._keys[path] = {}
+        k = d.get(div)
+        if k is None:
+            k = d[div] = (path, div)
+        return k
 
     def none_for(self, cart):
         """Whether `cart` is known to carry no cover (its `cover_for` answers
@@ -562,6 +574,7 @@ class CoverCache:
         if paths is None:
             self._drop_payloads(0)
             self._none = {}
+            self._keys = {}
             self._prune_icons()
         else:
             gone = set(paths)
@@ -761,16 +774,15 @@ class CoverCache:
         the picture LRU is capped, so a set larger than the cap evicts its own
         head and an uncached test never runs out of work."""
         ws = self.ws
-        grids = (ws.launcher, ws.projects_grid)
         cap = self._COVER_PREBUILD_PER_GRID
         at = self._pb_i
         pos = 0
-        for grid in grids:
-            specs = getattr(grid, "cover_specs", None)
-            if specs is None:
+        for g in range(2):          # (the shelf, then the picker: no tuple, no bound method)
+            grid = ws.launcher if g == 0 else ws.projects_grid
+            if not hasattr(grid, "cover_specs"):
                 continue
             n = 0
-            for cart, div in specs():
+            for cart, div in grid.cover_specs():
                 if n >= cap:
                     break
                 n += 1
@@ -779,8 +791,11 @@ class CoverCache:
                 if here < at:
                     continue
                 path = cart.get("path")
-                key = (path, div)
-                if not path or path in self._none or key in self._cache:
+                if not path or path in self._none:
+                    self._pb_i = pos
+                    continue
+                key = self._key(path, div)
+                if key in self._cache:
                     self._pb_i = pos
                     continue
                 deferred = self._deferred

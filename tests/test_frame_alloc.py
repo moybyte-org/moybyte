@@ -63,11 +63,14 @@ still or with the pad's stick held over.
 
 Then the home, idle: the launcher's input and frame path with nothing pressed
 paints nothing and allocates nothing. Then its carousel gliding a card and
-back: a moving frame (the band's pass) allocates under a ceiling,
-HOME_BAND_FRAME, not yet nothing, and the carousel at rest allocates nothing.
-Then a finger on its Games tab, over a shelf of the kid's games: the
-carousel flung (HOME_SWIPE_FRAME, HOME_SWIPE_MEAN) and the icons
-arrangement dragged up its rows and flung (ICONS_SWIPE_MEDIAN).
+back: a moving frame (the band's pass) and the settle allocate nothing
+(HOME_BAND_FRAME), and the carousel at rest draws nothing. Then a finger on
+its Games tab, over a shelf of the kid's games: the carousel flung over
+cards it meets for the first time (HOME_SWIPE_FIRST, what they keep) and
+again over the cards it has met (HOME_SWIPE_FRAME, nothing), and the icons
+arrangement dragged up its rows and flung (ICONS_SWIPE_MEDIAN). Then over a
+live wallpaper: a frame allocates nothing (HOME_LIVE_FRAME), and dragged
+across no more than the cart's own touch answers (TOUCH_ANSWER).
 
 Then the bar's popovers a handheld opens, the clock's month and the control
 center: open and idle, a popover allocates nothing; stepped as its keys step
@@ -1269,18 +1272,18 @@ def home_live(loop, info):
     gc.enable()
     g, (bx, by, bw, bh) = ws.launcher, ws.launcher.band_rect()
     cy = by + bh // 2
-    held = []
+    held = [0]          # (a count, not a list a frame grows: the frames measure it)
     real = w.held
 
     def _held():
         r = real()
         if r:
-            held.append(1)
+            held[0] += 1
         return r
     w.held = _held
     info["home_live_drag"] = _swiped(loop, bx + bw * 3 // 4, cy, bx + bw // 4, cy, 12, 40)
     w.held = real
-    info["home_live_held"] = len(held)
+    info["home_live_held"] = held[0]
     ws.look.select_wallpaper(was, persist=False)
     for _ in range(60):
         loop.step()
@@ -1307,7 +1310,8 @@ def _swiped(loop, x0, y0, x1, y1, n, steps):
 
 
 def home_swiped(loop, info):
-    """The home's bands under a finger: the carousel flung across, then
+    """The home's bands under a finger: the carousel flung across over
+    cards it meets for the first time, and again from its start, then
     the icons arrangement dragged up its rows and flung, on the Games tab
     (the shelf, `_stage_shelf`), and the carousel and the tab put back.
     What each frame allocates and whether it drew."""
@@ -1328,6 +1332,9 @@ def home_swiped(loop, info):
     cy = by + bh // 2
     info["home_fling"] = _swiped(loop, bx + bw * 3 // 4, cy, bx + bw // 4, cy, 5,
                                  @FLING_STEPS@)
+    g, (bx, by, bw, bh) = _top()
+    info["home_fling_again"] = _swiped(loop, bx + bw * 3 // 4, cy, bx + bw // 4, cy, 5,
+                                       @FLING_STEPS@)
     ws.home.set_home_arrangement("icons")
     g, (bx, by, bw, bh) = _top()
     c = g._cells()
@@ -1862,86 +1869,74 @@ def test_the_home_idle_paints_nothing_and_allocates_nothing(result):
     _assert_quiet(info["home_idle"], "the home idle", text, minute=True)
 
 
-# What the T-Deck home's frame over a live wallpaper may allocate: every
-# frame is a full paint -- the wallpaper, its blit, the hint strip's page
-# over the rows put last (`HomeHints._hint_moved`) and the band's table pass. What is
-# left is the band pass's cards and caption, the path HOME_BAND_FRAME holds
-# a ceiling over (2026-11-18: 576 B, down from 3 KB; 240 B 2026-11-23; 144
-# B 2026-12-05).
-HOME_LIVE_FRAME = 192
+def _assert_within(deltas, most, what):
+    """No frame of `deltas` allocated more than `most` bytes: what the
+    next frame gives back is not a frame's (the poller's call straddling
+    two readings, SLACK's note)."""
+    left = [(k, d) for k, d in enumerate(deltas)
+            if d > most and not (k + 1 < len(deltas) and deltas[k + 1] <= most - d)]
+    assert not left, "%s: the frames over %d bytes: %s" % (what, most, left[:40])
 
 
-def test_a_live_wallpaper_home_frame_allocates_under_its_ceiling(result):
-    """Sakura on the home: every frame paints, and none allocates more than
-    HOME_LIVE_FRAME; dragged across, the wallpaper holds still."""
+# What a frame of the T-Deck home allocates while its band moves or settles,
+# by keys, under a finger or over a live wallpaper: nothing. Every key the
+# band and the frame round it are drawn under is an int a kept list makes
+# (`home_band._Keyed`), the badge, the hover, the pointer's snapshot and its
+# game publish are written in place, the engine's event is one tuple, and a
+# function that holds a closure or a comprehension keeps its cache lookup
+# outside it (its cells are made on every call).
+HOME_BAND_FRAME = 0
+HOME_LIVE_FRAME = 0
+HOME_SWIPE_FRAME = 0
+
+# ...but the first frames that draw a card the carousel meets for the first
+# time: they make what the card keeps, its picture's name in the engine's
+# ring (32 B) and, a card with no cover, its title tile's entry (its block,
+# its letter and the array its letter's quads are put in, with the zeroed
+# bytes that array is made from: 336-352 B). A fling over cards it has met
+# allocates nothing (HOME_SWIPE_FRAME).
+HOME_SWIPE_FIRST = 512
+
+# ...and over a live wallpaper, the cart's own `touch()` answers on the
+# pointer's press and release edges, which its `_update` asks for (a 4-tuple
+# while the pointer stands, a new one where it moved).
+TOUCH_ANSWER = 32
+
+
+def test_a_live_wallpaper_home_frame_allocates_nothing(result):
+    """Sakura on the home: every frame paints, and none allocates
+    (HOME_LIVE_FRAME); dragged across, the wallpaper holds still and a frame
+    allocates no more than the touch answer the cart asks for."""
     info, text = result
     assert info["home_live_anim"], text[-3000:]
     frames = info["home_live"]
     assert len(frames) > 20 and info["home_live_drawn"] == len(frames), (
         info["home_live_drawn"], len(frames))
-    assert max(frames) <= HOME_LIVE_FRAME, (
-        "a live-wallpaper home frame allocated over %d bytes: %s"
-        % (HOME_LIVE_FRAME, sorted(set(frames))))
+    _assert_within(frames, HOME_LIVE_FRAME, "a live-wallpaper home frame")
     assert info["home_live_held"] > 0
     drag = [a for a, _drew in info["home_live_drag"]]
-    assert max(drag) <= HOME_SWIPE_FRAME, drag
+    _assert_within(drag, HOME_SWIPE_FRAME + TOUCH_ANSWER, "a live-wallpaper drag frame")
 
 
-# What one frame of the T-Deck home's carousel may allocate: a ceiling, not
-# zero. A gliding frame allocates nothing (2026-12-05: the band pass's slice
-# deletions, its bound methods and the dead sheet argument's gone; 96 B
-# before, 0.2-0.5 KB 2026-11-22, 0.5-2.8 KB on the private band path before
-# that); what is left is the frames round the rest: the key's release (its
-# input path, 64 B), the settle's (the statics key a new selection makes, the
-# centre card's star badge, the settle itself: 272 B at most) and the
-# retained frame's capture after it.
-HOME_BAND_FRAME = 320
-
-
-def test_a_home_band_frame_allocates_under_its_ceiling(result):
+def test_a_home_band_frame_allocates_nothing(result):
     """A card right and back again on the home: the carousel glides, each
-    moving frame its band's table pass over the ground, and no frame
-    allocates more than HOME_BAND_FRAME; a still frame allocates nothing.
-    Each move is BAND_STEPS frames on the driver's frame clock, so which
-    frames move is the same on a machine of any speed."""
+    moving frame its band's table pass over the ground, and settles; no
+    frame allocates (HOME_BAND_FRAME), and at rest none draws. Each move is
+    BAND_STEPS frames on the driver's frame clock, so which frames move is
+    the same on a machine of any speed."""
     info, text = result
     band = info["home_band"]
     assert len(band) == BAND_MOVES * BAND_STEPS, len(band)
     assert info["home_band_drawn"] > 20, (info["home_band_drawn"], len(band))
-    assert max(band) <= HOME_BAND_FRAME, ("a band frame's allocation", band)
-    assert band.count(0) > len(band) // 2, ("the still frames allocate", band)
+    _assert_within(band, HOME_BAND_FRAME, "a home band frame")
     # the last BAND_REST frames of each move: the carousel at rest
     rest = [k for k in range(len(band)) if k % BAND_STEPS >= BAND_STEPS - BAND_REST]
     assert not any(info["home_band_drew"][k] for k in rest), info["home_band_drew"]
-    _assert_quiet([band[k] for k in rest], "the home band at rest", text)
 
 
-# What a frame of a finger on the home's bands may allocate: a ceiling, not
-# zero. A moving carousel frame draws the band whole, each card's tile
-# through the home's picture call, the band's floor and the rects it hands
-# as damage new each frame, and a card with no cover draws its title tile.
-# Measured 2026-11-23 on the shelf `_stage_shelf` stages: the carousel's
-# fling's first twelve frames at most 2016 bytes, a drag's, most of it the
-# cards' covers, and 812 on average over the frames that drew; the press 736
-# since it lays out the hint strip and the tabs only for a press inside them
-# (3216 before, the press's the most;
-# 2816 when the home moved the row and the band kept its tiles; 2928 and
-# 1309 on the band's table of parts, 3264 and 1821 before its keys were
-# kept and its geometry read once a pass); the icons' drag a median of 352
-# and their fling 304 on the engine's look="icons" (2026-11-23: 960 and 896
-# while a kept face's stamp built a tuple a card, four names assigned four
-# values at once; 1600 before each card's cover was kept for it and the
-# engine held a grid's picture names, 736 and 784 on the Python cells
-# before it). The fling's largest frames are the first ones, which decode
-# the covers the band brings in (the decode's output, kept): 352 a frame
-# once the covers are in, and 1472 where a coverless card's title tile met a
-# new size (2026-11-23). Since 2026-12-05 a title tile keeps its letter's
-# rects per title, put again in place at a new size, and a moving frame
-# allocates 0-32 B; the first frames that meet a title make its entry (kept),
-# the retained frame's capture after the rest takes 912 B, and the frame a
-# live wallpaper's drag lets go of the most, 1712 B: the ceiling.
-HOME_SWIPE_FRAME = 2048
-HOME_SWIPE_MEAN = 256
+# What a frame of a finger on the icons arrangement may allocate, as the
+# median of the frames that drew: a ceiling, not zero (the cells' faces a
+# drag brings in are minted, kept, on the frames that meet them).
 ICONS_SWIPE_MEDIAN = 256
 
 
@@ -1952,17 +1947,19 @@ def _moved(info, key, least):
     return moved
 
 
-def test_a_home_fling_allocates_under_its_ceiling(result):
-    """The carousel flung by a finger: no frame of the swipe, the coast, the
-    glide to the nearest card and the rest allocates more than
-    HOME_SWIPE_FRAME, the frames that drew no more than HOME_SWIPE_MEAN on
-    average, and the row at rest allocates nothing."""
+def test_a_home_fling_allocates_nothing_over_the_cards_it_has_met(result):
+    """The carousel flung by a finger, the swipe, the coast, the glide to
+    the nearest card and the rest: the first time over its cards no frame
+    allocates more than HOME_SWIPE_FIRST, what those cards keep; flung
+    again from its start, no frame allocates (HOME_SWIPE_FRAME)."""
     info, text = result
     run = info["home_fling"]
-    moved = _moved(info, "home_fling", 30)
-    assert max(b for b, _drew in run) <= HOME_SWIPE_FRAME, ("a fling frame", run)
-    assert sum(moved) // len(moved) <= HOME_SWIPE_MEAN, ("the fling's frames", moved)
+    _moved(info, "home_fling", 30)
+    _assert_within([b for b, _drew in run], HOME_SWIPE_FIRST, "a first fling's frame")
     _assert_quiet([b for b, _drew in run[-30:]], "the carousel at rest", text)
+    again = [b for b, _drew in info["home_fling_again"]]
+    _moved(info, "home_fling_again", 30)
+    _assert_within(again, HOME_SWIPE_FRAME, "a fling frame over the cards met")
 
 
 def test_the_icons_dragged_and_flung_allocate_under_the_ceiling(result):

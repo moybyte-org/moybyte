@@ -50,10 +50,10 @@ class HomeZone:
             return ("new", "change", "copy", "delete")
         if sel is not None and sel.get("type") == NEW_TILE_TYPE:
             return ("new",)
-        out = ("play", "change") if change else (("play",) if real else ())
         if tab == "games" and self.searchable:
-            out = out + ("search",)
-        return out
+            return ("play", "change", "search") if change else (
+                ("play", "search") if real else ("search",))
+        return ("play", "change") if change else (("play",) if real else ())
 
     _zone = None         # the tabs' row (`bar_zone`), made on first ask
 

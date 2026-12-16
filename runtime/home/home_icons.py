@@ -10,7 +10,7 @@ same selection model over the engine's icons (`ui.cards(look="icons")`,
 `home_ui.icons`).
 """
 
-from home_grid import _cover_div_for, _COVER_HALF, Launcher, PSEUDO_TILE_TYPES
+from home_grid import _cover_div_for, _COVER_HALF, Launcher, _specs_of
 
 
 class IconHome(Launcher):
@@ -33,8 +33,7 @@ class IconHome(Launcher):
         return _cover_div_for(n) if self._cells().desk else _COVER_HALF
 
     def cover_specs(self):
-        return [(it, _COVER_HALF) for it in self.items
-                if it.get("path") and it.get("type") not in PSEUDO_TILE_TYPES]
+        return _specs_of(self, _COVER_HALF)
 
 
 class KidsHome(IconHome):
