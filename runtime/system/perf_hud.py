@@ -47,8 +47,13 @@ class PerfHud:
         self.ws = ws
         # Injected instead of imported back from console.py (see module docstring).
         self._NAMES = names
-        self._args = _array("h", [0] * 16)        # ui_draw.perf's slots
+        a = self._args = _array("h", [0] * 16)    # ui_draw.perf's slots
+        a[_FS] = 1
+        a[_DRAW] = 1
         self._box = _array("i", [0, 0, 0, 0])
+        # the chip's one native call, its kept pixels bound in
+        self._chip = _ui_draw.fps_chip(a, _WORDS, self._box,
+                                       bytearray(_ui_draw.PERF_KEPT))
 
     def draw(self):
         """The FPS chip at the canvas's bottom right (GAPS 54) -- a flat pill
@@ -56,21 +61,35 @@ class PerfHud:
         with the breakdown on (`ws.perf_hud`) its card over it: the frame
         against 33 ms, Draw, Flush and Logic each a hue of its own and their
         rows in ms. Drawn on the game canvas every game frame, in flat fills
-        and allocating nothing. Over a compiled cart's frame its rect is
-        measured and patched under it first; over anything else it is one
-        native call: a game frame reaches it with the caches cold, so every
-        call into moy_ui is dear there (#249). The card's parts are worked out
-        only while the card shows."""
+        and allocating nothing. A game frame reaches it with the caches cold,
+        so every call into moy_ui and every name Python looks up is dear there
+        (#249, #250): the chip is one native call bound once
+        (`ui_draw.fps_chip`), which paints from what it kept while its number
+        and look stay. The card, and a compiled cart's frame (whose rect is
+        measured and patched under the chip first), take `_over`."""
         ws = self.ws
-        cv = ws.run.canvas
+        run = ws.run
+        cv = run.canvas
         a = self._args
         fps = int(ws.frame_state.fps + 0.5)
-        fps = fps if fps > 0 else 0
+        a[_FPS] = fps if fps > 0 else 0
         a[_RIGHT] = cv.w - 4
         a[_BOTTOM] = cv.h - 4
-        a[_FPS] = fps
-        a[_FS] = 1
+        if ws.perf_hud or run.cart_frame is not None:
+            self._over(ws, run, cv)
+        else:
+            self._chip(cv, ws.theme_colors)
+        pl = run.player
+        if pl is not None and pl.ui is not None:
+            b = self._box
+            pl.face.overdrew(cv, b[0], b[1], b[2], b[3])
+
+    def _over(self, ws, run, cv):
+        """The chip with its card, or over a compiled cart's frame: the card's
+        parts worked out, the rect measured and patched first."""
+        a = self._args
         if ws.perf_hud:
+            fps = a[_FPS]
             logic = int(ws.upd_ms * 10 + 0.5)
             flush = int(ws.flush_ms * 10 + 0.5)
             draw = int(ws.draw_ms * 10 + 0.5) - logic
@@ -83,24 +102,15 @@ class PerfHud:
             a[_PARTS + 1] = flush
             a[_PARTS + 2] = logic
             a[_PARTS + 3] = idle if idle > 0 else 0
-        else:
-            a[_DETAIL] = 0
         th = ws.theme_colors
-        b = self._box
-        if ws.run.cart_frame is not None:
+        if run.cart_frame is not None:
+            b = self._box
             a[_DRAW] = 0
-            _ui_draw.perf(cv, th, a, _WORDS, b)
+            self._chip(cv, th)
+            a[_DRAW] = 1
             ws.patch_cart_frame(b[0], b[1], b[2], b[3])
-        a[_DRAW] = 1
-        was = _ui_draw.cart_text(False)
-        try:
-            _ui_draw.perf(cv, th, a, _WORDS, b)
-        finally:
-            _ui_draw.cart_text(was)
-        _ui_draw.overdrew(b[0], b[1], b[2], b[3])
-        pl = ws.run.player
-        if pl is not None:
-            pl.face.overdrew(cv, b[0], b[1], b[2], b[3])
+        self._chip(cv, th)
+        a[_DETAIL] = 0
 
     def _fps_tap_rect(self):
         """The bottom-right corner the FPS readout lives in, used as the tap target

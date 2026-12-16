@@ -1538,6 +1538,7 @@ def modal_drop(cv):
 # perf's argument slots in its array('h') of sixteen
 PERF_RIGHT, PERF_BOTTOM, PERF_FPS, PERF_FRAME, PERF_DETAIL, PERF_FS, PERF_DESK, PERF_DRAW = range(8)
 PERF_PARTS = 8
+PERF_KEPT = 12288       # the bytes fps_chip's `kept` takes (moy_ui.h's MOY_UI_PERF_KEPT)
 
 
 def perf(cv, th, args, words, out):
@@ -1549,6 +1550,24 @@ def perf(cv, th, args, words, out):
     idle in tenths of a ms -- and `words` its NUL-separated labels; the box
     it covers into `out`, an array('i', 4). Allocates nothing."""
     _C.perf(cv, _LOOK if th is _TH else _look(th), args, words, out)
+
+
+def fps_chip(args, words, out, kept):
+    """The perf HUD over a game's frame: `chip(cv, th)`, which paints
+    `perf`'s chip (and with `PERF_DETAIL` its card) on canvas `cv` in theme
+    `th` from `args`, `words` and `out` as `perf` takes them, in one native
+    call with these bound: in the shell's faces whatever the app-cart
+    boundary, the chip alone painted from what it keeps in `kept` (a
+    bytearray(PERF_KEPT) the chip holds for it alone) under the look's epoch,
+    pixel for pixel perf's (moy_ui_perf_kept), and with `PERF_DRAW` its box
+    marked drawn over the painted frame, as `overdrew` marks one. A game
+    frame reaches it with the caches cold, where every name Python looks up
+    is dear (#250), hence the binding. Allocates nothing."""
+    perf, pf = _C.perf, _PF
+
+    def chip(cv, th):
+        perf(cv, _LOOK if th is _TH else _look(th), args, words, out, kept, pf)
+    return chip
 
 
 def scrim(cv, th, rect, src=None, also=None, alpha=None):

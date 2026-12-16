@@ -392,14 +392,34 @@ def install(m, lib, tokens):
         t, keep = span("")
         _check(lib.moy_ui_modal(c.byref(sink(cv, look)), box_of(rect), t, int(fs), int(desk), 0))
 
-    def perf(cv, look, args, words, out):
+    def perf(cv, look, args, words, out, kept=None, pf=None):
         v = [int(x) for x in args[:12]]
         pa = (c.c_int16 * 4)(*v[8:12])
         t, keep = span(words)
         b = _Box()
-        _check(lib.moy_ui_perf(c.byref(sink(cv, look)), v[0], v[1], v[2], pa, v[3], v[4], t,
-                               v[5], v[6], v[7], c.byref(b)))
+        s = sink(cv, look)
+        if kept is None:
+            rc = lib.moy_ui_perf(c.byref(s), v[0], v[1], v[2], pa, v[3], v[4], t, v[5], v[6],
+                                 v[7], c.byref(b))
+        else:
+            was = lib.moy_ui_cart_text(0)
+            s.cart = lib.moy_ui_cart_ui()
+            try:
+                if v[4]:
+                    rc = lib.moy_ui_perf(c.byref(s), v[0], v[1], v[2], pa, v[3], v[4], t, v[5],
+                                         v[6], v[7], c.byref(b))
+                else:
+                    kb = (c.c_char * len(kept)).from_buffer(kept)
+                    rc = lib.moy_ui_perf_kept(c.byref(s), v[0], v[1], v[2], t, v[5], v[6], v[7],
+                                              int(pf[9]), c.addressof(kb), len(kept),
+                                              c.byref(b))
+            finally:
+                lib.moy_ui_cart_text(was)
+        _check(rc)
         out[0], out[1], out[2], out[3] = b.x, b.y, b.w, b.h
+        if kept is not None and v[7]:
+            pf[4], pf[5], pf[6], pf[7] = b.x, b.y, b.w, b.h       # MOY_UI_PF_OVER_*
+            pf[8] = pf[0]
 
     def frame_geom(w, h, title_h, active, mode):
         out = (_I * 6)()
