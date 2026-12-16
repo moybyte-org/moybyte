@@ -318,8 +318,20 @@ PARTY_CARD = (
     "cv.dispatchEvent(new KeyboardEvent('keyup', {key: key, code: key})); } "
     "cv.focus(); k('ArrowRight'); return new Promise(function (ok) { "
     "setTimeout(function () { k('Enter'); ok('opened'); }, 400); }); })")
-# The role screen's two cards on the console's glass: HOST A PARTY, JOIN AS GUEST.
-PARTY_HOST_AT, PARTY_JOIN_AT = ("160", "147"), ("160", "195")
+# The role screen's two cards in the cart's 320x240 canvas: HOST A PARTY,
+# JOIN AS GUEST.
+PARTY_HOST_AT, PARTY_JOIN_AT = (160, 147), (160, 195)
+# Where the console shows the game, (ox, oy, scale) on its glass: the desk's
+# game window, else console mode's fullscreen rect.
+GAME_VIEW = ("(lambda w: ws.wm._player_view(w) if w is not None else ws.wm.play_viewport())"
+             "(getattr(ws.wm, 'windows', {}).get('desktop'))")
+
+
+def _partner_tap_game(x, y):
+    """A tap at the cart's canvas point (x, y), wherever the peer's glass
+    shows the game: the P4's desk window is scaled and offset."""
+    ox, oy, scale = _partner_py(GAME_VIEW)
+    _partner("tap", str(ox + x * scale + scale // 2), str(oy + y * scale + scale // 2))
 # How long the page plays its part: the console's probe visits a channel once
 # in its list's walk (MOY_MATCH_PROBE_EVERY beacon ticks a channel, twelve
 # channels: about 15 s), and may need a second walk.
@@ -367,7 +379,7 @@ def test_party_pack_on_the_page_and_on_a_console_meet(zero, mirror, party_cart, 
     _partner("py", "--exec", PARTY_TAP)
     heard, seen = [], {}
     try:
-        _partner("tap", *(PARTY_JOIN_AT if page_hosts else PARTY_HOST_AT))
+        _partner_tap_game(*(PARTY_JOIN_AT if page_hosts else PARTY_HOST_AT))
         deck_mac = _partner_py("ws.link.stats()['mac']")
         role = [{"key": "z"}] if page_hosts else [{"key": "ArrowDown"}, {"wait": 300},
                                                   {"key": "z"}]
