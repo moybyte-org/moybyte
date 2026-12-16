@@ -158,6 +158,28 @@ def test_a_page_a_zero_serves_plays_a_console(cart, loader, live_exe, tmp_path, 
         shutil.rmtree(root, ignore_errors=True)
 
 
+def _on_cue(cue, then, timeout=120.0):
+    """A thread that runs `then` once the page asks `cue` (a web_e2e.Host)
+    for /cue, which the steps do with `_cue`: what a test does to the board
+    lands where the steps put it. A timer started at the board's first
+    session races the page's boot, and on a busy machine it fired before the
+    page had taken the state it compares against."""
+    def wait():
+        end = time.monotonic() + timeout
+        while "/cue" not in cue.asked and time.monotonic() < end:
+            time.sleep(0.05)
+        if "/cue" in cue.asked:
+            then()
+    t = threading.Thread(target=wait, daemon=True)
+    t.start()
+    return t
+
+
+def _cue(cue):
+    """The step that cues `_on_cue`'s thread."""
+    return {"js": "fetch(%r, {mode: 'no-cors'}).then(() => 1, () => 0)" % (cue.base + "/cue")}
+
+
 def test_the_live_socket_comes_back_after_the_board_restarts(live_exe, tmp_path, monkeypatch):
     """The board resets under an open page: its sessions are gone, so it
     refuses the page's reopened socket with a 401 the browser cannot read.
@@ -176,16 +198,14 @@ def test_the_live_socket_comes_back_after_the_board_restarts(live_exe, tmp_path,
     for src in sorted((ROOT / "system_carts").glob("*.moy")):
         shutil.copytree(src, store / src.name)
     server, base = W._serve(tmp_path, host.port)
+    cue = web_e2e.Host(cors=True)
     restarted = []
 
     def reset():
-        host.wait_line("LIVE sessions=1", timeout=120.0)
-        time.sleep(2.0)
         host.restart()
         restarted.append(time.monotonic())
 
-    t = threading.Thread(target=reset, daemon=True)
-    t.start()
+    t = _on_cue(cue, reset)
     st = ("window.__moyState().then(s => '%s ' + JSON.stringify({stay: window.__stay || 0, "
           "opens: s.live && s.live.opens, drops: s.live && s.live.drops, "
           "said: window.__said}))")
@@ -196,6 +216,7 @@ def test_the_live_socket_comes_back_after_the_board_restarts(live_exe, tmp_path,
         steps = [{"waitFor": "window.__moyState().then(s => s.live && s.live.opens >= 1)",
                   "timeout": 60000},
                  {"js": "(window.__stay = 1, 1)"}, {"js": said}, {"js": st % "BEFORE"},
+                 _cue(cue),
                  {"waitFor": "window.__moyState().then(s => s.live && s.live.opens >= 2)",
                   "timeout": 90000},
                  {"waitFor": "document.getElementById('s').textContent === 'live'",
@@ -214,6 +235,7 @@ def test_the_live_socket_comes_back_after_the_board_restarts(live_exe, tmp_path,
         assert "the console's connection dropped -- reconnecting..." in after["said"], why
         assert after["said"][-1] == "live", "it said so once the socket was back" + why
     finally:
+        cue.stop()
         server.terminate()
         host.end()
         air.close()
@@ -375,23 +397,21 @@ def test_a_store_change_the_page_did_not_make_reaches_it_at_once(
     root = W.tempfile.mkdtemp(prefix="moyl")
     host = W._board(live_exe, W.pathlib.Path(root))
     server, base = W._serve(tmp_path, host.port)
+    cue = web_e2e.Host(cors=True)
     synced = []
 
     def other():
-        """A shell writes a new cart once the page's socket is up."""
-        host.wait_line("LIVE sessions=1", timeout=120.0)
-        time.sleep(3.0)
+        """A shell writes a new cart once the page has said BEFORE."""
         H.shell_writes(host, "pushed.moy/main.lua", "function _draw() cls(3) end")
         synced.append(time.monotonic())
 
-    t = threading.Thread(target=other, daemon=True)
-    t.start()
+    t = _on_cue(cue, other)
     st = ("window.__moyState().then(s => '%s ' + JSON.stringify({hints: s.hints, "
           "opens: s.live && s.live.opens, reqs: s.live && s.live.reqs}))")
     try:
         steps = [{"waitFor": "window.__moyState().then(s => s.live && s.live.opens >= 1)",
                   "timeout": 60000},
-                 {"js": st % "BEFORE"},
+                 {"js": st % "BEFORE"}, _cue(cue),
                  {"waitFor": "window.__moyState().then(s => s.hints && s.hints.pulls >= 1)",
                   "timeout": 60000},
                  {"js": st % "AFTER"},
@@ -411,6 +431,7 @@ def test_a_store_change_the_page_did_not_make_reaches_it_at_once(
         assert before["reqs"] >= 3 and after["reqs"] > before["reqs"], why
         assert any(n.startswith("pushed") for n in W._tagged(js, "CARTS")), why
     finally:
+        cue.stop()
         server.terminate()
         host.end()
         air.close()
