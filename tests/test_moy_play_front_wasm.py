@@ -247,11 +247,14 @@ def test_the_console_opens_the_banner_a_press_in_front_took(front):
     try:
         nid = N.NOTES.post(1, "a message")
         assert nid and N.NOTES.up() is not None
-        assert mp.front_frame(7000, 33333) == 1
+        # the kernel's frames on the notifications' clock, which set the
+        # banner's deadline (a wall clock on the host)
+        at = N.NOTES.up().at
+        assert mp.front_frame(at, 33333) == 1
         src = inp.source("touch")
         src.point(W // 2, 14, True, edge=True)
         inp.begin_frame()
-        assert mp.front_frame(7033, 33333) == -1
+        assert mp.front_frame(at + 33, 33333) == -1
         assert ws.run.player.front is True       # the Player has not seen it yet
         ws.frame(1 / 30)
         assert acted == [(nid, "default")] and ws.run.player.front is False
