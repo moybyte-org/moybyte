@@ -1591,6 +1591,8 @@ playtest waits hidden in it, its run held by the Player's pause, and goes on
 in its slot when the Editor comes back, as it does when a workspace with no
 game on show is left; one paused under the card comes back paused under the
 slot's Play (`WindowedWM._undock_orphans`), and its chip brings the Editor.
+The keys come back to whichever of the two held them when the Editor left
+(`_keys_back`), so a game that had them is played, and heard, at once.
 The card offers Play in a window over it too,
 and a game moved out so is its own window, which outlives the Editor; while
 it lasts the Editor's workspaces have no Game tab, the panes left taking its

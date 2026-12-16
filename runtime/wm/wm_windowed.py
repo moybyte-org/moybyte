@@ -1845,7 +1845,9 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         until the Editor's next draw docks it again and the run goes on; a
         pause card open over it closes into the Run slot's pause instead
         (`EditorDesk.pause`), so the Editor comes back to it paused under
-        Play. The focus it held goes to the desk. Only a host that is gone
+        Play. The focus it held goes to the desk, and comes back to it with
+        its Editor (`_keys_back`): the keys return to whichever of the two
+        held them when the Editor left. Only a host that is gone
         gives the game its window back. A playtest in a window beside an
         Editor that shows no workspaces (a glass under the desk's metrics)
         hides and comes back with its Editor too (`_with_host`)."""
@@ -1866,6 +1868,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                 d = win.docked
                 if d[0] != hx + off[0] or d[1] != hy + off[1]:
                     self.dock("desktop", (hx + off[0], hy + off[1], d[2], d[3]))
+            self._keys_back(win)
             return
         ws = self.ws
         pause = ws.pause
@@ -1874,6 +1877,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             ws.editor_desk.pause(True)       # hidden, held under the slot's Play
         else:
             self.dock("desktop", False)
+            win.keys_owed = win.keys
         if self.focus_key == "desktop" or host.minimized and self.focus_key == "menu":
             self.move_focus(None)
 
@@ -1890,12 +1894,27 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                 pause.close()
             self._dock_hide(win, True)
             win.with_host = True
+            win.keys_owed = win.keys
             if self.focus_key == "desktop":
                 self.move_focus(None)
         elif not off and win.with_host:
             win.with_host = False
             if win.minimized:
                 self._dock_hide(win, False)
+        if not off and not win.minimized and win is self.playtest():
+            self._keys_back(win)
+
+    def _keys_back(self, win):
+        """Each frame the Editor's playtest `win` shows with its Editor:
+        whether it holds the keys, kept (`keys`) for the frame its Editor
+        leaves the glass (`keys_owed`); and on its first frame back, the
+        keys it held then given back to it from the Editor, which took
+        them coming back. Allocates nothing."""
+        if win.keys_owed:
+            win.keys_owed = False
+            if self.focus_key == "menu" or self.focus_key is None:
+                self.move_focus("desktop")
+        win.keys = self.focus_key == "desktop"
 
     def _focus_win(self):
         """The window holding INPUT focus, or None (the desktop root)."""
