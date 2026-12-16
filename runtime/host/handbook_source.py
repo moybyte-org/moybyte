@@ -31,6 +31,11 @@ The sources' shape:
     *Name*                         a name the console shows (an app, a tab,
                                     a row, a key): the page shows it bare,
                                     and `names` lists it for the tests
+    [words](#id)                   a link to page `id`: the page shows the
+                                    words as a link (between LINK_OPEN and
+                                    LINK_CLOSE, the step's "l" naming the
+                                    pages in order) and following it opens
+                                    that page; a link to no page fails the build
 """
 
 import json
@@ -61,6 +66,10 @@ GROUP = {"The shape of a cart": "Lifecycle", "Sprites, sheets & tilemaps": "Spri
          "State & utility": "State and utility", "Files": "Files"}
 
 _CODE = re.compile(r"`([^`]+)`")
+# A link in a page's words, [words](#id), and the marks the prose view draws
+# its words between (moy_ui_api.h's MOY_UI_LINK_OPEN and MOY_UI_LINK_CLOSE).
+_LINK = re.compile(r"\[([^\]]+)\]\(#([\w.-]+)\)")
+LINK_OPEN, LINK_CLOSE = "\x01", "\x02"
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
 # A name the console shows, marked in a page's words: *Name*.
 _SHOWN = re.compile(r"(?<![\w*])\*([^*\s][^*]*?)\*(?![\w*])")
@@ -212,7 +221,12 @@ def pages(text, where):
                     step["py"] = p[8:]
                 else:
                     notes.append(p)
-            step["p"] = "\n\n".join(notes)
+            words = "\n\n".join(notes)
+            links = _LINK.findall(words)
+            if links:
+                step["l"] = [pid for _w, pid in links]
+                words = _LINK.sub(LINK_OPEN + r"\1" + LINK_CLOSE, words)
+            step["p"] = words
         prose[:] = []
 
     for ln in text.split("\n"):
@@ -321,7 +335,14 @@ def build(root=ROOT):
     lines = []
     blob = bytearray()
     seen = set()
-    for kind, p in collect(root):
+    pages_ = collect(root)
+    ids = set(p["id"] for _k, p in pages_)
+    for _k, p in pages_:
+        for st in p["steps"]:
+            for to in st.get("l", ()):
+                if to not in ids:
+                    raise SystemExit("page %r links to %r, which no page is" % (p["id"], to))
+    for kind, p in pages_:
         pid = p["id"]
         if pid in seen:
             raise SystemExit("two pages are %r" % pid)

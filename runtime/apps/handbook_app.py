@@ -1,6 +1,7 @@
 # Map (grep -n a name to jump there):
 #   show_page           a page and its first step shown (the rail's pick, a deep link)
 #   searched            the search field's words: the rail lists the pages that hold them
+#   follow              a link in a step's words taken; Back returns (`unlink`)
 #   _fit                a step's sizes for its room: the code as tall as its lines, the picture's scale
 #   copy_code           a step's code, whole, to the clipboard
 #   draw_pic            a step's picture: its code run on the stage, scaled into the canvas
@@ -65,6 +66,7 @@ s = ui.state(
     menu=False,                 # the code's Copy menu is open (`code_menu`)
     body="24 1*", code_row="1*",  # the step's split sizes, as `_fit` worked them out for its room
     query="",                   # the search field's words: the rail lists the pages that hold them
+    links=ui.model(key="k", k="", to=""),   # the step's links in its words' order: the page each opens
 )
 ui.app("Handbook", icon="handbook")
 # The part tabs' words: beside the rail (a desk window, as narrow as 434
@@ -89,6 +91,7 @@ FOUND_MAX = 40
 QUERY_MIN = 2
 
 _book = [None]
+_trail = []                     # (page, step) a link was followed from, the last last: what Back returns to
 _body = [None, ()]              # (page, its steps) inflated last
 _shot = [None, None]             # (key, layer) of the picture drawn last
 _want = [None]                  # (page, deep) the console asked for since the book opened
@@ -164,6 +167,7 @@ def _step(i):
         if st.get(k):
             words += ("\n\n" if words else "") + lang + ": " + st[k]
     s.words = words
+    s.links = [{"k": str(n), "to": to} for n, to in enumerate(st.get("l", ()))]
     code = st.get("c", "").rstrip("\n")
     s.code.set_text(code)
     s.copied = False
@@ -262,6 +266,7 @@ def opened():
     s.missing = not b.ok
     _mode[1] = False
     _want[0] = None
+    del _trail[:]
     if b.ok:
         if _searching():
             _found()
@@ -293,6 +298,7 @@ def _searching():
 
 
 def part_changed():
+    del _trail[:]
     s.query = ""
     _fill(s.part)
     if s.pages:
@@ -307,9 +313,27 @@ def _start():
 def pick(row):
     """A row taken: its page, in place of the rail where one view shows."""
     _want[0] = None
+    del _trail[:]
     show_page(row.id)
     _alone()
     _mode[1] = False
+
+
+def follow(row):
+    """A link in the step's words taken: its page, Back coming back to the
+    step it was taken from (`unlink`)."""
+    if not book().has(row.to):
+        return
+    _trail.append((s.pid, s.step_i))
+    show_page(row.to)
+    _alone()
+
+
+def unlink():
+    """Back after a link: the page and the step it was followed from."""
+    if _trail:
+        pid, step = _trail.pop()
+        show_page(pid, step)
 
 
 def moved(row):
@@ -359,6 +383,7 @@ ui.hook("part_changed", part_changed)
 ui.hook("searched", searched)
 ui.hook("moved", moved, takes="row")
 ui.action("pick", "Open", pick, takes="row")
+ui.action("follow", "Open", follow, takes="row")
 ui.action("prev", "Back a step", prev, when="has_prev", off="grey")
 ui.action("next", "Next step", next_step, when="has_next", off="grey")
 ui.action("copy", "Copy", copy, when="has_code", off="hide", keys=("ctrl+c",), hint="")
@@ -424,7 +449,7 @@ def _step_body(pad=0):
             ui.text_editor("code", look="ring")
             ui.canvas("pic", draw_pic, reads=["pic_gen", "pid", "step_i"], mark=False, shown="has_pic && !stack")
         ui.canvas("pic_under", draw_pic, reads=["pic_gen", "pid", "step_i"], mark=False, shown="has_pic && stack")
-        ui.text_view("words", face="ui", wrap="word")
+        ui.text_view("words", face="ui", wrap="word", links="links", on="follow")
         with ui.row("pager", shown="step_word"):
             ui.stepper("{step_word}", "prev", "next", grow=True)
 
@@ -485,6 +510,7 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
         itself, `leave`)."""
         self._back_to = back
         _want[0] = (pid, deep)
+        del _trail[:]
         _mode[0] = self._two
         e = self.engine
         if ui._NOW.app is e:
@@ -604,8 +630,15 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
             self._damage.all()
 
     def back(self):
-        """A step back inside the book, but none past a page the Editor
-        opened it on: Back leaves for the Editor from there (`leave`)."""
+        """A step back inside the book: to the page a link was followed from
+        first, but none past a page the Editor opened it on: Back leaves for
+        the Editor from there (`leave`)."""
+        if _trail:
+            e = self.engine
+            e.run(unlink, action="console")
+            ui.commit(e)
+            self._damage.all()
+            return True
         if _mode[1] and self._back_to is not None:
             return False
         return uitree_app.App.back(self)
@@ -649,6 +682,7 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
     def close(self):
         uitree_app.App.close(self)
         _want[0] = None
+        del _trail[:]
         _mode[1] = False
         if _shot[1] is not None:
             _shot[1].release()

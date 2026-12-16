@@ -247,7 +247,8 @@ before the image verbs; level 2 adds them: `spr` and `sspr` drawing an Image
 given as their first argument, on the screen and on a layer
 (`cart_verbs.IMAGE_DRAWS`), and `moybyte.images`' `image_sspr`; level 3 adds
 the OS row `moy_present_lut`, a native module's palette frame presented from
-its own memory; level 4 adds the text editor's `look="ring"`. A console
+its own memory; level 4 adds the text editor's `look="ring"`; level 5 a
+prose text view's links (`text_view`'s `links=` and `on=`). A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -499,7 +500,7 @@ pane's right or bottom divider 8 desk units.
 | `empty(title)` | what a page with nothing on it says, centred down the room it has; controls built in it stand under it; its lines wrap at word breaks to the column it stands in (a page, a cell); where its disc would push them past its room (its view, a placed page's stack), its words stand without it | `icon=`, `lines=` |
 | `toast(text)` | a pill over the page's foot, or a banner | `icon=`, `sub=`, `burst=`, `look="flat"` `"badge"` `"secret"`, `key=` the name a host's `rect_of` asks by |
 | `bubble(text)` | a chat message, a stop | `side="in"`/`"out"`, `head=`, `status=`, `signal=`, `tone="failed"`, `lines=`, `on=`, `cut=` |
-| `text_view(name)` | read-only lines of a text state or a model | `wrap=`, `follow=`, `syntax=`, `face=`, `look="well"`, `gutter=` |
+| `text_view(name)` | read-only lines of a text state or a model | `wrap=`, `follow=`, `syntax=`, `face=`, `look="well"`, `gutter=`; with `face="ui"`, a paragraph's words between `"\x01"` and `"\x02"` are a link, each a stop named `"KEY.N"`, and `on=` runs with row N of the model `links=` names (level 5) |
 | `picture(image)` | one picture | `side=`, `icon=`, `tone=`, `look="tile"`, `on=` makes it a stop |
 | `progress(value)` | a bar of an int state | `max=` (required), `label=`, `look="count"` |
 | `month()` | a month's calendar | `year=`, `month=`, `today=`, `prev=`, `next=` |
@@ -1182,7 +1183,7 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 | `stepper` | 2 | tpl | `value` tpl, `prev` action, `next` action, `tone` `"ink"` `"dim"`, `focus` cond |
 | `picture` | 2 | state | `side` int, `on` action, `look` `"tile"`, `icon` tpl, `tone` tpl |
 | `progress` | 2 | state | `max` int, `label` tpl, `look` `"count"` |
-| `text_view` | 2 | state | `wrap` `"cut"` `"word"`, `follow` bool, `gutter` bool, `syntax` `"plain"` `"sgr"` `"python"` `"lua"` `"json"` `"markdown"`, `face` `"ui"` `"title"` `"mono"` `"caption"` `"result"`, `look` `"well"` |
+| `text_view` | 2 | state | `wrap` `"cut"` `"word"`, `follow` bool, `gutter` bool, `syntax` `"plain"` `"sgr"` `"python"` `"lua"` `"json"` `"markdown"`, `face` `"ui"` `"title"` `"mono"` `"caption"` `"result"`, `look` `"well"`, `links` name, `on` action |
 | `month` | 2 | none | `year` int, `month` int, `today` int, `prev` action, `next` action |
 | `button` | 1 | action | `kind` `"normal"` `"primary"` `"danger"` `"tonal"` `"bar"`, `label` tpl, `icon` tpl, `arg` lit, `alone` bool, `span` int, `focus` cond, `marked` cond, `w` int, `tone` tpl, `look` `"hero"` |
 | `link` | 1 | action | `label` tpl, `value` tpl, `icon` tpl, `signal` int, `tag` tpl, `tone` tpl, `swatch` tpl, `sub` tpl, `count` tpl, `mark` tpl, `focus` cond, `acts` cond |

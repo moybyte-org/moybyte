@@ -615,3 +615,83 @@ def test_on_the_desk_a_tap_on_the_field_and_a_click_on_a_row_find_and_open_a_pag
     drv.frame(DT)
     drv.frame(DT)
     assert H.s.pid == ids[i] and [r.id for r in H.s.pages] == ids
+
+
+# -- links ----------------------------------------------------------------------------
+
+def test_a_link_in_a_pages_words_is_marked_and_names_its_page_and_one_to_no_page_fails():
+    """`[words](#id)` in a page's words: the words between the prose view's
+    link marks, the step's "l" naming the page; Start here's pages link
+    where they name each other, and a link to no page fails the build."""
+    got = handbook_source.pages("## A\n<!-- id=a -->\n### S\nSee [the desk](#desk) and [*Settings*](#settings).\n",
+                                "start.md")
+    st = got[0]["steps"][0]
+    assert st["p"] == "See \x01the desk\x02 and \x01Settings\x02." and st["l"] == ["desk", "settings"]
+    linked = [(pid, i) for pid in BOOK.pages("start") for i, s in enumerate(BOOK.body(pid)["s"]) if s.get("l")]
+    assert len(linked) >= 10, linked
+    for pid, i in linked:
+        assert all(BOOK.has(to) for to in BOOK.body(pid)["s"][i]["l"])
+    with pytest.raises(SystemExit, match="links to 'nowhere'"):
+        src = ROOT / "docs" / "handbook" / "start.md"
+        real = handbook_source._read
+
+        def fake(*parts):
+            text = real(*parts)
+            return text + "\n## Z\n<!-- id=zz -->\n### S\n[x](#nowhere)\n" if parts[-1] == src.name else text
+        handbook_source._read = fake
+        try:
+            handbook_source.build()
+        finally:
+            handbook_source._read = real
+
+
+def test_on_the_desk_a_click_on_a_link_opens_its_page_and_back_returns_to_the_step(tmp_path):
+    """A click on a link in a step's words opens the page it names beside
+    the rail; Back comes back to the page and the step it was taken from,
+    then leaves as before."""
+    import handbook_app as H
+    ws, drv, app = _book(tmp_path, "editor", code=False)
+    e = app.engine
+    cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
+    assert [r.to for r in H.s.links] == ["hero"]
+    x, y, w, h = e._ui.box("words.0")
+    drv.click(cx + x + w // 2, cy + y + h // 2)
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.pid == "hero" and H.s.title == "Draw a hero"
+    assert app.back() is True
+    drv.frame(DT)
+    assert H.s.pid == "editor" and H.s.step_i == 0
+
+
+def test_on_a_handheld_the_keys_reach_a_link_follow_it_and_back_returns(tmp_path):
+    """The T-Deck's keys: a page alone over the rail, its link a stop the
+    keys reach (lit while focused); A follows it to its page, still alone
+    over the rail, and Back comes back to the step it was taken from before
+    it goes back to the rail."""
+    import handbook_app as H
+    from test_shift_apps import Pair, clock  # noqa: F401 -- the pair's clock
+    p = Pair(tmp_path, "handbook", 2)
+    ws = p.a
+    app = ws.app("handbook")
+    for c in (p.a, p.b):
+        c.app("handbook").show("apps", deep=False)
+    for _ in range(3):
+        p.frame()
+    assert len(app.engine.pages) == 2
+    p.keys("up", 1)                                    # from the stepper, up into the words
+    f = app.engine._focus_key()
+    assert f.startswith("words."), f
+    to = H.s.links[int(f.split(".")[1])].to
+    p.keys("a", 1)
+    for _ in range(3):
+        p.frame()
+    assert H.s.pid == to != "apps" and len(app.engine.pages) == 2
+    p.keys("b", 1)
+    for _ in range(3):
+        p.frame()
+    assert H.s.pid == "apps" and len(app.engine.pages) == 2
+    p.keys("b", 1)
+    for _ in range(3):
+        p.frame()
+    assert len(app.engine.pages) == 1

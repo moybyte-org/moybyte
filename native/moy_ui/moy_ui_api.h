@@ -996,6 +996,14 @@ enum {
 // lays its prose on a part's well (moy_ui_well), in from the page's sides,
 // its paragraphs one under the next and its foot fading where they run on.
 enum { MOY_UI_TXF_MONO = 0, MOY_UI_TXF_UI = 1 };
+// A prose view's paragraph marks a link's words between MOY_UI_LINK_OPEN and
+// MOY_UI_LINK_CLOSE (the marks draw nothing): the words drawn as a link
+// (moy_ui_prose_links), each link a stop of its own named "KEY.N" (the
+// view's key, the link's count from 0) where its first line lies, lit while
+// focused or held; a view with links takes no keys of its
+// own. At most MOY_UI_PROSE_LINKS in a view; past them the words are plain.
+#define MOY_UI_LINK_OPEN 0x01
+#define MOY_UI_LINK_CLOSE 0x02
 // MOY_UI_TXO_KEYS 1: a view whose rows run past it is a focus stop (no
 // ring): Up and Down scroll it a line while it has rows that way, then step
 // focus on as a list's ends do; PgUp and PgDn scroll it a page less a line,
@@ -1019,6 +1027,9 @@ int32_t moy_ui_api_text_view(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_spa
                              const moy_ui_lines_t *L, const int32_t *opt,
                              const moy_ui_span_t *marks, const moy_ui_over_t *o,
                              int32_t out[2]);
+// The link of prose view `id` its last pass activated (a tap, A or Enter on
+// it), counted from 0 across its paragraphs; -1 none. Reading it spends it.
+int32_t moy_ui_api_text_link(const moy_ui_ctx_t *c, moy_ui_span_t id);
 // The text cell under (px, py) in view `id` as its last pass drew it: its
 // line and column into out, 1; 0 where the point lies off its rows (a
 // column left of the text is 0, past a row's end that row's end where it

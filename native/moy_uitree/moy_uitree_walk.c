@@ -1439,6 +1439,8 @@ static void draw_field(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k,
         fire(e, field_enter(e, c, N->on), k, -1, -1, NULL);
 }
 
+static int te_prop(uit_t *e, int k, const char *name, int pk);
+
 // A text view's lines: a model's rows (each its text field), or a text cut at its newlines (none
 // for an empty text), where each starts kept while the text's version holds.
 typedef struct {
@@ -1502,6 +1504,11 @@ static UIT_OWN_FRAME void draw_text_view(uit_t *e, moy_ui_ctx_t *c, const moy_ui
     int32_t box[4];
     if (moy_ui_api_box(c, span_of(id, strlen(id)), box))
         e->tv_stop_now = 1;
+    // a link its pass activated: on= with that row of links=
+    int32_t lk = N->on >= 0 ? moy_ui_api_text_link(c, span_of(id, strlen(id))) : -1;
+    int lm = lk >= 0 ? te_prop(e, k, "links", PK_LIT) : -1;
+    if (lm >= 0 && lk < e->slots[lm].nrows && uit_act_can(e, N->on, lm, lk))
+        fire(e, N->on, k, lm, lk, NULL);
 }
 
 // A label's rows as the toolkit's labels, drawn; or with `h`, measured (their steps added to *h).

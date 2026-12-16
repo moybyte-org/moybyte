@@ -1999,6 +1999,45 @@ int moy_ui_text_block(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, i
 
 int moy_ui_prose(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, int role, int tone,
                  int y0, int y1, int fs, int desk, int draw, int *pitch) {
+    return moy_ui_prose_links(s, b, t, role, tone, y0, y1, fs, desk, draw, pitch, NULL);
+}
+
+// A line of prose from x at row y (`lh` tall), bytes [lo, hi) of the
+// paragraph `p`, its links' parts in the link's ink and underlined, a lit
+// one on the selection's fill; each link's box where it starts on the line.
+static void prose_line(pd_t *d, const pf_t *f, const uint8_t *p, size_t lo, size_t hi, int x,
+                       int y, int lh, int room, uint16_t c, int sc, const moy_ui_plinks_t *L) {
+    uint16_t lc = pal(d, tok(d, MOY_UI_T_INK_ACCENT, MOY_UI_T_ACCENT));
+    uint16_t sel = pal(d, tok(d, MOY_UI_T_SELECTION, MOY_UI_T_ACCENT));
+    uint16_t sel_ink = pal(d, tok(d, MOY_UI_T_SELECTION_INK, MOY_UI_T_SURFACE));
+    int under = y + moy_ui_fdiv(lh - f->line * sc, 2) + f->ascent * sc + sc;
+    size_t at = lo;
+    for (int k = 0; k < L->n && at < hi; k++) {
+        size_t a = L->at[2 * k], e = L->at[2 * k + 1];
+        if (e <= at || a >= hi) {
+            continue;
+        }
+        a = a < at ? at : a;
+        e = e > hi ? hi : e;
+        x += text(d, f, p + at, a - at, x, y, lh, c, sc);
+        int w = tw(f, p + a, e - a, sc), lit = (L->lit >> k & 1) != 0;
+        if (lit) {
+            moy_target_fill(&d->t, x - sc, y, w + 2 * sc, lh, sel);
+        }
+        text(d, f, p + a, e - a, x, y, lh, lit ? sel_ink : lc, sc);
+        moy_target_fill(&d->t, x, under, w, sc, lit ? sel_ink : lc);
+        x += w;
+        at = e;
+    }
+    if (at < hi) {
+        text(d, f, p + at, hi - at, x, y, lh, c, sc);
+    }
+    (void)room;
+}
+
+int moy_ui_prose_links(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, int role, int tone,
+                       int y0, int y1, int fs, int desk, int draw, int *pitch,
+                       const moy_ui_plinks_t *links) {
     pd_t d;
     open_pd(s, &d, fs, desk);
     pf_t f = font_of(&d, role);
@@ -2012,6 +2051,10 @@ int moy_ui_prose(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, int ro
     uint8_t buf[256];
     size_t at = 0;
     int y = b.y;
+    int nl = links != NULL ? links->n : 0;
+    for (int k = 0; links != NULL && links->box != NULL && k < nl; k++) {
+        links->box[k] = (moy_ui_box_t){0, 0, 0, 0};
+    }
     while (at < t.n) {
         // a window of the paragraph's lines; a full one starts the next at
         // its last line, which a greedy wrap breaks the same from there
@@ -2022,7 +2065,26 @@ int moy_ui_prose(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, int ro
         }
         int all = n <= TEXT_LINES, use = all ? n : TEXT_LINES - 1;
         for (int i = 0; i < use; i++, y += lh) {
+            size_t lo = at + ln[i].off, hi = lo + ln[i].len;
+            int linked = 0;
+            for (int k = 0; k < nl; k++) {
+                size_t a = links->at[2 * k], e = links->at[2 * k + 1];
+                if (a < hi && e > lo) {
+                    linked = 1;
+                    if (links->box != NULL && links->box[k].h == 0) {
+                        size_t from = a > lo ? a : lo, to = e < hi ? e : hi;
+                        int x0 = b.x + tw(&f, t.p + lo, from - lo, sc);
+                        links->box[k] = (moy_ui_box_t){(int16_t)x0, (int16_t)y,
+                                                       (int16_t)tw(&f, t.p + from, to - from, sc),
+                                                       (int16_t)lh};
+                    }
+                }
+            }
             if (!draw || y + lh <= y0 || y >= y1) {
+                continue;
+            }
+            if (linked && !ln[i].collapse) {
+                prose_line(&d, &f, t.p, lo, hi, b.x, y, lh, b.w, c, sc, links);
                 continue;
             }
             moy_ui_span_t part = {t.p + at + ln[i].off, ln[i].len};
