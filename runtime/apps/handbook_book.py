@@ -11,7 +11,9 @@ A step's picture is its code run through the cart API (`cart_api.make_api`)
 on a STAGE_W x STAGE_H layer of the canvas it is drawn on, with the
 Handbook's sample sprites and room, no button held and `rnd` seeded, for the
 frames the step names: the picture is what the code draws, never a stored
-image of it.
+image of it. A step about the console itself shows a frame of it instead
+(its "img", one of the book's PICS: tools/handbook_pictures.py renders them
+from the console, MOY64 indices), drawn through the canvas's image path; a build without it shows the step's words alone.
 """
 
 import json
@@ -48,7 +50,7 @@ class Book:
             data = _data
         if data is not None and not isinstance(data, dict):
             data = {"INDEX": data.INDEX, "BOOK": data.BOOK, "WBITS": data.WBITS,
-                    "SHEET": data.SHEET, "MAP": data.MAP}
+                    "SHEET": data.SHEET, "MAP": data.MAP, "PICS": getattr(data, "PICS", {})}
         if data is None:
             data = _host_data()
         self.ok = data is not None
@@ -56,7 +58,9 @@ class Book:
         self._wbits = data["WBITS"] if data else 10
         self.sheet_hex = data["SHEET"] if data else ""
         self.map_text = data["MAP"] if data else ""
+        self._pics = data.get("PICS", {}) if data else {}
         self.ids = []
+        self._texts = None              # each page's words, lower case, once a search asks
         self._rows = {}
         self._names = {}
         for ln in (data["INDEX"].split("\n") if data else ()):
@@ -97,11 +101,61 @@ class Book:
         answers to), or None."""
         return self._names.get(word)
 
+    def find(self, query, most):
+        """The pages whose title, headings, words or code hold `query`, case
+        and hyphen blind (`_fold`): the titles' first, then the rest, each in the book's order;
+        at most `most`. Each page's text is read once, at the first search
+        (`_text`)."""
+        q = _fold(query.strip())
+        if not q:
+            return []
+        texts = self._text()
+        first = [p for p in self.ids if q in _fold(self._rows[p][2])]
+        rest = [p for p in self.ids if p not in first and q in texts[p]]
+        return (first + rest)[:most]
+
+    def _text(self):
+        if self._texts is None:
+            t = {}
+            for pid in self.ids:
+                b = self.body(pid)
+                parts = [b["t"]]
+                for st in b["s"]:
+                    for k in ("h", "p", "c", "py", "lua"):
+                        if st.get(k):
+                            parts.append(st[k])
+                t[pid] = _fold("\n".join(parts))
+            self._texts = t
+        return self._texts
+
     def body(self, pid):
         """A page's body: {"t": title, "s": [step, ...]}, each step
         {"h", "p", "c", "pic", "f", "py", "lua"} as the sources give it."""
         _k, _g, _t, _tab, off, n = self._rows[pid]
         return json.load(_inflate(self._blob[off:off + n], self._wbits))
+
+
+    def picture_size(self, name):
+        """Picture `name`'s (w, h), or None where the book has none of that
+        name."""
+        got = self._pics.get(name)
+        return (got[0], got[1]) if got is not None else None
+
+    def picture(self, name):
+        """Picture `name` as an Image of MOY64 indices, inflated now; None
+        where the book has none of that name."""
+        got = self._pics.get(name)
+        if got is None:
+            return None
+        from moy_image import Image
+        w, h, blob = got
+        return Image(w, h, _inflate(blob, self._wbits).read(w * h))
+
+
+def _fold(text):
+    """Text as a search compares it: lower case, its hyphens gone ("Wi-Fi"
+    is found by "wifi")."""
+    return text.lower().replace("-", "")
 
 
 def _inflate(blob, wbits):

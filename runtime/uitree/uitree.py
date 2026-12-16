@@ -1498,7 +1498,8 @@ SCHEMA = {
     "picture": dict(_C, image="image", icon="text", side="int", tone="text", on="action0", look="lit"),
     "progress": dict(_C, label="text", value="int", max="int", look="lit"),
     "empty": dict(_C, icon="text", title="text", lines="texts"),
-    "text_view": dict(_C, wrap="lit", follow="lit", syntax="lit", face="lit", look="lit", gutter="lit"),
+    "text_view": dict(_C, wrap="lit", follow="lit", syntax="lit", face="lit", look="lit", gutter="lit",
+                      links="lit", on="action1"),
     "dialog": dict(_C, title="text", buttons="lit", kind="lit", look="lit", labels="texts"),
     "popover": dict(_C, anchor="text", w="int", close="action0", wash="lit", at="text"),
     "menu": dict(_C, caption="text"),
@@ -1749,7 +1750,11 @@ def text_view(name, **p):
     between paragraphs (no syntax); with `look="well"` its prose lies on a
     part's well, its paragraphs one under the next, its foot fading where
     they run on. A view whose text runs past it is a
-    stop: the arrows scroll it a line, PgUp and PgDn a page (L7)."""
+    stop: the arrows scroll it a line, PgUp and PgDn a page (L7). In prose
+    a paragraph marks a link's words between "\x01" and "\x02": each is
+    drawn as a link and is a stop of its own (the view then takes no keys of
+    its own), and a tap, A or Enter on link k runs `on=` with row k of the
+    model `links=` names."""
     where = _caller()
     if p.get("face", "mono") not in ("mono", "ui"):
         raise UIError("N01", "ui.text_view face=%r" % (p["face"],), where=where,
@@ -2351,7 +2356,8 @@ def text_editor(name, **p):
     """The text editor node over the document `name` (a ui.doc): typed keys go
     into it with no app code; find= names the query's text state, marks= a
     model of (line, kind, words) it marks in the gutter and on the line,
-    look="ring" a ring round its rows where the ground is their surface."""
+    look="ring" a ring round its rows where the ground is their surface, a
+    light theme's rows inside it on the theme's sunk well."""
     where = _caller()
     _state_name(name, (Doc,), "ui.text_editor", where)
     return _node("text_editor", name, p, where)

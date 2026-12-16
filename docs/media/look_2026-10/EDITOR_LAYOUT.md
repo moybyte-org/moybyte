@@ -40,7 +40,9 @@ holds and the picture shows the parts.
   Settings everywhere (the pictures say Make it mine and Config).
 - **Q-03, flags.** A sprite's eight flags are toggles: a row in the desk's
   Sprite pane, with (on a tall pane) a line under it saying what they are for (`fget` reads
-  one, `fset` sets it), a Flags row in the handheld sprite tab's more menu.
+  one, `fset` sets it), and on a handheld the same row of discs in the sprite tab's head, between
+  "Sprite N" and its steps (2026-12-16, #378: the more menu's Flags row was never built, and a
+  Build a room chapter that turns flag 0 on needs it in reach).
 - **Q-04, keys first.** The build starts with the keyboard it needs: a key
   event carries its key and its modifiers on the host, the web build and
   BLE keyboards, and Super acts on its release, so it can lead chords.
@@ -204,8 +206,8 @@ system menu's HANDBOOK row is the Editor's Help on a handheld. Settings' glyph i
 - **Blocks:** the object picker, the outline, "+ add block", the tools and
   See code, the door to the Code tab.
 - **Code:** step 23's tab under the one bar.
-- **Sprites:** step 24's arrangement under the one bar; `_more` opens the
-  more menu, which gains a Flags row (the sprite's 8 flags).
+- **Sprites:** step 24's arrangement under the one bar, the sprite's 8 flags in its head
+  row (Q-03); `_more` opens the more menu.
 - **Map:** the map, the brush palette (‹ 1 / 4 ›), the tile and cell, hold
   to pick, or while Select is the tool Copy, Cut, Paste, Flip, Flip over
   and Rotate; pen, box, fill, select, erase, the brush (a square glyph) and

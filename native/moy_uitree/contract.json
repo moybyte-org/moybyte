@@ -1472,6 +1472,14 @@
     "look": {
      "type": "word:well",
      "level": 2
+    },
+    "links": {
+     "type": "name",
+     "level": 2
+    },
+    "on": {
+     "type": "action",
+     "level": 2
     }
    }
   },

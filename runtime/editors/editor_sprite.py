@@ -2,8 +2,9 @@
 handheld's tab and a desk Editor's Sprite pane alike
 (docs/media/look_2026-10/EDITOR_LAYOUT.md's Art).
 
-The handheld's: "Sprite N" with the sprite before and after (‹ n ›) and
-its size, which opens the pickers; the grid, the palette's two columns and
+The handheld's: "Sprite N", the sprite's eight flags (the desk's toggles,
+their word where the head has room), the sprite before and after (‹ n ›)
+and its size, which opens the pickers; the grid, the palette's two columns and
 the sprite map; the tool row (pen, fill, shape, select, stamp, more) with
 load, save and to-Files and the status at the foot. The desk pane's (its
 header the desk's): the tool row at its head, the grid and the palette,
@@ -201,6 +202,8 @@ def sprite_page():
         ui.empty("No sprites", icon="art", lines=["This cart has no sprite sheet"], shown="none")
         with ui.row("head", pad="{pad}", gap="{gap}", shown="!none && !pane"):
             ui.label("Sprite {n}", tone="dim")
+            ui.canvas("flags", _draw_flags, h="{flags_h}", keys=flags_keys, pointer="flags_tap",
+                      mark=False)
             _steps()
             ui.button("pickers", label="Size {size}", kind="bar", marked="pop=pickers")
         with ui.row("tools", pad="{pad}", gap=0, shown="!none && pane"):

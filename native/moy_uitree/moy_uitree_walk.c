@@ -1439,6 +1439,8 @@ static void draw_field(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k,
         fire(e, field_enter(e, c, N->on), k, -1, -1, NULL);
 }
 
+static int te_prop(uit_t *e, int k, const char *name, int pk);
+
 // A text view's lines: a model's rows (each its text field), or a text cut at its newlines (none
 // for an empty text), where each starts kept while the text's version holds.
 typedef struct {
@@ -1502,6 +1504,11 @@ static UIT_OWN_FRAME void draw_text_view(uit_t *e, moy_ui_ctx_t *c, const moy_ui
     int32_t box[4];
     if (moy_ui_api_box(c, span_of(id, strlen(id)), box))
         e->tv_stop_now = 1;
+    // a link its pass activated: on= with that row of links=
+    int32_t lk = N->on >= 0 ? moy_ui_api_text_link(c, span_of(id, strlen(id))) : -1;
+    int lm = lk >= 0 ? te_prop(e, k, "links", PK_LIT) : -1;
+    if (lm >= 0 && lk < e->slots[lm].nrows && uit_act_can(e, N->on, lm, lk))
+        fire(e, N->on, k, lm, lk, NULL);
 }
 
 // A label's rows as the toolkit's labels, drawn; or with `h`, measured (their steps added to *h).
@@ -6394,7 +6401,7 @@ static int32_t te_error(uit_t *e, int k, const char **words)
 
 // Text editor `k`'s rows in `r`: whole lines, the floor under them the surface's, inside a ring
 // where look="ring" sets them off from a ground that is that surface (a window's body, a theme
-// whose panel is it). The view's words go back to the document (uit_te_view), and where a
+// whose panel is it), a light theme's rows inside it on its sunk well (#378). The view's words go back to the document (uit_te_view), and where a
 // popover shows, its caret and its word are anchors ("KEY.caret", "KEY.word").
 static UIT_OWN_FRAME void draw_text_editor(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k,
                                            const int32_t r[4])
@@ -6407,8 +6414,11 @@ static UIT_OWN_FRAME void draw_text_editor(uit_t *e, moy_ui_ctx_t *c, const moy_
     moy_ui_span_t id = span_of(key, strlen(key));
     int fs = e->fs;
     int32_t x = r[0], y = r[1], w = r[2], h = r[3];
+    int ground = MOY_UI_T_SURFACE;
     if ((N->lit & TE_RING) &&
         (c->win == 1 || moy_ui_token(s->look, MOY_UI_T_PANEL) == moy_ui_token(s->look, MOY_UI_T_SURFACE))) {
+        if (!moy_ui_marks()->dark && moy_ui_token(s->look, MOY_UI_T_SUNK) >= 0)
+            ground = MOY_UI_T_SUNK;     // a light theme's rows on its sunk well, never white on white
         fill_token(s, x, y, w, fs, MOY_UI_T_BORDER);
         fill_token(s, x, y + h - fs, w, fs, MOY_UI_T_BORDER);
         fill_token(s, x, y + fs, fs, h - 2 * fs, MOY_UI_T_BORDER);
@@ -6420,7 +6430,7 @@ static UIT_OWN_FRAME void draw_text_editor(uit_t *e, moy_ui_ctx_t *c, const moy_
     int32_t cell = m[0], lh = m[2] > 0 ? m[2] : 1;
     int32_t lines = h / lh > 1 ? h / lh : 1;
     if (lines * lh < h) {
-        fill_token(s, x, y + lines * lh, w, h - lines * lh, MOY_UI_T_SURFACE);
+        fill_token(s, x, y + lines * lh, w, h - lines * lh, ground);
         h = lines * lh;
     }
     int g = te_prop(e, k, "gutter", PK_COND);
@@ -6446,6 +6456,7 @@ static UIT_OWN_FRAME void draw_text_editor(uit_t *e, moy_ui_ctx_t *c, const moy_
     opt[MOY_UI_TXO_SYNTAX] = d->lang;
     opt[MOY_UI_TXO_MARK] = 1;           // the caret's line marked
     opt[MOY_UI_TXO_PAN] = 1;            // the wheel across pans its columns
+    opt[MOY_UI_TXO_BG] = ground;
     opt[MOY_UI_TXO_ERR_LINE] = te_error(e, k, &err);
     opt[MOY_UI_TXO_GUTTER] = gutter;
     opt[MOY_UI_TXO_CARET_LINE] = d->row;

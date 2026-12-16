@@ -1,8 +1,10 @@
 # Map (grep -n a name to jump there):
 #   show_page           a page and its first step shown (the rail's pick, a deep link)
+#   searched            the search field's words: the rail lists the pages that hold them
+#   follow              a link in a step's words taken; Back returns (`unlink`)
 #   _fit                a step's sizes for its room: the code as tall as its lines, the picture's scale
 #   copy_code           a step's code, whole, to the clipboard
-#   draw_pic            a step's picture: its code run on the stage, scaled into the canvas
+#   draw_pic            a step's picture: its code run on the stage, or its frame of the console, scaled into the canvas
 #   book_page           the root page: the rail beside the page, or the rail
 #   step_page           a page alone, pushed over the rail where one view shows
 #   HandbookAppLayer    the app's Layer, and the deep links the Editor opens it with
@@ -18,7 +20,11 @@ First game (five chapters, each a few minutes and each ending in a game
 that runs); Tricks (collisions, damage, sparks, juice, sound); and the Verb
 reference, a page per verb of docs/moy_cart_api.md. The pages are
 `handbook_book`'s, built from their sources at build time; a step shows its words, its code and its picture,
-the picture being that code run (`handbook_book.run`). The code box is as
+the picture being that code run (`handbook_book.run`). A search field
+over the rail finds pages across the parts by their words
+(`handbook_book.Book.find`): while it holds two letters or more the rail
+lists what it found, grouped by part, and a part's tab taken clears it.
+The code box is as
 tall as its snippet where the room allows (`_fit`), and its text is the
 Code tab's to take: a read-only text editor (`ui.text_editor` over a
 `ui.doc`) a mouse selects in, Ctrl+C copying the selection to the console's
@@ -43,6 +49,7 @@ import ui_draw as _ud
 from editors_code import TextMouse
 from ticks import _ticks_ms
 import handbook_book as _hb
+from moy_image import Image
 
 PARTS = ("start", "first", "tricks", "verbs")
 
@@ -57,8 +64,11 @@ s = ui.state(
     has_code=False, has_pic=False, has_prev=False, has_next=False,
     step_word="", pic_gen=0, missing=False,
     stack=False,                # the picture under the code (`_fit`: the room is taller than wide)
+    pic_row=False,              # the picture in a row of its own: under the code, or a step with none
     menu=False,                 # the code's Copy menu is open (`code_menu`)
     body="24 1*", code_row="1*",  # the step's split sizes, as `_fit` worked them out for its room
+    query="",                   # the search field's words: the rail lists the pages that hold them
+    links=ui.model(key="k", k="", to=""),   # the step's links in its words' order: the page each opens
 )
 ui.app("Handbook", icon="handbook")
 # The part tabs' words: beside the rail (a desk window, as narrow as 434
@@ -66,6 +76,8 @@ ui.app("Handbook", icon="handbook")
 ui.labels("PARTS", {"start": "Start here", "first": "First game", "tricks": "Tricks",
                     "verbs": "Verb reference"})
 ui.labels("PARTS_SHORT", {"start": "Start", "first": "First game", "tricks": "Tricks", "verbs": "Verbs"})
+# A found page's group: its part's tab.
+_PART_WORD = {"start": "Start here", "first": "First game", "tricks": "Tricks", "verbs": "Verbs"}
 ui.derive("two", cond="@desk && @wide")          # the rail beside the page
 ui.derive("one", cond="!two")
 ui.derive("stepping", cond="two && step_word")
@@ -76,10 +88,16 @@ _TAB_PAGES = {"code": "move", "scene": "v.scene"}
 
 # The line under each row of a part.
 _SUBS = {"start": "", "first": "Chapter %d", "tricks": "", "verbs": ""}
+# The most pages a search lists, and the fewest letters it looks for.
+FOUND_MAX = 40
+QUERY_MIN = 2
 
 _book = [None]
+_trail = []                     # (page, step) a link was followed from, the last last: what Back returns to
 _body = [None, ()]              # (page, its steps) inflated last
 _shot = [None, None]             # (key, layer) of the picture drawn last
+_img = [None]                    # the step's frame of the console, (w, h), or None
+_fresh = [False]                 # a picture new this frame: drawn again on the next (HandbookAppLayer.draw)
 _want = [None]                  # (page, deep) the console asked for since the book opened
 # [the rail beside the page (the layer's last relayout: desk, wider than
 # tall, as @desk && @wide), opened on a page by the Editor: Back past it
@@ -108,6 +126,33 @@ def _fill(part):
     s.pages = rows
 
 
+def search(query):
+    """The pages whose words hold `query`, across every part and case
+    blind: those whose title holds it first, then the rest, each in the
+    book's order; at most FOUND_MAX (`handbook_book.Book.find`)."""
+    return book().find(query, FOUND_MAX)
+
+
+def _found():
+    """The rail as the search found it: the matching pages, grouped by
+    their part's tab."""
+    rows = []
+    for pid in search(s.query):
+        rows.append({"id": pid, "title": book().title(pid), "group": _PART_WORD[book().kind(pid)],
+                     "sub": ""})
+    s.pages = rows
+
+
+def searched():
+    """The search field's words moved: the rail lists what they find, or
+    the part's pages again once they are fewer than QUERY_MIN letters."""
+    if len(s.query.strip()) >= QUERY_MIN:
+        _found()
+    else:
+        _fill(s.part)
+    ui.focus("query")       # the rail's cursor, its row gone, would take focus out of the typing
+
+
 def _steps(pid):
     """Page `pid`'s steps, inflated once while it is the page on show."""
     if _body[0] != pid:
@@ -126,11 +171,13 @@ def _step(i):
         if st.get(k):
             words += ("\n\n" if words else "") + lang + ": " + st[k]
     s.words = words
+    s.links = [{"k": str(n), "to": to} for n, to in enumerate(st.get("l", ()))]
     code = st.get("c", "").rstrip("\n")
     s.code.set_text(code)
     s.copied = False
     s.has_code = bool(code)
-    s.has_pic = bool(st.get("pic") and code)
+    _img[0] = None if code else book().picture_size(st.get("img", ""))
+    s.has_pic = bool(st.get("pic") and code) or _img[0] is not None
     s.has_prev = i > 0
     s.has_next = i + 1 < len(steps)
     s.step_word = "Step %d of %d" % (i + 1, len(steps)) if len(steps) > 1 else ""
@@ -142,6 +189,8 @@ _HEAD = 24              # the step's heading, Copy beside it (a split's size: th
 _STEPPER = 24           # the stepper at its foot
 _RAIL = 170             # the rail beside the page
 _TABS = 28              # the part tabs over it
+_FIELD = 28             # the search field over the rail (a handheld's, _FIELD_HH, at its scale)
+_FIELD_HH = 22
 _GAP = 6                # between a step's rows and cells (a spacing: pixels at 1x)
 _PAD = 8                # a split's pad, round the page's cells
 
@@ -174,6 +223,15 @@ def _fit():
     foot = step + gap if s.step_word else 0
     sizes = [head]
     pw = 0
+    row = False
+    if _img[0] is not None:     # a frame of the console: under the heading, the words keep three lines
+        sw, sh = _img[0][0] * su, _img[0][1] * su
+        room = bh - head - foot - 2 * gap - 3 * lh * 3 // 2
+        k = min(bw // sw, room // sh)
+        ph = sh * k if k > 0 else max(0, min(bw * sh // sw, room))
+        if ph:
+            sizes.append(ph)
+            row = True
     if s.has_code:
         sw, sh = _hb.STAGE_W * su, _hb.STAGE_H * su
         need = s.code.lines * lh
@@ -195,9 +253,11 @@ def _fit():
         sizes.append(ch)
         if stack and ph:
             sizes.append(ph)
+            row = True
     sizes.append(-1)
     if foot:
         sizes.append(step)
+    s.pic_row = row
     s.body = " ".join(["1*" if v < 0 else str(v // su) for v in sizes])
     s.code_row = "1* %d" % (pw // su) if pw else "1*"
 
@@ -208,7 +268,7 @@ def show_page(pid, step=0):
     if not b.ok or not b.has(pid):
         return
     part = b.kind(pid)
-    if s.part != part:
+    if s.part != part and not _searching():
         s.part = part
         _fill(part)
     s.sel = pid
@@ -222,8 +282,12 @@ def opened():
     s.missing = not b.ok
     _mode[1] = False
     _want[0] = None
+    del _trail[:]
     if b.ok:
-        _fill(s.part)
+        if _searching():
+            _found()
+        else:
+            _fill(s.part)
         if not any(r.id == s.sel for r in s.pages) and s.pages:
             s.sel = s.pages[0].id
         show_page(s.sel)
@@ -245,7 +309,13 @@ def _alone():
         ui.push(step_page)
 
 
+def _searching():
+    return len(s.query.strip()) >= QUERY_MIN
+
+
 def part_changed():
+    del _trail[:]
+    s.query = ""
     _fill(s.part)
     if s.pages:
         show_page(s.pages[0].id)
@@ -259,9 +329,27 @@ def _start():
 def pick(row):
     """A row taken: its page, in place of the rail where one view shows."""
     _want[0] = None
+    del _trail[:]
     show_page(row.id)
     _alone()
     _mode[1] = False
+
+
+def follow(row):
+    """A link in the step's words taken: its page, Back coming back to the
+    step it was taken from (`unlink`)."""
+    if not book().has(row.to):
+        return
+    _trail.append((s.pid, s.step_i))
+    show_page(row.to)
+    _alone()
+
+
+def unlink():
+    """Back after a link: the page and the step it was followed from."""
+    if _trail:
+        pid, step = _trail.pop()
+        show_page(pid, step)
 
 
 def moved(row):
@@ -308,8 +396,10 @@ def close_menu():
 
 ui.hook("opened", opened)
 ui.hook("part_changed", part_changed)
+ui.hook("searched", searched)
 ui.hook("moved", moved, takes="row")
 ui.action("pick", "Open", pick, takes="row")
+ui.action("follow", "Open", follow, takes="row")
 ui.action("prev", "Back a step", prev, when="has_prev", off="grey")
 ui.action("next", "Next step", next_step, when="has_next", off="grey")
 ui.action("copy", "Copy", copy, when="has_code", off="hide", keys=("ctrl+c",), hint="")
@@ -317,16 +407,21 @@ ui.action("copy_code", "Copy all", copy_code, when="has_code", off="hide", hint=
 ui.action("close_menu", "Close", close_menu, hint="")
 
 
+def _pic_again():
+    s.pic_gen += 1
+
+
 def draw_pic(cv, x, y, w, h):
     """The step's picture: its code run on the stage (`handbook_book.run`)
-    once a step, and the layer drawn at the largest whole scale the canvas
-    holds (smaller, shrunk), centred across at its top, level with the
-    code's first line; a picture that did not draw says so."""
+    once a step, or the frame of the console it names (`Book.picture`), and
+    drawn at the largest whole scale the canvas holds (smaller, shrunk),
+    centred across at its top, level with the code's first line; a picture
+    whose code did not draw says so."""
     th = ui.colors()
     key = (s.pid, s.step_i)
     lay = _shot[1]
     if _shot[0] != key:
-        if lay is not None:
+        if lay is not None and not isinstance(lay, Image):
             lay.release()
         lay = None
         steps = _steps(s.pid)
@@ -336,9 +431,12 @@ def draw_pic(cv, x, y, w, h):
                 lay = _hb.run(cv, st["c"], st.get("f", 1), book())
             except Exception:  # noqa: BLE001 -- a picture never takes the page down
                 lay = None
+        elif st.get("img"):
+            lay = book().picture(st["img"])
         _shot[0], _shot[1] = key, lay
-    sw, sh = _hb.STAGE_W, _hb.STAGE_H
-    k = min(w * 4 // (sw * 4), h * 4 // (sh * 4))
+        _fresh[0] = True
+    sw, sh = (lay.w, lay.h) if isinstance(lay, Image) else (_hb.STAGE_W, _hb.STAGE_H)
+    k = min(w // sw, h // sh)
     if k >= 1:
         tw, th_ = sw * k, sh * k
     else:
@@ -349,7 +447,14 @@ def draw_pic(cv, x, y, w, h):
         cv.rectb(tx, ty, tw, th_, th["ink_dim"])
         cv.print("NO PICTURE", tx + 8, ty + 8, th["ink_dim"])
         return
-    cv.blit565_resize(lay._buf, sw, sh, tx, ty, tw, th_)
+    if isinstance(lay, Image):
+        cv.image(lay, 0, 0, sw, sh, tx, ty, tw, th_)
+    else:
+        cv.blit565_resize(lay._buf, sw, sh, tx, ty, tw, th_)
+
+
+def _search():
+    ui.field("", "query", 32, changed="searched", hint="Search the book")
 
 
 def _rows():
@@ -370,8 +475,8 @@ def _step_body(pad=0):
         with ui.split("row", sizes="{code_row}", gap=_GAP, pad=0, shown="has_code"):
             ui.text_editor("code", look="ring")
             ui.canvas("pic", draw_pic, reads=["pic_gen", "pid", "step_i"], mark=False, shown="has_pic && !stack")
-        ui.canvas("pic_under", draw_pic, reads=["pic_gen", "pid", "step_i"], mark=False, shown="has_pic && stack")
-        ui.text_view("words", face="ui", wrap="word")
+        ui.canvas("pic_under", draw_pic, reads=["pic_gen", "pid", "step_i"], mark=False, shown="pic_row")
+        ui.text_view("words", face="ui", wrap="word", links="links", on="follow")
         with ui.row("pager", shown="step_word"):
             ui.stepper("{step_word}", "prev", "next", grow=True)
 
@@ -391,11 +496,15 @@ def book_page():
         with ui.split("col", sizes=(_TABS, "1*"), gap=_GAP, shown="two && !missing"):
             ui.tabs("part", "PARTS", on="part_changed")
             with ui.split("row", sizes=(_RAIL, "1*"), gap=_GAP, pad=0):
-                with ui.group(""):
-                    _rows()
+                with ui.split("col", sizes=(_FIELD, "1*"), gap=_GAP, pad=0):
+                    _search()
+                    with ui.group(""):
+                        _rows()
                 _step_body()
-        with ui.split("col", sizes=(_TABS, "1*"), gap=_GAP, shown="one && !missing"):
+        with ui.split("col", sizes="%d {@desk?%d:%d} 1*" % (_TABS, _FIELD, _FIELD_HH), gap=_GAP,
+                      shown="one && !missing"):
             ui.tabs("part", "PARTS_SHORT", on="part_changed")
+            _search()
             _rows()
         _code_menu()
 
@@ -428,6 +537,7 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
         itself, `leave`)."""
         self._back_to = back
         _want[0] = (pid, deep)
+        del _trail[:]
         _mode[0] = self._two
         e = self.engine
         if ui._NOW.app is e:
@@ -546,9 +656,33 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
             ui.commit(e)
             self._damage.all()
 
+    @property
+    def view_owed(self):
+        return _fresh[0] or self.engine.view_owed
+
+    def idle_step(self):
+        """A step's picture new last frame draws once more, on the next
+        frame (`view_owed`): the frame it first drew in grounded its row
+        after it where the row had not been there the frame before."""
+        if _fresh[0]:
+            _fresh[0] = False
+            e = self.engine
+            e.run(_pic_again, action="console")
+            ui.commit(e)
+            self._damage.all()
+            return
+        uitree_app.App.idle_step(self)
+
     def back(self):
-        """A step back inside the book, but none past a page the Editor
-        opened it on: Back leaves for the Editor from there (`leave`)."""
+        """A step back inside the book: to the page a link was followed from
+        first, but none past a page the Editor opened it on: Back leaves for
+        the Editor from there (`leave`)."""
+        if _trail:
+            e = self.engine
+            e.run(unlink, action="console")
+            ui.commit(e)
+            self._damage.all()
+            return True
         if _mode[1] and self._back_to is not None:
             return False
         return uitree_app.App.back(self)
@@ -592,7 +726,8 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
     def close(self):
         uitree_app.App.close(self)
         _want[0] = None
+        del _trail[:]
         _mode[1] = False
-        if _shot[1] is not None:
+        if _shot[1] is not None and not isinstance(_shot[1], Image):
             _shot[1].release()
         _shot[0] = _shot[1] = None

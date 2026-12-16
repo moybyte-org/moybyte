@@ -301,6 +301,8 @@ def _devices_reset(m):
 
 
 def _handbook_reset(m):
+    m.s._v["part"] = m.PARTS[0]     # the part the book was left on, which its next open keeps
+    m._mode[0] = m._mode[1] = False  # the rail beside the page, as the last console's window laid it
     m.s._v["code"].ed.clip = None   # the console's clipboard, which `open` lends it
 
 

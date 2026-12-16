@@ -103,11 +103,12 @@ def test_every_public_table_moves_the_fingerprint_and_prose_does_not():
     assert api_level.fingerprint(_tables_with("os_calls", same)) == base
 
 
-def test_the_api_is_frozen_at_level_4_with_the_image_verbs():
+def test_the_api_is_frozen_at_level_5_with_the_image_verbs():
     """Level 1 is the API before the image verbs; level 2 adds them, and
     the game table holds them, so neither moves without a bump; level 3
-    adds the OS row moy_present_lut; level 4 the text editor's look="ring"."""
-    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (4, True)
+    adds the OS row moy_present_lut; level 4 the text editor's look="ring";
+    level 5 a prose text view's links (links=, on=)."""
+    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (5, True)
     game = api_level.game_table()
     assert game["image_draws"] == ["spr", "sspr"]
     assert ["image_sspr", "(iiiiiiiiiii)"] in game["extensions"]["moybyte.images"]

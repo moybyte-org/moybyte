@@ -117,8 +117,8 @@ class PaintLayout(LayoutBase):
     preview's heights. The T-Deck's 320x240 is measured by the same
     formulas as every canvas.
 
-    The handheld's arrangement stacks the head row, the grid's row, the
-    foot row and the band; the pane's the tool row, the grid's row, the
+    The handheld's arrangement stacks the head row (the flags in it, a
+    row's height a flag), the grid's row, the foot row and the band; the pane's the tool row, the grid's row, the
     sprite's row, the flags, their line of help and the preview (a tall
     pane's) and the band
     (the band under an input with keys, `keys`)."""
@@ -159,7 +159,9 @@ class PaintLayout(LayoutBase):
             col = 300 if desk else 120 * fs       # the map's least width
             hroom = ch - 2 * row - band
             wroom = (cw - 2 * self.pad - 2 * self.gap - col) * 144 // 166
-            self.flags_h = self.preview_h = self.flag_cell = 0
+            # the flags in the head row, beside the sprite's number: a disc a row's height apart
+            self.flag_cell = self.flags_h = row
+            self.preview_h = 0
         span = max(48, 48 * (min(hroom, wroom) // 48))
         self.span = span
         # ...on either side, and over and under it as far as its room
@@ -338,7 +340,7 @@ class PaintLayer(Layer):
             vals = (True, lay.pane, lay.tall, "0", "", "", "other", "oval", False, False, "none",
                     False, 0, "1", lay.pad1, lay.mpad1, lay.gap1, lay.grid[0], lay.grid[1],
                     lay.words, lay.sw,
-                    lay.pal[0], lay.pal[1], lay.pitch, lay.flags_h,
+                    lay.pal[0], lay.pal[1], lay.pitch, lay.flags_h // lay.unit,
                     lay.preview_h, 64, lay.more_w, 200, self._keys_shown[1])
         else:
             times = "×" if _ui_font.print_symbols() else "x"
@@ -355,7 +357,7 @@ class PaintLayer(Layer):
                     bool(pe.has_clip), bool(pe.mirror), self._pop or "none", self._shifts,
                     pe.color, str(pe.size), lay.pad1, lay.mpad1, lay.gap1, lay.grid[0],
                     lay.grid[1] // lay.unit, lay.words, lay.sw, lay.pal[0], lay.pal[1],
-                    lay.pitch // lay.unit, lay.flags_h, lay.preview_h, sheet_h // lay.unit,
+                    lay.pitch // lay.unit, lay.flags_h // lay.unit, lay.preview_h, sheet_h // lay.unit,
                     lay.more_w, pick_w,
                     self._keys_shown[1])
         if vals != self._shown:
@@ -1025,9 +1027,15 @@ class PaintLayer(Layer):
             self.ws.mark_dirty()
 
     def _flag_pitch(self, w):
+        """The flags' pitch in a canvas `w` wide, and whether their word fits
+        after them: a disc a cell apart where the room holds it, the word
+        dropped before a flag is squeezed under its least pitch."""
         lay = self.layout
         fw = _ui_draw.print_width("Flags", lay.fs) + 12
-        return max(16, min(lay.flag_cell, (w - fw) // 8))
+        fp = min(lay.flag_cell, (w - fw) // 8)
+        if fp >= (16 if lay.desk else 12 * lay.fs):
+            return fp, True
+        return max(1, min(lay.flag_cell, w // 8)), False
 
     def draw_flags(self, cv, x, y, w, h):
         """The sprite's eight flags as toggles (Q-03): a disc in its colour
@@ -1041,13 +1049,16 @@ class PaintLayer(Layer):
         self._flags_w = w
         flags = ws.run.project.flags
         v = flags[pe.n] if flags is not None and pe.n < len(flags) else 0
-        cell = self.layout.flag_cell
-        row = self.layout.flags_h - 4
-        fp = self._flag_pitch(w)
+        cell = min(self.layout.flag_cell, h)
+        row = h - 4 if self.layout.pane else h
+        fp, word = self._flag_pitch(w)
         focused = self._keys() and self.page is not None and self.page._focus_key() == "flags"
         for k in range(8):
             fx = x + k * fp
-            d = max(8, min(fp, cell) - (14 if cell >= 36 else 8))
+            if self.layout.pane:
+                d = max(8, min(fp, cell) - (14 if cell >= 36 else 8))
+            else:
+                d = max(6 * self.layout.fs, min(fp, cell) * 9 // 16)
             ox, oy = fx + (fp - d) // 2, y + (row - d) // 2
             if v >> k & 1:
                 cv.rrect(ox, oy, d, d, d // 2, _FLAG_INKS[k])
@@ -1055,12 +1066,13 @@ class PaintLayer(Layer):
                 cv.rrect(ox, oy, d, d, d // 2, None, th["ink_dim"])
             if focused and k == self._flag:
                 _ui_draw.focus(cv, th, (fx, y + (row - cell) // 2, fp, cell), "cell", ring=True)
-        line = _ui_draw.font("ui")[2] * self.layout.fs
-        cv.print("Flags", x + 8 * fp + 12, y + (row - line) // 2, th["ink_dim"], 1)
+        if word:
+            line = _ui_draw.font("ui")[2] * self.layout.fs
+            cv.print("Flags", x + 8 * fp + 12, y + (row - line) // 2, th["ink_dim"], 1)
 
     def flag_tap(self, x):
         """A tap on the flags, in their coordinates: the flag under it flips."""
-        k = x // self._flag_pitch(self._flags_w)
+        k = x // self._flag_pitch(self._flags_w)[0]
         if 0 <= k < 8:
             self._flag = k
             self._toggle_flag(k)

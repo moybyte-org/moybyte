@@ -1988,7 +1988,7 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
     }
     if ((!strcmp(name, "on") && (kind == UIT_TOGGLE || kind == UIT_SEG || kind == UIT_SLIDER || kind == UIT_CELLS ||
                                  kind == UIT_FIELD || kind == UIT_TABLE || kind == UIT_TABS || kind == UIT_BUBBLE ||
-                                 kind == UIT_PICTURE || kind == UIT_HINTS)) ||
+                                 kind == UIT_PICTURE || kind == UIT_HINTS || kind == UIT_TEXT_VIEW)) ||
         (!strcmp(name, "changed") && kind == UIT_FIELD) || (!strcmp(name, "cut") && kind == UIT_BUBBLE) ||
         (!strcmp(name, "close") && (kind == UIT_POPOVER || kind == UIT_ROW || kind == UIT_GROUP)) ||
         ((kind == UIT_MONTH || kind == UIT_STEPPER) && (!strcmp(name, "prev") || !strcmp(name, "next"))) ||
@@ -2004,6 +2004,11 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
                 return add_prop(e, node, name, src, repr, PK_ACT, a);
             }
         return uit_fail(e, UIT_E_NAME, UIT_MSG("%s %s=%s: no such action", "%s %s=%s"), uit_kind_names[kind], name, src);
+    }
+    if (kind == UIT_TEXT_VIEW && !strcmp(name, "links")) {
+        // the model whose row k a prose paragraph's link k is: on= takes it
+        int s = site_state(e, kind, name, src, 1u << UIT_MODEL, 0, "a model");
+        return s < 0 ? s : add_prop(e, node, name, src, repr, PK_LIT, s);
     }
     if (kind == UIT_TEXT_VIEW && !strcmp(name, "field")) {
         // a view of a model: each row's line, this text field

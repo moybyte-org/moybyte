@@ -219,7 +219,58 @@ static int32_t view_pan(const moy_ui_lines_t *L, int32_t left, int32_t notches, 
     return to < 0 ? 0 : to;
 }
 
-// MOY_UI_TXF_UI: the lines as paragraphs of prose in the ui face.
+// A paragraph of a prose view: line `i` of L, and where it marks links
+// (MOY_UI_LINK_OPEN ... MOY_UI_LINK_CLOSE) its text with the marks taken out
+// into `buf` (`cap` bytes), its links' spans into P (at most `room` of them:
+// the rest draw as words), P->n their count. A paragraph longer than `buf`
+// shows as it is.
+static moy_ui_span_t prose_para(const moy_ui_lines_t *L, int32_t i, uint8_t *buf, size_t cap,
+                                uint16_t *at, int room, moy_ui_plinks_t *P) {
+    size_t n = 0;
+    const uint8_t *p = L->get(L->src, i, &n);
+    moy_ui_span_t t = {p != NULL ? p : (const uint8_t *)"", (uint16_t)(p != NULL ? n : 0)};
+    P->n = 0;
+    P->at = at;
+    if (buf == NULL || t.n > cap || memchr(t.p, MOY_UI_LINK_OPEN, t.n) == NULL) {
+        return t;
+    }
+    size_t o = 0;
+    int open = -1;
+    for (size_t k = 0; k < t.n; k++) {
+        uint8_t ch = t.p[k];
+        if (ch == MOY_UI_LINK_OPEN) {
+            open = P->n < room ? (int)o : -1;
+        } else if (ch == MOY_UI_LINK_CLOSE) {
+            if (open >= 0 && (size_t)open < o) {
+                at[2 * P->n] = (uint16_t)open;
+                at[2 * P->n + 1] = (uint16_t)o;
+                P->n++;
+            }
+            open = -1;
+        } else {
+            buf[o++] = ch;
+        }
+    }
+    return (moy_ui_span_t){buf, (uint16_t)o};
+}
+
+// Whether a prose view's lines mark a link.
+static int prose_links(const moy_ui_lines_t *L) {
+    for (int32_t i = 0; i < L->n; i++) {
+        size_t n = 0;
+        const uint8_t *p = L->get(L->src, i, &n);
+        if (p != NULL && memchr(p, MOY_UI_LINK_OPEN, n) != NULL) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+#define MOY_UI_LINK_NAME 48
+
+// MOY_UI_TXF_UI: the lines as paragraphs of prose in the ui face; a link a
+// paragraph marks is a stop of its own ("KEY.N"), drawn as a link, lit while held or
+// focused where focus draws, its activation the view's (moy_ui_api_text_link).
 static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id,
                           const moy_ui_lines_t *L, const int32_t *opt, const moy_ui_over_t *o,
                           int32_t out[2]) {
@@ -232,6 +283,13 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     if (mua_armed(c) && c->sh.in_id == mua_hash(id.p, id.n, TEXT_SALT) && c->fl.stage != 1) {
         moy_ui_api_shift_break(c);
     }
+    // its links: the marks taken out into the instance's row scratch, which prose leaves unused
+    int linked = prose_links(L);
+    uint8_t *buf = linked ? (uint8_t *)moy_ui_text_scratch(c->inst) : NULL;
+    size_t cap = MOY_UI_TEXT_ROWS * sizeof(moy_ui_trow_t);
+    uint16_t at[2 * MOY_UI_PROSE_LINKS];
+    moy_ui_box_t lbox[MOY_UI_PROSE_LINKS];
+    moy_ui_plinks_t P = {at, 0, 0, NULL};
     // MOY_UI_TXO_PAPER: the view on a part's well, in from the page's sides and clear of what
     // follows it, its paragraphs one under the next, its foot fading where they run on
     int well = opt[MOY_UI_TXO_PAPER] >= 0, desk = c->cls != 0;
@@ -260,9 +318,7 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
         content = w->total;
     } else {
         for (int32_t i = 0; i < L->n; i++) {
-            size_t n = 0;
-            const uint8_t *p = L->get(L->src, i, &n);
-            moy_ui_span_t t = {p != NULL ? p : none.p, (uint16_t)(p != NULL ? n : 0)};
+            moy_ui_span_t t = prose_para(L, i, buf, cap, at, MOY_UI_PROSE_LINKS, &P);
             content += i ? gap : 0;
             if (i == top) {
                 top_y = content;
@@ -280,7 +336,8 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     content = content > 32767 ? 32767 : content;
     int32_t was_b = k0 != NULL ? k0->rows : 0;
     int was_foot = k0 != NULL && was_b > 0 && k0->scroll >= was_b - b.h;
-    int32_t step = view_keys(c, id, o, b, placed, k0, content, lh, opt);
+    // a view with links takes no keys of its own: its links are its stops
+    int32_t step = linked ? 0 : view_keys(c, id, o, b, placed, k0, content, lh, opt);
     moy_ui_over_t og = *o;
     if (!og.has_gen) {
         og.has_gen = 1;
@@ -311,34 +368,75 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
         }
         mua_floor_add(c, mua_rc_of(b), 1);  // a frame that moves it draws it whole
     }
-    // the paragraphs that show: the first, and where it starts
+    // its links, each a stop where its first line lies (the reveal scrolls the view to one off
+    // it): lit while held, or focused where focus draws, activated the view's to answer
+    uint32_t lit = 0;
+    int marks = moy_ui_sink_marks(s);
+    if (linked) {
+        int32_t y = b.y + in - scroll;
+        int nk = 0;
+        P.box = lbox;
+        for (int32_t i = 0; i < L->n; i++) {
+            moy_ui_span_t t = prose_para(L, i, buf, cap, at, MOY_UI_PROSE_LINKS - nk, &P);
+            moy_ui_box_t pb = tb;
+            pb.y = (int16_t)y;
+            y += moy_ui_prose_links(s, pb, t, MOY_UI_FONT_UI, 0, 0, 0, fs, gnd, 0, NULL, &P) + gap;
+            for (int j = 0; j < P.n; j++, nk++) {
+                if (lbox[j].h == 0) {
+                    continue;
+                }
+                // its name "KEY.N", the view's key and its count from 0 (ui.focus names it)
+                uint8_t nm[MOY_UI_LINK_NAME];
+                size_t nn = id.n < MOY_UI_LINK_NAME - 4 ? id.n : MOY_UI_LINK_NAME - 4;
+                memcpy(nm, id.p, nn);
+                nm[nn++] = '.';
+                if (nk >= 10) {
+                    nm[nn++] = (uint8_t)('0' + nk / 10);
+                }
+                nm[nn++] = (uint8_t)('0' + nk % 10);
+                moy_ui_span_t name = {nm, (uint16_t)nn};
+                int st = mua_stop(c, mua_hash(name.p, name.n, c->scope), lbox[j], 0, name);
+                // lit while held, or focused where focus draws (never under touch)
+                if (st > 0 && ((st & MOY_UI_ST_PRESSED) || ((st & MOY_UI_ST_FOCUS) && marks))) {
+                    lit |= 1u << nk;
+                }
+                if (st > 0 && (st & MOY_UI_ST_ACTIVATED) && w != NULL) {
+                    w->link = nk + 1;
+                }
+            }
+        }
+        P.box = NULL;
+    }
+    // the paragraphs that show: the first, and where it starts, and the links before it
     int32_t first = 0, y = b.y + in - scroll;
+    int k_first = 0;
     for (; first < L->n; first++) {
-        size_t n = 0;
-        const uint8_t *p = L->get(L->src, first, &n);
-        moy_ui_span_t t = {p != NULL ? p : none.p, (uint16_t)(p != NULL ? n : 0)};
+        moy_ui_span_t t = prose_para(L, first, buf, cap, at, MOY_UI_PROSE_LINKS - k_first, &P);
         int ph = moy_ui_prose(s, tb, t, MOY_UI_FONT_UI, 0, 0, 0, fs, gnd, 0, NULL);
         if (y + ph > b.y) {
             break;
         }
         y += ph + gap;
+        k_first += P.n;
     }
     int shown = 0;
     clip_t kc;
     EACH_ROW(c, kc, s, b, 1, b) {        // its rows clipped to its box
-        int32_t at = y;
+        int32_t at_y = y;
+        int nk = k_first;
         shown = 0;
         if (well) {
             moy_ui_well(s, b, 0, -1, fs, desk);
         }
-        for (int32_t i = first; i < L->n && at < b.y + b.h; i++, shown++) {
-            size_t n = 0;
-            const uint8_t *p = L->get(L->src, i, &n);
-            moy_ui_span_t t = {p != NULL ? p : none.p, (uint16_t)(p != NULL ? n : 0)};
+        for (int32_t i = first; i < L->n && at_y < b.y + b.h; i++, shown++) {
+            moy_ui_span_t t = prose_para(L, i, buf, cap, at, MOY_UI_PROSE_LINKS - nk, &P);
             moy_ui_box_t pb = tb;
-            pb.y = (int16_t)at;
-            at += moy_ui_prose(s, pb, t, MOY_UI_FONT_UI, 0, b.y, b.y + b.h, fs, gnd, 1, NULL)
-                  + gap;
+            pb.y = (int16_t)at_y;
+            P.lit = nk < 32 ? lit >> nk : 0;
+            at_y += moy_ui_prose_links(s, pb, t, MOY_UI_FONT_UI, 0, b.y, b.y + b.h, fs, gnd, 1, NULL,
+                                       &P)
+                    + gap;
+            nk += P.n;
         }
         if (well && content - scroll > b.h) {
             moy_ui_box_t f = {(int16_t)(b.x + 1), (int16_t)(b.y + b.h - 12 * fs), (int16_t)(b.w - 2),
@@ -363,6 +461,16 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     }
     mua_nest_close(c, s, 1);
     return 0;
+}
+
+int32_t moy_ui_api_text_link(const moy_ui_ctx_t *c, moy_ui_span_t id) {
+    moy_ui_tview_t *w = moy_ui_text_view_of(c->inst, c, mua_hash(id.p, id.n, TEXT_SALT), 0);
+    if (w == NULL || w->link <= 0) {
+        return -1;
+    }
+    int32_t k = w->link - 1;
+    w->link = 0;
+    return k;
 }
 
 uint32_t moy_ui_api_text_face(const moy_ui_sink_t *s, uint32_t font, int fs, int32_t out[3]) {
@@ -541,7 +649,8 @@ int32_t moy_ui_api_text_view(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_spa
     v[MOY_UI_TV_FLAGS] = MOY_UI_TVF_GROUND | MOY_UI_TVF_CLIP | (wrap ? 0 : MOY_UI_TVF_FADE);
     v[MOY_UI_TV_LINES] = L->n;
     int look = s->look;
-    v[MOY_UI_TV_BG] = moy_ui_token(look, MOY_UI_T_SURFACE);
+    int bg = opt[MOY_UI_TXO_BG] >= 0 ? moy_ui_token(look, opt[MOY_UI_TXO_BG]) : -1;
+    v[MOY_UI_TV_BG] = bg >= 0 ? bg : moy_ui_token(look, MOY_UI_T_SURFACE);
     v[MOY_UI_TV_CARET] = moy_ui_token(look, MOY_UI_T_INK_ACCENT);
     v[MOY_UI_TV_SEL] = moy_ui_token(look, MOY_UI_T_HILITE);
     v[MOY_UI_TV_GUT] = moy_ui_token(look, MOY_UI_T_INK_DIM);

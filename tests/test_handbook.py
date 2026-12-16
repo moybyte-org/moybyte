@@ -337,10 +337,12 @@ def test_on_the_desk_it_docks_beside_the_panes_and_follows_the_caret(tmp_path):
 
 # -- copying from a step's code --------------------------------------------------------
 
-def _book(tmp_path, pid):
+def _book(tmp_path, pid, variant=None, theme=None, code=True):
     import handbook_app as H
     ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
                                     panel_diagonal_in=7.0, font_scale=1, windowed=True)
+    if variant is not None:
+        ws.look.set_theme(theme or ws.look.theme_name, persist=False, variant=variant)
     ws.home.open_desk()
     no_unlock_banner(ws)
     drv = host_app.ConsoleDriver(ws)
@@ -351,7 +353,7 @@ def _book(tmp_path, pid):
     app.show(pid, deep=False)
     for _ in range(3):
         drv.frame(DT)
-    assert H.s.has_code
+    assert H.s.has_code or not code
     return ws, drv, app
 
 
@@ -369,15 +371,16 @@ def _clip(ws):
 
 
 def _marked(ws):
-    """The lines of the Handbook's rail a row's fill covers, a colour other
+    """The lines of the Handbook's rail under its search field a row's fill covers, a colour other
     than the rail's ground in one run across most of the rail: the row it
     marks (a separator is one line, a focus bar a few pixels wide): the lines
     of a dozen or more in a row."""
     cv = ws.glass_canvas
     cx, cy, _cw, ch = ws.wm.windows["handbook"].content_rect()
     ground = cv._buf[2 * ((cy + ch - 4) * cv.w + cx + 100):][:2]
+    fx, fy, fw, fh = ws.app("handbook").engine._ui.box("query")     # under the search field
     lines = []
-    for y in range(40, ch - 8):
+    for y in range(fy + fh + 2, ch - 8):
         row = bytes(cv._buf[2 * ((cy + y) * cv.w + cx):2 * ((cy + y) * cv.w + cx + 190)])
         run, best, last = 0, 0, None
         for i in range(0, len(row), 2):
@@ -402,14 +405,14 @@ def _marked(ws):
 def test_the_rail_marks_the_page_on_show(tmp_path):
     """The page the console shows (a deep link, the docked pane following
     the caret) is the one its rail marks, wherever the keys' focus is."""
-    ws, drv, app = _book(tmp_path, "v.circ")
-    circ = _marked(ws)
+    ws, drv, app = _book(tmp_path, "v.line")
+    line = _marked(ws)
     app.show("v.cls", deep=False)
     for _ in range(3):
         drv.frame(DT)
     cls = _marked(ws)
-    assert circ and cls, "the rail marks no row"
-    assert max(cls) < min(circ), "cls sits above circ in the rail: its mark did not move up"
+    assert line and cls, "the rail marks no row"
+    assert max(cls) < min(line), "cls sits above line in the rail: its mark did not move up"
 
 
 def test_copy_puts_a_steps_code_on_the_clipboard_whole(tmp_path):
@@ -470,3 +473,380 @@ def test_a_finger_drag_on_the_code_scrolls_it_and_selects_nothing(tmp_path):
     drv.touch_up()
     drv.frame(DT)
     assert not app.engine.s._v["code"].has_selection()
+
+
+# -- the code's well -----------------------------------------------------------------
+
+def _hex(h):
+    return tuple(int(h.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def _lum(h):
+    c = [v / 255 for v in _hex(h)]
+    c = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def _ratio(a, b):
+    a, b = _lum(a), _lum(b)
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+
+
+def _565(h):
+    r, g, b = _hex(h)
+    return (r >> 3) << 11 | (g >> 2) << 5 | b >> 3
+
+
+def _themes():
+    import json
+    for f in sorted((ROOT / "native" / "moy_ui" / "themes").glob("*.json")):
+        yield f.stem, json.loads(f.read_text(encoding="utf-8"))["colors"]
+
+
+@pytest.mark.parametrize("name,colors", list(_themes()), ids=[n for n, _c in _themes()])
+def test_a_light_themes_well_sets_the_code_off_its_ground_and_every_ink_reads_on_it(name, colors):
+    """A light theme's snippet lies on its `sunk` well (the ring look where the
+    ground is the rows' surface): a step off the white, and every syntax
+    ink at least 4.5:1 on it."""
+    light = colors.get("light", colors)
+    well, ground = light["sunk"], light["surface"]
+    assert _ratio(well, ground) >= 1.15, "%s: the well is %s on %s" % (name, well, ground)
+    for k, v in light.items():
+        if k.startswith("code_") or k == "ink":
+            assert _ratio(v, well) >= 4.5, "%s: %s %s on the well %s" % (name, k, v, well)
+
+
+@pytest.mark.parametrize("variant,theme,token", [("light", None, "sunk"), ("light", "contrast", "sunk"),
+                                                 ("dark", None, "surface")])
+def test_the_codes_rows_lie_on_the_well_in_light_and_on_the_surface_in_dark(tmp_path, variant, theme,
+                                                                           token):
+    """The desk window's snippet, white on white before (#378): a light
+    theme draws its rows on the sunk well, a dark one as it always did."""
+    import json
+    ws, drv, app = _book(tmp_path, "v.circ", variant=variant, theme=theme)
+    colors = json.loads((ROOT / "native" / "moy_ui" / "themes" / ("%s.json" % (theme or "moy")))
+                        .read_text(encoding="utf-8"))["colors"][variant]
+    v = app.engine.view("code")
+    cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
+    x, y = cx + v[0] + v[2] - 12, cy + v[1] + v[3] - 6       # under the last line, clear of the text
+    cv = ws.glass_canvas
+    o = 2 * (y * cv.w + x)
+    got = cv._buf[o] << 8 | cv._buf[o + 1]
+    assert got == _565(colors[token]), "%04x, not %s's %s" % (got, variant, colors[token])
+
+
+# -- search -------------------------------------------------------------------------
+
+def test_the_books_search_finds_pages_by_their_words_titles_first():
+    """A search reads every page's title, headings, words and code, case
+    blind: the pages whose title holds the words come first."""
+    found = BOOK.find("Flags", 40)
+    assert found and "room" in found, found              # Build a room's words name the flags
+    circ = BOOK.find("CIRC", 40)
+    assert circ[:2] == ["v.circ", "v.circb"] or circ[0] == "v.circ", circ
+    assert BOOK.find("  ", 40) == [] and BOOK.find("zzqqxx", 40) == []
+
+
+def test_on_a_handheld_the_keys_search_the_book_open_a_page_and_back_returns_to_what_it_found(tmp_path):
+    """The T-Deck's keys: up from the rail's first row to the search field,
+    its edit opened, the words typed; the rail lists the pages that hold them
+    across the parts, a row taken opens its page, and Back comes back to the
+    list it found."""
+    import handbook_app as H
+    from test_shift_apps import Pair, clock  # noqa: F401 -- the pair's clock
+    p = Pair(tmp_path, "handbook", 2)
+    ws = p.a
+    p.keys("up", 1)                                    # from the rail's first row
+    assert ws.app("handbook").engine._focus_key() == "query", ws.app("handbook").engine._focus_key()
+    p.keys("a", 1)                                     # the field's edit opens
+    for ch in "solid":
+        p.both("type_char", ord(ch))
+        p.frame()
+    for _ in range(2):
+        p.frame()                                      # the field's last letter reaches its state
+    assert H.s.query == "solid"
+    ids = [r.id for r in H.s.pages]
+    assert "room" in ids and all(BOOK.has(i) for i in ids)
+    assert {BOOK.kind(i) for i in ids} >= {"first", "verbs"}, ids    # across the parts
+    p.both("key_down", 13, 0)                          # Enter: the edit ends, the words stay
+    p.frame()
+    p.both("key_up", 13, 0)
+    p.frame()
+    for _ in range(len(ids) + 1):
+        if ws.app("handbook").engine._focus_key() == "room/pick":
+            break
+        p.keys("down", 1)
+    p.keys("a", 1)
+    for _ in range(3):
+        p.frame()
+    assert H.s.title == "Build a room"
+    p.keys("b", 1)
+    for _ in range(3):
+        p.frame()
+    assert H.s.query == "solid" and [r.id for r in H.s.pages] == ids
+    p.both("type_char", 0x65)                          # E steps to the next part's tab: the search goes
+    for _ in range(3):
+        p.frame()
+    assert H.s.part == "first" and H.s.query == "" and H.s.pages[0].id == BOOK.pages("first")[0]
+
+
+def test_on_the_desk_a_tap_on_the_field_and_a_click_on_a_row_find_and_open_a_page(tmp_path):
+    """Touch and the mouse on the desk: the field tapped and typed into,
+    a found row clicked opens its page beside the rail, the rail keeping
+    what the search found."""
+    import handbook_app as H
+    ws, drv, app = _book(tmp_path, "hello", code=False)
+    e = app.engine
+    cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
+    x, y, w, h = e._ui.box("query")
+    drv.click(cx + x + w // 2, cy + y + h // 2)
+    drv.frame(DT)
+    drv.frame(DT)
+    for ch in "wifi":
+        drv.type_char(ord(ch))
+        drv.frame(DT)
+    drv.frame(DT)                                      # the field's last letter reaches its state
+    assert H.s.query == "wifi"
+    ids = [r.id for r in H.s.pages]
+    assert ids[0] == "wifi", ids
+    i = ids.index("updates") if "updates" in ids else 1
+    rx, ry, rw, rh = e._ui.box("%s/pick" % ids[i])
+    drv.click(cx + rx + rw // 2, cy + ry + rh // 2)
+    drv.frame(DT)
+    drv.frame(DT)
+    assert H.s.pid == ids[i] and [r.id for r in H.s.pages] == ids
+
+
+# -- links ----------------------------------------------------------------------------
+
+def test_a_link_in_a_pages_words_is_marked_and_names_its_page_and_one_to_no_page_fails():
+    """`[words](#id)` in a page's words: the words between the prose view's
+    link marks, the step's "l" naming the page; Start here's pages link
+    where they name each other, and a link to no page fails the build."""
+    got = handbook_source.pages("## A\n<!-- id=a -->\n### S\nSee [the desk](#desk) and [*Settings*](#settings).\n",
+                                "start.md")
+    st = got[0]["steps"][0]
+    assert st["p"] == "See \x01the desk\x02 and \x01Settings\x02." and st["l"] == ["desk", "settings"]
+    linked = [(pid, i) for pid in BOOK.pages("start") for i, s in enumerate(BOOK.body(pid)["s"]) if s.get("l")]
+    assert len(linked) >= 10, linked
+    for pid, i in linked:
+        assert all(BOOK.has(to) for to in BOOK.body(pid)["s"][i]["l"])
+    with pytest.raises(SystemExit, match="links to 'nowhere'"):
+        src = ROOT / "docs" / "handbook" / "start.md"
+        real = handbook_source._read
+
+        def fake(*parts):
+            text = real(*parts)
+            return text + "\n## Z\n<!-- id=zz -->\n### S\n[x](#nowhere)\n" if parts[-1] == src.name else text
+        handbook_source._read = fake
+        try:
+            handbook_source.build()
+        finally:
+            handbook_source._read = real
+
+
+def test_on_the_desk_a_click_on_a_link_opens_its_page_and_back_returns_to_the_step(tmp_path):
+    """A click on a link in a step's words opens the page it names beside
+    the rail; Back comes back to the page and the step it was taken from,
+    then leaves as before."""
+    import handbook_app as H
+    ws, drv, app = _book(tmp_path, "editor", code=False)
+    e = app.engine
+    cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
+    assert [r.to for r in H.s.links] == ["hero"]
+    x, y, w, h = e._ui.box("words.0")
+    drv.click(cx + x + w // 2, cy + y + h // 2)
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.pid == "hero" and H.s.title == "Draw a hero"
+    assert app.back() is True
+    drv.frame(DT)
+    assert H.s.pid == "editor" and H.s.step_i == 0
+
+
+def test_on_a_handheld_the_keys_reach_a_link_follow_it_and_back_returns(tmp_path):
+    """The T-Deck's keys: a page alone over the rail, its link a stop the
+    keys reach (lit while focused); A follows it to its page, still alone
+    over the rail, and Back comes back to the step it was taken from before
+    it goes back to the rail."""
+    import handbook_app as H
+    from test_shift_apps import Pair, clock  # noqa: F401 -- the pair's clock
+    p = Pair(tmp_path, "handbook", 2)
+    ws = p.a
+    app = ws.app("handbook")
+    for c in (p.a, p.b):
+        c.app("handbook").show("apps", deep=False)
+    for _ in range(3):
+        p.frame()
+    assert len(app.engine.pages) == 2
+    p.keys("up", 1)                                    # from the stepper, up into the words
+    f = app.engine._focus_key()
+    assert f.startswith("words."), f
+    to = H.s.links[int(f.split(".")[1])].to
+    p.keys("a", 1)
+    for _ in range(3):
+        p.frame()
+    assert H.s.pid == to != "apps" and len(app.engine.pages) == 2
+    p.keys("b", 1)
+    for _ in range(3):
+        p.frame()
+    assert H.s.pid == "apps" and len(app.engine.pages) == 2
+    p.keys("b", 1)
+    for _ in range(3):
+        p.frame()
+    assert len(app.engine.pages) == 1
+
+
+# -- the console's own pictures --------------------------------------------------------
+
+def _drawn(cv, img, x, y, k):
+    """Whether `img` at whole scale `k` with its corner at glass (x, y)
+    is what the glass holds: at a spread of its pixels, each the MOY64
+    colour of its index, in the one byte order the glass keeps."""
+    from device_canvas import PAL565
+    buf, w = cv._buf, cv.w
+    got = {"le": 0, "be": 0}
+    pts = [(px, py) for py in range(3, img.h, img.h // 7) for px in range(3, img.w, img.w // 9)]
+    for px, py in pts:
+        want = PAL565[img.pix[py * img.w + px]]
+        at = 2 * ((y + py * k) * w + x + px * k)
+        got["le"] += buf[at] | buf[at + 1] << 8 == want
+        got["be"] += buf[at] << 8 | buf[at + 1] == want
+    return max(got.values()) == len(pts)
+
+
+def test_start_heres_pictures_are_frames_of_the_console_every_step_names_one_the_book_has():
+    """The desk, the Moy button and the touch controls: each a picture of
+    MOY64 indices the build freezes with the pages (tools/handbook_pictures.py
+    renders them from the goldens' frames), named by the Start here step it
+    stands on; a step naming a picture the book has not fails the build."""
+    want = {("desk", "A desk"): "desk", ("around", "The Moy button"): "moy",
+            ("playing", "Touch controls"): "touch"}
+    for (pid, head), name in want.items():
+        st = [st for st in BOOK.body(pid)["s"] if st["h"] == head][0]
+        assert st.get("img") == name
+        img = BOOK.picture(name)
+        assert img is not None and len(img.pix) == img.w * img.h and max(img.pix) < 64
+        assert BOOK.picture_size(name) == (img.w, img.h)
+    data = handbook_source.build()
+    assert sum(len(v[2]) for v in data["PICS"].values()) < 8 * 1024    # every image that carries the book holds them
+    src = handbook_source.pages("## A\n<!-- id=a -->\n### S\n<!-- picture=nowhere -->\nWords.\n", "start.md")
+    assert src[0]["steps"][0]["img"] == "nowhere"
+    real = handbook_source._read
+
+    def fake(*parts):
+        text = real(*parts)
+        return text + "\n## Z\n<!-- id=zz -->\n### S\n<!-- picture=nowhere -->\nx\n" if parts[-1] == "start.md" else text
+    handbook_source._read = fake
+    try:
+        with pytest.raises(SystemExit, match="picture 'nowhere'"):
+            handbook_source.build()
+    finally:
+        handbook_source._read = real
+
+
+def _images(monkeypatch, cv):
+    """Every Image the canvas class of `cv` draws, as (img, glass x, glass
+    y, w, h): the canvas's image path, under its camera."""
+    got = []
+    real = type(cv).image
+
+    def image(self, img, sx, sy, sw, sh, dx, dy, dw=None, dh=None, *a, **k):
+        got.append((img, dx - self._cam_x, dy - self._cam_y, dw, dh))
+        return real(self, img, sx, sy, sw, sh, dx, dy, dw, dh, *a, **k)
+    monkeypatch.setattr(type(cv), "image", image)
+    return got
+
+
+def test_on_the_desk_a_step_with_a_picture_draws_it_under_its_heading_through_the_image_path(tmp_path,
+                                                                                            monkeypatch):
+    """Stepped to The Moy button, its frame of the console draws through
+    the canvas's image path at a whole scale, over the step's words, and is
+    on the glass when the frames settle; the step before it has none."""
+    import handbook_app as H
+    ws, drv, app = _book(tmp_path, "around", code=False)
+    e = app.engine
+    assert not H.s.has_pic
+    got = _images(monkeypatch, ws.sys_canvas)
+    e.run_action(e.actions["next"], (), "host")
+    ws.mark_dirty()                                  # the frame the press on Next paints
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.has_pic and H.s.pic_row
+    img = BOOK.picture("moy")
+    assert got and all(g[0].pix == img.pix for g in got)
+    _i, x, y, w, h = got[-1]
+    k = w // img.w
+    assert k >= 1 and (w, h) == (img.w * k, img.h * k)
+    assert _drawn(ws.glass_canvas, img, x, y, k)
+    _cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
+    assert e._ui.box("words.0")[1] + cy >= y + h          # Settings, its link, under the picture
+
+
+def test_on_a_handheld_the_picture_shrinks_to_the_room_its_words_leave(tmp_path, monkeypatch):
+    """The T-Deck's page alone: The desk's first step draws its frame of
+    the console shrunk to the room over its words, at the picture's
+    aspect."""
+    import handbook_app as H
+    from test_shift_apps import Pair, clock  # noqa: F401 -- the pair's clock
+    p = Pair(tmp_path, "handbook", 2)
+    got = _images(monkeypatch, p.a.sys_canvas)
+    for c in (p.a, p.b):
+        c.app("handbook").show("desk", deep=False)
+    for _ in range(3):
+        p.frame()
+    assert H.s.has_pic and H.s.pic_row
+    sw, sh = BOOK.picture_size("desk")
+    img, x, y, w, h = got[-1]
+    assert 0 < h < sh and abs(w * sh - h * sw) <= sh
+    assert (img.w, img.h) == (sw, sh)
+
+
+def test_a_book_built_without_pictures_shows_the_steps_words_alone():
+    """An image whose handbook_data predates the pictures: the step reads
+    as words, with no frame and no placeholder."""
+    data = dict(handbook_source.build())
+    data["PICS"] = {}
+    b = hb.Book(data)
+    assert b.picture("desk") is None and b.picture_size("desk") is None
+    st = b.body("desk")["s"][0]
+    assert st["img"] == "desk"
+
+
+
+def test_a_link_lights_where_the_keys_focus_it_and_not_where_a_finger_left_focus(tmp_path):
+    """Focus on a link draws the selection's fill under it while keys are
+    the input in use; once a touch is, where no focus draws, the link reads
+    as it does with focus elsewhere."""
+    ws, drv, app = _book(tmp_path, "settings", code=False)
+    ws.use_inputs([("touch", "touch"), ("ble", "keys")])
+    e = app.engine
+    cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
+    box = e._ui.box("words.0")                     # Find your way, the step's link
+
+    def key(way):
+        ws.input_used("ble")
+        drv.press(way)
+        drv.frame(DT)
+
+    def shot():
+        ws.mark_dirty()
+        for _ in range(3):
+            drv.frame(DT)
+        x, y, w, h = box
+        cv, out = ws.glass_canvas, b""
+        for row in range(cy + y, cy + y + h):
+            at = 2 * (row * cv.w + cx + x)
+            out += bytes(cv._buf[at:at + 2 * w])
+        return out
+    key("right")                                    # from the rail to the stepper
+    key("up")                                       # and up into the words
+    assert e._focus_key() == "words.0"
+    lit = shot()
+    ws.input_used("touch")
+    touched = shot()
+    key("down")
+    assert e._focus_key() != "words.0"
+    elsewhere = shot()
+    assert lit != elsewhere
+    assert touched == elsewhere
