@@ -248,7 +248,8 @@ given as their first argument, on the screen and on a layer
 (`cart_verbs.IMAGE_DRAWS`), and `moybyte.images`' `image_sspr`; level 3 adds
 the OS row `moy_present_lut`, a native module's palette frame presented from
 its own memory; level 4 adds the text editor's `look="ring"`; level 5 a
-prose text view's links (`text_view`'s `links=` and `on=`). A console
+prose text view's links (`text_view`'s `links=` and `on=`); level 6 the
+cart verb `add_actor`, an actor made in code. A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level

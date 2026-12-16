@@ -495,6 +495,7 @@ NOT_REGISTRABLE = frozenset((
     "Image",                               # a constructor, likewise
     "scene", "load_scene", "actors",       # rows of actors: prelude + C
     "touching", "move_actor", "move_actor_to", "remove_actor", "draw_scene",
+    "add_actor",
     "open_editor",                         # an editor handle: prelude + handles
     "on_net",                              # takes a function: prelude + handles
     "_minimise", "_restore", "moy_action", "moy_open",   # the state's own (LUA_EVENTS)
@@ -605,8 +606,9 @@ do
   -- table -- a.tag / a.tile / a.x / a.y / a.flip / a.flags, the same names the
   -- Python rows carry. The scene texts are the run's, parsed in C
   -- (native/moycore/moycore_scene.h's __scene_rows), and the live world is
-  -- these tables: actors()/touching()/move_actor()/remove_actor() are Lua over
-  -- it and draw_scene() is C over it, so no row crosses into Python.
+  -- these tables: actors()/touching()/move_actor()/remove_actor()/add_actor()
+  -- are Lua over it and draw_scene() is C over it, so no row crosses into
+  -- Python.
   --
   -- The rules are widgets.Scenes' and SceneWorld's: scene(name) answers a
   -- named scene's rows without switching the active one, each scene parsed
@@ -617,6 +619,13 @@ do
   local scene_names, scene_rows, draw_rows = __scene_names, __scene_rows, __draw_scene
   __scene_names, __scene_rows, __draw_scene = nil, nil, nil
   local floor, tremove, type, pairs = math.floor, table.remove, type, pairs
+  local setmetatable, tostring, error = setmetatable, tostring, error
+  -- A row takes any field a cart gives it (hero.vy = 0), as a Python Actor
+  -- does; reading one never set is an error, as Python's AttributeError is.
+  -- __index runs only for an absent key, so a row's own fields cost nothing.
+  local ROW = { __index = function(_, k)
+    error("actor has no field '" .. tostring(k) .. "'", 2)
+  end }
   local names = scene_names()
   local known = {}
   for i = 1, #names do known[names[i]] = true end
@@ -627,6 +636,7 @@ do
     local got = parsed[n]
     if got == nil then
       got = scene_rows(n)
+      for i = 1, #got do setmetatable(got[i], ROW) end
       parsed[n] = got
     end
     return got
@@ -675,8 +685,8 @@ do
         if type(r.flags) == "table" then
           for k, v in pairs(r.flags) do fl[k] = v end
         end
-        live[i] = { tag = r.tag, tile = r.tile, x = r.x, y = r.y, flip = r.flip,
-                    flags = fl }
+        live[i] = setmetatable({ tag = r.tag, tile = r.tile, x = r.x, y = r.y,
+                                 flip = r.flip, flags = fl }, ROW)
       end
     end
     return live
@@ -726,6 +736,17 @@ do
         return
       end
     end
+  end
+
+  function add_actor(tag, tile, x, y)
+    local w = world()
+    if #w >= 256 then
+      error("add_actor: a run holds at most 256 live actors", 2)
+    end
+    local a = setmetatable({ tag = tostring(tag), tile = itrunc(tile),
+                             x = itrunc(x), y = itrunc(y), flip = 0, flags = {} }, ROW)
+    w[#w + 1] = a
+    return a
   end
 
   function draw_scene()
