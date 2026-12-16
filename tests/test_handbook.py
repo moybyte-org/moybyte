@@ -42,15 +42,15 @@ def test_every_verb_of_the_api_doc_has_a_page_and_the_parts_their_pages():
     for name in ("cls", "spr", "btn", "sfx", "pmem", "_update"):
         assert name in names
     assert [BOOK.title(p) for p in BOOK.pages("first")] == [
-        "Draw a hero", "Build a room", "Make it move", "Add a sound", "Play and save"]
+        "Draw a hero", "Build a room", "Make it move", "Coins and a sound", "Win the game"]
     assert [BOOK.title(p) for p in BOOK.pages("tricks")] == [
-        "Walls that stop you", "Jumping and gravity", "Scrolling camera",
-        "Boxes that touch", "Damage and safe time", "Sparks", "Juice",
-        "Music and sounds", "Title screen and game over", "Save your best score"]
+        "Walls that stop you", "Jump and fall", "Boxes that touch", "Hearts and safe time", "Sparks",
+        "Juice", "Music and sounds", "Title screen and game over", "A world bigger than the screen",
+        "Remember the best score"]
     assert [BOOK.title(p) for p in BOOK.pages("start")] == [
-        "Welcome", "Find your way", "The desk", "The home", "Play a game", "The apps",
+        "Hello!", "Find your way", "The home", "The desk", "Play a game", "The apps",
         "Paint and My Art", "Music", "Editor Junior", "The Editor", "Blocks", "Get Carts",
-        "Settings", "Wi-Fi", "Updates", "Keys on each console", "Shortcuts"]
+        "Settings", "Wi-Fi", "Updates", "Shortcuts"]
 
 
 def test_every_page_is_on_a_tab_of_the_rail_and_it_opens_on_start_here():
@@ -135,7 +135,7 @@ def test_a_verb_page_leads_with_its_example_and_says_what_the_doc_says():
     st = BOOK.body("v.circ")["s"][0]
     assert st["h"] == "circ(cx, cy, r, c)"
     assert st["c"].startswith("cls(1)") and st["pic"] == 1
-    assert st["p"] == "filled circle"
+    assert st["p"].startswith("filled circle\n\n")         # the doc's words, then the example's
     assert BOOK.verb("mset") == "v.mget" and BOOK.verb("list_files") == "v.list"
     assert BOOK.verb("prefs") == "v.prefs.get" and BOOK.verb("x") is None
 
@@ -147,8 +147,8 @@ def test_an_example_naming_no_verb_of_the_doc_fails_the_build():
 
 
 def test_the_editor_tabs_have_their_pages():
-    assert [BOOK.for_tab(t) for t in ("paint", "map", "blocks", "music", "cards")] == [
-        "hero", "room", "move", "sound", "play"]
+    assert [BOOK.for_tab(t) for t in ("paint", "map", "code", "music", "cards", "blocks")] == [
+        "hero", "room", "move", "sound", "play", "blocks"]
 
 
 def test_the_frozen_module_is_the_book():
@@ -185,7 +185,7 @@ def test_every_snippet_runs_and_draws_its_picture(pid, i, st):
 
 def test_a_picture_is_the_same_every_time():
     cv = host_canvas.make_canvas(320, 240)
-    st = BOOK.body("particles")["s"][0]
+    st = [st for st in BOOK.body("particles")["s"] if st.get("c")][0]
     a = host_canvas.indices_of(hb.run(cv, st["c"], st["f"], BOOK))
     b = host_canvas.indices_of(hb.run(cv, st["c"], st["f"], BOOK))
     assert a == b
@@ -306,11 +306,11 @@ def test_a_page_taken_and_stepped_draws_as_a_whole_repaint(tmp_path, bufs, gen):
     for _ in range(3):
         p.frame()
     assert H.s.title == "Build a room"
-    for _ in range(2):
+    for _ in range(3):
         p.both("type_char", 0x65)                      # E jumps to the next step in the scrolling chapter
         for _ in range(3):
             p.frame()
-    assert H.s.has_code and H.s.step_i == 2
+    assert H.s.has_code and H.s.step_i == 3
     p.keys("b", 1)
     for _ in range(3):
         p.frame()
@@ -365,6 +365,15 @@ def _book(tmp_path, pid, variant=None, theme=None, code=True):
         drv.frame(DT)
     assert H.s.has_code or not code
     return ws, drv, app
+
+
+def _next_step(ws, drv, app):
+    import handbook_app as H
+    app.engine.run_action(app.engine.actions["next"], (), "host")
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.has_code
 
 
 def _code_xy(ws, app, line, col):
@@ -468,7 +477,8 @@ def test_on_the_desk_every_verb_of_the_rail_opens_its_page_once_the_wheel_brings
 
 def test_copy_puts_a_steps_code_on_the_clipboard_whole(tmp_path):
     import handbook_app as H
-    ws, drv, app = _book(tmp_path, "aabb")
+    ws, drv, app = _book(tmp_path, "aabb", code=False)
+    _next_step(ws, drv, app)                           # past the title card, to the code
     app.engine.run_action(app.engine.actions["copy_code"], (), "host")
     drv.frame(DT)
     assert _clip(ws) == app.engine.s._v["code"].text() and H.s.copied
@@ -515,7 +525,8 @@ def test_a_right_click_on_the_code_takes_the_word_and_offers_copy(tmp_path):
 
 
 def test_a_finger_drag_on_the_code_scrolls_it_and_selects_nothing(tmp_path):
-    ws, drv, app = _book(tmp_path, "particles")
+    ws, drv, app = _book(tmp_path, "particles", code=False)
+    _next_step(ws, drv, app)                           # past the title card, to the code
     x, y = _code_xy(ws, app, 2, 0)
     drv.touch(x, y)
     drv.frame(DT)

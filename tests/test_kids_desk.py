@@ -99,7 +99,7 @@ def test_the_kids_desk_opens_the_handbook_on_start_here(tmp_path, board):
     for _ in range(3):
         drv.frame(DT)
     assert ws.wm.input_kind() == "handbook"
-    assert H.s.part == "start" and H.s.pid == H.book().pages("start")[0] and H.s.title == "Welcome"
+    assert H.s.part == "start" and H.s.pid == H.book().pages("start")[0] and H.s.title == "Hello!"
 
 
 def test_a_new_make_on_the_kids_desk_is_an_empty_game_in_junior(tmp_path):

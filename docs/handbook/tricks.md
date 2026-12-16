@@ -1,114 +1,113 @@
-# Do: Game recipes
+# Recipes
 
-The Handbook's offline recipes (#356, #378): ten concrete game mechanics a
-maker reaches for mid-game, each a short runnable program, a live picture, a
-Moy tip, and an example cart you can open right in the Editor.
+The Handbook's Do shelf (#356): one trick a game maker reaches for, a page
+each, with a short program that runs, a picture of what it does, and a real
+game that does it (`example_cart`, which the page offers to open in the
+Editor). The format and the marks are `docs/handbook/first_game.md`'s.
 
 ## Walls that stop you
-<!-- id=walls group=Movement_and_rooms card=card_zip example_cart=moybyte.coin_quest -->
+<!-- id=walls card=do_walls example_cart=moybyte.moys_jump -->
 
-### Check tile flag 0 before moving
-<!-- annotate=tag:6,6,fget(tile,0),10 -->
-<!-- moy=tip -->
-Ask [mget](#v.mget) which tile sits at the spot you want to walk into, then ask [fget](#v.fget) if flag 0 (solid) is turned on. Only move when the tile is open.
+Your hero walks through walls like a ghost. Let's make bricks solid.
 
-```python picture frames=10
-x = 16
-y = 16
+### Look before you step
+Before the hero moves, work out where it would land. Ask the map what tile is there with mget(), then ask fget() if that tile has flag 0, the "solid" flag. Only step if the way is clear.
+
+```python picture
+x = 40
+y = 80
 
 
 def solid(px, py):
-    t = mget(px // 8, py // 8)
-    return fget(t, 0)
+    # px // 8 turns dots into tiles; flag 0 means solid
+    return fget(mget(px // 8, py // 8), 0)
+
+
+def hits_wall(nx, ny):
+    # check all four corners of the hero
+    return (solid(nx, ny) or solid(nx + 7, ny) or
+            solid(nx, ny + 7) or solid(nx + 7, ny + 7))
 
 
 def _update(dt):
-    global x
-    nx = x - 2
-    if not solid(nx, y):
-        x = nx
-
-
-def _draw():
-    cls(0)
-    map(0, 0, 20, 15, 0, 0)
-    spr(1, x, y, 0)
-    print('BLOCKED' if solid(x - 2, y) else 'OPEN', 12, 104, 10)
-```
-
-Try: Check both corners (x + 7 and y + 7) so the hero's feet never clip into a brick!
-
-## Jumping and gravity
-<!-- id=jump group=Movement_and_rooms card=card_grim example_cart=moybyte.moys_jump -->
-
-### Fall each frame and jump once on the ground
-<!-- annotate=tag:6,6,vy += 0.3,12 -->
-<!-- moy=tip -->
-Give the hero a downward speed `vy`. Add a little gravity every frame so they fall, stop them at the floor, and set `vy = -4.5` when [btnp](#v.btnp) sees `'a'` on the ground.
-
-```python picture frames=14
-x = 76
-y = 80
-vy = -4.5
-ground = 88
-
-
-def _update(dt):
-    global y, vy
-    vy += 0.3
-    y += vy
-    if y >= ground:
-        y = ground
-        vy = 0
-        if btnp('a'):
-            vy = -4.5
+    global x, y
+    nx, ny = x, y
+    if btn('left'):
+        nx -= 2
+    if btn('right'):
+        nx += 2
+    if btn('up'):
+        ny -= 2
+    if btn('down'):
+        ny += 2
+    if not hits_wall(nx, ny):
+        x, y = nx, ny
 
 
 def _draw():
     cls(1)
-    rect(0, ground + 8, W, 24, 3)
+    map(0, 0, 20, 15, 0, 0)
     spr(1, x, y, 0)
-    print('JUMP!', 60, 12, 10)
 ```
 
-Try: Change -4.5 to -6 for a super-high moon jump, or change 0.3 to 0.15 for floaty gravity!
+Moy: Your bricks need flag 0 turned on in the sprite grid, or the hero walks straight through them.
 
-## Scrolling camera
-<!-- id=camera_scroll group=Movement_and_rooms card=card_cog example_cart=moybyte.coin_quest -->
+Try: Put solid() and hits_wall() at the top of your first game, and swap its four btn lines for the ones here. Then paint a maze in your room. Can the ghost still catch you?
 
-### Follow the hero across a big map
-<!-- annotate=tag:6,6,camera(cx,cy),10 -->
-<!-- moy=tip -->
-Subtract half the screen width and height from the hero's position and pass it to [camera](#v.camera). Call `camera()` with nothing before drawing the score so the score stays pinned.
+### In a real game
+*Moy's Jump* checks flag 0 the same way, so Moy can stand on its bricks.
 
-```python picture frames=12
-x = 100
-y = 60
+## Jump and fall
+<!-- id=jump card=do_jump example_cart=moybyte.moys_jump -->
+
+What goes up must come down. That's gravity, and it takes three lines.
+
+### Speed that changes
+vy is how fast the hero is going up or down. Every frame, gravity pulls vy down a little, and vy moves the hero. A jump just sets vy to go up fast. The floor stops the fall.
+
+```python picture frames=6
+y = 96
+vy = 0
+FLOOR = 96
+
+
+def _init():
+    global vy
+    vy = -5             # a hello jump as the game starts
 
 
 def _update(dt):
-    global x
-    x += 1
+    global y, vy
+    if btnp('a') and y == FLOOR:
+        vy = -5         # jump!
+    vy += 0.4           # gravity pulls
+    y += vy
+    if y > FLOOR:       # the floor stops you
+        y = FLOOR
+        vy = 0
 
 
 def _draw():
-    cls(0)
-    camera(x - 80, y - 60)
-    map(0, 0, 40, 30, 0, 0)
-    spr(1, x, y, 0)
-    camera()
-    print('SCORE 5', 8, 8, 7)
+    cls(12)
+    for i in range(W // 8):
+        spr(3, i * 8, FLOOR + 8)
+    spr(1, 40, y, 0)
 ```
 
-Try: Clamp the camera between 0 and the map edge so you never see past the end of your world.
+Try: Change 0.4 to 0.1. Moon jump! Change -5 to -8 for a super jump.
+
+Moy: y == FLOOR means "standing on the floor". Without it, you could jump in mid-air, again and again, all the way to the sky.
+
+### In a real game
+*Moy's Jump* is all about this. Open it to see how Moy jumps.
 
 ## Boxes that touch
-<!-- id=aabb group=Action_and_feel card=card_doodle example_cart=moybyte.star_catcher -->
+<!-- id=aabb card=do_aabb example_cart=moybyte.star_catcher -->
+
+Did the hero grab the coin? Did the ghost catch the hero? Every game asks "are these two touching?" all the time.
 
 ### Two boxes overlap
-<!-- annotate=tag:6,102,overlap = HIT!,8 -->
-<!-- moy=tip -->
-Give everything a box: x and y for its corner, w and h for its size. Two boxes touch unless one is all the way left, right, above or below the other. That is four checks, and if every one of them fails, they overlap.
+Think of everything as a box: x and y for its corner, w and h for its size. Two boxes touch unless one is all the way left, right, above or below the other.
 
 ```python picture frames=40
 px = 30
@@ -118,7 +117,7 @@ cy = 56
 
 
 def hit(ax, ay, aw, ah, bx, by, bw, bh):
-    # each line says: not fully to one side
+    # box a and box b: not too far left, right, up or down
     return (ax < bx + bw and bx < ax + aw and
             ay < by + bh and by < ay + ah)
 
@@ -131,62 +130,68 @@ def _update(dt):
 def _draw():
     cls(1)
     touching = hit(px, py, 8, 8, cx, cy, 8, 8)
-    rect(cx, cy, 8, 8, 8 if touching else 13)
+    spr(2, cx, cy, 0)
     spr(1, px, py, 0)
-    rectb(px, py, 8, 8, 7)
-    print('HIT!' if touching else 'MISS', 8, 8, 7)
+    print('GOT IT!' if touching else 'NOT YET', 8, 8, 10 if touching else 7)
 ```
 
-Try: Make the box 6 by 6 inside an 8 by 8 sprite so near misses really miss and feel fair!
+Moy: Four checks, and it never gets it wrong. Most games use this, or something very like it.
 
-### Make it feel fair
-Use a box a little smaller than the picture, such as 6 by 6 inside an 8 by 8 sprite. Near misses then really miss, and the player never feels cheated.
+Try: Make the hero's box 6 by 6 instead of 8 by 8. Near misses really miss, and nobody says "that wasn't fair!"
 
-## Damage and safe time
-<!-- id=damage group=Action_and_feel card=card_grim example_cart=moybyte.bullet_storm -->
+### In a real game
+*Star Catcher* checks every falling star against your catcher like this.
 
-### Lose one heart, not all of them
-<!-- picture=strip_slime -->
-<!-- moy=tip -->
-When an enemy touches the hero every frame, the hearts would drain at once. So a hit starts a timer, and while it counts down the hero cannot be hurt again.
+## Hearts and safe time
+<!-- id=damage card=do_damage example_cart=moybyte.harpoon_pop -->
 
-```python picture frames=10
-hp = 3
+Three hearts. A ghost touches you... and all three vanish at once. Here's the fix.
+
+### A moment to get away
+The ghost touches you every frame it's near, 30 times a second. So a hit takes one heart and starts a countdown. Until it reaches 0, nothing can hurt you.
+
+```python picture frames=12
+hearts = 3
 safe = 0
 
 
 def _update(dt):
-    global hp, safe
+    global hearts, safe
     if safe > 0:
         safe -= 1
-    touching_enemy = True
-    if touching_enemy and safe == 0:
-        hp -= 1
-        safe = 45
-        sfx(2)
+    touching_ghost = True       # in your game: your touching check
+    if touching_ghost and safe == 0:
+        hearts -= 1
+        safe = 45               # a second and a half of safety
+        sfx(1)
 
 
 def _draw():
     cls(1)
-    for i in range(hp):
+    for i in range(hearts):
         spr(6, 8 + i * 10, 8, 0)
     spr(5, 84, 56, 0)
-    if (safe // 4) % 2 == 0:
-        spr(1, 74, 56, 0)
-    print('SAFE ' + str(safe), 8, 24, 7)
+    if (safe // 4) % 2 == 0:    # blink while safe
+        spr(1, 72, 56, 0)
 ```
 
-Try: Change 45 to 90 for three full seconds of blinking safe time after a hit.
-
 ### Blink while safe
-Drawing the hero only on some frames makes them blink. Players read blinking as you are safe for now, with no words needed.
+The hero is drawn only on some frames, so it blinks. Everyone knows what blinking means: "I'm safe right now."
+
+Try: Change 45 to 90. Twice as long to run away.
+
+Moy: Players read the blink without a word of explanation. That's why so many games use it.
+
+### In a real game
+*Harpoon Pop* gives you a blink after every hit.
 
 ## Sparks
-<!-- id=particles group=Action_and_feel card=card_boom example_cart=moybyte.star_catcher -->
+<!-- id=particles card=do_particles example_cart=moybyte.star_catcher -->
+
+Grabbing a coin feels fine. Grabbing a coin that bursts into sparks feels great.
 
 ### A list of sparks
-<!-- moy=tip -->
-A spark is a few numbers: where it is, where it is going, and how long it has left. Keep them in a list, move each one every frame, and drop the ones whose time ran out.
+A spark is five numbers: where it is (x, y), which way it flies (dx, dy), and how long it lives. Keep sparks in a list. Every frame, move each one a little and drop the ones whose time is up.
 
 ```python picture frames=12
 sparks = []
@@ -198,38 +203,39 @@ def burst(x, y):
 
 
 def _init():
-    srand(3)
     burst(80, 60)
 
 
 def _update(dt):
     global sparks
     for s in sparks:
-        s[0] += s[2]
-        s[1] += s[3]
-        s[3] += 0.2
-        s[4] -= 1
+        s[0] += s[2]            # x moves by dx
+        s[1] += s[3]            # y moves by dy
+        s[3] += 0.2             # sparks fall, too
+        s[4] -= 1               # a little less life
     sparks = [s for s in sparks if s[4] > 0]
 
 
 def _draw():
-    cls(0)
+    cls(1)
     for s in sparks:
-        c = 10 if s[4] > 10 else 9
-        rect(s[0], s[1], 2, 2, c)
+        rect(s[0], s[1], 2, 2, 10 if s[4] > 10 else 9)
 ```
 
-Try: Change 16 to 24 and swap 10 and 9 for 12 and 7 to make an icy splash!
+Try: Copy sparks, burst() and the spark lines in _update and _draw into your first game. Then call burst(coin_x, coin_y) when your hero grabs a coin.
 
-### Keep it small
-Start a burst when something happens: a coin, a jump, a hit. Keep the list short, a few dozen sparks at most, and every frame stays fast.
+Moy: More colours make better sparks. Try 14 and 12 as well as 10 and 9.
+
+### In a real game
+*Star Catcher* bursts into sparks on every catch.
 
 ## Juice
-<!-- id=juice group=Action_and_feel card=card_boom example_cart=moybyte.brick_siege -->
+<!-- id=juice card=do_juice example_cart=moybyte.brick_siege -->
+
+"Juice" is what game makers call the little wobbles and bounces that make a game feel alive. Here are three.
 
 ### Shake the screen
-<!-- moy=tip -->
-[camera](#v.camera) moves everything you draw. Moving it a little, at random, for a few frames shakes the screen. Call camera() with nothing to put it back.
+camera() moves everything you draw. Wiggle it a little, at random, for a few frames, and the whole screen shakes. camera() with nothing in it puts it back.
 
 ```python picture frames=3
 shake = 8
@@ -251,49 +257,51 @@ def _draw():
     spr(5, 76, 56, 0)
 ```
 
-Try: Start shake = 6 whenever a brick breaks or an enemy hits the hero.
+Moy: Set shake = 8 whenever something big happens. A little shake goes a long way.
 
-### Ease into place
-Instead of jumping to where it should be, move a fifth of the way there each frame. It starts fast and slows down as it arrives, which looks smooth.
+### Glide into place
+Don't jump straight to where you're going. Move a fifth of the way there every frame. It starts fast and slows down as it arrives.
 
 ```python picture frames=10
 y = 10
-target = 80
+goal = 80
 
 
 def _update(dt):
     global y
-    y += (target - y) * 0.2
+    y += (goal - y) * 0.2
 
 
 def _draw():
     cls(1)
-    line(0, target + 8, W, target + 8, 6)
+    line(0, goal + 8, W, goal + 8, 6)
     spr(1, 76, y, 0)
 ```
 
-Try: Change 0.2 to 0.08 for a slower, silkier glide.
-
 ### Squash and stretch
-[sspr](#v.sspr) can draw a sprite at any size. When the hero lands, draw them wide and short for a few frames: it looks like they squashed.
+sspr() draws a sprite at any size. When the hero lands, draw it wide and flat for a few frames.
 
 ```python picture
 def _draw():
     cls(1)
-    sspr(8, 0, 8, 8, 40, 64, 8, 8)
-    sspr(8, 0, 8, 8, 70, 66, 12, 6)
-    sspr(8, 0, 8, 8, 104, 60, 6, 12)
     line(0, 72, W, 72, 6)
+    sspr(8, 0, 8, 8, 40, 64, 8, 8)      # normal
+    sspr(8, 0, 8, 8, 70, 66, 12, 6)     # squashed
+    sspr(8, 0, 8, 8, 104, 60, 6, 12)    # stretched
 ```
 
-Try: Draw the tall thin stretch while jumping up, and the wide squash right when landing.
+Try: Use all three in your first game: shake when the ghost catches you, glide the coin to its new place, squash the hero when it grabs one.
+
+### In a real game
+*Brick Siege* shakes the screen every time something blows up.
 
 ## Music and sounds
-<!-- id=music group=Sound_and_finish card=card_boom example_cart=moybyte.star_catcher -->
+<!-- id=music card=do_music example_cart=moybyte.letter_blitz -->
 
-### A tune and sound effects
-<!-- moy=tip -->
-Make the tune in the Music tab as a song and the effects as sounds. [music](#v.music) starts the song and keeps it looping; [sfx](#v.sfx) plays one sound on top.
+A game with no sound feels like a cartoon with the sound off. Let's fix that.
+
+### A song and sound effects
+Make your tune in {tab:music} as a song, and your bloops and dings as sounds. music() starts a song and keeps it looping. sfx() plays one sound on top.
 
 ```python picture
 def _init():
@@ -307,15 +315,12 @@ def _update(dt):
 
 def _draw():
     cls(1)
-    print('MUSIC IS ON', 8, 8, 7)
-    print('PRESS A FOR A SOUND', 8, 20, 6)
-    spr(1, 76, 56, 0, 2)
+    spr(1, 72, 48, 0, 2)
+    print('MUSIC IS ON!', 32, 88, 10)
 ```
 
-Try: Keep your song to one or two channels so jumps and coin chimes always cut through.
-
-### A tone with no sound made
-[beep](#v.beep) plays a note you name by its pitch, with nothing made in the Music tab. Going up by a step each time sounds like a combo.
+### Notes from nowhere
+beep() plays a note with no sound made at all: just say how high and how long. Go a little higher each time and it sounds like a combo.
 
 ```python picture
 combo = 0
@@ -333,60 +338,130 @@ def _draw():
     print('COMBO ' + str(combo), 8, 8, 10)
 ```
 
-Try: Reset combo = 0 if the player misses a star so streaks feel rewarding.
+Try: In your first game, swap sfx(0) for beep(330 + score * 40, 0.1). Every coin sings a little higher.
 
-### Leave room
-The console mixes a few sounds at once. Keep the song to a channel or two, so a jump or a coin is always heard.
+Moy: The console plays only a few sounds at once. Keep your song small, so the dings always get through.
+
+### In a real game
+*Letter Blitz* plays a song, sounds and beeps together.
 
 ## Title screen and game over
-<!-- id=states group=Sound_and_finish card=card_cog example_cart=moybyte.two_paddles -->
+<!-- id=title card=do_title example_cart=moybyte.harpoon_pop -->
 
-### Switch between title, play, and over
-<!-- moy=tip -->
-Keep a text variable `mode` set to `'title'`, `'play'`, or `'over'`. Draw the matching screen and switch modes when the player presses `'a'`.
+Real games start with a title screen and end with GAME OVER. Yours can too.
 
-```python picture
-mode = 'title'
+### Three screens, one name
+Keep one name that says which screen you're on: 'title', 'play' or 'over'. _update and _draw check it and do that screen's job.
+
+```python picture frames=8
+screen = 'title'
+score = 0
 
 
 def _update(dt):
-    global mode
-    if btnp('a'):
-        mode = 'play' if mode != 'play' else 'over'
+    global screen, score
+    if screen == 'title':
+        if btnp('a'):
+            screen = 'play'
+            score = 0
+    elif screen == 'play':     # elif means "otherwise, if"
+        score += 1              # your game goes here
+        if score == 300:
+            screen = 'over'
+    elif screen == 'over':
+        if btnp('a'):
+            screen = 'title'
 
 
 def _draw():
     cls(1)
-    if mode == 'title':
-        print('STAR DASH', 44, 36, 10)
-        print('PRESS A TO START', 16, 64, 7)
-    elif mode == 'play':
-        spr(1, 76, 56, 0, 2)
-    else:
-        print('GAME OVER', 44, 48, 8)
+    if screen == 'title':
+        spr(1, 64, 24, 0, 4)
+        print('MY GAME', 52, 64, 10)
+        if time() // 500 % 2 == 0:
+            print('PRESS A', 52, 84, 7)
+    elif screen == 'play':
+        print('SCORE ' + str(score), 8, 8, 7)
+    elif screen == 'over':
+        print('GAME OVER', 44, 56, 8)
 ```
 
-Try: Reset score = 0 and hero position when switching from `'over'` back to `'play'`.
+Moy: A title screen gives players a moment to get ready. GAME OVER tells them it's time to try again.
 
-## Save your best score
-<!-- id=highscore group=Sound_and_finish card=card_cog example_cart=moybyte.catch_the_stars -->
+Try: Show the score on the GAME OVER screen too.
 
-### Keep a high score with pmem
-<!-- moy=tip -->
-[pmem](#v.pmem) stores 64 numbers that survive after you turn the console off. Read `pmem(0)` at start and write it whenever your score beats it.
+### In a real game
+*Harpoon Pop* has a title, play and a game over, all in one game.
+
+## A world bigger than the screen
+<!-- id=camera card=do_camera example_cart=moybyte.moys_jump -->
+
+Your room is one screen big. A whole world can be much bigger.
+
+### The camera follows
+camera() slides everything you draw. Point it at the hero, minus half a screen, and the hero stays in the middle while the world scrolls by. Here the hero runs on its own, like in a runner game.
+
+```python picture frames=60
+x = 20
+
+
+def _update(dt):
+    global x
+    x += 2
+
+
+def _draw():
+    camera(x - W // 2, 0)       # follow the hero
+    cls(12)
+    for i in range(100):
+        spr(3, i * 8, 104)      # a long, long floor
+        if i % 6 == 0:
+            spr(2, i * 8, 80, 0)
+    spr(1, x, 96, 0)
+    camera()                    # the score stays still
+    print('RUN!', 8, 8, 7)
+```
+
+Moy: camera() with nothing in it, before the score, keeps the score still while the world moves.
+
+Try: Change x += 2 to x += 4. Then put a coin on every third brick instead of every sixth.
+
+### In a real game
+*Moy's Jump* follows Moy along its levels.
+
+## Remember the best score
+<!-- id=best card=do_best example_cart=moybyte.harpoon_pop -->
+
+Turn the console off and on, and your best score is gone. Unless you keep it.
+
+### pmem keeps numbers
+pmem(0) reads box 0 of your game's memory. pmem(0, score) puts a number in it, and it stays there, even after the console is switched off. You have lots of boxes: 0, 1, 2 and more.
 
 ```python picture
-score = 12
 best = pmem(0)
-if score > best:
-    best = score
-    pmem(0, best)
+score = 120
+
+
+def game_over():
+    global best
+    if score > best:
+        best = score
+        pmem(0, best)           # kept for next time
+
+
+def _init():
+    game_over()                 # pretend the game just ended
 
 
 def _draw():
     cls(1)
-    print('SCORE ' + str(score), 44, 42, 7)
-    print('BEST  ' + str(best), 44, 58, 10)
+    print('SCORE ' + str(score), 40, 48, 7)
+    print('BEST  ' + str(best), 40, 64, 10)
 ```
 
-Try: Show a `'NEW BEST!'` banner in yellow (colour 10) when `score` beats `best`.
+Try: Show NEW BEST! when you beat it.
+
+Moy: Each game has its own boxes. Your game can't mess up another game's best score.
+
+### In a real game
+*Harpoon Pop* keeps your best score in pmem.
