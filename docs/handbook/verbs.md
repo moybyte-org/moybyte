@@ -176,7 +176,7 @@ pal(11, 14)
 spr(1, 94, 56, 0, 2)
 pal()
 ```
-Swaps one colour for another while you draw. One frog sprite, a green frog and a pink frog!
+Swaps one colour for another while you draw. One frog sprite, a green frog and a pink one.
 Try: Flash a hero red for a frame when it gets hit.
 
 ## palt

@@ -10,7 +10,7 @@ changes them, as the new-game starter does.
 
 The marks this book uses beyond the parser's own:
 
-    <!-- id=hero tab=paint card=card_doodle -->   a chapter's guardian title card
+    <!-- id=hero tab=paint card=ch1 -->          a chapter's title card: a frame of its own game
     words before the first ###                   the title card's hook
     Goal: ...                                    what the chapter makes
     Moy: ...                                     Moy's speech bubble
@@ -21,13 +21,11 @@ The marks this book uses beyond the parser's own:
     <!-- on=desk --> ... <!-- /on -->            words for one kind of board (desk, handheld, touch, keys, pad)
 
 ## Draw a hero
-<!-- id=hero tab=paint card=card_doodle -->
+<!-- id=hero tab=paint card=ch1 -->
 
-Every game needs a hero. Yours doesn't exist yet. Let's draw one!
+Every game needs a hero. Yours doesn't exist yet, so let's draw one.
 
 Goal: your own hero, big, in the middle of the screen.
-
-Moy: Doodle the painter lost every colour on Paint Peak. Doodle is all grey now, and very cross about it. Lend Doodle some of yours!
 
 ### Start a new game
 <!-- on=handheld -->
@@ -36,10 +34,10 @@ Open *Make* on the home and pick *New*.
 <!-- on=desk -->
 Open *Projects* and pick *New*.
 <!-- /on -->
-Your new game opens in the Editor, and it already plays! Press *Play* and steer the dot onto the star. When you're done, press {key:pause} and pick *Quit*.
+Your new game opens in the Editor, and it already plays a tiny game. Press *Play* and steer the dot onto the star. When you're done, press {key:pause} and pick *Quit*.
 
 <!-- moy=tip -->
-Moy: Every new game starts with a tiny game inside. You're about to swap it for yours.
+Moy: That tiny game is made of the same kind of code you're about to write.
 
 ### Find the sprite grid
 Pick the {tab:paint} tab. The big grid is one sprite: 8 dots across, 8 dots down. Every sprite has a number. Step to sprite 1 with the arrows beside its number.
@@ -62,19 +60,17 @@ def _draw():
 
 _draw is where your game paints its picture. cls(12) paints the whole screen colour 12, sky blue. spr(1, ...) draws sprite 1. W is how wide the screen is, so W // 2 is halfway across, and taking away 8 puts your hero's middle right in the middle. The 0 makes colour 0 see-through, and the 2 makes your hero twice as big.
 
-Try: Change the 2 to 4. Huge hero! Then change the 12 to 14.
+Try: Change the 2 to 4, then the 12 to 14.
 
 <!-- moy=cheer -->
 Moy: There's no Save button. Moybyte keeps every change the moment you make it. Made a mess? *Undo* takes it back.
 
 ## Build a room
-<!-- id=room tab=map card=card_zip -->
+<!-- id=room tab=map card=ch2 -->
 
 Your hero is floating in the sky. Let's give it somewhere to stand.
 
 Goal: a room with brick walls, and your hero standing inside it.
-
-Moy: Zip raced through Brick Valley so fast that its roads curled up like spaghetti. Zip says sorry by building walls. Very, very fast walls.
 
 ### Draw a brick
 In {tab:paint}, step to sprite 3 and draw a brick. Fill all 64 dots this time: a wall has no holes.
@@ -101,13 +97,13 @@ map() draws your room, all 40 by 30 tiles of it. Then spr() draws your hero on t
 Try: Swap the map() and spr() lines. Where did your hero go?
 
 ## Make it move
-<!-- id=move tab=code card=card_grim -->
+<!-- id=move tab=code card=ch3 -->
 
-A hero who stands still is a statue. Let's make yours walk!
+A hero who stands still is a statue. Let's make yours walk.
 
 Goal: your hero walks around the room when you press {key:move}.
 
-Moy: Grim, the grumpy coder of Maze Meadow, hates doing anything twice. Lucky Grim: the console runs your code for you, 30 times every second, forever.
+Moy: You write the code once. The console runs it for you, 30 times every second, for as long as the game plays.
 
 ### Names that remember
 Your hero needs to remember where it is. x is how far across. y is how far down. Names at the top of your code keep their numbers for the whole game.
@@ -149,7 +145,7 @@ _init, _update and _draw are functions: jobs the console does for you. _init run
 
 if btn('right'): means "only while right is held, do the line under it", and that line makes x 2 bigger. global x, y tells a function to use the x and y at the top, not new ones of its own.
 
-Try: Change every 2 to 4. Zoom!
+Try: Change every 2 to 4. Twice as fast.
 
 ### Stay inside the walls
 Walk to the edge. Oops: your hero walks right out of the room! Add the lines marked new to the end of _update.
@@ -199,24 +195,22 @@ Each wall is 8 dots thick, so x can't go below 8. W - 16 is one wall and one her
 Moy: Did your game stop with a message about global? Read the line under it: it says what to add, such as global x at the top of _update. Without global, _update makes its own x that's forgotten at once.
 
 ## Coins and a sound
-<!-- id=sound tab=music card=card_boom -->
+<!-- id=sound tab=music card=ch4 -->
 
-Your hero can walk. Now give it something to chase!
+Your hero can walk. Now give it something to chase.
 
 Goal: coins to grab, a ding when you grab one, and a score.
 
-Moy: Boom makes every sound on the island with Boom's own mouth. Even a whisper shakes the windows. Your game is far too quiet!
-
 ### Draw a coin
-In {tab:paint}, step to sprite 2 and draw a coin. Shiny yellow works. So does a cookie.
+In {tab:paint}, step to sprite 2 and draw a coin, or a gem, or a cookie.
 
 ### Make a ding
 Pick the {tab:music} tab and pick sound 0. Put notes on the note grid, then play it to hear it. Short and high sounds like a coin.
 
-Moy: Make it as silly as you like. Boom would.
+Moy: Silly sounds are allowed. A good ding makes people want to grab the next coin.
 
 ### Grab the coin
-Change your code to this, and go get that coin!
+Change your code to this, and go and get that coin.
 
 ```python picture frames=20 cart
 x = 64
@@ -273,13 +267,13 @@ abs(x - coin_x) < 8 means "closer than 8 dots across". When your hero is close b
 Try: Make each coin worth 10: change score += 1 to score += 10.
 
 ## Win the game
-<!-- id=play tab=cards card=card_cog -->
+<!-- id=play tab=cards card=ch5 -->
 
-Your game has coins, but no way to win, and nothing to fear. Time to fix both!
+Your game has coins, but no way to win, and nothing to fear. Time to fix both.
 
 Goal: grab 10 coins to win, but run from the ghost. Then give your game a name.
 
-Moy: Cog, the inventor of Sky Lab, always has a plan. Cog's plan for your game is three words long: win, lose, again.
+Moy: A game needs three things: a way to win, a way to lose, and a way to play again.
 
 ### Draw a ghost and a sad sound
 In {tab:paint}, draw a ghost (or a slime, or a grumpy cloud) in sprite 5. In {tab:music}, pick sound 1 and make something low and sad, for when it catches you.

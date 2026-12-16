@@ -20,7 +20,9 @@ Shortcuts page, generated from the console's key table
 ### This console makes games
 Moybyte plays games, and it makes them too. Every game on it was made by someone. Soon, one of them will be made by you.
 
-Moy: Hi! I'm Moy. I live on Moybyte Island with the guardians: Doodle paints, Boom makes noise, Zip runs, Grim codes (grumpily) and Cog plans. I'll be popping up all through this book.
+Moy: Hi, I'm Moy, the console's own character. I'll pop up all through this book with tips.
+
+Prefer a guided adventure? Moybyte Island walks you through making games, step by step. Find it in [*Get Carts*](#getcarts).
 
 ### Everything is a cart
 Games, apps, even wallpapers: on Moybyte each one is a cart. The games you make are carts too.
@@ -34,7 +36,7 @@ Try: Go to [Draw a hero](#hero) right now. You can come back here any time.
 <!-- id=around -->
 
 ### Pick and go back
-{key:ok} opens the card or row you're on. {key:back} goes one step back. You can't break anything by exploring, so go ahead and poke around!
+{key:ok} opens the card or row you're on. {key:back} goes one step back. You can't break anything by exploring, so feel free to look around.
 
 ### The Moy button
 <!-- picture=moy -->
@@ -103,7 +105,7 @@ Try: Play *Star Catcher*. How many stars can you catch before you drop three?
 <!-- id=apps -->
 
 ### What each app does
-[*Paint*](#paint): draw pictures. *My Art*: every picture you've drawn. [*Music*](#jukebox): radio and your own songs. *Storybook*: make stories from pictures. *Files*: your projects, pictures, notes and music. [*Get Carts*](#getcarts): find new carts. *Notes*: write notes and lists. *Calc*: do sums. *Terminal*: type commands, like a hacker in a film. *Appearance*: change how the whole console looks. *Handbook*: you're reading it!
+[*Paint*](#paint): draw pictures. *My Art*: every picture you've drawn. [*Music*](#jukebox): radio and your own songs. *Storybook*: make stories from pictures. *Files*: your projects, pictures, notes and music. [*Get Carts*](#getcarts): find new carts. *Notes*: write notes and lists. *Calc*: a calculator. *Terminal*: type commands. *Appearance*: change how the whole console looks. *Handbook*: you're reading it.
 
 ### Where they are
 <!-- on=handheld -->
@@ -193,7 +195,7 @@ On a wide window, the Python your blocks make stands beside them, so you can rea
 <!-- /on -->
 Type Python in *Code* and your game becomes a code game: from then on the blocks just show what it was. Changed your mind? *Undo* takes it back to blocks.
 
-Moy: Grim started with blocks too. Grim won't admit it.
+Moy: Lots of people start with blocks and move to code later. Your game comes with you.
 
 ## Get Carts
 <!-- id=getcarts -->
@@ -241,7 +243,7 @@ The kids desk keeps Wi-Fi out of *Settings*. Switch to the *Grown-up desk* first
 Moybyte gets better with every update. Open *Settings*, and under *Updates* pick *Update online*. It needs [Wi-Fi](#wifi).
 
 ### Install it
-When there's a new one, it says *Update available* and how big it is. Pick *Download*, then *Install*. The console restarts on the new one. While it says *Do not power off*, keep it switched on!
+When there's a new one, it says *Update available* and how big it is. Pick *Download*, then *Install*. The console restarts on the new one. While it says *Do not power off*, keep it switched on.
 
 ### Stable or beta
 *Channel* picks *Stable*, the tested updates, or *Beta*, the newest ones first.

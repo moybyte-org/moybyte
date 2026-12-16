@@ -6,7 +6,7 @@ game that does it (`example_cart`, which the page offers to open in the
 Editor). The format and the marks are `docs/handbook/first_game.md`'s.
 
 ## Walls that stop you
-<!-- id=walls card=card_zip example_cart=moybyte.moys_jump -->
+<!-- id=walls card=do_walls example_cart=moybyte.moys_jump -->
 
 Your hero walks through walls like a ghost. Let's make bricks solid.
 
@@ -58,7 +58,7 @@ Try: Put solid() and hits_wall() at the top of your first game, and swap its fou
 *Moy's Jump* checks flag 0 the same way, so Moy can stand on its bricks.
 
 ## Jump and fall
-<!-- id=jump card=card_zip example_cart=moybyte.moys_jump -->
+<!-- id=jump card=do_jump example_cart=moybyte.moys_jump -->
 
 What goes up must come down. That's gravity, and it takes three lines.
 
@@ -102,7 +102,7 @@ Moy: y == FLOOR means "standing on the floor". Without it, you could jump in mid
 *Moy's Jump* is all about this. Open it to see how Moy jumps.
 
 ## Boxes that touch
-<!-- id=aabb card=card_cog example_cart=moybyte.star_catcher -->
+<!-- id=aabb card=do_aabb example_cart=moybyte.star_catcher -->
 
 Did the hero grab the coin? Did the ghost catch the hero? Every game asks "are these two touching?" all the time.
 
@@ -135,7 +135,7 @@ def _draw():
     print('GOT IT!' if touching else 'NOT YET', 8, 8, 10 if touching else 7)
 ```
 
-Moy: Cog loves this one. Four checks, and it never gets it wrong.
+Moy: Four checks, and it never gets it wrong. Most games use this, or something very like it.
 
 Try: Make the hero's box 6 by 6 instead of 8 by 8. Near misses really miss, and nobody says "that wasn't fair!"
 
@@ -143,9 +143,9 @@ Try: Make the hero's box 6 by 6 instead of 8 by 8. Near misses really miss, and 
 *Star Catcher* checks every falling star against your catcher like this.
 
 ## Hearts and safe time
-<!-- id=damage card=card_grim example_cart=moybyte.harpoon_pop -->
+<!-- id=damage card=do_damage example_cart=moybyte.harpoon_pop -->
 
-Three hearts. A ghost touches you... and all three vanish at once! Here's the fix.
+Three hearts. A ghost touches you... and all three vanish at once. Here's the fix.
 
 ### A moment to get away
 The ghost touches you every frame it's near, 30 times a second. So a hit takes one heart and starts a countdown. Until it reaches 0, nothing can hurt you.
@@ -180,15 +180,15 @@ The hero is drawn only on some frames, so it blinks. Everyone knows what blinkin
 
 Try: Change 45 to 90. Twice as long to run away.
 
-Moy: Grim says blinking is silly. Grim also blinks.
+Moy: Players read the blink without a word of explanation. That's why so many games use it.
 
 ### In a real game
 *Harpoon Pop* gives you a blink after every hit.
 
 ## Sparks
-<!-- id=particles card=card_doodle example_cart=moybyte.star_catcher -->
+<!-- id=particles card=do_particles example_cart=moybyte.star_catcher -->
 
-Grabbing a coin feels OK. Grabbing a coin that bursts into sparks feels AMAZING.
+Grabbing a coin feels fine. Grabbing a coin that bursts into sparks feels great.
 
 ### A list of sparks
 A spark is five numbers: where it is (x, y), which way it flies (dx, dy), and how long it lives. Keep sparks in a list. Every frame, move each one a little and drop the ones whose time is up.
@@ -224,13 +224,13 @@ def _draw():
 
 Try: Copy sparks, burst() and the spark lines in _update and _draw into your first game. Then call burst(coin_x, coin_y) when your hero grabs a coin.
 
-Moy: Doodle says more colours. Try 14 and 12 as well as 10 and 9!
+Moy: More colours make better sparks. Try 14 and 12 as well as 10 and 9.
 
 ### In a real game
 *Star Catcher* bursts into sparks on every catch.
 
 ## Juice
-<!-- id=juice card=card_boom example_cart=moybyte.brick_siege -->
+<!-- id=juice card=do_juice example_cart=moybyte.brick_siege -->
 
 "Juice" is what game makers call the little wobbles and bounces that make a game feel alive. Here are three.
 
@@ -257,10 +257,10 @@ def _draw():
     spr(5, 76, 56, 0)
 ```
 
-Moy: When Boom whispers, the screen shakes just like this. Set shake = 8 whenever something big happens.
+Moy: Set shake = 8 whenever something big happens. A little shake goes a long way.
 
 ### Glide into place
-Don't jump straight to where you're going. Move a fifth of the way there every frame. It starts fast and slows down as it arrives, smooth as butter.
+Don't jump straight to where you're going. Move a fifth of the way there every frame. It starts fast and slows down as it arrives.
 
 ```python picture frames=10
 y = 10
@@ -279,7 +279,7 @@ def _draw():
 ```
 
 ### Squash and stretch
-sspr() draws a sprite at any size. When the hero lands, draw it wide and flat for a few frames. Splat!
+sspr() draws a sprite at any size. When the hero lands, draw it wide and flat for a few frames.
 
 ```python picture
 def _draw():
@@ -296,9 +296,9 @@ Try: Use all three in your first game: shake when the ghost catches you, glide t
 *Brick Siege* shakes the screen every time something blows up.
 
 ## Music and sounds
-<!-- id=music card=card_boom example_cart=moybyte.letter_blitz -->
+<!-- id=music card=do_music example_cart=moybyte.letter_blitz -->
 
-A game with no sound is like a cartoon with no sound. Boom would never allow it.
+A game with no sound feels like a cartoon with the sound off. Let's fix that.
 
 ### A song and sound effects
 Make your tune in {tab:music} as a song, and your bloops and dings as sounds. music() starts a song and keeps it looping. sfx() plays one sound on top.
@@ -346,7 +346,7 @@ Moy: The console plays only a few sounds at once. Keep your song small, so the d
 *Letter Blitz* plays a song, sounds and beeps together.
 
 ## Title screen and game over
-<!-- id=title card=card_grim example_cart=moybyte.harpoon_pop -->
+<!-- id=title card=do_title example_cart=moybyte.harpoon_pop -->
 
 Real games start with a title screen and end with GAME OVER. Yours can too.
 
@@ -386,7 +386,7 @@ def _draw():
         print('GAME OVER', 44, 56, 8)
 ```
 
-Moy: Grim's favourite screen is GAME OVER. Grim says it's "honest".
+Moy: A title screen gives players a moment to get ready. GAME OVER tells them it's time to try again.
 
 Try: Show the score on the GAME OVER screen too.
 
@@ -394,9 +394,9 @@ Try: Show the score on the GAME OVER screen too.
 *Harpoon Pop* has a title, play and a game over, all in one game.
 
 ## A world bigger than the screen
-<!-- id=camera card=card_zip example_cart=moybyte.moys_jump -->
+<!-- id=camera card=do_camera example_cart=moybyte.moys_jump -->
 
-Your room is one screen big. A whole world can be much bigger!
+Your room is one screen big. A whole world can be much bigger.
 
 ### The camera follows
 camera() slides everything you draw. Point it at the hero, minus half a screen, and the hero stays in the middle while the world scrolls by. Here the hero runs on its own, like in a runner game.
@@ -422,7 +422,7 @@ def _draw():
     print('RUN!', 8, 8, 7)
 ```
 
-Moy: Zip loves this one. Zip never reaches the end.
+Moy: camera() with nothing in it, before the score, keeps the score still while the world moves.
 
 Try: Change x += 2 to x += 4. Then put a coin on every third brick instead of every sixth.
 
@@ -430,9 +430,9 @@ Try: Change x += 2 to x += 4. Then put a coin on every third brick instead of ev
 *Moy's Jump* follows Moy along its levels.
 
 ## Remember the best score
-<!-- id=best card=card_cog example_cart=moybyte.harpoon_pop -->
+<!-- id=best card=do_best example_cart=moybyte.harpoon_pop -->
 
-Turn the console off and on, and your best score is gone. Unless you keep it!
+Turn the console off and on, and your best score is gone. Unless you keep it.
 
 ### pmem keeps numbers
 pmem(0) reads box 0 of your game's memory. pmem(0, score) puts a number in it, and it stays there, even after the console is switched off. You have lots of boxes: 0, 1, 2 and more.
