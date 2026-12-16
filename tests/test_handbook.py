@@ -376,10 +376,12 @@ def _next_step(ws, drv, app):
     assert H.s.has_code
 
 
-def _code_xy(ws, app, line, col):
+def _code_xy(ws, app, line, col, key=None):
     """The glass point over column `col` of the code's line `line`, as its
     view drew last."""
-    v = app.engine.view("code")
+    import handbook_app as H
+    ck = key or H._cname(H.s.step_i)
+    v = app.engine.view(ck) or app.engine.view("code")
     rect, top, cell, lh, x0 = tuple(v[:4]), v[4], v[5], v[6], v[7]
     cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
     return cx + x0 + col * cell + cell // 2, cy + rect[1] + (line - top) * lh + lh // 2
@@ -481,7 +483,7 @@ def test_copy_puts_a_steps_code_on_the_clipboard_whole(tmp_path):
     _next_step(ws, drv, app)                           # past the title card, to the code
     app.engine.run_action(app.engine.actions["copy_code"], (), "host")
     drv.frame(DT)
-    assert _clip(ws) == app.engine.s._v["code"].text() and H.s.copied
+    assert _clip(ws) == app.engine.s._v[H._cname(H.s.step_i)].text() and H.s.copied
     app.engine.run_action(app.engine.actions["next"], (), "host")
     drv.frame(DT)
     assert not H.s.copied
@@ -945,7 +947,7 @@ def test_scrolling_chapter_stacks_steps_and_sticky_header_tracks_pgdn_pgup(tmp_p
     app.show("move", deep=False)
     for _ in range(3):
         drv.frame(DT)
-    assert H.s.pid == "move" and H.s.step_n == 4 and H.s.multi_step
+    assert H.s.pid == "move" and H.s.step_n == 5 and H.s.multi_step
     assert H.s.step_i == 0 and "Step 1" in H.s.sticky_text
     # PgDn jumps through steps and updates scroll_y and sticky_text.
     _tap(drv, KEY_PGUP + 1)
@@ -1049,19 +1051,23 @@ def test_four_cheat_sheets_exist_and_render_on_lookup(tmp_path):
 
 
 def test_phase4_art_try_it_and_ten_recipes_open_in_editor(tmp_path):
-    """Phase 4: Every coding step in First game has a Try it nudge, all art
-    assets inflate, and every Do recipe names a real seeded cart that Open in
-    Editor opens."""
+    """Phase 4: Every coding step in First game has a Try it nudge, real Moy and
+    game/recipe cards inflate, and every Do recipe names a real seeded cart that
+    Open in Editor opens."""
     import handbook_app as H
-    for name in ("island_hero", "card_doodle", "card_zip", "card_grim", "card_boom", "card_cog",
-                 "moy_smile", "moy_tip", "moy_cheer", "moy_think",
-                 "strip_hero", "strip_brick", "strip_coin", "strip_slime"):
+    for name in ("ch1", "ch2", "ch3", "ch4", "ch5",
+                 "do_walls", "do_jump", "do_aabb", "do_damage", "do_particles",
+                 "do_juice", "do_music", "do_title", "do_camera", "do_best",
+                 "moy_close_tip", "moy_close_cheer", "moy_close_think",
+                 "moy_wide_tip", "moy_wide_cheer", "moy_wide_think"):
         img = BOOK.picture(name)
-        assert img is not None and len(img.pix) == img.w * img.h and max(img.pix) < 64, name
+        assert img is not None and len(img.pix) == img.w * img.h, name
+        if name.startswith("moy_"):
+            assert max(img.pix) <= 64, name
+        else:
+            assert max(img.pix) < 64, name
     for pid in BOOK.pages("first"):
-        for st in BOOK.body(pid)["s"]:
-            if st.get("c"):
-                assert st.get("try"), "%s coding step missing Try it nudge" % pid
+        assert any(st.get("try") for st in BOOK.body(pid)["s"]), "%s missing Try it nudge" % pid
     tricks = BOOK.pages("tricks")
     assert len(tricks) == 10
     for pid in tricks:

@@ -889,6 +889,7 @@ def draw_chapter_num(cv, x, y, w, h):
 
 def _moy_draw(step_i):
     def draw(cv, x, y, w, h):
+        cv.rect(x, y, w, h, ui.colors()["surface"])
         pose = _moy_poses[step_i]
         pref = "moy_close_" if _room[3] else "moy_wide_"
         alt = "moy_wide_" if _room[3] else "moy_close_"
@@ -1129,7 +1130,7 @@ def _step_card(i):
                       shown="s%d_has_c" % i)
         ui.text_view(_wname(i), face="ui", wrap="word", links=_lname(i), on="follow",
                      shown="s%d_has_w" % i)
-        with ui.group("", look="card", shown="s%d_has_g" % i):
+        with ui.group("", shown="s%d_has_g" % i):
             ui.label("Goal", face="caption", tone="value")
             ui.text_view("s%d_goal" % i, face="ui", wrap="word", links="s%d_gl" % i, on="follow")
         with ui.split("row", sizes="{s%d_row}" % i, gap=_GAP, pad=0, shown="s%d_has_c" % i):
@@ -1140,9 +1141,10 @@ def _step_card(i):
                   reads=["pic_gen", "pid"], mark=False, shown="s%d_pic_u" % i)
         with ui.split("row", sizes="{@desk?36 1*:20 1*}", gap=_GAP, pad=0, shown="s%d_has_m" % i):
             ui.canvas("moy%d" % i, _moy_draw(i), h="{@desk?32:16}", reads=["pid"], mark=False)
-            with ui.group("", look="card"):
-                ui.text_view("s%d_moy_p" % i, face="ui", wrap="word", links="s%d_ml" % i, on="follow")
-        with ui.group("", look="card", shown="s%d_has_t" % i):
+            ui.label("Moy", face="caption", tone="value")
+        ui.text_view("s%d_moy_p" % i, face="ui", wrap="word", links="s%d_ml" % i, on="follow",
+                     shown="s%d_has_m" % i)
+        with ui.group("", shown="s%d_has_t" % i):
             ui.label("Try it", face="caption", tone="value")
             ui.text_view("s%d_try" % i, face="ui", wrap="word", links="s%d_tl" % i, on="follow")
 
@@ -1238,8 +1240,10 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
     _back_to = None
     _two = False
     _drawn_step = (-1, "")
+    _room_seen = None
 
     def open(self):
+        self._room_seen = None
         _room[3] = self.desk
         _prefs_ref[0] = self.ctx.prefs
         _carts_ref[0] = self.ctx.carts
@@ -1408,10 +1412,14 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
         fs = max(1, getattr(cv, "font_scale", 1))
         e = self.engine
         eid = id(e)
-        if r[2] != _room[0] or r[3] != _room[1] or fs != _room[2] or self.desk != _room[3]:
-            _room[0], _room[1], _room[2], _room[3] = r[2], r[3], fs, self.desk
+        cur_room = (r[2], r[3], fs, self.desk)
+        if cur_room != self._room_seen:
+            self._room_seen = cur_room
+            _room[0], _room[1], _room[2], _room[3] = cur_room
             e.run(_fit, action="console")
             ui.commit(e)
+        else:
+            _room[0], _room[1], _room[2], _room[3] = cur_room
         jy = _jump_ys.pop(eid, None)
         if jy is not None:
             e.scroll_to("chapter", jy)
@@ -1446,10 +1454,12 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
                             cur = i
                     if (cur, s.pid) != self._drawn_step:
                         self._drawn_step = (cur, s.pid)
-                        def _upd():
-                            _sync_step_meta(cur)
-                        e.run(_upd, action="console")
-                        ui.commit(e)
+                        if cur != s.step_i:
+                            def _upd():
+                                _sync_step_meta(cur)
+                            e.run(_upd, action="console")
+                            ui.commit(e)
+                            self._damage.all()
 
     def back(self):
         if _trail_of(self.engine):

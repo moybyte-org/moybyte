@@ -13,9 +13,9 @@ the browser's: its column names the stand-in.
 """
 
 HOSTS = (("keys", "Desk keyboard"), ("browser", "In a browser"), ("tdeck", "T-Deck"),
-         ("pad", "Gamepad"))
+         ("pad", "Gamepad"), ("touch", "Touch screen"))
 
-ALL_HOSTS = HOSTS + (("touch", "Touch screen"),)
+ALL_HOSTS = HOSTS
 
 # The chords a browser keeps before a page sees them (a new window, a tab,
 # the task manager, the tab strip) and the key its OS keeps (Super).
