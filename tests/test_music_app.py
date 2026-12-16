@@ -192,7 +192,8 @@ def test_music_plays_as_the_shell_while_a_game_is_current(tmp_path, face):
     M.STREAM.stop()
 
 
-def test_a_station_that_fails_shows_the_danger_state_and_tries_again(tmp_path, face):
+def test_a_station_that_fails_shows_the_error_state_and_tries_again(tmp_path, face):
+    from runtime import bar_engine
     ws = build_ws(tmp_path)
     ws.spine.open_app(_app(ws))
     M.STREAM.play("radio", "Secret Agent", "http://x/y")
@@ -200,6 +201,9 @@ def test_a_station_that_fails_shows_the_danger_state_and_tries_again(tmp_path, f
     M.STREAM.poll()
     assert M.lines(M.STREAM.card) == ("Secret Agent", "Not answering")
     assert ITEMS.at(0).state == ERROR
+    # A failure is never the danger ink (docs/os_voice_v1.md §5): the bar
+    # draws the item in its own ink, as its Wi-Fi's.
+    assert bar_engine._items(1)[0]["tone"] == ""
     M.STREAM.toggle()                               # Try again: played again
     assert face.played == ["http://x/y", "http://x/y"]
 

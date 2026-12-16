@@ -290,9 +290,9 @@ renders the owner chose from):
    `runtime/system/status_items.py`): one preallocated record an item, swept
    with its process, its section's rows read and pressed as that process. On the desk an
    item is a cell in the bar's right zone, its icon in its state's ink (the
-   accent, the `paused` content role, the danger ink), which opens its
-   menu, a popover hung from it, and wears the selected fill while that is
-   open. On a handheld the items' icons join the status cluster (the T-Deck
+   accent, the `paused` content role, the bar's own ink for a failure),
+   which opens its menu, a popover hung from it, and wears the selected
+   fill while that is open. On a handheld the items' icons join the status cluster (the T-Deck
    shows Music's ♫ while it plays), and the cluster -- items, Wi-Fi,
    battery or the control center's icon -- is ONE focus stop that opens the
    control center. A
