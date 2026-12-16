@@ -1024,18 +1024,30 @@ EOF
   echo "OTA build identity: board=${board_id} channel=${OTA_CHANNEL} version=${OTA_VERSION} label='${OTA_LABEL}' dev=${OTA_DEV}"
 }
 
+# The .py and .mpy files under $1 as a manifest's file list, one quoted path
+# a line, in byte order.
+moybyte_frozen_files() {
+  (cd "$1" && find . -type f \( -name '*.py' -o -name '*.mpy' \)) \
+    | LC_ALL=C sort | sed 's|^\./\(.*\)$|    "\1",|'
+}
+
 # Write the frozen manifest ($1) for MODULES_DIR: MicroPython's own frozen
 # modules ($2, a manifest; tools/esp32_manifest.py, the console's set, when
 # absent) + this board's modules. The md5 fingerprint makes the manifest CONTENT change whenever any
 # frozen source changes -- ninja rests custom commands on identical manifest
-# text, so without it a changed .py silently ships as stale .mpy.
+# text, so without it a changed .py silently ships as stale .mpy. The modules
+# are named in byte order: a bare freeze(dir) walks the directory in the
+# filesystem's order, which differs between machines and moves every frozen
+# module in the image.
 moybyte_frozen_manifest() {
   local manifest="$1" port_manifest="${2:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/esp32_manifest.py}"
   rm -rf "${MODULES_DIR}/__pycache__" "${MODULES_DIR}/moybyte/__pycache__"
   {
     cat <<EOF
 include("${port_manifest}")
-freeze("${MODULES_DIR}", opt=3)
+freeze("${MODULES_DIR}", (
+$(moybyte_frozen_files "${MODULES_DIR}")
+), opt=3)
 EOF
     echo "# frozen-source fingerprint: $(find "${MODULES_DIR}" -type f -name '*.py' -exec md5sum {} + 2>/dev/null | sort | md5sum | cut -d' ' -f1)"
   } | moybyte_write_if_changed "${manifest}"
