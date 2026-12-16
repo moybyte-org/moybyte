@@ -4,9 +4,9 @@ The Handbook's Learn shelf, after Start here: five chapters that build one
 game, each ending in something that plays (runtime/apps/handbook_app.py shows
 them; tools/handbook_build.py builds them into the console). The format is
 `runtime/host/handbook_source.py`'s, and every code block here runs in the
-tests (`cart` ones as whole games, tests/test_handbook.py). The code keeps
-its game in names at the top and writes `global` in each function that
-changes them, as the new-game starter does.
+tests (`cart` ones as whole games, tests/test_handbook.py). The game's
+things are actors its `_init` makes with add_actor, as the new-game starter's
+are, so no chapter writes `global`.
 
 The marks this book uses beyond the parser's own:
 
@@ -34,7 +34,7 @@ Open *Make* on the home and pick *New*.
 <!-- on=desk -->
 Open *Projects* and pick *New*.
 <!-- /on -->
-Your new game opens in the Editor, and it already plays a tiny game. Press *Play* and steer the dot onto the star. When you're done, press {key:pause} and pick *Quit*.
+Your new game opens in the Editor, and it already plays a tiny game. Press *Play* and steer the dot onto the stars. When you're done, press {key:pause} and pick *Quit*.
 
 <!-- moy=tip -->
 Moy: That tiny game is made of the same kind of code you're about to write.
@@ -75,7 +75,7 @@ Goal: a room with brick walls, and your hero standing inside it.
 ### Draw a brick
 In {tab:paint}, step to sprite 3 and draw a brick. Fill all 64 dots this time: a wall has no holes.
 
-Moy: Find the sprite's 8 little flags and turn on flag 0. From now on, flag 0 means "solid". The [Walls that stop you](#walls) recipe uses it later.
+Moy: Find the sprite's 8 little flags and turn on flag 0. From now on, flag 0 means "solid". Your hero bumps into it in the next chapter.
 
 ### Paint the room
 Pick the {tab:map} tab and choose your brick. Paint a wall all the way round the edge. The screen is 40 tiles across and 30 tiles down.
@@ -105,94 +105,85 @@ Goal: your hero walks around the room when you press {key:move}.
 
 Moy: You write the code once. The console runs it for you, 30 times every second, for as long as the game plays.
 
-### Names that remember
-Your hero needs to remember where it is. x is how far across. y is how far down. Names at the top of your code keep their numbers for the whole game.
+### An actor remembers
+Your hero needs to remember where it is. An actor is a sprite that does: add_actor() puts one in your game with a name tag, a sprite number and a place. x is how far across. y is how far down.
 
 ### The walking code
 Change your code to this, then press *Play* and walk around.
 
 ```python picture frames=12 cart
-x = 64
-y = 56
-
-
 def _init():
-    # global: x and y live outside _init, and _init changes them
-    global x, y
-    x, y = 64, 56
+    add_actor('hero', 1, 64, 56)
 
 
 def _update(dt):
-    # global: x and y live outside _update, and _update changes them
-    global x, y
+    hero = actors('hero')[0]
     if btn('left'):
-        x -= 2
+        move_actor(hero, -2, 0)
     if btn('right'):
-        x += 2
+        move_actor(hero, 2, 0)
     if btn('up'):
-        y -= 2
+        move_actor(hero, 0, -2)
     if btn('down'):
-        y += 2
+        move_actor(hero, 0, 2)
 
 
 def _draw():
     cls(1)
     map(0, 0, 40, 30, 0, 0)
-    spr(1, x, y, 0)
+    draw_scene()
 ```
 
 _init, _update and _draw are functions: jobs the console does for you. _init runs once, when the game starts. _update and _draw run every frame. A frame is one picture of your game, and there are 30 a second.
 
-if btn('right'): means "only while right is held, do the line under it", and that line makes x 2 bigger. global x, y tells a function to use the x and y at the top, not new ones of its own.
+add_actor('hero', 1, 64, 56) makes an actor tagged 'hero' that shows sprite 1 at x 64, y 56. actors('hero') is a list of your hero actors, and [0] picks the first. if btn('right'): means "only while right is held, do the line under it", and move_actor(hero, 2, 0) moves your hero 2 dots across and 0 down. draw_scene() draws every actor where it is.
 
 Try: Change every 2 to 4. Twice as fast.
 
 ### Stay inside the walls
-Walk to the edge. Oops: your hero walks right out of the room! Add the lines marked new to the end of _update.
+Walk to the edge. Oops: your hero walks right out of the room! Your bricks have flag 0, so let's ask the map before stepping. Add solid() and walk() at the top, and swap move_actor for walk in _update.
 
 ```python picture frames=12 cart
-x = 64
-y = 56
+def solid(x, y):
+    # x // 8 turns dots into tiles; flag 0 means solid
+    return fget(mget(x // 8, y // 8), 0)
+
+
+def walk(a, dx, dy):
+    move_actor(a, dx, dy)
+    # a corner on a brick? step back
+    if (solid(a.x, a.y) or solid(a.x + 7, a.y) or
+            solid(a.x, a.y + 7) or solid(a.x + 7, a.y + 7)):
+        move_actor(a, -dx, -dy)
 
 
 def _init():
-    # global: x and y live outside _init, and _init changes them
-    global x, y
-    x, y = 64, 56
+    add_actor('hero', 1, 64, 56)
 
 
 def _update(dt):
-    # global: x and y live outside _update, and _update changes them
-    global x, y
+    hero = actors('hero')[0]
     if btn('left'):
-        x -= 2
+        walk(hero, -2, 0)
     if btn('right'):
-        x += 2
+        walk(hero, 2, 0)
     if btn('up'):
-        y -= 2
+        walk(hero, 0, -2)
     if btn('down'):
-        y += 2
-    if x < 8:           # new
-        x = 8           # new
-    if x > W - 16:      # new
-        x = W - 16      # new
-    if y < 8:           # new
-        y = 8           # new
-    if y > H - 16:      # new
-        y = H - 16      # new
+        walk(hero, 0, 2)
 
 
 def _draw():
     cls(1)
     map(0, 0, 40, 30, 0, 0)
-    spr(1, x, y, 0)
+    draw_scene()
 ```
 
-Each wall is 8 dots thick, so x can't go below 8. W - 16 is one wall and one hero away from the right edge.
+mget() says which tile is at a spot of the map, and fget(..., 0) says if that tile has flag 0. walk() moves an actor, and if one of its four corners landed on a brick, it steps right back. The corners are 7 dots apart, because a sprite is 8 dots across.
 
-### If you forget global
+### If the game stops
 <!-- moy=think -->
-Moy: Did your game stop with a message about global? Read the line under it: it says what to add, such as global x at the top of _update. Without global, _update makes its own x that's forgotten at once.
+Moy: Did your game stop with a message about a list index? actors('hero') found no hero, so there was no [0] to pick. Check that _init adds 'hero', spelled just the same.
 
 ## Coins and a sound
 <!-- id=sound tab=music card=ch4 -->
@@ -209,62 +200,55 @@ Pick the {tab:music} tab and pick sound 0. Put notes on the note grid, then play
 
 Moy: Silly sounds are allowed. A good ding makes people want to grab the next coin.
 
-### Grab the coin
-Change your code to this, and go and get that coin.
+### Grab the coins
+Change your code to this, and go and get those coins.
 
 ```python picture frames=20 cart
-x = 64
-y = 56
-coin_x = 100
-coin_y = 40
-score = 0
+def solid(x, y):
+    # x // 8 turns dots into tiles; flag 0 means solid
+    return fget(mget(x // 8, y // 8), 0)
+
+
+def walk(a, dx, dy):
+    move_actor(a, dx, dy)
+    # a corner on a brick? step back
+    if (solid(a.x, a.y) or solid(a.x + 7, a.y) or
+            solid(a.x, a.y + 7) or solid(a.x + 7, a.y + 7)):
+        move_actor(a, -dx, -dy)
 
 
 def _init():
-    # global: these live outside _init, and _init changes them
-    global x, y, coin_x, coin_y, score
-    x, y = 64, 56
-    coin_x, coin_y = 100, 40
-    score = 0
+    for i in range(5):
+        add_actor('coin', 2, 16 + flr(rnd(W - 40)), 16 + flr(rnd(H - 40)))
+    add_actor('hero', 1, 64, 56)
 
 
 def _update(dt):
-    # global: these live outside _update, and _update changes them
-    global x, y, coin_x, coin_y, score
+    hero = actors('hero')[0]
     if btn('left'):
-        x -= 2
+        walk(hero, -2, 0)
     if btn('right'):
-        x += 2
+        walk(hero, 2, 0)
     if btn('up'):
-        y -= 2
+        walk(hero, 0, -2)
     if btn('down'):
-        y += 2
-    if x < 8:
-        x = 8
-    if x > W - 16:
-        x = W - 16
-    if y < 8:
-        y = 8
-    if y > H - 16:
-        y = H - 16
-    if abs(x - coin_x) < 8 and abs(y - coin_y) < 8:
-        score += 1
-        sfx(0)
-        coin_x = 16 + flr(rnd(W - 40))
-        coin_y = 16 + flr(rnd(H - 40))
+        walk(hero, 0, 2)
+    for coin in actors('coin'):
+        if touching(hero, coin):
+            remove_actor(coin)
+            sfx(0)
 
 
 def _draw():
     cls(1)
     map(0, 0, 40, 30, 0, 0)
-    spr(2, coin_x, coin_y, 0)
-    spr(1, x, y, 0)
-    print('COINS ' + str(score), 12, 12, 7)
+    draw_scene()
+    print('COINS LEFT ' + str(len(actors('coin'))), 12, 12, 7)
 ```
 
-abs(x - coin_x) < 8 means "closer than 8 dots across". When your hero is close both ways, you've got it: score goes up, sfx(0) plays your ding, and rnd() throws the coin somewhere new. flr() chops off the bits after the dot, and str() turns the score into words, so print() can show it.
+for i in range(5): does the line under it 5 times, so _init adds 5 coins, each somewhere random: rnd() picks a number, and flr() chops off the bits after the dot. The coins come first, so your hero draws in front of them. touching(hero, coin) is True when the two overlap: remove_actor() takes that coin away, and sfx(0) plays your ding. len() counts the coins left, and str() turns the count into words, so print() can show it.
 
-Try: Make each coin worth 10: change score += 1 to score += 10.
+Try: Change the 5 in range(5) to 20. Coins everywhere!
 
 ## Win the game
 <!-- id=play tab=cards card=ch5 -->
@@ -282,89 +266,75 @@ In {tab:paint}, draw a ghost (or a slime, or a grumpy cloud) in sprite 5. In {ta
 Change your code to this. Can you grab 10 coins before the ghost grabs you?
 
 ```python picture frames=20 cart
-x = 64
-y = 56
-coin_x = 100
-coin_y = 40
-ghost_x = W - 40
-ghost_y = H - 40
-score = 0
-won = False
-lost = False
+def solid(x, y):
+    # x // 8 turns dots into tiles; flag 0 means solid
+    return fget(mget(x // 8, y // 8), 0)
+
+
+def walk(a, dx, dy):
+    move_actor(a, dx, dy)
+    # a corner on a brick? step back
+    if (solid(a.x, a.y) or solid(a.x + 7, a.y) or
+            solid(a.x, a.y + 7) or solid(a.x + 7, a.y + 7)):
+        move_actor(a, -dx, -dy)
 
 
 def _init():
-    # global: these live outside _init, and _init changes them
-    global x, y, coin_x, coin_y, ghost_x, ghost_y, score, won, lost
-    x, y = 64, 56
-    coin_x, coin_y = 100, 40
-    ghost_x, ghost_y = W - 40, H - 40
-    score = 0
-    won = False
-    lost = False
+    for i in range(10):
+        add_actor('coin', 2, 16 + flr(rnd(W - 40)), 16 + flr(rnd(H - 40)))
+    add_actor('ghost', 5, W - 40, H - 40)
+    add_actor('hero', 1, 64, 56)
 
 
 def _update(dt):
-    # global: these live outside _update, and _update changes them
-    global x, y, coin_x, coin_y, ghost_x, ghost_y, score, won, lost
-    if won or lost:
+    hero = actors('hero')[0]
+    ghost = actors('ghost')[0]
+    if not actors('coin') or touching(hero, ghost):
         if btnp('a'):
+            for a in actors():
+                remove_actor(a)
             _init()
         return
     if btn('left'):
-        x -= 2
+        walk(hero, -2, 0)
     if btn('right'):
-        x += 2
+        walk(hero, 2, 0)
     if btn('up'):
-        y -= 2
+        walk(hero, 0, -2)
     if btn('down'):
-        y += 2
-    if x < 8:
-        x = 8
-    if x > W - 16:
-        x = W - 16
-    if y < 8:
-        y = 8
-    if y > H - 16:
-        y = H - 16
-    if abs(x - coin_x) < 8 and abs(y - coin_y) < 8:
-        score += 1
-        sfx(0)
-        coin_x = 16 + flr(rnd(W - 40))
-        coin_y = 16 + flr(rnd(H - 40))
-        if score == 10:
-            won = True
-    if ghost_x < x:
-        ghost_x += 0.5
-    if ghost_x > x:
-        ghost_x -= 0.5
-    if ghost_y < y:
-        ghost_y += 0.5
-    if ghost_y > y:
-        ghost_y -= 0.5
-    if abs(x - ghost_x) < 6 and abs(y - ghost_y) < 6:
-        lost = True
+        walk(hero, 0, 2)
+    for coin in actors('coin'):
+        if touching(hero, coin):
+            remove_actor(coin)
+            sfx(0)
+    if ghost.x < hero.x:
+        walk(ghost, 1, 0)
+    if ghost.x > hero.x:
+        walk(ghost, -1, 0)
+    if ghost.y < hero.y:
+        walk(ghost, 0, 1)
+    if ghost.y > hero.y:
+        walk(ghost, 0, -1)
+    if touching(hero, ghost):
         sfx(1)
 
 
 def _draw():
     cls(1)
     map(0, 0, 40, 30, 0, 0)
-    spr(2, coin_x, coin_y, 0)
-    spr(5, ghost_x, ghost_y, 0)
-    spr(1, x, y, 0)
-    print('COINS ' + str(score) + '/10', 12, 12, 7)
-    if won:
+    draw_scene()
+    print('COINS LEFT ' + str(len(actors('coin'))), 12, 12, 7)
+    if not actors('coin'):
         print('YOU WIN!', W // 2 - 32, H // 2 - 8, 10)
-    if lost:
+        print('PRESS A', W // 2 - 28, H // 2 + 8, 7)
+    elif touching(actors('hero')[0], 'ghost'):
         print('GOT YOU!', W // 2 - 32, H // 2 - 8, 8)
-    if won or lost:
         print('PRESS A', W // 2 - 28, H // 2 + 8, 7)
 ```
 
-Every frame the ghost takes half a step toward you: if it's left of you, it steps right, and so on. won and lost are True or False. Once one of them is True, return stops _update right there, so nothing moves. btnp('a') is True only at the moment A goes down, and then _init sets everything back to the start.
+Every frame the ghost takes a step toward you: if it's left of you, it walks right, and so on, and walk() stops it at the walls too. not actors('coin') is True when no coin is left: you win. touching(hero, ghost) is True when the ghost has you. Either way, return stops _update right there, so nothing moves. btnp('a') is True only at the moment A goes down: then every actor goes, and _init makes the game afresh.
 
-Try: Too easy? Change every 0.5 to 1. Too hard? Win at 5 coins instead of 10.
+Try: Too easy? Change the ghost's 1s to 2s. Too hard? Make 5 coins instead of 10.
 
 ### Give it a name
 Pick the {tab:cards} tab, then *Cart info* under *This project*. Type your game's title and your name, then pick *Save*. Your game now shows its name on the home, in *Mine*.

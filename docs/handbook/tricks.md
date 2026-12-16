@@ -14,45 +14,45 @@ Your hero walks through walls like a ghost. Let's make bricks solid.
 Before the hero moves, work out where it would land. Ask the map what tile is there with mget(), then ask fget() if that tile has flag 0, the "solid" flag. Only step if the way is clear.
 
 ```python picture
-x = 40
-y = 80
+def solid(x, y):
+    # x // 8 turns dots into tiles; flag 0 means solid
+    return fget(mget(x // 8, y // 8), 0)
 
 
-def solid(px, py):
-    # px // 8 turns dots into tiles; flag 0 means solid
-    return fget(mget(px // 8, py // 8), 0)
-
-
-def hits_wall(nx, ny):
+def hits_wall(x, y):
     # check all four corners of the hero
-    return (solid(nx, ny) or solid(nx + 7, ny) or
-            solid(nx, ny + 7) or solid(nx + 7, ny + 7))
+    return (solid(x, y) or solid(x + 7, y) or
+            solid(x, y + 7) or solid(x + 7, y + 7))
+
+
+def _init():
+    add_actor('hero', 1, 40, 80)
 
 
 def _update(dt):
-    global x, y
-    nx, ny = x, y
+    hero = actors('hero')[0]
+    dx, dy = 0, 0
     if btn('left'):
-        nx -= 2
+        dx = -2
     if btn('right'):
-        nx += 2
+        dx = 2
     if btn('up'):
-        ny -= 2
+        dy = -2
     if btn('down'):
-        ny += 2
-    if not hits_wall(nx, ny):
-        x, y = nx, ny
+        dy = 2
+    if not hits_wall(hero.x + dx, hero.y + dy):
+        move_actor(hero, dx, dy)
 
 
 def _draw():
     cls(1)
     map(0, 0, 20, 15, 0, 0)
-    spr(1, x, y, 0)
+    draw_scene()
 ```
 
 Moy: Your bricks need flag 0 turned on in the sprite grid, or the hero walks straight through them.
 
-Try: Put solid() and hits_wall() at the top of your first game, and swap its four btn lines for the ones here. Then paint a maze in your room. Can the ghost still catch you?
+Try: Your first game already looks before it steps: its walk() is this check. Paint a maze in your room. Can the ghost still catch you?
 
 ### In a real game
 *Moy's Jump* checks flag 0 the same way, so Moy can stand on its bricks.
@@ -104,35 +104,34 @@ Moy: y == FLOOR means "standing on the floor". Without it, you could jump in mid
 ## Boxes that touch
 <!-- id=aabb card=do_aabb example_cart=moybyte.star_catcher -->
 
-Did the hero grab the coin? Did the ghost catch the hero? Every game asks "are these two touching?" all the time.
+Did the hero grab the coin? Did the ghost catch the hero? Every game asks "are these two touching?" all the time. touching() answers it for two actors as 8 by 8 boxes. When a box should be another size, check it yourself.
 
 ### Two boxes overlap
 Think of everything as a box: x and y for its corner, w and h for its size. Two boxes touch unless one is all the way left, right, above or below the other.
 
 ```python picture frames=40
-px = 30
-py = 56
-cx = 72
-cy = 56
-
-
 def hit(ax, ay, aw, ah, bx, by, bw, bh):
     # box a and box b: not too far left, right, up or down
     return (ax < bx + bw and bx < ax + aw and
             ay < by + bh and by < ay + ah)
 
 
+def _init():
+    add_actor('coin', 2, 72, 56)
+    add_actor('hero', 1, 30, 56)
+
+
 def _update(dt):
-    global px
-    px += 1
+    move_actor(actors('hero')[0], 1, 0)
 
 
 def _draw():
+    hero = actors('hero')[0]
+    coin = actors('coin')[0]
+    got = hit(hero.x, hero.y, 8, 8, coin.x, coin.y, 8, 8)
     cls(1)
-    touching = hit(px, py, 8, 8, cx, cy, 8, 8)
-    spr(2, cx, cy, 0)
-    spr(1, px, py, 0)
-    print('GOT IT!' if touching else 'NOT YET', 8, 8, 10 if touching else 7)
+    draw_scene()
+    print('GOT IT!' if got else 'NOT YET', 8, 8, 10 if got else 7)
 ```
 
 Moy: Four checks, and it never gets it wrong. Most games use this, or something very like it.
@@ -159,7 +158,7 @@ def _update(dt):
     global hearts, safe
     if safe > 0:
         safe -= 1
-    touching_ghost = True       # in your game: your touching check
+    touching_ghost = True       # in your game: touching(hero, ghost)
     if touching_ghost and safe == 0:
         hearts -= 1
         safe = 45               # a second and a half of safety
@@ -222,7 +221,7 @@ def _draw():
         rect(s[0], s[1], 2, 2, 10 if s[4] > 10 else 9)
 ```
 
-Try: Copy sparks, burst() and the spark lines in _update and _draw into your first game. Then call burst(coin_x, coin_y) when your hero grabs a coin.
+Try: Copy sparks, burst() and the spark lines in _update and _draw into your first game. Then call burst(coin.x, coin.y) just before remove_actor(coin).
 
 Moy: More colours make better sparks. Try 14 and 12 as well as 10 and 9.
 
@@ -290,7 +289,7 @@ def _draw():
     sspr(8, 0, 8, 8, 104, 60, 6, 12)    # stretched
 ```
 
-Try: Use all three in your first game: shake when the ghost catches you, glide the coin to its new place, squash the hero when it grabs one.
+Try: Use all three in your first game: shake when the ghost catches you, squash the hero when it grabs a coin, and glide YOU WIN! into place.
 
 ### In a real game
 *Brick Siege* shakes the screen every time something blows up.
@@ -338,7 +337,7 @@ def _draw():
     print('COMBO ' + str(combo), 8, 8, 10)
 ```
 
-Try: In your first game, swap sfx(0) for beep(330 + score * 40, 0.1). Every coin sings a little higher.
+Try: In your first game, swap sfx(0) for beep(730 - len(actors('coin')) * 40, 0.1). Every coin sings a little higher.
 
 Moy: The console plays only a few sounds at once. Keep your song small, so the dings always get through.
 
@@ -402,29 +401,30 @@ Your room is one screen big. A whole world can be much bigger.
 camera() slides everything you draw. Point it at the hero, minus half a screen, and the hero stays in the middle while the world scrolls by. Here the hero runs on its own, like in a runner game.
 
 ```python picture frames=60
-x = 20
+def _init():
+    add_actor('hero', 1, 20, 96)
 
 
 def _update(dt):
-    global x
-    x += 2
+    move_actor(actors('hero')[0], 2, 0)
 
 
 def _draw():
-    camera(x - W // 2, 0)       # follow the hero
+    hero = actors('hero')[0]
+    camera(hero.x - W // 2, 0)  # follow the hero
     cls(12)
     for i in range(100):
         spr(3, i * 8, 104)      # a long, long floor
         if i % 6 == 0:
             spr(2, i * 8, 80, 0)
-    spr(1, x, 96, 0)
+    draw_scene()
     camera()                    # the score stays still
     print('RUN!', 8, 8, 7)
 ```
 
 Moy: camera() with nothing in it, before the score, keeps the score still while the world moves.
 
-Try: Change x += 2 to x += 4. Then put a coin on every third brick instead of every sixth.
+Try: Change the 2 in move_actor to 4. Then put a coin on every third brick instead of every sixth.
 
 ### In a real game
 *Moy's Jump* follows Moy along its levels.

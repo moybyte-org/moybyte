@@ -256,6 +256,18 @@ spr(star, 70, 50, -1, 4)
 ```
 Makes a picture from rows of letters: each letter is a colour, each dot see-through.
 
+## add_actor
+```python
+cls(1)
+for i in range(4):
+    add_actor('coin', 2, 50 + i * 20, 56)
+add_actor('hero', 1, 24, 56)
+draw_scene()
+```
+Puts a new actor in the game: a sprite with a name tag that remembers where it is. draw_scene() draws every actor, and actors('coin') finds just the coins.
+
+Try: Add a ghost after the hero: add_actor('ghost', 5, 130, 56).
+
 ## btn
 ```python
 x = 76

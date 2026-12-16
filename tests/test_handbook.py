@@ -158,16 +158,24 @@ def test_the_frozen_module_is_the_book():
     assert book.ids == BOOK.ids and book.body("v.spr") == BOOK.body("v.spr")
 
 
-def test_the_chapters_keep_their_state_in_module_names_with_global():
-    """The starter's pattern (moy_carts.NEW_TEMPLATE): a function that
-    changes a module-level name says `global` with a comment why."""
+def test_the_first_game_keeps_its_state_in_actors_and_never_says_global():
+    """The starter's pattern (moy_carts.NEW_TEMPLATE, owner 2026-12-16): the
+    game's things are actors its _init makes, so no chapter's code writes a
+    module-level name. Once the hero walks, every chapter's game makes it
+    with add_actor and draws through draw_scene, not a spr call per thing."""
+    import ast
     for pid in BOOK.pages("first"):
         for st in BOOK.body(pid)["s"]:
-            lines = st.get("c", "").split("\n")
-            for k, ln in enumerate(lines):
-                if ln.strip().startswith("global "):
-                    assert lines[k - 1].strip().startswith("# global:"), (pid, ln)
-            assert "class " not in st.get("c", "") and "state" not in st.get("c", "")
+            code = st.get("c", "")
+            if not code:
+                continue
+            tree = ast.parse(code)
+            assert not [n for n in ast.walk(tree) if isinstance(n, (ast.Global, ast.ClassDef))], pid
+            top = [n for n in tree.body if not isinstance(n, ast.FunctionDef)]
+            assert not top, (pid, "a name at the top of the code")
+            if pid in ("move", "sound", "play"):
+                assert "add_actor(" in code and "draw_scene()" in code, pid
+                assert "spr(" not in code, pid
 
 
 # -- every snippet runs ------------------------------------------------------------
