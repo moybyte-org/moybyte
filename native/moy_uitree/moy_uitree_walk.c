@@ -4099,7 +4099,7 @@ static int32_t flow_row(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k
     int32_t pad = space_of(e, NODE(k)->t_aux, model, row, 0);   // pad=: in from either side
     x += pad, room -= 2 * pad;
     if (NODE(k)->lit & RW_WRAP) {
-        int cut = dry ? 0 : moy_ui_api_cut(c, !e->placed && !e->in_foot);  // as below
+        int cut = dry ? 0 : moy_ui_api_cut(c, (!e->placed || e->in_scroll) && !e->in_foot);  // as below
         int32_t h = draw_wrap_row(e, c, s, model, row, kids, n, x, y, room, gap, step_gap, dry);
         if (!dry)
             moy_ui_api_cut(c, cut);
@@ -4160,7 +4160,7 @@ static int32_t flow_row(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k
         return rh + step_gap;
     int grouped = moy_ui_api_group_row(c, s, rh);     // a row of an open group: its rule
     // its cells scroll with the page: what they place ends at its view, as a stacked row does
-    int cut = moy_ui_api_cut(c, !e->placed && !e->in_foot);
+    int cut = moy_ui_api_cut(c, (!e->placed || e->in_scroll) && !e->in_foot);
     cx = at;
     for (int i = 0; i < n; i++) {
         int kind = NODE(kids[i])->kind;
@@ -5213,13 +5213,16 @@ static void draw_node(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
     case UIT_POPOVER:
         draw_popover(e, c, s, k, model, row);
         break;
-    case UIT_SCROLL:
+    case UIT_SCROLL: {
         scroll_open(e, c, s, k, N->lit);
+        int cut = moy_ui_api_cut(c, 1);
         e->in_scroll++;
         walk(e, c, s, k, model, row);
         e->in_scroll--;
+        moy_ui_api_cut(c, cut);
         moy_ui_api_scroll(c, s, span_of("", 0), NULL);
         break;
+    }
     case UIT_TEXT_EDITOR: {
         uit_doc_t *d = te_doc(e, k);
         if (d != NULL) {

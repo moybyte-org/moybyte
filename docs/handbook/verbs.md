@@ -64,6 +64,16 @@ cls(1)
 rect(30, 30, 100, 60, 9)
 ```
 
+Arg: x, y -- Top-left corner, in pixels.
+
+Arg: w, h -- Width and height, in pixels.
+
+Arg: c -- Colour number from 0 to 63.
+
+Try: Draw a smaller [rect](#v.rect) inside with a brighter colour to make a frame.
+
+See: v.rectb, v.circ, v.line, cheat.colours
+
 ## rectb
 ```python
 cls(1)
@@ -75,6 +85,16 @@ rectb(30, 30, 100, 60, 7)
 cls(1)
 circ(80, 60, 30, 10)
 ```
+
+Arg: cx, cy -- Centre of the circle, in pixels.
+
+Arg: r -- Radius, in pixels.
+
+Arg: c -- Colour number from 0 to 63.
+
+Try: Change 10 to 14 for a pink circle, or check [64 Colours](#cheat.colours).
+
+See: v.circb, v.oval, v.rect, cheat.colours
 
 ## circb
 ```python
@@ -109,6 +129,12 @@ rect(0, 0, 40, 40, 8)
 camera()
 rect(0, 0, 20, 20, 11)
 ```
+
+Arg: x, y -- How far to shift everything you draw (call with no args to reset).
+
+Try: Pass small random numbers for a few frames to shake the screen.
+
+See: v.clip, v.map, juice
 
 ## clip
 ```python
@@ -163,11 +189,35 @@ spr(2, 90, 56, 0)
 spr(5, 110, 56, 0, 1, 1)
 ```
 
+Arg: n -- Tile number on the sprite sheet, or an Image.
+
+Arg: x, y -- Top-left corner on the screen, in pixels.
+
+Arg: colorkey -- Colour drawn see-through (-1 = solid).
+
+Arg: scale -- Size: 1 normal, 2 twice as big.
+
+Arg: flip -- 0 normal, 1 left-right, 2 upside-down, 3 both.
+
+Try: Change scale from 2 to 3 to make the hero huge, or try flip=2 to draw the slime upside-down.
+
+See: v.sspr, v.palt, v.pal, v.map, hero
+
 ## map
 ```python
 cls(0)
 map(0, 0, 20, 15, 0, 0)
 ```
+
+Arg: mx, my -- First tile column and row on the map.
+
+Arg: mw, mh -- How many tiles wide and tall to draw.
+
+Arg: sx, sy -- Screen position in pixels.
+
+Try: Draw the map first, then call [spr](#v.spr) so the hero stands in front of the tiles.
+
+See: v.mget, v.fget, v.spr, room
 
 ## mget
 ```python
@@ -225,6 +275,12 @@ def _draw():
     spr(1, x, 56, 0)
 ```
 
+Arg: name -- Button name: 'left', 'right', 'up', 'down', 'a', or 'b'.
+
+Try: Change 2 to 4 to run twice as fast. Use [btnp](#v.btnp) when you want one jump per press.
+
+See: v.btnp, v.key, v.touch, cheat.keys, move
+
 ## btnp
 ```python
 jumps = 0
@@ -271,6 +327,12 @@ def _draw():
     print('A PLAYS SOUND 0', 20, 56, 7)
 ```
 
+Arg: id -- Sound slot number from the Music/Sound tab (0 and up).
+
+Try: Pair sfx(0) with a coin pickup in [Add a sound](#sound).
+
+See: v.music, v.beep, v.sound_stop, sound
+
 ## beep
 ```python
 beep(440, 0.2)
@@ -305,6 +367,14 @@ best = pmem(0)
 cls(1)
 print('BEST ' + str(best), 52, 56, 7)
 ```
+
+Arg: slot -- Save slot number (0 to 63).
+
+Arg: val -- Optional number to store in that slot.
+
+Try: Save the high score when score beats pmem(0).
+
+See: v.cfg, v.prefs.get
 
 ## cfg
 ```python

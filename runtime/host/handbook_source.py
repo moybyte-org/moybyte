@@ -52,7 +52,7 @@ API = os.path.join("docs", "moy_cart_api.md")
 BOOK = os.path.join("docs", "handbook")
 PICTURES = os.path.join(BOOK, "pictures")
 CART = os.path.join("system_carts", "moybyte.handbook.moy")
-PARTS = (("start", "start.md"), ("first", "first_game.md"), ("tricks", "tricks.md"))
+PARTS = (("start", "start.md"), ("first", "first_game.md"), ("tricks", "tricks.md"), ("cheats", "cheats.md"))
 # The part the generated Shortcuts page closes.
 SHORTCUTS_PART = "start"
 
@@ -218,13 +218,34 @@ def pages(text, where):
     def close_step():
         if step is not None:
             notes = []
+            args = []
             for p in _paras(prose):
                 if p.startswith("Lua: "):
                     step["lua"] = p[5:]
                 elif p.startswith("Python: "):
                     step["py"] = p[8:]
+                elif p.startswith("Try: "):
+                    t = p[5:]
+                    tlinks = _LINK.findall(t)
+                    if tlinks:
+                        step["tl"] = [pid for _w, pid in tlinks]
+                        t = _LINK.sub(LINK_OPEN + r"\1" + LINK_CLOSE, t)
+                    step["try"] = t
+                elif p.startswith("Arg: "):
+                    body = p[5:]
+                    if " -- " in body:
+                        nm, desc = body.split(" -- ", 1)
+                    elif ": " in body:
+                        nm, desc = body.split(": ", 1)
+                    else:
+                        nm, desc = body, ""
+                    args.append([nm.strip(), desc.strip()])
+                elif p.startswith("See: "):
+                    step["see"] = [w.strip() for w in p[5:].split(",") if w.strip()]
                 else:
                     notes.append(p)
+            if args:
+                step["args"] = args
             words = "\n\n".join(notes)
             links = _LINK.findall(words)
             if links:
@@ -250,11 +271,18 @@ def pages(text, where):
         if page is None:
             continue
         meta = _meta(ln)
-        if meta is not None and "picture" in meta:
+        if meta is not None and any(k in meta for k in ("picture", "canvas", "moy", "annotate")):
             if step is None:
                 step = {"h": ""}
                 page["steps"].append(step)
-            step["img"] = meta["picture"]
+            if "picture" in meta:
+                step["img"] = meta["picture"]
+            if "canvas" in meta:
+                step["cv"] = meta["canvas"]
+            if "moy" in meta:
+                step["moy"] = meta["moy"]
+            if "annotate" in meta:
+                step["ann"] = meta["annotate"]
             continue
         if meta is not None:
             page.update(meta)
@@ -298,6 +326,10 @@ def verb_pages(api_text, ex_text):
         if name not in known:
             raise SystemExit("%s names %r, which %s has no row for"
                              % (os.path.join(BOOK, "verbs.md"), name, API))
+    # Group map for default "See also" chips when verbs.md does not list explicit ones.
+    by_group = {}
+    for v in vs:
+        by_group.setdefault(v["group"], []).append("v." + v["name"])
     out = []
     for v in vs:
         step = {"h": "\n".join(v["sigs"]), "p": " ".join(v["words"])}
@@ -306,12 +338,17 @@ def verb_pages(api_text, ex_text):
         if e is not None:
             also.extend(a for a in e.get("also", "").split(",") if a and a not in also)
             for s in e["steps"]:
-                for k in ("c", "pic", "f", "py", "lua"):
+                for k in ("c", "pic", "f", "py", "lua", "try", "tl", "args", "see", "moy", "ann"):
                     if k in s:
                         step[k] = s[k]
                 if s.get("p"):
                     step["p"] += "\n\n" + s["p"]
-        out.append({"id": "v." + v["name"], "title": v["name"], "group": v["group"],
+        pid = "v." + v["name"]
+        if not step.get("see"):
+            peers = [p for p in by_group.get(v["group"], ()) if p != pid]
+            if peers:
+                step["see"] = peers[:4]
+        out.append({"id": pid, "title": v["name"], "group": v["group"],
                     "also": also, "steps": [step]})
     return out
 
@@ -350,18 +387,24 @@ def build(root=ROOT):
     pics = pictures(root)
     for _k, p in pages_:
         for st in p["steps"]:
-            for to in st.get("l", ()):
+            for to in list(st.get("l", ())) + list(st.get("tl", ())) + list(st.get("see", ())):
                 if to not in ids:
                     raise SystemExit("page %r links to %r, which no page is" % (p["id"], to))
             if st.get("img") and st["img"] not in pics:
                 raise SystemExit("page %r shows picture %r, which %s has not" % (p["id"], st["img"], PICTURES))
+            if p.get("card") and p["card"] not in pics:
+                raise SystemExit("page %r shows card %r, which %s has not" % (p["id"], p["card"], PICTURES))
     for kind, p in pages_:
         pid = p["id"]
         if pid in seen:
             raise SystemExit("two pages are %r" % pid)
         seen.add(pid)
-        body = _deflate(json.dumps({"t": p["title"], "s": p["steps"]},
-                                   separators=(",", ":")).encode("utf-8"))
+        payload = {"t": p["title"], "s": p["steps"]}
+        if p.get("card"):
+            payload["card"] = p["card"]
+        if p.get("example_cart"):
+            payload["cart"] = p["example_cart"]
+        body = _deflate(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
         lines.append("\t".join((pid, kind, p.get("group", ""), p["title"], p.get("tab", ""),
                                 " ".join(p.get("also", ())), str(len(blob)), str(len(body)))))
         blob += body

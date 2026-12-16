@@ -36,6 +36,7 @@ from moy_image import Image
 
 PARTS = ("home", "learn", "do", "lookup")
 MAX_STEPS = 8
+MAX_SEE = 6
 _SHOT_LRU = 4
 
 
@@ -72,7 +73,14 @@ def _build_state():
         menu=False,
         query="",
         has_next_ch=False, next_ch_label="",
+        is_verb=False, verb_group="", verb_sig="",
+        verb_args=ui.model(key="k", k="", name="", desc=""),
+        has_args=False,
+        has_see=False,
     )
+    for k in range(MAX_SEE):
+        st["see%d_on" % k] = False
+        st["see%d_lbl" % k] = ""
     for i in range(MAX_STEPS):
         st[_wname(i)] = ""
         st[_lname(i)] = ui.model(key="k", k="", to="")
@@ -122,6 +130,7 @@ _active_code = ["code"]         # which code editor key received the last mouse/
 _last_sy = [0]                  # last observed scroll_y of "chapter"
 _resume = ["", 0, 0]            # persisted (pid, step_i, scroll_y) for Continue reading
 _prefs_ref = [None]             # active HandbookAppLayer's ctx.prefs handle
+_see_ids = [""] * MAX_SEE       # destination pids for the current verb's See also chips
 
 
 def _trail_of(eng=None):
@@ -299,6 +308,25 @@ def _load_steps():
     s.multi_step = n > 1
     s.copied = False
     s.copied_i = -1
+    b = book()
+    is_v = b.has(s.pid) and b.kind(s.pid) == "verbs"
+    s.is_verb = is_v
+    s.verb_group = b.group(s.pid) if is_v else ""
+    s.verb_sig = steps[0].get("h", "") if (is_v and n) else ""
+    vargs = steps[0].get("args", ()) if (is_v and n) else ()
+    s.verb_args = [{"k": str(idx), "name": nm, "desc": desc} for idx, (nm, desc) in enumerate(vargs)]
+    s.has_args = bool(vargs)
+    see = steps[0].get("see", ()) if (is_v and n) else ()
+    s.has_see = bool(see)
+    for k in range(MAX_SEE):
+        if k < len(see) and b.has(see[k]):
+            _see_ids[k] = see[k]
+            setattr(s, "see%d_on" % k, True)
+            setattr(s, "see%d_lbl" % k, b.title(see[k]))
+        else:
+            _see_ids[k] = ""
+            setattr(s, "see%d_on" % k, False)
+            setattr(s, "see%d_lbl" % k, "")
     any_code = False
     any_pic = False
     for i in range(MAX_STEPS):
@@ -318,7 +346,7 @@ def _load_steps():
             setattr(s, "s%d_has_t" % i, False)
             continue
         st = steps[i]
-        setattr(s, "s%d_h" % i, st.get("h", ""))
+        setattr(s, "s%d_h" % i, s.title if (is_v and i == 0) else st.get("h", ""))
         words = st.get("p", "")
         for lang, k in (("Python", "py"), ("Lua", "lua")):
             if st.get(k):
@@ -332,7 +360,8 @@ def _load_steps():
         setattr(s, "s%d_has_c" % i, has_c)
         any_code = any_code or has_c
         img_sz = None if has_c else book().picture_size(st.get("img", ""))
-        has_p = bool(st.get("pic") and has_c) or img_sz is not None
+        has_cv = bool(st.get("cv"))
+        has_p = bool(st.get("pic") and has_c) or img_sz is not None or has_cv
         any_pic = any_pic or has_p
         tip = st.get("try", "")
         setattr(s, "s%d_try" % i, tip)
@@ -341,7 +370,6 @@ def _load_steps():
     s.has_code = any_code
     s.has_pic = any_pic
     s.pic_gen += 1
-    b = book()
     part = b.kind(s.pid) if b.has(s.pid) else ""
     plist = b.pages(part) if part in ("start", "first", "tricks") else ()
     if s.pid in plist:
@@ -393,9 +421,10 @@ def _fit():
             hdr = "1* %d" % copy_w if has_c else "1*"
         setattr(s, "s%d_hdr" % i, hdr)
         img_sz = None if has_c else book().picture_size(st.get("img", ""))
+        has_cv = bool(st.get("cv"))
         has_stage = bool(st.get("pic") and has_c)
         side = has_stage and wide_row
-        pic_u = (has_stage and not side) or (img_sz is not None)
+        pic_u = (has_stage and not side) or (img_sz is not None) or has_cv
         setattr(s, "s%d_side" % i, side)
         setattr(s, "s%d_pic_u" % i, pic_u)
         any_pic_u = any_pic_u or pic_u
@@ -406,7 +435,9 @@ def _fit():
             setattr(s, "s%d_pic_h" % i, ph)
         else:
             setattr(s, "s%d_row" % i, "1*")
-            if img_sz is not None:
+            if has_cv:
+                setattr(s, "s%d_pic_h" % i, 176 if desk else 128)
+            elif img_sz is not None:
                 sw, sh = img_sz
                 avail_w = max(80, (bw - 24 * sc) // su)
                 k = avail_w // sw
@@ -562,6 +593,17 @@ def follow(row):
     _alone()
 
 
+def see_chip(arg):
+    k = int(arg)
+    if 0 <= k < MAX_SEE:
+        to = _see_ids[k]
+        if to and book().has(to):
+            sy = _last_sy[0] if _last_sy[0] >= 0 else 0
+            _trail_of().append((s.pid, s.step_i, sy))
+            show_page(to)
+            _alone()
+
+
 def unlink():
     tr = _trail_of()
     if tr:
@@ -645,6 +687,7 @@ ui.action("back_crumb", "Back", unlink, when="has_crumb", off="hide", hint="")
 ui.action("resume", "Continue", resume_reading, hint="")
 ui.action("open_shelf", "Open", open_shelf, takes="arg", hint="")
 ui.action("open_quick", "Open", open_quick, takes="arg", hint="")
+ui.action("see_chip", "Open", see_chip, takes="arg", hint="")
 ui.action("prev", "Prev step", prev, when="has_prev", off="grey", hint="")
 ui.action("next", "Next step", next_step, when="has_next", off="grey", hint="")
 ui.action("next_chapter", "Next chapter", next_chapter, when="has_next_ch", off="hide", hint="")
@@ -724,8 +767,62 @@ def draw_home_hero(cv, x, y, w, h):
     cv.rectb(x, y, w, h, th["border"])
 
 
+def _draw_palette_sheet(cv, x, y, w, h):
+    """64 Colours cheat sheet: 8x8 MOY64 swatch grid with index numbers 0..63."""
+    cols, rows = 8, 8
+    cw = max(16, w // cols)
+    ch = max(12, h // rows)
+    gx = x + (w - cw * cols) // 2
+    gy = y + (h - ch * rows) // 2
+    # Light colours take dark ink (0), dark colours take white ink (7).
+    light = {6, 7, 9, 10, 11, 14, 15, 22, 23, 26, 27, 29, 30, 31, 38, 39, 43, 46, 47, 54, 55, 59, 62, 63}
+    for idx in range(64):
+        cx = gx + (idx % cols) * cw
+        cy = gy + (idx // cols) * ch
+        cv.rect(cx + 1, cy + 1, cw - 2, ch - 2, idx)
+        txt = str(idx)
+        ink = 0 if idx in light else 7
+        tx = cx + (cw - len(txt) * 8) // 2
+        ty = cy + (ch - 8) // 2
+        if tx >= cx + 1 and ty >= cy + 1:
+            cv.print(txt, tx, ty, ink)
+
+
+def _draw_grid_sheet(cv, x, y, w, h):
+    """Screen & Tiles cheat sheet: coordinate diagram with 8x8 tile grid."""
+    th = ui.colors()
+    pad = 10
+    bx, by = x + pad, y + pad
+    bw, bh = max(80, w - 2 * pad), max(60, h - 2 * pad)
+    cv.rect(bx, by, bw, bh, 1)
+    # 8x8-style grid lines
+    step = max(12, min(bw // 10, bh // 6))
+    for gx in range(bx + step, bx + bw, step):
+        cv.line(gx, by, gx, by + bh - 1, 5)
+    for gy in range(by + step, by + bh, step):
+        cv.line(bx, gy, bx + bw - 1, gy, 5)
+    cv.rectb(bx, by, bw, bh, 12)
+    # Highlight one 8x8 tile
+    cv.rect(bx + step, by + step, step, step, 10)
+    cv.rectb(bx + step, by + step, step, step, 7)
+    cv.print("(0,0)", bx + 4, by + 4, 10)
+    cv.print("x ->", bx + bw // 2 - 16, by + 4, 7)
+    cv.print("8x8", bx + step * 2 + 4, by + step + 2, 10)
+    cv.print("(W-1,H-1)", max(bx + 4, bx + bw - 76), by + bh - 12, 10)
+    cv.rectb(x, y, w, h, th["border"])
+
+
 def _pic_draw(step_i):
     def draw(cv, x, y, w, h):
+        steps = _steps(s.pid)
+        st = steps[step_i] if step_i < len(steps) else {}
+        cv_kind = st.get("cv", "")
+        if cv_kind == "palette":
+            _draw_palette_sheet(cv, x, y, w, h)
+            return
+        if cv_kind == "grid":
+            _draw_grid_sheet(cv, x, y, w, h)
+            return
         th = ui.colors()
         lay = _get_shot(cv, s.pid, step_i)
         sw, sh = (lay.w, lay.h) if isinstance(lay, Image) else (_hb.STAGE_W, _hb.STAGE_H)
@@ -830,12 +927,13 @@ def _home_desk():
                 ui.button("open_quick", arg="aabb", label="Boxes that touch", grow=True)
                 ui.button("open_shelf", arg="do", label="All game recipes", grow=True)
         with ui.group("", look="card"):
-            ui.label("Look up · Reference & cheat sheets", face="caption", tone="dim")
+            ui.label("Look up · Cheat sheets & verbs", face="caption", tone="dim")
             with ui.row("home_lookup", gap=6, wrap=True):
+                ui.button("open_quick", arg="cheat.colours", label="64 Colours")
+                ui.button("open_quick", arg="cheat.keys", label="Keys & Buttons")
+                ui.button("open_quick", arg="cheat.grid", label="Screen & Tiles")
+                ui.button("open_quick", arg="cheat.blocks", label="Blocks Map")
                 ui.button("open_shelf", arg="lookup", label="76 Verbs")
-                ui.button("open_quick", arg="shortcuts", label="Keys & Buttons")
-                ui.button("open_quick", arg="v.spr", label="spr()")
-                ui.button("open_quick", arg="v.map", label="map()")
 
 
 def _home_handheld():
@@ -875,6 +973,20 @@ def _step_card(i):
             ui.text_view("s%d_try" % i, face="ui", wrap="word", links="s%d_tl" % i, on="follow")
 
 
+def _verb_cards():
+    """Verb-page structured cards: signature pill, argument grid, and See also chips."""
+    with ui.group("", look="card", shown="is_verb"):
+        ui.label("{verb_group}", face="caption", tone="value")
+        ui.label("{verb_sig}", face="mono", wrap="word")
+    with ui.group("Arguments", look="card", shown="has_args"):
+        with ui.rows("verb_args"):
+            ui.info("{.name}", "{.desc}")
+    with ui.group("See also", look="card", shown="has_see"):
+        with ui.row("see_row", gap=6, wrap=True):
+            for k in range(MAX_SEE):
+                ui.button("see_chip", arg=str(k), label="{see%d_lbl}" % k, shown="see%d_on" % k)
+
+
 def _chapter_body(pad=0, shown=None):
     """A chapter: optional return breadcrumb + pinned sticky `Step N of M` header
     above one `ui.scroll` containing all numbered step cards."""
@@ -890,6 +1002,7 @@ def _chapter_body(pad=0, shown=None):
         with ui.scroll("chapter"):
             for i in range(MAX_STEPS):
                 _step_card(i)
+            _verb_cards()
             ui.button("next_chapter", label="{next_ch_label}", kind="primary", shown="has_next_ch")
 
 

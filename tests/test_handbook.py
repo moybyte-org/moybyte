@@ -100,7 +100,7 @@ def _console_words():
     return lits, pats
 
 
-@pytest.mark.parametrize("fname", ("start.md", "first_game.md", "tricks.md"))
+@pytest.mark.parametrize("fname", ("start.md", "first_game.md", "tricks.md", "cheats.md"))
 def test_every_name_a_page_gives_is_one_the_console_shows(fname):
     text = (ROOT / "docs" / "handbook" / fname).read_text(encoding="utf-8")
     lits, pats = _console_words()
@@ -999,3 +999,37 @@ def test_search_rich_returns_part_badges_and_match_snippets():
     for pid, badge, snip in hits:
         assert badge in ("Learn", "Do", "Look up")
         assert isinstance(snip, str) and len(snip) > 0
+
+
+def test_verb_card_layout_shows_signature_args_and_see_also_chips(tmp_path):
+    """Phase 3: Verb pages show signature, argument grid, and clickable See also
+    chips that push onto the trail so Back returns."""
+    import handbook_app as H
+    ws, drv, app = _book(tmp_path, "v.spr", code=True)
+    e = app.engine
+    assert H.s.is_verb and "spr(" in H.s.verb_sig
+    assert H.s.has_args and any(r.name == "colorkey" for r in H.s.verb_args)
+    assert H.s.has_see and H.s.see0_on and H.s.see0_lbl == "sspr"
+    e.run_action(e.actions["see_chip"], ("0",), "host")
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.pid == "v.sspr" and H.s.has_crumb and "Back to spr" in H.s.crumb_label
+    e.run_action(e.actions["back_crumb"], (), "host")
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.pid == "v.spr" and not H.s.has_crumb
+
+
+def test_four_cheat_sheets_exist_and_render_on_lookup(tmp_path):
+    """Phase 3: All four cheat sheets live on Look up and render cleanly."""
+    import handbook_app as H
+    assert BOOK.pages("cheats") == ["cheat.colours", "cheat.keys", "cheat.grid", "cheat.blocks"]
+    ws, drv, app = _book(tmp_path, "cheat.colours", code=False)
+    for pid in BOOK.pages("cheats"):
+        app.show(pid, deep=False)
+        ws.mark_dirty()
+        for _ in range(3):
+            drv.frame(DT)
+        assert H.s.pid == pid
