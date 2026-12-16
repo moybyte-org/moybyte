@@ -334,7 +334,7 @@ def _load_steps():
     _example_id[0] = ex_id
     s.has_example = bool(ex_id)
     if ex_id:
-        nice = ex_id.split(".")[-1].replace("_", " ").title()
+        nice = " ".join(w[0].upper() + w[1:] for w in ex_id.split(".")[-1].split("_") if w)
         s.example_title = "Read it in a real game: %s" % nice
     else:
         s.example_title = ""
@@ -438,7 +438,7 @@ def _fit():
     bw = max(120, w - aw)
     wide_row = bw >= 360 * su
     badge_w = 26 if desk else 20
-    copy_w = 104 if desk else 76
+    copy_w = 104 if desk else 96
     steps = _steps(s.pid)
     n = min(len(steps), MAX_STEPS)
     any_pic_u = False
