@@ -3176,16 +3176,25 @@ def test_home_on_the_desk_minimises_every_window_and_home_again_restores(tmp_pat
 
 
 def test_home_never_minimises_a_running_game(tmp_path):
+    """HOME shows the desk beside a game in a window of its own, never
+    holding it (test_editor_desk's game moved to a window); the Editor's
+    playtest, here a window beside an Editor under the desk's metrics, is
+    part of the Editor and waits with it, held, while the desk shows
+    (#354)."""
     ws = _ws(tmp_path)
     drv = _drv(ws)
     _open_editor(ws)
     drv.frame(1 / 30)
-    ws.text.leave_menu()                             # a playtest window
+    ws.text.leave_menu()                             # the Editor's playtest
     drv.frame(1 / 30)
+    game = ws.wm.windows["desktop"]
     ws.home.home_key()
-    assert ws.wm.windows["menu"].minimized
-    assert not ws.wm.windows["desktop"].minimized
-    assert ws.wm.focus_key == "desktop" and ws.wm.stack.has("desktop")
+    drv.frame(1 / 30)
+    assert ws.wm.windows["menu"].minimized and game.minimized
+    assert ws.wm.focus_key is None and ws.run.player.pace.paused
+    ws.home.home_key()                               # every window back
+    drv.frame(1 / 30)
+    assert not game.minimized and not ws.run.player.pace.paused
 
 
 def test_home_in_console_mode_backs_out_one_level(tmp_path):

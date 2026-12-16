@@ -1799,6 +1799,7 @@ class EditorDesk(Layer):
             if win is not None:
                 win.held = False            # the restore lands on the run, not its menu
             ws.run.player.pace.resume()
+            self._dock()                    # in its slot now: the keys may leave the Editor undrawn
             if keys and "desktop" in ws.wm.windows:
                 ws.wm.move_focus("desktop")
         ws.mark_dirty()

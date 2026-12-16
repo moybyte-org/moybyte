@@ -809,6 +809,141 @@ def test_closing_the_editor_keeps_a_game_moved_to_a_window(desk):
     assert ws.wm.focus_key == "desktop" and not ws.run.player.pace.paused
 
 
+def _play_docked(ws, drv):
+    """Code's Run slot playing the cart, the Editor full screen."""
+    _tap(drv, ord("2"), 1)
+    _tap(drv, 13, 1)                             # Ctrl+Enter: Play
+    for _ in range(4):
+        drv.frame(DT)
+    game = ws.wm.windows["desktop"]
+    assert ws.wm.windows["menu"].full() and game.docked
+    assert not ws.run.player.pace.paused
+    return game
+
+
+def _shows_alone(ws, game):
+    """Whether the playtest stands on the glass outside its Editor: its
+    window shown with no slot to stand in."""
+    return game.docked is None and not game.minimized and "desktop" in ws.wm.windows
+
+
+def _leave_by_screens(ws, drv):
+    ws.screens.go(0)                             # the bar's desk screen (Super+Left)
+
+
+def _leave_by_home(ws, drv):
+    ws.home.home_key()                           # HOME: every window to its chip
+
+
+def _leave_by_chip(ws, drv):
+    ws.wm.chip_tap("menu")                       # the Editor's chip: focus it,
+    drv.frame(DT)
+    ws.wm.chip_tap("menu")                       # then minimise it
+
+
+def _back_by_screens(ws, drv):
+    ws.screens.go(1)
+
+
+def _back_by_home(ws, drv):
+    ws.home.home_key()                           # HOME again: every window back
+
+
+def _back_by_chip(ws, drv):
+    ws.wm.chip_tap("menu")
+
+
+@pytest.mark.parametrize("leave, back", [
+    (_leave_by_screens, _back_by_screens),
+    (_leave_by_home, _back_by_home),
+    (_leave_by_chip, _back_by_chip),
+], ids=["screens", "home", "chip"])
+def test_the_editors_game_waits_in_it_while_the_editor_is_off_the_glass(desk, leave, back):
+    """A game run from the Editor never leaves it for a window of its own
+    (#354): the Editor leaving the glass -- the desk's screen, HOME, its
+    chip -- hides the playtest with its run held by the Player's pause
+    (no tick, its music stopped), and the Editor back on the glass gives
+    the run back where it stood, docked in its slot."""
+    ws, drv = desk
+    game = _play_docked(ws, drv)
+    leave(ws, drv)
+    for _ in range(4):
+        drv.frame(DT)
+        assert not _shows_alone(ws, game), "the playtest stood outside its Editor"
+    assert ws.wm.windows["menu"].minimized
+    assert ws.run.player.pace.paused, "the playtest runs on with its Editor gone"
+    back(ws, drv)
+    for _ in range(4):
+        drv.frame(DT)
+    assert ws.wm.windows["desktop"] is game and game.docked and not game.minimized
+    assert not ws.run.player.pace.paused
+
+
+def test_the_chip_of_a_hidden_playtest_brings_its_editor(desk):
+    """A playtest the Editor hides with its run held (a workspace with no
+    game on show) is part of the Editor: its chip brings the Editor to the
+    front, never the game out alone."""
+    ws, drv = desk
+    game = _play_docked(ws, drv)
+    ws.wm.move_focus("menu")                     # the Editor's keys
+    _tap(drv, ord("5"), 1)                       # Sound: no game on show
+    for _ in range(3):
+        drv.frame(DT)
+    assert game.minimized and ws.run.player.pace.paused
+    ws.wm.chip_tap("menu")                       # the focused Editor's chip: off the glass
+    drv.frame(DT)
+    assert ws.wm.windows["menu"].minimized
+    assert "desktop" in [k for k, _r, _t in ws.wm.chip_rects()]
+    ws.wm.chip_tap("desktop")                    # the playtest's chip
+    for _ in range(4):
+        drv.frame(DT)
+        assert not _shows_alone(ws, game), "the playtest stood outside its Editor"
+    assert not ws.wm.windows["menu"].minimized
+
+
+def test_home_leaves_a_game_moved_to_a_window_playing(desk):
+    """A game the pause card moved to a window of its own is no playtest:
+    HOME shows the desk beside it, its run going on."""
+    ws, drv = desk
+    game = _play_docked(ws, drv)
+    ws.system_key()
+    ws.pause.choose(ws.pause.rows.index(ws.pause.WINDOW))
+    for _ in range(3):
+        drv.frame(DT)
+    assert game.own
+    ws.home.home_key()
+    for _ in range(3):
+        drv.frame(DT)
+    assert ws.wm.windows["menu"].minimized and _shows_alone(ws, game)
+    assert ws.wm.focus_key == "desktop" and not ws.run.player.pace.paused
+
+
+def test_a_playtest_paused_when_its_editor_leaves_comes_back_paused(desk):
+    """The pause card open over the playtest when the Editor leaves the
+    glass closes into the Run slot's pause: no card rides over the desk,
+    the run stays held, and the Editor comes back with its slot paused
+    under Play, which gives the run back."""
+    ws, drv = desk
+    game = _play_docked(ws, drv)
+    ws.system_key()                              # Super over the docked game
+    drv.frame(DT)
+    assert ws.pause.open
+    ws.screens.go(0)
+    for _ in range(4):
+        drv.frame(DT)
+        assert not _shows_alone(ws, game)
+    assert not ws.pause.open and ws.run.player.pace.paused
+    ws.screens.go(1)
+    for _ in range(4):
+        drv.frame(DT)
+    d = ws.editor_desk
+    assert d.paused and game.minimized and ws.run.player.pace.paused
+    d.pause(False)
+    for _ in range(3):
+        drv.frame(DT)
+    assert game.docked and not ws.run.player.pace.paused
+
+
 def _contents(d):
     return [c for pane, _r, _p in d.panes() for c in pane]
 
