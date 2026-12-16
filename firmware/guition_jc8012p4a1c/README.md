@@ -17,7 +17,8 @@ canvas `device/p4_canvas.py`, and the
 P4 silicon patch moved to `patches/p4_*.patch` behind a shared build-lib
 function. This directory owns what this glass decides: the panel define, the
 backlight, the touch driver + its firmware, and the rotated (landscape) desk.
-`docs/board_ports_2026-08.md` carries the checklist this port walked.
+`docs/board_port_guide.md` is the walk a port takes; `docs/board_ports_2026-08.md`
+records this port's Phase C promotions.
 
 **Support level: beta, permanently (owner, 2026-11-01).** The glass scans
 portrait and the console runs landscape, so every frame pays a rotation, and

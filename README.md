@@ -189,6 +189,8 @@ make firmware-build-tdeck-mainline && make firmware-flash-tdeck-mainline PORT=/d
 make firmware-build-p4             && make firmware-flash-p4             PORT=/dev/ttyACM0
 make firmware-build-guition-s3     && make firmware-flash-guition-s3     PORT=/dev/ttyACM0
 make firmware-build-guition-p4     && make firmware-flash-guition-p4     PORT=/dev/ttyACM0
+make firmware-build-elecrow-p4     && make firmware-flash-elecrow-p4     PORT=/dev/ttyACM0
+make firmware-build-cores3         && make firmware-flash-cores3         PORT=/dev/ttyACM0
 make firmware-build-zero           && make firmware-flash-zero           PORT=/dev/ttyACM0
 make firmware-build-c3-zero        && make firmware-flash-c3-zero        PORT=/dev/ttyACM0
 ```
@@ -198,7 +200,9 @@ update channel. Work happens on `dev`, whose builds go to `firmware-beta` with e
 and to boards that pick the beta channel in Settings → CHANNEL.
 
 Each `firmware/<board>/` directory has a README with that board's hardware
-constraints. Read it before changing the board.
+constraints. Read it before changing the board. To port Moybyte to a board
+of your own, `docs/board_port_guide.md` walks it from an empty folder to a
+passing board.
 
 ## Where things live
 
@@ -207,7 +211,7 @@ constraints. Read it before changing the board.
 | `runtime/` | the system: kernel, window managers, Player, Editor. [Its README](runtime/README.md) maps every file. |
 | `system_carts/` | the built-in carts |
 | `firmware/<board>/` | one directory per board, plus `firmware/web_runner/` for the browser build |
-| `native/` | the C modules the boards build in; `native/p4/` is shared by both ESP32-P4 boards |
+| `native/` | the C modules the boards build in; `native/p4/` is shared by every ESP32-P4 board |
 | `tools/` | simulator, GIF recorder, PICO-8 import, on-device test drivers |
 | `docs/` | cart API, shell UX, architecture and design docs |
 | `CLAUDE.md` | the most complete map of the repo. It is written for AI tools, but it is a good first read for people too. |

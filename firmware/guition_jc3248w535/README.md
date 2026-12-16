@@ -1,8 +1,8 @@
 # Moybyte on the Guition JC3248W535 (ESP32-S3, 3.5" 320x480)
 
 The third board and the first provisioned through the #202 port kit
-(`docs/board_ports_2026-08.md` -- read its checklist before touching this
-port; #202 is the living status). A ~$15-class smart display: same chip as
+(`docs/board_port_guide.md` is the walk a port takes; #202 is the living
+status). A ~$15-class smart display: same chip as
 the T-Deck, a **new port class** on every other axis -- QSPI panel
 (AXS15231B, not an ST7789 over plain SPI), touch on the same controller
 (no keyboard, no trackball), and a 480x320 LANDSCAPE console on the

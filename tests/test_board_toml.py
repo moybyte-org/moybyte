@@ -748,8 +748,8 @@ def test_the_p4_denies_exactly_its_missing_hardware():
     changed -- update board.toml first, this pin second."""
     assert sorted(board_config.native_denials(P4)) == ["moy_flush", "moy_lcd"]
     assert board_config.native_denials(TDECK) == {}
-    # The Guition's denial is a bring-up staging decision (audio is stage 5 --
-    # docs/board_ports_2026-08.md), named with its stage in board.toml; its
+    # The Guition's denial is a bring-up staging decision (audio is a stage of
+    # its own, docs/board_port_guide.md step 10), named in board.toml; its
     # card opens through moy_sd (the store's card volume). Update there first,
     # this pin second. The media service plays into that mix, and THE SHARES
     # give this board no MEDIA row, so it denies moy_media too. USB mass
