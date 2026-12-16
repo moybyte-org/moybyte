@@ -190,7 +190,7 @@ Moy: Did your game stop with a message about a list index? actors('hero') found 
 
 Your hero can walk. Now give it something to chase.
 
-Goal: coins to grab, a ding when you grab one, and a score.
+Goal: coins to grab, a ding when you grab one, and a count of the coins left.
 
 ### Draw a coin
 In {tab:paint}, step to sprite 2 and draw a coin, or a gem, or a cookie.

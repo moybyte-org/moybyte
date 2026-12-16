@@ -178,6 +178,31 @@ def test_the_first_game_keeps_its_state_in_actors_and_never_says_global():
                 assert "spr(" not in code, pid
 
 
+# The names a recipe may keep at the top and change with `global`: each
+# belongs to the whole game, not to one thing (owner, 2026-12-16). A thing's
+# own numbers are fields of its actor (hero.vy, hero.hearts, hero.safe).
+WHOLE_GAME = {"shake", "combo", "screen", "score", "best"}
+
+
+def test_a_recipe_says_global_only_for_the_whole_games_names_and_says_why():
+    import ast
+    for pid in BOOK.pages("tricks"):
+        steps = BOOK.body(pid)["s"]
+        named = set()
+        for st in steps:
+            if st.get("c"):
+                for n in ast.walk(ast.parse(st["c"])):
+                    if isinstance(n, ast.Global):
+                        named.update(n.names)
+        assert named <= WHOLE_GAME, (pid, named - WHOLE_GAME)
+        if named:
+            words = " ".join(st.get("p", "") for st in steps)
+            told = re.findall(r"belongs? to the whole game, not to one actor, so "
+                              r"(?:it's a name|they're names) at the top: global ([\w, ]+) lets", words)
+            assert len(told) == 1, (pid, "one sentence says what global is")
+            assert set(re.split(r",\s*", told[0].strip())) == named, (pid, told)
+
+
 # -- every snippet runs ------------------------------------------------------------
 
 @pytest.mark.parametrize("pid,i,st", CODE, ids=["%s.%d" % (p, i) for p, i, _s in CODE])
