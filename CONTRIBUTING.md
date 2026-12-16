@@ -68,7 +68,10 @@ runs the host suite in CI's own image (ubuntu 26.04, Python 3.11,
 `tools/ci_image/`), and `--native` runs it on your OS instead. It adds the
 browser lane when your change reaches the web console and every board's image
 when it reaches firmware; its header lists the lanes and why their order
-matters. `make test` alone is not the CI job.
+matters. `make test` alone is not the CI job. A board's image builds in Docker
+too, in the same Dockerfile's board stage (ESP-IDF and its toolchains, pinned):
+each `firmware/*/build.sh` enters it itself, and `MOYBYTE_BUILD_NATIVE=1` builds
+on your own ESP-IDF toolchain instead.
 
 `CLAUDE.md` is the map of the repository (for people as much as for AI tools):
 which doc is the authority for what you are about to touch, and the rules that

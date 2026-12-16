@@ -213,6 +213,9 @@ moybyte_patch_gc_ledger
 # the drive's first start instead of 8 KB of the idle desk's internal .bss.
 moybyte_patch_tinyusb_msc_psram
 
+# DECLINED moybyte_patch_esp_lcd_tx_color -- the SPI colour write without the
+# bus acquire, which the T-Deck's and CoreS3's banded feeders queue on:
+# its panel is MIPI-DSI (native/p4/moy_dsi), which esp_lcd's SPI io never drives.
 # DECLINED moybyte_patch_psram_retune -- not applicable. That patch relaxes the
 # ESP32-S3 MSPI timing tuner's flash-vendor gate (#169); this is an ESP32-P4 and
 # the file does not exist in its build. Its PSRAM constraint is a different one

@@ -152,6 +152,9 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_tinyusb_msc_psram -- this board denies
 # native/moy_usbdisk, so TinyUSB's MSC class is not built.
 
+# DECLINED moybyte_patch_esp_lcd_tx_color -- the SPI colour write without the
+# bus acquire, which the T-Deck's and CoreS3's banded feeders queue on:
+# the board has no panel.
 # DECLINED moybyte_patch_psram_retune -- the #169 vendor-gate patch. This is
 #    NOT a "no carts" argument, because the PSRAM is real (8MB octal, and the
 #    heap and the lwIP buffers both live in it). It is a dependency argument:

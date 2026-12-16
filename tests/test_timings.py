@@ -87,7 +87,7 @@ def test_a_board_build_times_its_phases_and_keeps_its_exit_status(tmp_path):
         "[ \"${FAIL:-0}\" = 1 ] && false\n"
         "true\n" % (ROOT, ROOT))
     log = tmp_path / "t.csv"
-    env = dict(os.environ, MOYBYTE_TIMINGS=str(log))
+    env = dict(os.environ, MOYBYTE_TIMINGS=str(log), MOYBYTE_BUILD_NATIVE="1")
     ok = subprocess.run(["bash", str(sh)], cwd=tmp_path, env=env,
                         capture_output=True, text=True)
     assert ok.returncode == 0, ok.stderr
@@ -116,7 +116,8 @@ def test_a_build_without_script_dir_is_timed_under_its_own_folder(tmp_path):
         "true\n" % ROOT)
     log = tmp_path / "t.csv"
     r = subprocess.run(["bash", str(sh)], cwd=tmp_path, capture_output=True,
-                       text=True, env=dict(os.environ, MOYBYTE_TIMINGS=str(log)))
+                       text=True, env=dict(os.environ, MOYBYTE_TIMINGS=str(log),
+                                           MOYBYTE_BUILD_NATIVE="1"))
     assert r.returncode == 0, r.stderr
     assert "== build times (c6_slave, ok)" in r.stdout
 

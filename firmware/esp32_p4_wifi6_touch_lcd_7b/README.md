@@ -192,10 +192,12 @@ make firmware-monitor-p4 PORT=/dev/ttyACM0         # miniterm @115200
 esp32p4 --port /dev/ttyACM0 --baud 3000000 write_flash 0x2000
 dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
 
-- `build.sh` clones MicroPython v1.28.0 into `.build/` and ESP-IDF v5.5.6
-  (`MOYBYTE_IDF_VER` in `tools/upstream_pins.env`) into `.build/esp-idf`,
-  the checkout every other board reuses, patches `esp_lcd` into the port's
+- `build.sh` runs in the board image (`tools/ci_image/board.sh`, whose
+  ESP-IDF is the release `tools/upstream_pins.env` names, patched), clones
+  MicroPython v1.28.0 into `.build/`, patches `esp_lcd` into the port's
   `IDF_COMPONENTS` (see below), and builds with `BOARD_DIR=boards/MOYBYTE_P4`.
+  Built natively (`MOYBYTE_BUILD_NATIVE=1`) it clones ESP-IDF into
+  `.build/esp-idf`, the checkout every other board's native build reuses.
 - Serial is the CH343 USB-UART bridge (`/dev/ttyACM0`); `mpremote` works, and
   unlike the T-Deck there is no native-takeover USB starvation — the REPL stays
   available.

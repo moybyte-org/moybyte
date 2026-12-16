@@ -481,13 +481,15 @@ def test_sram_bounce_flush_wired():
     the two bounce slots -- three was tried and reverted. The compositor half
     is executed in tests/test_banded_panel.py.
 
-    The patch application is a `patch` call in this board's build.sh with its
-    own applied-marker grep, not a `moybyte_patch_*` of the shared lib, so it
-    has no patch-harness twin; its guard stays a grep until it moves."""
+    The board calls moybyte_patch_esp_lcd_tx_color, which applies the patch
+    behind its applied-marker grep (tools/esp32_idf_patches.sh)."""
     build = (ROOT / "build.sh").read_text(encoding="utf-8")
     assert (PATCHES / "esp_lcd_tx_color_noacquire.patch").exists()
-    assert "esp_lcd_tx_color_noacquire.patch" in build
-    assert 'grep -q "Moybyte #66"' in build
+    assert re.search(r"^moybyte_patch_esp_lcd_tx_color$", build, re.M)
+    idf = (_REPO / "tools" / "esp32_idf_patches.sh").read_text(encoding="utf-8")
+    body = idf.split("moybyte_patch_esp_lcd_tx_color() {")[1].split("\n}")[0]
+    assert "esp_lcd_tx_color_noacquire.patch" in body
+    assert 'grep -q "Moybyte #66"' in body
     _c = ((_REPO / "native" / "moy_lcd" / "modmoy_lcd.c")).read_text(encoding="utf-8")
     assert "MOY_LCD_BOUNCE_SLOTS" in _c
 

@@ -64,11 +64,7 @@ moybyte_patch_gc_shrink_tail
 
 # The esp_lcd tx_color no-acquire patch (#66), the T-Deck's: the feeder's bands
 # queue without re-acquiring the bus per band.
-ESP_LCD_SPI_C="${IDF_DIR}/components/esp_lcd/spi/esp_lcd_panel_io_spi.c"
-if [ -f "${ESP_LCD_SPI_C}" ] && ! grep -q "Moybyte #66" "${ESP_LCD_SPI_C}"; then
-  echo "== applying esp_lcd tx_color no-acquire patch (#66)"
-  patch -d "${IDF_DIR}" -p1 < "${PATCH_DIR}/esp_lcd_tx_color_noacquire.patch"
-fi
+moybyte_patch_esp_lcd_tx_color
 
 moybyte_patch_native_code_free
 # Its machine code in PSRAM, run through the I-bus: no internal SRAM.

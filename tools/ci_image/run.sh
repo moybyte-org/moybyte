@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Run a command in CI's OS: this tree, in the image tools/ci_image/Dockerfile
-# builds (ubuntu 26.04 and Python 3.11, as `runs-on: ubuntu-latest` has them).
+# Run a command in CI's OS: this tree, in the `host` stage of
+# tools/ci_image/Dockerfile (ubuntu 26.04 and Python 3.11, as `runs-on:
+# ubuntu-latest` has them).
 #
 #   tools/ci_image/run.sh make unix-micropython
 #   tools/ci_image/run.sh .venv/bin/python -m pytest -q tests/test_x.py
@@ -47,8 +48,13 @@ fi
 
 uid="$(id -u)"
 gid="$(id -g)"
-image_key="$(cat "${HERE}/Dockerfile" | sha256sum | cut -c1-12)"
-IMAGE="moybyte-ci:${image_key}-${uid}-${gid}"
+# Named for the stages it is made of (the Dockerfile up to the board stage), so
+# a change to the board image leaves this one, and its volumes, alone.
+image_key="$(sed '/^FROM base AS board$/,$d' "${HERE}/Dockerfile" | sha256sum | cut -c1-12)"
+# shellcheck source=isa.sh
+source "${HERE}/isa.sh"
+isa="$(ci_python_isa)"
+IMAGE="moybyte-ci:${image_key}-${uid}-${gid}$(ci_isa_suffix "${isa}")"
 tree_key="$(printf '%s' "${ROOT}" | sha256sum | cut -c1-12)"
 VOL_VENV="moybyte-ci-${tree_key}-venv"
 VOL_BUILD="moybyte-ci-${tree_key}-build"
@@ -59,14 +65,14 @@ if [ "${1:-}" = "--rm-volumes" ]; then
   echo "ci_image: removed ${VOL_VENV} ${VOL_BUILD}"
   exit 0
 fi
-[ "$#" -gt 0 ] || { sed -n '2,9p' "${BASH_SOURCE[0]}"; exit 2; }
+[ "$#" -gt 0 ] || { sed -n '2,10p' "${BASH_SOURCE[0]}"; exit 2; }
 
 if ! docker image inspect "${IMAGE}" >/dev/null 2>&1; then
   echo "ci_image: building ${IMAGE} (once per Dockerfile change)" >&2
-  docker build -q -t "${IMAGE}" --build-arg HOST_UID="${uid}" \
-    --build-arg HOST_GID="${gid}" "${HERE}" >/dev/null
+  docker build -q --target host -t "${IMAGE}" --build-arg HOST_UID="${uid}" \
+    --build-arg HOST_GID="${gid}" --build-arg PYTHON_ISA="${isa}" "${HERE}" >/dev/null
   docker image ls --format '{{.Repository}}:{{.Tag}}' moybyte-ci \
-    | grep -v "^${IMAGE}\$" | xargs -r docker image rm >/dev/null 2>&1 || true
+    | grep -v "^${IMAGE}\$" | ci_same_isa "${isa}" | xargs -r docker image rm >/dev/null 2>&1 || true
 fi
 
 # A new volume is created root-owned; hand it to the user once.

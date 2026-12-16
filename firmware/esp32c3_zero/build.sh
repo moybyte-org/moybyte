@@ -102,6 +102,9 @@ moybyte_patch_gc_ptr_bounds
 #    buffers to.
 # DECLINED moybyte_patch_tinyusb_msc_psram -- native/moy_usbdisk is denied, and
 #    the C3 has no USB OTG for TinyUSB at all.
+# DECLINED moybyte_patch_esp_lcd_tx_color -- the SPI colour write without the
+# bus acquire, which the T-Deck's and CoreS3's banded feeders queue on:
+# the board has no panel.
 # DECLINED moybyte_patch_psram_retune -- the S3's MSPI timing for PSRAM; no PSRAM.
 # DECLINED moybyte_patch_gc_shrink_tail -- a grown area's free tail given
 #    back to the C side; headless, no app opens and closes here, and the

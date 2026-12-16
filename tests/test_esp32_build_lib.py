@@ -1623,6 +1623,18 @@ def test_ci_keeps_its_own_cache_settings(tmp_path):
     assert _ccache_env(tmp_path, CI="true") == {}
 
 
+def test_the_board_image_compiles_everything_through_a_tree_relative_cache(tmp_path):
+    """In the image, CI or not, the base is the tree and the entries are a
+    namespace no compile of another shape hits."""
+    for ci in ({}, {"CI": "true"}):
+        got = _ccache_env(tmp_path, MOYBYTE_IN_IMAGE="1", **ci)
+        assert got == {"IDF_CCACHE_ENABLE": "1", "CCACHE_BASEDIR": str(ROOT),
+                       "CCACHE_NOHASHDIR": "1", "CCACHE_NAMESPACE": "moybyte-tree-relative",
+                       "IDF_PATH": "/x/esp-idf"}
+    got = _ccache_env(tmp_path, MOYBYTE_IN_IMAGE="1", MOYBYTE_CCACHE_DIR="/c")
+    assert got["CCACHE_DIR"] == "/c"
+
+
 # -- the frozen manifest --------------------------------------------------------
 
 
@@ -1638,7 +1650,19 @@ def _manifest(tmp_path, port_manifest=""):
 def test_the_manifest_freezes_the_board_tree_at_opt_3(tmp_path):
     mods, text = _manifest(tmp_path)
     assert 'include("%s")' % (ROOT / "tools" / "esp32_manifest.py") in text
-    assert 'freeze("%s", opt=3)' % mods in text
+    assert 'freeze("%s", (\n' % mods in text and text.count("), opt=3)") == 1
+
+
+def test_the_manifest_names_its_modules_in_byte_order(tmp_path):
+    """A bare freeze(dir) walks in the filesystem's order, which differs
+    between machines and moves every frozen module in the image."""
+    mods = tmp_path / "modules"
+    (mods / "moybyte").mkdir(parents=True)
+    for name in ("zeta.py", "Alpha.py", "moybyte/beta.py", "gamma.mpy", "notes.txt"):
+        (mods / name).write_text("", encoding="utf-8")
+    _, text = _manifest(tmp_path)
+    listed = [line.strip().strip('",') for line in text.splitlines() if line.startswith('    "')]
+    assert listed == ["Alpha.py", "gamma.mpy", "moybyte/beta.py", "zeta.py"]
 
 
 def test_the_console_manifest_leaves_out_what_no_board_imports():
@@ -1657,7 +1681,7 @@ def test_a_board_names_its_own_micropython_manifest(tmp_path):
     mods, text = _manifest(tmp_path, "/b/manifest.py")
     assert 'include("/b/manifest.py")' in text
     assert "boards/manifest.py" not in text
-    assert 'freeze("%s", opt=3)' % mods in text
+    assert 'freeze("%s", (\n' % mods in text
 
 
 def test_the_zero_freezes_its_own_micropython_manifest():

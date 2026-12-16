@@ -29,9 +29,30 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   `tools/image_ledger.py dram` fails an image over it, or under it by more
   than its slack until the pin is lowered) and, outside
   CI, the one ccache every checkout and worktree shares (`moybyte_ccache`). What stays per
-  board is its patch ladder and its sdkconfig facts. Builds clone mainline
-  MicroPython and ESP-IDF at the releases `tools/upstream_pins.env` names
-  into the board's `.build/`, and an
+  board is its patch ladder and its sdkconfig facts. **Every build runs in
+  the board image** (the `board` stage of `tools/ci_image/Dockerfile`, entered
+  by each `build.sh` itself through `tools/ci_image/board.sh`): ubuntu 26.04,
+  Python 3.11, and ESP-IDF at the release and commit `tools/upstream_pins.env`
+  names with every board's ESP-IDF patch applied (`moybyte_idf_patches` in
+  `tools/esp32_idf_patches.sh`, the file the image is named for, so a lib
+  edit leaves the image alone; a patcher of the ESP-IDF tree anywhere else
+  fails `tests/test_ci_image.py`)
+  and only the Xtensa and RISC-V compilers, CMake and Ninja. No Docker fails
+  the build; `MOYBYTE_BUILD_NATIVE=1` (preflight's `--native`) builds on the
+  machine's own toolchain, and a board's `.build/` starts its configured trees
+  again when it moves between the two (`moybyte_toolchain_guard`). Two
+  image builds of one commit are byte-identical, every file in the board's
+  `dist/`, on any machine and from a checkout at any path (`tools/repro_check.py BOARD` builds it twice from clean and
+  compares; `--c6` adds the P4's C6 slave): the build's epoch is the commit's time (`SOURCE_DATE_EPOCH`,
+  `moybyte_build_epoch`, which a beta's version is too) and a path under the
+  tree compiles as a relative one (`-ffile-prefix-map`, in the staged
+  `micropython.cmake`, the installer's project and the C6 slave's), the
+  firmware's debug lines keep no columns (`-gno-column-info`: GCC stops
+  tracking them past a source size, and the frozen content's moves with the
+  tree's path), and the frozen manifests name their modules in byte order, never in a directory
+  walk's, which differs between machines (`moybyte_frozen_files`). Builds
+  clone mainline MicroPython at the tag the pin file names into the board's
+  `.build/` (and, natively, ESP-IDF into the Waveshare P4's), and an
   oversized image, or one under its board's headroom floor (`[image]
   headroom_floor_kib` in board.toml), is a build FAILURE on every board. Every
   floor is 0 since 2026-11-07 (owner): with no users the slots are still ours
@@ -385,7 +406,7 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   every CPU reset, and both of the host's slots, the TF card and the C6,
   then fail. `native/moy_sd`'s boot check (THE AXI DEADLOCK) resets the chip
   through the LP watchdog when it finds one. Each is in `patches/`, and each
-  patcher is in `tools/esp32_build_lib.sh`. Status and numbers: #58, #202.
+  patcher is in `tools/esp32_idf_patches.sh`. Status and numbers: #58, #202.
 - **A native module runs in U-mode on a P4, and the boot PMP layout and the
   vectors are the kernel's** (`native/moy_elf/moy_umode.h`): both P4 boards
   build with `CONFIG_BOOTLOADER_REGION_PROTECTION_ENABLE=n` and

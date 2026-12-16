@@ -120,11 +120,7 @@ moybyte_patch_gc_shrink_tail
 #     blocking flush it replaced. The build has no way to check this at runtime,
 #     so the on-glass tell is a PUMP line whose pump= is near the whole transfer
 #     (~14ms) instead of ~3-4ms.
-ESP_LCD_SPI_C="${IDF_DIR}/components/esp_lcd/spi/esp_lcd_panel_io_spi.c"
-if [ -f "${ESP_LCD_SPI_C}" ] && ! grep -q "Moybyte #66" "${ESP_LCD_SPI_C}"; then
-  echo "== applying esp_lcd tx_color no-acquire patch (#66)"
-  patch -d "${IDF_DIR}" -p1 < "${PATCH_DIR}/esp_lcd_tx_color_noacquire.patch"
-fi
+moybyte_patch_esp_lcd_tx_color
 
 # 2e) Un-static esp_native_code_free_all (#66) -- shared with the P4.
 moybyte_patch_native_code_free

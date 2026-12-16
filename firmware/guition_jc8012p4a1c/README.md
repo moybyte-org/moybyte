@@ -212,9 +212,10 @@ make firmware-monitor-guition-p4 PORT=/dev/ttyACM4   # miniterm @115200
 MOYBYTE_GLASS_BOARD=guition_p4 MOYBYTE_GLASS_PORT=/dev/ttyACM4 .venv/bin/python -m pytest tests/glass -v
 ```
 
-`build.sh` clones its own MicroPython v1.28.0 into `.build/`, reuses the
-Waveshare's ESP-IDF v5.5.6 checkout when present (its own clone otherwise —
-CI), applies the same patch ladder (the `p4_*` patch through the shared
+`build.sh` runs in the board image (`tools/ci_image/board.sh`), clones its
+own MicroPython v1.28.0 into `.build/` (natively, `MOYBYTE_BUILD_NATIVE=1`,
+it also reuses the Waveshare's ESP-IDF checkout, or clones its own), applies
+the same patch ladder (the `p4_*` patch through the shared
 lib, the ESP-Hosted 2.12.12 bump, REPR_C, native-code-free, the GC split
 reserve), stages the shared modules + the `native/p4` tier per `board.toml`,
 and builds `BOARD_DIR=boards/MOYBYTE_GUITION_P4`. The factory image (Guition's

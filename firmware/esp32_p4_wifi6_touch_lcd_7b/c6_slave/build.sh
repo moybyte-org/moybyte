@@ -48,6 +48,14 @@ if ! grep -q "slave_espnow_shim" "${CMAKE}"; then
   sed -i 's/^if(CONFIG_ESP_HOSTED_ENABLE_PEER_DATA_TRANSFER)$/list(APPEND COMPONENT_SRCS slave_espnow_shim.c) # moybyte espnow shim\n\nif(CONFIG_ESP_HOSTED_ENABLE_PEER_DATA_TRANSFER)/' "${CMAKE}"
   grep -q "slave_espnow_shim" "${CMAKE}" || { echo "!! CMakeLists patch missed" >&2; exit 1; }
 fi
+# A path under the tree compiles as a relative one, as the boards' images do
+# (tools/board_config.py's staged micropython.cmake), so two builds of one
+# commit are the same image from any checkout.
+TOP="${STAGE}/project/CMakeLists.txt"
+if ! grep -q "moybyte: tree-relative paths" "${TOP}"; then
+  sed -i 's|^idf_build_set_property(COMPILE_OPTIONS "-fdiagnostics-color=always" APPEND)$|&\nidf_build_set_property(COMPILE_OPTIONS "-ffile-prefix-map=${REPO_ROOT}=." APPEND) # moybyte: tree-relative paths|' "${TOP}"
+  grep -q "moybyte: tree-relative paths" "${TOP}" || { echo "!! project CMakeLists patch missed" >&2; exit 1; }
+fi
 # ...and arm it at the same app_main tail where the stock examples init.
 COPRO="${STAGE}/project/main/esp_hosted_coprocessor.c"
 if ! grep -q "moyc6_espnow_shim_init" "${COPRO}"; then
