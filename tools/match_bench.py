@@ -62,6 +62,9 @@ def main(argv=None):
     ap.add_argument("--settle", type=float, default=8.0)
     ap.add_argument("--realtime", choices=("on", "off"), default="on",
                     help="the radio service's real-time lane on both (off: the A/B's other side)")
+    ap.add_argument("--check", choices=("on", "off"), default="on",
+                    help="the desync check's world digest every checkpoint (a console's "
+                         "own play runs without it)")
     a = ap.parse_args(argv)
     dirs = board.boards()
     with board_session.take(a.host), board_session.take(a.guest):
@@ -69,7 +72,7 @@ def main(argv=None):
         try:
             rt = a.realtime == "on"
             for b in (h, g):
-                _link(b, "check on")
+                _link(b, "check " + a.check)
                 b.pyval("__import__('moy_net').Link().config(realtime=%r) or 1" % rt,
                         timeout=10.0)
             _link(h, "host " + a.cart)
