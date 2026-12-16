@@ -2021,7 +2021,7 @@ static void prose_line(pd_t *d, const pf_t *f, const uint8_t *p, size_t lo, size
         a = a < at ? at : a;
         e = e > hi ? hi : e;
         x += text(d, f, p + at, a - at, x, y, lh, c, sc);
-        int w = tw(f, p + a, e - a, sc), lit = (L->lit >> k & 1) != 0;
+        int w = tw(f, p + a, e - a, sc), lit = k == L->lit[0] || k == L->lit[1];
         if (lit) {
             moy_target_fill(&d->t, x - sc, y, w + 2 * sc, lh, sel);
         }

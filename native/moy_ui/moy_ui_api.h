@@ -1013,12 +1013,13 @@ enum { MOY_UI_TXF_MONO = 0, MOY_UI_TXF_UI = 1 };
 // A prose view's paragraph marks a link's words between MOY_UI_LINK_OPEN and
 // MOY_UI_LINK_CLOSE (the marks draw nothing): the words drawn as a link
 // (moy_ui_prose_links), each link a stop of its own named "KEY.N" (the
-// view's key, the link's count from 0) where its first line lies, lit while
-// held, or focused where focus draws (not under touch); a view with links
-// takes no keys of its own, but its last link keeps Up and Down while the
-// view runs on past it (Down scrolls on to its end, Up back until the link
-// shows). At most MOY_UI_PROSE_LINKS in a view; past them the words are
-// plain.
+// view's key, the link's count from 0 over the whole view) where its first
+// line lies, lit while held, or focused where focus draws (not under touch);
+// a view with links takes no keys of its own, but its last link keeps Up
+// and Down while the view runs on past it (Down scrolls on to its end, Up
+// back until the link shows). Every link the text marks is one, however many:
+// a frame takes stops for the links its view shows and the nearest past it
+// on each side, which an arrow steps onto and the reveal scrolls in.
 #define MOY_UI_LINK_OPEN 0x01
 #define MOY_UI_LINK_CLOSE 0x02
 // MOY_UI_TXO_KEYS 1: a view whose rows run past it is a focus stop (no

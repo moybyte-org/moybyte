@@ -1110,15 +1110,17 @@ int moy_ui_text_block(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, i
 int moy_ui_prose(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, int role, int tone,
                  int y0, int y1, int fs, int desk, int draw, int *pitch);
 // A paragraph's links (moy_ui_prose_links): `n` spans of its bytes, link k
-// from at[2k] to before at[2k + 1], in order and apart. Bit k of `lit`
-// draws link k lit (focused or held: the selection's fill under the
-// selection's ink); `box`, where not NULL, takes each link's first line's
-// box (h 0: the link lies past the paragraph's lines).
+// from at[2k] to before at[2k + 1], in order and apart. Links lit[0] and
+// lit[1] (-1: none) draw lit (focused or held: the selection's fill under
+// the selection's ink); `box`, where not NULL, takes each link's first
+// line's box (h 0: the link lies past the paragraph's lines). A prose view
+// lays its links out MOY_UI_PROSE_LINKS at a time for their boxes, and only
+// in the paragraphs its view shows and the nearest past it on each side.
 #define MOY_UI_PROSE_LINKS 16
 typedef struct {
     const uint16_t *at;
     int n;
-    uint32_t lit;
+    int lit[2];
     moy_ui_box_t *box;
 } moy_ui_plinks_t;
 // moy_ui_prose with links: each drawn in the accent's ink, underlined, a
