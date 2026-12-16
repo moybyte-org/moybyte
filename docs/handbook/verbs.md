@@ -78,16 +78,6 @@ rect(70, 85, 20, 25, 1)
 ```
 A filled box: corner, then width and height. Here, a shed with a door.
 
-Arg: x, y -- Top-left corner, in pixels.
-
-Arg: w, h -- Width and height, in pixels.
-
-Arg: c -- Colour number from 0 to 63.
-
-Try: Draw a smaller [rect](#v.rect) inside with a brighter colour to make a frame.
-
-See: v.rectb, v.circ, v.line, cheat.colours
-
 ## rectb
 ```python
 cls(1)
@@ -101,16 +91,7 @@ cls(1)
 circ(80, 60, 30, 10)
 ```
 A filled circle: its middle, how big, what colour.
-
-Arg: cx, cy -- Centre of the circle, in pixels.
-
-Arg: r -- Radius, in pixels.
-
-Arg: c -- Colour number from 0 to 63.
-
 Try: Draw a snowman with three circles.
-
-See: v.circb, v.oval, v.rect, cheat.colours
 
 ## circb
 ```python
@@ -154,12 +135,6 @@ camera()
 rect(0, 0, 20, 20, 11)
 ```
 Slides everything you draw after it. Great for screen shake and worlds bigger than the screen. camera() puts it back.
-
-Arg: x, y -- How far to shift everything you draw (call with no args to reset).
-
-Try: Pass small random numbers for a few frames to shake the screen.
-
-See: v.clip, v.map, juice
 
 ## clip
 ```python
@@ -223,36 +198,12 @@ spr(1, 110, 52, 0, 2, 1)
 ```
 Draws a sprite: which one, where, the see-through colour, how big, and whether to flip it. The last frog faces the other way.
 
-Arg: n -- Tile number on the sprite sheet, or an Image.
-
-Arg: x, y -- Top-left corner on the screen, in pixels.
-
-Arg: colorkey -- Colour drawn see-through (-1 = solid).
-
-Arg: scale -- Size: 1 normal, 2 twice as big.
-
-Arg: flip -- 0 normal, 1 left-right, 2 upside-down, 3 both.
-
-Try: Change scale from 2 to 3 to make the hero huge, or try flip=2 to draw the slime upside-down.
-
-See: v.sspr, v.palt, v.pal, v.map, hero
-
 ## map
 ```python
 cls(0)
 map(0, 0, 20, 15, 0, 0)
 ```
 Draws the room you painted in the {tab:map} tab, all of it in one go.
-
-Arg: mx, my -- First tile column and row on the map.
-
-Arg: mw, mh -- How many tiles wide and tall to draw.
-
-Arg: sx, sy -- Screen position in pixels.
-
-Try: Draw the map first, then call [spr](#v.spr) so the hero stands in front of the tiles.
-
-See: v.mget, v.fget, v.spr, room
 
 ## mget
 ```python
@@ -336,12 +287,6 @@ def _draw():
 ```
 True for as long as a button is held. For walking and running. The buttons are 'left', 'right', 'up', 'down', 'a' and 'b'.
 
-Arg: name -- Button name: 'left', 'right', 'up', 'down', 'a', or 'b'.
-
-Try: Change 2 to 4 to run twice as fast. Use [btnp](#v.btnp) when you want one jump per press.
-
-See: v.btnp, v.key, v.touch, cheat.keys, move
-
 ## btnp
 ```python
 jumps = 0
@@ -409,12 +354,6 @@ def _draw():
 ```
 Plays one of the sounds you made in the {tab:music} tab.
 
-Arg: id -- Sound slot number from the Music/Sound tab (0 and up).
-
-Try: Pair sfx(0) with a coin pickup in [Coins and a sound](#sound).
-
-See: v.music, v.beep, v.sound_stop, sound
-
 ## beep
 ```python
 beep(440, 0.2)
@@ -455,14 +394,6 @@ cls(1)
 print('BEST ' + str(best), 52, 56, 7)
 ```
 Numbers your game keeps after it ends: best scores, the last level, unlocked hats.
-
-Arg: slot -- Save slot number (0 to 63).
-
-Arg: val -- Optional number to store in that slot.
-
-Try: Save the high score when score beats pmem(0).
-
-See: v.cfg, v.prefs.get
 
 ## cfg
 ```python

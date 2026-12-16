@@ -49,7 +49,9 @@ The sources' shape:
     ```                             (a verb's example always, but `text`),
                                     `cart` runs it in tests as a whole cart
     Python: ... / Lua: ...         a note for one language (verbs.md)
-    Arg: name -- description       verb argument row (verbs.md)
+    Arg: name -- description       verb argument row (verbs.md); a verb
+                                    with none lists the arguments its
+                                    signature lets a cart leave out
     See: id1, id2                  verb See also chips (verbs.md)
     *Name*                         a name the console shows (an app, a tab,
                                     a row, a key): the page shows it bare,
@@ -347,12 +349,20 @@ def _flags(info):
     return out
 
 
+_MARKS = ("Try: ", "Goal: ", "Moy: ", "Python: ", "Lua: ", "Arg: ", "See: ")
+
+
 def _paras(lines):
-    """Lines of prose as paragraphs, a blank line between two."""
+    """Lines of prose as paragraphs, a blank line between two; a line that
+    opens with a mark (`Try: `, `Lua: `, ...) starts a paragraph of its own."""
     out, cur = [], []
     for ln in lines + [""]:
-        if ln.strip():
-            cur.append(ln.strip())
+        t = ln.strip()
+        if cur and t.startswith(_MARKS):
+            out.append(" ".join(cur))
+            cur = []
+        if t:
+            cur.append(t)
         elif cur:
             out.append(" ".join(cur))
             cur = []
@@ -544,6 +554,25 @@ def pages(text, where, profile=None):
     return out
 
 
+def _optional_args(sigs):
+    """[name, words] for each argument a signature gives a default, so a
+    cart may leave it out: the verb page's argument grid when verbs.md
+    writes none."""
+    out = []
+    seen = set()
+    for sig in sigs:
+        inner = sig[sig.find("(") + 1:sig.rfind(")")]
+        for part in inner.split(","):
+            if "=" not in part:
+                continue
+            nm, dv = (x.strip() for x in part.split("=", 1))
+            if nm in seen:
+                continue
+            seen.add(nm)
+            out.append([nm, "can be left out" if dv == "None" else "%s when left out" % dv])
+    return out
+
+
 def verb_pages(api_text, ex_text, profile=None):
     """The verb reference: a page per verb of the API doc, the examples'
     file adding each its example, picture and notes. A verb the examples
@@ -575,6 +604,10 @@ def verb_pages(api_text, ex_text, profile=None):
                 if s.get("l"):
                     step["l"] = list(step.get("l", ())) + list(s["l"])
         pid = "v." + v["name"]
+        if not step.get("args"):
+            opt = _optional_args(v["sigs"])
+            if opt:
+                step["args"] = opt
         if not step.get("see"):
             peers = [p for p in by_group.get(v["group"], ()) if p != pid]
             if peers:

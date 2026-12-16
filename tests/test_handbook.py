@@ -1051,19 +1051,23 @@ def test_search_rich_returns_part_badges_and_match_snippets():
 
 
 def test_verb_card_layout_shows_signature_args_and_see_also_chips(tmp_path):
-    """Phase 3: Verb pages show signature, argument grid, and clickable See also
-    chips that push onto the trail so Back returns."""
+    """Verb pages show the signature, the arguments it lets a cart leave out
+    with what they are then (from the API doc's signature), and See also
+    chips of the verb's group that push onto the trail so Back returns."""
     import handbook_app as H
     ws, drv, app = _book(tmp_path, "v.spr", code=True)
     e = app.engine
     assert H.s.is_verb and "spr(" in H.s.verb_sig
-    assert H.s.has_args and any(r.name == "colorkey" for r in H.s.verb_args)
-    assert H.s.has_see and H.s.see0_on and H.s.see0_lbl == "sspr"
+    assert H.s.has_args and [(r.name, r.desc) for r in H.s.verb_args][:2] == [
+        ("colorkey", "-1 when left out"), ("scale", "1 when left out")]
+    assert H.s.has_see and H.s.see0_on
+    see = H.s.see0_lbl
+    assert BOOK.group("v." + see) == BOOK.group("v.spr")
     e.run_action(e.actions["see_chip"], ("0",), "host")
     ws.mark_dirty()
     for _ in range(3):
         drv.frame(DT)
-    assert H.s.pid == "v.sspr" and H.s.has_crumb and "Back to spr" in H.s.crumb_label
+    assert H.s.pid == "v." + see and H.s.has_crumb and "Back to spr" in H.s.crumb_label
     e.run_action(e.actions["back_crumb"], (), "host")
     ws.mark_dirty()
     for _ in range(3):
