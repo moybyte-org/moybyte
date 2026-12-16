@@ -122,6 +122,12 @@ _RECEIVE_WHY = {
 }
 
 
+def _since(now, then):
+    """The ms from `then` to `now` on the link's clock (players._ticks), a
+    uint32 of ms, across its wrap."""
+    return (now - then) & 0xFFFFFFFF
+
+
 def _say(ws, title, line="", kind="ok", ms=6000):
     notices = getattr(ws, "notices", None)
     if notices is not None:
@@ -508,7 +514,7 @@ class Beam:
                     _say(ws, "Beam stopped", "A match is using the radio", "warn")
             elif self.parting is not None and (
                     self.link._game
-                    or not 0 <= self.link._ticks_ms() - self.parting < self.part_ms):
+                    or _since(self.link._ticks_ms(), self.parting) >= self.part_ms):
                 self._part(ws)
             return
         role, state, why, title, peer, size, done, what = info[:8]
@@ -598,7 +604,7 @@ class Beam:
 
         def _read():
             n = self._next()
-            while n and m.beam_room() >= n and 0 <= clock() - t0 < STORE_MS:
+            while n and m.beam_room() >= n and _since(clock(), t0) < STORE_MS:
                 if self.pos < len(self.head):
                     got = m.beam_fill(self.head[self.pos:self.pos + n], n, clock())
                 else:
@@ -626,7 +632,7 @@ class Beam:
         t0 = clock()
 
         def _write():
-            while 0 <= clock() - t0 < STORE_MS:
+            while _since(clock(), t0) < STORE_MS:
                 if self.files is None:
                     if not self._take_head(m, clock()):
                         self.bad = True
@@ -682,11 +688,11 @@ class Beam:
         now = self.link._ticks_ms()
         if self.t0 is None:
             self.t0, self.d0 = now, done
-        took = now - self.t0
+        took = _since(now, self.t0)
         if took >= SAY_MS and done > self.d0:
             self.bps = (done - self.d0) * 1000 // took
             self.left_ms = (size - done) * 1000 // self.bps if self.bps else None
-        if self.said_at is not None and 0 <= now - self.said_at < SAY_MS:
+        if self.said_at is not None and _since(now, self.said_at) < SAY_MS:
             return
         self.said_at = now
         line = "%s of %s" % (size_text(done), size_text(size))

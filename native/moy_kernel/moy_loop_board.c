@@ -103,6 +103,8 @@ extern uint32_t moybyte_gc_pause[3] __attribute__((weak));
 #include "moy_net.h"
 #endif
 
+// The kernel's clock: esp_timer's ms, which moy_chrome_ms reads too
+// (moy_chrome.h, THE CLOCK); the port's divide, out of the hot code.
 static uint32_t b_ms(void) {
     return (uint32_t)mp_hal_ticks_ms();
 }

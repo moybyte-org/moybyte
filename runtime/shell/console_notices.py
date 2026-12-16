@@ -149,7 +149,7 @@ class Notices:
         ws.toast_until = now + TOAST_MS
         # ...and the kernel's copy, which a run it drives draws over its frames.
         if t:
-            _ch._moy_play().chrome_toast_arm(t[0], t[1], t[2], bool(t[3]), ws.toast_until)
+            _ch._moy_play().chrome_toast_arm(t[0], t[1], t[2], bool(t[3]), TOAST_MS)
         au = ws.run.audio
         if au is not None:
             try:
@@ -173,7 +173,7 @@ class Notices:
         ws.frame_state.dirty = True
         # The kernel's copy, which a run it drives draws over its frames.
         _ch._moy_play().chrome_notice(ws.notice_up[0], ws.notice_up[1], notice_icon(kind),
-                                      ws._notice_until)
+                                      int(ms))
 
     def withdraw(self, title):
         """The notice titled `title` taken down before its time, where it is
@@ -185,7 +185,7 @@ class Notices:
         ws.notice_up = None
         ws._notice_until = _ticks_ms()
         ws.frame_state.dirty = True
-        _ch._moy_play().chrome_notice(up[0], up[1], notice_icon(up[2]), ws._notice_until)
+        _ch._moy_play().chrome_notice(up[0], up[1], notice_icon(up[2]), 0)
 
     def notice_active(self, now=None):
         ws = self.ws
@@ -572,7 +572,8 @@ class Notices:
             ws._note_rect = None
             _ch._moy_play().chrome_note("", "", "", 0)
         else:
-            _ch._moy_play().chrome_note(n.app, n.summary, n.icon, until or 1)
+            _ch._moy_play().chrome_note(n.app, n.summary, n.icon,
+                                        max(1, _ticks_diff(until, _ticks_ms())))
 
     def _note_acted(self, n, key):
         """Notification `n` was opened by `key`: its process comes to the

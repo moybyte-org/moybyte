@@ -10,11 +10,14 @@
 //   chrome_newer_text(missing): the panels' words (#143)
 //   chrome_strip_band(cw, bar_h,
 //   light), chrome_strip_cell(kind, rect, cs, dy, s|None, across)
-//   chrome_notice(title, sub, icon, until_ms),
-//   chrome_toast_arm(head, name, icon, secret, until_ms),
-//   chrome_note(head, name, icon, until_ms): the banners a run the kernel
-//   drives shows over its frames; chrome_note_pressed(): a press on the
-//   notification banner gave the console the frame since it last asked
+//   chrome_notice(title, sub, icon, ms),
+//   chrome_toast_arm(head, name, icon, secret, ms),
+//   chrome_note(head, name, icon, ms): the banners a run the kernel
+//   drives shows over its frames, each for `ms` from now on the kernel's
+//   clock (moy_chrome.h, THE CLOCK); chrome_note_pressed(): a press on the
+//   notification banner gave the console the frame since it last asked;
+//   kernel_ms(): the kernel's clock, a uint32 of ms that wraps at 2^32,
+//   which its loop hands every frame and the link it polls
 
 #include <string.h>
 
@@ -137,10 +140,16 @@ static mp_obj_t ch_cell(size_t n, const mp_obj_t *a) {
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_chrome_cell_obj, 6, 6, ch_cell);
 
+// A duration in ms; one already past is 0.
+static uint32_t ms_of(mp_obj_t o) {
+    mp_int_t v = mp_obj_get_int(o);
+    return v > 0 ? (uint32_t)v : 0u;
+}
+
 static mp_obj_t ch_notice(size_t n, const mp_obj_t *a) {
     (void)n;
     moy_chrome_notice(s_of(a[0]), s_of(a[1]), s_of(a[2]),
-                      (uint32_t)mp_obj_get_int_truncated(a[3]));
+                      ms_of(a[3]));
     return mp_const_none;
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_chrome_notice_obj, 4, 4, ch_notice);
@@ -148,7 +157,7 @@ MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_chrome_notice_obj, 4, 4, ch_notice);
 static mp_obj_t ch_toast_arm(size_t n, const mp_obj_t *a) {
     (void)n;
     moy_chrome_toast_arm(s_of(a[0]), s_of(a[1]), s_of(a[2]), mp_obj_is_true(a[3]),
-                         (uint32_t)mp_obj_get_int_truncated(a[4]));
+                         ms_of(a[4]));
     return mp_const_none;
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_chrome_toast_arm_obj, 5, 5, ch_toast_arm);
@@ -156,7 +165,7 @@ MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_chrome_toast_arm_obj, 5, 5, ch_toast_arm
 static mp_obj_t ch_note(size_t n, const mp_obj_t *a) {
     (void)n;
     moy_chrome_note(s_of(a[0]), s_of(a[1]), s_of(a[2]),
-                    (uint32_t)mp_obj_get_int_truncated(a[3]));
+                    ms_of(a[3]));
     return mp_const_none;
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_chrome_note_obj, 4, 4, ch_note);
@@ -165,3 +174,8 @@ static mp_obj_t ch_note_pressed(void) {
     return mp_obj_new_bool(moy_chrome_note_pressed());
 }
 MP_DEFINE_CONST_FUN_OBJ_0(moy_chrome_note_pressed_obj, ch_note_pressed);
+
+static mp_obj_t ch_kernel_ms(void) {
+    return mp_obj_new_int_from_uint(moy_chrome_ms());
+}
+MP_DEFINE_CONST_FUN_OBJ_0(moy_chrome_ms_obj, ch_kernel_ms);
