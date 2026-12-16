@@ -49,7 +49,6 @@ HANDLERS = {
     "runtime/editors/code_layer.py": 1,
     "runtime/editors/text_modes.py": 1,
     "runtime/run/audio_session.py": 2,
-    "runtime/run/player_diag.py": 1,
     "runtime/shell/console_saves.py": 1,
     "runtime/shell/cover_cache.py": 2,
     "runtime/wm/wm_windowed.py": 3,
