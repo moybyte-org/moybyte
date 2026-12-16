@@ -52,7 +52,7 @@ def _draw():
 
 Moy: Your bricks need flag 0 turned on in the sprite grid, or the hero walks straight through them.
 
-Try: Put this in your first game, then paint a maze in your room. Can the ghost still catch you?
+Try: Put solid() and hits_wall() at the top of your first game, and swap its four btn lines for the ones here. Then paint a maze in your room. Can the ghost still catch you?
 
 ### In a real game
 *Moy's Jump* checks flag 0 the same way, so Moy can stand on its bricks.
@@ -222,7 +222,7 @@ def _draw():
         rect(s[0], s[1], 2, 2, 10 if s[4] > 10 else 9)
 ```
 
-Try: Call burst() when your hero grabs a coin, at the coin's x and y.
+Try: Copy sparks, burst() and the spark lines in _update and _draw into your first game. Then call burst(coin_x, coin_y) when your hero grabs a coin.
 
 Moy: Doodle says more colours. Try 14 and 12 as well as 10 and 9!
 
@@ -338,7 +338,7 @@ def _draw():
     print('COMBO ' + str(combo), 8, 8, 10)
 ```
 
-Try: Grab coins in your first game with beep() instead of sfx(0), climbing higher each time.
+Try: In your first game, swap sfx(0) for beep(330 + score * 40, 0.1). Every coin sings a little higher.
 
 Moy: The console plays only a few sounds at once. Keep your song small, so the dings always get through.
 
@@ -364,7 +364,7 @@ def _update(dt):
         if btnp('a'):
             screen = 'play'
             score = 0
-    elif screen == 'play':
+    elif screen == 'play':     # elif means "otherwise, if"
         score += 1              # your game goes here
         if score == 300:
             screen = 'over'
@@ -424,7 +424,7 @@ def _draw():
 
 Moy: Zip loves this one. Zip never reaches the end.
 
-Try: Make your map wider than 40 tiles and draw it with map(0, 0, 80, 30, 0, 0). Now follow your hero through it.
+Try: Change x += 2 to x += 4. Then put a coin on every third brick instead of every sixth.
 
 ### In a real game
 *Moy's Jump* follows Moy along its levels.

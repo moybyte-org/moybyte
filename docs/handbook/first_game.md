@@ -145,7 +145,9 @@ def _draw():
     spr(1, x, y, 0)
 ```
 
-_init runs once, when the game starts. _update runs every frame: btn('right') is True while right is held, and then x grows by 2. _draw paints the hero wherever x and y say.
+_init, _update and _draw are functions: jobs the console does for you. _init runs once, when the game starts. _update and _draw run every frame. A frame is one picture of your game, and there are 30 a second.
+
+if btn('right'): means "only while right is held, do the line under it", and that line makes x 2 bigger. global x, y tells a function to use the x and y at the top, not new ones of its own.
 
 Try: Change every 2 to 4. Zoom!
 
@@ -266,7 +268,7 @@ def _draw():
     print('COINS ' + str(score), 12, 12, 7)
 ```
 
-abs(x - coin_x) < 8 means "closer than 8 dots across". When your hero is close both ways, you've got it: score goes up, sfx(0) plays your ding, and rnd() throws the coin somewhere new.
+abs(x - coin_x) < 8 means "closer than 8 dots across". When your hero is close both ways, you've got it: score goes up, sfx(0) plays your ding, and rnd() throws the coin somewhere new. flr() chops off the bits after the dot, and str() turns the score into words, so print() can show it.
 
 Try: Make each coin worth 10: change score += 1 to score += 10.
 
@@ -280,7 +282,7 @@ Goal: grab 10 coins to win, but run from the ghost. Then give your game a name.
 Moy: Cog, the inventor of Sky Lab, always has a plan. Cog's plan for your game is three words long: win, lose, again.
 
 ### Draw a ghost and a sad sound
-In {tab:paint}, draw a ghost (or a slime, or a grumpy cloud) in sprite 5. In {tab:music}, make sound 1: something low and sad, for when it catches you.
+In {tab:paint}, draw a ghost (or a slime, or a grumpy cloud) in sprite 5. In {tab:music}, pick sound 1 and make something low and sad, for when it catches you.
 
 ### The whole game
 Change your code to this. Can you grab 10 coins before the ghost grabs you?
@@ -366,7 +368,7 @@ def _draw():
         print('PRESS A', W // 2 - 28, H // 2 + 8, 7)
 ```
 
-Every frame the ghost takes half a step toward you: if it's left of you, it steps right, and so on. won and lost are True or False. Once one of them is True, the game waits for A, and _init sets everything back to the start.
+Every frame the ghost takes half a step toward you: if it's left of you, it steps right, and so on. won and lost are True or False. Once one of them is True, return stops _update right there, so nothing moves. btnp('a') is True only at the moment A goes down, and then _init sets everything back to the start.
 
 Try: Too easy? Change every 0.5 to 1. Too hard? Win at 5 coins instead of 10.
 

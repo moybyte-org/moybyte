@@ -76,7 +76,7 @@ cls(12)
 rect(30, 70, 100, 40, 4)
 rect(70, 85, 20, 25, 1)
 ```
-A filled box: corner, then width and height. Here, a house with a door.
+A filled box: corner, then width and height. Here, a shed with a door.
 
 ## rectb
 ```python
