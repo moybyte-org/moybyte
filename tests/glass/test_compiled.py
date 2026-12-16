@@ -346,13 +346,22 @@ ws._pp_lay = None
 # (tools/patch_gc_shrink_tail.py cuts only an area grown beside a run), and
 # no drop takes them back: an 8 MB board's long session leaves less than
 # the 768 KB probe and what the stuck run and the WASI command take beside
-# it. Below this, the check boots the board first, which gives it the
-# headroom a boot has (over 2 MB on the T-Deck, the CoreS3 and the Guition S3).
+# it. And the 768 KB probe is one block, made where the drops leave one of
+# it and a growth step: a long session's PSRAM can hold megabytes free in
+# pieces none of which is that block (a T-Deck after its suite: 3.8 MB
+# free, the probe refused "the heap gave none"), and a stuck run that no
+# longer fits beside the probe stops the VM. Below either, the check boots
+# the board first, which gives it the headroom a boot has (over 2 MB on the
+# T-Deck, the CoreS3 and the Guition S3, in one block).
 POST_ROOM = 1024 * 1024
+POST_BLOCK = 1536 * 1024
 
 
 def _post_room(board):
+    """The headroom, or 0 where the drops leave no block of POST_BLOCK."""
     s = board.pyval("__import__('moy_mem').stats()", strict=True)
+    if not board.pyval("__import__('moy_mem').room(0, %d)" % POST_BLOCK, strict=True):
+        return 0
     return s[0] + s[15] - s[19] - s[20]
 
 
@@ -418,15 +427,16 @@ def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
     short on the command's own thread, its shortfall is served on the VM's
     task, and the grow succeeds. Each probe cache is made from the headroom
     the ledger's figures give at the time (_PROBE), the desk's caches
-    dropped for it first; a session that left less headroom than POST_ROOM
-    boots the board first."""
+    dropped for it first; a session that left less headroom than POST_ROOM,
+    or no block of POST_BLOCK once the caches are dropped, boots the board
+    first."""
     import tempfile
     from tools import wasm_cart
     if _post_room(board) < POST_ROOM:
         on_glass.reboot(board, board_dir)
         room = _post_room(board)
-        assert room >= POST_ROOM, "a boot leaves %d B of headroom (%r)" % (
-            room, board.pyval("__import__('moy_mem').stats()", strict=True))
+        assert room >= POST_ROOM, "a boot leaves %d B of headroom or no block of %d (%r)" % (
+            room, POST_BLOCK, board.pyval("__import__('moy_mem').stats()", strict=True))
     wasm_signing_key()
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     out = os.path.join(tempfile.mkdtemp(prefix="moy_post_"), "wasi_probe.moy")
