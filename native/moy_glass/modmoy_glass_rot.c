@@ -674,6 +674,9 @@ static void rot_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
         case MP_QSTR_retained_frames:
             dest[0] = I(2);
             return;
+        case MP_QSTR_full_px:       // a frame described past this is rotated whole
+            dest[0] = mp_obj_new_int(moy_rot_full_px(&c->r));
+            return;
         case MP_QSTR__async:
             dest[0] = mp_obj_new_bool(c->r.async);
             return;

@@ -1060,8 +1060,9 @@ def test_a_run_on_another_tier_than_asked_is_not_measured(monkeypatch, ran):
 
 def test_the_modal_arm_times_the_menus_first_frame_and_gives_frame_back(tmp_path, monkeypatch):
     """`modal open`'s arm, run on a host console as the dev channel runs it
-    on a board: the next frame opens the system menu and is timed into
-    `ws._modal_us`, and `ws.frame` is the console's own again after it."""
+    on a board: the next frame opens the system menu, and the next after a
+    second arm closes it, each timed into `ws._modal_us`, and `ws.frame` is
+    the console's own again after it."""
     import time
     from ws_helpers import build_desktop_ws
     ws = build_desktop_ws(tmp_path)
@@ -1073,3 +1074,7 @@ def test_the_modal_arm_times_the_menus_first_frame_and_gives_frame_back(tmp_path
     ws.frame(1 / 30)
     assert ws._modal_us is not None and ws._modal_us >= 0
     assert "frame" not in vars(ws)
+    exec(pp._MODAL_ARM, {"ws": ws})                # the close, timed the same way
+    assert not ws.sysmenu.open and ws._modal_us is None
+    ws.frame(1 / 30)
+    assert ws._modal_us is not None and "frame" not in vars(ws)

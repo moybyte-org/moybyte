@@ -176,3 +176,8 @@ def test_a_window_stamp_rides_the_rotated_queue_whole_or_not_at_all():
     g.comp._stamp_pending = None
     assert g.cv.blit_strip_async(win, 900, 200) is False, "off the edge: the CPU stamps it"
     assert g.comp._stamp_pending is None
+    scrim = g.cv.new_layer(LW, LH - 40)
+    assert scrim.w * scrim.h > g.comp.full_px
+    assert g.cv.blit_strip_async(scrim, 0, 40) is False, \
+        "a stamp the frame rotates whole: the CPU copies it beside the last rotate"
+    assert g.comp._stamp_pending is None

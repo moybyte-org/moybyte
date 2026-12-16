@@ -580,8 +580,9 @@ class P4SystemCanvas(SystemCanvas):
         the CPU (PSRAM-bound both ways) -- but async it runs on the DMA engine
         while the loop does input/logic, hiding the drag frame's dominant cost
         (the ~24ms window-content stamp, measured 2026-07-10). Returns False (no
-        PPA / nothing on the glass / hardware refusal) so the caller falls back
-        to the sync CPU stamp. MUST be the frame's LAST framebuffer write (the caller draws
+        PPA / nothing on the glass / hardware refusal / on the rotated
+        compositor, a stamp past its `full_px`) so the caller falls back to
+        the sync CPU stamp. MUST be the frame's LAST framebuffer write (the caller draws
         the chrome FIRST; regions are disjoint, and the PPA driver's dest cache
         writeback at submit covers the shared edge cache lines)."""
         ppa = self._ppa
@@ -603,6 +604,11 @@ class P4SystemCanvas(SystemCanvas):
         whole = (x0 == x and y0 == y
                  and x1 == x + layer.w and y1 == y + layer.h)
         if not whole and rotated:
+            return False
+        if rotated and layer.w * layer.h > comp.full_px:
+            # A frame that writes this much is rotated whole, and that rotate
+            # reads the stamp: on the engine the two run one after the other,
+            # while the CPU's copy runs beside the rotate of the frame before.
             return False
         fb = getattr(layer, "flush_batch", None)
         if fb is not None:
