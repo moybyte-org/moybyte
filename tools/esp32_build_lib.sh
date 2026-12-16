@@ -1032,6 +1032,13 @@ moybyte_stage_native() {
       printf '%s\n' "${usb_dbg}" > "${staged}/moy_usb/moy_usb_debug.gen.cmake"
     fi
   fi
+  # The tag the board's saved compiled copies carry (moy_code.build): the
+  # patched MicroPython sources their machine code depends on, never the
+  # image's layout (tools/code_abi.py).
+  if [ -d "${staged}/moy_store" ]; then
+    "${BUILD_PYTHON}" "${REPO_ROOT}/tools/code_abi.py" "${MPY_DIR}" "${SCRIPT_DIR}" \
+      "${staged}/moy_store/moy_code_abi.gen.h"
+  fi
   if [ -d "${staged}/moy_web" ]; then
     local args=(--out "${staged}/moy_web/moy_web_blob.gen.c")
     if [ -n "${CI:-}" ] || [ "${MOYBYTE_REQUIRE_WEB_BUNDLE:-0}" = "1" ]; then

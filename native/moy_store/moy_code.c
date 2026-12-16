@@ -1886,13 +1886,22 @@ static mp_obj_t mod_compile(mp_obj_t src, mp_obj_t f) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_compile_obj, mod_compile);
 
-// build(): this firmware's tag for the copies it saves, a crc32 over its
-// mp_fun_table, which the machine code of a saved copy calls by index: the
-// table's entries are this image's own (Moybyte's MicroPython patches add
-// to it), so another image's copy may call the wrong ones
-// (code_area.save_copy, code_area.current).
+// build(): this firmware's tag for the copies it saves
+// (code_area.save_copy, code_area.current). A saved copy's machine code calls
+// mp_fun_table by index and reads the VM's structures by their offsets, so
+// its tag is the board's build's crc32 over the patched MicroPython sources
+// that fix them (tools/code_abi.py, MOY_CODE_ABI), which an image's layout
+// never moves. A build that generated none tags its copies with a crc32 over
+// the table's own words, which every move of the image's code changes.
+#if __has_include("moy_code_abi.gen.h")
+#include "moy_code_abi.gen.h"
+#endif
 static mp_obj_t mod_build(void) {
+#ifdef MOY_CODE_ABI
+    return mp_obj_new_int_from_uint(MOY_CODE_ABI);
+#else
     return mp_obj_new_int_from_uint(moy_fs_crc32(0, &mp_fun_table, sizeof(mp_fun_table)));
+#endif
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_build_obj, mod_build);
 #endif
