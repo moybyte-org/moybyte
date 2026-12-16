@@ -194,6 +194,23 @@ def test_with_no_vm_every_stage_runs_and_each_upcall_is_refused(loop):
     assert r == L.OK and "frame:" in log
 
 
+def test_with_no_vm_a_py_line_is_answered_at_once_and_another_word_echoed(loop):
+    """A run the kernel drives with the VM stopped: a `py` reader waits for
+    its PY line, so it gets a PY ERR naming the stop in the frame the line
+    lands, never its own timeout; a word nothing serves is echoed as ever."""
+    L.vm(False)
+    try:
+        L.trace_feed(b"py ws.notice_up\nfrobnicate 1\n")
+        _, log = frame(1000)
+        assert "PY_ERR_no_VM:" in log, log
+        assert "REMOTE_?_frobnicate_1" in log, log
+        assert "REMOTE_?_py" not in log, log
+    finally:
+        L.vm(True)
+        L.register(loop.handle_input, loop.handle_pointer, loop.frame,
+                   loop.words, loop.service)
+
+
 # -- first light ------------------------------------------------------------------
 
 def test_the_panel_is_lit_once_by_the_first_drawn_frame_behind_a_fence():
