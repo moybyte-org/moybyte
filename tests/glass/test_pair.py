@@ -1,3 +1,11 @@
+# Map (grep -n a name to jump there):
+#   _console                        the console peer's dev channel, by tools/board.py
+#   _partner_tap_game               a tap through the peer's game view
+#   test_the_page_plays_a_match_against_a_console  a match, the page against a console
+#   test_party_pack_on_the_page_and_on_a_console_meet  Moy Party Pack across page and console
+#   test_a_file_beams_from_the_console_to_the_page_and_back  a file beamed each way
+#   test_a_cart_beams_from_the_page_to_the_console  a cart beamed to the console's shelf
+#   test_moy_mesh_on_the_page_and_on_a_tdeck_talk_over_lora  Moy Mesh over LoRa
 """The pair stage: a Zero and a console, both in the pass, after both
 boards' own suites (tools/board_pass.py). The Zero is the suite's board
 (MOYBYTE_GLASS_BOARD), the console its peer (MOYBYTE_GLASS_PEER,
