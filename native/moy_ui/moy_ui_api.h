@@ -986,7 +986,7 @@ enum {
     MOY_UI_TXO_SEL_R0, MOY_UI_TXO_SEL_C0, MOY_UI_TXO_SEL_R1, MOY_UI_TXO_SEL_C1,
     MOY_UI_TXO_ERR_LINE, MOY_UI_TXO_FIND_CI, MOY_UI_TXO_LEFT, MOY_UI_TXO_MARK,
     MOY_UI_TXO_GEN, MOY_UI_TXO_TOP, MOY_UI_TXO_FONT, MOY_UI_TXO_PAPER, MOY_UI_TXO_FACE,
-    MOY_UI_TXO_KEYS, MOY_UI_TXO_PAN, MOY_UI_TXO_LEN
+    MOY_UI_TXO_KEYS, MOY_UI_TXO_PAN, MOY_UI_TXO_BG, MOY_UI_TXO_LEN
 };
 // MOY_UI_TXO_FACE's: the mono face's cells (the default), or prose in the ui
 // face -- each line a paragraph broken at word breaks across the view, its
@@ -1005,9 +1005,11 @@ enum { MOY_UI_TXF_MONO = 0, MOY_UI_TXF_UI = 1 };
 // as far as its longest line shows its end, and that frame draws the view
 // whole; the caller holds its columns and reads them back after the frame
 // (moy_ui_api_text_left). A view that does not pan takes no wheel across.
+// MOY_UI_TXO_BG: the token (MOY_UI_T_*) the mono face's rows lie on; -1,
+// or a token the look leaves unset, the surface.
 // The options' defaults, in MOY_UI_TXO_* order: what a face that takes
 // fewer of them fills the rest with.
-#define MOY_UI_TXO_DEFAULTS {0, 0, MOY_UI_SYN_SGR, 0, 0, -1, -1, -1, 0, -1, 0, -1, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0}
+#define MOY_UI_TXO_DEFAULTS {0, 0, MOY_UI_SYN_SGR, 0, 0, -1, -1, -1, 0, -1, 0, -1, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0, -1}
 // The mono face a text view draws in at scale `fs`: `font` where it names a loaded face and the
 // sink is no cart's, else the sink's mono role. Its id; its cell's width, its text's height and
 // its line pitch into out.

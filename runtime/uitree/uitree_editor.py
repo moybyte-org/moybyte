@@ -85,8 +85,8 @@ def fit(start, mins, total):
 # `text_options` makes and a frame writes in place.
 TXO_WRAP, TXO_SYNTAX, TXO_GUTTER, TXO_CARET = 1, 2, 4, 5
 TXO_SEL, TXO_ERR, TXO_FIND_CI, TXO_LEFT, TXO_MARK, TXO_GEN, TXO_TOP = 7, 11, 12, 13, 14, 15, 16
-TXO_FONT, TXO_PAPER, TXO_PAN = 17, 18, 21
-TXO_LEN = 22
+TXO_FONT, TXO_PAPER, TXO_PAN, TXO_BG = 17, 18, 21, 22
+TXO_LEN = 23
 _SYNTAXES = ("plain", "python", "lua", "json", "sgr", "markdown")
 
 
@@ -94,7 +94,7 @@ def text_options(syntax, wrap, mark=False):
     """A text view's options packed: its lines coloured as `syntax` (one of
     "plain", "python", "lua", "json", "markdown"; else a terminal's "sgr"),
     broken at the view's width where `wrap`, the current line marked where
-    `mark`; no caret, selection, error, top line, font or paper, which a
+    `mark`; no caret, selection, error, top line, font, paper or ground, which a
     frame writes in place (the TXO_* words; a caret, a selection and an
     error their line and column words in turn, -1 none)."""
     o = array("i", [0] * TXO_LEN)
@@ -103,7 +103,7 @@ def text_options(syntax, wrap, mark=False):
     o[TXO_MARK] = 1 if mark else 0
     o[TXO_CARET] = o[TXO_CARET + 1] = -1
     o[TXO_SEL] = o[TXO_SEL + 2] = -1
-    o[TXO_ERR] = o[TXO_TOP] = o[TXO_PAPER] = -1
+    o[TXO_ERR] = o[TXO_TOP] = o[TXO_PAPER] = o[TXO_BG] = -1
     return o
 
 

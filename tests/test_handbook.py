@@ -337,10 +337,12 @@ def test_on_the_desk_it_docks_beside_the_panes_and_follows_the_caret(tmp_path):
 
 # -- copying from a step's code --------------------------------------------------------
 
-def _book(tmp_path, pid):
+def _book(tmp_path, pid, variant=None, theme=None, code=True):
     import handbook_app as H
     ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
                                     panel_diagonal_in=7.0, font_scale=1, windowed=True)
+    if variant is not None:
+        ws.look.set_theme(theme or ws.look.theme_name, persist=False, variant=variant)
     ws.home.open_desk()
     no_unlock_banner(ws)
     drv = host_app.ConsoleDriver(ws)
@@ -351,7 +353,7 @@ def _book(tmp_path, pid):
     app.show(pid, deep=False)
     for _ in range(3):
         drv.frame(DT)
-    assert H.s.has_code
+    assert H.s.has_code or not code
     return ws, drv, app
 
 
@@ -470,3 +472,63 @@ def test_a_finger_drag_on_the_code_scrolls_it_and_selects_nothing(tmp_path):
     drv.touch_up()
     drv.frame(DT)
     assert not app.engine.s._v["code"].has_selection()
+
+
+# -- the code's well -----------------------------------------------------------------
+
+def _hex(h):
+    return tuple(int(h.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def _lum(h):
+    c = [v / 255 for v in _hex(h)]
+    c = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def _ratio(a, b):
+    a, b = _lum(a), _lum(b)
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+
+
+def _565(h):
+    r, g, b = _hex(h)
+    return (r >> 3) << 11 | (g >> 2) << 5 | b >> 3
+
+
+def _themes():
+    import json
+    for f in sorted((ROOT / "native" / "moy_ui" / "themes").glob("*.json")):
+        yield f.stem, json.loads(f.read_text(encoding="utf-8"))["colors"]
+
+
+@pytest.mark.parametrize("name,colors", list(_themes()), ids=[n for n, _c in _themes()])
+def test_a_light_themes_well_sets_the_code_off_its_ground_and_every_ink_reads_on_it(name, colors):
+    """A light theme's snippet lies on its `sunk` well (the ring look where the
+    ground is the rows' surface): a step off the white, and every syntax
+    ink at least 4.5:1 on it."""
+    light = colors.get("light", colors)
+    well, ground = light["sunk"], light["surface"]
+    assert _ratio(well, ground) >= 1.15, "%s: the well is %s on %s" % (name, well, ground)
+    for k, v in light.items():
+        if k.startswith("code_") or k == "ink":
+            assert _ratio(v, well) >= 4.5, "%s: %s %s on the well %s" % (name, k, v, well)
+
+
+@pytest.mark.parametrize("variant,theme,token", [("light", None, "sunk"), ("light", "contrast", "sunk"),
+                                                 ("dark", None, "surface")])
+def test_the_codes_rows_lie_on_the_well_in_light_and_on_the_surface_in_dark(tmp_path, variant, theme,
+                                                                           token):
+    """The desk window's snippet, white on white before (#378): a light
+    theme draws its rows on the sunk well, a dark one as it always did."""
+    import json
+    ws, drv, app = _book(tmp_path, "v.circ", variant=variant, theme=theme)
+    colors = json.loads((ROOT / "native" / "moy_ui" / "themes" / ("%s.json" % (theme or "moy")))
+                        .read_text(encoding="utf-8"))["colors"][variant]
+    v = app.engine.view("code")
+    cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
+    x, y = cx + v[0] + v[2] - 12, cy + v[1] + v[3] - 6       # under the last line, clear of the text
+    cv = ws.glass_canvas
+    o = 2 * (y * cv.w + x)
+    got = cv._buf[o] << 8 | cv._buf[o + 1]
+    assert got == _565(colors[token]), "%04x, not %s's %s" % (got, variant, colors[token])

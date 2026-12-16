@@ -2351,7 +2351,8 @@ def text_editor(name, **p):
     """The text editor node over the document `name` (a ui.doc): typed keys go
     into it with no app code; find= names the query's text state, marks= a
     model of (line, kind, words) it marks in the gutter and on the line,
-    look="ring" a ring round its rows where the ground is their surface."""
+    look="ring" a ring round its rows where the ground is their surface, a
+    light theme's rows inside it on the theme's sunk well."""
     where = _caller()
     _state_name(name, (Doc,), "ui.text_editor", where)
     return _node("text_editor", name, p, where)

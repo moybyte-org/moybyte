@@ -541,7 +541,8 @@ int32_t moy_ui_api_text_view(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_spa
     v[MOY_UI_TV_FLAGS] = MOY_UI_TVF_GROUND | MOY_UI_TVF_CLIP | (wrap ? 0 : MOY_UI_TVF_FADE);
     v[MOY_UI_TV_LINES] = L->n;
     int look = s->look;
-    v[MOY_UI_TV_BG] = moy_ui_token(look, MOY_UI_T_SURFACE);
+    int bg = opt[MOY_UI_TXO_BG] >= 0 ? moy_ui_token(look, opt[MOY_UI_TXO_BG]) : -1;
+    v[MOY_UI_TV_BG] = bg >= 0 ? bg : moy_ui_token(look, MOY_UI_T_SURFACE);
     v[MOY_UI_TV_CARET] = moy_ui_token(look, MOY_UI_T_INK_ACCENT);
     v[MOY_UI_TV_SEL] = moy_ui_token(look, MOY_UI_T_HILITE);
     v[MOY_UI_TV_GUT] = moy_ui_token(look, MOY_UI_T_INK_DIM);
