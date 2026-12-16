@@ -1001,8 +1001,10 @@ enum { MOY_UI_TXF_MONO = 0, MOY_UI_TXF_UI = 1 };
 // (moy_ui_prose_links), each link a stop of its own named "KEY.N" (the
 // view's key, the link's count from 0) where its first line lies, lit while
 // held, or focused where focus draws (not under touch); a view with links
-// takes no keys of its own. At most MOY_UI_PROSE_LINKS in a view; past them
-// the words are plain.
+// takes no keys of its own, but its last link keeps Up and Down while the
+// view runs on past it (Down scrolls on to its end, Up back until the link
+// shows). At most MOY_UI_PROSE_LINKS in a view; past them the words are
+// plain.
 #define MOY_UI_LINK_OPEN 0x01
 #define MOY_UI_LINK_CLOSE 0x02
 // MOY_UI_TXO_KEYS 1: a view whose rows run past it is a focus stop (no
