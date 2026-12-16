@@ -855,12 +855,12 @@ def test_a_workstation_with_no_project_at_all_still_starts(w):
 
 
 def test_the_cart_config_crosses_from_the_namespace(w):
-    """As the C table the cart's cfg() reads: copied in, so nothing of the
-    VM's is held by the run."""
-    from runtime.lua_ext import cfg_blob
+    """As the dict itself, which run_begin encodes into the C table the
+    cart's cfg() reads (modmoycore.c's cfg_put): copied in, so nothing of
+    the VM's is held by the run, and no table is built on the heap."""
     ns = make_ns()
     w.run(ns=ns)
-    assert w.core.rb("cfg") == (cfg_blob(ns["_moy_cfg"]) or None)
+    assert w.core.rb("cfg") is (ns["_moy_cfg"] or None)
 
 
 def test_the_snapshot_array_is_sized_from_the_c_layout(w):

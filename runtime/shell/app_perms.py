@@ -95,7 +95,7 @@ asks for `full_access` too where its native module runs (`perms_of`,
 `full_access`, consented and on, is the choice (`native_opted`)."""
 
 import moy_app as _moy_app
-from moy_store_base import builtin_name, id_in_folder, vendor, api_of, api_above, API_LEVEL
+from moy_store_base import is_builtin, id_in_folder, vendor, api_of, api_above, API_LEVEL
 from moy_seed import is_addon as _is_addon
 
 ALL = ("python", "lua", "wasm", "elf")
@@ -381,6 +381,34 @@ def services(ws):
     return tuple(out) + devices.apis() + leasable()
 
 
+_FACES = ("wifi", "net", "gpio")
+
+
+class Services:
+    """`services(ws)` as a container answered at each `in`, live, building
+    no tuple: what a launch's check reads (`Consent.check`)."""
+
+    def __init__(self, ws):
+        self.ws = ws
+
+    def __contains__(self, name):
+        if name in _FACES:
+            return getattr(self.ws, name, None) is not None
+        if not isinstance(name, str):
+            return False
+        if name.startswith("lease:"):
+            from leases import LEASES
+            if LEASES.machine is None:
+                return False
+            for o in LEASES.offers():
+                if len(o[0]) == len(name) - 6 and name.endswith(o[0]):
+                    return True
+            return False
+        import devices
+        return name != "http" and name in devices.NAMES and (
+            name in devices.RELAYED or devices.present(name))
+
+
 def leasable():
     """`lease:<row>` for each row this console leases: none where it has no
     machine objects to hand out (a host)."""
@@ -623,7 +651,7 @@ def asks_first(cart, rec):
     its manifest the console's own."""
     path = cart.get("path") if cart else None
     if rec is not None or not path or cart.get("type") == "script" \
-            or builtin_name(path) is not None:
+            or is_builtin(path):
         return False
     return prompt(cart) is not None
 
@@ -662,18 +690,41 @@ def _has_service(cart):
     return scheduler.entry_of(cart) is not None
 
 
+def _strs(v):
+    """Whether `v` is a list of strings."""
+    if not isinstance(v, list):
+        return False
+    for p in v:
+        if not isinstance(p, str):
+            return False
+    return True
+
+
+_ENTRY_KEYS = ("perms", "off", "unreviewed", "revoked")
+
+
 def _entry(v):
-    """A stored entry, read strictly: None unless it is the record's shape."""
+    """A stored entry, read strictly: None unless it is the record's shape.
+    A stored dict that is that shape already is the answer itself (a
+    launch reads it, allocating nothing); every writer here makes a new
+    dict rather than changing one it read."""
     if not isinstance(v, dict):
         return None
     perms = v.get("perms")
-    off = v.get("off", [])
-    if perms is not None and not (isinstance(perms, list)
-                                  and all(isinstance(p, str) for p in perms)):
+    off = v.get("off")
+    if perms is not None and not _strs(perms):
         return None
-    if not (isinstance(off, list) and all(isinstance(p, str) for p in off)):
+    if off is not None and not _strs(off):
         return None
-    out = {"perms": perms, "off": off}
+    if off is not None and "perms" in v and (
+            "unreviewed" not in v or isinstance(v["unreviewed"], str)) and (
+            "revoked" not in v or v["revoked"] is True):
+        for k in v:
+            if k not in _ENTRY_KEYS:
+                break
+        else:
+            return v
+    out = {"perms": perms, "off": off if off is not None else []}
     if isinstance(v.get("unreviewed"), str):
         out["unreviewed"] = v["unreviewed"]
     if v.get("revoked") is True:

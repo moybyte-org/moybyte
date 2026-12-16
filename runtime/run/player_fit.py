@@ -321,13 +321,17 @@ FORMAT_LEVEL = 2
 def _format_newer(cart):
     """The cart's `format` when it names a level above FORMAT_LEVEL ("moy-"
     and a decimal integer from 1, no sign, no leading zero), else None."""
-    fmt = (cart or {}).get("format")
-    if not isinstance(fmt, str) or not fmt.startswith("moy-"):
+    fmt = cart.get("format") if cart else None
+    if not isinstance(fmt, str) or not fmt.startswith("moy-") or len(fmt) < 5 \
+            or fmt[4] == "0":
         return None
-    digits = fmt[4:]
-    if not digits or digits[0] == "0" or any(d not in "0123456789" for d in digits):
-        return None
-    return fmt if int(digits) > FORMAT_LEVEL else None
+    n = 0
+    for i in range(4, len(fmt)):
+        d = ord(fmt[i]) - 48
+        if d < 0 or d > 9:
+            return None
+        n = n * 10 + d
+    return fmt if n > FORMAT_LEVEL else None
 
 
 def _api_newer(cart):

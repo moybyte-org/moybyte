@@ -379,8 +379,8 @@ class HostLuaRun:
         if flags is not None:
             blob = bytes(flags)              # COPIED on the C side
             d.hl_set_flags(self._r, ctypes.c_char_p(blob), len(blob))
-        # The config as lua_ext.cfg_blob's pairs: a dict is encoded here, a blob
-        # (the boards' glue hands one over) is taken as it is.
+        # The config as lua_ext.cfg_blob's pairs: the glue's dict is encoded
+        # here (the boards' moycore encodes it in C), a blob taken as it is.
         blob = cfg if isinstance(cfg, (bytes, bytearray)) else cfg_blob(cfg)
         if blob:
             d.hl_set_cfg(self._r, ctypes.c_char_p(blob), len(blob))

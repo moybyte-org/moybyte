@@ -66,7 +66,7 @@ from moy_play import Tick as TickScheduler     # the kernel's tick model
 import moy_play as _moy_play
 import moy_mem as _mem
 import moy_input as _mi
-from lua_ext import uitree_chunks as _uitree_chunks
+from lua_ext import uitree_chunks as _uitree_chunks, LUA_EVENTS
 import player_tree as _tree
 
 
@@ -150,15 +150,30 @@ def _game_perms(cart, granted):
     `net` port through `moybyte.dev_open` without gaining any app role), and a
     compiled game declaring the app extension its own beside it, for its
     imports from that (`_wasm_ext_game`)."""
-    perms = ("prefs",)
     own = granted if granted is not None else (cart.get("permissions") or ())
     if cart.get("runtime") == "wasm" and APP_EXT in (cart.get("extensions") or ()):
-        perms = tuple(p for p in own if p != "prefs") + perms
-    elif cart.get("runtime") == "lua" and own:
-        devs = tuple(p for p in own if str(p).split(":")[0] in DEVICE_PERMS)
-        if devs:
-            perms = devs + perms
-    return perms
+        return tuple(p for p in own if p != "prefs") + _PREFS
+    if cart.get("runtime") == "lua" and own:
+        devs = None
+        for p in own:
+            if _device_perm(p):
+                if devs is None:
+                    devs = []
+                devs.append(p)
+        if devs is not None:
+            devs.append("prefs")
+            return tuple(devs)
+    return _PREFS
+
+
+_PREFS = ("prefs",)
+
+
+def _device_perm(p):
+    """Whether permission `p` (a `kind` or `kind:arg`) is a device's."""
+    p = str(p)
+    cut = p.find(":")
+    return (p if cut < 0 else p[:cut]) in DEVICE_PERMS
 
 
 def _wasm_ext_game(cart, spine):
@@ -214,6 +229,14 @@ from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, _unbou
                         _lua_cart_where,
                         _format_newer, _api_newer, needs_notice, touches)
 from player_diag import PlayerDiag, _heap_stats, _moycore_sram
+_NO_HEAP = (-1, -1)
+
+
+def _no_heap_stats():
+    """`_heap_stats` outside measurement mode: the host sentinel, which the
+    RUNSTART/RUNERR phases format as it is."""
+    return _NO_HEAP
+
 from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
 import code_area as _code_area          # a compiled Python cart's code (#320)
 from crash_guard import cart_proof as _cart_proof
@@ -1003,7 +1026,7 @@ class Player(PlayerDiag):
         # Heap stats only in measurement mode: each _heap_stats() is two full
         # heap-table walks (~150ms on device). (-1, -1) is already the host
         # sentinel, so the RUNSTART/RUNERR phases(...) format never changes.
-        _hs = _heap_stats if self._diag_enabled() else (lambda: (-1, -1))
+        _hs = _heap_stats if self._diag_enabled() else _no_heap_stats
         h0 = _hs()
         cart = self._begin_run(ws, project, t0)
         self._log_begin(cart)
@@ -1061,9 +1084,9 @@ class Player(PlayerDiag):
             info = _moy_play.info(run) if run else None
             if info is not None:
                 self.verdict = (info[0], info[1], info[2])
-            if run and self.pace.music_keeps_the_vm(run, cart):
+            if run and self.pace.music_keeps_the_vm(run, cart, info):
                 return False
-            if run and self.pace.stop_for(run, cart):
+            if run and self.pace.stop_for(run, cart, info):
                 return True
         t_reclaim, t_audio = self._prepare_world(ws, project, cart, t0)
         wifi, net, gpio, console = self._grant_services(ws, project, cart)
@@ -1934,7 +1957,7 @@ class Player(PlayerDiag):
         ws = self.ws
         t_reclaim, t_audio, t_api = t_pre
         # Same measurement-mode gate as start(): no heap walks in kid mode.
-        _hs = _heap_stats if self._diag_enabled() else (lambda: (-1, -1))
+        _hs = _heap_stats if self._diag_enabled() else _no_heap_stats
         self._native_ins = None        # RUNSTART diag: no auto-native on this path
         self._native_fail = None
         make = (getattr(ws, "runtimes", None) or {}).get(runtime)
@@ -2540,16 +2563,25 @@ class Player(PlayerDiag):
         a notification it posted was acted on: its `_minimise()`,
         `_restore()` or `moy_action(id, key)`, where it defines one
         (docs/os_2026-11/processes.md §1 and §7). What it raises is its
-        crash, as a frame's is. False when the run crashed there."""
+        crash, as a frame's is. A Lua run hears each through its
+        namespace's `_moy_events` (lua_ext.LUA_EVENTS). False when the run
+        crashed there."""
         ns = self.ns
-        fn = ns.get(name) if ns and self.cart_error is None else None
-        if fn is None:
+        fn = ev = None
+        if ns and self.cart_error is None:
+            fn = ns.get(name)
+            if fn is None and name in LUA_EVENTS:
+                ev = ns.get("_moy_events")
+        if fn is None and ev is None:
             return True
         ws = self.ws
         _was = _cart_text(self._boundary)
         t0 = _ticks_us()
         try:
-            fn(*args)
+            if fn is not None:
+                fn(*args)
+            else:
+                ev.event(name, args)
         except Exception as exc:  # noqa: BLE001 -- the cart's, as a frame's is
             _cart_text(_was)
             self.capture_frame_error(ws, exc)

@@ -212,14 +212,26 @@ AQ_OPS = ("AQ_SFX", "AQ_MUSIC", "AQ_BEEP", "AQ_MUSIC_STOP", "AQ_SOUND_STOP",
           "AQ_VOLUME")
 
 
+_READ = {}     # (mod, names) -> their values: an ABI module's constants never move
+
+
+def _read_off(mod, names):
+    got = _READ.get(names)
+    if got is None or got[0] is not mod:
+        got = _READ[names] = (mod, tuple(getattr(mod, name) for name in names))
+    return got[1]
+
+
 def snap_slots(mod):
-    """The indices `snap_shared` writes, read off this tier's ABI module."""
-    return tuple(getattr(mod, name) for name in SNAP_SLOTS)
+    """The indices `snap_shared` writes, read off this tier's ABI module
+    once."""
+    return _read_off(mod, SNAP_SLOTS)
 
 
 def audio_ops(mod):
-    """The op codes `drain_audio` tests, read off this tier's ABI module."""
-    return tuple(getattr(mod, name) for name in AQ_OPS)
+    """The op codes `drain_audio` tests, read off this tier's ABI module
+    once."""
+    return _read_off(mod, AQ_OPS)
 
 
 def snap_shared(s, inp, start, idx, pointer_state, out, since_ms, face=0,
@@ -334,7 +346,8 @@ def cfg_blob(cfg):
     """A config dict as the "key\\0value\\0" table the cart's cfg() reads
     (native/moycore/moycore_run.c): a string without its quotes, a boolean as
     1/0, a number as config.json spells it; a list, a dict or None is no
-    value. One table, built here for every tier."""
+    value. The host's bindings build it here; the boards' moycore builds the
+    same table from the dict in C (modmoycore.c's cfg_put)."""
     out = bytearray()
     for k, v in sorted((cfg or {}).items()):
         if isinstance(v, bool):
@@ -1045,6 +1058,17 @@ class _RunEvents:
         if err and err != "the run has closed":
             raise RuntimeError(err)
 
+    def read(self, h):
+        """`__grant_read`: granted item `h`'s contents, as text."""
+        g = self.grants.get(h)
+        d = g.read() if g is not None else None
+        return d.decode("utf-8", "replace") if isinstance(d, (bytes, bytearray)) else d
+
+    def write(self, h, data):
+        """`__grant_write`: `data` into granted item `h`."""
+        g = self.grants.get(h)
+        return bool(g.write(data)) if g is not None and data is not None else False
+
     def end(self):
         self.grants.clear()
 
@@ -1053,47 +1077,39 @@ class _RunEvents:
 LUA_EVENTS = ("_minimise", "_restore", "moy_action", "moy_open")
 
 
+def _moybyte_call(verb, text):
+    """`__moybyte_call`: the moybyte module's verb `verb` with the values of
+    the JSON array `text`, as the calling process; one function every run
+    registers."""
+    mod = _moybyte_mod()
+    fn = getattr(mod, verb, None) if verb in LUA_RUN_CALLS else None
+    if fn is None:
+        return None
+    try:
+        import json as _json
+        r = fn(*_json.loads(text))
+    except Exception as exc:  # noqa: BLE001 -- refused: the OS log says why
+        mod.log(mod.ERR, "moybyte.%s: %s: %s" % (verb, type(exc).__name__, exc))
+        return None
+    return r if r is None or isinstance(r, (bool, int, str)) else None
+
+
 def _install_moybyte(ns, reg, call, pins):
     """The console calls of a run's `moybyte` table, one dispatch over the
     moybyte module's own verbs, which act as the calling process
     (`__moybyte_call`, which `moycore.own` takes into the table's C), and
-    the window events where the run has `call`."""
-    mod = _moybyte_mod()
-    try:
-        import json as _json
-    except ImportError:  # pragma: no cover - every VM has it
-        _json = None
-    def _call(verb, text):
-        fn = getattr(mod, verb, None) if verb in LUA_RUN_CALLS else None
-        if fn is None:
-            return None
-        try:
-            r = fn(*_json.loads(text))
-        except Exception as exc:  # noqa: BLE001 -- refused: the OS log says why
-            mod.log(mod.ERR, "moybyte.%s: %s: %s" % (verb, type(exc).__name__, exc))
-            return None
-        return r if r is None or isinstance(r, (bool, int, str)) else None
-
-    reg("__moybyte_call", _call)
+    the window events where the run has `call`: the namespace's
+    `_moy_events`, which `Player.window_event` hands each of LUA_EVENTS."""
+    reg("__moybyte_call", _moybyte_call)
     if call is None:
         return
+    import json as _json
     rw = _RunEvents(call, _json)
     pins.append(rw)
-
-    def _read(h):
-        g = rw.grants.get(h)
-        d = g.read() if g is not None else None
-        return d.decode("utf-8", "replace") if isinstance(d, (bytes, bytearray)) else d
-
-    def _write(h, data):
-        g = rw.grants.get(h)
-        return bool(g.write(data)) if g is not None and data is not None else False
-
-    reg("__grant_read", _read)
-    reg("__grant_write", _write)
+    reg("__grant_read", rw.read)
+    reg("__grant_write", rw.write)
     if hasattr(ns, "__setitem__"):
-        for name in LUA_EVENTS:
-            ns[name] = (lambda n: lambda *a: rw.event(n, a))(name)
+        ns["_moy_events"] = rw
 
 
 def _install_net(ns, reg, call):

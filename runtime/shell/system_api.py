@@ -283,6 +283,9 @@ class ScopedFiles:
 _DOC_GRANT = "moybyte.document"
 
 
+_ALWAYS = ("surface", "theme")
+
+
 def make_run_grant(ctx_factory, cart, keep=None, perms=None, owner=0):
     """A run's grant (native/moy_app), keyed by the cart's id and made from
     its permissions by the C policy: `perms`, the run's granted ones, else
@@ -297,7 +300,9 @@ def make_run_grant(ctx_factory, cart, keep=None, perms=None, owner=0):
     # `bar_h()` are ungated reads of their rows. Requesting one twice is
     # harmless (AppContext just attaches the role), but keep the tuple clean so
     # a test can read the grant back off it.
-    needs = roles + tuple(r for r in ("surface", "theme") if r not in roles)
+    needs = roles
+    if "surface" not in roles or "theme" not in roles:
+        needs = roles + tuple(r for r in _ALWAYS if r not in roles)
     app_id = _moy_app.id_for(cart.get("id") if cart else None,
                              cart.get("title") if cart else None)
     ctx = ctx_factory(app_id, needs, app_id, run=True, kind=kind, owner=owner or 0)

@@ -68,7 +68,7 @@ from lua_ext import (run_prelude, MOY_BUTTONS, cart_chunks,
                      wasm_exts, layer_restore,
                      layer_restore_end,
                      snap_slots, audio_ops, snap_shared, run_room, run_face, sync_view,
-                     drain_audio, cfg_blob, wants_layout)
+                     drain_audio, wants_layout)
 from moy_input import pointer_state
 from moy_store_base import SPRITES_NAME
 
@@ -292,14 +292,14 @@ def _sheet_file(project, h, pix):
         _moycore.sheet_file(h, path + "/" + SPRITES_NAME)
 
 
-def _sheet_adopt(project, h, pix):
-    """Run `h` on `project`'s sheet from its first read on, where the run was
+def _sheet_adopt(project, run, pix):
+    """`run` on `project`'s sheet from its first read on, where the run was
     begun with a sheet of its own (`pix` SHEET_OWN): an Editor that opens it
     edits what the run draws, as with a sheet built at the launch. The
     project whose hook it set, else None; `_sheet_drop` takes it back."""
     if not isinstance(pix, int):
         return None
-    project.on_sheet = lambda sheet: _moycore.sheet_adopt(h, sheet.pix)
+    project.on_sheet = run.adopt_sheet
     return project
 
 
@@ -348,6 +348,19 @@ def _give_arrays(run):
         _SPARE.append((run.snap, run.aq))
 
 
+def _bind_slots():
+    """moycore's slot numbers and op codes on MoycoreRun, once."""
+    c = MoycoreRun
+    if c._I_SNAP is None:
+        c._I_BTN = _moycore.SNAP_BTN
+        c._I_BTNP = _moycore.SNAP_BTNP
+        c._I_QUIT = _moycore.SNAP_QUIT
+        c._I_TEXT = _moycore.SNAP_TEXTMODE
+        c._I_KEY = _moycore.SNAP_KEY
+        c._aq_ops = audio_ops(_moycore)
+        c._I_SNAP = snap_slots(_moycore)
+
+
 class MoycoreRun:
     """One cart run under moycore. Same shape as LuaCartRun."""
 
@@ -355,6 +368,25 @@ class MoycoreRun:
     # C side caps it too; this mirrors the constant so the array is the right
     # size rather than merely big.
     AUDIO_MAX = 32
+
+    # The answers a frame's calls write and its next lines read, one set for
+    # every run (one run's frame is over before another's begins), made once
+    # rather than at each launch: moy_input.pointer_state's, button_masks'
+    # and tick_split's, and frame_split's answer.
+    _touch_out = [0, 0, 0, 0]
+    _masks = [0, 0]
+    _split_us = array("i", bytearray(8))
+    _split = [0.0, 0.0]
+
+    # The snapshot's slot numbers and the audio queue's op codes, bound on
+    # the class once (`_bind_slots`): every one was a module attribute lookup
+    # per frame in _refresh, and none moves between runs.
+    _I_BTN = _I_BTNP = _I_QUIT = _I_TEXT = _I_KEY = 0
+    _I_SNAP = None     # the slots lua_ext's shared bodies take
+    _aq_ops = None     # the op codes drain_audio tests
+    _mask_inp = None   # the input _mask_ok answers for
+    _mask_ok = False
+    _pins = None
 
     _h = 0             # the run's row (run_begin's handle), 0 once closed
     _floor = None      # the SRAM floor its close puts back (_radio_room)
@@ -366,7 +398,6 @@ class MoycoreRun:
             raise RuntimeError("moycore is not in this build")
         self.ws = ws
         self.ns = ns
-        self._dt = 0.0
         canvas = ws.run.canvas
         project = ws.run.project
         sheet_pix = _sheet_of(project)
@@ -378,23 +409,7 @@ class MoycoreRun:
         # the table at the next frame (`flag_xor`).
         tilemap, flags = _world(project)
 
-        # Slot numbers bound ONCE: every one of these was a module attribute
-        # lookup per frame in _refresh.
-        self._I_BTN = _moycore.SNAP_BTN
-        self._I_BTNP = _moycore.SNAP_BTNP
-        # The slots and op codes lua_ext's shared bodies take, resolved once --
-        # the same reason the SNAP_* lookups above are bound at construction.
-        self._I_SNAP = snap_slots(_moycore)
-        self._aq_ops = audio_ops(_moycore)
-        self._touch_out = [0, 0, 0, 0]   # reused; see moy_input.pointer_state
-        self._masks = [0, 0]             # reused: button_masks' answer
-        self._mask_inp = None            # the input _mask_ok answers for
-        self._mask_ok = False
-        self._split_us = array("i", bytearray(8))   # reused: tick_split's
-        self._split = [0.0, 0.0]         # reused: frame_split's answer
-        self._I_QUIT = _moycore.SNAP_QUIT
-        self._I_TEXT = _moycore.SNAP_TEXTMODE
-        self._I_KEY = _moycore.SNAP_KEY
+        _bind_slots()
         self.snap, self.aq = _run_arrays()
 
         # The wire table: what an index looks like in THIS canvas's buffer.
@@ -415,7 +430,8 @@ class MoycoreRun:
             except Exception:  # noqa: BLE001 -- no table: libmoy uses the spec palette
                 wire = None
 
-        cfg = cfg_blob(ns.get("_moy_cfg") if hasattr(ns, "get") else None) or None
+        # The config dict, encoded into the run's table by run_begin in C.
+        cfg = (ns.get("_moy_cfg") if hasattr(ns, "get") else None) or None
         # The PICO-8 machine's memory (moy-spec libmoy moy_p8.c), BUFS blocks
         # handed over like the framebuffer. Taken once; moycore reseeds it
         # per run.
@@ -456,7 +472,7 @@ class MoycoreRun:
         _pmem_to(project, self)
         self._pmem_of = project
         _sheet_file(project, self._h, sheet_pix)
-        self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
+        self._sheet_hook = _sheet_adopt(project, self, sheet_pix)
         _lua_files(ws, project)
         # The superset, on top of libmoy's table and BEFORE the cart runs.
         # Anything callable in the namespace that libmoy did not already
@@ -534,6 +550,11 @@ class MoycoreRun:
         # shape every other runtime presents, which the Player and its tests
         # both read.
         self.draw = self._draw_noop
+
+    def adopt_sheet(self, sheet):
+        """The run draws `sheet` (the project's, built at its first read)
+        from now on (`_sheet_adopt`)."""
+        _moycore.sheet_adopt(self._h, sheet.pix)
 
     # -- the frame ----------------------------------------------------------
 
@@ -621,7 +642,7 @@ class MoycoreRun:
 
     def frame_split(self):
         """[update_ms, draw_ms] for the last tick, or None. The list is the
-        run's own, rewritten by the next call: the Player asks after every tick.
+        runs' one, rewritten by the next call: the Player asks after every tick.
 
         The loop times `update()` and `draw()` to get its logic/render split,
         and both of those happen inside our update() -- so without this the
@@ -1214,6 +1235,24 @@ class CartFrame:
             b.release()
 
 
+# The CartFrame a closed compiled run handed back, its scratch freed: the
+# next run of the same size takes it rather than making its tables again.
+_FRAMES = [None]
+
+
+def _cart_frame(w, h):
+    """A CartFrame for a `w` x `h` run: the one a closed run left, as it
+    starts, where it is that size, else a new one."""
+    f = _FRAMES[0]
+    if f is None or f.w != w or f.h != h or f._scratch is not None:
+        return CartFrame(w, h)
+    _FRAMES[0] = None
+    f.nrects = 0
+    f.kept_off = 0
+    f.fmt = 0
+    return f
+
+
 class SlotFrame(CartFrame):
     """A native game's frame (runtime/run/elf_run.py's ElfGame) on its way
     to the glass from its screen (native/moy_kernel/moy_screen_slot.h) as a
@@ -1281,6 +1320,9 @@ class WasmRun(MoycoreRun):
     the audio queue and pmem are that class's -- so only construction is
     written here."""
 
+    interp = False
+    interp_cause = None
+
     def __init__(self, ws, ns, src):
         del src                          # a compiled cart has no source text
         if (_moycore is None or not getattr(_moycore, "WASM", 0)
@@ -1304,35 +1346,19 @@ class WasmRun(MoycoreRun):
         # "unsigned" or "firmware") which sub-line it shows. An engine with
         # no compiled-module tier -- the browser's (native/moy_wasm_web),
         # whose CHIP is None -- runs main.wasm itself at its full speed.
-        self.interp = False
-        self.interp_cause = None
         self.ws = ws
         self.ns = ns
-        self._dt = 0.0
         canvas = ws.run.canvas
         sheet_pix = _sheet_of(project)
         tilemap, flags = _world(project)
-        self._I_BTN = _moycore.SNAP_BTN
-        self._I_BTNP = _moycore.SNAP_BTNP
-        self._I_SNAP = snap_slots(_moycore)
-        self._aq_ops = audio_ops(_moycore)
-        self._touch_out = [0, 0, 0, 0]
-        self._masks = [0, 0]
-        self._mask_inp = None
-        self._mask_ok = False
-        self._split_us = array("i", bytearray(8))
-        self._split = [0.0, 0.0]
-        self._I_QUIT = _moycore.SNAP_QUIT
-        self._I_TEXT = _moycore.SNAP_TEXTMODE
-        self._I_KEY = _moycore.SNAP_KEY
+        _bind_slots()
         self.snap, self.aq = _run_arrays()
         wire = getattr(canvas, "_wire", None)
         import device_canvas
         if wire is None:
             wire = device_canvas._PAL565_WIRE_BUF
         swapped = device_canvas.PAL565_WIRE is not device_canvas.PAL565
-        cfg = cfg_blob(ns.get("_moy_cfg") if hasattr(ns, "get") else None) or None
-        self._pins = None
+        cfg = (ns.get("_moy_cfg") if hasattr(ns, "get") else None) or None
         try:
             self._h = _moycore.run_begin(
                 canvas._buf, canvas.w, canvas.h, wire, sheet_pix, _cells(tilemap),
@@ -1344,7 +1370,7 @@ class WasmRun(MoycoreRun):
         _pmem_to(project, self)
         self._pmem_of = project
         _sheet_file(project, self._h, sheet_pix)
-        self._sheet_hook = _sheet_adopt(project, self._h, sheet_pix)
+        self._sheet_hook = _sheet_adopt(project, self, sheet_pix)
         self.snap[_moycore.SNAP_PLAYERS] = 1
         # The cart's reads and its written files (moy-spec SPEC.md 16.12) are
         # moycore's C over the kernel's volume, inside the board's bus gate
@@ -1374,7 +1400,7 @@ class WasmRun(MoycoreRun):
         sc = getattr(ws, "sys_canvas", None)
         frame = None
         if getattr(sc, "presents_frames", False):
-            frame = CartFrame(canvas.w, canvas.h)
+            frame = _cart_frame(canvas.w, canvas.h)
             sc.frame_scratch(frame, canvas.w, canvas.h)
         try:
             put_wasm_media(ns, exts, _moycore.image_put, _moycore.scene_put)
@@ -1433,6 +1459,7 @@ class WasmRun(MoycoreRun):
             if self.ws.run.cart_frame is f:
                 self.ws.run.cart_frame = None
             f.close(getattr(self.ws, "comp", None))
+            _FRAMES[0] = f               # the next compiled run's (`_cart_frame`)
         MoycoreRun.close(self)
 
 

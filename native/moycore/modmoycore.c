@@ -58,6 +58,10 @@
 #include "moycore_svc.h"
 #include "modmoycore_svc.h"     // the service rows, and the app's run
 #include "py/mperrno.h"
+#include "py/objint.h"
+#if MICROPY_PY_BUILTINS_FLOAT
+#include "py/formatfloat.h"
+#endif
 
 // -- helpers -----------------------------------------------------------------
 
@@ -422,6 +426,83 @@ static const void *chunk_image(uint32_t at)
         ? img : NULL;
 }
 
+// A config value's text as lua_ext.cfg_blob spells it, into `buf` (`n`
+// bytes): a boolean as 1/0, an integer in decimal, a float as "%.7g", a
+// string as it is. Its length, with `*p` where it lies; -1 for no value (a
+// list, a dict, None).
+static int cfg_text(mp_obj_t v, char *buf, size_t n, const char **p)
+{
+    *p = buf;
+    if (v == mp_const_true || v == mp_const_false) {
+        buf[0] = v == mp_const_true ? '1' : '0';
+        return 1;
+    }
+    if (mp_obj_is_int(v)) {
+        char *b = buf;
+        size_t bn = n, len = 0;
+        *p = mp_obj_int_formatted(&b, &bn, &len, v, 10, NULL, '\0', '\0');
+        return (int)len;
+    }
+#if MICROPY_PY_BUILTINS_FLOAT
+    if (mp_obj_is_float(v)) {
+        return mp_format_float(mp_obj_get_float(v), buf, n, 'g', 7, '\0');
+    }
+#endif
+    if (mp_obj_is_str(v)) {
+        size_t len;
+        *p = mp_obj_str_get_data(v, &len);
+        return (int)len;
+    }
+    return -1;
+}
+
+// The run's config table made from config dict `cfg` in C, as cfg_blob
+// makes it from the same dict, so a launch allocates nothing on the Python
+// heap for it (#320): its pairs in the dict's order (the table is read by
+// key), a key that is no string skipped. 0, or -1 with no room.
+static int cfg_put(moycore_run_t *c, mp_obj_t cfg)
+{
+    mp_map_t *m = mp_obj_dict_get_map(cfg);
+    char num[40];
+    const char *t;
+    size_t total = 0;
+    for (size_t pass = 0; pass < 2; pass++) {
+        char *out = NULL;
+        if (pass == 1) {
+            if (total == 0)
+                return moycore_run_set_cfg(c, NULL, 0);
+            out = moy_kalloc(total, MOY_KMEM_LIBC);
+            if (out == NULL)
+                return -1;
+        }
+        size_t at = 0;
+        for (size_t i = 0; i < m->alloc; i++) {
+            if (!mp_map_slot_is_filled(m, i) || !mp_obj_is_str(m->table[i].key))
+                continue;
+            int vn = cfg_text(m->table[i].value, num, sizeof num, &t);
+            if (vn < 0)
+                continue;
+            size_t kn;
+            const char *k = mp_obj_str_get_data(m->table[i].key, &kn);
+            if (out != NULL) {
+                memcpy(out + at, k, kn);
+                out[at + kn] = 0;
+                memcpy(out + at + kn + 1, t, (size_t)vn);
+                out[at + kn + 1 + (size_t)vn] = 0;
+            }
+            at += kn + 1 + (size_t)vn + 1;
+        }
+        if (pass == 0) {
+            total = at;
+        } else {
+            int rc = moycore_run_set_cfg(c, out, at);
+            moy_kfree(out);
+            return rc;
+        }
+    }
+    return 0;
+}
+
 // -- the module surface ------------------------------------------------------
 
 // run_begin(fb, w, h, wire, sheet_pix, map_cells, map_w, map_h,
@@ -552,11 +633,18 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
         if (n > 256) n = 256;
         moycore_run_pmem_load(&RUN.c, p, (int)n);
     }
-    // The config table, copied: "key\0value\0" pairs (lua_ext.cfg_blob).
+    // The config table, copied: "key\0value\0" pairs (lua_ext.cfg_blob),
+    // or a config dict encoded into them here (cfg_put).
     if (a[11] != mp_const_none) {
-        size_t clen = 0;
-        const char *blob = (const char *)moycore_buf_r(a[11], &clen);
-        if (moycore_run_set_cfg(&RUN.c, blob, clen) != 0)
+        int rc;
+        if (mp_obj_is_type(a[11], &mp_type_dict)) {
+            rc = cfg_put(&RUN.c, a[11]);
+        } else {
+            size_t clen = 0;
+            const char *blob = (const char *)moycore_buf_r(a[11], &clen);
+            rc = moycore_run_set_cfg(&RUN.c, blob, clen);
+        }
+        if (rc != 0)
             mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("moycore: no room for the config"));
     }
 

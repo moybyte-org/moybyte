@@ -303,7 +303,7 @@ class CartManager:
         if not cart.get("lazy") or ws.carts_store is None or not cart.get("path"):
             return cart
         try:
-            full = self.store.call(lambda: moy_catalogue.load(cart["h"], True, cart))
+            full = self.store.call(_lean_load(cart))
         except Exception:  # noqa: BLE001 -- SD hiccup: stay slim, surface downstream
             full = None
         if full:
@@ -589,6 +589,12 @@ class CartManager:
         rows = self.ws.system
         rows.set_text("plays", buf, persist=False)
         self._plays_stamp = rows.stamp("plays")
+
+
+def _lean_load(cart):
+    """The store op that loads `cart`'s payloads into it, lean: its own
+    function, so `rehydrate` boxes none of its locals for the closure."""
+    return lambda: moy_catalogue.load(cart["h"], True, cart)
 
 
 def _cut_member(buf, k):

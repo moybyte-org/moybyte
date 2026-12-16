@@ -547,6 +547,16 @@ print("CFGS", moycore.get_global("S"), moycore.get_global("ST"))
 print("CFGB", moycore.get_global("B"))
 print("CFGMISS", moycore.get_global("M"))
 moycore.close()
+# The same config as the dict itself: run_begin builds the table in C
+# (modmoycore.c's cfg_put), as the glue hands it, and the cart reads the same.
+CFG2 = CFG.replace("end\n", "  G = cfg('g', 0)  L = cfg('l', 7)\nend\n", 1)
+D = {"n": 6, "f": 1.5, "s": "hello", "b": True, "g": 0.1, "l": [1]}
+for tag, cfg in (("CFGDICT", D), ("CFGBLOB", cfg_blob(D))):
+    moycore.run_begin(fb, W, H, None, None, None, 0, 0, snap, aq, None, cfg, None, True,
+                      None, None)
+    print(tag, moycore.load(((CFG2, "@cfg"),)), moycore.tick(0.03125),
+          *[moycore.get_global(k) for k in ("N", "T", "F", "S", "ST", "B", "M", "G", "L")])
+    moycore.close()
 '''
 
 
@@ -892,5 +902,8 @@ def test_a_lua_cart_frame_runs_entirely_in_c():
         "whole value is a number: %s" % out)
     assert by["CFGB"][1] == "1", (
         "JSON true is a config value, not an absence: %s" % out)
+    assert by["CFGDICT"][1:10] == ["None", "None", "6", "number", "1.5", "hello", "string",
+                                   "1", "42"], by["CFGDICT"]
+    assert by["CFGDICT"][1:] == by["CFGBLOB"][1:] and by["CFGDICT"][-1] == "7", by
     assert by["CFGMISS"][1] == "42", (
         "an absent key must still be the caller's default: %s" % out)

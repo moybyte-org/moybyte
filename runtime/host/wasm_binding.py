@@ -606,8 +606,8 @@ class HostWasmRun:
         if flags is not None:
             blob = bytes(flags)
             d.hw_set_flags(self._r, ctypes.c_char_p(blob), len(blob))
-        # A config dict, or its table already made (lua_ext.cfg_blob, as the
-        # glue hands moycore it).
+        # A config dict (the glue's, which the boards' moycore encodes in C),
+        # or its table already made (lua_ext.cfg_blob).
         blob = bytes(cfg) if isinstance(cfg, (bytes, bytearray)) else cfg_blob(cfg)
         if blob:
             d.hw_set_cfg(self._r, ctypes.c_char_p(blob), len(blob))

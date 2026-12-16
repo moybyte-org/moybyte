@@ -178,26 +178,33 @@ def launched(tmp_path_factory, once):
 # rounded up. A Lua cart's scripts stay in its folder and its run's C reads
 # them there (native/moy_play/moy_play.h, THE SCRIPTS), as it reads its map,
 # tile flags, scenes and pmem (native/moycore/moycore_files.h, THE RUN'S
-# WORLD): Python hands it the folder, so a Lua launch is its run's begin,
-# its namespace (only the names Lua does not hold in C), the payloads the
-# shelf's rehydrate loads into the entry it holds (moy_carts.load's `into`,
-# no second dict and no entry field read again) and the one play record
-# `note_recent` edits into
-# the `plays` row's text; a Lua app's
-# adds the responsive probe, a buffer of a few hundred bytes whatever its
-# script's size; a compiled cart's is its run's begin, whose module,
-# main.wasm's head and sha256 its C reads from the folder
-# (native/moy_play/moy_play_cart.c). A compiled Python game's is a Python
-# run's: its namespace (a copy of its Run's, whose verbs the Run's first
-# launch made: cart_api.make_api), its Pmem (its cells a Buf the store's C
-# reads its pmem.bin into), its own map, flags and
-# scenes built from its folder, its sheet decoded from the folder's file in C
-# (moycore.sheet_read), its Project, and its main.mpy's code, which the
-# loader reads from the file a buffer at a time, because this model's store
-# has no code area (code_area.run's fallback; test_code_area holds the
-# area's path, its signature's heap among it).
-CEILING = {"Brick Siege Lua": 11 << 10, "Mesh Probe": 10 << 10, "Frame Probe": 10 << 10,
-           "Star Catcher Mpy": 12 << 10}
+# WORLD), and its config is a dict the run's C encodes (modmoycore.c's
+# cfg_put). What a Lua launch allocates is its handle -- its run's begin and
+# process queue, its grant (AppContext and its roles), its audio session,
+# its MoycoreRun and the registrations its state calls back through, its
+# namespace (only the names Lua does not hold in C), the launch check's
+# granted and absent permissions -- and two pieces that are not: the
+# payloads the shelf's rehydrate loads into the entry it holds (moy_carts.load's
+# `into`: its config, its sounds parsed, its images' names), which the shelf
+# drops again at home (#66), and the one play record `note_recent` edits into
+# the `plays` row's text. The workspace (Project) is the one going home
+# left, reused. A Lua app's adds the responsive probe, a buffer of a few
+# hundred bytes whatever its script's size, and its face. A compiled cart's
+# is its run's begin, whose module, main.wasm's head and sha256 its C reads
+# from the folder (native/moy_play/moy_play_cart.c), its CartFrame (the one a
+# closed run left, reused), and the Player's checks before its load in
+# Python: the module's imports against the table, read from its head
+# (moycore_glue.missing_imports), and its fit. A compiled Python game's is
+# a Python run's: its namespace (a copy of its Run's, whose verbs the Run's
+# first launch made: cart_api.make_api), its Pmem (its cells a Buf the
+# store's C reads its pmem.bin into), its own map, flags and scenes built
+# from its folder, its sheet decoded from the folder's file in C
+# (moycore.sheet_read), and its main.mpy's code, which the loader reads from
+# the file a buffer at a time, because this model's store has no code area
+# (code_area.run's fallback; test_code_area holds the area's path, its
+# signature's heap among it).
+CEILING = {"Brick Siege Lua": 7 << 10, "Mesh Probe": 7 << 10, "Frame Probe": 6 << 10,
+           "Star Catcher Mpy": 10 << 10}
 
 
 @pytest.mark.parametrize("title", sorted(CEILING))
