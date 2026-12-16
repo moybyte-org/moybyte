@@ -165,6 +165,45 @@ def test_the_boot_reads_the_shelf_through_the_interface(tmp_path):
     assert cat.path(carts[0]["h"]) == carts[0]["path"]
 
 
+def test_a_store_out_of_room_keeps_its_shelf_and_gets_its_core_carts(tmp_path,
+                                                                    monkeypatch):
+    """The boot over the real store when its seed runs out of room: the
+    kid's carts stay on the shelf (never the read-only floor), the core cart
+    the store lacks is written alone (`seed_core`) where it fits, and the
+    built-in that did not fit waits for a later boot."""
+
+    class Boot(BootCarts):
+        def say(self, msg):
+            pass
+
+        def note(self, msg, frac=None):
+            pass
+
+    root = str(tmp_path / "carts")
+    cat.ensure_dirs(root)
+    cat.create("Mine", root)
+    core = {"title": "Files", "type": "app", "src": SRC, "cfg": {}, "edit": []}
+    game = {"title": "Big Game", "type": "game", "src": SRC, "cfg": {}, "edit": []}
+    assert moy_carts.is_core(moy_carts.cart_folder("Files", "moybyte"))
+    real = moy_carts.seed_any
+    calls = []
+
+    def seed_any(seed, root_, present, progress=None):
+        calls.append(len(seed))
+        if len(calls) == 1:
+            raise OSError(28, "No space left on device")   # the whole roster: no room
+        return real(seed, root_, present, progress)
+    monkeypatch.setattr(moy_carts, "seed_any", seed_any)
+    boot = Boot()
+    carts, got_root = boot.load_carts(cat, [game, core], root=root)
+    assert got_root == root and boot.card_trouble is None
+    assert boot.seed_full and "No space left" in boot.seed_full
+    titles = sorted(c["title"] for c in carts)
+    assert "Files" in titles and "Big Game" not in titles, titles
+    assert calls == [2, 1], "the roster, then the core cart alone"
+    assert "Mine" in titles, "the kid's cart stays on the shelf"
+
+
 def test_the_seed_runs_after_the_scan_and_reads_only_what_it_writes(tmp_path,
                                                                   monkeypatch):
     """The scan's entries carry each present built-in's version, so a seed

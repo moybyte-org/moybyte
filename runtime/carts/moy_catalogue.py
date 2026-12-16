@@ -180,6 +180,24 @@ def seed(seed, root, shelf, progress=None):
     return [byname[name] for name in sorted(byname)]
 
 
+def seed_core(seed, root, shelf):
+    """The core carts (`moy_carts.CORE`, the shell's apps) of the roster
+    `seed` that `shelf` lacks, written alone: a store whose seed ran out of
+    room still gets the carts the shell cannot do without, where they fit,
+    before any other built-in. The shelf read again when one was written,
+    else `shelf`; the store's error where one does not fit."""
+    packed = moy_carts.is_packed(seed)
+    have = set(e["path"][len(root) + 1:] for e in shelf)
+    core = []
+    for item in seed:
+        f = cart_folder(item[0] if packed else item["title"], BUILTIN_NS)
+        if moy_carts.is_core(f) and f not in have:
+            core.append(item)
+    if not core or not moy_carts.seed_any(core, root, {}):
+        return shelf
+    return catalogue(root)
+
+
 def entry(h):
     e = moy_carts.entry(path(h))
     if e:

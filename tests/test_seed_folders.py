@@ -260,3 +260,51 @@ def test_the_version_rule_is_the_stores_on_both_faces(tmp_path):
                 want.remove("main.py")
             assert kept == [n + "/" + f for f in want], n
     assert outs[0] == outs[1]
+
+
+SEED_FULL = r'''
+import sys
+sys.path.insert(0, @RUNTIME@)
+import moy_store, os, vfs
+import moy_seed
+moy_store.kvol_load(None, 4090)
+vfs.mount(moy_store.KVfs(), "/kv")
+os.mkdir("/kv/carts")
+blob = bytes(4096 * 16)
+i = 0
+try:
+    while True:
+        with open("/kv/f%d" % i, "wb") as f:
+            f.write(blob)
+        i += 1
+except OSError as e:
+    print("FILLED", e.args[0])
+os.remove("/kv/f0")
+big = {"title": "Big", "version": 1, "type": "game", "src": "x" * 300000, "cfg": {}}
+try:
+    moy_store.seed("/kv/carts", [moy_seed._pack(big)], {}, None, "moybyte")
+    print("SEEDED")
+except OSError as e:
+    print("NOSPC", e.args[0])
+print("LEFT", sorted(os.listdir("/kv/carts")))
+small = {"title": "Small", "version": 1, "type": "game", "src": "x" * 100, "cfg": {}}
+print("WROTE", moy_store.seed("/kv/carts", [moy_seed._pack(small)], {}, None, "moybyte"))
+'''
+
+
+def test_a_seed_the_store_has_no_room_for_leaves_no_folder(tmp_path):
+    """moy_seed_write on a store out of room (a LittleFS the store's own
+    volume fills): the cart it could not finish raises ENOSPC and its folder
+    is taken away again, so the room it had taken is the store's and a cart
+    that fits is written after it (boot_carts' `_short_of_room` keeps such a
+    store)."""
+    exe = require_unix_mp("moy_store", board_model=True, why="the seed's C over a full volume")
+    script = tmp_path / "drive.py"
+    script.write_text(SEED_FULL.replace("@RUNTIME@", repr(runtime_tree())))
+    out = subprocess.run([exe, "-X", "heapsize=64m", str(script)],
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stdout + out.stderr
+    got = dict(ln.split(" ", 1) for ln in out.stdout.splitlines())
+    assert got["FILLED"] == "28" and got["NOSPC"] == "28", got
+    assert got["LEFT"] == "[]", "the unfinished cart's folder is gone"
+    assert got["WROTE"] == "['moybyte.small.moy']", got

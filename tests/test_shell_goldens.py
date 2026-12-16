@@ -1042,7 +1042,7 @@ def _surface_plan(ws, cfg):
 CARD_TROUBLE = ("errors", "format", "builtins")
 CARD_WHY = {"errors": "SD carts: OSError: [Errno 5] EIO",
             "format": "no card interface: OSError(19,)",
-            "builtins": "flash carts: OSError: [Errno 28] ENOSPC"}
+            "builtins": "flash carts: OSError: [Errno 5] EIO"}
 
 
 def _card_trouble(ws, kind, desktop):

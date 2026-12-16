@@ -594,6 +594,7 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
     else:
         report_update(ws, lambda m: log("OTA", m))
         ws.notices.card_trouble(boot.card_trouble, boot.card_why)
+        ws.notices.seed_full(boot.seed_full)
     print("%s desktop running (Ctrl-C for REPL)" % name)
     _census("ota check")
     boot.start_frames(ws)

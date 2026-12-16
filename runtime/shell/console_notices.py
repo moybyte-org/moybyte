@@ -61,11 +61,16 @@ CARD_TROUBLE = {
     "format": ("This card can't be read", (
         ("Moybyte is using its own memory for now.", "plain"),
         ("Reformat the card as FAT32 or exFAT on a computer.", "dim"))),
-    "builtins": ("Can't save this time", (
-        ("Moybyte couldn't open its memory, so it started with its built-in carts "
-         "and can't keep changes.", "plain"),
-        ("Restart Moybyte to try again.", "dim"))),
+    "builtins": ("Changes won't be kept", (
+        ("Moybyte couldn't open its storage, so it started with its built-in carts.",
+         "plain"),
+        ("Anything you make or change now is lost when it turns off.", "plain"),
+        ("Restart to try again.", "dim"))),
 }
+
+# A store that opened with no room for every built-in (the boot's
+# `seed_full`): the notice a full store gives a cart it could not make.
+SEED_FULL_TITLE = "Can't add built-in carts"
 
 
 def _in_box(px, py, b):
@@ -224,6 +229,16 @@ class Notices:
             return False
         rows = words[1] + (((str(why), "dim"),) if why else ())
         return self.ws.confirm.tell(words[0], rows)
+
+    def seed_full(self, why):
+        """Say on the desk, once a boot, that the store the console opened
+        had no room for every built-in (the boot's `seed_full`, its cause
+        exact, which the serial line carries): the full store's notice, whose
+        line says what to do. None says nothing. True when it said something."""
+        if not why:
+            return False
+        self.notice(SEED_FULL_TITLE, _ui_draw.s("notice.store_full"), "warn")
+        return True
 
     def room(self, which, x, y, w, h):
         """Page `which`'s room (x, y, w, h), the tuple kept while it stands:

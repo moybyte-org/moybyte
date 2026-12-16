@@ -45,7 +45,8 @@ int moy_seed_room(const char *d, int64_t ver);
 
 // One cart written at `root`/`folder` from the JSON text of its dict: 1
 // written, 0 left (the folder holds a cart at the cart's version or newer),
-// or a negative errno value.
+// or a negative errno value, a folder the write made removed again (a store
+// out of room keeps the room it had).
 int moy_seed_write(const char *root, const char *folder, const char *json,
                    size_t n);
 

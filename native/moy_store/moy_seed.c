@@ -701,6 +701,10 @@ int moy_seed_write(const char *root, const char *folder, const char *json,
         moy_store_free(main, main_n + 1u);
         return 0;
     }
+    // A folder this write makes is taken away again if the write fails (a
+    // store out of room): a cart that was not there before is not there
+    // after, and the room it had taken is the store's again.
+    int fresh = !moy_fs_exists(d);
     moy_fs_mkdir(d);
     rc = put_str(d, main != NULL ? main : "main.py", src);
     // Its other scripts, then its entry files (an app's service).
@@ -799,6 +803,9 @@ int moy_seed_write(const char *root, const char *folder, const char *json,
         rc = m.failed || p == NULL ? MOY_ENOMEM : moy_fs_publish(p, m.p, m.n);
         moy_store_free(p, pn);
         moy_sb_free(&m);
+    }
+    if (rc && fresh) {
+        moy_cat_rmtree(d);
     }
     moy_store_free(d, dn);
     moy_store_free(main, main_n + 1u);

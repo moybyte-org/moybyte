@@ -366,6 +366,19 @@ def test_a_card_in_trouble_is_told_once_and_ok_dismisses_it(tmp_path, sys_size, 
     assert ws.launcher.tab == "apps" and not c.open
 
 
+def test_a_store_full_at_boot_is_the_full_stores_notice(tmp_path):
+    """A store that opened with no room for every built-in (the boot's
+    `seed_full`) is the full store's notice: what happened and what to do,
+    in the T-Deck banner's room (test_link_beam's limits), not a dialog."""
+    from runtime import console_notices, ui_draw
+    ws = build_ws(tmp_path)
+    assert ws.notices.seed_full(None) is False and ws.notice_up is None
+    assert ws.notices.seed_full("flash carts: OSError: [Errno 28] ENOSPC")
+    assert ws.notice_up == (console_notices.SEED_FULL_TITLE, ui_draw.s("notice.store_full"),
+                            "warn")
+    assert len(console_notices.SEED_FULL_TITLE) <= 26 and not ws.confirm.open
+
+
 def test_the_card_errors_name_what_the_user_must_know():
     """The facts the words keep (docs/os_voice_v1.md §5, a dead end): what
     happened, that the console is on its own memory and the carts are still
@@ -381,8 +394,10 @@ def test_the_card_errors_name_what_the_user_must_know():
     words = " ".join([title] + [t for t, _tone in rows])
     assert "FAT32 or exFAT" in words and "its own memory" in words
     title, rows = console_notices.CARD_TROUBLE["builtins"]
+    assert title == "Changes won't be kept"
     words = " ".join([title] + [t for t, _tone in rows])
-    assert "built-in carts" in words and "Restart Moybyte" in words
+    assert "storage" in words and "memory" not in words, "storage, not memory (owner)"
+    assert "built-in carts" in words and rows[-1] == ("Restart to try again.", "dim")
     for title, rows in console_notices.CARD_TROUBLE.values():
         words = " ".join([title] + [t for t, _tone in rows]).lower()
         assert not any(b in words for b in ("error", "fail", "invalid", "wrong")), words
