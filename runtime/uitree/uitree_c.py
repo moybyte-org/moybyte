@@ -1830,6 +1830,14 @@ class CEditorEngine(CEngine, _ed.Engine):
         frame's question: it builds nothing)."""
         return self._x is not None and self._x.te_drawn(key)
 
+    def scroll_y(self, key):
+        """The scroll offset of `ui.scroll(key)` in pixels (0 where none is kept)."""
+        return self._ui.scroll_y(key)
+
+    def scroll_to(self, key, y):
+        """Jump `ui.scroll(key)` to pixel offset `y` (clamped on its next draw)."""
+        self._ui.scroll_to(key, y)
+
     def keys(self, i, damage=True):
         if self._x is None:
             self._made()

@@ -361,6 +361,93 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     moy_ui_span_t none = {(const uint8_t *)"", 0};
     moy_ui_box_t z = {0, 0, 0, 0};
     moy_ui_prose(s, z, none, MOY_UI_FONT_UI, 0, 0, 0, fs, gnd, 0, &lh);
+    if (opt[MOY_UI_TXO_ROWS] < 0) {
+        int32_t linked = prose_links(L);
+        uint8_t *buf = linked ? (uint8_t *)moy_ui_text_scratch(c->inst) : NULL;
+        size_t cap = MOY_UI_TEXT_ROWS * sizeof(moy_ui_trow_t);
+        moy_ui_plinks_t P = {NULL, 0, {-1, -1}, NULL};
+        int pad = TEXT_PAD * fs, gap = lh / 2;
+        int32_t rw = c->has_at ? c->at.w : c->page.w;
+        if (!c->has_at && c->grp_open) {
+            int32_t m[5];
+            moy_ui_api_measure(c, s, MOY_UI_MEASURE_PROGRESS, none, NULL, m);
+            if (m[2] > 0) {
+                rw = m[2];
+            }
+        }
+        moy_ui_box_t tb = {0, 0, (int16_t)(rw - 2 * pad > 1 ? rw - 2 * pad : 1), 0};
+        int32_t content = 0;
+        for (int32_t i = 0; i < L->n; i++) {
+            moy_ui_span_t t = prose_para(L, i, buf, cap, &P);
+            content += i ? gap : 0;
+            content += moy_ui_prose(s, tb, t, MOY_UI_FONT_UI, 0, 0, 0, fs, gnd, 0, NULL);
+        }
+        if (content <= 0) {
+            if (c->has_at) {
+                c->has_at = 0;
+            }
+            return 0;
+        }
+        int stacked = 0;
+        moy_ui_box_t b = mua_place(c, content, &stacked);
+        if (stacked && c->grp_open) {
+            clip_t kg;
+            EACH_ROW(c, kg, s, b, stacked, c->page) {
+                mua_band(c, s, b, stacked);
+                mua_clip_out(&kg);
+            }
+        }
+        tb.x = (int16_t)(b.x + pad);
+        tb.w = (int16_t)(b.w - 2 * pad > 1 ? b.w - 2 * pad : 1);
+        moy_ui_tview_t *w = moy_ui_text_view_of(c->inst, c, mua_hash(id.p, id.n, TEXT_SALT), 1);
+        prose_stops_t x;
+        memset(&x, 0, sizeof(x));
+        x.id = id;
+        x.b = c->page;
+        x.linked = linked;
+        x.content = content;
+        x.lit_f = x.lit_p = -1;
+        x.marks = moy_ui_sink_marks(s);
+        x.lh = lh;
+        x.fs = fs;
+        x.gnd = gnd;
+        x.w = w;
+        if (linked) {
+            int32_t y = b.y, nk = 0;
+            for (int32_t i = 0; i < L->n; i++) {
+                moy_ui_span_t t = prose_para(L, i, buf, cap, &P);
+                int32_t ph = moy_ui_prose(s, tb, t, MOY_UI_FONT_UI, 0, 0, 0, fs, gnd, 0, NULL);
+                if (P.n > 0) {
+                    moy_ui_box_t pbx = tb;
+                    pbx.y = (int16_t)y;
+                    prose_stops(c, s, &x, pbx, t, &P, nk);
+                }
+                nk += P.n;
+                y += ph + gap;
+            }
+        }
+        clip_t kc;
+        EACH_ROW(c, kc, s, b, stacked, c->page) {
+            int32_t at_y = b.y, nk = 0;
+            for (int32_t i = 0; i < L->n; i++) {
+                moy_ui_span_t t = prose_para(L, i, buf, cap, &P);
+                int32_t ph = moy_ui_prose(s, tb, t, MOY_UI_FONT_UI, 0, 0, 0, fs, gnd, 0, NULL);
+                if (at_y + ph > c->page.y && at_y < c->page.y + c->page.h) {
+                    moy_ui_box_t pb = tb;
+                    pb.y = (int16_t)at_y;
+                    P.lit[0] = x.lit_f >= nk && x.lit_f - nk < P.n ? (int)(x.lit_f - nk) : -1;
+                    P.lit[1] = x.lit_p >= nk && x.lit_p - nk < P.n ? (int)(x.lit_p - nk) : -1;
+                    moy_ui_prose_links(s, pb, t, MOY_UI_FONT_UI, 0, c->page.y, c->page.y + c->page.h,
+                                       fs, gnd, 1, NULL, &P);
+                }
+                at_y += ph + gap;
+                nk += P.n;
+            }
+        }
+        out[0] = 0;
+        out[1] = L->n;
+        return 0;
+    }
     int used, placed;
     moy_ui_box_t b = view_box(c, opt, lh, &used, &placed);
     if (mua_armed(c) && c->sh.in_id == mua_hash(id.p, id.n, TEXT_SALT) && c->fl.stage != 1) {
@@ -625,7 +712,9 @@ int32_t moy_ui_api_text_view(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_spa
     if (id.n == 0 || trows == NULL) {
         return 0;
     }
-    mua_group_close(c, s);
+    if (!(opt[MOY_UI_TXO_FACE] == MOY_UI_TXF_UI && opt[MOY_UI_TXO_ROWS] < 0)) {
+        mua_group_close(c, s);
+    }
     if (opt[MOY_UI_TXO_FACE] == MOY_UI_TXF_UI) {
         return text_prose(c, s, id, L, opt, o, out);
     }

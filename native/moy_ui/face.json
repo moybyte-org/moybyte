@@ -43,6 +43,8 @@
       {"api": "grid"},
       {"api": "card", "out": {"out": 5}},
       {"api": "scroll", "ret": "nested_none"},
+      {"api": "scroll_y"},
+      {"api": "scroll_to"},
       {"api": "field"},
       {"api": "dialog", "opts": ["buttons"], "ret": "nested"},
       {"api": "wash"},
