@@ -418,7 +418,11 @@ either field, and the kernel's loop writes both from its own match
   other way every rate delivered all but a frame or two. In a Brick Siege
   match at 54M the T-Deck's losses came in bursts, and both consoles
   stalled together through them. `players.MATCH_RATE` names it, and
-  `BEAM_RATE` the beam's 12M below. **A station whose join lowered its
+  `BEAM_RATE` the beam's 12M below. Between a CoreS3 and a Waveshare P4
+  (2026-12-16, #350's table, `tools/link_bench.py`), no PHY rate from 1M
+  to 54M and no transmit ceiling from 8.5 to 20 dBm moved delivery past
+  the bench's spread, and 24M at the radio's full power kept over 95% both
+  ways, so a match keeps it. **A station whose join lowered its
   transmit power sends at 1M** whatever either asks (2026-11-30, on glass,
   `moy_link_rate`): a C3 Super Mini that had joined below full power sent
   24M and 12M frames a T-Deck on its channel all but never heard while its
