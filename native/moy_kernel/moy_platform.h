@@ -102,6 +102,30 @@ static inline uint64_t moy_now_ms(void) {
 #endif
 
 #if defined(MOY_ON_BOARD)
+// THE TICKS. pdMS_TO_TICKS rounds down, and at the boards' 100 Hz tick a
+// wait under 10 ms is 0 ticks: a take that returns at once, a delay that is
+// a bare yield. A computed wait in native/ goes through one of these two, a
+// constant one is a tick or more (tests/test_ticks.py), and a yield is
+// taskYIELD(). Both are 32-bit, whole seconds first: a 64-bit divide is a
+// helper call in a hot loop (tools/hot64.py). 0 stays 0, a poll.
+//
+// moy_ticks(ms): at least `ms`, rounded up -- a hardware step's delay, a
+// timeout, a sleep that must not end early.
+static inline TickType_t moy_ticks(uint32_t ms) {
+    return (TickType_t)((ms / 1000u) * configTICK_RATE_HZ + ((ms % 1000u) * configTICK_RATE_HZ + 999u) / 1000u);
+}
+
+// moy_ticks_by(ms): by `ms` where a whole tick fits in it, else one tick --
+// rounded down, never 0 for a positive wait. A pace or a deadline whose
+// caller reads the clock again on waking (the loop's frame sleep, a radio's
+// next step) wakes on time, or one tick late for a wait under a tick.
+static inline TickType_t moy_ticks_by(uint32_t ms) {
+    TickType_t t = (TickType_t)((ms / 1000u) * configTICK_RATE_HZ + (ms % 1000u) * configTICK_RATE_HZ / 1000u);
+    return t > 0 || ms == 0 ? t : 1;
+}
+#endif
+
+#if defined(MOY_ON_BOARD)
 // Out of line (moy_platform.c): its first use makes it under one spinlock.
 typedef struct {
     SemaphoreHandle_t h;

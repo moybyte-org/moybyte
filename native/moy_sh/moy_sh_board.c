@@ -1107,7 +1107,7 @@ static void b_reboot(void *ctx) {
 
 static void nap(int ms) {
 #ifdef MOY_ON_BOARD
-    vTaskDelay(pdMS_TO_TICKS(ms > 0 ? ms : 0));
+    vTaskDelay(moy_ticks(ms > 0 ? (uint32_t)ms : 0));
 #else
     struct timespec ts = { ms / 1000, (ms % 1000) * 1000000L };
     nanosleep(&ts, NULL);

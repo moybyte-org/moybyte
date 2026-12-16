@@ -7,6 +7,8 @@
 // modmoy_axs.c's rotate_band turns it at its default angle: no flush engine,
 // because the installer draws a few frames a second at most.
 
+#include "moy_platform.h"
+
 #include <string.h>
 
 #include "driver/gpio.h"
@@ -96,7 +98,7 @@ int panel_up(uint16_t **fb, const char **what) {
             return -1;
         }
         if (c->delay_ms) {
-            vTaskDelay(pdMS_TO_TICKS(c->delay_ms));
+            vTaskDelay(moy_ticks(c->delay_ms));
         }
     }
     uint8_t p[4] = {0, 0, (MOY_AXS_PANEL_W - 1) >> 8, (MOY_AXS_PANEL_W - 1) & 0xFF};

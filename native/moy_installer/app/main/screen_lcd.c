@@ -27,6 +27,8 @@
 // native/moy_sd calls around each one) and a present turns it back to the
 // panel's D/C output, as native/moy_lcd's moy_lcd_dc_pad does for the OS.
 
+#include "moy_platform.h"
+
 #include <string.h>
 
 #include "driver/gpio.h"
@@ -187,7 +189,7 @@ int panel_up(uint16_t **fb, const char **what) {
         const moy_lcd_cmd_t *c = &MOY_LCD_INIT[i];
         TRY(esp_lcd_panel_io_tx_param(s_io, c->cmd, c->len ? c->data : NULL, c->len), "init cmd");
         if (c->delay_ms) {
-            vTaskDelay(pdMS_TO_TICKS(c->delay_ms));
+            vTaskDelay(moy_ticks(c->delay_ms));
         }
     }
     TRY(esp_lcd_panel_invert_color(s_panel, true), "invert");

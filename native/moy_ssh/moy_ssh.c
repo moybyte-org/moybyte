@@ -351,8 +351,8 @@ int nanosleep(const struct timespec *req, struct timespec *rem) {
         errno = EINVAL;
         return -1;
     }
-    TickType_t t = pdMS_TO_TICKS((uint32_t)req->tv_sec * 1000u + (uint32_t)(req->tv_nsec / 1000000));
-    vTaskDelay(t ? t : 1);
+    uint32_t ms = (uint32_t)req->tv_sec * 1000u + (uint32_t)(req->tv_nsec / 1000000);
+    vTaskDelay(ms > 0 ? moy_ticks_by(ms) : 1);
     return 0;
 }
 
