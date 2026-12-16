@@ -215,11 +215,12 @@ class _NoInput:
 
 def run(cv, code, frames=1, book=None):
     """`code` run on a fresh STAGE_W x STAGE_H layer of `cv` (a step's
-    picture): its top level, then `_init`, then `frames` rounds of
-    `_update(1/30)` and `_draw`. Answers the layer; raises what the code
-    raises."""
+    picture), over an empty actor world: its top level, then `_init`, then
+    `frames` rounds of `_update(1/30)` and `_draw`. Answers the layer;
+    raises what the code raises."""
     import cart_api
     from editors_sheet import SpriteSheet, TileMap
+    from widgets import Scenes
     if book is None:
         book = Book()
     lay = cv.new_layer(STAGE_W, STAGE_H)
@@ -229,7 +230,7 @@ def run(cv, code, frames=1, book=None):
     flags[SOLID_TILE] = 1
     inp = _NoInput()
     api = cart_api.make_api(lay, inp, {}, sheet=sheet, tilemap=tmap,
-                            flags=flags, owner="handbook")
+                            flags=flags, owner="handbook", scenes=Scenes())
     ns = dict(api)
     api["srand"](7)
     exec(compile(code, "<handbook>", "exec"), ns)

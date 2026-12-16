@@ -751,6 +751,16 @@ CATALOG = {
         "slots": [],
         "emit": "remove_actor({__actor__})",
     },
+    # an actor made in code (docs/moy_cart_api.md "The actor world"): it
+    # joins the live world after the others, so it draws in front of them
+    "add_actor": {
+        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
+        "label": "add {tag} actor sprite {tile} at x {x} y {y}",
+        "slots": [_slot("tag", SLOT_TEXT, default=""),
+                  _slot("tile", SLOT_NUMBER, default=1),
+                  _slot("x", SLOT_EXPR, default=0), _slot("y", SLOT_EXPR, default=0)],
+        "emit": "add_actor({tag}, {tile}, {x}, {y})",
+    },
     # a scene by name (docs/moy_cart_api.md "Scenes"): load_scene starts the
     # actor world afresh from it, so the same scene again restarts a level
     "load_scene": {

@@ -382,6 +382,11 @@ class Scenes:
         self._cache.pop(name, None)
 
 
+# The live actors a run holds at most: a Lua run's world is capped at this
+# (runtime/run/lua_ext.py's placement prelude), so add_actor is on both.
+MAX_ACTORS = 256
+
+
 class SceneWorld:
     """The live, mutable actor world for the actor-aware blocks (#109, #85 Section 8).
 
@@ -396,7 +401,7 @@ class SceneWorld:
     blocks compile to plain calls on these verbs -- `actors(tag)` (a SNAPSHOT list, so
     a for-each can safely remove during iteration), `touching(a, b)` (AABB over the
     8px tile boxes; `b` an Actor or a tag string), `move_actor`/`move_actor_to`,
-    `remove_actor` -- and the SAME verbs ship in make_api, so a kid who graduates to
+    `remove_actor`, `add_actor` -- and the SAME verbs ship in make_api, so a kid who graduates to
     code calls exactly what they used to click. Backend-agnostic + MicroPython-safe
     (pure data, no drawing -- draw_scene lives in make_api, which owns the canvas)."""
 
@@ -433,6 +438,19 @@ class SceneWorld:
         if tag is None:
             return list(live)
         return [a for a in live if a.tag == tag]
+
+    def add(self, tag, tile, x, y):
+        """A new live actor of `tag` drawing sheet tile `tile` at world (x, y),
+        after every other actor (list order = draw order), answered so the
+        cart can keep it. Past MAX_ACTORS live actors it raises, as a Lua
+        run's world does."""
+        live = self._ensure()
+        if len(live) >= MAX_ACTORS:
+            raise ValueError("add_actor: a run holds at most %d live actors"
+                             % MAX_ACTORS)
+        a = Actor(tag, tile, x, y)
+        live.append(a)
+        return a
 
     def first(self, tag):
         """The first live actor of `tag`, or None: what an observer of the

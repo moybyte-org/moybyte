@@ -66,6 +66,7 @@ CART_VERBS = (
     # Capability-gated: scenes + the actor world (#85 / #109)
     "scene", "load_scene", "draw_scene",
     "actors", "touching", "move_actor", "move_actor_to", "remove_actor",
+    "add_actor",
 )
 
 # The verbs that also draw an Image, given as their first argument
