@@ -23,7 +23,7 @@ Moybyte plays games, and it makes them too. Every game on it was made by someone
 Moy: Hi! I'm Moy. I live on Moybyte Island with the guardians: Doodle paints, Boom makes noise, Zip runs, Grim codes (grumpily) and Cog plans. I'll be popping up all through this book.
 
 ### Everything is a cart
-Games, apps, even wallpapers: on Moybyte each one is a cart. The games you make are carts too, and you can share them.
+Games, apps, even wallpapers: on Moybyte each one is a cart. The games you make are carts too.
 
 ### How this book works
 Learn walks you through the console, then helps you make your first game in five short chapters. Do has recipes: jumping, sparks, walls, a title screen. Look up has every word your game's code can use, each with a picture.
@@ -38,7 +38,7 @@ Try: Go to [Draw a hero](#hero) right now. You can come back here any time.
 
 ### The Moy button
 <!-- picture=moy -->
-See Moy at the left of the bar at the top? That's the *Moy* button. {key:menu} opens it too. It has *Home*, *Tasks*, [*Settings*](#settings), *About*, *Sleep* and *Restart Moybyte*.
+See Moy at the left end of the bar? That's the *Moy* button. {key:menu} opens it too. It has *Home*, *Tasks*, [*Settings*](#settings), *About*, *Sleep* and *Restart Moybyte*.
 
 ### Tasks
 *Tasks* shows every game and app that's running. Jump to one, or close it. {key:tasks} opens it straight away.
@@ -77,7 +77,7 @@ Drag a window by its top to move it. The buttons on its top row make it small, m
 <!-- id=playing -->
 
 ### Start a game
-Pick a game in *Games*. It fills the whole screen, and the bar at the top hides until you pause.
+Pick a game in *Games*. It fills the whole screen, and the bar hides while you play.
 
 ### Touch controls
 <!-- on=touch -->
@@ -135,7 +135,7 @@ Try: Draw Moy: a lavender blob with a notch in its top. Then make it your wallpa
 <!-- id=jukebox -->
 
 ### Listen
-The *Music* app plays radio stations over Wi-Fi, and the MP3 songs in the Music folder of your files. Leave the app and the music keeps playing. Its mark in the bar at the top can pause it or stop it from anywhere.
+The *Music* app plays radio stations over Wi-Fi, and the MP3 songs in the Music folder of your files. Leave the app and the music keeps playing. Its mark in the bar can pause it or stop it from anywhere.
 
 ### Make your own sounds
 The dings and tunes for your games are made in the Editor. [Coins and a sound](#sound) shows you how.
@@ -150,7 +150,7 @@ Editor Junior makes games with pictures instead of words. On the kids desk, *New
 The pictures down the left are its pages. *Rules* says what happens in the game. *Paint* draws its pictures. *Map* builds its levels. *Music* makes its song. *Undo* and *Redo* are under them.
 
 ### Try it as you go
-Your game plays beside the pages, and every change starts it again. *Play* fills the screen with it. Stuck? Tap Moy in the corner for a hint.
+Your game plays beside the pages, and every change starts it again. *Play* fills the screen with it. Stuck? Pick Moy in the corner for a hint.
 
 ### Grow
 *Aa* writes a word under every picture. *Grow* opens the same game in [the Editor](#editor), as [blocks](#blocks) and code.
@@ -229,7 +229,7 @@ The kids desk doesn't show *Get Carts*. Ask a grown-up to switch to the *Grown-u
 Open *Settings*, then *Wi-Fi*, and pick your network. If it shows a lock, type its password and pick *Connect*. Not there? *Scan again* looks once more.
 
 ### From the bar
-The Wi-Fi mark in the bar at the top shows whether you're connected. Pick it to choose a network right there.
+The Wi-Fi mark in the bar shows whether you're connected. Pick it to choose a network right there.
 
 ### On the kids desk
 The kids desk keeps Wi-Fi out of *Settings*. Switch to the *Grown-up desk* first, then join.

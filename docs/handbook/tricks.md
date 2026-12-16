@@ -435,7 +435,7 @@ Try: Make your map wider than 40 tiles and draw it with map(0, 0, 80, 30, 0, 0).
 Turn the console off and on, and your best score is gone. Unless you keep it!
 
 ### pmem keeps numbers
-pmem(0) reads box 0 of your game's memory. pmem(0, score) puts a number in it, and it stays there, even when the console sleeps. You have lots of boxes: 0, 1, 2 and more.
+pmem(0) reads box 0 of your game's memory. pmem(0, score) puts a number in it, and it stays there, even after the console is switched off. You have lots of boxes: 0, 1, 2 and more.
 
 ```python picture
 best = pmem(0)

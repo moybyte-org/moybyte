@@ -52,7 +52,7 @@ Pick a colour and paint dots on the grid. A frog? A robot? A cat in a hat? Leave
 Try: Give your hero big eyes. Eyes make anything look alive.
 
 ### Put your hero on the screen
-Pick the {tab:code} tab. Delete the code that's there, then type this in (or *Copy* it here and paste it). Press *Play*.
+Pick the {tab:code} tab. Delete all the code that's there ({key:select_all} selects it all), then type this in, or *Copy* it here and paste it. Press *Play*.
 
 ```python picture cart
 def _draw():
@@ -79,7 +79,7 @@ Moy: Zip raced through Brick Valley so fast that its roads curled up like spaghe
 ### Draw a brick
 In {tab:paint}, step to sprite 3 and draw a brick. Fill all 64 dots this time: a wall has no holes.
 
-Moy: See the 8 little flags beside the sprite's number? Turn on flag 0. From now on, flag 0 means "solid". The [Walls that stop you](#walls) recipe uses it later.
+Moy: Find the sprite's 8 little flags and turn on flag 0. From now on, flag 0 means "solid". The [Walls that stop you](#walls) recipe uses it later.
 
 ### Paint the room
 Pick the {tab:map} tab and choose your brick. Paint a wall all the way round the edge. The screen is 40 tiles across and 30 tiles down.
@@ -209,7 +209,7 @@ Moy: Boom makes every sound on the island with Boom's own mouth. Even a whisper 
 In {tab:paint}, step to sprite 2 and draw a coin. Shiny yellow works. So does a cookie.
 
 ### Make a ding
-Pick the {tab:music} tab and pick sound 0. Tap the note grid to put notes in it, then play it to hear it. Short and high sounds like a coin.
+Pick the {tab:music} tab and pick sound 0. Put notes on the note grid, then play it to hear it. Short and high sounds like a coin.
 
 Moy: Make it as silly as you like. Boom would.
 

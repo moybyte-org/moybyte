@@ -203,7 +203,7 @@ Draws a sprite: which one, where, the see-through colour, how big, and whether t
 cls(0)
 map(0, 0, 20, 15, 0, 0)
 ```
-Draws the room you painted in the map tab, all of it in one go.
+Draws the room you painted in the {tab:map} tab, all of it in one go.
 
 ## mget
 ```python
@@ -340,7 +340,7 @@ def _draw():
     cls(1)
     print('A GOES DING', 36, 56, 7)
 ```
-Plays one of the sounds you made in the sound tab.
+Plays one of the sounds you made in the {tab:music} tab.
 
 ## beep
 ```python
@@ -388,7 +388,7 @@ Numbers your game keeps after it ends: best scores, the last level, unlocked hat
 cls(col(cfg('bg', 'dark_blue')))
 print('MAKE IT MINE', 32, 56, 7)
 ```
-Reads a setting from your game's settings tab, so anyone can change the game without touching the code.
+Reads a setting from the {tab:cards} tab, so anyone can change the game without touching the code.
 
 ## col
 ```python
