@@ -1,8 +1,8 @@
 # Map (grep -n a name to jump there):
 #   PlayerDiag             the Player's diagnostics: its exit lines, the SRAM report, the run diag
 #   PlayerDiag.sram_report the internal-SRAM headroom the cart run had
-#   PlayerDiag._probe_big  the largest block the heap gives, probed before the exit's collect
 #   PlayerDiag._diag_frag  the heap the next cart inherits (MEMX)
+#   _largest_runs          the heap's longest free run and the system's largest block, read
 #   _heap_stats            (free, alloc) of the MicroPython heap
 """The Player's diagnostics (#66, #210, #211): the lines a run prints at its
 start, its exit and an error in measurement mode, the SRAM report the dev
@@ -117,71 +117,28 @@ class PlayerDiag:
         except Exception:  # noqa: BLE001 -- a diag never blocks an exit
             pass
 
-    def _probe_big(self):
-        """The largest block the heap gives, PROBED (#66 line 1125 prescribes
-        it: `mem_free()` reads high on these ports, folding in a potential
-        PSRAM split, so only a probe that allocates is honest), or None
-        outside measurement mode. Probed by DOUBLING from 16KB up to the 8MB
-        cap, stopping at the first refusal: the answer is a x2 bucket, which
-        is what MEMX is read for (does the p8 machine's 64KB still fit, does
-        a layer), and at most ONE probe fails -- a failing probe IS a collect
-        (the allocator collects and retries before it raises).
-
-        release_world probes BEFORE its collect, which takes the probes back:
-        on a split heap a probe that fits no hole grows the heap by an area
-        of its own size, and only a collect gives a dead area back -- until
-        then the next run's C allocations (a compiled cart's linear memory,
-        its pool) cannot reach it."""
-        if not self._diag_enabled():
-            return None
+    def _diag_frag(self, tag="MEMX"):
+        """One line per cart exit in measurement mode, after release_world's
+        collect: the heap the next cart inherits (#66's repeat-run
+        fragmentation as a number instead of a feel), with `exit=` the run
+        counter, so the series over repeated opens IS the degradation curve.
+        MicroPython's GC does not compact, so freed bytes pile into holes and
+        the largest CONTIGUOUS run -- what a layer or the p8 machine's 64KB
+        must fit -- shrinks over a session even while total free does not.
+        `free` is gc.mem_free(), which on a split heap folds in what the heap
+        could grow by; `big` the longest free run in the heap's areas and
+        `grow` the largest block the system allocator holds, which an
+        allocation no run fits takes as a new area (`_largest_runs`); `int`
+        the internal SRAM's free and largest block. Every figure is READ:
+        an allocation that probed for them would grow a split heap by its own
+        size, which held the PSRAM a compiled cart launched next needs."""
         try:
             import gc
             free = gc.mem_free()
-            cap = min(free if free > 0 else (1 << 20), 8 << 20)
-            big = 0
-            n = 16 * 1024
-            while n <= cap:
-                try:
-                    bytearray(n)            # unnamed: collectable at once
-                except MemoryError:
-                    break
-                big = n
-                n *= 2
-            return big
-        except Exception:  # noqa: BLE001 -- a diag never blocks an exit
-            return None
-
-    def _diag_frag(self, big, tag="MEMX"):
-        """One line per cart exit: `big`, the largest block `_probe_big` got,
-        and the total free on the heap the next cart inherits -- #66's
-        repeat-run fragmentation as a number instead of a feel. MicroPython's
-        GC does not compact, so freed bytes pile into holes and the largest
-        CONTIGUOUS run -- what a layer or the p8 machine's 64KB must fit --
-        shrinks over a session even while total free does not. Emitted after
-        release_world's collect, so `free` reads the compact-as-it-gets state,
-        and carries `exit=` (the run counter) so the series over repeated
-        opens IS the degradation curve. None outside measurement mode."""
-        if big is None:
-            return
-        try:
-            import gc
-            free = gc.mem_free()
-            # The internal-SRAM pool the p8 machine, the flush bounce and the
-            # framebuffers compete in -- regions under 1MB. Device only; -1 off it.
-            int_free = int_big = -1
-            try:
-                import esp32
-                int_free = int_big = 0
-                for reg in esp32.idf_heap_info(esp32.HEAP_DATA):
-                    if reg[0] < 1024 * 1024:
-                        int_free += reg[1]
-                        if reg[2] > int_big:
-                            int_big = reg[2]
-            except Exception:  # noqa: BLE001 -- host / no esp32: leave -1
-                pass
-            print("Moybyte %d %s exit=%d free=%dk big=%dk int=%dk/%dk"
-                  % (_ticks_ms(), tag, self._run_seq, free // 1024, big // 1024,
-                     int_free // 1024, int_big // 1024))
+            big, grow, int_free, int_big = _largest_runs()
+            print("Moybyte %d %s exit=%d free=%dk big=%s grow=%s int=%s/%s"
+                  % (_ticks_ms(), tag, self._run_seq, free // 1024, _kib(big),
+                     _kib(grow), _kib(int_free), _kib(int_big)))
         except Exception:  # noqa: BLE001 -- a diag never blocks an exit
             pass
 
@@ -241,3 +198,38 @@ class PlayerDiag:
                      self._cart_state_diag(), self._audio_diag(), phases, extra))
         except Exception:  # noqa: BLE001 -- diagnostics must never affect play
             pass
+
+
+def _kib(v):
+    return "-" if v is None else "%dk" % (v // 1024)
+
+
+def _largest_runs():
+    """(the longest free run in the heap's areas, the largest block the
+    system allocator holds, the internal SRAM's free, its largest block),
+    each in bytes, None where this build cannot read it: the heap's from
+    `gc.area_map()` (tools/patch_gc_census.py), the system's from
+    `esp32.idf_heap_info` (regions of 1MB or more are PSRAM, smaller ones
+    internal SRAM)."""
+    import gc
+    amap = getattr(gc, "area_map", None)
+    big = None
+    if amap is not None:
+        big = 0
+        for area in amap():
+            if area[4] > big:
+                big = area[4]
+    grow = int_free = int_big = None
+    try:
+        import esp32
+    except ImportError:
+        return big, grow, int_free, int_big
+    int_free = int_big = 0
+    for reg in esp32.idf_heap_info(esp32.HEAP_DATA):
+        if reg[0] < 1024 * 1024:
+            int_free += reg[1]
+            if reg[2] > int_big:
+                int_big = reg[2]
+        if grow is None or reg[2] > grow:
+            grow = reg[2]
+    return big, grow, int_free, int_big

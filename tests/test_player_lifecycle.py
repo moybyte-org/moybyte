@@ -143,17 +143,18 @@ def test_the_exit_boundary_reports_the_sram_headroom_the_run_had(tmp_path, capsy
         "a Python cart inherited the previous Lua run's headroom report"
 
 
-def test_the_exit_probe_dies_in_the_exits_own_collect(tmp_path, capsys, monkeypatch):
-    """Measurement mode's MEMX probe allocates up to 8MB, and on a split heap
-    a probe no hole holds grows the heap by an area of its own size that only
-    a collect gives back: release_world probes BEFORE its one collect, so the
-    exit takes the probes back and the next run's C allocations reach the
-    PSRAM they held. The line's `free` is still read after the collect."""
+def test_the_exit_line_reads_the_heap_and_allocates_nothing_to_measure_it(
+        tmp_path, capsys, monkeypatch):
+    """Measurement mode's MEMX line reads the largest free run and the
+    system's largest block after the exit's one collect: an allocation that
+    probed for them would grow a split heap by an area of its own size, which
+    held the PSRAM the next compiled cart's launch counts (on the Guition S3 it
+    stopped the VM for Hello Wasm)."""
     import gc
     import sys
     from runtime import host_app
     ws = host_app.build_workstation(str(tmp_path / "carts"))
-    player_diag = sys.modules[type(ws.run.player)._probe_big.__module__]
+    player_diag = sys.modules[type(ws.run.player)._diag_frag.__module__]
     _open_game(ws)
     for _ in range(5):
         ws.frame(1 / 60)
@@ -162,19 +163,18 @@ def test_the_exit_probe_dies_in_the_exits_own_collect(tmp_path, capsys, monkeypa
     monkeypatch.setattr(gc, "collect", lambda *a: events.append("collect") or real_collect())
     monkeypatch.setattr(gc, "mem_free", lambda: events.append("free") or (64 << 20),
                         raising=False)
+    monkeypatch.setattr(gc, "area_map", lambda: events.append("map") or (
+        (0, 0, 1 << 20, 0, 96 << 10, 0), (0, 0, 1 << 20, 0, 200 << 10, 0)), raising=False)
     monkeypatch.setattr(player_diag, "bytearray",
                         lambda n: events.append(n) or b"", raising=False)
     ws.diag_live = True
     ws.home.go_home()
-    probes = [i for i, e in enumerate(events) if isinstance(e, int)]
-    assert probes and events[probes[-1]] == 8 << 20, events
+    assert not [e for e in events if isinstance(e, int)], "the exit allocated to measure: %r" % events
     collects = [i for i, e in enumerate(events) if e == "collect"]
-    assert collects and collects[0] > probes[-1], (
-        "a probe was made after the exit's collect: its area stays held: %r" % events)
-    assert len(collects) == 1, "the exit collected more than once: %r" % events
-    assert "free" in events[collects[0]:], "MEMX's free was read before the collect"
+    assert len(collects) == 1, "the exit collected other than once: %r" % events
+    assert "free" in events[collects[0]:] and "map" in events[collects[0]:], events
     line = [l for l in capsys.readouterr().out.splitlines() if " MEMX " in l]
-    assert len(line) == 1 and "big=8192k" in line[0], line
+    assert len(line) == 1 and "free=65536k big=200k grow=- int=-/-" in line[0], line
 
 
 def test_a_front_run_ends_with_its_machine_code_given_back(tmp_path, monkeypatch):

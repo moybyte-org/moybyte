@@ -239,10 +239,16 @@ option also makes the native emitter's code position-independent (its qstrs
 through the module's table), on every compile. A saved copy's machine code
 calls its firmware's `mp_fun_table` by index, which Moybyte's MicroPython
 patches extend, so its trailer's flags carry `MOY_MPY_SAVED` and the 4
-bytes before the trailer the firmware's 32-bit tag (`moy_code.build`, a crc
-of that table; MicroPython's loader reads neither): a copy another image
-saved, after an update or in a store restored from another board, is
-dropped at its next run and saved again (`code_area.current`). A copy the
+bytes before the trailer the firmware's 32-bit tag (`moy_code.build`;
+MicroPython's loader reads neither). The tag is a crc32 the board's build
+takes over the patched MicroPython sources the machine code depends on: the
+`py/` headers, the native emitters, assemblers and glue, and the port's and
+board's configuration (`tools/code_abi.py`, `MOY_CODE_ABI`). The code reaches
+the table, qstrs and constants through data, never an address of the image,
+so a build that only moves the image's code keeps the tag and every saved
+copy. A copy saved under another tag, after an update that changed those
+sources or in a store restored from another board, is dropped at its next
+run and saved again (`code_area.current`). A copy the
 loader refuses as another VM's ("incompatible .mpy", `py/persistentcode.c`,
 before any of it runs) runs main's source in its place
 (`code_area.foreign`).

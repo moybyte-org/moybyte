@@ -2392,7 +2392,17 @@ class DevChannel:
             env.update(self.env)
             try:
                 try:
-                    print("PY %r" % (eval(code, env),))
+                    value = eval(code, env)
+                    if isinstance(value, (tuple, list, dict)):
+                        # A container prints its items as their reprs, piece
+                        # by piece: a big reply is never built whole on the
+                        # heap, where a desk's free runs may hold no block
+                        # its size and the heap would grow for it.
+                        print("PY", end=" ")
+                        print(value)
+                    else:
+                        print("PY %r" % (value,))
+                    value = None
                 except SyntaxError:
                     exec(code, env)       # noqa: S102 -- dev-board serial only
                     print("PY ok")

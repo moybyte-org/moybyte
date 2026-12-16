@@ -316,6 +316,18 @@ def test_py_env_reaches_injected_names(capsys):
     assert "PY 42" in capsys.readouterr().out
 
 
+def test_py_prints_a_container_as_its_repr(capsys):
+    """A container's reply is printed piece by piece, never built whole, and
+    reads back exactly as its repr; a string and a scalar are their repr."""
+    value = ("a 'q'", [1, 2.5, None], {"k": b"\x00"}, ())
+    ws, ch = make(env={"v": value})
+    for expr, want in (("v", value), ("v[1]", value[1]), ("v[2]", value[2]),
+                       ("v[0]", value[0]), ("3", 3)):
+        ch.run(ws, "py " + expr)
+        line = capsys.readouterr().out.strip()
+        assert line == "PY %r" % (want,), line
+
+
 def test_kstale_hands_the_spine_four_dead_handles_and_all_are_refused(capsys):
     """The spine's handle gate on glass is this word (#224): a released, a
     forged, a wrong-kind and a zero handle, each a StaleHandle that names its

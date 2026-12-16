@@ -1160,7 +1160,11 @@ def hello_read_its_greeting(board):
     at x=24 is the blit's gradient. The system notice an interpreted run
     shows ("RUNNING SLOWLY"), which the kernel's front draws centred over the
     top of the run's canvas, spans the band, so it is said again for no time
-    and the band read from a frame drawn after it is down."""
+    and the band read from a frame drawn after it is down. The band is read
+    through the VM, so a run the kernel took with the VM stopped fails here
+    with its verdict (`state`'s `run`)."""
+    run = board.state().get("run") or {}
+    assert not run.get("vm_down"), "Hello Wasm ran with the VM stopped: %r" % (run,)
     if board.pyval("ws.notice_up is not None", strict=True):
         board.pyval("ws.notices.notice(*ws.notice_up, ms=0)", strict=True)
         board.drain(0.5)

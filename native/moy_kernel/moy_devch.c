@@ -456,7 +456,12 @@ static bool dispatch(char *line, bool *quit) {
         }
     }
     int r = moy_loop_word(line);
-    if (r == MOY_UP_ABSENT) {
+    if (r == MOY_UP_ABSENT && !moy_loop_vm() && strcmp(argv[0], "py") == 0) {
+        // A `py` reader waits for its PY line: with no VM it is told so at
+        // once, never left to its timeout (a run the kernel drives with the
+        // VM stopped, `state`'s `vm` False, until its `end`).
+        moy_loop_say("PY ERR no VM: the kernel drives this run with the VM stopped");
+    } else if (r == MOY_UP_ABSENT) {
         moy_loop_say("REMOTE ? %s", line);
     } else if (r > 0 && (r & 1)) {
         *quit = true;

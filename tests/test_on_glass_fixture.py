@@ -447,3 +447,33 @@ def test_records_the_suite_left_alone_are_not_written(monkeypatch):
     with on_glass.session("/dev/ttyACM2", board_dir=TDECK) as b:
         pass
     assert ("consent written",) not in b.calls
+
+
+def test_a_reply_is_the_line_its_token_heads_never_one_that_contains_it():
+    """`cmd` waits for the line its `wait_for` heads: the VM coming back up
+    prints `MPY: soft reboot`, which contains "PY", and a `py` read that took
+    it for its reply failed as unparseable. The same line ahead of a real
+    reply is passed over, and a substring wait (`wait_line`) still finds it."""
+    burst = ("MPY: soft reboot\nPYX 1\nPY 2\n",)
+    b = p4_autotest.P4Board("fake", board_dir=GUITION, ser=_ChunkedSerial(burst))
+    assert b.pyval("1+1", timeout=0.3, strict=True) == 2
+    b = p4_autotest.P4Board("fake", board_dir=GUITION,
+                            ser=_ChunkedSerial(("MPY: soft reboot\nPY ERR no VM: stopped\n",)))
+    assert b.pyval("1+1", timeout=0.3) is None
+    assert b.last_error == "PY ERR no VM: stopped"
+    b = p4_autotest.P4Board("fake", board_dir=GUITION,
+                            ser=_ChunkedSerial(("MPY: soft reboot\nSYNCED=True\n",)))
+    assert b.cmd("py print('SYNCED=')", wait_for="SYNCED=", timeout=0.3) == "SYNCED=True"
+    b = p4_autotest.P4Board("fake", board_dir=GUITION, ser=_ChunkedSerial(burst))
+    assert b.wait_line("PY", 0.3) == "MPY: soft reboot"
+
+
+@pytest.mark.parametrize("line, token, want", [
+    ("PY 2", "PY", True), ("PY ERR x", "PY", True), ("PY", "PY", True),
+    ("MPY: soft reboot", "PY", False), ("PYX 1", "PY", False),
+    ("REMOTE run star catcher", "REMOTE run", True), ("REMOTE runs", "REMOTE run", False),
+    ("SYNCED=True", "SYNCED=", True), ("HEAPCAPS psram=1/2", "HEAPCAPS", True),
+    ("draw_HEAPCAPS psram=1/2", "HEAPCAPS", False), ("STATE {}", "STATE ", True),
+])
+def test_heads(line, token, want):
+    assert p4_autotest.heads(line, token) is want

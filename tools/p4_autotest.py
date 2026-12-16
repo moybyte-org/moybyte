@@ -364,6 +364,18 @@ def reset_in(lines):
     return "the board reset" + (": " + why if why else "")
 
 
+def heads(line, token):
+    """Whether `token` heads `line` as a reply's first word: the line starts
+    with it, and a token that ends in a letter or digit ends there too ("PY"
+    heads "PY 2" and "PY ERR ...", never "PYX" or "MPY: soft reboot")."""
+    if not line.startswith(token):
+        return False
+    if not token or not token[-1].isalnum() or len(line) == len(token):
+        return True
+    nxt = line[len(token)]
+    return not (nxt.isalnum() or nxt == "_")
+
+
 # The fields leave_cart reads (`state`'s keys): the run, the kernel's front,
 # the panel a stopped run leaves, the desk, and the frames drawn, which an
 # idle desk leaves where they were.
@@ -507,20 +519,23 @@ class P4Board:
             self._pump()
         return self.lines[n0:]
 
-    def wait_line(self, needle, timeout=10.0):
-        """Pump until a line containing `needle` arrives; returns it or None."""
+    def wait_line(self, needle, timeout=10.0, head=False):
+        """Pump until a line containing `needle` arrives; returns it or None.
+        `head`: only a line `needle` heads (`heads`), as a reply's token does."""
         n0 = len(self.lines)
         end = time.time() + timeout
         while time.time() < end:
             self._pump()
             for line in self.lines[n0:]:
-                if needle in line:
+                if heads(line, needle) if head else needle in line:
                     return line
                 n0 += 1
         return None
 
     def cmd(self, text, wait_for=None, timeout=8.0, retry=True):
-        """Send one dev command; optionally wait for an echo line.
+        """Send one dev command; optionally wait for an echo line: the first
+        line `wait_for` heads (`heads`), so another line that only contains
+        it (`MPY: soft reboot` for "PY") is never taken for the reply.
 
         A reply goes missing every so often -- measured at 2 in 5 for one size
         and 0 in 5 for six others, so it is loss, not truncation, and no chunk
@@ -543,13 +558,13 @@ class P4Board:
         self._write_line(text)
         if wait_for is None:
             wait_for = "REMOTE"
-        line = self.wait_line(wait_for, timeout)
+        line = self.wait_line(wait_for, timeout, head=True)
         if line is None:
             self.reset_seen = reset_in(self.lines[n0:])
         if line is None and retry and self.reset_seen is None:
             self.log("no reply; resending: " + text[:60])
             self._write_line(text)
-            line = self.wait_line(wait_for, timeout)
+            line = self.wait_line(wait_for, timeout, head=True)
         return line
 
     # -- lifecycle --------------------------------------------------------

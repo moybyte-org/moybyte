@@ -206,9 +206,10 @@ def save_copy(cart, src, text=None):
 
 
 def _tag():
-    """This firmware's 32-bit tag for the copies it saves: its mp_fun_table's
-    crc (`moy_code.build`), which a saved copy's machine code calls by index.
-    None where this console cannot name it."""
+    """This firmware's 32-bit tag for the copies it saves (`moy_code.build`):
+    a crc over the MicroPython sources a saved copy's machine code depends
+    on (tools/code_abi.py), which a build that only moves the image's code
+    keeps. None where this console cannot name it."""
     build = getattr(_code, "build", None)
     return None if build is None else build() & 0xFFFFFFFF
 
@@ -232,7 +233,7 @@ def current(cart):
     """Whether `cart`'s compiled copy may run here. A copy a console saved
     (SAVED in its trailer) holds machine code that calls its firmware's
     mp_fun_table by index, so it runs only on the firmware whose tag it
-    carries: another image's (an update moved the table, a store restored
+    carries: another's (an update changed the VM's sources, a store restored
     from another board) is dropped here (`drop_copy`) and the run takes the
     source, which saves it again. The release's copies are bytecode, which
     calls no table: every firmware runs them."""
