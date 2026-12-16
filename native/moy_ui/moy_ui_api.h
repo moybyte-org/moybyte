@@ -283,6 +283,8 @@ typedef struct {
     uint8_t quiet;                  // a press or a hover on it draws no mark: a text view's
     uint8_t cut;                    // placed while moy_ui_api_cut: inside its page's view, as stacked
     uint8_t open;                   // a field over O2_TYPING: focus coming onto it begins its edit
+    uint8_t gap;                    // stops drawn past the view between it and the one before it
+                                    // were given up (mua_beyond): a walk does not step across
     // A list's or a table's rows across its box, for what a hover marks
     // between passes (moy_ui_api_hover_same): r_h > 0 the pitch, r_org row
     // 0's leading edge on screen with the scroll applied, r_from where rows
@@ -704,8 +706,9 @@ typedef struct {
     // the run of them recorded last (cur[bey_b0 .. bey_bn), its line's span
     // along the scroll), which a later line replaces; whether the line first
     // past the view has begun (and its span); whether the focused stop lay
-    // past it, the line after it due (1) or begun (2, and its span).
-    uint8_t bey_pg, bey_b0, bey_bn, bey_a, bey_k, bey_r;
+    // past it, the line after it due (1) or begun (2, and its span); whether
+    // stops were given up since the last one recorded (the next one's gap).
+    uint8_t bey_pg, bey_b0, bey_bn, bey_a, bey_k, bey_r, bey_gap;
     // PgUp's or PgDn's steps a frame had no stops for (signed, the next
     // frame's to take), and how many stops past the view this frame keeps for
     // them on page reach_pg (signed: before it, after it).

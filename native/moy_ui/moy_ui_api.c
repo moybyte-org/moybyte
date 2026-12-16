@@ -676,6 +676,13 @@ static int nearest(const moy_ui_stop_t *v, int n, const moy_ui_stop_t *f, int di
     return nearest_of(v, n, f, dir, NO_PAGE);
 }
 
+// Whether a step from stop `a` to stop `b` the way `dir` goes crosses stops
+// the frame drew past its view and gave up (mua_beyond): `b` is no neighbour
+// of `a`, and the stops between are the next frame's to keep.
+static int gap_between(const moy_ui_stop_t *a, const moy_ui_stop_t *b, int dir) {
+    return (dir & (MOY_UI_B_DOWN | MOY_UI_B_RIGHT)) ? b->gap : a->gap;
+}
+
 // The next or previous stop in call order, wrapping.
 static int step_order(const moy_ui_stop_t *v, int n, int from, int back) {
     for (int k = 1; k <= n; k++) {
@@ -1349,6 +1356,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     c->n_prev = c->n_cur;
     c->n_cur = 0;
     c->bey_pg = NO_PAGE;
+    c->bey_gap = 0;
     memcpy(c->bey_was, c->bey_ids, sizeof(c->bey_was));
     memset(c->bey_ids, 0, sizeof(c->bey_ids));
     c->twin_prev = c->twin_cur;
@@ -1667,19 +1675,15 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
                 k = k > 1 ? k : 1;
             }
             int in_pg = f->page != NO_PAGE && f->page < n;
-            for (const moy_ui_stop_t *at = f; k > 0;) {
+            for (const moy_ui_stop_t *at = f; k > 0; k--) {
                 int t = nearest_of(v, n, at, one, f->page);
-                if (t < 0) {
+                if (t < 0 || (!ends && gap_between(at, &v[t], one))) {
                     break;
                 }
                 to = t;
                 at = &v[t];
-                k--;
-                if (!ends && !pwalk && in_pg && !mua_rc_meets(mua_rc_of(at->b), mua_rc_of(v[f->page].b))) {
-                    break;              // past the view the kept stops skip what lies between
-                }
             }
-            if (!ends && !pwalk && k > 0 && to >= 0 && in_pg) {
+            if (!ends && !pwalk && k > 0 && in_pg) {
                 // a page of stops runs past the ones the frame kept past its view: the next
                 // frame keeps the k stops on from there (mua_beyond), and the one after takes them
                 c->pwalk = (int16_t)(pg * k);
@@ -1721,9 +1725,10 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
             int k = (one & (MOY_UI_B_UP | MOY_UI_B_DOWN)) ? (sy < 0 ? -sy : sy)
                                                           : (sx < 0 ? -sx : sx);
             const moy_ui_stop_t *at = f;
+            int in_pg = f->page != NO_PAGE && f->page < n, gap = 0;
             for (; k > 0; k--) {
                 int t = nearest(v, n, at, one);
-                if (t < 0) {
+                if (t < 0 || (gap = gap_between(at, &v[t], one)) != 0) {
                     break;
                 }
                 to = t;
@@ -1734,13 +1739,18 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
             // them) are the next frame's, which walks the rest; a press
             // that finds no stop is the page's edge
             int rolling = rw != 0 || carry_x != 0 || carry_y != 0;
-            int carry = k > 0 && (to >= 0 || (rolling && !c->modal && moy_ui_api_moving(c)));
+            int carry = k > 0 && (to >= 0 || gap || (rolling && !c->modal && moy_ui_api_moving(c)));
             if (carry) {
                 int8_t rest = (int8_t)((one & (MOY_UI_B_UP | MOY_UI_B_LEFT)) ? -k : k);
                 if (one & (MOY_UI_B_UP | MOY_UI_B_DOWN)) {
                     c->carry_y = rest;
                 } else {
                     c->carry_x = rest;
+                }
+                if (in_pg) {
+                    // the frame keeps the stops the rest walks onto past the view (mua_beyond)
+                    c->reach = rest;
+                    c->reach_pg = v[f->page].id;
                 }
                 c->owe = 1;
             }
@@ -3032,6 +3042,11 @@ static int mua_beyond(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags) {
             memmove(&c->cur[c->bey_b0], &c->cur[c->bey_b0 + drop],
                     (size_t)(len - drop) * sizeof(moy_ui_stop_t));
             c->n_cur = (uint8_t)(c->n_cur - drop);
+            if (len > drop) {
+                c->cur[c->bey_b0].gap = 1;
+            } else {
+                c->bey_gap = 1;
+            }
         }
         c->bey_blo = (int16_t)lo;
         c->bey_bhi = (int16_t)hi;
@@ -3040,6 +3055,7 @@ static int mua_beyond(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags) {
     if (run && deck) {
         while (c->n_cur > c->bey_b0) {
             bey_note(c, c->cur[--c->n_cur].id);
+            c->bey_gap = 1;
         }
     }
     c->bey_b0 = c->n_cur;
@@ -3086,6 +3102,8 @@ int mua_stop(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags, moy_ui_spa
     s->quiet = (flags & STOP_QUIET) != 0;
     s->bare = 0;
     s->open = 0;
+    s->gap = c->bey_gap;            // stops given up between it and the one before it
+    c->bey_gap = 0;
     s->gen = 0;
     s->r_org = s->r_from = s->r_h = s->r_n = 0;
     s->r_x = s->r_kind = 0;
