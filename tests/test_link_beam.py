@@ -625,6 +625,28 @@ def test_an_offer_heard_a_channel_away_is_answered_where_its_sender_rests(tmp_pa
     assert wsb.notices.said[-1][0] == "Got Pong" and wsa.notices.said[-1][0] == "Sent Pong"
 
 
+@pytest.mark.parametrize("ch", [2, 6, 11])
+def test_a_free_sender_finds_a_pinned_receiver_beside_another_pinned_console(tmp_path, ch):
+    """A page a Zero serves is pinned to its router's channel and cannot walk
+    the channels as a free receiver does. A free sender that already
+    follows another pinned console, here on channel 4 (THE CHANNEL), still
+    probes while it offers, hears the receiver's beacon say it listens,
+    and offers where it is until the person's yes binds the two."""
+    air, clock, a, b, wsa, wsb = _setup(tmp_path)
+    b.wlan.ch, b.wlan.assoc = ch, True
+    c = tel._link(air, clock, b"\x03" * 6, name="Cy")
+    c.wlan.ch, c.wlan.assoc = 4, True
+    a.beam_send(wsa, _cart(wsa))
+    assert _run(a, b, wsa, wsb, clock, 15000, until=lambda: a.wlan.ch == 4, each=c.poll)
+    b.beam_receive(wsb)
+    assert _run(a, b, wsa, wsb, clock, 40000, until=lambda: wsb.confirm.open, each=c.poll)
+    _run(a, b, wsa, wsb, clock, 4000, each=c.poll)     # the person reads the question
+    assert a.wlan.ch == ch
+    wsb.confirm.yes()
+    assert _run(a, b, wsa, wsb, clock, 30000, until=_both_done(a, b), each=c.poll)
+    assert wsb.notices.said[-1][0] == "Got Pong" and wsa.notices.said[-1][0] == "Sent Pong"
+
+
 def test_an_offer_is_never_said_from_a_probe_channel(tmp_path):
     """A listening console that took an offer on the sender's probe tick
     would ask, answer and say its no where the sender is not."""

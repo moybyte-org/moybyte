@@ -21,6 +21,8 @@ static bool beam_holds_channel(const moy_match_t *m);
 static bool beam_hears(const moy_match_t *m, uint32_t now);
 static bool beam_keeps(const moy_match_t *m, uint32_t now);
 static bool beam_listens(const moy_match_t *m);
+static bool beam_receives(const moy_match_t *m);
+static bool beam_offers(const moy_match_t *m);
 static bool beam_takes(const moy_match_t *m);
 static int beam_rests(moy_match_t *m, uint32_t now);
 
@@ -843,6 +845,10 @@ static void beacon(moy_match_t *m) {
     }
     char tail[64];
     int t = gather_tail(m, tail, sizeof(tail));
+    if (beam_receives(m) && t + 2 < (int)sizeof(tail)) {
+        tail[t++] = '|';                // its receive state: a pinned one's sender comes to it
+        tail[t++] = 'r';
+    }
     if (t > 0 && n + t <= (int)(MOY_MATCH_FRAME - 3)) {
         memcpy(body + n, tail, (size_t)t);
         n += t;
@@ -1504,9 +1510,11 @@ static void on_beacon(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, 
     // a pinned peer it hears in it, so this console's beacon goes now rather
     // than at its own tick, which can fall outside that tick or be lost. One
     // with a port open answers any free console so, which may be glancing
-    // (THE GATHER).
+    // (THE GATHER), and so does one whose beam listens, as the sender of an
+    // offer probing for it may be (BEAMING A FILE).
     if (back && m->pinned && !p->pinned && !m->s.live
-            && ((m->cart[0] && strcmp(p->cart, m->cart) == 0) || moy_match_ports_open(m) > 0)) {
+            && ((m->cart[0] && strcmp(p->cart, m->cart) == 0) || moy_match_ports_open(m) > 0
+                || beam_listens(m))) {
         beacon(m);
     }
     if (p->proto == MOY_MATCH_PROTO && p->state == 3 && b < e && *b == '|') {
@@ -1541,10 +1549,13 @@ static void on_beacon(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, 
     }
     unsigned g = 0, xch = 0;
     char xname[sizeof(p->name)] = "";
+    p->receiving = false;
     while (b < e && *b == '|') {
         b++;
         char tag = b < e ? *b++ : 0;
-        if (tag == 'g') {
+        if (tag == 'r') {
+            p->receiving = true;
+        } else if (tag == 'g') {
             g = parse_u32(&b, e);
         } else if (tag == 'x') {
             xch = parse_u32(&b, e);
@@ -2002,6 +2013,21 @@ static uint8_t glance_next(moy_match_t *m, uint8_t rest, uint32_t now) {
     return GLANCE[0] != rest ? GLANCE[0] : GLANCE[1];
 }
 
+// The channel of the pinned peer heard last whose beacon says its beam
+// listens, 0 for none: the one receiver that cannot come to an offer.
+static int receiver_pinned(const moy_match_t *m, uint32_t now) {
+    const moy_match_peer_t *best = NULL;
+    for (int i = 0; i < MOY_MATCH_PEERS; i++) {
+        const moy_match_peer_t *p = &m->peers[i];
+        if (p->used && p->pinned && p->receiving && p->ch != 0
+                && (int32_t)(now - p->seen) <= MOY_MATCH_PEER_TTL_MS
+                && (best == NULL || (int32_t)(p->seen - best->seen) > 0)) {
+            best = p;
+        }
+    }
+    return best != NULL ? best->ch : 0;
+}
+
 static bool nearby_scans(const moy_match_t *m) {
     return m->state == 1 && m->lobby.role == MOY_LOBBY_NONE && !m->s.live;
 }
@@ -2106,6 +2132,22 @@ static void tune(moy_match_t *m, uint32_t now) {
     if (want == 0 && (beam_hears(m, now) || beam_keeps(m, now))) {
         want = m->ch;
     }
+    if (beam_offers(m) && !held) {
+        // An offer goes where a pinned receiver listens, which cannot come
+        // to it; with none heard, a sender following a pinned console
+        // still probes, so it hears one on another channel than that one.
+        int r = receiver_pinned(m, now);
+        if (r != 0) {
+            want = r;
+            follows = 0;
+        } else if (want != 0 && want == follows && ++m->probe >= MOY_MATCH_PROBE_EVERY) {
+            m->probe = 0;
+            m->away = true;
+            m->rest = (uint8_t)want;
+            want = PROBE[m->probe_at % sizeof(PROBE)];
+            m->probe_at = (uint8_t)((m->probe_at + 1u) % sizeof(PROBE));
+        }
+    }
     if (want == 0) {
         want = MOY_MATCH_HOME_CH;
         bool go = false;
@@ -2122,7 +2164,7 @@ static void tune(moy_match_t *m, uint32_t now) {
             want = PROBE[m->probe_at % sizeof(PROBE)];
             m->probe_at = (uint8_t)((m->probe_at + 1u) % sizeof(PROBE));
         }
-    } else if (want == follows && want != m->ch && m->ch == m->rest) {
+    } else if (!m->away && want == follows && want != m->ch && m->ch == m->rest) {
         // Leaving the channel it rested on for the one a pinned console is
         // on: the free consoles there hear where it goes (THE GATHER).
         beacon(m);
@@ -2568,6 +2610,18 @@ static int beam_rests(moy_match_t *m, uint32_t now) {
 
 static bool beam_listens(const moy_match_t *m) {
     return m->beam != NULL && m->beam->state == MOY_BEAM_LISTENING;
+}
+
+// The receive state, listening or holding the offer its person is asked
+// about: what its beacon says ("|r"), so the sender stays while it asks.
+static bool beam_receives(const moy_match_t *m) {
+    return beam_listens(m) || (m->beam != NULL && m->beam->state == MOY_BEAM_OFFERED);
+}
+
+// A sender's offer on the air, nobody bound yet.
+static bool beam_offers(const moy_match_t *m) {
+    return m->beam != NULL && m->beam->role == MOY_BEAM_SEND
+           && m->beam->state == MOY_BEAM_OFFERING;
 }
 
 // A bound receiver: its poll drains a window's chunks, not DRAIN_MAX frames.

@@ -428,6 +428,163 @@ def test_party_pack_on_the_page_and_on_a_console_meet(zero, mirror, party_cart, 
     print("party: the host saw its guest join: %s" % got[:2])
 
 
+# BEAMING A FILE (docs/netplay_v1.md §7) between the console and the page:
+# the page's desk at the browser's 1024x600, its system menu's Receive
+# nearby, and Files' rows and the verbs of a row's foot, FILES_VERB_STEP
+# apart and ending at FILES_VERB_X.
+BEAM_NAME = "beam_glass.txt"
+BEAM_MAKE = (
+    "import os\n_d = ws.carts_root[:ws.carts_root.rfind('/')] + '/files'\n"
+    "try:\n    os.mkdir(_d)\nexcept OSError:\n    pass\n"
+    "_b = bytearray(4096)\nfor _i in range(4096):\n    _b[_i] = (_i * 131 + 7) & 255\n"
+    "_f = open(_d + '/%s', 'wb')\nfor _i in range(12):\n    _f.write(_b)\n_f.close()\n"
+    "ws._beam_glass = _d" % BEAM_NAME)
+BEAM_SUM = ("(lambda h: [h(open(ws._beam_glass + p, 'rb').read()) for p in ('/%s', "
+            "'/Downloads/%s')])(lambda b: __import__('hashlib').sha256(b).digest().hex())"
+            % (BEAM_NAME, BEAM_NAME))
+BEAM_GONE = ("import os\nfor _p in ('/%s', '/Downloads/%s'):\n    try:\n"
+             "        os.remove(ws._beam_glass + _p)\n    except OSError:\n        pass"
+             % (BEAM_NAME, BEAM_NAME))
+PAGE_MENU, PAGE_RECEIVE, PAGE_FILES = (22, 20), (100, 134), (54, 240)
+FILES_PROJECTS, FILES_DOWNLOADS, FILES_FIRST = (420, 125), (420, 245), (680, 125)
+FILES_VERB_X, FILES_VERB_Y, FILES_VERB_STEP = 843, 522, 44
+BEAM_NOTICE = ("window.__moyState().then(function (s) { var n = s.notice_up; "
+               "return !!(n && /^%s/.test(n[0])); })")
+BEAM_STATE = ("window.__moyState().then(function (s) { return 'BEAM ' + JSON.stringify("
+              "{beam: s.link_stats && s.link_stats.beam, notice: s.notice_up}); })")
+
+
+def _verb_at(foot, verb):
+    """Where Files draws `verb` in a row's foot, whose verbs left to right
+    are `foot` (files_app.VERBS' order, Enter's verb last and rightmost)."""
+    return [FILES_VERB_X - FILES_VERB_STEP * (len(foot) - 1 - foot.index(verb)), FILES_VERB_Y]
+
+
+def _said(seen, start):
+    """The notice a page's BEAM state carried starts with `start`."""
+    return bool(seen and seen.get("notice") and seen["notice"][0].startswith(start))
+
+
+def _partner_answers(stop):
+    """The console's person says yes to the beam's question once it asks."""
+    while not stop.is_set():
+        if _partner_py("ws.link.beamer().asked"):
+            _partner_py("ws.confirm.answer()")
+            return
+        time.sleep(0.5)
+
+
+class _PartnerReceives:
+    """The peer in its receive state, its person answering yes, until
+    `end`, which waits for the answering thread to let go of the port."""
+
+    def __init__(self):
+        self.stop = threading.Event()
+        assert _partner_py("ws.link.beam_receive(ws)"), "the %s's receive state" % glass.PEER
+        self.t = threading.Thread(target=_partner_answers, args=(self.stop,), daemon=True)
+        self.t.start()
+
+    def end(self):
+        self.stop.set()
+        self.t.join(timeout=90)
+
+
+def _page_sends(zero, steps, load=True):
+    """`steps` from the page's desk that end on the verb SEND, on a page
+    loaded for them or (`load` False) the one already up; the page's
+    notice once the beam ends."""
+    steps = steps + [{"wait": 1500}, {"js": BEAM_STATE},
+                     {"waitFor": BEAM_NOTICE % "(Sent|Send stopped|Can)", "timeout": 120000},
+                     {"js": BEAM_STATE}]
+    if load:
+        out = _browse(zero, zero.url, sign_in(zero) + [{"wait": 4000}] + steps, None,
+                      query="?dev=1", check=False)
+    else:
+        out = zero.browser().run(steps, check=False)
+    return _tagged(out, "BEAM"), out
+
+
+@needs("headless")
+@peer_needs("console")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_a_file_beams_from_the_console_to_the_page_and_back(zero, mirror, tmp_path):
+    """The console sends a file to the page in its receive state (the page
+    pinned to its Zero's channel, which the console's offer must find), the
+    page's person takes it into Downloads, and the page sends it back from
+    there: the copy that returns is the file's bytes."""
+    _needs_password(zero)
+    _partner("desk")
+    _partner("py", "--exec", BEAM_MAKE)
+    stop = None
+    try:
+        steps = sign_in(zero) + [
+            {"wait": 4000}, {"tap": list(PAGE_MENU)}, {"wait": 800},
+            {"tap": list(PAGE_RECEIVE)}, {"wait": 1500},
+        ]
+        _browse(zero, zero.url, steps, tmp_path / "listen", query="?dev=1", check=False)
+        assert _partner_py("ws.link.beam_send_file(ws, ws._beam_glass + '/%s')" % BEAM_NAME)
+        out = zero.browser().run(card_up("/Receive %s/" % BEAM_NAME.replace(".", "\\."),
+                                         90000) + [
+            {"js": "cv.focus(), 'focused'"}, {"key": "ArrowRight"}, {"wait": 300},
+            {"key": "Enter"},
+            {"waitFor": BEAM_NOTICE % "(Got|Receive stopped|Can)", "timeout": 120000},
+            {"js": BEAM_STATE}], out=tmp_path / "got", check=False)
+        got = _tagged(out, "BEAM")
+        assert _said(got, "Got"), "the page took it: %s" % (got,)
+        stop = _PartnerReceives()
+        # On the page that took it (the browser's store is that page's): a
+        # tap selects Downloads and a second opens it.
+        sent, out = _page_sends(zero, [
+            {"tap": list(PAGE_FILES)}, {"wait": 1500}, {"tap": list(FILES_DOWNLOADS)},
+            {"wait": 500}, {"tap": list(FILES_DOWNLOADS)}, {"wait": 800},
+            {"tap": list(FILES_FIRST)}, {"wait": 800},
+            {"tap": _verb_at(("WITH", "MOVE", "SEND", "DEL", "OPEN"), "SEND")}], load=False)
+        (tmp_path / "beam.log").write_text(out)
+        assert _said(sent, "Sent"), "the page sent it: %s" % (sent,)
+        _until("the %s kept what came back" % glass.PEER, lambda: _partner_py(
+            "ws.link.beam_role() is None and __import__('os').stat(ws._beam_glass + "
+            "'/Downloads/%s')[6]" % BEAM_NAME), 30)
+        mine, back = _partner_py(BEAM_SUM)
+        assert mine == back, "the file came back as it went"
+    finally:
+        if stop is not None:
+            stop.end()
+        _partner("py", "ws.link.beam_stop(ws)")
+        _partner("py", "--exec", BEAM_GONE)
+        _partner("desk")
+
+
+@needs("headless")
+@peer_needs("console")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_a_cart_beams_from_the_page_to_the_console(zero, mirror, tmp_path):
+    """The page sends the first cart of its Projects to the console in its
+    receive state, which finds the page's channel, asks its person, checks
+    the streamed hash and lands the cart on its shelf beside its own."""
+    _needs_password(zero)
+    _partner("desk")
+    before = set(_partner_shelf("[c.get('path') for c in ws.carts.all]"))
+    stop = _PartnerReceives()
+    try:
+        sent, out = _page_sends(zero, [
+            {"tap": list(PAGE_FILES)}, {"wait": 1500}, {"tap": list(FILES_PROJECTS)},
+            {"wait": 800}, {"tap": list(FILES_FIRST)}, {"wait": 800},
+            {"tap": _verb_at(("SEND", "PLAY", "OPEN"), "SEND")}])
+        (tmp_path / "beam.log").write_text(out)
+        assert _said(sent, "Sent"), "the page sent it: %s" % (sent,)
+        landed = _until("the cart on the %s's shelf" % glass.PEER, lambda: [
+            p for p in _partner_shelf("[c.get('path') for c in ws.carts.all]")
+            if p not in before], 30)
+        assert _partner_py("ws.notice_up[0]").startswith("Got")
+    finally:
+        stop.end()
+        _partner("py", "ws.link.beam_stop(ws)")
+        for p in set(_partner_shelf("[c.get('path') for c in ws.carts.all]")) - before:
+            _partner("remove", p.rsplit("/", 1)[-1])
+        _partner("desk")
+    assert len(landed) == 1
+
+
 # Last: it leaves Moy Mesh's service holding the Zero's radio (asked to
 # `autostart`) until the module's give-back, which no match is played beside.
 @needs("headless", "lora")

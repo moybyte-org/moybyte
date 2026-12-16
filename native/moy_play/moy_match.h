@@ -86,7 +86,13 @@
 // a console takes an offer only while a person on it has opened the receive
 // state (moy_match_beam_listen), holds the first one it hears and asks its
 // person, or refuses it (moy_match_beam_refuse: no room). Its accept is a
-// NEED, which binds the two by MAC and beam id.
+// NEED, which binds the two by MAC and beam id. A free receiver walks the
+// channels to find an offer; a pinned one (a page a Zero serves, on its
+// router's channel) cannot, so a console in the receive state says so in
+// its beacon ("|r") while it listens and while it asks, and an offering
+// sender goes to the channel of the pinned one heard last saying it. To hear
+// one, a sender that follows another pinned console keeps probing while it
+// offers (THE CHANNEL's follow would otherwise hold it there).
 //   THE BYTES RIDE THE RELIABLE LANE'S STREAM (native/moy_net/moy_radio.h,
 // A STREAM: the window, the receiver's acks, the resend and the found pace
 // are its, #350). Each side holds one ring of BEAM_RING bytes whatever the
@@ -446,6 +452,7 @@ typedef struct {
     uint8_t hz;                         // the tick it says it can hold; 0 unsaid (30)
     uint8_t ch;                         // the channel it beacons on; 0 unsaid
     bool pinned;                        // ...an associated station's, which it cannot leave
+    bool receiving;                     // its beam listens for an offer ("|r", BEAMING A FILE)
 } moy_match_peer_t;
 
 // A send budget: `credit` in thousandths of a frame, refilled from the ms

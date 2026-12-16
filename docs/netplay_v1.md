@@ -647,7 +647,13 @@ a game takes the radio (`EspNowLink.start`), and a beam holds the channel
 while it is bound, as a peer on the cart does (§2's probes): a free station
 stays on the channel its beam's peer was last heard on
 (`MOY_MATCH_BEAM_HERE_MS`), which is where an offer taken on a probe tick
-came from. While a bound beam's peer is heard where it rests the link
+came from. A receiver pinned to its router's channel (the page a Zero
+serves) cannot walk to an offer, so the receive state says itself in the
+console's beacon while it listens and while it asks, and a sender offers
+on the channel of the pinned receiver it heard last; one that follows
+another pinned console keeps probing while it offers, so it hears the
+receiver (2026-12-16, #350: a CoreS3 following a P4 pinned to channel 4
+never reached a page on its Zero's channel). While a bound beam's peer is heard where it rests the link
 asks the radio nothing (`tune`, 2026-11-19): on the Waveshare P4 the
 channel's read is two round trips to the C6 over the link the chunks arrive
 by, and with them a beam into that console stopped the C6 answering a few
@@ -666,7 +672,9 @@ over forty seeds, a console not receiving, a decline, a sender gone
 mid-transfer, a beam nobody tends, the receive state's give-up, the game's
 precedence, an inert link, and the shell's half (the system menu's row, the
 dialog's keys, the shelf, the first-run ask, Files' Send). The stream under
-it, over two consoles' lanes, is `tests/test_radio_lanes.py`'s.
+it, over two consoles' lanes, is `tests/test_radio_lanes.py`'s. On glass,
+the pair stage (`tests/glass/test_pair.py`) beams a file from the console
+to its Zero's page and back, and a cart from the page to the console.
 
 ## 8. Where the numbers live
 

@@ -132,6 +132,7 @@ class moy_match_peer_t(_c.Structure):
         ("hz", _c.c_uint8),
         ("ch", _c.c_uint8),
         ("pinned", _c.c_bool),
+        ("receiving", _c.c_bool),
     ]
 
 
