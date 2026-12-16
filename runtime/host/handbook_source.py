@@ -405,7 +405,7 @@ def build(root=ROOT):
         if p.get("example_cart"):
             payload["cart"] = p["example_cart"]
         body = _deflate(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
-        lines.append("\t".join((pid, kind, p.get("group", ""), p["title"], p.get("tab", ""),
+        lines.append("\t".join((pid, kind, p.get("group", "").replace("_", " "), p["title"], p.get("tab", ""),
                                 " ".join(p.get("also", ())), str(len(blob)), str(len(body)))))
         blob += body
     return {"INDEX": "\n".join(lines), "BOOK": bytes(blob), "WBITS": WBITS,

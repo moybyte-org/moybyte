@@ -24,7 +24,9 @@
         "theme",
         "damage",
         "clipboard",
-        "prefs"
+        "prefs",
+        "carts",
+        "nav"
       ]
     },
     "permissions": [

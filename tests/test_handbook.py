@@ -44,7 +44,9 @@ def test_every_verb_of_the_api_doc_has_a_page_and_the_parts_their_pages():
     assert [BOOK.title(p) for p in BOOK.pages("first")] == [
         "Draw a hero", "Build a room", "Make it move", "Add a sound", "Play, save and name it"]
     assert [BOOK.title(p) for p in BOOK.pages("tricks")] == [
-        "Boxes that touch", "Damage and safe time", "Sparks", "Juice", "Music and sounds"]
+        "Walls that stop you", "Jumping and gravity", "Scrolling camera",
+        "Boxes that touch", "Damage and safe time", "Sparks", "Juice",
+        "Music and sounds", "Title screen and game over", "Save your best score"]
     assert [BOOK.title(p) for p in BOOK.pages("start")] == [
         "Welcome", "Find your way", "The desk", "The home", "Play a game", "The apps",
         "Paint and My Art", "Music", "Editor Junior", "The Editor", "Blocks", "Get Carts",
@@ -785,7 +787,7 @@ def test_start_heres_pictures_are_frames_of_the_console_every_step_names_one_the
         assert img is not None and len(img.pix) == img.w * img.h and max(img.pix) < 64
         assert BOOK.picture_size(name) == (img.w, img.h)
     data = handbook_source.build()
-    assert sum(len(v[2]) for v in data["PICS"].values()) < 8 * 1024    # every image that carries the book holds them
+    assert sum(len(v[2]) for v in data["PICS"].values()) < 17 * 1024    # within the proposal's ~17 KB flash budget
     src = handbook_source.pages("## A\n<!-- id=a -->\n### S\n<!-- picture=nowhere -->\nWords.\n", "start.md")
     assert src[0]["steps"][0]["img"] == "nowhere"
     real = handbook_source._read
@@ -1033,3 +1035,33 @@ def test_four_cheat_sheets_exist_and_render_on_lookup(tmp_path):
         for _ in range(3):
             drv.frame(DT)
         assert H.s.pid == pid
+
+
+def test_phase4_art_try_it_and_ten_recipes_open_in_editor(tmp_path):
+    """Phase 4: Every coding step in First game has a Try it nudge, all art
+    assets inflate, and every Do recipe names a real seeded cart that Open in
+    Editor opens."""
+    import handbook_app as H
+    for name in ("island_hero", "card_doodle", "card_zip", "card_grim", "card_boom", "card_cog",
+                 "moy_smile", "moy_tip", "moy_cheer", "moy_think",
+                 "strip_hero", "strip_brick", "strip_coin", "strip_slime"):
+        img = BOOK.picture(name)
+        assert img is not None and len(img.pix) == img.w * img.h and max(img.pix) < 64, name
+    for pid in BOOK.pages("first"):
+        for st in BOOK.body(pid)["s"]:
+            if st.get("c"):
+                assert st.get("try"), "%s coding step missing Try it nudge" % pid
+    tricks = BOOK.pages("tricks")
+    assert len(tricks) == 10
+    for pid in tricks:
+        b = BOOK.body(pid)
+        cid = b.get("cart", "")
+        assert cid and (ROOT / "system_carts" / (cid + ".moy")).is_dir(), (pid, cid)
+    # Open a recipe and trigger Open in Editor on a seeded console.
+    ws, drv, app = _book(tmp_path, "aabb", code=True)
+    assert H.s.has_example and "Star Catcher" in H.s.example_title
+    app.engine.run_action(app.engine.actions["open_example"], (), "host")
+    ws.mark_dirty()
+    for _ in range(4):
+        drv.frame(DT)
+    assert "menu" in ws.wm.windows or ws.screen == "menu"

@@ -73,6 +73,8 @@ def _build_state():
         menu=False,
         query="",
         has_next_ch=False, next_ch_label="",
+        has_card=False, card_sub="",
+        has_example=False, example_title="",
         is_verb=False, verb_group="", verb_sig="",
         verb_args=ui.model(key="k", k="", name="", desc=""),
         has_args=False,
@@ -123,14 +125,20 @@ _shot_seq = [0]
 _want = [None]                  # (page, deep) the console asked for since the book opened
 _mode = [False, False]          # [two-pane desk, opened deep by Editor]
 _room = [0, 0, 1, False]        # [w, h, fs, desk]
-_jump_step = [None]             # target step index to scroll to after next layout
-_jump_y = [None]                # target pixel scroll_y to restore after next layout
+_jump_steps = {}                # id(engine) -> target step index to scroll to after next layout
+_jump_ys = {}                   # id(engine) -> target pixel scroll_y to restore after next layout
 _next_pid = [""]                # next chapter id for the chapter footer button
 _active_code = ["code"]         # which code editor key received the last mouse/context press
 _last_sy = [0]                  # last observed scroll_y of "chapter"
 _resume = ["", 0, 0]            # persisted (pid, step_i, scroll_y) for Continue reading
 _prefs_ref = [None]             # active HandbookAppLayer's ctx.prefs handle
+_carts_ref = [None]             # active HandbookAppLayer's ctx.carts handle
+_nav_ref = [None]               # active HandbookAppLayer's ctx.nav handle
 _see_ids = [""] * MAX_SEE       # destination pids for the current verb's See also chips
+_page_card = [""]               # guardian card image name for current chapter
+_page_num = [0]                 # 1-based chapter number (0 if none)
+_example_id = [""]              # seeded cart id for current Do recipe's "Open in Editor"
+_moy_poses = ["moy_tip"] * MAX_STEPS
 
 
 def _trail_of(eng=None):
@@ -264,7 +272,13 @@ def searched():
 
 def _steps(pid):
     if _body[0] != pid:
-        _body[0], _body[1] = pid, book().body(pid)["s"] if pid else ()
+        _body[0], _body[1] = pid, book().body(pid) if pid else {"s": ()}
+    return _body[1]["s"]
+
+
+def _page_body(pid):
+    if _body[0] != pid:
+        _body[0], _body[1] = pid, book().body(pid) if pid else {"s": ()}
     return _body[1]
 
 
@@ -303,12 +317,27 @@ def _sync_body_sizes():
 
 def _load_steps():
     steps = _steps(s.pid)
+    pbody = _page_body(s.pid)
     n = min(len(steps), MAX_STEPS)
     s.step_n = n
     s.multi_step = n > 1
     s.copied = False
     s.copied_i = -1
     b = book()
+    card_name = pbody.get("card", "")
+    _page_card[0] = card_name if (card_name and b.picture_size(card_name)) else ""
+    first_pages = b.pages("first")
+    _page_num[0] = (first_pages.index(s.pid) + 1) if s.pid in first_pages else 0
+    s.has_card = bool(_page_card[0])
+    s.card_sub = ("Chapter %02d · Make your first game" % _page_num[0]) if _page_num[0] else (b.group(s.pid) or "Game recipe")
+    ex_id = pbody.get("cart", "")
+    _example_id[0] = ex_id
+    s.has_example = bool(ex_id)
+    if ex_id:
+        nice = ex_id.split(".")[-1].replace("_", " ").title()
+        s.example_title = "Read it in a real game: %s" % nice
+    else:
+        s.example_title = ""
     is_v = b.has(s.pid) and b.kind(s.pid) == "verbs"
     s.is_verb = is_v
     s.verb_group = b.group(s.pid) if is_v else ""
@@ -364,6 +393,7 @@ def _load_steps():
         has_p = bool(st.get("pic") and has_c) or img_sz is not None or has_cv
         any_pic = any_pic or has_p
         tip = st.get("try", "")
+        _moy_poses[i] = "moy_" + st.get("moy", "tip")
         setattr(s, "s%d_try" % i, tip)
         setattr(s, "s%d_tl" % i, [{"k": str(idx), "to": to} for idx, to in enumerate(st.get("tl", ()))])
         setattr(s, "s%d_has_t" % i, bool(tip))
@@ -473,16 +503,17 @@ def show_page(pid, step=0, scroll_y=None):
     _load_steps()
     _sync_step_meta(step)
     _sync_crumb()
+    eid = id(ui._NOW.app)
     if scroll_y is not None:
-        _jump_y[0] = max(0, int(scroll_y))
-        _jump_step[0] = None
-        _last_sy[0] = _jump_y[0]
+        _jump_ys[eid] = max(0, int(scroll_y))
+        _jump_steps.pop(eid, None)
+        _last_sy[0] = _jump_ys[eid]
     elif step > 0:
-        _jump_step[0] = step
-        _jump_y[0] = None
+        _jump_steps[eid] = step
+        _jump_ys.pop(eid, None)
     else:
-        _jump_y[0] = 0
-        _jump_step[0] = None
+        _jump_ys[eid] = 0
+        _jump_steps.pop(eid, None)
         _last_sy[0] = 0
     _save_resume()
 
@@ -620,8 +651,9 @@ def prev():
     if s.step_i > 0:
         s.copied = False
         s.copied_i = -1
-        _jump_step[0] = s.step_i - 1
-        _jump_y[0] = None
+        eid = id(ui._NOW.app)
+        _jump_steps[eid] = s.step_i - 1
+        _jump_ys.pop(eid, None)
         _sync_step_meta(s.step_i - 1)
 
 
@@ -629,9 +661,22 @@ def next_step():
     if s.step_i + 1 < s.step_n:
         s.copied = False
         s.copied_i = -1
-        _jump_step[0] = s.step_i + 1
-        _jump_y[0] = None
+        eid = id(ui._NOW.app)
+        _jump_steps[eid] = s.step_i + 1
+        _jump_ys.pop(eid, None)
         _sync_step_meta(s.step_i + 1)
+
+
+def open_example():
+    """Open the Do recipe's real example cart directly in the Editor."""
+    ex_id = _example_id[0]
+    carts, nav = _carts_ref[0], _nav_ref[0]
+    if not ex_id or carts is None or nav is None:
+        return
+    for c in carts.all():
+        if c.get("id") == ex_id:
+            nav.edit(c)
+            return
 
 
 def next_chapter():
@@ -688,6 +733,7 @@ ui.action("resume", "Continue", resume_reading, hint="")
 ui.action("open_shelf", "Open", open_shelf, takes="arg", hint="")
 ui.action("open_quick", "Open", open_quick, takes="arg", hint="")
 ui.action("see_chip", "Open", see_chip, takes="arg", hint="")
+ui.action("open_example", "Open in Editor", open_example, when="has_example", off="hide", hint="")
 ui.action("prev", "Prev step", prev, when="has_prev", off="grey", hint="")
 ui.action("next", "Next step", next_step, when="has_next", off="grey", hint="")
 ui.action("next_chapter", "Next chapter", next_chapter, when="has_next_ch", off="hide", hint="")
@@ -722,6 +768,8 @@ def _get_shot(cv, pid, step_i):
     if st.get("c"):
         try:
             lay = _hb.run(cv, st["c"], st.get("f", 1), book())
+            if lay is not None and st.get("ann"):
+                _draw_annotations(lay, st["ann"])
         except Exception:  # noqa: BLE001
             lay = None
     elif st.get("img"):
@@ -729,6 +777,75 @@ def _get_shot(cv, pid, step_i):
     _shot_seq[0] += 1
     _shots[key] = (_shot_seq[0], lay)
     return lay
+
+
+def _draw_annotations(lay, spec):
+    """Draw crisp 1-px MOY64 doodle annotations (`ring:x,y,r,c;tag:x,y,text,c`)
+    directly onto the 160x120 stage layer."""
+    for part in spec.split(";"):
+        part = part.strip()
+        if not part or ":" not in part:
+            continue
+        kind, body = part.split(":", 1)
+        vals = body.split(",")
+        try:
+            if kind == "ring" and len(vals) >= 4:
+                lay.circb(int(vals[0]), int(vals[1]), int(vals[2]), int(vals[3]))
+            elif kind == "tag" and len(vals) >= 4:
+                tx, ty, txt, col = int(vals[0]), int(vals[1]), vals[2], int(vals[3])
+                tw = len(txt) * 8 + 6
+                lay.rect(tx, ty, tw, 12, 0)
+                lay.rectb(tx, ty, tw, 12, col)
+                lay.print(txt, tx + 3, ty + 2, col)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+# Compact 5x7 chunky bitmap digits for two-tone chapter numerals ("01".."05").
+_DIGITS = {
+    "0": (0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E),
+    "1": (0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E),
+    "2": (0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F),
+    "3": (0x0E, 0x11, 0x01, 0x06, 0x01, 0x11, 0x0E),
+    "4": (0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02),
+    "5": (0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E),
+    "6": (0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E),
+    "7": (0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08),
+    "8": (0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E),
+    "9": (0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C),
+}
+
+
+def _draw_chapter_digits(cv, num, x, y, scale):
+    txt = "%02d" % num
+    ox = x
+    for ch in txt:
+        rows = _DIGITS.get(ch, _DIGITS["0"])
+        for ry, bits in enumerate(rows):
+            for rx in range(5):
+                if bits & (1 << (4 - rx)):
+                    cv.rect(ox + rx * scale + scale, y + ry * scale + scale, scale, scale, 1)
+                    cv.rect(ox + rx * scale, y + ry * scale, scale, scale, 10 if ry < 4 else 9)
+        ox += 6 * scale
+
+
+def draw_chapter_card(cv, x, y, w, h):
+    if _page_card[0]:
+        _draw_named_pic(cv, _page_card[0], x, y, w, h)
+
+
+def draw_chapter_num(cv, x, y, w, h):
+    if _page_num[0] > 0:
+        sc = 3 if _room[3] else 2
+        _draw_chapter_digits(cv, _page_num[0], x + 2, y + max(0, (h - 7 * sc) // 2), sc)
+
+
+def _moy_draw(step_i):
+    def draw(cv, x, y, w, h):
+        pose = _moy_poses[step_i]
+        if not _draw_named_pic(cv, pose, x, y, w, h):
+            _draw_named_pic(cv, "moy_tip", x, y, w, h)
+    return draw
 
 
 def _draw_named_pic(cv, name, x, y, w, h, fallback_color=None):
@@ -969,8 +1086,11 @@ def _step_card(i):
                       reads=["pic_gen", "pid"], mark=False, shown="s%d_side" % i)
         ui.canvas("pic_u%d" % i, _pic_draw(i), h="{s%d_pic_h}" % i,
                   reads=["pic_gen", "pid"], mark=False, shown="s%d_pic_u" % i)
-        with ui.group("", look="card", shown="s%d_has_t" % i):
-            ui.text_view("s%d_try" % i, face="ui", wrap="word", links="s%d_tl" % i, on="follow")
+        with ui.split("row", sizes="{@desk?36 1*:20 1*}", gap=_GAP, pad=0, shown="s%d_has_t" % i):
+            ui.canvas("moy%d" % i, _moy_draw(i), h="{@desk?32:16}", reads=["pid"], mark=False)
+            ui.label("Moy's tip", face="caption", tone="value")
+        ui.text_view("s%d_try" % i, face="ui", wrap="word", links="s%d_tl" % i, on="follow",
+                     shown="s%d_has_t" % i)
 
 
 def _verb_cards():
@@ -1000,9 +1120,20 @@ def _chapter_body(pad=0, shown=None):
                 ui.canvas("sticky_dots", draw_sticky_dots, h=16, reads=["step_i", "step_n"], mark=False)
             ui.canvas("sticky_bar", draw_sticky_bar, h=2, reads=["step_i", "step_n"], mark=False)
         with ui.scroll("chapter"):
+            with ui.group("", look="card", shown="has_card"):
+                with ui.split("row", sizes="{@desk?44 1* 160:26 1* 80}", gap=_GAP, pad=4):
+                    ui.canvas("ch_num", draw_chapter_num, h="{@desk?28:18}", reads=["pid"], mark=False)
+                    with ui.group(""):
+                        ui.label("{title}", face="title")
+                        ui.label("{card_sub}", face="caption", tone="dim")
+                    ui.canvas("ch_card", draw_chapter_card, h="{@desk?72:36}", reads=["pid", "pic_gen"], mark=False)
             for i in range(MAX_STEPS):
                 _step_card(i)
             _verb_cards()
+            with ui.group("", look="card", shown="has_example"):
+                with ui.split("row", sizes="{@desk?1* 148:1* 116}", gap=_GAP, pad=0):
+                    ui.label("{example_title}", face="caption", tone="value", wrap="word")
+                    ui.button("open_example", label="Open in Editor", kind="primary")
             ui.button("next_chapter", label="{next_ch_label}", kind="primary", shown="has_next_ch")
 
 
@@ -1049,12 +1180,15 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
     """The Handbook's Layer: Book Home, Continue persistence, scroll-driven
     sticky step bar, step-jump keys, and Editor deep links."""
 
-    NEEDS = ("surface", "theme", "damage", "clipboard", "prefs")
+    NEEDS = ("surface", "theme", "damage", "clipboard", "prefs", "carts", "nav")
     _back_to = None
     _two = False
+    _drawn_step = (-1, "")
 
     def open(self):
         _prefs_ref[0] = self.ctx.prefs
+        _carts_ref[0] = self.ctx.carts
+        _nav_ref[0] = self.ctx.nav
         for i in range(MAX_STEPS):
             ed = self.engine.s._v[_cname(i)]
             ed.read_only = True
@@ -1200,7 +1334,9 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
         e = self.engine
         if e._x is None or s.step_n <= 1:
             return ()
-        r0 = e._x.rect("sh0")
+        r0 = e._x.rect("ch_num") if s.has_card else None
+        if r0 is None:
+            r0 = e._x.rect("sh0")
         if r0 is None:
             return ()
         y0 = r0[1]
@@ -1215,13 +1351,23 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
         r = self.content(cv)
         fs = max(1, getattr(cv, "font_scale", 1))
         e = self.engine
+        eid = id(e)
         if r[2] != _room[0] or r[3] != _room[1] or fs != _room[2] or self.desk != _room[3]:
             _room[0], _room[1], _room[2], _room[3] = r[2], r[3], fs, self.desk
             e.run(_fit, action="console")
             ui.commit(e)
-        if _jump_y[0] is not None:
-            e.scroll_to("chapter", _jump_y[0])
-            _jump_y[0] = None
+        jy = _jump_ys.pop(eid, None)
+        if jy is not None:
+            e.scroll_to("chapter", jy)
+        in_chapter = (_mode[0] and not s.show_home) or len(e.pages) >= 2
+        if in_chapter and s.step_n > 1 and eid in _jump_steps:
+            ys = self._step_ys()
+            if ys:
+                js = _jump_steps.pop(eid)
+                ti = max(0, min(js, len(ys) - 1))
+                e.scroll_to("chapter", ys[ti])
+                _last_sy[0] = ys[ti]
+                self._drawn_step = (ti, s.pid)
         uitree_app.App.draw(self, dt)
         in_chapter = (_mode[0] and not s.show_home) or len(e.pages) >= 2
         if not in_chapter:
@@ -1231,23 +1377,23 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
         if s.step_n > 1:
             ys = self._step_ys()
             if ys:
-                if _jump_step[0] is not None:
-                    ti = max(0, min(_jump_step[0], len(ys) - 1))
-                    _jump_step[0] = None
+                js = _jump_steps.pop(eid, None)
+                if js is not None:
+                    ti = max(0, min(js, len(ys) - 1))
                     e.scroll_to("chapter", ys[ti])
                     _last_sy[0] = ys[ti]
-                    self._damage.all()
+                    self._drawn_step = (ti, s.pid)
                 else:
                     cur = 0
                     for i, ry in enumerate(ys):
                         if ry <= sy + 24:
                             cur = i
-                    if cur != s.step_i:
+                    if (cur, s.pid) != self._drawn_step:
+                        self._drawn_step = (cur, s.pid)
                         def _upd():
                             _sync_step_meta(cur)
                         e.run(_upd, action="console")
                         ui.commit(e)
-                        self._damage.all()
 
     def back(self):
         if _trail_of(self.engine):
@@ -1294,6 +1440,8 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
             _last_sy[0] = self.engine.scroll_y("chapter")
         _save_resume(update_ui=False)
         _prefs_ref[0] = None
+        _carts_ref[0] = None
+        _nav_ref[0] = None
         uitree_app.App.close(self)
         _want[0] = None
         del _trail_of(self.engine)[:]

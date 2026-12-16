@@ -4720,11 +4720,19 @@ static UIT_OWN_FRAME void draw_canvas(uit_t *e, moy_ui_ctx_t *c, const moy_ui_si
         put_cell(e, k, model, row, at); // in a list's body: its row's (`uit_rect`'s ROWKEY/KEY)
     canvas_drew(e, k);
     if (e->draw_fn && !c->pa_none) {
-        int32_t saved[4];
-        if (!e->in_scroll || scroll_clip_push(c, s, saved))
+        if (e->in_scroll) {
+            if (c->pic_clip.w <= 0 || c->pic_clip.h <= 0
+                || c->pa_box.y + c->pa_box.h <= c->pic_clip.y
+                || c->pa_box.y >= c->pic_clip.y + c->pic_clip.h)
+                return;
+            int32_t vc[4] = {c->pic_clip.x, c->pic_clip.y, c->pic_clip.w, c->pic_clip.h};
+            memcpy(e->draw_clip, vc, sizeof e->draw_clip);
+            e->draw_clip_on = 1;
             canvas_draw(e, k, model, row, r[0], r[1], r[2], r[3]);
-        if (e->in_scroll)
-            scroll_clip_pop(s, saved);
+            e->draw_clip_on = 0;
+        } else {
+            canvas_draw(e, k, model, row, r[0], r[1], r[2], r[3]);
+        }
     }
 }
 
@@ -6452,11 +6460,19 @@ static void draw_canvas_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, in
     put_rect(e, k, at);
     canvas_drew(e, k);
     if (e->draw_fn && !c->pa_none) {
-        int32_t saved[4];
-        if (!e->in_scroll || scroll_clip_push(c, s, saved))
+        if (e->in_scroll) {
+            if (c->pic_clip.w <= 0 || c->pic_clip.h <= 0
+                || c->pa_box.y + c->pa_box.h <= c->pic_clip.y
+                || c->pa_box.y >= c->pic_clip.y + c->pic_clip.h)
+                return;
+            int32_t vc[4] = {c->pic_clip.x, c->pic_clip.y, c->pic_clip.w, c->pic_clip.h};
+            memcpy(e->draw_clip, vc, sizeof e->draw_clip);
+            e->draw_clip_on = 1;
             canvas_draw(e, k, model, row, got[0], got[1], got[2], got[3]);
-        if (e->in_scroll)
-            scroll_clip_pop(s, saved);
+            e->draw_clip_on = 0;
+        } else {
+            canvas_draw(e, k, model, row, got[0], got[1], got[2], got[3]);
+        }
     }
 }
 

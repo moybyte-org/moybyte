@@ -6112,7 +6112,14 @@ void moy_ui_api_scroll_to(moy_ui_ctx_t *c, moy_ui_span_t id, int32_t y) {
     if (y > 32767) {
         y = 32767;
     }
-    moy_ui_keep_t *k = mua_keep(c, mua_hash(id.p, id.n, SCROLL_SALT), MOY_UI_KEEP_PAGE);
+    uint32_t rid = mua_hash(id.p, id.n, SCROLL_SALT);
+    moy_ui_keep_t *k = mua_keep_of(c, rid);
+    if (k == NULL) {
+        if (y == 0) {
+            return;                     // a fresh scroll region already opens at 0 (keep page_new = 1)
+        }
+        k = mua_keep(c, rid, MOY_UI_KEEP_PAGE);
+    }
     if (k == NULL) {
         return;
     }

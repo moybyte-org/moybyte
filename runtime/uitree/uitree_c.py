@@ -2038,8 +2038,8 @@ class CEditorEngine(CEngine, _ed.Engine):
         cv = self.cv
         outer = self.clip_to
         k = self._row_clip
-        if model >= 0 and self._x.draw_clip(k):
-            # a table's part: what of its row the view shows, inside the host's clip
+        if self._x.draw_clip(k):
+            # a table's part or scrolled canvas: what of its rect the view shows, inside the host's clip
             if outer is not None:
                 x0 = max(k[0], outer[0])
                 y0 = max(k[1], outer[1])
