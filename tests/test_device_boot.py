@@ -387,6 +387,8 @@ def test_an_unreadable_store_degrades_to_the_embedded_carts(capsys):
     out = capsys.readouterr().out
     assert "Moybyte SD carts unavailable: no card" in out
     assert "Moybyte using built-in carts" in out
+    assert boot.card_trouble == "builtins", "the read-only floor is said on the desk"
+    assert boot.card_why.startswith("SD carts: "), boot.card_why
 
 
 def test_a_cardless_board_keeps_a_writable_store_on_internal_flash(capsys):
@@ -425,13 +427,15 @@ def test_a_mounted_card_whose_store_fails_is_said_on_the_desk(capsys):
     assert "Moybyte SD carts unavailable: no card" in capsys.readouterr().out
 
 
-def test_an_internal_store_that_fails_is_no_card_trouble():
+def test_an_internal_store_that_fails_is_the_builtins_verdict():
     """With no second store the root is the internal one: its failure reaches
-    the read-only floor, and says nothing about a card."""
+    the read-only floor, which the desk is told as "builtins" (not a card's
+    verdict), with the store's failure exact."""
     boot, _, _ = _boot()
-    boot.load_carts(FakeStore(raise_on="ensure_dirs"), [{"title": "s"}],
-                    root="/moy/carts", media="flash")
-    assert boot.card_trouble is None
+    _carts, root = boot.load_carts(FakeStore(raise_on="ensure_dirs"), [{"title": "s"}],
+                                   root="/moy/carts", media="flash")
+    assert root is None and boot.card_trouble == "builtins"
+    assert boot.card_why == "flash carts: OSError: no card", boot.card_why
 
 
 def test_the_fallback_store_runs_without_the_boards_session():
@@ -1203,4 +1207,4 @@ def test_a_fresh_boot_tells_the_desk_what_the_card_store_did():
     a fresh boot only: a return start is the same boot's VM back."""
     src = SPINE.read_text(encoding="utf-8")
     tail = src.split("report_update(ws, lambda m: log(\"OTA\", m))", 1)[1]
-    assert tail.lstrip().startswith("ws.notices.card_trouble(boot.card_trouble)")
+    assert tail.lstrip().startswith("ws.notices.card_trouble(boot.card_trouble, boot.card_why)")

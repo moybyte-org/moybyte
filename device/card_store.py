@@ -120,6 +120,7 @@ def carts_loader(make_card, seed_carts, card_root, flash_root, ota_dir,
         ok = mount(make_card, mount_point, tag, say=boot.say)
         if WHY == NO_FILESYSTEM and not _asking():
             boot.card_trouble = "format"
+            boot.card_why = STATUS
         carts, root = boot.load_carts(
             store, seed_carts,
             root=card_root if ok else flash_root,

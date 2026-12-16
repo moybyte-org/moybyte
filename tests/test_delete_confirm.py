@@ -340,7 +340,7 @@ def test_a_verb_that_loses_something_is_the_danger_button(tmp_path):
 
 
 @pytest.mark.parametrize("sys_size", [None, (1024, 600)], ids=["tdeck", "p4"])
-@pytest.mark.parametrize("kind", ["errors", "format"])
+@pytest.mark.parametrize("kind", ["errors", "format", "builtins"])
 def test_a_card_in_trouble_is_told_once_and_ok_dismisses_it(tmp_path, sys_size, kind):
     """The boot's card verdict (`Notices.card_trouble`): a dialog with OK over
     the home, its title and lines the verdict's; OK (or any cancel) takes it
@@ -349,12 +349,13 @@ def test_a_card_in_trouble_is_told_once_and_ok_dismisses_it(tmp_path, sys_size, 
     ws = build_ws(tmp_path, sys_size=sys_size)
     drv = _drv(ws)
     assert ws.notices.card_trouble(None) is False and not ws.confirm.open
-    assert ws.notices.card_trouble(kind)
+    why = "SD carts: OSError: [Errno 5] EIO"
+    assert ws.notices.card_trouble(kind, why)
     _frames(drv)
     c = ws.confirm
     title, rows = console_notices.CARD_TROUBLE[kind]
     assert c.open and c.verb == "tell" and c.title == title
-    assert c.line_rows() == rows
+    assert c.line_rows() == rows + ((why, "dim"),), "the cause exact, last and whole"
     assert c.focused == "OK"
     x, y, w, h = c._host.box("OK")
     assert 0 <= x and x + w <= ws.sys_canvas.w and y + h <= ws.sys_canvas.h
@@ -366,15 +367,23 @@ def test_a_card_in_trouble_is_told_once_and_ok_dismisses_it(tmp_path, sys_size, 
 
 
 def test_the_card_errors_name_what_the_user_must_know():
-    """The facts the words keep: the card has errors, the console is on its
-    own memory, the carts are still on the card, copy them on a computer,
-    then reformat or try another card."""
+    """The facts the words keep (docs/os_voice_v1.md §5, a dead end): what
+    happened, that the console is on its own memory and the carts are still
+    on the card, and what to do -- copy them on a computer, then reformat or
+    try another card; never the banned words, never in the danger tone."""
     from runtime import console_notices
     title, rows = console_notices.CARD_TROUBLE["errors"]
     words = " ".join([title] + [t for t, _tone in rows])
-    for fact in ("card has errors", "its own memory", "still on the card",
+    for fact in ("Can't use this card", "its own memory", "still on the card",
                  "on a computer", "reformat", "another card"):
         assert fact in words, fact
     title, rows = console_notices.CARD_TROUBLE["format"]
     words = " ".join([title] + [t for t, _tone in rows])
     assert "FAT32 or exFAT" in words and "its own memory" in words
+    title, rows = console_notices.CARD_TROUBLE["builtins"]
+    words = " ".join([title] + [t for t, _tone in rows])
+    assert "built-in carts" in words and "Restart Moybyte" in words
+    for title, rows in console_notices.CARD_TROUBLE.values():
+        words = " ".join([title] + [t for t, _tone in rows]).lower()
+        assert not any(b in words for b in ("error", "fail", "invalid", "wrong")), words
+        assert all(tone != "danger" for _t, tone in rows)

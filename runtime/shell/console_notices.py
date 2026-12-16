@@ -50,16 +50,21 @@ def notice_icon(kind):
 STOP_POLL_MS = 50               # how often Stop & play looks for the music's end
 STOP_QUIET_MS = 3000            # and how long it waits for it
 
-# The card's trouble on the desk (`Notices.card_trouble`): a title, and its
-# lines as (line, tone) rows.
+# The store's trouble on the desk (`Notices.card_trouble`): a title (what
+# happened), and its lines as (line, tone) rows: what it means, then what to
+# do. The cause exact follows them, dim, where the boot kept one.
 CARD_TROUBLE = {
-    "errors": ("Your card has errors", (
+    "errors": ("Can't use this card", (
         ("Moybyte is using its own memory for now. Your carts are still on the card.", "plain"),
         ("Copy what you need from the card on a computer, then reformat it or try "
          "another card.", "dim"))),
     "format": ("This card can't be read", (
         ("Moybyte is using its own memory for now.", "plain"),
         ("Reformat the card as FAT32 or exFAT on a computer.", "dim"))),
+    "builtins": ("Can't save this time", (
+        ("Moybyte couldn't open its memory, so it started with its built-in carts "
+         "and can't keep changes.", "plain"),
+        ("Restart Moybyte to try again.", "dim"))),
 }
 
 
@@ -205,18 +210,20 @@ class Notices:
             self.notice(_ui_draw.s("notice.undone"), _ui_draw.s("notice.still_on") % u.version_label(), "warn")
         return True
 
-    def card_trouble(self, kind):
-        """Say on the desk, once a boot, why the console is on its internal
-        store while a card is in the slot (the boot's `card_trouble`,
-        runtime/boot/boot_carts.py): "errors", a card that mounted and whose
-        store failed; "format", a filesystem this build cannot read. None
-        (no card, or a card that works) says nothing. A dialog with OK, not
-        the timed notice: what to do with the card takes longer to read than
-        a notice stays up. True when it said something."""
+    def card_trouble(self, kind, why=None):
+        """Say on the desk, once a boot, why the console is not on the store
+        it meant to be (the boot's `card_trouble`, runtime/boot/boot_carts.py):
+        "errors", a card that mounted and whose store failed; "format", a
+        filesystem this build cannot read; "builtins", no store at all, the
+        read-only built-in carts. None (no card, or a card that works) says
+        nothing. `why` is the cause exact, the last line. A dialog with OK,
+        not the timed notice: what to do takes longer to read than a notice
+        stays up. True when it said something."""
         words = CARD_TROUBLE.get(kind)
         if words is None:
             return False
-        return self.ws.confirm.tell(words[0], words[1])
+        rows = words[1] + (((str(why), "dim"),) if why else ())
+        return self.ws.confirm.tell(words[0], rows)
 
     def room(self, which, x, y, w, h):
         """Page `which`'s room (x, y, w, h), the tuple kept while it stands:

@@ -29,10 +29,13 @@ class BootCarts:
     """The cart load, seed and scan of a boot. Needs `say` and `note` from the
     class that takes it (`DeviceBoot`)."""
 
-    # What the desk tells the user about the card (`Notices.card_trouble`):
-    # None, "errors" (it mounted and its store failed: `load_carts`) or
-    # "format" (a filesystem this build cannot read: card_store.carts_loader).
+    # What the desk tells the user about the store (`Notices.card_trouble`):
+    # None, "errors" (a card mounted and its store failed: `load_carts`),
+    # "format" (a filesystem this build cannot read: card_store.carts_loader)
+    # or "builtins" (no store worked: the read-only floor, `load_carts`), and
+    # the cause exact as the machine gave it (`card_why`).
     card_trouble = None
+    card_why = None
 
     def seed_progress(self, done, total, title):
         """`seed_builtins`' progress callback: a repaint per cart at most every
@@ -89,6 +92,8 @@ class BootCarts:
         A card store that fails once its scan has begun (a mount that failed
         never reaches it) is the boot's `card_trouble` "errors": the console
         on its internal store says so on the desk, where the card's carts went.
+        No store at all is "builtins": the read-only floor says so too, once,
+        with the last store's failure exact (`card_why`).
         """
         sram_census("rd-entry")
         try:
@@ -113,6 +118,7 @@ class BootCarts:
                 if carts:
                     return carts, fallback_root
             self.say("using built-in carts")
+            self.card_trouble = "builtins"
             return store.embedded_floor(seed), None
         finally:
             sram_census("carts")
@@ -154,6 +160,7 @@ class BootCarts:
                 return carts
         except Exception as exc:  # noqa: BLE001 -- any store failure degrades
             self.say("%s carts unavailable: %s" % (media, exc))
+            self.card_why = "%s carts: %s: %s" % (media, type(exc).__name__, exc)
             if bring is not None and scanned:
                 self.card_trouble = "errors"
         return []
