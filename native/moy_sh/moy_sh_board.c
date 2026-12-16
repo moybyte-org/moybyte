@@ -58,6 +58,8 @@ bool moy_play_front_end(int why);
 #define DOOR_RUNNING (-100)             // a role command goes on: `step` it again
 #define DOOR_FULL (-2)
 #define ANSWER_CAP 8192u
+#define INT_CROSS_MAX 160u              // door_int's crossing on the stack, at most
+#define INT_ANSWER_MAX 15u              // door_int's answer bytes, at most
 #define SHELL_PID 1
 #define POLL_BYTES 64
 #define YIELD_MS 200u
@@ -88,11 +90,18 @@ static void b_free(void *ctx, void *p) {
 // -- the door ---------------------------------------------------------------------
 
 // One crossing: `verb` and `argv` packed NUL-separated, the answer into a
-// buffer from b_alloc (*ans, freed by the caller) of *n bytes. On the
-// console's task: door() hops there (the running session's moy_sh_hop).
+// buffer from b_alloc (*ans, freed by the caller) of *n bytes. A crossing
+// whose answer is its int alone (`ans` NULL: door_int) packs its fields on
+// the stack where they fit, with room for an answer of INT_ANSWER_MAX bytes
+// (a longer one is DOOR_FULL): a foreground job's `step` crosses every
+// ROLE_POLL_MS, and a PSRAM block taken for each would end the job with 1
+// whenever PSRAM held no block of ANSWER_CAP. On the console's task: door()
+// hops there (the running session's moy_sh_hop).
 static int32_t cross(const char *verb, int argc, char *const *argv, char **ans, size_t *n) {
-    *ans = NULL;
-    *n = 0;
+    if (ans != NULL) {
+        *ans = NULL;
+        *n = 0;
+    }
     if (!moy_loop_vm()) {
         return DOOR_NEEDS_VM;
     }
@@ -100,7 +109,9 @@ static int32_t cross(const char *verb, int argc, char *const *argv, char **ans, 
     for (int i = 0; i < argc; i++) {
         len += 1 + strlen(argv[i]);
     }
-    char *arg = b_alloc(NULL, len + ANSWER_CAP);
+    char here[INT_CROSS_MAX];
+    size_t cap = ans != NULL ? ANSWER_CAP : INT_ANSWER_MAX + 1u;
+    char *arg = ans == NULL && len + cap <= sizeof here ? here : b_alloc(NULL, len + cap);
     if (arg == NULL) {
         return -ENOMEM;
     }
@@ -114,13 +125,13 @@ static int32_t cross(const char *verb, int argc, char *const *argv, char **ans, 
     }
     char *out = arg + len;
     int32_t r = moy_loop_role(0, MOY_SH_DOOR, (const uint8_t *)arg, len, (uint8_t *)out,
-                              ANSWER_CAP - 1);
-    if (r >= 0 && r < (int32_t)ANSWER_CAP) {
+                              cap - 1u);
+    if (ans != NULL && r >= 0 && r < (int32_t)ANSWER_CAP) {
         memmove(arg, out, (size_t)r);
         arg[r] = 0;
         *ans = arg;
         *n = (size_t)r;
-    } else {
+    } else if (arg != here) {
         b_free(NULL, arg);
     }
     return r;
@@ -147,11 +158,7 @@ static int32_t door(const char *verb, int argc, char *const *argv, char **ans, s
 }
 
 static int32_t door_int(const char *verb, int argc, char *const *argv) {
-    char *ans;
-    size_t n;
-    int32_t r = door(verb, argc, argv, &ans, &n);
-    b_free(NULL, ans);
-    return r;
+    return door(verb, argc, argv, NULL, NULL);
 }
 
 int32_t moy_sh_board_door(moy_sh_t *s, const char *verb, int argc, char *const *argv) {

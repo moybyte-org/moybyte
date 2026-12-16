@@ -193,6 +193,12 @@ int32_t moy_loop_role(uint32_t grant, uint32_t row, const uint8_t *arg, size_t n
         }
         return !strcmp(f[2], "perm") ? 0 : -8;
     }
+    // A job's step answers its int alone, so its crossing asks for no
+    // answer buffer (moy_sh_board.c's cross packs it on the stack): one
+    // that asks for a big one is refused here, and the job ends with 1.
+    if (!strcmp(f[0], "step") && cap > 64u) {
+        return -12;
+    }
     if (!strcmp(f[0], "step") && steps > 0) {
         char line[32];
         int m = snprintf(line, sizeof line, "console lease: step %d\n", 3 - steps);
