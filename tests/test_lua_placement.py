@@ -562,3 +562,36 @@ def test_add_actor_stops_at_256_live_actors_as_python_does():
         assert r.run.exec("remove_actor(actors()[1]) add_actor('t', 1, 0, 0)",
                           "probe") is None
 
+
+# The template's game in each language (moy_carts.NEW_TEMPLATE and
+# moy_catalogue.NEW_LUA_SRC): the same stars, the same world every frame.
+def test_the_new_game_templates_leave_the_same_world_in_each_language(monkeypatch):
+    from runtime import cart_api, moy_carts, moy_catalogue
+    from ws_helpers import StubInput
+
+    held = {"right": True, "down": True}
+    canvas = host_canvas.make_canvas(320, 240)
+    ns = cart_api.make_api(canvas, StubInput(), {}, scenes=Scenes({}, []))
+    ns["btn"] = lambda b=None, p=0: held.get(b, False)
+    ns["rnd"] = lambda n=1: n / 2
+    exec(compile(moy_carts.NEW_TEMPLATE["src"], "<py>", "exec"), ns)  # noqa: S102
+    ns["_init"]()
+
+    r = Run({}, [], host_canvas.make_canvas(320, 240))
+    try:
+        assert r.run.exec("W, H = 320, 240", "size") is None
+        assert r.run.load([(moy_catalogue.NEW_LUA_SRC, "@cart")]) is None
+        assert r.run.exec("btn = function(b) return b == 'right' or b == 'down' end\n"
+                          "rnd = function(n) return n / 2 end\n"
+                          "cfg = function(k, d) return d end\n"
+                          "for _, a in ipairs(actors()) do remove_actor(a) end\n"
+                          "_init()", "drive") is None
+        for _ in range(60):
+            ns["_update"](1 / 30)
+            assert r.run.exec("_update(1 / 30)", "tick") is None
+            py = [(a.tag, a.x, a.y) for a in ns["actors"]()]
+            lua = [row[0:1] + row[2:4] for row in r.state()]
+            assert lua == py
+        assert len(ns["actors"]("star")) == 5            # caught, and five more
+    finally:
+        r.run.close()
