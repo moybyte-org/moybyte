@@ -334,8 +334,30 @@ moybyte_setup_idf() {
     command -v "${cc}" >/dev/null 2>&1 || { echo "!! ${cc} still missing after install.sh" >&2; exit 1; }
   fi
   set -u
+  moybyte_toolchain_guard "${cc}"
   moybyte_ccache
   moybyte_phase patches
+}
+
+# What a board's build trees were configured with: the ESP-IDF tree, the
+# chip's compiler and the machine's own C compiler (mpy-cross's), by path,
+# stamped in ${BUILD_DIR}/.toolchain. A build in the board image and one on
+# this machine's toolchain (MOYBYTE_BUILD_NATIVE=1) differ in all three, and a
+# CMake cache, or an mpy-cross linked against the other's C library, does not
+# survive the move: on a change every configured tree under BUILD_DIR goes
+# (each CMakeCache.txt's directory, and mpy-cross's build), the sources stay.
+# Reads BUILD_DIR MPY_DIR IDF_DIR.
+moybyte_toolchain_guard() {
+  local key stamp="${BUILD_DIR}/.toolchain" d
+  key="$(readlink -f "${IDF_DIR}") $(command -v "$1") $(command -v cc || true)"
+  if [ -f "${stamp}" ] && [ "$(cat "${stamp}")" != "${key}" ]; then
+    echo "== the toolchain moved (${key}): its configured build trees start again"
+    while IFS= read -r d; do
+      rm -rf "$(dirname "${d}")"
+    done < <(find "${BUILD_DIR}" -name CMakeCache.txt -not -path '*/esp-idf/*' 2>/dev/null)
+    rm -rf "${MPY_DIR}/mpy-cross/build"
+  fi
+  printf '%s\n' "${key}" > "${stamp}"
 }
 
 # One compiler cache for every checkout of this repository on this machine: the
@@ -993,6 +1015,42 @@ moybyte_patch_sdspi_stack_bounce() {
   fi
 }
 
+# esp_lcd's SPI colour write without the bus acquire (#66,
+# patches/esp_lcd_tx_color_noacquire.patch): a continuation write (lcd_cmd < 0)
+# is queue-only, but esp_lcd still calls spi_device_acquire_bus first, which
+# waits out the device's in-flight transactions, so every banded flush would
+# block on the previous band's DMA. The T-Deck's and the CoreS3's feeders
+# queue their bands on it. Reads IDF_DIR, REPO_ROOT.
+moybyte_patch_esp_lcd_tx_color() {
+  local f="${IDF_DIR}/components/esp_lcd/spi/esp_lcd_panel_io_spi.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte #66" "${f}"; then
+    echo "== applying esp_lcd tx_color no-acquire patch (#66)"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_lcd_tx_color_noacquire.patch" || exit 1
+  fi
+}
+
+# Every ESP-IDF patch a board takes, onto IDF_DIR: what the board image's tree
+# is made with (tools/ci_image/Dockerfile). The tree is one for every board, on
+# a machine too (the boards reuse the P4's checkout), so each board builds
+# against all of them once its siblings have built; a board's build.sh still
+# calls its own, which then find themselves in place.
+# tests/test_ci_image.py fails a patcher of IDF_DIR missing here.
+# Reads IDF_DIR, REPO_ROOT.
+moybyte_patch_idf() {
+  moybyte_patch_esp_lcd_tx_color
+  moybyte_patch_psram_retune
+  moybyte_patch_sdspi_stack_bounce
+  moybyte_patch_p4_dsi_underrun
+  moybyte_patch_p4_ppa_srm_mb_order
+  moybyte_patch_p4_ppa_trans_context
+  moybyte_patch_p4_coredump_dram
+  moybyte_patch_p4_heap_low_sram
+  moybyte_patch_p4_clk_switch
+  moybyte_patch_p4_restart_system
+  moybyte_patch_p4_usb_fsls_only
+  moybyte_patch_p4_usb_hcd_buffer_flash
+}
+
 # The native twins this board takes (board.toml [native.impl]), exported as the
 # MOY_*_IMPL hooks the module fragments and `board_config.py stage` read -- the
 # build's environment wins, so `MOY_INDEX_IMPL=py` still builds the other twin.
@@ -1645,9 +1703,26 @@ moybyte_patch_esp_hosted_bump() {
   fi
 }
 
-# A board's build.sh is timed from here (see moybyte_phase above); a script or
-# test that sources this lib for one function is not.
+# A board's build runs in the board image (tools/ci_image/board.sh, the
+# `board` stage of tools/ci_image/Dockerfile): $1, the build.sh that sourced
+# this lib, runs again inside it with the rest as its arguments, and this
+# process becomes that run. Inside the image (MOYBYTE_IN_IMAGE) and under
+# MOYBYTE_BUILD_NATIVE=1 it returns, and the build runs here. With no Docker
+# the build fails and names the opt-out; it never falls back on its own.
+moybyte_enter_image() {
+  [ -z "${MOYBYTE_IN_IMAGE:-}" ] || return 0
+  [ "${MOYBYTE_BUILD_NATIVE:-0}" != "1" ] || return 0
+  local script
+  script="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+  shift
+  exec bash "$(dirname "${BASH_SOURCE[0]}")/ci_image/board.sh" bash "${script}" "$@"
+}
+
+# A board's build.sh enters the board image here, and is timed from here (see
+# moybyte_phase above); a script or test that sources this lib for one
+# function does neither.
 if [ "$(basename "${BASH_SOURCE[1]:-}")" = "build.sh" ]; then
+  moybyte_enter_image "${BASH_SOURCE[1]}" "$@"
   MOYBYTE_T0="${EPOCHREALTIME//[.,]/}"
   MOYBYTE_BUILD_DIR="${SCRIPT_DIR:-$(cd "$(dirname "${BASH_SOURCE[1]}")" && pwd)}"
   MOYBYTE_CCACHE0="$(moybyte_ccache_counts)"

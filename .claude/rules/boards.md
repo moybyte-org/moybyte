@@ -29,9 +29,18 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   `tools/image_ledger.py dram` fails an image over it, or under it by more
   than its slack until the pin is lowered) and, outside
   CI, the one ccache every checkout and worktree shares (`moybyte_ccache`). What stays per
-  board is its patch ladder and its sdkconfig facts. Builds clone mainline
-  MicroPython and ESP-IDF at the releases `tools/upstream_pins.env` names
-  into the board's `.build/`, and an
+  board is its patch ladder and its sdkconfig facts. **Every build runs in
+  the board image** (the `board` stage of `tools/ci_image/Dockerfile`, entered
+  by each `build.sh` itself through `tools/ci_image/board.sh`): ubuntu 26.04,
+  Python 3.11, and ESP-IDF at the release and commit `tools/upstream_pins.env`
+  names with every board's ESP-IDF patch applied (`moybyte_patch_idf`; a
+  patcher of the ESP-IDF tree missing from it fails `tests/test_ci_image.py`)
+  and only the Xtensa and RISC-V compilers, CMake and Ninja. No Docker fails
+  the build; `MOYBYTE_BUILD_NATIVE=1` (preflight's `--native`) builds on the
+  machine's own toolchain, and a board's `.build/` starts its configured trees
+  again when it moves between the two (`moybyte_toolchain_guard`). Builds
+  clone mainline MicroPython at the tag the pin file names into the board's
+  `.build/` (and, natively, ESP-IDF into the Waveshare P4's), and an
   oversized image, or one under its board's headroom floor (`[image]
   headroom_floor_kib` in board.toml), is a build FAILURE on every board. Every
   floor is 0 since 2026-11-07 (owner): with no users the slots are still ours

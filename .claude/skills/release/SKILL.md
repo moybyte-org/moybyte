@@ -19,7 +19,8 @@ Function (`functions/releases/[[path]].js`, the bucket bound in
 published as the beta (channel `unstable` → `firmware-beta/`) with each
 deploy of the dev site, by `tools/deploy_dev.py` (below); `master` as the stable
 (→ `firmware-latest/`, which the site's flasher writes and the stable OTA
-offers) by `make release`. Both build every board's image on this machine
+offers) by `make release`. Both build every board's image on this machine,
+in the board image (`tools/ci_image/board.sh`, which every `build.sh` enters)
 (`tools/release_publish.py`: preflight's firmware lane, the P4's C6, each
 install image, the native modules, the publish). **Nothing on GitHub
 publishes.** The remotes: `origin` is GitHub (`moybyte-org/moybyte`), the

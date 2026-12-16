@@ -31,9 +31,10 @@ def _read(rel):
 
 
 def test_the_pin_file_names_both_releases():
-    assert set(PINS) == {"MOYBYTE_MPY_TAG", "MOYBYTE_IDF_VER"}
-    for v in PINS.values():
-        assert RELEASE.fullmatch(v), v
+    assert set(PINS) == {"MOYBYTE_MPY_TAG", "MOYBYTE_IDF_VER", "MOYBYTE_IDF_COMMIT"}
+    for k in ("MOYBYTE_MPY_TAG", "MOYBYTE_IDF_VER"):
+        assert RELEASE.fullmatch(PINS[k]), PINS[k]
+    assert re.fullmatch(r"[0-9a-f]{40}", PINS["MOYBYTE_IDF_COMMIT"])
 
 
 def test_a_line_bash_and_make_would_read_differently_is_refused(tmp_path):

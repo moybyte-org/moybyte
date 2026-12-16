@@ -8,7 +8,7 @@
 #   tools/preflight.sh --full   # the host job even when only docs changed
 #   tools/preflight.sh --firmware     # ...plus every board's image, built here
 #   tools/preflight.sh --no-firmware  # ...without them even where the change reaches them
-#   tools/preflight.sh --native # the host suite on this machine's OS, not CI's
+#   tools/preflight.sh --native # the host suite and the board images on this machine's OS
 #
 # The host suite -- the desktop MicroPython it drives, the main suite and the
 # serial tests -- runs in CI's OS: an ubuntu 26.04 container with Python 3.11
@@ -26,8 +26,11 @@
 # (`firmware_touched`); `--firmware` forces it, `--no-firmware` skips it: an
 # image under its board's headroom floor, or a board whose staged modules no
 # longer compile, fails here instead of after the push. A warm build is a
-# minute or two a board, and it needs a worktree. Neither lane runs anywhere
-# else: GitHub Actions runs the host suite alone (.github/workflows/ci.yml).
+# minute or two a board, and it needs a worktree. The images build in the
+# board image (tools/ci_image/board.sh, which each build.sh enters itself),
+# with no fallback either: `--native` builds them on this machine's toolchain
+# (MOYBYTE_BUILD_NATIVE=1). Neither lane runs anywhere else: GitHub Actions
+# runs the host suite alone (.github/workflows/ci.yml).
 #
 # The change base is dev as tools/worktree.py reads it: the furthest of the
 # local dev and every remote's (`tools/worktree.py furthest dev`, which fetches
@@ -327,6 +330,11 @@ if command -v flock >/dev/null 2>&1; then
   BUILD_LOCK+=(flock "${HOME}/.cache/moybyte-build.lock")
 fi
 if [ "${FIRMWARE}" = "1" ]; then
+  if [ "${NATIVE}" = "1" ]; then
+    export MOYBYTE_BUILD_NATIVE=1
+  else
+    tools/ci_image/board.sh --check || exit 2
+  fi
   step "every board's image builds, above its headroom floor" \
     "${BUILD_LOCK[@]}" "${PY}" tools/board.py pass --all --build-only
 fi

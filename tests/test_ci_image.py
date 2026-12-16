@@ -1,5 +1,6 @@
-"""tools/ci_image: the container preflight runs the host suite in, held to
-CI's host job, and preflight's refusal to fall back without it."""
+"""tools/ci_image: the containers preflight runs the host suite in (the
+`host` stage, held to CI's host job) and every board's image builds in (the
+`board` stage), and the refusal of both to fall back without Docker."""
 
 import os
 import re
@@ -15,7 +16,8 @@ CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
 def test_the_image_is_the_runners_os_pinned_by_digest():
     host_job = CI.split("\n  host:\n")[1]
     assert "runs-on: ubuntu-latest" in host_job     # ubuntu-26.04, by the job logs
-    assert re.search(r"^FROM ubuntu:26\.04@sha256:[0-9a-f]{64}$", DOCKERFILE, re.M)
+    assert re.search(r"^FROM ubuntu:26\.04@sha256:[0-9a-f]{64} AS base$", DOCKERFILE, re.M)
+    assert re.findall(r"^FROM (\S+)", DOCKERFILE, re.M)[1:] == ["base", "base"]
 
 
 def test_the_images_python_is_cis():
@@ -57,3 +59,73 @@ def test_preflights_host_suite_steps_run_in_the_container():
         line = re.search(r'step "%s"(?:[^\n]*\\\n)*[^\n]*' % re.escape(name), text).group(0)
         assert "${IN[@]}" in line or "${PYTEST[@]}" in line, name
     assert 'PYTEST=("${IN[@]}"' in text
+
+
+# -- the board image ---------------------------------------------------------------
+
+LIB = (ROOT / "tools" / "esp32_build_lib.sh").read_text()
+BOARD_SH = (ROOT / "tools" / "ci_image" / "board.sh").read_text()
+
+
+def _body(name):
+    return re.search(r"^%s\(\) \{\n(.*?)^\}" % name, LIB, re.M | re.S).group(1)
+
+
+def test_the_board_image_takes_esp_idf_from_the_pin_file():
+    """The release and its commit are tools/upstream_pins.env's: the Dockerfile
+    declares them with no value and board.sh passes the pin file's."""
+    board = DOCKERFILE.split("\nFROM base AS board\n")[1]
+    assert re.search(r"^ARG IDF_VER$", board, re.M)
+    assert re.search(r"^ARG IDF_COMMIT$", board, re.M)
+    assert not re.search(r"\bv\d+\.\d+\.\d+\b", board)
+    assert 'test "$(git -C /opt/esp-idf rev-parse HEAD)" = "${IDF_COMMIT}"' in board
+    assert 'source "${ROOT}/tools/upstream_pins.env"' in BOARD_SH
+    assert '--build-arg IDF_VER="${MOYBYTE_IDF_VER}"' in BOARD_SH
+    assert '--build-arg IDF_COMMIT="${MOYBYTE_IDF_COMMIT}"' in BOARD_SH
+
+
+def test_the_board_images_esp_idf_carries_every_patch_a_board_takes():
+    """moybyte_patch_idf, which the image's patch layer runs, calls every patcher
+    that patches the ESP-IDF tree."""
+    union = set(re.findall(r"^  (moybyte_patch_\w+)$", _body("moybyte_patch_idf"), re.M))
+    patchers = {n for n in re.findall(r"^(moybyte_patch_\w+)\(\) \{", LIB, re.M)
+                if 'patch -d "${IDF_DIR}"' in _body(n)}
+    assert patchers and patchers == union
+    assert "moybyte_patch_idf" in DOCKERFILE
+
+
+def test_the_host_images_name_leaves_out_the_board_stage():
+    """An edit to the board stage leaves the host image, and its volumes, alone."""
+    run = (ROOT / "tools" / "ci_image" / "run.sh").read_text()
+    assert "sed '/^FROM base AS board$/,$d'" in run
+    assert "--target host" in run and "--target board" in BOARD_SH
+
+
+def _fake_build(tmp_path):
+    sh = tmp_path / "build.sh"
+    sh.write_text("set -euo pipefail\nREPO_ROOT='%s'\n"
+                  "source \"$REPO_ROOT/tools/esp32_build_lib.sh\"\n"
+                  "echo built here \"$@\"\n" % ROOT)
+    return sh
+
+
+def test_a_board_build_enters_the_image_and_never_falls_back(tmp_path):
+    sh = _fake_build(tmp_path)
+    env = {k: v for k, v in os.environ.items() if k not in ("MOYBYTE_BUILD_NATIVE", "MOYBYTE_IN_IMAGE")}
+    env["PATH"] = _path_without_docker(tmp_path)
+    for tool in ("id", "git", "sed", "sha256sum", "cut", "ls", "nproc", "basename"):
+        os.symlink(shutil.which(tool), Path(env["PATH"]) / tool)
+    r = subprocess.run(["bash", str(sh), "x"], cwd=tmp_path, env=env,
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "no docker" in r.stderr and "MOYBYTE_BUILD_NATIVE=1" in r.stderr
+    assert "built here" not in r.stdout
+
+
+def test_a_native_build_is_chosen_and_runs_here(tmp_path):
+    sh = _fake_build(tmp_path)
+    r = subprocess.run(["bash", str(sh), "x"], cwd=tmp_path, capture_output=True, text=True,
+                       env=dict(os.environ, MOYBYTE_BUILD_NATIVE="1",
+                                MOYBYTE_TIMINGS=str(tmp_path / "t.csv")), timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert "built here x" in r.stdout

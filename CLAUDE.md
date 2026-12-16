@@ -133,6 +133,9 @@ tools/worktree.py new NAME    # .claude/worktrees/NAME, builds and tests as is; 
 tools/worktree.py prune       # removes every worktree whose work is on dev and nobody works in
 ```
 
+- **A board's image builds in Docker** (the board stage of
+  `tools/ci_image/Dockerfile`, which every `build.sh` enters itself), never
+  silently on the machine's toolchain: `MOYBYTE_BUILD_NATIVE=1` chooses that.
 - **Attached boards are test resources, not a permission gate**: drive, flash
   and measure without asking (the `on-glass` skill). Never open a port another
   process holds — `tools/board.py` refuses and names the holder.
