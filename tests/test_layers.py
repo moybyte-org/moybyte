@@ -91,7 +91,8 @@ CROSSINGS = {
     "bar_layer": ("the bar a surface lays its verbs on",
                   ("editor_app", "update_ui")),
     "chrome": ("the console's stateless base: the palette and the responsive layout",
-               ("theme_editor", "cart_api", "web_console", "setup_ui", "code_layer")),
+               ("theme_editor", "cart_api", "web_console", "setup_ui", "code_layer",
+                "handbook_source")),
     "appearance_app": ("Set up's look step draws each theme's card as Appearance's cards do",
                        ("setup_ui",)),
     "cover_cache": ("Set up's last step shows Moy's Jump's cover as the home does (`image.cart`)",
@@ -124,6 +125,14 @@ CROSSINGS = {
                     ("desktop_spine",)),
     "touch_pad": ("a hint and a button trigger's face name a game button by the letter "
                   "the touch pad's button wears", ("junior", "junior_pics")),
+    "editor_ui": ("the Handbook's build names the Editor's tabs as the Editor does",
+                  ("handbook_source",)),
+    "editor_panes": ("the Handbook's build names the desk Editor's workspaces as the Editor does",
+                     ("handbook_source",)),
+    "editor_part": ("the Handbook's build lists the blocks' categories as the Editor does",
+                    ("handbook_source",)),
+    "blocks_catalog": ("the Handbook's build lists the game buttons the blocks know",
+                       ("handbook_source",)),
 }
 
 
