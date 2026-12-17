@@ -346,7 +346,8 @@ PERF_EVENTS = {
     # on every cart measured, and that zero is probably structural rather than
     # a finding. Do not conclude "the working set fits the cache" from it; the
     # evidence that actually carries that conclusion is behavioural -- the
-    # SRAM-floor A/B and the cross-board control in #66.
+    # SRAM-floor A/B and the cross-board control in #66. The cache's own
+    # counters are `cachecnt` (cachecnt_line).
     "dmiss":   (3, 0x0008),   # D_STALL_CACHE_MISS -- see the note above
     "istall":  (4, 0x01FF),   # I_STALL_ALL -- or if it is instruction fetch
     "imiss":   (4, 0x0001),   # I_STALL_CACHE_MISS -- same caveat
@@ -409,6 +410,42 @@ def perfcnt_line(st, name=None):
                       (cyc / float(hz)) * 1000.0 / frames if hz else 0.0))
     if not selectable:
         out.append("(riscv: retired only)")
+    return " | ".join(out)
+
+
+def cachecnt_line(counts, frames, ms):
+    """The `CACHECNT` line: the cache controller's own hits and misses
+    (`moy_prof.cache`), per drawn frame, over the window since `cachecnt on`.
+
+    The question it answers is whether a frame waits on CODE or on DATA: the
+    `i` groups are the instruction bus, `d` the data bus, and on an S3 a data
+    miss is split into the flash (rodata, the frozen console's bytecode) and
+    PSRAM (the heaps) it went to. PERFCNT cannot say this: the cache is
+    outside the core it counts. Each name is `group.field`; a group's total
+    is its `acs`, or `hit` + `miss`, and every other field is printed per
+    frame with its share of that total.
+    """
+    if not frames:
+        return "CACHECNT no frames (a cart in front after `cachecnt on`)"
+    groups = []
+    for name, n in counts:
+        g, f = name.split(".", 1)
+        if not groups or groups[-1][0] != g:
+            groups.append((g, []))
+        groups[-1][1].append((f, n))
+    out = ["CACHECNT frames=%d ms=%d" % (frames, ms)]
+    for g, fields in groups:
+        got = dict(fields)
+        total = got.get("acs")
+        if total is None:
+            total = got.get("hit", 0) + got.get("miss", 0)
+        parts = ["%s acs=%d" % (g, total // frames)]
+        for f, n in fields:
+            if f in ("acs", "hit"):
+                continue
+            parts.append("%s=%d %.2f%%" % (f, n // frames,
+                                           100.0 * n / total if total else 0.0))
+        out.append(" ".join(parts))
     return " | ".join(out)
 
 
@@ -1598,6 +1635,36 @@ class DevChannel:
             return
         print(perfcnt_line(st, getattr(self, "_perf_ev", None)))
 
+    def _cachecnt(self, ws, parts):
+        """`cachecnt on|off` and a bare `cachecnt` -- the cache controller's
+        hit and miss counters (`moy_prof.cache`) over the drawn frames since
+        `on`. Its own switch, like `perfcnt`: disarmed, nothing counts and no
+        timer runs."""
+        try:
+            import moy_prof
+        except ImportError:
+            moy_prof = None
+        arg = parts[1] if len(parts) > 1 else ""
+        if moy_prof is None or (arg in ("1", "on") and not moy_prof.cache(1)):
+            print("REMOTE cachecnt: this board has no cache counters")
+            return
+        if arg in ("1", "on"):
+            self._cc_from = (ws.frame_state.frames_drawn, _ticks_ms())
+            print("REMOTE cachecnt on")
+            return
+        if arg in ("0", "off"):
+            moy_prof.cache(0)
+            self._cc_from = None
+            print("REMOTE cachecnt off")
+            return
+        start = getattr(self, "_cc_from", None)
+        counts = moy_prof.cache() if start else None
+        if counts is None:
+            print("REMOTE cachecnt: not armed (`cachecnt on` first)")
+            return
+        print(cachecnt_line(counts, ws.frame_state.frames_drawn - start[0],
+                            _ticks_diff(_ticks_ms(), start[1])))
+
     def _luaprof(self, ws, parts):
         """`luaprof on|off|reset [interval]` and a bare `luaprof` -- the Lua
         tier's per-FUNCTION sampling profiler (moycore.lua_profile).
@@ -2250,6 +2317,9 @@ class DevChannel:
             return
         if cmd == "perfcnt":
             self._perfcnt(parts)
+            return
+        if cmd == "cachecnt":
+            self._cachecnt(ws, parts)
             return
         if cmd == "luagc":
             self._luagc(parts)

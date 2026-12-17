@@ -22,7 +22,7 @@ import pytest
 from runtime import moy_input
 from runtime.console_frame import FrameState
 from runtime.dev_channel import (DevChannel, PERF_EVENTS, _remote_state,
-                                 heapcaps_line,
+                                 cachecnt_line, heapcaps_line,
                                  luaprof_line, perfcnt_line, shim_line_range,
                                  cart_shim_range,
                                  verbs_line)
@@ -1182,6 +1182,79 @@ def test_the_perfcnt_line_says_when_the_silicon_only_counts_two_things():
 def test_a_perfcnt_reading_with_no_frames_says_so_rather_than_dividing():
     assert perfcnt_line((240000000, 0, 0, 0, 0, 0, 2, 0xffff, True)) == \
         "PERFCNT no frames (run a cart with `perfcnt on`)"
+
+
+# -- the CACHECNT line (the cache controller's counters, moy_prof.cache) ------
+
+
+def test_the_cachecnt_line_splits_an_s3_data_miss_by_where_it_went():
+    """Code or data is the question, and on an S3 a data miss went to flash
+    (rodata, the frozen bytecode) or to PSRAM (the heaps): each field per
+    frame, with its share of its bus's accesses."""
+    counts = (("i.acs", 1000000), ("i.miss", 20000), ("d.acs", 500000),
+              ("d.flash", 5000), ("d.psram", 10000))
+    line = cachecnt_line(counts, 100, 2000)
+    assert line.startswith("CACHECNT frames=100 ms=2000")
+    assert "i acs=10000 miss=200 2.00%" in line
+    assert "d acs=5000 flash=50 1.00% psram=100 2.00%" in line
+
+
+def test_a_cachecnt_group_without_an_access_count_totals_hits_and_misses():
+    """The P4's counters are hits and misses (and the L2's next-level reads),
+    so a group's accesses are their sum and the hits are not printed twice."""
+    counts = (("i.hit", 900), ("i.miss", 100), ("l2i.hit", 60),
+              ("l2i.miss", 40), ("l2i.fill", 40))
+    line = cachecnt_line(counts, 10, 1000)
+    assert "i acs=100 miss=10 10.00%" in line
+    assert "l2i acs=10 miss=4 40.00% fill=4 40.00%" in line
+    assert "hit=" not in line
+
+
+def test_a_cachecnt_reading_with_no_frames_says_so_rather_than_dividing():
+    assert cachecnt_line((("i.acs", 5),), 0, 100).startswith(
+        "CACHECNT no frames")
+
+
+class _FakeProf:
+    def __init__(self, counts):
+        self.counts, self.armed = counts, None
+
+    def cache(self, on=None):
+        if on is not None:
+            self.armed = bool(on) and self.counts is not None
+            return True if self.armed else None
+        return self.counts if self.armed else None
+
+
+def test_cachecnt_counts_the_frames_drawn_since_it_was_armed(
+        capsys, monkeypatch):
+    prof = _FakeProf((("i.acs", 300), ("i.miss", 30)))
+    monkeypatch.setitem(sys.modules, "moy_prof", prof)
+    ws, ch = make()
+    ws.frame_state.frames_drawn = 7
+    ch.run(ws, "cachecnt on")
+    assert _said(capsys, "REMOTE ") == ["REMOTE cachecnt on"]
+    ws.frame_state.frames_drawn = 10
+    ch.run(ws, "cachecnt")
+    line = _said(capsys, "CACHECNT ")[0]
+    assert line.startswith("CACHECNT frames=3 ")
+    assert "i acs=100 miss=10 10.00%" in line
+    ch.run(ws, "cachecnt off")
+    assert prof.armed is False
+    ch.run(ws, "cachecnt")
+    assert "not armed" in _said(capsys, "REMOTE ")[-1]
+
+
+def test_cachecnt_declines_where_there_are_no_counters(capsys, monkeypatch):
+    """A chip whose cache keeps no counters answers None, and a board without
+    moy_prof has no module: both are a line, never a zero reading."""
+    monkeypatch.setitem(sys.modules, "moy_prof", _FakeProf(None))
+    ws, ch = make()
+    ch.run(ws, "cachecnt on")
+    assert "no cache counters" in _said(capsys, "REMOTE ")[0]
+    monkeypatch.setitem(sys.modules, "moy_prof", None)
+    ch.run(ws, "cachecnt on")
+    assert "no cache counters" in _said(capsys, "REMOTE ")[0]
 
 
 def test_every_named_perf_event_is_a_selector_and_a_mask():
