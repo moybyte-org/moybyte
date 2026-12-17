@@ -258,6 +258,27 @@ def test_the_pause_cards_minimise_keeps_the_game_held_and_goes_home(tmp_path):
     assert p.ups == ups                      # a minimised game is paused
 
 
+def test_a_handhelds_editor_play_never_leaves_its_editor(tmp_path):
+    """A game the Editor's PLAY runs on a handheld is the Editor's (#354):
+    its pause card offers no Minimise, the home's screen refuses to take
+    it into the running set, and its Quit lands back on the Editor."""
+    ws, drv = _hand(tmp_path)
+    ws.open_in_editor(next(c for c in ws.carts.all if c["title"] == "Star Catcher"))
+    for _ in range(3):
+        drv.frame(_DT)
+    ws.text.leave_menu()                     # PLAY
+    for _ in range(3):
+        drv.frame(_DT)
+    assert ws.screen == "desktop" and not ws.procs._detachable()
+    assert ws.screens.go(0) is False and ws.procs.list == []
+    ws.system_key()
+    assert ws.pause.open and ws.pause.MINIMISE not in ws.pause.rows
+    ws.pause.choose(ws.pause.rows.index("Quit"))
+    for _ in range(3):
+        drv.frame(_DT)
+    assert ws.screen == "menu" and ws.procs.list == []
+
+
 def test_a_launch_beside_a_minimised_game_and_switching_back(tmp_path):
     ws, drv = _hand(tmp_path)
     open_cart(ws, "Star Catcher")

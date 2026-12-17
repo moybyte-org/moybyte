@@ -1068,7 +1068,9 @@ class WindowChrome:
         if win is None:
             return
         ws.mark_dirty()
-        if win.minimized:
+        if win.minimized and win is self.playtest():
+            self.bring_to_front("menu")     # it shows in its Editor, never alone
+        elif win.minimized:
             self.minimize(win, False)
             self.move_focus(key)
         elif key == self.focus_key:

@@ -1419,6 +1419,8 @@ class EditorDesk(Layer):
             return
         if self._still_at is None or self.paused:
             dock("desktop", False)
+            if ws.wm.focus_key == "desktop":
+                ws.wm.move_focus("menu")    # a hidden game holds no keys
             return
         ox, oy = self._origin()
         gx, gy, gw, gh = self._still_at
@@ -1799,6 +1801,7 @@ class EditorDesk(Layer):
             if win is not None:
                 win.held = False            # the restore lands on the run, not its menu
             ws.run.player.pace.resume()
+            self._dock()                    # in its slot now: the keys may leave the Editor undrawn
             if keys and "desktop" in ws.wm.windows:
                 ws.wm.move_focus("desktop")
         ws.mark_dirty()
@@ -2138,6 +2141,10 @@ class EditorDesk(Layer):
             self.ws.wm.move_focus("menu")
         if self._chord(ev & 0xFFFF, mods):
             i.clear_edges()
+            wm = self.ws.wm
+            host = wm.windows.get("menu")
+            if host is not None and wm.focus_key != "menu":
+                wm.prewarm(host)        # an unfocused window is stamped, not drawn
             return True
         return False
 

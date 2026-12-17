@@ -1585,7 +1585,15 @@ gives it the glass again. The desk has no game icons; the other way into a
 window is the Projects window's **Play**, a Make card's third button, which
 runs the cart in a window from the start. The Editor's playtest stands
 docked in its Run slot and is the Editor's: closing the Editor ends it, as
-the pause card's Quit does. The card offers Play in a window over it too,
+the pause card's Quit does, and it never stands on the desk alone (#354).
+While the Editor is off the glass (its chip, HOME, another screen) the
+playtest waits hidden in it, its run held by the Player's pause, and goes on
+in its slot when the Editor comes back, as it does when a workspace with no
+game on show is left; one paused under the card comes back paused under the
+slot's Play (`WindowedWM._undock_orphans`), and its chip brings the Editor.
+The keys come back to whichever of the two held them when the Editor left
+(`_keys_back`), so a game that had them is played, and heard, at once.
+The card offers Play in a window over it too,
 and a game moved out so is its own window, which outlives the Editor; while
 it lasts the Editor's workspaces have no Game tab, the panes left taking its
 room, and when it closes the Game tab comes back

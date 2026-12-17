@@ -181,8 +181,9 @@ icon a screen with the one that shows marked, which the bar shows with two
 screens or more ahead of its status cluster (a full-screen window's row
 before its buttons) and which is the first to give its room to a zone that
 needs it. The ends do not wrap. On a desk a screen shows by hiding every
-other full-screen window to its chip; on a handheld by switching the running
-set. A P4 slides the two screens across; a handheld, with no room for the
+other full-screen window to its chip, the Editor's docked playtest held with
+its Editor; on a handheld by switching the running set, which a run the
+Editor's PLAY started never joins. A P4 slides the two screens across; a handheld, with no room for the
 slide's two frames, cuts. A P4 in console mode has no screens
 (`runtime/shell/screens.py`). The row of a full-screen window stands where
 the bar does: as tall, its icons the bar's (`wm_strip` draws its page as a
