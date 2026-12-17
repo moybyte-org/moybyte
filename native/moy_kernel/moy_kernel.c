@@ -539,6 +539,7 @@ bool moy_kernel_splash_keep(const uint16_t *pal) {
 // change. -2: not read yet; -1: none kept.
 static int8_t s_vol = -2;           // the chime's level
 static int8_t s_anim = -2;          // the boot animation, 0 off
+static int8_t s_card = -2;          // the card slot, 0 turned off
 
 static int kept_u8(const char *key, int8_t *v, int most) {
     if (*v == -2) {
@@ -586,6 +587,14 @@ bool moy_kernel_boot_anim_kept(void) {
 
 bool moy_kernel_boot_anim_keep(bool on) {
     return keep_u8("anim", &s_anim, 1, on ? 1 : 0);
+}
+
+bool moy_kernel_card_kept(void) {
+    return kept_u8("card", &s_card, 1) != 0;
+}
+
+bool moy_kernel_card_keep(bool on) {
+    return keep_u8("card", &s_card, 1, on ? 1 : 0);
 }
 
 // ---------------------------------------------------------------------------

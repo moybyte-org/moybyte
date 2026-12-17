@@ -165,6 +165,26 @@ def board():
             b.cmd("diag 0")
 
 
+CARD_OFF = "the card is turned off in Settings"
+# Use SD card as the board keeps it (moy_kernel.card): read once a session,
+# where a check that needs the card first asks.
+CARD_KEPT = ("getattr(__import__('moy_kernel'), 'card', lambda: True)()")
+
+
+@pytest.fixture(autouse=True)
+def card_turned_on(request):
+    """A check that needs `sd` skips where the board's Settings turned the
+    card off: that start never brought it up."""
+    if not any("sd" in m.args for m in request.node.iter_markers("needs")):
+        return
+    b = request.getfixturevalue("board")
+    on = getattr(b, "card_kept", None)
+    if on is None:
+        on = b.card_kept = b.pyval(CARD_KEPT, timeout=10, strict=True) is not False
+    if not on:
+        pytest.skip(CARD_OFF)
+
+
 STORE_ROOM = glass.floor("STORE_ROOM_BLOCKS")
 
 

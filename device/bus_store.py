@@ -79,10 +79,17 @@ class BusStore:
         attaches once and keeps the card resident); internal flash when there
         is no card. The OTA directory goes wherever the store went -- an
         updater aimed at /sd/update on a card-less board would look on a card
-        that is not there."""
-        carts, root = boot.load_carts(store, self._carts, session=self._bracketed,
-                                      media="SD",
-                                      fallback_root=self._flash_root)
+        that is not there. With Settings' Use SD card off, the card is never
+        attached: the store is the internal flash's."""
+        from device_util import card_on, CARD_OFF
+        if card_on():
+            carts, root = boot.load_carts(store, self._carts, session=self._bracketed,
+                                          media="SD",
+                                          fallback_root=self._flash_root)
+        else:
+            boot.say("SD: %s -- carts on internal flash" % CARD_OFF)
+            carts, root = boot.load_carts(store, self._carts, root=self._flash_root,
+                                          media="flash")
         self.on_sd = root is not None and root.startswith("/sd")
         return carts, root, (None if self.on_sd else self._flash_update)
 

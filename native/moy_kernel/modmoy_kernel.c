@@ -226,6 +226,16 @@ static mp_obj_t mod_boot_anim(size_t n_args, const mp_obj_t *args) {
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_boot_anim_obj, 0, 1, mod_boot_anim);
 #endif
 
+// card() -> whether a start mounts the card in the slot; card(on) keeps
+// that for the next start (moy_boot.h): whether it wrote.
+static mp_obj_t mod_card(size_t n_args, const mp_obj_t *args) {
+    if (n_args == 0) {
+        return mp_obj_new_bool(moy_kernel_card_kept());
+    }
+    return mp_obj_new_bool(moy_kernel_card_keep(mp_obj_is_true(args[0])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_card_obj, 0, 1, mod_card);
+
 // boot_play_wait() -> None once the glass is the console's (moy_boot.h).
 static mp_obj_t mod_boot_play_wait(void) {
     moy_boot_play_stats_t st;
@@ -522,6 +532,7 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_boot_anim), MP_ROM_PTR(&mod_boot_anim_obj) },
     #endif
     { MP_ROM_QSTR(MP_QSTR_boot_play_wait), MP_ROM_PTR(&mod_boot_play_wait_obj) },
+    { MP_ROM_QSTR(MP_QSTR_card), MP_ROM_PTR(&mod_card_obj) },
     { MP_ROM_QSTR(MP_QSTR_mode), MP_ROM_PTR(&mod_mode_obj) },
     { MP_ROM_QSTR(MP_QSTR_test), MP_ROM_PTR(&mod_test_obj) },
     { MP_ROM_QSTR(MP_QSTR_feed), MP_ROM_PTR(&mod_feed_obj) },

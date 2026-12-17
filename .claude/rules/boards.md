@@ -439,7 +439,9 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   `/sd/moybyte/carts` and its sibling documents `/sd/moybyte/*`; no card, a dead
   one or a filesystem the build cannot read all boot on the internal store with
   one line, and `card_store.STATUS` is the verdict (the desk dialog for the last
-  two is the Guition S3's paragraph's). An EMPTY slot surfaces as
+  two is the Guition S3's paragraph's). Settings' Use SD card off (every board
+  with a slot, `device_util.card_on`) boots on the internal store without
+  bringing the card up, and says nothing on the desk. An EMPTY slot surfaces as
   `moy_sd.up()`'s `card_init` error, named the way a failed mount is. The
   bring-up is native/moy_sd's C from each board's board.toml card row
   (`moy_sd.h`), which the kernel's recovery floor calls with no VM.

@@ -29,7 +29,7 @@ from settings_layer import say, _capital, _idle_word, _SIZES, _HOME_WORDS, _STAB
 TOGGLES = tuple((t[0], say(t[1]), t[3]) for t in SETTINGS_TOGGLES)    # (state, label, verb)
 GATED = tuple(t[0] for t in SETTINGS_TOGGLES if t[4] is not None)
 PLAY = ("steady", "crisp_pixels", "show_fps")
-GENERAL = ("usb_pad", "boot_anim")
+GENERAL = ("usb_pad", "boot_anim", "use_card")
 HOMES = ("theme", "carousel", "grid", "icons")
 CHANNELS = ("stable", "beta")
 IDLE = tuple((key, say(text)) for key, _rung, text, _d in IDLE_ROWS)
@@ -377,9 +377,18 @@ for _key, _label in IDLE:
 
 # -- the page -------------------------------------------------------------------
 
+# The rows a kid's desk never shows among the toggles: a lasting change.
+GROWN = ("use_card",)
+# What Use SD card says beside it: a flip is the next start's.
+CARD_NEXT_START = "Takes effect at the next start"
+
+
 def _toggle_row(name, label):
+    shown = ("has_" + name) if name in GATED else None
+    if name in GROWN:
+        shown = shown + " && !kids"
     ui.toggle(label, name, on=name + "_set", hint="{%s?Turn off:Turn on}" % name,
-              shown=("has_" + name) if name in GATED else None)
+              shown=shown)
 
 
 # The kids desk's Settings (owner, 2026-12-04: "it still needs non destructive
@@ -420,6 +429,8 @@ def rows_page():
                     _toggle_row(name, label)
                     if name == "usb_pad":
                         ui.info("", "{usb_pad_word}", shown="has_usb_pad && usb_pad_said")
+                    if name == "use_card":
+                        ui.info("", CARD_NEXT_START, shown="has_use_card && !kids")
         with ui.group(NAME_NO_KEYBOARD, shown="!can_type && !kids"):
             pass
         with ui.group("Play"):
