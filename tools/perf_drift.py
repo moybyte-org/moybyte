@@ -122,14 +122,17 @@ ALLOWANCE = {
                    "sram radio": 3.34, "sram usb": 0.0, "sram audio": 6.21,
                    "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.68,
                    "sram system": 0.0, "sram unnamed": 55.78},
-    # 29980189 (2026-12-17), the board's first pass with a session's drift:
-    # its store on the internal flash (Settings' Use SD card off), WiFi saved.
+    # 29980189 and 5edfed6b (2026-12-17): its store on the internal flash
+    # (Settings' Use SD card off), WiFi saved. The radio, the largest block
+    # and PSRAM from 5edfed6b on: its C6 took the ESP-NOW shim, so the radio
+    # check's start opens the link and keeps what a started link keeps, as on
+    # the Waveshare (a start that fails kept none: guition_p4's entry).
     "elecrow_p4": {"before": None,
-                   "heap sram free": -47.68, "heap sram largest": -48.0,
-                   PSRAM: -260.27, "heap gc held": 0.0,
-                   "sram radio": 3.33, "sram usb": 0.0, "sram audio": 6.21,
+                   "heap sram free": -51.05, "heap sram largest": -100.0,
+                   PSRAM: -320.09, "heap gc held": 0.0,
+                   "sram radio": 6.67, "sram usb": 0.0, "sram audio": 6.21,
                    "sram vm": -0.13, "sram kernel": 1.02, "sram system": 0.0,
-                   "sram unnamed": 37.12},
+                   "sram unnamed": 37.16},
 }
 
 
