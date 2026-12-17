@@ -174,7 +174,10 @@ bool moy_kernel_boot_anim_kept(void);
 bool moy_kernel_boot_anim_keep(bool on);
 // Whether a start mounts the card in the slot (Settings' Use SD card,
 // moy_kernel.card): on until the console keeps it off. Off, the console's
-// store is the internal flash and the card is never brought up.
+// store is the internal flash and the card is never brought up, by the
+// console or by the installer, which reads the same key (its card_up).
+#define MOY_KERNEL_NVS "moy_kernel"
+#define MOY_KERNEL_NVS_CARD "card"
 bool moy_kernel_card_kept(void);
 bool moy_kernel_card_keep(bool on);
 

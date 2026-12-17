@@ -113,7 +113,10 @@ Its sources, in order:
    bus (`native/moy_sd`), FAT or exFAT as the OS reads cards. An installed
    pair becomes `update/cur.bin` and `cur.json`, and the pair installed
    before it `update/old.bin` and `old.json`: the previous image, which the
-   installer writes back when the slot fails (below).
+   installer writes back when the slot fails (below). A console that keeps
+   Settings' Use SD card off (the kernel's NVS key, `moy_boot.h`) has its
+   card left alone here too: no update, saved networks or previous image is
+   read from it.
 2. **The network**, when no card holds an update and the board's
    `[installer] net` names one (the S3 consoles' own radio, a P4's C6):
    the OS asked
@@ -348,15 +351,13 @@ leaves free above the floor (`native/moy_store/code_area.md`, section 1).
 Each takes the tables above and an `[installer]` in its board.toml, and:
 
 - **The Elecrow P4** (converted 2026-12-11, when its two 6.5 MiB slots
-  could no longer hold the image; built, not yet run on glass): the Guition
-  P4's installer and its rules (the 16 MB P4 table, the installer's own
-  update of section 5) on its own panel reset pin and its 1-bit SDMMC card
-  (a `sdmmc0` row with no `d1`), with no `net`. Its C6 runs Elecrow's
-  factory slave, whose ESP-Hosted version is unread: the guard needs the
-  manifest's `c6.hosted` and that slave's major to agree with the
-  installer's host (section 2) before its installer may speak the network,
-  so it installs from a card until that major is read and `net = "hosted"`
-  is declared.
+  could no longer hold the image): the Guition P4's installer and its rules
+  (the 16 MB P4 table, the installer's own update of section 5) on its own
+  panel reset pin and its 1-bit SDMMC card (a `sdmmc0` row with no `d1`),
+  with `net = "hosted"` since 2026-12-17: its C6 speaks ESP-Hosted major 2
+  (Elecrow's factory slave is 2.12.3, and the Waveshare's `c6_slave/` image
+  runs there), the installer's host's, so a console with Use SD card off
+  updates over the air.
 
 What every board takes from the ones that run it:
 

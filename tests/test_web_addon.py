@@ -11,6 +11,7 @@ pack never crosses the sync wire, never goes into a backup and is never
 read as a cart's text."""
 
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -517,6 +518,41 @@ def test_a_store_with_no_room_for_the_add_on_is_not_asked_again(tmp_path, monkey
     assert boot.error is None and boot.short() is None
     assert os.listdir(root) == [web_pack.cart_id(pages[0][1]) + ".moy"]
     assert nb.page_state() == web_addon.STATE_READY
+
+
+def test_a_console_keeps_its_reserve_free_beside_the_add_on(tmp_path, monkeypatch, board):
+    """A console's step (CONSOLE_RESERVE) brings the add-on only where the
+    store keeps the reserve free beside it: an add-on that fits the free
+    space but would eat into the reserve is recorded as short, with the
+    reserve in what it needs and in what the screen says, and the free space
+    reaching that installs it. The console's wiring passes the reserve."""
+    pages, routes, root = _absent(tmp_path, monkeypatch, b"new")
+    index = BASE + "carts-tdeck.json"
+    net = MemNet(routes)
+    reserve = web_addon.CONSOLE_RESERVE
+    roomy = Sized(root, net, room=1 << 20)
+    plain = web_addon.AddonStep(roomy, index, absent=True)
+    assert plain.start()
+    _run(plain)
+    assert plain.short() is None, "with no reserve the add-on fits"
+    for f in os.listdir(root):
+        shutil.rmtree(os.path.join(root, f))
+    nb.page_at(root)
+    step = web_addon.AddonStep(Sized(root, net, room=reserve), index, absent=True,
+                               reserve=reserve)
+    assert step.start()
+    _run(step)
+    assert step.error is None and os.listdir(root) == []
+    need, free = step.short()
+    assert free == reserve and reserve < need < reserve + (1 << 20)
+    assert ci.size_text(reserve) in step.short_text()
+    step.inst.room = need
+    assert step.start()
+    _run(step)
+    assert step.short() is None
+    assert os.listdir(root) == [web_pack.cart_id(pages[0][1]) + ".moy"]
+    src = open(os.path.join(ROOT, "device", "wire_links.py")).read()
+    assert "reserve=web_addon.CONSOLE_RESERVE" in src
 
 
 class _FullInstall:

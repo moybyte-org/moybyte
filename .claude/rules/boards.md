@@ -37,7 +37,7 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   `tools/esp32_idf_patches.sh`, the file the image is named for, so a lib
   edit leaves the image alone; a patcher of the ESP-IDF tree anywhere else
   fails `tests/test_ci_image.py`)
-  and only the Xtensa and RISC-V compilers, CMake and Ninja. No Docker fails
+  and only the Xtensa and RISC-V compilers, CMake, Ninja and the ROM ELFs. No Docker fails
   the build; `MOYBYTE_BUILD_NATIVE=1` (preflight's `--native`) builds on the
   machine's own toolchain, and a board's `.build/` starts its configured trees
   again when it moves between the two (`moybyte_toolchain_guard`). Two
@@ -441,7 +441,8 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   one line, and `card_store.STATUS` is the verdict (the desk dialog for the last
   two is the Guition S3's paragraph's). Settings' Use SD card off (every board
   with a slot, `device_util.card_on`) boots on the internal store without
-  bringing the card up, and says nothing on the desk. An EMPTY slot surfaces as
+  bringing the card up, and says nothing on the desk; the installer reads
+  the same kept key and leaves the card alone too. An EMPTY slot surfaces as
   `moy_sd.up()`'s `card_init` error, named the way a failed mount is. The
   bring-up is native/moy_sd's C from each board's board.toml card row
   (`moy_sd.h`), which the kernel's recovery floor calls with no VM.
@@ -494,7 +495,9 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   the Waveshare's does). It differs in its panel reset pin, a TF slot on a
   1-bit SDMMC bus (a `sdmmc0` row with no `d1`), two I2S amplifiers and a PDM
   microphone with no codec (`[profile.speaker]` `i2s = 1`, `MOY_MIC_PDM`), and a C6
-  running Elecrow's factory slave, which no tool here flashes. Its README is
+  that took the Waveshare's `c6_slave/` image over SDIO (`tools/board.py
+  elecrow_p4 c6 URL`; Elecrow's factory slave takes an OTA), so its
+  installer speaks the network (`net = "hosted"`). Its README is
   the authority and lists what is still unconfirmed.
 
 ## The Zero (headless, #41)

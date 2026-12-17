@@ -1078,6 +1078,8 @@ def _flash_waits(monkeypatch, booting):
     monkeypatch.setattr(board, "stable", lambda p: p)
     monkeypatch.setattr(board, "refuse_if_held", lambda p: None)
     monkeypatch.setattr(board.subprocess, "call", lambda *a, **k: 0)
+    monkeypatch.setattr(board, "attach", lambda name, dirs, port=None, force=False: (
+        did.append(("attach", port)) or types.SimpleNamespace(close=lambda: None)))
     a = argparse.Namespace(build=False, port="/dev/x", force=False, wipe_nvs=False,
                            timeout=120.0)
     assert board.cmd_flash("guition_p4", DIRS, a) == 0
@@ -1088,12 +1090,42 @@ def test_a_flashed_board_still_booting_is_never_reset(monkeypatch):
     """A reset during a new image's first boot marks it ABORTED and hands the
     console to its installer: a board that prints its boot is waited for."""
     assert _flash_waits(monkeypatch, booting=True) == [
-        ("wait", 60.0, True), ("wait", 120.0, False)]
+        ("wait", 60.0, True), ("wait", 120.0, False), ("attach", "/dev/x")]
 
 
 def test_a_flashed_board_silent_or_in_its_loader_is_reset_once(monkeypatch):
     assert _flash_waits(monkeypatch, booting=False) == [
-        ("wait", 60.0, True), ("reset",), ("wait", 60.0, True)]
+        ("wait", 60.0, True), ("reset",), ("wait", 60.0, True), ("attach", "/dev/x")]
+
+
+def test_a_first_flash_on_a_named_port_learns_the_board(tmp_path, monkeypatch):
+    """A new board's first flash names its port; once its desk answers, the
+    flash attaches on that port, which records what the board says it is
+    against the port's USB serial, so later commands find it by itself."""
+    monkeypatch.setenv("MOYBYTE_BOARDS_FILE", str(tmp_path / "b.json"))
+    monkeypatch.setattr(board, "wait_for_desk", lambda *a, **k: {"stack": ["launcher"]})
+    monkeypatch.setattr(board, "stable", lambda p: p)
+    monkeypatch.setattr(board, "refuse_if_held", lambda p: None)
+    monkeypatch.setattr(board.subprocess, "call", lambda *a, **k: 0)
+    monkeypatch.setattr(board.pa, "usb_serial_of", lambda p: "02:00:00:00:00:09")
+
+    class _Desk:
+        def __init__(self, port, board_dir=None, log=None):
+            pass
+
+        def drain(self, secs):
+            return []
+
+        def identify(self):
+            return "cores3"
+
+        def close(self):
+            pass
+    monkeypatch.setattr(board, "P4Board", _Desk)
+    a = argparse.Namespace(build=False, port="/dev/x", force=False, wipe_nvs=False,
+                           timeout=120.0)
+    assert board.cmd_flash("cores3", DIRS, a) == 0
+    assert board.load_identities() == {"02:00:00:00:00:09": "cores3"}
 
 
 @pytest.mark.parametrize("heard, booting", [

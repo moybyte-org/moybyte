@@ -26,8 +26,9 @@ at its end):
 - the suite gives the store back before a test when little of it is free, and
   scopes its compiled-cart fixtures to the test (`on_glass.store_room`); it
   carries no doom-sized upload;
-- when the browser console add-on (the pack in `dist/elecrow_p4/`) is larger
-  than the free store, a board with no card in the TF slot runs without it:
+- when the browser console add-on (the pack in `dist/elecrow_p4/`) does not
+  fit the free store beside the room a console keeps for its owner's carts
+  (`web_addon.CONSOLE_RESERVE`), a board with no card in use runs without it:
   an update checks the room before it writes anything, records that the
   add-on does not fit (`system/addon_room`) and installs its image alone, and
   the browser console's screen says how much room the add-on needs. A card in
@@ -138,19 +139,18 @@ the row.
   issue thread's advice to use active low is the opposite and is not what the
   component's reset sequence does. The SDIO clock is 20 MHz, the Guition P4's
   setting (unmeasured here).
-- **The C6 keeps its factory firmware.** This build never touches it; the
-  Waveshare's custom ESP-NOW shim slave is not built for this board, so the
-  radio link (`moy_net.Link`, ESP-NOW) reports down against the stock slave.
-  Wi-Fi and BLE ride ESP-Hosted. Sibling-board reports: a factory C6 on
-  ESP-Hosted 2.3.0 drops Wi-Fi after minutes; there is no C6 rollback, and a
-  bad C6 image reboots in a loop. The bench unit's C6 version is read from the
-  first boot's log.
+- **The C6 runs the Waveshare's `c6_slave/` image** (ESP-Hosted with the
+  ESP-NOW shim), put on over SDIO by the slave OTA (the C6 section below), so
+  Wi-Fi, BLE and the radio link (`moy_net.Link`, ESP-NOW) all ride it.
 - **The SD slot is 1-bit.** A 4-bit bring-up would drive GPIO40-42, the touch
   reset, the panel reset and the touch interrupt.
 - **Flash is 16 MB.** The partition table is the Guition P4's (the installer
   in factory, one 8.5 MiB app slot, the store in the tail; #385,
   `native/moy_installer/README.md` section 6). The first cable install on it
-  formats the internal store.
+  formats the internal store. An update over the air is the installer's:
+  staged on the card where the card holds the store, else fetched by the
+  installer itself through the C6 (`[installer] net = "hosted"`), which is
+  how a console with Use SD card off updates.
 - **Rev < v3 silicon**: `CONFIG_ESP32P4_SELECTS_REV_LESS_V3` as on the 7B.
 - **The panel's scan clock is a guess.** The vendor's 51 MHz is no divisor of
   the 240 MHz PLL; the port runs 60 MHz (65.8 Hz refresh over the vendor's
@@ -192,8 +192,25 @@ touch already read, the C6 on ESP-Hosted 2.12.3 (the component this build
 bundles is 2.12.12) with a Wi-Fi scan returning networks, and `board.py
 elecrow_p4 reboot` returning to the desk. The card slot reported
 `card_init failed: 263` (a timeout) with no card in it, and the carts stayed on
-the internal store. The ESP-NOW link reports down (`moy_c6.ping()` false): the
-C6 runs the stock slave with no shim, which this board does not replace.
+the internal store. The ESP-NOW link reported down (`moy_c6.ping()` false)
+against the factory slave, which had no shim (the C6 section below).
+
+## The C6's firmware (2026-12-17)
+
+The factory C6 ran ESP-Hosted 2.12.3, Elecrow's stock slave (DIO, 4 MB, two
+OTA slots), which takes an OTA. Its image as Elecrow publishes it (their
+GitHub's `example/V1.0/Upgrade P4 to C6 firmware`, `host_performs_slave_ota.zip`,
+`network_adapter.bin`, sha256 `d700e875...93fe`, 2.12.3, ESP-IDF v5.5.3) is
+the rollback, kept outside the tree (`~/moybyte-backups/elecrow_c6/`); the
+factory flash itself cannot be read over SDIO. `tools/board.py elecrow_p4 c6
+URL` streamed that image first, as a rehearsal (accepted and activated, the C6
+back on 2.12.3), then the Waveshare's `c6_slave/` build (ESP-Hosted 2.12.12,
+shim v4): `moy_c6.fwversion()` reads 2.12.12, `moy_c6.ping()` True, a ping
+over Wi-Fi answered and the radio check passed on glass. A slave that answers
+but misbehaves goes back by the same verb with the rollback image; a C6 that
+answers nothing takes an image only over its UART test pads (RX P21, TX P25,
+BOOT/GPIO9 P36, EN P39, GND P31 in the V1.2 schematic, issue #10 above; under
+the panel), since the stock bootloader has no app rollback.
 
 ## Audio (2026-11-20)
 

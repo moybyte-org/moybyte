@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Run the Moybyte v0.4 fantasy workstation on the host.
+"""Run the Moybyte console on the host: the same shell and carts as a board.
 
-Boots into the cartridge **launcher**; open any cartridge (wallpaper / game) into
-the desktop shell, tweak it in "Make it mine", Run, Save, Home back to the
-gallery. No device needed. Drive it live (pygame) or headlessly via a script.
+Boots into the launcher. Drive it live in a pygame window, or headless through
+a script of button presses (`--script`, `--demo`) recorded to a GIF (`--gif`).
 
   # Renders the SAME shared console as the T-Deck (320x240, petme128 font), on a
   # DESKTOP keyboard + mouse -- the same arrangement the browser build uses, not
@@ -441,7 +440,8 @@ def _force_autoplay_on_open(ws):
 
 
 def parse_args(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__)
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cart", help="launch a single .moy directly (skip the launcher)")
     ap.add_argument("--gif", metavar="PATH")
     ap.add_argument("--script", default=None)

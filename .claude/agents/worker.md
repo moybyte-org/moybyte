@@ -50,12 +50,15 @@ there: `cd <your worktree> && …` in the same command, or use absolute paths,
 every time, for edits, builds, tests and git alike. Before your first commit,
 check `git -C <main checkout> status` shows nothing of yours. Commit by
 pathspec, one commit per landed outcome. Start from `origin/next`
-(`tools/worktree.py new NAME --from origin/next`). When the phase is done, push
-your branch to `origin` and open a pull request to `next` (`gh pr create -R
-moybyte-org/moybyte --base next`) whose description is your report
-and names the issues it touches (`Refs #N`: `next` is not the default branch, so
-a `Closes` there closes nothing). Never merge it, and never push `next`, `dev` or
-`master`: the main session merges each branch into `next` on your focused tests,
+(`tools/worktree.py new NAME --from origin/next`). When the phase is done, ship
+it from your worktree: `tools/ship.py --body <report file>` pushes your branch to
+`origin`, then `gitlab`, and opens its pull request to `dev`, or puts the report
+on the one it has, and prints its URL. The report is its description: what
+changed, why, and how it was tested (#387 and #388 show the shape), naming the
+issues it touches (`Refs #N`: a pull request to a branch other than `master`
+closes nothing). ship refuses a description that only lists the commits, and
+the `pre-push` hook refuses your bare `git push` of a branch to origin. Never
+merge it, and never push `next`, `dev` or `master`: the main session merges each branch into `next` on your focused tests,
 and moves `dev` behind one preflight and board pass once enough has queued on
 `next` (owner, 2026-11-24, 2026-12-11 and 2026-12-15). Release nothing, create no repository, change no settings. No model
 identifiers in commits or files. Comments and docs state what IS; the story goes
@@ -69,7 +72,7 @@ print or copy the OTA signing key.
 
 Spawn no sub-agents.
 
-When the phase is done, or when you are blocked, stop and report (and open the
-pull request when done): the commits, what
+When the phase is done, or when you are blocked, stop and report (and ship the
+branch when done): the commits, what
 you decided and why, which tests you ran and their results, and what is left for the next
 phase, written so a fresh agent could pick it up from your report alone.

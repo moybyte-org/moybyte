@@ -120,10 +120,13 @@ USER ci
 # passes both), with its submodules, as moybyte_resolve_idf clones it. The
 # tools are the ones a build runs, at the versions this release's tools.json
 # pins: the Xtensa compiler (ESP32-S3), the RISC-V one (ESP32-P4, -C3 and the
-# P4's C6 slave), CMake and Ninja; then ESP-IDF's Python environment. No
-# debugger, OpenOCD, ULP compiler or ROM ELFs: a build reads none of them, and
-# export.sh refuses an environment without every tool tools.json marks
-# `always`, so this tree's tools.json asks for those on request.
+# P4's C6 slave), CMake, Ninja and the chips' ROM ELFs; then ESP-IDF's Python
+# environment. Every configure writes the project's gdbinit, whose ROM symbols
+# it reads from the ELFs' directory (ESP_ROM_ELF_DIR, which export.sh sets for
+# the installed tool), and prints an error without them. No debugger, OpenOCD
+# or ULP compiler: a build reads none of them, and export.sh refuses an
+# environment without every tool tools.json marks `always`, so this tree's
+# tools.json asks for those on request.
 ARG IDF_VER
 ARG IDF_COMMIT
 ENV IDF_PATH=/opt/esp-idf \
@@ -131,7 +134,7 @@ ENV IDF_PATH=/opt/esp-idf \
 RUN test -n "${IDF_VER}" && test -n "${IDF_COMMIT}" \
  && git clone --quiet --depth 1 -b "${IDF_VER}" --recursive --shallow-submodules \
       https://github.com/espressif/esp-idf /opt/esp-idf
-ARG IDF_TOOLS="xtensa-esp-elf riscv32-esp-elf cmake ninja"
+ARG IDF_TOOLS="xtensa-esp-elf riscv32-esp-elf cmake ninja esp-rom-elfs"
 RUN test "$(git -C /opt/esp-idf rev-parse HEAD)" = "${IDF_COMMIT}" \
  && python3.11 -c 'import json, sys; p = "/opt/esp-idf/tools/tools.json"; d = json.load(open(p)); \
       [t.update(install="on_request") for t in d["tools"] \

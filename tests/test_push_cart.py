@@ -834,6 +834,8 @@ def test_only_a_board_with_a_card_and_a_store_off_it_is_refused():
     assert push_cart.off_card("p4", "/sd/moybyte/carts") is None
     assert push_cart.off_card("xiao_zero", "/moy/carts") is None
     assert "did not mount" in push_cart.off_card("p4", "/moy/carts")
+    # Settings' Use SD card off: the internal store is every boot's
+    assert push_cart.off_card("p4", "/moy/carts", card_on=False) is None
 
 
 # -- a cable push is consented ------------------------------------------------

@@ -270,7 +270,7 @@ static void moy_kernel_intake(void) {
     s_last_read = true;
     s_fresh = true;
     nvs_handle_t h;
-    if (nvs_open("moy_kernel", NVS_READWRITE, &h) == ESP_OK) {
+    if (nvs_open(MOY_KERNEL_NVS, NVS_READWRITE, &h) == ESP_OK) {
         if (nvs_set_blob(h, "crash", r, sizeof(*r)) == ESP_OK) {
             nvs_commit(h);
         }
@@ -286,7 +286,7 @@ const moy_crash_rec_t *moy_kernel_last_crash(void) {
         nvs_handle_t h;
         size_t n = sizeof(*r);
         bool ok = false;
-        if (r != NULL && nvs_open("moy_kernel", NVS_READONLY, &h) == ESP_OK) {
+        if (r != NULL && nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
             ok = nvs_get_blob(h, "crash", r, &n) == ESP_OK && n == sizeof(*r)
                  && moy_crash_valid(r);
             nvs_close(h);
@@ -489,7 +489,7 @@ const uint16_t *moy_k_splash_pal(void) {
         s_splash_read = true;
         nvs_handle_t h;
         size_t n = sizeof(s_splash_pal);
-        if (nvs_open("moy_kernel", NVS_READONLY, &h) == ESP_OK) {
+        if (nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
             s_splash_kept = nvs_get_blob(h, "splash", s_splash_pal, &n) == ESP_OK
                             && n == sizeof(s_splash_pal);
             nvs_close(h);
@@ -518,7 +518,7 @@ bool moy_kernel_splash_keep(const uint16_t *pal) {
     }
     nvs_handle_t h;
     bool ok = false;
-    if (nvs_open("moy_kernel", NVS_READWRITE, &h) == ESP_OK) {
+    if (nvs_open(MOY_KERNEL_NVS, NVS_READWRITE, &h) == ESP_OK) {
         ok = nvs_set_blob(h, "splash", pal, sizeof(s_splash_pal)) == ESP_OK
              && nvs_commit(h) == ESP_OK;
         nvs_close(h);
@@ -546,7 +546,7 @@ static int kept_u8(const char *key, int8_t *v, int most) {
         *v = -1;
         nvs_handle_t h;
         uint8_t b;
-        if (nvs_open("moy_kernel", NVS_READONLY, &h) == ESP_OK) {
+        if (nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
             if (nvs_get_u8(h, key, &b) == ESP_OK && b <= most) {
                 *v = (int8_t)b;
             }
@@ -563,7 +563,7 @@ static bool keep_u8(const char *key, int8_t *v, int most, int b) {
     }
     nvs_handle_t h;
     bool ok = false;
-    if (nvs_open("moy_kernel", NVS_READWRITE, &h) == ESP_OK) {
+    if (nvs_open(MOY_KERNEL_NVS, NVS_READWRITE, &h) == ESP_OK) {
         ok = nvs_set_u8(h, key, (uint8_t)b) == ESP_OK && nvs_commit(h) == ESP_OK;
         nvs_close(h);
     }
@@ -590,11 +590,11 @@ bool moy_kernel_boot_anim_keep(bool on) {
 }
 
 bool moy_kernel_card_kept(void) {
-    return kept_u8("card", &s_card, 1) != 0;
+    return kept_u8(MOY_KERNEL_NVS_CARD, &s_card, 1) != 0;
 }
 
 bool moy_kernel_card_keep(bool on) {
-    return keep_u8("card", &s_card, 1, on ? 1 : 0);
+    return keep_u8(MOY_KERNEL_NVS_CARD, &s_card, 1, on ? 1 : 0);
 }
 
 // ---------------------------------------------------------------------------

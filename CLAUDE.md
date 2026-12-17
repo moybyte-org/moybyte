@@ -23,7 +23,7 @@ for the rules.
 | edit any document | `.claude/rules/docs.md` (loads with any `.md`) | `tools/check_docs.py` resolves paths and pins duplication, but cannot see a sentence go FALSE |
 | open, close or comment on an issue | the `issues` skill | `make sync-issues` after every issue mutation |
 | cut a release / publish a channel / push to master | the `release` skill | `make release` IS the release: it merges, tags, builds every image and publishes them to R2 (os.moybyte.com/releases/), the moment devices are offered them; never push to master anything a board can run |
-| push anything | `tools/preflight.sh` | **`make test` is not the CI job**: preflight adds the steps that compare DERIVED artifacts (the browser console's pack and the digest each image names, moy-spec's `runner/`, `ports/p8`) to their sources, in CI's order, and runs the host suite in CI's OS (ubuntu 26.04, Python 3.11: `tools/ci_image/`; `--native` runs it here). moy-spec has its own, whose wasm half runs in a PINNED emscripten container (emcc is not byte-reproducible across versions). Preflight and CI both run pytest under xdist, then the tests marked `serial` (a test that needs the wall clock to itself) alone: a serial CI beside an xdist preflight let `test_notes_typing_allocates_nothing` pass in one and fail in the other, and v0.15 shipped with it red (fixed in b0d015bb). Preflight is the gate before every push, for dev and master alike, and its browser lane (`--web`) the only run of the browser suites; board images and board passes run here too. GitHub Actions is a second opinion on the host suite alone, nightly on dev and on each release tag (`.github/workflows/ci.yml`). GitHub is the home again, GitLab a private backup every push also goes to (owner, 2026-12-15; GitHub flagged the organisation on 2026-11-28 and restored it). A green preflight stamps the commit it checked, and the `pre-push` hook (`make hooks`) refuses a push of dev, next or master without that stamp (the `release` skill) |
+| push anything | `tools/preflight.sh` | **`make test` is not the CI job**: preflight adds the steps that compare DERIVED artifacts (the browser console's pack and the digest each image names, moy-spec's `runner/`, `ports/p8`) to their sources, in CI's order, and runs the host suite in CI's OS (ubuntu 26.04, Python 3.11: `tools/ci_image/`; `--native` runs it here). moy-spec has its own, whose wasm half runs in a PINNED emscripten container (emcc is not byte-reproducible across versions). Preflight and CI both run pytest under xdist, then the tests marked `serial` (a test that needs the wall clock to itself) alone: a serial CI beside an xdist preflight let `test_notes_typing_allocates_nothing` pass in one and fail in the other, and v0.15 shipped with it red (fixed in b0d015bb). Preflight is the gate before every push, for dev and master alike, and its browser lane (`--web`) the only run of the browser suites; board images and board passes run here too. GitHub Actions is a second opinion on the host suite alone, nightly on dev and on each release tag (`.github/workflows/ci.yml`). GitHub is the home again, GitLab a private backup every push also goes to (owner, 2026-12-15; GitHub flagged the organisation on 2026-11-28 and restored it). A green preflight stamps the commit it checked, and the `pre-push` hook (`make hooks`) refuses a push of dev, next or master without that stamp (the `release` skill), and an agent's push of any other branch to origin but through `tools/ship.py` |
 
 **Four rules that outrank anything below.** Host and device are ONE codebase, not
 a port — a drawing change lands in the one canvas class or the "one cart, every
@@ -132,6 +132,8 @@ tools/board.py pass tdeck p4  # from a worktree: build, flash, boot, suite, perf
 tools/repro_check.py tdeck    # a board built twice from clean, its images compared byte for byte
 tools/worktree.py new NAME    # .claude/worktrees/NAME, builds and tests as is; `rm NAME` removes it
 tools/worktree.py prune       # removes every worktree whose work is on dev and nobody works in
+tools/prune_branches.py --dry-run  # the branches on origin, gitlab and here whose tip is on dev or master
+tools/ship.py --body REPORT   # a work branch to origin, then gitlab, and its pull request to dev
 ```
 
 - **A board's image builds in Docker** (the board stage of
@@ -150,7 +152,10 @@ tools/worktree.py prune       # removes every worktree whose work is on dev and 
   `tools/worktree.py prune` (`.claude/settings.json`'s hook); it keeps a tree
   with changes, unlanded commits, a process working in it or running its
   tools, or one made in the last two hours (a worker between commands holds
-  no process).
+  no process). A push of dev or master then runs `tools/prune_branches.py`,
+  which deletes on origin, gitlab and here every branch whose tip is on
+  origin/dev or origin/master, but master, dev, next and a branch a worktree
+  has checked out.
 - **Every turn re-reads the whole conversation**, so a session's cost is turns ×
   context. Find code with `grep -n`, then read the range you need; never read a
   file over ~20 KB whole, and never read session transcripts under `~/.claude`.
