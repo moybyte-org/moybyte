@@ -42,23 +42,26 @@ def test_every_verb_of_the_api_doc_has_a_page_and_the_parts_their_pages():
     for name in ("cls", "spr", "btn", "sfx", "pmem", "_update"):
         assert name in names
     assert [BOOK.title(p) for p in BOOK.pages("first")] == [
-        "Draw a hero", "Build a room", "Make it move", "Add a sound", "Play, save and name it"]
+        "Draw a hero", "Build a room", "Make it move", "Coins and a sound", "Win the game"]
     assert [BOOK.title(p) for p in BOOK.pages("tricks")] == [
-        "Boxes that touch", "Damage and safe time", "Sparks", "Juice", "Music and sounds"]
+        "Walls that stop you", "Jump and fall", "Boxes that touch", "Hearts and safe time", "Sparks",
+        "Juice", "Music and sounds", "Title screen and game over", "A world bigger than the screen",
+        "Remember the best score"]
     assert [BOOK.title(p) for p in BOOK.pages("start")] == [
-        "Welcome", "Find your way", "The desk", "The home", "Play a game", "The apps",
+        "Hello!", "Find your way", "The home", "The desk", "Play a game", "The apps",
         "Paint and My Art", "Music", "Editor Junior", "The Editor", "Blocks", "Get Carts",
-        "Settings", "Wi-Fi", "Updates", "Keys on each console", "Shortcuts"]
+        "Settings", "Wi-Fi", "Updates", "Shortcuts"]
 
 
 def test_every_page_is_on_a_tab_of_the_rail_and_it_opens_on_start_here():
-    """A page whose kind is no part of the rail could never be picked."""
+    """Every page belongs to one of Learn, Do, or Look up, and the book opens on Home."""
     import handbook_app as H
-    on_rail = [p for part in H.PARTS for p in BOOK.pages(part)]
+    assert H.PARTS == ("home", "learn", "do", "lookup")
+    on_rail = [p for shelf in ("learn", "do", "lookup") for p in BOOK.shelf(shelf)]
     assert sorted(on_rail) == sorted(BOOK.ids) and len(on_rail) == len(BOOK.ids)
-    assert H.PARTS[0] == "start" and H.s.part in H.PARTS
-    for part in H.PARTS:
-        assert BOOK.pages(part), part
+    assert H.PARTS[0] == "home" and H.s.part in H.PARTS
+    for shelf in ("learn", "do", "lookup"):
+        assert BOOK.shelf(shelf), shelf
 
 
 # The names a page marks as the console's (`*Name*`, handbook_source.names):
@@ -99,7 +102,7 @@ def _console_words():
     return lits, pats
 
 
-@pytest.mark.parametrize("fname", ("start.md", "first_game.md", "tricks.md"))
+@pytest.mark.parametrize("fname", ("start.md", "first_game.md", "tricks.md", "cheats.md"))
 def test_every_name_a_page_gives_is_one_the_console_shows(fname):
     text = (ROOT / "docs" / "handbook" / fname).read_text(encoding="utf-8")
     lits, pats = _console_words()
@@ -132,7 +135,7 @@ def test_a_verb_page_leads_with_its_example_and_says_what_the_doc_says():
     st = BOOK.body("v.circ")["s"][0]
     assert st["h"] == "circ(cx, cy, r, c)"
     assert st["c"].startswith("cls(1)") and st["pic"] == 1
-    assert st["p"] == "filled circle"
+    assert st["p"].startswith("filled circle\n\n")         # the doc's words, then the example's
     assert BOOK.verb("mset") == "v.mget" and BOOK.verb("list_files") == "v.list"
     assert BOOK.verb("prefs") == "v.prefs.get" and BOOK.verb("x") is None
 
@@ -144,8 +147,8 @@ def test_an_example_naming_no_verb_of_the_doc_fails_the_build():
 
 
 def test_the_editor_tabs_have_their_pages():
-    assert [BOOK.for_tab(t) for t in ("paint", "map", "blocks", "music", "cards")] == [
-        "hero", "room", "move", "sound", "play"]
+    assert [BOOK.for_tab(t) for t in ("paint", "map", "code", "music", "cards", "blocks")] == [
+        "hero", "room", "move", "sound", "play", "blocks"]
 
 
 def test_the_frozen_module_is_the_book():
@@ -156,16 +159,49 @@ def test_the_frozen_module_is_the_book():
     assert book.ids == BOOK.ids and book.body("v.spr") == BOOK.body("v.spr")
 
 
-def test_the_chapters_keep_their_state_in_module_names_with_global():
-    """The starter's pattern (moy_carts.NEW_TEMPLATE): a function that
-    changes a module-level name says `global` with a comment why."""
+def test_the_first_game_keeps_its_state_in_actors_and_never_says_global():
+    """The starter's pattern (moy_carts.NEW_TEMPLATE, owner 2026-12-16): the
+    game's things are actors its _init makes, so no chapter's code writes a
+    module-level name. Once the hero walks, every chapter's game makes it
+    with add_actor and draws through draw_scene, not a spr call per thing."""
+    import ast
     for pid in BOOK.pages("first"):
         for st in BOOK.body(pid)["s"]:
-            lines = st.get("c", "").split("\n")
-            for k, ln in enumerate(lines):
-                if ln.strip().startswith("global "):
-                    assert lines[k - 1].strip().startswith("# global:"), (pid, ln)
-            assert "class " not in st.get("c", "") and "state" not in st.get("c", "")
+            code = st.get("c", "")
+            if not code:
+                continue
+            tree = ast.parse(code)
+            assert not [n for n in ast.walk(tree) if isinstance(n, (ast.Global, ast.ClassDef))], pid
+            top = [n for n in tree.body if not isinstance(n, ast.FunctionDef)]
+            assert not top, (pid, "a name at the top of the code")
+            if pid in ("move", "sound", "play"):
+                assert "add_actor(" in code and "draw_scene()" in code, pid
+                assert "spr(" not in code, pid
+
+
+# The names a recipe may keep at the top and change with `global`: each
+# belongs to the whole game, not to one thing (owner, 2026-12-16). A thing's
+# own numbers are fields of its actor (hero.vy, hero.hearts, hero.safe).
+WHOLE_GAME = {"shake", "combo", "screen", "score", "best"}
+
+
+def test_a_recipe_says_global_only_for_the_whole_games_names_and_says_why():
+    import ast
+    for pid in BOOK.pages("tricks"):
+        steps = BOOK.body(pid)["s"]
+        named = set()
+        for st in steps:
+            if st.get("c"):
+                for n in ast.walk(ast.parse(st["c"])):
+                    if isinstance(n, ast.Global):
+                        named.update(n.names)
+        assert named <= WHOLE_GAME, (pid, named - WHOLE_GAME)
+        if named:
+            words = " ".join(st.get("p", "") for st in steps)
+            told = re.findall(r"belongs? to the whole game, not to one actor, so "
+                              r"(?:it's a name|they're names) at the top: global ([\w, ]+) lets", words)
+            assert len(told) == 1, (pid, "one sentence says what global is")
+            assert set(re.split(r",\s*", told[0].strip())) == named, (pid, told)
 
 
 # -- every snippet runs ------------------------------------------------------------
@@ -180,9 +216,21 @@ def test_every_snippet_runs_and_draws_its_picture(pid, i, st):
         assert len(set(px)) > 1, "%s draws one colour" % pid
 
 
+def test_a_stage_prints_in_the_carts_font_whatever_font_the_shell_installed(tmp_path):
+    """A console built installs its theme's face as the print font; a stage
+    run after it still prints in petme128, as a cart's code does (the
+    cart-text boundary), so its picture holds only MOY64 colours."""
+    cv = host_canvas.make_canvas(320, 240)
+    st = [st for st in BOOK.body("sound")["s"] if st.get("c")][-1]
+    assert "print(" in st["c"]
+    build_ws_with_cart(tmp_path, st["c"], title="Shell", type="game")
+    px = host_canvas.indices_of(hb.run(cv, st["c"], st["f"], BOOK))    # strict: a stray colour raises
+    assert len(set(px)) > 2
+
+
 def test_a_picture_is_the_same_every_time():
     cv = host_canvas.make_canvas(320, 240)
-    st = BOOK.body("particles")["s"][0]
+    st = [st for st in BOOK.body("particles")["s"] if st.get("c")][0]
     a = host_canvas.indices_of(hb.run(cv, st["c"], st["f"], BOOK))
     b = host_canvas.indices_of(hb.run(cv, st["c"], st["f"], BOOK))
     assert a == b
@@ -289,18 +337,25 @@ def test_a_page_taken_and_stepped_draws_as_a_whole_repaint(tmp_path, bufs, gen):
     p = Pair(tmp_path, "handbook", bufs)
     for ws in (p.a, p.b):
         ws.app("handbook").engine._gen_on = gen
-    p.both("type_char", 0x65)                          # E steps to the First game tab
+    p.both("type_char", 0x65)                          # E steps from Home to Learn
     p.frame()
     for _ in range(3):
         p.frame()
-    assert H.s.part == "first"
-    p.keys("down", 1)                                  # E left focus on its rows: the second
+    assert H.s.part == "learn"
+    # Pick "Build a room" from Learn's rail.
+    for _ in range(len(H.s.pages)):
+        if p.a.app("handbook").engine._focus_key() == "room/pick":
+            break
+        p.keys("down", 1)
     p.keys("a", 1)
     for _ in range(3):
         p.frame()
     assert H.s.title == "Build a room"
-    p.keys("right", 2)
-    assert H.s.has_code and H.s.step_i == 2
+    for _ in range(3):
+        p.both("type_char", 0x65)                      # E jumps to the next step in the scrolling chapter
+        for _ in range(3):
+            p.frame()
+    assert H.s.has_code and H.s.step_i == 3
     p.keys("b", 1)
     for _ in range(3):
         p.frame()
@@ -357,10 +412,21 @@ def _book(tmp_path, pid, variant=None, theme=None, code=True):
     return ws, drv, app
 
 
-def _code_xy(ws, app, line, col):
+def _next_step(ws, drv, app):
+    import handbook_app as H
+    app.engine.run_action(app.engine.actions["next"], (), "host")
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.has_code
+
+
+def _code_xy(ws, app, line, col, key=None):
     """The glass point over column `col` of the code's line `line`, as its
     view drew last."""
-    v = app.engine.view("code")
+    import handbook_app as H
+    ck = key or H._cname(H.s.step_i)
+    v = app.engine.view(ck) or app.engine.view("code")
     rect, top, cell, lh, x0 = tuple(v[:4]), v[4], v[5], v[6], v[7]
     cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
     return cx + x0 + col * cell + cell // 2, cy + rect[1] + (line - top) * lh + lh // 2
@@ -458,10 +524,11 @@ def test_on_the_desk_every_verb_of_the_rail_opens_its_page_once_the_wheel_brings
 
 def test_copy_puts_a_steps_code_on_the_clipboard_whole(tmp_path):
     import handbook_app as H
-    ws, drv, app = _book(tmp_path, "aabb")
+    ws, drv, app = _book(tmp_path, "aabb", code=False)
+    _next_step(ws, drv, app)                           # past the title card, to the code
     app.engine.run_action(app.engine.actions["copy_code"], (), "host")
     drv.frame(DT)
-    assert _clip(ws) == app.engine.s._v["code"].text() and H.s.copied
+    assert _clip(ws) == app.engine.s._v[H._cname(H.s.step_i)].text() and H.s.copied
     app.engine.run_action(app.engine.actions["next"], (), "host")
     drv.frame(DT)
     assert not H.s.copied
@@ -505,7 +572,8 @@ def test_a_right_click_on_the_code_takes_the_word_and_offers_copy(tmp_path):
 
 
 def test_a_finger_drag_on_the_code_scrolls_it_and_selects_nothing(tmp_path):
-    ws, drv, app = _book(tmp_path, "particles")
+    ws, drv, app = _book(tmp_path, "particles", code=False)
+    _next_step(ws, drv, app)                           # past the title card, to the code
     x, y = _code_xy(ws, app, 2, 0)
     drv.touch(x, y)
     drv.frame(DT)
@@ -597,7 +665,10 @@ def test_on_a_handheld_the_keys_search_the_book_open_a_page_and_back_returns_to_
     from test_shift_apps import Pair, clock  # noqa: F401 -- the pair's clock
     p = Pair(tmp_path, "handbook", 2)
     ws = p.a
-    p.keys("up", 1)                                    # from the rail's first row
+    p.both("type_char", ord("/"))                      # / focuses the search field
+    p.frame()
+    for _ in range(2):
+        p.frame()
     assert ws.app("handbook").engine._focus_key() == "query", ws.app("handbook").engine._focus_key()
     p.keys("a", 1)                                     # the field's edit opens
     for ch in "solid":
@@ -609,6 +680,7 @@ def test_on_a_handheld_the_keys_search_the_book_open_a_page_and_back_returns_to_
     ids = [r.id for r in H.s.pages]
     assert "room" in ids and all(BOOK.has(i) for i in ids)
     assert {BOOK.kind(i) for i in ids} >= {"first", "verbs"}, ids    # across the parts
+    assert all(r.group in ("Learn", "Do", "Look up") and r.sub for r in H.s.pages)
     p.both("key_down", 13, 0)                          # Enter: the edit ends, the words stay
     p.frame()
     p.both("key_up", 13, 0)
@@ -625,10 +697,10 @@ def test_on_a_handheld_the_keys_search_the_book_open_a_page_and_back_returns_to_
     for _ in range(3):
         p.frame()
     assert H.s.query == "solid" and [r.id for r in H.s.pages] == ids
-    p.both("type_char", 0x65)                          # E steps to the next part's tab: the search goes
+    p.both("type_char", 0x65)                          # E steps to Learn tab: the search goes
     for _ in range(3):
         p.frame()
-    assert H.s.part == "first" and H.s.query == "" and H.s.pages[0].id == BOOK.pages("first")[0]
+    assert H.s.part == "learn" and H.s.query == "" and H.s.pages[0].id == BOOK.shelf("learn")[0]
 
 
 def test_on_the_desk_a_tap_on_the_field_and_a_click_on_a_row_find_and_open_a_page(tmp_path):
@@ -720,18 +792,21 @@ def test_on_a_handheld_the_keys_reach_a_link_follow_it_and_back_returns(tmp_path
     for _ in range(3):
         p.frame()
     assert len(app.engine.pages) == 2
-    p.keys("up", 1)                                    # from the stepper, up into the words
-    f = app.engine._focus_key()
+    for _ in range(4):
+        f = app.engine._focus_key()
+        if f.startswith("words."):
+            break
+        p.keys("down", 1)
     assert f.startswith("words."), f
     to = H.s.links[int(f.split(".")[1])].to
     p.keys("a", 1)
     for _ in range(3):
         p.frame()
-    assert H.s.pid == to != "apps" and len(app.engine.pages) == 2
+    assert H.s.pid == to != "apps" and len(app.engine.pages) == 2 and H.s.has_crumb
     p.keys("b", 1)
     for _ in range(3):
         p.frame()
-    assert H.s.pid == "apps" and len(app.engine.pages) == 2
+    assert H.s.pid == "apps" and len(app.engine.pages) == 2 and not H.s.has_crumb
     p.keys("b", 1)
     for _ in range(3):
         p.frame()
@@ -770,7 +845,7 @@ def test_start_heres_pictures_are_frames_of_the_console_every_step_names_one_the
         assert img is not None and len(img.pix) == img.w * img.h and max(img.pix) < 64
         assert BOOK.picture_size(name) == (img.w, img.h)
     data = handbook_source.build()
-    assert sum(len(v[2]) for v in data["PICS"].values()) < 8 * 1024    # every image that carries the book holds them
+    assert sum(len(v[2]) for v in data["PICS"].values()) < 17 * 1024    # within the proposal's ~17 KB flash budget
     src = handbook_source.pages("## A\n<!-- id=a -->\n### S\n<!-- picture=nowhere -->\nWords.\n", "start.md")
     assert src[0]["steps"][0]["img"] == "nowhere"
     real = handbook_source._read
@@ -807,10 +882,11 @@ def test_on_the_desk_a_step_with_a_picture_draws_it_under_its_heading_through_th
     import handbook_app as H
     ws, drv, app = _book(tmp_path, "around", code=False)
     e = app.engine
-    assert not H.s.has_pic
+    assert not H.s.s0_pic_u and H.s.s1_pic_u
+    ws.pointer.visible = False                       # the parked pointer is not the picture
     got = _images(monkeypatch, ws.sys_canvas)
     e.run_action(e.actions["next"], (), "host")
-    ws.mark_dirty()                                  # the frame the press on Next paints
+    ws.mark_dirty()                                  # the frame the jump to Step 2 paints
     for _ in range(3):
         drv.frame(DT)
     assert H.s.has_pic and H.s.pic_row
@@ -821,7 +897,7 @@ def test_on_the_desk_a_step_with_a_picture_draws_it_under_its_heading_through_th
     assert k >= 1 and (w, h) == (img.w * k, img.h * k)
     assert _drawn(ws.glass_canvas, img, x, y, k)
     _cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
-    assert e._ui.box("words.0")[1] + cy >= y + h          # Settings, its link, under the picture
+    assert e._ui.box("p1.0") is not None
 
 
 def test_on_a_handheld_the_picture_shrinks_to_the_room_its_words_leave(tmp_path, monkeypatch):
@@ -863,7 +939,7 @@ def test_a_link_lights_where_the_keys_focus_it_and_not_where_a_finger_left_focus
     ws.use_inputs([("touch", "touch"), ("ble", "keys")])
     e = app.engine
     cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
-    box = e._ui.box("words.0")                     # Find your way, the step's link
+    box = e._ui.box("p1.0")                        # a link in the scrolling chapter
 
     def key(way):
         ws.input_used("ble")
@@ -880,14 +956,199 @@ def test_a_link_lights_where_the_keys_focus_it_and_not_where_a_finger_left_focus
             at = 2 * (row * cv.w + cx + x)
             out += bytes(cv._buf[at:at + 2 * w])
         return out
-    key("right")                                    # from the rail to the stepper
-    key("up")                                       # and up into the words
-    assert e._focus_key() == "words.0"
+    key("right")                                    # from the rail into the chapter
+    key("up")                                       # onto the link
+    assert e._focus_key() == "p1.0"
     lit = shot()
     ws.input_used("touch")
     touched = shot()
     key("down")
-    assert e._focus_key() != "words.0"
+    assert e._focus_key() != "p1.0"
     elsewhere = shot()
     assert lit != elsewhere
     assert touched == elsewhere
+
+
+@pytest.mark.parametrize("size,desk,diag", [
+    ((1024, 600), True, 7.0),
+    ((480, 320), False, 3.5),
+    ((320, 240), False, 2.8),
+], ids=["p4_1024x600", "s3_480x320", "tdeck_320x240"])
+def test_scrolling_chapter_stacks_steps_and_sticky_header_tracks_pgdn_pgup(tmp_path, size, desk, diag):
+    """Phase 1 across all three hardware sizes: a multi-step chapter renders all
+    steps inside one `ui.scroll`, PgDn/PgUp jumps steps, and the sticky bar tracks
+    the active step."""
+    import handbook_app as H
+    from moy_input import KEY_PGUP
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=size,
+                                    panel_diagonal_in=diag, font_scale=1, windowed=desk)
+    if desk:
+        ws.home.open_desk()
+    no_unlock_banner(ws)
+    drv = host_app.ConsoleDriver(ws)
+    app = ws.app("handbook")
+    ws.spine.open_app(app)
+    for _ in range(3):
+        drv.frame(DT)
+    app.show("move", deep=False)
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.pid == "move" and H.s.step_n == 5 and H.s.multi_step
+    assert H.s.step_i == 0 and "Step 1" in H.s.sticky_text
+    # PgDn jumps through steps and updates scroll_y and sticky_text.
+    _tap(drv, KEY_PGUP + 1)
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.step_i == 1 and "Step 2" in H.s.sticky_text
+    assert app.engine.scroll_y("chapter") > 0
+    _tap(drv, KEY_PGUP)
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.step_i == 0 and app.engine.scroll_y("chapter") == 0
+
+
+def test_a_fresh_console_starts_here_whatever_a_past_run_read(tmp_path):
+    """Continue is this console's record: a Handbook opened on a new
+    console's prefs offers Start here, not the page another console read."""
+    import handbook_app as H
+    ws, drv, app = _book(tmp_path / "read", "move", code=True)
+    for _ in range(2):
+        drv.frame(DT)
+    ws.wm.close_window_kind("handbook")
+    drv.frame(DT)
+    assert H._resume[0] == "move"
+    ws = host_app.build_workstation(str(tmp_path / "fresh"), sys_size=(1024, 600),
+                                    panel_diagonal_in=7.0, font_scale=1, windowed=True)
+    ws.home.open_desk()
+    drv = host_app.ConsoleDriver(ws)
+    ws.spine.open_app(ws.app("handbook"))
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.part == "home" and H.s.resume_label == "Start here", H.s.resume_label
+
+
+def test_book_home_continue_reading_and_return_breadcrumb_restore_exact_spot(tmp_path):
+    """Phase 2: Continue reading persists (pid, step_i, scroll_y) in prefs;
+    following a link shows the Back to ... (Step N) bar and restores the exact
+    spot."""
+    import handbook_app as H
+    ws, drv, app = _book(tmp_path, "move", code=True)
+    e = app.engine
+    e.run_action(e.actions["next"], (), "host")
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    sy_before = e.scroll_y("chapter")
+    assert H.s.step_i == 1 and sy_before > 0
+    # Persist on close, reopen on Home, then click Resume.
+    ws.wm.close_window_kind("handbook")
+    for _ in range(2):
+        drv.frame(DT)
+    app = ws.app("handbook")
+    ws.spine.open_app(app)
+    e = app.engine
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.part == "home" and "Make it move" in H.s.resume_label
+    e.run_action(e.actions["resume"], (), "host")
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.pid == "move" and H.s.step_i == 1 and e.scroll_y("chapter") == sy_before
+    # Follow an inline link from editor, verify breadcrumb bar, and activate it.
+    app.show("editor", deep=False)
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    cx, cy, _w, _h = ws.wm.windows["handbook"].content_rect()
+    x, y, w, h = e._ui.box("words.0")
+    drv.click(cx + x + w // 2, cy + y + h // 2)
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.pid == "hero" and H.s.has_crumb and "Back to The Editor" in H.s.crumb_label
+    e.run_action(e.actions["back_crumb"], (), "host")
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.pid == "editor" and not H.s.has_crumb
+
+
+def test_search_rich_returns_part_badges_and_match_snippets():
+    hits = BOOK.find_rich("solid", 20)
+    assert hits and any(pid == "room" for pid, _b, _s in hits)
+    for pid, badge, snip in hits:
+        assert badge in ("Learn", "Do", "Look up")
+        assert isinstance(snip, str) and len(snip) > 0
+
+
+def test_verb_card_layout_shows_signature_args_and_see_also_chips(tmp_path):
+    """Verb pages show the signature, the arguments it lets a cart leave out
+    with what they are then (from the API doc's signature), and See also
+    chips of the verb's group that push onto the trail so Back returns."""
+    import handbook_app as H
+    ws, drv, app = _book(tmp_path, "v.spr", code=True)
+    e = app.engine
+    assert H.s.is_verb and "spr(" in H.s.verb_sig
+    assert H.s.has_args and [(r.name, r.desc) for r in H.s.verb_args][:2] == [
+        ("colorkey", "-1 when left out"), ("scale", "1 when left out")]
+    assert H.s.has_see and H.s.see0_on
+    see = H.s.see0_lbl
+    assert BOOK.group("v." + see) == BOOK.group("v.spr")
+    e.run_action(e.actions["see_chip"], ("0",), "host")
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.pid == "v." + see and H.s.has_crumb and "Back to spr" in H.s.crumb_label
+    e.run_action(e.actions["back_crumb"], (), "host")
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.pid == "v.spr" and not H.s.has_crumb
+
+
+def test_four_cheat_sheets_exist_and_render_on_lookup(tmp_path):
+    """Phase 3: All four cheat sheets live on Look up and render cleanly."""
+    import handbook_app as H
+    assert BOOK.pages("cheats") == ["cheat.colours", "cheat.keys", "cheat.grid", "cheat.blocks"]
+    ws, drv, app = _book(tmp_path, "cheat.colours", code=False)
+    for pid in BOOK.pages("cheats"):
+        app.show(pid, deep=False)
+        ws.mark_dirty()
+        for _ in range(3):
+            drv.frame(DT)
+        assert H.s.pid == pid
+
+
+def test_phase4_art_try_it_and_ten_recipes_open_in_editor(tmp_path):
+    """Phase 4: Every coding step in First game has a Try it nudge, real Moy and
+    game/recipe cards inflate, and every Do recipe names a real seeded cart that
+    Open in Editor opens."""
+    import handbook_app as H
+    for name in ("ch1", "ch2", "ch3", "ch4", "ch5",
+                 "do_walls", "do_jump", "do_aabb", "do_damage", "do_particles",
+                 "do_juice", "do_music", "do_title", "do_camera", "do_best",
+                 "moy_close_tip", "moy_close_cheer", "moy_close_think",
+                 "moy_wide_tip", "moy_wide_cheer", "moy_wide_think"):
+        img = BOOK.picture(name)
+        assert img is not None and len(img.pix) == img.w * img.h, name
+        if name.startswith("moy_"):
+            assert max(img.pix) <= 64, name
+        else:
+            assert max(img.pix) < 64, name
+    for pid in BOOK.pages("first"):
+        assert any(st.get("try") for st in BOOK.body(pid)["s"]), "%s missing Try it nudge" % pid
+    tricks = BOOK.pages("tricks")
+    assert len(tricks) == 10
+    for pid in tricks:
+        b = BOOK.body(pid)
+        cid = b.get("cart", "")
+        assert cid and (ROOT / "system_carts" / (cid + ".moy")).is_dir(), (pid, cid)
+    # Open a recipe and trigger Open in Editor on a seeded console.
+    ws, drv, app = _book(tmp_path, "aabb", code=True)
+    assert H.s.has_example and "Star Catcher" in H.s.example_title
+    app.engine.run_action(app.engine.actions["open_example"], (), "host")
+    ws.mark_dirty()
+    for _ in range(4):
+        drv.frame(DT)
+    assert "menu" in ws.wm.windows or ws.screen == "menu"

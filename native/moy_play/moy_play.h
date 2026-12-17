@@ -42,7 +42,8 @@
 //   image, Image                 native: an IMAGE row over the cart's image,
 //                                decoded by the C port of moyimg
 //   scene, load_scene, actors, touching, move_actor, move_actor_to,
-//   remove_actor, draw_scene     native: the scene texts parsed in C, the live
+//   remove_actor, add_actor,
+//   draw_scene                   native: the scene texts parsed in C, the live
 //                                world the prelude's Lua tables, at most 256
 //                                actors (a kinded table's cap, 2026-10-08)
 //   col, W, H                    native: globals set at open

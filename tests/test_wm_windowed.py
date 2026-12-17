@@ -1207,10 +1207,11 @@ def test_opening_an_open_app_brings_its_window_forward_as_it_was(tmp_path):
     ws, drv, files, handbook = _two_apps(tmp_path)
     from runtime import handbook_app, uitree
     eng = ws.app("handbook").engine
-    eng.run(handbook_app.next_step, action="press")
+    eng.run(handbook_app.open_quick, "move", action="press")
     uitree.commit(eng)
-    entry = eng.s._v["step_i"]
-    assert entry == 1
+    drv.frame(1 / 30)
+    entry = eng.s._v["pid"]
+    assert entry == "move" and not eng.s._v["show_home"]
     ws.wm.chip_tap("files")
     drv.frame(1 / 30)
     kinds = ws.wm.stack.kinds()
@@ -1218,7 +1219,7 @@ def test_opening_an_open_app_brings_its_window_forward_as_it_was(tmp_path):
     drv.frame(1 / 30)
     assert ws.wm.stack.kinds() == kinds
     assert ws.wm.z_order == ["files", "handbook"] and ws.wm.focus_key == "handbook"
-    assert eng.s._v["step_i"] == entry
+    assert eng.s._v["pid"] == entry and not eng.s._v["show_home"]
     handbook.minimized = True                              # a minimized one is shown
     ws.wm.move_focus("files")
     ws.spine.open_app(ws.app("handbook"))
@@ -2651,8 +2652,8 @@ def test_a_dead_window_releases_its_buffer_and_the_backdrop_survives_a_relayout(
 # installs each window's layout context: a row the console shared, or one read
 # from the last window installed, lays an app out at the other window's size.
 TWO_WINDOWS = (
-    "3f3b488183b06a6e39f1807d133855318641840813f9cde617ee3df9fc4ad909",
-    "9928413b00284d40e1a438fdbba17f73295a405488cce3dc3a32f926d3f4bdd2",
+    "643d2b21d2e6c56c2fef2a8f4d590297b769186082c7f4464edb5da3bbf35c2d",
+    "99d4e813963d8f1eb23c1ea07736b16b724bdcf7d8d533d3d8f481d42f7b13f1",
 )
 
 

@@ -1214,6 +1214,10 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
 // ends it. Answers 0, or MOY_UI_API_DEEP.
 int32_t moy_ui_api_scroll(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id,
                           const moy_ui_over_t *o);
+// The scroll offset of scroll region `id` (0 where none is kept).
+int32_t moy_ui_api_scroll_y(const moy_ui_ctx_t *c, moy_ui_span_t id);
+// Jump scroll region `id` to pixel offset `y` (clamped on its next draw).
+void moy_ui_api_scroll_to(moy_ui_ctx_t *c, moy_ui_span_t id, int32_t y);
 // A text field (§1) editing the `len` bytes at `buf` (`cap` its room): a
 // stop the keys move past until Enter, A, a tap or a click begins its edit
 // (over O2_TYPING, focus coming onto it, or the app's moy_ui_api_focus

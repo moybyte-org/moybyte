@@ -379,6 +379,8 @@ SIGS = (
      c.c_void_p, c.c_void_p], None),
     ("moy_ui_api_scroll", [c.c_void_p, c.POINTER(moy_ui_sink_t), moy_ui_span_t, c.c_void_p],
      c.c_int32),
+    ("moy_ui_api_scroll_y", [c.c_void_p, moy_ui_span_t], c.c_int32),
+    ("moy_ui_api_scroll_to", [c.c_void_p, moy_ui_span_t, c.c_int32], None),
     ("moy_ui_api_field", [c.c_void_p, c.POINTER(moy_ui_sink_t), moy_ui_span_t, c.c_void_p,
      c.c_size_t, c.c_size_t, c.c_void_p], c.c_int32),
     ("moy_ui_api_dialog", [c.c_void_p, c.POINTER(moy_ui_sink_t), moy_ui_span_t, c.c_char_p,
@@ -676,6 +678,16 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         o_v, o_k = over(o)
         _nested(int(lib.moy_ui_api_scroll(p_, c.byref(sink(cv, look)), id_t, o_v)))
     m.api_scroll = api_scroll
+    def api_scroll_y(ctx, id):
+        p_, k_ = ctx_(ctx)
+        id_t, id_k = span0(id)
+        return int(lib.moy_ui_api_scroll_y(p_, id_t))
+    m.api_scroll_y = api_scroll_y
+    def api_scroll_to(ctx, id, y):
+        p_, k_ = ctx_(ctx)
+        id_t, id_k = span0(id)
+        lib.moy_ui_api_scroll_to(p_, id_t, int(y))
+    m.api_scroll_to = api_scroll_to
     def api_field(ctx, cv, look, label, buf, len_, o):
         p_, k_ = ctx_(ctx)
         label_t, label_k = span0(label)

@@ -3,8 +3,8 @@
 the module a board freezes, built from their sources by runtime/host/handbook_source.py
 so the console's copy cannot drift from them.
 
-    tools/handbook_build.py module OUT     the frozen handbook_data.py
-    tools/handbook_build.py check          parse every source, print the counts
+    tools/handbook_build.py module OUT [--board BOARD]   the frozen handbook_data.py
+    tools/handbook_build.py check [--board BOARD]        parse every source, print the counts
 
 A board build writes the module into its staged modules (board.toml's
 `keep`); the host and the tests build the same data in memory
@@ -16,7 +16,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from runtime.handbook_source import build, collect  # noqa: E402
+from runtime.handbook_source import build, collect, profile_for_board  # noqa: E402
 
 
 def render_module(data):
@@ -29,12 +29,21 @@ def render_module(data):
     return "\n".join(out) + "\n"
 
 
+def _board_arg(argv):
+    for i, a in enumerate(argv):
+        if a == "--board" and i + 1 < len(argv):
+            return argv[i + 1]
+    return None
+
+
 def main(argv):
     if len(argv) == 2 and argv[1] in ("-h", "--help"):
         sys.stdout.write(__doc__)
         return 0
+    board = _board_arg(argv)
+    profile = profile_for_board(board) if board else None
     if len(argv) >= 3 and argv[1] == "module":
-        text = render_module(build())
+        text = render_module(build(profile=profile))
         old = None
         if os.path.exists(argv[2]):
             with open(argv[2], encoding="utf-8") as f:
@@ -43,12 +52,13 @@ def main(argv):
             with open(argv[2], "w", encoding="utf-8") as f:
                 f.write(text)
         return 0
-    if len(argv) == 2 and argv[1] == "check":
+    if len(argv) >= 2 and argv[1] == "check":
         kinds = {}
-        for kind, _p in collect():
+        for kind, _p in collect(profile=profile):
             kinds[kind] = kinds.get(kind, 0) + 1
-        data = build()
-        print("handbook: %s; %d bytes of pages, %d of %d pictures" % (
+        data = build(profile=profile)
+        print("handbook%s: %s; %d bytes of pages, %d of %d pictures" % (
+            (" (%s)" % board) if board else "",
             ", ".join("%d %s" % (n, k) for k, n in kinds.items()), len(data["BOOK"]),
             sum(len(v[2]) for v in data["PICS"].values()), len(data["PICS"])))
         return 0

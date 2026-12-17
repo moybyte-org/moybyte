@@ -318,6 +318,19 @@ static mp_obj_t ui_api_scroll(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_scroll_obj, 5, 5, ui_api_scroll);
 
+static mp_obj_t ui_api_scroll_y(mp_obj_t a0, mp_obj_t a1) {
+    moy_ui_ctx_t *c = ctx_of(a0);
+    return mp_obj_new_int(moy_ui_api_scroll_y(c, span0_of(a1)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(ui_api_scroll_y_obj, ui_api_scroll_y);
+
+static mp_obj_t ui_api_scroll_to(mp_obj_t a0, mp_obj_t a1, mp_obj_t a2) {
+    moy_ui_ctx_t *c = ctx_of(a0);
+    moy_ui_api_scroll_to(c, span0_of(a1), num(a2));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(ui_api_scroll_to_obj, ui_api_scroll_to);
+
 static mp_obj_t ui_api_field(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
     moy_ui_ctx_t *c = ctx_of(a[0]);
@@ -1020,6 +1033,8 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_lost_obj, ui_api_lost);
     { MP_ROM_QSTR(MP_QSTR_api_grid), MP_ROM_PTR(&ui_api_grid_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_card), MP_ROM_PTR(&ui_api_card_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_scroll), MP_ROM_PTR(&ui_api_scroll_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_scroll_y), MP_ROM_PTR(&ui_api_scroll_y_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_scroll_to), MP_ROM_PTR(&ui_api_scroll_to_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_field), MP_ROM_PTR(&ui_api_field_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_dialog), MP_ROM_PTR(&ui_api_dialog_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_wash), MP_ROM_PTR(&ui_api_wash_obj) }, \

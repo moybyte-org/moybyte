@@ -444,6 +444,7 @@ struct uit {
     size_t pop_hints_n;         // ...its bytes, 0 none
     uint8_t in_foot;            // drawing a stacked foot: its fields bare, on the hints' lead (`draw_foot`)
     uint8_t in_flow;            // drawing a child of a flow row into its cell (`draw_flow_row`)
+    uint8_t in_scroll;          // depth inside ui.scroll: prose text_views flow inline, canvases/editors clip to c->page
     int16_t foot;               // the page's shown foot this frame, or -1
     int32_t page_gen;           // the gen the last frame's page carried, or -1 (none)
     int32_t foot_r[4];          // its rect

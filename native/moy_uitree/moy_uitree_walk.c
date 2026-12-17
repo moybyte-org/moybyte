@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "moy_canvas.h"
 #include "moy_text.h"
 #include "moy_ui_tables.h"
 #include "moy_uitree_int.h"
@@ -1499,6 +1500,8 @@ static UIT_OWN_FRAME void draw_text_view(uit_t *e, moy_ui_ctx_t *c, const moy_ui
     opt[MOY_UI_TXO_GUTTER] = (N->lit & TV_GUTTER) != 0;
     if (N->lit & TV_WELL)
         opt[MOY_UI_TXO_PAPER] = 0;      // look="well"
+    if (e->in_scroll && !c->has_at && (N->lit & TV_PROSE))
+        opt[MOY_UI_TXO_ROWS] = -1;      // inline prose inside ui.scroll: fits its paragraphs, no inner scroll
     over_for(e, k, model, row, c, &o, id);
     moy_ui_api_text_view(c, s, span_of(id, strlen(id)), &L, opt, NULL, &o, out);
     int32_t box[4];
@@ -3037,6 +3040,8 @@ static void put_cell(uit_t *e, int k, int model, int row, const int32_t r[4]);
 // split's or a grid's cell) lays that room out in cells.
 static int split_flows(uit_t *e, int k)
 {
+    if (e->in_scroll)
+        return 1;
     if (e->placed || e->in_pop)
         return 0;
     int p = NODE(k)->parent;
@@ -3074,9 +3079,9 @@ static void flow_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k,
     KIDS(k, g)
     if (nk < SPLIT_CELLS && flow_shown(e, g, model, row))
         kids[nk++] = g;
-    int32_t span = split_spans(e, N, model, row, room, gap, 1, SPLIT_CELLS, spans, &nz);
+    split_spans(e, N, model, row, room, gap, 1, SPLIT_CELLS, spans, &nz);
     for (int i = 0, at = 0; i < nk; i++) {
-        int32_t w = !across ? room : i < nz && i < nk - 1 ? spans[i] : span - at;
+        int32_t w = !across ? room : i < nz && i < nk - 1 ? spans[i] : room - at;   // the last: the rest
         if (across && i >= nz)
             w = 0;
         hs[i] = w > 0 ? flow_h(e, c, s, kids[i], model, row, x + (across ? at : 0), y, w) : 0;
@@ -3089,7 +3094,7 @@ static void flow_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k,
     }
     int grouped = moy_ui_api_group_row(c, s, h + 2 * pad);
     for (int i = 0, at = 0; i < nk; i++) {
-        int32_t w = !across ? room : i < nz && i < nk - 1 ? spans[i] : span - at;
+        int32_t w = !across ? room : i < nz && i < nk - 1 ? spans[i] : room - at;   // the last: the rest
         if (across && (i >= nz || w <= 0))
             continue;
         if (i && (N->lit & SP_RULE)) {
@@ -3126,7 +3131,8 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
     int pad = gap_px(e, N->btn), gap = gap_px(e, N->nbtn), nz;
     int32_t r[4], spans[SPLIT_CELLS];
     moy_ui_inset32(e->rect, pad, pad, r);
-    int32_t span = split_spans(e, N, model, row, across ? r[2] : r[3], gap, across, SPLIT_CELLS, spans, &nz);
+    int32_t room = across ? r[2] : r[3];
+    int32_t span = split_spans(e, N, model, row, room, gap, across, SPLIT_CELLS, spans, &nz);
     int kids[SPLIT_CELLS], nk = 0;
     KIDS(k, g)
     if (nk < SPLIT_CELLS && uit_shown(e, g, model, row))
@@ -3149,7 +3155,7 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
     int32_t at = 0;
     for (int i = 0; i < nk && i < nz; i++) {
         int g = kids[i];
-        int32_t sz = i < nk - 1 ? spans[i] : span - at, y = r[1] + at;
+        int32_t sz = i < nk - 1 ? spans[i] : room - at, y = r[1] + at;   // the last: the rest
         if (over > 0) {
             int32_t m[5];
             sz = i < nk - 1 ? spans[i] : 0;
@@ -3857,6 +3863,7 @@ static int32_t col_h_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k
 }
 
 static int32_t flow_row(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row, int dry);
+static uit_doc_t *te_doc(uit_t *e, int k);
 
 // Child `g`'s height in a cell `w` wide at (x, y).
 static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, int model, int row,
@@ -3891,6 +3898,18 @@ static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
     case UIT_ROW:                       // a row in a column: its cells' height in the cell
         moy_ui_api_at(c, x, y, w, 0);
         return flow_row(e, c, s, g, model, row, 1);
+    case UIT_CANVAS: {
+        int32_t ch = canvas_h(e, g);
+        return ch > 0 ? size_of(e, ch) : h_row(e);
+    }
+    case UIT_TEXT_EDITOR: {
+        uit_doc_t *d = te_doc(e, g);
+        int32_t m[3];
+        moy_ui_api_text_face(s, 0, e->fs, m);
+        int32_t lh = m[2] > 0 ? m[2] : 8 * e->fs;
+        int32_t nl = d != NULL && d->nl > 0 ? d->nl : 1;
+        return nl * lh + ((NODE(g)->lit & TE_RING) ? 2 * e->fs : 0);
+    }
     case UIT_RULE:
         return 0;                       // a row's rule: as tall as the row it divides
     }
@@ -3918,6 +3937,36 @@ static void col_draw(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
     }
 }
 
+static int scroll_clip_push(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, int32_t saved[4])
+{
+    if (s->dst == NULL)
+        return 0;
+    int32_t *st = ((moy_canvas_row_t *)s->dst)->st;
+    memcpy(saved, &st[MOY_ST_CX0], 4 * sizeof(int32_t));
+    int32_t x0 = c->page.x - st[MOY_ST_CAM_X], y0 = c->page.y - st[MOY_ST_CAM_Y];
+    int32_t x1 = x0 + c->page.w, y1 = y0 + c->page.h;
+    if (x0 > st[MOY_ST_CX0])
+        st[MOY_ST_CX0] = x0;
+    if (y0 > st[MOY_ST_CY0])
+        st[MOY_ST_CY0] = y0;
+    if (x1 < st[MOY_ST_CX1])
+        st[MOY_ST_CX1] = x1;
+    if (y1 < st[MOY_ST_CY1])
+        st[MOY_ST_CY1] = y1;
+    return st[MOY_ST_CX0] < st[MOY_ST_CX1] && st[MOY_ST_CY0] < st[MOY_ST_CY1];
+}
+
+static void scroll_clip_pop(const moy_ui_sink_t *s, const int32_t saved[4])
+{
+    if (s->dst == NULL)
+        return;
+    int32_t *st = ((moy_canvas_row_t *)s->dst)->st;
+    memcpy(&st[MOY_ST_CX0], saved, 4 * sizeof(int32_t));
+}
+
+static void draw_canvas_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row);
+static void draw_text_editor(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, const int32_t r[4]);
+
 // Child `g` drawn into its cell `r`.
 static void flow_draw(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, int model, int row,
                       const int32_t r[4])
@@ -3925,6 +3974,22 @@ static void flow_draw(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
     int kind = NODE(g)->kind;
     if (kind == UIT_GROUP) {
         col_draw(e, c, s, g, model, row, r);
+        return;
+    }
+    if (kind == UIT_TEXT_EDITOR) {
+        if (e->in_scroll && (r[1] + r[3] <= c->page.y || r[1] >= c->page.y + c->page.h))
+            return;
+        id_put(e, g, model, row, uit_str(e, NODE(g)->key));
+        int32_t saved[4];
+        if (!e->in_scroll || scroll_clip_push(c, s, saved))
+            draw_text_editor(e, c, s, g, r);
+        if (e->in_scroll)
+            scroll_clip_pop(s, saved);
+        return;
+    }
+    if (kind == UIT_CANVAS) {
+        moy_ui_api_at(c, r[0], r[1], r[2], r[3]);
+        draw_canvas_at(e, c, s, g, model, row);
         return;
     }
     if (kind == UIT_PICTURE) {
@@ -4000,8 +4065,6 @@ static int32_t draw_wrap_row(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, 
         top += rh + (b < n ? gap : 0);
         a = b;
     }
-    if (!dry && !e->in_flow)
-        moy_ui_api_space(c, top - y + step_gap);   // in a column's cell its column moves on
     return top - y + step_gap;
 }
 
@@ -4035,10 +4098,17 @@ static int32_t flow_row(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k
     int32_t pad = space_of(e, NODE(k)->t_aux, model, row, 0);   // pad=: in from either side
     x += pad, room -= 2 * pad;
     if (NODE(k)->lit & RW_WRAP) {
-        int cut = dry ? 0 : moy_ui_api_cut(c, !e->placed && !e->in_foot);  // as below
-        int32_t h = draw_wrap_row(e, c, s, model, row, kids, n, x, y, room, gap, step_gap, dry);
-        if (!dry)
-            moy_ui_api_cut(c, cut);
+        // measured first: a row of an open group takes all its lines' height as the group's
+        // row, so a card's plate is under every line, not the first alone
+        int32_t h = draw_wrap_row(e, c, s, model, row, kids, n, x, y, room, gap, step_gap, 1);
+        if (dry)
+            return h;
+        int grouped = !e->in_flow && moy_ui_api_group_row(c, s, h - step_gap);   // (a cell's: its column's)
+        int cut = moy_ui_api_cut(c, (!e->placed || e->in_scroll) && !e->in_foot);  // as below
+        draw_wrap_row(e, c, s, model, row, kids, n, x, y, room, gap, step_gap, 0);
+        moy_ui_api_cut(c, cut);
+        if (!grouped && !e->in_flow)
+            moy_ui_api_space(c, h);             // in a column's cell its column moves on
         return h;
     }
     for (int i = 0; i < n; i++) {
@@ -4096,7 +4166,7 @@ static int32_t flow_row(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k
         return rh + step_gap;
     int grouped = moy_ui_api_group_row(c, s, rh);     // a row of an open group: its rule
     // its cells scroll with the page: what they place ends at its view, as a stacked row does
-    int cut = moy_ui_api_cut(c, !e->placed && !e->in_foot);
+    int cut = moy_ui_api_cut(c, (!e->placed || e->in_scroll) && !e->in_foot);
     cx = at;
     for (int i = 0; i < n; i++) {
         int kind = NODE(kids[i])->kind;
@@ -4655,8 +4725,21 @@ static UIT_OWN_FRAME void draw_canvas(uit_t *e, moy_ui_ctx_t *c, const moy_ui_si
     if (model >= 0)
         put_cell(e, k, model, row, at); // in a list's body: its row's (`uit_rect`'s ROWKEY/KEY)
     canvas_drew(e, k);
-    if (e->draw_fn && !c->pa_none)
-        canvas_draw(e, k, model, row, r[0], r[1], r[2], r[3]);
+    if (e->draw_fn && !c->pa_none) {
+        if (e->in_scroll) {
+            if (c->pic_clip.w <= 0 || c->pic_clip.h <= 0
+                || c->pa_box.y + c->pa_box.h <= c->pic_clip.y
+                || c->pa_box.y >= c->pic_clip.y + c->pic_clip.h)
+                return;
+            int32_t vc[4] = {c->pic_clip.x, c->pic_clip.y, c->pic_clip.w, c->pic_clip.h};
+            memcpy(e->draw_clip, vc, sizeof e->draw_clip);
+            e->draw_clip_on = 1;
+            canvas_draw(e, k, model, row, r[0], r[1], r[2], r[3]);
+            e->draw_clip_on = 0;
+        } else {
+            canvas_draw(e, k, model, row, r[0], r[1], r[2], r[3]);
+        }
+    }
 }
 
 // An empty (`ui.empty`): its words and its controls, centred down its room.
@@ -5081,8 +5164,11 @@ static void draw_node(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
     switch (N->kind) {
     case UIT_GROUP: {
         uint32_t n1, a1 = text(e, k, 0, model, row, &n1);
-        if (N->lit == 1)
+        if (N->lit == 1) {
+            if (n1)                             // look="card" with a title: the title over its card
+                moy_ui_api_group(c, s, sspan(e, a1, n1), NULL);
             moy_ui_api_group_card(c, s);        // look="card": its rows on a card of their own
+        }
         else if (N->lit == 2)
             moy_ui_api_group_rules(c, s);       // look="rules": its rows ruled apart
         else
@@ -5144,11 +5230,44 @@ static void draw_node(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
     case UIT_POPOVER:
         draw_popover(e, c, s, k, model, row);
         break;
-    case UIT_SCROLL:
+    case UIT_SCROLL: {
         scroll_open(e, c, s, k, N->lit);
+        int cut = moy_ui_api_cut(c, 1);
+        e->in_scroll++;
         walk(e, c, s, k, model, row);
+        e->in_scroll--;
+        moy_ui_api_cut(c, cut);
         moy_ui_api_scroll(c, s, span_of("", 0), NULL);
         break;
+    }
+    case UIT_TEXT_EDITOR: {
+        uit_doc_t *d = te_doc(e, k);
+        if (d != NULL) {
+            int32_t m[3], r[5], one = 1;
+            moy_ui_api_text_face(s, 0, e->fs, m);
+            int32_t lh = m[2] > 0 ? m[2] : 8 * e->fs;
+            int32_t nl = d->nl > 0 ? d->nl : 1;
+            int32_t hpx = nl * lh + ((N->lit & TE_RING) ? 2 * e->fs : 0);
+            int32_t su = (e->flags & UIT_F_DESK) ? 1 : e->fs;
+            const char *key = uit_str(e, N->key);
+            moy_ui_over_t o;
+            moy_ui_over_none(&o);
+            moy_ui_over_text(&o, MOY_UI_OV_ID, span_of(key, strlen(key)));
+            moy_ui_over_put(&o, MOY_UI_OV_DISABLED, &one);
+            moy_ui_over_put(&o, MOY_UI_OV_BARE, &one);
+            moy_ui_api_part(c, s, span_of(key, strlen(key)), 0, (hpx + su - 1) / su, &o, r);
+            if (!c->pa_none) {
+                int32_t er[4] = {c->pa_box.x, c->pa_box.y, c->pa_box.w, c->pa_box.h};
+                id_put(e, k, model, row, key);
+                int32_t saved[4];
+                if (!e->in_scroll || scroll_clip_push(c, s, saved))
+                    draw_text_editor(e, c, s, k, er);
+                if (e->in_scroll)
+                    scroll_clip_pop(s, saved);
+            }
+        }
+        break;
+    }
     default:
         draw_leaf(e, c, s, k, model, row);
         break;
@@ -6346,9 +6465,24 @@ static void draw_canvas_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, in
     else
         moy_ui_over_put(&o, MOY_UI_OV_DISABLED, &(int32_t){1});
     moy_ui_api_part(c, s, span_of(key, strlen(key)), 0, 0, &o, got);
+    int32_t at[4] = {c->pa_box.x, c->pa_box.y, c->pa_box.w, c->pa_box.h};
+    put_rect(e, k, at);
     canvas_drew(e, k);
-    if (e->draw_fn)
-        canvas_draw(e, k, model, row, got[0], got[1], got[2], got[3]);
+    if (e->draw_fn && !c->pa_none) {
+        if (e->in_scroll) {
+            if (c->pic_clip.w <= 0 || c->pic_clip.h <= 0
+                || c->pa_box.y + c->pa_box.h <= c->pic_clip.y
+                || c->pa_box.y >= c->pic_clip.y + c->pic_clip.h)
+                return;
+            int32_t vc[4] = {c->pic_clip.x, c->pic_clip.y, c->pic_clip.w, c->pic_clip.h};
+            memcpy(e->draw_clip, vc, sizeof e->draw_clip);
+            e->draw_clip_on = 1;
+            canvas_draw(e, k, model, row, got[0], got[1], got[2], got[3]);
+            e->draw_clip_on = 0;
+        } else {
+            canvas_draw(e, k, model, row, got[0], got[1], got[2], got[3]);
+        }
+    }
 }
 
 // -- the text editor: its document's rows, its keys, its view ---------------------------------

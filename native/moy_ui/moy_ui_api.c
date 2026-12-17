@@ -3598,8 +3598,11 @@ static void open_page(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t ct, int flags,
             && !(k->sc.flags & (MOY_UI_SCROLL_DRAG | MOY_UI_SCROLL_FLING | MOY_UI_SCROLL_GLIDE))) {
             k->scroll = most;
         }
-        if (k->scroll > most) {
+        if ((k->rows > 0 || k->scroll <= 0) && k->scroll > most) {
             k->scroll = most;
+        }
+        if (k->scroll > 32767) {
+            k->scroll = 32767;
         }
         if (k->scroll < 0) {
             k->scroll = 0;
@@ -6089,6 +6092,41 @@ int32_t moy_ui_api_scroll(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     mua_nest_open(c, 1, mua_hash(id.p, id.n, SCROLL_SALT), b, used,
                   (o->nav == 0 ? STOP_NAV_OFF : 0) | (placed ? STOP_AT : 0), o);
     return 0;
+}
+
+int32_t moy_ui_api_scroll_y(const moy_ui_ctx_t *c, moy_ui_span_t id) {
+    if (c == NULL || id.n == 0) {
+        return 0;
+    }
+    const moy_ui_keep_t *k = mua_keep_of((moy_ui_ctx_t *)c, mua_hash(id.p, id.n, SCROLL_SALT));
+    return k != NULL ? k->scroll : 0;
+}
+
+void moy_ui_api_scroll_to(moy_ui_ctx_t *c, moy_ui_span_t id, int32_t y) {
+    if (c == NULL || id.n == 0) {
+        return;
+    }
+    if (y < 0) {
+        y = 0;
+    }
+    if (y > 32767) {
+        y = 32767;
+    }
+    uint32_t rid = mua_hash(id.p, id.n, SCROLL_SALT);
+    moy_ui_keep_t *k = mua_keep_of(c, rid);
+    if (k == NULL) {
+        if (y == 0) {
+            return;                     // a fresh scroll region already opens at 0 (keep page_new = 1)
+        }
+        k = mua_keep(c, rid, MOY_UI_KEEP_PAGE);
+    }
+    if (k == NULL) {
+        return;
+    }
+    moy_ui_scroll_stop(&k->sc);
+    k->scroll = y;
+    k->kd &= (uint8_t)~MOY_UI_KD_DRAWN;
+    c->moved = 1;
 }
 
 int32_t moy_ui_api_cells(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id, int first,

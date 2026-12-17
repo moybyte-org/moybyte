@@ -1830,6 +1830,14 @@ class CEditorEngine(CEngine, _ed.Engine):
         frame's question: it builds nothing)."""
         return self._x is not None and self._x.te_drawn(key)
 
+    def scroll_y(self, key):
+        """The scroll offset of `ui.scroll(key)` in pixels (0 where none is kept)."""
+        return self._ui.scroll_y(key)
+
+    def scroll_to(self, key, y):
+        """Jump `ui.scroll(key)` to pixel offset `y` (clamped on its next draw)."""
+        self._ui.scroll_to(key, y)
+
     def keys(self, i, damage=True):
         if self._x is None:
             self._made()
@@ -2030,8 +2038,8 @@ class CEditorEngine(CEngine, _ed.Engine):
         cv = self.cv
         outer = self.clip_to
         k = self._row_clip
-        if model >= 0 and self._x.draw_clip(k):
-            # a table's part: what of its row the view shows, inside the host's clip
+        if self._x.draw_clip(k):
+            # a table's part or scrolled canvas: what of its rect the view shows, inside the host's clip
             if outer is not None:
                 x0 = max(k[0], outer[0])
                 y0 = max(k[1], outer[1])

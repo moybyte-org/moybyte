@@ -1,6 +1,6 @@
 /* A Lua cart's placed-actor scenes in C (native/moy_play/moy_play.h's
  * table: scene, load_scene, actors, touching, move_actor, move_actor_to,
- * remove_actor, draw_scene).
+ * remove_actor, add_actor, draw_scene).
  *
  * The cart's .moyscene texts are the run's, handed over before the load
  * (moycore_scenes_put, in the order runtime/toolkit/widgets.py's Scenes keeps, the
