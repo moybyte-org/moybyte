@@ -251,8 +251,10 @@ def resolve(name, dirs, table=None, known=None):
     raise BoardError(
         "%s is one of %s (usb %s), and no serial number on this machine is "
         "known to be it. Name the port once -- `tools/board.py %s --port "
-        "<port> state` -- and it is remembered; or `tools/board.py ports "
-        "--probe` asks each unclaimed port." % (name, ", ".join(loose), usb, name))
+        "<port> state`, or `tools/board.py %s flash --build --port <port>` "
+        "for a board with no Moybyte on it yet -- and it is remembered; or "
+        "`tools/board.py ports --probe` asks each unclaimed port."
+        % (name, ", ".join(loose), usb, name, name))
 
 
 # -- opening a board ----------------------------------------------------------
@@ -1167,6 +1169,10 @@ def cmd_flash(name, dirs, a):
             esptool_reset(name, dirs, port)
             wait_for_desk(name, dirs, port, a.timeout / 2, reset=True)
     print("board flash: desk in %.1fs" % (time.monotonic() - t0), flush=True)
+    if a.port:
+        # A board's first flash names its port, and it is learned here, from
+        # what the new desk says it is, so no later command needs --port.
+        attach(name, dirs, port=port, force=True).close()
     return 0
 
 
