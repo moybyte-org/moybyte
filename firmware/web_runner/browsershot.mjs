@@ -48,6 +48,11 @@
 //                                           assume never happened
 //   {"press":"<css selector>"}              a real click on that element's
 //                                           centre: a user gesture, as a tap
+//   {"shot":"name","canvas":"<js expression>"}  the pixels of the canvas
+//                                           the expression names instead of
+//                                           the console's (a frame the page
+//                                           copied aside when it was the one
+//                                           wanted)
 //   {"open":"<url>"}                        a new tab there, which the steps
 //                                           after it drive
 //   {"tab":"<url prefix>","timeout":ms}     the steps after it drive the page
@@ -363,10 +368,11 @@ async function mouse(type, x, y, button = "left", clickCount = 1, modifiers = 0)
     const buttons = type === "mouseMoved" ? 0 : (button === "middle" ? 4 : 1);
     await cdp("Input.dispatchMouseEvent", { type, x: p.x, y: p.y, button, clickCount, buttons, modifiers });
 }
-async function shot(name) {
+async function shot(name, canvas) {
     // The CANVAS pixels, not the page: element.toDataURL is exactly what the
     // console painted, with no browser chrome or CSS scaling in the way.
-    const url = await evaluate(`document.getElementById("cv").toDataURL("image/png")`);
+    const of = canvas || `document.getElementById("cv")`;
+    const url = await evaluate(`(${of}).toDataURL("image/png")`);
     const b64 = url.split(",")[1];
     const path = join(outdir, name + ".png");
     writeFileSync(path, Buffer.from(b64, "base64"));
@@ -590,7 +596,7 @@ async function runSteps(steps, env = {}) {
                 console.log("   file ->", p);
             }
             if (step.js) console.log("   js ->", JSON.stringify(await evaluate(step.js, !!step.gesture)));
-            if (step.shot) await shot(step.shot);
+            if (step.shot) await shot(step.shot, step.canvas);
             if (step.page) await pageShot(step.page);
         } catch (e) {
             failed++;
