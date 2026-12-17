@@ -1094,10 +1094,11 @@ def _push(a, cart, names, local, work):
             why = off_card(a.board, root, b.pyval(
                 "__import__('card_store').STATUS", timeout=20),
                 b.pyval(CARD_KEPT, timeout=20) is not False)
-            if not a.internal:
-                sys.exit("NOT PUSHED: %s. Reset the board so its console boots "
-                         "on the card, or pass --internal to push to the "
-                         "internal store." % why)
+        if why and not a.internal:
+            sys.exit("NOT PUSHED: %s. Reset the board so its console boots "
+                     "on the card, or pass --internal to push to the "
+                     "internal store." % why)
+        if why:
             print("INTERNAL STORE: %s; pushing there (--internal)." % why)
         # ONE probe per session, before the first file: `recv` is a property of
         # the IMAGE, not of the cart, and asking per file would spend a round

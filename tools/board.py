@@ -274,6 +274,27 @@ def refuse_if_held(port):
                                for pid, cmd in held)))
 
 
+def drop_other_addons(name, dirs, port, keep):
+    """Every browser console add-on in `name`'s store but `keep` taken off
+    before `keep` is pushed. The console's confirm takes an add-on that no
+    longer fits off once a boot (runtime/carts/web_addon.py, `tidy`), after
+    the one that fits is there: a cable push beside the old one held both,
+    about 5.6 MB, and a card-less store's LittleFS grew into the code area to
+    take them, a boundary that never moves back (a CoreS3's area went 4224 ->
+    512 KiB over two images' add-ons; native/moy_store/code_area.md)."""
+    import push_cart
+    from runtime.carts import moy_seed
+    b = attach(name, dirs, port)
+    try:
+        stale = [f for f, _m in (push_cart.store_folders(b) or ())
+                 if f.startswith(moy_seed.ADDON_PREFIX) and f != keep]
+        if stale:
+            print("removing %s" % ", ".join(stale))
+            push_cart.drop_folders(b, stale)
+    finally:
+        b.close()
+
+
 def attach(name, dirs, port=None, force=False, log=None):
     """A P4Board on `name`'s port, identity checked unless its serial number
     already said which board it is; a verified identity is learned."""
@@ -1511,6 +1532,7 @@ def run_verb(a, dirs):
         with tempfile.TemporaryDirectory() as tmp:
             import board_flash
             folder = board_flash.addon_folder(dirs[a.board], tmp)
+            drop_other_addons(a.board, dirs, port, os.path.basename(folder))
             print("pushing %s" % os.path.basename(folder))
             return push_cart.main([folder, "--board", a.board, "--port", port])
     if a.verb == "refresh-wasm":
