@@ -49,8 +49,9 @@ a failed attempt is tried again after RETRY_MS, doubling to RETRY_MAX_MS
 A STORE TOO SMALL FOR THE ADD-ON is found out once, and not a failure: the
 index names the pack's size, and where it does not fit the store's free space
 (`inst.free()`, the cart index's `need_bytes` and `room_why`) the step records
-the page digest and the bytes it needs in `system/addon_room`, lets the radio
-go and ends with no back-off; an update's goes on with its image alone. An
+the page digest and the bytes it needs in `system/addon_room` (on a console
+with CONSOLE_RESERVE added, the room its store keeps for the owner's carts),
+lets the radio go and ends with no back-off; an update's goes on with its image alone. An
 install that runs out of store part way (the free count said it fits) is
 the same finding, recorded as needing more
 than is free once its files are gone; a store too full for the record keeps
@@ -108,6 +109,12 @@ STATE_READY = 3                 # moy_page.h's MOY_PAGE_READY
 STEP_MS = 8                     # an install's work in one frame
 RETRY_MS = 60000                # a failed attempt starts again no sooner
 RETRY_MAX_MS = 3600000          # and each failure doubles the wait, up to this
+# What a console's store keeps free beside the add-on its step brings unasked
+# (an update's, a store with none): the owner's carts and the installed code
+# of the compiled ones come first, so on an internal store of a few MB (a
+# board with no card, or Use SD card off) the console runs without the
+# add-on rather than with no room for its carts (2026-12-17).
+CONSOLE_RESERVE = 4 << 20
 
 
 def installed(root, op):
@@ -221,11 +228,12 @@ class AddonStep:
     image's (`fetch`). `phase` is None while idle; `error` the last attempt's
     failure; `progress` (done, total) while it installs."""
 
-    def __init__(self, inst, index, carts=False, absent=False):
+    def __init__(self, inst, index, carts=False, absent=False, reserve=0):
         self.inst = inst
         self.index = index
         self.carts = carts
         self.absent = absent
+        self.reserve = reserve        # bytes the store keeps free beside the add-on
         self.keep = True              # False: no add-on wanted, every one taken off (`drop`)
         self._queue = []
         self._addon = False
@@ -330,9 +338,13 @@ class AddonStep:
         got = self.short()
         if got is None:
             return None
+        free = _ci.size_text(got[1]) if got[1] > 0 else "nothing"
+        if self.reserve:
+            return ("The browser console needs %s free, %s of it kept for your carts, "
+                    "and this console has %s. Free some space or use a card."
+                    % (_ci.size_text(got[0]), _ci.size_text(self.reserve), free))
         return ("The browser console needs %s and this console has %s free. "
-                "Free some space or insert a card." % (_ci.size_text(got[0]),
-                                                       _ci.size_text(got[1]) if got[1] > 0 else "nothing"))
+                "Free some space or insert a card." % (_ci.size_text(got[0]), free))
 
     def tidy(self):
         """The image has confirmed itself (call it no sooner): once a boot,
@@ -566,14 +578,15 @@ class AddonStep:
 
     def _fits_room(self, cart, free):
         """None when `cart`, the add-on, fits the store's `free` space beside
-        an update's image (or the store cannot say), else (bytes needed,
-        bytes free), recorded in the store: nothing asks for the add-on
-        again until the room is there (`short`)."""
+        an update's image and the store's `reserve` (or the store cannot
+        say), else (bytes needed, the reserve counted, bytes free), recorded
+        in the store: nothing asks for the add-on again until the room is
+        there (`short`)."""
         if free is None:
             return None
         chip, fmt = self.inst.chip()
         ranges = bool(getattr(self.inst.net(), "ranges", False))
-        need = _ci.need_bytes(_ci.plan(cart, chip, fmt, ranges), free[1])
+        need = _ci.need_bytes(_ci.plan(cart, chip, fmt, ranges), free[1]) + self.reserve
         room = free[0] - (self._extra or 0)
         if _ci.room_why(need, room) is None:
             return None
@@ -617,7 +630,7 @@ class AddonStep:
         if free is None:
             self._no_room(need, None)
             return False
-        self._no_room(max(need, free[0] + block), free[0])
+        self._no_room(max(need + self.reserve, free[0] + block), free[0])
         return True
 
     def _next_job(self):
