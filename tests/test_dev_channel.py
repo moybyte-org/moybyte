@@ -1706,19 +1706,46 @@ def test_heapcaps_is_a_dev_channel_word(capsys):
     assert "HEAPCAPS psram=- sram=- dma=- gc=-/-/-" in out
 
 
+def test_room_is_a_dev_channel_word(capsys):
+    """On the host: no heap_caps sets and no largest gc run, each `-`; the
+    gc's free where the gc tells it (CPython's does not)."""
+    from runtime.dev_channel import room_line
+    ws, ch = make()
+    ch.run(ws, "room")
+    out = capsys.readouterr().out.splitlines()
+    assert "ROOM psram=- sram=- gc=-/-" in out
+
+    class Gc:
+        def collect(self):
+            pass
+
+        def mem_free(self):
+            return 4096
+    assert room_line(Gc()) == "ROOM psram=- sram=- gc=4096/-"
+    assert room_line(None) == "ROOM psram=- sram=- gc=-/-"
+
+
 def test_the_code_line_is_the_areas_stats_or_a_dash():
     from runtime.dev_channel import code_line, owners_line
 
     class Code:
         def stats(self):
-            return {"area": 4096 * 10, "used": 8192, "free": 28672, "held": 4096,
-                    "held_n": 1, "n": 2, "python": 4096, "lua": 4096, "aot": 0, "elf": 0}
+            return {"area": 4096 * 10, "used": 8192, "free": 28672, "largest": 20480,
+                    "held": 4096, "held_n": 1, "n": 2, "python": 4096, "lua": 4096,
+                    "aot": 0, "elf": 0}
+
+    class Older:
+        def stats(self):
+            return {"area": 4096, "used": 0, "free": 4096, "held": 0, "held_n": 0, "n": 0,
+                    "python": 0, "lua": 0, "aot": 0, "elf": 0}
 
     class NoArea:
         def stats(self):
             return None
-    assert code_line(Code()) == ("CODE area=40960 used=8192 free=28672 held=4096 "
-                                 "held_n=1 n=2 python=4096 lua=4096 aot=0 elf=0")
+    assert code_line(Code()) == ("CODE area=40960 used=8192 free=28672 largest=20480 "
+                                 "held=4096 held_n=1 n=2 python=4096 lua=4096 aot=0 elf=0")
+    # an image whose stats() has no longest run says so: `-`, never 0
+    assert "free=4096 largest=- held=0" in code_line(Older())
     assert code_line(NoArea()) == "CODE -"
     assert code_line(None) == "CODE -"
 

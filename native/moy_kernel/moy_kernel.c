@@ -1154,6 +1154,102 @@ bool moy_kernel_heapwalk_run(const char *tag) {
     return true;
 }
 
+// THE GAPS (#389): what parts PSRAM's free space. Each free block of
+// GAPS_FREE or more (one that can hold a page), and between two of them the
+// used blocks that part them: their count, their bytes and the GAPS_TOP
+// largest, each with its first word, the site that booked it (0: a block
+// the ledger did not book) and its owner: `cache`, the kind of the ledger's
+// row that holds it, `row` (a run's or a service's own) or `-` (none).
+// `HEAPWALK tag gap free ADDR SIZE`, then `HEAPWALK tag gap used N BYTES` and
+// `HEAPWALK tag gap by ADDR SIZE W0 SITE OWNER` lines.
+#define GAPS_MAX 96
+#define GAPS_TOP 6
+#define GAPS_FREE (64u * 1024u)
+typedef struct {
+    uintptr_t at;
+    uint32_t size, n, bytes;
+    struct { uintptr_t at; uint32_t size, w0; } top[GAPS_TOP];
+} gap_t;
+typedef struct {
+    uint32_t n;
+    gap_t g[GAPS_MAX];          // even: a run of used blocks; odd: a free block
+} gaps_t;
+
+static bool gap_block(walker_heap_into_t heap, walker_block_info_t blk, void *user) {
+    (void)heap;
+    gaps_t *w = user;
+    if (w->n >= GAPS_MAX - 1u) {
+        return true;
+    }
+    if (!blk.used && blk.size >= GAPS_FREE) {
+        w->n++;                                 // the used run before it ends
+        w->g[w->n].at = (uintptr_t)blk.ptr;
+        w->g[w->n].size = (uint32_t)blk.size;
+        w->n++;                                 // a new used run after it
+        memset(&w->g[w->n], 0, sizeof(gap_t));
+        return true;
+    }
+    if (!blk.used) {
+        return true;
+    }
+    gap_t *r = &w->g[w->n];
+    r->n++;
+    r->bytes += (uint32_t)blk.size;
+    int k = GAPS_TOP - 1;
+    if (blk.size <= r->top[k].size) {
+        return true;
+    }
+    while (k > 0 && blk.size > r->top[k - 1].size) {
+        r->top[k] = r->top[k - 1];
+        k--;
+    }
+    r->top[k].at = (uintptr_t)blk.ptr;
+    r->top[k].size = (uint32_t)blk.size;
+    r->top[k].w0 = blk.size >= 4u ? *(const uint32_t *)blk.ptr : 0u;
+    return true;
+}
+
+static const char *gap_owner(const void *p) {
+    if (moy_mem_cached(p)) {
+        return "cache";
+    }
+    uint32_t row = moy_mem_row_of(p);
+    if (row == 0u) {
+        return "-";
+    }
+    for (uint8_t k = 0; k < MOY_MEM_KINDS; k++) {
+        if (moy_mem_kind_row(k) == row) {
+            return moy_mem_kind_name(k);
+        }
+    }
+    return "row";
+}
+
+void moy_kernel_heapwalk_gaps(const char *tag) {
+    gaps_t *w = moy_kalloc(sizeof(gaps_t), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    if (w == NULL) {
+        printf("HEAPWALK %s: no memory\n", tag);
+        return;
+    }
+    heap_caps_walk(MALLOC_CAP_SPIRAM, gap_block, w);
+    for (uint32_t i = 0; i <= w->n && i < GAPS_MAX; i++) {
+        const gap_t *g = &w->g[i];
+        if (i & 1u) {
+            printf("HEAPWALK %s gap free 0x%08x %u\n", tag, (unsigned)g->at, (unsigned)g->size);
+            continue;
+        }
+        printf("HEAPWALK %s gap used %u %u\n", tag, (unsigned)g->n, (unsigned)g->bytes);
+        for (int k = 0; k < GAPS_TOP && g->top[k].size != 0u; k++) {
+            const void *at = (const void *)g->top[k].at;
+            printf("HEAPWALK %s gap by 0x%08x %u 0x%08x 0x%08x %s\n", tag,
+                   (unsigned)g->top[k].at, (unsigned)g->top[k].size, (unsigned)g->top[k].w0,
+                   (unsigned)moy_kmem_site_of(at), gap_owner(at));
+        }
+    }
+    fflush(stdout);
+    moy_kfree(w);
+}
+
 int moy_kernel_heapwalk_trace(void) {
     #if CONFIG_HEAP_TRACING_STANDALONE
     return trace_start() ? 1 : 0;

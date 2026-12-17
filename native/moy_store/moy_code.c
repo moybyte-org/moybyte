@@ -1519,6 +1519,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(mod_entries_obj, mod_entries);
 
 typedef struct {
     uint32_t walked, used, held, held_n, n;
+    uint32_t top, largest;                  // the walk's end so far; the longest free run
     uint32_t kinds[MOY_CODE_KIND_ELF + 1];  // live bytes by kind, 0 unknown
 } stats_t;
 
@@ -1527,6 +1528,10 @@ static int stats_one(void *ctx, const moy_code_ext_t *x) {
     area_t a;
     uint32_t bytes = x->head->sectors * MOY_CODE_SECTOR;
     s->walked += bytes;
+    if (x->at - s->top > s->largest) {
+        s->largest = x->at - s->top;
+    }
+    s->top = x->at + bytes;
     if (x->held) {
         s->held += bytes;
         s->held_n++;
@@ -1543,8 +1548,10 @@ static void stat_put(mp_obj_t d, qstr k, uint32_t v) {
     mp_obj_dict_store(d, MP_OBJ_NEW_QSTR(k), mp_obj_new_int_from_uint(v));
 }
 
-// stats() -> {"area", "used", "free", "held", "held_n", "n", "python", "lua",
-// "aot", "elf"}, bytes but the counts, or None: no area on this store. `used`
+// stats() -> {"area", "used", "free", "largest", "held", "held_n", "n",
+// "python", "lua", "aot", "elf"}, bytes but the counts, or None: no area on
+// this store. `largest` is the longest free run, the most one put can place
+// (fit); `used`
 // is the live extents' sectors and `n` their count; `held` the sectors of the
 // extents run since the reset (moy_code_pin), live or dropped, and `held_n`
 // theirs; `free` the area's sectors no live or held extent holds; each kind
@@ -1556,16 +1563,21 @@ static mp_obj_t mod_stats(void) {
     moy_store_lock();
     bool ok = area_of(&a);
     if (ok) {
+        s.top = a.lo;
         walk(&a, stats_one, &s);
+        if (a.hi - s.top > s.largest) {
+            s.largest = a.hi - s.top;
+        }
     }
     moy_store_unlock();
     if (!ok) {
         return mp_const_none;
     }
-    mp_obj_t d = mp_obj_new_dict(10);
+    mp_obj_t d = mp_obj_new_dict(11);
     stat_put(d, MP_QSTR_area, a.hi - a.lo);
     stat_put(d, MP_QSTR_used, s.used);
     stat_put(d, MP_QSTR_free, a.hi - a.lo - s.walked);
+    stat_put(d, MP_QSTR_largest, s.largest);
     stat_put(d, MP_QSTR_held, s.held);
     stat_put(d, MP_QSTR_held_n, s.held_n);
     stat_put(d, MP_QSTR_n, s.n);

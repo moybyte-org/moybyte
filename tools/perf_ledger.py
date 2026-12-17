@@ -67,7 +67,7 @@ ARGS_TAG = "<!-- perf_ledger:"
 DESK_PREFIXES = ("desk idle", "heap ", "sram ", "window drag")
 ZERO_PREFIX = "zero "            # a Zero's metrics (tests/zero_glass.py METRICS)
 BOOT_PREFIX = perf_pass.BOOT_ANIM + " "
-MEMORY_PREFIXES = ("code ", "lua heap ", "psram ", "ledger ", "gc grow ")
+MEMORY_PREFIXES = ("code ", "lua heap ", "psram ", "ledger ", "gc grow ", perf_pass.END)
 CYCLE_PREFIX = "leak "           # tools/perf_drift.py's CYCLE leaks
 SUFFIXES = (" fps", " frame")
 
@@ -432,11 +432,13 @@ def render(picked, until, baseline=None, protocol=perf_pass.PASS,
     if memory_names or any(has_cycle(p[1]) for p in picked):
         out += ["", "## Memory (#320)", "",
                 "The code area at the idle desk (its size, the live extents' "
-                "sectors, the sectors no extent holds, those run since the "
+                "sectors, the sectors no extent holds and their longest run, those run since the "
                 "reset, and the live ones by kind), the cart's Lua heap, internal "
                 "and PSRAM, the app services' Lua states and the buffer registry; the heaps "
                 "themselves are the desk's `heap` rows, and the PSRAM each "
-                "kind of the ledger's rows holds. Under it, what one "
+                "kind of the ledger's rows holds. The `end` rows are every heap's "
+                "free bytes, largest block and room at the session's end "
+                "(`perf_pass.ROOM_END`, #389), the desk's rows those at its boot. Under it, what one "
                 "cart per runtime left behind when opened and closed "
                 "`perf_pass.CYCLES` times (`tools/perf_drift.py`, CYCLE): "
                 "each figure's last read less its best, `-` where the board "

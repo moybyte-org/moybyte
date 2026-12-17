@@ -259,6 +259,8 @@ def end_probe(board):
     perf.RUN.metrics.update(perf_drift.metrics(perf.RUN.start, st.metrics))
     perf.RUN.metrics.update({SESSION + name: dict(st.metrics[name]) for name in LEDGER + FELT
                              if name in st.metrics})
+    perf.RUN.metrics.update({perf_pass.END + name: dict(st.metrics[name])
+                             for name in perf_pass.ROOM_END if name in st.metrics})
     # less what the suite's checks made the ledger count on purpose (perf.forcing)
     for name, key, _u, _g in perf_pass.LEDGER_SPEC:
         m = perf.RUN.metrics.get(SESSION + name)
@@ -352,6 +354,17 @@ def test_perf_drift_ledger(end_probe):
     history, which gates them LOWER (native/moy_kernel/memory_budget.md section
     7)."""
     worse = perf.gate_keys([SESSION + name for name in LEDGER])
+    assert not worse, perf.worse_text(worse)
+
+
+@needs("console")
+def test_perf_drift_room(end_probe):
+    """Every heap's free bytes, largest block and room at the session's end
+    (perf_pass.ROOM_END), each within its band of the board's history: a
+    heap whose free total holds while its room falls is cut into pieces too
+    small for what a session asks of it (#389). A heap the board lacks reads
+    None."""
+    worse = perf.gate_keys([perf_pass.END + n for n in perf_pass.ROOM_END])
     assert not worse, perf.worse_text(worse)
 
 

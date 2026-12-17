@@ -498,6 +498,7 @@ def test_the_probe_takes_a_desk_reading_again_before_its_cart(tmp_path, monkeypa
                 self.readings.pop(0), "KiB", pp.HIGHER, n=1, sram=True)
 
         def desk_idle(self): pass
+        def room(self): pass
         def sram(self): pass
         def code(self): pass
         def owners(self): pass
@@ -904,13 +905,33 @@ def test_the_boot_animation_taken_again_is_a_boot_of_its_own(tmp_path, monkeypat
 
 def test_the_code_line_is_its_metrics_in_kib_and_none_without_an_area():
     import perf_pass as pp
-    got = pp.code_metrics("CODE area=1048576 used=40960 free=1003520 held=8192 "
-                          "held_n=2 n=3 python=8192 lua=32768 aot=0 elf=0")
+    got = pp.code_metrics("CODE area=1048576 used=40960 free=1003520 largest=983040 "
+                          "held=8192 held_n=2 n=3 python=8192 lua=32768 aot=0 elf=0")
     assert got["code used"]["value"] == 40.0 and got["code lua"]["value"] == 32.0
+    assert got["code largest"]["value"] == 960.0
     assert got["code free"]["better"] == pp.HIGHER
     assert got["code held"]["min_move"] == pp.CODE_MIN_MOVE
     for line in ("CODE -", None):
         assert all(m["value"] is None for m in pp.code_metrics(line).values())
+
+
+def test_the_room_line_is_each_heaps_room_in_kib_and_none_where_absent():
+    """The ROOM line (#389): PSRAM's room, the gc heap's free and longest
+    run; a heap the board lacks, or an image without the word, is None."""
+    import perf_pass as pp
+    got = pp.room_metrics("ROOM psram=4718592/1048576/3145728 sram=90112/40960 "
+                          "gc=524288/131072")
+    assert got["heap psram room"]["value"] == 3072.0
+    assert got["heap psram room"]["min_move"] == pp.ROOM_PAGES_MOVE
+    assert (got["heap gc free"]["value"], got["heap gc largest"]["value"]) == (512.0, 128.0)
+    assert all(m["better"] == pp.HIGHER for m in got.values())
+    assert not pp.gated(got["heap gc free"]) and pp.gated(got["heap gc largest"])
+    for line in ("ROOM psram=- sram=1/1 gc=-/-", "REMOTE what?", None):
+        assert all(m["value"] is None for m in pp.room_metrics(line).values())
+    # every figure the end probe records again is one a probe reads
+    probed = set(pp.room_metrics(None)) | set(pp.heap_metrics("HEAPCAPS")) \
+        | set(pp.code_metrics(None)) | set(pp.owners_metrics(None))
+    assert set(pp.ROOM_END) <= probed
 
 
 def test_the_owners_line_is_the_lua_heap_and_the_registry():

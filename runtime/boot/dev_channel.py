@@ -3,6 +3,7 @@
 #   perfcnt_line       the PERFCNT line: instructions per cycle
 #   luaprof_line       the LUAPROF line: the interpreter's split
 #   heapcaps_line      the HEAPCAPS line: what each heap holds
+#   room_line          the ROOM line: each heap's free, largest and room
 #   sram_parts         the SRAM line: which part holds internal SRAM
 #   code_line          the CODE line: the code area, used, free and held
 #   owners_line        the OWNERS line: the Lua heaps and the buffer registry
@@ -660,24 +661,41 @@ def heapcaps_line(esp32=None, gc=None):
     return "".join(out)
 
 
-CODE_KEYS = ("area", "used", "free", "held", "held_n", "n",
+def room_line(gc=None):
+    """The `ROOM` line, as a host answers it: the board's is the kernel's
+    (native/moy_kernel/moy_loop_board.c, w_room), which reads each heap's free
+    bytes, its largest free block and PSRAM's room.
+
+        ROOM psram=F/L/R sram=F/L gc=F/L
+
+    A host has no heap_caps sets and its gc tells no largest run: those are
+    `-`, never 0; the gc's free is `gc.mem_free()` after a collect."""
+    free = None
+    if gc is not None and hasattr(gc, "mem_free"):
+        gc.collect()
+        free = gc.mem_free()
+    return "ROOM psram=- sram=- gc=%s/-" % _num(free)
+
+
+CODE_KEYS = ("area", "used", "free", "largest", "held", "held_n", "n",
              "python", "lua", "aot", "elf")
 
 
 def code_line(code=None):
     """The `CODE` line: the code area (native/moy_store/moy_code.h) in bytes.
 
-        CODE area=A used=U free=F held=H held_n=N n=N python=P lua=L aot=W elf=E
+        CODE area=A used=U free=F largest=G held=H held_n=N n=N python=P lua=L aot=W elf=E
 
     `moy_code.stats()`: the area's size, the live extents' sectors and their
-    count, the extents run since the reset (live or dropped) and their count,
-    the sectors neither holds, and the live sectors by kind. `CODE -` where
+    count, the sectors neither holds and their longest run (the most one
+    put places), the extents run since the reset (live or dropped) and their
+    count, and the live sectors by kind. `CODE -` where
     there is no area (no `moy_code`, a store formatted without one)."""
     stats = getattr(code, "stats", None)
     got = stats() if stats is not None else None
     if got is None:
         return "CODE -"
-    return "CODE " + " ".join("%s=%d" % (k, got[k]) for k in CODE_KEYS)
+    return "CODE " + " ".join("%s=%s" % (k, _num(got.get(k))) for k in CODE_KEYS)
 
 
 def owners_line(moycore=None, moy_mem=None, covers=None):
@@ -2341,6 +2359,10 @@ class DevChannel:
             return
         if cmd == "code":
             print(code_line(_import("moy_code")))
+            return
+        if cmd == "room":
+            import gc
+            print(room_line(gc))
             return
         if cmd == "owners":
             print(owners_line(_import("moycore"), _import("moy_mem"),

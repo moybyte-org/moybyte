@@ -911,6 +911,50 @@ def heap_metrics(line):
     return out
 
 
+# THE ROOM (#389): what each heap can give one allocation, beside what it
+# has free. The ROOM line (native/moy_kernel/moy_loop_board.c, w_room) reads
+# PSRAM's free bytes, largest block and room (the whole pages its free blocks
+# hold where big blocks are pages: what a compiled cart's load and a gc
+# area's growth count on), internal SRAM's free and largest, and the gc
+# heap's free and longest run after a collect. The code area's longest free
+# run is the CODE line's (`code largest`). Each is read at the session's
+# boot (the start probe) and its end (the end probe's `end ` metrics,
+# ROOM_END), and gated against the board's history; a heap a board lacks
+# reads None. The Lua heap is no region of its own: its blocks are PSRAM's
+# and internal SRAM's, its bytes the OWNERS line's.
+#
+# A free heap's room moves by what the session's last blocks happened to
+# split: the floors are a page window's worth on PSRAM's room (ROOM_PAGES_MOVE)
+# and a few gc blocks' runs on the gc heap's.
+ROOM_PAGES_MOVE = 256.0
+ROOM_GC_MOVE = 64.0
+ROOM_SPEC = (("heap psram room", "psram", 2, ROOM_PAGES_MOVE, True),
+             ("heap gc free", "gc", 0, ROOM_GC_MOVE, False),
+             ("heap gc largest", "gc", 1, ROOM_GC_MOVE, True))
+# The figures the end probe records again as `end <name>`: every heap's free,
+# largest and room at the session's end.
+ROOM_END = ("heap psram free", "heap psram largest", "heap psram room",
+            "heap sram free", "heap sram largest", "heap gc free", "heap gc largest",
+            "code free", "code largest", "lua heap sram", "lua heap psram")
+END = "end "
+
+
+def room_metrics(line):
+    """{name: metric} of a ROOM line, KiB; each None where the board lacks
+    the heap (`-`) or the line (an image without the word)."""
+    got = {}
+    for k, v in SRAM_FIELD.findall(line or "") if (line or "").startswith("ROOM ") else ():
+        got[k] = [None if x == "-" else int(x) for x in v.split("/")]
+    out = {}
+    for name, key, i, move, gate in ROOM_SPEC:
+        v = got.get(key)
+        v = v[i] if v is not None and len(v) > i else None
+        m = metric(None if v is None else v / 1024.0, "KiB", HIGHER, n=1, gated=gate)
+        m["min_move"] = move
+        out[name] = m
+    return out
+
+
 def _fields(line, head):
     """{key: int or None} of a `HEAD k=v ...` line ("-" None), or None for a
     line that is not one or says `HEAD -`."""
@@ -931,7 +975,8 @@ def _fields(line, head):
 # (CODE_BAND, CODE_MIN_MOVE); what a cart's open and close may leave in it is
 # the cycle's (tools/perf_drift.py, CYCLE).
 CODE_SPEC = (("code area", "area", HIGHER), ("code used", "used", LOWER),
-             ("code free", "free", HIGHER), ("code held", "held", LOWER),
+             ("code free", "free", HIGHER), ("code largest", "largest", HIGHER),
+             ("code held", "held", LOWER),
              ("code python", "python", LOWER), ("code lua", "lua", LOWER),
              ("code aot", "aot", LOWER), ("code elf", "elf", LOWER))
 CODE_BAND = 50.0
@@ -1245,6 +1290,12 @@ class Stage:
             raise RuntimeError("no SRAM reply: an image without the word")
         self.metrics.update(got)
         self.conditions["sram_tasks"] = tasks
+
+    def room(self):
+        """The ROOM line: each heap's room (ROOM_SPEC), None where a heap
+        or the word is absent."""
+        self.metrics.update(room_metrics(
+            self.b.cmd("room", wait_for="ROOM", timeout=20.0)))
 
     def code(self):
         """The CODE line: the code area's figures, None where it has none."""
