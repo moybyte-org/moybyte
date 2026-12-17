@@ -1500,8 +1500,8 @@ static UIT_OWN_FRAME void draw_text_view(uit_t *e, moy_ui_ctx_t *c, const moy_ui
     opt[MOY_UI_TXO_GUTTER] = (N->lit & TV_GUTTER) != 0;
     if (N->lit & TV_WELL)
         opt[MOY_UI_TXO_PAPER] = 0;      // look="well"
-    if (e->in_scroll && !c->has_at && (N->lit & TV_PROSE))
-        opt[MOY_UI_TXO_ROWS] = -1;      // inline prose inside ui.scroll: fits its paragraphs, no inner scroll
+    if ((e->in_scroll || e->in_flow) && (N->lit & TV_PROSE))
+        opt[MOY_UI_TXO_ROWS] = -1;      // inline prose inside ui.scroll or flow split: fits its paragraphs, no inner scroll
     over_for(e, k, model, row, c, &o, id);
     moy_ui_api_text_view(c, s, span_of(id, strlen(id)), &L, opt, NULL, &o, out);
     int32_t box[4];
@@ -3953,6 +3953,31 @@ static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
     case UIT_CANVAS: {
         int32_t ch = canvas_h(e, g);
         return ch > 0 ? size_of(e, ch) : h_row(e);
+    }
+    case UIT_TEXT_VIEW: {
+        if (!(G->lit & TV_PROSE))
+            return h_row(e);
+        tv_src_t src = {e, G->slot, G->cur};
+        int32_t nl = G->cur >= 0 ? e->slots[G->slot].nrows : tv_lines(e, G->slot);
+        int32_t lh = 0;
+        moy_ui_box_t tb = {0, 0, (int16_t)(w > 1 ? w : 1), 0};
+        int gnd = (c->cls ? MOY_UI_DESK : 0) | (c->win == 1 ? MOY_UI_WINDOW : 0);
+        moy_ui_prose(s, tb, span_of("", 0), MOY_UI_FONT_UI, 0, 0, 0, e->fs, gnd, 0, &lh);
+        int32_t gap = lh / 2, total = 0;
+        for (int32_t i = 0; i < nl; i++) {
+            size_t ln = 0;
+            const uint8_t *p = tv_line(&src, i, &ln);
+            total += i ? gap : 0;
+            // strip inline link control bytes (0x01/0x02) when measuring wrapped width
+            uint32_t m0 = e->scratch.n;
+            for (size_t j = 0; j < ln; j++)
+                if (p[j] != MOY_UI_LINK_OPEN && p[j] != MOY_UI_LINK_CLOSE)
+                    uit_buf_put(&e->scratch, (const char *)&p[j], 1);
+            total += moy_ui_prose(s, tb, sspan(e, m0, e->scratch.n - m0), MOY_UI_FONT_UI, 0, 0, 0,
+                                  e->fs, gnd, 0, NULL);
+            e->scratch.n = m0;
+        }
+        return total > 0 ? total : h_row(e);
     }
     case UIT_TEXT_EDITOR: {
         uit_doc_t *d = te_doc(e, g);

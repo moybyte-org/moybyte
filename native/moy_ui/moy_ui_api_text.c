@@ -366,10 +366,11 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
         uint8_t *buf = linked ? (uint8_t *)moy_ui_text_scratch(c->inst) : NULL;
         size_t cap = MOY_UI_TEXT_ROWS * sizeof(moy_ui_trow_t);
         moy_ui_plinks_t P = {NULL, 0, {-1, -1}, NULL};
-        int pad = (c->grp_open && c->cls)
-                      ? mua_kmetric(MOY_UI_K_GROUP, MOY_UI_M_GROUP_PAD) * fs
-                      : TEXT_PAD * fs;
-        int vpad = (c->cls ? 8 : 4) * fs;
+        int pad = c->has_at ? 0
+                  : ((c->grp_open && c->cls)
+                         ? mua_kmetric(MOY_UI_K_GROUP, MOY_UI_M_GROUP_PAD) * fs
+                         : TEXT_PAD * fs);
+        int vpad = c->has_at ? 0 : (c->cls ? 8 : 4) * fs;
         int gap = lh / 2;
         int32_t rw = c->has_at ? c->at.w : c->page.w;
         if (!c->has_at && c->grp_open) {

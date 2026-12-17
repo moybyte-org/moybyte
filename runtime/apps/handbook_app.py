@@ -83,7 +83,7 @@ def _build_state():
         verbs_lbl="Verbs",
         roomy=False,
         hero=True,
-        page_cols="0 1* 0",
+        page_cols="1* 0",
     )
     for k in range(MAX_SEE):
         st["see%d_on" % k] = False
@@ -498,11 +498,10 @@ def _fit():
     aw = 2 * _PAD * sc + (_RAIL * su + gap_px if _mode[0] else 0)
     raw_bw = max(120, w - aw)
     if _mode[0] and raw_bw > _MAX_BODY_W:
-        g = (raw_bw - _MAX_BODY_W) // 2
-        s.page_cols = "%d 1* %d" % (g, g)
+        s.page_cols = "1* %d" % (raw_bw - _MAX_BODY_W)
         bw = _MAX_BODY_W
     else:
-        s.page_cols = "0 1* 0"
+        s.page_cols = "1* 0"
         bw = raw_bw
     wide_row = bw >= 380 * su
     badge_w = 28 if desk else 20
@@ -513,10 +512,11 @@ def _fit():
     for i in range(n):
         st = steps[i]
         has_c = bool(st.get("c", "").rstrip("\n"))
+        hdr_c = has_c and desk
         if s.multi_step:
-            hdr = "%d 1* %d" % (badge_w, copy_w) if has_c else "%d 1*" % badge_w
+            hdr = "%d 1* %d" % (badge_w, copy_w) if hdr_c else "%d 1*" % badge_w
         else:
-            hdr = "1* %d" % copy_w if has_c else "1*"
+            hdr = "1* %d" % copy_w if hdr_c else "1*"
         setattr(s, "s%d_hdr" % i, hdr)
         img_sz = None if has_c else book().picture_size(st.get("img", ""))
         has_cv = bool(st.get("cv"))
@@ -1265,7 +1265,11 @@ def _step_card(i):
             ui.button("copy_step", arg=str(i),
                       label="{copied_i = %d?Copied:Copy}" % i,
                       icon="{copied_i = %d?check:copy}" % i,
-                      shown="s%d_has_c" % i)
+                      shown="s%d_has_c && @desk" % i)
+        with ui.row("cp%d" % i, gap=6, pad=6, shown="s%d_has_c && !@desk" % i):
+            ui.button("copy_step", arg=str(i),
+                      label="{copied_i = %d?Copied:Copy code}" % i,
+                      icon="{copied_i = %d?check:copy}" % i)
         ui.text_view(_wname(i), face="ui", wrap="word", links=_lname(i), on="follow",
                      shown="s%d_has_w" % i)
         ui.label("Goal", face="caption", tone="value", shown="s%d_has_g" % i)
@@ -1277,11 +1281,9 @@ def _step_card(i):
                       reads=["pic_gen", "pid"], mark=False, shown="s%d_side" % i)
         ui.canvas("pic_u%d" % i, _PICS[i], h="{s%d_pic_h}" % i,
                   reads=["pic_gen", "pid"], mark=False, shown="s%d_pic_u" % i)
-        with ui.split("row", sizes="{@desk?40 1*:22 1*}", gap=8, pad=6, shown="s%d_has_m" % i):
-            ui.canvas("moy%d" % i, _MOYS[i], h="{@desk?36:18}", reads=["pid"], mark=False)
-            ui.label("Moy", face="caption", tone="value")
-        ui.text_view("s%d_moy_p" % i, face="ui", wrap="word", links="s%d_ml" % i, on="follow",
-                     shown="s%d_has_m" % i)
+        with ui.split("row", sizes="{@desk?44 1*:24 1*}", gap=10, pad=8, shown="s%d_has_m" % i):
+            ui.canvas("moy%d" % i, _MOYS[i], h="{@desk?38:20}", reads=["pid"], mark=False)
+            ui.text_view("s%d_moy_p" % i, face="ui", wrap="word", links="s%d_ml" % i, on="follow")
         ui.label("Try it", face="caption", tone="value", shown="s%d_has_t" % i)
         ui.text_view("s%d_try" % i, face="ui", wrap="word", links="s%d_tl" % i, on="follow",
                      shown="s%d_has_t" % i)
@@ -1350,7 +1352,6 @@ def book_page():
                     with ui.group(""):
                         _rows()
                 with ui.split("row", sizes="{page_cols}", gap=0, pad=0):
-                    ui.group("")
                     with ui.split("col", sizes="1*", gap=0, pad=0):
                         _home_desk()
                         _chapter_body(shown="show_rail")
