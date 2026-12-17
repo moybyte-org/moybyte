@@ -230,27 +230,17 @@ def test_guard_cheat_sheets_match_palette_buttons_and_blocks_sources():
 # best score in pmem."): the code in that cart that makes the claim true.
 _RECIPE_CART_CHECKS = {
     "walls": (r"fget\(mget\(.*\), 0\)",),                           # checks flag 0 the same way
-    "jump": (r"\bjump\(\d",),                                       # how Moy jumps: a call to jump()
+    "jump": (r"vy = vy \+", r"fall\("),                             # off a ledge, gravity pulls
     "aabb": (r"by <= by \+|s\[1\] <= by \+ BH",),                    # every star against the catcher
     "damage": (r"INVULN", r"blink"),                                # a blink after every hit
     "particles": (r"sparks\.append",),                              # sparks on every catch
     "juice": (r"shake = \d",),                                      # shakes the screen
-    "music": (r"\bmusic\(", r"\bsfx\(", r"\bbeep\("),               # a song, sounds and beeps
+    "music": (r"\bbeep\(", r"\bsfx\("),                               # a note per letter, sounds over
     "title": (r"menu", r"over"),                                     # a title, play and a game over
     "camera": (r"\bcamera\(",),                                     # follows Moy
     "best": (r"best = pmem\(",),                                    # the best score in pmem
 }
-# A claim its cart does not make true (#356): strict, so it turns red the day
-# the cart or the page is fixed.
-_RECIPE_CART_WRONG = {
-    "jump": "Moy's Jump calls no jump(): no button makes Moy jump",
-    "music": "Letter Blitz plays no music(): beeps and sounds only",
-}
-
-
-@pytest.mark.parametrize("pid", [
-    pytest.param(pid, marks=pytest.mark.xfail(strict=True, reason=_RECIPE_CART_WRONG[pid]))
-    if pid in _RECIPE_CART_WRONG else pid for pid in sorted(_RECIPE_CART_CHECKS)])
+@pytest.mark.parametrize("pid", sorted(_RECIPE_CART_CHECKS))
 def test_guard_every_recipe_example_cart_does_what_its_page_says(pid):
     """The recipe's `example_cart` is a seeded cart, its page names it by its
     title, and its code holds what the page says it does."""

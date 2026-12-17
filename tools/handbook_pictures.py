@@ -147,7 +147,7 @@ _RIGHT = {5: ["+right"]}
 _START = {5: ["a"], 30: ["a"]}
 RECIPE_FRAMES = {
     "do_walls": (30, _RIGHT),
-    "do_jump": (104, _RIGHT),
+    "do_jump": (101, _RIGHT),           # Moy falling into the first gap
     "do_aabb": (35, {}),
     "do_damage": (200, _START),
     "do_particles": (55, {}),
