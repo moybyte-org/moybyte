@@ -162,6 +162,7 @@ void moy_mem_hold(void *cache);                                   // a held cach
 void moy_mem_unhold(void *cache);
 uint32_t moy_mem_epoch(void);                                     // moved by every drop
 bool moy_mem_room(size_t total, size_t block);                    // the drops a fit check asks
+bool moy_mem_drop(size_t total, bool pages);                      // one of them, for a fit that reads its own room
 void moy_mem_chaos(int mode);                                     // the guards (7)
 void moy_mem_vm(void);                                            // the task that drops (2.5)
 int moy_mem_need(uint32_t row, size_t total, size_t block);       // the reservation (2.6); 0: met
@@ -312,7 +313,12 @@ The kernel's face (`native/moy_kernel/face.json`) gains `moy_mem`:
   as dirty, as it reads the kernel's (`moy_glass_kernel_epoch`), and the WM
   forgets every capture taken before it.
 - `moy_mem.room(total, block)`: the drops a load's own takes would make, made
-  before it, for an admission's fit check.
+  before it, for an admission's fit check. A fit check that reads its own
+  room (a compiled load's usable PSRAM, which counts whole pages) drops one
+  cache a step with `moy_mem_drop` until it fits: the kernel's VM-stop
+  verdict (native/moy_play/moy_play_stop.c) and the Player's refit after its
+  reservation (`moy_wasm.fit(..., room=True)`), so a session's caches never
+  stop the VM or refuse a cart that fits once they are gone (#389).
 - `moy_mem.need(total, block)`: the run in front reserves its need on the
   PROCS row (4.2), false with the reason in `moy_mem.why()`; `need(0, 0)`
   once its load is answered, `moy_mem.need_end()` at its end.

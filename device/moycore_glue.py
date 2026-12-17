@@ -1441,6 +1441,16 @@ class WasmRuntime:
             return None
         return _moy_wasm.fit(path, cart.get("main", "main.wasm"), pages)
 
+    def fit_room(self, cart):
+        """`fit` once the caches the load's takes would drop are dropped,
+        one at a time until it fits (moy_wasm.fit's `room`): the room the
+        load will find, as the kernel's VM-stop verdict reads it."""
+        pages = cart.get("memory")
+        path = cart.get("path")
+        if not pages or not path:
+            return None
+        return _moy_wasm.fit(path, cart.get("main", "main.wasm"), pages, True)
+
     def missing(self, cart):
         """None, or `(absent, retyped)`: the names the cart's main.wasm
         imports that this console's table lacks, and those it has at another

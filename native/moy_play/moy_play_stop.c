@@ -17,7 +17,8 @@
 // footprint (moy_wasm_footprint.h, the module this console would load)
 // against the free PSRAM it can use (on a board whose big blocks are pages,
 // what the heap's pieces give as whole pages: moy_wasm_usable) and its
-// largest block, and with what the stop gives
+// largest block, once the caches the load's takes would drop are dropped
+// (moy_mem_drop, step by step until it fits), and with what the stop gives
 // back (the VM's heap and the serial shell's idle session) it must then fit
 // (moy_play_stop_fit). The media service plays on through the stop, so what
 // its run holds is not given back: a cart that would fit only with it too is
@@ -83,6 +84,11 @@
 #include "moycore_run.h"
 #include "../moy_wasm/moy_wasm_footprint.h"
 #include "../moy_wasm/moy_wasm_key.h"
+
+// THE DROPS' step (native/moy_kernel/moy_mem.h); an image without the
+// ledger has no caches to drop.
+bool moy_mem_drop(size_t total, bool pages);
+#pragma weak moy_mem_drop
 
 #if __has_include("../moy_audio/moy_aud.h")
 #include "../moy_audio/moy_aud.h"
@@ -273,6 +279,18 @@ uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32
     footprint(&m, &total, &block);
     size_t free_ = usable_free(&m);
     size_t largest = heap_caps_get_largest_free_block(PSRAM_CAPS);
+    // The room the load would find: the caches its takes would drop are
+    // dropped first, as the Player's reservation drops them (moy_mem_need),
+    // so a session's caches never stop the VM for a cart that fits beside it
+    // once they are gone (#389). A dropped cache costs a repaint, which the
+    // launch makes anyway.
+    bool paged = moy_wasm_wants_pages((uint64_t)m.pages * 65536u, m.f.size, m.shape,
+                                      moy_pages_from());
+    while ((free_ < total || largest < block) && !s_force && moy_mem_drop != NULL
+           && moy_mem_drop((size_t)total, paged)) {
+        free_ = usable_free(&m);
+        largest = heap_caps_get_largest_free_block(PSRAM_CAPS);
+    }
     uint64_t held = stop_bytes();
     fit[0] = (uint32_t)total;
     fit[1] = (uint32_t)block;

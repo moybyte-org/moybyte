@@ -2440,6 +2440,10 @@ def test_the_runtime_asks_its_engine_to_fit_the_cart_in_c(tmp_path):
         assert rt.fit(cart) == (1, 2, 3, 4)
         assert rt.fit(dict(cart, main="game.wasm")) == (1, 2, 3, 4)
         assert asked == [(cart["path"], "main.wasm", 3), (cart["path"], "game.wasm", 3)]
+        # the refit after the reservation asks the engine to make the room
+        # it reads: the caches dropped first (#389)
+        assert rt.fit_room(cart) == (1, 2, 3, 4)
+        assert asked[-1] == (cart["path"], "main.wasm", 3, True)
         assert rt.memory() == (2_900_000, 1_900_000)
         # and it is still the factory the Player calls to start the run
         assert isinstance(rt(make_ns(), None), world.mod.WasmRun)

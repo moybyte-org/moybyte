@@ -1169,6 +1169,33 @@ def test_a_fit_that_never_passes_says_so_once_and_drops_nothing(tmp_path, fake_p
     assert not mm.heap_lent()
 
 
+def test_a_fit_short_after_the_reservation_reads_again_with_the_room_made(tmp_path, fake_psram):
+    """The reservation drops caches for free bytes and a block; a board's
+    usable room counts whole pages, so a fit still short after it reads again
+    through the runtime's `fit_room` (moy_wasm.fit's `room`: the caches
+    dropped one at a time until the load fits), and the cart runs where that
+    one fits (#389)."""
+    _binding_or_skip()
+    mm = fake_psram
+    ws, _wins = _parked_desk(tmp_path)
+    led = _Ledger(ws.runtimes["wasm"])
+    asked = []
+
+    class Paged(type(led)):
+        def fit(self, cart):
+            got = super().fit(cart)
+            return got[0], got[1], got[0] - 1, got[3]      # the pages fall short
+
+        def fit_room(self, cart):
+            asked.append(cart["title"])
+            return super().fit(cart)
+    ws.runtimes["wasm"] = Paged(led.real)
+    open_cart(ws, "Hello Wasm")
+    assert asked == ["Hello Wasm"]
+    assert ws.run.player.notice is None and ws.run.player.cart_error is None
+    ws.spine.exit_to_caller()
+
+
 def test_the_hosts_fit_sizes_main_wasm_by_the_interpreted_rule(tmp_path):
     """The host's moy_wasm.fit, a board's in shape: main.wasm (the host has no
     compiled-module tier) sized by the interpreted rule against the host's

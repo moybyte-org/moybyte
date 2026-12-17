@@ -10,7 +10,8 @@ cart, a Lua cart, the compiled carts, a PICO-8 cart and the native one where
 the board runs them, opens the Editor, listens for a beam and brings Wi-Fi
 up and down, then reads every heap at the idle desk: PSRAM, internal SRAM,
 the gc heap, the Lua heap and the code area (perf_pass.ROOM_SPEC and the
-HEAPCAPS, CODE and OWNERS lines). A table row a round shows the curve, and
+HEAPCAPS, CODE and OWNERS lines), the PSRAM ledger's caches dropped first:
+the room a load finds. A table row a round shows the curve, and
 in the first round a row a step shows which step takes what; the
 check fails where a figure ends past its allowance of the after-boot reading
 (perf_drift.SOAK), or where a compiled cart that fit beside the VM after the
@@ -30,19 +31,31 @@ import perf_pass
 from glass import needs, perf
 
 SECS = 3.0
-# moy_wasm.fit's (need, block, free, largest) for the cart titled %r: what the
-# launch's VM-stop verdict reads (test_compiled.py's _FIT).
+# moy_wasm.fit's (need, block, free, largest) for the cart titled %r, the
+# caches its load would drop dropped first: what the launch's VM-stop verdict
+# reads (native/moy_play/moy_play_stop.c).
 FIT = ("(lambda c: c and __import__('moy_wasm').fit(c['path'], c.get('main', 'main.wasm'), "
-       "c['memory']))(next((c for c in ws.carts.all if c.get('title') == %r), None))")
+       "c['memory'], True))(next((c for c in ws.carts.all if c.get('title') == %r), None))")
 
 
 def _fits(fit):
     return fit is None or (fit[0] <= fit[2] and fit[1] <= fit[3])
 
 
+# Every unheld cache of the PSRAM ledger dropped: the room its fit check
+# makes (moy_mem.room) for PSRAM's free bytes and every cache's, which the
+# drops reach only once each unheld one is gone. A cache is the ledger's
+# headroom, given back to the take that needs it (memory_budget.md section
+# 2), so the room a load finds is the room with them gone.
+DROP = "(lambda s: __import__('moy_mem').room(s[0] + s[15], 0))(__import__('moy_mem').stats())"
+
+
 def read(st):
-    """{name: KiB or None} of every figure SOAK holds, at the idle desk."""
+    """{name: KiB or None} of every figure SOAK holds, at the idle desk, the
+    ledger's caches dropped first (DROP)."""
     b = st.b
+    if glass.has("caches"):
+        b.pyval(DROP, strict=True, timeout=30)
     got = {}
     for word, parse in (("heapcaps", perf_pass.heap_metrics),
                         ("room", perf_pass.room_metrics),

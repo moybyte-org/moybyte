@@ -377,14 +377,23 @@ def fit_notice(title, need, have):
     return _ch.fit_text(title, need[0], need[1], have[0], have[1])
 
 
-def _cart_fit(make, cart):
+def _cart_fit(make, cart, room=False):
     """(need, need_block, free, largest) from a runtime that can say what a
     cart's load takes against what it can give that load (`fit(cart)`: for a
     compiled cart, the free its load can count on as the kernel counts it,
     moy_wasm_footprint.h's moy_wasm_usable_free, read in C), or None when it
     cannot: a runtime with no such report, a cart with nothing to measure,
-    or a report that failed -- the load then answers for itself."""
-    fn = getattr(make, "fit", None)
+    or a report that failed -- the load then answers for itself. With
+    `room`, the runtime's `fit_room(cart)` where it has one: the same after
+    the caches the load's takes would drop are dropped (#389)."""
+    if room:
+        got = _report(getattr(make, "fit_room", None), cart)
+        if got is not None:
+            return got
+    return _report(getattr(make, "fit", None), cart)
+
+
+def _report(fn, cart):
     if fn is None:
         return None
     try:

@@ -1999,7 +1999,9 @@ class Player(PlayerDiag):
                 if fit is not None:
                     reserved = _mem.need(fit[0], fit[1])
                     if not reserved or not _fits(fit):
-                        fit = _cart_fit(make, cart)
+                        # the reservation dropped for free bytes and a block;
+                        # whole pages may want more of the caches gone
+                        fit = _cart_fit(make, cart, room=True)
                     if not reserved or not _fits(fit):
                         _mem.need_end()
                         raise _Refused(fit_notice(cart.get("title"), fit[:2], fit[2:]),

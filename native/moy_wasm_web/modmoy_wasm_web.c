@@ -373,13 +373,16 @@ static mp_obj_t mod_usable(mp_obj_t memory_obj, mp_obj_t module_obj, mp_obj_t in
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(mod_usable_obj, mod_usable);
 
-// fit(folder, main, pages) -> (need, need_block, free, largest), or None: a
+// fit(folder, main, pages[, room]) -> (need, need_block, free, largest), or None: a
 // board's fit() in shape, the Player's check before a load (player_fit.py's
 // `_cart_fit`): footprint() of the cart's main.wasm (moy_play_cart_module,
 // with no compiled-module tier) declaring `pages` of linear memory (at most
-// 1 GiB), and usable(). None with no module or no pages.
-static mp_obj_t mod_fit(mp_obj_t folder, mp_obj_t main_in, mp_obj_t pages_in)
+// 1 GiB), and usable(). None with no module or no pages. A board's `room`
+// (its caches dropped first) reads the same here: the browser's memory holds
+// no ledger cache.
+static mp_obj_t mod_fit(size_t n_args, const mp_obj_t *args)
 {
+    mp_obj_t folder = args[0], main_in = args[1], pages_in = args[2];
     mp_int_t pages = mp_obj_get_int(pages_in);
     size_t mn;
     const char *main = mp_obj_str_get_data(main_in, &mn);
@@ -395,7 +398,7 @@ static mp_obj_t mod_fit(mp_obj_t folder, mp_obj_t main_in, mp_obj_t pages_in)
                       have[3], have[4] };
     return mp_obj_new_tuple(4, t);
 }
-static MP_DEFINE_CONST_FUN_OBJ_3(mod_fit_obj, mod_fit);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_fit_obj, 3, 4, mod_fit);
 
 // -- a WASI command (native/moy_wasm/moy_wasi.h) ---------------------------------
 //

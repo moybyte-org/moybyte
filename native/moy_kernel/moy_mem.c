@@ -1056,6 +1056,11 @@ bool moy_mem_room(size_t total, size_t block) {
     return room_here(total, block, 0u, false);
 }
 
+bool moy_mem_drop(size_t total, bool pages) {
+    ensure();
+    return on_vm() && drop_one(total, 0u, pages);
+}
+
 bool moy_mem_post(size_t total, size_t block) {
     ensure();
     return room_for(total, block, 0u, false, "a shortfall");

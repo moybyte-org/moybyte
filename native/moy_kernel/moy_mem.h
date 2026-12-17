@@ -262,6 +262,14 @@ uint32_t moy_mem_epoch(void);           // moved by every drop; compare with !=
 // the drop order until PSRAM has `total` bytes free and a block of `block`,
 // on the VM's task; whether it has them now (an admission's fit check).
 bool moy_mem_room(size_t total, size_t block);
+// One step of THE DROPS for a fit check that reads its own room (a load's
+// usable PSRAM: moy_wasm_footprint.h's moy_wasm_usable, which counts pages
+// for its `pages` part): the next unheld cache in the drop order dropped, on
+// the VM's task, for a load of `total` bytes. False where nothing was
+// dropped: another task, no unheld cache, the caches left cannot make
+// `total`, or (with `pages` false) PSRAM has `total` free and every unheld
+// cache is pages, whose drop gives back no contiguous block.
+bool moy_mem_drop(size_t total, bool pages);
 void moy_mem_chaos(int mode);           // MOY_MEM_CHAOS_*
 
 // THE RUNS' calls. Row `row` reserves `total` bytes with a block of `block`

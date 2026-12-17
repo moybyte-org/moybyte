@@ -83,11 +83,12 @@ def usable(memory, module_len, interp):
     return free, MEMORY_LIMIT
 
 
-def fit(folder, main, pages):
+def fit(folder, main, pages, room=False):
     """A board's fit() in shape: (need, need_block, free, largest) of the
     cart in `folder` whose main is `main` declaring `pages` of linear memory,
     its main.wasm interpreted (moy_play.module), or None with no module or
-    no pages."""
+    no pages. `room` is a board's (its caches dropped first): the host's
+    limit holds no cache, so it reads the same."""
     import moy_play
     if not pages or pages <= 0:
         return None

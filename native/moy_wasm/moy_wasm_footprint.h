@@ -196,6 +196,14 @@ static inline uint64_t moy_wasm_usable(uint64_t free_, uint64_t room, uint64_t t
     return u < free_ ? u : free_;
 }
 
+// Whether any of a load's peak is pages (moy_wasm_paged): a fit check that
+// makes its room drops for whole pages then (moy_mem_drop's `pages`).
+static inline bool moy_wasm_wants_pages(uint64_t memory, uint64_t module_len, int shape,
+                                        uint64_t pages_from)
+{
+    return moy_wasm_paged(memory, module_len, shape, pages_from) != 0u;
+}
+
 // A load's footprint for an INTERPRETED session (main.wasm, no module for
 // this console): unlike AOT's, the file is never freed back to the linear
 // memory -- the classic interpreter walks bytecode out of it for the run's
