@@ -1007,6 +1007,26 @@ def test_scrolling_chapter_stacks_steps_and_sticky_header_tracks_pgdn_pgup(tmp_p
     assert H.s.step_i == 0 and app.engine.scroll_y("chapter") == 0
 
 
+def test_a_fresh_console_starts_here_whatever_a_past_run_read(tmp_path):
+    """Continue is this console's record: a Handbook opened on a new
+    console's prefs offers Start here, not the page another console read."""
+    import handbook_app as H
+    ws, drv, app = _book(tmp_path / "read", "move", code=True)
+    for _ in range(2):
+        drv.frame(DT)
+    ws.wm.close_window_kind("handbook")
+    drv.frame(DT)
+    assert H._resume[0] == "move"
+    ws = host_app.build_workstation(str(tmp_path / "fresh"), sys_size=(1024, 600),
+                                    panel_diagonal_in=7.0, font_scale=1, windowed=True)
+    ws.home.open_desk()
+    drv = host_app.ConsoleDriver(ws)
+    ws.spine.open_app(ws.app("handbook"))
+    for _ in range(3):
+        drv.frame(DT)
+    assert H.s.part == "home" and H.s.resume_label == "Start here", H.s.resume_label
+
+
 def test_book_home_continue_reading_and_return_breadcrumb_restore_exact_spot(tmp_path):
     """Phase 2: Continue reading persists (pid, step_i, scroll_y) in prefs;
     following a link shows the Back to ... (Step N) bar and restores the exact

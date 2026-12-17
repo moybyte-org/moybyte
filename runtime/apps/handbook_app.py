@@ -587,6 +587,7 @@ def opened():
     _want[0] = None
     del _trail_of()[:]
     _sync_crumb()
+    _resume[0], _resume[1], _resume[2] = "", 0, 0     # this console's record or none, never a past run's
     if b.ok:
         prefs = _prefs_ref[0]
         if prefs is not None:
