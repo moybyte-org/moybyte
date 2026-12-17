@@ -180,9 +180,10 @@ interpreter rather than refusing it, and ESP 88 is a compiled cart besides
 Doom and Jet Teapot.
 
 - [`docs/moy_cart_api.md`](docs/moy_cart_api.md) — the verb table.
-- `system_carts/` — the 22 built-in carts, from a blocks game to Brick Siege,
-  and four test fixtures. Every console is seeded with 21 of them; Bullet
-  Storm is official but waits in Get Carts.
+- `system_carts/` — the built-in carts, from a blocks game to Brick Siege,
+  and the test fixtures (`"fixture": true` in a manifest). Every console is
+  seeded with them but the fixtures and those marked `"seed": false`, which
+  wait in Get Carts.
 - [`docs/blocks_tap_only_red.md`](docs/blocks_tap_only_red.md) — building
   `system_carts/moybyte.tap_only_red.moy` in the block editor, step by step.
 
