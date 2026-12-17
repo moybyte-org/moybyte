@@ -11,12 +11,14 @@ the board runs them, opens the Editor, listens for a beam and brings Wi-Fi
 up and down, then reads every heap at the idle desk: PSRAM, internal SRAM,
 the gc heap, the Lua heap and the code area (perf_pass.ROOM_SPEC and the
 HEAPCAPS, CODE and OWNERS lines), the PSRAM ledger's caches dropped first:
-the room a load finds. A table row a round shows the curve, and
-in the first round a row a step shows which step takes what; the
-check fails where a figure ends past its allowance of the after-boot reading
-(perf_drift.SOAK), or where a compiled cart that fit beside the VM after the
-boot no longer does (the launch verdict would stop the VM for it:
-native/moy_play/moy_play_stop.c).
+the room a load finds. A table row a round shows the curve, and in the
+first round a row a step shows which step takes what. The check fails where
+a figure ends the last round past its allowance of the first round's reading
+(perf_drift.SOAK): the session's reading once the boot has run every step
+once, whose own cost over the boot's reading is the pass's drift checks'
+(perf_drift.ALLOWANCE). It fails too where a compiled cart that fit beside
+the VM after the boot no longer does (the launch verdict would stop the VM
+for it: native/moy_play/moy_play_stop.c).
 """
 
 import os
@@ -98,6 +100,18 @@ def _push_jet(b, work):
     return perf_pass.COMPILED
 
 
+def _pushed(push, *args):
+    """`push(*args)`, or None where the board's store has no room for the
+    cart (an Elecrow with no card runs on its small internal store): the
+    soak goes on without it, and says so."""
+    import push_cart
+    try:
+        return push(*args)
+    except push_cart.StoreFull as exc:
+        print("\nSOAK without a cart the store has no room for: %s" % exc)
+        return None
+
+
 def _editor(b, title):
     b.pyexec("ws._g['_soak_c'] = [c for c in ws.carts.all if c['title'] == %r][0]\n"
              "ws.open_in_editor(ws._g['_soak_c'])" % title, strict=True, timeout=30)
@@ -140,10 +154,12 @@ def test_every_heaps_room_comes_back_round_after_round(board, wasm_carts):
     try:
         if glass.has("lua"):
             carts.append(("lua", "Sakura Lua"))
-            carts.append(("p8", _push_p8(b, work)))
+            carts.append(("p8", _pushed(_push_p8, b, work)))
         if glass.has("wasm"):
-            compiled = [wasm_carts["hello"], _push_jet(b, os.path.join(work, "jet"))]
+            compiled = [wasm_carts["hello"], _pushed(_push_jet, b, os.path.join(work, "jet"))]
             carts += [("wasm", t) for t in compiled]
+        carts = [(r, t) for r, t in carts if t is not None]
+        compiled = [t for t in compiled if t is not None]
         b.pyval(on_glass.RESCAN, timeout=60)
         st.put_back([t for r, t in carts if r in ("python", "lua")])
         on_glass.reboot(b, glass.BOARD_DIR)
@@ -176,7 +192,7 @@ def test_every_heaps_room_comes_back_round_after_round(board, wasm_carts):
                      if boot_fits.get(t) and not f]
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    over = perf_drift.soak_over(boot, reads[-1] if reads else {})
+    over = perf_drift.soak_over(reads[0], reads[-1]) if reads else []
     assert not lost, ("a compiled cart that fit beside the VM after the boot no longer "
                       "does: " + "; ".join(lost))
     assert not over, perf_drift.soak_text(over)

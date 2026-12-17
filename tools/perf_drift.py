@@ -351,11 +351,14 @@ def cycle_text(over):
 # -- the soak: a long session against its boot ------------------------------------
 
 # THE SOAK (tests/glass/test_soak.py, #389): every heap's figures after the
-# soak's last round, held to the board's after-boot reading. name -> (better,
-# allowance KiB): the most a figure may end the worse way. A figure the
-# board lacks reads None and holds nothing.
+# soak's last round, the ledger's caches dropped, held to its first round's
+# (the boot's session once every step has run). name -> (better, allowance
+# KiB): the most a figure may end the worse way. A figure the board lacks
+# reads None and holds nothing.
 #   PSRAM's free, largest block and room: one gc area grown and kept (#248:
-#     512 KiB on the S3 consoles), which the room counts as the pages it took;
+#     512 KiB on the S3 consoles), which the room counts as the pages it took,
+#     and where the round's last cache and run happened to fall (a T-Deck's
+#     rounds 2-12 read the room 4.67-4.99 MB);
 #   internal SRAM's free and largest block: the drift's margins
 #     (SPEC's) over a boot's own spread;
 #   the gc heap's longest free run: what the console keeps of a session in
