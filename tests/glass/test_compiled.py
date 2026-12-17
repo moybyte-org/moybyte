@@ -25,7 +25,6 @@ import time
 import pytest
 
 import glass
-import on_glass
 from glass import needs, chaos, perf
 from on_glass import (cart_up, APP_ROLES, APP_SHORT, APP_TREE, JET_TITLE, RESCAN, ROOT, STUCK,
                       STUCK_BUDGET_MS, WASM_APPS, WASM_CARTS, WASM_STEP_20000,
@@ -341,18 +340,12 @@ ws._pp_lay = None
 
 
 # The headroom the probes below are made from: PSRAM free and the caches
-# the ledger may drop, over the reserve and a growth step. A session's gc
-# heap keeps the areas it grew wherever a survivor pins one
+# the ledger may drop, over the reserve and a growth step, and a block of
+# POST_BLOCK once the caches are dropped (moy_mem.room makes the drops). A
+# session's gc heap keeps the areas it grew wherever a survivor pins one
 # (tools/patch_gc_shrink_tail.py cuts only an area grown beside a run), and
-# no drop takes them back: an 8 MB board's long session leaves less than
-# the 768 KB probe and what the stuck run and the WASI command take beside
-# it. And the 768 KB probe is one block, made where the drops leave one of
-# it and a growth step: a long session's PSRAM can hold megabytes free in
-# pieces none of which is that block (a T-Deck after its suite: 3.8 MB
-# free, the probe refused "the heap gave none"), and a stuck run that no
-# longer fits beside the probe stops the VM. Below either, the check boots
-# the board first, which gives it the headroom a boot has (over 2 MB on the
-# T-Deck, the CoreS3 and the Guition S3, in one block).
+# the probe, the stuck run and the WASI command take beside them: the check
+# holds a long session to that room, which THE SOAK holds too (#389).
 POST_ROOM = 1024 * 1024
 POST_BLOCK = 1536 * 1024
 
@@ -427,17 +420,13 @@ def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
     short on the command's own thread, its shortfall is served on the VM's
     task, and the grow succeeds. Each probe cache is made from the headroom
     the ledger's figures give at the time (_PROBE), the desk's caches
-    dropped for it first; a session that left less headroom than POST_ROOM,
-    or no block of POST_BLOCK once the caches are dropped, boots the board
-    first."""
+    dropped for it first; a session holds POST_ROOM of headroom and a block
+    of POST_BLOCK once the caches are dropped, however long it has run."""
     import tempfile
     from tools import wasm_cart
-    if _post_room(board) < POST_ROOM:
-        on_glass.reboot(board, board_dir)
-        glass.arm(board)
-        room = _post_room(board)
-        assert room >= POST_ROOM, "a boot leaves %d B of headroom or no block of %d (%r)" % (
-            room, POST_BLOCK, board.pyval("__import__('moy_mem').stats()", strict=True))
+    room = _post_room(board)
+    assert room >= POST_ROOM, "the session leaves %d B of headroom or no block of %d (%r)" % (
+        room, POST_BLOCK, board.pyval("__import__('moy_mem').stats()", strict=True))
     wasm_signing_key()
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     out = os.path.join(tempfile.mkdtemp(prefix="moy_post_"), "wasi_probe.moy")
@@ -2108,31 +2097,22 @@ def _ff_proof():
 """
 
 
-# moy_wasm.fit's (need, block, free, largest) for the cart titled %r: the
-# reading the launch's VM-stop verdict makes (native/moy_play/moy_play_stop.c),
-# which keeps the VM up where the need fits.
+# moy_wasm.fit's (need, block, free, largest) for the cart titled %r, the
+# caches its load would drop dropped first: the reading the launch's VM-stop
+# verdict makes (native/moy_play/moy_play_stop.c), which keeps the VM up
+# where the need fits.
 _FIT = ("(lambda c: __import__('moy_wasm').fit(c['path'], c.get('main', 'main.wasm'), "
-        "c['memory']))(next(c for c in ws.carts.all if c.get('title') == %r))")
+        "c['memory'], True))(next(c for c in ws.carts.all if c.get('title') == %r))")
 
 
 def _fits_beside_the_vm(board, title):
-    """`title`, a compiled cart, keeps the VM up when it launches. A long
-    session's PSRAM can hold megabytes free in pieces too small for the
-    load's pages (moy_wasm_usable), and the launch then stops the VM for the
-    run, as it should; where it would, the board is booted first, which
-    gives it the headroom a boot has, and armed as the session arms it
-    (`glass.arm`: the chaos stage's lever, which a boot puts off). The
-    posted-shortfall check's `_post_room` does the same."""
-    fit = board.pyval(_FIT % title, strict=True)
-    if fit is None or (fit[0] <= fit[2] and fit[1] <= fit[3]):
-        return
-    print("\n%s needs %d B (a block of %d) beside the VM, which has %d (%d): a boot first"
-          % (title, fit[0], fit[1], fit[2], fit[3]))
-    on_glass.reboot(board, glass.BOARD_DIR)
-    glass.arm(board)
+    """`title`, a compiled cart, keeps the VM up when it launches, however
+    long the session has run (#389, THE SOAK): what the verdict reads, with
+    the caches the load would drop dropped first, fits its need."""
     fit = board.pyval(_FIT % title, timeout=20, strict=True)
-    assert fit[0] <= fit[2] and fit[1] <= fit[3], (
-        "a boot leaves %s no room beside the VM: %r" % (title, fit))
+    assert fit is None or (fit[0] <= fit[2] and fit[1] <= fit[3]), (
+        "%s needs %d B (a block of %d) beside the VM, which has %d (%d)"
+        % ((title,) + tuple(fit)))
 
 
 def compiled_frames_go_to_the_glass_from_the_cart(board, title, fmt,
