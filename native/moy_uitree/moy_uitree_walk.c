@@ -4064,8 +4064,6 @@ static int32_t draw_wrap_row(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, 
         top += rh + (b < n ? gap : 0);
         a = b;
     }
-    if (!dry && !e->in_flow)
-        moy_ui_api_space(c, top - y + step_gap);   // in a column's cell its column moves on
     return top - y + step_gap;
 }
 
@@ -4099,10 +4097,17 @@ static int32_t flow_row(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k
     int32_t pad = space_of(e, NODE(k)->t_aux, model, row, 0);   // pad=: in from either side
     x += pad, room -= 2 * pad;
     if (NODE(k)->lit & RW_WRAP) {
-        int cut = dry ? 0 : moy_ui_api_cut(c, (!e->placed || e->in_scroll) && !e->in_foot);  // as below
-        int32_t h = draw_wrap_row(e, c, s, model, row, kids, n, x, y, room, gap, step_gap, dry);
-        if (!dry)
-            moy_ui_api_cut(c, cut);
+        // measured first: a row of an open group takes all its lines' height as the group's
+        // row, so a card's plate is under every line, not the first alone
+        int32_t h = draw_wrap_row(e, c, s, model, row, kids, n, x, y, room, gap, step_gap, 1);
+        if (dry)
+            return h;
+        int grouped = !e->in_flow && moy_ui_api_group_row(c, s, h - step_gap);   // (a cell's: its column's)
+        int cut = moy_ui_api_cut(c, (!e->placed || e->in_scroll) && !e->in_foot);  // as below
+        draw_wrap_row(e, c, s, model, row, kids, n, x, y, room, gap, step_gap, 0);
+        moy_ui_api_cut(c, cut);
+        if (!grouped && !e->in_flow)
+            moy_ui_api_space(c, h);             // in a column's cell its column moves on
         return h;
     }
     for (int i = 0; i < n; i++) {
@@ -5158,8 +5163,11 @@ static void draw_node(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
     switch (N->kind) {
     case UIT_GROUP: {
         uint32_t n1, a1 = text(e, k, 0, model, row, &n1);
-        if (N->lit == 1)
+        if (N->lit == 1) {
+            if (n1)                             // look="card" with a title: the title over its card
+                moy_ui_api_group(c, s, sspan(e, a1, n1), NULL);
             moy_ui_api_group_card(c, s);        // look="card": its rows on a card of their own
+        }
         else if (N->lit == 2)
             moy_ui_api_group_rules(c, s);       // look="rules": its rows ruled apart
         else

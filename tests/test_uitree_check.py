@@ -35,6 +35,7 @@ PORTED = (
     "uitree_popover_at",
     "uitree_repeats",
     "uitree_row_kinds",
+    "uitree_scroll_wrap",
     "tasks_ui",
     "achievements_ui",
     "wifi_ui",

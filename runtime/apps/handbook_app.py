@@ -1194,24 +1194,23 @@ def _home_desk():
                     with ui.row("home_cta", gap=8, wrap=True):
                         ui.button("resume", label="{resume_label}", kind="primary")
                         ui.button("open_shelf", arg="learn", label="Browse Learn")
-        with ui.split("row", sizes="1* 1* 1*", gap=8, pad=0):
+        with ui.split("row", sizes="1* 1*", gap=8, pad=0):
             with ui.group("", look="card"):
-                ui.label("Learn · Your first game", face="caption", tone="value")
+                ui.label("Learn · Make your first game", face="caption", tone="value")
                 ui.button("open_quick", arg="hero", label="01 · Draw a hero", grow=True)
                 ui.button("open_quick", arg="move", label="03 · Make it move", grow=True)
             with ui.group("", look="card"):
                 ui.label("Do · Game recipes", face="caption", tone="value")
                 ui.button("open_quick", arg="aabb", label="Boxes that touch", grow=True)
                 ui.button("open_shelf", arg="do", label="All game recipes", grow=True)
-            with ui.group("", look="card"):
-                ui.label("Look up · Verbs & keys", face="caption", tone="value")
-                ui.button("open_shelf", arg="lookup", label="{verbs_lbl}", grow=True)
-                ui.button("open_quick", arg="cheat.keys", label="Keys & Buttons", grow=True)
-        ui.label("Cheat sheets", face="caption", tone="value")
-        with ui.split("row", sizes="1* 1* 1*", gap=8, pad=0):
-            ui.button("open_quick", arg="cheat.colours", label="64 Colours", grow=True)
-            ui.button("open_quick", arg="cheat.grid", label="Screen & Tiles", grow=True)
-            ui.button("open_quick", arg="cheat.blocks", label="Blocks Map", grow=True)
+        with ui.group("", look="card"):
+            ui.label("Look up · Cheat sheets & verbs", face="caption", tone="value")
+            with ui.row("home_lookup", gap=6, pad=8, wrap=True):
+                ui.button("open_quick", arg="cheat.colours", label="64 Colours")
+                ui.button("open_quick", arg="cheat.keys", label="Keys & Buttons")
+                ui.button("open_quick", arg="cheat.grid", label="Screen & Tiles")
+                ui.button("open_quick", arg="cheat.blocks", label="Blocks Map")
+                ui.button("open_shelf", arg="lookup", label="{verbs_lbl}")
 
 
 def _home_handheld():
@@ -1268,7 +1267,7 @@ def _verb_cards():
         with ui.rows("verb_args"):
             ui.info("{.name}", "{.desc}")
     with ui.group("See also", look="card", shown="has_see"):
-        with ui.row("see_row", gap=6, wrap=True):
+        with ui.row("see_row", gap=6, pad=8, wrap=True):
             for k in range(MAX_SEE):
                 ui.button("see_chip", arg=str(k), label="{see%d_lbl}" % k, shown="see%d_on" % k)
 
