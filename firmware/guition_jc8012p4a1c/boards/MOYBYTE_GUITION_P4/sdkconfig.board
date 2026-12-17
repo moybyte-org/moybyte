@@ -1,7 +1,8 @@
 # Guition JC8012P4A1C board fragment -- the Waveshare P4-7B's (#58) with
 # this board's flash size and partition table. Every lever below was measured
 # on the Waveshare's glass and carried over UNCHANGED as the same silicon's
-# answer; a per-board re-measure is welcome and would go in the README.
+# answer, but for code and rodata from PSRAM, which is this board's own A/B
+# (#77); a per-board re-measure is welcome and would go in the README.
 
 # The silicon is ESP32-P4 rev v1.x, which ESP-IDF builds for only when told:
 # without this an image needs rev v3.1 or later and esptool and the
@@ -37,6 +38,17 @@ CONFIG_LCD_DSI_ISR_CACHE_SAFE=y
 # internal/DMA pool reservation (main_task error 0x101 abort loop), so 256KB
 # is the max viable on this port.
 CONFIG_CACHE_L2_CACHE_256KB=y
+
+# Code and rodata from PSRAM (CONFIG_SPIRAM_XIP_FROM_PSRAM, which selects
+# SPIRAM_FETCH_INSTRUCTIONS, SPIRAM_RODATA and SPIRAM_FLASH_LOAD_TO_PSRAM):
+# the startup copies the app's text and rodata, the frozen console among
+# them, out of flash into PSRAM, and a cache miss is filled over the 200MHz
+# hex PSRAM bus instead of the flash's. A flash erase or write then suspends
+# no cache, so the other core and the scan-out run through it. The copy
+# takes the image's size off the PSRAM heap, and its fills share the PSRAM
+# with the DSI scan-out. The PMP that IDF lays out for it is moot here: the
+# kernel writes its own (the section at this file's end). A/B on #77.
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
 
 # 16MB flash (the ESP32-P4NRW32 module: 32MB PSRAM, 16MB flash) -- the
 # generic P4 board's default, restated so the fingerprint carries it and a
