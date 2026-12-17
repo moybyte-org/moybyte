@@ -79,7 +79,8 @@ def _build_state():
         verb_args=ui.model(key="k", k="", name="", desc=""),
         has_args=False,
         has_see=False,
-        verbs_lbl="Verbs", do_sub="Game recipes", lookup_sub="Verbs & cheat sheets",
+        verbs_lbl="Verbs",
+        hero=True,
     )
     for k in range(MAX_SEE):
         st["see%d_on" % k] = False
@@ -473,6 +474,7 @@ def _load_steps():
 
 
 _RAIL = 216
+_HERO_H = 270                   # the shortest page (fs 1 rows) whose home holds its picture too
 _TABS = 28
 _FIELD = 28
 _FIELD_HH = 22
@@ -486,6 +488,7 @@ def _fit():
         w, h, fs, desk = 320, 240, 1, False
     su = 1 if desk else fs
     sc = _lb.scale(fs)
+    s.hero = h >= _HERO_H * su
     aw = 2 * _PAD * sc + (_RAIL * su + _GAP * sc if _mode[0] else 0)
     bw = max(120, w - aw)
     wide_row = bw >= 360 * su
@@ -573,10 +576,7 @@ def show_page(pid, step=0, scroll_y=None):
 def opened():
     b = book()
     s.missing = not b.ok
-    nv, nc = len(b.pages("verbs")), len(b.pages("cheats"))
-    s.verbs_lbl = "%d Verbs" % nv
-    s.do_sub = "%d game recipes" % len(b.pages("tricks"))
-    s.lookup_sub = "%d verbs & %d cheat sheets" % (nv, nc)
+    s.verbs_lbl = "%d Verbs" % len(b.pages("verbs"))
     _mode[1] = False
     _want[0] = None
     del _trail_of()[:]
@@ -1222,17 +1222,18 @@ def _home_desk():
 
 
 def _home_handheld():
-    """Book Home on S3 (480x320) and T-Deck (320x240): Continue card + 3 clear shelves."""
+    """Book Home on S3 (480x320) and T-Deck (320x240): Continue and the three
+    shelves, all in one screen; the picture only where the page is _HERO_H tall."""
     with ui.scroll("home_hh", shown="show_home"):
         with ui.group("", look="card"):
-            with ui.split("row", sizes="{@desk?160 1*:112 1*}", gap=6, pad=0):
-                ui.canvas("home_hero_h", draw_home_hero, h=52, reads=["pic_gen"], mark=False)
+            with ui.split("row", sizes="{@desk?160 1*:112 1*}", gap=6, pad=0, shown="hero"):
+                ui.canvas("home_hero_h", draw_home_hero, h=40, reads=["pic_gen"], mark=False)
                 ui.label("Play games, then make your own", face="title", wrap="word")
             ui.link("resume", "{resume_sub}", label="{resume_label}")
-        with ui.group("", look="card"):
-            ui.link("open_learn", "Start & First game", label="Learn")
-            ui.link("open_do", "{do_sub}", label="Do")
-            ui.link("open_lookup", "{lookup_sub}", label="Look up")
+        with ui.split("row", sizes="1* 1* 1*", gap=6, pad=6):    # in line with the card over it
+            ui.button("open_learn", label="Learn", look="hero")
+            ui.button("open_do", label="Do", look="hero")
+            ui.button("open_lookup", label="Look up", look="hero")
 
 
 def _step_card(i):
