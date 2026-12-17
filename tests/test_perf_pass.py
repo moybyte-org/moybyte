@@ -211,7 +211,9 @@ def test_the_block_says_when_the_radio_was_held_in_one_run_and_not_the_other():
     out = pp.block(new, old).splitlines()
     assert ("  ! WiFi held by ssh while it measured, by nothing in aaaaaaaa's run: "
             "the station's internal SRAM is in one heap and not the other") in out
+    assert "  ! " + pp.radio_text(new, old) in out      # the drift checks' failure says it too
     new["conditions"] = {"wifi_held": []}
+    assert pp.radio_text(new, old) == ""
     assert not any("WiFi held" in ln for ln in pp.block(new, old).splitlines())
     del old["conditions"]                   # a run that did not record its holders
     new["conditions"] = {"wifi_held": ["ssh"]}

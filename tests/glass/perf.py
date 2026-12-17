@@ -265,6 +265,16 @@ def gate_keys(keys):
     return worse
 
 
+def radio_text():
+    """perf_pass.radio_text of the session's record against the board's run
+    before: a station up at the session's start (an SSH password keeps one up
+    from the boot) holds the network stack whose first start a session
+    without one pays for, ~7 KiB internal on the Waveshare P4 (lwIP's task,
+    the SSH server's two parked tasks, lwIP's blocks)."""
+    rec = record()
+    return perf_pass.radio_text(rec, perf_pass.previous(perf_pass.history(glass.BOARD), rec))
+
+
 def worse_text(worse):
     return "; ".join(("%s %s against a baseline of %s (band %.0f%%)" % (n, v, b, bd))
                      if v is not None else

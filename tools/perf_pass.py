@@ -761,6 +761,17 @@ def radio_change(rec, prev):
     return tuple(", ".join(sorted(x)) or "nothing" for x in (a, b))
 
 
+def radio_text(rec, prev):
+    """radio_change as a sentence, or "" where the holders are the same: what
+    the pass's block and a failing check on internal SRAM say."""
+    held = radio_change(rec, prev)
+    if held is None:
+        return ""
+    return ("WiFi held by %s while it measured, by %s in %s's run: the "
+            "station's internal SRAM is in one heap and not the other"
+            % (held[0], held[1], prev.get("commit", "?")))
+
+
 def _num(v, unit):
     if v is None:
         return "-"
@@ -827,11 +838,9 @@ def block(rec, prev, verdicts=None):
         lines.append("  internal SRAM since %s: %s" % (
             prev.get("commit", "?"),
             ", ".join("%s %+.1f KiB" % (p, d) for p, d in moved)))
-    held = radio_change(rec, prev)
-    if held is not None:
-        lines.append("  ! WiFi held by %s while it measured, by %s in %s's run: "
-                     "the station's internal SRAM is in one heap and not the other"
-                     % (held[0], held[1], prev.get("commit", "?")))
+    held = radio_text(rec, prev)
+    if held:
+        lines.append("  ! " + held)
     if flagged:
         lines.append("  %d metric%s moved WORSE past %s band"
                      % (flagged, "" if flagged == 1 else "s",

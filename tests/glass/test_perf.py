@@ -313,14 +313,18 @@ def drift_holds(end_probe, names):
     """The session's drift of `names` within the board's allowance
     (tools/perf_drift.py) and each `drift ` metric within its band of the
     board's history (the gate): either fails. One that beats its allowance
-    by more than the margin warns that the entry can tighten."""
+    by more than the margin warns that the entry can tighten. A failure says
+    where the radio's holders at the start differ from the board's run
+    before (perf.radio_text): that drift is the board's state, not the
+    image."""
     drift = perf_drift.moves(perf.RUN.start, end_probe)
     over, tighten = perf_drift.judge(glass.BOARD, {n: drift[n] for n in names})
     if tighten:
         warnings.warn(perf_drift.tighten_text(glass.BOARD, tighten))
     worse = perf.gate_drift(names)
-    assert not over and not worse, "; ".join(
-        t for t in (perf_drift.over_text(glass.BOARD, over), perf.worse_text(worse)) if t)
+    if over or worse:
+        pytest.fail("; ".join(t for t in (perf_drift.over_text(glass.BOARD, over),
+                                          perf.worse_text(worse), perf.radio_text()) if t))
 
 
 @needs("console")
