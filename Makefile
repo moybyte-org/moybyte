@@ -67,7 +67,8 @@ setup: hooks
 	$(PYTHON) -m runtime.audio_binding
 
 # The repository's git hooks (tools/githooks/): a push of dev or master
-# carries a commit a green preflight stamped (tools/preflight_stamp.py), and a
+# carries a commit a green preflight stamped (tools/preflight_stamp.py), an
+# agent pushes any other branch to origin through tools/ship.py, and a
 # branch checked out in one worktree moves only from that worktree. The path
 # is relative, so each worktree runs its own tree's hooks. tools/worktree.py
 # new installs them too.

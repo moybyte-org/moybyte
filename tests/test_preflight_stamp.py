@@ -36,7 +36,8 @@ def repo(tmp_path, monkeypatch):
     git(main, "init", "-q")
     (main / "tools").mkdir()
     shutil.copytree(os.path.join(ROOT, "tools", "githooks"), main / "tools" / "githooks")
-    shutil.copy(os.path.join(ROOT, "tools", "preflight_stamp.py"), main / "tools")
+    for tool in ("preflight_stamp.py", "ship.py", "prune_branches.py", "worktree.py"):
+        shutil.copy(os.path.join(ROOT, "tools", tool), main / "tools")
     git(main, "add", "tools")
     git(main, "commit", "-q", "-m", "tools")
     git(main, "config", "core.hooksPath", "tools/githooks")

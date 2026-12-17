@@ -1,4 +1,10 @@
 #!/bin/sh
-# A push of dev or master to origin or gitlab carries a commit a green
-# preflight stamped (tools/preflight_stamp.py says how, and how to override).
-exec python3 "$(dirname "$0")/../preflight_stamp.py" pre-push "$@"
+# Two guards read the refs git pushes, on stdin:
+#  * a push of dev or master to origin or gitlab carries a commit a green
+#    preflight stamped (tools/preflight_stamp.py says how, and how to override);
+#  * an agent pushes any other branch to origin through tools/ship.py, which
+#    opens its pull request (tools/ship.py says who counts as an agent).
+refs="$(cat)"
+tools="$(dirname "$0")/.."
+printf '%s\n' "${refs}" | python3 "${tools}/preflight_stamp.py" pre-push "$@" || exit 1
+printf '%s\n' "${refs}" | exec python3 "${tools}/ship.py" pre-push "$@"
