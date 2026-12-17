@@ -428,7 +428,7 @@ STORE_VER_NAME = "store.ver"
 RECORD_NAME = "installed.json"
 # The console's own apps that hold prefs, by namespace (runtime/shell/
 # app_decls.py's `prefs_ns`; tests/test_app_prefs.py holds the two equal).
-SHELL_PREFS_NS = ("paint", "music")
+SHELL_PREFS_NS = ("paint", "music", "handbook")
 
 
 def app_namespaces(root=CARTS_DIR):
