@@ -202,8 +202,38 @@ Without a toolchain, the [project site](https://os.moybyte.com/)
 flashes a board from Chrome or Edge over Web Serial, using the images from the
 `firmware-latest` release (served at `https://os.moybyte.com/releases/firmware-latest/`).
 
-From source, each board's `build.sh` downloads the MicroPython and ESP-IDF it
-needs into `.build/`, so the first build is slow:
+From source, a board's image builds in Docker, so you need Docker and a user
+that can reach its daemon (`sudo usermod -aG docker "$USER"`, then log in
+again); `tools/ci_image/board.sh --check` says whether you have both. The image
+builds inside the board stage of `tools/ci_image/Dockerfile`, which holds
+ESP-IDF and its toolchains at the release `tools/upstream_pins.env` pins. The
+first build is a large download and takes many minutes, with long quiet
+stretches: it builds that Docker image, fetches MicroPython into `.build/`, and
+compiles every object. Later builds reuse the image and a shared compiler
+cache.
+
+`tools/board.py` builds, flashes and tests a board by its id, the `[board] ota`
+name in its `firmware/<board>/board.toml` (`tools/board.py -h` lists them):
+
+```bash
+.venv/bin/python -m pip install -e '.[device]'    # esptool and pyserial, for the cable
+tools/board.py pass cores3 --build-only           # build the image; no board needed
+tools/board.py cores3 flash --port /dev/ttyACM0   # the first flash names the port
+tools/board.py cores3 state                       # from then on it finds the board itself
+tools/board.py pass cores3                        # build, flash, on-glass suite: one table
+```
+
+`pass` builds this tree's browser console first, because every image names
+the console it carries into the store (its first run fetches the WebAssembly
+toolchain too). A board is found by its USB serial number, which
+`tools/board.py` learns the first time the board answers on a port you named;
+`tools/board.py ports` lists what is plugged in and who holds each port. On
+Linux, opening a serial port needs your user in the `dialout` group. The
+`on-glass` skill (`.claude/skills/on-glass/SKILL.md`) has every verb.
+
+The same builds and flashes as make targets. They build the image alone: with
+no browser console built first (`firmware/web_runner/build.sh`), the image
+says so and carries none.
 
 ```bash
 make firmware-build-tdeck-mainline && make firmware-flash-tdeck-mainline PORT=/dev/ttyACM0

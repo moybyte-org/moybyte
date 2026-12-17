@@ -86,9 +86,9 @@ bite there. Three of them catch newcomers:
   under `docs/perf/`, never in prose. `make test` runs `tools/check_docs.py`.
 - **Boards:** each lives in its own directory under `firmware/`, whose README
   is the authority on its hardware, build and flashing. Flashing needs
-  `.venv/bin/python -m pip install -e '.[device]'` (esptool, pyserial); a
-  board image needs ESP-IDF, which each board's build fetches at its pinned
-  version. Untested on a board is fine for a change that reaches firmware;
+  `.venv/bin/python -m pip install -e '.[device]'` (esptool, pyserial), and
+  `tools/board.py` builds, flashes and tests a board by its id (the README's
+  "Flash a board"). Untested on a board is fine for a change that reaches firmware;
   say so in the pull request and the maintainers flash and verify.
 
 Match the surrounding code's style; tests go in `tests/`.

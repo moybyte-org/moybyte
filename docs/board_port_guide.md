@@ -98,8 +98,8 @@ a main checkout that worktrees hang off, which on a machine several people
 or agents share is the one everyone flashes from; `--main` overrides it.)
 The first run is slow: it builds the board image, the browser
 console (whose wasm toolchain it fetches into `firmware/web_runner/.build/`)
-and every object; later builds share one compiler cache and take a couple
-of minutes.
+and every object; later builds reuse the image and share one compiler
+cache.
 
 ## 1. Run `tools/new_board.py`
 

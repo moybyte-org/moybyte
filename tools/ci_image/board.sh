@@ -94,6 +94,8 @@ if ! docker image inspect "${IMAGE}" >/dev/null 2>&1; then
     exit 2
   fi
   echo "board image: building ${IMAGE} (once per change to what it is made of)" >&2
+  echo "             ESP-IDF and its toolchains are a large download: many minutes," >&2
+  echo "             with nothing printed until the image is built." >&2
   ctx="$(mktemp -d)"
   trap 'rm -rf "${ctx}"' EXIT
   mkdir -p "${ctx}/tools" "${ctx}/patches"
