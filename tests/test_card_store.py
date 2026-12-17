@@ -305,6 +305,22 @@ def test_a_mounted_card_whose_store_fails_is_the_errors_verdict(vfs, capsys, sto
     assert ("seed", SD_ROOT) not in store.calls, "a card whose store failed is never seeded"
 
 
+class _BlankDamage(_Store):
+    """A damaged directory as MicroPython's listing raises it: a UnicodeError
+    with no text at all."""
+
+    def catalogue(self, root):
+        if root == SD_ROOT:
+            raise UnicodeError()
+        return [{"title": "a"}]
+
+
+def test_a_failure_with_no_text_names_its_type_on_the_serial_line(vfs, capsys):
+    (_carts, root, _ota), out = _load(_Card, _BlankDamage(), capsys)
+    assert root == FLASH_ROOT
+    assert "SD carts unavailable: UnicodeError" in out, out
+
+
 # -- the P4 boards ---------------------------------------------------------
 
 P4_BOARDS = [
@@ -542,3 +558,35 @@ def test_a_card_store_lives_where_the_t_deck_keeps_it():
     from runtime import moy_carts
     path = ROOT_DIR / "device" / "desktop_spine.py"
     assert _module_part(path, ["SD_CARTS_ROOT"])["SD_CARTS_ROOT"] == moy_carts.CARTS_DIR
+
+
+# -- Settings' Use SD card --------------------------------------------------------
+
+
+@pytest.fixture
+def card_off(monkeypatch):
+    """The kernel's switch (moy_kernel.card) kept off."""
+    k = types.ModuleType("moy_kernel")
+    k.card = lambda *on: False
+    monkeypatch.setitem(sys.modules, "moy_kernel", k)
+
+
+def test_a_card_turned_off_in_settings_is_never_brought_up(vfs, card_off):
+    made, lines = [], []
+
+    def make():
+        made.append(1)
+        return _Card()
+
+    assert card_store.mount(make, say=lines.append) is False
+    assert made == [] and vfs.mounts == []
+    assert card_store.STATUS == "turned off in Settings"
+    assert card_store.WHY == ""
+    assert lines == ["SD: turned off in Settings -- carts on internal flash"]
+
+
+def test_a_card_turned_off_boots_on_the_internal_store_and_tells_the_desk_nothing(
+        vfs, capsys, card_off):
+    store = _Store()
+    assert _trouble(_Card, store, capsys) == (None, FLASH_ROOT)
+    assert not any(SD_ROOT in str(c) for c in store.calls)

@@ -71,6 +71,12 @@ def _gate_usb_pad(ws):
     return getattr(ws, "usb_gamepad", None) is not None
 
 
+def _gate_card(ws):
+    """USE SD CARD where the board has a card slot and keeps the switch
+    where its start reads it (`SettingsToggles.card_keep`)."""
+    return ws.toggles.card_keep() is not None
+
+
 SETTINGS_TOGGLES = (
     # STEADY (#217): the tick model's one knob. A GAME's logic always runs at
     # its declared rate; its draw runs on an integer divisor the Player picks
@@ -122,6 +128,13 @@ SETTINGS_TOGGLES = (
     # OFF, first light draws the still logo. A row of General's, after its
     # others.
     ("boot_anim", "BOOT ANIMATION", True, "set_boot_anim", None, None),
+    # USE SD CARD: whether a start mounts the card in the slot. Kept in the
+    # board's own NVS, where the start reads it before any store opens, and
+    # never in system/settings, which lives on the store it chooses. OFF, the
+    # store is the internal flash's and the card is never brought up; a flip
+    # takes effect at the next start, which the row says. A row of
+    # General's, on a board with a card slot.
+    ("use_card", "USE SD CARD", True, "set_use_card", _gate_card, None),
 )
 
 

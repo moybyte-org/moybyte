@@ -27,6 +27,21 @@ except ImportError:                     # an image without the kernel
     _log = None
 
 
+CARD_OFF = "turned off in Settings"
+
+
+def card_on():
+    """Whether this start mounts the card in the slot: Settings' Use SD card,
+    kept in the kernel's NVS (moy_kernel.card, native/moy_kernel/moy_boot.h).
+    On where the image keeps no such switch."""
+    try:
+        import moy_kernel
+    except ImportError:
+        return True
+    kept = getattr(moy_kernel, "card", None)
+    return True if kept is None else bool(kept())
+
+
 def _log_line(tag, msg):
     if _log is not None:
         try:

@@ -9,7 +9,9 @@ taking the one thing a board decides -- how to construct its card -- as a
 function.
 
 One store per boot, chosen before anything is written: the card when it
-mounts, the internal flash when it does not. A card that is absent, will not
+mounts, the internal flash when it does not. A card Settings turned off (Use
+SD card, kept in the kernel's NVS: `device_util.card_on`) is never brought
+up, and STATUS says so. A card that is absent, will not
 construct, has a filesystem the build cannot read, or mounts but cannot be
 seeded all end the same way -- one line on the serial port saying which, and
 the console boots on the internal store. A card that mounts but whose store
@@ -38,6 +40,13 @@ def mount(make_card, mount_point=SD_MOUNT, tag="SD", say=print):
     mounted; False, with the reason in STATUS and on `say`, when it is not."""
     global STATUS, WHY
     WHY = ""
+    from device_util import card_on, CARD_OFF
+    if not card_on():
+        # Settings' Use SD card is off: the card is never brought up, and
+        # nothing about it is said on the desk.
+        STATUS = CARD_OFF
+        say("%s: %s -- carts on internal flash" % (tag, CARD_OFF))
+        return False
     try:
         card = make_card()
     except Exception as exc:  # noqa: BLE001 -- no slot, no card, a dead bus

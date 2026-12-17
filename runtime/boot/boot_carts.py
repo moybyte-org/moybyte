@@ -211,7 +211,8 @@ class BootCarts:
                 self.say("loaded %d carts from %s" % (len(carts), media))
                 return carts
         except Exception as exc:  # noqa: BLE001 -- a store that will not open or read degrades
-            self.say("%s carts unavailable: %s" % (media, exc))
+            # A UnicodeError from a damaged directory has no text: its type is the line.
+            self.say("%s carts unavailable: %s" % (media, str(exc) or type(exc).__name__))
             self.card_why = "%s carts: %s: %s" % (media, type(exc).__name__, exc)
             if bring is not None and scanned:
                 self.card_trouble = "errors"
