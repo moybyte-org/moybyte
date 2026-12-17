@@ -80,6 +80,7 @@ def _build_state():
         has_args=False,
         has_see=False,
         verbs_lbl="Verbs",
+        roomy=False,
         hero=True,
     )
     for k in range(MAX_SEE):
@@ -115,7 +116,7 @@ s = _build_state()
 ui.app("Handbook", icon="handbook")
 ui.labels("PARTS", {"home": "Home", "learn": "Learn", "do": "Do", "lookup": "Look up"})
 ui.labels("PARTS_SHORT", {"home": "Home", "learn": "Learn", "do": "Do", "lookup": "Look up"})
-ui.derive("two", cond="@desk && @wide")
+ui.derive("two", cond="@desk && roomy")
 ui.derive("one", cond="!two")
 ui.derive("two_home", cond="two && show_home && !missing")
 ui.derive("two_page", cond="two && !show_home && !missing")
@@ -474,6 +475,7 @@ def _load_steps():
 
 
 _RAIL = 216
+_TWO_W = 600                    # the narrowest window the rail and a page share
 _HERO_H = 270                   # the shortest page (fs 1 rows) whose home holds its picture too
 _TABS = 28
 _FIELD = 28
@@ -571,6 +573,10 @@ def show_page(pid, step=0, scroll_y=None):
         _jump_steps.pop(eid, None)
         _last_sy[0] = 0
     _save_resume()
+
+
+def _roomy(two):
+    s.roomy = two
 
 
 def opened():
@@ -1402,12 +1408,7 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
 
     def relayout(self, w, h, fs, cs=None):
         _room[3] = self.desk
-        self._two = _mode[0] = self.desk and w * 3 > h * 4
         uitree_app.App.relayout(self, w, h, fs, cs)
-        if not _mode[0] and _want[0] is not None:
-            e = self.engine
-            e.run(_alone, action="console")
-            ui.commit(e)
 
     # -- step-jumping keys (PgUp/PgDn, T-Deck Q/E on step_page, gamepad L/R) and `/` search
 
@@ -1534,6 +1535,14 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
         if cur_room != self._room_seen:
             self._room_seen = cur_room
             _room[0], _room[1], _room[2], _room[3] = cur_room
+            # the rail beside the page where the window is wide enough for both, whatever its
+            # shape: read here, from the rect the page draws in
+            two = self.desk and r[2] >= _TWO_W
+            if two != self._two or two != s.roomy:
+                self._two = _mode[0] = two
+                e.run(_roomy, two, action="console")
+                if not two and _want[0] is not None:
+                    e.run(_alone, action="console")
             e.run(_fit, action="console")
             ui.commit(e)
         else:
