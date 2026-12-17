@@ -23,16 +23,18 @@ slow one: the driver (`driver_lua`) is a source file the scratch cart loads
 between the p8 shim and the cart's own code, which binds `btn` and `btnp` as
 it loads. It wraps them (a scripted button reads held over its span of ticks
 and pressed on its first), counts the shim's `_update` calls into the global
-`p8bench_tick`, runs the scenario's `steps` on their ticks, and seeds `rnd`
-with SEED, so the logic a scenario reaches is the same run to run. A step is
-one Lua statement against the cart's own globals, where a timeline of
-buttons alone would not hold a scene: the cart's AI driving the player's car,
-a survivor game's player unhurt, its wave clock moved on. What a cart draws
-from `rnd` inside `_draw`, and what it times off `time()`, still depend on the
-board, which is why the measurement is over a steady scene, not a single
-frame. The pass reads `p8bench_tick` to start measuring once the scene is
-reached (perf_pass's `_p8_play`), and the scenario holds past anything a
-measurement can take.
+`p8bench_tick`, runs the scenario's `steps` on their ticks, and pins the two
+things a cart reads from the board's pace. `rnd` is seeded from SEED and the
+tick before each tick's update and each draw, so the draws an uncapped board
+makes between two ticks (a number its pace decides) take nothing from the
+logic's sequence. `time()` and `t()` read the ticks at the cart's own rate,
+as PICO-8's frame clock does, never the wall clock. The logic a scenario
+reaches is then the same run to run and board to board. A step is one Lua
+statement against the cart's own globals, where a timeline of buttons alone
+would not hold a scene: the cart's AI driving the player's car, a survivor
+game's player unhurt, its wave clock moved on. The pass reads `p8bench_tick`
+to start measuring once the scene is reached (perf_pass's `_p8_play`), and the
+scenario holds past anything a measurement can take.
 
 BENCH is the one table: the cart, its scenario and why it is on the bench.
 """
@@ -182,14 +184,25 @@ do
     if i == nil then return mask(BP(), true) end
     return on(i, true) or BP(i, p)
   end
+  local SR, D = srand, _draw
+  local function rate()
+    return rawget(_G, "p8_update60") and 60 or 30
+  end
+  t = function() return tick / rate() end
+  time = t
   _update = function(dt)
     tick = tick + 1
     p8bench_tick = tick
+    SR(%d + 2 * tick)
 %s    return U(dt)
   end
-  srand(%d)
+  _draw = function()
+    SR(%d + 2 * tick + 1)
+    return D()
+  end
+  SR(%d)
 end
-""" % (spans, at, seed)
+""" % (spans, seed, at, seed, seed)
 
 
 def build(entry, out, corpus=None):

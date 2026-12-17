@@ -43,13 +43,13 @@ def _need_lua():
         pytest.skip("host lua binding not built (needs a C compiler)")
 
 
-def _run(tmp_path, ticks):
-    """The probe built from a corpus of its own and run `ticks` logic
-    ticks on the Player; its Lua state."""
+def _run(tmp_path, ticks, source=None):
+    """The probe (or `source`) built from a corpus of its own and run
+    `ticks` logic ticks on the Player; its Lua state."""
     from ws_helpers import build_ws
     corpus = tmp_path / "corpus"
     corpus.mkdir(parents=True, exist_ok=True)
-    (corpus / "probe-1.p8").write_text(PROBE, encoding="utf-8")
+    (corpus / "probe-1.p8").write_text(source or PROBE, encoding="utf-8")
     ws = build_ws(tmp_path / "ws")
     out = Path(ws.carts_root) / p8_bench.folder("probe-1")
     assert p8_bench.build(ENTRY, str(out), str(corpus)) == str(out)
@@ -85,6 +85,41 @@ def test_the_driver_seeds_rnd(tmp_path):
     a = _run(tmp_path / "a", 2).get_global("first")
     b = _run(tmp_path / "b", 2).get_global("first")
     assert a is not None and a == b
+
+
+# Each tick sums the logic's first rnd and keeps time(); each draw takes
+# `extra` more rnd, as a cart's _draw may: how many draws an uncapped board
+# makes between two ticks is its pace's.
+PACED = """pico-8 cartridge // http://www.pico-8.com
+version 42
+__lua__
+sum, clock, extra = 0, 0, 0
+function _update60()
+  sum = sum + rnd(1000)
+  clock = time()
+end
+function _draw()
+  for i = 1, extra do rnd(1) end
+end
+"""
+
+
+def test_the_logic_reads_the_same_rnd_and_time_however_many_draws_the_board_makes(
+        tmp_path):
+    """A run whose draws take more `rnd`, and whose ticks come at another
+    wall-clock pace, reaches the same logic: rnd is reseeded from the tick
+    for each tick and each draw, and time() is the ticks at the cart's rate."""
+    _need_lua()
+    a = _run(tmp_path / "a", 15, PACED)      # two ticks a 1/30 s frame
+    b = _run(tmp_path / "b", 0, PACED)
+    b.exec("extra = 7")
+    for _ in range(30):
+        assert b.call("_draw", "[]") is None
+        assert b.call("_update", "[0.0167]") is None
+    assert a.get_global("p8bench_tick") == b.get_global("p8bench_tick") == 30, (
+        a.get_global("p8bench_tick"), b.get_global("p8bench_tick"))
+    assert a.get_global("sum") == b.get_global("sum")
+    assert a.get_global("clock") == b.get_global("clock") == 30 / 60
 
 
 def test_a_cart_the_corpus_lacks_is_absent(tmp_path, monkeypatch):
