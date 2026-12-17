@@ -375,6 +375,9 @@ static MP_DEFINE_CONST_FUN_OBJ_0(moy_prof_phase_obj, moy_prof_unsupported);
 
 #endif
 
+// cache() is moy_prof_cache.c's: the cache controller's hit and miss counters.
+MP_DECLARE_CONST_FUN_OBJ_VAR_BETWEEN(moy_prof_cache_obj);
+
 static const mp_rom_map_elem_t moy_prof_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_prof) },
     { MP_ROM_QSTR(MP_QSTR_start), MP_ROM_PTR(&moy_prof_start_obj) },
@@ -384,6 +387,7 @@ static const mp_rom_map_elem_t moy_prof_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_dump), MP_ROM_PTR(&moy_prof_dump_obj) },
     { MP_ROM_QSTR(MP_QSTR_hist), MP_ROM_PTR(&moy_prof_hist_obj) },
     { MP_ROM_QSTR(MP_QSTR_phase), MP_ROM_PTR(&moy_prof_phase_obj) },
+    { MP_ROM_QSTR(MP_QSTR_cache), MP_ROM_PTR(&moy_prof_cache_obj) },
 #ifdef ESP_IDF_VERSION
     // The frame index of the interrupted function. 2 on Xtensa (the ISR
     // and the level-1 dispatcher sit below it), 0 on RISC-V where mepc is
