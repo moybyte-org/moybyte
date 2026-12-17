@@ -496,7 +496,8 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   1-bit SDMMC bus (a `sdmmc0` row with no `d1`), two I2S amplifiers and a PDM
   microphone with no codec (`[profile.speaker]` `i2s = 1`, `MOY_MIC_PDM`), and a C6
   that took the Waveshare's `c6_slave/` image over SDIO (`tools/board.py
-  elecrow_p4 c6 URL`; Elecrow's factory slave takes an OTA). Its README is
+  elecrow_p4 c6 URL`; Elecrow's factory slave takes an OTA), so its
+  installer speaks the network (`net = "hosted"`). Its README is
   the authority and lists what is still unconfirmed.
 
 ## The Zero (headless, #41)

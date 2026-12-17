@@ -146,7 +146,10 @@ the row.
 - **Flash is 16 MB.** The partition table is the Guition P4's (the installer
   in factory, one 8.5 MiB app slot, the store in the tail; #385,
   `native/moy_installer/README.md` section 6). The first cable install on it
-  formats the internal store.
+  formats the internal store. An update over the air is the installer's:
+  staged on the card where the card holds the store, else fetched by the
+  installer itself through the C6 (`[installer] net = "hosted"`), which is
+  how a console with Use SD card off updates.
 - **Rev < v3 silicon**: `CONFIG_ESP32P4_SELECTS_REV_LESS_V3` as on the 7B.
 - **The panel's scan clock is a guess.** The vendor's 51 MHz is no divisor of
   the 240 MHz PLL; the port runs 60 MHz (65.8 Hz refresh over the vendor's
