@@ -634,6 +634,11 @@ def join_tables(root, a, f, twin_dir):
     edit("native/moy_play/moy_play.h", lambda t: _macro_lines(t, tid, nid))
     edit("tests/test_shares.py",
          lambda t: re.sub(r'(CONSOLES = \([^)]*"%s")' % tid, r'\1, "%s"' % nid, t))
+    edit("tests/test_mem_ledger.py",
+         lambda t: re.sub(r'(CONSOLES = \([^)]*"%s")' % tid, r'\1, "%s"' % nid, t))
+    edit("tools/board_pass.py",
+         lambda t: re.sub(r'((?:PAIR_CONSOLES = |SUITE_TARGET_S = \{b: [^(]*)\([^)]*"%s")' % tid,
+                          r'\1, "%s"' % nid, t))
     edit("Makefile", lambda t: _makefile(t, tdir, ndir, nid))
     return changed
 

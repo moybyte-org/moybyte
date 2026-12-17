@@ -1,6 +1,7 @@
 """tools/new_board.py: a board made from a saved answer file in a copy of the
 tree validates, takes the answers, and joins the tables every board joins."""
 
+import re
 import shutil
 import subprocess
 import sys
@@ -77,10 +78,14 @@ def test_the_board_joins_the_tables(made):
                 "tools/publish_firmware_release.py", "tests/test_site_flash.py",
                 "tests/test_installer_layout.py", "tests/test_store_image.py",
                 "device/moy_ota.py", "native/moy_play/moy_play.h", "Makefile",
-                "runtime/system/licences.py"):
+                "runtime/system/licences.py", "tools/board_pass.py",
+                "tests/test_mem_ledger.py"):
         assert rel in changed, rel
     assert (root / "native/moy_play/moy_play.h").read_text().count('X("example",') == 2
     assert "firmware-build-example:" in (root / "Makefile").read_text()
+    bp = (root / "tools/board_pass.py").read_text()
+    assert re.search(r'PAIR_CONSOLES = \([^)]*"example"', bp)
+    assert re.search(r'SUITE_TARGET_S = \{b: [^(]*\([^)]*"example"', bp)
     # The licences test that reads the boards; the page's own tests need a
     # MicroPython tree the copy does not have.
     out = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
@@ -89,7 +94,8 @@ def test_the_board_joins_the_tables(made):
                           "tests/test_licences.py::test_a_vendored_modules_parts_name_the_boards_that_compile_it",
                           "tests/test_firmware_release.py", "tests/test_site_flash.py",
                           "tests/test_installer_layout.py", "tests/test_store_image.py",
-                          "tests/test_shares.py", "tests/test_board_caps.py"],
+                          "tests/test_shares.py", "tests/test_mem_ledger.py",
+                          "tests/test_board_caps.py"],
                          cwd=root, capture_output=True, text=True)
     assert out.returncode == 0, out.stdout[-3000:]
 
