@@ -37,7 +37,7 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   `tools/esp32_idf_patches.sh`, the file the image is named for, so a lib
   edit leaves the image alone; a patcher of the ESP-IDF tree anywhere else
   fails `tests/test_ci_image.py`)
-  and only the Xtensa and RISC-V compilers, CMake and Ninja. No Docker fails
+  and only the Xtensa and RISC-V compilers, CMake, Ninja and the ROM ELFs. No Docker fails
   the build; `MOYBYTE_BUILD_NATIVE=1` (preflight's `--native`) builds on the
   machine's own toolchain, and a board's `.build/` starts its configured trees
   again when it moves between the two (`moybyte_toolchain_guard`). Two
