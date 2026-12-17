@@ -22,9 +22,10 @@ CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_ESPTOOLPY_FLASHMODE_DIO=
 CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
 
-# The dual-OTA partition table (#53) -- the T-Deck's S3 layout, two 7 MiB app
-# slots, the coredump partition and the vfs. CONFIG_PARTITION_TABLE_CUSTOM_FILENAME
-# resolves relative to ports/esp32, so build.sh stages the CSV there.
+# The one-slot partition table (#385) -- the T-Deck's S3 layout: the installer
+# in factory, the OS in one 8 MiB ota_0, the coredump and pmem partitions and
+# the vfs. CONFIG_PARTITION_TABLE_CUSTOM_FILENAME resolves relative to
+# ports/esp32, so build.sh stages the CSV there.
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-moybyte-guition-s3.csv"
 

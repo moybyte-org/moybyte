@@ -3,7 +3,7 @@
 #
 #  The third board, and the first provisioned THROUGH the #202 port kit rather
 #  than before it: board.toml + build.sh over tools/esp32_build_lib.sh + the
-#  shared FrameLoop, per docs/board_ports_2026-08.md's checklist. Its job in
+#  shared FrameLoop, per the port walk (docs/board_port_guide.md). Its job in
 #  the lineup is to prove the CONTRACTS, not the copies: a new panel class
 #  (QSPI AXS15231B -- native/moy_axs, this board's moy_lcd), touch-only input
 #  on the fullscreen tier, and the first board where the fullscreen system

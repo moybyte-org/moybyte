@@ -26,10 +26,11 @@
 # (`firmware_touched`); `--firmware` forces it, `--no-firmware` skips it: an
 # image under its board's headroom floor, or a board whose staged modules no
 # longer compile, fails here instead of after the push. A warm build is a
-# minute or two a board, and it needs a worktree. The images build in the
-# board image (tools/ci_image/board.sh, which each build.sh enters itself),
-# with no fallback either: `--native` builds them on this machine's toolchain
-# (MOYBYTE_BUILD_NATIVE=1). Neither lane runs anywhere else: GitHub Actions
+# minute or two a board. It runs in a worktree or in a clone with none, never
+# in the main checkout worktrees hang off (tools/board_pass.py says why). The
+# images build in the board image (tools/ci_image/board.sh, which each build.sh
+# enters itself), with no fallback either: `--native` builds them on this
+# machine's toolchain (MOYBYTE_BUILD_NATIVE=1). Neither lane runs anywhere else: GitHub Actions
 # runs the host suite alone (.github/workflows/ci.yml).
 #
 # The change base is dev as tools/worktree.py reads it: the furthest of the

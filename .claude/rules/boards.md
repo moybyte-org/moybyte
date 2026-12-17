@@ -92,8 +92,8 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   second-generation one) for `tools/board_flash.py`; `[serial]` (the line state
   at open, `attach_only`, the `py` chunk, the `recv` window and, on the
   Waveshare P4, the `recv_baud` its payload crosses at) for `P4Board` and
-  `tools/push_cart.py`. No tool restates them, and the CI matrix is one row a
-  board.
+  `tools/push_cart.py`. No tool restates them, and a board's Makefile targets
+  are three lines over them.
 - **The frame loop is the kernel's** (`native/moy_kernel/moy_loop.c`,
   #224): inputs → dev channel → idle ladder → pointer → present → the three
   console upcalls → backlight gate → pump tail → tail → pace → account, once,
@@ -126,7 +126,9 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   is: its own MicroPython trees, local clones of the main checkout's, over the
   one shared ESP-IDF, and its own browser console, whose digest every image
   names (an image built with none fails the suites' add-on check).
-  `tools/board.py pass` refuses a build in the main checkout without `--main`.
+  `tools/board.py pass` refuses a build in a main checkout that worktrees hang
+  off without `--main`; a clone with no worktree (a contributor's) builds where
+  it is.
 - **Every ESP32 build checks out micropython's tinyusb fork from the component
   manager's one git cache** (`~/.cache/Espressif/ComponentManager`) while it
   configures, so two builds configuring at the same moment race on its

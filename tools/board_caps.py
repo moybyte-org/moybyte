@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """A board's capabilities: what its on-glass suite may ask of it, read from
 what the board already declares (docs/testing_2026-12.md section 4).
 

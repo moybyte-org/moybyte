@@ -1,0 +1,44 @@
+# The answers tools/new_board.py takes (docs/board_port_guide.md, step 1):
+# a CoreS3 SE twin, every part the CoreS3's. Leave out a table for a part the
+# board does not have ([panel] for a board with no screen); `none` says the
+# same for the others.
+
+[board]
+id = "example"            # the [board] ota id every tool takes
+dir = "example_s3"        # firmware/<dir>
+name = "Example S3"       # as About and the boot line say it
+chip = "esp32s3"          # esp32s3, esp32p4 or esp32c3
+flash_mb = 16
+psram = "quad"            # none, quad or octal
+
+[panel]
+controller = "ili9342"    # a shared driver's part (tools/new_board.py --help)
+w = 320
+h = 240
+pclk_hz = 40000000
+pins = { sck = 36, mosi = 37, miso = 35, tft_cs = 3 }
+# backlight = 38          # the light's GPIO; left out, the power chip drives it
+
+[bus]                     # the kernel's I2C bus
+sda = 12
+scl = 11
+hz = 400000
+
+[touch]
+kind = "ft6x36"           # none, or a controller the kernel drives
+
+[input]
+driver = "pad3"           # none, or a module on the kernel's bus
+int = 10                  # its interrupt line
+
+[card]
+kind = "spi"              # none, or spi: on the panel's bus
+sd_cs = 4
+
+[audio]
+codec = "aw88298"         # none, i2s (an amplifier with no codec) or a codec
+rate = 22050
+pins = { bck = 34, ws = 33, dout = 13, mclk = 0 }
+
+[power]
+part = "moy_cores3"       # none, or a shipped board's own power C

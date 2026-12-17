@@ -103,9 +103,11 @@ A PASS THAT BUILDS builds the browser console first
 (`firmware/web_runner/build.sh`, once), because every image names the digest
 of this tree's bundle and the add-on cart the pass installs is packed from it.
 
-THE MAIN CHECKOUT IS REFUSED FOR A BUILD (`--main` overrides): a build writes
-`dist/` and each board's `.build/`, and those are the images every other
-session flashes from. Build in a worktree (`tools/worktree.py new NAME`).
+A SHARED MAIN CHECKOUT IS REFUSED FOR A BUILD (`--main` overrides): one that
+worktrees hang off (`tools/worktree.py new NAME`) is the checkout every
+session on the machine flashes from, and a build writes its `dist/` and each
+board's `.build/`. Build in a worktree. A clone with no worktree is its one
+person's, and builds where it is: preflight's image lane runs there as is.
 
 EVERY BOARD BUILDS AT ONCE, their configure steps one at a time. Every ESP32
 build checks out the same git component from the component manager's one
@@ -253,15 +255,21 @@ class Row:
 
 
 def in_main_checkout(root=ROOT):
-    """True when `root` is the repository's main checkout, not a worktree."""
+    """True when `root` is the repository's main checkout and worktrees hang
+    off it (a stale entry counts): the checkout other sessions flash from. A
+    worktree, or a clone with none, is False."""
     try:
         out = subprocess.run(
             ["git", "-C", root, "rev-parse", "--path-format=absolute",
              "--git-dir", "--git-common-dir"],
             capture_output=True, text=True, check=True).stdout.split()
+        trees = subprocess.run(
+            ["git", "-C", root, "worktree", "list", "--porcelain"],
+            capture_output=True, text=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError):
         return False
-    return len(out) == 2 and os.path.realpath(out[0]) == os.path.realpath(out[1])
+    main = len(out) == 2 and os.path.realpath(out[0]) == os.path.realpath(out[1])
+    return main and sum(l.startswith("worktree ") for l in trees.splitlines()) > 1
 
 
 def plan(a, dirs, main_checkout):
@@ -287,8 +295,9 @@ def plan(a, dirs, main_checkout):
     builds = not (a.skip_build or a.no_flash)
     if builds and main_checkout and not a.main:
         raise PassError(
-            "this is the main checkout: a build here overwrites dist/ and the "
-            "boards' .build/ trees, the images every other session flashes. "
+            "this is the main checkout, and worktrees hang off it: a build here "
+            "overwrites dist/ and the boards' .build/ trees, the images every "
+            "other session flashes. "
             "Run it from a worktree (`tools/worktree.py new NAME`), or pass "
             "--main to build here on purpose.")
     return list(dict.fromkeys(names))
@@ -805,7 +814,7 @@ def parser():
                     help="build each image and stop: no port, no flash, no "
                          "suite; with --all, every board the tree builds")
     ap.add_argument("--main", action="store_true",
-                    help="build in the main checkout anyway")
+                    help="build in a main checkout with worktrees anyway")
     ap.add_argument("--logs", help="the log directory (default: one under "
                                    "$TMPDIR/board-pass)")
     return ap

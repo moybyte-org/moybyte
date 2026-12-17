@@ -338,8 +338,8 @@ network — and counts poll iterations survived after it. An image whose host
 never comes up never confirms, which is exactly the image the bootloader should
 take back.
 
-The board id inside a signed manifest is **`xiao_zero`**, which is also its CI
-matrix row and the `latest-xiao_zero.json` a device asks for. Channels are the
+The board id inside a signed manifest is **`xiao_zero`**, which is also the
+name every tool takes and the `latest-xiao_zero.json` a device asks for. Channels are the
 repo's two: `dev` → beta/`unstable`, `master` → stable.
 
 ## First setup over the cable: Improv (2026-11-24)

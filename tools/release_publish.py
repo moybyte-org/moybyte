@@ -29,8 +29,8 @@ The official Lua carts' chunks are signed by the Lua signing key
 (tools/lua_sign.py: $MOYBYTE_LUA_SIGNING_KEY, else the file `make lua-keygen`
 wrote) in each image's seed and in the index; a run without it is refused.
 
-A build needs a worktree (the board pass refuses the main checkout). The
-channel's stamp is a build fact: a beta's version is its build's epoch, its
+A build needs a worktree (the board pass refuses a main checkout worktrees
+hang off). The channel's stamp is a build fact: a beta's version is its build's epoch, its
 commit's time (tools/esp32_build_lib.sh, moybyte_build_epoch).
 """
 
