@@ -394,12 +394,17 @@ def mask_of(state, buttons, player=None):
 
 
 def _ticks():
-    try:
-        from device_util import _ticks_ms
-        return _ticks_ms
-    except ImportError:
-        import time
-        return lambda: int(time.time() * 1000)  # noqa: E731
+    """The link's clock: the kernel's (moy_chrome.h, THE CLOCK), the one its
+    loop polls the kernel's link on, so the stamps the console hands the
+    link and the loop's are one clock. A VM's ticks_ms wraps every 2^30 ms
+    and the kernel's every 2^32: they part once a board has been up 12.4
+    days. It is a uint32 of ms, so a span on it is `_since`."""
+    return _mp.kernel_ms
+
+
+def _since(now, then):
+    """The ms from `then` to `now` on the link's clock, across its wrap."""
+    return (now - then) & 0xFFFFFFFF
 
 
 def cart_config(cart):
@@ -1201,7 +1206,7 @@ class EspNowLink:
         console held on another network's channel, or this console held on its
         own with nobody heard, said once a radio's run."""
         now = self._ticks_ms()
-        if self._channel_at is not None and now - self._channel_at < 1000:
+        if self._channel_at is not None and _since(now, self._channel_at) < 1000:
             return
         self._channel_at = now
         note = self._m.channel_note(now)

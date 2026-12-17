@@ -62,8 +62,6 @@ CROSSINGS = {
                       ("cover_png", "wallpaper", "host_canvas")),
     "moy_ota": ("the firmware's version and its update state, which About, Settings, the backup, the permission table and a crash-guard proof read",
                 ("moy_backup", "app_perms", "settings_model", "crash_guard")),
-    "device_util": ("the board's tick and timing helpers a netplay session reads",
-                    ("players",)),
     "device_wifi": ("the kernel's WLAN handle a netplay session joins over",
                     ("players",)),
     "moycore_glue": ("the Lua and compiled tiers' frame glue, which the host's runners drive as a board does; "

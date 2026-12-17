@@ -305,10 +305,10 @@ def test_the_kernel_draws_the_banner_over_a_run_it_drives(tmp_path):
     cv = ws.run.canvas
     w, h = cv.w, cv.h
     pal = [cv._wire[cv._pal_map[i]] for i in range(64)]
-    now = 2000000
-    moy_play.chrome_notice("", "", "check", now)
-    moy_play.chrome_toast_arm("", "", "", False, now)
-    moy_play.chrome_note("Mesh", "Ana", "heart", now + 5000)
+    moy_play.chrome_notice("", "", "check", 0)
+    moy_play.chrome_toast_arm("", "", "", False, 0)
+    moy_play.chrome_note("Mesh", "Ana", "heart", 5000)
+    now = moy_play.kernel_ms()
     raw = (ctypes.c_uint16 * (w * h))()
     assert moy_play.chrome_overlay_draw(raw, w, h, pal, now)
     top = [i for i in range(w * h) if raw[i]]
@@ -318,13 +318,58 @@ def test_the_kernel_draws_the_banner_over_a_run_it_drives(tmp_path):
     assert not moy_play.chrome_overlay_draw(raw, w, h, pal, now)
 
 
+def test_a_banner_posted_across_the_vms_ticks_wrap_stays_up_its_time(tmp_path, monkeypatch):
+    """A board's VM ticks wrap every 2^30 ms and the kernel's clock every
+    2^32 (moy_chrome.h, THE CLOCK): the banner the console posts just
+    before its ticks wrap hands the kernel a duration, so the kernel's copy
+    stays up its BANNER_MS on the kernel's clock and then comes down, as
+    the console's own does across the wrap."""
+    import console_notices
+    period = 1 << 30
+    vm = [period - 1000]                        # a board up 12.4 days, about to wrap
+
+    def add(t, d):
+        return (t + d) & (period - 1)
+
+    def diff(a, b):
+        return ((a - b + period // 2) & (period - 1)) - period // 2
+
+    for mod in (N, console_notices):
+        monkeypatch.setattr(mod, "_ticks_ms", lambda: vm[0])
+        monkeypatch.setattr(mod, "_ticks_diff", diff)
+    monkeypatch.setattr(N, "_ticks_add", add)
+    ws, drv = _ws(tmp_path)
+    cv = ws.run.canvas
+    w, h = cv.w, cv.h
+    pal = [cv._wire[cv._pal_map[i]] for i in range(64)]
+    moy_play.chrome_notice("", "", "check", 0)
+    moy_play.chrome_toast_arm("", "", "", False, 0)
+    pid = _service()
+    t0 = moy_play.kernel_ms()
+    nid = _post_as(pid, "Ana")
+    t1 = moy_play.kernel_ms()
+    try:
+        assert N.NOTES.up() is not None and N.NOTES.until < vm[0], "its deadline past the wrap"
+        vm[0] = add(vm[0], N.BANNER_MS - 1)
+        assert N.NOTES.up() is not None, "the console's banner up across the wrap"
+        raw = (ctypes.c_uint16 * (w * h))()
+        assert moy_play.chrome_overlay_draw(raw, w, h, pal, (t0 + N.BANNER_MS - 1) & 0xFFFFFFFF)
+        assert any(raw), "the kernel's copy up for its whole time"
+        raw = (ctypes.c_uint16 * (w * h))()
+        assert not moy_play.chrome_overlay_draw(raw, w, h, pal, (t1 + N.BANNER_MS) & 0xFFFFFFFF)
+        assert not any(raw), "and down once it has passed"
+        vm[0] = add(vm[0], 1)
+        assert N.NOTES.up() is None and [n.id for n in N.NOTES.list] == [nid]
+    finally:
+        moy_play.chrome_note("", "", "", 0)
+
+
 def test_a_notice_said_for_no_time_takes_the_kernels_copy_down(tmp_path):
     """The "Running slowly" banner the kernel draws over an interpreted run
     spans the top of a 320-wide canvas, over the hello cart's greeting band
     (row 9, x=24) in the blocks theme, the slow.missing line being as wide
     as it is; said again for no time, both copies are down. That is how
     tests/on_glass.py's hello_read_its_greeting reads the band under it."""
-    from ticks import _ticks_ms
     with open(os.path.join(os.path.dirname(__file__), "..", "native", "moy_spine",
                            "strings", "en.json")) as f:
         sub = json.load(f)["strings"]["slow.missing"]
@@ -337,13 +382,13 @@ def test_a_notice_said_for_no_time_takes_the_kernels_copy_down(tmp_path):
     assert INTERP_NOTICE_TITLE == "Running slowly", "a notice title is sentence case (os_voice §3.2)"
     ws.notices.notice(INTERP_NOTICE_TITLE, sub, "warn")
     raw = (ctypes.c_uint16 * (w * h))(*([0x1234] * (w * h)))
-    assert moy_play.chrome_overlay_draw(raw, w, h, pal, _ticks_ms())
+    assert moy_play.chrome_overlay_draw(raw, w, h, pal, moy_play.kernel_ms())
     assert raw[9 * w + 24] != 0x1234
     ws.notices.notice(*ws.notice_up, ms=0)
     drv.frame(_DT)
     assert not ws.notices.notice_active() and ws.notice_up is None
     raw = (ctypes.c_uint16 * (w * h))(*([0x1234] * (w * h)))
-    assert not moy_play.chrome_overlay_draw(raw, w, h, pal, _ticks_ms())
+    assert not moy_play.chrome_overlay_draw(raw, w, h, pal, moy_play.kernel_ms())
     assert raw[9 * w + 24] == 0x1234
 
 

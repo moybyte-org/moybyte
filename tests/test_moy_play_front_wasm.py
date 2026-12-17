@@ -214,18 +214,19 @@ def test_a_press_on_the_notification_banner_gives_the_console_the_frame(front):
     _start(ws, "Front Wasm")
     inp = mp._BOUND[0]
     src = inp.source("touch")
-    mp.chrome_note("Moy Mesh", "xiao_zero", "bubble", 9000)
-    assert mp.front_frame(7000, 33333) == 1          # the banner drawn over the frame
+    mp.chrome_note("Moy Mesh", "xiao_zero", "bubble", 2000)
+    at = mp.kernel_ms()                              # the frames on the kernel's clock
+    assert mp.front_frame(at, 33333) == 1            # the banner drawn over the frame
     src.point(W // 2, H - 20, True, edge=True)
     inp.begin_frame()
-    assert mp.front_frame(7033, 33333) == 1, "a press below the banner is the cart's"
+    assert mp.front_frame(at + 33, 33333) == 1, "a press below the banner is the cart's"
     assert mp.chrome_note_pressed() is False
     src.point(W // 2, H - 20, False)
     inp.begin_frame()
-    assert mp.front_frame(7066, 33333) == 1
+    assert mp.front_frame(at + 66, 33333) == 1
     src.point(W // 2, 14, True, edge=True)
     inp.begin_frame()
-    assert mp.front_frame(7100, 33333) == -1, "a press on the banner gives the frame back"
+    assert mp.front_frame(at + 100, 33333) == -1, "a press on the banner gives the frame back"
     assert not mp.front_live() and mp.info()[6] is False
     assert mp.chrome_note_pressed() is True, "marked for the console's next frame"
     assert mp.chrome_note_pressed() is False, "asked once"
@@ -247,9 +248,7 @@ def test_the_console_opens_the_banner_a_press_in_front_took(front):
     try:
         nid = N.NOTES.post(1, "a message")
         assert nid and N.NOTES.up() is not None
-        # the kernel's frames on the notifications' clock, which set the
-        # banner's deadline (a wall clock on the host)
-        at = N.NOTES.up().at
+        at = mp.kernel_ms()                     # the frames on the kernel's clock
         assert mp.front_frame(at, 33333) == 1
         src = inp.source("touch")
         src.point(W // 2, 14, True, edge=True)
