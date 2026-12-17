@@ -89,6 +89,11 @@ bool moy_kpool_free(void *p) {
     return false;
 }
 
+size_t moy_kpool_size(const void *p) {
+    (void)p;
+    return 0u;
+}
+
 // ---- the sources --------------------------------------------------------------------
 
 typedef struct {

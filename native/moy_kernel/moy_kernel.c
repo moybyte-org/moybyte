@@ -831,6 +831,7 @@ static void *kernel_psram(size_t n) {
 
 // The small-block pool (moy_kernel.h).
 static uint8_t *s_kpool;
+static size_t s_kpool_bytes;
 static multi_heap_handle_t s_kpool_heap;
 #ifdef MOY_HAS_PSRAM
 static portMUX_TYPE s_kpool_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -851,11 +852,19 @@ void *moy_kpool_alloc(size_t n) {
 }
 
 bool moy_kpool_free(void *p) {
-    if (s_kpool == NULL || (uint8_t *)p < s_kpool || (uint8_t *)p >= s_kpool + MOY_KPOOL_BYTES) {
+    if (s_kpool == NULL || (uint8_t *)p < s_kpool || (uint8_t *)p >= s_kpool + s_kpool_bytes) {
         return false;
     }
     multi_heap_free(s_kpool_heap, p);
     return true;
+}
+
+size_t moy_kpool_size(const void *p) {
+    if (s_kpool == NULL || (const uint8_t *)p < s_kpool
+        || (const uint8_t *)p >= s_kpool + s_kpool_bytes) {
+        return 0u;
+    }
+    return multi_heap_get_allocated_size(s_kpool_heap, (void *)p);
 }
 
 bool moy_kpool_stats(size_t *high, uint32_t *misses) {
@@ -866,7 +875,7 @@ bool moy_kpool_stats(size_t *high, uint32_t *misses) {
     }
     multi_heap_info_t i;
     multi_heap_get_info(s_kpool_heap, &i);
-    *high = MOY_KPOOL_BYTES - i.minimum_free_bytes;
+    *high = s_kpool_bytes - i.minimum_free_bytes;
     return true;
 }
 
@@ -889,8 +898,10 @@ static void moy_kernel_reserve(void) {
     }
     #ifdef MOY_HAS_PSRAM
     if (s_kpool == NULL) {
-        s_kpool = moy_kalloc(MOY_KPOOL_BYTES, MOY_KMEM_PSRAM);
-        s_kpool_heap = s_kpool != NULL ? multi_heap_register(s_kpool, MOY_KPOOL_BYTES) : NULL;
+        size_t share = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / MOY_KPOOL_SHARE;
+        s_kpool_bytes = share > MOY_KPOOL_BYTES ? share & ~(size_t)4095u : MOY_KPOOL_BYTES;
+        s_kpool = moy_kalloc(s_kpool_bytes, MOY_KMEM_PSRAM);
+        s_kpool_heap = s_kpool != NULL ? multi_heap_register(s_kpool, s_kpool_bytes) : NULL;
         if (s_kpool_heap != NULL) {
             multi_heap_set_lock(s_kpool_heap, &s_kpool_mux);
         }

@@ -24,8 +24,9 @@
 // PSRAM board gives its block. Off a board every block is the C library's,
 // whatever the flags say.
 // moy_kfree takes any block moy_kalloc gave, NULL included. moy_krealloc
-// grows or shrinks a block made without MOY_KMEM_SMALL, in the heaps its
-// flags name (PSRAM or INTERNAL; neither: the C library's), unzeroed.
+// grows or shrinks a block in the heaps its flags name (PSRAM or INTERNAL;
+// neither: the C library's), unzeroed; a block of the small-block pool moves,
+// to the pool again where the flags say MOY_KMEM_SMALL and it fits there.
 
 #ifndef MOY_KMEM_H
 #define MOY_KMEM_H
