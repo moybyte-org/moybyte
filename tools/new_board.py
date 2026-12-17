@@ -1,4 +1,18 @@
 #!/usr/bin/env python3
+# Map (grep -n a name to jump there):
+#   Refused                  an answer the tree cannot take, in words to act on
+#   -- what the tree supports    the panels, input drivers and power parts there are
+#   facts                    a shipped board's facts, for choosing the twin
+#   twin                     the nearest shipped board to the answers
+#   check                    the answers against the tree, before anything is written
+#   ask                      the answers, from a file or one question at a time
+#   copy_twin                the twin's tracked files under the new names
+#   configure                what the answers decide: identity, flash, PSRAM, defines
+#   -- board.toml's hardware and profile    [hardware] rows and [profile.*] from the answers
+#   readme                   the board's README, from the answers
+#   join_tables              the board beside its twin in every table a board joins
+#   make                     the whole run under a root, -> what it made and changed
+#   main                     the command line
 """Set up a new board: ask about its hardware, copy the nearest shipped board
 (its twin) and configure the copy from the answers (docs/board_port_guide.md,
 steps 1 to 5 and 18).
