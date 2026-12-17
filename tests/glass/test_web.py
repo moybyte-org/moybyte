@@ -1770,6 +1770,29 @@ def _save_only(ssid, password):
 
 
 @needs("headless")
+def _wifi_put_back(zero, on, secs=90):
+    """`zero` back as the Wi-Fi check found it, whatever a move left: its
+    wifi.json as it was before the module (the saved networks and their
+    order, the first the one it prefers) and its station on `on`, joined
+    through the board's own backend (zero_wifi.ZeroWifi's `join`, stepped
+    here with the host's loop stopped). A check after this one then starts
+    on the network the bench serves it on, not a repeater a failed move left
+    it on. Prints no password."""
+    doc = zero.before_files.get(STORE + "/wifi.json")
+    with zero.quiet() as r:
+        if doc is not None and r.read(STORE + "/wifi.json") != doc:
+            r.write(STORE + "/wifi.json", doc)
+        said = r.run(
+            "import zero_host, time\n"
+            "w = zero_host.make_wifi('t')\n"
+            "ok, msg = w.request({'action': 'join', 'ssid': %r})\n"
+            "end = time.ticks_add(time.ticks_ms(), %d)\n"
+            "while w._sw is not None and time.ticks_diff(end, time.ticks_ms()) > 0:\n"
+            "    w.step() or time.sleep_ms(50)\n"
+            "print('PUTBACK', msg, w.link()[1])" % (on, secs * 1000), timeout=secs + 30)
+    return said.split("PUTBACK", 1)[-1].strip()
+
+
 def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
     """From the console's own Wi-Fi panel on the board's page: a network
     forgotten and saved (nothing dropped), never the one the board is on;
@@ -1778,7 +1801,7 @@ def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
     a wrong password (the board comes back and the page says so), a move to
     it that works, and a move back. The passwords are the board's own saved
     ones, read over the cable and never printed."""
-    from test_web_zero_wifi_e2e import ENTER, _keys, _move, _panel, _say
+    from test_web_zero_wifi_e2e import _say
     _needs_password(zero)
     doc = json.loads((zero.before_files.get(STORE + "/wifi.json") or b"{}").decode())
     saved = {n["ssid"]: n.get("password") or "" for n in doc.get("networks", []) if n.get("ssid")}
@@ -1791,6 +1814,15 @@ def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
     heard = _heard(zero)
     print("%s on %s; saved networks heard: %s" % (
         zero.name, on, {s: heard.get(s) for s in saved}))
+    try:
+        _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard)
+    finally:
+        print("%s put back: %s" % (zero.name, _wifi_put_back(zero, on)))
+
+
+def _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard):
+    """The Wi-Fi check's forget, save and moves (test_the_page_manages_the_boards_wifi)."""
+    from test_web_zero_wifi_e2e import ENTER, _keys, _move, _panel, _say
     gone, known = ("p.known.indexOf(%s) " + c + " && !p.card" for c in ("< 0", ">= 0"))
 
     # Forget and Save by keys, on the last network heard (the row the keys
