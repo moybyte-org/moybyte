@@ -415,6 +415,8 @@ struct uit {
     void *draw_ud;
     int32_t draw_clip[4];       // a table part's clip while its canvas draws (`uit_draw_clip`)
     uint8_t draw_clip_on;
+    uint8_t menu_keys;          // the last menu drawn showed its items' letters (`draw_menu`)
+    uint8_t in_cell;            // drawing a split's column: a button takes its natural width
     uit_pic_fn pic_fn;          // a card's or a picture's image, the front end's
     void *pic_ud;
     struct uit_pics *pics;      // the picture body's pictures (moy_uitree_pics.c), made at the first asked
@@ -433,9 +435,7 @@ struct uit {
     int16_t te_now;             // ...and the frame drawing now, -1 none yet (both in padding)
     int32_t rect[4];            // the page's room for its placed rows (`self.rect`)
     int32_t band_h;             // a flowing page's hints band, docked at its foot: its pictures end over it
-    uint8_t menu_keys;          // the last menu drawn showed its items' letters (`draw_menu`)
     int16_t band[4];            // the hints band the toolkit drew last frame (`uit_band`), h 0 none
-    uint8_t in_cell;            // drawing a split's column: a button takes its natural width
     uint8_t tv_stop, tv_stop_now;   // a text view that runs on drew last frame / this frame (the band's PgUp PgDn)
     int16_t page_tabs, page_tabs_now;   // the tabs node the band names (hint=) drawn last frame / this frame, else -1
     uint16_t page_tabs_gen;
@@ -452,22 +452,24 @@ struct uit {
     uit_buf_t cells;            // a table's columns and cells, made again where its key moved
     uint32_t cells_key;         // what they were made from: the build, the model's and the cols' states' versions
     int16_t cells_node;         // the table they are, + 1 (0 none)
+    uint8_t app;                // an app's store: the shell's own names are refused (`uit_set_app`)
+    uint8_t has_panes;          // `arr` answers a page's panes (in the padding after cells_node)
     uit_vrows_t *vr;            // the rows lists laid out in view only
     int nvr, cvr;
     // the placed layout: each node's rect as the last pass placed it (w -1: not placed)
     uint8_t placed, placing;
-    uint8_t app;                // an app's store: the shell's own names are refused (`uit_set_app`)
     int16_t ground[4];
     char band_extra[48];        // the items its host adds to the band before Back, NUL-separated
     uint8_t nband_extra;
+    uint8_t nmcells;            // the rows in `mcells` (this and the bytes below fill what was padding)
+    uint8_t err_fix;            // the last refusal's fix follows its words in `err` (a run rule's)
+    uint8_t running;            // what the front runs now (UIT_RUN_*, `uit_run`): the run rules' ask
+    uint8_t want_chk;           // an app's ui.focus no node had as it asked: the next frame judges it
+    uint8_t want_miss;          // ...and found nothing shown to focus (N08, `uit_focus_missed`)
     int16_t *rects;
     int crects;
     uit_mc_t *mcells;           // a pass's model row cells (`put_cell`): UIT_MCELLS, made at the first
-    uint8_t nmcells;
-    uint8_t err_fix;            // the last refusal's fix follows its words in `err` (a run rule's)
-    uint8_t running;            // what the front runs now (UIT_RUN_*, `uit_run`): the run rules' ask
     uit_arr_t *arr;             // the panes' answers (a page with panes or a hosted body)
-    uint8_t has_panes;
     int16_t du;                 // the desk unit the host hands (`uit_panes_set`), a run's frame its own
     int16_t unit;               // a placed row's unit the host hands (0: 1 on a desk, else fs)
     int16_t sc;                 // the scale a 1x spacing is multiplied by (`uit_set_scale`; 0: 2 on a desk, else fs)
@@ -482,8 +484,6 @@ struct uit {
     uint32_t still_ver;
     uit_id_t still_focus;
     uint8_t still_ok, still_had;
-    uint8_t want_chk;           // an app's ui.focus no node had as it asked: the next frame judges it
-    uint8_t want_miss;          // ...and found nothing shown to focus (N08, `uit_focus_missed`)
 };
 
 // The engine values a page's gens count: @focus, @input or @touch.
