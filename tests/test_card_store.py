@@ -305,6 +305,22 @@ def test_a_mounted_card_whose_store_fails_is_the_errors_verdict(vfs, capsys, sto
     assert ("seed", SD_ROOT) not in store.calls, "a card whose store failed is never seeded"
 
 
+class _BlankDamage(_Store):
+    """A damaged directory as MicroPython's listing raises it: a UnicodeError
+    with no text at all."""
+
+    def catalogue(self, root):
+        if root == SD_ROOT:
+            raise UnicodeError()
+        return [{"title": "a"}]
+
+
+def test_a_failure_with_no_text_names_its_type_on_the_serial_line(vfs, capsys):
+    (_carts, root, _ota), out = _load(_Card, _BlankDamage(), capsys)
+    assert root == FLASH_ROOT
+    assert "SD carts unavailable: UnicodeError" in out, out
+
+
 # -- the P4 boards ---------------------------------------------------------
 
 P4_BOARDS = [
