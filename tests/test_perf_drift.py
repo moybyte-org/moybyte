@@ -82,9 +82,9 @@ def test_a_board_that_gets_better_is_told_to_tighten():
 
 
 def test_a_board_with_no_entry_fails_on_what_it_measured():
-    over, tighten = pd.judge("elecrow_p4", {"heap sram free": -1.0, "sram usb": None})
+    over, tighten = pd.judge("no_such_board", {"heap sram free": -1.0, "sram usb": None})
     assert over == [("heap sram free", -1.0, None, "#360")] and tighten == []
-    assert "no allowance for elecrow_p4" in pd.over_text("elecrow_p4", over)
+    assert "no allowance for no_such_board" in pd.over_text("no_such_board", over)
 
 
 def test_a_part_the_board_lacks_is_absent_from_its_entry_and_its_metrics():

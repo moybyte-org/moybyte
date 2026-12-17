@@ -122,6 +122,14 @@ ALLOWANCE = {
                    "sram radio": 3.34, "sram usb": 0.0, "sram audio": 6.21,
                    "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.68,
                    "sram system": 0.0, "sram unnamed": 55.78},
+    # 29980189 (2026-12-17), the board's first pass with a session's drift:
+    # its store on the internal flash (Settings' Use SD card off), WiFi saved.
+    "elecrow_p4": {"before": None,
+                   "heap sram free": -47.68, "heap sram largest": -48.0,
+                   PSRAM: -260.27, "heap gc held": 0.0,
+                   "sram radio": 3.33, "sram usb": 0.0, "sram audio": 6.21,
+                   "sram vm": -0.13, "sram kernel": 1.02, "sram system": 0.0,
+                   "sram unnamed": 37.12},
 }
 
 
