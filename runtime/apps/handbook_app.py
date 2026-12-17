@@ -353,10 +353,17 @@ def _load_steps():
     b = book()
     card_name = pbody.get("card", "")
     _page_card[0] = card_name if (card_name and b.picture_size(card_name)) else ""
-    first_pages = b.pages("first")
-    _page_num[0] = (first_pages.index(s.pid) + 1) if s.pid in first_pages else 0
+    first_pages, recipes = b.pages("first"), b.pages("tricks")
+    if s.pid in first_pages:            # a card's number: its chapter's, or its recipe's on the Do shelf
+        _page_num[0] = first_pages.index(s.pid) + 1
+        s.card_sub = "Chapter %02d · Make your first game" % _page_num[0]
+    elif s.pid in recipes:
+        _page_num[0] = recipes.index(s.pid) + 1
+        s.card_sub = "Recipe %02d · Game recipes" % _page_num[0]
+    else:
+        _page_num[0] = 0
+        s.card_sub = b.group(s.pid) or ""
     s.has_card = bool(_page_card[0])
-    s.card_sub = ("Chapter %02d · Make your first game" % _page_num[0]) if _page_num[0] else (b.group(s.pid) or "Game recipe")
     ex_id = pbody.get("cart", "")
     _example_id[0] = ex_id
     s.has_example = bool(ex_id)
@@ -1028,7 +1035,8 @@ def _badge_draw(step_i, cv, x, y, w, h):
     by = y + (h - side) // 2
     cv.rect(bx, by, side, side, bg)
     txt = str(step_i + 1)
-    cv.print(txt, bx + (side - len(txt) * 8) // 2, by + (side - 8) // 2, fg)
+    tw, th_ = _ud.print_size(txt)       # the print font's: the theme's face, not an 8px cell
+    cv.print(txt, bx + (side - tw) // 2, by + (side - th_) // 2, fg)
 
 
 
