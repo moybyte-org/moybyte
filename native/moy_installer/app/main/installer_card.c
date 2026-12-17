@@ -3,7 +3,9 @@
 // staged pair is update/new.bin and its manifest update/new.json; an
 // installed image and its manifest become update/cur.*, and the one before it
 // update/old.*, the previous image the installer writes back when the slot
-// fails (moy_install.h, THE BOOT LADDER).
+// fails (moy_install.h, THE BOOT LADDER). A console that keeps Use SD card
+// off (moy_boot.h) has its card left alone here as well: no source, no
+// saved networks, no previous image from it.
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -12,8 +14,10 @@
 
 #include "diskio_impl.h"
 #include "ff.h"
+#include "nvs.h"
 
 #include "installer.h"
+#include "moy_boot.h"
 #include "moy_sd.h"
 
 #define SECTOR 512
@@ -71,9 +75,27 @@ static void path(char *out, size_t cap, const char *name) {
     snprintf(out, cap, "%s/update/%s", s_drv, name);
 }
 
+// The console's Use SD card, as moy_kernel_card_kept reads it: on unless
+// kept 0.
+static bool card_on(void) {
+    nvs_handle_t h;
+    uint8_t b = 1;
+    if (nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
+        if (nvs_get_u8(h, MOY_KERNEL_NVS_CARD, &b) != ESP_OK) {
+            b = 1;
+        }
+        nvs_close(h);
+    }
+    return b != 0;
+}
+
 static int card_up(const char **why) {
     if (s_fs != NULL) {
         return 0;
+    }
+    if (!card_on()) {
+        *why = "turned off in Settings";
+        return -1;
     }
     uint32_t sectors;
     const char *what = "";

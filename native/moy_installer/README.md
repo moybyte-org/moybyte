@@ -113,7 +113,10 @@ Its sources, in order:
    bus (`native/moy_sd`), FAT or exFAT as the OS reads cards. An installed
    pair becomes `update/cur.bin` and `cur.json`, and the pair installed
    before it `update/old.bin` and `old.json`: the previous image, which the
-   installer writes back when the slot fails (below).
+   installer writes back when the slot fails (below). A console that keeps
+   Settings' Use SD card off (the kernel's NVS key, `moy_boot.h`) has its
+   card left alone here too: no update, saved networks or previous image is
+   read from it.
 2. **The network**, when no card holds an update and the board's
    `[installer] net` names one (the S3 consoles' own radio, a P4's C6):
    the OS asked
