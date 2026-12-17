@@ -14,7 +14,8 @@ branch whose tip is an ancestor of origin/dev or origin/master. It keeps:
   * a branch with a commit on neither. `--dry-run` lists each with its count
     of such commits, how many of those are not landed by patch or subject
     either (`tools/worktree.py`'s reading of landed, which counts a
-    cherry-pick or a rebase), and the date of its last commit.
+    cherry-pick or a rebase), whether origin/next holds it (queued for dev),
+    and the date of its last commit.
 
 A remote branch is deleted only at the commit fetched (`--force-with-lease`),
 so one pushed again since is kept. A remote that does not answer in
@@ -42,6 +43,8 @@ from worktree import WorktreeError, git, main_checkout, registered, unmerged  # 
 REMOTES = ("origin", "gitlab")
 BASES = ("origin/dev", "origin/master")
 PROTECTED = ("master", "dev", "next")
+# Where a branch waits for dev: --dry-run says which kept branches it holds.
+QUEUE = "origin/next"
 LOCAL = "local"
 
 
@@ -111,16 +114,23 @@ def plan(main, prefix, bases, keep):
 
 
 def describe(main, bases, rest):
-    """[(name, commits, not landed, date)] of the unmerged branches, newest
-    first: their commits on neither base, and how many of those no commit
-    on either carries the patch or subject of."""
+    """[(name, commits, not landed, on next, date)] of the unmerged branches,
+    newest first: their commits on neither base, how many of those no commit
+    on either carries the patch or subject of, and whether origin/next holds
+    the branch (queued for dev)."""
+    queue = QUEUE if git("rev-parse", "--verify", "--quiet", QUEUE + "^{commit}",
+                         cwd=main, check=False) else None
+
     def one(item):
         name, (sha, date) = item
         count = int(git("rev-list", "--count", sha, "--not", *bases, cwd=main))
-        return name, count, len(unmerged(main, list(bases), sha)), date
+        queued = bool(queue) and subprocess.run(
+            ["git", "merge-base", "--is-ancestor", sha, queue], cwd=main,
+            capture_output=True).returncode == 0
+        return name, count, len(unmerged(main, list(bases), sha)), queued, date
     with ThreadPoolExecutor(8) as pool:
         rows = list(pool.map(one, sorted(rest.items())))
-    return sorted(rows, key=lambda r: (r[3], r[0]), reverse=True)
+    return sorted(rows, key=lambda r: (r[4], r[0]), reverse=True)
 
 
 def delete_remote(main, remote, go, timeout):
@@ -190,9 +200,10 @@ def prune(main, a):
             rows = describe(main, bases, rest)
             if rows:
                 width = max(len(r[0]) for r in rows)
-                print("  %-*s  commits  not landed  last" % (width, "branch"))
-                for name, count, left, date in rows:
-                    print("  %-*s  %7d  %10d  %s" % (width, name, count, left, date))
+                print("  %-*s  commits  not landed  on next  last" % (width, "branch"))
+                for name, count, left, queued, date in rows:
+                    print("  %-*s  %7d  %10d  %7s  %s" % (width, name, count, left,
+                                                          "yes" if queued else "", date))
             continue
         if not go:
             print("%s: deleted none" % scope)
