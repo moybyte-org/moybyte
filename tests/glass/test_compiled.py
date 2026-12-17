@@ -434,6 +434,7 @@ def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
     from tools import wasm_cart
     if _post_room(board) < POST_ROOM:
         on_glass.reboot(board, board_dir)
+        glass.arm(board)
         room = _post_room(board)
         assert room >= POST_ROOM, "a boot leaves %d B of headroom or no block of %d (%r)" % (
             room, POST_BLOCK, board.pyval("__import__('moy_mem').stats()", strict=True))
@@ -1614,10 +1615,13 @@ def wasm_too_big_cart_opens_the_notice(board, board_dir):
     and what this board has free -- where an error panel used to be, and the
     board stays healthy: the hello cart runs after it and reads its greeting,
     the file-read path the loader fix is guarded by. Returns (notice, need,
-    have)."""
+    have). The hello cart's read is checked through the VM, so the check
+    starts where hello keeps it (`_fits_beside_the_vm`), and the huge
+    launch leaves that room as it found it."""
     import tempfile
     from tools import wasm_cart
     wasm_signing_key()
+    _fits_beside_the_vm(board, WASM_CARTS["hello"])
     chip = _wasm_chip(board_dir)
     tmp = tempfile.mkdtemp(prefix="moy_wasm_huge_")
     out = os.path.join(tmp, "huge.moy")
@@ -1630,6 +1634,9 @@ def wasm_too_big_cart_opens_the_notice(board, board_dir):
     assert need[0] > have[0], (need, have)
     notice = _notice_on_launch(board, HUGE_TITLE)
     print("\nWASM fit notice: %r (footprint %r, free %r)" % (notice, need, have))
+    fit = board.pyval(_FIT % WASM_CARTS["hello"], strict=True)
+    assert fit is None or (fit[0] <= fit[2] and fit[1] <= fit[3]), (
+        "after the fit notice, Hello Wasm no longer fits beside the VM: %r" % (fit,))
     _runs_clean(board, WASM_CARTS["hello"], check=hello_read_its_greeting)
     return notice, need, have
 
@@ -2113,14 +2120,16 @@ def _fits_beside_the_vm(board, title):
     session's PSRAM can hold megabytes free in pieces too small for the
     load's pages (moy_wasm_usable), and the launch then stops the VM for the
     run, as it should; where it would, the board is booted first, which
-    gives it the headroom a boot has (the posted-shortfall check's
-    `_post_room` does the same)."""
+    gives it the headroom a boot has, and armed as the session arms it
+    (`glass.arm`: the chaos stage's lever, which a boot puts off). The
+    posted-shortfall check's `_post_room` does the same."""
     fit = board.pyval(_FIT % title, strict=True)
     if fit is None or (fit[0] <= fit[2] and fit[1] <= fit[3]):
         return
     print("\n%s needs %d B (a block of %d) beside the VM, which has %d (%d): a boot first"
           % (title, fit[0], fit[1], fit[2], fit[3]))
     on_glass.reboot(board, glass.BOARD_DIR)
+    glass.arm(board)
     fit = board.pyval(_FIT % title, timeout=20, strict=True)
     assert fit[0] <= fit[2] and fit[1] <= fit[3], (
         "a boot leaves %s no room beside the VM: %r" % (title, fit))
