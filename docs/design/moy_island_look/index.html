@@ -1849,7 +1849,8 @@
   drawImpactStar = dlScope("drawImpactStar", drawImpactStar);
   drawSweatDrop = dlScope("drawSweatDrop", drawSweatDrop);
   // A view's picture as draws: the picture an image (its sky keyed out when o.sprites) drawn per band of rows
-  // the tear shoves alike, flipped when o.mirror, under o.clip; with o.sprites the rim first, the picture's
+  // the tear shoves alike, flipped when o.mirror, under o.clip; with o.sprites the little Moy's (v.hero) white
+  // rim first, its picture in white at offsets whose union is each pixel's square grown by 2, then the rim, the picture's
   // silhouette in black at the four diagonal 1 px offsets (at sc >= 2 their union is each pixel's square grown
   // by 1; at sc 1, all nine offsets); without, a shove's uncovered columns are the sky's rect.
   blitGame = dlOps(blitGame, (a) => {
@@ -1867,14 +1868,26 @@
     }
     const X = (gx0, gx1) => (o.mirror ? x0 + (v.w - gx1) * sc : x0 + gx0 * sc);   // game columns [gx0, gx1) on the glass
     const ops = [];
-    const draw = (b, ox, oy, pal) => {
+    const draw = (b, ox, oy, pal, im = img) => {
       const u0 = Math.max(0, -b.d), u1 = Math.min(v.w, v.w - b.d);
       if (u1 <= u0) return;
-      const op = { op: "img", kind: "game", img, x: X(u0 + b.d, u1 + b.d) + ox, y: y0 + b.r0 * sc + oy, sc, flip: o.mirror ? 1 : 0,
+      const op = { op: "img", kind: "game", img: im, x: X(u0 + b.d, u1 + b.d) + ox, y: y0 + b.r0 * sc + oy, sc, flip: o.mirror ? 1 : 0,
                    src: [u0, b.r0, u1 - u0, b.r1 - b.r0], clip };
       if (pal) op.pal = pal;
       ops.push(op);
     };
+    const hero = o.sprites && v.hero ? v.hero : null, hk = v.k > 1 ? v.k : 1;
+    const heroPic = hero && v.pic.map((c, i) => {
+      const x = i % v.w, y = Math.floor(i / v.w);
+      return c !== GAME_SKY && x >= hero[0] - hk && x < hero[0] + 8 + hk && y >= hero[1] - hk && y < hero[1] + 8 + hk ? c : TRANSP;
+    });
+    if (heroPic && heroPic.some((c) => c !== TRANSP)) {
+      // the little Moy's white rim: its pixels' squares grown by 2, the union of its picture at these offsets
+      const heroImg = dlImage("game", "game_hero_" + v.w + "x" + v.h, v.w, v.h, heroPic);
+      const white = dlPal("white", Array.from({ length: 64 }, () => 7));
+      const d = [...new Set([...Array.from({ length: Math.ceil(4 / sc) + 1 }, (_, i) => Math.min(2, -2 + i * sc)), 2])];
+      for (const b of bands) for (const ox of d) for (const oy of d) if (ox || oy) draw(b, ox, oy, white, heroImg);
+    }
     if (o.sprites) {
       const black = dlPal("black", new Uint8Array(64));
       const offs = sc >= 2 ? [[-1, -1], [1, -1], [-1, 1], [1, 1]] : [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
@@ -2166,8 +2179,7 @@
       }
     };
     const hero = o.sprites && v.hero ? v.hero : null, hk = v.k > 1 ? v.k : 1;
-    const tintAt = (x, y) => { if (x >= X0 && x < X1 && y >= Y0 && y < Y1) fb[y * vpW + x] = o.tint[fb[y * vpW + x]]; };
-    for (let pass = o.sprites ? -2 : 1; pass < 2; pass++) {
+    for (let pass = o.sprites ? -1 : 1; pass < 2; pass++) {
       for (let gy = 0; gy < v.h; gy++) {
         let shove = 0;
         if (o.tear) for (const [r0, r1, dx] of o.tear) if (gy >= r0 && gy < r1) shove = dx;
@@ -2175,26 +2187,38 @@
           const sx = gx - shove;
           const c = sx < 0 || sx >= v.w ? GAME_SKY : v.pic[gy * v.w + sx];
           const X = x0 + (o.mirror ? v.w - 1 - gx : gx) * sc, Y = y0 + gy * sc;
-          if (pass === -2) {
-            // the glow: the ring of film pixels two out from a drawn game pixel that no drawn game pixel covers
-            if (!o.tint || c === GAME_SKY) continue;
-            const at = (dx, dy) => {
-              const qx = sx + dx, qy = gy + dy;
-              return qx >= 0 && qx < v.w && qy >= 0 && qy < v.h && v.pic[qy * v.w + qx] !== GAME_SKY;
-            };
-            const m = o.mirror ? -1 : 1;
-            if (!at(0, -1)) for (let i = -1; i <= sc; i++) tintAt(X + i, Y - 2);
-            if (!at(0, 1)) for (let i = -1; i <= sc; i++) tintAt(X + i, Y + sc + 1);
-            if (!at(-m, 0)) for (let i = 0; i < sc; i++) tintAt(X - 2, Y + i);
-            if (!at(m, 0)) for (let i = 0; i < sc; i++) tintAt(X + sc + 1, Y + i);
-            continue;
-          }
           if (o.sprites && c === GAME_SKY) continue;
           if (pass === -1) {
             if (hero && sx >= hero[0] - hk && sx < hero[0] + 8 + hk && gy >= hero[1] - hk && gy < hero[1] + 8 + hk) rect(X - 2, Y - 2, sc + 4, sc + 4, 7);
           } else if (pass === 0) rect(X - 1, Y - 1, sc + 2, sc + 2, 0);
           else rect(X, Y, sc, sc, c);
         }
+      }
+    }
+  }
+  // The glow round a view blitGame draws with the same arguments: the film pixels two out from each drawn game
+  // pixel's edge that no drawn game pixel covers, through the table tint (a pixel two out from two edges
+  // goes through it twice)
+  function blitGameGlow(fb, vpW, vpH, x0, y0, v, sc, tint, o = {}) {
+    const cl = o.clip || { x0: 0, y0: 0, x1: vpW, y1: vpH };
+    const X0 = Math.max(0, cl.x0), Y0 = Math.max(0, cl.y0), X1 = Math.min(vpW, cl.x1), Y1 = Math.min(vpH, cl.y1);
+    const tintAt = (x, y) => { if (x >= X0 && x < X1 && y >= Y0 && y < Y1) fb[y * vpW + x] = tint[fb[y * vpW + x]]; };
+    const m = o.mirror ? -1 : 1;
+    for (let gy = 0; gy < v.h; gy++) {
+      let shove = 0;
+      if (o.tear) for (const [r0, r1, dx] of o.tear) if (gy >= r0 && gy < r1) shove = dx;
+      for (let gx = 0; gx < v.w; gx++) {
+        const sx = gx - shove;
+        if (sx < 0 || sx >= v.w || v.pic[gy * v.w + sx] === GAME_SKY) continue;
+        const X = x0 + (o.mirror ? v.w - 1 - gx : gx) * sc, Y = y0 + gy * sc;
+        const at = (dx, dy) => {
+          const qx = sx + dx, qy = gy + dy;
+          return qx >= 0 && qx < v.w && qy >= 0 && qy < v.h && v.pic[qy * v.w + qx] !== GAME_SKY;
+        };
+        if (!at(0, -1)) for (let i = -1; i <= sc; i++) tintAt(X + i, Y - 2);
+        if (!at(0, 1)) for (let i = -1; i <= sc; i++) tintAt(X + i, Y + sc + 1);
+        if (!at(-m, 0)) for (let i = 0; i < sc; i++) tintAt(X - 2, Y + i);
+        if (!at(m, 0)) for (let i = 0; i < sc; i++) tintAt(X + sc + 1, Y + i);
       }
     }
   }
@@ -2303,6 +2327,7 @@
     // The picture's edge on the glass, from under the bezel down to its ground strip: a thin bright frame, two
     // pixels at the corners (rows or columns of a tint over the sky's dither would beat with it as it shimmers)
     const tint = BUNDLE.tints.glassGlare;
+    dlMark("the picture's frame on the glass");
     const bx0 = 52 + dx - ox, bx1 = 331 + dx - ox, by0 = 34 - oy, by1 = GLASS_YB + 1 - oy;
     for (let y = Math.max(0, by0); y <= Math.min(vpH - 1, by1); y++) {
       const edge = y === by0 || y === by1, near = y - by0 < 6 || by1 - y < 6;
@@ -2311,8 +2336,10 @@
         if (edge || side || (near && nearX && (y === by0 + 1 || y === by1 - 1 || x === bx0 + 1 || x === bx1 - 1))) fb[y * vpW + x] = tint[fb[y * vpW + x]];
       }
     }
-    blitGame(fb, vpW, vpH, GLASS_X0 + dx - ox, GLASS_YB - v.h * GLASS_SC - oy, v, GLASS_SC,
-             { mirror: true, sprites: true, tint, tear: o.tear, clip });
+    const gx0 = GLASS_X0 + dx - ox, gy0 = GLASS_YB - v.h * GLASS_SC - oy;
+    dlMark("the game's glow");
+    blitGameGlow(fb, vpW, vpH, gx0, gy0, v, GLASS_SC, tint, { mirror: true, tear: o.tear, clip });
+    blitGame(fb, vpW, vpH, gx0, gy0, v, GLASS_SC, { mirror: true, sprites: true, tear: o.tear, clip });
     if (scr.spinner || o.ring) {
       drawSpinner(fb, vpW, vpH, RING_X + dx - ox, RING_Y - oy, { ...(scr.spinner || { head: -1 }), ...(o.ring || {}), dir: -1 }, 3);
     }

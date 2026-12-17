@@ -98,7 +98,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections import Counter, defaultdict
+from collections import ChainMap, Counter, defaultdict
 from fractions import Fraction
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -974,7 +974,7 @@ def scene(tr):
         _pin_dither(shots, images)
     pals = {p: list(t) for p, t in tr.pals.items()}
     if not TINT:
-        _untint(shots, tr, images, pals)
+        _untint(shots, tr, ChainMap(images, arts.images), pals)
     _flatten(shots, tr.surfaces, arts)
     moved = arts.resolve()
     for shot in shots:
