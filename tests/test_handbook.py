@@ -216,6 +216,18 @@ def test_every_snippet_runs_and_draws_its_picture(pid, i, st):
         assert len(set(px)) > 1, "%s draws one colour" % pid
 
 
+def test_a_stage_prints_in_the_carts_font_whatever_font_the_shell_installed(tmp_path):
+    """A console built installs its theme's face as the print font; a stage
+    run after it still prints in petme128, as a cart's code does (the
+    cart-text boundary), so its picture holds only MOY64 colours."""
+    cv = host_canvas.make_canvas(320, 240)
+    st = [st for st in BOOK.body("sound")["s"] if st.get("c")][-1]
+    assert "print(" in st["c"]
+    build_ws_with_cart(tmp_path, st["c"], title="Shell", type="game")
+    px = host_canvas.indices_of(hb.run(cv, st["c"], st["f"], BOOK))    # strict: a stray colour raises
+    assert len(set(px)) > 2
+
+
 def test_a_picture_is_the_same_every_time():
     cv = host_canvas.make_canvas(320, 240)
     st = [st for st in BOOK.body("particles")["s"] if st.get("c")][0]

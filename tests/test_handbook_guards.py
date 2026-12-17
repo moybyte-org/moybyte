@@ -409,8 +409,8 @@ def test_guard_every_try_claim_on_code_is_applied_and_runs_on_player(tmp_path):
     first game, where it says so): the edit finds what the Try names, the
     step's picture changes where the Try says it shows, and the code after
     plays on the host Player as a cart."""
+    cv = host_canvas.make_canvas(320, 240)
     checked = 0
-    games = []
     for pid in BOOK.ids:
         steps = BOOK.body(pid)["s"]
         code_steps = [st for st in steps if st.get("c")]
@@ -426,14 +426,12 @@ def test_guard_every_try_claim_on_code_is_applied_and_runs_on_player(tmp_path):
             after, shows = _apply_try(pid, base)
             assert after is not None, "no check for the Try on %s[%d]: %s" % (pid, i, st["try"])
             frames = st.get("f") or (code_steps[-1].get("f", 1) if code_steps else 1)
-            before_px = host_canvas.indices_of(hb.run(host_canvas.make_canvas(320, 240), base, frames, BOOK))
-            after_px = host_canvas.indices_of(hb.run(host_canvas.make_canvas(320, 240), after, frames, BOOK))
+            before_px = host_canvas.indices_of(hb.run(cv, base, frames, BOOK))
+            after_px = host_canvas.indices_of(hb.run(cv, after, frames, BOOK))
             assert len(after_px) == hb.STAGE_W * hb.STAGE_H, (pid, i)
             if shows:
                 assert after_px != before_px, "the Try on %s[%d] changes nothing on its stage" % (pid, i)
             if "def _" in after:
-                games.append(("%s_%d" % (pid, i), after))
+                _plays(tmp_path / ("%s_%d" % (pid, i)), after)
             checked += 1
     assert checked >= 17, checked
-    for name, code in games:               # after the stages: a console changes the host's palette
-        _plays(tmp_path / name, code)

@@ -391,12 +391,14 @@ class _NoInput:
 
 def run(cv, code, frames=1, book=None):
     """`code` run on a fresh STAGE_W x STAGE_H layer of `cv` (a step's
-    picture), over an empty actor world: its top level, then `_init`, then
-    `frames` rounds of `_update(1/30)` and `_draw`. Answers the layer;
+    picture), over an empty actor world and inside the cart-text boundary
+    (its `print` petme128's, as a cart's is): its top level, then `_init`,
+    then `frames` rounds of `_update(1/30)` and `_draw`. Answers the layer;
     raises what the code raises."""
     import cart_api
     from editors_sheet import SpriteSheet, TileMap
     from widgets import Scenes
+    from ui_draw import cart_text
     if book is None:
         book = Book()
     lay = cv.new_layer(STAGE_W, STAGE_H)
@@ -409,20 +411,24 @@ def run(cv, code, frames=1, book=None):
                             flags=flags, owner="handbook", scenes=Scenes())
     ns = dict(api)
     api["srand"](7)
-    exec(compile(code, "<handbook>", "exec"), ns)
-    init = ns.get("_init")
-    if init is not None:
-        init()
-    upd = ns.get("_update")
-    draw = ns.get("_draw")
-    for _ in range(max(1, int(frames))):
-        if upd is not None:
-            upd(1 / 30)
-        if draw is not None:
-            draw()
-        inp.frame += 1
-    if hasattr(lay, "flush_batch"):
-        lay.flush_batch()
+    was = cart_text(True)               # a cart's print: petme128, whatever the shell's theme draws in
+    try:
+        exec(compile(code, "<handbook>", "exec"), ns)
+        init = ns.get("_init")
+        if init is not None:
+            init()
+        upd = ns.get("_update")
+        draw = ns.get("_draw")
+        for _ in range(max(1, int(frames))):
+            if upd is not None:
+                upd(1 / 30)
+            if draw is not None:
+                draw()
+            inp.frame += 1
+        if hasattr(lay, "flush_batch"):
+            lay.flush_batch()
+    finally:
+        cart_text(was)
     return lay
 
 
