@@ -50,7 +50,9 @@ nor those docs will warn you about:
   names before the reboot (owner, 2026-12-12: `runtime/carts/web_addon.py`'s
   `fetch`, from the update screen's download), unless its owner removed
   it; where the pack does not fit the store's free space beside the image
-  (the Elecrow with no card in its TF slot) the update records that
+  and the room a console keeps for its owner's carts (`web_addon`'s
+  `CONSOLE_RESERVE`: an internal store of a few MB, a board with no card or
+  with Use SD card off) the update records that
   (`system/addon_room`) and installs the image alone, and Get Carts
   installs it once the room is there. A cable flash leaves the store
   alone. Any removal of it (Get Carts, the
