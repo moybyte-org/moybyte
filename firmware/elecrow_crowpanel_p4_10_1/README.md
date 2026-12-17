@@ -138,13 +138,9 @@ the row.
   issue thread's advice to use active low is the opposite and is not what the
   component's reset sequence does. The SDIO clock is 20 MHz, the Guition P4's
   setting (unmeasured here).
-- **The C6 keeps its factory firmware.** This build never touches it; the
-  Waveshare's custom ESP-NOW shim slave is not built for this board, so the
-  radio link (`moy_net.Link`, ESP-NOW) reports down against the stock slave.
-  Wi-Fi and BLE ride ESP-Hosted. Sibling-board reports: a factory C6 on
-  ESP-Hosted 2.3.0 drops Wi-Fi after minutes; there is no C6 rollback, and a
-  bad C6 image reboots in a loop. The bench unit's C6 version is read from the
-  first boot's log.
+- **The C6 runs the Waveshare's `c6_slave/` image** (ESP-Hosted with the
+  ESP-NOW shim), put on over SDIO by the slave OTA (the C6 section below), so
+  Wi-Fi, BLE and the radio link (`moy_net.Link`, ESP-NOW) all ride it.
 - **The SD slot is 1-bit.** A 4-bit bring-up would drive GPIO40-42, the touch
   reset, the panel reset and the touch interrupt.
 - **Flash is 16 MB.** The partition table is the Guition P4's (the installer
@@ -192,8 +188,25 @@ touch already read, the C6 on ESP-Hosted 2.12.3 (the component this build
 bundles is 2.12.12) with a Wi-Fi scan returning networks, and `board.py
 elecrow_p4 reboot` returning to the desk. The card slot reported
 `card_init failed: 263` (a timeout) with no card in it, and the carts stayed on
-the internal store. The ESP-NOW link reports down (`moy_c6.ping()` false): the
-C6 runs the stock slave with no shim, which this board does not replace.
+the internal store. The ESP-NOW link reported down (`moy_c6.ping()` false)
+against the factory slave, which had no shim (the C6 section below).
+
+## The C6's firmware (2026-12-17)
+
+The factory C6 ran ESP-Hosted 2.12.3, Elecrow's stock slave (DIO, 4 MB, two
+OTA slots), which takes an OTA. Its image as Elecrow publishes it (their
+GitHub's `example/V1.0/Upgrade P4 to C6 firmware`, `host_performs_slave_ota.zip`,
+`network_adapter.bin`, sha256 `d700e875...93fe`, 2.12.3, ESP-IDF v5.5.3) is
+the rollback, kept outside the tree (`~/moybyte-backups/elecrow_c6/`); the
+factory flash itself cannot be read over SDIO. `tools/board.py elecrow_p4 c6
+URL` streamed that image first, as a rehearsal (accepted and activated, the C6
+back on 2.12.3), then the Waveshare's `c6_slave/` build (ESP-Hosted 2.12.12,
+shim v4): `moy_c6.fwversion()` reads 2.12.12, `moy_c6.ping()` True, a ping
+over Wi-Fi answered and the radio check passed on glass. A slave that answers
+but misbehaves goes back by the same verb with the rollback image; a C6 that
+answers nothing takes an image only over its UART test pads (RX P21, TX P25,
+BOOT/GPIO9 P36, EN P39, GND P31 in the V1.2 schematic, issue #10 above; under
+the panel), since the stock bootloader has no app rollback.
 
 ## Audio (2026-11-20)
 

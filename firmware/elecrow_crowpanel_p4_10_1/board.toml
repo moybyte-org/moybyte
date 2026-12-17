@@ -193,11 +193,11 @@ isr_iram = 1
 # with this board's image, over its own card bus (the 1-bit `sdmmc0` row) and
 # panel (the EK79007, its reset MOY_DSI_LCD_RST_GPIO in mpconfigboard.cmake).
 # `screen` is its text screen's driver: the kernel's splash over MIPI-DSI at
-# the geometry mpconfigboard.h gives the kernel's screens. No `net`: the C6
-# runs Elecrow's factory slave, whose ESP-Hosted major is unread, and the
-# installer speaks the network only over a slave that agrees with its host
-# (native/moy_installer/README.md, sections 2 and 6), so this board's
-# installer installs from a card.
+# the geometry mpconfigboard.h gives the kernel's screens. No `net`: this
+# board's installer installs from a card. The installer speaks the network
+# only over a slave that agrees with its host (native/moy_installer/README.md,
+# sections 2 and 6); this C6 speaks ESP-Hosted major 2, Elecrow's factory
+# slave (2.12.3) and the Waveshare's `c6_slave/` image it runs alike.
 screen = "dsi"
 # The installer's partition is written only by a cable: this much of it stays
 # free for what the installer may yet carry (its build's guard,
