@@ -824,8 +824,7 @@ class Launcher:
             home_ui.ui.commit(pg)
             put = True
         q = self._set
-        if (q is None or q[0] != self._sel or q[1] is not self.wall_ink or q[2] is not self.on_menu
-                or self._set_more(q)):
+        if q is None or q[0] != self._sel or q[1] is not self.wall_ink or self._set_more(q):
             import home_ui
             pg = self._bpage
             pg.run(home_ui.band_set, action="band_set")
@@ -890,13 +889,11 @@ class Launcher:
         (`wall_ink`), else the theme's (home_ui's `band_set`)."""
         s.sel = str(self._sel)
         s.tone = "" if self.wall_ink is None else "#FFFFFF"
-        s.menu_on = self.on_menu is not None
         q = self._set
         if q is None:
-            q = self._set = [None] * 5
+            q = self._set = [None] * 4
         q[0] = self._sel
         q[1] = self.wall_ink
-        q[2] = self.on_menu
 
     def band_open(self, row):
         """The band page's card action (Enter, a tap on a card): the
