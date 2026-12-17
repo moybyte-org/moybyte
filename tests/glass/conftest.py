@@ -27,7 +27,7 @@ from glass import perf
 
 ORDER = ("boot", "compiled", "carts", "conformance", "panel", "input",
          "services", "store", "web", "radio", "sram", "ota", "journey", "boards", "switching", "memory",
-         "perf", "pair")
+         "soak", "perf", "pair")
 FIRST = ("test_perf_boot_animation", "test_perf_start_probe")
 LAST = "test_perf_drift_"
 
@@ -49,7 +49,7 @@ def pytest_configure(config):
 
 def pytest_ignore_collect(collection_path, config):
     """A board's own module only for that board; the pair module only in the
-    pair stage (a peer named)."""
+    pair stage (a peer named); the soak only where its rounds are named."""
     p = collection_path
     if p.suffix != ".py" or not p.name.startswith("test_"):
         return None
@@ -57,6 +57,8 @@ def pytest_ignore_collect(collection_path, config):
         return p.stem != "test_" + str(glass.BOARD)
     if p.name == "test_pair.py" and p.parent.name == "glass":
         return not glass.PEER
+    if p.name == "test_soak.py" and p.parent.name == "glass":
+        return not glass.SOAK
     return None
 
 

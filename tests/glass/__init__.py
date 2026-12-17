@@ -23,6 +23,10 @@ The chaos stage runs the checks marked `chaos` alone, with the PSRAM
 ledger's chaos lever thrown (MOYBYTE_GLASS_CHAOS, `drop` or `refuse`: the
 dev channel's `chaos` word, native/moy_kernel/memory_budget.md §4.3), on a
 board whose set has `caches`: the board pass's stage after the suite.
+
+The soak (`test_soak.py`, #389) runs only where MOYBYTE_GLASS_SOAK names
+its rounds (`tools/board.py BOARD soak`): a session's long life on a board
+just booted, every heap's room held to its after-boot reading.
 """
 
 import importlib
@@ -43,6 +47,7 @@ PORT = os.environ.get("MOYBYTE_GLASS_PORT") or None
 PEER = os.environ.get("MOYBYTE_GLASS_PEER") or None
 PEER_PORT = os.environ.get("MOYBYTE_GLASS_PEER_PORT") or None
 CHAOS = os.environ.get("MOYBYTE_GLASS_CHAOS") or None
+SOAK = int(os.environ.get("MOYBYTE_GLASS_SOAK") or 0)
 
 DIRS = board_caps.board_dirs()
 BOARD_DIR = Path(DIRS[BOARD]) if BOARD in DIRS else None

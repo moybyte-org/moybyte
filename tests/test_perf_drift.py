@@ -249,3 +249,18 @@ def test_a_runtime_the_board_lacks_reads_none_never_zero():
     m = pd.cycle_metrics("elf", [])
     assert m and all(v["value"] is None for v in m.values())
     assert pd.cycle_over([]) == []
+
+
+def test_the_soak_fails_a_figure_past_its_allowance_of_the_boot():
+    """THE SOAK (#389): room lost the worse way past its allowance fails, a
+    Lua heap left holding fails, a figure either reading lacks holds
+    nothing, and every figure is one the soak's lines read."""
+    boot = {"heap psram room": 4800.0, "lua heap psram": 0.0, "heap gc largest": None}
+    end = {"heap psram room": 2900.0, "lua heap psram": 20.0, "heap gc largest": 10.0}
+    over = pd.soak_over(boot, end)
+    assert [o[0] for o in over] == ["heap psram room", "lua heap psram"]
+    assert "4800 -> 2900" in pd.soak_text(over)
+    assert pd.soak_over(boot, {"heap psram room": 4400.0, "lua heap psram": 4.0}) == []
+    read = set(pp.room_metrics(None)) | set(pp.heap_metrics("HEAPCAPS")) \
+        | set(pp.code_metrics(None)) | set(pp.owners_metrics(None))
+    assert set(pd.SOAK) <= read

@@ -36,6 +36,10 @@
     tools/board.py tdeck mem                    python heap, internal SRAM, PSRAM
     tools/board.py tdeck tap X Y | swipe X0 Y0 X1 Y1 [FRAMES] | open settings
     tools/board.py tdeck tail 10 [--send CMD]   print what the board says for 10 s
+    tools/board.py tdeck soak [--rounds 12]     the soak (tests/glass/test_soak.py, #389):
+                                                booted, then rounds of every runtime,
+                                                the Editor, a beam and Wi-Fi, each
+                                                heap's room a row a round
     tools/board.py tdeck flash [--build]        cable-flash its image, wait for the desk
     tools/board.py tdeck reboot [--soft]        reset it the way it allows, wait for the desk
     tools/board.py tdeck wait                   until the desk answers
@@ -1134,6 +1138,24 @@ def cmd_reboot(name, dirs, a):
     return 0
 
 
+SOAK_ROUNDS = 12
+
+
+def cmd_soak(name, dirs, a):
+    """tests/glass/test_soak.py on `name`, its rounds `a.rounds`, inside this
+    verb's session; the suite's exit status."""
+    if not is_console(dirs[name]):
+        raise BoardError("%s has no console to soak" % name)
+    port = stable(a.port or resolve(name, dirs)[0])
+    if not a.force:
+        refuse_if_held(port)
+    env = dict(os.environ, MOYBYTE_GLASS_BOARD=name, MOYBYTE_GLASS_PORT=port,
+               MOYBYTE_GLASS_SOAK=str(a.rounds))
+    return subprocess.call([sys.executable, "-m", "pytest", "-s", "-q", "-p", "no:cacheprovider",
+                            os.path.join(ROOT, "tests", "glass", "test_soak.py")],
+                           cwd=ROOT, env=env)
+
+
 def cmd_flash(name, dirs, a):
     d = dirs[name]
     if a.build:
@@ -1397,6 +1419,10 @@ def parser(dirs):
     p.add_argument("secs", type=float)
     p.add_argument("--send", help="a command line to send first")
     p.add_argument("--grep", help="only lines containing this")
+    p = verb("soak", help="the soak: booted, then ROUNDS of every runtime, the "
+                          "Editor, a beam and Wi-Fi, every heap's room held to "
+                          "its after-boot reading (tests/glass/test_soak.py)")
+    p.add_argument("--rounds", type=int, default=SOAK_ROUNDS)
     p = verb("flash", help="cable-flash the built image, then wait")
     p.add_argument("--build", action="store_true", help="build it first")
     p.add_argument("--wipe-nvs", action="store_true",
@@ -1490,6 +1516,8 @@ def run_verb(a, dirs):
         done, total = refresh_wasm.refresh(a.board, port, paths,
                                            verbose=a.verbose)
         return 0 if done == total else 1
+    if a.verb == "soak":
+        return cmd_soak(a.board, dirs, a)
     if a.verb == "flash":
         return cmd_flash(a.board, dirs, a)
     if a.verb == "reboot":

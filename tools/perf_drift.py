@@ -346,3 +346,49 @@ def cycle_text(over):
     return "; ".join("%s: %s" % (rt, ", ".join(
         "%s %+.1f KiB (floor %.0f)" % (n, v, f) for n, v, f in rows))
         for rt, rows in sorted(over.items()))
+
+
+# -- the soak: a long session against its boot ------------------------------------
+
+# THE SOAK (tests/glass/test_soak.py, #389): every heap's figures after the
+# soak's last round, held to the board's after-boot reading. name -> (better,
+# allowance KiB): the most a figure may end the worse way. A figure the
+# board lacks reads None and holds nothing.
+#   PSRAM's free, largest block and room: one gc area grown and kept (#248:
+#     512 KiB on the S3 consoles), which the room counts as the pages it took;
+#   internal SRAM's free and largest block: the drift's margins
+#     (SPEC's) over a boot's own spread;
+#   the gc heap's longest free run: what the console keeps of a session in
+#     its first area (its recents, the log ring);
+#   the code area's longest free run: what the soak's carts install once;
+#   the Lua heap: a closed run holds none.
+SOAK = {
+    "heap psram free": (perf_pass.HIGHER, 640.0),
+    "heap psram largest": (perf_pass.HIGHER, 640.0),
+    "heap psram room": (perf_pass.HIGHER, 640.0),
+    "heap sram free": (perf_pass.HIGHER, 8.0),
+    "heap sram largest": (perf_pass.HIGHER, 32.0),
+    "heap gc largest": (perf_pass.HIGHER, 64.0),
+    "code largest": (perf_pass.HIGHER, 512.0),
+    "lua heap sram": (perf_pass.LOWER, 4.0),
+    "lua heap psram": (perf_pass.LOWER, 16.0),
+}
+
+
+def soak_over(boot, end):
+    """[(name, boot, end, allowance)] of SOAK whose `end` reading ({name:
+    KiB or None}) is past its allowance of `boot`'s, the worse way."""
+    out = []
+    for name, (better, allow) in SOAK.items():
+        a, b = boot.get(name), end.get(name)
+        if a is None or b is None:
+            continue
+        lost = a - b if better == perf_pass.HIGHER else b - a
+        if lost > allow:
+            out.append((name, a, b, allow))
+    return out
+
+
+def soak_text(over):
+    return "the soak ends past its boot: " + "; ".join(
+        "%s %.0f -> %.0f KiB (allowance %.0f)" % o for o in over)
