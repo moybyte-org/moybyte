@@ -143,7 +143,10 @@ A stamp is said on GitHub too, as the commit's `preflight` status: the stamp
 posts it when GitHub has the commit, and a push to origin leaves a poster
 behind that posts it once the push lands (best-effort, a warning when `gh` or
 the network fails). `MOYBYTE_PUSH_UNCHECKED="why"` lets one push through, logged in
-`overrides.log` beside the stamps. The same hooks refuse to move a branch
+`overrides.log` beside the stamps. The same hook refuses an agent's push of
+any other branch to origin but through `tools/ship.py`, which opens its pull
+request to dev (`MOYBYTE_PUSH_UNSHIPPED="why"`, logged there too), and the
+hooks refuse to move a branch
 checked out in another worktree (`git branch -f dev X` from a worktree left
 the main checkout's ~900 files staged on 2026-12-07): move it where it is
 checked out (`git -C <that tree> merge --ff-only X`).
