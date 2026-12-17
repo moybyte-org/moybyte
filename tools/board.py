@@ -274,16 +274,23 @@ def refuse_if_held(port):
                                for pid, cmd in held)))
 
 
-def drop_other_addons(name, dirs, port, keep):
-    """Every browser console add-on in `name`'s store but `keep` taken off
-    before `keep` is pushed. The console's confirm takes an add-on that no
-    longer fits off once a boot (runtime/carts/web_addon.py, `tidy`), after
-    the one that fits is there: a cable push beside the old one held both,
-    about 5.6 MB, and a card-less store's LittleFS grew into the code area to
-    take them, a boundary that never moves back (a CoreS3's area went 4224 ->
-    512 KiB over two images' add-ons; native/moy_store/code_area.md)."""
+def addon_room(name, dirs, port, local):
+    """Ready `name`'s store for the add-on folder `local`: every other
+    add-on taken off, and None where the store keeps web_addon.CONSOLE_RESERVE
+    free beside `local`, else why it does not (the bytes it needs and the
+    bytes free), and the push is skipped, as the console's own step skips it
+    (runtime/carts/web_addon.py, A STORE TOO SMALL FOR THE ADD-ON).
+
+    The others go first: the console's confirm takes an add-on that no longer
+    fits off once a boot (`tidy`), after the one that fits is there, and a
+    cable push beside the old one held both, about 5.6 MB; a card-less
+    store's LittleFS grew into the code area to take them, a boundary that
+    never moves back (a CoreS3's area went 4224 -> 512 KiB;
+    native/moy_store/code_area.md). With Use SD card off a CoreS3's internal
+    store holds the add-on and then no room for a suite's carts."""
     import push_cart
-    from runtime.carts import moy_seed
+    from runtime.carts import moy_seed, web_addon
+    keep = os.path.basename(local)
     b = attach(name, dirs, port)
     try:
         stale = [f for f, _m in (push_cart.store_folders(b) or ())
@@ -291,8 +298,26 @@ def drop_other_addons(name, dirs, port, keep):
         if stale:
             print("removing %s" % ", ".join(stale))
             push_cart.drop_folders(b, stale)
+        root = str(b.pyval("str(ws.carts_root)", timeout=20, strict=True))
+        st = b.pyval("__import__('os').statvfs(%r)" % root, timeout=20)
+        have = b.pyval("(lambda o, d: sum(o.stat(d + '/' + n)[6] for n in o.listdir(d)))"
+                       "(__import__('os'), %r) if %r in __import__('os').listdir(%r) else 0"
+                       % (root.rstrip("/") + "/" + keep, keep, root), timeout=20) or 0
     finally:
         b.close()
+    if not isinstance(st, (list, tuple)):
+        return None
+    block = st[0]
+    size = sum(-(-os.path.getsize(os.path.join(local, f)) // block) * block
+               for f in os.listdir(local))
+    free = st[0] * st[3] + have
+    need = size + web_addon.CONSOLE_RESERVE
+    if need <= free:
+        return None
+    return ("the store at %s has %.1f MB free and the add-on needs %.1f MB with the "
+            "%.0f MB kept for the console's carts (web_addon.CONSOLE_RESERVE)"
+            % (root, free / 1048576.0, need / 1048576.0,
+               web_addon.CONSOLE_RESERVE / 1048576.0))
 
 
 def attach(name, dirs, port=None, force=False, log=None):
@@ -1532,7 +1557,11 @@ def run_verb(a, dirs):
         with tempfile.TemporaryDirectory() as tmp:
             import board_flash
             folder = board_flash.addon_folder(dirs[a.board], tmp)
-            drop_other_addons(a.board, dirs, port, os.path.basename(folder))
+            why = addon_room(a.board, dirs, port, folder)
+            if why:
+                print("ADD-ON NOT PUSHED: %s; the console runs without it, as a "
+                      "user's would" % why)
+                return 0
             print("pushing %s" % os.path.basename(folder))
             return push_cart.main([folder, "--board", a.board, "--port", port])
     if a.verb == "refresh-wasm":
