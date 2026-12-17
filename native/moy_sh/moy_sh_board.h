@@ -22,7 +22,9 @@
 //   role JOB ARGV...        start the role command and step it: the exit
 //                           status, RUNNING (-100) while it goes on;
 //                           ABSENT: not a command it serves
-//   step JOB / stop JOB     its next step, the same answers / end it (130)
+//   step JOB / stop JOB     its next step, the same answers / end it (130);
+//                           a step that answers any other negative is the
+//                           job stopped, said on stderr, and 137 (job_wait)
 //   unask JOB               JOB's session's question is over (moy_sh.h's
 //                           `unask`): what its role commands kept for the
 //                           line's runs goes; 0
