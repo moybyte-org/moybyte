@@ -74,11 +74,13 @@ python -m pip install -e '.[device]'         # esptool and pyserial, for the cab
 tools/ci_image/board.sh --check              # is Docker installed and reachable?
 ```
 
-The host side needs Python 3.10 or 3.11, a C compiler, git and Docker. A
+The host side needs Python 3.10 or newer, a C compiler, CMake, git and
+Docker (the root `README.md`'s "Try it" names the packages). A
 board image builds in Docker: `tools/ci_image/board.sh` builds the board
 image (ubuntu, Python 3.11, ESP-IDF at the release `tools/upstream_pins.env`
-names, with this tree's ESP-IDF patches) the first time, which fetches about
-1.5 GB, and every `firmware/*/build.sh` enters it on its own.
+names, with this tree's ESP-IDF patches) the first time, a large download
+that takes many minutes and prints nothing until the image is built, and
+every `firmware/*/build.sh` enters it on its own.
 `MOYBYTE_BUILD_NATIVE=1` builds on your own ESP-IDF install instead.
 
 Passing: `make setup` ends without an error and `board.sh --check` exits 0
@@ -96,8 +98,8 @@ a main checkout that worktrees hang off, which on a machine several people
 or agents share is the one everyone flashes from; `--main` overrides it.)
 The first run is slow: it builds the board image, the browser
 console (whose wasm toolchain it fetches into `firmware/web_runner/.build/`)
-and every object; later builds share one compiler cache and take a couple
-of minutes.
+and every object; later builds reuse the image and share one compiler
+cache.
 
 ## 1. Run `tools/new_board.py`
 

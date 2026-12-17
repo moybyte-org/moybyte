@@ -10,6 +10,7 @@ The link's two ends are driven elsewhere: the loader's in node
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -124,6 +125,7 @@ def test_the_site_never_evaluates_what_a_window_sends():
             assert bad not in src, (name, bad)
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_the_improv_client_and_the_list_s_addresses_in_node():
     """site/os/improv_test.mjs: the site's one Improv client against a
     scripted port (the spec's frames, a board that answers after its boot, a
