@@ -97,7 +97,7 @@ Try: Change 0.4 to 0.1. Moon jump! Change -5 to -8 for a super jump.
 Moy: hero.y == FLOOR means "standing on the floor". Without it, you could jump in mid-air, again and again, all the way to the sky.
 
 ### In a real game
-*Moy's Jump* is all about this. Open it to see how Moy jumps.
+*Moy's Jump* has the falling half: walk Moy off a ledge and gravity pulls it down.
 
 ## Boxes that touch
 <!-- id=aabb card=do_aabb example_cart=moybyte.star_catcher -->
@@ -347,7 +347,7 @@ Try: In your first game, swap sfx(0) for beep(730 - len(actors('coin')) * 40, 0.
 Moy: The console plays only a few sounds at once. Keep your song small, so the dings always get through.
 
 ### In a real game
-*Letter Blitz* plays a song, sounds and beeps together.
+*Letter Blitz* gives every letter a note of its own with beep(), and plays its sounds over them.
 
 ## Title screen and game over
 <!-- id=title card=do_title example_cart=moybyte.harpoon_pop -->
