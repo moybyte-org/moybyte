@@ -155,6 +155,16 @@ miss; a method cache keyed by (type, name) is what would remove it.
   even in pure runs. A batch pays only when the append is C (`make_spr_gate`)
   or the pack is built once and handed whole to one call (`map()`); the C draw
   gates on the root canvas (`7c5c8cfe0`) took the dispatch slice instead.
+- **Code and rodata from PSRAM on the Guition P4** (`CONFIG_SPIRAM_XIP_FROM_PSRAM`,
+  A/B'd and taken back out 2026-12-17, #77): the startup copies the app's
+  text and rodata into PSRAM, and a Python cart's frame is shorter for it,
+  with no DSI underrun, but the copy takes the image's size of PSRAM and
+  the internal SRAM of the boot code ESP-IDF then keeps in IRAM. The
+  compiled carts no longer fit beside the desk: Jet Teapot at full width
+  and a blit565 run in front were refused for memory where the flash
+  image runs both. It needs that PSRAM found elsewhere first; the
+  light-sleep code is the only part of the IRAM cost that is not boot
+  code, and a Python cart reaches it through `machine.lightsleep()`.
 - **A native module's text in flash on the S3s, for speed** (prototyped
   2026-12-12, measured again 2026-12-15, #320): no faster than its text in
   PSRAM, which the same instruction cache fetches. A big module runs in
