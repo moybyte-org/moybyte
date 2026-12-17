@@ -603,6 +603,43 @@ static int page_on(moy_ui_ctx_t *c, const moy_ui_stop_t *v, int n, int x, int y,
     return -1;
 }
 
+static void span_of(const moy_ui_stop_t *p, const moy_ui_keep_t *k, int32_t *content,
+                    int32_t *extent);
+
+// The topmost page at (x, y) along `across` (0 = down, 1 = across) that has
+// room to scroll in `dir` (>0 toward end, <0 toward 0, 0 = any overflow);
+// falls through a nested non-overflowing or edge-clamped view (such as a code
+// block inside a scrolling chapter) to its enclosing scroll page.
+static int page_scroll_at(moy_ui_ctx_t *c, const moy_ui_stop_t *v, int n,
+                          int x, int y, int across, int dir) {
+    int fallback = -1;
+    for (int i = n - 1; i >= 0; i--) {
+        if ((v[i].flags & STOP_PAGE) && mua_inside(v[i].b, x, y)) {
+            const moy_ui_keep_t *k = mua_keep_of(c, v[i].id);
+            if (k == NULL || ((k->kd & MOY_UI_KD_X) != 0) != (across != 0)) {
+                continue;
+            }
+            if (fallback < 0) {
+                fallback = i;
+            }
+            if (k->car) {
+                continue;
+            }
+            int32_t content, extent;
+            span_of(&v[i], k, &content, &extent);
+            int32_t max_off = content - extent;
+            if (max_off <= 0) {
+                continue;
+            }
+            int32_t cur = (k->sc.flags & MOY_UI_SCROLL_GLIDE) ? k->sc.target : k->scroll;
+            if (dir == 0 || (dir > 0 && cur < max_off) || (dir < 0 && cur > 0)) {
+                return i;
+            }
+        }
+    }
+    return fallback;
+}
+
 int mua_gap(int a0, int a1, int b0, int b1) {
     int lo = a0 > b0 ? a0 : b0, hi = a1 < b1 ? a1 : b1;
     return lo < hi ? 0 : lo - hi;
@@ -1814,11 +1851,14 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
         } else {
             c->twin_at.w = 0;
         }
-        int pg = mua_page_at(v, n, x, y);
-        moy_ui_keep_t *pk = pg >= 0 ? mua_keep_of(c, v[pg].id) : NULL;
-        if (pk != NULL && (pk->sc.flags & MOY_UI_SCROLL_FLING)) {
-            moy_ui_scroll_stop(&pk->sc);
-            c->press = 0;           // a press that catches a fling taps nothing
+        for (int i = n - 1; i >= 0; i--) {
+            if ((v[i].flags & STOP_PAGE) && mua_inside(v[i].b, x, y)) {
+                moy_ui_keep_t *pk = mua_keep_of(c, v[i].id);
+                if (pk != NULL && (pk->sc.flags & MOY_UI_SCROLL_FLING)) {
+                    moy_ui_scroll_stop(&pk->sc);
+                    c->press = 0;   // a press that catches a fling taps nothing
+                }
+            }
         }
         c->press_x = (int16_t)x;
         c->press_y = c->drag_y = (int16_t)y;
@@ -1865,7 +1905,8 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
                 c->gesture = 3;         // a slider's knob follows it; a stepper's release taps
                 settled = 0;
             } else if (dy > slop || down >= 0) {
-                int pg = down >= 0 ? down : page_on(c, v, n, c->press_x, c->press_y, 0);
+                int dir = y < c->press_y ? 1 : (y > c->press_y ? -1 : 0);
+                int pg = down >= 0 ? down : page_scroll_at(c, v, n, c->press_x, c->press_y, 0, dir);
                 c->drag_page = pg >= 0 ? v[pg].id : 0;
                 c->drag_x = 0;
                 c->press = 0;
@@ -1944,7 +1985,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     // The wheel scrolls the page under the pointer; Shift turns it across.
     int wy = (in[MOY_UI_IN_MODS] & MOY_UI_MOD_SHIFT) ? 0 : in[MOY_UI_IN_WHEEL_Y];
     if (live && wy) {
-        int pg = mua_page_at(v, n, x, y);
+        int pg = page_scroll_at(c, v, n, x, y, 0, wy);
         moy_ui_keep_t *k = pg >= 0 ? mua_keep_of(c, v[pg].id) : NULL;
         if (k != NULL && !k->car) {         // (a carousel's notches are its steps)
             int32_t content, extent;
@@ -1971,7 +2012,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     // The middle button held drags the page it went down on by its travel.
     if (live && (p & MOY_UI_P_MIDDLE)) {
         if (!c->mid_page) {
-            int pg = mua_page_at(v, n, x, y);
+            int pg = page_scroll_at(c, v, n, x, y, 0, 0);
             c->mid_page = pg >= 0 ? v[pg].id : 0xFFFFFFFFu;
         } else if (y != c->mid_y) {
             moy_ui_keep_t *k = mua_keep_of(c, c->mid_page);
