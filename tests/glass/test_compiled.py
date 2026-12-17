@@ -2393,6 +2393,33 @@ def _front_settle_proof(kind):
 """
 
 
+# What a banner over a run changes: the notifications' generation, the
+# unlock banner's and the notice's arming, and whether any of them, the
+# notification banner included, is up now. While one is up the front writes
+# the run's frames into the canvas under it (moy_play.c's front frame), so a
+# window with one in it shows no frame from the cart's memory. A service
+# posts them whenever it likes: the T-Deck's Moy Mesh posts one for each
+# message a Zero's mesh check sends it over LoRa while a pass runs both
+# suites.
+_OVERLAY = ("(lambda t, n, up: (n.gen, ws.toast_at, ws._notice_until, up is not None "
+            "or t.ticks_diff(ws.toast_until, t.ticks_ms()) > 0 "
+            "or t.ticks_diff(ws._notice_until, t.ticks_ms()) > 0))"
+            "(__import__('time'), __import__('notifications').NOTES, "
+            "__import__('notifications').NOTES.up())")
+QUIET_WINDOWS = 4
+
+
+def _quiet_from(board, most=20.0):
+    """`_OVERLAY` once nothing is up over the run (at most `most` s)."""
+    end = time.time() + most
+    q = board.pyval(_OVERLAY, strict=True)
+    while q[3] and time.time() < end:
+        board.drain(0.5)
+        q = board.pyval(_OVERLAY, strict=True)
+    assert not q[3], "a banner stayed up over the run for %.0f s: %r" % (most, q)
+    return q
+
+
 def a_compiled_run_shows_its_frames_in_front(board, title, kind, seconds=4.0):
     """`title`, a compiled cart, plays fullscreen in the kernel's front with
     the VM up: the front is live, the frames it shows from the cart's memory
@@ -2413,13 +2440,23 @@ def a_compiled_run_shows_its_frames_in_front(board, title, kind, seconds=4.0):
         assert board.pyval("__import__('moy_play').front_live()", strict=True), \
             "the run did not take the front"
         assert board.pyexec(_FRONT_FRAME_PROOF, strict=True)
-        s0 = board.pyval("__import__('moy_glass').front_stats()", strict=True)
-        c0 = board.pyval(crc, strict=True)
-        f0 = board.state(keys=("frames",))["frames"]
-        board.drain(seconds)
-        f1 = board.state(keys=("frames",))["frames"]
-        s1 = board.pyval("__import__('moy_glass').front_stats()", strict=True)
-        c1 = board.pyval(crc, strict=True)
+        for _ in range(QUIET_WINDOWS):
+            q0 = _quiet_from(board)
+            s0 = board.pyval("__import__('moy_glass').front_stats()", strict=True)
+            c0 = board.pyval(crc, strict=True)
+            f0 = board.state(keys=("frames",))["frames"]
+            board.drain(seconds)
+            f1 = board.state(keys=("frames",))["frames"]
+            s1 = board.pyval("__import__('moy_glass').front_stats()", strict=True)
+            c1 = board.pyval(crc, strict=True)
+            q1 = board.pyval(_OVERLAY, strict=True)
+            if q1[:3] == q0[:3] and not q1[3]:
+                break
+            print("\nFRONT FRAMES %s: a banner over the window (%r -> %r), measured again"
+                  % (title, q0, q1))
+        else:
+            raise AssertionError("no %.0f s window of %d without a banner over the run"
+                                 % (seconds, QUIET_WINDOWS))
         bad = board.pyval("ws._g['_front_frame_proof'](%r, 0)" % kind, timeout=180,
                           strict=True)
         off = board.pyval("ws._g['_front_frame_proof'](%r, 1)" % kind, timeout=180,
