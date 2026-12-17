@@ -10,6 +10,7 @@ add_library(usermod_moy_prof INTERFACE)
 
 target_sources(usermod_moy_prof INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_prof.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_prof_cache.c
 )
 
 target_include_directories(usermod_moy_prof INTERFACE ${CMAKE_CURRENT_LIST_DIR})

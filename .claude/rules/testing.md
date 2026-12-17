@@ -140,7 +140,7 @@ paths:
   - **The dev channel is ONE class** (`runtime/boot/dev_channel.py`) with one
     vocabulary, and `DevChannel.run` is the list of record: every word the
     boards answer to is a branch in it, from `state`/`tap`/`swipe` through the
-    measurement switches (`diag`, `verbs`, `luaprof`, `perfcnt`, `luagc`,
+    measurement switches (`diag`, `verbs`, `luaprof`, `perfcnt`, `cachecnt`, `luagc`,
     `uncap`) and the settings toggles the registry derives. A command a board
     cannot serve DECLINES. `recv` — the only one that stops reading lines and
     takes raw bytes — is the ONLY cart-push transport, so an image that predates

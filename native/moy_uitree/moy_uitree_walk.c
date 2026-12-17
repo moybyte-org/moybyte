@@ -3959,7 +3959,7 @@ static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
             return h_row(e);
         tv_src_t src = {e, G->slot, G->cur};
         int32_t nl = G->cur >= 0 ? e->slots[G->slot].nrows : tv_lines(e, G->slot);
-        int32_t lh = 0;
+        int lh = 0;
         moy_ui_box_t tb = {0, 0, (int16_t)(w > 1 ? w : 1), 0};
         int gnd = (c->cls ? MOY_UI_DESK : 0) | (c->win == 1 ? MOY_UI_WINDOW : 0);
         moy_ui_prose(s, tb, span_of("", 0), MOY_UI_FONT_UI, 0, 0, 0, e->fs, gnd, 0, &lh);

@@ -1713,42 +1713,52 @@ pickDevice();
 # the browser tests use (firmware/web_runner/browsershot.mjs: node 22 and
 # Google Chrome). The console is started the way the hero starts the desk (Star
 # Catcher open in the Editor's window on its Code tab, the game playing in its
-# Game pane), and shot once the boot animation that start plays has given the
-# canvas back to the console; each capture checks the page says the canvas
-# shows the console and the console says it is in that state and that
-# variant, so a still of the wrong thing fails the build rather than shipping.
+# Game pane). The still is a frame the page copies aside in the same task that
+# finds the canvas showing the console, not the boot animation that start
+# plays over it, and the game's pane clean; the shot writes that copy, so no
+# frame the console draws between the check and the shot can reach it. Each
+# capture then checks the copy is clean and the console says it is in that
+# state and that variant, so a still of the wrong thing fails the build rather
+# than shipping.
 STILLS = (("night", "dark"), ("day", "light"))
 STILL_QUERY = "?desktop=1&edit=moybyte.star_catcher.moy&tab=code&play=1"
-# Whether the game's frame (the docked game's rect, `__stillRect`) is a clean
-# one: Star Catcher whites out its whole screen for 0.18 s on a catch, and a
-# still of that is a blank pane. Clean is under a quarter of the frame near
-# white; the game's own backdrop is black in either scheme.
-STILL_CLEAN = r"""window.__stillClean = function () {
-  var r = window.__stillRect, c = document.getElementById("cv");
-  var o = document.createElement("canvas");
-  o.width = r[2]; o.height = r[3];
-  var g = o.getContext("2d");
-  g.drawImage(c, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]);
-  var d = g.getImageData(0, 0, r[2], r[3]).data, white = 0;
+# `__stillClean(o, r)`: whether the game's frame (rect `r` of canvas `o`) is a
+# clean one: Star Catcher whites out its whole screen for 0.18 s on a catch,
+# and a still of that is a blank pane. Clean is under a quarter of the frame
+# near white; the game's own backdrop is black in either scheme.
+# `__stillTake(r)`: when the canvas shows the console, copy its frame and keep
+# the copy as `__still` if the game's rect `r` in it is clean. One synchronous
+# call, so the frame checked is the frame kept.
+STILL_TAKE = r"""window.__stillClean = function (o, r) {
+  var d = o.getContext("2d").getImageData(r[0], r[1], r[2], r[3]).data, white = 0;
   for (var i = 0; i < d.length; i += 4)
     if (d[i] > 200 && d[i + 1] > 200 && d[i + 2] > 200) white++;
   return white * 4 < r[2] * r[3];
+};
+window.__stillTake = function (r) {
+  if (window.__moyShown.last !== "console") return false;
+  var c = document.getElementById("cv"), o = document.createElement("canvas");
+  o.width = c.width; o.height = c.height;
+  o.getContext("2d").drawImage(c, 0, 0);
+  if (!window.__stillClean(o, r)) return false;
+  window.__still = o; window.__stillRect = r;
+  return true;
 }; 'ok'"""
-# Polled before the shot: the canvas shows the console, not the boot
-# animation the start plays over it (the page's `__moyShown`: what it drew
-# last), and the game plays and its frame is clean.
-STILL_WAIT = ("window.__moyShown.last === 'console' && window.__moyState().then(s => {"
-              " window.__stillRect = s.wins.desktop; return window.__stillClean(); })")
-# Asked right after the shot, the frame first (a flash outlasts the gap from the
-# check before to here, so clean on both sides means a clean shot), then what
-# the console reports (`__moyState`): the Editor's tab, the theme and its
-# variant, whether the Editor's window leaves the desk in sight, whether its
-# game plays, and whether the canvas still shows the console.
+# Polled until a frame is taken: the console's state names the docked game's
+# rect (its window `desktop`), and the take checks the frame there.
+STILL_WAIT = ("window.__moyShown.last === 'console' && window.__moyState().then(s =>"
+              " window.__stillTake(s.wins.desktop))")
+# The shot writes the frame taken, not the live canvas.
+STILL_SHOT = {"shot": "still", "canvas": "window.__still"}
+# Asked after the shot: whether the frame shot is clean, then what the console
+# reports (`__moyState`): the Editor's tab, the theme and its variant, whether
+# the Editor's window leaves the desk in sight, whether its game plays, and
+# whether the canvas still shows the console.
 STILL_STATE = ("(c => window.__moyState().then(s => 'STILL ' + JSON.stringify("
                "[s.edit.tab, s.theme.name, s.theme.variant,"
                " s.wins.menu[2] < 1024, 'desktop' in s.wins, c,"
                " window.__moyShown.last === 'console'])))"
-               "(window.__stillClean())")
+               "(window.__stillClean(window.__still, window.__stillRect))")
 
 
 def capture_stills(player, media):
@@ -1769,9 +1779,9 @@ def capture_stills(player, media):
                 json.dump({"query": STILL_QUERY, "scheme": scheme,
                            "boot_ms": 60000, "steps": [
                     {"wait": 2500},
-                    {"js": STILL_CLEAN},
+                    {"js": STILL_TAKE},
                     {"waitFor": STILL_WAIT, "timeout": 20000},
-                    {"shot": "still"},
+                    STILL_SHOT,
                     {"js": STILL_STATE}]}, f)
             r = subprocess.run(
                 ["node", "browsershot.mjs", scenario, tmp], cwd=runner,
