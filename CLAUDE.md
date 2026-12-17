@@ -132,6 +132,7 @@ tools/board.py pass tdeck p4  # from a worktree: build, flash, boot, suite, perf
 tools/repro_check.py tdeck    # a board built twice from clean, its images compared byte for byte
 tools/worktree.py new NAME    # .claude/worktrees/NAME, builds and tests as is; `rm NAME` removes it
 tools/worktree.py prune       # removes every worktree whose work is on dev and nobody works in
+tools/prune_branches.py --dry-run  # the branches on origin, gitlab and here whose tip is on dev or master
 ```
 
 - **A board's image builds in Docker** (the board stage of
@@ -150,7 +151,10 @@ tools/worktree.py prune       # removes every worktree whose work is on dev and 
   `tools/worktree.py prune` (`.claude/settings.json`'s hook); it keeps a tree
   with changes, unlanded commits, a process working in it or running its
   tools, or one made in the last two hours (a worker between commands holds
-  no process).
+  no process). A push of dev or master then runs `tools/prune_branches.py`,
+  which deletes on origin, gitlab and here every branch whose tip is on
+  origin/dev or origin/master, but master, dev, next and a branch a worktree
+  has checked out.
 - **Every turn re-reads the whole conversation**, so a session's cost is turns ×
   context. Find code with `grep -n`, then read the range you need; never read a
   file over ~20 KB whole, and never read session transcripts under `~/.claude`.
