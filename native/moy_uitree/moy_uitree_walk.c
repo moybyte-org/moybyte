@@ -3079,9 +3079,9 @@ static void flow_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k,
     KIDS(k, g)
     if (nk < SPLIT_CELLS && flow_shown(e, g, model, row))
         kids[nk++] = g;
-    int32_t span = split_spans(e, N, model, row, room, gap, 1, SPLIT_CELLS, spans, &nz);
+    split_spans(e, N, model, row, room, gap, 1, SPLIT_CELLS, spans, &nz);
     for (int i = 0, at = 0; i < nk; i++) {
-        int32_t w = !across ? room : i < nz && i < nk - 1 ? spans[i] : span - at;
+        int32_t w = !across ? room : i < nz && i < nk - 1 ? spans[i] : room - at;   // the last: the rest
         if (across && i >= nz)
             w = 0;
         hs[i] = w > 0 ? flow_h(e, c, s, kids[i], model, row, x + (across ? at : 0), y, w) : 0;
@@ -3094,7 +3094,7 @@ static void flow_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k,
     }
     int grouped = moy_ui_api_group_row(c, s, h + 2 * pad);
     for (int i = 0, at = 0; i < nk; i++) {
-        int32_t w = !across ? room : i < nz && i < nk - 1 ? spans[i] : span - at;
+        int32_t w = !across ? room : i < nz && i < nk - 1 ? spans[i] : room - at;   // the last: the rest
         if (across && (i >= nz || w <= 0))
             continue;
         if (i && (N->lit & SP_RULE)) {
@@ -3131,7 +3131,8 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
     int pad = gap_px(e, N->btn), gap = gap_px(e, N->nbtn), nz;
     int32_t r[4], spans[SPLIT_CELLS];
     moy_ui_inset32(e->rect, pad, pad, r);
-    int32_t span = split_spans(e, N, model, row, across ? r[2] : r[3], gap, across, SPLIT_CELLS, spans, &nz);
+    int32_t room = across ? r[2] : r[3];
+    int32_t span = split_spans(e, N, model, row, room, gap, across, SPLIT_CELLS, spans, &nz);
     int kids[SPLIT_CELLS], nk = 0;
     KIDS(k, g)
     if (nk < SPLIT_CELLS && uit_shown(e, g, model, row))
@@ -3154,7 +3155,7 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
     int32_t at = 0;
     for (int i = 0; i < nk && i < nz; i++) {
         int g = kids[i];
-        int32_t sz = i < nk - 1 ? spans[i] : span - at, y = r[1] + at;
+        int32_t sz = i < nk - 1 ? spans[i] : room - at, y = r[1] + at;   // the last: the rest
         if (over > 0) {
             int32_t m[5];
             sz = i < nk - 1 ? spans[i] : 0;
