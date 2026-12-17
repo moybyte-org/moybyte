@@ -440,11 +440,12 @@ struct uit {
     int16_t page_tabs, page_tabs_now;   // the tabs node the band names (hint=) drawn last frame / this frame, else -1
     uint16_t page_tabs_gen;
     uint8_t in_pop;             // drawing a popover's body: a split there lays out as its cells (`_pop_split`)
+    uint8_t in_scroll;          // depth inside ui.scroll: prose text_views flow inline, canvases/editors
+                                // clip to c->page (in the padding before pop_hints)
     const uint8_t *pop_hints;   // a bare page's band, drawn in its shown popover's body (`draw_popover`)...
     size_t pop_hints_n;         // ...its bytes, 0 none
     uint8_t in_foot;            // drawing a stacked foot: its fields bare, on the hints' lead (`draw_foot`)
     uint8_t in_flow;            // drawing a child of a flow row into its cell (`draw_flow_row`)
-    uint8_t in_scroll;          // depth inside ui.scroll: prose text_views flow inline, canvases/editors clip to c->page
     int16_t foot;               // the page's shown foot this frame, or -1
     int32_t page_gen;           // the gen the last frame's page carried, or -1 (none)
     int32_t foot_r[4];          // its rect
