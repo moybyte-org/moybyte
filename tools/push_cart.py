@@ -962,7 +962,10 @@ def push_folder(b, board_dir, local, folder):
     """The cart folder `local` pushed into the board's store as `folder`,
     rescanned and recorded as made on the console (`CONSENT`), as a cable
     push is. True where the store had no `folder` before, so the caller
-    removes it after (`remove_folders`)."""
+    removes it after (`remove_folders`). A store without the room raises
+    StoreFull, naming what the cart needs and what the store has free, before
+    a byte is sent where the board can say (`check_room`); a push the store
+    fills part way takes the folder it began back off."""
     import contextlib
     import io
     had = {f for f, _m in (store_folders(b) or ())}
@@ -972,8 +975,15 @@ def push_folder(b, board_dir, local, folder):
     link = raw_link(b, board_config.load(board_dir)["serial"])
     if not install(b, HELPERS):
         raise RuntimeError("could not install the upload helpers")
-    with contextlib.redirect_stdout(io.StringIO()):
-        push_files(b, {n: os.path.join(local, n) for n in names}, names, dest, link)
+    files = {n: os.path.join(local, n) for n in names}
+    check_room(b, files, names, dest)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            push_files(b, files, names, dest, link)
+    except StoreFull:
+        if folder not in had:
+            remove_folders(b, [folder])
+        raise
     b.pyval("len(ws.carts.synced() or ())", timeout=60)
     b.pyval(CONSENT % dest, timeout=60)
     return folder not in had

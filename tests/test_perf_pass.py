@@ -1059,6 +1059,25 @@ def test_a_chip_with_no_native_build_measures_the_wasm_module_alone(monkeypatch)
     assert not any(isinstance(s, tuple) and s[0] == "drop" for s in b.said)
 
 
+def test_a_cycle_whose_cart_the_store_cannot_hold_is_absent_and_says_why(monkeypatch):
+    """A card board on its internal store: the cart's push is refused with
+    what it needs and what the store has free, and the runtime's cycle
+    measures nothing (None) and says why, instead of failing the check."""
+    import push_cart
+
+    def full(_b, _d, local, folder):
+        raise push_cart.StoreFull("the cart does not fit: it needs 1.0 MB more "
+                                  "and the store at /moy has 0.5 MB free")
+    monkeypatch.setattr(push_cart, "push_folder", full)
+    st = pp.Stage(_Board(), "elecrow_p4", "firmware/x", log=lambda *a: None)
+    monkeypatch.setattr(st, "cycle", lambda *a: pytest.fail("a cart not pushed was cycled"))
+    st._cycle_pushed("wasm", pp.COMPILED, pp.COMPILED_FOLDER, "/tmp/jet")
+    why = st.conditions["cycle_absent"]["wasm"]
+    assert "needs 1.0 MB more" in why and "0.5 MB free" in why
+    leak = [m for k, m in st.metrics.items() if k.startswith("leak wasm")]
+    assert leak and all(m["value"] is None for m in leak)
+
+
 @pytest.mark.parametrize("ran", ["wasm", None])
 def test_a_run_on_another_tier_than_asked_is_not_measured(monkeypatch, ran):
     import p4_perf

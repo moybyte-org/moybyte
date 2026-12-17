@@ -1428,8 +1428,16 @@ class Stage:
             shutil.rmtree(work, ignore_errors=True)
 
     def _cycle_pushed(self, runtime, title, folder, local):
+        """`title` pushed from `local` as `folder`, cycled and removed; a
+        store without the room for it (a card board on its internal store)
+        cycles nothing, and the condition `cycle_absent` says what it needs
+        and what the store has free."""
         import push_cart
-        fresh = push_cart.push_folder(self.b, self.board_dir, local, folder)
+        try:
+            fresh = push_cart.push_folder(self.b, self.board_dir, local, folder)
+        except push_cart.StoreFull as exc:
+            return self.cycle_absent(runtime, "the store has no room for %s: %s"
+                                     % (title, exc))
         try:
             self.cycle(runtime, title)
         finally:
