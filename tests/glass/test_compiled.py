@@ -1933,6 +1933,13 @@ def big_push_skips_when_current_and_sends_when_changed(board, board_dir):
 
     ser = board_config.load(board_dir)["serial"]
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
+    # A store without the room is the board's storage, as for Doom: a 16 MB
+    # P4's internal store, with no card in the slot, holds no doom1.wad.
+    st = board.pyval("__import__('os').statvfs(%r)" % root, timeout=30, strict=True)
+    if st[0] * st[3] < BIG_PUSH_SIZE:
+        shutil.rmtree(tmp, ignore_errors=True)
+        pytest.skip("the cart store at %s has %d bytes free and the file is %d: "
+                    "the store cannot hold it" % (root, st[0] * st[3], BIG_PUSH_SIZE))
     dest = root.rstrip("/") + "/" + BIG_PUSH_NAME
     file_dest = dest + "/big.bin"
     try:
