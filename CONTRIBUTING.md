@@ -61,9 +61,9 @@ make preflight      # what CI runs, in CI's order: the gate before you push
 .venv/bin/python tools/simulate_desktop.py   # the console itself, on your PC
 ```
 
-The host side needs Python 3.10 or 3.11 (preflight tests 3.11), a C compiler and git:
-the simulator runs the boards' C library, and `make test` builds a desktop
-MicroPython. `make preflight` runs `tools/preflight.sh`, which needs Docker: it
+The host side needs Python 3.10 or newer (preflight tests 3.11), a C compiler,
+CMake and git: the simulator runs the boards' C library and their WebAssembly
+engine, and `make test` builds a desktop MicroPython. `make preflight` runs `tools/preflight.sh`, which needs Docker: it
 runs the host suite in CI's own image (ubuntu 26.04, Python 3.11,
 `tools/ci_image/`), and `--native` runs it on your OS instead. It adds the
 browser lane when your change reaches the web console and every board's image

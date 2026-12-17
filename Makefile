@@ -65,6 +65,14 @@ setup: hooks
 # prints a note and the host runs silent (which, since the check above, is the
 # smaller half of what a missing compiler costs).
 	$(PYTHON) -m runtime.audio_binding
+# CMake builds the boards' WebAssembly engine for the host (runtime/host/
+# wasm_binding.py) on the first compiled cart; without it the host has no
+# compiled carts, and the suite's tests that play one fail. Said here, as above.
+	@command -v cmake >/dev/null 2>&1 || { \
+	  echo ""; \
+	  echo "  ^^ no cmake: compiled (wasm) carts will not run on the host, and"; \
+	  echo "     'make test' fails the tests that play one. Install cmake."; \
+	  echo ""; }
 
 # The repository's git hooks (tools/githooks/): a push of dev or master
 # carries a commit a green preflight stamped (tools/preflight_stamp.py), and a

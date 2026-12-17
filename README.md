@@ -89,10 +89,16 @@ make test                                        # pytest
 .venv/bin/python tools/simulate_desktop.py       # boots the launcher
 ```
 
-You need Python 3.10+ and a C compiler (`cc` or `gcc` on PATH, or `$CC`): the
-simulator draws, plays audio and runs Lua through the same C library as the
-boards. Debian/Ubuntu `sudo apt install build-essential`, Fedora
-`sudo dnf install gcc`, macOS `xcode-select --install`.
+You need Python 3.10+ with its `venv` module, git, a C compiler (`cc` or `gcc`
+on PATH, or `$CC`) and CMake: the simulator draws, plays audio and runs Lua
+through the same C library as the boards, and builds the boards' WebAssembly
+engine for compiled carts with CMake (without it, compiled carts do not run on
+the host and the tests that play them fail). Debian/Ubuntu
+`sudo apt install build-essential cmake git python3-venv`, Fedora
+`sudo dnf install gcc cmake git`, macOS `xcode-select --install` and
+`brew install cmake`. `make test` builds a desktop MicroPython and runs the
+whole host suite, which takes many minutes; `.venv/bin/python -m pytest
+tests/<file>.py` runs one file.
 
 Arrows or WASD move, Z or Space is A, X is B, Enter runs, Super (Cmd, the
 Windows key) opens the menu, Esc quits the simulator. The mouse is the
@@ -108,8 +114,8 @@ touchscreen. Pick **Make** on the launcher to open the editor on any cart.
 # a headless tour, recorded to a GIF (how the GIFs above are made)
 .venv/bin/python tools/simulate_desktop.py --demo --gif demo.gif
 
-# the browser build (downloads emsdk on its first run)
-cd firmware/web_runner && ./build.sh && python serve.py
+# the browser build (downloads emsdk on its first run), served at http://localhost:8321/
+cd firmware/web_runner && ./build.sh && ../../.venv/bin/python serve.py
 ```
 
 `--cart` copies a cart from outside the cart store (`~/.moybyte/projects/`) the
