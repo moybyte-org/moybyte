@@ -92,22 +92,22 @@ GEM_SPECS = [
 # Each node records t (seconds into the shot), world (x, y) foot anchor, facing dir (-1 left, +1 right), depth
 # plane ("island" = under 06_castle_hill, px=0.52; "hidden"; "behind_hill" = under 06_castle_hill on its own
 # plane, px=0.88; "terrace" = the Moy plane over it), and size tier ("far" = 16 px, "near" = 32 px).
-ZIP_RUN0, ZIP_POP, ZIP_LEAP, ZIP_SKID, ZIP_RUN1 = 0.40, 6.00, 6.0 + 2 / 12, 6.0 + 4 / 12, 6.50
+ZIP_RUN0, ZIP_POP, ZIP_LEAP, ZIP_SKID, ZIP_RUN1 = 0.40, 6.75, 6.75 + 2 / 12, 6.75 + 4 / 12, 7.25
 ZIP_ROUTE = [
     {"t": 0.400, "x": 266, "y": 110, "dir": -1, "plane": "island",      "size": "far"},
     {"t": 0.750, "x": 223, "y": 111, "dir": -1, "plane": "island",      "size": "far"},
     {"t": 0.960, "x": 225, "y": 120, "dir":  1, "plane": "island",      "size": "far"},
     {"t": 1.205, "x": 255, "y": 120, "dir":  1, "plane": "island",      "size": "far"},
     {"t": 1.380, "x": 243, "y": 128, "dir": -1, "plane": "island",      "size": "far"},
-    {"t": 1.695, "x": 255, "y": 148, "dir":  1, "plane": "island",      "size": "far"},
-    {"t": 2.045, "x": 244, "y": 170, "dir": -1, "plane": "island",      "size": "far"},
-    {"t": 2.325, "x": 223, "y": 184, "dir": -1, "plane": "island",      "size": "far"},
-    {"t": 2.465, "x": 212, "y": 176, "dir": -1, "plane": "island",      "size": "far"},
-    {"t": 2.885, "x": 180, "y": 174, "dir": -1, "plane": "island",      "size": "far"},
-    {"t": 3.025, "x": 168, "y": 175, "dir": -1, "plane": "island",      "size": "far"},
-    {"t": 3.200, "x": 142, "y": 178, "dir": -1, "plane": "island",      "size": "far"},
-    {"t": 3.210, "x": 142, "y": 178, "dir": -1, "plane": "hidden",      "size": "far"},
-    {"t": ZIP_POP - 0.05, "x": 161, "y": 203, "dir": -1, "plane": "hidden",      "size": "near"},
+    {"t": 2.445, "x": 255, "y": 148, "dir": -1, "plane": "island",      "size": "far"},
+    {"t": 2.795, "x": 244, "y": 170, "dir": -1, "plane": "island",      "size": "far"},
+    {"t": 3.300, "x": 223, "y": 184, "dir": -1, "plane": "island",      "size": "far"},
+    {"t": 3.420, "x": 212, "y": 176, "dir": -1, "plane": "island",      "size": "far"},
+    {"t": 3.700, "x": 180, "y": 174, "dir": -1, "plane": "island",      "size": "far"},
+    {"t": 3.810, "x": 168, "y": 175, "dir": -1, "plane": "island",      "size": "far"},
+    {"t": 3.950, "x": 142, "y": 178, "dir": -1, "plane": "island",      "size": "far"},
+    {"t": 3.960, "x": 142, "y": 178, "dir": -1, "plane": "hidden",      "size": "far"},
+    {"t": ZIP_POP - 0.05, "x": 161, "y": 190, "dir": -1, "plane": "hidden",      "size": "near"},
     {"t": ZIP_LEAP + 0.02, "x": 158, "y": 175, "dir": -1, "plane": "behind_hill", "size": "near"},
     {"t": ZIP_LEAP + 1 / 12, "x": 159, "y": 166, "dir": -1, "plane": "terrace", "size": "near"},
     {"t": ZIP_SKID, "x": 161, "y": 179, "dir": -1, "plane": "terrace",  "size": "near"},
@@ -121,14 +121,14 @@ ZIP_SMOKE_PUFFS = [
     {"t": 0.820, "x": 224, "y": 110, "plane": "island",  "sz": 0},
     {"t": 1.100, "x": 242, "y": 118, "plane": "island",  "sz": 0},
     {"t": 1.415, "x": 244, "y": 127, "plane": "island",  "sz": 0},
-    {"t": 1.730, "x": 255, "y": 147, "plane": "island",  "sz": 0},
-    {"t": 2.080, "x": 245, "y": 168, "plane": "island",  "sz": 0},
-    {"t": 2.360, "x": 225, "y": 182, "plane": "island",  "sz": 0},
-    {"t": 2.605, "x": 200, "y": 173, "plane": "island",  "sz": 0},
-    {"t": 2.780, "x": 188, "y": 172, "plane": "island",  "sz": 0},
-    {"t": 2.955, "x": 176, "y": 172, "plane": "island",  "sz": 0},
-    {"t": 3.120, "x": 168, "y": 172, "plane": "island",  "sz": 1},
-    {"t": 3.300, "x": 152, "y": 168, "plane": "island",  "sz": 1},
+    {"t": 2.480, "x": 255, "y": 147, "plane": "island",  "sz": 0},
+    {"t": 2.830, "x": 245, "y": 168, "plane": "island",  "sz": 0},
+    {"t": 3.330, "x": 225, "y": 182, "plane": "island",  "sz": 0},
+    {"t": 3.530, "x": 200, "y": 173, "plane": "island",  "sz": 0},
+    {"t": 3.640, "x": 188, "y": 172, "plane": "island",  "sz": 0},
+    {"t": 3.745, "x": 176, "y": 172, "plane": "island",  "sz": 0},
+    {"t": 3.840, "x": 168, "y": 172, "plane": "island",  "sz": 1},
+    {"t": 4.050, "x": 152, "y": 168, "plane": "island",  "sz": 1},
     {"t": ZIP_SKID, "x": 172, "y": 180, "plane": "terrace", "sz": 1},
     {"t": ZIP_SKID + 0.05, "x": 169, "y": 179, "plane": "terrace", "sz": 2},
     {"t": ZIP_SKID + 0.12, "x": 166, "y": 177, "plane": "terrace", "sz": 2},
@@ -2028,10 +2028,13 @@ def make_game_machine() -> PixelBuf:
     b.line(A_BTN_X - 2, A_BTN_Y - 2, A_BTN_X + 2, A_BTN_Y - 2, 36, 2)
     b.set(A_BTN_X + 1, A_BTN_Y - 2, 7, 3)
 
-    # Lower stone base: small recessed cartridge slot far-left (clear of centred two-seat bench!)
-    b.rect(57, 155, 8, 6, 28, 2)
-    b.rect(58, 156, 6, 4, 1, 0)
-    b.line(57, 155, 64, 155, 37, 2)
+    # Lower stone base: a small louvred vent far-left (clear of centred two-seat bench; the cartridge slot
+    # is in the right flank)
+    b.rect(57, 155, 8, 6, 50, 1)
+    b.line(58, 156, 63, 156, 1, 0)
+    b.line(58, 157, 63, 157, 51, 1)
+    b.line(58, 158, 63, 158, 1, 0)
+    b.line(58, 159, 63, 159, 51, 1)
     b.line(57, 161, 64, 161, 0, 1)
 
     # Centred two-step wooden bench wide enough for two Moys (x=67..97, centre=82, top y=154 -> A at mid-body height)

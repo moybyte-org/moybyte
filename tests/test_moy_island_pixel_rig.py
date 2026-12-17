@@ -129,3 +129,11 @@ def test_wide_moy_is_the_shell_mascot(rig):
 def test_sheets_json_is_valid_json(built, rig):
     _, doc = built
     assert json.loads(rig.sheets_json(doc)) == json.loads(json.dumps(doc))
+
+
+def test_the_map_markers_hop_divides_the_maps_loop(built):
+    """The film's held map loops every 20 s (240 ticks at 12 fps): the wide Moy's hop row, its marker, fits it a
+    whole number of times."""
+    _, doc = built
+    hop = next(r for r in doc["characters"]["moy"]["wide"]["rows"] if r["pose"] == "hop")
+    assert 240 % sum(f["hold"] for f in hop["frames"]) == 0
