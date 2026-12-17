@@ -179,15 +179,22 @@ def has_card(board):
     return "card" in board_caps.facts(os.path.join(ROOT, BOARDS[board]))
 
 
-def off_card(board, carts_root, status=None):
+# The board's Settings' Use SD card as its kernel keeps it (moy_kernel.card,
+# native/moy_kernel/moy_boot.h): on where the image keeps no such switch.
+CARD_KEPT = "getattr(__import__('moy_kernel'), 'card', lambda: True)()"
+
+
+def off_card(board, carts_root, status=None, card_on=True):
     """Why a push to `carts_root` misses the card, or None. On a board with a
     card, a store outside it is the internal one the console booted on, and a
     cart pushed there is not on the card at the next boot that uses it.
     `status` is the board's card_store.STATUS where it has one: "mounted"
     means the card mounted and its store failed (the console falls back,
-    card_store.carts_loader), anything else that the card did not mount."""
+    card_store.carts_loader), anything else that the card did not mount.
+    `card_on` False: Settings turned the card off, so the internal store is
+    the one every boot uses, and a push there misses nothing."""
     root = carts_root.rstrip("/") + "/"
-    if not has_card(board) or root.startswith(CARD_MOUNT + "/"):
+    if not has_card(board) or root.startswith(CARD_MOUNT + "/") or not card_on:
         return None
     if status == "mounted":
         return ("%s's card mounted, but its console is on the internal store "
@@ -1075,7 +1082,8 @@ def _push(a, cart, names, local, work):
         why = root and off_card(a.board, root)
         if why:
             why = off_card(a.board, root, b.pyval(
-                "__import__('card_store').STATUS", timeout=20))
+                "__import__('card_store').STATUS", timeout=20),
+                b.pyval(CARD_KEPT, timeout=20) is not False)
             if not a.internal:
                 sys.exit("NOT PUSHED: %s. Reset the board so its console boots "
                          "on the card, or pass --internal to push to the "
