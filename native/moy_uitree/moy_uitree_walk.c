@@ -3093,6 +3093,40 @@ static void flow_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k,
         }
     }
     int grouped = moy_ui_api_group_row(c, s, h + 2 * pad);
+    int has_cards = 0;
+    if (!grouped) {
+        for (int i = 0; i < nk; i++)
+            if (NODE(kids[i])->kind == UIT_GROUP && NODE(kids[i])->lit == 1)
+                has_cards = 1;
+    }
+    if (has_cards) {
+        // Align card columns with mua_card_of(c): exact same left/right inset
+        // and vertical gap from MOY_UI_K_GROUP metrics (also clears the scrollbar).
+        int mn;
+        const int16_t *gm = moy_ui_metrics(MOY_UI_K_GROUP, &mn);
+        int32_t inset = gm[MOY_UI_M_GROUP_INSET] * e->fs - (c->cls ? e->fs : 0);
+        x = c->page.x + inset + pad;
+        room = c->page.w - 2 * inset - 2 * pad;
+        if (room < 1)
+            room = 1;
+        h = 0;
+        split_spans(e, N, model, row, room, gap, 1, SPLIT_CELLS, spans, &nz);
+        for (int i = 0, at = 0; i < nk; i++) {
+            int32_t w = !across ? room : i < nz && i < nk - 1 ? spans[i] : room - at;
+            if (across && i >= nz)
+                w = 0;
+            hs[i] = w > 0 ? flow_h(e, c, s, kids[i], model, row, x + (across ? at : 0), y, w) : 0;
+            if (across) {
+                h = hs[i] > h ? hs[i] : h;
+                at += w + gap;
+            } else {
+                h += hs[i] + (i ? gap : 0);
+            }
+        }
+        // moy_ui_api_group_card adds MOY_UI_M_GROUP_GAP above the next card;
+        // add only the 1px card-ring clearance here so gaps match identically.
+        step_gap = c->cls ? e->fs : 0;
+    }
     for (int i = 0, at = 0; i < nk; i++) {
         int32_t w = !across ? room : i < nz && i < nk - 1 ? spans[i] : room - at;   // the last: the rest
         if (across && (i >= nz || w <= 0))
@@ -3841,10 +3875,26 @@ static int flow_shown(uit_t *e, int g, int model, int row)
 
 static int32_t len_of(uit_t *e, int t, int model, int row, int32_t dflt);
 
-// The gap between a column's children: its group's gap=, else a small one.
+// The gap between a column's children: its group's gap=, else a small one
+// (card columns keep slightly wider vertical rhythm).
 static int32_t col_gap(uit_t *e, int k, int model, int row)
 {
-    return space_of(e, NODE(k)->t_value, model, row, 2);
+    int dflt = NODE(k)->lit == 1 ? ((e->flags & UIT_F_DESK) ? 6 : 4) : 2;
+    return space_of(e, NODE(k)->t_value, model, row, dflt);
+}
+
+static int32_t col_card_pad(const uit_t *e, int k)
+{
+    if (NODE(k)->lit != 1)
+        return 0;
+    return (e->flags & UIT_F_DESK) ? 8 : 6 * e->fs;
+}
+
+static int32_t te_ring_pad(const uit_t *e, int k)
+{
+    if (!(NODE(k)->lit & TE_RING))
+        return 0;
+    return e->fs + ((e->flags & UIT_F_DESK) ? 6 : 3 * e->fs);
 }
 
 static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, int model, int row,
@@ -3854,12 +3904,14 @@ static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
 static int32_t col_h_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
                         int32_t x, int32_t y, int32_t w)
 {
+    int32_t pad = col_card_pad(e, k);
+    int32_t iw = w - 2 * pad > 1 ? w - 2 * pad : 1;
     int32_t h = 0;
     int n = 0;
     KIDS(k, g)
     if (flow_shown(e, g, model, row))
-        h += flow_h(e, c, s, g, model, row, x, y, w) + (n++ ? col_gap(e, k, model, row) : 0);
-    return h;
+        h += flow_h(e, c, s, g, model, row, x + pad, y + pad, iw) + (n++ ? col_gap(e, k, model, row) : 0);
+    return n ? h + 2 * pad : 0;
 }
 
 static int32_t flow_row(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row, int dry);
@@ -3908,7 +3960,7 @@ static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
         moy_ui_api_text_face(s, 0, e->fs, m);
         int32_t lh = m[2] > 0 ? m[2] : 8 * e->fs;
         int32_t nl = d != NULL && d->nl > 0 ? d->nl : 1;
-        return nl * lh + ((NODE(g)->lit & TE_RING) ? 2 * e->fs : 0);
+        return nl * lh + 2 * te_ring_pad(e, g);
     }
     case UIT_RULE:
         return 0;                       // a row's rule: as tall as the row it divides
@@ -3919,18 +3971,34 @@ static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
 static void flow_draw(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, int model, int row,
                       const int32_t r[4]);
 
+static int scroll_clip_push(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, int32_t saved[4]);
+static void scroll_clip_pop(const moy_ui_sink_t *s, const int32_t saved[4]);
+
 // A column down `r`: each child its own height, a small gap between.
 static void col_draw(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
                      const int32_t r[4])
 {
-    int32_t y = r[1];
+    int32_t pad = col_card_pad(e, k);
+    if (pad > 0) {
+        moy_ui_box_t box = {(int16_t)r[0], (int16_t)r[1], (int16_t)r[2], (int16_t)r[3]};
+        int desk = (c->cls ? (MOY_UI_DESK | MOY_UI_CARDED) : 0) | (c->win == 1 ? MOY_UI_WINDOW : 0);
+        int32_t saved[4];
+        if (!e->in_scroll || scroll_clip_push(c, s, saved)) {
+            moy_ui_group_band(s, box, box, 1, e->fs, desk);
+            moy_ui_group_end(s, box, box, 0, e->fs, desk);
+        }
+        if (e->in_scroll)
+            scroll_clip_pop(s, saved);
+    }
+    int32_t ix = r[0] + pad, iw = r[2] - 2 * pad > 1 ? r[2] - 2 * pad : 1;
+    int32_t y = r[1] + pad;
     KIDS(k, g) {
         if (!flow_shown(e, g, model, row))
             continue;
-        int32_t h = flow_h(e, c, s, g, model, row, r[0], y, r[2]), cell[4] = {r[0], y, r[2], h};
+        int32_t h = flow_h(e, c, s, g, model, row, ix, y, iw), cell[4] = {ix, y, iw, h};
         if (NODE(g)->kind == UIT_BUTTON && !(NODE(g)->btn & BT_GROW)) {
             int32_t bw = button_w(e, c, s, g, model, row);
-            cell[2] = bw < r[2] ? bw : r[2];    // a button its natural width (a grow= one across)
+            cell[2] = bw < iw ? bw : iw;        // a button its natural width (a grow= one across)
         }
         flow_draw(e, c, s, g, model, row, cell);
         y += h + col_gap(e, k, model, row);
@@ -5247,7 +5315,7 @@ static void draw_node(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
             moy_ui_api_text_face(s, 0, e->fs, m);
             int32_t lh = m[2] > 0 ? m[2] : 8 * e->fs;
             int32_t nl = d->nl > 0 ? d->nl : 1;
-            int32_t hpx = nl * lh + ((N->lit & TE_RING) ? 2 * e->fs : 0);
+            int32_t hpx = nl * lh + 2 * te_ring_pad(e, k);
             int32_t su = (e->flags & UIT_F_DESK) ? 1 : e->fs;
             const char *key = uit_str(e, N->key);
             moy_ui_over_t o;
@@ -6545,6 +6613,7 @@ static UIT_OWN_FRAME void draw_text_editor(uit_t *e, moy_ui_ctx_t *c, const moy_
     uit_doc_t *d = te_doc(e, k);
     if (d == NULL)
         return;
+    put_rect(e, k, r);
     const uit_node_t *N = NODE(k);
     const char *key = uit_str(e, N->key);
     moy_ui_span_t id = span_of(key, strlen(key));
@@ -6560,6 +6629,14 @@ static UIT_OWN_FRAME void draw_text_editor(uit_t *e, moy_ui_ctx_t *c, const moy_
         fill_token(s, x, y + fs, fs, h - 2 * fs, MOY_UI_T_BORDER);
         fill_token(s, x + w - fs, y + fs, fs, h - 2 * fs, MOY_UI_T_BORDER);
         x += fs, y += fs, w -= 2 * fs, h -= 2 * fs;
+        int32_t rpad = (e->flags & UIT_F_DESK) ? 6 : 3 * fs;
+        if (w > 2 * rpad && h > 2 * rpad) {
+            fill_token(s, x, y, w, rpad, ground);
+            fill_token(s, x, y + h - rpad, w, rpad, ground);
+            fill_token(s, x, y + rpad, rpad, h - 2 * rpad, ground);
+            fill_token(s, x + w - rpad, y + rpad, rpad, h - 2 * rpad, ground);
+            x += rpad, y += rpad, w -= 2 * rpad, h -= 2 * rpad;
+        }
     }
     int32_t m[3];
     moy_ui_api_text_face(s, 0, fs, m);
@@ -6590,13 +6667,14 @@ static UIT_OWN_FRAME void draw_text_editor(uit_t *e, moy_ui_ctx_t *c, const moy_
     int32_t opt[MOY_UI_TXO_LEN] = MOY_UI_TXO_DEFAULTS, b[4], out[2] = {0, 0};
     opt[MOY_UI_TXO_WRAP] = d->wrap;
     opt[MOY_UI_TXO_SYNTAX] = d->lang;
-    opt[MOY_UI_TXO_MARK] = 1;           // the caret's line marked
+    int ro_ring = d->read_only && (N->lit & TE_RING);
+    opt[MOY_UI_TXO_MARK] = ro_ring ? 0 : 1; // the caret's line marked (hidden on read-only code cards)
     opt[MOY_UI_TXO_PAN] = 1;            // the wheel across pans its columns
     opt[MOY_UI_TXO_BG] = ground;
     opt[MOY_UI_TXO_ERR_LINE] = te_error(e, k, &err);
     opt[MOY_UI_TXO_GUTTER] = gutter;
-    opt[MOY_UI_TXO_CARET_LINE] = d->row;
-    opt[MOY_UI_TXO_CARET_COL] = d->col;
+    opt[MOY_UI_TXO_CARET_LINE] = ro_ring ? -1 : d->row;
+    opt[MOY_UI_TXO_CARET_COL] = ro_ring ? -1 : d->col;
     if (uit_doc_sel_bounds(d, b)) {
         opt[MOY_UI_TXO_SEL_R0] = b[0], opt[MOY_UI_TXO_SEL_C0] = b[1];
         opt[MOY_UI_TXO_SEL_R1] = b[2], opt[MOY_UI_TXO_SEL_C1] = b[3];
@@ -6771,7 +6849,16 @@ int uit_te_view(uit_t *e, const char *key, int32_t out[UIT_TE_N])
 int uit_te_drawn(const uit_t *e, const char *key)
 {
     int k = e->te_node;
-    return k >= 0 && k < e->nnodes && e->nodes[k].kind == UIT_TEXT_EDITOR && !strcmp(uit_str(e, e->nodes[k].key), key);
+    if (k >= 0 && k < e->nnodes && e->nodes[k].kind == UIT_TEXT_EDITOR && !strcmp(uit_str(e, e->nodes[k].key), key))
+        return 1;
+    if (!e->rects)
+        return 0;
+    for (int i = 0; i < e->nnodes; i++) {
+        if (e->nodes[i].kind == UIT_TEXT_EDITOR && e->rects[4 * i + 2] >= 0 &&
+            !strcmp(uit_str(e, e->nodes[i].key), key))
+            return 1;
+    }
+    return 0;
 }
 
 // Node `k` in its rect: the rect recorded, the node drawn there (in a placement, only the
