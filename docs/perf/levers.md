@@ -103,7 +103,6 @@ and `PERF` lines split it by stage, `HITCH` names the stage of a frame over
 | A cart's machine code in PSRAM | the auto-native compile's code goes to a PSRAM block and runs through the page's I-bus alias, so a Python cart takes no internal SRAM for it; the code runs through the I-cache like flash code, a frame cost within a few percent (the A/B is on #360) | `1ad07d5a1` 2026-12-05 (#360) | `tools/patch_native_code_psram.py`, taken by each S3 board with PSRAM |
 | QIO flash | the S3 boards read their flash over four data lines where DIO had two, so every instruction-cache miss (the firmware, frozen bytecode, a saved copy's native code, a compiled cart in place) refills at twice the rate; the second-stage bootloader switches the chip, so a board that took the image by OTA reads in DIO until a cable flash (the A/B is on #320) | 2026-12-09 (#320) | each S3 board's `sdkconfig.board` |
 | A lean XIP module | a compiled cart's module runs in place on the chip's own f32, i32 and i64 instructions, its fixed-size memory checked against a constant and its own functions called directly, so in place costs a few percent against a relocated module (the A/B is on #320) | `a543368b2` 2026-12-11, `8d0fcfa92` 2026-12-11 (#320) | `tools/wasm_module.py`'s `XIP_RUNTIME_OPS`, the fork's wamrc (`native/moy_wasm/README.md`) |
-| Code and rodata from PSRAM | on the Guition P4 the startup copies the app's text and rodata, the frozen console among them, out of flash into PSRAM (`CONFIG_SPIRAM_XIP_FROM_PSRAM`), so an instruction or constant miss fills over the 200 MHz hex PSRAM bus instead of the flash's: a Python cart's frame drops by about a fifth, while a Lua or compiled cart and the window drag hold, with no DSI underrun; it costs the image's size of PSRAM and the internal SRAM of the init and sleep code ESP-IDF then keeps in IRAM (the A/B and its costs are on #77); the Waveshare and Elecrow P4s have no A/B of their own and stay on flash | 2026-12-17 (#77) | the Guition P4's `sdkconfig.board` |
 
 What is left in `mp_map_lookup` after the map-lookup levers is the kid
 idiom's miss-before-hit, a VM question: do not re-price it as a cache size
@@ -156,6 +155,16 @@ miss; a method cache keyed by (type, name) is what would remove it.
   even in pure runs. A batch pays only when the append is C (`make_spr_gate`)
   or the pack is built once and handed whole to one call (`map()`); the C draw
   gates on the root canvas (`7c5c8cfe0`) took the dispatch slice instead.
+- **Code and rodata from PSRAM on the Guition P4** (`CONFIG_SPIRAM_XIP_FROM_PSRAM`,
+  A/B'd and taken back out 2026-12-17, #77): the startup copies the app's
+  text and rodata into PSRAM, and a Python cart's frame is shorter for it,
+  with no DSI underrun, but the copy takes the image's size of PSRAM and
+  the internal SRAM of the boot code ESP-IDF then keeps in IRAM. The
+  compiled carts no longer fit beside the desk: Jet Teapot at full width
+  and a blit565 run in front were refused for memory where the flash
+  image runs both. It needs that PSRAM found elsewhere first; the
+  light-sleep code is the only part of the IRAM cost that is not boot
+  code, and a Python cart reaches it through `machine.lightsleep()`.
 - **A native module's text in flash on the S3s, for speed** (prototyped
   2026-12-12, measured again 2026-12-15, #320): no faster than its text in
   PSRAM, which the same instruction cache fetches. A big module runs in

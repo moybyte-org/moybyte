@@ -250,8 +250,7 @@ plus the P4 extras `bt`/`union`/`cache`.
   but checked in: it is a panel fact),
   `sdkconfig.board` (the Waveshare's levers carried over: PSRAM 200MHz, L2
   256KB, DSI ISR in IRAM, hosted mempool in PSRAM, the WIFI_RMT set, rollback;
-  this board's own: code and rodata from PSRAM, #77; 16MB flash + this
-  board's partition CSV), `partitions-moybyte-guition-p4.csv`.
+  16MB flash + this board's partition CSV), `partitions-moybyte-guition-p4.csv`.
 - `modules/` (tracked): `boot.py`/`main.py`/`moybyte_shell.py` (the Guition
   S3's MODE-string shell), `guition_p4_smoke.py`, `moy_runtime.py` (`ROTATION` and the compositor it builds; `run_desktop` — this
   glass's arguments to `device/p4_desktop.py`, the P4 tier's body over the
