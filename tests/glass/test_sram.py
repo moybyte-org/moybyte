@@ -83,9 +83,10 @@ NET_OPEN = ("any(type(x).__name__ == '_Net' for d in "
 
 
 @needs("console", "lua", "net")
-@glass.xfail_on("guition_p4", reason="#257: its C6 runs Guition's ESP-Hosted "
-                "2.3.2 slave, which has no ESP-NOW shim, so a radio port's open "
-                "fails EIO with any heap (2026-12-01)")
+@glass.xfail_on("guition_p4", "elecrow_p4", reason="#257: the C6 runs its "
+                "vendor's ESP-Hosted slave (Guition's 2.3.2, Elecrow's 2.12.3), "
+                "which has no ESP-NOW shim, so a radio port's open fails EIO "
+                "with any heap (2026-12-01, the Elecrow 2026-12-17)")
 def test_the_radio_starts_under_a_grown_lua_heap(board, sram_grow):
     """A multiplayer cart whose heap has grown to its floor opens a radio
     port: the station starts and the port opens (an open that fails ends
