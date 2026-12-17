@@ -163,6 +163,23 @@ enum {
 #ifdef MOYCORE_SVC_BUDGET_KIB
 #define MOYCORE_SVC_BUDGET ((uint32_t)MOYCORE_SVC_BUDGET_KIB * 1024u)
 #endif
+// THE POOL (#389). A service's state makes and frees small blocks for as
+// long as it runs (a call's CallInfo, a string, a table's nodes), and made in
+// PSRAM's one heap each was cut from wherever the free run then started:
+// right after the cache or the run just made there, which that block's end
+// then left parted from the rest (a T-Deck's soak, a 36-byte CallInfo after
+// each dropped stamp, the room a paged load counts falling a stamp a round).
+// Every block of a state of at most MOYCORE_SVC_POOL_MAX bytes comes from a
+// pool of the services' own, made at boot before the VM's first area
+// (moycore_svc_reserve, from the kernel's reserve, as its small-block pool
+// is); a larger block, or one the full pool cannot take, comes from PSRAM as
+// before. A board without PSRAM keeps no pool: its states are internal RAM's.
+#define MOYCORE_SVC_POOL_BYTES (128u * 1024u)
+#define MOYCORE_SVC_POOL_MAX 2048u
+void moycore_svc_reserve(void);
+// (bytes in use at the high water, blocks the pool could not take); false,
+// both 0, where there is no pool.
+bool moycore_svc_pool_stats(size_t *high, uint32_t *misses);
 // THE COST. On a board whose services run in internal RAM (no PSRAM), what
 // a running service holds of it beside its state: its task's stack and
 // control block, its event queue, its row, its scripts' list and its

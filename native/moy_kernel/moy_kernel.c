@@ -872,6 +872,11 @@ bool moy_kpool_stats(size_t *high, uint32_t *misses) {
 
 #include <time.h>
 
+// The services' pool (native/moycore/moycore_svc.h, THE POOL); an image
+// without the Lua tier's services has none.
+void moycore_svc_reserve(void);
+#pragma weak moycore_svc_reserve
+
 static void moy_kernel_reserve(void) {
     // newlib's struct tm for this task, which its gmtime makes at the first
     // call and keeps while the task lives: mbedTLS's certificate check
@@ -892,6 +897,9 @@ static void moy_kernel_reserve(void) {
     }
     #endif
     moy_play_reserve(kernel_psram);
+    if (moycore_svc_reserve != NULL) {
+        moycore_svc_reserve();
+    }
     moy_aud_reserve();
     #ifdef MOY_KERNEL_PANEL
     moy_k_scr_reserve();
@@ -1079,6 +1087,25 @@ static bool trace_start(void) {
     return heap_trace_start(HEAP_TRACE_LEAKS) == ESP_OK;
 }
 
+// The record of the block at [at, at + size), as trace_print's lines.
+static void trace_one(const char *tag, uintptr_t at, uint32_t size) {
+    heap_trace_record_t r;
+    size_t n = heap_trace_get_count();
+    for (size_t i = 0; i < n; i++) {
+        if (heap_trace_get(i, &r) != ESP_OK || r.address == NULL
+            || (uintptr_t)r.address < at || (uintptr_t)r.address >= at + size) {
+            continue;
+        }
+        printf("HEAPWALK %s by 0x%08x %u", tag, (unsigned)(uintptr_t)r.address,
+               (unsigned)r.size);
+        for (int d = 0; d < CONFIG_HEAP_TRACING_STACK_DEPTH; d++) {
+            printf(" 0x%08x", (unsigned)(uintptr_t)r.alloced_by[d]);
+        }
+        printf("\n");
+        return;
+    }
+}
+
 // Each record of a block the walk holds, after the walk's lines.
 static void trace_print(const char *tag, const walk_t *w) {
     heap_trace_record_t r;
@@ -1244,6 +1271,9 @@ void moy_kernel_heapwalk_gaps(const char *tag) {
             printf("HEAPWALK %s gap by 0x%08x %u 0x%08x 0x%08x %s\n", tag,
                    (unsigned)g->top[k].at, (unsigned)g->top[k].size, (unsigned)g->top[k].w0,
                    (unsigned)moy_kmem_site_of(at), gap_owner(at));
+            #if CONFIG_HEAP_TRACING_STANDALONE
+            trace_one(tag, g->top[k].at, g->top[k].size);
+            #endif
         }
     }
     fflush(stdout);
