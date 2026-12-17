@@ -38,6 +38,10 @@ endif()
 
 list(APPEND MICROPY_DEF_BOARD
     MICROPY_HW_BOARD_NAME="Moybyte Zero (XIAO ESP32-S3)"
+    # Its radio link's frames leave at 1 Mbps: a T-Deck hears none of its
+    # 12M beam chunks at full power (native/moy_net/moy_link.c, THE BOARD'S
+    # RATE; docs/netplay_v1.md section 4).
+    MOY_LINK_DSSS=1
 )
 
 # No `btree`: the store is files on the board's LittleFS, and nothing on this

@@ -304,13 +304,21 @@ void moy_link_stop(void) {
 
 bool moy_wifi_txp_lowered(void);   // the WiFi driver's (moy_net.h)
 
+// THE BOARD'S RATE: a board whose OFDM frames its peers do not hear at its
+// full power, where its 1 Mbps frames arrive, names MOY_LINK_DSSS 1 in its
+// mpconfigboard.cmake (the XIAO ESP32-S3's: docs/netplay_v1.md §4).
+#ifndef MOY_LINK_DSSS
+#define MOY_LINK_DSSS 0
+#endif
+
 // The PHY rate a frame leaves at, but on a station whose join lowered its
 // power (moy_wifi_txp_lowered: a Super Mini's mismatched antenna), whose
-// frames above 1 Mbps its peers do not hear: that one sends at 1 Mbps,
-// whatever a match or a beam asks (docs/netplay_v1.md §4).
+// frames above 1 Mbps its peers do not hear, or on a board that names
+// MOY_LINK_DSSS: that one sends at 1 Mbps, whatever a match or a beam asks
+// (docs/netplay_v1.md §4).
 int moy_link_rate(int rate) {
     flush();
-    if (moy_wifi_txp_lowered()) {
+    if (MOY_LINK_DSSS || moy_wifi_txp_lowered()) {
         rate = WIFI_PHY_RATE_1M_L;
     }
     return esp_wifi_config_espnow_rate(WIFI_IF_STA, (wifi_phy_rate_t)rate);

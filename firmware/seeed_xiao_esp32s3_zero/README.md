@@ -531,6 +531,10 @@ webhost in its poll, so an open page is one connection to this board.
   held a page's frames to the router's beacons. The station stays associated, so the match plays on the
   router's channel, where a free console finds it by its probes.
 - **The page's address on the air is this board's MAC.**
+- **Its link's frames leave at 1 Mbps**, whatever rate the page asks
+  (`MOY_LINK_DSSS` in `mpconfigboard.cmake`): at the station's full power a
+  console hears none of this board's OFDM beam chunks, and every 1 Mbps one
+  (`docs/netplay_v1.md` section 4).
 - **Python carts play matches here as Lua carts do**: the browser's VM
   computes floats as the consoles' does (REPR_C singles), which the netplay
   doc makes part of the lockstep contract.
