@@ -2094,6 +2094,31 @@ def _ff_proof():
 """
 
 
+# moy_wasm.fit's (need, block, free, largest) for the cart titled %r: the
+# reading the launch's VM-stop verdict makes (native/moy_play/moy_play_stop.c),
+# which keeps the VM up where the need fits.
+_FIT = ("(lambda c: __import__('moy_wasm').fit(c['path'], c.get('main', 'main.wasm'), "
+        "c['memory']))(next(c for c in ws.carts.all if c.get('title') == %r))")
+
+
+def _fits_beside_the_vm(board, title):
+    """`title`, a compiled cart, keeps the VM up when it launches. A long
+    session's PSRAM can hold megabytes free in pieces too small for the
+    load's pages (moy_wasm_usable), and the launch then stops the VM for the
+    run, as it should; where it would, the board is booted first, which
+    gives it the headroom a boot has (the posted-shortfall check's
+    `_post_room` does the same)."""
+    fit = board.pyval(_FIT % title, strict=True)
+    if fit is None or (fit[0] <= fit[2] and fit[1] <= fit[3]):
+        return
+    print("\n%s needs %d B (a block of %d) beside the VM, which has %d (%d): a boot first"
+          % (title, fit[0], fit[1], fit[2], fit[3]))
+    on_glass.reboot(board, glass.BOARD_DIR)
+    fit = board.pyval(_FIT % title, timeout=20, strict=True)
+    assert fit[0] <= fit[2] and fit[1] <= fit[3], (
+        "a boot leaves %s no room beside the VM: %r" % (title, fit))
+
+
 def compiled_frames_go_to_the_glass_from_the_cart(board, title, fmt,
                                                   seconds=6.0):
     """The frame fold on a banded board, on the console's frame: run `title`
@@ -2106,6 +2131,7 @@ def compiled_frames_go_to_the_glass_from_the_cart(board, title, fmt,
     Returns the frames folded in `seconds`."""
     assert board.state().get("wifi_held") == rest_holders(board), \
         "WiFi is held: not a cart's state"
+    _fits_beside_the_vm(board, title)
     st = board.state()
     fps_was = board.pyval("ws.show_fps", strict=True)
     board.pyexec("ws.show_fps = True\nws._g['_bind_was'] = ws.front_bind\n"
@@ -2429,6 +2455,7 @@ def a_compiled_run_shows_its_frames_in_front(board, title, kind, seconds=4.0):
     frames shown."""
     assert board.state().get("wifi_held") == rest_holders(board), \
         "WiFi is held: not a cart's state"
+    _fits_beside_the_vm(board, title)
     line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
     assert line is not None and "no cart match" not in line, line
     crc = "__import__('binascii').crc32(ws.run.canvas._buf)"
