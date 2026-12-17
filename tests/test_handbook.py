@@ -956,13 +956,12 @@ def test_a_link_lights_where_the_keys_focus_it_and_not_where_a_finger_left_focus
             at = 2 * (row * cv.w + cx + x)
             out += bytes(cv._buf[at:at + 2 * w])
         return out
-    key("right")                                    # from the rail into the chapter
-    key("up")                                       # onto the link
+    key("right")                                    # from the rail directly onto the link in line with it
     assert e._focus_key() == "p1.0"
     lit = shot()
     ws.input_used("touch")
     touched = shot()
-    key("down")
+    key("left")                                     # back to the rail without scrolling the chapter
     assert e._focus_key() != "p1.0"
     elsewhere = shot()
     assert lit != elsewhere
@@ -1152,3 +1151,63 @@ def test_phase4_art_try_it_and_ten_recipes_open_in_editor(tmp_path):
     for _ in range(4):
         drv.frame(DT)
     assert "menu" in ws.wm.windows or ws.screen == "menu"
+
+
+def test_wheel_and_touch_drag_over_code_scroll_the_chapter(tmp_path):
+    """Wheel and touch drag over a non-overflowing code block fall through to
+    scroll the enclosing chapter."""
+    ws, drv, app = _book(tmp_path, "aabb", code=False)
+    e = app.engine
+    cx, cy, _w, ch = ws.wm.windows["handbook"].content_rect()
+    _next_step(ws, drv, app)
+    r = e._x.rect("c1")
+    assert r is not None and r[2] > 0 and r[3] > 0
+    px, py = cx + r[0] + r[2] // 2, cy + max(120, r[1] + 20)
+    sy0 = e.scroll_y("chapter")
+    ws.pointer.move(px, py)
+    drv.wheel(0, 3)
+    for _ in range(12):
+        drv.frame(DT)
+    sy1 = e.scroll_y("chapter")
+    assert sy1 > sy0, (sy0, sy1)
+    # Touch drag downward over the visible code block scrolls the chapter back up.
+    r = e._x.rect("c1")
+    vis_y = max(120, min(ch - 80, r[1] + r[3] // 2))
+    px, py = cx + r[0] + r[2] // 2, cy + vis_y
+    drv.touch(px, py)
+    drv.frame(DT)
+    for step_y in (py + 15, py + 35, py + 60):
+        drv.touch_drag(px, step_y)
+        drv.frame(DT)
+    drv.touch_up()
+    for _ in range(6):
+        drv.frame(DT)
+    assert e.scroll_y("chapter") < sy1
+
+
+def test_code_copy_menu_opens_at_click_point_clamped_to_screen(tmp_path):
+    """Right-clicking a code block in any step opens the copy popover at the
+    click point, clamped to the surface, never in the top-left corner."""
+    import handbook_app as H
+    ws, drv, app = _book(tmp_path, "aabb", code=False)
+    e = app.engine
+    cx, cy, cw, ch = ws.wm.windows["handbook"].content_rect()
+    _next_step(ws, drv, app)
+    r = e._x.rect("c1")
+    assert r is not None and r[2] > 0 and r[3] > 0
+    lx, ly = r[0] + r[2] // 2, r[1] + min(r[3] // 2, 40)
+    gx, gy = cx + lx, cy + ly
+    drv.secondary(gx, gy, True)
+    drv.frame(DT)
+    drv.secondary(gx, gy, False)
+    for _ in range(4):
+        drv.frame(DT)
+    assert H.s.menu
+    assert H.s.menu_at == "%d %d 1 1" % (lx, ly)
+    pr = e._ui.box("Copy")
+    assert pr is not None and pr[2] > 0 and pr[3] > 0
+    # Must be near the click point (not top-left 0, 0) and clamped inside content.
+    assert pr[0] >= 0 and pr[0] + pr[2] <= cw
+    assert pr[1] >= 0 and pr[1] + pr[3] <= ch
+    assert abs(pr[0] - lx) <= pr[2] + 32
+    assert abs(pr[1] - ly) <= pr[3] + 64
