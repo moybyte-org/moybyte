@@ -918,6 +918,7 @@ int moy_play_end(uint32_t run, int why) {
         r->proc = 0;
     }
     if (r->owner != 0u) {
+        moycore_lua_owner_ends(r->owner);   // the prediction before the layers
         moy_owner_end(r->owner);        // any loan the runtime's close left
         r->owner = 0;
     }

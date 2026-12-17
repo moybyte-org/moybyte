@@ -1114,6 +1114,14 @@ void moycore_lua_owner(uint32_t owner)
     g_owner_next = owner;
 }
 
+void moycore_lua_owner_ends(uint32_t owner)
+{
+    if (owner == 0u) return;
+    for (int i = 0; i < MOYCORE_RUNS; i++)
+        if (g_rows[i] != NULL && g_rows[i]->owner == owner)
+            moycore_layers_forget(&g_rows[i]->layers);
+}
+
 // `n` zeroed pixel bytes for the run: a BUF row on loan to its owner, or a
 // plain allocation (`*buf` 0) without one or when the glass refuses.
 static void *px_alloc(size_t n, uint8_t role, uint32_t *buf)

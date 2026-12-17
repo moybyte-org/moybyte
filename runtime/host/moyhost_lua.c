@@ -182,9 +182,8 @@ static int sel(host_lua *r)
 static void close_run(host_lua *r)
 {
     if (!sel(r)) return;
+    moycore_layers_forget(&RUN.layers);     // the prediction before the layers
     moycore_lua_close();
-    if (RUN.layers.blit_state)
-        mg_lr_forget((mg_lrestore_t *)RUN.layers.blit_state, &mg_copy_none);
     moycore_run_close(&RUN.c);
     G_ROWS[RUN.slot] = NULL;
     moycore_run_end(&RUN);
@@ -390,6 +389,11 @@ int hl_layer_pixels(host_lua *r, int i, void **pix, int *w, int *h)
 /* draw_layer through the screen canvas's layer restore (its `_lrs`, the
  * kernels' mg_lr_* state), as the boards' does, over the host's engine, which
  * refuses: the copy is synchronous. NULL is libmoy's plain copy. */
+static void hl_forget(void *st)
+{
+    mg_lr_forget((mg_lrestore_t *)st, &mg_copy_none);
+}
+
 static void hl_blit(void *st, moy_canvas *dst, const moy_canvas *src,
                     int cam_x, int cam_y, int edited)
 {
@@ -402,9 +406,9 @@ static void hl_blit(void *st, moy_canvas *dst, const moy_canvas *src,
 void hl_layer_restore(host_lua *r, void *state)
 {
     if (!LIVE(r)) return;
-    if (RUN.layers.blit_state)
-        mg_lr_forget((mg_lrestore_t *)RUN.layers.blit_state, &mg_copy_none);
+    moycore_layers_forget(&RUN.layers);
     RUN.layers.blit = state ? hl_blit : NULL;
+    RUN.layers.forget = state ? hl_forget : NULL;
     RUN.layers.blit_state = state;
 }
 

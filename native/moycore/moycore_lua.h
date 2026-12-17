@@ -253,6 +253,9 @@ int moycore_lua_layer(int i, moy_pixel **pix, int *w, int *h);
 // layer and image pixels are BUF rows on loan to it. 0 leaves them plain
 // allocations.
 void moycore_lua_owner(uint32_t owner);
+// The OWNER row `owner` is ending and its loans go back: every run row it
+// owns forgets its layer prediction first (moycore_layers_forget).
+void moycore_lua_owner_ends(uint32_t owner);
 
 // A scene's .moyscene text, copied, for the run's scene verbs
 // (moycore_scene.h, and a compiled cart's below), in the order the cart's

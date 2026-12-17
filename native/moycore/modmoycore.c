@@ -379,11 +379,14 @@ static void layer_blit(void *st, moy_canvas *dst, const moy_canvas *src,
                          cam_x, cam_y, edited != 0);
 }
 
+static void layer_forget(void *st)
+{
+    moy_gfx_k_layer_forget(st);
+}
+
 static void layer_restore_drop(void)
 {
-    if (RUN.layers.blit_state) moy_gfx_k_layer_forget(RUN.layers.blit_state);
-    RUN.layers.blit = NULL;
-    RUN.layers.blit_state = NULL;
+    moycore_layers_forget(&RUN.layers);
     keep_set(KEEP_LR, MP_OBJ_NULL);
 }
 
@@ -402,6 +405,7 @@ static mp_obj_t mod_layer_restore(mp_obj_t st)
             mp_raise_ValueError(MP_ERROR_TEXT("layer_restore: not a restore state"));
         keep_set(KEEP_LR, st);
         RUN.layers.blit = layer_blit;
+        RUN.layers.forget = layer_forget;
         RUN.layers.blit_state = p;
     }
     return mp_const_none;
@@ -1311,8 +1315,8 @@ void moycore_close_c(void)
 #if MOYCORE_WASM
     moycore_wasm_end();                  // the session first: it draws on the console
 #endif
+    layer_restore_drop();        // the prediction names a layer the close frees
     moycore_lua_close();         // the VM, then the pool it held
-    layer_restore_drop();        // the prediction may name a layer the run frees
     RUN.open = 0;
     moycore_prof_on = 0;               // the wrappers died with the VM
     moycore_prof_n = 0;
