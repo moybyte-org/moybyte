@@ -30,7 +30,8 @@ The sources' shape:
     ### Step title                 a step; the words under it its paragraph
     Goal: ...                      what the chapter makes (title-card goal)
     Moy: ...                       Moy's speech bubble
-    <!-- moy=tip|cheer|think -->   Moy's pose for that step's speech bubble
+    <!-- moy=tip|cheer|think|surprised|worried|wary|focus -->
+                                   Moy's expression for that step's speech bubble
     Try: ...                       a separate "Try it" nudge box
     {key:ACTION}                   this board's control for ACTION from
                                    runtime/host/shortcuts.py (ok, back, menu,
@@ -109,6 +110,8 @@ _CHEAT_TOK = re.compile(r"\{cheat:(\w+)\}")
 
 # Valid board-condition tags for `<!-- on=... -->` and page-level `on=`.
 ON_TAGS = ("desk", "handheld", "touch", "keys", "pad", "sd")
+# Valid Moy expression names for `<!-- moy=... -->` (rendered from pixel_rig.py).
+MOY_POSES = ("tip", "cheer", "think", "surprised", "worried", "wary", "focus")
 
 # Cheat-sheet Blocks category -> Python verbs/description (keys match editor_part.CATS).
 _BLOCKS_PY = {
@@ -204,7 +207,7 @@ def profile_for_board(board):
     keys = desk or tdeck
     host = "tdeck" if tdeck else ("pad" if pad else ("keys" if desk else "touch"))
     return {"desk": desk, "handheld": handheld, "touch": touch, "keys": keys,
-            "pad": pad, "sd": sd, "host": host, "moy_size": "close" if desk else "wide"}
+            "pad": pad, "sd": sd, "host": host, "moy_size": "close"}
 
 
 def _profile_tags(profile):
@@ -508,6 +511,9 @@ def pages(text, where, profile=None):
             if "canvas" in meta:
                 step["cv"] = meta["canvas"]
             if "moy" in meta:
+                if meta["moy"] not in MOY_POSES:
+                    raise ValueError("%s: unknown moy pose %r (expected one of %s)"
+                                     % (where, meta["moy"], ", ".join(MOY_POSES)))
                 step["moy"] = meta["moy"]
             if "annotate" in meta:
                 step["ann"] = meta["annotate"]

@@ -96,11 +96,28 @@ def test_board_profile_excludes_other_boards_pages_and_shortcuts():
     assert len(s3_sc) == 1 and s3_sc[0]["h"] == "Touch screen"
     assert len(p4_sc) == 1 and p4_sc[0]["h"] == "Desk keyboard"
 
-    # Real Moy pictures are size-matched: wide on S3, close on P4.
-    assert s3_book.picture_size("moy_wide_tip") == (16, 16)
-    assert s3_book.picture_size("moy_close_tip") is None
-    assert p4_book.picture_size("moy_close_tip") == (32, 32)
-    assert p4_book.picture_size("moy_wide_tip") is None
+    # Real Moy pictures: every console carries the crisp 32x32 close set for
+    # all 7 expressions (no cramped 16x16 wide set).
+    for pose in handbook_source.MOY_POSES:
+        assert s3_book.picture_size("moy_close_" + pose) == (32, 32)
+        assert p4_book.picture_size("moy_close_" + pose) == (32, 32)
+        assert s3_book.picture_size("moy_wide_" + pose) is None
+        assert p4_book.picture_size("moy_wide_" + pose) is None
+
+    # Every tip's moy expression in the Handbook is in MOY_POSES and has a picture.
+    seen_poses = set()
+    for pid in p4_book.ids:
+        for st in p4_book.body(pid)["s"]:
+            if st.get("moy_p"):
+                pose = st.get("moy", "tip")
+                assert pose in handbook_source.MOY_POSES, "%s: unknown moy pose %r" % (pid, pose)
+                assert p4_book.picture_size("moy_close_" + pose) == (32, 32)
+                seen_poses.add(pose)
+    assert seen_poses == set(handbook_source.MOY_POSES)
+
+    # An unknown <!-- moy=... --> mark fails the build loudly.
+    with pytest.raises(ValueError, match="unknown moy pose"):
+        handbook_source.pages("## X\n<!-- id=x -->\n### S\n<!-- moy=bogus -->\nMoy: hi\n", "bad.md")
 
     # No island / guardian / hand-drawn Moy pictures remain anywhere.
     for old in ("island_hero", "card_doodle", "card_zip", "card_grim",

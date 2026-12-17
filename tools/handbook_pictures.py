@@ -5,9 +5,9 @@
 
   * console frames (`desk`, `moy`, `touch`): shell goldens' frames, cut to
     their part of the glass and box-filtered to MOY64;
-  * icon-style Moy (`moy_close_{tip,cheer,think}` 32x32 for P4s,
-    `moy_wide_{tip,cheer,think}` 16x16 for S3/T-Deck): rendered from the
-    console's icon Moy (`runtime/shell/chrome.py` `_ICON_ART["moy"]`);
+  * Moy Island rig Moy (`moy_close_{tip,cheer,think,surprised,worried,wary,focus}`
+    32x32, used on every console): rendered from
+    `docs/design/moy_island_characters/pixel_rig.py`;
   * chapter title cards (`ch1`..`ch5`): each chapter's own game rendered from
     its last code step (`ch5` is also the Book Home hero at 160x120);
   * recipe cards (`do_*`): a frame of each recipe's `example_cart`.
@@ -132,30 +132,18 @@ def dump():
     return d
 
 
-# Handbook Moy poses in the console icon's friendly style (16x16 base, doubled
-# to 32x32 for `close`): same body, outline, shading, and palette as
-# `runtime/shell/chrome.py`'s `_ICON_ART["moy"]`.
-MOY_POSES_16 = {
-    "tip": (
-        "................", "...0000000......", "..0ddddddd0.....", ".0d66ddddd0.....",
-        ".0dddddddd0.....", ".0dddddddd0000..", ".0dd77d77ddddd0.", ".0dd70d70ddddd0.",
-        ".0dddddddddddd0.", ".0dd0ddd0ddddd0.", ".0ddd000dddddd0.", ".0dddddddddddd0.",
-        ".0dddddddddddd0.", "..022222222220..", "..02220002220...", "...000...000....",
-    ),
-    "cheer": (
-        "................", "...0000000......", "..0ddddddd0.....", ".0d66ddddd0.....",
-        ".0dddddddd0.....", ".0dddddddd0000..", ".0dd00d00ddddd0.", ".0d0dd0dd0dddd0.",
-        ".0dddddddddddd0.", ".0dd00000ddddd0.", ".0ddd070dddddd0.", ".0dddddddddddd0.",
-        ".0dddddddddddd0.", "..022222222220..", "..02220002220...", "...000...000....",
-    ),
-    "think": (
-        "................", "...0000000......", "..0ddddddd0.....", ".0d66ddddd0.....",
-        ".0dddddddd0.....", ".0dddddddd0000..", ".0dd70d70ddddd0.", ".0dd77d77ddddd0.",
-        ".0dddddddddddd0.", ".0dddd0ddddddd0.", ".0ddd020dddddd0.", ".0dddd0ddddddd0.",
-        ".0dddddddddddd0.", "..022222222220..", "..02220002220...", "...000...000....",
-    ),
-}
-MOY_SIZES = (("close", 32), ("wide", 16))
+# Handbook Moy poses from the Moy Island pixel rig (`close` 32x32 on every
+# console so every expression stays crisp even on 320x240 handhelds).
+MOY_MOODS = (
+    ("tip", "lens_smile", 0),
+    ("cheer", "happy", 0),
+    ("think", "curious", 0),
+    ("surprised", "surprised", 1),
+    ("worried", "worried", 0),
+    ("wary", "wary", 0),
+    ("focus", "determined_nod", 3),
+)
+MOY_SIZES = (("close", 32),)
 
 # Each recipe card's frame of its example_cart: the frame it is taken at, and
 # the buttons played before it ({frame: [name]}, `+name`/`-name` holding and
@@ -192,24 +180,34 @@ def _canvas_rgb_rows(cv):
 
 
 def render_moy():
-    """Render Handbook Moy in the console icon's friendly style at `close`
-    (32x32) and `wide` (16x16) for tip/cheer/think, keeping index 64 transparent."""
+    """Render Handbook Moy from `docs/design/moy_island_characters/pixel_rig.py`
+    at `close` (32x32) for every expression in MOY_MOODS, keeping index 64
+    transparent."""
     from runtime import moyimg
 
+    rig_dir = os.path.join(ROOT, "docs", "design", "moy_island_characters")
+    if rig_dir not in sys.path:
+        sys.path.insert(0, rig_dir)
+    import pixel_rig
+
+    rows = dict(pixel_rig.char_rows("moy"))
     out = {}
     for sz_name, side in MOY_SIZES:
-        sc = side // 16
-        for mood, rows in MOY_POSES_16.items():
+        for mood, pose_name, fi in MOY_MOODS:
+            g, _meta = pixel_rig.render("moy", rows[pose_name][fi], sz_name)
+            x0, y0, x1, y1 = g.bbox()
+            bw, bh = x1 - x0, y1 - y0
+            ox = (side - bw) // 2
+            oy = side - bh
             pix = bytearray([64] * (side * side))
-            for y, row in enumerate(rows):
-                for x, ch in enumerate(row):
-                    if ch == ".":
+            for dy in range(bh):
+                for dx in range(bw):
+                    c = g.px[(y0 + dy) * g.w + (x0 + dx)]
+                    if c == pixel_rig.TRANSPARENT:
                         continue
-                    c = int(ch, 16)
-                    for dy in range(sc):
-                        base = (y * sc + dy) * side + x * sc
-                        for dx in range(sc):
-                            pix[base + dx] = c
+                    tx, ty = ox + dx, oy + dy
+                    if 0 <= tx < side and 0 <= ty < side:
+                        pix[ty * side + tx] = c
             out["moy_%s_%s" % (sz_name, mood)] = moyimg.encode_moyimg(side, side, pix)
     return out
 

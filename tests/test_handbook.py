@@ -1128,7 +1128,8 @@ def test_phase4_art_try_it_and_ten_recipes_open_in_editor(tmp_path):
                  "do_walls", "do_jump", "do_aabb", "do_damage", "do_particles",
                  "do_juice", "do_music", "do_title", "do_camera", "do_best",
                  "moy_close_tip", "moy_close_cheer", "moy_close_think",
-                 "moy_wide_tip", "moy_wide_cheer", "moy_wide_think"):
+                 "moy_close_surprised", "moy_close_worried", "moy_close_wary",
+                 "moy_close_focus"):
         img = BOOK.picture(name)
         assert img is not None and len(img.pix) == img.w * img.h, name
         if name.startswith("moy_"):

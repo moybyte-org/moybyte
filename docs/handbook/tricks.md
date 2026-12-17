@@ -50,6 +50,7 @@ def _draw():
     draw_scene()
 ```
 
+<!-- moy=worried -->
 Moy: Your bricks need flag 0 turned on in the sprite grid, or the hero walks straight through them.
 
 Try: Your first game already looks before it steps: its walk() is this check. Paint a maze in your room. Can the ghost still catch you?
@@ -94,6 +95,7 @@ def _draw():
 
 Try: Change 0.4 to 0.1. Moon jump! Change -5 to -8 for a super jump.
 
+<!-- moy=surprised -->
 Moy: hero.y == FLOOR means "standing on the floor". Without it, you could jump in mid-air, again and again, all the way to the sky.
 
 ### In a real game
@@ -132,6 +134,7 @@ def _draw():
     print('GOT IT!' if got else 'NOT YET', 8, 8, 10 if got else 7)
 ```
 
+<!-- moy=focus -->
 Moy: Four checks, and it never gets it wrong. Most games use this, or something very like it.
 
 Try: Make the hero's box 6 by 6 instead of 8 by 8. Near misses really miss, and nobody says "that wasn't fair!"
@@ -181,6 +184,7 @@ The hero is drawn only on some frames, so it blinks. Everyone knows what blinkin
 
 Try: Change 45 to 90. Twice as long to run away.
 
+<!-- moy=tip -->
 Moy: Players read the blink without a word of explanation. That's why so many games use it.
 
 ### In a real game
@@ -225,6 +229,7 @@ def _draw():
 
 Try: Copy burst() and the spark lines in _update and _draw into your first game. Then call burst(coin.x, coin.y) just before remove_actor(coin).
 
+<!-- moy=cheer -->
 Moy: More colours make better sparks. Try 14 and 12 as well as 10 and 9.
 
 ### In a real game
@@ -258,6 +263,7 @@ def _draw():
     spr(5, 76, 56, 0)
 ```
 
+<!-- moy=surprised -->
 Moy: Set shake = 8 whenever something big happens. A little shake goes a long way.
 
 ### Glide into place
@@ -344,6 +350,7 @@ def _draw():
 
 Try: In your first game, swap sfx(0) for beep(730 - len(actors('coin')) * 40, 0.1). Every coin sings a little higher.
 
+<!-- moy=wary -->
 Moy: The console plays only a few sounds at once. Keep your song small, so the dings always get through.
 
 ### In a real game
@@ -390,6 +397,7 @@ def _draw():
         print('GAME OVER', 44, 56, 8)
 ```
 
+<!-- moy=tip -->
 Moy: A title screen gives players a moment to get ready. GAME OVER tells them it's time to try again.
 
 Try: Show the score on the GAME OVER screen too.
@@ -427,6 +435,7 @@ def _draw():
     print('RUN!', 8, 8, 7)
 ```
 
+<!-- moy=think -->
 Moy: camera() with nothing in it, before the score, keeps the score still while the world moves.
 
 Try: Change the 2 in move_actor to 4. Then put a coin on every third brick instead of every sixth.
@@ -466,6 +475,7 @@ def _draw():
 
 Try: Show NEW BEST! when you beat it.
 
+<!-- moy=cheer -->
 Moy: Each game has its own boxes. Your game can't mess up another game's best score.
 
 ### In a real game

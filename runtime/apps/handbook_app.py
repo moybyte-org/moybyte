@@ -922,12 +922,10 @@ def draw_chapter_num(cv, x, y, w, h):
 def _moy_draw(step_i, cv, x, y, w, h):
     cv.rect(x, y, w, h, ui.colors()["surface"])
     pose = _moy_poses[step_i]
-    pref = "moy_close_" if _room[3] else "moy_wide_"
-    alt = "moy_wide_" if _room[3] else "moy_close_"
-    for name in (pref + pose, pref + "tip", alt + pose, alt + "tip"):
+    for name in ("moy_close_" + pose, "moy_close_tip", "moy_wide_" + pose, "moy_wide_tip"):
         if _draw_named_pic(cv, name, x, y, w, h, silent=True):
             return
-    _draw_named_pic(cv, pref + "tip", x, y, w, h)
+    _draw_named_pic(cv, "moy_close_tip", x, y, w, h)
 
 
 def _draw_named_pic(cv, name, x, y, w, h, fallback_color=None, silent=False):
@@ -1281,8 +1279,8 @@ def _step_card(i):
                       reads=["pic_gen", "pid"], mark=False, shown="s%d_side" % i)
         ui.canvas("pic_u%d" % i, _PICS[i], h="{s%d_pic_h}" % i,
                   reads=["pic_gen", "pid"], mark=False, shown="s%d_pic_u" % i)
-        with ui.split("row", sizes="{@desk?44 1*:24 1*}", gap=10, pad=8, shown="s%d_has_m" % i):
-            ui.canvas("moy%d" % i, _MOYS[i], h="{@desk?38:20}", reads=["pid"], mark=False)
+        with ui.split("row", sizes="{@desk?44 1*:36 1*}", gap=10, pad=8, shown="s%d_has_m" % i):
+            ui.canvas("moy%d" % i, _MOYS[i], h="{@desk?38:34}", reads=["pid"], mark=False)
             ui.text_view("s%d_moy_p" % i, face="ui", wrap="word", links="s%d_ml" % i, on="follow")
         ui.label("Try it", face="caption", tone="value", shown="s%d_has_t" % i)
         ui.text_view("s%d_try" % i, face="ui", wrap="word", links="s%d_tl" % i, on="follow",
