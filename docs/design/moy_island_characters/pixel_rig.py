@@ -1023,7 +1023,7 @@ def moy_rows(ch) -> List[Tuple[str, List[dict]]]:
         ("idea_shrug", [P(look=(0, 0), eyes="wide", brows="raised", mouth="o", sq=1, hold=2),
                         P(look=(0, 0), brows="raised", mouth="flat", sq=3, lift=1, planted=True, hold=3),
                         P(look=(0, 0), brows="raised", mouth="flat", sq=-2, hold=2)]),
-        ("lens_smile", [P(look=(0, 0), mouth="smile", hold=4)]),
+        ("lens_smile", [P(look=(1, 1), mouth="smile", hold=4)]),
         # Shot 05's feral stage: a pop of terror a frame after each slam (eyes wide, flinching away), a shiver
         # between, the sweatdrop sliding down the head
         ("terror", [P(eyes="wide", brows="raised", mouth="O", sq=3, x=-1 - (i // 2) % 2, sweat=True,
@@ -2026,6 +2026,7 @@ CHARS: Dict[str, dict] = {
         name="moy",
         title="Moy",
         colors=dict(B=13, N=2, S=6, F=2, E=7),
+        mouths={"close": {"smile": ("k......k", ".kk..kk.", "..kkkk..")}},
         base={},
         parts=dict(front=(moy_cart,)),
         props=dict(cart=moy_cart_prop),

@@ -366,7 +366,12 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
         uint8_t *buf = linked ? (uint8_t *)moy_ui_text_scratch(c->inst) : NULL;
         size_t cap = MOY_UI_TEXT_ROWS * sizeof(moy_ui_trow_t);
         moy_ui_plinks_t P = {NULL, 0, {-1, -1}, NULL};
-        int pad = TEXT_PAD * fs, gap = lh / 2;
+        int pad = c->has_at ? 0
+                  : ((c->grp_open && c->cls)
+                         ? mua_kmetric(MOY_UI_K_GROUP, MOY_UI_M_GROUP_PAD) * fs
+                         : TEXT_PAD * fs);
+        int vpad = c->has_at ? 0 : (c->cls ? 8 : 4) * fs;
+        int gap = lh / 2;
         int32_t rw = c->has_at ? c->at.w : c->page.w;
         if (!c->has_at && c->grp_open) {
             int32_t m[5];
@@ -389,7 +394,7 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
             return 0;
         }
         int stacked = 0;
-        moy_ui_box_t b = mua_place(c, content, &stacked);
+        moy_ui_box_t b = mua_place(c, content + 2 * vpad, &stacked);
         if (stacked && c->grp_open) {
             clip_t kg;
             EACH_ROW(c, kg, s, b, stacked, c->page) {
@@ -413,7 +418,7 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
         x.gnd = gnd;
         x.w = w;
         if (linked) {
-            int32_t y = b.y, nk = 0;
+            int32_t y = b.y + vpad, nk = 0;
             for (int32_t i = 0; i < L->n; i++) {
                 moy_ui_span_t t = prose_para(L, i, buf, cap, &P);
                 int32_t ph = moy_ui_prose(s, tb, t, MOY_UI_FONT_UI, 0, 0, 0, fs, gnd, 0, NULL);
@@ -428,7 +433,7 @@ static int32_t text_prose(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
         }
         clip_t kc;
         EACH_ROW(c, kc, s, b, stacked, c->page) {
-            int32_t at_y = b.y, nk = 0;
+            int32_t at_y = b.y + vpad, nk = 0;
             for (int32_t i = 0; i < L->n; i++) {
                 moy_ui_span_t t = prose_para(L, i, buf, cap, &P);
                 int32_t ph = moy_ui_prose(s, tb, t, MOY_UI_FONT_UI, 0, 0, 0, fs, gnd, 0, NULL);

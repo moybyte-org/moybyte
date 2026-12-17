@@ -14,7 +14,7 @@ The marks this book uses beyond the parser's own:
     words before the first ###                   the title card's hook
     Goal: ...                                    what the chapter makes
     Moy: ...                                     Moy's speech bubble
-    <!-- moy=tip -->                             Moy's pose for that bubble (tip, cheer, think)
+    <!-- moy=tip -->                             Moy's expression for that bubble (tip, cheer, think, surprised, worried, wary, focus)
     Try: ...                                     a "Try it" nudge
     {key:back}                                   a control named by its action, for this board
     {tab:paint}                                  an Editor tab named by its id, as this board labels it
@@ -42,6 +42,7 @@ Moy: That tiny game is made of the same kind of code you're about to write.
 ### Find the sprite grid
 Pick the {tab:paint} tab. The big grid is one sprite: 8 dots across, 8 dots down. Every sprite has a number. Step to sprite 1 with the arrows beside its number.
 
+<!-- moy=wary -->
 Moy: Leave sprite 0 empty. It means "nothing here".
 
 ### Draw your hero
@@ -75,6 +76,7 @@ Goal: a room with brick walls, and your hero standing inside it.
 ### Draw a brick
 In {tab:paint}, step to sprite 3 and draw a brick. Fill all 64 dots this time: a wall has no holes.
 
+<!-- moy=tip -->
 Moy: Find the sprite's 8 little flags and turn on flag 0. From now on, flag 0 means "solid". Your hero bumps into it in the next chapter.
 
 ### Paint the room
@@ -103,6 +105,7 @@ A hero who stands still is a statue. Let's make yours walk.
 
 Goal: your hero walks around the room when you press {key:move}.
 
+<!-- moy=surprised -->
 Moy: You write the code once. The console runs it for you, 30 times every second, for as long as the game plays.
 
 ### An actor remembers
@@ -182,7 +185,7 @@ def _draw():
 mget() says which tile is at a spot of the map, and fget(..., 0) says if that tile has flag 0. walk() moves an actor, and if one of its four corners landed on a brick, it steps right back. The corners are 7 dots apart, because a sprite is 8 dots across.
 
 ### If the game stops
-<!-- moy=think -->
+<!-- moy=worried -->
 Moy: Did your game stop with a message about a list index? actors('hero') found no hero, so there was no [0] to pick. Check that _init adds 'hero', spelled just the same.
 
 ## Coins and a sound
@@ -198,6 +201,7 @@ In {tab:paint}, step to sprite 2 and draw a coin, or a gem, or a cookie.
 ### Make a ding
 Pick the {tab:music} tab and pick sound 0. Put notes on the note grid, then play it to hear it. Short and high sounds like a coin.
 
+<!-- moy=cheer -->
 Moy: Silly sounds are allowed. A good ding makes people want to grab the next coin.
 
 ### Grab the coins
@@ -257,6 +261,7 @@ Your game has coins, but no way to win, and nothing to fear. Time to fix both.
 
 Goal: grab 10 coins to win, but run from the ghost. Then give your game a name.
 
+<!-- moy=think -->
 Moy: A game needs three things: a way to win, a way to lose, and a way to play again.
 
 ### Draw a ghost and a sad sound

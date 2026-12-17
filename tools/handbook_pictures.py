@@ -5,8 +5,8 @@
 
   * console frames (`desk`, `moy`, `touch`): shell goldens' frames, cut to
     their part of the glass and box-filtered to MOY64;
-  * real Moy (`moy_close_{tip,cheer,think}` 32x32 for P4s,
-    `moy_wide_{tip,cheer,think}` 16x16 for S3/T-Deck): rendered directly from
+  * Moy Island rig Moy (`moy_close_{tip,cheer,think,surprised,worried,wary,focus}`
+    32x32, used on every console): rendered from
     `docs/design/moy_island_characters/pixel_rig.py`;
   * chapter title cards (`ch1`..`ch5`): each chapter's own game rendered from
     its last code step (`ch5` is also the Book Home hero at 160x120);
@@ -132,13 +132,18 @@ def dump():
     return d
 
 
-# Moy's handbook moods mapped to poses in docs/design/moy_island_characters/pixel_rig.py.
+# Handbook Moy poses from the Moy Island pixel rig (`close` 32x32 on every
+# console so every expression stays crisp even on 320x240 handhelds).
 MOY_MOODS = (
     ("tip", "lens_smile", 0),
     ("cheer", "happy", 0),
     ("think", "curious", 0),
+    ("surprised", "surprised", 1),
+    ("worried", "worried", 0),
+    ("wary", "wary", 0),
+    ("focus", "determined_nod", 3),
 )
-MOY_SIZES = (("close", 32), ("wide", 16))
+MOY_SIZES = (("close", 32),)
 
 # Each recipe card's frame of its example_cart: the frame it is taken at, and
 # the buttons played before it ({frame: [name]}, `+name`/`-name` holding and
@@ -175,10 +180,11 @@ def _canvas_rgb_rows(cv):
 
 
 def render_moy():
-    """Render real Moy from docs/design/moy_island_characters/pixel_rig.py
-    at `close` (32x32) and `wide` (16x16) for tip/cheer/think, keeping
-    index 64 transparent."""
+    """Render Handbook Moy from `docs/design/moy_island_characters/pixel_rig.py`
+    at `close` (32x32) for every expression in MOY_MOODS, keeping index 64
+    transparent."""
     from runtime import moyimg
+
     rig_dir = os.path.join(ROOT, "docs", "design", "moy_island_characters")
     if rig_dir not in sys.path:
         sys.path.insert(0, rig_dir)
@@ -189,19 +195,19 @@ def render_moy():
     for sz_name, side in MOY_SIZES:
         for mood, pose_name, fi in MOY_MOODS:
             g, _meta = pixel_rig.render("moy", rows[pose_name][fi], sz_name)
-            xs = [x for y in range(g.h) for x in range(g.w) if g.px[y * g.w + x] != pixel_rig.TRANSPARENT]
-            ys = [y for y in range(g.h) for x in range(g.w) if g.px[y * g.w + x] != pixel_rig.TRANSPARENT]
-            x0, x1 = min(xs), max(xs)
-            y0, y1 = min(ys), max(ys)
-            bw, bh = x1 - x0 + 1, y1 - y0 + 1
+            x0, y0, x1, y1 = g.bbox()
+            bw, bh = x1 - x0, y1 - y0
             ox = (side - bw) // 2
-            oy = side - bh - (1 if side >= 32 else 0)
-            pix = bytearray([pixel_rig.TRANSPARENT] * (side * side))
+            oy = side - bh
+            pix = bytearray([64] * (side * side))
             for dy in range(bh):
                 for dx in range(bw):
                     c = g.px[(y0 + dy) * g.w + (x0 + dx)]
-                    if 0 <= oy + dy < side and 0 <= ox + dx < side:
-                        pix[(oy + dy) * side + (ox + dx)] = c
+                    if c == pixel_rig.TRANSPARENT:
+                        continue
+                    tx, ty = ox + dx, oy + dy
+                    if 0 <= tx < side and 0 <= ty < side:
+                        pix[ty * side + tx] = c
             out["moy_%s_%s" % (sz_name, mood)] = moyimg.encode_moyimg(side, side, pix)
     return out
 

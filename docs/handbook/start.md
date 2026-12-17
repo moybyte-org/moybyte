@@ -20,6 +20,7 @@ Shortcuts page, generated from the console's key table
 ### This console makes games
 Moybyte plays games, and it makes them too. Every game on it was made by someone. Soon, one of them will be made by you.
 
+<!-- moy=tip -->
 Moy: Hi, I'm Moy, the console's own character. I'll pop up all through this book with tips.
 
 Prefer a guided adventure? Moybyte Island walks you through making games, step by step (soon™). Find it in [*Get Carts*](#getcarts).
@@ -195,6 +196,7 @@ On a wide window, the Python your blocks make stands beside them, so you can rea
 <!-- /on -->
 Type Python in *Code* and your game becomes a code game: from then on the blocks just show what it was. Changed your mind? *Undo* takes it back to blocks.
 
+<!-- moy=cheer -->
 Moy: Lots of people start with blocks and move to code later. Your game comes with you.
 
 ## Get Carts

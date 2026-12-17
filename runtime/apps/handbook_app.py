@@ -71,6 +71,7 @@ def _build_state():
         step_word="", sticky_text="", body_sizes="1*", pic_gen=0, missing=False,
         pic_row=False,
         menu=False,
+        menu_at="",
         query="",
         has_next_ch=False, next_ch_label="",
         has_card=False, card_sub="",
@@ -82,6 +83,7 @@ def _build_state():
         verbs_lbl="Verbs",
         roomy=False,
         hero=True,
+        page_cols="1* 0",
     )
     for k in range(MAX_SEE):
         st["see%d_on" % k] = False
@@ -337,9 +339,9 @@ def _sync_body_sizes():
     desk = _room[3]
     sizes = []
     if s.has_crumb:
-        sizes.append(str(32 if desk else 24))
+        sizes.append(str(34 if desk else 24))
     if s.multi_step:
-        sizes.append(str(28 if desk else 22))
+        sizes.append(str(34 if desk else 24))
     sizes.append("1*")
     s.body_sizes = " ".join(sizes)
 
@@ -476,6 +478,7 @@ def _load_steps():
 
 _RAIL = 216
 _TWO_W = 600                    # the narrowest window the rail and a page share
+_MAX_BODY_W = 860               # comfortable reading measure on wide desktop screens
 _HERO_H = 270                   # the shortest page (fs 1 rows) whose home holds its picture too
 _TABS = 28
 _FIELD = 28
@@ -491,21 +494,29 @@ def _fit():
     su = 1 if desk else fs
     sc = _lb.scale(fs)
     s.hero = h >= _HERO_H * su
-    aw = 2 * _PAD * sc + (_RAIL * su + _GAP * sc if _mode[0] else 0)
-    bw = max(120, w - aw)
-    wide_row = bw >= 360 * su
-    badge_w = 26 if desk else 20
-    copy_w = 104 if desk else 96
+    gap_px = 12 if desk else _GAP * sc
+    aw = 2 * _PAD * sc + (_RAIL * su + gap_px if _mode[0] else 0)
+    raw_bw = max(120, w - aw)
+    if _mode[0] and raw_bw > _MAX_BODY_W:
+        s.page_cols = "1* %d" % (raw_bw - _MAX_BODY_W)
+        bw = _MAX_BODY_W
+    else:
+        s.page_cols = "1* 0"
+        bw = raw_bw
+    wide_row = bw >= 380 * su
+    badge_w = 28 if desk else 20
+    copy_w = 104 if desk else 80
     steps = _steps(s.pid)
     n = min(len(steps), MAX_STEPS)
     any_pic_u = False
     for i in range(n):
         st = steps[i]
         has_c = bool(st.get("c", "").rstrip("\n"))
+        hdr_c = has_c and desk
         if s.multi_step:
-            hdr = "%d 1* %d" % (badge_w, copy_w) if has_c else "%d 1*" % badge_w
+            hdr = "%d 1* %d" % (badge_w, copy_w) if hdr_c else "%d 1*" % badge_w
         else:
-            hdr = "1* %d" % copy_w if has_c else "1*"
+            hdr = "1* %d" % copy_w if hdr_c else "1*"
         setattr(s, "s%d_hdr" % i, hdr)
         img_sz = None if has_c else book().picture_size(st.get("img", ""))
         has_cv = bool(st.get("cv"))
@@ -532,7 +543,7 @@ def _fit():
                     ph = sh * min(k, 2)
                 else:
                     ph = max(48, avail_w * sh // sw)
-                setattr(s, "s%d_pic_h" % i, min(ph, max(60, (h - 70 * sc) // su)))
+                setattr(s, "s%d_pic_h" % i, min(ph, max(60, (h - (240 if desk else 70 * sc)) // su)))
             elif has_stage:
                 avail_w = max(80, (bw - 24 * sc) // su)
                 ph = min(_hb.STAGE_H, max(72, avail_w * _hb.STAGE_H // _hb.STAGE_W))
@@ -777,7 +788,9 @@ def copy_code():
     copy_step(str(i))
 
 
-def code_menu():
+def code_menu(at=""):
+    if at:
+        s.menu_at = at
     s.menu = True
 
 
@@ -909,12 +922,10 @@ def draw_chapter_num(cv, x, y, w, h):
 def _moy_draw(step_i, cv, x, y, w, h):
     cv.rect(x, y, w, h, ui.colors()["surface"])
     pose = _moy_poses[step_i]
-    pref = "moy_close_" if _room[3] else "moy_wide_"
-    alt = "moy_wide_" if _room[3] else "moy_close_"
-    for name in (pref + pose, pref + "tip", alt + pose, alt + "tip"):
+    for name in ("moy_close_" + pose, "moy_close_tip", "moy_wide_" + pose, "moy_wide_tip"):
         if _draw_named_pic(cv, name, x, y, w, h, silent=True):
             return
-    _draw_named_pic(cv, pref + "tip", x, y, w, h)
+    _draw_named_pic(cv, "moy_close_tip", x, y, w, h)
 
 
 def _draw_named_pic(cv, name, x, y, w, h, fallback_color=None, silent=False):
@@ -1201,15 +1212,15 @@ def _home_desk():
     """Book Home on P4 desk: hero + Continue reading, featured shelves, and Look up strip."""
     with ui.scroll("home_desk", shown="show_home"):
         with ui.group("", look="card"):
-            with ui.split("row", sizes="240 1*", gap=10, pad=0):
-                ui.canvas("home_hero_d", draw_home_hero, h=112, reads=["pic_gen"], mark=False)
-                with ui.group(""):
+            with ui.split("row", sizes="196 1*", gap=12, pad=6):
+                ui.canvas("home_hero_d", draw_home_hero, h=88, reads=["pic_gen"], mark=False)
+                with ui.group("", gap=4):
                     ui.label("Play games, then make your own", face="title")
                     ui.label("{resume_sub}", tone="dim", wrap="word")
                     with ui.row("home_cta", gap=8, wrap=True):
                         ui.button("resume", label="{resume_label}", kind="primary")
                         ui.button("open_shelf", arg="learn", label="Browse Learn")
-        with ui.split("row", sizes="1* 1*", gap=8, pad=0):
+        with ui.split("row", sizes="1* 1*", gap=10, pad=0):
             with ui.group("", look="card"):
                 ui.label("Learn · Make your first game", face="caption", tone="value")
                 ui.button("open_quick", arg="hero", label="01 · Draw a hero", grow=True)
@@ -1220,7 +1231,7 @@ def _home_desk():
                 ui.button("open_shelf", arg="do", label="All game recipes", grow=True)
         with ui.group("", look="card"):
             ui.label("Look up · Cheat sheets & verbs", face="caption", tone="value")
-            with ui.row("home_lookup", gap=6, pad=8, wrap=True):
+            with ui.row("home_lookup", gap=6, pad=6, wrap=True):
                 ui.button("open_quick", arg="cheat.colours", label="64 Colours")
                 ui.button("open_quick", arg="cheat.keys", label="Keys & Buttons")
                 ui.button("open_quick", arg="cheat.grid", label="Screen & Tiles")
@@ -1245,33 +1256,35 @@ def _home_handheld():
 
 def _step_card(i):
     with ui.group("", look="card", shown="s%d_on" % i):
-        with ui.split("row", sizes="{s%d_hdr}" % i, gap=_GAP, pad=0, shown="s%d_has_h" % i):
-            ui.canvas("sh%d" % i, _BADGES[i], h=22, reads=["pid", "step_i", "step_n"],
+        with ui.split("row", sizes="{s%d_hdr}" % i, gap=8, pad=8, shown="s%d_has_h" % i):
+            ui.canvas("sh%d" % i, _BADGES[i], h="{@desk?26:20}", reads=["pid", "step_i", "step_n"],
                       mark=False, shown="multi_step")
             ui.label("{s%d_h}" % i, face="title")
             ui.button("copy_step", arg=str(i),
                       label="{copied_i = %d?Copied:Copy}" % i,
                       icon="{copied_i = %d?check:copy}" % i,
-                      shown="s%d_has_c" % i)
+                      shown="s%d_has_c && @desk" % i)
+        with ui.row("cp%d" % i, gap=6, pad=6, shown="s%d_has_c && !@desk" % i):
+            ui.button("copy_step", arg=str(i),
+                      label="{copied_i = %d?Copied:Copy code}" % i,
+                      icon="{copied_i = %d?check:copy}" % i)
         ui.text_view(_wname(i), face="ui", wrap="word", links=_lname(i), on="follow",
                      shown="s%d_has_w" % i)
-        with ui.group("", shown="s%d_has_g" % i):
-            ui.label("Goal", face="caption", tone="value")
-            ui.text_view("s%d_goal" % i, face="ui", wrap="word", links="s%d_gl" % i, on="follow")
-        with ui.split("row", sizes="{s%d_row}" % i, gap=_GAP, pad=0, shown="s%d_has_c" % i):
+        ui.label("Goal", face="caption", tone="value", shown="s%d_has_g" % i)
+        ui.text_view("s%d_goal" % i, face="ui", wrap="word", links="s%d_gl" % i, on="follow",
+                     shown="s%d_has_g" % i)
+        with ui.split("row", sizes="{s%d_row}" % i, gap=10, pad=8, shown="s%d_has_c" % i):
             ui.text_editor(_cname(i), look="ring")
             ui.canvas("pic%d" % i, _PICS[i], h="{s%d_pic_h}" % i,
                       reads=["pic_gen", "pid"], mark=False, shown="s%d_side" % i)
         ui.canvas("pic_u%d" % i, _PICS[i], h="{s%d_pic_h}" % i,
                   reads=["pic_gen", "pid"], mark=False, shown="s%d_pic_u" % i)
-        with ui.split("row", sizes="{@desk?36 1*:20 1*}", gap=_GAP, pad=0, shown="s%d_has_m" % i):
-            ui.canvas("moy%d" % i, _MOYS[i], h="{@desk?32:16}", reads=["pid"], mark=False)
-            ui.label("Moy", face="caption", tone="value")
-        ui.text_view("s%d_moy_p" % i, face="ui", wrap="word", links="s%d_ml" % i, on="follow",
-                     shown="s%d_has_m" % i)
-        with ui.group("", shown="s%d_has_t" % i):
-            ui.label("Try it", face="caption", tone="value")
-            ui.text_view("s%d_try" % i, face="ui", wrap="word", links="s%d_tl" % i, on="follow")
+        with ui.split("row", sizes="{@desk?44 1*:36 1*}", gap=10, pad=8, shown="s%d_has_m" % i):
+            ui.canvas("moy%d" % i, _MOYS[i], h="{@desk?38:34}", reads=["pid"], mark=False)
+            ui.text_view("s%d_moy_p" % i, face="ui", wrap="word", links="s%d_ml" % i, on="follow")
+        ui.label("Try it", face="caption", tone="value", shown="s%d_has_t" % i)
+        ui.text_view("s%d_try" % i, face="ui", wrap="word", links="s%d_tl" % i, on="follow",
+                     shown="s%d_has_t" % i)
 
 
 def _verb_cards():
@@ -1283,7 +1296,7 @@ def _verb_cards():
         with ui.rows("verb_args"):
             ui.info("{.name}", "{.desc}")
     with ui.group("See also", look="card", shown="has_see"):
-        with ui.row("see_row", gap=6, pad=8, wrap=True):
+        with ui.row("see_row", gap=8, pad=10, wrap=True):
             for k in range(MAX_SEE):
                 ui.button("see_chip", arg=str(k), label="{see%d_lbl}" % k, shown="see%d_on" % k)
 
@@ -1292,34 +1305,34 @@ def _chapter_body(pad=0, shown=None):
     """A chapter: optional return breadcrumb + pinned sticky `Step N of M` header
     above one `ui.scroll` containing all numbered step cards."""
     kw = {"shown": shown} if shown else {}
-    with ui.split("col", sizes="{body_sizes}", gap=2, pad=pad, **kw):
+    with ui.split("col", sizes="{body_sizes}", gap=4, pad=pad, **kw):
         with ui.row("crumb_row", shown="has_crumb"):
             ui.button("back_crumb", label="{crumb_label}", icon="back", grow=True)
-        with ui.split("col", sizes="{@desk?24 2:18 2}", gap=2, pad=0, shown="multi_step"):
-            with ui.split("row", sizes="1* 72", gap=4, pad=0):
+        with ui.split("col", sizes="{@desk?26 2:18 2}", gap=2, pad=0, shown="multi_step"):
+            with ui.split("row", sizes="1* 72", gap=6, pad=0):
                 ui.label("{sticky_text}", face="caption", tone="value")
-                ui.canvas("sticky_dots", draw_sticky_dots, h=16, reads=["step_i", "step_n"], mark=False)
+                ui.canvas("sticky_dots", draw_sticky_dots, h=18, reads=["step_i", "step_n"], mark=False)
             ui.canvas("sticky_bar", draw_sticky_bar, h=2, reads=["step_i", "step_n"], mark=False)
         with ui.scroll("chapter"):
             with ui.group("", look="card", shown="has_card"):
-                with ui.split("row", sizes="{@desk?44 1* 160:26 1* 80}", gap=_GAP, pad=4):
-                    ui.canvas("ch_num", draw_chapter_num, h="{@desk?28:18}", reads=["pid"], mark=False)
+                with ui.split("row", sizes="{@desk?48 1* 160:26 1* 80}", gap=10, pad=8):
+                    ui.canvas("ch_num", draw_chapter_num, h="{@desk?32:18}", reads=["pid"], mark=False)
                     with ui.group(""):
                         ui.label("{title}", face="title")
                         ui.label("{card_sub}", face="caption", tone="dim")
-                    ui.canvas("ch_card", draw_chapter_card, h="{@desk?72:36}", reads=["pid", "pic_gen"], mark=False)
+                    ui.canvas("ch_card", draw_chapter_card, h="{@desk?76:36}", reads=["pid", "pic_gen"], mark=False)
             for i in range(MAX_STEPS):
                 _step_card(i)
             _verb_cards()
             with ui.group("", look="card", shown="has_example"):
-                with ui.split("row", sizes="{@desk?1* 148:1* 116}", gap=_GAP, pad=0):
+                with ui.split("row", sizes="{@desk?1* 148:1* 116}", gap=8, pad=8):
                     ui.label("{example_title}", face="caption", tone="value", wrap="word")
                     ui.button("open_example", label="Open in Editor", kind="primary")
             ui.button("next_chapter", label="{next_ch_label}", kind="primary", shown="has_next_ch")
 
 
 def _code_menu():
-    with ui.popover("code_menu", anchor="code.word", shown="menu", close="close_menu", w="{@desk?200:140}"):
+    with ui.popover("code_menu", at="{menu_at}", shown="menu", close="close_menu", w="{@desk?200:140}"):
         with ui.menu(""):
             ui.item("copy", icon="copy")
             ui.item("copy_code", icon="copy")
@@ -1329,16 +1342,18 @@ def book_page():
     with ui.page("Handbook"):
         ui.empty("No handbook here", icon="handbook", lines=["This console was built without its pages."],
                  shown="missing")
-        with ui.split("col", sizes=(_TABS, "1*"), gap=_GAP, shown="two && !missing"):
+        with ui.split("col", sizes=(_TABS, "1*"), gap=10, shown="two && !missing"):
             ui.tabs("part", "PARTS", on="part_changed")
-            with ui.split("row", sizes=(_RAIL, "1*"), gap=_GAP, pad=0):
-                with ui.split("col", sizes=(_FIELD, "1*"), gap=_GAP, pad=0):
+            with ui.split("row", sizes=(_RAIL, "1*"), gap=12, pad=0):
+                with ui.split("col", sizes=(_FIELD, "1*"), gap=8, pad=0):
                     _search()
                     with ui.group(""):
                         _rows()
-                with ui.split("col", sizes="1*", gap=0, pad=0):
-                    _home_desk()
-                    _chapter_body(shown="show_rail")
+                with ui.split("row", sizes="{page_cols}", gap=0, pad=0):
+                    with ui.split("col", sizes="1*", gap=0, pad=0):
+                        _home_desk()
+                        _chapter_body(shown="show_rail")
+                    ui.group("")
         with ui.split("col", sizes="%d {@desk?%d:%d} 1*" % (_TABS, _FIELD, _FIELD_HH), gap=_GAP,
                       shown="one && !missing"):
             ui.tabs("part", "PARTS_SHORT", on="part_changed")
@@ -1450,6 +1465,7 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
     _mouse = None
     _held = False
     _on_code = False
+    _menu_xy = (0, 0)
 
     def _cell(self, px, py):
         e = self.engine
@@ -1458,8 +1474,10 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
             if not e.te_drawn(ck):
                 continue
             got = _ud.text_at(e._ui, ck, px, py)
-            if got is not None and got[0] < len(e.s._v[ck].lines):
-                return ck, got[0], got[1]
+            if got is not None:
+                nl = len(e.s._v[ck].lines)
+                if nl > 0:
+                    return ck, min(got[0], nl - 1), got[1]
         return None
 
     def handle_pointer(self, px, py, click):
@@ -1493,6 +1511,7 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
         self._on_code = got is not None
         if got is None:
             return uitree_app.App.context(self, x, y)
+        self._menu_xy = (int(x), int(y))
         ck, row, col = got
         _active_code[0] = ck
         e = self.engine
@@ -1504,7 +1523,7 @@ class HandbookAppLayer(uitree_app.app_layer("handbook", "Handbook", book_page, e
         if self._on_code:
             self._on_code = False
             e = self.engine
-            e.run(code_menu, action="console")
+            e.run(code_menu, "%d %d 1 1" % self._menu_xy, action="console")
             ui.commit(e)
             e._ui.press_end()
             return True
