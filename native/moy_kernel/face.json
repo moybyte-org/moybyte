@@ -50,6 +50,7 @@
       {"py": "stats()", "c": "moy_mem_stats", "out": {"out": ["psram_free", "psram_largest", "table_cap", "table_used", "table_high", "rows", "rows_high", "refused", "over", "cache_refused", "drops", "drop_bytes", "strays", "stale", "caches", "cache_bytes", "posts", "reserved", "runs", "reserve", "step"]}},
       {"py": "epoch()", "c": "moy_mem_epoch", "example": []},
       {"py": "room(total, block)", "c": "moy_mem_room", "example": [0, 0]},
+      {"py": "drop(total, pages=False)", "c": "moy_mem_drop", "example": [0]},
       {"py": "chaos(mode)", "c": "moy_mem_chaos", "example": [0]},
       {"py": "held(kind)", "c": "moy_mem_held"},
       {"py": "why()", "c": "moy_mem_why", "example": []},

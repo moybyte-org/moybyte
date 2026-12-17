@@ -46,6 +46,13 @@ static mp_obj_t face_moy_mem_room(mp_obj_t a0, mp_obj_t a1) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_mem_room_obj, face_moy_mem_room);
 
+static mp_obj_t face_moy_mem_drop(size_t n_args, const mp_obj_t *argv) {
+    size_t total = (size_t)mp_obj_get_int(argv[0]);
+    bool pages = n_args > 1 ? mp_obj_is_true(argv[1]) : false;
+    return mp_obj_new_bool(moy_mem_drop(total, pages));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_mem_drop_obj, 1, 2, face_moy_mem_drop);
+
 static mp_obj_t face_moy_mem_chaos(mp_obj_t a0) {
     int mode = (int)mp_obj_get_int(a0);
     moy_mem_chaos(mode);
@@ -76,6 +83,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_mem_kind_name_obj, face_moy_mem_kind_n
     { MP_ROM_QSTR(MP_QSTR_stats), MP_ROM_PTR(&face_moy_mem_stats_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_epoch), MP_ROM_PTR(&face_moy_mem_epoch_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_room), MP_ROM_PTR(&face_moy_mem_room_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_drop), MP_ROM_PTR(&face_moy_mem_drop_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_chaos), MP_ROM_PTR(&face_moy_mem_chaos_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_held), MP_ROM_PTR(&face_moy_mem_held_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_why), MP_ROM_PTR(&face_moy_mem_why_obj) }, \

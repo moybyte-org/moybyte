@@ -73,7 +73,6 @@ _HAND = (
     ("moy_mem_need_end", [_U32], None),
     ("moy_mem_post", [_Z, _Z], ctypes.c_bool),
     ("moy_mem_post_pages", [_Z], ctypes.c_bool),
-    ("moy_mem_drop", [_Z, ctypes.c_bool], ctypes.c_bool),
     ("moy_mem_host_poster", [ctypes.c_bool], None),
 )
 
@@ -386,12 +385,6 @@ def need(total, block):
     """The run in front reserves `total` bytes with a block of `block`, once
     the drops make room (0, 0: its need is met): whether it does."""
     return need_row(kind_row(PROCS), total, block) == OK
-
-
-def drop(total, pages=False):
-    """One step of the drops for a fit check that reads its own room: the
-    next unheld cache dropped for a load of `total` bytes (moy_mem_drop)."""
-    return bool(_hand().moy_mem_drop(int(total), bool(pages)))
 
 
 def need_end():
