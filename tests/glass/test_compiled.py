@@ -2094,6 +2094,31 @@ def _ff_proof():
 """
 
 
+# moy_wasm.fit's (need, block, free, largest) for the cart titled %r: the
+# reading the launch's VM-stop verdict makes (native/moy_play/moy_play_stop.c),
+# which keeps the VM up where the need fits.
+_FIT = ("(lambda c: __import__('moy_wasm').fit(c['path'], c.get('main', 'main.wasm'), "
+        "c['memory']))(next(c for c in ws.carts.all if c.get('title') == %r))")
+
+
+def _fits_beside_the_vm(board, title):
+    """`title`, a compiled cart, keeps the VM up when it launches. A long
+    session's PSRAM can hold megabytes free in pieces too small for the
+    load's pages (moy_wasm_usable), and the launch then stops the VM for the
+    run, as it should; where it would, the board is booted first, which
+    gives it the headroom a boot has (the posted-shortfall check's
+    `_post_room` does the same)."""
+    fit = board.pyval(_FIT % title, strict=True)
+    if fit is None or (fit[0] <= fit[2] and fit[1] <= fit[3]):
+        return
+    print("\n%s needs %d B (a block of %d) beside the VM, which has %d (%d): a boot first"
+          % (title, fit[0], fit[1], fit[2], fit[3]))
+    on_glass.reboot(board, glass.BOARD_DIR)
+    fit = board.pyval(_FIT % title, timeout=20, strict=True)
+    assert fit[0] <= fit[2] and fit[1] <= fit[3], (
+        "a boot leaves %s no room beside the VM: %r" % (title, fit))
+
+
 def compiled_frames_go_to_the_glass_from_the_cart(board, title, fmt,
                                                   seconds=6.0):
     """The frame fold on a banded board, on the console's frame: run `title`
@@ -2106,6 +2131,7 @@ def compiled_frames_go_to_the_glass_from_the_cart(board, title, fmt,
     Returns the frames folded in `seconds`."""
     assert board.state().get("wifi_held") == rest_holders(board), \
         "WiFi is held: not a cart's state"
+    _fits_beside_the_vm(board, title)
     st = board.state()
     fps_was = board.pyval("ws.show_fps", strict=True)
     board.pyexec("ws.show_fps = True\nws._g['_bind_was'] = ws.front_bind\n"
@@ -2393,6 +2419,33 @@ def _front_settle_proof(kind):
 """
 
 
+# What a banner over a run changes: the notifications' generation, the
+# unlock banner's and the notice's arming, and whether any of them, the
+# notification banner included, is up now. While one is up the front writes
+# the run's frames into the canvas under it (moy_play.c's front frame), so a
+# window with one in it shows no frame from the cart's memory. A service
+# posts them whenever it likes: the T-Deck's Moy Mesh posts one for each
+# message a Zero's mesh check sends it over LoRa while a pass runs both
+# suites.
+_OVERLAY = ("(lambda t, n, up: (n.gen, ws.toast_at, ws._notice_until, up is not None "
+            "or t.ticks_diff(ws.toast_until, t.ticks_ms()) > 0 "
+            "or t.ticks_diff(ws._notice_until, t.ticks_ms()) > 0))"
+            "(__import__('time'), __import__('notifications').NOTES, "
+            "__import__('notifications').NOTES.up())")
+QUIET_WINDOWS = 4
+
+
+def _quiet_from(board, most=20.0):
+    """`_OVERLAY` once nothing is up over the run (at most `most` s)."""
+    end = time.time() + most
+    q = board.pyval(_OVERLAY, strict=True)
+    while q[3] and time.time() < end:
+        board.drain(0.5)
+        q = board.pyval(_OVERLAY, strict=True)
+    assert not q[3], "a banner stayed up over the run for %.0f s: %r" % (most, q)
+    return q
+
+
 def a_compiled_run_shows_its_frames_in_front(board, title, kind, seconds=4.0):
     """`title`, a compiled cart, plays fullscreen in the kernel's front with
     the VM up: the front is live, the frames it shows from the cart's memory
@@ -2402,6 +2455,7 @@ def a_compiled_run_shows_its_frames_in_front(board, title, kind, seconds=4.0):
     frames shown."""
     assert board.state().get("wifi_held") == rest_holders(board), \
         "WiFi is held: not a cart's state"
+    _fits_beside_the_vm(board, title)
     line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
     assert line is not None and "no cart match" not in line, line
     crc = "__import__('binascii').crc32(ws.run.canvas._buf)"
@@ -2413,13 +2467,23 @@ def a_compiled_run_shows_its_frames_in_front(board, title, kind, seconds=4.0):
         assert board.pyval("__import__('moy_play').front_live()", strict=True), \
             "the run did not take the front"
         assert board.pyexec(_FRONT_FRAME_PROOF, strict=True)
-        s0 = board.pyval("__import__('moy_glass').front_stats()", strict=True)
-        c0 = board.pyval(crc, strict=True)
-        f0 = board.state(keys=("frames",))["frames"]
-        board.drain(seconds)
-        f1 = board.state(keys=("frames",))["frames"]
-        s1 = board.pyval("__import__('moy_glass').front_stats()", strict=True)
-        c1 = board.pyval(crc, strict=True)
+        for _ in range(QUIET_WINDOWS):
+            q0 = _quiet_from(board)
+            s0 = board.pyval("__import__('moy_glass').front_stats()", strict=True)
+            c0 = board.pyval(crc, strict=True)
+            f0 = board.state(keys=("frames",))["frames"]
+            board.drain(seconds)
+            f1 = board.state(keys=("frames",))["frames"]
+            s1 = board.pyval("__import__('moy_glass').front_stats()", strict=True)
+            c1 = board.pyval(crc, strict=True)
+            q1 = board.pyval(_OVERLAY, strict=True)
+            if q1[:3] == q0[:3] and not q1[3]:
+                break
+            print("\nFRONT FRAMES %s: a banner over the window (%r -> %r), measured again"
+                  % (title, q0, q1))
+        else:
+            raise AssertionError("no %.0f s window of %d without a banner over the run"
+                                 % (seconds, QUIET_WINDOWS))
         bad = board.pyval("ws._g['_front_frame_proof'](%r, 0)" % kind, timeout=180,
                           strict=True)
         off = board.pyval("ws._g['_front_frame_proof'](%r, 1)" % kind, timeout=180,

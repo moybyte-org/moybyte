@@ -1654,6 +1654,36 @@ LOOK = ("import gc, sys, micropython, esp32\ngc.collect()\nmicropython.mem_info(
         "print('PYALL', gc.mem_free() + gc.mem_alloc())\n" % Z.INTERNAL_HEAP) + Z.OWNED
 WRONG_PASSWORD = "not-the-bench-password"
 BENCH_WIFI_PASSWORD = "bench-only-never-joined"    # saved beside a network no test joins
+# The weakest the board's network and another saved one may be heard at for
+# the Wi-Fi panel's check to move the board between them: at -85 dBm the bench's second network is missing from one
+# scan in four and a join there can end "no answer" or with a handshake
+# timeout, which the panel reports truthfully as "Still on ...".
+MOVE_RSSI = -75
+
+# What `_heard` runs at the REPL: its scans, each network's strongest reading.
+_HEARD = """
+import time, moy_net
+best = {}
+for _ in range(%d):
+    t0 = time.ticks_ms()
+    got = None
+    while got is None and time.ticks_diff(time.ticks_ms(), t0) < 12000:
+        got = moy_net.wifi_scan(False)
+        time.sleep_ms(100)
+    for s, rssi, _auth in got or ():
+        s = s.decode() if isinstance(s, bytes) else s
+        if s and rssi > best.get(s, -999):
+            best[s] = rssi
+print(repr(best))
+"""
+
+
+def _heard(z, scans=3):
+    """{ssid: the strongest RSSI of `scans` scans} the board's radio hears,
+    scanned with the host's loop stopped (`quiet`)."""
+    with z.quiet() as r:
+        out = r.run(_HEARD % scans, timeout=60)
+    return ast.literal_eval(out.strip().splitlines()[-1])
 
 
 def _wifi_browse(z, base, steps, out, secrets):
@@ -1743,10 +1773,11 @@ def _save_only(ssid, password):
 def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
     """From the console's own Wi-Fi panel on the board's page: a network
     forgotten and saved (nothing dropped), never the one the board is on;
-    with a second saved network in range, a move to it with a wrong password
-    (the board comes back and the page says so), a move to it that works, and
-    a move back. The passwords are the board's own saved ones, read over the
-    cable and never printed."""
+    and, where another saved network and the board's own are both heard at
+    MOVE_RSSI or better (the radio's own scan, `_heard`), a move to it with
+    a wrong password (the board comes back and the page says so), a move to
+    it that works, and a move back. The passwords are the board's own saved
+    ones, read over the cable and never printed."""
     from test_web_zero_wifi_e2e import ENTER, _keys, _move, _panel, _say
     _needs_password(zero)
     doc = json.loads((zero.before_files.get(STORE + "/wifi.json") or b"{}").decode())
@@ -1757,60 +1788,78 @@ def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
                    "LOOK")
     on = look["w"][1]
     assert look["w"][0] and on in saved, "the page's station says %s" % (look["w"],)
-    others = [s for s in saved if s != on and s in look["p"]["nets"]]
+    heard = _heard(zero)
+    print("%s on %s; saved networks heard: %s" % (
+        zero.name, on, {s: heard.get(s) for s in saved}))
     gone, known = ("p.known.indexOf(%s) " + c + " && !p.card" for c in ("< 0", ">= 0"))
-    if others:
-        x = others[0]
-        steps = _forget_only(x) + [_panel(gone % json.dumps(x)), {"wait": 1500}, _say("FORGOT")]
-        rest = (_move(x, WRONG_PASSWORD, 2)
-                 + [_panel("p.card && p.card[0] == 'tell'", 90000), _say("FAILED")]
-                 + _keys(ENTER) + [_panel("!p.card", 5000)]
-                 + _move(x, saved[x], 1)
-                 + [_panel(known % json.dumps(x)), {"wait": 1500}, _say("SAVED")]
-                 + _move(x, None, 1, card="switch")
-                 + [{"waitFor": "window.__moyState().then(s => (window.__moyLinkCard && "
-                                "window.__moyLinkCard.go) || (s.wifi_panel && "
-                                "!s.wifi_panel.joining && s.wifi && s.wifi[1] == %s))"
-                                % json.dumps(x), "timeout": 90000},
-                    {"wait": 1000}, _say("MOVED")])
+
+    # Forget and Save by keys, on the last network heard (the row the keys
+    # reach Forget from, _forget_only), never the one the board is on: a
+    # saved one forgotten and saved again under its own password, any other
+    # saved under a bench password and forgotten.
+    z = look["p"]["nets"][-1]
+    if z == on:
+        pytest.skip("%s hears its own network last: no other row the keys can forget"
+                    % zero.name)
+    if z in saved:
+        steps = (_forget_only(z) + [_panel(gone % json.dumps(z)), {"wait": 1500}, _say("FORGOT")]
+                 + _save_only(z, saved[z])
+                 + [_panel(known % json.dumps(z)), {"wait": 1500}, _say("SAVED")])
     else:
-        # The one saved network in range is the one the board is on, and a
-        # board is never asked to forget that: the last network heard (the
-        # row the keys reach Forget from, _forget_only) is saved under a
-        # bench password, without a join, and that one forgotten.
-        x = look["p"]["nets"][-1]
-        if x in saved:
-            pytest.skip("%s hears its own network last: no other row the keys can forget"
-                        % zero.name)
         secrets.append(BENCH_WIFI_PASSWORD)
-        rest = []
-        steps = (_save_only(x, BENCH_WIFI_PASSWORD)
-                 + [_panel(known % json.dumps(x)), {"wait": 1500}, _say("SAVED")]
-                 + _forget_only(x)
-                 + [_panel(gone % json.dumps(x)), {"wait": 1500}, _say("FORGOT")])
+        steps = (_save_only(z, BENCH_WIFI_PASSWORD)
+                 + [_panel(known % json.dumps(z)), {"wait": 1500}, _say("SAVED")]
+                 + _forget_only(z)
+                 + [_panel(gone % json.dumps(z)), {"wait": 1500}, _say("FORGOT")])
     out = _wifi_browse(zero, zero.url, steps, tmp_path / "manage", secrets)
-    if rest and "FORGET withheld" not in out:
-        out += _wifi_browse(zero, None, rest, tmp_path / "manage", secrets)
-    forgot, saved_again = _tagged(out, "FORGOT"), _tagged(out, "SAVED")
+    withheld = None
     if "SAVE withheld" in out:
-        assert x not in saved_again["p"]["known"], saved_again["p"]["known"]
-        assert forgot["w"][:2] == [True, on], forgot["w"]
-        pytest.skip("%s: the scan lost %s before the keys saved it: nothing more pressed"
-                    % (zero.name, x))
-    if "FORGET withheld" in out:
-        if not others:
-            assert x in saved_again["p"]["known"], saved_again["p"]["known"]
-        assert forgot["w"][:2] == [True, on], forgot["w"]
-        pytest.skip("%s: the scan moved under the panel and Forget no longer named the "
-                    "network to forget: nothing pressed" % zero.name)
-    assert x not in forgot["p"]["known"], forgot["p"]["known"]
-    assert forgot["w"][:2] == [True, on], "forgetting dropped the network: %s" % (forgot["w"],)
-    assert x in saved_again["p"]["known"], saved_again["p"]["known"]
-    assert saved_again["w"][:2] == [True, on], saved_again["w"]
-    if not others:
-        print("%s: one saved network in range: another saved and forgotten, no move to make"
-              % zero.name)
+        withheld = "the scan lost %s before the keys saved it" % z
+        if z in saved:
+            with zero.quiet() as r:
+                r.run("import zero_host\nzero_host.make_wifi('t').request({'action': 'add', "
+                      "'ssid': %r, 'password': %r})" % (z, saved[z]))
+    elif "FORGET withheld" in out:
+        withheld = "the scan moved under the panel and Forget no longer named %s" % z
+    else:
+        forgot, saved_again = _tagged(out, "FORGOT"), _tagged(out, "SAVED")
+        assert z not in forgot["p"]["known"], forgot["p"]["known"]
+        assert forgot["w"][:2] == [True, on], "forgetting dropped the network: %s" % (
+            forgot["w"],)
+        assert z in saved_again["p"]["known"], saved_again["p"]["known"]
+        assert saved_again["w"][:2] == [True, on], saved_again["w"]
+
+    # The moves: to the strongest other saved network, where it and the one
+    # the board is on are both heard at MOVE_RSSI or better. It is unsaved
+    # first through the same backend (ZeroWifi's forget), so the panel asks
+    # its password.
+    others = sorted((s for s in saved if s != on and s in look["p"]["nets"]
+                     and heard.get(s, -999) >= MOVE_RSSI), key=lambda s: -heard[s])
+    if not others or heard.get(on, -999) < MOVE_RSSI:
+        if withheld:
+            pytest.skip("%s: %s: nothing pressed, and no network to move to" % (zero.name,
+                                                                              withheld))
+        print("%s: no saved network to move between at %d dBm or better: saved and "
+              "forgotten only" % (zero.name, MOVE_RSSI))
         return
+    x = others[0]
+    with zero.quiet() as r:
+        assert "forgotten" in r.run("import zero_host\nprint(zero_host.make_wifi('t')"
+                                    ".request({'action': 'forget', 'ssid': %r}))" % x)
+    rest = (_move(x, WRONG_PASSWORD, 2)
+            + [_panel("p.card && p.card[0] == 'tell'", 90000), _say("FAILED")]
+            + _keys(ENTER) + [_panel("!p.card", 5000)]
+            + _move(x, saved[x], 1)
+            + [_panel(known % json.dumps(x)), {"wait": 1500}, _say("RESAVED")]
+            + _move(x, None, 1, card="switch")
+            + [{"waitFor": "window.__moyState().then(s => (window.__moyLinkCard && "
+                           "window.__moyLinkCard.go) || (s.wifi_panel && "
+                           "!s.wifi_panel.joining && s.wifi && s.wifi[1] == %s))"
+                           % json.dumps(x), "timeout": 90000},
+               {"wait": 1000}, _say("MOVED")])
+    out = _wifi_browse(zero, zero.url, rest, tmp_path / "move", secrets)
+    resaved = _tagged(out, "RESAVED")
+    assert x in resaved["p"]["known"] and resaved["w"][:2] == [True, on], resaved
     failed = _tagged(out, "FAILED")
     assert failed["p"]["card"] == ["tell", "Still on %s" % on], failed
     assert failed["w"][:2] == [True, on], failed["w"]
@@ -1845,6 +1894,8 @@ def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
             time.sleep(2)
     else:
         pytest.fail("%s does not answer at %s after the move back" % (zero.name, zero.served_at))
+    if withheld:
+        pytest.skip("%s: %s: nothing pressed there (the moves passed)" % (zero.name, withheld))
 
 
 # -- the terminal over SSH ------------------------------------------------------------------
