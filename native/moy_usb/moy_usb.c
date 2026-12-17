@@ -488,6 +488,8 @@ int moy_usb_console(int on) {
     if (!on) {
         s_console = 0;
         if (C != NULL && C->src != 0) {
+            // no frame steps its mice from here on: their buttons let go now
+            moy_hidin_pointer(&C->in, false, moy_input_kernel(), C->src, NULL, 0);
             moy_hidin_clear(&C->in, moy_input_kernel(), C->src);
             for (int k = 0; k < MOY_USB_PADS; k++) {
                 if (C->pad_src[k] != 0) {

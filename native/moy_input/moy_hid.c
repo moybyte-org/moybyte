@@ -1691,8 +1691,8 @@ void moy_hidin_pointer(moy_hidin_t *s, bool has, moy_input_t *table, uint32_t sr
         if (s->ptr_held) {
             // the mouse gone with its button down: its press lets go where it
             // stood, or the source's pointer reads down from then on
-            if ((s->ptr_held & MOY_INPUT_PB_PRIMARY) && p != NULL) {
-                moy_input_point(table, src, p->x, p->y, false, false, true);
+            if (s->ptr_held & MOY_INPUT_PB_PRIMARY) {
+                moy_input_point_up(table, src);
             }
             moy_input_set_pointer_buttons(table, src, 0);
             s->ptr_held = 0;
