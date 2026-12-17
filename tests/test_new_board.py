@@ -18,6 +18,29 @@ import board_config  # noqa: E402
 import new_board  # noqa: E402
 
 
+def _free(root=ROOT):
+    """The fixture's id and dir, or the first free ones beside them: a porter
+    who made the guide's board from this very fixture has an `example` in
+    the tree already, and the tool refuses an id or a dir that is taken."""
+    b = new_board.ask(str(ANSWERS))["board"]
+    taken = board_caps.board_dirs(root)
+    for n in [""] + [str(i) for i in range(2, 100)]:
+        bid, bdir = b["id"] + n, b["dir"] + n
+        if bid not in taken and not (root / "firmware" / bdir).exists():
+            return bid, bdir
+    raise AssertionError("no free id beside %s" % b["id"])
+
+
+ID, DIR = _free()
+UP = ID.upper()
+
+
+def _answers():
+    a = new_board.ask(str(ANSWERS))
+    a["board"]["id"], a["board"]["dir"] = ID, DIR
+    return a
+
+
 def _copy(tmp_path):
     """The tracked tree, copied and added to a repository of its own: the tool
     edits the tables it joins and reads the twin through git."""
@@ -41,7 +64,7 @@ def _copy(tmp_path):
 @pytest.fixture(scope="module")
 def made(tmp_path_factory):
     root = _copy(tmp_path_factory.mktemp("new_board"))
-    a = new_board.ask(str(ANSWERS))
+    a = _answers()
     tid, dst, changed, generate, kept = new_board.make(root, a)
     return root, a, tid, dst, changed, generate
 
@@ -49,10 +72,10 @@ def made(tmp_path_factory):
 def test_the_twin_is_the_board_the_answers_describe(made):
     root, a, tid, dst, _changed, generate = made
     assert tid == "cores3" and generate
-    assert dst == root / "firmware/example_s3"
-    assert board_config.load(dst)["board"]["ota"] == "example"
-    assert board_config.load(dst)["flash"]["image"] == "dist/example/moybyte_example.bin"
-    assert board_caps.board_dirs(root)["example"] == str(dst)
+    assert dst == root / "firmware" / DIR
+    assert board_config.load(dst)["board"]["ota"] == ID
+    assert board_config.load(dst)["flash"]["image"] == "dist/%s/moybyte_%s.bin" % (ID, ID)
+    assert board_caps.board_dirs(root)[ID] == str(dst)
 
 
 def test_the_board_validates_and_takes_its_answers(made):
@@ -66,10 +89,11 @@ def test_the_board_validates_and_takes_its_answers(made):
     spi = next(r for r in rows if r["name"] == "spi2")
     assert sorted(spi["pins"]) == [3, 4, 35, 36, 37]
     assert 10 in next(r for r in rows if r["name"] == "i2c0")["pins"]
-    h = next(dst.glob("boards/MOYBYTE_EXAMPLE/mpconfigboard.h")).read_text()
-    assert '"example"' in h and "MOY_INPUT_PAD3" in h and "MOY_LCD_PANEL_ILI9342" in h
-    assert (dst / "boards/MOYBYTE_EXAMPLE/partitions-moybyte-example.csv").exists()
-    assert "partitions-moybyte-example.csv" in (dst / "boards/MOYBYTE_EXAMPLE/sdkconfig.board").read_text()
+    h = next(dst.glob("boards/MOYBYTE_%s/mpconfigboard.h" % UP)).read_text()
+    assert '"%s"' % ID in h and "MOY_INPUT_PAD3" in h and "MOY_LCD_PANEL_ILI9342" in h
+    csv = "partitions-moybyte-%s.csv" % ID.replace("_", "-")
+    assert (dst / "boards/MOYBYTE_{}/{}".format(UP, csv)).exists()
+    assert csv in (dst / "boards/MOYBYTE_{}/sdkconfig.board".format(UP)).read_text()
 
 
 def test_the_board_joins_the_tables(made):
@@ -81,11 +105,11 @@ def test_the_board_joins_the_tables(made):
                 "runtime/system/licences.py", "tools/board_pass.py",
                 "tests/test_mem_ledger.py"):
         assert rel in changed, rel
-    assert (root / "native/moy_play/moy_play.h").read_text().count('X("example",') == 2
-    assert "firmware-build-example:" in (root / "Makefile").read_text()
+    assert (root / "native/moy_play/moy_play.h").read_text().count('X("%s",' % ID) == 2
+    assert "firmware-build-%s:" % ID.replace("_", "-") in (root / "Makefile").read_text()
     bp = (root / "tools/board_pass.py").read_text()
-    assert re.search(r'PAIR_CONSOLES = \([^)]*"example"', bp)
-    assert re.search(r'SUITE_TARGET_S = \{b: [^(]*\([^)]*"example"', bp)
+    assert re.search(r'PAIR_CONSOLES = \([^)]*"%s"' % ID, bp)
+    assert re.search(r'SUITE_TARGET_S = \{b: [^(]*\([^)]*"%s"' % ID, bp)
     # The licences test that reads the boards; the page's own tests need a
     # MicroPython tree the copy does not have.
     out = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
@@ -101,11 +125,11 @@ def test_the_board_joins_the_tables(made):
 
 
 def test_a_part_with_no_driver_names_the_step(tmp_path):
-    a = new_board.ask(str(ANSWERS))
+    a = _answers()
     a["touch"] = {"kind": "cst816"}
     with pytest.raises(new_board.Refused, match="needs a driver: .* step 10"):
         new_board.check(ROOT, a)
-    a = new_board.ask(str(ANSWERS))
+    a = _answers()
     a["board"]["id"] = "cores3"
     with pytest.raises(new_board.Refused, match="already cores3"):
         new_board.check(ROOT, a)
