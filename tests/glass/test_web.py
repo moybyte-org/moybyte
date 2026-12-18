@@ -1769,7 +1769,6 @@ def _save_only(ssid, password):
                _when(card, _press(13), "SAVE"), {"wait": 400}])
 
 
-@needs("headless")
 def _wifi_put_back(zero, on, secs=90):
     """`zero` back as the Wi-Fi check found it, whatever a move left: its
     wifi.json as it was before the module (the saved networks and their
@@ -1793,6 +1792,7 @@ def _wifi_put_back(zero, on, secs=90):
     return said.split("PUTBACK", 1)[-1].strip()
 
 
+@needs("headless")
 def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
     """From the console's own Wi-Fi panel on the board's page: a network
     forgotten and saved (nothing dropped), never the one the board is on;
