@@ -40,10 +40,11 @@ SHOT = "shot12"
 # A few frames of each shot: the boot insert, the god rays, the game on the glass with its tear and blocks,
 # the buffering ring, the knocked dots, the terrace machine's frozen screen, the comets, the road peeling and
 # its dust, the tide and the staves, the drain, the blueprint, the CRT bezel and the tinks, the iris
-PICK = {"shot01": [10, 45, 80], "shot02": [5, 30, 45], "shot03": [5, 20], "shot04": [10, 30],
-        "shot05": [5, 20, 30, 31], "shot06": [0, 10, 40], "shot07": [0, 6], "shot08": [5, 15, 30],
-        "shot09": [5, 25], "shot10": [2, 10, 30], "shot11": [10, 25], "shot12": [10, 30],
-        "shot13": [10, 19, 25, 50, 70], "shot14": [5, 20, 40], "shot15": [10, 40], "shot16": [0, 2, 20]}
+# (film frames at island_convert.FPS)
+PICK = {"shot01": [50, 225, 400], "shot02": [25, 150, 225], "shot03": [25, 100], "shot04": [50, 150],
+        "shot05": [25, 100, 150, 155], "shot06": [0, 50, 200], "shot07": [0, 30], "shot08": [25, 75, 150],
+        "shot09": [25, 125], "shot10": [10, 50, 150], "shot11": [50, 125], "shot12": [50, 150],
+        "shot13": [50, 95, 125, 250, 350], "shot14": [25, 100, 200], "shot15": [50, 200], "shot16": [0, 10, 100]}
 GLASS = ("shot02", "shot03", "shot04", "shot05")                # the screen glass
 TINTED = GLASS + ("shot10",)                                    # ...and the drain
 
@@ -103,7 +104,7 @@ def test_a_frame_no_effect_shows_in_replays_exactly(converted):
                 plain += 1
                 exact += rp.surf[0] == tr.pixels[k][:n]
             k += 1
-    assert k == report[SHOT]["frames"] == 48
+    assert k == report[SHOT]["frames"] == 4 * island_convert.FPS          # Shot 12's 4 s
     assert plain > 0 and exact == plain
     assert report[SHOT]["exact"] >= plain
 
@@ -139,7 +140,7 @@ def test_the_images_are_the_ones_the_scene_names(converted):
 @pytest.mark.parametrize("screen", (False, True))
 def test_shot05_s_dither_follows_the_art_unless_it_keeps_the_screen_s(tmp_path, monkeypatch, screen):
     _node()
-    tr = island_convert.trace(("shot05",), {"shot05": [30, 31]})        # shaken two rows down, then at rest
+    tr = island_convert.trace(("shot05",), {"shot05": [150, 155]})      # shaken two rows down, then at rest
     monkeypatch.setattr(island_convert, "SCREEN_DITHER", screen)
     monkeypatch.setattr(island_convert, "TINT", True)
     doc = island_convert.write(tr, str(tmp_path))
