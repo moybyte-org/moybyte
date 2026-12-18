@@ -459,9 +459,12 @@ def frames(loop):
               ("licences", ws.open_settings, page("licences")), ("paired", ws.open_settings, page("paired")),
               ("achievements", ws.open_settings, page("achievements")),
               ("wifi", ws.open_settings, page("wifi")), ("tasks", None, ws.open_tasks), ("code", None, code)]
-    # the task manager's cpu and memory are measured live, so the rounds read them held
+    # the task manager's figures are live: its cpu is sampled on the wall clock (every
+    # METER_MS), and a sample draws its page again, so a round that straddles one would
+    # hold the page in both buffers and the other the page and the frame before it. The
+    # rounds hold the sampling and read the memory held.
     import tasks_ui
-    tasks_ui.cpu_text = lambda pm: "1%"
+    ws.procs.account = lambda now: None
     tasks_ui.mem_text = lambda b: "1 KB"
     steps(40)
     out = {"routes": [r[0] for r in routes], "moved": {}, "loads": {}}
