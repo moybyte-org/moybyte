@@ -261,27 +261,6 @@ bool moy_lcd_card_power_cycle(void) {
     return true;
 }
 
-static void moy_lcd_park_pin(int gpio, int level);
-
-// The cut, where one was asked: the rail and every output line of the bus low.
-static void card_cut(int rail) {
-    if (s_card_cut != MOY_LCD_CARD_CUT_ASKED) {
-        return;
-    }
-    s_card_cut = 0;
-    if (rail < 0) {
-        return;
-    }
-    static const char *const LINES[] = {"sck", "mosi", "tft_dc", "tft_cs", "sd_cs", "radio_cs"};
-    moy_lcd_park_pin(rail, 0);
-    for (size_t i = 0; i < sizeof(LINES) / sizeof(LINES[0]); i++) {
-        moy_lcd_park_pin(moy_board_pin("spi2", LINES[i]), 0);
-    }
-    vTaskDelay(pdMS_TO_TICKS(MOY_LCD_CARD_CUT_MS));
-    s_card_cut_done = true;
-    printf("Moybyte SD: the card's power cut for %d ms\n", MOY_LCD_CARD_CUT_MS);
-}
-
 // The light's driver state (moy_lcd_kbacklight).
 static int s_bl_step;               // 0 off, 1..16
 static int64_t s_bl_off_us;         // when the pin last went low for off
@@ -441,6 +420,25 @@ static void moy_lcd_park_pin(int gpio, int level) {
     };
     gpio_config(&cfg);
     gpio_set_level(gpio, level);
+}
+
+// The cut, where one was asked: the rail and every output line of the bus low.
+static void card_cut(int rail) {
+    if (s_card_cut != MOY_LCD_CARD_CUT_ASKED) {
+        return;
+    }
+    s_card_cut = 0;
+    if (rail < 0) {
+        return;
+    }
+    static const char *const LINES[] = {"sck", "mosi", "tft_dc", "tft_cs", "sd_cs", "radio_cs"};
+    moy_lcd_park_pin(rail, 0);
+    for (size_t i = 0; i < sizeof(LINES) / sizeof(LINES[0]); i++) {
+        moy_lcd_park_pin(moy_board_pin("spi2", LINES[i]), 0);
+    }
+    vTaskDelay(pdMS_TO_TICKS(MOY_LCD_CARD_CUT_MS));
+    s_card_cut_done = true;
+    printf("Moybyte SD: the card's power cut for %d ms\n", MOY_LCD_CARD_CUT_MS);
 }
 
 static void moy_lcd_free_all(void) {
