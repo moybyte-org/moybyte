@@ -1069,13 +1069,13 @@ static mp_obj_t mod_game(size_t n_args, const mp_obj_t *args) {
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_game_obj, 6, 11, mod_game);
 
 // game_sound(pid, out) -> the audio verbs game `pid` queued since the last
-// ask, 3 int32 each into the array('i') `out` (moy_os_game_sound).
+// ask, MOY_OS_SOUND_ROW int32 each into the array('i') `out` (moy_os_game_sound).
 static mp_obj_t mod_game_sound(mp_obj_t pid, mp_obj_t out) {
     mp_buffer_info_t b;
     mp_get_buffer_raise(out, &b, MP_BUFFER_WRITE);
     return MP_OBJ_NEW_SMALL_INT(moy_os_game_sound((uint32_t)mp_obj_get_int(pid),
                                                   (int32_t *)b.buf,
-                                                  (int)(b.len / (3 * sizeof(int32_t)))));
+                                                  (int)(b.len / (MOY_OS_SOUND_ROW * sizeof(int32_t)))));
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_game_sound_obj, mod_game_sound);
 

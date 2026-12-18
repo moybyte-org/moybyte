@@ -387,7 +387,8 @@ def sync_view(ws, view, last):
 def drain_audio(au, ops, queue):
     """Play the queued audio commands on the run's session `au` (an
     audio_session.AudioSession, or None: no audio), one kernel call per
-    command, in the queue's order. `queue` yields rows indexable as (op, a, b).
+    command, in the queue's order. `queue` yields rows indexable as
+    (op, a, b, c, d): sfx's are n, chan, offset, length.
     """
     if au is None:
         return
@@ -396,7 +397,7 @@ def drain_audio(au, ops, queue):
         op, a, b = row[0], row[1], row[2]
         try:
             if op == sfx:
-                au.sfx(a, None if b < 0 else b)
+                au.sfx(a, b, row[3], row[4])
             elif op == music:
                 au.music(a, bool(b))
             elif op == beep:

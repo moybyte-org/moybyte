@@ -628,6 +628,7 @@ const moy_os_table_t moy_os_table = {
         (void *)moy_os_moy_lobby,
         (void *)moy_os_moy_files_restore,
         (void *)moy_os_moy_present_lut,
+        (void *)moy_os_moy_game_sfx,
     },
 };
 
@@ -770,4 +771,5 @@ const char *const moy_os_row_names[MOY_OS_ROWS] = {
     "moy_lobby",
     "moy_files_restore",
     "moy_present_lut",
+    "moy_game_sfx",
 };

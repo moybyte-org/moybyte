@@ -376,10 +376,14 @@ function view(w, h) end
 
 -- --- audio ------------------------------------------------------------------
 
----Play sound effect `n` (from the cart's sound bank).
+---Play sound effect `n` (from the cart's sound bank) from step `offset` for
+---`length` steps. n -1 stops what sfx plays on `chan` (every channel by
+---default), n -2 releases its loop; chan -2 stops sound `n` on every channel.
 ---@param n integer
 ---@param chan? integer channel 0-3 (default: auto)
-function sfx(n, chan) end
+---@param offset? integer the step to start at (default 0)
+---@param length? integer steps to play, loops included (default 0: to the end)
+function sfx(n, chan, offset, length) end
 
 ---A simple beep.
 ---@param freq number Hz

@@ -36,16 +36,20 @@ at most SFX_MAX sounds of at most STEPS_MAX notes each, and four channels
     always do; a noise ranks under a tone as loud) or that voice has sounded
     STALE seconds and ranks at most a step above it, cutting it there, or is
     lost; a stop (the film's hard cuts) ends every voice;
-  * each channel's voices are cut into phrases (`_phrases`), each one sound
-    of the bank: from a voice, the voices after it that end within
-    STEPS_MAX steps of it at the phrase rate, played at the most steps a
-    second that fit its span in STEPS_MAX notes (at most SPEED_MAX), its
-    dampen its voices' (weighted by loudness and length); equal phrases are
-    one sound. The phrase rate is the highest, from SPEED_MAX down by RATE_STEP,
-    whose bank holds at most SFX_MAX sounds: the finer the steps, the closer
-    each voice's start, length and envelope;
-  * the cart's cue table is each phrase's start (ms of film), its sound and
-    its channel, and each stop's time.
+  * each channel's voices are cut into phrases (`_phrases`): from a voice,
+    the voices after it that end within STEPS_MAX steps of it at the phrase
+    rate, played at that rate (a longer voice alone, at the most steps a
+    second that fit it in STEPS_MAX notes), its dampen its voices' (weighted
+    by loudness and length); equal phrases are one;
+  * the phrases share the bank's sounds (`_pack`): those of one speed and
+    dampen back to back in a sound of STEPS_MAX notes, each played from its
+    offset for its length (SPEC.md 8.2's sfx), so a click is as short as the
+    viewer's however many sounds the film needs. The phrase rate is the
+    highest, from SPEED_MAX down by RATE_STEP, whose bank holds at most
+    SFX_MAX sounds: the finer the steps, the closer each voice's start,
+    length and envelope;
+  * the cart's cue table is each phrase's start (ms of film), its sound, its
+    channel, its offset and its length, and each stop's time.
 """
 
 import math
@@ -56,6 +60,7 @@ STEPS_MAX = 64                  # notes in a sound (MOY_A_STEPS_MAX)
 CHANNELS = 4
 SPEED_MAX = 120                 # a phrase's most steps a second (PICO-8's fastest, 1/120 s a step)
 RATE_STEP = 0.94                # the phrase rate tried next, as a fraction of the last
+GAP = 4                         # a phrase's rests between two voices, at most (steps): a longer one starts a phrase
 CLIP_RATE = 11025               # a clip's samples a second (SPEC.md 8.4)
 CLIP_S = 2.0                    # ...and its most seconds
 CHIME = "chime.pcm"
@@ -82,11 +87,12 @@ def pitch(freq):
 class Voice:
     """One sound of the mix as the bank plays it: start and length (s), wave, pitch from p0 to p1, peak vol
     (0..7), its envelope (a linear attack of `attack` s, then a fall of `fall` dB to its end; 0: held), the
-    dampen it wants (0..2), its rank among the voices it meets, its cue's label."""
+    dampen it wants (0..2) and whether a noise wants noiz, its rank among the voices it meets, its cue's
+    label."""
 
-    def __init__(self, t, dur, wave, p0, p1, vol, attack, fall, damp, label):
+    def __init__(self, t, dur, wave, p0, p1, vol, attack, fall, damp, label, noiz=False):
         self.t, self.dur, self.wave, self.p0, self.p1, self.vol = t, dur, wave, p0, p1, vol
-        self.attack, self.fall, self.damp = attack, fall, damp
+        self.attack, self.fall, self.damp, self.noiz = attack, fall, damp, noiz
         self.label = label
         self.rank = vol - (wave == NOISE) + (100 if wave == "clip" else 50 if ("BURST" in label or "gem" in label) else 0)
 
@@ -120,6 +126,8 @@ TRI_PEAK = 0.5
 MOY_RATE, VIEWER_RATE = 22050, 48000
 BANDS = (125, 250, 500, 1000, 2000, 4000, 8000)
 SPREAD = 0.25                   # a noise's spread of octaves counts this much against where its power sits
+NOIZ = 2                        # the filter byte's noiz (SPEC.md 8.1: f & 2)
+NOIZ_K = 8                      # the saw's harmonics either side a noiz spectrum counts
 _SPECTRA = {}
 
 
@@ -151,17 +159,24 @@ def _spectrum(power, rate):
     return bands, sum(power(rate / 2 * (k + 0.5) / n) for k in range(n)) / n
 
 
-def _moy_noise(p, d):
-    """(band powers, RMS a vol unit) of libmoy's noise at pitch p through dampen d."""
-    key = ("moy", p, d)
+def _moy_noise(p, d, z=0):
+    """(band powers, RMS a vol unit) of libmoy's noise at pitch p through dampen d, with noiz where z: the
+    walk times a saw at the note (moy_audio.c's wave_sample), whose harmonic k carries 1 / (pi k)^2 of its
+    power, so the walk's spectrum is shifted onto each of NOIZ_K harmonics either side."""
+    key = ("moy", p, d, z)
     if key not in _SPECTRA:
-        s = 440 * 2 ** ((p - 57) / 12) / MOY_RATE * NOISE_SCALE
+        f0 = 440 * 2 ** ((p - 57) / 12)
+        s = f0 / MOY_RATE * NOISE_SCALE
         a, b = 1 / (1 + s), s / (1 + s)
         shelf = _shelf(d, MOY_RATE) if d else None
 
-        def power(f):
+        def walk(f):
             w = 2 * math.pi * f / MOY_RATE
-            g = b * b / (1 - 2 * a * math.cos(w) + a * a)
+            return b * b / (1 - 2 * a * math.cos(w) + a * a)
+
+        def power(f):
+            g = (sum(walk(f - k * f0) / (math.pi * k) ** 2 for k in range(-NOIZ_K, NOIZ_K + 1) if k) if z
+                 else walk(f))
             return g * (_biquad(*shelf, f, MOY_RATE) if shelf else 1.0)
         bands, mean = _spectrum(power, MOY_RATE)
         lift = 1.5 * (1 + (1 - min(63, max(0, p - 24)) / 63) ** 2)
@@ -189,23 +204,25 @@ def _filtered(freq, q, kind):
 
 
 def _noise(freq, q, kind):
-    """(pitch, dampen, the noise's vol over a sine's of the same gain) for the viewer's noise through its filter
-    at `freq`: the bank's noise whose power sits where the filter's does (the band-weighted mean of log
-    frequency, `_place`, and its spread, by SPREAD), as loud against a sine as the viewer's, whose sine of gain g is g / sqrt(2) and
+    """(pitch, dampen, noiz, the noise's vol over a sine's of the same gain) for the viewer's noise through its
+    filter at `freq`: the bank's noise, plain or with noiz (which narrows it about its pitch, as a band-pass
+    does), whose power sits where the filter's does (the band-weighted mean of log frequency, `_place`, and
+    its spread, by SPREAD), as loud against a sine as the viewer's, whose sine of gain g is g / sqrt(2) and
     whose noise is uniform, a third of a unit's power."""
     want, mean = _filtered(freq, q, kind)
     at, spread = _place(want)
     best = None
-    for d in (0, 1, 2):
-        for p in range(96):
-            m, w = _place(_moy_noise(p, d)[0])
-            err = (m - at) ** 2 + SPREAD * (w - spread) ** 2
-            if best is None or err < best[0] - 1e-9:
-                best = (err, p, d)
-    _err, p, d = best
+    for z in (0, 1):
+        for d in (0, 1, 2):
+            for p in range(96):
+                m, w = _place(_moy_noise(p, d, z)[0])
+                err = (m - at) ** 2 + SPREAD * (w - spread) ** 2
+                if best is None or err < best[0] - 1e-9:
+                    best = (err, p, d, z)
+    _err, p, d, z = best
     sine = 1 / math.sqrt(2)
     tri = TRI_PEAK / math.sqrt(3) / 7
-    return p, d, math.sqrt(mean / 3) / sine * tri / _moy_noise(p, d)[1]
+    return p, d, z, math.sqrt(mean / 3) / sine * tri / _moy_noise(p, d, z)[1]
 
 
 def _place(bands):
@@ -225,7 +242,7 @@ def _voice(rec):
         return "stop"
     if v == "chime":
         return Voice(t, CLIP_S, "clip", 0, 0, 7, 0, 0, 0, label)
-    damp = 0
+    damp, noiz = 0, 0
     if v == "tone":
         freq, dur = a[0], a[1]
         kind = o.get("type", "triangle")
@@ -249,7 +266,7 @@ def _voice(rec):
     else:                                                       # noise: its colour and loudness, `_noise`
         dur, wave = a[0], NOISE
         kind, q = o.get("filterType", "bandpass"), o.get("q", 1.2)
-        p0, damp, k = _noise(o.get("filterFreq", 1200), q, kind)
+        p0, damp, noiz, k = _noise(o.get("filterFreq", 1200), q, kind)
         p1 = _noise(o["endFreq"], q, kind)[0] if o.get("endFreq") is not None else p0
         gain = o.get("vol", 0.22)
         vol = _vol(gain, "sfx", TRIANGLE) * k
@@ -259,7 +276,8 @@ def _voice(rec):
         p1 = pitch(end) if end is not None else p0
     if vol < (NOISE_QUIET if wave == NOISE else QUIET) or min(p0, p1) < 0 or max(p0, p1) > 95.5:
         return None
-    return Voice(t, dur, wave, p0, p1, min(7.0, max(1.0, vol)), attack, fall, damp, label)
+    return Voice(t, dur, wave, p0, p1, min(7.0, max(1.0, vol)), attack, fall, damp, label,
+                 wave == NOISE and bool(noiz))
 
 
 def _layers(chans, sounding):
@@ -284,7 +302,8 @@ def _channels(voices, stops):
         if free:
             # a channel whose last voice wants this one's dampen, so a phrase's voices share theirs; of those,
             # the one whose last voice ended latest, so a phrase gathers what follows it
-            c = max(free, key=lambda c: (bool(chans[c]) and chans[c][-1].damp == v.damp,
+            c = max(free, key=lambda c: (bool(chans[c]) and (chans[c][-1].damp, chans[c][-1].noiz)
+                                         == (v.damp, v.noiz),
                                          chans[c][-1].end if chans[c] else -1))
         else:
             # a layer of a cue that keeps another (`_layers`) where it outranks one or its own cue sounds
@@ -343,13 +362,14 @@ def _notes(v, n, speed):
     return out
 
 
-def _phrase(run, until=None):
-    """(speed, notes, dampen) of a channel's voices `run`: the most steps a second (to SPEED_MAX) whose
-    STEPS_MAX notes span them, each voice from the step its start falls in, none past `until` (s: the
-    channel's next phrase); the dampen its voices want, weighted by loudness and length."""
+def _phrase(run, rate, until=None):
+    """(speed, notes, filters) of a channel's voices `run`: `rate` steps a second where its STEPS_MAX notes
+    span them, else the most that do, each voice from the step its start falls in, none past `until` (s:
+    the channel's next phrase); its filter byte: the dampen its voices want, weighted by loudness and length,
+    and noiz where most of its noise (by the same weight) wants it."""
     t0 = run[0].t
     span = max(v.end for v in run) - t0
-    speed = min(float(SPEED_MAX), STEPS_MAX / max(span, 1e-3))
+    speed = min(rate, STEPS_MAX / max(span, 1e-3))
     speed = math.floor(speed * 4) / 4                   # quarter steps a second: an equal phrase is equal
     steps = [None] * STEPS_MAX
     last = 0
@@ -363,16 +383,47 @@ def _phrase(run, until=None):
         last = max(1, min(last, int((until - t0) * speed)))
     weight = sum(v.vol * v.dur for v in run)
     damp = int(round(sum(v.damp * v.vol * v.dur for v in run) / weight)) if weight > 0 else 0
-    return speed, [st if st is not None else [-1, 0, 0] for st in steps[:last]], damp
+    noise = [v for v in run if v.wave == NOISE]
+    noiz = sum(v.vol * v.dur for v in noise if v.noiz) * 2 > sum(v.vol * v.dur for v in noise)
+    return speed, [st if st is not None else [-1, 0, 0] for st in steps[:last]], damp * DAMPEN + NOIZ * noiz
+
+
+def _pack(phrases):
+    """The sounds that hold `phrases` ((speed, filters, notes) each, a clip ("clip",)), and where each is in
+    them, {phrase: (sound, offset, length)}: phrases of one speed and filters share a sound of STEPS_MAX
+    notes, back to back, the longest placed first, each in the first sound with room, so a phrase is
+    played from its offset for its length (SPEC.md 8.2's sfx)."""
+    sounds, fill, place = [], [], {}
+    for key in sorted(phrases, key=lambda k: (k[0] == "clip", -len(k[2]) if k[0] != "clip" else 0, k)):
+        if key[0] == "clip":
+            place[key] = (len(sounds), 0, 0)
+            sounds.append({"clip": CHIME})
+            fill.append(None)
+            continue
+        speed, filters, notes = key
+        for i, s in enumerate(sounds):
+            if fill[i] == (speed, filters) and len(s["steps"]) + len(notes) <= STEPS_MAX:
+                break
+        else:
+            i = len(sounds)
+            sounds.append({"speed": speed, "loop": False, "steps": []})
+            if filters:
+                sounds[i]["filters"] = filters
+            fill.append((speed, filters))
+        place[key] = (i, len(sounds[i]["steps"]), len(notes))
+        sounds[i]["steps"].extend(list(n) for n in notes)
+    return sounds, place
 
 
 def _phrases(chan, speed):
     """[(start s, [Voice])] of one channel's voices: each phrase a voice and those after it that end within
-    STEPS_MAX steps at `speed` of its start (a longer voice, and the chime, alone)."""
+    STEPS_MAX steps at `speed` of its start, each starting within GAP steps of the end of the one before (a
+    longer voice, and the chime, alone)."""
     out, i = [], 0
     while i < len(chan):
         j = i + 1
         while (j < len(chan) and (chan[j].end - chan[i].t) * speed <= STEPS_MAX
+               and (chan[j].t - chan[j - 1].end) * speed <= GAP
                and "clip" not in (chan[i].wave, chan[j].wave)):            # a clip is a sound of its own
             j += 1
         out.append((chan[i].t, chan[i:j]))
@@ -420,8 +471,8 @@ def chime_pcm(header_path):
 
 
 def build(records):
-    """The bank for the voices() records: {bank: sounds.json's dict, cues: [(ms, sound, channel)] in time
-    order (sound -1: a stop), rate: the phrase rate (steps a second) the bank holds, lost: [(t, label)] the
+    """The bank for the voices() records: {bank: sounds.json's dict, cues: [(ms, sound, channel, offset,
+    length)] in time order (sound -1: a stop), rate: the phrase rate (steps a second) the bank holds, lost: [(t, label)] the
     voices no channel kept, silent: the cues none of whose voices play, dropped: [(t, label)] the voices the
     bank cannot hear, voices: how many play}."""
     voices, stops, dropped = [], [], []
@@ -436,27 +487,23 @@ def build(records):
     chans, lost = _channels(voices, stops)
     rate = float(SPEED_MAX)
     while True:
-        sounds, ids, cues = [], {}, []
+        phrases, cues = {}, []
         for c, chan in enumerate(chans):
             runs = _phrases([v for v in chan if v.dur > 0], rate)
             for i, (t, run) in enumerate(runs):
                 if run[0].wave == "clip":
                     key = ("clip",)
-                    sound = {"clip": CHIME}
                 else:
-                    speed, notes, damp = _phrase(run, runs[i + 1][0] if i + 1 < len(runs) else None)
-                    key = (speed, damp, tuple(map(tuple, notes)))
-                    sound = {"speed": speed, "loop": False, "steps": notes}
-                    if damp:
-                        sound["filters"] = damp * DAMPEN
-                if key not in ids:
-                    ids[key] = len(sounds)
-                    sounds.append(sound)
-                cues.append((int(round(t * 1000)), ids[key], c))
+                    speed, notes, filters = _phrase(run, rate, runs[i + 1][0] if i + 1 < len(runs) else None)
+                    key = (speed, filters, tuple(map(tuple, notes)))
+                phrases[key] = None
+                cues.append((int(round(t * 1000)), key, c))
+        sounds, place = _pack(phrases)
         if len(sounds) <= SFX_MAX:
             break
         rate *= RATE_STEP
-    cues += [(int(round(t * 1000)), -1, -1) for t in stops]
+    cues = [(ms, place[key][0], c) + place[key][1:] for ms, key, c in cues]
+    cues += [(int(round(t * 1000)), -1, -1, 0, 0) for t in stops]
     cues.sort(key=lambda c: (c[0], c[1] >= 0))
     playing = {(v.t, v.label) for c in chans for v in c if v.dur > 0}
     return {"bank": {"sfx": sounds, "music": []}, "cues": cues, "rate": rate,

@@ -71,8 +71,8 @@ void hl_kernel(int which, void *fn)
 }
 
 #define AUD(i, T, ...) (K[i] ? ((T)K[i])(__VA_ARGS__) : MOY_AUD_STALE)
-int moy_aud_sfx(uint32_t s, int n, int chan)
-{ return AUD(HK_SFX, int (*)(uint32_t, int, int), s, n, chan); }
+int moy_aud_sfx(uint32_t s, int n, int chan, int offset, int length)
+{ return AUD(HK_SFX, int (*)(uint32_t, int, int, int, int), s, n, chan, offset, length); }
 /* The audio library is built double-widened (runtime/host/audio_binding.py). */
 int moy_aud_beep(uint32_t s, float f, float d)
 { return AUD(HK_BEEP, int (*)(uint32_t, double, double), s, (double)f, (double)d); }

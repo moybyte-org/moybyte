@@ -304,7 +304,7 @@ SNAP_FACE = 14
 SNAP_ROOM_X, SNAP_ROOM_Y, SNAP_ROOM_W, SNAP_ROOM_H = 15, 16, 17, 18
 SNAP_SLOT = 19          # touch(1)..touch(4): x, y, flags each
 SNAP_KEY_EVENT, SNAP_KEY_PRESS, SNAP_MODS = 31, 32, 33   # an app's keys (moycore_run.h)
-AQ_SLOTS = 4
+AQ_SLOTS = 5
 AQ_MAX = 32
 AQ_SFX, AQ_MUSIC, AQ_BEEP, AQ_MUSIC_STOP, AQ_SOUND_STOP, AQ_VOLUME = range(6)
 
@@ -608,13 +608,13 @@ class HostLuaRun:
                                          ctypes.cast(err, _P), 256), err)
 
     def audio(self):
-        """Drain the queue: [(op, a, b, c), ...] in the order the cart made
-        them."""
+        """Drain the queue: [(op, a, b, c, d), ...] in the order the cart
+        made them."""
         n = self.aq[0]
         out = []
         for i in range(n):
             p = 1 + i * AQ_SLOTS
-            out.append((self.aq[p], self.aq[p + 1], self.aq[p + 2], self.aq[p + 3]))
+            out.append(tuple(self.aq[p:p + AQ_SLOTS]))
         self.aq[0] = 0
         return out
 

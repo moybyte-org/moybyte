@@ -6,6 +6,8 @@ sounds of at most 64 notes.
     and loads as the console's bank does;
   * every cue fires at its voice's time: each phrase starts with a voice, at
     that voice's ms, on a channel no other phrase holds then;
+  * phrases share the bank's sounds, each played from its offset for its
+    length (SPEC.md 8.2's sfx), so a click lasts the viewer's length;
   * the chime is one clip, and it and the burst's gems always win a channel;
   * no cue goes unheard for another cue's layers: a cue keeps its loudest
     layer, and the film has no cue none of whose voices play;
@@ -58,13 +60,14 @@ def test_every_phrase_starts_on_its_voice_s_time_and_holds_its_channel_alone(fil
                                    else 0)) * 1000)) for r in film}
     sfx = got["bank"]["sfx"]
     busy = {}
-    for ms, n, ch in got["cues"]:
+    for ms, n, ch, offset, length in got["cues"]:
         assert ms in starts or n < 0
         if n < 0:
             busy.clear()
             continue
         s = sfx[n]
-        end = ms + (2000 if "clip" in s else 1000 * len(s["steps"]) / s["speed"])
+        assert "clip" in s or (length > 0 and offset + length <= len(s["steps"]))
+        end = ms + (2000 if "clip" in s else 1000 * length / s["speed"])
         assert busy.get(ch, 0) <= ms + 1, (ms, ch)
         busy[ch] = end
     assert [c[0] for c in got["cues"]] == sorted(c[0] for c in got["cues"])
@@ -76,7 +79,7 @@ def test_the_chime_and_the_gems_win_a_channel_over_the_film_s_quieter_voices():
             _tone(1.1, 440, 0.1, "gem pop", vol=0.05, bus="sfx")]
     got = island_sound.build(rec)
     assert all(label == "" for _t, label in got["silent"])
-    assert any("clip" in got["bank"]["sfx"][n] for _ms, n, _c in got["cues"] if n >= 0)
+    assert any("clip" in got["bank"]["sfx"][n] for _ms, n, _c, _o, _l in got["cues"] if n >= 0)
     played = {lbl for _t, lbl in got["lost"]}
     assert "BOOT CHIME" not in played and "gem pop" not in played
 
@@ -112,10 +115,27 @@ def test_a_stop_ends_every_voice_and_is_a_cue():
     rec = [_tone(0.0, 440, 2.0), {"t": 0.5, "label": "HARD CUT", "voice": "stop", "args": []},
            _noise(0.6, 0.2, vol=0.2)]
     got = island_sound.build(rec)
-    assert (500, -1, -1) in got["cues"]
-    first = got["bank"]["sfx"][got["cues"][0][1]]
-    tone = [s for s in first["steps"] if s[1] == island_sound.TRIANGLE]
+    assert (500, -1, -1, 0, 0) in got["cues"]
+    _ms, n, _c, offset, length = got["cues"][0]
+    first = got["bank"]["sfx"][n]
+    tone = [s for s in first["steps"][offset:offset + length] if s[1] == island_sound.TRIANGLE]
     assert len(tone) / first["speed"] <= 0.5 + 1 / first["speed"]
+
+
+def test_short_voices_share_a_sound_and_each_plays_its_own_length():
+    """Clicks a beat apart: each its own phrase, packed back to back in one sound of the bank and played
+    from its offset for its length, so each lasts what the viewer's does (to a step) and none plays its
+    neighbour's notes."""
+    rec = [_noise(0.5 * i, 0.02 + 0.01 * (i % 3), "click", vol=0.2, filterFreq=3000) for i in range(6)]
+    got = island_sound.build(rec)
+    cues = [c for c in got["cues"] if c[1] >= 0]
+    assert len(cues) == 6 and len({c[1] for c in cues}) == 1
+    sound = got["bank"]["sfx"][cues[0][1]]
+    spans = sorted({(c[3], c[3] + c[4]) for c in cues})                  # equal clicks are one phrase
+    assert all(a[1] <= b[0] for a, b in zip(spans, spans[1:]))            # no two overlap
+    for ms, _n, _ch, offset, length in cues:
+        dur = 0.02 + 0.01 * (ms // 500 % 3)
+        assert abs(length / sound["speed"] - dur) <= 1 / sound["speed"], (ms, length)
 
 
 def test_the_chime_clip_is_the_kernel_s_chime_at_the_clip_rate():

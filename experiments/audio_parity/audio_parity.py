@@ -178,6 +178,13 @@ def scenarios():
         "speed": 12, "loop": True, "loop_start": 2, "steps": [
             _note(45, 0, 6), _note(47, 0, 6), _note(52, 0, 6), _note(55, 0, 6),
         ]}], "music": []}, ["sfx 0 0", f"render {int(RATE * 0.4)}"]))
+    # sfx's offset and length (SPEC 8.2): a part of a sound, the length
+    # counted through its loop's repeats, then the stop and release commands.
+    out.append(("offset_length", {"sfx": [{
+        "speed": 24, "loop": True, "loop_start": 1, "steps": [
+            _note(45, 0, 6), _note(47, 1, 6), _note(52, 2, 6), _note(55, 4, 6),
+        ]}], "music": []}, ["sfx 0 0 2 7", f"render {int(RATE * 0.4)}", "sfx 0 1",
+                            f"render {RATE // 8}", "sfx -2", f"render {RATE // 4}"]))
 
     # FRACTIONAL sfx speeds (2026-08-10): libmoy declares speed float,
     # "fractions legal", and the p8 imports depend on it -- a 7.5-steps/s
@@ -326,7 +333,8 @@ def render_python(bank_dict, commands):
             parts = line.split()
             cmd, args = parts[0], parts[1:]
             if cmd == "sfx":
-                na.sfx(h, int(args[0]), int(args[1]) if len(args) > 1 else -1)
+                na.sfx(h, int(args[0]), int(args[1]) if len(args) > 1 else -1,
+                       *(int(x) for x in args[2:4]))
             elif cmd == "beep":
                 na.beep(h, float(args[0]), float(args[1]))
             elif cmd == "music":

@@ -644,6 +644,8 @@ static void voice_start(moy_voice *v, const moy_sfx_def *s, uint8_t owner)
     v->owner = owner;
     v->s = s;
     v->step = 0;
+    v->left = 0;
+    v->noloop = 0;
     v->samp = 0;
     v->phase = v->phase2 = 0.0f;
     v->dphase = v->dphase2 = 0.0f;
@@ -675,7 +677,7 @@ static float clip_sample(moy_voice *v, float dt)
     if (!s->pcm || !s->frames) { voice_stop(v); return 0.0f; }
     i = v->cpos >> 16;
     if (i >= s->frames) {
-        if (!s->loop) { voice_stop(v); return 0.0f; }
+        if (!s->loop || v->noloop) { voice_stop(v); return 0.0f; }
         v->cpos &= 0xFFFFu;
         i = 0;
     }
@@ -908,8 +910,9 @@ static float voice_sample(moy_voice *v, float dt, float rate)
         }
         v->samp = 0;
         v->step++;
-        if (v->step >= s->nsteps) {
-            if (s->loop) v->step = s->loop_start;
+        if (v->left && !--v->left) voice_stop(v);
+        else if (v->step >= s->nsteps) {
+            if (s->loop && !v->noloop) v->step = s->loop_start;
             else voice_stop(v);
         }
     }
@@ -959,12 +962,44 @@ static void music_row_start(moy_audio *a)
     }
 }
 
-void moy_audio_sfx(moy_audio *a, int n, int chan)
+/* sfx(n, chan, offset, length), SPEC.md 8.2: the sound from step `offset`
+ * for `length` steps counted through its loop's repeats, 0 to the end. A
+ * clip has no steps, so both pass it by (8.4). */
+static void sfx_play(moy_voice *v, const moy_sfx_def *s, int offset,
+                     int length)
+{
+    voice_start(v, s, 1);
+    if (s->is_clip) return;
+    v->step = offset;
+    v->left = length > 0 ? length : 0;
+}
+
+void moy_audio_sfx(moy_audio *a, int n, int chan, int offset, int length)
 {
     int free_top, i;
-    if (!a->bank || n < 0 || n >= a->bank->nsfx) return;
+    const moy_sfx_def *s;
+    if (!a->bank) return;
+    if (n == -1 || n == -2) {
+        /* The commands reach what the sfx verb plays, never music's lanes. */
+        for (i = 0; i < MOY_A_CHANNELS; i++) {
+            moy_voice *v = &a->v[i];
+            if (v->owner != 1 || (chan >= 0 && chan != i)) continue;
+            if (n == -1) voice_stop(v);
+            else v->noloop = 1;
+        }
+        return;
+    }
+    if (n < 0 || n >= a->bank->nsfx) return;
+    s = &a->bank->sfx[n];
+    if (chan == -2) {
+        for (i = 0; i < MOY_A_CHANNELS; i++)
+            if (a->v[i].s == s) voice_stop(&a->v[i]);
+        return;
+    }
+    if (offset < 0) offset = 0;
+    if (!s->is_clip && offset >= s->nsteps) return;
     if (chan >= 0 && chan < MOY_A_CHANNELS) {
-        voice_start(&a->v[chan], &a->bank->sfx[n], 1);
+        sfx_play(&a->v[chan], s, offset, length);
         return;
     }
     /* Round-robin what music leaves free: a playing track of width W owns
@@ -974,17 +1009,17 @@ void moy_audio_sfx(moy_audio *a, int n, int chan)
      * console does the same). */
     free_top = MOY_A_CHANNELS - (a->track ? a->track->width : 0);
     if (free_top <= 0) {
-        voice_start(&a->v[0], &a->bank->sfx[n], 1);
+        sfx_play(&a->v[0], s, offset, length);
         return;
     }
     /* Prefer an idle voice, scanned in order; otherwise steal the cursor's. */
     for (i = 0; i < free_top; i++) {
         if (!a->v[i].owner) {
-            voice_start(&a->v[i], &a->bank->sfx[n], 1);
+            sfx_play(&a->v[i], s, offset, length);
             return;
         }
     }
-    voice_start(&a->v[a->rr % free_top], &a->bank->sfx[n], 1);
+    sfx_play(&a->v[a->rr % free_top], s, offset, length);
     a->rr = (a->rr % free_top + 1) % free_top;
 }
 

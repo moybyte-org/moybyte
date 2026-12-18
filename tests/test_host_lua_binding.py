@@ -27,7 +27,7 @@ function _update(dt)
   n = n + 1
   pmem(0, pmem(0) + 1)
   if btnp("left") then sfx(3) end
-  if btn("a") then sfx(5, 2) end
+  if btn("a") then sfx(5, 2, 4, 3) end
 end
 function _draw()
   cls(0)
@@ -55,8 +55,8 @@ def test_a_cart_runs_in_the_same_c_the_boards_run():
         # or an _update that never ran, gives a flat sequence.
         assert counts == sorted(counts) and counts[0] < counts[-1], counts
         assert audio[0] == []
-        assert audio[1] == [(lb.AQ_SFX, 3, -1, 0)], audio
-        assert audio[2] == [(lb.AQ_SFX, 5, 2, 0)], audio
+        assert audio[1] == [(lb.AQ_SFX, 3, -1, 0, 0)], audio
+        assert audio[2] == [(lb.AQ_SFX, 5, 2, 4, 3)], audio
         dirty, img = r.pmem()
         assert dirty and img[0] == 45, img[0]
     finally:

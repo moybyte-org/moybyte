@@ -339,7 +339,7 @@ typedef struct {
     uint32_t (*time_ms)(void *user);                         /* since the cart started */
     int32_t  (*pmem_get)(void *user, int slot);              /* 256 slots, signed 32-bit */
     void     (*pmem_set)(void *user, int slot, int32_t value);
-    void     (*sfx)(void *user, int n, int chan);
+    void     (*sfx)(void *user, int n, int chan, int offset, int length);
     void     (*music)(void *user, int track, int loop);
     /* The rest of SPEC.md 8.2, same rule: NULL is a conforming no-op. The
      * verbs still EXIST in the cart's world either way -- a cart calling

@@ -495,8 +495,8 @@ class RecAudio:
     def __init__(self):
         self.log = []
 
-    def sfx(self, n, chan=None):
-        self.log.append(("sfx", int(n), -1 if chan is None else int(chan)))
+    def sfx(self, n, chan=None, offset=0, length=0):
+        self.log.append(("sfx", int(n), -1 if chan is None else int(chan), int(offset), int(length)))
 
     def beep(self, freq, dur=0.15):
         self.log.append(("beep", norm(float(freq)), norm(float(dur))))
@@ -1927,7 +1927,8 @@ say("hush", sounds())
 s = AudioSession(AudioBank.default(), "cart")
 na.trace()
 drain_audio(s, (0, 1, 2, 3, 4, 5),
-            ((0, 3, -1), (1, 0, 1), (2, 440, 250), (3, 0, 0), (4, -1, 0), (5, 6, 0)))
+            ((0, 3, -1, 0, 0), (1, 0, 1, 0, 0), (2, 440, 250, 0, 0), (3, 0, 0, 0, 0), (4, -1, 0, 0, 0),
+             (5, 6, 0, 0, 0)))
 calls()
 s.close()
 na.trace(False)

@@ -249,7 +249,9 @@ given as their first argument, on the screen and on a layer
 the OS row `moy_present_lut`, a native module's palette frame presented from
 its own memory; level 4 adds the text editor's `look="ring"`; level 5 a
 prose text view's links (`text_view`'s `links=` and `on=`); level 6 the
-cart verb `add_actor`, an actor made in code. A console
+cart verb `add_actor`, an actor made in code; level 7 `sfx`'s offset and
+length (moy-spec's SPEC.md 8.2, its format level 3): a compiled cart's
+`sfx_part` import and the OS row `moy_game_sfx`. A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -2001,6 +2003,7 @@ rows are §3's, every app's with no permission):
 | `moy_present_lut` | none |  |  |  | `moy_present_lut` |
 | `moy_game_data` | none |  |  |  | `moy_game_data` |
 | `moy_game_sound` | none |  |  |  | `moy_game_sound` |
+| `moy_game_sfx` | none |  |  |  | `moy_game_sfx` |
 | `moy_game_snd` | none |  |  |  | `moy_game_snd` |
 | `moy_game_pmem` | none |  |  |  | `moy_game_pmem` |
 | `moy_game_read` | none |  |  |  | `moy_game_read` |

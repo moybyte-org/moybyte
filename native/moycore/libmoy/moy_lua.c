@@ -568,7 +568,9 @@ static int l_quit(lua_State *L)
 static int l_sfx(lua_State *L)
 {
     moy_console *con = con_of(L);
-    if (con->host.sfx) con->host.sfx(con->host.user, argi(L, 1, 0), argi(L, 2, -1));
+    if (con->host.sfx)
+        con->host.sfx(con->host.user, argi(L, 1, 0), argi(L, 2, -1),
+                      argi(L, 3, 0), argi(L, 4, 0));
     return 0;
 }
 

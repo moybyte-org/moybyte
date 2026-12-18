@@ -696,22 +696,21 @@ static void refresh(run_t *r, int32_t *s) {
     s[SNAP_TIME_MS] = (int32_t)(moycore_run_now_ms() - r->start_ms);
 }
 
-// One audio verb (moycore_run.h's AQ_* op and its two words) into the run's
-// session; a session that is gone is let go (STALE): false.
-static bool aud_op(run_t *r, int32_t op, int32_t a, int32_t b) {
+// One audio verb (a row of moycore_run.h's queue: an AQ_* op and its words)
+// into the run's session; a session that is gone is let go (STALE): false.
+static bool aud_op(run_t *r, const int32_t *q) {
 #ifndef MOY_PLAY_AUDIO
     (void)r;
-    (void)op;
-    (void)a;
-    (void)b;
+    (void)q;
     return true;
 #else
     if (r->audio == 0u) {
         return false;
     }
     int rc = 0;
-    switch (op) {
-        case AQ_SFX: rc = moy_aud_sfx(r->audio, a, b < 0 ? -1 : b); break;
+    int32_t a = q[1], b = q[2];
+    switch (q[0]) {
+        case AQ_SFX: rc = moy_aud_sfx(r->audio, a, b, q[3], q[4]); break;
         case AQ_MUSIC: rc = moy_aud_music(r->audio, a, b != 0); break;
         case AQ_BEEP:
             if (a > 0 && b > 0) {
@@ -738,7 +737,7 @@ static void drain(run_t *r, int32_t *aq) {
     aq[0] = 0;
     for (int i = 0; i < n; i++) {
         const int32_t *q = aq + 1 + i * AQ_SLOTS;
-        if (!aud_op(r, q[0], q[1], q[2])) {
+        if (!aud_op(r, q)) {
             return;
         }
     }
@@ -1464,9 +1463,9 @@ static int front_prog(run_t *r, uint32_t now, uint32_t dt_us, uint32_t held,
         r->info.ticks += ticks;
     }
     if (moy_os_game_sound != NULL && r->audio != 0u) {
-        int32_t q[3 * PROG_SOUNDS];
+        int32_t q[AQ_SLOTS * PROG_SOUNDS];      // moy_os.h's rows are AQ rows
         int n = moy_os_game_sound(r->prog, q, PROG_SOUNDS);
-        for (int i = 0; i < n && aud_op(r, q[3 * i], q[3 * i + 1], q[3 * i + 2]); i++) {
+        for (int i = 0; i < n && aud_op(r, q + AQ_SLOTS * i); i++) {
         }
     }
     r->info.frames++;

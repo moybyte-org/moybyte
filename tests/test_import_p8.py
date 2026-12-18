@@ -822,6 +822,45 @@ def test_the_imported_cart_runs_its_own_code_under_the_player(tmp_path):
         "btn(1) did not reach the cart through the shim"
 
 
+
+def test_sfx_with_an_offset_and_a_length_reaches_the_console_as_written(tmp_path):
+    """PICO-8's sfx(n, channel, offset, length) is moy's own verb (moy-spec
+    SPEC.md 8.2), so the shim hands the console all four arguments -- the -1
+    stop, the -2 release and channel -2 too -- and the report names no gap."""
+    _need_lua()
+    from ws_helpers import build_ws
+
+    p8 = tmp_path / "clicks.p8"
+    p8.write_text("\n".join([
+        "pico-8 cartridge // http://www.pico-8.com", "version 41", "__lua__",
+        "t = 0",
+        "function _update()",
+        " t += 1",
+        " if t == 1 then sfx(0, 1, 2, 1) sfx(0) sfx(-1, 1) sfx(-2) sfx(0, -2) end",
+        "end",
+        "__sfx__", SFX_LINE, ""]) + "\n", encoding="utf-8")
+    ws = build_ws(tmp_path)
+    out = Path(ws.carts_root) / "clicks.moy"
+    summary = import_p8.import_p8(str(p8), str(out))
+    assert not [g for g in summary["differs"] + summary["unsupported"] if "sfx" in g]
+
+    from runtime import audio_binding
+    a = audio_binding.get()
+    if a is None:
+        pytest.skip("no host audio library")
+    ws.launcher.items.append(moy_carts.load(str(out)))
+    ws.launcher.sel = len(ws.launcher.items) - 1
+    a.trace(True)
+    ws.open()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    for _ in range(3):
+        ws.input.begin_frame()
+        ws.frame(1 / 30)
+    calls = [tuple(r[2:]) for r in a.trace() if r[1] == 4]         # moy_aud.h's MOY_AUD_T_SFX
+    a.trace(False)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    assert calls == [(0, 1, 2, 1), (0, -1, 0, 0), (-1, 1, 0, 0), (-2, -1, 0, 0), (0, -2, 0, 0)]
+
 # -- the pxa code compression ------------------------------------------------
 #
 # Every PICO-8 >= 0.2.0 writes its code this way, so before 2026-08-30 most of

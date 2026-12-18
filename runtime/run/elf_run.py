@@ -81,9 +81,10 @@ ENDED = -4              # moy_os.h's MOY_OS_ENDED
 FRAME_SENT, FRAME_SHOWN, FRAME_DIRECT, FRAME_PALETTE = 1, 2, 4, 8
 MIXED = 3               # moy_screen_slot.h's MOY_SCREEN_SLOT_MIXED: a compiled cart's screen
 # moy_os.h's MOY_OS_SOUND_*, in moycore_run.h's AQ_* order (lua_ext.drain_audio's
-# ops), and MOY_OS_SOUND_MAX.
+# ops), MOY_OS_SOUND_MAX and MOY_OS_SOUND_ROW.
 SOUND_OPS = (0, 1, 2, 3, 4, 5)
 SOUND_MAX = 32
+SOUND_ROW = 5
 NET_TAG = "native"
 STACK = 16 * 1024       # moy_os_default_caps' stack: a game's one thread
 # The longest a tick waits for a present, so a game that falls behind costs
@@ -683,7 +684,7 @@ class ElfGame(RunInput):
             raise RuntimeError(why)
         self._dual = dual
         self._direct = False
-        self._sound = array("i", bytes(12 * SOUND_MAX)) if dual else None
+        self._sound = array("i", bytes(4 * SOUND_ROW * SOUND_MAX)) if dual else None
         self._pmem = array("i", bytes(4 * 256)) if dual else None
         self._snd = dual and self._snd_open(cart)
         self._px = self._e.screen(self.pid)
@@ -756,7 +757,7 @@ class ElfGame(RunInput):
         n = self._e.game_sound(self.pid, q)
         if n > 0:
             drain_audio(self._ws.run.audio, SOUND_OPS,
-                        ((q[3 * i], q[3 * i + 1], q[3 * i + 2]) for i in range(n)))
+                        (q[SOUND_ROW * i:SOUND_ROW * (i + 1)] for i in range(n)))
 
     def _snd_open(self, cart):
         """The game's own render-ahead stream into the speaker for its snd,

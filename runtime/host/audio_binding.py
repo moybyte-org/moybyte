@@ -36,6 +36,7 @@ _ROOT = os.path.normpath(os.path.join(_HERE, "..", ".."))
 _AUDIO = os.path.join(_ROOT, "native", "moy_audio")
 _LIBMOY = os.path.join(_AUDIO, "libmoy")
 _SPINE = os.path.join(_ROOT, "native", "moy_spine")
+TRACE_COLS = 6          # moy_aud.h's MOY_AUD_TRACE_COLS: (slot, verb, a, b, c, d) a traced call
 _CACHE = os.path.join(_ROOT, ".build", "host_audio")
 # (directory, name, widened): every source, read for the cache key; the .c
 # files are compiled. One compile recipe with the parity reference:
@@ -133,7 +134,7 @@ def _load(path):
         ("moy_aud_focus", [u32], i),
         ("moy_aud_focused", [], u32),
         ("moy_aud_close", [u32], i),
-        ("moy_aud_sfx", [u32, i, i], i),
+        ("moy_aud_sfx", [u32, i, i, i, i], i),
         ("moy_aud_beep", [u32, C.c_double, C.c_double], i),
         ("moy_aud_music", [u32, i, i], i),
         ("moy_aud_music_stop", [u32], i),
@@ -241,8 +242,9 @@ class Module:
     def close(self, h):
         _check(self._d.moy_aud_close(int(h)))
 
-    def sfx(self, h, n, chan=-1):
-        _check(self._d.moy_aud_sfx(int(h), int(n), -1 if chan is None else int(chan)))
+    def sfx(self, h, n, chan=-1, offset=0, length=0):
+        _check(self._d.moy_aud_sfx(int(h), int(n), -1 if chan is None else int(chan),
+                                   int(offset), int(length)))
 
     def beep(self, h, freq, dur=0.15):
         _check(self._d.moy_aud_beep(int(h), float(freq), float(dur)))
@@ -338,9 +340,9 @@ class Module:
         if on is not None:
             self._d.moy_aud_trace_on(1 if on else 0)
             return None
-        rows = (self._C.c_int32 * (64 * 4))()
+        rows = (self._C.c_int32 * (64 * TRACE_COLS))()
         n = self._d.moy_aud_trace_read(rows, 64)
-        return [tuple(rows[4 * k:4 * k + 4]) for k in range(n)]
+        return [tuple(rows[TRACE_COLS * k:TRACE_COLS * (k + 1)]) for k in range(n)]
 
     def codec(self):
         return None

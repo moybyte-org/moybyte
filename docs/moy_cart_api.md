@@ -51,7 +51,7 @@ a cart without one shows its icon instead, and a file outside the profile is
 ignored, never refused.
 
 A manifest's `format` says the console a cart needs (SPEC.md §13): `"moy-"` and a
-level. This console runs level 2 (`runtime/run/player_fit.py`'s `FORMAT_LEVEL`), and a
+level. This console runs level 3 (`runtime/run/player_fit.py`'s `FORMAT_LEVEL`), and a
 cart above it, in any language, is refused before any of its code runs, on the
 "Needs a newer console." notice a compiled cart missing an import gets. A `format`
 that names no level, such as the `"moybyte-cart-v1"` a cart made here carries, is a
@@ -905,7 +905,7 @@ print("go!")
 
 | call | does |
 |---|---|
-| `sfx(n, chan=None)` | play sound effect `n` (optionally on channel `chan`) |
+| `sfx(n, chan=None, offset=0, length=0)` | play sound effect `n` (optionally on channel `chan`) from step `offset` for `length` steps, its loop's repeats counted (`0`: to the end); `n` `-1` stops what `sfx` plays on `chan` (every channel when omitted), `-2` releases its loop, and `chan` `-2` stops `n` everywhere, music's channels spared but by that last (moy-spec SPEC.md 8.2, PICO-8's `sfx`) |
 | `beep(freq, dur=0.15)` | a quick tone at `freq` Hz |
 | `music(track, loop=True)` | start a music track |
 | `music_stop()` | stop music |

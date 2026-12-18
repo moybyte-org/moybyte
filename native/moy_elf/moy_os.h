@@ -247,9 +247,11 @@ moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, 
 //
 // - THE SOUND. moy_game_sound(op, a, b) queues one of the cart's audio verbs,
 //   MOY_OS_SOUND_* (moycore_run.h's AQ_*, in that order, with its a and b),
-//   MOY_OS_SOUND_MAX at most unread, a verb past them dropped as a Lua or
-//   wasm run's queue drops it; on the console's task moy_os_game_sound
-//   drains them into `out` (3 int32 a verb): how many. moy_game_snd(pcm, n)
+//   and moy_game_sfx(n, chan, offset, length) the sfx verb with all four of
+//   its arguments; MOY_OS_SOUND_MAX at most unread, a verb past them dropped
+//   as a Lua or wasm run's queue drops it; on the console's task
+//   moy_os_game_sound drains them into `out`, MOY_OS_SOUND_ROW int32 a verb
+//   (moycore_run.h's AQ row: the op and four words): how many. moy_game_snd(pcm, n)
 //   queues n frames of the cart's stream (SPEC.md 16.9's snd) into the sink
 //   and stream moy_os_game_snd gave the game (the game's own render-ahead
 //   stream into the speaker, moy_audio_snd.h): how many fitted, with n 0 the room; -1 (ENODEV) with
@@ -272,6 +274,7 @@ moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, 
 #define MOY_OS_SOUND_STOP 4
 #define MOY_OS_SOUND_VOLUME 5
 #define MOY_OS_SOUND_MAX 32             // moycore_run.h's AQ_MAX
+#define MOY_OS_SOUND_ROW 5              // moycore_run.h's AQ_SLOTS
 int moy_os_game_sound(uint32_t pid, int32_t *out, int max);
 typedef uint32_t (*moy_os_snd_fn)(int s, const uint8_t *pcm, uint32_t n);
 int moy_os_game_snd(uint32_t pid, moy_os_snd_fn sink, int s);

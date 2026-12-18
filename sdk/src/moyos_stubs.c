@@ -1382,3 +1382,13 @@ int moy_present_lut(const void *px, size_t n, const void *lut, size_t lut_n)
     return ((moy_os_fn_moy_present_lut *)__moy_os->fn[137])(px, n, lut, lut_n);
 }
 #endif
+
+#if MOY_OS_ROW(138)
+#include "moybyte/os.h"
+typedef int moy_os_fn_moy_game_sfx(int n, int chan, int offset, int length);
+MOY_OS_USED(138);
+int moy_game_sfx(int n, int chan, int offset, int length)
+{
+    return ((moy_os_fn_moy_game_sfx *)__moy_os->fn[138])(n, chan, offset, length);
+}
+#endif

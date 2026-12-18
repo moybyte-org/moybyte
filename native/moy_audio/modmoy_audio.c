@@ -143,10 +143,11 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mod_close_obj, mod_close);
 // -- SPEC.md 8.2, one entry per verb -----------------------------------------------
 
 static mp_obj_t mod_sfx(size_t n_args, const mp_obj_t *a) {
-    check(moy_aud_sfx(h_of(a[0]), (int)mp_obj_get_int(a[1]), opt_int(n_args, a, 2, -1)));
+    check(moy_aud_sfx(h_of(a[0]), (int)mp_obj_get_int(a[1]), opt_int(n_args, a, 2, -1),
+                      opt_int(n_args, a, 3, 0), opt_int(n_args, a, 4, 0)));
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_sfx_obj, 2, 3, mod_sfx);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_sfx_obj, 2, 5, mod_sfx);
 
 static mp_obj_t mod_beep(size_t n_args, const mp_obj_t *a) {
     float dur = n_args > 2 ? (float)mp_obj_get_float(a[2]) : 0.15f;
@@ -362,21 +363,21 @@ static mp_obj_t mod_probe(void) {
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_probe_obj, mod_probe);
 
 // trace(on) starts or stops the session trace; trace() reads and clears it:
-// a list of (slot, verb, a, b), slot -1 for a console-wide call.
+// a list of (slot, verb, a, b, c, d), slot -1 for a console-wide call.
 static mp_obj_t mod_trace(size_t n_args, const mp_obj_t *a) {
     if (n_args > 0) {
         moy_aud_trace_on(mp_obj_is_true(a[0]));
         return mp_const_none;
     }
-    int32_t rows[MOY_AUD_TRACE_ROWS * 4u];
+    int32_t rows[MOY_AUD_TRACE_ROWS * MOY_AUD_TRACE_COLS];
     size_t n = moy_aud_trace_read(rows, MOY_AUD_TRACE_ROWS);
     mp_obj_t l = mp_obj_new_list(0, NULL);
     for (size_t i = 0; i < n; i++) {
-        mp_obj_t t[4];
-        for (int k = 0; k < 4; k++) {
-            t[k] = mp_obj_new_int(rows[4 * i + k]);
+        mp_obj_t t[MOY_AUD_TRACE_COLS];
+        for (size_t k = 0; k < MOY_AUD_TRACE_COLS; k++) {
+            t[k] = mp_obj_new_int(rows[MOY_AUD_TRACE_COLS * i + k]);
         }
-        mp_obj_list_append(l, mp_obj_new_tuple(4, t));
+        mp_obj_list_append(l, mp_obj_new_tuple(MOY_AUD_TRACE_COLS, t));
     }
     return l;
 }

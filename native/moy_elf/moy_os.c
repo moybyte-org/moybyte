@@ -1338,27 +1338,36 @@ static game_ch_t *ch_of(thr_t *t) {
     return t != NULL && t->p->game ? t->p->ch : NULL;
 }
 
-int moy_os_moy_game_sound(int op, int a, int b) {
+// One verb onto the game's sound queue, a row of MOY_OS_SOUND_ROW words.
+static int sound_push(const int32_t row[MOY_OS_SOUND_ROW]) {
     thr_t *t = moy_os_enter();
     game_ch_t *ch = ch_of(t);
     int r = -1;
     if (ch == NULL) {
         moy_os_errno_set(ENODEV);
-    } else if (op < MOY_OS_SOUND_SFX || op > MOY_OS_SOUND_VOLUME) {
+    } else if (row[0] < MOY_OS_SOUND_SFX || row[0] > MOY_OS_SOUND_VOLUME) {
         moy_os_errno_set(EINVAL);
     } else {
         moy_os_lock();
         if (ch->sounds < MOY_OS_SOUND_MAX) {
-            int32_t *q = ch->sound + 3u * ch->sounds++;
-            q[0] = op;
-            q[1] = a;
-            q[2] = b;
+            memcpy(ch->sound + MOY_OS_SOUND_ROW * ch->sounds++, row,
+                   MOY_OS_SOUND_ROW * sizeof(int32_t));
         }
         moy_os_unlock();
         r = 0;
     }
     moy_os_leave(t);
     return r;
+}
+
+int moy_os_moy_game_sound(int op, int a, int b) {
+    const int32_t row[MOY_OS_SOUND_ROW] = {op, a, b, 0, 0};
+    return sound_push(row);
+}
+
+int moy_os_moy_game_sfx(int n, int chan, int offset, int length) {
+    const int32_t row[MOY_OS_SOUND_ROW] = {MOY_OS_SOUND_SFX, n, chan, offset, length};
+    return sound_push(row);
 }
 
 int moy_os_moy_game_snd(const int16_t *pcm, size_t n) {
@@ -1721,7 +1730,7 @@ int moy_os_game_sound(uint32_t pid, int32_t *out, int max) {
     } else if (k > (uint32_t)max) {
         k = (uint32_t)max;
     }
-    memcpy(out, p->ch->sound, 3u * k * sizeof(int32_t));
+    memcpy(out, p->ch->sound, MOY_OS_SOUND_ROW * k * sizeof(int32_t));
     p->ch->sounds = 0;
     moy_os_unlock();
     return (int)k;

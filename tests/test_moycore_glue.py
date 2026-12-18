@@ -1677,8 +1677,9 @@ def test_every_op_is_one_call_on_the_runs_audio_session(w):
     in the queue's order."""
     run = w.run()
     _queue(run,
-           (C_CONSTS["AQ_SFX"], 3, 5),
-           (C_CONSTS["AQ_SFX"], 4, -1),
+           (C_CONSTS["AQ_SFX"], 3, 5, 0, 0),
+           (C_CONSTS["AQ_SFX"], 4, -1, 0, 0),
+           (C_CONSTS["AQ_SFX"], 6, 1, 3, 2),
            (C_CONSTS["AQ_MUSIC"], 2, 1),
            (C_CONSTS["AQ_MUSIC"], 2, 0),
            (C_CONSTS["AQ_BEEP"], 440, 250),
@@ -1688,8 +1689,9 @@ def test_every_op_is_one_call_on_the_runs_audio_session(w):
            (C_CONSTS["AQ_VOLUME"], 7, 0))
     run._drain_audio()
     assert w.ns["_log"] == [
-        ("sfx", 3, 5),
-        ("sfx", 4, None),
+        ("sfx", 3, 5, 0, 0),
+        ("sfx", 4, -1, 0, 0),
+        ("sfx", 6, 1, 3, 2),
         ("music", 2, True),
         ("music", 2, False),
         ("beep", 440, 0.25),
@@ -1700,8 +1702,8 @@ def test_every_op_is_one_call_on_the_runs_audio_session(w):
     ]
     # ...by IDENTITY where the marshalling is the point: `1 == True` in Python,
     # so a tuple compare cannot see `bool(b)` being dropped.
-    assert w.ns["_log"][2][2] is True and w.ns["_log"][3][2] is False
-    assert isinstance(w.ns["_log"][4][2], float)
+    assert w.ns["_log"][3][2] is True and w.ns["_log"][4][2] is False
+    assert isinstance(w.ns["_log"][5][2], float)
 
 
 def test_order_is_preserved_because_the_queue_is_a_queue(w):
@@ -1714,7 +1716,7 @@ def test_order_is_preserved_because_the_queue_is_a_queue(w):
 def test_the_header_is_cleared_before_dispatch_so_a_frame_never_replays(w):
     seen = []
     ns = make_ns()
-    ns["sfx"] = lambda a, b: seen.append(ns["_run"].aq[0])
+    ns["sfx"] = lambda *a: seen.append(ns["_run"].aq[0])
     run = w.run(ns=ns)
     ns["_run"] = run
     _queue(run, (C_CONSTS["AQ_SFX"], 1, -1))
@@ -1756,9 +1758,9 @@ def test_commands_are_read_at_the_c_stride(w):
     """`AQ_SLOTS` is the op plus three args; reading at any other stride puts
     the next command's fields into this one's."""
     run = w.run()
-    _queue(run, (C_CONSTS["AQ_SFX"], 9, 2), (C_CONSTS["AQ_VOLUME"], 5, 0))
+    _queue(run, (C_CONSTS["AQ_SFX"], 9, 2, 0, 0), (C_CONSTS["AQ_VOLUME"], 5, 0))
     run._drain_audio()
-    assert w.ns["_log"] == [("sfx", 9, 2), ("volume", 5)]
+    assert w.ns["_log"] == [("sfx", 9, 2, 0, 0), ("volume", 5)]
 
 
 # -- frame_split ---------------------------------------------------------------
