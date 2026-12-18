@@ -496,7 +496,7 @@ class _Groups:
 
 
 _BLANK = (0, [], [], [], "", True)    # a line not read yet: no code
-_UNREAD = 64            # the lines a list reads itself while a warm runs; more are the warm's
+_UNREAD = 256           # the lines a list reads itself while a warm runs (~0.15 s on a T-Deck); more are the warm's
 
 
 def _room(lines, buf, n):
