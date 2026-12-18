@@ -29,11 +29,12 @@
 #include "py/runtime.h"
 
 // THE GIVE-BACK (moy_code.h) lowers LittleFS's count through lfs2_fs_grow,
-// which takes a smaller one where littlefs's asserts are off, as every
-// MicroPython port builds it (LFS2_NO_ASSERT), or where
-// LFS2_SHRINKNONRELOCATING is defined.
-#if defined(ESP_PLATFORM) && !defined(LFS2_NO_ASSERT) && !defined(LFS2_SHRINKNONRELOCATING)
-#error "the give-back needs littlefs's asserts off (LFS2_NO_ASSERT)"
+// which takes a smaller one only where littlefs is built with
+// LFS2_SHRINKNONRELOCATING, as this module's build gives every source of its
+// image (micropython.cmake, micropython.mk). MicroPython's qstr pass
+// (NO_QSTR) reads sources without a usermod's definitions.
+#if !defined(LFS2_SHRINKNONRELOCATING) && !defined(NO_QSTR)
+#error "the give-back needs littlefs's LFS2_SHRINKNONRELOCATING (native/moy_store/micropython.cmake)"
 #endif
 
 // THE FLOOR (moy_code.h): the bytes at the partition's end LittleFS never
@@ -1754,9 +1755,9 @@ static int give_run(lfs2_t *l, give_t *g, moy_code_given_t *r) {
         return give_stamp(l, l->block_count);   // what stayed holds the count
     }
     uint32_t was = l->block_count;
-    // The vendored littlefs's lfs2_fs_grow takes a smaller count with its
-    // asserts off (the guard at the top of this file); this traversal is
-    // LFS2_SHRINKNONRELOCATING's own check that nothing lies past it.
+    // lfs2_fs_grow takes the smaller count (LFS2_SHRINKNONRELOCATING, the
+    // guard at the top of this file), traversing for a block past it itself;
+    // this traversal is the give-back's own, and the count it measures.
     drop_window(l);
     rc = give_measure(g, &r->used, &top);
     if (rc == 0 && top <= count) {

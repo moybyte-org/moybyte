@@ -96,9 +96,10 @@ before anything opens a file:
   takes for a bad block and allocates past, so nothing new lands there.
 - **The commit.** A traversal checks nothing is left past the count, and
   `lfs2_fs_grow` with the smaller count writes it into the superblock in one
-  commit (the vendored littlefs takes a smaller count with its asserts off,
-  `LFS2_SHRINKNONRELOCATING`'s check being that traversal; `moy_code.c`
-  refuses to build on a board where they are on). Sectors littlefs gave
+  commit: littlefs takes a smaller count where it is built with
+  `LFS2_SHRINKNONRELOCATING` (the store module's build gives it every
+  source, `micropython.cmake`; `moy_code.c` refuses to build without it),
+  and traverses once more for a block past it. Sectors littlefs gave
   back that read as a live extent are dropped, then the store is stamped.
 - **Power and failure.** Each step is a littlefs commit, so a cut anywhere
   leaves the store mounting with every file whole and the next boot goes
