@@ -394,6 +394,28 @@ def test_a_long_list_walks_past_its_fortieth_row_as_the_reference_did(tmp_path, 
     R.held(__file__, "long/%d" % n, c)
 
 
+def test_a_commit_pushes_only_when_a_version_moved(tmp_path):
+    """`committed` walks the state's names only where a version moved since
+    the last commit pushed them all (versions only grow): a commit after
+    nothing moved pushes nothing, and a handler's write is pushed."""
+    seen = {}
+    _long(tmp_path, "commit", 5, ["k:down"], seen=seen)
+    e = seen["app"].engine
+    e.committed()
+    pushed = []
+    orig = e._push
+    e._push = lambda name: (pushed.append(name), orig(name))[1]
+    e.committed()
+    assert pushed == []
+    e.s._v["got"] = "r3"
+    e.s._ver["got"] += 1
+    e.committed()
+    assert pushed == ["got"]
+    assert e._made().get_text(e._slot["got"]) == "r3"
+    e.committed()
+    assert pushed == ["got"]
+
+
 SCROLLED = LONG.replace('''        with ui.group("Items"):
             with ui.rows''', '''        with ui.scroll("items_view"):
             with ui.rows''')

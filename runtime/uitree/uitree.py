@@ -922,10 +922,7 @@ def derive_commit(app):
     if seen is None:
         _derive_seen(app, st)
         return
-    total = 0
-    for k in st._ver:
-        total += st._ver[k]
-    if total == seen["sum"] and not seen["docs"]:
+    if sum(st._ver.values()) == seen["sum"] and not seen["docs"]:
         return                          # no version moved (they only grow): no derive did
     _derive_moved(app, st, seen)
 
@@ -942,20 +939,21 @@ def _derive_seen(app, st):
 
 
 def _derive_moved(app, st, seen):
-    moved = {k for k, v in st._ver.items() if seen["ver"].get(k) != v}
+    # the names that moved serve the trace alone: a board, which keeps none,
+    # walks no version for them
+    moved = {k for k, v in st._ver.items() if seen["ver"].get(k) != v} if TRACING else None
     for k, f in st._derive.items():
         v = f()
         if v != seen["val"][k]:
-            why = [d for d in app.derive_reads(k) if d in moved]
-            _trace("derive", k, "%r -> %r   (from %s)" % (seen["val"][k], v, ", ".join(why) or "?"))
+            if moved is not None:
+                why = [d for d in app.derive_reads(k) if d in moved]
+                _trace("derive", k, "%r -> %r   (from %s)" % (seen["val"][k], v, ", ".join(why) or "?"))
+                moved.add(k)
             seen["val"][k] = v
             st._ver[k] += 1
-            moved.add(k)
-    seen["ver"] = dict(st._ver)
-    total = 0
-    for k in st._ver:
-        total += st._ver[k]
-    seen["sum"] = total
+    if moved is not None:
+        seen["ver"] = dict(st._ver)
+    seen["sum"] = sum(st._ver.values())
 
 
 def _undeclared(k, names):
