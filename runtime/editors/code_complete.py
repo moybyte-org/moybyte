@@ -1,7 +1,8 @@
 # Map (grep -n a name to jump there):
 #   -- the static words           each language's keywords, builtins and library members
 #   tokens                        one line's identifiers and marks, strings and comments skipped
-#   scan_python, scan_lua         a line's definitions and uses: the language's only part
+#   scan_python                   a line's definitions and uses: the language's only part
+#   scan_lua                      the same for Lua
 #   match                         fuzzy matching: prefix, word starts, then any order-kept chars
 #   Engine                        a session's candidates, their ranking, the call under the caret
 """The Code tab's completion (#263): one engine for Python and Lua carts.
@@ -530,35 +531,39 @@ def starts(name):
     return s, at
 
 
-def match(q, ql, name, nl, bs, bat):
-    """How well query `q` (lower case `ql`) matches `name` (`nl`, its word
-    starts `bs` at columns `bat`), None where it does not: a prefix first
-    (its case kept above), then the query's characters in order with its
-    first on a word start, word starts and runs scoring over gaps."""
+def match(q, ql, name, nl, bs, bat, qc=None):
+    """How well query `q` (lower case `ql`, its characters `qc`) matches
+    `name` (`nl`, its word starts `bs` at columns `bat`), None where it does
+    not: a prefix first (its case kept above), then the query's characters
+    in order with its first on a word start, word starts and runs scoring
+    over gaps. A character is compared where it stands (`startswith(c, i)`),
+    never indexed out: a board's MicroPython makes a string of each."""
     if not ql:
         return 0
     if nl.startswith(ql):
         return 3000 + (100 if name.startswith(q) else 0) - len(name)
-    if ql[0] not in bs:
+    if qc is None:
+        qc = [ql[k] for k in range(len(ql))]
+    if qc[0] not in bs:
         return None
-    p = nl.find(ql[0])
-    for k in range(1, len(ql)):
-        p = nl.find(ql[k], p + 1)
+    p = nl.find(qc[0])
+    for k in range(1, len(qc)):
+        p = nl.find(qc[k], p + 1)
         if p < 0:
             return None         # its characters are not all there in order
     i = 0
     score = 0
     prev = -2
     nn = len(nl)
-    for k in range(len(ql)):
-        c = ql[k]
+    for k in range(len(qc)):
+        c = qc[k]
         took = -1
-        if k and i < nn and nl[i] == c and prev == i - 1:
+        if k and i < nn and prev == i - 1 and nl.startswith(c, i):
             took = i
             score += 30
         else:
             for b in bat:
-                if b >= i and nl[b] == c:
+                if b >= i and nl.startswith(c, b):
                     took = b
                     score += 50
                     break
@@ -1155,8 +1160,9 @@ class Engine:
         fuzzy = []
         # the query's characters, made once: a board's MicroPython makes a
         # string of each character a str is indexed at
+        qc = [ql[k] for k in range(len(ql))]
         q0 = ql[:1]
-        qs = [ql[k] for k in range(1, len(ql))]
+        qs = qc[1:]
         _match = match
         # a score: the match's (`match`; a prefix's and one character's
         # without its walk), the kind's weight and the length (e[6]), then
@@ -1211,7 +1217,7 @@ class Engine:
                 lift = rank.get(nm, 0)
                 if thr is not None and 2500 + e[6] + len(nm) + lift < thr:
                     continue
-                s = _match(q, ql, nm, e[1], e[2], e[3])
+                s = _match(q, ql, nm, e[1], e[2], e[3], qc)
                 if s is not None:
                     add((-(s + e[6] + len(nm) + lift), nm, e[4]))
             got.sort()
