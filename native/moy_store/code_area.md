@@ -82,15 +82,16 @@ before anything opens a file:
   step (`moy_lfs_remove`, every removal through KVfs and the store's C), and
   a store that grew has a new count, so either measures at its next boot.
 - **How far.** The store is measured (a traversal), and the count to reach
-  is what it uses plus a step, or plus the blocks of its largest file to
+  is the blocks it uses, each counted once, plus a step, or plus the blocks of its largest file to
   move where that is more, since a moved file is written whole before its
   old blocks go. Less than a step to gain stamps the store and stops.
 - **The moving.** Every file with a block at or past that count is
   rewritten below it: a write of its first byte at offset 0 starts a new
   list of blocks and its close copies the rest and commits the new list in
   one commit, so a file is all old or all new, its attributes untouched.
-  Then littlefs's own garbage pass compacts every metadata pair, twice (a
-  compaction writes one block of its pair). Meanwhile the medium refuses
+  Then littlefs's own garbage pass compacts every metadata pair, pass after
+  pass while one still moves something (a compaction writes one block of its
+  pair, so a pair takes two). Meanwhile the medium refuses
   every erase at or past the count (`moy_kvol_ceiling`), which littlefs
   takes for a bad block and allocates past, so nothing new lands there.
 - **The commit.** A traversal checks nothing is left past the count, and

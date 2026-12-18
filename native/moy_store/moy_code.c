@@ -1483,6 +1483,8 @@ typedef struct {
     uint32_t want;                          // the measure: the most blocks one file to move takes
     uint32_t files, blocks;                 // rewritten
     uint32_t gcs;                           // the compactions of every pair
+    uint32_t n;                             // the count at the start
+    uint8_t *seen;                          // give_measure's bits, after the file's cache
     bool move;                              // false: measure only
     char path[GIVE_PATH];
     struct lfs2_info info;
@@ -1491,22 +1493,31 @@ typedef struct {
     struct lfs2_file_config fcfg;
 } give_t;
 
+typedef struct {
+    uint8_t *seen;                          // a bit a block, the count's at the start
+    uint32_t n, used, top;
+} give_use_t;
+
 static int give_used(void *ctx, lfs2_block_t b) {
-    uint32_t *u = ctx;
-    u[0]++;
-    if (b + 1u > u[1]) {
-        u[1] = b + 1u;
+    give_use_t *u = ctx;
+    if (b < u->n && !(u->seen[b / 8u] & (1u << (b % 8u)))) {
+        u->seen[b / 8u] |= (uint8_t)(1u << (b % 8u));
+        u->used++;
+    }
+    if (b + 1u > u->top) {
+        u->top = b + 1u;
     }
     return 0;
 }
 
-// The blocks LittleFS uses and one past the highest of them (lfs2_fs_traverse,
-// which counts a block some structures share more than once).
-static int give_measure(lfs2_t *l, uint32_t *used, uint32_t *top) {
-    uint32_t u[2] = { 0, 0 };
-    int rc = lfs2_fs_traverse(l, give_used, u);
-    *used = u[0];
-    *top = u[1];
+// The blocks LittleFS uses, each once (lfs2_fs_traverse reaches a folder's
+// pair from its parent too), and one past the highest of them.
+static int give_measure(give_t *g, uint32_t *used, uint32_t *top) {
+    give_use_t u = { g->seen, g->n, 0, 0 };
+    memset(g->seen, 0, (g->n + 7u) / 8u);
+    int rc = lfs2_fs_traverse(g->l, give_used, &u);
+    *used = u.used;
+    *top = u.top;
     return rc;
 }
 
@@ -1646,38 +1657,51 @@ static int give_stamp(lfs2_t *l, uint32_t count) {
     return rc;
 }
 
-// Moves what lies at or past g->ceil below it: the files, then the metadata
-// pairs (lfs2_fs_gc with every pair over its compaction threshold, twice,
-// since a compaction writes one block of its pair). The medium refuses every
-// erase past the ceiling meanwhile. NOSPC stops the moving: what it reached
-// is kept, and the count stops above what did not move.
+// The allocator from the bottom of the store, its checkpoint whole.
+static void give_window(lfs2_t *l) {
+    l->lookahead.start = 0;
+    drop_window(l);
+}
+
+// Moves what lies at or past g->ceil below it, the medium refusing every
+// erase there meanwhile: the files, then the metadata pairs, through
+// littlefs's garbage pass with every pair over its compaction threshold (a
+// compaction writes one block of its pair, so a pair takes two). A pass runs
+// on one allocator checkpoint, which the refused blocks spend, so its NOSPC
+// starts the next from the bottom while the passes still move something. A
+// file's NOSPC stops the moving: what it reached is kept, and the count stops
+// above what did not move.
 static int give_move(give_t *g, uint32_t *top) {
     lfs2_t *l = g->l;
     struct lfs2_config *cfg = (struct lfs2_config *)l->cfg;
     lfs2_size_t thresh = cfg->compact_thresh;
-    uint32_t used;
+    uint32_t used, was = 0xffffffffu;
     int rc = 0;
     moy_kvol_ceiling(g->ceil);
     for (int round = 0; round < 3 && rc == 0; round++) {
-        l->lookahead.start = 0;             // the allocator from the bottom
-        drop_window(l);
+        give_window(l);
         g->move = true;
         rc = give_files(g);
         cfg->compact_thresh = 1;
-        for (int k = 0; k < 2 && rc == 0; k++) {
-            if ((rc = give_measure(l, &used, top)) == 0 && *top > g->ceil) {
-                rc = lfs2_fs_gc(l);
-                g->gcs++;
+        for (int k = 0; k < 6 && rc == 0; k++) {
+            if ((rc = give_measure(g, &used, top)) != 0 || *top <= g->ceil
+                || (k >= 2 && *top >= was)) {
+                break;                      // done, or two passes moved nothing more
             }
+            was = k >= 1 ? *top : was;
+            give_window(l);
+            rc = lfs2_fs_gc(l);
+            g->gcs++;
+            rc = rc == LFS2_ERR_NOSPC ? 0 : rc;
         }
         cfg->compact_thresh = thresh;
-        if (rc == 0 && (rc = give_measure(l, &used, top)) == 0 && *top <= g->ceil) {
+        if (rc != 0 || (rc = give_measure(g, &used, top)) != 0 || *top <= g->ceil) {
             break;
         }
     }
     moy_kvol_ceiling(0);
     drop_window(l);
-    return rc == LFS2_ERR_NOSPC ? give_measure(l, &used, top) : rc;
+    return rc == LFS2_ERR_NOSPC ? give_measure(g, &used, top) : rc;
 }
 
 // A header the walk would take for an extent, in blocks littlefs gave back:
@@ -1698,7 +1722,7 @@ static void give_sweep(uint32_t from, uint32_t to) {
 // (moy_code.h, THE GIVE-BACK). 0, or the littlefs error it stopped at.
 static int give_run(lfs2_t *l, give_t *g, moy_code_given_t *r) {
     uint32_t top;
-    int rc = give_measure(l, &r->used, &top);
+    int rc = give_measure(g, &r->used, &top);
     if (rc != 0) {
         return rc;
     }
@@ -1734,7 +1758,7 @@ static int give_run(lfs2_t *l, give_t *g, moy_code_given_t *r) {
     // asserts off (the guard at the top of this file); this traversal is
     // LFS2_SHRINKNONRELOCATING's own check that nothing lies past it.
     drop_window(l);
-    rc = give_measure(l, &r->used, &top);
+    rc = give_measure(g, &r->used, &top);
     if (rc == 0 && top <= count) {
         rc = lfs2_fs_grow(l, count);
     }
@@ -1763,13 +1787,15 @@ void moy_code_give(lfs2_t *l) {
     } else if (l->mlist != NULL) {
         r.state = -MP_EBUSY;
     } else {
-        size_t n = sizeof(give_t) + l->cfg->cache_size;
+        size_t n = sizeof(give_t) + l->cfg->cache_size + (l->block_count + 7u) / 8u;
         give_t *g = moy_store_alloc(n);
         if (g == NULL) {
             r.state = -MP_ENOMEM;
         } else {
             g->l = l;
+            g->n = l->block_count;
             g->fcfg.buffer = g + 1;
+            g->seen = (uint8_t *)(g + 1) + l->cfg->cache_size;
             int rc = give_run(l, g, &r);
             if (rc != 0) {
                 r.state = rc;
