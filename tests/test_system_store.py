@@ -423,14 +423,14 @@ def test_ten_changes_are_one_write(tmp_path):
     ws, drv = _behind(tmp_path)
     writes = []
     store = ws.carts_store
-    inner = store.save_system_file
+    inner = store.save_system_behind
 
     def save(text, root):
         writes.append(1)
         return inner(text, root)
     ws.carts_store = types.SimpleNamespace(
         **{k: getattr(store, k) for k in dir(store) if not k.startswith("__")})
-    ws.carts_store.save_system_file = save
+    ws.carts_store.save_system_behind = save
     for v in range(10):
         ws.system.set("volume", v)
     assert writes == []
@@ -521,3 +521,21 @@ def test_the_crash_guard_s_strike_is_on_the_card_before_the_cart_runs(tmp_path, 
     open_cart(ws, "Notes")
     assert seen
     assert moy_carts.load_system(ws.carts_root)["app_guard"]["open"] == seen[0]
+
+
+def test_the_saver_s_failed_write_leaves_the_rows_for_the_next(tmp_path):
+    """The store's saver writes the file off the frame (moy_save_file); one
+    that failed says so at the next frame, and the rows go dirty again so
+    the next write carries them."""
+    ws, drv = _behind(tmp_path)
+    store = ws.carts_store
+    ws.carts_store = types.SimpleNamespace(
+        **{k: getattr(store, k) for k in dir(store) if not k.startswith("__")})
+    ws.carts_store.system_saved = lambda root, wait=False: False
+    for _ in range(6):
+        drv.frame(DT)
+    assert ws.system.dirty() and ws.system.get("name") == "Ann"
+    ws.carts_store = store
+    ws.system.set("volume", 3)
+    assert ws.prefs.write_now()
+    assert _on_card(ws, "name") == "Ann" and _on_card(ws, "volume") == 3

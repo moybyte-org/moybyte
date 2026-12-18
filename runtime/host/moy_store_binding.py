@@ -52,6 +52,8 @@ _SIGS = (
     ("moy_fs_publish", [_P, _P, _S], c.c_int),
     ("moy_pmem_read", [_P, c.POINTER(c.c_int32)], c.c_int),
     ("moy_save_pmem", [_P, c.POINTER(c.c_int32)], c.c_int),
+    ("moy_save_file", [_P, _P, _S], c.c_int),
+    ("moy_save_failed", [_P], c.c_int),
     ("moy_pmem_get", [c.POINTER(c.c_int32), c.c_int64], c.c_int32),
     ("moy_pmem_set", [c.POINTER(c.c_int32), c.c_int64, c.c_int64], c.c_int),
     ("moy_pmem_tidy", [], c.c_int),
@@ -396,6 +398,7 @@ def binding():
         return publish
 
     publish = _publish(lambda: _lib().moy_fs_publish)
+    save_file = _publish(lambda: _lib().moy_save_file)    # no saver task: published at once
     publish_bak = _publish(lambda: _lib().moy_fs_publish_bak)
     publish_mark = _publish(lambda: _lib().moy_fs_publish_mark)
     write = _publish(lambda: _lib().moy_fs_write)
@@ -430,6 +433,12 @@ def binding():
 
     def save_wait(path=None):
         """Nothing is ever in flight here: pmem_save wrote it."""
+
+    def save_busy(path):
+        return False
+
+    def save_failed(path):
+        return bool(_lib().moy_save_failed(_path(path)))
 
     def pmem_tidy():
         """One step of the pmem log's quiet work (native/moy_store/moy_plog.h):

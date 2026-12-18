@@ -2,7 +2,7 @@
 #   _load_store_json        a system JSON store's value, healed from its backup
 #   -- known WiFi networks  load_wifi, save_wifi, remember_wifi, forget_wifi
 #   -- system settings      parse_settings, settings_text, load_system, save_system(_steps),
-#                           save_system_file
+#                           save_system_file, save_system_behind, system_saved
 """The console's own documents beside the carts folder: the known WiFi
 networks, a JSON file read back through `_load_store_json`, and the settings, the plain-text `system/settings`; each
 written atomically and read back through a reader that heals a truncated
@@ -17,7 +17,7 @@ import json
 
 from moy_store_base import CARTS_DIR, _sibling_path, ensure_dirs
 from moy_fs import (_exists, _mkdir, _read, _read_bak, _read_recover, _remove, _write,
-                    _write_atomic, _write_atomic_steps)
+                    _save_busy, _save_failed, _save_file, _save_wait, _write_atomic, _write_atomic_steps)
 
 
 def _load_store_json(path, pick):
@@ -230,6 +230,26 @@ def save_system_file(text, root=CARTS_DIR):
     ensure_dirs(root)
     _mkdir(_sibling_path(root, SYSTEM_DIR))
     _write_atomic(system_store_path(root), text)
+
+
+def save_system_behind(text, root=CARTS_DIR):
+    """`save_system_file` through the store's saver (native/moy_store/
+    moy_save.h's moy_save_file): its task publishes the text where it writes
+    the card, so the caller never waits for it; else written now."""
+    ensure_dirs(root)
+    _mkdir(_sibling_path(root, SYSTEM_DIR))
+    _save_file(system_store_path(root), text)
+
+
+def system_saved(root=CARTS_DIR, wait=False):
+    """None while the saver still writes the settings file (`wait`: until it
+    has), else whether its last write landed."""
+    path = system_store_path(root)
+    if wait:
+        _save_wait(path)
+    elif _save_busy(path):
+        return None
+    return not _save_failed(path)
 
 
 # THE APPS' PREFS (docs/os_2026-11/between_apps.md section 2): each app's

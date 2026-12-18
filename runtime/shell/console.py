@@ -3953,7 +3953,7 @@ class Workstation:
                 # than every idle frame forever.
                 try:
                     if self.prefs.tick(True):
-                        return                  # the write-behind's, alone on its frame
+                        return                  # the write-behind's: the card is the saver's
                     # The pmem log's quiet work (moy_carts.tidy_pmem: a
                     # logged save written back to its file, or a sector
                     # erased ahead), one flash step a quiet frame and
