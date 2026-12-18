@@ -268,7 +268,7 @@ class Book:
                 txt = st.get(k, "")
                 if not txt:
                     continue
-                clean = txt.replace("\x01", "").replace("\x02", "").replace("\n", " ").strip()
+                clean = _clean(txt)
                 low = clean.lower()
                 idx = low.find(raw_q)
                 if idx < 0:
@@ -286,7 +286,7 @@ class Book:
         for st in b["s"]:
             txt = st.get("p", "")
             if txt:
-                clean = txt.replace("\x01", "").replace("\x02", "").replace("\n", " ").strip()
+                clean = _clean(txt)
                 return clean[:44] + ("..." if len(clean) > 44 else "")
         return ""
 
@@ -299,7 +299,7 @@ class Book:
                 for st in b["s"]:
                     for k in ("h", "p", "c", "py", "lua", "goal", "moy_p", "try"):
                         if st.get(k):
-                            parts.append(st[k])
+                            parts.append(st[k] if k == "c" else _clean(st[k]))
                 t[pid] = _fold("\n".join(parts))
             self._texts = t
         return self._texts
@@ -326,6 +326,14 @@ class Book:
         from moy_image import Image
         w, h, blob = got
         return Image(w, h, _inflate(blob, self._wbits).read(w * h))
+
+
+def _clean(text):
+    """A step's words as one line of plain text: the prose view's marks
+    (links, inline code) and its line breaks gone."""
+    for m in "\x01\x02\x06\x07":
+        text = text.replace(m, "")
+    return text.replace("\n", " ").strip()
 
 
 def _fold(text):

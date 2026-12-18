@@ -1033,6 +1033,12 @@ enum { MOY_UI_TXF_MONO = 0, MOY_UI_TXF_UI = 1 };
 // on each side, which an arrow steps onto and the reveal scrolls in.
 #define MOY_UI_LINK_OPEN 0x01
 #define MOY_UI_LINK_CLOSE 0x02
+// Its words between MOY_UI_CODE_OPEN and MOY_UI_CODE_CLOSE are inline code
+// (the marks draw nothing): drawn on the sunk token's fill, as a Markdown
+// `code` span reads. A paragraph that opens with a bullet ("\u2022 ") is a
+// list's item: the bullet in the margin, every line of its words beside it.
+#define MOY_UI_CODE_OPEN 0x06
+#define MOY_UI_CODE_CLOSE 0x07
 // MOY_UI_TXO_KEYS 1: a view whose rows run past it is a focus stop (no
 // ring): Up and Down scroll it a line while it has rows that way, then step
 // focus on as a list's ends do; PgUp and PgDn scroll it a page less a line,

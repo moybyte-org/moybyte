@@ -65,6 +65,11 @@ The sources' shape:
                                     LINK_CLOSE, the step's "l" naming the
                                     pages in order) and following it opens
                                     that page; a link to no page fails the build
+    `code`                         inline code: the page draws it on a well
+                                    (between CODE_OPEN and CODE_CLOSE)
+    - item                         a list's item (or `* item`), each its own
+                                    line under a bullet (BULLET), the lines of
+                                    one list a line apart, not a paragraph
 """
 
 import json
@@ -100,6 +105,12 @@ _CODE = re.compile(r"`([^`]+)`")
 # its words between (moy_ui_api.h's MOY_UI_LINK_OPEN and MOY_UI_LINK_CLOSE).
 _LINK = re.compile(r"\[([^\]]+)\]\(#([\w.-]+)\)")
 LINK_OPEN, LINK_CLOSE = "\x01", "\x02"
+# Inline code and a list item's lead as the prose view draws them
+# (moy_ui_api.h's MOY_UI_CODE_OPEN and MOY_UI_CODE_CLOSE; a paragraph that
+# opens with BULLET is an item).
+CODE_OPEN, CODE_CLOSE = "\x06", "\x07"
+BULLET = "\u2022 "
+_ITEM = re.compile(r"[-*] (?=\S)")
 COND_OPEN, COND_SEP, COND_CLOSE = "\x03", "\x04", "\x05"
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
 # A name the console shows, marked in a page's words: *Name*.
@@ -355,21 +366,49 @@ def _flags(info):
 _MARKS = ("Try: ", "Goal: ", "Moy: ", "Python: ", "Lua: ", "Arg: ", "See: ")
 
 
+def _item(t):
+    """A list item's line `t` (`- words` or `* words`, after any board
+    condition's mark) with its lead turned to BULLET, else None."""
+    pre = ""
+    if t.startswith(COND_OPEN) and COND_SEP in t:
+        pre, t = t[:t.index(COND_SEP) + 1], t[t.index(COND_SEP) + 1:]
+    m = _ITEM.match(t)
+    return pre + BULLET + t[m.end():] if m else None
+
+
 def _paras(lines):
     """Lines of prose as paragraphs, a blank line between two; a line that
-    opens with a mark (`Try: `, `Lua: `, ...) starts a paragraph of its own."""
+    opens with a mark (`Try: `, `Lua: `, ...) or a list's lead (`- `)
+    starts a paragraph of its own, an item's opening with BULLET; inline
+    `code` between CODE_OPEN and CODE_CLOSE."""
     out, cur = [], []
     for ln in lines + [""]:
         t = ln.strip()
-        if cur and t.startswith(_MARKS):
+        item = _item(t)
+        if cur and (t.startswith(_MARKS) or item is not None):
             out.append(" ".join(cur))
             cur = []
         if t:
-            cur.append(t)
+            cur.append(item if item is not None else t)
         elif cur:
             out.append(" ".join(cur))
             cur = []
+    return [_CODE.sub(CODE_OPEN + r"\1" + CODE_CLOSE, p) for p in out]
+
+
+def _words(paras):
+    """Paragraphs as a prose view's words: a blank line between two, the
+    items of one list a line apart."""
+    out = ""
+    for i, p in enumerate(paras):
+        if i:
+            out += "\n" if _is_item(p) and _is_item(paras[i - 1]) else "\n\n"
+        out += p
     return out
+
+
+def _is_item(p):
+    return p.startswith(BULLET) or (p.startswith(COND_OPEN) and BULLET in p[:p.find(COND_SEP) + 2])
 
 
 def _extract_links(text):
@@ -447,7 +486,7 @@ def pages(text, where, profile=None):
                     notes.append(p)
             if args:
                 step["args"] = args
-            words, links = _extract_links("\n\n".join(notes))
+            words, links = _extract_links(_words(notes))
             if links:
                 step["l"] = links
             step["p"] = words
