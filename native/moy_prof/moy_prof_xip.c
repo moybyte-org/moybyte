@@ -1,13 +1,14 @@
 // moy_prof.xip(addr_or_list, on=True): 64 KB pages of the image's cached
 // flash (text through the instruction bus, rodata through the data bus)
-// served from a PSRAM copy instead, or back from flash, while the console
-// runs: the A/B of a placement, run against run, on one image. An S3's MMU
-// entry says, per page, whether a cache miss refills from flash or from
-// PSRAM, one table for both buses, so the switch is a copy of the page, its
-// lines written back, and the entry pointed at the copy. The bytes are the
-// same either way, so a line cached before the switch stays right and a
-// fetch that crosses it reads the same thing. The shipped placement is the
-// kernel's (native/moy_kernel/moy_hot.c), whose pages this does not touch.
+// served from a PSRAM copy instead (a block of the ledger's KERNEL row,
+// moy_mem.h), or back from flash, while the console runs: the A/B of a
+// placement, run against run, on one image. An S3's MMU entry says, per
+// page, whether a cache miss refills from flash or from PSRAM, one table for
+// both buses, so the switch is a copy of the page, its lines written back,
+// and the entry pointed at the copy. The bytes are the same either way, so a
+// line cached before the switch stays right and a fetch that crosses it
+// reads the same thing. The shipped placement is the kernel's
+// (native/moy_kernel/moy_hot.c), whose pages this does not touch.
 //
 //   xip(addr)        the page holding addr from PSRAM
 //   xip([a, b, ...]) those pages, copied into one PSRAM block
@@ -28,10 +29,12 @@
 #if defined(ESP_IDF_VERSION) && CONFIG_IDF_TARGET_ESP32S3 && CONFIG_SPIRAM
 
 #include <string.h>
-#include "esp_heap_caps.h"
 #include "rom/cache.h"
 #include "soc/soc.h"
 #include "soc/ext_mem_defs.h"
+
+#include "moy_kmem.h"
+#include "moy_mem.h"
 
 #define XIP_PAGE 0x10000u
 #define XIP_MAX 128
@@ -107,7 +110,7 @@ static mp_obj_t moy_prof_xip(size_t n_args, const mp_obj_t *args) {
                 held = s_xip[j].block == b && s_xip[j].was != UINT32_MAX;
             }
             if (b != NULL && !held) {
-                heap_caps_free(b);
+                (void)moy_mem_give(b);
                 for (int j = 0; j < s_xip_n; j++) {
                     if (s_xip[j].block == b) {
                         s_xip[j].block = NULL;
@@ -146,7 +149,8 @@ static mp_obj_t moy_prof_xip(size_t n_args, const mp_obj_t *args) {
     if (m == 0) {
         return mp_const_false;
     }
-    uint8_t *copy = heap_caps_aligned_alloc(XIP_PAGE, XIP_PAGE * m, MALLOC_CAP_SPIRAM);
+    uint8_t *copy = moy_mem_take(moy_mem_kind_row(MOY_MEM_KERNEL), XIP_PAGE * m, XIP_PAGE,
+                                 MOY_KMEM_PSRAM);
     if (copy == NULL) {
         mp_raise_type(&mp_type_MemoryError);
     }

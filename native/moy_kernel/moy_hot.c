@@ -21,13 +21,14 @@
 // of the same clock, which is about twice as fast. An S3's MMU says, for
 // each 64 KB page of the cached address space, which of the two a miss
 // reads, one table for both buses. moy_hot_boot copies the packed pages of
-// both regions into one PSRAM block taken at start, before the heap is cut,
-// writes the copy back from the data cache and points each page's entry at
-// its copy. The bytes are the same either way, so a line cached before the
-// switch is still right and a fetch on the other core reads the same thing
-// across it. The copy is never written or freed. A board takes it with
-// MOY_HOT_PSRAM in its mpconfigboard.h, where its PSRAM is faster than its
-// flash; the packing alone costs nothing.
+// both regions into one PSRAM block of the ledger's KERNEL row (moy_mem.h)
+// taken at start, before the heap is cut, writes the copy back from the data
+// cache and points each page's entry at its copy. The bytes are the same
+// either way, so a line cached before the switch is still right and a fetch
+// on the other core reads the same thing across it. The copy is never
+// written or freed. A board takes it with MOY_HOT_PSRAM in its
+// mpconfigboard.h, where its PSRAM is faster than its flash; the packing
+// alone costs nothing.
 //
 // What reads an entry back: esp_ota_get_running_partition() finds the
 // running slot from the flash address of its own code, once, and keeps the
@@ -44,12 +45,14 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "rom/cache.h"
 #include "soc/ext_mem_defs.h"
 #include "soc/soc.h"
+
+#include "moy_kmem.h"
+#include "moy_mem.h"
 
 #define HOT_PAGE 0x10000u
 
@@ -85,7 +88,8 @@ void moy_hot_boot(void) {
         return;
     }
     (void)esp_ota_get_running_partition();
-    uint8_t *copy = heap_caps_aligned_alloc(HOT_PAGE, n * HOT_PAGE, MALLOC_CAP_SPIRAM);
+    uint8_t *copy = moy_mem_take(moy_mem_kind_row(MOY_MEM_KERNEL), n * HOT_PAGE, HOT_PAGE,
+                                 MOY_KMEM_PSRAM);
     if (copy == NULL) {
         ESP_LOGW("moy_hot", "no PSRAM for %u pages: the hot code stays in flash", (unsigned)n);
         return;
