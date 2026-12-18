@@ -976,5 +976,27 @@ static mp_obj_t lines_iter(mp_obj_t self, mp_obj_iter_buf_t *buf)
     return mp_getiter(t, buf);
 }
 
+// lines.hashes(): a tuple of each line's hash (uit_doc_hashes), no line made a string
+static mp_obj_t lines_hashes(mp_obj_t self)
+{
+    uit_doc_t *d = D(((lines_obj_t *)MP_OBJ_TO_PTR(self))->doc);
+    size_t n = (size_t)d->nl;
+    uint32_t *h = m_new(uint32_t, n ? n : 1);
+    uit_doc_hashes(d, h);
+    mp_obj_t t = mp_obj_new_tuple(n, NULL);
+    mp_obj_tuple_t *tt = MP_OBJ_TO_PTR(t);
+    for (size_t i = 0; i < n; i++)
+        tt->items[i] = MP_OBJ_NEW_SMALL_INT(h[i]);
+    m_del(uint32_t, h, n ? n : 1);
+    return t;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(lines_hashes_obj, lines_hashes);
+
+static const mp_rom_map_elem_t lines_locals[] = {
+    { MP_ROM_QSTR(MP_QSTR_hashes), MP_ROM_PTR(&lines_hashes_obj) },
+};
+static MP_DEFINE_CONST_DICT(lines_locals_dict, lines_locals);
+
 static MP_DEFINE_CONST_OBJ_TYPE(lines_type, MP_QSTR_Lines, MP_TYPE_FLAG_ITER_IS_GETITER, subscr, lines_subscr,
-                                unary_op, lines_unary, binary_op, lines_binary, iter, lines_iter, protocol, &lines_p);
+                                unary_op, lines_unary, binary_op, lines_binary, iter, lines_iter, protocol, &lines_p,
+                                locals_dict, &lines_locals_dict);

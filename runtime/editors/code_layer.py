@@ -295,7 +295,7 @@ class CodeLayer(Layer):
         ed = self.ws.editor
         if ed is None or ed is not self._warm_for:
             return True
-        return self.engine().warm(ed.lines, self._lang(), self.WARM_STEP_MS, ed.row)
+        return self.engine().warm(ed.lines, self._lang(), self.WARM_STEP_MS, ed.edits)
 
     def lang(self):
         """The language completion reads the document in (code_complete.py:

@@ -256,6 +256,37 @@ def test_a_keystroke_filters_the_sessions_names_and_a_new_word_gathers_again():
     assert len(calls) == 2
 
 
+def test_a_document_is_read_by_its_lines_hashes_and_an_edit_reads_its_run_again():
+    """A document's lines are keyed by their hashes (`lines.hashes()`, no
+    line made a string); an edit elsewhere reads again the lines it changed
+    and the run (a line at the left margin to the next) they are in, alone."""
+    from runtime.host.moy_uitree_binding import Doc
+    lines, r, c = _doc(PY)
+    d = Doc("\n".join(lines))
+    h = d.lines.hashes()
+    assert len(h) == len(lines) and len(set(h)) > len(lines) // 2
+    assert d.lines.hashes() == h
+    e = C.Engine(CART_VERBS)
+    want = e.complete(lines, r, c, "python", 8, True)
+    e = C.Engine(CART_VERBS)
+    assert e.complete(d.lines, r, c, "python", 8, True) == want
+    e.end()
+    scanned = []
+    real = C.scan_python
+    C.SCAN["python"] = lambda t: scanned.append(t) or real(t)
+    runs = []
+    real_seg = C._py_seg
+    C._py_seg = lambda *a: runs.append(a[1:3]) or real_seg(*a)
+    try:
+        d.lines[0] = "BW = 45"
+        assert e.complete(d.lines, r, c, "python", 8, True) == want
+    finally:
+        C.SCAN["python"] = real
+        C._py_seg = real_seg
+    assert scanned == [lines[r][:c] + lines[r][c:], "BW = 45"]     # the caret row, then the line edited
+    assert runs == [(0, 1)]                 # row 0's run alone: the caret's own is kept
+
+
 def test_word_starts_after_underscores_capitals_and_digits():
     assert C.starts("music_stop") == ("ms", [0, 6])
     assert C.starts("_base_speed") == ("_bs", [0, 1, 6])
