@@ -1474,6 +1474,53 @@ def test_a_usj_enable_that_changed_shape_FAILS(tmp_path):
     assert "Moybyte" not in f.read_text(encoding="utf-8")
 
 
+_USJ_TX = """\
+void usb_serial_jtag_tx_strn(const char *str, size_t len) {
+    while (len) {
+        size_t l = len;
+        if (l > USB_SERIAL_JTAG_PACKET_SZ_BYTES) {
+            l = USB_SERIAL_JTAG_PACKET_SZ_BYTES;
+        }
+        TickType_t start_tick = xTaskGetTickCount();
+        while (!usb_serial_jtag_ll_txfifo_writable()) {
+            TickType_t now_tick = xTaskGetTickCount();
+            if (!terminal_connected || now_tick > (start_tick + pdMS_TO_TICKS(200))) {
+                terminal_connected = false;
+                return;
+            }
+        }
+        terminal_connected = true;
+    }
+}
+"""
+
+
+def test_the_usj_write_gives_up_on_a_port_no_host_asks(tmp_path):
+    """MicroPython's write spun 200 ms on a full FIFO whose port was closed,
+    which stopped a cart's frame when the loop printed (#66): the edit gives
+    up once no IN token has asked for the FIFO in MOYBYTE_USJ_ASKED_US, and
+    keeps the 200 ms bound for a host that keeps asking."""
+    f = _usj_sof(tmp_path, _USJ_TX)
+    for _ in range(2):
+        r = sh("moybyte_mpy_usj_tx", MPY_DIR=str(tmp_path))
+        assert r.returncode == 0, r.stderr
+    c = f.read_text(encoding="utf-8")
+    assert c.count("Moybyte: a closed port asks nothing") == 1
+    wait = c.split("while (!usb_serial_jtag_ll_txfifo_writable()) {", 1)[1].split("return;", 1)[0]
+    assert "USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1" in wait
+    assert "mp_hal_ticks_us() - asked > 3000" in wait
+    assert "pdMS_TO_TICKS(200)" in wait
+    before = c.split("while (!usb_serial_jtag_ll_txfifo_writable()) {", 1)[0]
+    assert "mp_uint_t asked = mp_hal_ticks_us();" in before
+
+
+def test_a_usj_write_wait_that_changed_shape_FAILS(tmp_path):
+    f = _usj_sof(tmp_path, _USJ_TX.replace("pdMS_TO_TICKS(200)", "pdMS_TO_TICKS(100)"))
+    r = sh("moybyte_mpy_usj_tx", MPY_DIR=str(tmp_path))
+    assert r.returncode != 0 and "changed shape" in r.stderr
+    assert "Moybyte" not in f.read_text(encoding="utf-8")
+
+
 # -- the OTA identity stamp -----------------------------------------------------
 
 

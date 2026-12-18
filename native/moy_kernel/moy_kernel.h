@@ -121,9 +121,10 @@ void moy_kernel_feed(void);
 void moy_kernel_rest(void);
 bool moy_kernel_watchdog(uint32_t *timeout_ms, uint32_t *max_gap_ms, uint32_t *frames, bool reset);
 
-// Dev only: arm a MOY_TEST_* one-shot and restart; crash the board now.
+// Dev only: arm a MOY_TEST_* one-shot and restart; crash the board now, or
+// `after_us` from now while the caller goes on (from the esp_timer task).
 void moy_kernel_test_restart(int test);
-void moy_kernel_test_crash(bool abort_not_fault);
+void moy_kernel_test_crash(bool abort_not_fault, uint32_t after_us);
 
 // kstop: N soft resets of the VM service, counted (the dev channel's word),
 // heapcaps printed before and after each. Test-only, never in a kid's
