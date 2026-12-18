@@ -1,7 +1,8 @@
 # Map (grep -n a name to jump there):
 #   -- the static words           each language's keywords, builtins and library members
 #   tokens                        one line's identifiers and marks, strings and comments skipped
-#   scan_python, scan_lua         a line's definitions and uses: the language's only part
+#   scan_python                   a line's definitions and uses: the language's only part
+#   scan_lua                      the same for Lua
 #   match                         fuzzy matching: prefix, word starts, then any order-kept chars
 #   Engine                        a session's candidates, their ranking, the call under the caret
 """The Code tab's completion (#263): one engine for Python and Lua carts.
