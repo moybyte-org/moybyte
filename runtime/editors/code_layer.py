@@ -64,7 +64,7 @@ from moy_input import (PB_MIDDLE as _PB_MIDDLE, SHIFT as _SHIFT, CTRL as _CTRL, 
                        SUPER as _SUPER, MODS_AT as _MODS_AT, KEY_LEFT as _KEY_LEFT,
                        KEY_RIGHT as _KEY_RIGHT, KEY_F1 as _F1)
 from editors_code import TextMouse
-from ticks import _ticks_ms
+from ticks import _ticks_ms, _ticks_diff
 
 # The console-wide editor MODE table (docs/theme_and_shell_2026-11.md §10): this tab
 # edits a cart's MAIN file, so its language and its parse gate are the `code`
@@ -223,6 +223,8 @@ class CodeLayer(Layer):
         self._complete = None         # the completion engine, made at its first list
         self.cmp = code_ui.Shown()    # what its list shows (code_ui's handlers read it)
         self._warm_for = None         # the document it was warmed for
+        self._warm_key = None         # its edits and caret at the last slice,
+        self._warm_at = 0             # and when they last moved
         # `run`'s fresh, with no frame asked: nothing shows the page yet (the
         # desk Editor makes it on a quiet frame, warming a workspace).
         self._ctx()
@@ -271,20 +273,26 @@ class CodeLayer(Layer):
             self._complete = code_complete.Engine(CART_VERBS)
         return self._complete
 
-    WARM_MS = 50                  # how often the wake warms the engine
-    WARM_STEP_MS = 4              # and for how long at most each time
+    WARM_MS = 25                  # how often the wake warms the engine
+    WARM_STEP_MS = 4              # and for how long at most each time, while the keys come
+    WARM_REST_MS = 300            # and once they have rested this long,
+    WARM_IDLE_MS = 12             # this long: a 1200-line file warms in ~2 s, not ~7
 
     def _warm(self):
         """The completion's first list made cheap ahead of it: while the Code
         tab shows a document it has not warmed for, a shell wake scans its
-        lines a few milliseconds at a time (`code_complete.Engine.warm`).
-        The wake is the module's (`_warm_tick`) and warms the page's host,
+        lines a few milliseconds at a time (`code_complete.Engine.warm`),
+        more once the keys and the caret have rested. The wake is the module's (`_warm_tick`) and warms the page's host,
         so it holds no console."""
         ed = self.ws.editor
-        if ed is None or ed is self._warm_for or self.PAGE != "code_page":
+        if ed is None or self.PAGE != "code_page":
             return
-        self._warm_for = ed
-        self.engine().rewarm()
+        if ed is self._warm_for:
+            if _WARM[0] is not None or self.engine().warmed():
+                return                  # warming, or warm: a warm cut short goes on
+        else:
+            self._warm_for = ed
+            self.engine().rewarm()
         if _WARM[0] is None:
             import moybyte as _mb
             from clip_record import _as_shell
@@ -295,7 +303,14 @@ class CodeLayer(Layer):
         ed = self.ws.editor
         if ed is None or ed is not self._warm_for:
             return True
-        return self.engine().warm(ed.lines, self._lang(), self.WARM_STEP_MS, ed.edits)
+        now = _ticks_ms()
+        k = (ed.edits, ed.row, ed.col)
+        if k != self._warm_key:
+            self._warm_key = k
+            self._warm_at = now
+        ms = (self.WARM_IDLE_MS if _ticks_diff(now, self._warm_at) >= self.WARM_REST_MS
+              else self.WARM_STEP_MS)
+        return self.engine().warm(ed.lines, self._lang(), ms, ed.edits)
 
     def lang(self):
         """The language completion reads the document in (code_complete.py:

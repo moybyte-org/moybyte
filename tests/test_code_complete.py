@@ -341,6 +341,37 @@ def test_an_edit_read_by_a_member_list_still_reaches_the_next_list():
     assert ("kneel", C.DEF) in got and ("kite", C.VAR) in got and ("knot", C.VAR) in got
 
 
+def test_a_list_while_a_long_file_warms_reads_no_line_the_warm_has_not():
+    """A list asked before the warm-up ends is made at once from the lines
+    read so far, the others left to the warm; its end puts the whole file in
+    the lists after."""
+    lines = []
+    for i in range(400):
+        lines += ["def fruit%d():" % i, "    pass"]
+    lines.append("")
+    r = len(lines) - 1
+    e = C.Engine(())
+    e._handbook = lambda: None
+    e.rewarm()
+    while not e._warm_at:
+        e.warm(lines, "python", 0)          # a slice or two: the first lines
+    scanned = []
+    real = C.scan_python
+    C.SCAN["python"] = lambda t: scanned.append(t) or real(t)
+    try:
+        lines[r] = "fru"
+        got = e.complete(lines, r, 3, "python", 400)
+    finally:
+        C.SCAN["python"] = real
+    assert scanned == [""]                  # the caret row's, the word left out: no other line
+    assert ("fruit0", C.DEF) in got and ("fruit399", C.DEF) not in got
+    while not e.warm(lines, "python", 50):
+        pass
+    e.end()
+    got = e.complete(lines, r, 3, "python", 400)
+    assert ("fruit0", C.DEF) in got and ("fruit399", C.DEF) in got
+
+
 def test_word_starts_after_underscores_capitals_and_digits():
     assert C.starts("music_stop") == ("ms", [0, 6])
     assert C.starts("_base_speed") == ("_bs", [0, 1, 6])

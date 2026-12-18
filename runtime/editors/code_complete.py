@@ -718,7 +718,9 @@ class Engine:
         self._runs_row = -1     # they leave out, and the top level they merge to
         self._top_defs = {}
         self._warm_at = 0       # the line `warm` goes on from
-        self._warm_phase = 0    # 0 the lines, 1 the words' entries, 2 done
+        self._warm_phase = 0    # 0 the lines, 1 the words' entries, 2 the model, 3 the runs, 4 done
+        self._warming = False   # a warm runs (`rewarm` to its end): a list before it reads no line
+        self._fpartial = False  # the model holds lines not read (a list asked while it warmed)
         self._warm_words = None     # the scans whose words' entries it makes next
         self._warm_keys = None      # the lines' keys the warm reads by, for `_warm_stamp`
         self._warm_stamp = None
@@ -831,7 +833,9 @@ class Engine:
         moves whenever the lines do (a document's edits count): the lines
         are hashed again only then, not every slice."""
         if lang not in SCAN or self._warm_phase > 3:
+            self._warming = False
             return True
+        self._warming = True
         t0 = _ticks_ms()
         if lang not in self._static_idx:
             self._static_index(lang)
@@ -884,6 +888,7 @@ class Engine:
             self._fn = n
             self._fstale = []
             self._fscans = fs
+            self._fpartial = False
             self._fstarts = []
             self._warm_phase = 3
             self._warm_at = 0
@@ -917,12 +922,18 @@ class Engine:
         self._dirty = True
         self._file = self._file_of(rows, -1, lang)   # the runs, the top level's index
         self._warm_phase = 4
+        self._warming = False
         return True
+
+    def warmed(self):
+        """Whether the warm reached its end."""
+        return self._warm_phase > 3
 
     def rewarm(self):
         """A document `warm` has not seen: it starts again from its first
         line, and the words' index afresh."""
         self._warm_phase = 0
+        self._warming = True
         self._warm_at = 0
         self._warm_words = None
         self._words_have = set()
@@ -984,7 +995,7 @@ class Engine:
         count of lines moved), for `_file_of`."""
         n = len(lines)
         fb, fresh = _room(lines, self._fbuf, n)
-        nold = -1 if fresh else self._fn
+        nold = -1 if fresh or (self._fpartial and not self._warming) else self._fn
         self._fbuf = fb
         if self._frows is None:
             from array import array
@@ -1029,13 +1040,22 @@ class Engine:
         p, q = rows[0], rows[1]
         m = max(nold, 0)
         new = []
+        # while a warm runs, a line it has not read stays unread (`_BLANK`):
+        # the list is the names read so far, made at once, and the warm's
+        # end puts the whole model in its place
+        partial = self._warming
+        if nold < 0:
+            self._fpartial = False
         for r in range(p, n - q):
             key = fb[r]
             sc = got.get(key)
             if sc is None:
-                if r == row:
+                if r == row or partial:
                     new.append(_BLANK)      # the caret's: read once it is not
-                    stale.append(r)
+                    if r == row:
+                        stale.append(r)
+                    else:
+                        self._fpartial = True
                     continue
                 sc = got[key] = scan(lines[r])
                 self._add_words(sc)
@@ -1055,7 +1075,8 @@ class Engine:
                          + [t + d for t in st if t >= m - q])
         if len(got) > 2 * n + 256:
             fs = self._fscans
-            self._scans = dict((fb[r], fs[r]) for r in range(n) if r not in stale)
+            self._scans = dict((fb[r], fs[r]) for r in range(n)
+                               if r not in stale and fs[r] is not _BLANK)
         self._flip = True
         self._dirty = True
 
@@ -1133,14 +1154,15 @@ class Engine:
         else:
             skip = -1
             k = _seg(fb, a, b)
-        res = self._segc.get(k)
+        res = self._segc.get(k) if not self._fpartial else None
         if res is None:
             if lang == "lua":
                 res = ({}, [(name, kind, sig, j) for j in range(b - a) if j != skip
                             for name, kind, _r, sig in scans[a + j][1] if kind == DEF or kind == VAR])
             else:
                 res = _py_seg(scans, a, b - a, skip)
-            self._segc[k] = res
+            if not self._fpartial:
+                self._segc[k] = res     # a run with a line not read is not kept
         return res
 
     def _merge(self, runs):
