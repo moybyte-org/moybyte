@@ -400,7 +400,7 @@ static bool spi_unstick(void *host) {
     if (spi_bus_add_device(SD_SPI_HOST, &cfg, &h) != ESP_OK) {
         return false;
     }
-    uint8_t *buf = heap_caps_malloc(UNSTICK_BUF, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    uint8_t *buf = moy_kalloc(UNSTICK_BUF, MOY_KMEM_INTERNAL | MOY_KMEM_DMA);
     if (buf == NULL) {
         spi_bus_remove_device(h);
         return false;
@@ -429,7 +429,7 @@ static bool spi_unstick(void *host) {
     }
     gpio_set_level(cs, 1);
     clock_ff(h, buf, 2);
-    heap_caps_free(buf);
+    moy_kfree(buf);
     spi_bus_remove_device(h);
     return r1 == MOY_SD_R1_IDLE;
 }
