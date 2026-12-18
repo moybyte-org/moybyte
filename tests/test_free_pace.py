@@ -92,8 +92,14 @@ def test_the_roster_carries_free_through_to_the_boards():
 # so a phase row is the frame the board can run rather than the 30Hz tick --
 # paced, every phase cheaper than the tick read 30.3 / p50 33 on every board
 # for twelve days after #217 (owner call 2026-09-22, numbers in #66).
+#
+# Moybyte Island is a film: each tick shows the frame its clock (`time()`) has
+# reached and fires the cues that clock has passed, so a frame count moves
+# nothing, and it declares free to show as many of the film's frames as a
+# console holds (#401).
 FREE_SEEDS = {"Star Catcher", "Brick Siege", "Brick Siege Lua", "Letter Blitz",
-              "Harpoon Pop", "Bullet Storm", "Bench", "Bench Lua"}
+              "Harpoon Pop", "Bullet Storm", "Bench", "Bench Lua",
+              "Moybyte Island"}
 
 
 def test_only_audited_seed_games_declare_free():
