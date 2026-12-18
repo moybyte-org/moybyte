@@ -332,6 +332,7 @@
     "small runtime.perms_ui build toggle moybyte.pin_light pins/on @p4_1024x600_fs1/console",
     "small runtime.perms_ui build toggle moybyte.pin_light pins/on @p4_1024x600_fs1/default",
     "small runtime.services_ui build toggle app:moymesh/on @p4_1024x600_fs1/pages",
+    "small runtime.services_ui build toggle web/on @p4_1024x600_fs1/pages",
     "small runtime.settings_rows rows_page cycle font_scale @p4_1024x600_fs1/console",
     "small runtime.settings_rows rows_page cycle font_scale @p4_1024x600_fs1/default",
     "small runtime.settings_rows rows_page cycle font_scale @p4_1024x600_fs1/osk",
