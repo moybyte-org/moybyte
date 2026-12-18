@@ -214,5 +214,6 @@ int moy_os_moy_game_list(const char *prefix, size_t n, uint32_t index, void *dst
 int32_t moy_os_moy_lobby(void);
 int32_t moy_os_moy_files_restore(const char *kind, const char *name, void *restored, size_t restored_cap);
 int moy_os_moy_present_lut(const void *px, size_t n, const void *lut, size_t lut_n);
+int moy_os_moy_game_sfx(int n, int chan, int offset, int length);
 
 #endif // MOY_OS_ROWS_H

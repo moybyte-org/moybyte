@@ -217,6 +217,11 @@ def repin(text, fp):
 # that makes an Image (image(...), Image(...)) and names sspr at all needs 2,
 # a sheet's sspr beside it included.
 LEVEL_2_IMPORTS = (("moybyte.images", "image_sspr"),)
+# Level 7, sfx's offset and length: a compiled cart's sfx at its new type,
+# which an older console refuses, and the C name a native build reaches the
+# OS row moy_game_sfx by.
+LEVEL_7_IMPORTS = (("moy", "sfx"),)
+_LEVEL_7_NATIVE = re.compile(r"\bmoy_sfx\b")
 _MAKES_IMAGE = re.compile(r"\b(?:image|Image)\s*\(")
 _SSPR = re.compile(r"\bsspr\b")
 _LUA_SPR = re.compile(r"(?<![.:\w])spr\s*\(\s*(\w+)")
@@ -285,17 +290,24 @@ def _texts(folder, suffixes):
 
 
 def source_level(folder):
-    """(the level the cart folder's files show it uses, why): 6 for a
-    source that calls add_actor, 2 for a level-2 surface (LEVEL_2_IMPORTS,
+    """(the level the cart folder's files show it uses, why): 7 for a
+    compiled cart's sfx (LEVEL_7_IMPORTS, moy_sfx in a native source), 6 for
+    a source that calls add_actor, 2 for a level-2 surface (LEVEL_2_IMPORTS,
     sspr beside an Image, a Lua screen spr of an Image), else the lowest."""
     wasm = os.path.join(folder, "main.wasm")
     if os.path.isfile(wasm):
         with open(wasm, "rb") as f:
             got = set(wasm_imports(f.read()))
+        for imp in LEVEL_7_IMPORTS:
+            if imp in got:
+                return 7, "main.wasm imports %s.%s" % imp
         for imp in LEVEL_2_IMPORTS:
             if imp in got:
                 return 2, "main.wasm imports %s.%s" % imp
     else:
+        for n, text in _texts(folder, _NATIVE_SOURCE):
+            if _LEVEL_7_NATIVE.search(text):
+                return 7, "%s calls moy_sfx" % n
         for n, text in _texts(folder, _NATIVE_SOURCE):
             for mod, name in LEVEL_2_IMPORTS:
                 if re.search(r"\b%s\b" % name, text):

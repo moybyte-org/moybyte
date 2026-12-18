@@ -208,11 +208,12 @@ class AudioSession:
 
     # -- SPEC.md 8.2 ------------------------------------------------------
 
-    def sfx(self, n, chan=None):
+    def sfx(self, n, chan=None, offset=0, length=0):
         if self.h:
             try:
                 self._sync()
-                self._na.sfx(self.h, int(n), -1 if chan is None else int(chan))
+                self._na.sfx(self.h, int(n), -1 if chan is None else int(chan),
+                             int(offset), int(length))
             except ValueError:
                 self._gone()
 

@@ -117,7 +117,9 @@ MOY_IMPORT(textmode) void moy_textmode(int32_t on);
 
 /* -- audio (SPEC.md 8) ---------------------------------------------------- */
 
-MOY_IMPORT(sfx) void moy_sfx(int32_t n, int32_t chan);           /* chan -1: round-robin */
+/* chan -1: round-robin; offset and length in steps, Lua's defaults 0 (from
+ * the first step, to the end) */
+MOY_IMPORT(sfx) void moy_sfx(int32_t n, int32_t chan, int32_t offset, int32_t length);
 MOY_IMPORT(music) void moy_music(int32_t track, int32_t loop);   /* Lua's default loop is 1 */
 MOY_IMPORT(music_stop) void moy_music_stop(void);
 MOY_IMPORT(sound_stop) void moy_sound_stop(int32_t chan);        /* chan < 0: every channel */

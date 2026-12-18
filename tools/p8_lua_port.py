@@ -2772,7 +2772,14 @@ do
     if draw and not fill_skip() then m_line(x0, y0, x1, y1, shape_col(col)) end
   end
 
-  function sfx(n) if n and n >= 0 then m_sfx(fl(n)) end end
+  -- p8's sfx(n, channel, offset, length) is moy's argument for argument
+  -- (SPEC.md 8.2): the part of an effect, n -1 stop and -2 release, and
+  -- channel -2 stopping n everywhere.
+  function sfx(n, ch, off, len)
+    if n then
+      m_sfx(fl(n), ch and fl(ch) or -1, off and fl(off) or 0, len and fl(len) or 0)
+    end
+  end
   function music(n)
     -- p8 music(n) takes a PATTERN index; __music_map (baked per cart) maps the
     -- song starts to Moybyte track ids, nearest-lower for a mid-song index.
@@ -4166,8 +4173,6 @@ def classify_body(body):
         gaps.append("it uses bitplane masks (0x5f5e); the mask is remembered, not applied")
     # A custom font at 0x5600 is DRAWN (Appendix A), attributes and all, so a
     # cart that installs one has nothing to report.
-    if any(len(_call_args(code, at)) >= 3 for at in _call_sites(code, "sfx")):
-        gaps.append("sfx() with an offset or length plays the whole sound")
     if _call_sites(code, "cstore"):
         gaps.append("cstore() writes a copy in memory; nothing is saved back to the cart file")
     if _call_sites(code, "serial"):

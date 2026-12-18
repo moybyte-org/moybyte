@@ -93,7 +93,7 @@ def test_every_public_table_moves_the_fingerprint_and_prose_does_not():
     calls["roles"][0] = dict(calls["roles"][0], grant="floor")
     assert api_level.fingerprint(_tables_with("os_calls", calls)) != base
     assert api_level.fingerprint(_tables_with("manifest", ["type"])) != base
-    assert api_level.fingerprint(_tables_with("format", 3)) != base
+    assert api_level.fingerprint(_tables_with("format", 4)) != base
     with open(api_level.OS_CALLS, encoding="utf-8") as f:
         doc = json.load(f)
     doc["about"] = "other words"
@@ -103,12 +103,15 @@ def test_every_public_table_moves_the_fingerprint_and_prose_does_not():
     assert api_level.fingerprint(_tables_with("os_calls", same)) == base
 
 
-def test_the_api_is_frozen_at_level_6_with_the_image_verbs():
+def test_the_api_is_frozen_at_level_7_with_the_image_verbs():
     """Level 1 is the API before the image verbs; level 2 adds them, and
     the game table holds them, so neither moves without a bump; level 3
     adds the OS row moy_present_lut; level 4 the text editor's look="ring";
-    level 5 a prose text view's links (links=, on=); level 6 add_actor."""
-    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (6, True)
+    level 5 a prose text view's links (links=, on=); level 6 add_actor;
+    level 7 sfx's offset and length (format level 3, the OS row
+    moy_game_sfx)."""
+    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (7, True)
+    assert api_level.format_table() == 3
     game = api_level.game_table()
     assert "add_actor" in game["verbs"]
     assert game["image_draws"] == ["spr", "sspr"]
@@ -297,6 +300,9 @@ def _cart(tmp_path, files, api=None):
     ({"main.lua": "local w = {}\nfunction w.add_actor(t) end\nw.add_actor(1)\n"}, 1),
     ({"main.wasm": _wasm_importing(("moybyte.images", "image_spr")),
       "src/main.c": "image_sspr\n"}, 1),
+    ({"main.wasm": _wasm_importing(("moy", "sfx"))}, 7),
+    ({"src/main.c": "void _init(void) { moy_sfx(1, -1, 0, 0); }\n"}, 7),
+    ({"main.lua": "function _init() sfx(1, 0, 4, 2) end\n"}, 1),
 ])
 def test_a_cart_is_stamped_with_the_level_its_files_use_and_a_level_2_verb_is_never_stamped_1(
         tmp_path, files, level):

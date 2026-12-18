@@ -537,10 +537,12 @@ static void w_textmode(env_t e, int32_t on)
 
 /* -- audio (SPEC.md 8.2): a host with none takes every call and is silent -- */
 
-static void w_sfx(env_t e, int32_t n, int32_t chan)
+static void w_sfx(env_t e, int32_t n, int32_t chan, int32_t offset,
+                  int32_t length)
 {
     moy_wasm *w = bound(e);
-    if (w && w->con->host.sfx) w->con->host.sfx(w->con->host.user, n, chan);
+    if (w && w->con->host.sfx)
+        w->con->host.sfx(w->con->host.user, n, chan, offset, length);
 }
 
 static void w_music(env_t e, int32_t track, int32_t loop)
@@ -1072,7 +1074,7 @@ static const NativeSymbol NATIVES[] = {
     {"key", FN(w_key), "(i)i", NULL},
     {"keyp", FN(w_keyp), "(i)i", NULL},
     {"textmode", FN(w_textmode), "(i)", NULL},
-    {"sfx", FN(w_sfx), "(ii)", NULL},
+    {"sfx", FN(w_sfx), "(iiii)", NULL},
     {"music", FN(w_music), "(ii)", NULL},
     {"music_stop", FN(w_music_stop), "()", NULL},
     {"sound_stop", FN(w_sound_stop), "(i)", NULL},

@@ -1,5 +1,5 @@
 {
-  "format": "moy-2",
+  "format": "moy-3",
   "title": "Dual C",
   "id": "local.dual",
   "runtime": "wasm",

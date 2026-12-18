@@ -1,11 +1,11 @@
 {
   "files": {
     "tools/p8_import.py": "9d465c9f525bc212edccfd4648b24632c8fea906a51bfb53763a7a5196b3d2c1",
-    "tools/p8_lua_port.py": "74cc0747fe63addea50e4a7100b66af993efca4511b0c9af536fb8252307c1fb"
+    "tools/p8_lua_port.py": "47d1c488b8e248c05f7210991c776fd538b945bdb2988ba9addb21897aaee598"
   },
   "upstream": {
-    "commit": "3767c8651cc7e8f5c465e6d236f1c1b46e2f4cfd",
-    "date": "2026-12-13",
+    "commit": "420dbbf462b787c1aa2edee51c3cdf974c767acc",
+    "date": "2026-12-18",
     "dirty": false,
     "repo": "moybyte-org/moy-spec"
   }
