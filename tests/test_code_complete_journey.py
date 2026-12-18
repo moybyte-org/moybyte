@@ -56,10 +56,12 @@ def test_enter_writes_a_verb_as_a_call_and_the_status_names_its_argument(tmp_pat
     assert s.cand_sig.startswith("spr(n, x, y") and s.cand_doc
     kb.tap(0x0D)
     kb.frame()
-    assert ed.lines[1] == "spr()" and ed.col == 4
+    assert ed.lines[1] == "spr(n, x, y)" and ed.selected_text() == "n"   # its arguments to fill in
     assert s.call_hint.startswith("spr(n, x, y") and s.call_hint.endswith("· n")
-    _type(kb, "1,")
-    assert s.call_hint.endswith("· x")
+    _type(kb, "1")
+    kb.tap(0x09)
+    kb.frame()
+    assert ed.selected_text() == "x" and s.call_hint.endswith("· x")
     kb.tap(mi.KEY_END)
     kb.frame()
     assert s.call_hint == ""
@@ -81,7 +83,7 @@ def test_the_key_typed_in_the_frame_after_an_accept_is_the_texts(tmp_path, path,
     kb.frame()
     kb.up(ord("1"))
     kb.frame()
-    assert ed.lines[1] == "spr(1)" and ws.code_layer.s.over == "none"
+    assert ed.lines[1] == "spr(1, x, y)" and ws.code_layer.s.over == "none"
 
 
 def test_tab_takes_the_row_the_arrows_reached_and_esc_or_left_close_it(tmp_path, path, where):
@@ -94,7 +96,7 @@ def test_tab_takes_the_row_the_arrows_reached_and_esc_or_left_close_it(tmp_path,
     assert ws.code_layer.s.cand_sig.startswith("circb(")
     kb.tap(0x09)
     kb.frame()
-    assert ed.lines[1] == "circb()"
+    assert ed.lines[1] == "circb(cx, cy, r, c)"
     ed.lines[1] = ""
     ed.row, ed.col = 1, 0
     _type(kb, "ci")
@@ -114,7 +116,7 @@ def test_a_dot_lists_the_members_and_ctrl_space_lists_every_name(tmp_path, path)
     assert _words(ws)[0] == "sqrt"
     kb.tap(0x0D)
     kb.frame()
-    assert ed.lines[2] == "math.sqrt()"
+    assert ed.lines[2] == "math.sqrt(x)"
     ed.lines[2] = ""
     ed.row, ed.col = 2, 0
     kb.tap(ord(" "), mi.CTRL)
@@ -154,7 +156,7 @@ def test_a_tap_on_a_row_writes_it_and_the_list_leaves_no_pixels(tmp_path):
     drv.frame(DT)
     drv.frame(DT)
     _row_tap(ws, drv, ("cand", "spr"))
-    assert ed.lines[1] == "spr()" and cl.s.over == "none"
+    assert ed.lines[1] == "spr(n, x, y)" and cl.s.over == "none"
     drv.frame(DT)
     shown = bytes(ws.glass_canvas.to_rgb888())
     cl._host.whole()                       # the frame a whole redraw draws
