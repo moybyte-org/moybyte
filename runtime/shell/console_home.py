@@ -776,7 +776,8 @@ class Home:
 
     def _make_items(self, carts):
         """The Make tab's entries: the "+ New" card first (create a game + open
-        it), then every editable cart (wallpapers + built-ins included).
+        it), Moy's Jump, the first make (`STARTER`), next to it, then every
+        editable cart (wallpapers + built-ins included).
 
         SYSTEM-APP carts are the one exclusion, and it is TEMPORARY (owner call
         2026-07-31). Files/Paint/Calc/Appearance are not really
@@ -811,7 +812,8 @@ class Home:
                 if not claimed:
                     keep.append(c)
             carts = keep
-        return [self.new_card()] + list(carts)
+        first = [c for c in carts if str(c.get("path") or "").rsplit("/", 1)[-1] == STARTER]
+        return [self.new_card()] + first + [c for c in carts if c not in first]
 
     def leave_or_home(self, leave):
         """The B-leaves-the-sub-view / HOME-backs-out (`home_key`) shape shared by

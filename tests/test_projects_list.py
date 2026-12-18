@@ -24,7 +24,11 @@ def _on_the_night_fixture(monkeypatch):
 
 
 def _first_real(grid):
-    return next(i for i, it in enumerate(grid.items) if it.get("path"))
+    """The first card that is a project of its own: not "+ New", and not
+    Moy's Jump, the first make, whose Change opens the kid's copy."""
+    from runtime.console_home import STARTER
+    return next(i for i, it in enumerate(grid.items)
+                if it.get("path") and not it["path"].endswith(STARTER))
 
 
 def _drv(ws):
