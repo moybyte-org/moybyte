@@ -142,3 +142,26 @@ def test_the_chime_clip_is_the_kernel_s_chime_at_the_clip_rate():
     pcm = island_sound.chime_pcm(os.path.join(ROOT, "native", "moy_kernel", "moy_chime_data.h"))
     assert len(pcm) == 2 * int(island_sound.CLIP_S * island_sound.CLIP_RATE)
     assert max(abs(int.from_bytes(pcm[i:i + 2], "little", signed=True)) for i in range(0, 8000, 2)) > 1000
+
+
+def test_textured_and_held_noise_stay_audible_without_crackle_slides():
+    """A held rumble sustains across its full length; a crackle produces irregular FADE_OUT grains with no
+    pitch slides; a downward endFreq noise glide never inverts its pitch across dampen bands."""
+    rec = [
+        _noise(0.0, 2.0, "rumble", vol=0.14, filterFreq=360, filterType="lowpass", q=0.7, hold=True,
+               texture={"kind": "rumble", "seed": 101, "span": 6, "vBase": 1, "swell": 0.2, "release": 0.15}),
+        _noise(0.0, 0.55, "crackle", vol=0.14, filterFreq=2800, filterType="highpass", q=0.7,
+               texture={"kind": "crackle", "seed": 211, "pLo": 80, "pHi": 95, "gap": 0.05, "vLo": 1, "vHi": 2}),
+        _noise(2.2, 0.5, "down", vol=0.18, filterFreq=1350, endFreq=1050),
+    ]
+    got = island_sound.build(rec)
+    by_ms = {ms: got["bank"]["sfx"][n] for ms, n, _c, _o, _l in got["cues"] if n >= 0}
+    rumble = next(s for s in got["bank"]["sfx"] if s["speed"] < 40)
+    assert len(rumble["steps"]) >= 60 and all(st[2] >= 1 for st in rumble["steps"])
+    crackle = next(s for s in got["bank"]["sfx"] if s["speed"] > 100)
+    sounded = [st for st in crackle["steps"] if st[0] >= 0]
+    rests = [st for st in crackle["steps"] if st[0] < 0]
+    assert sounded and rests
+    assert all(st[3:] == [island_sound.FADE_OUT] for st in sounded)
+    down = by_ms[2200]["steps"]
+    assert down[0][0] >= down[-1][0]

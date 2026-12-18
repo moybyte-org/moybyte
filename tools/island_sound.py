@@ -87,12 +87,13 @@ def pitch(freq):
 class Voice:
     """One sound of the mix as the bank plays it: start and length (s), wave, pitch from p0 to p1, peak vol
     (0..7), its envelope (a linear attack of `attack` s, then a fall of `fall` dB to its end; 0: held), the
-    dampen it wants (0..2) and whether a noise wants noiz, its rank among the voices it meets, its cue's
-    label."""
+    dampen it wants (0..2), whether a noise wants noiz, optional step-level `texture` dict (rumble/crackle),
+    its rank among the voices it meets, its cue's label."""
 
-    def __init__(self, t, dur, wave, p0, p1, vol, attack, fall, damp, label, noiz=False):
+    def __init__(self, t, dur, wave, p0, p1, vol, attack, fall, damp, label, noiz=False, texture=None):
         self.t, self.dur, self.wave, self.p0, self.p1, self.vol = t, dur, wave, p0, p1, vol
         self.attack, self.fall, self.damp, self.noiz = attack, fall, damp, noiz
+        self.texture = texture
         self.label = label
         self.rank = vol - (wave == NOISE) + (100 if wave == "clip" else 50 if ("BURST" in label or "gem" in label) else 0)
 
@@ -186,7 +187,7 @@ def _moy_noise(p, d, z=0):
 
 def _filtered(freq, q, kind):
     """(band powers, mean power) of the viewer's white noise through its BiquadFilter (WebAudio's cookbook
-    formulas: a bandpass's Q as it is, a lowpass's in dB)."""
+    formulas: a bandpass's Q as it is, a lowpass/highpass's in dB)."""
     key = ("viewer", round(freq, 1), q, kind)
     if key not in _SPECTRA:
         w0 = 2 * math.pi * min(freq, VIEWER_RATE / 2 - 1) / VIEWER_RATE
@@ -194,6 +195,9 @@ def _filtered(freq, q, kind):
         if kind == "lowpass":
             alpha = math.sin(w0) / (2 * 10 ** (q / 20))
             b = [(1 - cw) / 2, 1 - cw, (1 - cw) / 2]
+        elif kind == "highpass":
+            alpha = math.sin(w0) / (2 * 10 ** (q / 20))
+            b = [(1 + cw) / 2, -(1 + cw), (1 + cw) / 2]
         else:
             alpha = math.sin(w0) / (2 * q)
             b = [alpha, 0.0, -alpha]
@@ -203,17 +207,19 @@ def _filtered(freq, q, kind):
     return _SPECTRA[key]
 
 
-def _noise(freq, q, kind):
+def _noise(freq, q, kind, fix=None):
     """(pitch, dampen, noiz, the noise's vol over a sine's of the same gain) for the viewer's noise through its
     filter at `freq`: the bank's noise, plain or with noiz (which narrows it about its pitch, as a band-pass
     does), whose power sits where the filter's does (the band-weighted mean of log frequency, `_place`, and
     its spread, by SPREAD), as loud against a sine as the viewer's, whose sine of gain g is g / sqrt(2) and
-    whose noise is uniform, a third of a unit's power."""
+    whose noise is uniform, a third of a unit's power. `fix`, when given as (dampen, noiz), holds those fixed."""
     want, mean = _filtered(freq, q, kind)
     at, spread = _place(want)
     best = None
-    for z in (0, 1):
-        for d in (0, 1, 2):
+    zs = (fix[1],) if fix is not None else (0, 1)
+    ds = (fix[0],) if fix is not None else (0, 1, 2)
+    for z in zs:
+        for d in ds:
             for p in range(96):
                 m, w = _place(_moy_noise(p, d, z)[0])
                 err = (m - at) ** 2 + SPREAD * (w - spread) ** 2
@@ -266,18 +272,29 @@ def _voice(rec):
     else:                                                       # noise: its colour and loudness, `_noise`
         dur, wave = a[0], NOISE
         kind, q = o.get("filterType", "bandpass"), o.get("q", 1.2)
-        p0, damp, noiz, k = _noise(o.get("filterFreq", 1200), q, kind)
-        p1 = _noise(o["endFreq"], q, kind)[0] if o.get("endFreq") is not None else p0
+        tex = o.get("texture")
+        fix = None
+        if isinstance(tex, dict):
+            if tex.get("kind") == "rumble":
+                fix = (2, 1) if tex.get("distant") else (_damp(o.get("filterFreq", 300)), 0)
+            elif tex.get("kind") == "crackle":
+                fix = (1, 1 if kind == "highpass" else 0)
+        elif kind == "lowpass" and o.get("filterFreq", 1200) < 500:
+            fix = (2, 0)
+        p0, damp, noiz, k = _noise(o.get("filterFreq", 1200), q, kind, fix=fix)
+        p1 = _noise(o["endFreq"], q, kind, fix=(damp, noiz))[0] if o.get("endFreq") is not None else p0
         gain = o.get("vol", 0.22)
         vol = _vol(gain, "sfx", TRIANGLE) * k
-        attack, fall = min(o.get("attack", 0.01), dur), _fall(gain)
+        attack = min(o.get("attack", 0.01), dur)
+        fall = 0 if (o.get("hold") or isinstance(tex, dict)) else _fall(gain)
     if wave != NOISE:
         p0 = pitch(freq)
         p1 = pitch(end) if end is not None else p0
+        tex = None
     if vol < (NOISE_QUIET if wave == NOISE else QUIET) or min(p0, p1) < 0 or max(p0, p1) > 95.5:
         return None
     return Voice(t, dur, wave, p0, p1, min(7.0, max(1.0, vol)), attack, fall, damp, label,
-                 wave == NOISE and bool(noiz))
+                 wave == NOISE and bool(noiz), texture=tex if isinstance(tex, dict) else None)
 
 
 def _layers(chans, sounding):
@@ -337,11 +354,103 @@ def _amp(v, tau, step):
     return 10 ** (-v.fall / 20 * (tau - attack) / max(1e-3, v.dur - attack))
 
 
+def _lcg(seed):
+    """Deterministic uniform generator [0, 1) for textured noise steps."""
+    s = seed & 0xFFFFFFFF
+    while True:
+        s = (s * 1664525 + 1013904223) & 0xFFFFFFFF
+        yield (s >> 8) / 16777216.0
+
+
+def _textured_notes(v, n, speed):
+    """Step-level synthesis for textured noise voices (`rumble`: smooth cutoff walk + gentle weight swells;
+    `crackle`: irregular Poisson-spaced 1-step FADE_OUT broadband snaps, no slides)."""
+    tex = v.texture
+    rng = _lcg(int(tex.get("seed", 1)))
+    kind = tex.get("kind")
+    if kind == "rumble":
+        span = float(tex.get("span", 7.0))
+        p_lo = max(0.0, v.p0 - span)
+        p_hi = min(95.0, v.p0 + span)
+        v_base = max(1, min(7, int(round(tex.get("vBase", v.vol)))))
+        swell = float(tex.get("swell", 0.18))
+        boost_at = tex.get("boostAt")
+        boost_i = int(round(n * boost_at)) if boost_at is not None else None
+        fade_out = max(1, min(n, int(round(tex.get("release", 0.16) * speed))))
+        fade_in = int(round(v.attack * speed)) >= 1
+        out, p, vel = [], v.p0, 0.0
+        for i in range(n):
+            target = p_lo + (p_hi - p_lo) * next(rng)
+            vel = 0.68 * vel + 0.32 * (target - p) * 0.42
+            p = max(p_lo, min(p_hi, p + vel))
+            pi = int(round(p))
+            prob = swell * (1.5 if boost_i is not None and i >= boost_i else 1.0)
+            vol = min(7, v_base + (1 if next(rng) < prob else 0))
+            if i == 0 and fade_in:
+                eff = FADE_IN
+            elif i >= n - fade_out:
+                u_left = (n - i) / fade_out
+                pi = max(0, int(round(p - (1.0 - u_left) * 5)))
+                vol = max(1, int(round(v_base * u_left)))
+                eff = FADE_OUT if i == n - 1 else (SLIDE if i > 0 and pi != out[-1][0] else 0)
+            elif i > 0 and pi != out[-1][0]:
+                eff = SLIDE
+            else:
+                eff = 0
+            out.append([pi, NOISE, vol, eff] if eff else [pi, NOISE, vol])
+        return out
+    # crackle: irregular Poisson-spaced dry high-band 1-step snaps (FADE_OUT, zero SLIDEs)
+    p_lo = int(round(max(0.0, tex.get("pLo", min(80.0, v.p0)))))
+    p_hi = int(round(min(95.0, tex.get("pHi", 95.0))))
+    mean_gap = max(1.0, float(tex.get("gap", 0.055)) * speed)
+    floor_prob = float(tex.get("floor", 0.0))
+    v_lo = max(1, int(tex.get("vLo", 1)))
+    v_hi = max(v_lo, min(7, int(tex.get("vHi", 2))))
+    fade_tail = int(round(tex.get("fadeTail", 0.0) * speed))
+    start_burst = bool(tex.get("burst", False))
+
+    def exp_gap(mean, lo=1, hi=28):
+        return max(lo, min(hi, int(round(-mean * math.log(max(1e-6, 1.0 - next(rng)))))))
+
+    out, wait, burst_rem = [], exp_gap(max(1.5, mean_gap * 0.45), 1, 5), 0
+    for i in range(n):
+        if start_burst and i < 3:
+            p = int(round(p_lo + (p_hi - p_lo) * (0.35 + 0.55 * next(rng))))
+            out.append([p, NOISE, v_hi if i == 0 else v_lo, FADE_OUT])
+            continue
+        if fade_tail > 0 and i >= n - fade_tail:
+            if next(rng) > (n - i) / fade_tail * 0.7:
+                out.append([-1, 0, 0])
+                continue
+        if burst_rem > 0:
+            p = int(round(p_lo + (p_hi - p_lo) * next(rng)))
+            out.append([p, NOISE, v_lo, FADE_OUT])
+            burst_rem -= 1
+            continue
+        if wait <= 0:
+            p = int(round(p_lo + (p_hi - p_lo) * next(rng)))
+            vol = v_lo if next(rng) < 0.65 else v_hi
+            out.append([p, NOISE, vol, FADE_OUT])
+            if next(rng) < 0.14:
+                burst_rem = 1
+            wait = exp_gap(mean_gap, 1, int(mean_gap * 3.8) + 4)
+        else:
+            wait -= 1
+            if floor_prob > 0.0 and next(rng) < floor_prob:
+                p = int(round(p_lo + (p_hi - p_lo) * 0.65 * next(rng)))
+                out.append([p, NOISE, 1, FADE_OUT])
+            else:
+                out.append([-1, 0, 0])
+    return out
+
+
 def _notes(v, n, speed):
     """Voice v as n notes at `speed` a second: its pitches walked by slides, each note's volume its envelope's
     power over the note's step (the first note heard, and every one within HEARD of the voice's peak: the
     bank's quietest note is vol 1, so a quiet voice holds it while the viewer's would still be heard; a later
     one under half a volume step a keyed rest)."""
+    if v.texture:
+        return _textured_notes(v, n, speed)
     out = []
     for i in range(n):
         u = (i + 1) / n
@@ -356,7 +465,7 @@ def _notes(v, n, speed):
             eff = SLIDE
         elif i == 0 and v.attack >= 0.1 and n > 1:
             eff = FADE_IN
-        elif i == n - 1 and v.fall > 0:
+        elif i == n - 1 and (v.fall > 0 or v.wave == NOISE):
             eff = FADE_OUT
         out.append([p, v.wave, vol, eff] if eff else [p, v.wave, vol])
     return out
@@ -369,7 +478,8 @@ def _phrase(run, rate, until=None):
     and noiz where most of its noise (by the same weight) wants it."""
     t0 = run[0].t
     span = max(v.end for v in run) - t0
-    speed = min(rate, STEPS_MAX / max(span, 1e-3))
+    cap = float(SPEED_MAX) if (len(run) == 1 and run[0].texture and run[0].texture.get("kind") == "crackle") else rate
+    speed = min(cap, STEPS_MAX / max(span, 1e-3))
     speed = math.floor(speed * 4) / 4                   # quarter steps a second: an equal phrase is equal
     steps = [None] * STEPS_MAX
     last = 0
@@ -418,13 +528,14 @@ def _pack(phrases):
 def _phrases(chan, speed):
     """[(start s, [Voice])] of one channel's voices: each phrase a voice and those after it that end within
     STEPS_MAX steps at `speed` of its start, each starting within GAP steps of the end of the one before (a
-    longer voice, and the chime, alone)."""
+    longer voice, a textured noise, and the chime, alone)."""
     out, i = [], 0
     while i < len(chan):
         j = i + 1
         while (j < len(chan) and (chan[j].end - chan[i].t) * speed <= STEPS_MAX
                and (chan[j].t - chan[j - 1].end) * speed <= GAP
-               and "clip" not in (chan[i].wave, chan[j].wave)):            # a clip is a sound of its own
+               and "clip" not in (chan[i].wave, chan[j].wave)             # a clip is a sound of its own
+               and not chan[i].texture and not chan[j].texture):          # a textured noise holds its own step rate
             j += 1
         out.append((chan[i].t, chan[i:j]))
         i = j
