@@ -140,6 +140,7 @@
       {"py": "live_take()", "hand": true, "absent": ["host"]},
       {"py": "live_give(b)", "hand": true, "absent": ["host"]},
       {"py": "live_open(on)", "hand": true, "absent": ["host"]},
+      {"py": "live_will(records)", "hand": true, "absent": ["host"]},
       {"py": "live_info()", "hand": true, "absent": ["host"]},
       {"py": "live_kinds(spec)", "hand": true, "absent": ["host"]},
       {"py": "live_devs()", "hand": true, "absent": ["host"]},
