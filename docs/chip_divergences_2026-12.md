@@ -69,8 +69,10 @@ Each file outside the vendored trees that branches on the chip
   crash record's exception frame (the backtrace row).
 - `native/moy_kernel/moy_cold.h`: `-Os` for cold units on either compiler.
 - `native/moy_lua/lua/luaconf.h`: `MOY_HOT` (the hot-code row).
-- `native/moy_kernel/moy_hot.c`: the S3's hot pages from PSRAM, over the
-  packing `moy_hot.ld` orders.
+- `native/moy_kernel/moy_hot.c`, `native/moy_kernel/micropython.cmake`,
+  `native/moy_prof/moy_prof_xip.c`: the S3's hot pages from PSRAM, over the
+  packing `moy_hot.ld` orders (an S3 link alone), and `moy_prof.xip`'s A/B
+  of a page's placement through the S3's MMU table (None elsewhere).
 - `native/moy_prof/moy_prof_cache.c`: the `cachecnt` dev word's cache
   counters, each chip's own registers (the S3's EXTMEM access and miss
   counts, the P4's L1 and L2 counters); the C3 reports none.
