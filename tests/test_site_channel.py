@@ -112,9 +112,9 @@ def test_the_dev_page_says_what_it_is(tmp_path, monkeypatch):
     bar = re.search(r'<div class="chbar".*?</div></div>', page, re.S).group(0)
     assert "Dev build" in bar and "may be broken" in bar
     assert '<a href="../">Stable site' in bar
-    name = re.search(r'^FIRMWARE_NAME = "([^"]*)"', open(
-        os.path.join(ROOT, "device", "moy_ota.py"), encoding="utf-8").read(), re.M).group(1)
-    assert "after %s" % name in bar
+    # the newest release's notes the tree holds, not dev's stale FIRMWARE_NAME
+    from tools import release_notes
+    assert "after %s" % release_notes.names()[0] in bar
     commit = build.provenance()[1]
     if commit:                         # a checkout with git: the commit is named
         assert "<code>%s</code>" % commit[:7] in bar

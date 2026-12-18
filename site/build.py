@@ -950,14 +950,11 @@ def flash_cards(cards):
 
 def provenance():
     """(release name, commit, commit date) of the tree this script is in, for a
-    channel banner. Any of them can be "" (no git, a tarball)."""
-    name = ""
-    try:
-        src = open(os.path.join(ROOT, "device", "moy_ota.py"), encoding="utf-8").read()
-        m = re.search(r'^FIRMWARE_NAME = "([^"]*)"', src, re.M)
-        name = m.group(1) if m else ""
-    except OSError:
-        pass
+    channel banner. Any of them can be "" (no git, a tarball). The name is the
+    newest release whose notes the tree holds: a channel's FIRMWARE_NAME is
+    the last one dev took from master, since make release names master's alone."""
+    names = release_notes.names()
+    name = names[0] if names else ""
     try:
         commit, stamp = subprocess.run(
             ["git", "-C", ROOT, "log", "-1", "--format=%H %cI"], check=True,
