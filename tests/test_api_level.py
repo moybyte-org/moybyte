@@ -313,8 +313,9 @@ def test_a_cart_is_stamped_with_the_level_its_files_use_and_a_level_2_verb_is_ne
 
 
 def test_each_official_cart_is_published_at_the_level_it_needs(tmp_path):
-    """The film draws its atlases with sspr and needs level 2; a cart that uses
-    nothing level 2 added is published at 1, so a level-1 console lists it."""
+    """The film plays parts of its shared sounds (sfx's offset and length) and
+    needs level 7; a cart that uses nothing level 2 added is published at 1,
+    so a level-1 console lists it."""
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     import web_pack
     seeds = os.path.join(ROOT, "system_carts")
@@ -322,8 +323,8 @@ def test_each_official_cart_is_published_at_the_level_it_needs(tmp_path):
     for d in sorted(os.listdir(seeds)):
         with open(os.path.join(seeds, d, "manifest.json"), encoding="utf-8") as f:
             levels[d] = api_level.cart_level(os.path.join(seeds, d), json.load(f))
-    assert levels.pop("moybyte.moybyte_island.moy") == 2
+    assert levels.pop("moybyte.moybyte_island.moy") == 7
     assert set(levels.values()) == {1}, levels
     (tmp_path / web_pack.LICENCE_NAME).write_text("licence")
-    for d, level in (("moybyte.moybyte_island.moy", 2), ("moybyte.two_paddles.moy", 1)):
+    for d, level in (("moybyte.moybyte_island.moy", 7), ("moybyte.two_paddles.moy", 1)):
         assert web_pack.seed_entry(os.path.join(seeds, d), str(tmp_path))["moybyte"]["api"] == level

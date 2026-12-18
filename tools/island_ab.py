@@ -69,7 +69,7 @@ def cart_mix(cart):
         lua = f.read()
     body = lua[lua.index("local CUES = {"):]
     nums = [int(x) for x in re.findall(r"-?\d+", body[:body.index("}")])]
-    cues = [nums[i:i + 3] for i in range(0, len(nums), 3)]
+    cues = [nums[i:i + 5] for i in range(0, len(nums), 5)]          # ms, sound, channel, offset, length
     m = audio_binding.get()
     if m is None:
         sys.exit("no moy_audio on this host (it needs a C compiler)")
@@ -86,11 +86,11 @@ def cart_mix(cart):
     end = cues[-1][0] / 1000 + 3.0
     while k / hz < end:
         while i < len(cues) and cues[i][0] <= 1000 * k / hz:
-            ms, n, chan = cues[i]
+            ms, n, chan, offset, length = cues[i]
             if n < 0:
                 m.stop(h, -1)
             else:
-                m.sfx(h, n, chan)
+                m.sfx(h, n, chan, offset, length)
             i += 1
         k += 1
         want = k * RATE // hz - done

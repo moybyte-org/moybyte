@@ -152,8 +152,8 @@ ATLAS_PX = 381 * 129            # one size whose decoded bytes (and the run's on
 SIZES = (ATLAS_PX,)             # boundary of the allocator, so a decode takes the bytes a decode gave back
 CART_ID = "moybyte.moybyte_island"
 TITLE = "Moybyte Island"
-VERSION = 6                     # the manifest's: up by one with every change to the cart this builds
-API = 2                         # the console API level it needs: sspr(img, ...) (moy_store_base.API_LEVEL)
+VERSION = 7                     # the manifest's: up by one with every change to the cart this builds
+API = 7                         # the console API level it needs: sfx's offset and length (moy_store_base.API_LEVEL)
 COVER = os.path.join(ROOT, "docs", "design", "moy_island_look", "cover.png")   # the cart's, where it exists
 CART = os.path.join(ROOT, "system_carts", CART_ID + ".moy")     # the official cart, this build of the whole film
 RING = 32                       # a circle outline wider than this draws as runs of rects, not an image
@@ -978,7 +978,8 @@ local SHOTS = {
 local NEED = {
 @NEED@
 }
--- each sound cue: its film ms, its sound (-1: every channel stopped), its channel
+-- each sound cue: its film ms, its sound (-1: every channel stopped), its channel, the step it
+-- plays from and how many steps it plays
 local CUES = {
 @CUES@
 }
@@ -1243,7 +1244,7 @@ local function cues(ms)
     elseif CUES[ci + 1] < 0 then
       sound_stop()
     else
-      sfx(CUES[ci + 1], CUES[ci + 2])
+      sfx(CUES[ci + 1], CUES[ci + 2], CUES[ci + 3], CUES[ci + 4])
     end
     cn = cn + 1
     cell(3, cn)
@@ -1252,7 +1253,7 @@ local function cues(ms)
       clate = late
       cell(4, clate)
     end
-    ci = ci + 3
+    ci = ci + 5
   end
 end
 
@@ -1427,7 +1428,7 @@ def build(scene_dir, cart_dir, shots=None):
            .replace("@HORIZON@", str(int(HORIZON * doc["fps"]))).replace("@LATE_MS@", str(LATE_MS))
            .replace("@SOON@", str(int(SOON * doc["fps"]))).replace("@LIVE_PX@", str(LIVE_PX))
            .replace("@NEED@", "\n".join("  %d, %d, %d," % n for n in need))
-           .replace("@CUES@", "\n".join("  %d, %d, %d," % c for c in snd["cues"])))
+           .replace("@CUES@", "\n".join("  %d, %d, %d, %d, %d," % c for c in snd["cues"])))
     with open(os.path.join(cart_dir, "main.lua"), "w", encoding="utf-8") as f:
         f.write(lua)
     manifest = {
