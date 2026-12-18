@@ -64,9 +64,9 @@ class _FakeOta:
 
 
 def _ws(tmp_path, ota=True):
-    """A REAL Workstation, because what the hand-off has to do -- unpark the
-    glass, push the update screen -- is only true of the real WM and the real
-    WebConsole. A fake ws here would pass while the board did nothing."""
+    """A REAL Workstation, because what the hand-off has to do -- stop the
+    browser console with its switch kept, push the update screen -- is only
+    true of the real WM and the real WebConsole. A fake ws here would pass while the board did nothing."""
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     ws.updater = _FakeOta() if ota else None
     return ws
@@ -204,35 +204,37 @@ def test_a_body_with_no_action_looks_rather_than_installs(tmp_path):
 # -- the console backend: a HAND-OFF -----------------------------------------
 
 
-def _parked(ws, host):
-    """A board serving the web console with its glass parked on the connection
-    screen -- the state every request in this section arrives in, and the one
-    that made a browser-driven install impossible: the update screen is not up,
-    so nothing would have advanced it."""
+def _serving(ws, host):
+    """A board serving the browser console with its switch on and its glass
+    on the connection screen, where a person who just turned it on is -- the
+    state that made a browser-driven install impossible: the update screen is
+    not up, so nothing would have advanced it."""
     from net_ports import free_port
+    from web_console import SWITCH
     host.port = free_port()
     host.start(ip="127.0.0.1")
     assert host.serving
     ws.webhost = host
-    ws.web.park()
-    assert ws.web.parked
+    ws.system.set(SWITCH, True)
+    ws.web.show()
+    assert ws.web.switched_on() and ws.screen == "webconsole"
     return ws
 
 
 def test_the_post_answers_and_the_hand_off_happens_after(tmp_path):
-    """The answer has to get OUT first. Turning wasm mode off closes the very
+    """The answer has to get OUT first. Stopping the browser console closes the
     socket this request arrived on, so doing it inside the handler would race
     the one message the page needs in order to say what just happened to it."""
     ws = _ws(tmp_path)
     h = _host(ws, tmp_path)
-    _parked(ws, h)
+    _serving(ws, h)
     code, payload = _reply(h.handle_http("POST", "/update",
                                          '{"action":"check"}'))
     assert code == 200
     doc = json.loads(payload)
     assert doc["ok"] is True and doc["screen"] is True
-    # ...and NOTHING has moved yet: still serving, still parked.
-    assert h.serving and ws.web.parked
+    # ...and NOTHING has moved yet: still serving, the glass where it was.
+    assert h.serving and ws.screen == "webconsole"
 
 
 def test_the_hand_off_gives_the_glass_back_and_opens_the_update_screen(tmp_path):
@@ -241,22 +243,23 @@ def test_the_hand_off_gives_the_glass_back_and_opens_the_update_screen(tmp_path)
     chunk per painted frame -- is what runs."""
     ws = _ws(tmp_path)
     h = _host(ws, tmp_path)
-    _parked(ws, h)
+    _serving(ws, h)
     h.handle_http("POST", "/update", '{"action":"check"}')
     h.update.step()
-    assert not h.serving, "wasm mode is still on"
-    assert not ws.web.parked, "the glass never came back"
+    assert not h.serving, "the browser console still serves"
+    assert ws.web.switched_on(), "the switch went off with the stop"
     assert ws.wm.top_kind() == "update", ws.wm.top_kind()
     assert ws.update_ui._upd_phase == "checking"
     assert h.update.state == "glass"
 
 
-def test_the_screen_is_pushed_after_the_unpark_and_not_before(tmp_path):
-    """Order, not taste: unparking routes HOME, so an update screen pushed
-    first would be popped by the thing that was meant to reveal it."""
+def test_the_screen_is_pushed_after_the_stop_and_not_before(tmp_path):
+    """Order, not taste: the stop leaves the connection screen, so an update
+    screen pushed first would be popped by the thing that was meant to reveal
+    it."""
     ws = _ws(tmp_path)
     h = _host(ws, tmp_path)
-    _parked(ws, h)
+    _serving(ws, h)
     h.update.request("install")
     h.update.step()
     assert ws.wm.top_kind() == "update"
@@ -265,7 +268,7 @@ def test_the_screen_is_pushed_after_the_unpark_and_not_before(tmp_path):
 def test_a_second_request_is_refused_rather_than_re_opening(tmp_path):
     ws = _ws(tmp_path)
     h = _host(ws, tmp_path)
-    _parked(ws, h)
+    _serving(ws, h)
     assert h.update.request("check")[0] is True
     ok, msg = h.update.request("check")
     assert ok is False and "already" in msg
@@ -305,7 +308,7 @@ def test_a_failed_hand_off_is_readable_and_never_breaks_the_frame(tmp_path):
     there would take the desktop down from a request off the network."""
     ws = _ws(tmp_path)
     h = _host(ws, tmp_path)
-    _parked(ws, h)
+    _serving(ws, h)
 
     def _boom():
         raise RuntimeError("no screen today")
@@ -328,7 +331,7 @@ def test_the_hand_off_keeps_the_radio_for_the_update_screen(tmp_path):
     ws = _ws(tmp_path)
     h = _host(ws, tmp_path)
     ws.spine.wifi_hold("web")                     # what toggle did when the row went on
-    _parked(ws, h)
+    _serving(ws, h)
     h.handle_http("POST", "/update", '{"action":"check"}')
     h.update.step()
     assert ws.wm.top_kind() == "update"
@@ -427,7 +430,7 @@ def test_going_home_from_the_update_screen_lets_everything_go(tmp_path):
 def test_a_failed_hand_off_holds_no_radio(tmp_path):
     ws = _ws(tmp_path)
     h = _host(ws, tmp_path)
-    _parked(ws, h)
+    _serving(ws, h)
 
     def _boom():
         raise RuntimeError("no screen today")
@@ -453,7 +456,7 @@ def test_the_console_path_never_takes_the_storage_gate(tmp_path):
     ws = _ws(tmp_path)
     gate = _Gate()
     h = _host(ws, tmp_path, gate=gate)
-    _parked(ws, h)
+    _serving(ws, h)
     gate.entries = 0                        # the start's own look at the volume
     h.handle_http("GET", "/update", None)
     h.handle_http("POST", "/update", '{"action":"install"}')
@@ -473,7 +476,7 @@ def test_the_backend_is_pumped_by_the_host_and_not_by_a_board(tmp_path):
     console board gets its hand-off with no per-board wiring at all."""
     ws = _ws(tmp_path)
     h = _host(ws, tmp_path)
-    _parked(ws, h)
+    _serving(ws, h)
     h.update.request("check")
     h.poll()                              # no socket: the transport no-ops
     assert h.update.state == "glass"
