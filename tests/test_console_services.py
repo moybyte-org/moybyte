@@ -235,6 +235,8 @@ def _act(eng, fn, name):
 
 def test_the_password_page_sets_changes_and_removes_it(ws, ssh):
     import password_ui as P
+    assert not ssh_service.switched_on(ws), "a console's SSH is off until turned on (#256)"
+    ws.system.set(ssh_service.SWITCH, True)         # turned on in Services
     ws.open_settings()
     sl = ws.settings_layer
     frames(ws)

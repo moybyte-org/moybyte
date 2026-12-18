@@ -15,8 +15,13 @@ class Rows(dict):
 
 
 class WS:
-    def __init__(self, name=""):
+    """A console: it leases the radio, and its SSH is off until turned on
+    (owner, 2026-11-10, #256), so `on` is Services' switch turned on."""
+
+    def __init__(self, name="", on=True):
         self.system = Rows(name=name)
+        if on:
+            self.system[ssh_service.SWITCH] = True
         self.held = []
         self.spine = self            # the console's spine, answered here
 
@@ -45,6 +50,19 @@ def system(tmp_path, monkeypatch):
     monkeypatch.setattr(ssh_service._docs, "system_store_path",
                         lambda root=None: str(tmp_path / "settings"))
     return tmp_path
+
+
+def test_a_consoles_ssh_is_off_until_turned_on_and_a_zeros_on_until_off():
+    ws = WS(on=False)
+    assert not ssh_service.switched_on(ws)
+    ws.system[ssh_service.SWITCH] = True
+    assert ssh_service.switched_on(ws)
+
+    class Zero:                      # no lease: its radio is its webhost's
+        system = Rows()
+    assert ssh_service.switched_on(Zero())
+    Zero.system[ssh_service.SWITCH] = False
+    assert not ssh_service.switched_on(Zero())
 
 
 def test_the_record_is_the_one_the_text_describes():

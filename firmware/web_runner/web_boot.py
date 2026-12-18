@@ -546,9 +546,9 @@ def _cart_seams(ws, mode, root):
     (#124), by the page's mode, which is where its carts live.
 
     BOARD: the carts this page shows are the serving console's, and that
-    console gets its own -- with its own module for its own chip, and while
-    this page is connected its glass is parked, so the two never install side
-    by side. The page fetches nothing and the app says where carts come from
+    console gets its own -- with its own module for its own chip, and never
+    over a cart its own Editor holds open (THE TWO WRITERS). The page fetches
+    nothing and the app says where carts come from
     ("board"; `update_enable` learns whether that console has a screen); one
     that answered the /official probe (`official_enable`) installs carts
     when this page asks (`carts_link.BoardCarts`).
@@ -1813,6 +1813,21 @@ def sync_busy(last):
         return str(w.drop())
     w.ack(False)
     return "1" if w.smaller() else ""
+
+
+def open_json():
+    """THE TWO WRITERS (runtime/system/open_guard.py): what this page holds
+    open, as the body of its POST /open to the board that serves it."""
+    import open_guard
+    return open_guard.page_holds(_S["ws"])
+
+
+def open_said(text):
+    """The board's answer to POST /open: what it holds open, which this
+    page's Editor opens read-only."""
+    import open_guard
+    open_guard.board_said(text)
+    return ""
 
 
 def sync_off():

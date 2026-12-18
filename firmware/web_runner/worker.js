@@ -150,6 +150,7 @@ let fbAddr = null, fbLen = null;
 // about the ENDPOINT, not about either store. Whether the files half runs at
 // all is settled once at boot by the files.json fetch (see writeFiles).
 let syncPoll = null, syncAck = null, syncOff = null, syncRoot = null, syncTooBusy = null, rescan = null;
+let openJson = null, openSaid = null;
 let syncBusy = false, lastSyncAt = 0;
 const SYNC_MS = 1000;
 // How long the board may stay silent before this page admits it is gone. A
@@ -1915,6 +1916,8 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
     syncOff = mp.globals.get("sync_off");
     syncTooBusy = mp.globals.get("sync_busy");
     syncRoot = mp.globals.get("sync_root");
+    openJson = mp.globals.get("open_json");
+    openSaid = mp.globals.get("open_said");
     rescan = mp.globals.get("rescan_store");
     cartsPoll = mp.globals.get("carts_poll_json");
     cartsEvent = mp.globals.get("carts_event_json");
@@ -3359,7 +3362,7 @@ function syncPump() {
     let body = "";
     try { body = syncPoll(); } catch (e) { return; }
     if (LOOP) longest("sweep", performance.now() - now);
-    if (!body) { heartbeat(now); return; }
+    if (!body) { heartbeat(now); holdsSay(now); return; }
     outstanding = true;
     syncBusy = true;
     if (mode === "site") { pumpLocal(body); return; }
@@ -3403,10 +3406,10 @@ function syncPump() {
                 syncLostSaid = false;
                 syncLost("the console refused this page",
                          "This browser is no longer paired with it. "
-                         + "Scan the code on its WEB CONSOLE screen to pair again.");
+                         + "Scan the code in its Settings, Browser console, to pair again.");
                 return;
             }
-            if (ok) { syncOk(now); outstanding = false; syncBusyRun = 0; storeFullSaid(r.text); }
+            if (ok) { syncOk(now); outstanding = false; syncBusyRun = 0; storeFullSaid(r.text); openRefusedSaid(r.text); }
             else if (r.status === 503 && goodbye(r.text)) closingSaid(r.text);
             else if (r.status === 503) { syncOk(now); busySaid(); return; }
             else syncFailed(now);
@@ -3459,6 +3462,44 @@ function storeFullSaid(text) {
     self.postMessage({ t: "imported", ok: false,
         s: "The console's storage is full: " + full + (full === 1 ? " file was" : " files were")
            + " not saved on it. Remove a cart there and save again." });
+}
+
+// THE TWO WRITERS (runtime/system/open_guard.py, moy_webhost.c): a page a
+// console serves says what it holds open (POST /open, sealed) every
+// OPEN_MS, well inside the board's keep (MOY_WEB_OPEN_MS, 15 s), and its
+// answer names what the console's own Editor holds, which this page opens
+// read-only. A board with no /open (older firmware) answers 404 once and
+// is not asked again.
+const OPEN_MS = 5000;
+let lastOpenAt = 0, openOff = false;
+function holdsSay(now) {
+    if (mode !== "board" || openOff || !openJson || syncBusy) return;
+    if (now - lastOpenAt < OPEN_MS) return;
+    lastOpenAt = now;
+    let body;
+    try { body = openJson(); } catch (e) { return; }
+    syncBusy = true;
+    sealed("POST", "/open", body)
+        .then((r) => {
+            if (r.status === 404 || r.status === 405) { openOff = true; return; }
+            if (r.status === 200) { try { openSaid(r.text); } catch (e) { } }
+        })
+        .catch(() => { })
+        .finally(() => { syncBusy = false; });
+}
+
+// A batch's write into what the console holds open is refused there "open
+// on the board" (moy_sync_apply.c), acked like any refusal: the person is
+// told once per batch that the change stays in this tab.
+function openRefusedSaid(text) {
+    let err;
+    try { err = (JSON.parse(text || "{}").err) || []; } catch (e) { return; }
+    const held = err.filter((e) => String(e && e[1]) === "open on the board").length;
+    if (!held) return;
+    console.log("[moy] sync: " + held + " write(s) refused, open on the console");
+    self.postMessage({ t: "imported", ok: false,
+        s: "That cart is open on the console: what you changed here was not saved "
+           + "on it. Close it there and edit it again." });
 }
 
 // WHAT AN IDLE PAGE ASKS. With nothing to push there is no POST, and with no

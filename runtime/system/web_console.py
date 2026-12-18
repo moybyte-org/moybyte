@@ -1,23 +1,41 @@
-"""The WEB CONSOLE switch (#197) -- wasm mode as a Workstation collaborator.
+"""The BROWSER CONSOLE switch (#197, #256) -- a service the console runs in
+the background, as SSH is.
 
-`Workstation.web`. Everything the switch is made of lives here: the paired
-url (its single-use pairing token), the park/unpark of the glass, the Settings row's label,
-and the one funnel that starts and stops the host. The connection screen
-itself is `web_console_ui.WebConsoleUI` -- this object owns the one instance
-(`ws.web.ui`) and the flag that says the glass is parked on it.
+`Workstation.web`. The console serves its browser console from its own
+WiFi while its glass stays live (owner, 2026-11-10, #256): Settings' switch
+(its row, and Services' Browser console row) turns the server on and off,
+kept across a reboot as the settings row `SWITCH`, off until turned on; the
+server's passes are a task's of the kernel's, so no frame carries a request
+(native/moy_net/moy_webhost.c, THE SERVER'S TASK). What a page and the
+glass both hold open is the guard's (runtime/system/open_guard.py, THE TWO
+WRITERS), which replaced parking the glass on the connection screen.
+
+The connection screen (`web_console_ui.WebConsoleUI`, this object's `ui`)
+is how a browser pairs: the QR code with the paired url, the address and
+how to sign in. It is a screen like the update's, opened from Settings
+(`show`) and left back to it (`leave`); leaving it leaves the server
+serving. A person who turns the switch on is shown it once the server is
+up; a start at boot shows nothing.
 
 Thin verbs over the injected `ws.webhost`, so settings_layer never touches a
-socket and every tier without the service is untouched. The service contract
-is `.serving` / `.start()` / `.stop()` / `.url()`.
-
-The webhost is read THROUGH `ws` on every call and never captured here: it is
-`None` at construction and injected later by `build_console`, and the
-settings load later still (the same ordering `make_webhost` respects by reading
-the sign-in's folder at `start()` rather than at construction).
+socket and every tier without the service is untouched. The service
+contract is `.serving` / `.start()` / `.stop()` / `.url()`. The webhost is
+read THROUGH `ws` on every call and never captured here: it is `None` at
+construction and injected later by `build_console`, and the settings load
+later still (the same ordering `make_webhost` respects by reading the
+sign-in's folder at `start()` rather than at construction).
 """
 
-from web_console_ui import WebConsoleUI
 from chrome import _ticks_us
+
+SWITCH = "web"                  # system/settings: True while Settings has it on
+
+
+def wanted(ws):
+    """Whether the switch is on, read without building `ws.web` (the boot's
+    question: a console whose switch is off builds nothing for it)."""
+    system = getattr(ws, "system", None)
+    return system is not None and system.get(SWITCH, False) is True
 
 
 def _moy_net():
@@ -29,41 +47,16 @@ def _moy_net():
 
 
 class WebConsole:
-    """The mode, not a session.
-
-    Turning the row on parks the glass on the connection screen and turning it
-    off returns the console -- there is no heartbeat, no presence detection and
-    no timeout, because the two-writer collision the mode exists to prevent is
-    designed out rather than detected: while a browser is editing this store,
-    nothing on the glass can be, because the glass is showing this screen.
-    """
+    """The switch, the paired url and the connection screen."""
 
     def __init__(self, ws, names):
+        from web_console_ui import WebConsoleUI
         self.ws = ws
-        # The WEB CONSOLE connection screen (web_console_ui.py) + the flag that
-        # says the glass is parked on it. `parked` is what makes wasm mode a
-        # MODE and not a screen: every return-to-the-launcher path (go_home)
-        # re-parks while it is set, so a cart launched from the browser comes
-        # back HERE rather than dropping a kid onto a shelf the browser is
-        # concurrently rewriting.
         self.ui = WebConsoleUI(ws.app_context("webconsole", WebConsoleUI.NEEDS),
                                self, names)
-        self._parked = False
         self._paired = None             # (the QR's url, its ticks_us)
         self._hint = None
-
-    @property
-    def parked(self):
-        """The glass given to the connection screen: the kernel's flag where
-        the switch is (moy_net.wc_park, a surface epoch), else this object's."""
-        return self._parked
-
-    @parked.setter
-    def parked(self, on):
-        self._parked = bool(on)
-        wc_park = getattr(_moy_net(), "wc_park", None)
-        if wc_park is not None and getattr(self.ws.webhost, "joining", None) is not None:
-            wc_park(self._parked)
+        self._show = False              # a person turned it on: the screen once it serves
 
     # The QR's token outlives a draw: one is minted when the link is first
     # asked for and kept until a browser spends it (on_paired) or it nears the
@@ -106,14 +99,13 @@ class WebConsole:
     # -- the add-on (runtime/carts/web_addon.py) --------------------------------
 
     def open_addon(self):
-        """The browser console add-on was opened from the shelf: the console
-        turns on (or comes back to its screen)."""
+        """The browser console add-on was opened from the shelf: the
+        connection screen, the server turned on first where it is off."""
         addon = getattr(self.ws, "addon", None)
         if addon is not None:
             addon.point(again=True)     # Get Carts may have just installed it
         if self.serving() or self.joining():
-            if not self.parked:
-                self.park()
+            self.show()
         else:
             self.toggle()
 
@@ -145,48 +137,48 @@ class WebConsole:
             sl._read_paired()
         self.ws.mark_dirty()
 
-    def park(self):
-        """Take the glass over with the connection screen (#197).
+    # -- the connection screen ----------------------------------------------------
 
-        WASM MODE IS A SWITCH, NOT A SESSION (owner call, 2026-08-25). While the
-        toggle is on, the browser owns this store and the glass shows how to
-        reach it -- so parking goes through `go_home`, which commits every open
-        editor and app before the browser starts writing underneath them, and
-        `go_home` then re-parks here (and on every later return: a cart launched
-        by PLAY ON DEVICE exits back to THIS screen, not to a shelf the browser
-        is concurrently rewriting).
-
-        `parked` is set FIRST: `go_home` is what routes to the screen, and it
-        reads this flag. The screen's own entry state (a revealed address is
-        cleared) is reset here too -- nothing in the router calls a Layer's
-        `on_enter`.
-
-        On the windowed tier it enters console mode first, which is what makes
-        this fullscreen there: the desk's windows wait parked, and console mode
-        presents every kind full-screen with no special case."""
-        self.parked = True
+    def show(self):
+        """The connection screen, over Settings: its entry state reset here
+        (nothing in the router calls a Layer's `on_enter`)."""
         self.ui.on_enter()
-        self.ws.wm.enter_console()
-        self.ws.home.go_home()
+        self.ws.wm.goto("webconsole")
+        self.ws.mark_dirty()
+
+    def leave(self):
+        """Back from the connection screen to where it was opened from
+        (Settings, or the launcher for the dev word's); the server serves on."""
+        ws = self.ws
+        if ws.screen == "webconsole":
+            kinds = ws.wm.stack.kinds()
+            ws.wm.goto(kinds[-2] if len(kinds) > 1 else "launcher")
+        ws.mark_dirty()
+
+    # -- the switch -----------------------------------------------------------------
+
+    def switched_on(self):
+        return wanted(self.ws)
+
+    def boot(self):
+        """At the console's first frame: serve where the switch is on, with
+        no screen (a soft reset under a serving host adopts it instead)."""
+        if self.switched_on() and not self.serving() and not self.joining():
+            self._start(show=False)
+
+    def _keep(self, on):
+        system = getattr(self.ws, "system", None)
+        if system is not None and self.switched_on() != on:
+            system.set(SWITCH, on)
 
     @staticmethod
     def _stop_saying_why(wh, why):
         """`wh.stop(why=...)`, falling back to a host that cannot take one.
 
-        SAY WHY. This is the one place a person deliberately takes the console
-        back, and the page cannot tell that from an unplugged board unless the
-        board says so before it goes (moy_webhost's closing window). Without it
-        a kid who pressed this got the vanished-board panel and its data-loss
-        warning.
-
-        The fallback is not politeness. `toggle` wraps this in a bare except
-        that turns any failure into the row's label, so a host with the older
-        no-argument `stop()` -- the host simulator's, a test's fake -- would
-        raise TypeError, be swallowed, and NOT STOP, leaving a row that says ON
-        over a console the kid just switched off. Catching the signature
-        mismatch here and retrying without the reason keeps the stop
-        unconditional and makes the goodbye the optional part, which is the
-        right way round.
+        SAY WHY. The page cannot tell a console switched off from one
+        unplugged unless the board says so before it goes (moy_webhost's
+        closing window). A host with the older no-argument `stop()` (a
+        test's fake) is stopped without the goodbye rather than not at all.
         """
         if why is None:
             wh.stop()               # no goodbye: the caller has another signal
@@ -196,40 +188,20 @@ class WebConsole:
         except TypeError:
             wh.stop()
 
-    def stop(self, why="off"):
-        """The connection screen's TURN OFF, and the update hand-off's.
-
-        Not `toggle` directly, and the difference is the one state a toggle gets
-        wrong: if the host stopped UNDERNEATH the parked screen (a socket error,
-        a stop from somewhere else), toggling would read "not serving" and START
-        it again -- a button labelled TURN OFF that turns it on. Ask what the
-        user wants, which is out.
-
-        `why` rides through to the browser (see toggle). The default is a person
-        pressing TURN OFF; `ConsoleUpdate` passes "update", because a console
-        board handing its glass back to run its own update screen is not the
-        same event to whoever is watching in a tab."""
+    def stop(self, why="off", keep=False):
+        """The connection screen's Turn off, and the update hand-off's
+        (`keep`: the switch stays as it is, so the console serves again
+        after the update's reboot). Never a toggle: a host that stopped under
+        the screen would be turned ON by one."""
+        if not keep:
+            self._keep(False)
         if self.serving() or self.joining():
-            self.toggle(why=why)
-        else:
-            self.unpark()
-
-    def unpark(self):
-        """Give the console back. The desk is home on the windowed tier, with
-        the windows parked when the console was taken; the launcher root
-        everywhere else."""
-        ws = self.ws
-        self.parked = False
-        ws.mark_dirty()
-        ws.wm.goto("launcher")          # out of the screen, not over it
-        if getattr(ws.wm, "has_desk", False):
-            ws.home.open_desk()
+            self._stop(why)
+        self.leave()
 
     def why(self):
         """The line under the Settings row when the last start failed: the
-        refusal and its cause whole ("Can't start: <cause>"), else "". The
-        Settings page is this feature's only surface, so a start that failed
-        is read there, the row itself the way to try again."""
+        refusal and its cause whole ("Can't start: <cause>"), else ""."""
         wh = self.ws.webhost
         err = getattr(wh, "error", None) if wh is not None else None
         return "Can't start: %s" % (err,) if err else ""
@@ -243,25 +215,27 @@ class WebConsole:
         return bool(wh is not None and getattr(wh, "joining", False))
 
     def on_serving(self):
-        """The switch came up after a join: the glass goes to the screen."""
+        """The switch came up after a join: the screen, where a person
+        turned it on."""
         self.ws.mark_dirty()
-        if not self.parked:
-            self.park()
+        if self._show:
+            self._show = False
+            self.show()
 
     def on_failed(self):
-        """The join ran out or the bind was refused: the row says why, the
-        radio goes, and the glass (never parked by a join) stays where it is."""
+        """The join ran out or the bind was refused: the row says why and the
+        radio goes."""
+        self._show = False
         self.ws.spine.wifi_release("web")
         self.ws.mark_dirty()
-        if self.parked:
-            self.unpark()
+        self.leave()
 
     def label(self):
         """What the Settings row shows: the ADDRESS while serving, else OFF.
 
-        The address IS the feature -- the kid has to type it into a browser --
-        so a row that said only "ON" would be telling them to go and find the
-        IP somewhere else. A failure is `why`'s, the line under the row."""
+        The address IS the feature -- a person types it into a browser -- so
+        a row that said only "ON" would send them to find the IP elsewhere.
+        A failure is `why`'s, the line under the row."""
         wh = self.ws.webhost
         if wh is None:
             return "OFF"
@@ -278,50 +252,70 @@ class WebConsole:
         # them on something every browser assumes anyway.
         return url.replace("http://", "").rstrip("/") or "ON"
 
+    def _stop(self, why):
+        wh = self.ws.webhost
+        wh.error = None
+        self._show = False
+        if getattr(wh, "joining", False):
+            wh.stop()                    # a join nobody waits for any more
+        else:
+            self._stop_saying_why(wh, why)
+            # The radio lease outlives `serving` by the goodbye window: the
+            # page's last round trip rides the link, so a host that is
+            # still CLOSING keeps it and lets go from its own stop (the
+            # `on_stop` make_webhost wires). An immediate stop lets go now.
+            if not getattr(wh, "closing", None):
+                self.ws.spine.wifi_release("web")
+
+    def _start(self, show):
+        """Starting touches WiFi, which can fail slowly and in ways nobody can
+        act on from a Settings screen (no AP, wrong password, DHCP), so the
+        failure becomes the row's own line, never an exception out of a
+        toggle."""
+        wh = self.ws.webhost
+        try:
+            wh.error = None
+            self._show = show
+            self.ws.spine.wifi_hold("web")
+            wh.start()
+        except Exception as exc:  # noqa: BLE001
+            wh.error = "%s" % exc
+            self._show = False
+            self.ws.spine.wifi_release("web")      # a start that failed holds nothing
+        if show and getattr(wh, "serving", False):
+            self._show = False
+            self.show()
+
+    def turn(self, on, show=True):
+        """A switch set to `on` (Settings' row, Services' row): kept, and
+        the server started -- the connection screen shown once it serves,
+        with `show` -- or stopped."""
+        self._keep(on)
+        if on and not (self.serving() or self.joining()):
+            if self.ws.webhost is not None:
+                self._start(show=show)
+        elif not on and (self.serving() or self.joining()):
+            self._stop("off")
+            self.leave()
+        self.ws.mark_dirty()
+
     def toggle(self, why="off"):
-        """Start or stop serving, and park or unpark the glass with it (#197).
-
-        `why` is what the browser is told when this STOPS the host -- "off" for
-        a person switching the row, "update" for the console taking its glass
-        back to run its own update screen. It reaches the page through
-        moy_webhost.stop's closing window and decides which sentence a reader
-        gets; it is ignored when this call starts the host.
-
-        Starting touches WiFi, which can fail slowly and in ways nobody can act
-        on from a Settings screen (no AP, wrong password, DHCP). A raised
-        exception here would take the console down from a toggle, so the failure
-        becomes the row's own label instead.
-
-        The park is gated on `serving` AFTER the attempt, never on "we tried to
-        start": a failed start leaves the kid in Settings looking at the reason,
-        which is the only place that reason is readable. This is the ONE funnel
-        -- the Settings row, the dev channel's `web`, and the connection
-        screen's own TURN OFF all come through here -- so the mode and the
-        socket cannot disagree about which of them is on."""
+        """The switch flipped by a person (the Settings rows, the dev
+        channel's `web`): kept, and the server started -- the connection
+        screen shown once it serves -- or stopped, the page told `why`
+        through moy_webhost's closing window. The ONE funnel, so the switch
+        and the socket cannot disagree about which of them is on."""
         wh = self.ws.webhost
         if wh is None:
             return
-        try:
-            wh.error = None
-            if getattr(wh, "joining", False):
-                wh.stop()                    # a join nobody waits for any more
-            elif getattr(wh, "serving", False):
-                self._stop_saying_why(wh, why)
-                # The radio lease outlives `serving` by the goodbye window: the
-                # page's last round trip rides the link, so a host that is
-                # still CLOSING keeps it and lets go from its own stop (the
-                # `on_stop` make_webhost wires). An immediate stop lets go now.
-                if not getattr(wh, "closing", None):
-                    self.ws.spine.wifi_release("web")
-            else:
-                self.ws.spine.wifi_hold("web")
-                wh.start()
-        except Exception as exc:  # noqa: BLE001
-            wh.error = "%s" % exc
-            self.ws.spine.wifi_release("web")      # a start that failed holds nothing
+        on = not (self.serving() or self.joining())
+        self._keep(on)
+        if on:
+            self._start(show=True)
+        else:
+            try:
+                self._stop(why)
+            except Exception as exc:  # noqa: BLE001
+                wh.error = "%s" % exc
+            self.leave()
         self.ws.mark_dirty()
-        if getattr(wh, "serving", False):
-            if not self.parked:
-                self.park()
-        elif self.parked:
-            self.unpark()

@@ -76,6 +76,9 @@
 #define MOY_LIVE_STACK 4096                 // the live socket's bridge (native/moy_net/moy_live.c)
 #endif
 #define MOY_TLS_STACK 4096                  // the secure door (native/moy_net/moy_tls_srv.c): 2.6 KB used by a full handshake
+#ifndef MOY_WEB_STACK
+#define MOY_WEB_STACK 12288                 // the webhost's server (native/moy_net/moy_webhost.c, THE SERVER'S TASK)
+#endif
 #ifndef MOY_AUDIO_CORE
 #define MOY_AUDIO_CORE 1                    // the VM's, unless the board names one
 #endif
@@ -122,6 +125,10 @@
 // The ESP-NOW link's service (native/moy_net/moy_link.c, THE SERVICE) runs
 // on core 0 above lwIP's task and below the WiFi driver's, its stack in
 // PSRAM: it touches no flash, and the radio copies every frame it is handed.
+// The webhost's server (native/moy_net/moy_webhost.c, THE SERVER'S TASK) runs
+// on core 0 at the bottom, its stack in PSRAM as the saver's and a shell
+// runner's are: it reaches the store only through the store's lock and bus
+// gate, and lives only while a console serves its browser console.
 // The `http` API's fetch (native/moy_net/moy_fetch.c) and the LoRa radio's
 // task (native/moy_net/moy_lora.c) have PSRAM stacks for the same reason:
 // neither touches flash, the radio's SPI moves its own buffers (never one
@@ -146,6 +153,7 @@
     X(PAKE, "moy_pake", MOY_PAKE_STACK, 1, 0, 1) \
     X(LIVE, "moy_live", MOY_LIVE_STACK, 2, 0, 0) \
     X(TLS, "moy_tls", MOY_TLS_STACK, 1, 0, 1) \
+    X(WEB, "moy_web", MOY_WEB_STACK, 1, 0, 1) \
     X(ELF, "moy_elf", MOY_TASK_GIVEN, MOY_TASK_GIVEN, MOY_TASK_GIVEN, 1) \
     X(SAVE, "moy_save", 6144, ESP_TASK_PRIO_MIN + 1, 0, 1) \
     X(BOOT, "moy_boot", MOY_BOOT_PLAY_STACK, ESP_TASK_PRIO_MIN + 1, 0, MOY_BOOT_PLAY_PSRAM) \

@@ -161,7 +161,7 @@ _CLUSTER = ("status",) + _SL_CLUSTER
 _PAGE_STOPS = ("menu", "chip", "status", "wifi", "battery", "control", "clock")
 # A bar's titles where no running cart names one.
 _TITLES = {"projects": "PROJECTS", "settings": "SETTINGS", "desk": "DESK",
-           "webconsole": "Web console", "tasks": "Tasks"}
+           "webconsole": "Browser console", "tasks": "Tasks"}
 # _cart_bar_key's fields every bar folds, and the ones a widget adds (field 2:
 # whether focus marks draw, which the lent zone's current tab shows).
 _KEY_ALWAYS = (0, 3, 4, 10, 12)

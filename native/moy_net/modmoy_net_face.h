@@ -55,6 +55,12 @@ static mp_obj_t face_moy_net_web_poll(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_net_web_poll_obj, face_moy_net_web_poll);
 
+static mp_obj_t face_moy_net_web_task(mp_obj_t a0) {
+    int on = (int)mp_obj_get_int(a0);
+    return mp_obj_new_bool(moy_web_task(on));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_net_web_task_obj, face_moy_net_web_task);
+
 static mp_obj_t face_moy_net_web_state(void) {
     moy_web_state_t out;
     moy_web_state(&out);
@@ -74,6 +80,13 @@ static mp_obj_t face_moy_net_web_events(void) {
     return mp_obj_new_int_from_uint(moy_web_events());
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_net_web_events_obj, face_moy_net_web_events);
+
+static mp_obj_t face_moy_net_web_open(mp_obj_t a0, mp_obj_t a1) {
+    const char *path = mp_obj_str_get_str(a0);
+    int on = (int)mp_obj_get_int(a1);
+    return mp_obj_new_bool(moy_web_open(path, on));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_net_web_open_obj, face_moy_net_web_open);
 
 static mp_obj_t face_moy_net_web_answer(mp_obj_t a0) {
     mp_buffer_info_t resp_b;
@@ -154,13 +167,6 @@ static mp_obj_t face_moy_net_dns_stop(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_net_dns_stop_obj, face_moy_net_dns_stop);
 
-static mp_obj_t face_moy_net_wc_park(mp_obj_t a0) {
-    int on = (int)mp_obj_get_int(a0);
-    moy_wc_park(on);
-    return mp_const_none;
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_net_wc_park_obj, face_moy_net_wc_park);
-
 static mp_obj_t face_moy_net_ota_dl_step(mp_obj_t a0) {
     uint32_t max = (uint32_t)mp_obj_get_int(a0);
     return mp_obj_new_int(moy_ota_dl_step(max));
@@ -225,8 +231,10 @@ static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_net_http_close_obj, face_moy_net_http_
     { MP_ROM_QSTR(MP_QSTR_web_key_drop), MP_ROM_PTR(&face_moy_net_web_key_drop_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_web_signout), MP_ROM_PTR(&face_moy_net_web_signout_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_web_poll), MP_ROM_PTR(&face_moy_net_web_poll_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_web_task), MP_ROM_PTR(&face_moy_net_web_task_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_web_state), MP_ROM_PTR(&face_moy_net_web_state_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_web_events), MP_ROM_PTR(&face_moy_net_web_events_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_web_open), MP_ROM_PTR(&face_moy_net_web_open_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_web_answer), MP_ROM_PTR(&face_moy_net_web_answer_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_web_stamp), MP_ROM_PTR(&face_moy_net_web_stamp_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_page_at), MP_ROM_PTR(&face_moy_net_page_at_obj) }, \
@@ -240,7 +248,6 @@ static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_net_http_close_obj, face_moy_net_http_
     { MP_ROM_QSTR(MP_QSTR_dns_port), MP_ROM_PTR(&face_moy_net_dns_port_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_dns_poll), MP_ROM_PTR(&face_moy_net_dns_poll_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_dns_stop), MP_ROM_PTR(&face_moy_net_dns_stop_obj) }, \
-    { MP_ROM_QSTR(MP_QSTR_wc_park), MP_ROM_PTR(&face_moy_net_wc_park_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_ota_dl_step), MP_ROM_PTR(&face_moy_net_ota_dl_step_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_ota_dl_finish), MP_ROM_PTR(&face_moy_net_ota_dl_finish_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_ota_cancel), MP_ROM_PTR(&face_moy_net_ota_cancel_obj) }, \

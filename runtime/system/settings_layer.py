@@ -1104,12 +1104,11 @@ class SettingsLayer(Layer):
             rows = rows + (("password", "CONSOLE PASSWORD", "page"),)
         rows = rows + (("services", "SERVICES", "page"),)
         if web:
-            # WEB CONSOLE (moycore plan 3.4): serve the wasm console from this
-            # board, so a browser on the same network opens YOUR carts. Its own
-            # kind rather than a "diag" ON/OFF because when it is on the useful
-            # thing to show is the ADDRESS -- an "ON" with no url is just an
-            # instruction to go find the IP somewhere else.
-            rows = rows + (("webhost", "WEB CONSOLE", "webhost"),
+            # The BROWSER CONSOLE (#197, #256): serve the console's page from
+            # this board in the background, so a browser on the same network
+            # opens YOUR carts. The page's switch is its own toggle; this row
+            # opens the connection screen (the address and the QR to pair by).
+            rows = rows + (("webhost", "PAIR A BROWSER", "webhost"),
                            ("paired", "PAIRED BROWSERS", "paired"))
         # the update rows stay last: a fresh open reaches UPDATE ONLINE with
         # one ArrowUp (the browser suites lean on it)
@@ -1219,8 +1218,8 @@ class SettingsLayer(Layer):
         if kind == "diag":                      # the ON/OFF gates (#68 diag, #217 steady)
             self._toggle_diag_row(key)
             return
-        if kind == "webhost":                   # WEB CONSOLE: serve / stop serving
-            ws.web.toggle()
+        if kind == "webhost":                   # PAIR A BROWSER: the connection screen
+            ws.web.show()
             return
         if kind == "crash":                     # LAST CRASH: any step/tap opens the record
             self.open_page("crash")

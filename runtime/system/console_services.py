@@ -5,6 +5,9 @@ with a switch that is kept across a reboot.
   while a console password is set; its switch is the settings row
   `ssh_service.SWITCH`. With no password it serves nothing, and its row
   says what turning it on needs.
+- The browser console (`web_console`), where the console serves one: on,
+  its page is served in the background; its switch is the settings row
+  `web_console.SWITCH`, the same as Settings' Browser console row.
 - An app's service (a service cart, or an app declaring its own: the
   scheduler's `entry_of`), where the console has every device its manifest
   requires (`app_perms.lacking`) and the app is not the shell's own: its
@@ -33,10 +36,12 @@ import ssh_service as _ssh
 import scheduler as _sched
 
 SSH = "ssh"
+WEB = "web"
 APP = "app:"                    # an app service's row id: APP + its service name
 CONSOLE, APPS = "Console", "Apps"
 SSH_LINE = "The console's shell from a computer on your network: ssh %s.local"
 SSH_NEEDS = "It needs the console password: turning it on asks for one."
+WEB_LINE = "The console's carts in a browser on your network."
 APP_LINE = "Keeps %s working with its window closed."
 BOARD_LINE = "Runs on the board, keeping %s working with no page open."
 APP_UNASKED = "Open it once first: it asks for its permissions then."
@@ -104,7 +109,12 @@ def listed(ws):
         no = _sched.board_refused(SSH)
         rows.append({"id": SSH, "group": CONSOLE, "title": "SSH", "line": BOARD_SSH_LINE,
                      "need": _sched.NO_MEMORY % "SSH" + "." if no else "",
-                     "ram": "" if no else _ram(SSH), "on": _ssh.switched_on(ws)})
+                     "ram": "" if no else _ram(SSH), "on": _ssh.switched_on(ws, True)})
+    if getattr(ws, "webhost", None) is not None:
+        web = ws.web
+        rows.append({"id": WEB, "group": CONSOLE, "title": "Browser console",
+                     "line": WEB_LINE, "need": web.why(), "ram": "",
+                     "on": web.serving() or web.joining() or web.switched_on()})
     _sched.attach(ws)
     import app_perms
     for name, cart in _app_carts(ws):
@@ -138,6 +148,9 @@ def turn(ws, sid, on):
     (a Zero's, by that Zero once the choice reaches it)."""
     if sid == SSH:
         _ssh.switch(ws, on)         # the Zero's: its switch crosses to it
+        return
+    if sid == WEB:
+        ws.web.turn(on, show=False)
         return
     name = sid[len(APP):]
     for n, cart in _app_carts(ws):
