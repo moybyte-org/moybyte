@@ -220,6 +220,11 @@
 // the one 32 MB table the image's flash mappings and the PSRAM heap share.
 #define MOY_PAGES_WINDOW_KIB                (8 * 1024)
 
+// The frame's hot code and data, packed at the head of flash text and
+// rodata, served from PSRAM (native/moy_kernel/moy_hot.c): the octal PSRAM
+// refills a cache line faster than the quad flash (the A/B is on #77).
+#define MOY_HOT_PSRAM                       (1)
+
 // THE SHARES' ROWS (native/moy_play/moy_play.h): this image's line, named by
 // its board.toml OTA id (tests/test_board_toml.py holds the two together).
 #define MOY_SHARES_BOARD                    "tdeck"

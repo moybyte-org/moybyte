@@ -1497,6 +1497,8 @@ moybyte_build_and_collect() {
   moybyte_p4_clk_switch_guard "${bout}" || exit 1
   # No new 64-bit helper call (__divdi3 and kin) in the hot C (tools/hot64.py).
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/hot64.py" check "${bout}" || exit 1
+  # The frame's hot code packed at the head of an S3's flash (tools/hot_code.py).
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/hot_code.py" check "${bout}" || exit 1
   echo "OK ->${DIST_DIR}/${stem}.bin (${flash_note})"
   echo "OK -> ${DIST_DIR}/${stem}_app.bin (OTA payload, app partition)"
 }
