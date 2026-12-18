@@ -1,18 +1,22 @@
-// moy_prof.xip(addr, on=True): one 64 KB page of the image's cached flash
-// (text through the instruction bus, rodata through the data bus) served from
-// a PSRAM copy instead, or back from flash. An S3's MMU entry says, per page,
-// whether a cache miss refills from flash or from PSRAM, and the two share one
-// table for both buses, so the switch is one word: a copy of the page, its
-// lines written back, and the entry pointed at the copy's PSRAM page. The
-// bytes are the same either way, so a line cached before the switch stays
-// right and a fetch that crosses it reads the same thing.
+// moy_prof.xip(addr_or_list, on=True): 64 KB pages of the image's cached
+// flash (text through the instruction bus, rodata through the data bus)
+// served from a PSRAM copy instead, or back from flash, while the console
+// runs: the A/B of a placement, run against run, on one image. An S3's MMU
+// entry says, per page, whether a cache miss refills from flash or from
+// PSRAM, one table for both buses, so the switch is a copy of the page, its
+// lines written back, and the entry pointed at the copy. The bytes are the
+// same either way, so a line cached before the switch stays right and a
+// fetch that crosses it reads the same thing. The shipped placement is the
+// kernel's (native/moy_kernel/moy_hot.c), whose pages this does not touch.
 //
-//   xip(addr)        the page holding addr from PSRAM; True, or False if it
-//                    already is
-//   xip(addr, False) the page back from flash and its copy freed
+//   xip(addr)        the page holding addr from PSRAM
+//   xip([a, b, ...]) those pages, copied into one PSRAM block
+//   xip(x, False)    the pages back from flash, each block freed once all of
+//                    its pages are back
 //   xip()            the pages served from PSRAM, as their I-bus addresses
 //
-// The copy is never written after the switch, and only this file frees it.
+// A copy is never written while its pages are mapped. None on a chip
+// without the table.
 
 #include "py/obj.h"
 #include "py/runtime.h"
@@ -30,12 +34,12 @@
 #include "soc/ext_mem_defs.h"
 
 #define XIP_PAGE 0x10000u
-#define XIP_MAX 64
+#define XIP_MAX 128
 
 typedef struct {
     uint16_t entry;
-    uint32_t was;
-    void *copy;
+    uint32_t was;       // the flash entry; UINT32_MAX once it is back
+    void *block;        // the PSRAM block the copy lies in
 } xip_page_t;
 
 static xip_page_t s_xip[XIP_MAX];
@@ -47,60 +51,115 @@ static volatile uint32_t *xip_entry(uint32_t e) {
 
 static int xip_find(uint32_t e) {
     for (int i = 0; i < s_xip_n; i++) {
-        if (s_xip[i].entry == e) {
+        if (s_xip[i].entry == e && s_xip[i].was != UINT32_MAX) {
             return i;
         }
     }
     return -1;
 }
 
-static mp_obj_t moy_prof_xip(size_t n_args, const mp_obj_t *args) {
-    if (n_args == 0) {
-        mp_obj_t l = mp_obj_new_list(0, NULL);
-        for (int i = 0; i < s_xip_n; i++) {
-            mp_obj_list_append(l, mp_obj_new_int_from_uint(
-                SOC_MMU_IBUS_VADDR_BASE + ((uint32_t)s_xip[i].entry << 16)));
-        }
-        return l;
-    }
-    uint32_t addr = mp_obj_get_int_truncated(args[0]);
-    bool on = n_args < 2 || mp_obj_is_true(args[1]);
+static uint32_t xip_page_entry(mp_obj_t a) {
+    uint32_t addr = mp_obj_get_int_truncated(a);
     bool ibus = addr >= SOC_MMU_IBUS_VADDR_BASE && addr < SOC_MMU_IBUS_VADDR_BASE + 0x2000000;
     bool dbus = addr >= SOC_MMU_DBUS_VADDR_BASE && addr < SOC_MMU_DBUS_VADDR_BASE + 0x2000000;
     if (!ibus && !dbus) {
         mp_raise_ValueError(MP_ERROR_TEXT("not a cached flash address"));
     }
-    uint32_t e = (addr & SOC_MMU_VADDR_MASK) >> 16;
-    int at = xip_find(e);
-    if (!on) {
-        if (at < 0) {
-            return mp_const_false;
+    return (addr & SOC_MMU_VADDR_MASK) >> 16;
+}
+
+static mp_obj_t moy_prof_xip(size_t n_args, const mp_obj_t *args) {
+    if (n_args == 0) {
+        mp_obj_t l = mp_obj_new_list(0, NULL);
+        for (int i = 0; i < s_xip_n; i++) {
+            if (s_xip[i].was == UINT32_MAX) {
+                continue;
+            }
+            mp_obj_list_append(l, mp_obj_new_int_from_uint(
+                SOC_MMU_IBUS_VADDR_BASE + ((uint32_t)s_xip[i].entry << 16)));
         }
-        *xip_entry(e) = s_xip[at].was;
-        heap_caps_free(s_xip[at].copy);
-        s_xip[at] = s_xip[--s_xip_n];
+        return l;
+    }
+    size_t n;
+    mp_obj_t *items;
+    mp_obj_t one = args[0];
+    if (mp_obj_is_int(args[0])) {
+        n = 1;
+        items = &one;
+    } else {
+        mp_obj_get_array(args[0], &n, &items);
+    }
+    bool on = n_args < 2 || mp_obj_is_true(args[1]);
+    if (!on) {
+        // back from flash: every entry of the list first, then each block
+        // whose pages are all back
+        for (size_t k = 0; k < n; k++) {
+            int at = xip_find(xip_page_entry(items[k]));
+            if (at >= 0) {
+                *xip_entry(s_xip[at].entry) = s_xip[at].was;
+                s_xip[at].was = UINT32_MAX;
+            }
+        }
+        for (int i = 0; i < s_xip_n; i++) {
+            void *b = s_xip[i].block;
+            bool held = false;
+            for (int j = 0; j < s_xip_n && !held; j++) {
+                held = s_xip[j].block == b && s_xip[j].was != UINT32_MAX;
+            }
+            if (b != NULL && !held) {
+                heap_caps_free(b);
+                for (int j = 0; j < s_xip_n; j++) {
+                    if (s_xip[j].block == b) {
+                        s_xip[j].block = NULL;
+                    }
+                }
+            }
+        }
+        for (int i = 0; i < s_xip_n;) {
+            if (s_xip[i].was == UINT32_MAX && s_xip[i].block == NULL) {
+                s_xip[i] = s_xip[--s_xip_n];
+            } else {
+                i++;
+            }
+        }
         return mp_const_true;
     }
-    if (at >= 0) {
+    uint32_t want[XIP_MAX];
+    size_t m = 0;
+    for (size_t k = 0; k < n; k++) {
+        uint32_t e = xip_page_entry(items[k]);
+        bool dup = xip_find(e) >= 0;
+        for (size_t j = 0; j < m && !dup; j++) {
+            dup = want[j] == e;
+        }
+        if (dup) {
+            continue;
+        }
+        if (*xip_entry(e) & (SOC_MMU_INVALID | SOC_MMU_ACCESS_SPIRAM)) {
+            mp_raise_ValueError(MP_ERROR_TEXT("not a flash page"));
+        }
+        if (m + s_xip_n == XIP_MAX) {
+            mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("too many pages"));
+        }
+        want[m++] = e;
+    }
+    if (m == 0) {
         return mp_const_false;
     }
-    uint32_t was = *xip_entry(e);
-    if (was & (SOC_MMU_INVALID | SOC_MMU_ACCESS_SPIRAM)) {
-        mp_raise_ValueError(MP_ERROR_TEXT("not a flash page"));
-    }
-    if (s_xip_n == XIP_MAX) {
-        mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("too many pages"));
-    }
-    void *copy = heap_caps_aligned_alloc(XIP_PAGE, XIP_PAGE, MALLOC_CAP_SPIRAM);
+    uint8_t *copy = heap_caps_aligned_alloc(XIP_PAGE, XIP_PAGE * m, MALLOC_CAP_SPIRAM);
     if (copy == NULL) {
         mp_raise_type(&mp_type_MemoryError);
     }
-    memcpy(copy, (const void *)(SOC_MMU_DBUS_VADDR_BASE + (e << 16)), XIP_PAGE);
-    Cache_WriteBack_Addr((uint32_t)copy, XIP_PAGE);
-    uint32_t ce = ((uint32_t)copy & SOC_MMU_VADDR_MASK) >> 16;
-    uint32_t phys = *xip_entry(ce) & SOC_MMU_VALID_VAL_MASK;
-    s_xip[s_xip_n++] = (xip_page_t){ .entry = (uint16_t)e, .was = was, .copy = copy };
-    *xip_entry(e) = phys | SOC_MMU_ACCESS_SPIRAM | SOC_MMU_VALID;
+    for (size_t j = 0; j < m; j++) {
+        uint8_t *pg = copy + j * XIP_PAGE;
+        memcpy(pg, (const void *)(SOC_MMU_DBUS_VADDR_BASE + (want[j] << 16)), XIP_PAGE);
+        Cache_WriteBack_Addr((uint32_t)pg, XIP_PAGE);
+        uint32_t phys = *xip_entry(((uint32_t)pg & SOC_MMU_VADDR_MASK) >> 16) & SOC_MMU_VALID_VAL_MASK;
+        s_xip[s_xip_n++] = (xip_page_t){
+            .entry = (uint16_t)want[j], .was = *xip_entry(want[j]), .block = copy,
+        };
+        *xip_entry(want[j]) = phys | SOC_MMU_ACCESS_SPIRAM | SOC_MMU_VALID;
+    }
     return mp_const_true;
 }
 

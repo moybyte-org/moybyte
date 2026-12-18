@@ -377,6 +377,8 @@ static MP_DEFINE_CONST_FUN_OBJ_0(moy_prof_phase_obj, moy_prof_unsupported);
 
 // cache() is moy_prof_cache.c's: the cache controller's hit and miss counters.
 MP_DECLARE_CONST_FUN_OBJ_VAR_BETWEEN(moy_prof_cache_obj);
+// xip() is moy_prof_xip.c's: a flash page served from a PSRAM copy.
+MP_DECLARE_CONST_FUN_OBJ_VAR_BETWEEN(moy_prof_xip_obj);
 
 static const mp_rom_map_elem_t moy_prof_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_prof) },
@@ -388,6 +390,7 @@ static const mp_rom_map_elem_t moy_prof_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_hist), MP_ROM_PTR(&moy_prof_hist_obj) },
     { MP_ROM_QSTR(MP_QSTR_phase), MP_ROM_PTR(&moy_prof_phase_obj) },
     { MP_ROM_QSTR(MP_QSTR_cache), MP_ROM_PTR(&moy_prof_cache_obj) },
+    { MP_ROM_QSTR(MP_QSTR_xip), MP_ROM_PTR(&moy_prof_xip_obj) },
 #ifdef ESP_IDF_VERSION
     // The frame index of the interrupted function. 2 on Xtensa (the ISR
     // and the level-1 dispatcher sit below it), 0 on RISC-V where mepc is
