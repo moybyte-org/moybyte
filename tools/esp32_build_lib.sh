@@ -263,6 +263,52 @@ moybyte_mpy_usj_sof() {
   echo "== patched ports/esp32/usb_serial_jtag.c: the SOF interrupt stays off"
 }
 
+# MicroPython v1.28's USB-Serial/JTAG write waits up to 200 ms for room in
+# the 64-byte FIFO before it calls the terminal gone, spinning on the task that
+# printed. A host with the port open asks for the FIFO (an IN token on the
+# serial endpoint) every USB frame; one with the cable in and the port closed
+# asks nothing, so the first line printed after a monitor let go stalled its
+# printer 200 ms: the frame loop's own "power save" line stopped a running
+# cart's frame that long when the ladder dimmed (#66). The edit gives up once
+# no IN token has come for MOYBYTE_USJ_ASKED_US, and still waits the 200 ms
+# for a host that keeps asking. Run by moybyte_setup_idf for every board. A
+# no-op on a tree already edited, and a FAILURE when the loop changed shape.
+# Reads MPY_DIR.
+MOYBYTE_USJ_ASKED_US=3000
+moybyte_mpy_usj_tx() {
+  local f="${MPY_DIR}/ports/esp32/usb_serial_jtag.c"
+  [ -f "${f}" ] || return 0
+  grep -q "Moybyte: a closed port asks nothing" "${f}" && return 0
+  local loop='        while (!usb_serial_jtag_ll_txfifo_writable()) {'
+  local give='            if (!terminal_connected || now_tick > (start_tick + pdMS_TO_TICKS(200))) {'
+  if [ "$(grep -cxF -- "${loop}" "${f}")" != "1" ] || [ "$(grep -cxF -- "${give}" "${f}")" != "1" ]; then
+    echo "!! usb_serial_jtag.c's transmit wait changed shape" >&2
+    exit 1
+  fi
+  awk -v loop="${loop}" -v give="${give}" -v us="${MOYBYTE_USJ_ASKED_US}" '
+    $0 == loop {
+      print "        // Moybyte: a closed port asks nothing: no IN token for " us " us and the"
+      print "        // terminal is gone (tools/esp32_build_lib.sh, moybyte_mpy_usj_tx)."
+      print "        usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1);"
+      print "        mp_uint_t asked = mp_hal_ticks_us();"
+      print
+      next }
+    $0 == give {
+      print "            if (usb_serial_jtag_ll_get_intraw_mask() & USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1) {"
+      print "                usb_serial_jtag_ll_clr_intsts_mask(USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1);"
+      print "                asked = mp_hal_ticks_us();"
+      print "            }"
+      print "            if (!terminal_connected || mp_hal_ticks_us() - asked > " us
+      print "                || now_tick > (start_tick + pdMS_TO_TICKS(200))) {"
+      next }
+    { print }' "${f}" > "${f}.moy" && mv "${f}.moy" "${f}"
+  grep -q "Moybyte: a closed port asks nothing" "${f}" || {
+    echo "!! usb_serial_jtag.c's transmit wait did not take the edit" >&2
+    exit 1
+  }
+  echo "== patched ports/esp32/usb_serial_jtag.c: a closed port is not waited on"
+}
+
 # Pick the ESP-IDF checkout for this build into IDF_DIR: an explicit IDF_DIR
 # wins, then the first of the candidates $1..$n that exists (they are ~600MB
 # and one release, so a board reuses its sibling's), then a clone of
@@ -320,6 +366,7 @@ moybyte_setup_idf() {
   echo "== using ESP-IDF ${MOYBYTE_IDF_VER} at ${IDF_DIR}"
   moybyte_mpy_wlan_auth_max
   moybyte_mpy_usj_sof
+  moybyte_mpy_usj_tx
   local cc
   cc="$(moybyte_idf_compiler "${chip}")"
   set +u

@@ -403,8 +403,10 @@ its own:
 
 (2) alone HANGS the board: with USBDEV still on, `mp_hal_stdout_tx_strn` falls
 through to IDF's blocking primary console. It needs (1)'s non-blocking
-`usb_serial_jtag_tx_strn`, which gives an absent host one 200 ms timeout and
-then latches `terminal_connected = false`.
+`usb_serial_jtag_tx_strn`, which latches `terminal_connected = false` once a
+full FIFO has had no IN token from the host for 3 ms (a closed port asks
+nothing; `moybyte_mpy_usj_tx` in `tools/esp32_build_lib.sh`) or no room for
+200 ms.
 
 `nm` is what settled it. The image recorded as having dead RX linked
 `tud_cdc_rx_cb` but neither `tusb_init` nor `usb_serial_jtag_isr_handler`, and
