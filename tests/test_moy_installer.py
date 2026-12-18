@@ -22,6 +22,7 @@ import ctypes
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -45,7 +46,7 @@ CFLAGS = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-fPIC", "-shared",
           "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections"]
 INCLUDES = [INSTALLER, ROOT / "native" / "moy_net", ROOT / "native" / "moy_spine",
             ROOT / "native" / "moy_kernel"]
-EXPORTS = "{ global: moy_install_*; moy_ota_key_hex; local: *; };\n"
+EXPORTS = ("{ global: moy_install_*; moy_ota_key_hex; moy_ota_release_url; local: *; };\n")
 
 
 def _cc():
@@ -99,6 +100,13 @@ def lib():
                                     ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p,
                                     ctypes.c_char_p, ctypes.c_size_t]
     c.moy_install_restore.argtypes = [ctypes.c_int, ctypes.c_uint32, ctypes.c_uint32]
+    c.moy_install_channel_url.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
+                                          ctypes.c_char_p, ctypes.c_size_t]
+    c.moy_install_offer.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_void_p,
+                                    ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
+                                    ctypes.c_char_p, ctypes.c_size_t]
+    c.moy_ota_release_url.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
+                                      ctypes.c_char_p]
     c.moy_install_run.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32,
                                   ctypes.c_char_p, ctypes.c_size_t]
     return c
@@ -467,11 +475,12 @@ def test_a_failure_at_any_operation_leaves_the_installer_to_try_again(lib, strea
 
 
 RETRIES = 3                          # moy_install.h's MOY_INST_RETRIES
+FAULT = 3                            # ... and MOY_INST_FAULT
 
 
-def _settle(lib, state, verifies, given):
+def _settle(lib, state, verifies, given, fault=1):
     g = ctypes.c_int(given)
-    return lib.moy_install_settle(state, verifies, ctypes.byref(g)), g.value
+    return lib.moy_install_settle(state, verifies, fault, ctypes.byref(g)), g.value
 
 
 @pytest.mark.parametrize("state,verifies,given,want,after", [
@@ -482,9 +491,10 @@ def _settle(lib, state, verifies, given):
     (SLOT_VALID, 1, 1, BOOT, 0),
     (SLOT_VALID, 0, 0, WAIT, 0),        # a VALID image a bit flipped in
     (SLOT_INVALID, 1, 0, WAIT, 0),
-    (SLOT_ABORTED, 1, 0, RETRY, 1),     # reset before its first confirm: more boots
-    (SLOT_ABORTED, 1, RETRIES - 1, RETRY, RETRIES),
-    (SLOT_ABORTED, 1, RETRIES, WAIT, RETRIES),
+    (SLOT_ABORTED, 1, 0, RETRY, FAULT),  # reset before its first confirm: more boots
+    (SLOT_ABORTED, 1, (RETRIES - 1) * FAULT, RETRY, RETRIES * FAULT),
+    (SLOT_ABORTED, 1, RETRIES * FAULT, WAIT, RETRIES * FAULT),
+    (SLOT_ABORTED, 1, RETRIES * FAULT - 1, WAIT, RETRIES * FAULT - 1),
     (SLOT_ABORTED, 0, 0, WAIT, 0),
     (SLOT_NONE, 0, 0, WAIT, 0),
 ])
@@ -492,26 +502,46 @@ def test_the_boot_ladder(lib, state, verifies, given, want, after):
     assert _settle(lib, state, verifies, given) == (want, after)
 
 
+def _boots(lib, faults):
+    """The boots an ABORTED image gets from the installer while each reset
+    that ends one is the image's own (1) or from outside (0), in turn."""
+    given, boots = 0, 0
+    for fault in faults:
+        to, given = _settle(lib, SLOT_ABORTED, 1, given, fault)
+        if to == WAIT:
+            return boots
+        boots += 1
+    return boots
+
+
 def test_resets_in_a_good_image_s_first_boot_never_strand_it(lib):
     """Each reset before the confirm comes back ABORTED. A good image reset
-    RETRIES times in its first boots still gets its boot, and confirms."""
+    from outside (a cable's re-enumeration, the reset pin, power) gets its
+    boot after every one of RETRIES * FAULT such resets, and confirms."""
+    assert _boots(lib, [0] * (RETRIES * FAULT)) == RETRIES * FAULT
     given = 0
-    for _ in range(RETRIES):
-        to, given = _settle(lib, SLOT_ABORTED, 1, given)
-        assert to == RETRY
+    for _ in range(RETRIES * FAULT):
+        _, given = _settle(lib, SLOT_ABORTED, 1, given, 0)
     # the boot after the last retry confirms: the next settle (a later
     # update's) boots a VALID image and the count starts again
     assert _settle(lib, SLOT_VALID, 1, given) == (BOOT, 0)
 
 
 def test_an_image_that_crashes_at_boot_waits_after_its_retries(lib):
-    given, boots = 0, 0
-    while True:
-        to, given = _settle(lib, SLOT_ABORTED, 1, given)
-        if to == WAIT:
-            break
-        boots += 1
-    assert boots == RETRIES
+    assert _boots(lib, [1] * 100) == RETRIES
+
+
+def test_an_image_that_hangs_reaches_the_wait_through_power_cycles(lib):
+    """One no watchdog sees comes back only through a person's power cycle,
+    which costs 1: a bounded number of them still reach the wait."""
+    assert _boots(lib, [0] * 100) == RETRIES * FAULT
+
+
+def test_resets_from_outside_spend_less_of_a_crashing_image_s_boots(lib):
+    """A crash and the tool's resets in one first boot: the crashes still
+    end it, each outside reset costing a third of one."""
+    assert _boots(lib, [0, 1, 0, 1, 1, 1]) == 4
+    assert _boots(lib, [0, 0, 0] + [1] * 10) == 3 + RETRIES - 1
 
 
 # ---- the previous image (owner, 2026-12-09) ---------------------------------------------
@@ -539,3 +569,101 @@ def test_a_good_image_that_is_no_app_this_slot_boots_is_bad_not_failed(lib):
         rc, why = run(lib, con, _want())
         assert rc == BAD and "verify" in why
         assert con.boot != TO_SLOT
+
+
+# ---- the channel's image (moy_install.h, THE CHANNEL'S IMAGE) -----------------------------
+
+sys.path.insert(0, str(ROOT / "tools"))
+import ota_layout  # noqa: E402
+
+TAKE, TABLE, SAME = 0, 1, 2
+
+
+def _channel_url(lib, cfg, channel="stable"):
+    text = json.dumps(cfg).encode()
+    out = ctypes.create_string_buffer(512)
+    rc = lib.moy_install_channel_url(text, len(text), channel.encode(), out, len(out))
+    return out.value.decode() if rc == 0 else None
+
+
+@pytest.mark.parametrize("cfg,channel,want", [
+    ({"channels": {"stable": "http://a/s.json", "unstable": "http://a/u.json"}}, "unstable",
+     "http://a/u.json"),
+    ({"channels": {"stable": "http://a/s.json"}}, "unstable", "http://a/s.json"),
+    ({"channels": {"beta": "http://a/b.json"}}, "stable", "http://a/b.json"),
+    ({"channels": {}}, "stable", None),
+    ({"channels": {"stable": 3}}, "stable", None),
+    ({}, "stable", None),
+])
+def test_the_store_s_ota_json_names_the_channel_s_manifest(lib, cfg, channel, want):
+    """As device/moy_ota.py's _manifest_source reads it: the channel's, else
+    stable's, else the first."""
+    assert _channel_url(lib, cfg, channel) == want
+
+
+@pytest.mark.parametrize("channel,want", [
+    ("stable", "https://os.moybyte.com/releases/firmware-latest/latest-elecrow_p4.json"),
+    ("unstable", "https://os.moybyte.com/releases/firmware-beta/latest-elecrow_p4.json"),
+])
+def test_the_release_s_manifest_url_is_the_os_s(lib, channel, want):
+    """device/moy_ota.py's default_manifest_url, which the C restates."""
+    src = (ROOT / "device" / "moy_ota.py").read_text()
+    releases = re.search(r'^_RELEASES = "([^"]+)"', src, re.M).group(1)
+    assert want.startswith(releases + "/")
+    assert ('"%s": _RELEASES + "/%s"' % (channel, want.split("/")[-2])) in src
+    out = ctypes.create_string_buffer(256)
+    lib.moy_ota_release_url(out, len(out), channel.encode(), b"elecrow_p4")
+    assert out.value.decode() == want
+
+
+def _table():
+    row = bytearray(ota_layout.ROW)
+    row[:2] = ota_layout.MAGIC
+    rows = []
+    for i in range(3):
+        r = bytearray(row)
+        r[2] = i
+        rows.append(bytes(r))
+    return b"".join(rows) + b"\xff" * (0xC00 - 3 * ota_layout.ROW)
+
+
+class _Want(ctypes.Structure):
+    _fields_ = [("size", ctypes.c_uint32), ("sha", ctypes.c_uint8 * 32)]
+
+
+def _offer(lib, layout, slot_sha, sha=b"\x11" * 32):
+    m = {"size": 100}
+    if layout is not None:
+        m["layout"] = layout
+    text = json.dumps(m).encode()
+    want = _Want(100, (ctypes.c_uint8 * 32)(*sha))
+    table = _table()
+    why = ctypes.create_string_buffer(96)
+    return lib.moy_install_offer(text, len(text), ctypes.byref(want), table, len(table),
+                                 slot_sha, why, len(why))
+
+
+@pytest.mark.parametrize("area", [False, True])
+def test_the_channel_s_image_for_this_table_is_taken(lib, area):
+    """The installer cannot tell whether the store has its code area, so a
+    layout with it or without it is this table's."""
+    assert _offer(lib, ota_layout.layout_of(_table(), area), b"\x22" * 32) == TAKE
+
+
+def test_a_manifest_naming_no_layout_is_taken(lib):
+    assert _offer(lib, None, b"\x22" * 32) == TAKE
+
+
+def test_the_channel_s_image_for_another_table_installs_by_cable(lib):
+    other = ota_layout.layout_of(b"\xaa\x50" + b"\x07" * 30)
+    assert _offer(lib, other, b"\x22" * 32) == TABLE
+
+
+def test_the_slot_s_own_image_is_never_written_again(lib):
+    """The channel offers the image that does not start: installing it would
+    only fail again, so the installer says so and waits."""
+    assert _offer(lib, None, b"\x11" * 32) == SAME
+
+
+def test_a_slot_that_cannot_be_hashed_takes_the_channel_s_image(lib):
+    assert _offer(lib, None, None) == TAKE

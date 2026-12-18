@@ -578,6 +578,11 @@ static int judge(const char *text, size_t n, int kind, const char *board,
                      NONE[kind], why, why_cap);
 }
 
+void moy_ota_release_url(char *out, size_t cap, const char *channel, const char *board) {
+    snprintf(out, cap, MOY_OTA_RELEASES "%s/latest-%s.json",
+             strcmp(channel, "unstable") == 0 ? "firmware-beta" : "firmware-latest", board);
+}
+
 int moy_ota_judge(const char *text, size_t n, const char *board,
                   int require_sig, const moy_ota_key_t *keys, int nkeys,
                   char *why, size_t why_cap) {

@@ -121,7 +121,8 @@ Its sources, in order:
    `[installer] net` names one (the S3 consoles' own radio, a P4's C6):
    the OS asked
    for an install (section 2) and the installer joins the saved network and
-   fetches the image itself.
+   fetches the image itself; or the slot cannot boot and the channel offers
+   another image (below).
 
 **The order of operations is the invariant** (`native/moy_installer/moy_install.h`,
 held by `tests/test_moy_installer.py` with the run cut after every operation):
@@ -166,7 +167,15 @@ any card install, after the network's request had its tries; the tag of the
 one written back is kept in NVS, `moy_inst`/`restored`, so an image that
 fails after its restore waits, never a loop between two bad images, and a
 staged install clears it; the screen says "Putting the previous version
-back"), and otherwise waits,
+back"). Where none is written back and the installer speaks the network,
+it fetches its channel's manifest itself (`moy_install.h`, THE CHANNEL'S
+IMAGE; 2026-12-18): the url the store's `update/ota.json` names for the
+channel the installer was built for, as the OS reads it, else the release's
+(`moy_ota_release_url`, the kernel's recovery floor's too). An image that
+judges, fits this partition table and is not the slot's own is installed as
+a requested one is; the slot's own is not written again ("This version does
+not start"), since it would only fail again. Three tries a boot that do not
+reach it, then it waits too. Otherwise it waits,
 saying what it needs (a card or a cable) and polling the card.
 
 ## 2. The network install
@@ -243,10 +252,15 @@ console's today) and one OTA slot beside `factory`:
   reset counts, a person's reset button or a power cut during the new OS's
   first boot included, so a good image can arrive at the installer
   `ABORTED`. The installer therefore gives an `ABORTED` image that verifies
-  `MOY_INST_RETRIES` more boots (a count of its own in NVS, `moy_inst`/`given`,
-  started again by any boot of a slot that was not `ABORTED`) before it waits
-  for a card or a cable: a count of boots rather than of failures the OS
-  proved, for the reasons in `moy_install.h`'s THE BOOT LADDER. The cable
+  more boots (a count of its own in NVS, `moy_inst`/`given`, started again by
+  any boot of a slot that was not `ABORTED`) before it waits for a source,
+  and the reset that brought it up says what each boot costs: one the image
+  made (a panic, a watchdog, a brownout, its own restart) a third of the
+  budget, `MOY_INST_RETRIES` such boots; one from outside (power-on, the
+  reset pin a cable's line or a tool pulses, USB, JTAG) a ninth, so a good
+  image survives a bench's resets and one that hangs unseen by any watchdog
+  still reaches the wait through power cycles (`moy_install.h`'s THE BOOT
+  LADDER). The cable
   flash (`tools/board.py BOARD flash`) never resets a board that is still
   printing its boot; it resets only one that is silent or sits in its ROM
   loader.

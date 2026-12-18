@@ -57,6 +57,10 @@ int net_open(const char *manifest, size_t n, uint32_t *len, const char **why);
 // requests across a dropped link: 0, or -1.
 int net_read(uint32_t off, uint8_t *buf, size_t n);
 void net_close(void);
+// The channel's manifest, fetched over the joined station: the url the
+// store's update/ota.json names for the channel, else the release's
+// (moy_ota_release_url). 0 and its text, or -1 with why not.
+int net_offer(char *manifest, size_t cap, size_t *n, const char **why);
 #else
 static inline int net_request(char *m, size_t cap, size_t *n) { (void)m, (void)cap, (void)n; return 0; }
 static inline void net_forget(void) {}
@@ -68,6 +72,11 @@ static inline int net_open(const char *m, size_t n, uint32_t *len, const char **
 }
 static inline int net_read(uint32_t off, uint8_t *buf, size_t n) { (void)off, (void)buf, (void)n; return -1; }
 static inline void net_close(void) {}
+static inline int net_offer(char *m, size_t cap, size_t *n, const char **why) {
+    (void)m, (void)cap, (void)n;
+    *why = "no network";
+    return -1;
+}
 #endif
 
 // ---- the screen (installer_screen.c over a panel's screen_*.c) ----------------------

@@ -1471,7 +1471,8 @@ moybyte_build_installer() {
   local gen="${top}/gen" out="${top}/build" comp="${top}/components"
   local frags
   frags="$("${BUILD_PYTHON}" "${REPO_ROOT}/tools/installer_build.py" config \
-           "${SCRIPT_DIR}" "${MPY_DIR}/ports/esp32" "${gen}")" || exit 1
+           "${SCRIPT_DIR}" "${MPY_DIR}/ports/esp32" "${gen}" \
+           --channel "${MOYBYTE_OTA_CHANNEL:-stable}")" || exit 1
   if ! grep -qP '^#define FF_FS_EXFAT\t\t1' "${comp}/fatfs/src/ffconf.h" 2>/dev/null; then
     rm -rf "${comp}/fatfs"
     mkdir -p "${comp}"

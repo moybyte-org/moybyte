@@ -15,8 +15,8 @@ The screens are read from the installer's sources, so a new one is rendered
 the day it is written: each literal `screen_show` in installer_main.c, the
 install's stages (its `WHAT`) with the track empty, half and full, "Making
 room" half way, and each reason the network gives (installer_main.c's
-`net_trouble` literals, installer_net.c's `*why` and `reason_text`) as
-`screen_trouble` words it. A screen whose ink reaches the glass's outer
+`net_trouble` and `offer_again` literals, installer_net.c's `*why` and
+`reason_text`) as `screen_trouble` words it. A screen whose ink reaches the glass's outer
 `EDGE` pixels is CLIPPED: named, and the exit status is 1.
 """
 
@@ -83,7 +83,7 @@ def statuses():
         out += [(stage, 0), (stage, 500), (stage, 1000)]
     m = re.search(r'"(Making room) %lu%%"', main)
     out.append(("%s 50%%" % m.group(1), -1))
-    whys = _literals(main, r'net_trouble\("([^"]+)"\)')
+    whys = _literals(main, r'(?:net_trouble|offer_again)\("([^"]+)"\)')
     whys += _literals(net, r'\*why = "([^"]+)"')
     whys += _literals(net, r'return "([^"]+)";')
     seen = set()

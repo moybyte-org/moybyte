@@ -116,6 +116,23 @@ static uint32_t s_net_next;
 static int s_net_failed;
 static bool s_net_wanted;
 
+// The reset that brought the installer up was the slot's image's own: a
+// panic, a watchdog, a brownout, its own restart (moy_install.h, THE BOOT
+// LADDER). Power-on, the reset pin, USB and JTAG are resets from outside.
+static bool s_fault;
+
+static bool image_reset(esp_reset_reason_t r) {
+    switch (r) {
+    case ESP_RST_POWERON:
+    case ESP_RST_EXT:
+    case ESP_RST_USB:
+    case ESP_RST_JTAG:
+        return false;
+    default:
+        return true;
+    }
+}
+
 static int src_read(void *ctx, uint32_t off, uint8_t *buf, size_t n) {
     (void)ctx;
     return s_src.net ? net_read(off, buf, n) : card_read(off, buf, n);
@@ -478,13 +495,120 @@ static int slot_state(void) {
     }
 }
 
+// ---- the channel's image (moy_install.h, THE CHANNEL'S IMAGE) --------------------------
+
+static int s_offer_tries;           // this boot's tries at the channel
+static bool s_offer_done;           // nothing to take from it this boot, or the tries spent
+static uint32_t s_offer_next;
+
+#if MOY_INSTALLER_HAS_NET
+// The slot's first `size` bytes hashed: 0, or -1 where the slot is smaller.
+static int slot_sha(uint32_t size, uint8_t out[32]) {
+    static uint8_t buf[MOY_INST_CHUNK / 4];
+    if (size > s_slot->size) {
+        return -1;
+    }
+    mbedtls_sha256_init(&s_sha);
+    mbedtls_sha256_starts(&s_sha, 0);
+    for (uint32_t off = 0; off < size; off += sizeof(buf)) {
+        uint32_t k = size - off < sizeof(buf) ? size - off : sizeof(buf);
+        if (esp_partition_read(s_slot, off, buf, k) != ESP_OK) {
+            mbedtls_sha256_free(&s_sha);
+            return -1;
+        }
+        mbedtls_sha256_update(&s_sha, buf, k);
+    }
+    mbedtls_sha256_finish(&s_sha, out);
+    mbedtls_sha256_free(&s_sha);
+    return 0;
+}
+#endif
+
+// A try that did not reach the channel: again later, or the tries spent.
+static int offer_again(const char *why) {
+    char line[96];
+    screen_trouble(line, sizeof(line), why);
+    screen_show(line, -1);
+    s_offer_next = ms() + NET_RETRY_MS;
+    s_offer_done = s_offer_tries >= NET_TRIES;
+    return 0;
+}
+
+// Where the slot waits and no request is pending: the channel's image when
+// it is one to install, 1 when it installed (restart into the slot), else 0.
+static int offer(void) {
+#if MOY_INSTALLER_HAS_NET
+    static char text[MANIFEST_MAX];
+    static uint8_t table[MOY_OTA_TABLE_MAX];
+    if (s_offer_done || (s_offer_tries > 0 && (int32_t)(ms() - s_offer_next) < 0)) {
+        return 0;
+    }
+    s_offer_tries++;
+    memset(&s_src, 0, sizeof(s_src));
+    s_src.name = "channel";
+    size_t n = 0;
+    const char *why = "";
+    screen_show("Joining the network", -1);
+    if (net_up(&why) != 0) {
+        inst_log("channel: %s", why);
+        return offer_again(why);
+    }
+    screen_show("Looking for an update", -1);
+    if (net_offer(text, sizeof(text), &n, &why) != 0) {
+        inst_log("channel: %s", why);
+        return offer_again(why);
+    }
+    if (judge(text, n) != 0) {
+        s_offer_done = true;
+        screen_show("The update was refused\nUse a card or a cable", -1);
+        return 0;
+    }
+    if (moy_table_read(0, table, sizeof(table)) != 0) {
+        inst_log("channel: the partition table does not read");
+        return offer_again("the partition table does not read");
+    }
+    uint8_t sha[32];
+    char no[96] = "";
+    int take = moy_install_offer(text, n, &s_src.want, table, sizeof(table),
+                                 slot_sha(s_src.want.size, sha) == 0 ? sha : NULL, no, sizeof(no));
+    if (take != MOY_OFFER_TAKE) {
+        inst_log("channel: %s", no);
+        s_offer_done = true;
+        if (take == MOY_OFFER_SAME) {
+            screen_show("This version does not start\nUse a card or a cable", -1);
+        } else {
+            screen_show("The update installs by cable", -1);
+        }
+        return 0;
+    }
+    screen_show("Fetching the update", -1);
+    uint32_t len = 0;
+    if (net_open(text, n, &len, &why) != 0) {
+        inst_log("channel: %s", why);
+        return offer_again(why);
+    }
+    s_src.net = true;
+    s_src.len = len != 0 ? len : s_src.want.size;
+    if (install() == 1) {
+        return 1;
+    }
+    if (!s_low) {
+        s_offer_next = ms() + NET_RETRY_MS;
+        s_offer_done = s_offer_tries >= NET_TRIES;
+    }
+    return 0;
+#else
+    return 0;
+#endif
+}
+
 // Nothing to install: back to the slot where the ladder says so, else wait.
 static void settle(void) {
     if (s_low) {
         return;                     // a source waits for the charger, not the old slot
     }
     int state = slot_state(), ok = slot_verifies(), had = given_get(), given = had;
-    int to = moy_install_settle(state, ok, &given);
+    int to = moy_install_settle(state, ok, s_fault, &given);
     static int said = -1;
     if (s_net_wanted && s_net_failed < NET_TRIES && to != MOY_SETTLE_WAIT) {
         return;                     // the network's turn first: the request is the OS's
@@ -503,11 +627,18 @@ static void settle(void) {
         screen_show("Restarting", 1000);
         esp_restart();
     }
+    // then the channel's image, over the network where the installer speaks it
+    if (!s_net_wanted && offer() == 1) {
+        screen_show("Restarting", 1000);
+        esp_restart();
+    }
     if (said != state * 2 + ok && !s_net_wanted) {
         said = state * 2 + ok;
         inst_log("waiting: slot state=%d image=%s given=%d (a card's update/new.bin or a cable)",
                  state, ok ? "valid" : "invalid", given);
-        screen_show("Insert a card with the update, or use a cable", -1);
+        if (s_offer_tries == 0) {
+            screen_show("Insert a card with the update, or use a cable", -1);
+        }
     }
 }
 
@@ -578,7 +709,9 @@ void app_main(void) {
     esp_log_level_set("spi", ESP_LOG_NONE);
     s_slot = app(ESP_PARTITION_SUBTYPE_APP_OTA_0);
     s_factory = app(ESP_PARTITION_SUBTYPE_APP_FACTORY);
-    inst_log("boot %s reason=%d", BOARD, (int)esp_reset_reason());
+    s_fault = image_reset(esp_reset_reason());
+    inst_log("boot %s reason=%d%s", BOARD, (int)esp_reset_reason(),
+             s_fault ? " (the image's)" : "");
     if (s_slot == NULL || s_factory == NULL) {
         inst_log("no slot: this table has no factory and ota_0");
         for (;;) {

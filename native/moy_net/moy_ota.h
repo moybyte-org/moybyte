@@ -307,6 +307,13 @@ const char *moy_ota_error(void);
 // the heap.
 void moy_ota_reserve(void);
 
+// The baked manifest url of `channel` for `board`, the release a console
+// updates from when nothing names another (device/moy_ota.py's
+// default_manifest_url): "unstable" is firmware-beta, any other
+// firmware-latest. The kernel's recovery floor and the installer read it.
+#define MOY_OTA_RELEASES "https://os.moybyte.com/releases/"
+void moy_ota_release_url(char *out, size_t cap, const char *channel, const char *board);
+
 // Fetch and judge a manifest (moy_ota_judge) under the trusted keys, then
 // what it needs of this board (moy_ota_needs): OK, CABLE or FRESH and its text
 // (a kernel buffer, freed with moy_net_free), ABSENT, or ERR. CABLE and FRESH

@@ -26,16 +26,19 @@
 
 // THE BOOT LADDER (moy_install_settle): with nothing to install, the slot's
 // image boots when it verifies and was not ABORTED or INVALID; an ABORTED one
-// that verifies gets MOY_INST_RETRIES more boots, counted where a power cut
-// keeps the count; anything else waits for a card or a cable. Any reset
-// before the new OS confirms itself marks it ABORTED, a person's, a power
-// cut's or a tool's (two in one first boot stranded a good image on
-// 2026-12-08), so the count is of boots, not of failures the OS proved: a
-// mark of "this boot got far" would need a write from every OS's first boot
-// and a bound of its own for an image that resets after it. An image that
-// crashes at boot costs MOY_INST_RETRIES more crashes before the wait. A
-// boot the ladder gives to a slot that was not ABORTED (a cable install's
-// first, an image that confirmed itself) starts the count again.
+// that verifies gets more boots, counted where a power cut keeps the count;
+// anything else waits for a source. Any reset before the new OS confirms
+// itself marks it ABORTED, a person's, a power cut's or a tool's (two in one
+// first boot stranded a good image on 2026-12-08), so the reset that brought
+// the installer up says what each boot costs: one the image made (a panic, a
+// watchdog, a brownout, its own restart: `fault`) costs MOY_INST_FAULT, one
+// from outside (power-on, the reset pin, USB or JTAG) costs 1, out of
+// MOY_INST_RETRIES * MOY_INST_FAULT. An image that crashes at boot gets
+// MOY_INST_RETRIES more boots; a good one survives that many resets from
+// outside, and one that hangs where no watchdog sees it still reaches the
+// wait after as many power cycles. A boot the ladder gives to a slot that was
+// not ABORTED (a cable install's first, an image that confirmed itself)
+// starts the count again.
 //
 // THE PREVIOUS IMAGE (moy_install_restore; owner, 2026-12-09): where the
 // ladder says wait and nothing is staged, the installer writes the previous
@@ -45,6 +48,16 @@
 // written back is kept, so an image that fails after its restore waits for a
 // staged image, the network or a cable, never a loop between two bad ones;
 // a staged install starts that again.
+//
+// THE CHANNEL'S IMAGE (moy_install_offer, 2026-12-18): where the
+// ladder says wait, no request is pending and no previous image is written
+// back (no card in use, or none on it), a console whose installer speaks the
+// network fetches its channel's manifest itself -- the store's
+// update/ota.json where one names the channel, as the OS reads it, else the
+// release's (moy_ota_release_url) -- and installs that image when it judges,
+// fits this partition table and is not the image already in the slot: the
+// same image would only fail again. A boot tries it a bounded number of
+// times, then says what else installs an OS (a card or a cable) and waits.
 
 #ifndef MOY_INSTALL_H
 #define MOY_INSTALL_H
@@ -137,17 +150,42 @@ enum {
     MOY_SETTLE_WAIT = 2,            // wait for a card or a cable
 };
 
-// The more boots an ABORTED image that verifies is given.
+// The more boots an ABORTED image that verifies is given after resets it
+// made, and what one of those costs beside a reset from outside (1).
 #define MOY_INST_RETRIES 3
+#define MOY_INST_FAULT 3
 
 // `state` a MOY_SLOT_*, `verifies` whether the slot's image verifies,
-// `*given` the more boots an ABORTED image already had, set to what the port
-// keeps before it acts (the count only changes on BOOT and RETRY).
-int moy_install_settle(int state, int verifies, int *given);
+// `fault` whether the reset that ended its last boot was the image's own,
+// `*given` what its more boots have cost so far, set to what the port keeps
+// before it acts (the count only changes on BOOT and RETRY).
+int moy_install_settle(int state, int verifies, int fault, int *given);
 
 // Whether to write the previous image back: `settled` the ladder's answer,
 // `old_tag` the previous image's tag on the card (0: none), `restored` the
 // tag of the last one written back (0: none).
 int moy_install_restore(int settled, uint32_t old_tag, uint32_t restored);
+
+// The url of `channel`'s manifest in an ota.json's text (`{"channels":
+// {"stable": url, ...}}`): the channel's, else "stable"'s, else the first,
+// as device/moy_ota.py's _manifest_source reads it. 0 with the url in `out`,
+// or -1.
+int moy_install_channel_url(const char *text, size_t n, const char *channel, char *out,
+                            size_t cap);
+
+// Whether a judged manifest is an image to install over the slot: it fits
+// `table` (the running partition table's `tn` bytes: its layout, with the
+// store's code area or without, when the manifest names one) and is not the
+// image already there (`slot_sha`, the slot's first want.size bytes hashed;
+// NULL where the slot cannot hold them). MOY_OFFER_*, with the reason in `why`
+// for any other than TAKE.
+enum {
+    MOY_OFFER_TAKE = 0,
+    MOY_OFFER_TABLE = 1,            // built for another partition table: a cable's
+    MOY_OFFER_SAME = 2,             // the slot's own image, which does not start
+};
+int moy_install_offer(const char *text, size_t n, const moy_inst_want_t *want,
+                      const uint8_t *table, size_t tn, const uint8_t *slot_sha, char *why,
+                      size_t cap);
 
 #endif // MOY_INSTALL_H

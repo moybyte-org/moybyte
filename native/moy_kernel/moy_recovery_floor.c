@@ -190,7 +190,6 @@ static void k_state(const k_floor_t *k) {
 // (moy_ota.h's MOY_OTA_CABLE, MOY_OTA_FRESH) is named with the page that
 // installs it (runtime/system/update_ui.py's install_address) and never written.
 #define K_UPDATE_WAIT_MS MOY_NET_DIAL_MS
-#define K_RELEASES "https://os.moybyte.com/releases/"
 #define K_INSTALL "os.moybyte.com"
 #define K_INSTALL_BETA "os.moybyte.com/dev"
 
@@ -208,9 +207,7 @@ static void k_update(const char *args) {
     char url[256];
     int baked = *args == '\0';
     if (baked) {
-        snprintf(url, sizeof(url), K_RELEASES "%s/latest-%s.json",
-                 strcmp(MOY_FW_CHANNEL, "unstable") == 0 ? "firmware-beta" : "firmware-latest",
-                 MOY_FW_BOARD);
+        moy_ota_release_url(url, sizeof(url), MOY_FW_CHANNEL, MOY_FW_BOARD);
     } else {
         snprintf(url, sizeof(url), "%s", args);
     }
