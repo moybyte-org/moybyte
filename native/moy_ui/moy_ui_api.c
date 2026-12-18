@@ -19,6 +19,9 @@ void moy_ui_inst_init(moy_ui_inst_t *I) {
 }
 
 void moy_ui_inst_free(moy_ui_inst_t *I) {
+    for (int i = 0; i < MOY_UI_API_SPILLS; i++) {
+        KEPT_FREE(I->spill[i]);
+    }
     KEPT_FREE(I->kept);
     KEPT_FREE(I->text);
     KEPT_FREE(I->blocks);
@@ -370,6 +373,100 @@ size_t moy_ui_api_size(void) {
     return sizeof(moy_ui_ctx_t);
 }
 
+// -- the stops' tables (moy_ui_ctx_t's prev and cur) --------------------------------
+
+// A spill: the two tables a context's frames record their stops in while
+// they record more than its own hold, lent by its instance to one context
+// at a time (owner, NULL lent to none).
+struct mua_spill {
+    const moy_ui_ctx_t *owner;
+    uint32_t used;                  // the instance's spill_used at the owner's last begin
+    moy_ui_stop_t t[2][MOY_UI_API_STOPS];
+};
+
+static void stops_own(moy_ui_ctx_t *c) {
+    c->prev = c->own[0];
+    c->cur = c->own[1];
+    c->spill = NULL;
+    c->room = MOY_UI_API_OWN;
+}
+
+// The spill lent to context c, at its bytes' address, goes back (a context
+// whose bytes are reset, or whose bytes another context's now are).
+static void stops_return(moy_ui_inst_t *I, const moy_ui_ctx_t *c) {
+    for (int i = 0; i < MOY_UI_API_SPILLS; i++) {
+        if (I->spill[i] != NULL && I->spill[i]->owner == c) {
+            I->spill[i]->owner = NULL;
+        }
+    }
+}
+
+// Context c's tables are its own or the spill lent to it: one given to
+// another context since (or tables that point into another context's
+// bytes, where c's were copied from it) leave it its own tables, empty,
+// and its next begin counts what it held lost.
+static void stops_check(moy_ui_ctx_t *c) {
+    if (c->spill != NULL ? c->spill->owner == c : c->cur == c->own[1]) {
+        return;
+    }
+    c->spill_gone = 1;
+    c->n_prev = c->n_cur = 0;
+    stops_own(c);
+}
+
+// A frame that has filled the room its tables hold takes a spill: one lent
+// to none, else a new one, else the one whose context began least
+// recently, and moves its stops there. 0: no spill could be had.
+static int stops_spill(moy_ui_ctx_t *c) {
+    moy_ui_inst_t *I = c->inst;
+    struct mua_spill *s = NULL, *old = NULL;
+    int empty = -1;
+    for (int i = 0; i < MOY_UI_API_SPILLS && s == NULL; i++) {
+        struct mua_spill *b = I->spill[i];
+        if (b == NULL) {
+            empty = empty < 0 ? i : empty;
+        } else if (b->owner == NULL) {
+            s = b;
+        } else if (old == NULL || b->used < old->used) {
+            old = b;
+        }
+    }
+    if (s == NULL && empty >= 0) {
+        s = I->spill[empty] = (struct mua_spill *)KEPT_ALLOC(sizeof(struct mua_spill));
+    }
+    s = s != NULL ? s : old;
+    if (s == NULL) {
+        return 0;
+    }
+    s->owner = c;
+    s->used = ++I->spill_used;
+    memcpy(s->t[0], c->prev, c->n_prev * sizeof(moy_ui_stop_t));
+    memcpy(s->t[1], c->cur, c->n_cur * sizeof(moy_ui_stop_t));
+    c->prev = s->t[0];
+    c->cur = s->t[1];
+    c->spill = s;
+    c->room = MOY_UI_API_STOPS;
+    return 1;
+}
+
+// At a frame's begin the stops the frame before recorded become the last
+// frame's, in the context's own tables where they fit (its spill goes
+// back), else in its spill.
+static void stops_turn(moy_ui_ctx_t *c) {
+    if (c->spill != NULL && c->n_cur <= MOY_UI_API_OWN) {
+        memcpy(c->own[0], c->cur, c->n_cur * sizeof(moy_ui_stop_t));
+        c->spill->owner = NULL;
+        stops_own(c);
+    } else {
+        memcpy(c->prev, c->cur, c->n_cur * sizeof(moy_ui_stop_t));
+        if (c->spill != NULL) {
+            c->spill->used = ++c->inst->spill_used;
+        }
+    }
+    c->n_prev = c->n_cur;
+    c->n_cur = 0;
+}
+
 void moy_ui_api_reset_in(moy_ui_ctx_t *c, moy_ui_inst_t *I) {
     if (I == NULL) {
         I = &s_main;
@@ -378,9 +475,11 @@ void moy_ui_api_reset_in(moy_ui_ctx_t *c, moy_ui_inst_t *I) {
     moy_ui_text_views_drop(I, c);
     mua_kept_drop(c);
     mua_edits_drop(I, c, 0);        // its fields' edits go with it
+    stops_return(I, c);
     memset(c, 0, sizeof(*c));
     c->magic = MAGIC;
     c->inst = I;
+    stops_own(c);
     c->fs = 1;
     c->page_keep = -1;
     c->page_stop = NO_PAGE;
@@ -399,6 +498,8 @@ moy_ui_ctx_t *moy_ui_api_ctx_in(moy_ui_inst_t *I, void *p, size_t n) {
     moy_ui_ctx_t *c = (moy_ui_ctx_t *)p;
     if (c->magic != MAGIC) {
         moy_ui_api_reset_in(c, I);
+    } else {
+        stops_check(c);
     }
     return c;
 }
@@ -1389,9 +1490,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
         }
         c->keep[i].seen = 0;
     }
-    memcpy(c->prev, c->cur, c->n_cur * sizeof(moy_ui_stop_t));
-    c->n_prev = c->n_cur;
-    c->n_cur = 0;
+    stops_turn(c);
     c->bey_pg = NO_PAGE;
     c->bey_gap = 0;
     memcpy(c->bey_was, c->bey_ids, sizeof(c->bey_was));
@@ -1456,6 +1555,8 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     c->pop.prev = c->pop.card;
     mua_lent_drop(c);                   // a first frame's card its pass never closed
     pass_clear(c);
+    c->lost = c->spill_gone;            // the last frame's stops, gone with its spill
+    c->spill_gone = 0;
     if (c->enter && !c->elsewhere) {
         enter_land(c);
     }
@@ -2778,8 +2879,11 @@ void mua_group_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
 
 // Whether a dialog's or a popover's body (or a dialog's buttons) is being
 // laid out: its stops are modal.
-int mua_stop_room(const moy_ui_ctx_t *c) {
-    return c->n_cur < MOY_UI_API_STOPS - (mua_in_dialog(c) ? 0 : MOY_UI_API_MODAL);
+int mua_stop_room(moy_ui_ctx_t *c) {
+    if (c->n_cur >= MOY_UI_API_STOPS - (mua_in_dialog(c) ? 0 : MOY_UI_API_MODAL)) {
+        return 0;
+    }
+    return c->n_cur < c->room || stops_spill(c);
 }
 
 int mua_in_dialog(const moy_ui_ctx_t *c) {
