@@ -119,8 +119,10 @@ def test_the_check_sees_an_unlocked_sync_and_a_branch_no_p4_compiles():
 # instruction: the P4's is the loader's flush (esp_elf_arch_flush, which
 # esp_elf_relocate calls under LOAD_PSRAM). A C3's module runs in place from
 # the code area (native/moy_elf/moy_xip.h): the answer of its execution
-# address drops the I-cache lines over it and then fences.
-C3 = ("CONFIG_IDF_TARGET_ESP32C3=1", "MOY_ON_BOARD=1", "MICROPY_VFS_LFS2=1")
+# address drops the I-cache lines over it and then fences. moy_code.c is read
+# with the definitions its build gives it (native/moy_store/micropython.cmake).
+C3 = ("CONFIG_IDF_TARGET_ESP32C3=1", "MOY_ON_BOARD=1", "MICROPY_VFS_LFS2=1",
+      "MOY_STORE_MICROPYTHON=1", "LFS2_SHRINKNONRELOCATING=1")
 LOADER = os.path.join(ROOT, "native", "moy_elf")
 
 
