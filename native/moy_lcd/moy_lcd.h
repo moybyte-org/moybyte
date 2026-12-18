@@ -13,11 +13,20 @@
 // at once where it has, or where the board names no such rail. Whatever
 // rides the rail is asked after it: the card (native/moy_sd), the T-Deck
 // keyboard's C3 (the recovery floor).
+//
+// moy_lcd_card_power_cycle(): the card's power cut at the next boot, before
+// the panel's bring-up raises the rail (modmoy_lcd.c, THE CARD'S POWER):
+// true once asked, false where the board names no rail or this boot began
+// with the cut. native/moy_sd asks for it for a card stuck in its init, then
+// restarts.
 
 #ifndef MOY_LCD_GATE_H
 #define MOY_LCD_GATE_H
 
+#include <stdbool.h>
+
 void moy_lcd_card_gate(int on);
 void moy_lcd_rail_settled(void);
+bool moy_lcd_card_power_cycle(void);
 
 #endif // MOY_LCD_GATE_H

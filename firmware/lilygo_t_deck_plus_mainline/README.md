@@ -827,6 +827,15 @@ Every one of these was learned by hanging or bricking a board.
   them.** `moy_lcd.init()` parks them high *before* the bus exists, which is what
   the fork's `tdeck_board.init_board_pins` does; it is reconfiguring them
   afterwards that corrupts the shared bus and silent-hangs the next flush.
+- **A crash can leave the card stuck in its init, and only its power brings it
+  back.** The card is on the board power rail (GPIO 10), but the bus's lines
+  hold it up through their pads while they are high, so the rail held low
+  alone keeps its state for seconds, and a panic's CPU reset keeps every line
+  where it was. A card that answers CMD0 and CMD8 and never leaves idle on
+  ACMD41 (`send_op_cond` 0x107) is first given the bus's unstick, then a
+  restart whose panel bring-up cuts the rail with every line of the bus low
+  before it raises it (`native/moy_lcd`'s THE CARD'S POWER, `native/moy_sd`'s
+  THE STUCK CARD). The boot that took the cut asks for no other.
 - **The panel's 80 MHz goes through the GPIO matrix, unclamped.** None of
   MOSI(41)/SCK(40)/MISO(38) are the S3's IOMUX-native FSPI pins, so every
   signal routes through the matrix; a write-only bus has no read timing for its
