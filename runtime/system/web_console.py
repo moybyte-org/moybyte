@@ -26,10 +26,16 @@ later still (the same ordering `make_webhost` respects by reading the
 sign-in's folder at `start()` rather than at construction).
 """
 
-from web_console_ui import WebConsoleUI
 from chrome import _ticks_us
 
 SWITCH = "web"                  # system/settings: True while Settings has it on
+
+
+def wanted(ws):
+    """Whether the switch is on, read without building `ws.web` (the boot's
+    question: a console whose switch is off builds nothing for it)."""
+    system = getattr(ws, "system", None)
+    return system is not None and system.get(SWITCH, False) is True
 
 
 def _moy_net():
@@ -44,6 +50,7 @@ class WebConsole:
     """The switch, the paired url and the connection screen."""
 
     def __init__(self, ws, names):
+        from web_console_ui import WebConsoleUI
         self.ws = ws
         self.ui = WebConsoleUI(ws.app_context("webconsole", WebConsoleUI.NEEDS),
                                self, names)
@@ -151,8 +158,7 @@ class WebConsole:
     # -- the switch -----------------------------------------------------------------
 
     def switched_on(self):
-        system = getattr(self.ws, "system", None)
-        return system is not None and system.get(SWITCH, False) is True
+        return wanted(self.ws)
 
     def boot(self):
         """At the console's first frame: serve where the switch is on, with

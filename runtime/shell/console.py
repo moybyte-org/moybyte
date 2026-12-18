@@ -3725,7 +3725,7 @@ class Workstation:
         except Exception as exc:  # noqa: BLE001 -- a service never stops the desk
             print("Moybyte services: %s" % (exc,))
         _ssh.boot(self)
-        if self.webhost is not None:
+        if self.webhost is not None and _lazy_module("web_console").wanted(self):
             try:
                 self.web.boot()
             except Exception as exc:  # noqa: BLE001 -- a service never stops the desk
