@@ -1,7 +1,7 @@
 {
  "surface": "web_console_none",
  "config": "p4_1024x600_cs2_fs1_windowed",
- "commit": "845716cb5",
+ "commit": "0f4a0e86e",
  "script": [
   "f:2",
   "k:down"
@@ -9,15 +9,15 @@
  "frames": [
   [
    "(open)",
-   "08f751d621d513124c5d9b35d824e0223cfbc734c70003015a929fc81fa98ecc"
+   "c8bb99c27aa39d41f9483d22c99c2e98e1cbc90de4d5aac7e553a8d62125b1b5"
   ],
   [
    "f:2",
-   "08f751d621d513124c5d9b35d824e0223cfbc734c70003015a929fc81fa98ecc"
+   "c8bb99c27aa39d41f9483d22c99c2e98e1cbc90de4d5aac7e553a8d62125b1b5"
   ],
   [
    "k:down",
-   "08f751d621d513124c5d9b35d824e0223cfbc734c70003015a929fc81fa98ecc"
+   "c8bb99c27aa39d41f9483d22c99c2e98e1cbc90de4d5aac7e553a8d62125b1b5"
   ]
  ]
 }
