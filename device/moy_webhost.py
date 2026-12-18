@@ -455,11 +455,15 @@ class WebHost:
         self._transition()
         did = moy_net.web_poll()
         ev = moy_net.web_events()
-        if ev & EV_SHELF and self.on_sync is not None:
-            try:
-                self.on_sync(moy_net.web_shelf())
-            except Exception as exc:     # noqa: BLE001
-                print("SYNC rescan failed:", exc)
+        if ev & EV_SHELF:
+            # the kernel's list is taken with its event, heard or not: a
+            # host with no `on_sync` leaves no names for the next one's
+            shelf = moy_net.web_shelf()
+            if self.on_sync is not None:
+                try:
+                    self.on_sync(shelf)
+                except Exception as exc:     # noqa: BLE001
+                    print("SYNC rescan failed:", exc)
         if ev & EV_STOPPED:
             self._stopped()
         if ev & EV_PAIRED and self.on_paired is not None:
