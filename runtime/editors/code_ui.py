@@ -190,8 +190,8 @@ def _about(word):
 
 
 def complete_open():
-    """Ctrl+Space, Ctrl+E or the tool row's AC: the list at the caret, an
-    empty word listing every name in scope."""
+    """Ctrl+Space (a T-Deck's Sym tapped alone), Ctrl+E or the tool row's
+    AC: the list at the caret, an empty word listing every name in scope."""
     engine().end()
     _list(True)
 

@@ -233,6 +233,26 @@ static void typing_level(moy_kbd_t *k, const uint8_t d[5], bool text) {
     moy_input_set_typing(k->table, k->src, k->typing >= 0 ? key_byte(d, (size_t)k->typing) : 0);
 }
 
+// THE SYM TAP (owner, 2026-12-18): on a text surface Sym pressed and let go
+// with no other key down in between is Ctrl+Space, the event that asks for
+// completion where there is one (the Code tab's list); it types nothing, so
+// a surface with none sees no key. Sym held with a key types the key's
+// symbol, as before.
+static void sym_tap(moy_kbd_t *k, const uint8_t was[5], const uint8_t d[5]) {
+    bool now = (d[KBD_SYM_BYTE] & KBD_SYM_BIT) != 0;
+    bool before = (was[KBD_SYM_BYTE] & KBD_SYM_BIT) != 0;
+    if (now && !before) {
+        k->sym_tap = true;
+    }
+    if ((d[0] & ~KBD_SYM_BIT) | d[1] | d[2] | d[3] | d[4]) {
+        k->sym_tap = false;
+    }
+    if (!now && before && k->sym_tap) {
+        k->sym_tap = false;
+        moy_input_key(k->table, k->src, MOY_INPUT_EVENT(' ', MOY_INPUT_MOD_CTRL));
+    }
+}
+
 // What a surface takes of `mask`: a text surface none of the aliases, and the
 // console key always.
 static uint32_t text_mask(const moy_kbd_t *k, uint32_t mask) {
@@ -294,6 +314,9 @@ void moy_kbd_pass(moy_kbd_t *k, const moy_i2c_t *bus) {
                 }
                 if (text && k->raw_valid) {
                     type_edges(k, k->raw_bytes, d);
+                    sym_tap(k, k->raw_bytes, d);
+                } else {
+                    k->sym_tap = false;
                 }
                 moy_kbd_decode_raw(d, &k->raw_held, &k->raw_key);
                 memcpy(k->raw_bytes, d, 5);

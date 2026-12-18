@@ -857,7 +857,9 @@ Every one of these was learned by hanging or bricking a board.
   with no letter a button, and the key typed last, while it is down, as its
   source's typing level, which the input table repeats for the console's
   text surfaces (`moy_input.h` REPEAT; a cart's `key()` never sees a
-  repeat); and every surface sees Mic, the console's key,
+  repeat); Sym tapped alone on a text surface is Ctrl+Space, which types
+  nothing and opens the Code tab's completion list (`moy_kbd.c`'s THE SYM
+  TAP); and every surface sees Mic, the console's key,
   which is why a text surface reads the matrix too (a field's Cancel is
   Mic, owner call 2026-10-18, `docs/history/ui_api_2026-10.md`). The home takes its
   verb letters (C, N, Y, X, F) and Search's `/` (Sym+G, the symbol printed

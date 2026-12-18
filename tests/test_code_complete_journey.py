@@ -194,3 +194,32 @@ def test_the_dot_symbol_key_lists_the_members(tmp_path):
     drv.touch_up()
     drv.frame(DT)
     assert ed.lines[1] == "math." and _words(ws)[0] == "acos"
+
+
+def test_a_sym_tap_on_the_tdeck_lists_every_name_and_sym_with_a_key_types_its_symbol(tmp_path):
+    """The T-Deck's keyboard has no Ctrl: Sym pressed and let go alone is its
+    Ctrl+Space (moy_kbd.c, THE SYM TAP), from the matrix through the
+    console's router; Sym held with W still types W's symbol, and lists
+    nothing."""
+    from test_system_key import tdeck_keys
+    ws = _ws(tmp_path)
+    drv = _enter_code(ws)
+    ws.editor.set_text("hero = 1\n")
+    ed = ws.editor
+    ed.row, ed.col = 1, 0
+    drv.frame(DT)
+    key = tdeck_keys(ws)
+    key()
+    key(d0=0x04)                    # Sym
+    key(d0=0x06)                    # and W: Sym+W types '1'
+    key(d0=0x04)
+    key()
+    drv.frame(DT)
+    assert ed.lines[1] == "1" and ws.code_layer.s.over == "none"
+    ed.set_line(1, "")
+    ed.row, ed.col = 1, 0
+    key(d0=0x04)
+    key()                           # Sym alone, let go: the list of every name
+    drv.frame(DT)
+    assert ws.code_layer.s.over == "complete" and "hero" in _words(ws)
+    assert ed.lines[1] == ""

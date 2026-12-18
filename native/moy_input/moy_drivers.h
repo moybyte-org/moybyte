@@ -85,6 +85,7 @@ typedef struct {
     bool stat_max_raw;
     bool raw_text;              // the matrix serves a text surface: it types press edges
     int16_t typing;             // the RAW_KEYS entry typed last, while it is down; -1 none
+    bool sym_tap;               // Sym is down on a text surface and no other key came with it
 } moy_kbd_t;
 
 // The buttons a typed byte fires (an upper-case letter fires its lower case's).
