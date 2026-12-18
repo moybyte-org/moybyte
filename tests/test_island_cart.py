@@ -34,12 +34,14 @@ import pytest
 from test_island_convert import _node
 from tools import island_cart, island_convert
 
-# A few frames of each shot (the bake inserts in frames that follow each other, the glass's shots with their
-# mirrored, keyed characters, Shot 05 shaken and at rest, the drain through its table).
-PICK = {"shot01": [10, 11, 45, 80], "shot02": [5, 30], "shot03": [20], "shot04": [30], "shot05": [20, 30, 31],
-        "shot06": [0, 10, 40], "shot07": [0, 6], "shot08": [15, 16, 30], "shot09": [5, 6, 25], "shot10": [2, 30],
-        "shot11": [10, 25], "shot12": [10, 30], "shot13": [10, 19, 25, 50, 70], "shot14": [5, 20, 40],
-        "shot15": [10, 40], "shot16": [0, 2, 20]}
+# A few film frames (at island_convert.FPS) of each shot (the bake inserts in pictures that follow each other:
+# Shot 09's a sample of its rate apart, the glass's shots with their mirrored, keyed characters, Shot 05 shaken
+# and at rest, the drain through its table).
+PICK = {"shot01": [50, 51, 225, 400], "shot02": [25, 150], "shot03": [100], "shot04": [150],
+        "shot05": [100, 150, 155], "shot06": [0, 50, 200], "shot07": [0, 30], "shot08": [75, 76, 150],
+        "shot09": [25, 30, 125], "shot10": [10, 150], "shot11": [50, 125], "shot12": [50, 150],
+        "shot13": [50, 95, 125, 250, 350], "shot14": [25, 100, 200], "shot15": [50, 200], "shot16": [0, 10, 100]}
+TICK = 1 / 60                   # the console's frame: the cart's rate is free, a tick a display frame
 PLAYS = tuple(sorted(PICK))
 
 
@@ -98,14 +100,14 @@ print(json.dumps({"left_out": info["left_out"], "atlases": len(info["atlases"])}
 
 def test_the_official_cart_is_the_build_of_the_whole_film(tmp_path):
     """The whole film's trace and build run in a process of their own: together they take about
-    350 MB, which this one gives back by ending."""
+    1.5 GB, which this one gives back by ending."""
     import json
     import subprocess
     import sys
     _node()
     scene, cart = str(tmp_path / "scene"), str(tmp_path / "cart.moy")
     out = subprocess.run([sys.executable, "-c", _WHOLE % (island_cart.ROOT, scene, scene, cart)],
-                         capture_output=True, text=True, timeout=600)
+                         capture_output=True, text=True, timeout=1200)
     assert out.returncode == 0, out.stderr[-2000:]
     info = json.loads(out.stdout.strip().splitlines()[-1])
     assert not info["left_out"], info["left_out"]
@@ -157,14 +159,17 @@ def test_the_cart_draws_the_replay_s_every_frame_on_the_clock(built, tmp_path):
                 film += [(shot["id"], bytes(rp.surf[0]))] * entry["hold"]
     carts = str(tmp_path / "carts")
     host_app.moy_carts.ensure_dirs(carts)
-    shutil.copytree(cart, os.path.join(carts, os.path.basename(cart)))
+    there = os.path.join(carts, os.path.basename(cart))
+    shutil.copytree(cart, there)
+    with open(os.path.join(there, "config.json"), "w") as f:
+        f.write('{"frame_cell": 1}')                # each draw writes the film frame it shows
     ws = host_app.build_workstation(carts)
     ws.ach.seed({"first_open": 20261208, "first_run": 20261208})      # no badge over the film
     assert select_on_home(ws, island_cart.TITLE) is not None
     ws.open()
     pl = ws.run.player
     assert pl.cart_error is None, pl.cart_error
-    fps, rate = rp.doc["fps"], island_cart.RATE
+    fps = rp.doc["fps"]
     from array import array
     seen, wrong, cells = collections.Counter(), collections.Counter(), array("i", bytes(1024))
     early, late = [], []            # per draw: the frame's start and end, less the film time of what it shows
@@ -188,12 +193,14 @@ def test_the_cart_draws_the_replay_s_every_frame_on_the_clock(built, tmp_path):
     while time.monotonic() < end and not (cells[0] == 1 and cells[2] > 2):     # round the loop and into it
         t0[0] = time.monotonic() * 1000
         ws.input.begin_frame()
-        ws.frame(1 / rate)
+        ws.frame(TICK)
         assert pl.cart_error is None, pl.cart_error
     assert cells[0] == 1
     assert set(seen) == set(PLAYS) and not +wrong, dict(wrong)
-    cues = info["sound"]["cues"]                # every sound cue fired once a loop, none skipped
-    assert cues and len(cues) <= cells[3] <= len(cues) + sum(1 for c in cues if c[0] <= 250) and cells[5] == 0
+    # every sound cue the loop reaches fired once, none skipped (the cells are written as the loop ends; a cue
+    # this few-frame film's plan puts past its end is never reached)
+    cues = [c for c in info["sound"]["cues"] if c[0] < 1000 * len(film) / fps]
+    assert cues and cells[3] == len(cues) and cells[5] == 0
     # the cart's clock is the console's: a frame shows the film frame its time is in, so some one offset
     # puts every frame's span over its film frame's 1 / fps (give or take the clock's whole ms)
     assert max(early) - 1000 / fps < min(late) + 2, (max(early), min(late))
@@ -221,7 +228,7 @@ def test_a_copy_without_its_film_says_so_and_plays_nothing(built, tmp_path):
     pl = ws.run.player
     for _ in range(5):
         ws.input.begin_frame()
-        ws.frame(1 / island_cart.RATE)
+        ws.frame(TICK)
         assert pl.cart_error is None, pl.cart_error
     px = bytes(indices_of(ws.run.canvas))
     assert 0 < sum(1 for p in px if p == 7) < len(px) // 20          # its two lines of text on black
