@@ -203,6 +203,10 @@ def write(tree, path, text, msg):
     return git(tree, "rev-parse", "HEAD")
 
 
+NOTES_010 = ("# Moybyte 0.10\n\ndate: 2026-12-18\nlead: A lead a family reads.\n\n"
+             "- **A highlight.** What it means.\n")
+
+
 @pytest.fixture
 def rel(tmp_path, monkeypatch):
     """origin and gitlab hold master at release v0.9 (FIRMWARE_VERSION 6)
@@ -226,6 +230,7 @@ def rel(tmp_path, monkeypatch):
     for name, url in remotes.items():
         git(main, "remote", "add", name, str(url))
     write(main, "device/moy_ota.py", OTA % (5, 5, "0.8"), "base")
+    write(main, "docs/releases/0.10.md", NOTES_010, "the next release's notes")
     write(main, "a.txt", "a\n", "a")
     git(main, "checkout", "-q", "-b", "master")
     write(main, "device/moy_ota.py", OTA % (6, 6, "0.9"), "release: v0.9")
@@ -268,6 +273,19 @@ def test_a_release_merges_origins_dev_into_its_master_and_pushes_both(rel, capsy
     assert git(rel["main"], "rev-parse", "dev") == dev
     assert git(rel["main"], "rev-parse", "master") == master
     assert git(rel["main"], "status", "--porcelain") == ""
+
+
+def test_without_notes_the_constant_says_the_lead_of_the_releases_notes(rel):
+    assert release.cut("0.10", None, push=False, skip_tests=False) == 0
+    assert "# v7: A lead a family reads." in _on(rel["wt"], "device/moy_ota.py")
+
+
+def test_a_release_whose_notes_dev_lacks_is_refused_before_the_merge(rel):
+    head = git(rel["wt"], "rev-parse", "HEAD")
+    with pytest.raises(release.Stop, match="no docs/releases/0.11.md"):
+        release.cut("0.11", "why", push=True, skip_tests=False)
+    assert git(rel["wt"], "rev-parse", "HEAD") == head
+    assert rel["published"] == []
 
 
 def test_an_unreachable_gitlab_warns_and_the_release_stands(rel, capsys):
