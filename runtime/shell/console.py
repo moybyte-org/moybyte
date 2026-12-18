@@ -3884,6 +3884,7 @@ class Workstation:
         # The kernel's idle ladder is on its SAVER rung (idle_ladder.Saver): the
         # saver owns the glass until the ladder wakes, which moves the kernel
         # epoch so the gate below repaints what it covered.
+        self.prefs.tick(False)          # the settings' write-behind: its deadline
         saver = self.saver
         if saver is not None:
             if saver.frame(dt):
@@ -3951,6 +3952,8 @@ class Workstation:
                 # backstop for the unexpected one, and it says so once rather
                 # than every idle frame forever.
                 try:
+                    if self.prefs.tick(True):
+                        return                  # the write-behind's, alone on its frame
                     # The pmem log's quiet work (moy_carts.tidy_pmem: a
                     # logged save written back to its file, or a sector
                     # erased ahead), one flash step a quiet frame and

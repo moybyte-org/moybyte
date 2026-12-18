@@ -1450,8 +1450,12 @@ def _click_window(ws, drv, key):
     raise AssertionError("no uncovered point on %s's strip" % key)
 
 
-def _stored_name(tmp_path):
+def _stored_name(tmp_path, ws):
+    """The Name on the card once the write a commit made due has landed
+    (system_store's write-behind: the next quiet frame, a second, or a way
+    out)."""
     from runtime import moy_carts
+    ws.prefs.write_now()
     return moy_carts.load_system(str(tmp_path / "carts")).get("name")
 
 
@@ -1467,7 +1471,7 @@ def test_text_mode_follows_the_focused_window(tmp_path):
     _click_window(ws, drv, "desktop")
     assert ws.wm.focus_key == "desktop"
     assert not ws.input.text_mode, "the game's window has focus: button mode"
-    assert _stored_name(tmp_path) == "K", "focus leaving Settings stores the Name"
+    assert _stored_name(tmp_path, ws) == "K", "focus leaving Settings stores the Name"
     assert ws.wm.stack.top() == "settings", "a click pops nothing"
     _click_window(ws, drv, "settings")
     assert ws.wm.focus_key == "settings"
@@ -1508,7 +1512,7 @@ def test_closing_the_settings_window_stores_a_name_being_typed(tmp_path):
     and the window it reveals gets its own button mode back."""
     ws, drv = _game_and_settings(tmp_path)
     ws.wm.close_window_kind("settings")
-    assert _stored_name(tmp_path) == "K"
+    assert _stored_name(tmp_path, ws) == "K"
     drv.frame(1 / 30)
     assert ws.wm.focus_key == "desktop"
     assert not ws.input.text_mode

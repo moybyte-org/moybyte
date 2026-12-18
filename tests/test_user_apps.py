@@ -793,6 +793,7 @@ def test_a_proven_app_opens_with_no_settings_write(tmp_path, monkeypatch):
     notes = ws.cart["path"]
     assert notes in writes[0]["plays"]
     _frames(ws, CrashGuard.HEAL_FRAMES + 1)
+    ws.prefs.write_now()                     # the heal, the write-behind's write landed
     assert writes[-1][crash_guard.KEY]["proven"]["moybyte.notes"]   # the heal
     ws.home.go_home()
     del writes[:]
@@ -803,6 +804,7 @@ def test_a_proven_app_opens_with_no_settings_write(tmp_path, monkeypatch):
     assert writes == [], "a proven app wrote on its open"
     assert ws.system.dirty()
     ws.home.go_home()
+    ws.prefs.write_now()                     # the write-behind's write, landed
     assert writes and writes[-1]["plays"][notes][0] == 2
     assert not ws.system.dirty()
 

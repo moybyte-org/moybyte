@@ -286,7 +286,11 @@ that owner, never read through; every
   `ws.system.get(key, default)`, a value decoded afresh; the ONE write is
   `ws.system.set(key, value)`, which marks the store dirty and persists it, so
   there is no `persist()` to forget and no dict beside the rows to write to. A
-  write that fails stays dirty and rides on the next.
+  write that fails stays dirty and rides on the next. The file follows the rows
+  by a write-behind (`runtime/shell/system_store.py`, THE WRITE-BEHIND): the
+  next quiet frame or a second, and every way out (Sleep, reboot, update, a
+  cart's launch) writes it first; a write that must land before the next line
+  calls `ws.prefs.write_now()`.
 - **The achievement overlays are EVENT-PUSH**: an unlock writes the flat kernel
   deadlines from the arm site; `_animating` and both WMs read plain ints and never
   call into `ach`/`ach_ui`.

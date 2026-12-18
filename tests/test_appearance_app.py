@@ -550,6 +550,7 @@ def test_chrome_size_steps_live_and_persists(tmp_path):
     _press(ws, app, "right")
     assert ws.layout.cs == 2 and ws.system.get("chrome_scale") == 2
     assert ws.look.theme_name == "moy"          # not a change to the theme
+    ws.prefs.write_now()                        # the reboot's way out
     again = _ws(tmp_path, sys_size=(1024, 600), windowed=True)
     assert again.look.chrome_scale == 2 and again.layout.cs == 2
 
@@ -570,6 +571,7 @@ def test_pointer_steps_through_the_families_live_and_persists(tmp_path):
     _press(ws, app, "right")
     assert ws.look.pointer_at(1) == ("blocks", 32) and ws.system.get("pointer_large") is True
     assert ws.look.theme_name == "moy" and _custom(tmp_path) is None
+    ws.prefs.write_now()                        # the reboot's way out
     again = _ws(tmp_path)
     assert again.look.pointer_at(1) == ("blocks", 32)
 

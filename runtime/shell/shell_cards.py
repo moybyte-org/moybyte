@@ -1314,6 +1314,7 @@ class SystemMenuUI:
             sl.commit_name()   # a Name still being typed is kept
         hook = self.ws.reboot_hook
         if hook is not None:
+            self.ws.prefs.write_now()          # what a write-behind holds
             try:
                 hook()
                 return

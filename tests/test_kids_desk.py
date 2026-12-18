@@ -218,6 +218,7 @@ def test_the_kids_desk_home_is_its_big_tiles_filling_the_home(tmp_path, board):
 def test_the_kids_desk_boots_into_its_home(tmp_path):
     ws, _drv = _ws(tmp_path, "tdeck")
     ws.toggles.set_kids_desk(True)
+    ws.prefs.write_now()                    # the reboot's way out
     again, _drv2 = _ws(tmp_path, "tdeck")
     assert type(again.launcher).__name__ == "KidsHome"
 
@@ -225,6 +226,7 @@ def test_the_kids_desk_boots_into_its_home(tmp_path):
 def test_the_kids_desk_is_kept_across_a_boot(tmp_path):
     ws, _drv = _ws(tmp_path, "tdeck")
     ws.toggles.set_kids_desk(True)
+    ws.prefs.write_now()                    # the reboot's way out
     again, _drv2 = _ws(tmp_path, "tdeck")
     assert again.kids_desk and _titles(again, "apps") == KIDS
 
