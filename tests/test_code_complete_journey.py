@@ -65,6 +65,25 @@ def test_enter_writes_a_verb_as_a_call_and_the_status_names_its_argument(tmp_pat
     assert s.call_hint == ""
 
 
+@pytest.mark.parametrize("key", [0x0D, 0x09])
+def test_the_key_typed_in_the_frame_after_an_accept_is_the_texts(tmp_path, path, where, key):
+    """A row's action closes the list and gives the text its focus back as
+    the frame paints; a key that lands before the next frame (the accept's
+    key coming up as the next goes down) goes into the text, not to the
+    row the list drew."""
+    ws, kb, ed = _open(tmp_path, path, where, "x = 0\n")
+    _type(kb, "sp")
+    assert ws.code_layer.s.over == "complete"
+    kb.down(key)
+    kb.frame()
+    kb.up(key)
+    kb.down(ord("1"))
+    kb.frame()
+    kb.up(ord("1"))
+    kb.frame()
+    assert ed.lines[1] == "spr(1)" and ws.code_layer.s.over == "none"
+
+
 def test_tab_takes_the_row_the_arrows_reached_and_esc_or_left_close_it(tmp_path, path, where):
     ws, kb, ed = _open(tmp_path, path, where, "x = 0\n")
     _type(kb, "ci")
