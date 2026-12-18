@@ -756,6 +756,9 @@ class CodeLayer(Layer):
             self.run("complete_cur")      # Tab takes the completion, as Enter does
             ws.mark_dirty()
             return True
+        if (k == 9 or k == 13) and s.over == "none" and self._ui_mod.fill_next():
+            ws.mark_dirty()                # the next argument of a call being filled in
+            return True
         if (s.finding and k and s.over == "none" and self.page.focus_key != "find_q"
                 and (k in (8, 13) or 32 <= k < 127)):
             # the find strip has the keyboard while it is open, whatever was

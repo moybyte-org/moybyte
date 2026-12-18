@@ -230,9 +230,102 @@ def about(word):
     _about(word)
 
 
+# The calls being filled in, innermost last: [row, the column of its bracket]
+# each (`_take` writes one, `fill_next` steps through it)
+_fill = []
+
+
+def _params(sig):
+    """The arguments signature `sig` asks for: its names up to the first
+    with a default (or an optional or starred one)."""
+    a, b = sig.find("("), sig.rfind(")")
+    out = []
+    if a < 0 or b < a:
+        return out
+    for p in sig[a + 1:b].split(","):
+        p = p.strip()
+        if not p or "=" in p or p[0] in "*[/." or p == "self":
+            if out or not p or p != "self":
+                break
+            continue
+        out.append(p)
+    return out
+
+
+def _arg_spans(line, at):
+    """The arguments of the call whose bracket is at column `at` of `line`,
+    as ([(first column, end)], the closing bracket's column), each without
+    its spaces; None where that bracket opens no call closed on the line."""
+    if line[at:at + 1] != "(":
+        return None
+    depth = 0
+    quote = None
+    start = at + 1
+    spans = []
+    n = len(line)
+    i = at + 1
+    while i < n:
+        c = line[i]
+        if quote:
+            if c == quote:
+                quote = None
+        elif c == '"' or c == "'":
+            quote = c
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if not depth:
+                if c != ")":
+                    return None
+                spans.append(_trim(line, start, i))
+                return spans, i
+            depth -= 1
+        elif c == "," and not depth:
+            spans.append(_trim(line, start, i))
+            start = i + 1
+        i += 1
+    return None
+
+
+def _trim(line, a, b):
+    while a < b and line[a] == " ":
+        a += 1
+    while b > a and line[b - 1] == " ":
+        b -= 1
+    return (a, b)
+
+
+def fill_next():
+    """Tab (and Enter, a T-Deck's only such key) in a call's fill-in: the
+    argument after the caret's selected, or the caret past the bracket after
+    the last, where the fill-in of the call ends and its outer one's goes on.
+    False where no fill-in holds the caret (the key is the text's)."""
+    ed = _ed()
+    while _fill and ed is not None:
+        row, at = _fill[-1]
+        got = _arg_spans(ed.lines[row], at) if ed.row == row else None
+        if got is None or not at < ed.col <= got[1]:
+            _fill.pop()             # the caret left it: it is over
+            continue
+        spans, close = got
+        i = 0
+        while i + 1 < len(spans) and spans[i + 1][0] <= ed.col:
+            i += 1
+        if i + 1 < len(spans):
+            a, b = spans[i + 1]
+            ed.select(row + 1, a + 1, row + 1, b + 1)       # its rows and columns count from 1
+        else:
+            _fill.pop()
+            ed.clear_select()
+            ed.col = close + 1
+        return True
+    return False
+
+
 def _take(word):
     """Write `word` over the word at the caret; a call's brackets after a
-    function's name, the caret between them."""
+    function's name: its arguments to fill in, the first selected
+    (`fill_next` steps on), or the caret between them where it asks none."""
     ed = _ed()
     k = _c().kinds.get(word)
     s.over = "none"
@@ -242,11 +335,19 @@ def _take(word):
     s.code.complete(word)
     en = engine()
     en.accepted(word)
-    if k is not None and en.callable(word, k, _host[0].lang()):
+    lang = _host[0].lang()
+    if k is not None and en.callable(word, k, lang):
         line = ed.lines[ed.row]
         if line[ed.col:ed.col + 1] != "(":
-            s.code.insert("()")
-            ed.col = ed.col - 1
+            args = _params(en.info(word, k, lang)[0])
+            at = ed.col
+            s.code.insert("(" + ", ".join(args) + ")")
+            if args:
+                _fill.append([ed.row, at])
+                r = ed.row + 1                  # `select` counts rows and columns from 1
+                ed.select(r, at + 2, r, at + 2 + len(args[0]))
+            else:
+                ed.col = ed.col - 1
     en.end()
     _host[0].hint()
 

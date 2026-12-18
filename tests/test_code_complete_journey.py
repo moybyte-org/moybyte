@@ -223,3 +223,27 @@ def test_a_sym_tap_on_the_tdeck_lists_every_name_and_sym_with_a_key_types_its_sy
     drv.frame(DT)
     assert ws.code_layer.s.over == "complete" and "hero" in _words(ws)
     assert ed.lines[1] == ""
+
+
+@pytest.mark.parametrize("step", (9, 13), ids=("tab", "enter"))
+def test_an_accepted_call_fills_in_its_arguments_and_tab_steps_through_them(tmp_path, path, where,
+                                                                          step):
+    """A call is written with the arguments its signature asks for, the first
+    selected: what is typed replaces it, Tab (or Enter, the T-Deck's key)
+    selects the next, and after the last the caret is past the bracket and
+    the keys are the text's again."""
+    ws, kb, ed = _open(tmp_path, path, where, "def blit(img, x, y=0):\n    pass\n")
+    _type(kb, "bli")
+    kb.tap(0x0D)
+    kb.frame()
+    assert ed.lines[2] == "blit(img, x)" and ed.selected_text() == "img"
+    _type(kb, "hero")
+    kb.tap(step)
+    assert ed.selected_text() == "x"
+    _type(kb, "3")
+    kb.tap(step)
+    kb.frame()
+    assert ed.lines[2] == "blit(hero, 3)" and (ed.row, ed.col) == (2, len(ed.lines[2]))
+    assert ed.sel is None
+    kb.tap(0x0D)
+    assert ed.row == 3                      # past the fill-in, Enter is a new line again
