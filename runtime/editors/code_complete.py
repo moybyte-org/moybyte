@@ -496,6 +496,7 @@ class _Groups:
 
 
 _BLANK = (0, [], [], [], "", True)    # a line not read yet: no code
+_UNREAD = 64            # the lines a list reads itself while a warm runs; more are the warm's
 
 
 def _room(lines, buf, n):
@@ -1040,26 +1041,28 @@ class Engine:
         p, q = rows[0], rows[1]
         m = max(nold, 0)
         new = []
-        # while a warm runs, a line it has not read stays unread (`_BLANK`):
-        # the list is the names read so far, made at once, and the warm's
-        # end puts the whole model in its place
-        partial = self._warming
         if nold < 0:
             self._fpartial = False
+        unread = []
         for r in range(p, n - q):
-            key = fb[r]
-            sc = got.get(key)
+            sc = got.get(fb[r])
             if sc is None:
-                if r == row or partial:
-                    new.append(_BLANK)      # the caret's: read once it is not
-                    if r == row:
-                        stale.append(r)
-                    else:
-                        self._fpartial = True
-                    continue
-                sc = got[key] = scan(lines[r])
-                self._add_words(sc)
+                sc = _BLANK
+                if r == row:
+                    stale.append(r)         # the caret's: read once it is not
+                else:
+                    unread.append(r)
             new.append(sc)
+        # while a warm runs and more than a few lines are still to read, they
+        # stay unread (`_BLANK`): the list is the names read so far, made at
+        # once, and the warm's end puts the whole model in its place
+        if self._warming and len(unread) > _UNREAD:
+            self._fpartial = True
+        else:
+            for r in unread:
+                key = fb[r]
+                sc = new[r - p] = got[key] = scan(lines[r])
+                self._add_words(sc)
         d = n - m
         for r in self._fstale:
             if r < p:
