@@ -200,6 +200,7 @@ def test_a_change_through_the_verb_draws_what_a_boot_of_custom_draws(tmp_path, d
         ws.frame(1 / 30)
     assert ws.frame_state.frames_drawn == drawn
     ws.look.commit()
+    ws.prefs.write_now()                  # the reboot's way out
 
     moy_ui.theme_uninstall()
     chrome.forget_themes()

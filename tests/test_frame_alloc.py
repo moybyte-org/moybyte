@@ -1266,6 +1266,9 @@ def home_live(loop, info):
     ws.look.select_wallpaper("moybyte.sakura", persist=False)
     for _ in range(60):
         loop.step()
+    # The wallpaper guard's heal (its strike forgiven after HEAL_FRAMES) is a
+    # settings write behind by up to a second: an event, landed before the window.
+    ws.prefs.write_now()
     w = ws.wallpaper
     info["home_live_anim"] = w.is_animating(FRAME_S)
     gc.collect()
@@ -2275,6 +2278,7 @@ def main():
         ws.look.select_wallpaper("moybyte.sakura", persist=False)
         for _ in range(60):
             step()
+        ws.prefs.write_now()        # the guard's heal, written behind, landed first
         info["live_anim"] = ws.wallpaper.is_animating(FRAME_S)
         gc.collect()
         gc.disable()
