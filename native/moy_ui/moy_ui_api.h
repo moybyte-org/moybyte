@@ -28,8 +28,11 @@
 #include "moy_ui.h"
 #include "moy_ui_text.h"
 
-#define MOY_UI_API_STOPS 48         // the stops one frame records: what its views show and the
-                                    // nearest past them (mua_beyond), however long a page runs
+#define MOY_UI_API_STOPS 128        // the stops one frame records: what all its views show at
+                                    // once (a desk's rail beside an entry full of links, each
+                                    // view whole) and the nearest past them (mua_beyond),
+                                    // however long a page runs; a stop past them is drawn and
+                                    // takes no input, which the host suite's UI checks fail
 #define MOY_UI_API_MODAL 8          // of them, a dialog's or a popover's alone: the page under it
                                     // (a long shelf of cards) never takes their room
 #define MOY_UI_API_KEEP 16          // the ids whose state is kept
