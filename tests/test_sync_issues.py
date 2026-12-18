@@ -71,3 +71,32 @@ def test_no_comments_asks_for_none(monkeypatch):
     monkeypatch.setattr(subprocess, "run", run)
     (one,) = sync.fetch("owner/name", want_comments=False)
     assert "ncom=0" in calls[0] and len(calls) == 1 and one["_comments"] == []
+
+
+def _open(number, *labels, state="OPEN"):
+    return {"number": number, "title": "Issue %d" % number, "state": state,
+            "url": "", "labels": [{"name": n} for n in labels]}
+
+
+def test_the_priority_rule_names_each_issue_that_breaks_it():
+    issues = [_open(1, "priority:must"), _open(2), _open(3, "priority:must", "priority:nice"),
+              _open(4, "deferred", "priority:nice", state="CLOSED"),
+              _open(5, state="CLOSED"), _open(6, "deferred", state="CLOSED")]
+    assert sync.label_problems(issues) == [
+        (2, "no priority label"),
+        (3, "priority:must and priority:nice"),
+        (4, "deferred, yet labelled priority:nice")]
+
+
+def test_every_table_lists_the_musts_first(tmp_path):
+    issues = [_open(1, "area:editor", "maturity:hardened", "priority:nice", "build:host"),
+              _open(2, "area:editor", "maturity:idea", "priority:must", "build:host"),
+              _open(3, "area:editor", "maturity:device")]
+    sync.write_status(tmp_path, "o/r", issues)
+    text = (tmp_path / "STATUS.md").read_text(encoding="utf-8")
+    assert "## Label problems (1)" in text and "- #3: no priority label" in text
+    must = text.split("## Must have (1)")[1].split("\n---\n")[0]
+    assert "#2]" in must and "#1]" not in must
+    for section in ("### area:editor", "## Ready to work", "## Buildable on host"):
+        rows = text.split(section)[1].split("\n---\n")[0].split("\n### ")[0]
+        assert rows.index("#2]") < rows.index("#1]"), section

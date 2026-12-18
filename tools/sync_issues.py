@@ -224,6 +224,37 @@ AREA_ORDER = [
     "p4", "tdeck", "hardware", "tooling", "brand", "docs", "charm",
 ]
 
+# The priority family: exactly one on every open issue, none on a deferred one.
+# Its rank leads every table's sort, so the musts come first.
+PRIORITY = {"must": 0, "nice": 1}
+PRIORITY_NONE = 2
+
+
+def _priorities(issue: dict) -> list[str]:
+    return sorted(lbl["name"][len("priority:"):] for lbl in issue.get("labels", [])
+                  if lbl["name"].startswith("priority:"))
+
+
+def _prio_rank(issue: dict) -> int:
+    p = _priorities(issue)
+    return PRIORITY.get(p[0], PRIORITY_NONE) if len(p) == 1 else PRIORITY_NONE
+
+
+def label_problems(issues: list[dict]) -> list[tuple[int, str]]:
+    """(number, what is wrong) for each issue that breaks the priority rule:
+    an open issue with no `priority:*` label or with more than one, and any
+    issue labelled `deferred` that carries one."""
+    out = []
+    for i in sorted(issues, key=lambda i: i["number"]):
+        p = _priorities(i)
+        deferred = any(lbl["name"] == "deferred" for lbl in i.get("labels", []))
+        if deferred and p:
+            out.append((i["number"], "deferred, yet labelled priority:" + "+".join(p)))
+        elif i["state"].upper() == "OPEN" and not deferred and len(p) != 1:
+            out.append((i["number"], "no priority label" if not p
+                        else "priority:" + " and priority:".join(p)))
+    return out
+
 
 def _split_labels(issue: dict) -> tuple[list[str], str | None, list[str], bool, str | None]:
     """Return (areas, maturity_key, statuses, is_tracker, build_key) from labels."""
@@ -255,6 +286,8 @@ def _issue_cell(issue: dict, maturity: str | None, statuses: list[str],
         flags += " " + BUILD[build][0]
     if tracker:
         flags += " ⏳"
+    for p in _priorities(issue):
+        flags += f" `{p}`"
     for s in statuses:
         flags += f" `{s}`"
     title = issue["title"]
@@ -307,19 +340,40 @@ def write_status(out: Path, slug: str, issues: list[dict]) -> None:
     body += [
         "",
         "⏳ = living **tracker** issue (continuously updated, not a one-shot task). "
+        "Priority flags: `must`, `nice`; every table lists the musts first. "
         "Status flags: `blocked`, `pending-decision`, `pending-testing`.",
         "",
         "---",
         "",
     ]
 
-    # Per-area sections, each sorted most-mature first.
+    problems = label_problems(issues)
+    if problems:
+        body += [f"## Label problems ({len(problems)})", "",
+                 "_Each open issue carries exactly one `priority:*` label and a "
+                 "deferred one none (`docs/issue_taxonomy.md`)._", ""]
+        body += [f"- #{n}: {what}" for n, what in problems]
+        body += ["", "---", ""]
+
+    musts = sorted((i for i in open_issues if _prio_rank(i) == PRIORITY["must"]),
+                   key=lambda i: (0 if i["_tracker"] else 1,
+                                  -_mat(i["_maturity"])[0], i["number"]))
+    body += [f"## Must have ({len(musts)})", "",
+             "_Open issues labelled `priority:must`: what the trial or a release "
+             "cannot go without._", "",
+             "| Maturity | Issue | What |", "|---|---|---|"]
+    for i in musts:
+        body.append(_issue_cell(i, i["_maturity"], i["_statuses"],
+                                i["_tracker"], i["_build"]))
+    body += ["", "---", ""]
+
+    # Per-area sections, each sorted musts first, then most-mature first.
     body.append("## By area")
     body.append("")
     for area in ordered_areas:
-        # Umbrella tracker first, then most-mature first.
+        # Musts first, then the umbrella tracker, then most-mature first.
         items = sorted(by_area[area],
-                       key=lambda i: (0 if i["_tracker"] else 1,
+                       key=lambda i: (_prio_rank(i), 0 if i["_tracker"] else 1,
                                       -_mat(i["_maturity"])[0], i["number"]))
         body += [f"### area:{area} ({len(items)})", "",
                  "| Maturity | Issue | What |", "|---|---|---|"]
@@ -331,7 +385,7 @@ def write_status(out: Path, slug: str, issues: list[dict]) -> None:
     if unclassified:
         # Sorted like every other table, so the file never depends on the order
         # the API happened to return issues in.
-        unclassified.sort(key=lambda i: (-_mat(i["_maturity"])[0], i["number"]))
+        unclassified.sort(key=lambda i: (_prio_rank(i), -_mat(i["_maturity"])[0], i["number"]))
         body += ["### unclassified ({})".format(len(unclassified)), "",
                  "| Maturity | Issue | What |", "|---|---|---|"]
         for i in unclassified:
@@ -344,11 +398,11 @@ def write_status(out: Path, slug: str, issues: list[dict]) -> None:
              if not i["_tracker"]
              and "blocked" not in i["_statuses"]
              and "pending-decision" not in i["_statuses"]]
-    ready.sort(key=lambda i: (-_mat(i["_maturity"])[0], i["number"]))
+    ready.sort(key=lambda i: (_prio_rank(i), -_mat(i["_maturity"])[0], i["number"]))
     body += ["---", "", f"## Ready to work ({len(ready)})", "",
              "_Open, non-tracker issues that are neither `blocked` nor "
-             "`pending-decision` — sorted most-mature first (closest to shipping "
-             "at the top)._", "",
+             "`pending-decision` — musts first, then most-mature first (closest to "
+             "shipping at the top)._", "",
              "| Maturity | Issue | What |", "|---|---|---|"]
     for i in ready:
         body.append(_issue_cell(i, i["_maturity"], i["_statuses"],
@@ -358,13 +412,13 @@ def write_status(out: Path, slug: str, issues: list[dict]) -> None:
     # "Buildable on host" — pick-up-today on a host-only box (no device/firmware).
     buildable = [i for i in open_issues
                  if not i["_tracker"] and i["_build"] in ("host", "host-partial")]
-    buildable.sort(key=lambda i: (0 if i["_build"] == "host" else 1,
+    buildable.sort(key=lambda i: (_prio_rank(i), 0 if i["_build"] == "host" else 1,
                                   -_mat(i["_maturity"])[0], i["number"]))
     body += ["---", "", f"## Buildable on host ({len(buildable)})", "",
              "_Open, non-tracker issues tagged `build:host` (🟢) or "
              "`build:host-partial` (🟡) — workable on a host-only dev box with no "
-             "firmware build, C toolchain, or device to flash. Sorted host-first, "
-             "then most-mature._", "",
+             "firmware build, C toolchain, or device to flash. Sorted musts first, "
+             "then host-first, then most-mature._", "",
              "| Maturity | Issue | What |", "|---|---|---|"]
     for i in buildable:
         body.append(_issue_cell(i, i["_maturity"], i["_statuses"],
@@ -415,6 +469,10 @@ def main() -> None:
     write_index(out, slug, issues)
     write_status(out, slug, issues)
     n_open = sum(1 for i in issues if i["state"].upper() == "OPEN")
+    problems = label_problems(issues)
+    if problems:
+        print(f"Label problems in {len(problems)} issues ({out}/STATUS.md lists "
+              "each): " + " ".join(f"#{n}" for n, _ in problems), file=sys.stderr)
     print(f"Done: {n_open} open, {len(issues) - n_open} closed, {len(issues)} total.",
           file=sys.stderr)
 
