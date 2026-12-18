@@ -272,7 +272,7 @@ class HistoryRouter:
         un-dims the bar UNDO icon on the very next frame (a stroke records into a
         History without any journal commit, and the strip cache otherwise only
         rebuilds on a clock tick or zone change). Deliberately EXCLUDES the
-        SD-backed journal check (`_journal_check` reads the journal log -- keying
+        SD-backed journal check (`_journal_both` reads the journal log -- keying
         the per-frame cache on it would cost a disk read per frame); journal-level
         dim flips already invalidate the bar explicitly (`Project._journal`,
         `_journal_walk`). 1 is undo, 2 is redo."""
@@ -355,7 +355,7 @@ class HistoryRouter:
         hist = self.active_history()
         if hist is not None and (hist.can_undo() or self._active_local_pending()):
             return True
-        return self._journal_check(False)
+        return self._journal_both()[0]
 
     def can_redo(self):
         """Read-only counterpart to can_undo() for redo()."""
@@ -365,7 +365,7 @@ class HistoryRouter:
         hist = self.active_history()
         if hist is not None and hist.can_redo():
             return True
-        return self._journal_check(True)
+        return self._journal_both()[1]
 
     def can_both(self):
         """(can_undo(), can_redo()) with the journal read once at most: what
@@ -426,27 +426,11 @@ class HistoryRouter:
             return None
         return None
 
-    def _journal_check(self, redo):
-        """Is there a commit behind (or ahead of) the cursor for this tab's
-        files? The shared `StoreHandle` is the guard: no store, no root or no
-        writes means there is no journal to walk."""
-        ws = self.ws
-        if not self.store.writable() or not ws.cart:
-            return False
-        h = ws.cart.get("h")
-        if not h:
-            return False
-        fn = (moy_catalogue.journal_can_redo if redo
-              else moy_catalogue.journal_can_undo)
-        files = self.active_tab_files()
-        try:
-            return bool(self.store.call(lambda: fn(h, files)))
-        except Exception as exc:  # noqa: BLE001 -- a check failure must never crash the shell
-            print("Moybyte journal check failed:", _err_text(exc))
-            return False
-
     def _journal_both(self):
-        """`_journal_check` for both directions, of one read."""
+        """Is there a commit behind (or ahead of) the cursor for this tab's
+        files, (undo, redo) of one read, kept while the cart, its files and the
+        journals hold. The shared `StoreHandle` is the guard: no store, no root
+        or no writes means there is no journal to walk."""
         ws = self.ws
         if not self.store.writable() or not ws.cart:
             return (False, False)
