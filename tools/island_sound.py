@@ -1,4 +1,17 @@
 #!/usr/bin/env python3
+# Map (grep -n a name to jump there):
+#   pitch                    a frequency as the bank's pitch
+#   Voice                    one of the viewer's voices, as the bank reads it
+#   _moy_noise               the console's noise spectrum, to place a viewer noise on
+#   _noise                   a filtered noise voice as the closest bank noise
+#   _voice                   one viewer voice record as a Voice
+#   _channels                the voices laid onto the four channels
+#   _textured_notes          a paper texture's notes: irregular crackle over a body
+#   _notes                   a voice's notes at a phrase's speed
+#   _phrase                  a channel's run of voices as one phrase
+#   _pack                    the phrases packed into the bank's sounds
+#   chime_pcm                the boot chime's clip
+#   build                    the whole film's bank, from the viewer's records
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Nikola Jovicic
 """Moybyte Island's sound as a cart's sound bank: the viewer's mix

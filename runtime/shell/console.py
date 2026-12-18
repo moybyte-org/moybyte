@@ -4,7 +4,7 @@
 #   Workstation._init_canvases       the system and game canvases
 #   Workstation._init_components     the collaborators every surface reaches through ws
 #   -- the layer stack               the compositor and router's layer list
-#   -- WEB CONSOLE                   forwards to the web collaborator
+#   _build_web                       the browser console switch (web_console.py)
 #   -- top-bar system menu           the bar's menu groups
 #   -- open-cart workspace forwards  Project forwards
 #   -- cart-run forwards             Player forwards
