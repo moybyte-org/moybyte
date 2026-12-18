@@ -60,6 +60,8 @@
 //   'P' mac(6)                a peer added (ESP-NOW sends a unicast only to one)
 //   'R' rate(1)               the PHY rate the frames leave at (wifi_phy_rate_t)
 //   'S' {len(2) mac(6) data}  frames to the air, in order (len little-endian)
+//   'W' {len(2) mac(6) data}  the page's goodbye, replacing the last (none: no
+//                             records), kept while the radio is up (below)
 //
 // and down to it:
 //
@@ -70,7 +72,23 @@
 //                             a signed byte, always negative (a Zero serves on
 //                             its station's channel and never tunes) and the
 //                             longest frame its radio carries
-//   'F' {len(2) mac(6) data}  frames heard, oldest first
+//   'F' {len(2) mac(6) rssi(1) data}  frames heard, oldest first, each
+//                             with the signal the radio measured it at
+//                             (dBm, signed; 127 where it gave none)
+//
+// THE GOODBYE. A page that stops its link says its goodbye itself (the
+// lobby's CLOSE or LEAVE, a live match's BYE: moy_match_stop) before its
+// 'D'. A page that goes without one (its tab closed, navigated away, its
+// browser gone) cannot say it then, so it leaves it here beforehand ('W',
+// moy_match_goodbye's records, said again whenever they change), and the
+// bridge sends it for the page when the page's end of the socket closes (a
+// close frame, or the connection's end) or another page takes the socket,
+// then takes the radio down: the consoles see the page leave at once, as
+// a console that quits. A page that drops its socket to open another (a
+// sign-in, a silence it gave up on) closes it MOY_LIVE_AGAIN, and a socket
+// that falls silent (MOY_LIVE_IDLE_MS) or is revoked says nothing: the page
+// may be back, and its peers' hold and give-up are the protocol's answer to
+// silence (docs/netplay_v1.md §3). 'D' takes the goodbye back.
 //
 // THE DEVICE CHANNEL. A page's handle of a kind its board relays
 // (native/moy_kernel/moy_dev_kinds.h's THE RELAY; the probe's "kinds") is a
@@ -238,6 +256,7 @@ typedef struct {
     uint8_t in[IN_CAP];
     char out[OUT_ALLOC];
     uint8_t rx[MOY_LINK_MAX];
+    uint8_t will[MOY_LINK_WILL];        // the page's goodbye (THE GOODBYE)
 } bufs_t;
 
 typedef struct {
@@ -256,7 +275,9 @@ typedef struct {
     size_t pre;                         // bytes the webhost read past the sign-in, in `in`
     moy_live_req_t *handed;             // ...and the one waiting for the webhost
     int sent_bad;                       // a frame to the page failed (MOY_LIVE_END_SEND)
-    int page_closed;                    // the page's close frame came (MOY_LIVE_END_PAGE)
+    int page_closed;                    // the page's close frame came (MOY_LIVE_END_PAGE),
+                                        // 2 saying MOY_LIVE_AGAIN
+    size_t will_n;                      // the goodbye's bytes in b->will
     moy_live_stats_t stats;
 } live_t;
 
@@ -423,6 +444,7 @@ static void radio_down(void) {
     }
     moy_link_stop();
     L->radio = 0;
+    L->will_n = 0;
     L->stats.radio = 0;
 }
 
@@ -572,6 +594,12 @@ static int message(int ws, uint8_t *p, size_t n) {
         case 'S':
             sends(p + 2, n - 2);
             return 0;
+        case 'W':
+            if (L->radio) {
+                L->will_n = n - 2 <= MOY_LINK_WILL ? n - 2 : 0;
+                memcpy(L->b->will, p + 2, L->will_n);
+            }
+            return 0;
         default:
             return 0;
     }
@@ -584,7 +612,8 @@ static int frames_in(int ws, size_t *n) {
     int k;
     while ((k = moy_ws_next(L->b->in, *n, &at, IN_CAP, &f)) > 0) {
         if (f.op == MOY_WS_CLOSE) {
-            L->page_closed = 1;
+            L->page_closed = f.n >= 2 && ((unsigned)f.p[0] << 8 | f.p[1]) == MOY_LIVE_AGAIN
+                             ? 2 : 1;
             moy_ws_close(ws, 1000, "");
             return -1;
         }
@@ -633,7 +662,11 @@ static int heard(int ws) {
             break;
         }
         L->stats.air_in++;
-        if (n + 8 + (size_t)len > OUT_CAP) {
+        int8_t rssi;
+        if (!moy_link_last_rssi(&rssi)) {
+            rssi = 127;
+        }
+        if (n + 9 + (size_t)len > OUT_CAP) {
             if (say(ws, n) < 0) {
                 return -1;
             }
@@ -642,8 +675,9 @@ static int heard(int ws) {
         o[n] = (uint8_t)len;
         o[n + 1] = (uint8_t)((unsigned)len >> 8);
         memcpy(o + n + 2, mac, 6);
-        memcpy(o + n + 8, L->b->rx, (size_t)len);
-        n += 8 + (size_t)len;
+        o[n + 8] = (uint8_t)rssi;
+        memcpy(o + n + 9, L->b->rx, (size_t)len);
+        n += 9 + (size_t)len;
     }
     return n > 2 ? say(ws, n) : 0;
 }
@@ -809,6 +843,14 @@ static int pump(int ws) {
     }
 }
 
+// THE GOODBYE (above): the page's, to the air for it.
+static void goodbye(void) {
+    if (L->radio && L->will_n > 0) {
+        sends(L->b->will, L->will_n);
+        L->stats.wills++;
+    }
+}
+
 static void serve(int ws) {
     int one = 1;
     setsockopt(ws, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
@@ -816,7 +858,12 @@ static void serve(int ws) {
     struct timeval snd = {MOY_LIVE_SEND_MS / 1000, (MOY_LIVE_SEND_MS % 1000) * 1000};
     setsockopt(ws, SOL_SOCKET, SO_RCVTIMEO, &none, sizeof none);
     setsockopt(ws, SOL_SOCKET, SO_SNDTIMEO, &snd, sizeof snd);
-    L->stats.ends[pump(ws)]++;
+    int why = pump(ws);
+    L->stats.ends[why]++;
+    if ((why == MOY_LIVE_END_PAGE && L->page_closed != 2)
+            || (why == MOY_LIVE_END_CUT && L->cut == 2)) {
+        goodbye();
+    }
     radio_down();
     rq_drop();
     moy_net_free(moy_live_req_take());
@@ -883,6 +930,7 @@ int moy_web_live(int fd, const struct moy_wa_seal *seal, const uint8_t *pre, siz
     }
     L->up_i = L->down_i = 0;
     L->sent_bad = L->page_closed = 0;
+    L->will_n = 0;
     L->gen++;
     L->cut = 0;
     L->heard = L->said = moy_net_ms();

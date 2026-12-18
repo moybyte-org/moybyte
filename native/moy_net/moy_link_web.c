@@ -15,7 +15,9 @@
 // The page's address on the air is its board's (the 'H' state; the /live
 // probe tells the page's Python before the socket opens), and its
 // channel the board's, always pinned: a Zero serves its page on its
-// station's channel, so the link never tunes.
+// station's channel, so the link never tunes. A frame's signal is the one
+// the board's radio measured ('F' carries it), so the page's lobby shows a
+// peer's as a console's does.
 
 #if defined(MOY_NET_LIVE_PAGE) && MOY_NET_LIVE_PAGE
 
@@ -27,6 +29,8 @@
 #define MSG_MAX 1400                    // one 'S' plaintext, at most: a frame's on the socket
 #define RING 16384
 #define PEERS 8
+#define RECS (RING / MOY_LINK_REC)     // the most records the ring holds
+#define NO_RSSI 127                     // 'F''s signal byte where the radio gave none
 
 static struct {
     int open, want, state, up, err, ch, rate, npeers;
@@ -38,8 +42,15 @@ static struct {
     size_t s_at;                        // the open 'S' plaintext's length field, or OUT_CAP
     moy_link_ring_t ring;
     uint8_t buf[RING];
+    // each record's signal, in the ring's order: a put that took one, and
+    // only that, adds one, so the two never part
+    int8_t rssi[RECS];
+    uint32_t rssi_head, rssi_n;
+    int8_t last_rssi;                   // the record moy_link_recv returned last, or NO_RSSI
+    uint8_t will[MOY_LINK_WILL];
+    size_t will_n;                      // the goodbye the board holds
     moy_link_web_info_t info;
-} P = {.rate = -1, .s_at = OUT_CAP};
+} P = {.rate = -1, .s_at = OUT_CAP, .last_rssi = NO_RSSI};
 
 // The device channel's half (moy_dev_web.c): weak, for a page built with the
 // link alone (tests/test_live_link.py's).
@@ -88,6 +99,15 @@ static void again(void) {
     for (int i = 0; i < P.npeers; i++) {
         say('P', P.peers[i], 6);
     }
+    if (P.will_n) {
+        say('W', P.will, P.will_n);
+    }
+}
+
+static void ring_reset(void) {
+    P.ring.head = P.ring.used = 0;
+    P.rssi_head = P.rssi_n = 0;
+    P.last_rssi = NO_RSSI;
 }
 
 // A hold taken before the socket opened is said when it does: the page's
@@ -112,9 +132,10 @@ void moy_link_stop(void) {
         P.want = 0;
         P.npeers = 0;
         P.rate = -1;
+        P.will_n = 0;                   // the 'D' takes the board's with it
         say('D', NULL, 0);
     }
-    P.ring.head = P.ring.used = 0;
+    ring_reset();
 }
 
 int moy_link_rate(int rate) {
@@ -213,12 +234,38 @@ int moy_link_recv(uint8_t mac[6], uint8_t *data, uint32_t cap) {
     if (P.ring.buf == NULL) {
         return -1;
     }
-    return moy_link_ring_get(&P.ring, mac, data, cap);
+    int n = moy_link_ring_get(&P.ring, mac, data, cap);
+    P.last_rssi = NO_RSSI;
+    if (n >= 0 && P.rssi_n > 0) {
+        P.last_rssi = P.rssi[P.rssi_head];
+        P.rssi_head = (P.rssi_head + 1) % RECS;
+        P.rssi_n--;
+    }
+    return n;
 }
 
 bool moy_link_last_rssi(int8_t *out) {
-    (void)out;
-    return false;
+    if (P.last_rssi == NO_RSSI) {
+        return false;
+    }
+    if (out != NULL) {
+        *out = P.last_rssi;
+    }
+    return true;
+}
+
+void moy_link_web_will(const uint8_t *recs, size_t n) {
+    if (!P.want || n > MOY_LINK_WILL
+            || (n == P.will_n && (n == 0 || memcmp(recs, P.will, n) == 0))) {
+        return;
+    }
+    if (n) {
+        memcpy(P.will, recs, n);
+    }
+    P.will_n = n;
+    if (P.open) {
+        say('W', P.will, P.will_n);
+    }
 }
 
 void moy_link_stats(moy_link_stats_t *s) {
@@ -274,15 +321,16 @@ void moy_link_web_give(const uint8_t *p, size_t n) {
         return;
     }
     size_t at = 2;
-    while (n - at >= 8) {
+    while (n - at >= 9) {
         size_t len = (size_t)p[at] | (size_t)p[at + 1] << 8;
-        if (n - at - 8 < len) {
+        if (n - at - 9 < len) {
             return;
         }
-        if (P.want) {
-            moy_link_ring_put(&P.ring, p + at + 2, p + at + 8, (uint32_t)len);
+        if (P.want && moy_link_ring_put(&P.ring, p + at + 2, p + at + 9, (uint32_t)len)) {
+            P.rssi[(P.rssi_head + P.rssi_n) % RECS] = (int8_t)p[at + 8];
+            P.rssi_n++;
         }
-        at += 8 + len;
+        at += 9 + len;
     }
 }
 

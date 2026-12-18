@@ -18,7 +18,10 @@ MOYBYTE_GLASS_PEER_PORT), driven through tools/board.py.
   console's game on the Multiplayer screen. The console starts once its guest
   is ready; the match plays MATCH_HOLD_S more, both report checkpoints and
   no desync, the page's live socket never drops and no notice of the link
-  shows on its screen.
+  shows on its screen. Each side's lobby rows show the other's signal: the
+  page's the one its Zero's radio measured the console at, the console's
+  the Zero's own. Then the page goes (navigated away): its Zero says its
+  goodbye for it, and the console's match ends at once.
 
   MOY PARTY PACK. The Zero's page and the console run Moy Party Pack (a
   Lua cart talking on the radio link's port 42, not a match): one hosts, the
@@ -275,6 +278,16 @@ def test_the_page_plays_a_match_against_a_console(zero, mirror, match_carts, car
             air = r.eval("__import__('moy_net').live_stats()[4:7]")
         joined, formed, page = (_tagged(out, t) for t in ("JOINED", "FORMED", "PLAYED"))
         deck = _partner_py("ws.link.stats()")
+        # THE GOODBYE: the page goes, and its Zero says so for it.
+        with zero.quiet() as r:
+            wills = r.eval("__import__('moy_net').live_stats()[23]")
+        zero.browser().leave()
+        left = time.monotonic()
+        _until("the %s's match ended once the page went" % glass.PEER,
+               lambda: _partner_py("ws.link.stats()['match'] is None"), 20, every=0.5)
+        gone_s = time.monotonic() - left
+        with zero.quiet() as r:
+            said = r.eval("__import__('moy_net').live_stats()[23]") - wills
     finally:
         stop.set()
         _partner("tail", "1", "--send", "link leave", "--grep", "LINK|REMOTE")
@@ -300,6 +313,18 @@ def test_the_page_plays_a_match_against_a_console(zero, mirror, match_carts, car
     assert pm["desync"] is None and dm["desync"] is None, (pm, dm)
     assert live["drops"] == formed["live"]["drops"], "the live socket dropped in the match"
     assert not page["notice"], "a notice over the match: %s" % (page["notice"],)
+    # The relay's signal: each side's row of the other carries one, a real
+    # dBm reading, never a stand-in.
+    theirs = [r for r in page["stats"]["peers"] if r[1] != "web"]
+    ours = [r for r in deck["peers"] if r[1] == "web"]
+    for rows, whose in ((theirs, "the page's row of the console"),
+                        (ours, "the console's row of the page")):
+        assert rows and all(isinstance(r[4], int) and -100 <= r[4] <= -10 for r in rows), \
+            "%s shows a signal: %s" % (whose, rows)
+    print("signal: the page hears the %s at %s dBm, the %s the Zero at %s dBm; its match "
+          "ended %.1f s after the page went" % (glass.PEER, [r[4] for r in theirs], glass.PEER,
+                                                [r[4] for r in ours], gone_s))
+    assert said == 1, "the Zero said the page's goodbye once (%d)" % said
 
 
 PARTY = ROOT / "tests" / "fixtures" / "partypack.moy"

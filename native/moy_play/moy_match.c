@@ -262,15 +262,26 @@ bool moy_lockstep_gate(moy_match_t *m, uint32_t now, bool due) {
     return true;
 }
 
+// The BYE a live, bound session says as the console lets go of it, into
+// p[3]; 0 where there is none.
+static size_t bye_frame(const moy_match_t *m, uint8_t p[3]) {
+    if (!m->s.live || !m->s.bound) {
+        return 0;
+    }
+    p[0] = MOY_MATCH_PROTO;
+    p[1] = MOY_MATCH_T_BYE;
+    p[2] = m->s.session;
+    return 3;
+}
+
 void moy_lockstep_close(moy_match_t *m) {
     moy_lockstep_t *s = &m->s;
-    if (s->live && s->bound) {
-        // The console lets go of a live match: the peer hears it now rather
-        // than stalling to GIVE_UP. A few copies, the air having no ack.
-        uint8_t bye[3] = {MOY_MATCH_PROTO, MOY_MATCH_T_BYE, s->session};
-        for (int i = 0; i < MOY_MATCH_BYE_SENDS; i++) {
-            broadcast(m, bye, sizeof(bye));
-        }
+    // The console lets go of a live match: the peer hears it now rather
+    // than stalling to GIVE_UP. A few copies, the air having no ack.
+    uint8_t bye[3];
+    size_t n = bye_frame(m, bye);
+    for (int i = 0; n > 0 && i < MOY_MATCH_BYE_SENDS; i++) {
+        broadcast(m, bye, n);
     }
     tape_clear(s->mine_f);
     tape_clear(s->theirs_f);
@@ -1036,27 +1047,52 @@ static void send_lobby_ready(moy_match_t *m) {
     broadcast(m, p, sizeof(p));
 }
 
-static void send_lobby_leave(moy_match_t *m) {
-    uint8_t p[13];
+// What leaving the lobby says (moy_match_lobby_leave): a host's CLOSE, a
+// guest's LEAVE while its host has not closed, into p[13]; its length, 0
+// with nothing to say.
+static size_t lobby_leave_frame(const moy_match_t *m, uint8_t p[13]) {
+    if (m->lobby.role != MOY_LOBBY_HOST
+            && (m->lobby.role != MOY_LOBBY_GUEST || m->lobby.closed)) {
+        return 0;
+    }
     p[0] = MOY_MATCH_PROTO;
     p[1] = MOY_MATCH_T_LOBBY;
-    p[2] = MOY_LOBBY_LEAVE;
     put32(p + 3, m->lobby.id);
+    if (m->lobby.role == MOY_LOBBY_HOST) {
+        p[2] = MOY_LOBBY_CLOSE;
+        return 7;
+    }
+    p[2] = MOY_LOBBY_LEAVE;
     memcpy(p + 7, m->lobby.host_mac, 6);
-    for (int i = 0; i < MOY_MATCH_BYE_SENDS; i++) {
-        broadcast(m, p, sizeof(p));
+    return 13;
+}
+
+static void send_lobby_leave(moy_match_t *m) {
+    uint8_t p[13];
+    size_t n = lobby_leave_frame(m, p);
+    for (int i = 0; n > 0 && i < MOY_MATCH_BYE_SENDS; i++) {
+        broadcast(m, p, n);
     }
 }
 
-static void send_lobby_close(moy_match_t *m) {
-    uint8_t p[7];
-    p[0] = MOY_MATCH_PROTO;
-    p[1] = MOY_MATCH_T_LOBBY;
-    p[2] = MOY_LOBBY_CLOSE;
-    put32(p + 3, m->lobby.id);
-    for (int i = 0; i < MOY_MATCH_BYE_SENDS; i++) {
-        broadcast(m, p, sizeof(p));
+// `n` bytes of frame `f` to the broadcast address as `copies` records
+// {len(2) mac(6) frame} at out[at, cap): the new end, `at` where they do not fit.
+static size_t goodbye_put(uint8_t *out, size_t cap, size_t at, const uint8_t *f, size_t n,
+                          int copies) {
+    for (int i = 0; n > 0 && i < copies && at + 8 + n <= cap; i++) {
+        out[at] = (uint8_t)n;
+        out[at + 1] = (uint8_t)(n >> 8);
+        memcpy(out + at + 2, MOY_MATCH_BROADCAST, 6);
+        memcpy(out + at + 8, f, n);
+        at += 8 + n;
     }
+    return at;
+}
+
+size_t moy_match_goodbye(const moy_match_t *m, uint8_t *out, size_t cap) {
+    uint8_t f[13];
+    size_t at = goodbye_put(out, cap, 0, f, lobby_leave_frame(m, f), MOY_MATCH_BYE_SENDS);
+    return goodbye_put(out, cap, at, f, bye_frame(m, f), MOY_MATCH_BYE_SENDS);
 }
 
 static void send_lobby_back(moy_match_t *m, const uint8_t dst[6]) {
@@ -1227,11 +1263,7 @@ void moy_match_lobby_back(moy_match_t *m) {
 }
 
 void moy_match_lobby_leave(moy_match_t *m) {
-    if (m->lobby.role == MOY_LOBBY_HOST) {
-        send_lobby_close(m);
-    } else if (m->lobby.role == MOY_LOBBY_GUEST && !m->lobby.closed) {
-        send_lobby_leave(m);
-    }
+    send_lobby_leave(m);
     if (m->s.live) {
         moy_match_end(m);
     }

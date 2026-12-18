@@ -356,8 +356,14 @@ signal. The board keeps no lobby state of its own; a C3's room stays the
 relay's ring (`firmware/esp32c3_zero/README.md`).
 
 - **A page that closes ends its part.** Its socket's drop takes the radio
-  down (§5 of netplay_v1); the page says CLOSE or LEAVE on `pagehide` where
-  the browser lets it, and otherwise its silence ends it for its peers: a
+  down (§5 of netplay_v1). The page cannot speak once it goes (its worker
+  ends with it at `pagehide`), so it leaves its goodbye with its board
+  beforehand (`moy_match_goodbye`: CLOSE or LEAVE, and a live match's BYE),
+  and the board says it the moment the page's end of the socket closes or
+  another page takes it (`native/moy_net/moy_live.c`, THE GOODBYE): its
+  peers see it leave at once, as a console that quits. A page that only
+  reconnects (it closes `MOY_LIVE_AGAIN`) and a socket that falls silent
+  say nothing; silence ends the page for its peers as it does a console: a
   lobby's after `MOY_MATCH_LOBBY_HOLD_MS`, a match's by its give-up.
 - **An invitation to a Zero** is asked on its page while one is connected.
   With none, its radio service, where it runs, declines it as it declines a
@@ -473,7 +479,9 @@ consoles): the lockstep session has two slots.
   leaves; a stop from either side).
 - **F. The page through a Zero.** The relay's RSSI, CLOSE on `pagehide`, an
   invitation to a Zero with no page declined. Pins:
-  `tests/test_web_link_e2e.py` and `tests/test_live_link.py`.
+  `tests/test_web_link_e2e.py`, `tests/test_web_live_e2e.py` and
+  `tests/test_live_link.py`, and on glass the pair stage's match
+  (`tests/glass/test_pair.py`).
 
 ## 7. Settled owner decisions (2026-11-29)
 

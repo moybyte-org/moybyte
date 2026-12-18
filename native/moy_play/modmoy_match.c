@@ -156,6 +156,13 @@ static mp_obj_t mt_lobby_leave(mp_obj_t self) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mt_lobby_leave_obj, mt_lobby_leave);
 
+// goodbye() -> bytes: what stopping would say now (moy_match_goodbye).
+static mp_obj_t mt_goodbye(mp_obj_t self) {
+    uint8_t buf[MOY_MATCH_GOODBYE_MAX];
+    return mp_obj_new_bytes(buf, moy_match_goodbye(M(self), buf, sizeof(buf)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mt_goodbye_obj, mt_goodbye);
+
 static mp_obj_t mt_lobby_info(mp_obj_t self) {
     const moy_lobby_t *l = &M(self)->lobby;
     if (l->role == MOY_LOBBY_NONE) {
@@ -613,6 +620,7 @@ static const mp_rom_map_elem_t match_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_lobby_start), MP_ROM_PTR(&mt_lobby_start_obj) },
     { MP_ROM_QSTR(MP_QSTR_lobby_back), MP_ROM_PTR(&mt_lobby_back_obj) },
     { MP_ROM_QSTR(MP_QSTR_lobby_leave), MP_ROM_PTR(&mt_lobby_leave_obj) },
+    { MP_ROM_QSTR(MP_QSTR_goodbye), MP_ROM_PTR(&mt_goodbye_obj) },
     { MP_ROM_QSTR(MP_QSTR_lobby_info), MP_ROM_PTR(&mt_lobby_info_obj) },
     { MP_ROM_QSTR(MP_QSTR_pause), MP_ROM_PTR(&mt_pause_obj) },
     { MP_ROM_QSTR(MP_QSTR_poll), MP_ROM_PTR(&mt_poll_obj) },

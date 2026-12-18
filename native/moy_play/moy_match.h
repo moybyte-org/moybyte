@@ -694,6 +694,16 @@ void moy_match_start(moy_match_t *m, const uint8_t mac[6]);
 void moy_match_set_frame(moy_match_t *m, uint32_t n);
 // The match ends and the peers are forgotten; the caller takes the radio down.
 void moy_match_stop(moy_match_t *m);
+// THE GOODBYE: what moy_match_stop would say now -- the lobby's CLOSE (a
+// host) or LEAVE (a guest whose host has not closed), then a live, bound
+// match's BYE -- each MOY_MATCH_BYE_SENDS times, as records {len(2)
+// little-endian, mac(6), frame} to the broadcast address in out[0, cap):
+// their bytes, 0 with nothing to say (MOY_MATCH_GOODBYE_MAX hold them all).
+// A page a Zero serves leaves them with its board, which says them for it
+// if the page goes without stopping its link (native/moy_net/moy_live.c,
+// THE GOODBYE).
+size_t moy_match_goodbye(const moy_match_t *m, uint8_t *out, size_t cap);
+#define MOY_MATCH_GOODBYE_MAX (MOY_MATCH_BYE_SENDS * (8 + 13 + 8 + 3))
 // What this console sits on: `cart` ("" at the launcher) and `state` (0 idle,
 // 1 in a cart; a live match reads 2 whatever is asked). Beacons at once.
 void moy_match_announce(moy_match_t *m, const char *cart, int state);
