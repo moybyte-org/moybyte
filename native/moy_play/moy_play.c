@@ -204,6 +204,8 @@ static bool watch_end(void) {
     return fired;
 }
 
+#define STACK_EVERY 64u
+
 uint32_t moy_play_stack_free(void) {
 #ifdef MOY_ON_BOARD
     return (uint32_t)uxTaskGetStackHighWaterMark(NULL) * (uint32_t)sizeof(StackType_t);
@@ -837,8 +839,14 @@ int moy_play_frame(uint32_t run, uint8_t ticks, float dt, bool render, uint32_t 
             break;
         }
     }
-    r->info.frames++;
-    r->info.stack_frame = moy_play_stack_free();
+    // The reading walks the task's stack from its far end to the first byte
+    // ever written (FreeRTOS's fill check), the most of a light frame's cost:
+    // taken at the first frame and every STACK_EVERY after. The mark is the
+    // task's lifetime minimum, so a frame between readings that went deeper
+    // shows at the next.
+    if (r->info.frames++ % STACK_EVERY == 0u) {
+        r->info.stack_frame = moy_play_stack_free();
+    }
     int w = 0, h = 0;
     int v = moycore_run_view(&moycore_RUN.c, &w, &h);
     if (v != r->view || (v && (w != r->view_w || h != r->view_h))) {
