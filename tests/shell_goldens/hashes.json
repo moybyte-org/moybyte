@@ -593,10 +593,10 @@
   "p4_1024x600_cs2_fs1_setup": {
     "setup_hello": "0d532b8020bacaa1baf8323bbb77ecf0d990d4b13cc99f99e01af9a6f8b78c28",
     "setup_kids": "32495d8a2911d582b64ccef58c44f833641eef3d8d5953340f75b3f0b04faf49",
-    "setup_look": "9e3b587ceb0bfb4d278ca471699b5cd4d99cb45a6f00e8c99f7596198b930a9f",
+    "setup_look": "bc98be000f3deb6fb07a19ff41bacdaf15fed7170cf6df31ca96947c6ab29e52",
     "setup_make": "e60d3d174eacb89051baf481d742e9057748418ababed6007afa3f23044be86e",
     "setup_name": "958689186dfe37d79051cefba46ccba86ceee1f7358a90538b489fa769becb9e",
-    "setup_password": "850863888796465f5c396b8a106f206bd64890254e1b3dae880c9fdc00229c00",
+    "setup_password": "fd70ca1da22724e71483c0013517cf09f614f69f197dcd3f7f2e4c8fd6934be5",
     "setup_wifi": "079d364b479c9314392dff9005f903627fbc355300cb601379a0351bb0e0faf3"
   },
   "p4_1024x600_cs2_fs1_sidebar": {
@@ -1253,10 +1253,10 @@
   "tdeck_320x240_fs1_setup": {
     "setup_hello": "34bd46cdb80edbf851d3a4b44cd24000c16715bfbd60a75943a2fce57a46f645",
     "setup_kids": "b7927fab0df38a4d677d52f24d95067cc9daa8364721dda8f593ab8fb77a785f",
-    "setup_look": "937fd62ef194980654743fa29ab4e754ceebbdd8f6e5758c975289ef288bec19",
+    "setup_look": "8d88f329be40b461fabb13d68eb1e66a2fdd01359da4653df245bc1db84fec88",
     "setup_make": "5cfd5e40041a31bee05213452974e19c864fc0a3117b585e48e84ca3214b9899",
     "setup_name": "cda1d06b70555c3ac2d8c1c35a8f3d0fc813e1589b8a3ff98e7100ffd35ec4f1",
-    "setup_password": "24b0354c7dc27f5a4769586f227c1f590fbe4968baa25a273b9275535c1b6dd2",
+    "setup_password": "84de7ae5efdf7a9f9fde371dc228cef96e794d64b31b130766e17714bbcc4119",
     "setup_wifi": "5335f4621db454f26bdb11ee8565a846ad834bc3eb4619a8c2de2c818820249d"
   },
   "tdeck_320x240_fs1_sidebar": {

@@ -106,6 +106,36 @@ TAPS = {
         "add a rule": (4, 0),
         "play it": (1, 6),                # Play; Right held as Z is pressed five times
     },
+    # Through the desk: the setup's Make put off, the first make found on
+    # the desk's Projects (touch on a kids desk, keyboard on the grown-up one).
+    "touch desk": {
+        "boot": (0, 0),
+        "hello": (1, 0),                  # Start
+        "pick a look": (1, 0),            # Next
+        "skip wi-fi": (1, 0),             # Skip
+        "name the console": (5, 0),       # Shift, 3 letters, Enter
+        "skip the password": (1, 0),      # Skip
+        "a kids desk": (2, 0),            # its switch, Next
+        "not now": (1, 0),                # Not now: the desk
+        "open projects": (1, 0),          # the desk's Projects
+        "change moy's jump": (2, 0),      # Moy's Jump's card, Change
+        "add a rule": (4, 0),
+        "play it": (7, 0),
+    },
+    "keyboard desk": {
+        "boot": (0, 0),
+        "hello": (1, 0),
+        "pick a look": (1, 0),
+        "skip wi-fi": (1, 0),
+        "name the console": (0, 4),       # 3 letters, Enter
+        "skip the password": (1, 0),
+        "keep the full desk": (1, 0),     # Skip
+        "not now": (1, 0),
+        "open projects": (1, 0),
+        "change moy's jump": (2, 0),
+        "add a rule": (4, 0),
+        "play it": (1, 6),
+    },
     "tdeck": {
         "boot": (0, 0),
         "hello": (0, 1),                  # Enter on Start
@@ -547,6 +577,110 @@ def _first_ten_minutes(j):
         assert made != f.read(), "the rule is saved in the kid's copy"
 
 
+def _through_the_desk(j):
+    """The setup's Make put off ("Not now"), then the first make found on
+    the desk as a stranger finds it: the desk's Projects, Moy's Jump's
+    card, Change, which opens the kid's own copy (the built-in stays as
+    it shipped), one rule and Play. Touch on a kids desk, the keyboard and
+    mouse on the grown-up one. Milestones: the setup done, on the desk, a
+    game made (the one cart of the kid's own), the game running."""
+    ws = j.ws
+    sl = ws.settings_layer
+    kids = j.hand == "touch"
+
+    j.step("boot")
+    j.until(lambda: ws.screen == "settings" and sl.page == "setup", "the setup over the desk")
+    j.frame(2)
+    j.step("hello")
+    j.tap(*j.setup("next", "Start"))
+    j.until(lambda: setup_ui.s.step == "look", "the looks")
+    j.frame(2)
+    j.step("pick a look")
+    j.tap(*j.setup("next", "Next"))
+    j.until(lambda: setup_ui.s.step == "wifi", "the Wi-Fi step")
+    j.frame(2)
+    j.step("skip wi-fi")
+    j.tap(*j.setup("next", "Skip"))
+    j.until(lambda: setup_ui.s.step == "name" and ws.input_policy.typing(),
+            "the Name field typing")
+    j.step("name the console")
+    j.type("Moy")
+    j.until(lambda: setup_ui.s.step == "password", "the password step")
+    assert ws.system.get("name") == "Moy"
+    j.frame(2)
+    j.step("skip the password")
+    j.tap(*j.setup("next", "Skip"))
+    j.until(lambda: setup_ui.s.step == "kids", "the kids desk step")
+    j.frame(2)
+    if kids:
+        j.step("a kids desk")
+        j.tap(*j.setup("kids", "the Kids desk switch"))
+        j.until(lambda: ws.kids_desk, "the kids desk on")
+        j.frame(2)
+        j.tap(*j.setup("next", "Next"))
+    else:
+        j.step("keep the full desk")
+        j.tap(*j.setup("next", "Skip"))
+    j.until(lambda: setup_ui.s.step == "make", "the Make step")
+    j.frame(2)
+
+    j.step("not now")
+    j.tap(*j.setup("next", "Not now"))
+    # The setup done: Settings gone, nothing made, the desk as chosen.
+    j.until(lambda: "settings" not in ws.wm.windows and ws.wm.desk_open(), "the desk")
+    assert sl.page != "setup" and ws.system.get("setup") is None
+    assert not any(ws.carts.is_own(c) for c in ws.carts.all), "Not now makes nothing"
+    # On the desk: the column the desk chose, Projects among it.
+    icons = [lab for _k, _b, _lr, lab, _c in ws.wm._backdrop_layer._icon_rects()]
+    assert "Projects" in icons, icons
+    assert ("Terminal" not in icons) == kids, icons
+    j.frame(2)
+
+    j.step("open projects")
+    j.tap(*j.desk_icon("Projects"))
+    j.until(lambda: "projects" in ws.wm.windows and ws.projects_grid.tab == "make",
+            "Projects on Make")
+    j.frame(2)
+
+    j.step("change moy's jump")
+    j.tap(*j.card("Moy's Jump"))
+    j.until(lambda: (ws.projects_grid.selected() or {}).get("title") == "Moy's Jump",
+            "Moy's Jump picked")
+    j.frame(2)
+    j.tap(*j.verb("change"))
+    j.until(lambda: getattr(ws, "editor_app", None) is not None and ws.editor_app.junior
+            and ws.cart.get("title") == JUMP_COPY, "the kid's copy in Editor Junior")
+    _own_jump(ws)
+    j.until(lambda: ws.editor_app.playing(), "the game beside the rules")
+    jr = ws.editor_desk.junior_view()
+    assert jr.level == 1, "the copy opens on Level 2, the gap"
+    j.frame(4)
+
+    j.step("add a rule")
+    j.tap(*j.tile(("rule", -1, -1)))
+    j.until(lambda: jr.pick is not None, "the triggers")
+    j.tap(*j.tile(("pick", "press:a")))
+    j.until(lambda: [s.when for s in jr.strips()] == ["held:lr", "press:a", "always"],
+            "the A rule")
+    j.tap(*j.tile(("add", 1, -1)))
+    j.until(lambda: jr.pick is not None, "the actions")
+    j.tap(*j.tile(("pick", "jump")))
+    j.until(lambda: jr.pick is None and jr.restarted, "the jump kept and the level restarted")
+
+    j.step("play it")
+    j.tap(*j.tile(("play",)))
+    j.until(lambda: not ws.editor_app.playing() and ws.run.player.ns.get("level") == 1,
+            "the game full screen")
+    ns = ws.run.player.ns
+    j.frame(10)
+    _over_the_gap(j, ns)
+    assert ns["level"] == 2, "Level 3: the gap was jumped"
+    _built_in_as_shipped(ws)
+    owns = [c["path"] for c in ws.carts.all if ws.carts.is_own(c)]
+    assert owns == [ws.cart["path"]], owns
+    j.end()
+
+
 def _own_jump(ws):
     """What the setup's Make opened is the kid's own copy of Moy's Jump, made
     on the console and opening in the Editor the built-in names."""
@@ -783,6 +917,18 @@ def test_the_first_ten_minutes_on_a_p4(tmp_path, capfd, hand):
     assert {s[0]: (s[1], s[2]) for s in j.log} == TAPS[hand], j.table()
 
 
+@pytest.mark.parametrize("hand", ["touch", "keyboard"])
+def test_the_first_ten_minutes_through_the_desk(tmp_path, capfd, hand):
+    j = Journey(tmp_path, hand)
+    _through_the_desk(j)
+    out = capfd.readouterr()
+    with capfd.disabled():
+        print("\nthe first ten minutes through the %s desk, by %s:\n%s" % (
+            "kids" if hand == "touch" else "grown-up", hand, j.table()))
+    assert "Traceback" not in out.out + out.err, out.out + out.err
+    assert {s[0]: (s[1], s[2]) for s in j.log} == TAPS[hand + " desk"], j.table()
+
+
 @pytest.mark.parametrize("mode", ["drop", "refuse"])
 @pytest.mark.parametrize("hand", ["tdeck", "touch"])
 def test_the_first_ten_minutes_under_the_chaos_lever(tmp_path, capfd, hand, mode):
@@ -808,3 +954,27 @@ def test_the_first_ten_minutes_under_the_chaos_lever(tmp_path, capfd, hand, mode
     now = mm.stats()
     pulled = now[10] - was[10] if mode == "drop" else now[9] - was[9]
     assert pulled > 0, "the lever reached no cache"
+
+
+def test_the_starter_is_made_once(tmp_path):
+    """Moy's Jump's Change and the setup's Make open one copy, the kid's
+    own, however often: the first is remembered (`Home.own_starter`), a
+    removed one is made again, and the built-in is never opened to change."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
+                                    font_scale=1, windowed=True, panel_diagonal_in=7.0)
+    ship_shelf(ws, "device")
+    opened = []
+    ws.open_in_editor = lambda cart, *a, **k: opened.append(cart["path"])
+    g = ws.launcher
+    starter = ws.home.starter()
+    g.sel = [it.get("path") for it in g.items].index(starter["path"])
+    ws.home.change_selected(g)
+    ws.home.change_selected(g)
+    assert len(set(opened)) == 1 and opened[0] != starter["path"], opened
+    owns = [c["path"] for c in ws.carts.all if ws.carts.is_own(c)]
+    assert owns == opened[:1], owns
+    assert ws.home.own_starter()["path"] == opened[0]
+    ws.carts.delete(ws.home.own_starter())
+    assert not any(ws.carts.is_own(c) for c in ws.carts.all)
+    again = ws.home.own_starter()
+    assert again is not None and ws.carts.is_own(again) and os.path.isdir(again["path"])
