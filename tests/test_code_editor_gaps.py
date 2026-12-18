@@ -656,7 +656,7 @@ def test_autocomplete_popup_pick(tmp_path):
     drv.frame(DT)
     _row_tap(ws, drv, ("cand", "circ"))             # tap the first candidate
     assert not cl._cmp_open
-    assert ws.editor.lines == ["circ()"]           # a verb is written as its call
+    assert ws.editor.lines == ["circ(cx, cy, r, c)"]   # a verb is written as its call
 
 
 def test_autocomplete_with_no_word_lists_every_name(tmp_path):

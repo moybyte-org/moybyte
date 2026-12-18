@@ -301,6 +301,7 @@ class moy_kbd_t(_c.Structure):
         ("stat_max_raw", _c.c_bool),
         ("raw_text", _c.c_bool),
         ("typing", _c.c_int16),
+        ("sym_tap", _c.c_bool),
     ]
 
 

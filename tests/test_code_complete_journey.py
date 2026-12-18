@@ -56,10 +56,12 @@ def test_enter_writes_a_verb_as_a_call_and_the_status_names_its_argument(tmp_pat
     assert s.cand_sig.startswith("spr(n, x, y") and s.cand_doc
     kb.tap(0x0D)
     kb.frame()
-    assert ed.lines[1] == "spr()" and ed.col == 4
+    assert ed.lines[1] == "spr(n, x, y)" and ed.selected_text() == "n"   # its arguments to fill in
     assert s.call_hint.startswith("spr(n, x, y") and s.call_hint.endswith("· n")
-    _type(kb, "1,")
-    assert s.call_hint.endswith("· x")
+    _type(kb, "1")
+    kb.tap(0x09)
+    kb.frame()
+    assert ed.selected_text() == "x" and s.call_hint.endswith("· x")
     kb.tap(mi.KEY_END)
     kb.frame()
     assert s.call_hint == ""
@@ -81,7 +83,7 @@ def test_the_key_typed_in_the_frame_after_an_accept_is_the_texts(tmp_path, path,
     kb.frame()
     kb.up(ord("1"))
     kb.frame()
-    assert ed.lines[1] == "spr(1)" and ws.code_layer.s.over == "none"
+    assert ed.lines[1] == "spr(1, x, y)" and ws.code_layer.s.over == "none"
 
 
 def test_tab_takes_the_row_the_arrows_reached_and_esc_or_left_close_it(tmp_path, path, where):
@@ -94,7 +96,7 @@ def test_tab_takes_the_row_the_arrows_reached_and_esc_or_left_close_it(tmp_path,
     assert ws.code_layer.s.cand_sig.startswith("circb(")
     kb.tap(0x09)
     kb.frame()
-    assert ed.lines[1] == "circb()"
+    assert ed.lines[1] == "circb(cx, cy, r, c)"
     ed.lines[1] = ""
     ed.row, ed.col = 1, 0
     _type(kb, "ci")
@@ -114,7 +116,7 @@ def test_a_dot_lists_the_members_and_ctrl_space_lists_every_name(tmp_path, path)
     assert _words(ws)[0] == "sqrt"
     kb.tap(0x0D)
     kb.frame()
-    assert ed.lines[2] == "math.sqrt()"
+    assert ed.lines[2] == "math.sqrt(x)"
     ed.lines[2] = ""
     ed.row, ed.col = 2, 0
     kb.tap(ord(" "), mi.CTRL)
@@ -154,7 +156,7 @@ def test_a_tap_on_a_row_writes_it_and_the_list_leaves_no_pixels(tmp_path):
     drv.frame(DT)
     drv.frame(DT)
     _row_tap(ws, drv, ("cand", "spr"))
-    assert ed.lines[1] == "spr()" and cl.s.over == "none"
+    assert ed.lines[1] == "spr(n, x, y)" and cl.s.over == "none"
     drv.frame(DT)
     shown = bytes(ws.glass_canvas.to_rgb888())
     cl._host.whole()                       # the frame a whole redraw draws
@@ -194,3 +196,56 @@ def test_the_dot_symbol_key_lists_the_members(tmp_path):
     drv.touch_up()
     drv.frame(DT)
     assert ed.lines[1] == "math." and _words(ws)[0] == "acos"
+
+
+def test_a_sym_tap_on_the_tdeck_lists_every_name_and_sym_with_a_key_types_its_symbol(tmp_path):
+    """The T-Deck's keyboard has no Ctrl: Sym pressed and let go alone is its
+    Ctrl+Space (moy_kbd.c, THE SYM TAP), from the matrix through the
+    console's router; Sym held with W still types W's symbol, and lists
+    nothing."""
+    from test_system_key import tdeck_keys
+    ws = _ws(tmp_path)
+    drv = _enter_code(ws)
+    ws.editor.set_text("hero = 1\n")
+    ed = ws.editor
+    ed.row, ed.col = 1, 0
+    drv.frame(DT)
+    key = tdeck_keys(ws)
+    key()
+    key(d0=0x04)                    # Sym
+    key(d0=0x06)                    # and W: Sym+W types '1'
+    key(d0=0x04)
+    key()
+    drv.frame(DT)
+    assert ed.lines[1] == "1" and ws.code_layer.s.over == "none"
+    ed.set_line(1, "")
+    ed.row, ed.col = 1, 0
+    key(d0=0x04)
+    key()                           # Sym alone, let go: the list of every name
+    drv.frame(DT)
+    assert ws.code_layer.s.over == "complete" and "hero" in _words(ws)
+    assert ed.lines[1] == ""
+
+
+@pytest.mark.parametrize("step", (9, 13), ids=("tab", "enter"))
+def test_an_accepted_call_fills_in_its_arguments_and_tab_steps_through_them(tmp_path, path, where,
+                                                                          step):
+    """A call is written with the arguments its signature asks for, the first
+    selected: what is typed replaces it, Tab (or Enter, the T-Deck's key)
+    selects the next, and after the last the caret is past the bracket and
+    the keys are the text's again."""
+    ws, kb, ed = _open(tmp_path, path, where, "def blit(img, x, y=0):\n    pass\n")
+    _type(kb, "bli")
+    kb.tap(0x0D)
+    kb.frame()
+    assert ed.lines[2] == "blit(img, x)" and ed.selected_text() == "img"
+    _type(kb, "hero")
+    kb.tap(step)
+    assert ed.selected_text() == "x"
+    _type(kb, "3")
+    kb.tap(step)
+    kb.frame()
+    assert ed.lines[2] == "blit(hero, 3)" and (ed.row, ed.col) == (2, len(ed.lines[2]))
+    assert ed.sel is None
+    kb.tap(0x0D)
+    assert ed.row == 3                      # past the fill-in, Enter is a new line again

@@ -166,7 +166,7 @@ def test_bar_undo_bits_never_reads_the_journal(tmp_path, monkeypatch):
     ed.set_text(SRC + "# c2\n"); ed.dirty = True
     assert ws.saves.save_code() is True        # two commits -> the walk has a target
     reads = []
-    for name in ("journal_can_undo", "journal_can_redo", "journal_undo",
+    for name in ("journal_can_undo", "journal_can_redo", "journal_can_both", "journal_undo",
                  "journal_redo"):
         real = getattr(history_router.moy_catalogue, name)
         monkeypatch.setattr(
@@ -174,9 +174,12 @@ def test_bar_undo_bits_never_reads_the_journal(tmp_path, monkeypatch):
             (lambda n, r: lambda *a, **k: (reads.append(n), r(*a, **k))[1])(name, real))
     assert ws.history.bar_undo_bits() == 0
     assert reads == [], "the bar cache key reached the journal: " + repr(reads)
-    # ...while the REPAINT-time query does read it, which is the contrast.
+    # ...while the REPAINT-time query does read it, which is the contrast
+    # (both ways at once, kept while the journal holds: a typed key asks too)
     assert ws.history.can_undo() is True
-    assert reads == ["journal_can_undo"]
+    assert reads == ["journal_can_both"]
+    assert ws.history.can_redo() is False and ws.history.can_undo() is True
+    assert reads == ["journal_can_both"]
 
 
 def test_can_both_answers_the_two_checks_of_one_journal_read(tmp_path, monkeypatch):
@@ -438,6 +441,7 @@ def test_a_failing_store_is_reported_and_never_crashes_the_shell(tmp_path,
         raise OSError("card gone")
     monkeypatch.setattr(history_router.moy_catalogue, "journal_undo", _boom)
     monkeypatch.setattr(history_router.moy_catalogue, "journal_can_undo", _boom)
+    monkeypatch.setattr(history_router.moy_catalogue, "journal_can_both", _boom)
     assert ws.history.undo() is False
     assert ws.history.can_undo() is False
 

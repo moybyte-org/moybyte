@@ -3,6 +3,7 @@ its candidates, their ranking, the scopes it reads, members after a dot,
 the verb table's signatures and words, and the call the caret is in, for
 Python and Lua alike; and the same answers on the boards' MicroPython."""
 
+import array
 import json
 import subprocess
 
@@ -285,6 +286,90 @@ def test_a_document_is_read_by_its_lines_hashes_and_an_edit_reads_its_run_again(
         C._py_seg = real_seg
     assert scanned == [lines[r][:c] + lines[r][c:], "BW = 45"]     # the caret row, then the line edited
     assert runs == [(0, 1)]                 # row 0's run alone: the caret's own is kept
+
+
+@pytest.mark.parametrize("doc", (True, False), ids=("doc", "list"))
+def test_the_lines_that_moved_are_found_without_a_copy_of_the_file(doc):
+    """`_diff` (a document's C `lines.diff`, a list's texts): the rows that
+    differ where the count of lines held, the lines alike at the start and
+    the end where it did not, the kept keys brought to the lines either way."""
+    from runtime.host.moy_uitree_binding import Doc
+
+    def of(text):
+        return Doc(text).lines if doc else text.split("\n")
+
+    def keys(lines):
+        return list(C._keys_of(lines))
+    rows = array.array("i", [0] * 4)
+    a = of("a\nb\nc\nd\ne")
+    buf, fresh = C._room(a, None, 5)
+    assert fresh and len(buf) >= 5
+    assert C._diff(a, buf, -1, rows) == -2 and list(rows[:2]) == [0, 0]
+    assert list(buf[:5]) == keys(a)
+    assert C._diff(a, buf, 5, rows) == 0
+    b = of("a\nB\nc\nD\ne")
+    assert C._diff(b, buf, 5, rows) == 2 and list(rows[:2]) == [1, 3] and list(buf[:5]) == keys(b)
+    c = of("x\ny\nz\nv\nw")
+    assert C._diff(c, buf, 5, rows) == -2 and list(rows[:2]) == [0, 0]   # more than rows holds
+    d = of("x\ny\nNEW\nz\nv\nw")
+    assert C._diff(d, buf, 5, rows) == -2 and list(rows[:2]) == [2, 3] and list(buf[:6]) == keys(d)
+    e = of("x\nv\nw")
+    assert C._diff(e, buf, 6, rows) == -2 and list(rows[:2]) == [1, 2] and list(buf[:3]) == keys(e)
+    assert C._room(e, buf, 3) == (buf, False)
+
+
+def test_an_edit_read_by_a_member_list_still_reaches_the_next_list():
+    """The lines a `name.` list reads join the ones the next list reads its
+    runs for: a definition made elsewhere meanwhile is the file's, not a
+    word, on the same row."""
+    lines = ["def tick():", "    pass", "", "x = 1", "", "def draw():", "    k = 0"]
+    e = C.Engine(())
+    e._handbook = lambda: None
+    r = len(lines) - 1
+    lines[r] = "    k"
+    e.complete(lines, r, 5, "python")
+    lines[3] = "knot = 1"
+    lines[r] = "    math."
+    e.complete(lines, r, 9, "python")
+    lines[r] = "    kn"
+    assert ("knot", C.VAR) in e.complete(lines, r, 6, "python")
+    e.end()                     # the word left: the edits below come before the next
+    lines[0] = "def kneel():"
+    lines[2] = "kite = 2"
+    lines[r] = "    k"
+    got = e.complete(lines, r, 5, "python", 20)
+    assert ("kneel", C.DEF) in got and ("kite", C.VAR) in got and ("knot", C.VAR) in got
+
+
+def test_a_list_while_a_long_file_warms_reads_no_line_the_warm_has_not():
+    """A list asked before the warm-up ends is made at once from the lines
+    read so far, the others left to the warm; its end puts the whole file in
+    the lists after."""
+    lines = []
+    for i in range(400):
+        lines += ["def fruit%d():" % i, "    pass"]
+    lines.append("")
+    r = len(lines) - 1
+    e = C.Engine(())
+    e._handbook = lambda: None
+    e.rewarm()
+    while not e._warm_at:
+        e.warm(lines, "python", 0)          # a slice or two: the first lines
+    scanned = []
+    real = C.scan_python
+    C.SCAN["python"] = lambda t: scanned.append(t) or real(t)
+    try:
+        lines[r] = "fru"
+        got = e.complete(lines, r, 3, "python", 400)
+    finally:
+        C.SCAN["python"] = real
+    assert scanned == [""]                  # the caret row's, the word left out: no other line
+    assert ("fruit0", C.DEF) in got and ("fruit399", C.DEF) not in got
+    while not e.warm(lines, "python", 50):
+        pass
+    e.end()
+    got = e.complete(lines, r, 3, "python", 400)
+    assert ("fruit0", C.DEF) in got and ("fruit399", C.DEF) in got
 
 
 def test_word_starts_after_underscores_capitals_and_digits():
