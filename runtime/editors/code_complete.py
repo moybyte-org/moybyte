@@ -28,10 +28,11 @@ signatures and the argument under the caret are one engine's.
 A session starts as a word does (its row and first column): its names are
 gathered once, so a keystroke only filters and ranks them
 (`Engine.complete`). A line's scan is kept by its key (a document's line
-hash, `lines.hashes()`, so no line is made a string to find the ones that
-moved), and a Python file's names by its runs (a line of code at the
-margin to the next), so a gather reads again only the lines and the runs
-an edit touched. Of the console
+hash), and the lines that moved since the last gather are the C's to find
+(`lines.diff`, against the keys kept: no line made a string, no copy of
+the file); a Python file's names are kept by its runs (a line of code at
+the margin to the next), and the top level they merge to, so a gather
+reads again only the lines and the runs an edit touched. Of the console
 it imports the highlighter's keywords (`code_words`) and the Handbook's
 pages (`handbook_book`), these only when a verb's words are asked."""
 
@@ -470,7 +471,8 @@ def _py_seg(scans, a, n, skip):
 
 class _Groups:
     """A Python file's names by the def whose body binds them, read from its
-    runs [(first row, rows, groups by the run's own rows)] as a def asks."""
+    runs [[first row, end, key, (groups by the run's own rows, top)]] as a
+    def asks."""
 
     def __init__(self, runs):
         self._runs = runs
@@ -486,11 +488,98 @@ class _Groups:
                 hi = mid - 1
         if not runs:
             return default
-        a, _n, g = runs[lo]
-        got = g.get(r - a)
+        a = runs[lo][0]
+        got = runs[lo][3][0].get(r - a)
         if got is None:
             return default
         return [(nm, k, sg, a + at) for nm, k, sg, at in got]
+
+
+_BLANK = (0, [], [], [], "", True)    # a line not read yet: no code
+
+
+def _room(lines, buf, n):
+    """A buffer for the keys of `n` lines (`_diff`): `buf` where it has the
+    room and is the kind `lines` keys by, else a new one with room to grow
+    (None: its keys are to be read afresh)."""
+    doc = hasattr(lines, "diff")
+    if buf is not None and (type(buf) is not list) == doc and len(buf) >= n:
+        return buf, False
+    if doc:
+        from array import array
+        return array("I", [0] * (n + 256)), True
+    return [None] * (n + 256), True
+
+
+def _diff(lines, old, nold, rows):
+    """The lines that moved against keys `old` of `nold` lines, `old`
+    brought to `lines`: a document's by its C (`lines.diff`, each line's
+    hash, nothing allocated), a list's by its texts. Where the count held
+    and at most len(`rows`) moved, their count, the rows in `rows`; else -2,
+    with the lines alike at the start in rows[0] and at the end in rows[1]."""
+    d = getattr(lines, "diff", None)
+    if d is not None:
+        return d(old, nold, rows)
+    n = len(lines)
+    if nold == n:
+        ch = [r for r in range(n) if old[r] != lines[r]]
+        for r in ch:
+            old[r] = lines[r]
+        if len(ch) <= len(rows):
+            for i in range(len(ch)):
+                rows[i] = ch[i]
+            return len(ch)
+        rows[0] = ch[0]
+        rows[1] = n - 1 - ch[-1]
+        return -2
+    m = max(nold, 0)
+    lo = min(n, m)
+    p = 0
+    while p < lo and lines[p] == old[p]:
+        p += 1
+    q = 0
+    while q < lo - p and lines[n - 1 - q] == old[m - 1 - q]:
+        q += 1
+    old[n - q:n] = old[m - q:m]
+    for r in range(p, n - q):
+        old[r] = lines[r]
+    rows[0] = p
+    rows[1] = q
+    return -2
+
+
+def _seg(buf, a, b):
+    """The keys of lines [a, b) as one hashable value (a run's, `_run`)."""
+    return tuple(buf[a:b]) if type(buf) is list else bytes(buf[a:b])
+
+
+def _ranked(got, pool, m, q, most):
+    """The list from scores `got` (`-score * m + place`, sorted): the best
+    `most` names, a name once, a tie by name (and kind), the word as typed
+    left out where it is only a word of the file."""
+    out = []
+    seen = set()
+    i = 0
+    n = len(got)
+    while i < n and len(out) < most:
+        key = got[i] // m
+        j = i + 1
+        while j < n and got[j] // m == key:
+            j += 1
+        if j - i == 1:
+            tied = [(pool[got[i] % m][0], pool[got[i] % m][4])]
+        else:
+            tied = sorted((pool[got[t] % m][0], pool[got[t] % m][4]) for t in range(i, j))
+        for nm, k in tied:
+            if nm == q and k == WORD:
+                continue            # the word as typed adds nothing
+            if nm not in seen:
+                seen.add(nm)
+                out.append((nm, k))
+                if len(out) >= most:
+                    break
+        i = j
+    return out
 
 
 def _keys_of(lines):
@@ -613,14 +702,21 @@ class Engine:
         self._static_idx = {}   # lang -> its static entries by first character
         self._words_have = set()    # the words the words' index holds
         self._words_idx = {}        # the file's words' entries by first character
-        self._file = None       # the file's names (`_file_of`), for the row `_file_row` left out
-        self._file_row = -1
+        self._file = None       # the file's names (`_file_of`), for the row `_runs_row` left out
+        self._flip = True       # a `_read` since the last `_file_of` moved the runs' first rows
+        self._dirty = True      # and the rows it read again (True: the count of lines moved)
         self._file_ents = None  # the top level's entries and their index, while the same
         self._file_idx = None
         self._segc = {}         # a run's lines' keys -> its names (`_file_of`)
-        self._okeys = None      # the lines but the caret's the last gather read: their keys
-        self._oscans = None     # and their scans
-        self._ostarts = []      # and the ones a Python run starts at: a line of code at the margin
+        self._fbuf = None       # the lines the last gather read: each one's key (`_diff`), with room
+        self._fn = -1           # for more, and their count (-1: none read)
+        self._frows = None      # the rows `_diff` answers in
+        self._fstale = []       # the rows whose scan is older than their key (the caret's, skipped)
+        self._fscans = None     # each line's scan (the caret row's as last read, its text left to the session)
+        self._fstarts = []      # and the rows a Python run starts at: a line of code at the margin
+        self._runs = None       # the runs `_file_of` read: [first row, end, key, names], the caret's row
+        self._runs_row = -1     # they leave out, and the top level they merge to
+        self._top_defs = {}
         self._warm_at = 0       # the line `warm` goes on from
         self._warm_phase = 0    # 0 the lines, 1 the words' entries, 2 done
         self._warm_words = None     # the scans whose words' entries it makes next
@@ -743,7 +839,7 @@ class Engine:
         if self._scans_lang != lang:
             self._scans = {}
             self._scans_lang = lang
-            self._okeys = None
+            self._fn = -1
             self._segc = {}
         scans = self._scans
         if stamp is None or stamp != self._warm_stamp or self._warm_keys is None:
@@ -773,20 +869,29 @@ class Engine:
             self._warm_words = None
             self._warm_phase = 2
         if self._warm_phase == 2:
-            if any(k not in scans for k in keys):
+            n = len(lines)
+            fb, _fresh = _room(lines, self._fbuf, n)
+            if self._frows is None:
+                from array import array
+                self._frows = array("i", [0] * 16)
+            _diff(lines, fb, -1, self._frows)
+            fs = [scans.get(fb[r]) for r in range(n)]
+            if None in fs:
                 self._warm_phase = 0         # lines moved since: their scans first
                 self._warm_at = 0
                 return False
-            self._okeys = keys
-            self._oscans = [scans[k] for k in keys]
-            self._ostarts = []
+            self._fbuf = fb
+            self._fn = n
+            self._fstale = []
+            self._fscans = fs
+            self._fstarts = []
             self._warm_phase = 3
             self._warm_at = 0
             return False
         # each run's names, the runs as the file is now (the caret's row read
         # with them: the first list's own run is its own)
-        rows = self._oscans
-        keys = self._okeys
+        rows = self._fscans
+        fb = self._fbuf
         n = len(rows)
         lua = lang == "lua"
         r = self._warm_at
@@ -797,11 +902,11 @@ class Engine:
                 r = min(n, a + 32)
             else:
                 if not rows[a][5] and not rows[a][0]:
-                    self._ostarts.append(a)
+                    self._fstarts.append(a)
                 r += 1
                 while r < n and (rows[r][5] or rows[r][0]):
                     r += 1
-            k = tuple(keys[a:r])
+            k = _seg(fb, a, r)
             if k not in segc:
                 segc[k] = (({}, [(name, kind, sig, j) for j in range(r - a)
                                  for name, kind, _r, sig in rows[a + j][1] if kind == DEF or kind == VAR])
@@ -809,7 +914,8 @@ class Engine:
             if _ticks_diff(_ticks_ms(), t0) >= ms:
                 self._warm_at = r
                 return False
-        self._file_of(rows, -1, lang, keys)         # the top level's entries and their index
+        self._dirty = True
+        self._file = self._file_of(rows, -1, lang)   # the runs, the top level's index
         self._warm_phase = 4
         return True
 
@@ -821,7 +927,7 @@ class Engine:
         self._warm_words = None
         self._words_have = set()
         self._words_idx = {}
-        self._okeys = None
+        self._fn = -1
         self._segc = {}
         self._file = None
         self._warm_keys = None
@@ -833,136 +939,224 @@ class Engine:
         if self._scans_lang != lang:
             self._scans = {}
             self._scans_lang = lang
-            self._okeys = None
+            self._fn = -1
             self._segc = {}
-        keys = _keys_of(lines)
         text = lines[row]
         end = start
         while end < len(text) and _ident(text[end]):
             end += 1
         mine_row = SCAN[lang](text[:start] + text[end:])   # the word typed is no name the file has
-        okeys = keys[:row] + keys[row + 1:]
-        old = self._okeys
-        same = old is not None and old == okeys
-        if not same:
-            # the lines but the caret's that moved since the last gather: the
-            # run between the first and the last that differ, read again
-            n = len(okeys)
-            m = len(old) if old is not None else 0
-            lo, hi = 0, min(n, m)
-            while lo < hi:
-                mid = (lo + hi + 1) // 2
-                if okeys[lo:mid] == old[lo:mid]:
-                    lo = mid
-                else:
-                    hi = mid - 1
-            p = lo
-            lo, hi = 0, min(n, m) - p
-            while lo < hi:
-                mid = (lo + hi + 1) // 2
-                if okeys[n - mid:n - lo] == old[m - mid:m - lo]:
-                    lo = mid
-                else:
-                    hi = mid - 1
-            q = lo
-            got = self._scans
-            moved = [got.get(k) for k in okeys[p:n - q]]
-            if None in moved:
-                scan = SCAN[lang]
-                for i in range(len(moved)):
-                    if moved[i] is None:
-                        k = okeys[p + i]
-                        sc = moved[i] = got[k] = scan(lines[p + i if p + i < row else p + i + 1])
-                        self._add_words(sc)
-            prev = self._oscans if old is not None else []
-            self._oscans = prev[:p] + moved + prev[m - q:]
-            self._okeys = okeys
-            # the lines a Python run starts at (`_file_of`): the moved lines'
-            # read, the others' kept
-            ost = self._ostarts if old is not None else []
-            d = n - m
-            self._ostarts = ([t for t in ost if t < p]
-                             + [p + i for i, sc in enumerate(moved) if not sc[5] and not sc[0]]
-                             + [t + d for t in ost if t >= m - q])
-            if len(got) > 2 * n + 256:
-                self._scans = dict(zip(okeys, self._oscans))   # the memo stays the file's
-        prev = self._oscans
-        scans = prev[:row] + [mine_row] + prev[row:]
+        self._read(lines, lang, row)
         if len(self._entries) > 4000:
             self._entries = {}      # a file's words come and go: the memo stays bounded
-        if recv is not None:
-            return self._members(scans, lang, recv), ()
-        if not same or self._file_row != row or self._file is None:
-            self._file_row = row
-            self._file = self._file_of(scans, row, lang, keys)
-        groups, top_idx, top_defs = self._file
-        if lang == "lua":
-            mine = self._scopes_lua(scans, row)
-        else:
-            mine = self._scopes_python(scans, lines, row, start, groups)
+        # the file's scans with the caret row's as the session reads it, in
+        # place (a copy of a long file's list is milliseconds on a board)
+        scans = self._fscans
+        kept = scans[row]
+        scans[row] = mine_row
+        try:
+            if recv is not None:
+                self._top_defs = {}
+                return self._members(scans, lang, recv), ()
+            if self._dirty or self._runs_row != row or self._file is None:
+                self._file = self._file_of(scans, row, lang, kept)
+            groups, top_idx, top_defs = self._file
+            self._top_defs = top_defs
+            if lang == "lua":
+                mine = self._scopes_lua(scans, row)
+            else:
+                mine = self._scopes_python(scans, lines, row, start, groups)
+        finally:
+            scans[row] = kept
         out = []
-        defs = dict(top_defs)
-        own = set()
+        defs = {}
         for name, kind, sig, at in mine:
-            if name not in own:
-                own.add(name)
+            if name not in defs:
                 out.append(self._entry(name, kind, sig))
                 defs[name] = (kind, sig, at)
         self._defs = defs
         return out, (self._static_index(lang), top_idx, self._words_idx)
 
-    def _file_of(self, scans, row, lang, keys):
+    def _read(self, lines, lang, row):
+        """The model of the file (`_fbuf`, `_fscans`, `_fstarts`) brought to
+        `lines`, each line that moved read again but the caret's `row` (the
+        session reads its text); the rows read join `_dirty` (True where the
+        count of lines moved), for `_file_of`."""
+        n = len(lines)
+        fb, fresh = _room(lines, self._fbuf, n)
+        nold = -1 if fresh else self._fn
+        self._fbuf = fb
+        if self._frows is None:
+            from array import array
+            self._frows = array("i", [0] * 16)
+        rows = self._frows
+        k = _diff(lines, fb, nold, rows)
+        self._fn = n
+        got = self._scans
+        scan = SCAN[lang]
+        stale = []
+        if k >= 0:
+            ch = [rows[i] for i in range(k)]
+            for r in self._fstale:
+                if r not in ch:
+                    ch.append(r)
+            if not ch:
+                return
+            fs = self._fscans
+            flip = False
+            for r in ch:
+                if r == row:
+                    stale.append(r)     # its scan stays as last read
+                    continue
+                key = fb[r]
+                sc = got.get(key)
+                if sc is None:
+                    sc = got[key] = scan(lines[r])
+                    self._add_words(sc)
+                was = fs[r]
+                if (not was[5] and not was[0]) != (not sc[5] and not sc[0]):
+                    flip = True
+                fs[r] = sc
+            self._fstale = stale
+            if flip:
+                self._fstarts = [r for r in range(n) if not fs[r][5] and not fs[r][0]]
+                self._flip = True
+            if self._dirty is not True:
+                self._dirty = (self._dirty or []) + ch
+            return
+        # the count of lines moved (or none were read): the rows between the
+        # lines alike at the start and at the end read again
+        p, q = rows[0], rows[1]
+        m = max(nold, 0)
+        new = []
+        for r in range(p, n - q):
+            key = fb[r]
+            sc = got.get(key)
+            if sc is None:
+                if r == row:
+                    new.append(_BLANK)      # the caret's: read once it is not
+                    stale.append(r)
+                    continue
+                sc = got[key] = scan(lines[r])
+                self._add_words(sc)
+            new.append(sc)
+        d = n - m
+        for r in self._fstale:
+            if r < p:
+                stale.append(r)
+            elif r >= m - q:
+                stale.append(r + d)
+        self._fstale = stale
+        fs = self._fscans if nold >= 0 else []
+        self._fscans = fs[:p] + new + fs[m - q:]
+        st = self._fstarts if nold >= 0 else []
+        self._fstarts = ([t for t in st if t < p]
+                         + [p + i for i, sc in enumerate(new) if not sc[5] and not sc[0]]
+                         + [t + d for t in st if t >= m - q])
+        if len(got) > 2 * n + 256:
+            fs = self._fscans
+            self._scans = dict((fb[r], fs[r]) for r in range(n) if r not in stale)
+        self._flip = True
+        self._dirty = True
+
+    def _file_of(self, scans, row, lang, kept=None):
         """The file's names but the caret row's: (a Python file's names by
         the def whose body binds them, its top level's entries indexed, the
         top level's names -> (kind, sig, row)). A Python file is read by its
         runs (a line at the left margin to the next), a Lua file's top level
-        (its globals) by runs of 32 lines; a run whose lines are the same
-        lines is not read again."""
-        segc = self._segc
+        (its globals) by runs of 32 lines. A run whose lines are the same
+        lines is not read again; where the lines but a few are the ones the
+        last call read (`_dirty`, the caret's row before and now: `kept`, its
+        scan as last read), only the runs holding those are, and the top
+        level merges again only where one of theirs moved."""
+        moved = self._dirty
+        flip = self._flip
+        self._dirty = None
+        self._flip = False
+        runs = self._runs
+        was = self._runs_row
         n = len(scans)
-        if lang == "lua":
+        lua = lang == "lua"
+        if runs is not None and moved is not True and not flip and (lua or (
+                (was < 0 or was >= n or was == row or scans[was][5] or scans[was][0]) and (
+                    kept is None or kept[5] or kept[0]))):
+            # the same runs (no line in or out, the caret's rows no run's
+            # first): those holding a moved row read again
+            rws = list(moved or ())
+            if was >= 0:
+                rws.append(was)
+            rws.append(row)
+            hit = []
+            for r in rws:
+                lo, hi = 0, len(runs) - 1
+                while lo < hi:
+                    mid = (lo + hi + 1) // 2
+                    if runs[mid][0] <= r:
+                        lo = mid
+                    else:
+                        hi = mid - 1
+                if lo not in hit:
+                    hit.append(lo)
+            same_top = True
+            for i in hit:
+                a, b, _k, res = runs[i]
+                got = self._run(scans, a, b, row, lang)
+                if got[1] != res[1]:
+                    same_top = False
+                runs[i] = [a, b, None, got]
+            self._runs_row = row
+            groups = None if lua else _Groups(runs)
+            if same_top and self._file is not None:
+                return groups, self._file[1], self._file[2]
+            return (groups,) + self._merge(runs)
+        if lua:
             starts = list(range(0, n, 32))
         else:
-            starts = [0]
-            for t in self._ostarts:
-                if t >= row and row >= 0:
-                    t += 1          # the caret's row is among `scans`, not the starts' lines
-                if t:
-                    starts.append(t)
-        if len(segc) > 4 * len(starts) + 64:
-            segc.clear()
+            starts = [0] + [t for t in self._fstarts if t and t != row]
+        if len(self._segc) > 4 * len(starts) + 64:
+            self._segc.clear()
         starts.append(n)
         runs = []
-        top = []
         for i in range(len(starts) - 1):
             a, b = starts[i], starts[i + 1]
-            if a <= row < b:
-                skip = row - a
-                k = (tuple(keys[a:row]), skip, tuple(keys[row + 1:b]))
+            runs.append([a, b, None, self._run(scans, a, b, row, lang)])
+        self._runs = runs
+        self._runs_row = row
+        return ((None if lua else _Groups(runs)),) + self._merge(runs)
+
+    def _run(self, scans, a, b, row, lang):
+        """A run's names, kept by its lines' keys (the caret's row left out)."""
+        fb = self._fbuf
+        if a <= row < b:
+            skip = row - a
+            k = (_seg(fb, a, row), skip, _seg(fb, row + 1, b))
+        else:
+            skip = -1
+            k = _seg(fb, a, b)
+        res = self._segc.get(k)
+        if res is None:
+            if lang == "lua":
+                res = ({}, [(name, kind, sig, j) for j in range(b - a) if j != skip
+                            for name, kind, _r, sig in scans[a + j][1] if kind == DEF or kind == VAR])
             else:
-                skip = -1
-                k = tuple(keys[a:b])
-            res = segc.get(k)
-            if res is None:
-                if lang == "lua":
-                    res = ({}, [(name, kind, sig, j) for j in range(b - a) if j != skip
-                                for name, kind, _r, sig in scans[a + j][1] if kind == DEF or kind == VAR])
-                else:
-                    res = _py_seg(scans, a, b - a, skip)
-                segc[k] = res
-            runs.append((a, b - a, res[0]))
-            for name, kind, sig, at in res[1]:
-                top.append((name, kind, sig, a + at))
+                res = _py_seg(scans, a, b - a, skip)
+            self._segc[k] = res
+        return res
+
+    def _merge(self, runs):
+        """The runs' top levels as one: (its entries indexed, name -> (kind,
+        sig, row)), a name the first run's that has it."""
         defs = {}
         ents = []
-        for name, kind, sig, at in top:
-            if name not in defs:
-                defs[name] = (kind, sig, at)
-                ents.append(self._entry(name, kind, sig))
+        for a, _b, _k, res in runs:
+            for name, kind, sig, at in res[1]:
+                if name not in defs:
+                    defs[name] = (kind, sig, a + at)
+                    ents.append(self._entry(name, kind, sig))
         if self._file_ents != ents:
             self._file_ents = ents
             self._file_idx = _index(ents)
-        return (None if lang == "lua" else _Groups(runs)), self._file_idx, defs
+        return self._file_idx, defs
 
     def _static_index(self, lang):
         got = self._static_idx.get(lang)
@@ -1151,6 +1345,11 @@ class Engine:
                 for d in idx:
                     pool.extend(d.get(ql[0], ()))
         rank = self._rank
+        # each candidate's score as one int, -score * m + its place in the
+        # pool: a board's MicroPython sorts ints in C, where a tuple each is
+        # an allocation and a slow compare; names break a tie where the list
+        # is made (`_ranked`)
+        m = len(pool) + 1
         got = []
         keep = []
         add = got.append
@@ -1167,7 +1366,8 @@ class Engine:
         # a score: the match's (`match`; a prefix's and one character's
         # without its walk), the kind's weight and the length (e[6]), then
         # the names taken lately
-        for e in pool:
+        for i in range(len(pool)):
+            e = pool[i]
             nm = e[0]
             if not ql:
                 s = e[6] + len(nm)          # no word: the kind's weight alone
@@ -1191,12 +1391,12 @@ class Engine:
                 if p < 0:
                     continue            # its characters are not all there in order
                 kept(e)
-                fuzzy.append(e)
+                fuzzy.append(i)
                 continue
             kept(e)
             if nm in rank:
                 s += rank[nm]
-            add((-s, nm, e[4]))
+            add(i - s * m)
         self._last = (ql, keep)
         if exact and not explicit:
             return []               # the word is a name already: nothing to add
@@ -1206,32 +1406,25 @@ class Engine:
             # one that cannot pass the list's last row is not walked (`match`)
             thr = None
             seen = set()
-            for _s, n, k in got:
-                if not (n == q and k == WORD) and n not in seen:
+            for v in got:
+                e = pool[v % m]
+                n = e[0]
+                if not (n == q and e[4] == WORD) and n not in seen:
                     seen.add(n)
                     if len(seen) >= most:
-                        thr = -_s
+                        thr = -(v // m)
                         break
-            for e in fuzzy:
+            for i in fuzzy:
+                e = pool[i]
                 nm = e[0]
                 lift = rank.get(nm, 0)
                 if thr is not None and 2500 + e[6] + len(nm) + lift < thr:
                     continue
                 s = _match(q, ql, nm, e[1], e[2], e[3], qc)
                 if s is not None:
-                    add((-(s + e[6] + len(nm) + lift), nm, e[4]))
+                    add(i - (s + e[6] + len(nm) + lift) * m)
             got.sort()
-        out = []
-        seen = set()
-        for _s, n, k in got:
-            if n == q and k == WORD:
-                continue            # the word as typed adds nothing
-            if n not in seen:
-                seen.add(n)
-                out.append((n, k))
-                if len(out) >= most:
-                    break
-        return out
+        return _ranked(got, pool, m, q, most)
 
     def active(self):
         """Whether a session is open (a word's names gathered)."""
@@ -1267,7 +1460,7 @@ class Engine:
                 sig = v[0][0] if v[0] else name
                 return sig, v[1]
             return name, ""
-        d = self._defs.get(name)
+        d = self._defs.get(name) or self._top_defs.get(name)
         if d is not None and d[1]:
             return d[1], "line %d" % (d[2] + 1) if d[2] else ""
         if kind in (BUILTIN, MODULE):
@@ -1351,7 +1544,7 @@ class Engine:
             v = self._verb(name)
             if v is not None:
                 return v[0][0], v[2]
-        d = self._defs.get(name)
+        d = self._defs.get(name) or self._top_defs.get(name)
         if d is not None and d[1]:
             return d[1], None
         # the file's own definition, wherever the session has not looked
