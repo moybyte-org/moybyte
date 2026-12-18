@@ -1984,9 +1984,20 @@ extern const mp_obj_type_t moy_kvfs_type;
 #if !(defined(__has_include) && __has_include("esp_partition.h"))
 // The unix port's medium, for the host's tests: the RAM image as bytes, and a
 // new one loaded (None: formatted, its LittleFS `count` blocks when one is
-// given and short of the image: the rest is the code area, moy_code.h).
+// given and short of the image: the rest is the code area, moy_code.h). An
+// image loads as a boot mounts it, with the give-back (moy_code.h, THE
+// GIVE-BACK); kvol_load(img, False) mounts it alone.
 int moy_kvol_ram_load(const uint8_t *img, size_t n, uint32_t count);
 const uint8_t *moy_kvol_ram(size_t *n);
+int32_t moy_kvol_ram_cut(int32_t at);
+
+// kvol_cut(at) -> the writes the medium took since the last call: from now,
+// the write numbered `at` (from 0) goes down half and none after it does, a
+// power cut; -1 none.
+static mp_obj_t mod_kvol_cut(mp_obj_t at) {
+    return mp_obj_new_int(moy_kvol_ram_cut((int32_t)mp_obj_get_int(at)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_kvol_cut_obj, mod_kvol_cut);
 
 static mp_obj_t mod_kvol_image(void) {
     size_t n;
@@ -2004,7 +2015,7 @@ static mp_obj_t mod_kvol_load(size_t n_args, const mp_obj_t *args) {
     } else {
         mp_buffer_info_t b;
         mp_get_buffer_raise(img, &b, MP_BUFFER_READ);
-        rc = moy_kvol_ram_load(b.buf, b.len, 0);
+        rc = moy_kvol_ram_load(b.buf, b.len, n_args > 1 && !mp_obj_is_true(args[1]));
     }
     if (rc != 0) {
         mp_raise_OSError(rc);
@@ -2039,6 +2050,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     #if defined(MOY_STORE_KVOL_RAM)
     {MP_ROM_QSTR(MP_QSTR_kvol_image), MP_ROM_PTR(&mod_kvol_image_obj)},
     {MP_ROM_QSTR(MP_QSTR_kvol_load), MP_ROM_PTR(&mod_kvol_load_obj)},
+    {MP_ROM_QSTR(MP_QSTR_kvol_cut), MP_ROM_PTR(&mod_kvol_cut_obj)},
     #endif
     #if MICROPY_VFS_FAT
     { MP_ROM_QSTR(MP_QSTR_card), MP_ROM_PTR(&moy_store_card_obj) },

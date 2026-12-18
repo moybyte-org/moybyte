@@ -23,12 +23,13 @@
 //   dead     dropped: free space once no running cart pins it.
 // There is no index: the area is its headers, walked from the boundary up.
 //
-// THE BOUNDARY MOVES ONE WAY. LittleFS takes the area's free bottom when it
-// runs out of room (moy_code_room, on a littlefs call's NOSPC, which the
-// store retries); it never gives a block back. Data wins over code: an
-// extent nobody pins is a cache of code its cart's folder still holds, so
-// LittleFS growing into it drops it, and the cart copies it in again at its
-// next start, or runs it from the folder when there is no room.
+// THE BOUNDARY. LittleFS takes the area's free bottom when it runs out of
+// room (moy_code_room, on a littlefs call's NOSPC, which the store retries).
+// Data wins over code: an extent nobody pins is a cache of code its cart's
+// folder still holds, so LittleFS growing into it drops it, and the cart
+// copies it in again at its next start, or runs it from the folder when there
+// is no room. The boundary moves back only at the mount (moy_code_give, THE
+// GIVE-BACK).
 //
 // THE FLOOR. LittleFS never grows into the area's last MOY_CODE_FLOOR_KIB
 // (board.toml's [store] code_floor_kib; the area's last sector at least):
@@ -326,6 +327,34 @@ bool moy_code_room(lfs2_t *l);
 lfs2_ssize_t moy_lfs_write(lfs2_t *l, lfs2_file_t *f, const void *buf, lfs2_size_t n);
 int moy_lfs_sync(lfs2_t *l, lfs2_file_t *f);
 int moy_lfs_close(lfs2_t *l, lfs2_file_t *f);
+
+// THE GIVE-BACK (code_area.md section 1, "Giving the area back"): at the
+// mount, a store that grew and was emptied since gives the blocks it no
+// longer needs back to the area. Its one check on a boot with nothing to give
+// is the root's stamp (MOY_CODE_GIVE_ATTR): the block count at which the
+// store was last found with nothing to give, cleared once the removals of a
+// boot free a step (moy_lfs_remove). With no stamp for its count, the store
+// is measured (a traversal); when it would gain a step at least, every file
+// with a block at or past the new count is rewritten below it and every
+// metadata pair compacted below it (the medium refuses an erase past it:
+// moy_kvol_ceiling, which littlefs takes as a bad block and allocates past),
+// then one superblock commit lowers the count. Each step is littlefs's own
+// atomic commit, so a cut anywhere leaves every file whole, and the next
+// mount goes on. Nothing runs with a file open. `l` must be the kernel's.
+void moy_code_give(lfs2_t *l);
+#define MOY_CODE_GIVE_ATTR 0x67u
+// What the last give-back did: `state` 0 nothing (no area, nothing a step
+// could gain at its size, or the stamp matched), 1 measured and stamped, 2
+// gave back, or a negative littlefs error it stopped at; the block counts
+// before and after, the blocks used, the files rewritten and their blocks,
+// the passes that compacted every metadata pair, and its milliseconds.
+typedef struct {
+    int32_t state;
+    uint32_t before, after, used, files, blocks, gcs, ms;
+} moy_code_given_t;
+const moy_code_given_t *moy_code_given(void);
+// lfs2_remove, counting what it frees towards clearing the stamp.
+int moy_lfs_remove(lfs2_t *l, const char *path);
 #else
 static inline uint32_t moy_code_free_blocks(lfs2_t *l, uint32_t used) {
     return used < l->block_count ? l->block_count - used : 0;
@@ -337,6 +366,7 @@ static inline bool moy_code_room(lfs2_t *l) {
 #define moy_lfs_write lfs2_file_write
 #define moy_lfs_sync lfs2_file_sync
 #define moy_lfs_close lfs2_file_close
+#define moy_lfs_remove lfs2_remove
 #endif
 #define MOY_LFS_ROOM(l, call) __extension__({ int r_; \
     while ((r_ = (call)) == LFS2_ERR_NOSPC && moy_code_room(l)) { } r_; })
@@ -356,5 +386,9 @@ bool moy_kvol_raw(moy_kvol_raw_t *out);
 bool moy_kvol_up(void);
 int moy_kvol_prog(uint32_t at, const void *buf, uint32_t n);
 int moy_kvol_erase(uint32_t at, uint32_t n);
+// The give-back's ceiling (moy_code_give): littlefs's erases of a block at or
+// past `block` answer LFS2_ERR_CORRUPT, a bad block it allocates past; 0
+// lifts it.
+void moy_kvol_ceiling(uint32_t block);
 
 #endif

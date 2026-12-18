@@ -1153,7 +1153,7 @@ static int vol_remove(const moy_vol_t *v, const char *path) {
         #endif
         #if MOY_VOL_LFS2
         case MOY_VOL_KIND_LFS2:
-            return lfs_err(MOY_LFS_ROOM((lfs2_t *)v->fs, lfs2_remove((lfs2_t *)v->fs, path)));
+            return lfs_err(MOY_LFS_ROOM((lfs2_t *)v->fs, moy_lfs_remove((lfs2_t *)v->fs, path)));
         #endif
         #if MOY_VOL_POSIX
         case MOY_VOL_KIND_POSIX: {
