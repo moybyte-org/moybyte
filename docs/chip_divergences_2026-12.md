@@ -68,6 +68,9 @@ Each file outside the vendored trees that branches on the chip
   crash record's exception frame (the backtrace row).
 - `native/moy_kernel/moy_cold.h`: `-Os` for cold units on either compiler.
 - `native/moy_lua/lua/luaconf.h`: `MOY_HOT` (the hot-code row).
+- `native/moy_prof/moy_prof_cache.c`: the `cachecnt` dev word's cache
+  counters, each chip's own registers (the S3's EXTMEM access and miss
+  counts, the P4's L1 and L2 counters); the C3 reports none.
 - `native/moy_alloc/modmoy_alloc.c`: the P4's cache-aligned PSRAM buffers.
 - `native/moy_pages/moy_pages_esp.c`: the PSRAM MMU's write path.
 - `native/moy_store/moy_code.c`: the code-save saver (`MOY_CODE_SAVE`, on

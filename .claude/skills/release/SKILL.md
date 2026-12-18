@@ -100,10 +100,17 @@ payload.
 
 ```bash
 make release NAME=0.7                 # merge dev -> master, name it, bump, commit, tag, publish
-make release NAME=0.7 NOTES="..."     # ...with why, beside the constant
+make release NAME=0.7 NOTES="..."     # ...with why beside the constant (else the notes' lead)
 make release NAME=0.7 PUSH=1          # ...and push master + the tag (origin, then GitLab)
 make release NAME=0.7 NO_PUBLISH=1    # cut and tag only; tools/release_publish.py --channel stable publishes
 ```
+
+**A release has its notes before it is cut**: `docs/releases/<NAME>.md`,
+a dated list of what a family or a maker notices, written on dev (the shape,
+and the pictures `tools/release_shots.py` takes, are in
+`tools/release_notes.py`'s header). `make release` refuses a NAME whose notes
+dev lacks, and the stable site's build refuses a FIRMWARE_NAME without them:
+the site's "What's new" and its `whats-new/` page are rendered from them.
 
 `tools/release.py` runs in a worktree (`tools/worktree.py new rel`), never
 the main checkout, under that tree's `.venv` python (another python runs

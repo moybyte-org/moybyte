@@ -23,7 +23,7 @@ Moybyte plays games, and it makes them too. Every game on it was made by someone
 <!-- moy=tip -->
 Moy: Hi, I'm Moy, the console's own character. I'll pop up all through this book with tips.
 
-Prefer a guided adventure? Moybyte Island walks you through making games, step by step (soon™). Find it in [*Get Carts*](#getcarts).
+Prefer a guided adventure? Moybyte Island walks you through making games, step by step (coming soon). Find it in [*Get Carts*](#getcarts).
 
 ### Everything is a cart
 Games, apps, even wallpapers: on Moybyte each one is a cart. The games you make are carts too.

@@ -389,7 +389,7 @@ void moy_chrome_notice(const char *title, const char *sub, const char *icon, uin
     snprintf(K.sub, sizeof(K.sub), "%s", sub ? sub : "");
     snprintf(K.notice_icon, sizeof(K.notice_icon), "%s", icon ? icon : "");
     K.until = moy_chrome_ms() + ms;
-    K.up = true;
+    K.up = ms != 0;
 }
 
 void moy_chrome_toast_arm(const char *head, const char *name, const char *icon, bool secret,
@@ -400,7 +400,7 @@ void moy_chrome_toast_arm(const char *head, const char *name, const char *icon, 
     K.secret = secret;
     K.toast_until = moy_chrome_ms() + ms;
     K.toast_at = K.toast_until - MOY_CHROME_TOAST_MS;
-    K.toast_up = true;
+    K.toast_up = ms != 0;
 }
 
 void moy_chrome_note(const char *head, const char *name, const char *icon, uint32_t ms) {

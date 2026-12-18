@@ -146,7 +146,8 @@ void moy_chrome_raster(const moy_chrome_list_t *l, uint16_t *px, int w, int h,
 // `ms`, and the badge banner -- `head` over the badge's `name` on its
 // `icon`'s tile at the foot of the frame, its shine crossing it over
 // MOY_CHROME_BURST_MS, a secret's (`secret`) with confetti -- for `ms`
-// (MOY_CHROME_TOAST_MS, widgets.TOAST_MS, its whole run).
+// (MOY_CHROME_TOAST_MS, widgets.TOAST_MS, its whole run). An `ms` of 0 takes
+// either down at once, whatever `now` the next frame passes in.
 //
 // THE CLOCK. Each is armed with a duration, and its deadline is set here on
 // the kernel's clock (moy_chrome_ms), which is the `now` its frames pass in:

@@ -9,7 +9,7 @@ the release event, so the version bump belongs to it and not to the commit
 that happened to be last on dev.
 
     make release NAME=0.7         # merge dev -> master, name it, bump, commit, tag, publish
-    make release NAME=0.7 NOTES="..."   # ... and record why, beside the constant
+    make release NAME=0.7 NOTES="..."   # ... and say why beside the constant (else the notes' lead)
     make release NAME=0.7 PUSH=1        # ... and push (master + the tag)
 
 It runs in a `tools/worktree.py` worktree (`tools/worktree.py new rel`),
@@ -23,7 +23,9 @@ stopping at the first thing that looks wrong:
     1. clean tree, not the main checkout; origin fetched (it must answer),
        gitlab fetched when it answers (else compared at its last fetch);
        neither branch on gitlab, nor a local master, has commits origin's
-       lacks; dev has something master does not
+       lacks; dev has something master does not, and holds the release's
+       notes, docs/releases/<NAME>.md (tools/release_notes.py), which the
+       site's What's new reads
     2. HEAD detached at origin's master, `merge --no-ff -X theirs` origin's
        dev: where master carries a commit dev already has in a newer form,
        dev's side wins, and the merged tree must then equal dev's but for
@@ -34,9 +36,10 @@ stopping at the first thing that looks wrong:
        derived artifact; the images build in step 5, from the bumped tree.
        Its green run stamps the merge (tools/preflight_stamp.py)
     4. FIRMWARE_VERSION -> one past the higher of master's and the merge's,
-       with NOTES as its comment, and FIRMWARE_NAME set to NAME when one is
-       given; commit "release: v<NAME>" + tag "v<NAME>", the commit stamped
-       as its gated merge was (the push guard reads it)
+       with NOTES (or the notes' lead) as its comment, and FIRMWARE_NAME
+       set to NAME when one is given; commit "release: v<NAME>" + tag
+       "v<NAME>", the commit stamped as its gated merge was (the push guard
+       reads it)
     5. publish: every board's image built and published to the stable
        release (tools/release_publish.py --channel stable), which is the
        moment a device somewhere is offered this build
@@ -66,6 +69,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import preflight_stamp  # noqa: E402
+import release_notes  # noqa: E402
 import venv_guard  # noqa: E402
 
 MOY_OTA_REL = "device/moy_ota.py"
@@ -309,6 +313,22 @@ def push_release(tag):
             print("pushed %s and %s to %s" % (MAIN, tag, mirror))
 
 
+def notes_lead(rev, name):
+    """The lead of release `name`'s notes as `rev` holds them
+    (tools/release_notes.py): a release has its notes before it is cut, and
+    without NOTES their lead is the version constant's comment."""
+    rel = "docs/releases/%s.md" % name
+    p = subprocess.run(("git", "show", "%s:%s" % (rev, rel)), cwd=ROOT, text=True,
+                       capture_output=True)
+    if p.returncode:
+        raise Stop("%s has no %s: write the release's notes on dev first "
+                   "(their shape is tools/release_notes.py's)" % (rev, rel))
+    try:
+        return release_notes.parse(p.stdout, name)["lead"]
+    except release_notes.NotesError as e:
+        raise Stop("%s's %s" % (rev, e))
+
+
 def cut(name, notes, push, skip_tests, skip_publish=False):
     started = git("rev-parse", "--abbrev-ref", "HEAD")
     if started == "HEAD":
@@ -324,6 +344,8 @@ def cut(name, notes, push, skip_tests, skip_publish=False):
     tag = "v%s" % (name or "?")
     if name is not None:
         check_tag(tag, name)
+        lead = notes_lead(dev, name)
+        notes = notes or lead
 
     git("checkout", "-q", "--detach", master)
     try:
@@ -331,9 +353,12 @@ def cut(name, notes, push, skip_tests, skip_publish=False):
         merged = git("rev-parse", "HEAD")
         gate(skip_tests)
 
-        name = name or read_name()
-        tag = "v%s" % name
-        check_tag(tag, name, "so pass NAME= ")
+        if name is None:
+            name = read_name()
+            tag = "v%s" % name
+            check_tag(tag, name, "so pass NAME= ")
+            lead = notes_lead("HEAD", name)
+            notes = notes or lead
 
         floor = version_of(git("show", "%s:%s" % (master, MOY_OTA_REL)))
         with open(MOY_OTA, encoding="utf-8") as f:

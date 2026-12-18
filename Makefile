@@ -594,7 +594,7 @@ lua-keygen:
 # beta with each /dev/ deploy; `master` is what users get, so the merge is the release and the
 # bump rides it. Pushing waits for PUSH=1.
 #   make release NAME=0.7
-#   make release NAME=0.7 NOTES="what changed for a device owner"
+#   make release NAME=0.7 NOTES="what changed for a device owner"   # default: docs/releases/0.7.md's lead
 #   make release NAME=0.7 PUSH=1        # ...and push master + the tag (origin, then gitlab)
 #   make release NAME=0.7 NO_PUBLISH=1  # cut and tag only
 release:
