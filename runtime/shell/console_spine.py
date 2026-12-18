@@ -248,8 +248,6 @@ class Spine:
         `keys` False: a run already on the stack stays where it is, the
         keys with whoever holds them (the Editor's auto-reload)."""
         ws = self.ws
-        if ws.run.player.cart_error is not None and ws.web_parked and ws.crash_to_code():
-            return                     # a parked console goes home; else the stop card
         if ws.run.player.notice is not None:
             ws.pause.stop()          # a cart this console cannot run: its card over
             return                     # the screen it was opened from
@@ -656,6 +654,19 @@ class Spine:
         ws.ach.played(cart.get("path") or cart.get("title"))
         return True
 
+    def editor_holds(self):
+        """Whether the Editor has the open project open or parked (a window,
+        the back-stack, or parked behind console mode): what this console
+        holds open against the page it serves (open_guard.py)."""
+        ws = self.ws
+        wm = ws.wm
+        ed = ws.built("editor_app")
+        if ed is None or ed.project is not ws.run.project:
+            return False
+        wins = getattr(wm, "windows", None)
+        return (("menu" in wins) if wins is not None else wm.stack.has("menu")) \
+            or wm.is_parked("menu")
+
     def _project_held(self):
         """Whether the open project is another surface's: a run plays it (in
         a desk window, parked behind console mode, or on a handheld's
@@ -669,12 +680,7 @@ class Spine:
         if (wm.is_parked("desktop") and pl.cart_error is None
                 and (pl.update is not None or pl.draw is not None)):
             return True
-        ed = ws.built("editor_app")
-        if ed is None or ed.project is not ws.run.project:
-            return False
-        wins = getattr(wm, "windows", None)
-        return (("menu" in wins) if wins is not None else wm.stack.has("menu")) \
-            or wm.is_parked("menu")
+        return self.editor_holds()
 
     def is_system_app(self, cart):
         """True when a registered system app's identity claims `cart`, or it

@@ -502,14 +502,6 @@ class Home:
         ws.pause.dismiss()                 # ...and the stop card it left up
         ws.ach_ui._konami_pos = 0          # fresh Konami run on the home desktop (#21)
         ws.ach_ui._clock_taps = 0
-        # #197: while WASM MODE is on, HOME is the connection screen. Here and
-        # not at each exit site, because "return to the launcher" has many doors
-        # -- the bar's context X, the pause menu's Quit, an app's own
-        # close, a crash -- and every one of them funnels through this method. A
-        # per-door re-park is the bug class that left the T-Deck without a web
-        # console at all; this is the last line of the one door they share.
-        if ws.web_parked:
-            ws.wm.goto("webconsole")
 
     # -- the home's cards: the tabs, the search, the arrangement --------------
 

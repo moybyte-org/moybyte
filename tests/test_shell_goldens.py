@@ -1010,7 +1010,7 @@ def _surface_plan(ws, cfg):
         if ws.webhost is None:
             ws.webhost = _GoldenWebHost()
         if not ws.web.serving():
-            ws.web.toggle()          # the real funnel: start, then park
+            ws.web.toggle()          # the real funnel: start, then the screen
 
     def run_script():
         # From HOME, so the windowed tier runs it in console mode (where a

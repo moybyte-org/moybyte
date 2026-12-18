@@ -203,9 +203,9 @@ caveat — "teeth on the dev machine and none in bare CI" — is closed; keeping
   with the store of record (owner, 2026-08-25), so an overwritten version is one
   UNDO away on the glass it was made on. That turns the worst case from silent
   loss into a recoverable surprise, which is not the same as designing the
-  surprise away. The wasm-mode switch shrinks the window further — a parked
-  console does not author — but PLAY ON DEVICE still writes pmem under a live
-  browser copy. Pinned for convergence, not for UX, by
+  surprise away. The two-writer guard shrinks the window further — a cart
+  open on one side is read-only on the other (`runtime/system/open_guard.py`)
+  — but PLAY ON DEVICE still writes pmem under a live browser copy. Pinned for convergence, not for UX, by
   `tests/test_sync_convergence.py`.
 - **The S3's biggest remaining lever is not the engine.** Chrome and internal
   SRAM are, and both want a re-measure under the microsecond brackets that

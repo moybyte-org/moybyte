@@ -30,7 +30,7 @@ import uitree_app
 import wallclock as _wc
 import ssh_service as _ssh
 
-NONE_PAIRED = "None. Scan the code on Web console to pair one."
+NONE_PAIRED = "None. Turn on Browser console and scan its code to pair one."
 NO_HOST_KEY = "Made at SSH's first start, once a Console password is set"
 
 s = ui.state(

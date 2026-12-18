@@ -41,6 +41,7 @@ CAPS = ("wifi", "brightness", "bluetooth", "layout_theme", "crash", "usb_drive",
 
 s = ui.state(
     wifi_word="", bt_word="", theme_title="", tz_place="", crash_word="", web_word="", web_why="",
+    web_on=False, web_live=False, has_browser=False,
     usb_pad_word="", usb_pad_said=False,
     offline_word="",
     paired_words="", ach_words="", pw_word="", svc_word="",
@@ -125,8 +126,11 @@ def _words(sl, kept):
         s.usb_pad_word = ws.usb_gamepad.word           # UsbGamepad's status line
         s.usb_pad_said = bool(s.usb_pad_word)
     if s.has_webhost:
-        s.web_word = ws.web.label() if ws.web.serving() else "Off"
-        s.web_why = ws.web.why()
+        web = ws.web
+        s.web_live = web.serving()
+        s.web_on = s.web_live or web.joining() or web.switched_on()
+        s.web_word = web.label() if s.web_live else "Off"
+        s.web_why = web.why()
     if s.has_offline:
         s.offline_word = ws.console_offline.word()
     s.paired_words = sl._paired_words
@@ -156,7 +160,8 @@ def rows_poll():
     for name, k in _HAS:
         setattr(s, name, k in keys)
     s.kids = ws.kids_desk
-    s.has_updates = s.has_webhost or s.has_update or s.has_ota_channel or s.has_update_c6
+    s.has_updates = s.has_update or s.has_ota_channel or s.has_update_c6
+    s.has_browser = s.has_webhost or s.has_offline
     _words(sl, kept)
     for name, _label, _verb in TOGGLES:
         setattr(s, name, bool(getattr(ws, name, False)))
@@ -252,8 +257,14 @@ def _act(key):
     return act
 
 
-def web_toggle():
-    uitree_app.env().ws.web.toggle()
+def web_set():
+    """The Browser console switch: on serves the console's page in the
+    background (and shows how to pair), off stops it."""
+    uitree_app.env().ws.web.turn(bool(s.web_on))
+
+
+def web_pair():
+    uitree_app.env().ws.web.show()
 
 
 def fast_again():
@@ -328,7 +339,7 @@ ui.hook("rows_poll", rows_poll)
 for _key, _label, _does in (
         ("wifi", "WIFI", _page("wifi")), ("bluetooth", "BLUETOOTH", _page("bt")),
         ("appearance", "APPEARANCE", _act("appearance")), ("tz", "TIME ZONE", _page("tz")),
-        ("usb_drive", "USB DRIVE", _act("usb_drive")), ("webhost", "WEB CONSOLE", web_toggle),
+        ("usb_drive", "USB DRIVE", _act("usb_drive")), ("webhost", "Pair a browser", web_pair),
         ("paired", "PAIRED BROWSERS", _page("paired")), ("update", "UPDATE FW", _act("update")),
         ("password", "Console password", _page("password")), ("services", "Services", _page("services")),
         ("update_online", "UPDATE ONLINE", _act("update_online")),
@@ -368,6 +379,7 @@ ui.hook("channel_set", channel_set)
 ui.hook("volume_set", volume_set)
 ui.hook("brightness_set", brightness_set)
 ui.hook("name_set", name_set)
+ui.hook("web_set", web_set)
 ui.hook("name_done", name_done)
 for _name, _label, _verb in TOGGLES:
     ui.hook(_name + "_set", _toggled(_name, _verb))
@@ -442,14 +454,16 @@ def rows_page():
                 ui.seg(label, key, labels="idle", look="cycle", on=key + "_set",
                        shown="has_idle_dim" if key == IDLE[0][0] and IDLE_ROWS[0][1] == DIM else None)
         with ui.group("Updates", shown="has_updates && !kids"):
-            ui.link("webhost", "{web_word}", shown="has_webhost")
-            ui.label("{web_why}", wrap="word", lines=3, shown="has_webhost && web_why")
-            ui.link("paired", "{paired_words}", shown="has_webhost")
             ui.link("update", shown="has_update")
             ui.seg("Channel", "ota_channel", labels="channels", on="channel_set", shown="has_ota_channel")
             ui.link("update_online", shown="has_ota_channel")
             ui.link("update_c6", shown="has_update_c6")
-        with ui.group("Browser console", shown="has_offline && !kids"):
+        with ui.group("Browser console", shown="has_browser && !kids"):
+            ui.toggle("Browser console", "web_on", on="web_set",
+                      hint="{web_on?Turn off:Turn on}", shown="has_webhost")
+            ui.label("{web_why}", wrap="word", lines=3, shown="has_webhost && web_why")
+            ui.link("webhost", "{web_word}", shown="has_webhost && web_live")
+            ui.link("paired", "{paired_words}", shown="has_webhost")
             ui.link("offline", "{offline_word}", shown="has_offline")
         with ui.group("Access", shown="!kids"):
             ui.link("password", "{pw_word}", shown="has_password")

@@ -118,9 +118,9 @@ def _settle(wh, limit_ms=25000):
 
 
 def web(chan, ws, parts, line):
-    # Serve the wasm console FROM this board (moy_webhost), which since
-    # #197 also parks the glass on the connection screen. The PAIRED url
-    # is what gets printed -- its token pairs the browser that opens it, so
+    # Serve the browser console FROM this board (moy_webhost), in the
+    # background, as Settings' switch does. The PAIRED url is what gets
+    # printed -- its token pairs the browser that opens it, so
     # a bare address would be an address that signs nothing in.
     try:
         wh = getattr(ws, "webhost", None)

@@ -331,8 +331,8 @@ nor those docs will warn you about:
   answer, never on the board's kind: every board's webhost answers it (a
   Zero's `zero_host.make_official`, a console's
   `console_webhost.console_official`, both `runtime/carts/web_addon.py`'s
-  `OfficialCarts`), and the console's glass is parked while its web console
-  serves, so the board is its store's one writer. Get Carts lists the carts
+  `OfficialCarts`), and an install or removal of a cart the console's own
+  Editor holds open is refused (THE TWO WRITERS, below). Get Carts lists the carts
   of the board's indexes (its `system/sources`, else moybyte-org/carts, and
   its own release's): the board names them and the page fetches and reads
   each by the VM's rules (`carts_link.BoardCheck`): its release's from the
@@ -480,8 +480,9 @@ nor those docs will warn you about:
 - **THE PAGE IS THE SERVING BOARD'S UPDATE SURFACE** (#41/#53, 2026-08-29), and
   what it does depends on whether that board has glass. Headless: the strip IS
   the update screen — two taps, then a polled progress read, because the board
-  installs in its own loop. With glass: ONE tap hands the glass back and the
-  board's own update screen takes over, so the page installs nothing anywhere.
+  installs in its own loop. With glass: ONE tap stops the browser console (its
+  switch kept for after the reboot) and the board's own update screen takes
+  over, so the page installs nothing anywhere.
   Both go through `GET`/`POST /update` on the shared webhost, which is plain
   HTTP: the megabytes never cross this link (the board downloads its own
   firmware), and a persistent socket's idle reaper would have dropped a client
@@ -506,11 +507,14 @@ nor those docs will warn you about:
   (`CARTS`). `serve.py --wifi` is the twin, and
   `tests/test_web_zero_wifi_e2e.py` drives it.
 - **The console's HTTP server is the kernel's** (`native/moy_net/moy_webhost.c`
-  over `moy_http.c` and `moy_net_port.c`): a non-blocking listener polled at the
-  frame tail with no Python, one-shot serving, the bundle, the pulls and the
-  sync apply in C, and a soft reset leaves it serving. `device/moy_webhost.py`
+  over `moy_http.c` and `moy_net_port.c`): one-shot serving, the bundle, the
+  pulls and the sync apply in C, and a soft reset leaves it serving. On a
+  console its passes are its own task's (`moy_web`, THE SERVER'S TASK), so no
+  frame waits on a page, a pairing or a slow client: a connection waits in
+  the task's set until its bytes come, its head within `MOY_HTTP_RECV_MS`
+  and its body within `MOY_HTTP_BODY_MS` of it. `device/moy_webhost.py`
   is its Settings contract and answers the routes the VM owns (`/run`,
-  `/update`), which the C parks for the poll to take; the Zero's `/gpio` is
+  `/update`), which the C parks for the frame's poll to take; the Zero's `/gpio` is
   the C's own route over its pin table, and its setup form rides the same
   webhost with every path parked. The streaming web
   view — the frame push, `device_webview.py`, the recording `TeeCanvas`, stream
@@ -564,13 +568,23 @@ nor those docs will warn you about:
   absent to it (`app_perms._why_absent`). The worker moves its bytes between
   frames (`liveStep`, `web_boot.live_*`), never inside a step, and reopens a
   dropped socket itself; a console board builds no bridge and 404s the probe.
-- **WASM MODE IS A SWITCH, NOT A SESSION** (owner call): no heartbeat, no presence
-  detection, no timeout. While WEB CONSOLE is ON the glass PARKS on a connection
-  screen — which is how the two-writer collision is **designed out rather than
-  detected**. The switch is the kernel's (`native/moy_net/moy_webconsole.c`)
+- **THE BROWSER CONSOLE IS A BACKGROUND SERVICE, AS SSH IS** (owner,
+  2026-11-10, #256; it replaced 2026-08-25's parked glass): Settings' Browser
+  console switch (and Services' row) serves the page while the glass stays
+  live, kept across a reboot and off until turned on (`web_console.SWITCH`;
+  SSH's is off until turned on on a console too). Its connection screen is
+  how a browser pairs, opened from the row and left back to Settings with
+  the server serving. **THE TWO WRITERS** are the guard's
+  (`runtime/system/open_guard.py`, over `moy_webhost.c`'s table): what one
+  side holds open is read-only to the other. The board's Editor holds its
+  cart (`moy_net.web_open`), and a page's write into it is refused "open on
+  the board"; the page says what it holds (sealed `POST /open`, the
+  worker's `holdsSay`, kept `MOY_WEB_OPEN_MS`), and the glass's Editor
+  doors refuse those with a notice. The side that opened first keeps it.
+  The switch is the kernel's (`native/moy_net/moy_webconsole.c`)
   and **a start never waits**: it returns JOINING, the frame's poll binds once
-  the WiFi driver's link has an address (the kernel dials the network it kept)
-  and parks the glass then, and a join that outlives `MOY_WC_JOIN_MS` fails
+  the WiFi driver's link has an address (the kernel dials the network it kept),
+  and a join that outlives `MOY_WC_JOIN_MS` fails
   into the row's label. Only the dev word `web` waits for the outcome. The QR encoder is ours because there is no library on a board and
   the QR's pairing token is minted each time the screen draws it. **The sign-in's
   system folder is read at `start()`, never at construction** — boards build the

@@ -558,11 +558,8 @@ def test_a_console_with_glass_hands_the_glass_back(tmp_path):
     """No progress UI in the browser, and the screen says why.
 
     This is not a policy choice: a console advances the flash one chunk per
-    PAINTED FRAME of its update screen, and while a browser is driving, that
-    board's glass is parked on the WEB CONSOLE connection screen. An install
-    driven from here would sit at 0% forever unless the chunk work moved into
-    `poll_webhost` -- the frame tail, where the T-Deck's shared SPI bus makes
-    an sdspi transaction the documented panic.
+    PAINTED FRAME of its update screen, so the install is that screen's, on
+    the glass the board opens it on.
     """
     board_ws = host_app.build_workstation(str(tmp_path / "board"))
     board_ws.updater = _FakeOta(MANIFEST)

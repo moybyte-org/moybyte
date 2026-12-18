@@ -1243,7 +1243,7 @@
     "settings_crash": [33, 14],
     "settings_paired": [28, 12],
     "settings_password": [28, 13],
-    "settings_services": [16, 7],
+    "settings_services": [26, 12],
     "settings_tz": [41, 24],
     "settings_usb": [18, 8],
     "theme_config": [6, 72],
