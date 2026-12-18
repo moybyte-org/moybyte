@@ -4180,16 +4180,15 @@ def test_the_board_serves_its_web_console(board):
         board.pyval("ws.webhost.serving and ws.web.toggle() or 1", timeout=20)
 
 
-def _skip_unparked(board, why):
-    """Skip this test -- but not with the glass left PARKED.
+def _skip_served_off(board, why):
+    """Skip this test -- but not with the browser console left serving.
 
-    `web` parks the console on the connection screen before anyone knows
-    whether the batch will land, and both of this test's early exits are taken
-    after that. A bare skip therefore ended the session with a console that
-    draws nothing, and the suite shares ONE board in file order: every later
-    test read an idle board, and `test_perf_line_is_the_one_format` failed with
-    "no PERF lines in 5s" -- a real failure, of the previous test's tidying.
-    The finally at the bottom does this for the paths that reach it."""
+    `web` turns the browser console on (and shows its connection screen)
+    before anyone knows whether the batch will land, and both of this
+    test's early exits are taken after that. A bare skip ended the session
+    with the console off its desk, and the suite shares ONE board in file
+    order: every later test read a board not where it boots. The finally at
+    the bottom does this for the paths that reach it."""
     board.cmd("py ws.web.stop(); print('WEBOFF')",
               wait_for="WEBOFF", timeout=8.0)
     # A push that reached the board leaves its handler rescanning the store,
@@ -4216,12 +4215,12 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
 
     line = board.cmd("web", wait_for="WEB ", timeout=30.0)
     if line is None or "http://" not in line:
-        _skip_unparked(board,
+        _skip_served_off(board,
                        "webhost did not come up (no wifi on this bench): %r"
                        % line)
     # Since #197 the `web` line is the PAIRED url -- the pin rides ?pin= and
     # every write batch must carry it (a bare batch is the 403 the pin exists
-    # to give). The glass is parked on the connection screen while this runs.
+    # to give). The browser console serves while this runs.
     paired = "http://" + line.split("http://", 1)[1].split()[0].rstrip("/")
     pin = paired.split("pin=", 1)[1].split("&")[0] if "pin=" in paired else None
     url = paired.split("?", 1)[0].rstrip("/")
@@ -4237,7 +4236,7 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
             headers={"Content-Type": "application/json"}), timeout=15)
         doc = _json.loads(r.read())
     except OSError as exc:
-        _skip_unparked(board,
+        _skip_served_off(board,
                        "board url unreachable from this machine: %s" % exc)
     try:
         assert doc == {"ok": 2, "err": []}, doc
@@ -4291,8 +4290,8 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
             wait_for="GONE=", timeout=8.0)
         assert line is not None and "GONE=True" in line, line
     finally:
-        # Leave the board as found: unpark the glass and stop the host.
-        # stop_web_console, not toggle -- a toggle would START a host that
-        # died under the parked screen (the reason the verb exists).
+        # Leave the board as found: the host stopped and the switch off.
+        # stop, not toggle -- a toggle would START a host that died under
+        # the screen (the reason the verb exists).
         board.cmd("py ws.web.stop(); print('WEBOFF')",
                   wait_for="WEBOFF", timeout=8.0)
