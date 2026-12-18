@@ -224,10 +224,11 @@ AREA_ORDER = [
     "p4", "tdeck", "hardware", "tooling", "brand", "docs", "charm",
 ]
 
-# The priority family: exactly one on every open issue, none on a deferred one.
-# Its rank leads every table's sort, so the musts come first.
-PRIORITY = {"must": 0, "nice": 1}
-PRIORITY_NONE = 2
+# The priority family is one label, `priority:must`; an open issue without it is
+# nice to have, and a deferred one never carries it. Its rank leads every
+# table's sort, so the musts come first.
+PRIORITY = {"must": 0}
+PRIORITY_NONE = 1
 
 
 def _priorities(issue: dict) -> list[str]:
@@ -242,17 +243,17 @@ def _prio_rank(issue: dict) -> int:
 
 def label_problems(issues: list[dict]) -> list[tuple[int, str]]:
     """(number, what is wrong) for each issue that breaks the priority rule:
-    an open issue with no `priority:*` label or with more than one, and any
-    issue labelled `deferred` that carries one."""
+    a `priority:*` label other than `priority:must`, and any issue labelled
+    `deferred` that carries one."""
     out = []
     for i in sorted(issues, key=lambda i: i["number"]):
         p = _priorities(i)
         deferred = any(lbl["name"] == "deferred" for lbl in i.get("labels", []))
         if deferred and p:
             out.append((i["number"], "deferred, yet labelled priority:" + "+".join(p)))
-        elif i["state"].upper() == "OPEN" and not deferred and len(p) != 1:
-            out.append((i["number"], "no priority label" if not p
-                        else "priority:" + " and priority:".join(p)))
+        elif [x for x in p if x not in PRIORITY]:
+            out.append((i["number"], "priority:" + " and priority:".join(
+                x for x in p if x not in PRIORITY) + " is no priority"))
     return out
 
 
@@ -350,8 +351,8 @@ def write_status(out: Path, slug: str, issues: list[dict]) -> None:
     problems = label_problems(issues)
     if problems:
         body += [f"## Label problems ({len(problems)})", "",
-                 "_Each open issue carries exactly one `priority:*` label and a "
-                 "deferred one none (`docs/issue_taxonomy.md`)._", ""]
+                 "_The one priority label is `priority:must`, and a deferred "
+                 "issue carries none (`docs/issue_taxonomy.md`)._", ""]
         body += [f"- #{n}: {what}" for n, what in problems]
         body += ["", "---", ""]
 

@@ -80,21 +80,20 @@ def _open(number, *labels, state="OPEN"):
 
 def test_the_priority_rule_names_each_issue_that_breaks_it():
     issues = [_open(1, "priority:must"), _open(2), _open(3, "priority:must", "priority:nice"),
-              _open(4, "deferred", "priority:nice", state="CLOSED"),
+              _open(4, "deferred", "priority:must", state="CLOSED"),
               _open(5, state="CLOSED"), _open(6, "deferred", state="CLOSED")]
     assert sync.label_problems(issues) == [
-        (2, "no priority label"),
-        (3, "priority:must and priority:nice"),
-        (4, "deferred, yet labelled priority:nice")]
+        (3, "priority:nice is no priority"),
+        (4, "deferred, yet labelled priority:must")]
 
 
 def test_every_table_lists_the_musts_first(tmp_path):
-    issues = [_open(1, "area:editor", "maturity:hardened", "priority:nice", "build:host"),
+    issues = [_open(1, "area:editor", "maturity:hardened", "build:host"),
               _open(2, "area:editor", "maturity:idea", "priority:must", "build:host"),
               _open(3, "area:editor", "maturity:device")]
     sync.write_status(tmp_path, "o/r", issues)
     text = (tmp_path / "STATUS.md").read_text(encoding="utf-8")
-    assert "## Label problems (1)" in text and "- #3: no priority label" in text
+    assert "## Label problems" not in text
     must = text.split("## Must have (1)")[1].split("\n---\n")[0]
     assert "#2]" in must and "#1]" not in must
     for section in ("### area:editor", "## Ready to work", "## Buildable on host"):
