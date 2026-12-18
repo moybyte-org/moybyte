@@ -18,6 +18,7 @@ _ws = [None]
 _host = [None]
 
 POPUP_MAX = 8                 # rows a completion or the scripts menu lists
+POPUP_HANDHELD = 3            # rows a handheld's completion lists, its words under them
 NEW_SCRIPT = "New script"
 
 s = ui.state(
@@ -28,6 +29,8 @@ s = ui.state(
     over=ui.enum("none", "complete", "goto", "scripts", init="none"),
     cands=ui.model(key="word", word="", kind=""),
     cand=ui.row_of("cands"),
+    cand_sig="", cand_doc="",
+    call_hint="",
     goto_q="",
     defs=ui.model(key="at", at="", name="", line=0),
     def_at=ui.row_of("defs"),
@@ -114,42 +117,155 @@ def case():
 
 # -- completion, Go to, the scripts ----------------------------------------------
 
-def _kind(word, defs):
-    import code_layer as _cl
-    if word in defs:
-        return "def"
-    if word in _cl._HL_BUILTINS:
-        return "verb"
-    if word in _cl._HL_KEYWORDS or word in _cl._HL_LUA_KEYWORDS:
-        return "word"
-    return "var"
+class Shown:
+    """What a host's completion shows, beside its state (each console's own,
+    `CodeLayer.cmp`): its rows' kinds by word, the list they show, the row
+    the signature and words are for, and whether the next close is a typed
+    key's that the list followed."""
+
+    def __init__(self):
+        self.kinds = {}
+        self.got = None
+        self.about = ""
+        self.kept = False
+
+
+def _c():
+    return _host[0].cmp
+
+
+def engine():
+    """The host's completion engine (`CodeLayer.engine`)."""
+    return _host[0].engine()
+
+
+def _most():
+    return POPUP_MAX if _lb.metric_class() == _lb.DESK else POPUP_HANDHELD
+
+
+def _list(explicit):
+    """The list at the caret, shown, or closed where it holds nothing. A
+    key that leaves the list as it was writes nothing (a row's write is a
+    page's work, and the T-Deck's frame feels it)."""
+    ed = _ed()
+    if ed is None or not s.full:
+        return
+    got = engine().complete(ed.lines, ed.row, ed.col, _host[0].lang(), _most(), explicit)
+    c = _c()
+    if not got:
+        if s.over == "complete":
+            s.over = "none"
+            ui.focus("code")
+        c.kinds.clear()
+        c.got = None
+        return
+    if got != c.got or s.over != "complete":
+        import code_complete as _cc
+        c.got = got
+        c.kinds.clear()
+        rows = []
+        for w, k in got:
+            c.kinds[w] = k
+            rows.append({"word": w, "kind": _cc.LABEL[k]})
+        s.cands = rows
+        s.over = "complete"
+        s.finding = False
+    if s.cand != got[0][0]:
+        s.cand = got[0][0]
+    if c.about != got[0][0]:
+        _about(got[0][0])
+
+
+def _about(word):
+    """The selected row's signature and its line of words."""
+    c = _c()
+    c.about = word
+    k = c.kinds.get(word)
+    if k is None:
+        s.cand_sig = s.cand_doc = ""
+        return
+    sig, words = engine().info(word, k, _host[0].lang())
+    s.cand_sig = sig if sig != word else ""
+    s.cand_doc = words
 
 
 def complete_open():
+    """Ctrl+Space, Ctrl+E or the tool row's AC: the list at the caret, an
+    empty word listing every name in scope."""
+    engine().end()
+    _list(True)
+
+
+def complete_live():
+    """A key typed into the code (the host's, after the key went in): the
+    list follows the word, opening as a name or a dot is typed and
+    closing where nothing matches."""
+    _list(False)
+
+
+def complete_end():
+    """The caret left the word (an arrow across, a tap, a key that is no
+    part of a name): the list closes and its session ends."""
+    engine().end()
+    if s.over == "complete":
+        s.over = "none"
+        ui.focus("code")
+
+
+def complete_close():
+    """The completion's close (Back, a tap outside it, a typed key): a key
+    the list follows has listed already (`complete_live`), and the close
+    the engine runs for that key (a popover with no field is left by a
+    typed key) keeps it."""
+    c = _c()
+    if c.kept:
+        c.kept = False
+        return
+    complete_end()
+
+
+def about(word):
+    """The row the list's cursor is on moved (an arrow, the trackball, a
+    pad): its signature and words."""
+    _about(word)
+
+
+def _take(word):
+    """Write `word` over the word at the caret; a call's brackets after a
+    function's name, the caret between them."""
     ed = _ed()
+    k = _c().kinds.get(word)
+    s.over = "none"
+    ui.focus("code")
     if ed is None:
         return
-    words = ed.completions(_host[0].api_names())[:POPUP_MAX]
-    defs = [d[0] for d in ed.def_symbols()]
-    s.cands = [{"word": w, "kind": _kind(w, defs)} for w in words]
-    s.over = "complete" if words else "none"
-    s.finding = False
-    if words:
-        s.cand = words[0]
+    s.code.complete(word)
+    en = engine()
+    en.accepted(word)
+    if k is not None and en.callable(word, k, _host[0].lang()):
+        line = ed.lines[ed.row]
+        if line[ed.col:ed.col + 1] != "(":
+            s.code.insert("()")
+            ed.col = ed.col - 1
+    en.end()
+    _host[0].hint()
 
 
 def complete(row):
-    s.code.complete(row.word)
-    s.over = "none"
-    ui.focus("code")
+    _take(row.word)
 
 
 def complete_cur():
     """Tab in the completion: the row its cursor is on, as Enter takes it."""
     if s.over == "complete" and s.cand:
-        s.code.complete(s.cand)
-    s.over = "none"
-    ui.focus("code")
+        _take(s.cand)
+    else:
+        s.over = "none"
+        ui.focus("code")
+
+
+def set_hint(text):
+    s.call_hint = text
 
 
 def _goto_rows():
@@ -314,6 +430,10 @@ def symbol(ev):
         find_live()
     else:
         s.code.insert(syms[i])
+        if syms[i] in "._" or (syms[i] == ":" and _host[0].lang() == "lua"):
+            complete_live()         # a dot lists the members, as a typed one does
+        else:
+            complete_end()
 
 
 def console(v):
@@ -376,6 +496,11 @@ ui.action("complete_open", "Complete", complete_open, keys=("ctrl+e",), when="fu
           hint="")
 ui.action("complete", "Insert", complete, takes="row", row="cand", off="hide")
 ui.hook("complete_cur", complete_cur)
+ui.hook("complete_live", complete_live)
+ui.hook("complete_end", complete_end)
+ui.action("complete_close", "Close", complete_close)
+ui.hook("about", about, takes="arg")
+ui.hook("set_hint", set_hint, takes="arg")
 ui.action("goto_open", "Go to", goto_open, keys=("ctrl+g",), when="full", off="hide", hint="")
 ui.hook("goto_filter", goto_filter)
 ui.action("goto", "Go", goto, takes="row", row="def_at", off="hide")
@@ -441,14 +566,17 @@ def code_page():
         # a handheld's keys band stands in for the status line while the
         # find strip or an overlay holds the keys: the code keeps its rows
         with ui.row("status_row", shown="@desk || bare"):
+            ui.status("{call_hint}", shown="call_hint")
             ui.status("Ln {code.line}, Col {code.col} · {code.lines} lines · "
-                      "{issue?1 issue:No issues}")
+                      "{issue?1 issue:No issues}", shown="!call_hint")
             ui.button("tools", icon="tools", alone=True, shown="touch", marked="tools_open")
         ui.canvas("symbols", _draw_symbols, h=22, pointer="symbol", shown="touch", ground="surface")
-        with ui.popover("complete", anchor="code.word", w="{@desk?300:150}", close="overlay_close",
+        with ui.popover("complete", anchor="code.word", w="{@desk?300:150}", close="complete_close",
                         shown="over=complete"):
             with ui.rows("cands", cur="cand"):
                 ui.link("complete", "{.kind}", label="{.word}")
+            ui.label("{cand_sig}", face="mono", wrap="word", lines=2, shown="cand_sig")
+            ui.label("{cand_doc}", tone="dim", face="caption", wrap="word", lines=2, shown="cand_doc")
         with ui.popover("goto", anchor="{@desk?code.caret:code}", w="{@desk?420:228}", close="overlay_close",
                         shown="over=goto"):
             ui.field("", "goto_q", 32, changed="goto_filter", on="goto_pick", hint="Go to a definition",

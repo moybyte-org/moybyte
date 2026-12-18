@@ -656,16 +656,17 @@ def test_autocomplete_popup_pick(tmp_path):
     drv.frame(DT)
     _row_tap(ws, drv, ("cand", "circ"))             # tap the first candidate
     assert not cl._cmp_open
-    assert ws.editor.lines == ["circ"]
+    assert ws.editor.lines == ["circ()"]           # a verb is written as its call
 
 
-def test_autocomplete_empty_prefix_no_popup(tmp_path):
+def test_autocomplete_with_no_word_lists_every_name(tmp_path):
     ws = _ws(tmp_path)
     drv = _enter_code(ws)
     ws.editor.set_text("x = ")
     ws.editor.row, ws.editor.col = 0, 4            # caret after a space -> no prefix
     _tap_tool(ws, drv, "auto")
-    assert not ws.code_layer._cmp_open             # nothing to offer, stays closed
+    cl = ws.code_layer
+    assert cl._cmp_open and cl.s.cands[0].word == "x"   # asked, it lists the names in scope
 
 
 def test_autocomplete_dismissed_by_typing(tmp_path):

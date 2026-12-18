@@ -620,6 +620,8 @@ class InputRouter:
             if dy and cl.overlay_step(dy):
                 ws.frame_state.dirty = True         # a row of an open overlay picked
                 return True
+            if dx:
+                cl.caret_across()
             ws.editor.move(dy, dx, select)
             ws.frame_state.dirty = True             # caret moved -> redraw (#44)
             return True

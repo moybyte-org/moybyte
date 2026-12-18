@@ -234,6 +234,10 @@ class Book:
         answers to), or None."""
         return self._names.get(word)
 
+    def verb_names(self):
+        """Every name a verb page answers to (`prefs.get` among them)."""
+        return self._names.keys()
+
     def find(self, query, most, tags=None):
         """The pages whose title, headings, words or code hold `query`, case
         and hyphen blind (`_fold`): the titles' first, then the rest, each in the book's order;
