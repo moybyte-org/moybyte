@@ -2779,11 +2779,15 @@ function liveLater() {
     const ms = LIVE_RETRY_MS[Math.min(liveRetry++, LIVE_RETRY_MS.length - 1)];
     setTimeout(liveOpen, ms);
 }
-// The socket let go: `quiet` when the page did it to sign in again.
+// The socket let go: `quiet` when the page did it to sign in again. It
+// opens another, so it closes this one saying so (MOY_LIVE_AGAIN,
+// native/moy_net/moy_live.h): the board then keeps the page's goodbye to
+// itself, which it says for a page whose socket just closes (its tab gone).
+const LIVE_AGAIN = 4000;
 function liveDrop(ws, why, quiet) {
     if (liveWs !== ws) return;
     liveWs = null;
-    try { ws.close(1000); } catch (e) { }
+    try { ws.close(LIVE_AGAIN); } catch (e) { }
     reqEnd(liveFailed("dropped"));
     LIVE.drops++;
     if (ws.up) liveQ.push({ s: 0, why: why });

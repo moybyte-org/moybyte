@@ -2134,7 +2134,10 @@ def term_state(state, n=0):
 # and its radio. The worker owns the socket: what the board sent goes into
 # the link before each frame (live_feed), so the frame's match finds it, and
 # after the frame live_pump runs the link's poll (its beacon, a START or a
-# BYE) and hands back what it queued. Nothing here waits on the socket.
+# BYE) and hands back what it queued, the link's goodbye with it whenever
+# that changed: the board says it for the page if the page goes without
+# stopping its link (moy_live.c, THE GOODBYE). Nothing here waits on the
+# socket.
 
 _LIVE_GAP_MS = 250                      # a frame gap a live match says it waited through
 
@@ -2331,6 +2334,8 @@ def live_pump(gap_ms=0, hidden=0):
     else:
         st["gap"] = st["hidden"] = False
     import moy_net
+    if lk is not None and hasattr(moy_net, "live_will"):
+        moy_net.live_will(lk.goodbye())
     out = moy_net.live_take() or b""
     served = moy_net.live_served() if hasattr(moy_net, "live_served") else ""
     budget = moy_net.live_budget(ws.app_prefs) if hasattr(moy_net, "live_budget") else None

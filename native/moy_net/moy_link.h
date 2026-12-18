@@ -28,6 +28,9 @@
 #define MOY_LINK_MAX 1470u
 // The bytes a ring record costs beyond its payload: its length (2) and its MAC.
 #define MOY_LINK_REC 8u
+// The longest goodbye a Zero keeps for its page (moy_live.c, THE GOODBYE;
+// moy_match_goodbye's records fit).
+#define MOY_LINK_WILL 128u
 
 typedef struct {
     uint8_t *buf;
@@ -185,6 +188,11 @@ void moy_link_web_give(const uint8_t *p, size_t n);
 // The socket opened (1) or closed (0).
 void moy_link_web_open(int on);
 void moy_link_web_info(moy_link_web_info_t *out);
+// The page's goodbye (moy_match_goodbye's records, {len(2) mac(6) frame}
+// each; `n` 0 none): what the board says for the page if the page goes
+// without stopping its link (moy_live.c, THE GOODBYE). Said to the board
+// when it changes and again on a socket that reopens, while the link is held.
+void moy_link_web_will(const uint8_t *recs, size_t n);
 // Room for a plaintext of `n` bytes on the queue the worker takes, any
 // channel's: where its bytes go, or NULL when the queue is full.
 uint8_t *moy_link_web_queue(size_t n);

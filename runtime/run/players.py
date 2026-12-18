@@ -1363,6 +1363,13 @@ class EspNowLink:
         if ws is not None:
             ws.netplay = None
 
+    def goodbye(self):
+        """What stopping the link would say now (moy_match_goodbye's
+        records), b"" with nothing to say or no link up."""
+        if self._m is None or not self.active:
+            return b""
+        return self._m.goodbye()
+
     def lobby_info(self):
         """This console's current Lobby, or None."""
         if self._m is None:
@@ -1423,7 +1430,7 @@ class EspNowLink:
         return {
             "active": self.active,
             "mac": self.mac.hex() if self.mac else None,
-            "peers": [(p.name, p.board, p.cart, p.state) for p in self.peers.values()],
+            "peers": [(p.name, p.board, p.cart, p.state, p.rssi) for p in self.peers.values()],
             "rx": self.rx, "tx": self.tx, "drops": self.drops,
             "recovers": self.recovers,
             "channel": None if m is None else (-m.ch if m.pinned else m.ch),

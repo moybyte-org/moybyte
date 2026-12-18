@@ -14,7 +14,9 @@ What it holds: the probe and the handshake; two pages playing one lockstep
 match through two boards to the same inputs on every frame; a page and a
 console doing the same; a lost input stalling both sides, never guessed;
 a dropped socket reconnecting and the match carrying on; the socket's
-echo, and a channel the board does not serve passed over.
+echo, and a channel the board does not serve passed over; the signal the
+board's radio measured reaching the page's lobby; and the page's goodbye,
+said by its board when the page goes, and not when it only reconnects.
 """
 import base64
 import ctypes
@@ -89,6 +91,8 @@ def _page_lib(so, name):
                           ("moy_link_add_peer", [B], I), ("moy_link_mac", [B], None),
                           ("moy_link_frame_max", [], U32), ("moy_link_send", [B, B, Z], I),
                           ("moy_link_recv", [B, B, U32], I),
+                          ("moy_link_last_rssi", [ctypes.POINTER(ctypes.c_int8)], ctypes.c_bool),
+                          ("moy_link_web_will", [B, Z], None),
                           ("moy_link_web_take", [B, Z], Z), ("moy_link_web_give", [B, Z], None),
                           ("moy_link_web_open", [I], None)):
         f = getattr(d, fn)
@@ -320,14 +324,26 @@ class Page:
             time.sleep(0.005)
         raise AssertionError("no answer to request %d" % self.id)
 
-    def drop(self):
+    def drop(self, again=False):
+        """The socket's end: the page's end of the connection closing (its
+        tab gone), or, `again`, the worker dropping it to open another,
+        which says so (MOY_LIVE_AGAIN) before it closes."""
+        if again:
+            # the closing handshake a browser makes: the board's close
+            # answered before the connection goes (a close over unread
+            # bytes would reset it, the board's read failing first)
+            self.send(struct.pack(">H", 4000), op=8)
+            end = time.monotonic() + 2
+            while not self.closed and time.monotonic() < end:
+                self.pump()
+                time.sleep(0.005)
         self.c.close()
         self.c = None
         if self.lib is not None:
             self.lib.moy_link_web_open(0)
 
     def send(self, pl, op=2):
-        if self.on:
+        if self.on and op == 2:
             n = seal_client.lib().moy_sw_ws_up(1, seal_client.put(pl))
             assert n > 0
             pl = seal_client.got(n)
@@ -427,6 +443,10 @@ class PageRadio:
         if n < 0:
             return (None, None)
         return (self.mac6.raw, self.data.raw[:n])
+
+    def last_rssi(self):
+        r = ctypes.c_int8()
+        return r.value if self.lib.moy_link_last_rssi(ctypes.byref(r)) else None
 
 
 class PageWlan:
@@ -695,5 +715,127 @@ def test_a_link_held_before_the_socket_opens_brings_the_radio_up_when_it_does(
             time.sleep(0.01)
         assert any("radio=1" in ln for ln in ha.log().splitlines() if ln.startswith("LIVE")), \
             "the board's radio came up when the socket opened"
+    finally:
+        ha.end()
+
+
+# -- the relay's signal and the page's goodbye -----------------------------------
+
+
+def _page_meets_console(twin_exe, page_so, tmp_path, monkeypatch, air):
+    """A twin and its page, and a console hosting a lobby the page joins as a
+    guest: (twin, page, page's link and ws, console's link and ws, clock)."""
+    ha = _twin(twin_exe, tmp_path, monkeypatch, air, MAC_A, sealed=True)
+    pa = Page(ha, _page_lib(page_so, "a"), True).open()
+    clock = E._Clock()
+    la, lc = _page_link(pa, clock, "A"), _console(air, clock)
+    wa, wc = E._Ws(), E._Ws()
+    assert lc.lobby_host(wc, CART, cart_id="moybyte.brick_siege", version=1)
+    la.looking(CART)
+    for _ in range(100):
+        clock.advance(300)
+        lc.poll(wc)
+        la.poll(wa)
+        _settle([pa])
+        if la.sessions_for("", CART):
+            break
+    p = la.sessions_for("", CART)[0]
+    assert la.lobby_join(p.mac, p.lobby_id, p.cart, p.cart_id, p.cart_version, p.ch)
+    for _ in range(100):
+        _settle([pa], 5)
+        clock.advance(50)
+        lc.poll(wc)
+        la.poll(wa)
+        if lc.lobby_info().has_guest:
+            break
+    assert lc.lobby_info().has_guest, "the page joined the console's lobby"
+    return ha, pa, (la, wa), (lc, wc), clock
+
+
+@pytest.mark.parametrize("rssi", [None, -61])
+def test_the_page_s_lobby_shows_the_signal_its_board_measured(
+        rssi, twin_exe, page_so, tmp_path, monkeypatch, air):
+    """Each frame the board relays carries the signal its radio heard it at
+    ('F'), so the page's peer row has the console's as a console's would;
+    where the radio gave none, the row has none, never a number."""
+    if rssi is not None:
+        monkeypatch.setenv("MOY_AIR_RSSI", str(rssi))
+    ha, pa, (la, wa), (lc, wc), clock = _page_meets_console(
+        twin_exe, page_so, tmp_path, monkeypatch, air)
+    try:
+        row = [r for r in la.stats()["peers"] if r[0] == "Deck"]
+        assert row and row[0][4] == rssi, la.stats()["peers"]
+    finally:
+        ha.end()
+
+
+def _will(la, pa):
+    """The worker's pump: the page's goodbye to its link, then up, and the
+    board's time to take it (a page leaves it when it joins, long before it
+    goes; a close right behind it can reset the connection over it)."""
+    g = la.goodbye()
+    assert g, "a guest has a goodbye"
+    pa.lib.moy_link_web_will(g, len(g))
+    _settle([pa], 150)
+
+
+def _console_sees(lc, wc, clock, pages, what, n=40):
+    for _ in range(n):
+        _settle(pages, 5)
+        clock.advance(25)
+        lc.poll(wc)
+        if what():
+            return True
+    return False
+
+
+def _last_live(h):
+    return [ln for ln in h.log().splitlines() if ln.startswith("LIVE ")][-1]
+
+
+def test_a_page_that_goes_leaves_its_lobby_through_its_board(
+        twin_exe, page_so, tmp_path, monkeypatch, air):
+    """THE GOODBYE: the page left its goodbye with the board, and its socket
+    then closes with nothing more said (the tab gone): the board says it,
+    and the console sees its guest leave at once, long before the lobby's
+    hold would have let it go."""
+    ha, pa, (la, wa), (lc, wc), clock = _page_meets_console(
+        twin_exe, page_so, tmp_path, monkeypatch, air)
+    try:
+        t0 = clock()
+        _will(la, pa)
+        pa.drop()
+        assert _console_sees(lc, wc, clock, [], lambda: not lc.lobby_info().has_guest), \
+            "the console's lobby still holds the page: %s" % _last_live(ha)
+        assert "A left" in lc.lobby_info().note, lc.lobby_info().note
+        assert clock() - t0 < E._match_header("LOBBY_HOLD_MS") // 4
+        for _ in range(100):
+            if "wills=1" in _last_live(ha):
+                break
+            time.sleep(0.02)
+        assert "wills=1" in _last_live(ha), "the board said it once"
+    finally:
+        ha.end()
+
+
+def test_a_page_that_reconnects_says_no_goodbye(twin_exe, page_so, tmp_path, monkeypatch, air):
+    """A socket the worker drops to open another (MOY_LIVE_AGAIN) is no
+    leaving: the board keeps the goodbye to itself and the console keeps its
+    guest, whom the page's next socket brings back."""
+    ha, pa, (la, wa), (lc, wc), clock = _page_meets_console(
+        twin_exe, page_so, tmp_path, monkeypatch, air)
+    try:
+        _will(la, pa)
+        pa.drop(again=True)
+        for _ in range(100):
+            if "live=0" in _last_live(ha):
+                break
+            time.sleep(0.02)
+        assert "live=0" in _last_live(ha), "the socket ended"
+        assert not _console_sees(lc, wc, clock, [], lambda: not lc.lobby_info().has_guest), \
+            "a reconnect said the page's goodbye"
+        assert "wills=0" in _last_live(ha)
+        pa.open()
+        assert _console_sees(lc, wc, clock, [pa], lambda: lc.lobby_info().has_guest)
     finally:
         ha.end()

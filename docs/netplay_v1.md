@@ -516,6 +516,12 @@ probes above. The socket is served on a task of the board's own and moved
 between the page's frames, so neither side's frame waits on it. A socket
 that drops takes the board's radio down with it; the page reopens it and
 says so, and the match waits meanwhile, as it does for a lost input. A
+page that goes (its tab closed, navigated away) is a console that quits:
+it left its goodbye with the board beforehand, and the board says it as
+the page's end of the socket closes (`native/moy_net/moy_live.c`, THE
+GOODBYE). Each frame the board relays carries the signal its radio heard it
+at, so the page's lobby shows a peer's as a console's does; a console
+measures the page's frames at the board's radio, which sends them. A
 page whose frames stop (a tab the browser throttles in the background) is
 a peer whose inputs stop: the other side stalls, and the page says the
 match waited once its frames run again. It plays a Python cart's match as
