@@ -28,7 +28,10 @@ at most SFX_MAX sounds of at most STEPS_MAX notes each, and four channels
   * the voices take the four channels in film order (`_channels`): a voice
     takes a free channel whose last voice wants its dampen where one is free,
     else the free one whose last voice ended latest; with no channel free it
-    takes the one of the quietest voice sounding (the
+    takes the quietest layer (`_layers`: a voice of a cue that sounds on
+    another channel too) it outranks, or any where its own cue sounds
+    nowhere, so a cue keeps its loudest layer and none goes unheard for
+    another's layers; else the one of the quietest voice sounding (the
     oldest of equals) if it outranks it (the chime, the burst and the gems
     always do; a noise ranks under a tone as loud) or that voice has sounded
     STALE seconds and ranks at most a step above it, cutting it there, or is
@@ -259,6 +262,14 @@ def _voice(rec):
     return Voice(t, dur, wave, p0, p1, min(7.0, max(1.0, vol)), attack, fall, damp, label)
 
 
+def _layers(chans, sounding):
+    """The channels of `sounding` whose voice is a layer: its cue (its label) sounds on another channel too,
+    and it is no chime, burst or gem."""
+    labels = [chans[c][-1].label for c in sounding]
+    return {c for c in sounding if chans[c][-1].label and labels.count(chans[c][-1].label) > 1
+            and chans[c][-1].rank < 50}
+
+
 def _channels(voices, stops):
     """[[Voice]] per channel, each list in time order with no two sounding at once, and the voices lost."""
     chans, lost = [[] for _ in range(CHANNELS)], []
@@ -276,12 +287,16 @@ def _channels(voices, stops):
             c = max(free, key=lambda c: (bool(chans[c]) and chans[c][-1].damp == v.damp,
                                          chans[c][-1].end if chans[c] else -1))
         else:
-            c = min(sounding, key=lambda c: (chans[c][-1].rank, chans[c][-1].t))
+            # a layer of a cue that keeps another (`_layers`) where it outranks one or its own cue sounds
+            # nowhere, the quietest of them (the oldest of equals); else the quietest voice sounding, where it
+            # outranks it or that one has sounded STALE and ranks at most a step above it
+            alone = v.label and v.label not in {chans[c][-1].label for c in sounding}
+            layers = [c for c in _layers(chans, sounding) if alone or chans[c][-1].rank < v.rank]
+            c = min(layers or sounding, key=lambda c: (chans[c][-1].rank, chans[c][-1].t))
             old = chans[c][-1]
-            if not (old.rank < v.rank or (old.rank <= v.rank + 1 and t - old.t >= STALE)):
+            if not (layers or old.rank < v.rank or (old.rank <= v.rank + 1 and t - old.t >= STALE)):
                 lost.append(v)
                 continue
-            old = chans[c][-1]
             old.dur = t - old.t
             if old.dur <= 0:
                 chans[c].pop()

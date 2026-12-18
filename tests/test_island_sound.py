@@ -7,6 +7,8 @@ sounds of at most 64 notes.
   * every cue fires at its voice's time: each phrase starts with a voice, at
     that voice's ms, on a channel no other phrase holds then;
   * the chime is one clip, and it and the burst's gems always win a channel;
+  * no cue goes unheard for another cue's layers: a cue keeps its loudest
+    layer, and the film has no cue none of whose voices play;
   * a glide is slides along its pitches, a decay ends in a fade;
   * the boot chime's clip is the kernel's chime, at the clip rate, 2 s.
 """
@@ -47,7 +49,7 @@ def test_the_film_s_mix_fits_the_bank(film):
     assert sum(1 for s in sfx if "clip" in s) == 1
     bank = AudioBank.from_dict(got["bank"])
     assert len(bank.sfx) == len(sfx)
-    assert got["voices"] > 0.9 * len(film) and not [c for c in got["silent"] if "gem" in c[1] or "CHIME" in c[1]]
+    assert got["voices"] > 0.9 * len(film) and not got["silent"]
 
 
 def test_every_phrase_starts_on_its_voice_s_time_and_holds_its_channel_alone(film):
@@ -77,6 +79,22 @@ def test_the_chime_and_the_gems_win_a_channel_over_the_film_s_quieter_voices():
     assert any("clip" in got["bank"]["sfx"][n] for _ms, n, _c in got["cues"] if n >= 0)
     played = {lbl for _t, lbl in got["lost"]}
     assert "BOOT CHIME" not in played and "gem pop" not in played
+
+
+def test_no_cue_goes_unheard_for_another_cue_s_layers():
+    """Shot 05's bolt rattle: a held kettle, a clack of three layers, a climb's note and the quiet rattle
+    start together on four channels; the clack gives its quieter layers, the rattle and the climb play."""
+    rec = [_tone(0.0, 680, 1.0, "kettle", type="sine", vol=0.14, bus="sfx"),
+           _tone(0.5, 940, 0.05, "clack", type="square", endFreq=360, vol=0.17, bus="sfx"),
+           _noise(0.5, 0.03, "clack", vol=0.16, filterFreq=2760),
+           {"t": 0.5, "label": "clack", "voice": "chip", "args": [1800, 0.06, {"endFreq": 300, "vol": 0.05,
+                                                                              "duty": 0.5}]},
+           _tone(0.5, 261.6, 0.07, "climb", type="square", vol=0.18),
+           _noise(0.5, 0.02, "rattle", vol=0.06, filterFreq=5200, q=4)]
+    got = island_sound.build(rec)
+    assert got["silent"] == []
+    lost = [lbl for _t, lbl in got["lost"]]
+    assert lost.count("clack") == 2 and "rattle" not in lost and "climb" not in lost and "kettle" not in lost
 
 
 def test_a_glide_slides_and_a_decay_fades():
