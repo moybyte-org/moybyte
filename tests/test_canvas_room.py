@@ -47,3 +47,30 @@ def test_a_spare_an_earlier_call_left_counts():
         setattr(o, "b%d" % i, i)
     dc._room(o)                                 # 131 of 167: room enough
     assert len(_REAL.__get__(o)) == 131
+
+
+def test_a_second_object_built_the_same_way_takes_the_first_s_spares_unread(monkeypatch):
+    """A layer is built at every new_layer with the attributes of the one
+    before it: the spares the first of its key took are the next one's, set
+    without reading its map."""
+    monkeypatch.setattr(dc, "_ROOM_PLANS", {})
+    first, second = _Counted(), _Counted()
+    for o in (first, second):
+        for i in range(102):
+            setattr(o, "a%d" % i, i)
+    dc._room(first, ("layer", 1))
+    _Counted.reads = 0
+    dc._room(second, ("layer", 1))
+    assert _Counted.reads == 0
+    assert _REAL.__get__(second) == _REAL.__get__(first)
+    dc._room(second, ("layer", 2))              # another key reads its own
+    assert _Counted.reads == 1
+
+
+def test_a_layer_s_map_is_padded_as_the_first_layer_s(tmp_path):
+    """The canvas's own layers: two of one canvas hold the same attributes."""
+    from runtime import host_app
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    a = ws.sys_canvas.new_layer(64, 16)
+    b = ws.sys_canvas.new_layer(32, 8)
+    assert sorted(a.__dict__) == sorted(b.__dict__)
