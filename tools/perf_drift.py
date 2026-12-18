@@ -60,10 +60,10 @@ for _part in perf_pass.SRAM_PARTS:
 #   PSRAM outside gc: the KiB unit's 32 KiB per reading, twice;
 #   the gc heap: one area grown or not (above) is no move; a second is.
 NAMES = tuple(SPEC)
-ISSUES = {"heap sram free": "#360", "heap sram largest": "#360", PSRAM: "#248",
-          "heap gc held": "#248"}
+ISSUES = {"heap sram free": "#389", "heap sram largest": "#389", PSRAM: "#389",
+          "heap gc held": "#389"}
 for _part in perf_pass.SRAM_PARTS:
-    ISSUES["sram " + _part] = "#360"
+    ISSUES["sram " + _part] = "#389"
 
 # Each console's worst drift on 2026-12-03, before its step (its `before`), KiB.
 # A metric the board lacks (an SRAM part it has no driver for) is absent.

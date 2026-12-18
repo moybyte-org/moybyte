@@ -60,7 +60,7 @@ def test_the_entry_passes_and_one_past_the_margin_fails():
     assert pd.judge("guition_s3", d) == ([], [])
     d["heap sram free"] = -63.0                 # the 2026-12-03 step
     over, _ = pd.judge("guition_s3", d)
-    assert [(n, b, i) for n, _v, b, i in over] == [("heap sram free", -20.15, "#360")]
+    assert [(n, b, i) for n, _v, b, i in over] == [("heap sram free", -20.15, "#389")]
 
 
 def test_held_more_is_worse_for_a_part_and_the_gc_heap():
@@ -83,7 +83,7 @@ def test_a_board_that_gets_better_is_told_to_tighten():
 
 def test_a_board_with_no_entry_fails_on_what_it_measured():
     over, tighten = pd.judge("no_such_board", {"heap sram free": -1.0, "sram usb": None})
-    assert over == [("heap sram free", -1.0, None, "#360")] and tighten == []
+    assert over == [("heap sram free", -1.0, None, "#389")] and tighten == []
     assert "no allowance for no_such_board" in pd.over_text("no_such_board", over)
 
 
