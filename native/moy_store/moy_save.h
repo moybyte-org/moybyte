@@ -28,6 +28,18 @@
 // the CPython host, a board image without the kernel's task table) every save
 // is written at once.
 //
+// moy_save_file hands over a file's whole text, which the saver publishes
+// (moy_fs_publish: the crash-safe write) where it writes `path`, as it writes
+// a record: what the settings rows' write-behind saves through
+// (runtime/shell/system_store.py), so the frame never waits for the card.
+// The saver holds one file at a time (THE FILE, moy_save.c): newer text for
+// the file it holds replaces text not yet started, and a text that comes
+// while that file is being written waits for the next. Any other file, a
+// path the saver does not write, or one it has no room to copy, is written at
+// once, on the caller's task. moy_save_failed answers whether the saver's
+// last write of `path` failed, and forgets it: a write-behind marks its rows
+// dirty again.
+//
 // moy_save_wait blocks until no save of `path` (NULL: of any path) is queued
 // or being written: what an exit, a pause or a crash does before it reads the
 // file. Never call it while holding the store's lock: the saver needs it.
@@ -54,6 +66,8 @@ typedef struct {
 // 0: queued, or written; else the write's code (MOY_EINVAL: a path of
 // MOY_SAVE_PATH bytes or more).
 int moy_save_pmem(const char *path, const int32_t *cells);
+int moy_save_file(const char *path, const char *data, size_t n);
+int moy_save_failed(const char *path);
 // Whether a save of `path` (NULL: any) is queued or being written.
 int moy_save_busy(const char *path);
 void moy_save_wait(const char *path);

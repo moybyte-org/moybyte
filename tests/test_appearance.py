@@ -459,17 +459,17 @@ def _accent(i):
 def _writes(ws, monkeypatch):
     """Count the store's writes: custom's package and system/settings."""
     n = {"package": 0, "system": 0}
-    real_pkg, real_sys = moy_carts.save_package, moy_carts.save_system_file
+    real_pkg = moy_carts.save_package
 
     def pkg(*a):
         n["package"] += 1
         return real_pkg(*a)
-
-    def sys_(*a):
-        n["system"] += 1
-        return real_sys(*a)
     monkeypatch.setattr(moy_carts, "save_package", pkg)
-    monkeypatch.setattr(moy_carts, "save_system_file", sys_)
+    for name in ("save_system_file", "save_system_behind"):     # now, or by the saver
+        def sys_(*a, real=getattr(moy_carts, name)):
+            n["system"] += 1
+            return real(*a)
+        monkeypatch.setattr(moy_carts, name, sys_)
     return n
 
 

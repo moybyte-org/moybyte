@@ -1771,6 +1771,36 @@ static mp_obj_t mod_save_wait(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_save_wait_obj, 0, 1, mod_save_wait);
 
+// save_file(path, text) hands a file's whole text (a str or a buffer) to the
+// saver, which publishes it (moy_save.h's moy_save_file) or writes it now;
+// save_busy(path) -> whether a save of `path` is queued or being written;
+// save_failed(path) -> whether the saver's last write of `path` failed.
+static mp_obj_t mod_save_file(mp_obj_t path, mp_obj_t data) {
+    const char *p = path_arg(path);
+    mp_buffer_info_t bi;
+    mp_get_buffer_raise(data, &bi, MP_BUFFER_READ);
+    int rc = 0;
+    GUARD_BEGIN
+    table_sync(0);
+    rc = moy_save_file(p, bi.buf, bi.len);
+    GUARD_END
+    if (rc) {
+        raise_rc(rc);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_save_file_obj, mod_save_file);
+
+static mp_obj_t mod_save_busy(mp_obj_t path) {
+    return mp_obj_new_bool(moy_save_busy(path_arg(path)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_save_busy_obj, mod_save_busy);
+
+static mp_obj_t mod_save_failed(mp_obj_t path) {
+    return mp_obj_new_bool(moy_save_failed(path_arg(path)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_save_failed_obj, mod_save_failed);
+
 static mp_obj_t mod_save_stats(size_t n_args, const mp_obj_t *args) {
     moy_save_stats_t st;
     moy_save_stats(&st, n_args > 0 && mp_obj_is_true(args[0]));
@@ -2066,6 +2096,9 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_pmem_save), MP_ROM_PTR(&mod_pmem_save_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_cell), MP_ROM_PTR(&mod_pmem_cell_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_wait), MP_ROM_PTR(&mod_save_wait_obj) },
+    { MP_ROM_QSTR(MP_QSTR_save_file), MP_ROM_PTR(&mod_save_file_obj) },
+    { MP_ROM_QSTR(MP_QSTR_save_failed), MP_ROM_PTR(&mod_save_failed_obj) },
+    { MP_ROM_QSTR(MP_QSTR_save_busy), MP_ROM_PTR(&mod_save_busy_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_tidy), MP_ROM_PTR(&mod_pmem_tidy_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_log), MP_ROM_PTR(&mod_pmem_log_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_stats), MP_ROM_PTR(&mod_save_stats_obj) },

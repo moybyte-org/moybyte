@@ -1312,6 +1312,7 @@ from moy_docs import (_load_store_json, WIFI_STORE_NAME, wifi_store_path,
                       _wifi_networks, load_wifi, save_wifi, remember_wifi, forget_wifi,
                       SYSTEM_DIR, SETTINGS_NAME, system_store_path, parse_settings,
                       settings_text, load_system, save_system, save_system_file,
+                      save_system_behind, system_saved,
                       save_system_steps, mark_setup, PREFS_NAME, prefs_path, load_prefs,
                       save_prefs_file)
 from moy_pack import (save_package, rename_package, pack_skip, pack, unpack, adopt,

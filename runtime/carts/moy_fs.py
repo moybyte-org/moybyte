@@ -151,6 +151,9 @@ _read_recover = _native.read_recover
 _pmem_read = _native.pmem_read
 _pmem_save = _native.pmem_save
 _save_wait = _native.save_wait
+_save_file = _native.save_file
+_save_failed = _native.save_failed
+_save_busy = _native.save_busy
 _pmem_tidy = _native.pmem_tidy
 
 
