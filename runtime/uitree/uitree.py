@@ -935,14 +935,36 @@ def _derive_seen(app, st):
                   "sum": -1,            # a derive over a document or an engine value: no version says
                   "docs": any(isinstance(st._t[d], Doc) for k in st._dsrc
                               for d in app.derive_reads(k) if d in st._t)
-                  or any("@" in st._dsrc[k][0] for k in st._dsrc)}
+                  or any("@" in st._dsrc[k][0] for k in st._dsrc),
+                  # a derive that reads declared states alone, none a document or a
+                  # derive: its reads, and their versions when it was last computed
+                  "plain": {k: tuple(app.derive_reads(k)) for k in st._derive
+                            if "@" not in st._dsrc[k][0]
+                            and all(d in st._t and d not in st._derive and not isinstance(st._t[d], Doc)
+                                    for d in app.derive_reads(k))},
+                  "rv": {}}
+
+
+def _vers(ver, names):
+    """The versions of states `names` (`_derive_moved`'s check), a list."""
+    out = []
+    for d in names:
+        out.append(ver.get(d, 0))
+    return out
 
 
 def _derive_moved(app, st, seen):
     # the names that moved serve the trace alone: a board, which keeps none,
     # walks no version for them
     moved = {k for k, v in st._ver.items() if seen["ver"].get(k) != v} if TRACING else None
+    plain, rv = seen["plain"], seen["rv"]
     for k, f in st._derive.items():
+        r = plain.get(k)
+        if r is not None:
+            vs = _vers(st._ver, r)
+            if rv.get(k) == vs:
+                continue                # none of its reads moved: nor did it
+            rv[k] = vs
         v = f()
         if v != seen["val"][k]:
             if moved is not None:

@@ -623,3 +623,23 @@ def test_a_char_wrapped_label_breaks_where_its_glyphs_fill_the_line(tmp_path, co
         assert how == 0 and w <= room, ("line %d is cut" % i, drawn)
         if i < len(drawn) - 1:
             assert w + w // len(t) > room, ("line %d breaks early" % i, drawn)
+
+
+def test_a_derive_whose_reads_did_not_move_is_not_computed_again(tmp_path):
+    """A commit computes a derive over declared states again only where one
+    of the states it reads moved (`_derive_moved`): the Code tab's `bare`
+    reads finding, over and stopped, and a status line's hint moves none."""
+    from test_code_editor_gaps import DT, _enter_code, _ws
+    ws = _ws(tmp_path)
+    drv = _enter_code(ws)
+    drv.frame(DT)
+    cl = ws.code_layer
+    pg = cl.page
+    cl.run("set_hint", "a")
+    asked = []
+    real = pg.derived
+    pg.derived = lambda name: asked.append(name) or real(name)
+    cl.run("set_hint", "b")
+    assert asked == []
+    cl.run("complete_open")
+    assert asked == ["bare"] and pg._dseen["val"]["bare"] is False
