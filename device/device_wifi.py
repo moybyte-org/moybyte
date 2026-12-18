@@ -167,6 +167,11 @@ class DeviceWifi:
     store + carts dir; connect()/forget() persist there so the next boot can
     autoconnect."""
 
+    # A lease of this station powers it up through the kernel's book, and its
+    # scan's start is a call to the radio: tens of milliseconds a panel takes
+    # after the frame that shows it is on the glass (settings_layer.wifi_enter).
+    LEASE_AFTER_FRAME = True
+
     def __init__(self, store=None, root=None):
         self._store = store
         self._root = root

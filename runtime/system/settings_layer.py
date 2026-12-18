@@ -195,6 +195,7 @@ class SettingsLayer(Layer):
         self.wifi_joining = None
         self.wifi_late = None
         self._wifi_wake = None
+        self._wifi_owed = False       # the lease is the opening frame's tail's (wifi_enter)
         # Bluetooth panel, capability-gated through _bt_service(): a board
         # with no BLE service never shows the row.
         self.bt_devices = []          # service rows; opaque address stays opaque
@@ -599,10 +600,28 @@ class SettingsLayer(Layer):
 
     def wifi_enter(self, _pid=None):
         """The panel's entry, wherever it is held (these rows, or the wifi
-        popover): a fresh password field, the radio lease, a rescan."""
+        popover): a fresh password field, the radio lease, a rescan. A
+        station whose lease powers it up (`LEASE_AFTER_FRAME`, a board's:
+        the kernel's book, then the scan's start, a call to the radio) is
+        taken at the tail of the frame that shows the panel, after it is on
+        the glass (`ws.defer`), and the panel reads Looking meanwhile."""
         self.wifi_pick = None
         self.wifi_pw = ""
-        self._wifi.hold()                 # the radio lease: wifi_leave lets go
+        self._wifi_owed = True
+        st = self._wifi.station()
+        if st is None or not getattr(st, "LEASE_AFTER_FRAME", False):
+            self._wifi_take()
+            return
+        self.wifi_msg = WIFI_LOOKING
+        self.ws.defer(self._wifi_take, toast=False)
+
+    def _wifi_take(self):
+        """The radio lease (wifi_leave lets go) and the scan, for a panel
+        still open."""
+        if not self._wifi_owed:
+            return                        # left before its frame ended
+        self._wifi_owed = False
+        self._wifi.hold()
         self._wifi_rescan()
 
     def wifi_leave(self):
@@ -619,7 +638,10 @@ class SettingsLayer(Layer):
             self.wifi_joining = None
             self.wifi_late = None
             self._wifi_unwatch()
-            self._wifi.release()
+            if self._wifi_owed:
+                self._wifi_owed = False   # never taken
+            else:
+                self._wifi.release()
 
     def _wifi_back(self, popover=False):
         """BACK out of the panel: to the Settings rows, or out of the popover
