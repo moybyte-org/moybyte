@@ -21,12 +21,11 @@ modules (section 5).
 - Machine code from flash comes after Lua (Python's native code, C modules,
   WAMR's XIP AOT), starting from the spike on native code in an `.mpy`
   (section 5).
-- The boundary moves one way only (section 1). A console with a card keeps
-  its carts on the card, so its internal store has little reason to grow
-  into the area. A card-less console that fills its store runs compiled carts
-  from RAM until its store is made new. No shrink and no rebuild at boot is
-  built. If one is ever needed, the route is the store's backup door: back
-  up, make the store new, restore (`runtime/carts/moy_backup.py`).
+- The boundary moves back at the mount (owner, 2026-12-18, #389; it
+  replaced 2026-12-08's boundary that moved one way only): a store that grew
+  over the area and was emptied gives the area what it no longer needs at
+  its next boot (section 1, "Giving the area back"). A card-less console
+  that fills its store runs compiled carts from RAM until then.
 - The area is as large as the store leaves free (#320, 2026-12-11; it
   replaced 2026-12-08's fixed quarter of the store, `code_kib`): a new
   store's LittleFS takes one step of blocks and the area the rest, so on the
@@ -48,7 +47,7 @@ it, past the blocks LittleFS owns:
   board whose board.toml declares a floor (`[store] code_floor_kib`, below).
   The blocks past it are the code area. The mount reads LittleFS's block
   count from its superblock.
-- **LittleFS grows over the area and never gives a block back.** A littlefs
+- **LittleFS grows over the area.** A littlefs
   call that runs out of room (NOSPC) has the area give LittleFS a step (the
   same `MOY_CODE_STEP`) of its free bottom (`lfs2_fs_grow`, a superblock commit) and is made again
   (`moy_code_room`, `MOY_LFS_ROOM`); a write that ran out part-way goes on
@@ -63,6 +62,7 @@ it, past the blocks LittleFS owns:
   it answers NOSPC, the store-full notice. The store's size is what LittleFS
   has or may still take: short of the floor and of the held extents
   (`moy_code_size_blocks`).
+- **The mount gives back what LittleFS no longer needs** (below).
 - **Code fills from the back**, in extents of whole 4 KB sectors. The two
   meet in the middle. The store reports every block no extent holds
   (`statvfs`, `moy_vol_room`), so a user sees the same storage as before.
@@ -70,6 +70,41 @@ it, past the blocks LittleFS owns:
   LittleFS's reads, so the area costs no MMU pages and its bytes are
   addressable at once; the SPI flash driver invalidates what a program or an
   erase touches.
+
+**Giving the area back (#389, `moy_code_give`).** At the kernel's mount,
+before anything opens a file:
+
+- **The warm check.** The root carries a stamp, a littlefs attribute
+  (`MOY_CODE_GIVE_ATTR`): the block count at which the store was last found
+  with nothing to give. A store whose count matches it, or that has not
+  grown past two steps, or has no area, does nothing more: one attribute
+  read, no traversal, no write. The stamp goes when a boot's removals free a
+  step (`moy_lfs_remove`, every removal through KVfs and the store's C), and
+  a store that grew has a new count, so either measures at its next boot.
+- **How far.** The store is measured (a traversal), and the count to reach
+  is what it uses plus a step, or plus the blocks of its largest file to
+  move where that is more, since a moved file is written whole before its
+  old blocks go. Less than a step to gain stamps the store and stops.
+- **The moving.** Every file with a block at or past that count is
+  rewritten below it: a write of its first byte at offset 0 starts a new
+  list of blocks and its close copies the rest and commits the new list in
+  one commit, so a file is all old or all new, its attributes untouched.
+  Then littlefs's own garbage pass compacts every metadata pair, twice (a
+  compaction writes one block of its pair). Meanwhile the medium refuses
+  every erase at or past the count (`moy_kvol_ceiling`), which littlefs
+  takes for a bad block and allocates past, so nothing new lands there.
+- **The commit.** A traversal checks nothing is left past the count, and
+  `lfs2_fs_grow` with the smaller count writes it into the superblock in one
+  commit (the vendored littlefs takes a smaller count with its asserts off,
+  `LFS2_SHRINKNONRELOCATING`'s check being that traversal; `moy_code.c`
+  refuses to build on a board where they are on). Sectors littlefs gave
+  back that read as a live extent are dropped, then the store is stamped.
+- **Power and failure.** Each step is a littlefs commit, so a cut anywhere
+  leaves the store mounting with every file whole and the next boot goes
+  on; a file that does not fit stops the moving, and the count stops above
+  what stayed (`tests/test_code_give.py` cuts the power at each of a
+  give-back's writes in turn). `moy_code.given()` says what the mount did.
+  It is not a format step: the layout and `store.ver` are unchanged.
 
 **Why not a fixed partition.** A table change moves every offset and needs a
 cable flash on every board, and a fixed split is a guess that is wrong both
