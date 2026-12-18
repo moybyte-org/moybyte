@@ -1187,16 +1187,15 @@ def test_a_perfcnt_reading_with_no_frames_says_so_rather_than_dividing():
 # -- the CACHECNT line (the cache controller's counters, moy_prof.cache) ------
 
 
-def test_the_cachecnt_line_splits_an_s3_data_miss_by_where_it_went():
-    """Code or data is the question, and on an S3 a data miss went to flash
-    (rodata, the frozen bytecode) or to PSRAM (the heaps): each field per
-    frame, with its share of its bus's accesses."""
+def test_the_cachecnt_line_sets_code_misses_beside_data_misses():
+    """Code or data is the question: each field per frame, with its share of
+    its bus's accesses."""
     counts = (("i.acs", 1000000), ("i.miss", 20000), ("d.acs", 500000),
-              ("d.flash", 5000), ("d.psram", 10000))
+              ("d.miss", 10000))
     line = cachecnt_line(counts, 100, 2000)
     assert line.startswith("CACHECNT frames=100 ms=2000")
     assert "i acs=10000 miss=200 2.00%" in line
-    assert "d acs=5000 flash=50 1.00% psram=100 2.00%" in line
+    assert "d acs=5000 miss=100 2.00%" in line
 
 
 def test_a_cachecnt_group_without_an_access_count_totals_hits_and_misses():
@@ -1226,15 +1225,28 @@ class _FakeProf:
         return self.counts if self.armed else None
 
 
+class _FakeLoop:
+    def __init__(self):
+        self.n = 0
+
+    def drawn(self):
+        return self.n
+
+
 def test_cachecnt_counts_the_frames_drawn_since_it_was_armed(
         capsys, monkeypatch):
+    """The kernel loop's drawn frames, which take in a run in the kernel's
+    front: the console's own count stands still under one."""
     prof = _FakeProf((("i.acs", 300), ("i.miss", 30)))
     monkeypatch.setitem(sys.modules, "moy_prof", prof)
+    from runtime import dev_channel
+    loop = _FakeLoop()
+    monkeypatch.setattr(dev_channel, "_loop", loop)
     ws, ch = make()
-    ws.frame_state.frames_drawn = 7
+    loop.n = 7
     ch.run(ws, "cachecnt on")
     assert _said(capsys, "REMOTE ") == ["REMOTE cachecnt on"]
-    ws.frame_state.frames_drawn = 10
+    loop.n = 10
     ch.run(ws, "cachecnt")
     line = _said(capsys, "CACHECNT ")[0]
     assert line.startswith("CACHECNT frames=3 ")
