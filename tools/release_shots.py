@@ -150,9 +150,9 @@ def _keys(drv, text):
 
 
 def completion(carts):
-    """The handheld's Code tab over Star Catcher's draw, a line begun under
-    its floor's height: the completion list open on what was typed, its
-    first row's signature and doc line under it."""
+    """The handheld's Code tab over Star Catcher's draw, a word begun at the
+    end of its floor's height: the completion list open on what was typed,
+    its first row's signature and doc line under it."""
     from runtime import ui_draw
     ws = _handheld(carts)
     cart = next(c for c in ws.home.runnable_items() if c.get("title") == "Star Catcher")
@@ -161,12 +161,13 @@ def completion(carts):
     ws.text.set_menu_view("code")
     ui_draw.input_kind("keys")
     ed = ws.editor
-    at = ed.lines.index("    by = H - 24 - BH", ed.lines.index("def _draw():"))
+    lines = list(ed.lines)
+    at = lines.index("    by = H - 24 - BH", lines.index("def _draw():"))
     drv = host_app.ConsoleDriver(ws)
     drv.frame(DT)
     ed.goto_row(at, len(ed.lines[at]))
     drv.frame(DT)
-    _keys(drv, "\rcir")
+    _keys(drv, " ci")
     _frames(ws, 10)
     return _image(ws)
 
