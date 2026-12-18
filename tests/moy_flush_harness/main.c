@@ -40,6 +40,7 @@
 #include <string.h>
 
 #include "esp_heap_caps.h"
+#include "freertos/idf_additions.h"
 #include "harness.h"
 #include "moy_flush.h"
 #include "moy_fold.h"
@@ -578,6 +579,52 @@ static void sc_frame_busy_clears_before_the_give(void) {
         h_fail("drain blocked %u us -- it woke before the handoff was complete",
                moy_flush.block_us);
     }
+}
+
+// The second waiter: a store op's gate on its own task (moy_lcd's sd_gate on
+// the T-Deck) waiting out the frame the console's loop waits out too.
+static struct {
+    bool done, clean;
+    int64_t at;
+} g_second;
+
+static void second_waiter(void *arg) {
+    (void)arg;
+    g_second.clean = moy_flush_kdrain();
+    g_second.at = h_now();
+    g_second.done = true;
+    vTaskDelete(NULL);
+}
+
+static void sc_two_waiters_both_wake_with_the_frame(void) {
+    // THE BATON: the feeder gives done_sem once and a binary semaphore wakes
+    // one waiter. The waiter that took it gives it on, so the other wakes with
+    // the frame too -- not at the end of its 300 ms wait, which on the T-Deck
+    // held a card save, and the store's lock it held, and so every frame
+    // behind it.
+    bd_start(&OPS2);
+    B.expect_src = g_fb;
+    moy_flush_kick(g_fb, PANEL_ROWS);
+    TaskHandle_t t = NULL;
+    CHECK_EQ(xTaskCreatePinnedToCore(second_waiter, "saver", 4096, NULL, 12, &t, 0), pdPASS);
+    h_yield();                                     // the saver parks on the frame first
+    CHECK(!g_second.done);
+    CHECK(moy_flush_drain());
+    int64_t vm_at = h_now();
+    while (!g_second.done) {
+        h_block_us(1000);
+    }
+    CHECK(g_second.clean);
+    if (g_second.at - vm_at > H_TICK_US) {
+        h_fail("the second waiter woke %lld us after the frame was handed back",
+               (long long)(g_second.at - vm_at));
+    }
+    // ...and the credit the last waiter leaves is the next kick's to clear.
+    bd_clear_bands();
+    moy_flush_kick(g_fb, PANEL_ROWS);
+    CHECK_EQ(moy_flush.frame_busy, true);
+    CHECK(moy_flush_drain());
+    CHECK_EQ(moy_flush.flushes, 2);
 }
 
 // ---------------------------------------------------------------------------
@@ -2564,6 +2611,7 @@ static const scenario_t SCENARIOS[] = {
       sc_drain_reports_busy_during_frame_end },
     { "kick_clears_a_stale_done_credit", sc_kick_clears_a_stale_done_credit },
     { "frame_busy_clears_before_the_give", sc_frame_busy_clears_before_the_give },
+    { "two_waiters_both_wake_with_the_frame", sc_two_waiters_both_wake_with_the_frame },
     { "kick_marks_busy_before_the_give", sc_kick_marks_busy_before_the_give },
     { "frame_begin_failure", sc_frame_begin_failure },
     { "queue_error_stops_the_feed", sc_queue_error_stops_the_feed },

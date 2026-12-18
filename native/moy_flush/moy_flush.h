@@ -82,6 +82,10 @@
 //   * kick clears a stale done credit (a give drain's fast path never took)
 //     before every handoff, so the binary semaphore never carries a previous
 //     frame's give into the next.
+//   * a waiter that took the give to a frame handed back gives it on (THE
+//     BATON, moy_flush.c): a second task waiting the same frame out (the
+//     T-Deck's card gate beside the console's loop) wakes with it, never at
+//     the end of its 300 ms wait.
 //   * one compiler barrier on each side of both semaphores: the hardware
 //     needs nothing (this state lives in internal SRAM, which the S3 does not
 //     cache, and each core's stores are in order), but GCC may legally cache
