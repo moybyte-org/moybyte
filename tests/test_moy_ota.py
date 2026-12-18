@@ -855,8 +855,9 @@ def test_only_the_signed_updater_skips_the_certificate():
     """VERIFY_NONE is the updater's alone (its manifest is signed): the one
     mode that sets it is MOY_CONN_TLS_SIGNED, which only MOY_HTTPC_SIGNED
     asks for, and only the updater's two fetches pass that, and the
-    installer's fetch of the image a judged manifest names
-    (native/moy_installer); every other client verifies or is refused."""
+    installer's two (native/moy_installer): its channel's manifest, which
+    it judges before anything else reads it, and the image a judged
+    manifest names; every other client verifies or is refused."""
     import re
     net = ROOT / "native" / "moy_net"
     port = (net / "moy_net_port.c").read_text()
@@ -870,7 +871,7 @@ def test_only_the_signed_updater_skips_the_certificate():
     inst = ROOT / "native" / "moy_installer" / "app" / "main" / "installer_net.c"
     code = re.sub(r"//[^\n]*", "", inst.read_text())
     assert sorted({re.findall(r"\n(?:static )?int (\w+)\(", code[:m.start()])[-1]
-                   for m in re.finditer(r"MOY_HTTPC_SIGNED", code)}) == ["open_at"]
+                   for m in re.finditer(r"MOY_HTTPC_SIGNED", code)}) == ["net_offer", "open_at"]
     for path in list(ROOT.glob("native/**/*.c")) + list(ROOT.glob("native/**/*.h")):
         if "wamr" in path.parts or path.name in ("moy_ota.c", "moy_ota.h") or path == inst:
             continue

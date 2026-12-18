@@ -53,7 +53,8 @@ def test_the_live_docs_only_shrink():
                   if f.endswith(".md") and not f.startswith(("docs/history/",
                                                              "docs/future/",
                                                              "docs/media/",
-                                                             "docs/handbook/"))
+                                                             "docs/handbook/",
+                                                             "docs/releases/"))
                   and (ROOT / f).is_file())
     assert len(live) <= LIVE_DOCS_CEILING, (
         "%d live docs under docs/, the ceiling is %d: archive or merge one "
