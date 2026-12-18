@@ -49,7 +49,8 @@
 //                                  row that open the recovery console, set first
 //   moy_crash.dump()               the core dump's size in flash, or None
 //   moy_crash.clear_dump()         erase it: True once it is gone
-//   moy_crash.panic(how)           DEV: 'fault' (a store to 0) or 'abort', now
+//   moy_crash.panic(how[, us])     DEV: 'fault' (a store to 0) or 'abort', now or
+//                                  `us` from now while the caller goes on
 
 #include <string.h>
 
@@ -645,15 +646,16 @@ static mp_obj_t mod_limit(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_limit_obj, 0, 1, mod_limit);
 
-static mp_obj_t mod_panic(mp_obj_t how) {
-    const char *h = mp_obj_str_get_str(how);
+static mp_obj_t mod_panic(size_t n_args, const mp_obj_t *args) {
+    const char *h = mp_obj_str_get_str(args[0]);
     if (strcmp(h, "fault") != 0 && strcmp(h, "abort") != 0) {
         mp_raise_ValueError(MP_ERROR_TEXT("panic: 'fault' or 'abort'"));
     }
-    moy_kernel_test_crash(strcmp(h, "abort") == 0);
+    uint32_t us = n_args > 1 ? (uint32_t)mp_obj_get_int(args[1]) : 0u;
+    moy_kernel_test_crash(strcmp(h, "abort") == 0, us);
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(mod_panic_obj, mod_panic);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_panic_obj, 1, 2, mod_panic);
 
 static const mp_rom_map_elem_t moy_crash_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_crash) },
