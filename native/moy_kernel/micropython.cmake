@@ -75,6 +75,7 @@ target_sources(usermod_moy_kernel INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_evq.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_improv.c
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_improv.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_hot.c
 )
 
 target_include_directories(usermod_moy_kernel INTERFACE ${CMAKE_CURRENT_LIST_DIR})
@@ -85,6 +86,14 @@ target_compile_definitions(usermod_moy_kernel INTERFACE
 
 target_link_options(usermod_moy_kernel INTERFACE "-Wl,--wrap=esp_panic_handler"
     "-Wl,--wrap=mp_hal_stdout_tx_strn")
+
+# The frame's hot code at the head of the S3's flash text (moy_hot.c): the
+# linker places the functions moy_hot.ld names first, in the pages
+# moy_hot_boot serves from PSRAM where a board asks for it.
+if(CONFIG_IDF_TARGET_ESP32S3)
+    target_link_options(usermod_moy_kernel INTERFACE
+        "-Wl,--section-ordering-file=${CMAKE_CURRENT_LIST_DIR}/moy_hot.ld")
+endif()
 
 # The float functions every tier computes alike (README.md, THE FLOAT
 # FUNCTIONS): MicroPython's lib/libm in place of newlib's, a target of its own

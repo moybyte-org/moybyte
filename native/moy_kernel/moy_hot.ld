@@ -1,3 +1,7 @@
+/* The frame's hot code, first in the S3's flash text (moy_hot.c). Written
+ * by tools/hot_code.py from the sampled profile of Brick Siege, Brick
+ * Siege Lua, Sakura Lua, Letter Blitz and Star Catcher on the tdeck;
+ * `tools/hot_code.py check` holds each build to it. */
 .flash.text : {
   *(.literal.__ieee754_fmodf .literal.addstr2buff .literal.app_damage_drop
     .literal.app_of .literal.array_get_buffer .literal.array_subscr
@@ -295,4 +299,19 @@
     .text.xQueueTakeMutexRecursive .text.xTaskGenericNotify
     .text.xTaskGetCoreID)
   _moy_hot_text_end = ABSOLUTE(.);
+}
+.flash.rodata : {
+  *(.rodata.mp_type_*
+    .rodata.*_locals_dict_table
+    .rodata.*_locals_dict
+    .rodata.*_globals_table
+    .rodata.*_globals
+    .rodata.mp_qstr_*
+    .rodata.entry_table*
+    .rodata.moy_theme_*
+    .rodata.moy_ui_*
+    .rodata.moy_font_*
+    .rodata.font_*
+    .rodata.PF_*)
+  _moy_hot_rodata_end = ABSOLUTE(.);
 }

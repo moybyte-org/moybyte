@@ -1754,6 +1754,8 @@ static void moy_k_app_began(void) {
 
 void moy_pages_boot(void);
 #pragma weak moy_pages_boot
+void moy_hot_boot(void);
+#pragma weak moy_hot_boot
 
 void app_main(void) {
     moy_k_app_began();
@@ -1771,6 +1773,12 @@ void app_main(void) {
     // image without the module resolves to no call.
     if (moy_pages_boot != NULL) {
         moy_pages_boot();
+    }
+
+    // MOY: the frame's hot code served from PSRAM, its block taken before
+    // the heap is cut (moy_hot.c); a board without MOY_HOT_PSRAM has none.
+    if (moy_hot_boot != NULL) {
+        moy_hot_boot();
     }
 
     // MOY: the gc heap's reserve (moy_kernel_heap_reserve).
