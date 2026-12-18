@@ -188,23 +188,37 @@ def test_nothing_in_the_strip_is_cut_by_the_frame(tmp_path, config):
         assert inked[j][-edge:] == ground[j][-edge:], (config, "right", j)
 
 
-def test_the_strip_s_layers_go_with_their_window_and_their_console(tmp_path):
-    """A layer is off the gc heap on a board and nothing collects it: the
-    strip's kept layers go back when a window leaves the table, and a new
-    console finds nothing of the last one's (layers, the canvas they were
-    stamped onto, the page)."""
+def test_the_strip_s_layers_are_the_ledger_s_and_go_with_their_console(tmp_path, monkeypatch):
+    """The strip's kept layers are the memory ledger's caches (moy_mem's
+    STRIP): a window's close keeps them, so the next window's strip draws
+    into one already made (a canvas's construction is the most of a first
+    render on a board, #352); one the ledger drops is made again where it is
+    stamped next; and a new console finds nothing of the last one's (layers,
+    the canvas they were stamped onto, the page)."""
     ws = _moy_desk(tmp_path / "a")
+    asked = []
+    cache = type(ws.wm.root_canvas).new_cache
+
+    def counted(cv, w, h, order):
+        asked.append(order)
+        return cache(cv, w, h, order)
+    monkeypatch.setattr(type(ws.wm.root_canvas), "new_cache", counted)
     open_calc(ws)
     for _ in range(3):
         ws.frame(1 / 30)
-    assert any(lay is not None for lay in SE._LAYS)
+    kept = [lay for lay in SE._LAYS if lay is not None]
+    assert kept and all(lay.live for lay in kept)
+    assert asked.count(SE._mem.STRIP) == len(kept)
     ws.wm.close_window_kind("desktop")
     ws.frame(1 / 30)
-    assert all(lay is None for lay in SE._LAYS)
+    assert [lay for lay in SE._LAYS if lay is not None] == kept
+    for lay in kept:
+        lay.release()                   # what a drop leaves: a layer with no pixels
     open_calc(ws)
     for _ in range(3):
         ws.frame(1 / 30)
-    assert any(lay is not None for lay in SE._LAYS)
+    again = [lay for lay in SE._LAYS if lay is not None and lay.live]
+    assert again and not any(lay is k for lay in again for k in kept)
     _moy_desk(tmp_path / "b")
     assert all(lay is None for lay in SE._LAYS) and all(k[0] is None for k in SE._KEYS)
     assert SE._STAMPS[0] is None or SE._STAMPS[0] is not ws.wm.root_canvas
