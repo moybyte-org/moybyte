@@ -300,8 +300,10 @@ def _cart(tmp_path, files, api=None):
     ({"main.lua": "local w = {}\nfunction w.add_actor(t) end\nw.add_actor(1)\n"}, 1),
     ({"main.wasm": _wasm_importing(("moybyte.images", "image_spr")),
       "src/main.c": "image_sspr\n"}, 1),
-    ({"main.wasm": _wasm_importing(("moy", "sfx"))}, 7),
-    ({"src/main.c": "void _init(void) { moy_sfx(1, -1, 0, 0); }\n"}, 7),
+    ({"main.wasm": _wasm_importing(("moy", "sfx_part"))}, 7),
+    ({"main.wasm": _wasm_importing(("moy", "sfx"))}, 1),
+    ({"src/main.c": "void _init(void) { moy_sfx_part(1, -1, 2, 3); }\n"}, 7),
+    ({"src/main.c": "void _init(void) { moy_sfx(1, -1); }\n"}, 1),
     ({"main.lua": "function _init() sfx(1, 0, 4, 2) end\n"}, 1),
 ])
 def test_a_cart_is_stamped_with_the_level_its_files_use_and_a_level_2_verb_is_never_stamped_1(

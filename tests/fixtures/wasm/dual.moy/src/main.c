@@ -90,8 +90,8 @@ static void count_runs(void) {
 
 static void sound(void) {
     moy_volume(5);
-    moy_sfx(1, -1, 0, 0);
-    moy_sfx(2, 3, 1, 2);
+    moy_sfx(1, -1);
+    moy_sfx_part(2, 3, 1, 2);
     moy_music(0, 1);
     moy_beep(440.0f, 0.25f);
     moy_sound_stop(2);

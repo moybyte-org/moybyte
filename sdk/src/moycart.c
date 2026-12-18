@@ -486,7 +486,8 @@ void moy_textmode(int32_t on) { (void)on; }
 // native/moy_elf/moy_os.h's MOY_OS_SOUND_*.
 enum { SOUND_SFX, SOUND_MUSIC, SOUND_BEEP, SOUND_MUSIC_STOP, SOUND_STOP, SOUND_VOLUME };
 
-void moy_sfx(int32_t n, int32_t chan, int32_t offset, int32_t length) {
+void moy_sfx(int32_t n, int32_t chan) { moy_game_sfx(n, chan, 0, 0); }
+void moy_sfx_part(int32_t n, int32_t chan, int32_t offset, int32_t length) {
     moy_game_sfx(n, chan, offset, length);
 }
 void moy_music(int32_t track, int32_t loop) { moy_game_sound(SOUND_MUSIC, track, loop != 0); }

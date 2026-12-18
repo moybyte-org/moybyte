@@ -4,7 +4,7 @@
     "tools/p8_lua_port.py": "47d1c488b8e248c05f7210991c776fd538b945bdb2988ba9addb21897aaee598"
   },
   "upstream": {
-    "commit": "420dbbf462b787c1aa2edee51c3cdf974c767acc",
+    "commit": "f657eb3427d1dd879298d75551de3486133b3539",
     "date": "2026-12-18",
     "dirty": false,
     "repo": "moybyte-org/moy-spec"
