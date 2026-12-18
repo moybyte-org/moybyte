@@ -2395,6 +2395,7 @@ def roles_trace(ws):
     say("lease", i.hold() in (True, False), i.release())
     say("op", i.op(lambda: 7))
     say("wifi page", i.wifi_open(), i.wifi(), i.wifi_open())
+    ws.run_deferred()       # the frame's tail: a board's station takes its lease there
     say("consent", i.consent() is ws.consent)
     say("own", i.own() == ws.cart_own)
     say("board", i.board() is ws.cart_board)
